@@ -53,32 +53,36 @@ interface IPerp {
         uint256 indexPrice,
         IBeacon _beacon,
         address initialOwner
-    ) external;
+    )
+        external;
 
     function openPosition(bool isLong, uint256 size, uint256 margin) external;
     function closePosition(address holder) external;
-    
+
     function positions(address holder) external view returns (Position memory);
     function fundingRate() external view returns (int256);
     function cumulativeFunding() external view returns (int256);
     function lastFundingUpdate() external view returns (uint256);
     function beacon() external view returns (IBeacon);
-    
+
     function markPrice() external view returns (uint256);
-    
+
     function previewLiquidationPrice(
         bool isLong,
         uint256 size,
         uint256 margin
-    ) external view returns (int256 liquidationPrice);
-    
+    )
+        external
+        view
+        returns (int256 liquidationPrice);
+
     function previewLiquidationPrice(address holder) external view returns (int256 liquidationPrice);
     function previewIsLiquidatable(address holder) external view returns (bool liquidatable);
-    
+
     function previewLeftoverMargin(address holder)
         external
         view
         returns (int256 leftoverMargin, int256 funding, int256 pnl, uint256 marginRatio);
-        
+
     function previewChangePerpSupply(bool isRemove, uint256 amount) external view returns (uint256 usdSupplyChange);
 }
