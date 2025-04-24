@@ -4,6 +4,9 @@
   "dependencies": {
     "@openzeppelin/contracts": "^5.0.1",
     "@openzeppelin/contracts-upgradeable": "^5.2.0",
+    "@uniswap/universal-router": "^2.0.0",
+    "@uniswap/v4-core": "^1.0.1",
+    "@uniswap/v4-periphery": "^1.0.1",
     "prettier-plugin-solidity": "^1.4.2"
   },
   "devDependencies": {
