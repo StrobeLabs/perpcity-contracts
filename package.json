@@ -10,6 +10,7 @@
   },
   "private": true,
   "scripts": {
+    "install": "forge install && pnpm install",
     "build": "forge build --via-ir",
     "lint": "pnpm run lint:sol && pnpm run prettier:check",
     "lint:sol": "forge fmt --check && pnpm solhint \"{script,src,tests}/**/*.sol\"",
