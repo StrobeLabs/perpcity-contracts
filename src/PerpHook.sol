@@ -9,6 +9,11 @@ import { IPoolManager } from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import { IV4Router } from "@uniswap/v4-periphery/src/interfaces/IV4Router.sol";
 import { Actions } from "@uniswap/v4-periphery/src/libraries/Actions.sol";
 import { IPositionManager } from "@uniswap/v4-periphery/src/interfaces/IPositionManager.sol";
+import { AccountingToken } from "./AccountingToken.sol";
+import { PoolKey } from "@uniswap/v4-core/src/types/PoolKey.sol";
+import { Hooks } from "@uniswap/v4-core/src/libraries/Hooks.sol";
+import { Currency } from "@uniswap/v4-core/src/types/Currency.sol";
+import { IHooks } from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 
 // TODO: add max / min size / margin
 // TODO: set uniswap lp fee to 0
@@ -16,13 +21,14 @@ import { IPositionManager } from "@uniswap/v4-periphery/src/interfaces/IPosition
 // TODO: make globals immutable if not upgradeable
 // TODO: maybe use Permit2 for approvals
 // TODO: edit PoolKey in constructor
-// TODO: decided between global approval since virtual tokens or per swap approval
+// TODO: decided between global approval since accounting tokens or per swap approval
 // TODO: proper globals ordering
 // TODO: correct lp accounting
 // TODO: add funding for takers
 // TODO: add funding for makers
 // TODO: add liquidations for takers
 // TODO: add liquidations for makers (not sure if different)
+// less arbitrary strting accounting token supplies (if it even matters) (no overflow but enough to cover trades)
 
 contract PerpHook is BaseHook {
     struct Position {
@@ -39,21 +45,20 @@ contract PerpHook is BaseHook {
     IERC20 public vPERP;
     IERC20 public vUSD;
     uint256 public priceMultiplier = 50e6;
-    
-    
+    int256 public cumulativeFunding;
     uint256 public constant MAX_LEVERAGE = 10;
 
     error PositionAlreadyExists();
     error InsufficientMargin();
     
-    constructor(address _router, IPoolManager _poolManager, address _vPERP, address _vUSD) BaseHook(_poolManager) {
+    constructor(address payable _router, IPoolManager _poolManager) BaseHook(_poolManager) {
         router = UniversalRouter(_router);
-        vPERP = IERC20(_vPERP);
-        vUSD = IERC20(_vUSD);
+        vPERP = new AccountingToken("vPERP", "vPERP", 1000000e18);
+        vUSD = new AccountingToken("vUSD", "vUSD", 1000000e18);
 
         key = PoolKey({
-            currency0: Currency.wrap(_vPERP),
-            currency1: Currency.wrap(_vUSD),
+            currency0: Currency.wrap(address(vPERP)),
+            currency1: Currency.wrap(address(vUSD)),
             fee: 0,
             tickSpacing: 100,
             hooks: IHooks(this)
@@ -228,99 +233,99 @@ contract PerpHook is BaseHook {
         return amountIn;
     }
 
-    function mintLiquidityPosition(
-        int24 tickLower,
-        int24 tickUpper,
-        uint256 liquidity,
-        uint128 amount0Max,
-        uint128 amount1Max,
-        address recipient
-    ) external returns (uint256 tokenId) {
-        // Import the IPositionManager interface
-        IPositionManager positionManager = IPositionManager(/* address of position manager */);
+    // function mintLiquidityPosition(
+    //     int24 tickLower,
+    //     int24 tickUpper,
+    //     uint256 liquidity,
+    //     uint128 amount0Max,
+    //     uint128 amount1Max,
+    //     address recipient
+    // ) external returns (uint256 tokenId) {
+    //     // Import the IPositionManager interface
+    //     IPositionManager positionManager = IPositionManager(/* address of position manager */);
         
-        // Encode the actions for adding liquidity
-        bytes memory actions = abi.encodePacked(
-            uint8(Actions.MINT_POSITION), 
-            uint8(Actions.SETTLE_PAIR)
-        );
+    //     // Encode the actions for adding liquidity
+    //     bytes memory actions = abi.encodePacked(
+    //         uint8(Actions.MINT_POSITION), 
+    //         uint8(Actions.SETTLE_PAIR)
+    //     );
         
-        // Prepare parameters for each action
-        bytes[] memory params = new bytes[](2);
+    //     // Prepare parameters for each action
+    //     bytes[] memory params = new bytes[](2);
         
-        // Parameters for MINT_POSITION
-        params[0] = abi.encode(
-            key,                // PoolKey - use the existing key from the contract
-            tickLower,          // Lower tick boundary
-            tickUpper,          // Upper tick boundary
-            liquidity,          // Amount of liquidity to add
-            amount0Max,         // Maximum amount of token0 (vPERP)
-            amount1Max,         // Maximum amount of token1 (vUSD)
-            recipient,          // Who receives the NFT position
-            bytes("")           // No hook data needed
-        );
+    //     // Parameters for MINT_POSITION
+    //     params[0] = abi.encode(
+    //         key,                // PoolKey - use the existing key from the contract
+    //         tickLower,          // Lower tick boundary
+    //         tickUpper,          // Upper tick boundary
+    //         liquidity,          // Amount of liquidity to add
+    //         amount0Max,         // Maximum amount of token0 (vPERP)
+    //         amount1Max,         // Maximum amount of token1 (vUSD)
+    //         recipient,          // Who receives the NFT position
+    //         bytes("")           // No hook data needed
+    //     );
         
-        // Parameters for SETTLE_PAIR
-        params[1] = abi.encode(key.currency0, key.currency1);
+    //     // Parameters for SETTLE_PAIR
+    //     params[1] = abi.encode(key.currency0, key.currency1);
         
-        // Approve tokens for the position manager if needed
-        vPERP.approve(address(positionManager), amount0Max);
-        vUSD.approve(address(positionManager), amount1Max);
+    //     // Approve tokens for the position manager if needed
+    //     vPERP.approve(address(positionManager), amount0Max);
+    //     vUSD.approve(address(positionManager), amount1Max);
         
-        // Set deadline for the transaction
-        uint256 deadline = block.timestamp + 60;
+    //     // Set deadline for the transaction
+    //     uint256 deadline = block.timestamp + 60;
         
-        // Calculate value to pass if currency0 is native ETH (which it isn't in this case)
-        uint256 valueToPass = 0; // Since we're using ERC20 tokens, not ETH
+    //     // Calculate value to pass if currency0 is native ETH (which it isn't in this case)
+    //     uint256 valueToPass = 0; // Since we're using ERC20 tokens, not ETH
         
-        // Call modifyLiquidities to add the liquidity
-        bytes memory result = positionManager.modifyLiquidities{value: valueToPass}(
-            abi.encode(actions, params),
-            deadline
-        );
+    //     // Call modifyLiquidities to add the liquidity
+    //     bytes memory result = positionManager.modifyLiquidities{value: valueToPass}(
+    //         abi.encode(actions, params),
+    //         deadline
+    //     );
         
-        // Decode the result to get the tokenId
-        tokenId = abi.decode(result, (uint256));
+    //     // Decode the result to get the tokenId
+    //     tokenId = abi.decode(result, (uint256));
         
-        // Return the tokenId of the newly created position
-        return tokenId;
-    }
+    //     // Return the tokenId of the newly created position
+    //     return tokenId;
+    // }
 
-    function _burnLiquidityPosition(
-        uint256 tokenId,
-        uint128 amount0Min,
-        uint128 amount1Min
-    ) internal returns (uint128 amount0, uint128 amount1) {
-        // Get the position manager interface
-        IPositionManager positionManager = IPositionManager(/* address of position manager */);
+    // function _burnLiquidityPosition(
+    //     uint256 tokenId,
+    //     uint128 amount0Min,
+    //     uint128 amount1Min
+    // ) internal returns (uint128 amount0, uint128 amount1) {
+    //     // Get the position manager interface
+    //     IPositionManager positionManager = IPositionManager(/* address of position manager */);
         
-        // Encode the action for burning a position
-        bytes memory actions = abi.encodePacked(uint8(Actions.BURN_POSITION));
+    //     // Encode the action for burning a position
+    //     bytes memory actions = abi.encodePacked(uint8(Actions.BURN_POSITION));
         
-        // Prepare parameters for the burn action
-        bytes[] memory params = new bytes[](1);
+    //     // Prepare parameters for the burn action
+    //     bytes[] memory params = new bytes[](1);
         
-        // Parameters for BURN_POSITION
-        params[0] = abi.encode(
-            tokenId,            // Position identifier
-            amount0Min,         // Minimum amount of token0 (vPERP) expected
-            amount1Min,         // Minimum amount of token1 (vUSD) expected
-            bytes("")           // No hook data needed
-        );
+    //     // Parameters for BURN_POSITION
+    //     params[0] = abi.encode(
+    //         tokenId,            // Position identifier
+    //         amount0Min,         // Minimum amount of token0 (vPERP) expected
+    //         amount1Min,         // Minimum amount of token1 (vUSD) expected
+    //         bytes("")           // No hook data needed
+    //     );
         
-        // Set deadline for the transaction
-        uint256 deadline = block.timestamp + 60;
+    //     // Set deadline for the transaction
+    //     uint256 deadline = block.timestamp + 60;
         
-        // Call modifyLiquidities to burn the position
-        bytes memory result = positionManager.modifyLiquidities(
-            abi.encode(actions, params),
-            deadline
-        );
+    //     // Call modifyLiquidities to burn the position
+    //     bytes memory result = positionManager.modifyLiquidities(
+    //         abi.encode(actions, params),
+    //         deadline
+    //     );
         
-        // Decode the result to get the amounts returned
-        (amount0, amount1) = abi.decode(result, (uint128, uint128));
+    //     // Decode the result to get the amounts returned
+    //     (amount0, amount1) = abi.decode(result, (uint128, uint128));
         
-        // Return the amounts of tokens received from burning the position
-        return (amount0, amount1);
-    }
+    //     // Return the amounts of tokens received from burning the position
+    //     return (amount0, amount1);
+    // }
 }
