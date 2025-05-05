@@ -7,6 +7,9 @@ import { PoolKey } from "@uniswap/v4-core/src/types/PoolKey.sol";
 import { Currency } from "@uniswap/v4-core/src/types/Currency.sol";
 import { IHooks } from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import { IPoolManager } from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import {IPositionManager} from "v4-periphery/src/interfaces/IPositionManager.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {LiquidityAmounts} from "@uniswap/v4-periphery/src/libraries/LiquidityAmounts.sol";
 
 import { StateLibrary } from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import { UniversalRouter } from "@uniswap/universal-router/contracts/UniversalRouter.sol";
@@ -36,12 +39,15 @@ import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 // TODO: ensure reversing SETTLE and TAKE for exact out is correct
 // TODO: replace any requires left with custom errors
 // TODO: reorder structs for packing
+// TODO: check for rounding errors
+// TODO: check uint218 castings for safety
+// TODO: maybe check currency1 balance before and after position mint and pull that instead of margin
 
 contract PerpHook {
     using StateLibrary for IPoolManager;
 
     struct MakerPosition {
-        bool temp;
+        address holder;
     }
 
     struct TakerPosition {
@@ -54,10 +60,8 @@ contract PerpHook {
 
     IERC20 private immutable USDC;
 
-    AccountingToken private immutable PERP_ACCOUNTING;
-    AccountingToken private immutable USD_ACCOUNTING;
-
     IPoolManager private immutable POOL_MANAGER;
+    IPositionManager private immutable POSITION_MANAGER;
     UniversalRouter private immutable ROUTER;
     IPermit2 private immutable PERMIT2;
 
@@ -67,11 +71,10 @@ contract PerpHook {
     uint256 private immutable MAX_MARGIN;
     uint256 private immutable MIN_OPENING_LEVERAGE;
     uint256 private immutable MAX_OPENING_LEVERAGE;
-    uint256 private immutable PRICE_MULTIPLIER;
 
     uint256 private nextTakerPosId;
     mapping(uint256 takerPosId => TakerPosition takerPos) private takerPositions;
-
+    mapping(uint256 makerPosId => MakerPosition makerPos) private makerPositions;
     error MarginTooLow(uint256 desiredMargin, uint256 minMargin);
     error MarginTooHigh(uint256 desiredMargin, uint256 maxMargin);
     error LeverageTooLow(uint256 desiredLeverage, uint256 minOpeningLeverage);
@@ -81,18 +84,20 @@ contract PerpHook {
         address usdc,
         uint24 lpFee,
         int24 tickSpacing,
-        address manager,
+        address poolManager,
+        address positionManager,
         address router,
         address permit2,
         uint256 minMargin,
         uint256 maxMargin,
         uint256 minOpeningLeverage,
         uint256 maxOpeningLeverage,
-        uint256 priceMultiplier
+        uint160 startingPrice
     ) {
         USDC = IERC20(usdc);
 
-        POOL_MANAGER = IPoolManager(manager);
+        POOL_MANAGER = IPoolManager(poolManager);
+        POSITION_MANAGER = IPositionManager(positionManager);
         ROUTER = UniversalRouter(payable(router));
         PERMIT2 = IPermit2(permit2);
 
@@ -100,25 +105,42 @@ contract PerpHook {
         MAX_MARGIN = maxMargin;
         MIN_OPENING_LEVERAGE = minOpeningLeverage;
         MAX_OPENING_LEVERAGE = maxOpeningLeverage;
-        PRICE_MULTIPLIER = priceMultiplier;
 
-        PERP_ACCOUNTING = new AccountingToken("Perp Accounting Token", "PERP", type(uint256).max);
-        USD_ACCOUNTING = new AccountingToken("USD Accounting Token", "USD", type(uint256).max);
-        _approveTokenWithPermit2(address(PERP_ACCOUNTING), type(uint160).max, type(uint48).max);
-        _approveTokenWithPermit2(address(USD_ACCOUNTING), type(uint160).max, type(uint48).max);
+        AccountingToken perpAccounting = new AccountingToken("Perp Accounting Token", "PERP", type(uint256).max);
+        AccountingToken usdAccounting = new AccountingToken("USD Accounting Token", "USD", type(uint256).max);
+
+        _approveTokenWithPermit2(address(perpAccounting), type(uint160).max, type(uint48).max);
+        _approveTokenWithPermit2(address(usdAccounting), type(uint160).max, type(uint48).max);
 
         poolKey = PoolKey({
-            currency0: Currency.wrap(address(PERP_ACCOUNTING)),
-            currency1: Currency.wrap(address(USD_ACCOUNTING)),
+            currency0: Currency.wrap(address(perpAccounting)),
+            currency1: Currency.wrap(address(usdAccounting)),
             fee: lpFee,
             tickSpacing: tickSpacing,
             hooks: IHooks(address(this))
         });
-        // startingPrice expressed as floor(sqrt(token1 / token0) * 2^96), 79228162514264337593543950336 for 1:1 pool
-        POOL_MANAGER.initialize(poolKey, 79_228_162_514_264_337_593_543_950_336);
+        // startingPrice expressed as floor(sqrt(token1 / token0) * 2^96)
+        POOL_MANAGER.initialize(poolKey, startingPrice);
     }
 
-    function openMakerPosition() external { }
+    function openMakerPosition(uint128 margin, int24 tickLower, int24 tickUpper) external { 
+        uint160 sqrtPriceLower = TickMath.getSqrtPriceAtTick(tickLower);
+        uint160 sqrtPriceUpper = TickMath.getSqrtPriceAtTick(tickUpper);
+
+        uint128 liquidity = LiquidityAmounts.getLiquidityForAmount1(
+            sqrtPriceLower,
+            sqrtPriceUpper,
+            margin
+        );
+
+        uint256 tokenId = _mintLiquidityPosition(tickLower, tickUpper, liquidity, type(uint128).max, margin);
+
+        makerPositions[tokenId] = MakerPosition({
+            holder: msg.sender
+        });
+
+        USDC.transferFrom(msg.sender, address(this), margin);
+    }
 
     function closeMakerPosition() external { }
 
@@ -132,10 +154,10 @@ contract PerpHook {
 
         uint256 perpsMoved;
         if (isLong) {
-            uint128 amountIn = uint128(margin * leverage / PRICE_MULTIPLIER); // usd moved in
+            uint128 amountIn = margin * leverage; // usd moved in
             perpsMoved = _swapExactInputSingle(false, amountIn, 0); // perps moved out
         } else {
-            uint128 amountOut = uint128(margin * leverage / PRICE_MULTIPLIER); // usd moved out
+            uint128 amountOut = margin * leverage; // usd moved out
             perpsMoved = _swapExactOutputSingle(true, amountOut, type(uint128).max); // perps moved in
         }
 
@@ -267,5 +289,22 @@ contract PerpHook {
         amountIn = inputCurrencyBalanceBefore - inputCurrencyBalanceAfter;
         require(amountIn <= maxAmountIn, "Over max input amount");
         return amountIn;
+    }
+
+    function _mintLiquidityPosition(int24 tickLower, int24 tickUpper, uint256 liquidity, uint128 amount0Max, uint128 amount1Max) internal returns (uint256 tokenId) {
+        bytes memory actions = abi.encodePacked(uint8(Actions.MINT_POSITION), uint8(Actions.SETTLE_PAIR));
+
+        bytes[] memory params = new bytes[](2); // new bytes[](3) for ETH liquidity positions
+
+        params[0] = abi.encode(poolKey, tickLower, tickUpper, liquidity, amount0Max, amount1Max, address(this), bytes(""));
+        params[1] = abi.encode(poolKey.currency0, poolKey.currency1);
+
+        tokenId = POSITION_MANAGER.nextTokenId();
+
+        uint256 deadline = block.timestamp + 20;
+        POSITION_MANAGER.modifyLiquidities{value: 0}(
+            abi.encode(actions, params),
+            deadline
+        );
     }
 }
