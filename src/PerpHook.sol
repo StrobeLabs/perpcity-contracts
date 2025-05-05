@@ -2,7 +2,6 @@
 pragma solidity ^0.8.26;
 
 import { AccountingToken } from "./AccountingToken.sol";
-
 import { PoolKey } from "@uniswap/v4-core/src/types/PoolKey.sol";
 import { Currency } from "@uniswap/v4-core/src/types/Currency.sol";
 import { IHooks } from "@uniswap/v4-core/src/interfaces/IHooks.sol";
@@ -10,7 +9,7 @@ import { IPoolManager } from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {IPositionManager} from "v4-periphery/src/interfaces/IPositionManager.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {LiquidityAmounts} from "@uniswap/v4-periphery/src/libraries/LiquidityAmounts.sol";
-
+import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import { StateLibrary } from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import { UniversalRouter } from "@uniswap/universal-router/contracts/UniversalRouter.sol";
 import { Commands } from "@uniswap/universal-router/contracts/libraries/Commands.sol";
@@ -19,6 +18,7 @@ import { IV4Router } from "@uniswap/v4-periphery/src/interfaces/IV4Router.sol";
 import { Actions } from "@uniswap/v4-periphery/src/libraries/Actions.sol";
 import { IPermit2 } from "@uniswap/permit2/src/interfaces/IPermit2.sol";
 import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import { IBeacon } from "./interfaces/IBeacon.sol";
 
 // TODO: organize import order
 // TODO: remove unused imports
@@ -40,8 +40,13 @@ import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 // TODO: replace any requires left with custom errors
 // TODO: reorder structs for packing
 // TODO: check for rounding errors
-// TODO: check uint218 castings for safety
+// TODO: check uint218 castings for safety (maybe use uniswap safe casting library)
 // TODO: maybe check currency1 balance before and after position mint and pull that instead of margin
+// TODO: maybe use uniswap math for funding rate etc. instead of custom math with PRECISION (maybe use prb-math)
+// TODO: more sensible function ordering
+// TODO: solutoin for markPrice() visibility to make call cheaper in _updateFundingRate() but still allow external queries
+// TODO: use TWAPS for funding (uniswap price oracle, think of solution for index)
+// TODO: simplify int256 and uint256 mixing / casting for funding related variables
 
 contract PerpHook {
     using StateLibrary for IPoolManager;
@@ -72,9 +77,17 @@ contract PerpHook {
     uint256 private immutable MIN_OPENING_LEVERAGE;
     uint256 private immutable MAX_OPENING_LEVERAGE;
 
+    IBeacon private immutable beacon;
+
+    uint256 private constant PRECISION = 1e18;
+
     uint256 private nextTakerPosId;
     mapping(uint256 takerPosId => TakerPosition takerPos) private takerPositions;
     mapping(uint256 makerPosId => MakerPosition makerPos) private makerPositions;
+    int256 private fundingRate;
+    int256 private cumulativeFunding;
+    uint256 private lastFundingUpdate;
+    
     error MarginTooLow(uint256 desiredMargin, uint256 minMargin);
     error MarginTooHigh(uint256 desiredMargin, uint256 maxMargin);
     error LeverageTooLow(uint256 desiredLeverage, uint256 minOpeningLeverage);
@@ -161,8 +174,8 @@ contract PerpHook {
             perpsMoved = _swapExactOutputSingle(true, amountOut, type(uint128).max); // perps moved in
         }
 
-        // update cumulative funding
-        // update funding rate
+        _updateCumulativeFunding();
+        _updateFundingRate();
 
         takerPositions[nextTakerPosId] = TakerPosition({
             holder: msg.sender,
@@ -176,7 +189,14 @@ contract PerpHook {
         USDC.transferFrom(msg.sender, address(this), margin);
     }
 
-    function closeTakerPosition() external { }
+    function closeTakerPosition() external { 
+        // if liquidatable, liquidate then return
+        // if not liquidatable, check that caller is position holder
+        // calculate pnl (current notional val - entry val)
+        // calculate funding owed (current cumulativeFunding - entry cumulativeFunding) * position size
+        // transfer margin + pnl + funding to caller
+        // delete position
+    }
 
     function liquidateTaker() external { }
 
@@ -306,5 +326,23 @@ contract PerpHook {
             abi.encode(actions, params),
             deadline
         );
+    }
+
+    function _updateCumulativeFunding() internal {
+        uint256 timeSinceLastUpdate = block.timestamp - lastFundingUpdate;
+        // funding owed per second * time since last update (in seconds); PRECISION cancels out fundingRate PRECISION
+        int256 fundingUpdate = fundingRate * int256(timeSinceLastUpdate) / int256(PRECISION);
+        cumulativeFunding += fundingUpdate;
+        lastFundingUpdate = block.timestamp;
+    }
+
+    function _updateFundingRate() internal {
+        (uint160 sqrtPriceX96, , , ) = POOL_MANAGER.getSlot0(poolKey.toId());
+        uint256 markPrice = FullMath.mulDiv(sqrtPriceX96, sqrtPriceX96, 2 ** 192);
+
+        (uint256 indexPrice, ) = beacon.getData();
+
+        // a notional size 1 long position would pay (markPrice - indexPrice) over the next 1 day
+        fundingRate = (int256(markPrice) - int256(indexPrice)) * int256(PRECISION) / 1 days;
     }
 }
