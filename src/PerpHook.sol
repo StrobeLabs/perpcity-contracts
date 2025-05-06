@@ -19,6 +19,7 @@ import { Actions } from "@uniswap/v4-periphery/src/libraries/Actions.sol";
 import { IPermit2 } from "@uniswap/permit2/src/interfaces/IPermit2.sol";
 import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import { IBeacon } from "./interfaces/IBeacon.sol";
+import {SafeCast} from "@uniswap/v4-core/src/libraries/SafeCast.sol";
 
 // TODO: organize import order
 // TODO: remove unused imports
@@ -47,6 +48,7 @@ import { IBeacon } from "./interfaces/IBeacon.sol";
 // TODO: solutoin for markPrice() visibility to make call cheaper in _updateFundingRate() but still allow external queries
 // TODO: use TWAPS for funding (uniswap price oracle, think of solution for index)
 // TODO: simplify int256 and uint256 mixing / casting for funding related variables
+// TODO: liquidation related functions visibility (external when possible instead of public)
 
 contract PerpHook {
     using StateLibrary for IPoolManager;
@@ -58,9 +60,10 @@ contract PerpHook {
     struct TakerPosition {
         address holder;
         bool isLong;
-        uint256 size;
+        uint128 size;
         uint256 margin;
         uint256 entryValue;
+        int256 entryCumulativeFunding;
     }
 
     IERC20 private immutable USDC;
@@ -92,7 +95,7 @@ contract PerpHook {
     error MarginTooHigh(uint256 desiredMargin, uint256 maxMargin);
     error LeverageTooLow(uint256 desiredLeverage, uint256 minOpeningLeverage);
     error LeverageTooHigh(uint256 desiredLeverage, uint256 maxOpeningLeverage);
-
+    error NotPositionHolder(address caller, address positionHolder);
     constructor(
         address usdc,
         uint24 lpFee,
@@ -165,7 +168,7 @@ contract PerpHook {
         if (leverage < MIN_OPENING_LEVERAGE) revert LeverageTooLow(leverage, MIN_OPENING_LEVERAGE);
         if (leverage > MAX_OPENING_LEVERAGE) revert LeverageTooHigh(leverage, MAX_OPENING_LEVERAGE);
 
-        uint256 perpsMoved;
+        uint128 perpsMoved;
         if (isLong) {
             uint128 amountIn = margin * leverage; // usd moved in
             perpsMoved = _swapExactInputSingle(false, amountIn, 0); // perps moved out
@@ -182,23 +185,48 @@ contract PerpHook {
             isLong: isLong,
             size: perpsMoved,
             margin: margin,
-            entryValue: margin * leverage
+            entryValue: margin * leverage,
+            entryCumulativeFunding: cumulativeFunding
         });
         nextTakerPosId++;
 
         USDC.transferFrom(msg.sender, address(this), margin);
     }
 
-    function closeTakerPosition() external { 
-        // if liquidatable, liquidate then return
-        // if not liquidatable, check that caller is position holder
-        // calculate pnl (current notional val - entry val)
-        // calculate funding owed (current cumulativeFunding - entry cumulativeFunding) * position size
-        // transfer margin + pnl + funding to caller
-        // delete position
+    function closeTakerPosition(uint256 takerPosId) external { 
+        if (isTakerLiquidatable(takerPosId)) {
+            liquidateTaker(takerPosId);
+            return;
+        }
+
+        if (takerPositions[takerPosId].holder != msg.sender) revert NotPositionHolder(msg.sender, takerPositions[takerPosId].holder);
+
+        uint256 notionalValue;
+        int256 pnl;
+        if (takerPositions[takerPosId].isLong) {
+            notionalValue = _swapExactInputSingle(false, takerPositions[takerPosId].size, 0);
+            pnl = int256(notionalValue) - int256(takerPositions[takerPosId].entryValue);
+        } else {
+            notionalValue = _swapExactOutputSingle(true, takerPositions[takerPosId].size, type(uint128).max);
+            pnl = int256(takerPositions[takerPosId].entryValue) - int256(notionalValue);
+        }
+
+        _updateCumulativeFunding();
+        _updateFundingRate();
+
+        int256 funding = (takerPositions[takerPosId].entryCumulativeFunding - cumulativeFunding) * SafeCast.toInt256(takerPositions[takerPosId].size);
+        if (takerPositions[takerPosId].isLong) funding = -funding;
+
+        USDC.transfer(msg.sender, uint256(int256(takerPositions[takerPosId].margin) + pnl + funding));
+
+        delete takerPositions[takerPosId];
     }
 
-    function liquidateTaker() external { }
+    function liquidateTaker(uint256 takerPosId) public { }
+
+    function isTakerLiquidatable(uint256 takerPosId) public view returns (bool) {
+        
+    }
 
     function _approveTokenWithPermit2(address token, uint160 amount, uint48 expiration) internal {
         IERC20(token).approve(address(PERMIT2), type(uint256).max);
@@ -211,7 +239,7 @@ contract PerpHook {
         uint128 minAmountOut
     )
         internal
-        returns (uint256 amountOut)
+        returns (uint128 amountOut)
     {
         // Encode the Universal Router command
         bytes memory commands = abi.encodePacked(uint8(Commands.V4_SWAP));
@@ -253,9 +281,8 @@ contract PerpHook {
 
         // Verify and return the output amount
         uint256 outputCurrencyBalanceAfter = outputCurrency.balanceOfSelf();
-        amountOut = outputCurrencyBalanceAfter - outputCurrencyBalanceBefore;
+        amountOut = SafeCast.toUint128(outputCurrencyBalanceAfter - outputCurrencyBalanceBefore);
         require(amountOut >= minAmountOut, "Under min output amount");
-        return amountOut;
     }
 
     function _swapExactOutputSingle(
@@ -264,7 +291,7 @@ contract PerpHook {
         uint128 maxAmountIn
     )
         internal
-        returns (uint256 amountIn)
+        returns (uint128 amountIn)
     {
         // Encode the Universal Router command
         bytes memory commands = abi.encodePacked(uint8(Commands.V4_SWAP));
@@ -306,9 +333,8 @@ contract PerpHook {
 
         // Verify and return the output amount
         uint256 inputCurrencyBalanceAfter = inputCurrency.balanceOfSelf();
-        amountIn = inputCurrencyBalanceBefore - inputCurrencyBalanceAfter;
+        amountIn = SafeCast.toUint128(inputCurrencyBalanceBefore - inputCurrencyBalanceAfter);
         require(amountIn <= maxAmountIn, "Over max input amount");
-        return amountIn;
     }
 
     function _mintLiquidityPosition(int24 tickLower, int24 tickUpper, uint256 liquidity, uint128 amount0Max, uint128 amount1Max) internal returns (uint256 tokenId) {
