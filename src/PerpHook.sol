@@ -49,12 +49,17 @@ import {SafeCast} from "@uniswap/v4-core/src/libraries/SafeCast.sol";
 // TODO: use TWAPS for funding (uniswap price oracle, think of solution for index)
 // TODO: simplify int256 and uint256 mixing / casting for funding related variables
 // TODO: liquidation related functions visibility (external when possible instead of public)
+// TODO: incorporate for fees in token0 (maybe add to maker position size or convert to token1 fee)
+// TODO: using mark for liquidation can cause cascading liquidations, using index can make bad debt more likely
 
 contract PerpHook {
     using StateLibrary for IPoolManager;
 
+    // get liquidity, lower, & upper from position manager
     struct MakerPosition {
         address holder;
+        int256 entryCumulativeFunding;
+        int256 entryCumulativeFundingDivBySqrtMark;
     }
 
     struct TakerPosition {
@@ -89,6 +94,7 @@ contract PerpHook {
     mapping(uint256 makerPosId => MakerPosition makerPos) private makerPositions;
     int256 private fundingRate;
     int256 private cumulativeFunding;
+    int256 private cumulativeFundingDivBySqrtMark;
     uint256 private lastFundingUpdate;
     
     error MarginTooLow(uint256 desiredMargin, uint256 minMargin);
@@ -151,16 +157,37 @@ contract PerpHook {
 
         uint256 tokenId = _mintLiquidityPosition(tickLower, tickUpper, liquidity, type(uint128).max, margin);
 
+        _updateCumulativeFunding();
+        _updateFundingRate();
+
         makerPositions[tokenId] = MakerPosition({
-            holder: msg.sender
+            holder: msg.sender,
+            entryCumulativeFunding: cumulativeFunding,
+            entryCumulativeFundingDivBySqrtMark: cumulativeFundingDivBySqrtMark
         });
 
         USDC.transferFrom(msg.sender, address(this), margin);
     }
 
-    function closeMakerPosition() external { }
+    function closeMakerPosition(uint256 makerPosId) external { 
+        if (isMakerLiquidatable(makerPosId)) {
+            liquidateMaker(makerPosId);
+            return;
+        }
 
-    function liquidateMaker() external { }
+        if (makerPositions[makerPosId].holder != msg.sender) revert NotPositionHolder(msg.sender, makerPositions[makerPosId].holder);
+
+        bytes memory actions = abi.encodePacked(Actions.BURN_POSITION);
+
+        bytes[] memory params = new bytes[](1);
+        params[0] = abi.encode(makerPosId, 0, 0, bytes(""));
+    }
+
+    function liquidateMaker(uint256 makerPosId) public { }
+
+    function isMakerLiquidatable(uint256 makerPosId) public view returns (bool) {
+        
+    }
 
     function openTakerPosition(bool isLong, uint128 margin, uint128 leverage) external {
         if (margin < MIN_MARGIN) revert MarginTooLow(margin, MIN_MARGIN);
@@ -357,8 +384,11 @@ contract PerpHook {
     function _updateCumulativeFunding() internal {
         uint256 timeSinceLastUpdate = block.timestamp - lastFundingUpdate;
         // funding owed per second * time since last update (in seconds); PRECISION cancels out fundingRate PRECISION
-        int256 fundingUpdate = fundingRate * int256(timeSinceLastUpdate) / int256(PRECISION);
-        cumulativeFunding += fundingUpdate;
+        cumulativeFunding += fundingRate * int256(timeSinceLastUpdate) / int256(PRECISION);
+
+        (uint160 sqrtPriceX96, , , ) = POOL_MANAGER.getSlot0(poolKey.toId());
+        cumulativeFundingDivBySqrtMark += fundingRate * int256(timeSinceLastUpdate) / int256(uint256(sqrtPriceX96)) / int256(PRECISION);
+
         lastFundingUpdate = block.timestamp;
     }
 
