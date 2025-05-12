@@ -58,6 +58,7 @@ contract PerpHook {
     // get liquidity, lower, & upper from position manager
     struct MakerPosition {
         address holder;
+        uint256 perpsBorrowed;
         int256 entryCumulativeFunding;
         int256 entryCumulativeFundingDivBySqrtMark;
     }
@@ -155,13 +156,14 @@ contract PerpHook {
             margin
         );
 
-        uint256 tokenId = _mintLiquidityPosition(tickLower, tickUpper, liquidity, type(uint128).max, margin);
+        (uint256 tokenId, uint256 perpsBorrowed) = _mintLiquidityPosition(tickLower, tickUpper, liquidity, type(uint128).max, margin);
 
         _updateCumulativeFunding();
         _updateFundingRate();
 
         makerPositions[tokenId] = MakerPosition({
             holder: msg.sender,
+            perpsBorrowed: perpsBorrowed,
             entryCumulativeFunding: cumulativeFunding,
             entryCumulativeFundingDivBySqrtMark: cumulativeFundingDivBySqrtMark
         });
@@ -177,10 +179,24 @@ contract PerpHook {
 
         if (makerPositions[makerPosId].holder != msg.sender) revert NotPositionHolder(msg.sender, makerPositions[makerPosId].holder);
 
-        bytes memory actions = abi.encodePacked(Actions.BURN_POSITION);
+        (uint256 perpsReceived, uint256 usdReceived) = _burnLiquidityPosition(makerPosId);
 
-        bytes[] memory params = new bytes[](1);
-        params[0] = abi.encode(makerPosId, 0, 0, bytes(""));
+        _updateCumulativeFunding();
+        _updateFundingRate();
+
+        if (perpsReceived > makerPositions[makerPosId].perpsBorrowed) {
+            usdReceived += _swapExactInputSingle(true, SafeCast.toUint128(perpsReceived - makerPositions[makerPosId].perpsBorrowed), 0);
+        }else {
+            usdReceived -= _swapExactOutputSingle(false, SafeCast.toUint128(makerPositions[makerPosId].perpsBorrowed - perpsReceived), type(uint128).max);
+        }
+
+        // calculate funding
+        // subtract funding
+        int256 funding = 0;
+
+        USDC.transfer(msg.sender, uint256(int256(usdReceived) + funding));
+
+        delete makerPositions[makerPosId];
     }
 
     function liquidateMaker(uint256 makerPosId) public { }
@@ -364,7 +380,7 @@ contract PerpHook {
         require(amountIn <= maxAmountIn, "Over max input amount");
     }
 
-    function _mintLiquidityPosition(int24 tickLower, int24 tickUpper, uint256 liquidity, uint128 amount0Max, uint128 amount1Max) internal returns (uint256 tokenId) {
+    function _mintLiquidityPosition(int24 tickLower, int24 tickUpper, uint256 liquidity, uint128 amount0Max, uint128 amount1Max) internal returns (uint256 tokenId, uint256 amount0In) {
         bytes memory actions = abi.encodePacked(uint8(Actions.MINT_POSITION), uint8(Actions.SETTLE_PAIR));
 
         bytes[] memory params = new bytes[](2); // new bytes[](3) for ETH liquidity positions
@@ -374,11 +390,37 @@ contract PerpHook {
 
         tokenId = POSITION_MANAGER.nextTokenId();
 
+        uint256 amount0BalanceBefore = poolKey.currency0.balanceOfSelf();
+
         uint256 deadline = block.timestamp + 20;
         POSITION_MANAGER.modifyLiquidities{value: 0}(
             abi.encode(actions, params),
             deadline
         );
+
+        uint256 amount0BalanceAfter = poolKey.currency0.balanceOfSelf();
+        amount0In = amount0BalanceBefore - amount0BalanceAfter;
+    }
+
+    function _burnLiquidityPosition(uint256 tokenId) internal returns (uint256 amount0Out, uint256 amount1Out) {
+        bytes memory actions = abi.encodePacked(Actions.BURN_POSITION);
+
+        bytes[] memory params = new bytes[](1);
+        params[0] = abi.encode(tokenId, 0, 0, bytes(""));
+
+        uint256 amount0BalanceBefore = poolKey.currency0.balanceOfSelf();
+        uint256 amount1BalanceBefore = poolKey.currency1.balanceOfSelf();
+
+        uint256 deadline = block.timestamp + 60;
+        POSITION_MANAGER.modifyLiquidities(
+            abi.encode(actions, params),
+            deadline
+        );
+
+        uint256 amount0BalanceAfter = poolKey.currency0.balanceOfSelf();
+        uint256 amount1BalanceAfter = poolKey.currency1.balanceOfSelf();
+        amount0Out = amount0BalanceAfter - amount0BalanceBefore;
+        amount1Out = amount1BalanceAfter - amount1BalanceBefore;
     }
 
     function _updateCumulativeFunding() internal {
