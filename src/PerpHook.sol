@@ -8,7 +8,7 @@ import { IHooks } from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import { IPoolManager } from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {IPositionManager} from "v4-periphery/src/interfaces/IPositionManager.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {LiquidityAmounts} from "@uniswap/v4-periphery/src/libraries/LiquidityAmounts.sol";
+import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import { StateLibrary } from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import { UniversalRouter } from "@uniswap/universal-router/contracts/UniversalRouter.sol";
@@ -51,14 +51,21 @@ import {SafeCast} from "@uniswap/v4-core/src/libraries/SafeCast.sol";
 // TODO: liquidation related functions visibility (external when possible instead of public)
 // TODO: incorporate for fees in token0 (maybe add to maker position size or convert to token1 fee)
 // TODO: using mark for liquidation can cause cascading liquidations, using index can make bad debt more likely
+// TODO: when storing psoitions, used returned values instead of arguemnts given (e.g. token1 out/in instead of margin) bc fees in pool
+// TODO: open maker positon rounding errors
+// TODO: hook dynamic fees for swaps from closing maker position (fee should be 0) vs taker swaps (fee should be normal); maybe only charge fee on open / close so that fees only charged in quote (open for long, close for short)
 
 contract PerpHook {
     using StateLibrary for IPoolManager;
 
-    // get liquidity, lower, & upper from position manager
     struct MakerPosition {
         address holder;
+        uint128 margin;
+        uint128 liquidity;
+        uint160 sqrtPriceLowerX96;
+        uint160 sqrtPriceUpperX96;
         uint256 perpsBorrowed;
+        uint256 usdBorrowed;
         int256 entryCumulativeFunding;
         int256 entryCumulativeFundingDivBySqrtMark;
     }
@@ -85,6 +92,9 @@ contract PerpHook {
     uint256 private immutable MAX_MARGIN;
     uint256 private immutable MIN_OPENING_LEVERAGE;
     uint256 private immutable MAX_OPENING_LEVERAGE;
+    uint256 private immutable LIQUIDATION_MARGIN_RATIO;
+    uint256 private immutable LIQUIDATION_FEE;
+    uint256 private immutable LIQUIDATION_FEE_SPLIT;
 
     IBeacon private immutable beacon;
 
@@ -102,7 +112,8 @@ contract PerpHook {
     error MarginTooHigh(uint256 desiredMargin, uint256 maxMargin);
     error LeverageTooLow(uint256 desiredLeverage, uint256 minOpeningLeverage);
     error LeverageTooHigh(uint256 desiredLeverage, uint256 maxOpeningLeverage);
-    error NotPositionHolder(address caller, address positionHolder);
+    error InvalidClose(address caller, address positionHolder, bool isLiquidatable);
+
     constructor(
         address usdc,
         uint24 lpFee,
@@ -115,7 +126,8 @@ contract PerpHook {
         uint256 maxMargin,
         uint256 minOpeningLeverage,
         uint256 maxOpeningLeverage,
-        uint160 startingPrice
+        uint160 startingPrice,
+        address _beacon
     ) {
         USDC = IERC20(usdc);
 
@@ -144,26 +156,41 @@ contract PerpHook {
         });
         // startingPrice expressed as floor(sqrt(token1 / token0) * 2^96)
         POOL_MANAGER.initialize(poolKey, startingPrice);
+
+        beacon = IBeacon(_beacon);
     }
 
-    function openMakerPosition(uint128 margin, int24 tickLower, int24 tickUpper) external { 
-        uint160 sqrtPriceLower = TickMath.getSqrtPriceAtTick(tickLower);
-        uint160 sqrtPriceUpper = TickMath.getSqrtPriceAtTick(tickUpper);
+    function openMakerPosition(uint128 margin, uint128 liquidity, int24 tickLower, int24 tickUpper) external { 
+        uint160 sqrtPriceLowerX96 = TickMath.getSqrtPriceAtTick(tickLower);
+        uint160 sqrtPriceUpperX96 = TickMath.getSqrtPriceAtTick(tickUpper);
 
-        uint128 liquidity = LiquidityAmounts.getLiquidityForAmount1(
-            sqrtPriceLower,
-            sqrtPriceUpper,
-            margin
+        (uint160 sqrtPriceX96, , , ) = POOL_MANAGER.getSlot0(poolKey.toId());
+
+        (uint256 amount0, uint256 amount1) = LiquidityAmounts.getAmountsForLiquidity(
+            sqrtPriceX96,
+            sqrtPriceLowerX96,
+            sqrtPriceUpperX96,
+            liquidity
         );
 
-        (uint256 tokenId, uint256 perpsBorrowed) = _mintLiquidityPosition(tickLower, tickUpper, liquidity, type(uint128).max, margin);
+        uint256 notionalValue = amount1 + FullMath.mulDiv(amount0, sqrtPriceX96, 2 ** 192);
+        uint256 leverage = FullMath.mulDiv(notionalValue, PRECISION, margin);
+
+        if (leverage > MAX_OPENING_LEVERAGE) revert LeverageTooHigh(leverage, MAX_OPENING_LEVERAGE);
+
+        (uint256 tokenId, uint256 perpsBorrowed, uint256 usdBorrowed) = _mintLiquidityPosition(tickLower, tickUpper, liquidity, type(uint128).max, margin);
 
         _updateCumulativeFunding();
         _updateFundingRate();
 
         makerPositions[tokenId] = MakerPosition({
             holder: msg.sender,
+            margin: margin,
+            liquidity: liquidity,
+            sqrtPriceLowerX96: sqrtPriceLowerX96,
+            sqrtPriceUpperX96: sqrtPriceUpperX96,
             perpsBorrowed: perpsBorrowed,
+            usdBorrowed: usdBorrowed,
             entryCumulativeFunding: cumulativeFunding,
             entryCumulativeFundingDivBySqrtMark: cumulativeFundingDivBySqrtMark
         });
@@ -172,29 +199,44 @@ contract PerpHook {
     }
 
     function closeMakerPosition(uint256 makerPosId) external { 
-        if (isMakerLiquidatable(makerPosId)) {
-            liquidateMaker(makerPosId);
-            return;
-        }
-
-        if (makerPositions[makerPosId].holder != msg.sender) revert NotPositionHolder(msg.sender, makerPositions[makerPosId].holder);
-
         (uint256 perpsReceived, uint256 usdReceived) = _burnLiquidityPosition(makerPosId);
+
+        int256 pnl = int256(usdReceived) - int256(makerPositions[makerPosId].usdBorrowed);
+        if (perpsReceived < makerPositions[makerPosId].perpsBorrowed) {
+            pnl -= int128(_swapExactOutputSingle(false, SafeCast.toUint128(makerPositions[makerPosId].perpsBorrowed - perpsReceived), type(uint128).max));
+        }else {
+            pnl -= int128(_swapExactInputSingle(true, SafeCast.toUint128(perpsReceived - makerPositions[makerPosId].perpsBorrowed), 0));
+        }
 
         _updateCumulativeFunding();
         _updateFundingRate();
-
-        if (perpsReceived > makerPositions[makerPosId].perpsBorrowed) {
-            usdReceived += _swapExactInputSingle(true, SafeCast.toUint128(perpsReceived - makerPositions[makerPosId].perpsBorrowed), 0);
-        }else {
-            usdReceived -= _swapExactOutputSingle(false, SafeCast.toUint128(makerPositions[makerPosId].perpsBorrowed - perpsReceived), type(uint128).max);
-        }
 
         // calculate funding
         // subtract funding
         int256 funding = 0;
 
-        USDC.transfer(msg.sender, uint256(int256(usdReceived) + funding));
+        uint256 effectiveMargin = uint256(int256(uint256(makerPositions[makerPosId].margin)) + pnl + funding);
+        uint256 liquidationFee = FullMath.mulDiv(effectiveMargin, LIQUIDATION_FEE, PRECISION);
+
+        (uint160 sqrtPriceX96, , , ) = POOL_MANAGER.getSlot0(poolKey.toId());
+
+        (uint256 amount0, uint256 amount1) = LiquidityAmounts.getAmountsForLiquidity(
+            sqrtPriceX96,
+            makerPositions[makerPosId].sqrtPriceLowerX96,
+            makerPositions[makerPosId].sqrtPriceUpperX96,
+            makerPositions[makerPosId].liquidity
+        );
+
+        uint256 notionalValue = amount1 + FullMath.mulDiv(amount0, sqrtPriceX96, 2 ** 192);
+
+        if (FullMath.mulDiv(effectiveMargin - liquidationFee, PRECISION, notionalValue) < LIQUIDATION_MARGIN_RATIO) {
+            USDC.transfer(msg.sender, effectiveMargin - liquidationFee);
+            USDC.transfer(msg.sender, FullMath.mulDiv(liquidationFee, LIQUIDATION_FEE_SPLIT, PRECISION));
+        } else if (makerPositions[makerPosId].holder == msg.sender) {
+            USDC.transfer(msg.sender, effectiveMargin);
+        } else {
+            revert InvalidClose(msg.sender, makerPositions[makerPosId].holder, false);
+        }
 
         delete makerPositions[makerPosId];
     }
@@ -237,13 +279,6 @@ contract PerpHook {
     }
 
     function closeTakerPosition(uint256 takerPosId) external { 
-        if (isTakerLiquidatable(takerPosId)) {
-            liquidateTaker(takerPosId);
-            return;
-        }
-
-        if (takerPositions[takerPosId].holder != msg.sender) revert NotPositionHolder(msg.sender, takerPositions[takerPosId].holder);
-
         uint256 notionalValue;
         int256 pnl;
         if (takerPositions[takerPosId].isLong) {
@@ -260,15 +295,20 @@ contract PerpHook {
         int256 funding = (takerPositions[takerPosId].entryCumulativeFunding - cumulativeFunding) * SafeCast.toInt256(takerPositions[takerPosId].size);
         if (takerPositions[takerPosId].isLong) funding = -funding;
 
-        USDC.transfer(msg.sender, uint256(int256(takerPositions[takerPosId].margin) + pnl + funding));
+        uint256 effectiveMargin = uint256(int256(takerPositions[takerPosId].margin) + pnl + funding);
+        uint256 liquidationFee = FullMath.mulDiv(effectiveMargin, LIQUIDATION_FEE, PRECISION);
+
+        // check if isliquidatable, then liquidate, else check caller, then close, else revert
+        if (FullMath.mulDiv(effectiveMargin - liquidationFee, PRECISION, notionalValue) < LIQUIDATION_MARGIN_RATIO) {
+            USDC.transfer(takerPositions[takerPosId].holder, effectiveMargin - liquidationFee);
+            USDC.transfer(msg.sender, FullMath.mulDiv(liquidationFee, LIQUIDATION_FEE_SPLIT , PRECISION));
+        } else if (takerPositions[takerPosId].holder == msg.sender) {
+            USDC.transfer(takerPositions[takerPosId].holder, uint256(int256(takerPositions[takerPosId].margin) + pnl + funding));
+        } else {
+            revert InvalidClose(msg.sender, takerPositions[takerPosId].holder, false);
+        }
 
         delete takerPositions[takerPosId];
-    }
-
-    function liquidateTaker(uint256 takerPosId) public { }
-
-    function isTakerLiquidatable(uint256 takerPosId) public view returns (bool) {
-        
     }
 
     function _approveTokenWithPermit2(address token, uint160 amount, uint48 expiration) internal {
@@ -380,7 +420,7 @@ contract PerpHook {
         require(amountIn <= maxAmountIn, "Over max input amount");
     }
 
-    function _mintLiquidityPosition(int24 tickLower, int24 tickUpper, uint256 liquidity, uint128 amount0Max, uint128 amount1Max) internal returns (uint256 tokenId, uint256 amount0In) {
+    function _mintLiquidityPosition(int24 tickLower, int24 tickUpper, uint256 liquidity, uint128 amount0Max, uint128 amount1Max) internal returns (uint256 tokenId, uint256 amount0In, uint256 amount1In) {
         bytes memory actions = abi.encodePacked(uint8(Actions.MINT_POSITION), uint8(Actions.SETTLE_PAIR));
 
         bytes[] memory params = new bytes[](2); // new bytes[](3) for ETH liquidity positions
@@ -391,6 +431,7 @@ contract PerpHook {
         tokenId = POSITION_MANAGER.nextTokenId();
 
         uint256 amount0BalanceBefore = poolKey.currency0.balanceOfSelf();
+        uint256 amount1BalanceBefore = poolKey.currency1.balanceOfSelf();
 
         uint256 deadline = block.timestamp + 20;
         POSITION_MANAGER.modifyLiquidities{value: 0}(
@@ -399,7 +440,10 @@ contract PerpHook {
         );
 
         uint256 amount0BalanceAfter = poolKey.currency0.balanceOfSelf();
+        uint256 amount1BalanceAfter = poolKey.currency1.balanceOfSelf();
+
         amount0In = amount0BalanceBefore - amount0BalanceAfter;
+        amount1In = amount1BalanceBefore - amount1BalanceAfter;
     }
 
     function _burnLiquidityPosition(uint256 tokenId) internal returns (uint256 amount0Out, uint256 amount1Out) {
