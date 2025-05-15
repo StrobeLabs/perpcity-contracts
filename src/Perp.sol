@@ -1,309 +1,496 @@
-// SPDX-License-Identifier: GPL-3.0
-pragma solidity ^0.8.25;
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.26;
 
-import { vAMM } from "./vAMM.sol";
-import { Vault } from "./Vault.sol";
+import { AccountingToken } from "./AccountingToken.sol";
+import { PoolKey } from "@uniswap/v4-core/src/types/PoolKey.sol";
+import { Currency } from "@uniswap/v4-core/src/types/Currency.sol";
+import { IHooks } from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import { IPoolManager } from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import {IPositionManager} from "v4-periphery/src/interfaces/IPositionManager.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
+import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
+import { StateLibrary } from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import { UniversalRouter } from "@uniswap/universal-router/contracts/UniversalRouter.sol";
+import { Commands } from "@uniswap/universal-router/contracts/libraries/Commands.sol";
+import { IPoolManager } from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import { IV4Router } from "@uniswap/v4-periphery/src/interfaces/IV4Router.sol";
+import { Actions } from "@uniswap/v4-periphery/src/libraries/Actions.sol";
+import { IPermit2 } from "@uniswap/permit2/src/interfaces/IPermit2.sol";
 import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import { Math } from "@openzeppelin/contracts/utils/math/Math.sol";
 import { IBeacon } from "./interfaces/IBeacon.sol";
-import { UUPSUpgradeable } from "@openzeppelin/contracts-upgradeable/proxy/utils/UUPSUpgradeable.sol";
-import { Initializable } from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
-import { OwnableUpgradeable } from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
+import {SafeCast} from "@uniswap/v4-core/src/libraries/SafeCast.sol";
+import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
 
-contract Perp is Initializable, UUPSUpgradeable, OwnableUpgradeable, Vault, vAMM {
-    struct Position {
+// TODO: organize import order
+// TODO: remove unused imports
+// TODO: organize state variable order
+// TODO: less arbitrary starting accounting token supply
+// TODO: use ERC-6909 for accounting tokens
+// TODO: correct typing for structs, params (for safety), and global variables / constants
+//      - uint128 for margin and leverage
+//      - uint24 for fee
+//      - int24 for tickSpacing
+//      - uint128 for margin
+//      - uint128 for leverage
+// TODO: less arbitrary deadline for ROUTER.execute
+// TODO: check for rounding errors due to setting token supply to max uint256
+// TODO: see if there's a way to keep poolKey immutable
+// TODO: check if there's something better to put than 0 for minAmountOut in _swapExactInputSingle() in
+// openTakerPosition()
+// TODO: ensure reversing SETTLE and TAKE for exact out is correct
+// TODO: replace any requires left with custom errors
+// TODO: reorder structs for packing
+// TODO: check for rounding errors
+// TODO: check uint218 castings for safety (maybe use uniswap safe casting library)
+// TODO: maybe check currency1 balance before and after position mint and pull that instead of margin
+// TODO: maybe use uniswap math for funding rate etc. instead of custom math with PRECISION (maybe use prb-math)
+// TODO: more sensible function ordering
+// TODO: solutoin for markPrice() visibility to make call cheaper in _updateFundingRate() but still allow external queries
+// TODO: use TWAPS for funding (uniswap price oracle, think of solution for index)
+// TODO: simplify int256 and uint256 mixing / casting for funding related variables
+// TODO: liquidation related functions visibility (external when possible instead of public)
+// TODO: incorporate for fees in token0 (maybe add to maker position size or convert to token1 fee)
+// TODO: using mark for liquidation can cause cascading liquidations, using index can make bad debt more likely
+// TODO: when storing psoitions, used returned values instead of arguemnts given (e.g. token1 out/in instead of margin) bc fees in pool
+// TODO: open maker positon rounding errors
+// TODO: hook dynamic fees for swaps from closing maker position (fee should be 0) vs taker swaps (fee should be normal); maybe only charge fee on open / close so that fees only charged in quote (open for long, close for short)
+
+contract Perp {
+    using StateLibrary for IPoolManager;
+
+    struct MakerPosition {
+        address holder;
+        uint128 margin;
+        uint128 liquidity;
+        uint160 sqrtPriceLowerX96;
+        uint160 sqrtPriceUpperX96;
+        uint256 perpsBorrowed;
+        uint256 usdBorrowed;
+        int256 entryCumulativeFunding;
+        int256 entryCumulativeFundingDivBySqrtMark;
+    }
+
+    struct TakerPosition {
+        address holder;
         bool isLong;
-        uint256 size; // number of perp assets held, with PERP_PRECISION
-        uint256 margin; // USDC put up as collateral
-        uint256 entryValue; // USDC value of the position at the time of entry; used to calculate pnl
-        int256 entryCumulativeFunding; // cumulativeFunding at the time of entry; used to calculate funding
-        uint256 shares; // shares minted to this contract when position was opened
+        uint128 size;
+        uint256 margin;
+        uint256 entryValue;
+        int256 entryCumulativeFunding;
     }
 
-    mapping(address holder => Position position) public positions;
+    IERC20 private immutable USDC;
+    uint24 private immutable TRADING_FEE;
 
-    // USDC payed (or received) per second per position size due to funding, with PRECISION
-    // to get a daily percentage, multiply by 86400 (seconds in a day), divide by markPrice and by PRECISION
-    int256 public fundingRate;
+    IPoolManager private immutable POOL_MANAGER;
+    IPositionManager private immutable POSITION_MANAGER;
+    UniversalRouter private immutable ROUTER;
+    IPermit2 private immutable PERMIT2;
 
-    // USDC owed (or owed to) since contract deployment per position size due to funding
-    // + means longs owe shorts, - means shorts owe longs
-    int256 public cumulativeFunding;
+    PoolKey private poolKey;
 
-    uint256 public lastFundingUpdate;
+    uint256 private immutable MIN_MARGIN;
+    uint256 private immutable MAX_MARGIN;
+    uint256 private immutable MIN_OPENING_LEVERAGE;
+    uint256 private immutable MAX_OPENING_LEVERAGE;
+    uint256 private immutable LIQUIDATION_MARGIN_RATIO;
+    uint256 private immutable LIQUIDATION_FEE;
+    uint256 private immutable LIQUIDATION_FEE_SPLIT;
 
-    // beacon used to get the index price
-    IBeacon public beacon;
+    IBeacon private immutable beacon;
 
-    uint256 public constant PRECISION = 1e18;
-    uint256 public constant MIN_POSITION_SIZE = 1e17; // 0.1 PERPs
-    uint256 public constant MIN_MARGIN = 5e6; // 5 USDC
-    uint256 public constant MAX_MARGIN = 100e6; // 100 USDC
-    uint256 public constant MAX_LEVERAGE = 10; // 10x
-    uint256 public constant FUNDING_FEE_PERCENTAGE = 1e16; // 1% or 0.01
-    uint256 public constant TRADING_FEE_PERCENTAGE = 1e16; // 1% or 0.01
-    uint256 public constant LIQUIDATION_FEE_PERCENTAGE = 25e15; // 2.5% or 0.025
-    uint256 public constant LIQUIDATION_MARGIN_RATIO = 1e17; // 10% or 0.1
+    uint256 private constant PRECISION = 1e18;
 
-    event MarketCreated(address beacon, uint256 indexPrice);
-    event PositionOpened(
-        address indexed holder,
-        bool isLong,
-        uint256 size,
-        uint256 margin,
-        uint256 entryValue,
-        int256 entryCumulativeFunding,
-        uint256 newMarkPrice
-    );
-    event PositionClosed(
-        address indexed holder,
-        bool isLong,
-        uint256 size,
-        uint256 margin,
-        uint256 exitValue,
-        int256 exitCumulativeFunding,
-        uint256 newMarkPrice,
-        bool isLiquidation
-    );
-    event FundingRateUpdated(int256 fundingRate);
+    uint256 private nextTakerPosId;
+    mapping(uint256 takerPosId => TakerPosition takerPos) private takerPositions;
+    mapping(uint256 makerPosId => MakerPosition makerPos) private makerPositions;
+    int256 private fundingRate;
+    int256 private cumulativeFunding;
+    int256 private cumulativeFundingDivBySqrtMark;
+    uint256 private lastFundingUpdate;
+    
+    error MarginTooLow(uint256 desiredMargin, uint256 minMargin);
+    error MarginTooHigh(uint256 desiredMargin, uint256 maxMargin);
+    error LeverageTooLow(uint256 desiredLeverage, uint256 minOpeningLeverage);
+    error LeverageTooHigh(uint256 desiredLeverage, uint256 maxOpeningLeverage);
+    error InvalidClose(address caller, address positionHolder, bool isLiquidatable);
 
-    error PositionAlreadyExists();
-    error PositionSizeTooLow();
-    error MarginTooLow();
-    error MarginTooHigh();
-    error InsufficientBuyingPower();
-    error PositionNotFound();
-    error PositionLiquidatable();
-    error PositionNotLiquidatable();
-    error UnauthorizedClose();
+    constructor(
+        address usdc,
+        uint24 tradingFee,
+        int24 tickSpacing,
+        address poolManager,
+        address positionManager,
+        address router,
+        address permit2,
+        uint256 minMargin,
+        uint256 maxMargin,
+        uint256 minOpeningLeverage,
+        uint256 maxOpeningLeverage,
+        uint160 startingPrice,
+        address _beacon,
+        address hook
+    ) {
+        USDC = IERC20(usdc);
+        TRADING_FEE = tradingFee;
 
-    /// @custom:oz-upgrades-unsafe-allow constructor
-    constructor() {
-        _disableInitializers();
+        POOL_MANAGER = IPoolManager(poolManager);
+        POSITION_MANAGER = IPositionManager(positionManager);
+        ROUTER = UniversalRouter(payable(router));
+        PERMIT2 = IPermit2(permit2);
+
+        MIN_MARGIN = minMargin;
+        MAX_MARGIN = maxMargin;
+        MIN_OPENING_LEVERAGE = minOpeningLeverage;
+        MAX_OPENING_LEVERAGE = maxOpeningLeverage;
+
+        AccountingToken perpAccounting = new AccountingToken("Perp Accounting Token", "PERP", type(uint256).max);
+        AccountingToken usdAccounting = new AccountingToken("USD Accounting Token", "USD", type(uint256).max);
+
+        _approveTokenWithPermit2(address(perpAccounting), type(uint160).max, type(uint48).max);
+        _approveTokenWithPermit2(address(usdAccounting), type(uint160).max, type(uint48).max);
+
+        poolKey = PoolKey({
+            currency0: Currency.wrap(address(perpAccounting)),
+            currency1: Currency.wrap(address(usdAccounting)),
+            fee: LPFeeLibrary.DYNAMIC_FEE_FLAG,
+            tickSpacing: tickSpacing,
+            hooks: IHooks(hook)
+        });
+        // startingPrice expressed as floor(sqrt(token1 / token0) * 2^96)
+        POOL_MANAGER.initialize(poolKey, startingPrice);
+
+        beacon = IBeacon(_beacon);
     }
 
-    function initialize(
-        IERC20 usdcToken,
-        string memory vaultTokenName,
-        string memory vaultTokenSymbol,
-        uint256 indexPrice,
-        IBeacon _beacon,
-        address initialOwner
-    )
-        public
-        initializer
-    {
-        __UUPSUpgradeable_init();
-        __Ownable_init(initialOwner);
+    function openMakerPosition(uint128 margin, uint128 liquidity, int24 tickLower, int24 tickUpper) external { 
+        uint160 sqrtPriceLowerX96 = TickMath.getSqrtPriceAtTick(tickLower);
+        uint160 sqrtPriceUpperX96 = TickMath.getSqrtPriceAtTick(tickUpper);
 
-        // Initialize DebtVault and vAMM
-        __DebtVault_init(usdcToken, vaultTokenName, vaultTokenSymbol);
-        __vAMM_init(indexPrice);
+        (uint160 sqrtPriceX96, , , ) = POOL_MANAGER.getSlot0(poolKey.toId());
 
-        beacon = _beacon;
-        emit MarketCreated(address(beacon), indexPrice);
-    }
-
-    function _authorizeUpgrade(address newImplementation) internal override onlyOwner { }
-
-    function openPosition(bool isLong, uint256 size, uint256 margin) external {
-        if (positions[msg.sender].size > 0) revert PositionAlreadyExists();
-        if (size < MIN_POSITION_SIZE) revert PositionSizeTooLow();
-        if (margin < MIN_MARGIN) revert MarginTooLow();
-        if (margin > MAX_MARGIN) revert MarginTooHigh();
-
-        // deposit margin into DebtVault so that LPs can't claim it as yield
-        uint256 shares = deposit(margin, address(this));
-
-        // update vAMM supplies with requested size and receive USDC value of position
-        uint256 requiredBuyingPower = _changePerpSupply(isLong, size);
-        // check if margin (with at most MAX_LEVERAGE) provides enough buying power
-        if (margin * MAX_LEVERAGE < requiredBuyingPower) revert InsufficientBuyingPower();
-
-        _updateCumulativeFunding();
-        _updateFundingRate();
-
-        positions[msg.sender] = Position(isLong, size, margin, requiredBuyingPower, cumulativeFunding, shares);
-        emit PositionOpened(msg.sender, isLong, size, margin, requiredBuyingPower, cumulativeFunding, markPrice());
-    }
-
-    // used to close or liquidate a position
-    function closePosition(address holder) external {
-        Position memory position = positions[holder];
-        if (position.size == 0) revert PositionNotFound();
-
-        // update vAMM supplies with position size and receive current USDC value of position
-        uint256 positionValue = _changePerpSupply(!position.isLong, position.size);
-
-        int256 pnl = int256(positionValue) - int256(position.entryValue);
-        if (!position.isLong) pnl = -pnl;
-
-        _updateCumulativeFunding();
-        _updateFundingRate();
-
-        // funding per position size calculated as change in cumulativeFunding since entry, negated if long
-        int256 fundingDifference = cumulativeFunding - position.entryCumulativeFunding;
-        // PERP_PRECISION cancels out position.size PRECISION
-        int256 funding = fundingDifference * int256(position.size) / int256(PERP_PRECISION);
-        if (position.isLong) funding = -funding;
-
-        // if the trader is paying funding, charge a fee
-        int256 fundingFee = 0;
-        if (funding < 0) {
-            fundingFee = funding * int256(FUNDING_FEE_PERCENTAGE) / int256(PRECISION);
-            fundingFee = -fundingFee;
-        }
-
-        int256 leftoverMargin = int256(position.margin) + funding + pnl;
-        if (leftoverMargin < 0) leftoverMargin = 0;
-
-        uint256 marginRatio = Math.mulDiv(uint256(leftoverMargin), PRECISION, positionValue);
-        bool isLiquidatable = marginRatio < LIQUIDATION_MARGIN_RATIO;
-
-        // if position is not liquidatable, only the holder can close it
-        if (!isLiquidatable && msg.sender != holder) revert UnauthorizedClose();
-
-        // if position is liquidatable, charge liquidation fee, otherwise charge trading fee
-        uint256 fee = isLiquidatable
-            ? Math.mulDiv(positionValue, LIQUIDATION_FEE_PERCENTAGE, PRECISION)
-            : Math.mulDiv(positionValue, TRADING_FEE_PERCENTAGE, PRECISION);
-
-        int256 netPayout = leftoverMargin - int256(fee) - fundingFee;
-        if (netPayout < 0) netPayout = 0;
-
-        // transfer netPayout to position holder
-        IERC20(asset()).transfer(holder, uint256(netPayout));
-
-        // if a liquidation, pay the liquidator half of the liquidation fee
-        if (isLiquidatable) {
-            uint256 liquidatorPayment = fee / 2;
-            IERC20(asset()).transfer(msg.sender, liquidatorPayment);
-        }
-
-        // burn vault tokens so yield is not stolen from LPs
-        _burn(address(this), position.shares);
-
-        emit PositionClosed(
-            holder,
-            position.isLong,
-            position.size,
-            position.margin,
-            positionValue,
-            cumulativeFunding,
-            markPrice(),
-            isLiquidatable
+        (uint256 amount0, uint256 amount1) = LiquidityAmounts.getAmountsForLiquidity(
+            sqrtPriceX96,
+            sqrtPriceLowerX96,
+            sqrtPriceUpperX96,
+            liquidity
         );
-        delete positions[holder];
+
+        uint256 notionalValue = amount1 + FullMath.mulDiv(amount0, sqrtPriceX96, 2 ** 192);
+        uint256 leverage = FullMath.mulDiv(notionalValue, PRECISION, margin);
+
+        if (leverage > MAX_OPENING_LEVERAGE) revert LeverageTooHigh(leverage, MAX_OPENING_LEVERAGE);
+
+        (uint256 tokenId, uint256 perpsBorrowed, uint256 usdBorrowed) = _mintLiquidityPosition(tickLower, tickUpper, liquidity, type(uint128).max, margin);
+
+        _updateCumulativeFunding();
+        _updateFundingRate();
+
+        makerPositions[tokenId] = MakerPosition({
+            holder: msg.sender,
+            margin: margin,
+            liquidity: liquidity,
+            sqrtPriceLowerX96: sqrtPriceLowerX96,
+            sqrtPriceUpperX96: sqrtPriceUpperX96,
+            perpsBorrowed: perpsBorrowed,
+            usdBorrowed: usdBorrowed,
+            entryCumulativeFunding: cumulativeFunding,
+            entryCumulativeFundingDivBySqrtMark: cumulativeFundingDivBySqrtMark
+        });
+
+        USDC.transferFrom(msg.sender, address(this), margin);
     }
 
-    // incorporates funding owed (or owed to) since last funding update to cumulativeFunding
+    function closeMakerPosition(uint256 makerPosId) external { 
+        (uint256 perpsReceived, uint256 usdReceived) = _burnLiquidityPosition(makerPosId);
+
+        int256 pnl = int256(usdReceived) - int256(makerPositions[makerPosId].usdBorrowed);
+        if (perpsReceived < makerPositions[makerPosId].perpsBorrowed) {
+            pnl -= int128(_swapExactOutputSingle(false, SafeCast.toUint128(makerPositions[makerPosId].perpsBorrowed - perpsReceived), type(uint128).max, 0));
+        }else {
+            pnl -= int128(_swapExactInputSingle(true, SafeCast.toUint128(perpsReceived - makerPositions[makerPosId].perpsBorrowed), 0, 0));
+        }
+
+        _updateCumulativeFunding();
+        _updateFundingRate();
+
+        // calculate funding
+        // subtract funding
+        int256 funding = 0;
+
+        uint256 effectiveMargin = uint256(int256(uint256(makerPositions[makerPosId].margin)) + pnl + funding);
+        uint256 liquidationFee = FullMath.mulDiv(effectiveMargin, LIQUIDATION_FEE, PRECISION);
+
+        (uint160 sqrtPriceX96, , , ) = POOL_MANAGER.getSlot0(poolKey.toId());
+
+        (uint256 amount0, uint256 amount1) = LiquidityAmounts.getAmountsForLiquidity(
+            sqrtPriceX96,
+            makerPositions[makerPosId].sqrtPriceLowerX96,
+            makerPositions[makerPosId].sqrtPriceUpperX96,
+            makerPositions[makerPosId].liquidity
+        );
+
+        uint256 notionalValue = amount1 + FullMath.mulDiv(amount0, sqrtPriceX96, 2 ** 192);
+
+        if (FullMath.mulDiv(effectiveMargin - liquidationFee, PRECISION, notionalValue) < LIQUIDATION_MARGIN_RATIO) {
+            USDC.transfer(msg.sender, effectiveMargin - liquidationFee);
+            USDC.transfer(msg.sender, FullMath.mulDiv(liquidationFee, LIQUIDATION_FEE_SPLIT, PRECISION));
+        } else if (makerPositions[makerPosId].holder == msg.sender) {
+            USDC.transfer(msg.sender, effectiveMargin);
+        } else {
+            revert InvalidClose(msg.sender, makerPositions[makerPosId].holder, false);
+        }
+
+        delete makerPositions[makerPosId];
+    }
+
+    function liquidateMaker(uint256 makerPosId) public { }
+
+    function isMakerLiquidatable(uint256 makerPosId) public view returns (bool) {
+        
+    }
+
+    function openTakerPosition(bool isLong, uint128 margin, uint128 leverage) external {
+        if (margin < MIN_MARGIN) revert MarginTooLow(margin, MIN_MARGIN);
+        if (margin > MAX_MARGIN) revert MarginTooHigh(margin, MAX_MARGIN);
+        if (leverage < MIN_OPENING_LEVERAGE) revert LeverageTooLow(leverage, MIN_OPENING_LEVERAGE);
+        if (leverage > MAX_OPENING_LEVERAGE) revert LeverageTooHigh(leverage, MAX_OPENING_LEVERAGE);
+
+        uint128 perpsMoved;
+        if (isLong) {
+            uint128 amountIn = margin * leverage; // usd moved in
+            perpsMoved = _swapExactInputSingle(false, amountIn, 0, TRADING_FEE); // perps moved out
+        } else {
+            uint128 amountOut = margin * leverage; // usd moved out
+            perpsMoved = _swapExactOutputSingle(true, amountOut, type(uint128).max, 0); // perps moved in
+        }
+
+        _updateCumulativeFunding();
+        _updateFundingRate();
+
+        takerPositions[nextTakerPosId] = TakerPosition({
+            holder: msg.sender,
+            isLong: isLong,
+            size: perpsMoved,
+            margin: margin,
+            entryValue: margin * leverage,
+            entryCumulativeFunding: cumulativeFunding
+        });
+        nextTakerPosId++;
+
+        USDC.transferFrom(msg.sender, address(this), margin);
+    }
+
+    function closeTakerPosition(uint256 takerPosId) external { 
+        uint256 notionalValue;
+        int256 pnl;
+        if (takerPositions[takerPosId].isLong) {
+            notionalValue = _swapExactInputSingle(false, takerPositions[takerPosId].size, 0, 0);
+            pnl = int256(notionalValue) - int256(takerPositions[takerPosId].entryValue);
+        } else {
+            notionalValue = _swapExactOutputSingle(true, takerPositions[takerPosId].size, type(uint128).max, TRADING_FEE);
+            pnl = int256(takerPositions[takerPosId].entryValue) - int256(notionalValue);
+        }
+
+        _updateCumulativeFunding();
+        _updateFundingRate();
+
+        int256 funding = (takerPositions[takerPosId].entryCumulativeFunding - cumulativeFunding) * SafeCast.toInt256(takerPositions[takerPosId].size);
+        if (takerPositions[takerPosId].isLong) funding = -funding;
+
+        uint256 effectiveMargin = uint256(int256(takerPositions[takerPosId].margin) + pnl + funding);
+        uint256 liquidationFee = FullMath.mulDiv(effectiveMargin, LIQUIDATION_FEE, PRECISION);
+
+        // check if isliquidatable, then liquidate, else check caller, then close, else revert
+        if (FullMath.mulDiv(effectiveMargin - liquidationFee, PRECISION, notionalValue) < LIQUIDATION_MARGIN_RATIO) {
+            USDC.transfer(takerPositions[takerPosId].holder, effectiveMargin - liquidationFee);
+            USDC.transfer(msg.sender, FullMath.mulDiv(liquidationFee, LIQUIDATION_FEE_SPLIT , PRECISION));
+        } else if (takerPositions[takerPosId].holder == msg.sender) {
+            USDC.transfer(takerPositions[takerPosId].holder, uint256(int256(takerPositions[takerPosId].margin) + pnl + funding));
+        } else {
+            revert InvalidClose(msg.sender, takerPositions[takerPosId].holder, false);
+        }
+
+        delete takerPositions[takerPosId];
+    }
+
+    function _approveTokenWithPermit2(address token, uint160 amount, uint48 expiration) internal {
+        IERC20(token).approve(address(PERMIT2), type(uint256).max);
+        PERMIT2.approve(token, address(ROUTER), amount, expiration);
+    }
+
+    function _swapExactInputSingle(
+        bool zeroForOne,
+        uint128 amountIn,
+        uint128 minAmountOut,
+        uint24 fee
+    )
+        internal
+        returns (uint128 amountOut)
+    {
+        // Encode the Universal Router command
+        bytes memory commands = abi.encodePacked(uint8(Commands.V4_SWAP));
+        bytes[] memory inputs = new bytes[](1);
+
+        // Encode V4Router actions
+        bytes memory actions =
+            abi.encodePacked(uint8(Actions.SWAP_EXACT_IN_SINGLE), uint8(Actions.SETTLE_ALL), uint8(Actions.TAKE_ALL));
+
+        // Prepare parameters for each action
+        bytes[] memory params = new bytes[](3);
+        params[0] = abi.encode(
+            IV4Router.ExactInputSingleParams({
+                poolKey: poolKey,
+                zeroForOne: zeroForOne,
+                amountIn: amountIn,
+                amountOutMinimum: minAmountOut,
+                hookData: abi.encode(fee)
+            })
+        );
+
+        // Get input and output currencies based on swap direction
+        Currency inputCurrency = zeroForOne ? poolKey.currency0 : poolKey.currency1;
+        Currency outputCurrency = zeroForOne ? poolKey.currency1 : poolKey.currency0;
+
+        // Encode settle and take parameters
+        params[1] = abi.encode(inputCurrency, amountIn);
+        params[2] = abi.encode(outputCurrency, minAmountOut);
+
+        // Combine actions and params into inputs
+        inputs[0] = abi.encode(actions, params);
+
+        // Get balance of output currency before swap, used to calculate amountOut
+        uint256 outputCurrencyBalanceBefore = outputCurrency.balanceOfSelf();
+
+        // Execute the swap
+        uint256 deadline = block.timestamp + 20;
+        ROUTER.execute(commands, inputs, deadline);
+
+        // Verify and return the output amount
+        uint256 outputCurrencyBalanceAfter = outputCurrency.balanceOfSelf();
+        amountOut = SafeCast.toUint128(outputCurrencyBalanceAfter - outputCurrencyBalanceBefore);
+        require(amountOut >= minAmountOut, "Under min output amount");
+    }
+
+    function _swapExactOutputSingle(
+        bool zeroForOne,
+        uint128 amountOut,
+        uint128 maxAmountIn,
+        uint24 fee
+    )
+        internal
+        returns (uint128 amountIn)
+    {
+        // Encode the Universal Router command
+        bytes memory commands = abi.encodePacked(uint8(Commands.V4_SWAP));
+        bytes[] memory inputs = new bytes[](1);
+
+        // Encode V4Router actions
+        bytes memory actions =
+            abi.encodePacked(uint8(Actions.SWAP_EXACT_OUT_SINGLE), uint8(Actions.TAKE_ALL), uint8(Actions.SETTLE_ALL));
+
+        // Prepare parameters for each action
+        bytes[] memory params = new bytes[](3);
+        params[0] = abi.encode(
+            IV4Router.ExactOutputSingleParams({
+                poolKey: poolKey,
+                zeroForOne: zeroForOne,
+                amountOut: amountOut,
+                amountInMaximum: maxAmountIn,
+                hookData: abi.encode(fee)
+            })
+        );
+
+        // Get input and output currencies based on swap direction
+        Currency inputCurrency = zeroForOne ? poolKey.currency0 : poolKey.currency1;
+        Currency outputCurrency = zeroForOne ? poolKey.currency1 : poolKey.currency0;
+
+        // Encode settle and take parameters
+        params[1] = abi.encode(outputCurrency, amountOut);
+        params[2] = abi.encode(inputCurrency, maxAmountIn);
+
+        // Combine actions and params into inputs
+        inputs[0] = abi.encode(actions, params);
+
+        // Get balance of output currency before swap, used to calculate amountOut
+        uint256 inputCurrencyBalanceBefore = inputCurrency.balanceOfSelf();
+
+        // Execute the swap
+        uint256 deadline = block.timestamp + 20;
+        ROUTER.execute(commands, inputs, deadline);
+
+        // Verify and return the output amount
+        uint256 inputCurrencyBalanceAfter = inputCurrency.balanceOfSelf();
+        amountIn = SafeCast.toUint128(inputCurrencyBalanceBefore - inputCurrencyBalanceAfter);
+        require(amountIn <= maxAmountIn, "Over max input amount");
+    }
+
+    function _mintLiquidityPosition(int24 tickLower, int24 tickUpper, uint256 liquidity, uint128 amount0Max, uint128 amount1Max) internal returns (uint256 tokenId, uint256 amount0In, uint256 amount1In) {
+        bytes memory actions = abi.encodePacked(uint8(Actions.MINT_POSITION), uint8(Actions.SETTLE_PAIR));
+
+        bytes[] memory params = new bytes[](2); // new bytes[](3) for ETH liquidity positions
+
+        params[0] = abi.encode(poolKey, tickLower, tickUpper, liquidity, amount0Max, amount1Max, address(this), bytes(""));
+        params[1] = abi.encode(poolKey.currency0, poolKey.currency1);
+
+        tokenId = POSITION_MANAGER.nextTokenId();
+
+        uint256 amount0BalanceBefore = poolKey.currency0.balanceOfSelf();
+        uint256 amount1BalanceBefore = poolKey.currency1.balanceOfSelf();
+
+        uint256 deadline = block.timestamp + 20;
+        POSITION_MANAGER.modifyLiquidities{value: 0}(
+            abi.encode(actions, params),
+            deadline
+        );
+
+        uint256 amount0BalanceAfter = poolKey.currency0.balanceOfSelf();
+        uint256 amount1BalanceAfter = poolKey.currency1.balanceOfSelf();
+
+        amount0In = amount0BalanceBefore - amount0BalanceAfter;
+        amount1In = amount1BalanceBefore - amount1BalanceAfter;
+    }
+
+    function _burnLiquidityPosition(uint256 tokenId) internal returns (uint256 amount0Out, uint256 amount1Out) {
+        bytes memory actions = abi.encodePacked(Actions.BURN_POSITION);
+
+        bytes[] memory params = new bytes[](1);
+        params[0] = abi.encode(tokenId, 0, 0, bytes(""));
+
+        uint256 amount0BalanceBefore = poolKey.currency0.balanceOfSelf();
+        uint256 amount1BalanceBefore = poolKey.currency1.balanceOfSelf();
+
+        uint256 deadline = block.timestamp + 60;
+        POSITION_MANAGER.modifyLiquidities(
+            abi.encode(actions, params),
+            deadline
+        );
+
+        uint256 amount0BalanceAfter = poolKey.currency0.balanceOfSelf();
+        uint256 amount1BalanceAfter = poolKey.currency1.balanceOfSelf();
+        amount0Out = amount0BalanceAfter - amount0BalanceBefore;
+        amount1Out = amount1BalanceAfter - amount1BalanceBefore;
+    }
+
     function _updateCumulativeFunding() internal {
         uint256 timeSinceLastUpdate = block.timestamp - lastFundingUpdate;
         // funding owed per second * time since last update (in seconds); PRECISION cancels out fundingRate PRECISION
-        int256 fundingUpdate = fundingRate * int256(timeSinceLastUpdate) / int256(PRECISION);
-        cumulativeFunding += fundingUpdate;
+        cumulativeFunding += fundingRate * int256(timeSinceLastUpdate) / int256(PRECISION);
+
+        (uint160 sqrtPriceX96, , , ) = POOL_MANAGER.getSlot0(poolKey.toId());
+        cumulativeFundingDivBySqrtMark += fundingRate * int256(timeSinceLastUpdate) / int256(uint256(sqrtPriceX96)) / int256(PRECISION);
+
         lastFundingUpdate = block.timestamp;
     }
 
-    // updates fundingRate based on the difference between markPrice and indexPrice
     function _updateFundingRate() internal {
-        int256 markPrice = int256(markPrice());
-        IERC20(asset()).approve(address(beacon), beacon.getFee());
-        int256 indexPrice = int256(beacon.getData());
-        // |markPrice - indexPrice| would be payed (or received) over the next 1 day if fundingRate stayed constant
-        fundingRate = (markPrice - indexPrice) * int256(PRECISION) / 1 days;
-        emit FundingRateUpdated(fundingRate);
-    }
+        (uint160 sqrtPriceX96, , , ) = POOL_MANAGER.getSlot0(poolKey.toId());
+        uint256 markPrice = FullMath.mulDiv(sqrtPriceX96, sqrtPriceX96, 2 ** 192);
 
-    function previewLiquidationPrice(
-        bool isLong,
-        uint256 size,
-        uint256 margin
-    )
-        external
-        view
-        returns (int256 liquidationPrice)
-    {
-        uint256 positionValue = previewChangePerpSupply(isLong, size);
-        return _calculateLiquidationPrice(isLong, size, int256(margin), int256(positionValue));
-    }
+        (uint256 indexPrice, ) = beacon.getData();
 
-    function previewLiquidationPrice(address holder) external view returns (int256 liquidationPrice) {
-        Position memory position = positions[holder];
-        (int256 leftoverMargin,,,) = previewLeftoverMargin(holder);
-        uint256 positionValue = previewChangePerpSupply(!position.isLong, position.size);
-        return _calculateLiquidationPrice(position.isLong, position.size, leftoverMargin, int256(positionValue));
-    }
-
-    function _calculateLiquidationPrice(
-        bool isLong,
-        uint256 size,
-        int256 margin,
-        int256 positionValue
-    )
-        internal
-        pure
-        returns (int256)
-    {
-        int256 positionValueAtLiquidation;
-        if (isLong) {
-            // liquidate when margin + (positionValueAtLiq - positionValue) = liquidationRatio * positionValueAtLiq
-            positionValueAtLiquidation =
-                (margin - positionValue) * int256(PRECISION) / (int256(LIQUIDATION_MARGIN_RATIO) - int256(PRECISION));
-        } else {
-            // liquidate when margin + (positionValue - positionValueAtLiq) = liquidationRatio * positionValueAtLiq
-            positionValueAtLiquidation =
-                (margin + positionValue) * int256(PRECISION) / (int256(LIQUIDATION_MARGIN_RATIO) + int256(PRECISION));
-        }
-        return positionValueAtLiquidation * int256(PRECISION) / int256(size);
-    }
-
-    function previewIsLiquidatable(address holder) external view returns (bool liquidatable) {
-        Position memory position = positions[holder];
-
-        if (position.size == 0) revert PositionNotFound();
-
-        uint256 positionValue = previewChangePerpSupply(!position.isLong, position.size);
-
-        int256 pnl = int256(positionValue) - int256(position.entryValue);
-        if (!position.isLong) pnl = -pnl;
-
-        int256 fundingDifference = _simulateUpdateCumulativeFunding() - position.entryCumulativeFunding;
-        int256 funding = fundingDifference * int256(position.size) / int256(PERP_PRECISION);
-        if (position.isLong) funding = -funding;
-
-        int256 leftoverMargin = int256(position.margin) + funding + pnl;
-        if (leftoverMargin < 0) leftoverMargin = 0;
-
-        uint256 marginRatio = Math.mulDiv(uint256(leftoverMargin), PRECISION, positionValue);
-        liquidatable = marginRatio < LIQUIDATION_MARGIN_RATIO;
-    }
-
-    function previewLeftoverMargin(address holder)
-        public
-        view
-        returns (int256 leftoverMargin, int256 funding, int256 pnl, uint256 marginRatio)
-    {
-        Position memory position = positions[holder];
-        uint256 positionValue = previewChangePerpSupply(!position.isLong, position.size);
-
-        pnl = int256(positionValue) - int256(position.entryValue);
-        if (!position.isLong) pnl = -pnl;
-
-        int256 fundingDifference = _simulateUpdateCumulativeFunding() - position.entryCumulativeFunding;
-        funding = fundingDifference * int256(position.size) / int256(PERP_PRECISION);
-        if (position.isLong) funding = -funding;
-
-        leftoverMargin = int256(position.margin) + funding + pnl;
-        if (leftoverMargin < 0) leftoverMargin = 0;
-
-        marginRatio = Math.mulDiv(uint256(leftoverMargin), PRECISION, positionValue);
-    }
-
-    function _simulateUpdateCumulativeFunding() internal view returns (int256 simulatedCumulativeFunding) {
-        uint256 timeSinceLastUpdate = block.timestamp - lastFundingUpdate;
-        int256 fundingUpdate = fundingRate * int256(timeSinceLastUpdate) / int256(PRECISION);
-        int256 fundingFee = fundingUpdate * int256(FUNDING_FEE_PERCENTAGE) / int256(PRECISION);
-        simulatedCumulativeFunding = cumulativeFunding + fundingUpdate + fundingFee;
+        // a notional size 1 long position would pay (markPrice - indexPrice) over the next 1 day
+        fundingRate = (int256(markPrice) - int256(indexPrice)) * int256(PRECISION) / 1 days;
     }
 }
