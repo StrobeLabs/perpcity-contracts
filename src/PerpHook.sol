@@ -57,7 +57,6 @@ contract PerpHook is BaseHook {
         uint160 sqrtPriceX96
     ) internal override returns (bytes4) {
         if (key.fee != LPFeeLibrary.DYNAMIC_FEE_FLAG) revert PoolFeeNotDynamic();
-        if (sender != perps[key.toId()]) revert CallerNotPerp(msg.sender, perps[key.toId()]);
 
         perps[key.toId()] = sender;
 
