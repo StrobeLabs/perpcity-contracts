@@ -11,6 +11,7 @@ import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {BeforeSwapDelta, BeforeSwapDeltaLibrary} from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
 import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
+import {IMsgSender} from "@uniswap/v4-periphery/src/interfaces/IMsgSender.sol";
 
 contract PerpHook is BaseHook {
     using PoolIdLibrary for PoolKey;
@@ -41,16 +42,6 @@ contract PerpHook is BaseHook {
         });
     }
 
-    // use to add perp to mapping of perps
-
-    // function _beforeInitialize(address, PoolKey calldata key, bytes calldata)
-    //     internal
-    //     override
-    //     returns (bytes4, BalanceDelta)
-    // {
-    //     return (BaseHook.beforeInitialize.selector, BalanceDeltaLibrary.ZERO_DELTA);
-    // }
-
     function _beforeInitialize(
         address sender,
         PoolKey calldata key,
@@ -69,7 +60,7 @@ contract PerpHook is BaseHook {
         ModifyLiquidityParams calldata params,
         bytes calldata hookData
     ) internal view override returns (bytes4) {
-        if (sender != perps[key.toId()]) revert CallerNotPerp(msg.sender, perps[key.toId()]);
+        if (IMsgSender(sender).msgSender() != perps[key.toId()]) revert CallerNotPerp(sender, perps[key.toId()]);
         return BaseHook.beforeAddLiquidity.selector;
     }
 
@@ -79,7 +70,7 @@ contract PerpHook is BaseHook {
         ModifyLiquidityParams calldata params,
         bytes calldata hookData
     ) internal view override returns (bytes4) {
-        if (sender != perps[key.toId()]) revert CallerNotPerp(msg.sender, perps[key.toId()]);
+        if (IMsgSender(sender).msgSender() != perps[key.toId()]) revert CallerNotPerp(sender, perps[key.toId()]);
         return BaseHook.beforeRemoveLiquidity.selector;
     }
 
@@ -89,7 +80,7 @@ contract PerpHook is BaseHook {
         SwapParams calldata params,
         bytes calldata hookData
     ) internal view override returns (bytes4, BeforeSwapDelta, uint24) {
-        if (sender != perps[key.toId()]) revert CallerNotPerp(msg.sender, perps[key.toId()]);
+        if (IMsgSender(sender).msgSender() != perps[key.toId()]) revert CallerNotPerp(sender, perps[key.toId()]);
         
         uint24 feeWithFlag = abi.decode(hookData, (uint24)) | LPFeeLibrary.OVERRIDE_FEE_FLAG;
 
@@ -103,7 +94,7 @@ contract PerpHook is BaseHook {
         uint256 amount1,
         bytes calldata hookData
     ) internal view override returns (bytes4) {
-        if (sender != perps[key.toId()]) revert CallerNotPerp(msg.sender, perps[key.toId()]);
+        if (IMsgSender(sender).msgSender() != perps[key.toId()]) revert CallerNotPerp(sender, perps[key.toId()]);
         return BaseHook.beforeDonate.selector;
     }
 }

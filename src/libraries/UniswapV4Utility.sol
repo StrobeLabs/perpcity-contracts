@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.26;
 
+import {console2} from "forge-std/console2.sol";
 import { PoolKey } from "@uniswap/v4-core/src/types/PoolKey.sol";
 import { Currency } from "@uniswap/v4-core/src/types/Currency.sol";
 import { IPoolManager } from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
@@ -183,10 +184,11 @@ library UniswapV4Utility {
     }
 
     function _burnLiquidityPosition(PoolKey memory poolKey, IPositionManager positionManager, uint256 tokenId) internal returns (uint256 amount0Out, uint256 amount1Out) {
-        bytes memory actions = abi.encodePacked(Actions.BURN_POSITION);
+        bytes memory actions = abi.encodePacked(uint8(Actions.BURN_POSITION), uint8(Actions.TAKE_PAIR));
 
-        bytes[] memory params = new bytes[](1);
+        bytes[] memory params = new bytes[](2);
         params[0] = abi.encode(tokenId, 0, 0, bytes(""));
+        params[1] = abi.encode(poolKey.currency0, poolKey.currency1, address(this));
 
         uint256 amount0BalanceBefore = poolKey.currency0.balanceOfSelf();
         uint256 amount1BalanceBefore = poolKey.currency1.balanceOfSelf();
@@ -199,6 +201,7 @@ library UniswapV4Utility {
 
         uint256 amount0BalanceAfter = poolKey.currency0.balanceOfSelf();
         uint256 amount1BalanceAfter = poolKey.currency1.balanceOfSelf();
+        
         amount0Out = amount0BalanceAfter - amount0BalanceBefore;
         amount1Out = amount1BalanceAfter - amount1BalanceBefore;
     }
