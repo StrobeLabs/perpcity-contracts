@@ -70,7 +70,7 @@ contract PerpTest is Test, Fixtures {
         usdc = new TestnetUSDC();
 
         beacon = new TestnetBeacon();
-        beacon.updateData(bytes(""), bytes(abi.encode(50 * FixedPoint96.Q96)));
+        beacon.updateData(bytes(""), bytes(abi.encode(52 * FixedPoint96.Q96)));
 
         // Deploy the hook to an address with the correct flag
         address flags = address(
@@ -481,6 +481,7 @@ contract PerpTest is Test, Fixtures {
     }
 
     function testTakerShortWithFunding() public {
+        vm.warp(block.timestamp + 24 hours);
         vm.startPrank(maker1);
         usdc.mint(maker1, 100e6);
         usdc.approve(address(perp), 100e6);

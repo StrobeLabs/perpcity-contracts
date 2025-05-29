@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.26;
 
-import {console2} from "forge-std/console2.sol";
 import { PoolKey } from "@uniswap/v4-core/src/types/PoolKey.sol";
 import { Currency } from "@uniswap/v4-core/src/types/Currency.sol";
 import { IPoolManager } from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
@@ -9,7 +8,7 @@ import {IPositionManager} from "v4-periphery/src/interfaces/IPositionManager.sol
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import { StateLibrary } from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
-import { UniversalRouter } from "@uniswap/universal-router/contracts/UniversalRouter.sol";
+import { IUniversalRouter } from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
 import { Commands } from "@uniswap/universal-router/contracts/libraries/Commands.sol";
 import { IV4Router } from "@uniswap/v4-periphery/src/interfaces/IV4Router.sol";
 import { Actions } from "@uniswap/v4-periphery/src/libraries/Actions.sol";
@@ -42,13 +41,13 @@ library UniswapV4Utility {
         uint128 liquidity;
     }
     
-    function _approveTokenWithPermit2(IPermit2 permit2, address approvedAddress, address token, uint160 amount, uint48 expiration) internal {
-        IERC20(token).approve(address(permit2), type(uint256).max);
-        permit2.approve(token, approvedAddress, amount, expiration);
+    function _approveTokenWithPermit2(address permit2, address approvedAddress, address token, uint160 amount, uint48 expiration) internal {
+        IERC20(token).approve(permit2, type(uint256).max);
+        IPermit2(permit2).approve(token, approvedAddress, amount, expiration);
     }
 
     function _swapExactInputSingle(
-        UniversalRouter router,
+        IUniversalRouter router,
         PoolKey memory poolKey,
         bool zeroForOne,
         uint128 amountIn,
@@ -99,11 +98,10 @@ library UniswapV4Utility {
         // Verify and return the output amount
         uint256 outputCurrencyBalanceAfter = outputCurrency.balanceOfSelf();
         amountOut = SafeCast.toUint128(outputCurrencyBalanceAfter - outputCurrencyBalanceBefore);
-        require(amountOut >= minAmountOut, "Under min output amount");
     }
 
     function _swapExactOutputSingle(
-        UniversalRouter router,
+        IUniversalRouter router,
         PoolKey memory poolKey,
         bool zeroForOne,
         uint128 amountOut,
@@ -154,7 +152,6 @@ library UniswapV4Utility {
         // Verify and return the output amount
         uint256 inputCurrencyBalanceAfter = inputCurrency.balanceOfSelf();
         amountIn = SafeCast.toUint128(inputCurrencyBalanceBefore - inputCurrencyBalanceAfter);
-        require(amountIn <= maxAmountIn, "Over max input amount");
     }
 
     function _mintLiquidityPosition(PoolKey memory poolKey, IPositionManager positionManager, int24 tickLower, int24 tickUpper, uint256 liquidity, uint128 amount0Max, uint128 amount1Max) internal returns (uint256 tokenId, uint256 amount0In, uint256 amount1In) {
@@ -168,9 +165,7 @@ library UniswapV4Utility {
         tokenId = positionManager.nextTokenId();
 
         uint256 amount0BalanceBefore = poolKey.currency0.balanceOfSelf();
-        console2.log("amount0BalanceBefore", amount0BalanceBefore);
         uint256 amount1BalanceBefore = poolKey.currency1.balanceOfSelf();
-        console2.log("amount1BalanceBefore", amount1BalanceBefore);
 
         uint256 deadline = block.timestamp + 20;
         positionManager.modifyLiquidities{value: 0}(
@@ -179,13 +174,10 @@ library UniswapV4Utility {
         );
 
         uint256 amount0BalanceAfter = poolKey.currency0.balanceOfSelf();
-        console2.log("amount0BalanceAfter", amount0BalanceAfter);
         uint256 amount1BalanceAfter = poolKey.currency1.balanceOfSelf();
-        console2.log("amount1BalanceAfter", amount1BalanceAfter);
+        
         amount0In = amount0BalanceBefore - amount0BalanceAfter;
-        console2.log("amount0In", amount0In);
         amount1In = amount1BalanceBefore - amount1BalanceAfter;
-        console2.log("amount1In", amount1In);
     }
 
     function _burnLiquidityPosition(PoolKey memory poolKey, IPositionManager positionManager, uint256 tokenId) internal returns (uint256 amount0Out, uint256 amount1Out) {
@@ -198,7 +190,7 @@ library UniswapV4Utility {
         uint256 amount0BalanceBefore = poolKey.currency0.balanceOfSelf();
         uint256 amount1BalanceBefore = poolKey.currency1.balanceOfSelf();
 
-        uint256 deadline = block.timestamp + 60;
+        uint256 deadline = block.timestamp + 20;
         positionManager.modifyLiquidities(
             abi.encode(actions, params),
             deadline
