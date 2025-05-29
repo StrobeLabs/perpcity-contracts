@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.26;
 
 import { console2 } from "forge-std/console2.sol";
@@ -13,10 +13,7 @@ import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol
 import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import { StateLibrary } from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import { UniversalRouter } from "@uniswap/universal-router/contracts/UniversalRouter.sol";
-import { Commands } from "@uniswap/universal-router/contracts/libraries/Commands.sol";
 import { IPoolManager } from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
-import { IV4Router } from "@uniswap/v4-periphery/src/interfaces/IV4Router.sol";
-import { Actions } from "@uniswap/v4-periphery/src/libraries/Actions.sol";
 import { IPermit2 } from "@uniswap/permit2/src/interfaces/IPermit2.sol";
 import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import { IBeacon } from "./interfaces/IBeacon.sol";
@@ -115,6 +112,7 @@ contract Perp {
 
     uint256 private immutable MIN_MARGIN;
     uint256 private immutable MAX_MARGIN;
+    uint256 private immutable MIN_OPENING_LEVERAGE_X96;
     uint256 private immutable MAX_OPENING_LEVERAGE_X96;
     uint256 private immutable LIQUIDATION_MARGIN_RATIO_X96;
     uint256 private immutable LIQUIDATION_FEE_X96;
@@ -125,7 +123,7 @@ contract Perp {
     uint256 private nextTakerPosId;
     mapping(uint256 takerPosId => TakerPosition takerPos) public takerPositions;
     mapping(uint256 makerPosId => MakerPosition makerPos) public makerPositions;
-    int256 private fundingRateX96;
+    int256 public fundingRateX96;
     int256 private cumulativeFundingX96;
     int256 private cumulativeFundingDivBySqrtMarkX96;
     uint256 private lastFundingUpdate;
@@ -147,6 +145,7 @@ contract Perp {
         address permit2,
         uint256 minMargin,
         uint256 maxMargin,
+        uint256 minOpeningLeverageX96,
         uint256 maxOpeningLeverageX96,
         uint160 startingPrice,
         address _beacon,
@@ -165,6 +164,7 @@ contract Perp {
 
         MIN_MARGIN = minMargin;
         MAX_MARGIN = maxMargin;
+        MIN_OPENING_LEVERAGE_X96 = minOpeningLeverageX96;
         MAX_OPENING_LEVERAGE_X96 = maxOpeningLeverageX96;
         LIQUIDATION_MARGIN_RATIO_X96 = liquidationMarginRatioX96;
         LIQUIDATION_FEE_X96 = liquidationFeeX96;
@@ -225,14 +225,17 @@ contract Perp {
         // console2.log("leverageX96", leverageX96);
         // console2.log("MAX_OPENING_LEVERAGE_X96", MAX_OPENING_LEVERAGE_X96);
 
+        if (leverageX96 < MIN_OPENING_LEVERAGE_X96) revert LeverageTooLow(leverageX96, MIN_OPENING_LEVERAGE_X96);
         if (leverageX96 > MAX_OPENING_LEVERAGE_X96) revert LeverageTooHigh(leverageX96, MAX_OPENING_LEVERAGE_X96);
 
         (uint128 tickLowerLiquidityGrossBefore, , , ) = POOL_MANAGER.getTickInfo(poolKey.toId(), tickLower);
         (uint128 tickUpperLiquidityGrossBefore, , , ) = POOL_MANAGER.getTickInfo(poolKey.toId(), tickUpper);
 
+        _updateCumulativeFunding();
+
         (uint256 tokenId, uint256 perpsBorrowed, uint256 usdBorrowed) = UniswapV4Utility._mintLiquidityPosition(poolKey, POSITION_MANAGER, tickLower, tickUpper, liquidity, type(uint128).max, type(uint128).max);
 
-        _updateCumulativeFunding();
+        
         _updateFundingRate();
 
         (, int24 currentTick, , ) = POOL_MANAGER.getSlot0(poolKey.toId());
@@ -284,16 +287,17 @@ contract Perp {
     }
 
     function closeMakerPosition(uint256 makerPosId) external { 
+        _updateCumulativeFunding();
         (uint256 perpsReceived, uint256 usdReceived) = UniswapV4Utility._burnLiquidityPosition(poolKey, POSITION_MANAGER, makerPosId);
 
-        console2.log("perpsReceived", perpsReceived);
-        console2.log("usdReceived", usdReceived);
-        console2.log("makerPositions[makerPosId].perpsBorrowed", makerPositions[makerPosId].perpsBorrowed);
-        console2.log("makerPositions[makerPosId].usdBorrowed", makerPositions[makerPosId].usdBorrowed);
-        console2.log("makerPositions[makerPosId].margin", makerPositions[makerPosId].margin);
+        // console2.log("perpsReceived", perpsReceived);
+        // console2.log("usdReceived", usdReceived);
+        // console2.log("makerPositions[makerPosId].perpsBorrowed", makerPositions[makerPosId].perpsBorrowed);
+        // console2.log("makerPositions[makerPosId].usdBorrowed", makerPositions[makerPosId].usdBorrowed);
+        // console2.log("makerPositions[makerPosId].margin", makerPositions[makerPosId].margin);
 
         int256 pnl = int256(usdReceived) - int256(makerPositions[makerPosId].usdBorrowed);
-        console2.log("pnl1", pnl);
+        // console2.log("pnl1", pnl);
         if (perpsReceived < makerPositions[makerPosId].perpsBorrowed) {
             uint128 amountOut = SafeCast.toUint128(makerPositions[makerPosId].perpsBorrowed - perpsReceived);
             _simulateSwap(POOL_MANAGER, poolKey, Pool.SwapParams({
@@ -315,7 +319,7 @@ contract Perp {
             }));
             pnl += int128(UniswapV4Utility._swapExactInputSingle(ROUTER, poolKey, true, amountIn, 0, 0));
         }
-        console2.log("pnl2", pnl);
+        // console2.log("pnl2", pnl);
 
         int24 tickLower = TickMath.getTickAtSqrtPrice(makerPositions[makerPosId].sqrtPriceLowerX96);
         int24 tickUpper = TickMath.getTickAtSqrtPrice(makerPositions[makerPosId].sqrtPriceUpperX96);
@@ -331,7 +335,7 @@ contract Perp {
             tickGrowthInfo.clear(tickUpper);
         }
 
-        _updateCumulativeFunding();
+        
         _updateFundingRate();
 
         (uint160 sqrtPriceX96, int24 currentTick, , ) = POOL_MANAGER.getSlot0(poolKey.toId());
@@ -355,6 +359,13 @@ contract Perp {
             fundingGrowthRangeInfo
         );
 
+        uint256 token0Amount = LiquidityAmounts.getAmount0ForLiquidity(
+            makerPositions[makerPosId].sqrtPriceLowerX96,
+            makerPositions[makerPosId].sqrtPriceUpperX96,
+            makerPositions[makerPosId].liquidity
+        );
+
+        console2.log("token0 amount", token0Amount);
         int256 funding = Funding.calcPendingFundingPaymentWithLiquidityCoefficient(
                 int256(makerPositions[makerPosId].perpsBorrowed),
                 makerPositions[makerPosId].entryCumulativeFundingX96,
@@ -365,14 +376,14 @@ contract Perp {
                 liquidityCoefficientInFundingPayment
             );
 
-        console2.log("margin", makerPositions[makerPosId].margin);
-        console2.log("pnl", pnl);
-        console2.log("funding", funding);
+        // console2.log("margin", makerPositions[makerPosId].margin);
+        // console2.log("pnl", pnl);
+        // console2.log("funding", funding);
 
-        uint256 effectiveMargin = uint256(int256(uint256(makerPositions[makerPosId].margin) * 1e12) + pnl + funding);
-        console2.log("effectiveMargin", effectiveMargin);
+        uint256 effectiveMargin = uint256(int256(uint256(makerPositions[makerPosId].margin) * 1e12) + pnl - funding);
+        // console2.log("effectiveMargin", effectiveMargin);
         uint256 liquidationFee = FullMath.mulDiv(effectiveMargin, LIQUIDATION_FEE_X96, FixedPoint96.Q96);
-        console2.log("liquidationFee", liquidationFee);
+        // console2.log("liquidationFee", liquidationFee);
 
         (uint256 amount0, uint256 amount1) = LiquidityAmounts.getAmountsForLiquidity(
             sqrtPriceX96,
@@ -381,14 +392,21 @@ contract Perp {
             makerPositions[makerPosId].liquidity
         );
 
-        console2.log("amount0", amount0);
-        console2.log("amount1", amount1);
+        // console2.log("amount0", amount0);
+        // console2.log("amount1", amount1);
 
         uint256 sqrtPriceX96Squared = uint256(sqrtPriceX96) * uint256(sqrtPriceX96);
         uint256 Q96Squared = uint256(FixedPoint96.Q96) * uint256(FixedPoint96.Q96);
 
         uint256 notionalValue = amount1 + FullMath.mulDiv(amount0, sqrtPriceX96Squared, Q96Squared);
-        console2.log("notionalValue", notionalValue);
+        // console2.log("notionalValue", notionalValue);
+
+        console2.log("maker pnl", pnl);
+        console2.log("maker funding", funding);
+        console2.log("maker twPremiumGrowthInsideX96", fundingGrowthRangeInfo.twPremiumGrowthInsideX96);
+        console2.log("maker twPremiumGrowthBelowX96", fundingGrowthRangeInfo.twPremiumGrowthBelowX96);
+        console2.log("maker twPremiumDivBySqrtPriceGrowthInsideX96", fundingGrowthRangeInfo.twPremiumDivBySqrtPriceGrowthInsideX96);
+        console2.log("maker liquidityCoefficientInFundingPayment", liquidityCoefficientInFundingPayment);
 
         if (FullMath.mulDiv((effectiveMargin - liquidationFee), FixedPoint96.Q96, notionalValue) < LIQUIDATION_MARGIN_RATIO_X96) {
             USDC.transfer(msg.sender, (effectiveMargin - liquidationFee) / 1e12);
@@ -405,7 +423,10 @@ contract Perp {
     function openTakerPosition(bool isLong, uint128 margin, uint256 leverageX96) external returns (uint256 takerPosId) {
         if (margin < MIN_MARGIN) revert MarginTooLow(margin, MIN_MARGIN);
         if (margin > MAX_MARGIN) revert MarginTooHigh(margin, MAX_MARGIN);
+        if (leverageX96 < MIN_OPENING_LEVERAGE_X96) revert LeverageTooLow(leverageX96, MIN_OPENING_LEVERAGE_X96);
         if (leverageX96 > MAX_OPENING_LEVERAGE_X96) revert LeverageTooHigh(leverageX96, MAX_OPENING_LEVERAGE_X96);
+
+        _updateCumulativeFunding();
 
         uint128 perpsMoved;
         uint128 usdMoved = SafeCast.toUint128(FullMath.mulDiv(margin * 1e12, leverageX96, FixedPoint96.Q96));
@@ -431,7 +452,7 @@ contract Perp {
             perpsMoved = UniswapV4Utility._swapExactOutputSingle(ROUTER, poolKey, true, usdMoved, type(uint128).max, 0); // perps moved in
         }
 
-        _updateCumulativeFunding();
+        
         _updateFundingRate();
 
         takerPosId = nextTakerPosId;
@@ -449,6 +470,7 @@ contract Perp {
     }
 
     function closeTakerPosition(uint256 takerPosId) external { 
+        _updateCumulativeFunding();
         uint256 notionalValue;
         int256 pnl;
         if (takerPositions[takerPosId].isLong) {
@@ -475,23 +497,26 @@ contract Perp {
             pnl = (int256(takerPositions[takerPosId].entryValue) - int256(notionalValue));
         }
 
-        _updateCumulativeFunding();
+        
         _updateFundingRate();
 
-        int256 funding = (takerPositions[takerPosId].entryCumulativeFundingX96 - cumulativeFundingX96) * SafeCast.toInt256(takerPositions[takerPosId].size) / SafeCast.toInt256(FixedPoint96.Q96);
-        if (takerPositions[takerPosId].isLong) funding = -funding;
+        int256 funding = (cumulativeFundingX96 - takerPositions[takerPosId].entryCumulativeFundingX96) * SafeCast.toInt256(takerPositions[takerPosId].size) / SafeCast.toInt256(FixedPoint96.Q96);
+        if (!takerPositions[takerPosId].isLong) funding = -funding;
 
-        uint256 effectiveMargin = uint256(int256(takerPositions[takerPosId].margin) * 1e12 + pnl + funding);
+        uint256 effectiveMargin = uint256(int256(takerPositions[takerPosId].margin) * 1e12 + pnl - funding);
         uint256 liquidationFee = FullMath.mulDiv(effectiveMargin, LIQUIDATION_FEE_X96, FixedPoint96.Q96);
 
-        console2.log("amountIn/Out", takerPositions[takerPosId].size);
-        console2.log("margin", takerPositions[takerPosId].margin);
-        console2.log("pnl", pnl);
-        console2.log("funding", funding);
-        console2.log("effectiveMargin", effectiveMargin);
-        console2.log("liquidationFee", liquidationFee);
-        console2.log("notionalValue", notionalValue);
-        console2.log("entryValue", takerPositions[takerPosId].entryValue);
+        // console2.log("amountIn/Out", takerPositions[takerPosId].size);
+        // console2.log("margin", takerPositions[takerPosId].margin);
+        console2.log("taker pnl", pnl);
+        console2.log("taker funding", funding);
+        console2.log("taker size", takerPositions[takerPosId].size);
+        console2.log("taker entryCumulativeFundingX96", takerPositions[takerPosId].entryCumulativeFundingX96);
+        console2.log("taker cumulativeFundingX96", cumulativeFundingX96);
+        // console2.log("effectiveMargin", effectiveMargin);
+        // console2.log("liquidationFee", liquidationFee);
+        // console2.log("notionalValue", notionalValue);
+        // console2.log("entryValue", takerPositions[takerPosId].entryValue);
         
         // check if isliquidatable, then liquidate, else check caller, then close, else revert
         if (FullMath.mulDiv((effectiveMargin - liquidationFee), FixedPoint96.Q96, notionalValue) < LIQUIDATION_MARGIN_RATIO_X96) {

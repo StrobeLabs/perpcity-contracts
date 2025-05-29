@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity ^0.8.26;
 
 import "forge-std/Test.sol";
 import {console2} from "forge-std/console2.sol";
@@ -42,11 +42,6 @@ contract PerpTest is Test, Fixtures {
     PerpHook hook;
     Perp perp;
     PoolId poolId;
-    // PoolId poolId;
-
-    // uint256 tokenId;
-    // int24 tickLower;
-    // int24 tickUpper;
 
     address maker1 = vm.addr(1);
     address maker2 = vm.addr(2);
@@ -77,7 +72,7 @@ contract PerpTest is Test, Fixtures {
         beacon = new TestnetBeacon();
         beacon.updateData(bytes(""), bytes(abi.encode(50 * FixedPoint96.Q96)));
 
-        // Deploy the hook to an address with the correct flags
+        // Deploy the hook to an address with the correct flag
         address flags = address(
             uint160(
                 Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_ADD_LIQUIDITY_FLAG | 
@@ -99,6 +94,7 @@ contract PerpTest is Test, Fixtures {
             address(permit2),
             0,
             type(uint256).max,
+            1 * FixedPoint96.Q96 / 10, // 0.1
             10 * FixedPoint96.Q96,
             560227709747861399187319863744, // 2 ** 96 * sqrt(50)
             address(beacon),
@@ -118,6 +114,7 @@ contract PerpTest is Test, Fixtures {
         //     address permit2,
         //     uint256 minMargin,
         //     uint256 maxMargin,
+        //     uint256 minOpeningLeverageX96,
         //     uint256 maxOpeningLeverageX96,
         //     uint160 startingPrice,
         //     address _beacon,
@@ -418,6 +415,17 @@ contract PerpTest is Test, Fixtures {
 
         uint128 liquidity1 = LiquidityAmounts.getLiquidityForAmount1(TickMath.getSqrtPriceAtTick(tickLower), TickMath.getSqrtPriceAtTick(tickUpper), 500e18);
 
+        (uint160 sqrtPriceX96, , , ) = manager.getSlot0(poolId);
+
+        (uint256 token0Amount, uint256 token1Amount) = LiquidityAmounts.getAmountsForLiquidity(
+            sqrtPriceX96,
+            177182550711944926153578529406,
+            772281544885511706881122982743,
+            liquidity1
+        );
+        console2.log("token0 amount when opening maker position", token0Amount);
+        console2.log("token1 amount when opening maker position", token1Amount);
+
         uint256 maker1PosId = perp.openMakerPosition(100e6, liquidity1, tickLower, tickUpper);
 
         vm.stopPrank();
@@ -438,17 +446,114 @@ contract PerpTest is Test, Fixtures {
 
         vm.stopPrank();
 
-        vm.warp(block.timestamp + 1 hours);
+        (sqrtPriceX96, , , ) = manager.getSlot0(poolId);
+        console2.log("markPriceX96", uint256(sqrtPriceX96) * uint256(sqrtPriceX96) / FixedPoint96.Q96);
+        (uint256 indexPriceX96, ) = beacon.getData();
+        console2.log("indexPriceX96", indexPriceX96);
+        console2.log("fundingRateX96", perp.fundingRateX96());
+
+        vm.warp(block.timestamp + 24 hours);
 
         vm.startPrank(taker1);
-        perp.closeTakerPosition(takerPosId);
-        console2.log("taker 1 balance", usdc.balanceOf(taker1));
-        vm.stopPrank();
 
+        perp.closeTakerPosition(takerPosId);
+        console2.log("taker1 usd", usdc.balanceOf(taker1));
+
+        vm.stopPrank();
         vm.startPrank(maker2);
 
         perp.closeMakerPosition(maker2PosId);
-        console2.log("maker 2 balance", usdc.balanceOf(maker2));
+
+        usdc.mint(maker2, 100e6);
+        usdc.approve(address(perp), 100e6);
+        
+        liquidity2 = LiquidityAmounts.getLiquidityForAmount1(TickMath.getSqrtPriceAtTick(tickLower), TickMath.getSqrtPriceAtTick(tickUpper), 500e18);
+
+        maker2PosId = perp.openMakerPosition(100e6, liquidity2, tickLower, tickUpper);
+
+        vm.stopPrank();
+        vm.startPrank(maker1);
+
+        perp.closeMakerPosition(maker1PosId);
+        console2.log("maker1 usd", usdc.balanceOf(maker1));
+
+        vm.stopPrank();
+    }
+
+    function testTakerShortWithFunding() public {
+        vm.startPrank(maker1);
+        usdc.mint(maker1, 100e6);
+        usdc.approve(address(perp), 100e6);
+
+        int24 tickLower = TickMath.getTickAtSqrtPrice(177182550711944926153578529406); // 2 ** 96 *sqrt(5)
+        tickLower = (tickLower / TICK_SPACING) * TICK_SPACING; // round to the nearest ticks
+
+        int24 tickUpper = TickMath.getTickAtSqrtPrice(772281544885511706881122982743); // 2 ** 96 *sqrt(95)
+        tickUpper = (tickUpper / TICK_SPACING) * TICK_SPACING; // round to the nearest tick
+
+        uint128 liquidity1 = LiquidityAmounts.getLiquidityForAmount1(TickMath.getSqrtPriceAtTick(tickLower), TickMath.getSqrtPriceAtTick(tickUpper), 500e18);
+
+        (uint160 sqrtPriceX96, , , ) = manager.getSlot0(poolId);
+
+        (uint256 token0Amount, uint256 token1Amount) = LiquidityAmounts.getAmountsForLiquidity(
+            sqrtPriceX96,
+            177182550711944926153578529406,
+            772281544885511706881122982743,
+            liquidity1
+        );
+        console2.log("token0 amount when opening maker position", token0Amount);
+        console2.log("token1 amount when opening maker position", token1Amount);
+
+        uint256 maker1PosId = perp.openMakerPosition(100e6, liquidity1, tickLower, tickUpper);
+
+        vm.stopPrank();
+        vm.startPrank(maker2);
+        usdc.mint(maker2, 100e6);
+        usdc.approve(address(perp), 100e6);
+
+        uint128 liquidity2 = LiquidityAmounts.getLiquidityForAmount1(TickMath.getSqrtPriceAtTick(tickLower), TickMath.getSqrtPriceAtTick(tickUpper), 500e18);
+
+        uint256 maker2PosId = perp.openMakerPosition(100e6, liquidity2, tickLower, tickUpper);
+
+        vm.stopPrank();
+        vm.startPrank(taker1);
+        usdc.mint(taker1, 20e6);
+        usdc.approve(address(perp), 20e6);
+
+        uint256 takerPosId = perp.openTakerPosition(false, 20e6, SafeCast.toUint128(2 * FixedPoint96.Q96));
+
+        vm.stopPrank();
+
+        (sqrtPriceX96, , , ) = manager.getSlot0(poolId);
+        console2.log("markPriceX96", uint256(sqrtPriceX96) * uint256(sqrtPriceX96) / FixedPoint96.Q96);
+        (uint256 indexPriceX96, ) = beacon.getData();
+        console2.log("indexPriceX96", indexPriceX96);
+        console2.log("fundingRateX96", perp.fundingRateX96());
+
+        vm.warp(block.timestamp + 24 hours);
+
+        vm.startPrank(taker1);
+
+        perp.closeTakerPosition(takerPosId);
+        console2.log("taker1 usd", usdc.balanceOf(taker1));
+
+        vm.stopPrank();
+        vm.startPrank(maker2);
+
+        perp.closeMakerPosition(maker2PosId);
+
+        usdc.mint(maker2, 100e6);
+        usdc.approve(address(perp), 100e6);
+        
+        liquidity2 = LiquidityAmounts.getLiquidityForAmount1(TickMath.getSqrtPriceAtTick(tickLower), TickMath.getSqrtPriceAtTick(tickUpper), 500e18);
+
+        maker2PosId = perp.openMakerPosition(100e6, liquidity2, tickLower, tickUpper);
+
+        vm.stopPrank();
+        vm.startPrank(maker1);
+
+        perp.closeMakerPosition(maker1PosId);
+        console2.log("maker1 usd", usdc.balanceOf(maker1));
 
         vm.stopPrank();
     }

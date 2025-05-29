@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.26;
 
 import {console2} from "forge-std/console2.sol";
@@ -168,7 +168,9 @@ library UniswapV4Utility {
         tokenId = positionManager.nextTokenId();
 
         uint256 amount0BalanceBefore = poolKey.currency0.balanceOfSelf();
+        console2.log("amount0BalanceBefore", amount0BalanceBefore);
         uint256 amount1BalanceBefore = poolKey.currency1.balanceOfSelf();
+        console2.log("amount1BalanceBefore", amount1BalanceBefore);
 
         uint256 deadline = block.timestamp + 20;
         positionManager.modifyLiquidities{value: 0}(
@@ -177,10 +179,13 @@ library UniswapV4Utility {
         );
 
         uint256 amount0BalanceAfter = poolKey.currency0.balanceOfSelf();
+        console2.log("amount0BalanceAfter", amount0BalanceAfter);
         uint256 amount1BalanceAfter = poolKey.currency1.balanceOfSelf();
-
+        console2.log("amount1BalanceAfter", amount1BalanceAfter);
         amount0In = amount0BalanceBefore - amount0BalanceAfter;
+        console2.log("amount0In", amount0In);
         amount1In = amount1BalanceBefore - amount1BalanceAfter;
+        console2.log("amount1In", amount1In);
     }
 
     function _burnLiquidityPosition(PoolKey memory poolKey, IPositionManager positionManager, uint256 tokenId) internal returns (uint256 amount0Out, uint256 amount1Out) {

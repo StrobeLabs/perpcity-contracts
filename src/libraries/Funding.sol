@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-pragma solidity 0.8.26;
+pragma solidity ^0.8.26;
 
+import { console2 } from "forge-std/console2.sol";
 import { Tick } from "./Tick.sol";
 import { PerpMath } from "./PerpMath.sol";
 import { PerpSafeCast } from "./PerpSafeCast.sol";
@@ -44,15 +45,19 @@ library Funding {
         Growth memory fundingGrowthGlobal,
         int256 liquidityCoefficientInFundingPayment
     ) internal pure returns (int256) {
+        console2.log("baseBalance", baseBalance);
+        console2.log("twPremiumGrowthGlobalX96", twPremiumGrowthGlobalX96);
+        console2.log("twPremiumX96", fundingGrowthGlobal.twPremiumX96);
         int256 balanceCoefficientInFundingPayment =
             PerpMath.mulDiv(
                 baseBalance,
                 fundingGrowthGlobal.twPremiumX96 - twPremiumGrowthGlobalX96,
                 uint256(PerpFixedPoint96._IQ96)
             );
+        console2.log("balanceCoefficientInFundingPayment", balanceCoefficientInFundingPayment);
 
         return
-            (liquidityCoefficientInFundingPayment + balanceCoefficientInFundingPayment) / _DEFAULT_FUNDING_PERIOD;
+            (liquidityCoefficientInFundingPayment - balanceCoefficientInFundingPayment);
     }
 
     /// @dev the funding payment of an order/liquidity is composed of
@@ -68,7 +73,18 @@ library Funding {
         int256 lastTwPremiumDivBySqrtPriceGrowthInsideX96,
         Tick.FundingGrowthRangeInfo memory fundingGrowthRangeInfo
     ) internal pure returns (int256) {
+        console2.log("liquidity", liquidity);
+        console2.log("lowerTick", lowerTick);
+        console2.log("upperTick", upperTick);
+        console2.log("lastTwPremiumGrowthInsideX96", lastTwPremiumGrowthInsideX96);
+        console2.log("lastTwPremiumGrowthBelowX96", lastTwPremiumGrowthBelowX96);
+        console2.log("lastTwPremiumDivBySqrtPriceGrowthInsideX96", lastTwPremiumDivBySqrtPriceGrowthInsideX96);
+        console2.log("twPremiumGrowthInsideX96", fundingGrowthRangeInfo.twPremiumGrowthInsideX96);
+        console2.log("twPremiumGrowthBelowX96", fundingGrowthRangeInfo.twPremiumGrowthBelowX96);
+        console2.log("twPremiumDivBySqrtPriceGrowthInsideX96", fundingGrowthRangeInfo.twPremiumDivBySqrtPriceGrowthInsideX96);
+
         uint160 sqrtPriceX96AtUpperTick = TickMath.getSqrtPriceAtTick(upperTick);
+        console2.log("sqrtPriceX96AtUpperTick", sqrtPriceX96AtUpperTick);
 
         // base amount below the range
         uint256 baseAmountBelow =
@@ -77,10 +93,11 @@ library Funding {
                 sqrtPriceX96AtUpperTick,
                 liquidity
             );
+        console2.log("baseAmountBelow", baseAmountBelow);
         // funding below the range
         int256 fundingBelowX96 =
             baseAmountBelow.toInt256() * (fundingGrowthRangeInfo.twPremiumGrowthBelowX96 - lastTwPremiumGrowthBelowX96);
-
+        console2.log("fundingBelowX96", fundingBelowX96);
         // funding inside the range =
         // liquidity * (ΔtwPremiumDivBySqrtPriceGrowthInsideX96 - ΔtwPremiumGrowthInsideX96 / sqrtPriceAtUpperTick)
         int256 fundingInsideX96 =
@@ -93,7 +110,11 @@ library Funding {
                         sqrtPriceX96AtUpperTick
                     )
             );
-
+        console2.log("fundingInsideX96", fundingInsideX96 / PerpFixedPoint96._IQ96);
+        console2.log("twPremiumDivBySqrtPriceGrowthInsideX96", fundingGrowthRangeInfo.twPremiumDivBySqrtPriceGrowthInsideX96);
+        console2.log("lastTwPremiumDivBySqrtPriceGrowthInsideX96", lastTwPremiumDivBySqrtPriceGrowthInsideX96);
+        console2.log("twPremiumGrowthInsideX96", fundingGrowthRangeInfo.twPremiumGrowthInsideX96);
+        console2.log("sqrtPriceX96AtUpperTick", sqrtPriceX96AtUpperTick);
         return (fundingBelowX96 + fundingInsideX96) / PerpFixedPoint96._IQ96;
     }
 }
