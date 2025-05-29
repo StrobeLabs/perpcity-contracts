@@ -70,7 +70,7 @@ contract PerpTest is Test, Fixtures {
         usdc = new TestnetUSDC();
 
         beacon = new TestnetBeacon();
-        beacon.updateData(bytes(""), bytes(abi.encode(52 * FixedPoint96.Q96)));
+        beacon.updateData(bytes(""), bytes(abi.encode(44 * FixedPoint96.Q96)));
 
         // Deploy the hook to an address with the correct flag
         address flags = address(
@@ -84,45 +84,37 @@ contract PerpTest is Test, Fixtures {
         deployCodeTo("PerpHook.sol:PerpHook", constructorArgs, flags);
         hook = PerpHook(flags);
 
-        perp = new Perp(
-            address(usdc),
-            10000, // 1%
-            TICK_SPACING,
-            address(manager),
-            address(posm),
-            address(router),
-            address(permit2),
-            0,
-            type(uint256).max,
-            1 * FixedPoint96.Q96 / 10, // 0.1
-            10 * FixedPoint96.Q96,
-            560227709747861399187319863744, // 2 ** 96 * sqrt(50)
-            address(beacon),
-            address(hook),
-            11884224377139650639031592550, // 2 ** 96 * 0.15
-            3961408125713216879677197517, // 2 ** 96 * 0.05
-            39614081257132168796771975168 // 2 ** 96 * 0.50
-        );
+        Perp.UniswapV4Contracts memory uniswapV4Contracts = Perp.UniswapV4Contracts({
+            poolManager: address(manager),
+            router: address(router),
+            positionManager: address(posm),
+            permit2: address(permit2)
+        });
 
-        // constructor(
-        //     address usdc,
-        //     uint24 tradingFee,
-        //     int24 tickSpacing,
-        //     address poolManager,
-        //     address positionManager,
-        //     address router,
-        //     address permit2,
-        //     uint256 minMargin,
-        //     uint256 maxMargin,
-        //     uint256 minOpeningLeverageX96,
-        //     uint256 maxOpeningLeverageX96,
-        //     uint160 startingPrice,
-        //     address _beacon,
-        //     address hook,
-        //     uint256 liquidationMarginRatioX96,
-        //     uint256 liquidationFeeX96,
-        //     uint256 liquidationFeeSplitX96
-        // )
+        Perp.PerpConfig memory perpConfig = Perp.PerpConfig({
+            usdc: address(usdc),
+            beacon: address(beacon),
+            tradingFee: 10000,
+            minMargin: 0,
+            maxMargin: type(uint256).max,
+            minOpeningLeverageX96: 1 * FixedPoint96.Q96 / 10,
+            maxOpeningLeverageX96: 10 * FixedPoint96.Q96,
+            liquidationMarginRatioX96: 15 * FixedPoint96.Q96 / 100,
+            liquidationFeeX96: 5 * FixedPoint96.Q96 / 100,
+            liquidationFeeSplitX96: 50 * FixedPoint96.Q96 / 100
+        });
+        
+        Perp.UniswapV4PoolConfig memory uniswapV4PoolConfig = Perp.UniswapV4PoolConfig({
+            tickSpacing: TICK_SPACING,
+            hook: address(hook),
+            startingSqrtPriceX96: 560227709747861399187319863744
+        });
+ 
+        perp = new Perp(
+            uniswapV4Contracts,
+            perpConfig,
+            uniswapV4PoolConfig
+        );
 
         PoolKey memory key = PoolKey({
             currency0: Currency.wrap(0x94621d8f396Cc8255f99FF3435c0Cb6c7828F3C7),
@@ -531,7 +523,7 @@ contract PerpTest is Test, Fixtures {
         console2.log("indexPriceX96", indexPriceX96);
         console2.log("fundingRateX96", perp.fundingRateX96());
 
-        vm.warp(block.timestamp + 24 hours);
+        vm.warp(block.timestamp + 48 hours);
 
         vm.startPrank(taker1);
 

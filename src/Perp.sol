@@ -62,11 +62,39 @@ contract Perp {
     using ProtocolFeeLibrary for *;
     using LPFeeLibrary for uint24;
     using CustomRevert for bytes4;
+
+    struct UniswapV4Contracts {
+        address poolManager;
+        address router;
+        address positionManager;
+        address permit2;
+    }
+
+    struct PerpConfig {
+        address usdc;
+        address beacon;
+        uint24 tradingFee;
+        uint256 minMargin;
+        uint256 maxMargin;
+        uint256 minOpeningLeverageX96;
+        uint256 maxOpeningLeverageX96;
+        uint256 liquidationMarginRatioX96;
+        uint256 liquidationFeeX96;
+        uint256 liquidationFeeSplitX96;
+    }
+
+    struct UniswapV4PoolConfig {
+        int24 tickSpacing;
+        address hook;
+        uint160 startingSqrtPriceX96;
+    }
     
     struct MakerPosition {
         address holder;
         uint128 margin;
         uint128 liquidity;
+        int24 tickLower;
+        int24 tickUpper;
         uint160 sqrtPriceLowerX96;
         uint160 sqrtPriceUpperX96;
         uint256 perpsBorrowed;
@@ -110,6 +138,9 @@ contract Perp {
     int256 private cumulativeFundingDivBySqrtMarkX96;
     uint256 private lastFundingUpdate;
     mapping(int24 => Tick.GrowthInfo) private tickGrowthInfo;
+
+    uint256 private constant Q192 = uint256(FixedPoint96.Q96) * uint256(FixedPoint96.Q96);
+    uint256 private constant USDC_SCALING_FACTOR = 1e12;
     
     error MarginTooLow(uint256 desiredMargin, uint256 minMargin);
     error MarginTooHigh(uint256 desiredMargin, uint256 maxMargin);
@@ -118,46 +149,34 @@ contract Perp {
     error InvalidClose(address caller, address positionHolder, bool isLiquidatable);
 
     constructor(
-        address usdc,
-        uint24 tradingFee,
-        int24 tickSpacing,
-        address poolManager,
-        address positionManager,
-        address router,
-        address permit2,
-        uint256 minMargin,
-        uint256 maxMargin,
-        uint256 minOpeningLeverageX96,
-        uint256 maxOpeningLeverageX96,
-        uint160 startingPrice,
-        address beacon,
-        address hook,
-        uint256 liquidationMarginRatioX96,
-        uint256 liquidationFeeX96,
-        uint256 liquidationFeeSplitX96
+        UniswapV4Contracts memory uniswapV4Contracts,
+        PerpConfig memory perpConfig,
+        UniswapV4PoolConfig memory uniswapV4PoolConfig
     ) {
-        POOL_MANAGER = IPoolManager(poolManager);
-        POSITION_MANAGER = IPositionManager(positionManager);
-        ROUTER = IUniversalRouter(payable(router));
+        POOL_MANAGER = IPoolManager(uniswapV4Contracts.poolManager);
+        ROUTER = IUniversalRouter(payable(uniswapV4Contracts.router));
+        POSITION_MANAGER = IPositionManager(uniswapV4Contracts.positionManager);
 
-        USDC = IERC20(usdc);
-        TRADING_FEE = tradingFee;
-        MIN_MARGIN = minMargin;
-        MAX_MARGIN = maxMargin;
-        MIN_OPENING_LEVERAGE_X96 = minOpeningLeverageX96;
-        MAX_OPENING_LEVERAGE_X96 = maxOpeningLeverageX96;
-        LIQUIDATION_MARGIN_RATIO_X96 = liquidationMarginRatioX96;
-        LIQUIDATION_FEE_X96 = liquidationFeeX96;
-        LIQUIDATION_FEE_SPLIT_X96 = liquidationFeeSplitX96;
+        USDC = IERC20(perpConfig.usdc);
+        BEACON = IBeacon(perpConfig.beacon);
+
+        TRADING_FEE = perpConfig.tradingFee;
+        MIN_MARGIN = perpConfig.minMargin;
+        MAX_MARGIN = perpConfig.maxMargin;
+        MIN_OPENING_LEVERAGE_X96 = perpConfig.minOpeningLeverageX96;
+        MAX_OPENING_LEVERAGE_X96 = perpConfig.maxOpeningLeverageX96;
+        LIQUIDATION_MARGIN_RATIO_X96 = perpConfig.liquidationMarginRatioX96;
+        LIQUIDATION_FEE_X96 = perpConfig.liquidationFeeX96;
+        LIQUIDATION_FEE_SPLIT_X96 = perpConfig.liquidationFeeSplitX96;
 
         AccountingToken accountingTokenA = new AccountingToken(type(uint256).max);
         AccountingToken accountingTokenB = new AccountingToken(type(uint256).max);
 
-        UniswapV4Utility._approveTokenWithPermit2(permit2, address(ROUTER), address(accountingTokenA), type(uint160).max, type(uint48).max);
-        UniswapV4Utility._approveTokenWithPermit2(permit2, address(ROUTER), address(accountingTokenB), type(uint160).max, type(uint48).max);
+        UniswapV4Utility._approveTokenWithPermit2(uniswapV4Contracts.permit2, address(ROUTER), address(accountingTokenA), type(uint160).max, type(uint48).max);
+        UniswapV4Utility._approveTokenWithPermit2(uniswapV4Contracts.permit2, address(ROUTER), address(accountingTokenB), type(uint160).max, type(uint48).max);
 
-        UniswapV4Utility._approveTokenWithPermit2(permit2, address(POSITION_MANAGER), address(accountingTokenA), type(uint160).max, type(uint48).max);
-        UniswapV4Utility._approveTokenWithPermit2(permit2, address(POSITION_MANAGER), address(accountingTokenB), type(uint160).max, type(uint48).max);
+        UniswapV4Utility._approveTokenWithPermit2(uniswapV4Contracts.permit2, address(POSITION_MANAGER), address(accountingTokenA), type(uint160).max, type(uint48).max);
+        UniswapV4Utility._approveTokenWithPermit2(uniswapV4Contracts.permit2, address(POSITION_MANAGER), address(accountingTokenB), type(uint160).max, type(uint48).max);
 
         AccountingToken perpAccounting = accountingTokenA < accountingTokenB ? accountingTokenA : accountingTokenB;
         AccountingToken usdAccounting = accountingTokenA < accountingTokenB ? accountingTokenB : accountingTokenA;
@@ -166,14 +185,12 @@ contract Perp {
             currency0: Currency.wrap(address(perpAccounting)),
             currency1: Currency.wrap(address(usdAccounting)),
             fee: LPFeeLibrary.DYNAMIC_FEE_FLAG,
-            tickSpacing: tickSpacing,
-            hooks: IHooks(hook)
+            tickSpacing: uniswapV4PoolConfig.tickSpacing,
+            hooks: IHooks(uniswapV4PoolConfig.hook)
         });
         poolId = poolKey.toId();
-        // startingPrice expressed as floor(sqrt(token1 / token0) * 2^96)
-        POOL_MANAGER.initialize(poolKey, startingPrice);
 
-        BEACON = IBeacon(beacon);
+        POOL_MANAGER.initialize(poolKey, uniswapV4PoolConfig.startingSqrtPriceX96);
     }
 
     function openMakerPosition(uint128 margin, uint128 liquidity, int24 tickLower, int24 tickUpper) external returns (uint256 makerPosId) { 
@@ -185,21 +202,20 @@ contract Perp {
 
         (uint160 sqrtPriceX96, , , ) = POOL_MANAGER.getSlot0(poolId);
 
-        (uint256 amount0, uint256 amount1) = LiquidityAmounts.getAmountsForLiquidity(
-            sqrtPriceX96,
-            sqrtPriceLowerX96,
-            sqrtPriceUpperX96,
-            liquidity
-        );
+        {
+            (uint256 amount0, uint256 amount1) = LiquidityAmounts.getAmountsForLiquidity(
+                sqrtPriceX96,
+                sqrtPriceLowerX96,
+                sqrtPriceUpperX96,
+                liquidity
+            );
 
-        uint256 sqrtPriceX96Squared = uint256(sqrtPriceX96) * uint256(sqrtPriceX96);
-        uint256 Q96Squared = uint256(FixedPoint96.Q96) * uint256(FixedPoint96.Q96);
+            uint256 notionalValue = amount1 + FullMath.mulDiv(amount0, uint256(sqrtPriceX96) * uint256(sqrtPriceX96), Q192);
+            uint256 leverageX96 = FullMath.mulDiv(notionalValue, FixedPoint96.Q96, margin * USDC_SCALING_FACTOR);
 
-        uint256 notionalValue = amount1 + FullMath.mulDiv(amount0, sqrtPriceX96Squared, Q96Squared);
-        uint256 leverageX96 = FullMath.mulDiv(notionalValue, FixedPoint96.Q96, margin * 1e12); // since margin is in 6 decimals and notional value is in 18
-
-        if (leverageX96 < MIN_OPENING_LEVERAGE_X96) revert LeverageTooLow(leverageX96, MIN_OPENING_LEVERAGE_X96);
-        if (leverageX96 > MAX_OPENING_LEVERAGE_X96) revert LeverageTooHigh(leverageX96, MAX_OPENING_LEVERAGE_X96);
+            if (leverageX96 < MIN_OPENING_LEVERAGE_X96) revert LeverageTooLow(leverageX96, MIN_OPENING_LEVERAGE_X96);
+            if (leverageX96 > MAX_OPENING_LEVERAGE_X96) revert LeverageTooHigh(leverageX96, MAX_OPENING_LEVERAGE_X96);
+        }
 
         (uint128 tickLowerLiquidityGrossBefore, , , ) = POOL_MANAGER.getTickInfo(poolId, tickLower);
         (uint128 tickUpperLiquidityGrossBefore, , , ) = POOL_MANAGER.getTickInfo(poolId, tickUpper);
@@ -208,7 +224,6 @@ contract Perp {
 
         (uint256 tokenId, uint256 perpsBorrowed, uint256 usdBorrowed) = UniswapV4Utility._mintLiquidityPosition(poolKey, POSITION_MANAGER, tickLower, tickUpper, liquidity, type(uint128).max, type(uint128).max);
 
-        
         _updateFundingRate();
 
         (, int24 currentTick, , ) = POOL_MANAGER.getSlot0(poolId);
@@ -231,20 +246,13 @@ contract Perp {
             );
         }
 
-        Tick.FundingGrowthRangeInfo memory fundingGrowthRangeInfo =
-                tickGrowthInfo.getAllFundingGrowth(
-                    tickLower,
-                    tickUpper,
-                    currentTick,
-                    cumulativeFundingX96,
-                    cumulativeFundingDivBySqrtMarkX96
-                );
-
         makerPosId = tokenId;
         makerPositions[makerPosId] = MakerPosition({
             holder: msg.sender,
             margin: margin,
             liquidity: liquidity,
+            tickLower: tickLower,
+            tickUpper: tickUpper,
             sqrtPriceLowerX96: sqrtPriceLowerX96,
             sqrtPriceUpperX96: sqrtPriceUpperX96,
             perpsBorrowed: perpsBorrowed,
@@ -258,12 +266,15 @@ contract Perp {
 
     function closeMakerPosition(uint256 makerPosId) external { 
         _updateCumulativeFunding();
+
         (uint256 perpsReceived, uint256 usdReceived) = UniswapV4Utility._burnLiquidityPosition(poolKey, POSITION_MANAGER, makerPosId);
 
-        int256 pnl = int256(usdReceived) - int256(makerPositions[makerPosId].usdBorrowed);
-        if (perpsReceived < makerPositions[makerPosId].perpsBorrowed) {
-            uint128 amountOut = SafeCast.toUint128(makerPositions[makerPosId].perpsBorrowed - perpsReceived);
-            _simulateSwap(POOL_MANAGER, poolKey, Pool.SwapParams({
+        MakerPosition memory makerPos = makerPositions[makerPosId];
+
+        int256 pnl = int256(usdReceived) - int256(makerPos.usdBorrowed);
+        if (perpsReceived < makerPos.perpsBorrowed) {
+            uint128 amountOut = SafeCast.toUint128(makerPos.perpsBorrowed - perpsReceived);
+            _simulateSwap(Pool.SwapParams({
                 amountSpecified: -int128(amountOut),
                 tickSpacing: poolKey.tickSpacing,
                 zeroForOne: false,
@@ -272,8 +283,8 @@ contract Perp {
             }));
             pnl -= int128(UniswapV4Utility._swapExactOutputSingle(ROUTER, poolKey, false, amountOut, type(uint128).max, 0));
         }else {
-            uint128 amountIn = SafeCast.toUint128(perpsReceived - makerPositions[makerPosId].perpsBorrowed);
-            _simulateSwap(POOL_MANAGER, poolKey, Pool.SwapParams({
+            uint128 amountIn = SafeCast.toUint128(perpsReceived - makerPos.perpsBorrowed);
+            _simulateSwap(Pool.SwapParams({
                 amountSpecified: int128(amountIn),
                 tickSpacing: poolKey.tickSpacing,
                 zeroForOne: true,
@@ -283,73 +294,63 @@ contract Perp {
             pnl += int128(UniswapV4Utility._swapExactInputSingle(ROUTER, poolKey, true, amountIn, 0, 0));
         }
 
-        int24 tickLower = TickMath.getTickAtSqrtPrice(makerPositions[makerPosId].sqrtPriceLowerX96);
-        int24 tickUpper = TickMath.getTickAtSqrtPrice(makerPositions[makerPosId].sqrtPriceUpperX96);
-
-        (uint128 tickLowerLiquidityGrossAfter, , , ) = POOL_MANAGER.getTickInfo(poolId, tickLower);
-        (uint128 tickUpperLiquidityGrossAfter, , , ) = POOL_MANAGER.getTickInfo(poolId, tickUpper);
-
-        if (tickLowerLiquidityGrossAfter == 0) {
-            tickGrowthInfo.clear(tickLower);
-        }
-
-        if (tickUpperLiquidityGrossAfter == 0) {
-            tickGrowthInfo.clear(tickUpper);
-        }
-
-        
         _updateFundingRate();
+
+        {
+            (uint128 tickLowerLiquidityGrossAfter, , , ) = POOL_MANAGER.getTickInfo(poolId, makerPos.tickLower);
+            (uint128 tickUpperLiquidityGrossAfter, , , ) = POOL_MANAGER.getTickInfo(poolId, makerPos.tickUpper);
+
+            if (tickLowerLiquidityGrossAfter == 0) {
+                tickGrowthInfo.clear(makerPos.tickLower);
+            }
+
+            if (tickUpperLiquidityGrossAfter == 0) {
+                tickGrowthInfo.clear(makerPos.tickUpper);
+            }
+        }
 
         (uint160 sqrtPriceX96, int24 currentTick, , ) = POOL_MANAGER.getSlot0(poolId);
 
-        Tick.FundingGrowthRangeInfo memory fundingGrowthRangeInfo =
-                tickGrowthInfo.getAllFundingGrowth(
-                    tickLower,
-                    tickUpper,
-                    currentTick,
-                    cumulativeFundingX96,
-                    cumulativeFundingDivBySqrtMarkX96
-                );
-
-        int256 liquidityCoefficientInFundingPayment = Funding.calcLiquidityCoefficientInFundingPaymentByOrder(
-            makerPositions[makerPosId].liquidity,
-            tickLower,
-            tickUpper,
-            fundingGrowthRangeInfo
-        );
-
         int256 funding = Funding.calcPendingFundingPaymentWithLiquidityCoefficient(
-                int256(makerPositions[makerPosId].perpsBorrowed),
-                makerPositions[makerPosId].entryCumulativeFundingX96,
+                int256(makerPos.perpsBorrowed),
+                makerPos.entryCumulativeFundingX96,
                 Funding.Growth({
                     twPremiumX96: cumulativeFundingX96,
                     twPremiumDivBySqrtPriceX96: cumulativeFundingDivBySqrtMarkX96
                 }),
-                liquidityCoefficientInFundingPayment
+                Funding.calcLiquidityCoefficientInFundingPaymentByOrder(
+                    makerPos.liquidity,
+                    makerPos.tickLower,
+                    makerPos.tickUpper,
+                    tickGrowthInfo.getAllFundingGrowth(
+                        makerPos.tickLower,
+                        makerPos.tickUpper,
+                        currentTick,
+                        cumulativeFundingX96,
+                        cumulativeFundingDivBySqrtMarkX96
+                    )
+                )
             );
 
-        uint256 effectiveMargin = uint256(int256(uint256(makerPositions[makerPosId].margin) * 1e12) + pnl - funding);
+        uint256 effectiveMargin = uint256(int256(uint256(makerPos.margin) * USDC_SCALING_FACTOR) + pnl - funding);
         uint256 liquidationFee = FullMath.mulDiv(effectiveMargin, LIQUIDATION_FEE_X96, FixedPoint96.Q96);
 
         (uint256 amount0, uint256 amount1) = LiquidityAmounts.getAmountsForLiquidity(
             sqrtPriceX96,
-            makerPositions[makerPosId].sqrtPriceLowerX96,
-            makerPositions[makerPosId].sqrtPriceUpperX96,
-            makerPositions[makerPosId].liquidity
+            makerPos.sqrtPriceLowerX96,
+            makerPos.sqrtPriceUpperX96,
+            makerPos.liquidity
         );
 
-        uint256 sqrtPriceX96Squared = uint256(sqrtPriceX96) * uint256(sqrtPriceX96);
-        uint256 Q96Squared = uint256(FixedPoint96.Q96) * uint256(FixedPoint96.Q96);
-
-        uint256 notionalValue = amount1 + FullMath.mulDiv(amount0, sqrtPriceX96Squared, Q96Squared);
+        uint256 notionalValue = amount1 + FullMath.mulDiv(amount0, uint256(sqrtPriceX96) * uint256(sqrtPriceX96), Q192);
 
         if (FullMath.mulDiv((effectiveMargin - liquidationFee), FixedPoint96.Q96, notionalValue) < LIQUIDATION_MARGIN_RATIO_X96) {
-            USDC.transfer(msg.sender, (effectiveMargin - liquidationFee) / 1e12);
-            USDC.transfer(msg.sender, FullMath.mulDiv(liquidationFee / 1e12, LIQUIDATION_FEE_SPLIT_X96, FixedPoint96.Q96));
-        } else if (makerPositions[makerPosId].holder == msg.sender) {
-            USDC.transfer(msg.sender, effectiveMargin / 1e12);
+            USDC.transfer(msg.sender, (effectiveMargin - liquidationFee) / USDC_SCALING_FACTOR);
+            USDC.transfer(msg.sender, FullMath.mulDiv(liquidationFee / USDC_SCALING_FACTOR, LIQUIDATION_FEE_SPLIT_X96, FixedPoint96.Q96));
+        } else if (makerPos.holder == msg.sender) {
+            USDC.transfer(msg.sender, effectiveMargin / USDC_SCALING_FACTOR);
         } else {
-            revert InvalidClose(msg.sender, makerPositions[makerPosId].holder, false);
+            revert InvalidClose(msg.sender, makerPos.holder, false);
         }
 
         delete makerPositions[makerPosId];
@@ -364,10 +365,10 @@ contract Perp {
         _updateCumulativeFunding();
 
         uint128 perpsMoved;
-        uint128 usdMoved = SafeCast.toUint128(FullMath.mulDiv(margin * 1e12, leverageX96, FixedPoint96.Q96));
+        uint128 usdMoved = SafeCast.toUint128(FullMath.mulDiv(margin * USDC_SCALING_FACTOR, leverageX96, FixedPoint96.Q96));
         if (isLong) {
             // usd moved in
-            _simulateSwap(POOL_MANAGER, poolKey, Pool.SwapParams({
+            _simulateSwap(Pool.SwapParams({
                 amountSpecified: int128(usdMoved),
                 tickSpacing: poolKey.tickSpacing,
                 zeroForOne: false,
@@ -377,7 +378,7 @@ contract Perp {
             perpsMoved = UniswapV4Utility._swapExactInputSingle(ROUTER, poolKey, false, usdMoved, 0, TRADING_FEE); // perps moved out
         } else {
             // usd moved out
-            _simulateSwap(POOL_MANAGER, poolKey, Pool.SwapParams({
+            _simulateSwap(Pool.SwapParams({
                 amountSpecified: -int128(usdMoved),
                 tickSpacing: poolKey.tickSpacing,
                 zeroForOne: true,
@@ -387,7 +388,6 @@ contract Perp {
             perpsMoved = UniswapV4Utility._swapExactOutputSingle(ROUTER, poolKey, true, usdMoved, type(uint128).max, 0); // perps moved in
         }
 
-        
         _updateFundingRate();
 
         takerPosId = nextTakerPosId;
@@ -406,11 +406,14 @@ contract Perp {
 
     function closeTakerPosition(uint256 takerPosId) external { 
         _updateCumulativeFunding();
+
+        TakerPosition memory takerPos = takerPositions[takerPosId];
+
         uint256 notionalValue;
         int256 pnl;
-        if (takerPositions[takerPosId].isLong) {
-            uint128 amountIn = takerPositions[takerPosId].size;
-            _simulateSwap(POOL_MANAGER, poolKey, Pool.SwapParams({
+        if (takerPos.isLong) {
+            uint128 amountIn = takerPos.size;
+            _simulateSwap(Pool.SwapParams({
                 amountSpecified: int128(amountIn),
                 tickSpacing: poolKey.tickSpacing,
                 zeroForOne: true,
@@ -418,10 +421,10 @@ contract Perp {
                 lpFeeOverride: 0
             }));
             notionalValue = UniswapV4Utility._swapExactInputSingle(ROUTER, poolKey, true, amountIn, 0, 0);
-            pnl = (int256(notionalValue) - int256(takerPositions[takerPosId].entryValue));
+            pnl = (int256(notionalValue) - int256(takerPos.entryValue));
         } else {
-            uint128 amountOut = takerPositions[takerPosId].size;
-            _simulateSwap(POOL_MANAGER, poolKey, Pool.SwapParams({
+            uint128 amountOut = takerPos.size;
+            _simulateSwap(Pool.SwapParams({
                 amountSpecified: -int128(amountOut),
                 tickSpacing: poolKey.tickSpacing,
                 zeroForOne: false,
@@ -429,26 +432,25 @@ contract Perp {
                 lpFeeOverride: TRADING_FEE
             }));
             notionalValue = UniswapV4Utility._swapExactOutputSingle(ROUTER, poolKey, false, amountOut, type(uint128).max, TRADING_FEE);
-            pnl = (int256(takerPositions[takerPosId].entryValue) - int256(notionalValue));
+            pnl = (int256(takerPos.entryValue) - int256(notionalValue));
         }
 
-        
         _updateFundingRate();
 
-        int256 funding = (cumulativeFundingX96 - takerPositions[takerPosId].entryCumulativeFundingX96) * SafeCast.toInt256(takerPositions[takerPosId].size) / SafeCast.toInt256(FixedPoint96.Q96);
-        if (!takerPositions[takerPosId].isLong) funding = -funding;
+        int256 funding = (cumulativeFundingX96 - takerPos.entryCumulativeFundingX96) * SafeCast.toInt256(takerPos.size) / SafeCast.toInt256(FixedPoint96.Q96);
+        if (!takerPos.isLong) funding = -funding;
 
-        uint256 effectiveMargin = uint256(int256(takerPositions[takerPosId].margin) * 1e12 + pnl - funding);
+        uint256 effectiveMargin = uint256(int256(takerPos.margin * USDC_SCALING_FACTOR) + pnl - funding);
         uint256 liquidationFee = FullMath.mulDiv(effectiveMargin, LIQUIDATION_FEE_X96, FixedPoint96.Q96);
         
         // check if isliquidatable, then liquidate, else check caller, then close, else revert
         if (FullMath.mulDiv((effectiveMargin - liquidationFee), FixedPoint96.Q96, notionalValue) < LIQUIDATION_MARGIN_RATIO_X96) {
-            USDC.transfer(takerPositions[takerPosId].holder, (effectiveMargin - liquidationFee) / 1e12);
-            USDC.transfer(msg.sender, FullMath.mulDiv(liquidationFee / 1e12, LIQUIDATION_FEE_SPLIT_X96 , FixedPoint96.Q96));
-        } else if (takerPositions[takerPosId].holder == msg.sender) {
-            USDC.transfer(takerPositions[takerPosId].holder, effectiveMargin / 1e12);
+            USDC.transfer(takerPos.holder, (effectiveMargin - liquidationFee) / USDC_SCALING_FACTOR);
+            USDC.transfer(msg.sender, FullMath.mulDiv(liquidationFee / USDC_SCALING_FACTOR, LIQUIDATION_FEE_SPLIT_X96 , FixedPoint96.Q96));
+        } else if (takerPos.holder == msg.sender) {
+            USDC.transfer(takerPos.holder, effectiveMargin / USDC_SCALING_FACTOR);
         } else {
-            revert InvalidClose(msg.sender, takerPositions[takerPosId].holder, false);
+            revert InvalidClose(msg.sender, takerPos.holder, false);
         }
 
         delete takerPositions[takerPosId];
@@ -475,12 +477,12 @@ contract Perp {
         fundingRateX96 = (int256(markPriceX96) - int256(indexPriceX96)) / 1 days;
     }
 
-    function _simulateSwap(IPoolManager poolManager, PoolKey memory poolKey, Pool.SwapParams memory params)
+    function _simulateSwap(Pool.SwapParams memory params)
         internal
         returns (BalanceDelta swapDelta, uint256 amountToProtocol, uint24 swapFee, Pool.SwapResult memory result)
     {
 
-        (uint160 slot0sqrtPriceX96, int24 slot0tick, uint24 slot0protocolFee, uint24 slot0lpFee) = poolManager.getSlot0(poolId);
+        (uint160 slot0sqrtPriceX96, int24 slot0tick, uint24 slot0protocolFee, uint24 slot0lpFee) = POOL_MANAGER.getSlot0(poolId);
         bool zeroForOne = params.zeroForOne;
 
         uint256 protocolFee =
@@ -495,15 +497,17 @@ contract Perp {
         // initialize to the current tick
         result.tick = slot0tick;
         // initialize to the current liquidity
-        result.liquidity = poolManager.getLiquidity(poolId);
+        result.liquidity = POOL_MANAGER.getLiquidity(poolId);
 
-        // if the beforeSwap hook returned a valid fee override, use that as the LP fee, otherwise load from storage
-        // lpFee, swapFee, and protocolFee are all in pips
-        uint24 lpFee = params.lpFeeOverride.isOverride()
-            ? params.lpFeeOverride.removeOverrideFlagAndValidate()
-            : slot0lpFee;
+        {
+            // if the beforeSwap hook returned a valid fee override, use that as the LP fee, otherwise load from storage
+            // lpFee, swapFee, and protocolFee are all in pips
+            uint24 lpFee = params.lpFeeOverride.isOverride()
+                ? params.lpFeeOverride.removeOverrideFlagAndValidate()
+                : slot0lpFee;
 
-        swapFee = protocolFee == 0 ? lpFee : uint16(protocolFee).calculateSwapFee(lpFee);
+            swapFee = protocolFee == 0 ? lpFee : uint16(protocolFee).calculateSwapFee(lpFee);
+        }
 
         // a swap fee totaling MAX_SWAP_FEE (100%) makes exact output swaps impossible since the input is entirely consumed by the fee
         if (swapFee >= SwapMath.MAX_SWAP_FEE) {
@@ -537,14 +541,14 @@ contract Perp {
 
         Pool.StepComputations memory step;
 
-        (uint256 feeGrowthGlobal0X128, uint256 feeGrowthGlobal1X128) = poolManager.getFeeGrowthGlobals(poolId);
+        (uint256 feeGrowthGlobal0X128, uint256 feeGrowthGlobal1X128) = POOL_MANAGER.getFeeGrowthGlobals(poolId);
         step.feeGrowthGlobalX128 = zeroForOne ? feeGrowthGlobal0X128 : feeGrowthGlobal1X128;
 
         // continue swapping as long as we haven't used the entire input/output and haven't reached the price limit
         while (!(amountSpecifiedRemaining == 0 || result.sqrtPriceX96 == params.sqrtPriceLimitX96)) {
             step.sqrtPriceStartX96 = result.sqrtPriceX96;
 
-            (step.tickNext, step.initialized) = _nextInitializedTickWithinOneWord(poolManager, poolKey, result.tick, params.tickSpacing, zeroForOne);
+            (step.tickNext, step.initialized) = _nextInitializedTickWithinOneWord(POOL_MANAGER, poolKey, result.tick, params.tickSpacing, zeroForOne);
 
             // ensure that we do not overshoot the min/max tick, as the tick bitmap is not aware of these bounds
             if (step.tickNext <= TickMath.MIN_TICK) {
@@ -621,7 +625,7 @@ contract Perp {
                             twPremiumDivBySqrtPriceX96: cumulativeFundingDivBySqrtMarkX96
                         })
                     );
-                    (, int128 liquidityNet, , ) = poolManager.getTickInfo(poolId, step.tickNext);
+                    (, int128 liquidityNet, , ) = POOL_MANAGER.getTickInfo(poolId, step.tickNext);
                     // if we're moving leftward, we interpret liquidityNet as the opposite sign
                     // safe because liquidityNet cannot be type(int128).min
                     unchecked {
