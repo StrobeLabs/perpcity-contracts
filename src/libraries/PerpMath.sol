@@ -2,7 +2,7 @@
 pragma solidity ^0.8.26;
 
 import { FixedPoint96 } from "@uniswap/v4-core/src/libraries/FixedPoint96.sol";
-import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
+import { FullMath } from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import { PerpSafeCast } from "./PerpSafeCast.sol";
 import { Math } from "@openzeppelin/contracts/utils/math/Math.sol";
 import { SignedMath } from "@openzeppelin/contracts/utils/math/SignedMath.sol";
@@ -37,7 +37,7 @@ library PerpMath {
     }
 
     function neg256(int256 a) internal pure returns (int256) {
-        require(a > -2**255, "PerpMath: inversion overflow");
+        require(a > -2 ** 255, "PerpMath: inversion overflow");
         return -a;
     }
 
@@ -46,7 +46,7 @@ library PerpMath {
     }
 
     function neg128(int128 a) internal pure returns (int128) {
-        require(a > -2**127, "PerpMath: inversion overflow");
+        require(a > -2 ** 127, "PerpMath: inversion overflow");
         return -a;
     }
 
@@ -82,11 +82,7 @@ library PerpMath {
     }
 
     /// @param denominator cannot be 0 and is checked in FullMath.mulDiv()
-    function mulDiv(
-        int256 a,
-        int256 b,
-        uint256 denominator
-    ) internal pure returns (int256 result) {
+    function mulDiv(int256 a, int256 b, uint256 denominator) internal pure returns (int256 result) {
         uint256 unsignedA = a < 0 ? uint256(neg256(a)) : uint256(a);
         uint256 unsignedB = b < 0 ? uint256(neg256(b)) : uint256(b);
         bool negative = ((a < 0 && b > 0) || (a > 0 && b < 0)) ? true : false;
@@ -98,11 +94,7 @@ library PerpMath {
         return result;
     }
 
-    function findMedianOfThree(
-        uint256 v1,
-        uint256 v2,
-        uint256 v3
-    ) internal pure returns (uint256) {
+    function findMedianOfThree(uint256 v1, uint256 v2, uint256 v3) internal pure returns (uint256) {
         return Math.max(Math.min(v1, v2), Math.min(Math.max(v1, v2), v3));
     }
 }

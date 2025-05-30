@@ -6,7 +6,7 @@ import { PerpMath } from "./PerpMath.sol";
 import { PerpSafeCast } from "./PerpSafeCast.sol";
 import { PerpFixedPoint96 } from "./PerpFixedPoint96.sol";
 import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
+import { LiquidityAmounts } from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import { SignedMath } from "@openzeppelin/contracts/utils/math/SignedMath.sol";
 
 library Funding {
@@ -37,22 +37,21 @@ library Funding {
     //
     // INTERNAL PURE
     //
-
     function calcPendingFundingPaymentWithLiquidityCoefficient(
         int256 baseBalance,
         int256 twPremiumGrowthGlobalX96,
         Growth memory fundingGrowthGlobal,
         int256 liquidityCoefficientInFundingPayment
-    ) internal pure returns (int256) {
-        int256 balanceCoefficientInFundingPayment =
-            PerpMath.mulDiv(
-                baseBalance,
-                fundingGrowthGlobal.twPremiumX96 - twPremiumGrowthGlobalX96,
-                uint256(PerpFixedPoint96._IQ96)
-            );
+    )
+        internal
+        pure
+        returns (int256)
+    {
+        int256 balanceCoefficientInFundingPayment = PerpMath.mulDiv(
+            baseBalance, fundingGrowthGlobal.twPremiumX96 - twPremiumGrowthGlobalX96, uint256(PerpFixedPoint96._IQ96)
+        );
 
-        return
-            (liquidityCoefficientInFundingPayment - balanceCoefficientInFundingPayment);
+        return (liquidityCoefficientInFundingPayment - balanceCoefficientInFundingPayment);
     }
 
     /// @dev the funding payment of an order/liquidity is composed of
@@ -64,31 +63,29 @@ library Funding {
         int24 lowerTick,
         int24 upperTick,
         Tick.FundingGrowthRangeInfo memory fundingGrowthRangeInfo
-    ) internal pure returns (int256) {
+    )
+        internal
+        pure
+        returns (int256)
+    {
         uint160 sqrtPriceX96AtUpperTick = TickMath.getSqrtPriceAtTick(upperTick);
 
         // base amount below the range
-        uint256 baseAmountBelow =
-            LiquidityAmounts.getAmount0ForLiquidity(
-                TickMath.getSqrtPriceAtTick(lowerTick),
-                sqrtPriceX96AtUpperTick,
-                liquidity
-            );
+        uint256 baseAmountBelow = LiquidityAmounts.getAmount0ForLiquidity(
+            TickMath.getSqrtPriceAtTick(lowerTick), sqrtPriceX96AtUpperTick, liquidity
+        );
         // funding below the range
-        int256 fundingBelowX96 =
-            baseAmountBelow.toInt256() * (fundingGrowthRangeInfo.twPremiumGrowthBelowX96);
+        int256 fundingBelowX96 = baseAmountBelow.toInt256() * (fundingGrowthRangeInfo.twPremiumGrowthBelowX96);
         // funding inside the range =
         // liquidity * (ΔtwPremiumDivBySqrtPriceGrowthInsideX96 - ΔtwPremiumGrowthInsideX96 / sqrtPriceAtUpperTick)
-        int256 fundingInsideX96 =
-            liquidity.toInt256() * (
-                // ΔtwPremiumDivBySqrtPriceGrowthInsideX96
-                fundingGrowthRangeInfo.twPremiumDivBySqrtPriceGrowthInsideX96
-                    - PerpMath.mulDiv(
-                        fundingGrowthRangeInfo.twPremiumGrowthInsideX96,
-                        PerpFixedPoint96._IQ96,
-                        sqrtPriceX96AtUpperTick
-                    )
-            );
+        int256 fundingInsideX96 = liquidity.toInt256()
+        // ΔtwPremiumDivBySqrtPriceGrowthInsideX96
+        * (
+            fundingGrowthRangeInfo.twPremiumDivBySqrtPriceGrowthInsideX96
+                - PerpMath.mulDiv(
+                    fundingGrowthRangeInfo.twPremiumGrowthInsideX96, PerpFixedPoint96._IQ96, sqrtPriceX96AtUpperTick
+                )
+        );
         return (fundingBelowX96 + fundingInsideX96) / PerpFixedPoint96._IQ96;
     }
 }

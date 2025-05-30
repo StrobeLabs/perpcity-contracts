@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.26;
 
-import {IBeacon} from "../interfaces/IBeacon.sol";
+import { IBeacon } from "../interfaces/IBeacon.sol";
 
 contract TestnetBeacon is IBeacon {
     uint256 private data;

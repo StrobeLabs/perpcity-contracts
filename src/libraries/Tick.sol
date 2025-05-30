@@ -20,7 +20,9 @@ library Tick {
         int24 tick,
         int24 currentTick,
         GrowthInfo memory globalGrowthInfo
-    ) internal {
+    )
+        internal
+    {
         if (tick <= currentTick) {
             GrowthInfo storage growthInfo = self[tick];
             growthInfo.twPremiumX96 = globalGrowthInfo.twPremiumX96;
@@ -32,12 +34,13 @@ library Tick {
         mapping(int24 => GrowthInfo) storage self,
         int24 tick,
         GrowthInfo memory globalGrowthInfo
-    ) internal {
+    )
+        internal
+    {
         GrowthInfo storage growthInfo = self[tick];
         growthInfo.twPremiumX96 = globalGrowthInfo.twPremiumX96 - growthInfo.twPremiumX96;
         growthInfo.twPremiumDivBySqrtPriceX96 =
-            globalGrowthInfo.twPremiumDivBySqrtPriceX96 -
-            growthInfo.twPremiumDivBySqrtPriceX96;
+            globalGrowthInfo.twPremiumDivBySqrtPriceX96 - growthInfo.twPremiumDivBySqrtPriceX96;
     }
 
     function clear(mapping(int24 => GrowthInfo) storage self, int24 tick) internal {
@@ -53,7 +56,11 @@ library Tick {
         int24 currentTick,
         int256 twPremiumGrowthGlobalX96,
         int256 twPremiumDivBySqrtPriceGrowthGlobalX96
-    ) internal view returns (FundingGrowthRangeInfo memory) {
+    )
+        internal
+        view
+        returns (FundingGrowthRangeInfo memory)
+    {
         GrowthInfo storage lowerTickGrowthInfo = self[lowerTick];
         GrowthInfo storage upperTickGrowthInfo = self[upperTick];
 
@@ -64,31 +71,24 @@ library Tick {
         fundingGrowthRangeInfo.twPremiumGrowthBelowX96 = currentTick >= lowerTick
             ? lowerTwPremiumGrowthOutsideX96
             : twPremiumGrowthGlobalX96 - lowerTwPremiumGrowthOutsideX96;
-        int256 twPremiumGrowthAboveX96 =
-            currentTick < upperTick
-                ? upperTwPremiumGrowthOutsideX96
-                : twPremiumGrowthGlobalX96 - upperTwPremiumGrowthOutsideX96;
+        int256 twPremiumGrowthAboveX96 = currentTick < upperTick
+            ? upperTwPremiumGrowthOutsideX96
+            : twPremiumGrowthGlobalX96 - upperTwPremiumGrowthOutsideX96;
 
         int256 lowerTwPremiumDivBySqrtPriceGrowthOutsideX96 = lowerTickGrowthInfo.twPremiumDivBySqrtPriceX96;
         int256 upperTwPremiumDivBySqrtPriceGrowthOutsideX96 = upperTickGrowthInfo.twPremiumDivBySqrtPriceX96;
 
-        int256 twPremiumDivBySqrtPriceGrowthBelowX96 =
-            currentTick >= lowerTick
-                ? lowerTwPremiumDivBySqrtPriceGrowthOutsideX96
-                : twPremiumDivBySqrtPriceGrowthGlobalX96 - lowerTwPremiumDivBySqrtPriceGrowthOutsideX96;
-        int256 twPremiumDivBySqrtPriceGrowthAboveX96 =
-            currentTick < upperTick
-                ? upperTwPremiumDivBySqrtPriceGrowthOutsideX96
-                : twPremiumDivBySqrtPriceGrowthGlobalX96 - upperTwPremiumDivBySqrtPriceGrowthOutsideX96;
+        int256 twPremiumDivBySqrtPriceGrowthBelowX96 = currentTick >= lowerTick
+            ? lowerTwPremiumDivBySqrtPriceGrowthOutsideX96
+            : twPremiumDivBySqrtPriceGrowthGlobalX96 - lowerTwPremiumDivBySqrtPriceGrowthOutsideX96;
+        int256 twPremiumDivBySqrtPriceGrowthAboveX96 = currentTick < upperTick
+            ? upperTwPremiumDivBySqrtPriceGrowthOutsideX96
+            : twPremiumDivBySqrtPriceGrowthGlobalX96 - upperTwPremiumDivBySqrtPriceGrowthOutsideX96;
 
         fundingGrowthRangeInfo.twPremiumGrowthInsideX96 =
-            twPremiumGrowthGlobalX96 -
-            fundingGrowthRangeInfo.twPremiumGrowthBelowX96 -
-            twPremiumGrowthAboveX96;
-        fundingGrowthRangeInfo.twPremiumDivBySqrtPriceGrowthInsideX96 =
-            twPremiumDivBySqrtPriceGrowthGlobalX96 -
-            twPremiumDivBySqrtPriceGrowthBelowX96 -
-            twPremiumDivBySqrtPriceGrowthAboveX96;
+            twPremiumGrowthGlobalX96 - fundingGrowthRangeInfo.twPremiumGrowthBelowX96 - twPremiumGrowthAboveX96;
+        fundingGrowthRangeInfo.twPremiumDivBySqrtPriceGrowthInsideX96 = twPremiumDivBySqrtPriceGrowthGlobalX96
+            - twPremiumDivBySqrtPriceGrowthBelowX96 - twPremiumDivBySqrtPriceGrowthAboveX96;
 
         return fundingGrowthRangeInfo;
     }

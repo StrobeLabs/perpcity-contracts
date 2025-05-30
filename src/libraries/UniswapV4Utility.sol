@@ -4,9 +4,9 @@ pragma solidity ^0.8.26;
 import { PoolKey } from "@uniswap/v4-core/src/types/PoolKey.sol";
 import { Currency } from "@uniswap/v4-core/src/types/Currency.sol";
 import { IPoolManager } from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
-import {IPositionManager} from "v4-periphery/src/interfaces/IPositionManager.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
+import { IPositionManager } from "v4-periphery/src/interfaces/IPositionManager.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { FullMath } from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import { StateLibrary } from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import { IUniversalRouter } from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
 import { Commands } from "@uniswap/universal-router/contracts/libraries/Commands.sol";
@@ -14,10 +14,18 @@ import { IV4Router } from "@uniswap/v4-periphery/src/interfaces/IV4Router.sol";
 import { Actions } from "@uniswap/v4-periphery/src/libraries/Actions.sol";
 import { IPermit2 } from "@uniswap/permit2/src/interfaces/IPermit2.sol";
 import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {SafeCast} from "@uniswap/v4-core/src/libraries/SafeCast.sol";
+import { SafeCast } from "@uniswap/v4-core/src/libraries/SafeCast.sol";
 
 library UniswapV4Utility {
-    function _approveTokenWithPermit2(address permit2, address approvedAddress, address token, uint160 amount, uint48 expiration) internal {
+    function _approveTokenWithPermit2(
+        address permit2,
+        address approvedAddress,
+        address token,
+        uint160 amount,
+        uint48 expiration
+    )
+        internal
+    {
         IERC20(token).approve(permit2, type(uint256).max);
         IPermit2(permit2).approve(token, approvedAddress, amount, expiration);
     }
@@ -130,12 +138,24 @@ library UniswapV4Utility {
         amountIn = SafeCast.toUint128(inputCurrencyBalanceBefore - inputCurrencyBalanceAfter);
     }
 
-    function _mintLiquidityPosition(PoolKey memory poolKey, IPositionManager positionManager, int24 tickLower, int24 tickUpper, uint256 liquidity, uint128 amount0Max, uint128 amount1Max) internal returns (uint256 tokenId, uint256 amount0In, uint256 amount1In) {
+    function _mintLiquidityPosition(
+        PoolKey memory poolKey,
+        IPositionManager positionManager,
+        int24 tickLower,
+        int24 tickUpper,
+        uint256 liquidity,
+        uint128 amount0Max,
+        uint128 amount1Max
+    )
+        internal
+        returns (uint256 tokenId, uint256 amount0In, uint256 amount1In)
+    {
         bytes memory actions = abi.encodePacked(uint8(Actions.MINT_POSITION), uint8(Actions.SETTLE_PAIR));
 
         bytes[] memory params = new bytes[](2); // new bytes[](3) for ETH liquidity positions
 
-        params[0] = abi.encode(poolKey, tickLower, tickUpper, liquidity, amount0Max, amount1Max, address(this), bytes(""));
+        params[0] =
+            abi.encode(poolKey, tickLower, tickUpper, liquidity, amount0Max, amount1Max, address(this), bytes(""));
         params[1] = abi.encode(poolKey.currency0, poolKey.currency1);
 
         tokenId = positionManager.nextTokenId();
@@ -144,19 +164,23 @@ library UniswapV4Utility {
         uint256 amount1BalanceBefore = poolKey.currency1.balanceOfSelf();
 
         uint256 deadline = block.timestamp + 20;
-        positionManager.modifyLiquidities{value: 0}(
-            abi.encode(actions, params),
-            deadline
-        );
+        positionManager.modifyLiquidities{ value: 0 }(abi.encode(actions, params), deadline);
 
         uint256 amount0BalanceAfter = poolKey.currency0.balanceOfSelf();
         uint256 amount1BalanceAfter = poolKey.currency1.balanceOfSelf();
-        
+
         amount0In = amount0BalanceBefore - amount0BalanceAfter;
         amount1In = amount1BalanceBefore - amount1BalanceAfter;
     }
 
-    function _burnLiquidityPosition(PoolKey memory poolKey, IPositionManager positionManager, uint256 tokenId) internal returns (uint256 amount0Out, uint256 amount1Out) {
+    function _burnLiquidityPosition(
+        PoolKey memory poolKey,
+        IPositionManager positionManager,
+        uint256 tokenId
+    )
+        internal
+        returns (uint256 amount0Out, uint256 amount1Out)
+    {
         bytes memory actions = abi.encodePacked(uint8(Actions.BURN_POSITION), uint8(Actions.TAKE_PAIR));
 
         bytes[] memory params = new bytes[](2);
@@ -167,14 +191,11 @@ library UniswapV4Utility {
         uint256 amount1BalanceBefore = poolKey.currency1.balanceOfSelf();
 
         uint256 deadline = block.timestamp + 20;
-        positionManager.modifyLiquidities(
-            abi.encode(actions, params),
-            deadline
-        );
+        positionManager.modifyLiquidities(abi.encode(actions, params), deadline);
 
         uint256 amount0BalanceAfter = poolKey.currency0.balanceOfSelf();
         uint256 amount1BalanceAfter = poolKey.currency1.balanceOfSelf();
-        
+
         amount0Out = amount0BalanceAfter - amount0BalanceBefore;
         amount1Out = amount1BalanceAfter - amount1BalanceBefore;
     }
