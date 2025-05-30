@@ -195,15 +195,6 @@ contract PerpTest is Test, Fixtures {
 
         uint256 takerPosId = perp.openTakerPosition(true, 20e6, SafeCast.toUint128(2 * FixedPoint96.Q96));
 
-        (address holder, bool isLong, uint128 size, uint256 margin, uint256 entryValue, int256 entryCumulativeFundingX96) = perp.takerPositions(takerPosId);
-
-        console2.log("holder", holder);
-        console2.log("isLong", isLong);
-        console2.log("size", size);
-        console2.log("margin", margin);
-        console2.log("entryValue", entryValue);
-        console2.log("entryCumulativeFundingX96", entryCumulativeFundingX96);
-
         (uint160 sqrtPriceX96After, , , ) = manager.getSlot0(poolId);
         console2.log("sqrtPriceX96After", sqrtPriceX96After);
 
@@ -273,15 +264,6 @@ contract PerpTest is Test, Fixtures {
         console2.log("sqrtPriceX96Before", sqrtPriceX96Before);
 
         uint256 takerPosId = perp.openTakerPosition(false, 20e6, SafeCast.toUint128(2 * FixedPoint96.Q96));
-
-        (address holder, bool isLong, uint128 size, uint256 margin, uint256 entryValue, int256 entryCumulativeFundingX96) = perp.takerPositions(takerPosId);
-
-        console2.log("holder", holder);
-        console2.log("isLong", isLong);
-        console2.log("size", size);
-        console2.log("margin", margin);
-        console2.log("entryValue", entryValue);
-        console2.log("entryCumulativeFundingX96", entryCumulativeFundingX96);
 
         (uint160 sqrtPriceX96After, , , ) = manager.getSlot0(poolId);
         console2.log("sqrtPriceX96After", sqrtPriceX96After);
@@ -549,5 +531,10 @@ contract PerpTest is Test, Fixtures {
         console2.log("maker1 usd", usdc.balanceOf(maker1));
 
         vm.stopPrank();
+    }
+
+    function testTemp() public {
+        console2.logBytes(bytes(""));
+        console2.logBytes(bytes(abi.encode(45298453000000000000000000 * FixedPoint96.Q96 / 1e24)));
     }
 }

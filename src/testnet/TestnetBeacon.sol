@@ -7,6 +7,8 @@ contract TestnetBeacon is IBeacon {
     uint256 private data;
     uint256 private timestamp;
 
+    event DataUpdated(uint256 data);
+
     function getData() public view returns (uint256, uint256) {
         return (data, timestamp);
     }
@@ -14,5 +16,7 @@ contract TestnetBeacon is IBeacon {
     function updateData(bytes memory proof, bytes memory publicSignals) external {
         data = abi.decode(publicSignals, (uint256));
         timestamp = block.timestamp;
+
+        emit DataUpdated(data);
     }
 }

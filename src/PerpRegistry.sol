@@ -2,19 +2,28 @@
 pragma solidity ^0.8.26;
 
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Perp} from "./Perp.sol";
 
 contract PerpRegistry is Ownable {
-    uint256 public nextPerpId;
-    mapping(uint256 perpId => address perp) public perps;
+    mapping(address perp => bool isRegistered) public perps;
+
+    event PerpRegistered(address perp, address beacon, uint256 startingPrice);
+    event PerpRemoved(address perp);
 
     constructor(address _owner) Ownable(_owner) {}
 
     function registerPerp(address perp) external onlyOwner {
-        perps[nextPerpId] = perp;
-        nextPerpId++;
+        perps[perp] = true;
+
+        address beacon = address(Perp(perp).BEACON());
+        uint256 startingPrice = Perp(perp).liveMark();
+
+        emit PerpRegistered(perp, beacon, startingPrice);
     }
 
-    function removePerp(uint256 perpId) external onlyOwner {
-        delete perps[perpId];
+    function removePerp(address perp) external onlyOwner {
+        delete perps[perp];
+
+        emit PerpRemoved(perp);
     }
 }

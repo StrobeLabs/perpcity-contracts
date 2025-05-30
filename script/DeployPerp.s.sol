@@ -13,7 +13,7 @@ contract DeployPerp is Script {
     address constant ROUTER = 0x492E6456D9528771018DeB9E87ef7750EF184104;
     address constant PERMIT2 = 0x000000000022D473030F116dDEE9F6B43aC78BA3;
     address constant USDC = 0x4F4e46307114d7c02C5dee116dd51Bd34faCf39a;
-    address constant BEACON = 0x5738F103DD0eF53721642671E4F55B6bc4725068;
+    address constant BEACON = 0xB4BF59f4958e5EDE1A463A3AeB587d4Cc2D8aDF6;
     uint24 constant TRADING_FEE = 10000;
     uint256 constant MIN_MARGIN = 1e6;
     uint256 constant MAX_MARGIN = type(uint256).max;

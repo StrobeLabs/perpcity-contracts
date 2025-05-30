@@ -7,7 +7,7 @@ import {PerpRegistry} from "../src/PerpRegistry.sol";
 contract DeployRegistry is Script {
     PerpRegistry public registry;
 
-    address public constant OWNER = 0x0000000000000000000000000000000000000000;
+    address public constant OWNER = 0xCe5300d186999d014b0F4802a0ef6F97c4381196;
  
     function run() public {
         vm.startBroadcast();

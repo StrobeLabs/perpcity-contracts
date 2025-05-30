@@ -5,9 +5,9 @@ import {Script, console} from "forge-std/Script.sol";
 import {PerpRegistry} from "../src/PerpRegistry.sol";
 
 contract RegisterPerp is Script {
-    address public constant OWNER = 0x0000000000000000000000000000000000000000;
-    address public constant REGISTRY = 0x0000000000000000000000000000000000000000;
-    address public constant PERP = 0x0000000000000000000000000000000000000000;
+    address public constant OWNER = 0xCe5300d186999d014b0F4802a0ef6F97c4381196;
+    address public constant REGISTRY = 0x37c1387b55214324B63452931B44109EA5F7c8a4;
+    address public constant PERP = 0x86fA3BB8e7B39a0E07c8884C74f3d4092d09C1BC;
  
     function run() public {
         vm.startBroadcast(OWNER);
