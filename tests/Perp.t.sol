@@ -532,9 +532,4 @@ contract PerpTest is Test, Fixtures {
 
         vm.stopPrank();
     }
-
-    function testTemp() public {
-        console2.logBytes(bytes(""));
-        console2.logBytes(bytes(abi.encode(45298453000000000000000000 * FixedPoint96.Q96 / 1e24)));
-    }
 }
