@@ -11,7 +11,7 @@ import { Permit2Bytecode } from "./Permit2Bytecode.sol";
 /// recompiling entirely and requiring viaIR compilation
 /// a fork of DeployPermit2 from the permit2 repository
 contract DeployPermit2 is CommonBase, Permit2Bytecode {
-    IAllowanceTransfer permit2 = IAllowanceTransfer(address(0x000000000022D473030F116dDEE9F6B43aC78BA3));
+    IAllowanceTransfer internal permit2 = IAllowanceTransfer(address(0x000000000022D473030F116dDEE9F6B43aC78BA3));
 
     /// @notice Deploys permit2 with vm.etch, to be used in foundry tests
     function etchPermit2() public returns (IAllowanceTransfer) {
@@ -23,7 +23,7 @@ contract DeployPermit2 is CommonBase, Permit2Bytecode {
     function anvilPermit2() public returns (IAllowanceTransfer) {
         vm.rpc(
             "anvil_setCode",
-            string.concat('["', vm.toString(address(permit2)), '","', vm.toString(PERMIT2_BYTECODE), '"]')
+            string.concat("[\"", vm.toString(address(permit2)), "\",\"", vm.toString(PERMIT2_BYTECODE), "\"]")
         );
         return permit2;
     }

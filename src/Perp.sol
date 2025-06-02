@@ -315,7 +315,9 @@ contract Perp {
                 })
             );
             pnl -=
-                int128(UniswapV4Utility._swapExactOutputSingle(ROUTER, poolKey, false, amountOut, type(uint128).max, 0));
+                int128(
+                    UniswapV4Utility._swapExactOutputSingle(ROUTER, poolKey, false, amountOut, type(uint128).max, 0)
+                );
         } else {
             uint128 amountIn = SafeCast.toUint128(perpsReceived - makerPos.perpsBorrowed);
             _simulateSwap(
@@ -424,8 +426,9 @@ contract Perp {
                     lpFeeOverride: TRADING_FEE
                 })
             );
-            perpsMoved = UniswapV4Utility._swapExactInputSingle(ROUTER, poolKey, false, usdMoved, 0, TRADING_FEE); // perps
-                // moved out
+            perpsMoved = UniswapV4Utility._swapExactInputSingle(
+                ROUTER, poolKey, false, usdMoved, 0, TRADING_FEE
+            ); // perps moved out
         } else {
             // usd moved out
             _simulateSwap(
@@ -437,8 +440,9 @@ contract Perp {
                     lpFeeOverride: 0
                 })
             );
-            perpsMoved = UniswapV4Utility._swapExactOutputSingle(ROUTER, poolKey, true, usdMoved, type(uint128).max, 0); // perps
-                // moved in
+            perpsMoved = UniswapV4Utility._swapExactOutputSingle(
+                ROUTER, poolKey, true, usdMoved, type(uint128).max, 0
+            ); // perps moved in
         }
 
         _updateFundingRate();
