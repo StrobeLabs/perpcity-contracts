@@ -274,6 +274,7 @@ contract Perp {
         USDC.transferFrom(msg.sender, address(this), margin);
     }
 
+    
     function closeMakerPosition(uint256 makerPosId) external {
         MakerPosition memory makerPos = makerPositions[makerPosId];
 
@@ -566,6 +567,8 @@ contract Perp {
         }
     }
 
+    /// @notice Updates twPremiumX96 & twPremiumDivBySqrtMarkX96
+    /// @dev Should be called before interactions with the pool
     function _updateTwPremiums() internal {
         int128 timeSinceLastUpdate = block.timestamp.toInt128() - lastFundingUpdate;
         // funding owed per second * time since last update (in seconds)
