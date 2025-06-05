@@ -274,7 +274,6 @@ contract Perp {
         USDC.transferFrom(msg.sender, address(this), margin);
     }
 
-    
     function closeMakerPosition(uint256 makerPosId) external {
         MakerPosition memory makerPos = makerPositions[makerPosId];
 
