@@ -8,7 +8,9 @@ import { SwapParams, ModifyLiquidityParams } from "@uniswap/v4-core/src/types/Po
 import { PoolKey } from "@uniswap/v4-core/src/types/PoolKey.sol";
 import { PoolId, PoolIdLibrary } from "@uniswap/v4-core/src/types/PoolId.sol";
 import { BalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import { BeforeSwapDelta, BeforeSwapDeltaLibrary, toBeforeSwapDelta } from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
+import {
+    BeforeSwapDelta, BeforeSwapDeltaLibrary, toBeforeSwapDelta
+} from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
 import { LPFeeLibrary } from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
 import { IMsgSender } from "@uniswap/v4-periphery/src/interfaces/IMsgSender.sol";
 import { IPermit2 } from "@uniswap/permit2/src/interfaces/IPermit2.sol";
@@ -37,7 +39,7 @@ contract PerpHook is BaseHook {
 
     /// @notice Creates a new PerpHook instance
     /// @param _poolManager The Uniswap V4 pool manager contract
-    constructor(IPoolManager _poolManager, address _permit2) BaseHook(_poolManager) { 
+    constructor(IPoolManager _poolManager, address _permit2) BaseHook(_poolManager) {
         permit2 = IPermit2(_permit2);
     }
 
@@ -155,7 +157,9 @@ contract PerpHook is BaseHook {
         if (fee > 0 && exactIn && !zeroForOne || !exactIn && zeroForOne) {
             uint256 feeAmount = FullMath.mulDiv(absAmountSpecified, fee, LPFeeLibrary.MAX_LP_FEE);
 
-            permit2.transferFrom(msgSender, address(this), SafeCast.toUint160(feeAmount), Currency.unwrap(key.currency1));
+            permit2.transferFrom(
+                msgSender, address(this), SafeCast.toUint160(feeAmount), Currency.unwrap(key.currency1)
+            );
             poolManager.donate(key, 0, feeAmount, bytes(""));
 
             return (this.beforeSwap.selector, toBeforeSwapDelta(SafeCast.toInt128(feeAmount), 0), fee);

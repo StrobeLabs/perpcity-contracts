@@ -564,8 +564,9 @@ contract Perp {
                     lpFeeOverride: 0
                 })
             );
-            perpsMoved = UniswapV4Utility._swapExactOutputSingle(ROUTER, poolKey, true, usdMoved, type(uint128).max, TRADING_FEE)
-                .toUint128();
+            perpsMoved = UniswapV4Utility._swapExactOutputSingle(
+                ROUTER, poolKey, true, usdMoved, type(uint128).max, TRADING_FEE
+            ).toUint128();
         }
 
         // Update funding rate and store position
@@ -642,8 +643,8 @@ contract Perp {
                 })
             );
             // Execute swap: USD in, Perp out
-            notionalValue = UniswapV4Utility._swapExactOutputSingle(
-                ROUTER, poolKey, false, amountOut, type(uint128).max, 0);
+            notionalValue =
+                UniswapV4Utility._swapExactOutputSingle(ROUTER, poolKey, false, amountOut, type(uint128).max, 0);
             // PnL: entry value minus USD paid to close
             pnl = (takerPos.entryValue.toInt256() - notionalValue.toInt256());
         }
