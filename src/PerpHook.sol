@@ -13,7 +13,6 @@ import {
 } from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
 import { LPFeeLibrary } from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
 import { IMsgSender } from "@uniswap/v4-periphery/src/interfaces/IMsgSender.sol";
-import { IPermit2 } from "@uniswap/permit2/src/interfaces/IPermit2.sol";
 import { Currency } from "@uniswap/v4-core/src/types/Currency.sol";
 import { FullMath } from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import { SafeCast } from "@uniswap/v4-core/src/libraries/SafeCast.sol";
@@ -23,8 +22,6 @@ import { SafeCast } from "@uniswap/v4-core/src/libraries/SafeCast.sol";
 /// @dev This hook ensures that only authorized perpetual contracts can interact with specific pools
 contract PerpHook is BaseHook {
     using PoolIdLibrary for PoolKey;
-
-    IPermit2 public immutable permit2;
 
     /// @notice Maps pool IDs to their associated perpetual contract addresses
     mapping(PoolId => address) public perps;
@@ -39,9 +36,7 @@ contract PerpHook is BaseHook {
 
     /// @notice Creates a new PerpHook instance
     /// @param _poolManager The Uniswap V4 pool manager contract
-    constructor(IPoolManager _poolManager, address _permit2) BaseHook(_poolManager) {
-        permit2 = IPermit2(_permit2);
-    }
+    constructor(IPoolManager _poolManager) BaseHook(_poolManager) { }
 
     /// @notice Returns the hook permissions configuration
     /// @return permissions The set of hook permissions for this contract
@@ -57,7 +52,7 @@ contract PerpHook is BaseHook {
             afterSwap: false,
             beforeDonate: true,
             afterDonate: false,
-            beforeSwapReturnDelta: false,
+            beforeSwapReturnDelta: true,
             afterSwapReturnDelta: false,
             afterAddLiquidityReturnDelta: false,
             afterRemoveLiquidityReturnDelta: false
@@ -154,15 +149,13 @@ contract PerpHook is BaseHook {
         uint256 absAmountSpecified = exactIn ? uint256(-params.amountSpecified) : uint256(params.amountSpecified);
 
         // ensure fee is non-zero and currency1 is the token specified (opening a position)
-        if (fee > 0 && exactIn && !zeroForOne || !exactIn && zeroForOne) {
+        if (fee > 0 && (exactIn && !zeroForOne) || (!exactIn && zeroForOne)) {
             uint256 feeAmount = FullMath.mulDiv(absAmountSpecified, fee, LPFeeLibrary.MAX_LP_FEE);
 
-            permit2.transferFrom(
-                msgSender, address(this), SafeCast.toUint160(feeAmount), Currency.unwrap(key.currency1)
-            );
+            // distribute fee to LPs
             poolManager.donate(key, 0, feeAmount, bytes(""));
 
-            return (this.beforeSwap.selector, toBeforeSwapDelta(SafeCast.toInt128(feeAmount), 0), fee);
+            return (this.beforeSwap.selector, toBeforeSwapDelta(SafeCast.toInt128(feeAmount), 0), 0);
         }
 
         // if no fee charged, return zero delta
