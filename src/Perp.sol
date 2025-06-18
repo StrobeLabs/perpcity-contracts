@@ -270,7 +270,7 @@ contract Perp {
         AccountingToken accountingTokenA = new AccountingToken(type(uint128).max);
         AccountingToken accountingTokenB = new AccountingToken(type(uint128).max);
 
-        // Approve tokens for Uniswap V4 Router and PositionManager via Permit2
+        // Approve tokens for Uniswap V4 Router, PositionManager, and Hook via Permit2
         UniswapV4Utility._approveTokenWithPermit2(
             uniswapV4Contracts.permit2, address(ROUTER), address(accountingTokenA), type(uint160).max, type(uint48).max
         );
@@ -293,6 +293,21 @@ contract Perp {
             type(uint48).max
         );
 
+        UniswapV4Utility._approveTokenWithPermit2(
+            uniswapV4Contracts.permit2,
+            address(uniswapV4PoolConfig.hook),
+            address(accountingTokenA),
+            type(uint160).max,
+            type(uint48).max
+        );
+        UniswapV4Utility._approveTokenWithPermit2(
+            uniswapV4Contracts.permit2,
+            address(uniswapV4PoolConfig.hook),
+            address(accountingTokenB),
+            type(uint160).max,
+            type(uint48).max
+        );
+
         // Assign accounting tokens: Perp AT is always currency0, USD AT is always currency1
         AccountingToken perpAccounting = accountingTokenA < accountingTokenB ? accountingTokenA : accountingTokenB;
         AccountingToken usdAccounting = accountingTokenA < accountingTokenB ? accountingTokenB : accountingTokenA;
@@ -301,7 +316,7 @@ contract Perp {
         poolKey = PoolKey({
             currency0: Currency.wrap(address(perpAccounting)),
             currency1: Currency.wrap(address(usdAccounting)),
-            fee: LPFeeLibrary.DYNAMIC_FEE_FLAG,
+            fee: 0,
             tickSpacing: uniswapV4PoolConfig.tickSpacing,
             hooks: IHooks(uniswapV4PoolConfig.hook)
         });
@@ -549,7 +564,7 @@ contract Perp {
                     lpFeeOverride: 0
                 })
             );
-            perpsMoved = UniswapV4Utility._swapExactOutputSingle(ROUTER, poolKey, true, usdMoved, type(uint128).max, 0)
+            perpsMoved = UniswapV4Utility._swapExactOutputSingle(ROUTER, poolKey, true, usdMoved, type(uint128).max, TRADING_FEE)
                 .toUint128();
         }
 
@@ -628,8 +643,7 @@ contract Perp {
             );
             // Execute swap: USD in, Perp out
             notionalValue = UniswapV4Utility._swapExactOutputSingle(
-                ROUTER, poolKey, false, amountOut, type(uint128).max, TRADING_FEE
-            );
+                ROUTER, poolKey, false, amountOut, type(uint128).max, 0);
             // PnL: entry value minus USD paid to close
             pnl = (takerPos.entryValue.toInt256() - notionalValue.toInt256());
         }
