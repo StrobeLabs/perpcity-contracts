@@ -16,12 +16,16 @@ import { IMsgSender } from "@uniswap/v4-periphery/src/interfaces/IMsgSender.sol"
 import { Currency } from "@uniswap/v4-core/src/types/Currency.sol";
 import { FullMath } from "@uniswap/v4-core/src/libraries/FullMath.sol";
 import { SafeCast } from "@uniswap/v4-core/src/libraries/SafeCast.sol";
+import { StateLibrary } from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { Tick } from "./libraries/Tick.sol";
 
 /// @title PerpHook
 /// @notice A Uniswap V4 hook contract that manages perpetual protocol interactions
 /// @dev This hook ensures that only authorized perpetual contracts can interact with specific pools
 contract PerpHook is BaseHook {
     using PoolIdLibrary for PoolKey;
+    using StateLibrary for IPoolManager;
 
     /// @notice Maps pool IDs to their associated perpetual contract addresses
     mapping(PoolId => address) public perps;
@@ -49,7 +53,7 @@ contract PerpHook is BaseHook {
             beforeRemoveLiquidity: true,
             afterRemoveLiquidity: false,
             beforeSwap: true,
-            afterSwap: false,
+            afterSwap: true,
             beforeDonate: true,
             afterDonate: false,
             beforeSwapReturnDelta: true,
@@ -140,7 +144,16 @@ contract PerpHook is BaseHook {
         returns (bytes4, BeforeSwapDelta, uint24)
     {
         address msgSender = IMsgSender(sender).msgSender();
-        if (msgSender != perps[key.toId()]) revert CallerNotPerp(msgSender, perps[key.toId()]);
+        PoolId poolId = key.toId();
+        if (msgSender != perps[poolId]) revert CallerNotPerp(msgSender, perps[key.toId()]);
+
+        // using tick directly from getSlot0 can be unreliable due to protocol optimizations
+        (uint160 sqrtPriceX96, , , ) = poolManager.getSlot0(key.toId());
+        int24 startingTick = TickMath.getTickAtSqrtPrice(sqrtPriceX96);
+
+        assembly {
+            tstore(poolId, startingTick)
+        }
 
         uint24 fee = abi.decode(hookData, (uint24));
         bool exactIn = params.amountSpecified < 0;
@@ -160,6 +173,45 @@ contract PerpHook is BaseHook {
 
         // if no fee charged, return zero delta
         return (this.beforeSwap.selector, BeforeSwapDeltaLibrary.ZERO_DELTA, 0);
+    }
+
+    /// @notice The hook called after a swap
+    /// @param sender The initial msg.sender for the swap call
+    /// @param key The key for the pool
+    /// @param params The parameters for the swap
+    /// @param delta The amount owed to the caller (positive) or owed to the pool (negative)
+    /// @param hookData Arbitrary data handed into the PoolManager by the swapper to be be passed on to the hook
+    /// @return bytes4 The function selector for the hook
+    /// @return int128 The hook's delta in unspecified currency. Positive: the hook is owed/took currency, negative: the hook owes/sent currency
+    function _afterSwap(address sender, PoolKey calldata key, SwapParams calldata params, BalanceDelta delta, bytes calldata hookData)
+        internal
+        override
+        returns (bytes4, int128)
+    {
+        PoolId poolId = key.toId();
+
+        int24 startingTick;
+        assembly {
+            startingTick := tload(poolId)
+        }
+
+        // using tick directly from getSlot0 can be unreliable due to protocol optimizations
+        (uint160 sqrtPriceX96, , , ) = poolManager.getSlot0(key.toId());
+        int24 endingTick = TickMath.getTickAtSqrtPrice(sqrtPriceX96);
+
+        int24 crossedTick = startingTick;
+        bool isInitialized;
+        do {
+            (crossedTick, isInitialized) = Tick.nextInitializedTickWithinOneWord(poolManager, poolId, crossedTick, key.tickSpacing, false);
+
+            if (isInitialized) {
+                Tick.cross();
+            }
+        } while (!isInitialized && crossedTick < endingTick);
+
+        
+
+        return (this.afterSwap.selector, 0);
     }
 
     /// @notice Hook called before donating to the pool
