@@ -12,20 +12,35 @@ import { IPermit2 } from "@uniswap/permit2/src/interfaces/IPermit2.sol";
 import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 library UniswapV4Utility {
-    function _approveTokenWithPermit2(
-        address permit2,
+    function approveTokenWithPermit2(
+        IPermit2 permit2,
         address approvedAddress,
-        address token,
+        IERC20 token,
         uint160 amount,
         uint48 expiration
     )
         internal
     {
-        IERC20(token).approve(permit2, type(uint256).max);
-        IPermit2(permit2).approve(token, approvedAddress, amount, expiration);
+        token.approve(address(permit2), type(uint256).max);
+        permit2.approve(address(token), approvedAddress, amount, expiration);
     }
 
-    function _swapExactInputSingle(
+    function approveRouterAndPositionManager(
+        IPermit2 permit2,
+        address router,
+        address positionManager,
+        IERC20 currency0,
+        IERC20 currency1
+    )
+        internal
+    {
+        approveTokenWithPermit2(permit2, router, currency0, type(uint160).max, type(uint48).max);
+        approveTokenWithPermit2(permit2, router, currency1, type(uint160).max, type(uint48).max);
+        approveTokenWithPermit2(permit2, positionManager, currency0, type(uint160).max, type(uint48).max);
+        approveTokenWithPermit2(permit2, positionManager, currency1, type(uint160).max, type(uint48).max);
+    }
+
+    function swapExactInputSingle(
         IUniversalRouter router,
         PoolKey memory poolKey,
         bool zeroForOne,
@@ -79,7 +94,7 @@ library UniswapV4Utility {
         amountOut = outputCurrencyBalanceAfter - outputCurrencyBalanceBefore;
     }
 
-    function _swapExactOutputSingle(
+    function swapExactOutputSingle(
         IUniversalRouter router,
         PoolKey memory poolKey,
         bool zeroForOne,
@@ -133,7 +148,7 @@ library UniswapV4Utility {
         amountIn = inputCurrencyBalanceBefore - inputCurrencyBalanceAfter;
     }
 
-    function _mintLiquidityPosition(
+    function mintLiquidityPosition(
         PoolKey memory poolKey,
         IPositionManager positionManager,
         int24 tickLower,
@@ -168,7 +183,7 @@ library UniswapV4Utility {
         amount1In = amount1BalanceBefore - amount1BalanceAfter;
     }
 
-    function _burnLiquidityPosition(
+    function burnLiquidityPosition(
         PoolKey memory poolKey,
         IPositionManager positionManager,
         uint256 tokenId

@@ -54,7 +54,6 @@ import { UniswapV4Utility } from "./libraries/UniswapV4Utility.sol";
 import { Tick } from "./libraries/Tick.sol";
 import { Funding } from "./libraries/Funding.sol";
 import { FixedPoint96 } from "./libraries/FixedPoint96.sol";
-import { FixedPoint192 } from "./libraries/FixedPoint192.sol";
 import { TokenMath } from "./libraries/TokenMath.sol";
 import { MoreSignedMath } from "./libraries/MoreSignedMath.sol";
 
