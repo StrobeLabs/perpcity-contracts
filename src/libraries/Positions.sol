@@ -13,7 +13,7 @@ library Positions {
         uint128 perpsBorrowed;
         uint128 usdBorrowed;
         int128 entryTwPremiumX96;
-        int128 entryTwPremiumDivBySqrtMarkX96;
+        int128 entryTwPremiumDivBySqrtPriceX96;
     }
 
     struct TakerInfo {

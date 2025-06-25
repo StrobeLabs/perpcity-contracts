@@ -10,8 +10,15 @@ import { IV4Router } from "@uniswap/v4-periphery/src/interfaces/IV4Router.sol";
 import { Actions } from "@uniswap/v4-periphery/src/libraries/Actions.sol";
 import { IPermit2 } from "@uniswap/permit2/src/interfaces/IPermit2.sol";
 import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import { IPoolManager } from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import { PoolId } from "@uniswap/v4-core/src/types/PoolId.sol";
+import { StateLibrary } from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { ExternalContracts } from "./ExternalContracts.sol";
 
 library UniswapV4Utility {
+    using StateLibrary for IPoolManager;
+
     function approveTokenWithPermit2(
         IPermit2 permit2,
         address approvedAddress,
@@ -26,14 +33,16 @@ library UniswapV4Utility {
     }
 
     function approveRouterAndPositionManager(
-        IPermit2 permit2,
-        address router,
-        address positionManager,
+        ExternalContracts.Contracts memory externalContracts,
         IERC20 currency0,
         IERC20 currency1
     )
         internal
     {
+        IPermit2 permit2 = externalContracts.permit2;
+        address router = address(externalContracts.router);
+        address positionManager = address(externalContracts.positionManager);
+
         approveTokenWithPermit2(permit2, router, currency0, type(uint160).max, type(uint48).max);
         approveTokenWithPermit2(permit2, router, currency1, type(uint160).max, type(uint48).max);
         approveTokenWithPermit2(permit2, positionManager, currency0, type(uint160).max, type(uint48).max);
@@ -149,8 +158,8 @@ library UniswapV4Utility {
     }
 
     function mintLiquidityPosition(
-        PoolKey memory poolKey,
         IPositionManager positionManager,
+        PoolKey memory poolKey,
         int24 tickLower,
         int24 tickUpper,
         uint256 liquidity,
@@ -184,8 +193,8 @@ library UniswapV4Utility {
     }
 
     function burnLiquidityPosition(
-        PoolKey memory poolKey,
         IPositionManager positionManager,
+        PoolKey memory poolKey,
         uint256 tokenId
     )
         internal
@@ -208,5 +217,16 @@ library UniswapV4Utility {
 
         amount0Out = amount0BalanceAfter - amount0BalanceBefore;
         amount1Out = amount1BalanceAfter - amount1BalanceBefore;
+    }
+
+    function getSqrtPriceX96AndTick(IPoolManager poolManager, PoolId poolId) internal view returns (uint160, int24) {
+        (uint160 sqrtPriceX96,,,) = poolManager.getSlot0(poolId);
+        int24 currentTick = TickMath.getTickAtSqrtPrice(sqrtPriceX96);
+        return (sqrtPriceX96, currentTick);
+    }
+
+    function isTickInitialized(IPoolManager poolManager, PoolId poolId, int24 tick) internal view returns (bool) {
+        (uint128 tickLowerLiquidityGrossBefore,,,) = poolManager.getTickInfo(poolId, tick);
+        return tickLowerLiquidityGrossBefore > 0;
     }
 }
