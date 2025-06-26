@@ -49,7 +49,7 @@ library UniswapV4Utility {
         approveTokenWithPermit2(permit2, positionManager, currency1, type(uint160).max, type(uint48).max);
     }
 
-    function swapExactInputSingle(
+    function swapExactInSingle(
         IUniversalRouter router,
         PoolKey memory poolKey,
         bool zeroForOne,
@@ -103,7 +103,7 @@ library UniswapV4Utility {
         amountOut = outputCurrencyBalanceAfter - outputCurrencyBalanceBefore;
     }
 
-    function swapExactOutputSingle(
+    function swapExactOutSingle(
         IUniversalRouter router,
         PoolKey memory poolKey,
         bool zeroForOne,

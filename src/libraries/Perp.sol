@@ -35,6 +35,8 @@ library Perp {
     using UniswapV4Utility for IUniversalRouter;
     using UniswapV4Utility for IPositionManager;
 
+    uint128 constant UINT128_MAX = type(uint128).max;
+
     struct Info {
         PoolKey poolKey;
         address beacon;
@@ -111,8 +113,8 @@ library Perp {
         internal
         returns (PoolId perpId)
     {
-        IERC20 currency0 = new AccountingToken(type(uint128).max);
-        IERC20 currency1 = new AccountingToken(type(uint128).max);
+        IERC20 currency0 = new AccountingToken(UINT128_MAX);
+        IERC20 currency1 = new AccountingToken(UINT128_MAX);
 
         UniswapV4Utility.approveRouterAndPositionManager(contracts, currency0, currency1);
 
@@ -174,7 +176,7 @@ library Perp {
         uint256 perpsBorrowed;
         uint256 usdBorrowed;
         (makerPosId, perpsBorrowed, usdBorrowed) = contracts.positionManager.mintLiquidityPosition(
-            self.poolKey, params.tickLower, params.tickUpper, params.liquidity, type(uint128).max, type(uint128).max
+            self.poolKey, params.tickLower, params.tickUpper, params.liquidity, UINT128_MAX, UINT128_MAX
         );
 
         self.makerPositions[makerPosId] = Positions.MakerInfo({
@@ -219,11 +221,10 @@ library Perp {
         if (liquidity > 0) {
             if (excessPerps < 0) {
                 // must buy perps to pay back debt
-                pnl -= contracts.router.swapExactOutputSingle(poolKey, false, excessPerpsAbs, type(uint128).max, 0)
-                    .toInt256();
+                pnl -= contracts.router.swapExactOutSingle(poolKey, false, excessPerpsAbs, UINT128_MAX, 0).toInt256();
             } else if (excessPerps > 0) {
                 // must sell excess perp contracts
-                pnl += contracts.router.swapExactInputSingle(poolKey, true, excessPerpsAbs, 0, 0).toInt256();
+                pnl += contracts.router.swapExactInSingle(poolKey, true, excessPerpsAbs, 0, 0).toInt256();
             }
         }
 
@@ -304,12 +305,11 @@ library Perp {
         if (params.isLong) {
             // For long: swap USD in for Perp out
             perpsMoved =
-                contracts.router.swapExactInputSingle(self.poolKey, false, usdMoved, 0, self.tradingFee).toUint128();
+                contracts.router.swapExactInSingle(self.poolKey, false, usdMoved, 0, self.tradingFee).toUint128();
         } else {
             // For short: swap Perp in for USD out
-            perpsMoved = contracts.router.swapExactOutputSingle(
-                self.poolKey, true, usdMoved, type(uint128).max, self.tradingFee
-            ).toUint128();
+            perpsMoved = contracts.router.swapExactOutSingle(self.poolKey, true, usdMoved, UINT128_MAX, self.tradingFee)
+                .toUint128();
         }
 
         takerPosId = self.nextTakerPosId;
@@ -349,7 +349,7 @@ library Perp {
             uint128 amountIn = takerPos.size;
             // Simulate swap: Perp in, USD out
             // Execute swap: Perp in, USD out
-            notionalValue = contracts.router.swapExactInputSingle(self.poolKey, true, amountIn, 0, 0);
+            notionalValue = contracts.router.swapExactInSingle(self.poolKey, true, amountIn, 0, 0);
             // PnL: USD received minus entry value
             pnl = (notionalValue.toInt256() - takerPos.entryValue.toInt256());
         } else {
@@ -357,7 +357,7 @@ library Perp {
             uint128 amountOut = takerPos.size;
             // Simulate swap: USD in, Perp out
             // Execute swap: USD in, Perp out
-            notionalValue = contracts.router.swapExactOutputSingle(self.poolKey, false, amountOut, type(uint128).max, 0);
+            notionalValue = contracts.router.swapExactOutSingle(self.poolKey, false, amountOut, UINT128_MAX, 0);
             // PnL: entry value minus USD paid to close
             pnl = (takerPos.entryValue.toInt256() - notionalValue.toInt256());
         }
