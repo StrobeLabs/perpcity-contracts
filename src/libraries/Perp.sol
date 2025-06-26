@@ -111,7 +111,7 @@ library Perp {
         ExternalContracts.Contracts memory contracts,
         CreatePerpParams memory params
     )
-        internal
+        public
         returns (PoolId perpId)
     {
         IERC20 currency0 = new AccountingToken(UINT128_MAX);
@@ -161,7 +161,7 @@ library Perp {
         PoolId perpId,
         OpenMakerPositionParams memory params
     )
-        internal
+        public
         returns (uint256 makerPosId)
     {
         validateOpeningMargin(self.marginBounds, params.margin);
@@ -209,7 +209,7 @@ library Perp {
         PoolId perpId,
         uint256 makerPosId
     )
-        internal
+        public
     {
         PoolKey memory poolKey = self.poolKey;
         Positions.MakerInfo memory makerPos = self.makerPositions[makerPosId];
@@ -299,7 +299,7 @@ library Perp {
         PoolId perpId,
         OpenTakerPositionParams memory params
     )
-        internal
+        public
         returns (uint256 takerPosId)
     {
         validateOpeningMargin(self.marginBounds, params.margin);
@@ -342,7 +342,7 @@ library Perp {
         PoolId perpId,
         uint256 takerPosId
     )
-        internal
+        public
     {
         Positions.TakerInfo memory takerPos = self.takerPositions[takerPosId];
 
@@ -410,13 +410,13 @@ library Perp {
         delete self.takerPositions[takerPosId];
     }
 
-    function validateOpeningMargin(MarginBounds memory bounds, uint128 margin) internal pure {
+    function validateOpeningMargin(MarginBounds memory bounds, uint128 margin) public pure {
         if (margin < bounds.minOpeningMargin || margin > bounds.maxOpeningMargin) {
             revert OpeningMarginOutOfBounds(margin, bounds.minOpeningMargin, bounds.maxOpeningMargin);
         }
     }
 
-    function validateOpeningLeverage(LeverageBounds memory bounds, uint256 leverageX96) internal pure {
+    function validateOpeningLeverage(LeverageBounds memory bounds, uint256 leverageX96) public pure {
         if (leverageX96 < bounds.minOpeningLeverageX96 || leverageX96 > bounds.maxOpeningLeverageX96) {
             revert OpeningLeverageOutOfBounds(leverageX96, bounds.minOpeningLeverageX96, bounds.maxOpeningLeverageX96);
         }
@@ -428,7 +428,7 @@ library Perp {
         uint256 effectiveMargin,
         uint256 liquidationFee
     )
-        internal
+        public
         pure
         returns (bool)
     {
@@ -443,7 +443,7 @@ library Perp {
         uint160 sqrtPriceUpperX96,
         uint128 liquidity
     )
-        internal
+        public
         pure
         returns (uint256 notional)
     {
@@ -459,11 +459,11 @@ library Perp {
         notional = currency0Notional + currency1Amount;
     }
 
-    function sqrtPriceX96ToPriceX96(uint256 sqrtPriceX96) internal pure returns (uint256) {
+    function sqrtPriceX96ToPriceX96(uint256 sqrtPriceX96) public pure returns (uint256) {
         return FullMath.mulDiv(sqrtPriceX96, sqrtPriceX96, FixedPoint96.UINT_Q96);
     }
 
-    function updateTwPremiums(Info storage self, uint160 sqrtPriceX96) internal {
+    function updateTwPremiums(Info storage self, uint160 sqrtPriceX96) public {
         int128 timeSinceLastUpdate = block.timestamp.toInt128() - self.lastGrowthUpdate;
 
         self.twPremiumX96 += self.premiumPerSecondX96 * timeSinceLastUpdate;
@@ -475,7 +475,7 @@ library Perp {
         self.lastGrowthUpdate = block.timestamp.toInt128();
     }
 
-    function updatePremiumPerSecond(Info storage self, uint160 sqrtPriceX96) internal {
+    function updatePremiumPerSecond(Info storage self, uint160 sqrtPriceX96) public {
         uint256 markPriceX96 = sqrtPriceX96ToPriceX96(sqrtPriceX96);
 
         (uint256 indexPriceX96,) = IBeacon(self.beacon).getData();

@@ -14,13 +14,15 @@ import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
 contract DeployPerpHook is Script {
     address public constant POOLMANAGER = 0x05E73354cFDd6745C338b50BcFDfA3Aa6fA03408;
-    address public constant ROUTER = 0x0000000000000000000000000000000000000000;
-    address public constant POSITION_MANAGER = 0x0000000000000000000000000000000000000000;
-    address public constant PERMIT2 = 0x0000000000000000000000000000000000000000;
-    address public constant USDC = 0x0000000000000000000000000000000000000000;
+    address public constant ROUTER = 0x492E6456D9528771018DeB9E87ef7750EF184104;
+    address public constant POSITION_MANAGER = 0x4B2C77d209D3405F41a037Ec6c77F7F5b8e2ca80;
+    address public constant PERMIT2 = 0x000000000022D473030F116dDEE9F6B43aC78BA3;
+    address public constant USDC = 0x4F4e46307114d7c02C5dee116dd51Bd34faCf39a;
     address public constant CREATE2_DEPLOYER = 0x4e59b44847b379578588920cA78FbF26c0B4956C;
 
     function run() public {
+        vm.startBroadcast();
+
         uint160 flags = uint160(
             Hooks.BEFORE_ADD_LIQUIDITY_FLAG | Hooks.AFTER_ADD_LIQUIDITY_FLAG | Hooks.BEFORE_REMOVE_LIQUIDITY_FLAG
                 | Hooks.AFTER_REMOVE_LIQUIDITY_FLAG | Hooks.BEFORE_SWAP_FLAG | Hooks.AFTER_SWAP_FLAG
@@ -40,8 +42,6 @@ contract DeployPerpHook is Script {
         bytes memory constructorArgs = abi.encode(contracts);
         (address hookAddress, bytes32 salt) =
             HookMiner.find(CREATE2_DEPLOYER, flags, type(PerpHook).creationCode, constructorArgs);
-
-        vm.startBroadcast();
 
         PerpHook perpHook = new PerpHook{ salt: salt }(contracts);
         require(address(perpHook) == hookAddress, "PerpHookScript: hook address mismatch");
