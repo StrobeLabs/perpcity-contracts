@@ -62,6 +62,7 @@ contract PerpTest is Test, Fixtures {
     address maker1 = vm.addr(1);
     address taker1 = vm.addr(2);
     address taker2 = vm.addr(3);
+    address beaconOwner = vm.addr(4);
 
     function setUp() public {
         // creates the pool manager, utility routers
@@ -92,8 +93,11 @@ contract PerpTest is Test, Fixtures {
             usdc: usdc
         });
 
-        beacon = new TestnetBeacon();
+        beacon = new TestnetBeacon(beaconOwner);
+
+        vm.prank(beaconOwner);
         beacon.updateData(bytes(""), bytes(abi.encode(NUMBER_50_X96)));
+        vm.stopPrank();
 
         // Deploy the hook to an address with the correct flag
         address flags = address(
