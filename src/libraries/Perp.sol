@@ -104,6 +104,7 @@ library Perp {
     error OpeningMarginOutOfBounds(uint128 margin, uint128 minMargin, uint128 maxMargin);
     error OpeningLeverageOutOfBounds(uint256 leverageX96, uint128 minLeverageX96, uint128 maxLeverageX96);
     error InvalidClose(address caller, address holder, bool isLiquidated);
+    error InvalidLiquidity(uint128 liquidity);
 
     function createPerp(
         mapping(PoolId => Info) storage self,
@@ -164,6 +165,10 @@ library Perp {
         returns (uint256 makerPosId)
     {
         validateOpeningMargin(self.marginBounds, params.margin);
+
+        if (params.liquidity == 0) {
+            revert InvalidLiquidity(params.liquidity);
+        }
 
         (uint160 sqrtPriceX96,,,) = contracts.poolManager.getSlot0(perpId);
         uint160 sqrtPriceLowerX96 = TickMath.getSqrtPriceAtTick(params.tickLower);
@@ -254,6 +259,7 @@ library Perp {
 
         int256 effectiveMargin = makerPos.margin.scale6To18().toInt256() + pnl - funding;
         if (effectiveMargin < 0) {
+            emit MakerPositionClosed(makerPosId, true, sqrtPriceX96ToPriceX96(sqrtPriceX96));
             delete self.makerPositions[makerPosId];
             return;
         }
@@ -282,9 +288,9 @@ library Perp {
             revert InvalidClose(msg.sender, makerPos.holder, false);
         }
 
-        delete self.makerPositions[makerPosId];
-
         emit MakerPositionClosed(makerPosId, isLiquidatable, sqrtPriceX96ToPriceX96(sqrtPriceX96));
+
+        delete self.makerPositions[makerPosId];
     }
 
     function openTakerPosition(
@@ -372,6 +378,8 @@ library Perp {
         int256 effectiveMargin = takerPos.margin.scale6To18().toInt256() + pnl - funding;
         // If margin is negative, position is liquidated
         if (effectiveMargin < 0) {
+            (uint160 sqrtPriceX96,,,) = contracts.poolManager.getSlot0(perpId);
+            emit TakerPositionClosed(takerPosId, true, sqrtPriceX96ToPriceX96(sqrtPriceX96));
             delete self.takerPositions[takerPosId];
             return;
         }
@@ -396,10 +404,10 @@ library Perp {
             revert InvalidClose(msg.sender, takerPos.holder, false);
         }
 
-        delete self.takerPositions[takerPosId];
-
         (uint160 sqrtPriceX96,,,) = contracts.poolManager.getSlot0(perpId);
         emit TakerPositionClosed(takerPosId, isLiquidatable, sqrtPriceX96ToPriceX96(sqrtPriceX96));
+
+        delete self.takerPositions[takerPosId];
     }
 
     function validateOpeningMargin(MarginBounds memory bounds, uint128 margin) internal pure {
@@ -424,6 +432,7 @@ library Perp {
         pure
         returns (bool)
     {
+        if (effectiveMargin <= liquidationFee) return true;
         uint256 leverageX96 = FullMath.mulDiv(notional, FixedPoint96.UINT_Q96, (effectiveMargin - liquidationFee));
         return leverageX96 >= bounds.liquidationLeverageX96;
     }
