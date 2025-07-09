@@ -429,7 +429,7 @@ library Perp {
     )
         public
     {
-                PoolKey memory poolKey = self.poolKey;
+        PoolKey memory poolKey = self.poolKey;
         Positions.MakerInfo memory makerPos = self.makerPositions[makerPosId];
 
         (uint256 perpsReceived, uint256 usdReceived) =
@@ -488,7 +488,7 @@ library Perp {
 
         bool isLiquidatable =
             isPositionLiquidatable(self.leverageBounds, notional, uint256(effectiveMargin), liquidationFee);
-        
+
         LivePositionDetailsReverter.revertLivePositionDetails(pnl, funding, effectiveMargin, isLiquidatable);
     }
 
