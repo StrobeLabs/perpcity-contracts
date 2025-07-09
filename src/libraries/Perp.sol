@@ -266,7 +266,8 @@ library Perp {
         if (revertChanges) {
             LivePositionDetailsReverter.revertLivePositionDetails(pnl, funding, effectiveMargin, isLiquidatable);
         } else {
-            emit MakerPositionClosed(perpId, makerPosId, isLiquidatable, makerPos, sqrtPriceX96ToPriceX96(sqrtPriceX96));
+            uint256 markPriceX96 = sqrtPriceX96ToPriceX96(sqrtPriceX96);
+            emit MakerPositionClosed(perpId, makerPosId, isLiquidatable, makerPos, markPriceX96);
             delete self.makerPositions[makerPosId];
         }
     }
@@ -393,7 +394,8 @@ library Perp {
             LivePositionDetailsReverter.revertLivePositionDetails(pnl, funding, effectiveMargin, isLiquidatable);
         } else {
             (uint160 sqrtPriceX96,,,) = contracts.poolManager.getSlot0(perpId);
-            emit TakerPositionClosed(perpId, takerPosId, isLiquidatable, takerPos, sqrtPriceX96ToPriceX96(sqrtPriceX96));
+            uint256 markPriceX96 = sqrtPriceX96ToPriceX96(sqrtPriceX96);
+            emit TakerPositionClosed(perpId, takerPosId, isLiquidatable, takerPos, markPriceX96);
             delete self.takerPositions[takerPosId];
         }
     }
