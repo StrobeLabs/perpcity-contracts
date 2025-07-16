@@ -259,7 +259,9 @@ library Perp {
         // If margin after fee is below liquidation threshold, handle liquidation payout
         if (isLiquidatable) {
             // Liquidation payout: send remaining margin to position holder, liquidation fee to liquidator
-            contracts.usdc.transferFrom(self.vault, makerPos.holder, (uint256(effectiveMargin) - liquidationFee).scale18To6());
+            contracts.usdc.transferFrom(
+                self.vault, makerPos.holder, (uint256(effectiveMargin) - liquidationFee).scale18To6()
+            );
             contracts.usdc.transferFrom(
                 self.vault,
                 msg.sender,
@@ -387,7 +389,9 @@ library Perp {
         // If margin after fee is below liquidation threshold, handle liquidation payout
         if (isLiquidatable) {
             // Liquidation payout: send remaining margin to position holder, liquidation fee to liquidator
-            contracts.usdc.transferFrom(self.vault, takerPos.holder, (uint256(effectiveMargin) - liquidationFee).scale18To6());
+            contracts.usdc.transferFrom(
+                self.vault, takerPos.holder, (uint256(effectiveMargin) - liquidationFee).scale18To6()
+            );
             contracts.usdc.transferFrom(
                 self.vault,
                 msg.sender,
