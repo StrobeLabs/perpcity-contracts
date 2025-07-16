@@ -284,7 +284,7 @@ contract PerpHook is BaseHook {
         uint256 creatorFeeAmount =
             FullMath.mulDiv(feeAmount, perps[poolId].tradingFeeCreatorSplitX96, FixedPoint96.UINT_Q96);
         poolManager.mint(address(this), key.currency1.toId(), creatorFeeAmount);
-        externalContracts.usdc.transfer(perps[poolId].creator, creatorFeeAmount.scale18To6());
+        externalContracts.usdc.transferFrom(perps[poolId].vault, perps[poolId].creator, creatorFeeAmount.scale18To6());
 
         uint256 lpFeeAmount = feeAmount - creatorFeeAmount;
         poolManager.donate(key, 0, lpFeeAmount, bytes(""));
