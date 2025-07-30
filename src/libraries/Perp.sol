@@ -83,7 +83,8 @@ library Perp {
     function createPerp(
         mapping(PoolId => Info) storage self,
         ExternalContracts.Contracts memory contracts,
-        Params.CreatePerpParams memory params
+        Params.CreatePerpParams memory params,
+        uint256 creationFee
     )
         public
         returns (PoolId perpId)
@@ -130,6 +131,8 @@ library Perp {
         perp.liquidationFeeX96 = params.liquidationFeeX96;
         perp.liquidationFeeSplitX96 = params.liquidationFeeSplitX96;
         perp.fundingInterval = params.fundingInterval;
+
+        contracts.usdc.safeTransferFrom(msg.sender, contracts.creationFeeRecipient, creationFee);
 
         emit PerpCreated(perpId, params.beacon, sqrtPriceX96ToPriceX96(params.startingSqrtPriceX96));
     }
