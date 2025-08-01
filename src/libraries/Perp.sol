@@ -30,6 +30,8 @@ import { Params } from "./Params.sol";
 import { Bounds } from "./Bounds.sol";
 import { PerpVault } from "../PerpVault.sol";
 import { SafeERC20 } from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import { TickTWAP } from "./TickTWAP.sol";
+import { MAX_CARDINALITY } from "../utils/Constants.sol";
 
 library Perp {
     using SafeCast for *;
@@ -40,6 +42,7 @@ library Perp {
     using UniswapV4Utility for IUniversalRouter;
     using UniswapV4Utility for IPositionManager;
     using SafeERC20 for IERC20;
+    using TickTWAP for TickTWAP.Observation[MAX_CARDINALITY];
 
     uint128 constant UINT128_MAX = type(uint128).max;
 
@@ -63,6 +66,7 @@ library Perp {
         mapping(uint256 => Positions.TakerInfo) takerPositions;
         mapping(uint256 => Positions.MakerInfo) makerPositions;
         mapping(int24 => Tick.GrowthInfo) tickGrowthInfo;
+        TickTWAP.State twapState;
     }
 
     event PerpCreated(PoolId perpId, address beacon, uint256 markPriceX96);
@@ -130,6 +134,10 @@ library Perp {
         perp.liquidationFeeX96 = params.liquidationFeeX96;
         perp.liquidationFeeSplitX96 = params.liquidationFeeSplitX96;
         perp.fundingInterval = params.fundingInterval;
+        (perp.twapState.cardinality, perp.twapState.cardinalityNext) =
+            perp.twapState.observations.initialize(uint32(block.timestamp));
+        perp.twapState.cardinalityNext =
+            perp.twapState.observations.grow(perp.twapState.cardinalityNext, params.initialCardinalityNext);
 
         emit PerpCreated(perpId, params.beacon, sqrtPriceX96ToPriceX96(params.startingSqrtPriceX96));
     }
@@ -429,13 +437,13 @@ library Perp {
         }
     }
 
-    function validateOpeningMargin(Bounds.MarginBounds memory bounds, uint128 margin) public pure {
+    function validateOpeningMargin(Bounds.MarginBounds memory bounds, uint128 margin) internal pure {
         if (margin < bounds.minOpeningMargin || margin > bounds.maxOpeningMargin) {
             revert OpeningMarginOutOfBounds(margin, bounds.minOpeningMargin, bounds.maxOpeningMargin);
         }
     }
 
-    function validateOpeningLeverage(Bounds.LeverageBounds memory bounds, uint256 leverageX96) public pure {
+    function validateOpeningLeverage(Bounds.LeverageBounds memory bounds, uint256 leverageX96) internal pure {
         if (leverageX96 < bounds.minOpeningLeverageX96 || leverageX96 > bounds.maxOpeningLeverageX96) {
             revert OpeningLeverageOutOfBounds(leverageX96, bounds.minOpeningLeverageX96, bounds.maxOpeningLeverageX96);
         }
@@ -447,7 +455,7 @@ library Perp {
         uint256 effectiveMargin,
         uint256 liquidationFee
     )
-        public
+        internal
         pure
         returns (bool)
     {
@@ -462,7 +470,7 @@ library Perp {
         uint160 sqrtPriceUpperX96,
         uint128 liquidity
     )
-        public
+        internal
         pure
         returns (uint256 notional)
     {
@@ -478,11 +486,11 @@ library Perp {
         notional = currency0Notional + currency1Amount;
     }
 
-    function sqrtPriceX96ToPriceX96(uint256 sqrtPriceX96) public pure returns (uint256) {
+    function sqrtPriceX96ToPriceX96(uint256 sqrtPriceX96) internal pure returns (uint256) {
         return FullMath.mulDiv(sqrtPriceX96, sqrtPriceX96, FixedPoint96.UINT_Q96);
     }
 
-    function updateTwPremiums(Info storage self, uint160 sqrtPriceX96) public {
+    function updateTwPremiums(Info storage self, uint160 sqrtPriceX96) internal {
         int128 timeSinceLastUpdate = block.timestamp.toInt128() - self.lastGrowthUpdate;
 
         self.twPremiumX96 += self.premiumPerSecondX96 * timeSinceLastUpdate;
@@ -494,11 +502,48 @@ library Perp {
         self.lastGrowthUpdate = block.timestamp.toInt128();
     }
 
-    function updatePremiumPerSecond(Info storage self, uint160 sqrtPriceX96) public {
+    function updatePremiumPerSecond(Info storage self, uint160 sqrtPriceX96) internal {
         uint256 markPriceX96 = sqrtPriceX96ToPriceX96(sqrtPriceX96);
 
         (uint256 indexPriceX96,) = IBeacon(self.beacon).getData();
 
         self.premiumPerSecondX96 = ((int256(markPriceX96) - int256(indexPriceX96)) / self.fundingInterval).toInt128();
+    }
+
+    function increaseCardinalityNext(
+        Info storage self,
+        uint32 cardinalityNext
+    )
+        internal
+        returns (uint32 cardinalityNextOld, uint32 cardinalityNextNew)
+    {
+        cardinalityNextOld = self.twapState.cardinalityNext;
+        cardinalityNextNew = self.twapState.observations.grow(cardinalityNextOld, cardinalityNext);
+        self.twapState.cardinalityNext = cardinalityNextNew;
+    }
+
+    function getTWAP(
+        Info storage self,
+        uint32 twapSecondsAgo,
+        int24 currentTick
+    )
+        internal
+        view
+        returns (uint256 twapPrice)
+    {
+        if (twapSecondsAgo == 0) {
+            return sqrtPriceX96ToPriceX96(TickMath.getSqrtPriceAtTick(currentTick));
+        }
+
+        uint32[] memory secondsAgos = new uint32[](2);
+        secondsAgos[0] = twapSecondsAgo;
+        secondsAgos[1] = 0;
+        int56[] memory tickCumulatives = self.twapState.observations.observe(
+            uint32(block.timestamp), secondsAgos, currentTick, self.twapState.index, self.twapState.cardinality
+        );
+        int56 tickCumulativesDelta = tickCumulatives[1] - tickCumulatives[0];
+        return sqrtPriceX96ToPriceX96(
+            TickMath.getSqrtPriceAtTick(int24(tickCumulativesDelta / int56(uint56(twapSecondsAgo))))
+        );
     }
 }
