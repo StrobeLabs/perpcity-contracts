@@ -47,6 +47,10 @@ contract TestnetBeacon is IBeacon, Ownable {
     }
 
     function getTWAP(uint32 twapSecondsAgo) external view returns (uint256 twapPrice) {
+        if (twapSecondsAgo == 0) {
+            return data;
+        }
+
         uint32[] memory secondsAgos = new uint32[](2);
         secondsAgos[0] = twapSecondsAgo;
         secondsAgos[1] = 0;
