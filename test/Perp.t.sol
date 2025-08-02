@@ -50,6 +50,7 @@ contract PerpTest is Test, Fixtures {
 
     uint24 constant TRADING_FEE = 5000; // 0.5%
     uint128 immutable TRADING_FEE_CREATOR_SPLIT_X96 = (1 * FixedPoint96.Q96 / 100).toUint128(); // 1%
+    uint128 immutable TRADING_FEE_INSURANCE_SPLIT_X96 = (10 * FixedPoint96.Q96 / 100).toUint128(); // 10%
     uint128 constant MIN_MARGIN = 0;
     uint128 constant MAX_MARGIN = 1000e6; // 1000 USDC
     uint128 constant MIN_OPENING_LEVERAGE_X96 = 0;
@@ -121,6 +122,7 @@ contract PerpTest is Test, Fixtures {
             beacon: address(beacon),
             tradingFee: TRADING_FEE,
             tradingFeeCreatorSplitX96: TRADING_FEE_CREATOR_SPLIT_X96,
+            tradingFeeInsuranceSplitX96: TRADING_FEE_INSURANCE_SPLIT_X96,
             minMargin: MIN_MARGIN,
             maxMargin: MAX_MARGIN,
             minOpeningLeverageX96: MIN_OPENING_LEVERAGE_X96,
@@ -167,7 +169,8 @@ contract PerpTest is Test, Fixtures {
             tickLower: tickLower,
             tickUpper: tickUpper,
             maxAmount0In: Perp.UINT128_MAX,
-            maxAmount1In: Perp.UINT128_MAX
+            maxAmount1In: Perp.UINT128_MAX,
+            expiryWindow: 20
         });
 
         uint256 makerPosId = perpHook.openMakerPosition(poolId, openMakerPositionParams);
@@ -211,7 +214,8 @@ contract PerpTest is Test, Fixtures {
             margin: 20e6,
             leverageX96: taker1LeverageX96,
             minAmount0Out: 0,
-            maxAmount0In: Perp.UINT128_MAX
+            maxAmount0In: Perp.UINT128_MAX,
+            expiryWindow: 20
         });
 
         uint256 taker1PosId = perpHook.openTakerPosition(poolId, openTaker1PositionParams);
@@ -251,7 +255,8 @@ contract PerpTest is Test, Fixtures {
             margin: 20e6,
             leverageX96: taker2LeverageX96,
             minAmount0Out: 0,
-            maxAmount0In: Perp.UINT128_MAX
+            maxAmount0In: Perp.UINT128_MAX,
+            expiryWindow: 20
         });
 
         uint256 taker2PosId = perpHook.openTakerPosition(poolId, openTaker2PositionParams);
@@ -290,8 +295,12 @@ contract PerpTest is Test, Fixtures {
         console2.log("taker1 isLiquidatable", taker1IsLiquidatable);
         console2.log();
 
-        Params.ClosePositionParams memory closeTaker1PositionParams =
-            Params.ClosePositionParams({ posId: taker1PosId, minAmount1Out: 0, maxAmount1In: Perp.UINT128_MAX });
+        Params.ClosePositionParams memory closeTaker1PositionParams = Params.ClosePositionParams({
+            posId: taker1PosId,
+            minAmount1Out: 0,
+            maxAmount1In: Perp.UINT128_MAX,
+            expiryWindow: 20
+        });
         perpHook.closeTakerPosition(poolId, closeTaker1PositionParams);
 
         console2.log("taker1 closes position with id", taker1PosId);
@@ -310,8 +319,12 @@ contract PerpTest is Test, Fixtures {
         console2.log("taker2 isLiquidatable", taker2IsLiquidatable);
         console2.log();
 
-        Params.ClosePositionParams memory closeTaker2PositionParams =
-            Params.ClosePositionParams({ posId: taker2PosId, minAmount1Out: 0, maxAmount1In: Perp.UINT128_MAX });
+        Params.ClosePositionParams memory closeTaker2PositionParams = Params.ClosePositionParams({
+            posId: taker2PosId,
+            minAmount1Out: 0,
+            maxAmount1In: Perp.UINT128_MAX,
+            expiryWindow: 20
+        });
         perpHook.closeTakerPosition(poolId, closeTaker2PositionParams);
 
         console2.log("taker2 closes position with id", taker2PosId);
@@ -330,8 +343,12 @@ contract PerpTest is Test, Fixtures {
         console2.log("maker1 isLiquidatable", maker1IsLiquidatable);
         console2.log();
 
-        Params.ClosePositionParams memory closeMaker1PositionParams =
-            Params.ClosePositionParams({ posId: makerPosId, minAmount1Out: 0, maxAmount1In: Perp.UINT128_MAX });
+        Params.ClosePositionParams memory closeMaker1PositionParams = Params.ClosePositionParams({
+            posId: makerPosId,
+            minAmount1Out: 0,
+            maxAmount1In: Perp.UINT128_MAX,
+            expiryWindow: 20
+        });
         perpHook.closeMakerPosition(poolId, closeMaker1PositionParams);
 
         console2.log("maker closes position with id", makerPosId);
@@ -344,7 +361,7 @@ contract PerpTest is Test, Fixtures {
         vm.stopPrank();
 
         console2.log("perp hook balance", usdc.balanceOf(address(perpHook)));
-        (,, address vault,,,,,,,,,,,,,) = perpHook.perps(poolId);
+        (,, address vault,,,,,,,,,,,,,,) = perpHook.perps(poolId);
         console2.log("perp vault balance", usdc.balanceOf(vault));
     }
 }
