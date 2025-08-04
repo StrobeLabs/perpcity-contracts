@@ -81,6 +81,7 @@ library Perp {
     error OpeningLeverageOutOfBounds(uint256 leverageX96, uint128 minLeverageX96, uint128 maxLeverageX96);
     error InvalidClose(address caller, address holder, bool isLiquidated);
     error InvalidLiquidity(uint128 liquidity);
+    error CallerNotOwner(address caller, address owner);
 
     function createPerp(
         mapping(PoolId => Info) storage self,
@@ -194,6 +195,9 @@ library Perp {
     )
         external
     {
+        address owner = self.makerPositions[params.posId].holder;
+        if (msg.sender != owner) revert CallerNotOwner(msg.sender, owner);
+
         self.makerPositions[params.posId].margin += params.amount;
         contracts.usdc.safeTransferFrom(msg.sender, self.vault, params.amount);
 
@@ -363,6 +367,9 @@ library Perp {
     )
         external
     {
+        address owner = self.takerPositions[params.posId].holder;
+        if (msg.sender != owner) revert CallerNotOwner(msg.sender, owner);
+
         self.takerPositions[params.posId].margin += params.amount;
         contracts.usdc.safeTransferFrom(msg.sender, self.vault, params.amount);
 
