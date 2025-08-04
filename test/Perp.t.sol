@@ -71,7 +71,7 @@ contract PerpTest is Test, Fixtures {
     uint32 constant INITIAL_CARDINALITY_NEXT = 100;
     uint32 constant TWAP_WINDOW = 1 hours;
     uint256 constant PRICE_IMPACT_BAND_X96 = 5 * FixedPoint96.Q96 / 100; // 5%
-    uint256 constant MAKER_LOCKUP_PERIOD = 1 days;
+    uint256 constant MAKER_LOCKUP_PERIOD = 1 hours;
 
     address creationFeeRecipient = vm.addr(1);
     address perpCreator = vm.addr(2);

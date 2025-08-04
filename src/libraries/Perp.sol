@@ -251,7 +251,7 @@ library Perp {
         PoolKey memory poolKey = self.poolKey;
         Positions.MakerInfo memory makerPos = self.makerPositions[params.posId];
 
-        if (block.timestamp <= makerPos.entryTimestamp + self.makerLockupPeriod) {
+        if (!revertChanges && block.timestamp <= makerPos.entryTimestamp + self.makerLockupPeriod) {
             revert MakerPositionLocked(block.timestamp, makerPos.entryTimestamp + self.makerLockupPeriod);
         }
 
