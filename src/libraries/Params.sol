@@ -17,6 +17,7 @@ library Params {
         int128 fundingInterval;
         int24 tickSpacing;
         uint160 startingSqrtPriceX96;
+        uint32 initialCardinalityNext;
     }
 
     struct OpenMakerPositionParams {
@@ -36,6 +37,11 @@ library Params {
         uint128 minAmount0Out; // will be used if long, otherwise ignored
         uint128 maxAmount0In; // will be used if short, otherwise ignored
         uint256 expiryWindow;
+    }
+
+    struct AddMarginParams {
+        uint256 posId; // maker or taker position id
+        uint128 amount;
     }
 
     struct ClosePositionParams {
