@@ -377,12 +377,10 @@ contract PerpHook is BaseHook {
         uint256 priceX96 = Perp.sqrtPriceX96ToPriceX96(sqrtPriceX96);
 
         uint256 markTwapX96 = perps[poolId].getTWAP(perps[poolId].twapWindow, startingTick);
-        uint256 minPriceX96 = markTwapX96.mulDiv(
-            FixedPoint96.UINT_Q96 - perps[poolId].priceImpactBandX96, FixedPoint96.UINT_Q96
-        );
-        uint256 maxPriceX96 = markTwapX96.mulDiv(
-            FixedPoint96.UINT_Q96 + perps[poolId].priceImpactBandX96, FixedPoint96.UINT_Q96
-        );
+        uint256 minPriceX96 =
+            markTwapX96.mulDiv(FixedPoint96.UINT_Q96 - perps[poolId].priceImpactBandX96, FixedPoint96.UINT_Q96);
+        uint256 maxPriceX96 =
+            markTwapX96.mulDiv(FixedPoint96.UINT_Q96 + perps[poolId].priceImpactBandX96, FixedPoint96.UINT_Q96);
         if (priceX96 < minPriceX96 || priceX96 > maxPriceX96) {
             revert PriceImpactTooHigh(priceX96, minPriceX96, maxPriceX96);
         }

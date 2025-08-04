@@ -57,7 +57,7 @@ contract PerpTest is Test, Fixtures {
     Bounds.MarginBounds MARGIN_BOUNDS = Bounds.MarginBounds({
         minOpeningMargin: 0,
         maxOpeningMargin: 1000e6 // 1000 USDC
-    });
+     });
     Bounds.LeverageBounds LEVERAGE_BOUNDS = Bounds.LeverageBounds({
         minOpeningLeverageX96: 0,
         maxOpeningLeverageX96: (10 * FixedPoint96.Q96).toUint128(),
