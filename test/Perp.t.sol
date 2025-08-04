@@ -61,8 +61,8 @@ contract PerpTest is Test, Fixtures {
     int128 constant FUNDING_INTERVAL = 1 days;
     int24 constant TICK_SPACING = 30;
     uint160 constant STARTING_SQRT_PRICE_X96 = SQRT_50_X96;
-
     uint32 constant INITIAL_CARDINALITY_NEXT = 100;
+    uint32 constant TWAP_WINDOW = 5 minutes;
 
     address perpCreator = vm.addr(1);
     address maker1 = vm.addr(2);
@@ -99,7 +99,7 @@ contract PerpTest is Test, Fixtures {
             usdc: usdc
         });
 
-        beacon = new TestnetBeacon(beaconOwner, INITIAL_CARDINALITY_NEXT);
+        beacon = new TestnetBeacon(beaconOwner, NUMBER_50_X96, INITIAL_CARDINALITY_NEXT);
 
         vm.prank(beaconOwner);
         beacon.updateData(bytes(""), bytes(abi.encode(NUMBER_50_X96)));
@@ -133,7 +133,8 @@ contract PerpTest is Test, Fixtures {
             fundingInterval: FUNDING_INTERVAL,
             tickSpacing: TICK_SPACING,
             startingSqrtPriceX96: STARTING_SQRT_PRICE_X96,
-            initialCardinalityNext: INITIAL_CARDINALITY_NEXT
+            initialCardinalityNext: INITIAL_CARDINALITY_NEXT,
+            twapWindow: TWAP_WINDOW
         });
 
         vm.startPrank(perpCreator);
@@ -362,7 +363,7 @@ contract PerpTest is Test, Fixtures {
         vm.stopPrank();
 
         console2.log("perp hook balance", usdc.balanceOf(address(perpHook)));
-        (,, address vault,,,,,,,,,,,,,,,) = perpHook.perps(poolId);
+        (,, address vault,,,,,,,,,,,,,,,,,) = perpHook.perps(poolId);
         console2.log("perp vault balance", usdc.balanceOf(vault));
     }
 }
