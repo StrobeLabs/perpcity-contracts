@@ -126,8 +126,12 @@ contract PerpHook is BaseHook {
         external
         returns (int256 pnl, int256 fundingPayment, int256 effectiveMargin, bool isLiquidatable)
     {
-        Params.ClosePositionParams memory params =
-            Params.ClosePositionParams({ posId: makerPosId, minAmount1Out: 0, maxAmount1In: Perp.UINT128_MAX });
+        Params.ClosePositionParams memory params = Params.ClosePositionParams({
+            posId: makerPosId,
+            minAmount1Out: 0,
+            maxAmount1In: Perp.UINT128_MAX,
+            expiryWindow: 60
+        });
         try perps[perpId].closeMakerPosition(externalContracts, perpId, params, true) { }
         catch (bytes memory reason) {
             (pnl, fundingPayment, effectiveMargin, isLiquidatable) = reason.parseLivePositionDetails();
@@ -141,8 +145,12 @@ contract PerpHook is BaseHook {
         external
         returns (int256 pnl, int256 fundingPayment, int256 effectiveMargin, bool isLiquidatable)
     {
-        Params.ClosePositionParams memory params =
-            Params.ClosePositionParams({ posId: takerPosId, minAmount1Out: 0, maxAmount1In: Perp.UINT128_MAX });
+        Params.ClosePositionParams memory params = Params.ClosePositionParams({
+            posId: takerPosId,
+            minAmount1Out: 0,
+            maxAmount1In: Perp.UINT128_MAX,
+            expiryWindow: 60
+        });
         try perps[perpId].closeTakerPosition(externalContracts, perpId, params, true) { }
         catch (bytes memory reason) {
             (pnl, fundingPayment, effectiveMargin, isLiquidatable) = reason.parseLivePositionDetails();
@@ -311,7 +319,11 @@ contract PerpHook is BaseHook {
             perps[poolId].vault, perps[poolId].creator, creatorFeeAmount.scale18To6()
         );
 
-        uint256 lpFeeAmount = feeAmount - creatorFeeAmount;
+        uint256 insuranceFeeAmount =
+            FullMath.mulDiv(feeAmount, perps[poolId].tradingFeeInsuranceSplitX96, FixedPoint96.UINT_Q96);
+        poolManager.mint(address(this), key.currency1.toId(), insuranceFeeAmount);
+
+        uint256 lpFeeAmount = feeAmount - creatorFeeAmount - insuranceFeeAmount;
         poolManager.donate(key, 0, lpFeeAmount, bytes(""));
 
         return (BaseHook.beforeSwap.selector, toBeforeSwapDelta(SafeCast.toInt128(feeAmount), 0), 0);
