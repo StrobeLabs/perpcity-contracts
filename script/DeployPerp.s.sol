@@ -34,7 +34,6 @@ contract DeployPerp is Script {
     uint32 constant INITIAL_CARDINALITY_NEXT = 100;
     uint32 constant TWAP_WINDOW = 5 minutes;
 
-
     function run() public {
         vm.startBroadcast();
 

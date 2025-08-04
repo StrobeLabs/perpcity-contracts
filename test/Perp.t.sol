@@ -71,7 +71,6 @@ contract PerpTest is Test, Fixtures {
     address maker1 = vm.addr(4);
     address taker1 = vm.addr(5);
     address taker2 = vm.addr(6);
-    
 
     function setUp() public {
         // creates the pool manager, utility routers

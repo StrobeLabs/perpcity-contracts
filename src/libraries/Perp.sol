@@ -155,10 +155,7 @@ library Perp {
         perp.twapWindow = params.twapWindow;
         perp.creationTimestamp = block.timestamp;
 
-        (perp.twapState.index, perp.twapState.cardinality) = perp
-            .twapState
-            .observations
-            .write(
+        (perp.twapState.index, perp.twapState.cardinality) = perp.twapState.observations.write(
             perp.twapState.index,
             uint32(block.timestamp),
             TickMath.getTickAtSqrtPrice(params.startingSqrtPriceX96),

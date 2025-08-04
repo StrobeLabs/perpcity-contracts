@@ -6,7 +6,14 @@ import { TestnetBeacon } from "./TestnetBeacon.sol";
 contract TestnetBeaconFactory {
     event BeaconCreated(address beacon);
 
-    function createBeacon(address owner, uint256 initialData, uint32 initialCardinalityNext) external returns (address) {
+    function createBeacon(
+        address owner,
+        uint256 initialData,
+        uint32 initialCardinalityNext
+    )
+        external
+        returns (address)
+    {
         address beacon = address(new TestnetBeacon(owner, initialData, initialCardinalityNext));
         emit BeaconCreated(beacon);
         return beacon;
