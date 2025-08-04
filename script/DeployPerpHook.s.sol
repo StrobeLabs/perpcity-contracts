@@ -43,7 +43,7 @@ contract DeployPerpHook is Script {
         });
 
         // Mine a salt that will produce a hook address with the correct flags
-        bytes memory constructorArgs = abi.encode(contracts);
+        bytes memory constructorArgs = abi.encode(contracts, CREATION_FEE);
         (address hookAddress, bytes32 salt) =
             HookMiner.find(CREATE2_DEPLOYER, flags, type(PerpHook).creationCode, constructorArgs);
 
