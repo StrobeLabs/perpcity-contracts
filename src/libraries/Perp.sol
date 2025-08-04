@@ -75,6 +75,7 @@ library Perp {
 
     event PerpCreated(PoolId perpId, address beacon, uint256 markPriceX96);
     event MakerPositionOpened(PoolId perpId, uint256 makerPosId, Positions.MakerInfo makerPos, uint256 markPriceX96);
+    event MakerMarginAdded(PoolId perpId, uint256 makerPosId, uint128 amount);
     event TakerPositionOpened(PoolId perpId, uint256 takerPosId, Positions.TakerInfo takerPos, uint256 markPriceX96);
     event MakerPositionClosed(
         PoolId perpId, uint256 makerPosId, bool wasLiquidated, Positions.MakerInfo makerPos, uint256 markPriceX96
@@ -82,19 +83,22 @@ library Perp {
     event TakerPositionClosed(
         PoolId perpId, uint256 takerPosId, bool wasLiquidated, Positions.TakerInfo takerPos, uint256 markPriceX96
     );
+    event TakerMarginAdded(PoolId perpId, uint256 takerPosId, uint128 amount);
 
     error OpeningMarginOutOfBounds(uint128 margin, uint128 minMargin, uint128 maxMargin);
     error OpeningLeverageOutOfBounds(uint256 leverageX96, uint128 minLeverageX96, uint128 maxLeverageX96);
     error InvalidClose(address caller, address holder, bool isLiquidated);
     error InvalidLiquidity(uint128 liquidity);
+    error CallerNotOwner(address caller, address owner);
     error InvalidFeeSplits(uint256 tradingFeeInsuranceSplitX96, uint256 tradingFeeCreatorSplitX96);
 
     function createPerp(
         mapping(PoolId => Info) storage self,
         ExternalContracts.Contracts memory contracts,
-        Params.CreatePerpParams memory params
+        Params.CreatePerpParams memory params,
+        uint256 creationFee
     )
-        public
+        external
         returns (PoolId perpId)
     {
         if (params.tradingFeeInsuranceSplitX96 + params.tradingFeeCreatorSplitX96 > FixedPoint96.UINT_Q96) {
@@ -162,6 +166,8 @@ library Perp {
             perp.twapState.cardinalityNext
         );
 
+        contracts.usdc.safeTransferFrom(msg.sender, contracts.creationFeeRecipient, creationFee);
+
         emit PerpCreated(perpId, params.beacon, sqrtPriceX96ToPriceX96(params.startingSqrtPriceX96));
     }
 
@@ -171,7 +177,7 @@ library Perp {
         PoolId perpId,
         Params.OpenMakerPositionParams memory params
     )
-        public
+        external
         returns (uint256 makerPosId)
     {
         validateOpeningMargin(self.marginBounds, params.margin);
@@ -221,6 +227,23 @@ library Perp {
         );
     }
 
+    function addMakerMargin(
+        Info storage self,
+        ExternalContracts.Contracts memory contracts,
+        PoolId perpId,
+        Params.AddMarginParams memory params
+    )
+        external
+    {
+        address owner = self.makerPositions[params.posId].holder;
+        if (msg.sender != owner) revert CallerNotOwner(msg.sender, owner);
+
+        self.makerPositions[params.posId].margin += params.amount;
+        contracts.usdc.safeTransferFrom(msg.sender, self.vault, params.amount);
+
+        emit MakerMarginAdded(perpId, params.posId, params.amount);
+    }
+
     function closeMakerPosition(
         Info storage self,
         ExternalContracts.Contracts memory contracts,
@@ -228,7 +251,7 @@ library Perp {
         Params.ClosePositionParams memory params,
         bool revertChanges
     )
-        public
+        external
     {
         PoolKey memory poolKey = self.poolKey;
         Positions.MakerInfo memory makerPos = self.makerPositions[params.posId];
@@ -337,7 +360,7 @@ library Perp {
         PoolId perpId,
         Params.OpenTakerPositionParams memory params
     )
-        public
+        external
         returns (uint256 takerPosId)
     {
         validateOpeningMargin(self.marginBounds, params.margin);
@@ -378,6 +401,23 @@ library Perp {
         );
     }
 
+    function addTakerMargin(
+        Info storage self,
+        ExternalContracts.Contracts memory contracts,
+        PoolId perpId,
+        Params.AddMarginParams memory params
+    )
+        external
+    {
+        address owner = self.takerPositions[params.posId].holder;
+        if (msg.sender != owner) revert CallerNotOwner(msg.sender, owner);
+
+        self.takerPositions[params.posId].margin += params.amount;
+        contracts.usdc.safeTransferFrom(msg.sender, self.vault, params.amount);
+
+        emit TakerMarginAdded(perpId, params.posId, params.amount);
+    }
+
     function closeTakerPosition(
         Info storage self,
         ExternalContracts.Contracts memory contracts,
@@ -385,7 +425,7 @@ library Perp {
         Params.ClosePositionParams memory params,
         bool revertChanges
     )
-        public
+        external
     {
         Positions.TakerInfo memory takerPos = self.takerPositions[params.posId];
 
@@ -547,18 +587,6 @@ library Perp {
         self.premiumPerSecondX96 = ((int256(markTWAPX96) - int256(indexTWAPX96)) / self.fundingInterval).toInt128();
     }
 
-    function increaseCardinalityNext(
-        Info storage self,
-        uint32 cardinalityNext
-    )
-        internal
-        returns (uint32 cardinalityNextOld, uint32 cardinalityNextNew)
-    {
-        cardinalityNextOld = self.twapState.cardinalityNext;
-        cardinalityNextNew = self.twapState.observations.grow(cardinalityNextOld, cardinalityNext);
-        self.twapState.cardinalityNext = cardinalityNextNew;
-    }
-
     function getTWAP(
         Info storage self,
         uint32 twapSecondsAgo,
@@ -582,5 +610,17 @@ library Perp {
         return sqrtPriceX96ToPriceX96(
             TickMath.getSqrtPriceAtTick(int24(tickCumulativesDelta / int56(uint56(twapSecondsAgo))))
         );
+    }
+
+    function increaseCardinalityNext(
+        Info storage self,
+        uint32 cardinalityNext
+    )
+        internal
+        returns (uint32 cardinalityNextOld, uint32 cardinalityNextNew)
+    {
+        cardinalityNextOld = self.twapState.cardinalityNext;
+        cardinalityNextNew = self.twapState.observations.grow(cardinalityNextOld, cardinalityNext);
+        self.twapState.cardinalityNext = cardinalityNextNew;
     }
 }
