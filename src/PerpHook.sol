@@ -118,6 +118,10 @@ contract PerpHook is BaseHook {
         perps[perpId].closeTakerPosition(externalContracts, perpId, params, false);
     }
 
+    function marketDeath(PoolId perpId) external {
+        perps[perpId].marketDeath(externalContracts);
+    }
+
     // -------------
     /// TWAP ACTIONS
     // -------------
@@ -181,6 +185,10 @@ contract PerpHook is BaseHook {
         catch (bytes memory reason) {
             (pnl, fundingPayment, effectiveMargin, isLiquidatable) = reason.parseLivePositionDetails();
         }
+    }
+
+    function marketHealthX96(PoolId perpId) external view returns (uint256) {
+        return perps[perpId].marketHealthX96(externalContracts);
     }
 
     // -----
