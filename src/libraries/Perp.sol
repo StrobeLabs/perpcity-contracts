@@ -647,8 +647,13 @@ library Perp {
         returns (uint256)
     {
         uint256 badDebtScaled = self.badDebt.scale18To6();
+        uint256 vaultBalance = contracts.usdc.balanceOf(self.vault);
+        if (badDebtScaled >= vaultBalance) {
+            return 0; // Market is completely insolvent
+        }
+        
         return FullMath.mulDiv(
-            contracts.usdc.balanceOf(self.vault) - badDebtScaled, FixedPoint96.UINT_Q96, self.totalMargin
+            vaultBalance - badDebtScaled, FixedPoint96.UINT_Q96, self.totalMargin
         );
     }
 
@@ -692,7 +697,7 @@ library Perp {
         uint256 currentPosId = self.nextTakerPosId;
 
         // Loop through taker positions in reverse order (newest first)
-        while (currentPosId >= 0) {
+        while (currentPosId > 0) {
             if (self.takerPositions[currentPosId].holder != address(0)) {
                 // Close the position
                 closeTakerPositionInMarketDeath(self, contracts, currentPosId, withPayouts);
@@ -725,7 +730,7 @@ library Perp {
                 // Check if we should stop (market health >= 1) when doing payouts
                 if (!withPayouts) {
                     uint256 currentMarketHealthX96 = marketHealthX96(self, contracts);
-                    if (currentMarketHealthX96 < FixedPoint96.UINT_Q96) {
+                    if (currentMarketHealthX96 >= FixedPoint96.UINT_Q96) {
                         break;
                     }
                 }
