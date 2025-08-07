@@ -651,10 +651,8 @@ library Perp {
         if (badDebtScaled >= vaultBalance) {
             return 0; // Market is completely insolvent
         }
-        
-        return FullMath.mulDiv(
-            vaultBalance - badDebtScaled, FixedPoint96.UINT_Q96, self.totalMargin
-        );
+
+        return FullMath.mulDiv(vaultBalance - badDebtScaled, FixedPoint96.UINT_Q96, self.totalMargin);
     }
 
     function marketDeath(Info storage self, ExternalContracts.Contracts memory contracts) internal {
