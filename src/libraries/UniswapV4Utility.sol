@@ -14,10 +14,12 @@ import { IPoolManager } from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import { PoolId } from "@uniswap/v4-core/src/types/PoolId.sol";
 import { StateLibrary } from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import { ExternalContracts } from "./ExternalContracts.sol";
+import { SafeCast } from "@openzeppelin/contracts/utils/math/SafeCast.sol";
+import { IPerpManager } from "../interfaces/IPerpManager.sol";
 
 library UniswapV4Utility {
     using StateLibrary for IPoolManager;
+    using SafeCast for uint256;
 
     error InsufficientOutputAmount(uint256 amountOut, uint256 minAmountOut);
     error ExcessiveInputAmount(uint256 amountIn, uint256 maxAmountIn);
@@ -36,7 +38,7 @@ library UniswapV4Utility {
     }
 
     function approveRouterAndPositionManager(
-        ExternalContracts.Contracts memory externalContracts,
+        IPerpManager.Contracts memory externalContracts,
         IERC20 currency0,
         IERC20 currency1
     )
@@ -62,7 +64,7 @@ library UniswapV4Utility {
         uint256 executionWindow
     )
         internal
-        returns (uint256 amountOut)
+        returns (uint128 amountOut)
     {
         // Encode the Universal Router command
         bytes memory commands = abi.encodePacked(uint8(Commands.V4_SWAP));
@@ -104,7 +106,7 @@ library UniswapV4Utility {
 
         // Verify and return the output amount
         uint256 outputCurrencyBalanceAfter = outputCurrency.balanceOfSelf();
-        amountOut = outputCurrencyBalanceAfter - outputCurrencyBalanceBefore;
+        amountOut = (outputCurrencyBalanceAfter - outputCurrencyBalanceBefore).toUint128();
         if (amountOut < minAmountOut) revert InsufficientOutputAmount(amountOut, minAmountOut);
     }
 
@@ -118,7 +120,7 @@ library UniswapV4Utility {
         uint256 executionWindow
     )
         internal
-        returns (uint256 amountIn)
+        returns (uint128 amountIn)
     {
         // Encode the Universal Router command
         bytes memory commands = abi.encodePacked(uint8(Commands.V4_SWAP));
@@ -160,7 +162,7 @@ library UniswapV4Utility {
 
         // Verify and return the output amount
         uint256 inputCurrencyBalanceAfter = inputCurrency.balanceOfSelf();
-        amountIn = inputCurrencyBalanceBefore - inputCurrencyBalanceAfter;
+        amountIn = (inputCurrencyBalanceBefore - inputCurrencyBalanceAfter).toUint128();
         if (amountIn > maxAmountIn) revert ExcessiveInputAmount(amountIn, maxAmountIn);
     }
 
@@ -175,7 +177,7 @@ library UniswapV4Utility {
         uint256 executionWindow
     )
         internal
-        returns (uint256 tokenId, uint256 amount0In, uint256 amount1In)
+        returns (uint256 tokenId, uint128 amount0In, uint128 amount1In)
     {
         bytes memory actions = abi.encodePacked(uint8(Actions.MINT_POSITION), uint8(Actions.SETTLE_PAIR));
 
@@ -196,8 +198,8 @@ library UniswapV4Utility {
         uint256 amount0BalanceAfter = poolKey.currency0.balanceOfSelf();
         uint256 amount1BalanceAfter = poolKey.currency1.balanceOfSelf();
 
-        amount0In = amount0BalanceBefore - amount0BalanceAfter;
-        amount1In = amount1BalanceBefore - amount1BalanceAfter;
+        amount0In = (amount0BalanceBefore - amount0BalanceAfter).toUint128();
+        amount1In = (amount1BalanceBefore - amount1BalanceAfter).toUint128();
         if (amount0In > amount0Max) revert ExcessiveInputAmount(amount0In, amount0Max);
         if (amount1In > amount1Max) revert ExcessiveInputAmount(amount1In, amount1Max);
     }
@@ -209,7 +211,7 @@ library UniswapV4Utility {
         uint256 executionWindow
     )
         internal
-        returns (uint256 amount0Out, uint256 amount1Out)
+        returns (uint128 amount0Out, uint128 amount1Out)
     {
         bytes memory actions = abi.encodePacked(uint8(Actions.BURN_POSITION), uint8(Actions.TAKE_PAIR));
 
@@ -226,8 +228,8 @@ library UniswapV4Utility {
         uint256 amount0BalanceAfter = poolKey.currency0.balanceOfSelf();
         uint256 amount1BalanceAfter = poolKey.currency1.balanceOfSelf();
 
-        amount0Out = amount0BalanceAfter - amount0BalanceBefore;
-        amount1Out = amount1BalanceAfter - amount1BalanceBefore;
+        amount0Out = (amount0BalanceAfter - amount0BalanceBefore).toUint128();
+        amount1Out = (amount1BalanceAfter - amount1BalanceBefore).toUint128();
     }
 
     function getSqrtPriceX96AndTick(IPoolManager poolManager, PoolId poolId) internal view returns (uint160, int24) {
