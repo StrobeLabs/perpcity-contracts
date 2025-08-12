@@ -18,7 +18,7 @@ contract TestnetBeacon is ITWAPBeacon, Ownable {
 
     event DataUpdated(uint256 data);
 
-    constructor(address owner, uint256 initialData, uint32 initialCardinalityNext) Ownable() {
+    constructor(address owner, uint256 initialData, uint32 initialCardinalityNext) {
         _initializeOwner(owner);
 
         (twapState.cardinality, twapState.cardinalityNext) =

@@ -12,7 +12,7 @@ contract BeaconRegistry is Ownable {
 
     error InvalidBeacon(address beacon);
 
-    constructor(address owner) Ownable() {
+    constructor(address owner) {
         _initializeOwner(owner);
     }
 
