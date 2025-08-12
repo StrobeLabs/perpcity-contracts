@@ -1,26 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.26;
 
-import {PerpLogic} from "./PerpLogic.sol";
 import {IPerpManager} from "../interfaces/IPerpManager.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {FixedPoint96} from "./FixedPoint96.sol";
-import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
-import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
-import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
-import {TokenMath} from "./TokenMath.sol";
-import {UniswapV4Utility} from "./UniswapV4Utility.sol";
-import {IPositionManager} from "@uniswap/v4-periphery/src/interfaces/IPositionManager.sol";
-import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Funding} from "./Funding.sol";
 import {LivePositionDetailsReverter} from "./LivePositionDetailsReverter.sol";
-import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
-import {Tick} from "./Tick.sol";
+import {PerpLogic} from "./PerpLogic.sol";
 import {SharedPositionLogic} from "./SharedPositionLogic.sol";
+import {Tick} from "./Tick.sol";
+import {TokenMath} from "./TokenMath.sol";
+import {UniswapV4Utility} from "./UniswapV4Utility.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
+import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
+import {IPositionManager} from "@uniswap/v4-periphery/src/interfaces/IPositionManager.sol";
 
 library MakerActions {
     using StateLibrary for IPoolManager;

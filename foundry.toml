@@ -32,6 +32,9 @@ remappings = [
   fuzz = { runs = 10_000 }
   verbosity = 4
 
+[fmt]
+  sort_imports = true
+
 [etherscan]
   base = { key = "${API_KEY_BASESCAN}" }
   base_sepolia = { key = "${API_KEY_BASESCAN}" }

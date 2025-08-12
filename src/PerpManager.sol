@@ -2,22 +2,22 @@
 pragma solidity ^0.8.26;
 
 import {IPerpManager} from "./interfaces/IPerpManager.sol";
-import {BaseHook} from "@uniswap/v4-periphery/src/utils/BaseHook.sol";
-import {Hooks} from "@uniswap/v4-core/src/libraries/Hooks.sol";
+import {Hook} from "./libraries/Hook.sol";
+import {LivePositionDetailsReverter} from "./libraries/LivePositionDetailsReverter.sol";
+import {MakerActions} from "./libraries/MakerActions.sol";
+import {PerpLogic} from "./libraries/PerpLogic.sol";
+import {TakerActions} from "./libraries/TakerActions.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
-import {SwapParams, ModifyLiquidityParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
-import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {Hooks} from "@uniswap/v4-core/src/libraries/Hooks.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {BeforeSwapDelta} from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
-import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {IMsgSender} from "@uniswap/v4-periphery/src/interfaces/IMsgSender.sol";
-import {PerpLogic} from "./libraries/PerpLogic.sol";
-import {LivePositionDetailsReverter} from "./libraries/LivePositionDetailsReverter.sol";
-import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import {MakerActions} from "./libraries/MakerActions.sol";
-import {TakerActions} from "./libraries/TakerActions.sol";
-import {Hook} from "./libraries/Hook.sol";
+import {BaseHook} from "@uniswap/v4-periphery/src/utils/BaseHook.sol";
 
 // manages state for all perps and contains hooks for uniswap pools
 contract PerpManager is IPerpManager, BaseHook {
@@ -31,13 +31,13 @@ contract PerpManager is IPerpManager, BaseHook {
     using LivePositionDetailsReverter for bytes;
 
     IPerpManager.ExternalContracts public c;
-    uint256 public immutable CREATION_FEE; // Flat fee in usdc paid from perp creators to creationFeeRecipient (e.g. 5e6 = 5 usdc)
+    uint256 public immutable CREATION_FEE_AMT;
 
     mapping(PoolId => IPerpManager.Perp) public perps;
 
     constructor(ExternalContracts memory _c, uint256 _creationFee) BaseHook(_c.poolManager) {
         c = _c;
-        CREATION_FEE = _creationFee;
+        CREATION_FEE_AMT = _creationFee;
     }
 
     // ------------
@@ -47,7 +47,7 @@ contract PerpManager is IPerpManager, BaseHook {
     function createPerp(CreatePerpParams calldata params) external returns (PoolId perpId) {
         perpId = perps.createPerp(c, params);
         // transfer creation fee from sender to creation fee recipient
-        c.usdc.safeTransferFrom(msg.sender, c.creationFeeRecipient, CREATION_FEE);
+        c.usdc.safeTransferFrom(msg.sender, c.creationFeeRecipient, CREATION_FEE_AMT);
     }
 
     function openMakerPosition(PoolId perpId, OpenMakerPositionParams calldata params)

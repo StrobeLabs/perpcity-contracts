@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.26;
 
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
-import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
-import {IPositionManager} from "@uniswap/v4-periphery/src/interfaces/IPositionManager.sol";
-import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
-import {TickTWAP} from "../libraries/TickTWAP.sol";
 import {Tick} from "../libraries/Tick.sol";
+import {TickTWAP} from "../libraries/TickTWAP.sol";
+import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
+import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {IPositionManager} from "@uniswap/v4-periphery/src/interfaces/IPositionManager.sol";
 
 interface IPerpManager {
     struct Perp {
@@ -121,27 +121,17 @@ interface IPerpManager {
         uint32 timeout; // Amount of time after which execution will revert
     }
 
+    event PerpCreated(PoolId perpId, address beacon, uint256 startingSqrtPriceX96);
     event MakerPositionOpened(PoolId perpId, uint256 makerPosId, MakerPos makerPos, uint256 sqrtPriceX96);
     event MakerMarginAdded(PoolId perpId, uint256 makerPosId, uint128 amount);
-    event TakerPositionOpened(PoolId perpId, uint256 takerPosId, TakerPos takerPos, uint256 sqrtPriceX96);
     event MakerPositionClosed(
         PoolId perpId, uint256 makerPosId, bool wasLiquidated, MakerPos makerPos, uint256 sqrtPriceX96
     );
+    event TakerPositionOpened(PoolId perpId, uint256 takerPosId, TakerPos takerPos, uint256 sqrtPriceX96);
+    event TakerMarginAdded(PoolId perpId, uint256 takerPosId, uint128 amount);
     event TakerPositionClosed(
         PoolId perpId, uint256 takerPosId, bool wasLiquidated, TakerPos takerPos, uint256 sqrtPriceX96
     );
-    event TakerMarginAdded(PoolId perpId, uint256 takerPosId, uint128 amount);
-
-    error InvalidClose(address caller, address holder, bool isLiquidated);
-    error InvalidLiquidity(uint128 liquidity);
-    error InvalidMargin(uint128 margin);
-    error InvalidLevX96(uint256 levX96, uint128 maxOpeningLevX96);
-    error InvalidCaller(address caller, address expectedCaller);
-    error MakerPositionLocked(uint256 currentTimestamp, uint256 lockupPeriodEnd);
-    error InvalidPeriphery(address periphery, address expectedRouter, address expectedPositionManager);
-    error PriceImpactTooHigh(uint256 priceX96, uint256 minPriceX96, uint256 maxPriceX96);
-
-    event PerpCreated(PoolId perpId, address beacon, uint256 startingSqrtPriceX96);
 
     error InvalidBeaconAddress(address beacon);
     error InvalidTradingFee(uint24 tradingFee);
@@ -150,4 +140,12 @@ interface IPerpManager {
     error InvalidLiquidationLev(uint128 liquidationLevX96, uint128 maxOpeningLevX96);
     error InvalidLiquidationFee(uint128 liquidationFeeX96);
     error InvalidLiquidatorFeeSplit(uint128 liquidatorFeeSplitX96);
+    error InvalidClose(address caller, address holder, bool isLiquidated);
+    error InvalidLiquidity(uint128 liquidity);
+    error InvalidMargin(uint128 margin);
+    error InvalidLevX96(uint256 levX96, uint128 maxOpeningLevX96);
+    error InvalidCaller(address caller, address expectedCaller);
+    error MakerPositionLocked(uint256 currentTimestamp, uint256 lockupPeriodEnd);
+    error InvalidPeriphery(address periphery, address expectedRouter, address expectedPositionManager);
+    error PriceImpactTooHigh(uint256 priceX96, uint256 minPriceX96, uint256 maxPriceX96);
 }

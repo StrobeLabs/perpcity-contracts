@@ -1,21 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.26;
 
-import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
-import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
-import {IPositionManager} from "@uniswap/v4-periphery/src/interfaces/IPositionManager.sol";
+import {IPerpManager} from "../interfaces/IPerpManager.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
 import {Commands} from "@uniswap/universal-router/contracts/libraries/Commands.sol";
-import {IV4Router} from "@uniswap/v4-periphery/src/interfaces/IV4Router.sol";
-import {Actions} from "@uniswap/v4-periphery/src/libraries/Actions.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+
+import {BitMath} from "@uniswap/v4-core/src/libraries/BitMath.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {IPerpManager} from "../interfaces/IPerpManager.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
-import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {IPositionManager} from "@uniswap/v4-periphery/src/interfaces/IPositionManager.sol";
+import {IV4Router} from "@uniswap/v4-periphery/src/interfaces/IV4Router.sol";
+import {Actions} from "@uniswap/v4-periphery/src/libraries/Actions.sol";
 
 library UniswapV4Utility {
     using StateLibrary for IPoolManager;
@@ -212,5 +214,80 @@ library UniswapV4Utility {
         uint256 inputCurrencyBalanceAfter = inputCurrency.balanceOfSelf();
         amountIn = (inputCurrencyBalanceBefore - inputCurrencyBalanceAfter).toUint128();
         if (amountIn > maxAmountIn) revert ExcessiveInputAmount(amountIn, maxAmountIn);
+    }
+
+    /// @notice Returns the next initialized tick contained in the same word (or adjacent word) as the tick that is
+    /// either
+    /// to the left (less than or equal to) or right (greater than) of the given tick
+    /// @param tick The starting tick
+    /// @param tickSpacing The spacing between usable ticks
+    /// @param lte Whether to search for the next initialized tick to the left (less than or equal to the starting tick)
+    /// @return next The next initialized or uninitialized tick up to 256 ticks away from the current tick
+    /// @return initialized Whether the next tick is initialized, as the function only searches within up to 256 ticks
+    function nextInitializedTickWithinOneWord(
+        IPoolManager poolManager,
+        PoolId poolId,
+        int24 tick,
+        int24 tickSpacing,
+        bool lte
+    ) internal view returns (int24 next, bool initialized) {
+        unchecked {
+            int24 compressed = compress(tick, tickSpacing);
+
+            if (lte) {
+                (int16 wordPos, uint8 bitPos) = position(compressed);
+                // all the 1s at or to the right of the current bitPos
+                uint256 mask = type(uint256).max >> (uint256(type(uint8).max) - bitPos);
+                uint256 masked = poolManager.getTickBitmap(poolId, wordPos) & mask;
+
+                // if there are no initialized ticks to the right of or at the current tick, return rightmost in the
+                // word
+                initialized = masked != 0;
+                // overflow/underflow is possible, but prevented externally by limiting both tickSpacing and tick
+                next = initialized
+                    ? (compressed - int24(uint24(bitPos - BitMath.mostSignificantBit(masked)))) * tickSpacing
+                    : (compressed - int24(uint24(bitPos))) * tickSpacing;
+            } else {
+                // start from the word of the next tick, since the current tick state doesn't matter
+                (int16 wordPos, uint8 bitPos) = position(++compressed);
+                // all the 1s at or to the left of the bitPos
+                uint256 mask = ~((1 << bitPos) - 1);
+                uint256 masked = poolManager.getTickBitmap(poolId, wordPos) & mask;
+
+                // if there are no initialized ticks to the left of the current tick, return leftmost in the word
+                initialized = masked != 0;
+                // overflow/underflow is possible, but prevented externally by limiting both tickSpacing and tick
+                next = initialized
+                    ? (compressed + int24(uint24(BitMath.leastSignificantBit(masked) - bitPos))) * tickSpacing
+                    : (compressed + int24(uint24(type(uint8).max - bitPos))) * tickSpacing;
+            }
+        }
+    }
+
+    function compress(int24 tick, int24 tickSpacing) internal pure returns (int24 compressed) {
+        // compressed = tick / tickSpacing;
+        // if (tick < 0 && tick % tickSpacing != 0) compressed--;
+        assembly ("memory-safe") {
+            tick := signextend(2, tick)
+            tickSpacing := signextend(2, tickSpacing)
+            compressed :=
+                sub(
+                    sdiv(tick, tickSpacing),
+                    // if (tick < 0 && tick % tickSpacing != 0) then tick % tickSpacing < 0, vice versa
+                    slt(smod(tick, tickSpacing), 0)
+                )
+        }
+    }
+
+    /// @notice Computes the position in the mapping where the initialized bit for a tick lives
+    /// @param tick The tick for which to compute the position
+    /// @return wordPos The key in the mapping containing the word in which the bit is stored
+    /// @return bitPos The bit position in the word where the flag is stored
+    function position(int24 tick) internal pure returns (int16 wordPos, uint8 bitPos) {
+        assembly ("memory-safe") {
+            // signed arithmetic shift right
+            wordPos := sar(8, signextend(2, tick))
+            bitPos := and(tick, 0xff)
+        }
     }
 }

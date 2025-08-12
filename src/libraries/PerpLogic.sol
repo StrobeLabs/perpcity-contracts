@@ -1,24 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.26;
 
-import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
-import {FixedPoint96} from "./FixedPoint96.sol";
-import {Tick} from "./Tick.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {AccountingToken} from "../AccountingToken.sol";
-import {UniswapV4Utility} from "./UniswapV4Utility.sol";
-import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
-import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {PerpVault} from "../PerpVault.sol";
-import {TickTWAP} from "./TickTWAP.sol";
-import {MAX_CARDINALITY} from "../utils/Constants.sol";
 import {IPerpManager} from "../interfaces/IPerpManager.sol";
-import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
-import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {MoreSignedMath} from "./MoreSignedMath.sol";
 import {ITWAPBeacon} from "../interfaces/ITWAPBeacon.sol";
+import {MAX_CARDINALITY} from "../utils/Constants.sol";
+import {FixedPoint96} from "./FixedPoint96.sol";
+import {MoreSignedMath} from "./MoreSignedMath.sol";
+import {Tick} from "./Tick.sol";
+import {TickTWAP} from "./TickTWAP.sol";
+import {UniswapV4Utility} from "./UniswapV4Utility.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 
 library PerpLogic {
     using TickTWAP for TickTWAP.Observation[MAX_CARDINALITY];

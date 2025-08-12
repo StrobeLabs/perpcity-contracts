@@ -3,10 +3,10 @@ pragma solidity ^0.8.26;
 
 import {IPerpManager} from "../interfaces/IPerpManager.sol";
 import {FixedPoint96} from "./FixedPoint96.sol";
-import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {LivePositionDetailsReverter} from "./LivePositionDetailsReverter.sol";
 import {TokenMath} from "./TokenMath.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 
 library SharedPositionLogic {

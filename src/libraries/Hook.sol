@@ -1,51 +1,42 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.26;
 
-import {Hooks} from "@uniswap/v4-core/src/libraries/Hooks.sol";
+import {IPerpManager} from "../interfaces/IPerpManager.sol";
+import {FixedPoint96} from "../libraries/FixedPoint96.sol";
+import {PerpLogic} from "../libraries/PerpLogic.sol";
+import {Tick} from "../libraries/Tick.sol";
+import {TickTWAP} from "../libraries/TickTWAP.sol";
+import {TokenMath} from "../libraries/TokenMath.sol";
+import {UniswapV4Utility} from "../libraries/UniswapV4Utility.sol";
+import {MAX_CARDINALITY} from "../utils/Constants.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
-import {SwapParams, ModifyLiquidityParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
-import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {BalanceDelta, BalanceDeltaLibrary} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {
     BeforeSwapDelta, BeforeSwapDeltaLibrary, toBeforeSwapDelta
 } from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
-import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
-import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
-import {BaseHook} from "@uniswap/v4-periphery/src/utils/BaseHook.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {IMsgSender} from "@uniswap/v4-periphery/src/interfaces/IMsgSender.sol";
-import {Tick} from "../libraries/Tick.sol";
-import {PerpLogic} from "../libraries/PerpLogic.sol";
-import {UniswapV4Utility} from "../libraries/UniswapV4Utility.sol";
-import {LivePositionDetailsReverter} from "../libraries/LivePositionDetailsReverter.sol";
-import {FixedPoint96} from "../libraries/FixedPoint96.sol";
-import {TokenMath} from "../libraries/TokenMath.sol";
-import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import {TickTWAP} from "../libraries/TickTWAP.sol";
-import {MAX_CARDINALITY} from "../utils/Constants.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {MakerActions} from "../libraries/MakerActions.sol";
-import {IPerpManager} from "../interfaces/IPerpManager.sol";
-import {TakerActions} from "../libraries/TakerActions.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {BaseHook} from "@uniswap/v4-periphery/src/utils/BaseHook.sol";
 
 library Hook {
     using PerpLogic for *;
     using Tick for mapping(int24 => Tick.GrowthInfo);
     using UniswapV4Utility for IPoolManager;
     using StateLibrary for IPoolManager;
-    using LivePositionDetailsReverter for *;
     using TokenMath for uint256;
     using SafeTransferLib for address;
     using SafeCastLib for *;
     using TickTWAP for TickTWAP.Observation[MAX_CARDINALITY];
     using FixedPointMathLib for uint256;
-    using MakerActions for IPerpManager.Perp;
-    using TakerActions for IPerpManager.Perp;
-    using PerpLogic for uint256;
 
-    // ensures sender hook param is
+    // ensures sender hook param is either the router or position manager
     modifier validateCaller(IPerpManager.ExternalContracts storage c, address hookSender) {
         if (hookSender != address(c.router) && hookSender != address(c.posm)) {
             revert IPerpManager.InvalidPeriphery(hookSender, address(c.router), address(c.posm));
@@ -74,12 +65,22 @@ library Hook {
 
         if (!isTickLowerInitializedBefore) {
             perp.tickGrowthInfo.initialize(
-                params.tickLower, currentTick, perp.twPremiumX96, perp.twPremiumDivBySqrtPriceX96
+                params.tickLower,
+                currentTick,
+                Tick.GrowthInfo({
+                    twPremiumX96: perp.twPremiumX96,
+                    twPremiumDivBySqrtPriceX96: perp.twPremiumDivBySqrtPriceX96
+                })
             );
         }
         if (!isTickUpperInitializedBefore) {
             perp.tickGrowthInfo.initialize(
-                params.tickUpper, currentTick, perp.twPremiumX96, perp.twPremiumDivBySqrtPriceX96
+                params.tickUpper,
+                currentTick,
+                Tick.GrowthInfo({
+                    twPremiumX96: perp.twPremiumX96,
+                    twPremiumDivBySqrtPriceX96: perp.twPremiumDivBySqrtPriceX96
+                })
             );
         }
 
@@ -190,23 +191,41 @@ library Hook {
         uint256 priceX96 = sqrtPriceX96.toPriceX96();
 
         uint256 markTwapX96 = perp.getTWAP(perp.twapWindow, endingTick);
-        uint256 minPriceX96 = markTwapX96.mulDiv(FixedPoint96.UINT_Q96 - perp.priceImpactBandX96, FixedPoint96.UINT_Q96);
-        uint256 maxPriceX96 = markTwapX96.mulDiv(FixedPoint96.UINT_Q96 + perp.priceImpactBandX96, FixedPoint96.UINT_Q96);
+
+        uint256 priceImpactBandLowerX96 = FixedPoint96.UINT_Q96 - perp.priceImpactBandX96;
+        uint256 priceImpactBandUpperX96 = FixedPoint96.UINT_Q96 + perp.priceImpactBandX96;
+
+        uint256 minPriceX96 = markTwapX96.mulDiv(priceImpactBandLowerX96, FixedPoint96.UINT_Q96);
+        uint256 maxPriceX96 = markTwapX96.mulDiv(priceImpactBandUpperX96, FixedPoint96.UINT_Q96);
+
         if (priceX96 < minPriceX96 || priceX96 > maxPriceX96) {
             revert IPerpManager.PriceImpactTooHigh(priceX96, minPriceX96, maxPriceX96);
         }
 
         perp.updatePremiumPerSecond(sqrtPriceX96);
 
-        perp.tickGrowthInfo.crossTicksInRange(
-            c.poolManager,
-            poolId,
-            startingTick,
-            endingTick,
-            key.tickSpacing,
-            perp.twPremiumX96,
-            perp.twPremiumDivBySqrtPriceX96
-        );
+        // perp.tickGrowthInfo.crossTicksInRange(
+        //     c.poolManager,
+        //     poolId,
+        //     startingTick,
+        //     endingTick,
+        //     key.tickSpacing,
+        //     perp.twPremiumX96,
+        //     perp.twPremiumDivBySqrtPriceX96
+        // );
+
+        int24 currentTick = startingTick;
+        bool isInitialized;
+
+        do {
+            (currentTick, isInitialized) = UniswapV4Utility.nextInitializedTickWithinOneWord(
+                c.poolManager, poolId, currentTick, key.tickSpacing, false
+            );
+
+            if (isInitialized) {
+                perp.tickGrowthInfo.cross(currentTick, perp.twPremiumX96, perp.twPremiumDivBySqrtPriceX96);
+            }
+        } while (!isInitialized || currentTick < endingTick);
 
         (perp.twapState.index, perp.twapState.cardinality) = perp.twapState.observations.write(
             perp.twapState.index,

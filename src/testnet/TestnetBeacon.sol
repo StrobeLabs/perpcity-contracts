@@ -2,9 +2,9 @@
 pragma solidity ^0.8.26;
 
 import {ITWAPBeacon} from "../interfaces/ITWAPBeacon.sol";
-import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {UintTWAP} from "../libraries/UintTWAP.sol";
 import {MAX_CARDINALITY} from "../utils/Constants.sol";
+import {Ownable} from "@solady/src/auth/Ownable.sol";
 
 contract TestnetBeacon is ITWAPBeacon, Ownable {
     using UintTWAP for UintTWAP.Observation[MAX_CARDINALITY];
