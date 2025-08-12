@@ -16,9 +16,20 @@
   test = "test"
   via_ir = true
 
-[profile.lite]
-  via_ir = false
-  optimizer_runs = 200
+ignored_error_codes = [
+  2394, # Transient storage warning
+]
+
+remappings = [
+  "@forge-std/=lib/forge-std/",
+  "@solady/=lib/solady/",
+  "@uniswap/universal-router/=lib/universal-router/",
+  "@uniswap/permit2/=lib/permit2/",
+  "@uniswap/v4-core/=lib/v4-core/",
+  "@uniswap/v4-periphery/=lib/v4-periphery/",
+  "@uniswap/v3-core/=lib/v3-core/",
+  "@uniswap/v2-core/=lib/v2-core/",
+]
 
 [profile.ci]
   fuzz = { runs = 10_000 }
@@ -34,7 +45,7 @@
   localhost = "http://localhost:8545"
 
 # Anvil resource optimization settings
-[anvil]
+[profile.anvil]
   block_time = 1            # 1 second block time instead of instant
   gas_limit = 30_000_000    # Reasonable gas limit
   gas_price = 20_000_000_000 # 20 gwei

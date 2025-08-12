@@ -5,7 +5,7 @@ import {PerpLogic} from "./PerpLogic.sol";
 import {IPerpManager} from "../interfaces/IPerpManager.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {FixedPoint96} from "./FixedPoint96.sol";
 import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
@@ -13,9 +13,8 @@ import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {TokenMath} from "./TokenMath.sol";
 import {UniswapV4Utility} from "./UniswapV4Utility.sol";
 import {IPositionManager} from "@uniswap/v4-periphery/src/interfaces/IPositionManager.sol";
-import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
-import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Funding} from "./Funding.sol";
 import {LivePositionDetailsReverter} from "./LivePositionDetailsReverter.sol";
@@ -26,10 +25,10 @@ import {MoreSignedMath} from "./MoreSignedMath.sol";
 library TakerActions {
     using TokenMath for uint128;
     using TokenMath for uint256;
-    using SafeCast for *;
-    using Math for uint256;
+    using SafeCastLib for *;
+    using FixedPointMathLib for uint256;
     using UniswapV4Utility for IUniversalRouter;
-    using SafeERC20 for IERC20;
+    using SafeTransferLib for address;
     using StateLibrary for IPoolManager;
 
     function openTakerPosition(
@@ -42,7 +41,8 @@ library TakerActions {
         uint128 maxLev = perp.maxOpeningLevX96;
         if (lev > maxLev) revert IPerpManager.InvalidLevX96(lev, maxLev);
 
-        PoolId perpId = perp.key.toId();
+        PoolKey memory key = perp.key;
+        PoolId perpId = key.toId();
 
         // scale margin to 18 decimals, and add to total margin
         uint256 scaledMargin = params.margin.scale6To18();
@@ -53,10 +53,10 @@ library TakerActions {
 
         if (params.isLong) {
             // if long, swap usd in for perps out; buying perps
-            size = c.router.swapExactIn(perp.key, false, value, params.minAmt0Out, perp.tradingFee, params.timeout);
+            size = c.router.swapExactIn(key, false, value, params.minAmt0Out, perp.tradingFee, params.timeout);
         } else {
             // if short, swap perps in for usd out; borrowing then selling perps
-            size = c.router.swapExactOut(perp.key, true, value, params.maxAmt0In, perp.tradingFee, params.timeout);
+            size = c.router.swapExactOut(key, true, value, params.maxAmt0In, perp.tradingFee, params.timeout);
         }
 
         takerPosId = perp.nextTakerPosId;
@@ -105,7 +105,8 @@ library TakerActions {
         IPerpManager.ClosePositionParams calldata params,
         bool revertChanges
     ) external {
-        PoolId perpId = perp.key.toId();
+        PoolKey memory key = perp.key;
+        PoolId perpId = key.toId();
 
         IPerpManager.TakerPos memory takerPos = perp.takerPositions[params.posId];
 
@@ -118,13 +119,13 @@ library TakerActions {
         if (takerPos.isLong) {
             // sell perps for usd (swap in perps, get out usd)
             uint128 amountIn = takerPos.size;
-            notional = c.router.swapExactIn(perp.key, true, amountIn, params.minAmt1Out, 0, params.timeout);
+            notional = c.router.swapExactIn(key, true, amountIn, params.minAmt1Out, 0, params.timeout);
             // usd received minus entry cost
             pnl = int128(notional) - int128(takerPos.entryValue);
         } else {
             // buy back perps for usd (swap in usd, get out perps)
             uint128 amountOut = takerPos.size;
-            notional = c.router.swapExactOut(perp.key, false, amountOut, params.maxAmt1In, 0, params.timeout);
+            notional = c.router.swapExactOut(key, false, amountOut, params.maxAmt1In, 0, params.timeout);
             // entry loan value minus usd used to buy back and pay debt
             pnl = int128(takerPos.entryValue) - int128(notional);
         }

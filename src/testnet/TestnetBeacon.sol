@@ -2,7 +2,7 @@
 pragma solidity ^0.8.26;
 
 import {ITWAPBeacon} from "../interfaces/ITWAPBeacon.sol";
-import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {UintTWAP} from "../libraries/UintTWAP.sol";
 import {MAX_CARDINALITY} from "../utils/Constants.sol";
 
@@ -16,7 +16,9 @@ contract TestnetBeacon is ITWAPBeacon, Ownable {
 
     event DataUpdated(uint256 data);
 
-    constructor(address owner, uint256 initialData, uint32 initialCardinalityNext) Ownable(owner) {
+    constructor(address owner, uint256 initialData, uint32 initialCardinalityNext) Ownable() {
+        _initializeOwner(owner);
+
         (twapState.cardinality, twapState.cardinalityNext) = twapState.observations.initialize(uint32(block.timestamp));
 
         twapState.cardinalityNext = twapState.observations.grow(twapState.cardinalityNext, initialCardinalityNext);

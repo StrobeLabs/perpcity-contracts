@@ -5,7 +5,6 @@ import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {FixedPoint96} from "./FixedPoint96.sol";
 import {Tick} from "./Tick.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {AccountingToken} from "../AccountingToken.sol";
 import {UniswapV4Utility} from "./UniswapV4Utility.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
@@ -16,15 +15,15 @@ import {TickTWAP} from "./TickTWAP.sol";
 import {MAX_CARDINALITY} from "../utils/Constants.sol";
 import {IPerpManager} from "../interfaces/IPerpManager.sol";
 import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
-import {SafeCast} from "@uniswap/v4-core/src/libraries/SafeCast.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {MoreSignedMath} from "./MoreSignedMath.sol";
 import {ITWAPBeacon} from "../interfaces/ITWAPBeacon.sol";
-import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 
 library PerpLogic {
     using TickTWAP for TickTWAP.Observation[MAX_CARDINALITY];
-    using Math for uint256;
-    using SafeCast for *;
+    using FixedPointMathLib for uint256;
+    using SafeCastLib for *;
 
     function createPerp(
         mapping(PoolId => IPerpManager.Perp) storage perps,
@@ -118,8 +117,8 @@ library PerpLogic {
         IPerpManager.ExternalContracts calldata c
     ) internal returns (PoolKey memory poolKey) {
         // create two accounting tokens for the perp
-        IERC20 currency0 = new AccountingToken(type(uint128).max);
-        IERC20 currency1 = new AccountingToken(type(uint128).max);
+        address currency0 = address(new AccountingToken(type(uint128).max));
+        address currency1 = address(new AccountingToken(type(uint128).max));
 
         // approve the router and position manager to transfer accounting tokens from this address
         UniswapV4Utility.approveRouterAndPositionManager(c, currency0, currency1);
@@ -130,8 +129,8 @@ library PerpLogic {
 
         // create the pool key with a zero fee since we use custom fee logic
         poolKey = PoolKey({
-            currency0: Currency.wrap(address(currency0)),
-            currency1: Currency.wrap(address(currency1)),
+            currency0: Currency.wrap(currency0),
+            currency1: Currency.wrap(currency1),
             fee: 0,
             tickSpacing: tickSpacing,
             hooks: IHooks(address(this))

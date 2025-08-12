@@ -3,24 +3,25 @@ pragma solidity ^0.8.26;
 
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
-import {IPositionManager} from "v4-periphery/src/interfaces/IPositionManager.sol";
+import {IPositionManager} from "@uniswap/v4-periphery/src/interfaces/IPositionManager.sol";
 import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
 import {Commands} from "@uniswap/universal-router/contracts/libraries/Commands.sol";
 import {IV4Router} from "@uniswap/v4-periphery/src/interfaces/IV4Router.sol";
 import {Actions} from "@uniswap/v4-periphery/src/libraries/Actions.sol";
 import {IPermit2} from "@uniswap/permit2/src/interfaces/IPermit2.sol";
-import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {IPerpManager} from "../interfaces/IPerpManager.sol";
 import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 
 library UniswapV4Utility {
     using StateLibrary for IPoolManager;
-    using SafeCast for uint256;
+    using SafeCastLib for uint256;
+    using SafeTransferLib for address;
 
     error InsufficientOutputAmount(uint256 amountOut, uint256 minAmountOut);
     error ExcessiveInputAmount(uint256 amountIn, uint256 maxAmountIn);
@@ -28,18 +29,18 @@ library UniswapV4Utility {
     function approveTokenWithPermit2(
         IPermit2 permit2,
         address approvedAddress,
-        IERC20 token,
+        address token,
         uint160 amount,
         uint48 expiration
     ) internal {
-        token.approve(address(permit2), type(uint256).max);
+        token.safeApprove(address(permit2), type(uint256).max);
         permit2.approve(address(token), approvedAddress, amount, expiration);
     }
 
     function approveRouterAndPositionManager(
         IPerpManager.ExternalContracts calldata c,
-        IERC20 currency0,
-        IERC20 currency1
+        address currency0,
+        address currency1
     ) internal {
         IPermit2 permit2 = c.permit2;
         address router = address(c.router);

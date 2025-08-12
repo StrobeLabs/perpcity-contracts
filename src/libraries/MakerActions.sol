@@ -5,7 +5,7 @@ import {PerpLogic} from "./PerpLogic.sol";
 import {IPerpManager} from "../interfaces/IPerpManager.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {FixedPoint96} from "./FixedPoint96.sol";
 import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
@@ -13,9 +13,8 @@ import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {TokenMath} from "./TokenMath.sol";
 import {UniswapV4Utility} from "./UniswapV4Utility.sol";
 import {IPositionManager} from "@uniswap/v4-periphery/src/interfaces/IPositionManager.sol";
-import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
-import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Funding} from "./Funding.sol";
 import {LivePositionDetailsReverter} from "./LivePositionDetailsReverter.sol";
@@ -24,14 +23,14 @@ import {Tick} from "./Tick.sol";
 
 library MakerActions {
     using StateLibrary for IPoolManager;
-    using Math for uint256;
+    using FixedPointMathLib for uint256;
     using TokenMath for uint256;
     using TokenMath for uint128;
     using UniswapV4Utility for IPositionManager;
     using UniswapV4Utility for IUniversalRouter;
     using UniswapV4Utility for IPoolManager;
-    using SafeCast for *;
-    using SafeERC20 for IERC20;
+    using SafeCastLib for *;
+    using SafeTransferLib for address;
     using Tick for mapping(int24 => Tick.GrowthInfo);
     using LiquidityAmounts for uint160;
 
@@ -43,7 +42,9 @@ library MakerActions {
         if (params.margin == 0) revert IPerpManager.InvalidMargin(params.margin);
         if (params.liquidity == 0) revert IPerpManager.InvalidLiquidity(params.liquidity);
 
-        PoolId perpId = perp.key.toId();
+        PoolKey memory key = perp.key;
+        PoolId perpId = key.toId();
+        
 
         // scale margin to 18 decimals, and add to total margin
         uint256 scaledMargin = params.margin.scale6To18();
@@ -61,7 +62,7 @@ library MakerActions {
         uint128 perpsBorrowed;
         uint128 usdBorrowed;
         (makerPosId, perpsBorrowed, usdBorrowed) = c.posm.mintLiqPos(
-            perp.key,
+            key,
             params.tickLower,
             params.tickUpper,
             params.liquidity,
@@ -116,7 +117,8 @@ library MakerActions {
         IPerpManager.ClosePositionParams calldata params,
         bool revertChanges
     ) external {
-        PoolId perpId = perp.key.toId();
+        PoolKey memory key = perp.key;
+        PoolId perpId = key.toId();
         IPerpManager.MakerPos memory makerPos = perp.makerPositions[params.posId];
 
         if (!revertChanges) checkLockup(makerPos.entryTimestamp, perp.makerLockupPeriod);
@@ -124,18 +126,18 @@ library MakerActions {
         uint256 scaledMargin = makerPos.margin.scale6To18();
         perp.totalMargin -= scaledMargin.toUint128();
 
-        (uint128 perpsReceived, uint128 usdReceived) = c.posm.burnLiqPos(perp.key, params.posId, params.timeout);
+        (uint128 perpsReceived, uint128 usdReceived) = c.posm.burnLiqPos(key, params.posId, params.timeout);
 
         int128 pnl = int128(usdReceived) - int128(makerPos.usdBorrowed);
         int128 excessPerps = int128(perpsReceived) - int128(makerPos.perpsBorrowed);
-        uint128 absExcessPerps = uint128(excessPerps < 0 ? -excessPerps : excessPerps);
+        uint128 absExcessPerps = FixedPointMathLib.abs(excessPerps).toUint128();
 
         if (excessPerps < 0) {
             // must buy perps to pay back debt
-            pnl -= int128(c.router.swapExactOut(perp.key, false, absExcessPerps, params.maxAmt1In, 0, params.timeout));
+            pnl -= int128(c.router.swapExactOut(key, false, absExcessPerps, params.maxAmt1In, 0, params.timeout));
         } else if (excessPerps > 0) {
             // must sell excess perp contracts
-            pnl += int128(c.router.swapExactIn(perp.key, true, absExcessPerps, params.minAmt1Out, 0, params.timeout));
+            pnl += int128(c.router.swapExactIn(key, true, absExcessPerps, params.minAmt1Out, 0, params.timeout));
         }
 
         (uint160 sqrtPriceX96, int24 currentTick) = c.poolManager.getSqrtPriceX96AndTick(perpId);

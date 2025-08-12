@@ -2,7 +2,7 @@
 pragma solidity ^0.8.26;
 
 import {IBeacon} from "./interfaces/IBeacon.sol";
-import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Ownable} from "@solady/src/auth/Ownable.sol";
 
 contract BeaconRegistry is Ownable {
     mapping(address => bool) public beacons;
@@ -12,7 +12,9 @@ contract BeaconRegistry is Ownable {
 
     error InvalidBeacon(address beacon);
 
-    constructor(address owner) Ownable(owner) {}
+    constructor(address owner) Ownable() {
+        _initializeOwner(owner);
+    }
 
     function registerBeacon(address beacon) external {
         if (beacon == address(0)) revert InvalidBeacon(beacon);

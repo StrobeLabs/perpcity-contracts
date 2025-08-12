@@ -14,8 +14,7 @@ import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {IMsgSender} from "@uniswap/v4-periphery/src/interfaces/IMsgSender.sol";
 import {PerpLogic} from "./libraries/PerpLogic.sol";
 import {LivePositionDetailsReverter} from "./libraries/LivePositionDetailsReverter.sol";
-import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {MakerActions} from "./libraries/MakerActions.sol";
 import {TakerActions} from "./libraries/TakerActions.sol";
 import {Hook} from "./libraries/Hook.sol";
@@ -28,7 +27,7 @@ contract PerpManager is IPerpManager, BaseHook {
     using TakerActions for IPerpManager.Perp;
     using Hook for IPerpManager.Perp;
     using StateLibrary for IPoolManager;
-    using SafeERC20 for IERC20;
+    using SafeTransferLib for address;
     using LivePositionDetailsReverter for bytes;
 
     IPerpManager.ExternalContracts public c;

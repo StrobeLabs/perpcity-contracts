@@ -6,7 +6,6 @@ import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
 import {IPositionManager} from "@uniswap/v4-periphery/src/interfaces/IPositionManager.sol";
 import {IPermit2} from "@uniswap/permit2/src/interfaces/IPermit2.sol";
-import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {TickTWAP} from "../libraries/TickTWAP.sol";
 import {Tick} from "../libraries/Tick.sol";
@@ -48,7 +47,7 @@ interface IPerpManager {
         IUniversalRouter router;
         IPositionManager posm;
         IPermit2 permit2;
-        IERC20 usdc;
+        address usdc;
         address creationFeeRecipient;
     }
 

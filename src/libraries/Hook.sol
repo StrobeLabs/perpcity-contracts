@@ -11,8 +11,6 @@ import {
     BeforeSwapDelta, BeforeSwapDeltaLibrary, toBeforeSwapDelta
 } from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
 import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
-import {FullMath} from "@uniswap/v4-core/src/libraries/FullMath.sol";
-import {SafeCast} from "@uniswap/v4-core/src/libraries/SafeCast.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {BaseHook} from "@uniswap/v4-periphery/src/utils/BaseHook.sol";
 import {IMsgSender} from "@uniswap/v4-periphery/src/interfaces/IMsgSender.sol";
@@ -22,14 +20,15 @@ import {UniswapV4Utility} from "../libraries/UniswapV4Utility.sol";
 import {LivePositionDetailsReverter} from "../libraries/LivePositionDetailsReverter.sol";
 import {FixedPoint96} from "../libraries/FixedPoint96.sol";
 import {TokenMath} from "../libraries/TokenMath.sol";
-import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {TickTWAP} from "../libraries/TickTWAP.sol";
 import {MAX_CARDINALITY} from "../utils/Constants.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {MakerActions} from "../libraries/MakerActions.sol";
 import {IPerpManager} from "../interfaces/IPerpManager.sol";
 import {TakerActions} from "../libraries/TakerActions.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 
 library Hook {
     using PerpLogic for *;
@@ -38,9 +37,10 @@ library Hook {
     using StateLibrary for IPoolManager;
     using LivePositionDetailsReverter for *;
     using TokenMath for uint256;
-    using SafeERC20 for IERC20;
+    using SafeTransferLib for address;
+    using SafeCastLib for *;
     using TickTWAP for TickTWAP.Observation[MAX_CARDINALITY];
-    using FullMath for uint256;
+    using FixedPointMathLib for uint256;
     using MakerActions for IPerpManager.Perp;
     using TakerActions for IPerpManager.Perp;
 
@@ -159,19 +159,19 @@ library Hook {
 
         uint256 absAmountSpecified =
             params.amountSpecified < 0 ? uint256(-params.amountSpecified) : uint256(params.amountSpecified);
-        uint256 feeAmount = FullMath.mulDiv(absAmountSpecified, fee, LPFeeLibrary.MAX_LP_FEE);
+        uint256 feeAmount = absAmountSpecified.mulDiv(fee, LPFeeLibrary.MAX_LP_FEE);
 
-        uint256 creatorFeeAmount = FullMath.mulDiv(feeAmount, perp.tradingFeeCreatorSplitX96, FixedPoint96.UINT_Q96);
+        uint256 creatorFeeAmount = feeAmount.mulDiv(perp.tradingFeeCreatorSplitX96, FixedPoint96.UINT_Q96);
         c.poolManager.mint(address(this), key.currency1.toId(), creatorFeeAmount);
         c.usdc.safeTransferFrom(perp.vault, perp.creator, creatorFeeAmount.scale18To6());
 
-        uint256 insuranceFeeAmount = FullMath.mulDiv(feeAmount, perp.tradingFeeInsuranceSplitX96, FixedPoint96.UINT_Q96);
+        uint256 insuranceFeeAmount = feeAmount.mulDiv(perp.tradingFeeInsuranceSplitX96, FixedPoint96.UINT_Q96);
         c.poolManager.mint(address(this), key.currency1.toId(), insuranceFeeAmount);
 
         uint256 lpFeeAmount = feeAmount - creatorFeeAmount - insuranceFeeAmount;
         c.poolManager.donate(key, 0, lpFeeAmount, bytes(""));
 
-        return (BaseHook.beforeSwap.selector, toBeforeSwapDelta(SafeCast.toInt128(feeAmount), 0), 0);
+        return (BaseHook.beforeSwap.selector, toBeforeSwapDelta(feeAmount.toInt128(), 0), 0);
     }
 
     function afterSwap(IPerpManager.Perp storage perp, IPerpManager.ExternalContracts storage c, PoolKey calldata key)

@@ -6,11 +6,11 @@ import {MoreSignedMath} from "./MoreSignedMath.sol";
 import {FixedPoint96} from "./FixedPoint96.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
-import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 
 library Funding {
     using MoreSignedMath for int256;
-    using SafeCast for *;
+    using SafeCastLib for *;
 
     //
     // STRUCT
