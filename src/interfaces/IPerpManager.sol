@@ -5,7 +5,6 @@ import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
 import {IPositionManager} from "@uniswap/v4-periphery/src/interfaces/IPositionManager.sol";
-import {IPermit2} from "@uniswap/permit2/src/interfaces/IPermit2.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {TickTWAP} from "../libraries/TickTWAP.sol";
 import {Tick} from "../libraries/Tick.sol";
@@ -46,7 +45,6 @@ interface IPerpManager {
         IPoolManager poolManager;
         IUniversalRouter router;
         IPositionManager posm;
-        IPermit2 permit2;
         address usdc;
         address creationFeeRecipient;
     }

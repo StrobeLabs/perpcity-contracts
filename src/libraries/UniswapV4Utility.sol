@@ -8,7 +8,6 @@ import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/I
 import {Commands} from "@uniswap/universal-router/contracts/libraries/Commands.sol";
 import {IV4Router} from "@uniswap/v4-periphery/src/interfaces/IV4Router.sol";
 import {Actions} from "@uniswap/v4-periphery/src/libraries/Actions.sol";
-import {IPermit2} from "@uniswap/permit2/src/interfaces/IPermit2.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
@@ -26,30 +25,18 @@ library UniswapV4Utility {
     error InsufficientOutputAmount(uint256 amountOut, uint256 minAmountOut);
     error ExcessiveInputAmount(uint256 amountIn, uint256 maxAmountIn);
 
-    function approveTokenWithPermit2(
-        IPermit2 permit2,
-        address approvedAddress,
-        address token,
-        uint160 amount,
-        uint48 expiration
-    ) internal {
-        token.safeApprove(address(permit2), type(uint256).max);
-        permit2.approve(address(token), approvedAddress, amount, expiration);
-    }
-
     function approveRouterAndPositionManager(
         IPerpManager.ExternalContracts calldata c,
         address currency0,
         address currency1
     ) internal {
-        IPermit2 permit2 = c.permit2;
         address router = address(c.router);
         address positionManager = address(c.posm);
 
-        approveTokenWithPermit2(permit2, router, currency0, type(uint160).max, type(uint48).max);
-        approveTokenWithPermit2(permit2, router, currency1, type(uint160).max, type(uint48).max);
-        approveTokenWithPermit2(permit2, positionManager, currency0, type(uint160).max, type(uint48).max);
-        approveTokenWithPermit2(permit2, positionManager, currency1, type(uint160).max, type(uint48).max);
+        currency0.permit2Approve(router, type(uint160).max, type(uint48).max);
+        currency1.permit2Approve(router, type(uint160).max, type(uint48).max);
+        currency0.permit2Approve(positionManager, type(uint160).max, type(uint48).max);
+        currency1.permit2Approve(positionManager, type(uint160).max, type(uint48).max);
     }
 
     function mintLiqPos(
