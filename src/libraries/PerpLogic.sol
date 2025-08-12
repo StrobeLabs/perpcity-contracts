@@ -204,21 +204,4 @@ library PerpLogic {
     function toPriceX96(uint256 sqrtPriceX96) internal pure returns (uint256) {
         return sqrtPriceX96.mulDiv(sqrtPriceX96, FixedPoint96.UINT_Q96);
     }
-
-    // function marketHealthX96(
-    //     IPerpManager.Perp storage perp,
-    //     ExternalContracts.Contracts memory contracts
-    // )
-    //     internal
-    //     view
-    //     returns (uint256)
-    // {
-    //     uint256 badDebtScaled = perp.badDebt.scale18To6();
-    //     uint256 vaultBalance = contracts.usdc.balanceOf(perp.vault);
-    //     if (badDebtScaled >= vaultBalance) {
-    //         return 0; // Market is completely insolvent
-    //     }
-
-    //     return Math.mulDiv(vaultBalance - badDebtScaled, FixedPoint96.UINT_Q96, perp.totalMargin);
-    // }
 }

@@ -98,7 +98,8 @@ library TakerActions {
         IPerpManager.Perp storage perp,
         IPerpManager.ExternalContracts calldata c,
         IPerpManager.ClosePositionParams calldata params,
-        bool revertChanges
+        bool revertChanges, // true if used as a view function, otherwise false
+        bool doNotPayout // forces close and does not payout holder, only true in market death
     )
         external
     {
@@ -131,8 +132,9 @@ library TakerActions {
         int256 funding = twPremiumGrowthX96.mulDivSigned(takerPos.size.toInt256(), FixedPoint96.UINT_Q96);
         if (!takerPos.isLong) funding = -funding;
 
-        bool wasLiquidation =
-            perp.closePosition(c.usdc, takerPos.holder, scaledMargin, pnl, funding, notional, revertChanges);
+        bool wasLiquidation = perp.closePosition(
+            c.usdc, takerPos.holder, scaledMargin, pnl, funding, notional, revertChanges, doNotPayout
+        );
 
         (uint160 sqrtPriceX96,,,) = c.poolManager.getSlot0(perpId);
         emit IPerpManager.TakerPositionClosed(perpId, params.posId, wasLiquidation, takerPos, sqrtPriceX96);

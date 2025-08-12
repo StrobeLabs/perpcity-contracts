@@ -149,4 +149,5 @@ interface IPerpManager {
     error MakerPositionLocked(uint256 currentTimestamp, uint256 lockupPeriodEnd);
     error InvalidPeriphery(address periphery, address expectedRouter, address expectedPositionManager);
     error PriceImpactTooHigh(uint256 priceX96, uint256 minPriceX96, uint256 maxPriceX96);
+    error MarketNotKillable(uint256 marketHealthX96, uint256 marketDeathThresholdX96);
 }

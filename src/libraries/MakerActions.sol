@@ -113,7 +113,8 @@ library MakerActions {
         IPerpManager.Perp storage perp,
         IPerpManager.ExternalContracts calldata c,
         IPerpManager.ClosePositionParams calldata params,
-        bool revertChanges
+        bool revertChanges, // true if used as a view function, otherwise false
+        bool doNotPayout // forces close and does not payout holder, only true in market death
     )
         external
     {
@@ -147,8 +148,9 @@ library MakerActions {
 
         uint256 notional = liquidityNotional(makerPos.liquidity, sqrtPriceX96, makerPos.tickLower, makerPos.tickUpper);
 
-        bool wasLiquidation =
-            perp.closePosition(c.usdc, makerPos.holder, scaledMargin, pnl, funding, notional, revertChanges);
+        bool wasLiquidation = perp.closePosition(
+            c.usdc, makerPos.holder, scaledMargin, pnl, funding, notional, revertChanges, doNotPayout
+        );
 
         emit IPerpManager.MakerPositionClosed(perpId, params.posId, wasLiquidation, makerPos, sqrtPriceX96);
         delete perp.makerPositions[params.posId];

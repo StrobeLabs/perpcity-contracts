@@ -64,7 +64,8 @@ library SharedPositionLogic {
         int128 pnl,
         int256 funding,
         uint256 notional,
-        bool revertChanges
+        bool revertChanges,
+        bool doNotPayout
     )
         internal
         returns (bool wasLiquidation)
@@ -78,13 +79,16 @@ library SharedPositionLogic {
         // If margin after fee is below liquidation threshold, handle liquidation payout
         if (wasLiquidation) {
             // Liquidation payout: send remaining margin to position holder, liquidation fee to liquidator
-            usdc.safeTransferFrom(perp.vault, holder, effectiveMargin.scale18To6());
+            if (!doNotPayout) usdc.safeTransferFrom(perp.vault, holder, effectiveMargin.scale18To6());
             usdc.safeTransferFrom(perp.vault, msg.sender, liquidationFeeAmt.scale18To6());
         } else if (holder == msg.sender) {
-            // If not liquidated and caller is the owner, return full margin
-            usdc.safeTransferFrom(perp.vault, holder, effectiveMargin.scale18To6());
+            // If not liquidated and caller is the owner, return effective margin
+            if (!doNotPayout) usdc.safeTransferFrom(perp.vault, holder, effectiveMargin.scale18To6());
         } else if (revertChanges) {
             LivePositionDetailsReverter.revertLivePositionDetails(pnl, funding, effectiveMargin, wasLiquidation);
+        } else if (doNotPayout) {
+            // if not liquidation and caller not holder but force closing, return
+            return wasLiquidation;
         } else {
             // Otherwise, caller is not position holder and position is not liquidatable
             revert IPerpManager.InvalidClose(msg.sender, holder, false);
@@ -94,16 +98,15 @@ library SharedPositionLogic {
     // expects values scaled to 18 decimals
     function isLiquidatable(
         IPerpManager.Perp storage perp,
-        uint256 entryMargin,
+        uint256 scaledEntryMargin,
         int128 pnl,
         int256 funding,
         uint256 notional
     )
         internal
-        view
         returns (bool liquidatable, uint256 effectiveMargin, uint256 liquidationFeeAmt)
     {
-        int256 netMargin = entryMargin.toInt256() + pnl - funding;
+        int256 netMargin = scaledEntryMargin.toInt256() + pnl - funding;
 
         liquidationFeeAmt = notional.mulDiv(perp.liquidationFeeX96, FixedPoint96.UINT_Q96);
 
@@ -111,6 +114,7 @@ library SharedPositionLogic {
             liquidatable = true;
             effectiveMargin = 0;
             liquidationFeeAmt = 0;
+            perp.badDebt += uint128(uint256(-netMargin).scale18To6());
         } else if (uint256(netMargin) <= liquidationFeeAmt) {
             liquidatable = true;
             effectiveMargin = 0;

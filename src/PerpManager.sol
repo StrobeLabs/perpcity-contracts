@@ -67,7 +67,7 @@ contract PerpManager is IPerpManager, BaseHook {
     }
 
     function closeMakerPosition(PoolId perpId, ClosePositionParams calldata params) external {
-        perps[perpId].closeMakerPosition(c, params, false); // in MakerActions library
+        perps[perpId].closeMakerPosition(c, params, false, false); // in MakerActions library
     }
 
     function openTakerPosition(
@@ -85,7 +85,7 @@ contract PerpManager is IPerpManager, BaseHook {
     }
 
     function closeTakerPosition(PoolId perpId, ClosePositionParams calldata params) external {
-        perps[perpId].closeTakerPosition(c, params, false); // in TakerActions library
+        perps[perpId].closeTakerPosition(c, params, false, false); // in TakerActions library
     }
 
     // function marketDeath(PoolId perpId) external {
@@ -135,7 +135,7 @@ contract PerpManager is IPerpManager, BaseHook {
         });
 
         // pass revert == true into close so we can parse live position details from the reason
-        try perps[perpId].closeMakerPosition(c, params, true) {}
+        try perps[perpId].closeMakerPosition(c, params, true, false) {}
         catch (bytes memory reason) {
             (pnl, fundingPayment, effectiveMargin, isLiquidatable) = reason.parseLivePositionDetails();
         }
@@ -159,7 +159,7 @@ contract PerpManager is IPerpManager, BaseHook {
         });
 
         // pass revert == true into close so we can parse live position details from the reason
-        try perps[perpId].closeTakerPosition(c, params, true) {}
+        try perps[perpId].closeTakerPosition(c, params, true, false) {}
         catch (bytes memory reason) {
             (pnl, fundingPayment, effectiveMargin, isLiquidatable) = reason.parseLivePositionDetails();
         }
