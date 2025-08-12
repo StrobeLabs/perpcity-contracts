@@ -380,6 +380,7 @@ contract PerpTest is Test, Fixtures {
         console2.log();
 
         vm.stopPrank();
+        // WILL REVERT BECAUSE THERE IS NO LIQUIDITY TO SWAP AGAINST WHILE SETTLING EXCESS
         // vm.startPrank(maker1);
 
         // (int256 maker1Pnl, int256 maker1Funding, int256 maker1EffectiveMargin, bool maker1IsLiquidatable) =

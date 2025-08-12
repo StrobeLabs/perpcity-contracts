@@ -75,16 +75,16 @@ library SharedPositionLogic {
         (wasLiquidation, effectiveMargin, liquidationFeeAmt) =
             isLiquidatable(perp, scaledMargin, pnl, funding, notional);
 
-        // If margin after fee is below liquidation threshold, handle liquidation payout
-        if (wasLiquidation) {
+        if (revertChanges) {
+            LivePositionDetailsReverter.revertLivePositionDetails(pnl, funding, effectiveMargin, wasLiquidation);
+        } else if (wasLiquidation) {
+            // If margin after fee is below liquidation threshold, handle liquidation payout
             // Liquidation payout: send remaining margin to position holder, liquidation fee to liquidator
             if (!doNotPayout) usdc.safeTransferFrom(perp.vault, holder, effectiveMargin.scale18To6());
             usdc.safeTransferFrom(perp.vault, msg.sender, liquidationFeeAmt.scale18To6());
         } else if (holder == msg.sender) {
             // If not liquidated and caller is the owner, return effective margin
             if (!doNotPayout) usdc.safeTransferFrom(perp.vault, holder, effectiveMargin.scale18To6());
-        } else if (revertChanges) {
-            LivePositionDetailsReverter.revertLivePositionDetails(pnl, funding, effectiveMargin, wasLiquidation);
         } else if (doNotPayout) {
             // if not liquidation and caller not holder but force closing, return
             return wasLiquidation;

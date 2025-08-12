@@ -5,6 +5,8 @@ import {IPerpManager} from "./interfaces/IPerpManager.sol";
 import {Hook} from "./libraries/Hook.sol";
 import {LivePositionDetailsReverter} from "./libraries/LivePositionDetailsReverter.sol";
 import {MakerActions} from "./libraries/MakerActions.sol";
+
+import {MarketDeath} from "./libraries/MarketDeath.sol";
 import {PerpLogic} from "./libraries/PerpLogic.sol";
 import {TakerActions} from "./libraries/TakerActions.sol";
 import {UniswapV4Utility} from "./libraries/UniswapV4Utility.sol";
@@ -18,7 +20,6 @@ import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {BaseHook} from "@uniswap/v4-periphery/src/utils/BaseHook.sol";
-import {MarketDeath} from "./libraries/MarketDeath.sol";
 
 // manages state for all perps and contains hooks for uniswap pools
 contract PerpManager is IPerpManager, BaseHook {
