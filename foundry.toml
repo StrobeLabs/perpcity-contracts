@@ -34,6 +34,8 @@ remappings = [
 
 [fmt]
   sort_imports = true
+  single_line_statement_blocks = "single"
+  multiline_func_header = "all"
 
 [etherscan]
   base = { key = "${API_KEY_BASESCAN}" }

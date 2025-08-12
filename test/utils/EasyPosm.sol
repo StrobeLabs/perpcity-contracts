@@ -38,7 +38,10 @@ library EasyPosm {
         address recipient,
         uint256 deadline,
         bytes memory hookData
-    ) internal returns (uint256 tokenId, BalanceDelta delta) {
+    )
+        internal
+        returns (uint256 tokenId, BalanceDelta delta)
+    {
         (Currency currency0, Currency currency1) = (poolKey.currency0, poolKey.currency1);
 
         MintData memory mintData = MintData({
@@ -72,7 +75,10 @@ library EasyPosm {
         uint256 amount1Max,
         uint256 deadline,
         bytes memory hookData
-    ) internal returns (BalanceDelta delta) {
+    )
+        internal
+        returns (BalanceDelta delta)
+    {
         (Currency currency0, Currency currency1) = getCurrencies(posm, tokenId);
 
         bytes[] memory params = new bytes[](3);
@@ -109,7 +115,10 @@ library EasyPosm {
         address recipient,
         uint256 deadline,
         bytes memory hookData
-    ) internal returns (BalanceDelta delta) {
+    )
+        internal
+        returns (BalanceDelta delta)
+    {
         (Currency currency0, Currency currency1) = getCurrencies(posm, tokenId);
 
         bytes[] memory params = new bytes[](2);
@@ -137,7 +146,10 @@ library EasyPosm {
         address recipient,
         uint256 deadline,
         bytes memory hookData
-    ) internal returns (BalanceDelta delta) {
+    )
+        internal
+        returns (BalanceDelta delta)
+    {
         (Currency currency0, Currency currency1) = getCurrencies(posm, tokenId);
 
         bytes[] memory params = new bytes[](2);
@@ -166,7 +178,10 @@ library EasyPosm {
         address recipient,
         uint256 deadline,
         bytes memory hookData
-    ) internal returns (BalanceDelta delta) {
+    )
+        internal
+        returns (BalanceDelta delta)
+    {
         (Currency currency0, Currency currency1) = getCurrencies(posm, tokenId);
 
         bytes[] memory params = new bytes[](2);
@@ -186,7 +201,10 @@ library EasyPosm {
         );
     }
 
-    function getCurrencies(IPositionManager posm, uint256 tokenId)
+    function getCurrencies(
+        IPositionManager posm,
+        uint256 tokenId
+    )
         internal
         view
         returns (Currency currency0, Currency currency1)

@@ -7,6 +7,7 @@ import {LivePositionDetailsReverter} from "./libraries/LivePositionDetailsRevert
 import {MakerActions} from "./libraries/MakerActions.sol";
 import {PerpLogic} from "./libraries/PerpLogic.sol";
 import {TakerActions} from "./libraries/TakerActions.sol";
+import {UniswapV4Utility} from "./libraries/UniswapV4Utility.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {Hooks} from "@uniswap/v4-core/src/libraries/Hooks.sol";
@@ -29,6 +30,7 @@ contract PerpManager is IPerpManager, BaseHook {
     using StateLibrary for IPoolManager;
     using SafeTransferLib for address;
     using LivePositionDetailsReverter for bytes;
+    using UniswapV4Utility for IPoolManager;
 
     IPerpManager.ExternalContracts public c;
     uint256 public immutable CREATION_FEE_AMT;
@@ -50,7 +52,10 @@ contract PerpManager is IPerpManager, BaseHook {
         c.usdc.safeTransferFrom(msg.sender, c.creationFeeRecipient, CREATION_FEE_AMT);
     }
 
-    function openMakerPosition(PoolId perpId, OpenMakerPositionParams calldata params)
+    function openMakerPosition(
+        PoolId perpId,
+        OpenMakerPositionParams calldata params
+    )
         external
         returns (uint256 makerPosId)
     {
@@ -65,7 +70,10 @@ contract PerpManager is IPerpManager, BaseHook {
         perps[perpId].closeMakerPosition(c, params, false); // in MakerActions library
     }
 
-    function openTakerPosition(PoolId perpId, OpenTakerPositionParams calldata params)
+    function openTakerPosition(
+        PoolId perpId,
+        OpenTakerPositionParams calldata params
+    )
         external
         returns (uint256 takerPosId)
     {
@@ -97,7 +105,7 @@ contract PerpManager is IPerpManager, BaseHook {
     // // ----
 
     function getTWAP(PoolId perpId, uint32 twapSecondsAgo) external view returns (uint256) {
-        (, int24 currentTick,,) = c.poolManager.getSlot0(perpId);
+        (, int24 currentTick) = c.poolManager.getSqrtPriceX96AndTick(perpId);
         return perps[perpId].getTWAP(twapSecondsAgo, currentTick);
     }
 
@@ -110,13 +118,17 @@ contract PerpManager is IPerpManager, BaseHook {
     }
 
     // isn't view since it calls a non-view function that reverts with live position details
-    function liveMakerDetails(PoolId perpId, uint128 makerPosId)
+    function liveMakerDetails(
+        PoolId perpId,
+        uint128 makerPosId
+    )
         external
         returns (int256 pnl, int256 fundingPayment, int256 effectiveMargin, bool isLiquidatable)
     {
         // params are minimized / maximized where possible to ensure no reverts
         ClosePositionParams memory params = ClosePositionParams({
             posId: makerPosId,
+            minAmt0Out: 0,
             minAmt1Out: 0,
             maxAmt1In: type(uint128).max,
             timeout: type(uint32).max
@@ -130,13 +142,16 @@ contract PerpManager is IPerpManager, BaseHook {
     }
 
     // isn't view since it calls a non-view function that reverts with live position details
-    function liveTakerDetails(PoolId perpId, uint128 takerPosId)
+    function liveTakerDetails(
+        PoolId perpId,
+        uint128 takerPosId
+    )
         external
         returns (int256 pnl, int256 fundingPayment, int256 effectiveMargin, bool isLiquidatable)
     {
         // params are minimized / maximized where possible to ensure no reverts
         ClosePositionParams memory params =
-            ClosePositionParams({posId: takerPosId, minAmt1Out: 0, maxAmt1In: type(uint128).max, timeout: 60});
+            ClosePositionParams({posId: takerPosId, minAmt0Out: 0, minAmt1Out: 0, maxAmt1In: type(uint128).max, timeout: 60});
 
         // pass revert == true into close so we can parse live position details from the reason
         try perps[perpId].closeTakerPosition(c, params, true) {}
@@ -177,7 +192,11 @@ contract PerpManager is IPerpManager, BaseHook {
         PoolKey calldata key,
         ModifyLiquidityParams calldata params,
         bytes calldata // hookData
-    ) internal override returns (bytes4) {
+    )
+        internal
+        override
+        returns (bytes4)
+    {
         return perps[key.toId()].beforeAddLiquidity(c, sender, key, params);
     }
 
@@ -188,7 +207,11 @@ contract PerpManager is IPerpManager, BaseHook {
         BalanceDelta, // delta
         BalanceDelta, // feesAccrued
         bytes calldata // hookData
-    ) internal override returns (bytes4, BalanceDelta) {
+    )
+        internal
+        override
+        returns (bytes4, BalanceDelta)
+    {
         return perps[key.toId()].afterAddLiquidity(c, key);
     }
 
@@ -197,7 +220,11 @@ contract PerpManager is IPerpManager, BaseHook {
         PoolKey calldata key,
         ModifyLiquidityParams calldata, // params
         bytes calldata // hookData
-    ) internal override returns (bytes4) {
+    )
+        internal
+        override
+        returns (bytes4)
+    {
         return perps[key.toId()].beforeRemoveLiquidity(c, key);
     }
 
@@ -208,12 +235,21 @@ contract PerpManager is IPerpManager, BaseHook {
         BalanceDelta, // delta
         BalanceDelta, // feesAccrued
         bytes calldata // hookData
-    ) internal override returns (bytes4, BalanceDelta) {
+    )
+        internal
+        override
+        returns (bytes4, BalanceDelta)
+    {
         return perps[key.toId()].afterRemoveLiquidity(c, key, params);
     }
 
     // only set non-zero fee if the swap is for opening a position
-    function _beforeSwap(address sender, PoolKey calldata key, SwapParams calldata params, bytes calldata hookData)
+    function _beforeSwap(
+        address sender,
+        PoolKey calldata key,
+        SwapParams calldata params,
+        bytes calldata hookData
+    )
         internal
         override
         returns (bytes4, BeforeSwapDelta, uint24)
@@ -227,7 +263,11 @@ contract PerpManager is IPerpManager, BaseHook {
         SwapParams calldata, // params
         BalanceDelta, // delta
         bytes calldata // hookData
-    ) internal override returns (bytes4, int128) {
+    )
+        internal
+        override
+        returns (bytes4, int128)
+    {
         return perps[key.toId()].afterSwap(c, key);
     }
 
@@ -237,7 +277,12 @@ contract PerpManager is IPerpManager, BaseHook {
         uint256, // amount0
         uint256, // amount1
         bytes calldata // hookData
-    ) internal view override returns (bytes4) {
+    )
+        internal
+        view
+        override
+        returns (bytes4)
+    {
         return Hook.beforeDonate(c, sender);
     }
 }

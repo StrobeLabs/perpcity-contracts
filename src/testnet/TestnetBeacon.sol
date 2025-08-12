@@ -5,9 +5,11 @@ import {ITWAPBeacon} from "../interfaces/ITWAPBeacon.sol";
 import {UintTWAP} from "../libraries/UintTWAP.sol";
 import {MAX_CARDINALITY} from "../utils/Constants.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 
 contract TestnetBeacon is ITWAPBeacon, Ownable {
     using UintTWAP for UintTWAP.Observation[MAX_CARDINALITY];
+    using SafeCastLib for *;
 
     uint256 private data;
     uint256 private timestamp;
@@ -19,12 +21,13 @@ contract TestnetBeacon is ITWAPBeacon, Ownable {
     constructor(address owner, uint256 initialData, uint32 initialCardinalityNext) Ownable() {
         _initializeOwner(owner);
 
-        (twapState.cardinality, twapState.cardinalityNext) = twapState.observations.initialize(uint32(block.timestamp));
+        (twapState.cardinality, twapState.cardinalityNext) =
+            twapState.observations.initialize(block.timestamp.toUint32());
 
         twapState.cardinalityNext = twapState.observations.grow(twapState.cardinalityNext, initialCardinalityNext);
 
         (twapState.index, twapState.cardinality) = twapState.observations.write(
-            twapState.index, uint32(block.timestamp), initialData, twapState.cardinality, twapState.cardinalityNext
+            twapState.index, block.timestamp.toUint32(), initialData, twapState.cardinality, twapState.cardinalityNext
         );
     }
 
@@ -37,7 +40,7 @@ contract TestnetBeacon is ITWAPBeacon, Ownable {
         timestamp = block.timestamp;
 
         (twapState.index, twapState.cardinality) = twapState.observations.write(
-            twapState.index, uint32(block.timestamp), data, twapState.cardinality, twapState.cardinalityNext
+            twapState.index, block.timestamp.toUint32(), data, twapState.cardinality, twapState.cardinalityNext
         );
 
         emit DataUpdated(data);
@@ -53,15 +56,13 @@ contract TestnetBeacon is ITWAPBeacon, Ownable {
     }
 
     function getTWAP(uint32 twapSecondsAgo) external view returns (uint256 twapPrice) {
-        if (twapSecondsAgo == 0) {
-            return data;
-        }
+        if (twapSecondsAgo == 0) return data;
 
         uint32[] memory secondsAgos = new uint32[](2);
         secondsAgos[0] = twapSecondsAgo;
         secondsAgos[1] = 0;
         uint256[] memory priceCumulatives = twapState.observations.observe(
-            uint32(block.timestamp), secondsAgos, data, twapState.index, twapState.cardinality
+            block.timestamp.toUint32(), secondsAgos, data, twapState.index, twapState.cardinality
         );
         return (priceCumulatives[1] - priceCumulatives[0]) / twapSecondsAgo;
     }

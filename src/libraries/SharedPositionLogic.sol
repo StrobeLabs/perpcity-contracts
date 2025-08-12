@@ -24,7 +24,10 @@ library SharedPositionLogic {
         int256 funding,
         uint256 notional,
         bool revertChanges
-    ) internal returns (bool wasLiquidation) {
+    )
+        internal
+        returns (bool wasLiquidation)
+    {
         uint256 effectiveMargin;
         uint256 liquidationFeeAmt;
 
@@ -54,7 +57,11 @@ library SharedPositionLogic {
         int128 pnl,
         int256 funding,
         uint256 notional
-    ) internal view returns (bool liquidatable, uint256 effectiveMargin, uint256 liquidationFeeAmt) {
+    )
+        internal
+        view
+        returns (bool liquidatable, uint256 effectiveMargin, uint256 liquidationFeeAmt)
+    {
         int256 netMargin = entryMargin.toInt256() + pnl - funding;
 
         liquidationFeeAmt = notional.mulDiv(perp.liquidationFeeX96, FixedPoint96.UINT_Q96);

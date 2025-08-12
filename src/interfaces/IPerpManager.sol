@@ -116,6 +116,7 @@ interface IPerpManager {
 
     struct ClosePositionParams {
         uint128 posId; // ID of the maker or taker position
+        uint128 minAmt0Out; // Used for closing maker positions, otherwise ignored
         uint128 minAmt1Out; // Minimum usd to sell for if long, otherwise ignored
         uint128 maxAmt1In; // Maximum usd to buy for if short, otherwise ignored
         uint32 timeout; // Amount of time after which execution will revert

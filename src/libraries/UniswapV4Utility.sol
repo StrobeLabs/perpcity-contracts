@@ -7,7 +7,6 @@ import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
 import {Commands} from "@uniswap/universal-router/contracts/libraries/Commands.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
-
 import {BitMath} from "@uniswap/v4-core/src/libraries/BitMath.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
@@ -27,11 +26,22 @@ library UniswapV4Utility {
     error InsufficientOutputAmount(uint256 amountOut, uint256 minAmountOut);
     error ExcessiveInputAmount(uint256 amountIn, uint256 maxAmountIn);
 
+    bytes constant MINT_LIQ_POS_ACTIONS = abi.encodePacked(uint8(Actions.MINT_POSITION), uint8(Actions.SETTLE_PAIR));
+    bytes constant BURN_LIQ_POS_ACTIONS = abi.encodePacked(uint8(Actions.BURN_POSITION), uint8(Actions.TAKE_PAIR));
+    bytes constant SWAP_EXACT_IN_COMMANDS = abi.encodePacked(uint8(Commands.V4_SWAP));
+    bytes constant SWAP_EXACT_IN_ACTIONS =
+        abi.encodePacked(uint8(Actions.SWAP_EXACT_IN_SINGLE), uint8(Actions.SETTLE_ALL), uint8(Actions.TAKE_ALL));
+    bytes constant SWAP_EXACT_OUT_COMMANDS = abi.encodePacked(uint8(Commands.V4_SWAP));
+    bytes constant SWAP_EXACT_OUT_ACTIONS =
+        abi.encodePacked(uint8(Actions.SWAP_EXACT_OUT_SINGLE), uint8(Actions.TAKE_ALL), uint8(Actions.SETTLE_ALL));
+
     function approveRouterAndPositionManager(
         IPerpManager.ExternalContracts calldata c,
         address currency0,
         address currency1
-    ) internal {
+    )
+        internal
+    {
         address router = address(c.router);
         address positionManager = address(c.posm);
 
@@ -50,64 +60,75 @@ library UniswapV4Utility {
         uint128 amount0Max,
         uint128 amount1Max,
         uint256 timeout
-    ) internal returns (uint128 tokenId, uint128 amount0In, uint128 amount1In) {
-        bytes memory actions = abi.encodePacked(uint8(Actions.MINT_POSITION), uint8(Actions.SETTLE_PAIR));
-
+    )
+        internal
+        returns (uint128 tokenId, uint128 amount0In, uint128 amount1In)
+    {
+        // Prepare parameters for each action
         bytes[] memory params = new bytes[](2);
-
         params[0] =
             abi.encode(poolKey, tickLower, tickUpper, liquidity, amount0Max, amount1Max, address(this), bytes(""));
         params[1] = abi.encode(poolKey.currency0, poolKey.currency1);
 
+        // Get token ID for the position about to be minted
         tokenId = positionManager.nextTokenId().toUint128();
 
+        // Get balances of currencies before mint, used to calculate amount0In & amount1In
         uint256 amount0BalanceBefore = poolKey.currency0.balanceOfSelf();
         uint256 amount1BalanceBefore = poolKey.currency1.balanceOfSelf();
 
+        // Execute the mint
         uint256 deadline = block.timestamp + timeout;
-        positionManager.modifyLiquidities{value: 0}(abi.encode(actions, params), deadline);
+        positionManager.modifyLiquidities{value: 0}(abi.encode(MINT_LIQ_POS_ACTIONS, params), deadline);
 
+        // Get balances of currencies after mint
         uint256 amount0BalanceAfter = poolKey.currency0.balanceOfSelf();
         uint256 amount1BalanceAfter = poolKey.currency1.balanceOfSelf();
 
+        // Calculate the input amounts
         amount0In = (amount0BalanceBefore - amount0BalanceAfter).toUint128();
         amount1In = (amount1BalanceBefore - amount1BalanceAfter).toUint128();
+
+        // Verify the input amounts are at most the maximum allowed
         if (amount0In > amount0Max) revert ExcessiveInputAmount(amount0In, amount0Max);
         if (amount1In > amount1Max) revert ExcessiveInputAmount(amount1In, amount1Max);
     }
 
-    function burnLiqPos(IPositionManager positionManager, PoolKey memory poolKey, uint128 tokenId, uint256 timeout)
+    function burnLiqPos(
+        IPositionManager positionManager,
+        PoolKey memory poolKey,
+        uint128 tokenId,
+        uint128 amount0Min,
+        uint128 amount1Min,
+        uint256 timeout
+    )
         internal
         returns (uint128 amount0Out, uint128 amount1Out)
     {
-        bytes memory actions = abi.encodePacked(uint8(Actions.BURN_POSITION), uint8(Actions.TAKE_PAIR));
-
+        // Prepare parameters for each action
         bytes[] memory params = new bytes[](2);
         params[0] = abi.encode(tokenId, 0, 0, bytes(""));
         params[1] = abi.encode(poolKey.currency0, poolKey.currency1, address(this));
 
+        // Get balances of currencies before burn, used to calculate amount0Out & amount1Out
         uint256 amount0BalanceBefore = poolKey.currency0.balanceOfSelf();
         uint256 amount1BalanceBefore = poolKey.currency1.balanceOfSelf();
 
+        // Execute the burn
         uint256 deadline = block.timestamp + timeout;
-        positionManager.modifyLiquidities(abi.encode(actions, params), deadline);
+        positionManager.modifyLiquidities(abi.encode(BURN_LIQ_POS_ACTIONS, params), deadline);
 
+        // Get balances of currencies after burn
         uint256 amount0BalanceAfter = poolKey.currency0.balanceOfSelf();
         uint256 amount1BalanceAfter = poolKey.currency1.balanceOfSelf();
 
+        // Calculate the output amounts
         amount0Out = (amount0BalanceAfter - amount0BalanceBefore).toUint128();
         amount1Out = (amount1BalanceAfter - amount1BalanceBefore).toUint128();
-    }
 
-    function getSqrtPriceX96AndTick(IPoolManager poolManager, PoolId poolId) internal view returns (uint160, int24) {
-        (uint160 sqrtPriceX96,,,) = poolManager.getSlot0(poolId);
-        int24 currentTick = TickMath.getTickAtSqrtPrice(sqrtPriceX96);
-        return (sqrtPriceX96, currentTick);
-    }
-
-    function isTickInitialized(IPoolManager poolManager, PoolId poolId, int24 tick) internal view returns (bool) {
-        (uint128 tickLowerLiquidityGrossBefore,,,) = poolManager.getTickInfo(poolId, tick);
-        return tickLowerLiquidityGrossBefore > 0;
+        // Verify the output amounts are at least the minimum required
+        if (amount0Out < amount0Min) revert InsufficientOutputAmount(amount0Out, amount0Min);
+        if (amount1Out < amount1Min) revert InsufficientOutputAmount(amount1Out, amount1Min);
     }
 
     function swapExactIn(
@@ -118,15 +139,10 @@ library UniswapV4Utility {
         uint128 minAmountOut,
         uint24 fee,
         uint256 timeout
-    ) internal returns (uint128 amountOut) {
-        // Encode the Universal Router command
-        bytes memory commands = abi.encodePacked(uint8(Commands.V4_SWAP));
-        bytes[] memory inputs = new bytes[](1);
-
-        // Encode V4Router actions
-        bytes memory actions =
-            abi.encodePacked(uint8(Actions.SWAP_EXACT_IN_SINGLE), uint8(Actions.SETTLE_ALL), uint8(Actions.TAKE_ALL));
-
+    )
+        internal
+        returns (uint128 amountOut)
+    {
         // Prepare parameters for each action
         bytes[] memory params = new bytes[](3);
         params[0] = abi.encode(
@@ -148,16 +164,17 @@ library UniswapV4Utility {
         params[2] = abi.encode(outputCurrency, minAmountOut);
 
         // Combine actions and params into inputs
-        inputs[0] = abi.encode(actions, params);
+        bytes[] memory inputs = new bytes[](1);
+        inputs[0] = abi.encode(SWAP_EXACT_IN_ACTIONS, params);
 
         // Get balance of output currency before swap, used to calculate amountOut
         uint256 outputCurrencyBalanceBefore = outputCurrency.balanceOfSelf();
 
         // Execute the swap
         uint256 deadline = block.timestamp + timeout;
-        router.execute(commands, inputs, deadline);
+        router.execute(SWAP_EXACT_IN_COMMANDS, inputs, deadline);
 
-        // Verify and return the output amount
+        // Calculate and verify the output amount
         uint256 outputCurrencyBalanceAfter = outputCurrency.balanceOfSelf();
         amountOut = (outputCurrencyBalanceAfter - outputCurrencyBalanceBefore).toUint128();
         if (amountOut < minAmountOut) revert InsufficientOutputAmount(amountOut, minAmountOut);
@@ -171,15 +188,10 @@ library UniswapV4Utility {
         uint128 maxAmountIn,
         uint24 fee,
         uint256 timeout
-    ) internal returns (uint128 amountIn) {
-        // Encode the Universal Router command
-        bytes memory commands = abi.encodePacked(uint8(Commands.V4_SWAP));
-        bytes[] memory inputs = new bytes[](1);
-
-        // Encode V4Router actions
-        bytes memory actions =
-            abi.encodePacked(uint8(Actions.SWAP_EXACT_OUT_SINGLE), uint8(Actions.TAKE_ALL), uint8(Actions.SETTLE_ALL));
-
+    )
+        internal
+        returns (uint128 amountIn)
+    {
         // Prepare parameters for each action
         bytes[] memory params = new bytes[](3);
         params[0] = abi.encode(
@@ -201,19 +213,32 @@ library UniswapV4Utility {
         params[2] = abi.encode(inputCurrency, maxAmountIn);
 
         // Combine actions and params into inputs
-        inputs[0] = abi.encode(actions, params);
+        bytes[] memory inputs = new bytes[](1);
+        inputs[0] = abi.encode(SWAP_EXACT_OUT_ACTIONS, params);
 
         // Get balance of output currency before swap, used to calculate amountOut
         uint256 inputCurrencyBalanceBefore = inputCurrency.balanceOfSelf();
 
         // Execute the swap
         uint256 deadline = block.timestamp + timeout;
-        router.execute(commands, inputs, deadline);
+        router.execute(SWAP_EXACT_OUT_COMMANDS, inputs, deadline);
 
         // Verify and return the output amount
         uint256 inputCurrencyBalanceAfter = inputCurrency.balanceOfSelf();
         amountIn = (inputCurrencyBalanceBefore - inputCurrencyBalanceAfter).toUint128();
         if (amountIn > maxAmountIn) revert ExcessiveInputAmount(amountIn, maxAmountIn);
+    }
+
+    // use this instead of getSlot0 for currentTick since it may be inaccurate in some cases
+    function getSqrtPriceX96AndTick(IPoolManager poolManager, PoolId poolId) internal view returns (uint160, int24) {
+        (uint160 sqrtPriceX96,,,) = poolManager.getSlot0(poolId);
+        int24 currentTick = TickMath.getTickAtSqrtPrice(sqrtPriceX96);
+        return (sqrtPriceX96, currentTick);
+    }
+
+    function isTickInitialized(IPoolManager poolManager, PoolId poolId, int24 tick) internal view returns (bool) {
+        (uint128 tickLowerLiquidityGrossBefore,,,) = poolManager.getTickInfo(poolId, tick);
+        return tickLowerLiquidityGrossBefore > 0;
     }
 
     /// @notice Returns the next initialized tick contained in the same word (or adjacent word) as the tick that is
@@ -230,7 +255,11 @@ library UniswapV4Utility {
         int24 tick,
         int24 tickSpacing,
         bool lte
-    ) internal view returns (int24 next, bool initialized) {
+    )
+        internal
+        view
+        returns (int24 next, bool initialized)
+    {
         unchecked {
             int24 compressed = compress(tick, tickSpacing);
 

@@ -28,7 +28,11 @@ library Funding {
         int256 twPremiumGrowthGlobalX96,
         Growth memory fundingGrowthGlobal,
         int256 liquidityCoefficientInFundingPayment
-    ) internal pure returns (int256) {
+    )
+        internal
+        pure
+        returns (int256)
+    {
         int256 balanceCoefficientInFundingPayment = MoreSignedMath.mulDivSigned(
             baseBalance, fundingGrowthGlobal.twPremiumX96 - twPremiumGrowthGlobalX96, FixedPoint96.UINT_Q96
         );
@@ -45,7 +49,11 @@ library Funding {
         int24 lowerTick,
         int24 upperTick,
         Tick.FundingGrowthRangeInfo memory fundingGrowthRangeInfo
-    ) internal pure returns (int256) {
+    )
+        internal
+        pure
+        returns (int256)
+    {
         uint160 sqrtPriceX96AtUpperTick = TickMath.getSqrtPriceAtTick(upperTick);
 
         // base amount below the range

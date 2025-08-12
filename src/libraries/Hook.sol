@@ -34,14 +34,15 @@ library Hook {
     using SafeTransferLib for address;
     using SafeCastLib for *;
     using TickTWAP for TickTWAP.Observation[MAX_CARDINALITY];
-    using FixedPointMathLib for uint256;
+    using FixedPointMathLib for *;
 
-    // ensures sender hook param is either the router or position manager
     modifier validateCaller(IPerpManager.ExternalContracts storage c, address hookSender) {
+        // ensures sender hook param is either the router or position manager
         if (hookSender != address(c.router) && hookSender != address(c.posm)) {
             revert IPerpManager.InvalidPeriphery(hookSender, address(c.router), address(c.posm));
         }
 
+        // ensures original caller of action is the hook (perp manager)
         address msgSender = IMsgSender(hookSender).msgSender();
         if (msgSender != address(this)) revert IPerpManager.InvalidCaller(msgSender, address(this));
         _;
@@ -53,34 +54,28 @@ library Hook {
         address sender,
         PoolKey calldata key,
         ModifyLiquidityParams calldata params
-    ) internal validateCaller(c, sender) returns (bytes4) {
+    )
+        internal
+        validateCaller(c, sender)
+        returns (bytes4)
+    {
         PoolId poolId = key.toId();
+
+        (uint160 sqrtPriceX96, int24 currentTick) = c.poolManager.getSqrtPriceX96AndTick(poolId);
+        perp.updateTwPremiums(sqrtPriceX96);
 
         bool isTickLowerInitializedBefore = c.poolManager.isTickInitialized(poolId, params.tickLower);
         bool isTickUpperInitializedBefore = c.poolManager.isTickInitialized(poolId, params.tickUpper);
 
-        (uint160 sqrtPriceX96, int24 currentTick) = c.poolManager.getSqrtPriceX96AndTick(poolId);
-
-        perp.updateTwPremiums(sqrtPriceX96);
-
+        // update tick mapping to mimick intialized ticks in uniswap pool
         if (!isTickLowerInitializedBefore) {
             perp.tickGrowthInfo.initialize(
-                params.tickLower,
-                currentTick,
-                Tick.GrowthInfo({
-                    twPremiumX96: perp.twPremiumX96,
-                    twPremiumDivBySqrtPriceX96: perp.twPremiumDivBySqrtPriceX96
-                })
+                params.tickLower, currentTick, perp.twPremiumX96, perp.twPremiumDivBySqrtPriceX96
             );
         }
         if (!isTickUpperInitializedBefore) {
             perp.tickGrowthInfo.initialize(
-                params.tickUpper,
-                currentTick,
-                Tick.GrowthInfo({
-                    twPremiumX96: perp.twPremiumX96,
-                    twPremiumDivBySqrtPriceX96: perp.twPremiumDivBySqrtPriceX96
-                })
+                params.tickUpper, currentTick, perp.twPremiumX96, perp.twPremiumDivBySqrtPriceX96
             );
         }
 
@@ -91,11 +86,13 @@ library Hook {
         IPerpManager.Perp storage perp,
         IPerpManager.ExternalContracts storage c,
         PoolKey calldata key
-    ) internal returns (bytes4, BalanceDelta) {
+    )
+        internal
+        returns (bytes4, BalanceDelta)
+    {
         PoolId poolId = key.toId();
 
         (uint160 sqrtPriceX96,,,) = c.poolManager.getSlot0(poolId);
-
         perp.updatePremiumPerSecond(sqrtPriceX96);
 
         return (BaseHook.afterAddLiquidity.selector, BalanceDeltaLibrary.ZERO_DELTA);
@@ -105,11 +102,13 @@ library Hook {
         IPerpManager.Perp storage perp,
         IPerpManager.ExternalContracts storage c,
         PoolKey calldata key
-    ) internal returns (bytes4) {
+    )
+        internal
+        returns (bytes4)
+    {
         PoolId poolId = key.toId();
 
         (uint160 sqrtPriceX96,,,) = c.poolManager.getSlot0(poolId);
-
         perp.updateTwPremiums(sqrtPriceX96);
 
         return BaseHook.beforeRemoveLiquidity.selector;
@@ -120,18 +119,21 @@ library Hook {
         IPerpManager.ExternalContracts storage c,
         PoolKey calldata key,
         ModifyLiquidityParams calldata params
-    ) internal returns (bytes4, BalanceDelta) {
+    )
+        internal
+        returns (bytes4, BalanceDelta)
+    {
         PoolId poolId = key.toId();
+
+        (uint160 sqrtPriceX96,,,) = c.poolManager.getSlot0(poolId);
+        perp.updatePremiumPerSecond(sqrtPriceX96);
 
         bool isTickLowerInitializedAfter = c.poolManager.isTickInitialized(poolId, params.tickLower);
         bool isTickUpperInitializedAfter = c.poolManager.isTickInitialized(poolId, params.tickUpper);
 
-        if (!isTickLowerInitializedAfter) {
-            perp.tickGrowthInfo.clear(params.tickLower);
-        }
-        if (!isTickUpperInitializedAfter) {
-            perp.tickGrowthInfo.clear(params.tickUpper);
-        }
+        // clear tick mapping to mimick uniswap pool ticks cleared
+        if (!isTickLowerInitializedAfter) perp.tickGrowthInfo.clear(params.tickLower);
+        if (!isTickUpperInitializedAfter) perp.tickGrowthInfo.clear(params.tickUpper);
 
         return (BaseHook.afterRemoveLiquidity.selector, BalanceDeltaLibrary.ZERO_DELTA);
     }
@@ -144,52 +146,87 @@ library Hook {
         PoolKey calldata key,
         SwapParams calldata params,
         bytes calldata hookData
-    ) internal validateCaller(c, sender) returns (bytes4, BeforeSwapDelta, uint24) {
+    )
+        internal
+        validateCaller(c, sender)
+        returns (bytes4, BeforeSwapDelta, uint24)
+    {
         PoolId poolId = key.toId();
-        (uint160 sqrtPriceX96, int24 startingTick) = c.poolManager.getSqrtPriceX96AndTick(poolId);
 
+        (uint160 sqrtPriceX96, int24 startingTick) = c.poolManager.getSqrtPriceX96AndTick(poolId);
         perp.updateTwPremiums(sqrtPriceX96);
 
+        // used in afterSwap to iterate over crossed ticks
         assembly {
             tstore(poolId, startingTick)
         }
 
+        // get fee from hookData; if no fee is charged, skip fee collection
         uint24 fee = abi.decode(hookData, (uint24));
-        if (fee == 0) {
-            return (BaseHook.beforeSwap.selector, BeforeSwapDeltaLibrary.ZERO_DELTA, 0);
-        }
+        if (fee == 0) return (BaseHook.beforeSwap.selector, BeforeSwapDeltaLibrary.ZERO_DELTA, 0);
 
-        uint256 absAmountSpecified =
-            params.amountSpecified < 0 ? uint256(-params.amountSpecified) : uint256(params.amountSpecified);
-        uint256 feeAmount = absAmountSpecified.mulDiv(fee, LPFeeLibrary.MAX_LP_FEE);
-
+        uint256 feeAmount = params.amountSpecified.abs().mulDiv(fee, LPFeeLibrary.MAX_LP_FEE);
         uint256 creatorFeeAmount = feeAmount.mulDiv(perp.tradingFeeCreatorSplitX96, FixedPoint96.UINT_Q96);
+        uint256 insuranceFeeAmount = feeAmount.mulDiv(perp.tradingFeeInsuranceSplitX96, FixedPoint96.UINT_Q96);
+        uint256 lpFeeAmount = feeAmount - creatorFeeAmount - insuranceFeeAmount;
+
+        // take usd accounting tokens from pool
+        // send same amount of usdc to creator's address
         c.poolManager.mint(address(this), key.currency1.toId(), creatorFeeAmount);
         c.usdc.safeTransferFrom(perp.vault, perp.creator, creatorFeeAmount.scale18To6());
 
-        uint256 insuranceFeeAmount = feeAmount.mulDiv(perp.tradingFeeInsuranceSplitX96, FixedPoint96.UINT_Q96);
+        // take usd accounting tokens from pool
+        // the vault will keep this amount of usdc instead of it being used for LP fees
         c.poolManager.mint(address(this), key.currency1.toId(), insuranceFeeAmount);
 
-        uint256 lpFeeAmount = feeAmount - creatorFeeAmount - insuranceFeeAmount;
+        // send the remainder accounting tokens to liquidity positions
+        // they can claim this amount in usdc when they remove liquidity
         c.poolManager.donate(key, 0, lpFeeAmount, bytes(""));
 
         return (BaseHook.beforeSwap.selector, toBeforeSwapDelta(feeAmount.toInt128(), 0), 0);
     }
 
-    function afterSwap(IPerpManager.Perp storage perp, IPerpManager.ExternalContracts storage c, PoolKey calldata key)
+    function afterSwap(
+        IPerpManager.Perp storage perp,
+        IPerpManager.ExternalContracts storage c,
+        PoolKey calldata key
+    )
         internal
         returns (bytes4, int128)
     {
         PoolId poolId = key.toId();
+
+        (uint160 sqrtPriceX96, int24 endingTick) = c.poolManager.getSqrtPriceX96AndTick(poolId);
+        perp.updatePremiumPerSecond(sqrtPriceX96);
 
         int24 startingTick;
         assembly {
             startingTick := tload(poolId)
         }
 
-        (uint160 sqrtPriceX96, int24 endingTick) = c.poolManager.getSqrtPriceX96AndTick(poolId);
-        uint256 priceX96 = sqrtPriceX96.toPriceX96();
+        int24 currentTick = startingTick;
+        bool isInitialized;
 
+        // iterate over crossed ticks, and cross them in our tick mapping to mimick uniswap pool's ticks
+        do {
+            (currentTick, isInitialized) =
+                c.poolManager.nextInitializedTickWithinOneWord(poolId, currentTick, key.tickSpacing, false);
+
+            if (isInitialized) {
+                perp.tickGrowthInfo.cross(currentTick, perp.twPremiumX96, perp.twPremiumDivBySqrtPriceX96);
+            }
+        } while (!isInitialized || currentTick < endingTick);
+
+        // update mark twap
+        (perp.twapState.index, perp.twapState.cardinality) = perp.twapState.observations.write(
+            perp.twapState.index,
+            block.timestamp.toUint32(),
+            endingTick,
+            perp.twapState.cardinality,
+            perp.twapState.cardinalityNext
+        );
+
+        // get mark twap, and calculate price band around it
         uint256 markTwapX96 = perp.getTWAP(perp.twapWindow, endingTick);
 
         uint256 priceImpactBandLowerX96 = FixedPoint96.UINT_Q96 - perp.priceImpactBandX96;
@@ -198,47 +235,19 @@ library Hook {
         uint256 minPriceX96 = markTwapX96.mulDiv(priceImpactBandLowerX96, FixedPoint96.UINT_Q96);
         uint256 maxPriceX96 = markTwapX96.mulDiv(priceImpactBandUpperX96, FixedPoint96.UINT_Q96);
 
+        // ensure new price is within price band
+        uint256 priceX96 = sqrtPriceX96.toPriceX96();
         if (priceX96 < minPriceX96 || priceX96 > maxPriceX96) {
             revert IPerpManager.PriceImpactTooHigh(priceX96, minPriceX96, maxPriceX96);
         }
 
-        perp.updatePremiumPerSecond(sqrtPriceX96);
-
-        // perp.tickGrowthInfo.crossTicksInRange(
-        //     c.poolManager,
-        //     poolId,
-        //     startingTick,
-        //     endingTick,
-        //     key.tickSpacing,
-        //     perp.twPremiumX96,
-        //     perp.twPremiumDivBySqrtPriceX96
-        // );
-
-        int24 currentTick = startingTick;
-        bool isInitialized;
-
-        do {
-            (currentTick, isInitialized) = UniswapV4Utility.nextInitializedTickWithinOneWord(
-                c.poolManager, poolId, currentTick, key.tickSpacing, false
-            );
-
-            if (isInitialized) {
-                perp.tickGrowthInfo.cross(currentTick, perp.twPremiumX96, perp.twPremiumDivBySqrtPriceX96);
-            }
-        } while (!isInitialized || currentTick < endingTick);
-
-        (perp.twapState.index, perp.twapState.cardinality) = perp.twapState.observations.write(
-            perp.twapState.index,
-            uint32(block.timestamp),
-            endingTick,
-            perp.twapState.cardinality,
-            perp.twapState.cardinalityNext
-        );
-
         return (BaseHook.afterSwap.selector, 0);
     }
 
-    function beforeDonate(IPerpManager.ExternalContracts storage c, address sender)
+    function beforeDonate(
+        IPerpManager.ExternalContracts storage c,
+        address sender
+    )
         internal
         view
         validateCaller(c, sender)

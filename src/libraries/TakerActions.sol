@@ -3,12 +3,8 @@ pragma solidity ^0.8.26;
 
 import {IPerpManager} from "../interfaces/IPerpManager.sol";
 import {FixedPoint96} from "./FixedPoint96.sol";
-import {Funding} from "./Funding.sol";
-import {LivePositionDetailsReverter} from "./LivePositionDetailsReverter.sol";
 import {MoreSignedMath} from "./MoreSignedMath.sol";
-import {PerpLogic} from "./PerpLogic.sol";
 import {SharedPositionLogic} from "./SharedPositionLogic.sol";
-import {Tick} from "./Tick.sol";
 import {TokenMath} from "./TokenMath.sol";
 import {UniswapV4Utility} from "./UniswapV4Utility.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -17,15 +13,11 @@ import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
-import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
-import {IPositionManager} from "@uniswap/v4-periphery/src/interfaces/IPositionManager.sol";
 
 library TakerActions {
     using TokenMath for uint128;
-    using TokenMath for uint256;
     using SafeCastLib for *;
     using FixedPointMathLib for uint256;
     using UniswapV4Utility for IUniversalRouter;
@@ -38,7 +30,10 @@ library TakerActions {
         IPerpManager.Perp storage perp,
         IPerpManager.ExternalContracts calldata c,
         IPerpManager.OpenTakerPositionParams calldata params
-    ) external returns (uint128 takerPosId) {
+    )
+        external
+        returns (uint128 takerPosId)
+    {
         if (params.margin == 0) revert IPerpManager.InvalidMargin(params.margin);
         uint256 lev = params.levX96;
         uint128 maxLev = perp.maxOpeningLevX96;
@@ -86,7 +81,9 @@ library TakerActions {
         IPerpManager.ExternalContracts calldata c,
         PoolId perpId,
         IPerpManager.AddMarginParams calldata params
-    ) external {
+    )
+        external
+    {
         // validate caller is holder and that margin is nonzero
         address holder = perp.takerPositions[params.posId].holder;
         if (msg.sender != holder) revert IPerpManager.InvalidCaller(msg.sender, holder);
@@ -107,7 +104,9 @@ library TakerActions {
         IPerpManager.ExternalContracts calldata c,
         IPerpManager.ClosePositionParams calldata params,
         bool revertChanges
-    ) external {
+    )
+        external
+    {
         PoolKey memory key = perp.key;
         PoolId perpId = key.toId();
 

@@ -31,7 +31,10 @@ library PerpLogic {
         mapping(PoolId => IPerpManager.Perp) storage perps,
         IPerpManager.ExternalContracts calldata c,
         IPerpManager.CreatePerpParams calldata params
-    ) external returns (PoolId perpId) {
+    )
+        external
+        returns (PoolId perpId)
+    {
         validateParams(params);
 
         PoolKey memory key = createUniswapPool(params.tickSpacing, params.startingSqrtPriceX96, c);
@@ -41,7 +44,7 @@ library PerpLogic {
         PerpVault vault = new PerpVault(address(this), c.usdc);
 
         // cast timestamp to 32 bits
-        uint32 currentTimestamp = uint32(block.timestamp);
+        uint32 currentTimestamp = block.timestamp.toUint32();
 
         // initialize perp state
         IPerpManager.Perp storage perp = perps[perpId];
@@ -90,9 +93,7 @@ library PerpLogic {
 
         if (params.tradingFee > LPFeeLibrary.MAX_LP_FEE) revert IPerpManager.InvalidTradingFee(params.tradingFee);
 
-        if (params.maxOpeningLevX96 == 0) {
-            revert IPerpManager.InvalidMaxOpeningLev(params.maxOpeningLevX96);
-        }
+        if (params.maxOpeningLevX96 == 0) revert IPerpManager.InvalidMaxOpeningLev(params.maxOpeningLevX96);
 
         if (params.tradingFeeInsuranceSplitX96 + params.tradingFeeCreatorSplitX96 > FixedPoint96.UINT_Q96) {
             revert IPerpManager.InvalidTradingFeeSplits(
@@ -117,7 +118,10 @@ library PerpLogic {
         int24 tickSpacing,
         uint160 startingSqrtPriceX96,
         IPerpManager.ExternalContracts calldata c
-    ) internal returns (PoolKey memory poolKey) {
+    )
+        internal
+        returns (PoolKey memory poolKey)
+    {
         // create two accounting tokens for the perp
         address currency0 = address(new AccountingToken(type(uint128).max));
         address currency1 = address(new AccountingToken(type(uint128).max));
@@ -150,12 +154,12 @@ library PerpLogic {
         perp.twPremiumDivBySqrtPriceX96 +=
             perp.premiumPerSecondX96.mulDivSigned(timeSinceLastUpdate * FixedPoint96.INT_Q96, sqrtPriceX96);
 
-        perp.lastTwPremiumsUpdate = uint32(block.timestamp);
+        perp.lastTwPremiumsUpdate = block.timestamp.toUint32();
     }
 
     // expects updateTwPremiums() to have been called before to account for time during old premiumPerSecondX96
     function updatePremiumPerSecond(IPerpManager.Perp storage perp, uint160 sqrtPriceX96) internal {
-        uint32 twapSecondsAgo = uint32(block.timestamp - perp.creationTimestamp);
+        uint32 twapSecondsAgo = (block.timestamp - perp.creationTimestamp).toUint32();
         twapSecondsAgo = twapSecondsAgo > perp.twapWindow ? perp.twapWindow : twapSecondsAgo;
 
         uint256 markTwapX96 = getTWAP(perp, twapSecondsAgo, TickMath.getTickAtSqrtPrice(sqrtPriceX96));
@@ -164,26 +168,31 @@ library PerpLogic {
         perp.premiumPerSecondX96 = ((int256(markTwapX96) - int256(indexTwapX96)) / perp.fundingInterval.toInt256());
     }
 
-    function getTWAP(IPerpManager.Perp storage perp, uint32 twapSecondsAgo, int24 currentTick)
+    function getTWAP(
+        IPerpManager.Perp storage perp,
+        uint32 twapSecondsAgo,
+        int24 currentTick
+    )
         internal
         view
         returns (uint256 twapPrice)
     {
-        if (twapSecondsAgo == 0) {
-            return TickMath.getSqrtPriceAtTick(currentTick).toPriceX96();
-        }
+        if (twapSecondsAgo == 0) return TickMath.getSqrtPriceAtTick(currentTick).toPriceX96();
 
         uint32[] memory secondsAgos = new uint32[](2);
         secondsAgos[0] = twapSecondsAgo;
         secondsAgos[1] = 0;
         int56[] memory tickCumulatives = perp.twapState.observations.observe(
-            uint32(block.timestamp), secondsAgos, currentTick, perp.twapState.index, perp.twapState.cardinality
+            block.timestamp.toUint32(), secondsAgos, currentTick, perp.twapState.index, perp.twapState.cardinality
         );
         int56 tickCumulativesDelta = tickCumulatives[1] - tickCumulatives[0];
         return TickMath.getSqrtPriceAtTick(int24(tickCumulativesDelta / int56(uint56(twapSecondsAgo)))).toPriceX96();
     }
 
-    function increaseCardinalityNext(IPerpManager.Perp storage perp, uint32 cardinalityNext)
+    function increaseCardinalityNext(
+        IPerpManager.Perp storage perp,
+        uint32 cardinalityNext
+    )
         internal
         returns (uint32 cardinalityNextOld, uint32 cardinalityNextNew)
     {

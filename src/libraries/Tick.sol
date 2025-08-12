@@ -6,6 +6,7 @@ import {BitMath} from "@uniswap/v4-core/src/libraries/BitMath.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 
+// modified from https://github.com/perpetual-protocol/perp-curie-contract/blob/main/contracts/lib/Tick.sol
 library Tick {
     using StateLibrary for IPoolManager;
     using Tick for mapping(int24 => Tick.GrowthInfo);
@@ -28,12 +29,15 @@ library Tick {
         mapping(int24 => GrowthInfo) storage self,
         int24 tick,
         int24 currentTick,
-        GrowthInfo memory globalGrowthInfo
-    ) internal {
+        int256 twPremiumX96,
+        int256 twPremiumDivBySqrtPriceX96
+    )
+        internal
+    {
         if (tick <= currentTick) {
             GrowthInfo storage growthInfo = self[tick];
-            growthInfo.twPremiumX96 = globalGrowthInfo.twPremiumX96;
-            growthInfo.twPremiumDivBySqrtPriceX96 = globalGrowthInfo.twPremiumDivBySqrtPriceX96;
+            growthInfo.twPremiumX96 = twPremiumX96;
+            growthInfo.twPremiumDivBySqrtPriceX96 = twPremiumDivBySqrtPriceX96;
         }
     }
 
@@ -42,7 +46,9 @@ library Tick {
         int24 tick,
         int256 twPremiumX96,
         int256 twPremiumDivBySqrtPriceX96
-    ) internal {
+    )
+        internal
+    {
         GrowthInfo storage growthInfo = self[tick];
         growthInfo.twPremiumX96 = twPremiumX96 - growthInfo.twPremiumX96;
         growthInfo.twPremiumDivBySqrtPriceX96 = twPremiumDivBySqrtPriceX96 - growthInfo.twPremiumDivBySqrtPriceX96;
@@ -61,7 +67,11 @@ library Tick {
         int24 currentTick,
         int256 twPremiumGrowthGlobalX96,
         int256 twPremiumDivBySqrtPriceGrowthGlobalX96
-    ) internal view returns (FundingGrowthRangeInfo memory) {
+    )
+        internal
+        view
+        returns (FundingGrowthRangeInfo memory)
+    {
         GrowthInfo storage lowerTickGrowthInfo = self[lowerTick];
         GrowthInfo storage upperTickGrowthInfo = self[upperTick];
 
@@ -93,25 +103,4 @@ library Tick {
 
         return fundingGrowthRangeInfo;
     }
-
-    // function crossTicksInRange(
-    //     mapping(int24 => Tick.GrowthInfo) storage self,
-    //     IPoolManager poolManager,
-    //     PoolId poolId,
-    //     int24 startTick,
-    //     int24 endTick,
-    //     int24 tickSpacing,
-    //     int256 twPremiumX96,
-    //     int256 twPremiumDivBySqrtPriceX96
-    // ) internal {
-    //     int24 currentTick = startTick;
-    //     bool isInitialized;
-
-    //     do {
-    //         (currentTick, isInitialized) =
-    //             nextInitializedTickWithinOneWord(poolManager, poolId, currentTick, tickSpacing, false);
-
-    //         if (isInitialized) self.cross(currentTick, twPremiumX96, twPremiumDivBySqrtPriceX96);
-    //     } while (!isInitialized || currentTick < endTick);
-    // }
 }

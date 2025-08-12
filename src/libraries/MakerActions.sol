@@ -4,7 +4,6 @@ pragma solidity ^0.8.26;
 import {IPerpManager} from "../interfaces/IPerpManager.sol";
 import {FixedPoint96} from "./FixedPoint96.sol";
 import {Funding} from "./Funding.sol";
-import {LivePositionDetailsReverter} from "./LivePositionDetailsReverter.sol";
 import {PerpLogic} from "./PerpLogic.sol";
 import {SharedPositionLogic} from "./SharedPositionLogic.sol";
 import {Tick} from "./Tick.sol";
@@ -24,12 +23,9 @@ import {IPositionManager} from "@uniswap/v4-periphery/src/interfaces/IPositionMa
 
 library MakerActions {
     using StateLibrary for IPoolManager;
-    using FixedPointMathLib for uint256;
-    using TokenMath for uint256;
+    using FixedPointMathLib for *;
     using TokenMath for uint128;
-    using UniswapV4Utility for IPositionManager;
-    using UniswapV4Utility for IUniversalRouter;
-    using UniswapV4Utility for IPoolManager;
+    using UniswapV4Utility for *;
     using SafeCastLib for *;
     using SafeTransferLib for address;
     using Tick for mapping(int24 => Tick.GrowthInfo);
@@ -41,7 +37,10 @@ library MakerActions {
         IPerpManager.Perp storage perp,
         IPerpManager.ExternalContracts calldata c,
         IPerpManager.OpenMakerPositionParams calldata params
-    ) external returns (uint128 makerPosId) {
+    )
+        external
+        returns (uint128 makerPosId)
+    {
         if (params.margin == 0) revert IPerpManager.InvalidMargin(params.margin);
         if (params.liquidity == 0) revert IPerpManager.InvalidLiquidity(params.liquidity);
 
@@ -97,7 +96,9 @@ library MakerActions {
         IPerpManager.Perp storage perp,
         IPerpManager.ExternalContracts calldata c,
         IPerpManager.AddMarginParams calldata params
-    ) external {
+    )
+        external
+    {
         // validate caller is holder and that margin is nonzero
         address holder = perp.makerPositions[params.posId].holder;
         if (msg.sender != holder) revert IPerpManager.InvalidCaller(msg.sender, holder);
@@ -118,7 +119,9 @@ library MakerActions {
         IPerpManager.ExternalContracts calldata c,
         IPerpManager.ClosePositionParams calldata params,
         bool revertChanges
-    ) external {
+    )
+        external
+    {
         PoolKey memory key = perp.key;
         PoolId perpId = key.toId();
         IPerpManager.MakerPos memory makerPos = perp.makerPositions[params.posId];
@@ -128,11 +131,17 @@ library MakerActions {
         uint256 scaledMargin = makerPos.margin.scale6To18();
         perp.totalMargin -= scaledMargin.toUint128();
 
-        (uint128 perpsReceived, uint128 usdReceived) = c.posm.burnLiqPos(key, params.posId, params.timeout);
+        (uint128 perpsReceived, uint128 usdReceived) = c.posm.burnLiqPos(
+            key,
+            params.posId,
+            params.minAmt0Out,
+            params.minAmt1Out,
+            params.timeout
+        );
 
         int128 pnl = int128(usdReceived) - int128(makerPos.usdBorrowed);
         int128 excessPerps = int128(perpsReceived) - int128(makerPos.perpsBorrowed);
-        uint128 absExcessPerps = FixedPointMathLib.abs(excessPerps).toUint128();
+        uint128 absExcessPerps = excessPerps.abs().toUint128();
 
         if (excessPerps < 0) {
             // must buy perps to pay back debt
@@ -155,7 +164,12 @@ library MakerActions {
         delete perp.makerPositions[params.posId];
     }
 
-    function liquidityNotional(uint128 liquidity, uint160 sqrtPriceX96, int24 tickLower, int24 tickUpper)
+    function liquidityNotional(
+        uint128 liquidity,
+        uint160 sqrtPriceX96,
+        int24 tickLower,
+        int24 tickUpper
+    )
         internal
         pure
         returns (uint256 notional)
@@ -174,7 +188,11 @@ library MakerActions {
         notional = perpsNotional + usd;
     }
 
-    function makerFunding(IPerpManager.Perp storage perp, IPerpManager.MakerPos memory makerPos, int24 currentTick)
+    function makerFunding(
+        IPerpManager.Perp storage perp,
+        IPerpManager.MakerPos memory makerPos,
+        int24 currentTick
+    )
         internal
         view
         returns (int256)

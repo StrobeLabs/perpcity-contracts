@@ -78,7 +78,12 @@ contract Fixtures is Deployers, DeployPermit2 {
         IERC721Permit_v4(address(posm)).permit(operator, tokenId, block.timestamp + 1, nonce, signature);
     }
 
-    function getDigest(address spender, uint256 tokenId, uint256 nonce, uint256 deadline)
+    function getDigest(
+        address spender,
+        uint256 tokenId,
+        uint256 nonce,
+        uint256 deadline
+    )
         internal
         view
         returns (bytes32 digest)
