@@ -112,6 +112,16 @@ library PerpLogic {
         if (params.liquidatorFeeSplitX96 > FixedPoint96.UINT_Q96) {
             revert IPerpManager.InvalidLiquidatorFeeSplit(params.liquidatorFeeSplitX96);
         }
+
+        if (params.fundingInterval == 0) revert IPerpManager.InvalidFundingInterval(params.fundingInterval);
+
+        if (params.priceImpactBandX96 >= FixedPoint96.UINT_Q96) {
+            revert IPerpManager.InvalidPriceImpactBand(params.priceImpactBandX96);
+        }
+
+        if (params.marketDeathThresholdX96 >= FixedPoint96.UINT_Q96) {
+            revert IPerpManager.InvalidMarketDeathThreshold(params.marketDeathThresholdX96);
+        }
     }
 
     function createUniswapPool(

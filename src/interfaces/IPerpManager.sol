@@ -150,4 +150,7 @@ interface IPerpManager {
     error InvalidPeriphery(address periphery, address expectedRouter, address expectedPositionManager);
     error PriceImpactTooHigh(uint256 priceX96, uint256 minPriceX96, uint256 maxPriceX96);
     error MarketNotKillable(uint256 marketHealthX96, uint256 marketDeathThresholdX96);
+    error InvalidFundingInterval(uint32 fundingInterval);
+    error InvalidPriceImpactBand(uint128 priceImpactBandX96);
+    error InvalidMarketDeathThreshold(uint128 marketDeathThresholdX96);
 }
