@@ -84,17 +84,12 @@ library TakerActions {
     )
         external
     {
-        // validate caller is holder and that margin is nonzero
         address holder = perp.takerPositions[params.posId].holder;
-        if (msg.sender != holder) revert IPerpManager.InvalidCaller(msg.sender, holder);
-        if (params.margin == 0) revert IPerpManager.InvalidMargin(params.margin);
+        uint128 scaledMargin = params.margin.scale6To18().toUint128();
+        perp.addMargin(c, holder, scaledMargin);
 
-        // update taker position state and total margin
+        // update taker position state
         perp.takerPositions[params.posId].margin += params.margin;
-        perp.totalMargin += params.margin.scale6To18().toUint128();
-
-        // transfer margin from sender to vault
-        c.usdc.safeTransferFrom(msg.sender, perp.vault, params.margin);
 
         emit IPerpManager.TakerMarginAdded(perpId, params.posId, params.margin);
     }

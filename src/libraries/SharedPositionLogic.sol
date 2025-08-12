@@ -8,12 +8,40 @@ import {TokenMath} from "./TokenMath.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {PerpLogic} from "./PerpLogic.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 
 library SharedPositionLogic {
     using SafeCastLib for uint256;
     using FixedPointMathLib for uint256;
     using TokenMath for uint256;
     using SafeTransferLib for address;
+    using PerpLogic for IPerpManager.Perp;
+    using StateLibrary for IPoolManager;
+
+    function addMargin (
+        IPerpManager.Perp storage perp,
+        IPerpManager.ExternalContracts calldata c,
+        address holder,
+        uint128 scaledMarginToAdd
+    )
+        external
+    {
+        // update funding accounting
+        (uint160 sqrtPriceX96,,,) = c.poolManager.getSlot0(perp.key.toId());
+        perp.updateTwPremiums(sqrtPriceX96);
+        perp.updatePremiumPerSecond(sqrtPriceX96);
+
+        // validate caller is holder and that margin is nonzero
+        if (msg.sender != holder) revert IPerpManager.InvalidCaller(msg.sender, holder);
+        if (scaledMarginToAdd == 0) revert IPerpManager.InvalidMargin(scaledMarginToAdd);
+
+        perp.totalMargin += scaledMarginToAdd;
+
+        // transfer margin from sender to vault
+        c.usdc.safeTransferFrom(msg.sender, perp.vault, scaledMarginToAdd);
+    }
 
     function closePosition(
         IPerpManager.Perp storage perp,

@@ -99,17 +99,12 @@ library MakerActions {
     )
         external
     {
-        // validate caller is holder and that margin is nonzero
         address holder = perp.makerPositions[params.posId].holder;
-        if (msg.sender != holder) revert IPerpManager.InvalidCaller(msg.sender, holder);
-        if (params.margin == 0) revert IPerpManager.InvalidMargin(params.margin);
+        uint128 scaledMargin = params.margin.scale6To18().toUint128();
+        perp.addMargin(c, holder, scaledMargin);
 
-        // update maker position state and total margin
+        // update maker position state
         perp.makerPositions[params.posId].margin += params.margin;
-        perp.totalMargin += params.margin.scale6To18().toUint128();
-
-        // transfer margin from sender to vault
-        c.usdc.safeTransferFrom(msg.sender, perp.vault, params.margin);
 
         emit IPerpManager.MakerMarginAdded(perp.key.toId(), params.posId, params.margin);
     }
