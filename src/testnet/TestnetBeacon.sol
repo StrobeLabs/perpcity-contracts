@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.26;
 
-import { ITWAPBeacon } from "../interfaces/ITWAPBeacon.sol";
-import { Ownable } from "@openzeppelin/contracts/access/Ownable.sol";
-import { UintTWAP } from "../libraries/UintTWAP.sol";
-import { MAX_CARDINALITY } from "../utils/Constants.sol";
+import {ITWAPBeacon} from "../interfaces/ITWAPBeacon.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {UintTWAP} from "../libraries/UintTWAP.sol";
+import {MAX_CARDINALITY} from "../utils/Constants.sol";
 
 contract TestnetBeacon is ITWAPBeacon, Ownable {
     using UintTWAP for UintTWAP.Observation[MAX_CARDINALITY];
@@ -30,7 +30,7 @@ contract TestnetBeacon is ITWAPBeacon, Ownable {
         return (data, timestamp);
     }
 
-    function updateData(bytes memory proof, bytes memory publicSignals) external onlyOwner {
+    function updateData(bytes calldata proof, bytes calldata publicSignals) external onlyOwner {
         data = abi.decode(publicSignals, (uint256));
         timestamp = block.timestamp;
 

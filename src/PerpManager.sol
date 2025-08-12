@@ -1,48 +1,43 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.26;
 
-import { IPerpManager } from "./interfaces/IPerpManager.sol";
-import { BaseHook } from "@uniswap/v4-periphery/src/utils/BaseHook.sol";
-import { Hooks } from "@uniswap/v4-core/src/libraries/Hooks.sol";
-import { IPoolManager } from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
-import { SwapParams, ModifyLiquidityParams } from "@uniswap/v4-core/src/types/PoolOperation.sol";
-import { PoolKey } from "@uniswap/v4-core/src/types/PoolKey.sol";
-import { PoolId } from "@uniswap/v4-core/src/types/PoolId.sol";
-import { BalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import { BeforeSwapDelta} from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
-import { StateLibrary } from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
-import { IMsgSender } from "@uniswap/v4-periphery/src/interfaces/IMsgSender.sol";
-import { Perp } from "./libraries/Perp.sol";
-import { LivePositionDetailsReverter } from "./libraries/LivePositionDetailsReverter.sol";
-import { SafeERC20 } from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import { MakerActions } from "./libraries/MakerActions.sol";
-import { TakerActions } from "./libraries/TakerActions.sol";
-import { Hook } from "./libraries/Hook.sol";
+import {IPerpManager} from "./interfaces/IPerpManager.sol";
+import {BaseHook} from "@uniswap/v4-periphery/src/utils/BaseHook.sol";
+import {Hooks} from "@uniswap/v4-core/src/libraries/Hooks.sol";
+import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import {SwapParams, ModifyLiquidityParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {BeforeSwapDelta} from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {IMsgSender} from "@uniswap/v4-periphery/src/interfaces/IMsgSender.sol";
+import {PerpLogic} from "./libraries/PerpLogic.sol";
+import {LivePositionDetailsReverter} from "./libraries/LivePositionDetailsReverter.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {MakerActions} from "./libraries/MakerActions.sol";
+import {TakerActions} from "./libraries/TakerActions.sol";
+import {Hook} from "./libraries/Hook.sol";
 
 // manages state for all perps and contains hooks for uniswap pools
 contract PerpManager is IPerpManager, BaseHook {
-    using Perp for mapping(PoolId => Perp.State);
-    using Perp for Perp.State;
-    using MakerActions for Perp.State;
-    using TakerActions for Perp.State;
-    using Hook for Perp.State;
+    using PerpLogic for mapping(PoolId => IPerpManager.Perp);
+    using PerpLogic for IPerpManager.Perp;
+    using MakerActions for IPerpManager.Perp;
+    using TakerActions for IPerpManager.Perp;
+    using Hook for IPerpManager.Perp;
     using StateLibrary for IPoolManager;
     using SafeERC20 for IERC20;
     using LivePositionDetailsReverter for bytes;
 
-    Contracts public externalContracts;
+    IPerpManager.ExternalContracts public c;
     uint256 public immutable CREATION_FEE; // Flat fee in usdc paid from perp creators to creationFeeRecipient (e.g. 5e6 = 5 usdc)
 
-    mapping(PoolId => Perp.State) public perps;
+    mapping(PoolId => IPerpManager.Perp) public perps;
 
-    constructor(
-        Contracts memory _externalContracts,
-        uint256 _creationFee
-    )
-        BaseHook(_externalContracts.poolManager)
-    {
-        externalContracts = _externalContracts;
+    constructor(ExternalContracts memory _c, uint256 _creationFee) BaseHook(_c.poolManager) {
+        c = _c;
         CREATION_FEE = _creationFee;
     }
 
@@ -50,46 +45,40 @@ contract PerpManager is IPerpManager, BaseHook {
     // PERP ACTIONS
     // ------------
 
-    function createPerp(CreatePerpParams memory params) external returns (PoolId perpId) {
-        perpId = perps.createPerp(externalContracts, params);
+    function createPerp(CreatePerpParams calldata params) external returns (PoolId perpId) {
+        perpId = perps.createPerp(c, params);
         // transfer creation fee from sender to creation fee recipient
-        externalContracts.usdc.safeTransferFrom(msg.sender, externalContracts.creationFeeRecipient, CREATION_FEE);
+        c.usdc.safeTransferFrom(msg.sender, c.creationFeeRecipient, CREATION_FEE);
     }
 
-    function openMakerPosition(
-        PoolId perpId,
-        OpenMakerPositionParams memory params
-    )
+    function openMakerPosition(PoolId perpId, OpenMakerPositionParams calldata params)
         external
         returns (uint256 makerPosId)
     {
-        return perps[perpId].openMakerPosition(externalContracts, params);
+        return perps[perpId].openMakerPosition(c, params); // in MakerActions library
     }
 
-    function addMakerMargin(PoolId perpId, AddMarginParams memory params) external {
-        perps[perpId].addMakerMargin(externalContracts, params);
+    function addMakerMargin(PoolId perpId, AddMarginParams calldata params) external {
+        perps[perpId].addMakerMargin(c, params); // in MakerActions library
     }
 
-    function closeMakerPosition(PoolId perpId, ClosePositionParams memory params) external {
-        perps[perpId].closeMakerPosition(externalContracts, params, false);
+    function closeMakerPosition(PoolId perpId, ClosePositionParams calldata params) external {
+        perps[perpId].closeMakerPosition(c, params, false); // in MakerActions library
     }
 
-    function openTakerPosition(
-        PoolId perpId,
-        OpenTakerPositionParams memory params
-    )
+    function openTakerPosition(PoolId perpId, OpenTakerPositionParams calldata params)
         external
         returns (uint256 takerPosId)
     {
-        return perps[perpId].openTakerPosition(externalContracts, params);
+        return perps[perpId].openTakerPosition(c, params); // in TakerActions library
     }
 
-    function addTakerMargin(PoolId perpId, AddMarginParams memory params) external {
-        perps[perpId].addTakerMargin(externalContracts, perpId, params);
+    function addTakerMargin(PoolId perpId, AddMarginParams calldata params) external {
+        perps[perpId].addTakerMargin(c, perpId, params); // in TakerActions library
     }
 
-    function closeTakerPosition(PoolId perpId, ClosePositionParams memory params) external {
-        perps[perpId].closeTakerPosition(externalContracts, params, false);
+    function closeTakerPosition(PoolId perpId, ClosePositionParams calldata params) external {
+        perps[perpId].closeTakerPosition(c, params, false); // in TakerActions library
     }
 
     // function marketDeath(PoolId perpId) external {
@@ -109,59 +98,49 @@ contract PerpManager is IPerpManager, BaseHook {
     // // ----
 
     function getTWAP(PoolId perpId, uint32 twapSecondsAgo) external view returns (uint256) {
-        (, int24 currentTick,,) = externalContracts.poolManager.getSlot0(perpId);
+        (, int24 currentTick,,) = c.poolManager.getSlot0(perpId);
         return perps[perpId].getTWAP(twapSecondsAgo, currentTick);
     }
 
-    function getMakerPosition(PoolId perpId, uint256 makerPosId) external view returns (IPerpManager.MakerState memory) {
+    function getMakerPosition(PoolId perpId, uint128 makerPosId) external view returns (IPerpManager.MakerPos memory) {
         return perps[perpId].makerPositions[makerPosId];
     }
 
-    function getTakerPosition(PoolId perpId, uint256 takerPosId) external view returns (IPerpManager.TakerState memory) {
+    function getTakerPosition(PoolId perpId, uint128 takerPosId) external view returns (IPerpManager.TakerPos memory) {
         return perps[perpId].takerPositions[takerPosId];
     }
 
     // isn't view since it calls a non-view function that reverts with live position details
-    function liveMakerDetails(
-        PoolId perpId,
-        uint256 makerPosId
-    )
+    function liveMakerDetails(PoolId perpId, uint128 makerPosId)
         external
         returns (int256 pnl, int256 fundingPayment, int256 effectiveMargin, bool isLiquidatable)
     {
         // params are minimized / maximized where possible to ensure no reverts
         ClosePositionParams memory params = ClosePositionParams({
             posId: makerPosId,
-            minAmount1Out: 0,
-            maxAmount1In: type(uint128).max,
-            expiryWindow: type(uint32).max
+            minAmt1Out: 0,
+            maxAmt1In: type(uint128).max,
+            timeout: type(uint32).max
         });
 
         // pass revert == true into close so we can parse live position details from the reason
-        try perps[perpId].closeMakerPosition(externalContracts, params, true) { }
+        try perps[perpId].closeMakerPosition(c, params, true) {}
         catch (bytes memory reason) {
             (pnl, fundingPayment, effectiveMargin, isLiquidatable) = reason.parseLivePositionDetails();
         }
     }
 
     // isn't view since it calls a non-view function that reverts with live position details
-    function liveTakerDetails(
-        PoolId perpId,
-        uint256 takerPosId
-    )
+    function liveTakerDetails(PoolId perpId, uint128 takerPosId)
         external
         returns (int256 pnl, int256 fundingPayment, int256 effectiveMargin, bool isLiquidatable)
     {
         // params are minimized / maximized where possible to ensure no reverts
-        ClosePositionParams memory params = ClosePositionParams({
-            posId: takerPosId,
-            minAmount1Out: 0,
-            maxAmount1In: type(uint128).max,
-            expiryWindow: 60
-        });
+        ClosePositionParams memory params =
+            ClosePositionParams({posId: takerPosId, minAmt1Out: 0, maxAmt1In: type(uint128).max, timeout: 60});
 
         // pass revert == true into close so we can parse live position details from the reason
-        try perps[perpId].closeTakerPosition(externalContracts, params, true) { }
+        try perps[perpId].closeTakerPosition(c, params, true) {}
         catch (bytes memory reason) {
             (pnl, fundingPayment, effectiveMargin, isLiquidatable) = reason.parseLivePositionDetails();
         }
@@ -199,12 +178,8 @@ contract PerpManager is IPerpManager, BaseHook {
         PoolKey calldata key,
         ModifyLiquidityParams calldata params,
         bytes calldata // hookData
-    )
-        internal
-        override
-        returns (bytes4)
-    {
-        return perps[key.toId()].beforeAddLiquidity(externalContracts, sender, key, params);
+    ) internal override returns (bytes4) {
+        return perps[key.toId()].beforeAddLiquidity(c, sender, key, params);
     }
 
     function _afterAddLiquidity(
@@ -214,12 +189,8 @@ contract PerpManager is IPerpManager, BaseHook {
         BalanceDelta, // delta
         BalanceDelta, // feesAccrued
         bytes calldata // hookData
-    )
-        internal
-        override
-        returns (bytes4, BalanceDelta)
-    {
-        return perps[key.toId()].afterAddLiquidity(externalContracts, key);
+    ) internal override returns (bytes4, BalanceDelta) {
+        return perps[key.toId()].afterAddLiquidity(c, key);
     }
 
     function _beforeRemoveLiquidity(
@@ -227,12 +198,8 @@ contract PerpManager is IPerpManager, BaseHook {
         PoolKey calldata key,
         ModifyLiquidityParams calldata, // params
         bytes calldata // hookData
-    )
-        internal
-        override
-        returns (bytes4)
-    {
-        return perps[key.toId()].beforeRemoveLiquidity(externalContracts, key);
+    ) internal override returns (bytes4) {
+        return perps[key.toId()].beforeRemoveLiquidity(c, key);
     }
 
     function _afterRemoveLiquidity(
@@ -242,26 +209,17 @@ contract PerpManager is IPerpManager, BaseHook {
         BalanceDelta, // delta
         BalanceDelta, // feesAccrued
         bytes calldata // hookData
-    )
-        internal
-        override
-        returns (bytes4, BalanceDelta)
-    {
-        return perps[key.toId()].afterRemoveLiquidity(externalContracts, key, params);
+    ) internal override returns (bytes4, BalanceDelta) {
+        return perps[key.toId()].afterRemoveLiquidity(c, key, params);
     }
 
     // only set non-zero fee if the swap is for opening a position
-    function _beforeSwap(
-        address sender,
-        PoolKey calldata key,
-        SwapParams calldata params,
-        bytes calldata hookData
-    )
+    function _beforeSwap(address sender, PoolKey calldata key, SwapParams calldata params, bytes calldata hookData)
         internal
         override
         returns (bytes4, BeforeSwapDelta, uint24)
     {
-        return perps[key.toId()].beforeSwap(externalContracts, sender, key, params, hookData);
+        return perps[key.toId()].beforeSwap(c, sender, key, params, hookData);
     }
 
     function _afterSwap(
@@ -270,12 +228,8 @@ contract PerpManager is IPerpManager, BaseHook {
         SwapParams calldata, // params
         BalanceDelta, // delta
         bytes calldata // hookData
-    )
-        internal
-        override
-        returns (bytes4, int128)
-    {
-        return perps[key.toId()].afterSwap(externalContracts, key);
+    ) internal override returns (bytes4, int128) {
+        return perps[key.toId()].afterSwap(c, key);
     }
 
     function _beforeDonate(
@@ -284,12 +238,7 @@ contract PerpManager is IPerpManager, BaseHook {
         uint256, // amount0
         uint256, // amount1
         bytes calldata // hookData
-    )
-        internal
-        view
-        override
-        returns (bytes4)
-    {
-        return Hook.beforeDonate(externalContracts, sender);
+    ) internal view override returns (bytes4) {
+        return Hook.beforeDonate(c, sender);
     }
 }

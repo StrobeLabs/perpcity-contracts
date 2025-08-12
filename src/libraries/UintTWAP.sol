@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.26;
 
-import { MAX_CARDINALITY } from "../utils/Constants.sol";
+import {MAX_CARDINALITY} from "../utils/Constants.sol";
 
 /// @title UintTWAP
 /// @notice Provides price data useful for a wide variety of system designs. Based on Uniswap's V3 Oracle
@@ -35,11 +35,7 @@ library UintTWAP {
     /// @param blockTimestamp The timestamp of the new observation
     /// @param price The price at the time of the new observation
     /// @return Observation The newly populated observation
-    function transform(
-        Observation memory last,
-        uint32 blockTimestamp,
-        uint256 price
-    )
+    function transform(Observation memory last, uint32 blockTimestamp, uint256 price)
         private
         pure
         returns (Observation memory)
@@ -58,14 +54,11 @@ library UintTWAP {
     /// @param time The time of the oracle initialization, via block.timestamp truncated to uint32
     /// @return cardinality The number of populated elements in the oracle array
     /// @return cardinalityNext The new length of the oracle array, independent of population
-    function initialize(
-        Observation[MAX_CARDINALITY] storage self,
-        uint32 time
-    )
+    function initialize(Observation[MAX_CARDINALITY] storage self, uint32 time)
         internal
         returns (uint32 cardinality, uint32 cardinalityNext)
     {
-        self[0] = Observation({ blockTimestamp: time, priceCumulative: 0, initialized: true });
+        self[0] = Observation({blockTimestamp: time, priceCumulative: 0, initialized: true});
         return (1, 1);
     }
 
@@ -89,10 +82,7 @@ library UintTWAP {
         uint256 price,
         uint32 cardinality,
         uint32 cardinalityNext
-    )
-        internal
-        returns (uint32 indexUpdated, uint32 cardinalityUpdated)
-    {
+    ) internal returns (uint32 indexUpdated, uint32 cardinalityUpdated) {
         Observation memory last = self[index];
 
         // early return if we've already written an observation this block
@@ -160,11 +150,7 @@ library UintTWAP {
         uint32 target,
         uint32 index,
         uint32 cardinality
-    )
-        private
-        view
-        returns (Observation memory beforeOrAt, Observation memory atOrAfter)
-    {
+    ) private view returns (Observation memory beforeOrAt, Observation memory atOrAfter) {
         uint256 l = (index + 1) % cardinality; // oldest observation
         uint256 r = l + cardinality - 1; // newest observation
         uint256 i;
@@ -210,11 +196,7 @@ library UintTWAP {
         uint256 price,
         uint32 index,
         uint32 cardinality
-    )
-        private
-        view
-        returns (Observation memory beforeOrAt, Observation memory atOrAfter)
-    {
+    ) private view returns (Observation memory beforeOrAt, Observation memory atOrAfter) {
         // optimistically set before to the newest observation
         beforeOrAt = self[index];
 
@@ -258,11 +240,7 @@ library UintTWAP {
         uint256 price,
         uint32 index,
         uint32 cardinality
-    )
-        internal
-        view
-        returns (uint256 priceCumulative)
-    {
+    ) internal view returns (uint256 priceCumulative) {
         if (secondsAgo == 0) {
             Observation memory last = self[index];
             if (last.blockTimestamp != time) last = transform(last, time, price);
@@ -308,11 +286,7 @@ library UintTWAP {
         uint256 price,
         uint32 index,
         uint32 cardinality
-    )
-        internal
-        view
-        returns (uint256[] memory priceCumulatives)
-    {
+    ) internal view returns (uint256[] memory priceCumulatives) {
         require(cardinality > 0, "I");
 
         priceCumulatives = new uint256[](secondsAgos.length);

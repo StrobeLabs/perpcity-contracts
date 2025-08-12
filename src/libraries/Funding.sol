@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.26;
 
-import { Tick } from "./Tick.sol";
-import { MoreSignedMath } from "./MoreSignedMath.sol";
-import { FixedPoint96 } from "./FixedPoint96.sol";
-import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import { LiquidityAmounts } from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
-import { SafeCast } from "@openzeppelin/contracts/utils/math/SafeCast.sol";
+import {Tick} from "./Tick.sol";
+import {MoreSignedMath} from "./MoreSignedMath.sol";
+import {FixedPoint96} from "./FixedPoint96.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
+import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 
 library Funding {
     using MoreSignedMath for int256;
@@ -28,11 +28,7 @@ library Funding {
         int256 twPremiumGrowthGlobalX96,
         Growth memory fundingGrowthGlobal,
         int256 liquidityCoefficientInFundingPayment
-    )
-        internal
-        pure
-        returns (int256)
-    {
+    ) internal pure returns (int256) {
         int256 balanceCoefficientInFundingPayment =
             baseBalance.mulDiv(fundingGrowthGlobal.twPremiumX96 - twPremiumGrowthGlobalX96, FixedPoint96.UINT_Q96);
 
@@ -48,11 +44,7 @@ library Funding {
         int24 lowerTick,
         int24 upperTick,
         Tick.FundingGrowthRangeInfo memory fundingGrowthRangeInfo
-    )
-        internal
-        pure
-        returns (int256)
-    {
+    ) internal pure returns (int256) {
         uint160 sqrtPriceX96AtUpperTick = TickMath.getSqrtPriceAtTick(upperTick);
 
         // base amount below the range

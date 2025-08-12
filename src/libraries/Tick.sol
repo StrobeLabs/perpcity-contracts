@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.26;
 
-import { BitMath } from "@uniswap/v4-core/src/libraries/BitMath.sol";
-import { IPoolManager } from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
-import { StateLibrary } from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
-import { PoolId } from "@uniswap/v4-core/src/types/PoolId.sol";
+import {BitMath} from "@uniswap/v4-core/src/libraries/BitMath.sol";
+import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 
 library Tick {
     using StateLibrary for IPoolManager;
@@ -30,9 +30,7 @@ library Tick {
         int24 currentTick,
         int256 twPremiumX96,
         int256 twPremiumDivBySqrtPriceX96
-    )
-        internal
-    {
+    ) internal {
         if (tick <= currentTick) {
             GrowthInfo storage growthInfo = self[tick];
             growthInfo.twPremiumX96 = twPremiumX96;
@@ -45,9 +43,7 @@ library Tick {
         int24 tick,
         int256 twPremiumX96,
         int256 twPremiumDivBySqrtPriceX96
-    )
-        internal
-    {
+    ) internal {
         GrowthInfo storage growthInfo = self[tick];
         growthInfo.twPremiumX96 = twPremiumX96 - growthInfo.twPremiumX96;
         growthInfo.twPremiumDivBySqrtPriceX96 = twPremiumDivBySqrtPriceX96 - growthInfo.twPremiumDivBySqrtPriceX96;
@@ -66,11 +62,7 @@ library Tick {
         int24 currentTick,
         int256 twPremiumGrowthGlobalX96,
         int256 twPremiumDivBySqrtPriceGrowthGlobalX96
-    )
-        internal
-        view
-        returns (FundingGrowthRangeInfo memory)
-    {
+    ) internal view returns (FundingGrowthRangeInfo memory) {
         GrowthInfo storage lowerTickGrowthInfo = self[lowerTick];
         GrowthInfo storage upperTickGrowthInfo = self[upperTick];
 
@@ -117,11 +109,7 @@ library Tick {
         int24 tick,
         int24 tickSpacing,
         bool lte
-    )
-        internal
-        view
-        returns (int24 next, bool initialized)
-    {
+    ) internal view returns (int24 next, bool initialized) {
         unchecked {
             int24 compressed = compress(tick, tickSpacing);
 
@@ -191,9 +179,7 @@ library Tick {
         int24 tickSpacing,
         int256 twPremiumX96,
         int256 twPremiumDivBySqrtPriceX96
-    )
-        internal
-    {
+    ) internal {
         int24 currentTick = startTick;
         bool isInitialized;
 
