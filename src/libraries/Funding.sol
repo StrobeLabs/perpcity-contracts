@@ -30,7 +30,7 @@ library Funding {
         int256 liquidityCoefficientInFundingPayment
     ) internal pure returns (int256) {
         int256 balanceCoefficientInFundingPayment =
-            baseBalance.mulDiv(fundingGrowthGlobal.twPremiumX96 - twPremiumGrowthGlobalX96, FixedPoint96.UINT_Q96);
+            baseBalance.mulDivSigned(fundingGrowthGlobal.twPremiumX96 - twPremiumGrowthGlobalX96, FixedPoint96.UINT_Q96);
 
         return (liquidityCoefficientInFundingPayment - balanceCoefficientInFundingPayment);
     }
@@ -59,7 +59,9 @@ library Funding {
         // ΔtwPremiumDivBySqrtPriceGrowthInsideX96
         * (
             fundingGrowthRangeInfo.twPremiumDivBySqrtPriceGrowthInsideX96
-                - fundingGrowthRangeInfo.twPremiumGrowthInsideX96.mulDiv(FixedPoint96.INT_Q96, sqrtPriceX96AtUpperTick)
+                - fundingGrowthRangeInfo.twPremiumGrowthInsideX96.mulDivSigned(
+                    FixedPoint96.INT_Q96, sqrtPriceX96AtUpperTick
+                )
         );
         return (fundingBelowX96 + fundingInsideX96) / FixedPoint96.INT_Q96;
     }

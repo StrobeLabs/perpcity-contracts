@@ -43,6 +43,7 @@ library Hook {
     using FixedPointMathLib for uint256;
     using MakerActions for IPerpManager.Perp;
     using TakerActions for IPerpManager.Perp;
+    using PerpLogic for uint256;
 
     // ensures sender hook param is
     modifier validateCaller(IPerpManager.ExternalContracts storage c, address hookSender) {
@@ -186,7 +187,7 @@ library Hook {
         }
 
         (uint160 sqrtPriceX96, int24 endingTick) = c.poolManager.getSqrtPriceX96AndTick(poolId);
-        uint256 priceX96 = PerpLogic.sqrtPriceX96ToPriceX96(sqrtPriceX96);
+        uint256 priceX96 = sqrtPriceX96.toPriceX96();
 
         uint256 markTwapX96 = perp.getTWAP(perp.twapWindow, endingTick);
         uint256 minPriceX96 = markTwapX96.mulDiv(FixedPoint96.UINT_Q96 - perp.priceImpactBandX96, FixedPoint96.UINT_Q96);

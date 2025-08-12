@@ -5,7 +5,7 @@ import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 
 library MoreSignedMath {
-    function mulDiv(int256 a, int256 b, uint256 denominator) internal pure returns (int256 result) {
+    function mulDivSigned(int256 a, int256 b, uint256 denominator) internal pure returns (int256 result) {
         uint256 unsignedA = FixedPointMathLib.abs(a);
         uint256 unsignedB = FixedPointMathLib.abs(b);
         bool negative = ((a < 0 && b > 0) || (a > 0 && b < 0)) ? true : false;

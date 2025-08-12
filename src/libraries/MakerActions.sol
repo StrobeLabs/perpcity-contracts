@@ -20,6 +20,7 @@ import {Funding} from "./Funding.sol";
 import {LivePositionDetailsReverter} from "./LivePositionDetailsReverter.sol";
 import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
 import {Tick} from "./Tick.sol";
+import {SharedPositionLogic} from "./SharedPositionLogic.sol";
 
 library MakerActions {
     using StateLibrary for IPoolManager;
@@ -33,6 +34,8 @@ library MakerActions {
     using SafeTransferLib for address;
     using Tick for mapping(int24 => Tick.GrowthInfo);
     using LiquidityAmounts for uint160;
+    using SharedPositionLogic for IPerpManager.Perp;
+    using PerpLogic for uint160;
 
     function openMakerPosition(
         IPerpManager.Perp storage perp,
@@ -44,7 +47,6 @@ library MakerActions {
 
         PoolKey memory key = perp.key;
         PoolId perpId = key.toId();
-        
 
         // scale margin to 18 decimals, and add to total margin
         uint256 scaledMargin = params.margin.scale6To18();
@@ -146,57 +148,10 @@ library MakerActions {
 
         uint256 notional = liquidityNotional(makerPos.liquidity, sqrtPriceX96, makerPos.tickLower, makerPos.tickUpper);
 
-        (bool liquidatable, uint256 effectiveMargin, uint256 liquidationFeeAmt) =
-            isLiquidatable(perp, scaledMargin, pnl, funding, notional);
+        bool wasLiquidation = perp.closePosition(c.usdc, makerPos.holder, scaledMargin, pnl, funding, notional, revertChanges);
 
-        // If margin after fee is below liquidation threshold, handle liquidation payout
-        if (liquidatable) {
-            // Liquidation payout: send remaining margin to position holder, liquidation fee to liquidator
-            c.usdc.safeTransferFrom(perp.vault, makerPos.holder, effectiveMargin.scale18To6());
-            c.usdc.safeTransferFrom(perp.vault, msg.sender, liquidationFeeAmt.scale18To6());
-        } else if (makerPos.holder == msg.sender) {
-            // If not liquidated and caller is the owner, return full margin
-            c.usdc.safeTransferFrom(perp.vault, msg.sender, effectiveMargin.scale18To6());
-        } else if (revertChanges) {
-            LivePositionDetailsReverter.revertLivePositionDetails(pnl, funding, effectiveMargin, liquidatable);
-        } else {
-            // Otherwise, caller is not position holder and position is not liquidatable
-            revert IPerpManager.InvalidClose(msg.sender, makerPos.holder, false);
-        }
-
-        emit IPerpManager.MakerPositionClosed(perpId, params.posId, liquidatable, makerPos, sqrtPriceX96);
+        emit IPerpManager.MakerPositionClosed(perpId, params.posId, wasLiquidation, makerPos, sqrtPriceX96);
         delete perp.makerPositions[params.posId];
-    }
-
-    // expects values scaled to 18 decimals
-    function isLiquidatable(
-        IPerpManager.Perp storage perp,
-        uint256 entryMargin,
-        int128 pnl,
-        int256 funding,
-        uint256 notional
-    ) internal view returns (bool liquidatable, uint256 effectiveMargin, uint256 liquidationFeeAmt) {
-        int256 netMargin = entryMargin.toInt256() + pnl - funding;
-
-        liquidationFeeAmt = notional.mulDiv(perp.liquidationFeeX96, FixedPoint96.UINT_Q96);
-
-        if (netMargin <= 0) {
-            liquidatable = true;
-            effectiveMargin = 0;
-            liquidationFeeAmt = 0;
-        } else if (uint256(netMargin) <= liquidationFeeAmt) {
-            liquidatable = true;
-            effectiveMargin = 0;
-            liquidationFeeAmt = uint256(netMargin);
-        } else {
-            effectiveMargin = uint256(netMargin);
-            uint256 netMarginWithFee = effectiveMargin - liquidationFeeAmt;
-
-            uint256 levX96 = notional.mulDiv(FixedPoint96.UINT_Q96, netMarginWithFee);
-            liquidatable = levX96 > perp.maxOpeningLevX96;
-
-            if (liquidatable) effectiveMargin = netMarginWithFee;
-        }
     }
 
     function liquidityNotional(uint128 liquidity, uint160 sqrtPriceX96, int24 tickLower, int24 tickUpper)
@@ -212,14 +167,10 @@ library MakerActions {
         (uint256 perps, uint256 usd) = sqrtPriceX96.getAmountsForLiquidity(sqrtPriceAX96, sqrtPriceBX96, liquidity);
 
         // convert currency0Amount (perp contracts) to its value in currency1 (usd)
-        uint256 perpsNotional = perps.mulDiv(sqrtPriceX96ToPriceX96(sqrtPriceX96), FixedPoint96.UINT_Q96);
+        uint256 perpsNotional = perps.mulDiv(sqrtPriceX96.toPriceX96(), FixedPoint96.UINT_Q96);
 
         // currency1Amount is already in USD, so its notional value is its amount
         notional = perpsNotional + usd;
-    }
-
-    function sqrtPriceX96ToPriceX96(uint256 sqrtPriceX96) internal pure returns (uint256) {
-        return sqrtPriceX96.mulDiv(sqrtPriceX96, FixedPoint96.UINT_Q96);
     }
 
     function makerFunding(IPerpManager.Perp storage perp, IPerpManager.MakerPos memory makerPos, int24 currentTick)

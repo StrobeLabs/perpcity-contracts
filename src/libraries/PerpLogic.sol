@@ -24,6 +24,8 @@ library PerpLogic {
     using TickTWAP for TickTWAP.Observation[MAX_CARDINALITY];
     using FixedPointMathLib for uint256;
     using SafeCastLib for *;
+    using MoreSignedMath for int256;
+    using PerpLogic for uint160;
 
     function createPerp(
         mapping(PoolId => IPerpManager.Perp) storage perps,
@@ -146,7 +148,7 @@ library PerpLogic {
         perp.twPremiumX96 += perp.premiumPerSecondX96 * timeSinceLastUpdate;
 
         perp.twPremiumDivBySqrtPriceX96 +=
-            MoreSignedMath.mulDiv(perp.premiumPerSecondX96, timeSinceLastUpdate * FixedPoint96.INT_Q96, sqrtPriceX96);
+            perp.premiumPerSecondX96.mulDivSigned(timeSinceLastUpdate * FixedPoint96.INT_Q96, sqrtPriceX96);
 
         perp.lastTwPremiumsUpdate = uint32(block.timestamp);
     }
@@ -168,7 +170,7 @@ library PerpLogic {
         returns (uint256 twapPrice)
     {
         if (twapSecondsAgo == 0) {
-            return sqrtPriceX96ToPriceX96(TickMath.getSqrtPriceAtTick(currentTick));
+            return TickMath.getSqrtPriceAtTick(currentTick).toPriceX96();
         }
 
         uint32[] memory secondsAgos = new uint32[](2);
@@ -178,9 +180,7 @@ library PerpLogic {
             uint32(block.timestamp), secondsAgos, currentTick, perp.twapState.index, perp.twapState.cardinality
         );
         int56 tickCumulativesDelta = tickCumulatives[1] - tickCumulatives[0];
-        return sqrtPriceX96ToPriceX96(
-            TickMath.getSqrtPriceAtTick(int24(tickCumulativesDelta / int56(uint56(twapSecondsAgo))))
-        );
+        return TickMath.getSqrtPriceAtTick(int24(tickCumulativesDelta / int56(uint56(twapSecondsAgo)))).toPriceX96();
     }
 
     function increaseCardinalityNext(IPerpManager.Perp storage perp, uint32 cardinalityNext)
@@ -192,7 +192,7 @@ library PerpLogic {
         perp.twapState.cardinalityNext = cardinalityNextNew;
     }
 
-    function sqrtPriceX96ToPriceX96(uint256 sqrtPriceX96) internal pure returns (uint256) {
+    function toPriceX96(uint256 sqrtPriceX96) internal pure returns (uint256) {
         return sqrtPriceX96.mulDiv(sqrtPriceX96, FixedPoint96.UINT_Q96);
     }
 

@@ -21,6 +21,7 @@ import {LivePositionDetailsReverter} from "./LivePositionDetailsReverter.sol";
 import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
 import {Tick} from "./Tick.sol";
 import {MoreSignedMath} from "./MoreSignedMath.sol";
+import {SharedPositionLogic} from "./SharedPositionLogic.sol";
 
 library TakerActions {
     using TokenMath for uint128;
@@ -30,6 +31,8 @@ library TakerActions {
     using UniswapV4Utility for IUniversalRouter;
     using SafeTransferLib for address;
     using StateLibrary for IPoolManager;
+    using MoreSignedMath for int256;
+    using SharedPositionLogic for IPerpManager.Perp;
 
     function openTakerPosition(
         IPerpManager.Perp storage perp,
@@ -132,26 +135,10 @@ library TakerActions {
 
         int256 funding = takerFunding(perp, takerPos);
 
-        (bool liquidatable, uint256 effectiveMargin, uint256 liquidationFeeAmt) =
-            isLiquidatable(perp, scaledMargin, pnl, funding, notional);
-
-        // If margin after fee is below liquidation threshold, handle liquidation payout
-        if (liquidatable) {
-            // Liquidation payout: send remaining margin to position holder, liquidation fee to liquidator
-            c.usdc.safeTransferFrom(perp.vault, takerPos.holder, effectiveMargin.scale18To6());
-            c.usdc.safeTransferFrom(perp.vault, msg.sender, liquidationFeeAmt);
-        } else if (takerPos.holder == msg.sender) {
-            // If not liquidated and caller is the owner, return full margin
-            c.usdc.safeTransferFrom(perp.vault, takerPos.holder, effectiveMargin.scale18To6());
-        } else if (revertChanges) {
-            LivePositionDetailsReverter.revertLivePositionDetails(pnl, funding, effectiveMargin, liquidatable);
-        } else {
-            // Otherwise, caller is not position holder and position is not liquidatable
-            revert IPerpManager.InvalidClose(msg.sender, takerPos.holder, false);
-        }
+        bool wasLiquidation = perp.closePosition(c.usdc, takerPos.holder, scaledMargin, pnl, funding, notional, revertChanges);
 
         (uint160 sqrtPriceX96,,,) = c.poolManager.getSlot0(perpId);
-        emit IPerpManager.TakerPositionClosed(perpId, params.posId, liquidatable, takerPos, sqrtPriceX96);
+        emit IPerpManager.TakerPositionClosed(perpId, params.posId, wasLiquidation, takerPos, sqrtPriceX96);
         delete perp.takerPositions[params.posId];
     }
 
@@ -161,39 +148,8 @@ library TakerActions {
         returns (int256 funding)
     {
         int256 twPremiumGrowthX96 = perp.twPremiumX96 - takerPos.entryTwPremiumX96;
-        funding = MoreSignedMath.mulDiv(twPremiumGrowthX96, takerPos.size.toInt256(), FixedPoint96.UINT_Q96);
+        funding = twPremiumGrowthX96.mulDivSigned(takerPos.size.toInt256(), FixedPoint96.UINT_Q96);
 
         if (!takerPos.isLong) funding = -funding;
-    }
-
-    // expects values scaled to 18 decimals
-    function isLiquidatable(
-        IPerpManager.Perp storage perp,
-        uint256 entryMargin,
-        int128 pnl,
-        int256 funding,
-        uint256 notional
-    ) internal view returns (bool liquidatable, uint256 effectiveMargin, uint256 liquidationFeeAmt) {
-        int256 netMargin = entryMargin.toInt256() + pnl - funding;
-
-        liquidationFeeAmt = notional.mulDiv(perp.liquidationFeeX96, FixedPoint96.UINT_Q96);
-
-        if (netMargin <= 0) {
-            liquidatable = true;
-            effectiveMargin = 0;
-            liquidationFeeAmt = 0;
-        } else if (uint256(netMargin) <= liquidationFeeAmt) {
-            liquidatable = true;
-            effectiveMargin = 0;
-            liquidationFeeAmt = uint256(netMargin);
-        } else {
-            effectiveMargin = uint256(netMargin);
-            uint256 netMarginWithFee = effectiveMargin - liquidationFeeAmt;
-
-            uint256 levX96 = notional.mulDiv(FixedPoint96.UINT_Q96, netMarginWithFee);
-            liquidatable = levX96 > perp.maxOpeningLevX96;
-
-            if (liquidatable) effectiveMargin = netMarginWithFee;
-        }
     }
 }
