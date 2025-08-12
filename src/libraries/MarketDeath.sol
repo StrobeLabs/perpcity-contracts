@@ -6,8 +6,8 @@ import {FixedPoint96} from "./FixedPoint96.sol";
 import {MakerActions} from "./MakerActions.sol";
 import {TakerActions} from "./TakerActions.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
-import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 
 contract MarketDeath {
     using SafeTransferLib for address;

@@ -2,7 +2,6 @@
 pragma solidity ^0.8.26;
 
 import {IPerpManager} from "../interfaces/IPerpManager.sol";
-
 import {MAX_CARDINALITY} from "../utils/Constants.sol";
 import {FixedPoint96} from "./FixedPoint96.sol";
 import {LivePositionDetailsReverter} from "./LivePositionDetailsReverter.sol";
