@@ -157,7 +157,7 @@ contract PerpManager is IPerpManager, BaseHook {
             minAmt0Out: 0,
             minAmt1Out: 0,
             maxAmt1In: type(uint128).max,
-            timeout: 60
+            timeout: type(uint32).max
         });
 
         // pass revert == true into close so we can parse live position details from the reason
