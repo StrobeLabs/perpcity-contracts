@@ -150,8 +150,13 @@ contract PerpManager is IPerpManager, BaseHook {
         returns (int256 pnl, int256 fundingPayment, int256 effectiveMargin, bool isLiquidatable)
     {
         // params are minimized / maximized where possible to ensure no reverts
-        ClosePositionParams memory params =
-            ClosePositionParams({posId: takerPosId, minAmt0Out: 0, minAmt1Out: 0, maxAmt1In: type(uint128).max, timeout: 60});
+        ClosePositionParams memory params = ClosePositionParams({
+            posId: takerPosId,
+            minAmt0Out: 0,
+            minAmt1Out: 0,
+            maxAmt1In: type(uint128).max,
+            timeout: 60
+        });
 
         // pass revert == true into close so we can parse live position details from the reason
         try perps[perpId].closeTakerPosition(c, params, true) {}

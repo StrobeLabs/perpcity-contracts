@@ -131,13 +131,8 @@ library MakerActions {
         uint256 scaledMargin = makerPos.margin.scale6To18();
         perp.totalMargin -= scaledMargin.toUint128();
 
-        (uint128 perpsReceived, uint128 usdReceived) = c.posm.burnLiqPos(
-            key,
-            params.posId,
-            params.minAmt0Out,
-            params.minAmt1Out,
-            params.timeout
-        );
+        (uint128 perpsReceived, uint128 usdReceived) =
+            c.posm.burnLiqPos(key, params.posId, params.minAmt0Out, params.minAmt1Out, params.timeout);
 
         int128 pnl = int128(usdReceived) - int128(makerPos.usdBorrowed);
         int128 excessPerps = int128(perpsReceived) - int128(makerPos.perpsBorrowed);
