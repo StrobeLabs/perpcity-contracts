@@ -16,7 +16,7 @@ import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 library SharedPositionLogic {
     using SafeCastLib for uint256;
     using FixedPointMathLib for uint256;
-    using TokenMath for uint256;
+    using TokenMath for *;
     using SafeTransferLib for address;
     using PerpLogic for IPerpManager.Perp;
     using UniswapV4Utility for *;
@@ -26,7 +26,7 @@ library SharedPositionLogic {
         IPerpManager.Perp storage perp,
         IPerpManager.ExternalContracts calldata c,
         address holder,
-        uint128 scaledMarginToAdd
+        uint128 margin
     )
         external
     {
@@ -47,12 +47,12 @@ library SharedPositionLogic {
 
         // validate caller is holder and that margin is nonzero
         if (msg.sender != holder) revert IPerpManager.InvalidCaller(msg.sender, holder);
-        if (scaledMarginToAdd == 0) revert IPerpManager.InvalidMargin(scaledMarginToAdd);
+        if (margin == 0) revert IPerpManager.InvalidMargin(margin);
 
-        perp.totalMargin += scaledMarginToAdd;
+        perp.totalMargin += margin.scale6To18().toUint128();
 
         // transfer margin from sender to vault
-        c.usdc.safeTransferFrom(msg.sender, perp.vault, scaledMarginToAdd);
+        c.usdc.safeTransferFrom(msg.sender, perp.vault, margin);
     }
 
     function closePosition(
@@ -123,7 +123,7 @@ library SharedPositionLogic {
             uint256 netMarginWithFee = effectiveMargin - liquidationFeeAmt;
 
             uint256 levX96 = notional.mulDiv(FixedPoint96.UINT_Q96, netMarginWithFee);
-            liquidatable = levX96 > perp.maxOpeningLevX96;
+            liquidatable = levX96 >= perp.liquidationLevX96;
 
             if (liquidatable) effectiveMargin = netMarginWithFee;
         }

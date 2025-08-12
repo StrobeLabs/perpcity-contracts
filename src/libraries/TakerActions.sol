@@ -79,19 +79,19 @@ library TakerActions {
     function addTakerMargin(
         IPerpManager.Perp storage perp,
         IPerpManager.ExternalContracts calldata c,
-        PoolId perpId,
         IPerpManager.AddMarginParams calldata params
     )
         external
     {
         address holder = perp.takerPositions[params.posId].holder;
-        uint128 scaledMargin = params.margin.scale6To18().toUint128();
-        perp.addMargin(c, holder, scaledMargin);
+        uint128 margin = params.margin;
+
+        perp.addMargin(c, holder, margin);
 
         // update taker position state
-        perp.takerPositions[params.posId].margin += params.margin;
+        perp.takerPositions[params.posId].margin += margin;
 
-        emit IPerpManager.TakerMarginAdded(perpId, params.posId, params.margin);
+        emit IPerpManager.TakerMarginAdded(perp.key.toId(), params.posId, margin);
     }
 
     function closeTakerPosition(

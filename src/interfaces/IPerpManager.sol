@@ -133,6 +133,7 @@ interface IPerpManager {
     event TakerPositionClosed(
         PoolId perpId, uint256 takerPosId, bool wasLiquidated, TakerPos takerPos, uint256 sqrtPriceX96
     );
+    event MarketKilled(PoolId perpId);
 
     error InvalidBeaconAddress(address beacon);
     error InvalidTradingFee(uint24 tradingFee);

@@ -100,13 +100,14 @@ library MakerActions {
         external
     {
         address holder = perp.makerPositions[params.posId].holder;
-        uint128 scaledMargin = params.margin.scale6To18().toUint128();
-        perp.addMargin(c, holder, scaledMargin);
+        uint128 margin = params.margin;
+
+        perp.addMargin(c, holder, margin);
 
         // update maker position state
-        perp.makerPositions[params.posId].margin += params.margin;
+        perp.makerPositions[params.posId].margin += margin;
 
-        emit IPerpManager.MakerMarginAdded(perp.key.toId(), params.posId, params.margin);
+        emit IPerpManager.MakerMarginAdded(perp.key.toId(), params.posId, margin);
     }
 
     function closeMakerPosition(

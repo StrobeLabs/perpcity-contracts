@@ -83,7 +83,7 @@ contract PerpManager is IPerpManager, BaseHook {
     }
 
     function addTakerMargin(PoolId perpId, AddMarginParams calldata params) external {
-        perps[perpId].addTakerMargin(c, perpId, params); // in TakerActions library
+        perps[perpId].addTakerMargin(c, params); // in TakerActions library
     }
 
     function closeTakerPosition(PoolId perpId, ClosePositionParams calldata params) external {

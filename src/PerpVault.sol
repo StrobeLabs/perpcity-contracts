@@ -5,7 +5,7 @@ import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 
 // one instance per perp; holds all usdc for the perp
 contract PerpVault {
-    constructor(address perpHook, address usdc) {
-        SafeTransferLib.safeApprove(usdc, perpHook, type(uint256).max);
+    constructor(address perpManager, address usdc) {
+        SafeTransferLib.safeApprove(usdc, perpManager, type(uint256).max);
     }
 }

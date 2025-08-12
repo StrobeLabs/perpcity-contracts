@@ -60,6 +60,8 @@ library MarketDeath {
                 closeMakerPositions(perp, c, true);
             }
         }
+
+        emit IPerpManager.MarketKilled(perp.key.toId());
     }
 
     // if performPayouts is false, closes taker positions until market health >= 1 or all taker positions are closed
@@ -73,7 +75,7 @@ library MarketDeath {
         internal
         returns (uint256 newMarketHealthX96)
     {
-        uint128 currentPosId = perp.nextTakerPosId;
+        uint128 currentPosId = perp.nextTakerPosId - 1;
 
         // params are minimized / maximized where possible to ensure no reverts
         IPerpManager.ClosePositionParams memory params = IPerpManager.ClosePositionParams({
@@ -88,12 +90,15 @@ library MarketDeath {
         while (currentPosId > 0) {
             // checking if position is open at this ID
             if (perp.takerPositions[currentPosId].holder != address(0)) {
-                // force close position without paying holder
-                perp.closeTakerPosition(c, params, false, true);
-                // While not paying out, check if market health >= 1 to stop
                 if (!withPayouts) {
+                    // force close position without paying holder
+                    perp.closeTakerPosition(c, params, false, true);
+                    // while not paying out, check if market health >= 1 to stop
                     newMarketHealthX96 = marketHealthX96(perp, c);
                     if (newMarketHealthX96 >= FixedPoint96.UINT_Q96) break;
+                } else {
+                    // force close position with payout
+                    perp.closeTakerPosition(c, params, false, false);
                 }
             }
             currentPosId--;
@@ -109,7 +114,7 @@ library MarketDeath {
         internal
         returns (uint256 newMarketHealthX96)
     {
-        uint128 currentPosId = c.posm.nextTokenId().toUint128();
+        uint128 currentPosId = c.posm.nextTokenId().toUint128() - 1;
 
         // params are minimized / maximized where possible to ensure no reverts
         IPerpManager.ClosePositionParams memory params = IPerpManager.ClosePositionParams({
@@ -124,12 +129,15 @@ library MarketDeath {
         while (currentPosId > 0) {
             // checking if position is open at this ID
             if (perp.makerPositions[currentPosId].holder != address(0)) {
-                // force close position without paying holder
-                perp.closeMakerPosition(c, params, false, true);
-                // While not paying out, check if market health >= 1 to stop
                 if (!withPayouts) {
+                    // force close position without paying holder
+                    perp.closeMakerPosition(c, params, false, true);
+                    // while not paying out, check if market health >= 1 to stop
                     newMarketHealthX96 = marketHealthX96(perp, c);
                     if (newMarketHealthX96 >= FixedPoint96.UINT_Q96) break;
+                } else {
+                    // force close position with payout
+                    perp.closeMakerPosition(c, params, false, false);
                 }
             }
             currentPosId--;
