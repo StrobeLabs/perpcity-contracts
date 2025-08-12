@@ -121,28 +121,23 @@ interface IPerpManager {
         uint32 timeout; // Amount of time after which execution will revert
     }
 
-    // event PerpCreated(PoolId perpId, address beacon, uint256 markPriceX96);
-    event MakerPositionOpened(PoolId perpId, uint256 makerPosId, MakerPos makerPos, uint256 markPriceX96);
+    event MakerPositionOpened(PoolId perpId, uint256 makerPosId, MakerPos makerPos, uint256 sqrtPriceX96);
     event MakerMarginAdded(PoolId perpId, uint256 makerPosId, uint128 amount);
-    event TakerPositionOpened(PoolId perpId, uint256 takerPosId, TakerPos takerPos, uint256 markPriceX96);
+    event TakerPositionOpened(PoolId perpId, uint256 takerPosId, TakerPos takerPos, uint256 sqrtPriceX96);
     event MakerPositionClosed(
-        PoolId perpId, uint256 makerPosId, bool wasLiquidated, MakerPos makerPos, uint256 markPriceX96
+        PoolId perpId, uint256 makerPosId, bool wasLiquidated, MakerPos makerPos, uint256 sqrtPriceX96
     );
     event TakerPositionClosed(
-        PoolId perpId, uint256 takerPosId, bool wasLiquidated, TakerPos takerPos, uint256 markPriceX96
+        PoolId perpId, uint256 takerPosId, bool wasLiquidated, TakerPos takerPos, uint256 sqrtPriceX96
     );
     event TakerMarginAdded(PoolId perpId, uint256 takerPosId, uint128 amount);
 
-    // error OpeningMarginOutOfBounds(uint128 margin, uint128 minMargin, uint128 maxMargin);
-    // error OpeningLeverageOutOfBounds(uint256 leverageX96, uint128 minLeverageX96, uint128 maxLeverageX96);
     error InvalidClose(address caller, address holder, bool isLiquidated);
     error InvalidLiquidity(uint128 liquidity);
     error InvalidMargin(uint128 margin);
     error InvalidLevX96(uint256 levX96, uint128 maxOpeningLevX96);
     error InvalidCaller(address caller, address expectedCaller);
-    // error InvalidFeeSplits(uint256 tradingFeeInsuranceSplitX96, uint256 tradingFeeCreatorSplitX96);
     error MakerPositionLocked(uint256 currentTimestamp, uint256 lockupPeriodEnd);
-    // error MarketNotKillable();
     error InvalidPeriphery(address periphery, address expectedRouter, address expectedPositionManager);
     error PriceImpactTooHigh(uint256 priceX96, uint256 minPriceX96, uint256 maxPriceX96);
 
@@ -150,7 +145,7 @@ interface IPerpManager {
 
     error InvalidBeaconAddress(address beacon);
     error InvalidTradingFee(uint24 tradingFee);
-    error InvalidFeeSplits(uint256 tradingFeeInsuranceSplitX96, uint256 tradingFeeCreatorSplitX96);
+    error InvalidTradingFeeSplits(uint256 tradingFeeInsuranceSplitX96, uint256 tradingFeeCreatorSplitX96);
     error InvalidMaxOpeningLev(uint128 maxOpeningLevX96);
     error InvalidLiquidationLev(uint128 liquidationLevX96, uint128 maxOpeningLevX96);
     error InvalidLiquidationFee(uint128 liquidationFeeX96);

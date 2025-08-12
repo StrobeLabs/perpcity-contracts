@@ -86,8 +86,6 @@ library PerpLogic {
     }
 
     function validateParams(IPerpManager.CreatePerpParams calldata params) internal pure {
-        // Uniswap already validates pool creation parameters
-
         if (params.beacon == address(0)) revert IPerpManager.InvalidBeaconAddress(params.beacon);
 
         if (params.tradingFee > LPFeeLibrary.MAX_LP_FEE) revert IPerpManager.InvalidTradingFee(params.tradingFee);
@@ -97,7 +95,9 @@ library PerpLogic {
         }
 
         if (params.tradingFeeInsuranceSplitX96 + params.tradingFeeCreatorSplitX96 > FixedPoint96.UINT_Q96) {
-            revert IPerpManager.InvalidFeeSplits(params.tradingFeeInsuranceSplitX96, params.tradingFeeCreatorSplitX96);
+            revert IPerpManager.InvalidTradingFeeSplits(
+                params.tradingFeeInsuranceSplitX96, params.tradingFeeCreatorSplitX96
+            );
         }
 
         if (params.liquidationLevX96 <= params.maxOpeningLevX96) {

@@ -135,7 +135,8 @@ library TakerActions {
 
         int256 funding = takerFunding(perp, takerPos);
 
-        bool wasLiquidation = perp.closePosition(c.usdc, takerPos.holder, scaledMargin, pnl, funding, notional, revertChanges);
+        bool wasLiquidation =
+            perp.closePosition(c.usdc, takerPos.holder, scaledMargin, pnl, funding, notional, revertChanges);
 
         (uint160 sqrtPriceX96,,,) = c.poolManager.getSlot0(perpId);
         emit IPerpManager.TakerPositionClosed(perpId, params.posId, wasLiquidation, takerPos, sqrtPriceX96);

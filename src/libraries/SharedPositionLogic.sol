@@ -28,7 +28,8 @@ library SharedPositionLogic {
         uint256 effectiveMargin;
         uint256 liquidationFeeAmt;
 
-        (wasLiquidation, effectiveMargin, liquidationFeeAmt) = isLiquidatable(perp, scaledMargin, pnl, funding, notional);
+        (wasLiquidation, effectiveMargin, liquidationFeeAmt) =
+            isLiquidatable(perp, scaledMargin, pnl, funding, notional);
 
         // If margin after fee is below liquidation threshold, handle liquidation payout
         if (wasLiquidation) {

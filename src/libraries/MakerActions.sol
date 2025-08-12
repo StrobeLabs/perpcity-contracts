@@ -148,7 +148,8 @@ library MakerActions {
 
         uint256 notional = liquidityNotional(makerPos.liquidity, sqrtPriceX96, makerPos.tickLower, makerPos.tickUpper);
 
-        bool wasLiquidation = perp.closePosition(c.usdc, makerPos.holder, scaledMargin, pnl, funding, notional, revertChanges);
+        bool wasLiquidation =
+            perp.closePosition(c.usdc, makerPos.holder, scaledMargin, pnl, funding, notional, revertChanges);
 
         emit IPerpManager.MakerPositionClosed(perpId, params.posId, wasLiquidation, makerPos, sqrtPriceX96);
         delete perp.makerPositions[params.posId];
