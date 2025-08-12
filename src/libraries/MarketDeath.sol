@@ -9,7 +9,7 @@ import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 
-contract MarketDeath {
+library MarketDeath {
     using SafeTransferLib for address;
     using FixedPointMathLib for uint256;
     using MakerActions for IPerpManager.Perp;
@@ -20,7 +20,7 @@ contract MarketDeath {
         IPerpManager.Perp storage perp,
         IPerpManager.ExternalContracts calldata c
     )
-        internal
+        public
         view
         returns (uint256)
     {
@@ -32,7 +32,7 @@ contract MarketDeath {
         return (vaultBalance - perp.badDebt).mulDiv(FixedPoint96.UINT_Q96, perp.totalMargin);
     }
 
-    function marketDeath(IPerpManager.Perp storage perp, IPerpManager.ExternalContracts calldata c) internal {
+    function marketDeath(IPerpManager.Perp storage perp, IPerpManager.ExternalContracts calldata c) external {
         uint256 currentMarketHealthX96 = marketHealthX96(perp, c);
         if (currentMarketHealthX96 > perp.marketDeathThresholdX96) {
             revert IPerpManager.MarketNotKillable(currentMarketHealthX96, perp.marketDeathThresholdX96);

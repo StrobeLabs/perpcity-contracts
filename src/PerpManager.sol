@@ -17,8 +17,8 @@ import {BeforeSwapDelta} from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
-import {IMsgSender} from "@uniswap/v4-periphery/src/interfaces/IMsgSender.sol";
 import {BaseHook} from "@uniswap/v4-periphery/src/utils/BaseHook.sol";
+import {MarketDeath} from "./libraries/MarketDeath.sol";
 
 // manages state for all perps and contains hooks for uniswap pools
 contract PerpManager is IPerpManager, BaseHook {
@@ -31,6 +31,7 @@ contract PerpManager is IPerpManager, BaseHook {
     using SafeTransferLib for address;
     using LivePositionDetailsReverter for bytes;
     using UniswapV4Utility for IPoolManager;
+    using MarketDeath for IPerpManager.Perp;
 
     IPerpManager.ExternalContracts public c;
     uint256 public immutable CREATION_FEE_AMT;
@@ -88,9 +89,9 @@ contract PerpManager is IPerpManager, BaseHook {
         perps[perpId].closeTakerPosition(c, params, false, false); // in TakerActions library
     }
 
-    // function marketDeath(PoolId perpId) external {
-    //     perps[perpId].marketDeath(externalContracts);
-    // }
+    function marketDeath(PoolId perpId) external {
+        perps[perpId].marketDeath(c);
+    }
 
     // // -------------
     // /// TWAP ACTIONS
@@ -165,9 +166,9 @@ contract PerpManager is IPerpManager, BaseHook {
         }
     }
 
-    // function marketHealthX96(PoolId perpId) external view returns (uint256) {
-    //     return perps[perpId].marketHealthX96(externalContracts);
-    // }
+    function marketHealthX96(PoolId perpId) external view returns (uint256) {
+        return perps[perpId].marketHealthX96(c);
+    }
 
     // // -----
     // // HOOKS
