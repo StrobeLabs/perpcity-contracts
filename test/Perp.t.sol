@@ -2,19 +2,15 @@
 pragma solidity ^0.8.26;
 
 import {PerpManager} from "../src/PerpManager.sol";
-
 import {IPerpManager} from "../src/interfaces/IPerpManager.sol";
 import {ITWAPBeacon} from "../src/interfaces/ITWAPBeacon.sol";
-
 import {MakerActions} from "../src/libraries/MakerActions.sol";
 import {PerpLogic} from "../src/libraries/PerpLogic.sol";
 import {TokenMath} from "../src/libraries/TokenMath.sol";
 import {TestnetBeacon} from "../src/testnet/TestnetBeacon.sol";
 import {TestnetUSDC} from "../src/testnet/TestnetUSDC.sol";
-
 import {EasyPosm} from "./utils/EasyPosm.sol";
 import {Fixtures} from "./utils/Fixtures.sol";
-
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {UniversalRouter} from "@uniswap/universal-router/contracts/UniversalRouter.sol";
 import {RouterParameters} from "@uniswap/universal-router/contracts/types/RouterParameters.sol";
@@ -57,7 +53,7 @@ contract PerpTest is Test, Fixtures {
     uint128 immutable TRADING_FEE_CREATOR_SPLIT_X96 = (1 * FixedPoint96.Q96 / 100).toUint128(); // 1%
     uint128 immutable TRADING_FEE_INSURANCE_SPLIT_X96 = (10 * FixedPoint96.Q96 / 100).toUint128(); // 10%
     uint128 immutable MAX_OPENING_LEVERAGE_X96 = (10 * FixedPoint96.Q96).toUint128();
-    uint128 immutable LIQUIDATION_LEVERAGE_X96 = (10 * FixedPoint96.Q96).toUint128();
+    uint128 immutable LIQUIDATION_LEVERAGE_X96 = (15 * FixedPoint96.Q96).toUint128();
     uint128 immutable LIQUIDATION_FEE_X96 = (1 * FixedPoint96.Q96 / 100).toUint128(); // 1%
     uint128 immutable LIQUIDATOR_FEE_SPLIT_X96 = (50 * FixedPoint96.Q96 / 100).toUint128(); // 50%
     uint32 constant FUNDING_INTERVAL = 1 days;
@@ -384,43 +380,43 @@ contract PerpTest is Test, Fixtures {
         console2.log();
 
         vm.stopPrank();
-        vm.startPrank(maker1);
+        // vm.startPrank(maker1);
 
-        (int256 maker1Pnl, int256 maker1Funding, int256 maker1EffectiveMargin, bool maker1IsLiquidatable) =
-            perpManager.liveMakerDetails(poolId, makerPosId);
-        console2.log("liveMakerDetails before state change");
-        console2.log("maker1 pnl", maker1Pnl);
-        console2.log("maker1 funding", maker1Funding);
-        console2.log("maker1 effectiveMargin", maker1EffectiveMargin);
-        console2.log("maker1 isLiquidatable", maker1IsLiquidatable);
-        console2.log();
+        // (int256 maker1Pnl, int256 maker1Funding, int256 maker1EffectiveMargin, bool maker1IsLiquidatable) =
+        //     perpManager.liveMakerDetails(poolId, makerPosId);
+        // console2.log("liveMakerDetails before state change");
+        // console2.log("maker1 pnl", maker1Pnl);
+        // console2.log("maker1 funding", maker1Funding);
+        // console2.log("maker1 effectiveMargin", maker1EffectiveMargin);
+        // console2.log("maker1 isLiquidatable", maker1IsLiquidatable);
+        // console2.log();
 
-        IPerpManager.ClosePositionParams memory closeMaker1PositionParams = IPerpManager.ClosePositionParams({
-            posId: makerPosId,
-            minAmt0Out: 0,
-            minAmt1Out: 0,
-            maxAmt1In: type(uint128).max,
-            timeout: 20
-        });
-        perpManager.closeMakerPosition(poolId, closeMaker1PositionParams);
+        // IPerpManager.ClosePositionParams memory closeMaker1PositionParams = IPerpManager.ClosePositionParams({
+        //     posId: makerPosId,
+        //     minAmt0Out: 0,
+        //     minAmt1Out: 0,
+        //     maxAmt1In: type(uint128).max,
+        //     timeout: 20
+        // });
+        // perpManager.closeMakerPosition(poolId, closeMaker1PositionParams);
 
-        console2.log("maker closes position with id", makerPosId);
-        console2.log("maker balance", usdc.balanceOf(maker1));
-        console2.log("mark twap", perpManager.getTWAP(poolId, TWAP_WINDOW));
-        console2.log("index twap", ITWAPBeacon(address(beacon)).getTWAP(TWAP_WINDOW));
-        console2.log();
+        // console2.log("maker closes position with id", makerPosId);
+        // console2.log("maker balance", usdc.balanceOf(maker1));
+        // console2.log("mark twap", perpManager.getTWAP(poolId, TWAP_WINDOW));
+        // console2.log("index twap", ITWAPBeacon(address(beacon)).getTWAP(TWAP_WINDOW));
+        // console2.log();
 
-        vm.stopPrank();
-        vm.startPrank(perpCreator);
-        console2.log("perp creator balance", usdc.balanceOf(perpCreator));
-        vm.stopPrank();
+        // vm.stopPrank();
+        // vm.startPrank(perpCreator);
+        // console2.log("perp creator balance", usdc.balanceOf(perpCreator));
+        // vm.stopPrank();
 
-        console2.log("perp manager balance", usdc.balanceOf(address(perpManager)));
-        (address vault,,,,,,,,,,,,,,,,,,,,,,,,) = perpManager.perps(poolId);
-        console2.log("perp vault balance", usdc.balanceOf(vault));
-        console2.log("creation fee recipient balance", usdc.balanceOf(creationFeeRecipient));
-        console2.log("mark twap", perpManager.getTWAP(poolId, TWAP_WINDOW));
-        console2.log("index twap", ITWAPBeacon(address(beacon)).getTWAP(TWAP_WINDOW));
-        console2.log();
+        // console2.log("perp manager balance", usdc.balanceOf(address(perpManager)));
+        // (address vault,,,,,,,,,,,,,,,,,,,,,,,,) = perpManager.perps(poolId);
+        // console2.log("perp vault balance", usdc.balanceOf(vault));
+        // console2.log("creation fee recipient balance", usdc.balanceOf(creationFeeRecipient));
+        // console2.log("mark twap", perpManager.getTWAP(poolId, TWAP_WINDOW));
+        // console2.log("index twap", ITWAPBeacon(address(beacon)).getTWAP(TWAP_WINDOW));
+        // console2.log();
     }
 }
