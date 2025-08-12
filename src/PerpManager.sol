@@ -57,7 +57,7 @@ contract PerpManager is IPerpManager, BaseHook {
         OpenMakerPositionParams calldata params
     )
         external
-        returns (uint256 makerPosId)
+        returns (uint128 makerPosId)
     {
         return perps[perpId].openMakerPosition(c, params); // in MakerActions library
     }
@@ -75,7 +75,7 @@ contract PerpManager is IPerpManager, BaseHook {
         OpenTakerPositionParams calldata params
     )
         external
-        returns (uint256 takerPosId)
+        returns (uint128 takerPosId)
     {
         return perps[perpId].openTakerPosition(c, params); // in TakerActions library
     }
