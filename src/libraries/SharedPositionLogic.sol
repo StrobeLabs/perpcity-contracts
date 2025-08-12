@@ -2,15 +2,17 @@
 pragma solidity ^0.8.26;
 
 import {IPerpManager} from "../interfaces/IPerpManager.sol";
+
+import {MAX_CARDINALITY} from "../utils/Constants.sol";
 import {FixedPoint96} from "./FixedPoint96.sol";
 import {LivePositionDetailsReverter} from "./LivePositionDetailsReverter.sol";
+import {PerpLogic} from "./PerpLogic.sol";
+import {TickTWAP} from "./TickTWAP.sol";
 import {TokenMath} from "./TokenMath.sol";
+import {UniswapV4Utility} from "./UniswapV4Utility.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import {PerpLogic} from "./PerpLogic.sol";
-import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
-import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 
 library SharedPositionLogic {
     using SafeCastLib for uint256;
@@ -18,9 +20,10 @@ library SharedPositionLogic {
     using TokenMath for uint256;
     using SafeTransferLib for address;
     using PerpLogic for IPerpManager.Perp;
-    using StateLibrary for IPoolManager;
+    using UniswapV4Utility for *;
+    using TickTWAP for TickTWAP.Observation[MAX_CARDINALITY];
 
-    function addMargin (
+    function addMargin(
         IPerpManager.Perp storage perp,
         IPerpManager.ExternalContracts calldata c,
         address holder,
@@ -28,10 +31,20 @@ library SharedPositionLogic {
     )
         external
     {
+        (uint160 sqrtPriceX96, int24 currentTick) = c.poolManager.getSqrtPriceX96AndTick(perp.key.toId());
+
         // update funding accounting
-        (uint160 sqrtPriceX96,,,) = c.poolManager.getSlot0(perp.key.toId());
         perp.updateTwPremiums(sqrtPriceX96);
         perp.updatePremiumPerSecond(sqrtPriceX96);
+
+        // update mark twap
+        (perp.twapState.index, perp.twapState.cardinality) = perp.twapState.observations.write(
+            perp.twapState.index,
+            block.timestamp.toUint32(),
+            currentTick,
+            perp.twapState.cardinality,
+            perp.twapState.cardinalityNext
+        );
 
         // validate caller is holder and that margin is nonzero
         if (msg.sender != holder) revert IPerpManager.InvalidCaller(msg.sender, holder);

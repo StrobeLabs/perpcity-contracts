@@ -92,8 +92,19 @@ library Hook {
     {
         PoolId poolId = key.toId();
 
-        (uint160 sqrtPriceX96,,,) = c.poolManager.getSlot0(poolId);
+        (uint160 sqrtPriceX96, int24 currentTick) = c.poolManager.getSqrtPriceX96AndTick(poolId);
+
+        // update funding accounting
         perp.updatePremiumPerSecond(sqrtPriceX96);
+
+        // update mark twap
+        (perp.twapState.index, perp.twapState.cardinality) = perp.twapState.observations.write(
+            perp.twapState.index,
+            block.timestamp.toUint32(),
+            currentTick,
+            perp.twapState.cardinality,
+            perp.twapState.cardinalityNext
+        );
 
         return (BaseHook.afterAddLiquidity.selector, BalanceDeltaLibrary.ZERO_DELTA);
     }
@@ -125,8 +136,19 @@ library Hook {
     {
         PoolId poolId = key.toId();
 
-        (uint160 sqrtPriceX96,,,) = c.poolManager.getSlot0(poolId);
+        (uint160 sqrtPriceX96, int24 currentTick) = c.poolManager.getSqrtPriceX96AndTick(poolId);
+
+        // update funding accounting
         perp.updatePremiumPerSecond(sqrtPriceX96);
+
+        // update mark twap
+        (perp.twapState.index, perp.twapState.cardinality) = perp.twapState.observations.write(
+            perp.twapState.index,
+            block.timestamp.toUint32(),
+            currentTick,
+            perp.twapState.cardinality,
+            perp.twapState.cardinalityNext
+        );
 
         bool isTickLowerInitializedAfter = c.poolManager.isTickInitialized(poolId, params.tickLower);
         bool isTickUpperInitializedAfter = c.poolManager.isTickInitialized(poolId, params.tickUpper);
