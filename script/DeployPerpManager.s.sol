@@ -12,7 +12,7 @@ import {IPositionManager} from "@uniswap/v4-periphery/src/interfaces/IPositionMa
 import {HookMiner} from "@uniswap/v4-periphery/src/utils/HookMiner.sol";
 import {Script, console2} from "forge-std/Script.sol";
 
-contract DeployPerpHook is Script {
+contract DeployPerpManager is Script {
     using SafeTransferLib for address;
 
     // replace addresses as needed
@@ -51,7 +51,7 @@ contract DeployPerpHook is Script {
         PerpManager perpManager = new PerpManager{salt: salt}(contracts, CREATION_FEE);
         require(address(perpManager) == hookAddress, "hook address mismatch");
 
-        console2.log("PerpHook: ", address(perpManager));
+        console2.log("PerpManager: ", address(perpManager));
 
         vm.stopBroadcast();
     }
