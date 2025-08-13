@@ -31,8 +31,8 @@ interface IPerpManager {
         uint128 liquidationLevX96; // Leverage at which a position is considered liquidatable
         uint128 liquidationFeeX96; // Fee charged in usdc when a position is liquidated (e.g., 0.05 = 5%)
         uint128 liquidatorFeeSplitX96; // Share of liquidation fee that goes towards the liquidator (e.g., 0.05 = 5%)
-        uint128 badDebt; // Amount of usd that has been lost without margin covering it (e.g., 100e18 = 100 usd)
-        uint128 totalMargin; // Total margin in usd (e.g., 100e18 = 100 usd)
+        uint128 badDebt; // Amount of usdc that has been lost without margin covering it (e.g., 100e6 = 100 usd)
+        uint128 totalMargin; // Total margin in usdc (e.g., 100e6 = 100 usd)
         uint128 marketDeathThresholdX96; // Threshold of market health when market death is allowed (e.g., 0.95 = 95%)
         PoolKey key; // Uniswap's poolKey for identifying a pool
         TickTWAP.State twapState; // Helpers for computing mark twap

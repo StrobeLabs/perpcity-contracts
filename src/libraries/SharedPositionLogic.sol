@@ -49,7 +49,7 @@ library SharedPositionLogic {
         if (msg.sender != holder) revert IPerpManager.InvalidCaller(msg.sender, holder);
         if (margin == 0) revert IPerpManager.InvalidMargin(margin);
 
-        perp.totalMargin += margin.scale6To18().toUint128();
+        perp.totalMargin += margin;
 
         // transfer margin from sender to vault
         c.usdc.safeTransferFrom(msg.sender, perp.vault, margin);

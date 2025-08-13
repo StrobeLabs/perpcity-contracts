@@ -49,7 +49,7 @@ library MakerActions {
 
         // scale margin to 18 decimals, and add to total margin
         uint256 scaledMargin = params.margin.scale6To18();
-        perp.totalMargin += scaledMargin.toUint128();
+        perp.totalMargin += params.margin;
 
         // calculate notional value of liquidity at current price
         (uint160 sqrtPriceX96,,,) = c.poolManager.getSlot0(perpId);
@@ -126,7 +126,7 @@ library MakerActions {
         if (!revertChanges) checkLockup(makerPos.entryTimestamp, perp.makerLockupPeriod);
 
         uint256 scaledMargin = makerPos.margin.scale6To18();
-        perp.totalMargin -= scaledMargin.toUint128();
+        perp.totalMargin -= makerPos.margin;
 
         (uint128 perpsReceived, uint128 usdReceived) =
             c.posm.burnLiqPos(key, params.posId, params.minAmt0Out, params.minAmt1Out, params.timeout);

@@ -44,7 +44,7 @@ library TakerActions {
 
         // scale margin to 18 decimals, and add to total margin
         uint256 scaledMargin = params.margin.scale6To18();
-        perp.totalMargin += scaledMargin.toUint128();
+        perp.totalMargin += params.margin;
 
         uint128 size;
         uint128 value = scaledMargin.mulDiv(params.levX96, FixedPoint96.UINT_Q96).toUint128();
@@ -109,7 +109,7 @@ library TakerActions {
         IPerpManager.TakerPos memory takerPos = perp.takerPositions[params.posId];
 
         uint256 scaledMargin = takerPos.margin.scale6To18();
-        perp.totalMargin -= scaledMargin.toUint128();
+        perp.totalMargin -= takerPos.margin;
 
         uint128 notional;
         int128 pnl;
