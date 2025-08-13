@@ -18,7 +18,7 @@ library SharedPositionLogic {
     using FixedPointMathLib for uint256;
     using TokenMath for *;
     using SafeTransferLib for address;
-    using PerpLogic for IPerpManager.Perp;
+    using PerpLogic for *;
     using UniswapV4Utility for *;
     using TickTWAP for TickTWAP.Observation[MAX_CARDINALITY];
 
@@ -57,7 +57,7 @@ library SharedPositionLogic {
 
     function closePosition(
         IPerpManager.Perp storage perp,
-        address usdc,
+        IPerpManager.ExternalContracts calldata c,
         address holder,
         uint256 scaledMargin,
         int256 pnl,
@@ -80,11 +80,13 @@ library SharedPositionLogic {
         } else if (wasLiquidation) {
             // If margin after fee is below liquidation threshold, handle liquidation payout
             // Liquidation payout: send remaining margin to position holder, liquidation fee to liquidator
-            if (!doNotPayout) usdc.safeTransferFrom(perp.vault, holder, effectiveMargin.scale18To6());
-            usdc.safeTransferFrom(perp.vault, msg.sender, liquidationFeeAmt.scale18To6());
+            if (!doNotPayout) c.usdc.safeTransferFrom(perp.vault, holder, effectiveMargin.scale18To6());
+            c.usdc.safeTransferFrom(perp.vault, msg.sender, liquidationFeeAmt.scale18To6());
         } else if (holder == msg.sender) {
             // If not liquidated and caller is the owner, return effective margin
-            if (!doNotPayout) usdc.safeTransferFrom(perp.vault, holder, effectiveMargin.scale18To6());
+            if (!doNotPayout) c.usdc.safeTransferFrom(perp.vault, holder, effectiveMargin.scale18To6());
+            // revert if price impact was too high
+            checkPriceImpact(perp, c);
         } else if (doNotPayout) {
             // if not liquidation and caller not holder but force closing, return
             return wasLiquidation;
@@ -126,6 +128,31 @@ library SharedPositionLogic {
             liquidatable = levX96 >= perp.liquidationLevX96;
 
             if (liquidatable) effectiveMargin = netMarginWithFee;
+        }
+    }
+
+    function checkPriceImpact(
+        IPerpManager.Perp storage perp,
+        IPerpManager.ExternalContracts calldata c
+    )
+        internal
+        view
+    {
+        (uint160 sqrtPriceX96, int24 currentTick) = c.poolManager.getSqrtPriceX96AndTick(perp.key.toId());
+
+        // get mark twap, and calculate price band around it
+        uint256 markTwapX96 = perp.getTWAP(perp.twapWindow, currentTick);
+
+        uint256 priceImpactBandLowerX96 = FixedPoint96.UINT_Q96 - perp.priceImpactBandX96;
+        uint256 priceImpactBandUpperX96 = FixedPoint96.UINT_Q96 + perp.priceImpactBandX96;
+
+        uint256 minPriceX96 = markTwapX96.mulDiv(priceImpactBandLowerX96, FixedPoint96.UINT_Q96);
+        uint256 maxPriceX96 = markTwapX96.mulDiv(priceImpactBandUpperX96, FixedPoint96.UINT_Q96);
+
+        // ensure new price is within price band
+        uint256 priceX96 = sqrtPriceX96.toPriceX96();
+        if (priceX96 < minPriceX96 || priceX96 > maxPriceX96) {
+            revert IPerpManager.PriceImpactTooHigh(priceX96, minPriceX96, maxPriceX96);
         }
     }
 }

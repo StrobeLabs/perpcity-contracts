@@ -248,21 +248,6 @@ library Hook {
             perp.twapState.cardinalityNext
         );
 
-        // get mark twap, and calculate price band around it
-        uint256 markTwapX96 = perp.getTWAP(perp.twapWindow, endingTick);
-
-        uint256 priceImpactBandLowerX96 = FixedPoint96.UINT_Q96 - perp.priceImpactBandX96;
-        uint256 priceImpactBandUpperX96 = FixedPoint96.UINT_Q96 + perp.priceImpactBandX96;
-
-        uint256 minPriceX96 = markTwapX96.mulDiv(priceImpactBandLowerX96, FixedPoint96.UINT_Q96);
-        uint256 maxPriceX96 = markTwapX96.mulDiv(priceImpactBandUpperX96, FixedPoint96.UINT_Q96);
-
-        // ensure new price is within price band
-        uint256 priceX96 = sqrtPriceX96.toPriceX96();
-        if (priceX96 < minPriceX96 || priceX96 > maxPriceX96) {
-            revert IPerpManager.PriceImpactTooHigh(priceX96, minPriceX96, maxPriceX96);
-        }
-
         return (BaseHook.afterSwap.selector, 0);
     }
 
