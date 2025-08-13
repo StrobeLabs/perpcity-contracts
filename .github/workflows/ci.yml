@@ -59,6 +59,8 @@ jobs:
     steps:
       - name: "Check out the repo"
         uses: "actions/checkout@v4"
+        with:
+          submodules: true
 
       - name: "Install Foundry"
         uses: "foundry-rs/foundry-toolchain@v1"
