@@ -28,7 +28,7 @@ library SharedPositionLogic {
         address holder,
         uint128 margin
     )
-        external
+        internal
     {
         (uint160 sqrtPriceX96, int24 currentTick) = c.poolManager.getSqrtPriceX96AndTick(perp.key.toId());
 
