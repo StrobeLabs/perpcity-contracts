@@ -229,16 +229,18 @@ library Hook {
 
         int24 currentTick = startingTick;
         bool isInitialized;
+        bool zeroForOne = params.zeroForOne;
 
         // iterate over crossed ticks, and cross them in our tick mapping to mimick uniswap pool's ticks
         do {
             (currentTick, isInitialized) =
-                c.poolManager.nextInitializedTickWithinOneWord(poolId, currentTick, key.tickSpacing, params.zeroForOne);
+                c.poolManager.nextInitializedTickWithinOneWord(poolId, currentTick, key.tickSpacing, zeroForOne);
 
             if (isInitialized) {
                 perp.tickGrowthInfo.cross(currentTick, perp.twPremiumX96, perp.twPremiumDivBySqrtPriceX96);
             }
-        } while (!isInitialized || currentTick < endingTick);
+            // stop if we pass the ending tick
+        } while (zeroForOne ? (currentTick > endingTick) : (currentTick < endingTick));
 
         // update mark twap
         (perp.twapState.index, perp.twapState.cardinality) = perp.twapState.observations.write(
