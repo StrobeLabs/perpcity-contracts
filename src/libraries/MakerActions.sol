@@ -262,7 +262,8 @@ library MakerActions {
             perp.totalMargin += margin.toUint128();
 
             // store taker position
-            perp.takerPositions[perp.nextTakerPosId] = IPerpManager.TakerPos({
+            uint128 takerPosId = perp.nextTakerPosId;
+            perp.takerPositions[takerPosId] = IPerpManager.TakerPos({
                 holder: holder,
                 isLong: isExcessLong,
                 size: absExcessPerps,
@@ -272,7 +273,9 @@ library MakerActions {
             });
             perp.nextTakerPosId++;
 
-            emit IPerpManager.TakerPositionOpened(perp.key.toId(), perp.nextTakerPosId - 1, sqrtPriceX96);
+            emit IPerpManager.TakerPositionOpened(
+                perp.key.toId(), takerPosId, perp.takerPositions[takerPosId], sqrtPriceX96
+            );
         }
     }
 }
