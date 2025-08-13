@@ -8,7 +8,6 @@ import {ITWAPBeacon} from "../interfaces/ITWAPBeacon.sol";
 import {MAX_CARDINALITY} from "../utils/Constants.sol";
 import {FixedPoint96} from "./FixedPoint96.sol";
 import {MoreSignedMath} from "./MoreSignedMath.sol";
-import {Tick} from "./Tick.sol";
 import {TickTWAP} from "./TickTWAP.sol";
 import {UniswapV4Utility} from "./UniswapV4Utility.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";

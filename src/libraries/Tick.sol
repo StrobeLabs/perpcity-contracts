@@ -2,9 +2,7 @@
 pragma solidity ^0.8.26;
 
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
-import {BitMath} from "@uniswap/v4-core/src/libraries/BitMath.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 
 // modified from https://github.com/perpetual-protocol/perp-curie-contract/blob/main/contracts/lib/Tick.sol
 library Tick {

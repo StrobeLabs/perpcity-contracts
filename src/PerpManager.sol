@@ -5,7 +5,6 @@ import {IPerpManager} from "./interfaces/IPerpManager.sol";
 import {Hook} from "./libraries/Hook.sol";
 import {LivePositionDetailsReverter} from "./libraries/LivePositionDetailsReverter.sol";
 import {MakerActions} from "./libraries/MakerActions.sol";
-
 import {MarketDeath} from "./libraries/MarketDeath.sol";
 import {PerpLogic} from "./libraries/PerpLogic.sol";
 import {TakerActions} from "./libraries/TakerActions.sol";
