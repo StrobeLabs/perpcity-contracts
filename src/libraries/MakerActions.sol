@@ -270,6 +270,9 @@ library MakerActions {
                 entryValue: 0, // entryValue is 0, so that pnl represents the correct profit/loss from settling excess
                 entryTwPremiumX96: perp.twPremiumX96
             });
+            perp.nextTakerPosId++;
+
+            emit IPerpManager.TakerPositionOpened(perp.key.toId(), perp.nextTakerPosId - 1, sqrtPriceX96);
         }
     }
 }

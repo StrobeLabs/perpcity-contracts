@@ -36,9 +36,8 @@ library TakerActions {
     {
         if (params.margin == 0) revert IPerpManager.InvalidMargin(params.margin);
         uint256 lev = params.levX96;
-        if (lev == perp.maxOpeningLevX96) revert IPerpManager.InvalidLevX96(params.levX96, perp.maxOpeningLevX96);
         uint128 maxLev = perp.maxOpeningLevX96;
-        if (lev > maxLev) revert IPerpManager.InvalidLevX96(lev, maxLev);
+        if (lev == 0 || lev > maxLev) revert IPerpManager.InvalidLevX96(lev, maxLev);
 
         PoolKey memory key = perp.key;
         PoolId perpId = key.toId();
