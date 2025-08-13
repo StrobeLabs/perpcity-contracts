@@ -266,7 +266,7 @@ contract PerpManager is IPerpManager, BaseHook {
     function _afterSwap(
         address, // sender
         PoolKey calldata key,
-        SwapParams calldata, // params
+        SwapParams calldata params,
         BalanceDelta, // delta
         bytes calldata // hookData
     )
@@ -274,7 +274,7 @@ contract PerpManager is IPerpManager, BaseHook {
         override
         returns (bytes4, int128)
     {
-        return perps[key.toId()].afterSwap(c, key);
+        return perps[key.toId()].afterSwap(c, key, params);
     }
 
     function _beforeDonate(

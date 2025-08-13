@@ -211,7 +211,8 @@ library Hook {
     function afterSwap(
         IPerpManager.Perp storage perp,
         IPerpManager.ExternalContracts storage c,
-        PoolKey calldata key
+        PoolKey calldata key,
+        SwapParams calldata params
     )
         internal
         returns (bytes4, int128)
@@ -232,7 +233,7 @@ library Hook {
         // iterate over crossed ticks, and cross them in our tick mapping to mimick uniswap pool's ticks
         do {
             (currentTick, isInitialized) =
-                c.poolManager.nextInitializedTickWithinOneWord(poolId, currentTick, key.tickSpacing, false);
+                c.poolManager.nextInitializedTickWithinOneWord(poolId, currentTick, key.tickSpacing, params.zeroForOne);
 
             if (isInitialized) {
                 perp.tickGrowthInfo.cross(currentTick, perp.twPremiumX96, perp.twPremiumDivBySqrtPriceX96);
