@@ -43,6 +43,9 @@ library MakerActions {
     {
         if (params.margin == 0) revert IPerpManager.InvalidMargin(params.margin);
         if (params.liquidity == 0) revert IPerpManager.InvalidLiquidity(params.liquidity);
+        if (params.tickLower >= params.tickUpper) {
+            revert IPerpManager.InvalidTickRange(params.tickLower, params.tickUpper);
+        }
 
         PoolKey memory key = perp.key;
         PoolId perpId = key.toId();
@@ -60,8 +63,8 @@ library MakerActions {
         if (levX96 > perp.maxOpeningLevX96) revert IPerpManager.InvalidLevX96(levX96, perp.maxOpeningLevX96);
 
         // mint underlying lp position
-        uint128 perpsBorrowed;
-        uint128 usdBorrowed;
+        uint256 perpsBorrowed;
+        uint256 usdBorrowed;
         (makerPosId, perpsBorrowed, usdBorrowed) = c.posm.mintLiqPos(
             key,
             params.tickLower,
@@ -79,8 +82,8 @@ library MakerActions {
             liquidity: params.liquidity,
             tickLower: params.tickLower,
             tickUpper: params.tickUpper,
-            perpsBorrowed: perpsBorrowed,
-            usdBorrowed: usdBorrowed,
+            perpsBorrowed: perpsBorrowed.toUint128(),
+            usdBorrowed: usdBorrowed.toUint128(),
             entryTwPremiumX96: perp.twPremiumX96,
             entryTwPremiumDivBySqrtPriceX96: perp.twPremiumDivBySqrtPriceX96,
             entryTimestamp: block.timestamp.toUint32()
@@ -128,19 +131,19 @@ library MakerActions {
         uint256 scaledMargin = makerPos.margin.scale6To18();
         perp.totalMargin -= makerPos.margin;
 
-        (uint128 perpsReceived, uint128 usdReceived) =
+        (uint256 perpsReceived, uint256 usdReceived) =
             c.posm.burnLiqPos(key, params.posId, params.minAmt0Out, params.minAmt1Out, params.timeout);
 
-        int128 pnl = int128(usdReceived) - int128(makerPos.usdBorrowed);
-        int128 excessPerps = int128(perpsReceived) - int128(makerPos.perpsBorrowed);
+        int256 pnl = int256(usdReceived) - int256(uint256(makerPos.usdBorrowed));
+        int256 excessPerps = int256(perpsReceived) - int256(uint256(makerPos.perpsBorrowed));
         uint128 absExcessPerps = excessPerps.abs().toUint128();
 
         if (excessPerps < 0) {
             // must buy perps to pay back debt
-            pnl -= int128(c.router.swapExactOut(key, false, absExcessPerps, params.maxAmt1In, 0, params.timeout));
+            pnl -= int256(c.router.swapExactOut(key, false, absExcessPerps, params.maxAmt1In, 0, params.timeout));
         } else if (excessPerps > 0) {
             // must sell excess perp contracts
-            pnl += int128(c.router.swapExactIn(key, true, absExcessPerps, params.minAmt1Out, 0, params.timeout));
+            pnl += int256(c.router.swapExactIn(key, true, absExcessPerps, params.minAmt1Out, 0, params.timeout));
         }
 
         (uint160 sqrtPriceX96, int24 currentTick) = c.poolManager.getSqrtPriceX96AndTick(perpId);

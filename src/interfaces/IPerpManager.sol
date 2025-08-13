@@ -154,4 +154,5 @@ interface IPerpManager {
     error InvalidFundingInterval(uint32 fundingInterval);
     error InvalidPriceImpactBand(uint128 priceImpactBandX96);
     error InvalidMarketDeathThreshold(uint128 marketDeathThresholdX96);
+    error InvalidTickRange(int24 tickLower, int24 tickUpper);
 }

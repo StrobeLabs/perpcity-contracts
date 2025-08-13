@@ -36,6 +36,7 @@ library TakerActions {
     {
         if (params.margin == 0) revert IPerpManager.InvalidMargin(params.margin);
         uint256 lev = params.levX96;
+        if (lev == perp.maxOpeningLevX96) revert IPerpManager.InvalidLevX96(params.levX96, perp.maxOpeningLevX96);
         uint128 maxLev = perp.maxOpeningLevX96;
         if (lev > maxLev) revert IPerpManager.InvalidLevX96(lev, maxLev);
 
@@ -46,7 +47,7 @@ library TakerActions {
         uint256 scaledMargin = params.margin.scale6To18();
         perp.totalMargin += params.margin;
 
-        uint128 size;
+        uint256 size;
         uint128 value = scaledMargin.mulDiv(params.levX96, FixedPoint96.UINT_Q96).toUint128();
 
         if (params.isLong) {
@@ -63,7 +64,7 @@ library TakerActions {
         perp.takerPositions[takerPosId] = IPerpManager.TakerPos({
             holder: msg.sender,
             isLong: params.isLong,
-            size: size,
+            size: size.toUint128(),
             margin: params.margin,
             entryValue: value,
             entryTwPremiumX96: perp.twPremiumX96
@@ -111,21 +112,21 @@ library TakerActions {
         uint256 scaledMargin = takerPos.margin.scale6To18();
         perp.totalMargin -= takerPos.margin;
 
-        uint128 notional;
-        int128 pnl;
+        uint256 notional;
+        int256 pnl;
 
         if (takerPos.isLong) {
             // sell perps for usd (swap in perps, get out usd)
             uint128 amountIn = takerPos.size;
             notional = c.router.swapExactIn(key, true, amountIn, params.minAmt1Out, 0, params.timeout);
             // usd received minus entry cost
-            pnl = int128(notional) - int128(takerPos.entryValue);
+            pnl = int256(notional) - int256(uint256(takerPos.entryValue));
         } else {
             // buy back perps for usd (swap in usd, get out perps)
             uint128 amountOut = takerPos.size;
             notional = c.router.swapExactOut(key, false, amountOut, params.maxAmt1In, 0, params.timeout);
             // entry loan value minus usd used to buy back and pay debt
-            pnl = int128(takerPos.entryValue) - int128(notional);
+            pnl = int256(uint256(takerPos.entryValue)) - int256(notional);
         }
 
         int256 twPremiumGrowthX96 = perp.twPremiumX96 - takerPos.entryTwPremiumX96;

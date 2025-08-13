@@ -62,7 +62,7 @@ library UniswapV4Utility {
         uint256 timeout
     )
         internal
-        returns (uint128 tokenId, uint128 amount0In, uint128 amount1In)
+        returns (uint128 tokenId, uint256 amount0In, uint256 amount1In)
     {
         // Prepare parameters for each action
         bytes[] memory params = new bytes[](2);
@@ -86,8 +86,8 @@ library UniswapV4Utility {
         uint256 amount1BalanceAfter = poolKey.currency1.balanceOfSelf();
 
         // Calculate the input amounts
-        amount0In = (amount0BalanceBefore - amount0BalanceAfter).toUint128();
-        amount1In = (amount1BalanceBefore - amount1BalanceAfter).toUint128();
+        amount0In = amount0BalanceBefore - amount0BalanceAfter;
+        amount1In = amount1BalanceBefore - amount1BalanceAfter;
 
         // Verify the input amounts are at most the maximum allowed
         if (amount0In > amount0Max) revert ExcessiveInputAmount(amount0In, amount0Max);
@@ -103,7 +103,7 @@ library UniswapV4Utility {
         uint256 timeout
     )
         internal
-        returns (uint128 amount0Out, uint128 amount1Out)
+        returns (uint256 amount0Out, uint256 amount1Out)
     {
         // Prepare parameters for each action
         bytes[] memory params = new bytes[](2);
@@ -123,8 +123,8 @@ library UniswapV4Utility {
         uint256 amount1BalanceAfter = poolKey.currency1.balanceOfSelf();
 
         // Calculate the output amounts
-        amount0Out = (amount0BalanceAfter - amount0BalanceBefore).toUint128();
-        amount1Out = (amount1BalanceAfter - amount1BalanceBefore).toUint128();
+        amount0Out = amount0BalanceAfter - amount0BalanceBefore;
+        amount1Out = amount1BalanceAfter - amount1BalanceBefore;
 
         // Verify the output amounts are at least the minimum required
         if (amount0Out < amount0Min) revert InsufficientOutputAmount(amount0Out, amount0Min);
@@ -141,7 +141,7 @@ library UniswapV4Utility {
         uint256 timeout
     )
         internal
-        returns (uint128 amountOut)
+        returns (uint256 amountOut)
     {
         // Prepare parameters for each action
         bytes[] memory params = new bytes[](3);
@@ -176,7 +176,7 @@ library UniswapV4Utility {
 
         // Calculate and verify the output amount
         uint256 outputCurrencyBalanceAfter = outputCurrency.balanceOfSelf();
-        amountOut = (outputCurrencyBalanceAfter - outputCurrencyBalanceBefore).toUint128();
+        amountOut = outputCurrencyBalanceAfter - outputCurrencyBalanceBefore;
         if (amountOut < minAmountOut) revert InsufficientOutputAmount(amountOut, minAmountOut);
     }
 
@@ -190,7 +190,7 @@ library UniswapV4Utility {
         uint256 timeout
     )
         internal
-        returns (uint128 amountIn)
+        returns (uint256 amountIn)
     {
         // Prepare parameters for each action
         bytes[] memory params = new bytes[](3);
@@ -225,7 +225,7 @@ library UniswapV4Utility {
 
         // Verify and return the output amount
         uint256 inputCurrencyBalanceAfter = inputCurrency.balanceOfSelf();
-        amountIn = (inputCurrencyBalanceBefore - inputCurrencyBalanceAfter).toUint128();
+        amountIn = inputCurrencyBalanceBefore - inputCurrencyBalanceAfter;
         if (amountIn > maxAmountIn) revert ExcessiveInputAmount(amountIn, maxAmountIn);
     }
 

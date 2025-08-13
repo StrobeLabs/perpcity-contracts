@@ -60,7 +60,7 @@ library SharedPositionLogic {
         address usdc,
         address holder,
         uint256 scaledMargin,
-        int128 pnl,
+        int256 pnl,
         int256 funding,
         uint256 notional,
         bool revertChanges,
@@ -98,7 +98,7 @@ library SharedPositionLogic {
     function isLiquidatable(
         IPerpManager.Perp storage perp,
         uint256 scaledEntryMargin,
-        int128 pnl,
+        int256 pnl,
         int256 funding,
         uint256 notional
     )
