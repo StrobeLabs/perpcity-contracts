@@ -22,7 +22,7 @@ import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol
 library MakerActions {
     using StateLibrary for IPoolManager;
     using FixedPointMathLib for *;
-    using TokenMath for uint128;
+    using TokenMath for *;
     using UniswapV4Utility for *;
     using SafeCastLib for *;
     using SafeTransferLib for address;
@@ -134,15 +134,8 @@ library MakerActions {
 
         int256 pnl = int256(usdReceived) - int256(uint256(makerPos.usdBorrowed));
         int256 excessPerps = int256(perpsReceived) - int256(uint256(makerPos.perpsBorrowed));
-        uint128 absExcessPerps = excessPerps.abs().toUint128();
 
-        if (excessPerps < 0) {
-            // must buy perps to pay back debt
-            pnl -= int256(c.router.swapExactOut(key, false, absExcessPerps, params.maxAmt1In, 0, params.timeout));
-        } else if (excessPerps > 0) {
-            // must sell excess perp contracts
-            pnl += int256(c.router.swapExactIn(key, true, absExcessPerps, params.minAmt1Out, 0, params.timeout));
-        }
+        pnl += settleExcess(perp, c, params, excessPerps, makerPos.holder);
 
         (uint160 sqrtPriceX96, int24 currentTick) = c.poolManager.getSqrtPriceX96AndTick(perpId);
 
@@ -216,6 +209,67 @@ library MakerActions {
         // ensure lockupPeriod has passed since entryTimestamp
         if (block.timestamp <= entryTimestamp + lockupPeriod) {
             revert IPerpManager.MakerPositionLocked(block.timestamp, entryTimestamp + lockupPeriod);
+        }
+    }
+
+    function settleExcess(
+        IPerpManager.Perp storage perp,
+        IPerpManager.ExternalContracts calldata c,
+        IPerpManager.ClosePositionParams calldata params,
+        int256 excessPerps,
+        address holder
+    )
+        internal
+        returns (int256 pnlChange)
+    {
+        PoolKey memory key = perp.key;
+
+        uint128 absExcessPerps = excessPerps.abs().toUint128();
+
+        bool reverted;
+        bool isExcessLong = excessPerps > 0; // the directional exposure that the excess perps is causing
+
+        if (isExcessLong) {
+            // must sell excess perp contracts to close long exposure
+            uint256 usdOut;
+            (usdOut, reverted) = c.router.swapExactIn(key, true, absExcessPerps, params.minAmt1Out, 0, params.timeout);
+
+            // if swap was successful, update pnlChange with profit from selling
+            if (!reverted) pnlChange = int256(usdOut);
+        } else if (excessPerps != 0) {
+            // if excessPerps != 0, there is a short exposure to close
+            // must buy perps to pay back debt / close short exposure
+            uint256 usdIn;
+            (usdIn, reverted) = c.router.swapExactOut(key, false, absExcessPerps, params.maxAmt1In, 0, params.timeout);
+
+            // if swap was successful, update pnlChange with cost of buying
+            if (!reverted) pnlChange = -int256(usdIn);
+        }
+
+        // if the swap reverted, there was no liquidity to swap against while settling excess
+        // so, we need to store a taker position with the corresponding excess exposure
+        if (reverted) {
+            (uint160 sqrtPriceX96,,,) = c.poolManager.getSlot0(key.toId());
+
+            // notional = size * price
+            uint256 notional = absExcessPerps.mulDiv(sqrtPriceX96.toPriceX96(), FixedPoint96.UINT_Q96);
+            // margin = notional / maxOpeningLev; the min margin to open a max leverage position
+            uint256 margin = notional.mulDiv(FixedPoint96.UINT_Q96, perp.maxOpeningLevX96).scale18To6();
+
+            // it costs the holder margin amount to open this position
+            pnlChange = -int256(margin.scale6To18());
+            // add margin to total margin
+            perp.totalMargin += margin.toUint128();
+
+            // store taker position
+            perp.takerPositions[perp.nextTakerPosId] = IPerpManager.TakerPos({
+                holder: holder,
+                isLong: isExcessLong,
+                size: absExcessPerps,
+                margin: margin.toUint128(),
+                entryValue: 0, // entryValue is 0, so that pnl represents the correct profit/loss from settling excess
+                entryTwPremiumX96: perp.twPremiumX96
+            });
         }
     }
 }

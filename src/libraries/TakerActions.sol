@@ -50,12 +50,17 @@ library TakerActions {
         uint256 size;
         uint128 value = scaledMargin.mulDiv(params.levX96, FixedPoint96.UINT_Q96).toUint128();
 
+        bool reverted;
         if (params.isLong) {
             // if long, swap usd in for perps out; buying perps
-            size = c.router.swapExactIn(key, false, value, params.minAmt0Out, perp.tradingFee, params.timeout);
+            (size, reverted) =
+                c.router.swapExactIn(key, false, value, params.minAmt0Out, perp.tradingFee, params.timeout);
+            if (reverted) revert UniswapV4Utility.SwapReverted();
         } else {
             // if short, swap perps in for usd out; borrowing then selling perps
-            size = c.router.swapExactOut(key, true, value, params.maxAmt0In, perp.tradingFee, params.timeout);
+            (size, reverted) =
+                c.router.swapExactOut(key, true, value, params.maxAmt0In, perp.tradingFee, params.timeout);
+            if (reverted) revert UniswapV4Utility.SwapReverted();
         }
 
         // revert if price impact was too high
@@ -118,16 +123,19 @@ library TakerActions {
         uint256 notional;
         int256 pnl;
 
+        bool reverted;
         if (takerPos.isLong) {
             // sell perps for usd (swap in perps, get out usd)
             uint128 amountIn = takerPos.size;
-            notional = c.router.swapExactIn(key, true, amountIn, params.minAmt1Out, 0, params.timeout);
+            (notional, reverted) = c.router.swapExactIn(key, true, amountIn, params.minAmt1Out, 0, params.timeout);
+            if (reverted) revert UniswapV4Utility.SwapReverted();
             // usd received minus entry cost
             pnl = int256(notional) - int256(uint256(takerPos.entryValue));
         } else {
             // buy back perps for usd (swap in usd, get out perps)
             uint128 amountOut = takerPos.size;
-            notional = c.router.swapExactOut(key, false, amountOut, params.maxAmt1In, 0, params.timeout);
+            (notional, reverted) = c.router.swapExactOut(key, false, amountOut, params.maxAmt1In, 0, params.timeout);
+            if (reverted) revert UniswapV4Utility.SwapReverted();
             // entry loan value minus usd used to buy back and pay debt
             pnl = int256(uint256(takerPos.entryValue)) - int256(notional);
         }

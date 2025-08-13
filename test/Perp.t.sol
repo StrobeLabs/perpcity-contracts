@@ -380,44 +380,43 @@ contract PerpTest is Test, Fixtures {
         console2.log();
 
         vm.stopPrank();
-        // WILL REVERT BECAUSE THERE IS NO LIQUIDITY TO SWAP AGAINST WHILE SETTLING EXCESS
-        // vm.startPrank(maker1);
+        vm.startPrank(maker1);
 
-        // (int256 maker1Pnl, int256 maker1Funding, int256 maker1EffectiveMargin, bool maker1IsLiquidatable) =
-        //     perpManager.liveMakerDetails(poolId, makerPosId);
-        // console2.log("liveMakerDetails before state change");
-        // console2.log("maker1 pnl", maker1Pnl);
-        // console2.log("maker1 funding", maker1Funding);
-        // console2.log("maker1 effectiveMargin", maker1EffectiveMargin);
-        // console2.log("maker1 isLiquidatable", maker1IsLiquidatable);
-        // console2.log();
+        (int256 maker1Pnl, int256 maker1Funding, int256 maker1EffectiveMargin, bool maker1IsLiquidatable) =
+            perpManager.liveMakerDetails(poolId, makerPosId);
+        console2.log("liveMakerDetails before state change");
+        console2.log("maker1 pnl", maker1Pnl);
+        console2.log("maker1 funding", maker1Funding);
+        console2.log("maker1 effectiveMargin", maker1EffectiveMargin);
+        console2.log("maker1 isLiquidatable", maker1IsLiquidatable);
+        console2.log();
 
-        // IPerpManager.ClosePositionParams memory closeMaker1PositionParams = IPerpManager.ClosePositionParams({
-        //     posId: makerPosId,
-        //     minAmt0Out: 0,
-        //     minAmt1Out: 0,
-        //     maxAmt1In: type(uint128).max,
-        //     timeout: 20
-        // });
-        // perpManager.closeMakerPosition(poolId, closeMaker1PositionParams);
+        IPerpManager.ClosePositionParams memory closeMaker1PositionParams = IPerpManager.ClosePositionParams({
+            posId: makerPosId,
+            minAmt0Out: 0,
+            minAmt1Out: 0,
+            maxAmt1In: type(uint128).max,
+            timeout: 20
+        });
+        perpManager.closeMakerPosition(poolId, closeMaker1PositionParams);
 
-        // console2.log("maker closes position with id", makerPosId);
-        // console2.log("maker balance", usdc.balanceOf(maker1));
-        // console2.log("mark twap", perpManager.getTWAP(poolId, TWAP_WINDOW));
-        // console2.log("index twap", ITWAPBeacon(address(beacon)).getTWAP(TWAP_WINDOW));
-        // console2.log();
+        console2.log("maker closes position with id", makerPosId);
+        console2.log("maker balance", usdc.balanceOf(maker1));
+        console2.log("mark twap", perpManager.getTWAP(poolId, TWAP_WINDOW));
+        console2.log("index twap", ITWAPBeacon(address(beacon)).getTWAP(TWAP_WINDOW));
+        console2.log();
 
-        // vm.stopPrank();
-        // vm.startPrank(perpCreator);
-        // console2.log("perp creator balance", usdc.balanceOf(perpCreator));
-        // vm.stopPrank();
+        vm.stopPrank();
+        vm.startPrank(perpCreator);
+        console2.log("perp creator balance", usdc.balanceOf(perpCreator));
+        vm.stopPrank();
 
-        // console2.log("perp manager balance", usdc.balanceOf(address(perpManager)));
-        // (address vault,,,,,,,,,,,,,,,,,,,,,,,,) = perpManager.perps(poolId);
-        // console2.log("perp vault balance", usdc.balanceOf(vault));
-        // console2.log("creation fee recipient balance", usdc.balanceOf(creationFeeRecipient));
-        // console2.log("mark twap", perpManager.getTWAP(poolId, TWAP_WINDOW));
-        // console2.log("index twap", ITWAPBeacon(address(beacon)).getTWAP(TWAP_WINDOW));
-        // console2.log();
+        console2.log("perp manager balance", usdc.balanceOf(address(perpManager)));
+        (address vault,,,,,,,,,,,,,,,,,,,,,,,,) = perpManager.perps(poolId);
+        console2.log("perp vault balance", usdc.balanceOf(vault));
+        console2.log("creation fee recipient balance", usdc.balanceOf(creationFeeRecipient));
+        console2.log("mark twap", perpManager.getTWAP(poolId, TWAP_WINDOW));
+        console2.log("index twap", ITWAPBeacon(address(beacon)).getTWAP(TWAP_WINDOW));
+        console2.log();
     }
 }

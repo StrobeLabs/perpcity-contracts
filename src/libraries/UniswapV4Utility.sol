@@ -24,6 +24,7 @@ library UniswapV4Utility {
 
     error InsufficientOutputAmount(uint256 amountOut, uint256 minAmountOut);
     error ExcessiveInputAmount(uint256 amountIn, uint256 maxAmountIn);
+    error SwapReverted();
 
     bytes constant MINT_LIQ_POS_ACTIONS = abi.encodePacked(uint8(Actions.MINT_POSITION), uint8(Actions.SETTLE_PAIR));
     bytes constant BURN_LIQ_POS_ACTIONS = abi.encodePacked(uint8(Actions.BURN_POSITION), uint8(Actions.TAKE_PAIR));
@@ -140,7 +141,7 @@ library UniswapV4Utility {
         uint256 timeout
     )
         internal
-        returns (uint256 amountOut)
+        returns (uint256 amountOut, bool reverted)
     {
         // Prepare parameters for each action
         bytes[] memory params = new bytes[](3);
@@ -169,9 +170,14 @@ library UniswapV4Utility {
         // Get balance of output currency before swap, used to calculate amountOut
         uint256 outputCurrencyBalanceBefore = outputCurrency.balanceOfSelf();
 
-        // Execute the swap
+        // Calculate the deadline
         uint256 deadline = block.timestamp + timeout;
-        router.execute(SWAP_EXACT_IN_COMMANDS, inputs, deadline);
+
+        // try to execute the swap, if it reverts, return 0 and set reverted to true
+        try router.execute(SWAP_EXACT_IN_COMMANDS, inputs, deadline) {}
+        catch {
+            return (0, true);
+        }
 
         // Calculate and verify the output amount
         uint256 outputCurrencyBalanceAfter = outputCurrency.balanceOfSelf();
@@ -189,7 +195,7 @@ library UniswapV4Utility {
         uint256 timeout
     )
         internal
-        returns (uint256 amountIn)
+        returns (uint256 amountIn, bool reverted)
     {
         // Prepare parameters for each action
         bytes[] memory params = new bytes[](3);
@@ -218,9 +224,14 @@ library UniswapV4Utility {
         // Get balance of output currency before swap, used to calculate amountOut
         uint256 inputCurrencyBalanceBefore = inputCurrency.balanceOfSelf();
 
-        // Execute the swap
+        // Calculate the deadline
         uint256 deadline = block.timestamp + timeout;
-        router.execute(SWAP_EXACT_OUT_COMMANDS, inputs, deadline);
+
+        // try to execute the swap, if it reverts, return 0 and set reverted to true
+        try router.execute(SWAP_EXACT_OUT_COMMANDS, inputs, deadline) {}
+        catch {
+            return (0, true);
+        }
 
         // Verify and return the output amount
         uint256 inputCurrencyBalanceAfter = inputCurrency.balanceOfSelf();
