@@ -129,7 +129,7 @@ library PerpLogic {
             revert IPerpManager.InvalidTradingFeeConfig(params.tradingFeeConfig);
         }
 
-        // maxFee = maxFeeMultiplier * startFee; this can't be more than 100%
+        // maxFee = maxFeeMultiplier * startFee; maxFee can't be more than 100%
         if (
             params.tradingFeeConfig.maxFeeMultiplierX96.mulDiv(
                 params.tradingFeeConfig.startFeeX96, FixedPoint96.UINT_Q96

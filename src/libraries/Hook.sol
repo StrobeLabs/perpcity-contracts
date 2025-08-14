@@ -2,15 +2,15 @@
 pragma solidity ^0.8.26;
 
 import {IPerpManager} from "../interfaces/IPerpManager.sol";
-import {FixedPoint96} from ".//FixedPoint96.sol";
-import {PerpLogic} from ".//PerpLogic.sol";
-import {Tick} from ".//Tick.sol";
-import {TickTWAP} from ".//TickTWAP.sol";
-import {TokenMath} from ".//TokenMath.sol";
+import {FixedPoint96} from "./FixedPoint96.sol";
+import {PerpLogic} from "./PerpLogic.sol";
+import {Tick} from "./Tick.sol";
+import {TickTWAP} from "./TickTWAP.sol";
+import {TokenMath} from "./TokenMath.sol";
 
 import {MAX_CARDINALITY} from "../utils/Constants.sol";
-import {TradingFee} from ".//TradingFee.sol";
-import {UniswapV4Utility} from ".//UniswapV4Utility.sol";
+import {TradingFee} from "./TradingFee.sol";
+import {UniswapV4Utility} from "./UniswapV4Utility.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
