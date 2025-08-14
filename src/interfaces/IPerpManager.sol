@@ -3,6 +3,8 @@ pragma solidity ^0.8.26;
 
 import {Tick} from "../libraries/Tick.sol";
 import {TickTWAP} from "../libraries/TickTWAP.sol";
+
+import {TradingFee} from "../libraries/TradingFee.sol";
 import {IUniversalRouter} from "@uniswap/universal-router/contracts/interfaces/IUniversalRouter.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -14,7 +16,6 @@ interface IPerpManager {
         address vault; // Address holding all usdc for the perp
         uint32 creationTimestamp; // Timestamp of perp creation
         uint32 makerLockupPeriod; // Time makers must wait before closing their position
-        uint24 tradingFee; // Fee charged in usdc on opening taker positions in hundredths of bips
         address beacon; // Address of the beacon contract that gives index price
         uint32 fundingInterval; // Amount of time it takes to experience 1 premium worth of funding per position size
         uint32 twapWindow; // Duration over which the mark and index TWAPs are calculated
@@ -35,6 +36,7 @@ interface IPerpManager {
         uint128 totalMargin; // Total margin in usdc (e.g., 100e6 = 100 usd)
         uint128 marketDeathThresholdX96; // Threshold of market health when market death is allowed (e.g., 0.95 = 95%)
         PoolKey key; // Uniswap's poolKey for identifying a pool
+        TradingFee.Config tradingFeeConfig; // Configuration for the trading fee curve
         TickTWAP.State twapState; // Helpers for computing mark twap
         mapping(uint128 => MakerPos) makerPositions; // All open maker positions
         mapping(uint128 => TakerPos) takerPositions; // All open taker positions
@@ -78,7 +80,6 @@ interface IPerpManager {
         uint32 fundingInterval; // Amount of time it takes to experience 1 premium worth of funding per position size
         address beacon; // Address of the beacon contract that gives index price
         int24 tickSpacing; // Tick spacing for the perp's Uniswap pool
-        uint24 tradingFee; // Fee charged in usdc on opening taker positions in hundredths of bips
         uint32 twapWindow; // Duration over which the mark and index TWAPs are calculated
         uint128 tradingFeeCreatorSplitX96; // Creator’s share of the trading fee (e.g., 0.05 = 5%)
         uint128 tradingFeeInsuranceSplitX96; // Share of the trading fee that goes towards insurance (e.g., 0.05 = 5%)
@@ -88,6 +89,7 @@ interface IPerpManager {
         uint128 liquidationFeeX96; // Fee charged in usdc when a position is liquidated (e.g., 0.05 = 5%)
         uint128 liquidatorFeeSplitX96; // Share of liquidation fee that goes towards the liquidator (e.g., 0.05 = 5%)
         uint128 marketDeathThresholdX96; // Market health threshold for when market death is allowed (e.g., 0.95 = 95%)
+        TradingFee.Config tradingFeeConfig; // Configuration for the trading fee curve
     }
 
     struct OpenMakerPositionParams {
@@ -136,7 +138,6 @@ interface IPerpManager {
     event MarketKilled(PoolId perpId);
 
     error InvalidBeaconAddress(address beacon);
-    error InvalidTradingFee(uint24 tradingFee);
     error InvalidTradingFeeSplits(uint256 tradingFeeInsuranceSplitX96, uint256 tradingFeeCreatorSplitX96);
     error InvalidMaxOpeningLev(uint128 maxOpeningLevX96);
     error InvalidLiquidationLev(uint128 liquidationLevX96, uint128 maxOpeningLevX96);
@@ -155,4 +156,6 @@ interface IPerpManager {
     error InvalidPriceImpactBand(uint128 priceImpactBandX96);
     error InvalidMarketDeathThreshold(uint128 marketDeathThresholdX96);
     error InvalidTickRange(int24 tickLower, int24 tickUpper);
+    error InvalidTradingFeeConfig(TradingFee.Config tradingFeeConfig);
+    error InvalidStartingSqrtPriceX96(uint160 startingSqrtPriceX96);
 }
