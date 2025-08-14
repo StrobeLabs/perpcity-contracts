@@ -123,15 +123,15 @@ library TakerActions {
         bool reverted;
         if (takerPos.isLong) {
             // sell perps for usd (swap in perps, get out usd)
-            uint128 amountIn = takerPos.size;
-            (notional, reverted) = c.router.swapExactIn(key, true, amountIn, params.minAmt1Out, false, params.timeout);
+            uint128 perpsIn = takerPos.size;
+            (notional, reverted) = c.router.swapExactIn(key, true, perpsIn, params.minAmt1Out, false, params.timeout);
             if (reverted) revert UniswapV4Utility.SwapReverted();
             // usd received minus entry cost
             pnl = int256(notional) - int256(uint256(takerPos.entryValue));
         } else {
             // buy back perps for usd (swap in usd, get out perps)
-            uint128 amountOut = takerPos.size;
-            (notional, reverted) = c.router.swapExactOut(key, false, amountOut, params.maxAmt1In, false, params.timeout);
+            uint128 perpsOut = takerPos.size;
+            (notional, reverted) = c.router.swapExactOut(key, false, perpsOut, params.maxAmt1In, false, params.timeout);
             if (reverted) revert UniswapV4Utility.SwapReverted();
             // entry loan value minus usd used to buy back and pay debt
             pnl = int256(uint256(takerPos.entryValue)) - int256(notional);

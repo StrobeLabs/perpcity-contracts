@@ -21,20 +21,20 @@ interface IPerpManager {
         uint32 twapWindow; // Duration over which the mark and index TWAPs are calculated
         uint32 lastTwPremiumsUpdate; // Timestamp of last twPremiumX96 & twPremiumDivBySqrtPriceX96 update
         address creator; // Address of the creator of the perp that receives a portion of the trading fee
-        uint128 tradingFeeCreatorSplitX96; // Creator’s share of the trading fee (e.g., 0.05 = 5%)
-        uint128 tradingFeeInsuranceSplitX96; // Share of the trading fee that goes towards insurance (e.g., 0.05 = 5%)
+        uint128 tradingFeeCreatorSplitX96; // Creator’s share of the trading fee (e.g. 0.05 = 5%)
+        uint128 tradingFeeInsuranceSplitX96; // Share of the trading fee that goes towards insurance (e.g. 0.05 = 5%)
         int256 twPremiumX96; // Time-weighted cumulative funding premium (mark - index), scaled by Q96 & WAD
         int256 twPremiumDivBySqrtPriceX96; // Time-weighted cumulative (premium / sqrtPrice), scaled by Q96 & WAD
         int256 premiumPerSecondX96; // Current funding premium per second, scaled by Q96 and WAD
         uint128 nextTakerPosId; // ID of the next taker position opened
-        uint128 priceImpactBandX96; // Maximum allowed divergence between mark and mark twap (e.g., 0.05 = 5%)
+        uint128 priceImpactBandX96; // Maximum allowed divergence between mark and mark twap (e.g. 0.05 = 5%)
         uint128 maxOpeningLevX96; // Maximum leverage allowed when opening any position
         uint128 liquidationLevX96; // Leverage at which a position is considered liquidatable
-        uint128 liquidationFeeX96; // Fee charged in usdc when a position is liquidated (e.g., 0.05 = 5%)
-        uint128 liquidatorFeeSplitX96; // Share of liquidation fee that goes towards the liquidator (e.g., 0.05 = 5%)
-        uint128 badDebt; // Amount of usdc that has been lost without margin covering it (e.g., 100e6 = 100 usd)
-        uint128 totalMargin; // Total margin in usdc (e.g., 100e6 = 100 usd)
-        uint128 marketDeathThresholdX96; // Threshold of market health when market death is allowed (e.g., 0.95 = 95%)
+        uint128 liquidationFeeX96; // Fee charged in usdc when a position is liquidated (e.g. 0.05 = 5%)
+        uint128 liquidatorFeeSplitX96; // Share of liquidation fee that goes towards the liquidator (e.g. 0.05 = 5%)
+        uint128 badDebt; // Amount of usdc that has been lost without margin covering it (e.g. 100e6 = 100 usd)
+        uint128 totalMargin; // Total margin in usdc (e.g. 100e6 = 100 usd)
+        uint128 marketDeathThresholdX96; // Threshold of market health when market death is allowed (e.g. 0.95 = 95%)
         PoolKey key; // Uniswap's poolKey for identifying a pool
         TradingFee.Config tradingFeeConfig; // Configuration for the trading fee curve
         TickTWAP.State twapState; // Helpers for computing mark twap
@@ -56,10 +56,10 @@ interface IPerpManager {
         uint32 entryTimestamp; // Timestamp of when the maker opened their position
         int24 tickLower; // Lower tick of the maker's position
         int24 tickUpper; // Upper tick of the maker's position
-        uint128 margin; // Margin in usdc (e.g., 100e6 = 100 usdc)
+        uint128 margin; // Margin in usdc (e.g. 100e6 = 100 usdc)
         uint128 liquidity; // Liquidity in Uniswap liquidity units
-        uint128 perpsBorrowed; // Amount of perp accounting tokens borrowed as liquidity in WAD (e.g., 2e18 = 2 perps)
-        uint128 usdBorrowed; // Amount of usd accounting tokens borrowed as liquidity in WAD (e.g., 100e10 = 100 usd)
+        uint128 perpsBorrowed; // Amount of perp accounting tokens borrowed as liquidity in WAD (e.g. 2e18 = 2 perps)
+        uint128 usdBorrowed; // Amount of usd accounting tokens borrowed as liquidity in WAD (e.g. 100e10 = 100 usd)
         int256 entryTwPremiumX96; // twPremiumX96 at the time of entry
         int256 entryTwPremiumDivBySqrtPriceX96; // twPremiumDivBySqrtPriceX96 at the time of entry
     }
@@ -67,9 +67,9 @@ interface IPerpManager {
     struct TakerPos {
         address holder; // Address of the taker
         bool isLong; // Whether the taker is long or short
-        uint128 size; // Size of the taker's position in WAD (e.g., 1e18 = 1 perp contracts)
-        uint128 margin; // Margin in usdc (e.g., 100e6 = 100 usdc)
-        uint128 entryValue; // Usd value of the taker's position at the time of entry in WAD (e.g., 100e18 = 100 usd)
+        uint128 size; // Size of the taker's position in WAD (e.g. 1e18 = 1 perp contracts)
+        uint128 margin; // Margin in usdc (e.g. 100e6 = 100 usdc)
+        uint128 entryValue; // Usd value of the taker's position at the time of entry in WAD (e.g. 100e18 = 100 usd)
         int256 entryTwPremiumX96; // twPremiumX96 at the time of entry
     }
 
@@ -81,19 +81,19 @@ interface IPerpManager {
         address beacon; // Address of the beacon contract that gives index price
         int24 tickSpacing; // Tick spacing for the perp's Uniswap pool
         uint32 twapWindow; // Duration over which the mark and index TWAPs are calculated
-        uint128 tradingFeeCreatorSplitX96; // Creator’s share of the trading fee (e.g., 0.05 = 5%)
-        uint128 tradingFeeInsuranceSplitX96; // Share of the trading fee that goes towards insurance (e.g., 0.05 = 5%)
-        uint128 priceImpactBandX96; // Maximum allowed divergence between mark and mark twap (e.g., 0.05 = 5%)
+        uint128 tradingFeeCreatorSplitX96; // Creator’s share of the trading fee (e.g. 0.05 = 5%)
+        uint128 tradingFeeInsuranceSplitX96; // Share of the trading fee that goes towards insurance (e.g. 0.05 = 5%)
+        uint128 priceImpactBandX96; // Maximum allowed divergence between mark and mark twap (e.g. 0.05 = 5%)
         uint128 maxOpeningLevX96; // Maximum leverage allowed when opening any position
         uint128 liquidationLevX96; // Leverage at which a position is considered liquidatable
-        uint128 liquidationFeeX96; // Fee charged in usdc when a position is liquidated (e.g., 0.05 = 5%)
-        uint128 liquidatorFeeSplitX96; // Share of liquidation fee that goes towards the liquidator (e.g., 0.05 = 5%)
-        uint128 marketDeathThresholdX96; // Market health threshold for when market death is allowed (e.g., 0.95 = 95%)
+        uint128 liquidationFeeX96; // Fee charged in usdc when a position is liquidated (e.g. 0.05 = 5%)
+        uint128 liquidatorFeeSplitX96; // Share of liquidation fee that goes towards the liquidator (e.g. 0.05 = 5%)
+        uint128 marketDeathThresholdX96; // Market health threshold for when market death is allowed (e.g. 0.95 = 95%)
         TradingFee.Config tradingFeeConfig; // Configuration for the trading fee curve
     }
 
     struct OpenMakerPositionParams {
-        uint128 margin; // Margin in usdc (e.g., 100e6 = 100 usdc)
+        uint128 margin; // Margin in usdc (e.g. 100e6 = 100 usdc)
         uint128 liquidity; // Liquidity in Uniswap liquidity units
         int24 tickLower; // Lower tick of the maker's position
         int24 tickUpper; // Upper tick of the maker's position
@@ -104,7 +104,7 @@ interface IPerpManager {
 
     struct OpenTakerPositionParams {
         bool isLong; // Whether the taker is long or short
-        uint128 margin; // Margin in usdc (e.g., 100e6 = 100 usdc)
+        uint128 margin; // Margin in usdc (e.g. 100e6 = 100 usdc)
         uint128 levX96; // Leverage to open the position at
         uint128 minAmt0Out; // Minimum amount of perp contracts to receive if long, otherwise ignored
         uint128 maxAmt0In; // Maximum amount of perp contracts to borrow and sell if short, otherwise ignored
@@ -113,7 +113,7 @@ interface IPerpManager {
 
     struct AddMarginParams {
         uint128 posId; // ID of the maker or taker position
-        uint128 margin; // Amount of usdc to add as margin (e.g., 100e6 = 100 usdc)
+        uint128 margin; // Amount of usdc to add as margin (e.g. 100e6 = 100 usdc)
     }
 
     struct ClosePositionParams {

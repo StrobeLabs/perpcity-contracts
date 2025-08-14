@@ -26,27 +26,18 @@ library TradingFee {
         uint128 baseFeeX96; // current percent fee if volatility is zero (e.g. 0.05 = 5%)
         uint128 startFeeX96; // percent fee when liquidity is zero and volatility is zero (e.g. 0.05 = 5%)
         uint128 targetFeeX96; // percent fee the curve approaches as liquidity is added and volatility is zero
-        uint128 decay; // constant controlling how quickly the fee decays from startFee to targetFee as liquidity increases; higher values mean slower decay
-        uint128 volatilityScalerX96; // constant scaling how much volatility affects the fee (e.g. 0 means no impact, 0.05 means higher impact)
-        uint128 maxFeeMultiplierX96; // constant controlling the maximum percent fee when volatility is very high (e.g. 1.5 means 150% of baseFee)
+        uint128 decay; // controls decay rate from startFee to targetFee as liquidity grows; higher value = slower decay
+        uint128 volatilityScalerX96; // scales volatility's impact on fee (e.g. 0 = no impact, 0.05 = higher impact)
+        uint128 maxFeeMultiplierX96; // determines max percent fee when volatility is high (e.g. 1.5 = 150% of baseFee)
     }
 
     // updates the portion of the overall fee function that is based on liquidity (baseFeeX96)
     function updateBaseFeeX96(IPerpManager.Perp storage perp, IPerpManager.ExternalContracts storage c) internal {
         Config storage config = perp.tradingFeeConfig;
 
-        console2.log("config.baseFeeX96: ", config.baseFeeX96);
-        console2.log("config.startFeeX96: ", config.startFeeX96);
-        console2.log("config.targetFeeX96: ", config.targetFeeX96);
-        console2.log("config.decay: ", config.decay);
-        console2.log("config.volatilityScalerX96: ", config.volatilityScalerX96);
-        console2.log("config.maxFeeMultiplierX96: ", config.maxFeeMultiplierX96);
-
         // calculate the weighted liquidity through dividing by the decay constant
         uint128 liquidity = c.poolManager.getLiquidity(perp.key.toId());
-        console2.log("liquidity: ", liquidity);
         uint256 weightedLiqX96 = liquidity.mulDiv(FixedPoint96.UINT_Q96, config.decay);
-        console2.log("weightedLiqX96: ", weightedLiqX96);
 
         // baseFee = targetFee + (startFee - targetFee) / (weightedLiq + 1)
         int256 targetFeeX96 = config.targetFeeX96.toInt256();
