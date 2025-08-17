@@ -34,13 +34,16 @@ contract PerpManager is IPerpManager, BaseHook {
     using MarketDeath for IPerpManager.Perp;
 
     IPerpManager.ExternalContracts public c;
+
     uint256 public immutable CREATION_FEE_AMT;
+    address public immutable CREATION_FEE_RECIPIENT;
 
     mapping(PoolId => IPerpManager.Perp) public perps;
 
-    constructor(ExternalContracts memory _c, uint256 _creationFee) BaseHook(_c.poolManager) {
+    constructor(ExternalContracts memory _c, uint256 _creationFee, address _creationFeeRecipient) BaseHook(_c.poolManager) {
         c = _c;
         CREATION_FEE_AMT = _creationFee;
+        CREATION_FEE_RECIPIENT = _creationFeeRecipient;
     }
 
     // ------------
@@ -50,7 +53,7 @@ contract PerpManager is IPerpManager, BaseHook {
     function createPerp(CreatePerpParams calldata params) external returns (PoolId perpId) {
         perpId = perps.createPerp(c, params);
         // transfer creation fee from sender to creation fee recipient
-        c.usdc.safeTransferFrom(msg.sender, c.creationFeeRecipient, CREATION_FEE_AMT);
+        c.usdc.safeTransferFrom(msg.sender, CREATION_FEE_RECIPIENT, CREATION_FEE_AMT);
     }
 
     function openMakerPosition(

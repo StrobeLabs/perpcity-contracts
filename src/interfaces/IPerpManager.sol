@@ -46,7 +46,6 @@ interface IPerpManager {
         IUniversalRouter router;
         IPositionManager posm;
         address usdc;
-        address creationFeeRecipient;
     }
 
     struct MakerPos {
@@ -155,4 +154,6 @@ interface IPerpManager {
     error InvalidPriceImpactBand(uint128 priceImpactBandX96);
     error InvalidMarketDeathThreshold(uint128 marketDeathThresholdX96);
     error InvalidTickRange(int24 tickLower, int24 tickUpper);
+
+    function createPerp(CreatePerpParams memory params) external returns (PoolId perpId);
 }
