@@ -157,6 +157,4 @@ interface IPerpManager {
     error InvalidTickRange(int24 tickLower, int24 tickUpper);
     error InvalidTradingFeeConfig(TradingFee.Config tradingFeeConfig);
     error InvalidStartingSqrtPriceX96(uint160 startingSqrtPriceX96);
-
-    function createPerp(CreatePerpParams memory params) external returns (PoolId perpId);
 }
