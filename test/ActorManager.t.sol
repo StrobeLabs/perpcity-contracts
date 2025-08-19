@@ -3,7 +3,7 @@ pragma solidity ^0.8.26;
 
 import {Test} from "forge-std/Test.sol";
 import {PerpManager} from "../src/PerpManager.sol";
-import {Hybrid} from "./actors/Hybrid.sol";
+import {Hybrid} from "./actors/Hybrid.t.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {ITWAPBeacon} from "../src/interfaces/ITWAPBeacon.sol";
 import {TestnetBeacon} from "../src/testnet/TestnetBeacon.sol";
@@ -11,8 +11,11 @@ import {IActor} from "./actors/interfaces/IActor.sol";
 import {FixedPoint96} from "../src/libraries/FixedPoint96.sol";
 import {TradingFee} from "../src/libraries/TradingFee.sol";
 import {IPerpManager} from "../src/interfaces/IPerpManager.sol";
+import {SafeTransferLib} from "solady/utils/SafeTransferLib.sol";
 
 contract ActorManager is Test{
+    using SafeTransferLib for address;
+    
     PerpManager public immutable perpManager;
     address public immutable usdc;
 
@@ -117,7 +120,7 @@ contract ActorManager is Test{
 
             // give PERP_CREATOR the creation fee, and have them approve the perp manager to spend it
             deal(usdc, PERP_CREATOR, perpManager.CREATION_FEE_AMT());
-            usdc.approve(address(perpManager), perpManager.CREATION_FEE_AMT());
+            usdc.safeApprove(address(perpManager), perpManager.CREATION_FEE_AMT());
 
             perps[i] = perpManager.createPerp(IPerpManager.CreatePerpParams({
                 startingSqrtPriceX96: startingSqrtPriceX96,
@@ -176,19 +179,22 @@ contract ActorManager is Test{
             revert("invalid beacon behavior");
         }
 
-        // shuffle beacons to get a random beacon
-        ITWAPBeacon[] memory shuffledBeacons = vm.shuffle(beacons);
+        // get a random beacon
+        uint256 randomBeaconIndex = vm.randomUint(0, beacons.length - 1);
 
         bytes memory proof = new bytes(0); // arbitrary proof, not used for testnet beacons
         bytes memory publicSignals = abi.encode(data); // public signals is the data to update the beacon with
 
-        // update the first beacon in the shuffled list
-        shuffledBeacons[0].updateData(proof, publicSignals);
+        // update the random beacon
+        beacons[randomBeaconIndex].updateData(proof, publicSignals);
     }
 
     function makeRandomActorAct() public {
-        IActor[] memory shuffledActors = vm.shuffle(actors);
-        shuffledActors[0].act();
+        // get a random actor and perp
+        uint256 randomActorIndex = vm.randomUint(0, actors.length - 1);
+        uint256 randomPerpIndex = vm.randomUint(0, perps.length - 1);
+
+        actors[randomActorIndex].act(perpManager, perps[randomPerpIndex]);
     }
 
     function skipRandomTime() public {
@@ -217,9 +223,11 @@ contract ActorManager is Test{
         // loops through all perps to try closing maker and taker positions
         for (uint256 i = 0; i < perps.length; i++) {
             // loop through all maker position in the current perp
-            for (uint256 j = perpManager.perps(i).nextMakerPosId; j > 0; j--) {
+            (,,,,,,,,,,,,,uint128 nextMakerPosId,,,,,,,,,,,,) = perpManager.perps(perps[i]);
+            for (uint128 j = nextMakerPosId; j > 0; j--) {
                 // make sure the position exists
-                if (perpManager.perps(perps[i]).makerPositions[j].holder != address(0)) {
+                IPerpManager.MakerPos memory makerPos = perpManager.getMakerPosition(perps[i], j);
+                if (makerPos.holder != address(0)) {
                     // set the position id to close and try to close it
                     closePositionParams.posId = j;
                     try perpManager.closeMakerPosition(perps[i], closePositionParams) {} catch {}
@@ -227,9 +235,11 @@ contract ActorManager is Test{
             }
 
             // loop through all taker position in the current perp
-            for (uint256 j = perpManager.perps(i).nextTakerPosId; j > 0; j--) {
+            (,,,,,,,,,,,,,,uint128 nextTakerPosId,,,,,,,,,,,) = perpManager.perps(perps[i]);
+            for (uint128 j = nextTakerPosId; j > 0; j--) {
                 // make sure the position exists
-                if (perpManager.perps(perps[i]).takerPositions[j].holder != address(0)) {
+                IPerpManager.TakerPos memory takerPos = perpManager.getTakerPosition(perps[i], j);
+                if (takerPos.holder != address(0)) {
                     // set the position id to close and try to close it
                     closePositionParams.posId = j;
                     try perpManager.closeTakerPosition(perps[i], closePositionParams) {} catch {}
