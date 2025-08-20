@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.26;
 
+import {console} from "forge-std/console.sol";
+
 import {Test} from "forge-std/Test.sol";
 import {PerpManager} from "../src/PerpManager.sol";
-import {Hybrid} from "./actors/Hybrid.t.sol";
+import {Hybrid} from "./actors/Hybrid.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {ITWAPBeacon} from "../src/interfaces/ITWAPBeacon.sol";
 import {TestnetBeacon} from "../src/testnet/TestnetBeacon.sol";
@@ -90,6 +92,7 @@ contract ActorManager is Test{
                 vm.randomUint(config.beaconDataMin, config.beaconDataMax),
                 uint32(vm.randomUint(config.beaconInitialCardinalityNextMin, config.beaconInitialCardinalityNextMax))
             );
+            beacons.push(beacon);
 
             // set random perp params using config
             uint160 startingSqrtPriceX96 = uint160(vm.randomUint(config.perpParamMins.startingSqrtPriceX96, config.perpParamMaxes.startingSqrtPriceX96));
@@ -122,7 +125,7 @@ contract ActorManager is Test{
             deal(usdc, PERP_CREATOR, perpManager.CREATION_FEE_AMT());
             usdc.safeApprove(address(perpManager), perpManager.CREATION_FEE_AMT());
 
-            perps[i] = perpManager.createPerp(IPerpManager.CreatePerpParams({
+            perps.push(perpManager.createPerp(IPerpManager.CreatePerpParams({
                 startingSqrtPriceX96: startingSqrtPriceX96,
                 initialCardinalityNext: initialCardinalityNext,
                 makerLockupPeriod: makerLockupPeriod,
@@ -139,7 +142,7 @@ contract ActorManager is Test{
                 liquidatorFeeSplitX96: liquidatorFeeSplitX96,
                 marketDeathThresholdX96: marketDeathThresholdX96,
                 tradingFeeConfig: tradingFeeConfig
-            }));
+            })));
 
             vm.stopPrank();
         }
@@ -147,7 +150,8 @@ contract ActorManager is Test{
         // create actors based on config
         for (uint256 i = 0; i < config.actorConfigs.length; i++) {
             for (uint256 j = 0; j < config.actorConfigs[i].count; j++) {
-                actors.push(createActor(config.actorConfigs[i].actorType));
+                IActor actor = createActor(config.actorConfigs[i].actorType);
+                actors.push(actor);
             }
         }
     }
@@ -200,12 +204,16 @@ contract ActorManager is Test{
     function skipRandomTime() public {
         // cap max time to skip to MAX_TIME_BETWEEN_ACTIONS
         uint256 timeToSkip = vm.randomUint(0, MAX_TIME_BETWEEN_ACTIONS);
-        // skip time until we reach timeUntilAction, checking for liquidations at each second
-        uint256 startingTimestamp = block.timestamp;
-        while (block.timestamp < startingTimestamp + timeToSkip) {
-            skip(1);
-            checkForLiquidations();
-        }
+        // skip time until we reach timeUntilAction, checking for liquidations every 1 hour
+        // uint256 startingTimestamp = this.time();
+        // while (this.time() < startingTimestamp + timeToSkip) {
+        //     skip(1 hours);
+        //     checkForLiquidations();
+        // }
+
+        skip(timeToSkip);
+
+        checkForLiquidations();
     }
 
     function checkForLiquidations() public {
@@ -250,14 +258,24 @@ contract ActorManager is Test{
         vm.stopPrank();
     }
 
+    // utility function to get current block timestamp
+    // when compiling with via_ir, block.timestamp will be cached and not updated
+    function time() external view returns (uint256) {
+        return block.timestamp;
+    }
+
     // main function targeted by Invariant.sol to control time, beacons, perps, actors, and liquidations
     function brain(uint256 numBeaconsToUpdate, uint256 numActorActions) public {
         // skip time before starting the brain function
         skipRandomTime();
 
-        // bound the number of beacons and actors to their total counts
+        // get random number of beacons and actors to update
         numBeaconsToUpdate = bound(numBeaconsToUpdate, 0, beacons.length);
         numActorActions = bound(numActorActions, 0, actors.length);
+
+        console.log("numBeaconsToUpdate", numBeaconsToUpdate);
+        console.log("numActorActions", numActorActions);
+        console.log();
 
         // set up counters for the number of beacons and actors updated and acted
         uint256 totalActions = numBeaconsToUpdate + numActorActions;

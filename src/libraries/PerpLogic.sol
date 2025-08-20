@@ -120,6 +120,10 @@ library PerpLogic {
             revert IPerpManager.InvalidPriceImpactBand(params.priceImpactBandX96);
         }
 
+        if (params.priceImpactBandX96 == 0) {
+            revert IPerpManager.InvalidPriceImpactBand(params.priceImpactBandX96);
+        }
+
         if (params.marketDeathThresholdX96 >= FixedPoint96.UINT_Q96) {
             revert IPerpManager.InvalidMarketDeathThreshold(params.marketDeathThresholdX96);
         }
@@ -134,6 +138,13 @@ library PerpLogic {
         if (
             params.tradingFeeConfig.maxFeeMultiplierX96.mulDiv(
                 params.tradingFeeConfig.startFeeX96, FixedPoint96.UINT_Q96
+            ) > FixedPoint96.UINT_Q96
+        ) revert IPerpManager.InvalidTradingFeeConfig(params.tradingFeeConfig);
+
+        // maxFee = maxFeeMultiplier * targetFee when (targetFee > startFee); maxFee can't be more than 100%
+        if (
+            params.tradingFeeConfig.maxFeeMultiplierX96.mulDiv(
+                params.tradingFeeConfig.targetFeeX96, FixedPoint96.UINT_Q96
             ) > FixedPoint96.UINT_Q96
         ) revert IPerpManager.InvalidTradingFeeConfig(params.tradingFeeConfig);
     }

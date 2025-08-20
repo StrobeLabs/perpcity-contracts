@@ -2,10 +2,8 @@
 
 [profile.default]
   auto_detect_solc = false
-  block_timestamp = 1_738_368_000 # Feb 1, 2025 at 00:00 GMT
   bytecode_hash = "none"
   evm_version = "cancun"
-  fuzz = { runs = 1_000 }
   gas_reports = ["*"]
   optimizer = true
   optimizer_runs = 10_000
@@ -15,21 +13,26 @@
   src = "src"
   test = "test"
   via_ir = true
+  block_gas_limit = 9000000000000
+
+  remappings = [
+    "@forge-std/=lib/forge-std/",
+    "@solady/=lib/solady/",
+    "@uniswap/universal-router/=lib/universal-router/",
+    "@uniswap/v4-core/=lib/v4-core/",
+    "@uniswap/v4-periphery/=lib/v4-periphery/",
+    "@uniswap/v2-core/=lib/v2-core/",
+    "@uniswap/v3-core/=lib/v3-core/"
+  ]
+
+[profile.default.invariant]
+  depth = 1
+  runs = 256
+  seed = "0x1234"
 
 ignored_error_codes = [
   2394, # Transient storage warning
 ]
-
-remappings = [
-  "@forge-std/=lib/forge-std/",
-  "@solady/=lib/solady/",
-  "@uniswap/universal-router/=lib/universal-router/",
-  "@uniswap/v4-core/=lib/v4-core/",
-  "@uniswap/v4-periphery/=lib/v4-periphery/",
-  "@uniswap/v2-core/=lib/v2-core/",
-  "@uniswap/v3-core/=lib/v3-core/"
-]
-libs = ["node_modules", "lib"]
 
 [profile.ci]
   fuzz = { runs = 10_000 }
@@ -40,12 +43,8 @@ libs = ["node_modules", "lib"]
   single_line_statement_blocks = "single"
   multiline_func_header = "all"
 
-[etherscan]
-  base = { key = "${API_KEY_BASESCAN}" }
-  base_sepolia = { key = "${API_KEY_BASESCAN}" }
-
 [rpc_endpoints]
-  base = "https://mainnet.base.org"
+  base = "${BASE_RPC_URL}"
   base_sepolia = "https://sepolia.base.org"
   localhost = "http://localhost:8545"
 
