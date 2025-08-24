@@ -64,7 +64,7 @@ library TradingFee {
 
         // get mark and markTwap, used to calculate volatility
         uint256 markX96 = sqrtPriceX96.toPriceX96();
-        uint256 markTwapX96 = perp.getTWAP(perp.twapWindow, currentTick);
+        uint256 markTwapX96 = perp.getTwap(perp.twapWindow, currentTick);
 
         // sqrtVolatility = |(mark / markTwap) - 1|
         uint256 sqrtVolatilityX96 =

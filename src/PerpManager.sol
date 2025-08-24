@@ -105,9 +105,9 @@ contract PerpManager is IPerpManager, BaseHook {
     // // VIEW / READ
     // // ----
 
-    function getTWAP(PoolId perpId, uint32 twapSecondsAgo) external view returns (uint256) {
+    function getTwap(PoolId perpId, uint32 twapSecondsAgo) external view returns (uint256) {
         (, int24 currentTick) = c.poolManager.getSqrtPriceX96AndTick(perpId);
-        return perps[perpId].getTWAP(twapSecondsAgo, currentTick);
+        return perps[perpId].getTwap(twapSecondsAgo, currentTick);
     }
 
     function getMakerPosition(PoolId perpId, uint128 makerPosId) external view returns (IPerpManager.MakerPos memory) {

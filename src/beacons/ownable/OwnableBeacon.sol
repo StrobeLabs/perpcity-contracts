@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.26;
 
-import {ITWAPBeacon} from "../interfaces/ITWAPBeacon.sol";
-import {UintTWAP} from "../libraries/UintTWAP.sol";
-import {MAX_CARDINALITY} from "../utils/Constants.sol";
+import {IBeacon} from "../../interfaces/IBeacon.sol";
+import {ITwap} from "../../interfaces/ITwap.sol";
+import {UintTWAP} from "../../libraries/UintTWAP.sol";
+import {MAX_CARDINALITY} from "../../utils/Constants.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 
-contract TestnetBeacon is ITWAPBeacon, Ownable {
+contract OwnableBeacon is IBeacon, ITwap, Ownable {
     using UintTWAP for UintTWAP.Observation[MAX_CARDINALITY];
     using SafeCastLib for *;
 
@@ -15,8 +16,6 @@ contract TestnetBeacon is ITWAPBeacon, Ownable {
     uint256 private timestamp;
 
     UintTWAP.State public twapState;
-
-    event DataUpdated(uint256 data);
 
     constructor(address owner, uint256 initialData, uint32 initialCardinalityNext) {
         _initializeOwner(owner);
@@ -55,7 +54,7 @@ contract TestnetBeacon is ITWAPBeacon, Ownable {
         twapState.cardinalityNext = cardinalityNextNew;
     }
 
-    function getTWAP(uint32 twapSecondsAgo) external view returns (uint256 twapPrice) {
+    function getTwap(uint32 twapSecondsAgo) external view returns (uint256 twapPrice) {
         if (twapSecondsAgo == 0) return data;
 
         uint32[] memory secondsAgos = new uint32[](2);

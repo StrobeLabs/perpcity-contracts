@@ -141,7 +141,7 @@ library SharedPositionLogic {
         (uint160 sqrtPriceX96, int24 currentTick) = c.poolManager.getSqrtPriceX96AndTick(perp.key.toId());
 
         // get mark twap, and calculate price band around it
-        uint256 markTwapX96 = perp.getTWAP(perp.twapWindow, currentTick);
+        uint256 markTwapX96 = perp.getTwap(perp.twapWindow, currentTick);
 
         uint256 priceImpactBandLowerX96 = FixedPoint96.UINT_Q96 - perp.priceImpactBandX96;
         uint256 priceImpactBandUpperX96 = FixedPoint96.UINT_Q96 + perp.priceImpactBandX96;

@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.26;
 
-import {TestnetBeacon} from "./TestnetBeacon.sol";
+import {OwnableBeacon} from "./OwnableBeacon.sol";
 
-contract TestnetBeaconFactory {
-    event BeaconCreated(address beacon);
-
+contract OwnableBeaconFactory {
     function createBeacon(
         address owner,
         uint256 initialData,
@@ -14,8 +12,7 @@ contract TestnetBeaconFactory {
         external
         returns (address)
     {
-        address beacon = address(new TestnetBeacon(owner, initialData, initialCardinalityNext));
-        emit BeaconCreated(beacon);
+        address beacon = address(new OwnableBeacon(owner, initialData, initialCardinalityNext));
         return beacon;
     }
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.26;
 
-import {TestnetUSDC} from "../src/testnet/TestnetUSDC.sol";
+import {TestnetUSDC} from "../src/utils/TestnetUSDC.sol";
 import {Script, console2} from "forge-std/Script.sol";
 
 contract DeployTestnetUSDC is Script {

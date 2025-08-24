@@ -4,7 +4,7 @@ pragma solidity ^0.8.26;
 import {AccountingToken} from "../AccountingToken.sol";
 import {PerpVault} from "../PerpVault.sol";
 import {IPerpManager} from "../interfaces/IPerpManager.sol";
-import {ITWAPBeacon} from "../interfaces/ITWAPBeacon.sol";
+import {ITwap} from "../interfaces/ITwap.sol";
 import {MAX_CARDINALITY} from "../utils/Constants.sol";
 import {FixedPoint96} from "./FixedPoint96.sol";
 import {MoreSignedMath} from "./MoreSignedMath.sol";
@@ -186,13 +186,13 @@ library PerpLogic {
         uint32 twapSecondsAgo = (block.timestamp - perp.creationTimestamp).toUint32();
         twapSecondsAgo = twapSecondsAgo > perp.twapWindow ? perp.twapWindow : twapSecondsAgo;
 
-        uint256 markTwapX96 = getTWAP(perp, twapSecondsAgo, TickMath.getTickAtSqrtPrice(sqrtPriceX96));
-        uint256 indexTwapX96 = ITWAPBeacon(perp.beacon).getTWAP(twapSecondsAgo);
+        uint256 markTwapX96 = getTwap(perp, twapSecondsAgo, TickMath.getTickAtSqrtPrice(sqrtPriceX96));
+        uint256 indexTwapX96 = ITwap(perp.beacon).getTwap(twapSecondsAgo);
 
         perp.premiumPerSecondX96 = ((int256(markTwapX96) - int256(indexTwapX96)) / perp.fundingInterval.toInt256());
     }
 
-    function getTWAP(
+    function getTwap(
         IPerpManager.Perp storage perp,
         uint32 twapSecondsAgo,
         int24 currentTick

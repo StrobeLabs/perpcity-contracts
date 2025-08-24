@@ -3,14 +3,14 @@ pragma solidity ^0.8.26;
 
 import {PerpManager} from "../src/PerpManager.sol";
 import {IPerpManager} from "../src/interfaces/IPerpManager.sol";
-import {ITWAPBeacon} from "../src/interfaces/ITWAPBeacon.sol";
+import {ITwap} from "../src/interfaces/ITwap.sol";
 import {MakerActions} from "../src/libraries/MakerActions.sol";
 import {PerpLogic} from "../src/libraries/PerpLogic.sol";
 import {TokenMath} from "../src/libraries/TokenMath.sol";
 
+import {OwnableBeacon} from "../src/beacons/ownable/OwnableBeacon.sol";
 import {TradingFee} from "../src/libraries/TradingFee.sol";
-import {TestnetBeacon} from "../src/testnet/TestnetBeacon.sol";
-import {TestnetUSDC} from "../src/testnet/TestnetUSDC.sol";
+import {TestnetUSDC} from "../src/utils/TestnetUSDC.sol";
 import {EasyPosm} from "./utils/EasyPosm.sol";
 import {Fixtures} from "./utils/Fixtures.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
@@ -39,7 +39,7 @@ contract PerpTest is Test, Fixtures {
 
     UniversalRouter router;
     TestnetUSDC usdc;
-    TestnetBeacon beacon;
+    OwnableBeacon beacon;
     PerpManager perpManager;
     PoolId poolId;
 
@@ -110,7 +110,7 @@ contract PerpTest is Test, Fixtures {
             creationFeeRecipient: creationFeeRecipient
         });
 
-        beacon = new TestnetBeacon(beaconOwner, NUMBER_50_X96, INITIAL_CARDINALITY_NEXT);
+        beacon = new OwnableBeacon(beaconOwner, NUMBER_50_X96, INITIAL_CARDINALITY_NEXT);
 
         vm.prank(beaconOwner);
         beacon.updateData(bytes(""), bytes(abi.encode(NUMBER_50_X96)));
@@ -162,8 +162,8 @@ contract PerpTest is Test, Fixtures {
         console2.log("perp created");
         console2.log("sqrtPriceX96", sqrtPriceX96);
         console2.log("current tick", tick);
-        console2.log("mark twap", perpManager.getTWAP(poolId, TWAP_WINDOW));
-        console2.log("index twap", ITWAPBeacon(address(beacon)).getTWAP(TWAP_WINDOW));
+        console2.log("mark twap", perpManager.getTwap(poolId, TWAP_WINDOW));
+        console2.log("index twap", ITwap(address(beacon)).getTwap(TWAP_WINDOW));
         console2.log();
     }
 
@@ -207,8 +207,8 @@ contract PerpTest is Test, Fixtures {
         console2.log("usdBorrowed", makerPos.usdBorrowed);
         console2.log("entryTwPremiumX96", makerPos.entryTwPremiumX96);
         console2.log("entryTwPremiumDivBySqrtPriceX96", makerPos.entryTwPremiumDivBySqrtPriceX96);
-        console2.log("mark twap", perpManager.getTWAP(poolId, TWAP_WINDOW));
-        console2.log("index twap", ITWAPBeacon(address(beacon)).getTWAP(TWAP_WINDOW));
+        console2.log("mark twap", perpManager.getTwap(poolId, TWAP_WINDOW));
+        console2.log("index twap", ITwap(address(beacon)).getTwap(TWAP_WINDOW));
         console2.log();
 
         vm.stopPrank();
@@ -243,8 +243,8 @@ contract PerpTest is Test, Fixtures {
         console2.log("entryTwPremiumX96", taker1Pos.entryTwPremiumX96);
         console2.log("leverageX96", taker1LeverageX96);
         console2.log("new sqrtPriceX96", postTaker1LongSqrtPriceX96);
-        console2.log("mark twap", perpManager.getTWAP(poolId, TWAP_WINDOW));
-        console2.log("index twap", ITWAPBeacon(address(beacon)).getTWAP(TWAP_WINDOW));
+        console2.log("mark twap", perpManager.getTwap(poolId, TWAP_WINDOW));
+        console2.log("index twap", ITwap(address(beacon)).getTwap(TWAP_WINDOW));
         console2.log();
 
         vm.stopPrank();
@@ -261,8 +261,8 @@ contract PerpTest is Test, Fixtures {
         skip(30 minutes);
 
         console2.log("30 minutes passes");
-        console2.log("mark twap", perpManager.getTWAP(poolId, TWAP_WINDOW));
-        console2.log("index twap", ITWAPBeacon(address(beacon)).getTWAP(TWAP_WINDOW));
+        console2.log("mark twap", perpManager.getTwap(poolId, TWAP_WINDOW));
+        console2.log("index twap", ITwap(address(beacon)).getTwap(TWAP_WINDOW));
         console2.log();
 
         vm.startPrank(taker2);
@@ -296,8 +296,8 @@ contract PerpTest is Test, Fixtures {
         console2.log("entryTwPremiumX96", taker2Pos.entryTwPremiumX96);
         console2.log("leverageX96", taker2LeverageX96);
         console2.log("new sqrtPriceX96", postTaker2ShortSqrtPriceX96);
-        console2.log("mark twap", perpManager.getTWAP(poolId, TWAP_WINDOW));
-        console2.log("index twap", ITWAPBeacon(address(beacon)).getTWAP(TWAP_WINDOW));
+        console2.log("mark twap", perpManager.getTwap(poolId, TWAP_WINDOW));
+        console2.log("index twap", ITwap(address(beacon)).getTwap(TWAP_WINDOW));
         console2.log();
 
         vm.stopPrank();
@@ -314,8 +314,8 @@ contract PerpTest is Test, Fixtures {
         skip(15 minutes);
 
         console2.log("15 minutes passes");
-        console2.log("mark twap", perpManager.getTWAP(poolId, TWAP_WINDOW));
-        console2.log("index twap", ITWAPBeacon(address(beacon)).getTWAP(TWAP_WINDOW));
+        console2.log("mark twap", perpManager.getTwap(poolId, TWAP_WINDOW));
+        console2.log("index twap", ITwap(address(beacon)).getTwap(TWAP_WINDOW));
         console2.log();
 
         vm.startPrank(taker1);
@@ -340,8 +340,8 @@ contract PerpTest is Test, Fixtures {
 
         console2.log("taker1 closes position with id", taker1PosId);
         console2.log("taker1 balance", usdc.balanceOf(taker1));
-        console2.log("mark twap", perpManager.getTWAP(poolId, TWAP_WINDOW));
-        console2.log("index twap", ITWAPBeacon(address(beacon)).getTWAP(TWAP_WINDOW));
+        console2.log("mark twap", perpManager.getTwap(poolId, TWAP_WINDOW));
+        console2.log("index twap", ITwap(address(beacon)).getTwap(TWAP_WINDOW));
         console2.log();
 
         vm.stopPrank();
@@ -358,8 +358,8 @@ contract PerpTest is Test, Fixtures {
         skip(30 minutes);
 
         console2.log("30 minutes passes");
-        console2.log("mark twap", perpManager.getTWAP(poolId, TWAP_WINDOW));
-        console2.log("index twap", ITWAPBeacon(address(beacon)).getTWAP(TWAP_WINDOW));
+        console2.log("mark twap", perpManager.getTwap(poolId, TWAP_WINDOW));
+        console2.log("index twap", ITwap(address(beacon)).getTwap(TWAP_WINDOW));
         console2.log();
 
         vm.startPrank(taker2);
@@ -384,8 +384,8 @@ contract PerpTest is Test, Fixtures {
 
         console2.log("taker2 closes position with id", taker2PosId);
         console2.log("taker2 balance", usdc.balanceOf(taker2));
-        console2.log("mark twap", perpManager.getTWAP(poolId, TWAP_WINDOW));
-        console2.log("index twap", ITWAPBeacon(address(beacon)).getTWAP(TWAP_WINDOW));
+        console2.log("mark twap", perpManager.getTwap(poolId, TWAP_WINDOW));
+        console2.log("index twap", ITwap(address(beacon)).getTwap(TWAP_WINDOW));
         console2.log();
 
         vm.stopPrank();
@@ -411,8 +411,8 @@ contract PerpTest is Test, Fixtures {
 
         console2.log("maker closes position with id", makerPosId);
         console2.log("maker balance", usdc.balanceOf(maker1));
-        console2.log("mark twap", perpManager.getTWAP(poolId, TWAP_WINDOW));
-        console2.log("index twap", ITWAPBeacon(address(beacon)).getTWAP(TWAP_WINDOW));
+        console2.log("mark twap", perpManager.getTwap(poolId, TWAP_WINDOW));
+        console2.log("index twap", ITwap(address(beacon)).getTwap(TWAP_WINDOW));
         console2.log();
 
         vm.stopPrank();
@@ -424,8 +424,8 @@ contract PerpTest is Test, Fixtures {
         (address vault,,,,,,,,,,,,,,,,,,,,,,,,,) = perpManager.perps(poolId);
         console2.log("perp vault balance", usdc.balanceOf(vault));
         console2.log("creation fee recipient balance", usdc.balanceOf(creationFeeRecipient));
-        console2.log("mark twap", perpManager.getTWAP(poolId, TWAP_WINDOW));
-        console2.log("index twap", ITWAPBeacon(address(beacon)).getTWAP(TWAP_WINDOW));
+        console2.log("mark twap", perpManager.getTwap(poolId, TWAP_WINDOW));
+        console2.log("index twap", ITwap(address(beacon)).getTwap(TWAP_WINDOW));
         console2.log();
     }
 }

@@ -22,7 +22,8 @@
     "test:coverage:report": "forge coverage --report lcov && genhtml lcov.info --branch-coverage --output-dir coverage",
     "deploy:testnet-usdc:base-sepolia": "source .env && forge script --chain 84532 script/DeployTestnetUSDC.s.sol:DeployTestnetUSDC --rpc-url $BASE_SEPOLIA_RPC_URL --broadcast --verify -vv --sender $SENDER_ADDRESS --account devKey",
     "deploy:beacon-registry:base-sepolia": "source .env && forge script --chain 84532 script/DeployBeaconRegistry.s.sol:DeployBeaconRegistry --rpc-url $BASE_SEPOLIA_RPC_URL --broadcast --verify -vv --sender $SENDER_ADDRESS --account devKey",
-    "deploy:testnet-beacon-factory:base-sepolia": "source .env && forge script --chain 84532 script/DeployTestnetBeaconFactory.s.sol:DeployTestnetBeaconFactory --rpc-url $BASE_SEPOLIA_RPC_URL --broadcast --verify -vv --sender $SENDER_ADDRESS --account devKey",
+    "deploy:ownable-beacon-factory:base-sepolia": "source .env && forge script --chain 84532 script/DeployOwnableBeaconFactory.s.sol:DeployOwnableBeaconFactory --rpc-url $BASE_SEPOLIA_RPC_URL --broadcast --verify -vv --sender $SENDER_ADDRESS --account devKey",
+    "deploy:dichotomous-beacon-factory:base-sepolia": "source .env && forge script --chain 84532 script/DeployDichotomousBeaconFactory.s.sol:DeployDichotomousBeaconFactory --rpc-url $BASE_SEPOLIA_RPC_URL --broadcast --verify -vv --sender $SENDER_ADDRESS --account devKey",
     "deploy:perp-manager:base-sepolia": "source .env && forge script --chain 84532 script/DeployPerpManager.s.sol:DeployPerpManager --rpc-url $BASE_SEPOLIA_RPC_URL --broadcast --verify -vv --sender $SENDER_ADDRESS --account devKey"
   },
   "packageManager": "pnpm@9.5.0+sha512.140036830124618d624a2187b50d04289d5a087f326c9edfc0ccd733d76c4f52c3a313d4fc148794a2a9d81553016004e6742e8cf850670268a7387fc220c903"
