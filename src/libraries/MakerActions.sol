@@ -273,10 +273,8 @@ library MakerActions {
             // if excessPerps != 0, there is a short exposure to close
             // must buy perps to pay back debt / close short exposure
             uint256 usdIn;
-            (uint160 sqrtPriceX96,,,) = c.poolManager.getSlot0(key.toId());
             (usdIn, reverted) =
                 c.router.swapExactOut(key, false, absExcessPerps, params.maxAmt1In, false, params.timeout);
-            (sqrtPriceX96,,,) = c.poolManager.getSlot0(key.toId());
 
             // if swap was successful, update pnlChange with cost of buying
             if (!reverted) pnlChange = -int256(usdIn);
