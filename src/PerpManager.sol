@@ -19,6 +19,9 @@ import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {BaseHook} from "@uniswap/v4-periphery/src/utils/BaseHook.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {TickTWAP} from "./libraries/TickTWAP.sol";
+import {MAX_CARDINALITY} from "./utils/Constants.sol";
 
 // manages state for all perps and contains hooks for uniswap pools
 contract PerpManager is IPerpManager, BaseHook {
@@ -32,6 +35,8 @@ contract PerpManager is IPerpManager, BaseHook {
     using LivePositionDetailsReverter for bytes;
     using UniswapV4Utility for IPoolManager;
     using MarketDeath for IPerpManager.Perp;
+    using SafeCastLib for *;
+    using TickTWAP for TickTWAP.Observation[MAX_CARDINALITY];
 
     IPerpManager.ExternalContracts public c;
 
@@ -40,7 +45,13 @@ contract PerpManager is IPerpManager, BaseHook {
 
     mapping(PoolId => IPerpManager.Perp) public perps;
 
-    constructor(ExternalContracts memory _c, uint256 _creationFee, address _creationFeeRecipient) BaseHook(_c.poolManager) {
+    constructor(
+        ExternalContracts memory _c,
+        uint256 _creationFee,
+        address _creationFeeRecipient
+    )
+        BaseHook(_c.poolManager)
+    {
         c = _c;
         CREATION_FEE_AMT = _creationFee;
         CREATION_FEE_RECIPIENT = _creationFeeRecipient;
@@ -96,19 +107,24 @@ contract PerpManager is IPerpManager, BaseHook {
         perps[perpId].marketDeath(c);
     }
 
-    // // -------------
-    // /// TWAP ACTIONS
-    // // -------------
+    // -------------
+    /// TWAP ACTIONS
+    // -------------
 
     function increaseCardinalityNext(PoolId perpId, uint32 cardinalityNext) external {
         perps[perpId].increaseCardinalityNext(cardinalityNext);
     }
 
-    // // ----
-    // // VIEW / READ
-    // // ----
+    // ----
+    // VIEW / READ
+    // ----
 
-    function getTWAP(PoolId perpId, uint32 twapSecondsAgo) external view returns (uint256) {
+    function getTWAP(PoolId perpId) external view returns (uint256) {
+        uint32 oldestObservationTimestamp = perps[perpId].twapState.observations.getOldestObservationTimestamp(perps[perpId].twapState.index, perps[perpId].twapState.cardinality);
+        uint32 twapSecondsAgo = (block.timestamp - oldestObservationTimestamp).toUint32();
+        uint32 twapWindow = perps[perpId].twapWindow;
+        twapSecondsAgo = twapSecondsAgo > twapWindow ? twapWindow : twapSecondsAgo;
+
         (, int24 currentTick) = c.poolManager.getSqrtPriceX96AndTick(perpId);
         return perps[perpId].getTWAP(twapSecondsAgo, currentTick);
     }

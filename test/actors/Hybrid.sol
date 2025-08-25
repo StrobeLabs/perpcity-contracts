@@ -1,18 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.26;
 
-import {Test} from "forge-std/Test.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {IActor} from "./interfaces/IActor.sol";
 import {PerpManager} from "../../src/PerpManager.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+
 import {IPerpManager} from "../../src/interfaces/IPerpManager.sol";
-import {FixedPoint96} from "@uniswap/v4-core/src/libraries/FixedPoint96.sol";
-import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+
 import {TokenMath} from "../../src/libraries/TokenMath.sol";
+import {IActor} from "./interfaces/IActor.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {FixedPoint96} from "@uniswap/v4-core/src/libraries/FixedPoint96.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
+import {Test} from "forge-std/Test.sol";
 
 contract Hybrid is IActor, Test {
     using FixedPointMathLib for uint256;
@@ -44,14 +46,15 @@ contract Hybrid is IActor, Test {
 
         uint256 margin = vm.randomUint(1e6, 500e6);
 
-        (,,,address usdc) = perpManager.c();
+        (,,, address usdc) = perpManager.c();
         deal(usdc, address(this), margin);
         usdc.safeApprove(address(perpManager), margin);
 
-        (,,,,,,,,,,,,,,,,uint256 maxLeverage,,,,,,,,,) = perpManager.perps(poolId);
+        (,,,,,,,,,,,,,,,, uint256 maxLeverage,,,,,,,,,) = perpManager.perps(poolId);
         uint256 leverageX96 = vm.randomUint(1, maxLeverage);
 
-        if (action == 1) { // open a position
+        if (action == 1) {
+            // open a position
             if (isMakerOpen) {
                 // get a random tick lower
                 int24 tickLower = int24(int256(vm.randomUint(0, 887272)));
@@ -94,11 +97,10 @@ contract Hybrid is IActor, Test {
 
                 perpManager.openTakerPosition(poolId, params);
             }
-        } else if (action == 2) { // add margin to a position
-            IPerpManager.AddMarginParams memory params = IPerpManager.AddMarginParams({
-                    posId: 0,
-                    margin: uint128(margin)
-                });
+        } else if (action == 2) {
+            // add margin to a position
+            IPerpManager.AddMarginParams memory params =
+                IPerpManager.AddMarginParams({posId: 0, margin: uint128(margin)});
 
             if (isMakerModification) {
                 uint256 makerPositionIndex = vm.randomUint(0, makerPositions[poolId].length - 1);
@@ -109,7 +111,8 @@ contract Hybrid is IActor, Test {
                 params.posId = takerPositions[poolId][takerPositionIndex];
                 perpManager.addTakerMargin(poolId, params);
             }
-        } else if (action == 3) { // close a position
+        } else if (action == 3) {
+            // close a position
             IPerpManager.ClosePositionParams memory params = IPerpManager.ClosePositionParams({
                 posId: 0,
                 minAmt0Out: 0,

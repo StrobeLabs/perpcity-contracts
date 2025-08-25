@@ -162,8 +162,8 @@ library Hook {
         bool isTickUpperInitializedAfter = c.poolManager.isTickInitialized(poolId, params.tickUpper);
 
         // clear tick mapping to mimick uniswap pool ticks cleared
-        if (!isTickLowerInitializedAfter) perp.tickGrowthInfo.clear(params.tickLower);
-        if (!isTickUpperInitializedAfter) perp.tickGrowthInfo.clear(params.tickUpper);
+        // if (!isTickLowerInitializedAfter) perp.tickGrowthInfo.clear(params.tickLower);
+        // if (!isTickUpperInitializedAfter) perp.tickGrowthInfo.clear(params.tickUpper);
 
         return (BaseHook.afterRemoveLiquidity.selector, BalanceDeltaLibrary.ZERO_DELTA);
     }

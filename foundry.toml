@@ -26,9 +26,9 @@
   ]
 
 [profile.default.invariant]
-  depth = 1
+  depth = 10
   runs = 256
-  seed = "0x1234"
+  fail_on_revert = true
 
 ignored_error_codes = [
   2394, # Transient storage warning

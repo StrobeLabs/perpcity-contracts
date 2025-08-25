@@ -57,7 +57,7 @@ library MakerActions {
         uint256 notional = liquidityNotional(params.liquidity, sqrtPriceX96, params.tickLower, params.tickUpper);
 
         // check that opening leverage is within bounds
-        uint256 levX96 = notional.mulDiv(FixedPoint96.UINT_Q96, scaledMargin);
+        uint256 levX96 = notional.fullMulDiv(FixedPoint96.UINT_Q96, scaledMargin);
         if (levX96 > perp.maxOpeningLevX96) revert IPerpManager.InvalidLevX96(levX96, perp.maxOpeningLevX96);
 
         // mint underlying lp position
@@ -71,13 +71,25 @@ library MakerActions {
             params.timeout
         );
 
+        if (perpsBorrowed != 0) perpsBorrowed -= 1;
+        if (usdBorrowed != 0) usdBorrowed -= 1;
+
         makerPosId = perp.nextMakerPosId;
         perp.nextMakerPosId++;
+
+        Tick.FundingGrowthRangeInfo memory fundingGrowthRangeInfo = perp.tickGrowthInfo.getAllFundingGrowth(
+            params.tickLower,
+            params.tickUpper,
+            TickMath.getTickAtSqrtPrice(sqrtPriceX96),
+            perp.twPremiumX96,
+            perp.twPremiumDivBySqrtPriceX96
+        );
 
         // update maker position state
         perp.makerPositions[makerPosId] = IPerpManager.MakerPos({
             uniswapLiqPosTokenId: uniswapLiqPosTokenId,
             holder: msg.sender,
+            entryTimestamp: block.timestamp.toUint32(),
             margin: params.margin,
             liquidity: params.liquidity,
             tickLower: params.tickLower,
@@ -85,8 +97,9 @@ library MakerActions {
             perpsBorrowed: perpsBorrowed.toUint128(),
             usdBorrowed: usdBorrowed.toUint128(),
             entryTwPremiumX96: perp.twPremiumX96,
-            entryTwPremiumDivBySqrtPriceX96: perp.twPremiumDivBySqrtPriceX96,
-            entryTimestamp: block.timestamp.toUint32()
+            entryTwPremiumGrowthInsideX96: fundingGrowthRangeInfo.twPremiumGrowthInsideX96,
+            entryTwPremiumDivBySqrtPriceGrowthInsideX96: fundingGrowthRangeInfo.twPremiumDivBySqrtPriceGrowthInsideX96,
+            entryTwPremiumGrowthBelowX96: fundingGrowthRangeInfo.twPremiumGrowthBelowX96
         });
 
         // transfer margin from sender to vault
@@ -135,6 +148,7 @@ library MakerActions {
             c.posm.burnLiqPos(key, makerPos.uniswapLiqPosTokenId, params.minAmt0Out, params.minAmt1Out, params.timeout);
 
         int256 pnl = int256(usdReceived) - int256(uint256(makerPos.usdBorrowed));
+
         int256 excessPerps = int256(perpsReceived) - int256(uint256(makerPos.perpsBorrowed));
 
         pnl += settleExcess(perp, c, params, excessPerps, makerPos.holder);
@@ -202,7 +216,10 @@ library MakerActions {
                     currentTick,
                     perp.twPremiumX96,
                     perp.twPremiumDivBySqrtPriceX96
-                )
+                ),
+                makerPos.entryTwPremiumGrowthInsideX96,
+                makerPos.entryTwPremiumDivBySqrtPriceGrowthInsideX96,
+                makerPos.entryTwPremiumGrowthBelowX96
             )
         );
     }
@@ -226,6 +243,11 @@ library MakerActions {
     {
         PoolKey memory key = perp.key;
 
+        // Early return if excessPerps is zero (including after rounding)
+        if (excessPerps == 0) {
+            return 0;
+        }
+
         uint128 absExcessPerps = excessPerps.abs().toUint128();
 
         bool reverted;
@@ -239,12 +261,14 @@ library MakerActions {
 
             // if swap was successful, update pnlChange with profit from selling
             if (!reverted) pnlChange = int256(usdOut);
-        } else if (excessPerps != 0) {
+        } else {
             // if excessPerps != 0, there is a short exposure to close
             // must buy perps to pay back debt / close short exposure
             uint256 usdIn;
+            (uint160 sqrtPriceX96,,,) = c.poolManager.getSlot0(key.toId());
             (usdIn, reverted) =
                 c.router.swapExactOut(key, false, absExcessPerps, params.maxAmt1In, false, params.timeout);
+            (sqrtPriceX96,,,) = c.poolManager.getSlot0(key.toId());
 
             // if swap was successful, update pnlChange with cost of buying
             if (!reverted) pnlChange = -int256(usdIn);

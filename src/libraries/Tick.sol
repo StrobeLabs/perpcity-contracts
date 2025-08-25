@@ -80,6 +80,7 @@ library Tick {
         fundingGrowthRangeInfo.twPremiumGrowthBelowX96 = currentTick >= lowerTick
             ? lowerTwPremiumGrowthOutsideX96
             : twPremiumGrowthGlobalX96 - lowerTwPremiumGrowthOutsideX96;
+
         int256 twPremiumGrowthAboveX96 = currentTick < upperTick
             ? upperTwPremiumGrowthOutsideX96
             : twPremiumGrowthGlobalX96 - upperTwPremiumGrowthOutsideX96;

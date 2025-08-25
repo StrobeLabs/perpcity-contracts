@@ -1,23 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.26;
 
-import {console} from "forge-std/console.sol";
-
-import {Test} from "forge-std/Test.sol";
 import {PerpManager} from "../src/PerpManager.sol";
-import {Hybrid} from "./actors/Hybrid.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+
+import {IPerpManager} from "../src/interfaces/IPerpManager.sol";
 import {ITWAPBeacon} from "../src/interfaces/ITWAPBeacon.sol";
-import {TestnetBeacon} from "../src/testnet/TestnetBeacon.sol";
-import {IActor} from "./actors/interfaces/IActor.sol";
 import {FixedPoint96} from "../src/libraries/FixedPoint96.sol";
 import {TradingFee} from "../src/libraries/TradingFee.sol";
-import {IPerpManager} from "../src/interfaces/IPerpManager.sol";
+import {TestnetBeacon} from "../src/testnet/TestnetBeacon.sol";
+import {Hybrid} from "./actors/Hybrid.sol";
+import {IActor} from "./actors/interfaces/IActor.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {Test} from "forge-std/Test.sol";
+
 import {SafeTransferLib} from "solady/utils/SafeTransferLib.sol";
 
-contract ActorManager is Test{
+contract ActorManager is Test {
     using SafeTransferLib for address;
-    
+
     PerpManager public immutable perpManager;
     address public immutable usdc;
 
@@ -61,7 +61,7 @@ contract ActorManager is Test{
 
         // encode and hash beaconBehavior for comparison
         bytes32 beaconBehaviorHash = keccak256(abi.encodePacked(config.beaconBehavior));
-        
+
         // set beacon behavior based on config
         if (beaconBehaviorHash == keccak256(abi.encodePacked("random"))) {
             BEACON_BEHAVIOR = keccak256(abi.encodePacked("random"));
@@ -95,27 +95,82 @@ contract ActorManager is Test{
             beacons.push(beacon);
 
             // set random perp params using config
-            uint160 startingSqrtPriceX96 = uint160(vm.randomUint(config.perpParamMins.startingSqrtPriceX96, config.perpParamMaxes.startingSqrtPriceX96));
-            uint32 initialCardinalityNext = uint32(vm.randomUint(config.perpParamMins.initialCardinalityNext, config.perpParamMaxes.initialCardinalityNext));
-            uint32 makerLockupPeriod = uint32(vm.randomUint(config.perpParamMins.makerLockupPeriod, config.perpParamMaxes.makerLockupPeriod));
-            uint32 fundingInterval = uint32(vm.randomUint(config.perpParamMins.fundingInterval, config.perpParamMaxes.fundingInterval));
-            int24 tickSpacing = int24(int256(vm.randomUint(uint24(config.perpParamMins.tickSpacing), uint24(config.perpParamMaxes.tickSpacing))));
+            uint160 startingSqrtPriceX96 = uint160(
+                vm.randomUint(config.perpParamMins.startingSqrtPriceX96, config.perpParamMaxes.startingSqrtPriceX96)
+            );
+            uint32 initialCardinalityNext = uint32(
+                vm.randomUint(config.perpParamMins.initialCardinalityNext, config.perpParamMaxes.initialCardinalityNext)
+            );
+            uint32 makerLockupPeriod =
+                uint32(vm.randomUint(config.perpParamMins.makerLockupPeriod, config.perpParamMaxes.makerLockupPeriod));
+            uint32 fundingInterval =
+                uint32(vm.randomUint(config.perpParamMins.fundingInterval, config.perpParamMaxes.fundingInterval));
+            int24 tickSpacing = int24(
+                int256(
+                    vm.randomUint(uint24(config.perpParamMins.tickSpacing), uint24(config.perpParamMaxes.tickSpacing))
+                )
+            );
             uint32 twapWindow = uint32(vm.randomUint(config.perpParamMins.twapWindow, config.perpParamMaxes.twapWindow));
-            uint128 tradingFeeCreatorSplitX96 = uint128(vm.randomUint(config.perpParamMins.tradingFeeCreatorSplitX96, config.perpParamMaxes.tradingFeeCreatorSplitX96));
-            uint128 tradingFeeInsuranceSplitX96 = uint128(vm.randomUint(config.perpParamMins.tradingFeeInsuranceSplitX96, config.perpParamMaxes.tradingFeeInsuranceSplitX96));
-            uint128 priceImpactBandX96 = uint128(vm.randomUint(config.perpParamMins.priceImpactBandX96, config.perpParamMaxes.priceImpactBandX96));
-            uint128 maxOpeningLevX96 = uint128(vm.randomUint(config.perpParamMins.maxOpeningLevX96, config.perpParamMaxes.maxOpeningLevX96));
-            uint128 liquidationLevX96 = uint128(vm.randomUint(config.perpParamMins.liquidationLevX96, config.perpParamMaxes.liquidationLevX96));
-            uint128 liquidationFeeX96 = uint128(vm.randomUint(config.perpParamMins.liquidationFeeX96, config.perpParamMaxes.liquidationFeeX96));
-            uint128 liquidatorFeeSplitX96 = uint128(vm.randomUint(config.perpParamMins.liquidatorFeeSplitX96, config.perpParamMaxes.liquidatorFeeSplitX96));
-            uint128 marketDeathThresholdX96 = uint128(vm.randomUint(config.perpParamMins.marketDeathThresholdX96, config.perpParamMaxes.marketDeathThresholdX96));
+            uint128 tradingFeeCreatorSplitX96 = uint128(
+                vm.randomUint(
+                    config.perpParamMins.tradingFeeCreatorSplitX96, config.perpParamMaxes.tradingFeeCreatorSplitX96
+                )
+            );
+            uint128 tradingFeeInsuranceSplitX96 = uint128(
+                vm.randomUint(
+                    config.perpParamMins.tradingFeeInsuranceSplitX96, config.perpParamMaxes.tradingFeeInsuranceSplitX96
+                )
+            );
+            uint128 priceImpactBandX96 = uint128(
+                vm.randomUint(config.perpParamMins.priceImpactBandX96, config.perpParamMaxes.priceImpactBandX96)
+            );
+            uint128 maxOpeningLevX96 =
+                uint128(vm.randomUint(config.perpParamMins.maxOpeningLevX96, config.perpParamMaxes.maxOpeningLevX96));
+            uint128 liquidationLevX96 =
+                uint128(vm.randomUint(config.perpParamMins.liquidationLevX96, config.perpParamMaxes.liquidationLevX96));
+            uint128 liquidationFeeX96 =
+                uint128(vm.randomUint(config.perpParamMins.liquidationFeeX96, config.perpParamMaxes.liquidationFeeX96));
+            uint128 liquidatorFeeSplitX96 = uint128(
+                vm.randomUint(config.perpParamMins.liquidatorFeeSplitX96, config.perpParamMaxes.liquidatorFeeSplitX96)
+            );
+            uint128 marketDeathThresholdX96 = uint128(
+                vm.randomUint(
+                    config.perpParamMins.marketDeathThresholdX96, config.perpParamMaxes.marketDeathThresholdX96
+                )
+            );
             TradingFee.Config memory tradingFeeConfig = TradingFee.Config({
-                baseFeeX96: uint128(vm.randomUint(config.perpParamMins.tradingFeeConfig.baseFeeX96, config.perpParamMaxes.tradingFeeConfig.baseFeeX96)),
-                startFeeX96: uint128(vm.randomUint(config.perpParamMins.tradingFeeConfig.startFeeX96, config.perpParamMaxes.tradingFeeConfig.startFeeX96)),
-                targetFeeX96: uint128(vm.randomUint(config.perpParamMins.tradingFeeConfig.targetFeeX96, config.perpParamMaxes.tradingFeeConfig.targetFeeX96)),
-                decay: uint128(vm.randomUint(config.perpParamMins.tradingFeeConfig.decay, config.perpParamMaxes.tradingFeeConfig.decay)),
-                volatilityScalerX96: uint128(vm.randomUint(config.perpParamMins.tradingFeeConfig.volatilityScalerX96, config.perpParamMaxes.tradingFeeConfig.volatilityScalerX96)),
-                maxFeeMultiplierX96: uint128(vm.randomUint(config.perpParamMins.tradingFeeConfig.maxFeeMultiplierX96, config.perpParamMaxes.tradingFeeConfig.maxFeeMultiplierX96))
+                baseFeeX96: uint128(
+                    vm.randomUint(
+                        config.perpParamMins.tradingFeeConfig.baseFeeX96, config.perpParamMaxes.tradingFeeConfig.baseFeeX96
+                    )
+                ),
+                startFeeX96: uint128(
+                    vm.randomUint(
+                        config.perpParamMins.tradingFeeConfig.startFeeX96,
+                        config.perpParamMaxes.tradingFeeConfig.startFeeX96
+                    )
+                ),
+                targetFeeX96: uint128(
+                    vm.randomUint(
+                        config.perpParamMins.tradingFeeConfig.targetFeeX96,
+                        config.perpParamMaxes.tradingFeeConfig.targetFeeX96
+                    )
+                ),
+                decay: uint128(
+                    vm.randomUint(config.perpParamMins.tradingFeeConfig.decay, config.perpParamMaxes.tradingFeeConfig.decay)
+                ),
+                volatilityScalerX96: uint128(
+                    vm.randomUint(
+                        config.perpParamMins.tradingFeeConfig.volatilityScalerX96,
+                        config.perpParamMaxes.tradingFeeConfig.volatilityScalerX96
+                    )
+                ),
+                maxFeeMultiplierX96: uint128(
+                    vm.randomUint(
+                        config.perpParamMins.tradingFeeConfig.maxFeeMultiplierX96,
+                        config.perpParamMaxes.tradingFeeConfig.maxFeeMultiplierX96
+                    )
+                )
             });
 
             // create perp with random params
@@ -125,24 +180,28 @@ contract ActorManager is Test{
             deal(usdc, PERP_CREATOR, perpManager.CREATION_FEE_AMT());
             usdc.safeApprove(address(perpManager), perpManager.CREATION_FEE_AMT());
 
-            perps.push(perpManager.createPerp(IPerpManager.CreatePerpParams({
-                startingSqrtPriceX96: startingSqrtPriceX96,
-                initialCardinalityNext: initialCardinalityNext,
-                makerLockupPeriod: makerLockupPeriod,
-                fundingInterval: fundingInterval,
-                beacon: address(beacon),
-                tickSpacing: tickSpacing,
-                twapWindow: twapWindow,
-                tradingFeeCreatorSplitX96: tradingFeeCreatorSplitX96,
-                tradingFeeInsuranceSplitX96: tradingFeeInsuranceSplitX96,
-                priceImpactBandX96: priceImpactBandX96,
-                maxOpeningLevX96: maxOpeningLevX96,
-                liquidationLevX96: liquidationLevX96,
-                liquidationFeeX96: liquidationFeeX96,
-                liquidatorFeeSplitX96: liquidatorFeeSplitX96,
-                marketDeathThresholdX96: marketDeathThresholdX96,
-                tradingFeeConfig: tradingFeeConfig
-            })));
+            perps.push(
+                perpManager.createPerp(
+                    IPerpManager.CreatePerpParams({
+                        startingSqrtPriceX96: startingSqrtPriceX96,
+                        initialCardinalityNext: initialCardinalityNext,
+                        makerLockupPeriod: makerLockupPeriod,
+                        fundingInterval: fundingInterval,
+                        beacon: address(beacon),
+                        tickSpacing: tickSpacing,
+                        twapWindow: twapWindow,
+                        tradingFeeCreatorSplitX96: tradingFeeCreatorSplitX96,
+                        tradingFeeInsuranceSplitX96: tradingFeeInsuranceSplitX96,
+                        priceImpactBandX96: priceImpactBandX96,
+                        maxOpeningLevX96: maxOpeningLevX96,
+                        liquidationLevX96: liquidationLevX96,
+                        liquidationFeeX96: liquidationFeeX96,
+                        liquidatorFeeSplitX96: liquidatorFeeSplitX96,
+                        marketDeathThresholdX96: marketDeathThresholdX96,
+                        tradingFeeConfig: tradingFeeConfig
+                    })
+                )
+            );
 
             vm.stopPrank();
         }
@@ -231,7 +290,7 @@ contract ActorManager is Test{
         // loops through all perps to try closing maker and taker positions
         for (uint256 i = 0; i < perps.length; i++) {
             // loop through all maker position in the current perp
-            (,,,,,,,,,,,,,uint128 nextMakerPosId,,,,,,,,,,,,) = perpManager.perps(perps[i]);
+            (,,,,,,,,,,,,, uint128 nextMakerPosId,,,,,,,,,,,,) = perpManager.perps(perps[i]);
             for (uint128 j = nextMakerPosId; j > 0; j--) {
                 // make sure the position exists
                 IPerpManager.MakerPos memory makerPos = perpManager.getMakerPosition(perps[i], j);
@@ -243,7 +302,7 @@ contract ActorManager is Test{
             }
 
             // loop through all taker position in the current perp
-            (,,,,,,,,,,,,,,uint128 nextTakerPosId,,,,,,,,,,,) = perpManager.perps(perps[i]);
+            (,,,,,,,,,,,,,, uint128 nextTakerPosId,,,,,,,,,,,) = perpManager.perps(perps[i]);
             for (uint128 j = nextTakerPosId; j > 0; j--) {
                 // make sure the position exists
                 IPerpManager.TakerPos memory takerPos = perpManager.getTakerPosition(perps[i], j);
@@ -273,10 +332,6 @@ contract ActorManager is Test{
         numBeaconsToUpdate = bound(numBeaconsToUpdate, 0, beacons.length);
         numActorActions = bound(numActorActions, 0, actors.length);
 
-        console.log("numBeaconsToUpdate", numBeaconsToUpdate);
-        console.log("numActorActions", numActorActions);
-        console.log();
-
         // set up counters for the number of beacons and actors updated and acted
         uint256 totalActions = numBeaconsToUpdate + numActorActions;
         uint256 beaconsUpdated;
@@ -290,9 +345,8 @@ contract ActorManager is Test{
             if (updateBeacon && beaconsUpdated < numBeaconsToUpdate || actorsActed == numActorActions) {
                 updateRandomBeacon();
                 beaconsUpdated++;
-                
             } else {
-                makeRandomActorAct();   
+                makeRandomActorAct();
                 actorsActed++;
             }
 
