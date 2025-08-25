@@ -186,7 +186,8 @@ library PerpLogic {
 
     // expects updateTwPremiums() to have been called before to account for time during old premiumPerSecondX96
     function updatePremiumPerSecond(IPerpManager.Perp storage perp, uint160 sqrtPriceX96) internal {
-        uint32 oldestObservationTimestamp = perp.twapState.observations.getOldestObservationTimestamp(perp.twapState.index, perp.twapState.cardinality);
+        uint32 oldestObservationTimestamp =
+            perp.twapState.observations.getOldestObservationTimestamp(perp.twapState.index, perp.twapState.cardinality);
         uint32 twapSecondsAgo = (block.timestamp - oldestObservationTimestamp).toUint32();
         twapSecondsAgo = twapSecondsAgo > perp.twapWindow ? perp.twapWindow : twapSecondsAgo;
 

@@ -6,7 +6,6 @@ import {IPerpManager} from "../src/interfaces/IPerpManager.sol";
 import {FixedPoint96} from "../src/libraries/FixedPoint96.sol";
 import {TradingFee} from "../src/libraries/TradingFee.sol";
 import {TestnetUSDC} from "../src/testnet/TestnetUSDC.sol";
-import {ActorManager} from "./ActorManager.sol";
 import {PerpHandler} from "./PerpHandler.sol";
 import {EasyPosm} from "./utils/EasyPosm.sol";
 import {Fixtures} from "./utils/Fixtures.sol";

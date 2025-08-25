@@ -140,7 +140,8 @@ library SharedPositionLogic {
     {
         (uint160 sqrtPriceX96, int24 currentTick) = c.poolManager.getSqrtPriceX96AndTick(perp.key.toId());
 
-        uint32 oldestObservationTimestamp = perp.twapState.observations.getOldestObservationTimestamp(perp.twapState.index, perp.twapState.cardinality);
+        uint32 oldestObservationTimestamp =
+            perp.twapState.observations.getOldestObservationTimestamp(perp.twapState.index, perp.twapState.cardinality);
         uint32 twapSecondsAgo = (block.timestamp - oldestObservationTimestamp).toUint32();
         uint32 twapWindow = perp.twapWindow;
         twapSecondsAgo = twapSecondsAgo > twapWindow ? twapWindow : twapSecondsAgo;

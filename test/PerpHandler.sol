@@ -6,23 +6,23 @@ import {PerpManager} from "../src/PerpManager.sol";
 import {IBeacon} from "../src/interfaces/IBeacon.sol";
 import {IPerpManager} from "../src/interfaces/IPerpManager.sol";
 import {FixedPoint96} from "../src/libraries/FixedPoint96.sol";
+
+import {PerpLogic} from "../src/libraries/PerpLogic.sol";
+import {TokenMath} from "../src/libraries/TokenMath.sol";
 import {TradingFee} from "../src/libraries/TradingFee.sol";
 import {TestnetBeacon} from "../src/testnet/TestnetBeacon.sol";
-import {IPositionManager} from "@uniswap/v4-periphery/src/interfaces/IPositionManager.sol";
-import {PositionInfoLibrary} from "@uniswap/v4-periphery/src/libraries/PositionInfoLibrary.sol";
 import {MAX_CARDINALITY} from "../src/utils/Constants.sol";
-import {Hybrid} from "./actors/Hybrid.sol";
-import {IActor} from "./actors/interfaces/IActor.sol";
+import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {PoolId, PoolKey} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
+import {IPositionManager} from "@uniswap/v4-periphery/src/interfaces/IPositionManager.sol";
+import {PositionInfoLibrary} from "@uniswap/v4-periphery/src/libraries/PositionInfoLibrary.sol";
 import {Test} from "forge-std/Test.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
-import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
-import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+
 import {SafeTransferLib} from "solady/utils/SafeTransferLib.sol";
-import {TokenMath} from "../src/libraries/TokenMath.sol";
-import {PerpLogic} from "../src/libraries/PerpLogic.sol";
 
 contract PerpHandler is Test {
     using SafeTransferLib for address;
@@ -99,16 +99,23 @@ contract PerpHandler is Test {
         twapWindow = uint32(bound(twapWindow, 1, type(uint32).max));
         uint128 boundedTradingFeeCreatorSplitX96 = uint128(bound(tradingFeeCreatorSplitX96, 0, FixedPoint96.UINT_Q96));
         tradingFeeCreatorSplitX96 = boundedTradingFeeCreatorSplitX96;
-        tradingFeeInsuranceSplitX96 = uint128(bound(tradingFeeInsuranceSplitX96, 0, FixedPoint96.UINT_Q96 - boundedTradingFeeCreatorSplitX96));
+        tradingFeeInsuranceSplitX96 =
+            uint128(bound(tradingFeeInsuranceSplitX96, 0, FixedPoint96.UINT_Q96 - boundedTradingFeeCreatorSplitX96));
         priceImpactBandX96 = uint128(bound(priceImpactBandX96, 1 * FixedPoint96.UINT_Q96 / 100, FixedPoint96.UINT_Q96));
-        maxOpeningLevX96 = uint128(bound(maxOpeningLevX96, (1 * FixedPoint96.UINT_Q96 / 2) + 1, 100 * FixedPoint96.UINT_Q96));
+        maxOpeningLevX96 =
+            uint128(bound(maxOpeningLevX96, (1 * FixedPoint96.UINT_Q96 / 2) + 1, 100 * FixedPoint96.UINT_Q96));
         liquidationLevX96 = uint128(bound(liquidationLevX96, maxOpeningLevX96 + 1, type(uint128).max));
         liquidationFeeX96 = uint128(bound(liquidationFeeX96, 0, FixedPoint96.UINT_Q96));
         liquidatorFeeSplitX96 = uint128(bound(liquidatorFeeSplitX96, 0, FixedPoint96.UINT_Q96));
         marketDeathThresholdX96 = uint128(bound(marketDeathThresholdX96, 0, FixedPoint96.UINT_Q96 - 1));
-        uint128 boundedMaxFeeMultiplierX96 = uint128(bound(maxFeeMultiplierX96, FixedPoint96.UINT_Q96, type(uint128).max));
-        startFeeX96 = uint128(bound(startFeeX96, 0, FixedPoint96.UINT_Q96.mulDiv(FixedPoint96.UINT_Q96, boundedMaxFeeMultiplierX96)));
-        targetFeeX96 = uint128(bound(targetFeeX96, 0, FixedPoint96.UINT_Q96.mulDiv(FixedPoint96.UINT_Q96, boundedMaxFeeMultiplierX96)));
+        uint128 boundedMaxFeeMultiplierX96 =
+            uint128(bound(maxFeeMultiplierX96, FixedPoint96.UINT_Q96, type(uint128).max));
+        startFeeX96 = uint128(
+            bound(startFeeX96, 0, FixedPoint96.UINT_Q96.mulDiv(FixedPoint96.UINT_Q96, boundedMaxFeeMultiplierX96))
+        );
+        targetFeeX96 = uint128(
+            bound(targetFeeX96, 0, FixedPoint96.UINT_Q96.mulDiv(FixedPoint96.UINT_Q96, boundedMaxFeeMultiplierX96))
+        );
         decay = uint128(bound(decay, 1, type(uint128).max));
         volatilityScalerX96 = volatilityScalerX96;
         maxFeeMultiplierX96 = boundedMaxFeeMultiplierX96;
@@ -151,13 +158,25 @@ contract PerpHandler is Test {
         skipTime(secondsToSkip);
     }
 
-    function openMakerPosition(uint256 actorIndex, uint256 perpIndex, uint128 margin, uint128 liquidity, int24 tickLower, bool isTickLowerNegative, uint256 tickRange, uint128 leverageX96, uint256 secondsToSkip) public {
+    function openMakerPosition(
+        uint256 actorIndex,
+        uint256 perpIndex,
+        uint128 margin,
+        uint128 liquidity,
+        int24 tickLower,
+        bool isTickLowerNegative,
+        uint256 tickRange,
+        uint128 leverageX96,
+        uint256 secondsToSkip
+    )
+        public
+    {
         vm.assume(perps.length != 0);
 
         address actor = actors[bound(actorIndex, 0, actors.length - 1)];
         PoolId perpId = perps[bound(perpIndex, 0, perps.length - 1)];
 
-        (,,,,,,,,,,,,,,,,uint128 maxOpeningLevX96,,,,,,,PoolKey memory key,,) = perpManager.perps(perpId);
+        (,,,,,,,,,,,,,,,, uint128 maxOpeningLevX96,,,,,,, PoolKey memory key,,) = perpManager.perps(perpId);
 
         vm.startPrank(actor);
 
@@ -167,7 +186,7 @@ contract PerpHandler is Test {
 
         tickLower = int24(bound(tickLower, 0, MAX_TICK));
         tickLower = isTickLowerNegative ? -tickLower : tickLower;
-        if (tickLower + tickSpacing > MAX_TICK) tickLower-= tickSpacing;
+        if (tickLower + tickSpacing > MAX_TICK) tickLower -= tickSpacing;
 
         tickLower = (tickLower / tickSpacing) * tickSpacing;
 
@@ -180,13 +199,10 @@ contract PerpHandler is Test {
         uint256 maxLiquidity = maxLiquidityPerTick * tickRange;
         liquidity = uint128(bound(liquidity, 1, maxLiquidity));
 
-        (IPoolManager poolManager,,IPositionManager positionManager,) = perpManager.c();
+        (IPoolManager poolManager,, IPositionManager positionManager,) = perpManager.c();
         (uint160 sqrtPriceX96,,,) = poolManager.getSlot0(perpId);
         (uint256 amount0, uint256 amount1) = LiquidityAmounts.getAmountsForLiquidity(
-            sqrtPriceX96,
-            TickMath.getSqrtPriceAtTick(tickLower),
-            TickMath.getSqrtPriceAtTick(tickUpper),
-            liquidity
+            sqrtPriceX96, TickMath.getSqrtPriceAtTick(tickLower), TickMath.getSqrtPriceAtTick(tickUpper), liquidity
         );
 
         uint256 notional = amount0.mulDiv(sqrtPriceX96.toPriceX96(), FixedPoint96.UINT_Q96) + amount1;
@@ -233,10 +249,7 @@ contract PerpHandler is Test {
 
         vm.startPrank(actor);
 
-        IPerpManager.AddMarginParams memory params = IPerpManager.AddMarginParams({
-            posId: posId,
-            margin: margin
-        });
+        IPerpManager.AddMarginParams memory params = IPerpManager.AddMarginParams({posId: posId, margin: margin});
 
         deal(usdc, actor, margin);
         usdc.safeApprove(address(perpManager), margin);
@@ -255,7 +268,7 @@ contract PerpHandler is Test {
         PoolId perpId = perps[bound(perpIndex, 0, perps.length - 1)];
         vm.assume(makerPositions[perpId].length != 0);
 
-        (,,uint32 makerLockupPeriod,,,,,,,,,,,,,,,,,,,,,,,) = perpManager.perps(perpId);
+        (,, uint32 makerLockupPeriod,,,,,,,,,,,,,,,,,,,,,,,) = perpManager.perps(perpId);
 
         positionIndex = uint256(bound(positionIndex, 0, makerPositions[perpId].length - 1));
         uint128 posId = makerPositions[perpId][positionIndex];
@@ -276,19 +289,20 @@ contract PerpHandler is Test {
             timeout: 1
         });
 
-        (int256 pnl, int256 fundingPayment, int256 effectiveMargin, bool isLiquidatable) = perpManager.liveMakerDetails(perpId, posId);
+        (int256 pnl, int256 fundingPayment, int256 effectiveMargin, bool isLiquidatable) =
+            perpManager.liveMakerDetails(perpId, posId);
         (IPoolManager poolManager,,,) = perpManager.c();
         (uint160 sqrtPriceX96,,,) = poolManager.getSlot0(perpId);
         perpManager.closeMakerPosition(perpId, params);
-        
+
         // Swap-and-pop to maintain array integrity
         uint256 lastIndex = makerPositions[perpId].length - 1;
-        
+
         if (positionIndex != lastIndex) {
             // Move the last element to the deleted position
             makerPositions[perpId][positionIndex] = makerPositions[perpId][lastIndex];
         }
-        
+
         // Remove the last element
         makerPositions[perpId].pop();
 
@@ -297,13 +311,21 @@ contract PerpHandler is Test {
         skipTime(secondsToSkip);
     }
 
-    function openTakerPosition(uint256 actorIndex, uint256 perpIndex, bool isLong, uint128 margin, uint128 levX96) public {
+    function openTakerPosition(
+        uint256 actorIndex,
+        uint256 perpIndex,
+        bool isLong,
+        uint128 margin,
+        uint128 levX96
+    )
+        public
+    {
         vm.assume(perps.length != 0);
 
         address actor = actors[bound(actorIndex, 0, actors.length - 1)];
         PoolId perpId = perps[bound(perpIndex, 0, perps.length - 1)];
 
-        (,,,,,,,,,,,,,,,,uint128 maxOpeningLevX96,,,,,,,,,) = perpManager.perps(perpId);
+        (,,,,,,,,,,,,,,,, uint128 maxOpeningLevX96,,,,,,,,,) = perpManager.perps(perpId);
 
         margin = uint128(bound(margin, 1, 1000000e6));
         levX96 = uint128(bound(levX96, 1 * FixedPoint96.UINT_Q96 / 2, maxOpeningLevX96));
@@ -346,10 +368,8 @@ contract PerpHandler is Test {
 
         uint256 start = this.time();
 
-        while (this.time() < start + secondsToSkip) {
-            skip(15 minutes);
-            // check for liquidations;
-        }
+        while (this.time() < start + secondsToSkip) skip(15 minutes);
+        // check for liquidations;
     }
 
     // this is a workaround via ir caching block.timestamp

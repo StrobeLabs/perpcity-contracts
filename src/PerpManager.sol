@@ -8,7 +8,11 @@ import {MakerActions} from "./libraries/MakerActions.sol";
 import {MarketDeath} from "./libraries/MarketDeath.sol";
 import {PerpLogic} from "./libraries/PerpLogic.sol";
 import {TakerActions} from "./libraries/TakerActions.sol";
+
+import {TickTWAP} from "./libraries/TickTWAP.sol";
 import {UniswapV4Utility} from "./libraries/UniswapV4Utility.sol";
+import {MAX_CARDINALITY} from "./utils/Constants.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {Hooks} from "@uniswap/v4-core/src/libraries/Hooks.sol";
@@ -19,9 +23,6 @@ import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {BaseHook} from "@uniswap/v4-periphery/src/utils/BaseHook.sol";
-import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {TickTWAP} from "./libraries/TickTWAP.sol";
-import {MAX_CARDINALITY} from "./utils/Constants.sol";
 
 // manages state for all perps and contains hooks for uniswap pools
 contract PerpManager is IPerpManager, BaseHook {
@@ -120,7 +121,9 @@ contract PerpManager is IPerpManager, BaseHook {
     // ----
 
     function getTWAP(PoolId perpId) external view returns (uint256) {
-        uint32 oldestObservationTimestamp = perps[perpId].twapState.observations.getOldestObservationTimestamp(perps[perpId].twapState.index, perps[perpId].twapState.cardinality);
+        uint32 oldestObservationTimestamp = perps[perpId].twapState.observations.getOldestObservationTimestamp(
+            perps[perpId].twapState.index, perps[perpId].twapState.cardinality
+        );
         uint32 twapSecondsAgo = (block.timestamp - oldestObservationTimestamp).toUint32();
         uint32 twapWindow = perps[perpId].twapWindow;
         twapSecondsAgo = twapSecondsAgo > twapWindow ? twapWindow : twapSecondsAgo;

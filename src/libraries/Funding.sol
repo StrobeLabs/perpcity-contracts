@@ -66,16 +66,21 @@ library Funding {
         );
 
         // funding below the range
-        int256 fundingBelow = baseAmountBelow.toInt256().fullMulDivSigned(fundingGrowthRangeInfo.twPremiumGrowthBelowX96 - lastTwPremiumGrowthBelowX96, FixedPoint96.UINT_Q96);
-        
+        int256 fundingBelow = baseAmountBelow.toInt256().fullMulDivSigned(
+            fundingGrowthRangeInfo.twPremiumGrowthBelowX96 - lastTwPremiumGrowthBelowX96, FixedPoint96.UINT_Q96
+        );
+
         // funding inside the range =
         // liquidity * (ΔtwPremiumDivBySqrtPriceGrowthInsideX96 - ΔtwPremiumGrowthInsideX96 / sqrtPriceAtUpperTick)
         int256 fundingInside = liquidity.toInt256().fullMulDivSigned(
             fundingGrowthRangeInfo.twPremiumDivBySqrtPriceGrowthInsideX96 - lastTwPremiumDivBySqrtPriceGrowthInsideX96
                 - MoreSignedMath.fullMulDivSigned(
-                    (fundingGrowthRangeInfo.twPremiumGrowthInsideX96 - lastTwPremiumGrowthInsideX96), FixedPoint96.INT_Q96, sqrtPriceX96AtUpperTick
-                )
-        , FixedPoint96.UINT_Q96);
+                    (fundingGrowthRangeInfo.twPremiumGrowthInsideX96 - lastTwPremiumGrowthInsideX96),
+                    FixedPoint96.INT_Q96,
+                    sqrtPriceX96AtUpperTick
+                ),
+            FixedPoint96.UINT_Q96
+        );
 
         return fundingBelow + fundingInside;
     }
