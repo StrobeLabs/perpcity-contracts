@@ -74,9 +74,6 @@ library MakerActions {
         if (perpsBorrowed != 0) perpsBorrowed -= 1;
         if (usdBorrowed != 0) usdBorrowed -= 1;
 
-        makerPosId = perp.nextMakerPosId;
-        perp.nextMakerPosId++;
-
         Tick.FundingGrowthRangeInfo memory fundingGrowthRangeInfo = perp.tickGrowthInfo.getAllFundingGrowth(
             params.tickLower,
             params.tickUpper,
@@ -84,6 +81,9 @@ library MakerActions {
             perp.twPremiumX96,
             perp.twPremiumDivBySqrtPriceX96
         );
+
+        makerPosId = perp.nextMakerPosId;
+        perp.nextMakerPosId++;
 
         // update maker position state
         perp.makerPositions[makerPosId] = IPerpManager.MakerPos({
