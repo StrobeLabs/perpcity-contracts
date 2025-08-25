@@ -162,6 +162,16 @@ library MakerActions {
         bool wasLiquidation =
             perp.closePosition(c, makerPos.holder, scaledMargin, pnl, funding, notional, revertChanges, doNotPayout);
 
+        int24 tickLower = makerPos.tickLower;
+        int24 tickUpper = makerPos.tickUpper;
+
+        bool isTickLowerInitializedAfter = c.poolManager.isTickInitialized(perpId, tickLower);
+        bool isTickUpperInitializedAfter = c.poolManager.isTickInitialized(perpId, tickUpper);
+
+        // clear tick mapping to mimick uniswap pool ticks cleared
+        if (!isTickLowerInitializedAfter) perp.tickGrowthInfo.clear(tickLower);
+        if (!isTickUpperInitializedAfter) perp.tickGrowthInfo.clear(tickUpper);
+
         emit IPerpManager.MakerPositionClosed(perpId, params.posId, wasLiquidation, makerPos, sqrtPriceX96);
         delete perp.makerPositions[params.posId];
     }
@@ -243,10 +253,8 @@ library MakerActions {
     {
         PoolKey memory key = perp.key;
 
-        // Early return if excessPerps is zero (including after rounding)
-        if (excessPerps == 0) {
-            return 0;
-        }
+        // Early return if excessPerps is zero
+        if (excessPerps == 0) return 0;
 
         uint128 absExcessPerps = excessPerps.abs().toUint128();
 
