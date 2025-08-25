@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.26;
 
-import {BeaconRegistry} from "../src/BeaconRegistry.sol";
 import {PerpManager} from "../src/PerpManager.sol";
 import {IBeacon} from "../src/interfaces/IBeacon.sol";
 import {IPerpManager} from "../src/interfaces/IPerpManager.sol";
 import {FixedPoint96} from "../src/libraries/FixedPoint96.sol";
-
 import {PerpLogic} from "../src/libraries/PerpLogic.sol";
 import {TokenMath} from "../src/libraries/TokenMath.sol";
 import {TradingFee} from "../src/libraries/TradingFee.sol";
@@ -18,10 +16,8 @@ import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {PoolId, PoolKey} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {IPositionManager} from "@uniswap/v4-periphery/src/interfaces/IPositionManager.sol";
-import {PositionInfoLibrary} from "@uniswap/v4-periphery/src/libraries/PositionInfoLibrary.sol";
 import {Test} from "forge-std/Test.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
-
 import {SafeTransferLib} from "solady/utils/SafeTransferLib.sol";
 
 contract PerpHandler is Test {
