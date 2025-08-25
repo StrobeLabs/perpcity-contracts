@@ -76,11 +76,7 @@ library MakerActions {
         if (usdBorrowed != 0) usdBorrowed -= 1;
 
         Tick.FundingGrowthRangeInfo memory fundingGrowthRangeInfo = perp.tickGrowthInfo.getAllFundingGrowth(
-            params.tickLower,
-            params.tickUpper,
-            currentTick,
-            perp.twPremiumX96,
-            perp.twPremiumDivBySqrtPriceX96
+            params.tickLower, params.tickUpper, currentTick, perp.twPremiumX96, perp.twPremiumDivBySqrtPriceX96
         );
 
         makerPosId = perp.nextMakerPosId;
