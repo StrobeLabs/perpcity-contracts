@@ -1,52 +1,27 @@
-# Full reference https://github.com/foundry-rs/foundry/tree/master/crates/config
-
 [profile.default]
-  auto_detect_solc = false
-  bytecode_hash = "none"
+  solc = "0.8.26"
   evm_version = "cancun"
-  gas_reports = ["*"]
+  bytecode_hash = "none"
+  cbor_metadata = false
+  via_ir = true
   optimizer = true
   optimizer_runs = 10_000
-  out = "out"
-  script = "script"
-  solc = "0.8.26"
-  src = "src"
-  test = "test"
-  via_ir = true
-  block_gas_limit = 9000000000000
+  block_gas_limit = 1_000_000_000_000
 
-  remappings = [
-    "@forge-std/=lib/forge-std/",
-    "@solady/=lib/solady/",
-    "@uniswap/universal-router/=lib/universal-router/",
-    "@uniswap/v4-core/=lib/v4-core/",
-    "@uniswap/v4-periphery/=lib/v4-periphery/",
-    "@uniswap/v2-core/=lib/v2-core/",
-    "@uniswap/v3-core/=lib/v3-core/"
-  ]
+remappings = [
+  "@forge-std/=lib/forge-std/",
+  "@solady/=lib/solady/",
+  "@uniswap/universal-router/=lib/universal-router/",
+  "@uniswap/v4-core/=lib/v4-core/",
+  "@uniswap/v4-periphery/=lib/v4-periphery/",
+  "@uniswap/v2-core/=lib/v2-core/",
+  "@uniswap/v3-core/=lib/v3-core/"
+]
 
 [profile.default.invariant]
   depth = 10
   runs = 256
   fail_on_revert = true
-
-ignored_error_codes = [
-  2394, # Transient storage warning
-]
-
-[profile.ci]
-  fuzz = { runs = 10_000 }
-  verbosity = 4
-
-[fmt]
-  sort_imports = true
-  single_line_statement_blocks = "single"
-  multiline_func_header = "all"
-
-[rpc_endpoints]
-  base = "${BASE_RPC_URL}"
-  base_sepolia = "https://sepolia.base.org"
-  localhost = "http://localhost:8545"
 
 # Anvil resource optimization settings
 [profile.anvil]
@@ -57,3 +32,17 @@ ignored_error_codes = [
   balance = 10_000          # 10k ETH per account instead of 100k
   state_interval = 0        # Disable periodic state dumps
   no_storage_caching = true # Disable storage caching
+
+[fmt]
+  sort_imports = true
+  single_line_statement_blocks = "single"
+  multiline_func_header = "all"
+
+ignored_error_codes = [
+  2394, # Transient storage warning
+]
+
+[rpc_endpoints]
+  base = "https://mainnet.base.org"
+  base_sepolia = "https://sepolia.base.org"
+  localhost = "http://localhost:8545"
