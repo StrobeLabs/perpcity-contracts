@@ -203,7 +203,8 @@ contract PerpHandler is Test {
 
         leverageX96 = uint128(bound(leverageX96, 1 * FixedPoint96.UINT_Q96 / 2, maxOpeningLevX96));
 
-        margin = uint128(notional.fullMulDiv(FixedPoint96.UINT_Q96, leverageX96)) + 1;
+        uint256 targetScaledMargin18 = notional.fullMulDiv(FixedPoint96.UINT_Q96, leverageX96);
+        margin = uint128(targetScaledMargin18.scale18To6()) + 1;
 
         IPerpManager.OpenMakerPositionParams memory params = IPerpManager.OpenMakerPositionParams({
             margin: margin,

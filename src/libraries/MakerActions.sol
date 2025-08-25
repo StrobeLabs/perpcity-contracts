@@ -71,6 +71,7 @@ library MakerActions {
             params.timeout
         );
 
+        //  counteract uniswap rounding
         if (perpsBorrowed != 0) perpsBorrowed -= 1;
         if (usdBorrowed != 0) usdBorrowed -= 1;
 

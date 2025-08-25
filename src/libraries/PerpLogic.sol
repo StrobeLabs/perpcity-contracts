@@ -75,9 +75,6 @@ library PerpLogic {
         perp.twapState.cardinalityNext =
             perp.twapState.observations.grow(perp.twapState.cardinalityNext, params.initialCardinalityNext);
 
-        // update funding premium based on starting sqrt price (mark) and beacon data (index)
-        updatePremiumPerSecond(perp, params.startingSqrtPriceX96);
-
         emit IPerpManager.PerpCreated(perpId, params.beacon, params.startingSqrtPriceX96);
     }
 
