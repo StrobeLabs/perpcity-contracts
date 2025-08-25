@@ -67,87 +67,6 @@ contract InvariantTest is Test, Fixtures {
         // Use StdCheats.deployCodeTo to deploy the PerpManager.sol contract to the flags address
         deployCodeTo("PerpManager.sol:PerpManager", constructorArgs, flags);
 
-        // ActorManager.ActorConfig[] memory actorConfigs = new ActorManager.ActorConfig[](1);
-        // actorConfigs[0] = ActorManager.ActorConfig({actorType: "hybrid", count: 1});
-
-        // IPerpManager.CreatePerpParams memory perpParamMins = IPerpManager.CreatePerpParams({
-        //     startingSqrtPriceX96: 1, // ~$0
-        //     initialCardinalityNext: 1,
-        //     makerLockupPeriod: 0,
-        //     fundingInterval: 1 hours,
-        //     beacon: address(0), // ignored
-        //     tickSpacing: 1,
-        //     twapWindow: 0,
-        //     tradingFeeCreatorSplitX96: 0,
-        //     tradingFeeInsuranceSplitX96: 0,
-        //     priceImpactBandX96: 1, // ~1%
-        //     maxOpeningLevX96: uint128(5 * FixedPoint96.UINT_Q96), // 5x leverage
-        //     liquidationLevX96: uint128(10 * FixedPoint96.UINT_Q96), // 10x leverage
-        //     liquidationFeeX96: 0,
-        //     liquidatorFeeSplitX96: 0,
-        //     marketDeathThresholdX96: 0,
-        //     tradingFeeConfig: TradingFee.Config({
-        //         baseFeeX96: 0,
-        //         startFeeX96: 0,
-        //         targetFeeX96: 0,
-        //         decay: 1,
-        //         volatilityScalerX96: 0,
-        //         maxFeeMultiplierX96: uint128(FixedPoint96.UINT_Q96) // 1x
-        //     })
-        // });
-
-        // IPerpManager.CreatePerpParams memory perpParamMaxes = IPerpManager.CreatePerpParams({
-        //     startingSqrtPriceX96: uint160(10 * FixedPoint96.UINT_Q96), // $100
-        //     initialCardinalityNext: 100,
-        //     makerLockupPeriod: 7 days,
-        //     fundingInterval: 7 days,
-        //     beacon: address(0), // ignored
-        //     tickSpacing: 100,
-        //     twapWindow: 7 days,
-        //     tradingFeeCreatorSplitX96: uint128(FixedPoint96.UINT_Q96 / 2), // 50%
-        //     tradingFeeInsuranceSplitX96: uint128(FixedPoint96.UINT_Q96 / 2), // 50%
-        //     priceImpactBandX96: uint128(FixedPoint96.UINT_Q96), // 100%
-        //     maxOpeningLevX96: uint128(99 * FixedPoint96.UINT_Q96 / 10), // 9.9x leverage
-        //     liquidationLevX96: uint128(15 * FixedPoint96.UINT_Q96), // 15x leverage
-        //     liquidationFeeX96: uint128(FixedPoint96.UINT_Q96 / 10), // 10%
-        //     liquidatorFeeSplitX96: uint128(FixedPoint96.UINT_Q96), // 100%
-        //     marketDeathThresholdX96: uint128(9 * FixedPoint96.UINT_Q96 / 10), // 90%
-        //     tradingFeeConfig: TradingFee.Config({
-        //         baseFeeX96: 0,
-        //         startFeeX96: uint128(FixedPoint96.UINT_Q96 / 10), // 10%
-        //         targetFeeX96: uint128(FixedPoint96.UINT_Q96 / 10), // 10%
-        //         decay: type(uint128).max,
-        //         volatilityScalerX96: uint128(FixedPoint96.UINT_Q96), // 1.0
-        //         maxFeeMultiplierX96: uint128(2 * FixedPoint96.UINT_Q96) // 2x
-        //     })
-        // });
-
-        // ActorManager.EnvironmentConfig memory environmentConfig = ActorManager.EnvironmentConfig({
-        //     perpManager: PerpManager(flags),
-        //     usdc: usdc,
-        //     actorConfigs: actorConfigs,
-        //     maxTimeBetweenActions: 1 days,
-        //     beaconBehavior: "random",
-        //     initialPerpCount: 1,
-        //     beaconDataMin: 0,
-        //     beaconDataMax: FixedPoint96.UINT_Q96,
-        //     beaconInitialCardinalityNextMin: 1,
-        //     beaconInitialCardinalityNextMax: 100,
-        //     perpParamMins: perpParamMins,
-        //     perpParamMaxes: perpParamMaxes
-        // });
-
-        // ActorManager actorManager = new ActorManager(environmentConfig);
-
-        // targetContract(address(actorManager));
-
-        // bytes4[] memory selectors = new bytes4[](1);
-        // selectors[0] = ActorManager.brain.selector;
-
-        // targetSelector(
-        //     FuzzSelector({addr: address(actorManager), selectors: selectors})
-        // );
-
         PerpHandler perpHandler = new PerpHandler(PerpManager(flags), usdc, 10);
 
         targetContract(address(perpHandler));
@@ -162,7 +81,7 @@ contract InvariantTest is Test, Fixtures {
         targetSelector(FuzzSelector({addr: address(perpHandler), selectors: selectors}));
     }
 
-    function invariant_makers_match_takers() public {
+    function invariant_no_reverts() public {
         assert(true);
     }
 }
