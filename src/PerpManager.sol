@@ -108,7 +108,7 @@ contract PerpManager is IPerpManager, BaseHook {
     }
 
     // -------------
-    /// TWAP ACTIONS
+    // TWAP ACTIONS
     // -------------
 
     function increaseCardinalityNext(PoolId perpId, uint32 cardinalityNext) external {
@@ -189,9 +189,9 @@ contract PerpManager is IPerpManager, BaseHook {
         return perps[perpId].marketHealthX96(c);
     }
 
-    // // -----
-    // // HOOKS
-    // // -----
+    // -----
+    // HOOKS
+    // -----
 
     function getHookPermissions() public pure override returns (Hooks.Permissions memory) {
         return Hooks.Permissions({
