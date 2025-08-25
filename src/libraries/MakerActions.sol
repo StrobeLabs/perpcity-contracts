@@ -53,7 +53,7 @@ library MakerActions {
         perp.totalMargin += params.margin;
 
         // calculate notional value of liquidity at current price
-        (uint160 sqrtPriceX96,,,) = c.poolManager.getSlot0(perpId);
+        (uint160 sqrtPriceX96, int24 currentTick) = c.poolManager.getSqrtPriceX96AndTick(perpId);
         uint256 notional = liquidityNotional(params.liquidity, sqrtPriceX96, params.tickLower, params.tickUpper);
 
         // check that opening leverage is within bounds
@@ -78,7 +78,7 @@ library MakerActions {
         Tick.FundingGrowthRangeInfo memory fundingGrowthRangeInfo = perp.tickGrowthInfo.getAllFundingGrowth(
             params.tickLower,
             params.tickUpper,
-            TickMath.getTickAtSqrtPrice(sqrtPriceX96),
+            currentTick,
             perp.twPremiumX96,
             perp.twPremiumDivBySqrtPriceX96
         );
