@@ -145,8 +145,6 @@ contract PerpHandler is Test {
         deal(usdc, actor, perpManager.CREATION_FEE_AMT());
         usdc.safeApprove(address(perpManager), perpManager.CREATION_FEE_AMT());
         PoolId perpId = perpManager.createPerp(params);
-        (IPoolManager poolManager,,,) = perpManager.c();
-        (uint160 sqrtPriceX96,,,) = poolManager.getSlot0(perpId);
         perps.push(perpId);
 
         vm.stopPrank();
@@ -195,7 +193,7 @@ contract PerpHandler is Test {
         uint256 maxLiquidity = maxLiquidityPerTick * tickRange;
         liquidity = uint128(bound(liquidity, 1, maxLiquidity));
 
-        (IPoolManager poolManager,, IPositionManager positionManager,) = perpManager.c();
+        (IPoolManager poolManager,,,) = perpManager.c();
         (uint160 sqrtPriceX96,,,) = poolManager.getSlot0(perpId);
         (uint256 amount0, uint256 amount1) = LiquidityAmounts.getAmountsForLiquidity(
             sqrtPriceX96, TickMath.getSqrtPriceAtTick(tickLower), TickMath.getSqrtPriceAtTick(tickUpper), liquidity
@@ -220,8 +218,6 @@ contract PerpHandler is Test {
         deal(usdc, actor, margin);
         usdc.safeApprove(address(perpManager), margin);
         uint128 makerPosId = perpManager.openMakerPosition(perpId, params);
-        IPerpManager.MakerPos memory makerPos = perpManager.getMakerPosition(perpId, makerPosId);
-        uint128 afterliquidity = positionManager.getPositionLiquidity(makerPos.uniswapLiqPosTokenId);
         makerPositions[perpId].push(makerPosId);
 
         vm.stopPrank();
@@ -250,8 +246,6 @@ contract PerpHandler is Test {
         deal(usdc, actor, margin);
         usdc.safeApprove(address(perpManager), margin);
         perpManager.addMakerMargin(perpId, params);
-        (IPoolManager poolManager,,,) = perpManager.c();
-        (uint160 sqrtPriceX96,,,) = poolManager.getSlot0(perpId);
 
         vm.stopPrank();
 
@@ -285,10 +279,6 @@ contract PerpHandler is Test {
             timeout: 1
         });
 
-        (int256 pnl, int256 fundingPayment, int256 effectiveMargin, bool isLiquidatable) =
-            perpManager.liveMakerDetails(perpId, posId);
-        (IPoolManager poolManager,,,) = perpManager.c();
-        (uint160 sqrtPriceX96,,,) = poolManager.getSlot0(perpId);
         perpManager.closeMakerPosition(perpId, params);
 
         // Swap-and-pop to maintain array integrity
