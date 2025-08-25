@@ -20,7 +20,15 @@ remappings = [
 
 [profile.default.invariant]
   depth = 10
-  runs = 256
+  runs = 128
+  fail_on_revert = true
+
+[profile.ci]
+  verbosity = 4
+
+[profile.ci.invariant]
+  depth = 50
+  runs = 1024
   fail_on_revert = true
 
 # Anvil resource optimization settings
