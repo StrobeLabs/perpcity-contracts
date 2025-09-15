@@ -7,6 +7,8 @@ import {DichotomousWrapper} from "../../verifier-wrappers/DichotomousWrapper.sol
 import {StepBeacon} from "./StepBeacon.sol";
 
 contract DichotomousBeaconFactory {
+    event BeaconCreated(address beacon, address verifier);
+
     function createBeacon(
         IHalo2Verifier verifier,
         uint256 initialData,
@@ -17,6 +19,7 @@ contract DichotomousBeaconFactory {
     {
         IVerifierWrapper verifierWrapper = new DichotomousWrapper(verifier);
         address beacon = address(new StepBeacon(verifierWrapper, initialData, initialCardinalityNext));
+        emit BeaconCreated(beacon, address(verifier));
         return beacon;
     }
 }
