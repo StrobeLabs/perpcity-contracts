@@ -1,14 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity ^0.8.26;
 
-import {Test} from "forge-std/Test.sol";
-import {console2} from "forge-std/console2.sol";
 import {GBMBeacon} from "../src/beacons/gbm/GBMBeacon.sol";
 import {IVerifierWrapper} from "../src/interfaces/IVerifierWrapper.sol";
 import {UINT_Q96} from "../src/libraries/Constants.sol";
+import {Test} from "forge-std/Test.sol";
+import {console2} from "forge-std/console2.sol";
 
 contract MockVerifierWrapper is IVerifierWrapper {
-    function verify(bytes calldata proof, bytes calldata publicSignals) external view returns (bool success, uint256 data) {
+    function verify(
+        bytes calldata proof,
+        bytes calldata publicSignals
+    )
+        external
+        view
+        returns (bool success, uint256 data)
+    {
         return (true, abi.decode(publicSignals, (uint256)));
     }
 }
