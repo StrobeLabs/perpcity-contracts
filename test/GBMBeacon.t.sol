@@ -9,11 +9,12 @@ import {console2} from "forge-std/console2.sol";
 
 contract MockVerifierWrapper is IVerifierWrapper {
     function verify(
-        bytes calldata proof,
+        bytes calldata, // proof
         bytes calldata publicSignals
     )
         external
-        view
+        pure
+        override
         returns (bool success, uint256 data)
     {
         return (true, abi.decode(publicSignals, (uint256)));
