@@ -18,12 +18,11 @@ contract OwnableBeacon is IBeacon, ITimeWeightedAvg, Ownable {
 
     constructor(address owner, uint256 initialIndexX96, uint32 initialCardinalityNext) {
         _initializeOwner(owner);
+        indexX96 = initialIndexX96.toUint216();
 
         twapState.initialize(block.timestamp.toUint32());
-
         twapState.grow(initialCardinalityNext);
-
-        twapState.write(block.timestamp.toUint32(), initialIndexX96.toUint216());
+        twapState.write(block.timestamp.toUint32(), indexX96);
 
         creationTimestamp = block.timestamp;
     }

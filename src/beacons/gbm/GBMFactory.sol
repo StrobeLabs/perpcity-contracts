@@ -13,7 +13,7 @@ contract GBMFactory {
     // example inputs:
     // initialCardinalityNext = 100
     // thresholdX96 = 39614081257132168796771975168 (0.5 * 2^96)
-    // sigmaBase = 0.00001e18
+    // sigmaBase = 0.001e18
     // positiveRate = 0.5e18
     function createBeacon(
         IEZKLHalo2Verifier verifier,

@@ -31,10 +31,13 @@ contract EZKLHalo2VerifierWrapper is IVerifierWrapper {
         uint256[] memory publicSignals = abi.decode(encodedPublicSignals, (uint256[]));
 
         // try to verify the proof
-        try VERIFIER.verifyProof(proof, publicSignals) returns (bool) {
-            // if verifyProof does not revert, success is true
-            success = true;
-        } catch {} // if revert, success is false
+        try VERIFIER.verifyProof(proof, publicSignals) returns (bool isValid) {
+            // if verifyProof does not revert, success is assigned verifier's return value
+            success = isValid;
+        } catch {
+            // if revert, success is false
+            success = false;
+        }
 
         data = FixedPointMathLib.fullMulDiv(publicSignals[0], UINT_Q96, EZKL_SCALE_FACTOR);
     }

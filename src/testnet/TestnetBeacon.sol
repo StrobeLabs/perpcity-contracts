@@ -20,6 +20,8 @@ contract TestnetBeacon is ITWAPBeacon, Ownable {
 
     constructor(address owner, uint256 initialData, uint32 initialCardinalityNext) {
         _initializeOwner(owner);
+        data = initialData;
+        timestamp = block.timestamp;
 
         (twapState.cardinality, twapState.cardinalityNext) =
             twapState.observations.initialize(block.timestamp.toUint32());
