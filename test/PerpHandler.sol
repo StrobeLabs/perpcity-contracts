@@ -88,12 +88,6 @@ contract PerpHandler is Test {
 
         startingSqrtPriceX96 = uint160(bound(startingSqrtPriceX96, minStartingSqrtPriceX96, maxStartingSqrtPriceX96));
 
-        IPerpManager.CreatePerpParams memory params =
-            IPerpManager.CreatePerpParams({startingSqrtPriceX96: startingSqrtPriceX96, beacon: address(beacon)});
-
-        PoolId perpId = perpManager.createPerp(params);
-        perps.push(perpId);
-
         vm.stopPrank();
 
         skipTime(secondsToSkip);
@@ -118,7 +112,8 @@ contract PerpHandler is Test {
 
         vm.startPrank(actor);
 
-        int24 tickSpacing = perpManager.tickSpacing(perpId);
+        (PoolKey memory key,,,,,,,) = perpManager.configs(perpId);
+        int24 tickSpacing = key.tickSpacing;
 
         int24 MAX_TICK = TickMath.maxUsableTick(tickSpacing);
 
@@ -171,7 +166,7 @@ contract PerpHandler is Test {
 
         deal(usdc, actor, margin);
         usdc.safeApprove(address(perpManager), margin);
-        uint128 makerPosId = perpManager.openMakerPosition(perpId, params);
+        uint128 makerPosId = perpManager.openMakerPos(perpId, params);
         makerPositions[perpId].push(makerPosId);
 
         // IPerpManager.Position memory makerPos = perpManager.getMakerPosition(perpId, makerPosId);
