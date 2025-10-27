@@ -15,7 +15,7 @@ contract MockVerifierWrapper is IVerifierWrapper {
         return (true, abi.decode(publicSignals, (uint256)));
     }
 
-    function verifier() external view returns (address) {
+    function verifier() external pure returns (address) {
         return address(0);
     }
 }
@@ -60,10 +60,6 @@ contract GBMBeaconTest is Test {
             uint256 data = beacon.data();
             uint256 scaledData = data * 1e6 / UINT_Q96;
             console2.log("MARK: %6e", scaledData);
-
-            // uint256 twap = beacon.getTimeWeightedAvg(600);
-            // uint256 scaledTwap = twap * 1e6 / UINT_Q96;
-            // console2.log("MARK TWAP: %6e", scaledTwap);
 
             // skip 3 minutes
             skip(180);
