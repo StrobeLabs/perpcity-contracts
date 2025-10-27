@@ -2,6 +2,8 @@
 pragma solidity 0.8.30;
 
 import {AccountingToken} from "../AccountingToken.sol";
+
+import {POOL_MANAGER} from "./Constants.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {BitMath} from "@uniswap/v4-core/src/libraries/BitMath.sol";
@@ -95,36 +97,31 @@ library UniV4Router {
 
     /// @notice Unlocks the pool manager, passing on a specified action and encoded params
     /// @dev This function can take an invalid action but will revert when UnlockCallback is called
-    /// @param poolManager The pool manager to execute the action on
     /// @param action The action number to execute
     /// @param encodedParams The encoded parameters for the action
     /// @return encodedActionResult The encoded data returned after the action was executed
-    function executeAction(IPoolManager poolManager, uint8 action, bytes memory encodedParams)
+    function executeAction(uint8 action, bytes memory encodedParams)
         internal
         returns (bytes memory encodedActionResult)
     {
         // encode action and encodedParams into bytes that are sent with an unlock call to the pool manager
         // the pool manager will call UnlockCallback and pass this to data to it
         bytes memory unlockData = abi.encode(action, encodedParams);
-        return poolManager.unlock(unlockData);
+        return POOL_MANAGER.unlock(unlockData);
     }
 
     /// @notice Creates a new pool in Uniswap with the given parameters
-    /// @param poolManager The pool manager to create the pool in
     /// @param params The parameters for creating the pool
     /// @return encodedPoolKey The encoded pool key of the newly created pool
-    function createPool(IPoolManager poolManager, CreatePoolConfig memory params)
-        internal
-        returns (bytes memory encodedPoolKey)
-    {
+    function createPool(CreatePoolConfig memory params) internal returns (bytes memory encodedPoolKey) {
         // create two accounting tokens
         // currency0 will always represent perp contracts and currency1 will always represent usd
         address currency0 = address(new AccountingToken());
         address currency1 = address(new AccountingToken());
 
         // mint accounting tokens to PoolManager and mint ERC6909 tokens to this contract
-        AccountingToken(currency0).initialize(poolManager, type(uint120).max);
-        AccountingToken(currency1).initialize(poolManager, type(uint120).max);
+        AccountingToken(currency0).initialize(type(uint120).max);
+        AccountingToken(currency1).initialize(type(uint120).max);
 
         // assign smaller address to currency0 and larger address to currency1 to match Uniswap's expected format
         if (currency0 > currency1) (currency0, currency1) = (currency1, currency0);
@@ -138,19 +135,15 @@ library UniV4Router {
             hooks: IHooks(address(0))
         });
 
-        poolManager.initialize(poolKey, params.startingSqrtPriceX96);
+        POOL_MANAGER.initialize(poolKey, params.startingSqrtPriceX96);
         return abi.encode(poolKey);
     }
 
     /// @notice Modifies liquidity in a Uniswap pool
     /// @dev This function should not be called with a zero liquidityToMove
-    /// @param poolManager The pool manager to modify liquidity in
     /// @param params The parameters for modifying liquidity
     /// @return encodedDeltas The encoded deltas of the tokens sent in or out of the pool
-    function modifyLiquidity(IPoolManager poolManager, LiquidityConfig memory params)
-        internal
-        returns (bytes memory encodedDeltas)
-    {
+    function modifyLiquidity(LiquidityConfig memory params) internal returns (bytes memory encodedDeltas) {
         // Uniswap expects positive liquidity when adding and negative when removing
         int256 liquidityChange = params.isAdd ? int256(params.liquidityToMove) : -int256(params.liquidityToMove);
 
@@ -164,11 +157,11 @@ library UniV4Router {
 
         // if removing liquidity, collect fees to account into the overall delta
         BalanceDelta feesAccrued;
-        if (!params.isAdd) (, feesAccrued) = poolManager.modifyLiquidity(params.poolKey, modifyLiquidityParams, "");
+        if (!params.isAdd) (, feesAccrued) = POOL_MANAGER.modifyLiquidity(params.poolKey, modifyLiquidityParams, "");
 
         // set liquidityDelta to liquidityChange and call modifyLiquidity into PoolManager
         modifyLiquidityParams.liquidityDelta = liquidityChange;
-        (BalanceDelta liquidityDelta,) = poolManager.modifyLiquidity(params.poolKey, modifyLiquidityParams, "");
+        (BalanceDelta liquidityDelta,) = POOL_MANAGER.modifyLiquidity(params.poolKey, modifyLiquidityParams, "");
 
         liquidityDelta = liquidityDelta + feesAccrued;
 
@@ -187,17 +180,16 @@ library UniV4Router {
         }
 
         // pay or receive currency0 and currency1 amounts so that debt or credit is settled
-        clearBalance(poolManager, params.poolKey.currency0, currency0Delta);
-        clearBalance(poolManager, params.poolKey.currency1, currency1Delta);
+        clearBalance(params.poolKey.currency0, currency0Delta);
+        clearBalance(params.poolKey.currency1, currency1Delta);
 
         return abi.encode(currency0Delta, currency1Delta);
     }
 
     /// @notice Swaps tokens in a Uniswap pool
-    /// @param poolManager The pool manager to swap in
     /// @param params The parameters for swapping
     /// @return encodedDeltas The encoded deltas of the tokens sent in or out of the pool
-    function swap(IPoolManager poolManager, SwapConfig memory params) internal returns (bytes memory encodedDeltas) {
+    function swap(SwapConfig memory params) internal returns (bytes memory encodedDeltas) {
         // Uniswap expects negative amountSpecified for exactIn and positive for exactOut
         int256 amountSpecified = params.isExactIn ? -int256(params.amountSpecified) : int256(params.amountSpecified);
 
@@ -205,7 +197,7 @@ library UniV4Router {
         SwapParams memory swapParams = SwapParams(params.zeroForOne, amountSpecified, params.sqrtPriceLimitX96);
 
         // swap call into PoolManager with empty hook data
-        BalanceDelta swapDelta = poolManager.swap(params.poolKey, swapParams, "");
+        BalanceDelta swapDelta = POOL_MANAGER.swap(params.poolKey, swapParams, "");
 
         // the currency delta moving into the pool should be < 0 and the currency delta moving out should be > 0
         int256 currency0Delta = swapDelta.amount0();
@@ -222,38 +214,36 @@ library UniV4Router {
         }
 
         // pay or receive currency0 and currency1 amounts so that debt and credit is settled
-        clearBalance(poolManager, params.poolKey.currency0, currency0Delta);
-        clearBalance(poolManager, params.poolKey.currency1, currency1Delta);
+        clearBalance(params.poolKey.currency0, currency0Delta);
+        clearBalance(params.poolKey.currency1, currency1Delta);
 
         return abi.encode(currency0Delta, currency1Delta);
     }
 
     /// @notice Distributes currency1 to LPs in a Uniswap pool
-    /// @param poolManager The pool manager to donate to
     /// @param params The parameters for donating
-    function donate(IPoolManager poolManager, DonateConfig memory params) internal {
+    function donate(DonateConfig memory params) internal {
         // donate call into PoolManager with empty hook data and clear the currency1 delta
-        BalanceDelta donationDelta = poolManager.donate(params.poolKey, 0, params.amount, "");
-        clearBalance(poolManager, params.poolKey.currency1, donationDelta.amount1());
+        BalanceDelta donationDelta = POOL_MANAGER.donate(params.poolKey, 0, params.amount, "");
+        clearBalance(params.poolKey.currency1, donationDelta.amount1());
     }
 
     /// @notice Clears the credit or debt of a currency in the pool manager
-    /// @param poolManager The pool manager to clear the balance in
     /// @param currency The currency to clear the balance of
     /// @param delta The delta of the currency to clear
-    function clearBalance(IPoolManager poolManager, Currency currency, int256 delta) internal {
+    function clearBalance(Currency currency, int256 delta) internal {
         // return early if nothing is owed
         if (delta == 0) return;
 
         if (delta > 0) {
             // with delta > 0, PoolManager owes this contract delta ERC6909 tokens
             // use up the positive delta by minting the same amount of ERC6909 tokens to this contract
-            poolManager.mint(address(this), currency.toId(), uint256(delta));
+            POOL_MANAGER.mint(address(this), currency.toId(), uint256(delta));
         } else {
             // with delta < 0, this contract owes |delta| ERC6909 tokens to PoolManager
             // clear the negative delta by burning the same amount of this contract's ERC6909 tokens
             // casting delta is safe due to pool's total supply limit
-            poolManager.burn(address(this), currency.toId(), uint256(-delta));
+            POOL_MANAGER.burn(address(this), currency.toId(), uint256(-delta));
         }
     }
 
@@ -273,8 +263,8 @@ library UniV4Router {
 
     /// TODO: clean below
 
-    function isTickInitialized(IPoolManager poolManager, PoolId poolId, int24 tick) internal view returns (bool) {
-        (uint128 tickLowerLiquidityGrossBefore,,,) = poolManager.getTickInfo(poolId, tick);
+    function isTickInitialized(PoolId poolId, int24 tick) internal view returns (bool) {
+        (uint128 tickLowerLiquidityGrossBefore,,,) = POOL_MANAGER.getTickInfo(poolId, tick);
         return tickLowerLiquidityGrossBefore > 0;
     }
 

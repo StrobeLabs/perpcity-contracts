@@ -2,20 +2,21 @@
 pragma solidity 0.8.30;
 
 import {PerpManager} from "../src/PerpManager.sol";
+
+import {USDC} from "../src/libraries/Constants.sol";
 import {PerpHandler} from "./PerpHandler.sol";
 import {DeployPoolManager} from "./utils/DeployPoolManager.sol";
 import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
-import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {Test} from "forge-std/Test.sol";
 
 contract InvariantTest is Test, DeployPoolManager {
     function setUp() public {
-        IPoolManager poolManager = deployPoolManager();
-        address usdc = address(new TestnetUSDC());
+        deployPoolManager();
+        deployCodeTo("TestnetUSDC.sol", "", USDC);
         address owner = makeAddr("owner");
 
-        PerpManager perpManager = new PerpManager(poolManager, usdc, owner);
-        PerpHandler perpHandler = new PerpHandler(perpManager, usdc, 10);
+        PerpManager perpManager = new PerpManager(owner);
+        PerpHandler perpHandler = new PerpHandler(perpManager, USDC, 10);
 
         targetContract(address(perpHandler));
 

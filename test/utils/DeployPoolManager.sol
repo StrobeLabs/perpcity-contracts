@@ -6,10 +6,10 @@ import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {Test} from "forge-std/Test.sol";
 
 contract DeployPoolManager is PoolManagerBytecode, Test {
-    IPoolManager constant POOL_MANAGER = IPoolManager(0x498581fF718922c3f8e6A244956aF099B2652b2b);
+    IPoolManager constant POOL_MANAGER = IPoolManager(0x05E73354cFDd6745C338b50BcFDfA3Aa6fA03408);
 
     function deployPoolManager() public returns (IPoolManager) {
-        vm.etch(address(POOL_MANAGER), POOL_MANAGER_BYTECODE);
+        vm.etch(address(POOL_MANAGER), BASE_SEPOLIA_POOL_MANAGER_BYTECODE);
         return POOL_MANAGER;
     }
 }
