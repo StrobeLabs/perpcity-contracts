@@ -208,11 +208,12 @@ library PerpLogic {
             uint256 insuranceFeeAmt = notional.mulDiv(insuranceFee, SCALE_1E6); // insuranceFee * notional
             uint256 lpFeeAmt = notional.mulDiv(lpFee, SCALE_1E6); // lpFee * notional
 
-            // insurance funds already in vault; just increase increment allowance for covering bad debt
+            // insurance funds already in vault; just increment allowance for covering bad debt
             perpState.insurance += insuranceFeeAmt.toUint128();
 
             // update the position's margin to account for fees paid
-            // note: this may cause actual opening leverage to differ from leverage specified in params
+            // note: this may cause actual opening leverage to differ from leverage specified in params, so always
+            // simulate opening for exact values
             pos.margin = params.margin - creatorFeeAmt - insuranceFeeAmt - lpFeeAmt;
 
             // the pool of taker OI to absorb ADL is larger, so increment tracker to represent this
