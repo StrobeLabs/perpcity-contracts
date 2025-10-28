@@ -172,23 +172,8 @@ library PerpLogic {
 
             // TODO: rm if possible
             bool isLong = params.isLong;
-
             // notional value before fees = margin * leverage
             notional = params.margin.mulDiv(params.levX96, UINT_Q96);
-
-            // calculate fees as percentages of notional value
-            (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = perpConfig.fees.fees(perpConfig);
-            uint256 creatorFeeAmt = notional.mulDiv(creatorFee, SCALE_1E6); // creatorFee * notional
-            uint256 insuranceFeeAmt = notional.mulDiv(insuranceFee, SCALE_1E6); // insuranceFee * notional
-            uint256 lpFeeAmt = notional.mulDiv(lpFee, SCALE_1E6); // lpFee * notional
-
-            // insurance funds already in vault; just increase increment allowance for covering bad debt
-            perpState.insurance += insuranceFeeAmt.toUint128();
-
-            // update the position's margin to account for fees paid
-            pos.margin = params.margin - creatorFeeAmt - insuranceFeeAmt - lpFeeAmt;
-            // update notional value based on lower margin after fees (new margin * leverage)
-            notional = pos.margin.mulDiv(params.levX96, UINT_Q96);
 
             // prepare a config specifying a swap of:
             // if long, exact amount of usd (currency1) in for at least unspecifiedAmountLimit perps (currency0) out
@@ -213,6 +198,22 @@ library PerpLogic {
 
             // either delta being zero means tokens may have been received out for free (or sent in with no output)
             if (pos.entryPerpDelta == 0 || pos.entryUsdDelta == 0) revert Mgr.ZeroDeltaPosition();
+
+            // update notional value based on actual usd delta after swap, as it may differ if a price limit was hit
+            notional = pos.entryUsdDelta.abs();
+
+            // calculate fees as percentages of notional value
+            (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = perpConfig.fees.fees(perpConfig);
+            uint256 creatorFeeAmt = notional.mulDiv(creatorFee, SCALE_1E6); // creatorFee * notional
+            uint256 insuranceFeeAmt = notional.mulDiv(insuranceFee, SCALE_1E6); // insuranceFee * notional
+            uint256 lpFeeAmt = notional.mulDiv(lpFee, SCALE_1E6); // lpFee * notional
+
+            // insurance funds already in vault; just increase increment allowance for covering bad debt
+            perpState.insurance += insuranceFeeAmt.toUint128();
+
+            // update the position's margin to account for fees paid
+            // note: this may cause actual opening leverage to differ from leverage specified in params
+            pos.margin = params.margin - creatorFeeAmt - insuranceFeeAmt - lpFeeAmt;
 
             // the pool of taker OI to absorb ADL is larger, so increment tracker to represent this
             perpState.takerOI += pos.entryPerpDelta.abs().toUint128();
