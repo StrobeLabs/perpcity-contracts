@@ -22,7 +22,6 @@ import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 /// @title PerpLogic
 /// @notice Library for the logic of the perp manager
 library PerpLogic {
-    using Router for IPoolManager;
     using TimeWeightedAvg for TimeWeightedAvg.State;
     using FixedPointMathLib for *;
     using StateLibrary for IPoolManager;
@@ -36,22 +35,18 @@ library PerpLogic {
     /// @notice Creates a new perp and stores it in the passed mapping
     /// @param perpConfigs The mapping containing all immutable perp configs
     /// @param perpStates The mapping containing all perp states
-    /// @param poolManager The pool manager to create a corresponding Uniswap pool in
-    /// @param usdc The address of the USDC token
     /// @param params The parameters for creating the perp
     /// @return perpId The ID of the newly created perp
     function createPerp(
         mapping(PoolId => Mgr.PerpConfig) storage perpConfigs,
         mapping(PoolId => Mgr.PerpState) storage perpStates,
-        IPoolManager poolManager,
-        address usdc,
         Mgr.CreatePerpParams calldata params
     ) external returns (PoolId perpId) {
         // prepare params for creating a pool in Uniswap
         Router.CreatePoolConfig memory config = Router.CreatePoolConfig(TICK_SPACING, params.startingSqrtPriceX96);
 
         // execute the create pool action using an encoded config, obtaining an encoded key for the newly created pool
-        bytes memory encodedPoolKey = poolManager.executeAction(Router.CREATE_POOL, abi.encode(config));
+        bytes memory encodedPoolKey = Router.executeAction(Router.CREATE_POOL, abi.encode(config));
 
         // decode the key and obtain the Uniswap poolId to use as the perpId
         PoolKey memory key = abi.decode(encodedPoolKey, (PoolKey));
@@ -60,7 +55,7 @@ library PerpLogic {
         perpConfigs[perpId] = Mgr.PerpConfig({
             key: key,
             creator: msg.sender,
-            vault: address(new PerpVault(address(this), usdc)),
+            vault: address(new PerpVault(address(this))),
             beacon: params.beacon,
             fees: params.fees,
             marginRatios: params.marginRatios,
@@ -80,8 +75,6 @@ library PerpLogic {
     /// @dev The struct encoded into `encodedParams` should correspond to the type of position being opened (`isMaker`)
     /// @param perpConfig The config defining the perp to open the position in
     /// @param perpState The state of the perp to open the position in
-    /// @param poolManager The Uniswap pool manager to call swapping and liquidity modification actions on
-    /// @param usdc The address of the USDC token
     /// @param encodedParams The encoded parameters for opening the position (an encoded maker or taker params struct)
     /// @param isMaker Whether the position is a maker position. If false, the position is a taker position
     /// @param revertChanges Whether to revert the changes (and thus not change state)
@@ -91,14 +84,12 @@ library PerpLogic {
         Mgr.PerpConfig calldata perpConfig,
         Mgr.PerpState storage perpState,
         uint24 protocolFee,
-        IPoolManager poolManager,
-        address usdc,
         bytes calldata encodedParams,
         bool isMaker,
         bool revertChanges
     ) external returns (uint128 posId, Mgr.Position memory pos) {
         PoolId perpId = perpConfig.key.toId();
-        (uint160 sqrtPriceX96, int24 startTick,,) = poolManager.getSlot0(perpId);
+        (uint160 sqrtPriceX96, int24 startTick,,) = POOL_MANAGER.getSlot0(perpId);
 
         // update cumulative funding trackers based on funding per second at last update and seconds passed since then
         perpState.funding.updateCumlFunding(sqrtPriceX96);
@@ -126,8 +117,8 @@ library PerpLogic {
 
             // check if ticks defining the maker's range are initialized in Uniswap before the liquidity is added
             // if not, initialize them in our funding state using startTick as the current tick
-            if (!poolManager.isTickInitialized(perpId, tickLower)) perpState.funding.initTick(tickLower, startTick);
-            if (!poolManager.isTickInitialized(perpId, tickUpper)) perpState.funding.initTick(tickUpper, startTick);
+            if (!Router.isTickInitialized(perpId, tickLower)) perpState.funding.initTick(tickLower, startTick);
+            if (!Router.isTickInitialized(perpId, tickUpper)) perpState.funding.initTick(tickUpper, startTick);
 
             // obtain cumulative funding values in certain ranges at entry time, used to calculate funding owed at close
             (int256 cumlFundingBelowX96, int256 cumlFundingWithinX96, int256 cumlFundingDivSqrtPWithinX96) =
@@ -158,7 +149,7 @@ library PerpLogic {
 
             // execute the modify liquidity action using an encoded config & obtain encoded deltas of the tokens moved
             // decode deltas and assign them to the position. They will be negative (or zero) since tokens are sent in
-            bytes memory encodedDeltas = poolManager.executeAction(Router.MODIFY_LIQUIDITY, abi.encode(config));
+            bytes memory encodedDeltas = Router.executeAction(Router.MODIFY_LIQUIDITY, abi.encode(config));
             (pos.entryPerpDelta, pos.entryUsdDelta) = abi.decode(encodedDeltas, (int256, int256));
 
             // it's okay if one delta is zero (e.g. a maker specifies a range above or below current tick) but not both
@@ -167,7 +158,7 @@ library PerpLogic {
             uint256 priceX96 = sqrtPriceX96.fullMulDiv(sqrtPriceX96, UINT_Q96);
             notional = pos.entryPerpDelta.abs().fullMulDiv(priceX96, UINT_Q96) + pos.entryUsdDelta.abs();
 
-            if (!revertChanges) usdc.safeTransferFrom(msg.sender, perpConfig.vault, pos.margin);
+            if (!revertChanges) USDC.safeTransferFrom(msg.sender, perpConfig.vault, pos.margin);
         } else {
             Mgr.OpenTakerPositionParams memory params = abi.decode(encodedParams, (Mgr.OpenTakerPositionParams));
 
@@ -194,7 +185,7 @@ library PerpLogic {
             // execute the swap action using an encoded config & obtain encoded deltas of the tokens moved. Then, decode
             // deltas and assign them to the position. If long, perpDelta > 0 & usdDelta < 0 since perps were sent in &
             // usd was received out. If short, perpDelta < 0 & usdDelta > 0 since perps were sent in & usd received out.
-            bytes memory encodedDeltas = poolManager.executeAction(Router.SWAP, abi.encode(config));
+            bytes memory encodedDeltas = Router.executeAction(Router.SWAP, abi.encode(config));
             (pos.entryPerpDelta, pos.entryUsdDelta) = abi.decode(encodedDeltas, (int256, int256));
 
             // either delta being zero means tokens may have been received out for free (or sent in with no output)
@@ -222,19 +213,20 @@ library PerpLogic {
             perpState.takerOI += pos.entryPerpDelta.abs().toUint128();
 
             int24 endTick;
-            (sqrtPriceX96, endTick,,) = poolManager.getSlot0(perpId);
+            (sqrtPriceX96, endTick,,) = POOL_MANAGER.getSlot0(perpId);
 
             // after price has moved, replicate crossing the ticks that were crossed in Uniswap in our tick mapping
             // if long, we move upward from startTick to endTick. If short, we move downward from startTick to endTick
-            perpState.funding.crossTicks(poolManager, perpId, startTick, endTick, perpConfig.key.tickSpacing, !isLong);
+            perpState.funding.crossTicks(POOL_MANAGER, perpId, startTick, endTick, perpConfig.key.tickSpacing, !isLong);
 
             // after the swap has landed the current tick into some LP range, distribute the calculated LP fee to LPs in
             // this range. Consideration: ranges passed during the middle of the swap are not rewarded
-            poolManager.executeAction(Router.DONATE, abi.encode(Router.DonateConfig(perpConfig.key, lpFeeAmt)));
+            Router.executeAction(Router.DONATE, abi.encode(Router.DonateConfig(perpConfig.key, lpFeeAmt)));
 
             // use params.margin instead of pos.margin since this includes the fees paid
-            if (!revertChanges) usdc.safeTransferFrom(msg.sender, perpConfig.vault, params.margin);
-            if (!revertChanges) usdc.safeTransferFrom(perpConfig.vault, perpConfig.creator, creatorFeeAmt);
+            if (!revertChanges) USDC.safeTransferFrom(msg.sender, perpConfig.vault, params.margin);
+            if (!revertChanges) USDC.safeTransferFrom(perpConfig.vault, perpConfig.creator, creatorFeeAmt);
+            if (!revertChanges) USDC.safeTransferFrom(perpConfig.vault, address(this), protocolFeeAmt);
         }
 
         // margin ratio = margin / notional value
@@ -264,14 +256,10 @@ library PerpLogic {
     /// @notice Adds margin to an open position
     /// @param perpConfig The config defining the perp to add margin to
     /// @param perpState The state of the perp to add margin to
-    /// @param poolManager The pool manager to use
-    /// @param usdc The USDC token address
     /// @param params The parameters for adding margin
     function addMargin(
         Mgr.PerpConfig calldata perpConfig,
         Mgr.PerpState storage perpState,
-        IPoolManager poolManager,
-        address usdc,
         Mgr.AddMarginParams calldata params
     ) external {
         Mgr.Position storage pos = perpState.positions[params.posId];
@@ -282,7 +270,7 @@ library PerpLogic {
         pos.margin += params.amtToAdd;
 
         // if taker, notional value = (perp amount * price)
-        (uint160 sqrtPriceX96,,,) = poolManager.getSlot0(perpConfig.key.toId());
+        (uint160 sqrtPriceX96,,,) = POOL_MANAGER.getSlot0(perpConfig.key.toId());
         uint256 priceX96 = sqrtPriceX96.fullMulDiv(sqrtPriceX96, UINT_Q96);
         uint256 notional = pos.entryPerpDelta.abs().fullMulDiv(priceX96, UINT_Q96);
         // if maker, we need to add value of usd held
@@ -299,23 +287,19 @@ library PerpLogic {
         perpState.twAvg.write(uint32(block.timestamp), sqrtPriceX96);
         perpState.updateFundingPerSecond(perpConfig.beacon, sqrtPriceX96);
 
-        usdc.safeTransferFrom(msg.sender, perpConfig.vault, params.amtToAdd);
+        USDC.safeTransferFrom(msg.sender, perpConfig.vault, params.amtToAdd);
         emit Mgr.MarginAdded(perpConfig.key.toId(), params.posId, pos.margin);
     }
 
     /// @notice Closes an open maker or taker position
     /// @param perpConfig The config defining the perp to close the position in
     /// @param perpState The state of the perp to close the position in
-    /// @param poolManager The pool manager to use for swapping and liquidity modification actions
-    /// @param usdc The USDC token address
     /// @param params The parameters for closing the position
     /// @param revertChanges Whether to revert the changes (and thus not change state)
     /// @return posId The ID of the taker position created if this was a maker position or partial close. Otherwise, 0
     function closePosition(
         Mgr.PerpConfig calldata perpConfig,
         Mgr.PerpState storage perpState,
-        IPoolManager poolManager,
-        address usdc,
         Mgr.ClosePositionParams calldata params,
         bool revertChanges
     ) external returns (uint128 posId) {
@@ -325,7 +309,7 @@ library PerpLogic {
         // revert closing a non-existent (or already closed) position
         if (pos.holder == address(0)) revert Mgr.InvalidClose(msg.sender, address(0), false);
 
-        (uint160 sqrtPriceX96, int24 startTick,,) = poolManager.getSlot0(perpId);
+        (uint160 sqrtPriceX96, int24 startTick,,) = POOL_MANAGER.getSlot0(perpId);
 
         // update cumulative funding trackers based on funding per second at last update and seconds passed since then
         perpState.funding.updateCumlFunding(sqrtPriceX96);
@@ -351,11 +335,11 @@ library PerpLogic {
             });
 
             // execute using encoded config & fill in encodedDeltas with token movements
-            encodedDeltas = poolManager.executeAction(Router.MODIFY_LIQUIDITY, abi.encode(config));
+            encodedDeltas = Router.executeAction(Router.MODIFY_LIQUIDITY, abi.encode(config));
 
             // clear ticks that were also cleared in corresponding Uniswap pool (they would no longer be initialized)
-            if (!poolManager.isTickInitialized(perpId, makerPos.tickLower)) perpState.funding.clear(makerPos.tickLower);
-            if (!poolManager.isTickInitialized(perpId, makerPos.tickUpper)) perpState.funding.clear(makerPos.tickUpper);
+            if (!Router.isTickInitialized(perpId, makerPos.tickLower)) perpState.funding.clear(makerPos.tickLower);
+            if (!Router.isTickInitialized(perpId, makerPos.tickUpper)) perpState.funding.clear(makerPos.tickUpper);
         } else {
             // if entryPerpDelta > 0, perps were taken from the pool on entry & held on (long)
             // if entryPerpDelta < 0, perps were borrowed and sent into the pool on entry & a debt was held (short)
@@ -375,15 +359,15 @@ library PerpLogic {
             });
 
             // execute using encoded config & fill in encodedDeltas with token movements
-            encodedDeltas = poolManager.executeAction(Router.SWAP, abi.encode(config));
+            encodedDeltas = Router.executeAction(Router.SWAP, abi.encode(config));
 
             // this position will no absorb future bad debt costs through ADL (even if it creates bad debt in this tx)
             perpState.takerOI -= pos.entryPerpDelta.abs().toUint128();
 
             // cross the same ticks the corresponding Uniswap pool did during the swap
             int24 endTick;
-            (sqrtPriceX96, endTick,,) = poolManager.getSlot0(perpId);
-            perpState.funding.crossTicks(poolManager, perpId, startTick, endTick, perpConfig.key.tickSpacing, isLong);
+            (sqrtPriceX96, endTick,,) = POOL_MANAGER.getSlot0(perpId);
+            perpState.funding.crossTicks(POOL_MANAGER, perpId, startTick, endTick, perpConfig.key.tickSpacing, isLong);
         }
 
         // makers: both deltas >= 0 since tokens were taken out. taker longs: perpDelta < 0 & usdDelta > 0 since perps
@@ -461,7 +445,7 @@ library PerpLogic {
             // don't allow an closing someone else's position if this isn't a liquidation
             if (!isLiquidation && msg.sender != pos.holder) revert Mgr.InvalidClose(msg.sender, pos.holder, false);
             // if this was a liquidation, transfer the liquidation fee to the liquidator
-            if (isLiquidation) usdc.safeTransferFrom(perpConfig.vault, msg.sender, liquidationFeeAmt);
+            if (isLiquidation) USDC.safeTransferFrom(perpConfig.vault, msg.sender, liquidationFeeAmt);
         }
 
         // time passed and mark may have changed, so write a twAvg observation and update funding rate
@@ -497,7 +481,7 @@ library PerpLogic {
             emit Mgr.PositionOpened(perpId, posId, newPos, sqrtPriceX96, fundingPerSecX96);
         } else {
             // if no left over perp exposure, holder gets the remaining margin back (no new position needed)
-            if (!revertChanges) usdc.safeTransferFrom(perpConfig.vault, pos.holder, uint256(netMargin));
+            if (!revertChanges) USDC.safeTransferFrom(perpConfig.vault, pos.holder, uint256(netMargin));
         }
 
         // TODO: if maker, also quote resulting taker close

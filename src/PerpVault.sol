@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {USDC} from "./libraries/Constants.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 
 /// @title PerpVault
@@ -12,8 +13,7 @@ contract PerpVault {
     /// @notice Instantiates the PerpVault
     /// @dev The perp manager provides its address on perp creation
     /// @param perpManager The address of the perp manager
-    /// @param usdc The address of the USDC token
-    constructor(address perpManager, address usdc) {
-        SafeTransferLib.safeApprove(usdc, perpManager, type(uint256).max);
+    constructor(address perpManager) {
+        SafeTransferLib.safeApprove(USDC, perpManager, type(uint256).max);
     }
 }

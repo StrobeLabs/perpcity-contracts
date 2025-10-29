@@ -13,9 +13,9 @@ import {Lockup} from "../src/modules/Lockup.sol";
 import {MarginRatios} from "../src/modules/MarginRatios.sol";
 import {SqrtPriceImpactLimit} from "../src/modules/SqrtPriceImpactLimit.sol";
 import {DeployPoolManager} from "./utils/DeployPoolManager.sol";
+
 import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {PoolId, PoolKey} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -52,16 +52,14 @@ contract PerpManagerTest is DeployPoolManager {
     address public immutable TAKER1 = makeAddr("taker1");
     address public immutable TAKER2 = makeAddr("taker2");
 
-    IPoolManager public poolManager;
-    address public usdc;
     PerpManager public perpManager;
     PoolId public perpId;
     IPerpManager.PerpConfig public perpConfig;
 
     function setUp() public {
-        poolManager = deployPoolManager();
-        usdc = address(new TestnetUSDC());
-        perpManager = new PerpManager(poolManager, usdc, OWNER);
+        deployPoolManager();
+        deployCodeTo("TestnetUSDC.sol", "", USDC);
+        perpManager = new PerpManager(OWNER);
 
         perpConfig.beacon = address(new OwnableBeacon(OWNER, NUM_50_X96, INITIAL_CARDINALITY_CAP));
         perpConfig.fees = new Fees();
@@ -191,11 +189,11 @@ contract PerpManagerTest is DeployPoolManager {
             maxAmt1In: type(uint128).max
         });
 
-        deal(usdc, MAKER1, margin);
+        deal(USDC, MAKER1, margin);
 
         vm.startPrank(MAKER1);
 
-        SafeTransferLib.safeApprove(usdc, address(perpManager), margin);
+        SafeTransferLib.safeApprove(USDC, address(perpManager), margin);
         makerPosId = perpManager.openMakerPos(perpId, params);
 
         vm.stopPrank();
@@ -265,11 +263,11 @@ contract PerpManagerTest is DeployPoolManager {
             unspecifiedAmountLimit: isLong ? 0 : type(uint128).max
         });
 
-        deal(usdc, TAKER1, margin);
+        deal(USDC, TAKER1, margin);
 
         vm.startPrank(TAKER1);
 
-        SafeTransferLib.safeApprove(usdc, address(perpManager), margin);
+        SafeTransferLib.safeApprove(USDC, address(perpManager), margin);
         takerPosId = perpManager.openTakerPos(perpId, takerParams);
 
         vm.stopPrank();
@@ -332,7 +330,7 @@ contract PerpManagerTest is DeployPoolManager {
     }
 
     function printMarkAndIndex() internal view {
-        (uint160 sqrtPriceX96,,,) = StateLibrary.getSlot0(poolManager, perpId);
+        (uint160 sqrtPriceX96,,,) = StateLibrary.getSlot0(POOL_MANAGER, perpId);
         uint256 priceX96 = FixedPointMathLib.fullMulDiv(sqrtPriceX96, sqrtPriceX96, UINT_Q96);
         uint256 priceWad = FixedPointMathLib.mulDiv(priceX96, SCALE_1E6, UINT_Q96);
         console2.log("Price: %6e", priceWad);
