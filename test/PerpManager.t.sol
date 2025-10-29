@@ -38,6 +38,7 @@ contract PerpManagerTest is DeployPoolManager {
     uint160 public constant SQRT_60_X96 = 613698707936721051257405563936;
     uint160 public constant SQRT_100_X96 = 792281625142643375935439503360;
 
+    uint24 public constant ZERO_POINT_ONE_PERCENT = 0.001e6;
     uint256 public constant TWO_PERCENT = 0.02e6;
 
     uint16 public constant INITIAL_CARDINALITY_CAP = 50;
@@ -74,6 +75,8 @@ contract PerpManagerTest is DeployPoolManager {
         perpManager.registerMarginRatiosModule(perpConfig.marginRatios);
         perpManager.registerLockupPeriodModule(perpConfig.lockupPeriod);
         perpManager.registerSqrtPriceImpactLimitModule(perpConfig.sqrtPriceImpactLimit);
+
+        perpManager.setProtocolFee(ZERO_POINT_ONE_PERCENT);
 
         perpId = perpManager.createPerp(
             IPerpManager.CreatePerpParams({
