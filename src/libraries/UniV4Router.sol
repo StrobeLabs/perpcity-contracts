@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {AccountingToken} from "../AccountingToken.sol";
-import {POOL_MANAGER, ACCOUNTING_TOKEN_SUPPLY} from "./Constants.sol";
+import {ACCOUNTING_TOKEN_SUPPLY, POOL_MANAGER} from "./Constants.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {BitMath} from "@uniswap/v4-core/src/libraries/BitMath.sol";

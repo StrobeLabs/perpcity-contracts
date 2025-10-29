@@ -10,6 +10,8 @@ import {Quoter} from "./Quoter.sol";
 import {SignedMath} from "./SignedMath.sol";
 import {TimeWeightedAvg} from "./TimeWeightedAvg.sol";
 import {UniV4Router as Router} from "./UniV4Router.sol";
+
+import {UtilizationFee} from "./UtilizationFee.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
@@ -18,7 +20,6 @@ import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
-import {UtilizationFee} from "./UtilizationFee.sol";
 
 /// @title PerpLogic
 /// @notice Library for the logic of the perp manager
@@ -299,7 +300,7 @@ library PerpLogic {
 
         perpState.updateFundingPerSecond(perpConfig.beacon, sqrtPriceX96);
         perpState.utilization.updateUtilFeePerSec(perpConfig.fees.utilizationFee(perpConfig.key));
-        
+
         USDC.safeTransferFrom(msg.sender, perpConfig.vault, params.amtToAdd);
         emit Mgr.MarginAdded(perpConfig.key.toId(), params.posId, pos.margin);
     }

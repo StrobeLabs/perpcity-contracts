@@ -3,11 +3,13 @@ pragma solidity 0.8.30;
 
 import {IPerpManager} from "../interfaces/IPerpManager.sol";
 import {IFees} from "../interfaces/modules/IFees.sol";
-import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
-import {POOL_MANAGER, UINT_Q96, SCALE_1E6, ACCOUNTING_TOKEN_SUPPLY} from "../libraries/Constants.sol";
-import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+
+import {ACCOUNTING_TOKEN_SUPPLY, POOL_MANAGER, SCALE_1E6, UINT_Q96} from "../libraries/Constants.sol";
+
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 
 /// @title Fees
 /// @notice A basic implementation of a fees module
@@ -29,7 +31,7 @@ contract Fees is IFees {
     /// @notice The target utilization ratio for the perp, equivalent to 70%
     uint24 public constant TARGET_UTILIZATION = 0.7e6;
     /// @notice The rate of fee growth with respect to utilization growth before the target utilization
-    uint24 public constant SLOPE_BEFORE_TARGET = .001e6;
+    uint24 public constant SLOPE_BEFORE_TARGET = 0.001e6;
     /// @notice The rate of fee growth with respect to utilization growth after the target utilization
     uint24 public constant SLOPE_AFTER_TARGET = 0.05e6;
     /// @notice A constant term to ensure both curves meet at the target utilization

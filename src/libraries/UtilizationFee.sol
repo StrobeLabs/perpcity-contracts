@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {IPerpManager} from "../interfaces/IPerpManager.sol";
+import {IFees} from "../interfaces/modules/IFees.sol";
+import {INTERVAL, POOL_MANAGER, UINT_Q96} from "./Constants.sol";
+import {UniV4Router as Router} from "./UniV4Router.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
-import {UINT_Q96, POOL_MANAGER, INTERVAL} from "./Constants.sol";
-import {UniV4Router as Router} from "./UniV4Router.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
-import {IPerpManager} from "../interfaces/IPerpManager.sol";
-import {IFees} from "../interfaces/modules/IFees.sol";
 
 /// @title UtilizationFee
 /// @notice Library for calculating utilization fees
