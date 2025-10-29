@@ -90,6 +90,7 @@ library PerpLogic {
     function openPos(
         Mgr.PerpConfig calldata perpConfig,
         Mgr.PerpState storage perpState,
+        uint24 protocolFee,
         IPoolManager poolManager,
         address usdc,
         bytes calldata encodedParams,
@@ -207,6 +208,7 @@ library PerpLogic {
             uint256 creatorFeeAmt = notional.mulDiv(creatorFee, SCALE_1E6); // creatorFee * notional
             uint256 insuranceFeeAmt = notional.mulDiv(insuranceFee, SCALE_1E6); // insuranceFee * notional
             uint256 lpFeeAmt = notional.mulDiv(lpFee, SCALE_1E6); // lpFee * notional
+            uint256 protocolFeeAmt = notional.mulDiv(protocolFee, SCALE_1E6); // protocolFee * notional
 
             // insurance funds already in vault; just increment allowance for covering bad debt
             perpState.insurance += insuranceFeeAmt.toUint128();
@@ -214,7 +216,7 @@ library PerpLogic {
             // update the position's margin to account for fees paid
             // note: this may cause actual opening leverage to differ from leverage specified in params, so always
             // simulate opening for exact values
-            pos.margin = params.margin - creatorFeeAmt - insuranceFeeAmt - lpFeeAmt;
+            pos.margin = params.margin - creatorFeeAmt - insuranceFeeAmt - lpFeeAmt - protocolFeeAmt;
 
             // the pool of taker OI to absorb ADL is larger, so increment tracker to represent this
             perpState.takerOI += pos.entryPerpDelta.abs().toUint128();
