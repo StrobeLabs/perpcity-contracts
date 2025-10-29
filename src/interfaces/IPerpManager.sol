@@ -132,4 +132,5 @@ interface IPerpManager {
     error LockupPeriodNotRegistered();
     error SqrtPriceImpactLimitNotRegistered();
     error ModuleAlreadyRegistered();
+    error FeeTooLarge();
 }

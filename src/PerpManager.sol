@@ -7,19 +7,24 @@ import {IFees} from "./interfaces/modules/IFees.sol";
 import {ILockupPeriod} from "./interfaces/modules/ILockupPeriod.sol";
 import {IMarginRatios} from "./interfaces/modules/IMarginRatios.sol";
 import {ISqrtPriceImpactLimit} from "./interfaces/modules/ISqrtPriceImpactLimit.sol";
-
-import {POOL_MANAGER} from "./libraries/Constants.sol";
+import {POOL_MANAGER, USDC} from "./libraries/Constants.sol";
 import {PerpLogic} from "./libraries/PerpLogic.sol";
 import {Quoter} from "./libraries/Quoter.sol";
 import {TimeWeightedAvg} from "./libraries/TimeWeightedAvg.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 
 /// @title PerpManager
 /// @notice Manages state for all perps
 contract PerpManager is IPerpManager, UnlockCallback, Ownable {
+    /* CONSTANTS */
+
+    /// @notice The maximum possible protocol fee, scaled by 1e6
+    uint24 public constant MAX_PROTOCOL_FEE = 0.05e6;
+
     /* STORAGE */
 
     /// @notice The configuration specified for every perp created
@@ -37,6 +42,9 @@ contract PerpManager is IPerpManager, UnlockCallback, Ownable {
     mapping(ILockupPeriod => bool) public isLockupPeriodRegistered;
     /// @notice A mapping containing registered sqrt price impact limit module addresses
     mapping(ISqrtPriceImpactLimit => bool) public isSqrtPriceImpactLimitRegistered;
+
+    /// @notice The protocol fee, scaled by 1e6
+    uint24 public protocolFee;
 
     /* CONSTRUCTOR */
 
@@ -65,7 +73,7 @@ contract PerpManager is IPerpManager, UnlockCallback, Ownable {
     /// @param params The parameters for opening the position
     /// @return posId The ID of the new maker position
     function openMakerPos(PoolId perpId, OpenMakerPositionParams calldata params) external returns (uint128 posId) {
-        (posId,) = PerpLogic.openPos(configs[perpId], states[perpId], abi.encode(params), true, false);
+        (posId,) = PerpLogic.openPos(configs[perpId], states[perpId], protocolFee, abi.encode(params), true, false);
     }
 
     /// @notice Opens a taker position
@@ -73,7 +81,7 @@ contract PerpManager is IPerpManager, UnlockCallback, Ownable {
     /// @param params The parameters for opening the position
     /// @return posId The ID of the new taker position
     function openTakerPos(PoolId perpId, OpenTakerPositionParams calldata params) external returns (uint128 posId) {
-        (posId,) = PerpLogic.openPos(configs[perpId], states[perpId], abi.encode(params), false, false);
+        (posId,) = PerpLogic.openPos(configs[perpId], states[perpId], protocolFee, abi.encode(params), false, false);
     }
 
     /// @notice Adds margin to an open position
@@ -132,6 +140,22 @@ contract PerpManager is IPerpManager, UnlockCallback, Ownable {
         emit SqrtPriceImpactLimitModuleRegistered(sqrtPriceImpactLimitModule);
     }
 
+    /* PROTOCOL FEE FUNCTIONS */
+
+    /// @notice Sets the protocol fee
+    /// @param newProtocolFee The new protocol fee, scaled by 1e6
+    function setProtocolFee(uint24 newProtocolFee) external onlyOwner {
+        if (newProtocolFee > MAX_PROTOCOL_FEE) revert FeeTooLarge();
+        protocolFee = newProtocolFee;
+    }
+
+    /// @notice Collects the accumulated protocol fees
+    /// @param recipient The address to receive the protocol fees
+    function collectProtocolFees(address recipient) external onlyOwner {
+        uint256 claimableProtocolFees = SafeTransferLib.balanceOf(USDC, address(this));
+        SafeTransferLib.safeTransfer(USDC, recipient, claimableProtocolFees);
+    }
+
     /* VIEW FUNCTIONS */
 
     /// @notice Returns the time-weighted average sqrt price of a perp, scaled by 2^96
@@ -163,7 +187,7 @@ contract PerpManager is IPerpManager, UnlockCallback, Ownable {
         external
         returns (bool success, int256 perpDelta, int256 usdDelta)
     {
-        try PerpLogic.openPos(configs[perpId], states[perpId], abi.encode(params), true, true) {}
+        try PerpLogic.openPos(configs[perpId], states[perpId], protocolFee, abi.encode(params), true, true) {}
         catch (bytes memory reason) {
             (success, perpDelta, usdDelta) = Quoter.parseOpen(reason);
         }
@@ -179,7 +203,7 @@ contract PerpManager is IPerpManager, UnlockCallback, Ownable {
         external
         returns (bool success, int256 perpDelta, int256 usdDelta)
     {
-        try PerpLogic.openPos(configs[perpId], states[perpId], abi.encode(params), false, true) {}
+        try PerpLogic.openPos(configs[perpId], states[perpId], protocolFee, abi.encode(params), false, true) {}
         catch (bytes memory reason) {
             (success, perpDelta, usdDelta) = Quoter.parseOpen(reason);
         }

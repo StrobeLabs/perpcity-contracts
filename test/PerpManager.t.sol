@@ -38,6 +38,9 @@ contract PerpManagerTest is DeployPoolManager {
     uint160 public constant SQRT_60_X96 = 613698707936721051257405563936;
     uint160 public constant SQRT_100_X96 = 792281625142643375935439503360;
 
+    uint24 public constant ZERO_POINT_ONE_PERCENT = 0.001e6;
+    uint256 public constant TWO_PERCENT = 0.02e6;
+
     uint16 public constant INITIAL_CARDINALITY_CAP = 50;
     uint128 public constant MAX_OPENING_MARGIN = 1000e6;
     uint256 public constant MIN_NOTIONAL_TAKER_VALUE = 12e6;
@@ -70,6 +73,8 @@ contract PerpManagerTest is DeployPoolManager {
         perpManager.registerMarginRatiosModule(perpConfig.marginRatios);
         perpManager.registerLockupPeriodModule(perpConfig.lockupPeriod);
         perpManager.registerSqrtPriceImpactLimitModule(perpConfig.sqrtPriceImpactLimit);
+
+        perpManager.setProtocolFee(ZERO_POINT_ONE_PERCENT);
 
         perpId = perpManager.createPerp(
             IPerpManager.CreatePerpParams({
@@ -108,8 +113,8 @@ contract PerpManagerTest is DeployPoolManager {
     }
 
     function testFuzz_OpenTakerPosition(uint24 marginRatio, uint256 notional, bool isLong) public {
-        int24 tickLower = TickMath.getTickAtSqrtPrice(SQRT_1_X96);
-        int24 tickUpper = TickMath.getTickAtSqrtPrice(SQRT_100_X96);
+        int24 tickLower = TickMath.getTickAtSqrtPrice(SQRT_40_X96);
+        int24 tickUpper = TickMath.getTickAtSqrtPrice(SQRT_60_X96);
         openMakerPosition(MAX_OPENING_MARGIN, tickLower, tickUpper);
 
         openTakerPosition(marginRatio, notional, isLong);
@@ -134,8 +139,8 @@ contract PerpManagerTest is DeployPoolManager {
     }
 
     function testFuzz_CloseTakerPosition(uint24 marginRatio, uint256 notional, bool isLong) public {
-        int24 tickLower = TickMath.getTickAtSqrtPrice(SQRT_1_X96);
-        int24 tickUpper = TickMath.getTickAtSqrtPrice(SQRT_100_X96);
+        int24 tickLower = TickMath.getTickAtSqrtPrice(SQRT_40_X96);
+        int24 tickUpper = TickMath.getTickAtSqrtPrice(SQRT_60_X96);
         (, IPerpManager.Position memory makerPos) = openMakerPosition(MAX_OPENING_MARGIN, tickLower, tickUpper);
 
         (uint128 takerPosId,) = openTakerPosition(marginRatio, notional, isLong);
@@ -237,12 +242,14 @@ contract PerpManagerTest is DeployPoolManager {
         console2.log("minMarginRatio: %6e", minMarginRatio);
         console2.log("maxMarginRatio: %6e", maxMarginRatio);
         console2.log("liqMarginRatio: %6e", liqMarginRatio);
-        marginRatio = bound(marginRatio, minMarginRatio, maxMarginRatio).toUint24();
+        // add 2% to minMarginRatio to account for fees increasing opening leverage
+        marginRatio = bound(marginRatio, minMarginRatio + TWO_PERCENT, maxMarginRatio).toUint24();
         console2.log("Taker Margin Ratio: %6e", marginRatio);
 
         uint256 levX96 = FixedPointMathLib.fullMulDiv(UINT_Q96, SCALE_1E6, marginRatio);
         console2.log("levX96: %6e", x96toE6(levX96));
 
+        // TODO: use a simulate function to get max and mins to use so that we don't hit price limits
         notional = bound(notional, MIN_NOTIONAL_TAKER_VALUE, MAX_NOTIONAL_TAKER_VALUE);
         console2.log("Taker Notional: %6e", notional);
 
