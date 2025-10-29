@@ -13,4 +13,6 @@ uint256 constant SCALE_1E6 = 1e6; // 10^6
 int24 constant TICK_SPACING = 30;
 uint32 constant TWAVG_WINDOW = 1 hours;
 uint24 constant MIN_OPENING_MARGIN = 1e6; // 1 USDC
-int256 constant FUNDING_INTERVAL = 1 days;
+uint256 constant INTERVAL = 1 days;
+
+uint256 constant ACCOUNTING_TOKEN_SUPPLY = type(uint120).max;

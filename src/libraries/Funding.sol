@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {IPerpManager as Mgr} from "../interfaces/IPerpManager.sol";
 import {ITimeWeightedAvg} from "../interfaces/ITimeWeightedAvg.sol";
-import {FUNDING_INTERVAL, INT_Q96, TWAVG_WINDOW, UINT_Q96} from "./Constants.sol";
+import {INTERVAL, INT_Q96, TWAVG_WINDOW, UINT_Q96} from "./Constants.sol";
 import {SignedMath} from "./SignedMath.sol";
 import {TimeWeightedAvg} from "./TimeWeightedAvg.sol";
 import {UniV4Router} from "./UniV4Router.sol";
@@ -106,7 +106,7 @@ library Funding {
         int256 fundingPerIntervalX96 = twAvgMarkX96.toInt256() - twAvgIndexX96.toInt256();
 
         // funding per second is (funding per interval / seconds in an interval)
-        premiumPerSecondX96 = fundingPerIntervalX96 / FUNDING_INTERVAL;
+        premiumPerSecondX96 = fundingPerIntervalX96 / INTERVAL.toInt256();
         perpState.funding.fundingPerSecondX96 = premiumPerSecondX96;
     }
 

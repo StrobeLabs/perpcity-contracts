@@ -177,6 +177,14 @@ contract PerpManager is IPerpManager, UnlockCallback, Ownable {
         return states[perpId].positions[posId];
     }
 
+    /// @notice Returns the long and short open interest for takers in a perp
+    /// @param perpId The ID of the perp to get open interest for
+    /// @return longOI The long open interest
+    /// @return shortOI The short open interest
+    function takerOpenInterest(PoolId perpId) external view returns (uint128 longOI, uint128 shortOI) {
+        return (states[perpId].longOI, states[perpId].shortOI);
+    }
+
     /// @notice Quotes the opening of a maker position without changing state
     /// @param perpId The ID of the perp to simulate opening the position in
     /// @param params The parameters for opening the position
