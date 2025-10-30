@@ -29,6 +29,7 @@ library UtilizationFee {
     }
 
     /// @notice Updates cumlUtilizationX96 based on utilFeePerSecX96 and time since lastCumlUtilUpdate
+    /// @dev This function should be called before an action is taken and updateUtilFeePerSec() is called
     /// @param state The utilization fee state to read and update
     /// @param key The key of the perp to query the current price for
     /// @param takerNotional The total notional value of open taker positions
@@ -50,6 +51,7 @@ library UtilizationFee {
     }
 
     /// @notice Updates utilFeePerSecX96 based on the utilization fee per INTERVAL (1 day)
+    /// @dev This function should be called after updateCumlUtilization() and an action is taken
     /// @param state The utilization fee state to read and update
     /// @param utilizationFee The utilization fee per second per position size owed to LPs
     function updateUtilFeePerSec(State storage state, uint24 utilizationFee) internal {
