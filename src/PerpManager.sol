@@ -89,7 +89,7 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     /// @return posId The ID of the new maker position
     function openMakerPos(PoolId perpId, OpenMakerPositionParams calldata params) external returns (uint256 posId) {
         posId = nextPosId++;
-        _safeMint(params.holder, posId);
+        _mint(params.holder, posId);
         positions[posId] =
             PerpLogic.openPos(cfgs[perpId], states[perpId], protocolFee, posId, abi.encode(params), true, false);
     }

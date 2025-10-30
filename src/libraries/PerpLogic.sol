@@ -451,8 +451,6 @@ library PerpLogic {
         }
 
         if (!revertChanges) {
-            // don't allow an closing someone else's position if this isn't a liquidation
-            // if (!isLiquidation && msg.sender != pos.holder) revert Mgr.InvalidClose(msg.sender, pos.holder, false);
             // if this was a liquidation, transfer the liquidation fee to the liquidator
             if (isLiquidation) USDC.safeTransferFrom(perpConfig.vault, msg.sender, liquidationFeeAmt);
         }
