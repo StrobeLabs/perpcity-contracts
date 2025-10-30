@@ -102,10 +102,11 @@ library PerpLogic {
         posId = perpState.nextPosId;
         perpState.nextPosId++;
 
-        // set known position details; cumlFundingX96 & adlGrowth will not change for the remainder of this function
+        // set known position details; cumlFunding, badDebt, & cumlUtil wont change for the remainder of this function
         pos.holder = msg.sender;
         pos.entryCumlFundingX96 = perpState.funding.cumlFundingX96;
         pos.entryCumlBadDebtX96 = perpState.cumlBadDebtX96;
+        pos.entryCumlUtilizationX96 = perpState.utilization.cumlUtilizationX96;
 
         uint256 notional;
 
