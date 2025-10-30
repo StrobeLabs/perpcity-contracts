@@ -254,7 +254,7 @@ library PerpLogic {
         // if quoting, we revert with final deltas. This should be caught by a try-catch and the reason can be parsed
         if (revertChanges) revert Quoter.OpenQuote(pos.entryPerpDelta, pos.entryUsdDelta);
 
-        // emit Mgr.PositionOpened(perpId, posId, pos, sqrtPriceX96, fundingPerSecX96);
+        emit Mgr.PositionOpened(perpId, posId, pos, sqrtPriceX96, fundingPerSecX96);
     }
 
     /// @notice Adds margin to an open position
@@ -306,6 +306,7 @@ library PerpLogic {
         Mgr.PerpConfig calldata perpConfig,
         Mgr.PerpState storage perpState,
         Mgr.Position storage pos,
+        address holder,
         Mgr.ClosePositionParams calldata params,
         bool revertChanges
     ) external returns (bool isLiquidation, bool isPartialClose) {
@@ -487,14 +488,14 @@ library PerpLogic {
             else perpState.shortOI += netPerpDelta.abs().toUint128();
         } else {
             // if no left over perp exposure, holder gets the remaining margin back (no new position needed)
-            // if (!revertChanges) USDC.safeTransferFrom(perpConfig.vault, pos.holder, uint256(netMargin));
+            if (!revertChanges) USDC.safeTransferFrom(perpConfig.vault, holder, uint256(netMargin));
         }
 
         // TODO: if maker, also quote resulting taker close
         // if quote, revert with closed pos details
         if (revertChanges) revert Quoter.CloseQuote(netUsdDelta, funding, uint256(netMargin), isLiquidation);
 
-        // emit Mgr.PositionClosed(perpId, params.posId, pos, netUsdDelta, isLiquidation, sqrtPriceX96, fundingPerSecX96);
+        emit Mgr.PositionClosed(perpId, params.posId, pos, netUsdDelta, isLiquidation, sqrtPriceX96, fundingPerSecX96);
     }
 
     /// @notice Calculates the sqrt price limit for a swap using maximum allowed deviation from mark twap

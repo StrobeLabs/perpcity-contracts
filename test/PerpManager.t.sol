@@ -13,8 +13,9 @@ import {Lockup} from "../src/modules/Lockup.sol";
 import {MarginRatios} from "../src/modules/MarginRatios.sol";
 import {SqrtPriceImpactLimit} from "../src/modules/SqrtPriceImpactLimit.sol";
 import {DeployPoolManager} from "./utils/DeployPoolManager.sol";
-import {ERC721} from "@solady/src/tokens/ERC721.sol";
+
 import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
+import {ERC721} from "@solady/src/tokens/ERC721.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
@@ -87,7 +88,7 @@ contract PerpManagerTest is DeployPoolManager {
             })
         );
 
-        (PoolKey memory key, address creator, address vault,,,,,) = perpManager.configs(perpId);
+        (PoolKey memory key, address creator, address vault,,,,,) = perpManager.cfgs(perpId);
 
         perpConfig.key = key;
         perpConfig.creator = creator;
@@ -161,7 +162,7 @@ contract PerpManagerTest is DeployPoolManager {
         tickLower = bound(tickLower, TickMath.getTickAtSqrtPrice(SQRT_1_X96), tickAtSqrtPrice).toInt24();
         tickUpper = bound(tickUpper, tickAtSqrtPrice, TickMath.getTickAtSqrtPrice(SQRT_100_X96)).toInt24();
 
-        (PoolKey memory key,,,,,,,) = perpManager.configs(perpId);
+        (PoolKey memory key,,,,,,,) = perpManager.cfgs(perpId);
         int24 tickSpacing = key.tickSpacing;
         tickLower = (tickLower / tickSpacing) * tickSpacing - tickSpacing;
         tickUpper = (tickUpper / tickSpacing) * tickSpacing + tickSpacing;
@@ -286,7 +287,17 @@ contract PerpManagerTest is DeployPoolManager {
         uint24 takerLiquidationMarginRatio;
         IPerpManager.MakerDetails memory takerMakerDetails;
 
-        (takerPerpId, takerMargin, takerEntryPerpDelta, takerEntryUsdDelta, takerEntryCumlFundingX96, takerEntryCumlBadDebtX96, takerEntryCumlUtilizationX96, takerLiquidationMarginRatio, takerMakerDetails) = perpManager.positions(takerPosId);
+        (
+            takerPerpId,
+            takerMargin,
+            takerEntryPerpDelta,
+            takerEntryUsdDelta,
+            takerEntryCumlFundingX96,
+            takerEntryCumlBadDebtX96,
+            takerEntryCumlUtilizationX96,
+            takerLiquidationMarginRatio,
+            takerMakerDetails
+        ) = perpManager.positions(takerPosId);
 
         takerPos = IPerpManager.Position({
             perpId: takerPerpId,
@@ -371,7 +382,17 @@ contract PerpManagerTest is DeployPoolManager {
     }
 
     function position(uint256 posId) internal view returns (IPerpManager.Position memory pos) {
-        (pos.perpId, pos.margin, pos.entryPerpDelta, pos.entryUsdDelta, pos.entryCumlFundingX96, pos.entryCumlBadDebtX96, pos.entryCumlUtilizationX96, pos.liquidationMarginRatio, pos.makerDetails) = perpManager.positions(posId);
+        (
+            pos.perpId,
+            pos.margin,
+            pos.entryPerpDelta,
+            pos.entryUsdDelta,
+            pos.entryCumlFundingX96,
+            pos.entryCumlBadDebtX96,
+            pos.entryCumlUtilizationX96,
+            pos.liquidationMarginRatio,
+            pos.makerDetails
+        ) = perpManager.positions(posId);
     }
 
     function printMakerPosition(uint256 posId) internal view {
