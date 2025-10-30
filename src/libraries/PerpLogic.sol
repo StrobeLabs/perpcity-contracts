@@ -10,7 +10,6 @@ import {Quoter} from "./Quoter.sol";
 import {SignedMath} from "./SignedMath.sol";
 import {TimeWeightedAvg} from "./TimeWeightedAvg.sol";
 import {UniV4Router as Router} from "./UniV4Router.sol";
-
 import {UtilizationFee} from "./UtilizationFee.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
@@ -66,10 +65,8 @@ library PerpLogic {
             sqrtPriceImpactLimit: params.sqrtPriceImpactLimit
         });
 
-        // start position ids at 1 and initialize the perp's twAvg state with the first observation
-        Mgr.PerpState storage perpState = perpStates[perpId];
-        perpState.nextPosId = 1;
-        perpState.twAvg.initialize(uint32(block.timestamp));
+        // initialize the perp's twAvg state with the first observation
+        perpStates[perpId].twAvg.initialize(uint32(block.timestamp));
 
         emit Mgr.PerpCreated(perpId, params.beacon, params.startingSqrtPriceX96, IBeacon(params.beacon).data());
     }
@@ -81,17 +78,19 @@ library PerpLogic {
     /// @param encodedParams The encoded parameters for opening the position (an encoded maker or taker params struct)
     /// @param isMaker Whether the position is a maker position. If false, the position is a taker position
     /// @param revertChanges Whether to revert the changes (and thus not change state)
-    /// @return posId The ID of the opened position
     /// @return pos The details of the opened position
     function openPos(
         Mgr.PerpConfig calldata perpConfig,
         Mgr.PerpState storage perpState,
         uint24 protocolFee,
+        uint256 posId,
         bytes calldata encodedParams,
         bool isMaker,
         bool revertChanges
-    ) external returns (uint128 posId, Mgr.Position memory pos) {
+    ) external returns (Mgr.Position memory pos) {
         PoolId perpId = perpConfig.key.toId();
+        pos.perpId = perpId;
+
         (uint160 sqrtPriceX96, int24 startTick,,) = POOL_MANAGER.getSlot0(perpId);
 
         // update cumulative funding trackers based on funding per second at last update and seconds passed since then
@@ -99,11 +98,7 @@ library PerpLogic {
         // update cumulative utilizations based on util fee per second at last update and seconds passed since then
         perpState.utilization.updateCumlUtilization(perpConfig.key, perpState.longOI + perpState.shortOI);
 
-        posId = perpState.nextPosId;
-        perpState.nextPosId++;
-
         // set known position details; cumlFunding, badDebt, & cumlUtil wont change for the remainder of this function
-        pos.holder = msg.sender;
         pos.entryCumlFundingX96 = perpState.funding.cumlFundingX96;
         pos.entryCumlBadDebtX96 = perpState.cumlBadDebtX96;
         pos.entryCumlUtilizationX96 = perpState.utilization.cumlUtilizationX96;
@@ -247,7 +242,6 @@ library PerpLogic {
 
         // disallow low margin amts that may cause potential rounding issues, else store pos in perp positions mapping
         if (pos.margin < MIN_OPENING_MARGIN) revert Mgr.InvalidMargin(pos.margin);
-        perpState.positions[posId] = pos;
 
         // write a twAvg observation (time has passed since last update & sqrtPriceX96 has changed if taker pos opened)
         perpState.twAvg.write(uint32(block.timestamp), sqrtPriceX96);
@@ -260,7 +254,7 @@ library PerpLogic {
         // if quoting, we revert with final deltas. This should be caught by a try-catch and the reason can be parsed
         if (revertChanges) revert Quoter.OpenQuote(pos.entryPerpDelta, pos.entryUsdDelta);
 
-        emit Mgr.PositionOpened(perpId, posId, pos, sqrtPriceX96, fundingPerSecX96);
+        // emit Mgr.PositionOpened(perpId, posId, pos, sqrtPriceX96, fundingPerSecX96);
     }
 
     /// @notice Adds margin to an open position
@@ -270,13 +264,10 @@ library PerpLogic {
     function addMargin(
         Mgr.PerpConfig calldata perpConfig,
         Mgr.PerpState storage perpState,
+        Mgr.Position storage pos,
         Mgr.AddMarginParams calldata params
     ) external {
-        Mgr.Position storage pos = perpState.positions[params.posId];
-
-        if (msg.sender != pos.holder) revert Mgr.InvalidCaller(msg.sender, pos.holder);
         if (params.amtToAdd == 0) revert Mgr.InvalidMargin(params.amtToAdd);
-
         pos.margin += params.amtToAdd;
 
         // if taker, notional value = (perp amount * price)
@@ -311,18 +302,14 @@ library PerpLogic {
     /// @param perpState The state of the perp to close the position in
     /// @param params The parameters for closing the position
     /// @param revertChanges Whether to revert the changes (and thus not change state)
-    /// @return posId The ID of the taker position created if this was a maker position or partial close. Otherwise, 0
     function closePosition(
         Mgr.PerpConfig calldata perpConfig,
         Mgr.PerpState storage perpState,
+        Mgr.Position storage pos,
         Mgr.ClosePositionParams calldata params,
         bool revertChanges
-    ) external returns (uint128 posId) {
+    ) external returns (bool isLiquidation, bool isPartialClose) {
         PoolId perpId = perpConfig.key.toId();
-        Mgr.Position memory pos = perpState.positions[params.posId];
-
-        // revert closing a non-existent (or already closed) position
-        if (pos.holder == address(0)) revert Mgr.InvalidClose(msg.sender, address(0), false);
 
         (uint160 sqrtPriceX96, int24 startTick,,) = POOL_MANAGER.getSlot0(perpId);
 
@@ -422,7 +409,6 @@ library PerpLogic {
         // the margin ratio calculation (liquidation fee amt = notional * liquidation fee percentage)
         uint256 liquidationFeeAmt = notional.mulDiv(perpConfig.fees.liquidationFee(perpConfig), SCALE_1E6);
 
-        bool isLiquidation;
         if (netMargin <= 0) {
             // if position didn't have enough margin to cover all costs this is an insolvent liquidation, and bad debt
             // is created. someone else is expecting to be paid what this position owes, but this pos can't pay for it
@@ -465,7 +451,7 @@ library PerpLogic {
 
         if (!revertChanges) {
             // don't allow an closing someone else's position if this isn't a liquidation
-            if (!isLiquidation && msg.sender != pos.holder) revert Mgr.InvalidClose(msg.sender, pos.holder, false);
+            // if (!isLiquidation && msg.sender != pos.holder) revert Mgr.InvalidClose(msg.sender, pos.holder, false);
             // if this was a liquidation, transfer the liquidation fee to the liquidator
             if (isLiquidation) USDC.safeTransferFrom(perpConfig.vault, msg.sender, liquidationFeeAmt);
         }
@@ -481,42 +467,34 @@ library PerpLogic {
         // if there is left over perp directional exposure (a maker closed at a different price than they opened at or a
         // partial close occured due to sqrtPriceLimit being hit), we create a new taker position to cover it
         if (netPerpDelta != 0) {
-            posId = perpState.nextPosId;
-            perpState.nextPosId++;
-
-            Mgr.Position memory newPos;
-
-            newPos.holder = pos.holder;
+            isPartialClose = true;
             // new taker position uses leftover margin from closed position
-            newPos.margin = uint256(netMargin);
+            pos.margin = uint256(netMargin);
             // netPerpDelta is the remaining perp exposure:
             // if > 0, this is long exposure and they hold perps to swap into the pool for usd out
             // if < 0, this is short exposure and a perp debt; holder must swap in usd to get out perps to repay it
-            newPos.entryPerpDelta = netPerpDelta;
+            pos.entryPerpDelta = netPerpDelta;
             // netPerpDelta was accounted into netMargin, so there is no left over usd balance to settle
-            newPos.entryUsdDelta = 0;
+            pos.entryUsdDelta = 0;
             // taker position is subject to funding, ADL (accounted through cumlBadDebtX96), and utilization fees
-            newPos.entryCumlFundingX96 = perpState.funding.cumlFundingX96;
-            newPos.entryCumlBadDebtX96 = perpState.cumlBadDebtX96;
-            newPos.entryCumlUtilizationX96 = perpState.utilization.cumlUtilizationX96;
+            pos.entryCumlFundingX96 = perpState.funding.cumlFundingX96;
+            pos.entryCumlBadDebtX96 = perpState.cumlBadDebtX96;
+            pos.entryCumlUtilizationX96 = perpState.utilization.cumlUtilizationX96;
 
-            perpState.positions[posId] = newPos;
+            delete pos.makerDetails;
 
             if (netPerpDelta > 0) perpState.longOI += netPerpDelta.abs().toUint128();
             else perpState.shortOI += netPerpDelta.abs().toUint128();
-
-            emit Mgr.PositionOpened(perpId, posId, newPos, sqrtPriceX96, fundingPerSecX96);
         } else {
             // if no left over perp exposure, holder gets the remaining margin back (no new position needed)
-            if (!revertChanges) USDC.safeTransferFrom(perpConfig.vault, pos.holder, uint256(netMargin));
+            // if (!revertChanges) USDC.safeTransferFrom(perpConfig.vault, pos.holder, uint256(netMargin));
         }
 
         // TODO: if maker, also quote resulting taker close
         // if quote, revert with closed pos details
         if (revertChanges) revert Quoter.CloseQuote(netUsdDelta, funding, uint256(netMargin), isLiquidation);
 
-        emit Mgr.PositionClosed(perpId, params.posId, pos, netUsdDelta, isLiquidation, sqrtPriceX96, fundingPerSecX96);
-        delete perpState.positions[params.posId];
+        // emit Mgr.PositionClosed(perpId, params.posId, pos, netUsdDelta, isLiquidation, sqrtPriceX96, fundingPerSecX96);
     }
 
     /// @notice Calculates the sqrt price limit for a swap using maximum allowed deviation from mark twap
