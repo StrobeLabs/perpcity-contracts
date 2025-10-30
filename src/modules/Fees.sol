@@ -37,6 +37,19 @@ contract Fees is IFees {
     /// @notice A constant term to ensure both curves meet at the target utilization
     uint24 public constant INTERCEPT = 0.0343e6;
 
+    /* IMMUTABLES */
+
+    /// @notice The address of the PerpManager contract
+    address public immutable PERP_MANAGER;
+
+    /* CONSTRUCTOR */
+
+    /// @notice Instantiates the Fees contract
+    /// @param perpManager The address of the PerpManager contract
+    constructor(address perpManager) {
+        PERP_MANAGER = perpManager;
+    }
+
     /* FUNCTIONS */
 
     /// @inheritdoc IFees
@@ -46,22 +59,22 @@ contract Fees is IFees {
 
     /// @inheritdoc IFees
     function utilizationFee(PoolKey calldata key) external view returns (uint24) {
-        (uint128 longOI, uint128 shortOI) = IPerpManager(msg.sender).takerOpenInterest(key.toId());
+        (uint128 longOI, uint128 shortOI) = IPerpManager(PERP_MANAGER).takerOpenInterest(key.toId());
 
         // calculate current token amounts in the pool based on how many are left from the original supply
-        uint256 perpBalance = ACCOUNTING_TOKEN_SUPPLY - POOL_MANAGER.balanceOf(msg.sender, key.currency0.toId());
-        uint256 usdBalance = ACCOUNTING_TOKEN_SUPPLY - POOL_MANAGER.balanceOf(msg.sender, key.currency1.toId());
+        uint256 perpBalance = ACCOUNTING_TOKEN_SUPPLY - POOL_MANAGER.balanceOf(PERP_MANAGER, key.currency0.toId());
+        uint256 usdBalance = ACCOUNTING_TOKEN_SUPPLY - POOL_MANAGER.balanceOf(PERP_MANAGER, key.currency1.toId());
 
-        // The pool must sell the value of all long OI if all longs closed, so it must hold this much usd innvetory
+        // The pool must sell the value of all long OI if all longs closed, so it must hold this much usd inventory
         // we estimate this value by multiplying the long OI by the current price
         (uint160 sqrtPriceX96,,,) = StateLibrary.getSlot0(POOL_MANAGER, key.toId());
         uint256 priceX96 = sqrtPriceX96.fullMulDiv(sqrtPriceX96, UINT_Q96);
         uint256 longOpenInterestUsdValue = longOI.fullMulDiv(priceX96, UINT_Q96);
 
         // long utilization ratio = long OI usd value / usd inventory
-        uint256 longUtilization = longOpenInterestUsdValue.fullMulDiv(SCALE_1E6, usdBalance);
+        uint256 longUtilization = usdBalance > 0 ? longOpenInterestUsdValue.fullMulDiv(SCALE_1E6, usdBalance) : 0;
         // short utilization ratio = short OI in perps / perp inventory
-        uint256 shortUtilization = shortOI.fullMulDiv(SCALE_1E6, perpBalance);
+        uint256 shortUtilization = perpBalance > 0 ? shortOI.fullMulDiv(SCALE_1E6, perpBalance) : 0;
 
         uint256 utilization = FixedPointMathLib.max(longUtilization, shortUtilization);
 

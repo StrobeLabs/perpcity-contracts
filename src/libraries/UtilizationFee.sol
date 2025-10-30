@@ -25,7 +25,7 @@ library UtilizationFee {
         uint256 cumlUtilizationX96;
         uint256 utilFeePerSecX96;
         uint128 undonatedUtilFees;
-        uint24 lastCumlUtilUpdate;
+        uint32 lastCumlUtilUpdate;
     }
 
     /// @notice Updates cumlUtilizationX96 based on utilFeePerSecX96 and time since lastCumlUtilUpdate
@@ -34,7 +34,7 @@ library UtilizationFee {
     /// @param takerNotional The total notional value of open taker positions
     function updateCumlUtilization(State storage state, PoolKey calldata key, uint256 takerNotional) internal {
         uint256 timeSinceLastUpdate = block.timestamp - state.lastCumlUtilUpdate;
-        state.lastCumlUtilUpdate = block.timestamp.toUint24();
+        state.lastCumlUtilUpdate = block.timestamp.toUint32();
 
         (uint160 sqrtPriceX96,,,) = StateLibrary.getSlot0(POOL_MANAGER, key.toId());
         uint256 priceX96 = sqrtPriceX96.fullMulDiv(sqrtPriceX96, UINT_Q96);
