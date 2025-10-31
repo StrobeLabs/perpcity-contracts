@@ -5,7 +5,6 @@ import {Funding} from "../libraries/Funding.sol";
 import {TimeWeightedAvg} from "../libraries/TimeWeightedAvg.sol";
 import {UtilizationFee} from "../libraries/UtilizationFee.sol";
 import {IFees} from "./modules/IFees.sol";
-
 import {ILockupPeriod} from "./modules/ILockupPeriod.sol";
 import {IMarginRatios} from "./modules/IMarginRatios.sol";
 import {ISqrtPriceImpactLimit} from "./modules/ISqrtPriceImpactLimit.sol";
@@ -33,8 +32,6 @@ interface IPerpManager {
         TimeWeightedAvg.State twAvg;
         Funding.State funding;
         UtilizationFee.State utilization;
-        mapping(uint128 => Position) positions;
-        uint128 nextPosId;
         uint256 cumlBadDebtX96;
         uint128 insurance;
         uint128 longOI;
@@ -42,7 +39,7 @@ interface IPerpManager {
     }
 
     struct Position {
-        address holder;
+        PoolId perpId;
         uint256 margin;
         int256 entryPerpDelta;
         int256 entryUsdDelta;
@@ -73,6 +70,7 @@ interface IPerpManager {
     }
 
     struct OpenMakerPositionParams {
+        address holder;
         uint256 margin;
         uint128 liquidity;
         int24 tickLower;
@@ -82,6 +80,7 @@ interface IPerpManager {
     }
 
     struct OpenTakerPositionParams {
+        address holder;
         bool isLong;
         uint256 margin;
         uint256 levX96;
@@ -89,12 +88,12 @@ interface IPerpManager {
     }
 
     struct AddMarginParams {
-        uint128 posId;
+        uint256 posId;
         uint256 amtToAdd;
     }
 
     struct ClosePositionParams {
-        uint128 posId;
+        uint256 posId;
         uint128 minAmt0Out; // Used for closing maker positions, otherwise ignored
         uint128 minAmt1Out; // Minimum usd to sell for if long, otherwise ignored
         uint128 maxAmt1In; // Maximum usd to buy for if short, otherwise ignored
@@ -126,7 +125,7 @@ interface IPerpManager {
     error InvalidClose(address caller, address holder, bool isLiquidated);
     error InvalidLiquidity(uint128 liquidity);
     error InvalidMargin(uint256 margin);
-    error InvalidCaller(address caller, address expectedCaller);
+    error InvalidCaller();
     error PositionLocked();
     error ZeroDeltaPosition();
     error InvalidMarginRatio(uint256 marginRatio, uint256 minMarginRatio, uint256 maxMarginRatio);

@@ -15,6 +15,7 @@ import {SqrtPriceImpactLimit} from "../src/modules/SqrtPriceImpactLimit.sol";
 import {DeployPoolManager} from "./utils/DeployPoolManager.sol";
 
 import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
+import {ERC721} from "@solady/src/tokens/ERC721.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
@@ -87,7 +88,7 @@ contract PerpManagerTest is DeployPoolManager {
             })
         );
 
-        (PoolKey memory key, address creator, address vault,,,,,) = perpManager.configs(perpId);
+        (PoolKey memory key, address creator, address vault,,,,,) = perpManager.cfgs(perpId);
 
         perpConfig.key = key;
         perpConfig.creator = creator;
@@ -131,7 +132,7 @@ contract PerpManagerTest is DeployPoolManager {
     }
 
     function testFuzz_CloseMakerPosition(uint256 margin, int24 tickLower, int24 tickUpper) public {
-        (uint128 makerPosId, IPerpManager.Position memory makerPos) = openMakerPosition(margin, tickLower, tickUpper);
+        (uint256 makerPosId, IPerpManager.Position memory makerPos) = openMakerPosition(margin, tickLower, tickUpper);
         vm.warp(makerPos.makerDetails.unlockTimestamp);
         closePosition(makerPosId);
 
@@ -143,7 +144,7 @@ contract PerpManagerTest is DeployPoolManager {
         int24 tickUpper = TickMath.getTickAtSqrtPrice(SQRT_60_X96);
         (, IPerpManager.Position memory makerPos) = openMakerPosition(MAX_OPENING_MARGIN, tickLower, tickUpper);
 
-        (uint128 takerPosId,) = openTakerPosition(marginRatio, notional, isLong);
+        (uint256 takerPosId,) = openTakerPosition(marginRatio, notional, isLong);
         vm.warp(makerPos.makerDetails.unlockTimestamp);
         closePosition(takerPosId);
 
@@ -152,7 +153,7 @@ contract PerpManagerTest is DeployPoolManager {
 
     function openMakerPosition(uint256 margin, int24 tickLower, int24 tickUpper)
         internal
-        returns (uint128 makerPosId, IPerpManager.Position memory makerPos)
+        returns (uint256 makerPosId, IPerpManager.Position memory makerPos)
     {
         margin = bound(margin, MIN_OPENING_MARGIN, MAX_OPENING_MARGIN);
         console2.log("Margin: %6e", margin);
@@ -161,7 +162,7 @@ contract PerpManagerTest is DeployPoolManager {
         tickLower = bound(tickLower, TickMath.getTickAtSqrtPrice(SQRT_1_X96), tickAtSqrtPrice).toInt24();
         tickUpper = bound(tickUpper, tickAtSqrtPrice, TickMath.getTickAtSqrtPrice(SQRT_100_X96)).toInt24();
 
-        (PoolKey memory key,,,,,,,) = perpManager.configs(perpId);
+        (PoolKey memory key,,,,,,,) = perpManager.cfgs(perpId);
         int24 tickSpacing = key.tickSpacing;
         tickLower = (tickLower / tickSpacing) * tickSpacing - tickSpacing;
         tickUpper = (tickUpper / tickSpacing) * tickSpacing + tickSpacing;
@@ -181,6 +182,7 @@ contract PerpManagerTest is DeployPoolManager {
         console2.log("Amount1: %6e", amount1);
 
         IPerpManager.OpenMakerPositionParams memory params = IPerpManager.OpenMakerPositionParams({
+            holder: MAKER1,
             margin: margin,
             liquidity: liquidity,
             tickLower: tickLower,
@@ -199,9 +201,9 @@ contract PerpManagerTest is DeployPoolManager {
         vm.stopPrank();
 
         assertGt(makerPosId, 0);
-        makerPos = perpManager.position(perpId, makerPosId);
+        makerPos = position(makerPosId);
 
-        assertEq(makerPos.holder, MAKER1);
+        assertEq(ERC721(perpManager).ownerOf(makerPosId), MAKER1);
 
         assertGe(makerPos.margin, MIN_OPENING_MARGIN);
         assertLe(makerPos.margin, MAX_OPENING_MARGIN);
@@ -229,13 +231,13 @@ contract PerpManagerTest is DeployPoolManager {
         assertEq(makerPos.makerDetails.entryCumlFundingDivSqrtPWithinX96, 0);
 
         console2.log("Maker Position ", makerPosId);
-        printMakerPosition(makerPos);
+        printMakerPosition(makerPosId);
         console2.log();
     }
 
     function openTakerPosition(uint24 marginRatio, uint256 notional, bool isLong)
         internal
-        returns (uint128 takerPosId, IPerpManager.Position memory takerPos)
+        returns (uint256 takerPosId, IPerpManager.Position memory takerPos)
     {
         (uint24 minMarginRatio, uint24 maxMarginRatio, uint24 liqMarginRatio) =
             perpConfig.marginRatios.marginRatios(perpConfig, false);
@@ -257,6 +259,7 @@ contract PerpManagerTest is DeployPoolManager {
         console2.log("Taker Margin: %6e", margin);
 
         IPerpManager.OpenTakerPositionParams memory takerParams = IPerpManager.OpenTakerPositionParams({
+            holder: TAKER1,
             isLong: isLong,
             margin: margin,
             levX96: levX96,
@@ -273,9 +276,42 @@ contract PerpManagerTest is DeployPoolManager {
         vm.stopPrank();
 
         assertGt(takerPosId, 0);
-        takerPos = perpManager.position(perpId, takerPosId);
 
-        assertEq(takerPos.holder, TAKER1);
+        PoolId takerPerpId;
+        uint256 takerMargin;
+        int256 takerEntryPerpDelta;
+        int256 takerEntryUsdDelta;
+        int256 takerEntryCumlFundingX96;
+        uint256 takerEntryCumlBadDebtX96;
+        uint256 takerEntryCumlUtilizationX96;
+        uint24 takerLiquidationMarginRatio;
+        IPerpManager.MakerDetails memory takerMakerDetails;
+
+        (
+            takerPerpId,
+            takerMargin,
+            takerEntryPerpDelta,
+            takerEntryUsdDelta,
+            takerEntryCumlFundingX96,
+            takerEntryCumlBadDebtX96,
+            takerEntryCumlUtilizationX96,
+            takerLiquidationMarginRatio,
+            takerMakerDetails
+        ) = perpManager.positions(takerPosId);
+
+        takerPos = IPerpManager.Position({
+            perpId: takerPerpId,
+            margin: takerMargin,
+            entryPerpDelta: takerEntryPerpDelta,
+            entryUsdDelta: takerEntryUsdDelta,
+            entryCumlFundingX96: takerEntryCumlFundingX96,
+            entryCumlBadDebtX96: takerEntryCumlBadDebtX96,
+            entryCumlUtilizationX96: takerEntryCumlUtilizationX96,
+            liquidationMarginRatio: takerLiquidationMarginRatio,
+            makerDetails: takerMakerDetails
+        });
+
+        assertEq(ERC721(perpManager).ownerOf(takerPosId), TAKER1);
 
         assertGe(takerPos.margin, MIN_OPENING_MARGIN);
         assertLe(takerPos.margin, MAX_OPENING_MARGIN);
@@ -301,7 +337,7 @@ contract PerpManagerTest is DeployPoolManager {
         assertEq(takerPos.makerDetails.entryCumlFundingDivSqrtPWithinX96, 0);
 
         console2.log("Taker Position ", takerPosId);
-        printTakerPosition(takerPos);
+        printTakerPosition(takerPosId, takerPos);
         console2.log();
     }
 
@@ -309,10 +345,8 @@ contract PerpManagerTest is DeployPoolManager {
 
     function addTakerMargin() internal {}
 
-    function closePosition(uint128 posId) internal {
-        IPerpManager.Position memory pos = perpManager.position(perpId, posId);
-
-        vm.startPrank(pos.holder);
+    function closePosition(uint256 posId) internal {
+        vm.startPrank(ERC721(perpManager).ownerOf(posId));
 
         perpManager.closePosition(
             perpId,
@@ -347,27 +381,40 @@ contract PerpManagerTest is DeployPoolManager {
         return SignedMath.fullMulDivSigned(x96, SCALE_1E6.toInt256(), UINT_Q96);
     }
 
-    function printMakerPosition(IPerpManager.Position memory makerPos) internal pure {
-        printTakerPosition(makerPos);
-        console2.log("Unlock Timestamp: ", makerPos.makerDetails.unlockTimestamp);
-        console2.log("Tick Lower: ", makerPos.makerDetails.tickLower);
-        console2.log("Tick Upper: ", makerPos.makerDetails.tickUpper);
-        console2.log("Liquidity: ", makerPos.makerDetails.liquidity);
-        console2.log("Entry Cuml Funding Below: %6e", x96toE6(makerPos.makerDetails.entryCumlFundingBelowX96));
-        console2.log("Entry Cuml Funding Within: %6e", x96toE6(makerPos.makerDetails.entryCumlFundingWithinX96));
-        console2.log(
-            "Entry Cuml Funding Div Sqrt P Within: %6e",
-            x96toE6(makerPos.makerDetails.entryCumlFundingDivSqrtPWithinX96)
-        );
+    function position(uint256 posId) internal view returns (IPerpManager.Position memory pos) {
+        (
+            pos.perpId,
+            pos.margin,
+            pos.entryPerpDelta,
+            pos.entryUsdDelta,
+            pos.entryCumlFundingX96,
+            pos.entryCumlBadDebtX96,
+            pos.entryCumlUtilizationX96,
+            pos.liquidationMarginRatio,
+            pos.makerDetails
+        ) = perpManager.positions(posId);
     }
 
-    function printTakerPosition(IPerpManager.Position memory takerPos) internal pure {
-        console2.log("Holder: ", takerPos.holder);
-        console2.log("Margin: %6e", takerPos.margin);
-        console2.log("Entry Perp Delta: %6e", takerPos.entryPerpDelta);
-        console2.log("Entry Usd Delta: %6e", takerPos.entryUsdDelta);
-        console2.log("Entry Cuml Funding: %6e", x96toE6(takerPos.entryCumlFundingX96));
-        console2.log("Entry Cuml Bad Debt: %6e", x96toE6(takerPos.entryCumlBadDebtX96));
-        console2.log("Liquidation Margin Ratio: %6e", takerPos.liquidationMarginRatio);
+    function printMakerPosition(uint256 posId) internal view {
+        IPerpManager.Position memory pos = position(posId);
+        printTakerPosition(posId, pos);
+        IPerpManager.MakerDetails memory makerDetails = pos.makerDetails;
+        console2.log("Unlock Timestamp: ", makerDetails.unlockTimestamp);
+        console2.log("Tick Lower: ", makerDetails.tickLower);
+        console2.log("Tick Upper: ", makerDetails.tickUpper);
+        console2.log("Liquidity: ", makerDetails.liquidity);
+        console2.log("Entry Cuml Funding Below: %6e", x96toE6(makerDetails.entryCumlFundingBelowX96));
+        console2.log("Entry Cuml Funding Within: %6e", x96toE6(makerDetails.entryCumlFundingWithinX96));
+        console2.log("Entry Cuml Funding / SqrtP Within: %6e", x96toE6(makerDetails.entryCumlFundingDivSqrtPWithinX96));
+    }
+
+    function printTakerPosition(uint256 posId, IPerpManager.Position memory pos) internal view {
+        console2.log("Holder: ", ERC721(perpManager).ownerOf(posId));
+        console2.log("Margin: %6e", pos.margin);
+        console2.log("Entry Perp Delta: %6e", pos.entryPerpDelta);
+        console2.log("Entry Usd Delta: %6e", pos.entryUsdDelta);
+        console2.log("Entry Cuml Funding: %6e", x96toE6(pos.entryCumlFundingX96));
+        console2.log("Entry Cuml Bad Debt: %6e", x96toE6(pos.entryCumlBadDebtX96));
+        console2.log("Liquidation Margin Ratio: %6e", pos.liquidationMarginRatio);
     }
 }
