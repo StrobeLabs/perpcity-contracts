@@ -62,7 +62,7 @@ contract PerpManagerTest is DeployPoolManager {
         perpManager = new PerpManager(OWNER);
 
         perpConfig.beacon = address(new OwnableBeacon(OWNER, NUM_50_X96, INITIAL_CARDINALITY_CAP));
-        perpConfig.fees = new Fees();
+        perpConfig.fees = new Fees(address(perpManager));
         perpConfig.marginRatios = new MarginRatios();
         perpConfig.lockupPeriod = new Lockup();
         perpConfig.sqrtPriceImpactLimit = new SqrtPriceImpactLimit();

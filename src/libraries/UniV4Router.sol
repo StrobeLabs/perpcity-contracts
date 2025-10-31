@@ -2,8 +2,7 @@
 pragma solidity 0.8.30;
 
 import {AccountingToken} from "../AccountingToken.sol";
-
-import {POOL_MANAGER} from "./Constants.sol";
+import {ACCOUNTING_TOKEN_SUPPLY, POOL_MANAGER} from "./Constants.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {BitMath} from "@uniswap/v4-core/src/libraries/BitMath.sol";
@@ -120,8 +119,8 @@ library UniV4Router {
         address currency1 = address(new AccountingToken());
 
         // mint accounting tokens to PoolManager and mint ERC6909 tokens to this contract
-        AccountingToken(currency0).initialize(type(uint120).max);
-        AccountingToken(currency1).initialize(type(uint120).max);
+        AccountingToken(currency0).initialize(ACCOUNTING_TOKEN_SUPPLY);
+        AccountingToken(currency1).initialize(ACCOUNTING_TOKEN_SUPPLY);
 
         // assign smaller address to currency0 and larger address to currency1 to match Uniswap's expected format
         if (currency0 > currency1) (currency0, currency1) = (currency1, currency0);

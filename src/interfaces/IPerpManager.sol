@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {Funding} from "../libraries/Funding.sol";
 import {TimeWeightedAvg} from "../libraries/TimeWeightedAvg.sol";
-
+import {UtilizationFee} from "../libraries/UtilizationFee.sol";
 import {IFees} from "./modules/IFees.sol";
 
 import {ILockupPeriod} from "./modules/ILockupPeriod.sol";
@@ -32,11 +32,13 @@ interface IPerpManager {
     struct PerpState {
         TimeWeightedAvg.State twAvg;
         Funding.State funding;
+        UtilizationFee.State utilization;
         mapping(uint128 => Position) positions;
         uint128 nextPosId;
-        uint128 cumlBadDebtX96;
+        uint256 cumlBadDebtX96;
         uint128 insurance;
-        uint128 takerOI;
+        uint128 longOI;
+        uint128 shortOI;
     }
 
     struct Position {
@@ -45,7 +47,8 @@ interface IPerpManager {
         int256 entryPerpDelta;
         int256 entryUsdDelta;
         int256 entryCumlFundingX96;
-        uint128 entryCumlBadDebtX96;
+        uint256 entryCumlBadDebtX96;
+        uint256 entryCumlUtilizationX96;
         uint24 liquidationMarginRatio;
         MakerDetails makerDetails;
     }
@@ -133,4 +136,8 @@ interface IPerpManager {
     error SqrtPriceImpactLimitNotRegistered();
     error ModuleAlreadyRegistered();
     error FeeTooLarge();
+
+    /* FUNCTIONS */
+
+    function takerOpenInterest(PoolId perpId) external view returns (uint128 longOI, uint128 shortOI);
 }

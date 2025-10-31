@@ -10,6 +10,8 @@ import {Quoter} from "./Quoter.sol";
 import {SignedMath} from "./SignedMath.sol";
 import {TimeWeightedAvg} from "./TimeWeightedAvg.sol";
 import {UniV4Router as Router} from "./UniV4Router.sol";
+
+import {UtilizationFee} from "./UtilizationFee.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
@@ -29,6 +31,7 @@ library PerpLogic {
     using SignedMath for int256;
     using SafeTransferLib for address;
     using Funding for *;
+    using UtilizationFee for *;
 
     /* FUNCTIONS */
 
@@ -93,14 +96,17 @@ library PerpLogic {
 
         // update cumulative funding trackers based on funding per second at last update and seconds passed since then
         perpState.funding.updateCumlFunding(sqrtPriceX96);
+        // update cumulative utilizations based on util fee per second at last update and seconds passed since then
+        perpState.utilization.updateCumlUtilization(perpConfig.key, perpState.longOI + perpState.shortOI);
 
         posId = perpState.nextPosId;
         perpState.nextPosId++;
 
-        // set known position details; cumlFundingX96 & adlGrowth will not change for the remainder of this function
+        // set known position details; cumlFunding, badDebt, & cumlUtil wont change for the remainder of this function
         pos.holder = msg.sender;
         pos.entryCumlFundingX96 = perpState.funding.cumlFundingX96;
         pos.entryCumlBadDebtX96 = perpState.cumlBadDebtX96;
+        pos.entryCumlUtilizationX96 = perpState.utilization.cumlUtilizationX96;
 
         uint256 notional;
 
@@ -209,8 +215,8 @@ library PerpLogic {
             // simulate opening for exact values
             pos.margin = params.margin - creatorFeeAmt - insuranceFeeAmt - lpFeeAmt - protocolFeeAmt;
 
-            // the pool of taker OI to absorb ADL is larger, so increment tracker to represent this
-            perpState.takerOI += pos.entryPerpDelta.abs().toUint128();
+            if (isLong) perpState.longOI += pos.entryPerpDelta.abs().toUint128();
+            else perpState.shortOI += pos.entryPerpDelta.abs().toUint128();
 
             int24 endTick;
             (sqrtPriceX96, endTick,,) = POOL_MANAGER.getSlot0(perpId);
@@ -222,6 +228,8 @@ library PerpLogic {
             // after the swap has landed the current tick into some LP range, distribute the calculated LP fee to LPs in
             // this range. Consideration: ranges passed during the middle of the swap are not rewarded
             Router.executeAction(Router.DONATE, abi.encode(Router.DonateConfig(perpConfig.key, lpFeeAmt)));
+            // donate accumulated utilization fees to LPs after price moves into an LP range
+            perpState.utilization.donateUtilizationFees(perpConfig.key);
 
             // use params.margin instead of pos.margin since this includes the fees paid
             if (!revertChanges) USDC.safeTransferFrom(msg.sender, perpConfig.vault, params.margin);
@@ -246,6 +254,8 @@ library PerpLogic {
 
         // fundingPerSec updated after price change & new twAvg observation to capture latest twAvgMark & twAvgIndex
         int256 fundingPerSecX96 = perpState.updateFundingPerSecond(perpConfig.beacon, sqrtPriceX96);
+        // update util fee per second to capture new utilization ratio
+        perpState.utilization.updateUtilFeePerSec(perpConfig.fees.utilizationFee(perpConfig.key));
 
         // if quoting, we revert with final deltas. This should be caught by a try-catch and the reason can be parsed
         if (revertChanges) revert Quoter.OpenQuote(pos.entryPerpDelta, pos.entryUsdDelta);
@@ -284,8 +294,13 @@ library PerpLogic {
 
         // mark unchanged, but time passed — update cumuls, write a twAvg obs, & refresh funding rate w/ latest twAvgs
         perpState.funding.updateCumlFunding(sqrtPriceX96);
+        // update cumulative utilizations based on util fee per second at last update and seconds passed since then
+        perpState.utilization.updateCumlUtilization(perpConfig.key, perpState.longOI + perpState.shortOI);
+
         perpState.twAvg.write(uint32(block.timestamp), sqrtPriceX96);
+
         perpState.updateFundingPerSecond(perpConfig.beacon, sqrtPriceX96);
+        perpState.utilization.updateUtilFeePerSec(perpConfig.fees.utilizationFee(perpConfig.key));
 
         USDC.safeTransferFrom(msg.sender, perpConfig.vault, params.amtToAdd);
         emit Mgr.MarginAdded(perpConfig.key.toId(), params.posId, pos.margin);
@@ -313,6 +328,8 @@ library PerpLogic {
 
         // update cumulative funding trackers based on funding per second at last update and seconds passed since then
         perpState.funding.updateCumlFunding(sqrtPriceX96);
+        // update cumulative utilizations based on util fee per second at last update and seconds passed since then
+        perpState.utilization.updateCumlUtilization(perpConfig.key, perpState.longOI + perpState.shortOI);
 
         bytes memory encodedDeltas; // this will be filled in with either a modify liquidity action or swap action
         bool isMaker = pos.makerDetails.liquidity > 0; // takers don't use Position.MakerDetails, so == 0 if taker
@@ -361,13 +378,16 @@ library PerpLogic {
             // execute using encoded config & fill in encodedDeltas with token movements
             encodedDeltas = Router.executeAction(Router.SWAP, abi.encode(config));
 
-            // this position will no absorb future bad debt costs through ADL (even if it creates bad debt in this tx)
-            perpState.takerOI -= pos.entryPerpDelta.abs().toUint128();
+            if (isLong) perpState.longOI -= pos.entryPerpDelta.abs().toUint128();
+            else perpState.shortOI -= pos.entryPerpDelta.abs().toUint128();
 
             // cross the same ticks the corresponding Uniswap pool did during the swap
             int24 endTick;
             (sqrtPriceX96, endTick,,) = POOL_MANAGER.getSlot0(perpId);
             perpState.funding.crossTicks(POOL_MANAGER, perpId, startTick, endTick, perpConfig.key.tickSpacing, isLong);
+
+            // donate accumulated utilization fees to LPs after price moves into an LP range
+            perpState.utilization.donateUtilizationFees(perpConfig.key);
         }
 
         // makers: both deltas >= 0 since tokens were taken out. taker longs: perpDelta < 0 & usdDelta > 0 since perps
@@ -388,12 +408,15 @@ library PerpLogic {
         // the amount paid due to funding accrued since entry; if > 0, holder pays amt; if < 0, amt paid to holder
         int256 funding = perpState.funding.payment(pos, startTick);
 
+        // calculate utilization fee based on position
+        uint256 utilizationFeeAmt = perpState.utilization.calcUtilFeeAmt(pos);
+
         // (perp.cumlBadDebtX96 - pos.entryCumlBadDebtX96) = amount of bad debt per position size created since entry
         // adl payment = (bad debt per position size * position size); lowest possible payment is 0
         uint256 adl = (perpState.cumlBadDebtX96 - pos.entryCumlBadDebtX96).mulDiv(pos.entryPerpDelta.abs(), UINT_Q96);
 
         // settle outstanding usd balance from pool actions, funding accrued since entry and adl payment for bad debt
-        int256 netMargin = int256(pos.margin) + netUsdDelta - funding - int256(adl);
+        int256 netMargin = int256(pos.margin) + netUsdDelta - funding - int256(utilizationFeeAmt) - int256(adl);
 
         // we calculate what the liquidation fee would be if this position were to be liquidated since it contributes to
         // the margin ratio calculation (liquidation fee amt = notional * liquidation fee percentage)
@@ -413,13 +436,12 @@ library PerpLogic {
                 badDebt -= perpState.insurance;
                 perpState.insurance = 0;
 
-                // TODO: risk that total taker margin < bad debt, then use makers; fix line break when solving
+                // TODO: risk that total taker margin < bad debt, then use makers
                 // remaining bad debt is paid for by all other open taker positions. this is represented by incrementing
                 // cumlBadDebt by the bad debt created per open position size. When takers close, they have to pay the
                 // amount this tracker grew since entry per position size owned
-                if (perpState.takerOI > 0) {
-                    perpState.cumlBadDebtX96 += badDebt.mulDiv(UINT_Q96, perpState.takerOI).toUint128();
-                }
+                uint256 oi = perpState.longOI + perpState.shortOI;
+                if (oi > 0) perpState.cumlBadDebtX96 += badDebt.mulDiv(UINT_Q96, oi);
             }
 
             // TODO: incentivize ADL liquidations
@@ -451,6 +473,8 @@ library PerpLogic {
         // time passed and mark may have changed, so write a twAvg observation and update funding rate
         perpState.twAvg.write(uint32(block.timestamp), sqrtPriceX96);
         int256 fundingPerSecX96 = perpState.updateFundingPerSecond(perpConfig.beacon, sqrtPriceX96);
+        // update util fee per second to capture new utilization ratio
+        perpState.utilization.updateUtilFeePerSec(perpConfig.fees.utilizationFee(perpConfig.key));
 
         // TODO: test cases where there is a liquidation (insolvent & solvent) and a partial close such that there's no
         // margin left to open this new position with
@@ -471,12 +495,15 @@ library PerpLogic {
             newPos.entryPerpDelta = netPerpDelta;
             // netPerpDelta was accounted into netMargin, so there is no left over usd balance to settle
             newPos.entryUsdDelta = 0;
-            // this taker position is subject to funding and ADL (accounted through cumlBadDebtX96) like any other
+            // taker position is subject to funding, ADL (accounted through cumlBadDebtX96), and utilization fees
             newPos.entryCumlFundingX96 = perpState.funding.cumlFundingX96;
             newPos.entryCumlBadDebtX96 = perpState.cumlBadDebtX96;
+            newPos.entryCumlUtilizationX96 = perpState.utilization.cumlUtilizationX96;
 
             perpState.positions[posId] = newPos;
-            perpState.takerOI += netPerpDelta.abs().toUint128();
+
+            if (netPerpDelta > 0) perpState.longOI += netPerpDelta.abs().toUint128();
+            else perpState.shortOI += netPerpDelta.abs().toUint128();
 
             emit Mgr.PositionOpened(perpId, posId, newPos, sqrtPriceX96, fundingPerSecX96);
         } else {
