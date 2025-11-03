@@ -46,7 +46,7 @@ interface IPerpManager {
         int256 entryCumlFundingX96;
         uint256 entryCumlBadDebtX96;
         uint256 entryCumlUtilizationX96;
-        uint24 liquidationMarginRatio;
+        IMarginRatios.MarginRatios marginRatios;
         MakerDetails makerDetails;
     }
 
@@ -128,7 +128,7 @@ interface IPerpManager {
     error InvalidCaller();
     error PositionLocked();
     error ZeroDeltaPosition();
-    error InvalidMarginRatio(uint256 marginRatio, uint256 minMarginRatio, uint256 maxMarginRatio);
+    error InvalidMarginRatio(uint256 marginRatio);
     error FeesNotRegistered();
     error MarginRatiosNotRegistered();
     error LockupPeriodNotRegistered();

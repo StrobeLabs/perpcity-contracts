@@ -233,12 +233,11 @@ library PerpLogic {
         }
 
         // margin ratio = margin / notional value
-        uint256 marginRatio = pos.margin.fullMulDiv(SCALE_1E6, notional);
-        (uint24 min, uint24 max, uint24 liq) = perpConfig.marginRatios.marginRatios(perpConfig, isMaker);
+        uint256 mr = pos.margin.fullMulDiv(SCALE_1E6, notional);
+        pos.marginRatios = perpConfig.marginRatios.marginRatios(perpConfig, isMaker);
 
-        // ensure margin ratio is within bounds. if so, store liquidation margin ratio to check this position against
-        if (marginRatio < min || marginRatio > max) revert Mgr.InvalidMarginRatio(marginRatio, min, max);
-        pos.liquidationMarginRatio = liq;
+        // ensure margin ratio is within bounds
+        if (mr < pos.marginRatios.min || mr > pos.marginRatios.max) revert Mgr.InvalidMarginRatio(mr);
 
         // disallow low margin amts that may cause potential rounding issues, else store pos in perp positions mapping
         if (pos.margin < MIN_OPENING_MARGIN) revert Mgr.InvalidMargin();
@@ -283,9 +282,8 @@ library PerpLogic {
         // TODO: use funding and other fees to calculate net margin for margin ratio calculation
 
         // margin ratio = margin / notional value
-        uint256 marginRatio = pos.margin.fullMulDiv(SCALE_1E6, notional);
-        (uint24 min, uint24 max,) = perpConfig.marginRatios.marginRatios(perpConfig, isMaker);
-        if (marginRatio < min || marginRatio > max) revert Mgr.InvalidMarginRatio(marginRatio, min, max);
+        uint256 mr = pos.margin.fullMulDiv(SCALE_1E6, notional);
+        if (mr < pos.marginRatios.min || mr > pos.marginRatios.max) revert Mgr.InvalidMarginRatio(mr);
 
         // mark unchanged, but time passed — update cumuls, write a twAvg obs, & refresh funding rate w/ latest twAvgs
         perpState.funding.updateCumlFunding(sqrtPriceX96);
@@ -452,7 +450,7 @@ library PerpLogic {
 
             // if it is, it's a solvent liquidation; liquidator gets full fee as reward; holder gets the remainder back
             // otherwise, this isn't a liquidation, just a normal close - there is no liquidation fee
-            isLiquidation = marginRatioAfterLiqFee <= pos.liquidationMarginRatio;
+            isLiquidation = marginRatioAfterLiqFee <= pos.marginRatios.liq;
             if (!isLiquidation) liquidationFeeAmt = 0;
             else netMargin -= int256(liquidationFeeAmt);
         }

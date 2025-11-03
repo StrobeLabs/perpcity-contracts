@@ -5,6 +5,8 @@ import {PerpManager} from "../src/PerpManager.sol";
 import {OwnableBeacon} from "../src/beacons/ownable/OwnableBeacon.sol";
 import {IPerpManager} from "../src/interfaces/IPerpManager.sol";
 import {IBeacon} from "../src/interfaces/beacons/IBeacon.sol";
+
+import {IMarginRatios} from "../src/interfaces/modules/IMarginRatios.sol";
 import {SCALE_1E6} from "../src/libraries/Constants.sol";
 import "../src/libraries/Constants.sol";
 import {SignedMath} from "../src/libraries/SignedMath.sol";
@@ -243,13 +245,12 @@ contract PerpManagerTest is DeployPoolManager {
         internal
         returns (uint256 takerPosId, IPerpManager.Position memory takerPos)
     {
-        (uint24 minMarginRatio, uint24 maxMarginRatio, uint24 liqMarginRatio) =
-            perpConfig.marginRatios.marginRatios(perpConfig, false);
-        console2.log("minMarginRatio: %6e", minMarginRatio);
-        console2.log("maxMarginRatio: %6e", maxMarginRatio);
-        console2.log("liqMarginRatio: %6e", liqMarginRatio);
+        IMarginRatios.MarginRatios memory marginRatios = perpConfig.marginRatios.marginRatios(perpConfig, false);
+        console2.log("minMarginRatio: %6e", marginRatios.min);
+        console2.log("maxMarginRatio: %6e", marginRatios.max);
+        console2.log("liqMarginRatio: %6e", marginRatios.liq);
         // add 2% to minMarginRatio to account for fees increasing opening leverage
-        marginRatio = bound(marginRatio, minMarginRatio + TWO_PERCENT, maxMarginRatio).toUint24();
+        marginRatio = bound(marginRatio, marginRatios.min + TWO_PERCENT, marginRatios.max).toUint24();
         console2.log("Taker Margin Ratio: %6e", marginRatio);
 
         uint256 levX96 = FixedPointMathLib.fullMulDiv(UINT_Q96, SCALE_1E6, marginRatio);
@@ -281,39 +282,7 @@ contract PerpManagerTest is DeployPoolManager {
 
         assertGt(takerPosId, 0);
 
-        PoolId takerPerpId;
-        uint256 takerMargin;
-        int256 takerEntryPerpDelta;
-        int256 takerEntryUsdDelta;
-        int256 takerEntryCumlFundingX96;
-        uint256 takerEntryCumlBadDebtX96;
-        uint256 takerEntryCumlUtilizationX96;
-        uint24 takerLiquidationMarginRatio;
-        IPerpManager.MakerDetails memory takerMakerDetails;
-
-        (
-            takerPerpId,
-            takerMargin,
-            takerEntryPerpDelta,
-            takerEntryUsdDelta,
-            takerEntryCumlFundingX96,
-            takerEntryCumlBadDebtX96,
-            takerEntryCumlUtilizationX96,
-            takerLiquidationMarginRatio,
-            takerMakerDetails
-        ) = perpManager.positions(takerPosId);
-
-        takerPos = IPerpManager.Position({
-            perpId: takerPerpId,
-            margin: takerMargin,
-            entryPerpDelta: takerEntryPerpDelta,
-            entryUsdDelta: takerEntryUsdDelta,
-            entryCumlFundingX96: takerEntryCumlFundingX96,
-            entryCumlBadDebtX96: takerEntryCumlBadDebtX96,
-            entryCumlUtilizationX96: takerEntryCumlUtilizationX96,
-            liquidationMarginRatio: takerLiquidationMarginRatio,
-            makerDetails: takerMakerDetails
-        });
+        takerPos = position(takerPosId);
 
         assertEq(ERC721(perpManager).ownerOf(takerPosId), TAKER1);
 
@@ -330,7 +299,7 @@ contract PerpManagerTest is DeployPoolManager {
         assertEq(takerPos.entryCumlFundingX96, 0);
         assertEq(takerPos.entryCumlBadDebtX96, 0);
 
-        assertEq(takerPos.liquidationMarginRatio, liqMarginRatio);
+        assertEq(takerPos.marginRatios.liq, marginRatios.liq);
 
         assertEq(takerPos.makerDetails.unlockTimestamp, 0);
         assertEq(takerPos.makerDetails.tickLower, 0);
@@ -349,9 +318,9 @@ contract PerpManagerTest is DeployPoolManager {
         IPerpManager.Position memory pos = position(posId);
         bool isMaker = pos.makerDetails.liquidity > 0;
 
-        (uint24 minMarginRatio, uint24 maxMarginRatio,) = perpConfig.marginRatios.marginRatios(perpConfig, isMaker);
-        marginRatio =
-            bound(marginRatio, minMarginRatio + ZERO_POINT_ONE_PERCENT, maxMarginRatio - ZERO_POINT_ONE_PERCENT);
+        marginRatio = bound(
+            marginRatio, pos.marginRatios.min + ZERO_POINT_ONE_PERCENT, pos.marginRatios.max - ZERO_POINT_ONE_PERCENT
+        );
 
         (uint160 sqrtPriceX96,,,) = StateLibrary.getSlot0(POOL_MANAGER, perpConfig.key.toId());
         uint256 priceX96 = sqrtPriceX96.fullMulDiv(sqrtPriceX96, UINT_Q96);
@@ -427,7 +396,7 @@ contract PerpManagerTest is DeployPoolManager {
             pos.entryCumlFundingX96,
             pos.entryCumlBadDebtX96,
             pos.entryCumlUtilizationX96,
-            pos.liquidationMarginRatio,
+            pos.marginRatios,
             pos.makerDetails
         ) = perpManager.positions(posId);
     }
@@ -452,6 +421,8 @@ contract PerpManagerTest is DeployPoolManager {
         console2.log("Entry Usd Delta: %6e", pos.entryUsdDelta);
         console2.log("Entry Cuml Funding: %6e", x96toE6(pos.entryCumlFundingX96));
         console2.log("Entry Cuml Bad Debt: %6e", x96toE6(pos.entryCumlBadDebtX96));
-        console2.log("Liquidation Margin Ratio: %6e", pos.liquidationMarginRatio);
+        console2.log("Min Margin Ratio: %6e", pos.marginRatios.min);
+        console2.log("Max Margin Ratio: %6e", pos.marginRatios.max);
+        console2.log("Liquidation Margin Ratio: %6e", pos.marginRatios.liq);
     }
 }
