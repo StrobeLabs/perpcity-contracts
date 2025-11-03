@@ -294,8 +294,8 @@ library PerpLogic {
         perpState.updateFundingPerSecond(perpConfig.beacon, sqrtPriceX96);
         perpState.utilization.updateUtilFeePerSec(perpConfig.fees.utilizationFee(perpConfig.key));
 
-        // if margin delta is positive, pull margin added from sender; else send margin removed to sender
-        if (params.marginDelta > 0) USDC.safeTransferFrom(holder, perpConfig.vault, params.marginDelta.abs());
+        // if margin delta is positive, pull margin added from sender; else send margin removed to holder
+        if (params.marginDelta > 0) USDC.safeTransferFrom(msg.sender, perpConfig.vault, params.marginDelta.abs());
         else USDC.safeTransferFrom(perpConfig.vault, holder, params.marginDelta.abs());
 
         emit Mgr.MarginAdjusted(perpConfig.key.toId(), params.posId, pos.margin);
