@@ -13,7 +13,6 @@ import {Lockup} from "../src/modules/Lockup.sol";
 import {MarginRatios} from "../src/modules/MarginRatios.sol";
 import {SqrtPriceImpactLimit} from "../src/modules/SqrtPriceImpactLimit.sol";
 import {DeployPoolManager} from "./utils/DeployPoolManager.sol";
-
 import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
 import {ERC721} from "@solady/src/tokens/ERC721.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
@@ -43,7 +42,7 @@ contract PerpManagerTest is DeployPoolManager {
     uint256 public constant TWO_PERCENT = 0.02e6;
 
     uint16 public constant INITIAL_CARDINALITY_CAP = 50;
-    uint128 public constant MAX_OPENING_MARGIN = 1000e6;
+    uint256 public constant MAX_OPENING_MARGIN = 1000e6;
     uint256 public constant MIN_NOTIONAL_TAKER_VALUE = 12e6;
     uint256 public constant MAX_NOTIONAL_TAKER_VALUE = 200e6;
 
@@ -121,22 +120,29 @@ contract PerpManagerTest is DeployPoolManager {
         openTakerPosition(marginRatio, notional, isLong);
     }
 
-    function testFuzz_AddMakerMargin() public {
-        vm.skip(true); // skip test
-        addMakerMargin();
+    function testFuzz_AdjustMakerMargin(uint256 margin, int24 tickLower, int24 tickUpper, uint256 newMarginRatio)
+        public
+    {
+        (uint256 makerPosId, IPerpManager.Position memory makerPos) = openMakerPosition(margin, tickLower, tickUpper);
+        vm.warp(makerPos.makerDetails.unlockTimestamp);
+        adjustMargin(makerPosId, newMarginRatio);
     }
 
-    function testFuzz_AddTakerMargin() public {
-        vm.skip(true); // skip test
-        addTakerMargin();
+    function testFuzz_AdjustTakerMargin(uint24 marginRatio, uint256 notional, bool isLong, uint256 newMarginRatio)
+        public
+    {
+        int24 tickLower = TickMath.getTickAtSqrtPrice(SQRT_40_X96);
+        int24 tickUpper = TickMath.getTickAtSqrtPrice(SQRT_60_X96);
+        (, IPerpManager.Position memory makerPos) = openMakerPosition(MAX_OPENING_MARGIN, tickLower, tickUpper);
+
+        (uint256 takerPosId,) = openTakerPosition(marginRatio, notional, isLong);
+        adjustMargin(takerPosId, newMarginRatio);
     }
 
     function testFuzz_CloseMakerPosition(uint256 margin, int24 tickLower, int24 tickUpper) public {
         (uint256 makerPosId, IPerpManager.Position memory makerPos) = openMakerPosition(margin, tickLower, tickUpper);
         vm.warp(makerPos.makerDetails.unlockTimestamp);
         closePosition(makerPosId);
-
-        // TODO: add asserts
     }
 
     function testFuzz_CloseTakerPosition(uint24 marginRatio, uint256 notional, bool isLong) public {
@@ -147,8 +153,6 @@ contract PerpManagerTest is DeployPoolManager {
         (uint256 takerPosId,) = openTakerPosition(marginRatio, notional, isLong);
         vm.warp(makerPos.makerDetails.unlockTimestamp);
         closePosition(takerPosId);
-
-        // TODO: add asserts
     }
 
     function openMakerPosition(uint256 margin, int24 tickLower, int24 tickUpper)
@@ -341,9 +345,37 @@ contract PerpManagerTest is DeployPoolManager {
         console2.log();
     }
 
-    function addMakerMargin() internal {}
+    function adjustMargin(uint256 posId, uint256 marginRatio) internal {
+        IPerpManager.Position memory pos = position(posId);
+        bool isMaker = pos.makerDetails.liquidity > 0;
 
-    function addTakerMargin() internal {}
+        (uint24 minMarginRatio, uint24 maxMarginRatio,) = perpConfig.marginRatios.marginRatios(perpConfig, isMaker);
+        marginRatio =
+            bound(marginRatio, minMarginRatio + ZERO_POINT_ONE_PERCENT, maxMarginRatio - ZERO_POINT_ONE_PERCENT);
+
+        (uint160 sqrtPriceX96,,,) = StateLibrary.getSlot0(POOL_MANAGER, perpConfig.key.toId());
+        uint256 priceX96 = sqrtPriceX96.fullMulDiv(sqrtPriceX96, UINT_Q96);
+
+        uint256 notional = pos.entryPerpDelta.abs().fullMulDiv(priceX96, UINT_Q96);
+        if (isMaker) notional += pos.entryUsdDelta.abs();
+
+        uint256 newMargin = notional.fullMulDiv(marginRatio, SCALE_1E6);
+        int256 marginDelta = newMargin.toInt256() - pos.margin.toInt256();
+
+        address holder = ERC721(perpManager).ownerOf(posId);
+        vm.startPrank(holder);
+
+        if (marginDelta > 0) {
+            deal(USDC, holder, marginDelta.abs());
+            SafeTransferLib.safeApprove(USDC, address(perpManager), marginDelta.abs());
+        }
+
+        perpManager.adjustMargin(perpId, IPerpManager.AdjustMarginParams({posId: posId, marginDelta: marginDelta}));
+
+        // TODO: add asserts
+
+        vm.stopPrank();
+    }
 
     function closePosition(uint256 posId) internal {
         vm.startPrank(ERC721(perpManager).ownerOf(posId));
@@ -352,6 +384,8 @@ contract PerpManagerTest is DeployPoolManager {
             perpId,
             IPerpManager.ClosePositionParams({posId: posId, minAmt0Out: 0, minAmt1Out: 0, maxAmt1In: type(uint128).max})
         );
+
+        // TODO: add asserts
 
         vm.stopPrank();
     }

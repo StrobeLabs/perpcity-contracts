@@ -105,12 +105,12 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
             PerpLogic.openPos(cfgs[perpId], states[perpId], protocolFee, posId, abi.encode(params), false, false);
     }
 
-    /// @notice Adds margin to an open position
-    /// @param perpId The ID of the perp to add margin to
-    /// @param params The parameters for adding margin
-    function addMargin(PoolId perpId, AddMarginParams calldata params) external {
+    /// @notice Adds or subtracts margin from an open position
+    /// @param perpId The ID of the perp to adjust the margin of
+    /// @param params The parameters for adjusting the margin
+    function adjustMargin(PoolId perpId, AdjustMarginParams calldata params) external {
         if (!_isApprovedOrOwner(msg.sender, params.posId)) revert InvalidCaller();
-        PerpLogic.addMargin(cfgs[perpId], states[perpId], positions[params.posId], params);
+        PerpLogic.adjustMargin(cfgs[perpId], states[perpId], positions[params.posId], ownerOf(params.posId), params);
     }
 
     /// @notice Closes an open position

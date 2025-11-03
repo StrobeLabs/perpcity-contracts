@@ -87,9 +87,9 @@ interface IPerpManager {
         uint128 unspecifiedAmountLimit; // min perps out if long; max perps in if short
     }
 
-    struct AddMarginParams {
+    struct AdjustMarginParams {
         uint256 posId;
-        uint256 amtToAdd;
+        int256 marginDelta;
     }
 
     struct ClosePositionParams {
@@ -105,7 +105,7 @@ interface IPerpManager {
     event PositionOpened(
         PoolId perpId, uint256 posId, Position position, uint256 sqrtPriceX96, int256 fundingPerSecX96
     );
-    event MarginAdded(PoolId perpId, uint256 posId, uint256 newMargin);
+    event MarginAdjusted(PoolId perpId, uint256 posId, uint256 newMargin);
     event PositionClosed(
         PoolId perpId,
         uint256 posId,
@@ -124,7 +124,7 @@ interface IPerpManager {
 
     error InvalidClose(address caller, address holder, bool isLiquidated);
     error InvalidLiquidity(uint128 liquidity);
-    error InvalidMargin(uint256 margin);
+    error InvalidMargin();
     error InvalidCaller();
     error PositionLocked();
     error ZeroDeltaPosition();
