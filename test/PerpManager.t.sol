@@ -370,6 +370,8 @@ contract PerpManagerTest is DeployPoolManager {
             SafeTransferLib.safeApprove(USDC, address(perpManager), marginDelta.abs());
         }
 
+        if (marginDelta == 0) vm.expectRevert(IPerpManager.InvalidMargin.selector);
+
         perpManager.adjustMargin(perpId, IPerpManager.AdjustMarginParams({posId: posId, marginDelta: marginDelta}));
 
         // TODO: add asserts
