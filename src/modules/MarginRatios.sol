@@ -26,8 +26,8 @@ contract MarginRatios is IMarginRatios {
     /* FUNCTIONS */
 
     /// @inheritdoc IMarginRatios
-    function marginRatios(Mgr.PerpConfig calldata, bool maker) external pure returns (uint24, uint24, uint24) {
-        if (maker) return (MIN_MAKER_RATIO, MAX_MAKER_RATIO, LIQUIDATION_MAKER_RATIO);
-        else return (MIN_TAKER_RATIO, MAX_TAKER_RATIO, LIQUIDATION_TAKER_RATIO);
+    function marginRatios(Mgr.PerpConfig calldata, bool maker) external pure returns (MarginRatios memory) {
+        if (maker) return MarginRatios({min: MIN_MAKER_RATIO, max: MAX_MAKER_RATIO, liq: LIQUIDATION_MAKER_RATIO});
+        else return MarginRatios({min: MIN_TAKER_RATIO, max: MAX_TAKER_RATIO, liq: LIQUIDATION_TAKER_RATIO});
     }
 }
