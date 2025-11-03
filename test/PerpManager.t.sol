@@ -371,6 +371,7 @@ contract PerpManagerTest is DeployPoolManager {
         }
 
         if (marginDelta == 0) vm.expectRevert(IPerpManager.InvalidMargin.selector);
+        if (newMargin < MIN_OPENING_MARGIN) vm.expectRevert(IPerpManager.InvalidMargin.selector);
 
         perpManager.adjustMargin(perpId, IPerpManager.AdjustMarginParams({posId: posId, marginDelta: marginDelta}));
 

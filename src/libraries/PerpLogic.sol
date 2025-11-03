@@ -270,6 +270,7 @@ library PerpLogic {
     ) external {
         if (params.marginDelta == 0) revert Mgr.InvalidMargin();
         pos.margin = (pos.margin.toInt256() + params.marginDelta).toUint256();
+        if (pos.margin < MIN_OPENING_MARGIN) revert Mgr.InvalidMargin();
 
         // if taker, notional value = (perp amount * price)
         (uint160 sqrtPriceX96,,,) = POOL_MANAGER.getSlot0(perpConfig.key.toId());
@@ -278,6 +279,8 @@ library PerpLogic {
         // if maker, we need to add value of usd held
         bool isMaker = pos.makerDetails.liquidity > 0;
         if (isMaker) notional += pos.entryUsdDelta.abs();
+
+        // TODO: use funding and other fees to calculate net margin for margin ratio calculation
 
         // margin ratio = margin / notional value
         uint256 marginRatio = pos.margin.fullMulDiv(SCALE_1E6, notional);
