@@ -241,7 +241,7 @@ library PerpLogic {
         pos.liquidationMarginRatio = liq;
 
         // disallow low margin amts that may cause potential rounding issues, else store pos in perp positions mapping
-        if (pos.margin < MIN_OPENING_MARGIN) revert Mgr.InvalidMargin(pos.margin);
+        if (pos.margin < MIN_OPENING_MARGIN) revert Mgr.InvalidMargin();
 
         // write a twAvg observation (time has passed since last update & sqrtPriceX96 has changed if taker pos opened)
         perpState.twAvg.write(uint32(block.timestamp), sqrtPriceX96);
@@ -257,18 +257,20 @@ library PerpLogic {
         emit Mgr.PositionOpened(perpId, posId, pos, sqrtPriceX96, fundingPerSecX96);
     }
 
-    /// @notice Adds margin to an open position
-    /// @param perpConfig The config defining the perp to add margin to
-    /// @param perpState The state of the perp to add margin to
-    /// @param params The parameters for adding margin
-    function addMargin(
+    /// @notice Adds or subtracts margin from an open position
+    /// @param perpConfig The config defining the perp to adjust the margin of a postion in
+    /// @param perpState The state of the perp to adjust the margin of a position in
+    /// @param params The parameters for adjusting the margin
+    function adjustMargin(
         Mgr.PerpConfig calldata perpConfig,
         Mgr.PerpState storage perpState,
         Mgr.Position storage pos,
-        Mgr.AddMarginParams calldata params
+        address holder,
+        Mgr.AdjustMarginParams calldata params
     ) external {
-        if (params.amtToAdd == 0) revert Mgr.InvalidMargin(params.amtToAdd);
-        pos.margin += params.amtToAdd;
+        if (params.marginDelta == 0) revert Mgr.InvalidMargin();
+        pos.margin = (pos.margin.toInt256() + params.marginDelta).toUint256();
+        if (pos.margin < MIN_OPENING_MARGIN) revert Mgr.InvalidMargin();
 
         // if taker, notional value = (perp amount * price)
         (uint160 sqrtPriceX96,,,) = POOL_MANAGER.getSlot0(perpConfig.key.toId());
@@ -277,6 +279,8 @@ library PerpLogic {
         // if maker, we need to add value of usd held
         bool isMaker = pos.makerDetails.liquidity > 0;
         if (isMaker) notional += pos.entryUsdDelta.abs();
+
+        // TODO: use funding and other fees to calculate net margin for margin ratio calculation
 
         // margin ratio = margin / notional value
         uint256 marginRatio = pos.margin.fullMulDiv(SCALE_1E6, notional);
@@ -293,8 +297,11 @@ library PerpLogic {
         perpState.updateFundingPerSecond(perpConfig.beacon, sqrtPriceX96);
         perpState.utilization.updateUtilFeePerSec(perpConfig.fees.utilizationFee(perpConfig.key));
 
-        USDC.safeTransferFrom(msg.sender, perpConfig.vault, params.amtToAdd);
-        emit Mgr.MarginAdded(perpConfig.key.toId(), params.posId, pos.margin);
+        // if margin delta is positive, pull margin added from sender; else send margin removed to holder
+        if (params.marginDelta > 0) USDC.safeTransferFrom(msg.sender, perpConfig.vault, params.marginDelta.abs());
+        else USDC.safeTransferFrom(perpConfig.vault, holder, params.marginDelta.abs());
+
+        emit Mgr.MarginAdjusted(perpConfig.key.toId(), params.posId, pos.margin);
     }
 
     /// @notice Closes an open maker or taker position
