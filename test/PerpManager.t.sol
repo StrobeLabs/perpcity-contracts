@@ -336,10 +336,16 @@ contract PerpManagerTest is DeployPoolManager {
         console2.log("bound perpDelta: %6e", perpDelta);
 
         vm.startPrank(holder);
-        
+
         if (perpDelta == 0) vm.expectRevert(IPerpManager.ZeroDelta.selector);
 
-        perpManager.adjustNotional(IPerpManager.AdjustNotionalParams({posId: posId, perpDelta: perpDelta, usdLimit: perpDelta > 0 ? type(uint128).max : 0}));
+        perpManager.adjustNotional(
+            IPerpManager.AdjustNotionalParams({
+                posId: posId,
+                perpDelta: perpDelta,
+                usdLimit: perpDelta > 0 ? type(uint128).max : 0
+            })
+        );
 
         // TODO: add asserts
 

@@ -111,6 +111,7 @@ interface IPerpManager {
     event PositionOpened(
         PoolId perpId, uint256 posId, Position position, uint256 sqrtPriceX96, int256 fundingPerSecX96
     );
+    event NotionalAdjusted(PoolId perpId, uint256 posId, int256 newPerpDelta, int256 newUsdDelta);
     event MarginAdjusted(PoolId perpId, uint256 posId, uint256 newMargin);
     event PositionClosed(
         PoolId perpId,

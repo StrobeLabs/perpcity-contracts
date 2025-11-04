@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {IPerpManager} from "../interfaces/IPerpManager.sol";
 import {IFees} from "../interfaces/modules/IFees.sol";
-import {INTERVAL, POOL_MANAGER, UINT_Q96, SCALE_1E6} from "./Constants.sol";
+import {INTERVAL, POOL_MANAGER, SCALE_1E6, UINT_Q96} from "./Constants.sol";
 import {UniV4Router as Router} from "./UniV4Router.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
