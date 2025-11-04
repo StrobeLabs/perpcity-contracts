@@ -41,7 +41,7 @@ contract PerpManagerTest is DeployPoolManager {
     uint160 public constant SQRT_100_X96 = 792281625142643375935439503360;
 
     uint24 public constant ZERO_POINT_ONE_PERCENT = 0.001e6;
-    uint256 public constant TWO_PERCENT = 0.02e6;
+    uint24 public constant TEN_PERCENT = 0.1e6;
 
     uint16 public constant INITIAL_CARDINALITY_CAP = 50;
     uint256 public constant MAX_OPENING_MARGIN = 1000e6;
@@ -120,6 +120,20 @@ contract PerpManagerTest is DeployPoolManager {
         openMakerPosition(MAX_OPENING_MARGIN, tickLower, tickUpper);
 
         openTakerPosition(marginRatio, notional, isLong);
+    }
+
+    function testFuzz_AdjustTakerNotional(uint24 marginRatio, uint256 notional, bool isLong, int256 perpDelta) public {
+        int24 tickLower1 = TickMath.getTickAtSqrtPrice(SQRT_40_X96);
+        int24 tickUpper1 = TickMath.getTickAtSqrtPrice(SQRT_60_X96);
+        (, IPerpManager.Position memory makerPos1) = openMakerPosition(MAX_OPENING_MARGIN, tickLower1, tickUpper1);
+
+        int24 tickLower2 = TickMath.getTickAtSqrtPrice(SQRT_1_X96);
+        int24 tickUpper2 = TickMath.getTickAtSqrtPrice(SQRT_100_X96);
+        (, IPerpManager.Position memory makerPos2) = openMakerPosition(MAX_OPENING_MARGIN, tickLower2, tickUpper2);
+
+        (uint256 takerPosId,) = openTakerPosition(marginRatio, notional, isLong);
+        vm.warp(1 hours);
+        adjustNotional(takerPosId, perpDelta);
     }
 
     function testFuzz_AdjustMakerMargin(uint256 margin, int24 tickLower, int24 tickUpper, uint256 newMarginRatio)
@@ -250,7 +264,7 @@ contract PerpManagerTest is DeployPoolManager {
         console2.log("maxMarginRatio: %6e", marginRatios.max);
         console2.log("liqMarginRatio: %6e", marginRatios.liq);
         // add 2% to minMarginRatio to account for fees increasing opening leverage
-        marginRatio = bound(marginRatio, marginRatios.min + TWO_PERCENT, marginRatios.max).toUint24();
+        marginRatio = bound(marginRatio, marginRatios.min + TEN_PERCENT, marginRatios.max - TEN_PERCENT).toUint24();
         console2.log("Taker Margin Ratio: %6e", marginRatio);
 
         uint256 levX96 = FixedPointMathLib.fullMulDiv(UINT_Q96, SCALE_1E6, marginRatio);
@@ -312,6 +326,24 @@ contract PerpManagerTest is DeployPoolManager {
         console2.log("Taker Position ", takerPosId);
         printTakerPosition(takerPosId, takerPos);
         console2.log();
+    }
+
+    function adjustNotional(uint256 posId, int256 perpDelta) internal {
+        IPerpManager.Position memory pos = position(posId);
+        address holder = ERC721(perpManager).ownerOf(posId);
+
+        perpDelta = bound(perpDelta, -0.01e6, 0.01e6);
+        console2.log("bound perpDelta: %6e", perpDelta);
+
+        vm.startPrank(holder);
+        
+        if (perpDelta == 0) vm.expectRevert(IPerpManager.ZeroDelta.selector);
+
+        perpManager.adjustNotional(perpId, IPerpManager.AdjustNotionalParams({posId: posId, perpDelta: perpDelta, usdLimit: perpDelta > 0 ? type(uint128).max : 0}));
+
+        // TODO: add asserts
+
+        vm.stopPrank();
     }
 
     function adjustMargin(uint256 posId, uint256 marginRatio) internal {

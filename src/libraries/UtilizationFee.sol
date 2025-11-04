@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {IPerpManager} from "../interfaces/IPerpManager.sol";
 import {IFees} from "../interfaces/modules/IFees.sol";
-import {INTERVAL, POOL_MANAGER, UINT_Q96} from "./Constants.sol";
+import {INTERVAL, POOL_MANAGER, UINT_Q96, SCALE_1E6} from "./Constants.sol";
 import {UniV4Router as Router} from "./UniV4Router.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
@@ -43,6 +43,7 @@ library UtilizationFee {
         // calculate the usd value of utilization fees owed for one position size since the last update
         // utilFeePerSec * seconds since last update * value of one position size
         uint256 utilFeeAmtPerPerpX96 = state.utilFeePerSecX96.fullMulDiv(timeSinceLastUpdate * priceX96, UINT_Q96);
+        
         state.cumlUtilizationX96 += utilFeeAmtPerPerpX96;
 
         // add the usd value of utilization fees owed for all open taker positions to undonatedUtilFees
@@ -56,7 +57,7 @@ library UtilizationFee {
     /// @param utilizationFee The utilization fee per second per position size owed to LPs
     function updateUtilFeePerSec(State storage state, uint24 utilizationFee) internal {
         // utilFeePerSec = util fee per day / seconds in a day
-        state.utilFeePerSecX96 = utilizationFee.fullMulDiv(UINT_Q96, INTERVAL);
+        state.utilFeePerSecX96 = utilizationFee.fullMulDiv(UINT_Q96, INTERVAL * SCALE_1E6);
     }
 
     /// @notice Calculates the utilization fee amount owed for a given position

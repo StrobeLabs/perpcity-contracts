@@ -105,6 +105,11 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
             PerpLogic.openPos(cfgs[perpId], states[perpId], protocolFee, posId, abi.encode(params), false, false);
     }
 
+    function adjustNotional(PoolId perpId, AdjustNotionalParams calldata params) external {
+        if (!_isApprovedOrOwner(msg.sender, params.posId)) revert InvalidCaller();
+        PerpLogic.adjustNotional(cfgs[perpId], states[perpId], positions[params.posId], params);
+    }
+
     /// @notice Adds or subtracts margin from an open position
     /// @param perpId The ID of the perp to adjust the margin of
     /// @param params The parameters for adjusting the margin

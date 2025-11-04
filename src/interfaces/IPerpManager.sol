@@ -87,6 +87,12 @@ interface IPerpManager {
         uint128 unspecifiedAmountLimit; // min perps out if long; max perps in if short
     }
 
+    struct AdjustNotionalParams {
+        uint256 posId;
+        int256 perpDelta;
+        uint128 usdLimit;
+    }
+
     struct AdjustMarginParams {
         uint256 posId;
         int256 marginDelta;
@@ -127,7 +133,7 @@ interface IPerpManager {
     error InvalidMargin();
     error InvalidCaller();
     error PositionLocked();
-    error ZeroDeltaPosition();
+    error ZeroDelta();
     error InvalidMarginRatio(uint256 marginRatio);
     error FeesNotRegistered();
     error MarginRatiosNotRegistered();
@@ -135,6 +141,7 @@ interface IPerpManager {
     error SqrtPriceImpactLimitNotRegistered();
     error ModuleAlreadyRegistered();
     error FeeTooLarge();
+    error MakerNotAllowed();
 
     /* FUNCTIONS */
 
