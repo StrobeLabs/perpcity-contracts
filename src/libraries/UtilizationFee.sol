@@ -43,7 +43,6 @@ library UtilizationFee {
         // calculate the usd value of utilization fees owed for one position size since the last update
         // utilFeePerSec * seconds since last update * value of one position size
         uint256 utilFeeAmtPerPerpX96 = state.utilFeePerSecX96.fullMulDiv(timeSinceLastUpdate * priceX96, UINT_Q96);
-        
         state.cumlUtilizationX96 += utilFeeAmtPerPerpX96;
 
         // add the usd value of utilization fees owed for all open taker positions to undonatedUtilFees

@@ -12,7 +12,6 @@ import {PerpLogic} from "./libraries/PerpLogic.sol";
 import {Quoter} from "./libraries/Quoter.sol";
 import {TimeWeightedAvg} from "./libraries/TimeWeightedAvg.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
-
 import {ERC721} from "@solady/src/tokens/ERC721.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
@@ -105,24 +104,27 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
             PerpLogic.openPos(cfgs[perpId], states[perpId], protocolFee, posId, abi.encode(params), false, false);
     }
 
-    function adjustNotional(PoolId perpId, AdjustNotionalParams calldata params) external {
+    /// @notice Adjusts the notional size of an open taker position
+    /// @param params The parameters for adjusting the notional size
+    function adjustNotional(AdjustNotionalParams calldata params) external {
         if (!_isApprovedOrOwner(msg.sender, params.posId)) revert InvalidCaller();
+        PoolId perpId = positions[params.posId].perpId;
         PerpLogic.adjustNotional(cfgs[perpId], states[perpId], positions[params.posId], params);
     }
 
     /// @notice Adds or subtracts margin from an open position
-    /// @param perpId The ID of the perp to adjust the margin of
     /// @param params The parameters for adjusting the margin
-    function adjustMargin(PoolId perpId, AdjustMarginParams calldata params) external {
+    function adjustMargin(AdjustMarginParams calldata params) external {
         if (!_isApprovedOrOwner(msg.sender, params.posId)) revert InvalidCaller();
+        PoolId perpId = positions[params.posId].perpId;
         PerpLogic.adjustMargin(cfgs[perpId], states[perpId], positions[params.posId], ownerOf(params.posId), params);
     }
 
     /// @notice Closes an open position
-    /// @param perpId The ID of the perp to close the position in
     /// @param params The parameters for closing the position
-    function closePosition(PoolId perpId, ClosePositionParams calldata params) external {
+    function closePosition(ClosePositionParams calldata params) external {
         address holder = ownerOf(params.posId);
+        PoolId perpId = positions[params.posId].perpId;
         (bool liquidated, bool partialClose) =
             PerpLogic.closePosition(cfgs[perpId], states[perpId], positions[params.posId], holder, params, false);
         if (!_isApprovedOrOwner(msg.sender, params.posId) && !liquidated) revert InvalidCaller();
@@ -261,20 +263,19 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
 
     // TODO: if closing maker, we only quote for maker close but want to quote for resulting taker close as well
     /// @notice Quotes the closing of a position without changing state
-    /// @param perpId The ID of the perp to simulate closing the position in
     /// @param posId The ID of the position to close
     /// @return success Whether the transaction would have been successful
     /// @return pnl The pnl of the position at close
     /// @return funding The funding payment of the position at close
     /// @return netMargin The margin of the position after pnl, funding, and fees
     /// @return wasLiquidated Whether the position was liquidated by the close call
-    function quoteClosePosition(PoolId perpId, uint256 posId)
+    function quoteClosePosition(uint256 posId)
         external
         returns (bool success, int256 pnl, int256 funding, uint256 netMargin, bool wasLiquidated)
     {
         // params are minimized / maximized where possible to ensure no reverts
         ClosePositionParams memory params = ClosePositionParams(posId, 0, 0, type(uint128).max);
-
+        PoolId perpId = positions[posId].perpId;
         try PerpLogic.closePosition(cfgs[perpId], states[perpId], positions[posId], ownerOf(posId), params, true) {}
         catch (bytes memory reason) {
             (success, pnl, funding, netMargin, wasLiquidated) = Quoter.parseClose(reason);

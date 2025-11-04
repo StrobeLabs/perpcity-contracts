@@ -339,7 +339,7 @@ contract PerpManagerTest is DeployPoolManager {
         
         if (perpDelta == 0) vm.expectRevert(IPerpManager.ZeroDelta.selector);
 
-        perpManager.adjustNotional(perpId, IPerpManager.AdjustNotionalParams({posId: posId, perpDelta: perpDelta, usdLimit: perpDelta > 0 ? type(uint128).max : 0}));
+        perpManager.adjustNotional(IPerpManager.AdjustNotionalParams({posId: posId, perpDelta: perpDelta, usdLimit: perpDelta > 0 ? type(uint128).max : 0}));
 
         // TODO: add asserts
 
@@ -374,7 +374,7 @@ contract PerpManagerTest is DeployPoolManager {
         if (marginDelta == 0) vm.expectRevert(IPerpManager.InvalidMargin.selector);
         if (newMargin < MIN_OPENING_MARGIN) vm.expectRevert(IPerpManager.InvalidMargin.selector);
 
-        perpManager.adjustMargin(perpId, IPerpManager.AdjustMarginParams({posId: posId, marginDelta: marginDelta}));
+        perpManager.adjustMargin(IPerpManager.AdjustMarginParams({posId: posId, marginDelta: marginDelta}));
 
         // TODO: add asserts
 
@@ -385,7 +385,6 @@ contract PerpManagerTest is DeployPoolManager {
         vm.startPrank(ERC721(perpManager).ownerOf(posId));
 
         perpManager.closePosition(
-            perpId,
             IPerpManager.ClosePositionParams({posId: posId, minAmt0Out: 0, minAmt1Out: 0, maxAmt1In: type(uint128).max})
         );
 
