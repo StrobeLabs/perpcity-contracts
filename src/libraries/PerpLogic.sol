@@ -253,7 +253,9 @@ library PerpLogic {
         // if quoting, we revert with final deltas. This should be caught by a try-catch and the reason can be parsed
         if (revertChanges) revert Quoter.OpenQuote(pos.entryPerpDelta, pos.entryUsdDelta);
 
-        emit Mgr.PositionOpened(perpId, sqrtPriceX96, perpState.longOI, perpState.shortOI, posId, isMaker, pos.entryPerpDelta);
+        emit Mgr.PositionOpened(
+            perpId, sqrtPriceX96, perpState.longOI, perpState.shortOI, posId, isMaker, pos.entryPerpDelta
+        );
     }
 
     /// @notice Adjusts the notional size of an open taker position
@@ -343,7 +345,9 @@ library PerpLogic {
         pos.entryCumlBadDebtX96 = perpState.cumlBadDebtX96;
         pos.entryCumlUtilizationX96 = perpState.utilization.cumlUtilizationX96;
 
-        emit Mgr.NotionalAdjusted(pos.perpId, sqrtPriceX96, perpState.longOI, perpState.shortOI, params.posId, pos.entryPerpDelta);
+        emit Mgr.NotionalAdjusted(
+            pos.perpId, sqrtPriceX96, perpState.longOI, perpState.shortOI, params.posId, pos.entryPerpDelta
+        );
     }
 
     /// @notice Adds or subtracts margin from an open position
@@ -588,7 +592,9 @@ library PerpLogic {
         // if quote, revert with closed pos details
         if (revertChanges) revert Quoter.CloseQuote(netUsdDelta, funding, uint256(netMargin), isLiquidation);
 
-        emit Mgr.PositionClosed(perpId, sqrtPriceX96, perpState.longOI, perpState.shortOI, params.posId, isMaker, isLiquidation);
+        emit Mgr.PositionClosed(
+            perpId, sqrtPriceX96, perpState.longOI, perpState.shortOI, params.posId, isLiquidation, isPartialClose
+        );
     }
 
     /// @notice Calculates the sqrt price limit for a swap using maximum allowed deviation from mark twap

@@ -3,9 +3,7 @@ pragma solidity 0.8.30;
 
 import {IPerpManager} from "../interfaces/IPerpManager.sol";
 import {IFees} from "../interfaces/modules/IFees.sol";
-
 import {ACCOUNTING_TOKEN_SUPPLY, POOL_MANAGER, SCALE_1E6, UINT_Q96} from "../libraries/Constants.sol";
-
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
@@ -77,6 +75,7 @@ contract Fees is IFees {
         uint256 shortUtilization = perpBalance > 0 ? shortOI.fullMulDiv(SCALE_1E6, perpBalance) : 0;
 
         uint256 utilization = FixedPointMathLib.max(longUtilization, shortUtilization);
+        if (utilization > SCALE_1E6) utilization = SCALE_1E6;
 
         // If utilization is less than target, use smaller slope; otherwise, use steeper slope
         if (utilization < TARGET_UTILIZATION) return utilization.mulDiv(SLOPE_BEFORE_TARGET, SCALE_1E6).toUint24();

@@ -109,9 +109,17 @@ interface IPerpManager {
 
     event PerpCreated(PoolId perpId, address beacon, uint256 sqrtPriceX96, uint256 indexPriceX96);
     event PositionOpened(
-        PoolId perpId, uint256 sqrtPriceX96, uint256 longOI, uint256 shortOI, uint256 posId, bool isMaker, int256 entryPerpDelta
+        PoolId perpId,
+        uint256 sqrtPriceX96,
+        uint256 longOI,
+        uint256 shortOI,
+        uint256 posId,
+        bool isMaker,
+        int256 entryPerpDelta
     );
-    event NotionalAdjusted(PoolId perpId, uint256 sqrtPriceX96, uint256 longOI, uint256 shortOI, uint256 posId, int256 newPerpDelta);
+    event NotionalAdjusted(
+        PoolId perpId, uint256 sqrtPriceX96, uint256 longOI, uint256 shortOI, uint256 posId, int256 newPerpDelta
+    );
     event MarginAdjusted(PoolId perpId, uint256 posId, uint256 newMargin);
     event PositionClosed(
         PoolId perpId,
@@ -119,8 +127,8 @@ interface IPerpManager {
         uint256 longOI,
         uint256 shortOI,
         uint256 posId,
-        bool isMaker,
-        bool wasLiquidated
+        bool wasLiquidated,
+        bool wasPartialClose
     );
     event FeesModuleRegistered(IFees feesModule);
     event MarginRatiosModuleRegistered(IMarginRatios marginRatiosModule);
