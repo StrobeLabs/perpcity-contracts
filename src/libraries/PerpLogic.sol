@@ -246,14 +246,14 @@ library PerpLogic {
         perpState.twAvg.write(uint32(block.timestamp), sqrtPriceX96);
 
         // fundingPerSec updated after price change & new twAvg observation to capture latest twAvgMark & twAvgIndex
-        int256 fundingPerSecX96 = perpState.updateFundingPerSecond(perpConfig.beacon, sqrtPriceX96);
+        perpState.updateFundingPerSecond(perpConfig.beacon, sqrtPriceX96);
         // update util fee per second to capture new utilization ratio
         perpState.utilization.updateUtilFeePerSec(perpConfig.fees.utilizationFee(perpConfig.key));
 
         // if quoting, we revert with final deltas. This should be caught by a try-catch and the reason can be parsed
         if (revertChanges) revert Quoter.OpenQuote(pos.entryPerpDelta, pos.entryUsdDelta);
 
-        emit Mgr.PositionOpened(perpId, posId, pos, sqrtPriceX96, fundingPerSecX96);
+        emit Mgr.PositionOpened(perpId, sqrtPriceX96, perpState.longOI, perpState.shortOI, posId, isMaker, pos.entryPerpDelta);
     }
 
     /// @notice Adjusts the notional size of an open taker position
@@ -343,7 +343,7 @@ library PerpLogic {
         pos.entryCumlBadDebtX96 = perpState.cumlBadDebtX96;
         pos.entryCumlUtilizationX96 = perpState.utilization.cumlUtilizationX96;
 
-        emit Mgr.NotionalAdjusted(perpConfig.key.toId(), params.posId, pos.entryPerpDelta, pos.entryUsdDelta);
+        emit Mgr.NotionalAdjusted(pos.perpId, sqrtPriceX96, perpState.longOI, perpState.shortOI, params.posId, pos.entryPerpDelta);
     }
 
     /// @notice Adds or subtracts margin from an open position
@@ -389,7 +389,7 @@ library PerpLogic {
         if (params.marginDelta > 0) USDC.safeTransferFrom(msg.sender, perpConfig.vault, params.marginDelta.abs());
         else USDC.safeTransferFrom(perpConfig.vault, holder, params.marginDelta.abs());
 
-        emit Mgr.MarginAdjusted(perpConfig.key.toId(), params.posId, pos.margin);
+        emit Mgr.MarginAdjusted(pos.perpId, params.posId, pos.margin);
     }
 
     /// @notice Closes an open maker or taker position
@@ -552,7 +552,7 @@ library PerpLogic {
 
         // time passed and mark may have changed, so write a twAvg observation and update funding rate
         perpState.twAvg.write(uint32(block.timestamp), sqrtPriceX96);
-        int256 fundingPerSecX96 = perpState.updateFundingPerSecond(perpConfig.beacon, sqrtPriceX96);
+        perpState.updateFundingPerSecond(perpConfig.beacon, sqrtPriceX96);
         // update util fee per second to capture new utilization ratio
         perpState.utilization.updateUtilFeePerSec(perpConfig.fees.utilizationFee(perpConfig.key));
 
@@ -588,7 +588,7 @@ library PerpLogic {
         // if quote, revert with closed pos details
         if (revertChanges) revert Quoter.CloseQuote(netUsdDelta, funding, uint256(netMargin), isLiquidation);
 
-        emit Mgr.PositionClosed(perpId, params.posId, pos, netUsdDelta, isLiquidation, sqrtPriceX96, fundingPerSecX96);
+        emit Mgr.PositionClosed(perpId, sqrtPriceX96, perpState.longOI, perpState.shortOI, params.posId, isMaker, isLiquidation);
     }
 
     /// @notice Calculates the sqrt price limit for a swap using maximum allowed deviation from mark twap

@@ -88,9 +88,9 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     /// @return posId The ID of the new maker position
     function openMakerPos(PoolId perpId, OpenMakerPositionParams calldata params) external returns (uint256 posId) {
         posId = nextPosId++;
-        _mint(params.holder, posId);
         positions[posId] =
             PerpLogic.openPos(cfgs[perpId], states[perpId], protocolFee, posId, abi.encode(params), true, false);
+        _mint(params.holder, posId);
     }
 
     /// @notice Opens a taker position
@@ -99,9 +99,9 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     /// @return posId The ID of the new taker position
     function openTakerPos(PoolId perpId, OpenTakerPositionParams calldata params) external returns (uint256 posId) {
         posId = nextPosId++;
-        _mint(params.holder, posId);
         positions[posId] =
             PerpLogic.openPos(cfgs[perpId], states[perpId], protocolFee, posId, abi.encode(params), false, false);
+        _mint(params.holder, posId);
     }
 
     /// @notice Adjusts the notional size of an open taker position
