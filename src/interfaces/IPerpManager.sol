@@ -107,20 +107,28 @@ interface IPerpManager {
 
     /* EVENTS */
 
-    event PerpCreated(PoolId perpId, address beacon, uint256 startingSqrtPriceX96, uint256 indexPriceX96);
+    event PerpCreated(PoolId perpId, address beacon, uint256 sqrtPriceX96, uint256 indexPriceX96);
     event PositionOpened(
-        PoolId perpId, uint256 posId, Position position, uint256 sqrtPriceX96, int256 fundingPerSecX96
+        PoolId perpId,
+        uint256 sqrtPriceX96,
+        uint256 longOI,
+        uint256 shortOI,
+        uint256 posId,
+        bool isMaker,
+        int256 entryPerpDelta
     );
-    event NotionalAdjusted(PoolId perpId, uint256 posId, int256 newPerpDelta, int256 newUsdDelta);
+    event NotionalAdjusted(
+        PoolId perpId, uint256 sqrtPriceX96, uint256 longOI, uint256 shortOI, uint256 posId, int256 newPerpDelta
+    );
     event MarginAdjusted(PoolId perpId, uint256 posId, uint256 newMargin);
     event PositionClosed(
         PoolId perpId,
-        uint256 posId,
-        Position position,
-        int256 netUsdDelta,
-        bool wasLiquidated,
         uint256 sqrtPriceX96,
-        int256 fundingPerSecX96
+        uint256 longOI,
+        uint256 shortOI,
+        uint256 posId,
+        bool wasLiquidated,
+        bool wasPartialClose
     );
     event FeesModuleRegistered(IFees feesModule);
     event MarginRatiosModuleRegistered(IMarginRatios marginRatiosModule);
@@ -129,7 +137,6 @@ interface IPerpManager {
 
     /* ERRORS */
 
-    error InvalidClose(address caller, address holder, bool isLiquidated);
     error InvalidLiquidity(uint128 liquidity);
     error InvalidMargin();
     error InvalidCaller();

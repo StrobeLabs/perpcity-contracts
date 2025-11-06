@@ -88,11 +88,7 @@ library Funding {
     /// @param perpState The perp state to access twAvg and funding states from
     /// @param beacon The perp's beacon address
     /// @param sqrtPriceX96 The current sqrt price
-    /// @return premiumPerSecondX96 The new funding per second value
-    function updateFundingPerSecond(Mgr.PerpState storage perpState, address beacon, uint160 sqrtPriceX96)
-        internal
-        returns (int256 premiumPerSecondX96)
-    {
+    function updateFundingPerSecond(Mgr.PerpState storage perpState, address beacon, uint160 sqrtPriceX96) internal {
         // get time weighted average of sqrt mark price & square it to get mark TWAP
         uint256 twAvgSqrtMarkX96 = perpState.twAvg.timeWeightedAvg(TWAVG_WINDOW, uint32(block.timestamp), sqrtPriceX96);
         uint256 twAvgMarkX96 = twAvgSqrtMarkX96.fullMulDiv(twAvgSqrtMarkX96, UINT_Q96);
@@ -106,8 +102,7 @@ library Funding {
         int256 fundingPerIntervalX96 = twAvgMarkX96.toInt256() - twAvgIndexX96.toInt256();
 
         // funding per second is (funding per interval / seconds in an interval)
-        premiumPerSecondX96 = fundingPerIntervalX96 / INTERVAL.toInt256();
-        perpState.funding.fundingPerSecondX96 = premiumPerSecondX96;
+        perpState.funding.fundingPerSecondX96 = fundingPerIntervalX96 / INTERVAL.toInt256();
     }
 
     /// @notice Initializes a specified tick in State.ticks
