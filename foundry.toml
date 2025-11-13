@@ -4,7 +4,7 @@
   evm_version = "cancun"
   via_ir = true
   optimizer = true
-  optimizer_runs = 10_000
+  optimizer_runs = 200
   block_gas_limit = 10_000_000_000
 
 remappings = [
@@ -27,7 +27,7 @@ ignored_error_codes = [
   localhost = "http://localhost:8545"
 
 [profile.default.fuzz]
-  runs = 1024
+  runs = 32768
   show_logs = true
 
 [profile.default.invariant]
@@ -39,7 +39,7 @@ ignored_error_codes = [
   verbosity = 4
 
 [profile.ci.fuzz]
-  runs = 4096
+  runs = 1048576
   show_logs = true
 
 [profile.ci.invariant]

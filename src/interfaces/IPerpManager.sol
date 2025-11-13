@@ -72,7 +72,7 @@ interface IPerpManager {
     struct OpenMakerPositionParams {
         address holder;
         uint256 margin;
-        uint128 liquidity;
+        uint120 liquidity;
         int24 tickLower;
         int24 tickUpper;
         uint128 maxAmt0In; // Maximum amount of token0 to send in
@@ -150,8 +150,23 @@ interface IPerpManager {
     error ModuleAlreadyRegistered();
     error FeeTooLarge();
     error MakerNotAllowed();
+    error BeaconNotRegistered();
+    error PerpDoesNotExist();
 
     /* FUNCTIONS */
+
+    function registerFeesModule(IFees feesModule) external;
+    function registerMarginRatiosModule(IMarginRatios marginRatiosModule) external;
+    function registerLockupPeriodModule(ILockupPeriod lockupPeriodModule) external;
+    function registerSqrtPriceImpactLimitModule(ISqrtPriceImpactLimit sqrtPriceImpactLimitModule) external;
+
+    function isFeesRegistered(IFees feesModule) external view returns (bool);
+    function isMarginRatiosRegistered(IMarginRatios marginRatiosModule) external view returns (bool);
+    function isLockupPeriodRegistered(ILockupPeriod lockupPeriodModule) external view returns (bool);
+    function isSqrtPriceImpactLimitRegistered(ISqrtPriceImpactLimit sqrtPriceImpactLimitModule)
+        external
+        view
+        returns (bool);
 
     function takerOpenInterest(PoolId perpId) external view returns (uint128 longOI, uint128 shortOI);
 }

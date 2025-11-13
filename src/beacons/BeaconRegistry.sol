@@ -2,27 +2,16 @@
 pragma solidity 0.8.30;
 
 import {IBeacon} from "../interfaces/beacons/IBeacon.sol";
+import {IBeaconRegistry} from "../interfaces/beacons/IBeaconRegistry.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 
 /// @title BeaconRegistry
 /// @notice A registry for beacons
-contract BeaconRegistry is Ownable {
+contract BeaconRegistry is IBeaconRegistry, Ownable {
     /* STORAGE */
 
     /// @notice A mapping of beacon addresses to their registration status
-    mapping(address beacon => bool registered) public beacons;
-
-    /* EVENTS */
-
-    /// @notice Event emitted when a beacon is registered
-    /// @param beacon The address of the registered beacon
-    /// @param data The data of the beacon at the time of registration
-    event BeaconRegistered(address beacon, uint256 data);
-
-    /// @notice Event emitted when a beacon is unregistered
-    /// @param beacon The address of the unregistered beacon
-    /// @param data The data of the beacon at the time of unregistration
-    event BeaconUnregistered(address beacon, uint256 data);
+    mapping(IBeacon beacon => bool registered) public beacons;
 
     /* CONSTRUCTOR */
 
@@ -34,19 +23,22 @@ contract BeaconRegistry is Ownable {
 
     /* FUNCTIONS */
 
-    /// @notice Register a beacon
+    /// @inheritdoc IBeaconRegistry
     /// @dev Only the owner can register beacons. They should ensure the beacon is valid before registering it.
-    /// @param beacon The address of the beacon to register
-    function registerBeacon(address beacon) external onlyOwner {
+    function registerBeacon(IBeacon beacon) external onlyOwner {
         beacons[beacon] = true;
         emit BeaconRegistered(beacon, IBeacon(beacon).data());
     }
 
-    /// @notice Unregister a beacon
+    /// @inheritdoc IBeaconRegistry
     /// @dev Only the owner can unregister beacons
-    /// @param beacon The address of the beacon to unregister
-    function unregisterBeacon(address beacon) external onlyOwner {
+    function unregisterBeacon(IBeacon beacon) external onlyOwner {
         beacons[beacon] = false;
         emit BeaconUnregistered(beacon, IBeacon(beacon).data());
+    }
+
+    /// @inheritdoc IBeaconRegistry
+    function isBeaconRegistered(IBeacon beacon) external view returns (bool isRegistered) {
+        return beacons[beacon];
     }
 }

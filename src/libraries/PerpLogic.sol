@@ -19,6 +19,7 @@ import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {console2} from "forge-std/console2.sol";
 
 /// @title PerpLogic
 /// @notice Library for the logic of the perp manager
@@ -159,6 +160,10 @@ library PerpLogic {
             uint256 priceX96 = sqrtPriceX96.fullMulDiv(sqrtPriceX96, UINT_Q96);
             notional = pos.entryPerpDelta.abs().fullMulDiv(priceX96, UINT_Q96) + pos.entryUsdDelta.abs();
 
+            // console2.log("msg.sender:", msg.sender);
+            // console2.log("perpConfig.vault:", perpConfig.vault);
+            // console2.log("pos.margin:", pos.margin);
+            // console2.log("USDC.balanceOf(msg.sender):", USDC.balanceOf(msg.sender));
             if (!revertChanges) USDC.safeTransferFrom(msg.sender, perpConfig.vault, pos.margin);
         } else {
             Mgr.OpenTakerPositionParams memory params = abi.decode(encodedParams, (Mgr.OpenTakerPositionParams));
@@ -232,15 +237,20 @@ library PerpLogic {
             if (!revertChanges) USDC.safeTransferFrom(perpConfig.vault, address(this), protocolFeeAmt);
         }
 
+        // disallow low margin amts that may cause potential rounding issues, else store pos in perp positions mapping
+        if (pos.margin < MIN_OPENING_MARGIN) revert Mgr.InvalidMargin();
+
         // margin ratio = margin / notional value
         uint256 mr = pos.margin.fullMulDiv(SCALE_1E6, notional);
         pos.marginRatios = perpConfig.marginRatios.marginRatios(perpConfig, isMaker);
 
         // ensure margin ratio is within bounds
+        // console2.log("pos.margin %6e:", pos.margin);
+        // console2.log("notional %6e:", notional);
+        // console2.log("mr %6e:", mr);
+        // console2.log("pos.marginRatios.min %6e:", pos.marginRatios.min);
+        // console2.log("pos.marginRatios.max %6e:", pos.marginRatios.max);
         if (mr < pos.marginRatios.min || mr > pos.marginRatios.max) revert Mgr.InvalidMarginRatio(mr);
-
-        // disallow low margin amts that may cause potential rounding issues, else store pos in perp positions mapping
-        if (pos.margin < MIN_OPENING_MARGIN) revert Mgr.InvalidMargin();
 
         // write a twAvg observation (time has passed since last update & sqrtPriceX96 has changed if taker pos opened)
         perpState.twAvg.write(uint32(block.timestamp), sqrtPriceX96);
