@@ -3,37 +3,37 @@ pragma solidity 0.8.30;
 
 import {UnlockCallback} from "./UnlockCallback.sol";
 import {IPerpManager} from "./interfaces/IPerpManager.sol";
-
 import {IFees} from "./interfaces/modules/IFees.sol";
-
 import {ILockupPeriod} from "./interfaces/modules/ILockupPeriod.sol";
 import {IMarginRatios} from "./interfaces/modules/IMarginRatios.sol";
 import {ISqrtPriceImpactLimit} from "./interfaces/modules/ISqrtPriceImpactLimit.sol";
+import {POOL_MANAGER, USDC} from "./libraries/Constants.sol";
 import {PerpLogic} from "./libraries/PerpLogic.sol";
 import {Quoter} from "./libraries/Quoter.sol";
 import {TimeWeightedAvg} from "./libraries/TimeWeightedAvg.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
+import {ERC721} from "@solady/src/tokens/ERC721.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 
 /// @title PerpManager
-/// @notice Manages state for all perps
-contract PerpManager is IPerpManager, UnlockCallback, Ownable {
-    /* IMMUTABLES */
+/// @notice Manages state for all perp
+contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
+    /* CONSTANTS */
 
-    /// @notice The address of the USDC token
-    address public immutable USDC;
+    /// @notice The maximum possible protocol fee, scaled by 1e6
+    uint24 public constant MAX_PROTOCOL_FEE = 0.05e6;
+
+    /// @notice The name of ERC721 collection representing positions
+    string public constant ERC721_NAME = "Perp City Positions";
+    /// @notice The symbol of ERC721 collection representing positions
+    string public constant ERC721_SYMBOL = "PERPCITY";
+    /// @notice The token URI of all positions
+    string public constant ERC721_URI = "";
 
     /* STORAGE */
-
-    /// @notice The configuration specified for every perp created
-    /// @dev values are not modified after creations
-    mapping(PoolId => IPerpManager.PerpConfig) public configs;
-    /// @notice The state of every perp created
-    /// @dev values are modified on every action
-    mapping(PoolId => IPerpManager.PerpState) private states;
 
     /// @notice A mapping containing registered fee module addresses
     mapping(IFees => bool) public isFeesRegistered;
@@ -44,16 +44,28 @@ contract PerpManager is IPerpManager, UnlockCallback, Ownable {
     /// @notice A mapping containing registered sqrt price impact limit module addresses
     mapping(ISqrtPriceImpactLimit => bool) public isSqrtPriceImpactLimitRegistered;
 
+    /// @notice The configuration specified for every perp created
+    /// @dev values are not modified after creations
+    mapping(PoolId => PerpConfig) public cfgs;
+    /// @notice The state of every perp created
+    /// @dev values are modified on every action
+    mapping(PoolId => PerpState) private states;
+
+    /// @notice The positions across all perps created
+    mapping(uint256 => Position) public positions;
+    /// @notice The next position ID to use
+    uint256 public nextPosId;
+
+    /// @notice The protocol fee, scaled by 1e6
+    uint24 public protocolFee;
+
     /* CONSTRUCTOR */
 
     /// @notice Instantiates the PerpManager
-    /// @dev This inherits UnlockCallback so it can accept callbacks from Uniswap PoolManager
-    /// @param poolManager The address of the pool manager
-    /// @param usdc The address of the USDC token
     /// @param owner The address of the owner who can register modules
-    constructor(IPoolManager poolManager, address usdc, address owner) UnlockCallback(poolManager) {
-        USDC = usdc;
+    constructor(address owner) {
         _initializeOwner(owner);
+        nextPosId = 1;
     }
 
     /* PERP FUNCTIONS */
@@ -67,42 +79,59 @@ contract PerpManager is IPerpManager, UnlockCallback, Ownable {
         if (!isLockupPeriodRegistered[params.lockupPeriod]) revert LockupPeriodNotRegistered();
         if (!isSqrtPriceImpactLimitRegistered[params.sqrtPriceImpactLimit]) revert SqrtPriceImpactLimitNotRegistered();
 
-        perpId = PerpLogic.createPerp(configs, states, POOL_MANAGER, USDC, params);
+        perpId = PerpLogic.createPerp(cfgs, states, params);
     }
 
     /// @notice Opens a maker position
     /// @param perpId The ID of the perp to open the position in
     /// @param params The parameters for opening the position
     /// @return posId The ID of the new maker position
-    function openMakerPos(PoolId perpId, OpenMakerPositionParams calldata params) external returns (uint128 posId) {
-        // TODO: fix break when POOL_MANAGER & USDC moved into constants
-        (posId,) =
-            PerpLogic.openPos(configs[perpId], states[perpId], POOL_MANAGER, USDC, abi.encode(params), true, false);
+    function openMakerPos(PoolId perpId, OpenMakerPositionParams calldata params) external returns (uint256 posId) {
+        posId = nextPosId++;
+        _mint(params.holder, posId);
+        positions[posId] =
+            PerpLogic.openPos(cfgs[perpId], states[perpId], protocolFee, posId, abi.encode(params), true, false);
     }
 
     /// @notice Opens a taker position
     /// @param perpId The ID of the perp to open the position in
     /// @param params The parameters for opening the position
     /// @return posId The ID of the new taker position
-    function openTakerPos(PoolId perpId, OpenTakerPositionParams calldata params) external returns (uint128 posId) {
-        // TODO: fix break when POOL_MANAGER & USDC moved into constants
-        (posId,) =
-            PerpLogic.openPos(configs[perpId], states[perpId], POOL_MANAGER, USDC, abi.encode(params), false, false);
+    function openTakerPos(PoolId perpId, OpenTakerPositionParams calldata params) external returns (uint256 posId) {
+        posId = nextPosId++;
+        _mint(params.holder, posId);
+        positions[posId] =
+            PerpLogic.openPos(cfgs[perpId], states[perpId], protocolFee, posId, abi.encode(params), false, false);
     }
 
-    /// @notice Adds margin to an open position
-    /// @param perpId The ID of the perp to add margin to
-    /// @param params The parameters for adding margin
-    function addMargin(PoolId perpId, AddMarginParams calldata params) external {
-        PerpLogic.addMargin(configs[perpId], states[perpId], POOL_MANAGER, USDC, params);
+    /// @notice Adjusts the notional size of an open taker position
+    /// @param params The parameters for adjusting the notional size
+    function adjustNotional(AdjustNotionalParams calldata params) external {
+        if (!_isApprovedOrOwner(msg.sender, params.posId)) revert InvalidCaller();
+        PoolId perpId = positions[params.posId].perpId;
+        PerpLogic.adjustNotional(cfgs[perpId], states[perpId], positions[params.posId], params);
+    }
+
+    /// @notice Adds or subtracts margin from an open position
+    /// @param params The parameters for adjusting the margin
+    function adjustMargin(AdjustMarginParams calldata params) external {
+        if (!_isApprovedOrOwner(msg.sender, params.posId)) revert InvalidCaller();
+        PoolId perpId = positions[params.posId].perpId;
+        PerpLogic.adjustMargin(cfgs[perpId], states[perpId], positions[params.posId], ownerOf(params.posId), params);
     }
 
     /// @notice Closes an open position
-    /// @param perpId The ID of the perp to close the position in
     /// @param params The parameters for closing the position
-    /// @return posId The ID of the taker position created if the position closed was a maker. Otherwise, 0
-    function closePosition(PoolId perpId, ClosePositionParams calldata params) external returns (uint128 posId) {
-        return PerpLogic.closePosition(configs[perpId], states[perpId], POOL_MANAGER, USDC, params, false);
+    function closePosition(ClosePositionParams calldata params) external {
+        address holder = ownerOf(params.posId);
+        PoolId perpId = positions[params.posId].perpId;
+        (bool liquidated, bool partialClose) =
+            PerpLogic.closePosition(cfgs[perpId], states[perpId], positions[params.posId], holder, params, false);
+        if (!_isApprovedOrOwner(msg.sender, params.posId) && !liquidated) revert InvalidCaller();
+        if (!partialClose) {
+            _burn(params.posId);
+            delete positions[params.posId];
+        }
     }
 
     /// @notice Increases the cardinality cap for a perp
@@ -146,6 +175,39 @@ contract PerpManager is IPerpManager, UnlockCallback, Ownable {
         emit SqrtPriceImpactLimitModuleRegistered(sqrtPriceImpactLimitModule);
     }
 
+    /* PROTOCOL FEE FUNCTIONS */
+
+    /// @notice Sets the protocol fee
+    /// @param newProtocolFee The new protocol fee, scaled by 1e6
+    function setProtocolFee(uint24 newProtocolFee) external onlyOwner {
+        if (newProtocolFee > MAX_PROTOCOL_FEE) revert FeeTooLarge();
+        protocolFee = newProtocolFee;
+    }
+
+    /// @notice Collects the accumulated protocol fees
+    /// @param recipient The address to receive the protocol fees
+    function collectProtocolFees(address recipient) external onlyOwner {
+        uint256 claimableProtocolFees = SafeTransferLib.balanceOf(USDC, address(this));
+        SafeTransferLib.safeTransfer(USDC, recipient, claimableProtocolFees);
+    }
+
+    /* ERC721 POSITION METADATA OVERRIDES */
+
+    /// @notice Returns the name of the position
+    function name() public pure override returns (string memory) {
+        return ERC721_NAME;
+    }
+
+    /// @notice Returns the symbol of the position
+    function symbol() public pure override returns (string memory) {
+        return ERC721_SYMBOL;
+    }
+
+    /// @notice Returns the token URI of the position
+    function tokenURI(uint256 posId) public pure override returns (string memory) {
+        return ERC721_URI;
+    }
+
     /* VIEW FUNCTIONS */
 
     /// @notice Returns the time-weighted average sqrt price of a perp, scaled by 2^96
@@ -159,12 +221,12 @@ contract PerpManager is IPerpManager, UnlockCallback, Ownable {
         );
     }
 
-    /// @notice Returns the position details for a given position ID
-    /// @param perpId The ID of the perp to get the position for
-    /// @param posId The ID of the position to get
-    /// @return pos The position's details
-    function position(PoolId perpId, uint128 posId) external view returns (IPerpManager.Position memory pos) {
-        return states[perpId].positions[posId];
+    /// @notice Returns the long and short open interest for takers in a perp
+    /// @param perpId The ID of the perp to get open interest for
+    /// @return longOI The long open interest
+    /// @return shortOI The short open interest
+    function takerOpenInterest(PoolId perpId) external view returns (uint128 longOI, uint128 shortOI) {
+        return (states[perpId].longOI, states[perpId].shortOI);
     }
 
     /// @notice Quotes the opening of a maker position without changing state
@@ -177,7 +239,7 @@ contract PerpManager is IPerpManager, UnlockCallback, Ownable {
         external
         returns (bool success, int256 perpDelta, int256 usdDelta)
     {
-        try PerpLogic.openPos(configs[perpId], states[perpId], POOL_MANAGER, USDC, abi.encode(params), true, true) {}
+        try PerpLogic.openPos(cfgs[perpId], states[perpId], protocolFee, nextPosId, abi.encode(params), true, true) {}
         catch (bytes memory reason) {
             (success, perpDelta, usdDelta) = Quoter.parseOpen(reason);
         }
@@ -193,7 +255,7 @@ contract PerpManager is IPerpManager, UnlockCallback, Ownable {
         external
         returns (bool success, int256 perpDelta, int256 usdDelta)
     {
-        try PerpLogic.openPos(configs[perpId], states[perpId], POOL_MANAGER, USDC, abi.encode(params), false, true) {}
+        try PerpLogic.openPos(cfgs[perpId], states[perpId], protocolFee, nextPosId, abi.encode(params), false, true) {}
         catch (bytes memory reason) {
             (success, perpDelta, usdDelta) = Quoter.parseOpen(reason);
         }
@@ -201,21 +263,20 @@ contract PerpManager is IPerpManager, UnlockCallback, Ownable {
 
     // TODO: if closing maker, we only quote for maker close but want to quote for resulting taker close as well
     /// @notice Quotes the closing of a position without changing state
-    /// @param perpId The ID of the perp to simulate closing the position in
     /// @param posId The ID of the position to close
     /// @return success Whether the transaction would have been successful
     /// @return pnl The pnl of the position at close
     /// @return funding The funding payment of the position at close
     /// @return netMargin The margin of the position after pnl, funding, and fees
     /// @return wasLiquidated Whether the position was liquidated by the close call
-    function quoteClosePosition(PoolId perpId, uint128 posId)
+    function quoteClosePosition(uint256 posId)
         external
         returns (bool success, int256 pnl, int256 funding, uint256 netMargin, bool wasLiquidated)
     {
         // params are minimized / maximized where possible to ensure no reverts
         ClosePositionParams memory params = ClosePositionParams(posId, 0, 0, type(uint128).max);
-
-        try PerpLogic.closePosition(configs[perpId], states[perpId], POOL_MANAGER, USDC, params, true) {}
+        PoolId perpId = positions[posId].perpId;
+        try PerpLogic.closePosition(cfgs[perpId], states[perpId], positions[posId], ownerOf(posId), params, true) {}
         catch (bytes memory reason) {
             (success, pnl, funding, netMargin, wasLiquidated) = Quoter.parseClose(reason);
         }

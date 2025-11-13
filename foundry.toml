@@ -27,7 +27,7 @@ ignored_error_codes = [
   localhost = "http://localhost:8545"
 
 [profile.default.fuzz]
-  runs = 256
+  runs = 1024
   show_logs = true
 
 [profile.default.invariant]
@@ -39,7 +39,7 @@ ignored_error_codes = [
   verbosity = 4
 
 [profile.ci.fuzz]
-  runs = 1024
+  runs = 4096
   show_logs = true
 
 [profile.ci.invariant]

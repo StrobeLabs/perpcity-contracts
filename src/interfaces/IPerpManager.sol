@@ -3,9 +3,8 @@ pragma solidity 0.8.30;
 
 import {Funding} from "../libraries/Funding.sol";
 import {TimeWeightedAvg} from "../libraries/TimeWeightedAvg.sol";
-
+import {UtilizationFee} from "../libraries/UtilizationFee.sol";
 import {IFees} from "./modules/IFees.sol";
-
 import {ILockupPeriod} from "./modules/ILockupPeriod.sol";
 import {IMarginRatios} from "./modules/IMarginRatios.sol";
 import {ISqrtPriceImpactLimit} from "./modules/ISqrtPriceImpactLimit.sol";
@@ -32,21 +31,22 @@ interface IPerpManager {
     struct PerpState {
         TimeWeightedAvg.State twAvg;
         Funding.State funding;
-        mapping(uint128 => Position) positions;
-        uint128 nextPosId;
-        uint128 cumlBadDebtX96;
+        UtilizationFee.State utilization;
+        uint256 cumlBadDebtX96;
         uint128 insurance;
-        uint128 takerOI;
+        uint128 longOI;
+        uint128 shortOI;
     }
 
     struct Position {
-        address holder;
+        PoolId perpId;
         uint256 margin;
         int256 entryPerpDelta;
         int256 entryUsdDelta;
         int256 entryCumlFundingX96;
-        uint128 entryCumlBadDebtX96;
-        uint24 liquidationMarginRatio;
+        uint256 entryCumlBadDebtX96;
+        uint256 entryCumlUtilizationX96;
+        IMarginRatios.MarginRatios marginRatios;
         MakerDetails makerDetails;
     }
 
@@ -70,6 +70,7 @@ interface IPerpManager {
     }
 
     struct OpenMakerPositionParams {
+        address holder;
         uint256 margin;
         uint128 liquidity;
         int24 tickLower;
@@ -79,19 +80,26 @@ interface IPerpManager {
     }
 
     struct OpenTakerPositionParams {
+        address holder;
         bool isLong;
         uint256 margin;
         uint256 levX96;
         uint128 unspecifiedAmountLimit; // min perps out if long; max perps in if short
     }
 
-    struct AddMarginParams {
-        uint128 posId;
-        uint256 amtToAdd;
+    struct AdjustNotionalParams {
+        uint256 posId;
+        int256 perpDelta;
+        uint128 usdLimit;
+    }
+
+    struct AdjustMarginParams {
+        uint256 posId;
+        int256 marginDelta;
     }
 
     struct ClosePositionParams {
-        uint128 posId;
+        uint256 posId;
         uint128 minAmt0Out; // Used for closing maker positions, otherwise ignored
         uint128 minAmt1Out; // Minimum usd to sell for if long, otherwise ignored
         uint128 maxAmt1In; // Maximum usd to buy for if short, otherwise ignored
@@ -99,19 +107,28 @@ interface IPerpManager {
 
     /* EVENTS */
 
-    event PerpCreated(PoolId perpId, address beacon, uint256 startingSqrtPriceX96, uint256 indexPriceX96);
+    event PerpCreated(PoolId perpId, address beacon, uint256 sqrtPriceX96, uint256 indexPriceX96);
     event PositionOpened(
-        PoolId perpId, uint256 posId, Position position, uint256 sqrtPriceX96, int256 fundingPerSecX96
+        PoolId perpId,
+        uint256 sqrtPriceX96,
+        uint256 longOI,
+        uint256 shortOI,
+        uint256 posId,
+        bool isMaker,
+        int256 entryPerpDelta
     );
-    event MarginAdded(PoolId perpId, uint256 posId, uint256 newMargin);
+    event NotionalAdjusted(
+        PoolId perpId, uint256 sqrtPriceX96, uint256 longOI, uint256 shortOI, uint256 posId, int256 newPerpDelta
+    );
+    event MarginAdjusted(PoolId perpId, uint256 posId, uint256 newMargin);
     event PositionClosed(
         PoolId perpId,
-        uint256 posId,
-        Position position,
-        int256 netUsdDelta,
-        bool wasLiquidated,
         uint256 sqrtPriceX96,
-        int256 fundingPerSecX96
+        uint256 longOI,
+        uint256 shortOI,
+        uint256 posId,
+        bool wasLiquidated,
+        bool wasPartialClose
     );
     event FeesModuleRegistered(IFees feesModule);
     event MarginRatiosModuleRegistered(IMarginRatios marginRatiosModule);
@@ -120,16 +137,21 @@ interface IPerpManager {
 
     /* ERRORS */
 
-    error InvalidClose(address caller, address holder, bool isLiquidated);
     error InvalidLiquidity(uint128 liquidity);
-    error InvalidMargin(uint256 margin);
-    error InvalidCaller(address caller, address expectedCaller);
+    error InvalidMargin();
+    error InvalidCaller();
     error PositionLocked();
-    error ZeroDeltaPosition();
-    error InvalidMarginRatio(uint256 marginRatio, uint256 minMarginRatio, uint256 maxMarginRatio);
+    error ZeroDelta();
+    error InvalidMarginRatio(uint256 marginRatio);
     error FeesNotRegistered();
     error MarginRatiosNotRegistered();
     error LockupPeriodNotRegistered();
     error SqrtPriceImpactLimitNotRegistered();
     error ModuleAlreadyRegistered();
+    error FeeTooLarge();
+    error MakerNotAllowed();
+
+    /* FUNCTIONS */
+
+    function takerOpenInterest(PoolId perpId) external view returns (uint128 longOI, uint128 shortOI);
 }
