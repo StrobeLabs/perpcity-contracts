@@ -22,29 +22,30 @@ import {PerpManagerHarness} from "./PerpManagerHarness.sol";
 // Mocks
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {PoolManagerMock} from "./mocks/PoolManagerMock.sol";
-import {BeaconMock} from "./mocks/BeaconMock.sol";
+import {OwnableBeacon} from "../src/beacons/ownable/OwnableBeacon.sol";
 
 /// @custom:halmos --solver-timeout-assertion 0
 contract PerpManagerHalmosTest is SymTest, Test {
     using PoolIdLibrary for PoolId;
 
+    // Constants
+    uint256 public constant NUM_CALLS = 2;
+
     // Contracts
     PoolManagerMock internal poolManagerMock;
     ERC20Mock internal usdcMock;
     PerpManagerHarness internal perpManager;
-    BeaconMock internal beaconMock;
+    OwnableBeacon internal beaconMock;
 
     // Modules
-    Fees internal fees;
-    MarginRatios internal marginRatios;
-    Lockup internal lockup;
-    SqrtPriceImpactLimit internal sqrtPriceImpactLimit;
+    Fees internal _fees;
+    MarginRatios internal _marginRatios;
+    Lockup internal _lockup;
+    SqrtPriceImpactLimit internal _sqrtPriceImpactLimit;
 
     // Test actors
     address internal creator;
-    address internal maker;
-    address internal taker;
-    address internal liquidator;
+    address internal beaconOwner;
 
     // Perps
     PoolId internal perpId1;
@@ -53,49 +54,31 @@ contract PerpManagerHalmosTest is SymTest, Test {
         // Initialize mock contracts
         poolManagerMock = new PoolManagerMock();
         usdcMock = new ERC20Mock();
-        beaconMock = new BeaconMock(address(this), 50 * UINT_Q96, 100);
         perpManager = new PerpManagerHarness(IPoolManager(address(poolManagerMock)), address(usdcMock));
 
-        // Create symbolic storage
-        // svm.enableSymbolicStorage(address(usdcMock));
-        // svm.enableSymbolicStorage(address(beaconMock));
-        // svm.enableSymbolicStorage(address(poolManagerMock));
-
         // Initialize and register modules
-        fees = new Fees();
-        marginRatios = new MarginRatios();
-        lockup = new Lockup();
-        sqrtPriceImpactLimit = new SqrtPriceImpactLimit();
+        _fees = new Fees();
+        _marginRatios = new MarginRatios();
+        _lockup = new Lockup();
+        _sqrtPriceImpactLimit = new SqrtPriceImpactLimit();
 
-        perpManager.registerFeesModule(fees);
-        perpManager.registerMarginRatiosModule(marginRatios);
-        perpManager.registerLockupPeriodModule(lockup);
-        perpManager.registerSqrtPriceImpactLimitModule(sqrtPriceImpactLimit);
+        perpManager.registerFeesModule(_fees);
+        perpManager.registerMarginRatiosModule(_marginRatios);
+        perpManager.registerLockupPeriodModule(_lockup);
+        perpManager.registerSqrtPriceImpactLimitModule(_sqrtPriceImpactLimit);
 
         // Create symbolic addresses for test actors
         creator = svm.createAddress("creator");
-        maker = svm.createAddress("maker");
-        taker = svm.createAddress("taker");
-        liquidator = svm.createAddress("liquidator");
+        beaconOwner = svm.createAddress("beacon.owner");
 
         // Assumptions for actors
         vm.assume(creator != address(0));
-        vm.assume(maker != address(0));
-        vm.assume(taker != address(0));
-        vm.assume(liquidator != address(0));
         vm.assume(creator != address(perpManager));
-        vm.assume(maker != address(perpManager));
-        vm.assume(taker != address(perpManager));
-        vm.assume(creator != maker);
-        vm.assume(creator != taker);
-        vm.assume(creator != liquidator);
-        vm.assume(maker != taker);
-        vm.assume(maker != liquidator);
-        vm.assume(taker != liquidator);
+        vm.assume(beaconOwner != address(0));
 
         // Set symbolic block number and timestamp
-        uint256 blockNumber = createAlgebraicVariable(32, "block.number");
-        uint256 blockTimestamp = createAlgebraicVariable(32, "block.timestamp");
+        uint256 blockNumber = svm.createUint(32, "block.number");
+        uint256 blockTimestamp = svm.createUint(32, "block.timestamp");
 
         // Assumptions for block values
         vm.assume(blockNumber > 0);
@@ -103,12 +86,12 @@ contract PerpManagerHalmosTest is SymTest, Test {
 
         vm.roll(blockNumber);
         vm.warp(blockTimestamp);
-
-        // Create perp
-        perpId1 = _createPerp(creator);
     }
 
-    function check_vaultBalanceIntegrity(address caller) public {
+    function check_vaultBalanceIntegrity(bytes4 selector, address caller) public {
+        // Create perp
+        perpId1 = _createPerp(creator);
+
         (, , address vault, , , , , ) = perpManager.configs(perpId1);
 
         uint128 initialInsurance = perpManager.getInsurance(perpId1);
@@ -121,13 +104,7 @@ contract PerpManagerHalmosTest is SymTest, Test {
         vm.assume(caller != address(perpManager));
         vm.assume(caller != vault);
 
-        IPerpManager.AddMarginParams memory params = IPerpManager.AddMarginParams({
-            posId: uint128(createAlgebraicVariable(128, "posId")),
-            amtToAdd: createAlgebraicVariable(256, "addMarginAmount")
-        });
-
-        vm.prank(caller);
-        perpManager.addMargin(perpId1, params);
+        _callPerpManagerNTimes(selector, caller, perpId1, NUM_CALLS);
 
         uint256 vaultBalanceAfter = usdcMock.balanceOf(vault);
         uint128 insuranceAfter = perpManager.getInsurance(perpId1);
@@ -135,14 +112,16 @@ contract PerpManagerHalmosTest is SymTest, Test {
 
         // Calculate total effective margin in open positions
         uint256 totalEffectiveMargin = 0;
-        for (uint128 i = 0; i < nextPosId; i++) {
-            IPerpManager.Position memory pos = perpManager.getPosition(perpId1, i);
-            if (pos.holder != address(0)) {
-                (bool success, uint256 netMargin) = perpManager.getNetMargin(perpId1, i);
-                if (!success) {
-                    assert(false);
+        if (nextPosId > 1) {
+            for (uint128 i = 1; i < nextPosId; i++) {
+                IPerpManager.Position memory pos = perpManager.getPosition(perpId1, i);
+                if (pos.holder != address(0)) {
+                    (bool success, uint256 netMargin) = perpManager.getNetMargin(perpId1, i);
+                    if (!success) {
+                        assert(false);
+                    }
+                    totalEffectiveMargin += netMargin;
                 }
-                totalEffectiveMargin += netMargin;
             }
         }
 
@@ -150,20 +129,49 @@ contract PerpManagerHalmosTest is SymTest, Test {
         assert(vaultBalanceAfter >= totalEffectiveMargin + insuranceAfter);
     }
 
-    /* HELPER FUNCTIONS */
-
     /// @notice Create symbolic perp
     /// @param perpCreator Address creating the perp
     function _createPerp(address perpCreator) internal returns (PoolId) {
-        IPerpManager.CreatePerpParams memory perpParams = _createSymbolicPerpParams(address(beaconMock));
+        // Create beaconMock with symbolic inputs
+        uint256 initialIndexX96 = svm.createUint256("beacon.initialIndexX96");
+        uint16 initialCardinalityCap = uint16(svm.createUint(16, "beacon.initialCardinalityCap"));
+
+        // Assumptions for beacon parameters
+        vm.assume(initialCardinalityCap > 0);
+
+        beaconMock = new OwnableBeacon(beaconOwner, initialIndexX96, initialCardinalityCap);
+
+        IPerpManager.CreatePerpParams memory perpParams = _createSymbolicPerpParams(
+            address(beaconMock),
+            _fees,
+            _marginRatios,
+            _lockup,
+            _sqrtPriceImpactLimit
+        );
         vm.prank(perpCreator);
         return perpManager.createPerp(perpParams);
     }
 
     /// @notice Create symbolic perp parameters
     /// @param beacon The beacon address to use for the perp
-    function _createSymbolicPerpParams(address beacon) internal returns (IPerpManager.CreatePerpParams memory) {
-        uint160 startingSqrtPriceX96 = uint160(createAlgebraicVariable(160, "startingSqrtPriceX96"));
+    /// @param fees The fees module
+    /// @param marginRatios The margin ratios module
+    /// @param lockup The lockup period module
+    /// @param sqrtPriceImpactLimit The sqrt price impact limit module
+    function _createSymbolicPerpParams(
+        address beacon,
+        IFees fees,
+        IMarginRatios marginRatios,
+        ILockupPeriod lockup,
+        ISqrtPriceImpactLimit sqrtPriceImpactLimit
+    ) internal returns (IPerpManager.CreatePerpParams memory) {
+        uint160 startingSqrtPriceX96 = uint160(svm.createUint(160, "startingSqrtPriceX96"));
+
+        // Assume valid sqrt price range
+        // From TickMath.sol: MIN_SQRT_PRICE = 4295128739, MAX_SQRT_PRICE = 1461446703485210103287273052203988822378723970342
+        vm.assume(startingSqrtPriceX96 >= 4295128739);
+        vm.assume(startingSqrtPriceX96 <= 1461446703485210103287273052203988822378723970342);
+
         return
             IPerpManager.CreatePerpParams({
                 beacon: beacon,
@@ -178,11 +186,11 @@ contract PerpManagerHalmosTest is SymTest, Test {
     /// @notice Create symbolic maker position parameters
     function _createSymbolicMakerParams() internal returns (IPerpManager.OpenMakerPositionParams memory) {
         uint256 margin = svm.createUint256("maker.margin");
-        uint128 liq = uint128(createAlgebraicVariable(128, "maker.liquidity"));
-        int24 tickLower = int24(int256(createAlgebraicVariable(24, "maker.tickLower")));
-        int24 tickUpper = int24(int256(createAlgebraicVariable(24, "maker.tickUpper")));
-        uint128 maxAmt0 = uint128(createAlgebraicVariable(128, "maker.maxAmt0In"));
-        uint128 maxAmt1 = uint128(createAlgebraicVariable(128, "maker.maxAmt1In"));
+        uint128 liq = uint128(svm.createUint(128, "maker.liquidity"));
+        int24 tickLower = int24(int256(svm.createUint(24, "maker.tickLower")));
+        int24 tickUpper = int24(int256(svm.createUint(24, "maker.tickUpper")));
+        uint128 maxAmt0 = uint128(svm.createUint(128, "maker.maxAmt0In"));
+        uint128 maxAmt1 = uint128(svm.createUint(128, "maker.maxAmt1In"));
 
         // Assumptions
         vm.assume(margin > 0);
@@ -203,7 +211,7 @@ contract PerpManagerHalmosTest is SymTest, Test {
         bool isLong = svm.createBool("taker.isLong");
         uint256 margin = svm.createUint256("taker.margin");
         uint256 levX96 = svm.createUint256("taker.levX96");
-        uint128 limit = uint128(createAlgebraicVariable(128, "taker.limit"));
+        uint128 limit = uint128(svm.createUint(128, "taker.limit"));
 
         // Assumptions
         vm.assume(margin > 0);
@@ -222,45 +230,35 @@ contract PerpManagerHalmosTest is SymTest, Test {
     /// @param caller Address to call from
     /// @param perpId Perp ID to use
     function _callPerpManager(bytes4 selector, address caller, PoolId perpId) internal {
-        // Get function selectors from contract
-        bytes4 openMakerPositionSel = perpManager.openMakerPos.selector;
-        bytes4 openTakerPositionSel = perpManager.openTakerPos.selector;
-        bytes4 addMarginSel = perpManager.addMargin.selector;
-        bytes4 closePositionSel = perpManager.closePosition.selector;
-        bytes4 increaseCardinalityCapSel = perpManager.increaseCardinalityCap.selector;
-
-        // Limit the functions tested
         vm.assume(
-            selector == openMakerPositionSel ||
-                selector == openTakerPositionSel ||
-                selector == addMarginSel ||
-                selector == closePositionSel ||
-                selector == increaseCardinalityCapSel
+            selector == perpManager.openMakerPos.selector ||
+                selector == perpManager.openTakerPos.selector ||
+                selector == perpManager.addMargin.selector ||
+                selector == perpManager.closePosition.selector ||
+                selector == perpManager.increaseCardinalityCap.selector
         );
-
-        // Create symbolic parameters
-        IPerpManager.OpenMakerPositionParams memory makerParams = _createSymbolicMakerParams();
-        IPerpManager.OpenTakerPositionParams memory takerParams = _createSymbolicTakerParams();
 
         bytes memory args;
 
-        if (selector == openMakerPositionSel) {
+        if (selector == perpManager.openMakerPos.selector) {
+            IPerpManager.OpenMakerPositionParams memory makerParams = _createSymbolicMakerParams();
             args = abi.encode(perpId, makerParams);
-        } else if (selector == openTakerPositionSel) {
+        } else if (selector == perpManager.openTakerPos.selector) {
+            IPerpManager.OpenTakerPositionParams memory takerParams = _createSymbolicTakerParams();
             args = abi.encode(perpId, takerParams);
-        } else if (selector == addMarginSel) {
-            uint128 posId = uint128(createAlgebraicVariable(128, "posId"));
-            uint256 addMarginAmount = createAlgebraicVariable(256, "addMarginAmount");
+        } else if (selector == perpManager.addMargin.selector) {
+            uint128 posId = uint128(svm.createUint(128, "posId"));
+            uint256 addMarginAmount = svm.createUint256("addMarginAmount");
             IPerpManager.AddMarginParams memory params = IPerpManager.AddMarginParams({
                 posId: posId,
                 amtToAdd: addMarginAmount
             });
             args = abi.encode(perpId, params);
-        } else if (selector == closePositionSel) {
-            uint128 posId = uint128(createAlgebraicVariable(128, "posId"));
-            uint128 minAmt0Out = uint128(createAlgebraicVariable(128, "minAmt0Out"));
-            uint128 minAmt1Out = uint128(createAlgebraicVariable(128, "minAmt1Out"));
-            uint128 maxAmt1In = uint128(createAlgebraicVariable(128, "maxAmt1In"));
+        } else if (selector == perpManager.closePosition.selector) {
+            uint128 posId = uint128(svm.createUint(128, "posId"));
+            uint128 minAmt0Out = uint128(svm.createUint(128, "minAmt0Out"));
+            uint128 minAmt1Out = uint128(svm.createUint(128, "minAmt1Out"));
+            uint128 maxAmt1In = uint128(svm.createUint(128, "maxAmt1In"));
             IPerpManager.ClosePositionParams memory params = IPerpManager.ClosePositionParams({
                 posId: posId,
                 minAmt0Out: minAmt0Out,
@@ -268,8 +266,8 @@ contract PerpManagerHalmosTest is SymTest, Test {
                 maxAmt1In: maxAmt1In
             });
             args = abi.encode(perpId, params);
-        } else if (selector == increaseCardinalityCapSel) {
-            uint16 cardinalityCap = uint16(createAlgebraicVariable(16, "cardinalityCap"));
+        } else if (selector == perpManager.increaseCardinalityCap.selector) {
+            uint16 cardinalityCap = uint16(svm.createUint(16, "cardinalityCap"));
             args = abi.encode(perpId, cardinalityCap);
         } else {
             args = svm.createBytes(1024, "data");
@@ -278,11 +276,6 @@ contract PerpManagerHalmosTest is SymTest, Test {
         vm.prank(caller);
         (bool success, ) = address(perpManager).call(abi.encodePacked(selector, args));
         vm.assume(success);
-    }
-
-    /// @notice Wrapper around Halmos uint symbolic value creation
-    function createAlgebraicVariable(uint256 numBits, string memory name) internal returns (uint256) {
-        return svm.createUint(numBits, name);
     }
 
     /// @notice Call `_callPerpManager` `n` times

@@ -30,7 +30,6 @@ contract PerpManagerHarness is PerpManager {
     }
 
     function getNetMargin(PoolId perpId, uint128 posId) external returns (bool success, uint256 netMargin) {
-        // Create close params with minimal restrictions to avoid reverts
         ClosePositionParams memory params = ClosePositionParams({
             posId: posId,
             minAmt0Out: 0,
