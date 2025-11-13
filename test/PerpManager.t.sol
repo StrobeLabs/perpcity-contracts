@@ -6,6 +6,8 @@ import {PerpManager} from "../src/PerpManager.sol";
 import {BeaconRegistry} from "../src/beacons/BeaconRegistry.sol";
 import {OwnableBeacon} from "../src/beacons/ownable/OwnableBeacon.sol";
 import {IPerpManager} from "../src/interfaces/IPerpManager.sol";
+
+import {ITimeWeightedAvg} from "../src/interfaces/ITimeWeightedAvg.sol";
 import {IBeacon} from "../src/interfaces/beacons/IBeacon.sol";
 import {IBeaconRegistry} from "../src/interfaces/beacons/IBeaconRegistry.sol";
 import {IFees} from "../src/interfaces/modules/IFees.sol";
@@ -28,6 +30,7 @@ import {ERC721} from "@solady/src/tokens/ERC721.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {LiquidityMath} from "@uniswap/v4-core/src/libraries/LiquidityMath.sol";
 import {Pool} from "@uniswap/v4-core/src/libraries/Pool.sol";
+import {SafeCast} from "@uniswap/v4-core/src/libraries/SafeCast.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickBitmap} from "@uniswap/v4-core/src/libraries/TickBitmap.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
@@ -37,7 +40,6 @@ import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
 import {SafeTransferLib} from "solady/utils/SafeTransferLib.sol";
-import {SafeCast} from "@uniswap/v4-core/src/libraries/SafeCast.sol";
 
 contract PerpManagerTest is DeployPoolManager {
     using SafeCastLib for *;
@@ -129,7 +131,7 @@ contract PerpManagerTest is DeployPoolManager {
     {
         console2.log();
         startingSqrtPriceX96 =
-            bound(startingSqrtPriceX96, TickMath.MIN_SQRT_PRICE - 1, TickMath.MAX_SQRT_PRICE + 1).toUint160();
+            bound(startingSqrtPriceX96, MIN_SQRT_PRICE_x96 - 1, TickMath.MAX_SQRT_PRICE + 1).toUint160();
         console2.log();
 
         registerModules(OWNER);
@@ -150,7 +152,7 @@ contract PerpManagerTest is DeployPoolManager {
         address openMakerPosCaller,
         PoolId perpId,
         address holder,
-        uint256 margin,
+        uint128 margin,
         uint120 liquidity,
         int24 tickLower,
         int24 tickUpper,
@@ -160,8 +162,7 @@ contract PerpManagerTest is DeployPoolManager {
         uint256 allowance
     ) public {
         console2.log();
-        startingSqrtPriceX96 =
-            bound(startingSqrtPriceX96, TickMath.MIN_SQRT_PRICE, TickMath.MAX_SQRT_PRICE).toUint160();
+        startingSqrtPriceX96 = bound(startingSqrtPriceX96, TickMath.MIN_SQRT_PRICE, TickMath.MAX_SQRT_PRICE).toUint160();
         console2.log();
 
         registerModules(OWNER);
@@ -175,7 +176,7 @@ contract PerpManagerTest is DeployPoolManager {
             startingSqrtPriceX96
         );
 
-        vm.deal(openMakerPosCaller, balance);
+        deal(USDC, openMakerPosCaller, balance);
         vm.prank(openMakerPosCaller);
         ERC20(USDC).approve(address(perpManager), allowance);
         openMakerPosition(
@@ -183,12 +184,12 @@ contract PerpManagerTest is DeployPoolManager {
         );
     }
 
-    function testFuzz_OpenMakerPosition_CorrectPer(
+    function testFuzz_OpenMakerPosition_CorrectPerp(
         address createPerpCaller,
         uint160 startingSqrtPriceX96,
         address openMakerPosCaller,
         address holder,
-        uint256 margin,
+        uint128 margin,
         uint120 liquidity,
         int24 tickLower,
         int24 tickUpper,
@@ -198,8 +199,7 @@ contract PerpManagerTest is DeployPoolManager {
         uint256 allowance
     ) public {
         console2.log();
-        startingSqrtPriceX96 =
-            bound(startingSqrtPriceX96, TickMath.MIN_SQRT_PRICE, TickMath.MAX_SQRT_PRICE).toUint160();
+        startingSqrtPriceX96 = bound(startingSqrtPriceX96, TickMath.MIN_SQRT_PRICE, TickMath.MAX_SQRT_PRICE).toUint160();
         console2.log();
 
         registerModules(OWNER);
@@ -213,7 +213,7 @@ contract PerpManagerTest is DeployPoolManager {
             startingSqrtPriceX96
         );
 
-        vm.deal(openMakerPosCaller, balance);
+        deal(USDC, openMakerPosCaller, balance);
         vm.prank(openMakerPosCaller);
         ERC20(USDC).approve(address(perpManager), allowance);
         openMakerPosition(
@@ -226,52 +226,16 @@ contract PerpManagerTest is DeployPoolManager {
         uint160 startingSqrtPriceX96,
         address openMakerPosCaller,
         address holder,
-        uint256 margin,
         uint120 liquidity,
         int24 tickLower,
         int24 tickUpper,
         uint128 maxAmt0In,
-        uint128 maxAmt1In
+        uint128 maxAmt1In,
+        uint24 marginRatio
     ) public {
         console2.log();
 
-        startingSqrtPriceX96 =
-            bound(startingSqrtPriceX96, TickMath.MIN_SQRT_PRICE, TickMath.MAX_SQRT_PRICE).toUint160();
-
-        margin = bound(margin, MIN_OPENING_MARGIN - 1, type(uint256).max);
-        uint256 balance = margin;
-        uint256 allowance = margin;
-
-        tickLower = bound(tickLower, TickMath.minUsableTick(TICK_SPACING), TickMath.maxUsableTick(TICK_SPACING) - TICK_SPACING).toInt24();
-        tickLower = (tickLower / TICK_SPACING) * TICK_SPACING;
-        tickUpper = bound(tickUpper, tickLower + TICK_SPACING, TickMath.maxUsableTick(TICK_SPACING)).toInt24();
-        tickUpper = (tickUpper / TICK_SPACING) * TICK_SPACING;
-        
-        (uint256 amount0, uint256 amount1) = LiquidityAmounts.getAmountsForLiquidity(
-            startingSqrtPriceX96,
-            TickMath.getSqrtPriceAtTick(tickLower),
-            TickMath.getSqrtPriceAtTick(tickUpper),
-            liquidity
-        );
-        if (amount0 > type(uint128).max) amount0 = type(uint128).max;
-        if (amount1 > type(uint128).max) amount1 = type(uint128).max;
-        maxAmt0In = bound(maxAmt0In, amount0, type(uint128).max).toUint128();
-        maxAmt1In = bound(maxAmt1In, amount1, type(uint128).max).toUint128();
-
-        console2.log();
-
-        // console2.log("createPerpCaller:", createPerpCaller);
-        // console2.log("startingSqrtPriceX96:", startingSqrtPriceX96);
-        // console2.log("openMakerPosCaller:", openMakerPosCaller);
-        // console2.log("holder:", holder);
-        // console2.log("margin:", margin);
-        // console2.log("liquidity:", liquidity);
-        // console2.log("tickLower:", tickLower);
-        // console2.log("tickUpper:", tickUpper);
-        // console2.log("maxAmt0In:", maxAmt0In);
-        // console2.log("maxAmt1In:", maxAmt1In);
-        // console2.log("amount0:", amount0);
-        // console2.log("amount1:", amount1);
+        startingSqrtPriceX96 = bound(startingSqrtPriceX96, TickMath.MIN_SQRT_PRICE, TickMath.MAX_SQRT_PRICE).toUint160();
 
         registerModules(OWNER);
         PoolId perpId = createPerp(
@@ -284,7 +248,43 @@ contract PerpManagerTest is DeployPoolManager {
             startingSqrtPriceX96
         );
 
-        vm.deal(openMakerPosCaller, balance);
+        tickLower = bound(
+            tickLower, TickMath.minUsableTick(TICK_SPACING), TickMath.maxUsableTick(TICK_SPACING) - TICK_SPACING
+        ).toInt24();
+        tickLower = (tickLower / TICK_SPACING) * TICK_SPACING;
+        tickUpper = bound(tickUpper, tickLower + TICK_SPACING, TickMath.maxUsableTick(TICK_SPACING)).toInt24();
+        tickUpper = (tickUpper / TICK_SPACING) * TICK_SPACING;
+
+        (uint256 amount0, uint256 amount1) = LiquidityAmounts.getAmountsForLiquidity(
+            startingSqrtPriceX96,
+            TickMath.getSqrtPriceAtTick(tickLower),
+            TickMath.getSqrtPriceAtTick(tickUpper),
+            liquidity
+        );
+        amount0 += 1;
+        amount1 += 1;
+        if (amount0 > type(int128).min.abs()) amount0 = type(int128).min.abs();
+        if (amount1 > type(int128).min.abs()) amount1 = type(int128).min.abs();
+        maxAmt0In = bound(maxAmt0In, amount0, type(uint128).max).toUint128();
+        maxAmt1In = bound(maxAmt1In, amount1, type(uint128).max).toUint128();
+
+        uint256 priceX96 = startingSqrtPriceX96.fullMulDiv(startingSqrtPriceX96, UINT_Q96);
+        uint256 notional = amount0.fullMulDiv(priceX96, UINT_Q96) + amount1;
+
+        IMarginRatios.MarginRatios memory mrs = IMarginRatios(marginRatios).marginRatios(cfg(perpId), true);
+        marginRatio = bound(marginRatio, mrs.min - 1, mrs.max + 1).toUint24();
+        uint256 margin256 = marginRatio.fullMulDiv(notional, SCALE_1E6);
+
+        // TODO: this causes lots of reverts as it likely creates invalid margin ratio - fix success %
+        if (margin256 > type(uint128).max) margin256 = type(uint128).max;
+        uint128 margin = margin256.toUint128();
+
+        uint256 balance = margin;
+        uint256 allowance = margin;
+
+        console2.log();
+
+        deal(USDC, openMakerPosCaller, balance);
         vm.prank(openMakerPosCaller);
         ERC20(USDC).approve(address(perpManager), allowance);
         openMakerPosition(
@@ -392,7 +392,15 @@ contract PerpManagerTest is DeployPoolManager {
 
         vm.startPrank(caller);
 
-        createPerpExpectReverts(caller, beaconAddr, feesAddr, marginRatiosAddr, lockupPeriodAddr, sqrtPriceImpactLimitAddr, startingSqrtPriceX96);
+        createPerpExpectReverts(
+            caller,
+            beaconAddr,
+            feesAddr,
+            marginRatiosAddr,
+            lockupPeriodAddr,
+            sqrtPriceImpactLimitAddr,
+            startingSqrtPriceX96
+        );
 
         perpId = perpManager.createPerp(
             IPerpManager.CreatePerpParams({
@@ -468,7 +476,8 @@ contract PerpManagerTest is DeployPoolManager {
         bool feesRegistered = perpManager.isFeesRegistered(IFees(feesAddr));
         bool marginRatiosRegistered = perpManager.isMarginRatiosRegistered(IMarginRatios(marginRatiosAddr));
         bool lockupPeriodRegistered = perpManager.isLockupPeriodRegistered(ILockupPeriod(lockupPeriodAddr));
-        bool sqrtPriceImpactLimitRegistered = perpManager.isSqrtPriceImpactLimitRegistered(ISqrtPriceImpactLimit(sqrtPriceImpactLimitAddr));
+        bool sqrtPriceImpactLimitRegistered =
+            perpManager.isSqrtPriceImpactLimitRegistered(ISqrtPriceImpactLimit(sqrtPriceImpactLimitAddr));
 
         if (!beaconRegistered) {
             vm.expectRevert(IPerpManager.BeaconNotRegistered.selector);
@@ -490,11 +499,15 @@ contract PerpManagerTest is DeployPoolManager {
             vm.expectRevert(IPerpManager.SqrtPriceImpactLimitNotRegistered.selector);
             console2.log("Perp creation reverted: Sqrt price impact limit not registered");
             console2.log("Sqrt price impact limit entered:", address(sqrtPriceImpactLimitAddr));
-        } else if (startingSqrtPriceX96 < TickMath.MIN_SQRT_PRICE || startingSqrtPriceX96 >= TickMath.MAX_SQRT_PRICE) {
+        } else if (startingSqrtPriceX96 < MIN_SQRT_PRICE_x96) {
+            vm.expectRevert(IPerpManager.InvalidStartingSqrtPriceX96.selector);
+            console2.log("Perp creation reverted: Invalid starting sqrt price");
+            console2.log("Starting sqrt price entered:", startingSqrtPriceX96);
+            console2.log("Min starting sqrt price:", MIN_SQRT_PRICE_x96);
+        } else if (startingSqrtPriceX96 >= TickMath.MAX_SQRT_PRICE) {
             vm.expectRevert(abi.encodeWithSelector(TickMath.InvalidSqrtPrice.selector, startingSqrtPriceX96));
             console2.log("Perp creation reverted: Invalid sqrt price");
             console2.log("Starting sqrt price entered:", startingSqrtPriceX96);
-            console2.log("Min sqrt price:", TickMath.MIN_SQRT_PRICE);
             console2.log("Max sqrt price:", TickMath.MAX_SQRT_PRICE);
         }
     }
@@ -505,7 +518,7 @@ contract PerpManagerTest is DeployPoolManager {
         address caller,
         PoolId perpId,
         address holder,
-        uint256 margin,
+        uint128 margin,
         uint120 liquidity,
         int24 tickLower,
         int24 tickUpper,
@@ -514,10 +527,34 @@ contract PerpManagerTest is DeployPoolManager {
     ) internal returns (uint256 posId) {
         vm.startPrank(caller);
 
-        openMakerPositionExpectReverts(caller, perpId, holder, margin, liquidity, tickLower, tickUpper, maxAmt0In, maxAmt1In);
+        uint256 perpManagerBalanceBefore;
+        uint256 callerBalanceBefore;
+        uint256 perpVaultBalanceBefore;
+        uint256 lockupPeriodBefore;
+        uint256 timestampBefore;
+        uint256 twAvgSqrtPriceBeforeX96;
+        uint256 utilFeePerSecBefore;
+        uint128 insuranceBefore;
+        uint128 longOIBefore;
+        uint128 shortOIBefore;
+        if (cfg(perpId).creator != address(0)) {
+            perpManagerBalanceBefore = ERC20(USDC).balanceOf(address(perpManager));
+            callerBalanceBefore = ERC20(USDC).balanceOf(caller);
+            perpVaultBalanceBefore = ERC20(USDC).balanceOf(address(cfg(perpId).vault));
+            lockupPeriodBefore = lockupPeriod.lockupPeriod(cfg(perpId));
+            timestampBefore = this.time();
+            twAvgSqrtPriceBeforeX96 = perpManager.timeWeightedAvgSqrtPriceX96(perpId, TWAVG_WINDOW);
+            utilFeePerSecBefore = perpManager.utilFeePerSecX96(perpId);
+            insuranceBefore = perpManager.insurance(perpId);
+            (longOIBefore, shortOIBefore) = perpManager.takerOpenInterest(perpId);
+        }
 
-        // posId = 
-        perpManager.openMakerPos(
+        (uint256 amount0, uint256 amount1,, IMarginRatios.MarginRatios memory mrs, uint160 sqrtPriceBeforeX96) =
+        openMakerPositionExpectReverts(
+            caller, perpId, holder, margin, liquidity, tickLower, tickUpper, maxAmt0In, maxAmt1In
+        );
+
+        posId = perpManager.openMakerPos(
             perpId,
             IPerpManager.OpenMakerPositionParams({
                 holder: holder,
@@ -532,6 +569,49 @@ contract PerpManagerTest is DeployPoolManager {
         if (posId != 0) {
             console2.log("Maker position opened");
             console2.log("Maker position ID:", posId);
+
+            (uint160 sqrtPriceAfterX96,,,) = poolManager.getSlot0(perpId);
+            assertEq(sqrtPriceAfterX96, sqrtPriceBeforeX96);
+
+            assertEq(ERC20(USDC).balanceOf(caller).toInt256(), callerBalanceBefore.toInt256() - margin.toInt256());
+            console2.log("CHECKPOINT 2");
+            assertEq(ERC20(USDC).balanceOf(address(cfg(perpId).vault)), perpVaultBalanceBefore + margin);
+            console2.log("CHECKPOINT 3");
+            assertEq(ERC20(USDC).balanceOf(address(perpManager)), perpManagerBalanceBefore);
+            console2.log("CHECKPOINT 4");
+
+            IPerpManager.Position memory position = pos(posId);
+
+            assertEq(PoolId.unwrap(position.perpId), PoolId.unwrap(perpId));
+            assertEq(position.margin, margin);
+            assertEq(position.entryPerpDelta, -amount0.toInt256());
+            assertEq(position.entryUsdDelta, -amount1.toInt256());
+            assertEq(position.marginRatios.min, mrs.min);
+            assertEq(position.marginRatios.max, mrs.max);
+            assertEq(position.makerDetails.unlockTimestamp, timestampBefore + lockupPeriodBefore);
+            assertEq(position.makerDetails.tickLower, tickLower);
+            assertEq(position.makerDetails.tickUpper, tickUpper);
+            assertEq(position.makerDetails.liquidity, liquidity);
+            // internal vals
+            // assertEq(position.entryCumlFundingX96, );
+            // assertEq(position.entryCumlBadDebtX96, );
+            // assertEq(position.entryCumlUtilizationX96, );
+            // assertEq(position.makerDetails.entryCumlFundingBelowX96, );
+            // assertEq(position.makerDetails.entryCumlFundingWithinX96, );
+            // assertEq(position.makerDetails.entryCumlFundingDivSqrtPWithinX96, );
+
+            // below may need to be changed if taker positions are open OR time passes
+            uint256 twAvgSqrtPriceAfterX96 = perpManager.timeWeightedAvgSqrtPriceX96(perpId, TWAVG_WINDOW);
+            assertEq(twAvgSqrtPriceAfterX96, twAvgSqrtPriceBeforeX96);
+            uint256 twAvgMarkX96 = twAvgSqrtPriceAfterX96.fullMulDiv(twAvgSqrtPriceAfterX96, UINT_Q96);
+            uint256 twAvgIndexX96 = ITimeWeightedAvg(cfg(perpId).beacon).timeWeightedAvg(TWAVG_WINDOW);
+            int256 fundingPerSecondAfter = (twAvgMarkX96.toInt256() - twAvgIndexX96.toInt256()) / INTERVAL.toInt256();
+            assertEq(perpManager.fundingPerSecondX96(perpId), fundingPerSecondAfter);
+            assertEq(perpManager.utilFeePerSecX96(perpId), utilFeePerSecBefore);
+            assertEq(perpManager.insurance(perpId), insuranceBefore);
+            (uint128 longOAfter, uint128 shortOAfter) = perpManager.takerOpenInterest(perpId);
+            assertEq(longOAfter, longOIBefore);
+            assertEq(shortOAfter, shortOIBefore);
         }
 
         vm.stopPrank();
@@ -541,13 +621,22 @@ contract PerpManagerTest is DeployPoolManager {
         address caller,
         PoolId perpId,
         address holder,
-        uint256 margin,
+        uint128 margin,
         uint120 liquidity,
         int24 tickLower,
         int24 tickUpper,
         uint128 maxAmt0In,
         uint128 maxAmt1In
-    ) internal {
+    )
+        internal
+        returns (
+            uint256 amount0,
+            uint256 amount1,
+            uint256 mr,
+            IMarginRatios.MarginRatios memory mrs,
+            uint160 sqrtPriceX96
+        )
+    {
         uint128 liquidityGrossAfterLower;
         uint128 liquidityGrossAfterUpper;
         {
@@ -561,10 +650,9 @@ contract PerpManagerTest is DeployPoolManager {
         uint256 allowance = ERC20(USDC).allowance(caller, address(perpManager));
         uint256 balance = ERC20(USDC).balanceOf(caller);
 
-        uint256 amount0;
-        uint256 amount1;
         if (tickLower < tickUpper && tickLower > TickMath.MIN_TICK && tickUpper < TickMath.MAX_TICK) {
-            (uint160 sqrtPriceX96,int24 tick,,) = poolManager.getSlot0(perpId);
+            int24 tick;
+            (sqrtPriceX96, tick,,) = poolManager.getSlot0(perpId);
 
             (amount0, amount1) = LiquidityAmounts.getAmountsForLiquidity(
                 sqrtPriceX96, TickMath.getSqrtPriceAtTick(tickLower), TickMath.getSqrtPriceAtTick(tickUpper), liquidity
@@ -580,6 +668,13 @@ contract PerpManagerTest is DeployPoolManager {
                 // current tick is within range
                 amount0 += 1;
                 amount1 += 1;
+            }
+
+            if (address(cfg(perpId).marginRatios) != address(0)) {
+                uint256 priceX96 = sqrtPriceX96.fullMulDiv(sqrtPriceX96, UINT_Q96);
+                uint256 notional = amount0.fullMulDiv(priceX96, UINT_Q96) + amount1;
+                mr = margin.fullMulDiv(SCALE_1E6, notional + 1);
+                mrs = IMarginRatios(marginRatios).marginRatios(cfg(perpId), true);
             }
         }
 
@@ -676,6 +771,12 @@ contract PerpManagerTest is DeployPoolManager {
             console2.log("Open maker position reverted: Invalid margin");
             console2.log("Margin entered:", margin);
             console2.log("Min opening margin:", MIN_OPENING_MARGIN);
+        } else if (mr < mrs.min || mr > mrs.max) {
+            vm.expectRevert(abi.encodeWithSelector(IPerpManager.InvalidMarginRatio.selector, mr));
+            console2.log("Open maker position reverted: Invalid margin ratio");
+            console2.log("Margin ratio entered:", mr);
+            console2.log("Min margin ratio:", mrs.min);
+            console2.log("Max margin ratio:", mrs.max);
         }
     }
 
@@ -753,149 +854,4 @@ contract PerpManagerTest is DeployPoolManager {
         console2.log("Max Margin Ratio: %6e", position.marginRatios.max);
         console2.log("Liquidation Margin Ratio: %6e", position.marginRatios.liq);
     }
-
-    // function openTakerPosition(uint24 marginRatio, uint256 notional, bool isLong)
-    //     internal
-    //     returns (uint256 takerPosId, IPerpManager.Position memory takerPos)
-    // {
-    //     IPerpManager.PerpConfig memory perpConfig = perpManager.cfgs(perpId);
-    //     IMarginRatios.MarginRatios memory marginRatios = IMarginRatios(marginRatios).marginRatios(perpConfig, false);
-    //     console2.log("minMarginRatio: %6e", marginRatios.min);
-    //     console2.log("maxMarginRatio: %6e", marginRatios.max);
-    //     console2.log("liqMarginRatio: %6e", marginRatios.liq);
-    //     // add 2% to minMarginRatio to account for fees increasing opening leverage
-    //     marginRatio = bound(marginRatio, marginRatios.min + TEN_PERCENT, marginRatios.max - TEN_PERCENT).toUint24();
-    //     console2.log("Taker Margin Ratio: %6e", marginRatio);
-
-    //     uint256 levX96 = FixedPointMathLib.fullMulDiv(UINT_Q96, SCALE_1E6, marginRatio);
-    //     console2.log("levX96: %6e", x96toE6(levX96));
-
-    //     // TODO: use a simulate function to get max and mins to use so that we don't hit price limits
-    //     notional = bound(notional, MIN_NOTIONAL_TAKER_VALUE, MAX_NOTIONAL_TAKER_VALUE);
-    //     console2.log("Taker Notional: %6e", notional);
-
-    //     uint128 margin = FixedPointMathLib.fullMulDiv(notional, marginRatio, SCALE_1E6).toUint128();
-    //     console2.log("Taker Margin: %6e", margin);
-
-    //     IPerpManager.OpenTakerPositionParams memory takerParams = IPerpManager.OpenTakerPositionParams({
-    //         holder: TAKER1,
-    //         isLong: isLong,
-    //         margin: margin,
-    //         levX96: levX96,
-    //         unspecifiedAmountLimit: isLong ? 0 : type(uint128).max
-    //     });
-
-    //     deal(USDC, TAKER1, margin);
-
-    //     vm.startPrank(TAKER1);
-
-    //     SafeTransferLib.safeApprove(USDC, address(perpManager), margin);
-    //     takerPosId = perpManager.openTakerPos(perpId, takerParams);
-
-    //     vm.stopPrank();
-
-    //     assertGt(takerPosId, 0);
-
-    //     takerPos = position(takerPosId);
-
-    //     assertEq(ERC721(perpManager).ownerOf(takerPosId), TAKER1);
-
-    //     assertGe(takerPos.margin, MIN_OPENING_MARGIN);
-    //     assertLe(takerPos.margin, MAX_OPENING_MARGIN);
-    //     assertLe(takerPos.margin, margin); // TODO: more specific check calculating fees
-
-    //     if (isLong) assertGt(takerPos.entryPerpDelta, 0);
-    //     else assertLt(takerPos.entryPerpDelta, 0);
-    //     // TODO: more specific check calculating fees
-    //     assertLe(takerPos.entryUsdDelta.abs(), notional);
-
-    //     // TODO: change to check these are the same as before opening
-    //     assertEq(takerPos.entryCumlFundingX96, 0);
-    //     assertEq(takerPos.entryCumlBadDebtX96, 0);
-
-    //     assertEq(takerPos.marginRatios.liq, marginRatios.liq);
-
-    //     assertEq(takerPos.makerDetails.unlockTimestamp, 0);
-    //     assertEq(takerPos.makerDetails.tickLower, 0);
-    //     assertEq(takerPos.makerDetails.tickUpper, 0);
-    //     assertEq(takerPos.makerDetails.liquidity, 0);
-    //     assertEq(takerPos.makerDetails.entryCumlFundingBelowX96, 0);
-    //     assertEq(takerPos.makerDetails.entryCumlFundingWithinX96, 0);
-    //     assertEq(takerPos.makerDetails.entryCumlFundingDivSqrtPWithinX96, 0);
-
-    //     console2.log("Taker Position ", takerPosId);
-    //     printTakerPosition(takerPosId, takerPos);
-    //     console2.log();
-    // }
-
-    // function adjustNotional(uint256 posId, int256 perpDelta) internal {
-    //     address holder = ERC721(perpManager).ownerOf(posId);
-
-    //     perpDelta = bound(perpDelta, -0.01e6, 0.01e6);
-    //     console2.log("bound perpDelta: %6e", perpDelta);
-
-    //     vm.startPrank(holder);
-
-    //     if (perpDelta == 0) vm.expectRevert(IPerpManager.ZeroDelta.selector);
-
-    //     perpManager.adjustNotional(
-    //         IPerpManager.AdjustNotionalParams({
-    //             posId: posId,
-    //             perpDelta: perpDelta,
-    //             usdLimit: perpDelta > 0 ? type(uint128).max : 0
-    //         })
-    //     );
-
-    //     // TODO: add asserts
-
-    //     vm.stopPrank();
-    // }
-
-    // function adjustMargin(uint256 posId, uint256 marginRatio) internal {
-    //     IPerpManager.Position memory pos = position(posId);
-    //     bool isMaker = pos.makerDetails.liquidity > 0;
-
-    //     marginRatio = bound(
-    //         marginRatio, pos.marginRatios.min + ZERO_POINT_ONE_PERCENT, pos.marginRatios.max - ZERO_POINT_ONE_PERCENT
-    //     );
-
-    //     IPerpManager.PerpConfig memory perpConfig = perpManager.cfgs(perpId);
-    //     (uint160 sqrtPriceX96,,,) = StateLibrary.getSlot0(POOL_MANAGER, perpConfig.key.toId());
-    //     uint256 priceX96 = sqrtPriceX96.fullMulDiv(sqrtPriceX96, UINT_Q96);
-
-    //     uint256 notional = pos.entryPerpDelta.abs().fullMulDiv(priceX96, UINT_Q96);
-    //     if (isMaker) notional += pos.entryUsdDelta.abs();
-
-    //     uint256 newMargin = notional.fullMulDiv(marginRatio, SCALE_1E6);
-    //     int256 marginDelta = newMargin.toInt256() - pos.margin.toInt256();
-
-    //     address holder = ERC721(perpManager).ownerOf(posId);
-    //     vm.startPrank(holder);
-
-    //     if (marginDelta > 0) {
-    //         deal(USDC, holder, marginDelta.abs());
-    //         SafeTransferLib.safeApprove(USDC, address(perpManager), marginDelta.abs());
-    //     }
-
-    //     if (marginDelta == 0) vm.expectRevert(IPerpManager.InvalidMargin.selector);
-    //     if (newMargin < MIN_OPENING_MARGIN) vm.expectRevert(IPerpManager.InvalidMargin.selector);
-
-    //     perpManager.adjustMargin(IPerpManager.AdjustMarginParams({posId: posId, marginDelta: marginDelta}));
-
-    //     // TODO: add asserts
-
-    //     vm.stopPrank();
-    // }
-
-    // function closePosition(uint256 posId) internal {
-    //     vm.startPrank(ERC721(perpManager).ownerOf(posId));
-
-    //     perpManager.closePosition(
-    //         IPerpManager.ClosePositionParams({posId: posId, minAmt0Out: 0, minAmt1Out: 0, maxAmt1In: type(uint128).max})
-    //     );
-
-    //     // TODO: add asserts
-
-    //     vm.stopPrank();
-    // }
 }

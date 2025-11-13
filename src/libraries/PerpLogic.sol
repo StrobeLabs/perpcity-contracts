@@ -45,6 +45,8 @@ library PerpLogic {
         mapping(PoolId => Mgr.PerpState) storage perpStates,
         Mgr.CreatePerpParams calldata params
     ) external returns (PoolId perpId) {
+        if (params.startingSqrtPriceX96 < MIN_SQRT_PRICE_x96) revert Mgr.InvalidStartingSqrtPriceX96();
+
         // prepare params for creating a pool in Uniswap
         Router.CreatePoolConfig memory config = Router.CreatePoolConfig(TICK_SPACING, params.startingSqrtPriceX96);
 
@@ -241,15 +243,15 @@ library PerpLogic {
         if (pos.margin < MIN_OPENING_MARGIN) revert Mgr.InvalidMargin();
 
         // margin ratio = margin / notional value
-        uint256 mr = pos.margin.fullMulDiv(SCALE_1E6, notional);
+        console2.log("pos.margin %6e:", pos.margin);
+        console2.log("notional %6e:", notional);
+        uint256 mr = pos.margin.fullMulDiv(SCALE_1E6, notional + 1);
+        console2.log("mr %6e:", mr);
         pos.marginRatios = perpConfig.marginRatios.marginRatios(perpConfig, isMaker);
-
-        // ensure margin ratio is within bounds
-        // console2.log("pos.margin %6e:", pos.margin);
-        // console2.log("notional %6e:", notional);
-        // console2.log("mr %6e:", mr);
         // console2.log("pos.marginRatios.min %6e:", pos.marginRatios.min);
         // console2.log("pos.marginRatios.max %6e:", pos.marginRatios.max);
+
+        // ensure margin ratio is within bounds
         if (mr < pos.marginRatios.min || mr > pos.marginRatios.max) revert Mgr.InvalidMarginRatio(mr);
 
         // write a twAvg observation (time has passed since last update & sqrtPriceX96 has changed if taker pos opened)
@@ -342,7 +344,7 @@ library PerpLogic {
         // settle outstanding usd balance from pool actions, funding accrued since entry and adl payment for bad debt
         pos.margin = (int256(pos.margin) - funding - int256(utilizationFeeAmt) - int256(adl)).toUint256();
 
-        uint256 mr = pos.margin.fullMulDiv(SCALE_1E6, notional);
+        uint256 mr = pos.margin.fullMulDiv(SCALE_1E6, notional + 1);
         if (mr < pos.marginRatios.min || mr > pos.marginRatios.max) revert Mgr.InvalidMarginRatio(mr);
 
         // time passed and mark may have changed, so write a twAvg observation and update funding rate
@@ -386,7 +388,7 @@ library PerpLogic {
         // TODO: use funding and other fees to calculate net margin for margin ratio calculation
 
         // margin ratio = margin / notional value
-        uint256 mr = pos.margin.fullMulDiv(SCALE_1E6, notional);
+        uint256 mr = pos.margin.fullMulDiv(SCALE_1E6, notional + 1);
         if (mr < pos.marginRatios.min || mr > pos.marginRatios.max) revert Mgr.InvalidMarginRatio(mr);
 
         // mark unchanged, but time passed — update cumuls, write a twAvg obs, & refresh funding rate w/ latest twAvgs

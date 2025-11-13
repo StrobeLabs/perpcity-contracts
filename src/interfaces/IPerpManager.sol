@@ -71,7 +71,7 @@ interface IPerpManager {
 
     struct OpenMakerPositionParams {
         address holder;
-        uint256 margin;
+        uint128 margin;
         uint120 liquidity;
         int24 tickLower;
         int24 tickUpper;
@@ -82,7 +82,7 @@ interface IPerpManager {
     struct OpenTakerPositionParams {
         address holder;
         bool isLong;
-        uint256 margin;
+        uint128 margin;
         uint256 levX96;
         uint128 unspecifiedAmountLimit; // min perps out if long; max perps in if short
     }
@@ -152,6 +152,7 @@ interface IPerpManager {
     error MakerNotAllowed();
     error BeaconNotRegistered();
     error PerpDoesNotExist();
+    error InvalidStartingSqrtPriceX96();
 
     /* FUNCTIONS */
 

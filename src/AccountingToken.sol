@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {POOL_MANAGER, ACCOUNTING_TOKEN_SUPPLY} from "./libraries/Constants.sol";
+import {ACCOUNTING_TOKEN_SUPPLY, POOL_MANAGER} from "./libraries/Constants.sol";
 import {ERC20} from "@solady/src/tokens/ERC20.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 
