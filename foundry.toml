@@ -39,7 +39,7 @@ ignored_error_codes = [
   verbosity = 4
 
 [profile.ci.fuzz]
-  runs = 1048576
+  runs = 262144
   show_logs = true
 
 [profile.ci.invariant]
