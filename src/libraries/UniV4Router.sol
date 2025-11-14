@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {AccountingToken} from "../AccountingToken.sol";
-import {ACCOUNTING_TOKEN_SUPPLY, POOL_MANAGER} from "./Constants.sol";
+import {POOL_MANAGER} from "./Constants.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {BitMath} from "@uniswap/v4-core/src/libraries/BitMath.sol";
@@ -12,6 +12,7 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {console2} from "forge-std/console2.sol";
 
 /// @title UniV4Router
 /// @notice A library that contains functions to execute actions in the Uniswap PoolManager
@@ -119,8 +120,8 @@ library UniV4Router {
         address currency1 = address(new AccountingToken());
 
         // mint accounting tokens to PoolManager and mint ERC6909 tokens to this contract
-        AccountingToken(currency0).initialize(ACCOUNTING_TOKEN_SUPPLY);
-        AccountingToken(currency1).initialize(ACCOUNTING_TOKEN_SUPPLY);
+        AccountingToken(currency0).initialize();
+        AccountingToken(currency1).initialize();
 
         // assign smaller address to currency0 and larger address to currency1 to match Uniswap's expected format
         if (currency0 > currency1) (currency0, currency1) = (currency1, currency0);
@@ -170,7 +171,9 @@ library UniV4Router {
 
         if (params.isAdd) {
             // revert if amount of currency0 or currency1 sent in is greater than the maximum specified
+            // console2.log("currency0Delta:", currency0Delta);
             revertIfExcessiveAmount(currency0Delta, params.amount0Limit);
+            // console2.log("currency1Delta:", currency1Delta);
             revertIfExcessiveAmount(currency1Delta, params.amount1Limit);
         } else {
             // revert if amount of currency0 or currency1 received is less than the minimum specified

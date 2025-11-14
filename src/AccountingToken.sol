@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {POOL_MANAGER} from "./libraries/Constants.sol";
+import {ACCOUNTING_TOKEN_SUPPLY, POOL_MANAGER} from "./libraries/Constants.sol";
 import {ERC20} from "@solady/src/tokens/ERC20.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 
@@ -25,8 +25,7 @@ contract AccountingToken is ERC20 {
     /// @notice Mints accounting tokens to `PoolManager` to increase msg.sender's ERC6909 balance
     /// @dev This is called on each perp creation for a perp accounting token and usd accounting token
     /// This can only be called once for each accounting token's lifetime
-    /// @param amountToMint The amount of tokens to mint
-    function initialize(uint256 amountToMint) external {
+    function initialize() external {
         if (isInitialized) revert AlreadyInitialized();
 
         // wrap this token address into a Uniswap Currency
@@ -37,10 +36,10 @@ contract AccountingToken is ERC20 {
         POOL_MANAGER.sync(currency);
 
         // mint amountToMint accounting tokens to the PoolManager, increasing the delta by amountToMint
-        _mint(address(POOL_MANAGER), amountToMint);
+        _mint(address(POOL_MANAGER), ACCOUNTING_TOKEN_SUPPLY);
 
         // use up the positive delta to mint amountToMint ERC6909 tokens to msg.sender
-        POOL_MANAGER.mint(msg.sender, currency.toId(), amountToMint);
+        POOL_MANAGER.mint(msg.sender, currency.toId(), ACCOUNTING_TOKEN_SUPPLY);
 
         // ensure the delta is settled in PoolManager
         POOL_MANAGER.settle();

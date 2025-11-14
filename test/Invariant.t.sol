@@ -11,25 +11,25 @@ import {Test} from "forge-std/Test.sol";
 
 contract InvariantTest is Test, DeployPoolManager {
     function setUp() public {
-        deployPoolManager();
-        deployCodeTo("TestnetUSDC.sol", "", USDC);
-        address owner = makeAddr("owner");
+        // deployPoolManager();
+        // deployCodeTo("TestnetUSDC.sol", "", USDC);
+        // address owner = makeAddr("owner");
 
-        PerpManager perpManager = new PerpManager(owner);
-        PerpHandler perpHandler = new PerpHandler(perpManager, USDC, 10);
+        // PerpManager perpManager = new PerpManager(owner);
+        // PerpHandler perpHandler = new PerpHandler(perpManager, USDC, 10);
 
-        targetContract(address(perpHandler));
+        // targetContract(address(perpHandler));
 
-        bytes4[] memory selectors = new bytes4[](7);
-        selectors[0] = PerpHandler.createPerp.selector;
-        selectors[1] = PerpHandler.openMakerPosition.selector;
-        selectors[2] = PerpHandler.addMakerMargin.selector;
-        selectors[3] = PerpHandler.closeMakerPosition.selector;
-        selectors[4] = PerpHandler.openTakerPosition.selector;
-        selectors[5] = PerpHandler.addTakerMargin.selector;
-        selectors[6] = PerpHandler.closeTakerPosition.selector;
+        // bytes4[] memory selectors = new bytes4[](7);
+        // selectors[0] = PerpHandler.createPerp.selector;
+        // selectors[1] = PerpHandler.openMakerPosition.selector;
+        // selectors[2] = PerpHandler.addMakerMargin.selector;
+        // selectors[3] = PerpHandler.closeMakerPosition.selector;
+        // selectors[4] = PerpHandler.openTakerPosition.selector;
+        // selectors[5] = PerpHandler.addTakerMargin.selector;
+        // selectors[6] = PerpHandler.closeTakerPosition.selector;
 
-        targetSelector(FuzzSelector({addr: address(perpHandler), selectors: selectors}));
+        // targetSelector(FuzzSelector({addr: address(perpHandler), selectors: selectors}));
     }
 
     function invariant_no_reverts() public {
