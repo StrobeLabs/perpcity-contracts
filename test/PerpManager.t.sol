@@ -6,7 +6,6 @@ import {PerpManager} from "../src/PerpManager.sol";
 import {BeaconRegistry} from "../src/beacons/BeaconRegistry.sol";
 import {OwnableBeacon} from "../src/beacons/ownable/OwnableBeacon.sol";
 import {IPerpManager} from "../src/interfaces/IPerpManager.sol";
-
 import {ITimeWeightedAvg} from "../src/interfaces/ITimeWeightedAvg.sol";
 import {IBeacon} from "../src/interfaces/beacons/IBeacon.sol";
 import {IBeaconRegistry} from "../src/interfaces/beacons/IBeaconRegistry.sol";
@@ -388,7 +387,7 @@ contract PerpManagerTest is DeployPoolManager {
         address sqrtPriceImpactLimitAddr,
         uint160 startingSqrtPriceX96
     ) internal returns (PoolId perpId) {
-        uint256 perpManagerBalanceBefore = USDC.balanceOf(address(perpManager));
+        uint256 perpManagerBalanceBefore = ERC20(USDC).balanceOf(address(perpManager));
 
         vm.startPrank(caller);
 
@@ -420,13 +419,16 @@ contract PerpManagerTest is DeployPoolManager {
         vm.stopPrank();
 
         if (PoolId.unwrap(perpId) != bytes32(0)) {
-            (uint160 sqrtPriceX96, int24 tick, uint24 protocolFee, uint24 lpFee) = poolManager.getSlot0(perpId);
-            IPerpManager.PerpConfig memory perpConfig = cfg(perpId);
+            {
+                (uint160 sqrtPriceX96, int24 tick, uint24 protocolFee, uint24 lpFee) = poolManager.getSlot0(perpId);
 
-            assertEq(sqrtPriceX96, startingSqrtPriceX96);
-            assertEq(tick, TickMath.getTickAtSqrtPrice(startingSqrtPriceX96));
-            assertEq(protocolFee, 0);
-            assertEq(lpFee, 0);
+                assertEq(sqrtPriceX96, startingSqrtPriceX96);
+                assertEq(tick, TickMath.getTickAtSqrtPrice(startingSqrtPriceX96));
+                assertEq(protocolFee, 0);
+                assertEq(lpFee, 0);
+            }
+
+            IPerpManager.PerpConfig memory perpConfig = cfg(perpId);
 
             assertEq(perpConfig.key.fee, 0);
             assertEq(perpConfig.key.tickSpacing, TICK_SPACING);
@@ -447,11 +449,11 @@ contract PerpManagerTest is DeployPoolManager {
             assertEq(longOI, 0);
             assertEq(shortOI, 0);
 
-            assertEq(USDC.balanceOf(address(perpManager)), perpManagerBalanceBefore);
-            assertEq(USDC.balanceOf(address(perpConfig.vault)), 0);
+            assertEq(ERC20(USDC).balanceOf(address(perpManager)), perpManagerBalanceBefore);
+            assertEq(ERC20(USDC).balanceOf(address(perpConfig.vault)), 0);
 
-            address currency0 = address(Currency.unwrap(perpConfig.key.currency0));
-            address currency1 = address(Currency.unwrap(perpConfig.key.currency1));
+            ERC20 currency0 = ERC20(address(Currency.unwrap(perpConfig.key.currency0)));
+            ERC20 currency1 = ERC20(address(Currency.unwrap(perpConfig.key.currency1)));
             uint256 currency0Supply = currency0.totalSupply();
             uint256 currency1Supply = currency1.totalSupply();
 
@@ -823,7 +825,7 @@ contract PerpManagerTest is DeployPoolManager {
     }
 
     function printMarkAndIndex(PoolId perpId) internal view {
-        (uint160 sqrtPriceX96,,,) = StateLibrary.getSlot0(POOL_MANAGER, perpId);
+        (uint160 sqrtPriceX96,,,) = StateLibrary.getSlot0(poolManager, perpId);
         uint256 priceX96 = FixedPointMathLib.fullMulDiv(sqrtPriceX96, sqrtPriceX96, UINT_Q96);
         console2.log("Price: %6e", x96toE6(priceX96));
 
