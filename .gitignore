@@ -3,7 +3,7 @@ cache
 coverage
 node_modules
 out
-halmos/out
+/halmos/out
 
 # files
 *.env
