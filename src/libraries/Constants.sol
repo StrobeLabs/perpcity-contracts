@@ -14,5 +14,6 @@ int24 constant TICK_SPACING = 30;
 uint32 constant TWAVG_WINDOW = 1 hours;
 uint24 constant MIN_OPENING_MARGIN = 1e6; // 1 USDC
 uint256 constant INTERVAL = 1 days;
+uint160 constant MIN_SQRT_PRICE_x96 = 1e18; // such that squaring and dividing by UINT_Q96 gives > 0
 
 uint256 constant ACCOUNTING_TOKEN_SUPPLY = type(uint120).max;

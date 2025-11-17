@@ -19,6 +19,7 @@ import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {console2} from "forge-std/console2.sol";
 
 /// @title PerpLogic
 /// @notice Library for the logic of the perp manager
@@ -44,6 +45,8 @@ library PerpLogic {
         mapping(PoolId => Mgr.PerpState) storage perpStates,
         Mgr.CreatePerpParams calldata params
     ) external returns (PoolId perpId) {
+        if (params.startingSqrtPriceX96 < MIN_SQRT_PRICE_x96) revert Mgr.InvalidStartingSqrtPriceX96();
+
         // prepare params for creating a pool in Uniswap
         Router.CreatePoolConfig memory config = Router.CreatePoolConfig(TICK_SPACING, params.startingSqrtPriceX96);
 
@@ -159,6 +162,10 @@ library PerpLogic {
             uint256 priceX96 = sqrtPriceX96.fullMulDiv(sqrtPriceX96, UINT_Q96);
             notional = pos.entryPerpDelta.abs().fullMulDiv(priceX96, UINT_Q96) + pos.entryUsdDelta.abs();
 
+            // console2.log("msg.sender:", msg.sender);
+            // console2.log("perpConfig.vault:", perpConfig.vault);
+            // console2.log("pos.margin:", pos.margin);
+            // console2.log("USDC.balanceOf(msg.sender):", USDC.balanceOf(msg.sender));
             if (!revertChanges) USDC.safeTransferFrom(msg.sender, perpConfig.vault, pos.margin);
         } else {
             Mgr.OpenTakerPositionParams memory params = abi.decode(encodedParams, (Mgr.OpenTakerPositionParams));
@@ -232,15 +239,20 @@ library PerpLogic {
             if (!revertChanges) USDC.safeTransferFrom(perpConfig.vault, address(this), protocolFeeAmt);
         }
 
+        // disallow low margin amts that may cause potential rounding issues, else store pos in perp positions mapping
+        if (pos.margin < MIN_OPENING_MARGIN) revert Mgr.InvalidMargin();
+
         // margin ratio = margin / notional value
-        uint256 mr = pos.margin.fullMulDiv(SCALE_1E6, notional);
+        console2.log("pos.margin %6e:", pos.margin);
+        console2.log("notional %6e:", notional);
+        uint256 mr = pos.margin.fullMulDiv(SCALE_1E6, notional + 1);
+        console2.log("mr %6e:", mr);
         pos.marginRatios = perpConfig.marginRatios.marginRatios(perpConfig, isMaker);
+        // console2.log("pos.marginRatios.min %6e:", pos.marginRatios.min);
+        // console2.log("pos.marginRatios.max %6e:", pos.marginRatios.max);
 
         // ensure margin ratio is within bounds
         if (mr < pos.marginRatios.min || mr > pos.marginRatios.max) revert Mgr.InvalidMarginRatio(mr);
-
-        // disallow low margin amts that may cause potential rounding issues, else store pos in perp positions mapping
-        if (pos.margin < MIN_OPENING_MARGIN) revert Mgr.InvalidMargin();
 
         // write a twAvg observation (time has passed since last update & sqrtPriceX96 has changed if taker pos opened)
         perpState.twAvg.write(uint32(block.timestamp), sqrtPriceX96);
@@ -332,7 +344,7 @@ library PerpLogic {
         // settle outstanding usd balance from pool actions, funding accrued since entry and adl payment for bad debt
         pos.margin = (int256(pos.margin) - funding - int256(utilizationFeeAmt) - int256(adl)).toUint256();
 
-        uint256 mr = pos.margin.fullMulDiv(SCALE_1E6, notional);
+        uint256 mr = pos.margin.fullMulDiv(SCALE_1E6, notional + 1);
         if (mr < pos.marginRatios.min || mr > pos.marginRatios.max) revert Mgr.InvalidMarginRatio(mr);
 
         // time passed and mark may have changed, so write a twAvg observation and update funding rate
@@ -376,7 +388,7 @@ library PerpLogic {
         // TODO: use funding and other fees to calculate net margin for margin ratio calculation
 
         // margin ratio = margin / notional value
-        uint256 mr = pos.margin.fullMulDiv(SCALE_1E6, notional);
+        uint256 mr = pos.margin.fullMulDiv(SCALE_1E6, notional + 1);
         if (mr < pos.marginRatios.min || mr > pos.marginRatios.max) revert Mgr.InvalidMarginRatio(mr);
 
         // mark unchanged, but time passed — update cumuls, write a twAvg obs, & refresh funding rate w/ latest twAvgs

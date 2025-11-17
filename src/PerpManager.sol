@@ -3,6 +3,9 @@ pragma solidity 0.8.30;
 
 import {UnlockCallback} from "./UnlockCallback.sol";
 import {IPerpManager} from "./interfaces/IPerpManager.sol";
+
+import {IBeacon} from "./interfaces/beacons/IBeacon.sol";
+import {IBeaconRegistry} from "./interfaces/beacons/IBeaconRegistry.sol";
 import {IFees} from "./interfaces/modules/IFees.sol";
 import {ILockupPeriod} from "./interfaces/modules/ILockupPeriod.sol";
 import {IMarginRatios} from "./interfaces/modules/IMarginRatios.sol";
@@ -33,6 +36,11 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     /// @notice The token URI of all positions
     string public constant ERC721_URI = "";
 
+    /* IMMUTABLES */
+
+    /// @notice The address of the beacon registry
+    IBeaconRegistry public immutable BEACON_REGISTRY;
+
     /* STORAGE */
 
     /// @notice A mapping containing registered fee module addresses
@@ -62,9 +70,10 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     /* CONSTRUCTOR */
 
     /// @notice Instantiates the PerpManager
-    /// @param owner The address of the owner who can register modules
-    constructor(address owner) {
+    /// @param owner The address of the owner who can register modules and set the protocol fee
+    constructor(address owner, IBeaconRegistry beaconRegistry) {
         _initializeOwner(owner);
+        BEACON_REGISTRY = beaconRegistry;
         nextPosId = 1;
     }
 
@@ -74,6 +83,7 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     /// @param params The parameters for creating the perp
     /// @return perpId The ID of the new perp
     function createPerp(CreatePerpParams calldata params) external returns (PoolId perpId) {
+        if (!BEACON_REGISTRY.isBeaconRegistered(IBeacon(params.beacon))) revert BeaconNotRegistered();
         if (!isFeesRegistered[params.fees]) revert FeesNotRegistered();
         if (!isMarginRatiosRegistered[params.marginRatios]) revert MarginRatiosNotRegistered();
         if (!isLockupPeriodRegistered[params.lockupPeriod]) revert LockupPeriodNotRegistered();
@@ -87,6 +97,7 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     /// @param params The parameters for opening the position
     /// @return posId The ID of the new maker position
     function openMakerPos(PoolId perpId, OpenMakerPositionParams calldata params) external returns (uint256 posId) {
+        if (cfgs[perpId].creator == address(0)) revert PerpDoesNotExist();
         posId = nextPosId++;
         _mint(params.holder, posId);
         positions[posId] =
@@ -98,6 +109,7 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     /// @param params The parameters for opening the position
     /// @return posId The ID of the new taker position
     function openTakerPos(PoolId perpId, OpenTakerPositionParams calldata params) external returns (uint256 posId) {
+        if (cfgs[perpId].creator == address(0)) revert PerpDoesNotExist();
         posId = nextPosId++;
         _mint(params.holder, posId);
         positions[posId] =
@@ -219,6 +231,27 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
         return TimeWeightedAvg.timeWeightedAvg(
             states[perpId].twAvg, lookbackWindow, SafeCastLib.toUint32(block.timestamp), sqrtPrice
         );
+    }
+
+    /// @notice Returns the funding per position size per second
+    /// @param perpId The ID of the perp to get the funding rate for
+    /// @return fundingPerSecondX96 The funding per position size per second, scaled by 2^96
+    function fundingPerSecondX96(PoolId perpId) external view returns (int256) {
+        return states[perpId].funding.fundingPerSecondX96;
+    }
+
+    /// @notice Returns the utilization fee per position size per second
+    /// @param perpId The ID of the perp to get the utilization fee for
+    /// @return utilFeePerSecX96 The utilization fee per position size per second, scaled by 2^96
+    function utilFeePerSecX96(PoolId perpId) external view returns (uint256) {
+        return states[perpId].utilization.utilFeePerSecX96;
+    }
+
+    /// @notice Returns the insurance for a perp
+    /// @param perpId The ID of the perp to get the insurance for
+    /// @return insurance The insurance for the perp
+    function insurance(PoolId perpId) external view returns (uint128) {
+        return states[perpId].insurance;
     }
 
     /// @notice Returns the long and short open interest for takers in a perp
