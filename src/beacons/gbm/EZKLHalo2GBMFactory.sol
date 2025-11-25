@@ -39,6 +39,7 @@ contract EZKLHalo2GBMFactory {
         address owner,
         uint16 initialCardinalityCap,
         uint256 thresholdX96,
+        uint256 scalingFactor,
         uint256 sigmaBase,
         uint256 positiveRate
     ) external returns (address beacon) {
@@ -49,6 +50,7 @@ contract EZKLHalo2GBMFactory {
                 INITIAL_INDEX_X96,
                 initialCardinalityCap,
                 thresholdX96,
+                scalingFactor,
                 sigmaBase,
                 positiveRate
             )

@@ -61,6 +61,8 @@ contract GBMBeacon is IBeacon, ITimeWeightedAvg, Ownable {
     error InvalidPositiveRate(uint256 positiveRate);
     /// @notice Thrown when the measurement is outside 0-1 scaled by 2^96
     error InvalidMeasurement(uint256 measurementX96);
+    /// @notice Thrown when the scaling factor is 0
+    error InvalidScalingFactor(uint256 scalingFactor);
 
     /* CONSTRUCTOR */
 
@@ -72,6 +74,7 @@ contract GBMBeacon is IBeacon, ITimeWeightedAvg, Ownable {
     /// @param initialCardinalityCap The initial cardinality cap set for the beacon's time weighted average
     /// @param thresholdX96 The beacon's threshold used in binary classification of data in public signals
     /// Must be 0-1 scaled by 2^96. Example: 0.5 is represented as 39614081257132168796771975168 (0.5 * 2^96)
+    /// @param scalingFactor The beacon's scaling factor scaled by 1e18. Must be > 0.
     /// @param sigmaBase The beacon's base volatility scaled by 1e18. Example 0.001 is represented as 0.001e18
     /// It is used to calculate SIGMA_UP_EXP_WAD and SIGMA_DOWN_EXP_WAD
     /// @param positiveRate The beacon's positive rate. Must be 0-1 scaled by 1e18. Values < 0.5 cause a downward bias,
@@ -82,17 +85,22 @@ contract GBMBeacon is IBeacon, ITimeWeightedAvg, Ownable {
         uint256 initialIndexX96,
         uint16 initialCardinalityCap,
         uint256 thresholdX96,
+        uint256 scalingFactor,
         uint256 sigmaBase,
         uint256 positiveRate
     ) {
+        if (scalingFactor == 0) revert InvalidScalingFactor(scalingFactor);
         if (thresholdX96 > UINT_Q96) revert InvalidThreshold(thresholdX96);
         if (positiveRate > WAD) revert InvalidPositiveRate(positiveRate);
 
         THRESHOLD_X96 = thresholdX96;
+        // scale sigmaBase by scalingFactor
+        uint256 scaledSigmaBase = sigmaBase.fullMulDiv(scalingFactor, WAD);
+
         // e^(-sigmaBase) scaled by 1e18
-        SIGMA_DOWN_EXP_WAD = (-sigmaBase.toInt256()).expWad().toUint256();
+        SIGMA_DOWN_EXP_WAD = (-scaledSigmaBase.toInt256()).expWad().toUint256();
         // e^(sigmaBase * (1 - positiveRate) / positiveRate) scaled by 1e18
-        SIGMA_UP_EXP_WAD = sigmaBase.fullMulDiv(WAD - positiveRate, positiveRate).toInt256().expWad().toUint256();
+        SIGMA_UP_EXP_WAD = scaledSigmaBase.fullMulDiv(WAD - positiveRate, positiveRate).toInt256().expWad().toUint256();
 
         VERIFIER_WRAPPER = verifierWrapper;
 
