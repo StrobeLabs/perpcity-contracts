@@ -95,7 +95,7 @@ contract GBMBeacon is IBeacon, ITimeWeightedAvg, Ownable {
 
         THRESHOLD_X96 = thresholdX96;
         // scale sigmaBase by scalingFactor
-        uint256 scaledSigmaBase = sigmaBase.fullMulDiv(scalingFactor, WAD);
+        uint256 scaledSigmaBase = sigmaBase.mulWad(scalingFactor);
 
         // e^(-sigmaBase) scaled by 1e18
         SIGMA_DOWN_EXP_WAD = (-scaledSigmaBase.toInt256()).expWad().toUint256();
