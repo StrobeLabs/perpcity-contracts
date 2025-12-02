@@ -268,7 +268,16 @@ library PerpLogic {
         if (revertChanges) revert Quoter.OpenQuote(pos.entryPerpDelta, pos.entryUsdDelta);
 
         emit Mgr.PositionOpened(
-            perpId, sqrtPriceX96, perpState.longOI, perpState.shortOI, posId, isMaker, pos.entryPerpDelta, pos.entryUsdDelta, tickLower, tickUpper
+            perpId,
+            sqrtPriceX96,
+            perpState.longOI,
+            perpState.shortOI,
+            posId,
+            isMaker,
+            pos.entryPerpDelta,
+            pos.entryUsdDelta,
+            tickLower,
+            tickUpper
         );
     }
 
@@ -575,7 +584,18 @@ library PerpLogic {
         perpState.utilization.updateUtilFeePerSec(perpConfig.fees.utilizationFee(perpConfig.key));
 
         emit Mgr.PositionClosed(
-            perpId, sqrtPriceX96, perpState.longOI, perpState.shortOI, params.posId, isMaker, isLiquidation, isPartialClose, exitPerpDelta, exitUsdDelta, pos.makerDetails.tickLower, pos.makerDetails.tickUpper
+            perpId,
+            sqrtPriceX96,
+            perpState.longOI,
+            perpState.shortOI,
+            params.posId,
+            isMaker,
+            isLiquidation,
+            isPartialClose,
+            exitPerpDelta,
+            exitUsdDelta,
+            pos.makerDetails.tickLower,
+            pos.makerDetails.tickUpper
         );
 
         // TODO: test cases where there is a liquidation (insolvent & solvent) and a partial close such that there's no
