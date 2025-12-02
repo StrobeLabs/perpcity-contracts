@@ -115,7 +115,10 @@ interface IPerpManager {
         uint256 shortOI,
         uint256 posId,
         bool isMaker,
-        int256 entryPerpDelta
+        int256 perpDelta,
+        int256 usdDelta,
+        int24 tickLower,
+        int24 tickUpper
     );
     event NotionalAdjusted(
         PoolId perpId, uint256 sqrtPriceX96, uint256 longOI, uint256 shortOI, uint256 posId, int256 newPerpDelta
@@ -127,8 +130,13 @@ interface IPerpManager {
         uint256 longOI,
         uint256 shortOI,
         uint256 posId,
+        bool wasMaker,
         bool wasLiquidated,
-        bool wasPartialClose
+        bool wasPartialClose,
+        int256 perpDelta,
+        int256 usdDelta,
+        int24 tickLower,
+        int24 tickUpper
     );
     event FeesModuleRegistered(IFees feesModule);
     event MarginRatiosModuleRegistered(IMarginRatios marginRatiosModule);
