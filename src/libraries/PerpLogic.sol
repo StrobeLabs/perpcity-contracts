@@ -107,6 +107,8 @@ library PerpLogic {
         pos.entryCumlUtilizationX96 = perpState.utilization.cumlUtilizationX96;
 
         uint256 notional;
+        int24 tickLower;
+        int24 tickUpper;
 
         // we need to know how to decode `encodedParams`, which is based on if a maker or taker position is being opened
         if (isMaker) {
@@ -116,8 +118,8 @@ library PerpLogic {
 
             pos.margin = params.margin;
 
-            int24 tickLower = params.tickLower;
-            int24 tickUpper = params.tickUpper;
+            tickLower = params.tickLower;
+            tickUpper = params.tickUpper;
 
             // check if ticks defining the maker's range are initialized in Uniswap before the liquidity is added
             // if not, initialize them in our funding state using startTick as the current tick
@@ -266,7 +268,16 @@ library PerpLogic {
         if (revertChanges) revert Quoter.OpenQuote(pos.entryPerpDelta, pos.entryUsdDelta);
 
         emit Mgr.PositionOpened(
-            perpId, sqrtPriceX96, perpState.longOI, perpState.shortOI, posId, isMaker, pos.entryPerpDelta
+            perpId,
+            sqrtPriceX96,
+            perpState.longOI,
+            perpState.shortOI,
+            posId,
+            isMaker,
+            pos.entryPerpDelta,
+            pos.entryUsdDelta,
+            tickLower,
+            tickUpper
         );
     }
 
@@ -572,6 +583,21 @@ library PerpLogic {
         // update util fee per second to capture new utilization ratio
         perpState.utilization.updateUtilFeePerSec(perpConfig.fees.utilizationFee(perpConfig.key));
 
+        emit Mgr.PositionClosed(
+            perpId,
+            sqrtPriceX96,
+            perpState.longOI,
+            perpState.shortOI,
+            params.posId,
+            isMaker,
+            isLiquidation,
+            isPartialClose,
+            exitPerpDelta,
+            exitUsdDelta,
+            pos.makerDetails.tickLower,
+            pos.makerDetails.tickUpper
+        );
+
         // TODO: test cases where there is a liquidation (insolvent & solvent) and a partial close such that there's no
         // margin left to open this new position with
         // if there is left over perp directional exposure (a maker closed at a different price than they opened at or a
@@ -603,10 +629,6 @@ library PerpLogic {
         // TODO: if maker, also quote resulting taker close
         // if quote, revert with closed pos details
         if (revertChanges) revert Quoter.CloseQuote(netUsdDelta, funding, uint256(netMargin), isLiquidation);
-
-        emit Mgr.PositionClosed(
-            perpId, sqrtPriceX96, perpState.longOI, perpState.shortOI, params.posId, isLiquidation, isPartialClose
-        );
     }
 
     /// @notice Calculates the sqrt price limit for a swap using maximum allowed deviation from mark twap
