@@ -194,6 +194,8 @@ library PerpLogic {
 
             // before the swap moves the current tick, distribute 1/2 of the calculated LP & accumulated utilization
             // fees to LPs in range. Consideration: ranges passed during the middle of the swap are not donated to
+            console2.log("FIRST DONATE");
+            console2.log("lpFeeAmt / 2     :", lpFeeAmt / 2);
             Router.executeAction(Router.DONATE, abi.encode(Router.DonateConfig(perpConfig.key, lpFeeAmt / 2)));
             perpState.utilization.donateUtilizationFees(perpConfig.key, ONE_HALF);
             // console2.log("after donates");
@@ -225,23 +227,33 @@ library PerpLogic {
             // either delta being zero means tokens may have been received out for free (or sent in with no output)
             console2.log("pos.entryPerpDelta", pos.entryPerpDelta);
             console2.log("pos.entryUsdDelta", pos.entryUsdDelta);
-            (uint160 sqpa, , , ) = POOL_MANAGER.getSlot0(perpId);
-            console2.log("price after %6e", sqpa.fullMulDiv(sqpa * SCALE_1E6, UINT_Q96 * UINT_Q96));
+            // (uint160 sqpa, , , ) = POOL_MANAGER.getSlot0(perpId);
+            // console2.log("price after %6e", sqpa.fullMulDiv(sqpa * SCALE_1E6, UINT_Q96 * UINT_Q96));
             if (pos.entryPerpDelta == 0 || pos.entryUsdDelta == 0) revert Mgr.ZeroDelta();
 
             // revert if trade caused too much price impact
             if (notional != pos.entryUsdDelta.abs()) revert Mgr.PriceLimitHit();
+            console2.log("after price limit check");
 
             // insurance funds already in vault; just increment allowance for covering bad debt
             perpState.insurance += insuranceFeeAmt.toUint128();
+            console2.log("after price limit check");
 
-            // update the position's margin to account for fees paid
+            console2.log("margin", params.margin);
+            console2.log("creatorFeeAmt", creatorFeeAmt);
+            console2.log("insuranceFeeAmt", insuranceFeeAmt);
+            console2.log("lpFeeAmt", lpFeeAmt);
+            console2.log("protocolFeeAmt", protocolFeeAmt);
+
+            // update the position's margin to account for fees paid; reverts if fees surpass margin
             // note: this may cause actual opening leverage to differ from leverage specified in params, so always
             // simulate opening for exact values
             pos.margin = params.margin - creatorFeeAmt - insuranceFeeAmt - lpFeeAmt - protocolFeeAmt;
+            console2.log("after margin calc");
 
             if (isLong) perpState.longOI += pos.entryPerpDelta.abs().toUint128();
             else perpState.shortOI += pos.entryPerpDelta.abs().toUint128();
+            console2.log("after oi calc");
 
             int24 endTick;
             (sqrtPriceX96, endTick,,) = POOL_MANAGER.getSlot0(perpId);
@@ -249,10 +261,12 @@ library PerpLogic {
             // after price has moved, replicate crossing the ticks that were crossed in Uniswap in our tick mapping
             // if long, we move upward from startTick to endTick. If short, we move downward from startTick to endTick
             perpState.funding.crossTicks(POOL_MANAGER, perpId, startTick, endTick, perpConfig.key.tickSpacing, !isLong);
+            console2.log("after cross ticks");
 
             // after price has moved, distribute the remaining 1/2 of LP & utilization fees to LPs in range
             Router.executeAction(Router.DONATE, abi.encode(Router.DonateConfig(perpConfig.key, lpFeeAmt / 2)));
             perpState.utilization.donateUtilizationFees(perpConfig.key, ONE_HALF);
+            console2.log("after donates");
 
             // use params.margin instead of pos.margin since this includes the fees paid
             if (!revertChanges) {
@@ -265,9 +279,10 @@ library PerpLogic {
         // disallow low margin amts that may cause potential rounding issues, else store pos in perp positions mapping
         if (pos.margin < MIN_OPENING_MARGIN) revert Mgr.InvalidMargin();
 
-        // margin ratio = margin / notional value
-        // console2.log("pos.margin %6e:", pos.margin);
-        // console2.log("notional %6e:", notional);
+        //margin ratio = margin / notional value
+        console2.log("pos.margin %6e:", pos.margin);
+        console2.log("notional %6e:", notional);
+        console2.log("in contract mr %6e:", pos.margin.fullMulDiv(SCALE_1E6, notional + 1));
         uint256 mr = pos.margin.fullMulDiv(SCALE_1E6, notional + 1);
         // console2.log("mr %6e:", mr);
         pos.marginRatios = perpConfig.marginRatios.marginRatios(perpConfig, isMaker);
