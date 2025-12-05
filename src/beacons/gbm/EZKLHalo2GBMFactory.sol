@@ -10,10 +10,6 @@ import {GBMBeacon} from "./GBMBeacon.sol";
 contract EZKLHalo2GBMFactory {
     /* CONSTANTS */
 
-    /// @notice The initial index for the GBM beacon
-    /// @dev Equal to 100 * 2^96
-    uint256 public constant INITIAL_INDEX_X96 = 7922816251426433759354395033600;
-
     /* EVENTS */
 
     /// @notice Event emitted when a beacon is created
@@ -33,6 +29,7 @@ contract EZKLHalo2GBMFactory {
     /// It is used to calculate SIGMA_UP_EXP_WAD and SIGMA_DOWN_EXP_WAD
     /// @param positiveRate The beacon's positive rate. Must be 0-1 scaled by 1e18. Values < 0.5 cause a downward bias,
     /// and values > 0.5 cause an upward bias
+    /// @param initialIndexX96 The initial index for the GBM beacon
     /// @return beacon The address of the created beacon
     function createBeacon(
         IEZKLHalo2Verifier verifier,
@@ -41,13 +38,14 @@ contract EZKLHalo2GBMFactory {
         uint256 thresholdX96,
         uint256 scalingFactor,
         uint256 sigmaBase,
-        uint256 positiveRate
+        uint256 positiveRate,
+        uint256 initialIndexX96
     ) external returns (address beacon) {
         beacon = address(
             new GBMBeacon(
                 new EZKLHalo2VerifierWrapper(verifier),
                 owner,
-                INITIAL_INDEX_X96,
+                initialIndexX96,
                 initialCardinalityCap,
                 thresholdX96,
                 scalingFactor,
