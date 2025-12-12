@@ -11,7 +11,6 @@ int256 constant INT_Q96 = 0x1000000000000000000000000; // 2^96
 uint24 constant SCALE_1E6 = 1e6; // 10^6
 uint24 constant ONE_HALF = 5e5; // 1/2 * 10^6
 
-
 int24 constant TICK_SPACING = 30;
 uint32 constant TWAVG_WINDOW = 1 hours;
 uint24 constant MIN_OPENING_MARGIN = 5e6; // 5 USDC

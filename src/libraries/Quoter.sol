@@ -27,7 +27,11 @@ library Quoter {
     /// @return unexpectedReason The reason for the revert if not OpenQuote
     /// @return perpDelta The movement of perp contracts during the transaction
     /// @return usdDelta The movement of usd during the transaction
-    function parseOpen(bytes memory reason) internal pure returns (bytes memory unexpectedReason, int256 perpDelta, int256 usdDelta) {
+    function parseOpen(bytes memory reason)
+        internal
+        pure
+        returns (bytes memory unexpectedReason, int256 perpDelta, int256 usdDelta)
+    {
         if (parseSelector(reason) != OpenQuote.selector) return (reason, 0, 0);
         unexpectedReason = "";
 
