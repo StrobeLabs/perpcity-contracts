@@ -96,14 +96,14 @@ library PerpLogic {
         pos.perpId = perpId;
 
         (uint160 sqrtPriceX96, int24 startTick,,) = POOL_MANAGER.getSlot0(perpId);
-        // console2.log("after get slot0");
+        console2.log("after get slot0");
 
         // update cumulative funding trackers based on funding per second at last update and seconds passed since then
         perpState.funding.updateCumlFunding(sqrtPriceX96);
-        // console2.log("after cuml funding update");
+        console2.log("after cuml funding update");
         // update cumulative utilizations based on util fee per second at last update and seconds passed since then
         perpState.utilization.updateCumlUtilization(perpConfig.key, perpState.longOI + perpState.shortOI);
-        // console2.log("after cuml util update");
+        console2.log("after cuml util update");
 
         // set known position details; cumlFunding, badDebt, & cumlUtil wont change for the remainder of this function
         pos.entryCumlFundingX96 = perpState.funding.cumlFundingX96;
@@ -177,8 +177,8 @@ library PerpLogic {
             // TODO: rm if possible
             bool isLong = params.isLong;
             // notional value before fees = margin * leverage
-            notional = params.margin.fullMulDiv(params.levX96, UINT_Q96);
-            // console2.log("after notional");
+            notional = params.margin.fullMulDiv(SCALE_1E6, params.marginRatio);
+            console2.log("after notional");
 
             // calculate fees as percentages of notional value
             (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = perpConfig.fees.fees(perpConfig);
@@ -188,8 +188,33 @@ library PerpLogic {
             uint256 protocolFeeAmt = notional.mulDiv(protocolFee, SCALE_1E6); // protocolFee * notional
             // console2.log("after fees");
 
+            console2.log("margin", params.margin);
+            console2.log("creatorFeeAmt", creatorFeeAmt);
+            console2.log("insuranceFeeAmt", insuranceFeeAmt);
+            console2.log("lpFeeAmt", lpFeeAmt);
+            console2.log("protocolFeeAmt", protocolFeeAmt);
+
+            // update the position's margin to account for fees paid; reverts if fees surpass margin
+            // note: this may cause actual opening leverage to differ from leverage specified in params, so always
+            // simulate opening for exact values
+            pos.margin = params.margin - creatorFeeAmt - insuranceFeeAmt - lpFeeAmt - protocolFeeAmt;
+            console2.log("after margin calc");
+
+            // margin' = margin - fees
+            // margin' / notional' = marginRatio
+            // notional' = margin' / marginRatio
+            // notional' / notional = margin' / margin
+            // notional' = notional * (margin' / margin)
+
             // update notional value to account for fees paid
-            notional -= (creatorFeeAmt + insuranceFeeAmt + lpFeeAmt + protocolFeeAmt);
+            // notional -= (creatorFeeAmt + insuranceFeeAmt + lpFeeAmt + protocolFeeAmt);
+            uint256 notionalBeforeFees = notional;
+            console2.log("params.marginRatio", params.marginRatio);
+            notional = pos.margin.fullMulDiv(SCALE_1E6, params.marginRatio);
+            console2.log("margin before fees %6e", params.margin);
+            console2.log("margin after fees %6e", pos.margin);
+            console2.log("notional before fees %6e", notionalBeforeFees);
+            console2.log("IN CONTRACT NOTIONAL notional after fees %6e", notional);
             // console2.log("after notional - fees");
 
             // before the swap moves the current tick, distribute 1/2 of the calculated LP & accumulated utilization
@@ -215,6 +240,8 @@ library PerpLogic {
                 unspecifiedAmountLimit: params.unspecifiedAmountLimit
             });
 
+            console2.log("IN CONTRACT sqrtPriceLimitX96", sqrtPriceLimitX96(perpConfig, perpState, sqrtPriceX96, !isLong, false));
+
             (uint160 sqpb, , , ) = POOL_MANAGER.getSlot0(perpId);
             console2.log("price before %6e", sqpb.fullMulDiv(sqpb * SCALE_1E6, UINT_Q96 * UINT_Q96));
 
@@ -224,6 +251,9 @@ library PerpLogic {
             bytes memory encodedDeltas = Router.executeAction(Router.SWAP, abi.encode(config));
             (pos.entryPerpDelta, pos.entryUsdDelta) = abi.decode(encodedDeltas, (int256, int256));
 
+            (sqpb, , , ) = POOL_MANAGER.getSlot0(perpId);
+            console2.log("price after %6e", sqpb.fullMulDiv(sqpb * SCALE_1E6, UINT_Q96 * UINT_Q96));
+
             // either delta being zero means tokens may have been received out for free (or sent in with no output)
             console2.log("pos.entryPerpDelta", pos.entryPerpDelta);
             console2.log("pos.entryUsdDelta", pos.entryUsdDelta);
@@ -231,25 +261,15 @@ library PerpLogic {
             // console2.log("price after %6e", sqpa.fullMulDiv(sqpa * SCALE_1E6, UINT_Q96 * UINT_Q96));
             if (pos.entryPerpDelta == 0 || pos.entryUsdDelta == 0) revert Mgr.ZeroDelta();
 
-            // revert if trade caused too much price impact
-            if (notional != pos.entryUsdDelta.abs()) revert Mgr.PriceLimitHit();
+            console2.log("IN CONTRACT notional %6e", notional);
+            console2.log("IN CONTRACT pos.entryUsdDelta.abs() %6e", pos.entryUsdDelta.abs());
+            // revert if trade caused too much price impact or required more liquidity than available
+            if (notional != pos.entryUsdDelta.abs()) revert Mgr.CouldNotFullyFill();
             console2.log("after price limit check");
 
             // insurance funds already in vault; just increment allowance for covering bad debt
             perpState.insurance += insuranceFeeAmt.toUint128();
             console2.log("after price limit check");
-
-            console2.log("margin", params.margin);
-            console2.log("creatorFeeAmt", creatorFeeAmt);
-            console2.log("insuranceFeeAmt", insuranceFeeAmt);
-            console2.log("lpFeeAmt", lpFeeAmt);
-            console2.log("protocolFeeAmt", protocolFeeAmt);
-
-            // update the position's margin to account for fees paid; reverts if fees surpass margin
-            // note: this may cause actual opening leverage to differ from leverage specified in params, so always
-            // simulate opening for exact values
-            pos.margin = params.margin - creatorFeeAmt - insuranceFeeAmt - lpFeeAmt - protocolFeeAmt;
-            console2.log("after margin calc");
 
             if (isLong) perpState.longOI += pos.entryPerpDelta.abs().toUint128();
             else perpState.shortOI += pos.entryPerpDelta.abs().toUint128();

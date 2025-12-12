@@ -83,7 +83,7 @@ interface IPerpManager {
         address holder;
         bool isLong;
         uint128 margin;
-        uint128 levX96;
+        uint24 marginRatio;
         uint128 unspecifiedAmountLimit; // min perps out if long; max perps in if short
     }
 
@@ -154,7 +154,7 @@ interface IPerpManager {
     error PerpDoesNotExist();
     error StartingSqrtPriceTooLow();
     error StartingSqrtPriceTooHigh();
-    error PriceLimitHit();
+    error CouldNotFullyFill();
 
     /* FUNCTIONS */
 
