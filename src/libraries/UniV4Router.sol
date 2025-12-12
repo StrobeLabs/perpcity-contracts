@@ -171,9 +171,7 @@ library UniV4Router {
 
         if (params.isAdd) {
             // revert if amount of currency0 or currency1 sent in is greater than the maximum specified
-            // console2.log("currency0Delta:", currency0Delta);
             revertIfExcessiveAmount(currency0Delta, params.amount0Limit);
-            // console2.log("currency1Delta:", currency1Delta);
             revertIfExcessiveAmount(currency1Delta, params.amount1Limit);
         } else {
             // revert if amount of currency0 or currency1 received is less than the minimum specified
