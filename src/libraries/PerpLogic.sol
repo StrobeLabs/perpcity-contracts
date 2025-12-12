@@ -182,12 +182,6 @@ library PerpLogic {
             // simulate opening for exact values
             pos.margin = params.margin - creatorFeeAmt - insuranceFeeAmt - lpFeeAmt - protocolFeeAmt;
 
-            // margin' = margin - fees
-            // margin' / notional' = marginRatio
-            // notional' = margin' / marginRatio
-            // notional' / notional = margin' / margin
-            // notional' = notional * (margin' / margin)
-
             // update notional value to account for fees paid and keep the original margin ratio
             uint256 notionalBeforeFees = notional;
             notional = pos.margin.fullMulDiv(SCALE_1E6, params.marginRatio);

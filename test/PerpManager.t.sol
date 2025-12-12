@@ -1445,12 +1445,12 @@ contract PerpManagerTest is DeployPoolManager {
             console2.log("Accounting token supply:", ACCOUNTING_TOKEN_SUPPLY);
         } else if (allowance < margin) {
             vm.expectRevert(SafeTransferLib.TransferFromFailed.selector);
-            console2.log("Open maker position reverted: Insufficient allowance");
+            console2.log("Open taker position reverted: Insufficient allowance");
             console2.log("Margin entered:", margin);
             console2.log("Allowance:", allowance);
         } else if (callerBalance < margin) {
             vm.expectRevert(SafeTransferLib.TransferFromFailed.selector);
-            console2.log("Open maker position reverted: Insufficient balance");
+            console2.log("Open taker position reverted: Insufficient balance");
             console2.log("Margin entered:", margin);
             console2.log("Balance:", callerBalance);
         } else if (adjustedMargin < MIN_OPENING_MARGIN.toInt256()) {
