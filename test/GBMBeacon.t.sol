@@ -29,6 +29,7 @@ contract GBMBeaconTest is Test {
     uint256 public thresholdX96 = 39614081257132168796771975168; // 0.5 * 2^96
     uint256 public sigmaBase = 0.001e18;
     uint256 public positiveRate = 0.5e18;
+    uint256 public scalingFactor = 1e18;
 
     uint256 public updateCount = 100;
 
@@ -39,6 +40,7 @@ contract GBMBeaconTest is Test {
             initialIndexX96,
             initialCardinalityCap,
             thresholdX96,
+            scalingFactor,
             sigmaBase,
             positiveRate
         );
