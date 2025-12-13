@@ -5,11 +5,10 @@ import {PerpManager} from "../src/PerpManager.sol";
 
 import {USDC} from "../src/libraries/Constants.sol";
 import {PerpHandler} from "./PerpHandler.sol";
-import {DeployPoolManager} from "./utils/DeployPoolManager.sol";
 import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
 import {Test} from "forge-std/Test.sol";
 
-contract InvariantTest is Test, DeployPoolManager {
+contract InvariantTest is Test {
     function setUp() public {
         // deployPoolManager();
         // deployCodeTo("TestnetUSDC.sol", "", USDC);

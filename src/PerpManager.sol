@@ -3,7 +3,6 @@ pragma solidity 0.8.30;
 
 import {UnlockCallback} from "./UnlockCallback.sol";
 import {IPerpManager} from "./interfaces/IPerpManager.sol";
-
 import {IBeacon} from "./interfaces/beacons/IBeacon.sol";
 import {IBeaconRegistry} from "./interfaces/beacons/IBeaconRegistry.sol";
 import {IFees} from "./interfaces/modules/IFees.sol";
@@ -265,53 +264,53 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     /// @notice Quotes the opening of a maker position without changing state
     /// @param perpId The ID of the perp to simulate opening the position in
     /// @param params The parameters for opening the position
-    /// @return success Whether the transaction would have been successful
+    /// @return unexpectedReason The revert reason if unexpected (empty if successful)
     /// @return perpDelta The movement of perp contracts if the transaction was successful
     /// @return usdDelta The movement of usd if the transaction was successful
     function quoteOpenMakerPosition(PoolId perpId, OpenMakerPositionParams calldata params)
         external
-        returns (bool success, int256 perpDelta, int256 usdDelta)
+        returns (bytes memory unexpectedReason, int256 perpDelta, int256 usdDelta)
     {
         try PerpLogic.openPos(cfgs[perpId], states[perpId], protocolFee, nextPosId, abi.encode(params), true, true) {}
         catch (bytes memory reason) {
-            (success, perpDelta, usdDelta) = Quoter.parseOpen(reason);
+            (unexpectedReason, perpDelta, usdDelta) = Quoter.parseOpen(reason);
         }
     }
 
     /// @notice Quotes the opening of a taker position without changing state
     /// @param perpId The ID of the perp to simulate opening the position in
     /// @param params The parameters for opening the position
-    /// @return success Whether the transaction would have been successful
+    /// @return unexpectedReason The revert reason if unexpected (empty if successful)
     /// @return perpDelta The movement of perp contracts if the transaction was successful
     /// @return usdDelta The movement of usd if the transaction was successful
     function quoteOpenTakerPosition(PoolId perpId, OpenTakerPositionParams calldata params)
         external
-        returns (bool success, int256 perpDelta, int256 usdDelta)
+        returns (bytes memory unexpectedReason, int256 perpDelta, int256 usdDelta)
     {
         try PerpLogic.openPos(cfgs[perpId], states[perpId], protocolFee, nextPosId, abi.encode(params), false, true) {}
         catch (bytes memory reason) {
-            (success, perpDelta, usdDelta) = Quoter.parseOpen(reason);
+            (unexpectedReason, perpDelta, usdDelta) = Quoter.parseOpen(reason);
         }
     }
 
     // TODO: if closing maker, we only quote for maker close but want to quote for resulting taker close as well
     /// @notice Quotes the closing of a position without changing state
     /// @param posId The ID of the position to close
-    /// @return success Whether the transaction would have been successful
+    /// @return unexpectedReason The revert reason if unexpected (empty if successful)
     /// @return pnl The pnl of the position at close
     /// @return funding The funding payment of the position at close
     /// @return netMargin The margin of the position after pnl, funding, and fees
     /// @return wasLiquidated Whether the position was liquidated by the close call
     function quoteClosePosition(uint256 posId)
         external
-        returns (bool success, int256 pnl, int256 funding, uint256 netMargin, bool wasLiquidated)
+        returns (bytes memory unexpectedReason, int256 pnl, int256 funding, uint256 netMargin, bool wasLiquidated)
     {
         // params are minimized / maximized where possible to ensure no reverts
         ClosePositionParams memory params = ClosePositionParams(posId, 0, 0, type(uint128).max);
         PoolId perpId = positions[posId].perpId;
         try PerpLogic.closePosition(cfgs[perpId], states[perpId], positions[posId], ownerOf(posId), params, true) {}
         catch (bytes memory reason) {
-            (success, pnl, funding, netMargin, wasLiquidated) = Quoter.parseClose(reason);
+            (unexpectedReason, pnl, funding, netMargin, wasLiquidated) = Quoter.parseClose(reason);
         }
     }
 }

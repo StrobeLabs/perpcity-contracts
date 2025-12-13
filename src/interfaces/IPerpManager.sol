@@ -83,7 +83,7 @@ interface IPerpManager {
         address holder;
         bool isLong;
         uint128 margin;
-        uint256 levX96;
+        uint24 marginRatio;
         uint128 unspecifiedAmountLimit; // min perps out if long; max perps in if short
     }
 
@@ -145,12 +145,12 @@ interface IPerpManager {
 
     /* ERRORS */
 
-    error InvalidLiquidity(uint128 liquidity);
+    error InvalidLiquidity();
     error InvalidMargin();
     error InvalidCaller();
     error PositionLocked();
     error ZeroDelta();
-    error InvalidMarginRatio(uint256 marginRatio);
+    error InvalidMarginRatio();
     error FeesNotRegistered();
     error MarginRatiosNotRegistered();
     error LockupPeriodNotRegistered();
@@ -160,7 +160,9 @@ interface IPerpManager {
     error MakerNotAllowed();
     error BeaconNotRegistered();
     error PerpDoesNotExist();
-    error InvalidStartingSqrtPriceX96();
+    error StartingSqrtPriceTooLow();
+    error StartingSqrtPriceTooHigh();
+    error CouldNotFullyFill();
 
     /* FUNCTIONS */
 

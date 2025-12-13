@@ -73,8 +73,11 @@ library UtilizationFee {
     /// @notice Donates the accumulated utilization fees to LPs
     /// @param state The utilization fee state to read and update
     /// @param key The key of the perp to donate the utilization fees for
-    function donateUtilizationFees(State storage state, PoolKey calldata key) internal {
-        Router.executeAction(Router.DONATE, abi.encode(Router.DonateConfig(key, state.undonatedUtilFees)));
-        state.undonatedUtilFees = 0;
+    /// @param percent The percentage of the accumulated utilization fees to donate, scaled by 1e6
+    /// @dev This function assumes percent <= 1e6
+    function donateUtilizationFees(State storage state, PoolKey calldata key, uint24 percent) internal {
+        uint256 amount = state.undonatedUtilFees.fullMulDiv(percent, SCALE_1E6);
+        Router.executeAction(Router.DONATE, abi.encode(Router.DonateConfig(key, amount)));
+        state.undonatedUtilFees -= amount.toUint128();
     }
 }

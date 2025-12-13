@@ -24,12 +24,16 @@ library Quoter {
     /// @notice Parses the reason for a revert and returns the data in it
     /// @dev If the error is not RevertOpenQuote, then the original transaction would have failed
     /// @param reason The reason for the revert
-    /// @return success Whether the transaction that caused the revert would have been successful
+    /// @return unexpectedReason The reason for the revert if not OpenQuote
     /// @return perpDelta The movement of perp contracts during the transaction
     /// @return usdDelta The movement of usd during the transaction
-    function parseOpen(bytes memory reason) internal pure returns (bool success, int256 perpDelta, int256 usdDelta) {
-        if (parseSelector(reason) != OpenQuote.selector) return (false, 0, 0);
-        success = true;
+    function parseOpen(bytes memory reason)
+        internal
+        pure
+        returns (bytes memory unexpectedReason, int256 perpDelta, int256 usdDelta)
+    {
+        if (parseSelector(reason) != OpenQuote.selector) return (reason, 0, 0);
+        unexpectedReason = "";
 
         // reason -> reason+0x1f is the length of the reason string
         // reason+0x20 -> reason+0x23 is the selector
@@ -44,7 +48,7 @@ library Quoter {
     /// @notice Parses the reason for a revert and returns the data in it
     /// @dev If the error is not RevertCloseQuote, then the original transaction would have failed
     /// @param reason The reason for the revert
-    /// @return success Whether the transaction that caused the revert would have been successful
+    /// @return unexpectedReason The reason for the revert if not CloseQuote
     /// @return pnl The pnl of the position at close
     /// @return funding The funding payment of the position at close
     /// @return netMargin The margin of the position after pnl, funding, and fees
@@ -52,10 +56,10 @@ library Quoter {
     function parseClose(bytes memory reason)
         internal
         pure
-        returns (bool success, int256 pnl, int256 funding, uint256 netMargin, bool wasLiquidated)
+        returns (bytes memory unexpectedReason, int256 pnl, int256 funding, uint256 netMargin, bool wasLiquidated)
     {
-        if (parseSelector(reason) != CloseQuote.selector) return (false, 0, 0, 0, false);
-        success = true;
+        if (parseSelector(reason) != CloseQuote.selector) return (reason, 0, 0, 0, false);
+        unexpectedReason = "";
 
         // reason -> reason+0x1f is the length of the reason string
         // reason+0x20 -> reason+0x23 is the selector

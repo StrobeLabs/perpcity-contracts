@@ -89,9 +89,9 @@ library UniV4Router {
     /* ERRORS */
 
     /// @notice Thrown when the amount sent in is greater than the maximum amount specified
-    error MaximumAmountExceeded(uint256 maximumAmount, uint256 amountRequested);
+    error MaximumAmountExceeded();
     /// @notice Thrown when the amount received is less than the minimum amount specified
-    error MinimumAmountInsufficient(uint256 minimumAmount, uint256 amountReceived);
+    error MinimumAmountInsufficient();
 
     /* FUNCTIONS */
 
@@ -171,9 +171,7 @@ library UniV4Router {
 
         if (params.isAdd) {
             // revert if amount of currency0 or currency1 sent in is greater than the maximum specified
-            // console2.log("currency0Delta:", currency0Delta);
             revertIfExcessiveAmount(currency0Delta, params.amount0Limit);
-            // console2.log("currency1Delta:", currency1Delta);
             revertIfExcessiveAmount(currency1Delta, params.amount1Limit);
         } else {
             // revert if amount of currency0 or currency1 received is less than the minimum specified
@@ -253,14 +251,14 @@ library UniV4Router {
     /// @param delta The delta of the currency to check
     /// @param min The minimum amount
     function revertIfInsufficientAmount(int256 delta, uint256 min) internal pure {
-        if (delta > 0 && uint256(delta) < min) revert MinimumAmountInsufficient(min, uint256(delta));
+        if (delta > 0 && uint256(delta) < min) revert MinimumAmountInsufficient();
     }
 
     /// @notice Reverts if the amount sent in is greater than the maximum specified
     /// @param delta The delta of the currency to check
     /// @param max The maximum amount
     function revertIfExcessiveAmount(int256 delta, uint256 max) internal pure {
-        if (delta < 0 && uint256(-delta) > max) revert MaximumAmountExceeded(max, uint256(-delta));
+        if (delta < 0 && uint256(-delta) > max) revert MaximumAmountExceeded();
     }
 
     /// TODO: clean below
