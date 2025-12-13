@@ -630,11 +630,12 @@ library PerpLogic {
 
         // sqrtPriceLimit = twAvgSqrtPrice * multiplier; e.g. when price is 100$ and there is a 10% allowed upward
         // movement, sqrtPriceLimit = sqrt(1.1) * sqrt(100) = sqrt(110)
-        limit = twAvgSqrtPX96.fullMulDiv(multiplierX96, UINT_Q96).toUint160();
+        uint256 limit256 = twAvgSqrtPX96.fullMulDiv(multiplierX96, UINT_Q96);
 
         // if the computed sqrt price limit lies outside the min or max bounds of a Uniswap pool, restrict it
         // if this is used for a quote, we override the limit to allow a full swap
-        if (limit > TickMath.MAX_SQRT_PRICE || (isQuoting && !zeroForOne)) limit = TickMath.MAX_SQRT_PRICE - 1;
-        if (limit < TickMath.MIN_SQRT_PRICE || (isQuoting && zeroForOne)) limit = TickMath.MIN_SQRT_PRICE + 1;
+        if (limit256 > TickMath.MAX_SQRT_PRICE || (isQuoting && !zeroForOne)) limit256 = TickMath.MAX_SQRT_PRICE - 1;
+        if (limit256 < TickMath.MIN_SQRT_PRICE || (isQuoting && zeroForOne)) limit256 = TickMath.MIN_SQRT_PRICE + 1;
+        return limit256.toUint160();
     }
 }
