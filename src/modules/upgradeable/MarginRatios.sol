@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IPerpManager as Mgr} from "../interfaces/IPerpManager.sol";
-import {IMarginRatios} from "../interfaces/modules/IMarginRatios.sol";
+import {IPerpManager as Mgr} from "../../interfaces/IPerpManager.sol";
+import {IMarginRatios} from "../../interfaces/modules/IMarginRatios.sol";
+import {Ownable} from "@solady/src/auth/Ownable.sol";
+
+import {Initializable} from "@solady/src/utils/Initializable.sol";
+import {UUPSUpgradeable} from "@solady/src/utils/UUPSUpgradeable.sol";
 
 /// @title MarginRatios
-/// @notice A basic implementation of a margin ratios module
-contract MarginRatios is IMarginRatios {
+/// @notice A basic implementation of an upgradeable margin ratios module
+contract MarginRatios is IMarginRatios, UUPSUpgradeable, Initializable, Ownable {
     /* CONSTANTS */
 
     /// @notice The minimum margin ratio for maker positions, equivalent to 90% or 1.11x leverage
@@ -23,7 +27,25 @@ contract MarginRatios is IMarginRatios {
     /// @notice The margin ratio at which taker positions are liquidatable, equivalent to 5% or 20x leverage
     uint24 public constant LIQUIDATION_TAKER_RATIO = 0.05e6;
 
+    /* CONSTRUCTOR */
+
+    /// @dev Locks the implementation contract.
+    constructor() {
+        _disableInitializers();
+    }
+
+    /* INITIALIZER */
+
+    /// @notice Initializes the proxy state.
+    /// @param owner_ Owner who can authorize upgrades.
+    function initialize(address owner_) external initializer {
+        _initializeOwner(owner_);
+    }
+
     /* FUNCTIONS */
+
+    /// @inheritdoc UUPSUpgradeable
+    function _authorizeUpgrade(address) internal override onlyOwner {}
 
     /// @inheritdoc IMarginRatios
     function marginRatios(Mgr.PerpConfig calldata, bool maker) external pure returns (MarginRatios memory) {
