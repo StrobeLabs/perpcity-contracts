@@ -13,16 +13,15 @@ contract CreatePerpTest is PerpManagerTestBase {
     }
 
     function test_CreatePerp_Reverts_BeaconNotRegistered() public {
-        uint256 initialIndexX96 = vm.randomUint();
-        uint16 initialCardinalityCap = uint16(vm.randomUint(0, type(uint16).max));
-        address beacon = address(deployBeacon(initialIndexX96, initialCardinalityCap));
-        
-        vm.startPrank(owner);
-        perpManager.registerFeesModule(fees);
-        perpManager.registerMarginRatiosModule(marginRatios);
-        perpManager.registerLockupPeriodModule(lockup);
-        perpManager.registerSqrtPriceImpactLimitModule(sqrtPriceImpactLimit);
-        vm.stopPrank();
+        address beacon = environment(Environment({
+            initialBeaconIndexX96: vm.randomUint(),
+            initialBeaconCardinalityCap: uint16(vm.randomUint(0, type(uint16).max)),
+            registerBeacon: false,
+            registerFees: true,
+            registerMarginRatios: true,
+            registerLockup: true,
+            registerSqrtPriceImpactLimit: true
+        }));
 
         address perpCreator = vm.randomAddress();
         uint160 startingSqrtPriceX96 = uint160(vm.randomUint(MIN_STARTING_SQRT_PRICE_X96, MAX_STARTING_SQRT_PRICE_X96));
@@ -41,16 +40,15 @@ contract CreatePerpTest is PerpManagerTestBase {
     }
 
     function test_CreatePerp_Reverts_FeesNotRegistered() public {
-        uint256 initialIndexX96 = vm.randomUint();
-        uint16 initialCardinalityCap = uint16(vm.randomUint(0, type(uint16).max));
-        address beacon = address(deployBeacon(initialIndexX96, initialCardinalityCap));
-
-        vm.startPrank(owner);
-        beaconRegistry.registerBeacon(IBeacon(beacon));
-        perpManager.registerMarginRatiosModule(marginRatios);
-        perpManager.registerLockupPeriodModule(lockup);
-        perpManager.registerSqrtPriceImpactLimitModule(sqrtPriceImpactLimit);
-        vm.stopPrank();
+        address beacon = environment(Environment({
+            initialBeaconIndexX96: vm.randomUint(),
+            initialBeaconCardinalityCap: uint16(vm.randomUint(0, type(uint16).max)),
+            registerBeacon: true,
+            registerFees: false,
+            registerMarginRatios: true,
+            registerLockup: true,
+            registerSqrtPriceImpactLimit: true
+        }));
 
         address perpCreator = vm.randomAddress();
         uint160 startingSqrtPriceX96 = uint160(vm.randomUint(MIN_STARTING_SQRT_PRICE_X96, MAX_STARTING_SQRT_PRICE_X96));
@@ -69,16 +67,15 @@ contract CreatePerpTest is PerpManagerTestBase {
     }
 
     function test_CreatePerp_Reverts_MarginRatiosNotRegistered() public {
-        uint256 initialIndexX96 = vm.randomUint();
-        uint16 initialCardinalityCap = uint16(vm.randomUint(0, type(uint16).max));
-        address beacon = address(deployBeacon(initialIndexX96, initialCardinalityCap));
-        
-        vm.startPrank(owner);
-        beaconRegistry.registerBeacon(IBeacon(beacon));
-        perpManager.registerFeesModule(fees);
-        perpManager.registerLockupPeriodModule(lockup);
-        perpManager.registerSqrtPriceImpactLimitModule(sqrtPriceImpactLimit);
-        vm.stopPrank();
+        address beacon = environment(Environment({
+            initialBeaconIndexX96: vm.randomUint(),
+            initialBeaconCardinalityCap: uint16(vm.randomUint(0, type(uint16).max)),
+            registerBeacon: true,
+            registerFees: true,
+            registerMarginRatios: false,
+            registerLockup: true,
+            registerSqrtPriceImpactLimit: true
+        }));
 
         address perpCreator = vm.randomAddress();
         uint160 startingSqrtPriceX96 = uint160(vm.randomUint(MIN_STARTING_SQRT_PRICE_X96, MAX_STARTING_SQRT_PRICE_X96));
@@ -97,16 +94,15 @@ contract CreatePerpTest is PerpManagerTestBase {
     }
 
     function test_CreatePerp_Reverts_LockupPeriodNotRegistered() public {
-        uint256 initialIndexX96 = vm.randomUint();
-        uint16 initialCardinalityCap = uint16(vm.randomUint(0, type(uint16).max));
-        address beacon = address(deployBeacon(initialIndexX96, initialCardinalityCap));
-
-        vm.startPrank(owner);
-        beaconRegistry.registerBeacon(IBeacon(beacon));
-        perpManager.registerFeesModule(fees);
-        perpManager.registerMarginRatiosModule(marginRatios);
-        perpManager.registerSqrtPriceImpactLimitModule(sqrtPriceImpactLimit);
-        vm.stopPrank();
+        address beacon = environment(Environment({
+            initialBeaconIndexX96: vm.randomUint(),
+            initialBeaconCardinalityCap: uint16(vm.randomUint(0, type(uint16).max)),
+            registerBeacon: true,
+            registerFees: true,
+            registerMarginRatios: true,
+            registerLockup: false,
+            registerSqrtPriceImpactLimit: true
+        }));
 
         address perpCreator = vm.randomAddress();
         uint160 startingSqrtPriceX96 = uint160(vm.randomUint(MIN_STARTING_SQRT_PRICE_X96, MAX_STARTING_SQRT_PRICE_X96));
@@ -125,16 +121,15 @@ contract CreatePerpTest is PerpManagerTestBase {
     }
     
     function test_CreatePerp_Reverts_SqrtPriceImpactLimitNotRegistered() public {
-        uint256 initialIndexX96 = vm.randomUint();
-        uint16 initialCardinalityCap = uint16(vm.randomUint(0, type(uint16).max));
-        address beacon = address(deployBeacon(initialIndexX96, initialCardinalityCap));
-
-        vm.startPrank(owner);
-        beaconRegistry.registerBeacon(IBeacon(beacon));
-        perpManager.registerFeesModule(fees);
-        perpManager.registerMarginRatiosModule(marginRatios);
-        perpManager.registerLockupPeriodModule(lockup);
-        vm.stopPrank();
+        address beacon = environment(Environment({
+            initialBeaconIndexX96: vm.randomUint(),
+            initialBeaconCardinalityCap: uint16(vm.randomUint(0, type(uint16).max)),
+            registerBeacon: true,
+            registerFees: true,
+            registerMarginRatios: true,
+            registerLockup: true,
+            registerSqrtPriceImpactLimit: false
+        }));
 
         address perpCreator = vm.randomAddress();
         uint160 startingSqrtPriceX96 = uint160(vm.randomUint(MIN_STARTING_SQRT_PRICE_X96, MAX_STARTING_SQRT_PRICE_X96));
@@ -153,10 +148,56 @@ contract CreatePerpTest is PerpManagerTestBase {
     }
 
     function test_CreatePerp_Reverts_StartingSqrtPriceTooLow() public {
-        // TODO make utility for creating perp and only taking beacon and starting price as input (or generalie all this repeated code)
+        address beacon = environment(Environment({
+            initialBeaconIndexX96: vm.randomUint(),
+            initialBeaconCardinalityCap: uint16(vm.randomUint(0, type(uint16).max)),
+            registerBeacon: true,
+            registerFees: true,
+            registerMarginRatios: true,
+            registerLockup: true,
+            registerSqrtPriceImpactLimit: true
+        }));
+
+        address perpCreator = vm.randomAddress();
+        uint160 startingSqrtPriceX96 = uint160(vm.randomUint(0, MIN_STARTING_SQRT_PRICE_X96 - 1));
+
+        vm.expectRevert(IPerpManager.StartingSqrtPriceTooLow.selector);
+        
+        vm.prank(perpCreator);
+        perpManager.createPerp(IPerpManager.CreatePerpParams({
+            beacon: beacon,
+            fees: fees,
+            marginRatios: marginRatios,
+            lockupPeriod: lockup,
+            sqrtPriceImpactLimit: sqrtPriceImpactLimit,
+            startingSqrtPriceX96: startingSqrtPriceX96
+        }));
     }
 
     function test_CreatePerp_Reverts_StartingSqrtPriceTooHigh() public {
+        address beacon = environment(Environment({
+            initialBeaconIndexX96: vm.randomUint(),
+            initialBeaconCardinalityCap: uint16(vm.randomUint(0, type(uint16).max)),
+            registerBeacon: true,
+            registerFees: true,
+            registerMarginRatios: true,
+            registerLockup: true,
+            registerSqrtPriceImpactLimit: true
+        }));
 
+        address perpCreator = vm.randomAddress();
+        uint160 startingSqrtPriceX96 = uint160(vm.randomUint(MAX_STARTING_SQRT_PRICE_X96 + 1, type(uint160).max));
+
+        vm.expectRevert(IPerpManager.StartingSqrtPriceTooHigh.selector);
+        
+        vm.prank(perpCreator);
+        perpManager.createPerp(IPerpManager.CreatePerpParams({
+            beacon: beacon,
+            fees: fees,
+            marginRatios: marginRatios,
+            lockupPeriod: lockup,
+            sqrtPriceImpactLimit: sqrtPriceImpactLimit,
+            startingSqrtPriceX96: startingSqrtPriceX96
+        }));
     }
 }

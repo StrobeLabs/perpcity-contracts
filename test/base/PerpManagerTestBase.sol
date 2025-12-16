@@ -14,8 +14,19 @@ import {Lockup} from "../../src/modules/Lockup.sol";
 import {SqrtPriceImpactLimit} from "../../src/modules/SqrtPriceImpactLimit.sol";
 import {ERC20} from "@solady/src/tokens/ERC20.sol";
 import {TestnetUSDC} from "../utils/TestnetUSDC.sol";
+import {IBeacon} from "../../src/interfaces/beacons/IBeacon.sol";
 
 abstract contract PerpManagerTestBase is Test {
+    struct Environment {
+        uint256 initialBeaconIndexX96;
+        uint16 initialBeaconCardinalityCap;
+        bool registerBeacon;
+        bool registerFees;
+        bool registerMarginRatios;
+        bool registerLockup;
+        bool registerSqrtPriceImpactLimit;
+    }
+
     IPoolManager public poolManager = IPoolManager(BASE_SEPOLIA_POOL_MANAGER);
     ERC20 public usdc = ERC20(USDC);
 
@@ -51,10 +62,18 @@ abstract contract PerpManagerTestBase is Test {
         sqrtPriceImpactLimit = new SqrtPriceImpactLimit();
     }
 
-    /* DEPLOYERS */
+    function environment(Environment memory env) internal returns (address beacon) {
+        beacon = address(new OwnableBeacon(owner, env.initialBeaconIndexX96, env.initialBeaconCardinalityCap));
 
-    function deployBeacon(uint256 initialIndexX96, uint16 initialCardinalityCap) internal returns (OwnableBeacon beacon) {
-        beacon = new OwnableBeacon(owner, initialIndexX96, initialCardinalityCap);
+        vm.startPrank(owner);
+
+        if (env.registerBeacon) beaconRegistry.registerBeacon(IBeacon(beacon));
+        if (env.registerFees) perpManager.registerFeesModule(fees);
+        if (env.registerMarginRatios) perpManager.registerMarginRatiosModule(marginRatios);
+        if (env.registerLockup) perpManager.registerLockupPeriodModule(lockup);
+        if (env.registerSqrtPriceImpactLimit) perpManager.registerSqrtPriceImpactLimitModule(sqrtPriceImpactLimit);
+
+        vm.stopPrank();
     }
 
     /* UTILITY */
@@ -64,43 +83,4 @@ abstract contract PerpManagerTestBase is Test {
     function time() external view returns (uint256) {
         return block.timestamp;
     }
-
-    // function x96toE6(uint256 x96) internal pure returns (uint256) {
-    //     return FixedPointMathLib.fullMulDiv(x96, SCALE_1E6, UINT_Q96);
-    // }
-
-    // function x96toE6(int256 x96) internal pure returns (int256) {
-    //     return SignedMath.fullMulDivSigned(x96, SCALE_1E6.toInt256(), UINT_Q96);
-    // }
-
-    // function sqrtPriceX96ToPriceX96(uint160 sqrtPriceX96) internal pure returns (uint256) {
-    //     return FixedPointMathLib.fullMulDiv(sqrtPriceX96, sqrtPriceX96, UINT_Q96);
-    // }
-
-    // function cfg(PoolId perpId) internal view returns (IPerpManager.PerpConfig memory perpConfig) {
-    //     (
-    //         perpConfig.key,
-    //         perpConfig.creator,
-    //         perpConfig.vault,
-    //         perpConfig.beacon,
-    //         perpConfig.fees,
-    //         perpConfig.marginRatios,
-    //         perpConfig.lockupPeriod,
-    //         perpConfig.sqrtPriceImpactLimit
-    //     ) = perpManager.cfgs(perpId);
-    // }
-
-    // function pos(uint256 posId) internal view returns (IPerpManager.Position memory position) {
-    //     (
-    //         position.perpId,
-    //         position.margin,
-    //         position.entryPerpDelta,
-    //         position.entryUsdDelta,
-    //         position.entryCumlFundingX96,
-    //         position.entryCumlBadDebtX96,
-    //         position.entryCumlUtilizationX96,
-    //         position.marginRatios,
-    //         position.makerDetails
-    //     ) = perpManager.positions(posId);
-    // }
 }
