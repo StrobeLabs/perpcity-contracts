@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IPerpManager} from "../interfaces/IPerpManager.sol";
-import {ISqrtPriceImpactLimit} from "../interfaces/modules/ISqrtPriceImpactLimit.sol";
+import {IPerpManager} from "../../interfaces/IPerpManager.sol";
+import {ISqrtPriceImpactLimit} from "../../interfaces/modules/ISqrtPriceImpactLimit.sol";
 
 /// @title SqrtPriceImpactLimit
 /// @notice A basic implementation of a sqrt price impact limit module

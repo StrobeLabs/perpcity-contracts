@@ -14,14 +14,13 @@ import {IMarginRatios} from "../src/interfaces/modules/IMarginRatios.sol";
 import {ISqrtPriceImpactLimit} from "../src/interfaces/modules/ISqrtPriceImpactLimit.sol";
 import {SCALE_1E6} from "../src/libraries/Constants.sol";
 import "../src/libraries/Constants.sol";
-
 import {Quoter} from "../src/libraries/Quoter.sol";
 import {SignedMath} from "../src/libraries/SignedMath.sol";
 import {UniV4Router} from "../src/libraries/UniV4Router.sol";
-import {Fees} from "../src/modules/Fees.sol";
-import {Lockup} from "../src/modules/Lockup.sol";
-import {MarginRatios} from "../src/modules/MarginRatios.sol";
-import {SqrtPriceImpactLimit} from "../src/modules/SqrtPriceImpactLimit.sol";
+import {Fees} from "../src/modules/static/Fees.sol";
+import {Lockup} from "../src/modules/static/Lockup.sol";
+import {MarginRatios} from "../src/modules/static/MarginRatios.sol";
+import {SqrtPriceImpactLimit} from "../src/modules/static/SqrtPriceImpactLimit.sol";
 import {DeployPoolManager} from "./utils/DeployPoolManager.sol";
 import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
