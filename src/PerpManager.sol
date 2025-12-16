@@ -221,6 +221,13 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
 
     /* VIEW FUNCTIONS */
 
+    /// @notice Returns the cardinality cap for a perp
+    /// @param perpId The ID of the perp to get the cardinality cap for
+    /// @return cardinalityCap The cardinality cap for the perp
+    function cardinalityCap(PoolId perpId) external view returns (uint16) {
+        return states[perpId].twAvg.cardinalityCap;
+    }
+
     /// @notice Returns the time-weighted average sqrt price of a perp, scaled by 2^96
     /// @param perpId The ID of the perp to get the time-weighted average sqrt price of
     /// @param lookbackWindow The lookback window in seconds to calculate the time-weighted average over

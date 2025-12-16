@@ -8,8 +8,8 @@ import {IPerpManager} from "../src/interfaces/IPerpManager.sol";
 contract ProtocolFeeTest is PerpManagerTestBase {
     /// @dev fees are always set by the owner in this test
     function testFuzz_SetProtocolFee(uint24 nextProtocolFee1, uint24 nextProtocolFee2) public {
-        assertEq(perpManager.protocolFee(), 0);
-        
+        uint24 protocolFeeBefore = perpManager.protocolFee();
+
         // test setting first protocol fee
         bool isFee1TooLarge = nextProtocolFee1 > perpManager.MAX_PROTOCOL_FEE();
         if (isFee1TooLarge) vm.expectRevert(IPerpManager.FeeTooLarge.selector);
@@ -17,7 +17,7 @@ contract ProtocolFeeTest is PerpManagerTestBase {
         vm.prank(owner);
         perpManager.setProtocolFee(nextProtocolFee1);
 
-        uint24 protocolFeeAfterFirstSet = isFee1TooLarge ? 0 : nextProtocolFee1;
+        uint24 protocolFeeAfterFirstSet = isFee1TooLarge ? protocolFeeBefore : nextProtocolFee1;
         assertEq(perpManager.protocolFee(), protocolFeeAfterFirstSet);
 
         // test setting second protocol fee

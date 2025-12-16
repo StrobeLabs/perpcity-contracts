@@ -15,6 +15,9 @@ import {SqrtPriceImpactLimit} from "../../src/modules/SqrtPriceImpactLimit.sol";
 import {ERC20} from "@solady/src/tokens/ERC20.sol";
 import {TestnetUSDC} from "../utils/TestnetUSDC.sol";
 import {IBeacon} from "../../src/interfaces/beacons/IBeacon.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {IPerpManager} from "../../src/interfaces/IPerpManager.sol";
 
 abstract contract PerpManagerTestBase is Test {
     struct Environment {
@@ -25,6 +28,9 @@ abstract contract PerpManagerTestBase is Test {
         bool registerMarginRatios;
         bool registerLockup;
         bool registerSqrtPriceImpactLimit;
+        bool createPerp;
+        address perpCreator;
+        uint160 startingSqrtPriceX96;
     }
 
     IPoolManager public poolManager = IPoolManager(BASE_SEPOLIA_POOL_MANAGER);
@@ -62,18 +68,26 @@ abstract contract PerpManagerTestBase is Test {
         sqrtPriceImpactLimit = new SqrtPriceImpactLimit();
     }
 
-    function environment(Environment memory env) internal returns (address beacon) {
+    function environment(Environment memory env) internal returns (address beacon, PoolId perpId) {
         beacon = address(new OwnableBeacon(owner, env.initialBeaconIndexX96, env.initialBeaconCardinalityCap));
 
         vm.startPrank(owner);
-
         if (env.registerBeacon) beaconRegistry.registerBeacon(IBeacon(beacon));
         if (env.registerFees) perpManager.registerFeesModule(fees);
         if (env.registerMarginRatios) perpManager.registerMarginRatiosModule(marginRatios);
         if (env.registerLockup) perpManager.registerLockupPeriodModule(lockup);
         if (env.registerSqrtPriceImpactLimit) perpManager.registerSqrtPriceImpactLimitModule(sqrtPriceImpactLimit);
-
         vm.stopPrank();
+
+        vm.prank(env.perpCreator);
+        perpId = perpManager.createPerp(IPerpManager.CreatePerpParams({
+            beacon: beacon,
+            fees: fees,
+            marginRatios: marginRatios,
+            lockupPeriod: lockup,
+            sqrtPriceImpactLimit: sqrtPriceImpactLimit,
+            startingSqrtPriceX96: env.startingSqrtPriceX96
+        }));
     }
 
     /* UTILITY */
@@ -82,5 +96,13 @@ abstract contract PerpManagerTestBase is Test {
     ///      call this.time() to get an up to date value
     function time() external view returns (uint256) {
         return block.timestamp;
+    }
+
+    function slot0(PoolId perpId) internal view returns (uint160 sqrtPriceX96, int24 tick, uint24 protocolFee, uint24 lpFee) {
+        (sqrtPriceX96, tick, protocolFee, lpFee) = StateLibrary.getSlot0(poolManager, perpId);
+    }
+
+    function config(PoolId perpId) internal view returns (IPerpManager.PerpConfig memory perpConfig) {
+        (perpConfig.key, perpConfig.creator, perpConfig.vault, perpConfig.beacon, perpConfig.fees, perpConfig.marginRatios, perpConfig.lockupPeriod, perpConfig.sqrtPriceImpactLimit) = perpManager.cfgs(perpId);
     }
 }
