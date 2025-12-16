@@ -14,7 +14,7 @@ import {IMarginRatios} from "../src/interfaces/modules/IMarginRatios.sol";
 import {ISqrtPriceImpactLimit} from "../src/interfaces/modules/ISqrtPriceImpactLimit.sol";
 import {SCALE_1E6} from "../src/libraries/Constants.sol";
 import "../src/libraries/Constants.sol";
-
+import {Test} from "forge-std/Test.sol";
 import {Quoter} from "../src/libraries/Quoter.sol";
 import {SignedMath} from "../src/libraries/SignedMath.sol";
 import {UniV4Router} from "../src/libraries/UniV4Router.sol";
@@ -22,7 +22,6 @@ import {Fees} from "../src/modules/Fees.sol";
 import {Lockup} from "../src/modules/Lockup.sol";
 import {MarginRatios} from "../src/modules/MarginRatios.sol";
 import {SqrtPriceImpactLimit} from "../src/modules/SqrtPriceImpactLimit.sol";
-import {DeployPoolManager} from "./utils/DeployPoolManager.sol";
 import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {ERC20} from "@solady/src/tokens/ERC20.sol";
@@ -31,7 +30,7 @@ import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {LiquidityMath} from "@uniswap/v4-core/src/libraries/LiquidityMath.sol";
 import {Pool} from "@uniswap/v4-core/src/libraries/Pool.sol";
 import {SafeCast} from "@uniswap/v4-core/src/libraries/SafeCast.sol";
-
+import {BASE_SEPOLIA_POOL_MANAGER, BASE_SEPOLIA_POOL_MANAGER_BYTECODE} from "./utils/PoolManagerBytecode.sol";
 import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickBitmap} from "@uniswap/v4-core/src/libraries/TickBitmap.sol";
@@ -44,7 +43,7 @@ import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
 import {SafeTransferLib} from "solady/utils/SafeTransferLib.sol";
 
-contract PerpManagerTest is DeployPoolManager {
+contract PerpManagerTest is Test {
     using SafeCastLib for *;
     using FixedPointMathLib for *;
     using StateLibrary for *;
@@ -56,7 +55,7 @@ contract PerpManagerTest is DeployPoolManager {
     address public immutable TAKER1 = makeAddr("taker1");
     address public immutable TAKER2 = makeAddr("taker2");
 
-    IPoolManager public poolManager;
+    IPoolManager public poolManager = IPoolManager(BASE_SEPOLIA_POOL_MANAGER);
     IBeaconRegistry public beaconRegistry;
     PerpManager public perpManager;
     IBeacon public beacon;
@@ -69,7 +68,7 @@ contract PerpManagerTest is DeployPoolManager {
     uint16 public constant INITIAL_CARDINALITY_CAP = 100;
 
     function setUp() public {
-        poolManager = deployPoolManager();
+        vm.etch(address(BASE_SEPOLIA_POOL_MANAGER), BASE_SEPOLIA_POOL_MANAGER_BYTECODE);
         deployCodeTo("TestnetUSDC.sol", "", USDC);
         beaconRegistry = new BeaconRegistry(OWNER);
         perpManager = new PerpManager(OWNER, beaconRegistry);
