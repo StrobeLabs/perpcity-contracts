@@ -19,6 +19,7 @@ import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {console2} from "forge-std/console2.sol";
 
 /// @title PerpLogic
 /// @notice Library for the logic of the perp manager
@@ -44,8 +45,8 @@ library PerpLogic {
         mapping(PoolId => Mgr.PerpState) storage perpStates,
         Mgr.CreatePerpParams calldata params
     ) external returns (PoolId perpId) {
-        if (params.startingSqrtPriceX96 < MIN_STARTING_SQRT_PRICE_X96) revert Mgr.StartingSqrtPriceTooLow();
-        if (params.startingSqrtPriceX96 > MAX_STARTING_SQRT_PRICE_X96) revert Mgr.StartingSqrtPriceTooHigh();
+        if (params.startingSqrtPriceX96 < MIN_SQRT_PRICE_X96) revert Mgr.StartingSqrtPriceTooLow();
+        if (params.startingSqrtPriceX96 > MAX_SQRT_PRICE_X96) revert Mgr.StartingSqrtPriceTooHigh();
 
         // prepare params for creating a pool in Uniswap
         Router.CreatePoolConfig memory config = Router.CreatePoolConfig(TICK_SPACING, params.startingSqrtPriceX96);
@@ -114,7 +115,8 @@ library PerpLogic {
         if (isMaker) {
             Mgr.OpenMakerPositionParams memory params = abi.decode(encodedParams, (Mgr.OpenMakerPositionParams));
 
-            if (params.liquidity == 0) revert Mgr.InvalidLiquidity();
+            if (params.liquidity == 0) revert Mgr.ZeroLiquidity();
+            if (params.tickLower < MIN_TICK || params.tickUpper > MAX_TICK) revert Mgr.TicksOutOfBounds();
 
             pos.margin = params.margin;
 
@@ -250,6 +252,9 @@ library PerpLogic {
 
         //margin ratio = margin / notional value
         uint256 mr = pos.margin.fullMulDiv(SCALE_1E6, notional + 1);
+        console2.log("ic mr", mr);
+        console2.log("ic margin", pos.margin);
+        console2.log("ic notional + 1", notional + 1);
         pos.marginRatios = perpConfig.marginRatios.marginRatios(perpConfig, isMaker);
 
         // ensure margin ratio is within bounds

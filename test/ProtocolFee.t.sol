@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {IPerpManager} from "../src/interfaces/IPerpManager.sol";
 import {PerpManagerTestBase} from "./base/PerpManagerTestBase.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
-import {IPerpManager} from "../src/interfaces/IPerpManager.sol";
 
 contract ProtocolFeeTest is PerpManagerTestBase {
     /// @dev fees are always set by the owner in this test

@@ -15,7 +15,9 @@ int24 constant TICK_SPACING = 30;
 uint32 constant TWAVG_WINDOW = 1 hours;
 uint24 constant MIN_OPENING_MARGIN = 5e6; // 5 USDC
 uint256 constant INTERVAL = 1 days;
-uint160 constant MIN_STARTING_SQRT_PRICE_X96 = 7922816251426433759354395034; // sqrt(0.01) * 2^96
-uint160 constant MAX_STARTING_SQRT_PRICE_X96 = 2505414483750479311864138015696; // sqrt(1000) * 2^96
+uint160 constant MIN_SQRT_PRICE_X96 = 2505414483750479311864138016; // sqrt(0.001) * 2^96
+uint160 constant MAX_SQRT_PRICE_X96 = 2505414483750479311864138015696; // sqrt(1000) * 2^96
+int24 constant MIN_TICK = -69090; // slightly less than TickMath.getTickAtSqrtPrice(MIN_SQRT_PRICE_X96)
+int24 constant MAX_TICK = 69090; // slightly more than TickMath.getTickAtSqrtPrice(MAX_SQRT_PRICE_X96)
 
 uint256 constant ACCOUNTING_TOKEN_SUPPLY = type(uint120).max;

@@ -145,7 +145,8 @@ interface IPerpManager {
 
     /* ERRORS */
 
-    error InvalidLiquidity();
+    error ZeroLiquidity();
+    error TicksOutOfBounds();
     error InvalidMargin();
     error InvalidCaller();
     error PositionLocked();

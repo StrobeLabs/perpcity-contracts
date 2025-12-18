@@ -14,7 +14,7 @@ import {IMarginRatios} from "../src/interfaces/modules/IMarginRatios.sol";
 import {ISqrtPriceImpactLimit} from "../src/interfaces/modules/ISqrtPriceImpactLimit.sol";
 import {SCALE_1E6} from "../src/libraries/Constants.sol";
 import "../src/libraries/Constants.sol";
-import {Test} from "forge-std/Test.sol";
+
 import {Quoter} from "../src/libraries/Quoter.sol";
 import {SignedMath} from "../src/libraries/SignedMath.sol";
 import {UniV4Router} from "../src/libraries/UniV4Router.sol";
@@ -22,6 +22,8 @@ import {Fees} from "../src/modules/Fees.sol";
 import {Lockup} from "../src/modules/Lockup.sol";
 import {MarginRatios} from "../src/modules/MarginRatios.sol";
 import {SqrtPriceImpactLimit} from "../src/modules/SqrtPriceImpactLimit.sol";
+
+import {BASE_SEPOLIA_POOL_MANAGER, BASE_SEPOLIA_POOL_MANAGER_BYTECODE} from "./utils/PoolManagerBytecode.sol";
 import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {ERC20} from "@solady/src/tokens/ERC20.sol";
@@ -30,7 +32,6 @@ import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {LiquidityMath} from "@uniswap/v4-core/src/libraries/LiquidityMath.sol";
 import {Pool} from "@uniswap/v4-core/src/libraries/Pool.sol";
 import {SafeCast} from "@uniswap/v4-core/src/libraries/SafeCast.sol";
-import {BASE_SEPOLIA_POOL_MANAGER, BASE_SEPOLIA_POOL_MANAGER_BYTECODE} from "./utils/PoolManagerBytecode.sol";
 import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickBitmap} from "@uniswap/v4-core/src/libraries/TickBitmap.sol";
@@ -39,6 +40,7 @@ import {BalanceDelta, BalanceDeltaLibrary, toBalanceDelta} from "@uniswap/v4-cor
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {PoolId, PoolKey} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
+import {Test} from "forge-std/Test.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
 import {SafeTransferLib} from "solady/utils/SafeTransferLib.sol";
@@ -132,8 +134,7 @@ contract PerpManagerTest is Test {
         public
     {
         console2.log();
-        startingSqrtPriceX96 =
-            bound(startingSqrtPriceX96, MIN_STARTING_SQRT_PRICE_X96 - 1, MAX_STARTING_SQRT_PRICE_X96 + 1).toUint160();
+        startingSqrtPriceX96 = bound(startingSqrtPriceX96, MIN_SQRT_PRICE_X96 - 1, MAX_SQRT_PRICE_X96 + 1).toUint160();
         console2.log();
 
         registerModules(OWNER);
@@ -167,8 +168,7 @@ contract PerpManagerTest is Test {
         vm.assume(openMakerPosCaller != address(perpManager));
 
         console2.log();
-        startingSqrtPriceX96 =
-            bound(startingSqrtPriceX96, MIN_STARTING_SQRT_PRICE_X96 - 1, MAX_STARTING_SQRT_PRICE_X96 + 1).toUint160();
+        startingSqrtPriceX96 = bound(startingSqrtPriceX96, MIN_SQRT_PRICE_X96 - 1, MAX_SQRT_PRICE_X96 + 1).toUint160();
         console2.log();
 
         registerModules(OWNER);
@@ -208,8 +208,7 @@ contract PerpManagerTest is Test {
         vm.assume(openMakerPosCaller != address(perpManager));
 
         console2.log();
-        startingSqrtPriceX96 =
-            bound(startingSqrtPriceX96, MIN_STARTING_SQRT_PRICE_X96 - 1, MAX_STARTING_SQRT_PRICE_X96 + 1).toUint160();
+        startingSqrtPriceX96 = bound(startingSqrtPriceX96, MIN_SQRT_PRICE_X96 - 1, MAX_SQRT_PRICE_X96 + 1).toUint160();
         console2.log();
 
         registerModules(OWNER);
@@ -248,8 +247,7 @@ contract PerpManagerTest is Test {
 
         console2.log();
 
-        startingSqrtPriceX96 =
-            bound(startingSqrtPriceX96, MIN_STARTING_SQRT_PRICE_X96 - 1, MAX_STARTING_SQRT_PRICE_X96 + 1).toUint160();
+        startingSqrtPriceX96 = bound(startingSqrtPriceX96, MIN_SQRT_PRICE_X96 - 1, MAX_SQRT_PRICE_X96 + 1).toUint160();
 
         registerModules(OWNER);
         PoolId perpId = createPerp(
@@ -323,8 +321,7 @@ contract PerpManagerTest is Test {
         vm.assume(openTakerPosCaller != address(perpManager));
 
         console2.log();
-        startingSqrtPriceX96 =
-            bound(startingSqrtPriceX96, MIN_STARTING_SQRT_PRICE_X96 - 1, MAX_STARTING_SQRT_PRICE_X96 + 1).toUint160();
+        startingSqrtPriceX96 = bound(startingSqrtPriceX96, MIN_SQRT_PRICE_X96 - 1, MAX_SQRT_PRICE_X96 + 1).toUint160();
         console2.log();
 
         registerModules(OWNER);
@@ -360,8 +357,7 @@ contract PerpManagerTest is Test {
         vm.assume(openTakerPosCaller != address(perpManager));
 
         console2.log();
-        startingSqrtPriceX96 =
-            bound(startingSqrtPriceX96, MIN_STARTING_SQRT_PRICE_X96 - 1, MAX_STARTING_SQRT_PRICE_X96 + 1).toUint160();
+        startingSqrtPriceX96 = bound(startingSqrtPriceX96, MIN_SQRT_PRICE_X96 - 1, MAX_SQRT_PRICE_X96 + 1).toUint160();
         console2.log();
 
         registerModules(OWNER);
@@ -411,8 +407,7 @@ contract PerpManagerTest is Test {
 
         console2.log();
 
-        startingSqrtPriceX96 =
-            bound(startingSqrtPriceX96, MIN_STARTING_SQRT_PRICE_X96 - 1, MAX_STARTING_SQRT_PRICE_X96 + 1).toUint160();
+        startingSqrtPriceX96 = bound(startingSqrtPriceX96, MIN_SQRT_PRICE_X96 - 1, MAX_SQRT_PRICE_X96 + 1).toUint160();
 
         registerModules(OWNER);
         PoolId perpId = createPerp(
@@ -427,14 +422,14 @@ contract PerpManagerTest is Test {
 
         makerTickLower = bound(
             makerTickLower,
-            TickMath.getTickAtSqrtPrice(MIN_STARTING_SQRT_PRICE_X96) - TICK_SPACING,
+            TickMath.getTickAtSqrtPrice(MIN_SQRT_PRICE_X96) - TICK_SPACING,
             TickMath.getTickAtSqrtPrice(startingSqrtPriceX96) - TICK_SPACING
         ).toInt24();
         makerTickLower = (makerTickLower / TICK_SPACING) * TICK_SPACING;
         makerTickUpper = bound(
             makerTickUpper,
             TickMath.getTickAtSqrtPrice(startingSqrtPriceX96) + TICK_SPACING,
-            TickMath.getTickAtSqrtPrice(MAX_STARTING_SQRT_PRICE_X96) + TICK_SPACING
+            TickMath.getTickAtSqrtPrice(MAX_SQRT_PRICE_X96) + TICK_SPACING
         ).toInt24();
         makerTickUpper = (makerTickUpper / TICK_SPACING) * TICK_SPACING;
 
@@ -546,8 +541,7 @@ contract PerpManagerTest is Test {
 
         console2.log();
 
-        startingSqrtPriceX96 =
-            bound(startingSqrtPriceX96, MIN_STARTING_SQRT_PRICE_X96 - 1, MAX_STARTING_SQRT_PRICE_X96 + 1).toUint160();
+        startingSqrtPriceX96 = bound(startingSqrtPriceX96, MIN_SQRT_PRICE_X96 - 1, MAX_SQRT_PRICE_X96 + 1).toUint160();
 
         registerModules(OWNER);
         PoolId perpId = createPerp(
@@ -566,14 +560,14 @@ contract PerpManagerTest is Test {
 
         makerTickLower = bound(
             makerTickLower,
-            TickMath.getTickAtSqrtPrice(MIN_STARTING_SQRT_PRICE_X96) - TICK_SPACING,
+            TickMath.getTickAtSqrtPrice(MIN_SQRT_PRICE_X96) - TICK_SPACING,
             TickMath.getTickAtSqrtPrice(startingSqrtPriceX96) - TICK_SPACING
         ).toInt24();
         makerTickLower = (makerTickLower / TICK_SPACING) * TICK_SPACING;
         makerTickUpper = bound(
             makerTickUpper,
             TickMath.getTickAtSqrtPrice(startingSqrtPriceX96) + TICK_SPACING,
-            TickMath.getTickAtSqrtPrice(MAX_STARTING_SQRT_PRICE_X96) + TICK_SPACING
+            TickMath.getTickAtSqrtPrice(MAX_SQRT_PRICE_X96) + TICK_SPACING
         ).toInt24();
         makerTickUpper = (makerTickUpper / TICK_SPACING) * TICK_SPACING;
 
@@ -914,16 +908,16 @@ contract PerpManagerTest is Test {
             vm.expectRevert(IPerpManager.SqrtPriceImpactLimitNotRegistered.selector);
             console2.log("Perp creation reverted: Sqrt price impact limit not registered");
             console2.log("Sqrt price impact limit entered:", address(sqrtPriceImpactLimitAddr));
-        } else if (startingSqrtPriceX96 < MIN_STARTING_SQRT_PRICE_X96) {
+        } else if (startingSqrtPriceX96 < MIN_SQRT_PRICE_X96) {
             vm.expectRevert(IPerpManager.StartingSqrtPriceTooLow.selector);
             console2.log("Perp creation reverted: Starting sqrt price too low");
             console2.log("Starting sqrt price entered:", startingSqrtPriceX96);
-            console2.log("Min starting sqrt price:", MIN_STARTING_SQRT_PRICE_X96);
-        } else if (startingSqrtPriceX96 > MAX_STARTING_SQRT_PRICE_X96) {
+            console2.log("Min starting sqrt price:", MIN_SQRT_PRICE_X96);
+        } else if (startingSqrtPriceX96 > MAX_SQRT_PRICE_X96) {
             vm.expectRevert(IPerpManager.StartingSqrtPriceTooHigh.selector);
             console2.log("Perp creation reverted: Starting sqrt price too high");
             console2.log("Starting sqrt price entered:", startingSqrtPriceX96);
-            console2.log("Max starting sqrt price:", MAX_STARTING_SQRT_PRICE_X96);
+            console2.log("Max starting sqrt price:", MAX_SQRT_PRICE_X96);
         }
     }
 
@@ -1129,7 +1123,7 @@ contract PerpManagerTest is Test {
             console2.log("Open maker position reverted: Transfer to zero address");
             console2.log("Holder entered:", holder);
         } else if (liquidity == 0) {
-            vm.expectRevert(IPerpManager.InvalidLiquidity.selector);
+            vm.expectRevert(IPerpManager.ZeroLiquidity.selector);
             console2.log("Open maker position reverted: Invalid liquidity");
             console2.log("Liquidity entered:", liquidity);
         } else if (tickLower >= tickUpper) {
