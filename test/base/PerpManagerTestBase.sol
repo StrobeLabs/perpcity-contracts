@@ -124,4 +124,8 @@ abstract contract PerpManagerTestBase is Test {
         cfg.lockupPeriod = lockup;
         cfg.sqrtPriceImpactLimit = sqrtPriceImpactLimit;
     }
+
+    function pos(uint256 posId) internal view returns (IPerpManager.Position memory position) {
+        (position.perpId, position.margin, position.entryPerpDelta, position.entryUsdDelta, position.entryCumlFundingX96, position.entryCumlBadDebtX96, position.entryCumlUtilizationX96, position.marginRatios, position.makerDetails) = perpManager.positions(posId);
+    }
 }

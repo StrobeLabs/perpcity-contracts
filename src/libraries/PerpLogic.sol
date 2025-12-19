@@ -19,7 +19,6 @@ import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
-import {console2} from "forge-std/console2.sol";
 
 /// @title PerpLogic
 /// @notice Library for the logic of the perp manager
@@ -252,9 +251,6 @@ library PerpLogic {
 
         //margin ratio = margin / notional value
         uint256 mr = pos.margin.fullMulDiv(SCALE_1E6, notional + 1);
-        console2.log("ic mr", mr);
-        console2.log("ic margin", pos.margin);
-        console2.log("ic notional + 1", notional + 1);
         pos.marginRatios = perpConfig.marginRatios.marginRatios(perpConfig, isMaker);
 
         // ensure margin ratio is within bounds
