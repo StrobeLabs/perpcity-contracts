@@ -159,7 +159,7 @@ contract TakerPositionTest is PerpManagerTestBase {
         perpManager.openTakerPos(perpId, params);
     }
 
-    function testFuzz_OpenTakerPosition_Reverts_NoLiquidityToReceiveFees_MakerRangeBewlowPrice(
+    function testFuzz_OpenTakerPosition_Reverts_NoLiquidityToReceiveFees_MakerRangeBelowPrice(
         DeployBeaconInputs memory beaconInputs,
         CreatePerpInputs memory perpInputs,
         OpenMakerInputs memory openMakerInputs,

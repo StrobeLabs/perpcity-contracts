@@ -231,10 +231,6 @@ library PerpLogic {
             // if long, we move upward from startTick to endTick. If short, we move downward from startTick to endTick
             perpState.funding.crossTicks(POOL_MANAGER, perpId, startTick, endTick, perpConfig.key.tickSpacing, !isLong);
 
-            // after price has moved, distribute the remaining 1/2 of LP & utilization fees to LPs in range
-            // Router.executeAction(Router.DONATE, abi.encode(Router.DonateConfig(perpConfig.key, lpFeeAmt / 2)));
-            // perpState.utilization.donateUtilizationFees(perpConfig.key, ONE_HALF);
-
             // use params.margin instead of pos.margin since this includes the fees paid
             if (!revertChanges) {
                 USDC.safeTransferFrom(msg.sender, perpConfig.vault, params.margin + insuranceFeeAmt + lpFeeAmt);

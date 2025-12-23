@@ -39,7 +39,7 @@ contract ProtocolFeeTest is PerpManagerTestBase {
         vm.expectRevert(Ownable.Unauthorized.selector);
 
         vm.prank(caller);
-        perpManager.setProtocolFee(maxProtocolFee);
+        perpManager.setProtocolFee(nextProtocolFee);
     }
 
     function testFuzz_SetProtocolFee_Reverts_FeeTooLarge(uint24 nextProtocolFee) public {

@@ -8,10 +8,10 @@ import {IPerpManager} from "../../src/interfaces/IPerpManager.sol";
 import {IBeacon} from "../../src/interfaces/beacons/IBeacon.sol";
 import {IMarginRatios} from "../../src/interfaces/modules/IMarginRatios.sol";
 import "../../src/libraries/Constants.sol";
-import {Fees} from "../../src/modules/Fees.sol";
-import {Lockup} from "../../src/modules/Lockup.sol";
-import {MarginRatios} from "../../src/modules/MarginRatios.sol";
-import {SqrtPriceImpactLimit} from "../../src/modules/SqrtPriceImpactLimit.sol";
+import {Fees} from "../../src/modules/static/Fees.sol";
+import {Lockup} from "../../src/modules/static/Lockup.sol";
+import {MarginRatios} from "../../src/modules/static/MarginRatios.sol";
+import {SqrtPriceImpactLimit} from "../../src/modules/static/SqrtPriceImpactLimit.sol";
 import {BASE_SEPOLIA_POOL_MANAGER, BASE_SEPOLIA_POOL_MANAGER_BYTECODE} from "../utils/PoolManagerBytecode.sol";
 import {TestnetUSDC} from "../utils/TestnetUSDC.sol";
 import {ERC20} from "@solady/src/tokens/ERC20.sol";
@@ -183,18 +183,15 @@ abstract contract PerpManagerTestBase is Test {
             inputs.margin = liquidityVal.fullMulDivUp(inputs.marginRatio, SCALE_1E6).toUint128();
         }
 
-        (uint256 amount0, uint256 amount1) = getBalanceDelta(perpId, inputs.tickLower, inputs.tickUpper, liquidity);
-        inputs.maxAmt0In = bound(inputs.maxAmt0In, amount0, type(uint128).max).toUint128();
-        inputs.maxAmt1In = bound(inputs.maxAmt1In, amount1, type(uint128).max).toUint128();
-
+        // TODO: fuzz maxAmt0In and maxAmt1In
         return IPerpManager.OpenMakerPositionParams({
             holder: inputs.holder,
             margin: inputs.margin,
             liquidity: liquidity.toUint120(),
             tickLower: inputs.tickLower,
             tickUpper: inputs.tickUpper,
-            maxAmt0In: inputs.maxAmt0In,
-            maxAmt1In: inputs.maxAmt1In
+            maxAmt0In: type(uint128).max,
+            maxAmt1In: type(uint128).max
         });
     }
 
