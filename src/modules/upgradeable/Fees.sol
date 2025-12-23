@@ -1,17 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IPerpManager} from "../interfaces/IPerpManager.sol";
-import {IFees} from "../interfaces/modules/IFees.sol";
-import {ACCOUNTING_TOKEN_SUPPLY, POOL_MANAGER, SCALE_1E6, UINT_Q96} from "../libraries/Constants.sol";
+import {IPerpManager} from "../../interfaces/IPerpManager.sol";
+import {IFees} from "../../interfaces/modules/IFees.sol";
+import {ACCOUNTING_TOKEN_SUPPLY, POOL_MANAGER, SCALE_1E6, UINT_Q96} from "../../libraries/Constants.sol";
+
+import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+
+import {Initializable} from "@solady/src/utils/Initializable.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {UUPSUpgradeable} from "@solady/src/utils/UUPSUpgradeable.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 
 /// @title Fees
-/// @notice A basic implementation of a fees module
-contract Fees is IFees {
+/// @notice A basic implementation of an upgradeable fees module
+contract Fees is IFees, UUPSUpgradeable, Initializable, Ownable {
     using FixedPointMathLib for *;
     using SafeCastLib for *;
 
@@ -35,49 +40,60 @@ contract Fees is IFees {
     /// @notice A constant term to ensure both curves meet at the target utilization
     uint24 public constant INTERCEPT = 0.0343e6;
 
-    /* IMMUTABLES */
+    /* STORAGE */
 
-    /// @notice The address of the PerpManager contract
-    address public immutable PERP_MANAGER;
+    /// @notice The address of the PerpManager contract (stored, since we're upgradeable)
+    address public perpManager;
 
     /* CONSTRUCTOR */
 
-    /// @notice Instantiates the Fees contract
-    /// @param perpManager The address of the PerpManager contract
-    constructor(address perpManager) {
-        PERP_MANAGER = perpManager;
+    /// @dev Locks the implementation contract.
+    constructor() {
+        _disableInitializers();
+    }
+
+    /* INITIALIZER */
+
+    /// @notice Initializes the proxy state.
+    /// @param owner_ Owner who can authorize upgrades.
+    /// @param perpManager_ The PerpManager address to query.
+    function initialize(address owner_, address perpManager_) external initializer {
+        _initializeOwner(owner_);
+        perpManager = perpManager_;
     }
 
     /* FUNCTIONS */
 
+    /// @inheritdoc UUPSUpgradeable
+    function _authorizeUpgrade(address) internal override onlyOwner {}
+
     /// @inheritdoc IFees
-    function fees(IPerpManager.PerpConfig calldata) external view returns (uint24, uint24, uint24) {
+    function fees(IPerpManager.PerpConfig calldata) external pure returns (uint24, uint24, uint24) {
         return (CREATOR_FEE, INSURANCE_FEE, LP_FEE);
     }
 
     /// @inheritdoc IFees
     function utilizationFee(PoolKey calldata key) external view returns (uint24) {
-        (uint128 longOI, uint128 shortOI) = IPerpManager(PERP_MANAGER).takerOpenInterest(key.toId());
+        address pm = perpManager; // warm once
+        (uint128 longOI, uint128 shortOI) = IPerpManager(pm).takerOpenInterest(key.toId());
 
         // calculate current token amounts in the pool based on how many are left from the original supply
-        uint256 perpBalance = ACCOUNTING_TOKEN_SUPPLY - POOL_MANAGER.balanceOf(PERP_MANAGER, key.currency0.toId());
-        uint256 usdBalance = ACCOUNTING_TOKEN_SUPPLY - POOL_MANAGER.balanceOf(PERP_MANAGER, key.currency1.toId());
+        uint256 perpBalance = ACCOUNTING_TOKEN_SUPPLY - POOL_MANAGER.balanceOf(pm, key.currency0.toId());
+        uint256 usdBalance = ACCOUNTING_TOKEN_SUPPLY - POOL_MANAGER.balanceOf(pm, key.currency1.toId());
 
-        // The pool must sell the value of all long OI if all longs closed, so it must hold this much usd inventory
-        // we estimate this value by multiplying the long OI by the current price
+        // estimate long OI value in USD using current pool price
         (uint160 sqrtPriceX96,,,) = StateLibrary.getSlot0(POOL_MANAGER, key.toId());
         uint256 priceX96 = sqrtPriceX96.fullMulDiv(sqrtPriceX96, UINT_Q96);
         uint256 longOpenInterestUsdValue = longOI.fullMulDiv(priceX96, UINT_Q96);
 
-        // long utilization ratio = long OI usd value / usd inventory
+        // utilization ratios (scaled 1e6)
         uint256 longUtilization = usdBalance > 0 ? longOpenInterestUsdValue.fullMulDiv(SCALE_1E6, usdBalance) : 0;
-        // short utilization ratio = short OI in perps / perp inventory
         uint256 shortUtilization = perpBalance > 0 ? shortOI.fullMulDiv(SCALE_1E6, perpBalance) : 0;
 
         uint256 utilization = FixedPointMathLib.max(longUtilization, shortUtilization);
         if (utilization > SCALE_1E6) utilization = SCALE_1E6;
 
-        // If utilization is less than target, use smaller slope; otherwise, use steeper slope
+        // piecewise linear fee curve
         if (utilization < TARGET_UTILIZATION) return utilization.mulDiv(SLOPE_BEFORE_TARGET, SCALE_1E6).toUint24();
         else return (utilization.mulDiv(SLOPE_AFTER_TARGET, SCALE_1E6) - INTERCEPT).toUint24();
     }
