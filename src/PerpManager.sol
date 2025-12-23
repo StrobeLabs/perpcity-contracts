@@ -157,7 +157,6 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     /// @notice Registers a fees module
     /// @param feesModule The fees module to register
     function registerFeesModule(IFees feesModule) external onlyOwner {
-        if (isFeesRegistered[feesModule]) revert ModuleAlreadyRegistered();
         isFeesRegistered[feesModule] = true;
         emit FeesModuleRegistered(feesModule);
     }
@@ -165,7 +164,6 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     /// @notice Registers a margin ratios module
     /// @param marginRatiosModule The margin ratios module to register
     function registerMarginRatiosModule(IMarginRatios marginRatiosModule) external onlyOwner {
-        if (isMarginRatiosRegistered[marginRatiosModule]) revert ModuleAlreadyRegistered();
         isMarginRatiosRegistered[marginRatiosModule] = true;
         emit MarginRatiosModuleRegistered(marginRatiosModule);
     }
@@ -173,7 +171,6 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     /// @notice Registers a lockup period module
     /// @param lockupPeriodModule The lockup period module to register
     function registerLockupPeriodModule(ILockupPeriod lockupPeriodModule) external onlyOwner {
-        if (isLockupPeriodRegistered[lockupPeriodModule]) revert ModuleAlreadyRegistered();
         isLockupPeriodRegistered[lockupPeriodModule] = true;
         emit LockupPeriodModuleRegistered(lockupPeriodModule);
     }
@@ -181,7 +178,6 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     /// @notice Registers a sqrt price impact limit module
     /// @param sqrtPriceImpactLimitModule The sqrt price impact limit module to register
     function registerSqrtPriceImpactLimitModule(ISqrtPriceImpactLimit sqrtPriceImpactLimitModule) external onlyOwner {
-        if (isSqrtPriceImpactLimitRegistered[sqrtPriceImpactLimitModule]) revert ModuleAlreadyRegistered();
         isSqrtPriceImpactLimitRegistered[sqrtPriceImpactLimitModule] = true;
         emit SqrtPriceImpactLimitModuleRegistered(sqrtPriceImpactLimitModule);
     }

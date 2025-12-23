@@ -16,7 +16,6 @@ import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 
@@ -168,9 +167,10 @@ library PerpLogic {
             if (!revertChanges) USDC.safeTransferFrom(msg.sender, perpConfig.vault, pos.margin);
         } else {
             Mgr.OpenTakerPositionParams memory params = abi.decode(encodedParams, (Mgr.OpenTakerPositionParams));
+            if (params.margin < MIN_OPENING_MARGIN) revert Mgr.InvalidMargin();
 
             bool isLong = params.isLong;
-            // notional value before fees = margin * leverage
+            // notional value = margin * leverage
             notional = params.margin.fullMulDiv(SCALE_1E6, params.marginRatio);
 
             // calculate fees as percentages of notional value
@@ -180,19 +180,15 @@ library PerpLogic {
             uint256 lpFeeAmt = notional.mulDiv(lpFee, SCALE_1E6); // lpFee * notional
             uint256 protocolFeeAmt = notional.mulDiv(protocolFee, SCALE_1E6); // protocolFee * notional
 
-            // update the position's margin to account for fees paid; reverts if fees surpass margin
-            // note: this may cause actual opening leverage to differ from leverage specified in params, so always
-            // simulate opening for exact values
-            pos.margin = params.margin - creatorFeeAmt - insuranceFeeAmt - lpFeeAmt - protocolFeeAmt;
+            pos.margin = params.margin;
 
             // update notional value to account for fees paid and keep the original margin ratio
-            uint256 notionalBeforeFees = notional;
             notional = pos.margin.fullMulDiv(SCALE_1E6, params.marginRatio);
 
             // before the swap moves the current tick, distribute 1/2 of the calculated LP & accumulated utilization
             // fees to LPs in range. Consideration: ranges passed during the middle of the swap are not donated to
-            Router.executeAction(Router.DONATE, abi.encode(Router.DonateConfig(perpConfig.key, lpFeeAmt / 2)));
-            perpState.utilization.donateUtilizationFees(perpConfig.key, ONE_HALF);
+            Router.executeAction(Router.DONATE, abi.encode(Router.DonateConfig(perpConfig.key, lpFeeAmt)));
+            perpState.utilization.donateUtilizationFees(perpConfig.key, SCALE_1E6);
 
             // prepare a config specifying a swap of:
             // if long, exact amount of usd (currency1) in for at least unspecifiedAmountLimit perps (currency0) out
@@ -219,6 +215,7 @@ library PerpLogic {
             if (pos.entryPerpDelta == 0 || pos.entryUsdDelta == 0) revert Mgr.ZeroDelta();
 
             // revert if trade caused too much price impact or required more liquidity than available
+            (uint160 endingPriceX96,,,) = POOL_MANAGER.getSlot0(perpId);
             if (notional != pos.entryUsdDelta.abs()) revert Mgr.CouldNotFullyFill();
 
             // insurance funds already in vault; just increment allowance for covering bad debt
@@ -235,22 +232,23 @@ library PerpLogic {
             perpState.funding.crossTicks(POOL_MANAGER, perpId, startTick, endTick, perpConfig.key.tickSpacing, !isLong);
 
             // after price has moved, distribute the remaining 1/2 of LP & utilization fees to LPs in range
-            Router.executeAction(Router.DONATE, abi.encode(Router.DonateConfig(perpConfig.key, lpFeeAmt / 2)));
-            perpState.utilization.donateUtilizationFees(perpConfig.key, ONE_HALF);
+            // Router.executeAction(Router.DONATE, abi.encode(Router.DonateConfig(perpConfig.key, lpFeeAmt / 2)));
+            // perpState.utilization.donateUtilizationFees(perpConfig.key, ONE_HALF);
 
             // use params.margin instead of pos.margin since this includes the fees paid
             if (!revertChanges) {
-                USDC.safeTransferFrom(msg.sender, perpConfig.vault, params.margin);
-                USDC.safeTransferFrom(perpConfig.vault, perpConfig.creator, creatorFeeAmt);
-                USDC.safeTransferFrom(perpConfig.vault, address(this), protocolFeeAmt);
+                USDC.safeTransferFrom(msg.sender, perpConfig.vault, params.margin + insuranceFeeAmt + lpFeeAmt);
+                USDC.safeTransferFrom(msg.sender, perpConfig.creator, creatorFeeAmt);
+                USDC.safeTransferFrom(msg.sender, address(this), protocolFeeAmt);
             }
         }
 
         // disallow low margin amts that may cause potential rounding issues, else store pos in perp positions mapping
         if (pos.margin < MIN_OPENING_MARGIN) revert Mgr.InvalidMargin();
 
-        //margin ratio = margin / notional value
-        uint256 mr = pos.margin.fullMulDiv(SCALE_1E6, notional + 1);
+        // margin ratio = margin / notional value
+        if (notional == 0) revert Mgr.ZeroNotional();
+        uint256 mr = pos.margin.fullMulDiv(SCALE_1E6, notional);
         pos.marginRatios = perpConfig.marginRatios.marginRatios(perpConfig, isMaker);
 
         // ensure margin ratio is within bounds
@@ -355,7 +353,8 @@ library PerpLogic {
         // settle outstanding usd balance from pool actions, funding accrued since entry and adl payment for bad debt
         pos.margin = (int256(pos.margin) - funding - int256(utilizationFeeAmt) - int256(adl)).toUint256();
 
-        uint256 mr = pos.margin.fullMulDiv(SCALE_1E6, notional + 1);
+        if (notional == 0) revert Mgr.ZeroNotional();
+        uint256 mr = pos.margin.fullMulDiv(SCALE_1E6, notional);
         if (mr < pos.marginRatios.min || mr > pos.marginRatios.max) revert Mgr.InvalidMarginRatio();
 
         // time passed and mark may have changed, so write a twAvg observation and update funding rate
@@ -657,8 +656,8 @@ library PerpLogic {
 
         // if the computed sqrt price limit lies outside the min or max bounds of a Uniswap pool, restrict it
         // if this is used for a quote, we override the limit to allow a full swap
-        if (limit256 > TickMath.MAX_SQRT_PRICE || (isQuoting && !zeroForOne)) limit256 = TickMath.MAX_SQRT_PRICE - 1;
-        if (limit256 < TickMath.MIN_SQRT_PRICE || (isQuoting && zeroForOne)) limit256 = TickMath.MIN_SQRT_PRICE + 1;
+        if (limit256 > MAX_SQRT_PRICE_X96 || (isQuoting && !zeroForOne)) limit256 = MAX_SQRT_PRICE_X96 - 1;
+        if (limit256 < MIN_SQRT_PRICE_X96 || (isQuoting && zeroForOne)) limit256 = MIN_SQRT_PRICE_X96 + 1;
         return limit256.toUint160();
     }
 }

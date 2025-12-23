@@ -1,33 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {MAX_SQRT_PRICE_X96} from "../src/libraries/Constants.sol";
 import {PerpManagerTestBase} from "./base/PerpManagerTestBase.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 
 contract IncreaseCardinalityCapTest is PerpManagerTestBase {
-    /// @dev perps are created with a registered beacon, registered modules, and a starting sqrt price bounded from
-    ///      MAX_SQRT_PRICE_X96 - MAX_SQRT_PRICE_X96 to ensure successful creation
-    function testFuzz_IncreaseCardinalityCap(uint16 nextCap1, uint16 nextCap2) public {
-        (, PoolId perpId) = environment(
-            Environment({
-                initialBeaconIndexX96: vm.randomUint(),
-                initialBeaconCardinalityCap: uint16(vm.randomUint(0, type(uint16).max)),
-                registerBeacon: true,
-                registerFees: true,
-                registerMarginRatios: true,
-                registerLockup: true,
-                registerSqrtPriceImpactLimit: true,
-                createPerp: true,
-                perpCreator: vm.randomAddress(),
-                startingSqrtPriceX96: uint160(vm.randomUint(MAX_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96))
-            })
-        );
+    function testFuzz_IncreaseCardinalityCap(
+        DeployBeaconInputs memory beaconInputs,
+        CreatePerpInputs memory perpInputs,
+        uint16 nextCap1,
+        uint16 nextCap2,
+        address caller1,
+        address caller2
+    ) public {
+        vm.assume(caller1 != address(0));
+        vm.assume(caller2 != address(0));
+
+        address beacon = deployBeacon(beaconInputs);
+        registerBeaconAndModules(beacon);
+        PoolId perpId = createPerp(perpInputs, beacon);
 
         uint16 capBefore = perpManager.cardinalityCap(perpId);
-
-        address caller1 = vm.randomAddress();
-        address caller2 = vm.randomAddress();
 
         vm.prank(caller1);
         perpManager.increaseCardinalityCap(perpId, nextCap1);

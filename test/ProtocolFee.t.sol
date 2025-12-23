@@ -6,7 +6,6 @@ import {PerpManagerTestBase} from "./base/PerpManagerTestBase.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 
 contract ProtocolFeeTest is PerpManagerTestBase {
-    /// @dev fees are always set by the owner in this test
     function testFuzz_SetProtocolFee(uint24 nextProtocolFee1, uint24 nextProtocolFee2) public {
         uint24 protocolFeeBefore = perpManager.protocolFee();
 
@@ -31,10 +30,11 @@ contract ProtocolFeeTest is PerpManagerTestBase {
         assertEq(perpManager.protocolFee(), protocolFeeAfterSecondSet);
     }
 
-    function test_SetProtocolFee_Reverts_Unauthorized() public {
-        address caller = vm.randomAddress();
+    function testFuzz_SetProtocolFee_Reverts_Unauthorized(address caller, uint24 nextProtocolFee) public {
         vm.assume(caller != owner);
+
         uint24 maxProtocolFee = perpManager.MAX_PROTOCOL_FEE();
+        nextProtocolFee = uint24(bound(nextProtocolFee, 0, maxProtocolFee));
 
         vm.expectRevert(Ownable.Unauthorized.selector);
 
@@ -42,9 +42,9 @@ contract ProtocolFeeTest is PerpManagerTestBase {
         perpManager.setProtocolFee(maxProtocolFee);
     }
 
-    function test_SetProtocolFee_Reverts_FeeTooLarge() public {
+    function testFuzz_SetProtocolFee_Reverts_FeeTooLarge(uint24 nextProtocolFee) public {
         uint24 maxProtocolFee = perpManager.MAX_PROTOCOL_FEE();
-        uint24 nextProtocolFee = uint24(vm.randomUint(maxProtocolFee + 1, type(uint24).max));
+        nextProtocolFee = uint24(bound(nextProtocolFee, maxProtocolFee + 1, type(uint24).max));
 
         vm.expectRevert(IPerpManager.FeeTooLarge.selector);
 
