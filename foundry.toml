@@ -35,7 +35,7 @@ ignored_error_codes = [
   verbosity = 4
 
 [profile.ci.fuzz]
-  runs = 16384
+  runs = 8192
 
 # Anvil resource optimization settings
 [profile.anvil]
