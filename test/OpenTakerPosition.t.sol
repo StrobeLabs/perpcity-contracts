@@ -16,7 +16,7 @@ import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "solady/utils/SafeTransferLib.sol";
 
-contract TakerPositionTest is PerpManagerTestBase {
+contract OpenTakerPositionTest is PerpManagerTestBase {
     using FixedPointMathLib for *;
     using SafeCastLib for *;
 
