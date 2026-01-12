@@ -4,7 +4,7 @@ pragma solidity 0.8.30;
 import {GBMBeacon} from "../src/beacons/gbm/GBMBeacon.sol";
 import {VacuousVerifier} from "../src/beacons/verifiers/VacuousVerifier.sol";
 import {IVerifierWrapper} from "../src/interfaces/beacons/IVerifierWrapper.sol";
-import {UINT_Q96, SCALE_1E6} from "../src/libraries/Constants.sol";
+import {SCALE_1E6, UINT_Q96} from "../src/libraries/Constants.sol";
 import {Script, console2} from "forge-std/Script.sol";
 
 contract UpdateBeaconLoop is Script {
