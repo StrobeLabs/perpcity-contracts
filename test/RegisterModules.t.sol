@@ -50,7 +50,7 @@ contract RegisterModulesTest is PerpManagerTestBase {
         assert(perpManager.isLockupPeriodRegistered(lockup));
     }
 
-    function test_RegisterLockupPeriodModule_Reverts_Unauthorized(address caller) public {
+    function testFuzz_RegisterLockupPeriodModule_Reverts_Unauthorized(address caller) public {
         vm.assume(caller != owner);
 
         vm.expectRevert(Ownable.Unauthorized.selector);
