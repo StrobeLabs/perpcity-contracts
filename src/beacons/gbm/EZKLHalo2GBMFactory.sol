@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {IEZKLHalo2Verifier} from "../../interfaces/beacons/IEZKLHalo2Verifier.sol";
-import {EZKLHalo2VerifierWrapper} from "./EZKLHalo2VerifierWrapper.sol";
+import {EZKLHalo2VerifierWrapper} from "../verifiers/EZKLHalo2VerifierWrapper.sol";
 import {GBMBeacon} from "./GBMBeacon.sol";
 
 /// @title EZKLHalo2GBMFactory
