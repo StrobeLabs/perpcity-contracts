@@ -2,11 +2,8 @@
 pragma solidity 0.8.30;
 
 import {PerpManager} from "../src/PerpManager.sol";
-
 import {IBeaconRegistry} from "../src/interfaces/beacons/IBeaconRegistry.sol";
-
 import {IFees} from "../src/interfaces/modules/IFees.sol";
-
 import {ILockupPeriod} from "../src/interfaces/modules/ILockupPeriod.sol";
 import {IMarginRatios} from "../src/interfaces/modules/IMarginRatios.sol";
 import {ISqrtPriceImpactLimit} from "../src/interfaces/modules/ISqrtPriceImpactLimit.sol";
@@ -24,7 +21,7 @@ contract DeployPerpManager is Script {
     function run() public {
         vm.startBroadcast();
 
-        PerpManager perpManager = new PerpManager(OWNER, BEACON_REGISTRY);
+        PerpManager perpManager = new PerpManager(msg.sender, BEACON_REGISTRY);
         console2.log("PerpManager: ", address(perpManager));
 
         Fees feesImpl = new Fees();
@@ -52,6 +49,8 @@ contract DeployPerpManager is Script {
         perpManager.registerMarginRatiosModule(IMarginRatios(marginRatiosProxy));
         perpManager.registerLockupPeriodModule(ILockupPeriod(lockupProxy));
         perpManager.registerSqrtPriceImpactLimitModule(ISqrtPriceImpactLimit(sqrtPriceImpactLimitProxy));
+
+        perpManager.transferOwnership(OWNER);
 
         vm.stopBroadcast();
     }
