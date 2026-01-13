@@ -1,0 +1,422 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {PerpManager} from "../../src/PerpManager.sol";
+import {BeaconRegistry} from "../../src/beacons/BeaconRegistry.sol";
+import {OwnableBeacon} from "../../src/beacons/ownable/OwnableBeacon.sol";
+import {IPerpManager} from "../../src/interfaces/IPerpManager.sol";
+import {IBeacon} from "../../src/interfaces/beacons/IBeacon.sol";
+import {IMarginRatios} from "../../src/interfaces/modules/IMarginRatios.sol";
+import "../../src/libraries/Constants.sol";
+import {Fees} from "../../src/modules/static/Fees.sol";
+import {Lockup} from "../../src/modules/static/Lockup.sol";
+import {MarginRatios} from "../../src/modules/static/MarginRatios.sol";
+import {SqrtPriceImpactLimit} from "../../src/modules/static/SqrtPriceImpactLimit.sol";
+import {BASE_SEPOLIA_POOL_MANAGER, BASE_SEPOLIA_POOL_MANAGER_BYTECODE} from "../utils/PoolManagerBytecode.sol";
+import {TestnetUSDC} from "../utils/TestnetUSDC.sol";
+import {ERC20} from "@solady/src/tokens/ERC20.sol";
+import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {BalanceDelta, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {Test} from "forge-std/Test.sol";
+import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
+import {SafeCastLib} from "solady/utils/SafeCastLib.sol";
+
+abstract contract PerpManagerTestBase is Test {
+    using FixedPointMathLib for *;
+    using SafeCastLib for *;
+
+    struct DeployBeaconInputs {
+        uint256 initialBeaconIndexX96;
+        uint16 initialBeaconCardinalityCap;
+    }
+
+    struct RegisterBeaconAndModulesInputs {
+        address beacon;
+        bool registerFees;
+        bool registerMarginRatios;
+        bool registerLockup;
+        bool registerSqrtPriceImpactLimit;
+    }
+
+    struct CreatePerpInputs {
+        address caller;
+        uint160 startingSqrtPriceX96;
+    }
+
+    struct OpenMakerInputs {
+        address caller;
+        address holder;
+        int24 tickLower;
+        int24 tickUpper;
+        uint24 marginRatio;
+        uint128 margin;
+        uint128 maxAmt0In;
+        uint128 maxAmt1In;
+    }
+
+    struct OpenTakerInputs {
+        address caller;
+        address holder;
+        bool isLong;
+        uint24 marginRatio;
+        uint256 notional;
+        uint128 unspecifiedAmountLimit;
+    }
+
+    IPoolManager public poolManager = IPoolManager(BASE_SEPOLIA_POOL_MANAGER);
+    ERC20 public usdc = ERC20(USDC);
+
+    BeaconRegistry public beaconRegistry;
+    PerpManager public perpManager;
+
+    Fees public fees;
+    MarginRatios public marginRatios;
+    Lockup public lockup;
+    SqrtPriceImpactLimit public sqrtPriceImpactLimit;
+
+    address public owner = makeAddr("owner");
+
+    /* SETUP */
+
+    function setUp() public {
+        // deploy pool manager
+        vm.etch(BASE_SEPOLIA_POOL_MANAGER, BASE_SEPOLIA_POOL_MANAGER_BYTECODE);
+
+        // deploy usdc
+        deployCodeTo("TestnetUSDC.sol", USDC);
+
+        // deploy beacon registry
+        beaconRegistry = new BeaconRegistry(owner);
+
+        // deploy perp manager
+        perpManager = new PerpManager(owner, beaconRegistry);
+
+        // deploy modules
+        fees = new Fees(address(perpManager));
+        marginRatios = new MarginRatios();
+        lockup = new Lockup();
+        sqrtPriceImpactLimit = new SqrtPriceImpactLimit();
+    }
+
+    /* UTILITY */
+
+    function deployBeacon(DeployBeaconInputs memory inputs) internal returns (address beacon) {
+        inputs.initialBeaconIndexX96 = bound(inputs.initialBeaconIndexX96, 0, type(int256).max.abs());
+        return address(new OwnableBeacon(owner, inputs.initialBeaconIndexX96, inputs.initialBeaconCardinalityCap));
+    }
+
+    /// @dev if beacon is address(0), it will not be registered
+    function registerBeaconAndModules(RegisterBeaconAndModulesInputs memory inputs) internal {
+        vm.startPrank(owner);
+
+        if (inputs.beacon != address(0)) beaconRegistry.registerBeacon(IBeacon(inputs.beacon));
+        if (inputs.registerFees) perpManager.registerFeesModule(fees);
+        if (inputs.registerMarginRatios) perpManager.registerMarginRatiosModule(marginRatios);
+        if (inputs.registerLockup) perpManager.registerLockupPeriodModule(lockup);
+        if (inputs.registerSqrtPriceImpactLimit) perpManager.registerSqrtPriceImpactLimitModule(sqrtPriceImpactLimit);
+
+        vm.stopPrank();
+    }
+
+    function registerBeaconAndModules(address beacon) internal {
+        vm.startPrank(owner);
+
+        beaconRegistry.registerBeacon(IBeacon(beacon));
+        perpManager.registerFeesModule(fees);
+        perpManager.registerMarginRatiosModule(marginRatios);
+        perpManager.registerLockupPeriodModule(lockup);
+        perpManager.registerSqrtPriceImpactLimitModule(sqrtPriceImpactLimit);
+
+        vm.stopPrank();
+    }
+
+    function createPerp(CreatePerpInputs memory inputs, address beacon) internal returns (PoolId perpId) {
+        vm.assume(inputs.caller != address(0));
+        inputs.startingSqrtPriceX96 =
+            bound(inputs.startingSqrtPriceX96, MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96).toUint160();
+
+        vm.prank(inputs.caller);
+        perpId = perpManager.createPerp(
+            IPerpManager.CreatePerpParams({
+                beacon: beacon,
+                fees: fees,
+                marginRatios: marginRatios,
+                lockupPeriod: lockup,
+                sqrtPriceImpactLimit: sqrtPriceImpactLimit,
+                startingSqrtPriceX96: inputs.startingSqrtPriceX96
+            })
+        );
+    }
+
+    function genOpenMakerParams(PoolId perpId, OpenMakerInputs memory inputs)
+        internal
+        returns (IPerpManager.OpenMakerPositionParams memory params)
+    {
+        vm.assume(inputs.caller != address(0));
+        vm.assume(inputs.holder != address(0));
+
+        int24 maxLowerTick = MAX_TICK - TICK_SPACING;
+        inputs.tickLower = bound(inputs.tickLower, MIN_TICK, maxLowerTick).toInt24();
+        inputs.tickLower = inputs.tickLower / TICK_SPACING * TICK_SPACING;
+
+        int24 minUpperTick = inputs.tickLower + TICK_SPACING;
+        inputs.tickUpper = bound(inputs.tickUpper, minUpperTick, MAX_TICK).toInt24();
+        inputs.tickUpper = inputs.tickUpper / TICK_SPACING * TICK_SPACING;
+
+        IMarginRatios.MarginRatios memory mrs = IMarginRatios(marginRatios).marginRatios(config(perpId), true);
+        inputs.marginRatio = bound(inputs.marginRatio, mrs.min, mrs.max).toUint24();
+
+        // TODO: bound to higher margin amounts if possible. might need some calculation to determine max
+        inputs.margin = bound(inputs.margin, MIN_OPENING_MARGIN, type(uint64).max).toUint128();
+
+        uint256 targetLiquidityValue = inputs.margin.fullMulDiv(SCALE_1E6, inputs.marginRatio);
+        require(targetLiquidityValue > 0, "targetLiquidityValue must be greater than 0");
+
+        (uint128 liquidity, uint256 liquidityVal) =
+            estimateLiquidityFromValue(perpId, inputs.tickLower, inputs.tickUpper, targetLiquidityValue);
+
+        if (liquidityVal != targetLiquidityValue) {
+            inputs.margin = liquidityVal.fullMulDivUp(inputs.marginRatio, SCALE_1E6).toUint128();
+        }
+
+        // TODO: fuzz maxAmt0In and maxAmt1In
+        return IPerpManager.OpenMakerPositionParams({
+            holder: inputs.holder,
+            margin: inputs.margin,
+            liquidity: liquidity.toUint120(),
+            tickLower: inputs.tickLower,
+            tickUpper: inputs.tickUpper,
+            maxAmt0In: type(uint128).max,
+            maxAmt1In: type(uint128).max
+        });
+    }
+
+    function openMakerPositionAroundCurrentPrice(OpenMakerInputs memory inputs, PoolId perpId)
+        internal
+        returns (IPerpManager.Position memory makerPos)
+    {
+        (, int24 tick,,) = slot0(perpId);
+
+        int256 maxTickLower = FixedPointMathLib.max(tick - TICK_SPACING, MIN_TICK);
+        inputs.tickLower = bound(inputs.tickLower, MIN_TICK, maxTickLower).toInt24();
+        inputs.tickLower = inputs.tickLower / TICK_SPACING * TICK_SPACING;
+
+        int256 minTickUpper = FixedPointMathLib.min(tick + TICK_SPACING, MAX_TICK);
+        inputs.tickUpper = bound(inputs.tickUpper, minTickUpper, MAX_TICK).toInt24();
+        inputs.tickUpper = inputs.tickUpper / TICK_SPACING * TICK_SPACING;
+
+        IPerpManager.OpenMakerPositionParams memory params = genOpenMakerParams(perpId, inputs);
+        mintAndApprove(inputs.caller, params.margin);
+
+        vm.prank(inputs.caller);
+        uint256 makerPosId = perpManager.openMakerPos(perpId, params);
+        makerPos = pos(makerPosId);
+    }
+
+    /// @dev assumes one maker position open around the current price
+    function genOpenTakerParams(PoolId perpId, OpenTakerInputs memory inputs, IPerpManager.Position memory makerPos)
+        internal
+        returns (IPerpManager.OpenTakerPositionParams memory params, uint256 totalFees)
+    {
+        vm.assume(inputs.caller != address(0));
+        vm.assume(inputs.holder != address(0));
+
+        IMarginRatios.MarginRatios memory mrs = IMarginRatios(marginRatios).marginRatios(config(perpId), false);
+        inputs.marginRatio = bound(inputs.marginRatio, mrs.min, mrs.max).toUint24();
+
+        uint256 minNotional = MIN_OPENING_MARGIN.fullMulDivUp(SCALE_1E6, inputs.marginRatio);
+        uint256 maxNotional = maxTakerNotional(perpId, makerPos, inputs.isLong);
+        vm.assume(minNotional <= maxNotional);
+        inputs.notional = bound(inputs.notional, minNotional, maxNotional);
+
+        uint128 margin = inputs.notional.fullMulDiv(inputs.marginRatio, SCALE_1E6).toUint128();
+
+        uint256 notionalForFees = margin.fullMulDiv(SCALE_1E6, inputs.marginRatio);
+        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = fees.fees(config(perpId));
+        uint24 protocolFee = perpManager.protocolFee();
+
+        uint256 creatorFeeAmt = notionalForFees.mulDiv(creatorFee, SCALE_1E6);
+        uint256 insuranceFeeAmt = notionalForFees.mulDiv(insuranceFee, SCALE_1E6);
+        uint256 lpFeeAmt = notionalForFees.mulDiv(lpFee, SCALE_1E6);
+        uint256 protocolFeeAmt = notionalForFees.mulDiv(protocolFee, SCALE_1E6);
+
+        totalFees = creatorFeeAmt + insuranceFeeAmt + lpFeeAmt + protocolFeeAmt;
+
+        // TODO: fuzz unspecifiedAmountLimit
+        params = IPerpManager.OpenTakerPositionParams({
+            holder: inputs.holder,
+            isLong: inputs.isLong,
+            margin: margin,
+            marginRatio: inputs.marginRatio,
+            unspecifiedAmountLimit: inputs.isLong ? 0 : type(uint128).max
+        });
+    }
+
+    function openTakerPosition() internal returns (uint256 takerPosId) {}
+
+    function maxTakerNotional(PoolId perpId, IPerpManager.Position memory makerPos, bool isLong)
+        internal
+        returns (uint256 maxNotional)
+    {
+        int24 liquidityTickBoundary = isLong ? makerPos.makerDetails.tickUpper : makerPos.makerDetails.tickLower;
+        uint160 liquiditySqrtPriceLimitX96 = TickMath.getSqrtPriceAtTick(liquidityTickBoundary);
+
+        uint160 priceImpactSqrtPriceLimitX96 = sqrtPriceLimitX96(perpId, !isLong);
+
+        uint256 closestSqrtPriceLimitX96;
+        if (isLong) closestSqrtPriceLimitX96 = liquiditySqrtPriceLimitX96.min(priceImpactSqrtPriceLimitX96);
+        else closestSqrtPriceLimitX96 = liquiditySqrtPriceLimitX96.max(priceImpactSqrtPriceLimitX96);
+
+        (uint160 sqrtPriceX96,,,) = slot0(perpId);
+        uint256 sqrtPriceDiffX96 = (closestSqrtPriceLimitX96.toInt256() - sqrtPriceX96.toInt256()).abs();
+
+        return makerPos.makerDetails.liquidity.fullMulDiv(sqrtPriceDiffX96, UINT_Q96);
+    }
+
+    function mintAndApprove(address caller, uint256 amount) internal {
+        deal(USDC, caller, amount);
+        vm.prank(caller);
+        usdc.approve(address(perpManager), amount);
+    }
+
+    /// @dev via ir sometimes caches the block.timestamp call this.time() to get an up to date value
+    function time() external view returns (uint256) {
+        return block.timestamp;
+    }
+
+    function slot0(PoolId perpId)
+        internal
+        view
+        returns (uint160 sqrtPriceX96, int24 tick, uint24 protocolFee, uint24 lpFee)
+    {
+        (sqrtPriceX96, tick, protocolFee, lpFee) = StateLibrary.getSlot0(poolManager, perpId);
+    }
+
+    function config(PoolId perpId) internal view returns (IPerpManager.PerpConfig memory cfg) {
+        (cfg.key, cfg.creator, cfg.vault, cfg.beacon,,,,) = perpManager.cfgs(perpId);
+
+        cfg.fees = fees;
+        cfg.marginRatios = marginRatios;
+        cfg.lockupPeriod = lockup;
+        cfg.sqrtPriceImpactLimit = sqrtPriceImpactLimit;
+    }
+
+    function pos(uint256 posId) internal view returns (IPerpManager.Position memory position) {
+        (
+            position.perpId,
+            position.margin,
+            position.entryPerpDelta,
+            position.entryUsdDelta,
+            position.entryCumlFundingX96,
+            position.entryCumlBadDebtX96,
+            position.entryCumlUtilizationX96,
+            position.marginRatios,
+            position.makerDetails
+        ) = perpManager.positions(posId);
+    }
+
+    /// @dev binary search for the smallest liquidity amount that satisfies the target liquidity value
+    /// @dev assumes max liquidity is type(uint120).max
+    function estimateLiquidityFromValue(PoolId perpId, int24 tickLower, int24 tickUpper, uint256 targetLiquidityValue)
+        internal
+        view
+        returns (uint128 liquidity, uint256 liquidityVal)
+    {
+        require(tickLower < tickUpper, "tickLower must be less than tickUpper");
+        require(targetLiquidityValue > 0, "targetLiquidityValue must be greater than 0");
+
+        (uint160 sqrtPriceX96,,,) = slot0(perpId);
+        uint256 priceX96 = sqrtPriceX96.fullMulDiv(sqrtPriceX96, UINT_Q96);
+
+        uint128 min = 0;
+        uint128 max = type(uint120).max;
+
+        for (uint256 i = 0; i < 120; i++) {
+            if (max - min <= 1) break;
+
+            uint128 mid = (min + max) / 2;
+            uint256 midLiquidityValue = liquidityValue(perpId, priceX96, tickLower, tickUpper, mid);
+
+            if (midLiquidityValue >= targetLiquidityValue) max = mid;
+            else min = mid;
+        }
+
+        liquidity = max;
+        liquidityVal = liquidityValue(perpId, priceX96, tickLower, tickUpper, liquidity);
+    }
+
+    function liquidityValue(PoolId perpId, uint256 priceX96, int24 tickLower, int24 tickUpper, uint128 liquidity)
+        internal
+        view
+        returns (uint256 liquidityValue)
+    {
+        (uint256 amt0, uint256 amt1) = getBalanceDelta(perpId, tickLower, tickUpper, liquidity);
+        return amt0.fullMulDiv(priceX96, UINT_Q96) + amt1;
+    }
+
+    /// @dev copied from Uniswap
+    function getBalanceDelta(PoolId perpId, int24 tickLower, int24 tickUpper, uint128 liquidity)
+        internal
+        view
+        returns (uint256 amount0, uint256 amount1)
+    {
+        (uint160 sqrtPriceX96, int24 tick,,) = slot0(perpId);
+        BalanceDelta delta;
+        int128 liquidityDelta = int128(liquidity);
+
+        if (tick < tickLower) {
+            // current tick is below the passed range; liquidity can only become in range by crossing from left to
+            // right, when we'll need _more_ currency0 (it's becoming more valuable) so user must provide it
+            delta = toBalanceDelta(
+                int128(
+                    SqrtPriceMath.getAmount0Delta(
+                        TickMath.getSqrtPriceAtTick(tickLower), TickMath.getSqrtPriceAtTick(tickUpper), liquidityDelta
+                    )
+                ),
+                0
+            );
+        } else if (tick < tickUpper) {
+            delta = toBalanceDelta(
+                int128(
+                    SqrtPriceMath.getAmount0Delta(sqrtPriceX96, TickMath.getSqrtPriceAtTick(tickUpper), liquidityDelta)
+                ),
+                int128(
+                    SqrtPriceMath.getAmount1Delta(TickMath.getSqrtPriceAtTick(tickLower), sqrtPriceX96, liquidityDelta)
+                )
+            );
+        } else {
+            // current tick is above the passed range; liquidity can only become in range by crossing from right to
+            // left, when we'll need _more_ currency1 (it's becoming more valuable) so user must provide it
+            delta = toBalanceDelta(
+                0,
+                int128(
+                    SqrtPriceMath.getAmount1Delta(
+                        TickMath.getSqrtPriceAtTick(tickLower), TickMath.getSqrtPriceAtTick(tickUpper), liquidityDelta
+                    )
+                )
+            );
+        }
+
+        amount0 = delta.amount0() > 0 ? uint128(delta.amount0()) : uint128(-delta.amount0());
+        amount1 = delta.amount1() > 0 ? uint128(delta.amount1()) : uint128(-delta.amount1());
+    }
+
+    /// @dev copied from PerpLogic.sol
+    function sqrtPriceLimitX96(PoolId perpId, bool zeroForOne) internal returns (uint160 limit) {
+        IPerpManager.PerpConfig memory perpConfig = config(perpId);
+
+        uint256 twAvgSqrtPX96 = perpManager.timeWeightedAvgSqrtPriceX96(perpId, TWAVG_WINDOW);
+        uint256 multiplierX96 = perpConfig.sqrtPriceImpactLimit.sqrtPriceImpactLimit(perpConfig, zeroForOne);
+
+        uint256 limit256 = twAvgSqrtPX96.fullMulDiv(multiplierX96, UINT_Q96);
+
+        if (limit256 > MAX_SQRT_PRICE_X96) limit256 = MAX_SQRT_PRICE_X96 - 1;
+        if (limit256 < MIN_SQRT_PRICE_X96) limit256 = MIN_SQRT_PRICE_X96 + 1;
+
+        return limit256.toUint160();
+    }
+}

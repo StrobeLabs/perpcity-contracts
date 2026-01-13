@@ -12,7 +12,6 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
-import {console2} from "forge-std/console2.sol";
 
 /// @title UniV4Router
 /// @notice A library that contains functions to execute actions in the Uniswap PoolManager

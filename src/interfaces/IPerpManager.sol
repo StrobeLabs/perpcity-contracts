@@ -145,7 +145,9 @@ interface IPerpManager {
 
     /* ERRORS */
 
-    error InvalidLiquidity();
+    error ZeroLiquidity();
+    error ZeroNotional();
+    error TicksOutOfBounds();
     error InvalidMargin();
     error InvalidCaller();
     error PositionLocked();
@@ -155,7 +157,6 @@ interface IPerpManager {
     error MarginRatiosNotRegistered();
     error LockupPeriodNotRegistered();
     error SqrtPriceImpactLimitNotRegistered();
-    error ModuleAlreadyRegistered();
     error FeeTooLarge();
     error MakerNotAllowed();
     error BeaconNotRegistered();

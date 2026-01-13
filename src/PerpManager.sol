@@ -157,7 +157,6 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     /// @notice Registers a fees module
     /// @param feesModule The fees module to register
     function registerFeesModule(IFees feesModule) external onlyOwner {
-        if (isFeesRegistered[feesModule]) revert ModuleAlreadyRegistered();
         isFeesRegistered[feesModule] = true;
         emit FeesModuleRegistered(feesModule);
     }
@@ -165,7 +164,6 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     /// @notice Registers a margin ratios module
     /// @param marginRatiosModule The margin ratios module to register
     function registerMarginRatiosModule(IMarginRatios marginRatiosModule) external onlyOwner {
-        if (isMarginRatiosRegistered[marginRatiosModule]) revert ModuleAlreadyRegistered();
         isMarginRatiosRegistered[marginRatiosModule] = true;
         emit MarginRatiosModuleRegistered(marginRatiosModule);
     }
@@ -173,7 +171,6 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     /// @notice Registers a lockup period module
     /// @param lockupPeriodModule The lockup period module to register
     function registerLockupPeriodModule(ILockupPeriod lockupPeriodModule) external onlyOwner {
-        if (isLockupPeriodRegistered[lockupPeriodModule]) revert ModuleAlreadyRegistered();
         isLockupPeriodRegistered[lockupPeriodModule] = true;
         emit LockupPeriodModuleRegistered(lockupPeriodModule);
     }
@@ -181,7 +178,6 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     /// @notice Registers a sqrt price impact limit module
     /// @param sqrtPriceImpactLimitModule The sqrt price impact limit module to register
     function registerSqrtPriceImpactLimitModule(ISqrtPriceImpactLimit sqrtPriceImpactLimitModule) external onlyOwner {
-        if (isSqrtPriceImpactLimitRegistered[sqrtPriceImpactLimitModule]) revert ModuleAlreadyRegistered();
         isSqrtPriceImpactLimitRegistered[sqrtPriceImpactLimitModule] = true;
         emit SqrtPriceImpactLimitModuleRegistered(sqrtPriceImpactLimitModule);
     }
@@ -220,6 +216,13 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     }
 
     /* VIEW FUNCTIONS */
+
+    /// @notice Returns the cardinality cap for a perp
+    /// @param perpId The ID of the perp to get the cardinality cap for
+    /// @return cardinalityCap The cardinality cap for the perp
+    function cardinalityCap(PoolId perpId) external view returns (uint16) {
+        return states[perpId].twAvg.cardinalityCap;
+    }
 
     /// @notice Returns the time-weighted average sqrt price of a perp, scaled by 2^96
     /// @param perpId The ID of the perp to get the time-weighted average sqrt price of
