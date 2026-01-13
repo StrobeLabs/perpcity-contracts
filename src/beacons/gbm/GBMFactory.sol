@@ -1,15 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IEZKLHalo2Verifier} from "../../interfaces/beacons/IEZKLHalo2Verifier.sol";
-import {EZKLHalo2VerifierWrapper} from "../verifiers/EZKLHalo2VerifierWrapper.sol";
 import {GBMBeacon} from "./GBMBeacon.sol";
+import {IVerifierWrapper} from "../../interfaces/beacons/IVerifierWrapper.sol";
 
-/// @title EZKLHalo2GBMFactory
-/// @notice A helper factory for deploying GBM beacons using EZKL Halo2 verifiers
-contract EZKLHalo2GBMFactory {
-    /* CONSTANTS */
-
+/// @title GBMFactory
+/// @notice A helper factory for deploying GBM beacons
+contract GBMFactory {
     /* EVENTS */
 
     /// @notice Event emitted when a beacon is created
@@ -18,9 +15,8 @@ contract EZKLHalo2GBMFactory {
 
     /* FUNCTIONS */
 
-    /// @notice Create a GBM beacon using an EZKL Halo2 verifier
-    /// @dev Uses `verifier` to create a EZKLHalo2VerifierWrapper and pass it to the beacon constructor
-    /// @param verifier The EZKL Halo2 verifier to use
+    /// @notice Create a GBM beacon
+    /// @param verifierWrapper The verifier wrapper to use
     /// @param owner The owner of the beacon
     /// @param initialCardinalityCap The initial cardinality cap set for the beacon's time weighted average
     /// @param thresholdX96 The beacon's threshold used in binary classification of data in public signals
@@ -32,7 +28,7 @@ contract EZKLHalo2GBMFactory {
     /// @param initialIndexX96 The initial index for the GBM beacon
     /// @return beacon The address of the created beacon
     function createBeacon(
-        IEZKLHalo2Verifier verifier,
+        IVerifierWrapper verifierWrapper,
         address owner,
         uint16 initialCardinalityCap,
         uint256 thresholdX96,
@@ -43,7 +39,7 @@ contract EZKLHalo2GBMFactory {
     ) external returns (address beacon) {
         beacon = address(
             new GBMBeacon(
-                new EZKLHalo2VerifierWrapper(verifier),
+                verifierWrapper,
                 owner,
                 initialIndexX96,
                 initialCardinalityCap,
