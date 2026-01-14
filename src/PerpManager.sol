@@ -19,6 +19,7 @@ import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {console2} from "forge-std/console2.sol";
 
 /// @title PerpManager
 /// @notice Manages state for all perp
@@ -126,9 +127,28 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     /// @notice Adds or subtracts margin from an open position
     /// @param params The parameters for adjusting the margin
     function adjustMargin(AdjustMarginParams calldata params) external {
-        if (!_isApprovedOrOwner(msg.sender, params.posId)) revert InvalidCaller();
-        PoolId perpId = positions[params.posId].perpId;
-        PerpLogic.adjustMargin(cfgs[perpId], states[perpId], positions[params.posId], ownerOf(params.posId), params);
+        uint256 posId = params.posId;
+        if (!_isApprovedOrOwner(msg.sender, posId)) revert InvalidCaller();
+        PoolId perpId = positions[posId].perpId;
+
+        // params are minimized / maximized where possible to ensure no reverts
+        ClosePositionParams memory closeParams = ClosePositionParams(posId, 0, 0, type(uint128).max);
+        try PerpLogic.closePosition(cfgs[perpId], states[perpId], positions[posId], ownerOf(posId), closeParams, true) {}
+        catch (bytes memory reason) {
+            (bytes memory unexpectedReason, int256 pnl, int256 funding, int256 netMargin, bool wasLiquidated, uint256 notional) = Quoter.parseClose(reason);
+
+            // TODO: replace with actual error
+            console2.log("stored margin: %6e", positions[posId].margin);
+            console2.logBytes(unexpectedReason);
+            console2.log("pnl: %6e", pnl);
+            console2.log("funding: %6e", funding);
+            console2.log("netMargin: %6e", netMargin);
+            console2.log("wasLiquidated: %s", wasLiquidated);
+            console2.log("notional: %6e", notional);
+            if (unexpectedReason.length > 0) revert("close fails");
+
+            PerpLogic.adjustMargin(cfgs[perpId], states[perpId], positions[posId], ownerOf(posId), params, netMargin, notional);
+        }
     }
 
     /// @notice Closes an open position
@@ -304,16 +324,17 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     /// @return funding The funding payment of the position at close
     /// @return netMargin The margin of the position after pnl, funding, and fees
     /// @return wasLiquidated Whether the position was liquidated by the close call
+    /// @return notional The notional value of the position at close
     function quoteClosePosition(uint256 posId)
         external
-        returns (bytes memory unexpectedReason, int256 pnl, int256 funding, uint256 netMargin, bool wasLiquidated)
+        returns (bytes memory unexpectedReason, int256 pnl, int256 funding, int256 netMargin, bool wasLiquidated, uint256 notional)
     {
         // params are minimized / maximized where possible to ensure no reverts
         ClosePositionParams memory params = ClosePositionParams(posId, 0, 0, type(uint128).max);
         PoolId perpId = positions[posId].perpId;
         try PerpLogic.closePosition(cfgs[perpId], states[perpId], positions[posId], ownerOf(posId), params, true) {}
         catch (bytes memory reason) {
-            (unexpectedReason, pnl, funding, netMargin, wasLiquidated) = Quoter.parseClose(reason);
+            (unexpectedReason, pnl, funding, netMargin, wasLiquidated, notional) = Quoter.parseClose(reason);
         }
     }
 }

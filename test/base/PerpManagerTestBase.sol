@@ -258,14 +258,28 @@ abstract contract PerpManagerTestBase is Test {
 
     
     function genAdjustMarginParams(uint256 posId, int256 marginDelta) internal returns (IPerpManager.AdjustMarginParams memory params) {
-        // 1. get position
-        // 2. determine if it is a maker or taker
-        // 3. determine min margin delta (max margin to remove such that margin ratio is still above min)
-        // 4. determine max margin delta (max margin to add such that margin ratio is still below max)
-        // 5. bound margin delta
-        // 6.return struct with posId and margin delta
+        IPerpManager.Position memory pos = pos(posId);
 
+        int256 minMarginDelta;
+        int256 maxMarginDelta;
 
+        if (pos.makerDetails.liquidity > 0) {
+            // maker
+            (,,,int256 netMargin,, uint256 notional) = perpManager.quoteClosePosition(posId);
+            IMarginRatios.MarginRatios memory mrs = IMarginRatios(marginRatios).marginRatios(config(pos.perpId), true);
+
+            uint256 minMargin = notional.fullMulDivUp(mrs.min, SCALE_1E6);
+            minMargin = FixedPointMathLib.max(minMargin, MIN_OPENING_MARGIN);
+            uint256 maxMargin = notional.fullMulDiv(mrs.max, SCALE_1E6);
+            minMarginDelta = minMargin.toInt256() - netMargin;
+            maxMarginDelta = maxMargin.toInt256() - netMargin;
+        } else {
+            // taker
+        }
+
+        params.posId = posId;
+        params.marginDelta = bound(marginDelta, minMarginDelta, maxMarginDelta);
+        vm.assume(params.marginDelta != 0);
     }
 
     function maxTakerNotional(PoolId perpId, IPerpManager.Position memory makerPos, bool isLong)

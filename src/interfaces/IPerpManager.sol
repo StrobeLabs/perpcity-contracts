@@ -149,6 +149,7 @@ interface IPerpManager {
     error ZeroNotional();
     error TicksOutOfBounds();
     error InvalidMargin();
+    error InvalidMarginDelta();
     error InvalidCaller();
     error PositionLocked();
     error ZeroDelta();

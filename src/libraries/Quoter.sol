@@ -17,7 +17,7 @@ library Quoter {
     /// @param funding The funding payment of the position at close
     /// @param netMargin The margin of the position after pnl, funding, and fees
     /// @param wasLiquidated Whether the position was liquidated by the close call
-    error CloseQuote(int256 pnl, int256 funding, uint256 netMargin, bool wasLiquidated);
+    error CloseQuote(int256 pnl, int256 funding, int256 netMargin, bool wasLiquidated, uint256 notional);
 
     /* FUNCTIONS */
 
@@ -53,12 +53,13 @@ library Quoter {
     /// @return funding The funding payment of the position at close
     /// @return netMargin The margin of the position after pnl, funding, and fees
     /// @return wasLiquidated Whether the position was liquidated by the close call
+    /// @return notional The notional value of the position at close
     function parseClose(bytes memory reason)
         internal
         pure
-        returns (bytes memory unexpectedReason, int256 pnl, int256 funding, uint256 netMargin, bool wasLiquidated)
+        returns (bytes memory unexpectedReason, int256 pnl, int256 funding, int256 netMargin, bool wasLiquidated, uint256 notional)
     {
-        if (parseSelector(reason) != CloseQuote.selector) return (reason, 0, 0, 0, false);
+        if (parseSelector(reason) != CloseQuote.selector) return (reason, 0, 0, 0, false, 0);
         unexpectedReason = "";
 
         // reason -> reason+0x1f is the length of the reason string
@@ -67,11 +68,13 @@ library Quoter {
         // reason+0x44 -> reason+0x63 is funding
         // reason+0x64 -> reason+0x83 is netMargin
         // reason+0x84 -> reason+0xa3 is wasLiquidated
+        // reason+0xa4 -> reason+0xc3 is notional
         assembly ("memory-safe") {
             pnl := mload(add(reason, 0x24))
             funding := mload(add(reason, 0x44))
             netMargin := mload(add(reason, 0x64))
             wasLiquidated := mload(add(reason, 0x84))
+            notional := mload(add(reason, 0xa4))
         }
     }
 

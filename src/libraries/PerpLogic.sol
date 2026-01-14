@@ -18,6 +18,7 @@ import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {console2} from "forge-std/console2.sol";
 
 /// @title PerpLogic
 /// @notice Library for the logic of the perp manager
@@ -377,25 +378,15 @@ library PerpLogic {
         Mgr.PerpState storage perpState,
         Mgr.Position storage pos,
         address holder,
-        Mgr.AdjustMarginParams calldata params
+        Mgr.AdjustMarginParams calldata params,
+        int256 netMargin,
+        uint256 notional
     ) external {
-        if (params.marginDelta == 0) revert Mgr.InvalidMargin();
-        pos.margin = (pos.margin.toInt256() + params.marginDelta).toUint256();
-        if (pos.margin < MIN_OPENING_MARGIN) revert Mgr.InvalidMargin();
+        console2.log("marginDelta: %6e", params.marginDelta);
+        if (params.marginDelta == 0) revert Mgr.InvalidMarginDelta();
 
         // if taker, notional value = (perp amount * price)
         (uint160 sqrtPriceX96,,,) = POOL_MANAGER.getSlot0(perpConfig.key.toId());
-        uint256 priceX96 = sqrtPriceX96.fullMulDiv(sqrtPriceX96, UINT_Q96);
-        uint256 notional = pos.entryPerpDelta.abs().fullMulDiv(priceX96, UINT_Q96);
-        // if maker, we need to add value of usd held
-        bool isMaker = pos.makerDetails.liquidity > 0;
-        if (isMaker) notional += pos.entryUsdDelta.abs();
-
-        // TODO: use funding and other fees to calculate net margin for margin ratio calculation
-
-        // margin ratio = margin / notional value
-        uint256 mr = pos.margin.fullMulDiv(SCALE_1E6, notional + 1);
-        if (mr < pos.marginRatios.min || mr > pos.marginRatios.max) revert Mgr.InvalidMarginRatio();
 
         // mark unchanged, but time passed — update cumuls, write a twAvg obs, & refresh funding rate w/ latest twAvgs
         perpState.funding.updateCumlFunding(sqrtPriceX96);
@@ -406,6 +397,20 @@ library PerpLogic {
 
         perpState.updateFundingPerSecond(perpConfig.beacon, sqrtPriceX96);
         perpState.utilization.updateUtilFeePerSec(perpConfig.fees.utilizationFee(perpConfig.key));
+
+        // margin ratio = margin / notional value
+        uint256 adjustedNetMargin = uint256(FixedPointMathLib.max(netMargin + params.marginDelta, 0));
+        uint256 mr = adjustedNetMargin.fullMulDiv(SCALE_1E6, notional);
+        console2.log("mr before: %6e", netMargin.fullMulDivSigned(int256(uint256(SCALE_1E6)), notional));
+        console2.log("netMargin: %6e", netMargin);
+        console2.log("params.marginDelta: %6e", params.marginDelta);
+        console2.log("mr after: %6e", mr);
+        console2.log("adjustedNetMargin: %6e", adjustedNetMargin);
+        console2.log("notional: %6e", notional);
+        if (mr < pos.marginRatios.min || mr > pos.marginRatios.max) revert Mgr.InvalidMarginRatio();
+
+        pos.margin = (pos.margin.toInt256() + params.marginDelta).toUint256();
+        if (pos.margin < MIN_OPENING_MARGIN) revert Mgr.InvalidMargin();
 
         // if margin delta is positive, pull margin added from sender; else send margin removed to holder
         if (params.marginDelta > 0) USDC.safeTransferFrom(msg.sender, perpConfig.vault, params.marginDelta.abs());
@@ -527,6 +532,7 @@ library PerpLogic {
         // the margin ratio calculation (liquidation fee amt = notional * liquidation fee percentage)
         uint256 liquidationFeeAmt = notional.mulDiv(perpConfig.fees.liquidationFee(perpConfig), SCALE_1E6);
 
+        int256 unadjustedNetMargin;
         if (netMargin <= 0) {
             // if position didn't have enough margin to cover all costs this is an insolvent liquidation, and bad debt
             // is created. someone else is expecting to be paid what this position owes, but this pos can't pay for it
@@ -550,10 +556,12 @@ library PerpLogic {
 
             // TODO: incentivize ADL liquidations
             // this was a liquidation; there is nothing left to provide liquidator as reward; holder gets nothing back
+            unadjustedNetMargin = netMargin;
             (isLiquidation, liquidationFeeAmt, netMargin) = (true, 0, 0);
         } else if (uint256(netMargin) <= liquidationFeeAmt) {
             // if the position has enough margin to cover all costs but the liquidation fee, it is a solvent liquidation
             // the liquidator gets whatever margin is left as reward; the holder gets nothing back
+            unadjustedNetMargin = netMargin;
             (isLiquidation, liquidationFeeAmt, netMargin) = (true, uint256(netMargin), 0);
         } else {
             // if the position has enough margin to cover all costs and the liquidation fee, we check if the margin
@@ -565,6 +573,7 @@ library PerpLogic {
             isLiquidation = marginRatioAfterLiqFee <= pos.marginRatios.liq;
             if (!isLiquidation) liquidationFeeAmt = 0;
             else netMargin -= int256(liquidationFeeAmt);
+            unadjustedNetMargin = netMargin;
         }
 
         if (!revertChanges) {
@@ -623,7 +632,7 @@ library PerpLogic {
 
         // TODO: if maker, also quote resulting taker close
         // if quote, revert with closed pos details
-        if (revertChanges) revert Quoter.CloseQuote(netUsdDelta, funding, uint256(netMargin), isLiquidation);
+        if (revertChanges) revert Quoter.CloseQuote(netUsdDelta, funding, unadjustedNetMargin, isLiquidation, notional);
     }
 
     /// @notice Calculates the sqrt price limit for a swap using maximum allowed deviation from mark twap
