@@ -265,23 +265,16 @@ abstract contract PerpManagerTestBase is Test {
     
     function genAdjustMarginParams(uint256 posId, int256 marginDelta) internal returns (IPerpManager.AdjustMarginParams memory params) {
         IPerpManager.Position memory pos = pos(posId);
+        bool isMaker = pos.makerDetails.liquidity > 0;
 
-        int256 minMarginDelta;
-        int256 maxMarginDelta;
+        (,,,int256 netMargin,, uint256 notional) = perpManager.quoteClosePosition(posId);
+        IMarginRatios.MarginRatios memory mrs = IMarginRatios(marginRatios).marginRatios(config(pos.perpId), isMaker);
 
-        if (pos.makerDetails.liquidity > 0) {
-            // maker
-            (,,,int256 netMargin,, uint256 notional) = perpManager.quoteClosePosition(posId);
-            IMarginRatios.MarginRatios memory mrs = IMarginRatios(marginRatios).marginRatios(config(pos.perpId), true);
-
-            uint256 minMargin = notional.fullMulDivUp(mrs.min, SCALE_1E6);
-            minMargin = FixedPointMathLib.max(minMargin, MIN_OPENING_MARGIN);
-            uint256 maxMargin = notional.fullMulDiv(mrs.max, SCALE_1E6);
-            minMarginDelta = minMargin.toInt256() - netMargin;
-            maxMarginDelta = maxMargin.toInt256() - netMargin;
-        } else {
-            // taker
-        }
+        uint256 minMargin = notional.fullMulDivUp(mrs.min, SCALE_1E6);
+        minMargin = FixedPointMathLib.max(minMargin, MIN_OPENING_MARGIN);
+        uint256 maxMargin = notional.fullMulDiv(mrs.max, SCALE_1E6);
+        int256 minMarginDelta = minMargin.toInt256() - netMargin;
+        int256 maxMarginDelta = maxMargin.toInt256() - netMargin;
 
         params.posId = posId;
         params.marginDelta = bound(marginDelta, minMarginDelta, maxMarginDelta);

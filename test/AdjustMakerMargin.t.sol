@@ -35,7 +35,7 @@ contract AdjustMakerMarginTest is PerpManagerTestBase {
 
         IPerpManager.Position memory positionBefore = pos(posId);
         uint256 vaultBalanceBefore = usdc.balanceOf(address(config(perpId).vault));
-        uint256 holderBalanceBefore = usdc.balanceOf(openMakerInputs.holder);
+        uint256 holderBalanceBefore = usdc.balanceOf(openMakerParams.holder);
 
         vm.prank(openMakerInputs.holder);
         perpManager.adjustMargin(params);
@@ -62,7 +62,7 @@ contract AdjustMakerMarginTest is PerpManagerTestBase {
         console2.log("BALANCES");
         
         assertEq(usdc.balanceOf(address(config(perpId).vault)), (vaultBalanceBefore.toInt256() + params.marginDelta).toUint256());
-        assertEq(usdc.balanceOf(openMakerInputs.holder), (holderBalanceBefore.toInt256() - params.marginDelta).toUint256());
+        assertEq(usdc.balanceOf(openMakerParams.holder), (holderBalanceBefore.toInt256() - params.marginDelta).toUint256());
     }
 
     function testFuzz_AdjustMakerMargin_Reverts_InvalidMarginDelta(DeployBeaconInputs memory beaconInputs, CreatePerpInputs memory perpInputs, OpenMakerInputs memory openMakerInputs, int256 marginDelta) public {

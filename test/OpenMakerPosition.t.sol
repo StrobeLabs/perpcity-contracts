@@ -22,7 +22,7 @@ contract OpenMakerPositionTest is PerpManagerTestBase {
     using SafeCastLib for *;
     using FixedPointMathLib for *;
 
-    function testFuzz_OpenMakerPosition_o(
+    function testFuzz_OpenMakerPosition(
         DeployBeaconInputs memory beaconInputs,
         CreatePerpInputs memory perpInputs,
         OpenMakerInputs memory openMakerInputs
