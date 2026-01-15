@@ -118,6 +118,9 @@ library PerpLogic {
             if (params.tickLower < MIN_TICK || params.tickUpper > MAX_TICK) revert Mgr.TicksOutOfBounds();
 
             pos.margin = params.margin;
+            console2.log("OPEN MAKER POS");
+            console2.log("pos.margin: %6e", pos.margin);
+            console2.log("params.margin: %6e", params.margin);
 
             tickLower = params.tickLower;
             tickUpper = params.tickUpper;
@@ -409,7 +412,10 @@ library PerpLogic {
         console2.log("notional: %6e", notional);
         if (mr < pos.marginRatios.min || mr > pos.marginRatios.max) revert Mgr.InvalidMarginRatio();
 
+        console2.log("pos.margin before: %6e", pos.margin);
+        console2.log("params.marginDelta: %6e", params.marginDelta);
         pos.margin = (pos.margin.toInt256() + params.marginDelta).toUint256();
+        console2.log("pos.margin after: %6e", pos.margin);
         if (pos.margin < MIN_OPENING_MARGIN) revert Mgr.InvalidMargin();
 
         // if margin delta is positive, pull margin added from sender; else send margin removed to holder

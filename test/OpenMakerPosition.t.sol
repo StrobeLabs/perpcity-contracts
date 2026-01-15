@@ -16,12 +16,13 @@ import {ERC721} from "solady/tokens/ERC721.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "solady/utils/SafeTransferLib.sol";
+import {console2} from "forge-std/console2.sol";
 
 contract OpenMakerPositionTest is PerpManagerTestBase {
     using SafeCastLib for *;
     using FixedPointMathLib for *;
 
-    function testFuzz_OpenMakerPosition(
+    function testFuzz_OpenMakerPosition_o(
         DeployBeaconInputs memory beaconInputs,
         CreatePerpInputs memory perpInputs,
         OpenMakerInputs memory openMakerInputs
@@ -49,6 +50,7 @@ contract OpenMakerPositionTest is PerpManagerTestBase {
         vm.prank(openMakerInputs.caller);
         uint256 posId = perpManager.openMakerPos(perpId, params);
 
+        console2.log("POSITION DETAILS");
         // position checks
         {
             IPerpManager.Position memory position = pos(posId);
@@ -71,6 +73,7 @@ contract OpenMakerPositionTest is PerpManagerTestBase {
             assertEq(position.makerDetails.entryCumlFundingDivSqrtPWithinX96, 0);
         }
 
+        console2.log("POOL / PERP STATE CHECKS");
         // pool / perp state checks
         {
             (uint160 sqrtPriceAfterX96,,,) = slot0(perpId);
@@ -87,6 +90,7 @@ contract OpenMakerPositionTest is PerpManagerTestBase {
             assertEq(perpManager.insurance(perpId), insuranceBefore);
         }
 
+        console2.log("BALANCE CHECKS");
         // balance checks
         {
             uint256 expectedCallerBalance = callerBalanceBefore - params.margin;

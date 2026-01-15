@@ -24,6 +24,7 @@ import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {Test} from "forge-std/Test.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/utils/SafeCastLib.sol";
+import {console2} from "forge-std/console2.sol";
 
 abstract contract PerpManagerTestBase is Test {
     using FixedPointMathLib for *;
@@ -171,7 +172,10 @@ abstract contract PerpManagerTestBase is Test {
         inputs.marginRatio = bound(inputs.marginRatio, mrs.min, mrs.max).toUint24();
 
         // TODO: bound to higher margin amounts if possible. might need some calculation to determine max
+        console2.log("GEN PARAMS");
+        console2.log("inputs.margin: %6e", inputs.margin);
         inputs.margin = bound(inputs.margin, MIN_OPENING_MARGIN, type(uint64).max).toUint128();
+        console2.log("inputs.margin: %6e", inputs.margin);
 
         uint256 targetLiquidityValue = inputs.margin.fullMulDiv(SCALE_1E6, inputs.marginRatio);
         require(targetLiquidityValue > 0, "targetLiquidityValue must be greater than 0");
@@ -184,6 +188,8 @@ abstract contract PerpManagerTestBase is Test {
         }
 
         // TODO: fuzz maxAmt0In and maxAmt1In
+        console2.log("GEN PARAMS");
+        console2.log("inputs.margin: %6e", inputs.margin);
         return IPerpManager.OpenMakerPositionParams({
             holder: inputs.holder,
             margin: inputs.margin,
