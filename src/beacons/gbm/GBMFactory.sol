@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {GBMBeacon} from "./GBMBeacon.sol";
 import {IVerifierWrapper} from "../../interfaces/beacons/IVerifierWrapper.sol";
+import {GBMBeacon} from "./GBMBeacon.sol";
 
 /// @title GBMFactory
 /// @notice A helper factory for deploying GBM beacons
