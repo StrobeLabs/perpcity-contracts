@@ -94,6 +94,8 @@ contract CGBMBeacon is IBeacon, ITimeWeightedAvg, Ownable {
     error UnsupportedAlpha(uint256 alpha);
     /// @notice Thrown when decay is greater than 1e18
     error InvalidDecay(uint256 decay);
+    /// @notice Thrown when floor is greater than 1e18
+    error InvalidFloor(uint256 floor);
 
     /* CONSTRUCTOR */
 
@@ -122,6 +124,7 @@ contract CGBMBeacon is IBeacon, ITimeWeightedAvg, Ownable {
         if (scalingFactor == 0) revert InvalidScalingFactor(scalingFactor);
         if (alpha != WAD && alpha != 2 * WAD) revert UnsupportedAlpha(alpha);
         if (decay > WAD) revert InvalidDecay(decay);
+        if (floor > WAD) revert InvalidFloor(floor);
 
         SIGMA_BASE_WAD = sigmaBase;
         SCALE_FACTOR_WAD = scalingFactor;
