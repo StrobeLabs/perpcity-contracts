@@ -7,13 +7,13 @@ import "./Constants.sol";
 import {Funding} from "./Funding.sol";
 import {Quoter} from "./Quoter.sol";
 import {SignedMath} from "./SignedMath.sol";
-import {TimeWeightedAvg} from "./TimeWeightedAvg.sol";
 import {UniV4Router as Router} from "./UniV4Router.sol";
 import {UtilizationFee} from "./UtilizationFee.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
+import {TwAvg} from "@strobe/beacons/src/libraries/TwAvg.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -22,7 +22,7 @@ import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 /// @title PerpLogic
 /// @notice Library for the logic of the perp manager
 library PerpLogic {
-    using TimeWeightedAvg for TimeWeightedAvg.State;
+    using TwAvg for TwAvg.State;
     using FixedPointMathLib for *;
     using StateLibrary for IPoolManager;
     using SafeCastLib for *;

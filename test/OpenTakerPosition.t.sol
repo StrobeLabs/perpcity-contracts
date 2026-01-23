@@ -3,11 +3,11 @@ pragma solidity 0.8.30;
 
 import {IPerpManager} from "../src/interfaces/IPerpManager.sol";
 
-import {ITimeWeightedAvg} from "../src/interfaces/ITimeWeightedAvg.sol";
 import {IMarginRatios} from "../src/interfaces/modules/IMarginRatios.sol";
 import "../src/libraries/Constants.sol";
 import {UniV4Router} from "../src/libraries/UniV4Router.sol";
 import {PerpManagerTestBase} from "./base/PerpManagerTestBase.sol";
+import {ITwAvg} from "@strobe/beacons/src/interfaces/ITwAvg.sol";
 
 import {Pool} from "@uniswap/v4-core/src/libraries/Pool.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -99,7 +99,7 @@ contract OpenTakerPositionTest is PerpManagerTestBase {
             (uint160 sqrtPriceAfterX96,,,) = slot0(perpId);
             uint256 twAvgSqrtPriceAfterX96 = perpManager.timeWeightedAvgSqrtPriceX96(perpId, TWAVG_WINDOW);
             uint256 twAvgMarkX96 = twAvgSqrtPriceAfterX96.fullMulDiv(twAvgSqrtPriceAfterX96, UINT_Q96);
-            uint256 twAvgIndexX96 = ITimeWeightedAvg(beacon).timeWeightedAvg(TWAVG_WINDOW);
+            uint256 twAvgIndexX96 = ITwAvg(beacon).twAvg(TWAVG_WINDOW);
             int256 expectedFundingPerSecond = (twAvgMarkX96.toInt256() - twAvgIndexX96.toInt256()) / INTERVAL.toInt256();
             (uint128 longOIAfter, uint128 shortOIAfter) = perpManager.takerOpenInterest(perpId);
             uint256 expectedLongOI = params.isLong ? longOIBefore + position.entryPerpDelta.abs() : longOIBefore;

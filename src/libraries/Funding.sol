@@ -2,13 +2,13 @@
 pragma solidity 0.8.30;
 
 import {IPerpManager as Mgr} from "../interfaces/IPerpManager.sol";
-import {ITimeWeightedAvg} from "../interfaces/ITimeWeightedAvg.sol";
 import {INTERVAL, INT_Q96, TWAVG_WINDOW, UINT_Q96} from "./Constants.sol";
 import {SignedMath} from "./SignedMath.sol";
-import {TimeWeightedAvg} from "./TimeWeightedAvg.sol";
 import {UniV4Router} from "./UniV4Router.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {ITwAvg} from "@strobe/beacons/src/interfaces/ITwAvg.sol";
+import {TwAvg} from "@strobe/beacons/src/libraries/TwAvg.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -23,7 +23,7 @@ library Funding {
     using SignedMath for *;
     using FixedPointMathLib for *;
     using UniV4Router for IPoolManager;
-    using TimeWeightedAvg for TimeWeightedAvg.State;
+    using TwAvg for TwAvg.State;
 
     /* STRUCTS */
 
@@ -94,7 +94,7 @@ library Funding {
         uint256 twAvgMarkX96 = twAvgSqrtMarkX96.fullMulDiv(twAvgSqrtMarkX96, UINT_Q96);
 
         // call beacon to get index TWAP
-        uint256 twAvgIndexX96 = ITimeWeightedAvg(beacon).timeWeightedAvg(TWAVG_WINDOW);
+        uint256 twAvgIndexX96 = ITwAvg(beacon).twAvg(TWAVG_WINDOW);
 
         // the amount paid (or received) due to funding per interval is (mark TWAP - index TWAP)
         // if positive (mark > index), longs pay shorts to incentivize downwards price movement towards index
