@@ -28,7 +28,7 @@ jobs:
       - name: "Install Foundry"
         uses: "foundry-rs/foundry-toolchain@v1"
         with:
-          version: "v1.3.1"
+          version: "1.5.1-stable"
 
       - name: Install pnpm
         uses: pnpm/action-setup@v2
@@ -84,7 +84,7 @@ jobs:
       - name: "Install Foundry"
         uses: "foundry-rs/foundry-toolchain@v1"
         with:
-          version: "v1.3.1"
+          version: "1.5.1-stable"
 
       - name: Install pnpm
         uses: pnpm/action-setup@v2
@@ -141,7 +141,7 @@ jobs:
       - name: "Install Foundry"
         uses: "foundry-rs/foundry-toolchain@v1"
         with:
-          version: "v1.3.1"
+          version: "1.5.1-stable"
 
       - name: Install pnpm
         uses: pnpm/action-setup@v2
