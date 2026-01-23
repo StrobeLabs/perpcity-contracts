@@ -8,11 +8,9 @@ import "../src/libraries/Constants.sol";
 import {UniV4Router} from "../src/libraries/UniV4Router.sol";
 import {PerpManagerTestBase} from "./base/PerpManagerTestBase.sol";
 import {ITwAvg} from "@strobe/beacons/src/interfaces/ITwAvg.sol";
-
 import {Pool} from "@uniswap/v4-core/src/libraries/Pool.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
-
 import {SafeCastLib} from "solady/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "solady/utils/SafeTransferLib.sol";
 
@@ -20,7 +18,7 @@ contract OpenTakerPositionTest is PerpManagerTestBase {
     using FixedPointMathLib for *;
     using SafeCastLib for *;
 
-    function testFuzz_OpenTakerPosition(
+    function testFuzz_OpenTakerPosition_o(
         DeployBeaconInputs memory beaconInputs,
         CreatePerpInputs memory perpInputs,
         OpenMakerInputs memory openMakerInputs,
@@ -86,7 +84,7 @@ contract OpenTakerPositionTest is PerpManagerTestBase {
             uint256 expectedPerpManagerBalance = perpManagerBalanceBefore + protocolFeeAmt;
             uint256 creatorBalanceAfter = usdc.balanceOf(config(perpId).creator);
             uint256 expectedCreatorBalance = creatorBalanceBefore + creatorFeeAmt;
-            if (config(perpId).creator == openTakerInputs.caller) expectedCreatorBalance -= params.margin;
+            if (config(perpId).creator == openTakerInputs.caller) expectedCreatorBalance -= params.margin + totalFees;
 
             assertEq(usdc.balanceOf(openTakerInputs.caller), expectedBalanceOfCaller);
             assertEq(vaultBalanceAfter, expectedVaultBalance);
