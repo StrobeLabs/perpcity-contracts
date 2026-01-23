@@ -3,8 +3,6 @@ pragma solidity 0.8.30;
 
 import {UnlockCallback} from "./UnlockCallback.sol";
 import {IPerpManager} from "./interfaces/IPerpManager.sol";
-import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
-import {IBeaconRegistry} from "@strobe/beacons/src/interfaces/IBeaconRegistry.sol";
 import {IFees} from "./interfaces/modules/IFees.sol";
 import {ILockupPeriod} from "./interfaces/modules/ILockupPeriod.sol";
 import {IMarginRatios} from "./interfaces/modules/IMarginRatios.sol";
@@ -17,6 +15,8 @@ import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {ERC721} from "@solady/src/tokens/ERC721.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
+import {IBeaconRegistry} from "@strobe/beacons/src/interfaces/IBeaconRegistry.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 

@@ -2,7 +2,6 @@
 pragma solidity 0.8.30;
 
 import {PerpManager} from "../src/PerpManager.sol";
-import {IBeaconRegistry} from "@strobe/beacons/src/interfaces/IBeaconRegistry.sol";
 import {IFees} from "../src/interfaces/modules/IFees.sol";
 import {ILockupPeriod} from "../src/interfaces/modules/ILockupPeriod.sol";
 import {IMarginRatios} from "../src/interfaces/modules/IMarginRatios.sol";
@@ -12,6 +11,7 @@ import {Lockup} from "../src/modules/upgradeable/Lockup.sol";
 import {MarginRatios} from "../src/modules/upgradeable/MarginRatios.sol";
 import {SqrtPriceImpactLimit} from "../src/modules/upgradeable/SqrtPriceImpactLimit.sol";
 import {LibClone} from "@solady/src/utils/LibClone.sol";
+import {IBeaconRegistry} from "@strobe/beacons/src/interfaces/IBeaconRegistry.sol";
 import {Script, console2} from "forge-std/Script.sol";
 
 contract DeployPerpManager is Script {
