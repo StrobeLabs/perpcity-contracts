@@ -1,4 +1,7 @@
 {
+  "lib/beacons": {
+    "rev": "ebca7613228e9c9cbf052c6d4b86ecc1110ba381"
+  },
   "lib/forge-std": {
     "rev": "0c71116a218268ee8c0157be8efcb13af0f7beaf"
   },
