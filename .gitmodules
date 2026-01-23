@@ -9,4 +9,4 @@
 	url = https://github.com/vectorized/solady
 [submodule "lib/beacons"]
 	path = lib/beacons
-	url = https://github.com/strobelabs/beacons
+	url = git@github.com:strobelabs/beacons.git
