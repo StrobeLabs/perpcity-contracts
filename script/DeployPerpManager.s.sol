@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {PerpManager} from "../src/PerpManager.sol";
-import {IBeaconRegistry} from "../src/interfaces/beacons/IBeaconRegistry.sol";
+import {IBeaconRegistry} from "@strobe/beacons/src/interfaces/IBeaconRegistry.sol";
 import {IFees} from "../src/interfaces/modules/IFees.sol";
 import {ILockupPeriod} from "../src/interfaces/modules/ILockupPeriod.sol";
 import {IMarginRatios} from "../src/interfaces/modules/IMarginRatios.sol";
