@@ -14,11 +14,15 @@ jobs:
   lint:
     runs-on: "ubuntu-latest"
     steps:
+      - name: "Setup SSH for private submodules"
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
+
       - name: "Check out the repo"
         uses: "actions/checkout@v4"
         with:
           submodules: recursive
-          ssh-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
 
       - name: "Install Foundry"
         uses: "foundry-rs/foundry-toolchain@v1"
@@ -65,11 +69,15 @@ jobs:
   build:
     runs-on: "ubuntu-latest"
     steps:
+      - name: "Setup SSH for private submodules"
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
+
       - name: "Check out the repo"
         uses: "actions/checkout@v4"
         with:
           submodules: recursive
-          ssh-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
 
       - name: "Install Foundry"
         uses: "foundry-rs/foundry-toolchain@v1"
@@ -117,11 +125,15 @@ jobs:
     needs: ["lint", "build"]
     runs-on: "ubuntu-latest"
     steps:
+      - name: "Setup SSH for private submodules"
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
+
       - name: "Check out the repo"
         uses: "actions/checkout@v4"
         with:
           submodules: recursive
-          ssh-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
 
       - name: "Install Foundry"
         uses: "foundry-rs/foundry-toolchain@v1"
