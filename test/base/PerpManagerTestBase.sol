@@ -5,7 +5,7 @@ import {PerpManager} from "../../src/PerpManager.sol";
 import {BeaconRegistry} from "../../src/beacons/BeaconRegistry.sol";
 import {OwnableBeacon} from "../../src/beacons/ownable/OwnableBeacon.sol";
 import {IPerpManager} from "../../src/interfaces/IPerpManager.sol";
-import {IBeacon} from "../../src/interfaces/beacons/IBeacon.sol";
+import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {IMarginRatios} from "../../src/interfaces/modules/IMarginRatios.sol";
 import "../../src/libraries/Constants.sol";
 import {Fees} from "../../src/modules/static/Fees.sol";

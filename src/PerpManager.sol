@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {UnlockCallback} from "./UnlockCallback.sol";
 import {IPerpManager} from "./interfaces/IPerpManager.sol";
-import {IBeacon} from "./interfaces/beacons/IBeacon.sol";
+import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {IBeaconRegistry} from "@strobe/beacons/src/interfaces/IBeaconRegistry.sol";
 import {IFees} from "./interfaces/modules/IFees.sol";
 import {ILockupPeriod} from "./interfaces/modules/ILockupPeriod.sol";

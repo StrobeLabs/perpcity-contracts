@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {PerpVault} from "../PerpVault.sol";
 import {IPerpManager as Mgr} from "../interfaces/IPerpManager.sol";
-import {IBeacon} from "../interfaces/beacons/IBeacon.sol";
+import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import "./Constants.sol";
 import {Funding} from "./Funding.sol";
 import {Quoter} from "./Quoter.sol";
