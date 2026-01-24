@@ -3,17 +3,17 @@ pragma solidity 0.8.30;
 
 import {PerpVault} from "../PerpVault.sol";
 import {IPerpManager as Mgr} from "../interfaces/IPerpManager.sol";
-import {IBeacon} from "../interfaces/beacons/IBeacon.sol";
 import "./Constants.sol";
 import {Funding} from "./Funding.sol";
 import {Quoter} from "./Quoter.sol";
 import {SignedMath} from "./SignedMath.sol";
-import {TimeWeightedAvg} from "./TimeWeightedAvg.sol";
 import {UniV4Router as Router} from "./UniV4Router.sol";
 import {UtilizationFee} from "./UtilizationFee.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
+import {TwAvg} from "@strobe/beacons/src/libraries/TwAvg.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -22,7 +22,7 @@ import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 /// @title PerpLogic
 /// @notice Library for the logic of the perp manager
 library PerpLogic {
-    using TimeWeightedAvg for TimeWeightedAvg.State;
+    using TwAvg for TwAvg.State;
     using FixedPointMathLib for *;
     using StateLibrary for IPoolManager;
     using SafeCastLib for *;
@@ -43,7 +43,9 @@ library PerpLogic {
         mapping(PoolId => Mgr.PerpState) storage perpStates,
         Mgr.CreatePerpParams calldata params
     ) external returns (PoolId perpId) {
-        if (params.startingSqrtPriceX96 < MIN_SQRT_PRICE_X96) revert Mgr.StartingSqrtPriceTooLow();
+        if (params.startingSqrtPriceX96 < MIN_SQRT_PRICE_X96) {
+            revert Mgr.StartingSqrtPriceTooLow();
+        }
         if (params.startingSqrtPriceX96 > MAX_SQRT_PRICE_X96) revert Mgr.StartingSqrtPriceTooHigh();
 
         // prepare params for creating a pool in Uniswap
@@ -70,7 +72,7 @@ library PerpLogic {
         // initialize the perp's twAvg state with the first observation
         perpStates[perpId].twAvg.initialize(uint32(block.timestamp));
 
-        emit Mgr.PerpCreated(perpId, params.beacon, params.startingSqrtPriceX96, IBeacon(params.beacon).data());
+        emit Mgr.PerpCreated(perpId, params.beacon, params.startingSqrtPriceX96, IBeacon(params.beacon).index());
     }
 
     /// @notice Opens a new maker or taker position in a perp
@@ -336,9 +338,8 @@ library PerpLogic {
         // cross the same ticks the corresponding Uniswap pool did during the swap
         int24 endTick;
         (sqrtPriceX96, endTick,,) = POOL_MANAGER.getSlot0(pos.perpId);
-        perpState.funding.crossTicks(
-            POOL_MANAGER, pos.perpId, startTick, endTick, perpConfig.key.tickSpacing, !buyingPerps
-        );
+        perpState.funding
+            .crossTicks(POOL_MANAGER, pos.perpId, startTick, endTick, perpConfig.key.tickSpacing, !buyingPerps);
 
         // donate accumulated utilization fees to LPs after price moves into an LP range
         perpState.utilization.donateUtilizationFees(perpConfig.key, SCALE_1E6);

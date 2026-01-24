@@ -11,7 +11,8 @@
 remappings = [
   "@forge-std/=lib/forge-std/",
   "@solady/=lib/solady/",
-  "@uniswap/v4-core/=lib/v4-core/"
+  "@uniswap/v4-core/=lib/v4-core/",
+  "@strobe/beacons/=lib/beacons/"
 ]
 
 [fmt]

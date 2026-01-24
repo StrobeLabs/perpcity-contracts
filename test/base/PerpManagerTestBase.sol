@@ -2,10 +2,7 @@
 pragma solidity 0.8.30;
 
 import {PerpManager} from "../../src/PerpManager.sol";
-import {BeaconRegistry} from "../../src/beacons/BeaconRegistry.sol";
-import {OwnableBeacon} from "../../src/beacons/ownable/OwnableBeacon.sol";
 import {IPerpManager} from "../../src/interfaces/IPerpManager.sol";
-import {IBeacon} from "../../src/interfaces/beacons/IBeacon.sol";
 import {IMarginRatios} from "../../src/interfaces/modules/IMarginRatios.sol";
 import "../../src/libraries/Constants.sol";
 import {Fees} from "../../src/modules/static/Fees.sol";
@@ -15,6 +12,11 @@ import {SqrtPriceImpactLimit} from "../../src/modules/static/SqrtPriceImpactLimi
 import {BASE_SEPOLIA_POOL_MANAGER, BASE_SEPOLIA_POOL_MANAGER_BYTECODE} from "../utils/PoolManagerBytecode.sol";
 import {TestnetUSDC} from "../utils/TestnetUSDC.sol";
 import {ERC20} from "@solady/src/tokens/ERC20.sol";
+import {BeaconRegistry} from "@strobe/beacons/src/BeaconRegistry.sol";
+import {TwAvgBeacon} from "@strobe/beacons/src/beacons/TwAvgBeacon.sol";
+import {Passthrough} from "@strobe/beacons/src/index-engines/Passthrough.sol";
+import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
+import {ECDSAVerifierAdapter} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifierAdapter.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
@@ -105,8 +107,15 @@ abstract contract PerpManagerTestBase is Test {
     /* UTILITY */
 
     function deployBeacon(DeployBeaconInputs memory inputs) internal returns (address beacon) {
+        ECDSAVerifierAdapter verifierAdapter = new ECDSAVerifierAdapter(owner);
+        Passthrough indexEngine = new Passthrough();
         inputs.initialBeaconIndexX96 = bound(inputs.initialBeaconIndexX96, 0, type(int256).max.abs());
-        return address(new OwnableBeacon(owner, inputs.initialBeaconIndexX96, inputs.initialBeaconCardinalityCap));
+
+        return address(
+            new TwAvgBeacon(
+                owner, verifierAdapter, indexEngine, inputs.initialBeaconIndexX96, inputs.initialBeaconCardinalityCap
+            )
+        );
     }
 
     /// @dev if beacon is address(0), it will not be registered

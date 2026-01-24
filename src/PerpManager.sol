@@ -3,8 +3,6 @@ pragma solidity 0.8.30;
 
 import {UnlockCallback} from "./UnlockCallback.sol";
 import {IPerpManager} from "./interfaces/IPerpManager.sol";
-import {IBeacon} from "./interfaces/beacons/IBeacon.sol";
-import {IBeaconRegistry} from "./interfaces/beacons/IBeaconRegistry.sol";
 import {IFees} from "./interfaces/modules/IFees.sol";
 import {ILockupPeriod} from "./interfaces/modules/ILockupPeriod.sol";
 import {IMarginRatios} from "./interfaces/modules/IMarginRatios.sol";
@@ -12,11 +10,13 @@ import {ISqrtPriceImpactLimit} from "./interfaces/modules/ISqrtPriceImpactLimit.
 import {POOL_MANAGER, USDC} from "./libraries/Constants.sol";
 import {PerpLogic} from "./libraries/PerpLogic.sol";
 import {Quoter} from "./libraries/Quoter.sol";
-import {TimeWeightedAvg} from "./libraries/TimeWeightedAvg.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {ERC721} from "@solady/src/tokens/ERC721.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
+import {IBeaconRegistry} from "@strobe/beacons/src/interfaces/IBeaconRegistry.sol";
+import {TwAvg} from "@strobe/beacons/src/libraries/TwAvg.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 
@@ -149,7 +149,7 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     /// @param perpId The ID of the perp to increase the cardinality cap for
     /// @param cardinalityCap The new cardinality cap
     function increaseCardinalityCap(PoolId perpId, uint16 cardinalityCap) external {
-        TimeWeightedAvg.increaseCardinalityCap(states[perpId].twAvg, cardinalityCap);
+        TwAvg.increaseCardinalityCap(states[perpId].twAvg, cardinalityCap);
     }
 
     /* MODULE FUNCTIONS */
@@ -230,9 +230,10 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     /// @return twAvg The time-weighted average sqrt price
     function timeWeightedAvgSqrtPriceX96(PoolId perpId, uint32 lookbackWindow) external view returns (uint256 twAvg) {
         (uint160 sqrtPrice,,,) = StateLibrary.getSlot0(POOL_MANAGER, perpId);
-        return TimeWeightedAvg.timeWeightedAvg(
-            states[perpId].twAvg, lookbackWindow, SafeCastLib.toUint32(block.timestamp), sqrtPrice
-        );
+        return
+            TwAvg.timeWeightedAvg(
+                states[perpId].twAvg, lookbackWindow, SafeCastLib.toUint32(block.timestamp), sqrtPrice
+            );
     }
 
     /// @notice Returns the funding per position size per second

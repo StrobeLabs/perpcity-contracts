@@ -58,7 +58,9 @@ library Quoter {
         pure
         returns (bytes memory unexpectedReason, int256 pnl, int256 funding, uint256 netMargin, bool wasLiquidated)
     {
-        if (parseSelector(reason) != CloseQuote.selector) return (reason, 0, 0, 0, false);
+        if (parseSelector(reason) != CloseQuote.selector) {
+            return (reason, 0, 0, 0, false);
+        }
         unexpectedReason = "";
 
         // reason -> reason+0x1f is the length of the reason string
