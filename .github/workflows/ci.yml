@@ -12,7 +12,8 @@ on:
 
 jobs:
   fmt:
-    runs-on: ubuntu-latest
+    runs-on:
+      group: Anvil Runners
     steps:
       - name: Setup SSH for private submodules
         uses: webfactory/ssh-agent@v0.9.0
@@ -29,7 +30,8 @@ jobs:
       - run: forge fmt --check
 
   test:
-    runs-on: ubuntu-latest
+    runs-on:
+      group: Anvil Runners
     steps:
       - name: Setup SSH for private submodules
         uses: webfactory/ssh-agent@v0.9.0
