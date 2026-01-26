@@ -7,40 +7,38 @@
 
 [perp.city](https://perp.city/) allows permissionless perpetual swaps on anything.
 
-## Quick Start
+## Usage
 
-Ensure you have `pnpm` and `foundry` installed
+Ensure [just is installed](https://just.systems/man/en/packages.html).
 
-```sh
-pnpm install
-```
-
-## Build
+#### Setup
 
 ```sh
-forge build
+just
 ```
-or
+
+#### Deploy
+
+1. Ensure an `.env` contain a `BASESCAN_API_KEY` from [BaseScan](https://basescan.org/).
+
+2. Ensure a wallet is imported. This is the account that will deploy the contract.
+
 ```sh
-pnpm build
+cast wallet import devKey --interactive
 ```
-or
 
-## Run Tests
+3. Find the name of the contract you wish to deploy, and prepare constructor arguments if there are any.
 
 ```sh
-forge test
-```
-or
-```sh
-pnpm test
+just deploy <contract-name> <mainnet|testnet> [constructor-args...]
+# for example: just deploy PerpManager
 ```
 
-## Scripts
+#### Building, Testing, Formatting etc.
 
-1. set SENDER & related envs
-2. run `cast wallet import devKey --interactive` to set private key for given `SENDER_ADDRESS`
-3. run scripts in package.json
+`forge` should be uses for building, testing, formatting, and other actions not found above. More information [here](https://getfoundry.sh/forge/overview).
+
+Note: If deploying `PerpManager`, `OWNER` and `BEACON_REGISTRY` addresses should be set in `.env`.
 
 ## License
 
