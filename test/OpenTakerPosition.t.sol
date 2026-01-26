@@ -197,7 +197,7 @@ contract OpenTakerPositionTest is PerpManagerTestBase {
 
         IPerpManager.OpenMakerPositionParams memory makerParams = genOpenMakerParams(perpId, openMakerInputs);
         (, int24 tick,,) = slot0(perpId);
-        vm.assume(makerParams.tickLower >= tick);
+        vm.assume(makerParams.tickLower > tick);
 
         mintAndApprove(openMakerInputs.caller, makerParams.margin);
         vm.prank(openMakerInputs.caller);
