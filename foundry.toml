@@ -5,6 +5,7 @@
   via_ir = true
   optimizer = true
   optimizer_runs = 999999
+  gas_limit = "18446744073709551615"
 
 remappings = [
   "@forge-std/=lib/forge-std/",
@@ -19,7 +20,6 @@ remappings = [
 
 [profile.default.fuzz]
   runs = 512
-  show_logs = true
 
 [profile.ci.fuzz]
   runs = 2048
