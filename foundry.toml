@@ -1,12 +1,10 @@
 
 [profile.default]
   solc_version = "0.8.30"
-  evm_version = "cancun"
+  evm_version = "prague"
   via_ir = true
   optimizer = true
-  optimizer_runs = 1
-  block_gas_limit = 10_000_000_000
-  cache = true
+  optimizer_runs = 999999
 
 remappings = [
   "@forge-std/=lib/forge-std/",
@@ -19,31 +17,9 @@ remappings = [
   sort_imports = true
   single_line_statement_blocks = "single"
 
-ignored_error_codes = [
-  2394, # Transient storage warning
-]
-
-[rpc_endpoints]
-  base = "https://mainnet.base.org"
-  base_sepolia = "https://sepolia.base.org"
-  localhost = "http://localhost:8545"
-
 [profile.default.fuzz]
   runs = 512
   show_logs = true
 
-[profile.ci]
-  verbosity = 4
-
 [profile.ci.fuzz]
   runs = 2048
-
-# Anvil resource optimization settings
-[profile.anvil]
-  block_time = 1            # 1 second block time instead of instant
-  gas_limit = 30_000_000    # Reasonable gas limit
-  gas_price = 20_000_000_000 # 20 gwei
-  accounts = 10             # Reduce from default 10 accounts
-  balance = 10_000          # 10k ETH per account instead of 100k
-  state_interval = 0        # Disable periodic state dumps
-  no_storage_caching = true # Disable storage caching
