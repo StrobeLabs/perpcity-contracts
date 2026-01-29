@@ -12,6 +12,7 @@ default:
 deploy contract-name network *args:
     #!/usr/bin/env bash
     set -e
+    source .env 2>/dev/null || true
 
     # Check if devKey is set in cast wallet
     if ! cast wallet list | grep -q "devKey"; then
