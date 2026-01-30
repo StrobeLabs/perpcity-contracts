@@ -14,7 +14,9 @@ contract RegisterModulesTest is PerpManagerTestBase {
         assert(perpManager.isFeesRegistered(fees));
     }
 
-    function testFuzz_RegisterFeesModule_Reverts_Unauthorized(address caller) public {
+    function testFuzz_RegisterFeesModule_Reverts_Unauthorized(
+        address caller
+    ) public {
         vm.assume(caller != owner);
 
         vm.expectRevert(Ownable.Unauthorized.selector);
@@ -32,7 +34,9 @@ contract RegisterModulesTest is PerpManagerTestBase {
         assert(perpManager.isMarginRatiosRegistered(marginRatios));
     }
 
-    function testFuzz_RegisterMarginRatiosModule_Reverts_Unauthorized(address caller) public {
+    function testFuzz_RegisterMarginRatiosModule_Reverts_Unauthorized(
+        address caller
+    ) public {
         vm.assume(caller != owner);
 
         vm.expectRevert(Ownable.Unauthorized.selector);
@@ -50,7 +54,9 @@ contract RegisterModulesTest is PerpManagerTestBase {
         assert(perpManager.isLockupPeriodRegistered(lockup));
     }
 
-    function testFuzz_RegisterLockupPeriodModule_Reverts_Unauthorized(address caller) public {
+    function testFuzz_RegisterLockupPeriodModule_Reverts_Unauthorized(
+        address caller
+    ) public {
         vm.assume(caller != owner);
 
         vm.expectRevert(Ownable.Unauthorized.selector);
@@ -60,15 +66,21 @@ contract RegisterModulesTest is PerpManagerTestBase {
     }
 
     function test_RegisterSqrtPriceImpactLimitModule() public {
-        assert(!perpManager.isSqrtPriceImpactLimitRegistered(sqrtPriceImpactLimit));
+        assert(
+            !perpManager.isSqrtPriceImpactLimitRegistered(sqrtPriceImpactLimit)
+        );
 
         vm.prank(owner);
         perpManager.registerSqrtPriceImpactLimitModule(sqrtPriceImpactLimit);
 
-        assert(perpManager.isSqrtPriceImpactLimitRegistered(sqrtPriceImpactLimit));
+        assert(
+            perpManager.isSqrtPriceImpactLimitRegistered(sqrtPriceImpactLimit)
+        );
     }
 
-    function testFuzz_RegisterSqrtPriceImpactLimitModule_Reverts_Unauthorized(address caller) public {
+    function testFuzz_RegisterSqrtPriceImpactLimitModule_Reverts_Unauthorized(
+        address caller
+    ) public {
         vm.assume(caller != owner);
 
         vm.expectRevert(Ownable.Unauthorized.selector);

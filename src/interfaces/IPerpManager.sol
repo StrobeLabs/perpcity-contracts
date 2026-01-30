@@ -2,12 +2,12 @@
 pragma solidity 0.8.30;
 
 import {Funding} from "../libraries/Funding.sol";
-import {TimeWeightedAvg} from "../libraries/TimeWeightedAvg.sol";
 import {UtilizationFee} from "../libraries/UtilizationFee.sol";
 import {IFees} from "./modules/IFees.sol";
 import {ILockupPeriod} from "./modules/ILockupPeriod.sol";
 import {IMarginRatios} from "./modules/IMarginRatios.sol";
 import {ISqrtPriceImpactLimit} from "./modules/ISqrtPriceImpactLimit.sol";
+import {TwAvg} from "@strobe/beacons/src/libraries/TwAvg.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 
@@ -29,7 +29,7 @@ interface IPerpManager {
     }
 
     struct PerpState {
-        TimeWeightedAvg.State twAvg;
+        TwAvg.State twAvg;
         Funding.State funding;
         UtilizationFee.State utilization;
         uint256 cumlBadDebtX96;
