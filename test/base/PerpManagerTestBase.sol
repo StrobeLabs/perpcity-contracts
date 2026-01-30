@@ -13,8 +13,8 @@ import {BASE_SEPOLIA_POOL_MANAGER, BASE_SEPOLIA_POOL_MANAGER_BYTECODE} from "../
 import {TestnetUSDC} from "../utils/TestnetUSDC.sol";
 import {ERC20} from "@solady/src/tokens/ERC20.sol";
 import {BeaconRegistry} from "@strobe/beacons/src/BeaconRegistry.sol";
-import {TwAvgBeacon} from "@strobe/beacons/src/beacons/TwAvgBeacon.sol";
-import {Passthrough} from "@strobe/beacons/src/index-engines/Passthrough.sol";
+import {VerifiableBeacon} from "@strobe/beacons/src/core/standalone/verifiable/VerifiableBeacon.sol";
+import {Passthrough} from "@strobe/beacons/src/index-engines/Passthrough/Passthrough.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {ECDSAVerifierAdapter} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifierAdapter.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
@@ -111,11 +111,7 @@ abstract contract PerpManagerTestBase is Test {
         Passthrough indexEngine = new Passthrough();
         inputs.initialBeaconIndexX96 = bound(inputs.initialBeaconIndexX96, 0, type(int256).max.abs());
 
-        return address(
-            new TwAvgBeacon(
-                owner, verifierAdapter, indexEngine, inputs.initialBeaconIndexX96, inputs.initialBeaconCardinalityCap
-            )
-        );
+        return address(new VerifiableBeacon(owner, verifierAdapter, indexEngine, inputs.initialBeaconIndexX96));
     }
 
     /// @dev if beacon is address(0), it will not be registered

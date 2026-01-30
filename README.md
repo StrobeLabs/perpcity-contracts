@@ -31,7 +31,7 @@ cast wallet import devKey --interactive
 
 ```sh
 just deploy <contract-name> <mainnet|testnet> [constructor-args...]
-# for example: just deploy PerpManager
+# for example: just deploy PerpManager testnet
 ```
 
 #### Building, Testing, Formatting etc.
