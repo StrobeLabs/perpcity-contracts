@@ -27,41 +27,26 @@ contract OpenTakerPositionTest is PerpManagerTestBase {
         address beacon = deployBeacon(beaconInputs);
         registerBeaconAndModules(beacon);
         PoolId perpId = createPerp(perpInputs, beacon);
-        IPerpManager.Position
-            memory makerPos = openMakerPositionAroundCurrentPrice(
-                openMakerInputs,
-                perpId
-            );
+        IPerpManager.Position memory makerPos = openMakerPositionAroundCurrentPrice(openMakerInputs, perpId);
 
-        (
-            IPerpManager.OpenTakerPositionParams memory params,
-            uint256 totalFees
-        ) = genOpenTakerParams(perpId, openTakerInputs, makerPos);
+        (IPerpManager.OpenTakerPositionParams memory params, uint256 totalFees) =
+            genOpenTakerParams(perpId, openTakerInputs, makerPos);
         mintAndApprove(openTakerInputs.caller, params.margin + totalFees);
 
-        (uint160 sqrtPriceBeforeX96, , , ) = slot0(perpId);
+        (uint160 sqrtPriceBeforeX96,,,) = slot0(perpId);
         uint256 callerBalanceBefore = usdc.balanceOf(openTakerInputs.caller);
-        uint256 notional = params.margin.fullMulDiv(
-            SCALE_1E6,
-            params.marginRatio
-        );
-        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = fees.fees(
-            config(perpId)
-        );
+        uint256 notional = params.margin.fullMulDiv(SCALE_1E6, params.marginRatio);
+        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = fees.fees(config(perpId));
         uint24 protocolFee = perpManager.protocolFee();
         uint256 creatorFeeAmt = notional.fullMulDiv(creatorFee, SCALE_1E6);
         uint256 insuranceFeeAmt = notional.fullMulDiv(insuranceFee, SCALE_1E6);
         uint256 lpFeeAmt = notional.fullMulDiv(lpFee, SCALE_1E6);
         uint256 protocolFeeAmt = notional.fullMulDiv(protocolFee, SCALE_1E6);
-        uint256 vaultBalanceBefore = usdc.balanceOf(
-            address(config(perpId).vault)
-        );
+        uint256 vaultBalanceBefore = usdc.balanceOf(address(config(perpId).vault));
         uint256 perpManagerBalanceBefore = usdc.balanceOf(address(perpManager));
         uint256 creatorBalanceBefore = usdc.balanceOf(config(perpId).creator);
-        IMarginRatios.MarginRatios memory mrs = IMarginRatios(marginRatios)
-            .marginRatios(config(perpId), false);
-        (uint128 longOIBefore, uint128 shortOIBefore) = perpManager
-            .takerOpenInterest(perpId);
+        IMarginRatios.MarginRatios memory mrs = IMarginRatios(marginRatios).marginRatios(config(perpId), false);
+        (uint128 longOIBefore, uint128 shortOIBefore) = perpManager.takerOpenInterest(perpId);
         uint128 insuranceBefore = perpManager.insurance(perpId);
 
         vm.prank(openTakerInputs.caller);
@@ -70,9 +55,7 @@ contract OpenTakerPositionTest is PerpManagerTestBase {
         // position checks
         IPerpManager.Position memory position = pos(takerPosId);
         {
-            int256 expectedAmt1Delta = params.isLong
-                ? -notional.toInt256()
-                : notional.toInt256();
+            int256 expectedAmt1Delta = params.isLong ? -notional.toInt256() : notional.toInt256();
 
             assertEq(PoolId.unwrap(position.perpId), PoolId.unwrap(perpId));
             assertEq(position.margin, params.margin);
@@ -88,43 +71,22 @@ contract OpenTakerPositionTest is PerpManagerTestBase {
             assertEq(position.makerDetails.liquidity, 0);
             assertEq(position.makerDetails.entryCumlFundingBelowX96, 0);
             assertEq(position.makerDetails.entryCumlFundingWithinX96, 0);
-            assertEq(
-                position.makerDetails.entryCumlFundingDivSqrtPWithinX96,
-                0
-            );
+            assertEq(position.makerDetails.entryCumlFundingDivSqrtPWithinX96, 0);
         }
 
         // balance checks
         {
-            uint256 expectedBalanceOfCaller = callerBalanceBefore -
-                params.margin -
-                totalFees;
-            if (config(perpId).creator == openTakerInputs.caller)
-                expectedBalanceOfCaller += creatorFeeAmt;
-            uint256 vaultBalanceAfter = usdc.balanceOf(
-                address(config(perpId).vault)
-            );
-            uint256 expectedVaultBalance = vaultBalanceBefore +
-                params.margin +
-                insuranceFeeAmt +
-                lpFeeAmt;
-            uint256 perpManagerBalanceAfter = usdc.balanceOf(
-                address(perpManager)
-            );
-            uint256 expectedPerpManagerBalance = perpManagerBalanceBefore +
-                protocolFeeAmt;
-            uint256 creatorBalanceAfter = usdc.balanceOf(
-                config(perpId).creator
-            );
-            uint256 expectedCreatorBalance = creatorBalanceBefore +
-                creatorFeeAmt;
-            if (config(perpId).creator == openTakerInputs.caller)
-                expectedCreatorBalance -= params.margin + totalFees;
+            uint256 expectedBalanceOfCaller = callerBalanceBefore - params.margin - totalFees;
+            if (config(perpId).creator == openTakerInputs.caller) expectedBalanceOfCaller += creatorFeeAmt;
+            uint256 vaultBalanceAfter = usdc.balanceOf(address(config(perpId).vault));
+            uint256 expectedVaultBalance = vaultBalanceBefore + params.margin + insuranceFeeAmt + lpFeeAmt;
+            uint256 perpManagerBalanceAfter = usdc.balanceOf(address(perpManager));
+            uint256 expectedPerpManagerBalance = perpManagerBalanceBefore + protocolFeeAmt;
+            uint256 creatorBalanceAfter = usdc.balanceOf(config(perpId).creator);
+            uint256 expectedCreatorBalance = creatorBalanceBefore + creatorFeeAmt;
+            if (config(perpId).creator == openTakerInputs.caller) expectedCreatorBalance -= params.margin + totalFees;
 
-            assertEq(
-                usdc.balanceOf(openTakerInputs.caller),
-                expectedBalanceOfCaller
-            );
+            assertEq(usdc.balanceOf(openTakerInputs.caller), expectedBalanceOfCaller);
             assertEq(vaultBalanceAfter, expectedVaultBalance);
             assertEq(perpManagerBalanceAfter, expectedPerpManagerBalance);
             assertEq(creatorBalanceAfter, expectedCreatorBalance);
@@ -132,35 +94,19 @@ contract OpenTakerPositionTest is PerpManagerTestBase {
 
         // pool / perp state checks
         {
-            (uint160 sqrtPriceAfterX96, , , ) = slot0(perpId);
-            uint256 twAvgSqrtPriceAfterX96 = perpManager
-                .timeWeightedAvgSqrtPriceX96(perpId, TWAVG_WINDOW);
-            uint256 twAvgMarkX96 = twAvgSqrtPriceAfterX96.fullMulDiv(
-                twAvgSqrtPriceAfterX96,
-                UINT_Q96
-            );
+            (uint160 sqrtPriceAfterX96,,,) = slot0(perpId);
+            uint256 twAvgSqrtPriceAfterX96 = perpManager.timeWeightedAvgSqrtPriceX96(perpId, TWAVG_WINDOW);
+            uint256 twAvgMarkX96 = twAvgSqrtPriceAfterX96.fullMulDiv(twAvgSqrtPriceAfterX96, UINT_Q96);
             uint256 twAvgIndexX96 = ITwAvg(beacon).twAvg(TWAVG_WINDOW);
-            int256 expectedFundingPerSecond = (twAvgMarkX96.toInt256() -
-                twAvgIndexX96.toInt256()) / INTERVAL.toInt256();
-            (uint128 longOIAfter, uint128 shortOIAfter) = perpManager
-                .takerOpenInterest(perpId);
-            uint256 expectedLongOI = params.isLong
-                ? longOIBefore + position.entryPerpDelta.abs()
-                : longOIBefore;
-            uint256 expectedShortOI = !params.isLong
-                ? shortOIBefore + position.entryPerpDelta.abs()
-                : shortOIBefore;
+            int256 expectedFundingPerSecond = (twAvgMarkX96.toInt256() - twAvgIndexX96.toInt256()) / INTERVAL.toInt256();
+            (uint128 longOIAfter, uint128 shortOIAfter) = perpManager.takerOpenInterest(perpId);
+            uint256 expectedLongOI = params.isLong ? longOIBefore + position.entryPerpDelta.abs() : longOIBefore;
+            uint256 expectedShortOI = !params.isLong ? shortOIBefore + position.entryPerpDelta.abs() : shortOIBefore;
 
             if (params.isLong) assertGt(sqrtPriceAfterX96, sqrtPriceBeforeX96);
             else assertLt(sqrtPriceAfterX96, sqrtPriceBeforeX96);
-            assertEq(
-                perpManager.fundingPerSecondX96(perpId),
-                expectedFundingPerSecond
-            );
-            assertEq(
-                perpManager.insurance(perpId),
-                insuranceBefore + insuranceFeeAmt
-            );
+            assertEq(perpManager.fundingPerSecondX96(perpId), expectedFundingPerSecond);
+            assertEq(perpManager.insurance(perpId), insuranceBefore + insuranceFeeAmt);
             assertEq(longOIAfter, expectedLongOI);
             assertEq(shortOIAfter, expectedShortOI);
         }
@@ -175,21 +121,13 @@ contract OpenTakerPositionTest is PerpManagerTestBase {
         address beacon = deployBeacon(beaconInputs);
         registerBeaconAndModules(beacon);
         PoolId perpId = createPerp(perpInputs, beacon);
-        IPerpManager.Position
-            memory makerPos = openMakerPositionAroundCurrentPrice(
-                openMakerInputs,
-                perpId
-            );
+        IPerpManager.Position memory makerPos = openMakerPositionAroundCurrentPrice(openMakerInputs, perpId);
 
-        (
-            IPerpManager.OpenTakerPositionParams memory params,
-            uint256 totalFees
-        ) = genOpenTakerParams(perpId, openTakerInputs, makerPos);
+        (IPerpManager.OpenTakerPositionParams memory params, uint256 totalFees) =
+            genOpenTakerParams(perpId, openTakerInputs, makerPos);
         mintAndApprove(openTakerInputs.caller, params.margin + totalFees);
 
-        PoolId nonexistentPerpId = PoolId.wrap(
-            keccak256(abi.encode("nonexistent perp id"))
-        );
+        PoolId nonexistentPerpId = PoolId.wrap(keccak256(abi.encode("nonexistent perp id")));
         vm.assume(PoolId.unwrap(nonexistentPerpId) != PoolId.unwrap(perpId));
 
         vm.expectRevert(IPerpManager.PerpDoesNotExist.selector);
@@ -206,16 +144,10 @@ contract OpenTakerPositionTest is PerpManagerTestBase {
         address beacon = deployBeacon(beaconInputs);
         registerBeaconAndModules(beacon);
         PoolId perpId = createPerp(perpInputs, beacon);
-        IPerpManager.Position
-            memory makerPos = openMakerPositionAroundCurrentPrice(
-                openMakerInputs,
-                perpId
-            );
+        IPerpManager.Position memory makerPos = openMakerPositionAroundCurrentPrice(openMakerInputs, perpId);
 
-        (
-            IPerpManager.OpenTakerPositionParams memory params,
-            uint256 totalFees
-        ) = genOpenTakerParams(perpId, openTakerInputs, makerPos);
+        (IPerpManager.OpenTakerPositionParams memory params, uint256 totalFees) =
+            genOpenTakerParams(perpId, openTakerInputs, makerPos);
         mintAndApprove(openTakerInputs.caller, params.margin + totalFees);
 
         params.marginRatio = 0;
@@ -235,9 +167,8 @@ contract OpenTakerPositionTest is PerpManagerTestBase {
         registerBeaconAndModules(beacon);
         PoolId perpId = createPerp(perpInputs, beacon);
 
-        IPerpManager.OpenMakerPositionParams
-            memory makerParams = genOpenMakerParams(perpId, openMakerInputs);
-        (, int24 tick, , ) = slot0(perpId);
+        IPerpManager.OpenMakerPositionParams memory makerParams = genOpenMakerParams(perpId, openMakerInputs);
+        (, int24 tick,,) = slot0(perpId);
         vm.assume(makerParams.tickUpper <= tick);
 
         mintAndApprove(openMakerInputs.caller, makerParams.margin);
@@ -245,10 +176,8 @@ contract OpenTakerPositionTest is PerpManagerTestBase {
         uint256 makerPosId = perpManager.openMakerPos(perpId, makerParams);
         IPerpManager.Position memory makerPos = pos(makerPosId);
 
-        (
-            IPerpManager.OpenTakerPositionParams memory params,
-            uint256 totalFees
-        ) = genOpenTakerParams(perpId, openTakerInputs, makerPos);
+        (IPerpManager.OpenTakerPositionParams memory params, uint256 totalFees) =
+            genOpenTakerParams(perpId, openTakerInputs, makerPos);
         mintAndApprove(openTakerInputs.caller, params.margin + totalFees);
 
         vm.expectRevert(Pool.NoLiquidityToReceiveFees.selector);
@@ -266,9 +195,8 @@ contract OpenTakerPositionTest is PerpManagerTestBase {
         registerBeaconAndModules(beacon);
         PoolId perpId = createPerp(perpInputs, beacon);
 
-        IPerpManager.OpenMakerPositionParams
-            memory makerParams = genOpenMakerParams(perpId, openMakerInputs);
-        (, int24 tick, , ) = slot0(perpId);
+        IPerpManager.OpenMakerPositionParams memory makerParams = genOpenMakerParams(perpId, openMakerInputs);
+        (, int24 tick,,) = slot0(perpId);
         vm.assume(makerParams.tickLower > tick);
 
         mintAndApprove(openMakerInputs.caller, makerParams.margin);
@@ -276,10 +204,8 @@ contract OpenTakerPositionTest is PerpManagerTestBase {
         uint256 makerPosId = perpManager.openMakerPos(perpId, makerParams);
         IPerpManager.Position memory makerPos = pos(makerPosId);
 
-        (
-            IPerpManager.OpenTakerPositionParams memory params,
-            uint256 totalFees
-        ) = genOpenTakerParams(perpId, openTakerInputs, makerPos);
+        (IPerpManager.OpenTakerPositionParams memory params, uint256 totalFees) =
+            genOpenTakerParams(perpId, openTakerInputs, makerPos);
         mintAndApprove(openTakerInputs.caller, params.margin + totalFees);
 
         vm.expectRevert(Pool.NoLiquidityToReceiveFees.selector);
@@ -296,23 +222,14 @@ contract OpenTakerPositionTest is PerpManagerTestBase {
         address beacon = deployBeacon(beaconInputs);
         registerBeaconAndModules(beacon);
         PoolId perpId = createPerp(perpInputs, beacon);
-        IPerpManager.Position
-            memory makerPos = openMakerPositionAroundCurrentPrice(
-                openMakerInputs,
-                perpId
-            );
+        IPerpManager.Position memory makerPos = openMakerPositionAroundCurrentPrice(openMakerInputs, perpId);
 
         openTakerInputs.isLong = true;
-        (
-            IPerpManager.OpenTakerPositionParams memory params,
-            uint256 totalFees
-        ) = genOpenTakerParams(perpId, openTakerInputs, makerPos);
+        (IPerpManager.OpenTakerPositionParams memory params, uint256 totalFees) =
+            genOpenTakerParams(perpId, openTakerInputs, makerPos);
         mintAndApprove(openTakerInputs.caller, params.margin + totalFees);
 
-        (, int256 perpDelta, ) = perpManager.quoteOpenTakerPosition(
-            perpId,
-            params
-        );
+        (, int256 perpDelta,) = perpManager.quoteOpenTakerPosition(perpId, params);
         params.unspecifiedAmountLimit = perpDelta.abs().toUint128() + 1;
 
         vm.expectRevert(UniV4Router.MinimumAmountInsufficient.selector);
@@ -329,23 +246,14 @@ contract OpenTakerPositionTest is PerpManagerTestBase {
         address beacon = deployBeacon(beaconInputs);
         registerBeaconAndModules(beacon);
         PoolId perpId = createPerp(perpInputs, beacon);
-        IPerpManager.Position
-            memory makerPos = openMakerPositionAroundCurrentPrice(
-                openMakerInputs,
-                perpId
-            );
+        IPerpManager.Position memory makerPos = openMakerPositionAroundCurrentPrice(openMakerInputs, perpId);
 
         openTakerInputs.isLong = false;
-        (
-            IPerpManager.OpenTakerPositionParams memory params,
-            uint256 totalFees
-        ) = genOpenTakerParams(perpId, openTakerInputs, makerPos);
+        (IPerpManager.OpenTakerPositionParams memory params, uint256 totalFees) =
+            genOpenTakerParams(perpId, openTakerInputs, makerPos);
         mintAndApprove(openTakerInputs.caller, params.margin + totalFees);
 
-        (, int256 perpDelta, ) = perpManager.quoteOpenTakerPosition(
-            perpId,
-            params
-        );
+        (, int256 perpDelta,) = perpManager.quoteOpenTakerPosition(perpId, params);
         params.unspecifiedAmountLimit = perpDelta.abs().toUint128() - 1;
 
         vm.expectRevert(UniV4Router.MaximumAmountExceeded.selector);
@@ -362,40 +270,20 @@ contract OpenTakerPositionTest is PerpManagerTestBase {
         address beacon = deployBeacon(beaconInputs);
         registerBeaconAndModules(beacon);
         PoolId perpId = createPerp(perpInputs, beacon);
-        IPerpManager.Position
-            memory makerPos = openMakerPositionAroundCurrentPrice(
-                openMakerInputs,
-                perpId
-            );
+        IPerpManager.Position memory makerPos = openMakerPositionAroundCurrentPrice(openMakerInputs, perpId);
 
-        (
-            IPerpManager.OpenTakerPositionParams memory params,
-            uint256 totalFees
-        ) = genOpenTakerParams(perpId, openTakerInputs, makerPos);
+        (IPerpManager.OpenTakerPositionParams memory params, uint256 totalFees) =
+            genOpenTakerParams(perpId, openTakerInputs, makerPos);
 
-        uint256 newNotional = maxTakerNotional(
-            perpId,
-            makerPos,
-            openTakerInputs.isLong
-        ) + 0.00001e6; // 0.00001 USDC
-        uint256 newMargin = newNotional.fullMulDivUp(
-            params.marginRatio,
-            SCALE_1E6
-        );
-        params.margin = newMargin > type(uint128).max
-            ? type(uint128).max
-            : newMargin.toUint128();
+        uint256 newNotional = maxTakerNotional(perpId, makerPos, openTakerInputs.isLong) + 0.00001e6; // 0.00001 USDC
+        uint256 newMargin = newNotional.fullMulDivUp(params.marginRatio, SCALE_1E6);
+        params.margin = newMargin > type(uint128).max ? type(uint128).max : newMargin.toUint128();
 
-        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = fees.fees(
-            config(perpId)
-        );
+        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = fees.fees(config(perpId));
         uint24 protocolFee = perpManager.protocolFee();
 
         uint256 creatorFeeAmt = newNotional.fullMulDiv(creatorFee, SCALE_1E6);
-        uint256 insuranceFeeAmt = newNotional.fullMulDiv(
-            insuranceFee,
-            SCALE_1E6
-        );
+        uint256 insuranceFeeAmt = newNotional.fullMulDiv(insuranceFee, SCALE_1E6);
         uint256 lpFeeAmt = newNotional.fullMulDiv(lpFee, SCALE_1E6);
         uint256 protocolFeeAmt = newNotional.fullMulDiv(protocolFee, SCALE_1E6);
 
@@ -416,36 +304,20 @@ contract OpenTakerPositionTest is PerpManagerTestBase {
         address beacon = deployBeacon(beaconInputs);
         registerBeaconAndModules(beacon);
         PoolId perpId = createPerp(perpInputs, beacon);
-        IPerpManager.Position
-            memory makerPos = openMakerPositionAroundCurrentPrice(
-                openMakerInputs,
-                perpId
-            );
+        IPerpManager.Position memory makerPos = openMakerPositionAroundCurrentPrice(openMakerInputs, perpId);
 
-        (
-            IPerpManager.OpenTakerPositionParams memory params,
-            uint256 totalFees
-        ) = genOpenTakerParams(perpId, openTakerInputs, makerPos);
+        (IPerpManager.OpenTakerPositionParams memory params, uint256 totalFees) =
+            genOpenTakerParams(perpId, openTakerInputs, makerPos);
 
         uint256 newNotional = type(uint128).max;
-        uint256 newMargin = newNotional.fullMulDivUp(
-            params.marginRatio,
-            SCALE_1E6
-        );
-        params.margin = newMargin > type(uint128).max
-            ? type(uint128).max
-            : newMargin.toUint128();
+        uint256 newMargin = newNotional.fullMulDivUp(params.marginRatio, SCALE_1E6);
+        params.margin = newMargin > type(uint128).max ? type(uint128).max : newMargin.toUint128();
 
-        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = fees.fees(
-            config(perpId)
-        );
+        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = fees.fees(config(perpId));
         uint24 protocolFee = perpManager.protocolFee();
 
         uint256 creatorFeeAmt = newNotional.fullMulDiv(creatorFee, SCALE_1E6);
-        uint256 insuranceFeeAmt = newNotional.fullMulDiv(
-            insuranceFee,
-            SCALE_1E6
-        );
+        uint256 insuranceFeeAmt = newNotional.fullMulDiv(insuranceFee, SCALE_1E6);
         uint256 lpFeeAmt = newNotional.fullMulDiv(lpFee, SCALE_1E6);
         uint256 protocolFeeAmt = newNotional.fullMulDiv(protocolFee, SCALE_1E6);
 
@@ -466,16 +338,10 @@ contract OpenTakerPositionTest is PerpManagerTestBase {
         address beacon = deployBeacon(beaconInputs);
         registerBeaconAndModules(beacon);
         PoolId perpId = createPerp(perpInputs, beacon);
-        IPerpManager.Position
-            memory makerPos = openMakerPositionAroundCurrentPrice(
-                openMakerInputs,
-                perpId
-            );
+        IPerpManager.Position memory makerPos = openMakerPositionAroundCurrentPrice(openMakerInputs, perpId);
 
-        (
-            IPerpManager.OpenTakerPositionParams memory params,
-            uint256 totalFees
-        ) = genOpenTakerParams(perpId, openTakerInputs, makerPos);
+        (IPerpManager.OpenTakerPositionParams memory params, uint256 totalFees) =
+            genOpenTakerParams(perpId, openTakerInputs, makerPos);
 
         mintAndApprove(openTakerInputs.caller, params.margin + totalFees);
         uint256 allowance = vm.randomUint(0, params.margin + totalFees - 1);
@@ -496,20 +362,13 @@ contract OpenTakerPositionTest is PerpManagerTestBase {
         address beacon = deployBeacon(beaconInputs);
         registerBeaconAndModules(beacon);
         PoolId perpId = createPerp(perpInputs, beacon);
-        IPerpManager.Position
-            memory makerPos = openMakerPositionAroundCurrentPrice(
-                openMakerInputs,
-                perpId
-            );
+        IPerpManager.Position memory makerPos = openMakerPositionAroundCurrentPrice(openMakerInputs, perpId);
 
-        (
-            IPerpManager.OpenTakerPositionParams memory params,
-            uint256 totalFees
-        ) = genOpenTakerParams(perpId, openTakerInputs, makerPos);
+        (IPerpManager.OpenTakerPositionParams memory params, uint256 totalFees) =
+            genOpenTakerParams(perpId, openTakerInputs, makerPos);
         mintAndApprove(openTakerInputs.caller, params.margin + totalFees);
 
-        params.margin = bound(params.margin, 0, MIN_OPENING_MARGIN - 1)
-            .toUint128();
+        params.margin = bound(params.margin, 0, MIN_OPENING_MARGIN - 1).toUint128();
 
         vm.expectRevert(IPerpManager.InvalidMargin.selector);
         vm.prank(openTakerInputs.caller);
@@ -525,52 +384,23 @@ contract OpenTakerPositionTest is PerpManagerTestBase {
         address beacon = deployBeacon(beaconInputs);
         registerBeaconAndModules(beacon);
         PoolId perpId = createPerp(perpInputs, beacon);
-        IPerpManager.Position
-            memory makerPos = openMakerPositionAroundCurrentPrice(
-                openMakerInputs,
-                perpId
-            );
+        IPerpManager.Position memory makerPos = openMakerPositionAroundCurrentPrice(openMakerInputs, perpId);
 
-        (
-            IPerpManager.OpenTakerPositionParams memory params,
-            uint256 totalFees
-        ) = genOpenTakerParams(perpId, openTakerInputs, makerPos);
+        (IPerpManager.OpenTakerPositionParams memory params, uint256 totalFees) =
+            genOpenTakerParams(perpId, openTakerInputs, makerPos);
 
-        uint256 maxNotional = maxTakerNotional(
-            perpId,
-            makerPos,
-            openTakerInputs.isLong
-        );
-        uint256 minMarginRatio = MIN_OPENING_MARGIN.fullMulDivUp(
-            SCALE_1E6,
-            maxNotional
-        );
-        IMarginRatios.MarginRatios memory mrs = IMarginRatios(marginRatios)
-            .marginRatios(config(perpId), false);
+        uint256 maxNotional = maxTakerNotional(perpId, makerPos, openTakerInputs.isLong);
+        uint256 minMarginRatio = MIN_OPENING_MARGIN.fullMulDivUp(SCALE_1E6, maxNotional);
+        IMarginRatios.MarginRatios memory mrs = IMarginRatios(marginRatios).marginRatios(config(perpId), false);
 
         vm.assume(minMarginRatio < mrs.min);
-        params.marginRatio = bound(
-            params.marginRatio,
-            minMarginRatio,
-            mrs.min - 1
-        ).toUint24();
+        params.marginRatio = bound(params.marginRatio, minMarginRatio, mrs.min - 1).toUint24();
 
-        uint256 minNotional = MIN_OPENING_MARGIN.fullMulDivUp(
-            SCALE_1E6,
-            params.marginRatio
-        );
-        uint256 newNotional = bound(
-            openTakerInputs.notional,
-            minNotional,
-            maxNotional
-        );
-        params.margin = newNotional
-            .fullMulDiv(params.marginRatio, SCALE_1E6)
-            .toUint128();
+        uint256 minNotional = MIN_OPENING_MARGIN.fullMulDivUp(SCALE_1E6, params.marginRatio);
+        uint256 newNotional = bound(openTakerInputs.notional, minNotional, maxNotional);
+        params.margin = newNotional.fullMulDiv(params.marginRatio, SCALE_1E6).toUint128();
 
-        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = fees.fees(
-            config(perpId)
-        );
+        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = fees.fees(config(perpId));
         uint24 protocolFee = perpManager.protocolFee();
 
         uint256 creatorFeeAmt = newNotional.mulDiv(creatorFee, SCALE_1E6);
@@ -595,25 +425,14 @@ contract OpenTakerPositionTest is PerpManagerTestBase {
         address beacon = deployBeacon(beaconInputs);
         registerBeaconAndModules(beacon);
         PoolId perpId = createPerp(perpInputs, beacon);
-        IPerpManager.Position
-            memory makerPos = openMakerPositionAroundCurrentPrice(
-                openMakerInputs,
-                perpId
-            );
+        IPerpManager.Position memory makerPos = openMakerPositionAroundCurrentPrice(openMakerInputs, perpId);
 
-        (
-            IPerpManager.OpenTakerPositionParams memory params,
-            uint256 totalFees
-        ) = genOpenTakerParams(perpId, openTakerInputs, makerPos);
+        (IPerpManager.OpenTakerPositionParams memory params, uint256 totalFees) =
+            genOpenTakerParams(perpId, openTakerInputs, makerPos);
         mintAndApprove(openTakerInputs.caller, params.margin + totalFees);
 
-        IMarginRatios.MarginRatios memory mrs = IMarginRatios(marginRatios)
-            .marginRatios(config(perpId), false);
-        params.marginRatio = bound(
-            params.marginRatio,
-            mrs.max + 1,
-            type(uint24).max
-        ).toUint24();
+        IMarginRatios.MarginRatios memory mrs = IMarginRatios(marginRatios).marginRatios(config(perpId), false);
+        params.marginRatio = bound(params.marginRatio, mrs.max + 1, type(uint24).max).toUint24();
 
         vm.expectRevert(IPerpManager.InvalidMarginRatio.selector);
         vm.prank(openTakerInputs.caller);

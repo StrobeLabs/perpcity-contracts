@@ -2,13 +2,13 @@
 pragma solidity 0.8.30;
 
 import {IPerpManager} from "../../src/interfaces/IPerpManager.sol";
+import {IMarginRatios} from "../../src/interfaces/modules/IMarginRatios.sol";
+import {MIN_OPENING_MARGIN, SCALE_1E6} from "../../src/libraries/Constants.sol";
 import {PerpManagerTestBase} from "./base/PerpManagerTestBase.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {IMarginRatios} from "../../src/interfaces/modules/IMarginRatios.sol";
-import {SCALE_1E6, MIN_OPENING_MARGIN} from "../../src/libraries/Constants.sol";
+import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/utils/SafeCastLib.sol";
-import {console2} from "forge-std/console2.sol";
 
 contract AdjustMakerMarginTest is PerpManagerTestBase {
     using FixedPointMathLib for *;
@@ -55,17 +55,34 @@ contract AdjustMakerMarginTest is PerpManagerTestBase {
         assertEq(positionAfter.makerDetails.tickLower, positionBefore.makerDetails.tickLower);
         assertEq(positionAfter.makerDetails.tickUpper, positionBefore.makerDetails.tickUpper);
         assertEq(positionAfter.makerDetails.liquidity, positionBefore.makerDetails.liquidity);
-        assertEq(positionAfter.makerDetails.entryCumlFundingBelowX96, positionBefore.makerDetails.entryCumlFundingBelowX96);
-        assertEq(positionAfter.makerDetails.entryCumlFundingWithinX96, positionBefore.makerDetails.entryCumlFundingWithinX96);
-        assertEq(positionAfter.makerDetails.entryCumlFundingDivSqrtPWithinX96, positionBefore.makerDetails.entryCumlFundingDivSqrtPWithinX96);
+        assertEq(
+            positionAfter.makerDetails.entryCumlFundingBelowX96, positionBefore.makerDetails.entryCumlFundingBelowX96
+        );
+        assertEq(
+            positionAfter.makerDetails.entryCumlFundingWithinX96, positionBefore.makerDetails.entryCumlFundingWithinX96
+        );
+        assertEq(
+            positionAfter.makerDetails.entryCumlFundingDivSqrtPWithinX96,
+            positionBefore.makerDetails.entryCumlFundingDivSqrtPWithinX96
+        );
 
         console2.log("BALANCES");
-        
-        assertEq(usdc.balanceOf(address(config(perpId).vault)), (vaultBalanceBefore.toInt256() + params.marginDelta).toUint256());
-        assertEq(usdc.balanceOf(openMakerParams.holder), (holderBalanceBefore.toInt256() - params.marginDelta).toUint256());
+
+        assertEq(
+            usdc.balanceOf(address(config(perpId).vault)),
+            (vaultBalanceBefore.toInt256() + params.marginDelta).toUint256()
+        );
+        assertEq(
+            usdc.balanceOf(openMakerParams.holder), (holderBalanceBefore.toInt256() - params.marginDelta).toUint256()
+        );
     }
 
-    function testFuzz_AdjustMakerMargin_Reverts_InvalidMarginDelta(DeployBeaconInputs memory beaconInputs, CreatePerpInputs memory perpInputs, OpenMakerInputs memory openMakerInputs, int256 marginDelta) public {
+    function testFuzz_AdjustMakerMargin_Reverts_InvalidMarginDelta(
+        DeployBeaconInputs memory beaconInputs,
+        CreatePerpInputs memory perpInputs,
+        OpenMakerInputs memory openMakerInputs,
+        int256 marginDelta
+    ) public {
         address beacon = deployBeacon(beaconInputs);
         registerBeaconAndModules(beacon);
         PoolId perpId = createPerp(perpInputs, beacon);
@@ -84,7 +101,12 @@ contract AdjustMakerMarginTest is PerpManagerTestBase {
         perpManager.adjustMargin(params);
     }
 
-    function testFuzz_AdjustMakerMargin_Reverts_InvalidMarginRatio_TooLow(DeployBeaconInputs memory beaconInputs, CreatePerpInputs memory perpInputs, OpenMakerInputs memory openMakerInputs, int256 marginDelta) public {
+    function testFuzz_AdjustMakerMargin_Reverts_InvalidMarginRatio_TooLow(
+        DeployBeaconInputs memory beaconInputs,
+        CreatePerpInputs memory perpInputs,
+        OpenMakerInputs memory openMakerInputs,
+        int256 marginDelta
+    ) public {
         address beacon = deployBeacon(beaconInputs);
         registerBeaconAndModules(beacon);
         PoolId perpId = createPerp(perpInputs, beacon);
@@ -96,8 +118,8 @@ contract AdjustMakerMarginTest is PerpManagerTestBase {
         uint256 posId = perpManager.openMakerPos(perpId, openMakerParams);
 
         IPerpManager.AdjustMarginParams memory params = genAdjustMarginParams(posId, marginDelta);
-        
-        (,,,int256 netMargin,, uint256 notional) = perpManager.quoteClosePosition(posId);
+
+        (,,, int256 netMargin,, uint256 notional) = perpManager.quoteClosePosition(posId);
         IMarginRatios.MarginRatios memory mrs = IMarginRatios(marginRatios).marginRatios(config(perpId), true);
 
         uint256 minMargin = notional.fullMulDiv(mrs.min - 1, SCALE_1E6);
@@ -109,7 +131,12 @@ contract AdjustMakerMarginTest is PerpManagerTestBase {
         perpManager.adjustMargin(params);
     }
 
-    function testFuzz_AdjustMakerMargin_Reverts_InvalidMarginRatio_TooHigh(DeployBeaconInputs memory beaconInputs, CreatePerpInputs memory perpInputs, OpenMakerInputs memory openMakerInputs, int256 marginDelta) public {
+    function testFuzz_AdjustMakerMargin_Reverts_InvalidMarginRatio_TooHigh(
+        DeployBeaconInputs memory beaconInputs,
+        CreatePerpInputs memory perpInputs,
+        OpenMakerInputs memory openMakerInputs,
+        int256 marginDelta
+    ) public {
         address beacon = deployBeacon(beaconInputs);
         registerBeaconAndModules(beacon);
         PoolId perpId = createPerp(perpInputs, beacon);
@@ -121,8 +148,8 @@ contract AdjustMakerMarginTest is PerpManagerTestBase {
         uint256 posId = perpManager.openMakerPos(perpId, openMakerParams);
 
         IPerpManager.AdjustMarginParams memory params = genAdjustMarginParams(posId, marginDelta);
-        
-        (,,,int256 netMargin,, uint256 notional) = perpManager.quoteClosePosition(posId);
+
+        (,,, int256 netMargin,, uint256 notional) = perpManager.quoteClosePosition(posId);
         IMarginRatios.MarginRatios memory mrs = IMarginRatios(marginRatios).marginRatios(config(perpId), true);
 
         uint256 maxMargin = notional.fullMulDivUp(mrs.max + 1, SCALE_1E6);
@@ -136,7 +163,12 @@ contract AdjustMakerMarginTest is PerpManagerTestBase {
         perpManager.adjustMargin(params);
     }
 
-    function testFuzz_AdjustMakerMargin_Reverts_InvalidMargin(DeployBeaconInputs memory beaconInputs, CreatePerpInputs memory perpInputs, OpenMakerInputs memory openMakerInputs, int256 marginDelta) public {
+    function testFuzz_AdjustMakerMargin_Reverts_InvalidMargin(
+        DeployBeaconInputs memory beaconInputs,
+        CreatePerpInputs memory perpInputs,
+        OpenMakerInputs memory openMakerInputs,
+        int256 marginDelta
+    ) public {
         address beacon = deployBeacon(beaconInputs);
         registerBeaconAndModules(beacon);
         PoolId perpId = createPerp(perpInputs, beacon);
@@ -151,7 +183,7 @@ contract AdjustMakerMarginTest is PerpManagerTestBase {
         IPerpManager.AdjustMarginParams memory params = genAdjustMarginParams(posId, marginDelta);
         params.marginDelta = MIN_OPENING_MARGIN.toInt256() - pos(posId).margin.toInt256() - 1;
 
-        (,,,int256 netMargin,, uint256 notional) = perpManager.quoteClosePosition(posId);
+        (,,, int256 netMargin,, uint256 notional) = perpManager.quoteClosePosition(posId);
         uint256 mr = (netMargin + params.marginDelta).toUint256().fullMulDiv(SCALE_1E6, notional);
         IMarginRatios.MarginRatios memory mrs = IMarginRatios(marginRatios).marginRatios(config(perpId), true);
         vm.assume(mr >= mrs.min && mr <= mrs.max);

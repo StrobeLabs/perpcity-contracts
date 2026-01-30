@@ -133,9 +133,18 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
 
         // params are minimized / maximized where possible to ensure no reverts
         ClosePositionParams memory closeParams = ClosePositionParams(posId, 0, 0, type(uint128).max);
-        try PerpLogic.closePosition(cfgs[perpId], states[perpId], positions[posId], ownerOf(posId), closeParams, true) {}
+        try PerpLogic.closePosition(
+            cfgs[perpId], states[perpId], positions[posId], ownerOf(posId), closeParams, true
+        ) {}
         catch (bytes memory reason) {
-            (bytes memory unexpectedReason, int256 pnl, int256 funding, int256 netMargin, bool wasLiquidated, uint256 notional) = Quoter.parseClose(reason);
+            (
+                bytes memory unexpectedReason,
+                int256 pnl,
+                int256 funding,
+                int256 netMargin,
+                bool wasLiquidated,
+                uint256 notional
+            ) = Quoter.parseClose(reason);
 
             // TODO: replace with actual error
             console2.log("stored margin: %6e", positions[posId].margin);
@@ -147,7 +156,9 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
             console2.log("notional: %6e", notional);
             if (unexpectedReason.length > 0) revert("close fails");
 
-            PerpLogic.adjustMargin(cfgs[perpId], states[perpId], positions[posId], ownerOf(posId), params, netMargin, notional);
+            PerpLogic.adjustMargin(
+                cfgs[perpId], states[perpId], positions[posId], ownerOf(posId), params, netMargin, notional
+            );
         }
     }
 
@@ -328,7 +339,14 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     /// @return notional The notional value of the position at close
     function quoteClosePosition(uint256 posId)
         external
-        returns (bytes memory unexpectedReason, int256 pnl, int256 funding, int256 netMargin, bool wasLiquidated, uint256 notional)
+        returns (
+            bytes memory unexpectedReason,
+            int256 pnl,
+            int256 funding,
+            int256 netMargin,
+            bool wasLiquidated,
+            uint256 notional
+        )
     {
         // params are minimized / maximized where possible to ensure no reverts
         ClosePositionParams memory params = ClosePositionParams(posId, 0, 0, type(uint128).max);
