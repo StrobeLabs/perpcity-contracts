@@ -80,6 +80,38 @@ contract AdjustTakerMarginTest is PerpManagerTestBase {
         );
     }
 
+    function testFuzz_AdjustTakerMargin_Reverts_InvalidCaller(
+        DeployBeaconInputs memory beaconInputs,
+        CreatePerpInputs memory perpInputs,
+        OpenMakerInputs memory openMakerInputs,
+        OpenTakerInputs memory openTakerInputs,
+        int256 marginDelta,
+        address caller
+    ) public {
+        vm.assume(caller != openTakerInputs.holder);
+        vm.assume(caller != address(0));
+
+        address beacon = deployBeacon(beaconInputs);
+        registerBeaconAndModules(beacon);
+        PoolId perpId = createPerp(perpInputs, beacon);
+        IPerpManager.Position memory makerPos = openMakerPositionAroundCurrentPrice(openMakerInputs, perpId);
+
+        (IPerpManager.OpenTakerPositionParams memory openTakerParams, uint256 totalFees) =
+            genOpenTakerParams(perpId, openTakerInputs, makerPos);
+        mintAndApprove(openTakerInputs.caller, openTakerParams.margin + totalFees);
+
+        vm.prank(openTakerInputs.caller);
+        uint256 posId = perpManager.openTakerPos(perpId, openTakerParams);
+
+        IPerpManager.AdjustMarginParams memory params = genAdjustMarginParams(posId, marginDelta);
+
+        vm.expectRevert(IPerpManager.InvalidCaller.selector);
+        vm.prank(caller);
+        perpManager.adjustMargin(params);
+    }
+
+    
+
     function testFuzz_AdjustTakerMargin_Reverts_InvalidMarginDelta(
         DeployBeaconInputs memory beaconInputs,
         CreatePerpInputs memory perpInputs,
@@ -134,6 +166,7 @@ contract AdjustTakerMarginTest is PerpManagerTestBase {
         uint256 minMargin = notional.fullMulDiv(mrs.min - 1, SCALE_1E6);
         int256 minMarginDelta = minMargin.toInt256() - netMargin;
         params.marginDelta = bound(marginDelta, type(int128).min, minMarginDelta);
+        vm.assume(params.marginDelta != 0);
 
         vm.prank(openTakerInputs.holder);
         vm.expectRevert(IPerpManager.InvalidMarginRatio.selector);

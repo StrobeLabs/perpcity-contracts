@@ -89,8 +89,8 @@ interface IPerpManager {
 
     struct AdjustNotionalParams {
         uint256 posId;
-        int256 perpDelta;
-        uint128 usdLimit;
+        int256 usdDelta;
+        uint128 perpLimit;
     }
 
     struct AdjustMarginParams {

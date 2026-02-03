@@ -5,6 +5,9 @@ import {PerpManager} from "../../src/PerpManager.sol";
 import {IPerpManager} from "../../src/interfaces/IPerpManager.sol";
 import {IMarginRatios} from "../../src/interfaces/modules/IMarginRatios.sol";
 import "../../src/libraries/Constants.sol";
+import {UniV4Router as Router} from "../../src/libraries/UniV4Router.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {Fees} from "../../src/modules/static/Fees.sol";
 import {Lockup} from "../../src/modules/static/Lockup.sol";
 import {MarginRatios} from "../../src/modules/static/MarginRatios.sol";
@@ -26,6 +29,7 @@ import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {Test} from "forge-std/Test.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/utils/SafeCastLib.sol";
+import {console2} from "forge-std/console2.sol";
 
 abstract contract PerpManagerTestBase is Test {
     using FixedPointMathLib for *;
@@ -271,34 +275,191 @@ abstract contract PerpManagerTestBase is Test {
         (,,, int256 netMargin,, uint256 notional) = perpManager.quoteClosePosition(posId);
         IMarginRatios.MarginRatios memory mrs = IMarginRatios(marginRatios).marginRatios(config(pos.perpId), isMaker);
 
+        console2.log("notional: %6e", notional);
+
         uint256 minMargin = notional.fullMulDivUp(mrs.min, SCALE_1E6);
         minMargin = FixedPointMathLib.max(minMargin, MIN_OPENING_MARGIN);
         uint256 maxMargin = notional.fullMulDiv(mrs.max, SCALE_1E6);
         int256 minMarginDelta = minMargin.toInt256() - netMargin;
         int256 maxMarginDelta = maxMargin.toInt256() - netMargin;
 
+        console2.log("minMargin: %6e", minMargin);
+        console2.log("maxMargin: %6e", maxMargin);
+        console2.log("netMargin: %6e", netMargin);
+        console2.log("minMarginDelta: %6e", minMarginDelta);
+        console2.log("maxMarginDelta: %6e", maxMarginDelta);
+
+        vm.assume(maxMarginDelta >= minMarginDelta);
+
         params.posId = posId;
         params.marginDelta = bound(marginDelta, minMarginDelta, maxMarginDelta);
         vm.assume(params.marginDelta != 0);
+    }
+
+    function genAdjustNotionalParams(uint256 posId, int256 usdDelta, IPerpManager.Position memory makerPos, bool deltaGroup)
+        internal
+        returns (IPerpManager.AdjustNotionalParams memory params, uint256 totalFees)
+    {
+        IPerpManager.Position memory position = pos(posId);
+        bool currentlyLong = position.entryPerpDelta > 0;
+        console2.log("currentlyLong: %s", currentlyLong);
+
+        (,int256 pnl,, int256 netMargin,, uint256 notional) = perpManager.quoteClosePosition(posId);
+        console2.log("pnl: %6e", pnl);
+        uint256 netMarginUint = netMargin.toUint256();
+        int256 adjustedNotional = currentlyLong ? -notional.toInt256() : notional.toInt256();
+
+        IMarginRatios.MarginRatios memory mrs = IMarginRatios(marginRatios).marginRatios(config(position.perpId), false);
+
+        int256 minNotional = netMarginUint.fullMulDiv(SCALE_1E6, mrs.max).toInt256();
+        int256 maxNotional = netMarginUint.fullMulDiv(SCALE_1E6, mrs.min).toInt256();
+
+        int256 minUsdDelta;
+        int256 maxUsdDelta;
+        if (deltaGroup) {
+            minNotional = -minNotional;
+            maxNotional = -maxNotional;
+
+            minUsdDelta = maxNotional - adjustedNotional;
+            maxUsdDelta = minNotional - adjustedNotional;
+        } else {
+            minUsdDelta = minNotional - adjustedNotional;
+            maxUsdDelta = maxNotional - adjustedNotional;
+        }
+
+        console2.log("notional: %6e", notional);
+        console2.log("maxNotional: %6e", maxNotional);
+        console2.log("minNotional: %6e", minNotional);
+        console2.log("maxUsdDelta: %6e", maxUsdDelta);
+        console2.log("minUsdDelta: %6e", minUsdDelta);
+
+        usdDelta = bound(usdDelta, minUsdDelta, maxUsdDelta);
+        console2.log("usdDelta: %6e", usdDelta);
+        console2.log("netMargin: %6e", netMargin);
+
+        int256 maxDelta = maxTakerNotional(position.perpId, makerPos, false).toInt256();
+        int256 minDelta = -maxTakerNotional(position.perpId, makerPos, true).toInt256();
+        console2.log("LIQ / PI maxDelta: %6e", maxDelta);
+        console2.log("LIQ / PI minDelta: %6e", minDelta);
+
+        vm.assume(usdDelta >= minDelta && usdDelta <= maxDelta);
+        vm.assume(usdDelta != 0);
+
+        bool isBuy = usdDelta < 0;
+
+        // First swap: the adjustment swap
+        // Note: poolKey will be overwritten by quoteTwoSwaps, so we use an empty one
+        PoolKey memory emptyPoolKey;
+        Router.SwapConfig memory firstSwap = Router.SwapConfig({
+            poolKey: emptyPoolKey,
+            isExactIn: isBuy,
+            zeroForOne: !isBuy,
+            amountSpecified: usdDelta.abs(),
+            sqrtPriceLimitX96: 0,
+            unspecifiedAmountLimit: 0
+        });
+
+        // Calculate new perp delta after first swap (need to quote first swap alone to get perpDelta)
+        (, int256 perpDelta1,) = perpManager.quoteSwap(
+            position.perpId,
+            !isBuy,
+            isBuy,
+            usdDelta.abs(),
+            0
+        );
+
+        int256 newPerpDelta = position.entryPerpDelta + perpDelta1;
+        bool newIsLong = newPerpDelta > 0;
+
+        // Second swap: closing the new position
+        Router.SwapConfig memory secondSwap = Router.SwapConfig({
+            poolKey: emptyPoolKey,
+            isExactIn: newIsLong,
+            zeroForOne: newIsLong,
+            amountSpecified: newPerpDelta.abs(),
+            sqrtPriceLimitX96: 0,
+            unspecifiedAmountLimit: 0
+        });
+
+        // Quote both swaps together to get accurate notional at post-adjustment price
+        (
+            bytes memory err,
+            int256 actualPerpDelta1,
+            int256 actualUsdDelta1,
+            int256 actualPerpDelta2,
+            int256 actualUsdDelta2
+        ) = perpManager.quoteTwoSwaps(position.perpId, firstSwap, secondSwap);
+
+        console2.logBytes(err);
+        console2.log("actualPerpDelta1: %6e", actualPerpDelta1);
+        console2.log("actualUsdDelta1: %6e", actualUsdDelta1);
+        console2.log("actualPerpDelta2: %6e", actualPerpDelta2);
+        console2.log("actualUsdDelta2: %6e", actualUsdDelta2);
+
+        uint256 usdDeltaAbs = actualUsdDelta1.abs();
+        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = fees.fees(config(position.perpId));
+        uint24 protocolFee = perpManager.protocolFee();
+
+        uint256 creatorFeeAmt = usdDeltaAbs.mulDiv(creatorFee, SCALE_1E6);
+        uint256 insuranceFeeAmt = usdDeltaAbs.mulDiv(insuranceFee, SCALE_1E6);
+        uint256 lpFeeAmt = usdDeltaAbs.mulDiv(lpFee, SCALE_1E6);
+        uint256 protocolFeeAmt = usdDeltaAbs.mulDiv(protocolFee, SCALE_1E6);
+
+        totalFees = creatorFeeAmt + insuranceFeeAmt + lpFeeAmt + protocolFeeAmt;
+
+        // newMargin = netMargin - pnl - totalFees (pnl is already included in netMargin, so subtract it)
+        uint256 newMargin = (netMargin - pnl).toUint256() - totalFees;
+        // newNotional is the USD value when closing the new position (from second swap)
+        uint256 newNotional = actualUsdDelta2.abs();
+        uint256 newMarginRatio = newMargin.fullMulDiv(SCALE_1E6, newNotional);
+
+        console2.log("newMargin: %6e", newMargin);
+        console2.log("newNotional: %6e", newNotional);
+        console2.log("newMarginRatio: %6e", newMarginRatio);
+
+        vm.assume(newMarginRatio >= mrs.min && newMarginRatio <= mrs.max);
+
+        (uint160 sqrtPriceX96,,,) = slot0(position.perpId);
+        uint256 priceX96 = sqrtPriceX96.fullMulDiv(sqrtPriceX96, UINT_Q96);
+        vm.assume(usdDeltaAbs.fullMulDiv(UINT_Q96, priceX96) > 0);
+
+        params = IPerpManager.AdjustNotionalParams({
+            posId: posId,
+            usdDelta: usdDelta,
+            perpLimit: usdDelta > 0 ? type(uint128).max : 0
+        });
     }
 
     function maxTakerNotional(PoolId perpId, IPerpManager.Position memory makerPos, bool isLong)
         internal
         returns (uint256 maxNotional)
     {
+        (uint160 sqrtPriceX96, uint160 sqrtPriceLimitX96) = getSqrtPriceBounds(perpId, makerPos, isLong);
+        uint256 sqrtPriceDiffX96 = (sqrtPriceLimitX96.toInt256() - sqrtPriceX96.toInt256()).abs();
+
+        // delta1 = L * (sqrtP_end - sqrtP_start) / Q96
+        return makerPos.makerDetails.liquidity.fullMulDiv(sqrtPriceDiffX96, UINT_Q96);
+    }
+
+    function getSqrtPriceBounds(PoolId perpId, IPerpManager.Position memory makerPos, bool isLong)
+        internal
+        returns (uint160 sqrtPriceX96, uint160 closestSqrtPriceLimitX96)
+    {
         int24 liquidityTickBoundary = isLong ? makerPos.makerDetails.tickUpper : makerPos.makerDetails.tickLower;
         uint160 liquiditySqrtPriceLimitX96 = TickMath.getSqrtPriceAtTick(liquidityTickBoundary);
+        uint160 priceImpactSqrtPriceLimit = sqrtPriceLimitX96(perpId, !isLong);
 
-        uint160 priceImpactSqrtPriceLimitX96 = sqrtPriceLimitX96(perpId, !isLong);
+        if (isLong) {
+            closestSqrtPriceLimitX96 = liquiditySqrtPriceLimitX96 < priceImpactSqrtPriceLimit
+                ? liquiditySqrtPriceLimitX96
+                : priceImpactSqrtPriceLimit;
+        } else {
+            closestSqrtPriceLimitX96 = liquiditySqrtPriceLimitX96 > priceImpactSqrtPriceLimit
+                ? liquiditySqrtPriceLimitX96
+                : priceImpactSqrtPriceLimit;
+        }
 
-        uint256 closestSqrtPriceLimitX96;
-        if (isLong) closestSqrtPriceLimitX96 = liquiditySqrtPriceLimitX96.min(priceImpactSqrtPriceLimitX96);
-        else closestSqrtPriceLimitX96 = liquiditySqrtPriceLimitX96.max(priceImpactSqrtPriceLimitX96);
-
-        (uint160 sqrtPriceX96,,,) = slot0(perpId);
-        uint256 sqrtPriceDiffX96 = (closestSqrtPriceLimitX96.toInt256() - sqrtPriceX96.toInt256()).abs();
-
-        return makerPos.makerDetails.liquidity.fullMulDiv(sqrtPriceDiffX96, UINT_Q96);
+        (sqrtPriceX96,,,) = slot0(perpId);
     }
 
     function mintAndApprove(address caller, uint256 amount) internal {
@@ -318,6 +479,21 @@ abstract contract PerpManagerTestBase is Test {
         returns (uint160 sqrtPriceX96, int24 tick, uint24 protocolFee, uint24 lpFee)
     {
         (sqrtPriceX96, tick, protocolFee, lpFee) = StateLibrary.getSlot0(poolManager, perpId);
+    }
+
+    /// @dev Helper for try-catch on quoteClosePosition (uses low-level call to catch reverts)
+    function tryQuoteClose(uint256 posId) external returns (bool success, int256 netMargin) {
+        // Use low-level call to catch all reverts including panics
+        bytes memory callData = abi.encodeWithSelector(perpManager.quoteClosePosition.selector, posId);
+        (bool ok, bytes memory data) = address(perpManager).call(callData);
+
+        console2.log("tryQuoteClose ok:", ok);
+
+        if (!ok || data.length == 0) {
+            return (false, 0);
+        }
+        (,,,netMargin,,) = abi.decode(data, (int256, int256, int256, int256, bool, uint256));
+        return (true, netMargin);
     }
 
     function config(PoolId perpId) internal view returns (IPerpManager.PerpConfig memory cfg) {

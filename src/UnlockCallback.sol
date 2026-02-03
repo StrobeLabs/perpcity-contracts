@@ -37,6 +37,12 @@ contract UnlockCallback is IUnlockCallback {
         } else if (action == UniV4Router.DONATE) {
             UniV4Router.DonateConfig memory params = abi.decode(encodedParams, (UniV4Router.DonateConfig));
             UniV4Router.donate(params);
+        } else if (action == UniV4Router.QUOTE_SWAP) {
+            UniV4Router.SwapConfig memory params = abi.decode(encodedParams, (UniV4Router.SwapConfig));
+            UniV4Router.quoteSwap(params);
+        } else if (action == UniV4Router.QUOTE_TWO_SWAPS) {
+            UniV4Router.TwoSwapsConfig memory params = abi.decode(encodedParams, (UniV4Router.TwoSwapsConfig));
+            UniV4Router.quoteTwoSwaps(params);
         } else {
             // will revert if action is not valid
             revert InvalidAction(action);
