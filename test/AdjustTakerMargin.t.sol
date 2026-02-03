@@ -110,8 +110,6 @@ contract AdjustTakerMarginTest is PerpManagerTestBase {
         perpManager.adjustMargin(params);
     }
 
-    
-
     function testFuzz_AdjustTakerMargin_Reverts_InvalidMarginDelta(
         DeployBeaconInputs memory beaconInputs,
         CreatePerpInputs memory perpInputs,

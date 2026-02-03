@@ -6,8 +6,6 @@ import {IPerpManager} from "../../src/interfaces/IPerpManager.sol";
 import {IMarginRatios} from "../../src/interfaces/modules/IMarginRatios.sol";
 import "../../src/libraries/Constants.sol";
 import {UniV4Router as Router} from "../../src/libraries/UniV4Router.sol";
-import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
-import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {Fees} from "../../src/modules/static/Fees.sol";
 import {Lockup} from "../../src/modules/static/Lockup.sol";
 import {MarginRatios} from "../../src/modules/static/MarginRatios.sol";
@@ -25,11 +23,13 @@ import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {BalanceDelta, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Test} from "forge-std/Test.sol";
+import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/utils/SafeCastLib.sol";
-import {console2} from "forge-std/console2.sol";
 
 abstract contract PerpManagerTestBase is Test {
     using FixedPointMathLib for *;
@@ -296,15 +296,17 @@ abstract contract PerpManagerTestBase is Test {
         vm.assume(params.marginDelta != 0);
     }
 
-    function genAdjustNotionalParams(uint256 posId, int256 usdDelta, IPerpManager.Position memory makerPos, bool deltaGroup)
-        internal
-        returns (IPerpManager.AdjustNotionalParams memory params, uint256 totalFees)
-    {
+    function genAdjustNotionalParams(
+        uint256 posId,
+        int256 usdDelta,
+        IPerpManager.Position memory makerPos,
+        bool deltaGroup
+    ) internal returns (IPerpManager.AdjustNotionalParams memory params, uint256 totalFees) {
         IPerpManager.Position memory position = pos(posId);
         bool currentlyLong = position.entryPerpDelta > 0;
         console2.log("currentlyLong: %s", currentlyLong);
 
-        (,int256 pnl,, int256 netMargin,, uint256 notional) = perpManager.quoteClosePosition(posId);
+        (, int256 pnl,, int256 netMargin,, uint256 notional) = perpManager.quoteClosePosition(posId);
         console2.log("pnl: %6e", pnl);
         uint256 netMarginUint = netMargin.toUint256();
         int256 adjustedNotional = currentlyLong ? -notional.toInt256() : notional.toInt256();
@@ -360,13 +362,7 @@ abstract contract PerpManagerTestBase is Test {
         });
 
         // Calculate new perp delta after first swap (need to quote first swap alone to get perpDelta)
-        (, int256 perpDelta1,) = perpManager.quoteSwap(
-            position.perpId,
-            !isBuy,
-            isBuy,
-            usdDelta.abs(),
-            0
-        );
+        (, int256 perpDelta1,) = perpManager.quoteSwap(position.perpId, !isBuy, isBuy, usdDelta.abs(), 0);
 
         int256 newPerpDelta = position.entryPerpDelta + perpDelta1;
         bool newIsLong = newPerpDelta > 0;
@@ -424,9 +420,7 @@ abstract contract PerpManagerTestBase is Test {
         vm.assume(usdDeltaAbs.fullMulDiv(UINT_Q96, priceX96) > 0);
 
         params = IPerpManager.AdjustNotionalParams({
-            posId: posId,
-            usdDelta: usdDelta,
-            perpLimit: usdDelta > 0 ? type(uint128).max : 0
+            posId: posId, usdDelta: usdDelta, perpLimit: usdDelta > 0 ? type(uint128).max : 0
         });
     }
 
@@ -489,10 +483,8 @@ abstract contract PerpManagerTestBase is Test {
 
         console2.log("tryQuoteClose ok:", ok);
 
-        if (!ok || data.length == 0) {
-            return (false, 0);
-        }
-        (,,,netMargin,,) = abi.decode(data, (int256, int256, int256, int256, bool, uint256));
+        if (!ok || data.length == 0) return (false, 0);
+        (,,, netMargin,,) = abi.decode(data, (int256, int256, int256, int256, bool, uint256));
         return (true, netMargin);
     }
 

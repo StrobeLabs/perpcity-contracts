@@ -1,13 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {PerpManagerTestBase} from "./base/PerpManagerTestBase.sol";
 import {IPerpManager} from "../../src/interfaces/IPerpManager.sol";
+import {IMarginRatios} from "../../src/interfaces/modules/IMarginRatios.sol";
+import {MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, SCALE_1E6} from "../../src/libraries/Constants.sol";
+import {PerpManagerTestBase} from "./base/PerpManagerTestBase.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {console2} from "forge-std/console2.sol";
+import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/utils/SafeCastLib.sol";
 
 contract AdjustNotionalTest is PerpManagerTestBase {
+    using FixedPointMathLib for *;
+    using SafeCastLib for *;
+
     function testFuzz_AdjustNotional(
         DeployBeaconInputs memory beaconInputs,
         CreatePerpInputs memory perpInputs,
@@ -28,18 +34,21 @@ contract AdjustNotionalTest is PerpManagerTestBase {
         vm.prank(openTakerInputs.caller);
         uint256 posId = perpManager.openTakerPos(perpId, openTakerParams);
 
-        (bytes memory unexpectedReason,
+        (
+            bytes memory unexpectedReason,
             int256 pnl,
             int256 funding,
             int256 netMargin,
             bool wasLiquidated,
-            uint256 notional) = perpManager.quoteClosePosition(posId);
+            uint256 notional
+        ) = perpManager.quoteClosePosition(posId);
 
         console2.log("before adjustNotional netMargin: %6e", netMargin);
         console2.log("before adjustNotional notional: %6e", notional);
         console2.log("before adjustNotional margin ratio: %6e", SafeCastLib.toUint256(netMargin) * 1e6 / notional);
 
-        (IPerpManager.AdjustNotionalParams memory params,) = genAdjustNotionalParams(posId, usdDelta, makerPos, deltaGroup);
+        (IPerpManager.AdjustNotionalParams memory params,) =
+            genAdjustNotionalParams(posId, usdDelta, makerPos, deltaGroup);
 
         vm.prank(openTakerInputs.holder);
         perpManager.adjustNotional(params);
@@ -69,7 +78,8 @@ contract AdjustNotionalTest is PerpManagerTestBase {
         vm.prank(openTakerInputs.caller);
         uint256 posId = perpManager.openTakerPos(perpId, openTakerParams);
 
-        (IPerpManager.AdjustNotionalParams memory params,) = genAdjustNotionalParams(posId, usdDelta, makerPos, deltaGroup);
+        (IPerpManager.AdjustNotionalParams memory params,) =
+            genAdjustNotionalParams(posId, usdDelta, makerPos, deltaGroup);
 
         vm.expectRevert(IPerpManager.InvalidCaller.selector);
         vm.prank(caller);
@@ -85,7 +95,19 @@ contract AdjustNotionalTest is PerpManagerTestBase {
         bool deltaGroup,
         address caller
     ) public {
+        address beacon = deployBeacon(beaconInputs);
+        registerBeaconAndModules(beacon);
+        PoolId perpId = createPerp(perpInputs, beacon);
+        IPerpManager.Position memory makerPos = openMakerPositionAroundCurrentPrice(openMakerInputs, perpId);
 
+        uint256 makerPosId = 1; // First position created
+
+        IPerpManager.AdjustNotionalParams memory params =
+            IPerpManager.AdjustNotionalParams({posId: makerPosId, usdDelta: 1e6, perpLimit: type(uint128).max});
+
+        vm.expectRevert(IPerpManager.MakerNotAllowed.selector);
+        vm.prank(openMakerInputs.holder);
+        perpManager.adjustNotional(params);
     }
 
     function testFuzz_AdjustNotional_Reverts_ZeroDelta_UsdDelta(
@@ -97,7 +119,24 @@ contract AdjustNotionalTest is PerpManagerTestBase {
         bool deltaGroup,
         address caller
     ) public {
+        address beacon = deployBeacon(beaconInputs);
+        registerBeaconAndModules(beacon);
+        PoolId perpId = createPerp(perpInputs, beacon);
+        IPerpManager.Position memory makerPos = openMakerPositionAroundCurrentPrice(openMakerInputs, perpId);
 
+        (IPerpManager.OpenTakerPositionParams memory openTakerParams, uint256 totalFees) =
+            genOpenTakerParams(perpId, openTakerInputs, makerPos);
+        mintAndApprove(openTakerInputs.caller, openTakerParams.margin + totalFees);
+
+        vm.prank(openTakerInputs.caller);
+        uint256 posId = perpManager.openTakerPos(perpId, openTakerParams);
+
+        IPerpManager.AdjustNotionalParams memory params =
+            IPerpManager.AdjustNotionalParams({posId: posId, usdDelta: 0, perpLimit: type(uint128).max});
+
+        vm.expectRevert(IPerpManager.ZeroDelta.selector);
+        vm.prank(openTakerInputs.holder);
+        perpManager.adjustNotional(params);
     }
 
     function testFuzz_AdjustNotional_Reverts_ZeroDelta_SmallSwapAmount(
@@ -109,7 +148,31 @@ contract AdjustNotionalTest is PerpManagerTestBase {
         bool deltaGroup,
         address caller
     ) public {
+        // Set price to maximum (1000 USD per perp) to make small USD amounts round to 0 perp delta
+        // At MAX_SQRT_PRICE: 1 USD buys 0.001 perp, so 1 wei USD buys ~0 perp (rounds to 0)
+        perpInputs.startingSqrtPriceX96 = MAX_SQRT_PRICE_X96;
 
+        address beacon = deployBeacon(beaconInputs);
+        registerBeaconAndModules(beacon);
+        PoolId perpId = createPerp(perpInputs, beacon);
+        IPerpManager.Position memory makerPos = openMakerPositionAroundCurrentPrice(openMakerInputs, perpId);
+
+        (IPerpManager.OpenTakerPositionParams memory openTakerParams, uint256 totalFees) =
+            genOpenTakerParams(perpId, openTakerInputs, makerPos);
+        mintAndApprove(openTakerInputs.caller, openTakerParams.margin + totalFees);
+
+        vm.prank(openTakerInputs.caller);
+        uint256 posId = perpManager.openTakerPos(perpId, openTakerParams);
+
+        // Use a very small negative usdDelta (-1 wei) to buy
+        // At high prices, spending 1 wei of USD yields 0 perp due to rounding
+        // This triggers ZeroDelta because swapPerpDelta will be 0
+        IPerpManager.AdjustNotionalParams memory params =
+            IPerpManager.AdjustNotionalParams({posId: posId, usdDelta: -1, perpLimit: 0});
+
+        vm.expectRevert(IPerpManager.ZeroDelta.selector);
+        vm.prank(openTakerInputs.holder);
+        perpManager.adjustNotional(params);
     }
 
     function testFuzz_AdjustNotional_Reverts_CouldNotFullyFill(
@@ -121,7 +184,47 @@ contract AdjustNotionalTest is PerpManagerTestBase {
         bool deltaGroup,
         address caller
     ) public {
+        address beacon = deployBeacon(beaconInputs);
+        registerBeaconAndModules(beacon);
+        PoolId perpId = createPerp(perpInputs, beacon);
+        IPerpManager.Position memory makerPos = openMakerPositionAroundCurrentPrice(openMakerInputs, perpId);
 
+        (IPerpManager.OpenTakerPositionParams memory openTakerParams, uint256 totalFees) =
+            genOpenTakerParams(perpId, openTakerInputs, makerPos);
+        mintAndApprove(openTakerInputs.caller, openTakerParams.margin + totalFees);
+
+        vm.prank(openTakerInputs.caller);
+        uint256 posId = perpManager.openTakerPos(perpId, openTakerParams);
+
+        // Request usdDelta that exceeds available liquidity
+        // maxTakerNotional(perpId, makerPos, true) = max buy capacity (for going long)
+        // maxTakerNotional(perpId, makerPos, false) = max sell capacity (for going short)
+        // usdDelta < 0 means buy (going more long), usdDelta > 0 means sell (going more short)
+        uint256 maxBuyNotional = maxTakerNotional(perpId, makerPos, true);
+        uint256 maxSellNotional = maxTakerNotional(perpId, makerPos, false);
+
+        int256 excessiveDelta;
+        if (deltaGroup) {
+            // Try to buy more than available (negative usdDelta = buy)
+            // Need sufficient liquidity to avoid ZeroDelta error
+            vm.assume(maxBuyNotional >= 1e6);
+            vm.assume(maxBuyNotional < uint256(type(int256).max) - 1e6);
+            excessiveDelta = -(maxBuyNotional.toInt256() + 1e6);
+        } else {
+            // Try to sell more than available (positive usdDelta = sell)
+            // Need sufficient liquidity to avoid ZeroDelta error
+            vm.assume(maxSellNotional >= 1e6);
+            vm.assume(maxSellNotional < uint256(type(int256).max) - 1e6);
+            excessiveDelta = maxSellNotional.toInt256() + 1e6;
+        }
+
+        IPerpManager.AdjustNotionalParams memory params = IPerpManager.AdjustNotionalParams({
+            posId: posId, usdDelta: excessiveDelta, perpLimit: excessiveDelta < 0 ? 0 : type(uint128).max
+        });
+
+        vm.expectRevert(IPerpManager.CouldNotFullyFill.selector);
+        vm.prank(openTakerInputs.holder);
+        perpManager.adjustNotional(params);
     }
 
     function testFuzz_AdjustNotional_Reverts_InvalidMarginRatio_TooLow(
@@ -133,7 +236,51 @@ contract AdjustNotionalTest is PerpManagerTestBase {
         bool deltaGroup,
         address caller
     ) public {
+        address beacon = deployBeacon(beaconInputs);
+        registerBeaconAndModules(beacon);
+        PoolId perpId = createPerp(perpInputs, beacon);
+        IPerpManager.Position memory makerPos = openMakerPositionAroundCurrentPrice(openMakerInputs, perpId);
 
+        (IPerpManager.OpenTakerPositionParams memory openTakerParams, uint256 totalFees) =
+            genOpenTakerParams(perpId, openTakerInputs, makerPos);
+        mintAndApprove(openTakerInputs.caller, openTakerParams.margin + totalFees);
+
+        vm.prank(openTakerInputs.caller);
+        uint256 posId = perpManager.openTakerPos(perpId, openTakerParams);
+
+        IPerpManager.Position memory position = pos(posId);
+        bool currentlyLong = position.entryPerpDelta > 0;
+
+        (,,, int256 netMargin,, uint256 notional) = perpManager.quoteClosePosition(posId);
+        IMarginRatios.MarginRatios memory mrs = IMarginRatios(marginRatios).marginRatios(config(perpId), false);
+
+        // To get margin ratio below min, we need to increase notional (increase exposure)
+        // margin_ratio = netMargin / notional, so increasing notional decreases margin ratio
+        // Calculate notional that would push margin ratio just below min
+        uint256 minNotionalForTooLow = netMargin.toUint256().fullMulDivUp(SCALE_1E6, mrs.min - 1);
+        vm.assume(minNotionalForTooLow > notional);
+
+        int256 requiredNotionalIncrease = (minNotionalForTooLow - notional).toInt256();
+
+        // To increase exposure (increase notional):
+        // - If long: buy more (negative usdDelta)
+        // - If short: sell more (positive usdDelta)
+        int256 targetUsdDelta = currentlyLong ? -requiredNotionalIncrease : requiredNotionalIncrease;
+
+        // Ensure the delta is within liquidity bounds and large enough to not trigger ZeroDelta
+        int256 maxDelta = maxTakerNotional(perpId, makerPos, false).toInt256();
+        int256 minDelta = -maxTakerNotional(perpId, makerPos, true).toInt256();
+        vm.assume(targetUsdDelta >= minDelta && targetUsdDelta <= maxDelta);
+        // Ensure delta is large enough to produce non-zero perp delta
+        vm.assume(targetUsdDelta.abs() >= 1e6);
+
+        IPerpManager.AdjustNotionalParams memory params = IPerpManager.AdjustNotionalParams({
+            posId: posId, usdDelta: targetUsdDelta, perpLimit: targetUsdDelta < 0 ? 0 : type(uint128).max
+        });
+
+        vm.expectRevert(IPerpManager.InvalidMarginRatio.selector);
+        vm.prank(openTakerInputs.holder);
+        perpManager.adjustNotional(params);
     }
 
     function testFuzz_AdjustNotional_Reverts_InvalidMarginRatio_TooHigh(
@@ -145,6 +292,55 @@ contract AdjustNotionalTest is PerpManagerTestBase {
         bool deltaGroup,
         address caller
     ) public {
+        // Set margin ratio close to max (190% when max is 200%) to make it easier to exceed
+        openTakerInputs.marginRatio = 1900000; // 190%
 
+        address beacon = deployBeacon(beaconInputs);
+        registerBeaconAndModules(beacon);
+        PoolId perpId = createPerp(perpInputs, beacon);
+        IPerpManager.Position memory makerPos = openMakerPositionAroundCurrentPrice(openMakerInputs, perpId);
+
+        (IPerpManager.OpenTakerPositionParams memory openTakerParams, uint256 totalFees) =
+            genOpenTakerParams(perpId, openTakerInputs, makerPos);
+        mintAndApprove(openTakerInputs.caller, openTakerParams.margin + totalFees);
+
+        vm.prank(openTakerInputs.caller);
+        uint256 posId = perpManager.openTakerPos(perpId, openTakerParams);
+
+        IPerpManager.Position memory position = pos(posId);
+        bool currentlyLong = position.entryPerpDelta > 0;
+
+        (,,, int256 netMargin,, uint256 notional) = perpManager.quoteClosePosition(posId);
+        IMarginRatios.MarginRatios memory mrs = IMarginRatios(marginRatios).marginRatios(config(perpId), false);
+
+        // Current margin ratio should be close to max
+        uint256 currentMR = netMargin.toUint256().fullMulDiv(SCALE_1E6, notional);
+        vm.assume(currentMR >= mrs.max - 200000 && currentMR <= mrs.max); // Between 180% and 200%
+        vm.assume(notional >= 10e6);
+
+        // To push margin ratio above max by reducing exposure:
+        // When reducing a long position (selling), we get USD back which increases margin
+        // and decrease notional - both effects increase margin ratio.
+        // Reduce by 90% of notional to force a very high margin ratio
+        int256 reductionAmount = (notional * 9 / 10).toInt256();
+
+        // To decrease exposure:
+        // - If long: sell (positive usdDelta)
+        // - If short: buy (negative usdDelta)
+        int256 targetUsdDelta = currentlyLong ? reductionAmount : -reductionAmount;
+
+        // Ensure within liquidity bounds
+        int256 maxDelta = maxTakerNotional(perpId, makerPos, false).toInt256();
+        int256 minDelta = -maxTakerNotional(perpId, makerPos, true).toInt256();
+        vm.assume(targetUsdDelta >= minDelta && targetUsdDelta <= maxDelta);
+        vm.assume(targetUsdDelta.abs() >= 1e6);
+
+        IPerpManager.AdjustNotionalParams memory params = IPerpManager.AdjustNotionalParams({
+            posId: posId, usdDelta: targetUsdDelta, perpLimit: targetUsdDelta < 0 ? 0 : type(uint128).max
+        });
+
+        vm.expectRevert(IPerpManager.InvalidMarginRatio.selector);
+        vm.prank(openTakerInputs.holder);
+        perpManager.adjustNotional(params);
     }
 }

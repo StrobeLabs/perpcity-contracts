@@ -7,7 +7,7 @@ import {IFees} from "./interfaces/modules/IFees.sol";
 import {ILockupPeriod} from "./interfaces/modules/ILockupPeriod.sol";
 import {IMarginRatios} from "./interfaces/modules/IMarginRatios.sol";
 import {ISqrtPriceImpactLimit} from "./interfaces/modules/ISqrtPriceImpactLimit.sol";
-import {POOL_MANAGER, SCALE_1E6, USDC, MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96} from "./libraries/Constants.sol";
+import {MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, POOL_MANAGER, SCALE_1E6, USDC} from "./libraries/Constants.sol";
 import {PerpLogic} from "./libraries/PerpLogic.sol";
 import {Quoter} from "./libraries/Quoter.sol";
 import {UniV4Router as Router} from "./libraries/UniV4Router.sol";
@@ -125,7 +125,7 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
         console2.log("owner: %s", ownerOf(posId));
         console2.log("isApprovedOrOwner(msg.sender): %s", _isApprovedOrOwner(msg.sender, posId));
         console2.log("isApprovedOrOwner(address(0)): %s", _isApprovedOrOwner(address(0), posId));
-        
+
         if (!_isApprovedOrOwner(msg.sender, posId)) revert InvalidCaller();
         PoolId perpId = positions[posId].perpId;
 
@@ -391,17 +391,12 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     /// @return unexpectedReason The revert reason if unexpected (empty if successful)
     /// @return perpDelta The movement of perp contracts
     /// @return usdDelta The movement of usd
-    function quoteSwap(
-        PoolId perpId,
-        bool zeroForOne,
-        bool isExactIn,
-        uint256 amount,
-        uint160 sqrtPriceLimitX96
-    ) external returns (bytes memory unexpectedReason, int256 perpDelta, int256 usdDelta) {
+    function quoteSwap(PoolId perpId, bool zeroForOne, bool isExactIn, uint256 amount, uint160 sqrtPriceLimitX96)
+        external
+        returns (bytes memory unexpectedReason, int256 perpDelta, int256 usdDelta)
+    {
         // Default to max/min price limits if not specified
-        if (sqrtPriceLimitX96 == 0) {
-            sqrtPriceLimitX96 = zeroForOne ? MIN_SQRT_PRICE_X96 : MAX_SQRT_PRICE_X96;
-        }
+        if (sqrtPriceLimitX96 == 0) sqrtPriceLimitX96 = zeroForOne ? MIN_SQRT_PRICE_X96 : MAX_SQRT_PRICE_X96;
 
         Router.SwapConfig memory config = Router.SwapConfig({
             poolKey: cfgs[perpId].key,
@@ -429,17 +424,16 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     /// @return usdDelta1 The movement of usd in the first swap
     /// @return perpDelta2 The movement of perp contracts in the second swap
     /// @return usdDelta2 The movement of usd in the second swap
-    function quoteTwoSwaps(
-        PoolId perpId,
-        Router.SwapConfig memory first,
-        Router.SwapConfig memory second
-    ) external returns (
-        bytes memory unexpectedReason,
-        int256 perpDelta1,
-        int256 usdDelta1,
-        int256 perpDelta2,
-        int256 usdDelta2
-    ) {
+    function quoteTwoSwaps(PoolId perpId, Router.SwapConfig memory first, Router.SwapConfig memory second)
+        external
+        returns (
+            bytes memory unexpectedReason,
+            int256 perpDelta1,
+            int256 usdDelta1,
+            int256 perpDelta2,
+            int256 usdDelta2
+        )
+    {
         // Set pool keys
         first.poolKey = cfgs[perpId].key;
         second.poolKey = cfgs[perpId].key;
@@ -452,10 +446,7 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
             second.sqrtPriceLimitX96 = second.zeroForOne ? MIN_SQRT_PRICE_X96 : MAX_SQRT_PRICE_X96;
         }
 
-        Router.TwoSwapsConfig memory config = Router.TwoSwapsConfig({
-            first: first,
-            second: second
-        });
+        Router.TwoSwapsConfig memory config = Router.TwoSwapsConfig({first: first, second: second});
 
         bytes memory unlockData = abi.encode(Router.QUOTE_TWO_SWAPS, abi.encode(config));
         try POOL_MANAGER.unlock(unlockData) {}

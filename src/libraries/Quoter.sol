@@ -132,7 +132,13 @@ library Quoter {
     function parseTwoSwaps(bytes memory reason)
         internal
         pure
-        returns (bytes memory unexpectedReason, int256 perpDelta1, int256 usdDelta1, int256 perpDelta2, int256 usdDelta2)
+        returns (
+            bytes memory unexpectedReason,
+            int256 perpDelta1,
+            int256 usdDelta1,
+            int256 perpDelta2,
+            int256 usdDelta2
+        )
     {
         if (parseSelector(reason) != TwoSwapsQuote.selector) return (reason, 0, 0, 0, 0);
         unexpectedReason = "";

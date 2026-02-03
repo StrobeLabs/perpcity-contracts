@@ -2,7 +2,6 @@
 pragma solidity 0.8.30;
 
 import {IPerpManager} from "../src/interfaces/IPerpManager.sol";
-
 import {IMarginRatios} from "../src/interfaces/modules/IMarginRatios.sol";
 import "../src/libraries/Constants.sol";
 import {UniV4Router} from "../src/libraries/UniV4Router.sol";
@@ -10,6 +9,7 @@ import {PerpManagerTestBase} from "./base/PerpManagerTestBase.sol";
 import {ITwAvg} from "@strobe/beacons/src/interfaces/ITwAvg.sol";
 import {Pool} from "@uniswap/v4-core/src/libraries/Pool.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "solady/utils/SafeTransferLib.sol";
@@ -24,6 +24,14 @@ contract OpenTakerPositionTest is PerpManagerTestBase {
         OpenMakerInputs memory openMakerInputs,
         OpenTakerInputs memory openTakerInputs
     ) public {
+        address perpManagerAddress = address(perpManager);
+        vm.assume(perpManagerAddress != owner);
+        vm.assume(perpManagerAddress != address(0));
+        vm.assume(perpManagerAddress != openMakerInputs.caller);
+        vm.assume(perpManagerAddress != openMakerInputs.holder);
+        vm.assume(perpManagerAddress != openTakerInputs.caller);
+        vm.assume(perpManagerAddress != openTakerInputs.holder);
+
         address beacon = deployBeacon(beaconInputs);
         registerBeaconAndModules(beacon);
         PoolId perpId = createPerp(perpInputs, beacon);
@@ -58,7 +66,11 @@ contract OpenTakerPositionTest is PerpManagerTestBase {
             int256 expectedAmt1Delta = params.isLong ? -notional.toInt256() : notional.toInt256();
 
             assertEq(PoolId.unwrap(position.perpId), PoolId.unwrap(perpId));
+            console2.log("position.margin: %6e", position.margin);
+            console2.log("params.margin: %6e", params.margin);
             assertEq(position.margin, params.margin);
+            console2.log("position.entryUsdDelta: %6e", position.entryUsdDelta);
+            console2.log("expectedAmt1Delta: %6e", expectedAmt1Delta);
             assertEq(position.entryUsdDelta, expectedAmt1Delta);
             assertEq(position.entryCumlFundingX96, 0);
             assertEq(position.entryCumlBadDebtX96, 0);
@@ -86,13 +98,22 @@ contract OpenTakerPositionTest is PerpManagerTestBase {
             uint256 expectedCreatorBalance = creatorBalanceBefore + creatorFeeAmt;
             if (config(perpId).creator == openTakerInputs.caller) expectedCreatorBalance -= params.margin + totalFees;
 
+            console2.log("usdc.balanceOf(openTakerInputs.caller)", usdc.balanceOf(openTakerInputs.caller));
+            console2.log("expectedBalanceOfCaller", expectedBalanceOfCaller);
             assertEq(usdc.balanceOf(openTakerInputs.caller), expectedBalanceOfCaller);
+            console2.log("vaultBalanceAfter", vaultBalanceAfter);
+            console2.log("expectedVaultBalance", expectedVaultBalance);
             assertEq(vaultBalanceAfter, expectedVaultBalance);
+            console2.log("perpManagerBalanceAfter", perpManagerBalanceAfter);
+            console2.log("expectedPerpManagerBalance", expectedPerpManagerBalance);
             assertEq(perpManagerBalanceAfter, expectedPerpManagerBalance);
+            console2.log("creatorBalanceAfter", creatorBalanceAfter);
+            console2.log("expectedCreatorBalance", expectedCreatorBalance);
             assertEq(creatorBalanceAfter, expectedCreatorBalance);
         }
 
         // pool / perp state checks
+        console2.log("pool / perp state checks");
         {
             (uint160 sqrtPriceAfterX96,,,) = slot0(perpId);
             uint256 twAvgSqrtPriceAfterX96 = perpManager.timeWeightedAvgSqrtPriceX96(perpId, TWAVG_WINDOW);

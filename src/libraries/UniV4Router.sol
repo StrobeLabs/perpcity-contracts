@@ -258,12 +258,14 @@ library UniV4Router {
     /// @param params The configuration for both swaps
     function quoteTwoSwaps(TwoSwapsConfig memory params) internal {
         // First swap - this moves the price
-        int256 amount1 = params.first.isExactIn ? -int256(params.first.amountSpecified) : int256(params.first.amountSpecified);
+        int256 amount1 =
+            params.first.isExactIn ? -int256(params.first.amountSpecified) : int256(params.first.amountSpecified);
         SwapParams memory swapParams1 = SwapParams(params.first.zeroForOne, amount1, params.first.sqrtPriceLimitX96);
         BalanceDelta delta1 = POOL_MANAGER.swap(params.first.poolKey, swapParams1, "");
 
         // Second swap - executes at the new price
-        int256 amount2 = params.second.isExactIn ? -int256(params.second.amountSpecified) : int256(params.second.amountSpecified);
+        int256 amount2 =
+            params.second.isExactIn ? -int256(params.second.amountSpecified) : int256(params.second.amountSpecified);
         SwapParams memory swapParams2 = SwapParams(params.second.zeroForOne, amount2, params.second.sqrtPriceLimitX96);
         BalanceDelta delta2 = POOL_MANAGER.swap(params.second.poolKey, swapParams2, "");
 

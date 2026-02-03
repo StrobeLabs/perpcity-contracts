@@ -309,7 +309,10 @@ library PerpLogic {
         console2.log("params.usdDelta: %6e", params.usdDelta);
         console2.log("params.perpLimit: %6e", params.perpLimit);
         console2.log("sqrtPriceX96: %6e", sqrtPriceX96.fullMulDiv(1e6, UINT_Q96));
-        console2.log("sqrtPriceLimitX96: %6e", sqrtPriceLimitX96(perpConfig, perpState, sqrtPriceX96, !isBuy, false).fullMulDiv(1e6, UINT_Q96));
+        console2.log(
+            "sqrtPriceLimitX96: %6e",
+            sqrtPriceLimitX96(perpConfig, perpState, sqrtPriceX96, !isBuy, false).fullMulDiv(1e6, UINT_Q96)
+        );
         Router.SwapConfig memory config = Router.SwapConfig({
             poolKey: perpConfig.key,
             isExactIn: isBuy,
@@ -350,7 +353,8 @@ library PerpLogic {
         // subtract all fees from margin (accrued fees + trading fees)
         uint256 totalTradingFees = creatorFeeAmt + insuranceFeeAmt + lpFeeAmt + protocolFeeAmt;
         console2.log("totalTradingFees: %6e", totalTradingFees);
-        pos.margin = (int256(pos.margin) - funding - int256(utilizationFeeAmt) - int256(adl) - int256(totalTradingFees)).toUint256();
+        pos.margin = (int256(pos.margin) - funding - int256(utilizationFeeAmt) - int256(adl) - int256(totalTradingFees))
+        .toUint256();
 
         // distribute trading fees (same pattern as openPos)
         Router.executeAction(Router.DONATE, abi.encode(Router.DonateConfig(perpConfig.key, lpFeeAmt)));
@@ -373,7 +377,9 @@ library PerpLogic {
         // 12. simulate closing to get notional value - done in PerpManager
         // 13. calculate and check margin ratio - done in PerpManager
 
-        emit Mgr.NotionalAdjusted(pos.perpId, sqrtPriceX96, perpState.longOI, perpState.shortOI, params.posId, pos.entryPerpDelta);
+        emit Mgr.NotionalAdjusted(
+            pos.perpId, sqrtPriceX96, perpState.longOI, perpState.shortOI, params.posId, pos.entryPerpDelta
+        );
     }
 
     /// @notice Adds or subtracts margin from an open position
