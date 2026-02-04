@@ -6,7 +6,6 @@ import {IMarginRatios} from "../../src/interfaces/modules/IMarginRatios.sol";
 import {MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, SCALE_1E6} from "../../src/libraries/Constants.sol";
 import {PerpManagerTestBase} from "./base/PerpManagerTestBase.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/utils/SafeCastLib.sol";
 
@@ -51,8 +50,6 @@ contract AdjustNotionalTest is PerpManagerTestBase {
         // Calculate the actual perp delta from position change
         int256 actualPerpDelta = positionAfter.entryPerpDelta - positionBefore.entryPerpDelta;
 
-        console2.log("POSITION DETAILS");
-
         // Position identity unchanged
         assertEq(PoolId.unwrap(positionAfter.perpId), PoolId.unwrap(positionBefore.perpId));
 
@@ -62,11 +59,8 @@ contract AdjustNotionalTest is PerpManagerTestBase {
         // perpDelta direction matches usdDelta direction (buy increases perp, sell decreases)
         // usdDelta < 0 means buy (spend USD to get perp), so perpDelta > 0
         // usdDelta > 0 means sell (sell perp to get USD), so perpDelta < 0
-        if (params.usdDelta < 0) {
-            assertGt(actualPerpDelta, 0);
-        } else {
-            assertLt(actualPerpDelta, 0);
-        }
+        if (params.usdDelta < 0) assertGt(actualPerpDelta, 0);
+        else assertLt(actualPerpDelta, 0);
 
         // marginRatios unchanged
         assertEq(positionAfter.marginRatios.min, positionBefore.marginRatios.min);
@@ -88,8 +82,6 @@ contract AdjustNotionalTest is PerpManagerTestBase {
             positionBefore.makerDetails.entryCumlFundingDivSqrtPWithinX96
         );
 
-        console2.log("OPEN INTEREST");
-
         // Open interest changes depend on both position direction and trade direction
         int256 longOIChange = longOIAfter.toInt256() - longOIBefore.toInt256();
         int256 shortOIChange = shortOIAfter.toInt256() - shortOIBefore.toInt256();
@@ -104,8 +96,6 @@ contract AdjustNotionalTest is PerpManagerTestBase {
             // Sold perp: either longOI decreased or shortOI increased
             assertEq(shortOIChange - longOIChange, -actualPerpDelta);
         }
-
-        console2.log("MARGIN RATIO BOUNDS");
 
         // Note: The contract validates margin ratios on adjustNotional and reverts if invalid.
         // Since the call succeeded, we know the margin ratio is valid per the contract's logic.

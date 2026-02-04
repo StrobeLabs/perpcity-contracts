@@ -18,7 +18,6 @@ import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
-import {console2} from "forge-std/console2.sol";
 
 /// @title PerpLogic
 /// @notice Library for the logic of the perp manager
@@ -305,14 +304,6 @@ library PerpLogic {
         else perpState.shortOI -= pos.entryPerpDelta.abs().toUint128();
 
         bool isBuy = params.usdDelta < 0;
-        console2.log("isBuy: %s", isBuy);
-        console2.log("params.usdDelta: %6e", params.usdDelta);
-        console2.log("params.perpLimit: %6e", params.perpLimit);
-        console2.log("sqrtPriceX96: %6e", sqrtPriceX96.fullMulDiv(1e6, UINT_Q96));
-        console2.log(
-            "sqrtPriceLimitX96: %6e",
-            sqrtPriceLimitX96(perpConfig, perpState, sqrtPriceX96, !isBuy, false).fullMulDiv(1e6, UINT_Q96)
-        );
         Router.SwapConfig memory config = Router.SwapConfig({
             poolKey: perpConfig.key,
             isExactIn: isBuy,
@@ -326,10 +317,6 @@ library PerpLogic {
         (int256 swapPerpDelta, int256 swapUsdDelta) = abi.decode(encodedDeltas, (int256, int256));
 
         if (swapPerpDelta == 0 || swapUsdDelta == 0) revert Mgr.ZeroDelta();
-        console2.log("swapPerpDelta: %6e", swapPerpDelta);
-        console2.log("params.usdDelta: %6e", params.usdDelta);
-        (uint160 sqrtPriceX96_temp,,,) = POOL_MANAGER.getSlot0(pos.perpId);
-        console2.log("sqrtPriceX96_temp: %6e", sqrtPriceX96_temp.fullMulDiv(1e6, UINT_Q96));
         if (params.usdDelta.abs() != swapUsdDelta.abs()) revert Mgr.CouldNotFullyFill();
 
         pos.entryUsdDelta += swapUsdDelta;
@@ -352,7 +339,6 @@ library PerpLogic {
 
         // subtract all fees from margin (accrued fees + trading fees)
         uint256 totalTradingFees = creatorFeeAmt + insuranceFeeAmt + lpFeeAmt + protocolFeeAmt;
-        console2.log("totalTradingFees: %6e", totalTradingFees);
         pos.margin = (int256(pos.margin) - funding - int256(utilizationFeeAmt) - int256(adl) - int256(totalTradingFees))
         .toUint256();
 

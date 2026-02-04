@@ -20,7 +20,6 @@ import {IBeaconRegistry} from "@strobe/beacons/src/interfaces/IBeaconRegistry.so
 import {TwAvg} from "@strobe/beacons/src/libraries/TwAvg.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {console2} from "forge-std/console2.sol";
 
 /// @title PerpManager
 /// @notice Manages state for all perp
@@ -121,19 +120,11 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     /// @param params The parameters for adjusting the notional size
     function adjustNotional(AdjustNotionalParams calldata params) external {
         uint256 posId = params.posId;
-        console2.log("caller: %s", msg.sender);
-        console2.log("owner: %s", ownerOf(posId));
-        console2.log("isApprovedOrOwner(msg.sender): %s", _isApprovedOrOwner(msg.sender, posId));
-        console2.log("isApprovedOrOwner(address(0)): %s", _isApprovedOrOwner(address(0), posId));
-
         if (!_isApprovedOrOwner(msg.sender, posId)) revert InvalidCaller();
         PoolId perpId = positions[posId].perpId;
 
-        // Steps 1-11: do the adjustment (swap, fees, state updates)
         PerpLogic.adjustNotional(cfgs[perpId], states[perpId], positions[posId], params, protocolFee);
-        console2.log("adjustNotional in perplogic done");
 
-        // Step 12: simulate closing to get notional value
         ClosePositionParams memory closeParams = ClosePositionParams(posId, 0, 0, type(uint128).max);
         try PerpLogic.closePosition(
             cfgs[perpId], states[perpId], positions[posId], ownerOf(posId), closeParams, true
@@ -147,11 +138,6 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
             // if (notional == 0) revert ZeroNotional();
             Position storage pos = positions[posId];
             uint256 mr = pos.margin * SCALE_1E6 / notional;
-            console2.log("mr:", mr);
-            console2.log("pos.margin: %6e", pos.margin);
-            console2.log("notional: %6e", notional);
-            console2.log("pos.marginRatios.min:", pos.marginRatios.min);
-            console2.log("pos.marginRatios.max:", pos.marginRatios.max);
             if (mr < pos.marginRatios.min || mr > pos.marginRatios.max) revert InvalidMarginRatio();
         }
     }

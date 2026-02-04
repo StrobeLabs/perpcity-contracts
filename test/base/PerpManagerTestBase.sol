@@ -27,7 +27,6 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Test} from "forge-std/Test.sol";
-import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/utils/SafeCastLib.sol";
 
@@ -275,19 +274,11 @@ abstract contract PerpManagerTestBase is Test {
         (,,, int256 netMargin,, uint256 notional) = perpManager.quoteClosePosition(posId);
         IMarginRatios.MarginRatios memory mrs = IMarginRatios(marginRatios).marginRatios(config(pos.perpId), isMaker);
 
-        console2.log("notional: %6e", notional);
-
         uint256 minMargin = notional.fullMulDivUp(mrs.min, SCALE_1E6);
         minMargin = FixedPointMathLib.max(minMargin, MIN_OPENING_MARGIN);
         uint256 maxMargin = notional.fullMulDiv(mrs.max, SCALE_1E6);
         int256 minMarginDelta = minMargin.toInt256() - netMargin;
         int256 maxMarginDelta = maxMargin.toInt256() - netMargin;
-
-        console2.log("minMargin: %6e", minMargin);
-        console2.log("maxMargin: %6e", maxMargin);
-        console2.log("netMargin: %6e", netMargin);
-        console2.log("minMarginDelta: %6e", minMarginDelta);
-        console2.log("maxMarginDelta: %6e", maxMarginDelta);
 
         vm.assume(maxMarginDelta >= minMarginDelta);
 
@@ -304,10 +295,8 @@ abstract contract PerpManagerTestBase is Test {
     ) internal returns (IPerpManager.AdjustNotionalParams memory params, uint256 totalFees) {
         IPerpManager.Position memory position = pos(posId);
         bool currentlyLong = position.entryPerpDelta > 0;
-        console2.log("currentlyLong: %s", currentlyLong);
 
         (, int256 pnl,, int256 netMargin,, uint256 notional) = perpManager.quoteClosePosition(posId);
-        console2.log("pnl: %6e", pnl);
         uint256 netMarginUint = netMargin.toUint256();
         int256 adjustedNotional = currentlyLong ? -notional.toInt256() : notional.toInt256();
 
@@ -329,20 +318,10 @@ abstract contract PerpManagerTestBase is Test {
             maxUsdDelta = maxNotional - adjustedNotional;
         }
 
-        console2.log("notional: %6e", notional);
-        console2.log("maxNotional: %6e", maxNotional);
-        console2.log("minNotional: %6e", minNotional);
-        console2.log("maxUsdDelta: %6e", maxUsdDelta);
-        console2.log("minUsdDelta: %6e", minUsdDelta);
-
         usdDelta = bound(usdDelta, minUsdDelta, maxUsdDelta);
-        console2.log("usdDelta: %6e", usdDelta);
-        console2.log("netMargin: %6e", netMargin);
 
         int256 maxDelta = maxTakerNotional(position.perpId, makerPos, false).toInt256();
         int256 minDelta = -maxTakerNotional(position.perpId, makerPos, true).toInt256();
-        console2.log("LIQ / PI maxDelta: %6e", maxDelta);
-        console2.log("LIQ / PI minDelta: %6e", minDelta);
 
         vm.assume(usdDelta >= minDelta && usdDelta <= maxDelta);
         vm.assume(usdDelta != 0);
@@ -386,12 +365,6 @@ abstract contract PerpManagerTestBase is Test {
             int256 actualUsdDelta2
         ) = perpManager.quoteTwoSwaps(position.perpId, firstSwap, secondSwap);
 
-        console2.logBytes(err);
-        console2.log("actualPerpDelta1: %6e", actualPerpDelta1);
-        console2.log("actualUsdDelta1: %6e", actualUsdDelta1);
-        console2.log("actualPerpDelta2: %6e", actualPerpDelta2);
-        console2.log("actualUsdDelta2: %6e", actualUsdDelta2);
-
         uint256 usdDeltaAbs = actualUsdDelta1.abs();
         (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = fees.fees(config(position.perpId));
         uint24 protocolFee = perpManager.protocolFee();
@@ -408,10 +381,6 @@ abstract contract PerpManagerTestBase is Test {
         // newNotional is the USD value when closing the new position (from second swap)
         uint256 newNotional = actualUsdDelta2.abs();
         uint256 newMarginRatio = newMargin.fullMulDiv(SCALE_1E6, newNotional);
-
-        console2.log("newMargin: %6e", newMargin);
-        console2.log("newNotional: %6e", newNotional);
-        console2.log("newMarginRatio: %6e", newMarginRatio);
 
         vm.assume(newMarginRatio >= mrs.min && newMarginRatio <= mrs.max);
 
@@ -480,8 +449,6 @@ abstract contract PerpManagerTestBase is Test {
         // Use low-level call to catch all reverts including panics
         bytes memory callData = abi.encodeWithSelector(perpManager.quoteClosePosition.selector, posId);
         (bool ok, bytes memory data) = address(perpManager).call(callData);
-
-        console2.log("tryQuoteClose ok:", ok);
 
         if (!ok || data.length == 0) return (false, 0);
         (,,, netMargin,,) = abi.decode(data, (int256, int256, int256, int256, bool, uint256));

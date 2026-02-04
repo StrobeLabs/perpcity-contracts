@@ -6,7 +6,6 @@ import {IMarginRatios} from "../../src/interfaces/modules/IMarginRatios.sol";
 import {MIN_OPENING_MARGIN, SCALE_1E6} from "../../src/libraries/Constants.sol";
 import {PerpManagerTestBase} from "./base/PerpManagerTestBase.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/utils/SafeCastLib.sol";
 
@@ -40,8 +39,6 @@ contract AdjustMakerMarginTest is PerpManagerTestBase {
         vm.prank(openMakerInputs.holder);
         perpManager.adjustMargin(params);
 
-        console2.log("POSITION DETAILS");
-
         IPerpManager.Position memory positionAfter = pos(posId);
         assertEq(positionAfter.margin, (positionBefore.margin.toInt256() + params.marginDelta).toUint256());
         assertEq(positionAfter.entryPerpDelta, positionBefore.entryPerpDelta);
@@ -65,8 +62,6 @@ contract AdjustMakerMarginTest is PerpManagerTestBase {
             positionAfter.makerDetails.entryCumlFundingDivSqrtPWithinX96,
             positionBefore.makerDetails.entryCumlFundingDivSqrtPWithinX96
         );
-
-        console2.log("BALANCES");
 
         assertEq(
             usdc.balanceOf(address(config(perpId).vault)),
