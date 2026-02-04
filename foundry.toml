@@ -22,4 +22,4 @@ remappings = [
   runs = 512
 
 [profile.ci.fuzz]
-  runs = 2048
+  runs = 4096
