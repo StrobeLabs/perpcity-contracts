@@ -130,7 +130,7 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
             cfgs[perpId], states[perpId], positions[posId], ownerOf(posId), closeParams, true
         ) {}
         catch (bytes memory reason) {
-            (bytes memory unexpectedReason,,,, bool wasLiquidated, uint256 notional) = Quoter.parseClose(reason);
+            (bytes memory unexpectedReason,,,,, uint256 notional) = Quoter.parseClose(reason);
 
             if (unexpectedReason.length > 0) revert("close simulation fails");
 
@@ -155,14 +155,7 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
             cfgs[perpId], states[perpId], positions[posId], ownerOf(posId), closeParams, true
         ) {}
         catch (bytes memory reason) {
-            (
-                bytes memory unexpectedReason,
-                int256 pnl,
-                int256 funding,
-                int256 netMargin,
-                bool wasLiquidated,
-                uint256 notional
-            ) = Quoter.parseClose(reason);
+            (bytes memory unexpectedReason,,, int256 netMargin,, uint256 notional) = Quoter.parseClose(reason);
 
             if (unexpectedReason.length > 0) revert("close fails");
 
@@ -188,9 +181,9 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
 
     /// @notice Increases the cardinality cap for a perp
     /// @param perpId The ID of the perp to increase the cardinality cap for
-    /// @param cardinalityCap The new cardinality cap
-    function increaseCardinalityCap(PoolId perpId, uint16 cardinalityCap) external {
-        TwAvg.increaseCardinalityCap(states[perpId].twAvg, cardinalityCap);
+    /// @param newCardinalityCap The new cardinality cap
+    function increaseCardinalityCap(PoolId perpId, uint16 newCardinalityCap) external {
+        TwAvg.increaseCardinalityCap(states[perpId].twAvg, newCardinalityCap);
     }
 
     /* MODULE FUNCTIONS */
@@ -252,7 +245,7 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     }
 
     /// @notice Returns the token URI of the position
-    function tokenURI(uint256 posId) public pure override returns (string memory) {
+    function tokenURI(uint256) public pure override returns (string memory) {
         return ERC721_URI;
     }
 

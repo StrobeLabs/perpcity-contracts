@@ -354,13 +354,8 @@ abstract contract PerpManagerTestBase is Test {
         });
 
         // Quote both swaps together to get accurate notional at post-adjustment price
-        (
-            bytes memory err,
-            int256 actualPerpDelta1,
-            int256 actualUsdDelta1,
-            int256 actualPerpDelta2,
-            int256 actualUsdDelta2
-        ) = perpManager.quoteTwoSwaps(position.perpId, firstSwap, secondSwap);
+        (,, int256 actualUsdDelta1,, int256 actualUsdDelta2) =
+            perpManager.quoteTwoSwaps(position.perpId, firstSwap, secondSwap);
 
         uint256 usdDeltaAbs = actualUsdDelta1.abs();
         (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = fees.fees(config(position.perpId));

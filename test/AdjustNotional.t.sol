@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {IPerpManager} from "../../src/interfaces/IPerpManager.sol";
 import {IMarginRatios} from "../../src/interfaces/modules/IMarginRatios.sol";
-import {MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, SCALE_1E6} from "../../src/libraries/Constants.sol";
+import {MAX_SQRT_PRICE_X96, SCALE_1E6} from "../../src/libraries/Constants.sol";
 import {PerpManagerTestBase} from "./base/PerpManagerTestBase.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
@@ -137,16 +137,12 @@ contract AdjustNotionalTest is PerpManagerTestBase {
     function testFuzz_AdjustNotional_Reverts_MakerNotAllowed(
         DeployBeaconInputs memory beaconInputs,
         CreatePerpInputs memory perpInputs,
-        OpenMakerInputs memory openMakerInputs,
-        OpenTakerInputs memory openTakerInputs,
-        int256 usdDelta,
-        bool deltaGroup,
-        address caller
+        OpenMakerInputs memory openMakerInputs
     ) public {
         address beacon = deployBeacon(beaconInputs);
         registerBeaconAndModules(beacon);
         PoolId perpId = createPerp(perpInputs, beacon);
-        IPerpManager.Position memory makerPos = openMakerPositionAroundCurrentPrice(openMakerInputs, perpId);
+        openMakerPositionAroundCurrentPrice(openMakerInputs, perpId);
 
         uint256 makerPosId = 1; // First position created
 
@@ -162,10 +158,7 @@ contract AdjustNotionalTest is PerpManagerTestBase {
         DeployBeaconInputs memory beaconInputs,
         CreatePerpInputs memory perpInputs,
         OpenMakerInputs memory openMakerInputs,
-        OpenTakerInputs memory openTakerInputs,
-        int256 usdDelta,
-        bool deltaGroup,
-        address caller
+        OpenTakerInputs memory openTakerInputs
     ) public {
         address beacon = deployBeacon(beaconInputs);
         registerBeaconAndModules(beacon);
@@ -191,10 +184,7 @@ contract AdjustNotionalTest is PerpManagerTestBase {
         DeployBeaconInputs memory beaconInputs,
         CreatePerpInputs memory perpInputs,
         OpenMakerInputs memory openMakerInputs,
-        OpenTakerInputs memory openTakerInputs,
-        int256 usdDelta,
-        bool deltaGroup,
-        address caller
+        OpenTakerInputs memory openTakerInputs
     ) public {
         // Set price to maximum (1000 USD per perp) to make small USD amounts round to 0 perp delta
         // At MAX_SQRT_PRICE: 1 USD buys 0.001 perp, so 1 wei USD buys ~0 perp (rounds to 0)
@@ -228,9 +218,7 @@ contract AdjustNotionalTest is PerpManagerTestBase {
         CreatePerpInputs memory perpInputs,
         OpenMakerInputs memory openMakerInputs,
         OpenTakerInputs memory openTakerInputs,
-        int256 usdDelta,
-        bool deltaGroup,
-        address caller
+        bool deltaGroup
     ) public {
         address beacon = deployBeacon(beaconInputs);
         registerBeaconAndModules(beacon);
@@ -279,10 +267,7 @@ contract AdjustNotionalTest is PerpManagerTestBase {
         DeployBeaconInputs memory beaconInputs,
         CreatePerpInputs memory perpInputs,
         OpenMakerInputs memory openMakerInputs,
-        OpenTakerInputs memory openTakerInputs,
-        int256 usdDelta,
-        bool deltaGroup,
-        address caller
+        OpenTakerInputs memory openTakerInputs
     ) public {
         address beacon = deployBeacon(beaconInputs);
         registerBeaconAndModules(beacon);
@@ -335,10 +320,7 @@ contract AdjustNotionalTest is PerpManagerTestBase {
         DeployBeaconInputs memory beaconInputs,
         CreatePerpInputs memory perpInputs,
         OpenMakerInputs memory openMakerInputs,
-        OpenTakerInputs memory openTakerInputs,
-        int256 usdDelta,
-        bool deltaGroup,
-        address caller
+        OpenTakerInputs memory openTakerInputs
     ) public {
         // Set margin ratio close to max (190% when max is 200%) to make it easier to exceed
         openTakerInputs.marginRatio = 1900000; // 190%
