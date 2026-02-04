@@ -6,6 +6,7 @@ import {IMarginRatios} from "../../src/interfaces/modules/IMarginRatios.sol";
 import {MIN_OPENING_MARGIN, SCALE_1E6} from "../../src/libraries/Constants.sol";
 import {PerpManagerTestBase} from "./base/PerpManagerTestBase.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {ERC721} from "solady/tokens/ERC721.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/utils/SafeCastLib.sol";
 
@@ -70,6 +71,59 @@ contract AdjustMakerMarginTest is PerpManagerTestBase {
         assertEq(
             usdc.balanceOf(openMakerParams.holder), (holderBalanceBefore.toInt256() - params.marginDelta).toUint256()
         );
+    }
+
+    function testFuzz_AdjustMakerMargin_Reverts_TokenDoesNotExist(
+        DeployBeaconInputs memory beaconInputs,
+        CreatePerpInputs memory perpInputs,
+        OpenMakerInputs memory openMakerInputs,
+        int256 marginDelta,
+        uint256 invalidPosId
+    ) public {
+        address beacon = deployBeacon(beaconInputs);
+        registerBeaconAndModules(beacon);
+        PoolId perpId = createPerp(perpInputs, beacon);
+
+        IPerpManager.OpenMakerPositionParams memory openMakerParams = genOpenMakerParams(perpId, openMakerInputs);
+        mintAndApprove(openMakerInputs.caller, openMakerParams.margin);
+
+        vm.prank(openMakerInputs.caller);
+        uint256 posId = perpManager.openMakerPos(perpId, openMakerParams);
+
+        IPerpManager.AdjustMarginParams memory params = genAdjustMarginParams(posId, marginDelta);
+        params.posId = invalidPosId;
+        vm.assume(invalidPosId > posId);
+
+        vm.prank(openMakerInputs.holder);
+        vm.expectRevert(ERC721.TokenDoesNotExist.selector);
+        perpManager.adjustMargin(params);
+    }
+
+    function testFuzz_AdjustMakerMargin_Reverts_InvalidCaller(
+        DeployBeaconInputs memory beaconInputs,
+        CreatePerpInputs memory perpInputs,
+        OpenMakerInputs memory openMakerInputs,
+        int256 marginDelta,
+        address caller
+    ) public {
+        vm.assume(caller != openMakerInputs.holder);
+        vm.assume(caller != address(0));
+
+        address beacon = deployBeacon(beaconInputs);
+        registerBeaconAndModules(beacon);
+        PoolId perpId = createPerp(perpInputs, beacon);
+
+        IPerpManager.OpenMakerPositionParams memory openMakerParams = genOpenMakerParams(perpId, openMakerInputs);
+        mintAndApprove(openMakerInputs.caller, openMakerParams.margin);
+
+        vm.prank(openMakerInputs.caller);
+        uint256 posId = perpManager.openMakerPos(perpId, openMakerParams);
+
+        IPerpManager.AdjustMarginParams memory params = genAdjustMarginParams(posId, marginDelta);
+
+        vm.prank(caller);
+        vm.expectRevert(IPerpManager.InvalidCaller.selector);
+        perpManager.adjustMargin(params);
     }
 
     function testFuzz_AdjustMakerMargin_Reverts_InvalidMarginDelta(
