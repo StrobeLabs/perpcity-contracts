@@ -13,7 +13,6 @@ import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 
 /// @title IPerpManager
 /// @notice Interface for the PerpManager contract
-/// TODO: add comments
 interface IPerpManager {
     /* STRUCTS */
 

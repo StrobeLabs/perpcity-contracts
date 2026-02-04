@@ -178,7 +178,6 @@ abstract contract PerpManagerTestBase is Test {
         IMarginRatios.MarginRatios memory mrs = IMarginRatios(marginRatios).marginRatios(config(perpId), true);
         inputs.marginRatio = bound(inputs.marginRatio, mrs.min, mrs.max).toUint24();
 
-        // TODO: bound to higher margin amounts if possible. might need some calculation to determine max
         inputs.margin = bound(inputs.margin, MIN_OPENING_MARGIN, type(uint64).max).toUint128();
 
         uint256 targetLiquidityValue = inputs.margin.fullMulDiv(SCALE_1E6, inputs.marginRatio);
@@ -191,7 +190,6 @@ abstract contract PerpManagerTestBase is Test {
             inputs.margin = liquidityVal.fullMulDivUp(inputs.marginRatio, SCALE_1E6).toUint128();
         }
 
-        // TODO: fuzz maxAmt0In and maxAmt1In
         return IPerpManager.OpenMakerPositionParams({
             holder: inputs.holder,
             margin: inputs.margin,
@@ -254,7 +252,6 @@ abstract contract PerpManagerTestBase is Test {
 
         totalFees = creatorFeeAmt + insuranceFeeAmt + lpFeeAmt + protocolFeeAmt;
 
-        // TODO: fuzz unspecifiedAmountLimit
         params = IPerpManager.OpenTakerPositionParams({
             holder: inputs.holder,
             isLong: inputs.isLong,

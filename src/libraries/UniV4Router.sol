@@ -306,8 +306,6 @@ library UniV4Router {
         if (delta < 0 && uint256(-delta) > max) revert MaximumAmountExceeded();
     }
 
-    /// TODO: clean below
-
     function isTickInitialized(PoolId poolId, int24 tick) internal view returns (bool) {
         (uint128 tickLowerLiquidityGrossBefore,,,) = POOL_MANAGER.getTickInfo(poolId, tick);
         return tickLowerLiquidityGrossBefore > 0;

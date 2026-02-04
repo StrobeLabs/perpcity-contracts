@@ -164,7 +164,6 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
                 uint256 notional
             ) = Quoter.parseClose(reason);
 
-            // TODO: replace with actual error
             if (unexpectedReason.length > 0) revert("close fails");
 
             PerpLogic.adjustMargin(
@@ -339,7 +338,6 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
         }
     }
 
-    // TODO: if closing maker, we only quote for maker close but want to quote for resulting taker close as well
     /// @notice Quotes the closing of a position without changing state
     /// @param posId The ID of the position to close
     /// @return unexpectedReason The revert reason if unexpected (empty if successful)

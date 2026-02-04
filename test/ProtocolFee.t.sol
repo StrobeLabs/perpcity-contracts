@@ -51,6 +51,4 @@ contract ProtocolFeeTest is PerpManagerTestBase {
         vm.prank(owner);
         perpManager.setProtocolFee(nextProtocolFee);
     }
-
-    // TODO: test collectProtocolFee scenarios
 }

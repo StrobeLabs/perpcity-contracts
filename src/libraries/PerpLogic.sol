@@ -471,8 +471,6 @@ library PerpLogic {
                 isExactIn: isLong, // currency0 (perps) is always the specified one here
                 zeroForOne: isLong, // 0 (perps) in for 1 (usd) out (longs) / 1 (perps) in for 0 (usd) out (shorts)
                 amountSpecified: pos.entryPerpDelta.abs(),
-                // TODO: test for the risk where price limit stops liquidations from fully going through
-                // position will be partially closed if sqrtPriceLimit is hit during the swap
                 sqrtPriceLimitX96: sqrtPriceLimitX96(perpConfig, perpState, sqrtPriceX96, isLong, revertChanges),
                 unspecifiedAmountLimit: isLong ? params.minAmt1Out : params.maxAmt1In
             });
@@ -594,8 +592,6 @@ library PerpLogic {
             pos.makerDetails.tickUpper
         );
 
-        // TODO: test cases where there is a liquidation (insolvent & solvent) and a partial close such that there's no
-        // margin left to open this new position with
         // if there is left over perp directional exposure (a maker closed at a different price than they opened at or a
         // partial close occured due to sqrtPriceLimit being hit), we create a new taker position to cover it
         if (netPerpDelta != 0) {
@@ -622,7 +618,6 @@ library PerpLogic {
             if (!revertChanges) USDC.safeTransferFrom(perpConfig.vault, holder, uint256(netMargin));
         }
 
-        // TODO: if maker, also quote resulting taker close
         // if quote, revert with closed pos details
         if (revertChanges) {
             revert Quoter.CloseQuote(netUsdDelta, funding, unadjustedNetMargin, isLiquidation, notional);
