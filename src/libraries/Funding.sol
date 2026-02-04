@@ -152,7 +152,6 @@ library Funding {
         int24 tickSpacing,
         bool zeroForOne
     ) internal {
-        // TODO: tests for errors here
         // nextInitializedTickWithinOneWord returns ticks less than OR EQUAL to tick passed in, so we decrement to
         // move past starting tick if going downward to avoid duplicate crossing
         int24 tick = zeroForOne ? startingTick - 1 : startingTick;
@@ -224,7 +223,6 @@ library Funding {
             cumlFundingDivSqrtPBelowUpperX96 = state.cumlFundingDivSqrtPX96 - tickUpper.cumlFundingDivSqrtPOppX96;
         }
 
-        // TODO: test for >= & <= errors at range edges
         // we can take cumulative funding below the upper tick and subtract the cumulative funding below the lower tick
         // to get the cumulative funding only within the range
         cumlFundingWithinX96 = cumlFundingBelowUpperX96 - cumlFundingBelowX96;

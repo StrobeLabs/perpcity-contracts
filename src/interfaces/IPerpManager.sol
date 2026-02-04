@@ -13,7 +13,6 @@ import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 
 /// @title IPerpManager
 /// @notice Interface for the PerpManager contract
-/// TODO: add comments
 interface IPerpManager {
     /* STRUCTS */
 
@@ -89,8 +88,8 @@ interface IPerpManager {
 
     struct AdjustNotionalParams {
         uint256 posId;
-        int256 perpDelta;
-        uint128 usdLimit;
+        int256 usdDelta;
+        uint128 perpLimit;
     }
 
     struct AdjustMarginParams {
@@ -149,6 +148,7 @@ interface IPerpManager {
     error ZeroNotional();
     error TicksOutOfBounds();
     error InvalidMargin();
+    error InvalidMarginDelta();
     error InvalidCaller();
     error PositionLocked();
     error ZeroDelta();

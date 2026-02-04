@@ -34,6 +34,4 @@ contract IncreaseCardinalityCapTest is PerpManagerTestBase {
         uint16 capAfterSecondIncrease = nextCap2 > capAfterFirstIncrease ? nextCap2 : capAfterFirstIncrease;
         assertEq(perpManager.cardinalityCap(perpId), capAfterSecondIncrease);
     }
-
-    // TODO: test twAvg differences between two scenarios with different cardinality caps
 }

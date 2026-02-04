@@ -3,6 +3,7 @@ pragma solidity 0.8.30;
 
 import {AccountingToken} from "../AccountingToken.sol";
 import {POOL_MANAGER} from "./Constants.sol";
+import {Quoter} from "./Quoter.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {BitMath} from "@uniswap/v4-core/src/libraries/BitMath.sol";
@@ -74,6 +75,14 @@ library UniV4Router {
         uint256 amount;
     }
 
+    /// @notice Configuration parameters for quoting two sequential swaps
+    /// @param first The configuration for the first swap
+    /// @param second The configuration for the second swap
+    struct TwoSwapsConfig {
+        SwapConfig first;
+        SwapConfig second;
+    }
+
     /* CONSTANTS */
 
     /// @notice The action number that corresponds to creating a pool
@@ -84,6 +93,10 @@ library UniV4Router {
     uint8 constant SWAP = 0x02;
     /// @notice The action number that corresponds to distributing currency1 to LPs in a pool
     uint8 constant DONATE = 0x03;
+    /// @notice The action number that corresponds to quoting a swap without changing state
+    uint8 constant QUOTE_SWAP = 0x04;
+    /// @notice The action number that corresponds to quoting two sequential swaps without changing state
+    uint8 constant QUOTE_TWO_SWAPS = 0x05;
 
     /* ERRORS */
 
@@ -227,6 +240,39 @@ library UniV4Router {
         clearBalance(params.poolKey.currency1, donationDelta.amount1());
     }
 
+    /// @notice Quotes a swap in a Uniswap pool without changing state
+    /// @dev Always reverts with SwapQuote containing the deltas
+    /// @param params The parameters for the swap to quote
+    function quoteSwap(SwapConfig memory params) internal {
+        int256 amountSpecified = params.isExactIn ? -int256(params.amountSpecified) : int256(params.amountSpecified);
+        SwapParams memory swapParams = SwapParams(params.zeroForOne, amountSpecified, params.sqrtPriceLimitX96);
+
+        BalanceDelta swapDelta = POOL_MANAGER.swap(params.poolKey, swapParams, "");
+
+        // Revert with deltas instead of settling balances
+        revert Quoter.SwapQuote(swapDelta.amount0(), swapDelta.amount1());
+    }
+
+    /// @notice Quotes two sequential swaps in a Uniswap pool without changing state
+    /// @dev The second swap executes at the price after the first swap. Always reverts with TwoSwapsQuote
+    /// @param params The configuration for both swaps
+    function quoteTwoSwaps(TwoSwapsConfig memory params) internal {
+        // First swap - this moves the price
+        int256 amount1 =
+            params.first.isExactIn ? -int256(params.first.amountSpecified) : int256(params.first.amountSpecified);
+        SwapParams memory swapParams1 = SwapParams(params.first.zeroForOne, amount1, params.first.sqrtPriceLimitX96);
+        BalanceDelta delta1 = POOL_MANAGER.swap(params.first.poolKey, swapParams1, "");
+
+        // Second swap - executes at the new price
+        int256 amount2 =
+            params.second.isExactIn ? -int256(params.second.amountSpecified) : int256(params.second.amountSpecified);
+        SwapParams memory swapParams2 = SwapParams(params.second.zeroForOne, amount2, params.second.sqrtPriceLimitX96);
+        BalanceDelta delta2 = POOL_MANAGER.swap(params.second.poolKey, swapParams2, "");
+
+        // Revert with both deltas
+        revert Quoter.TwoSwapsQuote(delta1.amount0(), delta1.amount1(), delta2.amount0(), delta2.amount1());
+    }
+
     /// @notice Clears the credit or debt of a currency in the pool manager
     /// @param currency The currency to clear the balance of
     /// @param delta The delta of the currency to clear
@@ -259,8 +305,6 @@ library UniV4Router {
     function revertIfExcessiveAmount(int256 delta, uint256 max) internal pure {
         if (delta < 0 && uint256(-delta) > max) revert MaximumAmountExceeded();
     }
-
-    /// TODO: clean below
 
     function isTickInitialized(PoolId poolId, int24 tick) internal view returns (bool) {
         (uint128 tickLowerLiquidityGrossBefore,,,) = POOL_MANAGER.getTickInfo(poolId, tick);

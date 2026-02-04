@@ -7,9 +7,10 @@ import {IFees} from "./interfaces/modules/IFees.sol";
 import {ILockupPeriod} from "./interfaces/modules/ILockupPeriod.sol";
 import {IMarginRatios} from "./interfaces/modules/IMarginRatios.sol";
 import {ISqrtPriceImpactLimit} from "./interfaces/modules/ISqrtPriceImpactLimit.sol";
-import {POOL_MANAGER, USDC} from "./libraries/Constants.sol";
+import {MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, POOL_MANAGER, SCALE_1E6, USDC} from "./libraries/Constants.sol";
 import {PerpLogic} from "./libraries/PerpLogic.sol";
 import {Quoter} from "./libraries/Quoter.sol";
+import {UniV4Router as Router} from "./libraries/UniV4Router.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {ERC721} from "@solady/src/tokens/ERC721.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
@@ -118,17 +119,50 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     /// @notice Adjusts the notional size of an open taker position
     /// @param params The parameters for adjusting the notional size
     function adjustNotional(AdjustNotionalParams calldata params) external {
-        if (!_isApprovedOrOwner(msg.sender, params.posId)) revert InvalidCaller();
-        PoolId perpId = positions[params.posId].perpId;
-        PerpLogic.adjustNotional(cfgs[perpId], states[perpId], positions[params.posId], params);
+        uint256 posId = params.posId;
+        if (!_isApprovedOrOwner(msg.sender, posId)) revert InvalidCaller();
+        PoolId perpId = positions[posId].perpId;
+
+        PerpLogic.adjustNotional(cfgs[perpId], states[perpId], positions[posId], params, protocolFee);
+
+        ClosePositionParams memory closeParams = ClosePositionParams(posId, 0, 0, type(uint128).max);
+        try PerpLogic.closePosition(
+            cfgs[perpId], states[perpId], positions[posId], ownerOf(posId), closeParams, true
+        ) {}
+        catch (bytes memory reason) {
+            (bytes memory unexpectedReason,,,,, uint256 notional) = Quoter.parseClose(reason);
+
+            if (unexpectedReason.length > 0) revert("close simulation fails");
+
+            // Step 13: calculate and check margin ratio
+            if (notional == 0) revert ZeroNotional();
+            Position storage pos = positions[posId];
+            uint256 mr = pos.margin * SCALE_1E6 / notional;
+            if (mr < pos.marginRatios.min || mr > pos.marginRatios.max) revert InvalidMarginRatio();
+        }
     }
 
     /// @notice Adds or subtracts margin from an open position
     /// @param params The parameters for adjusting the margin
     function adjustMargin(AdjustMarginParams calldata params) external {
-        if (!_isApprovedOrOwner(msg.sender, params.posId)) revert InvalidCaller();
-        PoolId perpId = positions[params.posId].perpId;
-        PerpLogic.adjustMargin(cfgs[perpId], states[perpId], positions[params.posId], ownerOf(params.posId), params);
+        uint256 posId = params.posId;
+        if (!_isApprovedOrOwner(msg.sender, posId)) revert InvalidCaller();
+        PoolId perpId = positions[posId].perpId;
+
+        // params are minimized / maximized where possible to ensure no reverts
+        ClosePositionParams memory closeParams = ClosePositionParams(posId, 0, 0, type(uint128).max);
+        try PerpLogic.closePosition(
+            cfgs[perpId], states[perpId], positions[posId], ownerOf(posId), closeParams, true
+        ) {}
+        catch (bytes memory reason) {
+            (bytes memory unexpectedReason,,, int256 netMargin,, uint256 notional) = Quoter.parseClose(reason);
+
+            if (unexpectedReason.length > 0) revert("close fails");
+
+            PerpLogic.adjustMargin(
+                cfgs[perpId], states[perpId], positions[posId], ownerOf(posId), params, netMargin, notional
+            );
+        }
     }
 
     /// @notice Closes an open position
@@ -147,9 +181,9 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
 
     /// @notice Increases the cardinality cap for a perp
     /// @param perpId The ID of the perp to increase the cardinality cap for
-    /// @param cardinalityCap The new cardinality cap
-    function increaseCardinalityCap(PoolId perpId, uint16 cardinalityCap) external {
-        TwAvg.increaseCardinalityCap(states[perpId].twAvg, cardinalityCap);
+    /// @param newCardinalityCap The new cardinality cap
+    function increaseCardinalityCap(PoolId perpId, uint16 newCardinalityCap) external {
+        TwAvg.increaseCardinalityCap(states[perpId].twAvg, newCardinalityCap);
     }
 
     /* MODULE FUNCTIONS */
@@ -211,7 +245,7 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     }
 
     /// @notice Returns the token URI of the position
-    function tokenURI(uint256 posId) public pure override returns (string memory) {
+    function tokenURI(uint256) public pure override returns (string memory) {
         return ERC721_URI;
     }
 
@@ -297,7 +331,6 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
         }
     }
 
-    // TODO: if closing maker, we only quote for maker close but want to quote for resulting taker close as well
     /// @notice Quotes the closing of a position without changing state
     /// @param posId The ID of the position to close
     /// @return unexpectedReason The revert reason if unexpected (empty if successful)
@@ -305,16 +338,97 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     /// @return funding The funding payment of the position at close
     /// @return netMargin The margin of the position after pnl, funding, and fees
     /// @return wasLiquidated Whether the position was liquidated by the close call
+    /// @return notional The notional value of the position at close
     function quoteClosePosition(uint256 posId)
         external
-        returns (bytes memory unexpectedReason, int256 pnl, int256 funding, uint256 netMargin, bool wasLiquidated)
+        returns (
+            bytes memory unexpectedReason,
+            int256 pnl,
+            int256 funding,
+            int256 netMargin,
+            bool wasLiquidated,
+            uint256 notional
+        )
     {
         // params are minimized / maximized where possible to ensure no reverts
         ClosePositionParams memory params = ClosePositionParams(posId, 0, 0, type(uint128).max);
         PoolId perpId = positions[posId].perpId;
         try PerpLogic.closePosition(cfgs[perpId], states[perpId], positions[posId], ownerOf(posId), params, true) {}
         catch (bytes memory reason) {
-            (unexpectedReason, pnl, funding, netMargin, wasLiquidated) = Quoter.parseClose(reason);
+            (unexpectedReason, pnl, funding, netMargin, wasLiquidated, notional) = Quoter.parseClose(reason);
+        }
+    }
+
+    /// @notice Quotes a swap in a perp's Uniswap pool without changing state
+    /// @param perpId The ID of the perp to quote the swap in
+    /// @param zeroForOne Whether to swap currency0 (perp) for currency1 (usd) or vice versa
+    /// @param isExactIn Whether the amount specified is the exact input amount
+    /// @param amount The amount to swap (input if isExactIn, output otherwise)
+    /// @param sqrtPriceLimitX96 The price limit for the swap (0 for no limit)
+    /// @return unexpectedReason The revert reason if unexpected (empty if successful)
+    /// @return perpDelta The movement of perp contracts
+    /// @return usdDelta The movement of usd
+    function quoteSwap(PoolId perpId, bool zeroForOne, bool isExactIn, uint256 amount, uint160 sqrtPriceLimitX96)
+        external
+        returns (bytes memory unexpectedReason, int256 perpDelta, int256 usdDelta)
+    {
+        // Default to max/min price limits if not specified
+        if (sqrtPriceLimitX96 == 0) sqrtPriceLimitX96 = zeroForOne ? MIN_SQRT_PRICE_X96 : MAX_SQRT_PRICE_X96;
+
+        Router.SwapConfig memory config = Router.SwapConfig({
+            poolKey: cfgs[perpId].key,
+            isExactIn: isExactIn,
+            zeroForOne: zeroForOne,
+            amountSpecified: amount,
+            sqrtPriceLimitX96: sqrtPriceLimitX96,
+            unspecifiedAmountLimit: 0
+        });
+
+        bytes memory unlockData = abi.encode(Router.QUOTE_SWAP, abi.encode(config));
+        try POOL_MANAGER.unlock(unlockData) {}
+        catch (bytes memory reason) {
+            (unexpectedReason, perpDelta, usdDelta) = Quoter.parseSwap(reason);
+        }
+    }
+
+    /// @notice Quotes two sequential swaps without changing state
+    /// @dev The second swap executes at the price after the first swap
+    /// @param perpId The ID of the perp to quote the swaps in
+    /// @param first The parameters for the first swap (zeroForOne, isExactIn, amount, sqrtPriceLimitX96)
+    /// @param second The parameters for the second swap (zeroForOne, isExactIn, amount, sqrtPriceLimitX96)
+    /// @return unexpectedReason The revert reason if unexpected (empty if successful)
+    /// @return perpDelta1 The movement of perp contracts in the first swap
+    /// @return usdDelta1 The movement of usd in the first swap
+    /// @return perpDelta2 The movement of perp contracts in the second swap
+    /// @return usdDelta2 The movement of usd in the second swap
+    function quoteTwoSwaps(PoolId perpId, Router.SwapConfig memory first, Router.SwapConfig memory second)
+        external
+        returns (
+            bytes memory unexpectedReason,
+            int256 perpDelta1,
+            int256 usdDelta1,
+            int256 perpDelta2,
+            int256 usdDelta2
+        )
+    {
+        // Set pool keys
+        first.poolKey = cfgs[perpId].key;
+        second.poolKey = cfgs[perpId].key;
+
+        // Default to max/min price limits if not specified
+        if (first.sqrtPriceLimitX96 == 0) {
+            first.sqrtPriceLimitX96 = first.zeroForOne ? MIN_SQRT_PRICE_X96 : MAX_SQRT_PRICE_X96;
+        }
+        if (second.sqrtPriceLimitX96 == 0) {
+            second.sqrtPriceLimitX96 = second.zeroForOne ? MIN_SQRT_PRICE_X96 : MAX_SQRT_PRICE_X96;
+        }
+
+        Router.TwoSwapsConfig memory config = Router.TwoSwapsConfig({first: first, second: second});
+
+        bytes memory unlockData = abi.encode(Router.QUOTE_TWO_SWAPS, abi.encode(config));
+        try POOL_MANAGER.unlock(unlockData) {}
+        catch (bytes memory reason) {
+            (unexpectedReason, perpDelta1, usdDelta1, perpDelta2, usdDelta2) = Quoter.parseTwoSwaps(reason);
         }
     }
 }

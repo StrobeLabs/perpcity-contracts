@@ -217,7 +217,6 @@ library PerpLogic {
             if (pos.entryPerpDelta == 0 || pos.entryUsdDelta == 0) revert Mgr.ZeroDelta();
 
             // revert if trade caused too much price impact or required more liquidity than available
-            (uint160 endingPriceX96,,,) = POOL_MANAGER.getSlot0(perpId);
             if (notional != pos.entryUsdDelta.abs()) revert Mgr.CouldNotFullyFill();
 
             // insurance funds already in vault; just increment allowance for covering bad debt
@@ -282,52 +281,43 @@ library PerpLogic {
     /// @param perpState The state of the perp to adjust the notional size of a position in
     /// @param pos The position to adjust the notional size of
     /// @param params The parameters for adjusting the notional size
+    /// @param protocolFee The protocol fee percentage
     function adjustNotional(
         Mgr.PerpConfig calldata perpConfig,
         Mgr.PerpState storage perpState,
         Mgr.Position storage pos,
-        Mgr.AdjustNotionalParams calldata params
+        Mgr.AdjustNotionalParams calldata params,
+        uint24 protocolFee
     ) external {
         if (pos.makerDetails.liquidity != 0) revert Mgr.MakerNotAllowed();
-        if (params.perpDelta == 0) revert Mgr.ZeroDelta();
+        if (params.usdDelta == 0) revert Mgr.ZeroDelta();
 
         (uint160 sqrtPriceX96, int24 startTick,,) = POOL_MANAGER.getSlot0(pos.perpId);
-
-        // update cumulative funding trackers based on funding per second at last update and seconds passed since then
         perpState.funding.updateCumlFunding(sqrtPriceX96);
-        // update cumulative utilizations based on util fee per second at last update and seconds passed since then
         perpState.utilization.updateCumlUtilization(perpConfig.key, perpState.longOI + perpState.shortOI);
 
-        // if given perpDelta is positive, user is buying perps. If negative, user is selling perps.
-        bool buyingPerps = params.perpDelta > 0;
+        int256 funding = perpState.funding.payment(pos, startTick);
+        uint256 utilizationFeeAmt = perpState.utilization.calcUtilFeeAmt(pos);
+        uint256 adl = (perpState.cumlBadDebtX96 - pos.entryCumlBadDebtX96).mulDiv(pos.entryPerpDelta.abs(), UINT_Q96);
 
         if (pos.entryPerpDelta > 0) perpState.longOI -= pos.entryPerpDelta.abs().toUint128();
         else perpState.shortOI -= pos.entryPerpDelta.abs().toUint128();
 
-        // prepare config for swapping the exact amount of perps desired in or out of the pool
+        bool isBuy = params.usdDelta < 0;
         Router.SwapConfig memory config = Router.SwapConfig({
             poolKey: perpConfig.key,
-            isExactIn: !buyingPerps,
-            zeroForOne: !buyingPerps,
-            amountSpecified: params.perpDelta.abs(),
-            // TODO: test for the risk where price limit stops swap midway
-            // order will be partially filled if sqrtPriceLimit is hit during the swap
-            sqrtPriceLimitX96: sqrtPriceLimitX96(perpConfig, perpState, sqrtPriceX96, !buyingPerps, false),
-            unspecifiedAmountLimit: params.usdLimit
+            isExactIn: isBuy,
+            zeroForOne: !isBuy,
+            amountSpecified: params.usdDelta.abs(),
+            sqrtPriceLimitX96: sqrtPriceLimitX96(perpConfig, perpState, sqrtPriceX96, !isBuy, false),
+            unspecifiedAmountLimit: params.perpLimit
         });
 
-        // execute using encoded config & fill in encodedDeltas with token movements
         bytes memory encodedDeltas = Router.executeAction(Router.SWAP, abi.encode(config));
         (int256 swapPerpDelta, int256 swapUsdDelta) = abi.decode(encodedDeltas, (int256, int256));
 
-        // the amount paid due to funding accrued since entry; if > 0, holder pays amt; if < 0, amt paid to holder
-        int256 funding = perpState.funding.payment(pos, startTick);
-        // calculate utilization fee based on position
-        uint256 utilizationFeeAmt = perpState.utilization.calcUtilFeeAmt(pos);
-
-        // (perp.cumlBadDebtX96 - pos.entryCumlBadDebtX96) = amount of bad debt per position size created since entry
-        // adl payment = (bad debt per position size * position size); lowest possible payment is 0
-        uint256 adl = (perpState.cumlBadDebtX96 - pos.entryCumlBadDebtX96).mulDiv(pos.entryPerpDelta.abs(), UINT_Q96);
+        if (swapPerpDelta == 0 || swapUsdDelta == 0) revert Mgr.ZeroDelta();
+        if (params.usdDelta.abs() != swapUsdDelta.abs()) revert Mgr.CouldNotFullyFill();
 
         pos.entryUsdDelta += swapUsdDelta;
         pos.entryPerpDelta += swapPerpDelta;
@@ -335,34 +325,43 @@ library PerpLogic {
         if (pos.entryPerpDelta > 0) perpState.longOI += pos.entryPerpDelta.abs().toUint128();
         else perpState.shortOI += pos.entryPerpDelta.abs().toUint128();
 
-        // cross the same ticks the corresponding Uniswap pool did during the swap
         int24 endTick;
         (sqrtPriceX96, endTick,,) = POOL_MANAGER.getSlot0(pos.perpId);
-        perpState.funding
-            .crossTicks(POOL_MANAGER, pos.perpId, startTick, endTick, perpConfig.key.tickSpacing, !buyingPerps);
+        perpState.funding.crossTicks(POOL_MANAGER, pos.perpId, startTick, endTick, perpConfig.key.tickSpacing, !isBuy);
 
-        // donate accumulated utilization fees to LPs after price moves into an LP range
+        // calculate trading fees on the swap notional (same as openPos)
+        uint256 swapNotional = swapUsdDelta.abs();
+        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = perpConfig.fees.fees(perpConfig);
+        uint256 creatorFeeAmt = swapNotional.mulDiv(creatorFee, SCALE_1E6);
+        uint256 insuranceFeeAmt = swapNotional.mulDiv(insuranceFee, SCALE_1E6);
+        uint256 lpFeeAmt = swapNotional.mulDiv(lpFee, SCALE_1E6);
+        uint256 protocolFeeAmt = swapNotional.mulDiv(protocolFee, SCALE_1E6);
+
+        // subtract all fees from margin (accrued fees + trading fees)
+        uint256 totalTradingFees = creatorFeeAmt + insuranceFeeAmt + lpFeeAmt + protocolFeeAmt;
+        pos.margin = (int256(pos.margin) - funding - int256(utilizationFeeAmt) - int256(adl) - int256(totalTradingFees))
+        .toUint256();
+
+        // distribute trading fees (same pattern as openPos)
+        Router.executeAction(Router.DONATE, abi.encode(Router.DonateConfig(perpConfig.key, lpFeeAmt)));
         perpState.utilization.donateUtilizationFees(perpConfig.key, SCALE_1E6);
+        perpState.insurance += insuranceFeeAmt.toUint128();
+        USDC.safeTransferFrom(perpConfig.vault, perpConfig.creator, creatorFeeAmt);
+        USDC.safeTransferFrom(perpConfig.vault, address(this), protocolFeeAmt);
 
-        uint256 priceX96 = sqrtPriceX96.fullMulDiv(sqrtPriceX96, UINT_Q96);
-        uint256 notional = pos.entryPerpDelta.abs().fullMulDiv(priceX96, UINT_Q96);
-
-        // settle outstanding usd balance from pool actions, funding accrued since entry and adl payment for bad debt
-        pos.margin = (int256(pos.margin) - funding - int256(utilizationFeeAmt) - int256(adl)).toUint256();
-
-        if (notional == 0) revert Mgr.ZeroNotional();
-        uint256 mr = pos.margin.fullMulDiv(SCALE_1E6, notional);
-        if (mr < pos.marginRatios.min || mr > pos.marginRatios.max) revert Mgr.InvalidMarginRatio();
-
-        // time passed and mark may have changed, so write a twAvg observation and update funding rate
-        perpState.twAvg.write(uint32(block.timestamp), sqrtPriceX96);
-        perpState.updateFundingPerSecond(perpConfig.beacon, sqrtPriceX96);
-        // update util fee per second to capture new utilization ratio
-        perpState.utilization.updateUtilFeePerSec(perpConfig.fees.utilizationFee(perpConfig.key));
-
+        // 10. store new entry position details
         pos.entryCumlFundingX96 = perpState.funding.cumlFundingX96;
         pos.entryCumlBadDebtX96 = perpState.cumlBadDebtX96;
         pos.entryCumlUtilizationX96 = perpState.utilization.cumlUtilizationX96;
+
+        // 11. update perp state (funding rate, utilization rate, etc.)
+        (sqrtPriceX96,,,) = POOL_MANAGER.getSlot0(perpConfig.key.toId());
+        perpState.twAvg.write(uint32(block.timestamp), sqrtPriceX96);
+        perpState.updateFundingPerSecond(perpConfig.beacon, sqrtPriceX96);
+        perpState.utilization.updateUtilFeePerSec(perpConfig.fees.utilizationFee(perpConfig.key));
+
+        // 12. simulate closing to get notional value - done in PerpManager
+        // 13. calculate and check margin ratio - done in PerpManager
 
         emit Mgr.NotionalAdjusted(
             pos.perpId, sqrtPriceX96, perpState.longOI, perpState.shortOI, params.posId, pos.entryPerpDelta
@@ -378,25 +377,14 @@ library PerpLogic {
         Mgr.PerpState storage perpState,
         Mgr.Position storage pos,
         address holder,
-        Mgr.AdjustMarginParams calldata params
+        Mgr.AdjustMarginParams calldata params,
+        int256 netMargin,
+        uint256 notional
     ) external {
-        if (params.marginDelta == 0) revert Mgr.InvalidMargin();
-        pos.margin = (pos.margin.toInt256() + params.marginDelta).toUint256();
-        if (pos.margin < MIN_OPENING_MARGIN) revert Mgr.InvalidMargin();
+        if (params.marginDelta == 0) revert Mgr.InvalidMarginDelta();
 
         // if taker, notional value = (perp amount * price)
         (uint160 sqrtPriceX96,,,) = POOL_MANAGER.getSlot0(perpConfig.key.toId());
-        uint256 priceX96 = sqrtPriceX96.fullMulDiv(sqrtPriceX96, UINT_Q96);
-        uint256 notional = pos.entryPerpDelta.abs().fullMulDiv(priceX96, UINT_Q96);
-        // if maker, we need to add value of usd held
-        bool isMaker = pos.makerDetails.liquidity > 0;
-        if (isMaker) notional += pos.entryUsdDelta.abs();
-
-        // TODO: use funding and other fees to calculate net margin for margin ratio calculation
-
-        // margin ratio = margin / notional value
-        uint256 mr = pos.margin.fullMulDiv(SCALE_1E6, notional + 1);
-        if (mr < pos.marginRatios.min || mr > pos.marginRatios.max) revert Mgr.InvalidMarginRatio();
 
         // mark unchanged, but time passed — update cumuls, write a twAvg obs, & refresh funding rate w/ latest twAvgs
         perpState.funding.updateCumlFunding(sqrtPriceX96);
@@ -407,6 +395,14 @@ library PerpLogic {
 
         perpState.updateFundingPerSecond(perpConfig.beacon, sqrtPriceX96);
         perpState.utilization.updateUtilFeePerSec(perpConfig.fees.utilizationFee(perpConfig.key));
+
+        // margin ratio = margin / notional value
+        uint256 adjustedNetMargin = uint256(FixedPointMathLib.max(netMargin + params.marginDelta, 0));
+        uint256 mr = adjustedNetMargin.fullMulDiv(SCALE_1E6, notional);
+        if (mr < pos.marginRatios.min || mr > pos.marginRatios.max) revert Mgr.InvalidMarginRatio();
+
+        pos.margin = (pos.margin.toInt256() + params.marginDelta).toUint256();
+        if (pos.margin < MIN_OPENING_MARGIN) revert Mgr.InvalidMargin();
 
         // if margin delta is positive, pull margin added from sender; else send margin removed to holder
         if (params.marginDelta > 0) USDC.safeTransferFrom(msg.sender, perpConfig.vault, params.marginDelta.abs());
@@ -475,8 +471,6 @@ library PerpLogic {
                 isExactIn: isLong, // currency0 (perps) is always the specified one here
                 zeroForOne: isLong, // 0 (perps) in for 1 (usd) out (longs) / 1 (perps) in for 0 (usd) out (shorts)
                 amountSpecified: pos.entryPerpDelta.abs(),
-                // TODO: test for the risk where price limit stops liquidations from fully going through
-                // position will be partially closed if sqrtPriceLimit is hit during the swap
                 sqrtPriceLimitX96: sqrtPriceLimitX96(perpConfig, perpState, sqrtPriceX96, isLong, revertChanges),
                 unspecifiedAmountLimit: isLong ? params.minAmt1Out : params.maxAmt1In
             });
@@ -528,6 +522,7 @@ library PerpLogic {
         // the margin ratio calculation (liquidation fee amt = notional * liquidation fee percentage)
         uint256 liquidationFeeAmt = notional.mulDiv(perpConfig.fees.liquidationFee(perpConfig), SCALE_1E6);
 
+        int256 unadjustedNetMargin;
         if (netMargin <= 0) {
             // if position didn't have enough margin to cover all costs this is an insolvent liquidation, and bad debt
             // is created. someone else is expecting to be paid what this position owes, but this pos can't pay for it
@@ -551,10 +546,12 @@ library PerpLogic {
 
             // TODO: incentivize ADL liquidations
             // this was a liquidation; there is nothing left to provide liquidator as reward; holder gets nothing back
+            unadjustedNetMargin = netMargin;
             (isLiquidation, liquidationFeeAmt, netMargin) = (true, 0, 0);
         } else if (uint256(netMargin) <= liquidationFeeAmt) {
             // if the position has enough margin to cover all costs but the liquidation fee, it is a solvent liquidation
             // the liquidator gets whatever margin is left as reward; the holder gets nothing back
+            unadjustedNetMargin = netMargin;
             (isLiquidation, liquidationFeeAmt, netMargin) = (true, uint256(netMargin), 0);
         } else {
             // if the position has enough margin to cover all costs and the liquidation fee, we check if the margin
@@ -566,6 +563,7 @@ library PerpLogic {
             isLiquidation = marginRatioAfterLiqFee <= pos.marginRatios.liq;
             if (!isLiquidation) liquidationFeeAmt = 0;
             else netMargin -= int256(liquidationFeeAmt);
+            unadjustedNetMargin = netMargin;
         }
 
         if (!revertChanges) {
@@ -594,8 +592,6 @@ library PerpLogic {
             pos.makerDetails.tickUpper
         );
 
-        // TODO: test cases where there is a liquidation (insolvent & solvent) and a partial close such that there's no
-        // margin left to open this new position with
         // if there is left over perp directional exposure (a maker closed at a different price than they opened at or a
         // partial close occured due to sqrtPriceLimit being hit), we create a new taker position to cover it
         if (netPerpDelta != 0) {
@@ -622,9 +618,10 @@ library PerpLogic {
             if (!revertChanges) USDC.safeTransferFrom(perpConfig.vault, holder, uint256(netMargin));
         }
 
-        // TODO: if maker, also quote resulting taker close
         // if quote, revert with closed pos details
-        if (revertChanges) revert Quoter.CloseQuote(netUsdDelta, funding, uint256(netMargin), isLiquidation);
+        if (revertChanges) {
+            revert Quoter.CloseQuote(netUsdDelta, funding, unadjustedNetMargin, isLiquidation, notional);
+        }
     }
 
     /// @notice Calculates the sqrt price limit for a swap using maximum allowed deviation from mark twap

@@ -2,7 +2,6 @@
 pragma solidity 0.8.30;
 
 import {IPerpManager} from "../src/interfaces/IPerpManager.sol";
-
 import {IMarginRatios} from "../src/interfaces/modules/IMarginRatios.sol";
 import "../src/libraries/Constants.sol";
 import {UniV4Router} from "../src/libraries/UniV4Router.sol";
@@ -18,12 +17,20 @@ contract OpenTakerPositionTest is PerpManagerTestBase {
     using FixedPointMathLib for *;
     using SafeCastLib for *;
 
-    function testFuzz_OpenTakerPosition_o(
+    function testFuzz_OpenTakerPosition(
         DeployBeaconInputs memory beaconInputs,
         CreatePerpInputs memory perpInputs,
         OpenMakerInputs memory openMakerInputs,
         OpenTakerInputs memory openTakerInputs
     ) public {
+        address perpManagerAddress = address(perpManager);
+        vm.assume(perpManagerAddress != owner);
+        vm.assume(perpManagerAddress != address(0));
+        vm.assume(perpManagerAddress != openMakerInputs.caller);
+        vm.assume(perpManagerAddress != openMakerInputs.holder);
+        vm.assume(perpManagerAddress != openTakerInputs.caller);
+        vm.assume(perpManagerAddress != openTakerInputs.holder);
+
         address beacon = deployBeacon(beaconInputs);
         registerBeaconAndModules(beacon);
         PoolId perpId = createPerp(perpInputs, beacon);
