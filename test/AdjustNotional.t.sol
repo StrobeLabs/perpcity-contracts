@@ -34,24 +34,82 @@ contract AdjustNotionalTest is PerpManagerTestBase {
         vm.prank(openTakerInputs.caller);
         uint256 posId = perpManager.openTakerPos(perpId, openTakerParams);
 
-        (
-            bytes memory unexpectedReason,
-            int256 pnl,
-            int256 funding,
-            int256 netMargin,
-            bool wasLiquidated,
-            uint256 notional
-        ) = perpManager.quoteClosePosition(posId);
-
-        console2.log("before adjustNotional netMargin: %6e", netMargin);
-        console2.log("before adjustNotional notional: %6e", notional);
-        console2.log("before adjustNotional margin ratio: %6e", SafeCastLib.toUint256(netMargin) * 1e6 / notional);
-
         (IPerpManager.AdjustNotionalParams memory params,) =
             genAdjustNotionalParams(posId, usdDelta, makerPos, deltaGroup);
 
+        // Capture state before
+        IPerpManager.Position memory positionBefore = pos(posId);
+        (uint128 longOIBefore, uint128 shortOIBefore) = perpManager.takerOpenInterest(perpId);
+
         vm.prank(openTakerInputs.holder);
         perpManager.adjustNotional(params);
+
+        // Capture state after
+        IPerpManager.Position memory positionAfter = pos(posId);
+        (uint128 longOIAfter, uint128 shortOIAfter) = perpManager.takerOpenInterest(perpId);
+
+        // Calculate the actual perp delta from position change
+        int256 actualPerpDelta = positionAfter.entryPerpDelta - positionBefore.entryPerpDelta;
+
+        console2.log("POSITION DETAILS");
+
+        // Position identity unchanged
+        assertEq(PoolId.unwrap(positionAfter.perpId), PoolId.unwrap(positionBefore.perpId));
+
+        // entryUsdDelta changed by params.usdDelta
+        assertEq(positionAfter.entryUsdDelta, positionBefore.entryUsdDelta + params.usdDelta);
+
+        // perpDelta direction matches usdDelta direction (buy increases perp, sell decreases)
+        // usdDelta < 0 means buy (spend USD to get perp), so perpDelta > 0
+        // usdDelta > 0 means sell (sell perp to get USD), so perpDelta < 0
+        if (params.usdDelta < 0) {
+            assertGt(actualPerpDelta, 0);
+        } else {
+            assertLt(actualPerpDelta, 0);
+        }
+
+        // marginRatios unchanged
+        assertEq(positionAfter.marginRatios.min, positionBefore.marginRatios.min);
+        assertEq(positionAfter.marginRatios.max, positionBefore.marginRatios.max);
+
+        // makerDetails unchanged (all zeros for taker positions)
+        assertEq(positionAfter.makerDetails.unlockTimestamp, positionBefore.makerDetails.unlockTimestamp);
+        assertEq(positionAfter.makerDetails.tickLower, positionBefore.makerDetails.tickLower);
+        assertEq(positionAfter.makerDetails.tickUpper, positionBefore.makerDetails.tickUpper);
+        assertEq(positionAfter.makerDetails.liquidity, positionBefore.makerDetails.liquidity);
+        assertEq(
+            positionAfter.makerDetails.entryCumlFundingBelowX96, positionBefore.makerDetails.entryCumlFundingBelowX96
+        );
+        assertEq(
+            positionAfter.makerDetails.entryCumlFundingWithinX96, positionBefore.makerDetails.entryCumlFundingWithinX96
+        );
+        assertEq(
+            positionAfter.makerDetails.entryCumlFundingDivSqrtPWithinX96,
+            positionBefore.makerDetails.entryCumlFundingDivSqrtPWithinX96
+        );
+
+        console2.log("OPEN INTEREST");
+
+        // Open interest changes depend on both position direction and trade direction
+        int256 longOIChange = longOIAfter.toInt256() - longOIBefore.toInt256();
+        int256 shortOIChange = shortOIAfter.toInt256() - shortOIBefore.toInt256();
+
+        // Net OI change should match actual perp delta direction
+        // Buying (actualPerpDelta > 0): either increases longOI or decreases shortOI
+        // Selling (actualPerpDelta < 0): either decreases longOI or increases shortOI
+        if (actualPerpDelta > 0) {
+            // Bought perp: either longOI increased or shortOI decreased
+            assertEq(longOIChange - shortOIChange, actualPerpDelta);
+        } else {
+            // Sold perp: either longOI decreased or shortOI increased
+            assertEq(shortOIChange - longOIChange, -actualPerpDelta);
+        }
+
+        console2.log("MARGIN RATIO BOUNDS");
+
+        // Note: The contract validates margin ratios on adjustNotional and reverts if invalid.
+        // Since the call succeeded, we know the margin ratio is valid per the contract's logic.
+        // We test the revert cases explicitly in _TooLow and _TooHigh tests.
     }
 
     function testFuzz_AdjustNotional_Reverts_InvalidCaller(
