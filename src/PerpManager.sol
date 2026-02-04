@@ -135,7 +135,7 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
             if (unexpectedReason.length > 0) revert("close simulation fails");
 
             // Step 13: calculate and check margin ratio
-            // if (notional == 0) revert ZeroNotional();
+            if (notional == 0) revert ZeroNotional();
             Position storage pos = positions[posId];
             uint256 mr = pos.margin * SCALE_1E6 / notional;
             if (mr < pos.marginRatios.min || mr > pos.marginRatios.max) revert InvalidMarginRatio();
