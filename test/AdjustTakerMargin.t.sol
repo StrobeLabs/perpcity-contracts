@@ -6,6 +6,7 @@ import {IMarginRatios} from "../../src/interfaces/modules/IMarginRatios.sol";
 import {MIN_OPENING_MARGIN, SCALE_1E6} from "../../src/libraries/Constants.sol";
 import {PerpManagerTestBase} from "./base/PerpManagerTestBase.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {ERC721} from "solady/tokens/ERC721.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/utils/SafeCastLib.sol";
 
@@ -73,6 +74,35 @@ contract AdjustTakerMarginTest is PerpManagerTestBase {
         assertEq(
             usdc.balanceOf(openTakerParams.holder), (holderBalanceBefore.toInt256() - params.marginDelta).toUint256()
         );
+    }
+
+    function testFuzz_AdjustTakerMargin_Reverts_TokenDoesNotExist(
+        DeployBeaconInputs memory beaconInputs,
+        CreatePerpInputs memory perpInputs,
+        OpenMakerInputs memory openMakerInputs,
+        OpenTakerInputs memory openTakerInputs,
+        int256 marginDelta,
+        uint256 invalidPosId
+    ) public {
+        address beacon = deployBeacon(beaconInputs);
+        registerBeaconAndModules(beacon);
+        PoolId perpId = createPerp(perpInputs, beacon);
+        IPerpManager.Position memory makerPos = openMakerPositionAroundCurrentPrice(openMakerInputs, perpId);
+
+        (IPerpManager.OpenTakerPositionParams memory openTakerParams, uint256 totalFees) =
+            genOpenTakerParams(perpId, openTakerInputs, makerPos);
+        mintAndApprove(openTakerInputs.caller, openTakerParams.margin + totalFees);
+
+        vm.prank(openTakerInputs.caller);
+        uint256 posId = perpManager.openTakerPos(perpId, openTakerParams);
+
+        IPerpManager.AdjustMarginParams memory params = genAdjustMarginParams(posId, marginDelta);
+        params.posId = invalidPosId;
+        vm.assume(invalidPosId > posId);
+
+        vm.expectRevert(ERC721.TokenDoesNotExist.selector);
+        vm.prank(openTakerInputs.holder);
+        perpManager.adjustMargin(params);
     }
 
     function testFuzz_AdjustTakerMargin_Reverts_InvalidCaller(

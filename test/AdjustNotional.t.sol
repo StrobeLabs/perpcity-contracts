@@ -6,6 +6,7 @@ import {IMarginRatios} from "../../src/interfaces/modules/IMarginRatios.sol";
 import {MAX_SQRT_PRICE_X96, SCALE_1E6} from "../../src/libraries/Constants.sol";
 import {PerpManagerTestBase} from "./base/PerpManagerTestBase.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {ERC721} from "solady/tokens/ERC721.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/utils/SafeCastLib.sol";
 
@@ -100,6 +101,38 @@ contract AdjustNotionalTest is PerpManagerTestBase {
         // Note: The contract validates margin ratios on adjustNotional and reverts if invalid.
         // Since the call succeeded, we know the margin ratio is valid per the contract's logic.
         // We test the revert cases explicitly in _TooLow and _TooHigh tests.
+    }
+
+    function testFuzz_AdjustNotional_Reverts_TokenDoesNotExist(
+        DeployBeaconInputs memory beaconInputs,
+        CreatePerpInputs memory perpInputs,
+        OpenMakerInputs memory openMakerInputs,
+        OpenTakerInputs memory openTakerInputs,
+        int256 usdDelta,
+        bool deltaGroup,
+        uint256 invalidPosId
+    ) public {
+        address beacon = deployBeacon(beaconInputs);
+        registerBeaconAndModules(beacon);
+        PoolId perpId = createPerp(perpInputs, beacon);
+        IPerpManager.Position memory makerPos = openMakerPositionAroundCurrentPrice(openMakerInputs, perpId);
+
+        (IPerpManager.OpenTakerPositionParams memory openTakerParams, uint256 totalFees) =
+            genOpenTakerParams(perpId, openTakerInputs, makerPos);
+        mintAndApprove(openTakerInputs.caller, openTakerParams.margin + totalFees);
+
+        vm.prank(openTakerInputs.caller);
+        uint256 posId = perpManager.openTakerPos(perpId, openTakerParams);
+
+        (IPerpManager.AdjustNotionalParams memory params,) =
+            genAdjustNotionalParams(posId, usdDelta, makerPos, deltaGroup);
+
+        params.posId = invalidPosId;
+        vm.assume(invalidPosId > posId);
+
+        vm.expectRevert(ERC721.TokenDoesNotExist.selector);
+        vm.prank(openTakerInputs.holder);
+        perpManager.adjustNotional(params);
     }
 
     function testFuzz_AdjustNotional_Reverts_InvalidCaller(
