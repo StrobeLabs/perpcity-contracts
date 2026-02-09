@@ -394,6 +394,16 @@ abstract contract PerpManagerTestBase is Test {
         });
     }
 
+    function genCloseMakerPositionParams(uint256 posId)
+        internal
+        pure
+        returns (IPerpManager.ClosePositionParams memory params)
+    {
+        params = IPerpManager.ClosePositionParams({
+            posId: posId, minAmt0Out: 0, minAmt1Out: 0, maxAmt1In: type(uint128).max
+        });
+    }
+
     function maxTakerNotional(PoolId perpId, IPerpManager.Position memory makerPos, bool isLong)
         internal
         returns (uint256 maxNotional)
