@@ -27,6 +27,7 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Test} from "forge-std/Test.sol";
+import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/utils/SafeCastLib.sol";
 
@@ -72,6 +73,9 @@ abstract contract PerpManagerTestBase is Test {
         uint128 unspecifiedAmountLimit;
     }
 
+    uint256 constant SQRT_99_PERCENT = 994987437106619955;
+    uint256 constant SQRT_101_PERCENT = 1004987562112089027;
+
     IPoolManager public poolManager = IPoolManager(BASE_SEPOLIA_POOL_MANAGER);
     ERC20 public usdc = ERC20(USDC);
 
@@ -112,7 +116,14 @@ abstract contract PerpManagerTestBase is Test {
     function deployBeacon(DeployBeaconInputs memory inputs) internal returns (address beacon) {
         ECDSAVerifierAdapter verifierAdapter = new ECDSAVerifierAdapter(owner);
         Passthrough indexEngine = new Passthrough();
-        inputs.initialBeaconIndexX96 = bound(inputs.initialBeaconIndexX96, 0, type(int256).max.abs());
+        uint256 minBeaconIndexX96 = MIN_SQRT_PRICE_X96.fullMulDivUp(MIN_SQRT_PRICE_X96, UINT_Q96);
+        uint256 maxBeaconIndexX96 = MAX_SQRT_PRICE_X96.fullMulDiv(MAX_SQRT_PRICE_X96, UINT_Q96);
+        inputs.initialBeaconIndexX96 = bound(inputs.initialBeaconIndexX96, minBeaconIndexX96, maxBeaconIndexX96);
+        console2.log("deployBeacon");
+        console2.log("inputs.initialBeaconIndexX96", inputs.initialBeaconIndexX96);
+        console2.log("minBeaconIndexX96", minBeaconIndexX96);
+        console2.log("maxBeaconIndexX96", maxBeaconIndexX96);
+        console2.log("MIN_SQRT_PRICE_X96", MIN_SQRT_PRICE_X96);
 
         return address(new VerifiableBeacon(owner, verifierAdapter, indexEngine, inputs.initialBeaconIndexX96));
     }
@@ -142,22 +153,41 @@ abstract contract PerpManagerTestBase is Test {
         vm.stopPrank();
     }
 
-    function createPerp(CreatePerpInputs memory inputs, address beacon) internal returns (PoolId perpId) {
+    function genCreatePerpParams(CreatePerpInputs memory inputs, address beacon)
+        internal
+        returns (IPerpManager.CreatePerpParams memory params)
+    {
         vm.assume(inputs.caller != address(0));
-        inputs.startingSqrtPriceX96 =
-            bound(inputs.startingSqrtPriceX96, MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96).toUint160();
 
-        vm.prank(inputs.caller);
-        perpId = perpManager.createPerp(
-            IPerpManager.CreatePerpParams({
-                beacon: beacon,
-                fees: fees,
-                marginRatios: marginRatios,
-                lockupPeriod: lockup,
-                sqrtPriceImpactLimit: sqrtPriceImpactLimit,
-                startingSqrtPriceX96: inputs.startingSqrtPriceX96
-            })
+        uint256 beaconIndexX96 = IBeacon(beacon).index();
+        uint256 sqrtBeaconIndexX96 = IBeacon(beacon).index().mulSqrt(UINT_Q96);
+        uint256 minSqrtPriceX96 = sqrtBeaconIndexX96.mulWad(SQRT_99_PERCENT);
+        uint256 maxSqrtPriceX96 = sqrtBeaconIndexX96.mulWad(SQRT_101_PERCENT);
+
+        inputs.startingSqrtPriceX96 = bound(inputs.startingSqrtPriceX96, minSqrtPriceX96, maxSqrtPriceX96).toUint160();
+        console2.log("inputs.startingSqrtPriceX96", inputs.startingSqrtPriceX96);
+        console2.log("beaconIndexX96", beaconIndexX96);
+        console2.log("sqrtBeaconIndexX96", sqrtBeaconIndexX96);
+        console2.log("minSqrtPriceX96", minSqrtPriceX96);
+        console2.log("maxSqrtPriceX96", maxSqrtPriceX96);
+        vm.assume(
+            inputs.startingSqrtPriceX96 >= MIN_SQRT_PRICE_X96 && inputs.startingSqrtPriceX96 <= MAX_SQRT_PRICE_X96
         );
+
+        params = IPerpManager.CreatePerpParams({
+            beacon: beacon,
+            fees: fees,
+            marginRatios: marginRatios,
+            lockupPeriod: lockup,
+            sqrtPriceImpactLimit: sqrtPriceImpactLimit,
+            startingSqrtPriceX96: inputs.startingSqrtPriceX96
+        });
+    }
+
+    function createPerp(CreatePerpInputs memory inputs, address beacon) internal returns (PoolId perpId) {
+        IPerpManager.CreatePerpParams memory params = genCreatePerpParams(inputs, beacon);
+        vm.prank(inputs.caller);
+        perpId = perpManager.createPerp(params);
     }
 
     function genOpenMakerParams(PoolId perpId, OpenMakerInputs memory inputs)

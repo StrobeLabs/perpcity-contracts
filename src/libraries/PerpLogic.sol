@@ -18,6 +18,7 @@ import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {console2} from "forge-std/console2.sol";
 
 /// @title PerpLogic
 /// @notice Library for the logic of the perp manager
@@ -47,6 +48,17 @@ library PerpLogic {
             revert Mgr.StartingSqrtPriceTooLow();
         }
         if (params.startingSqrtPriceX96 > MAX_SQRT_PRICE_X96) revert Mgr.StartingSqrtPriceTooHigh();
+
+        uint256 beaconIndexX96 = IBeacon(params.beacon).index();
+        uint256 markPriceX96 = params.startingSqrtPriceX96.fullMulDiv(params.startingSqrtPriceX96, UINT_Q96);
+        console2.log("beaconIndexX96", beaconIndexX96);
+        console2.log("markPriceX96", markPriceX96);
+        console2.log("|beaconIndexX96 - markPriceX96|", (beaconIndexX96.toInt256() - markPriceX96.toInt256()).abs());
+        console2.log("WAD_ONE_PERCENT", WAD_ONE_PERCENT);
+        if (
+            (beaconIndexX96.toInt256() - markPriceX96.toInt256()).abs().fullMulDiv(WAD, beaconIndexX96 + 1)
+                > WAD_ONE_PERCENT
+        ) revert Mgr.MarkTooFarFromIndex();
 
         // prepare params for creating a pool in Uniswap
         Router.CreatePoolConfig memory config = Router.CreatePoolConfig(TICK_SPACING, params.startingSqrtPriceX96);
@@ -315,6 +327,8 @@ library PerpLogic {
 
         bytes memory encodedDeltas = Router.executeAction(Router.SWAP, abi.encode(config));
         (int256 swapPerpDelta, int256 swapUsdDelta) = abi.decode(encodedDeltas, (int256, int256));
+        console2.log("swapPerpDelta", swapPerpDelta);
+        console2.log("swapUsdDelta", swapUsdDelta);
 
         if (swapPerpDelta == 0 || swapUsdDelta == 0) revert Mgr.ZeroDelta();
         if (params.usdDelta.abs() != swapUsdDelta.abs()) revert Mgr.CouldNotFullyFill();
@@ -427,11 +441,14 @@ library PerpLogic {
         PoolId perpId = perpConfig.key.toId();
 
         (uint160 sqrtPriceX96, int24 startTick,,) = POOL_MANAGER.getSlot0(perpId);
+        console2.log("after getSlot0");
 
         // update cumulative funding trackers based on funding per second at last update and seconds passed since then
         perpState.funding.updateCumlFunding(sqrtPriceX96);
+        console2.log("after updateCumlFunding");
         // update cumulative utilizations based on util fee per second at last update and seconds passed since then
         perpState.utilization.updateCumlUtilization(perpConfig.key, perpState.longOI + perpState.shortOI);
+        console2.log("after updateCumlUtilization");
 
         bytes memory encodedDeltas; // this will be filled in with either a modify liquidity action or swap action
         bool isMaker = pos.makerDetails.liquidity > 0; // takers don't use Position.MakerDetails, so == 0 if taker
@@ -455,6 +472,7 @@ library PerpLogic {
 
             // execute using encoded config & fill in encodedDeltas with token movements
             encodedDeltas = Router.executeAction(Router.MODIFY_LIQUIDITY, abi.encode(config));
+            console2.log("after executeAction");
 
             // clear ticks that were also cleared in corresponding Uniswap pool (they would no longer be initialized)
             if (!Router.isTickInitialized(perpId, makerPos.tickLower)) perpState.funding.clear(makerPos.tickLower);

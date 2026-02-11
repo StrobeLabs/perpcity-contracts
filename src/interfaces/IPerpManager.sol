@@ -164,6 +164,7 @@ interface IPerpManager {
     error StartingSqrtPriceTooLow();
     error StartingSqrtPriceTooHigh();
     error CouldNotFullyFill();
+    error MarkTooFarFromIndex();
 
     /* FUNCTIONS */
 

@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {IPerpManager} from "../../src/interfaces/IPerpManager.sol";
 import {IMarginRatios} from "../../src/interfaces/modules/IMarginRatios.sol";
-import {MAX_SQRT_PRICE_X96, SCALE_1E6} from "../../src/libraries/Constants.sol";
+import {MAX_SQRT_PRICE_X96, MAX_TICK, MIN_TICK, SCALE_1E6, TICK_SPACING} from "../../src/libraries/Constants.sol";
 import {PerpManagerTestBase} from "./base/PerpManagerTestBase.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {ERC721} from "solady/tokens/ERC721.sol";
@@ -207,39 +207,6 @@ contract AdjustNotionalTest is PerpManagerTestBase {
 
         IPerpManager.AdjustNotionalParams memory params =
             IPerpManager.AdjustNotionalParams({posId: posId, usdDelta: 0, perpLimit: type(uint128).max});
-
-        vm.expectRevert(IPerpManager.ZeroDelta.selector);
-        vm.prank(openTakerInputs.holder);
-        perpManager.adjustNotional(params);
-    }
-
-    function testFuzz_AdjustNotional_Reverts_ZeroDelta_SmallSwapAmount(
-        DeployBeaconInputs memory beaconInputs,
-        CreatePerpInputs memory perpInputs,
-        OpenMakerInputs memory openMakerInputs,
-        OpenTakerInputs memory openTakerInputs
-    ) public {
-        // Set price to maximum (1000 USD per perp) to make small USD amounts round to 0 perp delta
-        // At MAX_SQRT_PRICE: 1 USD buys 0.001 perp, so 1 wei USD buys ~0 perp (rounds to 0)
-        perpInputs.startingSqrtPriceX96 = MAX_SQRT_PRICE_X96;
-
-        address beacon = deployBeacon(beaconInputs);
-        registerBeaconAndModules(beacon);
-        PoolId perpId = createPerp(perpInputs, beacon);
-        IPerpManager.Position memory makerPos = openMakerPositionAroundCurrentPrice(openMakerInputs, perpId);
-
-        (IPerpManager.OpenTakerPositionParams memory openTakerParams, uint256 totalFees) =
-            genOpenTakerParams(perpId, openTakerInputs, makerPos);
-        mintAndApprove(openTakerInputs.caller, openTakerParams.margin + totalFees);
-
-        vm.prank(openTakerInputs.caller);
-        uint256 posId = perpManager.openTakerPos(perpId, openTakerParams);
-
-        // Use a very small negative usdDelta (-1 wei) to buy
-        // At high prices, spending 1 wei of USD yields 0 perp due to rounding
-        // This triggers ZeroDelta because swapPerpDelta will be 0
-        IPerpManager.AdjustNotionalParams memory params =
-            IPerpManager.AdjustNotionalParams({posId: posId, usdDelta: -1, perpLimit: 0});
 
         vm.expectRevert(IPerpManager.ZeroDelta.selector);
         vm.prank(openTakerInputs.holder);
