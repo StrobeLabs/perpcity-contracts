@@ -7,6 +7,7 @@ import "../src/libraries/Constants.sol";
 import {UniV4Router} from "../src/libraries/UniV4Router.sol";
 import {PerpManagerTestBase} from "./base/PerpManagerTestBase.sol";
 import {ITwAvg} from "@strobe/beacons/src/interfaces/ITwAvg.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {ERC721} from "solady/tokens/ERC721.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
@@ -19,8 +20,7 @@ contract CloseTakerPositionTest is PerpManagerTestBase {
     function testFuzz_CloseTakerPosition(
         DeployBeaconInputs memory beaconInputs,
         CreatePerpInputs memory perpInputs,
-        OpenMakerInputs memory openMaker1Inputs,
-        OpenMakerInputs memory openMaker2Inputs,
+        OpenMakerInputs memory openMakerInputs,
         OpenTakerInputs memory openTaker1Inputs,
         OpenTakerInputs memory openTaker2Inputs,
         uint256 timeWarp
@@ -30,48 +30,49 @@ contract CloseTakerPositionTest is PerpManagerTestBase {
         registerBeaconAndModules(beacon);
         PoolId perpId = createPerp(perpInputs, beacon);
 
-        // Open Maker 1 around current price
-        IPerpManager.Position memory maker1Pos = openMakerPositionAroundCurrentPrice(openMaker1Inputs, perpId);
+        // Open Maker around current price (ensures liquidity for swaps)
+        IPerpManager.Position memory makerPos = openMakerPositionAroundCurrentPrice(openMakerInputs, perpId);
 
-        // Open Maker 2 at arbitrary tick range
-        (IPerpManager.Position memory maker2Pos, uint256 maker2PosId) = openMakerPosition(openMaker2Inputs, perpId);
-
-        // Open Taker 1
+        // Open Taker 1 (this is the one we'll close)
         (IPerpManager.Position memory taker1Pos, uint256 taker1PosId) =
-            openTakerPosition(openTaker1Inputs, perpId, maker1Pos);
+            openTakerPosition(openTaker1Inputs, perpId, makerPos);
 
         // Open Taker 2 (may be opposite direction to create funding imbalance)
         (IPerpManager.Position memory taker2Pos, uint256 taker2PosId) =
-            openTakerPosition(openTaker2Inputs, perpId, maker1Pos);
+            openTakerPosition(openTaker2Inputs, perpId, makerPos);
 
-        // Time warp (past maker lockup to ensure liquidity available)
-        timeWarp = bound(timeWarp, 7 days, 365 days);
+        // Time warp
+        timeWarp = bound(timeWarp, 0, 365 days);
         vm.warp(block.timestamp + timeWarp);
 
         // Get vault address
         address vault = config(perpId).vault;
 
+        // Ensure there's active liquidity (taker swaps may have pushed price out of maker range)
+        uint128 activeLiquidity = StateLibrary.getLiquidity(poolManager, perpId);
+        vm.assume(activeLiquidity > 0);
+
         // Capture pre-close state
-        CloseTestSnapshot memory before = captureCloseSnapshot(taker2PosId, perpId, openTaker2Inputs.holder, vault);
+        CloseTestSnapshot memory before = captureCloseSnapshot(taker1PosId, perpId, openTaker1Inputs.holder, vault);
 
         // Quote close to get expected values
-        (bool quoteSuccess, int256 quotedNetMargin) = this.tryQuoteClose(taker2PosId);
+        (bool quoteSuccess, int256 quotedNetMargin) = this.tryQuoteClose(taker1PosId);
         vm.assume(quoteSuccess);
 
         (, int256 pnl, int256 funding, int256 expectedNetMargin, bool isLiquidatable, uint256 notional) =
-            perpManager.quoteClosePosition(taker2PosId);
+            perpManager.quoteClosePosition(taker1PosId);
 
-        // Close the taker position (skip if no liquidity to receive fees)
-        IPerpManager.ClosePositionParams memory closeParams = genCloseTakerPositionParams(taker2PosId);
-        vm.prank(openTaker2Inputs.holder);
+        // Close the first taker position
+        IPerpManager.ClosePositionParams memory closeParams = genCloseTakerPositionParams(taker1PosId);
+        vm.prank(openTaker1Inputs.holder);
         try perpManager.closePosition(closeParams) {}
         catch {
-            // Skip cases where close fails (e.g., NoLiquidityToReceiveFees)
+            // Skip edge cases where close fails (e.g., NoLiquidityToReceiveFees after swap)
             return;
         }
 
         // Capture post-close state
-        CloseTestSnapshot memory after_ = captureCloseSnapshot(taker2PosId, perpId, openTaker2Inputs.holder, vault);
+        CloseTestSnapshot memory after_ = captureCloseSnapshot(taker1PosId, perpId, openTaker1Inputs.holder, vault);
 
         // Check if position still exists (partial close includes zero margin with leftover delta)
         bool positionStillExists = after_.position.margin > 0 || after_.position.entryPerpDelta != 0
@@ -80,7 +81,7 @@ contract CloseTakerPositionTest is PerpManagerTestBase {
         if (!positionStillExists) {
             // Position should be deleted (NFT burned)
             vm.expectRevert(ERC721.TokenDoesNotExist.selector);
-            perpManager.ownerOf(taker2PosId);
+            perpManager.ownerOf(taker1PosId);
 
             // Open interest should decrease by original position size
             uint256 positionSize = before.position.entryPerpDelta.abs();
@@ -105,7 +106,7 @@ contract CloseTakerPositionTest is PerpManagerTestBase {
             }
         } else {
             // Partial close - position still exists but with different parameters
-            assertEq(perpManager.ownerOf(taker2PosId), openTaker2Inputs.holder);
+            assertEq(perpManager.ownerOf(taker1PosId), openTaker1Inputs.holder);
             // The position has leftover exposure or margin
             assertTrue(after_.position.margin > 0 || after_.position.entryPerpDelta != 0);
         }
