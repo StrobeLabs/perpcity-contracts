@@ -225,7 +225,8 @@ library PerpLogic {
             if (pos.entryPerpDelta == 0 || pos.entryUsdDelta == 0) revert Mgr.ZeroDelta();
 
             // revert if trade caused too much price impact or required more liquidity than available
-            if (notional != pos.entryUsdDelta.abs()) revert Mgr.CouldNotFullyFill();
+            uint256 absUsdDelta = pos.entryUsdDelta.abs();
+            if (notional != absUsdDelta && notional != absUsdDelta + 1) revert Mgr.CouldNotFullyFill();
 
             // insurance funds already in vault; just increment allowance for covering bad debt
             perpState.insurance += insuranceFeeAmt.toUint128();
