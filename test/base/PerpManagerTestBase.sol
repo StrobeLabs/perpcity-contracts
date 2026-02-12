@@ -35,6 +35,15 @@ abstract contract PerpManagerTestBase is Test {
     using FixedPointMathLib for *;
     using SafeCastLib for *;
 
+    struct CloseTestSnapshot {
+        IPerpManager.Position position;
+        uint128 longOI;
+        uint128 shortOI;
+        uint128 insurance;
+        uint256 holderBalance;
+        uint256 vaultBalance;
+    }
+
     struct DeployBeaconInputs {
         uint256 initialBeaconIndexX96;
         uint16 initialBeaconCardinalityCap;
@@ -470,6 +479,43 @@ abstract contract PerpManagerTestBase is Test {
         deal(USDC, caller, amount);
         vm.prank(caller);
         usdc.approve(address(perpManager), amount);
+    }
+
+    function captureCloseSnapshot(uint256 posId, PoolId perpId, address holder, address vault)
+        internal
+        view
+        returns (CloseTestSnapshot memory snapshot)
+    {
+        snapshot.position = pos(posId);
+        (snapshot.longOI, snapshot.shortOI) = perpManager.takerOpenInterest(perpId);
+        snapshot.insurance = perpManager.insurance(perpId);
+        snapshot.holderBalance = usdc.balanceOf(holder);
+        snapshot.vaultBalance = usdc.balanceOf(vault);
+    }
+
+    function openMakerPosition(OpenMakerInputs memory inputs, PoolId perpId)
+        internal
+        returns (IPerpManager.Position memory makerPos, uint256 makerPosId)
+    {
+        IPerpManager.OpenMakerPositionParams memory params = genOpenMakerParams(perpId, inputs);
+        mintAndApprove(inputs.caller, params.margin);
+
+        vm.prank(inputs.caller);
+        makerPosId = perpManager.openMakerPos(perpId, params);
+        makerPos = pos(makerPosId);
+    }
+
+    function openTakerPosition(OpenTakerInputs memory inputs, PoolId perpId, IPerpManager.Position memory makerPos)
+        internal
+        returns (IPerpManager.Position memory takerPos, uint256 takerPosId)
+    {
+        (IPerpManager.OpenTakerPositionParams memory params, uint256 totalFees) =
+            genOpenTakerParams(perpId, inputs, makerPos);
+        mintAndApprove(inputs.caller, params.margin + totalFees);
+
+        vm.prank(inputs.caller);
+        takerPosId = perpManager.openTakerPos(perpId, params);
+        takerPos = pos(takerPosId);
     }
 
     /// @dev via ir sometimes caches the block.timestamp call this.time() to get an up to date value

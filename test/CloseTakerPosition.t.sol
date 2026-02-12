@@ -19,51 +19,91 @@ contract CloseTakerPositionTest is PerpManagerTestBase {
     function testFuzz_CloseTakerPosition(
         DeployBeaconInputs memory beaconInputs,
         CreatePerpInputs memory perpInputs,
-        OpenMakerInputs memory openMakerInputs,
-        OpenTakerInputs memory openTakerInputs
+        OpenMakerInputs memory openMaker1Inputs,
+        OpenMakerInputs memory openMaker2Inputs,
+        OpenTakerInputs memory openTaker1Inputs,
+        OpenTakerInputs memory openTaker2Inputs,
+        uint256 timeWarp
     ) public {
+        // Setup
         address beacon = deployBeacon(beaconInputs);
         registerBeaconAndModules(beacon);
         PoolId perpId = createPerp(perpInputs, beacon);
-        IPerpManager.Position memory makerPos = openMakerPositionAroundCurrentPrice(openMakerInputs, perpId);
 
-        (IPerpManager.OpenTakerPositionParams memory openTakerParams, uint256 totalFees) =
-            genOpenTakerParams(perpId, openTakerInputs, makerPos);
-        mintAndApprove(openTakerInputs.caller, openTakerParams.margin + totalFees);
+        // Open Maker 1 around current price
+        IPerpManager.Position memory maker1Pos = openMakerPositionAroundCurrentPrice(openMaker1Inputs, perpId);
 
-        vm.prank(openTakerInputs.caller);
-        uint256 posId = perpManager.openTakerPos(perpId, openTakerParams);
+        // Open Maker 2 at arbitrary tick range
+        (IPerpManager.Position memory maker2Pos, uint256 maker2PosId) = openMakerPosition(openMaker2Inputs, perpId);
 
-        IPerpManager.Position memory positionBefore = pos(posId);
-        (uint128 longOIBefore, uint128 shortOIBefore) = perpManager.takerOpenInterest(perpId);
-        uint256 holderBalanceBefore = usdc.balanceOf(openTakerInputs.holder);
+        // Open Taker 1
+        (IPerpManager.Position memory taker1Pos, uint256 taker1PosId) =
+            openTakerPosition(openTaker1Inputs, perpId, maker1Pos);
+
+        // Open Taker 2 (may be opposite direction to create funding imbalance)
+        (IPerpManager.Position memory taker2Pos, uint256 taker2PosId) =
+            openTakerPosition(openTaker2Inputs, perpId, maker1Pos);
+
+        // Time warp (past maker lockup to ensure liquidity available)
+        timeWarp = bound(timeWarp, 7 days, 365 days);
+        vm.warp(block.timestamp + timeWarp);
+
+        // Get vault address
         address vault = config(perpId).vault;
-        uint256 vaultBalanceBefore = usdc.balanceOf(vault);
 
-        IPerpManager.ClosePositionParams memory params = genCloseTakerPositionParams(posId);
+        // Capture pre-close state
+        CloseTestSnapshot memory before = captureCloseSnapshot(taker2PosId, perpId, openTaker2Inputs.holder, vault);
 
-        vm.prank(openTakerInputs.holder);
-        perpManager.closePosition(params);
+        // Quote close to get expected values
+        (bool quoteSuccess, int256 quotedNetMargin) = this.tryQuoteClose(taker2PosId);
+        vm.assume(quoteSuccess);
 
-        // Check if position still exists (partial close case)
-        IPerpManager.Position memory positionAfter = pos(posId);
-        bool wasPartialClose = positionAfter.margin > 0;
+        (, int256 pnl, int256 funding, int256 expectedNetMargin, bool isLiquidatable, uint256 notional) =
+            perpManager.quoteClosePosition(taker2PosId);
 
-        if (!wasPartialClose) {
+        // Close the taker position
+        IPerpManager.ClosePositionParams memory closeParams = genCloseTakerPositionParams(taker2PosId);
+        vm.prank(openTaker2Inputs.holder);
+        perpManager.closePosition(closeParams);
+
+        // Capture post-close state
+        CloseTestSnapshot memory after_ = captureCloseSnapshot(taker2PosId, perpId, openTaker2Inputs.holder, vault);
+
+        // Check if position still exists (partial close includes zero margin with leftover delta)
+        bool positionStillExists = after_.position.margin > 0 || after_.position.entryPerpDelta != 0
+            || PoolId.unwrap(after_.position.perpId) != bytes32(0);
+
+        if (!positionStillExists) {
             // Position should be deleted (NFT burned)
             vm.expectRevert(ERC721.TokenDoesNotExist.selector);
-            perpManager.ownerOf(posId);
+            perpManager.ownerOf(taker2PosId);
 
             // Open interest should decrease by original position size
-            (uint128 longOIAfter, uint128 shortOIAfter) = perpManager.takerOpenInterest(perpId);
-            uint256 positionSize = positionBefore.entryPerpDelta.abs();
-            if (positionBefore.entryPerpDelta > 0) assertEq(longOIAfter, longOIBefore - positionSize);
-            else assertEq(shortOIAfter, shortOIBefore - positionSize);
+            uint256 positionSize = before.position.entryPerpDelta.abs();
+            if (before.position.entryPerpDelta > 0) assertEq(after_.longOI, before.longOI - positionSize);
+            else assertEq(after_.shortOI, before.shortOI - positionSize);
+
+            // Balance assertions for solvent case
+            if (expectedNetMargin > 0 && !isLiquidatable) {
+                assertEq(after_.holderBalance, before.holderBalance + uint256(expectedNetMargin));
+                assertEq(after_.vaultBalance, before.vaultBalance - uint256(expectedNetMargin));
+            }
+
+            // Insurance/bad debt assertions for insolvent case
+            if (expectedNetMargin <= 0) {
+                uint256 badDebt = uint256(-expectedNetMargin);
+                if (before.insurance >= badDebt) {
+                    assertEq(after_.insurance, before.insurance - uint128(badDebt));
+                } else {
+                    assertEq(after_.insurance, 0);
+                    // ADL triggered - cumlBadDebtX96 increased
+                }
+            }
         } else {
             // Partial close - position still exists but with different parameters
-            assertEq(perpManager.ownerOf(posId), openTakerInputs.holder);
-            // The position was converted to a taker position with leftover exposure
-            assertTrue(positionAfter.margin > 0);
+            assertEq(perpManager.ownerOf(taker2PosId), openTaker2Inputs.holder);
+            // The position has leftover exposure or margin
+            assertTrue(after_.position.margin > 0 || after_.position.entryPerpDelta != 0);
         }
     }
 
