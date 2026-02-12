@@ -13,7 +13,6 @@ import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
-import {console2} from "forge-std/console2.sol";
 
 // This library's logic was largely inspired by Perp V2
 
@@ -74,20 +73,14 @@ library Funding {
     /// @param sqrtPriceX96 The current sqrt price
     function updateCumlFunding(State storage fundingState, uint160 sqrtPriceX96) internal {
         int256 timeSinceLastUpdate = (block.timestamp - fundingState.lastCumlFundingUpdate).toInt256();
-        console2.log("timeSinceLastUpdate", timeSinceLastUpdate);
         fundingState.lastCumlFundingUpdate = block.timestamp.toUint32();
-        console2.log("lastCumlFundingUpdate", fundingState.lastCumlFundingUpdate);
 
         // funding accrued is funding per second * number of seconds passed
-        console2.log("fundingPerSecondX96", fundingState.fundingPerSecondX96);
         int256 fundingAccruedX96 = fundingState.fundingPerSecondX96 * timeSinceLastUpdate;
-        console2.log("fundingAccruedX96", fundingAccruedX96);
         fundingState.cumlFundingX96 += fundingAccruedX96;
-        console2.log("cumlFundingX96", fundingState.cumlFundingX96);
 
         // cumlFundingDivSqrtPX96 update = funding accrued / √markPrice
         fundingState.cumlFundingDivSqrtPX96 += fundingAccruedX96.fullMulDivSigned(INT_Q96, sqrtPriceX96);
-        console2.log("cumlFundingDivSqrtPX96", fundingState.cumlFundingDivSqrtPX96);
     }
 
     /// @notice Updates the funding per second value to account for new twAvgMarkX96 and twAvgIndexX96

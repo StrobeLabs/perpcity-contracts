@@ -27,7 +27,6 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Test} from "forge-std/Test.sol";
-import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/utils/SafeCastLib.sol";
 
@@ -128,11 +127,6 @@ abstract contract PerpManagerTestBase is Test {
         uint256 minBeaconIndexX96 = MIN_SQRT_PRICE_X96.fullMulDivUp(MIN_SQRT_PRICE_X96, UINT_Q96);
         uint256 maxBeaconIndexX96 = MAX_SQRT_PRICE_X96.fullMulDiv(MAX_SQRT_PRICE_X96, UINT_Q96);
         inputs.initialBeaconIndexX96 = bound(inputs.initialBeaconIndexX96, minBeaconIndexX96, maxBeaconIndexX96);
-        console2.log("deployBeacon");
-        console2.log("inputs.initialBeaconIndexX96", inputs.initialBeaconIndexX96);
-        console2.log("minBeaconIndexX96", minBeaconIndexX96);
-        console2.log("maxBeaconIndexX96", maxBeaconIndexX96);
-        console2.log("MIN_SQRT_PRICE_X96", MIN_SQRT_PRICE_X96);
 
         return address(new VerifiableBeacon(owner, verifierAdapter, indexEngine, inputs.initialBeaconIndexX96));
     }
@@ -174,11 +168,6 @@ abstract contract PerpManagerTestBase is Test {
         uint256 maxSqrtPriceX96 = sqrtBeaconIndexX96.mulWad(SQRT_101_PERCENT);
 
         inputs.startingSqrtPriceX96 = bound(inputs.startingSqrtPriceX96, minSqrtPriceX96, maxSqrtPriceX96).toUint160();
-        console2.log("inputs.startingSqrtPriceX96", inputs.startingSqrtPriceX96);
-        console2.log("beaconIndexX96", beaconIndexX96);
-        console2.log("sqrtBeaconIndexX96", sqrtBeaconIndexX96);
-        console2.log("minSqrtPriceX96", minSqrtPriceX96);
-        console2.log("maxSqrtPriceX96", maxSqrtPriceX96);
         vm.assume(
             inputs.startingSqrtPriceX96 >= MIN_SQRT_PRICE_X96 && inputs.startingSqrtPriceX96 <= MAX_SQRT_PRICE_X96
         );
