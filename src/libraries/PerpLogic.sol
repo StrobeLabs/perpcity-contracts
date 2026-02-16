@@ -48,6 +48,14 @@ library PerpLogic {
         }
         if (params.startingSqrtPriceX96 > MAX_SQRT_PRICE_X96) revert Mgr.StartingSqrtPriceTooHigh();
 
+        uint256 beaconIndexX96 = IBeacon(params.beacon).index();
+        uint256 markPriceX96 = params.startingSqrtPriceX96.fullMulDiv(params.startingSqrtPriceX96, UINT_Q96);
+
+        if (
+            (beaconIndexX96.toInt256() - markPriceX96.toInt256()).abs().fullMulDiv(WAD, beaconIndexX96 + 1)
+                > WAD_ONE_PERCENT
+        ) revert Mgr.MarkTooFarFromIndex();
+
         // prepare params for creating a pool in Uniswap
         Router.CreatePoolConfig memory config = Router.CreatePoolConfig(TICK_SPACING, params.startingSqrtPriceX96);
 
@@ -217,7 +225,8 @@ library PerpLogic {
             if (pos.entryPerpDelta == 0 || pos.entryUsdDelta == 0) revert Mgr.ZeroDelta();
 
             // revert if trade caused too much price impact or required more liquidity than available
-            if (notional != pos.entryUsdDelta.abs()) revert Mgr.CouldNotFullyFill();
+            uint256 absUsdDelta = pos.entryUsdDelta.abs();
+            if (notional != absUsdDelta && notional != absUsdDelta + 1) revert Mgr.CouldNotFullyFill();
 
             // insurance funds already in vault; just increment allowance for covering bad debt
             perpState.insurance += insuranceFeeAmt.toUint128();

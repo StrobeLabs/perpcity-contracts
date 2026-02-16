@@ -34,6 +34,15 @@ abstract contract PerpManagerTestBase is Test {
     using FixedPointMathLib for *;
     using SafeCastLib for *;
 
+    struct CloseTestSnapshot {
+        IPerpManager.Position position;
+        uint128 longOI;
+        uint128 shortOI;
+        uint128 insurance;
+        uint256 holderBalance;
+        uint256 vaultBalance;
+    }
+
     struct DeployBeaconInputs {
         uint256 initialBeaconIndexX96;
         uint16 initialBeaconCardinalityCap;
@@ -71,6 +80,9 @@ abstract contract PerpManagerTestBase is Test {
         uint256 notional;
         uint128 unspecifiedAmountLimit;
     }
+
+    uint256 constant SQRT_99_PERCENT = 994987437106619955;
+    uint256 constant SQRT_101_PERCENT = 1004987562112089027;
 
     IPoolManager public poolManager = IPoolManager(BASE_SEPOLIA_POOL_MANAGER);
     ERC20 public usdc = ERC20(USDC);
@@ -112,7 +124,9 @@ abstract contract PerpManagerTestBase is Test {
     function deployBeacon(DeployBeaconInputs memory inputs) internal returns (address beacon) {
         ECDSAVerifierAdapter verifierAdapter = new ECDSAVerifierAdapter(owner);
         Passthrough indexEngine = new Passthrough();
-        inputs.initialBeaconIndexX96 = bound(inputs.initialBeaconIndexX96, 0, type(int256).max.abs());
+        uint256 minBeaconIndexX96 = MIN_SQRT_PRICE_X96.fullMulDivUp(MIN_SQRT_PRICE_X96, UINT_Q96);
+        uint256 maxBeaconIndexX96 = MAX_SQRT_PRICE_X96.fullMulDiv(MAX_SQRT_PRICE_X96, UINT_Q96);
+        inputs.initialBeaconIndexX96 = bound(inputs.initialBeaconIndexX96, minBeaconIndexX96, maxBeaconIndexX96);
 
         return address(new VerifiableBeacon(owner, verifierAdapter, indexEngine, inputs.initialBeaconIndexX96));
     }
@@ -142,22 +156,36 @@ abstract contract PerpManagerTestBase is Test {
         vm.stopPrank();
     }
 
-    function createPerp(CreatePerpInputs memory inputs, address beacon) internal returns (PoolId perpId) {
+    function genCreatePerpParams(CreatePerpInputs memory inputs, address beacon)
+        internal
+        returns (IPerpManager.CreatePerpParams memory params)
+    {
         vm.assume(inputs.caller != address(0));
-        inputs.startingSqrtPriceX96 =
-            bound(inputs.startingSqrtPriceX96, MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96).toUint160();
 
-        vm.prank(inputs.caller);
-        perpId = perpManager.createPerp(
-            IPerpManager.CreatePerpParams({
-                beacon: beacon,
-                fees: fees,
-                marginRatios: marginRatios,
-                lockupPeriod: lockup,
-                sqrtPriceImpactLimit: sqrtPriceImpactLimit,
-                startingSqrtPriceX96: inputs.startingSqrtPriceX96
-            })
+        uint256 beaconIndexX96 = IBeacon(beacon).index();
+        uint256 sqrtBeaconIndexX96 = IBeacon(beacon).index().mulSqrt(UINT_Q96);
+        uint256 minSqrtPriceX96 = sqrtBeaconIndexX96.mulWad(SQRT_99_PERCENT);
+        uint256 maxSqrtPriceX96 = sqrtBeaconIndexX96.mulWad(SQRT_101_PERCENT);
+
+        inputs.startingSqrtPriceX96 = bound(inputs.startingSqrtPriceX96, minSqrtPriceX96, maxSqrtPriceX96).toUint160();
+        vm.assume(
+            inputs.startingSqrtPriceX96 >= MIN_SQRT_PRICE_X96 && inputs.startingSqrtPriceX96 <= MAX_SQRT_PRICE_X96
         );
+
+        params = IPerpManager.CreatePerpParams({
+            beacon: beacon,
+            fees: fees,
+            marginRatios: marginRatios,
+            lockupPeriod: lockup,
+            sqrtPriceImpactLimit: sqrtPriceImpactLimit,
+            startingSqrtPriceX96: inputs.startingSqrtPriceX96
+        });
+    }
+
+    function createPerp(CreatePerpInputs memory inputs, address beacon) internal returns (PoolId perpId) {
+        IPerpManager.CreatePerpParams memory params = genCreatePerpParams(inputs, beacon);
+        vm.prank(inputs.caller);
+        perpId = perpManager.createPerp(params);
     }
 
     function genOpenMakerParams(PoolId perpId, OpenMakerInputs memory inputs)
@@ -385,6 +413,25 @@ abstract contract PerpManagerTestBase is Test {
         });
     }
 
+    function genCloseTakerPositionParams(uint256 posId)
+        internal
+        returns (IPerpManager.ClosePositionParams memory params)
+    {
+        params = IPerpManager.ClosePositionParams({
+            posId: posId, minAmt0Out: 0, minAmt1Out: 0, maxAmt1In: type(uint128).max
+        });
+    }
+
+    function genCloseMakerPositionParams(uint256 posId)
+        internal
+        pure
+        returns (IPerpManager.ClosePositionParams memory params)
+    {
+        params = IPerpManager.ClosePositionParams({
+            posId: posId, minAmt0Out: 0, minAmt1Out: 0, maxAmt1In: type(uint128).max
+        });
+    }
+
     function maxTakerNotional(PoolId perpId, IPerpManager.Position memory makerPos, bool isLong)
         internal
         returns (uint256 maxNotional)
@@ -421,6 +468,43 @@ abstract contract PerpManagerTestBase is Test {
         deal(USDC, caller, amount);
         vm.prank(caller);
         usdc.approve(address(perpManager), amount);
+    }
+
+    function captureCloseSnapshot(uint256 posId, PoolId perpId, address holder, address vault)
+        internal
+        view
+        returns (CloseTestSnapshot memory snapshot)
+    {
+        snapshot.position = pos(posId);
+        (snapshot.longOI, snapshot.shortOI) = perpManager.takerOpenInterest(perpId);
+        snapshot.insurance = perpManager.insurance(perpId);
+        snapshot.holderBalance = usdc.balanceOf(holder);
+        snapshot.vaultBalance = usdc.balanceOf(vault);
+    }
+
+    function openMakerPosition(OpenMakerInputs memory inputs, PoolId perpId)
+        internal
+        returns (IPerpManager.Position memory makerPos, uint256 makerPosId)
+    {
+        IPerpManager.OpenMakerPositionParams memory params = genOpenMakerParams(perpId, inputs);
+        mintAndApprove(inputs.caller, params.margin);
+
+        vm.prank(inputs.caller);
+        makerPosId = perpManager.openMakerPos(perpId, params);
+        makerPos = pos(makerPosId);
+    }
+
+    function openTakerPosition(OpenTakerInputs memory inputs, PoolId perpId, IPerpManager.Position memory makerPos)
+        internal
+        returns (IPerpManager.Position memory takerPos, uint256 takerPosId)
+    {
+        (IPerpManager.OpenTakerPositionParams memory params, uint256 totalFees) =
+            genOpenTakerParams(perpId, inputs, makerPos);
+        mintAndApprove(inputs.caller, params.margin + totalFees);
+
+        vm.prank(inputs.caller);
+        takerPosId = perpManager.openTakerPos(perpId, params);
+        takerPos = pos(takerPosId);
     }
 
     /// @dev via ir sometimes caches the block.timestamp call this.time() to get an up to date value

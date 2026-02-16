@@ -2,24 +2,38 @@
 pragma solidity 0.8.30;
 
 import {IPerpManager} from "../src/interfaces/IPerpManager.sol";
-import {MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, TICK_SPACING, TWAVG_WINDOW} from "../src/libraries/Constants.sol";
+import {
+    MAX_SQRT_PRICE_X96,
+    MIN_SQRT_PRICE_X96,
+    TICK_SPACING,
+    TWAVG_WINDOW,
+    UINT_Q96
+} from "../src/libraries/Constants.sol";
 import {PerpManagerTestBase} from "./base/PerpManagerTestBase.sol";
 import {ERC20} from "@solady/src/tokens/ERC20.sol";
+import {VerifiableBeacon} from "@strobe/beacons/src/core/standalone/verifiable/VerifiableBeacon.sol";
+import {Passthrough} from "@strobe/beacons/src/index-engines/Passthrough/Passthrough.sol";
+import {ECDSAVerifierAdapter} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifierAdapter.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {SafeCastLib} from "solady/utils/SafeCastLib.sol";
 
 contract CreatePerpTest is PerpManagerTestBase {
+    using SafeCastLib for *;
+
     function testFuzz_CreatePerp(DeployBeaconInputs memory beaconInputs, CreatePerpInputs memory perpInputs) public {
         address beacon = deployBeacon(beaconInputs);
         registerBeaconAndModules(beacon);
 
-        uint160 expectedSqrtPriceX96 =
-            uint160(bound(perpInputs.startingSqrtPriceX96, MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96));
+        IPerpManager.CreatePerpParams memory params = genCreatePerpParams(perpInputs, beacon);
+
+        uint160 expectedSqrtPriceX96 = params.startingSqrtPriceX96;
         uint256 perpManagerBalanceBefore = usdc.balanceOf(address(perpManager));
 
-        PoolId perpId = createPerp(perpInputs, beacon);
+        vm.prank(perpInputs.caller);
+        PoolId perpId = perpManager.createPerp(params);
 
         // check pool state
         (uint160 sqrtPriceX96, int24 tick, uint24 protocolFee, uint24 lpFee) = slot0(perpId);
@@ -94,22 +108,12 @@ contract CreatePerpTest is PerpManagerTestBase {
             })
         );
 
-        perpInputs.startingSqrtPriceX96 =
-            uint160(bound(perpInputs.startingSqrtPriceX96, MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96));
+        IPerpManager.CreatePerpParams memory params = genCreatePerpParams(perpInputs, beacon);
 
         vm.expectRevert(IPerpManager.BeaconNotRegistered.selector);
 
         vm.prank(perpInputs.caller);
-        perpManager.createPerp(
-            IPerpManager.CreatePerpParams({
-                beacon: beacon,
-                fees: fees,
-                marginRatios: marginRatios,
-                lockupPeriod: lockup,
-                sqrtPriceImpactLimit: sqrtPriceImpactLimit,
-                startingSqrtPriceX96: perpInputs.startingSqrtPriceX96
-            })
-        );
+        perpManager.createPerp(params);
     }
 
     function testFuzz_CreatePerp_Reverts_FeesNotRegistered(
@@ -129,22 +133,12 @@ contract CreatePerpTest is PerpManagerTestBase {
             })
         );
 
-        perpInputs.startingSqrtPriceX96 =
-            uint160(bound(perpInputs.startingSqrtPriceX96, MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96));
+        IPerpManager.CreatePerpParams memory params = genCreatePerpParams(perpInputs, beacon);
 
         vm.expectRevert(IPerpManager.FeesNotRegistered.selector);
 
         vm.prank(perpInputs.caller);
-        perpManager.createPerp(
-            IPerpManager.CreatePerpParams({
-                beacon: beacon,
-                fees: fees,
-                marginRatios: marginRatios,
-                lockupPeriod: lockup,
-                sqrtPriceImpactLimit: sqrtPriceImpactLimit,
-                startingSqrtPriceX96: perpInputs.startingSqrtPriceX96
-            })
-        );
+        perpManager.createPerp(params);
     }
 
     function testFuzz_CreatePerp_Reverts_MarginRatiosNotRegistered(
@@ -164,22 +158,12 @@ contract CreatePerpTest is PerpManagerTestBase {
             })
         );
 
-        perpInputs.startingSqrtPriceX96 =
-            uint160(bound(perpInputs.startingSqrtPriceX96, MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96));
+        IPerpManager.CreatePerpParams memory params = genCreatePerpParams(perpInputs, beacon);
 
         vm.expectRevert(IPerpManager.MarginRatiosNotRegistered.selector);
 
         vm.prank(perpInputs.caller);
-        perpManager.createPerp(
-            IPerpManager.CreatePerpParams({
-                beacon: beacon,
-                fees: fees,
-                marginRatios: marginRatios,
-                lockupPeriod: lockup,
-                sqrtPriceImpactLimit: sqrtPriceImpactLimit,
-                startingSqrtPriceX96: perpInputs.startingSqrtPriceX96
-            })
-        );
+        perpManager.createPerp(params);
     }
 
     function testFuzz_CreatePerp_Reverts_LockupPeriodNotRegistered(
@@ -198,22 +182,12 @@ contract CreatePerpTest is PerpManagerTestBase {
         );
 
         vm.assume(perpInputs.caller != address(0));
-        perpInputs.startingSqrtPriceX96 =
-            uint160(bound(perpInputs.startingSqrtPriceX96, MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96));
+        IPerpManager.CreatePerpParams memory params = genCreatePerpParams(perpInputs, beacon);
 
         vm.expectRevert(IPerpManager.LockupPeriodNotRegistered.selector);
 
         vm.prank(perpInputs.caller);
-        perpManager.createPerp(
-            IPerpManager.CreatePerpParams({
-                beacon: beacon,
-                fees: fees,
-                marginRatios: marginRatios,
-                lockupPeriod: lockup,
-                sqrtPriceImpactLimit: sqrtPriceImpactLimit,
-                startingSqrtPriceX96: perpInputs.startingSqrtPriceX96
-            })
-        );
+        perpManager.createPerp(params);
     }
 
     function testFuzz_CreatePerp_Reverts_SqrtPriceImpactLimitNotRegistered(
@@ -232,22 +206,12 @@ contract CreatePerpTest is PerpManagerTestBase {
         );
 
         vm.assume(perpInputs.caller != address(0));
-        perpInputs.startingSqrtPriceX96 =
-            uint160(bound(perpInputs.startingSqrtPriceX96, MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96));
+        IPerpManager.CreatePerpParams memory params = genCreatePerpParams(perpInputs, beacon);
 
         vm.expectRevert(IPerpManager.SqrtPriceImpactLimitNotRegistered.selector);
 
         vm.prank(perpInputs.caller);
-        perpManager.createPerp(
-            IPerpManager.CreatePerpParams({
-                beacon: beacon,
-                fees: fees,
-                marginRatios: marginRatios,
-                lockupPeriod: lockup,
-                sqrtPriceImpactLimit: sqrtPriceImpactLimit,
-                startingSqrtPriceX96: perpInputs.startingSqrtPriceX96
-            })
-        );
+        perpManager.createPerp(params);
     }
 
     function testFuzz_CreatePerp_Reverts_StartingSqrtPriceTooLow(
@@ -266,21 +230,13 @@ contract CreatePerpTest is PerpManagerTestBase {
         );
 
         vm.assume(perpInputs.caller != address(0));
-        perpInputs.startingSqrtPriceX96 = uint160(bound(perpInputs.startingSqrtPriceX96, 0, MIN_SQRT_PRICE_X96 - 1));
+        IPerpManager.CreatePerpParams memory params = genCreatePerpParams(perpInputs, beacon);
+        params.startingSqrtPriceX96 = bound(params.startingSqrtPriceX96, 0, MIN_SQRT_PRICE_X96 - 1).toUint160();
 
         vm.expectRevert(IPerpManager.StartingSqrtPriceTooLow.selector);
 
         vm.prank(perpInputs.caller);
-        perpManager.createPerp(
-            IPerpManager.CreatePerpParams({
-                beacon: beacon,
-                fees: fees,
-                marginRatios: marginRatios,
-                lockupPeriod: lockup,
-                sqrtPriceImpactLimit: sqrtPriceImpactLimit,
-                startingSqrtPriceX96: perpInputs.startingSqrtPriceX96
-            })
-        );
+        perpManager.createPerp(params);
     }
 
     function testFuzz_CreatePerp_Reverts_StartingSqrtPriceTooHigh(
@@ -299,10 +255,33 @@ contract CreatePerpTest is PerpManagerTestBase {
         );
 
         vm.assume(perpInputs.caller != address(0));
-        perpInputs.startingSqrtPriceX96 =
-            uint160(bound(perpInputs.startingSqrtPriceX96, MAX_SQRT_PRICE_X96 + 1, type(uint160).max));
+        IPerpManager.CreatePerpParams memory params = genCreatePerpParams(perpInputs, beacon);
+        params.startingSqrtPriceX96 =
+            bound(params.startingSqrtPriceX96, MAX_SQRT_PRICE_X96 + 1, type(uint160).max).toUint160();
 
         vm.expectRevert(IPerpManager.StartingSqrtPriceTooHigh.selector);
+
+        vm.prank(perpInputs.caller);
+        perpManager.createPerp(params);
+    }
+
+    function testFuzz_CreatePerp_Reverts_MarkTooFarFromIndex(
+        DeployBeaconInputs memory beaconInputs,
+        CreatePerpInputs memory perpInputs
+    ) public {
+        ECDSAVerifierAdapter verifierAdapter = new ECDSAVerifierAdapter(owner);
+        Passthrough indexEngine = new Passthrough();
+        beaconInputs.initialBeaconIndexX96 =
+            bound(beaconInputs.initialBeaconIndexX96, 2000 * UINT_Q96, 10000 * UINT_Q96);
+
+        address beacon =
+            address(new VerifiableBeacon(owner, verifierAdapter, indexEngine, beaconInputs.initialBeaconIndexX96));
+        registerBeaconAndModules(beacon);
+
+        perpInputs.startingSqrtPriceX96 =
+            bound(perpInputs.startingSqrtPriceX96, MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96).toUint160();
+
+        vm.expectRevert(IPerpManager.MarkTooFarFromIndex.selector);
 
         vm.prank(perpInputs.caller);
         perpManager.createPerp(

@@ -282,7 +282,7 @@ library Funding {
     }
 
     /// @notice Calculates the funding payment of an open maker or taker position
-    /// @dev This should be called after updateCumlFunding() sto account for the time passed since the last update. If
+    /// @dev This should be called after updateCumlFunding() to account for the time passed since the last update. If
     /// `payment` is positive, then that amount is paid by the holder. If negative, that amount is sent to the holder.
     /// @param state The calling contract's funding state
     /// @param pos The position to calculate funding for
