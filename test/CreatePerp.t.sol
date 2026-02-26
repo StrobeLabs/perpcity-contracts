@@ -11,9 +11,8 @@ import {
 } from "../src/libraries/Constants.sol";
 import {PerpManagerTestBase} from "./base/PerpManagerTestBase.sol";
 import {ERC20} from "@solady/src/tokens/ERC20.sol";
-import {VerifiableBeacon} from "@strobe/beacons/src/core/standalone/verifiable/VerifiableBeacon.sol";
-import {Passthrough} from "@strobe/beacons/src/index-engines/Passthrough/Passthrough.sol";
-import {ECDSAVerifierAdapter} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifierAdapter.sol";
+import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
+import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -269,13 +268,11 @@ contract CreatePerpTest is PerpManagerTestBase {
         DeployBeaconInputs memory beaconInputs,
         CreatePerpInputs memory perpInputs
     ) public {
-        ECDSAVerifierAdapter verifierAdapter = new ECDSAVerifierAdapter(owner);
-        Passthrough indexEngine = new Passthrough();
+        ECDSAVerifier verifier = new ECDSAVerifier(owner);
         beaconInputs.initialBeaconIndexX96 =
             bound(beaconInputs.initialBeaconIndexX96, 2000 * UINT_Q96, 10000 * UINT_Q96);
 
-        address beacon =
-            address(new VerifiableBeacon(owner, verifierAdapter, indexEngine, beaconInputs.initialBeaconIndexX96));
+        address beacon = address(new IdentityBeacon(verifier, beaconInputs.initialBeaconIndexX96));
         registerBeaconAndModules(beacon);
 
         perpInputs.startingSqrtPriceX96 =
