@@ -14,10 +14,9 @@ import {BASE_SEPOLIA_POOL_MANAGER, BASE_SEPOLIA_POOL_MANAGER_BYTECODE} from "../
 import {TestnetUSDC} from "../utils/TestnetUSDC.sol";
 import {ERC20} from "@solady/src/tokens/ERC20.sol";
 import {BeaconRegistry} from "@strobe/beacons/src/BeaconRegistry.sol";
-import {VerifiableBeacon} from "@strobe/beacons/src/core/standalone/verifiable/VerifiableBeacon.sol";
-import {Passthrough} from "@strobe/beacons/src/index-engines/Passthrough/Passthrough.sol";
+import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
-import {ECDSAVerifierAdapter} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifierAdapter.sol";
+import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
@@ -122,13 +121,12 @@ abstract contract PerpManagerTestBase is Test {
     /* UTILITY */
 
     function deployBeacon(DeployBeaconInputs memory inputs) internal returns (address beacon) {
-        ECDSAVerifierAdapter verifierAdapter = new ECDSAVerifierAdapter(owner);
-        Passthrough indexEngine = new Passthrough();
+        ECDSAVerifier verifier = new ECDSAVerifier(owner);
         uint256 minBeaconIndexX96 = MIN_SQRT_PRICE_X96.fullMulDivUp(MIN_SQRT_PRICE_X96, UINT_Q96);
         uint256 maxBeaconIndexX96 = MAX_SQRT_PRICE_X96.fullMulDiv(MAX_SQRT_PRICE_X96, UINT_Q96);
         inputs.initialBeaconIndexX96 = bound(inputs.initialBeaconIndexX96, minBeaconIndexX96, maxBeaconIndexX96);
 
-        return address(new VerifiableBeacon(owner, verifierAdapter, indexEngine, inputs.initialBeaconIndexX96));
+        return address(new IdentityBeacon(verifier, inputs.initialBeaconIndexX96));
     }
 
     /// @dev if beacon is address(0), it will not be registered
