@@ -13,11 +13,13 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {SafeCastLib} from "solady/utils/SafeCastLib.sol";
 
 /// @title UniV4Router
 /// @notice A library that contains functions to execute actions in the Uniswap PoolManager
 library UniV4Router {
     using StateLibrary for IPoolManager;
+    using SafeCastLib for *;
 
     /* STRUCTS */
 
@@ -157,7 +159,7 @@ library UniV4Router {
     /// @return encodedDeltas The encoded deltas of the tokens sent in or out of the pool
     function modifyLiquidity(LiquidityConfig memory params) internal returns (bytes memory encodedDeltas) {
         // Uniswap expects positive liquidity when adding and negative when removing
-        int256 liquidityChange = params.isAdd ? int256(params.liquidityToMove) : -int256(params.liquidityToMove);
+        int256 liquidityChange = params.isAdd ? params.liquidityToMove.toInt256() : -params.liquidityToMove.toInt256();
 
         // create modifyLiquidityParams with the given parameters
         ModifyLiquidityParams memory modifyLiquidityParams = ModifyLiquidityParams({
@@ -203,7 +205,8 @@ library UniV4Router {
     /// @return encodedDeltas The encoded deltas of the tokens sent in or out of the pool
     function swap(SwapConfig memory params) internal returns (bytes memory encodedDeltas) {
         // Uniswap expects negative amountSpecified for exactIn and positive for exactOut
-        int256 amountSpecified = params.isExactIn ? -int256(params.amountSpecified) : int256(params.amountSpecified);
+        int256 amountSpecified =
+            params.isExactIn ? -params.amountSpecified.toInt256() : params.amountSpecified.toInt256();
 
         // create swapParams with the given parameters
         SwapParams memory swapParams = SwapParams(params.zeroForOne, amountSpecified, params.sqrtPriceLimitX96);
@@ -244,7 +247,8 @@ library UniV4Router {
     /// @dev Always reverts with SwapQuote containing the deltas
     /// @param params The parameters for the swap to quote
     function quoteSwap(SwapConfig memory params) internal {
-        int256 amountSpecified = params.isExactIn ? -int256(params.amountSpecified) : int256(params.amountSpecified);
+        int256 amountSpecified =
+            params.isExactIn ? -params.amountSpecified.toInt256() : params.amountSpecified.toInt256();
         SwapParams memory swapParams = SwapParams(params.zeroForOne, amountSpecified, params.sqrtPriceLimitX96);
 
         BalanceDelta swapDelta = POOL_MANAGER.swap(params.poolKey, swapParams, "");
@@ -259,13 +263,14 @@ library UniV4Router {
     function quoteTwoSwaps(TwoSwapsConfig memory params) internal {
         // First swap - this moves the price
         int256 amount1 =
-            params.first.isExactIn ? -int256(params.first.amountSpecified) : int256(params.first.amountSpecified);
+            params.first.isExactIn ? -params.first.amountSpecified.toInt256() : params.first.amountSpecified.toInt256();
         SwapParams memory swapParams1 = SwapParams(params.first.zeroForOne, amount1, params.first.sqrtPriceLimitX96);
         BalanceDelta delta1 = POOL_MANAGER.swap(params.first.poolKey, swapParams1, "");
 
         // Second swap - executes at the new price
-        int256 amount2 =
-            params.second.isExactIn ? -int256(params.second.amountSpecified) : int256(params.second.amountSpecified);
+        int256 amount2 = params.second.isExactIn
+            ? -params.second.amountSpecified.toInt256()
+            : params.second.amountSpecified.toInt256();
         SwapParams memory swapParams2 = SwapParams(params.second.zeroForOne, amount2, params.second.sqrtPriceLimitX96);
         BalanceDelta delta2 = POOL_MANAGER.swap(params.second.poolKey, swapParams2, "");
 
@@ -283,12 +288,11 @@ library UniV4Router {
         if (delta > 0) {
             // with delta > 0, PoolManager owes this contract delta ERC6909 tokens
             // use up the positive delta by minting the same amount of ERC6909 tokens to this contract
-            POOL_MANAGER.mint(address(this), currency.toId(), uint256(delta));
+            POOL_MANAGER.mint(address(this), currency.toId(), delta.toUint256());
         } else {
             // with delta < 0, this contract owes |delta| ERC6909 tokens to PoolManager
             // clear the negative delta by burning the same amount of this contract's ERC6909 tokens
-            // casting delta is safe due to pool's total supply limit
-            POOL_MANAGER.burn(address(this), currency.toId(), uint256(-delta));
+            POOL_MANAGER.burn(address(this), currency.toId(), (-delta).toUint256());
         }
     }
 
@@ -296,14 +300,14 @@ library UniV4Router {
     /// @param delta The delta of the currency to check
     /// @param min The minimum amount
     function revertIfInsufficientAmount(int256 delta, uint256 min) internal pure {
-        if (delta > 0 && uint256(delta) < min) revert MinimumAmountInsufficient();
+        if (delta > 0 && delta.toUint256() < min) revert MinimumAmountInsufficient();
     }
 
     /// @notice Reverts if the amount sent in is greater than the maximum specified
     /// @param delta The delta of the currency to check
     /// @param max The maximum amount
     function revertIfExcessiveAmount(int256 delta, uint256 max) internal pure {
-        if (delta < 0 && uint256(-delta) > max) revert MaximumAmountExceeded();
+        if (delta < 0 && (-delta).toUint256() > max) revert MaximumAmountExceeded();
     }
 
     function isTickInitialized(PoolId poolId, int24 tick) internal view returns (bool) {
