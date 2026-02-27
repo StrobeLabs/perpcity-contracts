@@ -375,6 +375,12 @@ contract OpenMakerPositionTest is PerpManagerTestBase {
 
         uint256 liquidityVal = params.margin.fullMulDiv(SCALE_1E6, targetMarginRatio);
         (uint128 liquidity,) = estimateLiquidityFromValue(perpId, params.tickLower, params.tickUpper, liquidityVal);
+
+        // Ensure liquidity doesn't exceed max liquidity per tick to avoid TickLiquidityOverflow
+        uint128 maxLiquidityPerTick = Pool.tickSpacingToMaxLiquidityPerTick(TICK_SPACING);
+        vm.assume(liquidity <= maxLiquidityPerTick);
+        vm.assume(liquidity > 0);
+
         params.liquidity = liquidity.toUint120();
 
         vm.expectRevert(IPerpManager.InvalidMarginRatio.selector);
