@@ -43,21 +43,13 @@ library PerpLogic {
         mapping(PoolId => Mgr.PerpState) storage perpStates,
         Mgr.CreatePerpParams calldata params
     ) external returns (PoolId perpId) {
-        if (params.startingSqrtPriceX96 < MIN_SQRT_PRICE_X96) {
-            revert Mgr.StartingSqrtPriceTooLow();
-        }
-        if (params.startingSqrtPriceX96 > MAX_SQRT_PRICE_X96) revert Mgr.StartingSqrtPriceTooHigh();
-
         uint256 beaconIndexX96 = IBeacon(params.beacon).index();
-        uint256 markPriceX96 = params.startingSqrtPriceX96.fullMulDiv(params.startingSqrtPriceX96, UINT_Q96);
-
-        if (
-            (beaconIndexX96.toInt256() - markPriceX96.toInt256()).abs().fullMulDiv(WAD, beaconIndexX96 + 1)
-                > WAD_ONE_PERCENT
-        ) revert Mgr.MarkTooFarFromIndex();
+        uint160 startingSqrtPriceX96 = beaconIndexX96.mulSqrt(UINT_Q96).toUint160();
+        if (startingSqrtPriceX96 < MIN_SQRT_PRICE_X96) revert Mgr.StartingSqrtPriceTooLow();
+        if (startingSqrtPriceX96 > MAX_SQRT_PRICE_X96) revert Mgr.StartingSqrtPriceTooHigh();
 
         // prepare params for creating a pool in Uniswap
-        Router.CreatePoolConfig memory config = Router.CreatePoolConfig(TICK_SPACING, params.startingSqrtPriceX96);
+        Router.CreatePoolConfig memory config = Router.CreatePoolConfig(TICK_SPACING, startingSqrtPriceX96);
 
         // execute the create pool action using an encoded config, obtaining an encoded key for the newly created pool
         bytes memory encodedPoolKey = Router.executeAction(Router.CREATE_POOL, abi.encode(config));
@@ -80,7 +72,7 @@ library PerpLogic {
         // initialize the perp's twAvg state with the first observation
         perpStates[perpId].twAvg.initialize(uint32(block.timestamp));
 
-        emit Mgr.PerpCreated(perpId, params.beacon, params.startingSqrtPriceX96, IBeacon(params.beacon).index());
+        emit Mgr.PerpCreated(perpId, params.beacon, startingSqrtPriceX96, beaconIndexX96);
     }
 
     /// @notice Opens a new maker or taker position in a perp

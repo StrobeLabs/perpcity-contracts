@@ -65,7 +65,6 @@ interface IPerpManager {
         IMarginRatios marginRatios;
         ILockupPeriod lockupPeriod;
         ISqrtPriceImpactLimit sqrtPriceImpactLimit;
-        uint160 startingSqrtPriceX96;
     }
 
     struct OpenMakerPositionParams {
@@ -164,7 +163,6 @@ interface IPerpManager {
     error StartingSqrtPriceTooLow();
     error StartingSqrtPriceTooHigh();
     error CouldNotFullyFill();
-    error MarkTooFarFromIndex();
 
     /* FUNCTIONS */
 

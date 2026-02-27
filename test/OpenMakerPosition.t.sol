@@ -33,8 +33,7 @@ contract OpenMakerPositionTest is PerpManagerTestBase {
         IPerpManager.OpenMakerPositionParams memory params = genOpenMakerParams(perpId, openMakerInputs);
         mintAndApprove(openMakerInputs.caller, params.margin);
 
-        uint160 expectedSqrtPriceX96 =
-            bound(perpInputs.startingSqrtPriceX96, MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96).toUint160();
+        (uint160 expectedSqrtPriceX96,,,) = slot0(perpId);
         (uint256 amount0, uint256 amount1) =
             getBalanceDelta(perpId, params.tickLower, params.tickUpper, params.liquidity);
         uint256 openTimestamp = this.time();
@@ -376,6 +375,12 @@ contract OpenMakerPositionTest is PerpManagerTestBase {
 
         uint256 liquidityVal = params.margin.fullMulDiv(SCALE_1E6, targetMarginRatio);
         (uint128 liquidity,) = estimateLiquidityFromValue(perpId, params.tickLower, params.tickUpper, liquidityVal);
+
+        // Ensure liquidity doesn't exceed max liquidity per tick to avoid TickLiquidityOverflow
+        uint128 maxLiquidityPerTick = Pool.tickSpacingToMaxLiquidityPerTick(TICK_SPACING);
+        vm.assume(liquidity <= maxLiquidityPerTick);
+        vm.assume(liquidity > 0);
+
         params.liquidity = liquidity.toUint120();
 
         vm.expectRevert(IPerpManager.InvalidMarginRatio.selector);
