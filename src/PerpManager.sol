@@ -7,7 +7,14 @@ import {IFees} from "./interfaces/modules/IFees.sol";
 import {ILockupPeriod} from "./interfaces/modules/ILockupPeriod.sol";
 import {IMarginRatios} from "./interfaces/modules/IMarginRatios.sol";
 import {ISqrtPriceImpactLimit} from "./interfaces/modules/ISqrtPriceImpactLimit.sol";
-import {MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, POOL_MANAGER, SCALE_1E6, USDC} from "./libraries/Constants.sol";
+import {
+    MAX_SQRT_PRICE_X96,
+    MIN_OPENING_MARGIN,
+    MIN_SQRT_PRICE_X96,
+    POOL_MANAGER,
+    SCALE_1E6,
+    USDC
+} from "./libraries/Constants.sol";
 import {PerpLogic} from "./libraries/PerpLogic.sol";
 import {Quoter} from "./libraries/Quoter.sol";
 import {UniV4Router as Router} from "./libraries/UniV4Router.sol";
@@ -137,6 +144,7 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
             // Step 13: calculate and check margin ratio
             if (notional == 0) revert ZeroNotional();
             Position storage pos = positions[posId];
+            if (pos.margin < MIN_OPENING_MARGIN) revert InvalidMargin();
             uint256 mr = pos.margin * SCALE_1E6 / notional;
             if (mr < pos.marginRatios.min || mr > pos.marginRatios.max) revert InvalidMarginRatio();
         }

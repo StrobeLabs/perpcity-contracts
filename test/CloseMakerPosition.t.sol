@@ -147,6 +147,10 @@ contract CloseMakerPositionTest is PerpManagerTestBase {
 
         vm.warp(makerPos.makerDetails.unlockTimestamp);
 
+        // Ensure the close would succeed for an authorized caller (no margin/ratio issues)
+        (bool quoteSuccess,) = this.tryQuoteClose(makerPosId);
+        vm.assume(quoteSuccess);
+
         IPerpManager.ClosePositionParams memory closeParams = IPerpManager.ClosePositionParams({
             posId: makerPosId, minAmt0Out: 0, minAmt1Out: 0, maxAmt1In: type(uint128).max
         });

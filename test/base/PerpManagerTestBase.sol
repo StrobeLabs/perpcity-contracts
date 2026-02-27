@@ -513,7 +513,10 @@ abstract contract PerpManagerTestBase is Test {
         (bool ok, bytes memory data) = address(perpManager).call(callData);
 
         if (!ok || data.length == 0) return (false, 0);
-        (,,, netMargin,,) = abi.decode(data, (int256, int256, int256, int256, bool, uint256));
+        bytes memory unexpectedReason;
+        (unexpectedReason,,, netMargin,,) = abi.decode(data, (bytes, int256, int256, int256, bool, uint256));
+        // If unexpectedReason is non-empty, the close would have failed
+        if (unexpectedReason.length > 0) return (false, 0);
         return (true, netMargin);
     }
 
