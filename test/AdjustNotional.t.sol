@@ -309,13 +309,8 @@ contract AdjustNotionalTest is PerpManagerTestBase {
         vm.assume(targetUsdDelta.abs() >= 1e6);
 
         // Quote the swap to verify the result would actually produce an invalid margin ratio
-        (, int256 quotedPerpDelta,) = perpManager.quoteSwap(
-            perpId,
-            targetUsdDelta > 0,
-            targetUsdDelta < 0,
-            targetUsdDelta.abs(),
-            0
-        );
+        (, int256 quotedPerpDelta,) =
+            perpManager.quoteSwap(perpId, targetUsdDelta > 0, targetUsdDelta < 0, targetUsdDelta.abs(), 0);
         vm.assume(quotedPerpDelta != 0);
 
         // Calculate the expected new notional after the swap

@@ -12,14 +12,14 @@ import {
 import {PerpManagerTestBase} from "./base/PerpManagerTestBase.sol";
 import {ERC20} from "@solady/src/tokens/ERC20.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
+import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
-import {SafeCastLib} from "solady/utils/SafeCastLib.sol";
-import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
+import {SafeCastLib} from "solady/utils/SafeCastLib.sol";
 
 contract CreatePerpTest is PerpManagerTestBase {
     using SafeCastLib for *;

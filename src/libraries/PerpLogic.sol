@@ -45,9 +45,7 @@ library PerpLogic {
     ) external returns (PoolId perpId) {
         uint256 beaconIndexX96 = IBeacon(params.beacon).index();
         uint160 startingSqrtPriceX96 = beaconIndexX96.mulSqrt(UINT_Q96).toUint160();
-        if (startingSqrtPriceX96 < MIN_SQRT_PRICE_X96) {
-            revert Mgr.StartingSqrtPriceTooLow();
-        }
+        if (startingSqrtPriceX96 < MIN_SQRT_PRICE_X96) revert Mgr.StartingSqrtPriceTooLow();
         if (startingSqrtPriceX96 > MAX_SQRT_PRICE_X96) revert Mgr.StartingSqrtPriceTooHigh();
 
         // prepare params for creating a pool in Uniswap
