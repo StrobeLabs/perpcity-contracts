@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {PerpManager} from "../../src/PerpManager.sol";
-import {IPerpManager, Module} from "../../src/interfaces/IPerpManager.sol";
+import {IPerpManager} from "../../src/interfaces/IPerpManager.sol";
 import {IMarginRatios} from "../../src/interfaces/modules/IMarginRatios.sol";
 import "../../src/libraries/Constants.sol";
 import {UniV4Router as Router} from "../../src/libraries/UniV4Router.sol";
@@ -149,11 +149,13 @@ abstract contract PerpManagerTestBase is Test {
         vm.startPrank(owner);
 
         if (inputs.beacon != address(0)) beaconRegistry.registerBeacon(IBeacon(inputs.beacon));
-        if (inputs.registerFees) perpManager.registerModule(Module.Fees, address(fees));
-        if (inputs.registerMarginRatios) perpManager.registerModule(Module.MarginRatios, address(marginRatios));
-        if (inputs.registerLockup) perpManager.registerModule(Module.LockupPeriod, address(lockup));
+        if (inputs.registerFees) perpManager.registerModule(IPerpManager.Module.Fees, address(fees));
+        if (inputs.registerMarginRatios) {
+            perpManager.registerModule(IPerpManager.Module.MarginRatios, address(marginRatios));
+        }
+        if (inputs.registerLockup) perpManager.registerModule(IPerpManager.Module.LockupPeriod, address(lockup));
         if (inputs.registerSqrtPriceImpactLimit) {
-            perpManager.registerModule(Module.SqrtPriceImpactLimit, address(sqrtPriceImpactLimit));
+            perpManager.registerModule(IPerpManager.Module.SqrtPriceImpactLimit, address(sqrtPriceImpactLimit));
         }
 
         vm.stopPrank();
@@ -163,10 +165,10 @@ abstract contract PerpManagerTestBase is Test {
         vm.startPrank(owner);
 
         beaconRegistry.registerBeacon(IBeacon(beacon));
-        perpManager.registerModule(Module.Fees, address(fees));
-        perpManager.registerModule(Module.MarginRatios, address(marginRatios));
-        perpManager.registerModule(Module.LockupPeriod, address(lockup));
-        perpManager.registerModule(Module.SqrtPriceImpactLimit, address(sqrtPriceImpactLimit));
+        perpManager.registerModule(IPerpManager.Module.Fees, address(fees));
+        perpManager.registerModule(IPerpManager.Module.MarginRatios, address(marginRatios));
+        perpManager.registerModule(IPerpManager.Module.LockupPeriod, address(lockup));
+        perpManager.registerModule(IPerpManager.Module.SqrtPriceImpactLimit, address(sqrtPriceImpactLimit));
 
         vm.stopPrank();
     }

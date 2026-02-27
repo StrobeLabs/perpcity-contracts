@@ -42,10 +42,10 @@ contract DeployPerpManager is Script {
         console2.log("Lockup Proxy: ", lockupProxy);
         console2.log("SqrtPriceImpactLimit Proxy: ", sqrtPriceImpactLimitProxy);
 
-        perpManager.registerModule(Module.Fees, feesProxy);
-        perpManager.registerModule(Module.MarginRatios, marginRatiosProxy);
-        perpManager.registerModule(Module.LockupPeriod, lockupProxy);
-        perpManager.registerModule(Module.SqrtPriceImpactLimit, sqrtPriceImpactLimitProxy);
+        perpManager.registerModule(IPerpManager.Module.Fees, feesProxy);
+        perpManager.registerModule(IPerpManager.Module.MarginRatios, marginRatiosProxy);
+        perpManager.registerModule(IPerpManager.Module.LockupPeriod, lockupProxy);
+        perpManager.registerModule(IPerpManager.Module.SqrtPriceImpactLimit, sqrtPriceImpactLimitProxy);
 
         perpManager.transferOwnership(OWNER);
 

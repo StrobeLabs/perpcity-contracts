@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {UnlockCallback} from "./UnlockCallback.sol";
-import {IPerpManager, Module} from "./interfaces/IPerpManager.sol";
+import {IPerpManager} from "./interfaces/IPerpManager.sol";
 import {
     MAX_SQRT_PRICE_X96,
     MIN_OPENING_MARGIN,
@@ -81,10 +81,10 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     /// @return perpId The ID of the new perp
     function createPerp(CreatePerpParams calldata params) external returns (PoolId perpId) {
         if (!BEACON_REGISTRY.isBeaconRegistered(IBeacon(params.beacon))) revert BeaconNotRegistered();
-        _checkModule(Module.Fees, address(params.fees));
-        _checkModule(Module.MarginRatios, address(params.marginRatios));
-        _checkModule(Module.LockupPeriod, address(params.lockupPeriod));
-        _checkModule(Module.SqrtPriceImpactLimit, address(params.sqrtPriceImpactLimit));
+        _checkModule(IPerpManager.Module.Fees, address(params.fees));
+        _checkModule(IPerpManager.Module.MarginRatios, address(params.marginRatios));
+        _checkModule(IPerpManager.Module.LockupPeriod, address(params.lockupPeriod));
+        _checkModule(IPerpManager.Module.SqrtPriceImpactLimit, address(params.sqrtPriceImpactLimit));
 
         perpId = PerpLogic.createPerp(cfgs, states, params);
     }
