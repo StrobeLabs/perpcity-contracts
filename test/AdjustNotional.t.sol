@@ -331,7 +331,7 @@ contract AdjustNotionalTest is PerpManagerTestBase {
         perpManager.adjustNotional(params);
     }
 
-    function testFuzz_AdjustNotional_Reverts_InvalidMarginRatio_TooHigh_o(
+    function testFuzz_AdjustNotional_Reverts_InvalidMarginRatio_TooHigh(
         DeployBeaconInputs memory beaconInputs,
         CreatePerpInputs memory perpInputs,
         OpenMakerInputs memory openMakerInputs,
