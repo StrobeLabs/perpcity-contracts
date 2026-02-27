@@ -210,9 +210,7 @@ contract CreatePerpTest is PerpManagerTestBase {
         vm.assume(perpInputs.caller != address(0));
         IPerpManager.CreatePerpParams memory params = genCreatePerpParams(perpInputs, beacon);
 
-        vm.expectRevert(
-            abi.encodeWithSelector(IPerpManager.ModuleNotRegistered.selector, Module.SqrtPriceImpactLimit)
-        );
+        vm.expectRevert(abi.encodeWithSelector(IPerpManager.ModuleNotRegistered.selector, Module.SqrtPriceImpactLimit));
 
         vm.prank(perpInputs.caller);
         perpManager.createPerp(params);
