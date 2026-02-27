@@ -6,13 +6,14 @@ import {IPerpManager} from "../../src/interfaces/IPerpManager.sol";
 import {IMarginRatios} from "../../src/interfaces/modules/IMarginRatios.sol";
 import "../../src/libraries/Constants.sol";
 import {UniV4Router as Router} from "../../src/libraries/UniV4Router.sol";
-import {Fees} from "../../src/modules/static/Fees.sol";
-import {Lockup} from "../../src/modules/static/Lockup.sol";
-import {MarginRatios} from "../../src/modules/static/MarginRatios.sol";
-import {SqrtPriceImpactLimit} from "../../src/modules/static/SqrtPriceImpactLimit.sol";
+import {Fees} from "../../src/modules/upgradeable/Fees.sol";
+import {Lockup} from "../../src/modules/upgradeable/Lockup.sol";
+import {MarginRatios} from "../../src/modules/upgradeable/MarginRatios.sol";
+import {SqrtPriceImpactLimit} from "../../src/modules/upgradeable/SqrtPriceImpactLimit.sol";
 import {BASE_SEPOLIA_POOL_MANAGER, BASE_SEPOLIA_POOL_MANAGER_BYTECODE} from "../utils/PoolManagerBytecode.sol";
 import {TestnetUSDC} from "../utils/TestnetUSDC.sol";
 import {ERC20} from "@solady/src/tokens/ERC20.sol";
+import {LibClone} from "@solady/src/utils/LibClone.sol";
 import {BeaconRegistry} from "@strobe/beacons/src/BeaconRegistry.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
@@ -110,11 +111,26 @@ abstract contract PerpManagerTestBase is Test {
         // deploy perp manager
         perpManager = new PerpManager(owner, beaconRegistry);
 
-        // deploy modules
-        fees = new Fees(address(perpManager));
-        marginRatios = new MarginRatios();
-        lockup = new Lockup();
-        sqrtPriceImpactLimit = new SqrtPriceImpactLimit();
+        // deploy modules using upgradeable proxy pattern
+        Fees feesImpl = new Fees();
+        address feesProxy = LibClone.deployERC1967(address(feesImpl));
+        Fees(feesProxy).initialize(owner, address(perpManager));
+        fees = Fees(feesProxy);
+
+        MarginRatios marginRatiosImpl = new MarginRatios();
+        address marginRatiosProxy = LibClone.deployERC1967(address(marginRatiosImpl));
+        MarginRatios(marginRatiosProxy).initialize(owner);
+        marginRatios = MarginRatios(marginRatiosProxy);
+
+        Lockup lockupImpl = new Lockup();
+        address lockupProxy = LibClone.deployERC1967(address(lockupImpl));
+        Lockup(lockupProxy).initialize(owner);
+        lockup = Lockup(lockupProxy);
+
+        SqrtPriceImpactLimit sqrtPriceImpactLimitImpl = new SqrtPriceImpactLimit();
+        address sqrtPriceImpactLimitProxy = LibClone.deployERC1967(address(sqrtPriceImpactLimitImpl));
+        SqrtPriceImpactLimit(sqrtPriceImpactLimitProxy).initialize(owner);
+        sqrtPriceImpactLimit = SqrtPriceImpactLimit(sqrtPriceImpactLimitProxy);
     }
 
     /* UTILITY */
