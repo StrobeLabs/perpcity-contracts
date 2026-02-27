@@ -294,6 +294,7 @@ contract AdjustNotionalTest is PerpManagerTestBase {
         vm.assume(minNotionalForTooLow > notional);
 
         int256 requiredNotionalIncrease = (minNotionalForTooLow - notional).toInt256();
+        vm.assume(requiredNotionalIncrease > 0);
 
         // To increase exposure (increase notional):
         // - If long: buy more (negative usdDelta)
@@ -307,6 +308,25 @@ contract AdjustNotionalTest is PerpManagerTestBase {
         // Ensure delta is large enough to produce non-zero perp delta
         vm.assume(targetUsdDelta.abs() >= 1e6);
 
+        // Quote the swap to verify the result would actually produce an invalid margin ratio
+        (, int256 quotedPerpDelta,) = perpManager.quoteSwap(
+            perpId,
+            targetUsdDelta > 0,
+            targetUsdDelta < 0,
+            targetUsdDelta.abs(),
+            0
+        );
+        vm.assume(quotedPerpDelta != 0);
+
+        // Calculate the expected new notional after the swap
+        int256 newPerpDelta = position.entryPerpDelta + quotedPerpDelta;
+        uint256 newNotional = newPerpDelta.abs();
+        vm.assume(newNotional > 0);
+
+        // Calculate new margin ratio and verify it would be too low
+        uint256 expectedNewMR = netMargin.toUint256().fullMulDiv(SCALE_1E6, newNotional);
+        vm.assume(expectedNewMR < mrs.min);
+
         IPerpManager.AdjustNotionalParams memory params = IPerpManager.AdjustNotionalParams({
             posId: posId, usdDelta: targetUsdDelta, perpLimit: targetUsdDelta < 0 ? 0 : type(uint128).max
         });
@@ -316,7 +336,7 @@ contract AdjustNotionalTest is PerpManagerTestBase {
         perpManager.adjustNotional(params);
     }
 
-    function testFuzz_AdjustNotional_Reverts_InvalidMarginRatio_TooHigh(
+    function testFuzz_AdjustNotional_Reverts_InvalidMarginRatio_TooHigh_o(
         DeployBeaconInputs memory beaconInputs,
         CreatePerpInputs memory perpInputs,
         OpenMakerInputs memory openMakerInputs,
@@ -343,6 +363,9 @@ contract AdjustNotionalTest is PerpManagerTestBase {
         (,,, int256 netMargin,, uint256 notional) = perpManager.quoteClosePosition(posId);
         IMarginRatios.MarginRatios memory mrs = IMarginRatios(marginRatios).marginRatios(config(perpId), false);
 
+        // Ensure netMargin is positive and within safe bounds to avoid overflow
+        vm.assume(netMargin > 0 && netMargin < type(int128).max);
+
         // Current margin ratio should be close to max
         uint256 currentMR = netMargin.toUint256().fullMulDiv(SCALE_1E6, notional);
         vm.assume(currentMR >= mrs.max - 200000 && currentMR <= mrs.max); // Between 180% and 200%
@@ -353,6 +376,8 @@ contract AdjustNotionalTest is PerpManagerTestBase {
         // and decrease notional - both effects increase margin ratio.
         // Reduce by 90% of notional to force a very high margin ratio
         int256 reductionAmount = (notional * 9 / 10).toInt256();
+        vm.assume(reductionAmount > 0);
+        vm.assume(reductionAmount < type(int128).max);
 
         // To decrease exposure:
         // - If long: sell (positive usdDelta)

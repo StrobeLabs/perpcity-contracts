@@ -57,7 +57,6 @@ abstract contract PerpManagerTestBase is Test {
 
     struct CreatePerpInputs {
         address caller;
-        uint160 startingSqrtPriceX96;
     }
 
     struct OpenMakerInputs {
@@ -160,23 +159,12 @@ abstract contract PerpManagerTestBase is Test {
     {
         vm.assume(inputs.caller != address(0));
 
-        uint256 beaconIndexX96 = IBeacon(beacon).index();
-        uint256 sqrtBeaconIndexX96 = IBeacon(beacon).index().mulSqrt(UINT_Q96);
-        uint256 minSqrtPriceX96 = sqrtBeaconIndexX96.mulWad(SQRT_99_PERCENT);
-        uint256 maxSqrtPriceX96 = sqrtBeaconIndexX96.mulWad(SQRT_101_PERCENT);
-
-        inputs.startingSqrtPriceX96 = bound(inputs.startingSqrtPriceX96, minSqrtPriceX96, maxSqrtPriceX96).toUint160();
-        vm.assume(
-            inputs.startingSqrtPriceX96 >= MIN_SQRT_PRICE_X96 && inputs.startingSqrtPriceX96 <= MAX_SQRT_PRICE_X96
-        );
-
         params = IPerpManager.CreatePerpParams({
             beacon: beacon,
             fees: fees,
             marginRatios: marginRatios,
             lockupPeriod: lockup,
-            sqrtPriceImpactLimit: sqrtPriceImpactLimit,
-            startingSqrtPriceX96: inputs.startingSqrtPriceX96
+            sqrtPriceImpactLimit: sqrtPriceImpactLimit
         });
     }
 

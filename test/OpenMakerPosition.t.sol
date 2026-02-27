@@ -33,8 +33,7 @@ contract OpenMakerPositionTest is PerpManagerTestBase {
         IPerpManager.OpenMakerPositionParams memory params = genOpenMakerParams(perpId, openMakerInputs);
         mintAndApprove(openMakerInputs.caller, params.margin);
 
-        uint160 expectedSqrtPriceX96 =
-            bound(perpInputs.startingSqrtPriceX96, MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96).toUint160();
+        (uint160 expectedSqrtPriceX96,,,) = slot0(perpId);
         (uint256 amount0, uint256 amount1) =
             getBalanceDelta(perpId, params.tickLower, params.tickUpper, params.liquidity);
         uint256 openTimestamp = this.time();

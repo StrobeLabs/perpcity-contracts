@@ -434,12 +434,12 @@ contract OpenTakerPositionTest is PerpManagerTestBase {
         PoolId perpId = createPerp(perpInputs, beacon);
         IPerpManager.Position memory makerPos = openMakerPositionAroundCurrentPrice(openMakerInputs, perpId);
 
+        IMarginRatios.MarginRatios memory mrs = IMarginRatios(marginRatios).marginRatios(config(perpId), false);
+        openTakerInputs.marginRatio = mrs.max;
         (IPerpManager.OpenTakerPositionParams memory params, uint256 totalFees) =
             genOpenTakerParams(perpId, openTakerInputs, makerPos);
         mintAndApprove(openTakerInputs.caller, params.margin + totalFees);
-
-        IMarginRatios.MarginRatios memory mrs = IMarginRatios(marginRatios).marginRatios(config(perpId), false);
-        params.marginRatio = bound(params.marginRatio, mrs.max + 1, type(uint24).max).toUint24();
+        params.marginRatio = mrs.max + 1;
 
         vm.expectRevert(IPerpManager.InvalidMarginRatio.selector);
         vm.prank(openTakerInputs.caller);

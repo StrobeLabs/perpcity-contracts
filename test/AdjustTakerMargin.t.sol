@@ -223,6 +223,7 @@ contract AdjustTakerMarginTest is PerpManagerTestBase {
         uint256 maxMargin = notional.fullMulDivUp(mrs.max + 1, SCALE_1E6);
         int256 maxMarginDelta = maxMargin.toInt256() - netMargin;
         params.marginDelta = bound(marginDelta, maxMarginDelta, type(int128).max);
+        vm.assume(params.marginDelta != 0);
 
         mintAndApprove(openTakerInputs.holder, uint256(params.marginDelta));
 
