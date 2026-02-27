@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {PerpManager} from "../src/PerpManager.sol";
-import {Module} from "../src/interfaces/IPerpManager.sol";
+import {IPerpManager} from "../src/interfaces/IPerpManager.sol";
 import {Fees} from "../src/modules/upgradeable/Fees.sol";
 import {Lockup} from "../src/modules/upgradeable/Lockup.sol";
 import {MarginRatios} from "../src/modules/upgradeable/MarginRatios.sol";
