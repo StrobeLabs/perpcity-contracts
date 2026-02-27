@@ -487,9 +487,6 @@ library PerpLogic {
             int24 endTick;
             (sqrtPriceX96, endTick,,) = POOL_MANAGER.getSlot0(perpId);
             perpState.funding.crossTicks(POOL_MANAGER, perpId, startTick, endTick, perpConfig.key.tickSpacing, isLong);
-
-            // donate accumulated utilization fees to LPs after price moves into an LP range
-            perpState.utilization.donateUtilizationFees(perpConfig.key, SCALE_1E6);
         }
 
         // makers: both deltas >= 0 since tokens were taken out. taker longs: perpDelta < 0 & usdDelta > 0 since perps
@@ -515,7 +512,10 @@ library PerpLogic {
 
         // (perp.cumlBadDebtX96 - pos.entryCumlBadDebtX96) = amount of bad debt per position size created since entry
         // adl payment = (bad debt per position size * position size); lowest possible payment is 0
-        uint256 adl = (perpState.cumlBadDebtX96 - pos.entryCumlBadDebtX96).mulDiv(pos.entryPerpDelta.abs(), UINT_Q96);
+        // only takers are charged ADL since only takers contribute to OI (the denominator in cumlBadDebtX96 calculation)
+        uint256 adl = isMaker
+            ? 0
+            : (perpState.cumlBadDebtX96 - pos.entryCumlBadDebtX96).mulDiv(pos.entryPerpDelta.abs(), UINT_Q96);
 
         // settle outstanding usd balance from pool actions, funding accrued since entry and adl payment for bad debt
         int256 netMargin = int256(pos.margin) + netUsdDelta - funding - int256(utilizationFeeAmt) - int256(adl);
@@ -543,7 +543,7 @@ library PerpLogic {
                 // cumlBadDebt by the bad debt created per open position size. When takers close, they have to pay the
                 // amount this tracker grew since entry per position size owned
                 uint256 oi = perpState.longOI + perpState.shortOI;
-                if (oi > 0) perpState.cumlBadDebtX96 += badDebt.mulDiv(UINT_Q96, oi);
+                if (oi > 0) perpState.cumlBadDebtX96 += badDebt.mulDivUp(UINT_Q96, oi);
             }
 
             // TODO: incentivize ADL liquidations
@@ -567,6 +567,10 @@ library PerpLogic {
             else netMargin -= int256(liquidationFeeAmt);
             unadjustedNetMargin = netMargin;
         }
+
+        // donate utilization fees only if position is solvent (not creating bad debt)
+        // this prevents LPs from receiving fees that the position cannot actually pay
+        if (!isMaker && netMargin > 0) perpState.utilization.donateUtilizationFees(perpConfig.key, SCALE_1E6);
 
         if (!isLiquidation && isLocked) revert Mgr.PositionLocked();
 
