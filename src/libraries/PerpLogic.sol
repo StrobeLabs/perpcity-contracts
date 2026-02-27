@@ -437,10 +437,11 @@ library PerpLogic {
         bytes memory encodedDeltas; // this will be filled in with either a modify liquidity action or swap action
         bool isMaker = pos.makerDetails.liquidity > 0; // takers don't use Position.MakerDetails, so == 0 if taker
 
+        bool isLocked;
         if (isMaker) {
             Mgr.MakerDetails memory makerPos = pos.makerDetails;
             // if reverting changes for a quote, we ignore the lock up period check
-            if (!revertChanges && block.timestamp < makerPos.unlockTimestamp) revert Mgr.PositionLocked();
+            isLocked = !revertChanges && block.timestamp < makerPos.unlockTimestamp;
 
             // prepare config for removing exact amount of liquidity provided at entry with same position specifics
             Router.LiquidityConfig memory config = Router.LiquidityConfig({
@@ -566,6 +567,8 @@ library PerpLogic {
             else netMargin -= int256(liquidationFeeAmt);
             unadjustedNetMargin = netMargin;
         }
+
+        if (!isLiquidation && isLocked) revert Mgr.PositionLocked();
 
         if (!revertChanges) {
             // if this was a liquidation, transfer the liquidation fee to the liquidator
