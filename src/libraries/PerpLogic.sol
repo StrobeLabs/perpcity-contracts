@@ -585,25 +585,18 @@ library PerpLogic {
         // update util fee per second to capture new utilization ratio
         perpState.utilization.updateUtilFeePerSec(perpConfig.fees.utilizationFee(perpConfig.key));
 
-        emit Mgr.PositionClosed(
-            perpId,
-            sqrtPriceX96,
-            perpState.longOI,
-            perpState.shortOI,
-            params.posId,
-            isMaker,
-            isLiquidation,
-            isPartialClose,
-            exitPerpDelta,
-            exitUsdDelta,
-            pos.makerDetails.tickLower,
-            pos.makerDetails.tickUpper
-        );
+        // capture maker details before they may be deleted (for event emission)
+        int24 eventTickLower = pos.makerDetails.tickLower;
+        int24 eventTickUpper = pos.makerDetails.tickUpper;
 
         // if there is left over perp directional exposure (a maker closed at a different price than they opened at or a
         // partial close occured due to sqrtPriceLimit being hit), we create a new taker position to cover it
         if (netPerpDelta != 0) {
             isPartialClose = true;
+
+            // residual position must have sufficient margin to be a valid position
+            if (uint256(netMargin) < MIN_OPENING_MARGIN) revert Mgr.InvalidMargin();
+
             // new taker position uses leftover margin from closed position
             pos.margin = uint256(netMargin);
             // netPerpDelta is the remaining perp exposure:
@@ -619,12 +612,39 @@ library PerpLogic {
 
             delete pos.makerDetails;
 
+            // update margin ratios to taker ratios (position is now a taker regardless of what it was before)
+            pos.marginRatios = perpConfig.marginRatios.marginRatios(perpConfig, false);
+
+            // validate margin ratio is within taker bounds
+            // residual notional = abs(netPerpDelta) * price
+            uint256 residualNotional = netPerpDelta.abs().fullMulDiv(priceX96, UINT_Q96);
+            if (residualNotional > 0) {
+                uint256 mr = pos.margin.fullMulDiv(SCALE_1E6, residualNotional);
+                if (mr < pos.marginRatios.min) revert Mgr.InvalidMarginRatio();
+            }
+
             if (netPerpDelta > 0) perpState.longOI += netPerpDelta.abs().toUint128();
             else perpState.shortOI += netPerpDelta.abs().toUint128();
         } else {
             // if no left over perp exposure, holder gets the remaining margin back (no new position needed)
             if (!revertChanges) USDC.safeTransferFrom(perpConfig.vault, holder, uint256(netMargin));
         }
+
+        // emit event after isPartialClose is determined
+        emit Mgr.PositionClosed(
+            perpId,
+            sqrtPriceX96,
+            perpState.longOI,
+            perpState.shortOI,
+            params.posId,
+            isMaker,
+            isLiquidation,
+            isPartialClose,
+            exitPerpDelta,
+            exitUsdDelta,
+            eventTickLower,
+            eventTickUpper
+        );
 
         // if quote, revert with closed pos details
         if (revertChanges) {

@@ -180,6 +180,13 @@ abstract contract PerpManagerTestBase is Test {
     {
         vm.assume(inputs.caller != address(0));
         vm.assume(inputs.holder != address(0));
+        // Exclude system contract addresses that could cause unexpected behavior
+        vm.assume(inputs.caller != USDC);
+        vm.assume(inputs.holder != USDC);
+        vm.assume(inputs.caller != address(POOL_MANAGER));
+        vm.assume(inputs.holder != address(POOL_MANAGER));
+        vm.assume(inputs.caller != address(perpManager));
+        vm.assume(inputs.holder != address(perpManager));
 
         int24 maxLowerTick = MAX_TICK - TICK_SPACING;
         inputs.tickLower = bound(inputs.tickLower, MIN_TICK, maxLowerTick).toInt24();
@@ -244,6 +251,13 @@ abstract contract PerpManagerTestBase is Test {
     {
         vm.assume(inputs.caller != address(0));
         vm.assume(inputs.holder != address(0));
+        // Exclude system contract addresses that could cause unexpected behavior
+        vm.assume(inputs.caller != USDC);
+        vm.assume(inputs.holder != USDC);
+        vm.assume(inputs.caller != address(POOL_MANAGER));
+        vm.assume(inputs.holder != address(POOL_MANAGER));
+        vm.assume(inputs.caller != address(perpManager));
+        vm.assume(inputs.holder != address(perpManager));
 
         IMarginRatios.MarginRatios memory mrs = IMarginRatios(marginRatios).marginRatios(config(perpId), false);
         inputs.marginRatio = bound(inputs.marginRatio, mrs.min, mrs.max).toUint24();
@@ -513,7 +527,10 @@ abstract contract PerpManagerTestBase is Test {
         (bool ok, bytes memory data) = address(perpManager).call(callData);
 
         if (!ok || data.length == 0) return (false, 0);
-        (,,, netMargin,,) = abi.decode(data, (int256, int256, int256, int256, bool, uint256));
+        bytes memory unexpectedReason;
+        (unexpectedReason,,, netMargin,,) = abi.decode(data, (bytes, int256, int256, int256, bool, uint256));
+        // If unexpectedReason is non-empty, the close would have failed
+        if (unexpectedReason.length > 0) return (false, 0);
         return (true, netMargin);
     }
 
