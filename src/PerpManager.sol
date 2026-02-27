@@ -2,11 +2,7 @@
 pragma solidity 0.8.30;
 
 import {UnlockCallback} from "./UnlockCallback.sol";
-import {IPerpManager} from "./interfaces/IPerpManager.sol";
-import {IFees} from "./interfaces/modules/IFees.sol";
-import {ILockupPeriod} from "./interfaces/modules/ILockupPeriod.sol";
-import {IMarginRatios} from "./interfaces/modules/IMarginRatios.sol";
-import {ISqrtPriceImpactLimit} from "./interfaces/modules/ISqrtPriceImpactLimit.sol";
+import {IPerpManager, Module} from "./interfaces/IPerpManager.sol";
 import {
     MAX_SQRT_PRICE_X96,
     MIN_OPENING_MARGIN,
@@ -50,14 +46,8 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
 
     /* STORAGE */
 
-    /// @notice A mapping containing registered fee module addresses
-    mapping(IFees => bool) public isFeesRegistered;
-    /// @notice A mapping containing registered margin ratios module addresses
-    mapping(IMarginRatios => bool) public isMarginRatiosRegistered;
-    /// @notice A mapping containing registered lockup period module addresses
-    mapping(ILockupPeriod => bool) public isLockupPeriodRegistered;
-    /// @notice A mapping containing registered sqrt price impact limit module addresses
-    mapping(ISqrtPriceImpactLimit => bool) public isSqrtPriceImpactLimitRegistered;
+    /// @notice A mapping containing registered module addresses by type
+    mapping(Module => mapping(address => bool)) public isModuleRegistered;
 
     /// @notice The configuration specified for every perp created
     /// @dev values are not modified after creations
@@ -91,10 +81,10 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
     /// @return perpId The ID of the new perp
     function createPerp(CreatePerpParams calldata params) external returns (PoolId perpId) {
         if (!BEACON_REGISTRY.isBeaconRegistered(IBeacon(params.beacon))) revert BeaconNotRegistered();
-        if (!isFeesRegistered[params.fees]) revert FeesNotRegistered();
-        if (!isMarginRatiosRegistered[params.marginRatios]) revert MarginRatiosNotRegistered();
-        if (!isLockupPeriodRegistered[params.lockupPeriod]) revert LockupPeriodNotRegistered();
-        if (!isSqrtPriceImpactLimitRegistered[params.sqrtPriceImpactLimit]) revert SqrtPriceImpactLimitNotRegistered();
+        _checkModule(Module.Fees, address(params.fees));
+        _checkModule(Module.MarginRatios, address(params.marginRatios));
+        _checkModule(Module.LockupPeriod, address(params.lockupPeriod));
+        _checkModule(Module.SqrtPriceImpactLimit, address(params.sqrtPriceImpactLimit));
 
         perpId = PerpLogic.createPerp(cfgs, states, params);
     }
@@ -196,32 +186,16 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
 
     /* MODULE FUNCTIONS */
 
-    /// @notice Registers a fees module
-    /// @param feesModule The fees module to register
-    function registerFeesModule(IFees feesModule) external onlyOwner {
-        isFeesRegistered[feesModule] = true;
-        emit FeesModuleRegistered(feesModule);
+    /// @notice Registers a module
+    /// @param moduleType The type of module to register
+    /// @param module The module address to register
+    function registerModule(Module moduleType, address module) external onlyOwner {
+        isModuleRegistered[moduleType][module] = true;
+        emit ModuleRegistered(moduleType, module);
     }
 
-    /// @notice Registers a margin ratios module
-    /// @param marginRatiosModule The margin ratios module to register
-    function registerMarginRatiosModule(IMarginRatios marginRatiosModule) external onlyOwner {
-        isMarginRatiosRegistered[marginRatiosModule] = true;
-        emit MarginRatiosModuleRegistered(marginRatiosModule);
-    }
-
-    /// @notice Registers a lockup period module
-    /// @param lockupPeriodModule The lockup period module to register
-    function registerLockupPeriodModule(ILockupPeriod lockupPeriodModule) external onlyOwner {
-        isLockupPeriodRegistered[lockupPeriodModule] = true;
-        emit LockupPeriodModuleRegistered(lockupPeriodModule);
-    }
-
-    /// @notice Registers a sqrt price impact limit module
-    /// @param sqrtPriceImpactLimitModule The sqrt price impact limit module to register
-    function registerSqrtPriceImpactLimitModule(ISqrtPriceImpactLimit sqrtPriceImpactLimitModule) external onlyOwner {
-        isSqrtPriceImpactLimitRegistered[sqrtPriceImpactLimitModule] = true;
-        emit SqrtPriceImpactLimitModuleRegistered(sqrtPriceImpactLimitModule);
+    function _checkModule(Module m, address module) internal view {
+        if (!isModuleRegistered[m][module]) revert ModuleNotRegistered(m);
     }
 
     /* PROTOCOL FEE FUNCTIONS */

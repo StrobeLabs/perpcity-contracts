@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IPerpManager} from "../src/interfaces/IPerpManager.sol";
+import {IPerpManager, Module} from "../src/interfaces/IPerpManager.sol";
 import {
     MAX_SQRT_PRICE_X96,
     MIN_SQRT_PRICE_X96,
@@ -137,7 +137,7 @@ contract CreatePerpTest is PerpManagerTestBase {
 
         IPerpManager.CreatePerpParams memory params = genCreatePerpParams(perpInputs, beacon);
 
-        vm.expectRevert(IPerpManager.FeesNotRegistered.selector);
+        vm.expectRevert(abi.encodeWithSelector(IPerpManager.ModuleNotRegistered.selector, Module.Fees));
 
         vm.prank(perpInputs.caller);
         perpManager.createPerp(params);
@@ -162,7 +162,7 @@ contract CreatePerpTest is PerpManagerTestBase {
 
         IPerpManager.CreatePerpParams memory params = genCreatePerpParams(perpInputs, beacon);
 
-        vm.expectRevert(IPerpManager.MarginRatiosNotRegistered.selector);
+        vm.expectRevert(abi.encodeWithSelector(IPerpManager.ModuleNotRegistered.selector, Module.MarginRatios));
 
         vm.prank(perpInputs.caller);
         perpManager.createPerp(params);
@@ -186,7 +186,7 @@ contract CreatePerpTest is PerpManagerTestBase {
         vm.assume(perpInputs.caller != address(0));
         IPerpManager.CreatePerpParams memory params = genCreatePerpParams(perpInputs, beacon);
 
-        vm.expectRevert(IPerpManager.LockupPeriodNotRegistered.selector);
+        vm.expectRevert(abi.encodeWithSelector(IPerpManager.ModuleNotRegistered.selector, Module.LockupPeriod));
 
         vm.prank(perpInputs.caller);
         perpManager.createPerp(params);
@@ -210,7 +210,9 @@ contract CreatePerpTest is PerpManagerTestBase {
         vm.assume(perpInputs.caller != address(0));
         IPerpManager.CreatePerpParams memory params = genCreatePerpParams(perpInputs, beacon);
 
-        vm.expectRevert(IPerpManager.SqrtPriceImpactLimitNotRegistered.selector);
+        vm.expectRevert(
+            abi.encodeWithSelector(IPerpManager.ModuleNotRegistered.selector, Module.SqrtPriceImpactLimit)
+        );
 
         vm.prank(perpInputs.caller);
         perpManager.createPerp(params);

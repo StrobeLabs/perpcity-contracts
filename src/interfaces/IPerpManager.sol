@@ -14,6 +14,13 @@ import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 /// @title IPerpManager
 /// @notice Interface for the PerpManager contract
 interface IPerpManager {
+    enum Module {
+        Fees,
+        MarginRatios,
+        LockupPeriod,
+        SqrtPriceImpactLimit
+    }
+
     /* STRUCTS */
 
     struct PerpConfig {
@@ -136,10 +143,7 @@ interface IPerpManager {
         int24 tickLower,
         int24 tickUpper
     );
-    event FeesModuleRegistered(IFees feesModule);
-    event MarginRatiosModuleRegistered(IMarginRatios marginRatiosModule);
-    event LockupPeriodModuleRegistered(ILockupPeriod lockupPeriodModule);
-    event SqrtPriceImpactLimitModuleRegistered(ISqrtPriceImpactLimit sqrtPriceImpactLimitModule);
+    event ModuleRegistered(Module indexed moduleType, address indexed module);
 
     /* ERRORS */
 
@@ -152,10 +156,7 @@ interface IPerpManager {
     error PositionLocked();
     error ZeroDelta();
     error InvalidMarginRatio();
-    error FeesNotRegistered();
-    error MarginRatiosNotRegistered();
-    error LockupPeriodNotRegistered();
-    error SqrtPriceImpactLimitNotRegistered();
+    error ModuleNotRegistered(Module moduleType);
     error FeeTooLarge();
     error MakerNotAllowed();
     error BeaconNotRegistered();
@@ -166,18 +167,8 @@ interface IPerpManager {
 
     /* FUNCTIONS */
 
-    function registerFeesModule(IFees feesModule) external;
-    function registerMarginRatiosModule(IMarginRatios marginRatiosModule) external;
-    function registerLockupPeriodModule(ILockupPeriod lockupPeriodModule) external;
-    function registerSqrtPriceImpactLimitModule(ISqrtPriceImpactLimit sqrtPriceImpactLimitModule) external;
-
-    function isFeesRegistered(IFees feesModule) external view returns (bool);
-    function isMarginRatiosRegistered(IMarginRatios marginRatiosModule) external view returns (bool);
-    function isLockupPeriodRegistered(ILockupPeriod lockupPeriodModule) external view returns (bool);
-    function isSqrtPriceImpactLimitRegistered(ISqrtPriceImpactLimit sqrtPriceImpactLimitModule)
-        external
-        view
-        returns (bool);
+    function registerModule(Module moduleType, address module) external;
+    function isModuleRegistered(Module moduleType, address module) external view returns (bool);
 
     function takerOpenInterest(PoolId perpId) external view returns (uint128 longOI, uint128 shortOI);
 }
