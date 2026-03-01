@@ -149,10 +149,14 @@ abstract contract PerpManagerTestBase is Test {
         vm.startPrank(owner);
 
         if (inputs.beacon != address(0)) beaconRegistry.registerBeacon(IBeacon(inputs.beacon));
-        if (inputs.registerFees) perpManager.registerFeesModule(fees);
-        if (inputs.registerMarginRatios) perpManager.registerMarginRatiosModule(marginRatios);
-        if (inputs.registerLockup) perpManager.registerLockupPeriodModule(lockup);
-        if (inputs.registerSqrtPriceImpactLimit) perpManager.registerSqrtPriceImpactLimitModule(sqrtPriceImpactLimit);
+        if (inputs.registerFees) perpManager.registerModule(IPerpManager.Module.Fees, address(fees));
+        if (inputs.registerMarginRatios) {
+            perpManager.registerModule(IPerpManager.Module.MarginRatios, address(marginRatios));
+        }
+        if (inputs.registerLockup) perpManager.registerModule(IPerpManager.Module.LockupPeriod, address(lockup));
+        if (inputs.registerSqrtPriceImpactLimit) {
+            perpManager.registerModule(IPerpManager.Module.SqrtPriceImpactLimit, address(sqrtPriceImpactLimit));
+        }
 
         vm.stopPrank();
     }
@@ -161,10 +165,10 @@ abstract contract PerpManagerTestBase is Test {
         vm.startPrank(owner);
 
         beaconRegistry.registerBeacon(IBeacon(beacon));
-        perpManager.registerFeesModule(fees);
-        perpManager.registerMarginRatiosModule(marginRatios);
-        perpManager.registerLockupPeriodModule(lockup);
-        perpManager.registerSqrtPriceImpactLimitModule(sqrtPriceImpactLimit);
+        perpManager.registerModule(IPerpManager.Module.Fees, address(fees));
+        perpManager.registerModule(IPerpManager.Module.MarginRatios, address(marginRatios));
+        perpManager.registerModule(IPerpManager.Module.LockupPeriod, address(lockup));
+        perpManager.registerModule(IPerpManager.Module.SqrtPriceImpactLimit, address(sqrtPriceImpactLimit));
 
         vm.stopPrank();
     }

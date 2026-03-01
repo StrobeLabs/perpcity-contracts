@@ -2,10 +2,7 @@
 pragma solidity 0.8.30;
 
 import {PerpManager} from "../src/PerpManager.sol";
-import {IFees} from "../src/interfaces/modules/IFees.sol";
-import {ILockupPeriod} from "../src/interfaces/modules/ILockupPeriod.sol";
-import {IMarginRatios} from "../src/interfaces/modules/IMarginRatios.sol";
-import {ISqrtPriceImpactLimit} from "../src/interfaces/modules/ISqrtPriceImpactLimit.sol";
+import {IPerpManager} from "../src/interfaces/IPerpManager.sol";
 import {Fees} from "../src/modules/upgradeable/Fees.sol";
 import {Lockup} from "../src/modules/upgradeable/Lockup.sol";
 import {MarginRatios} from "../src/modules/upgradeable/MarginRatios.sol";
@@ -45,10 +42,10 @@ contract DeployPerpManager is Script {
         console2.log("Lockup Proxy: ", lockupProxy);
         console2.log("SqrtPriceImpactLimit Proxy: ", sqrtPriceImpactLimitProxy);
 
-        perpManager.registerFeesModule(IFees(feesProxy));
-        perpManager.registerMarginRatiosModule(IMarginRatios(marginRatiosProxy));
-        perpManager.registerLockupPeriodModule(ILockupPeriod(lockupProxy));
-        perpManager.registerSqrtPriceImpactLimitModule(ISqrtPriceImpactLimit(sqrtPriceImpactLimitProxy));
+        perpManager.registerModule(IPerpManager.Module.Fees, feesProxy);
+        perpManager.registerModule(IPerpManager.Module.MarginRatios, marginRatiosProxy);
+        perpManager.registerModule(IPerpManager.Module.LockupPeriod, lockupProxy);
+        perpManager.registerModule(IPerpManager.Module.SqrtPriceImpactLimit, sqrtPriceImpactLimitProxy);
 
         perpManager.transferOwnership(OWNER);
 

@@ -137,7 +137,7 @@ contract CreatePerpTest is PerpManagerTestBase {
 
         IPerpManager.CreatePerpParams memory params = genCreatePerpParams(perpInputs, beacon);
 
-        vm.expectRevert(IPerpManager.FeesNotRegistered.selector);
+        vm.expectRevert(abi.encodeWithSelector(IPerpManager.ModuleNotRegistered.selector, IPerpManager.Module.Fees));
 
         vm.prank(perpInputs.caller);
         perpManager.createPerp(params);
@@ -162,7 +162,9 @@ contract CreatePerpTest is PerpManagerTestBase {
 
         IPerpManager.CreatePerpParams memory params = genCreatePerpParams(perpInputs, beacon);
 
-        vm.expectRevert(IPerpManager.MarginRatiosNotRegistered.selector);
+        vm.expectRevert(
+            abi.encodeWithSelector(IPerpManager.ModuleNotRegistered.selector, IPerpManager.Module.MarginRatios)
+        );
 
         vm.prank(perpInputs.caller);
         perpManager.createPerp(params);
@@ -186,7 +188,9 @@ contract CreatePerpTest is PerpManagerTestBase {
         vm.assume(perpInputs.caller != address(0));
         IPerpManager.CreatePerpParams memory params = genCreatePerpParams(perpInputs, beacon);
 
-        vm.expectRevert(IPerpManager.LockupPeriodNotRegistered.selector);
+        vm.expectRevert(
+            abi.encodeWithSelector(IPerpManager.ModuleNotRegistered.selector, IPerpManager.Module.LockupPeriod)
+        );
 
         vm.prank(perpInputs.caller);
         perpManager.createPerp(params);
@@ -210,7 +214,9 @@ contract CreatePerpTest is PerpManagerTestBase {
         vm.assume(perpInputs.caller != address(0));
         IPerpManager.CreatePerpParams memory params = genCreatePerpParams(perpInputs, beacon);
 
-        vm.expectRevert(IPerpManager.SqrtPriceImpactLimitNotRegistered.selector);
+        vm.expectRevert(
+            abi.encodeWithSelector(IPerpManager.ModuleNotRegistered.selector, IPerpManager.Module.SqrtPriceImpactLimit)
+        );
 
         vm.prank(perpInputs.caller);
         perpManager.createPerp(params);
