@@ -4,7 +4,7 @@
   evm_version = "prague"
   via_ir = true
   optimizer = true
-  optimizer_runs = 10000
+  optimizer_runs = 2000
   gas_limit = "18446744073709551615"
 
 remappings = [
@@ -23,3 +23,15 @@ remappings = [
 
 [profile.ci.fuzz]
   runs = 4096
+
+[rpc_endpoints]
+base = "${BASE_RPC_URL}"
+base-sepolia = "${BASE_SEPOLIA_RPC_URL}"
+arbitrum = "${ARBITRUM_RPC_URL}"
+arbitrum-sepolia = "${ARBITRUM_SEPOLIA_RPC_URL}"
+
+[etherscan]
+base = { key = "${ETHERSCAN_API_KEY}", url = "https://api.basescan.org/api" }
+base-sepolia = { key = "${ETHERSCAN_API_KEY}", url = "https://api-sepolia.basescan.org/api" }
+arbitrum = { key = "${ETHERSCAN_API_KEY}", url = "https://api.arbiscan.io/api" }
+arbitrum-sepolia = { key = "${ETHERSCAN_API_KEY}", url = "https://api-sepolia.arbiscan.io/api" }

@@ -19,26 +19,34 @@ just
 
 #### Deploy
 
-1. Ensure an `.env` contain a `BASESCAN_API_KEY` from [BaseScan](https://basescan.org/).
+1. Copy `.env.example` to `.env` and configure:
+   - `ETHERSCAN_API_KEY` - Get from [Etherscan](https://etherscan.io/apis) (works across all chains)
+   - RPC URLs for chains you want to deploy to (defaults provided)
+   - For `PerpManager`: set `OWNER` and `BEACON_REGISTRY` addresses
 
-2. Ensure a wallet is imported. This is the account that will deploy the contract.
+2. Import a wallet (this account will deploy the contract):
 
 ```sh
 cast wallet import devKey --interactive
 ```
 
-3. Find the name of the contract you wish to deploy, and prepare constructor arguments if there are any.
+3. Deploy to a chain:
 
 ```sh
-just deploy <contract-name> <mainnet|testnet> [constructor-args...]
-# for example: just deploy PerpManager testnet
+just deploy <contract-name> <chain> [constructor-args...]
+```
+
+Supported chains: `base`, `base-sepolia`, `arbitrum`, `arbitrum-sepolia`
+
+```sh
+# Examples
+just deploy PerpManager base-sepolia
+just deploy PerpManager arbitrum
 ```
 
 #### Building, Testing, Formatting etc.
 
-`forge` should be uses for building, testing, formatting, and other actions not found above. More information [here](https://getfoundry.sh/forge/overview).
-
-Note: If deploying `PerpManager`, `OWNER` and `BEACON_REGISTRY` addresses should be set in `.env`.
+`forge` should be used for building, testing, formatting, and other actions not found above. More information [here](https://getfoundry.sh/forge/overview).
 
 ## License
 
