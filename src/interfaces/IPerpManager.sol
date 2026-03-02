@@ -126,7 +126,19 @@ interface IPerpManager {
         int24 tickUpper
     );
     event NotionalAdjusted(
-        PoolId perpId, uint256 sqrtPriceX96, uint256 longOI, uint256 shortOI, uint256 posId, int256 newPerpDelta
+        PoolId perpId,
+        uint256 sqrtPriceX96,
+        uint256 longOI,
+        uint256 shortOI,
+        uint256 posId,
+        int256 newPerpDelta,
+        // Settlement details
+        int256 swapPerpDelta,
+        int256 swapUsdDelta,
+        int256 funding,
+        uint256 utilizationFee,
+        uint256 adl,
+        uint256 tradingFees
     );
     event MarginAdjusted(PoolId perpId, uint256 posId, uint256 newMargin);
     event PositionClosed(
@@ -138,10 +150,17 @@ interface IPerpManager {
         bool wasMaker,
         bool wasLiquidated,
         bool wasPartialClose,
-        int256 perpDelta,
-        int256 usdDelta,
+        int256 exitPerpDelta,
+        int256 exitUsdDelta,
         int24 tickLower,
-        int24 tickUpper
+        int24 tickUpper,
+        // Settlement details
+        int256 netUsdDelta,
+        int256 funding,
+        uint256 utilizationFee,
+        uint256 adl,
+        uint256 liquidationFee,
+        int256 netMargin
     );
     event ModuleRegistered(Module indexed moduleType, address indexed module);
 

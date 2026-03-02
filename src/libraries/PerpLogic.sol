@@ -365,7 +365,18 @@ library PerpLogic {
         // 13. calculate and check margin ratio - done in PerpManager
 
         emit Mgr.NotionalAdjusted(
-            pos.perpId, sqrtPriceX96, perpState.longOI, perpState.shortOI, params.posId, pos.entryPerpDelta
+            pos.perpId,
+            sqrtPriceX96,
+            perpState.longOI,
+            perpState.shortOI,
+            params.posId,
+            pos.entryPerpDelta,
+            swapPerpDelta,
+            swapUsdDelta,
+            funding,
+            utilizationFeeAmt,
+            adl,
+            totalTradingFees
         );
     }
 
@@ -643,7 +654,13 @@ library PerpLogic {
             exitPerpDelta,
             exitUsdDelta,
             eventTickLower,
-            eventTickUpper
+            eventTickUpper,
+            netUsdDelta,
+            funding,
+            utilizationFeeAmt,
+            adl,
+            liquidationFeeAmt,
+            netMargin
         );
 
         // if quote, revert with closed pos details
