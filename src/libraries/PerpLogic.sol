@@ -373,7 +373,6 @@ library PerpLogic {
             pos.entryPerpDelta,
             swapPerpDelta,
             swapUsdDelta,
-            swapUsdDelta, // netUsdDelta = swapUsdDelta for adjustNotional
             funding,
             utilizationFeeAmt,
             adl,

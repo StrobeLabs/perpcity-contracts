@@ -135,7 +135,6 @@ interface IPerpManager {
         // Settlement details
         int256 swapPerpDelta,
         int256 swapUsdDelta,
-        int256 netUsdDelta,
         int256 funding,
         uint256 utilizationFee,
         uint256 adl,
