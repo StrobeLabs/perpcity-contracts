@@ -7,9 +7,9 @@ default:
     fi
     forge install
 
-# Deploy contract to mainnet or testnet
-# Usage: just deploy <contract-name> <mainnet|testnet> [constructor-args...]
-deploy contract-name network *args:
+# Deploy contract to a chain (base, base-sepolia, arbitrum, arbitrum-sepolia)
+# Usage: just deploy <contract-name> <chain> [constructor-args...]
+deploy contract-name chain *args:
     #!/usr/bin/env bash
     set -e
     source .env 2>/dev/null || true
@@ -18,22 +18,6 @@ deploy contract-name network *args:
     if ! cast wallet list | grep -q "devKey"; then
         echo "Error: devKey not found in cast wallet"
         echo "Run: cast wallet import devKey --interactive"
-        exit 1
-    fi
-
-    # Check if BASESCAN_API_KEY is set
-    if [ -z "$BASESCAN_API_KEY" ]; then
-        echo "Error: BASESCAN_API_KEY environment variable not set in .env"
-        exit 1
-    fi
-
-    # Set RPC URL based on network
-    if [ "{{network}}" = "mainnet" ]; then
-        rpc_url="https://base.org"
-    elif [ "{{network}}" = "testnet" ]; then
-        rpc_url="https://sepolia.base.org"
-    else
-        echo "Error: network must be 'mainnet' or 'testnet'"
         exit 1
     fi
 
@@ -50,10 +34,10 @@ deploy contract-name network *args:
         fi
 
         # Use DeployPerpManager script
-        cmd="forge script DeployPerpManager --rpc-url $rpc_url --account devKey --broadcast --verify --etherscan-api-key $BASESCAN_API_KEY -vv"
+        cmd="forge script DeployPerpManager --rpc-url {{chain}} --account devKey --broadcast --verify -vv"
     else
         # Build command for regular contracts
-        cmd="forge create {{contract-name}} --rpc-url $rpc_url --account devKey --broadcast --verify --etherscan-api-key $BASESCAN_API_KEY -vv"
+        cmd="forge create {{contract-name}} --rpc-url {{chain}} --account devKey --broadcast --verify -vv"
 
         # Add constructor args if provided
         if [ -n "{{args}}" ]; then
