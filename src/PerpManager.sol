@@ -11,6 +11,7 @@ import {
     SCALE_1E6,
     USDC
 } from "./libraries/Constants.sol";
+import {Ema} from "./libraries/Ema.sol";
 import {PerpLogic} from "./libraries/PerpLogic.sol";
 import {Quoter} from "./libraries/Quoter.sol";
 import {UniV4Router as Router} from "./libraries/UniV4Router.sol";
@@ -20,7 +21,6 @@ import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {IBeaconRegistry} from "@strobe/beacons/src/interfaces/IBeaconRegistry.sol";
-import {TwAvg} from "@strobe/beacons/src/libraries/TwAvg.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 
@@ -177,13 +177,6 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
         }
     }
 
-    /// @notice Increases the cardinality cap for a perp
-    /// @param perpId The ID of the perp to increase the cardinality cap for
-    /// @param newCardinalityCap The new cardinality cap
-    function increaseCardinalityCap(PoolId perpId, uint16 newCardinalityCap) external {
-        TwAvg.increaseCardinalityCap(states[perpId].twAvg, newCardinalityCap);
-    }
-
     /* MODULE FUNCTIONS */
 
     /// @notice Registers a module
@@ -233,22 +226,23 @@ contract PerpManager is IPerpManager, UnlockCallback, ERC721, Ownable {
 
     /* VIEW FUNCTIONS */
 
-    /// @notice Returns the cardinality cap for a perp
-    /// @param perpId The ID of the perp to get the cardinality cap for
-    /// @return cardinalityCap The cardinality cap for the perp
-    function cardinalityCap(PoolId perpId) external view returns (uint16) {
-        return states[perpId].twAvg.cardinalityCap;
-    }
-
-    /// @notice Returns the time-weighted average sqrt price of a perp, scaled by 2^96
-    /// @param perpId The ID of the perp to get the time-weighted average sqrt price of
-    /// @param lookbackWindow The lookback window in seconds to calculate the time-weighted average over
-    /// @return twAvg The time-weighted average sqrt price
-    function timeWeightedAvgSqrtPriceX96(PoolId perpId, uint32 lookbackWindow) external view returns (uint256 twAvg) {
+    /// @notice Returns the current EMA of the sqrt mark price, scaled by 2^96
+    /// @param perpId The ID of the perp to get the EMA sqrt price of
+    /// @return emaSqrtPriceX96 The EMA sqrt price
+    function emaSqrtMarkPriceX96(PoolId perpId) external view returns (uint256 emaSqrtPriceX96) {
         (uint160 sqrtPrice,,,) = StateLibrary.getSlot0(POOL_MANAGER, perpId);
         return
-            TwAvg.timeWeightedAvg(
-                states[perpId].twAvg, lookbackWindow, SafeCastLib.toUint32(block.timestamp), sqrtPrice
+            Ema.current(states[perpId].markEma, sqrtPrice, SafeCastLib.toUint32(block.timestamp), cfgs[perpId].emaTau);
+    }
+
+    /// @notice Returns the current EMA of the index price, scaled by 2^96
+    /// @param perpId The ID of the perp to get the EMA index price of
+    /// @return emaIndex The EMA index price
+    function emaIndexPriceX96(PoolId perpId) external view returns (uint256 emaIndex) {
+        uint256 currentIndex = IBeacon(cfgs[perpId].beacon).index();
+        return
+            Ema.current(
+                states[perpId].indexEma, currentIndex, SafeCastLib.toUint32(block.timestamp), cfgs[perpId].emaTau
             );
     }
 

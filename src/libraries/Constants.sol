@@ -14,7 +14,6 @@ uint24 constant ONE_HALF = 5e5; // 1/2 * 10^6
 uint256 constant WAD = 1e18;
 
 int24 constant TICK_SPACING = 30;
-uint32 constant TWAVG_WINDOW = 1 hours;
 uint24 constant MIN_OPENING_MARGIN = 5e6; // 5 USDC
 uint256 constant INTERVAL = 1 days;
 uint160 constant MIN_SQRT_PRICE_X96 = 79228162514264337593543951; // sqrt(1e-6) * 2^96
