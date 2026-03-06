@@ -45,7 +45,6 @@ abstract contract PerpManagerTestBase is Test {
 
     struct DeployBeaconInputs {
         uint256 initialBeaconIndexX96;
-        uint16 initialBeaconCardinalityCap;
     }
 
     struct RegisterBeaconAndModulesInputs {
@@ -181,6 +180,7 @@ abstract contract PerpManagerTestBase is Test {
 
         params = IPerpManager.CreatePerpParams({
             beacon: beacon,
+            emaTau: 1 hours,
             fees: fees,
             marginRatios: marginRatios,
             lockupPeriod: lockup,
@@ -555,7 +555,7 @@ abstract contract PerpManagerTestBase is Test {
     }
 
     function config(PoolId perpId) internal view returns (IPerpManager.PerpConfig memory cfg) {
-        (cfg.key, cfg.creator, cfg.vault, cfg.beacon,,,,) = perpManager.cfgs(perpId);
+        (cfg.key, cfg.creator, cfg.vault, cfg.beacon, cfg.emaTau,,,,) = perpManager.cfgs(perpId);
 
         cfg.fees = fees;
         cfg.marginRatios = marginRatios;
@@ -667,10 +667,10 @@ abstract contract PerpManagerTestBase is Test {
     function sqrtPriceLimitX96(PoolId perpId, bool zeroForOne) internal returns (uint160 limit) {
         IPerpManager.PerpConfig memory perpConfig = config(perpId);
 
-        uint256 twAvgSqrtPX96 = perpManager.timeWeightedAvgSqrtPriceX96(perpId, TWAVG_WINDOW);
+        uint256 emaSqrtPX96 = perpManager.emaSqrtMarkPriceX96(perpId);
         uint256 multiplierX96 = perpConfig.sqrtPriceImpactLimit.sqrtPriceImpactLimit(perpConfig, zeroForOne);
 
-        uint256 limit256 = twAvgSqrtPX96.fullMulDiv(multiplierX96, UINT_Q96);
+        uint256 limit256 = emaSqrtPX96.fullMulDiv(multiplierX96, UINT_Q96);
 
         if (limit256 > MAX_SQRT_PRICE_X96) limit256 = MAX_SQRT_PRICE_X96 - 1;
         if (limit256 < MIN_SQRT_PRICE_X96) limit256 = MIN_SQRT_PRICE_X96 + 1;

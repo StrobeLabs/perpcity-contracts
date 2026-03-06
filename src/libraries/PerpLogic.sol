@@ -4,6 +4,7 @@ pragma solidity 0.8.30;
 import {PerpVault} from "../PerpVault.sol";
 import {IPerpManager as Mgr} from "../interfaces/IPerpManager.sol";
 import "./Constants.sol";
+import {Ema} from "./Ema.sol";
 import {Funding} from "./Funding.sol";
 import {Quoter} from "./Quoter.sol";
 import {SignedMath} from "./SignedMath.sol";
@@ -13,7 +14,6 @@ import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
-import {TwAvg} from "@strobe/beacons/src/libraries/TwAvg.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -22,7 +22,7 @@ import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 /// @title PerpLogic
 /// @notice Library for the logic of the perp manager
 library PerpLogic {
-    using TwAvg for TwAvg.State;
+    using Ema for Ema.State;
     using FixedPointMathLib for *;
     using StateLibrary for IPoolManager;
     using SafeCastLib for *;
@@ -63,14 +63,16 @@ library PerpLogic {
             creator: msg.sender,
             vault: address(new PerpVault(address(this))),
             beacon: params.beacon,
+            emaTau: params.emaTau,
             fees: params.fees,
             marginRatios: params.marginRatios,
             lockupPeriod: params.lockupPeriod,
             sqrtPriceImpactLimit: params.sqrtPriceImpactLimit
         });
 
-        // initialize the perp's twAvg state with the first observation
-        perpStates[perpId].twAvg.initialize(uint32(block.timestamp));
+        // initialize the perp's EMA states for mark and index prices
+        perpStates[perpId].markEma.initialize(startingSqrtPriceX96, uint32(block.timestamp));
+        perpStates[perpId].indexEma.initialize(beaconIndexX96, uint32(block.timestamp));
 
         emit Mgr.PerpCreated(perpId, params.beacon, startingSqrtPriceX96, beaconIndexX96);
     }
@@ -252,11 +254,12 @@ library PerpLogic {
         // ensure margin ratio is within bounds
         if (mr < pos.marginRatios.min || mr > pos.marginRatios.max) revert Mgr.InvalidMarginRatio();
 
-        // write a twAvg observation (time has passed since last update & sqrtPriceX96 has changed if taker pos opened)
-        perpState.twAvg.write(uint32(block.timestamp), sqrtPriceX96);
+        // update EMA states (time has passed since last update & sqrtPriceX96 has changed if taker pos opened)
+        perpState.markEma.update(sqrtPriceX96, uint32(block.timestamp), perpConfig.emaTau);
+        perpState.indexEma.update(IBeacon(perpConfig.beacon).index(), uint32(block.timestamp), perpConfig.emaTau);
 
-        // fundingPerSec updated after price change & new twAvg observation to capture latest twAvgMark & twAvgIndex
-        perpState.updateFundingPerSecond(perpConfig.beacon, sqrtPriceX96);
+        // fundingPerSec updated after price change & new EMA update to capture latest mark & index EMAs
+        perpState.updateFundingPerSecond(perpConfig.beacon, sqrtPriceX96, perpConfig.emaTau);
         // update util fee per second to capture new utilization ratio
         perpState.utilization.updateUtilFeePerSec(perpConfig.fees.utilizationFee(perpConfig.key));
 
@@ -357,8 +360,9 @@ library PerpLogic {
 
         // 11. update perp state (funding rate, utilization rate, etc.)
         (sqrtPriceX96,,,) = POOL_MANAGER.getSlot0(perpConfig.key.toId());
-        perpState.twAvg.write(uint32(block.timestamp), sqrtPriceX96);
-        perpState.updateFundingPerSecond(perpConfig.beacon, sqrtPriceX96);
+        perpState.markEma.update(sqrtPriceX96, uint32(block.timestamp), perpConfig.emaTau);
+        perpState.indexEma.update(IBeacon(perpConfig.beacon).index(), uint32(block.timestamp), perpConfig.emaTau);
+        perpState.updateFundingPerSecond(perpConfig.beacon, sqrtPriceX96, perpConfig.emaTau);
         perpState.utilization.updateUtilFeePerSec(perpConfig.fees.utilizationFee(perpConfig.key));
 
         // 12. simulate closing to get notional value - done in PerpManager
@@ -398,14 +402,15 @@ library PerpLogic {
         // if taker, notional value = (perp amount * price)
         (uint160 sqrtPriceX96,,,) = POOL_MANAGER.getSlot0(perpConfig.key.toId());
 
-        // mark unchanged, but time passed — update cumuls, write a twAvg obs, & refresh funding rate w/ latest twAvgs
+        // mark unchanged, but time passed — update cumuls, update EMAs, & refresh funding rate w/ latest EMAs
         perpState.funding.updateCumlFunding(sqrtPriceX96);
         // update cumulative utilizations based on util fee per second at last update and seconds passed since then
         perpState.utilization.updateCumlUtilization(perpConfig.key, perpState.longOI + perpState.shortOI);
 
-        perpState.twAvg.write(uint32(block.timestamp), sqrtPriceX96);
+        perpState.markEma.update(sqrtPriceX96, uint32(block.timestamp), perpConfig.emaTau);
+        perpState.indexEma.update(IBeacon(perpConfig.beacon).index(), uint32(block.timestamp), perpConfig.emaTau);
 
-        perpState.updateFundingPerSecond(perpConfig.beacon, sqrtPriceX96);
+        perpState.updateFundingPerSecond(perpConfig.beacon, sqrtPriceX96, perpConfig.emaTau);
         perpState.utilization.updateUtilFeePerSec(perpConfig.fees.utilizationFee(perpConfig.key));
 
         // margin ratio = margin / notional value
@@ -590,9 +595,10 @@ library PerpLogic {
             if (isLiquidation) USDC.safeTransferFrom(perpConfig.vault, msg.sender, liquidationFeeAmt);
         }
 
-        // time passed and mark may have changed, so write a twAvg observation and update funding rate
-        perpState.twAvg.write(uint32(block.timestamp), sqrtPriceX96);
-        perpState.updateFundingPerSecond(perpConfig.beacon, sqrtPriceX96);
+        // time passed and mark may have changed, so update EMAs and funding rate
+        perpState.markEma.update(sqrtPriceX96, uint32(block.timestamp), perpConfig.emaTau);
+        perpState.indexEma.update(IBeacon(perpConfig.beacon).index(), uint32(block.timestamp), perpConfig.emaTau);
+        perpState.updateFundingPerSecond(perpConfig.beacon, sqrtPriceX96, perpConfig.emaTau);
         // update util fee per second to capture new utilization ratio
         perpState.utilization.updateUtilFeePerSec(perpConfig.fees.utilizationFee(perpConfig.key));
 
@@ -669,7 +675,7 @@ library PerpLogic {
         }
     }
 
-    /// @notice Calculates the sqrt price limit for a swap using maximum allowed deviation from mark twap
+    /// @notice Calculates the sqrt price limit for a swap using maximum allowed deviation from mark EMA
     /// @dev Used in openPosition and closePosition swaps
     /// @param perpState The state of the perp to calculate the sqrt price limit for
     /// @param sqrtPriceX96 The current sqrt price of the perp
@@ -683,15 +689,15 @@ library PerpLogic {
         bool zeroForOne,
         bool isQuoting
     ) internal returns (uint160 limit) {
-        // get the time-weighted average sqrt price of the perp
-        uint256 twAvgSqrtPX96 = perpState.twAvg.timeWeightedAvg(TWAVG_WINDOW, uint32(block.timestamp), sqrtPriceX96);
-        // the sqrt factor used on twAvgSqrtPX96 to get a sqrt price limit is based on swap direction
-        // e.g. on a long, 10% higher than current twAvgPrice would have a multiplier of sqrt(1.1) * 2^96
+        // get the EMA sqrt price of the perp
+        uint256 emaSqrtPX96 = perpState.markEma.current(sqrtPriceX96, uint32(block.timestamp), perpConfig.emaTau);
+        // the sqrt factor used on emaSqrtPX96 to get a sqrt price limit is based on swap direction
+        // e.g. on a long, 10% higher than current emaPrice would have a multiplier of sqrt(1.1) * 2^96
         uint256 multiplierX96 = perpConfig.sqrtPriceImpactLimit.sqrtPriceImpactLimit(perpConfig, zeroForOne);
 
-        // sqrtPriceLimit = twAvgSqrtPrice * multiplier; e.g. when price is 100$ and there is a 10% allowed upward
+        // sqrtPriceLimit = emaSqrtPrice * multiplier; e.g. when price is 100$ and there is a 10% allowed upward
         // movement, sqrtPriceLimit = sqrt(1.1) * sqrt(100) = sqrt(110)
-        uint256 limit256 = twAvgSqrtPX96.fullMulDiv(multiplierX96, UINT_Q96);
+        uint256 limit256 = emaSqrtPX96.fullMulDiv(multiplierX96, UINT_Q96);
 
         // if the computed sqrt price limit lies outside the min or max bounds of a Uniswap pool, restrict it
         // if this is used for a quote, we override the limit to allow a full swap

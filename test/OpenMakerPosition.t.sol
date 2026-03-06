@@ -5,9 +5,10 @@ import {IPerpManager} from "../src/interfaces/IPerpManager.sol";
 
 import {IMarginRatios} from "../src/interfaces/modules/IMarginRatios.sol";
 import "../src/libraries/Constants.sol";
+import {Ema} from "../src/libraries/Ema.sol";
 import {UniV4Router} from "../src/libraries/UniV4Router.sol";
 import {PerpManagerTestBase} from "./base/PerpManagerTestBase.sol";
-import {ITwAvg} from "@strobe/beacons/src/interfaces/ITwAvg.sol";
+import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {Pool} from "@uniswap/v4-core/src/libraries/Pool.sol";
 import {TickBitmap} from "@uniswap/v4-core/src/libraries/TickBitmap.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -73,10 +74,10 @@ contract OpenMakerPositionTest is PerpManagerTestBase {
         // pool / perp state checks
         {
             (uint160 sqrtPriceAfterX96,,,) = slot0(perpId);
-            uint256 twAvgSqrtPriceAfterX96 = perpManager.timeWeightedAvgSqrtPriceX96(perpId, TWAVG_WINDOW);
-            uint256 twAvgMarkX96 = twAvgSqrtPriceAfterX96.fullMulDiv(twAvgSqrtPriceAfterX96, UINT_Q96);
-            uint256 twAvgIndexX96 = ITwAvg(beacon).twAvg(TWAVG_WINDOW);
-            int256 fundingPerSecondAfter = (twAvgMarkX96.toInt256() - twAvgIndexX96.toInt256()) / INTERVAL.toInt256();
+            uint256 emaSqrtPriceAfterX96 = perpManager.emaSqrtMarkPriceX96(perpId);
+            uint256 emaMarkX96 = emaSqrtPriceAfterX96.fullMulDiv(emaSqrtPriceAfterX96, UINT_Q96);
+            uint256 emaIndexX96 = perpManager.emaIndexPriceX96(perpId);
+            int256 fundingPerSecondAfter = (emaMarkX96.toInt256() - emaIndexX96.toInt256()) / INTERVAL.toInt256();
             (uint128 longOIAfter, uint128 shortOIAfter) = perpManager.takerOpenInterest(perpId);
 
             assertEq(sqrtPriceAfterX96, expectedSqrtPriceX96);

@@ -2,13 +2,13 @@
 pragma solidity 0.8.30;
 
 import {IPerpManager as Mgr} from "../interfaces/IPerpManager.sol";
-import {INTERVAL, INT_Q96, TWAVG_WINDOW, UINT_Q96} from "./Constants.sol";
+import {INTERVAL, INT_Q96, UINT_Q96} from "./Constants.sol";
+import {Ema} from "./Ema.sol";
 import {SignedMath} from "./SignedMath.sol";
 import {UniV4Router} from "./UniV4Router.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {ITwAvg} from "@strobe/beacons/src/interfaces/ITwAvg.sol";
-import {TwAvg} from "@strobe/beacons/src/libraries/TwAvg.sol";
+import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -23,7 +23,7 @@ library Funding {
     using SignedMath for *;
     using FixedPointMathLib for *;
     using UniV4Router for IPoolManager;
-    using TwAvg for TwAvg.State;
+    using Ema for Ema.State;
 
     /* STRUCTS */
 
@@ -83,23 +83,29 @@ library Funding {
         fundingState.cumlFundingDivSqrtPX96 += fundingAccruedX96.fullMulDivSigned(INT_Q96, sqrtPriceX96);
     }
 
-    /// @notice Updates the funding per second value to account for new twAvgMarkX96 and twAvgIndexX96
+    /// @notice Updates the funding per second value using EMA of mark and index prices
     /// @dev This should be called after prices change and after updateCumlFunding() is called
-    /// @param perpState The perp state to access twAvg and funding states from
+    /// @param perpState The perp state to access EMA and funding states from
     /// @param beacon The perp's beacon address
     /// @param sqrtPriceX96 The current sqrt price
-    function updateFundingPerSecond(Mgr.PerpState storage perpState, address beacon, uint160 sqrtPriceX96) internal {
-        // get time weighted average of sqrt mark price & square it to get mark TWAP
-        uint256 twAvgSqrtMarkX96 = perpState.twAvg.timeWeightedAvg(TWAVG_WINDOW, uint32(block.timestamp), sqrtPriceX96);
-        uint256 twAvgMarkX96 = twAvgSqrtMarkX96.fullMulDiv(twAvgSqrtMarkX96, UINT_Q96);
+    /// @param emaTau The time constant for EMA decay in seconds
+    function updateFundingPerSecond(
+        Mgr.PerpState storage perpState,
+        address beacon,
+        uint160 sqrtPriceX96,
+        uint32 emaTau
+    ) internal {
+        // get EMA of sqrt mark price & square it to get mark EMA
+        uint256 emaSqrtMarkX96 = perpState.markEma.current(sqrtPriceX96, uint32(block.timestamp), emaTau);
+        uint256 emaMarkX96 = emaSqrtMarkX96.fullMulDiv(emaSqrtMarkX96, UINT_Q96);
 
-        // call beacon to get index TWAP
-        uint256 twAvgIndexX96 = ITwAvg(beacon).twAvg(TWAVG_WINDOW);
+        // get EMA of index price from the perpState (market tracks index EMA, beacon just provides raw index)
+        uint256 emaIndexX96 = perpState.indexEma.current(IBeacon(beacon).index(), uint32(block.timestamp), emaTau);
 
-        // the amount paid (or received) due to funding per interval is (mark TWAP - index TWAP)
+        // the amount paid (or received) due to funding per interval is (mark EMA - index EMA)
         // if positive (mark > index), longs pay shorts to incentivize downwards price movement towards index
         // if negative (mark < index), shorts pay longs to incentivize upwards price movement towards index
-        int256 fundingPerIntervalX96 = twAvgMarkX96.toInt256() - twAvgIndexX96.toInt256();
+        int256 fundingPerIntervalX96 = emaMarkX96.toInt256() - emaIndexX96.toInt256();
 
         // funding per second is (funding per interval / seconds in an interval)
         perpState.funding.fundingPerSecondX96 = fundingPerIntervalX96 / INTERVAL.toInt256();

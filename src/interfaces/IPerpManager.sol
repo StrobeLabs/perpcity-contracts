@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {Ema} from "../libraries/Ema.sol";
 import {Funding} from "../libraries/Funding.sol";
 import {UtilizationFee} from "../libraries/UtilizationFee.sol";
 import {IFees} from "./modules/IFees.sol";
 import {ILockupPeriod} from "./modules/ILockupPeriod.sol";
 import {IMarginRatios} from "./modules/IMarginRatios.sol";
 import {ISqrtPriceImpactLimit} from "./modules/ISqrtPriceImpactLimit.sol";
-import {TwAvg} from "@strobe/beacons/src/libraries/TwAvg.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 
@@ -28,6 +28,7 @@ interface IPerpManager {
         address creator;
         address vault;
         address beacon;
+        uint32 emaTau; // Time constant for EMA decay in seconds
         IFees fees;
         IMarginRatios marginRatios;
         ILockupPeriod lockupPeriod;
@@ -35,7 +36,8 @@ interface IPerpManager {
     }
 
     struct PerpState {
-        TwAvg.State twAvg;
+        Ema.State markEma;
+        Ema.State indexEma;
         Funding.State funding;
         UtilizationFee.State utilization;
         uint256 cumlBadDebtX96;
@@ -68,6 +70,7 @@ interface IPerpManager {
 
     struct CreatePerpParams {
         address beacon;
+        uint32 emaTau; // Time constant for EMA decay in seconds
         IFees fees;
         IMarginRatios marginRatios;
         ILockupPeriod lockupPeriod;

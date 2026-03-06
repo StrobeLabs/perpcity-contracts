@@ -2,13 +2,7 @@
 pragma solidity 0.8.30;
 
 import {IPerpManager} from "../src/interfaces/IPerpManager.sol";
-import {
-    MAX_SQRT_PRICE_X96,
-    MIN_SQRT_PRICE_X96,
-    TICK_SPACING,
-    TWAVG_WINDOW,
-    UINT_Q96
-} from "../src/libraries/Constants.sol";
+import {MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, TICK_SPACING, UINT_Q96} from "../src/libraries/Constants.sol";
 import {PerpManagerTestBase} from "./base/PerpManagerTestBase.sol";
 import {ERC20} from "@solady/src/tokens/ERC20.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
@@ -60,13 +54,13 @@ contract CreatePerpTest is PerpManagerTestBase {
         assertEq(address(cfg.sqrtPriceImpactLimit), address(sqrtPriceImpactLimit));
 
         // check perp state
-        uint256 twAvgSqrtPriceX96 = perpManager.timeWeightedAvgSqrtPriceX96(perpId, TWAVG_WINDOW);
+        uint256 emaSqrtPriceX96 = perpManager.emaSqrtMarkPriceX96(perpId);
         int256 fundingPerSecondX96 = perpManager.fundingPerSecondX96(perpId);
         uint256 utilFeePerSecX96 = perpManager.utilFeePerSecX96(perpId);
         uint256 insurance = perpManager.insurance(perpId);
         (uint128 longOI, uint128 shortOI) = perpManager.takerOpenInterest(perpId);
 
-        assertEq(twAvgSqrtPriceX96, expectedSqrtPriceX96);
+        assertEq(emaSqrtPriceX96, expectedSqrtPriceX96);
         assertEq(fundingPerSecondX96, 0);
         assertEq(utilFeePerSecX96, 0);
         assertEq(insurance, 0);
