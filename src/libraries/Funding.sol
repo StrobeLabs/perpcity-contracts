@@ -1,14 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IPerpManager as Mgr} from "../interfaces/IPerpManager.sol";
 import {INTERVAL, INT_Q96, UINT_Q96} from "./Constants.sol";
-import {Ema} from "./Ema.sol";
-import {SignedMath} from "./SignedMath.sol";
 import {UniV4Router} from "./UniV4Router.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -20,12 +16,8 @@ import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol
 /// @notice Library for calculating funding
 library Funding {
     using SafeCastLib for *;
-    using SignedMath for *;
     using FixedPointMathLib for *;
     using UniV4Router for IPoolManager;
-    using Ema for Ema.State;
-
-    /* STRUCTS */
 
     /// @notice State that must be stored by contracts using this library
     /// @param lastCumlFundingUpdate The timestamp of the last update to cumlFundingX96 & cumlFundingDivSqrtPX96
@@ -63,8 +55,6 @@ library Funding {
         int256 cumlFundingDivSqrtPOppX96;
     }
 
-    /* FUNCTIONS */
-
     /// @notice Updates the cumulative funding and cumulative funding divided by sqrt price values to account for
     /// funding accrued since the last update
     /// @dev This should be called before prices change and before updateFundingPerSecond() is called because funding
@@ -80,35 +70,14 @@ library Funding {
         fundingState.cumlFundingX96 += fundingAccruedX96;
 
         // cumlFundingDivSqrtPX96 update = funding accrued / √markPrice
-        fundingState.cumlFundingDivSqrtPX96 += fundingAccruedX96.fullMulDivSigned(INT_Q96, sqrtPriceX96);
+        fundingState.cumlFundingDivSqrtPX96 += fullMulDivSigned(fundingAccruedX96, INT_Q96, sqrtPriceX96);
     }
 
-    /// @notice Updates the funding per second value using EMA of mark and index prices
-    /// @dev This should be called after prices change and after updateCumlFunding() is called
-    /// @param perpState The perp state to access EMA and funding states from
-    /// @param beacon The perp's beacon address
-    /// @param sqrtPriceX96 The current sqrt price
-    /// @param emaTau The time constant for EMA decay in seconds
-    function updateFundingPerSecond(
-        Mgr.PerpState storage perpState,
-        address beacon,
-        uint160 sqrtPriceX96,
-        uint32 emaTau
-    ) internal {
-        // get EMA of sqrt mark price & square it to get mark EMA
-        uint256 emaSqrtMarkX96 = perpState.markEma.current(sqrtPriceX96, uint32(block.timestamp), emaTau);
-        uint256 emaMarkX96 = emaSqrtMarkX96.fullMulDiv(emaSqrtMarkX96, UINT_Q96);
-
-        // get EMA of index price from the perpState (market tracks index EMA, beacon just provides raw index)
-        uint256 emaIndexX96 = perpState.indexEma.current(IBeacon(beacon).index(), uint32(block.timestamp), emaTau);
-
-        // the amount paid (or received) due to funding per interval is (mark EMA - index EMA)
-        // if positive (mark > index), longs pay shorts to incentivize downwards price movement towards index
-        // if negative (mark < index), shorts pay longs to incentivize upwards price movement towards index
+    function updateFundingPerSecond(State storage state, uint256 emaMarkX96, uint256 emaIndexX96) internal {
         int256 fundingPerIntervalX96 = emaMarkX96.toInt256() - emaIndexX96.toInt256();
 
         // funding per second is (funding per interval / seconds in an interval)
-        perpState.funding.fundingPerSecondX96 = fundingPerIntervalX96 / INTERVAL.toInt256();
+        state.fundingPerSecondX96 = fundingPerIntervalX96 / INTERVAL.toInt256();
     }
 
     /// @notice Initializes a specified tick in State.ticks
@@ -241,29 +210,28 @@ library Funding {
     /// @dev No funding is accrued from a maker's inventory when the price is above the maker's range since their
     /// entire holdings are converted to usd (must hold usd to serve downward price moves)
     /// @param state The calling contract's funding state
-    /// @param makerPos Details specific to the maker position
     /// @param currentTick The perp's current tick
     /// @return funding The funding component for the maker position
-    function makerInventoryFunding(State storage state, Mgr.MakerDetails memory makerPos, int24 currentTick)
+    function makerInventoryFunding(State storage state, int24 tickLower, int24 tickUpper, int24 currentTick, uint128 liquidity, int256 entryCumlFundingBelowX96, int256 entryCumlFundingDivSqrtPWithinX96, int256 entryCumlFundingWithinX96)
         internal
         view
         returns (int256)
     {
-        uint160 sqrtLowerX96 = TickMath.getSqrtPriceAtTick(makerPos.tickLower);
-        uint160 sqrtUpperX96 = TickMath.getSqrtPriceAtTick(makerPos.tickUpper);
+        uint160 sqrtLowerX96 = TickMath.getSqrtPriceAtTick(tickLower);
+        uint160 sqrtUpperX96 = TickMath.getSqrtPriceAtTick(tickUpper);
 
         (int256 cumlFundingBelowX96, int256 cumlFundingWithinX96, int256 cumlFundingDivSqrtPWithinX96) =
-            cumlFundingRanges(state, makerPos.tickLower, makerPos.tickUpper, currentTick);
+            cumlFundingRanges(state, tickLower, tickUpper, currentTick);
 
         // Calculating funding below the maker's range:
         // get the amount of perps held by the maker when price is below the maker's range. Recall that makers sell off
         // usd and buy perps for downward price moves, so they hold their max perp amount when price is below the range
-        uint256 perpAmtBelow = LiquidityAmounts.getAmount0ForLiquidity(sqrtLowerX96, sqrtUpperX96, makerPos.liquidity);
+        uint256 perpAmtBelow = LiquidityAmounts.getAmount0ForLiquidity(sqrtLowerX96, sqrtUpperX96, liquidity);
 
         // calculate funding accrued per perp held while price was below the range since entry and multiply by the
         // number of perps held by this position when price is below range
-        int256 deltaCumlFundingBelowX96 = cumlFundingBelowX96 - makerPos.entryCumlFundingBelowX96;
-        int256 fundingBelow = perpAmtBelow.toInt256().fullMulDivSigned(deltaCumlFundingBelowX96, UINT_Q96);
+        int256 deltaCumlFundingBelowX96 = cumlFundingBelowX96 - entryCumlFundingBelowX96;
+        int256 fundingBelow = fullMulDivSigned(perpAmtBelow.toInt256(), deltaCumlFundingBelowX96, UINT_Q96);
 
         // Calculating funding within the maker's range:
         // recall that liquidity * (1 / √mark — 1 / √upper) is the amount of perp contracts held by the maker when
@@ -272,17 +240,17 @@ library Funding {
         // can be represented as liquidity * (funding / √mark — funding / √upper)
 
         // Ignoring liquidity, first part of the second term (funding / √mark) is just ΔcumlFundingDivSqrtPWithinX96
-        int256 fundingDivSqrtMarkX96 = cumlFundingDivSqrtPWithinX96 - makerPos.entryCumlFundingDivSqrtPWithinX96;
+        int256 fundingDivSqrtMarkX96 = cumlFundingDivSqrtPWithinX96 - entryCumlFundingDivSqrtPWithinX96;
 
         // For the second term, since sqrt upper is constant, we can take ΔcumlFundingWithinX96 and divide by sqrt upper
-        int256 deltaCumlFundingWithinX96 = cumlFundingWithinX96 - makerPos.entryCumlFundingWithinX96;
-        int256 fundingDivSqrtUpperX96 = deltaCumlFundingWithinX96.fullMulDivSigned(INT_Q96, sqrtUpperX96);
+        int256 deltaCumlFundingWithinX96 = cumlFundingWithinX96 - entryCumlFundingWithinX96;
+        int256 fundingDivSqrtUpperX96 = fullMulDivSigned(deltaCumlFundingWithinX96, INT_Q96, sqrtUpperX96);
 
         // (1 / √mark — 1 / √upper)
         int256 rangeComponentX96 = fundingDivSqrtMarkX96 - fundingDivSqrtUpperX96;
 
         // liquidity * (1 / √mark — 1 / √upper)
-        int256 fundingWithin = makerPos.liquidity.toInt256().fullMulDivSigned(rangeComponentX96, UINT_Q96);
+        int256 fundingWithin = fullMulDivSigned(liquidity.toInt256(), rangeComponentX96, UINT_Q96);
 
         return fundingBelow + fundingWithin;
     }
@@ -290,17 +258,47 @@ library Funding {
     /// @notice Calculates the funding payment of an open maker or taker position
     /// @dev This should be called after updateCumlFunding() to account for the time passed since the last update. If
     /// `payment` is positive, then that amount is paid by the holder. If negative, that amount is sent to the holder.
-    /// @param state The calling contract's funding state
-    /// @param pos The position to calculate funding for
-    /// @param currentTick The perp's current tick
-    /// @return payment The funding payment of the position
-    function payment(State storage state, Mgr.Position memory pos, int24 currentTick) internal view returns (int256) {
+    function payment(State storage state, int256 entryPerpDelta, int256 entryCumlFundingX96, uint128 liquidity, int24 currentTick, int24 tickLower, int24 tickUpper, int256 entryCumlFundingBelowX96, int256 entryCumlFundingDivSqrtPWithinX96, int256 entryCumlFundingWithinX96) internal view returns (int256) {
         // the base funding payment is the position size * funding accrued per perp since entry. Perp delta is negative
         // if short, so payment's signage is corrected. Maker perp delta will always be <=0 since perps are sent in
-        int256 funding = pos.entryPerpDelta.fullMulDivSigned(state.cumlFundingX96 - pos.entryCumlFundingX96, UINT_Q96);
+        int256 funding = fullMulDivSigned(entryPerpDelta, state.cumlFundingX96 - entryCumlFundingX96, UINT_Q96);
         // if maker, we calculate funding using the amount of perps sent / received over time as position size
         // i.e. (funding for a maker's remaining inventory over time - funding for starting inventory (payment is <= 0))
-        if (pos.makerDetails.liquidity > 0) funding += makerInventoryFunding(state, pos.makerDetails, currentTick);
+        if (liquidity > 0) funding += makerInventoryFunding(state, tickLower, tickUpper, currentTick, liquidity, entryCumlFundingBelowX96, entryCumlFundingDivSqrtPWithinX96, entryCumlFundingWithinX96);
         return funding;
+    }
+
+    /// @notice Returns `floor(x * y / d)` where `x` and `y` are signed integers and `d` is an unsigned integer
+    /// @dev This function uses FixedPointMathLib.mulDiv. This function reverts if `x * y` overflows, or `d` is zero.
+    /// @param a The first signed integer
+    /// @param b The second signed integer
+    /// @param denominator The denominator
+    /// @return result The result of the multiplication and division
+    function mulDivSigned(int256 a, int256 b, uint256 denominator) internal pure returns (int256 result) {
+        // convert the signed integers to unsigned while keeping track of the resulting sign after multiplication
+        uint256 unsignedA = FixedPointMathLib.abs(a);
+        uint256 unsignedB = FixedPointMathLib.abs(b);
+        bool negative = ((a < 0 && b > 0) || (a > 0 && b < 0)) ? true : false;
+
+        // use mulDiv to calculate absolute value of the result, then convert back to a signed integer and add signage
+        uint256 unsignedResult = FixedPointMathLib.mulDiv(unsignedA, unsignedB, denominator);
+        return negative ? -SafeCastLib.toInt256(unsignedResult) : SafeCastLib.toInt256(unsignedResult);
+    }
+
+    /// @notice Returns `floor(x * y / d)` where `x` and `y` are signed integers and `d` is an unsigned integer
+    /// @dev This function uses FixedPointMathLib.fullMulDiv. This function reverts if `d` is zero.
+    /// @param a The first signed integer
+    /// @param b The second signed integer
+    /// @param denominator The denominator
+    /// @return result The result of the multiplication and division
+    function fullMulDivSigned(int256 a, int256 b, uint256 denominator) internal pure returns (int256 result) {
+        // convert the signed integers to unsigned while keeping track of the resulting sign after multiplication
+        uint256 unsignedA = FixedPointMathLib.abs(a);
+        uint256 unsignedB = FixedPointMathLib.abs(b);
+        bool negative = ((a < 0 && b > 0) || (a > 0 && b < 0)) ? true : false;
+
+        // use fullMulDiv to calculate absolute value of result, then convert back to a signed integer and add signage
+        uint256 unsignedResult = FixedPointMathLib.fullMulDiv(unsignedA, unsignedB, denominator);
+        return negative ? -SafeCastLib.toInt256(unsignedResult) : SafeCastLib.toInt256(unsignedResult);
     }
 }

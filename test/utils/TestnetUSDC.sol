@@ -2,8 +2,13 @@
 pragma solidity 0.8.30;
 
 import {ERC20} from "@solady/src/tokens/ERC20.sol";
+import {Ownable} from "@solady/src/auth/Ownable.sol";
 
-contract TestnetUSDC is ERC20 {
+contract TestnetUSDC is ERC20, Ownable {
+    constructor(address owner) ERC20() Ownable() {
+        _initializeOwner(owner);
+    }
+
     function name() public pure override returns (string memory) {
         return "Testnet USDC";
     }
@@ -16,7 +21,7 @@ contract TestnetUSDC is ERC20 {
         return 6;
     }
 
-    function mint(address to, uint256 amount) external {
+    function mint(address to, uint256 amount) external onlyOwner {
         _mint(to, amount);
     }
 }

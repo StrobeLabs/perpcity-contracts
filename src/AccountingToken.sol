@@ -8,25 +8,20 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 /// @title AccountingToken
 /// @notice A valueless token representing either perp contracts or usd, only held by Uniswap PoolManager
 contract AccountingToken is ERC20 {
-    /* STORAGE */
-
     /// @notice Whether the token has been initialized
     bool public isInitialized;
-
-    /* ERRORS */
 
     /// @notice Thrown when trying to initialize a token that has already been initialized
     error AlreadyInitialized();
     /// @notice Thrown when trying to transfer the token
     error TransferNotAllowed();
 
-    /* FUNCTIONS */
-
-    /// @notice Mints accounting tokens to `PoolManager` to increase msg.sender's ERC6909 balance
+    /// @notice Mints accounting tokens to `PoolManager` to increase perp's ERC6909 balance
     /// @dev This is called on each perp creation for a perp accounting token and usd accounting token
     /// This can only be called once for each accounting token's lifetime
-    function initialize() external {
+    function initialize(address perp) external {
         if (isInitialized) revert AlreadyInitialized();
+        isInitialized = true;
 
         // wrap this token address into a Uniswap Currency
         Currency currency = Currency.wrap(address(this));
@@ -38,13 +33,11 @@ contract AccountingToken is ERC20 {
         // mint amountToMint accounting tokens to the PoolManager, increasing the delta by amountToMint
         _mint(address(POOL_MANAGER), ACCOUNTING_TOKEN_SUPPLY);
 
-        // use up the positive delta to mint amountToMint ERC6909 tokens to msg.sender
-        POOL_MANAGER.mint(msg.sender, currency.toId(), ACCOUNTING_TOKEN_SUPPLY);
+        // use up the positive delta to mint amountToMint ERC6909 tokens to perp
+        POOL_MANAGER.mint(perp, currency.toId(), ACCOUNTING_TOKEN_SUPPLY);
 
         // ensure the delta is settled in PoolManager
         POOL_MANAGER.settle();
-
-        isInitialized = true;
     }
 
     /// @inheritdoc ERC20

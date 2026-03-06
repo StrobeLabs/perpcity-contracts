@@ -3,7 +3,6 @@ pragma solidity 0.8.30;
 
 import {AccountingToken} from "../AccountingToken.sol";
 import {POOL_MANAGER} from "./Constants.sol";
-import {Quoter} from "./Quoter.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {BitMath} from "@uniswap/v4-core/src/libraries/BitMath.sol";
@@ -20,16 +19,6 @@ import {SafeCastLib} from "solady/utils/SafeCastLib.sol";
 library UniV4Router {
     using StateLibrary for IPoolManager;
     using SafeCastLib for *;
-
-    /* STRUCTS */
-
-    /// @notice Configuration parameters for creating a pool
-    /// @param tickSpacing The tick spacing to create the pool with
-    /// @param startingSqrtPriceX96 The starting square root price of the pool scaled by 2^96
-    struct CreatePoolConfig {
-        int24 tickSpacing;
-        uint160 startingSqrtPriceX96;
-    }
 
     /// @notice Configuration parameters for modifying liquidity in a Uniswap pool
     /// @param poolKey The key of the pool to modify liquidity for
@@ -85,29 +74,17 @@ library UniV4Router {
         SwapConfig second;
     }
 
-    /* CONSTANTS */
-
-    /// @notice The action number that corresponds to creating a pool
-    uint8 constant CREATE_POOL = 0x00;
     /// @notice The action number that corresponds to modifying liquidity in a pool
-    uint8 constant MODIFY_LIQUIDITY = 0x01;
+    uint8 constant MODIFY_LIQUIDITY = 0x00;
     /// @notice The action number that corresponds to swapping in a pool
-    uint8 constant SWAP = 0x02;
+    uint8 constant SWAP = 0x01;
     /// @notice The action number that corresponds to distributing currency1 to LPs in a pool
-    uint8 constant DONATE = 0x03;
-    /// @notice The action number that corresponds to quoting a swap without changing state
-    uint8 constant QUOTE_SWAP = 0x04;
-    /// @notice The action number that corresponds to quoting two sequential swaps without changing state
-    uint8 constant QUOTE_TWO_SWAPS = 0x05;
-
-    /* ERRORS */
+    uint8 constant DONATE = 0x02;
 
     /// @notice Thrown when the amount sent in is greater than the maximum amount specified
     error MaximumAmountExceeded();
     /// @notice Thrown when the amount received is less than the minimum amount specified
     error MinimumAmountInsufficient();
-
-    /* FUNCTIONS */
 
     /// @notice Unlocks the pool manager, passing on a specified action and encoded params
     /// @dev This function can take an invalid action but will revert when UnlockCallback is called
@@ -122,35 +99,6 @@ library UniV4Router {
         // the pool manager will call UnlockCallback and pass this to data to it
         bytes memory unlockData = abi.encode(action, encodedParams);
         return POOL_MANAGER.unlock(unlockData);
-    }
-
-    /// @notice Creates a new pool in Uniswap with the given parameters
-    /// @param params The parameters for creating the pool
-    /// @return encodedPoolKey The encoded pool key of the newly created pool
-    function createPool(CreatePoolConfig memory params) internal returns (bytes memory encodedPoolKey) {
-        // create two accounting tokens
-        // currency0 will always represent perp contracts and currency1 will always represent usd
-        address currency0 = address(new AccountingToken());
-        address currency1 = address(new AccountingToken());
-
-        // mint accounting tokens to PoolManager and mint ERC6909 tokens to this contract
-        AccountingToken(currency0).initialize();
-        AccountingToken(currency1).initialize();
-
-        // assign smaller address to currency0 and larger address to currency1 to match Uniswap's expected format
-        if (currency0 > currency1) (currency0, currency1) = (currency1, currency0);
-
-        // create pool key with a zero fee and no hook address since this contract will use donate() for custom fees
-        PoolKey memory poolKey = PoolKey({
-            currency0: Currency.wrap(currency0),
-            currency1: Currency.wrap(currency1),
-            fee: 0,
-            tickSpacing: params.tickSpacing,
-            hooks: IHooks(address(0))
-        });
-
-        POOL_MANAGER.initialize(poolKey, params.startingSqrtPriceX96);
-        return abi.encode(poolKey);
     }
 
     /// @notice Modifies liquidity in a Uniswap pool
@@ -241,41 +189,6 @@ library UniV4Router {
         // donate call into PoolManager with empty hook data and clear the currency1 delta
         BalanceDelta donationDelta = POOL_MANAGER.donate(params.poolKey, 0, params.amount, "");
         clearBalance(params.poolKey.currency1, donationDelta.amount1());
-    }
-
-    /// @notice Quotes a swap in a Uniswap pool without changing state
-    /// @dev Always reverts with SwapQuote containing the deltas
-    /// @param params The parameters for the swap to quote
-    function quoteSwap(SwapConfig memory params) internal {
-        int256 amountSpecified =
-            params.isExactIn ? -params.amountSpecified.toInt256() : params.amountSpecified.toInt256();
-        SwapParams memory swapParams = SwapParams(params.zeroForOne, amountSpecified, params.sqrtPriceLimitX96);
-
-        BalanceDelta swapDelta = POOL_MANAGER.swap(params.poolKey, swapParams, "");
-
-        // Revert with deltas instead of settling balances
-        revert Quoter.SwapQuote(swapDelta.amount0(), swapDelta.amount1());
-    }
-
-    /// @notice Quotes two sequential swaps in a Uniswap pool without changing state
-    /// @dev The second swap executes at the price after the first swap. Always reverts with TwoSwapsQuote
-    /// @param params The configuration for both swaps
-    function quoteTwoSwaps(TwoSwapsConfig memory params) internal {
-        // First swap - this moves the price
-        int256 amount1 =
-            params.first.isExactIn ? -params.first.amountSpecified.toInt256() : params.first.amountSpecified.toInt256();
-        SwapParams memory swapParams1 = SwapParams(params.first.zeroForOne, amount1, params.first.sqrtPriceLimitX96);
-        BalanceDelta delta1 = POOL_MANAGER.swap(params.first.poolKey, swapParams1, "");
-
-        // Second swap - executes at the new price
-        int256 amount2 = params.second.isExactIn
-            ? -params.second.amountSpecified.toInt256()
-            : params.second.amountSpecified.toInt256();
-        SwapParams memory swapParams2 = SwapParams(params.second.zeroForOne, amount2, params.second.sqrtPriceLimitX96);
-        BalanceDelta delta2 = POOL_MANAGER.swap(params.second.poolKey, swapParams2, "");
-
-        // Revert with both deltas
-        revert Quoter.TwoSwapsQuote(delta1.amount0(), delta1.amount1(), delta2.amount0(), delta2.amount1());
     }
 
     /// @notice Clears the credit or debt of a currency in the pool manager

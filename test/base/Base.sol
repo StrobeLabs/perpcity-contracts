@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {Test} from "forge-std/Test.sol";
+import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import {ERC20} from "@solady/src/tokens/ERC20.sol";
+import {BASE_SEPOLIA_POOL_MANAGER, BASE_SEPOLIA_POOL_MANAGER_BYTECODE} from "../utils/PoolManagerBytecode.sol";
+import {USDC, Q96} from "../../src/libraries/Constants.sol";
+import {TestnetUSDC} from "../utils/TestnetUSDC.sol";
+import {BeaconRegistry} from "@strobe/beacons/src/BeaconRegistry.sol";
+import {Perp} from "../../src/Perp.sol";
+import {PerpFactory} from "../../src/PerpFactory.sol";
+import {Fees} from "../../src/modules/upgradeable/Fees.sol";
+import {MarginRatios} from "../../src/modules/upgradeable/MarginRatios.sol";
+import {PriceImpact} from "../../src/modules/upgradeable/PriceImpact.sol";
+import {IPerpFactory} from "../../src/interfaces/IPerpFactory.sol";
+import {BeaconRegistry} from "@strobe/beacons/src/BeaconRegistry.sol";
+import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
+import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
+import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
+import {IPerp} from "../../src/interfaces/IPerp.sol";
+
+abstract contract Base is Test {
+    // --- default market params ---
+    uint256 public constant INITIAL_INDEX = 50 * Q96;
+    address public immutable FEE_RECIPIENT = makeAddr("feeRecipient");
+    uint24 public constant EMA_WINDOW = 15 minutes;
+
+    string public name = "Test Perp";
+    string public symbol = "TEST";
+    // --- default market params ---
+
+    address public owner = makeAddr("owner");
+
+    IPoolManager public poolManager = IPoolManager(BASE_SEPOLIA_POOL_MANAGER);
+    ERC20 public usdc = ERC20(USDC);
+
+    BeaconRegistry public beaconRegistry;
+    PerpFactory public perpFactory;
+
+    Fees public fees;
+    MarginRatios public marginRatios;
+    PriceImpact public priceImpact;
+
+    function setUp() public {
+        // deploy pool manager & usdc
+        vm.etch(BASE_SEPOLIA_POOL_MANAGER, BASE_SEPOLIA_POOL_MANAGER_BYTECODE);
+        deployCodeTo("TestnetUSDC.sol", abi.encode(owner), USDC);
+
+        // deploy beacon registry & perp factory
+        beaconRegistry = new BeaconRegistry(owner);
+        perpFactory = new PerpFactory(owner, beaconRegistry);
+
+        // deploy modules
+        fees = new Fees();
+        marginRatios = new MarginRatios();
+        priceImpact = new PriceImpact();
+
+        // register modules
+        vm.startPrank(owner);
+        perpFactory.registerModule(IPerpFactory.Module.Fees, address(fees));
+        perpFactory.registerModule(IPerpFactory.Module.MarginRatios, address(marginRatios));
+        perpFactory.registerModule(IPerpFactory.Module.PriceImpact, address(priceImpact));
+        vm.stopPrank();
+    }
+
+    function deployAndRegisterBeacon() public returns (IBeacon beacon) {
+        ECDSAVerifier verifier = new ECDSAVerifier(owner);
+        beacon = new IdentityBeacon(verifier, INITIAL_INDEX);
+
+        vm.prank(owner);
+        beaconRegistry.registerBeacon(beacon);
+    }
+
+    function deployAndRegisterBeacon(uint256 initialIndex) public returns (IBeacon beacon) {
+        ECDSAVerifier verifier = new ECDSAVerifier(owner);
+        beacon = new IdentityBeacon(verifier, initialIndex);
+
+        vm.prank(owner);
+        beaconRegistry.registerBeacon(beacon);
+    }
+
+    function deployBeaconAndPerp() public returns (IBeacon beacon, Perp perp) {
+        beacon = deployAndRegisterBeacon();
+        perp = Perp(address(perpFactory.createPerp(beacon, fees, marginRatios, priceImpact, EMA_WINDOW, FEE_RECIPIENT, name, symbol)));
+    }
+}
