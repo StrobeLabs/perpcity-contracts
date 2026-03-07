@@ -29,6 +29,7 @@ contract OpenMakerTest is Base {
         perp.openMaker(MAKER_HOLDER, MARGIN, LIQUIDITY, TICK_LOWER, TICK_UPPER, MAX_AMT0_IN, MAX_AMT1_IN);
 
         // asserts
+        
     }
 
     // function test_openMaker_reverts_MarginTooLow() public {

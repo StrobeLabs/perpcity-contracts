@@ -23,7 +23,7 @@ import {IPerp} from "../../src/interfaces/IPerp.sol";
 abstract contract Base is Test {
     // --- default market params ---
     uint256 public constant INITIAL_INDEX = 50 * Q96;
-    address public immutable FEE_RECIPIENT = makeAddr("feeRecipient");
+    address public immutable FEE_CONTROLLER = makeAddr("feeController");
     uint24 public constant EMA_WINDOW = 15 minutes;
 
     string public name = "Test Perp";
@@ -82,6 +82,6 @@ abstract contract Base is Test {
 
     function deployBeaconAndPerp() public returns (IBeacon beacon, Perp perp) {
         beacon = deployAndRegisterBeacon();
-        perp = Perp(address(perpFactory.createPerp(beacon, fees, marginRatios, priceImpact, EMA_WINDOW, FEE_RECIPIENT, name, symbol)));
+        perp = Perp(address(perpFactory.createPerp(beacon, fees, marginRatios, priceImpact, EMA_WINDOW, FEE_CONTROLLER, name, symbol)));
     }
 }

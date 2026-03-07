@@ -12,6 +12,7 @@ interface IPerp {
     }
 
     struct MakerDetails {
+        uint128 liquidity;
         int24 tickLower;
         int24 tickUpper;
         int256 lastCumlFundingBelowX96;
@@ -33,7 +34,7 @@ interface IPerp {
     event MakerConvertedToTaker();
     event MakerLiquidated();
 
-    error CallerNotFeeRecipient();
+    error CallerNotFeeController();
     error MarginTooLow();
     error LiquidityTooLow();
     error TicksOutOfBounds();
@@ -45,4 +46,12 @@ interface IPerp {
     error UnauthorizedCaller();
     error NegativePositionEquity();
     error NotLiquidatable();
+    /// @notice Thrown when the caller is not the pool manager
+    error NotPoolManager();
+    /// @notice Thrown when an invalid action number is provided
+    error InvalidAction(uint8 action);
+    /// @notice Thrown when the amount sent in is greater than the maximum amount specified
+    error MaximumAmountExceeded();
+    /// @notice Thrown when the amount received is less than the minimum amount specified
+    error MinimumAmountInsufficient();
 }

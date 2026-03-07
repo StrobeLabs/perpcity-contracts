@@ -43,7 +43,7 @@ contract PerpFactory is IPerpFactory, Ownable {
         IMarginRatios marginRatios,
         IPriceImpact priceImpact,
         uint24 emaWindow,
-        address feeRecipient,
+        address feeController,
         string calldata name,
         string calldata symbol
     ) external returns (IPerp perp) {
@@ -75,7 +75,7 @@ contract PerpFactory is IPerpFactory, Ownable {
 
         POOL_MANAGER.initialize(poolKey, sqrtIndexX96);
         
-        perp = new Perp(this, beacon, fees, marginRatios, priceImpact, emaWindow, feeRecipient, _protocolFee, name, symbol, beaconIndexX96, poolKey);
+        perp = new Perp(this, beacon, fees, marginRatios, priceImpact, emaWindow, feeController, _protocolFee, name, symbol, beaconIndexX96, poolKey);
 
         assembly {
             tstore(0, currency0)
