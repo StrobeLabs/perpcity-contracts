@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../base/Base.sol";
+import {Base} from "../Base.sol";
 import {IPerp} from "../../src/interfaces/IPerp.sol";
 import {Perp} from "../../src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
@@ -12,7 +12,7 @@ contract OpenMakerTest is Base {
     address public immutable MAKER_HOLDER = makeAddr("makerHolder");
 
     uint256 public immutable MARGIN = 1000e6;
-    uint256 public immutable LIQUIDITY = 1000;
+    uint128 public immutable LIQUIDITY = 1000;
     int24 public immutable TICK_LOWER = 36870;
     int24 public immutable TICK_UPPER = 39120;
     uint128 public immutable MAX_AMT0_IN = type(uint128).max;
@@ -33,7 +33,7 @@ contract OpenMakerTest is Base {
     }
 
     // function test_openMaker_reverts_MarginTooLow() public {
-
+        
     // }
 
     // function test_openMaker_reverts_LiquidityTooLow() public {

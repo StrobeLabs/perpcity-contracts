@@ -6,6 +6,8 @@ import {IPerpFactory} from "./interfaces/IPerpFactory.sol";
 import {IFees} from "./interfaces/modules/IFees.sol";
 import {IMarginRatios} from "./interfaces/modules/IMarginRatios.sol";
 import {IPriceImpact} from "./interfaces/modules/IPriceImpact.sol";
+import {IPricing} from "./interfaces/modules/IPricing.sol";
+import {IFunding} from "./interfaces/modules/IFunding.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {IBeaconRegistry} from "@strobe/beacons/src/interfaces/IBeaconRegistry.sol";
@@ -39,6 +41,8 @@ contract PerpFactory is IPerpFactory, Ownable {
 
     function createPerp(
         IBeacon beacon,
+        IPricing pricing,
+        IFunding funding,
         IFees fees,
         IMarginRatios marginRatios,
         IPriceImpact priceImpact,
@@ -48,6 +52,8 @@ contract PerpFactory is IPerpFactory, Ownable {
         string calldata symbol
     ) external returns (IPerp perp) {
         if (!BEACON_REGISTRY.isBeaconRegistered(beacon)) revert BeaconNotRegistered();
+        if (!modules[Module.Pricing][address(pricing)]) revert ModuleNotRegistered();
+        if (!modules[Module.Funding][address(funding)]) revert ModuleNotRegistered();
         if (!modules[Module.Fees][address(fees)]) revert ModuleNotRegistered();
         if (!modules[Module.MarginRatios][address(marginRatios)]) revert ModuleNotRegistered();
         if (!modules[Module.PriceImpact][address(priceImpact)]) revert ModuleNotRegistered();
@@ -75,7 +81,7 @@ contract PerpFactory is IPerpFactory, Ownable {
 
         POOL_MANAGER.initialize(poolKey, sqrtIndexX96);
         
-        perp = new Perp(this, beacon, fees, marginRatios, priceImpact, emaWindow, feeController, _protocolFee, name, symbol, beaconIndexX96, poolKey);
+        perp = new Perp(this, beacon, pricing, funding, fees, marginRatios, priceImpact, emaWindow, feeController, _protocolFee, name, symbol, beaconIndexX96, poolKey);
 
         assembly {
             tstore(0, currency0)

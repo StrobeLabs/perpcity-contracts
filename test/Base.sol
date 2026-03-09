@@ -4,21 +4,23 @@ pragma solidity 0.8.30;
 import {Test} from "forge-std/Test.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {ERC20} from "@solady/src/tokens/ERC20.sol";
-import {BASE_SEPOLIA_POOL_MANAGER, BASE_SEPOLIA_POOL_MANAGER_BYTECODE} from "../utils/PoolManagerBytecode.sol";
+import {BASE_SEPOLIA_POOL_MANAGER, BASE_SEPOLIA_POOL_MANAGER_BYTECODE} from "./utils/PoolManagerBytecode.sol";
 import {USDC, Q96} from "../../src/libraries/Constants.sol";
-import {TestnetUSDC} from "../utils/TestnetUSDC.sol";
+import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
 import {BeaconRegistry} from "@strobe/beacons/src/BeaconRegistry.sol";
 import {Perp} from "../../src/Perp.sol";
 import {PerpFactory} from "../../src/PerpFactory.sol";
-import {Fees} from "../../src/modules/upgradeable/Fees.sol";
-import {MarginRatios} from "../../src/modules/upgradeable/MarginRatios.sol";
-import {PriceImpact} from "../../src/modules/upgradeable/PriceImpact.sol";
+import {Pricing} from "../../src/modules/Pricing.sol";
+import {Fees} from "../../src/modules/Fees.sol";
+import {MarginRatios} from "../../src/modules/MarginRatios.sol";
+import {PriceImpact} from "../../src/modules/PriceImpact.sol";
 import {IPerpFactory} from "../../src/interfaces/IPerpFactory.sol";
 import {BeaconRegistry} from "@strobe/beacons/src/BeaconRegistry.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
 import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {IPerp} from "../../src/interfaces/IPerp.sol";
+import {IBeaconRegistry} from "@strobe/beacons/src/interfaces/IBeaconRegistry.sol";
 
 abstract contract Base is Test {
     // --- default market params ---
@@ -38,6 +40,8 @@ abstract contract Base is Test {
     BeaconRegistry public beaconRegistry;
     PerpFactory public perpFactory;
 
+    Pricing public pricing;
+    Funding public funding;
     Fees public fees;
     MarginRatios public marginRatios;
     PriceImpact public priceImpact;
@@ -49,15 +53,19 @@ abstract contract Base is Test {
 
         // deploy beacon registry & perp factory
         beaconRegistry = new BeaconRegistry(owner);
-        perpFactory = new PerpFactory(owner, beaconRegistry);
+        perpFactory = new PerpFactory(owner, IBeaconRegistry(address(beaconRegistry)));
 
         // deploy modules
+        pricing = new Pricing();
+        funding = new Funding();
         fees = new Fees();
         marginRatios = new MarginRatios();
         priceImpact = new PriceImpact();
 
         // register modules
         vm.startPrank(owner);
+        perpFactory.registerModule(IPerpFactory.Module.Pricing, address(pricing));
+        perpFactory.registerModule(IPerpFactory.Module.Funding, address(funding));
         perpFactory.registerModule(IPerpFactory.Module.Fees, address(fees));
         perpFactory.registerModule(IPerpFactory.Module.MarginRatios, address(marginRatios));
         perpFactory.registerModule(IPerpFactory.Module.PriceImpact, address(priceImpact));
@@ -82,6 +90,6 @@ abstract contract Base is Test {
 
     function deployBeaconAndPerp() public returns (IBeacon beacon, Perp perp) {
         beacon = deployAndRegisterBeacon();
-        perp = Perp(address(perpFactory.createPerp(beacon, fees, marginRatios, priceImpact, EMA_WINDOW, FEE_CONTROLLER, name, symbol)));
+        perp = Perp(address(perpFactory.createPerp(beacon, pricing, funding, fees, marginRatios, priceImpact, EMA_WINDOW, FEE_CONTROLLER, name, symbol)));
     }
 }

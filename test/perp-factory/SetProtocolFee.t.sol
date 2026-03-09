@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../base/Base.sol";
+import {Base} from "../Base.sol";
 import {MAX_PROTOCOL_FEE} from "../../src/libraries/Constants.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {IPerpFactory} from "../../src/interfaces/IPerpFactory.sol";

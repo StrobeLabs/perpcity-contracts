@@ -7,6 +7,8 @@ import {IPerp} from "./IPerp.sol";
 /// @notice Interface for the PerpFactory contract
 interface IPerpFactory {
     enum Module {
+        Pricing,
+        Funding,
         Fees,
         MarginRatios,
         Lockup,

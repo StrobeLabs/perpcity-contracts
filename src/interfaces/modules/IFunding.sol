@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+/// @title IFunding
+/// @notice Interface that a funding module must implement.
+interface IFunding {
+    /// @notice Returns the funding paid per day per position size in usd.
+    /// @return funding The funding paid.
+    function funding(uint256 mark, uint256 index, uint256 emaMark, uint256 emaIndex) external returns (int256);
+}

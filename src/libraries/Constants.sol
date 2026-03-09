@@ -15,7 +15,6 @@ uint256 constant Q96 = 0x1000000000000000000000000; // 2^96
 uint256 constant UINT_Q96 = 0x1000000000000000000000000; // 2^96
 int256 constant INT_Q96 = 0x1000000000000000000000000; // 2^96
 uint24 constant SCALE_1E6 = 1e6; // 10^6
-uint24 constant ONE_HALF = 5e5; // 1/2 * 10^6
 
 uint256 constant WAD = 1e18;
 
