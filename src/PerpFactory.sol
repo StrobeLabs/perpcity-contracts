@@ -81,7 +81,7 @@ contract PerpFactory is IPerpFactory, Ownable {
 
         POOL_MANAGER.initialize(poolKey, sqrtIndexX96);
         
-        perp = new Perp(this, beacon, pricing, funding, fees, marginRatios, priceImpact, emaWindow, feeController, _protocolFee, name, symbol, beaconIndexX96, poolKey);
+        perp = new Perp(this, beacon, pricing, funding, fees, marginRatios, priceImpact, emaWindow, feeController, name, symbol, beaconIndexX96, poolKey);
 
         assembly {
             tstore(0, currency0)

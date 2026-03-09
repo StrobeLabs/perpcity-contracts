@@ -25,6 +25,24 @@ interface IPerp {
         uint256 lastCumlUtilizationX96;
     }
 
+    struct Snapshot {
+        int24 tick;
+        uint160 sqrtMarkX96;
+        uint256 markX96;
+        uint256 indexX96;
+        uint256 emaMarkX96;
+        uint256 emaIndexX96;
+    }
+
+    struct SwapResult {
+        int256 perpDelta;
+        int256 usdDelta;
+        uint256 markX96;
+        uint256 perpValue;
+        uint256 totalFeeAmt;
+        uint256 protocolFeeAmt;
+    }
+
     event MakerOpened();
     event TakerOpened();
     event MakerClosed();
@@ -82,4 +100,6 @@ interface IPerp {
         int256 cumlFundingOppX96;
         int256 cumlFundingDivSqrtPOppX96;
     }
+
+    
 }

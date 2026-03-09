@@ -22,7 +22,7 @@ contract CreatePerpTest is Base {
     using SafeTransferLib for address;
 
     function test_createPerp() public {
-        IBeacon beacon = deployAndRegisterBeacon(INITIAL_INDEX);
+        IBeacon beacon = deployAndRegisterBeacon();
         Perp perp = Perp(address(perpFactory.createPerp(beacon, pricing, funding, fees, marginRatios, priceImpact, EMA_WINDOW, FEE_CONTROLLER, name, symbol)));
 
         // perp state
@@ -48,7 +48,7 @@ contract CreatePerpTest is Base {
         (uint160 sqrtPriceX96, , , ) = StateLibrary.getSlot0(poolManager, poolId);
         assertApproxEqAbs(sqrtPriceX96.fullMulDiv(sqrtPriceX96, Q96), INITIAL_INDEX, 2000);
 
-        // accounting token balances
+        // balances
         address currency0 = Currency.unwrap(perp.CURRENCY_0());
         address currency1 = Currency.unwrap(perp.CURRENCY_1());
         uint256 poolManagerCurrency0Balance = currency0.balanceOf(address(poolManager));

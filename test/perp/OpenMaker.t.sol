@@ -6,30 +6,57 @@ import {IPerp} from "../../src/interfaces/IPerp.sol";
 import {Perp} from "../../src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {USDC} from "../../src/libraries/Constants.sol";
+import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 
 contract OpenMakerTest is Base {
-    address public immutable OPEN_MAKER_CALLER = makeAddr("maker");
-    address public immutable MAKER_HOLDER = makeAddr("makerHolder");
-
-    uint256 public immutable MARGIN = 1000e6;
-    uint128 public immutable LIQUIDITY = 1000;
-    int24 public immutable TICK_LOWER = 36870;
-    int24 public immutable TICK_UPPER = 39120;
-    uint128 public immutable MAX_AMT0_IN = type(uint128).max;
-    uint128 public immutable MAX_AMT1_IN = type(uint128).max;
+    using SafeCastLib for *;
 
     function test_openMaker() public {
-        (, Perp perp) = deployBeaconAndPerp();
+        (, Perp perp, PoolId poolId) = deployBeaconAndPerp();
+
+        // state before
+        (, uint24 liqMr) = perp.MARGIN_RATIOS().makerMarginRatios();
 
         deal(USDC, OPEN_MAKER_CALLER, MARGIN);
         vm.prank(OPEN_MAKER_CALLER);
         SafeTransferLib.safeApprove(USDC, address(perp), MARGIN);
 
         vm.prank(OPEN_MAKER_CALLER);
-        perp.openMaker(MAKER_HOLDER, MARGIN, LIQUIDITY, TICK_LOWER, TICK_UPPER, MAX_AMT0_IN, MAX_AMT1_IN);
-
-        // asserts
+        uint256 posId = perp.openMaker(MAKER_HOLDER, MARGIN, LIQUIDITY, TICK_LOWER, TICK_UPPER, MAX_AMT0_IN, MAX_AMT1_IN);
         
+        // position
+        IPerp.Position memory pos = position(perp, posId);
+        assertEq(perp.ownerOf(posId), MAKER_HOLDER);
+        assertEq(pos.margin, MARGIN);
+        assertEq(pos.perpDelta, -1235101);
+        assertEq(pos.usdDelta, -75303541);
+        assertEq(pos.lastCumlFundingX96, 0);
+        assertEq(pos.liqMarginRatio, liqMr);
+        
+        // maker details
+        IPerp.MakerDetails memory makerDetails = makerDetails(perp, posId);
+        assertEq(makerDetails.liquidity, LIQUIDITY);
+        assertEq(makerDetails.tickLower, TICK_LOWER);
+        assertEq(makerDetails.tickUpper, TICK_UPPER);
+        assertEq(makerDetails.lastCumlFundingBelowX96, 0);
+        assertEq(makerDetails.lastCumlFundingWithinX96, 0);
+        assertEq(makerDetails.lastCumlFundingDivSqrtPWithinX96, 0);
+
+        // uniswap pool state
+        uint128 liquidity = StateLibrary.getLiquidity(poolManager, poolId);
+        assertEq(liquidity, LIQUIDITY);
+
+        // balances
+        uint256 perpBalance = SafeTransferLib.balanceOf(USDC, address(perp));
+        uint256 callerBalance = SafeTransferLib.balanceOf(USDC, OPEN_MAKER_CALLER);
+        assertEq(perpBalance, MARGIN);
+        assertEq(callerBalance, 0);
     }
 
     // function test_openMaker_reverts_MarginTooLow() public {

@@ -11,6 +11,7 @@ import {BeaconRegistry} from "@strobe/beacons/src/BeaconRegistry.sol";
 import {Perp} from "../../src/Perp.sol";
 import {PerpFactory} from "../../src/PerpFactory.sol";
 import {Pricing} from "../../src/modules/Pricing.sol";
+import {Funding} from "../../src/modules/Funding.sol";
 import {Fees} from "../../src/modules/Fees.sol";
 import {MarginRatios} from "../../src/modules/MarginRatios.sol";
 import {PriceImpact} from "../../src/modules/PriceImpact.sol";
@@ -21,16 +22,25 @@ import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.s
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {IPerp} from "../../src/interfaces/IPerp.sol";
 import {IBeaconRegistry} from "@strobe/beacons/src/interfaces/IBeaconRegistry.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 
 abstract contract Base is Test {
-    // --- default market params ---
     uint256 public constant INITIAL_INDEX = 50 * Q96;
     address public immutable FEE_CONTROLLER = makeAddr("feeController");
     uint24 public constant EMA_WINDOW = 15 minutes;
 
     string public name = "Test Perp";
     string public symbol = "TEST";
-    // --- default market params ---
+
+    address public immutable OPEN_MAKER_CALLER = makeAddr("maker");
+    address public immutable MAKER_HOLDER = makeAddr("makerHolder");
+
+    uint256 public immutable MARGIN = 200e6;
+    uint128 public immutable LIQUIDITY = 1e8;
+    int24 public immutable TICK_LOWER = 36870; // ~40
+    int24 public immutable TICK_UPPER = 40950; // ~60
+    uint128 public immutable MAX_AMT0_IN = type(uint128).max;
+    uint128 public immutable MAX_AMT1_IN = type(uint128).max;
 
     address public owner = makeAddr("owner");
 
@@ -72,6 +82,21 @@ abstract contract Base is Test {
         vm.stopPrank();
     }
 
+    function position(Perp perp, uint256 posId) public view returns (IPerp.Position memory) {
+        (uint256 margin, int256 perpDelta, int256 usdDelta, int256 lastCumlFundingX96, uint24 liqMarginRatio) = perp.positions(posId);
+        return IPerp.Position(margin, perpDelta, usdDelta, lastCumlFundingX96, liqMarginRatio);
+    }
+
+    function makerDetails(Perp perp, uint256 posId) public view returns (IPerp.MakerDetails memory) {
+        (uint128 liquidity, int24 tickLower, int24 tickUpper, int256 lastCumlFundingBelowX96, int256 lastCumlFundingWithinX96, int256 lastCumlFundingDivSqrtPWithinX96) = perp.makerDetails(posId);
+        return IPerp.MakerDetails(liquidity, tickLower, tickUpper, lastCumlFundingBelowX96, lastCumlFundingWithinX96, lastCumlFundingDivSqrtPWithinX96);
+    }
+
+    function takerDetails(Perp perp, uint256 posId) public view returns (IPerp.TakerDetails memory) {
+        (uint256 lastCumlBadDebtX96, uint256 lastCumlUtilizationX96) = perp.takerDetails(posId);
+        return IPerp.TakerDetails(lastCumlBadDebtX96, lastCumlUtilizationX96);
+    }
+
     function deployAndRegisterBeacon() public returns (IBeacon beacon) {
         ECDSAVerifier verifier = new ECDSAVerifier(owner);
         beacon = new IdentityBeacon(verifier, INITIAL_INDEX);
@@ -88,8 +113,11 @@ abstract contract Base is Test {
         beaconRegistry.registerBeacon(beacon);
     }
 
-    function deployBeaconAndPerp() public returns (IBeacon beacon, Perp perp) {
+    function deployBeaconAndPerp() public returns (IBeacon beacon, Perp perp, PoolId poolId) {
         beacon = deployAndRegisterBeacon();
         perp = Perp(address(perpFactory.createPerp(beacon, pricing, funding, fees, marginRatios, priceImpact, EMA_WINDOW, FEE_CONTROLLER, name, symbol)));
+        poolId = perp.POOL_ID();
     }
+
+
 }
