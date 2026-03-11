@@ -41,7 +41,34 @@ import {TickBitmap} from "@uniswap/v4-core/src/libraries/TickBitmap.sol";
 // TODO: use clear debt / liquidity value terminollgy for makers
 // TODO: restrict margin withdrawal when it brings min margin under min open margin
 
+/// @dev ABOUT
+/// 
+
 /// @dev DEFINITIONS
+/// 
+
+/// @dev UNISWAP & AMM MECHANICS
+/// 
+
+/// @dev MAKER POSITIONS
+/// 
+
+/// @dev TAKER POSITIONS
+/// 
+
+/// @dev FUNDING
+/// 
+
+/// @dev FEES
+/// 
+
+/// @dev PRICE IMPACT
+/// 
+
+/// @dev LIQUIDATION
+/// 
+
+/// @dev BAD DEBT
 /// 
 
 contract Perp is IPerp, IUnlockCallback, ERC721 {

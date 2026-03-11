@@ -145,6 +145,7 @@ abstract contract Base is Test {
     }
 
     function takerFees(Perp perp, int256 perpDelta) public view returns (uint256 totalFeeAmt, uint256 protocolFeeAmt) {
+        // TODO: calculate based on usdSwapDelta
         (uint160 sqrtMarkX96,,,) = StateLibrary.getSlot0(poolManager, perp.POOL_ID());
         uint256 markX96 = sqrtMarkX96.fullMulDiv(sqrtMarkX96, Q96);
         uint256 indexX96 = perp.BEACON().index();

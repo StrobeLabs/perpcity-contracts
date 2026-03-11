@@ -43,7 +43,7 @@ contract OpenTakerTest is Base {
         // taker details
         IPerp.TakerDetails memory takerDetails = takerDetails(perp, posId);
         assertEq(takerDetails.lastCumlBadDebtX96, 0);
-        assertEq(takerDetails.lastCumlUtilizationX96, 0);
+        assertEq(takerDetails.lastCumlUtilFeesX96, 0);
 
         // uniswap state
         (uint160 sqrtPriceX96,int24 tick,,) = StateLibrary.getSlot0(poolManager, poolId);
