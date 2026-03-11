@@ -23,17 +23,17 @@ contract OpenMakerTest is Base {
         // state before
         (, uint24 liqMr) = perp.MARGIN_RATIOS().makerMarginRatios();
 
-        deal(USDC, OPEN_MAKER_CALLER, MARGIN);
+        deal(USDC, OPEN_MAKER_CALLER, MAKER_MARGIN);
         vm.prank(OPEN_MAKER_CALLER);
-        SafeTransferLib.safeApprove(USDC, address(perp), MARGIN);
+        SafeTransferLib.safeApprove(USDC, address(perp), MAKER_MARGIN);
 
         vm.prank(OPEN_MAKER_CALLER);
-        uint256 posId = perp.openMaker(MAKER_HOLDER, MARGIN, LIQUIDITY, TICK_LOWER, TICK_UPPER, MAX_AMT0_IN, MAX_AMT1_IN);
+        uint256 posId = perp.openMaker(MAKER_HOLDER, MAKER_MARGIN, LIQUIDITY, TICK_LOWER, TICK_UPPER, MAX_AMT0_IN, MAX_AMT1_IN);
         
         // position
         IPerp.Position memory pos = position(perp, posId);
         assertEq(perp.ownerOf(posId), MAKER_HOLDER);
-        assertEq(pos.margin, MARGIN);
+        assertEq(pos.margin, MAKER_MARGIN);
         assertEq(pos.perpDelta, -1235101);
         assertEq(pos.usdDelta, -75303541);
         assertEq(pos.lastCumlFundingX96, 0);
@@ -55,7 +55,7 @@ contract OpenMakerTest is Base {
         // balances
         uint256 perpBalance = SafeTransferLib.balanceOf(USDC, address(perp));
         uint256 callerBalance = SafeTransferLib.balanceOf(USDC, OPEN_MAKER_CALLER);
-        assertEq(perpBalance, MARGIN);
+        assertEq(perpBalance, MAKER_MARGIN);
         assertEq(callerBalance, 0);
     }
 

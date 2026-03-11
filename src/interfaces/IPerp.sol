@@ -4,7 +4,7 @@ pragma solidity 0.8.30;
 interface IPerp {
     // TODO pack structs
     struct Position {
-        uint256 margin;
+        uint128 margin;
         int256 perpDelta;
         int256 usdDelta;
         int256 lastCumlFundingX96;
@@ -22,7 +22,7 @@ interface IPerp {
 
     struct TakerDetails {
         uint256 lastCumlBadDebtX96;
-        uint256 lastCumlUtilizationX96;
+        uint256 lastCumlUtilFeesX96;
     }
 
     struct Snapshot {

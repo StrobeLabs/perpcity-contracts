@@ -9,20 +9,20 @@ contract MarginRatios is IMarginRatios {
     /* CONSTANTS */
 
     /// @notice The minimum margin ratio for maker positions, equivalent to 100% or 1x leverage
-    uint24 public constant MIN_MAKER_RATIO = 1e6;
+    uint24 public constant INITIAL_MAKER_RATIO = 1e6;
     /// @notice The margin ratio at which maker positions are liquidatable, equivalent to 50% or 2x leverage
     uint24 public constant LIQUIDATION_MAKER_RATIO = 0.9e6; // 90% / 1.11x leverage
 
     /// @notice The minimum margin ratio for taker positions, equivalent to 10% or 10x leverage
-    uint24 public constant MIN_TAKER_RATIO = 0.1e6;
+    uint24 public constant INITIAL_TAKER_RATIO = 0.1e6;
     /// @notice The margin ratio at which taker positions are liquidatable, equivalent to 5% or 20x leverage
     uint24 public constant LIQUIDATION_TAKER_RATIO = 0.05e6;
 
     function makerMarginRatios() external pure returns (uint24, uint24) {
-        return (MIN_MAKER_RATIO, LIQUIDATION_MAKER_RATIO);
+        return (INITIAL_MAKER_RATIO, LIQUIDATION_MAKER_RATIO);
     }
 
     function takerMarginRatios() external pure returns (uint24, uint24) {
-        return (MIN_TAKER_RATIO, LIQUIDATION_TAKER_RATIO);
+        return (INITIAL_TAKER_RATIO, LIQUIDATION_TAKER_RATIO);
     }
 }

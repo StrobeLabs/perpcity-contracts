@@ -12,5 +12,5 @@ interface IPriceImpact {
     /// @param emaIndex The current index EMA.
     /// @return sqrtMin The minimum sqrt price bound.
     /// @return sqrtMax The maximum sqrt price bound.
-    function sqrtPriceBounds(uint256 mark, uint256 index, uint256 emaMark, uint256 emaIndex) external returns (uint256 sqrtMin, uint256 sqrtMax);
+    function sqrtPriceBounds(uint256 mark, uint256 index, uint256 emaMark, uint256 emaIndex) external view returns (uint256 sqrtMin, uint256 sqrtMax);
 }

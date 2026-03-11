@@ -9,15 +9,15 @@ interface IFees {
     /// @return cFee The creator fee.
     /// @return insFee The insurance fee.
     /// @return lpFee The liquidity provider fee.
-    function fees() external returns (uint24 cFee, uint24 insFee, uint24 lpFee);
+    function fees() external view returns (uint24 cFee, uint24 insFee, uint24 lpFee);
 
     /// @notice Calculates and returns the utilization fee takers are charged per day.
     /// @dev The fee is scaled by 1e6.
     /// @return fee The utilization fee.
-    function utilFee() external returns (uint24);
+    function utilFee() external view returns (uint24);
 
     /// @notice Returns the fee to charge positions on liquidation.
     /// @dev The fee is scaled by 1e6.
     /// @return fee The liquidation fee.
-    function liqFee() external returns (uint24);
+    function liqFee() external view returns (uint24);
 }

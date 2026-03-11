@@ -36,7 +36,6 @@ contract CreatePerpTest is Base {
         assertEq(address(perp.PRICE_IMPACT()), address(priceImpact));
         assertEq(perp.EMA_WINDOW(), EMA_WINDOW);
         assertEq(perp.feeController(), FEE_CONTROLLER);
-        assertEq(perp.protocolFee(), perpFactory.protocolFee());
         assertEq(perp.name(), name);
         assertEq(perp.symbol(), symbol);
         assertEq(perp.emaMarkX96(), INITIAL_INDEX);

@@ -31,9 +31,10 @@ uint256 constant ACCOUNTING_TOKEN_SUPPLY = type(uint120).max;
 
 // these are copied from uniswap
 /// @dev The minimum value that can be returned from #getSqrtPriceAtTick. Equivalent to getSqrtPriceAtTick(MIN_TICK)
-uint160 constant UNISWAP_MIN_SQRT_PRICE = 4295128739;
+uint160 constant UNISWAP_MIN_SQRT_PRICE = 4295128740;
 /// @dev The maximum value that can be returned from #getSqrtPriceAtTick. Equivalent to getSqrtPriceAtTick(MAX_TICK)
-uint160 constant UNISWAP_MAX_SQRT_PRICE = 1461446703485210103287273052203988822378723970342;
+uint160 constant UNISWAP_MAX_SQRT_PRICE = 1461446703485210103287273052203988822378723970341;
+
 
 /// @dev The action number that corresponds to modifying liquidity in a pool
 uint8 constant MODIFY_LIQUIDITY = 0x00;

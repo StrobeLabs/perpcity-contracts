@@ -6,13 +6,13 @@ pragma solidity 0.8.30;
 interface IMarginRatios {
     /// @notice Returns the margin ratios maker positions are checked against.
     /// @dev All margin ratios are scaled by 1e6.
-    /// @return open The minimum opening margin ratio.
+    /// @return init The minimum initial margin ratio.
     /// @return liq The margin ratio at which the position is liquidatable.
-    function makerMarginRatios() external returns (uint24 open, uint24 liq);
+    function makerMarginRatios() external view returns (uint24 init, uint24 liq);
 
     /// @notice Returns the margin ratios taker positions are checked against.
     /// @dev All margin ratios are scaled by 1e6.
-    /// @return open The minimum opening margin ratio.
+    /// @return init The minimum initial margin ratio.
     /// @return liq The margin ratio at which the position is liquidatable.
-    function takerMarginRatios() external returns (uint24 open, uint24 liq);
+    function takerMarginRatios() external view returns (uint24 init, uint24 liq);
 }
