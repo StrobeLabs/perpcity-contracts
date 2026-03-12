@@ -13,6 +13,7 @@ import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {console2 as console} from "forge-std/console2.sol";
 
 contract OpenMakerTest is Base {
     using SafeCastLib for *;
@@ -27,15 +28,17 @@ contract OpenMakerTest is Base {
         vm.prank(OPEN_MAKER_CALLER);
         SafeTransferLib.safeApprove(USDC, address(perp), MAKER_MARGIN);
 
+        uint256 gasBefore = gasleft();
         vm.prank(OPEN_MAKER_CALLER);
         uint256 posId = perp.openMaker(MAKER_HOLDER, MAKER_MARGIN, LIQUIDITY, TICK_LOWER, TICK_UPPER, MAX_AMT0_IN, MAX_AMT1_IN);
-        
+        console.log("gas used", gasBefore - gasleft());
+
         // position
         IPerp.Position memory pos = position(perp, posId);
         assertEq(perp.ownerOf(posId), MAKER_HOLDER);
         assertEq(pos.margin, MAKER_MARGIN);
-        assertEq(pos.perpDelta, -1235101);
-        assertEq(pos.usdDelta, -75303541);
+        assertEq(pos.delta.amount0(), -1235101);
+        assertEq(pos.delta.amount1(), -75303541);
         assertEq(pos.lastCumlFundingX96, 0);
         assertEq(pos.liqMarginRatio, liqMr);
         

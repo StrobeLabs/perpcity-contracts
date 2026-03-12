@@ -20,12 +20,13 @@ contract OpenTakerTest is Base {
 
         // state before
         (, uint24 liqMr) = perp.MARGIN_RATIOS().takerMarginRatios();
+        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = perp.FEES().fees();
+        uint256 protocolFee = perp.PERP_FACTORY().protocolFee();
+        uint256 totalFee = creatorFee + insuranceFee + lpFee + protocolFee;
 
-        (uint256 totalFeeAmt, uint256 protocolFeeAmt) = takerFees(perp, TAKER_LONG_PERP_DELTA);
-
-        deal(USDC, OPEN_TAKER_CALLER, TAKER_MARGIN + totalFeeAmt);
+        deal(USDC, OPEN_TAKER_CALLER, TAKER_MARGIN);
         vm.startPrank(OPEN_TAKER_CALLER);
-        SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN + totalFeeAmt);
+        SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
         uint256 gasBefore = gasleft();
         uint256 posId = perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA, MAX_AMT1_IN);
         console.log("gas used", gasBefore - gasleft());
@@ -34,9 +35,9 @@ contract OpenTakerTest is Base {
         // position
         IPerp.Position memory pos = position(perp, posId);
         assertEq(perp.ownerOf(posId), TAKER_HOLDER);
-        assertEq(pos.margin, TAKER_MARGIN);
-        assertEq(pos.perpDelta, TAKER_LONG_PERP_DELTA);
-        assertEq(pos.usdDelta, -20582152);
+        assertEq(pos.margin, 9769481);
+        assertEq(pos.delta.amount0(), TAKER_LONG_PERP_DELTA);
+        assertEq(pos.delta.amount1(), -20582152);
         assertEq(pos.lastCumlFundingX96, 0);
         assertEq(pos.liqMarginRatio, liqMr);
 

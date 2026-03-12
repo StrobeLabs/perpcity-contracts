@@ -13,7 +13,7 @@ contract Fees is IFees {
     /// @notice The liquidity provider fee, equivalent to 1%
     uint24 public constant LP_FEE = 0.01e6;
     /// @notice The target utilization ratio for the perp, equivalent to 70%
-    uint24 public constant UTIL_FEE = 0.05e6;
+    uint96 public constant UTIL_FEE_PER_DAY = 0.01e18;
     /// @notice The liquidation fee, equivalent to 1%
     uint24 public constant LIQ_FEE = 0.01e6;
 
@@ -25,8 +25,8 @@ contract Fees is IFees {
     }
 
     /// @inheritdoc IFees
-    function utilFee() external pure returns (uint24) {
-        return UTIL_FEE;
+    function utilFee() external pure returns (uint96) {
+        return UTIL_FEE_PER_DAY;
     }
 
     /// @inheritdoc IFees

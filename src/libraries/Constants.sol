@@ -17,6 +17,7 @@ int256 constant INT_Q96 = 0x1000000000000000000000000; // 2^96
 uint24 constant SCALE_1E6 = 1e6; // 10^6
 
 uint256 constant WAD = 1e18;
+int256 constant INT_WAD = 1e18;
 
 int24 constant TICK_SPACING = 30;
 uint24 constant MIN_OPENING_MARGIN = 5e6; // 5 USDC // TODO: could be changed to uint256 to avoid casting costs

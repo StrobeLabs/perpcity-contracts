@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+
 interface IPerp {
-    // TODO pack structs
     struct Position {
+        BalanceDelta delta;
         uint128 margin;
-        int256 perpDelta;
-        int256 usdDelta;
-        int256 lastCumlFundingX96;
         uint24 liqMarginRatio;
+        int256 lastCumlFundingX96;
     }
 
     struct MakerDetails {
@@ -35,12 +35,29 @@ interface IPerp {
     }
 
     struct SwapResult {
-        int256 perpDelta;
-        int256 usdDelta;
+        BalanceDelta delta;
         uint256 markX96;
         uint256 perpValue;
         uint256 totalFeeAmt;
         uint256 protocolFeeAmt;
+    }
+
+    struct FeeFund {
+        uint128 insurance;
+        uint128 uncollectedFees;
+    }
+
+    struct OpenInterest {
+        uint128 long;
+        uint128 short;
+    }
+
+    struct Rates {
+        uint128 emaIndexX96;
+        uint128 emaMarkX96;
+        int96 fundingPerDay; // in 1e18
+        uint96 utilFeePerDay; // in 1e18
+        uint64 lastTouch;
     }
 
     event MakerOpened();

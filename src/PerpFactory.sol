@@ -58,6 +58,8 @@ contract PerpFactory is IPerpFactory, Ownable {
         if (!modules[Module.MarginRatios][address(marginRatios)]) revert ModuleNotRegistered();
         if (!modules[Module.PriceImpact][address(priceImpact)]) revert ModuleNotRegistered();
 
+        if (emaWindow == 0) revert EmaWindowTooLow();
+
         uint256 beaconIndexX96 = beacon.index();
         uint160 sqrtIndexX96 = beaconIndexX96.mulSqrt(Q96).toUint160();
 
@@ -81,7 +83,7 @@ contract PerpFactory is IPerpFactory, Ownable {
 
         POOL_MANAGER.initialize(poolKey, sqrtIndexX96);
         
-        perp = new Perp(this, beacon, pricing, funding, fees, marginRatios, priceImpact, emaWindow, feeController, name, symbol, beaconIndexX96, poolKey);
+        perp = new Perp(this, beacon, pricing, funding, fees, marginRatios, priceImpact, emaWindow, feeController, name, symbol, beaconIndexX96.toUint128(), poolKey);
 
         assembly {
             tstore(0, currency0)

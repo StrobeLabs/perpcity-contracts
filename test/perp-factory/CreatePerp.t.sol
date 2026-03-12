@@ -38,9 +38,9 @@ contract CreatePerpTest is Base {
         assertEq(perp.feeController(), FEE_CONTROLLER);
         assertEq(perp.name(), name);
         assertEq(perp.symbol(), symbol);
-        assertEq(perp.emaMarkX96(), INITIAL_INDEX);
-        assertEq(perp.emaIndexX96(), INITIAL_INDEX);
-        assertEq(perp.lastTouch(), block.timestamp);
+        assertEq(rates(perp).emaMarkX96, INITIAL_INDEX);
+        assertEq(rates(perp).emaIndexX96, INITIAL_INDEX);
+        assertEq(rates(perp).lastTouch, block.timestamp);
 
         // uniswap pool state
         PoolId poolId = perp.POOL_ID();

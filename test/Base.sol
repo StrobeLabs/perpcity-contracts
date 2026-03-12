@@ -26,6 +26,7 @@ import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 
 abstract contract Base is Test {
     using FixedPointMathLib for *;
@@ -100,8 +101,8 @@ abstract contract Base is Test {
     }
 
     function position(Perp perp, uint256 posId) public view returns (IPerp.Position memory) {
-        (uint128 margin, int256 perpDelta, int256 usdDelta, int256 lastCumlFundingX96, uint24 liqMarginRatio) = perp.positions(posId);
-        return IPerp.Position(margin, perpDelta, usdDelta, lastCumlFundingX96, liqMarginRatio);
+        (BalanceDelta delta, uint128 margin, uint24 liqMarginRatio, int256 lastCumlFundingX96) = perp.positions(posId);
+        return IPerp.Position(delta, margin, liqMarginRatio, lastCumlFundingX96);
     }
 
     function makerDetails(Perp perp, uint256 posId) public view returns (IPerp.MakerDetails memory) {
@@ -144,23 +145,8 @@ abstract contract Base is Test {
         vm.stopPrank();
     }
 
-    function takerFees(Perp perp, int256 perpDelta) public view returns (uint256 totalFeeAmt, uint256 protocolFeeAmt) {
-        // TODO: calculate based on usdSwapDelta
-        (uint160 sqrtMarkX96,,,) = StateLibrary.getSlot0(poolManager, perp.POOL_ID());
-        uint256 markX96 = sqrtMarkX96.fullMulDiv(sqrtMarkX96, Q96);
-        uint256 indexX96 = perp.BEACON().index();
-        (uint256 emaMarkX96, uint256 emaIndexX96) = perp.emas(markX96, indexX96, 0);
-        uint256 fairPrice = perp.PRICING().fairPrice(markX96, indexX96, emaMarkX96, emaIndexX96);
-        uint256 fairValue = perpDelta.abs().mulDiv(fairPrice, Q96);
-
-        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = perp.FEES().fees();
-        uint256 protocolFee = perp.PERP_FACTORY().protocolFee();
-
-        uint256 creatorFeeAmt = fairValue.mulDiv(creatorFee, SCALE_1E6);
-        uint256 insuranceFeeAmt = fairValue.mulDiv(insuranceFee, SCALE_1E6);
-        uint256 lpFeeAmt = fairValue.mulDiv(lpFee, SCALE_1E6);
-        protocolFeeAmt = fairValue.mulDiv(protocolFee, SCALE_1E6);
-
-        totalFeeAmt = creatorFeeAmt + insuranceFeeAmt + lpFeeAmt + protocolFeeAmt;
+    function rates(Perp perp) public view returns (IPerp.Rates memory) {
+        (uint128 emaIndexX96, uint128 emaMarkX96, int96 fundingPerDay, uint96 utilFeePerDay, uint64 lastTouch) = perp.rates();
+        return IPerp.Rates(emaIndexX96, emaMarkX96, fundingPerDay, utilFeePerDay, lastTouch);
     }
 }

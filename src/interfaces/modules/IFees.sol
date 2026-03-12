@@ -14,7 +14,7 @@ interface IFees {
     /// @notice Calculates and returns the utilization fee takers are charged per day.
     /// @dev The fee is scaled by 1e6.
     /// @return fee The utilization fee.
-    function utilFee() external view returns (uint24);
+    function utilFee() external view returns (uint96);
 
     /// @notice Returns the fee to charge positions on liquidation.
     /// @dev The fee is scaled by 1e6.

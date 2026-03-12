@@ -25,6 +25,7 @@ interface IPerpFactory {
     error NotPoolManager();
     error StartingPriceTooLow();
     error StartingPriceTooHigh();
+    error EmaWindowTooLow();
 
     function protocolFee() external view returns (uint256);
 }
