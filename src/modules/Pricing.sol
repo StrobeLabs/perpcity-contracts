@@ -2,13 +2,15 @@
 pragma solidity 0.8.30;
 
 import {IPricing} from "../interfaces/modules/IPricing.sol";
+import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
 
 /// @title Pricing
 /// @notice A basic implementation of a pricing module
 contract Pricing is IPricing {
+    using FixedPointMathLib for *;
+
     /// @inheritdoc IPricing
-    function fairPrice(uint256 mark, uint256 index, uint256 emaMark, uint256 emaIndex) external view returns (uint256) {
-        // TODO: return avg(mark, index + SHORT_EMA(mark - index))
-        return mark;
+    function fairPrice(uint256 ammPrice, uint256 index, uint256 emaAmmPrice, uint256 emaIndex) external view returns (uint256) {
+        return FixedPointMathLib.avg(ammPrice, index + emaAmmPrice - emaIndex);
     }
 }

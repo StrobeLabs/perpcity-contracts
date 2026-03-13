@@ -14,7 +14,6 @@ remappings = [
 ]
 
 [fmt]
-  sort_imports = true
   single_line_statement_blocks = "single"
 
 [profile.default.fuzz]

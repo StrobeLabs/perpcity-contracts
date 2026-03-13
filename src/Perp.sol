@@ -28,7 +28,6 @@ import {BalanceDelta, BalanceDeltaLibrary, toBalanceDelta} from "@uniswap/v4-cor
 
 // TODO: 0 notional handling (rounding / always add one / etc.)
 
-// TODO: use clear mark vs index vs amm price names
 // TODO: use clear debt / liquidity value terminollgy for makers
 // TODO: get better names and clairyt on realizedpnl, unrealized pnl, margin, effective maring, equity notional
 
