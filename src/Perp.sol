@@ -50,7 +50,7 @@ import {BalanceDelta, BalanceDeltaLibrary, toBalanceDelta} from "@uniswap/v4-cor
 ///   - Takers: |perpDelta| * markPrice
 ///   - Makers: |perpDelta| * markPrice + |usdDelta|
 ///
-/// * liquidityValue: The estimated fair value of a liquidity positoin's AMM inventory (makers only)
+/// * liquidityValue: The estimated fair value of a liquidity position's AMM inventory (makers only)
 ///   - Makers: positionValue(getAmountsForLiquidity())
 ///
 /// * unrealizedPnl:
@@ -217,7 +217,7 @@ import {BalanceDelta, BalanceDeltaLibrary, toBalanceDelta} from "@uniswap/v4-cor
 /// If the insurance fund is insufficient to cover the entire loss, the remaining debt must be socialized.
 ///
 /// The remaining funds in the system belong to other participants' margin. In this case, an unrealized loss is applied
-/// to all open positions proportional to their position size.
+/// to all open taker positions proportional to their position size. Makers are not affected by this process.
 ///
 /// TODO: address cascade risk
 
