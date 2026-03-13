@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {IPriceImpact} from "../interfaces/modules/IPriceImpact.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
-import {UINT_Q96} from "../libraries/Constants.sol";
+import {Q96} from "../libraries/Constants.sol";
 
 /// @title PriceImpact
 /// @notice A basic implementation of a price impact module
@@ -15,7 +15,7 @@ contract PriceImpact is IPriceImpact {
     uint256 public constant MAX_FACTOR = 1.1e18; // 110% of EMA
 
     function sqrtPriceBounds(uint256, uint256, uint256 emaMark, uint256) external pure returns (uint256 sqrtMin, uint256 sqrtMax) {
-        sqrtMin = emaMark.mulWad(MIN_FACTOR).mulSqrt(UINT_Q96);
-        sqrtMax = emaMark.mulWad(MAX_FACTOR).mulSqrt(UINT_Q96);
+        sqrtMin = emaMark.mulWad(MIN_FACTOR).mulSqrt(Q96);
+        sqrtMax = emaMark.mulWad(MAX_FACTOR).mulSqrt(Q96);
     }
 }

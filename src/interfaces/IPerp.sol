@@ -70,7 +70,7 @@ interface IPerp {
     event MakerLiquidated();
 
     error InvalidHolder();
-    error CallerNotFeeController();
+    error CallerNotFeeRecipient();
     error MarginTooLow();
     error LiquidityTooLow();
     error TicksOutOfBounds();

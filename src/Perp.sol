@@ -1,33 +1,32 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IPerp} from "./interfaces/IPerp.sol";
-import {IFees} from "./interfaces/modules/IFees.sol";
-import {IMarginRatios} from "./interfaces/modules/IMarginRatios.sol";
-import {IPriceImpact} from "./interfaces/modules/IPriceImpact.sol";
 import "./libraries/Constants.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
-import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
-import {IPerpFactory} from "./interfaces/IPerpFactory.sol";
-import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {IPerp} from "./interfaces/IPerp.sol";
 import {ERC721} from "@solady/src/tokens/ERC721.sol";
+import {IFees} from "./interfaces/modules/IFees.sol";
+import {IFunding} from "./interfaces/modules/IFunding.sol";
+import {IPerpFactory} from "./interfaces/IPerpFactory.sol";
+import {IPricing} from "./interfaces/modules/IPricing.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {BitMath} from "@uniswap/v4-core/src/libraries/BitMath.sol";
+import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
+import {IPriceImpact} from "./interfaces/modules/IPriceImpact.sol";
+import {IMarginRatios} from "./interfaces/modules/IMarginRatios.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {TickBitmap} from "@uniswap/v4-core/src/libraries/TickBitmap.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {IUnlockCallback} from "@uniswap/v4-core/src/interfaces/callback/IUnlockCallback.sol";
 import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {BalanceDelta, BalanceDeltaLibrary, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
-import {BitMath} from "@uniswap/v4-core/src/libraries/BitMath.sol";
-import {IPricing} from "./interfaces/modules/IPricing.sol";
-import {IFunding} from "./interfaces/modules/IFunding.sol";
-import {TickBitmap} from "@uniswap/v4-core/src/libraries/TickBitmap.sol";
 
-// TODO: roudning concerns (funding, fees, charge so dust is left in contract)
-// TODO: remove fees from deltas for makers so that it doesnt contribute to notional value
+// TODO: 0 notional handling (rounding / always add one / etc.)
 
 // TODO: use clear mark vs index vs amm price names
 // TODO: use clear debt / liquidity value terminollgy for makers
@@ -36,35 +35,203 @@ import {TickBitmap} from "@uniswap/v4-core/src/libraries/TickBitmap.sol";
 /// @dev ABOUT
 /// 
 
-/// @dev DEFINITIONS
-/// 
+
+/// @dev GENERAL DEFINITIONS
+/// * ammPrice: Price implied by the market's Uniswap V4 pool.
+/// * indexValue: External reference value provided by the market's beacon.
+/// * markPrice: Estimated fair perp price produced by the market's Pricing module.
+/// * margin: Settled USD collateral backing a position. PnL, funding, fees, and other cash flows are paid from and
+///   credited to this balance.
+///
+/// * perpDelta: Net perp balance of a position. If negative, the position owes this amount of perps to the market.
+/// * usdDelta: Net USD balance of a position. If negative, the position owes this amount of USD to the market.
+///
+/// * positionValue: The estimated fair value of a position.
+///   - Takers: |perpDelta| * markPrice
+///   - Makers: |perpDelta| * markPrice + |usdDelta|
+///
+/// * liquidityValue: The estimated fair value of a liquidity positoin's AMM inventory (makers only)
+///   - Makers: positionValue(getAmountsForLiquidity())
+///
+/// * unrealizedPnl:
+///   - Takers: perpDelta * markPrice + usdDelta
+///   - Makers: liquidityValue - positionValue
+///
+/// * realizedPnl: entryUsdDelta + exitUsdDelta
+///   - Note: When taker positions are settled, netPerpDelta == 0. For makers, this may not be true. In this case,
+///     residual netPerpDelta is converted into a taker position, which may realize additional pnl on settlement.
+///
+/// * equity: margin + unrealizedPnl + realizedPnl - funding - fees
+///
+/// * marginRatio: equity / positionValue
+
 
 /// @dev UNISWAP & AMM MECHANICS
-/// 
+/// This perp references a Uniswap V4 pool to handle pricing and liquidity mechanics.
+///
+/// When a market is created, two ERC20 accounting tokens are deployed and used to initialize a new Uniswap V4 pool:
+///   - currency0: represents perp contracts
+///   - currency1: represents USD
+///
+/// These tokens are purely internal accounting units and have no intrinsic value. They exist only to represent balances
+/// used for AMM pricing calculations.
+///
+/// All ERC20 accounting tokens are held inside the Uniswap V4 PoolManager. This perp is then minted ERC6909 tokens 
+/// which are transferred between this contract and the PoolManager to track internal positions.
+///
+/// Users never interact with the Uniswap pool directly. Instead, all actions are routed through this contract. When a
+/// user performs an action:
+///
+/// 1. The perp computes appropriate token deltas.
+/// 2. This contract transfers accounting tokens to or from the PoolManager.
+/// 3. Resulting balances are used to update the position's credits and debts.
+///
+/// Users never receive accounting tokens directly. These token movements exist only to maintain the correct internal 
+/// accounting for AMM state and user positions.
+
 
 /// @dev MAKER POSITIONS
-/// 
+/// Makers borrow assets from the market and supply them as passive liquidity within a specified price range in exchange
+/// for a share of trading fees generated from in-range taker volume.
+///
+/// When opening a maker position, the maker borrows some combination of perps and USD from the market depending on the
+/// chosen price range and its relative position to the current price:
+///
+///   - If the range is entirely above the price, the position consists only of perps. These perps act as inventory for
+///     buyers: takers buy perps from the maker and pay USD, pushing the price upward through the range.
+///
+///   - If the range is entirely below the price, the position consists only of USD. This USD acts as inventory for
+///     sellers: takers sell perps to the maker and receive USD, pushing the price downward through the range.
+///
+///   - If the price lies within the range, the position holds both perps and USD. In this case the maker provides
+///     inventory for both directions: takers buy perps as price moves up through the range and sell perps for USD as
+///     price moves down through the range.
+///
+/// The borrowed assets are recorded as debt owed to the market. In return, the maker receives a liquidity amount L, 
+/// which represents a claim on the current inventory corresponding to that liquidity position.
+///
+/// As takers trade against the AMM, the inventory represented by L changes. The amounts of perps and USD the maker 
+/// would receive if they withdrew liquidity shift continuously as trades move the price through the range.
+///
+/// This occurs because the maker acts as the counterparty to taker trades. As the AMM price moves, the maker 
+/// temporarily holds exposure equivalent to an opposite-side taker position (i.e. an impermanent taker position).
+///
+/// To close a maker position, the liquidity delta must be reduced to zero. If the AMM price has moved since the 
+/// position was opened, the maker may still hold residual perp exposure from this impermanent taker position. This 
+/// residual exposure is converted into a permanent taker position, which must then be closed separately.
+
 
 /// @dev TAKER POSITIONS
-/// 
+/// Takers buy or sell perps with leverage to take directional exposure. A taker position can be long or short.
+///
+/// Long positions have a positive perpDelta: the taker buys perps for USD and later sells them to close the position. 
+/// If the price rises, the taker sells the perps for more USD (profit). If the price falls, they receive less USD
+/// (loss).
+///
+/// Short positions have a negative perpDelta: the taker borrows perps and sells them for USD. Later, they buy back 
+/// perps to repay the debt. If the price falls, the perps can be repurchased for less USD (profit). If the price rises,
+/// they must pay more USD to close (loss).
+///
+/// Trades are facilitated through the AMM. The taker specifies a perp amount and whether to buy or sell it. The AMM
+/// swaps this amount of perps for USD according to the current amm price and slippage.
+///
+/// After the swap, the position records two balances:
+///   - perpDelta: the net perps held or owed by the position
+///   - usdDelta: the net USD held or owed by the position
+///
+/// One of these balances represents inventory held by the position, while the other represents debt owed to the market.
+
 
 /// @dev FUNDING
-/// 
+/// Funding is a time-based fee paid by one side of the market (longs or shorts) to the other. Funding accrues
+/// continuously each second according to the current funding premium.
+///
+/// The funding premium is exposed by the market's Funding module. It represents the amount longs pay shorts per
+/// |perpDelta| over a 24 hour period if the premium remained constant. If the premium is negative, shorts pay longs.
+///
+/// Funding incentivizes takers to trade such that the AMM price converges toward the index value.
+///
+/// The exact premium calculation depends on the specific Funding module implementation. In general, the larger the gap
+/// between the AMM price and the index value, the larger the funding rate. The premium should be positive when the AMM
+/// price is above the index value and negative when the AMM price is below it. An example calculation is:
+///     
+///   premium = EMA(ammPrice - indexValue)
+///
+/// Makers also pay or receive funding when they hold an impermanent perp position. This exposure is treated the same as
+/// a taker position for funding.
+///
+/// Funding accrues continuously but is only realized when a position is adjusted or closed. However, unrealized funding
+/// still impacts equity and can cause a position to be liquidated.
+
 
 /// @dev FEES
-/// 
+/// Takers pay volume-based fees on swaps. Volume is defined as the resulting |usdDelta| from a swap.
+///
+/// The following fees apply:
+///
+///   - creator fee: Reserved for the creator of the market through the designated feeRecipient address.
+///
+///   - insurance fee: Accrued to the insurance fund for bad debt coverage.
+///
+///   - LP fee: Distributed to maker positions whose liquidity range contains the final AMM price after the swap.
+///
+///   - protocol fee: Reserved for the protocol through the PerpFactory contract.
+///
+/// The creator, insurance, and LP fees are dynamic and exposed by the market's Fees module. The protocol fee is set 
+/// separately through the PerpFactory contract.
+///
+/// When a taker position is opened, initial fees are deducted from the position's margin. As a result, the opening 
+/// margin may be slightly lower than the specified margin. Whenever the position is adjusted or closed, additional fees
+///  are settled against the position's margin.
 
-/// @dev PRICE IMPACT
-/// 
+/// @dev UTILIZATION
+/// TODO: 
 
-/// @dev LIQUIDATION
-/// 
+/// @dev MARGIN RATIOS & LIQUIDATIONS
+/// When a maker or taker opens a position, its margin ratio must exceed the initial margin ratio specified by the
+/// market's MarginRatios module. This module also provides the liquidation margin ratio, which is stored for the
+/// position.
+///
+/// If a position's margin ratio falls below its liquidation margin ratio, it becomes eligible for liquidation.
+/// Liquidation forcibly closes the position and charges a liquidation fee based on its positionValue. The fee
+/// percentage is provided by the market's Fees module.
+///
+/// The caller who performs the liquidation (the liquidator) receives this fee as an incentive to close unsafe positions
+/// quickly.
+///
+/// Makers can also be liquidated. In this case, the maker position is first converted into a taker position. A new
+/// liquidation margin ratio is then queried and stored for the resulting taker position. If the taker position's margin
+/// ratio is already below this threshold, it may be liquidated immediately.
+
 
 /// @dev BAD DEBT
-/// 
+/// Bad debt occurs when a position is closed with negative equity. In other words, the position's margin was
+/// insufficient to cover its losses, leaving another participant expecting payment that the position cannot provide.
+///
+/// Ideally, positions are liquidated before their equity becomes negative. However, in extreme market conditions, bad 
+/// debt may still occur.
+///
+/// When bad debt is created, the insurance fund is used first to cover the loss. If the insurance balance is
+/// sufficient, the debt is fully settled.
+///
+/// If the insurance fund is insufficient to cover the entire loss, the remaining debt must be socialized.
+///
+/// The remaining funds in the system belong to other participants' margin. In this case, an unrealized loss is applied
+/// to all open positions proportional to their position size.
+///
+/// TODO: address cascade risk
+
+
+/// @dev PRICE IMPACT
+/// Because pricing relies on an AMM, prices can be manipulated through large swaps, especially in low-liquidity
+/// markets. To mitigate this, the PriceImpact module exposes a dynamic price impact cap.
+///
+/// This cap limits how far the mark price can move from its previous EMA within a single transaction. Any trade that 
+/// would push the mark beyond this bound will revert.
+
 
 /// @dev MISC
-/// 
+
 
 contract Perp is IPerp, IUnlockCallback, ERC721 {
     using FixedPointMathLib for *;
@@ -85,7 +252,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
     string private _name;
     string private _symbol;
 
-    address public feeController;
+    address public feeRecipient;
 
     uint256 public nextPosId = 1;
     mapping(uint256 => Position) public positions;
@@ -116,7 +283,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         IMarginRatios marginRatios,
         IPriceImpact priceImpact,
         uint24 emaWindow,
-        address _feeController,
+        address _feeRecipient,
         string memory name_,
         string memory symbol_,
         uint128 beaconIndexX96,
@@ -130,7 +297,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         MARGIN_RATIOS = marginRatios;
         PRICE_IMPACT = priceImpact;
         EMA_WINDOW = emaWindow;
-        feeController = _feeController;
+        feeRecipient = _feeRecipient;
         _name = name_;
         _symbol = symbol_;
 
@@ -150,13 +317,13 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
     /* FEE CONTROLLER ACTIONS                                     */
     /*.•°:°.´+˚.*°.˚:*.´•*.+°.•°:´*.´•*.•°.•°:°.´:•˚°.*°.˚:*.´+°.•*/
 
-    function setFeeController(address _feeController) external {
-        if (msg.sender != feeController) revert CallerNotFeeController();
-        feeController = _feeController;
+    function setFeeRecipient(address _feeRecipient) external {
+        if (msg.sender != feeRecipient) revert CallerNotFeeRecipient();
+        feeRecipient = _feeRecipient;
     }
 
     function collectFees(address recipient) external {
-        if (msg.sender != feeController) revert CallerNotFeeController();
+        if (msg.sender != feeRecipient) revert CallerNotFeeRecipient();
         SafeTransferLib.safeTransfer(USDC, recipient, feeFund.uncollectedFees);
         feeFund.uncollectedFees = 0;
     }
@@ -180,7 +347,8 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         if (!isTickInitialized(tickUpper)) initTick(tickUpper, snap.tick);
 
         LiqParams memory liqParams = LiqParams(tickLower, tickUpper, liquidity.toInt256(), bytes32(posId));
-        BalanceDelta delta = callUni(MODIFY_LIQUIDITY, abi.encode(liqParams));
+        bytes memory encodedDelta = POOL_MANAGER.unlock(abi.encode(MODIFY_LIQUIDITY, abi.encode(liqParams)));
+        BalanceDelta delta = abi.decode(encodedDelta, (BalanceDelta));
 
         if (delta.amount0().abs() > maxAmt0In || delta.amount1().abs() > maxAmt1In) revert MaximumAmountExceeded();
         if (delta == BalanceDeltaLibrary.ZERO_DELTA) revert ZeroDelta();
@@ -213,7 +381,8 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         Snapshot memory snap = accrue();
 
         LiqParams memory config = LiqParams(maker.tickLower, maker.tickUpper, liquidityDelta, bytes32(posId));
-        BalanceDelta delta = callUni(MODIFY_LIQUIDITY, abi.encode(config));
+        bytes memory encodedDelta = POOL_MANAGER.unlock(abi.encode(MODIFY_LIQUIDITY, abi.encode(config)));
+        (BalanceDelta delta, BalanceDelta feeDelta) = abi.decode(encodedDelta, (BalanceDelta, BalanceDelta));
 
         if (delta == BalanceDeltaLibrary.ZERO_DELTA) revert ZeroDelta();
 
@@ -223,13 +392,15 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
             if (delta.amount0().abs() < amt0Limit || delta.amount1().abs() < amt1Limit) revert MinimumAmountInsufficient();
         }
 
-        BalanceDelta netDelta = pos.delta + delta;
+        BalanceDelta netDelta = pos.delta + delta - feeDelta;
 
         uint256 notional = deltaValue(netDelta.amount0(), netDelta.amount1(), snap).abs();
-        int256 pnl = liquidityValue(maker, snap).abs().toInt256() - notional.toInt256(); // TODO: clean
 
+        int256 pnl = liquidityValue(maker, snap).abs().toInt256() - notional.toInt256(); // TODO: clean
         int256 funding = makerFeesAccrued(pos, maker, snap.tick);
-        int256 equity = pos.margin.toInt256() + marginDelta + pnl - funding;
+        int256 lpFees = feeDelta.amount1().abs().toInt256();
+        
+        int256 equity = pos.margin.toInt256() + marginDelta + pnl - funding + lpFees;
         if (equity < 0) revert NegativePositionEquity();
         if (marginDelta < 0 && equity < INT_MIN_OPENING_MARGIN) revert MarginTooLow();
 
@@ -354,19 +525,21 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         uint256 notionalBefore = deltaValue(pos.delta.amount0(), pos.delta.amount1(), snap).abs();
 
         LiqParams memory config = LiqParams(maker.tickLower, maker.tickUpper, -maker.liquidity.toInt256(), bytes32(posId));
-        BalanceDelta delta = callUni(MODIFY_LIQUIDITY, abi.encode(config));
+        bytes memory encodedDelta = POOL_MANAGER.unlock(abi.encode(MODIFY_LIQUIDITY, abi.encode(config)));
+        (BalanceDelta delta, BalanceDelta feeDelta) = abi.decode(encodedDelta, (BalanceDelta, BalanceDelta));
 
         if (delta == BalanceDeltaLibrary.ZERO_DELTA) revert ZeroDelta();
 
-        BalanceDelta netDelta = pos.delta + delta;
+        BalanceDelta netDelta = pos.delta + delta - feeDelta;
 
         uint256 notional = deltaValue(netDelta.amount0(), netDelta.amount1(), snap).abs();
+
         int256 pnl = liquidityValue(maker, snap) - notional.toInt256();
-
+        int256 lpFees = feeDelta.amount1().abs().toInt256();
         int256 funding = makerFeesAccrued(pos, maker, snap.tick);
-        uint256 liquidationFeeAmt = notional.fullMulDiv(FEES.liqFee(), SCALE_1E6);
+        uint256 liquidationFeeAmt = notionalBefore.fullMulDiv(FEES.liqFee(), SCALE_1E6);
 
-        int256 equity = pos.margin.toInt256() + pnl - funding - liquidationFeeAmt.toInt256();
+        int256 equity = pos.margin.toInt256() + pnl - funding - liquidationFeeAmt.toInt256() + lpFees;
 
         // TODO: check for 0 notional or add 1 to notional
         uint256 mr = equity.toUint256().fullMulDiv(SCALE_1E6, notionalBefore);
@@ -424,7 +597,8 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         uint160 sqrtPriceLimitX96 = zeroForOne ? UNISWAP_MIN_SQRT_PRICE : UNISWAP_MAX_SQRT_PRICE;
 
         SwapParams memory swapParams = SwapParams(zeroForOne, perpDelta, sqrtPriceLimitX96);
-        sr.delta = callUni(SWAP, abi.encode(swapParams));
+        bytes memory encodedDelta = POOL_MANAGER.unlock(abi.encode(SWAP, abi.encode(swapParams)));
+        sr.delta = abi.decode(encodedDelta, (BalanceDelta));
 
         if (sr.delta.amount0() == 0 || sr.delta.amount1() == 0) revert ZeroDelta();
         if (sr.delta.amount0() != perpDelta) revert InsufficientLiquidityToFill(); // TODO: think about rounding here +/- 1
@@ -445,18 +619,18 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         uint256 volume = sr.delta.amount1().abs();
 
         (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = FEES.fees();
-        uint256 creatorFeeAmt = volume.mulDiv(creatorFee, SCALE_1E6);
-        uint256 insuranceFeeAmt = volume.mulDiv(insuranceFee, SCALE_1E6);
-        uint256 lpFeeAmt = volume.mulDiv(lpFee, SCALE_1E6);
+        uint256 creatorFeeAmt = volume.fullMulDiv(creatorFee, SCALE_1E6);
+        uint256 insuranceFeeAmt = volume.fullMulDiv(insuranceFee, SCALE_1E6);
+        uint256 lpFeeAmt = volume.fullMulDiv(lpFee, SCALE_1E6);
 
         FeeFund memory _feeFund = feeFund;
         _feeFund.uncollectedFees += creatorFeeAmt.toUint128();
         _feeFund.insurance += insuranceFeeAmt.toUint128();
         feeFund = _feeFund;
 
-        callUni(DONATE, abi.encode(lpFeeAmt));
+        POOL_MANAGER.unlock(abi.encode(DONATE, abi.encode(lpFeeAmt)));
 
-        sr.protocolFeeAmt = volume.mulDiv(PERP_FACTORY.protocolFee(), SCALE_1E6);
+        sr.protocolFeeAmt = volume.fullMulDiv(PERP_FACTORY.protocolFee(), SCALE_1E6);
         sr.totalFeeAmt = creatorFeeAmt + lpFeeAmt + insuranceFeeAmt + sr.protocolFeeAmt;
     }
 
@@ -504,20 +678,19 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
             feeFund.insurance = 0;
         }
         OpenInterest memory oi = openInterest;
-        cumlBadDebtX96 += badDebt.fullMulDiv(Q96, oi.long + oi.short);
+        cumlBadDebtX96 += badDebt.fullMulDivUp(Q96, oi.long + oi.short);
     }
 
     function takerFeesAccrued(Position memory pos, TakerDetails memory td) internal view returns (int256) {
-        int256 funding = fullMulDivSigned(pos.delta.amount0(), cumlFundingX96 - pos.lastCumlFundingX96, Q96);
-        uint256 utilizationFee = (cumlUtilFeesX96 - td.lastCumlUtilFeesX96).fullMulDiv(pos.delta.amount0().abs(), Q96);
-        uint256 socializedBadDebt = (cumlBadDebtX96 - td.lastCumlBadDebtX96).mulDiv(pos.delta.amount0().abs(), Q96);
+        int256 funding = sFullMulDivUp(pos.delta.amount0(), cumlFundingX96 - pos.lastCumlFundingX96, Q96);
+        uint256 utilizationFee = (cumlUtilFeesX96 - td.lastCumlUtilFeesX96).fullMulDivUp(pos.delta.amount0().abs(), Q96);
+        uint256 socializedBadDebt = (cumlBadDebtX96 - td.lastCumlBadDebtX96).fullMulDivUp(pos.delta.amount0().abs(), Q96);
         return funding + utilizationFee.toInt256() + socializedBadDebt.toInt256();
     }
 
     function deltaValue(int128 perpDelta, int128 usdDelta, Snapshot memory snap) internal view returns (int256) {
         uint256 fairPrice = PRICING.fairPrice(snap.markX96, snap.indexX96, snap.emaMarkX96, snap.emaIndexX96);
-        int256 sign = perpDelta > 0 ? int256(1) : int256(-1);
-        return perpDelta.abs().fullMulDiv(fairPrice, Q96).toInt256() * sign + usdDelta;
+        return sFullMulDiv(perpDelta, fairPrice.toInt256(), Q96) + usdDelta;
     }
 
     function liquidityValue(MakerDetails memory maker, Snapshot memory snap) internal view returns (int256) {
@@ -533,7 +706,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
 
     function getState() internal view returns (int24 tick, uint160 sqrtMarkX96, uint256 markX96) {
         (sqrtMarkX96, tick,,) = StateLibrary.getSlot0(POOL_MANAGER, POOL_ID);
-        markX96 = sqrtMarkX96.fullMulDiv(sqrtMarkX96, Q96);
+        markX96 = sqrtMarkX96.fullMulDivN(sqrtMarkX96, Q96_RES);
     }
 
     function accrue() internal returns (Snapshot memory snap) {
@@ -543,15 +716,13 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         Rates memory _rates = rates;
 
         uint256 dt = block.timestamp - rates.lastTouch;
-        uint256 dtDaysX96 = dt.mulDiv(Q96, INTERVAL);
+        uint256 dtDaysX96 = dt.fullMulDiv(Q96, INTERVAL);
 
-
-
-        int256 fundingAccruedX96 = _rates.fundingPerDay * dtDaysX96.toInt256() / INT_WAD; // TODO: clean
+        int256 fundingAccruedX96 = sFullMulDiv(_rates.fundingPerDay, dtDaysX96.toInt256(), WAD); // TODO: clean
         cumlFundingX96 += fundingAccruedX96;
-        cumlFundingDivSqrtPX96 += fullMulDivSigned(fundingAccruedX96, INT_Q96, snap.sqrtMarkX96);
+        cumlFundingDivSqrtPX96 += sFullMulDiv(fundingAccruedX96, INT_Q96, snap.sqrtMarkX96);
 
-        cumlUtilFeesX96 += _rates.utilFeePerDay.fullMulDiv(dtDaysX96 * snap.markX96, Q96); // TODO: clean
+        cumlUtilFeesX96 += _rates.utilFeePerDay.fullMulDivN(dtDaysX96 * snap.markX96, Q96_RES); // TODO: clean
 
         (snap.emaMarkX96, snap.emaIndexX96) = emas(_rates.emaMarkX96, _rates.emaIndexX96, snap.markX96, snap.indexX96, dt);
     }
@@ -602,18 +773,6 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
     /* UNISWAP V4 POOL ACTIONS                                    */
     /*.•°:°.´+˚.*°.˚:*.´•*.+°.•°:´*.´•*.•°.•°:°.´:•˚°.*°.˚:*.´+°.•*/
 
-    /// @notice Unlocks the pool manager, passing on a specified action and encoded params
-    /// @dev This function can take an invalid action but will revert when UnlockCallback is called
-    /// @param action The action number to execute
-    /// @param encodedParams The encoded parameters for the action
-    /// @return delta
-    function callUni(uint8 action, bytes memory encodedParams) internal returns (BalanceDelta delta) {
-        // encode action and encodedParams into bytes that are sent with an unlock call to the pool manager
-        // the pool manager will call UnlockCallback and pass this to data to it
-        bytes memory unlockData = abi.encode(action, encodedParams);
-        return abi.decode(POOL_MANAGER.unlock(unlockData), (BalanceDelta));
-    }
-
     /// @inheritdoc IUnlockCallback
     function unlockCallback(bytes calldata data) external returns (bytes memory encodedDelta) {
         if (msg.sender != address(POOL_MANAGER)) revert NotPoolManager();
@@ -624,16 +783,9 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         // use specified action to decode params and call the corresponding function
         BalanceDelta balanceDelta;
 
-        if (action == MODIFY_LIQUIDITY) {
-            BalanceDelta feesAccrued;
-            LiqParams memory params = abi.decode(encodedParams, (LiqParams));
-            (balanceDelta, feesAccrued) = POOL_MANAGER.modifyLiquidity(poolKey(), params, "");
-            balanceDelta = balanceDelta + feesAccrued;
-        } else if (action == SWAP) {
-            balanceDelta = POOL_MANAGER.swap(poolKey(), abi.decode(encodedParams, (SwapParams)), "");
-        } else if (action == DONATE) {
-            balanceDelta = POOL_MANAGER.donate(poolKey(), 0, abi.decode(encodedParams, (uint256)), "");
-        }
+        if (action == MODIFY_LIQUIDITY) (balanceDelta,) = POOL_MANAGER.modifyLiquidity(poolKey(), abi.decode(encodedParams, (LiqParams)), "");
+        else if (action == SWAP) balanceDelta = POOL_MANAGER.swap(poolKey(), abi.decode(encodedParams, (SwapParams)), "");
+        else if (action == DONATE) balanceDelta = POOL_MANAGER.donate(poolKey(), 0, abi.decode(encodedParams, (uint256)), "");
 
         int256 currency0Delta = balanceDelta.amount0();
         int256 currency1Delta = balanceDelta.amount1();
@@ -765,7 +917,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
     // if maker, we calculate funding using the amount of perps sent / received over time as position size
     // i.e. (funding for a maker's remaining inventory over time - funding for starting inventory (payment is <= 0))
     function makerFeesAccrued(Position memory pos, MakerDetails memory maker, int24 tick) internal view returns (int256) {
-        int256 baseFunding = fullMulDivSigned(pos.delta.amount0(), cumlFundingX96 - pos.lastCumlFundingX96, Q96);
+        int256 baseFunding = sFullMulDivUp(pos.delta.amount0(), cumlFundingX96 - pos.lastCumlFundingX96, Q96);
         
         uint160 sqrtLowerX96 = TickMath.getSqrtPriceAtTick(maker.tickLower);
         uint160 sqrtUpperX96 = TickMath.getSqrtPriceAtTick(maker.tickUpper);
@@ -781,7 +933,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         // calculate funding accrued per perp held while price was below the range since entry and multiply by the
         // number of perps held by this position when price is below range
         int256 deltaCumlFundingBelowX96 = cumlFundingBelowX96 - maker.lastCumlFundingBelowX96;
-        int256 fundingBelow = fullMulDivSigned(perpAmtBelow.toInt256(), deltaCumlFundingBelowX96, Q96);
+        int256 fundingBelow = sFullMulDivUp(perpAmtBelow.toInt256(), deltaCumlFundingBelowX96, Q96);
 
         // Calculating funding within the maker's range:
         // recall that liquidity * (1 / √mark — 1 / √upper) is the amount of perp contracts held by the maker when
@@ -794,13 +946,13 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
 
         // For the second term, since sqrt upper is constant, we can take ΔcumlFundingWithinX96 and divide by sqrt upper
         int256 deltaCumlFundingWithinX96 = cumlFundingWithinX96 - maker.lastCumlFundingWithinX96;
-        int256 fundingDivSqrtUpperX96 = fullMulDivSigned(deltaCumlFundingWithinX96, INT_Q96, sqrtUpperX96);
+        int256 fundingDivSqrtUpperX96 = sFullMulDiv(deltaCumlFundingWithinX96, INT_Q96, sqrtUpperX96);
 
         // (1 / √mark — 1 / √upper)
         int256 rangeComponentX96 = fundingDivSqrtMarkX96 - fundingDivSqrtUpperX96;
 
         // liquidity * (1 / √mark — 1 / √upper)
-        int256 fundingWithin = fullMulDivSigned(maker.liquidity.toInt256(), rangeComponentX96, Q96);
+        int256 fundingWithin = sFullMulDivUp(maker.liquidity.toInt256(), rangeComponentX96, Q96);
 
         int256 funding = baseFunding + fundingBelow + fundingWithin;
         uint256 utilizationFee = 0; // TODO: utilization fee calculation based on shifting price (may be same as funding)
@@ -813,15 +965,26 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
     /// @param b The second signed integer
     /// @param denominator The denominator
     /// @return result The result of the multiplication and division
-    function fullMulDivSigned(int256 a, int256 b, uint256 denominator) internal pure returns (int256 result) {
+    function sFullMulDiv(int256 a, int256 b, uint256 denominator) internal pure returns (int256 result) {
         // convert the signed integers to unsigned while keeping track of the resulting sign after multiplication
-        uint256 unsignedA = FixedPointMathLib.abs(a);
-        uint256 unsignedB = FixedPointMathLib.abs(b);
+        (uint256 unsignedA, uint256 unsignedB) = (a.abs(), b.abs());
         bool negative = ((a < 0 && b > 0) || (a > 0 && b < 0)) ? true : false;
 
         // use fullMulDiv to calculate absolute value of result, then convert back to a signed integer and add signage
         uint256 unsignedResult = FixedPointMathLib.fullMulDiv(unsignedA, unsignedB, denominator);
-        return negative ? -SafeCastLib.toInt256(unsignedResult) : SafeCastLib.toInt256(unsignedResult);
+        return negative ? -unsignedResult.toInt256() : unsignedResult.toInt256();
+    }
+
+    // rounds up
+    function sFullMulDivUp(int256 a, int256 b, uint256 denominator) internal pure returns (int256 result) {
+        // convert the signed integers to unsigned while keeping track of the resulting sign after multiplication
+        (uint256 unsignedA, uint256 unsignedB) = (a.abs(), b.abs());
+        bool negative = ((a < 0 && b > 0) || (a > 0 && b < 0)) ? true : false;
+
+        // use fullMulDiv to calculate absolute value of result, then convert back to a signed integer and add signage
+        uint256 unsignedResult = FixedPointMathLib.fullMulDiv(unsignedA, unsignedB, denominator);
+        bool hasRemainder = mulmod(unsignedA, unsignedB, denominator) != 0;
+        return (hasRemainder ? 1 : 0).toInt256() + (negative ? -unsignedResult.toInt256() : unsignedResult.toInt256());
     }
 
     /// @notice Returns the next initialized tick contained in the same word (or adjacent word) as the tick that is
