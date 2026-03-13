@@ -32,7 +32,7 @@ abstract contract Base is Test {
     using FixedPointMathLib for *;
 
     uint256 public constant INITIAL_INDEX = 50 * Q96;
-    address public immutable FEE_CONTROLLER = makeAddr("feeController");
+    address public immutable FEE_RECIPIENT = makeAddr("feeRecipient");
     uint24 public constant EMA_WINDOW = 15 minutes;
 
     string public name = "Test Perp";
@@ -133,7 +133,7 @@ abstract contract Base is Test {
 
     function deployBeaconAndPerp() public returns (IBeacon beacon, Perp perp, PoolId poolId) {
         beacon = deployAndRegisterBeacon();
-        perp = Perp(address(perpFactory.createPerp(beacon, pricing, funding, fees, marginRatios, priceImpact, EMA_WINDOW, FEE_CONTROLLER, name, symbol)));
+        perp = Perp(address(perpFactory.createPerp(beacon, pricing, funding, fees, marginRatios, priceImpact, EMA_WINDOW, FEE_RECIPIENT, name, symbol)));
         poolId = perp.POOL_ID();
     }
 
@@ -146,7 +146,7 @@ abstract contract Base is Test {
     }
 
     function rates(Perp perp) public view returns (IPerp.Rates memory) {
-        (uint128 emaIndexX96, uint128 emaMarkX96, int96 fundingPerDay, uint96 utilFeePerDay, uint64 lastTouch) = perp.rates();
-        return IPerp.Rates(emaIndexX96, emaMarkX96, fundingPerDay, utilFeePerDay, lastTouch);
+        (uint128 emaIndexX96, uint128 emaAmmPriceX96, int96 fundingPerDay, uint96 utilFeePerDay, uint64 lastTouch) = perp.rates();
+        return IPerp.Rates(emaIndexX96, emaAmmPriceX96, fundingPerDay, utilFeePerDay, lastTouch);
     }
 }

@@ -23,7 +23,7 @@ contract CreatePerpTest is Base {
 
     function test_createPerp() public {
         IBeacon beacon = deployAndRegisterBeacon();
-        Perp perp = Perp(address(perpFactory.createPerp(beacon, pricing, funding, fees, marginRatios, priceImpact, EMA_WINDOW, FEE_CONTROLLER, name, symbol)));
+        Perp perp = Perp(address(perpFactory.createPerp(beacon, pricing, funding, fees, marginRatios, priceImpact, EMA_WINDOW, FEE_RECIPIENT, name, symbol)));
 
         // perp state
         assert(perpFactory.perps(perp));
@@ -35,10 +35,10 @@ contract CreatePerpTest is Base {
         assertEq(address(perp.MARGIN_RATIOS()), address(marginRatios));
         assertEq(address(perp.PRICE_IMPACT()), address(priceImpact));
         assertEq(perp.EMA_WINDOW(), EMA_WINDOW);
-        assertEq(perp.feeController(), FEE_CONTROLLER);
+        assertEq(perp.feeRecipient(), FEE_RECIPIENT);
         assertEq(perp.name(), name);
         assertEq(perp.symbol(), symbol);
-        assertEq(rates(perp).emaMarkX96, INITIAL_INDEX);
+        assertEq(rates(perp).emaAmmPriceX96, INITIAL_INDEX);
         assertEq(rates(perp).emaIndexX96, INITIAL_INDEX);
         assertEq(rates(perp).lastTouch, block.timestamp);
 
@@ -59,7 +59,7 @@ contract CreatePerpTest is Base {
     function test_createPerp_reverts_BeaconNotRegistered() public {
         IBeacon invalidBeacon = IBeacon(makeAddr("invalidBeacon"));
         vm.expectRevert(IPerpFactory.BeaconNotRegistered.selector);
-        perpFactory.createPerp(invalidBeacon, pricing, funding, fees, marginRatios, priceImpact, EMA_WINDOW, FEE_CONTROLLER, name, symbol);
+        perpFactory.createPerp(invalidBeacon, pricing, funding, fees, marginRatios, priceImpact, EMA_WINDOW, FEE_RECIPIENT, name, symbol);
     }
 
     function test_createPerp_reverts_ModuleNotRegistered() public {
@@ -67,19 +67,19 @@ contract CreatePerpTest is Base {
 
         IPricing invalidPricing = IPricing(makeAddr("invalidPricing"));
         vm.expectRevert(IPerpFactory.ModuleNotRegistered.selector);
-        perpFactory.createPerp(beacon, invalidPricing, funding, fees, marginRatios, priceImpact, EMA_WINDOW, FEE_CONTROLLER, name, symbol);
+        perpFactory.createPerp(beacon, invalidPricing, funding, fees, marginRatios, priceImpact, EMA_WINDOW, FEE_RECIPIENT, name, symbol);
 
         IFees invalidFees = IFees(makeAddr("invalidFees"));
         vm.expectRevert(IPerpFactory.ModuleNotRegistered.selector);
-        perpFactory.createPerp(beacon, pricing, funding, invalidFees, marginRatios, priceImpact, EMA_WINDOW, FEE_CONTROLLER, name, symbol);
+        perpFactory.createPerp(beacon, pricing, funding, invalidFees, marginRatios, priceImpact, EMA_WINDOW, FEE_RECIPIENT, name, symbol);
 
         IMarginRatios invalidMarginRatios = IMarginRatios(makeAddr("invalidMarginRatios"));
         vm.expectRevert(IPerpFactory.ModuleNotRegistered.selector);
-        perpFactory.createPerp(beacon, pricing, funding, fees, invalidMarginRatios, priceImpact, EMA_WINDOW, FEE_CONTROLLER, name, symbol);
+        perpFactory.createPerp(beacon, pricing, funding, fees, invalidMarginRatios, priceImpact, EMA_WINDOW, FEE_RECIPIENT, name, symbol);
 
         IPriceImpact invalidPriceImpact = IPriceImpact(makeAddr("invalidPriceImpact"));
         vm.expectRevert(IPerpFactory.ModuleNotRegistered.selector);
-        perpFactory.createPerp(beacon, pricing, funding, fees, marginRatios, invalidPriceImpact, EMA_WINDOW, FEE_CONTROLLER, name, symbol);
+        perpFactory.createPerp(beacon, pricing, funding, fees, marginRatios, invalidPriceImpact, EMA_WINDOW, FEE_RECIPIENT, name, symbol);
     }
 
     function test_createPerp_reverts_StartingPriceTooLow() public {
@@ -88,7 +88,7 @@ contract CreatePerpTest is Base {
         IBeacon beacon = deployAndRegisterBeacon(indexX96);
 
         vm.expectRevert(IPerpFactory.StartingPriceTooLow.selector);
-        perpFactory.createPerp(beacon, pricing, funding, fees, marginRatios, priceImpact, EMA_WINDOW, FEE_CONTROLLER, name, symbol);
+        perpFactory.createPerp(beacon, pricing, funding, fees, marginRatios, priceImpact, EMA_WINDOW, FEE_RECIPIENT, name, symbol);
     }
 
     function test_createPerp_reverts_StartingPriceTooHigh() public {
@@ -97,6 +97,6 @@ contract CreatePerpTest is Base {
         IBeacon beacon = deployAndRegisterBeacon(indexX96);
 
         vm.expectRevert(IPerpFactory.StartingPriceTooHigh.selector);
-        perpFactory.createPerp(beacon, pricing, funding, fees, marginRatios, priceImpact, EMA_WINDOW, FEE_CONTROLLER, name, symbol);
+        perpFactory.createPerp(beacon, pricing, funding, fees, marginRatios, priceImpact, EMA_WINDOW, FEE_RECIPIENT, name, symbol);
     }
 }
