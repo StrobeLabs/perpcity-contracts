@@ -2,23 +2,23 @@
 pragma solidity 0.8.30;
 
 import {Perp} from "./Perp.sol";
-import {IPerpFactory} from "./interfaces/IPerpFactory.sol";
-import {IFees} from "./interfaces/modules/IFees.sol";
-import {IMarginRatios} from "./interfaces/modules/IMarginRatios.sol";
-import {IPriceImpact} from "./interfaces/modules/IPriceImpact.sol";
-import {IPricing} from "./interfaces/modules/IPricing.sol";
-import {IFunding} from "./interfaces/modules/IFunding.sol";
-import {Ownable} from "@solady/src/auth/Ownable.sol";
-import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
-import {IBeaconRegistry} from "@strobe/beacons/src/interfaces/IBeaconRegistry.sol";
-import {IPerp} from "./interfaces/IPerp.sol";
 import "./libraries/Constants.sol";
-import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {IPerp} from "./interfaces/IPerp.sol";
+import {IFees} from "./interfaces/modules/IFees.sol";
+import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {AccountingToken} from "./AccountingToken.sol";
+import {IFunding} from "./interfaces/modules/IFunding.sol";
+import {IPerpFactory} from "./interfaces/IPerpFactory.sol";
+import {IPricing} from "./interfaces/modules/IPricing.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
+import {IPriceImpact} from "./interfaces/modules/IPriceImpact.sol";
+import {IMarginRatios} from "./interfaces/modules/IMarginRatios.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {IBeaconRegistry} from "@strobe/beacons/src/interfaces/IBeaconRegistry.sol";
 
 contract PerpFactory is IPerpFactory, Ownable {
     using FixedPointMathLib for *;
@@ -28,6 +28,7 @@ contract PerpFactory is IPerpFactory, Ownable {
 
     mapping(Module => mapping(address => bool)) public modules;
     mapping(IPerp => bool) public perps;
+    
     uint256 private _protocolFee;
 
     constructor(address owner, IBeaconRegistry beaconRegistry) {
@@ -66,13 +67,10 @@ contract PerpFactory is IPerpFactory, Ownable {
         if (sqrtIndexX96 < MIN_SQRT_PRICE_X96) revert StartingPriceTooLow();
         if (sqrtIndexX96 > MAX_SQRT_PRICE_X96) revert StartingPriceTooHigh();
 
-        // currency0 will always represent perp contracts and currency1 will always represent usd
         address currency0 = address(new AccountingToken());
         address currency1 = address(new AccountingToken());
-        // assign smaller address to currency0 and larger address to currency1 to match Uniswap's expected format
         if (currency0 > currency1) (currency0, currency1) = (currency1, currency0);
 
-        // create pool key with a zero fee and no hook address since this contract will use donate() for custom fees
         PoolKey memory poolKey = PoolKey({
             currency0: Currency.wrap(currency0),
             currency1: Currency.wrap(currency1),

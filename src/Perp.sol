@@ -33,7 +33,7 @@ import {BalanceDelta, BalanceDeltaLibrary, toBalanceDelta} from "@uniswap/v4-cor
 // TODO: get better names and clairyt on realizedpnl, unrealized pnl, margin, effective maring, equity notional
 
 /// @dev ABOUT
-/// 
+/// TODO
 
 
 /// @dev GENERAL DEFINITIONS
@@ -185,7 +185,7 @@ import {BalanceDelta, BalanceDeltaLibrary, toBalanceDelta} from "@uniswap/v4-cor
 ///  are settled against the position's margin.
 
 /// @dev UTILIZATION
-/// TODO: 
+/// TODO
 
 /// @dev MARGIN RATIOS & LIQUIDATIONS
 /// When a maker or taker opens a position, its margin ratio must exceed the initial margin ratio specified by the
@@ -231,7 +231,7 @@ import {BalanceDelta, BalanceDeltaLibrary, toBalanceDelta} from "@uniswap/v4-cor
 
 
 /// @dev MISC
-
+/// TODO
 
 contract Perp is IPerp, IUnlockCallback, ERC721 {
     using FixedPointMathLib for *;
@@ -306,7 +306,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
 
         rates = Rates({
             emaIndexX96: beaconIndexX96,
-            emaMarkX96: beaconIndexX96,
+            emaAmmPriceX96: beaconIndexX96,
             fundingPerDay: 0,
             utilFeePerDay: 0,
             lastTouch: block.timestamp.toUint64()
