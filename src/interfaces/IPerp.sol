@@ -12,7 +12,7 @@ interface IPerp {
     }
 
     struct MakerDetails {
-        uint128 liquidity;
+        int128 liquidity;
         int24 tickLower;
         int24 tickUpper;
         int256 lastCumlFundingBelowX96;
@@ -27,7 +27,6 @@ interface IPerp {
 
     struct Snapshot {
         int24 tick;
-        uint160 sqrtAmmPriceX96;
         uint256 ammPriceX96;
         uint256 indexX96;
         uint256 emaAmmPriceX96;
@@ -69,15 +68,18 @@ interface IPerp {
     event MakerOpened();
     event TakerClosed();
     event TakerOpened();
+    event MakerAdjusted();
     event TakerAdjusted();
     event MakerLiquidated();
     event TakerLiquidated();
     event MakerConvertedToTaker();
 
     error ZeroDelta();
+    error MinAmtUnmet();
     error MarginTooLow();
     error InvalidHolder();
-    error NotionalTooLow();
+    error MaxAmtExceeded();
+    error NotionalTooLow(); // TODO: rename to posValue or something
     error NotPoolManager();
     error LiquidityTooLow();
     error NotLiquidatable();
@@ -86,8 +88,6 @@ interface IPerp {
     error PriceImpactTooHigh();
     error UnauthorizedCaller();
     error CallerNotFeeRecipient();
-    error MaximumAmountExceeded();
     error NegativePositionEquity();
-    error MinimumAmountInsufficient();
     error InsufficientLiquidityToFill();
 }

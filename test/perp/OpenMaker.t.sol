@@ -44,7 +44,7 @@ contract OpenMakerTest is Base {
         
         // maker details
         IPerp.MakerDetails memory makerDetails = makerDetails(perp, posId);
-        assertEq(makerDetails.liquidity, LIQUIDITY);
+        assertEq(makerDetails.liquidity, LIQUIDITY.toInt128());
         assertEq(makerDetails.tickLower, TICK_LOWER);
         assertEq(makerDetails.tickUpper, TICK_UPPER);
         assertEq(makerDetails.lastCumlFundingBelowX96, 0);

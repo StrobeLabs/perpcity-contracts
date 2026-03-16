@@ -106,7 +106,7 @@ abstract contract Base is Test {
     }
 
     function makerDetails(Perp perp, uint256 posId) public view returns (IPerp.MakerDetails memory) {
-        (uint128 liquidity, int24 tickLower, int24 tickUpper, int256 lastCumlFundingBelowX96, int256 lastCumlFundingWithinX96, int256 lastCumlFundingDivSqrtPWithinX96) = perp.makerDetails(posId);
+        (int128 liquidity, int24 tickLower, int24 tickUpper, int256 lastCumlFundingBelowX96, int256 lastCumlFundingWithinX96, int256 lastCumlFundingDivSqrtPWithinX96) = perp.makerDetails(posId);
         return IPerp.MakerDetails(liquidity, tickLower, tickUpper, lastCumlFundingBelowX96, lastCumlFundingWithinX96, lastCumlFundingDivSqrtPWithinX96);
     }
 
