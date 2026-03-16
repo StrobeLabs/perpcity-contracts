@@ -27,6 +27,7 @@ interface IPerp {
 
     struct Snapshot {
         int24 tick;
+        uint160 sqrtAmmPriceX96;
         uint256 ammPriceX96;
         uint256 indexX96;
         uint256 emaAmmPriceX96;

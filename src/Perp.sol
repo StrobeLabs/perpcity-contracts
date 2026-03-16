@@ -385,7 +385,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         (uint24 initMr, uint24 liquidationMr) = MARGIN_RATIOS.makerMarginRatios();
         pos.liqMarginRatio = liquidationMr;
 
-        (int256 equity, uint256 posVal) = makerEquityAndVal(pos, maker);
+        (int256 equity, uint256 posVal) = makerEquityAndVal(pos, maker, snap);
         if (equity < 0) revert NegativePositionEquity();
         uint256 mr = equity.toUint256().fullMulDiv(SCALE_1E6, posVal);
         if (mr < initMr) revert MarginRatioTooLow();
@@ -430,7 +430,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         // if (marginDelta < 0 && equity < INT_MIN_OPENING_MARGIN) revert MarginTooLow();
 
         if (maker.liquidity != 0) {
-            (int256 equity, uint256 posVal) = makerEquityAndVal(pos, maker);
+            (int256 equity, uint256 posVal) = makerEquityAndVal(pos, maker, snap);
             if (equity < 0) revert NegativePositionEquity();
             uint256 mr = equity.toUint256().fullMulDiv(SCALE_1E6, posVal);
             if (mr < pos.liqMarginRatio) revert MarginRatioTooLow();
@@ -447,7 +447,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         refreshRates(snap.ammPriceX96, snap.indexX96);
 
         if (marginDelta > 0) SafeTransferLib.safeTransferFrom(USDC, msg.sender, address(this), marginDelta.abs());
-        else if (marginDelta < 0) SafeTransferLib.safeTransfer(USDC, msg.sender, marginDelta.abs());
+        else if (marginDelta < 0) SafeTransferLib.safeTransfer(USDC, ownerOf(posId), marginDelta.abs());
     }
 
     function liquidateMaker(uint256 posId) external {
@@ -469,7 +469,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         pos.delta = pos.delta + delta - feeDelta;
         pos.margin += feeDelta.amount1().abs().toUint128();
         
-        (int256 equity, uint256 posVal) = makerEquityAndVal(pos, maker);
+        (int256 equity, uint256 posVal) = makerEquityAndVal(pos, maker, snap);
         equity -= posVal.fullMulDiv(FEES.liqFee(), SCALE_1E6).toInt256();
         uint256 mr = equity < 0 ? 0 : equity.toUint256().fullMulDiv(SCALE_1E6, posVal);
         if (mr > pos.liqMarginRatio) revert NotLiquidatable();
@@ -523,7 +523,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         pos.liqMarginRatio = liquidationMr;
 
         uint256 fairPrice = PRICING.fairPrice(sr.ammPriceX96, snap.indexX96, _rates.emaAmmPriceX96, snap.emaIndexX96);
-        (int256 equity, uint256 posVal) = takerEquityAndVal(pos, taker, fairPrice);
+        (int256 equity, uint256 posVal) = takerEquityAndVal(pos, fairPrice);
         if (equity <= 0) revert NegativePositionEquity();
         uint256 mr = equity.toUint256().fullMulDiv(SCALE_1E6, posVal);
         if (mr < initMr) revert MarginRatioTooLow();
@@ -546,12 +546,13 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         SwapResult memory sr = takerSwap(perpDelta, snap);
 
         bool buyingPerps = perpDelta > 0;
+        BalanceDelta netDelta = pos.delta + sr.delta;
 
         OpenInterest memory newOi = openInterest;
         if (pos.delta.amount0() > 0) newOi.long -= pos.delta.amount0().abs().toUint128();
         else newOi.short -= pos.delta.amount0().abs().toUint128();
-        if (buyingPerps) newOi.long += sr.delta.amount0().abs().toUint128();
-        else newOi.short += sr.delta.amount0().abs().toUint128();
+        if (buyingPerps) newOi.long += netDelta.amount0().abs().toUint128();
+        else newOi.short += netDelta.amount0().abs().toUint128();
         openInterest = newOi;
 
         if (buyingPerps && sr.delta.amount1().abs() > amt1Limit) revert MaxAmtExceeded();
@@ -561,13 +562,13 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
 
         int256 feesAccrued = takerFeesAccrued(pos, taker);
         pos.margin = (pos.margin.toInt256() + marginDelta - feesAccrued - sr.totalFeeAmt.toInt256()).toUint256().toUint128();
-        pos.delta = pos.delta + sr.delta;
+        pos.delta = netDelta;
         pos.lastCumlFundingX96 = cumlFundingX96;
         taker.lastCumlBadDebtX96 = cumlBadDebtX96;
         taker.lastCumlUtilFeesX96 = cumlUtilFeesX96;
 
         uint256 fairPrice = PRICING.fairPrice(sr.ammPriceX96, snap.indexX96, _rates.emaAmmPriceX96, _rates.emaIndexX96);
-        (int256 equity, uint256 posVal) = takerEquityAndVal(pos, taker, fairPrice);
+        (int256 equity, uint256 posVal) = takerEquityAndVal(pos, fairPrice);
         if (equity < 0) revert NegativePositionEquity();
         if (marginDelta < 0 && equity < INT_MIN_OPENING_MARGIN) revert MarginTooLow();
 
@@ -607,11 +608,14 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         pos.margin = (pos.margin.toInt256() - feesAccrued - sr.totalFeeAmt.toInt256() - liquidationFeeAmt.toInt256()).toUint256().toUint128();
 
         uint256 fairPrice = PRICING.fairPrice(snap.ammPriceX96, snap.indexX96, snap.emaAmmPriceX96, snap.emaIndexX96);
-        (int256 equity, uint256 posVal) = takerEquityAndVal(pos, taker, fairPrice);
-        if (equity < 0) socializeBadDebt(equity.abs());
-        // TODO: check for 0 notional or add 1 to notional
-        uint256 mr = equity.toUint256().fullMulDiv(SCALE_1E6, posVal);
-        if (mr > pos.liqMarginRatio) revert NotLiquidatable();
+        (int256 equity, uint256 posVal) = takerEquityAndVal(pos, fairPrice);
+        if (equity < 0) {
+            socializeBadDebt(equity.abs());
+        } else {
+            // TODO: check for 0 notional or add 1 to notional
+            uint256 mr = equity.toUint256().fullMulDiv(SCALE_1E6, posVal);
+            if (mr > pos.liqMarginRatio) revert NotLiquidatable();
+        }
 
         pos.delta = pos.delta + sr.delta;
 
@@ -648,9 +652,6 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         if (sqrtAmmPriceX96 < sqrtMin || sqrtAmmPriceX96 > sqrtMax) revert PriceImpactTooHigh();
         if (sqrtAmmPriceX96 < MIN_SQRT_PRICE_X96 || sqrtAmmPriceX96 > MAX_SQRT_PRICE_X96) revert PriceImpactTooHigh();
 
-        sr.perpValue = deltaValue(sr.delta.amount0(), 0, snap).abs();
-        if (sr.perpValue == 0) revert NotionalTooLow();
-
         uint256 volume = sr.delta.amount1().abs();
 
         (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = FEES.fees();
@@ -676,7 +677,10 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
 
         if (pos.delta.amount0() != 0) {
             // convert to taker pos
-            (, positions[posId].liqMarginRatio) = MARGIN_RATIOS.takerMarginRatios();
+            (, pos.liqMarginRatio) = MARGIN_RATIOS.takerMarginRatios();
+            pos.lastCumlFundingX96 = cumlFundingX96;
+
+            positions[posId] = pos;
             takerDetails[posId] = TakerDetails(cumlBadDebtX96, cumlUtilFeesX96);
 
             if (pos.delta.amount0() > 0) openInterest.long += pos.delta.amount0().abs().toUint128();
@@ -709,7 +713,8 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
             feeFund.insurance = 0;
         }
         OpenInterest memory oi = openInterest;
-        cumlBadDebtX96 += badDebt.fullMulDivUp(Q96, oi.long + oi.short);
+        uint256 totalOi = oi.long + oi.short;
+        if (totalOi != 0) cumlBadDebtX96 += badDebt.fullMulDivUp(Q96, totalOi);
     }
 
     function takerFeesAccrued(Position memory pos, TakerDetails memory td) internal view returns (int256) {
@@ -719,31 +724,22 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         return funding + utilizationFee.toInt256() + socializedBadDebt.toInt256();
     }
 
-    function deltaValue(int128 perpDelta, int128 usdDelta, Snapshot memory snap) internal view returns (int256) {
+    function makerEquityAndVal(Position memory pos, MakerDetails memory maker, Snapshot memory snap) internal view returns (int256 equity, uint256 posVal) {
         uint256 fairPrice = PRICING.fairPrice(snap.ammPriceX96, snap.indexX96, snap.emaAmmPriceX96, snap.emaIndexX96);
-        return sFullMulDiv(perpDelta, fairPrice.toInt256(), Q96) + usdDelta;
-    }
-
-    function makerEquityAndVal(Position memory pos, MakerDetails memory maker) internal view returns (int256 equity, uint256 posVal) {
-        // TODO: take in mark and index to reduce these two calls
-        (, uint160 sqrtAmmPriceX96, uint256 ammPriceX96) = getState();
-        uint256 indexX96 = BEACON.index();
-
-        uint256 fairPrice = PRICING.fairPrice(ammPriceX96, indexX96, rates.emaAmmPriceX96, rates.emaIndexX96); // TODO: change rates read
         BalanceDelta delta = pos.delta;
         posVal = delta.amount0().abs().fullMulDiv(fairPrice, Q96) + delta.amount1().abs();
         if (posVal == 0) revert NotionalTooLow();
 
         uint160 sqrtPriceLowerX96 = TickMath.getSqrtPriceAtTick(maker.tickLower);
         uint160 sqrtPriceUpperX96 = TickMath.getSqrtPriceAtTick(maker.tickUpper);
-        (uint256 perps, uint256 usd) = LiquidityAmounts.getAmountsForLiquidity(sqrtAmmPriceX96, sqrtPriceLowerX96, sqrtPriceUpperX96, maker.liquidity.abs().toUint128());
+        (uint256 perps, uint256 usd) = LiquidityAmounts.getAmountsForLiquidity(snap.sqrtAmmPriceX96, sqrtPriceLowerX96, sqrtPriceUpperX96, maker.liquidity.abs().toUint128());
         uint256 liqValue = perps.fullMulDiv(fairPrice, Q96) + usd;
 
         int256 unrealizedPnl = liqValue.toInt256() - posVal.toInt256();
         equity = pos.margin.toInt256() + unrealizedPnl;
     }
 
-    function takerEquityAndVal(Position memory pos, TakerDetails memory taker, uint256 fairPrice) internal view returns (int256 equity, uint256 posVal) {
+    function takerEquityAndVal(Position memory pos, uint256 fairPrice) internal pure returns (int256 equity, uint256 posVal) {
         posVal = pos.delta.amount0().abs().fullMulDiv(fairPrice, Q96);
         if (posVal == 0) revert NotionalTooLow();
 
@@ -761,18 +757,17 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
     }
 
     function accrue() internal returns (Snapshot memory snap) {
-        uint160 sqrtAmmPriceX96;
-        (snap.tick, sqrtAmmPriceX96, snap.ammPriceX96) = getState();
+        (snap.tick, snap.sqrtAmmPriceX96, snap.ammPriceX96) = getState();
         snap.indexX96 = BEACON.index();
 
         Rates memory _rates = rates;
 
-        uint256 dt = block.timestamp - rates.lastTouch;
+        uint256 dt = block.timestamp - _rates.lastTouch;
         uint256 dtDaysX96 = dt.fullMulDiv(Q96, INTERVAL);
 
         int256 fundingAccruedX96 = sFullMulDiv(_rates.fundingPerDay, dtDaysX96.toInt256(), WAD); // TODO: clean
         cumlFundingX96 += fundingAccruedX96;
-        cumlFundingDivSqrtPX96 += sFullMulDiv(fundingAccruedX96, INT_Q96, sqrtAmmPriceX96);
+        cumlFundingDivSqrtPX96 += sFullMulDiv(fundingAccruedX96, INT_Q96, snap.sqrtAmmPriceX96);
 
         cumlUtilFeesX96 += _rates.utilFeePerDay.fullMulDivN(dtDaysX96 * snap.ammPriceX96, Q96_RES); // TODO: clean
 
@@ -780,11 +775,13 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
     }
 
     function refreshRates(uint256 newAmmPriceX96, uint256 newIndexX96) internal returns (Rates memory _rates) {
+        _rates = rates;
+
         uint256 dt = block.timestamp - _rates.lastTouch;
         _rates.lastTouch = block.timestamp.toUint64();
 
         (_rates.emaAmmPriceX96, _rates.emaIndexX96) = emas(_rates.emaAmmPriceX96, _rates.emaIndexX96, newAmmPriceX96, newIndexX96, dt);
-        _rates.fundingPerDay = FUNDING.funding(_rates.emaAmmPriceX96, _rates.emaIndexX96, _rates.emaAmmPriceX96, _rates.emaIndexX96);
+        _rates.fundingPerDay = FUNDING.funding(newAmmPriceX96, newIndexX96, _rates.emaAmmPriceX96, _rates.emaIndexX96);
         _rates.utilFeePerDay = FEES.utilFee();
 
         rates = _rates;
