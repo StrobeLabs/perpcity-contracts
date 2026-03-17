@@ -15,14 +15,21 @@ interface IPerp {
         int128 liquidity;
         int24 tickLower;
         int24 tickUpper;
-        int256 lastCumlFundingBelowX96;
-        int256 lastCumlFundingWithinX96;
-        int256 lastCumlFundingDivSqrtPWithinX96;
+        MakerFunding lastCumlFunding;
     }
 
     struct TakerDetails {
         uint256 lastCumlBadDebtX96;
         uint256 lastCumlUtilFeesX96;
+    }
+
+    // / @return cumlFundingBelowX96 Cumulative funding if updates were only counted below the lower tick
+    // / @return cumlFundingWithinX96 Cumulative funding if updates were only counted within the range
+    // / @return cumlFundingDivSqrtPWithinX96 Cuml funding / sqrt price if updates were only counted within the range
+    struct MakerFunding {
+        int256 belowX96;
+        int256 withinX96;
+        int256 divSqrtPriceWithinX96;
     }
 
     struct Snapshot {

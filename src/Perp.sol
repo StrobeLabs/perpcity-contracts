@@ -368,19 +368,23 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         require(margin >= MIN_OPENING_MARGIN, MarginTooLow());
         require(liquidity != 0, LiquidityTooLow());
         require(tickLower >= MIN_TICK && tickUpper <= MAX_TICK, TicksOutOfBounds());
-
+        
         posId = nextPosId++;
         _mint(holder, posId);
 
         Position memory pos;
         MakerDetails memory maker;
 
+        (uint24 initMr, uint24 liquidationMr) = MARGIN_RATIOS.makerMarginRatios();
         Snapshot memory snap = accrue();
-        pos.lastCumlFundingX96 = cumlFundingX96;
-        (maker.lastCumlFundingBelowX96, maker.lastCumlFundingWithinX96, maker.lastCumlFundingDivSqrtPWithinX96) = cumlFunding(tickLower, tickUpper, snap.tick);
 
         pos.margin = margin;
-        (maker.liquidity, maker.tickLower, maker.tickUpper) = (liquidity.toInt128(), tickLower, tickUpper);
+        pos.liqMarginRatio = liquidationMr;
+        pos.lastCumlFundingX96 = cumlFundingX96;
+
+        maker.liquidity = liquidity.toInt128();
+        (maker.tickLower, maker.tickUpper) = (tickLower, tickUpper);
+        maker.lastCumlFunding = cumlFunding(tickLower, tickUpper, snap.tick);
 
         if (!isTickInitialized(tickLower)) initTick(tickLower, snap.tick);
         if (!isTickInitialized(tickUpper)) initTick(tickUpper, snap.tick);
@@ -393,9 +397,6 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         require(pos.delta != BalanceDeltaLibrary.ZERO_DELTA, ZeroDelta());
 
         refreshRates(snap.ammPriceX96, snap.indexX96);
-
-        (uint24 initMr, uint24 liquidationMr) = MARGIN_RATIOS.makerMarginRatios();
-        pos.liqMarginRatio = liquidationMr;
 
         (int256 equity, uint256 posVal) = makerEquityAndVal(pos, maker, snap);
         require(equity >= 0, NegativePositionEquity());
@@ -419,7 +420,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
 
         int256 feesAccrued = makerFeesAccrued(pos, maker, snap.tick);
         pos.lastCumlFundingX96 = cumlFundingX96;
-        (maker.lastCumlFundingBelowX96, maker.lastCumlFundingWithinX96, maker.lastCumlFundingDivSqrtPWithinX96) = cumlFunding(maker.tickLower, maker.tickUpper, snap.tick);
+        maker.lastCumlFunding = cumlFunding(maker.tickLower, maker.tickUpper, snap.tick);
         pos.margin = (pos.margin.toInt256() + marginDelta - feesAccrued).toUint256().toUint128();
         maker.liquidity = maker.liquidity + liquidityDelta;
 
@@ -750,8 +751,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         uint160 sqrtLowerX96 = TickMath.getSqrtPriceAtTick(maker.tickLower);
         uint160 sqrtUpperX96 = TickMath.getSqrtPriceAtTick(maker.tickUpper);
 
-        (int256 cumlFundingBelowX96, int256 cumlFundingWithinX96, int256 cumlFundingDivSqrtPWithinX96) =
-            cumlFunding(maker.tickLower, maker.tickUpper, tick);
+        MakerFunding memory _cumlFunding = cumlFunding(maker.tickLower, maker.tickUpper, tick);
 
         // Calculating funding below the maker's range:
         // get the amount of perps held by the maker when price is below the maker's range. Recall that makers sell off
@@ -760,7 +760,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
 
         // calculate funding accrued per perp held while price was below the range since entry and multiply by the
         // number of perps held by this position when price is below range
-        int256 deltaCumlFundingBelowX96 = cumlFundingBelowX96 - maker.lastCumlFundingBelowX96;
+        int256 deltaCumlFundingBelowX96 = _cumlFunding.belowX96 - maker.lastCumlFunding.belowX96;
         int256 fundingBelow = sFullMulDiv(perpAmtBelow.toInt256(), deltaCumlFundingBelowX96, Q96, true);
 
         // Calculating funding within the maker's range:
@@ -770,10 +770,10 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         // can be represented as liquidity * (funding / √mark — funding / √upper)
 
         // Ignoring liquidity, first part of the second term (funding / √mark) is just ΔcumlFundingDivSqrtPWithinX96
-        int256 fundingDivSqrtAmmPriceX96 = cumlFundingDivSqrtPWithinX96 - maker.lastCumlFundingDivSqrtPWithinX96;
+        int256 fundingDivSqrtAmmPriceX96 = _cumlFunding.divSqrtPriceWithinX96 - maker.lastCumlFunding.divSqrtPriceWithinX96;
 
         // For the second term, since sqrt upper is constant, we can take ΔcumlFundingWithinX96 and divide by sqrt upper
-        int256 deltaCumlFundingWithinX96 = cumlFundingWithinX96 - maker.lastCumlFundingWithinX96;
+        int256 deltaCumlFundingWithinX96 = _cumlFunding.withinX96 - maker.lastCumlFunding.withinX96;
         int256 fundingDivSqrtUpperX96 = sFullMulDiv(deltaCumlFundingWithinX96, INT_Q96, sqrtUpperX96, false);
 
         // (1 / √mark — 1 / √upper)
@@ -958,13 +958,10 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
     /// @param lowerTick The lower tick of the range
     /// @param upperTick The upper tick of the range
     /// @param currentTick The perp's current tick
-    /// @return cumlFundingBelowX96 Cumulative funding if updates were only counted below the lower tick
-    /// @return cumlFundingWithinX96 Cumulative funding if updates were only counted within the range
-    /// @return cumlFundingDivSqrtPWithinX96 Cuml funding / sqrt price if updates were only counted within the range
     function cumlFunding(int24 lowerTick, int24 upperTick, int24 currentTick)
         internal
         view
-        returns (int256 cumlFundingBelowX96, int256 cumlFundingWithinX96, int256 cumlFundingDivSqrtPWithinX96)
+        returns (MakerFunding memory makerFunding)
     {
         TickInfo storage tickLower = ticks[lowerTick];
         TickInfo storage tickUpper = ticks[upperTick];
@@ -975,12 +972,12 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
 
         if (currentTick >= lowerTick) {
             // if current tick above lowertick, then stored values represent cumulative funding below it
-            cumlFundingBelowX96 = tickLower.cumlFundingOppX96;
+            makerFunding.belowX96 = tickLower.cumlFundingOppX96;
             cumlFundingDivSqrtPBelowLowerX96 = tickLower.cumlFundingDivSqrtPOppX96;
         } else {
             // otherwise, we derive cumulative funding on the same side of the lower tick by taking the current global
             // cumulative and subtracting updates that happened above it
-            cumlFundingBelowX96 = cumlFundingX96 - tickLower.cumlFundingOppX96;
+            makerFunding.belowX96 = cumlFundingX96 - tickLower.cumlFundingOppX96;
             cumlFundingDivSqrtPBelowLowerX96 = cumlFundingDivSqrtPX96 - tickLower.cumlFundingDivSqrtPOppX96;
         }
 
@@ -997,8 +994,8 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
 
         // we can take cumulative funding below the upper tick and subtract the cumulative funding below the lower tick
         // to get the cumulative funding only within the range
-        cumlFundingWithinX96 = cumlFundingBelowUpperX96 - cumlFundingBelowX96;
-        cumlFundingDivSqrtPWithinX96 = cumlFundingDivSqrtPBelowUpperX96 - cumlFundingDivSqrtPBelowLowerX96;
+        makerFunding.withinX96 = cumlFundingBelowUpperX96 - makerFunding.belowX96;
+        makerFunding.divSqrtPriceWithinX96 = cumlFundingDivSqrtPBelowUpperX96 - cumlFundingDivSqrtPBelowLowerX96;
     }
 
     /// @notice Returns the next initialized tick contained in the same word (or adjacent word) as the tick that is
