@@ -192,8 +192,8 @@ import {BalanceDelta as Delta, BalanceDeltaLibrary, toBalanceDelta} from "@unisw
 /// position.
 ///
 /// If a position's margin ratio falls below its liquidation margin ratio, it becomes eligible for liquidation.
-/// Liquidation forcibly closes the position and charges a liquidation fee based on its positionValue. The fee
-/// percentage is provided by the market's Fees module.
+/// Liquidation forcibly closes the position and charges a liquidation fee. The fee percentage is provided by the 
+/// market's Fees module.
 ///
 /// The caller who performs the liquidation (the liquidator) receives this fee as an incentive to close unsafe positions
 /// quickly.
@@ -388,8 +388,9 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         Position memory pos = Position(delta, margin, liqMarginRatio, cumlFundingX96);
         MakerDetails memory maker = MakerDetails(tickLower, tickUpper, liquidity.toInt128(), lastMakerCumlFunding);
 
-        int256 unrealizedPnl = makerUnrealizedPnl(pos, maker, snap.ammPriceX96, snap.sqrtAmmPriceX96);
-        uint256 posVal = makerPosVal(delta.amount0().abs(), delta.amount1().abs(), snap.ammPriceX96);
+        uint256 fairPrice = PRICING.fairPrice(snap.ammPriceX96, snap.indexX96, snap.emaAmmPriceX96, snap.emaIndexX96);
+        int256 unrealizedPnl = makerUnrealizedPnl(pos, maker, fairPrice, snap.sqrtAmmPriceX96);
+        uint256 posVal = makerPosVal(delta.amount0().abs(), delta.amount1().abs(), fairPrice);
         require(isHealthy(margin, unrealizedPnl, posVal, initMarginRatio), MarginRatioTooLow());
 
         positions[posId] = pos;
@@ -422,11 +423,15 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         maker.liquidity = maker.liquidity + liquidityDelta;
 
         // TODO: disallow margin below min when marginDelta < 0
+
+        if (marginDelta > 0) SafeTransferLib.safeTransferFrom(USDC, msg.sender, address(this), marginDelta.abs());
+        else if (marginDelta < 0) SafeTransferLib.safeTransfer(USDC, ownerOf(posId), marginDelta.abs());
         
         if (maker.liquidity != 0) {
             // keep as maker
-            int256 unrealizedPnl = makerUnrealizedPnl(pos, maker, snap.ammPriceX96, snap.sqrtAmmPriceX96);
-            uint256 posVal = makerPosVal(delta.amount0().abs(), delta.amount1().abs(), snap.ammPriceX96);
+            uint256 fairPrice = PRICING.fairPrice(snap.ammPriceX96, snap.indexX96, snap.emaAmmPriceX96, snap.emaIndexX96);
+            int256 unrealizedPnl = makerUnrealizedPnl(pos, maker, fairPrice, snap.sqrtAmmPriceX96);
+            uint256 posVal = makerPosVal(pos.delta.amount0().abs(), pos.delta.amount1().abs(), fairPrice);
             require(isHealthy(pos.margin, unrealizedPnl, posVal, pos.liqMarginRatio), MarginRatioTooLow());
 
             positions[posId] = pos;
@@ -463,9 +468,6 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         }
         
         refreshRates(snap.ammPriceX96, snap.indexX96);
-
-        if (marginDelta > 0) SafeTransferLib.safeTransferFrom(USDC, msg.sender, address(this), marginDelta.abs());
-        else if (marginDelta < 0) SafeTransferLib.safeTransfer(USDC, ownerOf(posId), marginDelta.abs());
     }
 
     function liquidateMaker(uint256 posId) external {
@@ -478,9 +480,10 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
 
         int256 lpFeesAccrued = feeDelta.amount1();
         int256 funding = makerFeesAccrued(pos, maker, snap.tick);
-        uint256 posVal = makerPosVal(pos.delta.amount0().abs(), pos.delta.amount1().abs(), snap.ammPriceX96);
+        uint256 fairPrice = PRICING.fairPrice(snap.ammPriceX96, snap.indexX96, snap.emaAmmPriceX96, snap.emaIndexX96);
+        uint256 posVal = makerPosVal(pos.delta.amount0().abs(), pos.delta.amount1().abs(), fairPrice);
         int256 liqFeeAmt = posVal.fullMulDiv(FEES.liqFee(), E6).toInt256();
-        int256 unrealizedPnl = makerUnrealizedPnl(pos, maker, snap.ammPriceX96, snap.sqrtAmmPriceX96);
+        int256 unrealizedPnl = makerUnrealizedPnl(pos, maker, fairPrice, snap.sqrtAmmPriceX96);
 
         pos.margin = (pos.margin.toInt256() + lpFeesAccrued - funding - liqFeeAmt).toUint256().toUint128();
         pos.delta = pos.delta + delta - feeDelta;
@@ -550,7 +553,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         uint256 fairPrice = PRICING.fairPrice(sr.ammPriceX96, snap.indexX96, _rates.emaAmmPriceX96, _rates.emaIndexX96);
         int256 unrealizedPnl = takerUnrealizedPnl(pos, fairPrice);
         uint256 posVal = takerPosVal(sr.delta.amount0().abs(), fairPrice);
-        require(isHealthy(marginAfterFees, 0, posVal, initMr), MarginRatioTooLow());
+        require(isHealthy(marginAfterFees, unrealizedPnl, posVal, initMr), MarginRatioTooLow());
 
         positions[posId] = pos;
         takerDetails[posId] = taker;
@@ -588,6 +591,10 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
 
         // TODO: revert if margin below min when marginDelta < 0
 
+        SafeTransferLib.safeTransfer(USDC, address(PERP_FACTORY), sr.protocolFeeAmt);
+        if (marginDelta > 0) SafeTransferLib.safeTransferFrom(USDC, msg.sender, address(this), marginDelta.abs());
+        else if (marginDelta < 0) SafeTransferLib.safeTransfer(USDC, ownerOf(posId), marginDelta.abs());
+
         if (pos.delta.amount0() != 0) {
             require(isHealthy(pos.margin, unrealizedPnl, posVal, pos.liqMarginRatio), MarginRatioTooLow());
 
@@ -602,10 +609,6 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
             delete positions[posId];
             delete takerDetails[posId];
         }
-
-        SafeTransferLib.safeTransfer(USDC, address(PERP_FACTORY), sr.protocolFeeAmt);
-        if (marginDelta > 0) SafeTransferLib.safeTransferFrom(USDC, msg.sender, address(this), marginDelta.abs());
-        else if (marginDelta < 0) SafeTransferLib.safeTransfer(USDC, ownerOf(posId), marginDelta.abs());
     }
 
     function liquidateTaker(uint256 posId) external {
@@ -691,7 +694,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
     /* ACCOUNTING & RISK                                          */
     /*.•°:°.´+˚.*°.˚:*.´•*.+°.•°:´*.´•*.•°.•°:°.´:•˚°.*°.˚:*.´+°.•*/
 
-    function checkMakerAmountLimits(int128 liquidityDelta, Delta delta, uint256 amt1Limit, uint256 amt0Limit) internal pure {
+    function checkMakerAmountLimits(int128 liquidityDelta, Delta delta, uint256 amt0Limit, uint256 amt1Limit) internal pure {
         if (liquidityDelta > 0) {
             require(delta.amount1().abs() <= amt1Limit && delta.amount0().abs() <= amt0Limit, MaxAmtExceeded());
         } else if (liquidityDelta < 0) {
