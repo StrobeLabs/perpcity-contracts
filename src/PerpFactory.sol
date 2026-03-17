@@ -52,20 +52,20 @@ contract PerpFactory is IPerpFactory, Ownable {
         string calldata name,
         string calldata symbol
     ) external returns (IPerp perp) {
-        if (!BEACON_REGISTRY.isBeaconRegistered(beacon)) revert BeaconNotRegistered();
-        if (!modules[Module.Pricing][address(pricing)]) revert ModuleNotRegistered();
-        if (!modules[Module.Funding][address(funding)]) revert ModuleNotRegistered();
-        if (!modules[Module.Fees][address(fees)]) revert ModuleNotRegistered();
-        if (!modules[Module.MarginRatios][address(marginRatios)]) revert ModuleNotRegistered();
-        if (!modules[Module.PriceImpact][address(priceImpact)]) revert ModuleNotRegistered();
+        require(BEACON_REGISTRY.isBeaconRegistered(beacon), BeaconNotRegistered());
+        require(modules[Module.Pricing][address(pricing)], ModuleNotRegistered());
+        require(modules[Module.Funding][address(funding)], ModuleNotRegistered());
+        require(modules[Module.Fees][address(fees)], ModuleNotRegistered());
+        require(modules[Module.MarginRatios][address(marginRatios)], ModuleNotRegistered());
+        require(modules[Module.PriceImpact][address(priceImpact)], ModuleNotRegistered());
 
-        if (emaWindow == 0) revert EmaWindowTooLow();
+        require(emaWindow != 0, EmaWindowTooLow());
 
         uint256 beaconIndexX96 = beacon.index();
         uint160 sqrtIndexX96 = beaconIndexX96.mulSqrt(Q96).toUint160();
 
-        if (sqrtIndexX96 < MIN_SQRT_PRICE_X96) revert StartingPriceTooLow();
-        if (sqrtIndexX96 > MAX_SQRT_PRICE_X96) revert StartingPriceTooHigh();
+        require(sqrtIndexX96 >= MIN_SQRT_PRICE_X96, StartingPriceTooLow());
+        require(sqrtIndexX96 <= MAX_SQRT_PRICE_X96, StartingPriceTooHigh());
 
         address currency0 = address(new AccountingToken());
         address currency1 = address(new AccountingToken());
@@ -83,13 +83,7 @@ contract PerpFactory is IPerpFactory, Ownable {
         
         perp = new Perp(this, beacon, pricing, funding, fees, marginRatios, priceImpact, emaWindow, feeController, name, symbol, beaconIndexX96.toUint128(), poolKey);
 
-        assembly {
-            tstore(0, currency0)
-            tstore(1, currency1)
-            tstore(2, perp)
-        }
-
-        POOL_MANAGER.unlock("");
+        POOL_MANAGER.unlock(abi.encode(currency0, currency1, perp));
 
         perps[perp] = true;
         emit PerpCreated(perp);
@@ -101,7 +95,7 @@ contract PerpFactory is IPerpFactory, Ownable {
     }
 
     function setProtocolFee(uint256 newProtocolFee) external onlyOwner {
-        if (newProtocolFee > MAX_PROTOCOL_FEE) revert ProtocolFeeTooHigh();
+        require(newProtocolFee <= MAX_PROTOCOL_FEE, ProtocolFeeTooHigh());
         _protocolFee = newProtocolFee;
         emit ProtocolFeeSet(newProtocolFee);
     }
@@ -110,18 +104,10 @@ contract PerpFactory is IPerpFactory, Ownable {
         SafeTransferLib.safeTransferAll(USDC, recipient);
     }
 
-    function unlockCallback(bytes calldata) external returns(bytes memory) {
-        if (msg.sender != address(POOL_MANAGER)) revert NotPoolManager();
+    function unlockCallback(bytes calldata data) external returns(bytes memory) {
+        require(msg.sender == address(POOL_MANAGER), NotPoolManager());
 
-        address currency0;
-        address currency1;
-        address perp;
-
-        assembly {
-            currency0 := tload(0)
-            currency1 := tload(1)
-            perp := tload(2)
-        }
+        (address currency0, address currency1, address perp) = abi.decode(data, (address, address, address));
 
         AccountingToken(currency0).initialize(perp);
         AccountingToken(currency1).initialize(perp);

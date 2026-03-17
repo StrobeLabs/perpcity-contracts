@@ -20,7 +20,7 @@ contract AccountingToken is ERC20 {
     /// @dev This is called on each perp creation for a perp accounting token and usd accounting token
     /// This can only be called once for each accounting token's lifetime
     function initialize(address perp) external {
-        if (isInitialized) revert AlreadyInitialized();
+        require(!isInitialized, AlreadyInitialized());
         isInitialized = true;
 
         // wrap this token address into a Uniswap Currency
@@ -57,6 +57,6 @@ contract AccountingToken is ERC20 {
 
     /// @inheritdoc ERC20
     function _beforeTokenTransfer(address from, address, uint256) internal pure override {
-        if (from != address(0)) revert TransferNotAllowed();
+        require(from == address(0), TransferNotAllowed());
     }
 }
