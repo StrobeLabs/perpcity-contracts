@@ -5,7 +5,7 @@ import {Base} from "../Base.sol";
 import {Perp} from "../../src/Perp.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import {USDC, Q96, SCALE_1E6} from "../../src/libraries/Constants.sol";
+import {USDC, Q96, E6} from "../../src/libraries/Constants.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {IPerp} from "../../src/interfaces/IPerp.sol";

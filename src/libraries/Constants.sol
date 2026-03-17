@@ -14,7 +14,7 @@ uint256 constant MAX_PROTOCOL_FEE = 0.02e6; // 2%
 uint256 constant Q96 = 0x1000000000000000000000000; // 2^96
 uint8 constant Q96_RES = 96;
 int256 constant INT_Q96 = 0x1000000000000000000000000; // 2^96
-uint24 constant SCALE_1E6 = 1e6; // 10^6
+uint24 constant E6 = 1e6; // 10^6
 
 uint256 constant WAD = 1e18;
 int256 constant INT_WAD = 1e18;

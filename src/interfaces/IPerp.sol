@@ -12,9 +12,9 @@ interface IPerp {
     }
 
     struct MakerDetails {
-        int128 liquidity;
         int24 tickLower;
         int24 tickUpper;
+        int128 liquidity;
         MakerFunding lastCumlFunding;
     }
 
@@ -45,7 +45,7 @@ interface IPerp {
         BalanceDelta delta;
         uint256 ammPriceX96;
         uint256 perpValue;
-        uint256 totalFeeAmt;
+        int256 totalFeeAmt;
         uint256 protocolFeeAmt;
     }
 
