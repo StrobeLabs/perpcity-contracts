@@ -6,7 +6,7 @@ import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 interface IPerp {
     struct Position {
         BalanceDelta delta;
-        uint128 margin;
+        int128 margin;
         uint24 liqMarginRatio;
         int256 lastCumlFundingX96;
     }
@@ -65,6 +65,13 @@ interface IPerp {
         int96 fundingPerDay; // in 1e18
         uint96 utilFeePerDay; // in 1e18
         uint64 lastTouch;
+    }
+
+    struct Cumulatives {
+        uint256 badDebtX96;
+        int256 fundingX96;
+        int256 fundingDivSqrtPX96;
+        uint256 utilFeesX96;
     }
 
     struct TickInfo {

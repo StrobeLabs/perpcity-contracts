@@ -14,6 +14,7 @@ uint256 constant MAX_PROTOCOL_FEE = 0.02e6; // 2%
 uint256 constant Q96 = 0x1000000000000000000000000; // 2^96
 uint8 constant Q96_RES = 96;
 int256 constant INT_Q96 = 0x1000000000000000000000000; // 2^96
+uint256 constant Q128 = 0x100000000000000000000000000000000; // 2^128
 uint24 constant E6 = 1e6; // 10^6
 
 uint256 constant WAD = 1e18;
@@ -21,7 +22,7 @@ int256 constant INT_WAD = 1e18;
 
 int24 constant TICK_SPACING = 30;
 uint24 constant MIN_OPENING_MARGIN = 5e6; // 5 USDC // TODO: could be changed to uint256 to avoid casting costs
-int256 constant INT_MIN_OPENING_MARGIN = 5e6; // 5 USDC
+int256 constant INT_MIN_OPENING_MARGIN = 5e6; // 5 USDC // TODO: smaller name (remove opening)
 uint256 constant INTERVAL = 1 days;
 uint160 constant MIN_SQRT_PRICE_X96 = 79228162514264337593543951; // sqrt(1e-6) * 2^96
 uint160 constant MAX_SQRT_PRICE_X96 = 79228162514264337593543950336000; // sqrt(1e6) * 2^96
