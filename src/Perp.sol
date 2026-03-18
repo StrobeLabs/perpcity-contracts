@@ -361,7 +361,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         (snap.emaAmmPriceX96, snap.emaIndexX96) = emas(_rates.emaAmmPriceX96, _rates.emaIndexX96, snap.ammPriceX96, snap.indexX96, dt);
     }
 
-    function unrealizedMakerValue(uint256 posId)
+    function unrealizedMakerValues(uint256 posId)
         public
         view
         returns (int256 equity, uint256 posVal, uint256 marginRatio, int256 funding, int256 pnl, int256 lpFees)
@@ -376,9 +376,9 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         (total, funding) = makerFeesAccrued(pos, maker, snap.tick, newCumulatives);
         pnl = makerUnrealizedPnl(pos, maker, fairPrice, snap.sqrtAmmPriceX96);
 
-        (,,uint256 feeGrowthInside1LastX128) = StateLibrary.getPositionInfo(POOL_MANAGER, POOL_ID, bytes32(posId));
         (,uint256 feeGrowthInside1X128) = StateLibrary.getFeeGrowthInside(POOL_MANAGER, POOL_ID, maker.tickLower, maker.tickUpper);
-        lpFees = feeGrowthInside1X128.fullMulDiv(maker.liquidity.toUint256(), Q128).toInt256();
+        (,,uint256 feeGrowthInside1LastX128) = StateLibrary.getPositionInfo(POOL_MANAGER, POOL_ID, bytes32(posId));
+        lpFees = (feeGrowthInside1X128 - feeGrowthInside1LastX128).fullMulDiv(maker.liquidity.toUint256(), Q128).toInt256();
         
         equity = pos.margin + pnl + lpFees - total;
         posVal = positionValue(pos.delta, fairPrice, true);
@@ -793,8 +793,8 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         int256 equity = pos.margin + pos.delta.amount1();
         require(equity >= 0, NegativePositionEquity());
 
-        _burn(posId);
         SafeTransferLib.safeTransfer(USDC, ownerOf(posId), equity.toUint256());
+        _burn(posId);
         delete positions[posId];
         delete takerDetails[posId];
     }
