@@ -748,7 +748,6 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
 
     function isHealthy(int256 margin, int256 unrealizedPnl, uint256 posVal, uint24 refMr) internal pure returns (bool) {
         require(posVal != 0, PositionValueTooLow());
-        if (posVal == 0) return true;
         int256 equity = margin + unrealizedPnl;
         uint256 marginRatio = equity <= 0 ? 0 : equity.toUint256().fullMulDiv(E6, posVal);
         return marginRatio >= refMr;
@@ -939,10 +938,11 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         } else {
             badDebt -= insurance;
             feeFund.insurance = 0;
+
+            OpenInterest memory oi = openInterest;
+            uint256 totalOi = oi.long + oi.short;
+            if (totalOi != 0) cumulatives.badDebtX96 += badDebt.fullMulDivUp(Q96, totalOi);
         }
-        OpenInterest memory oi = openInterest;
-        uint256 totalOi = oi.long + oi.short;
-        if (totalOi != 0) cumulatives.badDebtX96 += badDebt.fullMulDivUp(Q96, totalOi);
     }
 
     /*´:°•.°+.*•´.*:˚.°*.˚•´.°:°•.°•.*•´.*:˚.°*.˚•´.°:°•.°+.*•´.*:*/

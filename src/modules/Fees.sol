@@ -12,7 +12,7 @@ contract Fees is IFees {
     uint24 public constant INSURANCE_FEE = 0.001e6;
     /// @notice The liquidity provider fee, equivalent to 1%
     uint24 public constant LP_FEE = 0.01e6;
-    /// @notice The target utilization ratio for the perp, equivalent to 70%
+    /// @notice The utilization fee charged per day, equivalent to 1% and expressed with 18 decimals
     uint96 public constant UTIL_FEE_PER_DAY = 0.01e18;
     /// @notice The liquidation fee, equivalent to 1%
     uint24 public constant LIQ_FEE = 0.01e6;

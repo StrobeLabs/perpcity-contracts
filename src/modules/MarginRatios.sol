@@ -10,7 +10,7 @@ contract MarginRatios is IMarginRatios {
 
     /// @notice The minimum margin ratio for maker positions, equivalent to 100% or 1x leverage
     uint24 public constant INITIAL_MAKER_RATIO = 1e6;
-    /// @notice The margin ratio at which maker positions are liquidatable, equivalent to 50% or 2x leverage
+    /// @notice The margin ratio at which maker positions are liquidatable, equivalent to 90% or ~1.11x leverage
     uint24 public constant LIQUIDATION_MAKER_RATIO = 0.9e6; // 90% / 1.11x leverage
 
     /// @notice The minimum margin ratio for taker positions, equivalent to 10% or 10x leverage
