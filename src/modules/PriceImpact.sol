@@ -14,7 +14,11 @@ contract PriceImpact is IPriceImpact {
     uint256 public constant MIN_FACTOR = 0.9e18; // 90% of EMA
     uint256 public constant MAX_FACTOR = 1.1e18; // 110% of EMA
 
-    function sqrtPriceBounds(uint256, uint256, uint256 emaAmmPrice, uint256) external pure returns (uint256 sqrtMin, uint256 sqrtMax) {
+    function sqrtPriceBounds(uint256, uint256, uint256 emaAmmPrice, uint256)
+        external
+        pure
+        returns (uint256 sqrtMin, uint256 sqrtMax)
+    {
         sqrtMin = emaAmmPrice.mulWad(MIN_FACTOR).mulSqrt(Q96);
         sqrtMax = emaAmmPrice.mulWad(MAX_FACTOR).mulSqrt(Q96);
     }

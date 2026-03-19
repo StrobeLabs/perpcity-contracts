@@ -10,7 +10,11 @@ contract Pricing is IPricing {
     using FixedPointMathLib for *;
 
     /// @inheritdoc IPricing
-    function fairPrice(uint256 ammPrice, uint256 index, uint256 emaAmmPrice, uint256 emaIndex) external view returns (uint256) {
+    function fairPrice(uint256 ammPrice, uint256 index, uint256 emaAmmPrice, uint256 emaIndex)
+        external
+        pure
+        returns (uint256)
+    {
         return FixedPointMathLib.avg(ammPrice, index + emaAmmPrice - emaIndex);
     }
 }

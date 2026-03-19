@@ -9,7 +9,7 @@ import {INT_WAD, INT_Q96} from "../libraries/Constants.sol";
 /// @notice A basic implementation of a funding module
 contract Funding is IFunding {
     using SafeCastLib for *;
-    
+
     /// @inheritdoc IFunding
     function funding(uint256, uint256, uint256 emaAmmPrice, uint256 emaIndex) external pure returns (int96) {
         return ((emaAmmPrice.toInt256() - emaIndex.toInt256()) * INT_WAD / INT_Q96).toInt96();

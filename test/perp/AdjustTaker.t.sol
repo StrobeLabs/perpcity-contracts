@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {Base} from "../Base.sol";
+import {IPerp} from "../../src/interfaces/IPerp.sol";
+import {Perp} from "../../src/Perp.sol";
+import {IPerpFactory} from "../../src/interfaces/IPerpFactory.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {USDC} from "../../src/libraries/Constants.sol";
+import {WidePriceImpact} from "../utils/PerpTestModules.sol";
+
+contract AdjustTakerTest is Base {
+    function test_adjustTaker_reverts_UnauthorizedCaller() public {
+        (, Perp perp,) = deployBeaconAndPerp();
+        openMaker(perp);
+
+        deal(USDC, OPEN_TAKER_CALLER, TAKER_MARGIN);
+        vm.startPrank(OPEN_TAKER_CALLER);
+        SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
+        uint256 posId = perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA, MAX_AMT1_IN);
+        vm.stopPrank();
+
+        vm.expectRevert(IPerp.UnauthorizedCaller.selector);
+        vm.prank(OPEN_MAKER_CALLER);
+        perp.adjustTaker(posId, 0, 1, MAX_AMT1_IN);
+    }
+
+    function test_adjustTaker_success_adds_margin() public {
+        (, Perp perp,) = deployBeaconAndPerp();
+        openMaker(perp);
+
+        deal(USDC, TAKER_HOLDER, TAKER_MARGIN + 5e6);
+        vm.startPrank(TAKER_HOLDER);
+        SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN + 5e6);
+        uint256 posId = perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA, MAX_AMT1_IN);
+        perp.adjustTaker(posId, 5e6, 1, MAX_AMT1_IN);
+        vm.stopPrank();
+
+        IPerp.Position memory pos = position(perp, posId);
+        assertGt(pos.margin, 9769481);
+    }
+
+    function test_adjustTaker_success_increases_size_and_open_interest() public {
+        (, Perp perp,) = deployBeaconAndPerp();
+        openMaker(perp);
+
+        deal(USDC, TAKER_HOLDER, 20e6);
+        vm.startPrank(TAKER_HOLDER);
+        SafeTransferLib.safeApprove(USDC, address(perp), 20e6);
+        uint256 posId = perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA, MAX_AMT1_IN);
+        perp.adjustTaker(posId, 5e6, 0.1e6, MAX_AMT1_IN);
+        vm.stopPrank();
+
+        IPerp.Position memory pos = position(perp, posId);
+        assertEq(pos.delta.amount0(), 0.5e6);
+
+        (uint128 longOi, uint128 shortOi) = perp.openInterest();
+        assertEq(longOi, 0.5e6);
+        assertEq(shortOi, 0);
+    }
+
+    function test_adjustTaker_success_reduces_position_without_closing() public {
+        WidePriceImpact priceImpact_ = new WidePriceImpact();
+
+        vm.prank(owner);
+        perpFactory.registerModule(IPerpFactory.Module.PriceImpact, address(priceImpact_));
+
+        (, Perp perp,) = deployBeaconAndPerp(pricing, funding, fees, marginRatios, priceImpact_);
+        openMaker(perp);
+
+        deal(USDC, TAKER_HOLDER, TAKER_MARGIN);
+        vm.startPrank(TAKER_HOLDER);
+        SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
+        uint256 posId = perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, MEDIUM_LONG_PERP_DELTA, MAX_AMT1_IN);
+        perp.adjustTaker(posId, 0, -TAKER_LONG_PERP_DELTA, 0);
+        vm.stopPrank();
+
+        IPerp.Position memory pos = position(perp, posId);
+        assertEq(pos.delta.amount0(), TAKER_LONG_PERP_DELTA);
+
+        (uint128 longOi, uint128 shortOi) = perp.openInterest();
+        assertEq(longOi, uint128(uint256(TAKER_LONG_PERP_DELTA)));
+        assertEq(shortOi, 0);
+    }
+
+    function test_adjustTaker_success_handles_short_position_adjustment() public {
+        (, Perp perp,) = deployBeaconAndPerp();
+        openMaker(perp);
+
+        deal(USDC, TAKER_HOLDER, 20e6);
+        vm.startPrank(TAKER_HOLDER);
+        SafeTransferLib.safeApprove(USDC, address(perp), 20e6);
+        uint256 posId = perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_SHORT_PERP_DELTA, 1);
+        perp.adjustTaker(posId, 5e6, -0.1e6, 1);
+        vm.stopPrank();
+
+        IPerp.Position memory pos = position(perp, posId);
+        assertEq(pos.delta.amount0(), -0.5e6);
+
+        (uint128 longOi, uint128 shortOi) = perp.openInterest();
+        assertEq(longOi, 0);
+        assertEq(shortOi, 0.5e6);
+    }
+
+    function test_adjustTaker_updates_open_interest_when_crossing_zero() public {
+        (, Perp perp,) = deployBeaconAndPerp();
+        openMaker(perp);
+
+        deal(USDC, TAKER_HOLDER, 20e6);
+        vm.startPrank(TAKER_HOLDER);
+        SafeTransferLib.safeApprove(USDC, address(perp), 20e6);
+        uint256 posId = perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA, MAX_AMT1_IN);
+        perp.adjustTaker(posId, 5e6, -0.8e6, 1);
+        vm.stopPrank();
+
+        IPerp.Position memory pos = position(perp, posId);
+        assertEq(pos.delta.amount0(), -0.4e6);
+
+        (uint128 longOi, uint128 shortOi) = perp.openInterest();
+        assertEq(longOi, 0);
+        assertEq(shortOi, 0.4e6);
+    }
+
+    function test_adjustTaker_reverts_MarginTooLow_on_excess_withdrawal() public {
+        (, Perp perp,) = deployBeaconAndPerp();
+        openMaker(perp);
+
+        deal(USDC, OPEN_TAKER_CALLER, TAKER_MARGIN);
+        vm.startPrank(OPEN_TAKER_CALLER);
+        SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
+        uint256 posId = perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA, MAX_AMT1_IN);
+        vm.stopPrank();
+
+        vm.expectRevert(IPerp.MarginTooLow.selector);
+        vm.prank(TAKER_HOLDER);
+        perp.adjustTaker(posId, -9e6, 1, MAX_AMT1_IN);
+    }
+
+    function test_adjustTaker_success_full_close_burns_position_and_zeroes_open_interest() public {
+        (, Perp perp,) = deployBeaconAndPerp();
+        openMaker(perp);
+
+        deal(USDC, OPEN_TAKER_CALLER, TAKER_MARGIN);
+        vm.startPrank(OPEN_TAKER_CALLER);
+        SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
+        uint256 posId = perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA, MAX_AMT1_IN);
+        vm.stopPrank();
+
+        uint256 holderBalanceBefore = SafeTransferLib.balanceOf(USDC, TAKER_HOLDER);
+
+        vm.prank(TAKER_HOLDER);
+        perp.adjustTaker(posId, 0, -TAKER_LONG_PERP_DELTA, 0);
+
+        vm.expectRevert();
+        perp.ownerOf(posId);
+
+        (uint128 longOi, uint128 shortOi) = perp.openInterest();
+        assertEq(longOi, 0);
+        assertEq(shortOi, 0);
+        assertGt(SafeTransferLib.balanceOf(USDC, TAKER_HOLDER), holderBalanceBefore);
+    }
+}

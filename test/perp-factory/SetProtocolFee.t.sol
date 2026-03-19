@@ -30,4 +30,12 @@ contract SetProtocolFeeTest is Base {
         vm.prank(owner);
         perpFactory.setProtocolFee(MAX_PROTOCOL_FEE + 1);
     }
+
+    function test_setProtocolFee_emits_ProtocolFeeSet() public {
+        vm.expectEmit(address(perpFactory));
+        emit IPerpFactory.ProtocolFeeSet(VALID_NEW_PROTOCOL_FEE);
+
+        vm.prank(owner);
+        perpFactory.setProtocolFee(VALID_NEW_PROTOCOL_FEE);
+    }
 }

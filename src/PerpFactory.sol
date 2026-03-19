@@ -28,7 +28,7 @@ contract PerpFactory is IPerpFactory, Ownable {
 
     mapping(Module => mapping(address => bool)) public modules;
     mapping(IPerp => bool) public perps;
-    
+
     uint256 private _protocolFee;
 
     constructor(address owner, IBeaconRegistry beaconRegistry) {
@@ -80,8 +80,22 @@ contract PerpFactory is IPerpFactory, Ownable {
         });
 
         POOL_MANAGER.initialize(poolKey, sqrtIndexX96);
-        
-        perp = new Perp(this, beacon, pricing, funding, fees, marginRatios, priceImpact, emaWindow, feeController, name, symbol, beaconIndexX96.toUint128(), poolKey);
+
+        perp = new Perp(
+            this,
+            beacon,
+            pricing,
+            funding,
+            fees,
+            marginRatios,
+            priceImpact,
+            emaWindow,
+            feeController,
+            name,
+            symbol,
+            beaconIndexX96.toUint128(),
+            poolKey
+        );
 
         POOL_MANAGER.unlock(abi.encode(currency0, currency1, perp));
 
@@ -104,7 +118,7 @@ contract PerpFactory is IPerpFactory, Ownable {
         SafeTransferLib.safeTransferAll(USDC, recipient);
     }
 
-    function unlockCallback(bytes calldata data) external returns(bytes memory) {
+    function unlockCallback(bytes calldata data) external returns (bytes memory) {
         require(msg.sender == address(POOL_MANAGER), NotPoolManager());
 
         (address currency0, address currency1, address perp) = abi.decode(data, (address, address, address));

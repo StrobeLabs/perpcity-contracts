@@ -6,5 +6,8 @@ pragma solidity 0.8.30;
 interface IFunding {
     /// @notice Returns the funding paid per day per position size in usd.
     /// @return funding The funding paid.
-    function funding(uint256 ammPrice, uint256 index, uint256 emaAmmPrice, uint256 emaIndex) external view returns (int96);
+    function funding(uint256 ammPrice, uint256 index, uint256 emaAmmPrice, uint256 emaIndex)
+        external
+        view
+        returns (int96);
 }

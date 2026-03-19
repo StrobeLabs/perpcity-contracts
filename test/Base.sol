@@ -5,27 +5,31 @@ import {Test} from "forge-std/Test.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {ERC20} from "@solady/src/tokens/ERC20.sol";
 import {BASE_SEPOLIA_POOL_MANAGER, BASE_SEPOLIA_POOL_MANAGER_BYTECODE} from "./utils/PoolManagerBytecode.sol";
-import {USDC, Q96, E6} from "../../src/libraries/Constants.sol";
+import {USDC, Q96} from "../src/libraries/Constants.sol";
 import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
 import {BeaconRegistry} from "@strobe/beacons/src/BeaconRegistry.sol";
-import {Perp} from "../../src/Perp.sol";
-import {PerpFactory} from "../../src/PerpFactory.sol";
-import {Pricing} from "../../src/modules/Pricing.sol";
-import {Funding} from "../../src/modules/Funding.sol";
-import {Fees} from "../../src/modules/Fees.sol";
-import {MarginRatios} from "../../src/modules/MarginRatios.sol";
-import {PriceImpact} from "../../src/modules/PriceImpact.sol";
-import {IPerpFactory} from "../../src/interfaces/IPerpFactory.sol";
+import {Perp} from "../src/Perp.sol";
+import {PerpFactory} from "../src/PerpFactory.sol";
+import {Pricing} from "../src/modules/Pricing.sol";
+import {Funding} from "../src/modules/Funding.sol";
+import {Fees} from "../src/modules/Fees.sol";
+import {MarginRatios} from "../src/modules/MarginRatios.sol";
+import {PriceImpact} from "../src/modules/PriceImpact.sol";
+import {IPerpFactory} from "../src/interfaces/IPerpFactory.sol";
+import {IPricing} from "../src/interfaces/modules/IPricing.sol";
+import {IFunding} from "../src/interfaces/modules/IFunding.sol";
+import {IFees} from "../src/interfaces/modules/IFees.sol";
+import {IMarginRatios} from "../src/interfaces/modules/IMarginRatios.sol";
+import {IPriceImpact} from "../src/interfaces/modules/IPriceImpact.sol";
 import {BeaconRegistry} from "@strobe/beacons/src/BeaconRegistry.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
 import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
-import {IPerp} from "../../src/interfaces/IPerp.sol";
+import {IPerp} from "../src/interfaces/IPerp.sol";
 import {IBeaconRegistry} from "@strobe/beacons/src/interfaces/IBeaconRegistry.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
-import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 
 abstract contract Base is Test {
@@ -42,14 +46,20 @@ abstract contract Base is Test {
     address public immutable MAKER_HOLDER = makeAddr("makerHolder");
     uint128 public immutable MAKER_MARGIN = 200e6;
     uint128 public immutable LIQUIDITY = 1e8;
+    uint128 public immutable EXTRA_LIQUIDITY = 5e8;
     int24 public immutable TICK_LOWER = 36870; // ~40
     int24 public immutable TICK_UPPER = 40950; // ~60
 
     address public immutable OPEN_TAKER_CALLER = makeAddr("taker");
     address public immutable TAKER_HOLDER = makeAddr("takerHolder");
     uint128 public immutable TAKER_MARGIN = 10e6;
+    uint128 public immutable MIN_TAKER_MARGIN = 5e6;
     int256 public immutable TAKER_LONG_PERP_DELTA = 0.4e6;
     int256 public immutable TAKER_SHORT_PERP_DELTA = -0.4e6;
+    int256 public immutable MEDIUM_LONG_PERP_DELTA = 0.8e6;
+    int256 public immutable MEDIUM_SHORT_PERP_DELTA = -0.8e6;
+    int256 public immutable LARGE_LONG_PERP_DELTA = 1.2e6;
+    int256 public immutable LARGE_SHORT_PERP_DELTA = -1.2e6;
 
     uint128 public immutable MAX_AMT0_OUT = type(uint128).max;
     uint128 public immutable MIN_AMT1_OUT = type(uint128).max;
@@ -101,13 +111,14 @@ abstract contract Base is Test {
     }
 
     function position(Perp perp, uint256 posId) public view returns (IPerp.Position memory) {
-        (BalanceDelta delta, uint128 margin, uint24 liqMarginRatio, int256 lastCumlFundingX96) = perp.positions(posId);
+        (BalanceDelta delta, int128 margin, uint24 liqMarginRatio, int256 lastCumlFundingX96) = perp.positions(posId);
         return IPerp.Position(delta, margin, liqMarginRatio, lastCumlFundingX96);
     }
 
     function makerDetails(Perp perp, uint256 posId) public view returns (IPerp.MakerDetails memory) {
-        (int128 liquidity, int24 tickLower, int24 tickUpper, int256 lastCumlFundingBelowX96, int256 lastCumlFundingWithinX96, int256 lastCumlFundingDivSqrtPWithinX96) = perp.makerDetails(posId);
-        return IPerp.MakerDetails(liquidity, tickLower, tickUpper, lastCumlFundingBelowX96, lastCumlFundingWithinX96, lastCumlFundingDivSqrtPWithinX96);
+        (int24 tickLower, int24 tickUpper, int128 liquidity, IPerp.MakerFunding memory lastCumlFunding) =
+            perp.makerDetails(posId);
+        return IPerp.MakerDetails(tickLower, tickUpper, liquidity, lastCumlFunding);
     }
 
     function takerDetails(Perp perp, uint256 posId) public view returns (IPerp.TakerDetails memory) {
@@ -132,21 +143,76 @@ abstract contract Base is Test {
     }
 
     function deployBeaconAndPerp() public returns (IBeacon beacon, Perp perp, PoolId poolId) {
+        return deployBeaconAndPerp(
+            IPricing(address(pricing)),
+            IFunding(address(funding)),
+            IFees(address(fees)),
+            IMarginRatios(address(marginRatios)),
+            IPriceImpact(address(priceImpact))
+        );
+    }
+
+    function deployBeaconAndPerp(
+        IPricing pricing_,
+        IFunding funding_,
+        IFees fees_,
+        IMarginRatios marginRatios_,
+        IPriceImpact priceImpact_
+    ) public returns (IBeacon beacon, Perp perp, PoolId poolId) {
         beacon = deployAndRegisterBeacon();
-        perp = Perp(address(perpFactory.createPerp(beacon, pricing, funding, fees, marginRatios, priceImpact, EMA_WINDOW, FEE_RECIPIENT, name, symbol)));
+        perp = Perp(
+            address(
+                perpFactory.createPerp(
+                    beacon,
+                    pricing_,
+                    funding_,
+                    fees_,
+                    marginRatios_,
+                    priceImpact_,
+                    EMA_WINDOW,
+                    FEE_RECIPIENT,
+                    name,
+                    symbol
+                )
+            )
+        );
         poolId = perp.POOL_ID();
     }
 
     function openMaker(Perp perp) public returns (uint256 posId) {
-        deal(USDC, OPEN_MAKER_CALLER, MAKER_MARGIN);
-        vm.startPrank(OPEN_MAKER_CALLER);
-        SafeTransferLib.safeApprove(USDC, address(perp), MAKER_MARGIN);
-        posId = perp.openMaker(MAKER_HOLDER, MAKER_MARGIN, LIQUIDITY, TICK_LOWER, TICK_UPPER, MAX_AMT0_IN, MAX_AMT1_IN);
+        posId = openMaker(perp, OPEN_MAKER_CALLER, MAKER_HOLDER, MAKER_MARGIN, LIQUIDITY, TICK_LOWER, TICK_UPPER);
+    }
+
+    function openMaker(
+        Perp perp,
+        address caller,
+        address holder,
+        uint128 margin,
+        uint128 liquidity,
+        int24 tickLower,
+        int24 tickUpper
+    ) public returns (uint256 posId) {
+        deal(USDC, caller, margin);
+        vm.startPrank(caller);
+        SafeTransferLib.safeApprove(USDC, address(perp), margin);
+        posId = perp.openMaker(holder, margin, liquidity, tickLower, tickUpper, MAX_AMT0_IN, MAX_AMT1_IN);
+        vm.stopPrank();
+    }
+
+    function openTaker(Perp perp, address caller, address holder, uint128 margin, int256 perpDelta)
+        public
+        returns (uint256 posId)
+    {
+        deal(USDC, caller, margin);
+        vm.startPrank(caller);
+        SafeTransferLib.safeApprove(USDC, address(perp), margin);
+        posId = perp.openTaker(holder, margin, perpDelta, perpDelta > 0 ? MAX_AMT1_IN : 1);
         vm.stopPrank();
     }
 
     function rates(Perp perp) public view returns (IPerp.Rates memory) {
-        (uint128 emaIndexX96, uint128 emaAmmPriceX96, int96 fundingPerDay, uint96 utilFeePerDay, uint64 lastTouch) = perp.rates();
-        return IPerp.Rates(emaIndexX96, emaAmmPriceX96, fundingPerDay, utilFeePerDay, lastTouch);
+        (uint128 emaAmmPriceX96, uint128 emaIndexX96, int96 fundingPerDay, uint96 utilFeePerDay, uint64 lastTouch) =
+            perp.rates();
+        return IPerp.Rates(emaAmmPriceX96, emaIndexX96, fundingPerDay, utilFeePerDay, lastTouch);
     }
 }

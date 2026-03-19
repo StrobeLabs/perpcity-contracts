@@ -23,9 +23,6 @@ interface IPerp {
         uint256 lastCumlUtilFeesX96;
     }
 
-    // / @return cumlFundingBelowX96 Cumulative funding if updates were only counted below the lower tick
-    // / @return cumlFundingWithinX96 Cumulative funding if updates were only counted within the range
-    // / @return cumlFundingDivSqrtPWithinX96 Cuml funding / sqrt price if updates were only counted within the range
     struct MakerFunding {
         int256 belowX96;
         int256 withinX96;
@@ -94,7 +91,6 @@ interface IPerp {
     error MarginTooLow();
     error InvalidHolder();
     error MaxAmtExceeded();
-    error NotionalTooLow(); // TODO: rename to posValue or something
     error NotPoolManager();
     error LiquidityTooLow();
     error NotLiquidatable();
@@ -102,6 +98,7 @@ interface IPerp {
     error MarginRatioTooLow();
     error PriceImpactTooHigh();
     error UnauthorizedCaller();
+    error PositionValueTooLow();
     error CallerNotFeeRecipient();
     error NegativePositionEquity();
     error InsufficientLiquidityToFill();

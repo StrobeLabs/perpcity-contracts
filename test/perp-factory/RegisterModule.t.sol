@@ -44,4 +44,12 @@ contract RegisterModuleTest is Base {
         vm.expectRevert(Ownable.Unauthorized.selector);
         perpFactory.registerModule(IPerpFactory.Module.PriceImpact, address(priceImpact));
     }
+
+    function test_registerModule_emits_ModuleRegistered() public {
+        vm.expectEmit(address(perpFactory));
+        emit IPerpFactory.ModuleRegistered(IPerpFactory.Module.PriceImpact, address(priceImpact));
+
+        vm.prank(owner);
+        perpFactory.registerModule(IPerpFactory.Module.PriceImpact, address(priceImpact));
+    }
 }

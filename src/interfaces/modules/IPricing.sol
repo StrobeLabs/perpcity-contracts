@@ -11,5 +11,8 @@ interface IPricing {
     /// @param emaAmmPrice The current amm price EMA.
     /// @param emaIndex The current index EMA.
     /// @return fairPrice The fair price of the perp.
-    function fairPrice(uint256 ammPrice, uint256 index, uint256 emaAmmPrice, uint256 emaIndex) external view returns (uint256);
+    function fairPrice(uint256 ammPrice, uint256 index, uint256 emaAmmPrice, uint256 emaIndex)
+        external
+        view
+        returns (uint256);
 }

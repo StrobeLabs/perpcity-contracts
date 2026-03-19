@@ -3,62 +3,179 @@ pragma solidity 0.8.30;
 
 import {Base} from "../Base.sol";
 import {Perp} from "../../src/Perp.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import {USDC, Q96, E6} from "../../src/libraries/Constants.sol";
+import {USDC, MIN_OPENING_MARGIN, E6} from "../../src/libraries/Constants.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {IPerp} from "../../src/interfaces/IPerp.sol";
-import {console2 as console} from "forge-std/console2.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {IPerpFactory} from "../../src/interfaces/IPerpFactory.sol";
+import {FlatMarginRatios, RejectingPriceImpact} from "../utils/PerpTestModules.sol";
 
 contract OpenTakerTest is Base {
     using FixedPointMathLib for *;
 
-    function test_openTaker_long() public {
+    function test_openTaker_long_success() public {
         (, Perp perp, PoolId poolId) = deployBeaconAndPerp();
         openMaker(perp);
 
-        // state before
-        (, uint24 liqMr) = perp.MARGIN_RATIOS().takerMarginRatios();
         (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = perp.FEES().fees();
         uint256 protocolFee = perp.PERP_FACTORY().protocolFee();
-        uint256 totalFee = creatorFee + insuranceFee + lpFee + protocolFee;
 
         deal(USDC, OPEN_TAKER_CALLER, TAKER_MARGIN);
         vm.startPrank(OPEN_TAKER_CALLER);
         SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
-        uint256 gasBefore = gasleft();
         uint256 posId = perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA, MAX_AMT1_IN);
-        console.log("gas used", gasBefore - gasleft());
         vm.stopPrank();
 
-        // position
         IPerp.Position memory pos = position(perp, posId);
         assertEq(perp.ownerOf(posId), TAKER_HOLDER);
         assertEq(pos.margin, 9769481);
         assertEq(pos.delta.amount0(), TAKER_LONG_PERP_DELTA);
         assertEq(pos.delta.amount1(), -20582152);
         assertEq(pos.lastCumlFundingX96, 0);
-        assertEq(pos.liqMarginRatio, liqMr);
+        assertEq(pos.liqMarginRatio, 0.05e6);
 
-        // taker details
-        IPerp.TakerDetails memory takerDetails = takerDetails(perp, posId);
-        assertEq(takerDetails.lastCumlBadDebtX96, 0);
-        assertEq(takerDetails.lastCumlUtilFeesX96, 0);
+        IPerp.TakerDetails memory details = takerDetails(perp, posId);
+        assertEq(details.lastCumlBadDebtX96, 0);
+        assertEq(details.lastCumlUtilFeesX96, 0);
 
-        // uniswap state
-        (uint160 sqrtPriceX96,int24 tick,,) = StateLibrary.getSlot0(poolManager, poolId);
+        (uint160 sqrtPriceX96, int24 tick,,) = StateLibrary.getSlot0(poolManager, poolId);
         assertEq(sqrtPriceX96, 576534569906639578368723150862);
         assertEq(tick, 39696);
 
-        // perp state
-        // TODO
+        (uint128 insurance, uint128 uncollectedFees) = perp.feeFund();
+        uint256 volume = uint256(pos.delta.amount1().abs());
+        uint256 expectedCreatorFee = volume.fullMulDiv(creatorFee, E6);
+        uint256 expectedInsuranceFee = volume.fullMulDiv(insuranceFee, E6);
+        uint256 expectedProtocolFee = volume.fullMulDiv(protocolFee, E6);
+        uint256 expectedLpFee = volume.fullMulDiv(lpFee, E6);
+        uint256 expectedTotalFee = expectedCreatorFee + expectedInsuranceFee + expectedLpFee + expectedProtocolFee;
 
-        // balances
-        // TODO
+        assertEq(uncollectedFees, expectedCreatorFee);
+        assertEq(insurance, expectedInsuranceFee);
+        assertEq(uint256(TAKER_MARGIN) - uint256(uint128(pos.margin)), expectedTotalFee);
+
+        (uint128 longOi, uint128 shortOi) = perp.openInterest();
+        assertEq(longOi, uint128(uint256(TAKER_LONG_PERP_DELTA)));
+        assertEq(shortOi, 0);
+
+        assertEq(SafeTransferLib.balanceOf(USDC, OPEN_TAKER_CALLER), 0);
+        assertEq(SafeTransferLib.balanceOf(USDC, address(perpFactory)), expectedProtocolFee);
+        assertEq(
+            SafeTransferLib.balanceOf(USDC, address(perp)), uint256(MAKER_MARGIN) + TAKER_MARGIN - expectedProtocolFee
+        );
     }
 
-    function test_openTaker_short() public {
+    function test_openTaker_short_success() public {
+        (, Perp perp,) = deployBeaconAndPerp();
+        openMaker(perp);
 
+        deal(USDC, OPEN_TAKER_CALLER, TAKER_MARGIN);
+        vm.startPrank(OPEN_TAKER_CALLER);
+        SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
+        uint256 posId = perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_SHORT_PERP_DELTA, 1);
+        vm.stopPrank();
+
+        IPerp.Position memory pos = position(perp, posId);
+        assertEq(pos.delta.amount0(), TAKER_SHORT_PERP_DELTA);
+        assertGt(pos.delta.amount1(), 0);
+
+        (uint128 longOi, uint128 shortOi) = perp.openInterest();
+        assertEq(longOi, 0);
+        assertEq(shortOi, uint128(uint256(-TAKER_SHORT_PERP_DELTA)));
+    }
+
+    function test_openTaker_reverts_InvalidHolder() public {
+        (, Perp perp,) = deployBeaconAndPerp();
+        openMaker(perp);
+
+        deal(USDC, OPEN_TAKER_CALLER, TAKER_MARGIN);
+        vm.prank(OPEN_TAKER_CALLER);
+        SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
+
+        vm.expectRevert(IPerp.InvalidHolder.selector);
+        vm.prank(OPEN_TAKER_CALLER);
+        perp.openTaker(address(0), TAKER_MARGIN, TAKER_LONG_PERP_DELTA, MAX_AMT1_IN);
+    }
+
+    function test_openTaker_reverts_MarginTooLow() public {
+        (, Perp perp,) = deployBeaconAndPerp();
+        openMaker(perp);
+
+        vm.expectRevert(IPerp.MarginTooLow.selector);
+        vm.prank(OPEN_TAKER_CALLER);
+        perp.openTaker(TAKER_HOLDER, uint128(MIN_OPENING_MARGIN - 1), TAKER_LONG_PERP_DELTA, MAX_AMT1_IN);
+    }
+
+    function test_openTaker_reverts_ZeroDelta() public {
+        (, Perp perp,) = deployBeaconAndPerp();
+        openMaker(perp);
+
+        vm.expectRevert(IPerp.ZeroDelta.selector);
+        vm.prank(OPEN_TAKER_CALLER);
+        perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, 0, MAX_AMT1_IN);
+    }
+
+    function test_openTaker_reverts_MaxAmtExceeded() public {
+        (, Perp perp,) = deployBeaconAndPerp();
+        openMaker(perp);
+
+        deal(USDC, OPEN_TAKER_CALLER, TAKER_MARGIN);
+        vm.prank(OPEN_TAKER_CALLER);
+        SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
+
+        vm.expectRevert(IPerp.MaxAmtExceeded.selector);
+        vm.prank(OPEN_TAKER_CALLER);
+        perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA, 0);
+    }
+
+    function test_openTaker_reverts_MinAmtUnmet() public {
+        (, Perp perp,) = deployBeaconAndPerp();
+        openMaker(perp);
+
+        deal(USDC, OPEN_TAKER_CALLER, TAKER_MARGIN);
+        vm.prank(OPEN_TAKER_CALLER);
+        SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
+
+        vm.expectRevert(IPerp.MinAmtUnmet.selector);
+        vm.prank(OPEN_TAKER_CALLER);
+        perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_SHORT_PERP_DELTA, type(uint256).max);
+    }
+
+    function test_openTaker_reverts_MarginRatioTooLow() public {
+        FlatMarginRatios marginRatios_ = new FlatMarginRatios(1e6, 0.9e6, 0.6e6, 0.05e6);
+
+        vm.prank(owner);
+        perpFactory.registerModule(IPerpFactory.Module.MarginRatios, address(marginRatios_));
+
+        (, Perp perp,) = deployBeaconAndPerp(pricing, funding, fees, marginRatios_, priceImpact);
+        openMaker(perp);
+
+        deal(USDC, OPEN_TAKER_CALLER, TAKER_MARGIN);
+        vm.prank(OPEN_TAKER_CALLER);
+        SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
+
+        vm.expectRevert(IPerp.MarginRatioTooLow.selector);
+        vm.prank(OPEN_TAKER_CALLER);
+        perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA, MAX_AMT1_IN);
+    }
+
+    function test_openTaker_reverts_PriceImpactTooHigh() public {
+        RejectingPriceImpact priceImpact_ = new RejectingPriceImpact();
+
+        vm.prank(owner);
+        perpFactory.registerModule(IPerpFactory.Module.PriceImpact, address(priceImpact_));
+
+        (, Perp perp,) = deployBeaconAndPerp(pricing, funding, fees, marginRatios, priceImpact_);
+        openMaker(perp);
+
+        deal(USDC, OPEN_TAKER_CALLER, TAKER_MARGIN);
+        vm.prank(OPEN_TAKER_CALLER);
+        SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
+
+        vm.expectRevert(IPerp.PriceImpactTooHigh.selector);
+        vm.prank(OPEN_TAKER_CALLER);
+        perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA, MAX_AMT1_IN);
     }
 }
