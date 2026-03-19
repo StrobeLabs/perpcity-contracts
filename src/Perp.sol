@@ -26,9 +26,6 @@ import {IUnlockCallback} from "@uniswap/v4-core/src/interfaces/callback/IUnlockC
 import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {BalanceDelta as Delta, toBalanceDelta, BalanceDeltaLibrary} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 
-/// @dev ABOUT
-/// TODO
-
 /// @dev GENERAL DEFINITIONS
 /// * ammPrice: Price implied by the market's Uniswap V4 pool.
 /// * indexValue: External reference value provided by the market's beacon.
@@ -170,7 +167,7 @@ import {BalanceDelta as Delta, toBalanceDelta, BalanceDeltaLibrary} from "@unisw
 ///
 /// When a taker position is opened, initial fees are deducted from the position's margin. As a result, the opening
 /// margin may be slightly lower than the specified margin. Whenever the position is adjusted or closed, additional fees
-///  are settled against the position's margin.
+/// are settled against the position's margin.
 
 /// @dev UTILIZATION
 /// TODO
@@ -206,7 +203,7 @@ import {BalanceDelta as Delta, toBalanceDelta, BalanceDeltaLibrary} from "@unisw
 /// The remaining funds in the system belong to other participants' margin. In this case, an unrealized loss is applied
 /// to all open taker positions proportional to their position size. Makers are not affected by this process.
 ///
-/// TODO: address cascade risk
+/// TODO: Address cascade risk.
 
 /// @dev PRICE IMPACT
 /// Because pricing relies on an AMM, prices can be manipulated through large swaps, especially in low-liquidity
@@ -457,7 +454,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         emit MakerOpened();
     }
 
-    // liquidity delta should be positive when adding liquidity and negative when removing; 0 to collect fees
+    // Liquidity delta should be positive when adding liquidity and negative when removing; use 0 to collect fees.
     function adjustMaker(uint256 posId, int128 marginDelta, int128 liquidityDelta, uint256 amt0Limit, uint256 amt1Limit)
         external
     {
@@ -494,6 +491,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
 
             positions[posId] = pos;
             makerDetails[posId] = maker;
+            emit MakerAdjusted();
         } else {
             settleMaker(posId, pos, maker, snap, true);
         }
@@ -609,8 +607,10 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
 
             positions[posId] = pos;
             takerDetails[posId] = taker;
+            emit TakerAdjusted();
         } else {
             closeTaker(posId, pos, true);
+            emit TakerClosed();
         }
     }
 
@@ -639,6 +639,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
 
         SafeTransferLib.safeTransfer(USDC, address(PERP_FACTORY), sr.protocolFeeAmt);
         SafeTransferLib.safeTransfer(USDC, msg.sender, liqFeeAmt.toUint256());
+        emit TakerLiquidated();
     }
 
     /*´:°•.°+.*•´.*:˚.°*.˚•´.°:°•.°•.*•´.*:˚.°*.˚•´.°:°•.°+.*•´.*:*/
@@ -787,6 +788,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
             positions[posId] = pos;
             takerDetails[posId] = TakerDetails(cumulatives.badDebtX96, cumulatives.utilFeesX96);
             updateOpenInterest(0, pos.delta.amount0());
+            emit MakerConvertedToTaker();
         } else {
             int256 equity = pos.margin + pos.delta.amount1();
 
@@ -803,6 +805,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
             _burn(posId);
             delete positions[posId];
             delete makerDetails[posId];
+            emit MakerClosed();
         }
     }
 
@@ -850,13 +853,13 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         return sFullMulDiv(pos.delta.amount0(), fairPriceX96.toInt256(), Q96, false) + pos.delta.amount1();
     }
 
-    /// @notice Calculates the funding payment of an open maker or taker position
-    /// @dev This should be called after updateCumlFunding() to account for the time passed since the last update. If
+    /// @notice Calculates the funding payment of an open maker or taker position.
+    /// @dev This should be called after cumulative funding is updated to account for the time passed since the last update. If
     /// `payment` is positive, then that amount is paid by the holder. If negative, that amount is sent to the holder.
-    // the base funding payment is the position size * funding accrued per perp since entry. Perp delta is negative
-    // if short, so payment's signage is corrected. Maker perp delta will always be <=0 since perps are sent in
-    // if maker, we calculate funding using the amount of perps sent / received over time as position size
-    // i.e. (funding for a maker's remaining inventory over time - funding for starting inventory (payment is <= 0))
+    // The base funding payment is position size multiplied by funding accrued per perp since entry. Perp delta is
+    // negative for shorts, so payment signage is corrected. Maker perp delta is always <= 0 since perps are sent in.
+    // For makers, funding uses the amount of perps sent and received over time as position size.
+    // i.e. funding for a maker's remaining inventory over time minus funding for starting inventory (payment is <= 0)
     function makerFeesAccrued(
         Position memory pos,
         MakerDetails memory maker,

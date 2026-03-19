@@ -21,20 +21,11 @@ deploy contract-name chain *args:
         exit 1
     fi
 
-    # Special handling for PerpManager contract
+    # PerpManager was removed from this branch's deploy surface.
     if [ "{{contract-name}}" = "PerpManager" ]; then
-        # Check required env vars for PerpManager
-        if [ -z "$OWNER" ]; then
-            echo "Error: OWNER environment variable not set in .env"
-            exit 1
-        fi
-        if [ -z "$BEACON_REGISTRY" ]; then
-            echo "Error: BEACON_REGISTRY environment variable not set in .env"
-            exit 1
-        fi
-
-        # Use DeployPerpManager script
-        cmd="forge script DeployPerpManager --rpc-url {{chain}} --account devKey --broadcast --verify -vv"
+        echo "Error: PerpManager deployment is no longer supported on this branch."
+        echo "Use the current deploy targets instead, such as PerpFactory."
+        exit 1
     else
         # Build command for regular contracts
         cmd="forge create {{contract-name}} --rpc-url {{chain}} --account devKey --broadcast --verify -vv"

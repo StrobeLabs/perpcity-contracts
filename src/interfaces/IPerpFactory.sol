@@ -4,7 +4,7 @@ pragma solidity 0.8.30;
 import {IPerp} from "./IPerp.sol";
 
 /// @title IPerpFactory
-/// @notice Interface for the PerpFactory contract
+/// @notice Interface for the PerpFactory contract.
 interface IPerpFactory {
     enum Module {
         Pricing,

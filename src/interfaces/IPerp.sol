@@ -59,8 +59,8 @@ interface IPerp {
     struct Rates {
         uint128 emaAmmPriceX96;
         uint128 emaIndexX96;
-        int96 fundingPerDay; // in 1e18
-        uint96 utilFeePerDay; // in 1e18
+        int96 fundingPerDay; // scaled by 1e18
+        uint96 utilFeePerDay; // scaled by 1e18
         uint64 lastTouch;
     }
 

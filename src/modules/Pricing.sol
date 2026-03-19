@@ -5,7 +5,7 @@ import {IPricing} from "../interfaces/modules/IPricing.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
 
 /// @title Pricing
-/// @notice A basic implementation of a pricing module
+/// @notice A basic implementation of a pricing module.
 contract Pricing is IPricing {
     using FixedPointMathLib for *;
 
@@ -15,6 +15,8 @@ contract Pricing is IPricing {
         pure
         returns (uint256)
     {
-        return FixedPointMathLib.avg(ammPrice, index + emaAmmPrice - emaIndex);
+        uint256 adjustedIndex = index + emaAmmPrice;
+        uint256 delta = adjustedIndex > emaIndex ? adjustedIndex - emaIndex : 0;
+        return FixedPointMathLib.avg(ammPrice, delta);
     }
 }

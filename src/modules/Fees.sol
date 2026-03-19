@@ -4,7 +4,7 @@ pragma solidity 0.8.30;
 import {IFees} from "../interfaces/modules/IFees.sol";
 
 /// @title Fees
-/// @notice A basic implementation of a fees module
+/// @notice A basic implementation of a fees module.
 contract Fees is IFees {
     /// @notice The creator fee, equivalent to 0.01%
     uint24 public constant CREATOR_FEE = 0.0001e6;
@@ -16,8 +16,6 @@ contract Fees is IFees {
     uint96 public constant UTIL_FEE_PER_DAY = 0.01e18;
     /// @notice The liquidation fee, equivalent to 1%
     uint24 public constant LIQ_FEE = 0.01e6;
-
-    /* INITIALIZER */
 
     /// @inheritdoc IFees
     function fees() external pure returns (uint24, uint24, uint24) {

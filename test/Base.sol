@@ -7,7 +7,6 @@ import {ERC20} from "@solady/src/tokens/ERC20.sol";
 import {BASE_SEPOLIA_POOL_MANAGER, BASE_SEPOLIA_POOL_MANAGER_BYTECODE} from "./utils/PoolManagerBytecode.sol";
 import {USDC, Q96} from "../src/libraries/Constants.sol";
 import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
-import {BeaconRegistry} from "@strobe/beacons/src/BeaconRegistry.sol";
 import {Perp} from "../src/Perp.sol";
 import {PerpFactory} from "../src/PerpFactory.sol";
 import {Pricing} from "../src/modules/Pricing.sol";

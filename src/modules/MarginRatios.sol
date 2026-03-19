@@ -6,8 +6,6 @@ import {IMarginRatios} from "../interfaces/modules/IMarginRatios.sol";
 /// @title MarginRatios
 /// @notice A basic implementation of a margin ratios module.
 contract MarginRatios is IMarginRatios {
-    /* CONSTANTS */
-
     /// @notice The minimum margin ratio for maker positions, equivalent to 100% or 1x leverage
     uint24 public constant INITIAL_MAKER_RATIO = 1e6;
     /// @notice The margin ratio at which maker positions are liquidatable, equivalent to 90% or ~1.11x leverage

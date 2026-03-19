@@ -6,7 +6,7 @@ import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
 import {Q96} from "../libraries/Constants.sol";
 
 /// @title PriceImpact
-/// @notice A basic implementation of a price impact module
+/// @notice A basic implementation of a price impact module.
 contract PriceImpact is IPriceImpact {
     using FixedPointMathLib for *;
 

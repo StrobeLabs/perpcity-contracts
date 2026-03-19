@@ -6,7 +6,7 @@ import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {INT_WAD, INT_Q96} from "../libraries/Constants.sol";
 
 /// @title Funding
-/// @notice A basic implementation of a funding module
+/// @notice A basic implementation of a funding module.
 contract Funding is IFunding {
     using SafeCastLib for *;
 
