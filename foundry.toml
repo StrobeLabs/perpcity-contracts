@@ -4,8 +4,7 @@
   evm_version = "prague"
   via_ir = true
   optimizer = true
-  optimizer_runs = 2000
-  gas_limit = "18446744073709551615"
+  optimizer_runs = 100
 
 remappings = [
   "@forge-std/=lib/forge-std/",
@@ -15,7 +14,6 @@ remappings = [
 ]
 
 [fmt]
-  sort_imports = true
   single_line_statement_blocks = "single"
 
 [profile.default.fuzz]
