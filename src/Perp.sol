@@ -405,6 +405,11 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         feeFund.uncollectedFees = 0;
     }
 
+    function touch() external returns (Snapshot memory snap) {
+        (snap, cumulatives) = previewAccrual();
+        refreshRates(snap.ammPriceX96, snap.indexX96);
+    }
+
     /*´:°•.°+.*•´.*:˚.°*.˚•´.°:°•.°•.*•´.*:˚.°*.˚•´.°:°•.°+.*•´.*:*/
     /* MAKER ACTIONS                                              */
     /*.•°:°.´+˚.*°.˚:*.´•*.+°.•°:´*.´•*.•°.•°:°.´:•˚°.*°.˚:*.´+°.•*/
