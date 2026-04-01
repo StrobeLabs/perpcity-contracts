@@ -18,6 +18,11 @@ import {IFunding} from "../../src/interfaces/modules/IFunding.sol";
 import {IMarginRatios} from "../../src/interfaces/modules/IMarginRatios.sol";
 import {IPriceImpact} from "../../src/interfaces/modules/IPriceImpact.sol";
 import {AccountingToken} from "../../src/AccountingToken.sol";
+import {Pricing} from "../../src/modules/Pricing.sol";
+import {Funding} from "../../src/modules/Funding.sol";
+import {Fees} from "../../src/modules/Fees.sol";
+import {MarginRatios} from "../../src/modules/MarginRatios.sol";
+import {PriceImpact} from "../../src/modules/PriceImpact.sol";
 
 contract CreatePerpTest is Base {
     using FixedPointMathLib for *;
@@ -25,6 +30,12 @@ contract CreatePerpTest is Base {
 
     function test_createPerp() public {
         IBeacon beacon = deployAndRegisterBeacon();
+        assertFalse(perpFactory.modules(IPerpFactory.Module.Pricing, address(pricing)));
+        assertFalse(perpFactory.modules(IPerpFactory.Module.Funding, address(funding)));
+        assertFalse(perpFactory.modules(IPerpFactory.Module.Fees, address(fees)));
+        assertFalse(perpFactory.modules(IPerpFactory.Module.MarginRatios, address(marginRatios)));
+        assertFalse(perpFactory.modules(IPerpFactory.Module.PriceImpact, address(priceImpact)));
+
         vm.recordLogs();
         Perp perp = Perp(
             address(
@@ -70,46 +81,57 @@ contract CreatePerpTest is Base {
         assertEq(logs[logs.length - 1].topics[0], keccak256("PerpCreated(address)"));
     }
 
-    function test_createPerp_reverts_BeaconNotRegistered() public {
-        IBeacon invalidBeacon = IBeacon(makeAddr("invalidBeacon"));
-        vm.expectRevert(IPerpFactory.BeaconNotRegistered.selector);
-        perpFactory.createPerp(
-            invalidBeacon, pricing, funding, fees, marginRatios, priceImpact, EMA_WINDOW, FEE_RECIPIENT, name, symbol
+    function test_createPerp_allows_unregistered_beacon() public {
+        IBeacon beacon = deployUnregisteredBeacon();
+
+        Perp perp = Perp(
+            address(
+                perpFactory.createPerp(
+                    beacon, pricing, funding, fees, marginRatios, priceImpact, EMA_WINDOW, FEE_RECIPIENT, name, symbol
+                )
+            )
         );
+
+        assertEq(address(perp.BEACON()), address(beacon));
     }
 
-    function test_createPerp_reverts_ModuleNotRegistered() public {
+    function test_createPerp_allows_unregistered_modules() public {
         IBeacon beacon = deployAndRegisterBeacon();
 
-        IPricing invalidPricing = IPricing(makeAddr("invalidPricing"));
-        vm.expectRevert(IPerpFactory.ModuleNotRegistered.selector);
-        perpFactory.createPerp(
-            beacon, invalidPricing, funding, fees, marginRatios, priceImpact, EMA_WINDOW, FEE_RECIPIENT, name, symbol
+        IPricing unregisteredPricing = IPricing(address(new Pricing()));
+        IFunding unregisteredFunding = IFunding(address(new Funding()));
+        IFees unregisteredFees = IFees(address(new Fees()));
+        IMarginRatios unregisteredMarginRatios = IMarginRatios(address(new MarginRatios()));
+        IPriceImpact unregisteredPriceImpact = IPriceImpact(address(new PriceImpact()));
+
+        assertFalse(perpFactory.modules(IPerpFactory.Module.Pricing, address(unregisteredPricing)));
+        assertFalse(perpFactory.modules(IPerpFactory.Module.Funding, address(unregisteredFunding)));
+        assertFalse(perpFactory.modules(IPerpFactory.Module.Fees, address(unregisteredFees)));
+        assertFalse(perpFactory.modules(IPerpFactory.Module.MarginRatios, address(unregisteredMarginRatios)));
+        assertFalse(perpFactory.modules(IPerpFactory.Module.PriceImpact, address(unregisteredPriceImpact)));
+
+        Perp perp = Perp(
+            address(
+                perpFactory.createPerp(
+                    beacon,
+                    unregisteredPricing,
+                    unregisteredFunding,
+                    unregisteredFees,
+                    unregisteredMarginRatios,
+                    unregisteredPriceImpact,
+                    EMA_WINDOW,
+                    FEE_RECIPIENT,
+                    name,
+                    symbol
+                )
+            )
         );
 
-        IFunding invalidFunding = IFunding(makeAddr("invalidFunding"));
-        vm.expectRevert(IPerpFactory.ModuleNotRegistered.selector);
-        perpFactory.createPerp(
-            beacon, pricing, invalidFunding, fees, marginRatios, priceImpact, EMA_WINDOW, FEE_RECIPIENT, name, symbol
-        );
-
-        IFees invalidFees = IFees(makeAddr("invalidFees"));
-        vm.expectRevert(IPerpFactory.ModuleNotRegistered.selector);
-        perpFactory.createPerp(
-            beacon, pricing, funding, invalidFees, marginRatios, priceImpact, EMA_WINDOW, FEE_RECIPIENT, name, symbol
-        );
-
-        IMarginRatios invalidMarginRatios = IMarginRatios(makeAddr("invalidMarginRatios"));
-        vm.expectRevert(IPerpFactory.ModuleNotRegistered.selector);
-        perpFactory.createPerp(
-            beacon, pricing, funding, fees, invalidMarginRatios, priceImpact, EMA_WINDOW, FEE_RECIPIENT, name, symbol
-        );
-
-        IPriceImpact invalidPriceImpact = IPriceImpact(makeAddr("invalidPriceImpact"));
-        vm.expectRevert(IPerpFactory.ModuleNotRegistered.selector);
-        perpFactory.createPerp(
-            beacon, pricing, funding, fees, marginRatios, invalidPriceImpact, EMA_WINDOW, FEE_RECIPIENT, name, symbol
-        );
+        assertEq(address(perp.PRICING()), address(unregisteredPricing));
+        assertEq(address(perp.FUNDING()), address(unregisteredFunding));
+        assertEq(address(perp.FEES()), address(unregisteredFees));
+        assertEq(address(perp.MARGIN_RATIOS()), address(unregisteredMarginRatios));
+        assertEq(address(perp.PRICE_IMPACT()), address(unregisteredPriceImpact));
     }
 
     function test_createPerp_reverts_StartingPriceTooLow() public {

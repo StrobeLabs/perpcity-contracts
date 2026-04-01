@@ -52,13 +52,6 @@ contract PerpFactory is IPerpFactory, Ownable {
         string calldata name,
         string calldata symbol
     ) external returns (IPerp perp) {
-        require(BEACON_REGISTRY.isBeaconRegistered(beacon), BeaconNotRegistered());
-        require(modules[Module.Pricing][address(pricing)], ModuleNotRegistered());
-        require(modules[Module.Funding][address(funding)], ModuleNotRegistered());
-        require(modules[Module.Fees][address(fees)], ModuleNotRegistered());
-        require(modules[Module.MarginRatios][address(marginRatios)], ModuleNotRegistered());
-        require(modules[Module.PriceImpact][address(priceImpact)], ModuleNotRegistered());
-
         require(emaWindow != 0, EmaWindowTooLow());
 
         uint256 beaconIndexX96 = beacon.index();
