@@ -338,26 +338,25 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
 
         int256 fundingAccruedX96 = sFullMulDiv(_rates.fundingPerDay, dtDaysX96.toInt256(), WAD, false);
         Cumulatives memory current = cumulatives;
-        uint256 deltaLongUtilFeesX96 = _rates.longUtilFeePerDay.fullMulDivN(dtDaysX96 * markPriceX96, Q96_RES);
-        uint256 deltaShortUtilFeesX96 = _rates.shortUtilFeePerDay.fullMulDivN(dtDaysX96 * markPriceX96, Q96_RES);
         newCumulatives.badDebtX96 = current.badDebtX96;
         newCumulatives.fundingX96 = current.fundingX96 + fundingAccruedX96;
         newCumulatives.fundingDivSqrtPX96 =
             current.fundingDivSqrtPX96 + sFullMulDiv(fundingAccruedX96, INT_Q96, snap.sqrtAmmPriceX96, false);
-        newCumulatives.longUtilFeePaymentsX96 = current.longUtilFeePaymentsX96 + deltaLongUtilFeesX96;
-        newCumulatives.shortUtilFeePaymentsX96 = current.shortUtilFeePaymentsX96 + deltaShortUtilFeesX96;
+        newCumulatives.longUtilFeePaymentsX96 = current.longUtilFeePaymentsX96 + _rates.longUtilFeePerDay.fullMulDivUp(dtDaysX96 * markPriceX96, Q96);
+        newCumulatives.shortUtilFeePaymentsX96 = current.shortUtilFeePaymentsX96 + _rates.shortUtilFeePerDay.fullMulDivUp(dtDaysX96 * markPriceX96, Q96);
         newCumulatives.longUtilFeeEarningsX96 = current.longUtilFeeEarningsX96;
         newCumulatives.shortUtilFeeEarningsX96 = current.shortUtilFeeEarningsX96;
 
         OpenInterest memory oi = openInterest;
         Capacity memory cap = capacity;
         if (oi.long != 0 && cap.long != 0) {
-            uint256 totalLongUtilFees = deltaLongUtilFeesX96.fullMulDivUp(oi.long, Q96);
-            newCumulatives.longUtilFeeEarningsX96 += totalLongUtilFees.fullMulDivUp(Q96, cap.long);
+            uint256 totalLongUtilFees =
+                _rates.longUtilFeePerDay.fullMulDiv(dtDaysX96 * markPriceX96, Q96).fullMulDiv(oi.long, Q96);
+            newCumulatives.longUtilFeeEarningsX96 += totalLongUtilFees.fullMulDiv(Q96, cap.long);
         }
         if (oi.short != 0 && cap.short != 0) {
-            uint256 totalShortUtilFees = deltaShortUtilFeesX96.fullMulDivUp(oi.short, Q96);
-            newCumulatives.shortUtilFeeEarningsX96 += totalShortUtilFees.fullMulDivUp(Q96, cap.short);
+            uint256 totalShortUtilFees = _rates.shortUtilFeePerDay.fullMulDiv(dtDaysX96 * markPriceX96, Q96).fullMulDiv(oi.short, Q96);
+            newCumulatives.shortUtilFeeEarningsX96 += totalShortUtilFees.fullMulDiv(Q96, cap.short);
         }
     }
 
