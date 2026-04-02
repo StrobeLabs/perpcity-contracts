@@ -342,8 +342,10 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         newCumulatives.fundingX96 = current.fundingX96 + fundingAccruedX96;
         newCumulatives.fundingDivSqrtPX96 =
             current.fundingDivSqrtPX96 + sFullMulDiv(fundingAccruedX96, INT_Q96, snap.sqrtAmmPriceX96, false);
-        newCumulatives.longUtilFeePaymentsX96 = current.longUtilFeePaymentsX96 + _rates.longUtilFeePerDay.fullMulDivUp(dtDaysX96 * markPriceX96, Q96);
-        newCumulatives.shortUtilFeePaymentsX96 = current.shortUtilFeePaymentsX96 + _rates.shortUtilFeePerDay.fullMulDivUp(dtDaysX96 * markPriceX96, Q96);
+        newCumulatives.longUtilFeePaymentsX96 =
+            current.longUtilFeePaymentsX96 + _rates.longUtilFeePerDay.fullMulDivUp(dtDaysX96 * markPriceX96, Q96);
+        newCumulatives.shortUtilFeePaymentsX96 =
+            current.shortUtilFeePaymentsX96 + _rates.shortUtilFeePerDay.fullMulDivUp(dtDaysX96 * markPriceX96, Q96);
         newCumulatives.longUtilFeeEarningsX96 = current.longUtilFeeEarningsX96;
         newCumulatives.shortUtilFeeEarningsX96 = current.shortUtilFeeEarningsX96;
 
@@ -355,7 +357,8 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
             newCumulatives.longUtilFeeEarningsX96 += totalLongUtilFees.fullMulDiv(Q96, cap.long);
         }
         if (oi.short != 0 && cap.short != 0) {
-            uint256 totalShortUtilFees = _rates.shortUtilFeePerDay.fullMulDiv(dtDaysX96 * markPriceX96, Q96).fullMulDiv(oi.short, Q96);
+            uint256 totalShortUtilFees =
+                _rates.shortUtilFeePerDay.fullMulDiv(dtDaysX96 * markPriceX96, Q96).fullMulDiv(oi.short, Q96);
             newCumulatives.shortUtilFeeEarningsX96 += totalShortUtilFees.fullMulDiv(Q96, cap.short);
         }
     }
