@@ -973,9 +973,9 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
             SafeTransferLib.safeTransfer(USDC, ownerOf(posId), equity.toUint256());
             _burn(posId);
             delete positions[posId];
-            delete makerDetails[posId];
             emit MakerClosed();
         }
+        delete makerDetails[posId];
     }
 
     function closeTaker(uint256 posId, Position memory pos, bool checkHealth) internal {
