@@ -385,7 +385,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         lpFees = (feeGrowthInside1X128 - feeGrowthInside1LastX128).fullMulDiv(maker.liquidity.toUint256(), Q128)
             .toInt256() + utilRewards;
 
-        equity = pos.margin + pnl + lpFees - total;
+        equity = pos.margin + pnl + lpFees - funding;
         posVal = positionValue(pos.delta, fairPrice, true);
         marginRatio = equity <= 0 ? 0 : equity.toUint256().fullMulDiv(E6, posVal);
     }
