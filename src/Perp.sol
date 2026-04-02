@@ -468,7 +468,8 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         (uint128 longSupport, uint128 shortSupport) =
             makerSupports(snap.sqrtAmmPriceX96, tickLower, tickUpper, liquidity);
 
-        Position memory pos = Position(delta, margin.toInt128(), liqMarginRatio, backstopMarginRatio, newCumulatives.fundingX96);
+        Position memory pos =
+            Position(delta, margin.toInt128(), liqMarginRatio, backstopMarginRatio, newCumulatives.fundingX96);
         MakerDetails memory maker = MakerDetails({
             tickLower: tickLower,
             tickUpper: tickUpper,
@@ -968,8 +969,8 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         (, uint256 feeGrowthInside1X128) =
             StateLibrary.getFeeGrowthInside(POOL_MANAGER, POOL_ID, maker.tickLower, maker.tickUpper);
         (,, uint256 feeGrowthInside1LastX128) = StateLibrary.getPositionInfo(POOL_MANAGER, POOL_ID, bytes32(posId));
-        lpFees = (feeGrowthInside1X128 - feeGrowthInside1LastX128).fullMulDiv(maker.liquidity.toUint256(), Q128)
-            .toInt256();
+        lpFees =
+            (feeGrowthInside1X128 - feeGrowthInside1LastX128).fullMulDiv(maker.liquidity.toUint256(), Q128).toInt256();
     }
 
     function utilization(uint128 oi, uint128 capacityAmount) internal pure returns (uint24 util) {

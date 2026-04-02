@@ -110,8 +110,13 @@ abstract contract Base is Test {
     }
 
     function position(Perp perp, uint256 posId) public view returns (IPerp.Position memory) {
-        (BalanceDelta delta, int128 margin, uint24 liqMarginRatio, uint24 backstopMarginRatio, int256 lastCumlFundingX96)
-        = perp.positions(posId);
+        (
+            BalanceDelta delta,
+            int128 margin,
+            uint24 liqMarginRatio,
+            uint24 backstopMarginRatio,
+            int256 lastCumlFundingX96
+        ) = perp.positions(posId);
         return IPerp.Position(delta, margin, liqMarginRatio, backstopMarginRatio, lastCumlFundingX96);
     }
 
