@@ -173,7 +173,7 @@ contract OpenTakerTest is Base {
     }
 
     function test_openTaker_reverts_MarginRatioTooLow() public {
-        FlatMarginRatios marginRatios_ = new FlatMarginRatios(1e6, 0.9e6, 0.6e6, 0.05e6);
+        FlatMarginRatios marginRatios_ = new FlatMarginRatios(1e6, 0.9e6, 0.8e6, 0.6e6, 0.05e6, 0.02e6);
 
         vm.prank(owner);
         perpFactory.registerModule(IPerpFactory.Module.MarginRatios, address(marginRatios_));

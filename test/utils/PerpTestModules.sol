@@ -8,22 +8,33 @@ import {IFees} from "../../src/interfaces/modules/IFees.sol";
 contract FlatMarginRatios is IMarginRatios {
     uint24 internal immutable _makerInit;
     uint24 internal immutable _makerLiq;
+    uint24 internal immutable _makerBackstop;
     uint24 internal immutable _takerInit;
     uint24 internal immutable _takerLiq;
+    uint24 internal immutable _takerBackstop;
 
-    constructor(uint24 makerInit_, uint24 makerLiq_, uint24 takerInit_, uint24 takerLiq_) {
+    constructor(
+        uint24 makerInit_,
+        uint24 makerLiq_,
+        uint24 makerBackstop_,
+        uint24 takerInit_,
+        uint24 takerLiq_,
+        uint24 takerBackstop_
+    ) {
         _makerInit = makerInit_;
         _makerLiq = makerLiq_;
+        _makerBackstop = makerBackstop_;
         _takerInit = takerInit_;
         _takerLiq = takerLiq_;
+        _takerBackstop = takerBackstop_;
     }
 
-    function makerMarginRatios() external view returns (uint24 init, uint24 liq) {
-        return (_makerInit, _makerLiq);
+    function makerMarginRatios() external view returns (uint24 init, uint24 liq, uint24 backstop) {
+        return (_makerInit, _makerLiq, _makerBackstop);
     }
 
-    function takerMarginRatios() external view returns (uint24 init, uint24 liq) {
-        return (_takerInit, _takerLiq);
+    function takerMarginRatios() external view returns (uint24 init, uint24 liq, uint24 backstop) {
+        return (_takerInit, _takerLiq, _takerBackstop);
     }
 }
 

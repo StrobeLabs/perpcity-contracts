@@ -463,12 +463,12 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         (Delta delta,) = modifyLiq(posId, tickLower, tickUpper, liquidity.toInt128());
         checkMakerAmountLimits(liquidity.toInt128(), delta, maxAmt0In, maxAmt1In);
 
-        (uint24 initMarginRatio, uint24 liqMarginRatio) = MARGIN_RATIOS.makerMarginRatios();
+        (uint24 initMarginRatio, uint24 liqMarginRatio, uint24 backstopMarginRatio) = MARGIN_RATIOS.makerMarginRatios();
         MakerFunding memory makerCumlFunding = cumlFunding(tickLower, tickUpper, snap.tick, newCumulatives);
         (uint128 longSupport, uint128 shortSupport) =
             makerSupports(snap.sqrtAmmPriceX96, tickLower, tickUpper, liquidity);
 
-        Position memory pos = Position(delta, margin.toInt128(), liqMarginRatio, newCumulatives.fundingX96);
+        Position memory pos = Position(delta, margin.toInt128(), liqMarginRatio, backstopMarginRatio, newCumulatives.fundingX96);
         MakerDetails memory maker = MakerDetails({
             tickLower: tickLower,
             tickUpper: tickUpper,
@@ -504,6 +504,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
 
         Position memory pos = positions[posId];
         MakerDetails memory maker = makerDetails[posId];
+        require(maker.liquidity != 0, PositionDoesNotExist());
 
         (Snapshot memory snap, Cumulatives memory newCumulatives) = previewAccrual();
         cumulatives = newCumulatives;
@@ -573,6 +574,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
     function liquidateMaker(uint256 posId) external {
         Position memory pos = positions[posId];
         MakerDetails memory maker = makerDetails[posId];
+        require(maker.liquidity != 0, PositionDoesNotExist());
 
         (Snapshot memory snap, Cumulatives memory newCumulatives) = previewAccrual();
         cumulatives = newCumulatives;
@@ -630,9 +632,10 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         Rates memory _rates = refreshRates(sr.ammPriceX96, snap.indexX96);
 
         int128 marginAfterFees = (margin.toInt256() - sr.totalFeeAmt).toInt128();
-        (uint24 initMr, uint24 liquidationMr) = MARGIN_RATIOS.takerMarginRatios();
+        (uint24 initMr, uint24 liquidationMr, uint24 backstopMarginRatio) = MARGIN_RATIOS.takerMarginRatios();
 
-        Position memory pos = Position(sr.delta, marginAfterFees, liquidationMr, cumulatives.fundingX96);
+        Position memory pos =
+            Position(sr.delta, marginAfterFees, liquidationMr, backstopMarginRatio, cumulatives.fundingX96);
         TakerDetails memory taker = TakerDetails(
             cumulatives.badDebtX96, cumulatives.longUtilFeePaymentsX96, cumulatives.shortUtilFeePaymentsX96
         );
@@ -655,6 +658,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
 
         Position memory pos = positions[posId];
         TakerDetails memory taker = takerDetails[posId];
+        require(makerDetails[posId].liquidity == 0, PositionDoesNotExist());
         int128 netPerpDelta = (int256(pos.delta.amount0()) + perpDelta).toInt128();
 
         (Snapshot memory snap, Cumulatives memory newCumulatives) = previewAccrual();
@@ -701,6 +705,8 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
     function liquidateTaker(uint256 posId) external {
         Position memory pos = positions[posId];
         TakerDetails memory taker = takerDetails[posId];
+        require(pos.delta.amount0() != 0, PositionDoesNotExist());
+        require(makerDetails[posId].liquidity == 0, PositionDoesNotExist());
 
         (Snapshot memory snap, Cumulatives memory newCumulatives) = previewAccrual();
         cumulatives = newCumulatives;
@@ -724,6 +730,77 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         SafeTransferLib.safeTransfer(USDC, address(PERP_FACTORY), sr.protocolFeeAmt);
         SafeTransferLib.safeTransfer(USDC, msg.sender, liqFeeAmt.toUint256());
         emit TakerLiquidated();
+    }
+
+    function backstopMaker(uint256 posId, address receiver, uint128 marginIn) external {
+        Position memory pos = positions[posId];
+        MakerDetails memory maker = makerDetails[posId];
+        require(maker.liquidity != 0, PositionDoesNotExist());
+        address oldOwner = ownerOf(posId);
+
+        (Snapshot memory snap, Cumulatives memory newCumulatives) = previewAccrual();
+        cumulatives = newCumulatives;
+
+        int256 lpFees = 0;
+        if (makerLpFeesAccrued(posId, maker) != 0) {
+            (Delta delta, Delta feeDelta) = modifyLiq(posId, maker.tickLower, maker.tickUpper, 0);
+            lpFees = feeDelta.amount1();
+            pos.delta = pos.delta + delta - feeDelta;
+        }
+        (int256 feesAccrued,,) = makerFeesAccrued(pos, maker, snap.tick, newCumulatives);
+        pos.margin += (lpFees - feesAccrued).toInt128();
+        pos.lastCumlFundingX96 = newCumulatives.fundingX96;
+        maker.lastCumlFunding = cumlFunding(maker.tickLower, maker.tickUpper, snap.tick, newCumulatives);
+        maker.lastLongUtilFeeEarningsX96 = newCumulatives.longUtilFeeEarningsX96;
+        maker.lastShortUtilFeeEarningsX96 = newCumulatives.shortUtilFeeEarningsX96;
+
+        uint256 fairPrice = PRICING.fairPrice(snap.ammPriceX96, snap.indexX96, snap.emaAmmPriceX96, snap.emaIndexX96);
+        int256 unrealizedPnl = makerUnrealizedPnl(pos, maker, fairPrice, snap.sqrtAmmPriceX96);
+        uint256 posVal = positionValue(pos.delta, fairPrice, true);
+
+        require(!isHealthy(pos.margin, unrealizedPnl, posVal, pos.backstopMarginRatio), NotLiquidatable());
+        pos.margin += marginIn.toInt128();
+        require(isHealthy(pos.margin, unrealizedPnl, posVal, pos.liqMarginRatio), MarginRatioTooLow());
+
+        positions[posId] = pos;
+        makerDetails[posId] = maker;
+        refreshRates(snap.ammPriceX96, snap.indexX96);
+        marginTransfer(posId, marginIn.toInt128());
+        _transfer(oldOwner, receiver, posId);
+        emit MakerBackstopped();
+    }
+
+    function backstopTaker(uint256 posId, address receiver, uint128 marginIn) external {
+        Position memory pos = positions[posId];
+        require(pos.delta.amount0() != 0, PositionDoesNotExist());
+        require(makerDetails[posId].liquidity == 0, PositionDoesNotExist());
+        address oldOwner = ownerOf(posId);
+        TakerDetails memory taker = takerDetails[posId];
+
+        (Snapshot memory snap, Cumulatives memory newCumulatives) = previewAccrual();
+        cumulatives = newCumulatives;
+
+        (int256 accruedFees,,,) = takerFeesAccrued(pos, taker, newCumulatives);
+        pos.margin += (-accruedFees).toInt128();
+        pos.lastCumlFundingX96 = newCumulatives.fundingX96;
+        taker = TakerDetails(
+            cumulatives.badDebtX96, cumulatives.longUtilFeePaymentsX96, cumulatives.shortUtilFeePaymentsX96
+        );
+
+        uint256 fairPrice = PRICING.fairPrice(snap.ammPriceX96, snap.indexX96, snap.emaAmmPriceX96, snap.emaIndexX96);
+        int256 unrealizedPnl = takerUnrealizedPnl(pos, fairPrice);
+        uint256 posVal = positionValue(pos.delta, fairPrice, false);
+
+        require(!isHealthy(pos.margin, unrealizedPnl, posVal, pos.backstopMarginRatio), NotLiquidatable());
+        pos.margin += marginIn.toInt128();
+        require(isHealthy(pos.margin, unrealizedPnl, posVal, pos.liqMarginRatio), MarginRatioTooLow());
+
+        positions[posId] = pos;
+        takerDetails[posId] = taker;
+        refreshRates(snap.ammPriceX96, snap.indexX96);
+        marginTransfer(posId, marginIn.toInt128());
+        _transfer(oldOwner, receiver, posId);
+        emit TakerBackstopped();
     }
 
     /*´:°•.°+.*•´.*:˚.°*.˚•´.°:°•.°•.*•´.*:˚.°*.˚•´.°:°•.°+.*•´.*:*/
@@ -887,6 +964,14 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         removedShortSupport = maker.shortSupport - remainingShortSupport;
     }
 
+    function makerLpFeesAccrued(uint256 posId, MakerDetails memory maker) internal view returns (int256 lpFees) {
+        (, uint256 feeGrowthInside1X128) =
+            StateLibrary.getFeeGrowthInside(POOL_MANAGER, POOL_ID, maker.tickLower, maker.tickUpper);
+        (,, uint256 feeGrowthInside1LastX128) = StateLibrary.getPositionInfo(POOL_MANAGER, POOL_ID, bytes32(posId));
+        lpFees = (feeGrowthInside1X128 - feeGrowthInside1LastX128).fullMulDiv(maker.liquidity.toUint256(), Q128)
+            .toInt256();
+    }
+
     function utilization(uint128 oi, uint128 capacityAmount) internal pure returns (uint24 util) {
         if (oi == 0) return 0;
         if (capacityAmount == 0) return type(uint24).max;
@@ -937,7 +1022,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         if (!isTickInitialized(maker.tickUpper)) delete ticks[maker.tickUpper];
 
         if (pos.delta.amount0() != 0) {
-            (, pos.liqMarginRatio) = MARGIN_RATIOS.takerMarginRatios();
+            (, pos.liqMarginRatio, pos.backstopMarginRatio) = MARGIN_RATIOS.takerMarginRatios();
 
             if (checkHealth) {
                 uint256 fairPrice =

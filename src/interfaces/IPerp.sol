@@ -8,6 +8,7 @@ interface IPerp {
         BalanceDelta delta;
         int128 margin;
         uint24 liqMarginRatio;
+        uint24 backstopMarginRatio;
         int256 lastCumlFundingX96;
     }
 
@@ -98,6 +99,8 @@ interface IPerp {
     event TakerAdjusted();
     event MakerLiquidated();
     event TakerLiquidated();
+    event MakerBackstopped();
+    event TakerBackstopped();
     event MakerConvertedToTaker();
 
     error ZeroDelta();
@@ -112,6 +115,7 @@ interface IPerp {
     error MarginRatioTooLow();
     error PriceImpactTooHigh();
     error UnauthorizedCaller();
+    error PositionDoesNotExist();
     error PositionValueTooLow();
     error CallerNotFeeRecipient();
     error NegativePositionEquity();
