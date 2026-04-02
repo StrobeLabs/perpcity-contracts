@@ -38,7 +38,8 @@ contract OpenTakerTest is Base {
 
         IPerp.TakerDetails memory details = takerDetails(perp, posId);
         assertEq(details.lastCumlBadDebtX96, 0);
-        assertEq(details.lastCumlUtilFeesX96, 0);
+        assertEq(details.lastLongUtilFeePaymentsX96, 0);
+        assertEq(details.lastShortUtilFeePaymentsX96, 0);
 
         (uint160 sqrtPriceX96, int24 tick,,) = StateLibrary.getSlot0(poolManager, poolId);
         assertEq(sqrtPriceX96, 576534569906639578368723150862);
@@ -141,6 +142,34 @@ contract OpenTakerTest is Base {
         vm.expectRevert(IPerp.MinAmtUnmet.selector);
         vm.prank(OPEN_TAKER_CALLER);
         perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_SHORT_PERP_DELTA, type(uint256).max);
+    }
+
+    function test_openTaker_reverts_LongUtilizationExceeded() public {
+        (, Perp perp,) = deployBeaconAndPerp();
+        openMaker(perp);
+        (uint128 longCapacity,) = perp.capacity();
+
+        deal(USDC, OPEN_TAKER_CALLER, TAKER_MARGIN);
+        vm.prank(OPEN_TAKER_CALLER);
+        SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
+
+        vm.expectRevert(IPerp.LongUtilizationExceeded.selector);
+        vm.prank(OPEN_TAKER_CALLER);
+        perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, int256(uint256(longCapacity) + 1), MAX_AMT1_IN);
+    }
+
+    function test_openTaker_reverts_ShortUtilizationExceeded() public {
+        (, Perp perp,) = deployBeaconAndPerp();
+        openMaker(perp);
+        (, uint128 shortCapacity) = perp.capacity();
+
+        deal(USDC, OPEN_TAKER_CALLER, TAKER_MARGIN);
+        vm.prank(OPEN_TAKER_CALLER);
+        SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
+
+        vm.expectRevert(IPerp.ShortUtilizationExceeded.selector);
+        vm.prank(OPEN_TAKER_CALLER);
+        perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, -int256(uint256(shortCapacity) + 1), 1);
     }
 
     function test_openTaker_reverts_MarginRatioTooLow() public {

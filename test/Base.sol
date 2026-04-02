@@ -115,14 +115,32 @@ abstract contract Base is Test {
     }
 
     function makerDetails(Perp perp, uint256 posId) public view returns (IPerp.MakerDetails memory) {
-        (int24 tickLower, int24 tickUpper, int128 liquidity, IPerp.MakerFunding memory lastCumlFunding) =
-            perp.makerDetails(posId);
-        return IPerp.MakerDetails(tickLower, tickUpper, liquidity, lastCumlFunding);
+        (
+            int24 tickLower,
+            int24 tickUpper,
+            int128 liquidity,
+            uint128 longSupport,
+            uint128 shortSupport,
+            uint256 lastLongUtilFeeEarningsX96,
+            uint256 lastShortUtilFeeEarningsX96,
+            IPerp.MakerFunding memory lastCumlFunding
+        ) = perp.makerDetails(posId);
+        return IPerp.MakerDetails(
+            tickLower,
+            tickUpper,
+            liquidity,
+            longSupport,
+            shortSupport,
+            lastLongUtilFeeEarningsX96,
+            lastShortUtilFeeEarningsX96,
+            lastCumlFunding
+        );
     }
 
     function takerDetails(Perp perp, uint256 posId) public view returns (IPerp.TakerDetails memory) {
-        (uint256 lastCumlBadDebtX96, uint256 lastCumlUtilizationX96) = perp.takerDetails(posId);
-        return IPerp.TakerDetails(lastCumlBadDebtX96, lastCumlUtilizationX96);
+        (uint256 lastCumlBadDebtX96, uint256 lastLongUtilFeePaymentsX96, uint256 lastShortUtilFeePaymentsX96) =
+            perp.takerDetails(posId);
+        return IPerp.TakerDetails(lastCumlBadDebtX96, lastLongUtilFeePaymentsX96, lastShortUtilFeePaymentsX96);
     }
 
     function deployAndRegisterBeacon() public returns (IBeacon beacon) {
@@ -210,8 +228,14 @@ abstract contract Base is Test {
     }
 
     function rates(Perp perp) public view returns (IPerp.Rates memory) {
-        (uint128 emaAmmPriceX96, uint128 emaIndexX96, int96 fundingPerDay, uint96 utilFeePerDay, uint64 lastTouch) =
-            perp.rates();
-        return IPerp.Rates(emaAmmPriceX96, emaIndexX96, fundingPerDay, utilFeePerDay, lastTouch);
+        (
+            uint128 emaAmmPriceX96,
+            uint128 emaIndexX96,
+            int96 fundingPerDay,
+            uint96 longUtilFeePerDay,
+            uint96 shortUtilFeePerDay,
+            uint64 lastTouch
+        ) = perp.rates();
+        return IPerp.Rates(emaAmmPriceX96, emaIndexX96, fundingPerDay, longUtilFeePerDay, shortUtilFeePerDay, lastTouch);
     }
 }
