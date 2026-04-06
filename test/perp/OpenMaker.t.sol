@@ -17,7 +17,7 @@ contract OpenMakerTest is Base {
 
     function test_openMaker_success() public {
         (, Perp perp, PoolId poolId) = deployBeaconAndPerp();
-        (, uint24 liqMr) = perp.MARGIN_RATIOS().makerMarginRatios();
+        (, uint24 liqMr,) = perp.MARGIN_RATIOS().makerMarginRatios();
 
         deal(USDC, OPEN_MAKER_CALLER, MAKER_MARGIN);
         vm.prank(OPEN_MAKER_CALLER);
@@ -107,7 +107,7 @@ contract OpenMakerTest is Base {
     }
 
     function test_openMaker_reverts_MarginRatioTooLow() public {
-        FlatMarginRatios marginRatios_ = new FlatMarginRatios(2e6, 1e6, 0.1e6, 0.05e6);
+        FlatMarginRatios marginRatios_ = new FlatMarginRatios(2e6, 1e6, 0.9e6, 0.1e6, 0.05e6, 0.02e6);
 
         vm.prank(owner);
         perpFactory.registerModule(IPerpFactory.Module.MarginRatios, address(marginRatios_));

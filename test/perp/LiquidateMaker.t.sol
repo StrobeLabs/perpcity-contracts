@@ -10,6 +10,14 @@ import {USDC} from "../../src/libraries/Constants.sol";
 import {FlatFees, FlatMarginRatios, WidePriceImpact} from "../utils/PerpTestModules.sol";
 
 contract LiquidateMakerTest is Base {
+    function test_liquidateMaker_reverts_PositionDoesNotExist_for_uninitialized_position() public {
+        (, Perp perp,) = deployBeaconAndPerp();
+
+        vm.expectRevert(IPerp.PositionDoesNotExist.selector);
+        vm.prank(OPEN_TAKER_CALLER);
+        perp.liquidateMaker(1);
+    }
+
     function test_liquidateMaker_reverts_NotLiquidatable_when_healthy() public {
         (, Perp perp,) = deployBeaconAndPerp();
         uint256 posId = openMaker(perp);
@@ -20,7 +28,7 @@ contract LiquidateMakerTest is Base {
     }
 
     function test_liquidateMaker_success_socializes_bad_debt_to_open_takers() public {
-        FlatMarginRatios marginRatios_ = new FlatMarginRatios(1e6, 1e6, 0.1e6, 0.05e6);
+        FlatMarginRatios marginRatios_ = new FlatMarginRatios(1e6, 1e6, 0.9e6, 0.1e6, 0.05e6, 0.02e6);
         WidePriceImpact priceImpact_ = new WidePriceImpact();
         FlatFees fees_ = new FlatFees(0.0001e6, 0.001e6, 0.01e6, 0.01e18, 0.01e18, 2e6);
 
