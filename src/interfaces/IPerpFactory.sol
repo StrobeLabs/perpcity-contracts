@@ -19,8 +19,6 @@ interface IPerpFactory {
     event PerpCreated(IPerp perp);
     event ProtocolFeeSet(uint256 protocolFee);
 
-    error BeaconNotRegistered();
-    error ModuleNotRegistered();
     error ProtocolFeeTooHigh();
     error NotPoolManager();
     error StartingPriceTooLow();

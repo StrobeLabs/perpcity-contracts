@@ -97,16 +97,8 @@ abstract contract Base is Test {
         marginRatios = new MarginRatios();
         priceImpact = new PriceImpact();
 
-        // register modules
-        vm.startPrank(owner);
-        perpFactory.registerModule(IPerpFactory.Module.Pricing, address(pricing));
-        perpFactory.registerModule(IPerpFactory.Module.Funding, address(funding));
-        perpFactory.registerModule(IPerpFactory.Module.Fees, address(fees));
-        perpFactory.registerModule(IPerpFactory.Module.MarginRatios, address(marginRatios));
-        perpFactory.registerModule(IPerpFactory.Module.PriceImpact, address(priceImpact));
-
+        vm.prank(owner);
         perpFactory.setProtocolFee(PROTOCOL_FEE);
-        vm.stopPrank();
     }
 
     function position(Perp perp, uint256 posId) public view returns (IPerp.Position memory) {
@@ -155,6 +147,11 @@ abstract contract Base is Test {
 
         vm.prank(owner);
         beaconRegistry.registerBeacon(beacon);
+    }
+
+    function deployUnregisteredBeacon() public returns (IBeacon beacon) {
+        ECDSAVerifier verifier = new ECDSAVerifier(owner);
+        beacon = new IdentityBeacon(verifier, INITIAL_INDEX);
     }
 
     function deployAndRegisterBeacon(uint256 initialIndex) public returns (IBeacon beacon) {
