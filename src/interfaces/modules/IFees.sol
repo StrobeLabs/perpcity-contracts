@@ -11,10 +11,12 @@ interface IFees {
     /// @return lpFee The liquidity provider fee.
     function fees() external view returns (uint24 cFee, uint24 insFee, uint24 lpFee);
 
-    /// @notice Returns the utilization fee charged to takers per day.
-    /// @dev The fee is scaled by 1e18.
-    /// @return fee The utilization fee.
-    function utilFee() external view returns (uint96);
+    /// @notice Returns the utilization fees charged to takers per day.
+    /// @dev Inputs are scaled by 1e6, outputs are scaled by 1e18.
+    function utilFees(uint24 longUtilization, uint24 shortUtilization)
+        external
+        view
+        returns (uint96 longFee, uint96 shortFee);
 
     /// @notice Returns the fee to charge positions on liquidation.
     /// @dev The fee is scaled by 1e6.

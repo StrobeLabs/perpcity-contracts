@@ -23,8 +23,8 @@ contract Fees is IFees {
     }
 
     /// @inheritdoc IFees
-    function utilFee() external pure returns (uint96) {
-        return UTIL_FEE_PER_DAY;
+    function utilFees(uint24, uint24) external pure returns (uint96 longFee, uint96 shortFee) {
+        return (UTIL_FEE_PER_DAY, UTIL_FEE_PER_DAY);
     }
 
     /// @inheritdoc IFees

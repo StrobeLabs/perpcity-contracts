@@ -8,22 +8,33 @@ import {IFees} from "../../src/interfaces/modules/IFees.sol";
 contract FlatMarginRatios is IMarginRatios {
     uint24 internal immutable _makerInit;
     uint24 internal immutable _makerLiq;
+    uint24 internal immutable _makerBackstop;
     uint24 internal immutable _takerInit;
     uint24 internal immutable _takerLiq;
+    uint24 internal immutable _takerBackstop;
 
-    constructor(uint24 makerInit_, uint24 makerLiq_, uint24 takerInit_, uint24 takerLiq_) {
+    constructor(
+        uint24 makerInit_,
+        uint24 makerLiq_,
+        uint24 makerBackstop_,
+        uint24 takerInit_,
+        uint24 takerLiq_,
+        uint24 takerBackstop_
+    ) {
         _makerInit = makerInit_;
         _makerLiq = makerLiq_;
+        _makerBackstop = makerBackstop_;
         _takerInit = takerInit_;
         _takerLiq = takerLiq_;
+        _takerBackstop = takerBackstop_;
     }
 
-    function makerMarginRatios() external view returns (uint24 init, uint24 liq) {
-        return (_makerInit, _makerLiq);
+    function makerMarginRatios() external view returns (uint24 init, uint24 liq, uint24 backstop) {
+        return (_makerInit, _makerLiq, _makerBackstop);
     }
 
-    function takerMarginRatios() external view returns (uint24 init, uint24 liq) {
-        return (_takerInit, _takerLiq);
+    function takerMarginRatios() external view returns (uint24 init, uint24 liq, uint24 backstop) {
+        return (_takerInit, _takerLiq, _takerBackstop);
     }
 }
 
@@ -51,14 +62,23 @@ contract FlatFees is IFees {
     uint24 internal immutable _creatorFee;
     uint24 internal immutable _insuranceFee;
     uint24 internal immutable _lpFee;
-    uint96 internal immutable _utilFee;
+    uint96 internal immutable _longUtilFee;
+    uint96 internal immutable _shortUtilFee;
     uint24 internal immutable _liqFee;
 
-    constructor(uint24 creatorFee_, uint24 insuranceFee_, uint24 lpFee_, uint96 utilFee_, uint24 liqFee_) {
+    constructor(
+        uint24 creatorFee_,
+        uint24 insuranceFee_,
+        uint24 lpFee_,
+        uint96 longUtilFee_,
+        uint96 shortUtilFee_,
+        uint24 liqFee_
+    ) {
         _creatorFee = creatorFee_;
         _insuranceFee = insuranceFee_;
         _lpFee = lpFee_;
-        _utilFee = utilFee_;
+        _longUtilFee = longUtilFee_;
+        _shortUtilFee = shortUtilFee_;
         _liqFee = liqFee_;
     }
 
@@ -66,8 +86,8 @@ contract FlatFees is IFees {
         return (_creatorFee, _insuranceFee, _lpFee);
     }
 
-    function utilFee() external view returns (uint96 fee) {
-        return _utilFee;
+    function utilFees(uint24, uint24) external view returns (uint96 longFee, uint96 shortFee) {
+        return (_longUtilFee, _shortUtilFee);
     }
 
     function liqFee() external view returns (uint24 fee) {

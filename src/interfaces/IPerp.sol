@@ -8,6 +8,7 @@ interface IPerp {
         BalanceDelta delta;
         int128 margin;
         uint24 liqMarginRatio;
+        uint24 backstopMarginRatio;
         int256 lastCumlFundingX96;
     }
 
@@ -15,12 +16,17 @@ interface IPerp {
         int24 tickLower;
         int24 tickUpper;
         int128 liquidity;
+        uint128 longSupport;
+        uint128 shortSupport;
+        uint256 lastLongUtilFeeEarningsX96;
+        uint256 lastShortUtilFeeEarningsX96;
         MakerFunding lastCumlFunding;
     }
 
     struct TakerDetails {
         uint256 lastCumlBadDebtX96;
-        uint256 lastCumlUtilFeesX96;
+        uint256 lastLongUtilFeePaymentsX96;
+        uint256 lastShortUtilFeePaymentsX96;
     }
 
     struct MakerFunding {
@@ -56,11 +62,17 @@ interface IPerp {
         uint128 short;
     }
 
+    struct Capacity {
+        uint128 long;
+        uint128 short;
+    }
+
     struct Rates {
         uint128 emaAmmPriceX96;
         uint128 emaIndexX96;
         int96 fundingPerDay; // scaled by 1e18
-        uint96 utilFeePerDay; // scaled by 1e18
+        uint96 longUtilFeePerDay; // scaled by 1e18
+        uint96 shortUtilFeePerDay; // scaled by 1e18
         uint64 lastTouch;
     }
 
@@ -68,7 +80,10 @@ interface IPerp {
         uint256 badDebtX96;
         int256 fundingX96;
         int256 fundingDivSqrtPX96;
-        uint256 utilFeesX96;
+        uint256 longUtilFeePaymentsX96;
+        uint256 shortUtilFeePaymentsX96;
+        uint256 longUtilFeeEarningsX96;
+        uint256 shortUtilFeeEarningsX96;
     }
 
     struct TickInfo {
@@ -84,6 +99,8 @@ interface IPerp {
     event TakerAdjusted();
     event MakerLiquidated();
     event TakerLiquidated();
+    event MakerBackstopped();
+    event TakerBackstopped();
     event MakerConvertedToTaker();
 
     error ZeroDelta();
@@ -98,8 +115,13 @@ interface IPerp {
     error MarginRatioTooLow();
     error PriceImpactTooHigh();
     error UnauthorizedCaller();
+    error PositionDoesNotExist();
     error PositionValueTooLow();
     error CallerNotFeeRecipient();
     error NegativePositionEquity();
     error InsufficientLiquidityToFill();
+    error InsufficientLongCapacity();
+    error InsufficientShortCapacity();
+    error LongUtilizationExceeded();
+    error ShortUtilizationExceeded();
 }

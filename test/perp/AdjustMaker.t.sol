@@ -17,19 +17,13 @@ contract AdjustMakerTest is Base {
         perp.adjustMaker(posId, 0, 1, MAX_AMT0_IN, MAX_AMT1_IN);
     }
 
-    function test_adjustMaker_success_full_remove_converts_into_taker_when_inventory_remains() public {
+    function test_adjustMaker_reverts_ShortUtilizationExceeded_on_full_remove_without_remaining_capacity() public {
         (, Perp perp,) = deployBeaconAndPerp();
         uint256 posId = openMaker(perp);
 
+        vm.expectRevert(IPerp.ShortUtilizationExceeded.selector);
         vm.prank(MAKER_HOLDER);
         perp.adjustMaker(posId, 0, -int128(LIQUIDITY), 0, 0);
-
-        IPerp.Position memory pos = position(perp, posId);
-        IPerp.TakerDetails memory details = takerDetails(perp, posId);
-        assertEq(perp.ownerOf(posId), MAKER_HOLDER);
-        assertTrue(pos.delta.amount0() != 0);
-        assertEq(details.lastCumlBadDebtX96, 0);
-        assertEq(details.lastCumlUtilFeesX96, 0);
     }
 
     function test_adjustMaker_success_adds_margin_and_liquidity() public {
