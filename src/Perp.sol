@@ -381,7 +381,9 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
 
         (, uint256 feeGrowthInside1X128) =
             StateLibrary.getFeeGrowthInside(POOL_MANAGER, POOL_ID, maker.tickLower, maker.tickUpper);
-        (,, uint256 feeGrowthInside1LastX128) = StateLibrary.getPositionInfo(POOL_MANAGER, POOL_ID, bytes32(posId));
+        (,, uint256 feeGrowthInside1LastX128) = StateLibrary.getPositionInfo(
+            POOL_MANAGER, POOL_ID, address(this), maker.tickLower, maker.tickUpper, bytes32(posId)
+        );
         lpFees = (feeGrowthInside1X128 - feeGrowthInside1LastX128).fullMulDiv(maker.liquidity.toUint256(), Q128)
             .toInt256() + utilRewards;
 
@@ -970,7 +972,9 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
     function makerLpFeesAccrued(uint256 posId, MakerDetails memory maker) internal view returns (int256 lpFees) {
         (, uint256 feeGrowthInside1X128) =
             StateLibrary.getFeeGrowthInside(POOL_MANAGER, POOL_ID, maker.tickLower, maker.tickUpper);
-        (,, uint256 feeGrowthInside1LastX128) = StateLibrary.getPositionInfo(POOL_MANAGER, POOL_ID, bytes32(posId));
+        (,, uint256 feeGrowthInside1LastX128) = StateLibrary.getPositionInfo(
+            POOL_MANAGER, POOL_ID, address(this), maker.tickLower, maker.tickUpper, bytes32(posId)
+        );
         lpFees =
             (feeGrowthInside1X128 - feeGrowthInside1LastX128).fullMulDiv(maker.liquidity.toUint256(), Q128).toInt256();
     }
