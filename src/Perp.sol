@@ -237,12 +237,12 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
     address public feeRecipient;
 
     uint256 public nextPosId = 1;
-    uint256 public badDebtOutstanding;
     mapping(uint256 => Position) public positions;
     mapping(uint256 => MakerDetails) public makerDetails;
     mapping(uint256 => TakerDetails) public takerDetails;
 
     FeeFund public feeFund;
+    LossState public lossState;
     OpenInterest public openInterest;
     Capacity public capacity;
     Rates public rates;
@@ -326,17 +326,11 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         ammPriceX96 = sqrtAmmPriceX96.fullMulDivN(sqrtAmmPriceX96, Q96_RES);
     }
 
-    function currentSystemFunds() public view returns (uint256 funds) {
-        funds = SafeTransferLib.balanceOf(USDC, address(this));
-        funds -= feeFund.insurance;
-        funds -= feeFund.uncollectedFees;
-    }
-
     function withdrawalFeeRate() public view returns (uint256 rate) {
-        uint256 debt = badDebtOutstanding;
+        uint256 debt = lossState.badDebt;
         if (debt == 0) return 0;
 
-        uint256 funds = currentSystemFunds();
+        uint256 funds = lossState.totalMargin;
         if (funds == 0) return E6;
         rate = debt.fullMulDiv(E6, funds);
         if (rate > E6) rate = E6;
@@ -512,6 +506,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
 
         positions[posId] = pos;
         makerDetails[posId] = maker;
+        lossState.totalMargin += margin;
 
         SafeTransferLib.safeTransferFrom(USDC, msg.sender, address(this), margin);
         emit MakerOpened();
@@ -610,6 +605,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         int256 unrealizedPnl = makerUnrealizedPnl(pos, maker, fairPrice, snap.sqrtAmmPriceX96);
 
         pos.margin += (lpFees - feesAccrued - liqFeeAmt).toInt128();
+        lossState.totalMargin -= liqFeeAmt.toUint256().toUint128();
         pos.delta = pos.delta + delta - feeDelta;
         pos.lastCumlFundingX96 = newCumulatives.fundingX96;
 
@@ -667,6 +663,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
 
         positions[posId] = pos;
         takerDetails[posId] = taker;
+        lossState.totalMargin += (margin - sr.externalFeeAmt).toUint128();
 
         SafeTransferLib.safeTransferFrom(USDC, msg.sender, address(this), margin);
         SafeTransferLib.safeTransfer(USDC, address(PERP_FACTORY), sr.protocolFeeAmt);
@@ -694,6 +691,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
 
         (int256 accruedFees,,) = takerFeesAccrued(pos, taker, newCumulatives);
         pos.margin += (marginDelta - accruedFees - sr.totalFeeAmt).toInt128();
+        lossState.totalMargin -= sr.externalFeeAmt.toUint128();
 
         pos.delta = netDelta;
         pos.lastCumlFundingX96 = cumulatives.fundingX96;
@@ -740,6 +738,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         int256 liqFeeAmt = posVal.fullMulDiv(FEES.liqFee(), E6).toInt256();
 
         pos.margin += (-accruedFees - sr.totalFeeAmt - liqFeeAmt).toInt128();
+        lossState.totalMargin -= (sr.externalFeeAmt + liqFeeAmt.toUint256()).toUint128();
         pos.delta = pos.delta + sr.delta;
 
         require(!isHealthy(pos.margin, unrealizedPnl, posVal, pos.liqMarginRatio), NotLiquidatable());
@@ -923,6 +922,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         POOL_MANAGER.unlock(abi.encode(DONATE, abi.encode(lpFeeAmt)));
 
         sr.protocolFeeAmt = volume.fullMulDiv(PERP_FACTORY.protocolFee(), E6);
+        sr.externalFeeAmt = creatorFeeAmt + insuranceFeeAmt + sr.protocolFeeAmt;
         sr.totalFeeAmt = (creatorFeeAmt + lpFeeAmt + insuranceFeeAmt + sr.protocolFeeAmt).toInt256();
     }
 
@@ -934,8 +934,12 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
     }
 
     function marginTransfer(uint256 posId, int128 marginDelta) internal {
-        if (marginDelta > 0) SafeTransferLib.safeTransferFrom(USDC, msg.sender, address(this), marginDelta.abs());
-        else if (marginDelta < 0) transferToOwner(ownerOf(posId), marginDelta.abs());
+        if (marginDelta > 0) {
+            lossState.totalMargin += marginDelta.abs().toUint128();
+            SafeTransferLib.safeTransferFrom(USDC, msg.sender, address(this), marginDelta.abs());
+        } else if (marginDelta < 0) {
+            transferToOwner(ownerOf(posId), marginDelta.abs());
+        }
     }
 
     function makerSupports(uint160 sqrtAmmPriceX96, int24 tickLower, int24 tickUpper, uint128 liquidity)
@@ -1018,14 +1022,14 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
     function creditInsurance(uint256 amount) internal {
         if (amount == 0) return;
 
-        uint256 debt = badDebtOutstanding;
+        uint256 debt = lossState.badDebt;
         if (debt == 0) {
             feeFund.insurance += amount.toUint128();
             return;
         }
 
         uint256 debtPayment = amount > debt ? debt : amount;
-        badDebtOutstanding = debt - debtPayment;
+        lossState.badDebt = (debt - debtPayment).toUint128();
 
         uint256 remainder = amount - debtPayment;
         if (remainder != 0) feeFund.insurance += remainder.toUint128();
@@ -1039,26 +1043,26 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         }
 
         feeFund.insurance = 0;
-        badDebtOutstanding += badDebt - insurance;
+        lossState.badDebt += (badDebt - insurance).toUint128();
     }
 
     function transferToOwner(address owner, uint256 amount) internal {
         if (amount == 0) return;
+        uint256 funds = lossState.totalMargin;
+        lossState.totalMargin = (funds - amount).toUint128();
 
-        uint256 debt = badDebtOutstanding;
+        uint256 debt = lossState.badDebt;
         if (debt == 0) {
             SafeTransferLib.safeTransfer(USDC, owner, amount);
             return;
         }
 
-        uint256 funds = currentSystemFunds();
         require(funds != 0, NoSystemFunds());
 
-        uint256 feeRate = debt >= funds ? E6 : debt.fullMulDiv(E6, funds);
-        uint256 fee = amount.fullMulDiv(feeRate, E6);
+        uint256 fee = debt >= funds ? amount : amount.fullMulDivUp(debt, funds);
         if (fee > debt) fee = debt;
 
-        badDebtOutstanding = debt - fee;
+        lossState.badDebt = (debt - fee).toUint128();
         SafeTransferLib.safeTransfer(USDC, owner, amount - fee);
     }
 

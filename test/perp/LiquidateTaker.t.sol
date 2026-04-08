@@ -85,7 +85,7 @@ contract LiquidateTakerTest is Base {
 
         uint256 insuranceBefore;
         (insuranceBefore,) = perp.feeFund();
-        uint256 outstandingBefore = perp.badDebtOutstanding();
+        (uint128 outstandingBefore,) = perp.lossState();
 
         vm.prank(OPEN_MAKER_CALLER);
         perp.liquidateTaker(victimPosId);
@@ -95,7 +95,7 @@ contract LiquidateTakerTest is Base {
 
         uint256 insuranceAfter;
         (insuranceAfter,) = perp.feeFund();
-        uint256 outstandingAfter = perp.badDebtOutstanding();
+        (uint128 outstandingAfter,) = perp.lossState();
 
         assertGt(outstandingAfter, outstandingBefore);
         assertLt(insuranceAfter, insuranceBefore);

@@ -51,7 +51,7 @@ contract DonateTest is Base {
         vm.prank(OPEN_MAKER_CALLER);
         perp.liquidateTaker(victimPosId);
 
-        uint256 debtBefore = perp.badDebtOutstanding();
+        (uint128 debtBefore,) = perp.lossState();
         (, uint128 uncollectedFeesBefore) = perp.feeFund();
         assertGt(debtBefore, 0);
 
@@ -65,7 +65,8 @@ contract DonateTest is Base {
         vm.stopPrank();
 
         (uint128 insurance, uint128 uncollectedFeesAfter) = perp.feeFund();
-        assertEq(perp.badDebtOutstanding(), 0);
+        (uint128 badDebtAfter,) = perp.lossState();
+        assertEq(badDebtAfter, 0);
         assertEq(insurance, 25e6);
         assertEq(uncollectedFeesAfter, uncollectedFeesBefore);
     }

@@ -48,12 +48,18 @@ interface IPerp {
         uint256 ammPriceX96;
         uint256 perpValue;
         int256 totalFeeAmt;
+        uint256 externalFeeAmt;
         uint256 protocolFeeAmt;
     }
 
     struct FeeFund {
         uint128 insurance;
         uint128 uncollectedFees;
+    }
+
+    struct LossState {
+        uint128 badDebt;
+        uint128 totalMargin;
     }
 
     struct OpenInterest {
