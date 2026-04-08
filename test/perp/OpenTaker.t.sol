@@ -37,7 +37,6 @@ contract OpenTakerTest is Base {
         assertEq(pos.liqMarginRatio, 0.05e6);
 
         IPerp.TakerDetails memory details = takerDetails(perp, posId);
-        assertEq(details.lastCumlBadDebtX96, 0);
         assertEq(details.lastLongUtilFeePaymentsX96, 0);
         assertEq(details.lastShortUtilFeePaymentsX96, 0);
 

@@ -61,7 +61,7 @@ contract LiquidateTakerTest is Base {
         assertGt(SafeTransferLib.balanceOf(USDC, OPEN_MAKER_CALLER), liquidatorBalanceBefore);
     }
 
-    function test_liquidateTaker_success_socializes_bad_debt_to_open_takers() public {
+    function test_liquidateTaker_success_records_bad_debt_without_socializing_to_open_takers() public {
         FlatMarginRatios marginRatios_ = new FlatMarginRatios(1e6, 0.9e6, 0.8e6, 0.1e6, 0.12e6, 0.05e6);
         WidePriceImpact priceImpact_ = new WidePriceImpact();
         FlatFees fees_ = new FlatFees(0.0001e6, 0.001e6, 0.01e6, 0.01e18, 0.01e18, 2e6);
@@ -76,19 +76,16 @@ contract LiquidateTakerTest is Base {
         openMaker(perp, OPEN_MAKER_CALLER, MAKER_HOLDER, 800e6, EXTRA_LIQUIDITY, TICK_LOWER, TICK_UPPER);
 
         uint256 victimPosId = openTaker(perp, TAKER_HOLDER, TAKER_HOLDER, 6e6, MEDIUM_LONG_PERP_DELTA);
-        uint256 survivorPosId =
-            openTaker(perp, makeAddr("survivorTaker"), makeAddr("survivorHolder"), 200e6, TAKER_LONG_PERP_DELTA);
+        openTaker(perp, makeAddr("survivorTaker"), makeAddr("survivorHolder"), 200e6, TAKER_LONG_PERP_DELTA);
         openTaker(perp, makeAddr("pressureShort"), makeAddr("pressureShortHolder"), 300e6, LARGE_SHORT_PERP_DELTA);
         openTaker(perp, makeAddr("pressureShort2"), makeAddr("pressureShortHolder2"), 200e6, MEDIUM_SHORT_PERP_DELTA);
 
-        (int256 survivorEquityBefore,,,,) = perp.unrealizedTakerValues(survivorPosId);
         (,, uint256 victimMarginRatioBefore,,) = perp.unrealizedTakerValues(victimPosId);
         assertLt(victimMarginRatioBefore, 0.12e6);
 
         uint256 insuranceBefore;
-        uint256 badDebtBefore;
         (insuranceBefore,) = perp.feeFund();
-        (badDebtBefore,,,,,,) = perp.cumulatives();
+        (uint128 outstandingBefore,) = perp.lossState();
 
         vm.prank(OPEN_MAKER_CALLER);
         perp.liquidateTaker(victimPosId);
@@ -96,14 +93,11 @@ contract LiquidateTakerTest is Base {
         vm.expectRevert();
         perp.ownerOf(victimPosId);
 
-        (int256 survivorEquityAfter,,,,) = perp.unrealizedTakerValues(survivorPosId);
         uint256 insuranceAfter;
-        uint256 badDebtAfter;
         (insuranceAfter,) = perp.feeFund();
-        (badDebtAfter,,,,,,) = perp.cumulatives();
+        (uint128 outstandingAfter,) = perp.lossState();
 
-        assertGt(badDebtAfter, badDebtBefore);
+        assertGt(outstandingAfter, outstandingBefore);
         assertLt(insuranceAfter, insuranceBefore);
-        assertLt(survivorEquityAfter, survivorEquityBefore);
     }
 }

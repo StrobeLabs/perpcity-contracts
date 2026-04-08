@@ -22,7 +22,6 @@ contract TouchTest is Base {
         perp.touch();
 
         (
-            uint256 badDebtX96,
             int256 fundingX96,
             int256 fundingDivSqrtPX96,
             uint256 longUtilFeePaymentsX96,
@@ -30,7 +29,6 @@ contract TouchTest is Base {
             uint256 longUtilFeeEarningsX96,
             uint256 shortUtilFeeEarningsX96
         ) = perp.cumulatives();
-        assertEq(badDebtX96, previewedCumulatives.badDebtX96);
         assertEq(fundingX96, previewedCumulatives.fundingX96);
         assertEq(fundingDivSqrtPX96, previewedCumulatives.fundingDivSqrtPX96);
         assertEq(longUtilFeePaymentsX96, previewedCumulatives.longUtilFeePaymentsX96);

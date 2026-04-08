@@ -24,7 +24,6 @@ interface IPerp {
     }
 
     struct TakerDetails {
-        uint256 lastCumlBadDebtX96;
         uint256 lastLongUtilFeePaymentsX96;
         uint256 lastShortUtilFeePaymentsX96;
     }
@@ -49,12 +48,18 @@ interface IPerp {
         uint256 ammPriceX96;
         uint256 perpValue;
         int256 totalFeeAmt;
+        uint256 externalFeeAmt;
         uint256 protocolFeeAmt;
     }
 
     struct FeeFund {
         uint128 insurance;
         uint128 uncollectedFees;
+    }
+
+    struct LossState {
+        uint128 badDebt;
+        uint128 totalMargin;
     }
 
     struct OpenInterest {
@@ -77,7 +82,6 @@ interface IPerp {
     }
 
     struct Cumulatives {
-        uint256 badDebtX96;
         int256 fundingX96;
         int256 fundingDivSqrtPX96;
         uint256 longUtilFeePaymentsX96;
@@ -119,6 +123,7 @@ interface IPerp {
     error PositionValueTooLow();
     error CallerNotFeeRecipient();
     error NegativePositionEquity();
+    error NoSystemFunds();
     error InsufficientLiquidityToFill();
     error InsufficientLongCapacity();
     error InsufficientShortCapacity();
