@@ -27,7 +27,7 @@ contract LiquidateMakerTest is Base {
         perp.liquidateMaker(posId);
     }
 
-    function test_liquidateMaker_success_socializes_bad_debt_to_open_takers() public {
+    function test_liquidateMaker_success_records_bad_debt_without_socializing_to_open_takers() public {
         FlatMarginRatios marginRatios_ = new FlatMarginRatios(1e6, 1e6, 0.9e6, 0.1e6, 0.05e6, 0.02e6);
         WidePriceImpact priceImpact_ = new WidePriceImpact();
         FlatFees fees_ = new FlatFees(0.0001e6, 0.001e6, 0.01e6, 0.01e18, 0.01e18, 2e6);
@@ -54,28 +54,24 @@ contract LiquidateMakerTest is Base {
         assertLt(makerMarginRatioBefore, 1.05e6);
 
         uint256 insuranceBefore;
-        uint256 badDebtBefore;
         (insuranceBefore,) = perp.feeFund();
-        (badDebtBefore,,,,,,) = perp.cumulatives();
+        uint256 outstandingBefore = perp.badDebtOutstanding();
 
         vm.prank(OPEN_TAKER_CALLER);
         perp.liquidateMaker(makerPosId);
 
         IPerp.Position memory makerPosAfter = position(perp, makerPosId);
-        IPerp.TakerDetails memory makerTakerDetails = takerDetails(perp, makerPosId);
         (int256 survivorEquityAfter,,,,) = perp.unrealizedTakerValues(survivorTakerPosId);
 
         uint256 insuranceAfter;
-        uint256 badDebtAfter;
         (insuranceAfter,) = perp.feeFund();
-        (badDebtAfter,,,,,,) = perp.cumulatives();
+        uint256 outstandingAfter = perp.badDebtOutstanding();
 
         assertEq(perp.ownerOf(makerPosId), MAKER_HOLDER);
         assertEq(makerPosAfter.margin, 0);
         assertTrue(makerPosAfter.delta.amount0() != 0);
-        assertGt(badDebtAfter, badDebtBefore);
+        assertGt(outstandingAfter, outstandingBefore);
         assertLt(insuranceAfter, insuranceBefore);
-        assertEq(makerTakerDetails.lastCumlBadDebtX96, badDebtAfter);
-        assertLt(survivorEquityAfter, survivorEquityBefore);
+        assertEq(survivorEquityAfter, survivorEquityBefore);
     }
 }

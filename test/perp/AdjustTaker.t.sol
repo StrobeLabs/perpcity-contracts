@@ -7,7 +7,7 @@ import {Perp} from "../../src/Perp.sol";
 import {IPerpFactory} from "../../src/interfaces/IPerpFactory.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {USDC} from "../../src/libraries/Constants.sol";
-import {WidePriceImpact} from "../utils/PerpTestModules.sol";
+import {WidePriceImpact, FlatFees, FlatMarginRatios} from "../utils/PerpTestModules.sol";
 
 contract AdjustTakerTest is Base {
     function test_adjustTaker_reverts_UnauthorizedCaller() public {
@@ -158,5 +158,40 @@ contract AdjustTakerTest is Base {
         assertEq(longOi, 0);
         assertEq(shortOi, 0);
         assertGt(SafeTransferLib.balanceOf(USDC, TAKER_HOLDER), holderBalanceBefore);
+    }
+
+    function test_adjustTaker_withdrawal_fee_reduces_bad_debt_on_close() public {
+        FlatMarginRatios marginRatios_ = new FlatMarginRatios(1e6, 0.9e6, 0.8e6, 0.1e6, 0.12e6, 0.05e6);
+        WidePriceImpact priceImpact_ = new WidePriceImpact();
+        FlatFees fees_ = new FlatFees(0.0001e6, 0.001e6, 0.01e6, 0.01e18, 0.01e18, 2e6);
+
+        vm.startPrank(owner);
+        perpFactory.registerModule(IPerpFactory.Module.Fees, address(fees_));
+        perpFactory.registerModule(IPerpFactory.Module.MarginRatios, address(marginRatios_));
+        perpFactory.registerModule(IPerpFactory.Module.PriceImpact, address(priceImpact_));
+        vm.stopPrank();
+
+        (, Perp perp,) = deployBeaconAndPerp(pricing, funding, fees_, marginRatios_, priceImpact_);
+        openMaker(perp, OPEN_MAKER_CALLER, MAKER_HOLDER, 800e6, EXTRA_LIQUIDITY, TICK_LOWER, TICK_UPPER);
+
+        uint256 victimPosId = openTaker(perp, TAKER_HOLDER, TAKER_HOLDER, 6e6, MEDIUM_LONG_PERP_DELTA);
+        uint256 survivorPosId =
+            openTaker(perp, makeAddr("survivorTaker"), makeAddr("survivorHolder"), 200e6, TAKER_LONG_PERP_DELTA);
+        openTaker(perp, makeAddr("pressureShort"), makeAddr("pressureShortHolder"), 300e6, LARGE_SHORT_PERP_DELTA);
+        openTaker(perp, makeAddr("pressureShort2"), makeAddr("pressureShortHolder2"), 200e6, MEDIUM_SHORT_PERP_DELTA);
+
+        address survivorOwner = perp.ownerOf(survivorPosId);
+
+        vm.prank(OPEN_MAKER_CALLER);
+        perp.liquidateTaker(victimPosId);
+
+        uint256 debtBefore = perp.badDebtOutstanding();
+        uint256 ownerBalanceBefore = SafeTransferLib.balanceOf(USDC, survivorOwner);
+
+        vm.prank(survivorOwner);
+        perp.adjustTaker(survivorPosId, 0, -TAKER_LONG_PERP_DELTA, 0);
+
+        assertLt(perp.badDebtOutstanding(), debtBefore);
+        assertGt(SafeTransferLib.balanceOf(USDC, survivorOwner), ownerBalanceBefore);
     }
 }

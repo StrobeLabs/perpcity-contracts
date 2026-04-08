@@ -198,10 +198,10 @@ import {BalanceDelta as Delta, toBalanceDelta, BalanceDeltaLibrary} from "@unisw
 /// When bad debt is created, the insurance fund is used first to cover the loss. If the insurance balance is
 /// sufficient, the debt is fully settled.
 ///
-/// If the insurance fund is insufficient to cover the entire loss, the remaining debt must be socialized.
+/// If the insurance fund is insufficient to cover the entire loss, the remainder is recorded as outstanding bad debt.
 ///
-/// The remaining funds in the system belong to other participants' margin. In this case, an unrealized loss is applied
-/// to all open taker positions proportional to their position size. Makers are not affected by this process.
+/// While outstanding bad debt exists, owner withdrawals and close payouts are charged a recapitalization fee. Insurance
+/// inflows are also routed to repay bad debt before rebuilding the insurance fund.
 ///
 /// TODO: Address cascade risk.
 
@@ -237,6 +237,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
     address public feeRecipient;
 
     uint256 public nextPosId = 1;
+    uint256 public badDebtOutstanding;
     mapping(uint256 => Position) public positions;
     mapping(uint256 => MakerDetails) public makerDetails;
     mapping(uint256 => TakerDetails) public takerDetails;
@@ -325,6 +326,22 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         ammPriceX96 = sqrtAmmPriceX96.fullMulDivN(sqrtAmmPriceX96, Q96_RES);
     }
 
+    function currentSystemFunds() public view returns (uint256 funds) {
+        funds = SafeTransferLib.balanceOf(USDC, address(this));
+        funds -= feeFund.insurance;
+        funds -= feeFund.uncollectedFees;
+    }
+
+    function withdrawalFeeRate() public view returns (uint256 rate) {
+        uint256 debt = badDebtOutstanding;
+        if (debt == 0) return 0;
+
+        uint256 funds = currentSystemFunds();
+        if (funds == 0) return E6;
+        rate = debt.fullMulDiv(E6, funds);
+        if (rate > E6) rate = E6;
+    }
+
     function previewAccrual() public view returns (Snapshot memory snap, Cumulatives memory newCumulatives) {
         (snap.tick, snap.sqrtAmmPriceX96, snap.ammPriceX96) = state();
         snap.indexX96 = BEACON.index();
@@ -338,7 +355,6 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
 
         int256 fundingAccruedX96 = sFullMulDiv(_rates.fundingPerDay, dtDaysX96.toInt256(), WAD, false);
         Cumulatives memory current = cumulatives;
-        newCumulatives.badDebtX96 = current.badDebtX96;
         newCumulatives.fundingX96 = current.fundingX96 + fundingAccruedX96;
         newCumulatives.fundingDivSqrtPX96 =
             current.fundingDivSqrtPX96 + sFullMulDiv(fundingAccruedX96, INT_Q96, snap.sqrtAmmPriceX96, false);
@@ -404,7 +420,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         uint256 fairPrice = PRICING.fairPrice(snap.ammPriceX96, snap.indexX96, snap.emaAmmPriceX96, snap.emaIndexX96);
 
         int256 total;
-        (total, funding,,) = takerFeesAccrued(pos, taker, newCumulatives);
+        (total, funding,) = takerFeesAccrued(pos, taker, newCumulatives);
         pnl = takerUnrealizedPnl(pos, fairPrice);
 
         equity = pos.margin + pnl - total;
@@ -428,7 +444,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
     }
 
     function donate(uint128 amount) external {
-        feeFund.insurance += amount;
+        creditInsurance(amount);
         SafeTransferLib.safeTransferFrom(USDC, msg.sender, address(this), amount);
     }
 
@@ -641,9 +657,8 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
 
         Position memory pos =
             Position(sr.delta, marginAfterFees, liquidationMr, backstopMarginRatio, cumulatives.fundingX96);
-        TakerDetails memory taker = TakerDetails(
-            cumulatives.badDebtX96, cumulatives.longUtilFeePaymentsX96, cumulatives.shortUtilFeePaymentsX96
-        );
+        TakerDetails memory taker =
+            TakerDetails(cumulatives.longUtilFeePaymentsX96, cumulatives.shortUtilFeePaymentsX96);
 
         uint256 fairPrice = PRICING.fairPrice(sr.ammPriceX96, snap.indexX96, _rates.emaAmmPriceX96, _rates.emaIndexX96);
         int256 unrealizedPnl = takerUnrealizedPnl(pos, fairPrice);
@@ -677,14 +692,12 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         updateOpenInterest(pos.delta.amount0(), netDelta.amount0());
         Rates memory _rates = refreshRates(sr.ammPriceX96, snap.indexX96);
 
-        (int256 accruedFees,,,) = takerFeesAccrued(pos, taker, newCumulatives);
+        (int256 accruedFees,,) = takerFeesAccrued(pos, taker, newCumulatives);
         pos.margin += (marginDelta - accruedFees - sr.totalFeeAmt).toInt128();
 
         pos.delta = netDelta;
         pos.lastCumlFundingX96 = cumulatives.fundingX96;
-        taker = TakerDetails(
-            cumulatives.badDebtX96, cumulatives.longUtilFeePaymentsX96, cumulatives.shortUtilFeePaymentsX96
-        );
+        taker = TakerDetails(cumulatives.longUtilFeePaymentsX96, cumulatives.shortUtilFeePaymentsX96);
 
         if (pos.margin < 0) revert MarginTooLow();
         if (pos.margin < INT_MIN_OPENING_MARGIN && marginDelta < 0) revert MarginTooLow();
@@ -720,7 +733,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         updateOpenInterest(pos.delta.amount0(), 0);
         refreshRates(sr.ammPriceX96, snap.indexX96);
 
-        (int256 accruedFees,,,) = takerFeesAccrued(pos, taker, newCumulatives);
+        (int256 accruedFees,,) = takerFeesAccrued(pos, taker, newCumulatives);
         uint256 fairPrice = PRICING.fairPrice(snap.ammPriceX96, snap.indexX96, snap.emaAmmPriceX96, snap.emaIndexX96);
         int256 unrealizedPnl = takerUnrealizedPnl(pos, fairPrice);
         uint256 posVal = positionValue(pos.delta, fairPrice, false);
@@ -785,12 +798,10 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         (Snapshot memory snap, Cumulatives memory newCumulatives) = previewAccrual();
         cumulatives = newCumulatives;
 
-        (int256 accruedFees,,,) = takerFeesAccrued(pos, taker, newCumulatives);
+        (int256 accruedFees,,) = takerFeesAccrued(pos, taker, newCumulatives);
         pos.margin += (-accruedFees).toInt128();
         pos.lastCumlFundingX96 = newCumulatives.fundingX96;
-        taker = TakerDetails(
-            cumulatives.badDebtX96, cumulatives.longUtilFeePaymentsX96, cumulatives.shortUtilFeePaymentsX96
-        );
+        taker = TakerDetails(cumulatives.longUtilFeePaymentsX96, cumulatives.shortUtilFeePaymentsX96);
 
         uint256 fairPrice = PRICING.fairPrice(snap.ammPriceX96, snap.indexX96, snap.emaAmmPriceX96, snap.emaIndexX96);
         int256 unrealizedPnl = takerUnrealizedPnl(pos, fairPrice);
@@ -906,8 +917,8 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
 
         FeeFund memory _feeFund = feeFund;
         _feeFund.uncollectedFees += creatorFeeAmt.toUint128();
-        _feeFund.insurance += insuranceFeeAmt.toUint128();
         feeFund = _feeFund;
+        creditInsurance(insuranceFeeAmt);
 
         POOL_MANAGER.unlock(abi.encode(DONATE, abi.encode(lpFeeAmt)));
 
@@ -924,7 +935,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
 
     function marginTransfer(uint256 posId, int128 marginDelta) internal {
         if (marginDelta > 0) SafeTransferLib.safeTransferFrom(USDC, msg.sender, address(this), marginDelta.abs());
-        else if (marginDelta < 0) SafeTransferLib.safeTransfer(USDC, ownerOf(posId), marginDelta.abs());
+        else if (marginDelta < 0) transferToOwner(ownerOf(posId), marginDelta.abs());
     }
 
     function makerSupports(uint160 sqrtAmmPriceX96, int24 tickLower, int24 tickUpper, uint128 liquidity)
@@ -1004,18 +1015,51 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         openInterest = nextOpenInterest(oldPerpDelta, newPerpDelta);
     }
 
+    function creditInsurance(uint256 amount) internal {
+        if (amount == 0) return;
+
+        uint256 debt = badDebtOutstanding;
+        if (debt == 0) {
+            feeFund.insurance += amount.toUint128();
+            return;
+        }
+
+        uint256 debtPayment = amount > debt ? debt : amount;
+        badDebtOutstanding = debt - debtPayment;
+
+        uint256 remainder = amount - debtPayment;
+        if (remainder != 0) feeFund.insurance += remainder.toUint128();
+    }
+
     function socializeBadDebt(uint256 badDebt) internal {
         uint256 insurance = feeFund.insurance;
         if (badDebt <= insurance) {
             feeFund.insurance -= badDebt.toUint128();
-        } else {
-            badDebt -= insurance;
-            feeFund.insurance = 0;
-
-            OpenInterest memory oi = openInterest;
-            uint256 totalOi = oi.long + oi.short;
-            if (totalOi != 0) cumulatives.badDebtX96 += badDebt.fullMulDivUp(Q96, totalOi);
+            return;
         }
+
+        feeFund.insurance = 0;
+        badDebtOutstanding += badDebt - insurance;
+    }
+
+    function transferToOwner(address owner, uint256 amount) internal {
+        if (amount == 0) return;
+
+        uint256 debt = badDebtOutstanding;
+        if (debt == 0) {
+            SafeTransferLib.safeTransfer(USDC, owner, amount);
+            return;
+        }
+
+        uint256 funds = currentSystemFunds();
+        require(funds != 0, NoSystemFunds());
+
+        uint256 feeRate = debt >= funds ? E6 : debt.fullMulDiv(E6, funds);
+        uint256 fee = amount.fullMulDiv(feeRate, E6);
+        if (fee > debt) fee = debt;
+
+        badDebtOutstanding = debt - fee;
+        SafeTransferLib.safeTransfer(USDC, owner, amount - fee);
     }
 
     function settleMaker(
@@ -1045,9 +1089,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
             }
 
             positions[posId] = pos;
-            takerDetails[posId] = TakerDetails(
-                cumulatives.badDebtX96, cumulatives.longUtilFeePaymentsX96, cumulatives.shortUtilFeePaymentsX96
-            );
+            takerDetails[posId] = TakerDetails(cumulatives.longUtilFeePaymentsX96, cumulatives.shortUtilFeePaymentsX96);
             updateOpenInterest(0, pos.delta.amount0());
             emit MakerConvertedToTaker();
         } else {
@@ -1062,7 +1104,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
                 }
             }
 
-            SafeTransferLib.safeTransfer(USDC, ownerOf(posId), equity.toUint256());
+            transferToOwner(ownerOf(posId), equity.toUint256());
             _burn(posId);
             delete positions[posId];
             emit MakerClosed();
@@ -1082,7 +1124,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
             }
         }
 
-        SafeTransferLib.safeTransfer(USDC, ownerOf(posId), equity.toUint256());
+        transferToOwner(ownerOf(posId), equity.toUint256());
         _burn(posId);
         delete positions[posId];
         delete takerDetails[posId];
@@ -1179,7 +1221,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
     function takerFeesAccrued(Position memory pos, TakerDetails memory td, Cumulatives memory newCumulatives)
         internal
         pure
-        returns (int256 total, int256 funding, uint256 utilizationFee, uint256 socializedBadDebt)
+        returns (int256 total, int256 funding, uint256 utilizationFee)
     {
         funding = sFullMulDiv(pos.delta.amount0(), newCumulatives.fundingX96 - pos.lastCumlFundingX96, Q96, true);
         if (pos.delta.amount0() > 0) {
@@ -1189,9 +1231,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
             utilizationFee = (newCumulatives.shortUtilFeePaymentsX96 - td.lastShortUtilFeePaymentsX96)
             .fullMulDivUp(pos.delta.amount0().abs(), Q96);
         }
-        socializedBadDebt =
-            (newCumulatives.badDebtX96 - td.lastCumlBadDebtX96).fullMulDivUp(pos.delta.amount0().abs(), Q96);
-        total = funding + utilizationFee.toInt256() + socializedBadDebt.toInt256();
+        total = funding + utilizationFee.toInt256();
     }
 
     /*´:°•.°+.*•´.*:˚.°*.˚•´.°:°•.°•.*•´.*:˚.°*.˚•´.°:°•.°+.*•´.*:*/

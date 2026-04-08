@@ -136,9 +136,8 @@ abstract contract Base is Test {
     }
 
     function takerDetails(Perp perp, uint256 posId) public view returns (IPerp.TakerDetails memory) {
-        (uint256 lastCumlBadDebtX96, uint256 lastLongUtilFeePaymentsX96, uint256 lastShortUtilFeePaymentsX96) =
-            perp.takerDetails(posId);
-        return IPerp.TakerDetails(lastCumlBadDebtX96, lastLongUtilFeePaymentsX96, lastShortUtilFeePaymentsX96);
+        (uint256 lastLongUtilFeePaymentsX96, uint256 lastShortUtilFeePaymentsX96) = perp.takerDetails(posId);
+        return IPerp.TakerDetails(lastLongUtilFeePaymentsX96, lastShortUtilFeePaymentsX96);
     }
 
     function deployAndRegisterBeacon() public returns (IBeacon beacon) {

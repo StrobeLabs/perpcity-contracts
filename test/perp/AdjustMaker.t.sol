@@ -6,6 +6,8 @@ import {IPerp} from "../../src/interfaces/IPerp.sol";
 import {Perp} from "../../src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {USDC} from "../../src/libraries/Constants.sol";
+import {IPerpFactory} from "../../src/interfaces/IPerpFactory.sol";
+import {FlatFees, FlatMarginRatios, WidePriceImpact} from "../utils/PerpTestModules.sol";
 
 contract AdjustMakerTest is Base {
     function test_adjustMaker_reverts_UnauthorizedCaller() public {
@@ -71,5 +73,43 @@ contract AdjustMakerTest is Base {
         vm.expectRevert(IPerp.MinAmtUnmet.selector);
         vm.prank(MAKER_HOLDER);
         perp.adjustMaker(posId, 0, -0.1e8, type(uint256).max, type(uint256).max);
+    }
+
+    function test_adjustMaker_withdrawal_fee_reduces_bad_debt_on_margin_withdrawal() public {
+        FlatMarginRatios marginRatios_ = new FlatMarginRatios(1e6, 0.9e6, 0.8e6, 0.1e6, 0.12e6, 0.05e6);
+        WidePriceImpact priceImpact_ = new WidePriceImpact();
+        FlatFees fees_ = new FlatFees(0.0001e6, 0.001e6, 0.01e6, 0.01e18, 0.01e18, 2e6);
+
+        vm.startPrank(owner);
+        perpFactory.registerModule(IPerpFactory.Module.Fees, address(fees_));
+        perpFactory.registerModule(IPerpFactory.Module.MarginRatios, address(marginRatios_));
+        perpFactory.registerModule(IPerpFactory.Module.PriceImpact, address(priceImpact_));
+        vm.stopPrank();
+
+        (, Perp perp,) = deployBeaconAndPerp(pricing, funding, fees_, marginRatios_, priceImpact_);
+        uint256 makerPosId = openMaker(perp, OPEN_MAKER_CALLER, MAKER_HOLDER, 140e6, LIQUIDITY, TICK_LOWER, TICK_UPPER);
+        address survivorMakerHolder = makeAddr("survivorMakerHolder");
+        uint256 survivorMakerPosId =
+            openMaker(perp, makeAddr("deepMaker"), survivorMakerHolder, 800e6, EXTRA_LIQUIDITY, TICK_LOWER, TICK_UPPER);
+        openTaker(perp, makeAddr("survivorTaker"), makeAddr("survivorHolder"), 200e6, TAKER_LONG_PERP_DELTA);
+        openTaker(perp, OPEN_TAKER_CALLER, OPEN_TAKER_CALLER, 150e6, MEDIUM_LONG_PERP_DELTA);
+        openTaker(perp, makeAddr("pressureLong2"), makeAddr("pressureLongHolder2"), 100e6, TAKER_LONG_PERP_DELTA);
+
+        vm.prank(OPEN_TAKER_CALLER);
+        perp.liquidateMaker(makerPosId);
+
+        uint256 debtBefore = perp.badDebtOutstanding();
+        uint256 rateBefore = perp.withdrawalFeeRate();
+        uint256 ownerBalanceBefore = SafeTransferLib.balanceOf(USDC, survivorMakerHolder);
+        uint256 expectedFee = uint256(5e6) * rateBefore / 1e6;
+
+        assertGt(debtBefore, 0);
+        assertGt(rateBefore, 0);
+
+        vm.prank(survivorMakerHolder);
+        perp.adjustMaker(survivorMakerPosId, -5e6, 0, 0, 0);
+
+        assertEq(SafeTransferLib.balanceOf(USDC, survivorMakerHolder) - ownerBalanceBefore, 5e6 - expectedFee);
+        assertEq(perp.badDebtOutstanding(), debtBefore - expectedFee);
     }
 }
