@@ -23,6 +23,7 @@ import {Funding} from "../../src/modules/Funding.sol";
 import {Fees} from "../../src/modules/Fees.sol";
 import {MarginRatios} from "../../src/modules/MarginRatios.sol";
 import {PriceImpact} from "../../src/modules/PriceImpact.sol";
+import {LibClone} from "@solady/src/utils/LibClone.sol";
 
 contract CreatePerpTest is Base {
     using FixedPointMathLib for *;
@@ -75,10 +76,20 @@ contract CreatePerpTest is Base {
         uint256 poolManagerCurrency1Balance = currency1.balanceOf(address(poolManager));
         assertEq(poolManagerCurrency0Balance, currency0.totalSupply());
         assertEq(poolManagerCurrency1Balance, currency1.totalSupply());
+        assertEq(LibClone.implementationOf(currency0), perpFactory.ACCOUNTING_TOKEN_IMPLEMENTATION());
+        assertEq(LibClone.implementationOf(currency1), perpFactory.ACCOUNTING_TOKEN_IMPLEMENTATION());
+        assertNotEq(currency0, perpFactory.ACCOUNTING_TOKEN_IMPLEMENTATION());
+        assertNotEq(currency1, perpFactory.ACCOUNTING_TOKEN_IMPLEMENTATION());
         assertTrue(AccountingToken(currency0).isInitialized());
         assertTrue(AccountingToken(currency1).isInitialized());
         assertEq(logs[logs.length - 1].emitter, address(perpFactory));
         assertEq(logs[logs.length - 1].topics[0], keccak256("PerpCreated(address)"));
+    }
+
+    function test_accountingTokenImplementation_cannotBeInitialized() public {
+        address implementation = perpFactory.ACCOUNTING_TOKEN_IMPLEMENTATION();
+        vm.expectRevert();
+        AccountingToken(implementation).initialize(address(this));
     }
 
     function test_createPerp_allows_unregistered_beacon() public {

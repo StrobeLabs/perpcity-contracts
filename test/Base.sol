@@ -8,6 +8,7 @@ import {BASE_SEPOLIA_POOL_MANAGER, BASE_SEPOLIA_POOL_MANAGER_BYTECODE} from "./u
 import {USDC, Q96} from "../src/libraries/Constants.sol";
 import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
 import {Perp} from "../src/Perp.sol";
+import {AccountingToken} from "../src/AccountingToken.sol";
 import {PerpFactory} from "../src/PerpFactory.sol";
 import {Pricing} from "../src/modules/Pricing.sol";
 import {Funding} from "../src/modules/Funding.sol";
@@ -74,6 +75,7 @@ abstract contract Base is Test {
 
     BeaconRegistry public beaconRegistry;
     PerpFactory public perpFactory;
+    AccountingToken public accountingTokenImplementation;
 
     Pricing public pricing;
     Funding public funding;
@@ -88,7 +90,9 @@ abstract contract Base is Test {
 
         // deploy beacon registry & perp factory
         beaconRegistry = new BeaconRegistry(owner);
-        perpFactory = new PerpFactory(owner, IBeaconRegistry(address(beaconRegistry)));
+        accountingTokenImplementation = new AccountingToken();
+        perpFactory =
+            new PerpFactory(owner, IBeaconRegistry(address(beaconRegistry)), address(accountingTokenImplementation));
 
         // deploy modules
         pricing = new Pricing();
