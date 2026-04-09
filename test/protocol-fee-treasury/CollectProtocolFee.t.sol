@@ -14,22 +14,22 @@ contract CollectProtocolFeeTest is Base {
         uint256 ownerBalanceBefore = SafeTransferLib.balanceOf(USDC, owner);
         uint256 recipientBalanceBefore = SafeTransferLib.balanceOf(USDC, RECIPIENT);
 
-        deal(USDC, address(perpFactory), FEES_ACCRUED);
+        deal(USDC, address(protocolFeeTreasury), FEES_ACCRUED);
 
         vm.prank(owner);
-        perpFactory.collectProtocolFees(RECIPIENT);
+        protocolFeeTreasury.collectProtocolFees(RECIPIENT);
 
-        uint256 factoryBalanceAfter = SafeTransferLib.balanceOf(USDC, address(perpFactory));
+        uint256 treasuryBalanceAfter = SafeTransferLib.balanceOf(USDC, address(protocolFeeTreasury));
         uint256 ownerBalanceAfter = SafeTransferLib.balanceOf(USDC, owner);
         uint256 recipientBalanceAfter = SafeTransferLib.balanceOf(USDC, RECIPIENT);
 
-        assertEq(factoryBalanceAfter, 0);
+        assertEq(treasuryBalanceAfter, 0);
         assertEq(ownerBalanceAfter, ownerBalanceBefore);
         assertEq(recipientBalanceAfter, recipientBalanceBefore + FEES_ACCRUED);
     }
 
     function test_collectProtocolFee_reverts_Unauthorized() public {
         vm.expectRevert(Ownable.Unauthorized.selector);
-        perpFactory.collectProtocolFees(RECIPIENT);
+        protocolFeeTreasury.collectProtocolFees(RECIPIENT);
     }
 }

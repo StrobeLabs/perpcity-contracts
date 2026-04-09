@@ -6,7 +6,6 @@ import {IPerp} from "./interfaces/IPerp.sol";
 import {ERC721} from "@solady/src/tokens/ERC721.sol";
 import {IFees} from "./interfaces/modules/IFees.sol";
 import {IFunding} from "./interfaces/modules/IFunding.sol";
-import {IPerpFactory} from "./interfaces/IPerpFactory.sol";
 import {IPricing} from "./interfaces/modules/IPricing.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
@@ -20,6 +19,7 @@ import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {TickBitmap} from "@uniswap/v4-core/src/libraries/TickBitmap.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {IProtocolFeeTreasury} from "./interfaces/IProtocolFeeTreasury.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {IUnlockCallback} from "@uniswap/v4-core/src/interfaces/callback/IUnlockCallback.sol";
@@ -219,7 +219,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
     using FixedPointMathLib for *;
     using SafeCastLib for *;
 
-    IPerpFactory public immutable PERP_FACTORY;
+    IProtocolFeeTreasury public immutable PROTOCOL_FEE_TREASURY;
 
     IBeacon public immutable BEACON;
     IFees public immutable FEES;
@@ -258,7 +258,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
     /*.•°:°.´+˚.*°.˚:*.´•*.+°.•°:´*.´•*.•°.•°:°.´:•˚°.*°.˚:*.´+°.•*/
 
     constructor(
-        IPerpFactory perpFactory,
+        IProtocolFeeTreasury protocolFeeTreasury,
         IBeacon beacon,
         IPricing pricing,
         IFunding funding,
@@ -272,7 +272,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         uint128 beaconIndexX96,
         PoolKey memory _poolKey
     ) {
-        PERP_FACTORY = perpFactory;
+        PROTOCOL_FEE_TREASURY = protocolFeeTreasury;
         BEACON = beacon;
         PRICING = pricing;
         FUNDING = funding;
@@ -666,7 +666,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         lossState.totalMargin += (margin - sr.externalFeeAmt).toUint128();
 
         SafeTransferLib.safeTransferFrom(USDC, msg.sender, address(this), margin);
-        SafeTransferLib.safeTransfer(USDC, address(PERP_FACTORY), sr.protocolFeeAmt);
+        SafeTransferLib.safeTransfer(USDC, address(PROTOCOL_FEE_TREASURY), sr.protocolFeeAmt);
         emit TakerOpened();
     }
 
@@ -700,7 +700,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         if (pos.margin < 0) revert MarginTooLow();
         if (pos.margin < INT_MIN_OPENING_MARGIN && marginDelta < 0) revert MarginTooLow();
         marginTransfer(posId, marginDelta);
-        SafeTransferLib.safeTransfer(USDC, address(PERP_FACTORY), sr.protocolFeeAmt);
+        SafeTransferLib.safeTransfer(USDC, address(PROTOCOL_FEE_TREASURY), sr.protocolFeeAmt);
 
         if (pos.delta.amount0() != 0) {
             uint256 fairPrice =
@@ -744,7 +744,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         require(!isHealthy(pos.margin, unrealizedPnl, posVal, pos.liqMarginRatio), NotLiquidatable());
         closeTaker(posId, pos, false);
 
-        SafeTransferLib.safeTransfer(USDC, address(PERP_FACTORY), sr.protocolFeeAmt);
+        SafeTransferLib.safeTransfer(USDC, address(PROTOCOL_FEE_TREASURY), sr.protocolFeeAmt);
         SafeTransferLib.safeTransfer(USDC, msg.sender, liqFeeAmt.toUint256());
         emit TakerLiquidated();
     }
@@ -921,7 +921,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
 
         POOL_MANAGER.unlock(abi.encode(DONATE, abi.encode(lpFeeAmt)));
 
-        sr.protocolFeeAmt = volume.fullMulDiv(PERP_FACTORY.protocolFee(), E6);
+        sr.protocolFeeAmt = volume.fullMulDiv(PROTOCOL_FEE_TREASURY.protocolFee(), E6);
         sr.externalFeeAmt = creatorFeeAmt + insuranceFeeAmt + sr.protocolFeeAmt;
         sr.totalFeeAmt = (creatorFeeAmt + lpFeeAmt + insuranceFeeAmt + sr.protocolFeeAmt).toInt256();
     }
@@ -1444,9 +1444,5 @@ contract Perp is IPerp, IUnlockCallback, ERC721 {
         bool hasRemainder = mulmod(unsignedA, unsignedB, denominator) != 0;
         return (hasRemainder && roundUp ? 1 : 0).toInt256()
             + (negative ? -unsignedResult.toInt256() : unsignedResult.toInt256());
-    }
-
-    function previewTakerFeeAccrual() internal view returns (Cumulatives memory newCumulatives) {
-        (, newCumulatives) = previewAccrual();
     }
 }

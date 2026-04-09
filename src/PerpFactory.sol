@@ -5,7 +5,6 @@ import {Perp} from "./Perp.sol";
 import "./libraries/Constants.sol";
 import {IPerp} from "./interfaces/IPerp.sol";
 import {IFees} from "./interfaces/modules/IFees.sol";
-import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {AccountingToken} from "./AccountingToken.sol";
 import {IFunding} from "./interfaces/modules/IFunding.sol";
 import {IPerpFactory} from "./interfaces/IPerpFactory.sol";
@@ -16,28 +15,18 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {IPriceImpact} from "./interfaces/modules/IPriceImpact.sol";
 import {IMarginRatios} from "./interfaces/modules/IMarginRatios.sol";
-import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
-import {IBeaconRegistry} from "@strobe/beacons/src/interfaces/IBeaconRegistry.sol";
+import {IProtocolFeeTreasury} from "./interfaces/IProtocolFeeTreasury.sol";
 
-contract PerpFactory is IPerpFactory, Ownable {
+contract PerpFactory is IPerpFactory {
     using FixedPointMathLib for *;
     using SafeCastLib for *;
 
-    IBeaconRegistry public immutable BEACON_REGISTRY;
-
-    mapping(Module => mapping(address => bool)) public modules;
+    IProtocolFeeTreasury public immutable PROTOCOL_FEE_TREASURY;
     mapping(IPerp => bool) public perps;
 
-    uint256 private _protocolFee;
-
-    constructor(address owner, IBeaconRegistry beaconRegistry) {
-        _initializeOwner(owner);
-        BEACON_REGISTRY = beaconRegistry;
-    }
-
-    function protocolFee() external view returns (uint256) {
-        return _protocolFee;
+    constructor(IProtocolFeeTreasury protocolFeeTreasury) {
+        PROTOCOL_FEE_TREASURY = protocolFeeTreasury;
     }
 
     function createPerp(
@@ -75,7 +64,7 @@ contract PerpFactory is IPerpFactory, Ownable {
         POOL_MANAGER.initialize(poolKey, sqrtIndexX96);
 
         perp = new Perp(
-            this,
+            PROTOCOL_FEE_TREASURY,
             beacon,
             pricing,
             funding,
@@ -94,21 +83,6 @@ contract PerpFactory is IPerpFactory, Ownable {
 
         perps[perp] = true;
         emit PerpCreated(perp);
-    }
-
-    function registerModule(Module moduleType, address module) external onlyOwner {
-        modules[moduleType][module] = true;
-        emit ModuleRegistered(moduleType, module);
-    }
-
-    function setProtocolFee(uint256 newProtocolFee) external onlyOwner {
-        require(newProtocolFee <= MAX_PROTOCOL_FEE, ProtocolFeeTooHigh());
-        _protocolFee = newProtocolFee;
-        emit ProtocolFeeSet(newProtocolFee);
-    }
-
-    function collectProtocolFees(address recipient) external onlyOwner {
-        SafeTransferLib.safeTransferAll(USDC, recipient);
     }
 
     function unlockCallback(bytes calldata data) external returns (bytes memory) {

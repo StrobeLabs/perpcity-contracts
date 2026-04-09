@@ -9,12 +9,13 @@ import {USDC, Q96} from "../src/libraries/Constants.sol";
 import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
 import {Perp} from "../src/Perp.sol";
 import {PerpFactory} from "../src/PerpFactory.sol";
+import {ModuleRegistry} from "../src/ModuleRegistry.sol";
+import {ProtocolFeeTreasury} from "../src/ProtocolFeeTreasury.sol";
 import {Pricing} from "../src/modules/Pricing.sol";
 import {Funding} from "../src/modules/Funding.sol";
 import {Fees} from "../src/modules/Fees.sol";
 import {MarginRatios} from "../src/modules/MarginRatios.sol";
 import {PriceImpact} from "../src/modules/PriceImpact.sol";
-import {IPerpFactory} from "../src/interfaces/IPerpFactory.sol";
 import {IPricing} from "../src/interfaces/modules/IPricing.sol";
 import {IFunding} from "../src/interfaces/modules/IFunding.sol";
 import {IFees} from "../src/interfaces/modules/IFees.sol";
@@ -25,7 +26,6 @@ import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.s
 import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {IPerp} from "../src/interfaces/IPerp.sol";
-import {IBeaconRegistry} from "@strobe/beacons/src/interfaces/IBeaconRegistry.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -34,6 +34,7 @@ import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 abstract contract Base is Test {
     using FixedPointMathLib for *;
 
+    uint256 public constant MAX_PROTOCOL_FEE = 0.02e6; // 2%
     uint256 public constant INITIAL_INDEX = 50 * Q96;
     address public immutable FEE_RECIPIENT = makeAddr("feeRecipient");
     uint24 public constant EMA_WINDOW = 15 minutes;
@@ -74,6 +75,8 @@ abstract contract Base is Test {
 
     BeaconRegistry public beaconRegistry;
     PerpFactory public perpFactory;
+    ModuleRegistry public moduleRegistry;
+    ProtocolFeeTreasury public protocolFeeTreasury;
 
     Pricing public pricing;
     Funding public funding;
@@ -88,7 +91,9 @@ abstract contract Base is Test {
 
         // deploy beacon registry & perp factory
         beaconRegistry = new BeaconRegistry(owner);
-        perpFactory = new PerpFactory(owner, IBeaconRegistry(address(beaconRegistry)));
+        moduleRegistry = new ModuleRegistry(owner);
+        protocolFeeTreasury = new ProtocolFeeTreasury(owner, MAX_PROTOCOL_FEE);
+        perpFactory = new PerpFactory(protocolFeeTreasury);
 
         // deploy modules
         pricing = new Pricing();
@@ -98,7 +103,7 @@ abstract contract Base is Test {
         priceImpact = new PriceImpact();
 
         vm.prank(owner);
-        perpFactory.setProtocolFee(PROTOCOL_FEE);
+        protocolFeeTreasury.setProtocolFee(PROTOCOL_FEE);
     }
 
     function position(Perp perp, uint256 posId) public view returns (IPerp.Position memory) {

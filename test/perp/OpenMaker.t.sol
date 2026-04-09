@@ -9,7 +9,7 @@ import {USDC, MIN_OPENING_MARGIN} from "../../src/libraries/Constants.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {IPerpFactory} from "../../src/interfaces/IPerpFactory.sol";
+import {IModuleRegistry} from "../../src/interfaces/IModuleRegistry.sol";
 import {FlatMarginRatios} from "../utils/PerpTestModules.sol";
 
 contract OpenMakerTest is Base {
@@ -110,7 +110,7 @@ contract OpenMakerTest is Base {
         FlatMarginRatios marginRatios_ = new FlatMarginRatios(2e6, 1e6, 0.9e6, 0.1e6, 0.05e6, 0.02e6);
 
         vm.prank(owner);
-        perpFactory.registerModule(IPerpFactory.Module.MarginRatios, address(marginRatios_));
+        moduleRegistry.registerModule(IModuleRegistry.Module.MarginRatios, address(marginRatios_));
 
         (, Perp perp,) = deployBeaconAndPerp(pricing, funding, fees, marginRatios_, priceImpact);
 

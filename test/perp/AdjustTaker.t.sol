@@ -3,8 +3,8 @@ pragma solidity 0.8.30;
 
 import {Base} from "../Base.sol";
 import {IPerp} from "../../src/interfaces/IPerp.sol";
+import {IModuleRegistry} from "../../src/interfaces/IModuleRegistry.sol";
 import {Perp} from "../../src/Perp.sol";
-import {IPerpFactory} from "../../src/interfaces/IPerpFactory.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {USDC} from "../../src/libraries/Constants.sol";
 import {WidePriceImpact, FlatFees, FlatMarginRatios} from "../utils/PerpTestModules.sol";
@@ -63,7 +63,7 @@ contract AdjustTakerTest is Base {
         WidePriceImpact priceImpact_ = new WidePriceImpact();
 
         vm.prank(owner);
-        perpFactory.registerModule(IPerpFactory.Module.PriceImpact, address(priceImpact_));
+        moduleRegistry.registerModule(IModuleRegistry.Module.PriceImpact, address(priceImpact_));
 
         (, Perp perp,) = deployBeaconAndPerp(pricing, funding, fees, marginRatios, priceImpact_);
         openMaker(perp);
@@ -166,9 +166,9 @@ contract AdjustTakerTest is Base {
         FlatFees fees_ = new FlatFees(0.0001e6, 0.001e6, 0.01e6, 0.01e18, 0.01e18, 2e6);
 
         vm.startPrank(owner);
-        perpFactory.registerModule(IPerpFactory.Module.Fees, address(fees_));
-        perpFactory.registerModule(IPerpFactory.Module.MarginRatios, address(marginRatios_));
-        perpFactory.registerModule(IPerpFactory.Module.PriceImpact, address(priceImpact_));
+        moduleRegistry.registerModule(IModuleRegistry.Module.Fees, address(fees_));
+        moduleRegistry.registerModule(IModuleRegistry.Module.MarginRatios, address(marginRatios_));
+        moduleRegistry.registerModule(IModuleRegistry.Module.PriceImpact, address(priceImpact_));
         vm.stopPrank();
 
         (, Perp perp,) = deployBeaconAndPerp(pricing, funding, fees_, marginRatios_, priceImpact_);

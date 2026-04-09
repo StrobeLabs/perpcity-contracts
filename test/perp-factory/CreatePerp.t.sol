@@ -4,6 +4,7 @@ pragma solidity 0.8.30;
 import {Base} from "../Base.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {IPerpFactory} from "../../src/interfaces/IPerpFactory.sol";
+import {IModuleRegistry} from "../../src/interfaces/IModuleRegistry.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {Q96, MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96} from "../../src/libraries/Constants.sol";
 import {Perp} from "../../src/Perp.sol";
@@ -30,11 +31,11 @@ contract CreatePerpTest is Base {
 
     function test_createPerp() public {
         IBeacon beacon = deployAndRegisterBeacon();
-        assertFalse(perpFactory.modules(IPerpFactory.Module.Pricing, address(pricing)));
-        assertFalse(perpFactory.modules(IPerpFactory.Module.Funding, address(funding)));
-        assertFalse(perpFactory.modules(IPerpFactory.Module.Fees, address(fees)));
-        assertFalse(perpFactory.modules(IPerpFactory.Module.MarginRatios, address(marginRatios)));
-        assertFalse(perpFactory.modules(IPerpFactory.Module.PriceImpact, address(priceImpact)));
+        assertFalse(moduleRegistry.modules(IModuleRegistry.Module.Pricing, address(pricing)));
+        assertFalse(moduleRegistry.modules(IModuleRegistry.Module.Funding, address(funding)));
+        assertFalse(moduleRegistry.modules(IModuleRegistry.Module.Fees, address(fees)));
+        assertFalse(moduleRegistry.modules(IModuleRegistry.Module.MarginRatios, address(marginRatios)));
+        assertFalse(moduleRegistry.modules(IModuleRegistry.Module.PriceImpact, address(priceImpact)));
 
         vm.recordLogs();
         Perp perp = Perp(
@@ -48,7 +49,7 @@ contract CreatePerpTest is Base {
 
         // perp state
         assert(perpFactory.perps(perp));
-        assertEq(address(perp.PERP_FACTORY()), address(perpFactory));
+        assertEq(address(perp.PROTOCOL_FEE_TREASURY()), address(protocolFeeTreasury));
         assertEq(address(perp.BEACON()), address(beacon));
         assertEq(address(perp.PRICING()), address(pricing));
         assertEq(address(perp.FUNDING()), address(funding));
@@ -104,11 +105,11 @@ contract CreatePerpTest is Base {
         IMarginRatios unregisteredMarginRatios = IMarginRatios(address(new MarginRatios()));
         IPriceImpact unregisteredPriceImpact = IPriceImpact(address(new PriceImpact()));
 
-        assertFalse(perpFactory.modules(IPerpFactory.Module.Pricing, address(unregisteredPricing)));
-        assertFalse(perpFactory.modules(IPerpFactory.Module.Funding, address(unregisteredFunding)));
-        assertFalse(perpFactory.modules(IPerpFactory.Module.Fees, address(unregisteredFees)));
-        assertFalse(perpFactory.modules(IPerpFactory.Module.MarginRatios, address(unregisteredMarginRatios)));
-        assertFalse(perpFactory.modules(IPerpFactory.Module.PriceImpact, address(unregisteredPriceImpact)));
+        assertFalse(moduleRegistry.modules(IModuleRegistry.Module.Pricing, address(unregisteredPricing)));
+        assertFalse(moduleRegistry.modules(IModuleRegistry.Module.Funding, address(unregisteredFunding)));
+        assertFalse(moduleRegistry.modules(IModuleRegistry.Module.Fees, address(unregisteredFees)));
+        assertFalse(moduleRegistry.modules(IModuleRegistry.Module.MarginRatios, address(unregisteredMarginRatios)));
+        assertFalse(moduleRegistry.modules(IModuleRegistry.Module.PriceImpact, address(unregisteredPriceImpact)));
 
         Perp perp = Perp(
             address(

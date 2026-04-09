@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {Base} from "../Base.sol";
 import {IPerp} from "../../src/interfaces/IPerp.sol";
-import {IPerpFactory} from "../../src/interfaces/IPerpFactory.sol";
+import {IModuleRegistry} from "../../src/interfaces/IModuleRegistry.sol";
 import {Perp} from "../../src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {USDC} from "../../src/libraries/Constants.sol";
@@ -34,7 +34,7 @@ contract BackstopMakerTest is Base {
         FlatMarginRatios marginRatios_ = new FlatMarginRatios(1e6, 1.01e6, 1.008e6, 0.1e6, 0.05e6, 0.02e6);
 
         vm.startPrank(owner);
-        perpFactory.registerModule(IPerpFactory.Module.MarginRatios, address(marginRatios_));
+        moduleRegistry.registerModule(IModuleRegistry.Module.MarginRatios, address(marginRatios_));
         vm.stopPrank();
 
         (, Perp perp,) = deployBeaconAndPerp(pricing, funding, fees, marginRatios_, priceImpact);

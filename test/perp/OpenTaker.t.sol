@@ -9,7 +9,7 @@ import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {IPerp} from "../../src/interfaces/IPerp.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {IPerpFactory} from "../../src/interfaces/IPerpFactory.sol";
+import {IModuleRegistry} from "../../src/interfaces/IModuleRegistry.sol";
 import {FlatMarginRatios, RejectingPriceImpact} from "../utils/PerpTestModules.sol";
 
 contract OpenTakerTest is Base {
@@ -20,7 +20,7 @@ contract OpenTakerTest is Base {
         openMaker(perp);
 
         (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = perp.FEES().fees();
-        uint256 protocolFee = perp.PERP_FACTORY().protocolFee();
+        uint256 protocolFee = perp.PROTOCOL_FEE_TREASURY().protocolFee();
 
         deal(USDC, OPEN_TAKER_CALLER, TAKER_MARGIN);
         vm.startPrank(OPEN_TAKER_CALLER);
@@ -61,7 +61,7 @@ contract OpenTakerTest is Base {
         assertEq(shortOi, 0);
 
         assertEq(SafeTransferLib.balanceOf(USDC, OPEN_TAKER_CALLER), 0);
-        assertEq(SafeTransferLib.balanceOf(USDC, address(perpFactory)), expectedProtocolFee);
+        assertEq(SafeTransferLib.balanceOf(USDC, address(protocolFeeTreasury)), expectedProtocolFee);
         assertEq(
             SafeTransferLib.balanceOf(USDC, address(perp)), uint256(MAKER_MARGIN) + TAKER_MARGIN - expectedProtocolFee
         );
@@ -175,7 +175,7 @@ contract OpenTakerTest is Base {
         FlatMarginRatios marginRatios_ = new FlatMarginRatios(1e6, 0.9e6, 0.8e6, 0.6e6, 0.05e6, 0.02e6);
 
         vm.prank(owner);
-        perpFactory.registerModule(IPerpFactory.Module.MarginRatios, address(marginRatios_));
+        moduleRegistry.registerModule(IModuleRegistry.Module.MarginRatios, address(marginRatios_));
 
         (, Perp perp,) = deployBeaconAndPerp(pricing, funding, fees, marginRatios_, priceImpact);
         openMaker(perp);
@@ -193,7 +193,7 @@ contract OpenTakerTest is Base {
         RejectingPriceImpact priceImpact_ = new RejectingPriceImpact();
 
         vm.prank(owner);
-        perpFactory.registerModule(IPerpFactory.Module.PriceImpact, address(priceImpact_));
+        moduleRegistry.registerModule(IModuleRegistry.Module.PriceImpact, address(priceImpact_));
 
         (, Perp perp,) = deployBeaconAndPerp(pricing, funding, fees, marginRatios, priceImpact_);
         openMaker(perp);

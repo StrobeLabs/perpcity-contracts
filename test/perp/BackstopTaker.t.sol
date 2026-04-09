@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {Base} from "../Base.sol";
 import {IPerp} from "../../src/interfaces/IPerp.sol";
-import {IPerpFactory} from "../../src/interfaces/IPerpFactory.sol";
+import {IModuleRegistry} from "../../src/interfaces/IModuleRegistry.sol";
 import {Perp} from "../../src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {USDC} from "../../src/libraries/Constants.sol";
@@ -35,8 +35,8 @@ contract BackstopTakerTest is Base {
         WidePriceImpact priceImpact_ = new WidePriceImpact();
 
         vm.startPrank(owner);
-        perpFactory.registerModule(IPerpFactory.Module.MarginRatios, address(marginRatios_));
-        perpFactory.registerModule(IPerpFactory.Module.PriceImpact, address(priceImpact_));
+        moduleRegistry.registerModule(IModuleRegistry.Module.MarginRatios, address(marginRatios_));
+        moduleRegistry.registerModule(IModuleRegistry.Module.PriceImpact, address(priceImpact_));
         vm.stopPrank();
 
         (, Perp perp,) = deployBeaconAndPerp(pricing, funding, fees, marginRatios_, priceImpact_);
@@ -63,8 +63,8 @@ contract BackstopTakerTest is Base {
         WidePriceImpact priceImpact_ = new WidePriceImpact();
 
         vm.startPrank(owner);
-        perpFactory.registerModule(IPerpFactory.Module.MarginRatios, address(marginRatios_));
-        perpFactory.registerModule(IPerpFactory.Module.PriceImpact, address(priceImpact_));
+        moduleRegistry.registerModule(IModuleRegistry.Module.MarginRatios, address(marginRatios_));
+        moduleRegistry.registerModule(IModuleRegistry.Module.PriceImpact, address(priceImpact_));
         vm.stopPrank();
 
         (, Perp perp,) = deployBeaconAndPerp(pricing, funding, fees, marginRatios_, priceImpact_);
