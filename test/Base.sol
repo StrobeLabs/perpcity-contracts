@@ -8,6 +8,7 @@ import {BASE_SEPOLIA_POOL_MANAGER, BASE_SEPOLIA_POOL_MANAGER_BYTECODE} from "./u
 import {USDC, Q96} from "../src/libraries/Constants.sol";
 import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
 import {Perp} from "../src/Perp.sol";
+import {AccountingToken} from "../src/AccountingToken.sol";
 import {PerpFactory} from "../src/PerpFactory.sol";
 import {ModuleRegistry} from "../src/ModuleRegistry.sol";
 import {ProtocolFeeTreasury} from "../src/ProtocolFeeTreasury.sol";
@@ -77,6 +78,7 @@ abstract contract Base is Test {
     PerpFactory public perpFactory;
     ModuleRegistry public moduleRegistry;
     ProtocolFeeTreasury public protocolFeeTreasury;
+    AccountingToken public accountingTokenImplementation;
 
     Pricing public pricing;
     Funding public funding;
@@ -92,8 +94,10 @@ abstract contract Base is Test {
         // deploy beacon registry & perp factory
         beaconRegistry = new BeaconRegistry(owner);
         moduleRegistry = new ModuleRegistry(owner);
+        accountingTokenImplementation = new AccountingToken();
         protocolFeeTreasury = new ProtocolFeeTreasury(owner, MAX_PROTOCOL_FEE);
-        perpFactory = new PerpFactory(protocolFeeTreasury);
+        perpFactory =
+            new PerpFactory(address(accountingTokenImplementation), protocolFeeTreasury);
 
         // deploy modules
         pricing = new Pricing();
