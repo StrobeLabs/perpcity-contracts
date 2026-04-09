@@ -4,12 +4,13 @@ pragma solidity 0.8.30;
 import {Perp} from "./Perp.sol";
 import "./libraries/Constants.sol";
 import {IPerp} from "./interfaces/IPerp.sol";
+import {IAccountingToken} from "./interfaces/IAccountingToken.sol";
 import {IFees} from "./interfaces/modules/IFees.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
-import {AccountingToken} from "./AccountingToken.sol";
 import {IFunding} from "./interfaces/modules/IFunding.sol";
 import {IPerpFactory} from "./interfaces/IPerpFactory.sol";
 import {IPricing} from "./interfaces/modules/IPricing.sol";
+import {LibClone} from "@solady/src/utils/LibClone.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
@@ -24,6 +25,7 @@ contract PerpFactory is IPerpFactory, Ownable {
     using FixedPointMathLib for *;
     using SafeCastLib for *;
 
+    address public immutable ACCOUNTING_TOKEN_IMPLEMENTATION;
     IBeaconRegistry public immutable BEACON_REGISTRY;
 
     mapping(Module => mapping(address => bool)) public modules;
@@ -31,8 +33,9 @@ contract PerpFactory is IPerpFactory, Ownable {
 
     uint256 private _protocolFee;
 
-    constructor(address owner, IBeaconRegistry beaconRegistry) {
+    constructor(address owner, IBeaconRegistry beaconRegistry, address accountingTokenImplementation) {
         _initializeOwner(owner);
+        ACCOUNTING_TOKEN_IMPLEMENTATION = accountingTokenImplementation;
         BEACON_REGISTRY = beaconRegistry;
     }
 
@@ -60,8 +63,8 @@ contract PerpFactory is IPerpFactory, Ownable {
         require(sqrtIndexX96 >= MIN_SQRT_PRICE_X96, StartingPriceTooLow());
         require(sqrtIndexX96 <= MAX_SQRT_PRICE_X96, StartingPriceTooHigh());
 
-        address currency0 = address(new AccountingToken());
-        address currency1 = address(new AccountingToken());
+        address currency0 = LibClone.clone(ACCOUNTING_TOKEN_IMPLEMENTATION);
+        address currency1 = LibClone.clone(ACCOUNTING_TOKEN_IMPLEMENTATION);
         if (currency0 > currency1) (currency0, currency1) = (currency1, currency0);
 
         PoolKey memory poolKey = PoolKey({
@@ -116,8 +119,8 @@ contract PerpFactory is IPerpFactory, Ownable {
 
         (address currency0, address currency1, address perp) = abi.decode(data, (address, address, address));
 
-        AccountingToken(currency0).initialize(perp);
-        AccountingToken(currency1).initialize(perp);
+        IAccountingToken(currency0).initialize(perp);
+        IAccountingToken(currency1).initialize(perp);
 
         return "";
     }
