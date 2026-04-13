@@ -2,11 +2,17 @@
 pragma solidity 0.8.30;
 
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
+import {IFees} from "./modules/IFees.sol";
+import {IFunding} from "./modules/IFunding.sol";
+import {IPricing} from "./modules/IPricing.sol";
+import {IMarginRatios} from "./modules/IMarginRatios.sol";
+import {IPriceImpact} from "./modules/IPriceImpact.sol";
 
 interface IPerp {
     struct Position {
         BalanceDelta delta;
-        int128 margin;
+        uint128 margin;
         uint24 liqMarginRatio;
         uint24 backstopMarginRatio;
         int256 lastCumlFundingX96;
@@ -15,17 +21,16 @@ interface IPerp {
     struct MakerDetails {
         int24 tickLower;
         int24 tickUpper;
-        int128 liquidity;
-        uint128 longSupport;
-        uint128 shortSupport;
-        uint256 lastLongUtilFeeEarningsX96;
-        uint256 lastShortUtilFeeEarningsX96;
+        uint128 liquidity;
+        uint256 lastLongUtilEarningsX96;
+        uint256 lastShortUtilEarningsX96;
+        Capacity capacity;
         MakerFunding lastCumlFunding;
     }
 
     struct TakerDetails {
-        uint256 lastLongUtilFeePaymentsX96;
-        uint256 lastShortUtilFeePaymentsX96;
+        uint256 lastLongUtilPaymentsX96;
+        uint256 lastShortUtilPaymentsX96;
     }
 
     struct MakerFunding {
@@ -36,28 +41,26 @@ interface IPerp {
 
     struct Snapshot {
         int24 tick;
-        uint160 sqrtAmmPriceX96;
-        uint256 ammPriceX96;
-        uint256 indexX96;
-        uint256 emaAmmPriceX96;
-        uint256 emaIndexX96;
+        uint160 sqrtAmmPrice;
+        PricePair spots;
+        PricePair emas;
+        uint256 markPrice;
     }
 
     struct SwapResult {
         BalanceDelta delta;
-        uint256 ammPriceX96;
-        uint256 perpValue;
+        uint256 ammPrice;
         int256 totalFeeAmt;
-        uint256 externalFeeAmt;
-        uint256 protocolFeeAmt;
+        uint256 lpFeeAmt;
     }
 
     struct FeeFund {
-        uint128 insurance;
-        uint128 uncollectedFees;
+        uint80 insurance;
+        uint80 creatorFees;
+        uint80 protocolFees;
     }
 
-    struct LossState {
+    struct SolvencyState {
         uint128 badDebt;
         uint128 totalMargin;
     }
@@ -72,27 +75,39 @@ interface IPerp {
         uint128 short;
     }
 
+    struct PricePair {
+        uint128 ammPrice;
+        uint128 index;
+    }
+
     struct Rates {
-        uint128 emaAmmPriceX96;
-        uint128 emaIndexX96;
-        int96 fundingPerDay; // scaled by 1e18
-        uint96 longUtilFeePerDay; // scaled by 1e18
-        uint96 shortUtilFeePerDay; // scaled by 1e18
-        uint64 lastTouch;
+        int88 fundingPerDay; // scaled by 1e18
+        uint64 longUtilFeePerDay; // scaled by 1e18
+        uint64 shortUtilFeePerDay; // scaled by 1e18
+        uint40 lastTouch;
     }
 
     struct Cumulatives {
         int256 fundingX96;
         int256 fundingDivSqrtPX96;
-        uint256 longUtilFeePaymentsX96;
-        uint256 shortUtilFeePaymentsX96;
-        uint256 longUtilFeeEarningsX96;
-        uint256 shortUtilFeeEarningsX96;
+        uint256 longUtilPaymentsX96;
+        uint256 shortUtilPaymentsX96;
+        uint256 longUtilEarningsX96;
+        uint256 shortUtilEarningsX96;
     }
 
     struct TickInfo {
         int256 cumlFundingOppX96;
         int256 cumlFundingDivSqrtPOppX96;
+    }
+
+    struct Modules {
+        IBeacon beacon;
+        IFees fees;
+        IFunding funding;
+        IMarginRatios marginRatios;
+        IPriceImpact priceImpact;
+        IPricing pricing;
     }
 
     event MakerClosed();
@@ -108,25 +123,30 @@ interface IPerp {
     event MakerConvertedToTaker();
 
     error ZeroDelta();
+
     error MinAmtUnmet();
     error MarginTooLow();
     error InvalidHolder();
+    error NoSystemFunds();
+    error ZeroLiquidity();
     error MaxAmtExceeded();
+    error NegativeEquity();
+    error NegativeMargin();
     error NotPoolManager();
-    error LiquidityTooLow();
     error NotLiquidatable();
+    error NonMakerPosition();
+    error NonTakerPosition();
     error TicksOutOfBounds();
     error MarginRatioTooLow();
     error PriceImpactTooHigh();
     error UnauthorizedCaller();
-    error PositionDoesNotExist();
     error PositionValueTooLow();
-    error CallerNotFeeRecipient();
+    error PositionDoesNotExist();
     error NegativePositionEquity();
-    error NoSystemFunds();
-    error InsufficientLiquidityToFill();
-    error InsufficientLongCapacity();
-    error InsufficientShortCapacity();
     error LongUtilizationExceeded();
+    error InsufficientLongCapacity();
     error ShortUtilizationExceeded();
+    error InsufficientShortCapacity();
+    error InsufficientLiquidityToFill();
+
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-interface IProtocolFeeTreasury {
+interface IProtocolFeeManager {
     /// @notice Emitted when the protocol fee is set.
     event ProtocolFeeSet(uint256 protocolFee);
 
@@ -18,7 +18,8 @@ interface IProtocolFeeTreasury {
     /// @param newProtocolFee The new protocol fee.
     function setProtocolFee(uint256 newProtocolFee) external;
 
-    /// @notice Collects the protocol fees and transfers them to the recipient.
-    /// @param recipient The recipient of the protocol fees.
-    function collectProtocolFees(address recipient) external;
+    /// @notice Returns whether the caller is authorized to collect protocol fees.
+    /// @param caller The caller to check.
+    /// @return canCollect Whether the caller is authorized to collect protocol fees.
+    function canCollectProtocolFees(address caller) external view returns (bool);
 }

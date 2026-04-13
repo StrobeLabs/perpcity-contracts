@@ -16,7 +16,7 @@ interface IFees {
     function utilFees(uint24 longUtilization, uint24 shortUtilization)
         external
         view
-        returns (uint96 longFee, uint96 shortFee);
+        returns (uint64 longFee, uint64 shortFee);
 
     /// @notice Returns the fee to charge positions on liquidation.
     /// @dev The fee is scaled by 1e6.

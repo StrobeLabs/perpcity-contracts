@@ -10,6 +10,7 @@ import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {IModuleRegistry} from "../../src/interfaces/IModuleRegistry.sol";
+import {IMarginRatios} from "../../src/interfaces/modules/IMarginRatios.sol";
 import {FlatMarginRatios} from "../utils/PerpTestModules.sol";
 
 contract OpenMakerTest is Base {
@@ -17,7 +18,8 @@ contract OpenMakerTest is Base {
 
     function test_openMaker_success() public {
         (, Perp perp, PoolId poolId) = deployBeaconAndPerp();
-        (, uint24 liqMr,) = perp.MARGIN_RATIOS().makerMarginRatios();
+        (,,, IMarginRatios storedMarginRatios,,) = perp.modules();
+        (, uint24 liqMr,) = storedMarginRatios.makerMarginRatios();
 
         deal(USDC, OPEN_MAKER_CALLER, MAKER_MARGIN);
         vm.prank(OPEN_MAKER_CALLER);

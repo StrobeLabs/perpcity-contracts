@@ -9,5 +9,5 @@ interface IFunding {
     function funding(uint256 ammPrice, uint256 index, uint256 emaAmmPrice, uint256 emaIndex)
         external
         view
-        returns (int96);
+        returns (int88);
 }

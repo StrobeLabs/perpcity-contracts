@@ -7,6 +7,7 @@ import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {USDC, MIN_OPENING_MARGIN, E6} from "../../src/libraries/Constants.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {IPerp} from "../../src/interfaces/IPerp.sol";
+import {IFees} from "../../src/interfaces/modules/IFees.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {IModuleRegistry} from "../../src/interfaces/IModuleRegistry.sol";
@@ -19,7 +20,8 @@ contract OpenTakerTest is Base {
         (, Perp perp, PoolId poolId) = deployBeaconAndPerp();
         openMaker(perp);
 
-        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = perp.FEES().fees();
+        (, IFees storedFees,,,,) = perp.modules();
+        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = storedFees.fees();
         uint256 protocolFee = perp.PROTOCOL_FEE_TREASURY().protocolFee();
 
         deal(USDC, OPEN_TAKER_CALLER, TAKER_MARGIN);

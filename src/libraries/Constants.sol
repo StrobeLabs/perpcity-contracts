@@ -19,9 +19,9 @@ uint256 constant WAD = 1e18;
 int256 constant INT_WAD = 1e18;
 
 int24 constant TICK_SPACING = 30;
-uint24 constant MIN_OPENING_MARGIN = 5e6; // 5 USDC // TODO: could be changed to uint256 to avoid casting costs
+uint128 constant MIN_OPENING_MARGIN = 5e6; // 5 USDC // TODO: could be changed to uint256 to avoid casting costs
 int256 constant INT_MIN_OPENING_MARGIN = 5e6; // 5 USDC // TODO: smaller name (remove opening)
-uint256 constant INTERVAL = 1 days;
+uint256 constant ONE_DAY = 1 days;
 uint160 constant MIN_SQRT_PRICE_X96 = 79228162514264337593543951; // sqrt(1e-6) * 2^96
 uint160 constant MAX_SQRT_PRICE_X96 = 79228162514264337593543950336000; // sqrt(1e6) * 2^96
 int24 constant MIN_TICK = -138180; // slightly less than TickMath.getTickAtSqrtPrice(MIN_SQRT_PRICE_X96)
@@ -31,9 +31,9 @@ uint256 constant ACCOUNTING_TOKEN_SUPPLY = type(uint120).max;
 
 // these are copied from uniswap
 /// @dev The minimum value that can be returned from #getSqrtPriceAtTick. Equivalent to getSqrtPriceAtTick(MIN_TICK)
-uint160 constant UNISWAP_MIN_SQRT_PRICE = 4295128740;
+uint160 constant UNI_MIN_SQRT_PRICE = 4295128740;
 /// @dev The maximum value that can be returned from #getSqrtPriceAtTick. Equivalent to getSqrtPriceAtTick(MAX_TICK)
-uint160 constant UNISWAP_MAX_SQRT_PRICE = 1461446703485210103287273052203988822378723970341;
+uint160 constant UNI_MAX_SQRT_PRICE = 1461446703485210103287273052203988822378723970341;
 
 /// @dev The action number that corresponds to modifying liquidity in a pool
 uint8 constant MODIFY_LIQUIDITY = 0x00;

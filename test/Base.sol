@@ -40,8 +40,12 @@ abstract contract Base is Test {
     address public immutable FEE_RECIPIENT = makeAddr("feeRecipient");
     uint24 public constant EMA_WINDOW = 15 minutes;
 
-    string public name = "Test Perp";
-    string public symbol = "TEST";
+    string public constant MARKET_NAME = "Test Perp";
+    string public constant MARKET_SYMBOL = "TEST";
+    string public constant MARKET_TOKEN_URI = "test-uri";
+    bytes32 public constant NAME = bytes32("Test Perp");
+    bytes32 public constant SYMBOL = bytes32("TEST");
+    bytes32 public constant TOKEN_URI = bytes32("test-uri");
 
     address public immutable OPEN_MAKER_CALLER = makeAddr("maker");
     address public immutable MAKER_HOLDER = makeAddr("makerHolder");
@@ -96,8 +100,7 @@ abstract contract Base is Test {
         moduleRegistry = new ModuleRegistry(owner);
         accountingTokenImplementation = new AccountingToken();
         protocolFeeTreasury = new ProtocolFeeTreasury(owner, MAX_PROTOCOL_FEE);
-        perpFactory =
-            new PerpFactory(address(accountingTokenImplementation), protocolFeeTreasury);
+        perpFactory = new PerpFactory(address(accountingTokenImplementation), protocolFeeTreasury);
 
         // deploy modules
         pricing = new Pricing();
@@ -188,22 +191,16 @@ abstract contract Base is Test {
         IPriceImpact priceImpact_
     ) public returns (IBeacon beacon, Perp perp, PoolId poolId) {
         beacon = deployAndRegisterBeacon();
-        perp = Perp(
-            address(
-                perpFactory.createPerp(
-                    beacon,
-                    pricing_,
-                    funding_,
-                    fees_,
-                    marginRatios_,
-                    priceImpact_,
-                    EMA_WINDOW,
-                    FEE_RECIPIENT,
-                    name,
-                    symbol
-                )
-            )
-        );
+        IPerp.Modules memory modules_ = IPerp.Modules({
+            beacon: beacon,
+            fees: fees_,
+            funding: funding_,
+            marginRatios: marginRatios_,
+            priceImpact: priceImpact_,
+            pricing: pricing_
+        });
+        perp =
+            Perp(address(perpFactory.createPerp(beacon, modules_, EMA_WINDOW, FEE_RECIPIENT, NAME, SYMBOL, TOKEN_URI)));
         poolId = perp.POOL_ID();
     }
 
