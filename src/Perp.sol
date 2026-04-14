@@ -4,7 +4,7 @@ pragma solidity 0.8.30;
 import "./libraries/Constants.sol";
 import {IPerp} from "./interfaces/IPerp.sol";
 import {ERC721} from "@solady/src/tokens/ERC721.sol";
-import {Ownable} from "@solady/src/auth/Ownable.sol";
+import {Ownable} from "./libraries/MinimalOwnable.sol";
 import {LibString} from "@solady/src/utils/LibString.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
@@ -22,7 +22,6 @@ import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol
 import {IUnlockCallback} from "@uniswap/v4-core/src/interfaces/callback/IUnlockCallback.sol";
 import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
-
 
 /// @dev GENERAL DEFINITIONS
 /// * ammPrice: Price implied by the market's Uniswap V4 pool.
