@@ -414,7 +414,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721, Ownable {
         (uint256 val, int256 pnl) = valPnl(delta, snap.sqrtAmmPrice, sqrtPriceL, sqrtPriceU, liquidity, snap.markPrice);
         require(isHealthy(margin.toInt256() + pnl, val, initMr), MarginRatioTooLow());
 
-        depositMargin(margin);
+        transferMargin(margin.toInt128(), address(this));
         emit MakerOpened();
     }
 
@@ -450,7 +450,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721, Ownable {
         updateCapacity(cap, liquidityDelta > 0);
 
         if (pos.margin.toInt256() < INT_MIN_OPENING_MARGIN && marginDelta < 0) revert MarginTooLow();
-        transferMargin(marginDelta, posId);
+        transferMargin(marginDelta, ownerOf(posId));
 
         if (maker.liquidity != 0) {
             (uint256 val, int256 pnl) = valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPriceL, sqrtPriceU, maker.liquidity, snap.markPrice);
@@ -504,7 +504,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721, Ownable {
         settleMaker(posId, pos, maker.tickLower, maker.tickUpper, netMargin.toUint256());
         refreshRatesAndEmas(snap.spots);
 
-        withdrawMargin(liqFeeAmt.toUint256(), liquidationFeeRecipient);
+        transferMargin(liqFeeAmt.toInt128(), liquidationFeeRecipient);
         emit MakerLiquidated();
     }
 
@@ -539,7 +539,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721, Ownable {
         makerDetails[posId] = maker;
 
         refreshRatesAndEmas(snap.spots);
-        depositMargin(marginIn);
+        transferMargin(marginIn.toInt128(), address(this));
         _transfer(ownerOf(posId), positionRecipient, posId);
         emit MakerBackstopped();
     }
@@ -575,7 +575,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721, Ownable {
         (uint256 val, int256 pnl) = valPnl(sr.delta, markPrice(newSpots, newEmas));
         require(isHealthy(netMargin.toInt256() + pnl, val, initMr), MarginRatioTooLow());
 
-        depositMargin(netMargin + sr.lpFeeAmt);
+        transferMargin((netMargin + sr.lpFeeAmt).toInt128(), address(this));
         emit TakerOpened();
     }
 
@@ -604,7 +604,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721, Ownable {
         taker = TakerDetails(cumulatives.longUtilPaymentsX96, cumulatives.shortUtilPaymentsX96);
 
         if (marginDelta < 0 && netMargin < INT_MIN_OPENING_MARGIN) revert MarginTooLow();
-        transferMargin(marginDelta, posId);
+        transferMargin(marginDelta, ownerOf(posId));
 
         if (pos.delta.amount0() != 0) {
             require(netMargin >= 0, NegativeMargin());
@@ -653,7 +653,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721, Ownable {
         }
         closeTaker(posId, equity.toUint256());
 
-        withdrawMargin(liqFeeAmt.toUint256(), liquidationFeeRecipient);
+        transferMargin(liqFeeAmt.toInt128(), liquidationFeeRecipient);
         emit TakerLiquidated();
     }
 
@@ -681,7 +681,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721, Ownable {
         takerDetails[posId] = taker;
 
         refreshRatesAndEmas(snap.spots);
-        depositMargin(marginIn);
+        transferMargin(marginIn.toInt128(), address(this));
         _transfer(ownerOf(posId), positionRecipient, posId);
         emit TakerBackstopped();
     }
@@ -884,7 +884,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721, Ownable {
             updateOpenInterest(0, pos.delta.amount0());
             emit MakerConvertedToTaker();
         } else {
-            withdrawMargin(netMargin, ownerOf(posId));
+            transferMargin(netMargin.toInt128(), ownerOf(posId));
             _burn(posId);
             delete positions[posId];
             emit MakerClosed();
@@ -893,7 +893,7 @@ contract Perp is IPerp, IUnlockCallback, ERC721, Ownable {
     }
 
     function closeTaker(uint256 posId, uint256 equity) internal {
-        withdrawMargin(equity, ownerOf(posId));
+        transferMargin(equity.toInt128(), ownerOf(posId));
         _burn(posId);
         delete positions[posId];
         delete takerDetails[posId];
@@ -1213,18 +1213,9 @@ contract Perp is IPerp, IUnlockCallback, ERC721, Ownable {
         checkUtilization(openInterest, nextCapacity);
     }
 
-    function depositMargin(uint256 margin) internal {
-        solvencyState.totalMargin += margin.toUint128();
-        SafeTransferLib.safeTransferFrom(USDC, msg.sender, address(this), margin);
-    }
-
-    function withdrawMargin(uint256 margin, address to) internal {
-        solvencyState.totalMargin -= margin.toUint128();
-        SafeTransferLib.safeTransfer(USDC, to, socializeLoss(margin));
-    }
-
-    function transferMargin(int128 marginDelta, uint256 posId) internal {
-        if (marginDelta > 0) depositMargin(marginDelta.abs());
-        else if (marginDelta < 0) withdrawMargin(marginDelta.abs(), ownerOf(posId));
+    function transferMargin(int128 marginDelta, address to) internal {
+        solvencyState.totalMargin = (solvencyState.totalMargin.toInt256() + marginDelta).toUint256().toUint128();
+        if (marginDelta > 0) SafeTransferLib.safeTransferFrom(USDC, msg.sender, address(this), marginDelta.abs());
+        else if (marginDelta < 0) SafeTransferLib.safeTransfer(USDC, to, socializeLoss(marginDelta.abs()));
     }
 }
