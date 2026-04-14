@@ -54,7 +54,7 @@ contract CreatePerpTest is Base {
 
         // perp state
         assert(perpFactory.perps(perp));
-        assertEq(address(perp.PROTOCOL_FEE_TREASURY()), address(protocolFeeTreasury));
+        assertEq(address(perp.PROTOCOL_FEE_MANAGER()), address(protocolFeeManager));
         (
             IBeacon storedBeacon,
             IFees storedFees,
@@ -77,8 +77,6 @@ contract CreatePerpTest is Base {
         assertEq(perp.name(), MARKET_NAME);
         assertEq(perp.symbol(), MARKET_SYMBOL);
         assertEq(perp.tokenURI(1), MARKET_TOKEN_URI);
-        assertEq(rates(perp).emaAmmPriceX96, INITIAL_INDEX);
-        assertEq(rates(perp).emaIndexX96, INITIAL_INDEX);
         assertEq(rates(perp).lastTouch, block.timestamp);
 
         // uniswap pool state

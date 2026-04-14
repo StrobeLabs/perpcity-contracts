@@ -11,7 +11,7 @@ import {Perp} from "../src/Perp.sol";
 import {AccountingToken} from "../src/AccountingToken.sol";
 import {PerpFactory} from "../src/PerpFactory.sol";
 import {ModuleRegistry} from "../src/ModuleRegistry.sol";
-import {ProtocolFeeTreasury} from "../src/ProtocolFeeTreasury.sol";
+import {ProtocolFeeManager} from "../src/ProtocolFeeManager.sol";
 import {Pricing} from "../src/modules/Pricing.sol";
 import {Funding} from "../src/modules/Funding.sol";
 import {Fees} from "../src/modules/Fees.sol";
@@ -81,7 +81,7 @@ abstract contract Base is Test {
     BeaconRegistry public beaconRegistry;
     PerpFactory public perpFactory;
     ModuleRegistry public moduleRegistry;
-    ProtocolFeeTreasury public protocolFeeTreasury;
+    ProtocolFeeManager public protocolFeeManager;
     AccountingToken public accountingTokenImplementation;
 
     Pricing public pricing;
@@ -99,8 +99,8 @@ abstract contract Base is Test {
         beaconRegistry = new BeaconRegistry(owner);
         moduleRegistry = new ModuleRegistry(owner);
         accountingTokenImplementation = new AccountingToken();
-        protocolFeeTreasury = new ProtocolFeeTreasury(owner, MAX_PROTOCOL_FEE);
-        perpFactory = new PerpFactory(address(accountingTokenImplementation), protocolFeeTreasury);
+        protocolFeeManager = new ProtocolFeeManager(owner, MAX_PROTOCOL_FEE);
+        perpFactory = new PerpFactory(address(accountingTokenImplementation), protocolFeeManager);
 
         // deploy modules
         pricing = new Pricing();
@@ -110,13 +110,13 @@ abstract contract Base is Test {
         priceImpact = new PriceImpact();
 
         vm.prank(owner);
-        protocolFeeTreasury.setProtocolFee(PROTOCOL_FEE);
+        protocolFeeManager.setProtocolFee(PROTOCOL_FEE);
     }
 
     function position(Perp perp, uint256 posId) public view returns (IPerp.Position memory) {
         (
             BalanceDelta delta,
-            int128 margin,
+            uint128 margin,
             uint24 liqMarginRatio,
             uint24 backstopMarginRatio,
             int256 lastCumlFundingX96
@@ -128,28 +128,26 @@ abstract contract Base is Test {
         (
             int24 tickLower,
             int24 tickUpper,
-            int128 liquidity,
-            uint128 longSupport,
-            uint128 shortSupport,
-            uint256 lastLongUtilFeeEarningsX96,
-            uint256 lastShortUtilFeeEarningsX96,
+            uint128 liquidity,
+            uint256 lastLongUtilEarningsX96,
+            uint256 lastShortUtilEarningsX96,
+            IPerp.Capacity memory cap,
             IPerp.MakerFunding memory lastCumlFunding
         ) = perp.makerDetails(posId);
         return IPerp.MakerDetails(
             tickLower,
             tickUpper,
             liquidity,
-            longSupport,
-            shortSupport,
-            lastLongUtilFeeEarningsX96,
-            lastShortUtilFeeEarningsX96,
+            lastLongUtilEarningsX96,
+            lastShortUtilEarningsX96,
+            cap,
             lastCumlFunding
         );
     }
 
     function takerDetails(Perp perp, uint256 posId) public view returns (IPerp.TakerDetails memory) {
-        (uint256 lastLongUtilFeePaymentsX96, uint256 lastShortUtilFeePaymentsX96) = perp.takerDetails(posId);
-        return IPerp.TakerDetails(lastLongUtilFeePaymentsX96, lastShortUtilFeePaymentsX96);
+        (uint256 lastLongUtilPaymentsX96, uint256 lastShortUtilPaymentsX96) = perp.takerDetails(posId);
+        return IPerp.TakerDetails(lastLongUtilPaymentsX96, lastShortUtilPaymentsX96);
     }
 
     function deployAndRegisterBeacon() public returns (IBeacon beacon) {
@@ -237,13 +235,11 @@ abstract contract Base is Test {
 
     function rates(Perp perp) public view returns (IPerp.Rates memory) {
         (
-            uint128 emaAmmPriceX96,
-            uint128 emaIndexX96,
-            int96 fundingPerDay,
-            uint96 longUtilFeePerDay,
-            uint96 shortUtilFeePerDay,
-            uint64 lastTouch
+            int88 fundingPerDay,
+            uint64 longUtilFeePerDay,
+            uint64 shortUtilFeePerDay,
+            uint40 lastTouch
         ) = perp.rates();
-        return IPerp.Rates(emaAmmPriceX96, emaIndexX96, fundingPerDay, longUtilFeePerDay, shortUtilFeePerDay, lastTouch);
+        return IPerp.Rates(fundingPerDay, longUtilFeePerDay, shortUtilFeePerDay, lastTouch);
     }
 }

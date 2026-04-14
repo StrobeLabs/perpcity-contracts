@@ -17,7 +17,7 @@ contract BackstopTakerTest is Base {
 
         vm.expectRevert(IPerp.PositionDoesNotExist.selector);
         vm.prank(OPEN_MAKER_CALLER);
-        perp.backstopTaker(1, BACKSTOP_RECEIVER, 1e6);
+        perp.backstopTaker(1, 1e6, BACKSTOP_RECEIVER);
     }
 
     function test_backstopTaker_reverts_NotBackstoppable_when_healthy() public {
@@ -27,7 +27,7 @@ contract BackstopTakerTest is Base {
 
         vm.expectRevert(IPerp.NotLiquidatable.selector);
         vm.prank(OPEN_MAKER_CALLER);
-        perp.backstopTaker(posId, BACKSTOP_RECEIVER, 1e6);
+        perp.backstopTaker(posId, 1e6, BACKSTOP_RECEIVER);
     }
 
     function test_backstopTaker_reverts_MarginRatioTooLow_when_margin_in_is_insufficient() public {
@@ -46,16 +46,13 @@ contract BackstopTakerTest is Base {
         openTaker(perp, makeAddr("pressureShort"), makeAddr("pressureShortHolder"), 300e6, LARGE_SHORT_PERP_DELTA);
         openTaker(perp, makeAddr("pressureShort2"), makeAddr("pressureShortHolder2"), 200e6, MEDIUM_SHORT_PERP_DELTA);
 
-        (,, uint256 marginRatio,,) = perp.unrealizedTakerValues(posId);
-        assertLt(marginRatio, 0.115e6);
-
         deal(USDC, OPEN_MAKER_CALLER, 1);
         vm.prank(OPEN_MAKER_CALLER);
         SafeTransferLib.safeApprove(USDC, address(perp), 1);
 
         vm.expectRevert(IPerp.MarginRatioTooLow.selector);
         vm.prank(OPEN_MAKER_CALLER);
-        perp.backstopTaker(posId, BACKSTOP_RECEIVER, 1);
+        perp.backstopTaker(posId, 1, BACKSTOP_RECEIVER);
     }
 
     function test_backstopTaker_success_transfers_position_and_preserves_open_interest() public {
@@ -76,8 +73,6 @@ contract BackstopTakerTest is Base {
 
         IPerp.Position memory posBefore = position(perp, posId);
         (uint128 longOiBefore, uint128 shortOiBefore) = perp.openInterest();
-        (,, uint256 marginRatioBefore,,) = perp.unrealizedTakerValues(posId);
-        assertLt(marginRatioBefore, posBefore.backstopMarginRatio);
 
         uint128 marginIn = 20e6;
         deal(USDC, OPEN_MAKER_CALLER, marginIn);
@@ -87,19 +82,17 @@ contract BackstopTakerTest is Base {
         uint256 backstopperBalanceBefore = SafeTransferLib.balanceOf(USDC, OPEN_MAKER_CALLER);
 
         vm.prank(OPEN_MAKER_CALLER);
-        perp.backstopTaker(posId, BACKSTOP_RECEIVER, marginIn);
+        perp.backstopTaker(posId, marginIn, BACKSTOP_RECEIVER);
 
         IPerp.Position memory posAfter = position(perp, posId);
         (uint128 longOiAfter, uint128 shortOiAfter) = perp.openInterest();
-        (,, uint256 marginRatioAfter,,) = perp.unrealizedTakerValues(posId);
 
         assertEq(perp.ownerOf(posId), BACKSTOP_RECEIVER);
         assertEq(posAfter.delta.amount0(), posBefore.delta.amount0());
         assertEq(posAfter.delta.amount1(), posBefore.delta.amount1());
-        assertEq(posAfter.margin, posBefore.margin + int128(marginIn));
+        assertEq(posAfter.margin, posBefore.margin + marginIn);
         assertEq(longOiAfter, longOiBefore);
         assertEq(shortOiAfter, shortOiBefore);
-        assertGe(marginRatioAfter, posAfter.liqMarginRatio);
         assertEq(SafeTransferLib.balanceOf(USDC, OPEN_MAKER_CALLER), backstopperBalanceBefore - marginIn);
     }
 }

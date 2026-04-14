@@ -183,15 +183,15 @@ contract AdjustTakerTest is Base {
         address survivorOwner = perp.ownerOf(survivorPosId);
 
         vm.prank(OPEN_MAKER_CALLER);
-        perp.liquidateTaker(victimPosId);
+        perp.liquidateTaker(victimPosId, OPEN_MAKER_CALLER);
 
-        (uint128 debtBefore,) = perp.lossState();
+        (uint128 debtBefore,) = perp.solvencyState();
         uint256 ownerBalanceBefore = SafeTransferLib.balanceOf(USDC, survivorOwner);
 
         vm.prank(survivorOwner);
         perp.adjustTaker(survivorPosId, 0, -TAKER_LONG_PERP_DELTA, 0);
 
-        (uint128 badDebtAfter,) = perp.lossState();
+        (uint128 badDebtAfter,) = perp.solvencyState();
         assertLt(badDebtAfter, debtBefore);
         assertGt(SafeTransferLib.balanceOf(USDC, survivorOwner), ownerBalanceBefore);
     }

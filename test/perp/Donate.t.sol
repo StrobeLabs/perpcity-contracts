@@ -22,9 +22,10 @@ contract DonateTest is Base {
         perp.donate(amount);
         vm.stopPrank();
 
-        (uint128 insurance, uint128 uncollectedFees) = perp.feeFund();
+        (uint80 insurance, uint80 creatorFees, uint80 protocolFees) = perp.feeFund();
         assertEq(insurance, amount);
-        assertEq(uncollectedFees, 0);
+        assertEq(creatorFees, 0);
+        assertEq(protocolFees, 0);
         assertEq(SafeTransferLib.balanceOf(USDC, donor), 0);
         assertEq(SafeTransferLib.balanceOf(USDC, address(perp)), amount);
     }
@@ -49,10 +50,10 @@ contract DonateTest is Base {
         openTaker(perp, makeAddr("pressureShort2"), makeAddr("pressureShortHolder2"), 200e6, MEDIUM_SHORT_PERP_DELTA);
 
         vm.prank(OPEN_MAKER_CALLER);
-        perp.liquidateTaker(victimPosId);
+        perp.liquidateTaker(victimPosId, OPEN_MAKER_CALLER);
 
-        (uint128 debtBefore,) = perp.lossState();
-        (, uint128 uncollectedFeesBefore) = perp.feeFund();
+        (uint128 debtBefore,) = perp.solvencyState();
+        (, uint80 creatorFeesBefore, uint80 protocolFeesBefore) = perp.feeFund();
         assertGt(debtBefore, 0);
 
         address donor = makeAddr("donor");
@@ -64,10 +65,11 @@ contract DonateTest is Base {
         perp.donate(amount);
         vm.stopPrank();
 
-        (uint128 insurance, uint128 uncollectedFeesAfter) = perp.feeFund();
-        (uint128 badDebtAfter,) = perp.lossState();
+        (uint80 insurance, uint80 creatorFeesAfter, uint80 protocolFeesAfter) = perp.feeFund();
+        (uint128 badDebtAfter,) = perp.solvencyState();
         assertEq(badDebtAfter, 0);
         assertEq(insurance, 25e6);
-        assertEq(uncollectedFeesAfter, uncollectedFeesBefore);
+        assertEq(creatorFeesAfter, creatorFeesBefore);
+        assertEq(protocolFeesAfter, protocolFeesBefore);
     }
 }

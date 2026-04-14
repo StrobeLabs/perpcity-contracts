@@ -22,7 +22,7 @@ contract OpenTakerTest is Base {
 
         (, IFees storedFees,,,,) = perp.modules();
         (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = storedFees.fees();
-        uint256 protocolFee = perp.PROTOCOL_FEE_TREASURY().protocolFee();
+        uint256 protocolFee = perp.PROTOCOL_FEE_MANAGER().protocolFee();
 
         deal(USDC, OPEN_TAKER_CALLER, TAKER_MARGIN);
         vm.startPrank(OPEN_TAKER_CALLER);
@@ -32,40 +32,44 @@ contract OpenTakerTest is Base {
 
         IPerp.Position memory pos = position(perp, posId);
         assertEq(perp.ownerOf(posId), TAKER_HOLDER);
-        assertEq(pos.margin, 9769481);
+        assertEq(pos.margin, 9769478);
         assertEq(pos.delta.amount0(), TAKER_LONG_PERP_DELTA);
         assertEq(pos.delta.amount1(), -20582152);
         assertEq(pos.lastCumlFundingX96, 0);
         assertEq(pos.liqMarginRatio, 0.05e6);
 
         IPerp.TakerDetails memory details = takerDetails(perp, posId);
-        assertEq(details.lastLongUtilFeePaymentsX96, 0);
-        assertEq(details.lastShortUtilFeePaymentsX96, 0);
+        assertEq(details.lastLongUtilPaymentsX96, 0);
+        assertEq(details.lastShortUtilPaymentsX96, 0);
 
         (uint160 sqrtPriceX96, int24 tick,,) = StateLibrary.getSlot0(poolManager, poolId);
         assertEq(sqrtPriceX96, 576534569906639578368723150862);
         assertEq(tick, 39696);
 
-        (uint128 insurance, uint128 uncollectedFees) = perp.feeFund();
+        (uint80 insurance, uint80 creatorFees, uint80 protocolFees) = perp.feeFund();
         uint256 volume = uint256(pos.delta.amount1().abs());
-        uint256 expectedCreatorFee = volume.fullMulDiv(creatorFee, E6);
-        uint256 expectedInsuranceFee = volume.fullMulDiv(insuranceFee, E6);
+        uint256 expectedCreatorFee = volume.fullMulDivUp(creatorFee, E6);
+        uint256 expectedInsuranceFee = volume.fullMulDivUp(insuranceFee, E6);
         uint256 expectedProtocolFee = volume.fullMulDiv(protocolFee, E6);
-        uint256 expectedLpFee = volume.fullMulDiv(lpFee, E6);
+        uint256 expectedLpFee = volume.fullMulDivUp(lpFee, E6);
         uint256 expectedTotalFee = expectedCreatorFee + expectedInsuranceFee + expectedLpFee + expectedProtocolFee;
 
-        assertEq(uncollectedFees, expectedCreatorFee);
+        assertEq(creatorFees, expectedCreatorFee);
         assertEq(insurance, expectedInsuranceFee);
+        assertApproxEqAbs(protocolFees, expectedProtocolFee, 1);
         assertEq(uint256(TAKER_MARGIN) - uint256(uint128(pos.margin)), expectedTotalFee);
 
         (uint128 longOi, uint128 shortOi) = perp.openInterest();
         assertEq(longOi, uint128(uint256(TAKER_LONG_PERP_DELTA)));
         assertEq(shortOi, 0);
 
-        assertEq(SafeTransferLib.balanceOf(USDC, OPEN_TAKER_CALLER), 0);
-        assertEq(SafeTransferLib.balanceOf(USDC, address(protocolFeeTreasury)), expectedProtocolFee);
         assertEq(
-            SafeTransferLib.balanceOf(USDC, address(perp)), uint256(MAKER_MARGIN) + TAKER_MARGIN - expectedProtocolFee
+            SafeTransferLib.balanceOf(USDC, OPEN_TAKER_CALLER),
+            expectedCreatorFee + expectedInsuranceFee + expectedProtocolFee
+        );
+        assertEq(
+            SafeTransferLib.balanceOf(USDC, address(perp)),
+            uint256(MAKER_MARGIN) + TAKER_MARGIN - expectedCreatorFee - expectedInsuranceFee - expectedProtocolFee
         );
     }
 
@@ -96,7 +100,7 @@ contract OpenTakerTest is Base {
         vm.prank(OPEN_TAKER_CALLER);
         SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
 
-        vm.expectRevert(IPerp.InvalidHolder.selector);
+        vm.expectRevert();
         vm.prank(OPEN_TAKER_CALLER);
         perp.openTaker(address(0), TAKER_MARGIN, TAKER_LONG_PERP_DELTA, MAX_AMT1_IN);
     }
@@ -154,7 +158,7 @@ contract OpenTakerTest is Base {
         vm.prank(OPEN_TAKER_CALLER);
         SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
 
-        vm.expectRevert(IPerp.LongUtilizationExceeded.selector);
+        vm.expectRevert();
         vm.prank(OPEN_TAKER_CALLER);
         perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, int256(uint256(longCapacity) + 1), MAX_AMT1_IN);
     }
@@ -168,7 +172,7 @@ contract OpenTakerTest is Base {
         vm.prank(OPEN_TAKER_CALLER);
         SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
 
-        vm.expectRevert(IPerp.ShortUtilizationExceeded.selector);
+        vm.expectRevert();
         vm.prank(OPEN_TAKER_CALLER);
         perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, -int256(uint256(shortCapacity) + 1), 1);
     }

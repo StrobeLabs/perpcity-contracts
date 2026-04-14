@@ -18,15 +18,15 @@ contract CollectFeesTest is Base {
         perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA, MAX_AMT1_IN);
         vm.stopPrank();
 
-        (, uint128 uncollectedFees) = perp.feeFund();
+        (, uint80 creatorFees,) = perp.feeFund();
         uint256 recipientBalanceBefore = SafeTransferLib.balanceOf(USDC, FEE_RECIPIENT);
 
         vm.prank(FEE_RECIPIENT);
-        perp.collectFees(FEE_RECIPIENT);
+        perp.collectCreatorFees(FEE_RECIPIENT);
 
-        (, uint128 uncollectedAfter) = perp.feeFund();
-        assertEq(uncollectedAfter, 0);
-        assertEq(SafeTransferLib.balanceOf(USDC, FEE_RECIPIENT), recipientBalanceBefore + uncollectedFees);
+        (, uint80 creatorFeesAfter,) = perp.feeFund();
+        assertEq(creatorFeesAfter, 0);
+        assertEq(SafeTransferLib.balanceOf(USDC, FEE_RECIPIENT), recipientBalanceBefore + creatorFees);
     }
 
     function test_collectFees_reverts_for_non_owner() public {
@@ -34,6 +34,6 @@ contract CollectFeesTest is Base {
 
         vm.expectRevert(Ownable.Unauthorized.selector);
         vm.prank(OPEN_TAKER_CALLER);
-        perp.collectFees(OPEN_TAKER_CALLER);
+        perp.collectCreatorFees(OPEN_TAKER_CALLER);
     }
 }

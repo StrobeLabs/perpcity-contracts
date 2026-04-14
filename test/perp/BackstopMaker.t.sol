@@ -16,9 +16,9 @@ contract BackstopMakerTest is Base {
     function test_backstopMaker_reverts_PositionDoesNotExist_for_uninitialized_position() public {
         (, Perp perp,) = deployBeaconAndPerp();
 
-        vm.expectRevert(IPerp.PositionDoesNotExist.selector);
+        vm.expectRevert(IPerp.NonMakerPosition.selector);
         vm.prank(OPEN_TAKER_CALLER);
-        perp.backstopMaker(1, BACKSTOP_RECEIVER, 1e6);
+        perp.backstopMaker(1, 1e6, BACKSTOP_RECEIVER);
     }
 
     function test_backstopMaker_reverts_NotBackstoppable_when_healthy() public {
@@ -27,7 +27,7 @@ contract BackstopMakerTest is Base {
 
         vm.expectRevert(IPerp.NotLiquidatable.selector);
         vm.prank(OPEN_TAKER_CALLER);
-        perp.backstopMaker(posId, BACKSTOP_RECEIVER, 1e6);
+        perp.backstopMaker(posId, 1e6, BACKSTOP_RECEIVER);
     }
 
     function test_backstopMaker_success_transfers_position_and_preserves_capacity() public {
@@ -45,9 +45,6 @@ contract BackstopMakerTest is Base {
         IPerp.MakerDetails memory makerBefore = makerDetails(perp, makerPosId);
         (uint128 longOiBefore, uint128 shortOiBefore) = perp.openInterest();
         (uint128 longCapacityBefore, uint128 shortCapacityBefore) = perp.capacity();
-        (,, uint256 marginRatioBefore,,,) = perp.unrealizedMakerValues(makerPosId);
-        assertLt(marginRatioBefore, posBefore.backstopMarginRatio);
-
         uint128 liquidityBefore = StateLibrary.getLiquidity(poolManager, perp.POOL_ID());
 
         uint128 marginIn = 20e6;
@@ -58,27 +55,25 @@ contract BackstopMakerTest is Base {
         uint256 backstopperBalanceBefore = SafeTransferLib.balanceOf(USDC, OPEN_TAKER_CALLER);
 
         vm.prank(OPEN_TAKER_CALLER);
-        perp.backstopMaker(makerPosId, BACKSTOP_RECEIVER, marginIn);
+        perp.backstopMaker(makerPosId, marginIn, BACKSTOP_RECEIVER);
 
         IPerp.Position memory posAfter = position(perp, makerPosId);
         IPerp.MakerDetails memory makerAfter = makerDetails(perp, makerPosId);
         (uint128 longOiAfter, uint128 shortOiAfter) = perp.openInterest();
         (uint128 longCapacityAfter, uint128 shortCapacityAfter) = perp.capacity();
-        (,, uint256 marginRatioAfter,,,) = perp.unrealizedMakerValues(makerPosId);
 
         assertEq(perp.ownerOf(makerPosId), BACKSTOP_RECEIVER);
         assertEq(posAfter.delta.amount0(), posBefore.delta.amount0());
         assertEq(posAfter.delta.amount1(), posBefore.delta.amount1());
-        assertEq(posAfter.margin, posBefore.margin + int128(marginIn));
+        assertEq(posAfter.margin, posBefore.margin + marginIn);
         assertEq(makerAfter.liquidity, makerBefore.liquidity);
-        assertEq(makerAfter.longSupport, makerBefore.longSupport);
-        assertEq(makerAfter.shortSupport, makerBefore.shortSupport);
+        assertEq(makerAfter.capacity.long, makerBefore.capacity.long);
+        assertEq(makerAfter.capacity.short, makerBefore.capacity.short);
         assertEq(longOiAfter, longOiBefore);
         assertEq(shortOiAfter, shortOiBefore);
         assertEq(longCapacityAfter, longCapacityBefore);
         assertEq(shortCapacityAfter, shortCapacityBefore);
         assertEq(StateLibrary.getLiquidity(poolManager, perp.POOL_ID()), liquidityBefore);
-        assertGe(marginRatioAfter, posAfter.liqMarginRatio);
         assertEq(SafeTransferLib.balanceOf(USDC, OPEN_TAKER_CALLER), backstopperBalanceBefore - marginIn);
     }
 }

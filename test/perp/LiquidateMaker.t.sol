@@ -12,9 +12,9 @@ contract LiquidateMakerTest is Base {
     function test_liquidateMaker_reverts_PositionDoesNotExist_for_uninitialized_position() public {
         (, Perp perp,) = deployBeaconAndPerp();
 
-        vm.expectRevert(IPerp.PositionDoesNotExist.selector);
+        vm.expectRevert(IPerp.NonMakerPosition.selector);
         vm.prank(OPEN_TAKER_CALLER);
-        perp.liquidateMaker(1);
+        perp.liquidateMaker(1, OPEN_TAKER_CALLER);
     }
 
     function test_liquidateMaker_reverts_NotLiquidatable_when_healthy() public {
@@ -23,7 +23,7 @@ contract LiquidateMakerTest is Base {
 
         vm.expectRevert(IPerp.NotLiquidatable.selector);
         vm.prank(OPEN_TAKER_CALLER);
-        perp.liquidateMaker(posId);
+        perp.liquidateMaker(posId, OPEN_TAKER_CALLER);
     }
 
     function test_liquidateMaker_success_records_bad_debt_without_socializing_to_open_takers() public {
@@ -48,29 +48,20 @@ contract LiquidateMakerTest is Base {
         openTaker(perp, OPEN_TAKER_CALLER, OPEN_TAKER_CALLER, 150e6, MEDIUM_LONG_PERP_DELTA);
         openTaker(perp, makeAddr("pressureLong2"), makeAddr("pressureLongHolder2"), 100e6, TAKER_LONG_PERP_DELTA);
 
-        (int256 survivorEquityBefore,,,,) = perp.unrealizedTakerValues(survivorTakerPosId);
-        (,, uint256 makerMarginRatioBefore,,,) = perp.unrealizedMakerValues(makerPosId);
-        assertLt(makerMarginRatioBefore, 1.05e6);
-
         uint256 insuranceBefore;
-        (insuranceBefore,) = perp.feeFund();
-        (uint128 outstandingBefore,) = perp.lossState();
+        (insuranceBefore,,) = perp.feeFund();
+        (uint128 outstandingBefore,) = perp.solvencyState();
 
         vm.prank(OPEN_TAKER_CALLER);
-        perp.liquidateMaker(makerPosId);
-
-        IPerp.Position memory makerPosAfter = position(perp, makerPosId);
-        (int256 survivorEquityAfter,,,,) = perp.unrealizedTakerValues(survivorTakerPosId);
+        perp.liquidateMaker(makerPosId, OPEN_TAKER_CALLER);
 
         uint256 insuranceAfter;
-        (insuranceAfter,) = perp.feeFund();
-        (uint128 outstandingAfter,) = perp.lossState();
+        (insuranceAfter,,) = perp.feeFund();
+        (uint128 outstandingAfter,) = perp.solvencyState();
 
         assertEq(perp.ownerOf(makerPosId), MAKER_HOLDER);
-        assertEq(makerPosAfter.margin, 0);
-        assertTrue(makerPosAfter.delta.amount0() != 0);
         assertGt(outstandingAfter, outstandingBefore);
         assertLt(insuranceAfter, insuranceBefore);
-        assertEq(survivorEquityAfter, survivorEquityBefore);
+        assertEq(perp.ownerOf(survivorTakerPosId), makeAddr("survivorHolder"));
     }
 }

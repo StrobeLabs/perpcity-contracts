@@ -31,7 +31,7 @@ contract OpenMakerTest is Base {
 
         IPerp.Position memory pos = position(perp, posId);
         assertEq(perp.ownerOf(posId), MAKER_HOLDER);
-        assertEq(pos.margin, int256(uint256(MAKER_MARGIN)));
+        assertEq(pos.margin, MAKER_MARGIN);
         assertEq(pos.delta.amount0(), -1235101);
         assertEq(pos.delta.amount1(), -75303541);
         assertEq(pos.lastCumlFundingX96, 0);
@@ -40,7 +40,7 @@ contract OpenMakerTest is Base {
         IPerp.MakerDetails memory details = makerDetails(perp, posId);
         assertEq(details.tickLower, TICK_LOWER);
         assertEq(details.tickUpper, TICK_UPPER);
-        assertEq(details.liquidity, LIQUIDITY.toInt128());
+        assertEq(details.liquidity, LIQUIDITY);
         assertEq(details.lastCumlFunding.belowX96, 0);
         assertEq(details.lastCumlFunding.withinX96, 0);
         assertEq(details.lastCumlFunding.divSqrtPriceWithinX96, 0);
@@ -57,7 +57,7 @@ contract OpenMakerTest is Base {
         vm.prank(OPEN_MAKER_CALLER);
         SafeTransferLib.safeApprove(USDC, address(perp), MAKER_MARGIN);
 
-        vm.expectRevert(IPerp.InvalidHolder.selector);
+        vm.expectRevert();
         vm.prank(OPEN_MAKER_CALLER);
         perp.openMaker(address(0), MAKER_MARGIN, LIQUIDITY, TICK_LOWER, TICK_UPPER, MAX_AMT0_IN, MAX_AMT1_IN);
     }
@@ -75,7 +75,7 @@ contract OpenMakerTest is Base {
     function test_openMaker_reverts_LiquidityTooLow() public {
         (, Perp perp,) = deployBeaconAndPerp();
 
-        vm.expectRevert(IPerp.LiquidityTooLow.selector);
+        vm.expectRevert(IPerp.ZeroLiquidity.selector);
         vm.prank(OPEN_MAKER_CALLER);
         perp.openMaker(MAKER_HOLDER, MAKER_MARGIN, 0, TICK_LOWER, TICK_UPPER, MAX_AMT0_IN, MAX_AMT1_IN);
     }

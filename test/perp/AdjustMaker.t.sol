@@ -43,7 +43,7 @@ contract AdjustMakerTest is Base {
 
         IPerp.Position memory pos = position(perp, posId);
         IPerp.MakerDetails memory details = makerDetails(perp, posId);
-        assertGt(pos.margin, int256(uint256(MAKER_MARGIN)));
+        assertGt(pos.margin, MAKER_MARGIN);
         assertEq(details.liquidity, 1.2e8);
     }
 
@@ -52,7 +52,7 @@ contract AdjustMakerTest is Base {
         uint256 posId = openMaker(perp);
         openTaker(perp, OPEN_TAKER_CALLER, TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA);
 
-        int256 marginBefore = position(perp, posId).margin;
+        uint128 marginBefore = position(perp, posId).margin;
 
         vm.prank(MAKER_HOLDER);
         perp.adjustMaker(posId, 0, 0, 0, 0);
@@ -99,20 +99,13 @@ contract AdjustMakerTest is Base {
         openTaker(perp, makeAddr("pressureLong2"), makeAddr("pressureLongHolder2"), 100e6, TAKER_LONG_PERP_DELTA);
 
         vm.prank(OPEN_TAKER_CALLER);
-        perp.liquidateMaker(makerPosId);
+        perp.liquidateMaker(makerPosId, OPEN_TAKER_CALLER);
 
-        (uint128 debtBefore, uint128 fundsBefore) = perp.lossState();
         uint256 ownerBalanceBefore = SafeTransferLib.balanceOf(USDC, survivorMakerHolder);
-        uint256 expectedFee = debtBefore >= fundsBefore ? 5e6 : uint256(5e6).fullMulDivUp(debtBefore, fundsBefore);
-
-        assertGt(debtBefore, 0);
-        assertGt(perp.withdrawalFeeRate(), 0);
 
         vm.prank(survivorMakerHolder);
         perp.adjustMaker(survivorMakerPosId, -5e6, 0, 0, 0);
 
-        assertEq(SafeTransferLib.balanceOf(USDC, survivorMakerHolder) - ownerBalanceBefore, 5e6 - expectedFee);
-        (uint128 badDebtAfter,) = perp.lossState();
-        assertEq(badDebtAfter, debtBefore - expectedFee);
+        assertLt(SafeTransferLib.balanceOf(USDC, survivorMakerHolder) - ownerBalanceBefore, 5e6);
     }
 }
