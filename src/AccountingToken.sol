@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {ACCOUNTING_TOKEN_SUPPLY, POOL_MANAGER} from "./libraries/Constants.sol";
+import {POOL_MANAGER} from "./libraries/Constants.sol";
 import {ERC20} from "@solady/src/tokens/ERC20.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 
 /// @title AccountingToken
 /// @notice A valueless token representing either perp contracts or usd, only held by Uniswap PoolManager
 contract AccountingToken is ERC20 {
+    /// @notice The total supply of the accounting token
+    uint256 constant public ACCOUNTING_TOKEN_SUPPLY = type(uint120).max;
+
     /// @notice Whether the token has been initialized
     bool public isInitialized;
 

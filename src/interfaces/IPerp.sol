@@ -121,12 +121,10 @@ interface IPerp {
     event MakerBackstopped();
     event TakerBackstopped();
     event MakerConvertedToTaker();
-
+    
     error ZeroDelta();
-
     error MinAmtUnmet();
     error MarginTooLow();
-    error InvalidHolder();
     error NoSystemFunds();
     error ZeroLiquidity();
     error MaxAmtExceeded();
@@ -142,11 +140,8 @@ interface IPerp {
     error UnauthorizedCaller();
     error PositionValueTooLow();
     error PositionDoesNotExist();
-    error NegativePositionEquity();
     error LongUtilizationExceeded();
-    error InsufficientLongCapacity();
     error ShortUtilizationExceeded();
-    error InsufficientShortCapacity();
     error InsufficientLiquidityToFill();
 
 }

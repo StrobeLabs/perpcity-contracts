@@ -12,7 +12,6 @@ IHooks constant NULL_HOOKS = IHooks(address(0));
 uint256 constant Q96 = 0x1000000000000000000000000; // 2^96
 uint8 constant Q96_RES = 96;
 int256 constant INT_Q96 = 0x1000000000000000000000000; // 2^96
-uint256 constant Q128 = 0x100000000000000000000000000000000; // 2^128
 uint24 constant E6 = 1e6; // 10^6
 
 uint256 constant WAD = 1e18;
@@ -26,8 +25,6 @@ uint160 constant MIN_SQRT_PRICE_X96 = 79228162514264337593543951; // sqrt(1e-6) 
 uint160 constant MAX_SQRT_PRICE_X96 = 79228162514264337593543950336000; // sqrt(1e6) * 2^96
 int24 constant MIN_TICK = -138180; // slightly less than TickMath.getTickAtSqrtPrice(MIN_SQRT_PRICE_X96)
 int24 constant MAX_TICK = 138180; // slightly more than TickMath.getTickAtSqrtPrice(MAX_SQRT_PRICE_X96)
-
-uint256 constant ACCOUNTING_TOKEN_SUPPLY = type(uint120).max;
 
 // these are copied from uniswap
 /// @dev The minimum value that can be returned from #getSqrtPriceAtTick. Equivalent to getSqrtPriceAtTick(MIN_TICK)

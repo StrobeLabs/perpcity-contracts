@@ -4,19 +4,13 @@ pragma solidity 0.8.30;
 import "./libraries/Constants.sol";
 import {IPerp} from "./interfaces/IPerp.sol";
 import {ERC721} from "@solady/src/tokens/ERC721.sol";
-import {IFees} from "./interfaces/modules/IFees.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {LibString} from "@solady/src/utils/LibString.sol";
-import {IFunding} from "./interfaces/modules/IFunding.sol";
-import {IPricing} from "./interfaces/modules/IPricing.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {BitMath} from "@uniswap/v4-core/src/libraries/BitMath.sol";
-import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
-import {IPriceImpact} from "./interfaces/modules/IPriceImpact.sol";
-import {IMarginRatios} from "./interfaces/modules/IMarginRatios.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
@@ -24,10 +18,11 @@ import {TickBitmap} from "@uniswap/v4-core/src/libraries/TickBitmap.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {SignedFixedPointMathLib} from "./libraries/SignedFixedPointMathLib.sol";
+import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {IUnlockCallback} from "@uniswap/v4-core/src/interfaces/callback/IUnlockCallback.sol";
 import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
-import {BalanceDelta as Delta, toBalanceDelta, BalanceDeltaLibrary} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+
 
 /// @dev GENERAL DEFINITIONS
 /// * ammPrice: Price implied by the market's Uniswap V4 pool.
