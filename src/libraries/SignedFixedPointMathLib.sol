@@ -11,7 +11,7 @@ library SignedFixedPointMathLib {
     /// @dev This function uses FixedPointMathLib.fullMulDiv. This function reverts if `d` is zero.
     /// @param a The first signed integer
     /// @param b The second signed integer
-    /// @param denominator The
+    /// @param denominator The unsigned denominator
     /// @param roundUp Whether to round towards positive infinity
     /// @return result The result of the multiplication and division
     function sFullMulDiv(int256 a, int256 b, uint256 denominator, bool roundUp) internal pure returns (int256 result) {

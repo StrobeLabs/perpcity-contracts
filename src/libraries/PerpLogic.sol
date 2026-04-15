@@ -111,7 +111,7 @@ library PerpLogic {
 
             if (pos.delta.amount0() != 0) {
                 (uint256 val, int256 pnl) = valPnl(pos.delta, snap.markPrice);
-                (, pos.liqMarginRatio, pos.backstopMarginRatio) = env.modules.marginRatios.makerMarginRatios();
+                (, pos.liqMarginRatio, pos.backstopMarginRatio) = env.modules.marginRatios.takerMarginRatios();
                 if (!isHealthy(pos.margin.toInt256() + pnl, val, pos.liqMarginRatio)) revert MarginRatioTooLow();
 
                 s.positions[p.posId] = pos;
@@ -171,6 +171,7 @@ library PerpLogic {
         if (!isTickInitialized(env.poolId, maker.tickUpper)) delete s.ticks[maker.tickUpper];
 
         if (pos.delta.amount0() != 0) {
+            (, pos.liqMarginRatio, pos.backstopMarginRatio) = env.modules.marginRatios.takerMarginRatios();
             s.positions[posId] = pos;
             s.takers[posId] = Taker(s.cumls.longUtilPaymentsX96, s.cumls.shortUtilPaymentsX96);
             updateOpenInterest(s, 0, pos.delta.amount0());
@@ -290,7 +291,7 @@ library PerpLogic {
             s.takers[p.posId] = taker;
             emit TakerAdjusted();
         } else {
-            int256 equity = pos.margin.toInt256() + netDelta.amount1();
+            int256 equity = netMargin + netDelta.amount1();
             if (equity < 0) revert NegativeEquity();
             closeTaker(s, msg.sender, p.posId, equity.toUint256());
             burn = true;
