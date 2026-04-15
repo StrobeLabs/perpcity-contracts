@@ -11,7 +11,7 @@ import {
 } from "./libraries/Constants.sol";
 
 import {Perp} from "./Perp.sol";
-import {IPerp} from "./interfaces/IPerp.sol";
+import "./libraries/SharedStructs.sol";
 import {IFees} from "./interfaces/modules/IFees.sol";
 import {LibClone} from "@solady/src/utils/LibClone.sol";
 import {IFunding} from "./interfaces/modules/IFunding.sol";
@@ -34,7 +34,7 @@ contract PerpFactory is IPerpFactory {
     address public immutable ACCOUNTING_TOKEN_IMPLEMENTATION;
     IProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER;
 
-    mapping(IPerp => bool) public perps;
+    mapping(address => bool) public perps;
 
     constructor(address accountingTokenImplementation, IProtocolFeeManager protocolFeeManager) {
         ACCOUNTING_TOKEN_IMPLEMENTATION = accountingTokenImplementation;
@@ -42,17 +42,16 @@ contract PerpFactory is IPerpFactory {
     }
 
     function createPerp(
-        IBeacon beacon,
-        IPerp.Modules memory modules,
-        uint24 emaWindow,
         address owner,
         bytes32 name,
         bytes32 symbol,
-        bytes32 tokenUri
-    ) external returns (IPerp perp) {
+        bytes32 tokenUri,
+        Modules memory modules,
+        uint24 emaWindow
+    ) external returns (address perp) {
         require(emaWindow != 0, EmaWindowTooLow());
 
-        uint256 indexX96 = beacon.index();
+        uint256 indexX96 = modules.beacon.index();
         uint160 sqrtIndexX96 = indexX96.mulSqrt(Q96).toUint160();
 
         require(sqrtIndexX96 >= MIN_SQRT_PRICE_X96, StartingPriceTooLow());
@@ -72,9 +71,9 @@ contract PerpFactory is IPerpFactory {
 
         POOL_MANAGER.initialize(poolKey, sqrtIndexX96);
 
-        perp = new Perp(
-            PROTOCOL_FEE_MANAGER, modules, emaWindow, owner, name, symbol, tokenUri, indexX96.toUint128(), poolKey
-        );
+        perp = address(new Perp(
+            PROTOCOL_FEE_MANAGER, owner, name, symbol, tokenUri, modules, poolKey, emaWindow, indexX96.toUint128()
+        ));
 
         POOL_MANAGER.unlock(abi.encode(currency0, currency1, perp));
 

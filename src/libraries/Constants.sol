@@ -18,7 +18,7 @@ uint256 constant WAD = 1e18;
 int256 constant INT_WAD = 1e18;
 
 int24 constant TICK_SPACING = 30;
-uint128 constant MIN_OPENING_MARGIN = 5e6; // 5 USDC // TODO: could be changed to uint256 to avoid casting costs
+uint256 constant MIN_OPENING_MARGIN = 5e6; 
 int256 constant INT_MIN_OPENING_MARGIN = 5e6; // 5 USDC // TODO: smaller name (remove opening)
 uint256 constant ONE_DAY = 1 days;
 uint160 constant MIN_SQRT_PRICE_X96 = 79228162514264337593543951; // sqrt(1e-6) * 2^96
