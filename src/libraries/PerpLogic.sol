@@ -29,7 +29,6 @@ library PerpLogic {
         if (p.liquidity == 0) revert ZeroLiquidity();
 
         Snapshot memory snap = accrue(s, env);
-        refreshRatesAndEmas(s, env, snap.spots);
 
         if (!isTickInitialized(env.poolId, p.tickLower)) initTick(s, p.tickLower, snap.tick);
         if (!isTickInitialized(env.poolId, p.tickUpper)) initTick(s, p.tickUpper, snap.tick);
@@ -59,6 +58,7 @@ library PerpLogic {
         (uint256 val, int256 pnl) = valPnl(delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity, snap.markPrice);
         if (!isHealthy(p.margin.toInt256() + pnl, val, initMr)) revert MarginRatioTooLow();
 
+        refreshRatesAndEmas(s, env, snap.spots);
         transferMargin(s.solvencyState, p.margin.toInt128(), address(this));
         emit MakerOpened();
     }
