@@ -9,7 +9,7 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 /// @notice A valueless token representing either perp contracts or usd, only held by Uniswap PoolManager
 contract AccountingToken is ERC20 {
     /// @notice The total supply of the accounting token
-    uint256 constant public ACCOUNTING_TOKEN_SUPPLY = type(uint120).max;
+    uint256 public constant ACCOUNTING_TOKEN_SUPPLY = type(uint120).max;
 
     /// @notice Whether the token has been initialized
     bool public isInitialized;

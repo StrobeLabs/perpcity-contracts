@@ -2,14 +2,15 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../Base.sol";
-import {IPerp} from "../../src/interfaces/IPerp.sol";
+import "../../src/libraries/Errors.sol";
+import "../../src/libraries/SharedStructs.sol";
 import {Perp} from "../../src/Perp.sol";
 
 contract UnlockCallbackTest is Base {
     function test_unlockCallback_reverts_NotPoolManager() public {
         (, Perp perp,) = deployBeaconAndPerp();
 
-        vm.expectRevert(IPerp.NotPoolManager.selector);
+        vm.expectRevert(NotPoolManager.selector);
         perp.unlockCallback("");
     }
 }

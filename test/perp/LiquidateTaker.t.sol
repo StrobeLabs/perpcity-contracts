@@ -2,7 +2,8 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../Base.sol";
-import {IPerp} from "../../src/interfaces/IPerp.sol";
+import "../../src/libraries/Errors.sol";
+import "../../src/libraries/SharedStructs.sol";
 import {IModuleRegistry} from "../../src/interfaces/IModuleRegistry.sol";
 import {Perp} from "../../src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
@@ -13,7 +14,7 @@ contract LiquidateTakerTest is Base {
     function test_liquidateTaker_reverts_PositionDoesNotExist_for_uninitialized_position() public {
         (, Perp perp,) = deployBeaconAndPerp();
 
-        vm.expectRevert(IPerp.PositionDoesNotExist.selector);
+        vm.expectRevert(PositionDoesNotExist.selector);
         vm.prank(OPEN_MAKER_CALLER);
         perp.liquidateTaker(1, OPEN_MAKER_CALLER);
     }
@@ -23,7 +24,7 @@ contract LiquidateTakerTest is Base {
         openMaker(perp);
         uint256 posId = openTaker(perp, TAKER_HOLDER, TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA);
 
-        vm.expectRevert(IPerp.NotLiquidatable.selector);
+        vm.expectRevert(NotLiquidatable.selector);
         vm.prank(OPEN_MAKER_CALLER);
         perp.liquidateTaker(posId, OPEN_MAKER_CALLER);
     }

@@ -23,12 +23,7 @@ library PerpLogic {
     using SignedFixedPointMathLib for *;
     using SafeCastLib for *;
 
-    function openMaker(
-        PerpStorage storage s,
-        Env memory env,
-        uint256 posId,
-        OpenMakerParams calldata p
-    ) external {
+    function openMaker(PerpStorage storage s, Env memory env, uint256 posId, OpenMakerParams calldata p) external {
         if (p.margin < MIN_OPENING_MARGIN) revert MarginTooLow();
         if (p.tickLower < MIN_TICK || p.tickUpper > MAX_TICK) revert TicksOutOfBounds();
         if (p.liquidity == 0) revert ZeroLiquidity();
@@ -68,11 +63,10 @@ library PerpLogic {
         emit MakerOpened();
     }
 
-    function adjustMaker(
-        PerpStorage storage s,
-        Env memory env,
-        AdjustMakerParams calldata p
-    ) external returns (bool burn) {
+    function adjustMaker(PerpStorage storage s, Env memory env, AdjustMakerParams calldata p)
+        external
+        returns (bool burn)
+    {
         Position memory pos = s.positions[p.posId];
         Maker memory maker = s.makers[p.posId];
         if (maker.liquidity == 0) revert NonMakerPosition();
@@ -125,7 +119,7 @@ library PerpLogic {
                 updateOpenInterest(s, 0, pos.delta.amount0());
                 emit MakerConvertedToTaker();
             } else {
-                transferMargin(s.solvencyState, pos.margin.toInt128() + pos.delta.amount1(), msg.sender);
+                transferMargin(s.solvencyState, -(pos.margin.toInt128() + pos.delta.amount1()), msg.sender);
                 burn = true;
                 delete s.positions[p.posId];
                 emit MakerClosed();
@@ -153,7 +147,8 @@ library PerpLogic {
         uint160 sqrtPl = TickMath.getSqrtPriceAtTick(maker.tickLower);
         uint160 sqrtPu = TickMath.getSqrtPriceAtTick(maker.tickUpper);
 
-        (uint256 val, int256 pnl) = valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
+        (uint256 val, int256 pnl) =
+            valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
         MakerFunding memory makerFunding = makerCumlFunding(s, maker.tickLower, maker.tickUpper, snap.tick);
         int256 feesAccrued = makerFeesAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
         int256 liqFeeAmt = val.fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
@@ -171,7 +166,7 @@ library PerpLogic {
 
         uint256 remainingEquity = accountBadDebt(s, netMargin);
         pos.margin = remainingEquity.toUint128();
-        
+
         if (!isTickInitialized(env.poolId, maker.tickLower)) delete s.ticks[maker.tickLower];
         if (!isTickInitialized(env.poolId, maker.tickUpper)) delete s.ticks[maker.tickUpper];
 
@@ -181,7 +176,7 @@ library PerpLogic {
             updateOpenInterest(s, 0, pos.delta.amount0());
             emit MakerConvertedToTaker();
         } else {
-            transferMargin(s.solvencyState, pos.margin.toInt128() + pos.delta.amount1(), owner);
+            transferMargin(s.solvencyState, -(pos.margin.toInt128() + pos.delta.amount1()), owner);
             burn = true;
             delete s.positions[posId];
             emit MakerClosed();
@@ -189,7 +184,7 @@ library PerpLogic {
 
         delete s.makers[posId];
         refreshRatesAndEmas(s, env, snap.spots);
-        transferMargin(s.solvencyState, liqFeeAmt.toInt128(), liquidationFeeRecipient);
+        transferMargin(s.solvencyState, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
         emit MakerLiquidated();
     }
 
@@ -202,7 +197,7 @@ library PerpLogic {
 
         uint160 sqrtPl = TickMath.getSqrtPriceAtTick(maker.tickLower);
         uint160 sqrtPu = TickMath.getSqrtPriceAtTick(maker.tickUpper);
-        
+
         MakerFunding memory makerFunding = makerCumlFunding(s, maker.tickLower, maker.tickUpper, snap.tick);
         int256 feesAccrued = makerFeesAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
         (, uint256 lpFees) = modifyLiq(posId, maker.tickLower, maker.tickUpper, 0);
@@ -229,12 +224,7 @@ library PerpLogic {
         emit MakerBackstopped();
     }
 
-    function openTaker(
-        PerpStorage storage s,
-        Env memory env,
-        uint256 posId,
-        OpenTakerParams calldata p
-    ) external {
+    function openTaker(PerpStorage storage s, Env memory env, uint256 posId, OpenTakerParams calldata p) external {
         if (p.margin < MIN_OPENING_MARGIN) revert MarginTooLow();
         if (p.perpDelta == 0) revert ZeroDelta();
 
@@ -260,11 +250,10 @@ library PerpLogic {
         emit TakerOpened();
     }
 
-    function adjustTaker(
-        PerpStorage storage s,
-        Env memory env,
-        AdjustTakerParams calldata p
-    ) external returns (bool burn) {
+    function adjustTaker(PerpStorage storage s, Env memory env, AdjustTakerParams calldata p)
+        external
+        returns (bool burn)
+    {
         if (s.makers[p.posId].liquidity != 0) revert NonTakerPosition();
 
         Position memory pos = s.positions[p.posId];
@@ -340,7 +329,7 @@ library PerpLogic {
         uint256 remainingEquity = accountBadDebt(s, equity);
         closeTaker(s, owner, posId, remainingEquity);
 
-        transferMargin(s.solvencyState, liqFeeAmt.toInt128(), liquidationFeeRecipient);
+        transferMargin(s.solvencyState, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
         emit TakerLiquidated();
     }
 
@@ -409,8 +398,8 @@ library PerpLogic {
 
     function refreshRatesAndEmas(PerpStorage storage s, Env memory env, PricePair memory newSpots) internal {
         Rates memory newRates;
-        
-        uint256 dt = block.timestamp - newRates.lastTouch;
+
+        uint256 dt = block.timestamp - s.rates.lastTouch;
         newRates.lastTouch = block.timestamp.toUint40();
         s.emas = calcEmas(s.emas, newSpots, env.emaWindow, dt);
 
@@ -544,7 +533,10 @@ library PerpLogic {
         s.oi = openInterest;
     }
 
-    function creditInsurance(SolvencyState storage solvency, uint256 originalAmt) internal returns (uint256 remainingAmt) {
+    function creditInsurance(SolvencyState storage solvency, uint256 originalAmt)
+        internal
+        returns (uint256 remainingAmt)
+    {
         if (originalAmt == 0) return 0;
 
         uint256 debt = solvency.badDebt;
@@ -571,7 +563,10 @@ library PerpLogic {
         s.solvencyState.badDebt += (badDebt - insurance).toUint128();
     }
 
-    function socializeLoss(SolvencyState storage solvency, uint256 originalAmt) internal returns (uint256 remainingAmt) {
+    function socializeLoss(SolvencyState storage solvency, uint256 originalAmt)
+        internal
+        returns (uint256 remainingAmt)
+    {
         if (originalAmt == 0) return 0;
 
         uint256 debt = solvency.badDebt;
@@ -588,7 +583,7 @@ library PerpLogic {
     }
 
     function closeTaker(PerpStorage storage s, address equityRecipient, uint256 posId, uint256 equity) internal {
-        transferMargin(s.solvencyState, equity.toInt128(), equityRecipient);
+        transferMargin(s.solvencyState, -equity.toInt128(), equityRecipient);
         delete s.positions[posId];
         delete s.takers[posId];
     }
@@ -622,18 +617,22 @@ library PerpLogic {
         int256 baseFunding = pos.delta.amount0().sFullMulDiv(s.cumls.fundingX96 - pos.lastCumlFundingX96, Q96, true);
 
         int256 perpAmtBelow = LiqAmts.getAmount0ForLiquidity(sqrtPriceL, sqrtPriceU, maker.liquidity).toInt256();
-        int256 fundingBelow = perpAmtBelow.sFullMulDiv(makerFunding.belowX96 - maker.lastCumlFunding.belowX96, Q96, true);
+        int256 fundingBelow =
+            perpAmtBelow.sFullMulDiv(makerFunding.belowX96 - maker.lastCumlFunding.belowX96, Q96, true);
 
         int256 fundingDivSqrtAmmPriceX96 =
             makerFunding.divSqrtPriceWithinX96 - maker.lastCumlFunding.divSqrtPriceWithinX96;
         int256 deltaCumlFundingWithinX96 = makerFunding.withinX96 - maker.lastCumlFunding.withinX96;
         int256 fundingDivSqrtUpperX96 = deltaCumlFundingWithinX96.sFullMulDiv(INT_Q96, sqrtPriceU, false);
-        int256 fundingWithin = maker.liquidity.toInt256().sFullMulDiv(fundingDivSqrtAmmPriceX96 - fundingDivSqrtUpperX96, Q96, true);
+        int256 fundingWithin =
+            maker.liquidity.toInt256().sFullMulDiv(fundingDivSqrtAmmPriceX96 - fundingDivSqrtUpperX96, Q96, true);
 
         int256 funding = baseFunding + fundingBelow + fundingWithin;
 
-        uint256 longUtilRewards = maker.capacity.long.fullMulDiv(s.cumls.longUtilEarningsX96 - maker.lastLongUtilEarningsX96, Q96);
-        uint256 shortUtilRewards = maker.capacity.short.fullMulDiv(s.cumls.shortUtilEarningsX96 - maker.lastShortUtilEarningsX96, Q96);
+        uint256 longUtilRewards =
+            maker.capacity.long.fullMulDiv(s.cumls.longUtilEarningsX96 - maker.lastLongUtilEarningsX96, Q96);
+        uint256 shortUtilRewards =
+            maker.capacity.short.fullMulDiv(s.cumls.shortUtilEarningsX96 - maker.lastShortUtilEarningsX96, Q96);
 
         return funding - (longUtilRewards + shortUtilRewards).toInt256();
     }
@@ -647,11 +646,9 @@ library PerpLogic {
         int256 funding = perpDelta.sFullMulDiv(s.cumls.fundingX96 - pos.lastCumlFundingX96, Q96, true);
         uint256 utilFee;
         if (perpDelta > 0) {
-            utilFee =
-                perpDelta.abs().fullMulDivUp(s.cumls.longUtilPaymentsX96 - taker.lastLongUtilPaymentsX96, Q96);
+            utilFee = perpDelta.abs().fullMulDivUp(s.cumls.longUtilPaymentsX96 - taker.lastLongUtilPaymentsX96, Q96);
         } else if (perpDelta < 0) {
-            utilFee =
-                perpDelta.abs().fullMulDivUp(s.cumls.shortUtilPaymentsX96 - taker.lastShortUtilPaymentsX96, Q96);
+            utilFee = perpDelta.abs().fullMulDivUp(s.cumls.shortUtilPaymentsX96 - taker.lastShortUtilPaymentsX96, Q96);
         }
 
         return funding + utilFee.toInt256();
@@ -683,8 +680,7 @@ library PerpLogic {
             if (isInitialized) {
                 TickInfo storage tickInfo = s.ticks[tick];
                 tickInfo.cumlFundingOppX96 = s.cumls.fundingX96 - tickInfo.cumlFundingOppX96;
-                tickInfo.cumlFundingDivSqrtPOppX96 =
-                    s.cumls.fundingDivSqrtPX96 - tickInfo.cumlFundingDivSqrtPOppX96;
+                tickInfo.cumlFundingDivSqrtPOppX96 = s.cumls.fundingDivSqrtPX96 - tickInfo.cumlFundingDivSqrtPOppX96;
             }
             if (zeroForOne) tick--;
         }

@@ -2,7 +2,8 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../Base.sol";
-import {IPerp} from "../../src/interfaces/IPerp.sol";
+import "../../src/libraries/Errors.sol";
+import "../../src/libraries/SharedStructs.sol";
 import {IModuleRegistry} from "../../src/interfaces/IModuleRegistry.sol";
 import {Perp} from "../../src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
@@ -17,12 +18,16 @@ contract AdjustTakerTest is Base {
         deal(USDC, OPEN_TAKER_CALLER, TAKER_MARGIN);
         vm.startPrank(OPEN_TAKER_CALLER);
         SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
-        uint256 posId = perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA, MAX_AMT1_IN);
+        uint256 posId = perp.openTaker(
+            OpenTakerParams({
+                holder: TAKER_HOLDER, margin: TAKER_MARGIN, perpDelta: TAKER_LONG_PERP_DELTA, amt1Limit: MAX_AMT1_IN
+            })
+        );
         vm.stopPrank();
 
-        vm.expectRevert(IPerp.UnauthorizedCaller.selector);
+        vm.expectRevert(UnauthorizedCaller.selector);
         vm.prank(OPEN_MAKER_CALLER);
-        perp.adjustTaker(posId, 0, 1, MAX_AMT1_IN);
+        perp.adjustTaker(AdjustTakerParams({posId: posId, marginDelta: 0, perpDelta: 1, amt1Limit: MAX_AMT1_IN}));
     }
 
     function test_adjustTaker_success_adds_margin() public {
@@ -32,11 +37,15 @@ contract AdjustTakerTest is Base {
         deal(USDC, TAKER_HOLDER, TAKER_MARGIN + 5e6);
         vm.startPrank(TAKER_HOLDER);
         SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN + 5e6);
-        uint256 posId = perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA, MAX_AMT1_IN);
-        perp.adjustTaker(posId, 5e6, 1, MAX_AMT1_IN);
+        uint256 posId = perp.openTaker(
+            OpenTakerParams({
+                holder: TAKER_HOLDER, margin: TAKER_MARGIN, perpDelta: TAKER_LONG_PERP_DELTA, amt1Limit: MAX_AMT1_IN
+            })
+        );
+        perp.adjustTaker(AdjustTakerParams({posId: posId, marginDelta: 5e6, perpDelta: 1, amt1Limit: MAX_AMT1_IN}));
         vm.stopPrank();
 
-        IPerp.Position memory pos = position(perp, posId);
+        Position memory pos = position(perp, posId);
         assertGt(pos.margin, 9769481);
     }
 
@@ -47,11 +56,15 @@ contract AdjustTakerTest is Base {
         deal(USDC, TAKER_HOLDER, 20e6);
         vm.startPrank(TAKER_HOLDER);
         SafeTransferLib.safeApprove(USDC, address(perp), 20e6);
-        uint256 posId = perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA, MAX_AMT1_IN);
-        perp.adjustTaker(posId, 5e6, 0.1e6, MAX_AMT1_IN);
+        uint256 posId = perp.openTaker(
+            OpenTakerParams({
+                holder: TAKER_HOLDER, margin: TAKER_MARGIN, perpDelta: TAKER_LONG_PERP_DELTA, amt1Limit: MAX_AMT1_IN
+            })
+        );
+        perp.adjustTaker(AdjustTakerParams({posId: posId, marginDelta: 5e6, perpDelta: 0.1e6, amt1Limit: MAX_AMT1_IN}));
         vm.stopPrank();
 
-        IPerp.Position memory pos = position(perp, posId);
+        Position memory pos = position(perp, posId);
         assertEq(pos.delta.amount0(), 0.5e6);
 
         (uint128 longOi, uint128 shortOi) = perp.openInterest();
@@ -71,11 +84,17 @@ contract AdjustTakerTest is Base {
         deal(USDC, TAKER_HOLDER, TAKER_MARGIN);
         vm.startPrank(TAKER_HOLDER);
         SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
-        uint256 posId = perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, MEDIUM_LONG_PERP_DELTA, MAX_AMT1_IN);
-        perp.adjustTaker(posId, 0, -TAKER_LONG_PERP_DELTA, 0);
+        uint256 posId = perp.openTaker(
+            OpenTakerParams({
+                holder: TAKER_HOLDER, margin: TAKER_MARGIN, perpDelta: MEDIUM_LONG_PERP_DELTA, amt1Limit: MAX_AMT1_IN
+            })
+        );
+        perp.adjustTaker(
+            AdjustTakerParams({posId: posId, marginDelta: 0, perpDelta: -TAKER_LONG_PERP_DELTA, amt1Limit: 0})
+        );
         vm.stopPrank();
 
-        IPerp.Position memory pos = position(perp, posId);
+        Position memory pos = position(perp, posId);
         assertEq(pos.delta.amount0(), TAKER_LONG_PERP_DELTA);
 
         (uint128 longOi, uint128 shortOi) = perp.openInterest();
@@ -90,11 +109,15 @@ contract AdjustTakerTest is Base {
         deal(USDC, TAKER_HOLDER, 20e6);
         vm.startPrank(TAKER_HOLDER);
         SafeTransferLib.safeApprove(USDC, address(perp), 20e6);
-        uint256 posId = perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_SHORT_PERP_DELTA, 1);
-        perp.adjustTaker(posId, 5e6, -0.1e6, 1);
+        uint256 posId = perp.openTaker(
+            OpenTakerParams({
+                holder: TAKER_HOLDER, margin: TAKER_MARGIN, perpDelta: TAKER_SHORT_PERP_DELTA, amt1Limit: 1
+            })
+        );
+        perp.adjustTaker(AdjustTakerParams({posId: posId, marginDelta: 5e6, perpDelta: -0.1e6, amt1Limit: 1}));
         vm.stopPrank();
 
-        IPerp.Position memory pos = position(perp, posId);
+        Position memory pos = position(perp, posId);
         assertEq(pos.delta.amount0(), -0.5e6);
 
         (uint128 longOi, uint128 shortOi) = perp.openInterest();
@@ -109,11 +132,15 @@ contract AdjustTakerTest is Base {
         deal(USDC, TAKER_HOLDER, 20e6);
         vm.startPrank(TAKER_HOLDER);
         SafeTransferLib.safeApprove(USDC, address(perp), 20e6);
-        uint256 posId = perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA, MAX_AMT1_IN);
-        perp.adjustTaker(posId, 5e6, -0.8e6, 1);
+        uint256 posId = perp.openTaker(
+            OpenTakerParams({
+                holder: TAKER_HOLDER, margin: TAKER_MARGIN, perpDelta: TAKER_LONG_PERP_DELTA, amt1Limit: MAX_AMT1_IN
+            })
+        );
+        perp.adjustTaker(AdjustTakerParams({posId: posId, marginDelta: 5e6, perpDelta: -0.8e6, amt1Limit: 1}));
         vm.stopPrank();
 
-        IPerp.Position memory pos = position(perp, posId);
+        Position memory pos = position(perp, posId);
         assertEq(pos.delta.amount0(), -0.4e6);
 
         (uint128 longOi, uint128 shortOi) = perp.openInterest();
@@ -128,12 +155,16 @@ contract AdjustTakerTest is Base {
         deal(USDC, OPEN_TAKER_CALLER, TAKER_MARGIN);
         vm.startPrank(OPEN_TAKER_CALLER);
         SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
-        uint256 posId = perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA, MAX_AMT1_IN);
+        uint256 posId = perp.openTaker(
+            OpenTakerParams({
+                holder: TAKER_HOLDER, margin: TAKER_MARGIN, perpDelta: TAKER_LONG_PERP_DELTA, amt1Limit: MAX_AMT1_IN
+            })
+        );
         vm.stopPrank();
 
-        vm.expectRevert(IPerp.MarginTooLow.selector);
+        vm.expectRevert(MarginTooLow.selector);
         vm.prank(TAKER_HOLDER);
-        perp.adjustTaker(posId, -9e6, 1, MAX_AMT1_IN);
+        perp.adjustTaker(AdjustTakerParams({posId: posId, marginDelta: -9e6, perpDelta: 1, amt1Limit: MAX_AMT1_IN}));
     }
 
     function test_adjustTaker_success_full_close_burns_position_and_zeroes_open_interest() public {
@@ -143,13 +174,19 @@ contract AdjustTakerTest is Base {
         deal(USDC, OPEN_TAKER_CALLER, TAKER_MARGIN);
         vm.startPrank(OPEN_TAKER_CALLER);
         SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
-        uint256 posId = perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA, MAX_AMT1_IN);
+        uint256 posId = perp.openTaker(
+            OpenTakerParams({
+                holder: TAKER_HOLDER, margin: TAKER_MARGIN, perpDelta: TAKER_LONG_PERP_DELTA, amt1Limit: MAX_AMT1_IN
+            })
+        );
         vm.stopPrank();
 
         uint256 holderBalanceBefore = SafeTransferLib.balanceOf(USDC, TAKER_HOLDER);
 
         vm.prank(TAKER_HOLDER);
-        perp.adjustTaker(posId, 0, -TAKER_LONG_PERP_DELTA, 0);
+        perp.adjustTaker(
+            AdjustTakerParams({posId: posId, marginDelta: 0, perpDelta: -TAKER_LONG_PERP_DELTA, amt1Limit: 0})
+        );
 
         vm.expectRevert();
         perp.ownerOf(posId);
@@ -189,7 +226,9 @@ contract AdjustTakerTest is Base {
         uint256 ownerBalanceBefore = SafeTransferLib.balanceOf(USDC, survivorOwner);
 
         vm.prank(survivorOwner);
-        perp.adjustTaker(survivorPosId, 0, -TAKER_LONG_PERP_DELTA, 0);
+        perp.adjustTaker(
+            AdjustTakerParams({posId: survivorPosId, marginDelta: 0, perpDelta: -TAKER_LONG_PERP_DELTA, amt1Limit: 0})
+        );
 
         (uint128 badDebtAfter,) = perp.solvencyState();
         assertLt(badDebtAfter, debtBefore);

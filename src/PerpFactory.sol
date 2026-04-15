@@ -12,18 +12,12 @@ import {
 
 import {Perp} from "./Perp.sol";
 import "./libraries/SharedStructs.sol";
-import {IFees} from "./interfaces/modules/IFees.sol";
 import {LibClone} from "@solady/src/utils/LibClone.sol";
-import {IFunding} from "./interfaces/modules/IFunding.sol";
 import {IPerpFactory} from "./interfaces/IPerpFactory.sol";
-import {IPricing} from "./interfaces/modules/IPricing.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {IAccountingToken} from "./interfaces/IAccountingToken.sol";
-import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
-import {IPriceImpact} from "./interfaces/modules/IPriceImpact.sol";
-import {IMarginRatios} from "./interfaces/modules/IMarginRatios.sol";
 import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 
@@ -71,9 +65,11 @@ contract PerpFactory is IPerpFactory {
 
         POOL_MANAGER.initialize(poolKey, sqrtIndexX96);
 
-        perp = address(new Perp(
-            PROTOCOL_FEE_MANAGER, owner, name, symbol, tokenUri, modules, poolKey, emaWindow, indexX96.toUint128()
-        ));
+        perp = address(
+            new Perp(
+                PROTOCOL_FEE_MANAGER, owner, name, symbol, tokenUri, modules, poolKey, emaWindow, indexX96.toUint128()
+            )
+        );
 
         POOL_MANAGER.unlock(abi.encode(currency0, currency1, perp));
 

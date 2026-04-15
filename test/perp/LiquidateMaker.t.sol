@@ -2,7 +2,8 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../Base.sol";
-import {IPerp} from "../../src/interfaces/IPerp.sol";
+import "../../src/libraries/Errors.sol";
+import "../../src/libraries/SharedStructs.sol";
 import {IModuleRegistry} from "../../src/interfaces/IModuleRegistry.sol";
 import {Perp} from "../../src/Perp.sol";
 import {USDC} from "../../src/libraries/Constants.sol";
@@ -12,7 +13,7 @@ contract LiquidateMakerTest is Base {
     function test_liquidateMaker_reverts_PositionDoesNotExist_for_uninitialized_position() public {
         (, Perp perp,) = deployBeaconAndPerp();
 
-        vm.expectRevert(IPerp.NonMakerPosition.selector);
+        vm.expectRevert(PositionDoesNotExist.selector);
         vm.prank(OPEN_TAKER_CALLER);
         perp.liquidateMaker(1, OPEN_TAKER_CALLER);
     }
@@ -21,7 +22,7 @@ contract LiquidateMakerTest is Base {
         (, Perp perp,) = deployBeaconAndPerp();
         uint256 posId = openMaker(perp);
 
-        vm.expectRevert(IPerp.NotLiquidatable.selector);
+        vm.expectRevert(NotLiquidatable.selector);
         vm.prank(OPEN_TAKER_CALLER);
         perp.liquidateMaker(posId, OPEN_TAKER_CALLER);
     }

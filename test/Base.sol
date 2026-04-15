@@ -26,7 +26,8 @@ import {BeaconRegistry} from "@strobe/beacons/src/BeaconRegistry.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
 import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
-import {IPerp} from "../src/interfaces/IPerp.sol";
+import "../src/libraries/Errors.sol";
+import "../src/libraries/SharedStructs.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -113,7 +114,7 @@ abstract contract Base is Test {
         protocolFeeManager.setProtocolFee(PROTOCOL_FEE);
     }
 
-    function position(Perp perp, uint256 posId) public view returns (IPerp.Position memory) {
+    function position(Perp perp, uint256 posId) public view returns (Position memory) {
         (
             BalanceDelta delta,
             uint128 margin,
@@ -121,33 +122,28 @@ abstract contract Base is Test {
             uint24 backstopMarginRatio,
             int256 lastCumlFundingX96
         ) = perp.positions(posId);
-        return IPerp.Position(delta, margin, liqMarginRatio, backstopMarginRatio, lastCumlFundingX96);
+        return Position(delta, margin, liqMarginRatio, backstopMarginRatio, lastCumlFundingX96);
     }
 
-    function makerDetails(Perp perp, uint256 posId) public view returns (IPerp.MakerDetails memory) {
+    function makerDetails(Perp perp, uint256 posId) public view returns (Maker memory) {
         (
             int24 tickLower,
             int24 tickUpper,
             uint128 liquidity,
             uint256 lastLongUtilEarningsX96,
             uint256 lastShortUtilEarningsX96,
-            IPerp.Capacity memory cap,
-            IPerp.MakerFunding memory lastCumlFunding
+            Capacity memory cap,
+            MakerFunding memory lastCumlFunding
         ) = perp.makerDetails(posId);
-        return IPerp.MakerDetails(
-            tickLower,
-            tickUpper,
-            liquidity,
-            lastLongUtilEarningsX96,
-            lastShortUtilEarningsX96,
-            cap,
-            lastCumlFunding
-        );
+        return
+            Maker(
+                tickLower, tickUpper, liquidity, lastLongUtilEarningsX96, lastShortUtilEarningsX96, cap, lastCumlFunding
+            );
     }
 
-    function takerDetails(Perp perp, uint256 posId) public view returns (IPerp.TakerDetails memory) {
+    function takerDetails(Perp perp, uint256 posId) public view returns (Taker memory) {
         (uint256 lastLongUtilPaymentsX96, uint256 lastShortUtilPaymentsX96) = perp.takerDetails(posId);
-        return IPerp.TakerDetails(lastLongUtilPaymentsX96, lastShortUtilPaymentsX96);
+        return Taker(lastLongUtilPaymentsX96, lastShortUtilPaymentsX96);
     }
 
     function deployAndRegisterBeacon() public returns (IBeacon beacon) {
@@ -189,7 +185,7 @@ abstract contract Base is Test {
         IPriceImpact priceImpact_
     ) public returns (IBeacon beacon, Perp perp, PoolId poolId) {
         beacon = deployAndRegisterBeacon();
-        IPerp.Modules memory modules_ = IPerp.Modules({
+        Modules memory modules_ = Modules({
             beacon: beacon,
             fees: fees_,
             funding: funding_,
@@ -197,8 +193,7 @@ abstract contract Base is Test {
             priceImpact: priceImpact_,
             pricing: pricing_
         });
-        perp =
-            Perp(address(perpFactory.createPerp(beacon, modules_, EMA_WINDOW, FEE_RECIPIENT, NAME, SYMBOL, TOKEN_URI)));
+        perp = Perp(perpFactory.createPerp(FEE_RECIPIENT, NAME, SYMBOL, TOKEN_URI, modules_, EMA_WINDOW));
         poolId = perp.POOL_ID();
     }
 
@@ -218,7 +213,17 @@ abstract contract Base is Test {
         deal(USDC, caller, margin);
         vm.startPrank(caller);
         SafeTransferLib.safeApprove(USDC, address(perp), margin);
-        posId = perp.openMaker(holder, margin, liquidity, tickLower, tickUpper, MAX_AMT0_IN, MAX_AMT1_IN);
+        posId = perp.openMaker(
+            OpenMakerParams({
+                holder: holder,
+                margin: margin,
+                tickLower: tickLower,
+                tickUpper: tickUpper,
+                liquidity: liquidity,
+                maxAmt0In: MAX_AMT0_IN,
+                maxAmt1In: MAX_AMT1_IN
+            })
+        );
         vm.stopPrank();
     }
 
@@ -229,17 +234,16 @@ abstract contract Base is Test {
         deal(USDC, caller, margin);
         vm.startPrank(caller);
         SafeTransferLib.safeApprove(USDC, address(perp), margin);
-        posId = perp.openTaker(holder, margin, perpDelta, perpDelta > 0 ? MAX_AMT1_IN : 1);
+        posId = perp.openTaker(
+            OpenTakerParams({
+                holder: holder, margin: margin, perpDelta: perpDelta, amt1Limit: perpDelta > 0 ? MAX_AMT1_IN : 1
+            })
+        );
         vm.stopPrank();
     }
 
-    function rates(Perp perp) public view returns (IPerp.Rates memory) {
-        (
-            int88 fundingPerDay,
-            uint64 longUtilFeePerDay,
-            uint64 shortUtilFeePerDay,
-            uint40 lastTouch
-        ) = perp.rates();
-        return IPerp.Rates(fundingPerDay, longUtilFeePerDay, shortUtilFeePerDay, lastTouch);
+    function rates(Perp perp) public view returns (Rates memory) {
+        (int88 fundingPerDay, uint64 longUtilFeePerDay, uint64 shortUtilFeePerDay, uint40 lastTouch) = perp.rates();
+        return Rates(fundingPerDay, longUtilFeePerDay, shortUtilFeePerDay, lastTouch);
     }
 }

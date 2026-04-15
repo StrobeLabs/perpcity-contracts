@@ -2,7 +2,8 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../Base.sol";
-import {IPerp} from "../../src/interfaces/IPerp.sol";
+import "../../src/libraries/Errors.sol";
+import "../../src/libraries/SharedStructs.sol";
 import {IModuleRegistry} from "../../src/interfaces/IModuleRegistry.sol";
 import {Perp} from "../../src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
@@ -16,7 +17,7 @@ contract BackstopMakerTest is Base {
     function test_backstopMaker_reverts_PositionDoesNotExist_for_uninitialized_position() public {
         (, Perp perp,) = deployBeaconAndPerp();
 
-        vm.expectRevert(IPerp.NonMakerPosition.selector);
+        vm.expectRevert(NonMakerPosition.selector);
         vm.prank(OPEN_TAKER_CALLER);
         perp.backstopMaker(1, 1e6, BACKSTOP_RECEIVER);
     }
@@ -25,7 +26,7 @@ contract BackstopMakerTest is Base {
         (, Perp perp,) = deployBeaconAndPerp();
         uint256 posId = openMaker(perp);
 
-        vm.expectRevert(IPerp.NotLiquidatable.selector);
+        vm.expectRevert(NotLiquidatable.selector);
         vm.prank(OPEN_TAKER_CALLER);
         perp.backstopMaker(posId, 1e6, BACKSTOP_RECEIVER);
     }
@@ -41,8 +42,8 @@ contract BackstopMakerTest is Base {
 
         uint256 makerPosId = openMaker(perp, OPEN_MAKER_CALLER, MAKER_HOLDER, 138e6, LIQUIDITY, TICK_LOWER, TICK_UPPER);
 
-        IPerp.Position memory posBefore = position(perp, makerPosId);
-        IPerp.MakerDetails memory makerBefore = makerDetails(perp, makerPosId);
+        Position memory posBefore = position(perp, makerPosId);
+        Maker memory makerBefore = makerDetails(perp, makerPosId);
         (uint128 longOiBefore, uint128 shortOiBefore) = perp.openInterest();
         (uint128 longCapacityBefore, uint128 shortCapacityBefore) = perp.capacity();
         uint128 liquidityBefore = StateLibrary.getLiquidity(poolManager, perp.POOL_ID());
@@ -57,8 +58,8 @@ contract BackstopMakerTest is Base {
         vm.prank(OPEN_TAKER_CALLER);
         perp.backstopMaker(makerPosId, marginIn, BACKSTOP_RECEIVER);
 
-        IPerp.Position memory posAfter = position(perp, makerPosId);
-        IPerp.MakerDetails memory makerAfter = makerDetails(perp, makerPosId);
+        Position memory posAfter = position(perp, makerPosId);
+        Maker memory makerAfter = makerDetails(perp, makerPosId);
         (uint128 longOiAfter, uint128 shortOiAfter) = perp.openInterest();
         (uint128 longCapacityAfter, uint128 shortCapacityAfter) = perp.capacity();
 

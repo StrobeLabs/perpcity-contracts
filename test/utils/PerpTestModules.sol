@@ -86,7 +86,7 @@ contract FlatFees is IFees {
         return (_creatorFee, _insuranceFee, _lpFee);
     }
 
-    function utilFees(uint24, uint24) external view returns (uint64 longFee, uint64 shortFee) {
+    function utilFees(uint256, uint256) external view returns (uint64 longFee, uint64 shortFee) {
         return (_longUtilFee, _shortUtilFee);
     }
 

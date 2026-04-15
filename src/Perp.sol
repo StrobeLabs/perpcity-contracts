@@ -6,18 +6,12 @@ import "./libraries/Constants.sol";
 import "./libraries/SharedStructs.sol";
 import {PerpLogic} from "./libraries/PerpLogic.sol";
 import {ERC721} from "@solady/src/tokens/ERC721.sol";
-import {IFees} from "./interfaces/modules/IFees.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {LibString} from "@solady/src/utils/LibString.sol";
-import {IFunding} from "./interfaces/modules/IFunding.sol";
-import {IPricing} from "./interfaces/modules/IPricing.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
-import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
-import {IPriceImpact} from "./interfaces/modules/IPriceImpact.sol";
-import {IMarginRatios} from "./interfaces/modules/IMarginRatios.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
 import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
@@ -65,7 +59,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         modules = _modules;
         POOL_ID = _poolKey.toId();
         (CURRENCY_0, CURRENCY_1) = (_poolKey.currency0, _poolKey.currency1);
-        
+
         EMA_WINDOW = emaWindow;
         s.emas = PricePair({ammPrice: index, index: index});
         s.rates.lastTouch = block.timestamp.toUint40();
@@ -86,6 +80,79 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
 
     function poolKey() public view returns (PoolKey memory) {
         return PoolKey(CURRENCY_0, CURRENCY_1, 0, TICK_SPACING, NULL_HOOKS);
+    }
+
+    function positions(uint256 posId)
+        external
+        view
+        returns (
+            Delta delta,
+            uint128 margin,
+            uint24 liqMarginRatio,
+            uint24 backstopMarginRatio,
+            int256 lastCumlFundingX96
+        )
+    {
+        Position storage pos = s.positions[posId];
+        return (pos.delta, pos.margin, pos.liqMarginRatio, pos.backstopMarginRatio, pos.lastCumlFundingX96);
+    }
+
+    function makerDetails(uint256 posId)
+        external
+        view
+        returns (
+            int24 tickLower,
+            int24 tickUpper,
+            uint128 liquidity,
+            uint256 lastLongUtilEarningsX96,
+            uint256 lastShortUtilEarningsX96,
+            Capacity memory capacity_,
+            MakerFunding memory lastCumlFunding
+        )
+    {
+        Maker storage maker = s.makers[posId];
+        return (
+            maker.tickLower,
+            maker.tickUpper,
+            maker.liquidity,
+            maker.lastLongUtilEarningsX96,
+            maker.lastShortUtilEarningsX96,
+            maker.capacity,
+            maker.lastCumlFunding
+        );
+    }
+
+    function takerDetails(uint256 posId)
+        external
+        view
+        returns (uint256 lastLongUtilPaymentsX96, uint256 lastShortUtilPaymentsX96)
+    {
+        Taker storage taker = s.takers[posId];
+        return (taker.lastLongUtilPaymentsX96, taker.lastShortUtilPaymentsX96);
+    }
+
+    function feeFund() external view returns (uint80 insurance, uint80 creatorFees, uint80 protocolFees) {
+        return (s.feeFund.insurance, s.feeFund.creatorFees, s.feeFund.protocolFees);
+    }
+
+    function solvencyState() external view returns (uint128 badDebt, uint128 totalMargin) {
+        return (s.solvencyState.badDebt, s.solvencyState.totalMargin);
+    }
+
+    function openInterest() external view returns (uint128 long, uint128 short) {
+        return (s.oi.long, s.oi.short);
+    }
+
+    function capacity() external view returns (uint128 long, uint128 short) {
+        return (s.cap.long, s.cap.short);
+    }
+
+    function rates()
+        external
+        view
+        returns (int88 fundingPerDay, uint64 longUtilFeePerDay, uint64 shortUtilFeePerDay, uint40 lastTouch)
+    {
+        return (s.rates.fundingPerDay, s.rates.longUtilFeePerDay, s.rates.shortUtilFeePerDay, s.rates.lastTouch);
     }
 
     function collectCreatorFees(address recipient) external onlyOwner {
@@ -113,23 +180,20 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         PerpLogic.touch(s, env());
     }
 
-    function openMaker(
-        OpenMakerParams calldata params
-    ) external returns (uint256 posId) {
+    function openMaker(OpenMakerParams calldata params) external returns (uint256 posId) {
         posId = nextPosId++;
         _mint(params.holder, posId);
         PerpLogic.openMaker(s, env(), posId, params);
     }
 
-    function adjustMaker(AdjustMakerParams calldata params)
-        external
-    {
+    function adjustMaker(AdjustMakerParams calldata params) external {
         if (!_isApprovedOrOwner(msg.sender, params.posId)) revert UnauthorizedCaller();
         bool burn = PerpLogic.adjustMaker(s, env(), params);
         if (burn) _burn(params.posId);
     }
 
     function liquidateMaker(uint256 posId, address liquidationFeeRecipient) external {
+        if (!_exists(posId)) revert PositionDoesNotExist();
         bool burn = PerpLogic.liquidateMaker(s, env(), posId, ownerOf(posId), liquidationFeeRecipient);
         if (burn) _burn(posId);
     }
@@ -139,10 +203,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         _transfer(ownerOf(posId), positionRecipient, posId);
     }
 
-    function openTaker(OpenTakerParams calldata params)
-        external
-        returns (uint256 posId)
-    {
+    function openTaker(OpenTakerParams calldata params) external returns (uint256 posId) {
         posId = nextPosId++;
         _mint(params.holder, posId);
         PerpLogic.openTaker(s, env(), posId, params);

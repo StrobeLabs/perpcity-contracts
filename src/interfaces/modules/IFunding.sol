@@ -8,8 +8,5 @@ import "../../libraries/SharedStructs.sol";
 interface IFunding {
     /// @notice Returns the funding paid per day per unit of position size in USD.
     /// @return funding The funding paid.
-    function funding(PricePair memory spots, PricePair memory emas)
-        external
-        view
-        returns (int88);
+    function funding(PricePair memory spots, PricePair memory emas) external view returns (int88);
 }

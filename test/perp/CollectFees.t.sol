@@ -5,6 +5,7 @@ import {Base} from "../Base.sol";
 import {Perp} from "../../src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {USDC} from "../../src/libraries/Constants.sol";
+import "../../src/libraries/SharedStructs.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 
 contract CollectFeesTest is Base {
@@ -15,7 +16,11 @@ contract CollectFeesTest is Base {
         deal(USDC, OPEN_TAKER_CALLER, TAKER_MARGIN);
         vm.startPrank(OPEN_TAKER_CALLER);
         SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
-        perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA, MAX_AMT1_IN);
+        perp.openTaker(
+            OpenTakerParams({
+                holder: TAKER_HOLDER, margin: TAKER_MARGIN, perpDelta: TAKER_LONG_PERP_DELTA, amt1Limit: MAX_AMT1_IN
+            })
+        );
         vm.stopPrank();
 
         (, uint80 creatorFees,) = perp.feeFund();

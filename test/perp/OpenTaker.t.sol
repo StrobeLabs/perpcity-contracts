@@ -6,7 +6,8 @@ import {Perp} from "../../src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {USDC, MIN_OPENING_MARGIN, E6} from "../../src/libraries/Constants.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
-import {IPerp} from "../../src/interfaces/IPerp.sol";
+import "../../src/libraries/Errors.sol";
+import "../../src/libraries/SharedStructs.sol";
 import {IFees} from "../../src/interfaces/modules/IFees.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -27,10 +28,14 @@ contract OpenTakerTest is Base {
         deal(USDC, OPEN_TAKER_CALLER, TAKER_MARGIN);
         vm.startPrank(OPEN_TAKER_CALLER);
         SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
-        uint256 posId = perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA, MAX_AMT1_IN);
+        uint256 posId = perp.openTaker(
+            OpenTakerParams({
+                holder: TAKER_HOLDER, margin: TAKER_MARGIN, perpDelta: TAKER_LONG_PERP_DELTA, amt1Limit: MAX_AMT1_IN
+            })
+        );
         vm.stopPrank();
 
-        IPerp.Position memory pos = position(perp, posId);
+        Position memory pos = position(perp, posId);
         assertEq(perp.ownerOf(posId), TAKER_HOLDER);
         assertEq(pos.margin, 9769478);
         assertEq(pos.delta.amount0(), TAKER_LONG_PERP_DELTA);
@@ -38,7 +43,7 @@ contract OpenTakerTest is Base {
         assertEq(pos.lastCumlFundingX96, 0);
         assertEq(pos.liqMarginRatio, 0.05e6);
 
-        IPerp.TakerDetails memory details = takerDetails(perp, posId);
+        Taker memory details = takerDetails(perp, posId);
         assertEq(details.lastLongUtilPaymentsX96, 0);
         assertEq(details.lastShortUtilPaymentsX96, 0);
 
@@ -80,10 +85,14 @@ contract OpenTakerTest is Base {
         deal(USDC, OPEN_TAKER_CALLER, TAKER_MARGIN);
         vm.startPrank(OPEN_TAKER_CALLER);
         SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
-        uint256 posId = perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_SHORT_PERP_DELTA, 1);
+        uint256 posId = perp.openTaker(
+            OpenTakerParams({
+                holder: TAKER_HOLDER, margin: TAKER_MARGIN, perpDelta: TAKER_SHORT_PERP_DELTA, amt1Limit: 1
+            })
+        );
         vm.stopPrank();
 
-        IPerp.Position memory pos = position(perp, posId);
+        Position memory pos = position(perp, posId);
         assertEq(pos.delta.amount0(), TAKER_SHORT_PERP_DELTA);
         assertGt(pos.delta.amount1(), 0);
 
@@ -102,25 +111,38 @@ contract OpenTakerTest is Base {
 
         vm.expectRevert();
         vm.prank(OPEN_TAKER_CALLER);
-        perp.openTaker(address(0), TAKER_MARGIN, TAKER_LONG_PERP_DELTA, MAX_AMT1_IN);
+        perp.openTaker(
+            OpenTakerParams({
+                holder: address(0), margin: TAKER_MARGIN, perpDelta: TAKER_LONG_PERP_DELTA, amt1Limit: MAX_AMT1_IN
+            })
+        );
     }
 
     function test_openTaker_reverts_MarginTooLow() public {
         (, Perp perp,) = deployBeaconAndPerp();
         openMaker(perp);
 
-        vm.expectRevert(IPerp.MarginTooLow.selector);
+        vm.expectRevert(MarginTooLow.selector);
         vm.prank(OPEN_TAKER_CALLER);
-        perp.openTaker(TAKER_HOLDER, uint128(MIN_OPENING_MARGIN - 1), TAKER_LONG_PERP_DELTA, MAX_AMT1_IN);
+        perp.openTaker(
+            OpenTakerParams({
+                holder: TAKER_HOLDER,
+                margin: uint128(MIN_OPENING_MARGIN - 1),
+                perpDelta: TAKER_LONG_PERP_DELTA,
+                amt1Limit: MAX_AMT1_IN
+            })
+        );
     }
 
     function test_openTaker_reverts_ZeroDelta() public {
         (, Perp perp,) = deployBeaconAndPerp();
         openMaker(perp);
 
-        vm.expectRevert(IPerp.ZeroDelta.selector);
+        vm.expectRevert(ZeroDelta.selector);
         vm.prank(OPEN_TAKER_CALLER);
-        perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, 0, MAX_AMT1_IN);
+        perp.openTaker(
+            OpenTakerParams({holder: TAKER_HOLDER, margin: TAKER_MARGIN, perpDelta: 0, amt1Limit: MAX_AMT1_IN})
+        );
     }
 
     function test_openTaker_reverts_MaxAmtExceeded() public {
@@ -131,9 +153,13 @@ contract OpenTakerTest is Base {
         vm.prank(OPEN_TAKER_CALLER);
         SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
 
-        vm.expectRevert(IPerp.MaxAmtExceeded.selector);
+        vm.expectRevert(MaxAmtExceeded.selector);
         vm.prank(OPEN_TAKER_CALLER);
-        perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA, 0);
+        perp.openTaker(
+            OpenTakerParams({
+                holder: TAKER_HOLDER, margin: TAKER_MARGIN, perpDelta: TAKER_LONG_PERP_DELTA, amt1Limit: 0
+            })
+        );
     }
 
     function test_openTaker_reverts_MinAmtUnmet() public {
@@ -144,9 +170,16 @@ contract OpenTakerTest is Base {
         vm.prank(OPEN_TAKER_CALLER);
         SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
 
-        vm.expectRevert(IPerp.MinAmtUnmet.selector);
+        vm.expectRevert(MinAmtUnmet.selector);
         vm.prank(OPEN_TAKER_CALLER);
-        perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_SHORT_PERP_DELTA, type(uint256).max);
+        perp.openTaker(
+            OpenTakerParams({
+                holder: TAKER_HOLDER,
+                margin: TAKER_MARGIN,
+                perpDelta: TAKER_SHORT_PERP_DELTA,
+                amt1Limit: type(uint256).max
+            })
+        );
     }
 
     function test_openTaker_reverts_LongUtilizationExceeded() public {
@@ -160,7 +193,14 @@ contract OpenTakerTest is Base {
 
         vm.expectRevert();
         vm.prank(OPEN_TAKER_CALLER);
-        perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, int256(uint256(longCapacity) + 1), MAX_AMT1_IN);
+        perp.openTaker(
+            OpenTakerParams({
+                holder: TAKER_HOLDER,
+                margin: TAKER_MARGIN,
+                perpDelta: int256(uint256(longCapacity) + 1),
+                amt1Limit: MAX_AMT1_IN
+            })
+        );
     }
 
     function test_openTaker_reverts_ShortUtilizationExceeded() public {
@@ -174,7 +214,11 @@ contract OpenTakerTest is Base {
 
         vm.expectRevert();
         vm.prank(OPEN_TAKER_CALLER);
-        perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, -int256(uint256(shortCapacity) + 1), 1);
+        perp.openTaker(
+            OpenTakerParams({
+                holder: TAKER_HOLDER, margin: TAKER_MARGIN, perpDelta: -int256(uint256(shortCapacity) + 1), amt1Limit: 1
+            })
+        );
     }
 
     function test_openTaker_reverts_MarginRatioTooLow() public {
@@ -190,9 +234,13 @@ contract OpenTakerTest is Base {
         vm.prank(OPEN_TAKER_CALLER);
         SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
 
-        vm.expectRevert(IPerp.MarginRatioTooLow.selector);
+        vm.expectRevert(MarginRatioTooLow.selector);
         vm.prank(OPEN_TAKER_CALLER);
-        perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA, MAX_AMT1_IN);
+        perp.openTaker(
+            OpenTakerParams({
+                holder: TAKER_HOLDER, margin: TAKER_MARGIN, perpDelta: TAKER_LONG_PERP_DELTA, amt1Limit: MAX_AMT1_IN
+            })
+        );
     }
 
     function test_openTaker_reverts_PriceImpactTooHigh() public {
@@ -208,8 +256,12 @@ contract OpenTakerTest is Base {
         vm.prank(OPEN_TAKER_CALLER);
         SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
 
-        vm.expectRevert(IPerp.PriceImpactTooHigh.selector);
+        vm.expectRevert(PriceImpactTooHigh.selector);
         vm.prank(OPEN_TAKER_CALLER);
-        perp.openTaker(TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA, MAX_AMT1_IN);
+        perp.openTaker(
+            OpenTakerParams({
+                holder: TAKER_HOLDER, margin: TAKER_MARGIN, perpDelta: TAKER_LONG_PERP_DELTA, amt1Limit: MAX_AMT1_IN
+            })
+        );
     }
 }

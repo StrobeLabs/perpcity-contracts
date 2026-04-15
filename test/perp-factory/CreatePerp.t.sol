@@ -3,7 +3,8 @@ pragma solidity 0.8.30;
 
 import {Base} from "../Base.sol";
 import {Vm} from "forge-std/Vm.sol";
-import {IPerp} from "../../src/interfaces/IPerp.sol";
+import "../../src/libraries/Errors.sol";
+import "../../src/libraries/SharedStructs.sol";
 import {IPerpFactory} from "../../src/interfaces/IPerpFactory.sol";
 import {IModuleRegistry} from "../../src/interfaces/IModuleRegistry.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
@@ -33,7 +34,7 @@ contract CreatePerpTest is Base {
 
     function test_createPerp() public {
         IBeacon beacon = deployAndRegisterBeacon();
-        IPerp.Modules memory modules_ = IPerp.Modules({
+        Modules memory modules_ = Modules({
             beacon: beacon,
             fees: fees,
             funding: funding,
@@ -48,12 +49,11 @@ contract CreatePerpTest is Base {
         assertFalse(moduleRegistry.modules(IModuleRegistry.Module.PriceImpact, address(priceImpact)));
 
         vm.recordLogs();
-        Perp perp =
-            Perp(address(perpFactory.createPerp(beacon, modules_, EMA_WINDOW, FEE_RECIPIENT, NAME, SYMBOL, TOKEN_URI)));
+        Perp perp = Perp(address(perpFactory.createPerp(FEE_RECIPIENT, NAME, SYMBOL, TOKEN_URI, modules_, EMA_WINDOW)));
         Vm.Log[] memory logs = vm.getRecordedLogs();
 
         // perp state
-        assert(perpFactory.perps(perp));
+        assert(perpFactory.perps(address(perp)));
         (
             IBeacon storedBeacon,
             IFees storedFees,
@@ -70,9 +70,6 @@ contract CreatePerpTest is Base {
         assertEq(address(storedPriceImpact), address(priceImpact));
         assertEq(perp.EMA_WINDOW(), EMA_WINDOW);
         assertEq(perp.owner(), FEE_RECIPIENT);
-        assertEq(perp.NAME(), NAME);
-        assertEq(perp.SYMBOL(), SYMBOL);
-        assertEq(perp.TOKEN_URI(), TOKEN_URI);
         assertEq(perp.name(), MARKET_NAME);
         assertEq(perp.symbol(), MARKET_SYMBOL);
         assertEq(perp.tokenURI(1), MARKET_TOKEN_URI);
@@ -108,7 +105,7 @@ contract CreatePerpTest is Base {
 
     function test_createPerp_allows_unregistered_beacon() public {
         IBeacon beacon = deployUnregisteredBeacon();
-        IPerp.Modules memory modules_ = IPerp.Modules({
+        Modules memory modules_ = Modules({
             beacon: beacon,
             fees: fees,
             funding: funding,
@@ -117,8 +114,7 @@ contract CreatePerpTest is Base {
             pricing: pricing
         });
 
-        Perp perp =
-            Perp(address(perpFactory.createPerp(beacon, modules_, EMA_WINDOW, FEE_RECIPIENT, NAME, SYMBOL, TOKEN_URI)));
+        Perp perp = Perp(address(perpFactory.createPerp(FEE_RECIPIENT, NAME, SYMBOL, TOKEN_URI, modules_, EMA_WINDOW)));
 
         (IBeacon storedBeacon,,,,,) = perp.modules();
         assertEq(address(storedBeacon), address(beacon));
@@ -138,7 +134,7 @@ contract CreatePerpTest is Base {
         assertFalse(moduleRegistry.modules(IModuleRegistry.Module.Fees, address(unregisteredFees)));
         assertFalse(moduleRegistry.modules(IModuleRegistry.Module.MarginRatios, address(unregisteredMarginRatios)));
         assertFalse(moduleRegistry.modules(IModuleRegistry.Module.PriceImpact, address(unregisteredPriceImpact)));
-        IPerp.Modules memory modules_ = IPerp.Modules({
+        Modules memory modules_ = Modules({
             beacon: beacon,
             fees: unregisteredFees,
             funding: unregisteredFunding,
@@ -147,8 +143,7 @@ contract CreatePerpTest is Base {
             pricing: unregisteredPricing
         });
 
-        Perp perp =
-            Perp(address(perpFactory.createPerp(beacon, modules_, EMA_WINDOW, FEE_RECIPIENT, NAME, SYMBOL, TOKEN_URI)));
+        Perp perp = Perp(address(perpFactory.createPerp(FEE_RECIPIENT, NAME, SYMBOL, TOKEN_URI, modules_, EMA_WINDOW)));
 
         (
             ,
@@ -169,7 +164,7 @@ contract CreatePerpTest is Base {
         uint256 sqrtIndexX96 = MIN_SQRT_PRICE_X96 - 1;
         uint256 indexX96 = sqrtIndexX96.fullMulDiv(sqrtIndexX96, Q96);
         IBeacon beacon = deployAndRegisterBeacon(indexX96);
-        IPerp.Modules memory modules_ = IPerp.Modules({
+        Modules memory modules_ = Modules({
             beacon: beacon,
             fees: fees,
             funding: funding,
@@ -179,14 +174,14 @@ contract CreatePerpTest is Base {
         });
 
         vm.expectRevert(IPerpFactory.StartingPriceTooLow.selector);
-        perpFactory.createPerp(beacon, modules_, EMA_WINDOW, FEE_RECIPIENT, NAME, SYMBOL, TOKEN_URI);
+        perpFactory.createPerp(FEE_RECIPIENT, NAME, SYMBOL, TOKEN_URI, modules_, EMA_WINDOW);
     }
 
     function test_createPerp_reverts_StartingPriceTooHigh() public {
         uint256 sqrtIndexX96 = MAX_SQRT_PRICE_X96 + 1;
         uint256 indexX96 = sqrtIndexX96.fullMulDivUp(sqrtIndexX96, Q96);
         IBeacon beacon = deployAndRegisterBeacon(indexX96);
-        IPerp.Modules memory modules_ = IPerp.Modules({
+        Modules memory modules_ = Modules({
             beacon: beacon,
             fees: fees,
             funding: funding,
@@ -196,12 +191,12 @@ contract CreatePerpTest is Base {
         });
 
         vm.expectRevert(IPerpFactory.StartingPriceTooHigh.selector);
-        perpFactory.createPerp(beacon, modules_, EMA_WINDOW, FEE_RECIPIENT, NAME, SYMBOL, TOKEN_URI);
+        perpFactory.createPerp(FEE_RECIPIENT, NAME, SYMBOL, TOKEN_URI, modules_, EMA_WINDOW);
     }
 
     function test_createPerp_reverts_EmaWindowTooLow() public {
         IBeacon beacon = deployAndRegisterBeacon();
-        IPerp.Modules memory modules_ = IPerp.Modules({
+        Modules memory modules_ = Modules({
             beacon: beacon,
             fees: fees,
             funding: funding,
@@ -211,6 +206,6 @@ contract CreatePerpTest is Base {
         });
 
         vm.expectRevert(IPerpFactory.EmaWindowTooLow.selector);
-        perpFactory.createPerp(beacon, modules_, 0, FEE_RECIPIENT, NAME, SYMBOL, TOKEN_URI);
+        perpFactory.createPerp(FEE_RECIPIENT, NAME, SYMBOL, TOKEN_URI, modules_, 0);
     }
 }
