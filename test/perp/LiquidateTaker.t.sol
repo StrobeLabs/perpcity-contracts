@@ -2,8 +2,9 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../Base.sol";
-import {IPerp} from "../../src/interfaces/IPerp.sol";
-import {IPerpFactory} from "../../src/interfaces/IPerpFactory.sol";
+import "../../src/libraries/Errors.sol";
+import "../../src/libraries/SharedStructs.sol";
+import {IModuleRegistry} from "../../src/interfaces/IModuleRegistry.sol";
 import {Perp} from "../../src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {USDC} from "../../src/libraries/Constants.sol";
@@ -13,9 +14,9 @@ contract LiquidateTakerTest is Base {
     function test_liquidateTaker_reverts_PositionDoesNotExist_for_uninitialized_position() public {
         (, Perp perp,) = deployBeaconAndPerp();
 
-        vm.expectRevert(IPerp.PositionDoesNotExist.selector);
+        vm.expectRevert(PositionDoesNotExist.selector);
         vm.prank(OPEN_MAKER_CALLER);
-        perp.liquidateTaker(1);
+        perp.liquidateTaker(1, OPEN_MAKER_CALLER);
     }
 
     function test_liquidateTaker_reverts_NotLiquidatable_when_healthy() public {
@@ -23,9 +24,9 @@ contract LiquidateTakerTest is Base {
         openMaker(perp);
         uint256 posId = openTaker(perp, TAKER_HOLDER, TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA);
 
-        vm.expectRevert(IPerp.NotLiquidatable.selector);
+        vm.expectRevert(NotLiquidatable.selector);
         vm.prank(OPEN_MAKER_CALLER);
-        perp.liquidateTaker(posId);
+        perp.liquidateTaker(posId, OPEN_MAKER_CALLER);
     }
 
     function test_liquidateTaker_success_closes_liquidatable_position_and_pays_liquidator() public {
@@ -33,8 +34,8 @@ contract LiquidateTakerTest is Base {
         WidePriceImpact priceImpact_ = new WidePriceImpact();
 
         vm.startPrank(owner);
-        perpFactory.registerModule(IPerpFactory.Module.MarginRatios, address(marginRatios_));
-        perpFactory.registerModule(IPerpFactory.Module.PriceImpact, address(priceImpact_));
+        moduleRegistry.registerModule(IModuleRegistry.Module.MarginRatios, address(marginRatios_));
+        moduleRegistry.registerModule(IModuleRegistry.Module.PriceImpact, address(priceImpact_));
         vm.stopPrank();
 
         (, Perp perp,) = deployBeaconAndPerp(pricing, funding, fees, marginRatios_, priceImpact_);
@@ -44,13 +45,10 @@ contract LiquidateTakerTest is Base {
         openTaker(perp, makeAddr("pressureShort"), makeAddr("pressureShortHolder"), 300e6, LARGE_SHORT_PERP_DELTA);
         openTaker(perp, makeAddr("pressureShort2"), makeAddr("pressureShortHolder2"), 200e6, MEDIUM_SHORT_PERP_DELTA);
 
-        (,, uint256 marginRatio,,) = perp.unrealizedTakerValues(posId);
-        assertLt(marginRatio, 0.12e6);
-
         uint256 liquidatorBalanceBefore = SafeTransferLib.balanceOf(USDC, OPEN_MAKER_CALLER);
 
         vm.prank(OPEN_MAKER_CALLER);
-        perp.liquidateTaker(posId);
+        perp.liquidateTaker(posId, OPEN_MAKER_CALLER);
 
         vm.expectRevert();
         perp.ownerOf(posId);
@@ -67,9 +65,9 @@ contract LiquidateTakerTest is Base {
         FlatFees fees_ = new FlatFees(0.0001e6, 0.001e6, 0.01e6, 0.01e18, 0.01e18, 2e6);
 
         vm.startPrank(owner);
-        perpFactory.registerModule(IPerpFactory.Module.Fees, address(fees_));
-        perpFactory.registerModule(IPerpFactory.Module.MarginRatios, address(marginRatios_));
-        perpFactory.registerModule(IPerpFactory.Module.PriceImpact, address(priceImpact_));
+        moduleRegistry.registerModule(IModuleRegistry.Module.Fees, address(fees_));
+        moduleRegistry.registerModule(IModuleRegistry.Module.MarginRatios, address(marginRatios_));
+        moduleRegistry.registerModule(IModuleRegistry.Module.PriceImpact, address(priceImpact_));
         vm.stopPrank();
 
         (, Perp perp,) = deployBeaconAndPerp(pricing, funding, fees_, marginRatios_, priceImpact_);
@@ -80,22 +78,19 @@ contract LiquidateTakerTest is Base {
         openTaker(perp, makeAddr("pressureShort"), makeAddr("pressureShortHolder"), 300e6, LARGE_SHORT_PERP_DELTA);
         openTaker(perp, makeAddr("pressureShort2"), makeAddr("pressureShortHolder2"), 200e6, MEDIUM_SHORT_PERP_DELTA);
 
-        (,, uint256 victimMarginRatioBefore,,) = perp.unrealizedTakerValues(victimPosId);
-        assertLt(victimMarginRatioBefore, 0.12e6);
-
         uint256 insuranceBefore;
-        (insuranceBefore,) = perp.feeFund();
-        (uint128 outstandingBefore,) = perp.lossState();
+        (insuranceBefore,,) = perp.feeFund();
+        (uint128 outstandingBefore,) = perp.solvencyState();
 
         vm.prank(OPEN_MAKER_CALLER);
-        perp.liquidateTaker(victimPosId);
+        perp.liquidateTaker(victimPosId, OPEN_MAKER_CALLER);
 
         vm.expectRevert();
         perp.ownerOf(victimPosId);
 
         uint256 insuranceAfter;
-        (insuranceAfter,) = perp.feeFund();
-        (uint128 outstandingAfter,) = perp.lossState();
+        (insuranceAfter,,) = perp.feeFund();
+        (uint128 outstandingAfter,) = perp.solvencyState();
 
         assertGt(outstandingAfter, outstandingBefore);
         assertLt(insuranceAfter, insuranceBefore);

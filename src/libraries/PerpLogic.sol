@@ -1,0 +1,784 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import "./Errors.sol";
+import "./Events.sol";
+import "./Constants.sol";
+import "./SharedStructs.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {BitMath} from "@uniswap/v4-core/src/libraries/BitMath.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {TickBitmap} from "@uniswap/v4-core/src/libraries/TickBitmap.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {SignedFixedPointMathLib} from "./SignedFixedPointMathLib.sol";
+import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
+import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+
+library PerpLogic {
+    using FixedPointMathLib for *;
+    using SignedFixedPointMathLib for *;
+    using SafeCastLib for *;
+
+    function openMaker(PerpStorage storage s, Env memory env, uint256 posId, OpenMakerParams calldata p) external {
+        if (p.margin < MIN_OPENING_MARGIN) revert MarginTooLow();
+        if (p.tickLower < MIN_TICK || p.tickUpper > MAX_TICK) revert TicksOutOfBounds();
+        if (p.liquidity == 0) revert ZeroLiquidity();
+
+        Snapshot memory snap = accrue(s, env);
+
+        if (!isTickInitialized(env.poolId, p.tickLower)) initTick(s, p.tickLower, snap.tick);
+        if (!isTickInitialized(env.poolId, p.tickUpper)) initTick(s, p.tickUpper, snap.tick);
+
+        (Delta delta,) = modifyLiq(posId, p.tickLower, p.tickUpper, p.liquidity.toInt128());
+        checkMakerAmountLimits(p.liquidity.toInt128(), delta, p.maxAmt0In, p.maxAmt1In);
+
+        uint160 sqrtPl = TickMath.getSqrtPriceAtTick(p.tickLower);
+        uint160 sqrtPu = TickMath.getSqrtPriceAtTick(p.tickUpper);
+
+        Capacity memory cap = calcCapacity(snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity);
+        updateCapacity(s, cap, true);
+
+        (uint24 initMr, uint24 liqMr, uint24 backstopMr) = env.modules.marginRatios.makerMarginRatios();
+        s.positions[posId] = Position(delta, p.margin, liqMr, backstopMr, s.cumls.fundingX96);
+
+        s.makers[posId] = Maker({
+            tickLower: p.tickLower,
+            tickUpper: p.tickUpper,
+            liquidity: p.liquidity,
+            lastLongUtilEarningsX96: s.cumls.longUtilEarningsX96,
+            lastShortUtilEarningsX96: s.cumls.shortUtilEarningsX96,
+            capacity: cap,
+            lastCumlFunding: makerCumlFunding(s, p.tickLower, p.tickUpper, snap.tick)
+        });
+
+        (uint256 val, int256 pnl) = valPnl(delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity, snap.markPrice);
+        if (!isHealthy(p.margin.toInt256() + pnl, val, initMr)) revert MarginRatioTooLow();
+
+        refreshRatesAndEmas(s, env, snap.spots);
+        transferMargin(s.solvencyState, p.margin.toInt128(), address(this));
+        emit MakerOpened();
+    }
+
+    function adjustMaker(PerpStorage storage s, Env memory env, AdjustMakerParams calldata p)
+        external
+        returns (bool burn)
+    {
+        Position memory pos = s.positions[p.posId];
+        Maker memory maker = s.makers[p.posId];
+        if (maker.liquidity == 0) revert NonMakerPosition();
+
+        Snapshot memory snap = accrue(s, env);
+
+        (Delta delta, uint256 lpFees) = modifyLiq(p.posId, maker.tickLower, maker.tickUpper, p.liquidityDelta);
+        checkMakerAmountLimits(p.liquidityDelta, delta, p.amt0Limit, p.amt1Limit);
+
+        uint160 sqrtPl = TickMath.getSqrtPriceAtTick(maker.tickLower);
+        uint160 sqrtPu = TickMath.getSqrtPriceAtTick(maker.tickUpper);
+
+        MakerFunding memory makerFunding = makerCumlFunding(s, maker.tickLower, maker.tickUpper, snap.tick);
+        int256 feesAccrued = makerFeesAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
+
+        pos.margin = (pos.margin.toInt256() + p.marginDelta + lpFees.toInt256() - feesAccrued).toUint256().toUint128();
+        pos.delta = pos.delta + delta;
+        pos.lastCumlFundingX96 = s.cumls.fundingX96;
+
+        maker.liquidity = (maker.liquidity.toInt128() + p.liquidityDelta).toUint256().toUint128();
+        maker.lastLongUtilEarningsX96 = s.cumls.longUtilEarningsX96;
+        maker.lastShortUtilEarningsX96 = s.cumls.shortUtilEarningsX96;
+        maker.lastCumlFunding = makerFunding;
+
+        Capacity memory cap = calcCapacity(snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidityDelta.abs().toUint128());
+        updateCapacity(s, cap, p.liquidityDelta > 0);
+
+        if (p.marginDelta < 0 && pos.margin.toInt256() < INT_MIN_OPENING_MARGIN) revert MarginTooLow();
+        transferMargin(s.solvencyState, p.marginDelta, msg.sender);
+
+        if (maker.liquidity != 0) {
+            (uint256 val, int256 pnl) =
+                valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
+            if (!isHealthy(pos.margin.toInt256() + pnl, val, pos.liqMarginRatio)) revert MarginRatioTooLow();
+
+            s.positions[p.posId] = pos;
+            s.makers[p.posId] = maker;
+            emit MakerAdjusted();
+        } else {
+            if (!isTickInitialized(env.poolId, maker.tickLower)) delete s.ticks[maker.tickLower];
+            if (!isTickInitialized(env.poolId, maker.tickUpper)) delete s.ticks[maker.tickUpper];
+
+            if (pos.delta.amount0() != 0) {
+                (uint256 val, int256 pnl) = valPnl(pos.delta, snap.markPrice);
+                (, pos.liqMarginRatio, pos.backstopMarginRatio) = env.modules.marginRatios.takerMarginRatios();
+                if (!isHealthy(pos.margin.toInt256() + pnl, val, pos.liqMarginRatio)) revert MarginRatioTooLow();
+
+                s.positions[p.posId] = pos;
+                s.takers[p.posId] = Taker(s.cumls.longUtilPaymentsX96, s.cumls.shortUtilPaymentsX96);
+                updateOpenInterest(s, 0, pos.delta.amount0());
+                emit MakerConvertedToTaker();
+            } else {
+                transferMargin(s.solvencyState, -(pos.margin.toInt128() + pos.delta.amount1()), msg.sender);
+                burn = true;
+                delete s.positions[p.posId];
+                emit MakerClosed();
+            }
+
+            delete s.makers[p.posId];
+        }
+
+        refreshRatesAndEmas(s, env, snap.spots);
+    }
+
+    function liquidateMaker(
+        PerpStorage storage s,
+        Env memory env,
+        uint256 posId,
+        address owner,
+        address liquidationFeeRecipient
+    ) external returns (bool burn) {
+        Position memory pos = s.positions[posId];
+        Maker memory maker = s.makers[posId];
+        if (maker.liquidity == 0) revert NonMakerPosition();
+
+        Snapshot memory snap = accrue(s, env);
+
+        uint160 sqrtPl = TickMath.getSqrtPriceAtTick(maker.tickLower);
+        uint160 sqrtPu = TickMath.getSqrtPriceAtTick(maker.tickUpper);
+
+        (uint256 val, int256 pnl) =
+            valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
+        MakerFunding memory makerFunding = makerCumlFunding(s, maker.tickLower, maker.tickUpper, snap.tick);
+        int256 feesAccrued = makerFeesAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
+        int256 liqFeeAmt = val.fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
+
+        (Delta delta, uint256 lpFees) = modifyLiq(posId, maker.tickLower, maker.tickUpper, -maker.liquidity.toInt128());
+
+        int256 netMargin = pos.margin.toInt256() + lpFees.toInt256() - feesAccrued - liqFeeAmt;
+        pos.delta = pos.delta + delta;
+        pos.lastCumlFundingX96 = s.cumls.fundingX96;
+
+        Capacity memory cap = calcCapacity(snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity);
+        updateCapacity(s, cap, false);
+
+        if (isHealthy(netMargin + pnl, val, pos.liqMarginRatio)) revert NotLiquidatable();
+
+        uint256 remainingEquity = accountBadDebt(s, netMargin);
+        pos.margin = remainingEquity.toUint128();
+
+        if (!isTickInitialized(env.poolId, maker.tickLower)) delete s.ticks[maker.tickLower];
+        if (!isTickInitialized(env.poolId, maker.tickUpper)) delete s.ticks[maker.tickUpper];
+
+        if (pos.delta.amount0() != 0) {
+            (, pos.liqMarginRatio, pos.backstopMarginRatio) = env.modules.marginRatios.takerMarginRatios();
+            s.positions[posId] = pos;
+            s.takers[posId] = Taker(s.cumls.longUtilPaymentsX96, s.cumls.shortUtilPaymentsX96);
+            updateOpenInterest(s, 0, pos.delta.amount0());
+            emit MakerConvertedToTaker();
+        } else {
+            transferMargin(s.solvencyState, -(pos.margin.toInt128() + pos.delta.amount1()), owner);
+            burn = true;
+            delete s.positions[posId];
+            emit MakerClosed();
+        }
+
+        delete s.makers[posId];
+        refreshRatesAndEmas(s, env, snap.spots);
+        transferMargin(s.solvencyState, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
+        emit MakerLiquidated();
+    }
+
+    function backstopMaker(PerpStorage storage s, Env memory env, uint256 posId, uint128 marginIn) external {
+        Position memory pos = s.positions[posId];
+        Maker memory maker = s.makers[posId];
+        if (maker.liquidity == 0) revert NonMakerPosition();
+
+        Snapshot memory snap = accrue(s, env);
+
+        uint160 sqrtPl = TickMath.getSqrtPriceAtTick(maker.tickLower);
+        uint160 sqrtPu = TickMath.getSqrtPriceAtTick(maker.tickUpper);
+
+        MakerFunding memory makerFunding = makerCumlFunding(s, maker.tickLower, maker.tickUpper, snap.tick);
+        int256 feesAccrued = makerFeesAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
+        (, uint256 lpFees) = modifyLiq(posId, maker.tickLower, maker.tickUpper, 0);
+
+        int256 marginBefore = pos.margin.toInt256() - lpFees.toInt256() - feesAccrued;
+        pos.margin = (marginBefore + marginIn.toInt256()).toUint256().toUint128();
+        pos.lastCumlFundingX96 = s.cumls.fundingX96;
+
+        maker.lastCumlFunding = makerFunding;
+        maker.lastLongUtilEarningsX96 = s.cumls.longUtilEarningsX96;
+        maker.lastShortUtilEarningsX96 = s.cumls.shortUtilEarningsX96;
+
+        uint256 mark = markPrice(env.modules.pricing, snap.spots, snap.emas);
+        (uint256 val, int256 pnl) = valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, mark);
+
+        if (isHealthy(marginBefore + pnl, val, pos.backstopMarginRatio)) revert NotLiquidatable();
+        if (!isHealthy(pos.margin.toInt256() + pnl, val, pos.liqMarginRatio)) revert MarginRatioTooLow();
+
+        s.positions[posId] = pos;
+        s.makers[posId] = maker;
+
+        refreshRatesAndEmas(s, env, snap.spots);
+        transferMargin(s.solvencyState, marginIn.toInt128(), address(this));
+        emit MakerBackstopped();
+    }
+
+    function openTaker(PerpStorage storage s, Env memory env, uint256 posId, OpenTakerParams calldata p) external {
+        if (p.margin < MIN_OPENING_MARGIN) revert MarginTooLow();
+        if (p.perpDelta == 0) revert ZeroDelta();
+
+        Snapshot memory snap = accrue(s, env);
+
+        SwapResult memory sr = swap(s, env, p.perpDelta, snap);
+        checkTakerAmountLimits(sr.delta, p.amt1Limit);
+
+        updateOpenInterest(s, 0, sr.delta.amount0());
+        PricePair memory newSpots = PricePair(sr.ammPrice.toUint128(), snap.spots.index);
+        refreshRatesAndEmas(s, env, newSpots);
+
+        uint128 netMargin = (p.margin.toInt256() - sr.totalFeeAmt).toUint256().toUint128();
+        (uint24 initMr, uint24 liquidationMr, uint24 backstopMr) = env.modules.marginRatios.takerMarginRatios();
+
+        s.positions[posId] = Position(sr.delta, netMargin, liquidationMr, backstopMr, s.cumls.fundingX96);
+        s.takers[posId] = Taker(s.cumls.longUtilPaymentsX96, s.cumls.shortUtilPaymentsX96);
+
+        (uint256 val, int256 pnl) = valPnl(sr.delta, markPrice(env.modules.pricing, newSpots, s.emas));
+        if (!isHealthy(netMargin.toInt256() + pnl, val, initMr)) revert MarginRatioTooLow();
+
+        transferMargin(s.solvencyState, (netMargin + sr.lpFeeAmt).toInt128(), address(this));
+        emit TakerOpened();
+    }
+
+    function adjustTaker(PerpStorage storage s, Env memory env, AdjustTakerParams calldata p)
+        external
+        returns (bool burn)
+    {
+        if (s.makers[p.posId].liquidity != 0) revert NonTakerPosition();
+
+        Position memory pos = s.positions[p.posId];
+        Taker memory taker = s.takers[p.posId];
+
+        Snapshot memory snap = accrue(s, env);
+
+        SwapResult memory sr = swap(s, env, p.perpDelta, snap);
+        checkTakerAmountLimits(sr.delta, p.amt1Limit);
+
+        Delta netDelta = pos.delta + sr.delta;
+        updateOpenInterest(s, pos.delta.amount0(), netDelta.amount0());
+        PricePair memory newSpots = PricePair(sr.ammPrice.toUint128(), snap.spots.index);
+        refreshRatesAndEmas(s, env, newSpots);
+
+        int256 accruedFees = takerFeesAccrued(s, taker, pos);
+        int256 netMargin = pos.margin.toInt128() + p.marginDelta - accruedFees - sr.totalFeeAmt;
+
+        pos.delta = netDelta;
+        pos.lastCumlFundingX96 = s.cumls.fundingX96;
+        taker = Taker(s.cumls.longUtilPaymentsX96, s.cumls.shortUtilPaymentsX96);
+
+        if (p.marginDelta < 0 && netMargin < INT_MIN_OPENING_MARGIN) revert MarginTooLow();
+        transferMargin(s.solvencyState, p.marginDelta, msg.sender);
+
+        if (pos.delta.amount0() != 0) {
+            if (netMargin < 0) revert NegativeMargin();
+            pos.margin = netMargin.toUint256().toUint128();
+
+            (uint256 val, int256 pnl) = valPnl(netDelta, markPrice(env.modules.pricing, newSpots, s.emas));
+            if (!isHealthy(netMargin + pnl, val, pos.liqMarginRatio)) revert MarginRatioTooLow();
+
+            s.positions[p.posId] = pos;
+            s.takers[p.posId] = taker;
+            emit TakerAdjusted();
+        } else {
+            int256 equity = netMargin + netDelta.amount1();
+            if (equity < 0) revert NegativeEquity();
+            closeTaker(s, msg.sender, p.posId, equity.toUint256());
+            burn = true;
+            emit TakerClosed();
+        }
+    }
+
+    function liquidateTaker(
+        PerpStorage storage s,
+        Env memory env,
+        uint256 posId,
+        address owner,
+        address liquidationFeeRecipient
+    ) external {
+        if (s.makers[posId].liquidity != 0) revert NonTakerPosition();
+
+        Position memory pos = s.positions[posId];
+        Taker memory taker = s.takers[posId];
+
+        Snapshot memory snap = accrue(s, env);
+        SwapResult memory sr = swap(s, env, -pos.delta.amount0(), snap);
+
+        updateOpenInterest(s, pos.delta.amount0(), 0);
+        PricePair memory newSpots = PricePair(sr.ammPrice.toUint128(), snap.spots.index);
+        refreshRatesAndEmas(s, env, newSpots);
+
+        (uint256 val, int256 pnl) = valPnl(pos.delta, markPrice(env.modules.pricing, newSpots, s.emas));
+        int256 accruedFees = takerFeesAccrued(s, taker, pos);
+        int256 liqFeeAmt = val.fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
+        int256 netMargin = pos.margin.toInt128() - accruedFees - sr.totalFeeAmt - liqFeeAmt;
+
+        if (isHealthy(netMargin + pnl, val, pos.liqMarginRatio)) revert NotLiquidatable();
+
+        Delta netDelta = pos.delta - sr.delta;
+        int256 equity = netMargin + netDelta.amount1();
+        uint256 remainingEquity = accountBadDebt(s, equity);
+        closeTaker(s, owner, posId, remainingEquity);
+
+        transferMargin(s.solvencyState, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
+        emit TakerLiquidated();
+    }
+
+    function backstopTaker(PerpStorage storage s, Env memory env, uint256 posId, uint128 marginIn) external {
+        if (s.makers[posId].liquidity != 0) revert NonTakerPosition();
+
+        Position memory pos = s.positions[posId];
+        Taker memory taker = s.takers[posId];
+
+        Snapshot memory snap = accrue(s, env);
+
+        int256 accruedFees = takerFeesAccrued(s, taker, pos);
+        int256 netMargin = pos.margin.toInt256() - accruedFees;
+        pos.lastCumlFundingX96 = s.cumls.fundingX96;
+        taker = Taker(s.cumls.longUtilPaymentsX96, s.cumls.shortUtilPaymentsX96);
+
+        (uint256 val, int256 pnl) = valPnl(pos.delta, markPrice(env.modules.pricing, snap.spots, snap.emas));
+
+        if (isHealthy(netMargin + pnl, val, pos.backstopMarginRatio)) revert NotLiquidatable();
+        pos.margin = (netMargin + marginIn.toInt256()).toUint256().toUint128();
+        if (!isHealthy(pos.margin.toInt256() + pnl, val, pos.liqMarginRatio)) revert MarginRatioTooLow();
+
+        s.positions[posId] = pos;
+        s.takers[posId] = taker;
+
+        refreshRatesAndEmas(s, env, snap.spots);
+        transferMargin(s.solvencyState, marginIn.toInt128(), address(this));
+        emit TakerBackstopped();
+    }
+
+    function touch(PerpStorage storage s, Env memory env) external {
+        Snapshot memory snap = accrue(s, env);
+        refreshRatesAndEmas(s, env, snap.spots);
+    }
+
+    function donate(PerpStorage storage s, uint128 amount) external {
+        s.feeFund.insurance += creditInsurance(s.solvencyState, amount).toUint80();
+        SafeTransferLib.safeTransferFrom(USDC, msg.sender, address(this), amount);
+    }
+
+    function accrue(PerpStorage storage s, Env memory env) internal returns (Snapshot memory snap) {
+        (snap.tick, snap.sqrtAmmPrice, snap.spots.ammPrice) = poolState(env.poolId);
+        snap.spots.index = env.modules.beacon.index().toUint128();
+
+        Rates memory lastRates = s.rates;
+        uint256 dt = block.timestamp - lastRates.lastTouch;
+        uint256 dtDays = dt.fullMulDiv(Q96, ONE_DAY);
+
+        snap.emas = calcEmas(s.emas, snap.spots, env.emaWindow, dt);
+        snap.markPrice = markPrice(env.modules.pricing, snap.spots, snap.emas);
+
+        int256 fundingAccrued = lastRates.fundingPerDay.sFullMulDiv(dtDays.toInt256(), WAD, false);
+        s.cumls.fundingX96 += fundingAccrued;
+        s.cumls.fundingDivSqrtPX96 += fundingAccrued.sFullMulDiv(INT_Q96, snap.sqrtAmmPrice, false);
+
+        uint256 dtDaysMultMark = dtDays.fullMulDiv(snap.markPrice, Q96);
+        uint256 longUtilFeesAccrued = lastRates.longUtilFeePerDay * dtDaysMultMark;
+        uint256 shortUtilFeesAccrued = lastRates.shortUtilFeePerDay * dtDaysMultMark;
+
+        s.cumls.longUtilPaymentsX96 += longUtilFeesAccrued;
+        s.cumls.shortUtilPaymentsX96 += shortUtilFeesAccrued;
+
+        if (s.cap.long != 0) s.cumls.longUtilEarningsX96 += longUtilFeesAccrued.fullMulDiv(s.oi.long, s.cap.long);
+        if (s.cap.short != 0) s.cumls.shortUtilEarningsX96 += shortUtilFeesAccrued.fullMulDiv(s.oi.short, s.cap.short);
+    }
+
+    function refreshRatesAndEmas(PerpStorage storage s, Env memory env, PricePair memory newSpots) internal {
+        Rates memory newRates;
+
+        uint256 dt = block.timestamp - s.rates.lastTouch;
+        newRates.lastTouch = block.timestamp.toUint40();
+        s.emas = calcEmas(s.emas, newSpots, env.emaWindow, dt);
+
+        uint256 longUtil = s.cap.long == 0 ? type(uint24).max : s.oi.long.fullMulDiv(E6, s.cap.long);
+        uint256 shortUtil = s.cap.short == 0 ? type(uint24).max : s.oi.short.fullMulDiv(E6, s.cap.short);
+
+        (newRates.longUtilFeePerDay, newRates.shortUtilFeePerDay) = env.modules.fees.utilFees(longUtil, shortUtil);
+        newRates.fundingPerDay = env.modules.funding.funding(newSpots, s.emas);
+
+        s.rates = newRates;
+    }
+
+    function calcEmas(PricePair memory prevEmas, PricePair memory spotObs, uint256 emaWindow, uint256 dt)
+        internal
+        pure
+        returns (PricePair memory currEmas)
+    {
+        if (dt == 0) return prevEmas;
+
+        uint256 alpha = (-dt.divWad(emaWindow).toInt256()).expWad().toUint256();
+        currEmas.ammPrice = ((prevEmas.ammPrice * alpha + spotObs.ammPrice * (WAD - alpha)) / WAD).toUint128();
+        currEmas.index = ((prevEmas.index * alpha + spotObs.index * (WAD - alpha)) / WAD).toUint128();
+    }
+
+    function checkMakerAmountLimits(int128 liqDelta, Delta delta, uint256 amt0Limit, uint256 amt1Limit) internal pure {
+        if (liqDelta > 0) {
+            if (delta.amount1().abs() > amt1Limit || delta.amount0().abs() > amt0Limit) revert MaxAmtExceeded();
+        } else if (liqDelta < 0) {
+            if (delta.amount1().abs() < amt1Limit || delta.amount0().abs() < amt0Limit) revert MinAmtUnmet();
+        }
+    }
+
+    function checkTakerAmountLimits(Delta delta, uint256 amt1Limit) internal pure {
+        if (delta.amount0() > 0) {
+            if (delta.amount1().abs() > amt1Limit) revert MaxAmtExceeded();
+            return;
+        }
+        if (delta.amount0() < 0) if (delta.amount1().abs() < amt1Limit) revert MinAmtUnmet();
+    }
+
+    function modifyLiq(uint256 posId, int24 tickLower, int24 tickUpper, int128 liquidityDelta)
+        internal
+        returns (Delta delta, uint256 lpFees)
+    {
+        LiqParams memory params = LiqParams(tickLower, tickUpper, liquidityDelta, bytes32(posId));
+        bytes memory encodedDelta = POOL_MANAGER.unlock(abi.encode(MODIFY_LIQUIDITY, abi.encode(params)));
+        (Delta totalDelta, Delta feeDelta) = abi.decode(encodedDelta, (Delta, Delta));
+
+        delta = totalDelta - feeDelta;
+        lpFees = feeDelta.amount1().toUint256();
+    }
+
+    function swap(PerpStorage storage s, Env memory env, int256 perpDelta, Snapshot memory snap)
+        internal
+        returns (SwapResult memory sr)
+    {
+        bool zfo = perpDelta < 0;
+        SwapParams memory params = SwapParams(zfo, perpDelta, zfo ? UNI_MIN_SQRT_PRICE : UNI_MAX_SQRT_PRICE);
+        bytes memory encodedDelta = POOL_MANAGER.unlock(abi.encode(SWAP, abi.encode(params)));
+        sr.delta = abi.decode(encodedDelta, (Delta));
+
+        if (sr.delta.amount0() != perpDelta) revert InsufficientLiquidityToFill();
+
+        int24 tick;
+        uint160 sqrtAmmPrice;
+        (tick, sqrtAmmPrice, sr.ammPrice) = poolState(env.poolId);
+
+        crossTicks(s, env.poolId, snap.tick, tick, zfo);
+
+        (uint256 sqrtMin, uint256 sqrtMax) = env.modules.priceImpact
+            .sqrtPriceBounds(snap.spots.ammPrice, snap.spots.index, snap.emas.ammPrice, snap.emas.index);
+        if (sqrtAmmPrice < sqrtMin || sqrtAmmPrice > sqrtMax) revert PriceImpactTooHigh();
+
+        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = env.modules.fees.fees();
+        uint256 volume = sr.delta.amount1().abs();
+
+        sr.lpFeeAmt = volume.fullMulDivUp(lpFee, E6);
+        POOL_MANAGER.unlock(abi.encode(DONATE, abi.encode(sr.lpFeeAmt)));
+
+        uint256 protocolFeeAmt = volume.fullMulDiv(env.protocolFee, E6);
+        uint256 creatorFeeAmt = volume.fullMulDivUp(creatorFee, E6);
+        uint256 insuranceFeeAmt = volume.fullMulDivUp(insuranceFee, E6);
+
+        FeeFund memory feeFund = s.feeFund;
+        feeFund.protocolFees += socializeLoss(s.solvencyState, protocolFeeAmt).toUint80();
+        feeFund.creatorFees += socializeLoss(s.solvencyState, creatorFeeAmt).toUint80();
+        feeFund.insurance += creditInsurance(s.solvencyState, insuranceFeeAmt).toUint80();
+        s.feeFund = feeFund;
+
+        sr.totalFeeAmt = (sr.lpFeeAmt + protocolFeeAmt + creatorFeeAmt + insuranceFeeAmt).toInt256();
+    }
+
+    function isHealthy(int256 equity, uint256 posVal, uint24 refMr) internal pure returns (bool) {
+        if (posVal == 0) revert PositionValueTooLow();
+        uint256 marginRatio = equity <= 0 ? 0 : equity.toUint256().fullMulDiv(E6, posVal);
+        return marginRatio >= refMr;
+    }
+
+    function calcCapacity(uint160 sqrtAmmPrice, uint160 sqrtPriceLower, uint160 sqrtPriceUpper, uint128 liquidity)
+        internal
+        pure
+        returns (Capacity memory cap)
+    {
+        if (liquidity == 0) return cap;
+
+        if (sqrtAmmPrice <= sqrtPriceLower) {
+            cap.long = LiqAmts.getAmount0ForLiquidity(sqrtPriceLower, sqrtPriceUpper, liquidity).toUint128();
+        } else if (sqrtAmmPrice < sqrtPriceUpper) {
+            cap.long = LiqAmts.getAmount0ForLiquidity(sqrtAmmPrice, sqrtPriceUpper, liquidity).toUint128();
+            cap.short = LiqAmts.getAmount0ForLiquidity(sqrtPriceLower, sqrtAmmPrice, liquidity).toUint128();
+        } else {
+            cap.short = LiqAmts.getAmount0ForLiquidity(sqrtPriceLower, sqrtPriceUpper, liquidity).toUint128();
+        }
+    }
+
+    function checkUtilization(OpenInterest memory oi, Capacity memory cap) internal pure {
+        if (oi.long > cap.long) revert LongUtilizationExceeded();
+        if (oi.short > cap.short) revert ShortUtilizationExceeded();
+    }
+
+    function updateOpenInterest(PerpStorage storage s, int128 oldPerpDelta, int128 newPerpDelta) internal {
+        OpenInterest memory openInterest = s.oi;
+
+        if (oldPerpDelta > 0) openInterest.long -= oldPerpDelta.abs().toUint128();
+        else if (oldPerpDelta < 0) openInterest.short -= oldPerpDelta.abs().toUint128();
+
+        if (newPerpDelta > 0) openInterest.long += newPerpDelta.abs().toUint128();
+        else if (newPerpDelta < 0) openInterest.short += newPerpDelta.abs().toUint128();
+
+        checkUtilization(openInterest, s.cap);
+        s.oi = openInterest;
+    }
+
+    function creditInsurance(SolvencyState storage solvency, uint256 originalAmt)
+        internal
+        returns (uint256 remainingAmt)
+    {
+        if (originalAmt == 0) return 0;
+
+        uint256 debt = solvency.badDebt;
+        if (debt == 0) return originalAmt;
+
+        uint256 debtPayment = originalAmt > debt ? debt : originalAmt;
+        solvency.badDebt = (debt - debtPayment).toUint128();
+
+        remainingAmt = originalAmt - debtPayment;
+    }
+
+    function accountBadDebt(PerpStorage storage s, int256 equity) internal returns (uint256 remainingEquity) {
+        if (equity >= 0) return equity.toUint256();
+        remainingEquity = 0;
+
+        uint256 badDebt = equity.abs();
+        uint256 insurance = s.feeFund.insurance;
+        if (badDebt <= insurance) {
+            s.feeFund.insurance -= badDebt.toUint80();
+            return 0;
+        }
+
+        s.feeFund.insurance = 0;
+        s.solvencyState.badDebt += (badDebt - insurance).toUint128();
+    }
+
+    function socializeLoss(SolvencyState storage solvency, uint256 originalAmt)
+        internal
+        returns (uint256 remainingAmt)
+    {
+        if (originalAmt == 0) return 0;
+
+        uint256 debt = solvency.badDebt;
+        uint256 margin = solvency.totalMargin;
+
+        if (debt == 0) return originalAmt;
+        if (margin == 0) revert NoSystemFunds();
+
+        uint256 fee = debt >= margin ? originalAmt : originalAmt.fullMulDivUp(debt, margin);
+        if (fee > debt) fee = debt;
+
+        solvency.badDebt -= fee.toUint128();
+        return originalAmt - fee;
+    }
+
+    function closeTaker(PerpStorage storage s, address equityRecipient, uint256 posId, uint256 equity) internal {
+        transferMargin(s.solvencyState, -equity.toInt128(), equityRecipient);
+        delete s.positions[posId];
+        delete s.takers[posId];
+    }
+
+    function valPnl(Delta delta, uint160 sqrtAmmP, uint160 sqrtPriceL, uint160 sqrtPriceU, uint128 liq, uint256 markP)
+        internal
+        pure
+        returns (uint256 posVal, int256 unrealizedPnl)
+    {
+        (uint256 perps, uint256 usd) = LiqAmts.getAmountsForLiquidity(sqrtAmmP, sqrtPriceL, sqrtPriceU, liq);
+
+        uint256 liquidityVal = perps.fullMulDivN(markP, Q96_RES) + usd;
+        posVal = delta.amount0().abs().fullMulDivN(markP, Q96_RES) + delta.amount1().abs();
+        unrealizedPnl = liquidityVal.toInt256() - posVal.toInt256();
+    }
+
+    function valPnl(Delta delta, uint256 markP) internal pure returns (uint256 posVal, int256 unrealizedPnl) {
+        int256 perpVal = delta.amount0().sFullMulDiv(markP.toInt256(), Q96, false);
+        posVal = perpVal.abs();
+        unrealizedPnl = perpVal + delta.amount1();
+    }
+
+    function makerFeesAccrued(
+        PerpStorage storage s,
+        Position memory pos,
+        Maker memory maker,
+        MakerFunding memory makerFunding,
+        uint160 sqrtPriceL,
+        uint160 sqrtPriceU
+    ) internal view returns (int256) {
+        int256 baseFunding = pos.delta.amount0().sFullMulDiv(s.cumls.fundingX96 - pos.lastCumlFundingX96, Q96, true);
+
+        int256 perpAmtBelow = LiqAmts.getAmount0ForLiquidity(sqrtPriceL, sqrtPriceU, maker.liquidity).toInt256();
+        int256 fundingBelow =
+            perpAmtBelow.sFullMulDiv(makerFunding.belowX96 - maker.lastCumlFunding.belowX96, Q96, true);
+
+        int256 fundingDivSqrtAmmPriceX96 =
+            makerFunding.divSqrtPriceWithinX96 - maker.lastCumlFunding.divSqrtPriceWithinX96;
+        int256 deltaCumlFundingWithinX96 = makerFunding.withinX96 - maker.lastCumlFunding.withinX96;
+        int256 fundingDivSqrtUpperX96 = deltaCumlFundingWithinX96.sFullMulDiv(INT_Q96, sqrtPriceU, false);
+        int256 fundingWithin =
+            maker.liquidity.toInt256().sFullMulDiv(fundingDivSqrtAmmPriceX96 - fundingDivSqrtUpperX96, Q96, true);
+
+        int256 funding = baseFunding + fundingBelow + fundingWithin;
+
+        uint256 longUtilRewards =
+            maker.capacity.long.fullMulDiv(s.cumls.longUtilEarningsX96 - maker.lastLongUtilEarningsX96, Q96);
+        uint256 shortUtilRewards =
+            maker.capacity.short.fullMulDiv(s.cumls.shortUtilEarningsX96 - maker.lastShortUtilEarningsX96, Q96);
+
+        return funding - (longUtilRewards + shortUtilRewards).toInt256();
+    }
+
+    function takerFeesAccrued(PerpStorage storage s, Taker memory taker, Position memory pos)
+        internal
+        view
+        returns (int256)
+    {
+        int256 perpDelta = pos.delta.amount0();
+        int256 funding = perpDelta.sFullMulDiv(s.cumls.fundingX96 - pos.lastCumlFundingX96, Q96, true);
+        uint256 utilFee;
+        if (perpDelta > 0) {
+            utilFee = perpDelta.abs().fullMulDivUp(s.cumls.longUtilPaymentsX96 - taker.lastLongUtilPaymentsX96, Q96);
+        } else if (perpDelta < 0) {
+            utilFee = perpDelta.abs().fullMulDivUp(s.cumls.shortUtilPaymentsX96 - taker.lastShortUtilPaymentsX96, Q96);
+        }
+
+        return funding + utilFee.toInt256();
+    }
+
+    function isTickInitialized(PoolId poolId, int24 tick) internal view returns (bool) {
+        (uint128 tickLowerLiquidityGrossBefore,,,) = StateLibrary.getTickInfo(POOL_MANAGER, poolId, tick);
+        return tickLowerLiquidityGrossBefore > 0;
+    }
+
+    function initTick(PerpStorage storage s, int24 tick, int24 currentTick) internal {
+        if (tick <= currentTick) {
+            s.ticks[tick].cumlFundingOppX96 = s.cumls.fundingX96;
+            s.ticks[tick].cumlFundingDivSqrtPOppX96 = s.cumls.fundingDivSqrtPX96;
+        }
+    }
+
+    function crossTicks(PerpStorage storage s, PoolId poolId, int24 startingTick, int24 endingTick, bool zeroForOne)
+        internal
+    {
+        int24 tick = zeroForOne ? startingTick - 1 : startingTick;
+        bool isInitialized;
+
+        while (true) {
+            (tick, isInitialized) = nextInitializedTickWithinOneWord(poolId, tick, zeroForOne);
+
+            if (zeroForOne ? tick < endingTick : tick > endingTick) break;
+
+            if (isInitialized) {
+                TickInfo storage tickInfo = s.ticks[tick];
+                tickInfo.cumlFundingOppX96 = s.cumls.fundingX96 - tickInfo.cumlFundingOppX96;
+                tickInfo.cumlFundingDivSqrtPOppX96 = s.cumls.fundingDivSqrtPX96 - tickInfo.cumlFundingDivSqrtPOppX96;
+            }
+            if (zeroForOne) tick--;
+        }
+    }
+
+    function makerCumlFunding(PerpStorage storage s, int24 lowerTick, int24 upperTick, int24 currentTick)
+        internal
+        view
+        returns (MakerFunding memory makerFunding)
+    {
+        TickInfo storage tickLower = s.ticks[lowerTick];
+        TickInfo storage tickUpper = s.ticks[upperTick];
+
+        int256 cumlFundingDivSqrtPBelowLowerX96;
+        int256 cumlFundingBelowUpperX96;
+        int256 cumlFundingDivSqrtPBelowUpperX96;
+
+        if (currentTick >= lowerTick) {
+            makerFunding.belowX96 = tickLower.cumlFundingOppX96;
+            cumlFundingDivSqrtPBelowLowerX96 = tickLower.cumlFundingDivSqrtPOppX96;
+        } else {
+            makerFunding.belowX96 = s.cumls.fundingX96 - tickLower.cumlFundingOppX96;
+            cumlFundingDivSqrtPBelowLowerX96 = s.cumls.fundingDivSqrtPX96 - tickLower.cumlFundingDivSqrtPOppX96;
+        }
+
+        if (currentTick >= upperTick) {
+            cumlFundingBelowUpperX96 = tickUpper.cumlFundingOppX96;
+            cumlFundingDivSqrtPBelowUpperX96 = tickUpper.cumlFundingDivSqrtPOppX96;
+        } else {
+            cumlFundingBelowUpperX96 = s.cumls.fundingX96 - tickUpper.cumlFundingOppX96;
+            cumlFundingDivSqrtPBelowUpperX96 = s.cumls.fundingDivSqrtPX96 - tickUpper.cumlFundingDivSqrtPOppX96;
+        }
+
+        makerFunding.withinX96 = cumlFundingBelowUpperX96 - makerFunding.belowX96;
+        makerFunding.divSqrtPriceWithinX96 = cumlFundingDivSqrtPBelowUpperX96 - cumlFundingDivSqrtPBelowLowerX96;
+    }
+
+    function nextInitializedTickWithinOneWord(PoolId poolId, int24 tick, bool lte)
+        internal
+        view
+        returns (int24 next, bool initialized)
+    {
+        unchecked {
+            int24 compressed = TickBitmap.compress(tick, TICK_SPACING);
+
+            if (lte) {
+                (int16 wordPos, uint8 bitPos) = TickBitmap.position(compressed);
+                uint256 mask = type(uint256).max >> (uint256(type(uint8).max) - bitPos);
+                uint256 masked = StateLibrary.getTickBitmap(POOL_MANAGER, poolId, wordPos) & mask;
+
+                initialized = masked != 0;
+                next = initialized
+                    ? (compressed - int24(uint24(bitPos - BitMath.mostSignificantBit(masked)))) * TICK_SPACING
+                    : (compressed - int24(uint24(bitPos))) * TICK_SPACING;
+            } else {
+                (int16 wordPos, uint8 bitPos) = TickBitmap.position(++compressed);
+                uint256 mask = ~((1 << bitPos) - 1);
+                uint256 masked = StateLibrary.getTickBitmap(POOL_MANAGER, poolId, wordPos) & mask;
+
+                initialized = masked != 0;
+                next = initialized
+                    ? (compressed + int24(uint24(BitMath.leastSignificantBit(masked) - bitPos))) * TICK_SPACING
+                    : (compressed + int24(uint24(type(uint8).max - bitPos))) * TICK_SPACING;
+            }
+        }
+    }
+
+    function poolState(PoolId poolId) internal view returns (int24 tick, uint160 sqrtAmmPriceX96, uint128 ammPriceX96) {
+        (sqrtAmmPriceX96, tick,,) = StateLibrary.getSlot0(POOL_MANAGER, poolId);
+        ammPriceX96 = sqrtAmmPriceX96.fullMulDivN(sqrtAmmPriceX96, Q96_RES).toUint128();
+    }
+
+    function markPrice(IPricing pricing, PricePair memory spots, PricePair memory emas)
+        internal
+        view
+        returns (uint256)
+    {
+        return pricing.fairPrice(spots.ammPrice, spots.index, emas.ammPrice, emas.index);
+    }
+
+    function updateCapacity(PerpStorage storage s, Capacity memory cap, bool add) internal {
+        Capacity memory nextCapacity = s.cap;
+        if (add) {
+            nextCapacity.long += cap.long;
+            nextCapacity.short += cap.short;
+        } else {
+            nextCapacity.long -= cap.long;
+            nextCapacity.short -= cap.short;
+        }
+        s.cap = nextCapacity;
+
+        checkUtilization(s.oi, nextCapacity);
+    }
+
+    function transferMargin(SolvencyState storage solvency, int128 marginDelta, address to) internal {
+        solvency.totalMargin = (solvency.totalMargin.toInt256() + marginDelta).toUint256().toUint128();
+        if (marginDelta > 0) SafeTransferLib.safeTransferFrom(USDC, msg.sender, address(this), marginDelta.abs());
+        else if (marginDelta < 0) SafeTransferLib.safeTransfer(USDC, to, socializeLoss(solvency, marginDelta.abs()));
+    }
+}

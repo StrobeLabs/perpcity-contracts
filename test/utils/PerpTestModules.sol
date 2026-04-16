@@ -62,16 +62,16 @@ contract FlatFees is IFees {
     uint24 internal immutable _creatorFee;
     uint24 internal immutable _insuranceFee;
     uint24 internal immutable _lpFee;
-    uint96 internal immutable _longUtilFee;
-    uint96 internal immutable _shortUtilFee;
+    uint64 internal immutable _longUtilFee;
+    uint64 internal immutable _shortUtilFee;
     uint24 internal immutable _liqFee;
 
     constructor(
         uint24 creatorFee_,
         uint24 insuranceFee_,
         uint24 lpFee_,
-        uint96 longUtilFee_,
-        uint96 shortUtilFee_,
+        uint64 longUtilFee_,
+        uint64 shortUtilFee_,
         uint24 liqFee_
     ) {
         _creatorFee = creatorFee_;
@@ -86,7 +86,7 @@ contract FlatFees is IFees {
         return (_creatorFee, _insuranceFee, _lpFee);
     }
 
-    function utilFees(uint24, uint24) external view returns (uint96 longFee, uint96 shortFee) {
+    function utilFees(uint256, uint256) external view returns (uint64 longFee, uint64 shortFee) {
         return (_longUtilFee, _shortUtilFee);
     }
 

@@ -2,6 +2,7 @@
 pragma solidity 0.8.30;
 
 import {IFunding} from "../interfaces/modules/IFunding.sol";
+import {PricePair} from "../libraries/SharedStructs.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {INT_WAD, INT_Q96} from "../libraries/Constants.sol";
 
@@ -11,7 +12,7 @@ contract Funding is IFunding {
     using SafeCastLib for *;
 
     /// @inheritdoc IFunding
-    function funding(uint256, uint256, uint256 emaAmmPrice, uint256 emaIndex) external pure returns (int96) {
-        return ((emaAmmPrice.toInt256() - emaIndex.toInt256()) * INT_WAD / INT_Q96).toInt96();
+    function funding(PricePair memory, PricePair memory emas) external pure returns (int88) {
+        return ((uint256(emas.ammPrice).toInt256() - uint256(emas.index).toInt256()) * INT_WAD / INT_Q96).toInt88();
     }
 }

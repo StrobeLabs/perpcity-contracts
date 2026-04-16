@@ -13,7 +13,7 @@ contract Fees is IFees {
     /// @notice The liquidity provider fee, equivalent to 1%
     uint24 public constant LP_FEE = 0.01e6;
     /// @notice The utilization fee charged per day, equivalent to 1% and expressed with 18 decimals
-    uint96 public constant UTIL_FEE_PER_DAY = 0.01e18;
+    uint64 public constant UTIL_FEE_PER_DAY = 0.01e18;
     /// @notice The liquidation fee, equivalent to 1%
     uint24 public constant LIQ_FEE = 0.01e6;
 
@@ -23,7 +23,7 @@ contract Fees is IFees {
     }
 
     /// @inheritdoc IFees
-    function utilFees(uint24, uint24) external pure returns (uint96 longFee, uint96 shortFee) {
+    function utilFees(uint256, uint256) external pure returns (uint64 longFee, uint64 shortFee) {
         return (UTIL_FEE_PER_DAY, UTIL_FEE_PER_DAY);
     }
 

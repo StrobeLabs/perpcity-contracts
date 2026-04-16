@@ -1,64 +1,52 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {
+    Q96,
+    MIN_SQRT_PRICE_X96,
+    MAX_SQRT_PRICE_X96,
+    TICK_SPACING,
+    NULL_HOOKS,
+    POOL_MANAGER
+} from "./libraries/Constants.sol";
+
 import {Perp} from "./Perp.sol";
-import "./libraries/Constants.sol";
-import {IPerp} from "./interfaces/IPerp.sol";
-import {IAccountingToken} from "./interfaces/IAccountingToken.sol";
-import {IFees} from "./interfaces/modules/IFees.sol";
-import {Ownable} from "@solady/src/auth/Ownable.sol";
-import {IFunding} from "./interfaces/modules/IFunding.sol";
-import {IPerpFactory} from "./interfaces/IPerpFactory.sol";
-import {IPricing} from "./interfaces/modules/IPricing.sol";
+import "./libraries/SharedStructs.sol";
 import {LibClone} from "@solady/src/utils/LibClone.sol";
+import {IPerpFactory} from "./interfaces/IPerpFactory.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
-import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
-import {IPriceImpact} from "./interfaces/modules/IPriceImpact.sol";
-import {IMarginRatios} from "./interfaces/modules/IMarginRatios.sol";
-import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {IAccountingToken} from "./interfaces/IAccountingToken.sol";
+import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
-import {IBeaconRegistry} from "@strobe/beacons/src/interfaces/IBeaconRegistry.sol";
 
-contract PerpFactory is IPerpFactory, Ownable {
+contract PerpFactory is IPerpFactory {
     using FixedPointMathLib for *;
     using SafeCastLib for *;
 
     address public immutable ACCOUNTING_TOKEN_IMPLEMENTATION;
-    IBeaconRegistry public immutable BEACON_REGISTRY;
+    IProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER;
 
-    mapping(Module => mapping(address => bool)) public modules;
-    mapping(IPerp => bool) public perps;
+    mapping(address => bool) public perps;
 
-    uint256 private _protocolFee;
-
-    constructor(address owner, IBeaconRegistry beaconRegistry, address accountingTokenImplementation) {
-        _initializeOwner(owner);
+    constructor(address accountingTokenImplementation, IProtocolFeeManager protocolFeeManager) {
         ACCOUNTING_TOKEN_IMPLEMENTATION = accountingTokenImplementation;
-        BEACON_REGISTRY = beaconRegistry;
-    }
-
-    function protocolFee() external view returns (uint256) {
-        return _protocolFee;
+        PROTOCOL_FEE_MANAGER = protocolFeeManager;
     }
 
     function createPerp(
-        IBeacon beacon,
-        IPricing pricing,
-        IFunding funding,
-        IFees fees,
-        IMarginRatios marginRatios,
-        IPriceImpact priceImpact,
-        uint24 emaWindow,
-        address feeController,
-        string calldata name,
-        string calldata symbol
-    ) external returns (IPerp perp) {
+        address owner,
+        bytes32 name,
+        bytes32 symbol,
+        bytes32 tokenUri,
+        Modules memory modules,
+        uint24 emaWindow
+    ) external returns (address perp) {
         require(emaWindow != 0, EmaWindowTooLow());
 
-        uint256 beaconIndexX96 = beacon.index();
-        uint160 sqrtIndexX96 = beaconIndexX96.mulSqrt(Q96).toUint160();
+        uint256 indexX96 = modules.beacon.index();
+        uint160 sqrtIndexX96 = indexX96.mulSqrt(Q96).toUint160();
 
         require(sqrtIndexX96 >= MIN_SQRT_PRICE_X96, StartingPriceTooLow());
         require(sqrtIndexX96 <= MAX_SQRT_PRICE_X96, StartingPriceTooHigh());
@@ -77,41 +65,16 @@ contract PerpFactory is IPerpFactory, Ownable {
 
         POOL_MANAGER.initialize(poolKey, sqrtIndexX96);
 
-        perp = new Perp(
-            this,
-            beacon,
-            pricing,
-            funding,
-            fees,
-            marginRatios,
-            priceImpact,
-            emaWindow,
-            feeController,
-            name,
-            symbol,
-            beaconIndexX96.toUint128(),
-            poolKey
+        perp = address(
+            new Perp(
+                PROTOCOL_FEE_MANAGER, owner, name, symbol, tokenUri, modules, poolKey, emaWindow, indexX96.toUint128()
+            )
         );
 
         POOL_MANAGER.unlock(abi.encode(currency0, currency1, perp));
 
         perps[perp] = true;
         emit PerpCreated(perp);
-    }
-
-    function registerModule(Module moduleType, address module) external onlyOwner {
-        modules[moduleType][module] = true;
-        emit ModuleRegistered(moduleType, module);
-    }
-
-    function setProtocolFee(uint256 newProtocolFee) external onlyOwner {
-        require(newProtocolFee <= MAX_PROTOCOL_FEE, ProtocolFeeTooHigh());
-        _protocolFee = newProtocolFee;
-        emit ProtocolFeeSet(newProtocolFee);
-    }
-
-    function collectProtocolFees(address recipient) external onlyOwner {
-        SafeTransferLib.safeTransferAll(USDC, recipient);
     }
 
     function unlockCallback(bytes calldata data) external returns (bytes memory) {

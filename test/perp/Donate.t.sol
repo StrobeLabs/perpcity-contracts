@@ -5,7 +5,7 @@ import {Base} from "../Base.sol";
 import {Perp} from "../../src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {USDC} from "../../src/libraries/Constants.sol";
-import {IPerpFactory} from "../../src/interfaces/IPerpFactory.sol";
+import {IModuleRegistry} from "../../src/interfaces/IModuleRegistry.sol";
 import {FlatFees, FlatMarginRatios, WidePriceImpact} from "../utils/PerpTestModules.sol";
 
 contract DonateTest is Base {
@@ -22,9 +22,10 @@ contract DonateTest is Base {
         perp.donate(amount);
         vm.stopPrank();
 
-        (uint128 insurance, uint128 uncollectedFees) = perp.feeFund();
+        (uint80 insurance, uint80 creatorFees, uint80 protocolFees) = perp.feeFund();
         assertEq(insurance, amount);
-        assertEq(uncollectedFees, 0);
+        assertEq(creatorFees, 0);
+        assertEq(protocolFees, 0);
         assertEq(SafeTransferLib.balanceOf(USDC, donor), 0);
         assertEq(SafeTransferLib.balanceOf(USDC, address(perp)), amount);
     }
@@ -35,9 +36,9 @@ contract DonateTest is Base {
         FlatFees fees_ = new FlatFees(0.0001e6, 0.001e6, 0.01e6, 0.01e18, 0.01e18, 2e6);
 
         vm.startPrank(owner);
-        perpFactory.registerModule(IPerpFactory.Module.Fees, address(fees_));
-        perpFactory.registerModule(IPerpFactory.Module.MarginRatios, address(marginRatios_));
-        perpFactory.registerModule(IPerpFactory.Module.PriceImpact, address(priceImpact_));
+        moduleRegistry.registerModule(IModuleRegistry.Module.Fees, address(fees_));
+        moduleRegistry.registerModule(IModuleRegistry.Module.MarginRatios, address(marginRatios_));
+        moduleRegistry.registerModule(IModuleRegistry.Module.PriceImpact, address(priceImpact_));
         vm.stopPrank();
 
         (, Perp perp,) = deployBeaconAndPerp(pricing, funding, fees_, marginRatios_, priceImpact_);
@@ -49,10 +50,10 @@ contract DonateTest is Base {
         openTaker(perp, makeAddr("pressureShort2"), makeAddr("pressureShortHolder2"), 200e6, MEDIUM_SHORT_PERP_DELTA);
 
         vm.prank(OPEN_MAKER_CALLER);
-        perp.liquidateTaker(victimPosId);
+        perp.liquidateTaker(victimPosId, OPEN_MAKER_CALLER);
 
-        (uint128 debtBefore,) = perp.lossState();
-        (, uint128 uncollectedFeesBefore) = perp.feeFund();
+        (uint128 debtBefore,) = perp.solvencyState();
+        (, uint80 creatorFeesBefore, uint80 protocolFeesBefore) = perp.feeFund();
         assertGt(debtBefore, 0);
 
         address donor = makeAddr("donor");
@@ -64,10 +65,11 @@ contract DonateTest is Base {
         perp.donate(amount);
         vm.stopPrank();
 
-        (uint128 insurance, uint128 uncollectedFeesAfter) = perp.feeFund();
-        (uint128 badDebtAfter,) = perp.lossState();
+        (uint80 insurance, uint80 creatorFeesAfter, uint80 protocolFeesAfter) = perp.feeFund();
+        (uint128 badDebtAfter,) = perp.solvencyState();
         assertEq(badDebtAfter, 0);
         assertEq(insurance, 25e6);
-        assertEq(uncollectedFeesAfter, uncollectedFeesBefore);
+        assertEq(creatorFeesAfter, creatorFeesBefore);
+        assertEq(protocolFeesAfter, protocolFeesBefore);
     }
 }
