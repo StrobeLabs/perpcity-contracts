@@ -151,7 +151,7 @@ Run these in order. Don't skip. If a step reveals nothing, move on
 quickly.
 
 1. **Orient.**
-   ```
+   ```bash
    gh pr view ${PR_NUMBER} --json title,body,files,additions,deletions
    gh pr diff ${PR_NUMBER}
    git log --oneline -10
@@ -213,7 +213,7 @@ For each finding, post an inline PR review comment on the most
 relevant line using the `mcp__github_inline_comment__create_inline_comment`
 tool. Comment body format:
 
-```
+```text
 [SEVERITY] Title in imperative (e.g. "Reverse the order of these two state updates")
 
 <1-3 sentence description: the bug and its impact.>
@@ -228,7 +228,7 @@ verified: yes|no
 After all inline comments are posted, post **one** top-level PR
 comment (the sticky summary) via `gh pr comment`. Structure:
 
-```
+```markdown
 ## Audit summary for PR #<N>
 
 <1-paragraph framing: what this PR claims to do, what you actually
