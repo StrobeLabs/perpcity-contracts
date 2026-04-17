@@ -37,9 +37,9 @@ contract PerpFactory is IPerpFactory {
 
     function createPerp(
         address owner,
-        bytes32 name,
-        bytes32 symbol,
-        bytes32 tokenUri,
+        string memory name,
+        string memory symbol,
+        string memory tokenUri,
         Modules memory modules,
         uint24 emaWindow
     ) external returns (address perp) {

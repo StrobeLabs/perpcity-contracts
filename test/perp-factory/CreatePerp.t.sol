@@ -49,7 +49,13 @@ contract CreatePerpTest is Base {
         assertFalse(moduleRegistry.modules(IModuleRegistry.Module.PriceImpact, address(priceImpact)));
 
         vm.recordLogs();
-        Perp perp = Perp(address(perpFactory.createPerp(FEE_RECIPIENT, NAME, SYMBOL, TOKEN_URI, modules_, EMA_WINDOW)));
+        Perp perp = Perp(
+            address(
+                perpFactory.createPerp(
+                    FEE_RECIPIENT, MARKET_NAME, MARKET_SYMBOL, MARKET_TOKEN_URI, modules_, EMA_WINDOW
+                )
+            )
+        );
         Vm.Log[] memory logs = vm.getRecordedLogs();
 
         // perp state
@@ -114,7 +120,13 @@ contract CreatePerpTest is Base {
             pricing: pricing
         });
 
-        Perp perp = Perp(address(perpFactory.createPerp(FEE_RECIPIENT, NAME, SYMBOL, TOKEN_URI, modules_, EMA_WINDOW)));
+        Perp perp = Perp(
+            address(
+                perpFactory.createPerp(
+                    FEE_RECIPIENT, MARKET_NAME, MARKET_SYMBOL, MARKET_TOKEN_URI, modules_, EMA_WINDOW
+                )
+            )
+        );
 
         (IBeacon storedBeacon,,,,,) = perp.modules();
         assertEq(address(storedBeacon), address(beacon));
@@ -143,7 +155,13 @@ contract CreatePerpTest is Base {
             pricing: unregisteredPricing
         });
 
-        Perp perp = Perp(address(perpFactory.createPerp(FEE_RECIPIENT, NAME, SYMBOL, TOKEN_URI, modules_, EMA_WINDOW)));
+        Perp perp = Perp(
+            address(
+                perpFactory.createPerp(
+                    FEE_RECIPIENT, MARKET_NAME, MARKET_SYMBOL, MARKET_TOKEN_URI, modules_, EMA_WINDOW
+                )
+            )
+        );
 
         (
             ,
@@ -174,7 +192,7 @@ contract CreatePerpTest is Base {
         });
 
         vm.expectRevert(IPerpFactory.StartingPriceTooLow.selector);
-        perpFactory.createPerp(FEE_RECIPIENT, NAME, SYMBOL, TOKEN_URI, modules_, EMA_WINDOW);
+        perpFactory.createPerp(FEE_RECIPIENT, MARKET_NAME, MARKET_SYMBOL, MARKET_TOKEN_URI, modules_, EMA_WINDOW);
     }
 
     function test_createPerp_reverts_StartingPriceTooHigh() public {
@@ -191,7 +209,7 @@ contract CreatePerpTest is Base {
         });
 
         vm.expectRevert(IPerpFactory.StartingPriceTooHigh.selector);
-        perpFactory.createPerp(FEE_RECIPIENT, NAME, SYMBOL, TOKEN_URI, modules_, EMA_WINDOW);
+        perpFactory.createPerp(FEE_RECIPIENT, MARKET_NAME, MARKET_SYMBOL, MARKET_TOKEN_URI, modules_, EMA_WINDOW);
     }
 
     function test_createPerp_reverts_EmaWindowTooLow() public {
@@ -206,6 +224,6 @@ contract CreatePerpTest is Base {
         });
 
         vm.expectRevert(IPerpFactory.EmaWindowTooLow.selector);
-        perpFactory.createPerp(FEE_RECIPIENT, NAME, SYMBOL, TOKEN_URI, modules_, 0);
+        perpFactory.createPerp(FEE_RECIPIENT, MARKET_NAME, MARKET_SYMBOL, MARKET_TOKEN_URI, modules_, 0);
     }
 }

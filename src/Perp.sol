@@ -2,12 +2,12 @@
 pragma solidity 0.8.30;
 
 import "./libraries/Errors.sol";
+import "./libraries/Events.sol";
 import "./libraries/Constants.sol";
 import "./libraries/SharedStructs.sol";
 import {PerpLogic} from "./libraries/PerpLogic.sol";
 import {ERC721} from "@solady/src/tokens/ERC721.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
-import {LibString} from "@solady/src/utils/LibString.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
@@ -174,21 +174,24 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
     Currency internal immutable CURRENCY_0;
     Currency internal immutable CURRENCY_1;
 
-    bytes32 internal immutable NAME;
-    bytes32 internal immutable SYMBOL;
-    bytes32 internal immutable TOKEN_URI;
+    string internal name_;
+    string internal symbol_;
+    string internal tokenUri_;
 
     PerpStorage internal s;
     uint256 internal nextPosId;
     uint256 internal protocolFee;
+    uint256 public timelock;
     Modules public modules;
+    mapping(bytes => uint256) public executableAt;
+    mapping(bytes4 => bool) public abdicated;
 
     constructor(
         IProtocolFeeManager protocolFeeManager,
         address owner,
-        bytes32 _name,
-        bytes32 _symbol,
-        bytes32 _tokenUri,
+        string memory _name,
+        string memory _symbol,
+        string memory _tokenUri,
         Modules memory _modules,
         PoolKey memory _poolKey,
         uint24 emaWindow,
@@ -198,9 +201,9 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         protocolFee = protocolFeeManager.protocolFee();
         _initializeOwner(owner);
 
-        NAME = _name;
-        SYMBOL = _symbol;
-        TOKEN_URI = _tokenUri;
+        name_ = _name;
+        symbol_ = _symbol;
+        tokenUri_ = _tokenUri;
 
         modules = _modules;
         POOL_ID = _poolKey.toId();
@@ -213,15 +216,15 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
     }
 
     function name() public view override returns (string memory) {
-        return LibString.fromSmallString(NAME);
+        return name_;
     }
 
     function symbol() public view override returns (string memory) {
-        return LibString.fromSmallString(SYMBOL);
+        return symbol_;
     }
 
     function tokenURI(uint256) public view override returns (string memory) {
-        return LibString.fromSmallString(TOKEN_URI);
+        return tokenUri_;
     }
 
     function poolKey() public view returns (PoolKey memory) {
@@ -299,6 +302,83 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         returns (int88 fundingPerDay, uint64 longUtilFeePerDay, uint64 shortUtilFeePerDay, uint40 lastTouch)
     {
         return (s.rates.fundingPerDay, s.rates.longUtilFeePerDay, s.rates.shortUtilFeePerDay, s.rates.lastTouch);
+    }
+
+    function submit(bytes calldata data) external onlyOwner {
+        if (executableAt[data] != 0) revert DataAlreadyPending();
+        bytes4 selector = bytes4(data);
+        executableAt[data] = block.timestamp + timelock;
+        emit Submit(selector, data, executableAt[data]);
+    }
+
+    function revoke(bytes calldata data) external onlyOwner {
+        if (executableAt[data] == 0) revert DataNotTimelocked();
+        executableAt[data] = 0;
+        bytes4 selector = bytes4(data);
+        emit Revoke(msg.sender, selector, data);
+    }
+
+    function setBeacon(IBeacon newBeacon) external {
+        _consumeTimelock();
+        modules.beacon = newBeacon;
+        emit SetBeacon(address(newBeacon));
+    }
+
+    function setPricingModule(IPricing newPricing) external {
+        _consumeTimelock();
+        modules.pricing = newPricing;
+        emit SetPricingModule(address(newPricing));
+    }
+
+    function setFundingModule(IFunding newFunding) external {
+        _consumeTimelock();
+        modules.funding = newFunding;
+        emit SetFundingModule(address(newFunding));
+    }
+
+    function setFeesModule(IFees newFees) external {
+        _consumeTimelock();
+        modules.fees = newFees;
+        emit SetFeesModule(address(newFees));
+    }
+
+    function setMarginRatiosModule(IMarginRatios newMarginRatios) external {
+        _consumeTimelock();
+        modules.marginRatios = newMarginRatios;
+        emit SetMarginRatiosModule(address(newMarginRatios));
+    }
+
+    function setPriceImpactModule(IPriceImpact newPriceImpact) external {
+        _consumeTimelock();
+        modules.priceImpact = newPriceImpact;
+        emit SetPriceImpactModule(address(newPriceImpact));
+    }
+
+    function setTimelock(uint256 newTimelock) external {
+        _consumeTimelock();
+        timelock = newTimelock;
+        emit SetTimelock(newTimelock);
+    }
+
+    function abdicate(bytes4 selector) external {
+        _consumeTimelock();
+        abdicated[selector] = true;
+        emit Abdicate(selector);
+    }
+
+    function setName(string calldata newName) external onlyOwner {
+        name_ = newName;
+        emit SetName(newName);
+    }
+
+    function setSymbol(string calldata newSymbol) external onlyOwner {
+        symbol_ = newSymbol;
+        emit SetSymbol(newSymbol);
+    }
+
+    function setTokenURI(string calldata newTokenUri) external onlyOwner {
+        tokenUri_ = newTokenUri;
+        emit SetTokenURI(newTokenUri);
     }
 
     function collectCreatorFees(address recipient) external onlyOwner {
@@ -404,5 +484,14 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
 
     function env() internal view returns (Env memory) {
         return Env({modules: modules, poolId: POOL_ID, emaWindow: EMA_WINDOW, protocolFee: protocolFee});
+    }
+
+    function _consumeTimelock() internal {
+        if (executableAt[msg.data] == 0) revert DataNotTimelocked();
+        if (block.timestamp < executableAt[msg.data]) revert TimelockNotExpired();
+        if (abdicated[msg.sig]) revert Abdicated();
+
+        executableAt[msg.data] = 0;
+        emit Accept(msg.sig, msg.data);
     }
 }
