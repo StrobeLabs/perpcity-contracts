@@ -44,9 +44,6 @@ abstract contract Base is Test {
     string public constant MARKET_NAME = "Test Perp";
     string public constant MARKET_SYMBOL = "TEST";
     string public constant MARKET_TOKEN_URI = "test-uri";
-    bytes32 public constant NAME = bytes32("Test Perp");
-    bytes32 public constant SYMBOL = bytes32("TEST");
-    bytes32 public constant TOKEN_URI = bytes32("test-uri");
 
     address public immutable OPEN_MAKER_CALLER = makeAddr("maker");
     address public immutable MAKER_HOLDER = makeAddr("makerHolder");
@@ -193,7 +190,9 @@ abstract contract Base is Test {
             priceImpact: priceImpact_,
             pricing: pricing_
         });
-        perp = Perp(perpFactory.createPerp(FEE_RECIPIENT, NAME, SYMBOL, TOKEN_URI, modules_, EMA_WINDOW));
+        perp = Perp(
+            perpFactory.createPerp(FEE_RECIPIENT, MARKET_NAME, MARKET_SYMBOL, MARKET_TOKEN_URI, modules_, EMA_WINDOW)
+        );
         poolId = perp.POOL_ID();
     }
 

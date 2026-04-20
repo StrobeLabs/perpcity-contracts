@@ -22,3 +22,7 @@ error PositionDoesNotExist();
 error LongUtilizationExceeded();
 error ShortUtilizationExceeded();
 error InsufficientLiquidityToFill();
+error DataAlreadyPending();
+error DataNotTimelocked();
+error TimelockNotExpired();
+error Abdicated();
