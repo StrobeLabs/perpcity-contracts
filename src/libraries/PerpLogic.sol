@@ -80,10 +80,10 @@ library PerpLogic {
         uint160 sqrtPu = TickMath.getSqrtPriceAtTick(maker.tickUpper);
 
         MakerFunding memory makerFunding = makerCumlFunding(s, maker.tickLower, maker.tickUpper, snap.tick);
-        (int256 feesAccrued, int256 funding, uint256 longUtil, uint256 shortUtil) =
-            makerFeesAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
+        MakerTimeFees memory timeFees = makerFeesAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
 
-        pos.margin = (pos.margin.toInt256() + p.marginDelta + lpFees.toInt256() - feesAccrued).toUint256().toUint128();
+        pos.margin =
+            (pos.margin.toInt256() + p.marginDelta + lpFees.toInt256() - timeFees.total).toUint256().toUint128();
         pos.delta = pos.delta + delta;
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
 
@@ -105,7 +105,7 @@ library PerpLogic {
 
             s.positions[p.posId] = pos;
             s.makers[p.posId] = maker;
-            emit MakerAdjusted(p.posId, pos, maker, funding, longUtil, shortUtil, lpFees);
+            emit MakerAdjusted(p.posId, pos, maker, timeFees.total, timeFees.longUtil, timeFees.shortUtil, lpFees);
         } else {
             if (!isTickInitialized(env.poolId, maker.tickLower)) deleteTick(s, maker.tickLower);
             if (!isTickInitialized(env.poolId, maker.tickUpper)) deleteTick(s, maker.tickUpper);
@@ -120,11 +120,13 @@ library PerpLogic {
                 s.positions[p.posId] = pos;
                 s.takers[p.posId] = taker;
                 updateOpenInterest(s, 0, pos.delta.amount0());
-                emit MakerConverted(p.posId, pos, maker, taker, funding, longUtil, shortUtil, lpFees);
+                emit MakerConverted(
+                    p.posId, pos, maker, taker, timeFees.total, timeFees.longUtil, timeFees.shortUtil, lpFees
+                );
             } else {
                 transferMargin(s.solvencyState, -(pos.margin.toInt128() + pos.delta.amount1()), msg.sender);
                 burn = true;
-                emit MakerClosed(p.posId, pos, maker, funding, longUtil, shortUtil, lpFees);
+                emit MakerClosed(p.posId, pos, maker, timeFees.total, timeFees.longUtil, timeFees.shortUtil, lpFees);
                 delete s.positions[p.posId];
             }
 
@@ -153,13 +155,12 @@ library PerpLogic {
         (uint256 val, int256 pnl) =
             valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
         MakerFunding memory makerFunding = makerCumlFunding(s, maker.tickLower, maker.tickUpper, snap.tick);
-        (int256 feesAccrued, int256 funding, uint256 longUtil, uint256 shortUtil) =
-            makerFeesAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
+        MakerTimeFees memory timeFees = makerFeesAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
         int256 liqFeeAmt = val.fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
 
         (Delta delta, uint256 lpFees) = modifyLiq(posId, maker.tickLower, maker.tickUpper, -maker.liquidity.toInt128());
 
-        int256 netMargin = pos.margin.toInt256() + lpFees.toInt256() - feesAccrued - liqFeeAmt;
+        int256 netMargin = pos.margin.toInt256() + lpFees.toInt256() - timeFees.total - liqFeeAmt;
         pos.delta = pos.delta + delta;
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
 
@@ -180,11 +181,11 @@ library PerpLogic {
             Taker memory taker = Taker(s.cumls.longUtilPaymentsX96, s.cumls.shortUtilPaymentsX96);
             s.takers[posId] = taker;
             updateOpenInterest(s, 0, pos.delta.amount0());
-            emit MakerConverted(posId, pos, maker, taker, funding, longUtil, shortUtil, lpFees);
+            emit MakerConverted(posId, pos, maker, taker, timeFees.total, timeFees.longUtil, timeFees.shortUtil, lpFees);
         } else {
             transferMargin(s.solvencyState, -(pos.margin.toInt128() + pos.delta.amount1()), owner);
             burn = true;
-            emit MakerClosed(posId, pos, maker, funding, longUtil, shortUtil, lpFees);
+            emit MakerClosed(posId, pos, maker, timeFees.total, timeFees.longUtil, timeFees.shortUtil, lpFees);
             delete s.positions[posId];
         }
 
@@ -207,11 +208,10 @@ library PerpLogic {
         uint160 sqrtPu = TickMath.getSqrtPriceAtTick(maker.tickUpper);
 
         MakerFunding memory makerFunding = makerCumlFunding(s, maker.tickLower, maker.tickUpper, snap.tick);
-        (int256 feesAccrued, int256 funding, uint256 longUtil, uint256 shortUtil) =
-            makerFeesAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
+        MakerTimeFees memory timeFees = makerFeesAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
         (, uint256 lpFees) = modifyLiq(posId, maker.tickLower, maker.tickUpper, 0);
 
-        int256 marginBefore = pos.margin.toInt256() - lpFees.toInt256() - feesAccrued;
+        int256 marginBefore = pos.margin.toInt256() - lpFees.toInt256() - timeFees.total;
         pos.margin = (marginBefore + marginIn.toInt256()).toUint256().toUint128();
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
 
@@ -230,7 +230,9 @@ library PerpLogic {
 
         refreshRatesAndEmas(s, env, snap.spots);
         transferMargin(s.solvencyState, marginIn.toInt128(), address(this));
-        emit MakerBackstopped(posId, pos, maker, marginIn, posRecipient, funding, longUtil, shortUtil, lpFees);
+        emit MakerBackstopped(
+            posId, pos, maker, marginIn, posRecipient, timeFees.total, timeFees.longUtil, timeFees.shortUtil, lpFees
+        );
     }
 
     function openTaker(PerpStorage storage s, Env memory env, uint256 posId, OpenTakerParams calldata p) external {
@@ -633,7 +635,7 @@ library PerpLogic {
         MakerFunding memory makerFunding,
         uint160 sqrtPriceL,
         uint160 sqrtPriceU
-    ) internal view returns (int256 total, int256 funding, uint256 longUtil, uint256 shortUtil) {
+    ) internal view returns (MakerTimeFees memory timeFees) {
         int256 baseFunding = pos.delta.amount0().sFullMulDiv(s.cumls.fundingX96 - pos.lastCumlFundingX96, Q96, true);
 
         int256 perpAmtBelow = LiqAmts.getAmount0ForLiquidity(sqrtPriceL, sqrtPriceU, maker.liquidity).toInt256();
@@ -647,12 +649,14 @@ library PerpLogic {
         int256 fundingWithin =
             maker.liquidity.toInt256().sFullMulDiv(fundingDivSqrtAmmPriceX96 - fundingDivSqrtUpperX96, Q96, true);
 
-        funding = baseFunding + fundingBelow + fundingWithin;
+        timeFees.funding = baseFunding + fundingBelow + fundingWithin;
 
-        longUtil = maker.capacity.long.fullMulDiv(s.cumls.longUtilEarningsX96 - maker.lastLongUtilEarningsX96, Q96);
-        shortUtil = maker.capacity.short.fullMulDiv(s.cumls.shortUtilEarningsX96 - maker.lastShortUtilEarningsX96, Q96);
+        timeFees.longUtil =
+            maker.capacity.long.fullMulDiv(s.cumls.longUtilEarningsX96 - maker.lastLongUtilEarningsX96, Q96);
+        timeFees.shortUtil =
+            maker.capacity.short.fullMulDiv(s.cumls.shortUtilEarningsX96 - maker.lastShortUtilEarningsX96, Q96);
 
-        total = funding - (longUtil + shortUtil).toInt256();
+        timeFees.total = timeFees.funding - (timeFees.longUtil + timeFees.shortUtil).toInt256();
     }
 
     function takerFeesAccrued(PerpStorage storage s, Taker memory taker, Position memory pos)
