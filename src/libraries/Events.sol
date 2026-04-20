@@ -76,7 +76,6 @@ event LossSocialized(uint256 originalAmount, uint256 feeCharged, uint128 badDebt
 event TickInitialized(int24 tick, TickInfo tickInfo);
 event TickDeleted(int24 tick);
 
-
 event Submit(bytes4 indexed selector, bytes data, uint256 executableAt);
 event Revoke(address indexed caller, bytes4 indexed selector, bytes data);
 event Accept(bytes4 indexed selector, bytes data);
