@@ -60,7 +60,7 @@ library PerpLogic {
 
         refreshRatesAndEmas(s, env, snap.spots);
         transferMargin(s.solvencyState, p.margin.toInt128(), address(this));
-        emit MakerOpened(posId, s.positions[posId], s.makers[posId]);
+        emit MakerOpened(posId, p.holder, s.positions[posId], s.makers[posId]);
     }
 
     function adjustMaker(PerpStorage storage s, Env memory env, AdjustMakerParams calldata p)
@@ -258,7 +258,7 @@ library PerpLogic {
         if (!isHealthy(netMargin.toInt256() + pnl, val, initMr)) revert MarginRatioTooLow();
 
         transferMargin(s.solvencyState, (netMargin + sr.lpFeeAmt).toInt128(), address(this));
-        emit TakerOpened(posId, s.positions[posId], s.takers[posId], sr);
+        emit TakerOpened(posId, p.holder, s.positions[posId], s.takers[posId], sr);
     }
 
     function adjustTaker(PerpStorage storage s, Env memory env, AdjustTakerParams calldata p)

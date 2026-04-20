@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import "./SharedStructs.sol";
 
-event MakerOpened(uint256 posId, Position position, Maker maker);
+event MakerOpened(uint256 posId, address indexed holder, Position position, Maker maker);
 event MakerAdjusted(
     uint256 posId,
     Position position,
@@ -45,7 +45,7 @@ event MakerBackstopped(
     uint256 lpFees
 );
 
-event TakerOpened(uint256 posId, Position position, Taker taker, SwapResult sr);
+event TakerOpened(uint256 posId, address indexed holder, Position position, Taker taker, SwapResult sr);
 event TakerAdjusted(uint256 posId, Position position, Taker taker, SwapResult sr, int256 funding, uint256 utilFees);
 event TakerClosed(uint256 posId, Position position, Taker taker, SwapResult sr, int256 funding, uint256 utilFees);
 event TakerLiquidated(uint256 posId, uint256 liqFee, address feeRecipient);
