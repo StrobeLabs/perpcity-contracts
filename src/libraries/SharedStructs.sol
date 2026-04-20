@@ -87,6 +87,9 @@ struct SwapResult {
     uint256 ammPrice;
     int256 totalFeeAmt;
     uint256 lpFeeAmt;
+    uint256 protocolFeeAmt;
+    uint256 creatorFeeAmt;
+    uint256 insuranceFeeAmt;
 }
 
 struct FeeFund {

@@ -2,6 +2,7 @@
 pragma solidity 0.8.30;
 
 import "./libraries/Errors.sol";
+import "./libraries/Events.sol";
 import "./libraries/Constants.sol";
 import "./libraries/SharedStructs.sol";
 import {PerpLogic} from "./libraries/PerpLogic.sol";
@@ -305,6 +306,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         uint80 creatorFees = s.feeFund.creatorFees;
         SafeTransferLib.safeTransfer(USDC, recipient, creatorFees);
         s.feeFund.creatorFees = 0;
+        emit CreatorFeesCollected(creatorFees, recipient);
     }
 
     function collectProtocolFees(address recipient) external {
@@ -312,10 +314,12 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         uint80 protocolFees = s.feeFund.protocolFees;
         SafeTransferLib.safeTransfer(USDC, recipient, protocolFees);
         s.feeFund.protocolFees = 0;
+        emit ProtocolFeesCollected(protocolFees, recipient);
     }
 
     function syncProtocolFee() external {
         protocolFee = PROTOCOL_FEE_MANAGER.protocolFee();
+        emit ProtocolFeeSynced(protocolFee);
     }
 
     function donate(uint128 amount) external {
@@ -345,7 +349,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
     }
 
     function backstopMaker(uint256 posId, uint128 marginIn, address positionRecipient) external {
-        PerpLogic.backstopMaker(s, env(), posId, marginIn);
+        PerpLogic.backstopMaker(s, env(), posId, marginIn, positionRecipient);
         _transfer(ownerOf(posId), positionRecipient, posId);
     }
 
@@ -369,7 +373,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
 
     function backstopTaker(uint256 posId, uint128 marginIn, address positionRecipient) external {
         if (!_exists(posId)) revert PositionDoesNotExist();
-        PerpLogic.backstopTaker(s, env(), posId, marginIn);
+        PerpLogic.backstopTaker(s, env(), posId, marginIn, positionRecipient);
         _transfer(ownerOf(posId), positionRecipient, posId);
     }
 
