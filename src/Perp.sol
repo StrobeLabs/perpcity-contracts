@@ -14,6 +14,8 @@ import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {IUnlockCallback} from "@uniswap/v4-core/src/interfaces/callback/IUnlockCallback.sol";
 import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
@@ -302,6 +304,12 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         returns (int88 fundingPerDay, uint64 longUtilFeePerDay, uint64 shortUtilFeePerDay, uint40 lastTouch)
     {
         return (s.rates.fundingPerDay, s.rates.longUtilFeePerDay, s.rates.shortUtilFeePerDay, s.rates.lastTouch);
+    }
+
+    function poolState() external view returns (int24 tick, uint160 sqrtPriceX96, uint256 ammPriceX96, uint128 liquidity) {
+        (sqrtPriceX96, tick,,) = StateLibrary.getSlot0(POOL_MANAGER, POOL_ID);
+        ammPriceX96 = FixedPointMathLib.fullMulDivN(sqrtPriceX96, sqrtPriceX96, Q96_RES);
+        liquidity = StateLibrary.getLiquidity(POOL_MANAGER, POOL_ID);
     }
 
     function submit(bytes calldata data) external onlyOwner {

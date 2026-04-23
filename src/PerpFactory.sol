@@ -63,7 +63,7 @@ contract PerpFactory is IPerpFactory {
             hooks: NULL_HOOKS
         });
 
-        POOL_MANAGER.initialize(poolKey, sqrtIndexX96);
+        int24 tick = POOL_MANAGER.initialize(poolKey, sqrtIndexX96);
 
         perp = address(
             new Perp(
@@ -77,7 +77,7 @@ contract PerpFactory is IPerpFactory {
 
         PoolId poolId = poolKey.toId();
         uint256 protocolFee = PROTOCOL_FEE_MANAGER.protocolFee();
-        emit PerpCreated(perp, poolId, modules, indexX96, emaWindow, protocolFee);
+        emit PerpCreated(perp, poolId, modules, indexX96, emaWindow, protocolFee, sqrtIndexX96, tick, owner, name, symbol, tokenUri);
     }
 
     function unlockCallback(bytes calldata data) external returns (bytes memory) {
