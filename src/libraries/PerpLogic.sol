@@ -824,12 +824,13 @@ library PerpLogic {
     }
 
     function transferMargin(PerpStorage storage s, int128 marginDelta, address to) internal {
-        s.solvencyState.totalMargin = (s.solvencyState.totalMargin.toInt256() + marginDelta).toUint256().toUint128();
         if (marginDelta > 0) {
             SafeTransferLib.safeTransferFrom(USDC, msg.sender, address(this), marginDelta.abs());
         } else if (marginDelta < 0) {
             SafeTransferLib.safeTransfer(USDC, to, socializeLoss(s.solvencyState, marginDelta.abs()));
         }
+
+        s.solvencyState.totalMargin = (s.solvencyState.totalMargin.toInt256() + marginDelta).toUint256().toUint128();
         emit MarginTransferred(marginDelta, s.solvencyState.totalMargin);
     }
 }
