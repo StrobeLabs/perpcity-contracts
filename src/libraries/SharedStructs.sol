@@ -74,6 +74,13 @@ struct MakerFunding {
     int256 divSqrtPriceWithinX96;
 }
 
+struct MakerTimeFees {
+    int256 total;
+    int256 funding;
+    uint256 longUtil;
+    uint256 shortUtil;
+}
+
 struct Snapshot {
     int24 tick;
     uint160 sqrtAmmPrice;
@@ -87,6 +94,9 @@ struct SwapResult {
     uint256 ammPrice;
     int256 totalFeeAmt;
     uint256 lpFeeAmt;
+    uint256 protocolFeeAmt;
+    uint256 creatorFeeAmt;
+    uint256 insuranceFeeAmt;
 }
 
 struct FeeFund {

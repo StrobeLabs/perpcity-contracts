@@ -14,6 +14,8 @@ import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {IUnlockCallback} from "@uniswap/v4-core/src/interfaces/callback/IUnlockCallback.sol";
 import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
@@ -304,6 +306,16 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         return (s.rates.fundingPerDay, s.rates.longUtilFeePerDay, s.rates.shortUtilFeePerDay, s.rates.lastTouch);
     }
 
+    function poolState()
+        external
+        view
+        returns (int24 tick, uint160 sqrtPriceX96, uint256 ammPriceX96, uint128 liquidity)
+    {
+        (sqrtPriceX96, tick,,) = StateLibrary.getSlot0(POOL_MANAGER, POOL_ID);
+        ammPriceX96 = FixedPointMathLib.fullMulDivN(sqrtPriceX96, sqrtPriceX96, Q96_RES);
+        liquidity = StateLibrary.getLiquidity(POOL_MANAGER, POOL_ID);
+    }
+
     function submit(bytes calldata data) external onlyOwner {
         if (executableAt[data] != 0) revert DataAlreadyPending();
         bytes4 selector = bytes4(data);
@@ -385,6 +397,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         uint80 creatorFees = s.feeFund.creatorFees;
         SafeTransferLib.safeTransfer(USDC, recipient, creatorFees);
         s.feeFund.creatorFees = 0;
+        emit CreatorFeesCollected(creatorFees, recipient);
     }
 
     function collectProtocolFees(address recipient) external {
@@ -392,10 +405,12 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         uint80 protocolFees = s.feeFund.protocolFees;
         SafeTransferLib.safeTransfer(USDC, recipient, protocolFees);
         s.feeFund.protocolFees = 0;
+        emit ProtocolFeesCollected(protocolFees, recipient);
     }
 
     function syncProtocolFee() external {
         protocolFee = PROTOCOL_FEE_MANAGER.protocolFee();
+        emit ProtocolFeeSynced(protocolFee);
     }
 
     function donate(uint128 amount) external {
@@ -425,7 +440,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
     }
 
     function backstopMaker(uint256 posId, uint128 marginIn, address positionRecipient) external {
-        PerpLogic.backstopMaker(s, env(), posId, marginIn);
+        PerpLogic.backstopMaker(s, env(), posId, marginIn, positionRecipient);
         _transfer(ownerOf(posId), positionRecipient, posId);
     }
 
@@ -449,7 +464,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
 
     function backstopTaker(uint256 posId, uint128 marginIn, address positionRecipient) external {
         if (!_exists(posId)) revert PositionDoesNotExist();
-        PerpLogic.backstopTaker(s, env(), posId, marginIn);
+        PerpLogic.backstopTaker(s, env(), posId, marginIn, positionRecipient);
         _transfer(ownerOf(posId), positionRecipient, posId);
     }
 
