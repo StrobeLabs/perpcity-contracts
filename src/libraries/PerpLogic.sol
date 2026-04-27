@@ -186,25 +186,13 @@ library PerpLogic {
             s.takers[posId] = taker;
             updateOpenInterest(s, 0, pos.delta.amount0());
             emit MakerConverted(
-                posId,
-                timeFees.funding,
-                timeFees.longUtil,
-                timeFees.shortUtil,
-                lpFees,
-                liqFeeAmt.toUint256(),
-                true
+                posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees, liqFeeAmt.toUint256(), true
             );
         } else {
             transferMargin(s, -(pos.margin.toInt128() + pos.delta.amount1()), owner);
             burn = true;
             emit MakerClosed(
-                posId,
-                timeFees.funding,
-                timeFees.longUtil,
-                timeFees.shortUtil,
-                lpFees,
-                liqFeeAmt.toUint256(),
-                true
+                posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees, liqFeeAmt.toUint256(), true
             );
             delete s.positions[posId];
         }
@@ -740,6 +728,7 @@ library PerpLogic {
 
         if (startingTick != endingTick) emit TicksCrossed(startingTick, endingTick, zeroForOne);
     }
+
     function makerCumlFunding(PerpStorage storage s, int24 lowerTick, int24 upperTick, int24 currentTick)
         internal
         view

@@ -306,7 +306,11 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         return (s.rates.fundingPerDay, s.rates.longUtilFeePerDay, s.rates.shortUtilFeePerDay, s.rates.lastTouch);
     }
 
-    function poolState() external view returns (int24 tick, uint160 sqrtPriceX96, uint256 ammPriceX96, uint128 liquidity) {
+    function poolState()
+        external
+        view
+        returns (int24 tick, uint160 sqrtPriceX96, uint256 ammPriceX96, uint128 liquidity)
+    {
         (sqrtPriceX96, tick,,) = StateLibrary.getSlot0(POOL_MANAGER, POOL_ID);
         ammPriceX96 = FixedPointMathLib.fullMulDivN(sqrtPriceX96, sqrtPriceX96, Q96_RES);
         liquidity = StateLibrary.getLiquidity(POOL_MANAGER, POOL_ID);

@@ -77,7 +77,9 @@ contract PerpFactory is IPerpFactory {
 
         PoolId poolId = poolKey.toId();
         uint256 protocolFee = PROTOCOL_FEE_MANAGER.protocolFee();
-        emit PerpCreated(perp, poolId, modules, indexX96, emaWindow, protocolFee, sqrtIndexX96, tick, owner, name, symbol, tokenUri);
+        emit PerpCreated(
+            perp, poolId, modules, indexX96, emaWindow, protocolFee, sqrtIndexX96, tick, owner, name, symbol, tokenUri
+        );
     }
 
     function unlockCallback(bytes calldata data) external returns (bytes memory) {
