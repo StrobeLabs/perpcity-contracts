@@ -218,7 +218,7 @@ library PerpLogic {
         MakerTimeFees memory timeFees = makerFeesAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
         (, uint256 lpFees) = modifyLiq(posId, maker.tickLower, maker.tickUpper, 0);
 
-        int256 marginBefore = pos.margin.toInt256() - lpFees.toInt256() - timeFees.total;
+        int256 marginBefore = pos.margin.toInt256() + lpFees.toInt256() - timeFees.total;
         pos.margin = (marginBefore + marginIn.toInt256()).toUint256().toUint128();
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
 
