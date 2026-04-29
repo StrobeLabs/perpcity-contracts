@@ -264,7 +264,8 @@ library PerpLogic {
         (uint256 val, int256 pnl) = valPnl(sr.delta, markPrice(env.modules.pricing, newSpots, s.emas));
         if (!isHealthy(netMargin.toInt256() + pnl, val, initMr)) revert MarginRatioTooLow();
 
-        transferMargin(s, (netMargin + sr.lpFeeAmt).toInt128(), address(this));
+        transferMargin(s, p.margin.toInt128(), address(this));
+        s.solvencyState.totalMargin -= (sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt).toUint128();
         emit TakerOpened(posId, sr);
     }
 
