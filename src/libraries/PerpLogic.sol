@@ -342,7 +342,7 @@ library PerpLogic {
 
         if (isHealthy(netMargin + pnl, val, pos.liqMarginRatio)) revert NotLiquidatable();
 
-        Delta netDelta = pos.delta - sr.delta;
+        Delta netDelta = pos.delta + sr.delta;
         int256 equity = netMargin + netDelta.amount1();
         uint256 remainingEquity = accountBadDebt(s, equity);
         closeTaker(s, owner, posId, remainingEquity);
