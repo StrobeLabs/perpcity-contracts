@@ -191,7 +191,15 @@ abstract contract Base is Test {
             pricing: pricing_
         });
         perp = Perp(
-            perpFactory.createPerp(FEE_RECIPIENT, MARKET_NAME, MARKET_SYMBOL, MARKET_TOKEN_URI, modules_, EMA_WINDOW)
+            perpFactory.createPerp(
+                FEE_RECIPIENT,
+                MARKET_NAME,
+                MARKET_SYMBOL,
+                MARKET_TOKEN_URI,
+                modules_,
+                EMA_WINDOW,
+                keccak256(abi.encode(address(this), block.timestamp, gasleft()))
+            )
         );
         poolId = perp.POOL_ID();
     }
