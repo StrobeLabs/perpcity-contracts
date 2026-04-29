@@ -429,17 +429,20 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
 
     function adjustMaker(AdjustMakerParams calldata params) external {
         if (!_isApprovedOrOwner(msg.sender, params.posId)) revert UnauthorizedCaller();
+        if (s.makers[params.posId].liquidity == 0) revert NonMakerPosition();
         bool burn = PerpLogic.adjustMaker(s, env(), params);
         if (burn) _burn(params.posId);
     }
 
     function liquidateMaker(uint256 posId, address liquidationFeeRecipient) external {
         if (!_exists(posId)) revert PositionDoesNotExist();
+        if (s.makers[posId].liquidity == 0) revert NonMakerPosition();
         bool burn = PerpLogic.liquidateMaker(s, env(), posId, ownerOf(posId), liquidationFeeRecipient);
         if (burn) _burn(posId);
     }
 
     function backstopMaker(uint256 posId, uint128 marginIn, address positionRecipient) external {
+        if (s.makers[posId].liquidity == 0) revert NonMakerPosition();
         PerpLogic.backstopMaker(s, env(), posId, marginIn, positionRecipient);
         _transfer(ownerOf(posId), positionRecipient, posId);
     }
@@ -452,18 +455,21 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
 
     function adjustTaker(AdjustTakerParams calldata params) external {
         if (!_isApprovedOrOwner(msg.sender, params.posId)) revert UnauthorizedCaller();
+        if (s.makers[params.posId].liquidity != 0) revert NonTakerPosition();
         bool burn = PerpLogic.adjustTaker(s, env(), params);
         if (burn) _burn(params.posId);
     }
 
     function liquidateTaker(uint256 posId, address liquidationFeeRecipient) external {
         if (!_exists(posId)) revert PositionDoesNotExist();
+        if (s.makers[posId].liquidity != 0) revert NonTakerPosition();
         PerpLogic.liquidateTaker(s, env(), posId, ownerOf(posId), liquidationFeeRecipient);
         _burn(posId);
     }
 
     function backstopTaker(uint256 posId, uint128 marginIn, address positionRecipient) external {
         if (!_exists(posId)) revert PositionDoesNotExist();
+        if (s.makers[posId].liquidity != 0) revert NonTakerPosition();
         PerpLogic.backstopTaker(s, env(), posId, marginIn, positionRecipient);
         _transfer(ownerOf(posId), positionRecipient, posId);
     }

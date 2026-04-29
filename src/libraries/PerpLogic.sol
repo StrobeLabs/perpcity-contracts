@@ -69,7 +69,6 @@ library PerpLogic {
     {
         Position memory pos = s.positions[p.posId];
         Maker memory maker = s.makers[p.posId];
-        if (maker.liquidity == 0) revert NonMakerPosition();
 
         Snapshot memory snap = accrue(s, env);
 
@@ -150,7 +149,6 @@ library PerpLogic {
     ) external returns (bool burn) {
         Position memory pos = s.positions[posId];
         Maker memory maker = s.makers[posId];
-        if (maker.liquidity == 0) revert NonMakerPosition();
 
         Snapshot memory snap = accrue(s, env);
 
@@ -207,7 +205,6 @@ library PerpLogic {
     {
         Position memory pos = s.positions[posId];
         Maker memory maker = s.makers[posId];
-        if (maker.liquidity == 0) revert NonMakerPosition();
 
         Snapshot memory snap = accrue(s, env);
 
@@ -273,8 +270,6 @@ library PerpLogic {
         external
         returns (bool burn)
     {
-        if (s.makers[p.posId].liquidity != 0) revert NonTakerPosition();
-
         Position memory pos = s.positions[p.posId];
         Taker memory taker = s.takers[p.posId];
 
@@ -325,8 +320,6 @@ library PerpLogic {
         address owner,
         address liquidationFeeRecipient
     ) external {
-        if (s.makers[posId].liquidity != 0) revert NonTakerPosition();
-
         Position memory pos = s.positions[posId];
         Taker memory taker = s.takers[posId];
 
@@ -357,8 +350,6 @@ library PerpLogic {
     function backstopTaker(PerpStorage storage s, Env memory env, uint256 posId, uint128 marginIn, address posRecipient)
         external
     {
-        if (s.makers[posId].liquidity != 0) revert NonTakerPosition();
-
         Position memory pos = s.positions[posId];
         Taker memory taker = s.takers[posId];
 
