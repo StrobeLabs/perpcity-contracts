@@ -5,6 +5,8 @@
   via_ir = true
   optimizer = true
   optimizer_runs = 1
+  bytecode_hash = "none"
+  cbor_metadata = false
 
 remappings = [
   "@forge-std/=lib/forge-std/",

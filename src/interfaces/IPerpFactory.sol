@@ -26,4 +26,14 @@ interface IPerpFactory {
     error StartingPriceTooLow();
     error StartingPriceTooHigh();
     error EmaWindowTooLow();
+
+    function createPerp(
+        address owner,
+        string memory name,
+        string memory symbol,
+        string memory tokenUri,
+        Modules memory modules,
+        uint24 emaWindow,
+        bytes32 salt
+    ) external returns (address perp);
 }

@@ -4,10 +4,11 @@ pragma solidity 0.8.30;
 import {POOL_MANAGER} from "./libraries/Constants.sol";
 import {ERC20} from "@solady/src/tokens/ERC20.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {IAccountingToken} from "./interfaces/IAccountingToken.sol";
 
 /// @title AccountingToken
 /// @notice A valueless token representing either perp contracts or usd, only held by Uniswap PoolManager
-contract AccountingToken is ERC20 {
+contract AccountingToken is ERC20, IAccountingToken {
     /// @notice The total supply of the accounting token
     uint256 public constant ACCOUNTING_TOKEN_SUPPLY = type(uint120).max;
 
