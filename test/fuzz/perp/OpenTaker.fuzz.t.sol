@@ -94,7 +94,7 @@ contract OpenTakerFuzzTest is BaseFuzz {
         return sel == MarginTooLow.selector || sel == ZeroDelta.selector || sel == MarginRatioTooLow.selector
             || sel == MinAmtUnmet.selector || sel == LongUtilizationExceeded.selector
             || sel == ShortUtilizationExceeded.selector || sel == PriceImpactTooHigh.selector
-            || sel == PositionValueTooLow.selector || sel == InsufficientLiquidityToFill.selector;
+            || sel == InsufficientLiquidityToFill.selector;
     }
 
     function _selectorMessage(bytes4 sel) internal pure returns (string memory) {

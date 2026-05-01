@@ -14,9 +14,16 @@ contract PerpLogicMathFuzzTest is Test {
         h = new PerpLogicHarness();
     }
 
-    function testFuzz_isHealthy_revertsOnZeroPosVal(int256 equity, uint24 refMr) public {
+    function testFuzz_isHealthy_revertsOnZeroPosValWithPositiveEquity(uint256 equity, uint24 refMr) public {
+        equity = bound(equity, 1, uint256(uint128(type(int128).max)));
         vm.expectRevert();
-        h.isHealthy(equity, 0, refMr);
+        h.isHealthy(int256(equity), 0, refMr);
+    }
+
+    function testFuzz_isHealthy_zeroPosValAndZeroEquity_returnsTrueOnlyAtRefZero(uint24 refMr) public view {
+        bool healthy = h.isHealthy(int256(0), 0, refMr);
+        if (refMr == 0) assertTrue(healthy, "zero refMr is satisfied by anything");
+        else assertFalse(healthy, "non-zero refMr cannot be satisfied with zero equity");
     }
 
     uint256 internal constant MAX_INT128 = uint256(uint128(type(int128).max));

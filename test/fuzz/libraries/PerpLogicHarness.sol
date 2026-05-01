@@ -6,7 +6,6 @@ import {Capacity} from "../../../src/libraries/SharedStructs.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {Q96, Q96_RES, E6} from "../../../src/libraries/Constants.sol";
-import {PositionValueTooLow} from "../../../src/libraries/Errors.sol";
 
 contract PerpLogicHarness {
     using FixedPointMathLib for *;
@@ -20,9 +19,7 @@ contract PerpLogicHarness {
     }
 
     function isHealthy(int256 equity, uint256 posVal, uint24 refMr) external pure returns (bool) {
-        if (posVal == 0) revert PositionValueTooLow();
-        uint256 marginRatio = equity <= 0 ? 0 : uint256(equity).fullMulDiv(E6, posVal);
-        return marginRatio >= refMr;
+        return (equity <= 0 ? 0 : uint256(equity).fullMulDiv(E6, posVal)) >= refMr;
     }
 
     function calcCapacity(uint160 sqrtAmmPrice, uint160 sqrtPriceLower, uint160 sqrtPriceUpper, uint128 liquidity)
