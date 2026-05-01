@@ -4,11 +4,13 @@ pragma solidity 0.8.30;
 import {BalanceDelta, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {Capacity} from "../../../src/libraries/SharedStructs.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {Q96, Q96_RES, E6} from "../../../src/libraries/Constants.sol";
 
 contract PerpLogicHarness {
     using FixedPointMathLib for *;
+    using SafeCastLib for uint256;
 
     function valPnlSimple(int128 amt0, int128 amt1, uint256 markP) external pure returns (uint256 posVal, int256 pnl) {
         BalanceDelta delta = toBalanceDelta(amt0, amt1);
@@ -29,12 +31,12 @@ contract PerpLogicHarness {
     {
         if (liquidity == 0) return cap;
         if (sqrtAmmPrice <= sqrtPriceLower) {
-            cap.long = uint128(LiqAmts.getAmount0ForLiquidity(sqrtPriceLower, sqrtPriceUpper, liquidity));
+            cap.long = LiqAmts.getAmount0ForLiquidity(sqrtPriceLower, sqrtPriceUpper, liquidity).toUint128();
         } else if (sqrtAmmPrice < sqrtPriceUpper) {
-            cap.long = uint128(LiqAmts.getAmount0ForLiquidity(sqrtAmmPrice, sqrtPriceUpper, liquidity));
-            cap.short = uint128(LiqAmts.getAmount0ForLiquidity(sqrtPriceLower, sqrtAmmPrice, liquidity));
+            cap.long = LiqAmts.getAmount0ForLiquidity(sqrtAmmPrice, sqrtPriceUpper, liquidity).toUint128();
+            cap.short = LiqAmts.getAmount0ForLiquidity(sqrtPriceLower, sqrtAmmPrice, liquidity).toUint128();
         } else {
-            cap.short = uint128(LiqAmts.getAmount0ForLiquidity(sqrtPriceLower, sqrtPriceUpper, liquidity));
+            cap.short = LiqAmts.getAmount0ForLiquidity(sqrtPriceLower, sqrtPriceUpper, liquidity).toUint128();
         }
     }
 }

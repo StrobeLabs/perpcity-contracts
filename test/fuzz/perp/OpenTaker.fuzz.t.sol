@@ -49,16 +49,22 @@ contract OpenTakerFuzzTest is BaseFuzz {
     function testFuzz_openTaker_longShortSymmetry(uint256 sizeRaw) public {
         int256 size = int256(_bound(sizeRaw, 0.05e6, 0.3e6));
 
-        (uint256 longMargin, bool longOk) = _openTakerInFreshPerp(size);
-        if (!longOk) return;
-        (uint256 shortMargin, bool shortOk) = _openTakerInFreshPerp(-size);
-        if (!shortOk) return;
+        (uint256 longMargin, bool longOk, bytes4 longSel) = _openTakerInFreshPerp(size);
+        if (!longOk) {
+            assertTrue(_isExpectedOpenTakerRevert(longSel), _selectorMessage(longSel));
+            return;
+        }
+        (uint256 shortMargin, bool shortOk, bytes4 shortSel) = _openTakerInFreshPerp(-size);
+        if (!shortOk) {
+            assertTrue(_isExpectedOpenTakerRevert(shortSel), _selectorMessage(shortSel));
+            return;
+        }
 
         assertGt(longMargin, 0, "long margin must be positive after open");
         assertGt(shortMargin, 0, "short margin must be positive after open");
     }
 
-    function _openTakerInFreshPerp(int256 size) internal returns (uint256 marginOut, bool ok) {
+    function _openTakerInFreshPerp(int256 size) internal returns (uint256 marginOut, bool ok, bytes4 sel) {
         (, Perp perp,) = deployBeaconAndPerp();
         openMaker(perp, OPEN_MAKER_CALLER, MAKER_HOLDER, MAKER_MARGIN, LIQUIDITY, TICK_LOWER, TICK_UPPER);
 
@@ -77,9 +83,10 @@ contract OpenTakerFuzzTest is BaseFuzz {
             vm.stopPrank();
             marginOut = position(perp, posId).margin;
             ok = true;
-        } catch {
+        } catch (bytes memory reason) {
             vm.stopPrank();
             ok = false;
+            sel = _firstSelector(reason);
         }
     }
 

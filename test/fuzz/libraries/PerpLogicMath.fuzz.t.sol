@@ -6,6 +6,7 @@ import {PerpLogicHarness} from "./PerpLogicHarness.sol";
 import {Capacity} from "../../../src/libraries/SharedStructs.sol";
 import {Q96, MIN_TICK, MAX_TICK} from "../../../src/libraries/Constants.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 
 contract PerpLogicMathFuzzTest is Test {
     PerpLogicHarness internal h;
@@ -14,9 +15,12 @@ contract PerpLogicMathFuzzTest is Test {
         h = new PerpLogicHarness();
     }
 
+    /// @dev With positive equity and zero posVal, isHealthy delegates to fullMulDiv(E6, 0)
+    /// which reverts via solady's FullMulDivFailed. Pin to that selector so an unrelated
+    /// future revert doesn't make the test silently still pass.
     function testFuzz_isHealthy_revertsOnZeroPosValWithPositiveEquity(uint256 equity, uint24 refMr) public {
         equity = bound(equity, 1, uint256(uint128(type(int128).max)));
-        vm.expectRevert();
+        vm.expectRevert(FixedPointMathLib.FullMulDivFailed.selector);
         h.isHealthy(int256(equity), 0, refMr);
     }
 
@@ -105,7 +109,7 @@ contract PerpLogicMathFuzzTest is Test {
     }
 
     function testFuzz_calcCapacity_aboveRangeNoLong(uint128 liquidity) public view {
-        liquidity = uint128(bound(uint256(liquidity), 0, type(uint128).max));
+        liquidity = uint128(bound(uint256(liquidity), 1, type(uint128).max));
         int24 tickLower = 100;
         int24 tickUpper = 200;
         uint160 sqrtL = TickMath.getSqrtPriceAtTick(tickLower);
@@ -116,7 +120,7 @@ contract PerpLogicMathFuzzTest is Test {
     }
 
     function testFuzz_calcCapacity_belowRangeNoShort(uint128 liquidity) public view {
-        liquidity = uint128(bound(uint256(liquidity), 0, type(uint128).max));
+        liquidity = uint128(bound(uint256(liquidity), 1, type(uint128).max));
         int24 tickLower = 100;
         int24 tickUpper = 200;
         uint160 sqrtL = TickMath.getSqrtPriceAtTick(tickLower);
