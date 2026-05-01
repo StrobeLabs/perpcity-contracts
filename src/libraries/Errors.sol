@@ -17,7 +17,6 @@ error TicksOutOfBounds();
 error MarginRatioTooLow();
 error PriceImpactTooHigh();
 error UnauthorizedCaller();
-error PositionValueTooLow();
 error PositionDoesNotExist();
 error LongUtilizationExceeded();
 error ShortUtilizationExceeded();

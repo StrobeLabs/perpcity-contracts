@@ -69,7 +69,6 @@ library PerpLogic {
     {
         Position memory pos = s.positions[p.posId];
         Maker memory maker = s.makers[p.posId];
-        if (maker.liquidity == 0) revert NonMakerPosition();
 
         Snapshot memory snap = accrue(s, env);
 
@@ -150,7 +149,6 @@ library PerpLogic {
     ) external returns (bool burn) {
         Position memory pos = s.positions[posId];
         Maker memory maker = s.makers[posId];
-        if (maker.liquidity == 0) revert NonMakerPosition();
 
         Snapshot memory snap = accrue(s, env);
 
@@ -207,7 +205,6 @@ library PerpLogic {
     {
         Position memory pos = s.positions[posId];
         Maker memory maker = s.makers[posId];
-        if (maker.liquidity == 0) revert NonMakerPosition();
 
         Snapshot memory snap = accrue(s, env);
 
@@ -264,7 +261,8 @@ library PerpLogic {
         (uint256 val, int256 pnl) = valPnl(sr.delta, markPrice(env.modules.pricing, newSpots, s.emas));
         if (!isHealthy(netMargin.toInt256() + pnl, val, initMr)) revert MarginRatioTooLow();
 
-        transferMargin(s, (netMargin + sr.lpFeeAmt).toInt128(), address(this));
+        transferMargin(s, p.margin.toInt128(), address(this));
+        s.solvencyState.totalMargin -= (sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt).toUint128();
         emit TakerOpened(posId, sr);
     }
 
@@ -272,8 +270,6 @@ library PerpLogic {
         external
         returns (bool burn)
     {
-        if (s.makers[p.posId].liquidity != 0) revert NonTakerPosition();
-
         Position memory pos = s.positions[p.posId];
         Taker memory taker = s.takers[p.posId];
 
@@ -289,6 +285,7 @@ library PerpLogic {
 
         (int256 accruedFees, int256 funding, uint256 util) = takerFeesAccrued(s, taker, pos);
         int256 netMargin = pos.margin.toInt128() + p.marginDelta - accruedFees - sr.totalFeeAmt;
+        s.solvencyState.totalMargin -= (sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt).toUint128();
 
         pos.delta = netDelta;
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
@@ -323,8 +320,6 @@ library PerpLogic {
         address owner,
         address liquidationFeeRecipient
     ) external {
-        if (s.makers[posId].liquidity != 0) revert NonTakerPosition();
-
         Position memory pos = s.positions[posId];
         Taker memory taker = s.takers[posId];
 
@@ -339,10 +334,11 @@ library PerpLogic {
         (int256 accruedFees, int256 funding, uint256 util) = takerFeesAccrued(s, taker, pos);
         int256 liqFeeAmt = val.fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
         int256 netMargin = pos.margin.toInt128() - accruedFees - sr.totalFeeAmt - liqFeeAmt;
+        s.solvencyState.totalMargin -= (sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt).toUint128();
 
         if (isHealthy(netMargin + pnl, val, pos.liqMarginRatio)) revert NotLiquidatable();
 
-        Delta netDelta = pos.delta - sr.delta;
+        Delta netDelta = pos.delta + sr.delta;
         int256 equity = netMargin + netDelta.amount1();
         uint256 remainingEquity = accountBadDebt(s, equity);
         closeTaker(s, owner, posId, remainingEquity);
@@ -354,8 +350,6 @@ library PerpLogic {
     function backstopTaker(PerpStorage storage s, Env memory env, uint256 posId, uint128 marginIn, address posRecipient)
         external
     {
-        if (s.makers[posId].liquidity != 0) revert NonTakerPosition();
-
         Position memory pos = s.positions[posId];
         Taker memory taker = s.takers[posId];
 
@@ -517,9 +511,7 @@ library PerpLogic {
     }
 
     function isHealthy(int256 equity, uint256 posVal, uint24 refMr) internal pure returns (bool) {
-        if (posVal == 0) revert PositionValueTooLow();
-        uint256 marginRatio = equity <= 0 ? 0 : equity.toUint256().fullMulDiv(E6, posVal);
-        return marginRatio >= refMr;
+        return (equity <= 0 ? 0 : equity.toUint256().fullMulDiv(E6, posVal)) >= refMr;
     }
 
     function calcCapacity(uint160 sqrtAmmPrice, uint160 sqrtPriceLower, uint160 sqrtPriceUpper, uint128 liquidity)
@@ -527,8 +519,6 @@ library PerpLogic {
         pure
         returns (Capacity memory cap)
     {
-        if (liquidity == 0) return cap;
-
         if (sqrtAmmPrice <= sqrtPriceLower) {
             cap.long = LiqAmts.getAmount0ForLiquidity(sqrtPriceLower, sqrtPriceUpper, liquidity).toUint128();
         } else if (sqrtAmmPrice < sqrtPriceUpper) {
