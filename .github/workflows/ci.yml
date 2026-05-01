@@ -33,7 +33,7 @@ jobs:
 
       - run: forge fmt --check
 
-  test:
+  unit:
     runs-on:
       group: Anvil Runners
     steps:
@@ -57,37 +57,58 @@ jobs:
           path: |
             out
             cache
-          key: forge-${{ runner.os }}-${{ hashFiles('foundry.toml', 'lib/**/*.sol', 'src/**/*.sol') }}
+          key: forge-unit-${{ runner.os }}-${{ hashFiles('foundry.toml', 'lib/**/*.sol', 'src/**/*.sol') }}
           restore-keys: |
-            forge-${{ runner.os }}-
+            forge-unit-${{ runner.os }}-
 
       - name: Run unit tests
         run: forge test -vvv --no-match-contract '(Fuzz|Invariant)Test$'
 
+  fuzz:
+    runs-on:
+      group: Anvil Runners
+    steps:
+      - name: Setup SSH for private submodules
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
+
+      - uses: actions/checkout@v6
+
+      - name: Checkout submodules
+        run: git submodule update --init --recursive
+
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.7.0
+
+      - name: Cache forge build
+        uses: actions/cache@v4
+        with:
+          path: |
+            out
+            cache
+          key: forge-fuzz-${{ runner.os }}-${{ hashFiles('foundry.toml', 'lib/**/*.sol', 'src/**/*.sol') }}
+          restore-keys: |
+            forge-fuzz-${{ runner.os }}-
+
       - name: Run stateless fuzz tests
-        id: fuzz
         run: |
           set -o pipefail
           forge test -vvv --threads "${FORGE_THREADS}" --match-contract 'FuzzTest$' 2>&1 | tee fuzz-output.txt
 
-      - name: Run invariant tests
-        id: invariant
-        run: |
-          set -o pipefail
-          forge test -vvv --threads "${FORGE_THREADS}" --match-contract 'InvariantTest$' 2>&1 | tee invariant-output.txt
-
-      - name: Surface fuzz/invariant seeds for reproduction
+      - name: Surface fuzz seeds for reproduction
         if: always()
         run: |
           {
-            echo "## Fuzz / invariant seeds"
+            echo "## Fuzz seeds"
             echo
             echo 'Reproduce a failure locally with:'
             echo '```'
             echo 'FOUNDRY_FUZZ_SEED=<seed> forge test --match-test <name>'
             echo '```'
             echo
-            echo '### Captured seeds — fuzz'
+            echo '### Captured seeds'
             echo '```'
             if [ -f fuzz-output.txt ]; then
               grep -E -i 'fuzz seed:|counterexample' fuzz-output.txt || echo 'No seeds captured.'
@@ -95,8 +116,53 @@ jobs:
               echo 'fuzz step did not run.'
             fi
             echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  invariant:
+    runs-on:
+      group: Anvil Runners
+    steps:
+      - name: Setup SSH for private submodules
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
+
+      - uses: actions/checkout@v6
+
+      - name: Checkout submodules
+        run: git submodule update --init --recursive
+
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.7.0
+
+      - name: Cache forge build
+        uses: actions/cache@v4
+        with:
+          path: |
+            out
+            cache
+          key: forge-invariant-${{ runner.os }}-${{ hashFiles('foundry.toml', 'lib/**/*.sol', 'src/**/*.sol') }}
+          restore-keys: |
+            forge-invariant-${{ runner.os }}-
+
+      - name: Run invariant tests
+        run: |
+          set -o pipefail
+          forge test -vvv --threads "${FORGE_THREADS}" --match-contract 'InvariantTest$' 2>&1 | tee invariant-output.txt
+
+      - name: Surface invariant seeds for reproduction
+        if: always()
+        run: |
+          {
+            echo "## Invariant seeds"
             echo
-            echo '### Captured seeds — invariant'
+            echo 'Reproduce a failure locally with:'
+            echo '```'
+            echo 'FOUNDRY_FUZZ_SEED=<seed> forge test --match-test <name>'
+            echo '```'
+            echo
+            echo '### Captured seeds'
             echo '```'
             if [ -f invariant-output.txt ]; then
               grep -E -i 'fuzz seed:|counterexample|invariant.*seed' invariant-output.txt || echo 'No seeds captured.'
