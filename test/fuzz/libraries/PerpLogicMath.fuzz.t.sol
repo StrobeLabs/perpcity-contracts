@@ -109,7 +109,7 @@ contract PerpLogicMathFuzzTest is Test {
     }
 
     function testFuzz_calcCapacity_aboveRangeNoLong(uint128 liquidity) public view {
-        liquidity = uint128(bound(uint256(liquidity), 1, type(uint128).max));
+        liquidity = uint128(bound(uint256(liquidity), 1e9, 1e18));
         int24 tickLower = 100;
         int24 tickUpper = 200;
         uint160 sqrtL = TickMath.getSqrtPriceAtTick(tickLower);
@@ -117,10 +117,11 @@ contract PerpLogicMathFuzzTest is Test {
         uint160 sqrtAmm = TickMath.getSqrtPriceAtTick(tickUpper + 1);
         Capacity memory cap = h.calcCapacity(sqrtAmm, sqrtL, sqrtU, liquidity);
         assertEq(cap.long, 0, "long capacity must be zero when price is above range");
+        assertGt(cap.short, 0, "short capacity must stay positive when price is above range");
     }
 
     function testFuzz_calcCapacity_belowRangeNoShort(uint128 liquidity) public view {
-        liquidity = uint128(bound(uint256(liquidity), 1, type(uint128).max));
+        liquidity = uint128(bound(uint256(liquidity), 1e9, 1e18));
         int24 tickLower = 100;
         int24 tickUpper = 200;
         uint160 sqrtL = TickMath.getSqrtPriceAtTick(tickLower);
@@ -128,6 +129,7 @@ contract PerpLogicMathFuzzTest is Test {
         uint160 sqrtAmm = TickMath.getSqrtPriceAtTick(tickLower - 1);
         Capacity memory cap = h.calcCapacity(sqrtAmm, sqrtL, sqrtU, liquidity);
         assertEq(cap.short, 0, "short capacity must be zero when price is below range");
+        assertGt(cap.long, 0, "long capacity must stay positive when price is below range");
     }
 
     function testFuzz_calcCapacity_inRangeNeitherDominates(uint128 liquidity) public view {

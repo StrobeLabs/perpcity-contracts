@@ -50,15 +50,13 @@ contract OpenTakerFuzzTest is BaseFuzz {
         int256 size = int256(_bound(sizeRaw, 0.05e6, 0.3e6));
 
         (uint256 longMargin, bool longOk, bytes4 longSel) = _openTakerInFreshPerp(size);
-        if (!longOk) {
-            assertTrue(_isExpectedOpenTakerRevert(longSel), _selectorMessage(longSel));
-            return;
-        }
         (uint256 shortMargin, bool shortOk, bytes4 shortSel) = _openTakerInFreshPerp(-size);
-        if (!shortOk) {
-            assertTrue(_isExpectedOpenTakerRevert(shortSel), _selectorMessage(shortSel));
-            return;
-        }
+
+        if (!longOk) assertTrue(_isExpectedOpenTakerRevert(longSel), _selectorMessage(longSel));
+        if (!shortOk) assertTrue(_isExpectedOpenTakerRevert(shortSel), _selectorMessage(shortSel));
+
+        assertEq(longOk, shortOk, "asymmetric outcome for +/- size");
+        if (!longOk) return;
 
         assertGt(longMargin, 0, "long margin must be positive after open");
         assertGt(shortMargin, 0, "short margin must be positive after open");
