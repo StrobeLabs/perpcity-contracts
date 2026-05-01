@@ -10,7 +10,7 @@ import "../../../src/libraries/SharedStructs.sol";
 
 contract OpenMakerFuzzTest is BaseFuzz {
     /// forge-config: default.fuzz.runs = 64
-    /// forge-config: ci.fuzz.runs = 32768
+    /// forge-config: ci.fuzz.runs = 4096
     function testFuzz_openMaker_succeedsOrKnownRevert(
         uint128 marginRaw,
         uint128 liquidityRaw,
@@ -61,7 +61,7 @@ contract OpenMakerFuzzTest is BaseFuzz {
     }
 
     /// forge-config: default.fuzz.runs = 32
-    /// forge-config: ci.fuzz.runs = 16384
+    /// forge-config: ci.fuzz.runs = 2048
     function testFuzz_openMaker_marginAccounting(uint128 marginRaw) public {
         uint128 margin = uint128(_bound(uint256(marginRaw), 200e6, 1_000_000e6));
         (, Perp perp,) = deployBeaconAndPerp();

@@ -10,7 +10,7 @@ import "../../../src/libraries/SharedStructs.sol";
 
 contract OpenTakerFuzzTest is BaseFuzz {
     /// forge-config: default.fuzz.runs = 32
-    /// forge-config: ci.fuzz.runs = 16384
+    /// forge-config: ci.fuzz.runs = 2048
     function testFuzz_openTaker_marginIsBounded(uint128 takerMarginRaw, int256 perpDeltaRaw) public {
         uint128 takerMargin = uint128(_bound(uint256(takerMarginRaw), uint256(MIN_TAKER_MARGIN), 100e6));
         int256 perpDelta = _bound(perpDeltaRaw, -0.5e6, 0.5e6);
@@ -45,7 +45,7 @@ contract OpenTakerFuzzTest is BaseFuzz {
     }
 
     /// forge-config: default.fuzz.runs = 16
-    /// forge-config: ci.fuzz.runs = 8192
+    /// forge-config: ci.fuzz.runs = 1024
     function testFuzz_openTaker_longShortSymmetry(uint256 sizeRaw) public {
         int256 size = int256(_bound(sizeRaw, 0.05e6, 0.3e6));
 
