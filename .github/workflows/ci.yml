@@ -2,6 +2,8 @@ name: Foundry
 
 env:
   FOUNDRY_PROFILE: "ci"
+  # 0 = auto-detect logical cores (xlarge runner has many)
+  FORGE_THREADS: "0"
 
 on:
   push:
@@ -26,6 +28,8 @@ jobs:
         run: git submodule update --init --recursive
 
       - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.7.0
 
       - run: forge fmt --check
 
@@ -44,5 +48,37 @@ jobs:
         run: git submodule update --init --recursive
 
       - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.7.0
 
-      - run: forge test -vvv
+      - name: Cache forge build
+        uses: actions/cache@v4
+        with:
+          path: |
+            out
+            cache
+          key: forge-${{ runner.os }}-${{ hashFiles('foundry.toml', 'lib/**/*.sol', 'src/**/*.sol') }}
+          restore-keys: |
+            forge-${{ runner.os }}-
+
+      - name: Run tests with parallel fuzz workers
+        run: |
+          set -o pipefail
+          forge test -vvv --threads "${FORGE_THREADS}" 2>&1 | tee forge-output.txt
+
+      - name: Surface fuzz/invariant seeds for reproduction
+        if: always()
+        run: |
+          {
+            echo "## Fuzz / invariant seeds"
+            echo
+            echo 'Reproduce a failure locally with:'
+            echo '```'
+            echo 'FOUNDRY_FUZZ_SEED=<seed> forge test --match-test <name>'
+            echo '```'
+            echo
+            echo '### Captured seeds'
+            echo '```'
+            grep -E -i 'fuzz seed:|counterexample|invariant.*seed' forge-output.txt || echo 'No seeds captured.'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

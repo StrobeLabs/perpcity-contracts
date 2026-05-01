@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {Test} from "forge-std/Test.sol";
+import {PerpLogicHarness} from "./PerpLogicHarness.sol";
+import {Capacity} from "../../../src/libraries/SharedStructs.sol";
+import {Q96, MIN_TICK, MAX_TICK} from "../../../src/libraries/Constants.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+
+contract PerpLogicMathFuzzTest is Test {
+    PerpLogicHarness internal h;
+
+    function setUp() public {
+        h = new PerpLogicHarness();
+    }
+
+    function testFuzz_isHealthy_revertsOnZeroPosVal(int256 equity, uint24 refMr) public {
+        vm.expectRevert();
+        h.isHealthy(equity, 0, refMr);
+    }
+
+    uint256 internal constant MAX_INT128 = uint256(uint128(type(int128).max));
+    uint256 internal constant MAX_UINT128 = type(uint128).max;
+
+    function testFuzz_isHealthy_negativeEquityNeverHealthy(uint256 negEq, uint256 posVal, uint24 refMr) public view {
+        negEq = bound(negEq, 1, MAX_INT128);
+        posVal = bound(posVal, 1, MAX_UINT128);
+        refMr = uint24(bound(uint256(refMr), 1, type(uint24).max));
+        bool healthy = h.isHealthy(-int256(negEq), posVal, refMr);
+        assertFalse(healthy, "negative equity must never be healthy when refMr > 0");
+    }
+
+    function testFuzz_isHealthy_zeroEquityHealthyOnlyAtRefZero(uint256 posVal, uint24 refMr) public view {
+        posVal = bound(posVal, 1, MAX_UINT128);
+        bool healthy = h.isHealthy(int256(0), posVal, refMr);
+        if (refMr == 0) assertTrue(healthy, "zero refMr means anything is healthy");
+        else assertFalse(healthy, "zero equity cannot satisfy positive refMr");
+    }
+
+    function testFuzz_isHealthy_monotoneInEquity(uint256 eqLow, uint256 eqBump, uint256 posVal, uint24 refMr)
+        public
+        view
+    {
+        eqLow = bound(eqLow, 0, MAX_INT128 / 2);
+        eqBump = bound(eqBump, 0, MAX_INT128 / 2);
+        posVal = bound(posVal, 1, MAX_UINT128);
+
+        bool lo = h.isHealthy(int256(eqLow), posVal, refMr);
+        bool hi = h.isHealthy(int256(eqLow + eqBump), posVal, refMr);
+
+        if (lo) assertTrue(hi, "isHealthy must be monotone-increasing in equity");
+    }
+
+    function testFuzz_isHealthy_monotoneInPosVal(uint256 equity, uint256 posValLow, uint256 posValBump, uint24 refMr)
+        public
+        view
+    {
+        equity = bound(equity, 0, MAX_INT128);
+        posValLow = bound(posValLow, 1, MAX_UINT128 / 2);
+        posValBump = bound(posValBump, 0, MAX_UINT128 / 2);
+
+        uint256 posValHigh = posValLow + posValBump;
+        bool lo = h.isHealthy(int256(equity), posValLow, refMr);
+        bool hi = h.isHealthy(int256(equity), posValHigh, refMr);
+
+        if (hi) assertTrue(lo, "isHealthy must be monotone-decreasing in posVal");
+    }
+
+    function testFuzz_valPnlSimple_posValIsAbsPerpValue(int128 amt0, int128 amt1, uint256 markP) public view {
+        markP = bound(markP, 0, MAX_UINT128);
+        (uint256 posVal, int256 pnl) = h.valPnlSimple(amt0, amt1, markP);
+        pnl;
+        uint256 absA0 = uint256(amt0 < 0 ? -int256(amt0) : int256(amt0));
+        uint256 expected = (absA0 * markP) / Q96;
+        assertEq(posVal, expected, "posVal must equal |amt0| * markP / Q96");
+    }
+
+    function testFuzz_valPnlSimple_zeroDeltaProducesZero(uint256 markP) public view {
+        markP = bound(markP, 0, MAX_UINT128);
+        (uint256 posVal, int256 pnl) = h.valPnlSimple(0, 0, markP);
+        assertEq(posVal, 0, "posVal of zero delta must be zero");
+        assertEq(pnl, int256(0), "pnl of zero delta must be zero");
+    }
+
+    function testFuzz_calcCapacity_zeroLiquidityProducesZero(uint160 sqrtAmm) public view {
+        uint160 sqrtL = TickMath.getSqrtPriceAtTick(0);
+        uint160 sqrtU = TickMath.getSqrtPriceAtTick(60);
+        sqrtAmm = uint160(
+            bound(
+                uint256(sqrtAmm),
+                uint256(TickMath.getSqrtPriceAtTick(MIN_TICK)),
+                uint256(TickMath.getSqrtPriceAtTick(MAX_TICK))
+            )
+        );
+        Capacity memory cap = h.calcCapacity(sqrtAmm, sqrtL, sqrtU, 0);
+        assertEq(cap.long, 0);
+        assertEq(cap.short, 0);
+    }
+
+    function testFuzz_calcCapacity_aboveRangeNoLong(uint128 liquidity) public view {
+        liquidity = uint128(bound(uint256(liquidity), 0, type(uint128).max));
+        int24 tickLower = 100;
+        int24 tickUpper = 200;
+        uint160 sqrtL = TickMath.getSqrtPriceAtTick(tickLower);
+        uint160 sqrtU = TickMath.getSqrtPriceAtTick(tickUpper);
+        uint160 sqrtAmm = TickMath.getSqrtPriceAtTick(tickUpper + 1);
+        Capacity memory cap = h.calcCapacity(sqrtAmm, sqrtL, sqrtU, liquidity);
+        assertEq(cap.long, 0, "long capacity must be zero when price is above range");
+    }
+
+    function testFuzz_calcCapacity_belowRangeNoShort(uint128 liquidity) public view {
+        liquidity = uint128(bound(uint256(liquidity), 0, type(uint128).max));
+        int24 tickLower = 100;
+        int24 tickUpper = 200;
+        uint160 sqrtL = TickMath.getSqrtPriceAtTick(tickLower);
+        uint160 sqrtU = TickMath.getSqrtPriceAtTick(tickUpper);
+        uint160 sqrtAmm = TickMath.getSqrtPriceAtTick(tickLower - 1);
+        Capacity memory cap = h.calcCapacity(sqrtAmm, sqrtL, sqrtU, liquidity);
+        assertEq(cap.short, 0, "short capacity must be zero when price is below range");
+    }
+
+    function testFuzz_calcCapacity_inRangeNeitherDominates(uint128 liquidity) public view {
+        liquidity = uint128(bound(uint256(liquidity), 1e9, 1e18));
+        int24 tickLower = 100;
+        int24 tickUpper = 200;
+        uint160 sqrtL = TickMath.getSqrtPriceAtTick(tickLower);
+        uint160 sqrtU = TickMath.getSqrtPriceAtTick(tickUpper);
+        uint160 sqrtAmm = TickMath.getSqrtPriceAtTick(150);
+        Capacity memory cap = h.calcCapacity(sqrtAmm, sqrtL, sqrtU, liquidity);
+        assertGt(cap.long, 0, "in-range should produce positive long capacity");
+        assertGt(cap.short, 0, "in-range should produce positive short capacity");
+    }
+}
