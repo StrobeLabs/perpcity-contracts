@@ -61,10 +61,20 @@ jobs:
           restore-keys: |
             forge-${{ runner.os }}-
 
-      - name: Run tests with parallel fuzz workers
+      - name: Run unit tests
+        run: forge test -vvv --no-match-contract '(Fuzz|Invariant)Test$'
+
+      - name: Run stateless fuzz tests
+        id: fuzz
         run: |
           set -o pipefail
-          forge test -vvv --threads "${FORGE_THREADS}" 2>&1 | tee forge-output.txt
+          forge test -vvv --threads "${FORGE_THREADS}" --match-contract 'FuzzTest$' 2>&1 | tee fuzz-output.txt
+
+      - name: Run invariant tests
+        id: invariant
+        run: |
+          set -o pipefail
+          forge test -vvv --threads "${FORGE_THREADS}" --match-contract 'InvariantTest$' 2>&1 | tee invariant-output.txt
 
       - name: Surface fuzz/invariant seeds for reproduction
         if: always()
@@ -77,8 +87,21 @@ jobs:
             echo 'FOUNDRY_FUZZ_SEED=<seed> forge test --match-test <name>'
             echo '```'
             echo
-            echo '### Captured seeds'
+            echo '### Captured seeds — fuzz'
             echo '```'
-            grep -E -i 'fuzz seed:|counterexample|invariant.*seed' forge-output.txt || echo 'No seeds captured.'
+            if [ -f fuzz-output.txt ]; then
+              grep -E -i 'fuzz seed:|counterexample' fuzz-output.txt || echo 'No seeds captured.'
+            else
+              echo 'fuzz step did not run.'
+            fi
+            echo '```'
+            echo
+            echo '### Captured seeds — invariant'
+            echo '```'
+            if [ -f invariant-output.txt ]; then
+              grep -E -i 'fuzz seed:|counterexample|invariant.*seed' invariant-output.txt || echo 'No seeds captured.'
+            else
+              echo 'invariant step did not run.'
+            fi
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
