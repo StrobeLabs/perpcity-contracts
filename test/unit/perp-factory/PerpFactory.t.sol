@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {Base} from "../../NewBase.sol";
+import {Perp} from "../../../src/Perp.sol";
+import {Modules} from "../../../src/libraries/SharedStructs.sol";
+import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
+import {IFees} from "../../../src/interfaces/modules/IFees.sol";
+import {IFunding} from "../../../src/interfaces/modules/IFunding.sol";
+import {IMarginRatios} from "../../../src/interfaces/modules/IMarginRatios.sol";
+import {IPriceImpact} from "../../../src/interfaces/modules/IPriceImpact.sol";
+import {IPricing} from "../../../src/interfaces/modules/IPricing.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {IPerpFactory} from "../../../src/interfaces/IPerpFactory.sol";
+import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
+import {POOL_MANAGER, Q96, MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96} from "../../../src/libraries/Constants.sol";
+import {console2} from "forge-std/console2.sol";
+
+contract CreatePerpTest is Base {
+    using SafeTransferLib for address;
+
+    function test_createPerp() public {
+        uint256 gasBefore = gasleft();
+
+        Perp perp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT));
+
+        uint256 gasAfter = gasleft();
+        console2.log("createPerp gas used", gasBefore - gasAfter);
+
+        // registered in perp factory
+        assert(PERP_FACTORY.perps(address(perp)));
+
+        // params initialized
+        assertEq(perp.owner(), PERP_OWNER);
+        assertEq(perp.name(), PERP_NAME);
+        assertEq(perp.symbol(), PERP_SYMBOL);
+        assertEq(perp.tokenURI(0), PERP_TOKEN_URI);
+        assertEq(perp.EMA_WINDOW(), EMA_WINDOW);
+
+        // module params initialized
+        (
+            IBeacon storedBeacon,
+            IFees storedFees,
+            IFunding storedFunding,
+            IMarginRatios storedMarginRatios,
+            IPriceImpact storedPriceImpact,
+            IPricing storedPricing
+        ) = perp.modules();
+        assertEq(address(storedBeacon), address(modules.beacon));
+        assertEq(address(storedFees), address(modules.fees));
+        assertEq(address(storedFunding), address(modules.funding));
+        assertEq(address(storedMarginRatios), address(modules.marginRatios));
+        assertEq(address(storedPriceImpact), address(modules.priceImpact));
+        assertEq(address(storedPricing), address(modules.pricing));
+
+        // misc perp state
+        assertEq(address(perp.PROTOCOL_FEE_MANAGER()), address(PROTOCOL_FEE_MANAGER));
+        assertEq(perp.protocolFee(), PROTOCOL_FEE);
+        assertEq(perp.nextPosId(), 1);
+
+        // last touch timestamp
+        (,,, uint40 lastTouch) = perp.rates();
+        assertEq(lastTouch, block.timestamp);
+
+        // emas
+        (uint128 ammEma, uint128 indexEma) = perp.emas();
+        assertEq(ammEma, INITIAL_INDEX);
+        assertEq(indexEma, INITIAL_INDEX);
+
+        // currency balances
+        address currency0 = Currency.unwrap(perp.CURRENCY_0());
+        address currency1 = Currency.unwrap(perp.CURRENCY_1());
+        assertEq(currency0.balanceOf(address(POOL_MANAGER)), currency0.totalSupply());
+        assertEq(currency1.balanceOf(address(POOL_MANAGER)), currency1.totalSupply());
+
+        // uniswap pool state
+        PoolKey memory poolKey = perp.poolKey();
+        assertEq(PoolId.unwrap(perp.POOL_ID()), PoolId.unwrap(poolKey.toId()));
+        (uint160 sqrtAmmPriceX96,,,) = StateLibrary.getSlot0(POOL_MANAGER, poolKey.toId());
+        uint256 ammPriceX96 = FixedPointMathLib.fullMulDiv(sqrtAmmPriceX96, sqrtAmmPriceX96, Q96);
+        assertApproxEqRel(ammPriceX96, INITIAL_INDEX, 0.0001e18); // 0.01% delta
+    }
+
+    function test_createPerp_Reverts_EmaWindowTooLow() public {
+        uint24 emaWindow = 0;
+        vm.expectRevert(IPerpFactory.EmaWindowTooLow.selector);
+        PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, emaWindow, PERP_SALT);
+    }
+
+    function test_createPerp_Reverts_StartingPriceTooLow() public {
+        uint256 indexX96 = Q96 / 1000001; // slightly less than minimum of 1e-6
+        IBeacon beacon = new IdentityBeacon(ecdsaVerifier, indexX96);
+        modules.beacon = beacon;
+
+        vm.expectRevert(IPerpFactory.StartingPriceTooLow.selector);
+        PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT);
+    }
+
+    function test_createPerp_Reverts_StartingPriceTooHigh() public {
+        uint256 indexX96 = Q96 * 1000001; // slightly greater than maximum of 1e6
+        IBeacon beacon = new IdentityBeacon(ecdsaVerifier, indexX96);
+        modules.beacon = beacon;
+
+        vm.expectRevert(IPerpFactory.StartingPriceTooHigh.selector);
+        PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT);
+    }
+
+    function test_unlockCallback_Reverts_NotPoolManager() public {
+        vm.expectRevert(IPerpFactory.NotPoolManager.selector);
+        PERP_FACTORY.unlockCallback("");
+    }
+}

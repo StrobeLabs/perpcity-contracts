@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {Base} from "../../NewBase.sol";
+import {AccountingToken} from "../../../src/AccountingToken.sol";
+import {Perp} from "../../../src/Perp.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+
+contract AccountingTokenTest is Base {
+    AccountingToken public currency0;
+    AccountingToken public currency1;
+
+    function setUp() public override {
+        super.setUp();
+
+        Perp perp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT));
+        currency0 = AccountingToken(Currency.unwrap(perp.CURRENCY_0()));
+        currency1 = AccountingToken(Currency.unwrap(perp.CURRENCY_1()));
+    }
+
+    function test_initialize_Reverts_AlreadyInitialized() public {
+        vm.expectRevert(AccountingToken.AlreadyInitialized.selector);
+        currency0.initialize(address(0));
+
+        vm.expectRevert(AccountingToken.AlreadyInitialized.selector);
+        currency1.initialize(address(0));
+    }
+
+    function test_initialize_Reverts_TransferNotAllowed() public {
+        address currencyHolder = makeAddr("currencyHolder");
+        address currencyReceiver = makeAddr("currencyReceiver");
+        deal(address(currency0), currencyHolder, 1);
+        deal(address(currency1), currencyHolder, 1);
+
+        vm.expectRevert(AccountingToken.TransferNotAllowed.selector);
+        vm.prank(currencyHolder);
+        currency0.transfer(currencyReceiver, 1);
+
+        vm.expectRevert(AccountingToken.TransferNotAllowed.selector);
+        vm.prank(currencyHolder);
+        currency1.transfer(currencyReceiver, 1);
+    }
+}

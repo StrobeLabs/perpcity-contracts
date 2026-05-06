@@ -18,6 +18,8 @@ import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol
 import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 
+import {console2} from "forge-std/console2.sol";
+
 library PerpLogic {
     using FixedPointMathLib for *;
     using SignedFixedPointMathLib for *;
@@ -94,6 +96,9 @@ library PerpLogic {
         Capacity memory cap = calcCapacity(snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidityDelta.abs().toUint128());
         updateCapacity(s, cap, p.liquidityDelta > 0);
 
+        console2.log("s longCap", s.cap.long);
+        console2.log("s shortCap", s.cap.short);
+
         if (p.marginDelta < 0 && pos.margin.toInt256() < INT_MIN_OPENING_MARGIN) revert MarginTooLow();
         transferMargin(s, p.marginDelta, msg.sender);
 
@@ -106,6 +111,10 @@ library PerpLogic {
                 maker.capacity.long += cap.long;
                 maker.capacity.short += cap.short;
             } else {
+                console2.log("capacity.long", maker.capacity.long);
+                console2.log("capacity.short", maker.capacity.short);
+                console2.log("cap.long", cap.long);
+                console2.log("cap.short", cap.short);
                 maker.capacity.long -= cap.long;
                 maker.capacity.short -= cap.short;
             }
@@ -497,7 +506,7 @@ library PerpLogic {
         sr.lpFeeAmt = volume.fullMulDivUp(lpFee, E6);
         POOL_MANAGER.unlock(abi.encode(DONATE, abi.encode(sr.lpFeeAmt)));
 
-        sr.protocolFeeAmt = volume.fullMulDiv(env.protocolFee, E6);
+        sr.protocolFeeAmt = volume.fullMulDivUp(env.protocolFee, E6);
         sr.creatorFeeAmt = volume.fullMulDivUp(creatorFee, E6);
         sr.insuranceFeeAmt = volume.fullMulDivUp(insuranceFee, E6);
 
@@ -511,7 +520,7 @@ library PerpLogic {
     }
 
     function isHealthy(int256 equity, uint256 posVal, uint24 refMr) internal pure returns (bool) {
-        return (equity <= 0 ? 0 : equity.toUint256().fullMulDiv(E6, posVal)) >= refMr;
+        return (equity <= 0 ? 0 : equity.toUint256().fullMulDiv(E6, posVal + 1)) >= refMr;
     }
 
     function calcCapacity(uint160 sqrtAmmPrice, uint160 sqrtPriceLower, uint160 sqrtPriceUpper, uint128 liquidity)

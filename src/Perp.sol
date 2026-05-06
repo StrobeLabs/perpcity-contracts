@@ -169,20 +169,20 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 contract Perp is IUnlockCallback, ERC721, Ownable {
     using SafeCastLib for *;
 
-    IProtocolFeeManager internal immutable PROTOCOL_FEE_MANAGER;
+    IProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER;
 
     uint256 public immutable EMA_WINDOW;
     PoolId public immutable POOL_ID;
-    Currency internal immutable CURRENCY_0;
-    Currency internal immutable CURRENCY_1;
+    Currency public immutable CURRENCY_0;
+    Currency public immutable CURRENCY_1;
 
     string internal name_;
     string internal symbol_;
     string internal tokenUri_;
 
     PerpStorage internal s;
-    uint256 internal nextPosId;
-    uint256 internal protocolFee;
+    uint256 public nextPosId;
+    uint256 public protocolFee;
     uint256 public timelock;
     Modules public modules;
     mapping(bytes => uint256) public executableAt;
@@ -304,6 +304,14 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         returns (int88 fundingPerDay, uint64 longUtilFeePerDay, uint64 shortUtilFeePerDay, uint40 lastTouch)
     {
         return (s.rates.fundingPerDay, s.rates.longUtilFeePerDay, s.rates.shortUtilFeePerDay, s.rates.lastTouch);
+    }
+
+    function emas() external view returns (uint128 ammPrice, uint128 index) {
+        return (s.emas.ammPrice, s.emas.index);
+    }
+
+    function cumulatives() external view returns (int256 fundingX96, int256 fundingDivSqrtPX96, uint256 longUtilPaymentsX96, uint256 shortUtilPaymentsX96, uint256 longUtilEarningsX96, uint256 shortUtilEarningsX96) {
+        return (s.cumls.fundingX96, s.cumls.fundingDivSqrtPX96, s.cumls.longUtilPaymentsX96, s.cumls.shortUtilPaymentsX96, s.cumls.longUtilEarningsX96, s.cumls.shortUtilEarningsX96);
     }
 
     function poolState()
