@@ -43,13 +43,14 @@ remappings = [
   include_push_bytes = true
 
 [profile.ci.invariant]
-  # runs * depth = 768_000 calls per invariant. Sized for ~8 minutes wallclock across
-  # all invariants on the xlarge runner.
-  runs = 512
-  depth = 1500
+  # runs * depth = 64_000 calls per invariant. Previous 512x1500 sizing landed at ~104m
+  # wallclock on the Anvil runner (12x over the 8m target); shrink_run_limit similarly
+  # scaled down. Re-evaluate if invariants gain new handler selectors or assertions.
+  runs = 128
+  depth = 500
   fail_on_revert = false
   call_override = false
-  shrink_run_limit = 50000
+  shrink_run_limit = 5000
 
 [rpc_endpoints]
 base = "${BASE_RPC_URL}"
