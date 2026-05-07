@@ -1,237 +1,447 @@
-// // SPDX-License-Identifier: GPL-3.0-or-later
-// pragma solidity 0.8.30;
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
 
-// import {Base} from "../Base.sol";
-// import "../../src/libraries/Errors.sol";
-// import "../../src/libraries/SharedStructs.sol";
-// import {IModuleRegistry} from "../../src/interfaces/IModuleRegistry.sol";
-// import {Perp} from "../../src/Perp.sol";
-// import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-// import {USDC} from "../../src/libraries/Constants.sol";
-// import {WidePriceImpact, FlatFees, FlatMarginRatios} from "../utils/PerpTestModules.sol";
+import {Base} from "../../NewBase.sol";
+import {Perp} from "../../../src/Perp.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import "../../../src/libraries/Constants.sol";
+import "../../../src/libraries/Errors.sol";
+import "../../../src/libraries/SharedStructs.sol";
+import {console2} from "forge-std/console2.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {ERC721} from "@solady/src/tokens/ERC721.sol";
 
-// contract AdjustTakerTest is Base {
-//     function test_adjustTaker_reverts_UnauthorizedCaller() public {
-//         (, Perp perp,) = deployBeaconAndPerp();
-//         openMaker(perp);
+contract AdjustTakerTest is Base {
+    using SafeTransferLib for address;
+    using FixedPointMathLib for *;
+    using SafeCastLib for *;
 
-//         deal(USDC, OPEN_TAKER_CALLER, TAKER_MARGIN);
-//         vm.startPrank(OPEN_TAKER_CALLER);
-//         SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
-//         uint256 posId = perp.openTaker(
-//             OpenTakerParams({
-//                 holder: TAKER_HOLDER, margin: TAKER_MARGIN, perpDelta: TAKER_LONG_PERP_DELTA, amt1Limit: MAX_AMT1_IN
-//             })
-//         );
-//         vm.stopPrank();
+    Perp public perp;
+    uint256 public maker1PosId;
+    uint256 public taker1PosId;
+    uint256 public taker2PosId;
+    Position public taker1PosBefore;
+    Position public taker2PosBefore;
 
-//         vm.expectRevert(UnauthorizedCaller.selector);
-//         vm.prank(OPEN_MAKER_CALLER);
-//         perp.adjustTaker(AdjustTakerParams({posId: posId, marginDelta: 0, perpDelta: 1, amt1Limit: MAX_AMT1_IN}));
-//     }
+    OpenInterest public oiBefore;
 
-//     function test_adjustTaker_success_adds_margin() public {
-//         (, Perp perp,) = deployBeaconAndPerp();
-//         openMaker(perp);
+    function setUp() public override {
+        super.setUp();
+        perp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT));
 
-//         deal(USDC, TAKER_HOLDER, TAKER_MARGIN + 5e6);
-//         vm.startPrank(TAKER_HOLDER);
-//         SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN + 5e6);
-//         uint256 posId = perp.openTaker(
-//             OpenTakerParams({
-//                 holder: TAKER_HOLDER, margin: TAKER_MARGIN, perpDelta: TAKER_LONG_PERP_DELTA, amt1Limit: MAX_AMT1_IN
-//             })
-//         );
-//         perp.adjustTaker(AdjustTakerParams({posId: posId, marginDelta: 5e6, perpDelta: 1, amt1Limit: MAX_AMT1_IN}));
-//         vm.stopPrank();
+        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.startPrank(MAKER_1_OPENER);
+        USDC.safeApprove(address(perp), MAKER_1_MARGIN);
+        maker1PosId = perp.openMaker(maker1Params);
+        vm.stopPrank();
 
-//         Position memory pos = position(perp, posId);
-//         assertGt(pos.margin, 9769481);
-//     }
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        taker1PosId = perp.openTaker(taker1Params);
+        vm.stopPrank();
+        taker1PosBefore = position(perp, taker1PosId);
 
-//     function test_adjustTaker_success_increases_size_and_open_interest() public {
-//         (, Perp perp,) = deployBeaconAndPerp();
-//         openMaker(perp);
+        deal(USDC, TAKER_2_OPENER, TAKER_2_MARGIN);
+        vm.startPrank(TAKER_2_OPENER);
+        USDC.safeApprove(address(perp), TAKER_2_MARGIN);
+        taker2PosId = perp.openTaker(taker2Params);
+        vm.stopPrank();
+        taker2PosBefore = position(perp, taker2PosId);
 
-//         deal(USDC, TAKER_HOLDER, 20e6);
-//         vm.startPrank(TAKER_HOLDER);
-//         SafeTransferLib.safeApprove(USDC, address(perp), 20e6);
-//         uint256 posId = perp.openTaker(
-//             OpenTakerParams({
-//                 holder: TAKER_HOLDER, margin: TAKER_MARGIN, perpDelta: TAKER_LONG_PERP_DELTA, amt1Limit: MAX_AMT1_IN
-//             })
-//         );
-//         perp.adjustTaker(AdjustTakerParams({posId: posId, marginDelta: 5e6, perpDelta: 0.1e6, amt1Limit: MAX_AMT1_IN}));
-//         vm.stopPrank();
+        (oiBefore.long, oiBefore.short) = perp.openInterest();
+    }
 
-//         Position memory pos = position(perp, posId);
-//         assertEq(pos.delta.amount0(), 0.5e6);
+    function test_adjustTaker_AddMargin() public {
+        int128 marginDelta = 5e6; // add $5 of margin
 
-//         (uint128 longOi, uint128 shortOi) = perp.openInterest();
-//         assertEq(longOi, 0.5e6);
-//         assertEq(shortOi, 0);
-//     }
+        deal(USDC, TAKER_1_HOLDER, uint128(marginDelta));
+        deal(USDC, TAKER_2_HOLDER, uint128(marginDelta));
+        uint256 taker1HolderBalanceBefore = USDC.balanceOf(TAKER_1_HOLDER);
+        uint256 taker2HolderBalanceBefore = USDC.balanceOf(TAKER_2_HOLDER);
 
-//     function test_adjustTaker_success_reduces_position_without_closing() public {
-//         WidePriceImpact priceImpact_ = new WidePriceImpact();
+        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
+            posId: taker1PosId,
+            marginDelta: marginDelta,
+            perpDelta: 0,
+            amt1Limit: 0
+        });
+        
+        vm.startPrank(TAKER_1_HOLDER);
+        USDC.safeApprove(address(perp), uint128(marginDelta));
+        perp.adjustTaker(adjustTaker1Params);
+        vm.stopPrank();
 
-//         vm.prank(owner);
-//         moduleRegistry.registerModule(IModuleRegistry.Module.PriceImpact, address(priceImpact_));
+        AdjustTakerParams memory adjustTaker2Params = AdjustTakerParams({
+            posId: taker2PosId,
+            marginDelta: marginDelta,
+            perpDelta: 0,
+            amt1Limit: 0
+        });
 
-//         (, Perp perp,) = deployBeaconAndPerp(pricing, funding, fees, marginRatios, priceImpact_);
-//         openMaker(perp);
+        vm.startPrank(TAKER_2_HOLDER);
+        USDC.safeApprove(address(perp), uint128(marginDelta));
+        perp.adjustTaker(adjustTaker2Params);
+        vm.stopPrank();
 
-//         deal(USDC, TAKER_HOLDER, TAKER_MARGIN);
-//         vm.startPrank(TAKER_HOLDER);
-//         SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
-//         uint256 posId = perp.openTaker(
-//             OpenTakerParams({
-//                 holder: TAKER_HOLDER, margin: TAKER_MARGIN, perpDelta: MEDIUM_LONG_PERP_DELTA, amt1Limit: MAX_AMT1_IN
-//             })
-//         );
-//         perp.adjustTaker(
-//             AdjustTakerParams({posId: posId, marginDelta: 0, perpDelta: -TAKER_LONG_PERP_DELTA, amt1Limit: 0})
-//         );
-//         vm.stopPrank();
+        Position memory taker1After = position(perp, taker1PosId);
+        Position memory taker2After = position(perp, taker2PosId);
+        assertEq(taker1After.margin, taker1PosBefore.margin + uint128(marginDelta));
+        assertEq(taker2After.margin, taker2PosBefore.margin + uint128(marginDelta));
+        assertEq(USDC.balanceOf(TAKER_1_HOLDER), taker1HolderBalanceBefore - uint128(marginDelta));
+        assertEq(USDC.balanceOf(TAKER_2_HOLDER), taker2HolderBalanceBefore - uint128(marginDelta));
+    }
 
-//         Position memory pos = position(perp, posId);
-//         assertEq(pos.delta.amount0(), TAKER_LONG_PERP_DELTA);
+    function test_adjustTaker_RemoveMargin() public {
+        uint256 taker1HolderBalanceBefore = USDC.balanceOf(TAKER_1_HOLDER);
+        uint256 taker2HolderBalanceBefore = USDC.balanceOf(TAKER_2_HOLDER);
 
-//         (uint128 longOi, uint128 shortOi) = perp.openInterest();
-//         assertEq(longOi, uint128(uint256(TAKER_LONG_PERP_DELTA)));
-//         assertEq(shortOi, 0);
-//     }
+        int128 marginDelta = -1e6; // remove $1 of margin
 
-//     function test_adjustTaker_success_handles_short_position_adjustment() public {
-//         (, Perp perp,) = deployBeaconAndPerp();
-//         openMaker(perp);
+        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
+            posId: taker1PosId,
+            marginDelta: marginDelta,
+            perpDelta: 0,
+            amt1Limit: 0
+        });
+        
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(adjustTaker1Params);
 
-//         deal(USDC, TAKER_HOLDER, 20e6);
-//         vm.startPrank(TAKER_HOLDER);
-//         SafeTransferLib.safeApprove(USDC, address(perp), 20e6);
-//         uint256 posId = perp.openTaker(
-//             OpenTakerParams({
-//                 holder: TAKER_HOLDER, margin: TAKER_MARGIN, perpDelta: TAKER_SHORT_PERP_DELTA, amt1Limit: 1
-//             })
-//         );
-//         perp.adjustTaker(AdjustTakerParams({posId: posId, marginDelta: 5e6, perpDelta: -0.1e6, amt1Limit: 1}));
-//         vm.stopPrank();
+        AdjustTakerParams memory adjustTaker2Params = AdjustTakerParams({
+            posId: taker2PosId,
+            marginDelta: marginDelta,
+            perpDelta: 0,
+            amt1Limit: 0
+        });
 
-//         Position memory pos = position(perp, posId);
-//         assertEq(pos.delta.amount0(), -0.5e6);
+        vm.prank(TAKER_2_HOLDER);
+        perp.adjustTaker(adjustTaker2Params);
 
-//         (uint128 longOi, uint128 shortOi) = perp.openInterest();
-//         assertEq(longOi, 0);
-//         assertEq(shortOi, 0.5e6);
-//     }
+        Position memory taker1After = position(perp, taker1PosId);
+        Position memory taker2After = position(perp, taker2PosId);
+        assertEq(taker1After.margin, taker1PosBefore.margin - uint128(marginDelta.abs()));
+        assertEq(taker2After.margin, taker2PosBefore.margin - uint128(marginDelta.abs()));
+        assertEq(USDC.balanceOf(TAKER_1_HOLDER), taker1HolderBalanceBefore + uint128(marginDelta.abs()));
+        assertEq(USDC.balanceOf(TAKER_2_HOLDER), taker2HolderBalanceBefore + uint128(marginDelta.abs()));
+    }
 
-//     function test_adjustTaker_updates_open_interest_when_crossing_zero() public {
-//         (, Perp perp,) = deployBeaconAndPerp();
-//         openMaker(perp);
+    function test_adjustTaker_BuyPerps() public {
+        (,,uint256 ammPriceBefore,) = perp.poolState();
 
-//         deal(USDC, TAKER_HOLDER, 20e6);
-//         vm.startPrank(TAKER_HOLDER);
-//         SafeTransferLib.safeApprove(USDC, address(perp), 20e6);
-//         uint256 posId = perp.openTaker(
-//             OpenTakerParams({
-//                 holder: TAKER_HOLDER, margin: TAKER_MARGIN, perpDelta: TAKER_LONG_PERP_DELTA, amt1Limit: MAX_AMT1_IN
-//             })
-//         );
-//         perp.adjustTaker(AdjustTakerParams({posId: posId, marginDelta: 5e6, perpDelta: -0.8e6, amt1Limit: 1}));
-//         vm.stopPrank();
+        int128 perpDelta = 0.01e6; // buy 0.01 perps
 
-//         Position memory pos = position(perp, posId);
-//         assertEq(pos.delta.amount0(), -0.4e6);
+        // increases the size of the long
+        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
+            posId: taker1PosId,
+            marginDelta: 0,
+            perpDelta: perpDelta,
+            amt1Limit: MAX_AMT1_IN
+        });
 
-//         (uint128 longOi, uint128 shortOi) = perp.openInterest();
-//         assertEq(longOi, 0);
-//         assertEq(shortOi, 0.4e6);
-//     }
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(adjustTaker1Params);
 
-//     function test_adjustTaker_reverts_MarginTooLow_on_excess_withdrawal() public {
-//         (, Perp perp,) = deployBeaconAndPerp();
-//         openMaker(perp);
+        (,,uint256 ammPriceAfterFirstBuy,) = perp.poolState();
+        assertGt(ammPriceAfterFirstBuy, ammPriceBefore);
 
-//         deal(USDC, OPEN_TAKER_CALLER, TAKER_MARGIN);
-//         vm.startPrank(OPEN_TAKER_CALLER);
-//         SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
-//         uint256 posId = perp.openTaker(
-//             OpenTakerParams({
-//                 holder: TAKER_HOLDER, margin: TAKER_MARGIN, perpDelta: TAKER_LONG_PERP_DELTA, amt1Limit: MAX_AMT1_IN
-//             })
-//         );
-//         vm.stopPrank();
+        // decreases the size of the short
+        AdjustTakerParams memory adjustTaker2Params = AdjustTakerParams({
+            posId: taker2PosId,
+            marginDelta: 0,
+            perpDelta: perpDelta,
+            amt1Limit: MAX_AMT1_IN
+        });
 
-//         vm.expectRevert(MarginTooLow.selector);
-//         vm.prank(TAKER_HOLDER);
-//         perp.adjustTaker(AdjustTakerParams({posId: posId, marginDelta: -9e6, perpDelta: 1, amt1Limit: MAX_AMT1_IN}));
-//     }
+        vm.prank(TAKER_2_HOLDER);
+        perp.adjustTaker(adjustTaker2Params);
 
-//     function test_adjustTaker_success_full_close_burns_position_and_zeroes_open_interest() public {
-//         (, Perp perp,) = deployBeaconAndPerp();
-//         openMaker(perp);
+        (,,uint256 ammPriceAfterSecondBuy,) = perp.poolState();
+        assertGt(ammPriceAfterSecondBuy, ammPriceAfterFirstBuy);
 
-//         deal(USDC, OPEN_TAKER_CALLER, TAKER_MARGIN);
-//         vm.startPrank(OPEN_TAKER_CALLER);
-//         SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
-//         uint256 posId = perp.openTaker(
-//             OpenTakerParams({
-//                 holder: TAKER_HOLDER, margin: TAKER_MARGIN, perpDelta: TAKER_LONG_PERP_DELTA, amt1Limit: MAX_AMT1_IN
-//             })
-//         );
-//         vm.stopPrank();
+        Position memory taker1After = position(perp, taker1PosId);
+        Position memory taker2After = position(perp, taker2PosId);
+        assertEq(taker1After.delta.amount0(), taker1PosBefore.delta.amount0() + perpDelta);
+        assertEq(taker2After.delta.amount0(), taker2PosBefore.delta.amount0() + perpDelta);
+        assertLt(taker1After.delta.amount1(), taker1PosBefore.delta.amount1());
+        assertLt(taker2After.delta.amount1(), taker2PosBefore.delta.amount1());
 
-//         uint256 holderBalanceBefore = SafeTransferLib.balanceOf(USDC, TAKER_HOLDER);
+        (uint128 longOiAfter, uint128 shortOiAfter) = perp.openInterest();
+        assertEq(longOiAfter, oiBefore.long + perpDelta.abs());
+        assertEq(shortOiAfter, oiBefore.short - perpDelta.abs());
+    }
 
-//         vm.prank(TAKER_HOLDER);
-//         perp.adjustTaker(
-//             AdjustTakerParams({posId: posId, marginDelta: 0, perpDelta: -TAKER_LONG_PERP_DELTA, amt1Limit: 0})
-//         );
+    function test_adjustTaker_SellPerps() public {
+        (,,uint256 ammPriceBefore,) = perp.poolState();
 
-//         vm.expectRevert();
-//         perp.ownerOf(posId);
+        int128 perpDelta = -0.01e6; // sell 0.01 perps
 
-//         (uint128 longOi, uint128 shortOi) = perp.openInterest();
-//         assertEq(longOi, 0);
-//         assertEq(shortOi, 0);
-//         assertGt(SafeTransferLib.balanceOf(USDC, TAKER_HOLDER), holderBalanceBefore);
-//     }
+        // decreases the size of the long
+        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
+            posId: taker1PosId,
+            marginDelta: 0,
+            perpDelta: perpDelta,
+            amt1Limit: MIN_AMT1_OUT
+        });
 
-//     function test_adjustTaker_withdrawal_fee_reduces_bad_debt_on_close() public {
-//         FlatMarginRatios marginRatios_ = new FlatMarginRatios(1e6, 0.9e6, 0.8e6, 0.1e6, 0.12e6, 0.05e6);
-//         WidePriceImpact priceImpact_ = new WidePriceImpact();
-//         FlatFees fees_ = new FlatFees(0.0001e6, 0.001e6, 0.01e6, 0.01e18, 0.01e18, 2e6);
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(adjustTaker1Params);
 
-//         vm.startPrank(owner);
-//         moduleRegistry.registerModule(IModuleRegistry.Module.Fees, address(fees_));
-//         moduleRegistry.registerModule(IModuleRegistry.Module.MarginRatios, address(marginRatios_));
-//         moduleRegistry.registerModule(IModuleRegistry.Module.PriceImpact, address(priceImpact_));
-//         vm.stopPrank();
+        (,,uint256 ammPriceAfterFirstSell,) = perp.poolState();
+        assertLt(ammPriceAfterFirstSell, ammPriceBefore);
 
-//         (, Perp perp,) = deployBeaconAndPerp(pricing, funding, fees_, marginRatios_, priceImpact_);
-//         openMaker(perp, OPEN_MAKER_CALLER, MAKER_HOLDER, 800e6, EXTRA_LIQUIDITY, TICK_LOWER, TICK_UPPER);
+        // increases the size of the short
+        AdjustTakerParams memory adjustTaker2Params = AdjustTakerParams({
+            posId: taker2PosId,
+            marginDelta: 0,
+            perpDelta: perpDelta,
+            amt1Limit: MIN_AMT1_OUT
+        });
 
-//         uint256 victimPosId = openTaker(perp, TAKER_HOLDER, TAKER_HOLDER, 6e6, MEDIUM_LONG_PERP_DELTA);
-//         uint256 survivorPosId =
-//             openTaker(perp, makeAddr("survivorTaker"), makeAddr("survivorHolder"), 200e6, TAKER_LONG_PERP_DELTA);
-//         openTaker(perp, makeAddr("pressureShort"), makeAddr("pressureShortHolder"), 300e6, LARGE_SHORT_PERP_DELTA);
-//         openTaker(perp, makeAddr("pressureShort2"), makeAddr("pressureShortHolder2"), 200e6, MEDIUM_SHORT_PERP_DELTA);
+        vm.prank(TAKER_2_HOLDER);
+        perp.adjustTaker(adjustTaker2Params);
 
-//         address survivorOwner = perp.ownerOf(survivorPosId);
+        (,,uint256 ammPriceAfterSecondSell,) = perp.poolState();
+        assertLt(ammPriceAfterSecondSell, ammPriceAfterFirstSell);
 
-//         vm.prank(OPEN_MAKER_CALLER);
-//         perp.liquidateTaker(victimPosId, OPEN_MAKER_CALLER);
+        Position memory taker1After = position(perp, taker1PosId);
+        Position memory taker2After = position(perp, taker2PosId);
+        assertEq(taker1After.delta.amount0(), taker1PosBefore.delta.amount0() + perpDelta);
+        assertEq(taker2After.delta.amount0(), taker2PosBefore.delta.amount0() + perpDelta);
+        assertGt(taker1After.delta.amount1(), taker1PosBefore.delta.amount1());
+        assertGt(taker2After.delta.amount1(), taker2PosBefore.delta.amount1());
 
-//         (uint128 debtBefore,) = perp.solvencyState();
-//         uint256 ownerBalanceBefore = SafeTransferLib.balanceOf(USDC, survivorOwner);
+        (uint128 longOiAfter, uint128 shortOiAfter) = perp.openInterest();
+        assertEq(longOiAfter, oiBefore.long - perpDelta.abs());
+        assertEq(shortOiAfter, oiBefore.short + perpDelta.abs());
+    }
 
-//         vm.prank(survivorOwner);
-//         perp.adjustTaker(
-//             AdjustTakerParams({posId: survivorPosId, marginDelta: 0, perpDelta: -TAKER_LONG_PERP_DELTA, amt1Limit: 0})
-//         );
+    function test_adjustTaker_Close() public {
+        AdjustTakerParams memory adjustTakerParams = AdjustTakerParams({
+            posId: taker1PosId,
+            marginDelta: 0,
+            perpDelta: -taker1PosBefore.delta.amount0(),
+            amt1Limit: MIN_AMT1_OUT
+        });
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(adjustTakerParams);
+        
+        AdjustTakerParams memory adjustTaker2Params = AdjustTakerParams({
+            posId: taker2PosId,
+            marginDelta: 0,
+            perpDelta: -taker2PosBefore.delta.amount0(),
+            amt1Limit: MAX_AMT1_IN
+        });
+        vm.prank(TAKER_2_HOLDER);
+        perp.adjustTaker(adjustTaker2Params);
 
-//         (uint128 badDebtAfter,) = perp.solvencyState();
-//         assertLt(badDebtAfter, debtBefore);
-//         assertGt(SafeTransferLib.balanceOf(USDC, survivorOwner), ownerBalanceBefore);
-//     }
-// }
+        vm.expectRevert();
+        perp.ownerOf(taker1PosId);
+        vm.expectRevert();
+        perp.ownerOf(taker2PosId);
+        
+        Position memory taker1After = position(perp, taker1PosId);
+        Position memory taker2After = position(perp, taker2PosId);
+        assertEq(taker1After.delta.amount0(), 0);
+        assertEq(taker2After.delta.amount0(), 0);
+        assertEq(taker1After.delta.amount1(), 0);
+        assertEq(taker2After.delta.amount1(), 0);
+
+        Taker memory taker1AfterDetails = takerDetails(perp, taker1PosId);
+        Taker memory taker2AfterDetails = takerDetails(perp, taker2PosId);
+        assertEq(taker1AfterDetails.lastLongUtilPaymentsX96, 0);
+        assertEq(taker1AfterDetails.lastShortUtilPaymentsX96, 0);
+        assertEq(taker2AfterDetails.lastLongUtilPaymentsX96, 0);
+        assertEq(taker2AfterDetails.lastShortUtilPaymentsX96, 0);
+
+        (uint128 longOiAfter, uint128 shortOiAfter) = perp.openInterest();
+        assertEq(longOiAfter, 0);
+        assertEq(shortOiAfter, 0);
+    }
+
+    function test_adjustTaker_Reverts_UnauthorizedCaller() public {
+        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
+            posId: taker1PosId,
+            marginDelta: 0,
+            perpDelta: 0,
+            amt1Limit: 0
+        });
+        vm.expectRevert(UnauthorizedCaller.selector);
+        perp.adjustTaker(adjustTaker1Params);
+    }
+
+    function test_adjustTaker_Reverts_NonTakerPosition() public {
+        AdjustTakerParams memory adjustTakerParams = AdjustTakerParams({
+            posId: maker1PosId,
+            marginDelta: 0,
+            perpDelta: 0,
+            amt1Limit: 0
+        });
+        vm.expectRevert(NonTakerPosition.selector);
+        vm.prank(MAKER_1_HOLDER);
+        perp.adjustTaker(adjustTakerParams);
+    }
+
+    function test_adjustTaker_Reverts_MaxAmtExceeded() public {
+        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
+            posId: taker1PosId,
+            marginDelta: 0,
+            perpDelta: 1,
+            amt1Limit: 0
+        });
+        vm.expectRevert(MaxAmtExceeded.selector);
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(adjustTaker1Params);
+    }
+
+    function test_adjustTaker_Reverts_MinAmtUnmet() public {
+        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
+            posId: taker1PosId,
+            marginDelta: 0,
+            perpDelta: -1,
+            amt1Limit: type(uint256).max
+        });
+        vm.expectRevert(MinAmtUnmet.selector);
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(adjustTaker1Params);
+    }
+
+    function test_adjustTaker_Reverts_LongUtilizationExceeded() public {
+        (uint128 longCap,) = perp.capacity();
+        uint256 remainingLongCap = longCap - oiBefore.long;
+
+        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
+            posId: taker1PosId,
+            marginDelta: 0,
+            perpDelta: remainingLongCap.toInt256() + 1,
+            amt1Limit: MAX_AMT1_IN
+        });
+        vm.expectRevert(LongUtilizationExceeded.selector);
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(adjustTaker1Params);
+    }
+
+    function test_adjustTaker_Reverts_ShortUtilizationExceeded() public {
+        (,uint128 shortCap) = perp.capacity();
+        uint256 remainingShortCap = shortCap - oiBefore.short;
+
+        AdjustTakerParams memory adjustTaker2Params = AdjustTakerParams({
+            posId: taker2PosId,
+            marginDelta: 0,
+            perpDelta: -remainingShortCap.toInt256() - 1,
+            amt1Limit: MIN_AMT1_OUT
+        });
+        vm.expectRevert(ShortUtilizationExceeded.selector);
+        vm.prank(TAKER_2_HOLDER);
+        perp.adjustTaker(adjustTaker2Params);
+    }
+
+    function test_adjustTaker_Reverts_MarginTooLow() public {
+        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
+            posId: taker1PosId,
+            marginDelta: MIN_OPENING_MARGIN.toInt128() - taker1PosBefore.margin.toInt128() - 1,
+            perpDelta: 0,
+            amt1Limit: 0
+        });
+        vm.expectRevert(MarginTooLow.selector);
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(adjustTaker1Params);
+    }
+
+    function test_adjustTaker_Reverts_InsufficientLiquidityToFill() public {
+        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
+            posId: taker1PosId,
+            marginDelta: 0,
+            perpDelta: 1e6,
+            amt1Limit: MAX_AMT1_IN
+        });
+        vm.expectRevert(InsufficientLiquidityToFill.selector);
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(adjustTaker1Params);
+    }
+
+    function test_adjustTaker_Reverts_PriceImpactTooHigh() public {
+        deal(USDC, MAKER_2_OPENER, MAKER_2_MARGIN);
+        vm.startPrank(MAKER_2_OPENER);
+        USDC.safeApprove(address(perp), MAKER_2_MARGIN);
+        perp.openMaker(maker2Params);
+        vm.stopPrank();
+
+        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
+            posId: taker1PosId,
+            marginDelta: 0,
+            perpDelta: 1.5e6,
+            amt1Limit: MAX_AMT1_IN
+        });
+        vm.expectRevert(PriceImpactTooHigh.selector);
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(adjustTaker1Params);
+    }
+
+    function test_adjustTaker_Reverts_MarginRatioTooLow() public {
+        updateBeacon(INITIAL_INDEX * 1 / 2);
+        perp.touch();
+
+        // Allow EMAs to update
+        skip(1 hours);
+        perp.touch();
+
+        skip(22 hours); // taker pays funding over time
+
+        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
+            posId: taker1PosId,
+            marginDelta: 0,
+            perpDelta: 0.01e6,
+            amt1Limit: MAX_AMT1_IN
+        });
+
+        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(adjustTaker1Params);
+    }
+
+    function test_adjustTaker_Reverts_NegativeMargin() public {
+        updateBeacon(INITIAL_INDEX * 1 / 2);
+        perp.touch();
+
+        // Allow EMAs to update
+        skip(1 hours);
+        perp.touch();
+
+        skip(2 weeks); // taker pays funding over time
+
+        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
+            posId: taker1PosId,
+            marginDelta: 0,
+            perpDelta: 0.01e6,
+            amt1Limit: MAX_AMT1_IN
+        });
+
+        vm.expectRevert(NegativeMargin.selector);
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(adjustTaker1Params);
+    }
+
+    function test_adjustTaker_Reverts_CannotCreateBadDebt() public {
+        updateBeacon(INITIAL_INDEX * 1 / 2);
+        perp.touch();
+
+        // Allow EMAs to update
+        skip(1 hours);
+        perp.touch();
+
+        skip(2 weeks); // taker pays funding over time
+
+        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
+            posId: taker1PosId,
+            marginDelta: 0,
+            perpDelta: -taker1PosBefore.delta.amount0(),
+            amt1Limit: MIN_AMT1_OUT
+        });
+
+        vm.expectRevert();
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(adjustTaker1Params);
+    }
+}
