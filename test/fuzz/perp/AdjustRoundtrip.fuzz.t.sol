@@ -11,7 +11,7 @@ import {WidePriceImpact} from "../../utils/PerpTestModules.sol";
 
 contract AdjustRoundtripFuzzTest is BaseFuzz {
     /// forge-config: default.fuzz.runs = 16
-    /// forge-config: ci.fuzz.runs = 15000
+    /// forge-config: ci.fuzz.runs = 30000
     function testFuzz_takerOpenAndImmediateClose_returnsMostMargin(uint128 takerMarginRaw, int256 perpDeltaRaw) public {
         uint128 takerMargin = uint128(_bound(uint256(takerMarginRaw), uint256(MIN_TAKER_MARGIN) * 2, 50e6));
         int256 perpDelta = _bound(perpDeltaRaw, -0.3e6, 0.3e6);
@@ -58,7 +58,7 @@ contract AdjustRoundtripFuzzTest is BaseFuzz {
     }
 
     /// forge-config: default.fuzz.runs = 16
-    /// forge-config: ci.fuzz.runs = 15000
+    /// forge-config: ci.fuzz.runs = 30000
     function testFuzz_makerAddThenRemoveLiquidity_marginRoughlyConserved(uint128 makerMarginRaw, uint128 liqRaw)
         public
     {

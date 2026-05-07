@@ -35,8 +35,9 @@ remappings = [
 [profile.ci.fuzz]
   # Default runs apply to fast pure/view fuzz tests (modules, libraries).
   # Heavy Perp end-to-end tests carry their own /// forge-config: ci.fuzz.runs = N annotations.
-  # 250k runs measured at ~57s of test wallclock; 500k targets ~1m45s within the 2-min budget.
-  runs = 500000
+  # 800k runs measured to keep the fuzz job inside the ~4m budget; revisit if module/library
+  # tests gain materially more work or if effective thread count changes.
+  runs = 800000
   max_test_rejects = 8388608
   dictionary_weight = 80
   include_storage = true
