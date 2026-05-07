@@ -360,7 +360,7 @@ contract AdjustMakerTest is Base {
 
     function test_adjustMaker_Reverts_LongUtilizationExceeded() public {
         (uint128 longCap, ) = perp.capacity();
-        taker1Params.perpDelta = longCap.toInt128() / 2;
+        taker1Params.perpDelta = longCap.toInt256() * 3 / 5;
 
         deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
         vm.startPrank(TAKER_1_OPENER);
@@ -368,6 +368,7 @@ contract AdjustMakerTest is Base {
         perp.openTaker(taker1Params);
         vm.stopPrank();
 
+        // add margin so that liquidity withdrawal doesn't push maker margin ratio too low
         int128 addedMargin = 1000e6;
         deal(USDC, MAKER_1_HOLDER, addedMargin.toUint256());
         vm.prank(MAKER_1_HOLDER);
@@ -388,18 +389,24 @@ contract AdjustMakerTest is Base {
 
     function test_adjustMaker_Reverts_ShortUtilizationExceeded() public {
         (, uint128 shortCap) = perp.capacity();
-        taker1Params.perpDelta = -shortCap.toInt256();
+        taker2Params.perpDelta = -shortCap.toInt256() * 3 / 5;
 
-        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
-        vm.startPrank(TAKER_1_OPENER);
-        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
-        perp.openTaker(taker1Params);
+        deal(USDC, TAKER_2_OPENER, TAKER_2_MARGIN);
+        vm.startPrank(TAKER_2_OPENER);
+        USDC.safeApprove(address(perp), TAKER_2_MARGIN);
+        perp.openTaker(taker2Params);
         vm.stopPrank();
+
+        // add margin so that liquidity withdrawal doesn't push maker margin ratio too low
+        int128 addedMargin = 1000e6;
+        deal(USDC, MAKER_1_HOLDER, addedMargin.toUint256());
+        vm.prank(MAKER_1_HOLDER);
+        USDC.safeApprove(address(perp), addedMargin.toUint256());
         
         AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
             posId: maker1PosId,
-            marginDelta: 0,
-            liquidityDelta: 1,
+            marginDelta: addedMargin,
+            liquidityDelta: -MAKER_1_LIQUIDITY.toInt128() + 1,
             amt0Limit: MIN_AMT0_OUT,
             amt1Limit: MIN_AMT1_OUT
         });
