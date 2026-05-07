@@ -18,8 +18,6 @@ import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol
 import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 
-import {console2} from "forge-std/console2.sol";
-
 library PerpLogic {
     using FixedPointMathLib for *;
     using SignedFixedPointMathLib for *;
@@ -73,6 +71,8 @@ library PerpLogic {
         Maker memory maker = s.makers[p.posId];
 
         Snapshot memory snap = accrue(s, env);
+        uint128 oldLiquidity = maker.liquidity;
+        Capacity memory oldCapacity = maker.capacity;
 
         (Delta delta, uint256 lpFees) = modifyLiq(p.posId, maker.tickLower, maker.tickUpper, p.liquidityDelta);
         checkMakerAmountLimits(p.liquidityDelta, delta, p.amt0Limit, p.amt1Limit);
@@ -88,16 +88,25 @@ library PerpLogic {
         pos.delta = pos.delta + delta;
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
 
-        maker.liquidity = (maker.liquidity.toInt128() + p.liquidityDelta).toUint256().toUint128();
+        maker.liquidity = (oldLiquidity.toInt128() + p.liquidityDelta).toUint256().toUint128();
         maker.lastLongUtilEarningsX96 = s.cumls.longUtilEarningsX96;
         maker.lastShortUtilEarningsX96 = s.cumls.shortUtilEarningsX96;
         maker.lastCumlFunding = makerFunding;
 
-        Capacity memory cap = calcCapacity(snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidityDelta.abs().toUint128());
-        updateCapacity(s, cap, p.liquidityDelta > 0);
-
-        console2.log("s longCap", s.cap.long);
-        console2.log("s shortCap", s.cap.short);
+        Capacity memory cap;
+        if (p.liquidityDelta > 0) {
+            cap = calcCapacity(snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidityDelta.abs().toUint128());
+            updateCapacity(s, cap, true);
+        } else if (p.liquidityDelta < 0) {
+            uint128 removedLiquidity = p.liquidityDelta.abs().toUint128();
+            if (removedLiquidity == oldLiquidity) {
+                cap = oldCapacity;
+            } else {
+                cap.long = oldCapacity.long.fullMulDivUp(removedLiquidity, oldLiquidity).toUint128();
+                cap.short = oldCapacity.short.fullMulDivUp(removedLiquidity, oldLiquidity).toUint128();
+            }
+            updateCapacity(s, cap, false);
+        }
 
         if (p.marginDelta < 0 && pos.margin.toInt256() < INT_MIN_OPENING_MARGIN) revert MarginTooLow();
         transferMargin(s, p.marginDelta, msg.sender);
@@ -108,15 +117,11 @@ library PerpLogic {
             if (!isHealthy(pos.margin.toInt256() + pnl, val, pos.liqMarginRatio)) revert MarginRatioTooLow();
 
             if (p.liquidityDelta > 0) {
-                maker.capacity.long += cap.long;
-                maker.capacity.short += cap.short;
+                maker.capacity.long = oldCapacity.long + cap.long;
+                maker.capacity.short = oldCapacity.short + cap.short;
             } else {
-                console2.log("capacity.long", maker.capacity.long);
-                console2.log("capacity.short", maker.capacity.short);
-                console2.log("cap.long", cap.long);
-                console2.log("cap.short", cap.short);
-                maker.capacity.long -= cap.long;
-                maker.capacity.short -= cap.short;
+                maker.capacity.long = oldCapacity.long - cap.long;
+                maker.capacity.short = oldCapacity.short - cap.short;
             }
 
             s.positions[p.posId] = pos;
@@ -176,8 +181,7 @@ library PerpLogic {
         pos.delta = pos.delta + delta;
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
 
-        Capacity memory cap = calcCapacity(snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity);
-        updateCapacity(s, cap, false);
+        updateCapacity(s, maker.capacity, false);
 
         if (isHealthy(netMargin + pnl, val, pos.liqMarginRatio)) revert NotLiquidatable();
 
