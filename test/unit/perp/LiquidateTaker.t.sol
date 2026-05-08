@@ -1,98 +1,115 @@
-// // SPDX-License-Identifier: GPL-3.0-or-later
-// pragma solidity 0.8.30;
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
 
-// import {Base} from "../Base.sol";
-// import "../../src/libraries/Errors.sol";
-// import "../../src/libraries/SharedStructs.sol";
-// import {IModuleRegistry} from "../../src/interfaces/IModuleRegistry.sol";
-// import {Perp} from "../../src/Perp.sol";
-// import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-// import {USDC} from "../../src/libraries/Constants.sol";
-// import {FlatFees, FlatMarginRatios, WidePriceImpact} from "../utils/PerpTestModules.sol";
+import {Base} from "../../NewBase.sol";
+import {Perp} from "../../../src/Perp.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import "../../../src/libraries/Constants.sol";
+import "../../../src/libraries/Errors.sol";
+import "../../../src/libraries/SharedStructs.sol";
+import {console2} from "forge-std/console2.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 
-// contract LiquidateTakerTest is Base {
-//     function test_liquidateTaker_reverts_PositionDoesNotExist_for_uninitialized_position() public {
-//         (, Perp perp,) = deployBeaconAndPerp();
+contract LiquidateTakerTest is Base {
+    using SafeTransferLib for address;
+    using SafeCastLib for *;
 
-//         vm.expectRevert(PositionDoesNotExist.selector);
-//         vm.prank(OPEN_MAKER_CALLER);
-//         perp.liquidateTaker(1, OPEN_MAKER_CALLER);
-//     }
+    Perp public perp;
+    uint256 public makerPos1Id;
+    uint256 public taker1PosId;
+    uint256 public taker2PosId;
 
-//     function test_liquidateTaker_reverts_NotLiquidatable_when_healthy() public {
-//         (, Perp perp,) = deployBeaconAndPerp();
-//         openMaker(perp);
-//         uint256 posId = openTaker(perp, TAKER_HOLDER, TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA);
+    function setUp() public override {
+        super.setUp();
+        perp = Perp(
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
+        );
 
-//         vm.expectRevert(NotLiquidatable.selector);
-//         vm.prank(OPEN_MAKER_CALLER);
-//         perp.liquidateTaker(posId, OPEN_MAKER_CALLER);
-//     }
+        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.startPrank(MAKER_1_OPENER);
+        USDC.safeApprove(address(perp), MAKER_1_MARGIN);
+        makerPos1Id = perp.openMaker(maker1Params);
+        vm.stopPrank();
 
-//     function test_liquidateTaker_success_closes_liquidatable_position_and_pays_liquidator() public {
-//         FlatMarginRatios marginRatios_ = new FlatMarginRatios(1e6, 0.9e6, 0.8e6, 0.1e6, 0.12e6, 0.05e6);
-//         WidePriceImpact priceImpact_ = new WidePriceImpact();
+        deal(USDC, MAKER_2_OPENER, MAKER_2_MARGIN);
+        vm.startPrank(MAKER_2_OPENER);
+        USDC.safeApprove(address(perp), MAKER_2_MARGIN);
+        perp.openMaker(maker2Params);
+        vm.stopPrank();
 
-//         vm.startPrank(owner);
-//         moduleRegistry.registerModule(IModuleRegistry.Module.MarginRatios, address(marginRatios_));
-//         moduleRegistry.registerModule(IModuleRegistry.Module.PriceImpact, address(priceImpact_));
-//         vm.stopPrank();
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        taker1PosId = perp.openTaker(taker1Params);
+        vm.stopPrank();
 
-//         (, Perp perp,) = deployBeaconAndPerp(pricing, funding, fees, marginRatios_, priceImpact_);
-//         openMaker(perp, OPEN_MAKER_CALLER, MAKER_HOLDER, 800e6, EXTRA_LIQUIDITY, TICK_LOWER, TICK_UPPER);
+        deal(USDC, TAKER_2_OPENER, TAKER_2_MARGIN);
+        vm.startPrank(TAKER_2_OPENER);
+        USDC.safeApprove(address(perp), TAKER_2_MARGIN);
+        taker2PosId = perp.openTaker(taker2Params);
+        vm.stopPrank();
+    }
 
-//         uint256 posId = openTaker(perp, TAKER_HOLDER, TAKER_HOLDER, 6e6, MEDIUM_LONG_PERP_DELTA);
-//         openTaker(perp, makeAddr("pressureShort"), makeAddr("pressureShortHolder"), 300e6, LARGE_SHORT_PERP_DELTA);
-//         openTaker(perp, makeAddr("pressureShort2"), makeAddr("pressureShortHolder2"), 200e6, MEDIUM_SHORT_PERP_DELTA);
+    function test_liquidateTaker() public {
+        uint256 liquidationFeeRecipientBalanceBefore = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT);
 
-//         uint256 liquidatorBalanceBefore = SafeTransferLib.balanceOf(USDC, OPEN_MAKER_CALLER);
+        updateBeacon(INITIAL_INDEX * 1 / 2);
+        perp.touch();
 
-//         vm.prank(OPEN_MAKER_CALLER);
-//         perp.liquidateTaker(posId, OPEN_MAKER_CALLER);
+        skip(1 hours);
+        perp.touch();
 
-//         vm.expectRevert();
-//         perp.ownerOf(posId);
+        skip(20 hours);
+        perp.touch();
 
-//         (uint128 longOi, uint128 shortOi) = perp.openInterest();
-//         assertEq(longOi, 0);
-//         assertEq(shortOi, uint128(uint256((-LARGE_SHORT_PERP_DELTA) - MEDIUM_SHORT_PERP_DELTA)));
-//         assertGt(SafeTransferLib.balanceOf(USDC, OPEN_MAKER_CALLER), liquidatorBalanceBefore);
-//     }
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT);
 
-//     function test_liquidateTaker_success_records_bad_debt_without_socializing_to_open_takers() public {
-//         FlatMarginRatios marginRatios_ = new FlatMarginRatios(1e6, 0.9e6, 0.8e6, 0.1e6, 0.12e6, 0.05e6);
-//         WidePriceImpact priceImpact_ = new WidePriceImpact();
-//         FlatFees fees_ = new FlatFees(0.0001e6, 0.001e6, 0.01e6, 0.01e18, 0.01e18, 2e6);
+        Position memory taker1PosAfter = position(perp, taker1PosId);
+        Taker memory taker1After = takerDetails(perp, taker1PosId);
+        assertEq(taker1PosAfter.margin, 0);
+        assertEq(taker1PosAfter.delta.amount0(), 0);
+        assertEq(taker1PosAfter.delta.amount1(), 0);
+        assertEq(taker1After.lastLongUtilPaymentsX96, 0);
+        assertEq(taker1After.lastShortUtilPaymentsX96, 0);
+        assertGt(USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT), liquidationFeeRecipientBalanceBefore);
+        (uint128 badDebtAfter,) = perp.solvencyState();
+        assertEq(badDebtAfter, 0);
+    }
 
-//         vm.startPrank(owner);
-//         moduleRegistry.registerModule(IModuleRegistry.Module.Fees, address(fees_));
-//         moduleRegistry.registerModule(IModuleRegistry.Module.MarginRatios, address(marginRatios_));
-//         moduleRegistry.registerModule(IModuleRegistry.Module.PriceImpact, address(priceImpact_));
-//         vm.stopPrank();
+    function test_liquidateTaker_CreatesBadDebt() public {
+        updateBeacon(INITIAL_INDEX * 1 / 2);
+        perp.touch();
 
-//         (, Perp perp,) = deployBeaconAndPerp(pricing, funding, fees_, marginRatios_, priceImpact_);
-//         openMaker(perp, OPEN_MAKER_CALLER, MAKER_HOLDER, 800e6, EXTRA_LIQUIDITY, TICK_LOWER, TICK_UPPER);
+        skip(1 hours);
+        perp.touch();
 
-//         uint256 victimPosId = openTaker(perp, TAKER_HOLDER, TAKER_HOLDER, 6e6, MEDIUM_LONG_PERP_DELTA);
-//         openTaker(perp, makeAddr("survivorTaker"), makeAddr("survivorHolder"), 200e6, TAKER_LONG_PERP_DELTA);
-//         openTaker(perp, makeAddr("pressureShort"), makeAddr("pressureShortHolder"), 300e6, LARGE_SHORT_PERP_DELTA);
-//         openTaker(perp, makeAddr("pressureShort2"), makeAddr("pressureShortHolder2"), 200e6, MEDIUM_SHORT_PERP_DELTA);
+        skip(20 hours);
+        perp.touch();
 
-//         uint256 insuranceBefore;
-//         (insuranceBefore,,) = perp.feeFund();
-//         (uint128 outstandingBefore,) = perp.solvencyState();
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT);
 
-//         vm.prank(OPEN_MAKER_CALLER);
-//         perp.liquidateTaker(victimPosId, OPEN_MAKER_CALLER);
+        (uint128 badDebtAfter,) = perp.solvencyState();
+        assertGt(badDebtAfter, 0);
+    }
 
-//         vm.expectRevert();
-//         perp.ownerOf(victimPosId);
+    function test_liquidateTaker_Reverts_PositionDoesNotExist() public {
+        vm.expectRevert(PositionDoesNotExist.selector);
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(taker2PosId + 1, LIQUIDATION_FEE_RECIPIENT);
+    }
 
-//         uint256 insuranceAfter;
-//         (insuranceAfter,,) = perp.feeFund();
-//         (uint128 outstandingAfter,) = perp.solvencyState();
+    function test_liquidateTaker_Reverts_NonTakerPosition() public {
+        vm.expectRevert(NonTakerPosition.selector);
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT);
+    }
 
-//         assertGt(outstandingAfter, outstandingBefore);
-//         assertLt(insuranceAfter, insuranceBefore);
-//     }
-// }
+    function test_liquidateTaker_Reverts_NotLiquidatable() public {
+        vm.expectRevert(NotLiquidatable.selector);
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT);
+    }
+}

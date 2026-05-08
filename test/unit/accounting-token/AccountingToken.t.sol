@@ -13,7 +13,9 @@ contract AccountingTokenTest is Base {
     function setUp() public override {
         super.setUp();
 
-        Perp perp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT));
+        Perp perp = Perp(
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
+        );
         currency0 = AccountingToken(Currency.unwrap(perp.CURRENCY_0()));
         currency1 = AccountingToken(Currency.unwrap(perp.CURRENCY_1()));
     }

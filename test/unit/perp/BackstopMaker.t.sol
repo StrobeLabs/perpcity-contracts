@@ -1,80 +1,105 @@
-// // SPDX-License-Identifier: GPL-3.0-or-later
-// pragma solidity 0.8.30;
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
 
-// import {Base} from "../Base.sol";
-// import "../../src/libraries/Errors.sol";
-// import "../../src/libraries/SharedStructs.sol";
-// import {IModuleRegistry} from "../../src/interfaces/IModuleRegistry.sol";
-// import {Perp} from "../../src/Perp.sol";
-// import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-// import {USDC} from "../../src/libraries/Constants.sol";
-// import {FlatMarginRatios} from "../utils/PerpTestModules.sol";
-// import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {Base} from "../../NewBase.sol";
+import {Perp} from "../../../src/Perp.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import "../../../src/libraries/Constants.sol";
+import "../../../src/libraries/Errors.sol";
+import "../../../src/libraries/SharedStructs.sol";
+import {console2} from "forge-std/console2.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 
-// contract BackstopMakerTest is Base {
-//     address internal immutable BACKSTOP_RECEIVER = makeAddr("backstopReceiver");
+contract BackstopMakerTest is Base {
+    using SafeTransferLib for address;
+    using SafeCastLib for *;
 
-//     function test_backstopMaker_reverts_PositionDoesNotExist_for_uninitialized_position() public {
-//         (, Perp perp,) = deployBeaconAndPerp();
+    Perp public perp;
+    uint256 public makerPos1Id;
 
-//         vm.expectRevert(NonMakerPosition.selector);
-//         vm.prank(OPEN_TAKER_CALLER);
-//         perp.backstopMaker(1, 1e6, BACKSTOP_RECEIVER);
-//     }
+    function setUp() public override {
+        super.setUp();
+        perp = Perp(
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
+        );
 
-//     function test_backstopMaker_reverts_NotBackstoppable_when_healthy() public {
-//         (, Perp perp,) = deployBeaconAndPerp();
-//         uint256 posId = openMaker(perp);
+        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.startPrank(MAKER_1_OPENER);
+        USDC.safeApprove(address(perp), MAKER_1_MARGIN);
+        makerPos1Id = perp.openMaker(maker1Params);
+        vm.stopPrank();
+    }
 
-//         vm.expectRevert(NotLiquidatable.selector);
-//         vm.prank(OPEN_TAKER_CALLER);
-//         perp.backstopMaker(posId, 1e6, BACKSTOP_RECEIVER);
-//     }
+    function test_backstopMaker() public {
+        deal(USDC, LIQUIDATOR, BACKSTOP_MARGIN);
+        uint256 liquidatorBalanceBefore = USDC.balanceOf(LIQUIDATOR);
 
-//     function test_backstopMaker_success_transfers_position_and_preserves_capacity() public {
-//         FlatMarginRatios marginRatios_ = new FlatMarginRatios(1e6, 1.01e6, 1.008e6, 0.1e6, 0.05e6, 0.02e6);
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        perp.openTaker(taker1Params);
+        vm.stopPrank();
 
-//         vm.startPrank(owner);
-//         moduleRegistry.registerModule(IModuleRegistry.Module.MarginRatios, address(marginRatios_));
-//         vm.stopPrank();
+        updateBeacon(INITIAL_INDEX * 3 / 2);
+        perp.touch();
 
-//         (, Perp perp,) = deployBeaconAndPerp(pricing, funding, fees, marginRatios_, priceImpact);
+        skip(1 hours);
+        perp.touch();
 
-//         uint256 makerPosId = openMaker(perp, OPEN_MAKER_CALLER, MAKER_HOLDER, 138e6, LIQUIDITY, TICK_LOWER, TICK_UPPER);
+        skip(1 weeks);
+        perp.touch();
 
-//         Position memory posBefore = position(perp, makerPosId);
-//         Maker memory makerBefore = makerDetails(perp, makerPosId);
-//         (uint128 longOiBefore, uint128 shortOiBefore) = perp.openInterest();
-//         (uint128 longCapacityBefore, uint128 shortCapacityBefore) = perp.capacity();
-//         uint128 liquidityBefore = StateLibrary.getLiquidity(poolManager, perp.POOL_ID());
+        vm.startPrank(LIQUIDATOR);
+        USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
+        perp.backstopMaker(makerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT);
+        vm.stopPrank();
 
-//         uint128 marginIn = 20e6;
-//         deal(USDC, OPEN_TAKER_CALLER, marginIn);
-//         vm.prank(OPEN_TAKER_CALLER);
-//         SafeTransferLib.safeApprove(USDC, address(perp), marginIn);
+        assertEq(USDC.balanceOf(LIQUIDATOR), liquidatorBalanceBefore - BACKSTOP_MARGIN);
+        assertEq(perp.ownerOf(makerPos1Id), BACKSTOP_RECIPIENT);
+    }
 
-//         uint256 backstopperBalanceBefore = SafeTransferLib.balanceOf(USDC, OPEN_TAKER_CALLER);
+    function test_backstopMaker_Reverts_NonMakerPosition() public {
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        uint256 taker1PosId = perp.openTaker(taker1Params);
+        vm.stopPrank();
 
-//         vm.prank(OPEN_TAKER_CALLER);
-//         perp.backstopMaker(makerPosId, marginIn, BACKSTOP_RECEIVER);
+        vm.expectRevert(NonMakerPosition.selector);
+        vm.prank(LIQUIDATOR);
+        perp.backstopMaker(taker1PosId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT);
+    }
 
-//         Position memory posAfter = position(perp, makerPosId);
-//         Maker memory makerAfter = makerDetails(perp, makerPosId);
-//         (uint128 longOiAfter, uint128 shortOiAfter) = perp.openInterest();
-//         (uint128 longCapacityAfter, uint128 shortCapacityAfter) = perp.capacity();
+    function test_backstopMaker_Reverts_NotLiquidatable() public {
+        vm.expectRevert(NotLiquidatable.selector);
+        vm.prank(LIQUIDATOR);
+        perp.backstopMaker(makerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT);
+    }
 
-//         assertEq(perp.ownerOf(makerPosId), BACKSTOP_RECEIVER);
-//         assertEq(posAfter.delta.amount0(), posBefore.delta.amount0());
-//         assertEq(posAfter.delta.amount1(), posBefore.delta.amount1());
-//         assertEq(posAfter.margin, posBefore.margin + marginIn);
-//         assertEq(makerAfter.liquidity, makerBefore.liquidity);
-//         assertEq(makerAfter.capacity.long, makerBefore.capacity.long);
-//         assertEq(makerAfter.capacity.short, makerBefore.capacity.short);
-//         assertEq(longOiAfter, longOiBefore);
-//         assertEq(shortOiAfter, shortOiBefore);
-//         assertEq(longCapacityAfter, longCapacityBefore);
-//         assertEq(shortCapacityAfter, shortCapacityBefore);
-//         assertEq(StateLibrary.getLiquidity(poolManager, perp.POOL_ID()), liquidityBefore);
-//         assertEq(SafeTransferLib.balanceOf(USDC, OPEN_TAKER_CALLER), backstopperBalanceBefore - marginIn);
-//     }
-// }
+    function test_backstopMaker_Reverts_MarginRatioTooLow() public {
+        uint128 insufficentMargin = 1e6;
+        deal(USDC, LIQUIDATOR, insufficentMargin);
+
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        perp.openTaker(taker1Params);
+        vm.stopPrank();
+
+        updateBeacon(INITIAL_INDEX * 3 / 2);
+        perp.touch();
+
+        skip(1 hours);
+        perp.touch();
+
+        skip(1 weeks);
+        perp.touch();
+
+        vm.startPrank(LIQUIDATOR);
+        USDC.safeApprove(address(perp), insufficentMargin);
+        vm.expectRevert(MarginRatioTooLow.selector);
+        perp.backstopMaker(makerPos1Id, insufficentMargin, BACKSTOP_RECIPIENT);
+        vm.stopPrank();
+    }
+}

@@ -1,99 +1,100 @@
-// // SPDX-License-Identifier: GPL-3.0-or-later
-// pragma solidity 0.8.30;
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
 
-// import {Base} from "../Base.sol";
-// import "../../src/libraries/Errors.sol";
-// import "../../src/libraries/SharedStructs.sol";
-// import {IModuleRegistry} from "../../src/interfaces/IModuleRegistry.sol";
-// import {Perp} from "../../src/Perp.sol";
-// import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-// import {USDC} from "../../src/libraries/Constants.sol";
-// import {FlatMarginRatios, WidePriceImpact} from "../utils/PerpTestModules.sol";
+import {Base} from "../../NewBase.sol";
+import {Perp} from "../../../src/Perp.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import "../../../src/libraries/Constants.sol";
+import "../../../src/libraries/Errors.sol";
+import "../../../src/libraries/SharedStructs.sol";
+import {console2} from "forge-std/console2.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 
-// contract BackstopTakerTest is Base {
-//     address internal immutable BACKSTOP_RECEIVER = makeAddr("backstopReceiver");
+contract BackstopTakerTest is Base {
+    using SafeTransferLib for address;
+    using SafeCastLib for *;
 
-//     function test_backstopTaker_reverts_PositionDoesNotExist_for_uninitialized_position() public {
-//         (, Perp perp,) = deployBeaconAndPerp();
+    Perp public perp;
+    uint256 public makerPos1Id;
+    uint256 public takerPos1Id;
 
-//         vm.expectRevert(PositionDoesNotExist.selector);
-//         vm.prank(OPEN_MAKER_CALLER);
-//         perp.backstopTaker(1, 1e6, BACKSTOP_RECEIVER);
-//     }
+    function setUp() public override {
+        super.setUp();
+        perp = Perp(
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
+        );
 
-//     function test_backstopTaker_reverts_NotBackstoppable_when_healthy() public {
-//         (, Perp perp,) = deployBeaconAndPerp();
-//         openMaker(perp);
-//         uint256 posId = openTaker(perp, TAKER_HOLDER, TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA);
+        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.startPrank(MAKER_1_OPENER);
+        USDC.safeApprove(address(perp), MAKER_1_MARGIN);
+        makerPos1Id = perp.openMaker(maker1Params);
+        vm.stopPrank();
 
-//         vm.expectRevert(NotLiquidatable.selector);
-//         vm.prank(OPEN_MAKER_CALLER);
-//         perp.backstopTaker(posId, 1e6, BACKSTOP_RECEIVER);
-//     }
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        takerPos1Id = perp.openTaker(taker1Params);
+        vm.stopPrank();
+    }
 
-//     function test_backstopTaker_reverts_MarginRatioTooLow_when_margin_in_is_insufficient() public {
-//         FlatMarginRatios marginRatios_ = new FlatMarginRatios(1e6, 0.9e6, 0.8e6, 0.1e6, 0.12e6, 0.115e6);
-//         WidePriceImpact priceImpact_ = new WidePriceImpact();
+    function test_backstopTaker() public {
+        deal(USDC, LIQUIDATOR, BACKSTOP_MARGIN);
+        uint256 liquidatorBalanceBefore = USDC.balanceOf(LIQUIDATOR);
 
-//         vm.startPrank(owner);
-//         moduleRegistry.registerModule(IModuleRegistry.Module.MarginRatios, address(marginRatios_));
-//         moduleRegistry.registerModule(IModuleRegistry.Module.PriceImpact, address(priceImpact_));
-//         vm.stopPrank();
+        updateBeacon(INITIAL_INDEX * 1 / 2);
+        perp.touch();
 
-//         (, Perp perp,) = deployBeaconAndPerp(pricing, funding, fees, marginRatios_, priceImpact_);
-//         openMaker(perp, OPEN_MAKER_CALLER, MAKER_HOLDER, 800e6, EXTRA_LIQUIDITY, TICK_LOWER, TICK_UPPER);
+        skip(1 hours);
+        perp.touch();
 
-//         uint256 posId = openTaker(perp, TAKER_HOLDER, TAKER_HOLDER, 6e6, MEDIUM_LONG_PERP_DELTA);
-//         openTaker(perp, makeAddr("pressureShort"), makeAddr("pressureShortHolder"), 300e6, LARGE_SHORT_PERP_DELTA);
-//         openTaker(perp, makeAddr("pressureShort2"), makeAddr("pressureShortHolder2"), 200e6, MEDIUM_SHORT_PERP_DELTA);
+        skip(1 days);
+        perp.touch();
 
-//         deal(USDC, OPEN_MAKER_CALLER, 1);
-//         vm.prank(OPEN_MAKER_CALLER);
-//         SafeTransferLib.safeApprove(USDC, address(perp), 1);
+        vm.startPrank(LIQUIDATOR);
+        USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
+        perp.backstopTaker(takerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT);
+        vm.stopPrank();
 
-//         vm.expectRevert(MarginRatioTooLow.selector);
-//         vm.prank(OPEN_MAKER_CALLER);
-//         perp.backstopTaker(posId, 1, BACKSTOP_RECEIVER);
-//     }
+        assertEq(USDC.balanceOf(LIQUIDATOR), liquidatorBalanceBefore - BACKSTOP_MARGIN);
+        assertEq(perp.ownerOf(takerPos1Id), BACKSTOP_RECIPIENT);
+    }
 
-//     function test_backstopTaker_success_transfers_position_and_preserves_open_interest() public {
-//         FlatMarginRatios marginRatios_ = new FlatMarginRatios(1e6, 0.9e6, 0.8e6, 0.1e6, 0.12e6, 0.115e6);
-//         WidePriceImpact priceImpact_ = new WidePriceImpact();
+    function test_backstopTaker_Reverts_NonTakerPosition() public {
+        vm.expectRevert(NonTakerPosition.selector);
+        vm.prank(LIQUIDATOR);
+        perp.backstopTaker(makerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT);
+    }
 
-//         vm.startPrank(owner);
-//         moduleRegistry.registerModule(IModuleRegistry.Module.MarginRatios, address(marginRatios_));
-//         moduleRegistry.registerModule(IModuleRegistry.Module.PriceImpact, address(priceImpact_));
-//         vm.stopPrank();
+    function test_backstopTaker_Reverts_PositionDoesNotExist() public {
+        vm.expectRevert(PositionDoesNotExist.selector);
+        vm.prank(LIQUIDATOR);
+        perp.backstopTaker(takerPos1Id + 1, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT);
+    }
 
-//         (, Perp perp,) = deployBeaconAndPerp(pricing, funding, fees, marginRatios_, priceImpact_);
-//         openMaker(perp, OPEN_MAKER_CALLER, MAKER_HOLDER, 800e6, EXTRA_LIQUIDITY, TICK_LOWER, TICK_UPPER);
+    function test_backstopTaker_Reverts_NotLiquidatable() public {
+        vm.expectRevert(NotLiquidatable.selector);
+        vm.prank(LIQUIDATOR);
+        perp.backstopTaker(takerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT);
+    }
 
-//         uint256 posId = openTaker(perp, TAKER_HOLDER, TAKER_HOLDER, 6e6, MEDIUM_LONG_PERP_DELTA);
-//         openTaker(perp, makeAddr("pressureShort"), makeAddr("pressureShortHolder"), 300e6, LARGE_SHORT_PERP_DELTA);
-//         openTaker(perp, makeAddr("pressureShort2"), makeAddr("pressureShortHolder2"), 200e6, MEDIUM_SHORT_PERP_DELTA);
+    function test_backstopTaker_Reverts_MarginRatioTooLow() public {
+        uint128 insufficentMargin = 1e6;
+        deal(USDC, LIQUIDATOR, insufficentMargin);
 
-//         Position memory posBefore = position(perp, posId);
-//         (uint128 longOiBefore, uint128 shortOiBefore) = perp.openInterest();
+        updateBeacon(INITIAL_INDEX * 1 / 2);
+        perp.touch();
 
-//         uint128 marginIn = 20e6;
-//         deal(USDC, OPEN_MAKER_CALLER, marginIn);
-//         vm.prank(OPEN_MAKER_CALLER);
-//         SafeTransferLib.safeApprove(USDC, address(perp), marginIn);
+        skip(1 hours);
+        perp.touch();
 
-//         uint256 backstopperBalanceBefore = SafeTransferLib.balanceOf(USDC, OPEN_MAKER_CALLER);
+        skip(1 days);
+        perp.touch();
 
-//         vm.prank(OPEN_MAKER_CALLER);
-//         perp.backstopTaker(posId, marginIn, BACKSTOP_RECEIVER);
-
-//         Position memory posAfter = position(perp, posId);
-//         (uint128 longOiAfter, uint128 shortOiAfter) = perp.openInterest();
-
-//         assertEq(perp.ownerOf(posId), BACKSTOP_RECEIVER);
-//         assertEq(posAfter.delta.amount0(), posBefore.delta.amount0());
-//         assertEq(posAfter.delta.amount1(), posBefore.delta.amount1());
-//         assertEq(posAfter.margin, posBefore.margin + marginIn);
-//         assertEq(longOiAfter, longOiBefore);
-//         assertEq(shortOiAfter, shortOiBefore);
-//         assertEq(SafeTransferLib.balanceOf(USDC, OPEN_MAKER_CALLER), backstopperBalanceBefore - marginIn);
-//     }
-// }
+        vm.startPrank(LIQUIDATOR);
+        USDC.safeApprove(address(perp), insufficentMargin);
+        vm.expectRevert(MarginRatioTooLow.selector);
+        perp.backstopTaker(takerPos1Id, insufficentMargin, BACKSTOP_RECIPIENT);
+        vm.stopPrank();
+    }
+}

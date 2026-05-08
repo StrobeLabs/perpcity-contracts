@@ -27,7 +27,9 @@ contract CreatePerpTest is Base {
     function test_createPerp() public {
         uint256 gasBefore = gasleft();
 
-        Perp perp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT));
+        Perp perp = Perp(
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
+        );
 
         uint256 gasAfter = gasleft();
         console2.log("createPerp gas used", gasBefore - gasAfter);

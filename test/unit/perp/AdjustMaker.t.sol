@@ -31,7 +31,9 @@ contract AdjustMakerTest is Base {
 
     function setUp() public override {
         super.setUp();
-        perp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT));
+        perp = Perp(
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
+        );
 
         deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
         vm.startPrank(MAKER_1_OPENER);
@@ -57,11 +59,7 @@ contract AdjustMakerTest is Base {
         int128 marginDelta = 50e6; // add $50 of margin
 
         AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
-            posId: maker1PosId,
-            marginDelta: marginDelta,
-            liquidityDelta: 0,
-            amt0Limit: 0,
-            amt1Limit: 0
+            posId: maker1PosId, marginDelta: marginDelta, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0
         });
 
         deal(USDC, MAKER_1_HOLDER, uint128(marginDelta));
@@ -84,11 +82,7 @@ contract AdjustMakerTest is Base {
         int128 marginDelta = -5e6; // remove $5 of margin
 
         AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
-            posId: maker1PosId,
-            marginDelta: marginDelta,
-            liquidityDelta: 0,
-            amt0Limit: 0,
-            amt1Limit: 0
+            posId: maker1PosId, marginDelta: marginDelta, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0
         });
 
         uint256 maker1HolderBalanceBefore = USDC.balanceOf(MAKER_1_HOLDER);
@@ -171,24 +165,14 @@ contract AdjustMakerTest is Base {
         (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = FEES.fees();
         FeeAmts memory taker1FeeAmts = feeAmts(taker1Pos, creatorFee, insuranceFee, lpFee);
 
-        AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
-            posId: maker1PosId,
-            marginDelta: 0,
-            liquidityDelta: 0,
-            amt0Limit: 0,
-            amt1Limit: 0
-        });
+        AdjustMakerParams memory adjustMaker1Params =
+            AdjustMakerParams({posId: maker1PosId, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0});
 
         vm.prank(MAKER_1_HOLDER);
         perp.adjustMaker(adjustMaker1Params);
 
-        AdjustMakerParams memory adjustMaker2Params = AdjustMakerParams({
-            posId: maker2PosId,
-            marginDelta: 0,
-            liquidityDelta: 0,
-            amt0Limit: 0,
-            amt1Limit: 0
-        });
+        AdjustMakerParams memory adjustMaker2Params =
+            AdjustMakerParams({posId: maker2PosId, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0});
 
         vm.prank(MAKER_2_HOLDER);
         perp.adjustMaker(adjustMaker2Params);
@@ -197,7 +181,10 @@ contract AdjustMakerTest is Base {
         Position memory maker2PosAfter = position(perp, maker2PosId);
         uint256 combinedMarginBeforeWithLpFee = maker1PosBefore.margin + maker2PosBefore.margin + taker1FeeAmts.lpFee;
         uint256 combinedMarginAfter = maker1PosAfter.margin + maker2PosAfter.margin;
-        assertTrue(combinedMarginAfter == combinedMarginBeforeWithLpFee || combinedMarginAfter == combinedMarginBeforeWithLpFee - 1);
+        assertTrue(
+            combinedMarginAfter == combinedMarginBeforeWithLpFee
+                || combinedMarginAfter == combinedMarginBeforeWithLpFee - 1
+        );
     }
 
     function test_adjustMaker_ConvertToTaker() public {
@@ -208,7 +195,7 @@ contract AdjustMakerTest is Base {
         vm.stopPrank();
 
         (uint128 longOiBefore, uint128 shortOiBefore) = perp.openInterest();
-        (,uint24 liqMrBefore, uint24 backstopMrBefore) = MARGIN_RATIOS.takerMarginRatios();
+        (, uint24 liqMrBefore, uint24 backstopMrBefore) = MARGIN_RATIOS.takerMarginRatios();
 
         skip(1 minutes); // ensure cumulatives are non-zero
 
@@ -270,13 +257,8 @@ contract AdjustMakerTest is Base {
     }
 
     function test_adjustMaker_Reverts_UnauthorizedCaller() public {
-        AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
-            posId: maker1PosId,
-            marginDelta: 0,
-            liquidityDelta: 0,
-            amt0Limit: 0,
-            amt1Limit: 0
-        });
+        AdjustMakerParams memory adjustMaker1Params =
+            AdjustMakerParams({posId: maker1PosId, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0});
 
         vm.expectRevert(UnauthorizedCaller.selector);
         perp.adjustMaker(adjustMaker1Params);
@@ -289,13 +271,8 @@ contract AdjustMakerTest is Base {
         uint256 takerPosId = perp.openTaker(taker1Params);
         vm.stopPrank();
 
-        AdjustMakerParams memory adjustMakerParams = AdjustMakerParams({
-            posId: takerPosId,
-            marginDelta: 0,
-            liquidityDelta: 0,
-            amt0Limit: 0,
-            amt1Limit: 0
-        });
+        AdjustMakerParams memory adjustMakerParams =
+            AdjustMakerParams({posId: takerPosId, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0});
 
         vm.expectRevert(NonMakerPosition.selector);
         vm.prank(TAKER_1_HOLDER);
@@ -303,13 +280,8 @@ contract AdjustMakerTest is Base {
     }
 
     function test_adjustMaker_Reverts_MaxAmtExceeded() public {
-        AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
-            posId: maker1PosId,
-            marginDelta: 0,
-            liquidityDelta: 1,
-            amt0Limit: 0,
-            amt1Limit: 0
-        });
+        AdjustMakerParams memory adjustMaker1Params =
+            AdjustMakerParams({posId: maker1PosId, marginDelta: 0, liquidityDelta: 1, amt0Limit: 0, amt1Limit: 0});
 
         vm.expectRevert(MaxAmtExceeded.selector);
         vm.prank(MAKER_1_HOLDER);
@@ -359,7 +331,7 @@ contract AdjustMakerTest is Base {
     }
 
     function test_adjustMaker_Reverts_LongUtilizationExceeded() public {
-        (uint128 longCap, ) = perp.capacity();
+        (uint128 longCap,) = perp.capacity();
         taker1Params.perpDelta = longCap.toInt256() * 3 / 5;
 
         deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
@@ -402,7 +374,7 @@ contract AdjustMakerTest is Base {
         deal(USDC, MAKER_1_HOLDER, addedMargin.toUint256());
         vm.prank(MAKER_1_HOLDER);
         USDC.safeApprove(address(perp), addedMargin.toUint256());
-        
+
         AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
             posId: maker1PosId,
             marginDelta: addedMargin,
@@ -410,7 +382,7 @@ contract AdjustMakerTest is Base {
             amt0Limit: MIN_AMT0_OUT,
             amt1Limit: MIN_AMT1_OUT
         });
-        
+
         vm.expectRevert(ShortUtilizationExceeded.selector);
         vm.prank(MAKER_1_HOLDER);
         perp.adjustMaker(adjustMaker1Params);

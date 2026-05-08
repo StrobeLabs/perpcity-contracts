@@ -21,7 +21,9 @@ contract OpenTakerTest is Base {
 
     function setUp() public override {
         super.setUp();
-        perp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT));
+        perp = Perp(
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
+        );
 
         deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
         vm.startPrank(MAKER_1_OPENER);
@@ -122,7 +124,9 @@ contract OpenTakerTest is Base {
         assertEq(longOi2, TAKER_1_PERP_DELTA.abs().toUint128());
         assertEq(shortOi2, TAKER_2_PERP_DELTA.abs().toUint128());
         (, uint128 totalMargin2) = perp.solvencyState();
-        assertEq(totalMargin2, maker1.margin + taker1.margin + taker1FeeAmts.lpFee + taker2.margin + taker2FeeAmts.lpFee);
+        assertEq(
+            totalMargin2, maker1.margin + taker1.margin + taker1FeeAmts.lpFee + taker2.margin + taker2FeeAmts.lpFee
+        );
         (uint80 insurance2, uint80 creatorFees2, uint80 protocolFees2) = perp.feeFund();
         assertEq(insurance2, taker1FeeAmts.insuranceFee + taker2FeeAmts.insuranceFee);
         assertEq(creatorFees2, taker1FeeAmts.creatorFee + taker2FeeAmts.creatorFee);

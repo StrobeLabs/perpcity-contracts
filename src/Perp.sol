@@ -310,8 +310,26 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         return (s.emas.ammPrice, s.emas.index);
     }
 
-    function cumulatives() external view returns (int256 fundingX96, int256 fundingDivSqrtPX96, uint256 longUtilPaymentsX96, uint256 shortUtilPaymentsX96, uint256 longUtilEarningsX96, uint256 shortUtilEarningsX96) {
-        return (s.cumls.fundingX96, s.cumls.fundingDivSqrtPX96, s.cumls.longUtilPaymentsX96, s.cumls.shortUtilPaymentsX96, s.cumls.longUtilEarningsX96, s.cumls.shortUtilEarningsX96);
+    function cumulatives()
+        external
+        view
+        returns (
+            int256 fundingX96,
+            int256 fundingDivSqrtPX96,
+            uint256 longUtilPaymentsX96,
+            uint256 shortUtilPaymentsX96,
+            uint256 longUtilEarningsX96,
+            uint256 shortUtilEarningsX96
+        )
+    {
+        return (
+            s.cumls.fundingX96,
+            s.cumls.fundingDivSqrtPX96,
+            s.cumls.longUtilPaymentsX96,
+            s.cumls.shortUtilPaymentsX96,
+            s.cumls.longUtilEarningsX96,
+            s.cumls.shortUtilEarningsX96
+        );
     }
 
     function poolState()

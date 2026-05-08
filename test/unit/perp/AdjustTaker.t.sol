@@ -28,7 +28,9 @@ contract AdjustTakerTest is Base {
 
     function setUp() public override {
         super.setUp();
-        perp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT));
+        perp = Perp(
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
+        );
 
         deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
         vm.startPrank(MAKER_1_OPENER);
@@ -61,24 +63,16 @@ contract AdjustTakerTest is Base {
         uint256 taker1HolderBalanceBefore = USDC.balanceOf(TAKER_1_HOLDER);
         uint256 taker2HolderBalanceBefore = USDC.balanceOf(TAKER_2_HOLDER);
 
-        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
-            posId: taker1PosId,
-            marginDelta: marginDelta,
-            perpDelta: 0,
-            amt1Limit: 0
-        });
-        
+        AdjustTakerParams memory adjustTaker1Params =
+            AdjustTakerParams({posId: taker1PosId, marginDelta: marginDelta, perpDelta: 0, amt1Limit: 0});
+
         vm.startPrank(TAKER_1_HOLDER);
         USDC.safeApprove(address(perp), uint128(marginDelta));
         perp.adjustTaker(adjustTaker1Params);
         vm.stopPrank();
 
-        AdjustTakerParams memory adjustTaker2Params = AdjustTakerParams({
-            posId: taker2PosId,
-            marginDelta: marginDelta,
-            perpDelta: 0,
-            amt1Limit: 0
-        });
+        AdjustTakerParams memory adjustTaker2Params =
+            AdjustTakerParams({posId: taker2PosId, marginDelta: marginDelta, perpDelta: 0, amt1Limit: 0});
 
         vm.startPrank(TAKER_2_HOLDER);
         USDC.safeApprove(address(perp), uint128(marginDelta));
@@ -99,22 +93,14 @@ contract AdjustTakerTest is Base {
 
         int128 marginDelta = -1e6; // remove $1 of margin
 
-        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
-            posId: taker1PosId,
-            marginDelta: marginDelta,
-            perpDelta: 0,
-            amt1Limit: 0
-        });
-        
+        AdjustTakerParams memory adjustTaker1Params =
+            AdjustTakerParams({posId: taker1PosId, marginDelta: marginDelta, perpDelta: 0, amt1Limit: 0});
+
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(adjustTaker1Params);
 
-        AdjustTakerParams memory adjustTaker2Params = AdjustTakerParams({
-            posId: taker2PosId,
-            marginDelta: marginDelta,
-            perpDelta: 0,
-            amt1Limit: 0
-        });
+        AdjustTakerParams memory adjustTaker2Params =
+            AdjustTakerParams({posId: taker2PosId, marginDelta: marginDelta, perpDelta: 0, amt1Limit: 0});
 
         vm.prank(TAKER_2_HOLDER);
         perp.adjustTaker(adjustTaker2Params);
@@ -128,36 +114,28 @@ contract AdjustTakerTest is Base {
     }
 
     function test_adjustTaker_BuyPerps() public {
-        (,,uint256 ammPriceBefore,) = perp.poolState();
+        (,, uint256 ammPriceBefore,) = perp.poolState();
 
         int128 perpDelta = 0.01e6; // buy 0.01 perps
 
         // increases the size of the long
-        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
-            posId: taker1PosId,
-            marginDelta: 0,
-            perpDelta: perpDelta,
-            amt1Limit: MAX_AMT1_IN
-        });
+        AdjustTakerParams memory adjustTaker1Params =
+            AdjustTakerParams({posId: taker1PosId, marginDelta: 0, perpDelta: perpDelta, amt1Limit: MAX_AMT1_IN});
 
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(adjustTaker1Params);
 
-        (,,uint256 ammPriceAfterFirstBuy,) = perp.poolState();
+        (,, uint256 ammPriceAfterFirstBuy,) = perp.poolState();
         assertGt(ammPriceAfterFirstBuy, ammPriceBefore);
 
         // decreases the size of the short
-        AdjustTakerParams memory adjustTaker2Params = AdjustTakerParams({
-            posId: taker2PosId,
-            marginDelta: 0,
-            perpDelta: perpDelta,
-            amt1Limit: MAX_AMT1_IN
-        });
+        AdjustTakerParams memory adjustTaker2Params =
+            AdjustTakerParams({posId: taker2PosId, marginDelta: 0, perpDelta: perpDelta, amt1Limit: MAX_AMT1_IN});
 
         vm.prank(TAKER_2_HOLDER);
         perp.adjustTaker(adjustTaker2Params);
 
-        (,,uint256 ammPriceAfterSecondBuy,) = perp.poolState();
+        (,, uint256 ammPriceAfterSecondBuy,) = perp.poolState();
         assertGt(ammPriceAfterSecondBuy, ammPriceAfterFirstBuy);
 
         Position memory taker1After = position(perp, taker1PosId);
@@ -173,36 +151,28 @@ contract AdjustTakerTest is Base {
     }
 
     function test_adjustTaker_SellPerps() public {
-        (,,uint256 ammPriceBefore,) = perp.poolState();
+        (,, uint256 ammPriceBefore,) = perp.poolState();
 
         int128 perpDelta = -0.01e6; // sell 0.01 perps
 
         // decreases the size of the long
-        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
-            posId: taker1PosId,
-            marginDelta: 0,
-            perpDelta: perpDelta,
-            amt1Limit: MIN_AMT1_OUT
-        });
+        AdjustTakerParams memory adjustTaker1Params =
+            AdjustTakerParams({posId: taker1PosId, marginDelta: 0, perpDelta: perpDelta, amt1Limit: MIN_AMT1_OUT});
 
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(adjustTaker1Params);
 
-        (,,uint256 ammPriceAfterFirstSell,) = perp.poolState();
+        (,, uint256 ammPriceAfterFirstSell,) = perp.poolState();
         assertLt(ammPriceAfterFirstSell, ammPriceBefore);
 
         // increases the size of the short
-        AdjustTakerParams memory adjustTaker2Params = AdjustTakerParams({
-            posId: taker2PosId,
-            marginDelta: 0,
-            perpDelta: perpDelta,
-            amt1Limit: MIN_AMT1_OUT
-        });
+        AdjustTakerParams memory adjustTaker2Params =
+            AdjustTakerParams({posId: taker2PosId, marginDelta: 0, perpDelta: perpDelta, amt1Limit: MIN_AMT1_OUT});
 
         vm.prank(TAKER_2_HOLDER);
         perp.adjustTaker(adjustTaker2Params);
 
-        (,,uint256 ammPriceAfterSecondSell,) = perp.poolState();
+        (,, uint256 ammPriceAfterSecondSell,) = perp.poolState();
         assertLt(ammPriceAfterSecondSell, ammPriceAfterFirstSell);
 
         Position memory taker1After = position(perp, taker1PosId);
@@ -219,19 +189,13 @@ contract AdjustTakerTest is Base {
 
     function test_adjustTaker_Close() public {
         AdjustTakerParams memory adjustTakerParams = AdjustTakerParams({
-            posId: taker1PosId,
-            marginDelta: 0,
-            perpDelta: -taker1PosBefore.delta.amount0(),
-            amt1Limit: MIN_AMT1_OUT
+            posId: taker1PosId, marginDelta: 0, perpDelta: -taker1PosBefore.delta.amount0(), amt1Limit: MIN_AMT1_OUT
         });
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(adjustTakerParams);
-        
+
         AdjustTakerParams memory adjustTaker2Params = AdjustTakerParams({
-            posId: taker2PosId,
-            marginDelta: 0,
-            perpDelta: -taker2PosBefore.delta.amount0(),
-            amt1Limit: MAX_AMT1_IN
+            posId: taker2PosId, marginDelta: 0, perpDelta: -taker2PosBefore.delta.amount0(), amt1Limit: MAX_AMT1_IN
         });
         vm.prank(TAKER_2_HOLDER);
         perp.adjustTaker(adjustTaker2Params);
@@ -240,7 +204,7 @@ contract AdjustTakerTest is Base {
         perp.ownerOf(taker1PosId);
         vm.expectRevert();
         perp.ownerOf(taker2PosId);
-        
+
         Position memory taker1After = position(perp, taker1PosId);
         Position memory taker2After = position(perp, taker2PosId);
         assertEq(taker1After.delta.amount0(), 0);
@@ -261,47 +225,31 @@ contract AdjustTakerTest is Base {
     }
 
     function test_adjustTaker_Reverts_UnauthorizedCaller() public {
-        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
-            posId: taker1PosId,
-            marginDelta: 0,
-            perpDelta: 0,
-            amt1Limit: 0
-        });
+        AdjustTakerParams memory adjustTaker1Params =
+            AdjustTakerParams({posId: taker1PosId, marginDelta: 0, perpDelta: 0, amt1Limit: 0});
         vm.expectRevert(UnauthorizedCaller.selector);
         perp.adjustTaker(adjustTaker1Params);
     }
 
     function test_adjustTaker_Reverts_NonTakerPosition() public {
-        AdjustTakerParams memory adjustTakerParams = AdjustTakerParams({
-            posId: maker1PosId,
-            marginDelta: 0,
-            perpDelta: 0,
-            amt1Limit: 0
-        });
+        AdjustTakerParams memory adjustTakerParams =
+            AdjustTakerParams({posId: maker1PosId, marginDelta: 0, perpDelta: 0, amt1Limit: 0});
         vm.expectRevert(NonTakerPosition.selector);
         vm.prank(MAKER_1_HOLDER);
         perp.adjustTaker(adjustTakerParams);
     }
 
     function test_adjustTaker_Reverts_MaxAmtExceeded() public {
-        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
-            posId: taker1PosId,
-            marginDelta: 0,
-            perpDelta: 1,
-            amt1Limit: 0
-        });
+        AdjustTakerParams memory adjustTaker1Params =
+            AdjustTakerParams({posId: taker1PosId, marginDelta: 0, perpDelta: 1, amt1Limit: 0});
         vm.expectRevert(MaxAmtExceeded.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(adjustTaker1Params);
     }
 
     function test_adjustTaker_Reverts_MinAmtUnmet() public {
-        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
-            posId: taker1PosId,
-            marginDelta: 0,
-            perpDelta: -1,
-            amt1Limit: type(uint256).max
-        });
+        AdjustTakerParams memory adjustTaker1Params =
+            AdjustTakerParams({posId: taker1PosId, marginDelta: 0, perpDelta: -1, amt1Limit: type(uint256).max});
         vm.expectRevert(MinAmtUnmet.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(adjustTaker1Params);
@@ -312,10 +260,7 @@ contract AdjustTakerTest is Base {
         uint256 remainingLongCap = longCap - oiBefore.long;
 
         AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
-            posId: taker1PosId,
-            marginDelta: 0,
-            perpDelta: remainingLongCap.toInt256() + 1,
-            amt1Limit: MAX_AMT1_IN
+            posId: taker1PosId, marginDelta: 0, perpDelta: remainingLongCap.toInt256() + 1, amt1Limit: MAX_AMT1_IN
         });
         vm.expectRevert(LongUtilizationExceeded.selector);
         vm.prank(TAKER_1_HOLDER);
@@ -323,14 +268,11 @@ contract AdjustTakerTest is Base {
     }
 
     function test_adjustTaker_Reverts_ShortUtilizationExceeded() public {
-        (,uint128 shortCap) = perp.capacity();
+        (, uint128 shortCap) = perp.capacity();
         uint256 remainingShortCap = shortCap - oiBefore.short;
 
         AdjustTakerParams memory adjustTaker2Params = AdjustTakerParams({
-            posId: taker2PosId,
-            marginDelta: 0,
-            perpDelta: -remainingShortCap.toInt256() - 1,
-            amt1Limit: MIN_AMT1_OUT
+            posId: taker2PosId, marginDelta: 0, perpDelta: -remainingShortCap.toInt256() - 1, amt1Limit: MIN_AMT1_OUT
         });
         vm.expectRevert(ShortUtilizationExceeded.selector);
         vm.prank(TAKER_2_HOLDER);
@@ -350,12 +292,8 @@ contract AdjustTakerTest is Base {
     }
 
     function test_adjustTaker_Reverts_InsufficientLiquidityToFill() public {
-        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
-            posId: taker1PosId,
-            marginDelta: 0,
-            perpDelta: 1e6,
-            amt1Limit: MAX_AMT1_IN
-        });
+        AdjustTakerParams memory adjustTaker1Params =
+            AdjustTakerParams({posId: taker1PosId, marginDelta: 0, perpDelta: 1e6, amt1Limit: MAX_AMT1_IN});
         vm.expectRevert(InsufficientLiquidityToFill.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(adjustTaker1Params);
@@ -368,12 +306,8 @@ contract AdjustTakerTest is Base {
         perp.openMaker(maker2Params);
         vm.stopPrank();
 
-        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
-            posId: taker1PosId,
-            marginDelta: 0,
-            perpDelta: 1.5e6,
-            amt1Limit: MAX_AMT1_IN
-        });
+        AdjustTakerParams memory adjustTaker1Params =
+            AdjustTakerParams({posId: taker1PosId, marginDelta: 0, perpDelta: 1.5e6, amt1Limit: MAX_AMT1_IN});
         vm.expectRevert(PriceImpactTooHigh.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(adjustTaker1Params);
@@ -389,12 +323,8 @@ contract AdjustTakerTest is Base {
 
         skip(22 hours); // taker pays funding over time
 
-        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
-            posId: taker1PosId,
-            marginDelta: 0,
-            perpDelta: 0.01e6,
-            amt1Limit: MAX_AMT1_IN
-        });
+        AdjustTakerParams memory adjustTaker1Params =
+            AdjustTakerParams({posId: taker1PosId, marginDelta: 0, perpDelta: 0.01e6, amt1Limit: MAX_AMT1_IN});
 
         vm.expectRevert(MarginRatioTooLow.selector);
         vm.prank(TAKER_1_HOLDER);
@@ -411,12 +341,8 @@ contract AdjustTakerTest is Base {
 
         skip(2 weeks); // taker pays funding over time
 
-        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
-            posId: taker1PosId,
-            marginDelta: 0,
-            perpDelta: 0.01e6,
-            amt1Limit: MAX_AMT1_IN
-        });
+        AdjustTakerParams memory adjustTaker1Params =
+            AdjustTakerParams({posId: taker1PosId, marginDelta: 0, perpDelta: 0.01e6, amt1Limit: MAX_AMT1_IN});
 
         vm.expectRevert(NegativeMargin.selector);
         vm.prank(TAKER_1_HOLDER);
@@ -434,10 +360,7 @@ contract AdjustTakerTest is Base {
         skip(2 weeks); // taker pays funding over time
 
         AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
-            posId: taker1PosId,
-            marginDelta: 0,
-            perpDelta: -taker1PosBefore.delta.amount0(),
-            amt1Limit: MIN_AMT1_OUT
+            posId: taker1PosId, marginDelta: 0, perpDelta: -taker1PosBefore.delta.amount0(), amt1Limit: MIN_AMT1_OUT
         });
 
         vm.expectRevert();

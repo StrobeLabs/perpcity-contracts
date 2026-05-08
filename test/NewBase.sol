@@ -72,6 +72,12 @@ abstract contract Base is Test {
     uint128 public constant TAKER_2_MARGIN = 10e6; // 10 USDC
     int256 public constant TAKER_2_PERP_DELTA = -0.4e6; // -0.4 perps (short)
 
+    // backstop margin
+    uint128 public constant BACKSTOP_MARGIN = 100e6; // 100 USDC
+
+    // donation amount
+    uint128 public constant DONATION_AMOUNT = 100e6; // 100 USDC
+
     // reusuable position parameters
     uint256 public constant MAX_AMT0_IN = type(uint256).max;
     uint256 public constant MAX_AMT1_IN = type(uint256).max;
@@ -89,6 +95,11 @@ abstract contract Base is Test {
     address public immutable TAKER_1_HOLDER = makeAddr("TAKER_1_HOLDER");
     address public immutable TAKER_2_OPENER = makeAddr("TAKER_2_OPENER");
     address public immutable TAKER_2_HOLDER = makeAddr("TAKER_2_HOLDER");
+    address public immutable LIQUIDATOR = makeAddr("LIQUIDATOR");
+    address public immutable LIQUIDATION_FEE_RECIPIENT = makeAddr("LIQUIDATION_FEE_RECIPIENT");
+    address public immutable BACKSTOP_RECIPIENT = makeAddr("BACKSTOP_RECIPIENT");
+    address public immutable FEE_RECIPIENT = makeAddr("FEE_RECIPIENT");
+    address public immutable DONOR = makeAddr("DONOR");
 
     // core contracts
     BeaconRegistry public immutable BEACON_REGISTRY = new BeaconRegistry(CORE_OWNER);
@@ -145,18 +156,12 @@ abstract contract Base is Test {
 
     // taker 1 params in struct form
     OpenTakerParams public taker1Params = OpenTakerParams({
-        holder: TAKER_1_HOLDER,
-        margin: TAKER_1_MARGIN,
-        perpDelta: TAKER_1_PERP_DELTA,
-        amt1Limit: MAX_AMT1_IN
+        holder: TAKER_1_HOLDER, margin: TAKER_1_MARGIN, perpDelta: TAKER_1_PERP_DELTA, amt1Limit: MAX_AMT1_IN
     });
 
     // taker 2 params in struct form
     OpenTakerParams public taker2Params = OpenTakerParams({
-        holder: TAKER_2_HOLDER,
-        margin: TAKER_2_MARGIN,
-        perpDelta: TAKER_2_PERP_DELTA,
-        amt1Limit: MIN_AMT1_OUT
+        holder: TAKER_2_HOLDER, margin: TAKER_2_MARGIN, perpDelta: TAKER_2_PERP_DELTA, amt1Limit: MIN_AMT1_OUT
     });
 
     function setUp() public virtual {
@@ -203,8 +208,24 @@ abstract contract Base is Test {
     }
 
     function makerDetails(Perp perp, uint256 posId) public view returns (Maker memory) {
-        (int24 tickLower, int24 tickUpper, uint128 liquidity, uint256 lastLongUtilEarningsX96, uint256 lastShortUtilEarningsX96, Capacity memory capacity, MakerFunding memory lastCumlFunding) = perp.makerDetails(posId);
-        return Maker(tickLower, tickUpper, liquidity, lastLongUtilEarningsX96, lastShortUtilEarningsX96, capacity, lastCumlFunding);
+        (
+            int24 tickLower,
+            int24 tickUpper,
+            uint128 liquidity,
+            uint256 lastLongUtilEarningsX96,
+            uint256 lastShortUtilEarningsX96,
+            Capacity memory capacity,
+            MakerFunding memory lastCumlFunding
+        ) = perp.makerDetails(posId);
+        return Maker(
+            tickLower,
+            tickUpper,
+            liquidity,
+            lastLongUtilEarningsX96,
+            lastShortUtilEarningsX96,
+            capacity,
+            lastCumlFunding
+        );
     }
 
     function takerDetails(Perp perp, uint256 posId) public view returns (Taker memory) {
@@ -213,7 +234,14 @@ abstract contract Base is Test {
     }
 
     function cumulatives(Perp perp) public view returns (Cumulatives memory) {
-        (int256 fundingX96, int256 fundingDivSqrtPX96, uint256 longUtilPaymentsX96, uint256 shortUtilPaymentsX96, uint256 longUtilEarningsX96, uint256 shortUtilEarningsX96) = perp.cumulatives();
+        (
+            int256 fundingX96,
+            int256 fundingDivSqrtPX96,
+            uint256 longUtilPaymentsX96,
+            uint256 shortUtilPaymentsX96,
+            uint256 longUtilEarningsX96,
+            uint256 shortUtilEarningsX96
+        ) = perp.cumulatives();
         return Cumulatives({
             fundingX96: fundingX96,
             fundingDivSqrtPX96: fundingDivSqrtPX96,
@@ -224,7 +252,11 @@ abstract contract Base is Test {
         });
     }
 
-    function feeAmts(Position memory pos, uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) public pure returns (FeeAmts memory) {
+    function feeAmts(Position memory pos, uint24 creatorFee, uint24 insuranceFee, uint24 lpFee)
+        public
+        pure
+        returns (FeeAmts memory)
+    {
         uint256 volume = pos.delta.amount1().abs();
 
         uint256 creatorFeeAmt = volume.fullMulDivUp(creatorFee, E6);
