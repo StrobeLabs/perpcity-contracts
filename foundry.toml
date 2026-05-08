@@ -19,10 +19,39 @@ remappings = [
   single_line_statement_blocks = "single"
 
 [profile.default.fuzz]
-  runs = 512
+  runs = 256
+  max_test_rejects = 65536
+  dictionary_weight = 80
+  include_storage = true
+  include_push_bytes = true
+
+[profile.default.invariant]
+  runs = 64
+  depth = 100
+  fail_on_revert = false
+  call_override = false
+  shrink_run_limit = 5000
 
 [profile.ci.fuzz]
-  runs = 4096
+  # Default runs apply to fast pure/view fuzz tests (modules, libraries).
+  # Heavy Perp end-to-end tests carry their own /// forge-config: ci.fuzz.runs = N annotations.
+  # 800k runs measured to keep the fuzz job inside the ~4m budget; revisit if module/library
+  # tests gain materially more work or if effective thread count changes.
+  runs = 800000
+  max_test_rejects = 8388608
+  dictionary_weight = 80
+  include_storage = true
+  include_push_bytes = true
+
+[profile.ci.invariant]
+  # runs * depth = 64_000 calls per invariant. Previous 512x1500 sizing landed at ~104m
+  # wallclock on the Anvil runner (12x over the 8m target); shrink_run_limit similarly
+  # scaled down. Re-evaluate if invariants gain new handler selectors or assertions.
+  runs = 128
+  depth = 500
+  fail_on_revert = false
+  call_override = false
+  shrink_run_limit = 5000
 
 [rpc_endpoints]
 base = "${BASE_RPC_URL}"

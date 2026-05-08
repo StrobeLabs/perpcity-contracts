@@ -2,6 +2,8 @@ name: Foundry
 
 env:
   FOUNDRY_PROFILE: "ci"
+  # 0 = auto-detect logical cores (xlarge runner has many)
+  FORGE_THREADS: "0"
 
 on:
   push:
@@ -10,39 +12,165 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   fmt:
     runs-on:
       group: Anvil Runners
     steps:
       - name: Setup SSH for private submodules
-        uses: webfactory/ssh-agent@v0.9.0
+        uses: webfactory/ssh-agent@dc588b651fe13675774614f8e6a936a468676387 # v0.9.0
         with:
           ssh-private-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
 
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.0
 
       - name: Checkout submodules
         run: git submodule update --init --recursive
 
-      - uses: foundry-rs/foundry-toolchain@v1
+      - uses: foundry-rs/foundry-toolchain@c7450ba673e133f5ee30098b3b54f444d3a2ca2d # v1
+        with:
+          version: v1.7.0
 
       - run: forge fmt --check
 
-  test:
+  unit:
     runs-on:
       group: Anvil Runners
     steps:
       - name: Setup SSH for private submodules
-        uses: webfactory/ssh-agent@v0.9.0
+        uses: webfactory/ssh-agent@dc588b651fe13675774614f8e6a936a468676387 # v0.9.0
         with:
           ssh-private-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
 
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.0
 
       - name: Checkout submodules
         run: git submodule update --init --recursive
 
-      - uses: foundry-rs/foundry-toolchain@v1
+      - uses: foundry-rs/foundry-toolchain@c7450ba673e133f5ee30098b3b54f444d3a2ca2d # v1
+        with:
+          version: v1.7.0
 
-      - run: forge test -vvv
+      - name: Cache forge build
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            out
+            cache
+          key: forge-unit-${{ runner.os }}-${{ hashFiles('foundry.toml', 'lib/**/*.sol', 'src/**/*.sol') }}
+          restore-keys: |
+            forge-unit-${{ runner.os }}-
+
+      - name: Run unit tests
+        run: forge test -vvv --no-match-contract '(Fuzz|Invariant)Test$'
+
+  fuzz:
+    runs-on:
+      group: Anvil Runners
+    steps:
+      - name: Setup SSH for private submodules
+        uses: webfactory/ssh-agent@dc588b651fe13675774614f8e6a936a468676387 # v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.0
+
+      - name: Checkout submodules
+        run: git submodule update --init --recursive
+
+      - uses: foundry-rs/foundry-toolchain@c7450ba673e133f5ee30098b3b54f444d3a2ca2d # v1
+        with:
+          version: v1.7.0
+
+      - name: Cache forge build
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            out
+            cache
+          key: forge-fuzz-${{ runner.os }}-${{ hashFiles('foundry.toml', 'lib/**/*.sol', 'src/**/*.sol') }}
+          restore-keys: |
+            forge-fuzz-${{ runner.os }}-
+
+      - name: Run stateless fuzz tests
+        run: |
+          set -o pipefail
+          forge test -vvv --threads "${FORGE_THREADS}" --match-contract 'FuzzTest$' 2>&1 | tee fuzz-output.txt
+
+      - name: Surface fuzz seeds for reproduction
+        if: always()
+        run: |
+          {
+            echo "## Fuzz seeds"
+            echo
+            echo 'Reproduce a failure locally with:'
+            echo '```'
+            echo 'FOUNDRY_FUZZ_SEED=<seed> forge test --match-test <name>'
+            echo '```'
+            echo
+            echo '### Captured seeds'
+            echo '```'
+            if [ -f fuzz-output.txt ]; then
+              grep -E -i 'fuzz seed:|counterexample' fuzz-output.txt || echo 'No seeds captured.'
+            else
+              echo 'fuzz step did not run.'
+            fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  invariant:
+    runs-on:
+      group: Anvil Runners
+    steps:
+      - name: Setup SSH for private submodules
+        uses: webfactory/ssh-agent@dc588b651fe13675774614f8e6a936a468676387 # v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.0
+
+      - name: Checkout submodules
+        run: git submodule update --init --recursive
+
+      - uses: foundry-rs/foundry-toolchain@c7450ba673e133f5ee30098b3b54f444d3a2ca2d # v1
+        with:
+          version: v1.7.0
+
+      - name: Cache forge build
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            out
+            cache
+          key: forge-invariant-${{ runner.os }}-${{ hashFiles('foundry.toml', 'lib/**/*.sol', 'src/**/*.sol') }}
+          restore-keys: |
+            forge-invariant-${{ runner.os }}-
+
+      - name: Run invariant tests
+        run: |
+          set -o pipefail
+          forge test -vvv --threads "${FORGE_THREADS}" --match-contract 'InvariantTest$' 2>&1 | tee invariant-output.txt
+
+      - name: Surface invariant seeds for reproduction
+        if: always()
+        run: |
+          {
+            echo "## Invariant seeds"
+            echo
+            echo 'Reproduce a failure locally with:'
+            echo '```'
+            echo 'FOUNDRY_FUZZ_SEED=<seed> forge test --match-test <name>'
+            echo '```'
+            echo
+            echo '### Captured seeds'
+            echo '```'
+            if [ -f invariant-output.txt ]; then
+              grep -E -i 'fuzz seed:|counterexample|invariant.*seed' invariant-output.txt || echo 'No seeds captured.'
+            else
+              echo 'invariant step did not run.'
+            fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

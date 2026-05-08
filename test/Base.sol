@@ -88,7 +88,7 @@ abstract contract Base is Test {
     MarginRatios public marginRatios;
     PriceImpact public priceImpact;
 
-    function setUp() public {
+    function setUp() public virtual {
         // deploy pool manager & usdc
         vm.etch(address(POOL_MANAGER), ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE);
         deployCodeTo("TestnetUSDC.sol", abi.encode(owner), USDC);
