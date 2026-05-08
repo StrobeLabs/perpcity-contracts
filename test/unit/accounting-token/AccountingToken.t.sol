@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../NewBase.sol";
+import {Base} from "../../UnitBase.sol";
 import {AccountingToken} from "../../../src/AccountingToken.sol";
 import {Perp} from "../../../src/Perp.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";

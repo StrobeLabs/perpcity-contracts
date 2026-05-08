@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../NewBase.sol";
+import {Base} from "../../UnitBase.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {IModuleRegistry} from "../../../src/interfaces/IModuleRegistry.sol";
 
