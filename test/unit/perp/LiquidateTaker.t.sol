@@ -85,7 +85,7 @@ contract LiquidateTakerTest is Base {
         skip(1 hours);
         perp.touch();
 
-        skip(20 hours);
+        skip(1 days);
         perp.touch();
 
         vm.prank(LIQUIDATOR);
