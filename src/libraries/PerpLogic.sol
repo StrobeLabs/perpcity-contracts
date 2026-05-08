@@ -102,8 +102,8 @@ library PerpLogic {
             if (removedLiquidity == oldLiquidity) {
                 cap = oldCapacity;
             } else {
-                cap.long = oldCapacity.long.fullMulDivUp(removedLiquidity, oldLiquidity).toUint128();
-                cap.short = oldCapacity.short.fullMulDivUp(removedLiquidity, oldLiquidity).toUint128();
+                cap.long = oldCapacity.long.fullMulDiv(removedLiquidity, oldLiquidity).toUint128();
+                cap.short = oldCapacity.short.fullMulDiv(removedLiquidity, oldLiquidity).toUint128();
             }
             updateCapacity(s, cap, false);
         }
