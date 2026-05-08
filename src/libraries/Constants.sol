@@ -4,7 +4,7 @@ pragma solidity 0.8.30;
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 
-IPoolManager constant POOL_MANAGER = IPoolManager(0x05E73354cFDd6745C338b50BcFDfA3Aa6fA03408);
+IPoolManager constant POOL_MANAGER = IPoolManager(0xFB3e0C6F74eB1a21CC1Da29aeC80D2Dfe6C9a317);
 address constant USDC = 0xC1a5D4E99BB224713dd179eA9CA2Fa6600706210;
 
 IHooks constant NULL_HOOKS = IHooks(address(0));
@@ -18,7 +18,7 @@ uint256 constant WAD = 1e18;
 int256 constant INT_WAD = 1e18;
 
 int24 constant TICK_SPACING = 30;
-uint256 constant MIN_OPENING_MARGIN = 5e6;
+uint128 constant MIN_OPENING_MARGIN = 5e6;
 int256 constant INT_MIN_OPENING_MARGIN = 5e6; // 5 USDC // TODO: smaller name (remove opening)
 uint256 constant ONE_DAY = 1 days;
 uint160 constant MIN_SQRT_PRICE_X96 = 79228162514264337593543951; // sqrt(1e-6) * 2^96

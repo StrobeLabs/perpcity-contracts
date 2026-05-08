@@ -13,6 +13,6 @@ contract Funding is IFunding {
 
     /// @inheritdoc IFunding
     function funding(PricePair memory, PricePair memory emas) external pure returns (int88) {
-        return ((uint256(emas.ammPrice).toInt256() - uint256(emas.index).toInt256()) * INT_WAD / INT_Q96).toInt88();
+        return ((emas.ammPrice.toInt256() - emas.index.toInt256()) * INT_WAD / INT_Q96).toInt88();
     }
 }

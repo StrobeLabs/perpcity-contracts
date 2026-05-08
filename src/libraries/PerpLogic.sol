@@ -71,6 +71,8 @@ library PerpLogic {
         Maker memory maker = s.makers[p.posId];
 
         Snapshot memory snap = accrue(s, env);
+        uint128 oldLiquidity = maker.liquidity;
+        Capacity memory oldCapacity = maker.capacity;
 
         (Delta delta, uint256 lpFees) = modifyLiq(p.posId, maker.tickLower, maker.tickUpper, p.liquidityDelta);
         checkMakerAmountLimits(p.liquidityDelta, delta, p.amt0Limit, p.amt1Limit);
@@ -86,13 +88,25 @@ library PerpLogic {
         pos.delta = pos.delta + delta;
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
 
-        maker.liquidity = (maker.liquidity.toInt128() + p.liquidityDelta).toUint256().toUint128();
+        maker.liquidity = (oldLiquidity.toInt128() + p.liquidityDelta).toUint256().toUint128();
         maker.lastLongUtilEarningsX96 = s.cumls.longUtilEarningsX96;
         maker.lastShortUtilEarningsX96 = s.cumls.shortUtilEarningsX96;
         maker.lastCumlFunding = makerFunding;
 
-        Capacity memory cap = calcCapacity(snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidityDelta.abs().toUint128());
-        updateCapacity(s, cap, p.liquidityDelta > 0);
+        Capacity memory cap;
+        if (p.liquidityDelta > 0) {
+            cap = calcCapacity(snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidityDelta.abs().toUint128());
+            updateCapacity(s, cap, true);
+        } else if (p.liquidityDelta < 0) {
+            uint128 removedLiquidity = p.liquidityDelta.abs().toUint128();
+            if (removedLiquidity == oldLiquidity) {
+                cap = oldCapacity;
+            } else {
+                cap.long = oldCapacity.long.fullMulDiv(removedLiquidity, oldLiquidity).toUint128();
+                cap.short = oldCapacity.short.fullMulDiv(removedLiquidity, oldLiquidity).toUint128();
+            }
+            updateCapacity(s, cap, false);
+        }
 
         if (p.marginDelta < 0 && pos.margin.toInt256() < INT_MIN_OPENING_MARGIN) revert MarginTooLow();
         transferMargin(s, p.marginDelta, msg.sender);
@@ -103,11 +117,11 @@ library PerpLogic {
             if (!isHealthy(pos.margin.toInt256() + pnl, val, pos.liqMarginRatio)) revert MarginRatioTooLow();
 
             if (p.liquidityDelta > 0) {
-                maker.capacity.long += cap.long;
-                maker.capacity.short += cap.short;
+                maker.capacity.long = oldCapacity.long + cap.long;
+                maker.capacity.short = oldCapacity.short + cap.short;
             } else {
-                maker.capacity.long -= cap.long;
-                maker.capacity.short -= cap.short;
+                maker.capacity.long = oldCapacity.long - cap.long;
+                maker.capacity.short = oldCapacity.short - cap.short;
             }
 
             s.positions[p.posId] = pos;
@@ -167,8 +181,7 @@ library PerpLogic {
         pos.delta = pos.delta + delta;
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
 
-        Capacity memory cap = calcCapacity(snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity);
-        updateCapacity(s, cap, false);
+        updateCapacity(s, maker.capacity, false);
 
         if (isHealthy(netMargin + pnl, val, pos.liqMarginRatio)) revert NotLiquidatable();
 
@@ -474,6 +487,8 @@ library PerpLogic {
         internal
         returns (SwapResult memory sr)
     {
+        if (perpDelta == 0) return SwapResult(Delta.wrap(0), snap.spots.ammPrice, 0, 0, 0, 0, 0);
+
         bool zfo = perpDelta < 0;
         SwapParams memory params = SwapParams(zfo, perpDelta, zfo ? UNI_MIN_SQRT_PRICE : UNI_MAX_SQRT_PRICE);
         bytes memory encodedDelta = POOL_MANAGER.unlock(abi.encode(SWAP, abi.encode(params)));
@@ -497,7 +512,7 @@ library PerpLogic {
         sr.lpFeeAmt = volume.fullMulDivUp(lpFee, E6);
         POOL_MANAGER.unlock(abi.encode(DONATE, abi.encode(sr.lpFeeAmt)));
 
-        sr.protocolFeeAmt = volume.fullMulDiv(env.protocolFee, E6);
+        sr.protocolFeeAmt = volume.fullMulDivUp(env.protocolFee, E6);
         sr.creatorFeeAmt = volume.fullMulDivUp(creatorFee, E6);
         sr.insuranceFeeAmt = volume.fullMulDivUp(insuranceFee, E6);
 
@@ -511,7 +526,7 @@ library PerpLogic {
     }
 
     function isHealthy(int256 equity, uint256 posVal, uint24 refMr) internal pure returns (bool) {
-        return (equity <= 0 ? 0 : equity.toUint256().fullMulDiv(E6, posVal)) >= refMr;
+        return (equity <= 0 ? 0 : equity.toUint256().fullMulDiv(E6, posVal + 1)) >= refMr;
     }
 
     function calcCapacity(uint160 sqrtAmmPrice, uint160 sqrtPriceLower, uint160 sqrtPriceUpper, uint128 liquidity)
