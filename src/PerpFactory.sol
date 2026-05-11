@@ -41,7 +41,8 @@ contract PerpFactory is IPerpFactory {
         string memory symbol,
         string memory tokenUri,
         Modules memory modules,
-        uint24 emaWindow
+        uint24 emaWindow,
+        bytes32 salt
     ) external returns (address perp) {
         require(emaWindow != 0, EmaWindowTooLow());
 
@@ -51,8 +52,11 @@ contract PerpFactory is IPerpFactory {
         require(sqrtIndexX96 >= MIN_SQRT_PRICE_X96, StartingPriceTooLow());
         require(sqrtIndexX96 <= MAX_SQRT_PRICE_X96, StartingPriceTooHigh());
 
-        address currency0 = LibClone.clone(ACCOUNTING_TOKEN_IMPLEMENTATION);
-        address currency1 = LibClone.clone(ACCOUNTING_TOKEN_IMPLEMENTATION);
+        bytes32 baseSalt = keccak256(abi.encode(msg.sender, salt));
+        address currency0 =
+            LibClone.cloneDeterministic(ACCOUNTING_TOKEN_IMPLEMENTATION, keccak256(abi.encode(baseSalt, uint256(0))));
+        address currency1 =
+            LibClone.cloneDeterministic(ACCOUNTING_TOKEN_IMPLEMENTATION, keccak256(abi.encode(baseSalt, uint256(1))));
         if (currency0 > currency1) (currency0, currency1) = (currency1, currency0);
 
         PoolKey memory poolKey = PoolKey({
@@ -63,7 +67,7 @@ contract PerpFactory is IPerpFactory {
             hooks: NULL_HOOKS
         });
 
-        POOL_MANAGER.initialize(poolKey, sqrtIndexX96);
+        int24 tick = POOL_MANAGER.initialize(poolKey, sqrtIndexX96);
 
         perp = address(
             new Perp(
@@ -74,7 +78,12 @@ contract PerpFactory is IPerpFactory {
         POOL_MANAGER.unlock(abi.encode(currency0, currency1, perp));
 
         perps[perp] = true;
-        emit PerpCreated(perp);
+
+        PoolId poolId = poolKey.toId();
+        uint256 protocolFee = PROTOCOL_FEE_MANAGER.protocolFee();
+        emit PerpCreated(
+            perp, poolId, modules, indexX96, emaWindow, protocolFee, sqrtIndexX96, tick, owner, name, symbol, tokenUri
+        );
     }
 
     function unlockCallback(bytes calldata data) external returns (bytes memory) {

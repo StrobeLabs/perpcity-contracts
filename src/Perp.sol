@@ -14,6 +14,8 @@ import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {IUnlockCallback} from "@uniswap/v4-core/src/interfaces/callback/IUnlockCallback.sol";
 import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
@@ -167,20 +169,20 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 contract Perp is IUnlockCallback, ERC721, Ownable {
     using SafeCastLib for *;
 
-    IProtocolFeeManager internal immutable PROTOCOL_FEE_MANAGER;
+    IProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER;
 
     uint256 public immutable EMA_WINDOW;
     PoolId public immutable POOL_ID;
-    Currency internal immutable CURRENCY_0;
-    Currency internal immutable CURRENCY_1;
+    Currency public immutable CURRENCY_0;
+    Currency public immutable CURRENCY_1;
 
     string internal name_;
     string internal symbol_;
     string internal tokenUri_;
 
     PerpStorage internal s;
-    uint256 internal nextPosId;
-    uint256 internal protocolFee;
+    uint256 public nextPosId;
+    uint256 public protocolFee;
     uint256 public timelock;
     Modules public modules;
     mapping(bytes => uint256) public executableAt;
@@ -304,6 +306,42 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         return (s.rates.fundingPerDay, s.rates.longUtilFeePerDay, s.rates.shortUtilFeePerDay, s.rates.lastTouch);
     }
 
+    function emas() external view returns (uint128 ammPrice, uint128 index) {
+        return (s.emas.ammPrice, s.emas.index);
+    }
+
+    function cumulatives()
+        external
+        view
+        returns (
+            int256 fundingX96,
+            int256 fundingDivSqrtPX96,
+            uint256 longUtilPaymentsX96,
+            uint256 shortUtilPaymentsX96,
+            uint256 longUtilEarningsX96,
+            uint256 shortUtilEarningsX96
+        )
+    {
+        return (
+            s.cumls.fundingX96,
+            s.cumls.fundingDivSqrtPX96,
+            s.cumls.longUtilPaymentsX96,
+            s.cumls.shortUtilPaymentsX96,
+            s.cumls.longUtilEarningsX96,
+            s.cumls.shortUtilEarningsX96
+        );
+    }
+
+    function poolState()
+        external
+        view
+        returns (int24 tick, uint160 sqrtPriceX96, uint256 ammPriceX96, uint128 liquidity)
+    {
+        (sqrtPriceX96, tick,,) = StateLibrary.getSlot0(POOL_MANAGER, POOL_ID);
+        ammPriceX96 = FixedPointMathLib.fullMulDivN(sqrtPriceX96, sqrtPriceX96, Q96_RES);
+        liquidity = StateLibrary.getLiquidity(POOL_MANAGER, POOL_ID);
+    }
+
     function submit(bytes calldata data) external onlyOwner {
         if (executableAt[data] != 0) revert DataAlreadyPending();
         bytes4 selector = bytes4(data);
@@ -385,6 +423,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         uint80 creatorFees = s.feeFund.creatorFees;
         SafeTransferLib.safeTransfer(USDC, recipient, creatorFees);
         s.feeFund.creatorFees = 0;
+        emit CreatorFeesCollected(creatorFees, recipient);
     }
 
     function collectProtocolFees(address recipient) external {
@@ -392,10 +431,12 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         uint80 protocolFees = s.feeFund.protocolFees;
         SafeTransferLib.safeTransfer(USDC, recipient, protocolFees);
         s.feeFund.protocolFees = 0;
+        emit ProtocolFeesCollected(protocolFees, recipient);
     }
 
     function syncProtocolFee() external {
         protocolFee = PROTOCOL_FEE_MANAGER.protocolFee();
+        emit ProtocolFeeSynced(protocolFee);
     }
 
     function donate(uint128 amount) external {
@@ -414,18 +455,21 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
 
     function adjustMaker(AdjustMakerParams calldata params) external {
         if (!_isApprovedOrOwner(msg.sender, params.posId)) revert UnauthorizedCaller();
+        if (s.makers[params.posId].liquidity == 0) revert NonMakerPosition();
         bool burn = PerpLogic.adjustMaker(s, env(), params);
         if (burn) _burn(params.posId);
     }
 
     function liquidateMaker(uint256 posId, address liquidationFeeRecipient) external {
         if (!_exists(posId)) revert PositionDoesNotExist();
+        if (s.makers[posId].liquidity == 0) revert NonMakerPosition();
         bool burn = PerpLogic.liquidateMaker(s, env(), posId, ownerOf(posId), liquidationFeeRecipient);
         if (burn) _burn(posId);
     }
 
     function backstopMaker(uint256 posId, uint128 marginIn, address positionRecipient) external {
-        PerpLogic.backstopMaker(s, env(), posId, marginIn);
+        if (s.makers[posId].liquidity == 0) revert NonMakerPosition();
+        PerpLogic.backstopMaker(s, env(), posId, marginIn, positionRecipient);
         _transfer(ownerOf(posId), positionRecipient, posId);
     }
 
@@ -437,19 +481,22 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
 
     function adjustTaker(AdjustTakerParams calldata params) external {
         if (!_isApprovedOrOwner(msg.sender, params.posId)) revert UnauthorizedCaller();
+        if (s.makers[params.posId].liquidity != 0) revert NonTakerPosition();
         bool burn = PerpLogic.adjustTaker(s, env(), params);
         if (burn) _burn(params.posId);
     }
 
     function liquidateTaker(uint256 posId, address liquidationFeeRecipient) external {
         if (!_exists(posId)) revert PositionDoesNotExist();
+        if (s.makers[posId].liquidity != 0) revert NonTakerPosition();
         PerpLogic.liquidateTaker(s, env(), posId, ownerOf(posId), liquidationFeeRecipient);
         _burn(posId);
     }
 
     function backstopTaker(uint256 posId, uint128 marginIn, address positionRecipient) external {
         if (!_exists(posId)) revert PositionDoesNotExist();
-        PerpLogic.backstopTaker(s, env(), posId, marginIn);
+        if (s.makers[posId].liquidity != 0) revert NonTakerPosition();
+        PerpLogic.backstopTaker(s, env(), posId, marginIn, positionRecipient);
         _transfer(ownerOf(posId), positionRecipient, posId);
     }
 

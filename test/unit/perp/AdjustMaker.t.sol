@@ -1,0 +1,390 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {Base} from "../../UnitBase.sol";
+import {Perp} from "../../../src/Perp.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import "../../../src/libraries/Constants.sol";
+import "../../../src/libraries/Errors.sol";
+import "../../../src/libraries/SharedStructs.sol";
+import {console2} from "forge-std/console2.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {ERC721} from "@solady/src/tokens/ERC721.sol";
+
+contract AdjustMakerTest is Base {
+    using SafeTransferLib for address;
+    using FixedPointMathLib for *;
+    using SafeCastLib for *;
+
+    Perp public perp;
+    uint256 public maker1PosId;
+    uint256 public maker2PosId;
+    Position public maker1PosBefore;
+    Position public maker2PosBefore;
+    Maker public maker1DetailsBefore;
+    Maker public maker2DetailsBefore;
+
+    uint128 public totalMarginBefore;
+    uint128 public longCapBefore;
+    uint128 public shortCapBefore;
+
+    function setUp() public override {
+        super.setUp();
+        perp = Perp(
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
+        );
+
+        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.startPrank(MAKER_1_OPENER);
+        USDC.safeApprove(address(perp), MAKER_1_MARGIN);
+        maker1PosId = perp.openMaker(maker1Params);
+        vm.stopPrank();
+        maker1PosBefore = position(perp, maker1PosId);
+        maker1DetailsBefore = makerDetails(perp, maker1PosId);
+
+        deal(USDC, MAKER_2_OPENER, MAKER_2_MARGIN);
+        vm.startPrank(MAKER_2_OPENER);
+        USDC.safeApprove(address(perp), MAKER_2_MARGIN);
+        maker2PosId = perp.openMaker(maker2Params);
+        vm.stopPrank();
+        maker2PosBefore = position(perp, maker2PosId);
+        maker2DetailsBefore = makerDetails(perp, maker2PosId);
+
+        (, totalMarginBefore) = perp.solvencyState();
+        (longCapBefore, shortCapBefore) = perp.capacity();
+    }
+
+    function test_adjustMaker_AddMargin() public {
+        int128 marginDelta = 50e6; // add $50 of margin
+
+        AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
+            posId: maker1PosId, marginDelta: marginDelta, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0
+        });
+
+        deal(USDC, MAKER_1_HOLDER, uint128(marginDelta));
+        uint256 maker1HolderBalanceBefore = USDC.balanceOf(MAKER_1_HOLDER);
+
+        vm.startPrank(MAKER_1_HOLDER);
+        USDC.safeApprove(address(perp), uint128(marginDelta));
+        perp.adjustMaker(adjustMaker1Params);
+        vm.stopPrank();
+
+        Position memory maker1After = position(perp, maker1PosId);
+        assertEq(maker1After.margin, maker1PosBefore.margin + uint128(marginDelta)); // no time passed, 0 funding & fees
+        (, uint128 totalMarginAfter) = perp.solvencyState();
+        assertEq(totalMarginAfter, totalMarginBefore + uint128(marginDelta));
+
+        assertEq(USDC.balanceOf(MAKER_1_HOLDER), maker1HolderBalanceBefore - marginDelta.abs());
+    }
+
+    function test_adjustMaker_RemoveMargin() public {
+        int128 marginDelta = -5e6; // remove $5 of margin
+
+        AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
+            posId: maker1PosId, marginDelta: marginDelta, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0
+        });
+
+        uint256 maker1HolderBalanceBefore = USDC.balanceOf(MAKER_1_HOLDER);
+
+        vm.prank(MAKER_1_HOLDER);
+        perp.adjustMaker(adjustMaker1Params);
+
+        Position memory maker1After = position(perp, maker1PosId);
+        assertEq(maker1After.margin, maker1PosBefore.margin - marginDelta.abs()); // no time passed, 0 funding & fees
+        (, uint128 totalMarginAfter) = perp.solvencyState();
+        assertEq(totalMarginAfter, totalMarginBefore - marginDelta.abs());
+
+        assertEq(USDC.balanceOf(MAKER_1_HOLDER), maker1HolderBalanceBefore + marginDelta.abs());
+    }
+
+    function test_adjustMaker_AddLiquidity() public {
+        int128 liquidityDelta = 1000;
+
+        AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
+            posId: maker1PosId,
+            marginDelta: 0,
+            liquidityDelta: liquidityDelta,
+            amt0Limit: MAX_AMT0_IN,
+            amt1Limit: MAX_AMT1_IN
+        });
+
+        vm.prank(MAKER_1_HOLDER);
+        perp.adjustMaker(adjustMaker1Params);
+
+        Position memory maker1PosAfter = position(perp, maker1PosId);
+        assertLt(maker1PosAfter.delta.amount0(), maker1PosBefore.delta.amount0());
+        assertLt(maker1PosAfter.delta.amount1(), maker1PosBefore.delta.amount1());
+
+        Maker memory maker1DetailsAfter = makerDetails(perp, maker1PosId);
+        assertEq(maker1DetailsAfter.liquidity, maker1DetailsBefore.liquidity + uint128(liquidityDelta));
+
+        (uint128 longCapAfter, uint128 shortCapAfter) = perp.capacity();
+        assertGt(longCapAfter, longCapBefore);
+        assertGt(shortCapAfter, shortCapBefore);
+        assertGt(maker1DetailsAfter.capacity.long, maker1DetailsBefore.capacity.long);
+        assertGt(maker1DetailsAfter.capacity.short, maker1DetailsBefore.capacity.short);
+    }
+
+    function test_adjustMaker_RemoveLiquidity() public {
+        int128 liquidityDelta = -1000;
+
+        AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
+            posId: maker1PosId,
+            marginDelta: 0,
+            liquidityDelta: liquidityDelta,
+            amt0Limit: MIN_AMT0_OUT,
+            amt1Limit: MIN_AMT1_OUT
+        });
+
+        vm.prank(MAKER_1_HOLDER);
+        perp.adjustMaker(adjustMaker1Params);
+
+        Position memory maker1PosAfter = position(perp, maker1PosId);
+        assertGt(maker1PosAfter.delta.amount0(), maker1PosBefore.delta.amount0());
+        assertGt(maker1PosAfter.delta.amount1(), maker1PosBefore.delta.amount1());
+
+        Maker memory maker1DetailsAfter = makerDetails(perp, maker1PosId);
+        assertEq(maker1DetailsAfter.liquidity, maker1DetailsBefore.liquidity - liquidityDelta.abs());
+
+        (uint128 longCapAfter, uint128 shortCapAfter) = perp.capacity();
+        assertLt(longCapAfter, longCapBefore);
+        assertLt(shortCapAfter, shortCapBefore);
+        assertLt(maker1DetailsAfter.capacity.long, maker1DetailsBefore.capacity.long);
+        assertLt(maker1DetailsAfter.capacity.short, maker1DetailsBefore.capacity.short);
+    }
+
+    function test_adjustMaker_CollectLpFees() public {
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        uint256 taker1PosId = perp.openTaker(taker1Params);
+        vm.stopPrank();
+
+        Position memory taker1Pos = position(perp, taker1PosId);
+        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = FEES.fees();
+        FeeAmts memory taker1FeeAmts = feeAmts(taker1Pos, creatorFee, insuranceFee, lpFee);
+
+        AdjustMakerParams memory adjustMaker1Params =
+            AdjustMakerParams({posId: maker1PosId, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0});
+
+        vm.prank(MAKER_1_HOLDER);
+        perp.adjustMaker(adjustMaker1Params);
+
+        AdjustMakerParams memory adjustMaker2Params =
+            AdjustMakerParams({posId: maker2PosId, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0});
+
+        vm.prank(MAKER_2_HOLDER);
+        perp.adjustMaker(adjustMaker2Params);
+
+        Position memory maker1PosAfter = position(perp, maker1PosId);
+        Position memory maker2PosAfter = position(perp, maker2PosId);
+        uint256 combinedMarginBeforeWithLpFee = maker1PosBefore.margin + maker2PosBefore.margin + taker1FeeAmts.lpFee;
+        uint256 combinedMarginAfter = maker1PosAfter.margin + maker2PosAfter.margin;
+        assertTrue(
+            combinedMarginAfter == combinedMarginBeforeWithLpFee
+                || combinedMarginAfter == combinedMarginBeforeWithLpFee - 1
+        );
+    }
+
+    function test_adjustMaker_ConvertToTaker() public {
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        perp.openTaker(taker1Params);
+        vm.stopPrank();
+
+        (uint128 longOiBefore, uint128 shortOiBefore) = perp.openInterest();
+        (, uint24 liqMrBefore, uint24 backstopMrBefore) = MARGIN_RATIOS.takerMarginRatios();
+
+        skip(1 minutes); // ensure cumulatives are non-zero
+
+        AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
+            posId: maker1PosId,
+            marginDelta: 0,
+            liquidityDelta: -MAKER_1_LIQUIDITY.toInt128(),
+            amt0Limit: MIN_AMT0_OUT,
+            amt1Limit: MIN_AMT1_OUT
+        });
+
+        vm.prank(MAKER_1_HOLDER);
+        perp.adjustMaker(adjustMaker1Params);
+
+        Position memory convertedPosAfter = position(perp, maker1PosId);
+        Maker memory convertedMakerDetailsAfter = makerDetails(perp, maker1PosId);
+        Taker memory convertedTakerDetailsAfter = takerDetails(perp, maker1PosId);
+
+        assertEq(convertedPosAfter.liqMarginRatio, liqMrBefore);
+        assertEq(convertedPosAfter.backstopMarginRatio, backstopMrBefore);
+        assertEq(convertedMakerDetailsAfter.liquidity, 0);
+        assertNotEq(convertedTakerDetailsAfter.lastLongUtilPaymentsX96, 0);
+        assertNotEq(convertedTakerDetailsAfter.lastShortUtilPaymentsX96, 0);
+
+        (uint128 longOiAfter, uint128 shortOiAfter) = perp.openInterest();
+        (uint128 longCapAfter, uint128 shortCapAfter) = perp.capacity();
+
+        assertEq(longOiAfter, longOiBefore);
+        assertGt(shortOiAfter, shortOiBefore);
+        assertLt(longCapAfter, longCapBefore);
+        assertLt(shortCapAfter, shortCapBefore);
+    }
+
+    function test_adjustMaker_Reverts_CannotCreateBadDebt() public {
+        updateBeacon(INITIAL_INDEX * 3 / 2); // update beacon to higher index
+        perp.touch();
+        skip(1 days);
+
+        // open a long to receive funding
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        perp.openTaker(taker1Params);
+        vm.stopPrank();
+
+        skip(2 weeks); // enough time to accrue more funding than the position's margin
+
+        AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
+            posId: maker1PosId,
+            marginDelta: 0,
+            liquidityDelta: -MAKER_1_LIQUIDITY.toInt128(),
+            amt0Limit: MIN_AMT0_OUT,
+            amt1Limit: MIN_AMT1_OUT
+        });
+
+        vm.prank(MAKER_1_HOLDER);
+        vm.expectRevert();
+        perp.adjustMaker(adjustMaker1Params);
+    }
+
+    function test_adjustMaker_Reverts_UnauthorizedCaller() public {
+        AdjustMakerParams memory adjustMaker1Params =
+            AdjustMakerParams({posId: maker1PosId, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0});
+
+        vm.expectRevert(UnauthorizedCaller.selector);
+        perp.adjustMaker(adjustMaker1Params);
+    }
+
+    function test_adjustMaker_Reverts_NonMakerPosition() public {
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        uint256 takerPosId = perp.openTaker(taker1Params);
+        vm.stopPrank();
+
+        AdjustMakerParams memory adjustMakerParams =
+            AdjustMakerParams({posId: takerPosId, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0});
+
+        vm.expectRevert(NonMakerPosition.selector);
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustMaker(adjustMakerParams);
+    }
+
+    function test_adjustMaker_Reverts_MaxAmtExceeded() public {
+        AdjustMakerParams memory adjustMaker1Params =
+            AdjustMakerParams({posId: maker1PosId, marginDelta: 0, liquidityDelta: 1, amt0Limit: 0, amt1Limit: 0});
+
+        vm.expectRevert(MaxAmtExceeded.selector);
+        vm.prank(MAKER_1_HOLDER);
+        perp.adjustMaker(adjustMaker1Params);
+    }
+
+    function test_adjustMaker_Reverts_MinAmtUnmet() public {
+        AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
+            posId: maker1PosId,
+            marginDelta: 0,
+            liquidityDelta: -1,
+            amt0Limit: type(uint256).max,
+            amt1Limit: type(uint256).max
+        });
+
+        vm.expectRevert(MinAmtUnmet.selector);
+        vm.prank(MAKER_1_HOLDER);
+        perp.adjustMaker(adjustMaker1Params);
+    }
+
+    function test_adjustMaker_Reverts_MarginTooLow() public {
+        AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
+            posId: maker1PosId,
+            marginDelta: MIN_OPENING_MARGIN.toInt128() - MAKER_1_MARGIN.toInt128() - 1,
+            liquidityDelta: 0,
+            amt0Limit: 0,
+            amt1Limit: 0
+        });
+
+        vm.expectRevert(MarginTooLow.selector);
+        vm.prank(MAKER_1_HOLDER);
+        perp.adjustMaker(adjustMaker1Params);
+    }
+
+    function test_adjustMaker_Reverts_MarginRatioTooLow_OnAdjust() public {
+        AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
+            posId: maker1PosId,
+            marginDelta: 0,
+            liquidityDelta: MAKER_1_LIQUIDITY.toInt128(),
+            amt0Limit: MAX_AMT0_IN,
+            amt1Limit: MAX_AMT1_IN
+        });
+
+        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.prank(MAKER_1_HOLDER);
+        perp.adjustMaker(adjustMaker1Params);
+    }
+
+    function test_adjustMaker_Reverts_LongUtilizationExceeded() public {
+        (uint128 longCap,) = perp.capacity();
+        taker1Params.perpDelta = longCap.toInt256() * 3 / 5;
+
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        perp.openTaker(taker1Params);
+        vm.stopPrank();
+
+        // add margin so that liquidity withdrawal doesn't push maker margin ratio too low
+        int128 addedMargin = 1000e6;
+        deal(USDC, MAKER_1_HOLDER, addedMargin.toUint256());
+        vm.prank(MAKER_1_HOLDER);
+        USDC.safeApprove(address(perp), addedMargin.toUint256());
+
+        AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
+            posId: maker1PosId,
+            marginDelta: addedMargin,
+            liquidityDelta: -MAKER_1_LIQUIDITY.toInt128() + 1,
+            amt0Limit: MIN_AMT0_OUT,
+            amt1Limit: MIN_AMT1_OUT
+        });
+
+        vm.expectRevert(LongUtilizationExceeded.selector);
+        vm.prank(MAKER_1_HOLDER);
+        perp.adjustMaker(adjustMaker1Params);
+    }
+
+    function test_adjustMaker_Reverts_ShortUtilizationExceeded() public {
+        (, uint128 shortCap) = perp.capacity();
+        taker2Params.perpDelta = -shortCap.toInt256() * 3 / 5;
+
+        deal(USDC, TAKER_2_OPENER, TAKER_2_MARGIN);
+        vm.startPrank(TAKER_2_OPENER);
+        USDC.safeApprove(address(perp), TAKER_2_MARGIN);
+        perp.openTaker(taker2Params);
+        vm.stopPrank();
+
+        // add margin so that liquidity withdrawal doesn't push maker margin ratio too low
+        int128 addedMargin = 1000e6;
+        deal(USDC, MAKER_1_HOLDER, addedMargin.toUint256());
+        vm.prank(MAKER_1_HOLDER);
+        USDC.safeApprove(address(perp), addedMargin.toUint256());
+
+        AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
+            posId: maker1PosId,
+            marginDelta: addedMargin,
+            liquidityDelta: -MAKER_1_LIQUIDITY.toInt128() + 1,
+            amt0Limit: MIN_AMT0_OUT,
+            amt1Limit: MIN_AMT1_OUT
+        });
+
+        vm.expectRevert(ShortUtilizationExceeded.selector);
+        vm.prank(MAKER_1_HOLDER);
+        perp.adjustMaker(adjustMaker1Params);
+    }
+}

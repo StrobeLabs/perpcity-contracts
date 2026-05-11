@@ -4,8 +4,8 @@ pragma solidity 0.8.30;
 import {Test} from "forge-std/Test.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {ERC20} from "@solady/src/tokens/ERC20.sol";
-import {BASE_SEPOLIA_POOL_MANAGER, BASE_SEPOLIA_POOL_MANAGER_BYTECODE} from "./utils/PoolManagerBytecode.sol";
-import {USDC, Q96} from "../src/libraries/Constants.sol";
+import {ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE} from "./utils/PoolManagerBytecode.sol";
+import {USDC, Q96, POOL_MANAGER} from "../src/libraries/Constants.sol";
 import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
 import {Perp} from "../src/Perp.sol";
 import {AccountingToken} from "../src/AccountingToken.sol";
@@ -73,7 +73,7 @@ abstract contract Base is Test {
 
     address public owner = makeAddr("owner");
 
-    IPoolManager public poolManager = IPoolManager(BASE_SEPOLIA_POOL_MANAGER);
+    IPoolManager public poolManager = IPoolManager(address(POOL_MANAGER));
     ERC20 public usdc = ERC20(USDC);
 
     BeaconRegistry public beaconRegistry;
@@ -88,9 +88,9 @@ abstract contract Base is Test {
     MarginRatios public marginRatios;
     PriceImpact public priceImpact;
 
-    function setUp() public {
+    function setUp() public virtual {
         // deploy pool manager & usdc
-        vm.etch(BASE_SEPOLIA_POOL_MANAGER, BASE_SEPOLIA_POOL_MANAGER_BYTECODE);
+        vm.etch(address(POOL_MANAGER), ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE);
         deployCodeTo("TestnetUSDC.sol", abi.encode(owner), USDC);
 
         // deploy beacon registry & perp factory
@@ -191,7 +191,15 @@ abstract contract Base is Test {
             pricing: pricing_
         });
         perp = Perp(
-            perpFactory.createPerp(FEE_RECIPIENT, MARKET_NAME, MARKET_SYMBOL, MARKET_TOKEN_URI, modules_, EMA_WINDOW)
+            perpFactory.createPerp(
+                FEE_RECIPIENT,
+                MARKET_NAME,
+                MARKET_SYMBOL,
+                MARKET_TOKEN_URI,
+                modules_,
+                EMA_WINDOW,
+                keccak256(abi.encode(address(this), block.timestamp, gasleft()))
+            )
         );
         poolId = perp.POOL_ID();
     }
