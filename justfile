@@ -21,11 +21,10 @@ deploy contract-name chain *args:
         exit 1
     fi
 
-    # PerpManager was removed from this branch's deploy surface.
-    if [ "{{contract-name}}" = "PerpManager" ]; then
-        echo "Error: PerpManager deployment is no longer supported on this branch."
-        echo "Use the current deploy targets instead, such as PerpFactory."
-        exit 1
+    if [ "{{contract-name}}" = "PerpFactory" ]; then
+        # PerpFactory deployments use the full deploy script because the factory
+        # depends on freshly deployed accounting token, fee manager, and modules.
+        cmd="forge script script/Deploy.s.sol:Deploy --rpc-url {{chain}} --account devKey --broadcast --verify -vv"
     else
         # Build command for regular contracts
         cmd="forge create {{contract-name}} --rpc-url {{chain}} --account devKey --broadcast --verify -vv"

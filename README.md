@@ -22,7 +22,7 @@ just
 1. Copy `.env.example` to `.env` and configure:
    - `ETHERSCAN_API_KEY` - Get from [Etherscan](https://etherscan.io/apis) (works across all chains)
    - RPC URLs for chains you want to deploy to (defaults provided)
-   - For `PerpManager`: set `OWNER` and `BEACON_REGISTRY` addresses
+   - For `Deploy.s.sol`: set `OWNER` and `MAX_PROTOCOL_FEE` in `.env`
 
 2. Import a wallet (this account will deploy the contract):
 
@@ -40,9 +40,11 @@ Supported chains: `base`, `base-sepolia`, `arbitrum`, `arbitrum-sepolia`
 
 ```sh
 # Examples
-just deploy PerpManager base-sepolia
-just deploy PerpManager arbitrum
+just deploy PerpFactory base-sepolia
+just deploy PerpFactory arbitrum
 ```
+
+When `PerpFactory` is specified, `Deploy.s.sol` is run.
 
 #### Building, Testing, Formatting etc.
 
