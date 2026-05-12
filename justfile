@@ -8,7 +8,8 @@ default:
     forge install
 
 # Deploy contract to a chain (base, base-sepolia, arbitrum, arbitrum-sepolia)
-# Usage: just deploy <contract-name> <chain> [constructor-args...]
+
+# Usage: just deploy <contract-name> <chain> [constructor-args...] [--verify]
 deploy contract-name chain *args:
     #!/usr/bin/env bash
     set -e
@@ -21,18 +22,34 @@ deploy contract-name chain *args:
         exit 1
     fi
 
-    if [ "{{contract-name}}" = "PerpFactory" ]; then
+    verify=""
+    constructor_args=()
+    for arg in {{ args }}; do
+        if [ "$arg" = "--verify" ]; then
+            verify="--verify"
+        else
+            constructor_args+=("$arg")
+        fi
+    done
+
+    if [ "{{ contract-name }}" = "PerpFactory" ]; then
         # PerpFactory deployments use the full deploy script because the factory
         # depends on freshly deployed accounting token, fee manager, and modules.
-        cmd="forge script script/Deploy.s.sol:Deploy --rpc-url {{chain}} --account devKey --broadcast --verify -vv"
+        cmd=(forge script script/Deploy.s.sol:Deploy --rpc-url "{{ chain }}" --account devKey --broadcast -vv)
     else
         # Build command for regular contracts
-        cmd="forge create {{contract-name}} --rpc-url {{chain}} --account devKey --broadcast --verify -vv"
+        cmd=(forge create "{{ contract-name }}" --rpc-url "{{ chain }}" --account devKey --broadcast -vv)
+    fi
 
+    if [ -n "$verify" ]; then
+        cmd+=("$verify")
+    fi
+
+    if [ "{{ contract-name }}" != "PerpFactory" ]; then
         # Add constructor args if provided
-        if [ -n "{{args}}" ]; then
-            cmd="$cmd --constructor-args {{args}}"
+        if [ ${#constructor_args[@]} -gt 0 ]; then
+            cmd+=(--constructor-args "${constructor_args[@]}")
         fi
     fi
 
-    eval $cmd
+    "${cmd[@]}"

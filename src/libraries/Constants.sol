@@ -4,8 +4,11 @@ pragma solidity 0.8.30;
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 
-IPoolManager constant POOL_MANAGER = IPoolManager(0xFB3e0C6F74eB1a21CC1Da29aeC80D2Dfe6C9a317);
-address constant USDC = 0xBEF280BefeE2Cb28c20D1E4Cc1da999B4DA0f1fD;
+IPoolManager constant POOL_MANAGER = IPoolManager(0xFB3e0C6F74eB1a21CC1Da29aeC80D2Dfe6C9a317); // arbitrum sepolia
+address constant USDC = 0xBEF280BefeE2Cb28c20D1E4Cc1da999B4DA0f1fD; // arbitrum sepolia
+
+// IPoolManager constant POOL_MANAGER = IPoolManager(0x360E68faCcca8cA495c1B759Fd9EEe466db9FB32); // arbitrum
+// address constant USDC = 0xaf88d065e77c8cC2239327C5EDb3A432268e5831; // arbitrum
 
 IHooks constant NULL_HOOKS = IHooks(address(0));
 
