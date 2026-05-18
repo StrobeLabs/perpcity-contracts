@@ -17,6 +17,7 @@ import {console2} from "forge-std/console2.sol";
 contract Deploy is Script {
     address public immutable OWNER = vm.envAddress("OWNER");
     uint256 public immutable MAX_PROTOCOL_FEE = vm.envUint("MAX_PROTOCOL_FEE");
+
     function run() public {
         vm.startBroadcast();
 
