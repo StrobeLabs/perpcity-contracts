@@ -101,7 +101,7 @@ abstract contract Base is Test {
         accountingTokenImplementation = new AccountingToken();
         protocolFeeManager = new ProtocolFeeManager(owner, MAX_PROTOCOL_FEE);
         perpFactory =
-            new PerpFactory(address(accountingTokenImplementation), protocolFeeManager, IHooks(TEST_PERP_GUARD_HOOK));
+            new PerpFactory(address(accountingTokenImplementation), protocolFeeManager, TEST_PERP_GUARD_HOOK);
         deployCodeTo("PerpGuardHook.sol", abi.encode(address(perpFactory)), TEST_PERP_GUARD_HOOK);
 
         // deploy modules

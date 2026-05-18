@@ -174,7 +174,7 @@ abstract contract Base is Test {
         deployCodeTo("TestnetUSDC.sol", abi.encode(CORE_OWNER), USDC);
 
         PERP_FACTORY =
-            new PerpFactory(address(ACCOUNTING_TOKEN_IMPL), PROTOCOL_FEE_MANAGER, IHooks(TEST_PERP_GUARD_HOOK));
+            new PerpFactory(address(ACCOUNTING_TOKEN_IMPL), PROTOCOL_FEE_MANAGER, TEST_PERP_GUARD_HOOK);
         deployCodeTo("PerpGuardHook.sol", abi.encode(address(PERP_FACTORY)), TEST_PERP_GUARD_HOOK);
 
         // set protocol fee
