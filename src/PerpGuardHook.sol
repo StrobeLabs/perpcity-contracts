@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {IPerpGuardHook} from "./interfaces/IPerpGuardHook.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import {BeforeSwapDelta, BeforeSwapDeltaLibrary} from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
+import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+
+/// @title PerpGuardHook
+/// @notice Restricts Perp-owned Uniswap v4 pools to mutations initiated by their registered Perp contract.
+contract PerpGuardHook is IPerpGuardHook {
+    address public immutable PERP_FACTORY;
+    mapping(PoolId poolId => address perp) public perps;
+
+    constructor(address factory) {
+        PERP_FACTORY = factory;
+    }
+
+    function registerPerp(PoolKey calldata key, address perp) external {
+        if (msg.sender != PERP_FACTORY) revert UnauthorizedPoolAction();
+
+        PoolId poolId = key.toId();
+        if (perps[poolId] != address(0)) revert UnauthorizedPoolAction();
+        if (perp == address(0)) revert UnauthorizedPoolAction();
+
+        perps[poolId] = perp;
+    }
+
+    function beforeAddLiquidity(address sender, PoolKey calldata key, ModifyLiquidityParams calldata, bytes calldata)
+        external
+        view
+        returns (bytes4)
+    {
+        _checkAuthorized(sender, key);
+        return IHooks.beforeAddLiquidity.selector;
+    }
+
+    function beforeRemoveLiquidity(address sender, PoolKey calldata key, ModifyLiquidityParams calldata, bytes calldata)
+        external
+        view
+        returns (bytes4)
+    {
+        _checkAuthorized(sender, key);
+        return IHooks.beforeRemoveLiquidity.selector;
+    }
+
+    function beforeSwap(address sender, PoolKey calldata key, SwapParams calldata, bytes calldata)
+        external
+        view
+        returns (bytes4, BeforeSwapDelta, uint24)
+    {
+        _checkAuthorized(sender, key);
+        return (IHooks.beforeSwap.selector, BeforeSwapDeltaLibrary.ZERO_DELTA, 0);
+    }
+
+    function beforeDonate(address sender, PoolKey calldata key, uint256, uint256, bytes calldata)
+        external
+        view
+        returns (bytes4)
+    {
+        _checkAuthorized(sender, key);
+        return IHooks.beforeDonate.selector;
+    }
+
+    function _checkAuthorized(address sender, PoolKey calldata key) internal view {
+        if (sender != perps[key.toId()]) revert UnauthorizedPoolAction();
+    }
+}

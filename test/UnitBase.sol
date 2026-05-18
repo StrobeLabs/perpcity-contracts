@@ -19,6 +19,7 @@ import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {ProtocolFeeManager} from "../src/ProtocolFeeManager.sol";
 import {BeaconRegistry} from "@strobe/beacons/src/BeaconRegistry.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
@@ -41,6 +42,7 @@ abstract contract Base is Test {
 
     // starting protocol fee (0.01%)
     uint24 public constant PROTOCOL_FEE = 0.0001e6;
+    address public constant TEST_PERP_GUARD_HOOK = address(0x0000000000000000000000000000000000000aa0);
 
     // initial index parameter for an identity beacon implementation (50 scaled by 2^96)
     uint256 public constant INITIAL_INDEX = 50 * Q96;
@@ -106,7 +108,7 @@ abstract contract Base is Test {
     ModuleRegistry public immutable MODULE_REGISTRY = new ModuleRegistry(CORE_OWNER);
     AccountingToken public immutable ACCOUNTING_TOKEN_IMPL = new AccountingToken();
     ProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER = new ProtocolFeeManager(CORE_OWNER, MAX_PROTOCOL_FEE);
-    PerpFactory public immutable PERP_FACTORY = new PerpFactory(address(ACCOUNTING_TOKEN_IMPL), PROTOCOL_FEE_MANAGER);
+    PerpFactory public PERP_FACTORY;
 
     // module contract implementations
     Pricing public immutable PRICING = new Pricing();
@@ -170,6 +172,10 @@ abstract contract Base is Test {
 
         // deploy testnet usdc to USDC
         deployCodeTo("TestnetUSDC.sol", abi.encode(CORE_OWNER), USDC);
+
+        PERP_FACTORY =
+            new PerpFactory(address(ACCOUNTING_TOKEN_IMPL), PROTOCOL_FEE_MANAGER, IHooks(TEST_PERP_GUARD_HOOK));
+        deployCodeTo("PerpGuardHook.sol", abi.encode(address(PERP_FACTORY)), TEST_PERP_GUARD_HOOK);
 
         // set protocol fee
         vm.prank(CORE_OWNER);

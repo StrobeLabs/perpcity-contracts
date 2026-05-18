@@ -12,6 +12,7 @@ import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -175,6 +176,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
     PoolId public immutable POOL_ID;
     Currency public immutable CURRENCY_0;
     Currency public immutable CURRENCY_1;
+    IHooks public immutable HOOKS;
 
     string internal name_;
     string internal symbol_;
@@ -210,6 +212,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         modules = _modules;
         POOL_ID = _poolKey.toId();
         (CURRENCY_0, CURRENCY_1) = (_poolKey.currency0, _poolKey.currency1);
+        HOOKS = _poolKey.hooks;
 
         EMA_WINDOW = emaWindow;
         s.emas = PricePair({ammPrice: index, index: index});
@@ -230,7 +233,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
     }
 
     function poolKey() public view returns (PoolKey memory) {
-        return PoolKey(CURRENCY_0, CURRENCY_1, 0, TICK_SPACING, NULL_HOOKS);
+        return PoolKey(CURRENCY_0, CURRENCY_1, 0, TICK_SPACING, HOOKS);
     }
 
     function positions(uint256 posId)
