@@ -43,7 +43,7 @@ contract LiquidationFuzzTest is BaseFuzz {
         address liquidator = makeAddr("liq");
         vm.prank(liquidator);
         vm.expectRevert(NotLiquidatable.selector);
-        perp.liquidateTaker(posId, liquidator);
+        perp.liquidateTaker(posId, liquidator, 1);
     }
 
     /// forge-config: default.fuzz.runs = 8
@@ -56,11 +56,11 @@ contract LiquidationFuzzTest is BaseFuzz {
 
         vm.prank(liquidator);
         vm.expectRevert(PositionDoesNotExist.selector);
-        perp.liquidateTaker(posId, liquidator);
+        perp.liquidateTaker(posId, liquidator, 1);
 
         vm.prank(liquidator);
         vm.expectRevert(PositionDoesNotExist.selector);
-        perp.liquidateMaker(posId, liquidator);
+        perp.liquidateMaker(posId, liquidator, 1);
     }
 
     /// forge-config: default.fuzz.runs = 16

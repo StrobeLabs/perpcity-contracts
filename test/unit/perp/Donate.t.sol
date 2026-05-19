@@ -13,6 +13,8 @@ import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 
 contract DonateTest is Base {
     using SafeTransferLib for address;
+    using SafeCastLib for *;
+    using FixedPointMathLib for *;
 
     Perp public perp;
     uint256 public taker1PosId;
@@ -61,7 +63,9 @@ contract DonateTest is Base {
         perp.touch();
 
         vm.startPrank(LIQUIDATOR);
-        perp.liquidateTaker(taker1PosId, BACKSTOP_RECIPIENT);
+        perp.liquidateTaker(
+            taker1PosId, BACKSTOP_RECIPIENT, int256(position(perp, taker1PosId).delta.amount0()).abs().toUint128()
+        );
         vm.stopPrank();
 
         (uint128 badDebtBefore,) = perp.solvencyState();

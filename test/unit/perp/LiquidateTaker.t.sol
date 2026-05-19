@@ -3,6 +3,7 @@ pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "../../../src/Perp.sol";
+import {IPriceImpact} from "../../../src/interfaces/modules/IPriceImpact.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "../../../src/libraries/Constants.sol";
 import "../../../src/libraries/Errors.sol";
@@ -11,9 +12,26 @@ import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 
+contract NarrowPriceImpact is IPriceImpact {
+    using FixedPointMathLib for *;
+
+    uint256 public constant MIN_FACTOR = 0.99e18;
+    uint256 public constant MAX_FACTOR = 1.01e18;
+
+    function sqrtPriceBounds(uint256 ammPrice, uint256, uint256, uint256)
+        external
+        pure
+        returns (uint256 sqrtMin, uint256 sqrtMax)
+    {
+        sqrtMin = ammPrice.mulWad(MIN_FACTOR).mulSqrt(Q96);
+        sqrtMax = ammPrice.mulWad(MAX_FACTOR).mulSqrt(Q96);
+    }
+}
+
 contract LiquidateTakerTest is Base {
     using SafeTransferLib for address;
     using SafeCastLib for *;
+    using FixedPointMathLib for *;
 
     Perp public perp;
     uint256 public makerPos1Id;
@@ -54,17 +72,19 @@ contract LiquidateTakerTest is Base {
     function test_liquidateTaker() public {
         uint256 liquidationFeeRecipientBalanceBefore = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT);
 
-        updateBeacon(INITIAL_INDEX * 1 / 2);
+        updateBeacon(INITIAL_INDEX * 14 / 25);
         perp.touch();
 
         skip(1 hours);
         perp.touch();
 
-        skip(20 hours);
+        skip(1 days);
         perp.touch();
 
+        uint128 perpAmount = fullTakerAmount(taker1PosId);
+
         vm.prank(LIQUIDATOR);
-        perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT);
+        perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
 
         Position memory taker1PosAfter = position(perp, taker1PosId);
         Taker memory taker1After = takerDetails(perp, taker1PosId);
@@ -88,28 +108,125 @@ contract LiquidateTakerTest is Base {
         skip(1 days);
         perp.touch();
 
+        uint128 perpAmount = fullTakerAmount(taker1PosId);
+
         vm.prank(LIQUIDATOR);
-        perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT);
+        perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
 
         (uint128 badDebtAfter,) = perp.solvencyState();
         assertGt(badDebtAfter, 0);
     }
 
+    function test_liquidateTaker_Partial() public {
+        updateBeacon(INITIAL_INDEX * 11 / 20);
+        perp.touch();
+
+        skip(1 hours);
+        perp.touch();
+
+        skip(1 days);
+        perp.touch();
+
+        Position memory taker1PosBefore = position(perp, taker1PosId);
+        Taker memory taker1Before = takerDetails(perp, taker1PosId);
+        (uint128 longOiBefore, uint128 shortOiBefore) = perp.openInterest();
+        uint256 liquidationFeeRecipientBalanceBefore = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT);
+        uint128 perpAmount = fullTakerAmount(taker1PosId) / 10;
+
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
+
+        Position memory taker1PosAfter = position(perp, taker1PosId);
+        Taker memory taker1After = takerDetails(perp, taker1PosId);
+        (uint128 longOiAfter, uint128 shortOiAfter) = perp.openInterest();
+        assertEq(taker1PosAfter.delta.amount0(), taker1PosBefore.delta.amount0() - int128(perpAmount));
+        assertLt(taker1PosAfter.margin, taker1PosBefore.margin);
+        assertEq(longOiAfter, longOiBefore - perpAmount);
+        assertEq(shortOiAfter, shortOiBefore);
+        assertGt(USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT), liquidationFeeRecipientBalanceBefore);
+        assertGt(taker1After.lastLongUtilPaymentsX96, taker1Before.lastLongUtilPaymentsX96);
+        assertGt(taker1After.lastShortUtilPaymentsX96, taker1Before.lastShortUtilPaymentsX96);
+    }
+
+    function test_liquidateTaker_PartialSucceedsWhenFullCloseExceedsPriceImpact() public {
+        IPriceImpact narrowPriceImpact = new NarrowPriceImpact();
+        vm.prank(PERP_OWNER);
+        perp.submit(abi.encodeCall(Perp.setPriceImpactModule, narrowPriceImpact));
+        skip(perp.timelock());
+        perp.setPriceImpactModule(narrowPriceImpact);
+
+        updateBeacon(INITIAL_INDEX * 11 / 20);
+        perp.touch();
+
+        skip(1 hours);
+        perp.touch();
+
+        skip(1 days);
+        perp.touch();
+
+        uint128 fullAmount = fullTakerAmount(taker1PosId);
+        vm.expectRevert(PriceImpactTooHigh.selector);
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, fullAmount);
+
+        uint128 partialAmount = fullAmount / 10;
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, partialAmount);
+
+        Position memory taker1PosAfter = position(perp, taker1PosId);
+        assertEq(taker1PosAfter.delta.amount0(), int128(fullAmount - partialAmount));
+    }
+
     function test_liquidateTaker_Reverts_PositionDoesNotExist() public {
         vm.expectRevert(PositionDoesNotExist.selector);
         vm.prank(LIQUIDATOR);
-        perp.liquidateTaker(taker2PosId + 1, LIQUIDATION_FEE_RECIPIENT);
+        perp.liquidateTaker(taker2PosId + 1, LIQUIDATION_FEE_RECIPIENT, 1);
     }
 
     function test_liquidateTaker_Reverts_NonTakerPosition() public {
         vm.expectRevert(NonTakerPosition.selector);
         vm.prank(LIQUIDATOR);
-        perp.liquidateTaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT);
+        perp.liquidateTaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, 1);
     }
 
     function test_liquidateTaker_Reverts_NotLiquidatable() public {
+        uint128 perpAmount = fullTakerAmount(taker1PosId);
         vm.expectRevert(NotLiquidatable.selector);
         vm.prank(LIQUIDATOR);
-        perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT);
+        perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
+    }
+
+    function test_liquidateTaker_Reverts_ZeroAmount() public {
+        vm.expectRevert(ZeroDelta.selector);
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, 0);
+    }
+
+    function test_liquidateTaker_Reverts_AmountTooLarge() public {
+        uint128 perpAmount = fullTakerAmount(taker1PosId) + 1;
+        vm.expectRevert(MaxAmtExceeded.selector);
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
+    }
+
+    function test_liquidateTaker_Reverts_NegativeResidualMargin() public {
+        updateBeacon(INITIAL_INDEX * 1 / 2);
+        perp.touch();
+
+        skip(1 hours);
+        perp.touch();
+
+        skip(1 days);
+        perp.touch();
+
+        uint128 perpAmount = fullTakerAmount(taker1PosId) / 10;
+
+        vm.expectRevert(NegativeMargin.selector);
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
+    }
+
+    function fullTakerAmount(uint256 posId) internal view returns (uint128) {
+        return int256(position(perp, posId).delta.amount0()).abs().toUint128();
     }
 }
