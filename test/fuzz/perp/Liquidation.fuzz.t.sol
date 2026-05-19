@@ -60,7 +60,7 @@ contract LiquidationFuzzTest is BaseFuzz {
 
         vm.prank(liquidator);
         vm.expectRevert(PositionDoesNotExist.selector);
-        perp.liquidateMaker(posId, liquidator);
+        perp.liquidateMaker(posId, liquidator, 1);
     }
 
     /// forge-config: default.fuzz.runs = 16
