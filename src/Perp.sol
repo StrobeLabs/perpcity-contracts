@@ -489,11 +489,11 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         if (burn) _burn(params.posId);
     }
 
-    function liquidateTaker(uint256 posId, address liquidationFeeRecipient) external {
+    function liquidateTaker(uint256 posId, address liquidationFeeRecipient, uint128 perpAmount) external {
         if (!_exists(posId)) revert PositionDoesNotExist();
         if (s.makers[posId].liquidity != 0) revert NonTakerPosition();
-        PerpLogic.liquidateTaker(s, env(), posId, ownerOf(posId), liquidationFeeRecipient);
-        _burn(posId);
+        bool burn = PerpLogic.liquidateTaker(s, env(), posId, ownerOf(posId), liquidationFeeRecipient, perpAmount);
+        if (burn) _burn(posId);
     }
 
     function backstopTaker(uint256 posId, uint128 marginIn, address positionRecipient) external {

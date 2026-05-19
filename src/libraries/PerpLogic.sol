@@ -331,33 +331,55 @@ library PerpLogic {
         Env memory env,
         uint256 posId,
         address owner,
-        address liquidationFeeRecipient
-    ) external {
+        address liquidationFeeRecipient,
+        uint128 perpAmount
+    ) external returns (bool burn) {
         Position memory pos = s.positions[posId];
         Taker memory taker = s.takers[posId];
+        int128 oldPerpDelta = pos.delta.amount0();
+        uint128 fullPerpAmount = oldPerpDelta.abs().toUint128();
+        if (perpAmount == 0) revert ZeroDelta();
+        if (perpAmount > fullPerpAmount) revert MaxAmtExceeded();
 
         Snapshot memory snap = accrue(s, env);
-        SwapResult memory sr = swap(s, env, -pos.delta.amount0(), snap);
 
-        updateOpenInterest(s, pos.delta.amount0(), 0);
+        (uint256 val, int256 pnl) = valPnl(pos.delta, snap.markPrice);
+        (int256 accruedFees, int256 funding, uint256 util) = takerFeesAccrued(s, taker, pos);
+        int256 settledMargin = pos.margin.toInt256() - accruedFees;
+        if (isHealthy(settledMargin + pnl, val, pos.liqMarginRatio)) revert NotLiquidatable();
+
+        int256 perpDelta = oldPerpDelta > 0 ? -perpAmount.toInt256() : perpAmount.toInt256();
+        SwapResult memory sr = swap(s, env, perpDelta, snap);
+
+        Delta netDelta = pos.delta + sr.delta;
+
+        updateOpenInterest(s, oldPerpDelta, netDelta.amount0());
         PricePair memory newSpots = PricePair(sr.ammPrice.toUint128(), snap.spots.index);
         refreshRatesAndEmas(s, env, newSpots);
 
-        (uint256 val, int256 pnl) = valPnl(pos.delta, markPrice(env.modules.pricing, newSpots, s.emas));
-        (int256 accruedFees, int256 funding, uint256 util) = takerFeesAccrued(s, taker, pos);
-        int256 liqFeeAmt = val.fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
-        int256 netMargin = pos.margin.toInt128() - accruedFees - sr.totalFeeAmt - liqFeeAmt;
+        uint256 mark = markPrice(env.modules.pricing, newSpots, s.emas);
+        uint256 closedVal = uint256(perpAmount).fullMulDiv(mark, Q96);
+        int256 liqFeeAmt = closedVal.fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
+        int256 netMargin = settledMargin - sr.totalFeeAmt - liqFeeAmt;
         s.solvencyState.totalMargin -= (sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt).toUint128();
 
-        if (isHealthy(netMargin + pnl, val, pos.liqMarginRatio)) revert NotLiquidatable();
-
-        Delta netDelta = pos.delta + sr.delta;
-        int256 equity = netMargin + netDelta.amount1();
-        uint256 remainingEquity = accountBadDebt(s, equity);
-        closeTaker(s, owner, posId, remainingEquity);
+        if (netDelta.amount0() != 0) {
+            if (netMargin < 0) revert NegativeMargin();
+            pos.delta = netDelta;
+            pos.margin = netMargin.toUint256().toUint128();
+            pos.lastCumlFundingX96 = s.cumls.fundingX96;
+            s.positions[posId] = pos;
+            s.takers[posId] = currentTaker(s);
+            emit TakerAdjusted(posId, sr, funding, util);
+        } else {
+            int256 equity = netMargin + netDelta.amount1();
+            uint256 remainingEquity = accountBadDebt(s, equity);
+            closeTaker(s, owner, posId, remainingEquity);
+            burn = true;
+            emit TakerClosed(posId, sr, funding, util, liqFeeAmt.toUint256(), true);
+        }
 
         transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
-        emit TakerClosed(posId, sr, funding, util, liqFeeAmt.toUint256(), true);
     }
 
     function backstopTaker(PerpStorage storage s, Env memory env, uint256 posId, uint128 marginIn, address posRecipient)
