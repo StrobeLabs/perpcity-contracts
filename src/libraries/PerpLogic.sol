@@ -102,8 +102,8 @@ library PerpLogic {
             if (removedLiquidity == oldLiquidity) {
                 cap = oldCapacity;
             } else {
-                cap.long = oldCapacity.long.fullMulDiv(removedLiquidity, oldLiquidity).toUint128();
-                cap.short = oldCapacity.short.fullMulDiv(removedLiquidity, oldLiquidity).toUint128();
+                cap.long = oldCapacity.long.fullMulDivUp(removedLiquidity, oldLiquidity).toUint128();
+                cap.short = oldCapacity.short.fullMulDivUp(removedLiquidity, oldLiquidity).toUint128();
             }
             updateCapacity(s, cap, false);
         }
@@ -191,8 +191,8 @@ library PerpLogic {
         if (liquidityAmount == oldLiquidity) {
             cap = maker.capacity;
         } else {
-            cap.long = maker.capacity.long.fullMulDiv(liquidityAmount, oldLiquidity).toUint128();
-            cap.short = maker.capacity.short.fullMulDiv(liquidityAmount, oldLiquidity).toUint128();
+            cap.long = maker.capacity.long.fullMulDivUp(liquidityAmount, oldLiquidity).toUint128();
+            cap.short = maker.capacity.short.fullMulDivUp(liquidityAmount, oldLiquidity).toUint128();
         }
         updateCapacity(s, cap, false);
 
