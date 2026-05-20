@@ -569,8 +569,13 @@ library PerpLogic {
         sr.insuranceFeeAmt = volume.fullMulDivUp(insuranceFee, E6);
 
         FeeFund memory feeFund = s.feeFund;
-        feeFund.protocolFees += socializeLoss(s.solvencyState, sr.protocolFeeAmt).toUint80();
-        feeFund.creatorFees += socializeLoss(s.solvencyState, sr.creatorFeeAmt).toUint80();
+        uint256 nonInsuranceFeeAmt = sr.protocolFeeAmt + sr.creatorFeeAmt;
+        uint256 remainingNonInsuranceFees = socializeLoss(s.solvencyState, nonInsuranceFeeAmt);
+        if (nonInsuranceFeeAmt != 0) {
+            uint256 protocolFees = remainingNonInsuranceFees.fullMulDiv(sr.protocolFeeAmt, nonInsuranceFeeAmt);
+            feeFund.protocolFees += protocolFees.toUint80();
+            feeFund.creatorFees += (remainingNonInsuranceFees - protocolFees).toUint80();
+        }
         feeFund.insurance += creditInsurance(s.solvencyState, sr.insuranceFeeAmt).toUint80();
         s.feeFund = feeFund;
 
