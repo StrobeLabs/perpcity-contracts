@@ -295,14 +295,16 @@ library PerpLogic {
         PricePair memory newSpots = PricePair(sr.ammPrice.toUint128(), snap.spots.index);
         refreshRatesAndEmas(s, env, newSpots);
 
-        uint128 netMargin = (p.margin.toInt256() - sr.totalFeeAmt).toUint256().toUint128();
+        int256 netMargin = p.margin.toInt256() - sr.totalFeeAmt;
+        if (netMargin < INT_MIN_OPENING_MARGIN) revert MarginTooLow();
         (uint24 initMr, uint24 liquidationMr, uint24 backstopMr) = env.modules.marginRatios.takerMarginRatios();
 
-        s.positions[posId] = Position(sr.delta, netMargin, liquidationMr, backstopMr, s.cumls.fundingX96);
+        s.positions[posId] =
+            Position(sr.delta, netMargin.toUint256().toUint128(), liquidationMr, backstopMr, s.cumls.fundingX96);
         s.takers[posId] = currentTaker(s);
 
         (uint256 val, int256 pnl) = valPnl(sr.delta, markPrice(env.modules.pricing, newSpots, s.emas));
-        if (!isHealthy(netMargin.toInt256() + pnl, val, initMr)) revert MarginRatioTooLow();
+        if (!isHealthy(netMargin + pnl, val, initMr)) revert MarginRatioTooLow();
 
         transferMargin(s, p.margin.toInt128(), address(this));
         s.solvencyState.totalMargin -= (sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt).toUint128();
