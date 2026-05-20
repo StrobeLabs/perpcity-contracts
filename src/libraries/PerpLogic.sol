@@ -128,6 +128,11 @@ library PerpLogic {
             s.makers[p.posId] = maker;
             emit MakerAdjusted(p.posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
         } else {
+            int256 equity = pos.margin.toInt256() + pos.delta.amount1();
+            if (equity < 0) revert NegativeMargin();
+            pos.margin = equity.toUint256().toUint128();
+            pos.delta = toBalanceDelta(pos.delta.amount0(), 0);
+
             deleteTicks(s, env.poolId, maker.tickLower, maker.tickUpper);
 
             if (pos.delta.amount0() != 0) {
