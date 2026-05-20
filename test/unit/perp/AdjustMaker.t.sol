@@ -216,6 +216,7 @@ contract AdjustMakerTest is Base {
 
         assertEq(convertedPosAfter.liqMarginRatio, liqMrBefore);
         assertEq(convertedPosAfter.backstopMarginRatio, backstopMrBefore);
+        assertEq(convertedPosAfter.delta.amount1(), 0);
         assertEq(convertedMakerDetailsAfter.liquidity, 0);
         assertNotEq(convertedTakerDetailsAfter.lastLongUtilPaymentsX96, 0);
         assertNotEq(convertedTakerDetailsAfter.lastShortUtilPaymentsX96, 0);

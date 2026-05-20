@@ -14,7 +14,7 @@ import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SignedFixedPointMathLib} from "./SignedFixedPointMathLib.sol";
-import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {BalanceDelta as Delta, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 
@@ -102,8 +102,8 @@ library PerpLogic {
             if (removedLiquidity == oldLiquidity) {
                 cap = oldCapacity;
             } else {
-                cap.long = oldCapacity.long.fullMulDiv(removedLiquidity, oldLiquidity).toUint128();
-                cap.short = oldCapacity.short.fullMulDiv(removedLiquidity, oldLiquidity).toUint128();
+                cap.long = oldCapacity.long.fullMulDivUp(removedLiquidity, oldLiquidity).toUint128();
+                cap.short = oldCapacity.short.fullMulDivUp(removedLiquidity, oldLiquidity).toUint128();
             }
             updateCapacity(s, cap, false);
         }
@@ -128,6 +128,11 @@ library PerpLogic {
             s.makers[p.posId] = maker;
             emit MakerAdjusted(p.posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
         } else {
+            int256 equity = pos.margin.toInt256() + pos.delta.amount1();
+            if (equity < 0) revert NegativeMargin();
+            pos.margin = equity.toUint256().toUint128();
+            pos.delta = toBalanceDelta(pos.delta.amount0(), 0);
+
             deleteTicks(s, env.poolId, maker.tickLower, maker.tickUpper);
 
             if (pos.delta.amount0() != 0) {
@@ -191,8 +196,8 @@ library PerpLogic {
         if (liquidityAmount == oldLiquidity) {
             cap = maker.capacity;
         } else {
-            cap.long = maker.capacity.long.fullMulDiv(liquidityAmount, oldLiquidity).toUint128();
-            cap.short = maker.capacity.short.fullMulDiv(liquidityAmount, oldLiquidity).toUint128();
+            cap.long = maker.capacity.long.fullMulDivUp(liquidityAmount, oldLiquidity).toUint128();
+            cap.short = maker.capacity.short.fullMulDivUp(liquidityAmount, oldLiquidity).toUint128();
         }
         updateCapacity(s, cap, false);
 
@@ -212,8 +217,9 @@ library PerpLogic {
             s.makers[posId] = maker;
             emit MakerAdjusted(posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
         } else {
-            uint256 remainingEquity = accountBadDebt(s, netMargin);
+            uint256 remainingEquity = accountBadDebt(s, netMargin + pos.delta.amount1());
             pos.margin = remainingEquity.toUint128();
+            pos.delta = toBalanceDelta(pos.delta.amount0(), 0);
 
             deleteTicks(s, env.poolId, maker.tickLower, maker.tickUpper);
 
@@ -294,14 +300,16 @@ library PerpLogic {
         PricePair memory newSpots = PricePair(sr.ammPrice.toUint128(), snap.spots.index);
         refreshRatesAndEmas(s, env, newSpots);
 
-        uint128 netMargin = (p.margin.toInt256() - sr.totalFeeAmt).toUint256().toUint128();
+        int256 netMargin = p.margin.toInt256() - sr.totalFeeAmt;
+        if (netMargin < INT_MIN_OPENING_MARGIN) revert MarginTooLow();
         (uint24 initMr, uint24 liquidationMr, uint24 backstopMr) = env.modules.marginRatios.takerMarginRatios();
 
-        s.positions[posId] = Position(sr.delta, netMargin, liquidationMr, backstopMr, s.cumls.fundingX96);
+        s.positions[posId] =
+            Position(sr.delta, netMargin.toUint256().toUint128(), liquidationMr, backstopMr, s.cumls.fundingX96);
         s.takers[posId] = currentTaker(s);
 
         (uint256 val, int256 pnl) = valPnl(sr.delta, markPrice(env.modules.pricing, newSpots, s.emas));
-        if (!isHealthy(netMargin.toInt256() + pnl, val, initMr)) revert MarginRatioTooLow();
+        if (!isHealthy(netMargin + pnl, val, initMr)) revert MarginRatioTooLow();
 
         transferMargin(s, p.margin.toInt128(), address(this));
         s.solvencyState.totalMargin -= (sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt).toUint128();
@@ -568,8 +576,13 @@ library PerpLogic {
         sr.insuranceFeeAmt = volume.fullMulDivUp(insuranceFee, E6);
 
         FeeFund memory feeFund = s.feeFund;
-        feeFund.protocolFees += socializeLoss(s.solvencyState, sr.protocolFeeAmt).toUint80();
-        feeFund.creatorFees += socializeLoss(s.solvencyState, sr.creatorFeeAmt).toUint80();
+        uint256 nonInsuranceFeeAmt = sr.protocolFeeAmt + sr.creatorFeeAmt;
+        uint256 remainingNonInsuranceFees = socializeLoss(s.solvencyState, nonInsuranceFeeAmt);
+        if (nonInsuranceFeeAmt != 0) {
+            uint256 protocolFees = remainingNonInsuranceFees.fullMulDiv(sr.protocolFeeAmt, nonInsuranceFeeAmt);
+            feeFund.protocolFees += protocolFees.toUint80();
+            feeFund.creatorFees += (remainingNonInsuranceFees - protocolFees).toUint80();
+        }
         feeFund.insurance += creditInsurance(s.solvencyState, sr.insuranceFeeAmt).toUint80();
         s.feeFund = feeFund;
 
@@ -680,8 +693,9 @@ library PerpLogic {
         (uint256 perps, uint256 usd) = LiqAmts.getAmountsForLiquidity(sqrtAmmP, sqrtPriceL, sqrtPriceU, liq);
 
         uint256 liquidityVal = perps.fullMulDivN(markP, Q96_RES) + usd;
-        posVal = delta.amount0().abs().fullMulDivN(markP, Q96_RES) + delta.amount1().abs();
-        unrealizedPnl = liquidityVal.toInt256() - posVal.toInt256();
+        int256 residualVal = delta.amount0().sFullMulDiv(markP.toInt256(), Q96, false) + delta.amount1();
+        posVal = liquidityVal;
+        unrealizedPnl = liquidityVal.toInt256() + residualVal;
     }
 
     function valPnl(Delta delta, uint256 markP) internal pure returns (uint256 posVal, int256 unrealizedPnl) {

@@ -149,6 +149,14 @@ contract OpenTakerTest is Base {
         perp.openTaker(taker2Params);
     }
 
+    function test_openTaker_Reverts_NetMarginTooLowAfterFees() public {
+        taker1Params.margin = MIN_OPENING_MARGIN;
+
+        vm.expectRevert(MarginTooLow.selector);
+        vm.prank(TAKER_1_OPENER);
+        perp.openTaker(taker1Params);
+    }
+
     function test_openTaker_Reverts_ZeroDelta() public {
         taker1Params.perpDelta = 0;
 
@@ -220,14 +228,14 @@ contract OpenTakerTest is Base {
         vm.prank(MAKER_2_OPENER);
         perp.openMaker(maker2Params);
 
-        taker1Params.margin = MIN_OPENING_MARGIN;
+        taker1Params.margin = MIN_OPENING_MARGIN + 1e6;
         taker1Params.perpDelta = 1.25e6; // 1.25 perps
 
         vm.expectRevert(MarginRatioTooLow.selector);
         vm.prank(TAKER_1_OPENER);
         perp.openTaker(taker1Params);
 
-        taker2Params.margin = MIN_OPENING_MARGIN;
+        taker2Params.margin = MIN_OPENING_MARGIN + 1e6;
         taker2Params.perpDelta = -1.25e6; // -1.25 perps
 
         vm.expectRevert(MarginRatioTooLow.selector);

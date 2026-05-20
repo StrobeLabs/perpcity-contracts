@@ -23,7 +23,7 @@ library SignedFixedPointMathLib {
         int256 absResult = SafeCastLib.toInt256(FixedPointMathLib.fullMulDiv(unsignedA, unsignedB, denominator));
         result = negative ? -absResult : absResult;
 
-        if (roundUp) {
+        if (roundUp && !negative) {
             bool hasRemainder = mulmod(unsignedA, unsignedB, denominator) != 0;
             result += SafeCastLib.toInt256(hasRemainder ? 1 : 0);
         }
