@@ -67,7 +67,7 @@ contract LiquidateMakerTest is Base {
         assertEq(badDebtAfter, 0);
     }
 
-    function test_liquidateMaker_CreatesBadDebt() public {
+    function test_liquidateMaker_NetsResidualUsdBeforeBadDebt() public {
         deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
         vm.startPrank(TAKER_1_OPENER);
         USDC.safeApprove(address(perp), TAKER_1_MARGIN);
@@ -86,8 +86,12 @@ contract LiquidateMakerTest is Base {
         vm.prank(LIQUIDATOR);
         perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, fullMakerLiquidity(makerPos1Id));
 
+        Position memory maker1PosAfter = position(perp, makerPos1Id);
         (uint128 badDebtAfter,) = perp.solvencyState();
-        assertGt(badDebtAfter, 0);
+        assertEq(badDebtAfter, 0);
+        assertGt(maker1PosAfter.margin, 0);
+        assertTrue(maker1PosAfter.delta.amount0() != 0);
+        assertEq(maker1PosAfter.delta.amount1(), 0);
     }
 
     function test_liquidateMaker_Partial() public {

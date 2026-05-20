@@ -14,7 +14,7 @@ import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SignedFixedPointMathLib} from "./SignedFixedPointMathLib.sol";
-import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {BalanceDelta as Delta, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 
@@ -212,8 +212,9 @@ library PerpLogic {
             s.makers[posId] = maker;
             emit MakerAdjusted(posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
         } else {
-            uint256 remainingEquity = accountBadDebt(s, netMargin);
+            uint256 remainingEquity = accountBadDebt(s, netMargin + pos.delta.amount1());
             pos.margin = remainingEquity.toUint128();
+            pos.delta = toBalanceDelta(pos.delta.amount0(), 0);
 
             deleteTicks(s, env.poolId, maker.tickLower, maker.tickUpper);
 
