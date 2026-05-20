@@ -681,8 +681,9 @@ library PerpLogic {
         (uint256 perps, uint256 usd) = LiqAmts.getAmountsForLiquidity(sqrtAmmP, sqrtPriceL, sqrtPriceU, liq);
 
         uint256 liquidityVal = perps.fullMulDivN(markP, Q96_RES) + usd;
-        posVal = delta.amount0().abs().fullMulDivN(markP, Q96_RES) + delta.amount1().abs();
-        unrealizedPnl = liquidityVal.toInt256() - posVal.toInt256();
+        int256 residualVal = delta.amount0().sFullMulDiv(markP.toInt256(), Q96, false) + delta.amount1();
+        posVal = liquidityVal;
+        unrealizedPnl = liquidityVal.toInt256() + residualVal;
     }
 
     function valPnl(Delta delta, uint256 markP) internal pure returns (uint256 posVal, int256 unrealizedPnl) {
