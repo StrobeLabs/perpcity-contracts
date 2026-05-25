@@ -4,6 +4,10 @@ pragma solidity 0.8.30;
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {IModuleRegistry} from "./interfaces/IModuleRegistry.sol";
 
+/// @dev OVERVIEW
+/// This contract is a registry of modules approved by Perp City. It is informational only: perps may still be created
+/// with modules that are not registered here.
+
 contract ModuleRegistry is IModuleRegistry, Ownable {
     mapping(Module => mapping(address => bool)) public modules;
 

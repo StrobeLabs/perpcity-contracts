@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+/// @title IProtocolFeeManager
+/// @notice Interface for the ProtocolFeeManager contract.
 interface IProtocolFeeManager {
     /// @notice Emitted when the protocol fee is set.
     event ProtocolFeeSet(uint256 protocolFee);
