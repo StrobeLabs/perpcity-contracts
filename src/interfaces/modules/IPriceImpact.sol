@@ -4,11 +4,11 @@ pragma solidity 0.8.30;
 /// @dev OVERVIEW
 /// This is the interface that PriceImpact modules must implement. This module defines how price impact is controlled.
 /// Since perps use Uniswap V4 AMMs, prices can be manipulated. This module defines the amount the price can move in any
-/// given action. 
+/// given action.
 ///
 /// @dev GUIDELINES
-/// The price impact module should provide manipulation resistance. For example, it may be tied to an ema price such 
-/// that price movements are slowled down.
+/// The price impact module should provide manipulation resistance. For example, it may be tied to an EMA price such
+/// that price movements are slowed down. Returned bounds should satisfy sqrtMin <= sqrtMax.
 
 interface IPriceImpact {
     /// @notice Returns the minimum and maximum sqrt price bounds for a perp.

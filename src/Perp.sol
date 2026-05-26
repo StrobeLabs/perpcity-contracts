@@ -28,17 +28,24 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// @dev UNISWAP V4 INTEGRATION
 /// The market is backed by a dedicated Uniswap V4 pool. During maker, taker, liquidation, donation, and settlement
 /// flows, PerpLogic calls the Uniswap V4 PoolManager through unlock(). This contract receives the unlock callback,
-/// performs the requested pool operation, and mints or burns accounting tokens to settle deltas.
+/// performs the requested pool operation, and mints or burns PoolManager claim balances to settle accounting-token
+/// deltas.
 ///
 /// @dev MODULES
 /// Market behavior is parameterized by a set of configurable modules that define core perp behavior. These modules are
 /// trusted market configuration, and changes to them can materially affect market logic and position accounting. The
 /// module system and its mechanics are explained in more detail in PerpLogic.
 ///
+/// @dev TRUST ASSUMPTIONS
+/// Modules are trusted market configuration. A malicious or misconfigured module can affect pricing, funding, fees,
+/// margin requirements, liquidation eligibility, and whether trades are accepted.
+///
 /// @dev TIMELOCKED ADMIN
 /// Module addresses, the timelock duration, and selector abdications are managed through a timelock. The owner submits
 /// the exact calldata with submit(), waits until executableAt[data], then calls the function. The owner may revoke a
 /// pending action before execution. A selector may also be abdicated, permanently disabling that timelocked function.
+/// Submitted calldata is not validated until execution, so malformed calldata or calldata whose runtime conditions are
+/// no longer satisfied may still revert after the timelock has elapsed.
 ///
 /// @dev FEES
 /// Creator and protocol fees accrue in this contract. Creator fees are governed by the fee module. The protocol fee is

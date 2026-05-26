@@ -15,11 +15,14 @@ import {IAccountingToken} from "./interfaces/IAccountingToken.sol";
 /// token's full lifetime supply is minted directly to the Uniswap V4 PoolManager. In return, the Perp contract receives
 /// an equal ERC-6909 claim balance, and subsequent pool operations settle through Uniswap V4 flash accounting.
 ///
+/// @dev INVARIANT
+/// Accounting ERC-20 balances should only be held by the PoolManager. Matching ERC-6909 claim balances should be held
+/// by the Perp contract. Users should never directly receive accounting tokens or claim balances.
+///
 /// @dev POOL ACTIONS
-/// The Perp contract performs all pool actions on behalf of users and uses the resulting accounting token deltas as the
-/// source of truth for user credits and debts. The PoolManager should be the only holder of accounting tokens, and the
-/// Perp contract should be the only holder of the corresponding ERC-6909 claim balances. To help enforce this,
-/// transfers revert except during the initial mint.
+/// The Perp contract performs all pool actions on behalf of users and uses the resulting accounting-token deltas as the
+/// source of truth for user credits and debts. To help enforce the custody invariant, transfers revert except during
+/// the initial mint.
 
 contract AccountingToken is ERC20, IAccountingToken {
     /// @notice The total supply of the accounting token.
@@ -33,9 +36,9 @@ contract AccountingToken is ERC20, IAccountingToken {
     /// @notice Thrown when trying to transfer the token.
     error TransferNotAllowed();
 
-    /// @notice Mints accounting tokens to PoolManager to increase perp's ERC6909 balance.
-    /// @dev This is called on each perp creation for a perp accounting token and usd accounting token. This can only be
-    /// called once for each accounting token's lifetime
+    /// @notice Mints accounting tokens to PoolManager to increase the perp's ERC-6909 balance.
+    /// @dev This is called on each perp creation for a perp accounting token and USD accounting token. This can only be
+    /// called once for each accounting token's lifetime.
     function initialize(address perp) external {
         require(!isInitialized, AlreadyInitialized());
         isInitialized = true;

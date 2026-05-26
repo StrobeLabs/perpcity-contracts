@@ -14,12 +14,12 @@ pragma solidity 0.8.30;
 /// @dev UTILIZATION FEES
 /// This fee is paid from takers to makers over time based on the percentage of available capacity used. The long and
 /// short fees must both be less than or equal to 1e18 (100%). It is recommended that the utilization fee curve
-/// incentives an optimal utilization rate such that liquidity is not idle but taker open interset does not exceed
+/// incentivizes an optimal utilization rate such that liquidity is not idle but taker open interest does not exceed
 /// capacity.
 /// * longFee: The utilization fee for long positions.
 /// * shortFee: The utilization fee for short positions.
 ///
-/// @dev LIQUIDATION FEESs
+/// @dev LIQUIDATION FEES
 /// This fee is charged to takers and makers on any liquidation. It contributes to liquidation eligibility. The fee must
 /// be less than or equal to 1e6 (100%).
 

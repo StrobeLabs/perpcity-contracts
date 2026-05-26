@@ -11,6 +11,10 @@ import {BeforeSwapDelta, BeforeSwapDeltaLibrary} from "@uniswap/v4-core/src/type
 /// @dev OVERVIEW
 /// This contract is a Uniswap V4 hook that restricts pool actions to the Perp contract associated with the pool. A
 /// single hook instance is shared across all perp pools.
+///
+/// @dev SECURITY MODEL
+/// This hook only gates Uniswap V4 pool mutations by checking that the PoolManager sender is the registered Perp for
+/// the pool. It does not validate position health, accounting correctness, pricing, or module behavior.
 
 contract PerpGuardHook is IPerpGuardHook {
     address public immutable PERP_FACTORY;

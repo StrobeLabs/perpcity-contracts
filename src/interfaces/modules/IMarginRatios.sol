@@ -5,8 +5,8 @@ pragma solidity 0.8.30;
 /// This is the interface that MarginRatios modules must implement.
 ///
 /// @dev MARGIN RATIOS
-/// Margins ratios are the risk level that positions are checked against at various stages of their lifecycle. They are
-/// all denominated in 1e6 and are calculated as (margin / notional value).
+/// Margin ratios are the risk thresholds that positions are checked against at various stages of their lifecycle. They
+/// are all denominated in 1e6 and are applied to position equity divided by position value.
 /// * init: The minimum initial margin ratio.
 /// * liq: The margin ratio at which the position is liquidatable.
 /// * backstop: The margin ratio at which the position can be backstopped.

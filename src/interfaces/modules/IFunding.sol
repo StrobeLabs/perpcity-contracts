@@ -11,9 +11,9 @@ import "../../libraries/SharedStructs.sol";
 /// If funding is positive, long exposed positions pay funding to short exposed positions.
 /// If funding is negative, short exposed positions pay funding to long exposed positions.
 /// @dev GUIDELINES
-/// The funding rate must be less than or equal to 1e18 (100%). It should also incentivie trades which bring the perp
-/// price towards the index price. For example, if the perp price is greater than the index price, funding rate shoud be
-/// positive. If perp price is less than index, it should be negative.
+/// The absolute funding rate must be less than or equal to 1e18 (100%). It should also incentivize trades which bring
+/// the perp price toward the index price. For example, if the perp price is greater than the index price, the funding
+/// rate should be positive. If the perp price is less than the index, it should be negative.
 
 interface IFunding {
     /// @notice Returns the funding paid per day per unit of exposure in USD, scaled by 1e18.

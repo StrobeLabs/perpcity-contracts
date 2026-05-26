@@ -7,7 +7,7 @@ pragma solidity 0.8.30;
 
 interface IPricing {
     /// @notice Returns the fair price of a perp.
-    /// @dev All input values are scaled by 2^96. The output price must also be scaled by 2^96.
+    /// @dev All input values are scaled by 2^96. The output price must also be a valid nonzero price scaled by 2^96.
     /// @param ammPrice The current amm price.
     /// @param index The current index value.
     /// @param emaAmmPrice The current amm price EMA.

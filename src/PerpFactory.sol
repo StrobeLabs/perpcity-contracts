@@ -16,8 +16,13 @@ import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {Q96, MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96, TICK_SPACING, POOL_MANAGER} from "./libraries/Constants.sol";
 
 /// @dev OVERVIEW
-/// This contract is the factory for perp markets. It creates new markets and maintains the official registry of all
-/// Perp City markets.
+/// This contract is the factory for perp markets. It creates new markets and records which markets were created by the
+/// official Perp City factory.
+///
+/// @dev CREATION FLOW
+/// Creating a market deploys two accounting-token clones, sorts them as currency0 and currency1, deploys the Perp,
+/// initializes the Uniswap V4 pool, initializes accounting-token balances through the PoolManager unlock callback,
+/// registers the pool's Perp in the guard hook, and marks the Perp as factory-created.
 
 contract PerpFactory is IPerpFactory {
     using FixedPointMathLib for *;
@@ -85,7 +90,7 @@ contract PerpFactory is IPerpFactory {
         int24 tick = POOL_MANAGER.initialize(poolKey, sqrtIndexX96);
         POOL_MANAGER.unlock(abi.encode(currency0, currency1, perp));
         IPerpGuardHook(PERP_GUARD_HOOK).registerPerp(poolKey, perp);
-        
+
         perps[perp] = true;
 
         emit PerpCreated(

@@ -5,7 +5,8 @@ import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
 
 /// @dev OVERVIEW
-/// This contract stores the most up to date protocol fee which markets can be synced against.
+/// This contract stores the current protocol fee. Perp markets cache this value and only update it when
+/// syncProtocolFee() is called on the market.
 
 contract ProtocolFeeManager is IProtocolFeeManager, Ownable {
     uint256 public immutable MAX_PROTOCOL_FEE;
