@@ -4,7 +4,7 @@ pragma solidity 0.8.30;
 import "./Errors.sol";
 import "./Events.sol";
 import "./Constants.sol";
-import "./SharedStructs.sol";
+import "./Structs.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {BitMath} from "@uniswap/v4-core/src/libraries/BitMath.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";

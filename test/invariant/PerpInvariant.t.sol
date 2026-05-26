@@ -9,7 +9,7 @@ import {PerpHandler} from "./handlers/PerpHandler.sol";
 import {ActorManager} from "./handlers/ActorManager.sol";
 import {GhostState} from "./ghosts/GhostState.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import "../../src/libraries/SharedStructs.sol";
+import "../../src/libraries/Structs.sol";
 
 contract PerpInvariantTest is Base {
     Perp internal perp;

@@ -28,7 +28,7 @@ import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.s
 import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import "../src/libraries/Errors.sol";
-import "../src/libraries/SharedStructs.sol";
+import "../src/libraries/Structs.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";

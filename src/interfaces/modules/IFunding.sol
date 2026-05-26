@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import "../../libraries/SharedStructs.sol";
+import "../../libraries/Structs.sol";
 
 /// @dev OVERVIEW
 /// This is the interface that Funding modules must implement.

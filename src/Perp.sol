@@ -4,7 +4,7 @@ pragma solidity 0.8.30;
 import "./libraries/Errors.sol";
 import "./libraries/Events.sol";
 import "./libraries/Constants.sol";
-import "./libraries/SharedStructs.sol";
+import "./libraries/Structs.sol";
 import {PerpLogic} from "./libraries/PerpLogic.sol";
 import {ERC721} from "@solady/src/tokens/ERC721.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";

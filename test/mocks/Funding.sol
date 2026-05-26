@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {IFunding} from "../../src/interfaces/modules/IFunding.sol";
-import {PricePair} from "../../src/libraries/SharedStructs.sol";
+import {PricePair} from "../../src/libraries/Structs.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {INT_WAD, INT_Q96} from "../../src/libraries/Constants.sol";
 

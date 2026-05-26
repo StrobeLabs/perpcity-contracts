@@ -6,7 +6,7 @@ import {Perp} from "../../../src/Perp.sol";
 import {console2} from "forge-std/console2.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "../../../src/libraries/Constants.sol";
-import "../../../src/libraries/SharedStructs.sol";
+import "../../../src/libraries/Structs.sol";
 import "../../../src/libraries/Errors.sol";
 
 contract OpenMakerTest is Base {
