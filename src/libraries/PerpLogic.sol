@@ -19,154 +19,75 @@ import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/Liquidity
 import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 
 /// @dev OVERVIEW
-/// This contract manages a single perp market. It stores all state and delegates market logic to PerpLogic. It exposes
-
-/// @dev GENERAL DEFINITIONS
-/// * ammPrice: Price implied by this market's Uniswap V4 pool.
-/// * index: External reference price provided by this market's beacon.
-/// * markPrice: Estimated fair perp price produced by this market's Pricing module.
-/// * margin: Settled USD collateral backing a position. PnL, funding, fees, and other cash flows are paid from and
-///   credited to this balance.
+/// This library contains the core accounting, AMM, and risk logic for a single perp market. It is stateless: Perp owns
+/// persistent storage, ERC-721 position tokens, admin controls, and the Uniswap V4 unlock callback, while this library
+/// mutates PerpStorage through a storage pointer and uses Env for module and market context.
 ///
-/// * perpDelta: Net perp balance of a position. If negative, the position owes this amount of perps to the market.
-/// * usdDelta: Net USD balance of a position. If negative, the position owes this amount of USD to the market.
+/// @dev UNITS AND SIGN CONVENTIONS
+/// Shared units and BalanceDelta sign conventions are defined in Structs.sol. In short, amount0 is the signed perp
+/// balance and amount1 is the signed USD balance. Positive values are assets held by a position; negative values are
+/// debts owed by a position. Position equity is margin plus unrealized PnL after settled funding and fees.
 ///
-/// * positionValue: Estimated fair value of a position's signed balances.
-///   - Takers: |perpDelta| * markPrice
-///   - Makers: |perpDelta| * markPrice + |usdDelta|
+/// @dev UNISWAP V4 ACCOUNTING
+/// Each market is backed by a dedicated Uniswap V4 pool whose currencies are valueless accounting tokens. PerpLogic
+/// initiates pool operations by calling POOL_MANAGER.unlock(). Perp.unlockCallback performs the requested pool
+/// operation and mints or burns PoolManager ERC-6909 claim balances to settle accounting-token deltas.
 ///
-/// * liquidityValue: Estimated fair value of a maker liquidity position's AMM inventory.
-///   - Makers: positionValue(getAmountsForLiquidity())
-///
-/// * unrealizedPnl:
-///   - Takers: perpDelta * markPrice + usdDelta
-///   - Makers: liquidityValue - positionValue
-///
-/// * equity: margin + unrealizedPnl - funding - fees
-/// * marginRatio: equity / positionValue
-///
-/// @dev UNISWAP & AMM MECHANICS
-/// This perp references a dedicated Uniswap V4 pool for pricing and liquidity mechanics.
-///
-/// When a market is created, two ERC20 accounting tokens are deployed and used to initialize the pool:
-///   - currency0: represents perp contracts.
-///   - currency1: represents USD.
-///
-/// These tokens are internal accounting units with no intended external value. They exist to represent balances used
-/// for AMM pricing calculations. Users never receive or interact with accounting tokens directly.
-///
-/// All accounting-token inventory is held by the Uniswap V4 PoolManager. This contract receives and burns ERC6909
-/// claim tokens from the PoolManager to track internal AMM balances as liquidity is modified, swaps execute, and
-/// positions are settled.
-///
-/// User actions are routed through this contract:
-///   1. PerpLogic computes the required liquidity, swap, or settlement deltas.
-///   2. This contract enters the PoolManager unlock callback and applies the AMM operation.
-///   3. Claim-token balances and position credits/debts are updated to reflect the resulting deltas.
+/// PerpLogic treats returned pool deltas as the source of truth for position inventory and debt. Users never receive
+/// accounting tokens or ERC-6909 claim balances directly; user-facing collateral transfers are USDC margin movements.
 ///
 /// @dev MAKER POSITIONS
-/// Makers borrow assets from the market and supply them as passive Uniswap V4 liquidity within a specified price range.
-/// In exchange, they earn LP fees from in-range taker volume and utilization-fee rewards from taker open interest that
-/// consumes their provided capacity.
+/// Makers provide passive Uniswap V4 liquidity over a tick range. The resulting accounting-token deltas are recorded as
+/// the maker's position inventory or debt, and the position's liquidity contributes long and short capacity that taker
+/// open interest can consume. Makers earn LP fees from in-range taker volume and utilization earnings from capacity
+/// consumed by takers.
 ///
-/// When opening a maker position, the maker borrows some combination of perps and USD from the market depending on the
-/// chosen range and current AMM price:
-///   - If the range is entirely above the price, the position consists only of perps. These perps act as inventory for
-///     takers buying perps and paying USD as price moves upward through the range.
-///   - If the range is entirely below the price, the position consists only of USD. This USD acts as inventory for
-///     takers selling perps and receiving USD as price moves downward through the range.
-///   - If the price lies inside the range, the position holds both perps and USD and provides inventory for both trade
-///     directions.
-///
-/// The borrowed assets are recorded as position debt. The maker also receives a liquidity amount, L, representing the
-/// AMM inventory claim for that range. As takers trade, this inventory changes continuously. The maker is effectively
-/// the counterparty to taker flow and temporarily holds exposure equivalent to an opposite-side taker position.
-///
-/// To close a maker position, its liquidity must be reduced to zero. If AMM price movement leaves residual perp
-/// exposure after liquidity removal, the maker is converted into a taker position that must be managed or closed
-/// separately.
+/// Maker funding is tracked with cumulative values at initialized ticks. As swaps cross ticks, PerpLogic updates tick
+/// funding state so maker range exposure can be settled later. When a maker removes all liquidity, any remaining USD
+/// balance is settled into margin. If residual perp exposure remains, the NFT is kept and the position converts into a
+/// taker position with taker margin ratios; otherwise the position closes and the NFT is burned by Perp.
 ///
 /// @dev TAKER POSITIONS
-/// Takers buy or sell perps with leverage to take directional exposure.
+/// Takers use AMM swaps to buy or sell perp exposure. Positive perp delta is long exposure; negative perp delta is
+/// short exposure. Taker open interest is updated from the position's signed perp balance and must remain within maker
+/// supplied capacity. Amount limits bound the USD paid on buys or received on sells.
 ///
-/// Long positions have positive perpDelta: the taker buys perps for USD and later sells them to close. If price rises,
-/// the taker sells for more USD and profits. If price falls, the taker receives less USD and loses.
+/// Taker swaps are all-or-nothing: if the AMM does not fill the requested perp delta exactly, the trade reverts. Closing
+/// a taker position requires reducing perp exposure to zero; remaining USD equity is paid out or bad debt is accounted.
 ///
-/// Short positions have negative perpDelta: the taker borrows perps and sells them for USD. Later, they buy back perps
-/// to repay the debt. If price falls, the repurchase is cheaper and the taker profits. If price rises, closing costs
-/// more USD and the taker loses.
+/// @dev ACCRUAL, FUNDING, AND UTILIZATION
+/// Before position-changing actions, PerpLogic accrues global funding and utilization cumulatives using the previous
+/// rates and elapsed time. It also snapshots the current AMM price, index, EMAs, and mark price for use throughout the
+/// action. After actions that change spots, open interest, or capacity, PerpLogic refreshes EMAs and asks modules for
+/// new funding and utilization rates.
 ///
-/// Trades execute through the AMM. The taker specifies a perp amount and an amount limit. After the swap, the position
-/// records:
-///   - perpDelta: net perps held or owed by the position.
-///   - usdDelta: net USD held or owed by the position.
+/// Funding is settled against position margin when a position is adjusted, liquidated, backstopped, closed, or
+/// converted. Positive settled funding is subtracted from margin; negative settled funding credits margin. Utilization
+/// payments are charged to takers over time and credited to makers that supplied consumed capacity.
 ///
-/// One balance is inventory held by the position and the other is debt owed to the market.
+/// @dev FEES AND SOLVENCY
+/// Taker swaps pay fees on absolute USD volume. LP fees are donated back through the Uniswap V4 pool. Creator and
+/// protocol fees accrue in FeeFund, while insurance fees first repay outstanding bad debt before rebuilding insurance.
+/// The protocol fee used for a swap is the cached value in Env, synced by Perp from ProtocolFeeManager.
 ///
-/// @dev FUNDING
-/// Funding is a time-based payment between long and short perp exposure. The funding rate is returned by the market's
-/// Funding module and is expressed per day per unit of perp notional. If the rate is positive, long exposure pays short
-/// exposure. If the rate is negative, short exposure pays long exposure.
-///
-/// Funding incentivizes AMM price convergence toward the index. The exact calculation is module-defined, but generally
-/// the rate should increase as AMM price moves above the index and decrease as AMM price moves below it.
-///
-/// Makers also pay or receive funding when their liquidity inventory creates impermanent perp exposure. That exposure
-/// is accounted for using the same cumulative funding system as taker exposure.
-///
-/// Funding accrues continuously and is realized when a position is adjusted, closed, liquidated, or backstopped.
-/// Unrealized funding still affects equity and can make a position liquidatable.
-///
-/// @dev FEES
-/// Takers pay volume-based fees on swaps. Volume is the resulting absolute USD delta from the swap.
-///
-/// The following fees apply:
-///   - Creator fee: reserved for the market owner.
-///   - Insurance fee: credited to the insurance fund for bad debt coverage.
-///   - LP fee: distributed through the AMM to in-range maker liquidity.
-///   - Protocol fee: reserved for the protocol according to the ProtocolFeeManager.
-///
-/// Creator, insurance, and LP fees are returned by the market's Fees module. The protocol fee is read from the
-/// ProtocolFeeManager and can be synced by this contract.
-///
-/// Opening fees are deducted from the taker's initial margin. Subsequent adjust and close operations settle additional
-/// fees against the position's margin.
-///
-/// @dev UTILIZATION
-/// Maker liquidity creates long and short capacity. Taker open interest consumes that capacity depending on direction.
-/// Long taker exposure consumes long capacity; short taker exposure consumes short capacity.
-///
-/// Utilization is measured as openInterest / capacity for each side and is passed to the Fees module. The returned
-/// utilization fee rates are charged to takers over time and credited to makers that supplied the consumed capacity.
-///
-/// A trade or liquidity removal reverts if it would leave long or short open interest above available capacity.
+/// If a closed or liquidated position has negative equity, insurance covers the loss first and any remainder becomes
+/// bad debt. While bad debt exists, outgoing margin and fee payouts are socialized by charging a recapitalization
+/// amount against payouts. New insurance inflows repay bad debt before increasing the insurance balance.
 ///
 /// @dev MARGIN RATIOS, LIQUIDATIONS & BACKSTOPS
-/// When a maker or taker opens a position, its margin ratio must exceed the initial margin ratio returned by the
-/// MarginRatios module. Each position stores liquidation and backstop margin ratios at creation or conversion time.
+/// Opened or converted positions must satisfy initial margin requirements, and live positions store liquidation and
+/// backstop thresholds from the MarginRatios module. Liquidation is permissionless once a position falls below its
+/// liquidation threshold and pays the liquidator a fee from position margin. Backstopping is permissionless once a
+/// position falls below its backstop threshold; the backstopper adds margin, must restore the position above its
+/// liquidation threshold, and receives the NFT from Perp.
 ///
-/// If a position's margin ratio falls below its liquidation margin ratio, it can be liquidated. Liquidation closes or
-/// converts the unsafe position and pays a liquidation fee, returned by the Fees module, to the liquidator.
+/// Risk checks also enforce utilization bounds and price-impact bounds. Trades or liquidity removals revert if they
+/// would leave taker open interest above available capacity. Swaps revert if the post-swap AMM price is outside the
+/// sqrt-price bounds returned by the PriceImpact module.
 ///
-/// If a position's margin ratio falls below its backstop margin ratio, another account can add margin through the
-/// backstop path and receive the NFT representing that position. The added margin must restore the position above its
-/// liquidation margin ratio.
-///
-/// Maker liquidations first remove liquidity. If residual perp exposure remains, the maker converts into a taker
-/// position with taker margin ratios. That resulting taker position may be liquidatable immediately.
-///
-/// @dev BAD DEBT
-/// Bad debt occurs when a position is closed with negative equity. The insurance fund is used first. If insurance is
-/// insufficient, the remainder is recorded as outstanding bad debt.
-///
-/// While outstanding bad debt exists, outgoing margin payouts and fee withdrawals are socialized by charging a
-/// recapitalization amount against payouts. Insurance inflows are routed to repay outstanding bad debt before rebuilding
-/// the insurance fund.
-///
-/// @dev PRICE IMPACT
-/// Because pricing relies on an AMM, large swaps can manipulate prices, especially in low-liquidity markets. The
-/// PriceImpact module returns dynamic sqrt-price bounds for a proposed swap. Trades that would move the AMM outside
-/// those bounds revert.
+/// @dev TRUST ASSUMPTIONS
+/// Modules are trusted market configuration. A malicious or misconfigured module can affect mark price, funding,
+/// utilization fees, swap fees, margin requirements, liquidation eligibility, and whether trades are accepted.
 
 library PerpLogic {
     using FixedPointMathLib for *;
