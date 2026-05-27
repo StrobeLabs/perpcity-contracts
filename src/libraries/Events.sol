@@ -25,6 +25,15 @@ event MakerClosed(
     uint256 liqFee,
     bool isLiquidation
 );
+event MakerLiquidated(
+    uint256 indexed posId,
+    address indexed liquidator,
+    address indexed liquidationFeeRecipient,
+    uint128 liquidityAmount,
+    uint256 liqFee,
+    bool isFull,
+    bool convertedToTaker
+);
 event MakerBackstopped(
     uint256 posId,
     uint128 marginIn,
@@ -40,6 +49,14 @@ event MakerBackstopped(
 event TakerOpened(uint256 posId, SwapResult sr);
 event TakerAdjusted(uint256 posId, SwapResult sr, int256 funding, uint256 utilFees);
 event TakerClosed(uint256 posId, SwapResult sr, int256 funding, uint256 utilFees, uint256 liqFee, bool isLiquidation);
+event TakerLiquidated(
+    uint256 indexed posId,
+    address indexed liquidator,
+    address indexed liquidationFeeRecipient,
+    uint128 perpAmount,
+    uint256 liqFee,
+    bool isFull
+);
 event TakerBackstopped(uint256 posId, uint128 marginIn, address posRecipient, int256 funding, uint256 utilFees);
 
 /* OTHER */

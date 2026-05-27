@@ -253,13 +253,10 @@ library PerpLogic {
             valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
         MakerFunding memory makerFunding = makerCumlFunding(s, maker.tickLower, maker.tickUpper, snap.tick);
         MakerTimeFees memory timeFees = makerFeesAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
-        uint256 liqFeeBase = val.fullMulDiv(liquidityAmount, oldLiquidity);
-        int256 liqFeeAmt = liqFeeBase.fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
 
         (Delta delta, uint256 lpFees) = modifyLiq(posId, maker.tickLower, maker.tickUpper, -liquidityAmount.toInt128());
 
         int256 marginBeforeLiqFee = pos.margin.toInt256() + lpFees.toInt256() - timeFees.total;
-        int256 netMargin = marginBeforeLiqFee - liqFeeAmt;
         pos.delta = pos.delta + delta;
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
 
@@ -274,6 +271,10 @@ library PerpLogic {
 
         if (isHealthy(marginBeforeLiqFee + pnl, val, pos.liqMarginRatio)) revert NotLiquidatable();
 
+        int256 liqFeeAmt =
+            val.fullMulDiv(liquidityAmount, oldLiquidity).fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
+        int256 netMargin = marginBeforeLiqFee - liqFeeAmt;
+
         maker.liquidity = oldLiquidity - liquidityAmount;
         maker.lastCumlFunding = makerFunding;
         maker.lastLongUtilEarningsX96 = s.cumls.longUtilEarningsX96;
@@ -287,6 +288,9 @@ library PerpLogic {
             s.positions[posId] = pos;
             s.makers[posId] = maker;
             emit MakerAdjusted(posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
+            emit MakerLiquidated(
+                posId, msg.sender, liquidationFeeRecipient, liquidityAmount, liqFeeAmt.toUint256(), false, false
+            );
         } else {
             uint256 remainingEquity = accountBadDebt(s, netMargin + pos.delta.amount1());
             pos.margin = remainingEquity.toUint128();
@@ -303,11 +307,17 @@ library PerpLogic {
                 emit MakerConverted(
                     posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees, liqFeeAmt.toUint256(), true
                 );
+                emit MakerLiquidated(
+                    posId, msg.sender, liquidationFeeRecipient, liquidityAmount, liqFeeAmt.toUint256(), true, true
+                );
             } else {
                 transferMargin(s, -(pos.margin.toInt128() + pos.delta.amount1()), owner);
                 burn = true;
                 emit MakerClosed(
                     posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees, liqFeeAmt.toUint256(), true
+                );
+                emit MakerLiquidated(
+                    posId, msg.sender, liquidationFeeRecipient, liquidityAmount, liqFeeAmt.toUint256(), true, false
                 );
                 delete s.positions[posId];
             }
@@ -479,12 +489,14 @@ library PerpLogic {
             s.positions[posId] = pos;
             s.takers[posId] = currentTaker(s);
             emit TakerAdjusted(posId, sr, funding, util);
+            emit TakerLiquidated(posId, msg.sender, liquidationFeeRecipient, perpAmount, liqFeeAmt.toUint256(), false);
         } else {
             int256 equity = netMargin + netDelta.amount1();
             uint256 remainingEquity = accountBadDebt(s, equity);
             closeTaker(s, owner, posId, remainingEquity);
             burn = true;
             emit TakerClosed(posId, sr, funding, util, liqFeeAmt.toUint256(), true);
+            emit TakerLiquidated(posId, msg.sender, liquidationFeeRecipient, perpAmount, liqFeeAmt.toUint256(), true);
         }
 
         transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
