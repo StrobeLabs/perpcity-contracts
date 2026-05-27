@@ -13,11 +13,11 @@ import {AccountingToken} from "../src/AccountingToken.sol";
 import {PerpFactory} from "../src/PerpFactory.sol";
 import {ModuleRegistry} from "../src/ModuleRegistry.sol";
 import {ProtocolFeeManager} from "../src/ProtocolFeeManager.sol";
-import {Pricing} from "../src/modules/Pricing.sol";
-import {Funding} from "../src/modules/Funding.sol";
-import {Fees} from "../src/modules/Fees.sol";
-import {MarginRatios} from "../src/modules/MarginRatios.sol";
-import {PriceImpact} from "../src/modules/PriceImpact.sol";
+import {Pricing} from "./mocks/Pricing.sol";
+import {Funding} from "./mocks/Funding.sol";
+import {Fees} from "./mocks/Fees.sol";
+import {MarginRatios} from "./mocks/MarginRatios.sol";
+import {PriceImpact} from "./mocks/PriceImpact.sol";
 import {IPricing} from "../src/interfaces/modules/IPricing.sol";
 import {IFunding} from "../src/interfaces/modules/IFunding.sol";
 import {IFees} from "../src/interfaces/modules/IFees.sol";
@@ -115,35 +115,15 @@ abstract contract Base is Test {
     }
 
     function position(Perp perp, uint256 posId) public view returns (Position memory) {
-        (
-            BalanceDelta delta,
-            uint128 margin,
-            uint24 liqMarginRatio,
-            uint24 backstopMarginRatio,
-            int256 lastCumlFundingX96
-        ) = perp.positions(posId);
-        return Position(delta, margin, liqMarginRatio, backstopMarginRatio, lastCumlFundingX96);
+        return perp.positions(posId);
     }
 
     function makerDetails(Perp perp, uint256 posId) public view returns (Maker memory) {
-        (
-            int24 tickLower,
-            int24 tickUpper,
-            uint128 liquidity,
-            uint256 lastLongUtilEarningsX96,
-            uint256 lastShortUtilEarningsX96,
-            Capacity memory cap,
-            MakerFunding memory lastCumlFunding
-        ) = perp.makerDetails(posId);
-        return
-            Maker(
-                tickLower, tickUpper, liquidity, lastLongUtilEarningsX96, lastShortUtilEarningsX96, cap, lastCumlFunding
-            );
+        return perp.makerDetails(posId);
     }
 
     function takerDetails(Perp perp, uint256 posId) public view returns (Taker memory) {
-        (uint256 lastLongUtilPaymentsX96, uint256 lastShortUtilPaymentsX96) = perp.takerDetails(posId);
-        return Taker(lastLongUtilPaymentsX96, lastShortUtilPaymentsX96);
+        return perp.takerDetails(posId);
     }
 
     function deployAndRegisterBeacon() public returns (IBeacon beacon) {
@@ -253,7 +233,6 @@ abstract contract Base is Test {
     }
 
     function rates(Perp perp) public view returns (Rates memory) {
-        (int88 fundingPerDay, uint64 longUtilFeePerDay, uint64 shortUtilFeePerDay, uint40 lastTouch) = perp.rates();
-        return Rates(fundingPerDay, longUtilFeePerDay, shortUtilFeePerDay, lastTouch);
+        return perp.rates();
     }
 }

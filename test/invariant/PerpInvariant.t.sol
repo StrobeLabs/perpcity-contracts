@@ -52,16 +52,16 @@ contract PerpInvariantTest is Base {
     /// micro-volume swaps. Any drift beyond this tolerance is treated as a real bug.
     function invariant_solvency() public view {
         uint256 perpUsdc = SafeTransferLib.balanceOf(USDC, address(perp));
-        (uint80 insurance, uint80 creatorFees, uint80 protocolFees) = perp.feeFund();
+        FeeFund memory feeFund = perp.feeFund();
 
         uint256[] memory active = ghosts.activePositions();
         uint256 sumMargin = 0;
         for (uint256 i = 0; i < active.length; i++) {
-            (, uint128 margin,,,) = perp.positions(active[i]);
-            sumMargin += uint256(margin);
+            sumMargin += uint256(perp.positions(active[i]).margin);
         }
 
-        uint256 obligations = sumMargin + uint256(insurance) + uint256(creatorFees) + uint256(protocolFees);
+        uint256 obligations =
+            sumMargin + uint256(feeFund.insurance) + uint256(feeFund.creatorFees) + uint256(feeFund.protocolFees);
         if (obligations <= perpUsdc) return;
 
         uint256 shortfall = obligations - perpUsdc;
@@ -70,18 +70,18 @@ contract PerpInvariantTest is Base {
 
     /// @dev Capacity bound: open interest never exceeds available capacity.
     function invariant_capacity_geq_oi() public view {
-        (uint128 longOi, uint128 shortOi) = perp.openInterest();
-        (uint128 longCap, uint128 shortCap) = perp.capacity();
-        assertLe(longOi, longCap, "long OI exceeds capacity");
-        assertLe(shortOi, shortCap, "short OI exceeds capacity");
+        OpenInterest memory oi = perp.openInterest();
+        Capacity memory cap = perp.capacity();
+        assertLe(oi.long, cap.long, "long OI exceeds capacity");
+        assertLe(oi.short, cap.short, "short OI exceeds capacity");
     }
 
     /// @dev Margin ratio ordering: liqMr >= backstopMr for every active position.
     function invariant_marginRatio_ordering() public view {
         uint256[] memory active = ghosts.activePositions();
         for (uint256 i = 0; i < active.length; i++) {
-            (,, uint24 liqMr, uint24 backstopMr,) = perp.positions(active[i]);
-            assertGe(liqMr, backstopMr, "liq margin ratio below backstop ratio");
+            Position memory pos = perp.positions(active[i]);
+            assertGe(pos.liqMarginRatio, pos.backstopMarginRatio, "liq margin ratio below backstop ratio");
         }
     }
 
@@ -98,8 +98,7 @@ contract PerpInvariantTest is Base {
     function invariant_activePositionsHavePositiveMargin() public view {
         uint256[] memory active = ghosts.activePositions();
         for (uint256 i = 0; i < active.length; i++) {
-            (, uint128 margin,,,) = perp.positions(active[i]);
-            assertGt(margin, 0, "active position has zero margin");
+            assertGt(perp.positions(active[i]).margin, 0, "active position has zero margin");
         }
     }
 
@@ -107,21 +106,20 @@ contract PerpInvariantTest is Base {
     function invariant_tickRangeValid() public view {
         uint256[] memory active = ghosts.activePositions();
         for (uint256 i = 0; i < active.length; i++) {
-            (int24 tickLower, int24 tickUpper, uint128 liquidity,,,,) = perp.makerDetails(active[i]);
-            if (liquidity > 0) assertLt(tickLower, tickUpper, "maker tick range invalid");
+            Maker memory maker = perp.makerDetails(active[i]);
+            if (maker.liquidity > 0) assertLt(maker.tickLower, maker.tickUpper, "maker tick range invalid");
         }
     }
 
     /// @dev Total margin tracked by Perp's solvency state matches sum of active position margins
     /// plus any margin paid out in past closes (which we don't track precisely, so this is a one-way check).
     function invariant_totalMarginCoversActive() public view {
-        (, uint128 totalMargin) = perp.solvencyState();
+        SolvencyState memory solvency = perp.solvencyState();
         uint256[] memory active = ghosts.activePositions();
         uint256 sumMargin = 0;
         for (uint256 i = 0; i < active.length; i++) {
-            (, uint128 margin,,,) = perp.positions(active[i]);
-            sumMargin += uint256(margin);
+            sumMargin += uint256(perp.positions(active[i]).margin);
         }
-        assertGe(uint256(totalMargin), sumMargin, "totalMargin under-counts active margin");
+        assertGe(uint256(solvency.totalMargin), sumMargin, "totalMargin under-counts active margin");
     }
 }

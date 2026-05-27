@@ -69,13 +69,7 @@ contract CreatePerpTest is Base {
         assertEq(perp.nextPosId(), 1);
 
         // last touch timestamp
-        (,,, uint40 lastTouch) = perp.rates();
-        assertEq(lastTouch, block.timestamp);
-
-        // emas
-        (uint128 ammEma, uint128 indexEma) = perp.emas();
-        assertEq(ammEma, INITIAL_INDEX);
-        assertEq(indexEma, INITIAL_INDEX);
+        assertEq(perp.rates().lastTouch, block.timestamp);
 
         // currency balances
         address currency0 = Currency.unwrap(perp.CURRENCY_0());

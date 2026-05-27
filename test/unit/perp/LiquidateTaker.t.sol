@@ -94,7 +94,7 @@ contract LiquidateTakerTest is Base {
         assertEq(taker1After.lastLongUtilPaymentsX96, 0);
         assertEq(taker1After.lastShortUtilPaymentsX96, 0);
         assertGt(USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT), liquidationFeeRecipientBalanceBefore);
-        (uint128 badDebtAfter,) = perp.solvencyState();
+        uint128 badDebtAfter = perp.solvencyState().badDebt;
         assertEq(badDebtAfter, 0);
     }
 
@@ -113,7 +113,7 @@ contract LiquidateTakerTest is Base {
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
 
-        (uint128 badDebtAfter,) = perp.solvencyState();
+        uint128 badDebtAfter = perp.solvencyState().badDebt;
         assertGt(badDebtAfter, 0);
     }
 
@@ -129,7 +129,7 @@ contract LiquidateTakerTest is Base {
 
         Position memory taker1PosBefore = position(perp, taker1PosId);
         Taker memory taker1Before = takerDetails(perp, taker1PosId);
-        (uint128 longOiBefore, uint128 shortOiBefore) = perp.openInterest();
+        OpenInterest memory oiBefore = perp.openInterest();
         uint256 liquidationFeeRecipientBalanceBefore = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT);
         uint128 perpAmount = fullTakerAmount(taker1PosId) / 10;
 
@@ -138,11 +138,11 @@ contract LiquidateTakerTest is Base {
 
         Position memory taker1PosAfter = position(perp, taker1PosId);
         Taker memory taker1After = takerDetails(perp, taker1PosId);
-        (uint128 longOiAfter, uint128 shortOiAfter) = perp.openInterest();
+        OpenInterest memory oiAfter = perp.openInterest();
         assertEq(taker1PosAfter.delta.amount0(), taker1PosBefore.delta.amount0() - int128(perpAmount));
         assertLt(taker1PosAfter.margin, taker1PosBefore.margin);
-        assertEq(longOiAfter, longOiBefore - perpAmount);
-        assertEq(shortOiAfter, shortOiBefore);
+        assertEq(oiAfter.long, oiBefore.long - perpAmount);
+        assertEq(oiAfter.short, oiBefore.short);
         assertGt(USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT), liquidationFeeRecipientBalanceBefore);
         assertGt(taker1After.lastLongUtilPaymentsX96, taker1Before.lastLongUtilPaymentsX96);
         assertGt(taker1After.lastShortUtilPaymentsX96, taker1Before.lastShortUtilPaymentsX96);

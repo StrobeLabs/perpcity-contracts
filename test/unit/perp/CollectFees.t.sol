@@ -37,7 +37,9 @@ contract CollectFeesTest is Base {
         perp.openTaker(taker1Params);
         vm.stopPrank();
 
-        (, uncollectedCreatorFees, uncollectedProtocolFees) = perp.feeFund();
+        FeeFund memory feeFund = perp.feeFund();
+        uncollectedCreatorFees = feeFund.creatorFees;
+        uncollectedProtocolFees = feeFund.protocolFees;
     }
 
     function test_collectCreatorFees() public {
@@ -47,7 +49,7 @@ contract CollectFeesTest is Base {
         perp.collectCreatorFees(FEE_RECIPIENT);
 
         assertEq(USDC.balanceOf(FEE_RECIPIENT), feeRecipientBalanceBefore + uncollectedCreatorFees);
-        (, uint80 creatorFeesAfter,) = perp.feeFund();
+        uint80 creatorFeesAfter = perp.feeFund().creatorFees;
         assertEq(creatorFeesAfter, 0);
     }
 
@@ -63,7 +65,7 @@ contract CollectFeesTest is Base {
         perp.collectProtocolFees(FEE_RECIPIENT);
 
         assertEq(USDC.balanceOf(FEE_RECIPIENT), feeRecipientBalanceBefore + uncollectedProtocolFees);
-        (,, uint80 protocolFeesAfter) = perp.feeFund();
+        uint80 protocolFeesAfter = perp.feeFund().protocolFees;
         assertEq(protocolFeesAfter, 0);
     }
 

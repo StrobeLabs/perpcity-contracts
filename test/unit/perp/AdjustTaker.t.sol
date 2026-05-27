@@ -52,7 +52,7 @@ contract AdjustTakerTest is Base {
         vm.stopPrank();
         taker2PosBefore = position(perp, taker2PosId);
 
-        (oiBefore.long, oiBefore.short) = perp.openInterest();
+        oiBefore = perp.openInterest();
     }
 
     function test_adjustTaker_AddMargin() public {
@@ -145,9 +145,9 @@ contract AdjustTakerTest is Base {
         assertLt(taker1After.delta.amount1(), taker1PosBefore.delta.amount1());
         assertLt(taker2After.delta.amount1(), taker2PosBefore.delta.amount1());
 
-        (uint128 longOiAfter, uint128 shortOiAfter) = perp.openInterest();
-        assertEq(longOiAfter, oiBefore.long + perpDelta.abs());
-        assertEq(shortOiAfter, oiBefore.short - perpDelta.abs());
+        OpenInterest memory oiAfter = perp.openInterest();
+        assertEq(oiAfter.long, oiBefore.long + perpDelta.abs());
+        assertEq(oiAfter.short, oiBefore.short - perpDelta.abs());
     }
 
     function test_adjustTaker_SellPerps() public {
@@ -182,9 +182,9 @@ contract AdjustTakerTest is Base {
         assertGt(taker1After.delta.amount1(), taker1PosBefore.delta.amount1());
         assertGt(taker2After.delta.amount1(), taker2PosBefore.delta.amount1());
 
-        (uint128 longOiAfter, uint128 shortOiAfter) = perp.openInterest();
-        assertEq(longOiAfter, oiBefore.long - perpDelta.abs());
-        assertEq(shortOiAfter, oiBefore.short + perpDelta.abs());
+        OpenInterest memory oiAfter = perp.openInterest();
+        assertEq(oiAfter.long, oiBefore.long - perpDelta.abs());
+        assertEq(oiAfter.short, oiBefore.short + perpDelta.abs());
     }
 
     function test_adjustTaker_Close() public {
@@ -219,9 +219,9 @@ contract AdjustTakerTest is Base {
         assertEq(taker2AfterDetails.lastLongUtilPaymentsX96, 0);
         assertEq(taker2AfterDetails.lastShortUtilPaymentsX96, 0);
 
-        (uint128 longOiAfter, uint128 shortOiAfter) = perp.openInterest();
-        assertEq(longOiAfter, 0);
-        assertEq(shortOiAfter, 0);
+        OpenInterest memory oiAfter = perp.openInterest();
+        assertEq(oiAfter.long, 0);
+        assertEq(oiAfter.short, 0);
     }
 
     function test_adjustTaker_Reverts_UnauthorizedCaller() public {
@@ -256,7 +256,7 @@ contract AdjustTakerTest is Base {
     }
 
     function test_adjustTaker_Reverts_LongUtilizationExceeded() public {
-        (uint128 longCap,) = perp.capacity();
+        uint128 longCap = perp.capacity().long;
         uint256 remainingLongCap = longCap - oiBefore.long;
 
         AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
@@ -268,7 +268,7 @@ contract AdjustTakerTest is Base {
     }
 
     function test_adjustTaker_Reverts_ShortUtilizationExceeded() public {
-        (, uint128 shortCap) = perp.capacity();
+        uint128 shortCap = perp.capacity().short;
         uint256 remainingShortCap = shortCap - oiBefore.short;
 
         AdjustTakerParams memory adjustTaker2Params = AdjustTakerParams({

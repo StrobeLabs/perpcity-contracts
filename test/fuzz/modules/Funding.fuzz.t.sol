@@ -2,9 +2,9 @@
 pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
-import {Funding} from "../../../src/modules/Funding.sol";
+import {Funding} from "../../mocks/Funding.sol";
 import {PricePair} from "../../../src/libraries/Structs.sol";
-import {INT_WAD, INT_Q96} from "../../../src/libraries/Constants.sol";
+import {WAD, INT_Q96} from "../../../src/libraries/Constants.sol";
 
 contract FundingFuzzTest is Test {
     Funding internal fundingModule;
@@ -43,7 +43,7 @@ contract FundingFuzzTest is Test {
         int88 result = fundingModule.funding(_spot(), PricePair({ammPrice: emaAmm, index: emaIndex}));
 
         int256 diff = int256(uint256(emaAmm)) - int256(uint256(emaIndex));
-        int256 expected = (diff * INT_WAD) / INT_Q96;
+        int256 expected = (diff * int256(WAD)) / INT_Q96;
         assertEq(int256(result), expected, "funding does not match formula");
     }
 

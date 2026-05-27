@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
-import {MarginRatios} from "../../../src/modules/MarginRatios.sol";
+import {MarginRatios} from "../../mocks/MarginRatios.sol";
 
 contract MarginRatiosFuzzTest is Test {
     MarginRatios internal mr;

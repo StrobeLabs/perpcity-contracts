@@ -8,11 +8,11 @@ import {PerpFactory} from "../src/PerpFactory.sol";
 import {PerpGuardHook} from "../src/PerpGuardHook.sol";
 import {ProtocolFeeManager} from "../src/ProtocolFeeManager.sol";
 import {AccountingToken} from "../src/AccountingToken.sol";
-import {Pricing} from "../src/modules/Pricing.sol";
-import {Funding} from "../src/modules/Funding.sol";
-import {Fees} from "../src/modules/Fees.sol";
-import {MarginRatios} from "../src/modules/MarginRatios.sol";
-import {PriceImpact} from "../src/modules/PriceImpact.sol";
+import {Pricing} from "../test/mocks/Pricing.sol";
+import {Funding} from "../test/mocks/Funding.sol";
+import {Fees} from "../test/mocks/Fees.sol";
+import {MarginRatios} from "../test/mocks/MarginRatios.sol";
+import {PriceImpact} from "../test/mocks/PriceImpact.sol";
 import {console2} from "forge-std/console2.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 
