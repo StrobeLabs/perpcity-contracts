@@ -7,22 +7,24 @@ import {SafeCastLib} from "solady/utils/SafeCastLib.sol";
 /// @title SignedFixedPointMathLib
 /// @notice Arithmetic library with signed operations for fixed-point numbers built on solady's FixedPointMathLib.
 library SignedFixedPointMathLib {
-    /// @notice Returns `floor(x * y / d)` where `x` and `y` are signed integers and `d` is an unsigned integer
-    /// @dev This function uses FixedPointMathLib.fullMulDiv. This function reverts if `d` is zero.
-    /// @param a The first signed integer
-    /// @param b The second signed integer
-    /// @param denominator The unsigned denominator
-    /// @param roundUp Whether to round towards positive infinity
-    /// @return result The result of the multiplication and division
+    /// @notice Returns `a * b / denominator` using signed rounding semantics.
+    /// @dev Computes the unsigned absolute result with FixedPointMathLib.fullMulDiv, then reapplies the sign.
+    /// Reverts if `denominator` is zero or if the absolute result cannot fit in int256.
+    /// @param a The first signed integer.
+    /// @param b The second signed integer.
+    /// @param denominator The unsigned denominator.
+    /// @param roundUp If true, rounds toward positive infinity; otherwise rounds toward zero.
+    /// @return result The signed multiplication/division result.
     function sFullMulDiv(int256 a, int256 b, uint256 denominator, bool roundUp) internal pure returns (int256 result) {
-        // convert the signed integers to unsigned while keeping track of the resulting sign after multiplication
+        // Calculate on absolute values while tracking the sign of the final result.
         (uint256 unsignedA, uint256 unsignedB) = (FixedPointMathLib.abs(a), FixedPointMathLib.abs(b));
         bool negative = ((a < 0 && b > 0) || (a > 0 && b < 0)) ? true : false;
 
-        // use fullMulDiv to calculate absolute value of result, then convert back to a signed integer
+        // Convert the absolute result back to signed form before applying signed rounding.
         int256 absResult = SafeCastLib.toInt256(FixedPointMathLib.fullMulDiv(unsignedA, unsignedB, denominator));
         result = negative ? -absResult : absResult;
 
+        // Rounding toward positive infinity increments only non-exact positive results.
         if (roundUp && !negative) {
             bool hasRemainder = mulmod(unsignedA, unsignedB, denominator) != 0;
             result += SafeCastLib.toInt256(hasRemainder ? 1 : 0);

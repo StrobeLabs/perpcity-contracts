@@ -6,7 +6,7 @@ import {Perp} from "../../../src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "../../../src/libraries/Constants.sol";
 import "../../../src/libraries/Errors.sol";
-import "../../../src/libraries/SharedStructs.sol";
+import "../../../src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
@@ -63,7 +63,7 @@ contract LiquidateMakerTest is Base {
         Maker memory maker1After = makerDetails(perp, makerPos1Id);
         assertEq(maker1After.liquidity, 0);
         assertGt(USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT), liquidationFeeRecipientBalanceBefore);
-        (uint128 badDebtAfter,) = perp.solvencyState();
+        uint128 badDebtAfter = perp.solvencyState().badDebt;
         assertEq(badDebtAfter, 0);
     }
 
@@ -87,7 +87,7 @@ contract LiquidateMakerTest is Base {
         perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, fullMakerLiquidity(makerPos1Id));
 
         Position memory maker1PosAfter = position(perp, makerPos1Id);
-        (uint128 badDebtAfter,) = perp.solvencyState();
+        uint128 badDebtAfter = perp.solvencyState().badDebt;
         assertEq(badDebtAfter, 0);
         assertGt(maker1PosAfter.margin, 0);
         assertTrue(maker1PosAfter.delta.amount0() != 0);
@@ -114,7 +114,7 @@ contract LiquidateMakerTest is Base {
 
         Position memory maker1PosBefore = position(perp, makerPos1Id);
         Maker memory maker1Before = makerDetails(perp, makerPos1Id);
-        (uint128 longCapBefore, uint128 shortCapBefore) = perp.capacity();
+        Capacity memory capBefore = perp.capacity();
         uint128 liquidityAmount = maker1Before.liquidity / 10;
 
         vm.prank(LIQUIDATOR);
@@ -122,16 +122,16 @@ contract LiquidateMakerTest is Base {
 
         Position memory maker1PosAfter = position(perp, makerPos1Id);
         Maker memory maker1After = makerDetails(perp, makerPos1Id);
-        (uint128 longCapAfter, uint128 shortCapAfter) = perp.capacity();
+        Capacity memory capAfter = perp.capacity();
         assertEq(maker1After.liquidity, maker1Before.liquidity - liquidityAmount);
         assertLt(maker1PosAfter.margin, maker1PosBefore.margin);
-        assertLt(longCapAfter, longCapBefore);
-        assertLt(shortCapAfter, shortCapBefore);
+        assertLt(capAfter.long, capBefore.long);
+        assertLt(capAfter.short, capBefore.short);
         assertGt(USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT), liquidationFeeRecipientBalanceBefore);
     }
 
     function test_liquidateMaker_PartialSucceedsWhenFullCloseExceedsCapacity() public {
-        (, uint128 longCap) = perp.capacity();
+        uint128 longCap = perp.capacity().long;
         taker1Params.perpDelta = longCap.toInt256() * 3 / 5;
 
         deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
@@ -201,7 +201,7 @@ contract LiquidateMakerTest is Base {
     }
 
     function test_liquidateMaker_Reverts_NegativeResidualMargin() public {
-        (, uint128 longCap) = perp.capacity();
+        uint128 longCap = perp.capacity().long;
         taker1Params.perpDelta = longCap.toInt256() * 3 / 5;
 
         deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
@@ -226,7 +226,7 @@ contract LiquidateMakerTest is Base {
     }
 
     function test_liquidateMaker_Reverts_LongUtilizationExceeded() public {
-        (, uint128 longCap) = perp.capacity();
+        uint128 longCap = perp.capacity().long;
         taker1Params.perpDelta = longCap.toInt256() * 3 / 5;
 
         deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
@@ -252,7 +252,7 @@ contract LiquidateMakerTest is Base {
     }
 
     function test_liquidateMaker_Reverts_ShortUtilizationExceeded() public {
-        (, uint128 shortCap) = perp.capacity();
+        uint128 shortCap = perp.capacity().short;
         taker2Params.perpDelta = -shortCap.toInt256() * 3 / 5;
 
         deal(USDC, TAKER_2_OPENER, TAKER_2_MARGIN);

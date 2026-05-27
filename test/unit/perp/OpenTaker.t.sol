@@ -6,7 +6,7 @@ import {Perp} from "../../../src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "../../../src/libraries/Constants.sol";
 import "../../../src/libraries/Errors.sol";
-import "../../../src/libraries/SharedStructs.sol";
+import "../../../src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
@@ -74,19 +74,17 @@ contract OpenTakerTest is Base {
         assertGe(taker1Details.lastShortUtilPaymentsX96, cumlsBefore1.shortUtilPaymentsX96);
 
         // perp last touch timestamp
-        (,,, uint40 lastTouch1) = perp.rates();
-        assertEq(lastTouch1, block.timestamp);
+        assertEq(perp.rates().lastTouch, block.timestamp);
 
         // perp state
-        (uint128 longOi1, uint128 shortOi1) = perp.openInterest();
-        assertEq(longOi1, TAKER_1_PERP_DELTA.toUint256().toUint128());
-        assertEq(shortOi1, 0);
-        (, uint128 totalMargin1) = perp.solvencyState();
-        assertEq(totalMargin1, maker1.margin + taker1.margin + taker1FeeAmts.lpFee);
-        (uint80 insurance1, uint80 creatorFees1, uint80 protocolFees1) = perp.feeFund();
-        assertEq(insurance1, taker1FeeAmts.insuranceFee);
-        assertEq(creatorFees1, taker1FeeAmts.creatorFee);
-        assertEq(protocolFees1, taker1FeeAmts.protocolFee);
+        OpenInterest memory oi1 = perp.openInterest();
+        assertEq(oi1.long, TAKER_1_PERP_DELTA.toUint256().toUint128());
+        assertEq(oi1.short, 0);
+        assertEq(perp.solvencyState().totalMargin, maker1.margin + taker1.margin + taker1FeeAmts.lpFee);
+        FeeFund memory feeFund1 = perp.feeFund();
+        assertEq(feeFund1.insurance, taker1FeeAmts.insuranceFee);
+        assertEq(feeFund1.creatorFees, taker1FeeAmts.creatorFee);
+        assertEq(feeFund1.protocolFees, taker1FeeAmts.protocolFee);
         (,, uint256 ammPriceX96_1,) = perp.poolState();
         assertGt(ammPriceX96_1, INITIAL_INDEX);
 
@@ -116,21 +114,20 @@ contract OpenTakerTest is Base {
         assertGe(taker2Details.lastShortUtilPaymentsX96, cumlsBefore2.shortUtilPaymentsX96);
 
         // perp last touch timestamp
-        (,,, uint40 lastTouch2) = perp.rates();
-        assertEq(lastTouch2, block.timestamp);
+        assertEq(perp.rates().lastTouch, block.timestamp);
 
         // perp state
-        (uint128 longOi2, uint128 shortOi2) = perp.openInterest();
-        assertEq(longOi2, TAKER_1_PERP_DELTA.abs().toUint128());
-        assertEq(shortOi2, TAKER_2_PERP_DELTA.abs().toUint128());
-        (, uint128 totalMargin2) = perp.solvencyState();
+        OpenInterest memory oi2 = perp.openInterest();
+        assertEq(oi2.long, TAKER_1_PERP_DELTA.abs().toUint128());
+        assertEq(oi2.short, TAKER_2_PERP_DELTA.abs().toUint128());
         assertEq(
-            totalMargin2, maker1.margin + taker1.margin + taker1FeeAmts.lpFee + taker2.margin + taker2FeeAmts.lpFee
+            perp.solvencyState().totalMargin,
+            maker1.margin + taker1.margin + taker1FeeAmts.lpFee + taker2.margin + taker2FeeAmts.lpFee
         );
-        (uint80 insurance2, uint80 creatorFees2, uint80 protocolFees2) = perp.feeFund();
-        assertEq(insurance2, taker1FeeAmts.insuranceFee + taker2FeeAmts.insuranceFee);
-        assertEq(creatorFees2, taker1FeeAmts.creatorFee + taker2FeeAmts.creatorFee);
-        assertEq(protocolFees2, taker1FeeAmts.protocolFee + taker2FeeAmts.protocolFee);
+        FeeFund memory feeFund2 = perp.feeFund();
+        assertEq(feeFund2.insurance, taker1FeeAmts.insuranceFee + taker2FeeAmts.insuranceFee);
+        assertEq(feeFund2.creatorFees, taker1FeeAmts.creatorFee + taker2FeeAmts.creatorFee);
+        assertEq(feeFund2.protocolFees, taker1FeeAmts.protocolFee + taker2FeeAmts.protocolFee);
         (,, uint256 ammPriceX96_2,) = perp.poolState();
         assertApproxEqRel(ammPriceX96_2, INITIAL_INDEX, 1); // 1 / (1e16) % delta
     }
@@ -203,7 +200,7 @@ contract OpenTakerTest is Base {
         vm.prank(TAKER_2_OPENER);
         perp.openTaker(taker2Params);
 
-        (, uint128 longCap) = perp.capacity();
+        uint128 longCap = perp.capacity().long;
         taker1Params.perpDelta = longCap.toInt256() + 1;
 
         vm.expectRevert(LongUtilizationExceeded.selector);
@@ -216,7 +213,7 @@ contract OpenTakerTest is Base {
         vm.prank(TAKER_1_OPENER);
         perp.openTaker(taker1Params);
 
-        (, uint128 shortCap) = perp.capacity();
+        uint128 shortCap = perp.capacity().short;
         taker2Params.perpDelta = -shortCap.toInt256() - 1;
 
         vm.expectRevert(ShortUtilizationExceeded.selector);

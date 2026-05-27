@@ -4,7 +4,7 @@ pragma solidity 0.8.30;
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "../../../src/Perp.sol";
 import {PerpGuardHook} from "../../../src/PerpGuardHook.sol";
-import {Modules} from "../../../src/libraries/SharedStructs.sol";
+import {Modules} from "../../../src/libraries/Structs.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {IFees} from "../../../src/interfaces/modules/IFees.sol";
 import {IFunding} from "../../../src/interfaces/modules/IFunding.sol";
@@ -69,13 +69,7 @@ contract CreatePerpTest is Base {
         assertEq(perp.nextPosId(), 1);
 
         // last touch timestamp
-        (,,, uint40 lastTouch) = perp.rates();
-        assertEq(lastTouch, block.timestamp);
-
-        // emas
-        (uint128 ammEma, uint128 indexEma) = perp.emas();
-        assertEq(ammEma, INITIAL_INDEX);
-        assertEq(indexEma, INITIAL_INDEX);
+        assertEq(perp.rates().lastTouch, block.timestamp);
 
         // currency balances
         address currency0 = Currency.unwrap(perp.CURRENCY_0());

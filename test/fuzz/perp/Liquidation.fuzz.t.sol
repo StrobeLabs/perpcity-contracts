@@ -6,7 +6,7 @@ import {Perp} from "../../../src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {USDC} from "../../../src/libraries/Constants.sol";
 import "../../../src/libraries/Errors.sol";
-import "../../../src/libraries/SharedStructs.sol";
+import "../../../src/libraries/Structs.sol";
 
 contract LiquidationFuzzTest is BaseFuzz {
     /// forge-config: default.fuzz.runs = 16

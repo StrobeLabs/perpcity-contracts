@@ -6,7 +6,7 @@ import {Perp} from "../../../src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "../../../src/libraries/Constants.sol";
 import "../../../src/libraries/Errors.sol";
-import "../../../src/libraries/SharedStructs.sol";
+import "../../../src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
@@ -38,7 +38,7 @@ contract DonateTest is Base {
         taker1PosId = perp.openTaker(taker1Params);
         vm.stopPrank();
 
-        (insuranceFundBalanceBefore,,) = perp.feeFund();
+        insuranceFundBalanceBefore = perp.feeFund().insurance;
     }
 
     function test_donate() public {
@@ -48,7 +48,7 @@ contract DonateTest is Base {
         perp.donate(DONATION_AMOUNT);
         vm.stopPrank();
 
-        (uint128 insuranceFundBalanceAfter,,) = perp.feeFund();
+        uint128 insuranceFundBalanceAfter = perp.feeFund().insurance;
         assertEq(insuranceFundBalanceAfter, insuranceFundBalanceBefore + DONATION_AMOUNT);
     }
 
@@ -68,14 +68,14 @@ contract DonateTest is Base {
         );
         vm.stopPrank();
 
-        (uint128 badDebtBefore,) = perp.solvencyState();
+        uint128 badDebtBefore = perp.solvencyState().badDebt;
 
         deal(USDC, DONOR, DONATION_AMOUNT);
         vm.startPrank(DONOR);
         USDC.safeApprove(address(perp), DONATION_AMOUNT);
         perp.donate(DONATION_AMOUNT);
 
-        (uint128 badDebtAfter,) = perp.solvencyState();
+        uint128 badDebtAfter = perp.solvencyState().badDebt;
         assertLt(badDebtAfter, badDebtBefore);
     }
 }

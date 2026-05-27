@@ -6,7 +6,7 @@ import {Perp} from "../../../src/Perp.sol";
 import {console2} from "forge-std/console2.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "../../../src/libraries/Constants.sol";
-import "../../../src/libraries/SharedStructs.sol";
+import "../../../src/libraries/Structs.sol";
 import "../../../src/libraries/Errors.sol";
 
 contract OpenMakerTest is Base {
@@ -58,15 +58,13 @@ contract OpenMakerTest is Base {
         assertGt(details.capacity.short, 0);
 
         // perp last touch timestamp
-        (,,, uint40 lastTouch) = perp.rates();
-        assertEq(lastTouch, block.timestamp);
+        assertEq(perp.rates().lastTouch, block.timestamp);
 
         // perp state
-        (uint128 longCap, uint128 shortCap) = perp.capacity();
-        assertEq(longCap, details.capacity.long);
-        assertEq(shortCap, details.capacity.short);
-        (, uint128 totalMargin) = perp.solvencyState();
-        assertEq(totalMargin, MAKER_1_MARGIN);
+        Capacity memory cap = perp.capacity();
+        assertEq(cap.long, details.capacity.long);
+        assertEq(cap.short, details.capacity.short);
+        assertEq(perp.solvencyState().totalMargin, MAKER_1_MARGIN);
     }
 
     function test_openMaker_Reverts_MarginTooLow() public {

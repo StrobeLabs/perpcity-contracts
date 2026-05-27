@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
 import "../../../src/libraries/Errors.sol";
-import "../../../src/libraries/SharedStructs.sol";
+import "../../../src/libraries/Structs.sol";
 import {Perp} from "../../../src/Perp.sol";
 
 contract UnlockCallbackTest is Base {

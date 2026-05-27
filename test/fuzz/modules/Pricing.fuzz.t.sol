@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
-import {Pricing} from "../../../src/modules/Pricing.sol";
+import {Pricing} from "../../mocks/Pricing.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 
 contract PricingFuzzTest is Test {

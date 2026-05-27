@@ -5,11 +5,17 @@ import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {IPerpGuardHook} from "./interfaces/IPerpGuardHook.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
-import {BeforeSwapDelta, BeforeSwapDeltaLibrary} from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
 import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {BeforeSwapDelta, BeforeSwapDeltaLibrary} from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
 
-/// @title PerpGuardHook
-/// @notice Restricts Perp-owned Uniswap v4 pools to mutations initiated by their registered Perp contract.
+/// @dev OVERVIEW
+/// This contract is a Uniswap V4 hook that restricts pool actions to the Perp contract associated with the pool. A
+/// single hook instance is shared across all perp pools.
+///
+/// @dev SECURITY MODEL
+/// This hook only gates Uniswap V4 pool mutations by checking that the PoolManager sender is the registered Perp for
+/// the pool. It does not validate position health, accounting correctness, pricing, or module behavior.
+
 contract PerpGuardHook is IPerpGuardHook {
     address public immutable PERP_FACTORY;
     mapping(PoolId poolId => address perp) public perps;

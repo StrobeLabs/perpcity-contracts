@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
-import {Fees} from "../../../src/modules/Fees.sol";
+import {Fees} from "../../mocks/Fees.sol";
 
 contract FeesFuzzTest is Test {
     Fees internal fees;
