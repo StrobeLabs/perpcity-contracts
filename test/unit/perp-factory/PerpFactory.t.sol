@@ -3,7 +3,8 @@ pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "../../../src/Perp.sol";
-import {Modules} from "../../../src/libraries/SharedStructs.sol";
+import {PerpGuardHook} from "../../../src/PerpGuardHook.sol";
+import {Modules} from "../../../src/libraries/Structs.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {IFees} from "../../../src/interfaces/modules/IFees.sol";
 import {IFunding} from "../../../src/interfaces/modules/IFunding.sol";
@@ -14,6 +15,8 @@ import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {IUnlockCallback} from "@uniswap/v4-core/src/interfaces/callback/IUnlockCallback.sol";
+import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {IPerpFactory} from "../../../src/interfaces/IPerpFactory.sol";
@@ -66,13 +69,7 @@ contract CreatePerpTest is Base {
         assertEq(perp.nextPosId(), 1);
 
         // last touch timestamp
-        (,,, uint40 lastTouch) = perp.rates();
-        assertEq(lastTouch, block.timestamp);
-
-        // emas
-        (uint128 ammEma, uint128 indexEma) = perp.emas();
-        assertEq(ammEma, INITIAL_INDEX);
-        assertEq(indexEma, INITIAL_INDEX);
+        assertEq(perp.rates().lastTouch, block.timestamp);
 
         // currency balances
         address currency0 = Currency.unwrap(perp.CURRENCY_0());
@@ -83,6 +80,10 @@ contract CreatePerpTest is Base {
         // uniswap pool state
         PoolKey memory poolKey = perp.poolKey();
         assertEq(PoolId.unwrap(perp.POOL_ID()), PoolId.unwrap(poolKey.toId()));
+        assertEq(address(poolKey.hooks), TEST_PERP_GUARD_HOOK);
+        assertEq(address(perp.HOOKS()), TEST_PERP_GUARD_HOOK);
+        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).PERP_FACTORY(), address(PERP_FACTORY));
+        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(perp.POOL_ID()), address(perp));
         (uint160 sqrtAmmPriceX96,,,) = StateLibrary.getSlot0(POOL_MANAGER, poolKey.toId());
         uint256 ammPriceX96 = FixedPointMathLib.fullMulDiv(sqrtAmmPriceX96, sqrtAmmPriceX96, Q96);
         assertApproxEqRel(ammPriceX96, INITIAL_INDEX, 0.0001e18); // 0.01% delta
@@ -115,5 +116,76 @@ contract CreatePerpTest is Base {
     function test_unlockCallback_Reverts_NotPoolManager() public {
         vm.expectRevert(IPerpFactory.NotPoolManager.selector);
         PERP_FACTORY.unlockCallback("");
+    }
+
+    function test_createPerp_DirectPoolManagerActionsRevert() public {
+        Perp perp = Perp(
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
+        );
+
+        DirectPoolActor actor = new DirectPoolActor();
+        PoolKey memory key = perp.poolKey();
+
+        vm.expectRevert();
+        actor.swap(key, SwapParams({zeroForOne: false, amountSpecified: -1, sqrtPriceLimitX96: MAX_SQRT_PRICE_X96}));
+
+        vm.expectRevert();
+        actor.modifyLiquidity(
+            key,
+            ModifyLiquidityParams({
+                tickLower: MAKER_1_TICK_LOWER,
+                tickUpper: MAKER_1_TICK_UPPER,
+                liquidityDelta: int256(uint256(MAKER_1_LIQUIDITY)),
+                salt: bytes32(0)
+            })
+        );
+
+        vm.expectRevert();
+        actor.modifyLiquidity(
+            key,
+            ModifyLiquidityParams({
+                tickLower: MAKER_1_TICK_LOWER, tickUpper: MAKER_1_TICK_UPPER, liquidityDelta: -1, salt: bytes32(0)
+            })
+        );
+
+        vm.expectRevert();
+        actor.donate(key, 0, 1);
+    }
+}
+
+contract DirectPoolActor is IUnlockCallback {
+    uint8 internal constant ACTION_MODIFY_LIQUIDITY = 0;
+    uint8 internal constant ACTION_SWAP = 1;
+    uint8 internal constant ACTION_DONATE = 2;
+
+    function modifyLiquidity(PoolKey memory key, ModifyLiquidityParams memory params) external {
+        POOL_MANAGER.unlock(abi.encode(ACTION_MODIFY_LIQUIDITY, abi.encode(key, params)));
+    }
+
+    function swap(PoolKey memory key, SwapParams memory params) external {
+        POOL_MANAGER.unlock(abi.encode(ACTION_SWAP, abi.encode(key, params)));
+    }
+
+    function donate(PoolKey memory key, uint256 amount0, uint256 amount1) external {
+        POOL_MANAGER.unlock(abi.encode(ACTION_DONATE, abi.encode(key, amount0, amount1)));
+    }
+
+    function unlockCallback(bytes calldata data) external returns (bytes memory) {
+        require(msg.sender == address(POOL_MANAGER));
+
+        (uint8 action, bytes memory params) = abi.decode(data, (uint8, bytes));
+        if (action == ACTION_MODIFY_LIQUIDITY) {
+            (PoolKey memory key, ModifyLiquidityParams memory modifyParams) =
+                abi.decode(params, (PoolKey, ModifyLiquidityParams));
+            POOL_MANAGER.modifyLiquidity(key, modifyParams, "");
+        } else if (action == ACTION_SWAP) {
+            (PoolKey memory key, SwapParams memory swapParams) = abi.decode(params, (PoolKey, SwapParams));
+            POOL_MANAGER.swap(key, swapParams, "");
+        } else if (action == ACTION_DONATE) {
+            (PoolKey memory key, uint256 amount0, uint256 amount1) = abi.decode(params, (PoolKey, uint256, uint256));
+            POOL_MANAGER.donate(key, amount0, amount1, "");
+        }
+
+        return "";
     }
 }

@@ -1,38 +1,43 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {
-    Q96,
-    MIN_SQRT_PRICE_X96,
-    MAX_SQRT_PRICE_X96,
-    TICK_SPACING,
-    NULL_HOOKS,
-    POOL_MANAGER
-} from "./libraries/Constants.sol";
-
 import {Perp} from "./Perp.sol";
-import "./libraries/SharedStructs.sol";
+import "./libraries/Structs.sol";
 import {LibClone} from "@solady/src/utils/LibClone.sol";
 import {IPerpFactory} from "./interfaces/IPerpFactory.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {IPerpGuardHook} from "./interfaces/IPerpGuardHook.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IAccountingToken} from "./interfaces/IAccountingToken.sol";
 import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {Q96, MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96, TICK_SPACING, POOL_MANAGER} from "./libraries/Constants.sol";
+
+/// @dev OVERVIEW
+/// This contract is the factory for perp markets. It creates new markets and records which markets were created by the
+/// official Perp City factory.
+///
+/// @dev CREATION FLOW
+/// Creating a market deploys two accounting-token clones, sorts them as currency0 and currency1, deploys the Perp,
+/// initializes the Uniswap V4 pool, initializes accounting-token balances through the PoolManager unlock callback,
+/// registers the pool's Perp in the guard hook, and marks the Perp as factory-created.
 
 contract PerpFactory is IPerpFactory {
     using FixedPointMathLib for *;
     using SafeCastLib for *;
 
-    address public immutable ACCOUNTING_TOKEN_IMPLEMENTATION;
+    address public immutable ACCOUNTING_TOKEN_IMPL;
     IProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER;
+    address public immutable PERP_GUARD_HOOK;
 
     mapping(address => bool) public perps;
 
-    constructor(address accountingTokenImplementation, IProtocolFeeManager protocolFeeManager) {
-        ACCOUNTING_TOKEN_IMPLEMENTATION = accountingTokenImplementation;
+    constructor(address accountingTokenImpl, IProtocolFeeManager protocolFeeManager, address perpGuardHook) {
+        ACCOUNTING_TOKEN_IMPL = accountingTokenImpl;
         PROTOCOL_FEE_MANAGER = protocolFeeManager;
+        PERP_GUARD_HOOK = perpGuardHook;
     }
 
     function createPerp(
@@ -48,15 +53,12 @@ contract PerpFactory is IPerpFactory {
 
         uint256 indexX96 = modules.beacon.index();
         uint160 sqrtIndexX96 = indexX96.mulSqrt(Q96).toUint160();
-
         require(sqrtIndexX96 >= MIN_SQRT_PRICE_X96, StartingPriceTooLow());
         require(sqrtIndexX96 <= MAX_SQRT_PRICE_X96, StartingPriceTooHigh());
 
         bytes32 baseSalt = keccak256(abi.encode(msg.sender, salt));
-        address currency0 =
-            LibClone.cloneDeterministic(ACCOUNTING_TOKEN_IMPLEMENTATION, keccak256(abi.encode(baseSalt, uint256(0))));
-        address currency1 =
-            LibClone.cloneDeterministic(ACCOUNTING_TOKEN_IMPLEMENTATION, keccak256(abi.encode(baseSalt, uint256(1))));
+        address currency0 = LibClone.cloneDeterministic(ACCOUNTING_TOKEN_IMPL, keccak256(abi.encode(baseSalt, 0)));
+        address currency1 = LibClone.cloneDeterministic(ACCOUNTING_TOKEN_IMPL, keccak256(abi.encode(baseSalt, 1)));
         if (currency0 > currency1) (currency0, currency1) = (currency1, currency0);
 
         PoolKey memory poolKey = PoolKey({
@@ -64,23 +66,33 @@ contract PerpFactory is IPerpFactory {
             currency1: Currency.wrap(currency1),
             fee: 0,
             tickSpacing: TICK_SPACING,
-            hooks: NULL_HOOKS
+            hooks: IHooks(PERP_GUARD_HOOK)
         });
+        PoolId poolId = poolKey.toId();
 
-        int24 tick = POOL_MANAGER.initialize(poolKey, sqrtIndexX96);
+        uint256 protocolFee = PROTOCOL_FEE_MANAGER.protocolFee();
 
         perp = address(
             new Perp(
-                PROTOCOL_FEE_MANAGER, owner, name, symbol, tokenUri, modules, poolKey, emaWindow, indexX96.toUint128()
+                PROTOCOL_FEE_MANAGER,
+                protocolFee,
+                owner,
+                name,
+                symbol,
+                tokenUri,
+                modules,
+                poolKey,
+                emaWindow,
+                indexX96.toUint128()
             )
         );
 
+        int24 tick = POOL_MANAGER.initialize(poolKey, sqrtIndexX96);
         POOL_MANAGER.unlock(abi.encode(currency0, currency1, perp));
+        IPerpGuardHook(PERP_GUARD_HOOK).registerPerp(poolKey, perp);
 
         perps[perp] = true;
 
-        PoolId poolId = poolKey.toId();
-        uint256 protocolFee = PROTOCOL_FEE_MANAGER.protocolFee();
         emit PerpCreated(
             perp, poolId, modules, indexX96, emaWindow, protocolFee, sqrtIndexX96, tick, owner, name, symbol, tokenUri
         );

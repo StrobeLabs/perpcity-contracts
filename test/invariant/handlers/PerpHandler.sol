@@ -10,7 +10,7 @@ import {USDC, MIN_OPENING_MARGIN} from "../../../src/libraries/Constants.sol";
 import {GhostState} from "../ghosts/GhostState.sol";
 import {ActorManager} from "./ActorManager.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import "../../../src/libraries/SharedStructs.sol";
+import "../../../src/libraries/Structs.sol";
 
 contract PerpHandler is CommonBase, StdCheats, StdUtils {
     Perp public immutable perp;

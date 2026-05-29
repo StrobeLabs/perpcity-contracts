@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-/// @title IPricing
-/// @notice Interface that a pricing module must implement.
+/// @dev OVERVIEW
+/// This is the interface that Pricing modules must implement. The fair price returned by this module is used as the
+/// mark price for estimating unrealized PnL, position value, and liquidation eligibility.
+
 interface IPricing {
     /// @notice Returns the fair price of a perp.
-    /// @dev All prices are scaled by 2^96.
+    /// @dev All input values are scaled by 2^96. The output price must also be a valid nonzero price scaled by 2^96.
     /// @param ammPrice The current amm price.
-    /// @param index The current index price.
+    /// @param index The current index value.
     /// @param emaAmmPrice The current amm price EMA.
-    /// @param emaIndex The current index EMA.
+    /// @param emaIndex The current index value EMA.
     /// @return fairPrice The fair price of the perp.
     function fairPrice(uint256 ammPrice, uint256 index, uint256 emaAmmPrice, uint256 emaIndex)
         external

@@ -2,6 +2,7 @@
 pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
+import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {ERC20} from "@solady/src/tokens/ERC20.sol";
 import {ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE} from "./utils/PoolManagerBytecode.sol";
@@ -12,11 +13,11 @@ import {AccountingToken} from "../src/AccountingToken.sol";
 import {PerpFactory} from "../src/PerpFactory.sol";
 import {ModuleRegistry} from "../src/ModuleRegistry.sol";
 import {ProtocolFeeManager} from "../src/ProtocolFeeManager.sol";
-import {Pricing} from "../src/modules/Pricing.sol";
-import {Funding} from "../src/modules/Funding.sol";
-import {Fees} from "../src/modules/Fees.sol";
-import {MarginRatios} from "../src/modules/MarginRatios.sol";
-import {PriceImpact} from "../src/modules/PriceImpact.sol";
+import {Pricing} from "./mocks/Pricing.sol";
+import {Funding} from "./mocks/Funding.sol";
+import {Fees} from "./mocks/Fees.sol";
+import {MarginRatios} from "./mocks/MarginRatios.sol";
+import {PriceImpact} from "./mocks/PriceImpact.sol";
 import {IPricing} from "../src/interfaces/modules/IPricing.sol";
 import {IFunding} from "../src/interfaces/modules/IFunding.sol";
 import {IFees} from "../src/interfaces/modules/IFees.sol";
@@ -27,7 +28,7 @@ import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.s
 import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import "../src/libraries/Errors.sol";
-import "../src/libraries/SharedStructs.sol";
+import "../src/libraries/Structs.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -38,6 +39,7 @@ abstract contract Base is Test {
 
     uint256 public constant MAX_PROTOCOL_FEE = 0.02e6; // 2%
     uint256 public constant INITIAL_INDEX = 50 * Q96;
+    address public constant TEST_PERP_GUARD_HOOK = address(0x0000000000000000000000000000000000000aa0);
     address public immutable FEE_RECIPIENT = makeAddr("feeRecipient");
     uint24 public constant EMA_WINDOW = 15 minutes;
 
@@ -98,7 +100,8 @@ abstract contract Base is Test {
         moduleRegistry = new ModuleRegistry(owner);
         accountingTokenImplementation = new AccountingToken();
         protocolFeeManager = new ProtocolFeeManager(owner, MAX_PROTOCOL_FEE);
-        perpFactory = new PerpFactory(address(accountingTokenImplementation), protocolFeeManager);
+        perpFactory = new PerpFactory(address(accountingTokenImplementation), protocolFeeManager, TEST_PERP_GUARD_HOOK);
+        deployCodeTo("PerpGuardHook.sol", abi.encode(address(perpFactory)), TEST_PERP_GUARD_HOOK);
 
         // deploy modules
         pricing = new Pricing();
@@ -112,35 +115,15 @@ abstract contract Base is Test {
     }
 
     function position(Perp perp, uint256 posId) public view returns (Position memory) {
-        (
-            BalanceDelta delta,
-            uint128 margin,
-            uint24 liqMarginRatio,
-            uint24 backstopMarginRatio,
-            int256 lastCumlFundingX96
-        ) = perp.positions(posId);
-        return Position(delta, margin, liqMarginRatio, backstopMarginRatio, lastCumlFundingX96);
+        return perp.positions(posId);
     }
 
     function makerDetails(Perp perp, uint256 posId) public view returns (Maker memory) {
-        (
-            int24 tickLower,
-            int24 tickUpper,
-            uint128 liquidity,
-            uint256 lastLongUtilEarningsX96,
-            uint256 lastShortUtilEarningsX96,
-            Capacity memory cap,
-            MakerFunding memory lastCumlFunding
-        ) = perp.makerDetails(posId);
-        return
-            Maker(
-                tickLower, tickUpper, liquidity, lastLongUtilEarningsX96, lastShortUtilEarningsX96, cap, lastCumlFunding
-            );
+        return perp.makerDetails(posId);
     }
 
     function takerDetails(Perp perp, uint256 posId) public view returns (Taker memory) {
-        (uint256 lastLongUtilPaymentsX96, uint256 lastShortUtilPaymentsX96) = perp.takerDetails(posId);
-        return Taker(lastLongUtilPaymentsX96, lastShortUtilPaymentsX96);
+        return perp.takerDetails(posId);
     }
 
     function deployAndRegisterBeacon() public returns (IBeacon beacon) {
@@ -250,7 +233,6 @@ abstract contract Base is Test {
     }
 
     function rates(Perp perp) public view returns (Rates memory) {
-        (int88 fundingPerDay, uint64 longUtilFeePerDay, uint64 shortUtilFeePerDay, uint40 lastTouch) = perp.rates();
-        return Rates(fundingPerDay, longUtilFeePerDay, shortUtilFeePerDay, lastTouch);
+        return perp.rates();
     }
 }

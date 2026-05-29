@@ -6,7 +6,7 @@ import {Perp} from "../../../src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "../../../src/libraries/Constants.sol";
 import "../../../src/libraries/Errors.sol";
-import "../../../src/libraries/SharedStructs.sol";
+import "../../../src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
@@ -51,8 +51,10 @@ contract AdjustMakerTest is Base {
         maker2PosBefore = position(perp, maker2PosId);
         maker2DetailsBefore = makerDetails(perp, maker2PosId);
 
-        (, totalMarginBefore) = perp.solvencyState();
-        (longCapBefore, shortCapBefore) = perp.capacity();
+        totalMarginBefore = perp.solvencyState().totalMargin;
+        Capacity memory capBefore = perp.capacity();
+        longCapBefore = capBefore.long;
+        shortCapBefore = capBefore.short;
     }
 
     function test_adjustMaker_AddMargin() public {
@@ -72,7 +74,7 @@ contract AdjustMakerTest is Base {
 
         Position memory maker1After = position(perp, maker1PosId);
         assertEq(maker1After.margin, maker1PosBefore.margin + uint128(marginDelta)); // no time passed, 0 funding & fees
-        (, uint128 totalMarginAfter) = perp.solvencyState();
+        uint128 totalMarginAfter = perp.solvencyState().totalMargin;
         assertEq(totalMarginAfter, totalMarginBefore + uint128(marginDelta));
 
         assertEq(USDC.balanceOf(MAKER_1_HOLDER), maker1HolderBalanceBefore - marginDelta.abs());
@@ -92,7 +94,7 @@ contract AdjustMakerTest is Base {
 
         Position memory maker1After = position(perp, maker1PosId);
         assertEq(maker1After.margin, maker1PosBefore.margin - marginDelta.abs()); // no time passed, 0 funding & fees
-        (, uint128 totalMarginAfter) = perp.solvencyState();
+        uint128 totalMarginAfter = perp.solvencyState().totalMargin;
         assertEq(totalMarginAfter, totalMarginBefore - marginDelta.abs());
 
         assertEq(USDC.balanceOf(MAKER_1_HOLDER), maker1HolderBalanceBefore + marginDelta.abs());
@@ -119,7 +121,9 @@ contract AdjustMakerTest is Base {
         Maker memory maker1DetailsAfter = makerDetails(perp, maker1PosId);
         assertEq(maker1DetailsAfter.liquidity, maker1DetailsBefore.liquidity + uint128(liquidityDelta));
 
-        (uint128 longCapAfter, uint128 shortCapAfter) = perp.capacity();
+        Capacity memory capAfter = perp.capacity();
+        uint128 longCapAfter = capAfter.long;
+        uint128 shortCapAfter = capAfter.short;
         assertGt(longCapAfter, longCapBefore);
         assertGt(shortCapAfter, shortCapBefore);
         assertGt(maker1DetailsAfter.capacity.long, maker1DetailsBefore.capacity.long);
@@ -147,7 +151,9 @@ contract AdjustMakerTest is Base {
         Maker memory maker1DetailsAfter = makerDetails(perp, maker1PosId);
         assertEq(maker1DetailsAfter.liquidity, maker1DetailsBefore.liquidity - liquidityDelta.abs());
 
-        (uint128 longCapAfter, uint128 shortCapAfter) = perp.capacity();
+        Capacity memory capAfter = perp.capacity();
+        uint128 longCapAfter = capAfter.long;
+        uint128 shortCapAfter = capAfter.short;
         assertLt(longCapAfter, longCapBefore);
         assertLt(shortCapAfter, shortCapBefore);
         assertLt(maker1DetailsAfter.capacity.long, maker1DetailsBefore.capacity.long);
@@ -194,7 +200,7 @@ contract AdjustMakerTest is Base {
         perp.openTaker(taker1Params);
         vm.stopPrank();
 
-        (uint128 longOiBefore, uint128 shortOiBefore) = perp.openInterest();
+        OpenInterest memory oiBefore = perp.openInterest();
         (, uint24 liqMrBefore, uint24 backstopMrBefore) = MARGIN_RATIOS.takerMarginRatios();
 
         skip(1 minutes); // ensure cumulatives are non-zero
@@ -216,17 +222,18 @@ contract AdjustMakerTest is Base {
 
         assertEq(convertedPosAfter.liqMarginRatio, liqMrBefore);
         assertEq(convertedPosAfter.backstopMarginRatio, backstopMrBefore);
+        assertEq(convertedPosAfter.delta.amount1(), 0);
         assertEq(convertedMakerDetailsAfter.liquidity, 0);
         assertNotEq(convertedTakerDetailsAfter.lastLongUtilPaymentsX96, 0);
         assertNotEq(convertedTakerDetailsAfter.lastShortUtilPaymentsX96, 0);
 
-        (uint128 longOiAfter, uint128 shortOiAfter) = perp.openInterest();
-        (uint128 longCapAfter, uint128 shortCapAfter) = perp.capacity();
+        OpenInterest memory oiAfter = perp.openInterest();
+        Capacity memory capAfter = perp.capacity();
 
-        assertEq(longOiAfter, longOiBefore);
-        assertGt(shortOiAfter, shortOiBefore);
-        assertLt(longCapAfter, longCapBefore);
-        assertLt(shortCapAfter, shortCapBefore);
+        assertEq(oiAfter.long, oiBefore.long);
+        assertGt(oiAfter.short, oiBefore.short);
+        assertLt(capAfter.long, longCapBefore);
+        assertLt(capAfter.short, shortCapBefore);
     }
 
     function test_adjustMaker_Reverts_CannotCreateBadDebt() public {
@@ -331,7 +338,7 @@ contract AdjustMakerTest is Base {
     }
 
     function test_adjustMaker_Reverts_LongUtilizationExceeded() public {
-        (uint128 longCap,) = perp.capacity();
+        uint128 longCap = perp.capacity().long;
         taker1Params.perpDelta = longCap.toInt256() * 3 / 5;
 
         deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
@@ -360,7 +367,7 @@ contract AdjustMakerTest is Base {
     }
 
     function test_adjustMaker_Reverts_ShortUtilizationExceeded() public {
-        (, uint128 shortCap) = perp.capacity();
+        uint128 shortCap = perp.capacity().short;
         taker2Params.perpDelta = -shortCap.toInt256() * 3 / 5;
 
         deal(USDC, TAKER_2_OPENER, TAKER_2_MARGIN);

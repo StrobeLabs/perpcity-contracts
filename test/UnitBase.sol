@@ -4,21 +4,22 @@ pragma solidity 0.8.30;
 import {Perp} from "../src/Perp.sol";
 import "../src/libraries/Constants.sol";
 import {Test} from "forge-std/Test.sol";
-import "../src/libraries/SharedStructs.sol";
-import {Fees} from "../src/modules/Fees.sol";
-import {Funding} from "../src/modules/Funding.sol";
+import "../src/libraries/Structs.sol";
+import {Fees} from "./mocks/Fees.sol";
+import {Funding} from "./mocks/Funding.sol";
 import {PerpFactory} from "../src/PerpFactory.sol";
-import {Pricing} from "../src/modules/Pricing.sol";
+import {Pricing} from "./mocks/Pricing.sol";
 import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
 import {ModuleRegistry} from "../src/ModuleRegistry.sol";
 import {AccountingToken} from "../src/AccountingToken.sol";
-import {Modules} from "../src/libraries/SharedStructs.sol";
-import {PriceImpact} from "../src/modules/PriceImpact.sol";
-import {MarginRatios} from "../src/modules/MarginRatios.sol";
+import {Modules} from "../src/libraries/Structs.sol";
+import {PriceImpact} from "./mocks/PriceImpact.sol";
+import {MarginRatios} from "./mocks/MarginRatios.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {ProtocolFeeManager} from "../src/ProtocolFeeManager.sol";
 import {BeaconRegistry} from "@strobe/beacons/src/BeaconRegistry.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
@@ -41,6 +42,7 @@ abstract contract Base is Test {
 
     // starting protocol fee (0.01%)
     uint24 public constant PROTOCOL_FEE = 0.0001e6;
+    address public constant TEST_PERP_GUARD_HOOK = address(0x0000000000000000000000000000000000000aa0);
 
     // initial index parameter for an identity beacon implementation (50 scaled by 2^96)
     uint256 public constant INITIAL_INDEX = 50 * Q96;
@@ -106,7 +108,7 @@ abstract contract Base is Test {
     ModuleRegistry public immutable MODULE_REGISTRY = new ModuleRegistry(CORE_OWNER);
     AccountingToken public immutable ACCOUNTING_TOKEN_IMPL = new AccountingToken();
     ProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER = new ProtocolFeeManager(CORE_OWNER, MAX_PROTOCOL_FEE);
-    PerpFactory public immutable PERP_FACTORY = new PerpFactory(address(ACCOUNTING_TOKEN_IMPL), PROTOCOL_FEE_MANAGER);
+    PerpFactory public PERP_FACTORY;
 
     // module contract implementations
     Pricing public immutable PRICING = new Pricing();
@@ -171,6 +173,9 @@ abstract contract Base is Test {
         // deploy testnet usdc to USDC
         deployCodeTo("TestnetUSDC.sol", abi.encode(CORE_OWNER), USDC);
 
+        PERP_FACTORY = new PerpFactory(address(ACCOUNTING_TOKEN_IMPL), PROTOCOL_FEE_MANAGER, TEST_PERP_GUARD_HOOK);
+        deployCodeTo("PerpGuardHook.sol", abi.encode(address(PERP_FACTORY)), TEST_PERP_GUARD_HOOK);
+
         // set protocol fee
         vm.prank(CORE_OWNER);
         PROTOCOL_FEE_MANAGER.setProtocolFee(PROTOCOL_FEE);
@@ -197,59 +202,19 @@ abstract contract Base is Test {
     }
 
     function position(Perp perp, uint256 posId) public view returns (Position memory) {
-        (
-            BalanceDelta delta,
-            uint128 margin,
-            uint24 liqMarginRatio,
-            uint24 backstopMarginRatio,
-            int256 lastCumlFundingX96
-        ) = perp.positions(posId);
-        return Position(delta, margin, liqMarginRatio, backstopMarginRatio, lastCumlFundingX96);
+        return perp.positions(posId);
     }
 
     function makerDetails(Perp perp, uint256 posId) public view returns (Maker memory) {
-        (
-            int24 tickLower,
-            int24 tickUpper,
-            uint128 liquidity,
-            uint256 lastLongUtilEarningsX96,
-            uint256 lastShortUtilEarningsX96,
-            Capacity memory capacity,
-            MakerFunding memory lastCumlFunding
-        ) = perp.makerDetails(posId);
-        return Maker(
-            tickLower,
-            tickUpper,
-            liquidity,
-            lastLongUtilEarningsX96,
-            lastShortUtilEarningsX96,
-            capacity,
-            lastCumlFunding
-        );
+        return perp.makerDetails(posId);
     }
 
     function takerDetails(Perp perp, uint256 posId) public view returns (Taker memory) {
-        (uint256 lastLongUtilPaymentsX96, uint256 lastShortUtilPaymentsX96) = perp.takerDetails(posId);
-        return Taker(lastLongUtilPaymentsX96, lastShortUtilPaymentsX96);
+        return perp.takerDetails(posId);
     }
 
     function cumulatives(Perp perp) public view returns (Cumulatives memory) {
-        (
-            int256 fundingX96,
-            int256 fundingDivSqrtPX96,
-            uint256 longUtilPaymentsX96,
-            uint256 shortUtilPaymentsX96,
-            uint256 longUtilEarningsX96,
-            uint256 shortUtilEarningsX96
-        ) = perp.cumulatives();
-        return Cumulatives({
-            fundingX96: fundingX96,
-            fundingDivSqrtPX96: fundingDivSqrtPX96,
-            longUtilPaymentsX96: longUtilPaymentsX96,
-            shortUtilPaymentsX96: shortUtilPaymentsX96,
-            longUtilEarningsX96: longUtilEarningsX96,
-            shortUtilEarningsX96: shortUtilEarningsX96
-        });
+        return perp.cumulatives();
     }
 
     function feeAmts(Position memory pos, uint24 creatorFee, uint24 insuranceFee, uint24 lpFee)

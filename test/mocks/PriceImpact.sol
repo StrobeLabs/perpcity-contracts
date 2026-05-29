@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IPriceImpact} from "../interfaces/modules/IPriceImpact.sol";
+import {IPriceImpact} from "../../src/interfaces/modules/IPriceImpact.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
-import {Q96} from "../libraries/Constants.sol";
+import {Q96} from "../../src/libraries/Constants.sol";
 
 /// @title PriceImpact
 /// @notice A basic implementation of a price impact module.

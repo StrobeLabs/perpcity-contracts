@@ -6,7 +6,7 @@ import {Perp} from "../../../src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "../../../src/libraries/Constants.sol";
 import "../../../src/libraries/Errors.sol";
-import "../../../src/libraries/SharedStructs.sol";
+import "../../../src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
@@ -14,6 +14,7 @@ import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 contract LiquidateMakerTest is Base {
     using SafeTransferLib for address;
     using SafeCastLib for *;
+    using FixedPointMathLib for *;
 
     Perp public perp;
     uint256 public makerPos1Id;
@@ -57,16 +58,16 @@ contract LiquidateMakerTest is Base {
         perp.touch();
 
         vm.prank(LIQUIDATOR);
-        perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT);
+        perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, fullMakerLiquidity(makerPos1Id));
 
         Maker memory maker1After = makerDetails(perp, makerPos1Id);
         assertEq(maker1After.liquidity, 0);
         assertGt(USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT), liquidationFeeRecipientBalanceBefore);
-        (uint128 badDebtAfter,) = perp.solvencyState();
+        uint128 badDebtAfter = perp.solvencyState().badDebt;
         assertEq(badDebtAfter, 0);
     }
 
-    function test_liquidateMaker_CreatesBadDebt() public {
+    function test_liquidateMaker_NetsResidualUsdBeforeBadDebt() public {
         deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
         vm.startPrank(TAKER_1_OPENER);
         USDC.safeApprove(address(perp), TAKER_1_MARGIN);
@@ -83,16 +84,88 @@ contract LiquidateMakerTest is Base {
         perp.touch();
 
         vm.prank(LIQUIDATOR);
-        perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT);
+        perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, fullMakerLiquidity(makerPos1Id));
 
-        (uint128 badDebtAfter,) = perp.solvencyState();
-        assertGt(badDebtAfter, 0);
+        Position memory maker1PosAfter = position(perp, makerPos1Id);
+        uint128 badDebtAfter = perp.solvencyState().badDebt;
+        assertEq(badDebtAfter, 0);
+        assertGt(maker1PosAfter.margin, 0);
+        assertTrue(maker1PosAfter.delta.amount0() != 0);
+        assertEq(maker1PosAfter.delta.amount1(), 0);
+    }
+
+    function test_liquidateMaker_Partial() public {
+        uint256 liquidationFeeRecipientBalanceBefore = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT);
+
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        perp.openTaker(taker1Params);
+        vm.stopPrank();
+
+        updateBeacon(INITIAL_INDEX * 3 / 2);
+        perp.touch();
+
+        skip(1 hours);
+        perp.touch();
+
+        skip(1 weeks);
+        perp.touch();
+
+        Position memory maker1PosBefore = position(perp, makerPos1Id);
+        Maker memory maker1Before = makerDetails(perp, makerPos1Id);
+        Capacity memory capBefore = perp.capacity();
+        uint128 liquidityAmount = maker1Before.liquidity / 10;
+
+        vm.prank(LIQUIDATOR);
+        perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, liquidityAmount);
+
+        Position memory maker1PosAfter = position(perp, makerPos1Id);
+        Maker memory maker1After = makerDetails(perp, makerPos1Id);
+        Capacity memory capAfter = perp.capacity();
+        assertEq(maker1After.liquidity, maker1Before.liquidity - liquidityAmount);
+        assertLt(maker1PosAfter.margin, maker1PosBefore.margin);
+        assertLt(capAfter.long, capBefore.long);
+        assertLt(capAfter.short, capBefore.short);
+        assertGt(USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT), liquidationFeeRecipientBalanceBefore);
+    }
+
+    function test_liquidateMaker_PartialSucceedsWhenFullCloseExceedsCapacity() public {
+        uint128 longCap = perp.capacity().long;
+        taker1Params.perpDelta = longCap.toInt256() * 3 / 5;
+
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        perp.openTaker(taker1Params);
+        vm.stopPrank();
+
+        updateBeacon(INITIAL_INDEX * 5 / 4);
+        perp.touch();
+
+        skip(1 hours);
+        perp.touch();
+
+        skip(1 weeks);
+        perp.touch();
+
+        uint128 fullAmount = fullMakerLiquidity(makerPos1Id);
+        vm.expectRevert(LongUtilizationExceeded.selector);
+        vm.prank(LIQUIDATOR);
+        perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, fullAmount);
+
+        uint128 partialAmount = fullAmount / 100;
+        vm.prank(LIQUIDATOR);
+        perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, partialAmount);
+
+        Maker memory maker1After = makerDetails(perp, makerPos1Id);
+        assertEq(maker1After.liquidity, fullAmount - partialAmount);
     }
 
     function test_liquidateMaker_Reverts_PositionDoesNotExist() public {
         vm.expectRevert(PositionDoesNotExist.selector);
         vm.prank(LIQUIDATOR);
-        perp.liquidateMaker(makerPos2Id + 1, LIQUIDATION_FEE_RECIPIENT);
+        perp.liquidateMaker(makerPos2Id + 1, LIQUIDATION_FEE_RECIPIENT, 1);
     }
 
     function test_liquidateMaker_Reverts_NonMakerPosition() public {
@@ -104,17 +177,31 @@ contract LiquidateMakerTest is Base {
 
         vm.expectRevert(NonMakerPosition.selector);
         vm.prank(LIQUIDATOR);
-        perp.liquidateMaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT);
+        perp.liquidateMaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, 1);
     }
 
     function test_liquidateMaker_Reverts_NotLiquidatable() public {
+        uint128 liquidityAmount = fullMakerLiquidity(makerPos1Id);
         vm.expectRevert(NotLiquidatable.selector);
         vm.prank(LIQUIDATOR);
-        perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT);
+        perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, liquidityAmount);
     }
 
-    function test_liquidateMaker_Reverts_LongUtilizationExceeded() public {
-        (, uint128 longCap) = perp.capacity();
+    function test_liquidateMaker_Reverts_ZeroLiquidityAmount() public {
+        vm.expectRevert(ZeroLiquidity.selector);
+        vm.prank(LIQUIDATOR);
+        perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, 0);
+    }
+
+    function test_liquidateMaker_Reverts_AmountTooLarge() public {
+        uint128 liquidityAmount = fullMakerLiquidity(makerPos1Id) + 1;
+        vm.expectRevert(MaxAmtExceeded.selector);
+        vm.prank(LIQUIDATOR);
+        perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, liquidityAmount);
+    }
+
+    function test_liquidateMaker_Reverts_NegativeResidualMargin() public {
+        uint128 longCap = perp.capacity().long;
         taker1Params.perpDelta = longCap.toInt256() * 3 / 5;
 
         deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
@@ -132,13 +219,40 @@ contract LiquidateMakerTest is Base {
         skip(2 weeks);
         perp.touch();
 
+        uint128 liquidityAmount = fullMakerLiquidity(makerPos1Id) / 100;
+        vm.expectRevert(NegativeMargin.selector);
+        vm.prank(LIQUIDATOR);
+        perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, liquidityAmount);
+    }
+
+    function test_liquidateMaker_Reverts_LongUtilizationExceeded() public {
+        uint128 longCap = perp.capacity().long;
+        taker1Params.perpDelta = longCap.toInt256() * 3 / 5;
+
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        perp.openTaker(taker1Params);
+        vm.stopPrank();
+
+        updateBeacon(INITIAL_INDEX * 3 / 2);
+        perp.touch();
+
+        skip(1 hours);
+        perp.touch();
+
+        skip(2 weeks);
+        perp.touch();
+
+        uint128 liquidityAmount = fullMakerLiquidity(makerPos1Id);
+
         vm.expectRevert(LongUtilizationExceeded.selector);
         vm.prank(LIQUIDATOR);
-        perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT);
+        perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, liquidityAmount);
     }
 
     function test_liquidateMaker_Reverts_ShortUtilizationExceeded() public {
-        (, uint128 shortCap) = perp.capacity();
+        uint128 shortCap = perp.capacity().short;
         taker2Params.perpDelta = -shortCap.toInt256() * 3 / 5;
 
         deal(USDC, TAKER_2_OPENER, TAKER_2_MARGIN);
@@ -156,8 +270,14 @@ contract LiquidateMakerTest is Base {
         skip(2 weeks);
         perp.touch();
 
+        uint128 liquidityAmount = fullMakerLiquidity(makerPos1Id);
+
         vm.expectRevert(ShortUtilizationExceeded.selector);
         vm.prank(LIQUIDATOR);
-        perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT);
+        perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, liquidityAmount);
+    }
+
+    function fullMakerLiquidity(uint256 posId) internal view returns (uint128) {
+        return makerDetails(perp, posId).liquidity;
     }
 }
