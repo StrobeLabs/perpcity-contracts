@@ -129,7 +129,7 @@ library PerpLogic {
         (uint256 val, int256 pnl) = valPnl(delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity, snap.markPrice);
         if (!isHealthy(p.margin.toInt256() + pnl, val, initMr)) revert MarginRatioTooLow();
 
-        refreshRatesAndEmas(s, env, snap.spots);
+        refreshRatesAndEmas(s, env, snap.spots, snap.emas);
         transferMargin(s, p.margin.toInt128(), address(this));
         emit MakerOpened(posId);
     }
@@ -233,7 +233,7 @@ library PerpLogic {
             delete s.makers[p.posId];
         }
 
-        refreshRatesAndEmas(s, env, snap.spots);
+        refreshRatesAndEmas(s, env, snap.spots, snap.emas);
     }
 
     function liquidateMaker(
@@ -329,7 +329,7 @@ library PerpLogic {
             delete s.makers[posId];
         }
 
-        refreshRatesAndEmas(s, env, snap.spots);
+        refreshRatesAndEmas(s, env, snap.spots, snap.emas);
         transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
     }
 
@@ -368,7 +368,7 @@ library PerpLogic {
         s.positions[posId] = pos;
         s.makers[posId] = maker;
 
-        refreshRatesAndEmas(s, env, snap.spots);
+        refreshRatesAndEmas(s, env, snap.spots, snap.emas);
         transferMargin(s, marginIn.toInt128(), address(this));
         emit MakerBackstopped(
             posId, marginIn, posRecipient, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees
@@ -548,14 +548,14 @@ library PerpLogic {
         s.positions[posId] = pos;
         s.takers[posId] = taker;
 
-        refreshRatesAndEmas(s, env, snap.spots);
+        refreshRatesAndEmas(s, env, snap.spots, snap.emas);
         transferMargin(s, marginIn.toInt128(), address(this));
         emit TakerBackstopped(posId, marginIn, posRecipient, funding, util);
     }
 
     function touch(PerpStorage storage s, Env memory env) external {
         Snapshot memory snap = accrue(s, env);
-        refreshRatesAndEmas(s, env, snap.spots);
+        refreshRatesAndEmas(s, env, snap.spots, snap.emas);
     }
 
     function donate(PerpStorage storage s, uint128 amount) external {
@@ -605,15 +605,16 @@ library PerpLogic {
         emit CumulativesAccrued(s.cumls);
     }
 
-    function refreshRatesAndEmas(PerpStorage storage s, Env memory env, PricePair memory newSpots) internal {
+    function refreshRatesAndEmas(
+        PerpStorage storage s,
+        Env memory env,
+        PricePair memory newSpots,
+        PricePair memory newEmas
+    ) internal {
         Rates memory newRates;
 
-        uint256 dt;
-        unchecked {
-            dt = block.timestamp - s.rates.lastTouch;
-        }
         newRates.lastTouch = uint40(block.timestamp);
-        s.emas = calcEmas(s.emas, newSpots, env.emaWindow, dt);
+        s.emas = newEmas;
 
         uint256 longUtil = s.cap.long == 0 ? type(uint24).max : s.oi.long.fullMulDiv(E6, s.cap.long);
         uint256 shortUtil = s.cap.short == 0 ? type(uint24).max : s.oi.short.fullMulDiv(E6, s.cap.short);
@@ -759,7 +760,7 @@ library PerpLogic {
     ) internal returns (PricePair memory newSpots) {
         updateOpenInterest(s, oldPerpDelta, newPerpDelta);
         newSpots = PricePair(uint128(sr.ammPrice), snap.spots.index);
-        refreshRatesAndEmas(s, env, newSpots);
+        refreshRatesAndEmas(s, env, newSpots, snap.emas);
     }
 
     function removeSwapFeesFromMargin(PerpStorage storage s, SwapResult memory sr) internal {
