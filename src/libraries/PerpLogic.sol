@@ -300,17 +300,11 @@ library PerpLogic {
             emit MakerAdjusted(posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
             emitMakerLiquidated(posId, liquidityAmount, liqFeeAmt);
         } else {
-            int256 equity;
-            unchecked {
-                equity = netMargin + pos.delta.amount1();
-            }
-            uint256 remainingEquity = accountBadDebt(s, equity);
-            pos.margin = remainingEquity.toUint128();
-            pos.delta = toBalanceDelta(pos.delta.amount0(), 0);
-
             deleteTicks(s, env.poolId, maker.tickLower, maker.tickUpper);
 
             if (pos.delta.amount0() != 0) {
+                if (netMargin < 0) revert NegativeMargin();
+                pos.margin = netMargin.toUint256().toUint128();
                 (, pos.liqMarginRatio, pos.backstopMarginRatio) = env.modules.marginRatios.takerMarginRatios();
                 s.positions[posId] = pos;
                 Taker memory taker = currentTaker(s);
@@ -319,7 +313,13 @@ library PerpLogic {
                 emit MakerConverted(posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
                 emitMakerLiquidated(posId, liquidityAmount, liqFeeAmt);
             } else {
-                transferMargin(s, -(pos.margin.toInt128() + pos.delta.amount1()), owner);
+                int256 equity;
+                unchecked {
+                    equity = netMargin + pos.delta.amount1();
+                }
+                uint256 remainingEquity = accountBadDebt(s, equity);
+                pos.margin = remainingEquity.toUint128();
+                transferMargin(s, -pos.margin.toInt128(), owner);
                 burn = true;
                 emit MakerClosed(posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
                 emitMakerLiquidated(posId, liquidityAmount, liqFeeAmt);
