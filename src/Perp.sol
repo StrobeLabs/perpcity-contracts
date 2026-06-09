@@ -229,37 +229,49 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
 
     function setBeacon(IBeacon newBeacon) external {
         _consumeTimelock();
+        Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.beacon = newBeacon;
+        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots);
         emit SetBeacon(address(newBeacon));
     }
 
     function setPricingModule(IPricing newPricing) external {
         _consumeTimelock();
+        Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.pricing = newPricing;
+        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots);
         emit SetPricingModule(address(newPricing));
     }
 
     function setFundingModule(IFunding newFunding) external {
         _consumeTimelock();
+        Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.funding = newFunding;
+        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots);
         emit SetFundingModule(address(newFunding));
     }
 
     function setFeesModule(IFees newFees) external {
         _consumeTimelock();
+        Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.fees = newFees;
+        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots);
         emit SetFeesModule(address(newFees));
     }
 
     function setMarginRatiosModule(IMarginRatios newMarginRatios) external {
         _consumeTimelock();
+        Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.marginRatios = newMarginRatios;
+        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots);
         emit SetMarginRatiosModule(address(newMarginRatios));
     }
 
     function setPriceImpactModule(IPriceImpact newPriceImpact) external {
         _consumeTimelock();
+        Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.priceImpact = newPriceImpact;
+        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots);
         emit SetPriceImpactModule(address(newPriceImpact));
     }
 

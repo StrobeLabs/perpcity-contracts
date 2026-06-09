@@ -12,6 +12,40 @@ import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 
+contract FixedFunding is IFunding {
+    int88 public immutable fundingRate;
+
+    constructor(int88 _fundingRate) {
+        fundingRate = _fundingRate;
+    }
+
+    function funding(PricePair memory, PricePair memory) external view returns (int88) {
+        return fundingRate;
+    }
+}
+
+contract FixedFees is IFees {
+    uint64 public immutable longFee;
+    uint64 public immutable shortFee;
+
+    constructor(uint64 _longFee, uint64 _shortFee) {
+        longFee = _longFee;
+        shortFee = _shortFee;
+    }
+
+    function fees() external pure returns (uint24, uint24, uint24) {
+        return (0, 0, 0);
+    }
+
+    function utilFees(uint256, uint256) external view returns (uint64, uint64) {
+        return (longFee, shortFee);
+    }
+
+    function liqFee() external pure returns (uint24) {
+        return 0;
+    }
+}
+
 contract AdminTest is Base {
     Perp public perp;
 
@@ -142,23 +176,33 @@ contract AdminTest is Base {
     }
 
     function test_setFundingModule() public {
-        IFunding newFunding = IFunding(makeAddr("newFunding"));
+        int88 newFundingRate = 0.02e18;
+        IFunding newFunding = new FixedFunding(newFundingRate);
         vm.prank(PERP_OWNER);
         perp.submit(abi.encodeCall(Perp.setFundingModule, newFunding));
         skip(timelock);
         perp.setFundingModule(newFunding);
         (,, IFunding funding,,,) = perp.modules();
+        Rates memory rates = perp.rates();
         assertEq(address(funding), address(newFunding));
+        assertEq(rates.fundingPerDay, newFundingRate);
+        assertEq(rates.lastTouch, block.timestamp);
     }
 
     function test_setFeesModule() public {
-        IFees newFees = IFees(makeAddr("newFees"));
+        uint64 newLongFee = 0.03e18;
+        uint64 newShortFee = 0.04e18;
+        IFees newFees = new FixedFees(newLongFee, newShortFee);
         vm.prank(PERP_OWNER);
         perp.submit(abi.encodeCall(Perp.setFeesModule, newFees));
         skip(timelock);
         perp.setFeesModule(newFees);
         (, IFees fees,,,,) = perp.modules();
+        Rates memory rates = perp.rates();
         assertEq(address(fees), address(newFees));
+        assertEq(rates.longUtilFeePerDay, newLongFee);
+        assertEq(rates.shortUtilFeePerDay, newShortFee);
+        assertEq(rates.lastTouch, block.timestamp);
     }
 
     function test_setMarginRatiosModule() public {

@@ -566,7 +566,7 @@ library PerpLogic {
         emit Donated(msg.sender, amount, s.solvencyState.badDebt, s.feeFund.insurance);
     }
 
-    function accrue(PerpStorage storage s, Env memory env) internal returns (Snapshot memory snap) {
+    function accrue(PerpStorage storage s, Env memory env) public returns (Snapshot memory snap) {
         (snap.tick, snap.sqrtAmmPrice, snap.spots.ammPrice) = poolState(env.poolId);
         snap.spots.index = uint128(env.modules.beacon.index());
 
@@ -605,7 +605,7 @@ library PerpLogic {
         emit CumulativesAccrued(s.cumls);
     }
 
-    function refreshRatesAndEmas(PerpStorage storage s, Env memory env, PricePair memory newSpots) internal {
+    function refreshRatesAndEmas(PerpStorage storage s, Env memory env, PricePair memory newSpots) public {
         Rates memory newRates;
 
         uint256 dt;
