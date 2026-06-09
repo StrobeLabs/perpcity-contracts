@@ -113,6 +113,29 @@ contract AdjustTakerTest is Base {
         assertEq(USDC.balanceOf(TAKER_2_HOLDER), taker2HolderBalanceBefore + uint128(marginDelta.abs()));
     }
 
+    function test_adjustTaker_Reverts_MarginRatioTooLow_WhenRemovingMarginBelowInitial() public {
+        deal(USDC, MAKER_2_OPENER, MAKER_2_MARGIN);
+        vm.startPrank(MAKER_2_OPENER);
+        USDC.safeApprove(address(perp), MAKER_2_MARGIN);
+        perp.openMaker(maker2Params);
+        vm.stopPrank();
+
+        taker1Params.margin = 15e6;
+        taker1Params.perpDelta = 1.2e6;
+        deal(USDC, TAKER_1_OPENER, taker1Params.margin);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), taker1Params.margin);
+        uint256 posId = perp.openTaker(taker1Params);
+        vm.stopPrank();
+
+        AdjustTakerParams memory adjustTakerParams =
+            AdjustTakerParams({posId: posId, marginDelta: -9e6, perpDelta: 0, amt1Limit: 0});
+
+        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(adjustTakerParams);
+    }
+
     function test_adjustTaker_BuyPerps() public {
         (,, uint256 ammPriceBefore,) = perp.poolState();
 
