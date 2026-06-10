@@ -12,7 +12,8 @@ remappings = [
   "@forge-std/=lib/forge-std/",
   "@solady/=lib/solady/",
   "@uniswap/v4-core/=lib/v4-core/",
-  "@strobe/beacons/=lib/beacons/"
+  "@strobe/beacons/=lib/beacons/",
+  "deploy-config/=src/config/"
 ]
 
 [fmt]
@@ -54,13 +55,9 @@ remappings = [
   shrink_run_limit = 5000
 
 [rpc_endpoints]
-base = "${BASE_RPC_URL}"
-base-sepolia = "${BASE_SEPOLIA_RPC_URL}"
 arbitrum = "${ARBITRUM_RPC_URL}"
 arbitrum-sepolia = "${ARBITRUM_SEPOLIA_RPC_URL}"
 
 [etherscan]
-base = { key = "${ETHERSCAN_API_KEY}", url = "https://api.basescan.org/api" }
-base-sepolia = { key = "${ETHERSCAN_API_KEY}", url = "https://api-sepolia.basescan.org/api" }
 arbitrum = { key = "${ETHERSCAN_API_KEY}", url = "https://api.arbiscan.io/api" }
 arbitrum-sepolia = { key = "${ETHERSCAN_API_KEY}", url = "https://api-sepolia.arbiscan.io/api" }
