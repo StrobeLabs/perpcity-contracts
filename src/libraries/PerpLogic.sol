@@ -272,10 +272,11 @@ library PerpLogic {
         Capacity memory cap = proratedCapacity(maker.capacity, liquidityAmount, oldLiquidity);
         updateCapacity(s, cap, false);
 
-        if (isHealthy(marginBeforeLiqFee + pnl, val, pos.liqMarginRatio)) revert NotLiquidatable();
-
         int256 liqFeeAmt =
             val.fullMulDiv(liquidityAmount, oldLiquidity).fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
+
+        if (isHealthy(marginBeforeLiqFee + pnl - liqFeeAmt, val, pos.liqMarginRatio)) revert NotLiquidatable();
+
         int256 netMargin;
         unchecked {
             netMargin = marginBeforeLiqFee - liqFeeAmt;
@@ -479,7 +480,11 @@ library PerpLogic {
         unchecked {
             settledMargin = pos.margin.toInt256() - accruedFees;
         }
-        if (isHealthy(settledMargin + pnl, val, pos.liqMarginRatio)) revert NotLiquidatable();
+        int256 liqFeeForEligibility =
+            uint256(perpAmount).fullMulDiv(snap.markPrice, Q96).fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
+        if (isHealthy(settledMargin + pnl - liqFeeForEligibility, val, pos.liqMarginRatio)) {
+            revert NotLiquidatable();
+        }
 
         int256 perpDelta = oldPerpDelta > 0 ? -perpAmount.toInt256() : perpAmount.toInt256();
         SwapResult memory sr = swap(s, env, perpDelta, snap);

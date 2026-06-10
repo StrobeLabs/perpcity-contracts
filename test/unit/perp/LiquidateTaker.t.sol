@@ -11,6 +11,7 @@ import "../../../src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {FlatFees} from "../../utils/PerpTestModules.sol";
 
 contract NarrowPriceImpact is IPriceImpact {
     using FixedPointMathLib for *;
@@ -196,6 +197,33 @@ contract LiquidateTakerTest is Base {
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
     }
 
+    function test_liquidateTaker_IncludesLiquidationFeeInEligibility() public {
+        Perp highLiqFeePerp = deployPerpWithLiqFee(1e6, "taker-high-liq-fee");
+
+        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.startPrank(MAKER_1_OPENER);
+        USDC.safeApprove(address(highLiqFeePerp), MAKER_1_MARGIN);
+        highLiqFeePerp.openMaker(maker1Params);
+        vm.stopPrank();
+
+        deal(USDC, MAKER_2_OPENER, MAKER_2_MARGIN);
+        vm.startPrank(MAKER_2_OPENER);
+        USDC.safeApprove(address(highLiqFeePerp), MAKER_2_MARGIN);
+        highLiqFeePerp.openMaker(maker2Params);
+        vm.stopPrank();
+
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(highLiqFeePerp), TAKER_1_MARGIN);
+        uint256 highLiqFeeTakerPosId = highLiqFeePerp.openTaker(taker1Params);
+        vm.stopPrank();
+
+        vm.prank(LIQUIDATOR);
+        highLiqFeePerp.liquidateTaker(
+            highLiqFeeTakerPosId, LIQUIDATION_FEE_RECIPIENT, fullTakerAmount(highLiqFeePerp, highLiqFeeTakerPosId)
+        );
+    }
+
     function test_liquidateTaker_Reverts_ZeroAmount() public {
         vm.expectRevert(ZeroDelta.selector);
         vm.prank(LIQUIDATOR);
@@ -228,5 +256,19 @@ contract LiquidateTakerTest is Base {
 
     function fullTakerAmount(uint256 posId) internal view returns (uint128) {
         return int256(position(perp, posId).delta.amount0()).abs().toUint128();
+    }
+
+    function fullTakerAmount(Perp targetPerp, uint256 posId) internal view returns (uint128) {
+        return int256(position(targetPerp, posId).delta.amount0()).abs().toUint128();
+    }
+
+    function deployPerpWithLiqFee(uint24 liqFee, string memory salt) internal returns (Perp targetPerp) {
+        Modules memory targetModules = modules;
+        targetModules.fees = new FlatFees(0.0001e6, 0.001e6, 0.01e6, 0.01e18, 0.01e18, liqFee);
+        targetPerp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, targetModules, EMA_WINDOW, keccak256(bytes(salt))
+            )
+        );
     }
 }

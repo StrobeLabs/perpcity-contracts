@@ -10,6 +10,7 @@ import "../../../src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {FlatFees} from "../../utils/PerpTestModules.sol";
 
 contract LiquidateMakerTest is Base {
     using SafeTransferLib for address;
@@ -187,6 +188,23 @@ contract LiquidateMakerTest is Base {
         perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, liquidityAmount);
     }
 
+    function test_liquidateMaker_IncludesLiquidationFeeInEligibility() public {
+        Perp highLiqFeePerp = deployPerpWithLiqFee(1e6, "maker-high-liq-fee");
+
+        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.startPrank(MAKER_1_OPENER);
+        USDC.safeApprove(address(highLiqFeePerp), MAKER_1_MARGIN);
+        uint256 highLiqFeeMakerPosId = highLiqFeePerp.openMaker(maker1Params);
+        vm.stopPrank();
+
+        vm.prank(LIQUIDATOR);
+        highLiqFeePerp.liquidateMaker(
+            highLiqFeeMakerPosId,
+            LIQUIDATION_FEE_RECIPIENT,
+            fullMakerLiquidity(highLiqFeePerp, highLiqFeeMakerPosId) / 2
+        );
+    }
+
     function test_liquidateMaker_Reverts_ZeroLiquidityAmount() public {
         vm.expectRevert(ZeroLiquidity.selector);
         vm.prank(LIQUIDATOR);
@@ -279,5 +297,19 @@ contract LiquidateMakerTest is Base {
 
     function fullMakerLiquidity(uint256 posId) internal view returns (uint128) {
         return makerDetails(perp, posId).liquidity;
+    }
+
+    function fullMakerLiquidity(Perp targetPerp, uint256 posId) internal view returns (uint128) {
+        return makerDetails(targetPerp, posId).liquidity;
+    }
+
+    function deployPerpWithLiqFee(uint24 liqFee, string memory salt) internal returns (Perp targetPerp) {
+        Modules memory targetModules = modules;
+        targetModules.fees = new FlatFees(0.0001e6, 0.001e6, 0.01e6, 0.01e18, 0.01e18, liqFee);
+        targetPerp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, targetModules, EMA_WINDOW, keccak256(bytes(salt))
+            )
+        );
     }
 }
