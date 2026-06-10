@@ -42,7 +42,7 @@ abstract contract Base is Test {
 
     // starting protocol fee (0.01%)
     uint24 public constant PROTOCOL_FEE = 0.0001e6;
-    address public constant TEST_PERP_GUARD_HOOK = address(0x0000000000000000000000000000000000000aa0);
+    address public constant TEST_PERP_GUARD_HOOK = address(0x0000000000000000000000000000000000002AA0);
 
     // initial index parameter for an identity beacon implementation (50 scaled by 2^96)
     uint256 public constant INITIAL_INDEX = 50 * Q96;
