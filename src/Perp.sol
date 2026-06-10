@@ -44,6 +44,7 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// Module addresses, the timelock duration, and selector abdications are managed through a timelock. The owner submits
 /// the exact calldata with submit(), waits until executableAt[data], then calls the function. The owner may revoke a
 /// pending action before execution. A selector may also be abdicated, permanently disabling that timelocked function.
+/// Timelock delay intentionally starts at 0, so initial timelocked actions are executable immediately until updated.
 /// Submitted calldata is not validated until execution, so malformed calldata or calldata whose runtime conditions are
 /// no longer satisfied may still revert after the timelock has elapsed.
 ///
@@ -74,6 +75,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
 
     uint256 public nextPosId;
     uint256 public protocolFee;
+    /// @dev Intentionally starts at 0, so initial timelocked actions are executable immediately until updated.
     uint256 public timelock;
     mapping(bytes => uint256) public executableAt;
     mapping(bytes4 => bool) public abdicated;
