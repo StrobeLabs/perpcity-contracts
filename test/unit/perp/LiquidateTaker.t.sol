@@ -4,9 +4,11 @@ pragma solidity 0.8.30;
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "../../../src/Perp.sol";
 import {IPriceImpact} from "../../../src/interfaces/modules/IPriceImpact.sol";
+import {IPricing} from "../../../src/interfaces/modules/IPricing.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "../../../src/libraries/Constants.sol";
 import "../../../src/libraries/Errors.sol";
+import "../../../src/libraries/Events.sol";
 import "../../../src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -25,6 +27,12 @@ contract NarrowPriceImpact is IPriceImpact {
     {
         sqrtMin = ammPrice.mulWad(MIN_FACTOR).mulSqrt(Q96);
         sqrtMax = ammPrice.mulWad(MAX_FACTOR).mulSqrt(Q96);
+    }
+}
+
+contract SpotIndexPricing is IPricing {
+    function fairPrice(uint256 ammPrice, uint256 index, uint256, uint256) external pure returns (uint256) {
+        return FixedPointMathLib.avg(ammPrice, index);
     }
 }
 
@@ -146,6 +154,38 @@ contract LiquidateTakerTest is Base {
         assertGt(USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT), liquidationFeeRecipientBalanceBefore);
         assertGt(taker1After.lastLongUtilPaymentsX96, taker1Before.lastLongUtilPaymentsX96);
         assertGt(taker1After.lastShortUtilPaymentsX96, taker1Before.lastShortUtilPaymentsX96);
+    }
+
+    function test_liquidateTaker_LiquidationFeeUsesPreActionMarkPrice() public {
+        IPricing spotIndexPricing = new SpotIndexPricing();
+        vm.prank(PERP_OWNER);
+        perp.submit(abi.encodeCall(Perp.setPricingModule, spotIndexPricing));
+        skip(perp.timelock());
+        perp.setPricingModule(spotIndexPricing);
+
+        updateBeacon(INITIAL_INDEX * 14 / 25);
+        perp.touch();
+
+        skip(1 hours);
+        perp.touch();
+
+        skip(1 days);
+        perp.touch();
+
+        uint128 perpAmount = fullTakerAmount(taker1PosId) / 10;
+        (,, uint256 preAmmPrice,) = perp.poolState();
+        uint256 preActionMark = spotIndexPricing.fairPrice(preAmmPrice, modules.beacon.index(), 0, 0);
+        uint256 expectedLiqFee =
+            uint256(perpAmount).fullMulDiv(preActionMark, Q96).fullMulDiv(modules.fees.liqFee(), E6);
+
+        vm.expectEmit(true, false, false, true, address(perp));
+        emit TakerLiquidated(taker1PosId, perpAmount, expectedLiqFee);
+
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
+
+        (,, uint256 postAmmPrice,) = perp.poolState();
+        assertLt(postAmmPrice, preAmmPrice);
     }
 
     function test_liquidateTaker_PartialSucceedsWhenFullCloseExceedsPriceImpact() public {
