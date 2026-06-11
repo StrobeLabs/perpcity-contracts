@@ -261,7 +261,7 @@ library PerpLogic {
         uint160 sqrtPl = TickMath.getSqrtPriceAtTick(maker.tickLower);
         uint160 sqrtPu = TickMath.getSqrtPriceAtTick(maker.tickUpper);
 
-        (uint256 val, int256 pnl) =
+        (uint256 valBefore, int256 pnlBefore) =
             valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
         MakerFunding memory makerFunding = makerCumlFunding(s, maker.tickLower, maker.tickUpper, snap.tick);
         MakerTimeFees memory timeFees = makerFeesAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
@@ -278,10 +278,14 @@ library PerpLogic {
         Capacity memory cap = proratedCapacity(maker.capacity, liquidityAmount, oldLiquidity);
         updateCapacity(s, cap, false);
 
-        if (isHealthy(marginBeforeLiqFee + pnl, val, pos.liqMarginRatio)) revert NotLiquidatable();
+        int256 equityBefore;
+        unchecked {
+            equityBefore = marginBeforeLiqFee + pnlBefore;
+        }
+        if (isHealthy(equityBefore, valBefore, pos.liqMarginRatio)) revert NotLiquidatable();
 
         int256 liqFeeAmt =
-            val.fullMulDiv(liquidityAmount, oldLiquidity).fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
+            valBefore.fullMulDiv(liquidityAmount, oldLiquidity).fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
         int256 netMargin;
         unchecked {
             netMargin = marginBeforeLiqFee - liqFeeAmt;
@@ -297,6 +301,9 @@ library PerpLogic {
         if (maker.liquidity != 0) {
             if (netMargin < 0) revert NegativeMargin();
             pos.margin = netMargin.toUint256().toUint128();
+            (uint256 valAfter, int256 pnlAfter) =
+                valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
+            if (!healthImproved(equityBefore, valBefore, netMargin + pnlAfter, valAfter)) revert HealthNotImproved();
             unchecked {
                 maker.capacity.long -= cap.long;
                 maker.capacity.short -= cap.short;
@@ -483,20 +490,24 @@ library PerpLogic {
 
         Snapshot memory snap = accrue(s, env);
 
-        (uint256 val, int256 pnl) = valPnl(pos.delta, snap.markPrice);
+        (uint256 valBefore, int256 pnlBefore) = valPnl(pos.delta, snap.markPrice);
         (int256 accruedFees, int256 funding, uint256 util) = takerFeesAccrued(s, taker, pos);
         int256 settledMargin;
         unchecked {
             settledMargin = pos.margin.toInt256() - accruedFees;
         }
-        if (isHealthy(settledMargin + pnl, val, pos.liqMarginRatio)) revert NotLiquidatable();
+        int256 equityBefore;
+        unchecked {
+            equityBefore = settledMargin + pnlBefore;
+        }
+        if (isHealthy(equityBefore, valBefore, pos.liqMarginRatio)) revert NotLiquidatable();
 
         int256 perpDelta = oldPerpDelta > 0 ? -perpAmount.toInt256() : perpAmount.toInt256();
         SwapResult memory sr = swap(s, env, perpDelta, snap);
 
         Delta netDelta = pos.delta + sr.delta;
 
-        applyTakerSwapState(s, env, snap, oldPerpDelta, netDelta.amount0(), sr);
+        PricePair memory newSpots = applyTakerSwapState(s, env, snap, oldPerpDelta, netDelta.amount0(), sr);
 
         uint256 closedVal = uint256(perpAmount).fullMulDiv(snap.markPrice, Q96);
         int256 liqFeeAmt = closedVal.fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
@@ -511,6 +522,8 @@ library PerpLogic {
             pos.delta = netDelta;
             pos.margin = netMargin.toUint256().toUint128();
             pos.lastCumlFundingX96 = s.cumls.fundingX96;
+            (uint256 valAfter, int256 pnlAfter) = valPnl(netDelta, markPrice(env.modules.pricing, newSpots, s.emas));
+            if (!healthImproved(equityBefore, valBefore, netMargin + pnlAfter, valAfter)) revert HealthNotImproved();
             s.positions[posId] = pos;
             s.takers[posId] = currentTaker(s);
             emit TakerAdjusted(posId, sr, funding, util);
@@ -737,6 +750,20 @@ library PerpLogic {
     function isHealthy(int256 equity, uint256 posVal, uint24 refMr) internal pure returns (bool) {
         unchecked {
             return (equity <= 0 ? 0 : equity.toUint256().fullMulDiv(E6, posVal == 0 ? 1 : posVal)) >= refMr;
+        }
+    }
+
+    function healthImproved(int256 equityBefore, uint256 valBefore, int256 equityAfter, uint256 valAfter)
+        internal
+        pure
+        returns (bool)
+    {
+        unchecked {
+            uint256 healthBefore =
+                equityBefore <= 0 ? 0 : equityBefore.toUint256().fullMulDiv(E6, valBefore == 0 ? 1 : valBefore);
+            uint256 healthAfter =
+                equityAfter <= 0 ? 0 : equityAfter.toUint256().fullMulDiv(E6, valAfter == 0 ? 1 : valAfter);
+            return healthAfter > healthBefore;
         }
     }
 
