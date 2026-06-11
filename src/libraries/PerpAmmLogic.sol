@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import "./Errors.sol";
+import "./Events.sol";
+import "./Constants.sol";
+import "./Structs.sol";
+import {PerpTickLogic} from "./PerpTickLogic.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {SignedFixedPointMathLib} from "./SignedFixedPointMathLib.sol";
+import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+
+library PerpAmmLogic {
+    using FixedPointMathLib for *;
+    using SignedFixedPointMathLib for *;
+    using SafeCastLib for *;
+
+    function swap(PerpStorage storage s, Env memory env, int256 perpDelta, Snapshot memory snap)
+        external
+        returns (SwapResult memory sr)
+    {
+        if (perpDelta == 0) return SwapResult(Delta.wrap(0), snap.spots.ammPrice, 0, 0, 0, 0, 0);
+
+        bool zfo = perpDelta < 0;
+        uint128 startingLiquidity = StateLibrary.getLiquidity(POOL_MANAGER, env.poolId);
+        SwapParams memory params = SwapParams(zfo, perpDelta, zfo ? UNI_MIN_SQRT_PRICE : UNI_MAX_SQRT_PRICE);
+        bytes memory encodedDelta = POOL_MANAGER.unlock(abi.encode(SWAP, abi.encode(params)));
+        sr.delta = abi.decode(encodedDelta, (Delta));
+
+        if (sr.delta.amount0() != perpDelta) revert InsufficientLiquidityToFill();
+
+        int24 tick;
+        uint160 sqrtAmmPrice;
+        (tick, sqrtAmmPrice, sr.ammPrice) = poolStateInternal(env.poolId);
+
+        (uint256 sqrtMin, uint256 sqrtMax) = env.modules.priceImpact
+            .sqrtPriceBounds(snap.spots.ammPrice, snap.spots.index, snap.emas.ammPrice, snap.emas.index);
+        if (sqrtAmmPrice < sqrtMin || sqrtAmmPrice > sqrtMax) revert PriceImpactTooHigh();
+
+        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = env.modules.fees.fees();
+        sr.lpFeeAmt = PerpTickLogic.crossTicksAndAccrueLpFees(
+            s, env.poolId, snap, tick, sqrtAmmPrice, zfo, lpFee, startingLiquidity
+        );
+        (sr.protocolFeeAmt, sr.creatorFeeAmt, sr.insuranceFeeAmt) =
+            accrueSwapFees(s, sr.delta.amount1().abs(), env.protocolFee, creatorFee, insuranceFee);
+
+        unchecked {
+            sr.totalFeeAmt = (sr.lpFeeAmt + sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt).toInt256();
+        }
+    }
+
+    function accrueSwapFees(
+        PerpStorage storage s,
+        uint256 volume,
+        uint256 protocolFee,
+        uint24 creatorFee,
+        uint24 insuranceFee
+    ) internal returns (uint256 protocolFeeAmt, uint256 creatorFeeAmt, uint256 insuranceFeeAmt) {
+        protocolFeeAmt = volume.fullMulDivUp(protocolFee, E6);
+        creatorFeeAmt = volume.fullMulDivUp(creatorFee, E6);
+        insuranceFeeAmt = volume.fullMulDivUp(insuranceFee, E6);
+        FeeFund memory feeFund = s.feeFund;
+        uint256 nonInsuranceFeeAmt;
+        unchecked {
+            nonInsuranceFeeAmt = protocolFeeAmt + creatorFeeAmt;
+        }
+        uint256 remainingNonInsuranceFees = socializeLossInternal(s.solvencyState, nonInsuranceFeeAmt);
+        if (nonInsuranceFeeAmt != 0) {
+            uint256 protocolFees = remainingNonInsuranceFees.fullMulDiv(protocolFeeAmt, nonInsuranceFeeAmt);
+            unchecked {
+                feeFund.protocolFees += protocolFees.toUint80();
+                feeFund.creatorFees += (remainingNonInsuranceFees - protocolFees).toUint80();
+            }
+        }
+        unchecked {
+            feeFund.insurance += creditInsuranceInternal(s.solvencyState, insuranceFeeAmt).toUint80();
+        }
+        s.feeFund = feeFund;
+    }
+
+    function creditInsurance(SolvencyState storage solvency, uint256 originalAmt)
+        external
+        returns (uint256 remainingAmt)
+    {
+        return creditInsuranceInternal(solvency, originalAmt);
+    }
+
+    function socializeLoss(SolvencyState storage solvency, uint256 originalAmt)
+        external
+        returns (uint256 remainingAmt)
+    {
+        return socializeLossInternal(solvency, originalAmt);
+    }
+
+    function poolState(PoolId poolId) external view returns (int24 tick, uint160 sqrtAmmPriceX96, uint128 ammPriceX96) {
+        return poolStateInternal(poolId);
+    }
+
+    function poolStateInternal(PoolId poolId)
+        internal
+        view
+        returns (int24 tick, uint160 sqrtAmmPriceX96, uint128 ammPriceX96)
+    {
+        (sqrtAmmPriceX96, tick,,) = StateLibrary.getSlot0(POOL_MANAGER, poolId);
+        ammPriceX96 = uint128(sqrtAmmPriceX96.fullMulDivN(sqrtAmmPriceX96, Q96_RES));
+    }
+
+    function creditInsuranceInternal(SolvencyState storage solvency, uint256 originalAmt)
+        internal
+        returns (uint256 remainingAmt)
+    {
+        if (originalAmt == 0) return 0;
+
+        uint256 debt = solvency.badDebt;
+        if (debt == 0) return originalAmt;
+
+        uint256 debtPayment = originalAmt > debt ? debt : originalAmt;
+        unchecked {
+            solvency.badDebt = (debt - debtPayment).toUint128();
+
+            remainingAmt = originalAmt - debtPayment;
+        }
+    }
+
+    function socializeLossInternal(SolvencyState storage solvency, uint256 originalAmt)
+        internal
+        returns (uint256 remainingAmt)
+    {
+        if (originalAmt == 0) return 0;
+
+        uint256 debt = solvency.badDebt;
+        uint256 margin = solvency.totalMargin;
+
+        if (debt == 0) return originalAmt;
+        if (margin == 0) revert NoSystemFunds();
+
+        uint256 fee = debt >= margin ? originalAmt : originalAmt.fullMulDivUp(debt, margin);
+        if (fee > debt) fee = debt;
+
+        unchecked {
+            solvency.badDebt -= fee.toUint128();
+        }
+
+        emit LossSocialized(originalAmt, fee, solvency.badDebt);
+        unchecked {
+            return originalAmt - fee;
+        }
+    }
+}
