@@ -79,7 +79,9 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// backstop thresholds from the MarginRatios module. Liquidation is permissionless once a position falls below its
 /// liquidation threshold and pays the liquidator a fee from position margin. Backstopping is permissionless once a
 /// position falls below its backstop threshold; the backstopper adds margin, must restore the position above its
-/// liquidation threshold, and receives the NFT from Perp.
+/// liquidation threshold, and receives the NFT from Perp. A full liquidation that pays residual equity to a position
+/// owner may revert if that owner cannot receive USDC; such positions can still become eligible for backstopping once
+/// they fall below the backstop threshold.
 ///
 /// Risk checks also enforce utilization bounds and price-impact bounds. Trades or liquidity removals revert if they
 /// would leave taker open interest above available capacity. Swaps revert if the post-swap AMM price is outside the
