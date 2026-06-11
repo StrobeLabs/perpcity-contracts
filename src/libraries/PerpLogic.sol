@@ -480,22 +480,16 @@ library PerpLogic {
         unchecked {
             settledMargin = pos.margin.toInt256() - accruedFees;
         }
-        int256 liqFeeForEligibility =
+        int256 liqFeeAmt =
             uint256(perpAmount).fullMulDiv(snap.markPrice, Q96).fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
-        if (isHealthy(settledMargin + pnl - liqFeeForEligibility, val, pos.liqMarginRatio)) {
-            revert NotLiquidatable();
-        }
+        if (isHealthy(settledMargin + pnl - liqFeeAmt, val, pos.liqMarginRatio)) revert NotLiquidatable();
 
         int256 perpDelta = oldPerpDelta > 0 ? -perpAmount.toInt256() : perpAmount.toInt256();
         SwapResult memory sr = swap(s, env, perpDelta, snap);
 
         Delta netDelta = pos.delta + sr.delta;
 
-        PricePair memory newSpots = applyTakerSwapState(s, env, snap, oldPerpDelta, netDelta.amount0(), sr);
-
-        uint256 mark = markPrice(env.modules.pricing, newSpots, s.emas);
-        uint256 closedVal = uint256(perpAmount).fullMulDiv(mark, Q96);
-        int256 liqFeeAmt = closedVal.fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
+        applyTakerSwapState(s, env, snap, oldPerpDelta, netDelta.amount0(), sr);
         int256 netMargin;
         unchecked {
             netMargin = settledMargin - sr.totalFeeAmt - liqFeeAmt;
