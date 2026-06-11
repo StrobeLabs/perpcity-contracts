@@ -76,11 +76,12 @@ contract PerpInvariantTest is Base {
         assertLe(oi.short, cap.short, "short OI exceeds capacity");
     }
 
-    /// @dev Margin ratio ordering: liqMr >= backstopMr for every active position.
+    /// @dev Margin ratio ordering: initMr >= liqMr >= backstopMr for every active position.
     function invariant_marginRatio_ordering() public view {
         uint256[] memory active = ghosts.activePositions();
         for (uint256 i = 0; i < active.length; i++) {
             Position memory pos = perp.positions(active[i]);
+            assertGe(pos.initMarginRatio, pos.liqMarginRatio, "init margin ratio below liq ratio");
             assertGe(pos.liqMarginRatio, pos.backstopMarginRatio, "liq margin ratio below backstop ratio");
         }
     }

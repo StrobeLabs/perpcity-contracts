@@ -16,6 +16,7 @@ error NonMakerPosition();
 error NonTakerPosition();
 error TicksOutOfBounds();
 error DataNotTimelocked();
+error HealthNotImproved();
 error MarginRatioTooLow();
 error DataAlreadyPending();
 error PriceImpactTooHigh();

@@ -19,7 +19,7 @@ import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 contract Deploy is Script {
     address public immutable OWNER = vm.envAddress("OWNER");
     uint256 public immutable MAX_PROTOCOL_FEE = vm.envUint("MAX_PROTOCOL_FEE");
-    uint160 internal constant REQUIRED_HOOK_FLAGS = 0x0AA0;
+    uint160 internal constant REQUIRED_HOOK_FLAGS = 0x2AA0;
     uint160 internal constant ALL_HOOK_MASK = (1 << 14) - 1;
 
     function run() public {

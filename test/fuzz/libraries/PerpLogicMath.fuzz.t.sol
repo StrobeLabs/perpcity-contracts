@@ -4,9 +4,8 @@ pragma solidity 0.8.30;
 import {Test} from "forge-std/Test.sol";
 import {PerpLogicHarness} from "./PerpLogicHarness.sol";
 import {Capacity} from "../../../src/libraries/Structs.sol";
-import {Q96, MIN_TICK, MAX_TICK} from "../../../src/libraries/Constants.sol";
+import {Q96, E6, MIN_TICK, MAX_TICK} from "../../../src/libraries/Constants.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 
 contract PerpLogicMathFuzzTest is Test {
     PerpLogicHarness internal h;
@@ -15,13 +14,14 @@ contract PerpLogicMathFuzzTest is Test {
         h = new PerpLogicHarness();
     }
 
-    /// @dev With positive equity and zero posVal, isHealthy delegates to fullMulDiv(E6, 0)
-    /// which reverts via solady's FullMulDivFailed. Pin to that selector so an unrelated
-    /// future revert doesn't make the test silently still pass.
-    function testFuzz_isHealthy_revertsOnZeroPosValWithPositiveEquity(uint256 equity, uint24 refMr) public {
+    function testFuzz_isHealthy_zeroPosValUsesOneDenominatorForPositiveEquity(uint256 equity, uint24 refMr)
+        public
+        view
+    {
         equity = bound(equity, 1, uint256(uint128(type(int128).max)));
-        vm.expectRevert(FixedPointMathLib.FullMulDivFailed.selector);
-        h.isHealthy(int256(equity), 0, refMr);
+        bool healthy = h.isHealthy(int256(equity), 0, refMr);
+        bool expected = equity * E6 >= refMr;
+        assertEq(healthy, expected, "zero posVal should use denominator 1");
     }
 
     function testFuzz_isHealthy_zeroPosValAndZeroEquity_returnsTrueOnlyAtRefZero(uint24 refMr) public view {
