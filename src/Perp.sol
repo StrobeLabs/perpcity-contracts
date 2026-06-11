@@ -12,6 +12,7 @@ import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -44,6 +45,7 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// Module addresses, the timelock duration, and selector abdications are managed through a timelock. The owner submits
 /// the exact calldata with submit(), waits until executableAt[data], then calls the function. The owner may revoke a
 /// pending action before execution. A selector may also be abdicated, permanently disabling that timelocked function.
+/// Timelock delay intentionally starts at 0, so initial timelocked actions are executable immediately until updated.
 /// Submitted calldata is not validated until execution, so malformed calldata or calldata whose runtime conditions are
 /// no longer satisfied may still revert after the timelock has elapsed.
 ///
@@ -54,9 +56,12 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// @dev TOKENIZED POSITIONS
 /// Each position is represented by an ERC-721. The owner or an approved operator may adjust the position. Liquidation
 /// and backstop entry points are permissionless and transfer or burn the NFT only when the underlying health checks
-/// in PerpLogic allow it.
+/// in PerpLogic allow it. Liquidation may fail if the position owner cannot receive USDC; backstopping is intended to
+/// remain available for these positions once they fall below the backstop threshold.
 
 contract Perp is IUnlockCallback, ERC721, Ownable {
+    using SafeCastLib for *;
+
     IProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER;
 
     uint256 public immutable EMA_WINDOW;
@@ -74,6 +79,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
 
     uint256 public nextPosId;
     uint256 public protocolFee;
+    /// @dev Intentionally starts at 0, so initial timelocked actions are executable immediately until updated.
     uint256 public timelock;
     mapping(bytes => uint256) public executableAt;
     mapping(bytes4 => bool) public abdicated;
@@ -229,37 +235,50 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
 
     function setBeacon(IBeacon newBeacon) external {
         _consumeTimelock();
+        Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.beacon = newBeacon;
+        snap.spots.index = newBeacon.index().toUint128();
+        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
         emit SetBeacon(address(newBeacon));
     }
 
     function setPricingModule(IPricing newPricing) external {
         _consumeTimelock();
+        Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.pricing = newPricing;
+        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
         emit SetPricingModule(address(newPricing));
     }
 
     function setFundingModule(IFunding newFunding) external {
         _consumeTimelock();
+        Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.funding = newFunding;
+        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
         emit SetFundingModule(address(newFunding));
     }
 
     function setFeesModule(IFees newFees) external {
         _consumeTimelock();
+        Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.fees = newFees;
+        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
         emit SetFeesModule(address(newFees));
     }
 
     function setMarginRatiosModule(IMarginRatios newMarginRatios) external {
         _consumeTimelock();
+        Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.marginRatios = newMarginRatios;
+        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
         emit SetMarginRatiosModule(address(newMarginRatios));
     }
 
     function setPriceImpactModule(IPriceImpact newPriceImpact) external {
         _consumeTimelock();
+        Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.priceImpact = newPriceImpact;
+        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
         emit SetPriceImpactModule(address(newPriceImpact));
     }
 
@@ -301,6 +320,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
     }
 
     function liquidateMaker(uint256 posId, address liquidationFeeRecipient, uint128 liquidityAmount) external {
+        // May revert if a full liquidation closes the position and the owner cannot receive USDC.
         if (!_exists(posId)) revert PositionDoesNotExist();
         if (s.makers[posId].liquidity == 0) revert NonMakerPosition();
         bool burn = PerpLogic.liquidateMaker(s, env(), posId, ownerOf(posId), liquidationFeeRecipient, liquidityAmount);
@@ -327,6 +347,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
     }
 
     function liquidateTaker(uint256 posId, address liquidationFeeRecipient, uint128 perpAmount) external {
+        // May revert if a full liquidation closes the position and the owner cannot receive USDC.
         if (!_exists(posId)) revert PositionDoesNotExist();
         if (s.makers[posId].liquidity != 0) revert NonTakerPosition();
         bool burn = PerpLogic.liquidateTaker(s, env(), posId, ownerOf(posId), liquidationFeeRecipient, perpAmount);
