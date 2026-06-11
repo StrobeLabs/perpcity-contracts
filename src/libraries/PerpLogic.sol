@@ -570,7 +570,7 @@ library PerpLogic {
 
     function accrue(PerpStorage storage s, Env memory env) internal returns (Snapshot memory snap) {
         (snap.tick, snap.sqrtAmmPrice, snap.spots.ammPrice) = poolState(env.poolId);
-        snap.spots.index = uint128(env.modules.beacon.index());
+        snap.spots.index = env.modules.beacon.index().toUint128();
 
         Rates memory lastRates = s.rates;
         uint256 dt;
