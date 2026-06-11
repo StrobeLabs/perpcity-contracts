@@ -79,7 +79,9 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// backstop thresholds from the MarginRatios module. Liquidation is permissionless once a position falls below its
 /// liquidation threshold and pays the liquidator a fee from position margin. Backstopping is permissionless once a
 /// position falls below its backstop threshold; the backstopper adds margin, must restore the position above its
-/// liquidation threshold, and receives the NFT from Perp.
+/// liquidation threshold, and receives the NFT from Perp. A full liquidation that pays residual equity to a position
+/// owner may revert if that owner cannot receive USDC; such positions can still become eligible for backstopping once
+/// they fall below the backstop threshold.
 ///
 /// Risk checks also enforce utilization bounds and price-impact bounds. Trades or liquidity removals revert if they
 /// would leave taker open interest above available capacity. Swaps revert if the post-swap AMM price is outside the
@@ -330,6 +332,7 @@ library PerpLogic {
         }
 
         refreshRatesAndEmas(s, env, snap.spots, snap.emas);
+        // Liquidation fees are outgoing margin transfers, so insolvency socialization can haircut them.
         transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
     }
 
@@ -486,10 +489,9 @@ library PerpLogic {
 
         Delta netDelta = pos.delta + sr.delta;
 
-        PricePair memory newSpots = applyTakerSwapState(s, env, snap, oldPerpDelta, netDelta.amount0(), sr);
+        applyTakerSwapState(s, env, snap, oldPerpDelta, netDelta.amount0(), sr);
 
-        uint256 mark = markPrice(env.modules.pricing, newSpots, s.emas);
-        uint256 closedVal = uint256(perpAmount).fullMulDiv(mark, Q96);
+        uint256 closedVal = uint256(perpAmount).fullMulDiv(snap.markPrice, Q96);
         int256 liqFeeAmt = closedVal.fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
         int256 netMargin;
         unchecked {
@@ -518,6 +520,7 @@ library PerpLogic {
             emitTakerLiquidated(posId, perpAmount, liqFeeAmt);
         }
 
+        // Liquidation fees are outgoing margin transfers, so insolvency socialization can haircut them.
         transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
     }
 
@@ -568,7 +571,7 @@ library PerpLogic {
 
     function accrue(PerpStorage storage s, Env memory env) internal returns (Snapshot memory snap) {
         (snap.tick, snap.sqrtAmmPrice, snap.spots.ammPrice) = poolState(env.poolId);
-        snap.spots.index = uint128(env.modules.beacon.index());
+        snap.spots.index = env.modules.beacon.index().toUint128();
 
         Rates memory lastRates = s.rates;
         uint256 dt;
@@ -726,7 +729,7 @@ library PerpLogic {
 
     function isHealthy(int256 equity, uint256 posVal, uint24 refMr) internal pure returns (bool) {
         unchecked {
-            return (equity <= 0 ? 0 : equity.toUint256().fullMulDiv(E6, posVal + 1)) >= refMr;
+            return (equity <= 0 ? 0 : equity.toUint256().fullMulDiv(E6, posVal == 0 ? 1 : posVal)) >= refMr;
         }
     }
 

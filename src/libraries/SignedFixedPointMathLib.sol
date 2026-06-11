@@ -8,12 +8,19 @@ import {SafeCastLib} from "solady/utils/SafeCastLib.sol";
 /// @notice Arithmetic library with signed operations for fixed-point numbers built on solady's FixedPointMathLib.
 library SignedFixedPointMathLib {
     /// @notice Returns `a * b / denominator` using signed rounding semantics.
-    /// @dev Computes the unsigned absolute result with FixedPointMathLib.fullMulDiv, then reapplies the sign.
+    /// @dev Computes the unsigned absolute result with FixedPointMathLib.fullMulDiv (which truncates the
+    /// magnitude toward zero), then reapplies the sign. Rounding is therefore symmetric around zero, NOT
+    /// floor/ceil:
+    /// - `roundUp == false` rounds toward zero (e.g. -2.5 -> -2); for negative results this is NOT floor
+    ///   (which would be -3), so it does not provide floor-style rounding toward negative infinity;
+    /// - `roundUp == true` rounds toward positive infinity for both signs.
+    /// Callers that require true floor rounding for negative results must adjust the result externally.
     /// Reverts if `denominator` is zero or if the absolute result cannot fit in int256.
     /// @param a The first signed integer.
     /// @param b The second signed integer.
     /// @param denominator The unsigned denominator.
-    /// @param roundUp If true, rounds toward positive infinity; otherwise rounds toward zero.
+    /// @param roundUp If true, rounds toward positive infinity; if false, rounds toward zero (NOT floor for
+    /// negative results).
     /// @return result The signed multiplication/division result.
     function sFullMulDiv(int256 a, int256 b, uint256 denominator, bool roundUp) internal pure returns (int256 result) {
         // Calculate on absolute values while tracking the sign of the final result.
