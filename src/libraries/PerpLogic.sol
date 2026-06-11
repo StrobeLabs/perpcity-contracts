@@ -759,8 +759,10 @@ library PerpLogic {
         returns (bool)
     {
         unchecked {
-            uint256 healthBefore = equityBefore <= 0 ? 0 : equityBefore.toUint256().fullMulDiv(E6, valBefore + 1);
-            uint256 healthAfter = equityAfter <= 0 ? 0 : equityAfter.toUint256().fullMulDiv(E6, valAfter + 1);
+            uint256 healthBefore =
+                equityBefore <= 0 ? 0 : equityBefore.toUint256().fullMulDiv(E6, valBefore == 0 ? 1 : valBefore);
+            uint256 healthAfter =
+                equityAfter <= 0 ? 0 : equityAfter.toUint256().fullMulDiv(E6, valAfter == 0 ? 1 : valAfter);
             return healthAfter > healthBefore;
         }
     }
