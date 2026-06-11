@@ -21,7 +21,7 @@ contract PerpLogicHarness {
     }
 
     function isHealthy(int256 equity, uint256 posVal, uint24 refMr) external pure returns (bool) {
-        return (equity <= 0 ? 0 : uint256(equity).fullMulDiv(E6, posVal)) >= refMr;
+        return (equity <= 0 ? 0 : uint256(equity).fullMulDiv(E6, posVal == 0 ? 1 : posVal)) >= refMr;
     }
 
     function calcCapacity(uint160 sqrtAmmPrice, uint160 sqrtPriceLower, uint160 sqrtPriceUpper, uint128 liquidity)

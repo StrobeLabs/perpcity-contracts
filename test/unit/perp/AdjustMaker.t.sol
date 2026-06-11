@@ -11,6 +11,7 @@ import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {ERC721} from "@solady/src/tokens/ERC721.sol";
+import {FlatMarginRatios} from "../../utils/PerpTestModules.sol";
 
 contract AdjustMakerTest is Base {
     using SafeTransferLib for address;
@@ -81,7 +82,7 @@ contract AdjustMakerTest is Base {
     }
 
     function test_adjustMaker_RemoveMargin() public {
-        int128 marginDelta = -5e6; // remove $5 of margin
+        int128 marginDelta = -1e6; // remove $1 of margin
 
         AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
             posId: maker1PosId, marginDelta: marginDelta, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0
@@ -98,6 +99,15 @@ contract AdjustMakerTest is Base {
         assertEq(totalMarginAfter, totalMarginBefore - marginDelta.abs());
 
         assertEq(USDC.balanceOf(MAKER_1_HOLDER), maker1HolderBalanceBefore + marginDelta.abs());
+    }
+
+    function test_adjustMaker_Reverts_MarginRatioTooLow_WhenRemovingMarginBelowInitial() public {
+        AdjustMakerParams memory adjustMaker1Params =
+            AdjustMakerParams({posId: maker1PosId, marginDelta: -5e6, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0});
+
+        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.prank(MAKER_1_HOLDER);
+        perp.adjustMaker(adjustMaker1Params);
     }
 
     function test_adjustMaker_AddLiquidity() public {
@@ -201,7 +211,7 @@ contract AdjustMakerTest is Base {
         vm.stopPrank();
 
         OpenInterest memory oiBefore = perp.openInterest();
-        (, uint24 liqMrBefore, uint24 backstopMrBefore) = MARGIN_RATIOS.takerMarginRatios();
+        (uint24 initMrBefore, uint24 liqMrBefore, uint24 backstopMrBefore) = MARGIN_RATIOS.takerMarginRatios();
 
         skip(1 minutes); // ensure cumulatives are non-zero
 
@@ -220,6 +230,7 @@ contract AdjustMakerTest is Base {
         Maker memory convertedMakerDetailsAfter = makerDetails(perp, maker1PosId);
         Taker memory convertedTakerDetailsAfter = takerDetails(perp, maker1PosId);
 
+        assertEq(convertedPosAfter.initMarginRatio, initMrBefore);
         assertEq(convertedPosAfter.liqMarginRatio, liqMrBefore);
         assertEq(convertedPosAfter.backstopMarginRatio, backstopMrBefore);
         assertEq(convertedPosAfter.delta.amount1(), 0);
@@ -234,6 +245,46 @@ contract AdjustMakerTest is Base {
         assertGt(oiAfter.short, oiBefore.short);
         assertLt(capAfter.long, longCapBefore);
         assertLt(capAfter.short, shortCapBefore);
+    }
+
+    function test_adjustMaker_Reverts_MarginRatioTooLow_WhenConversionBelowTakerInitial() public {
+        modules.marginRatios = new FlatMarginRatios(1e6, 0.9e6, 0.8e6, 10e6, 0.05e6, 0.02e6);
+        Perp conversionPerp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, bytes32("conversion")
+            )
+        );
+
+        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.startPrank(MAKER_1_OPENER);
+        USDC.safeApprove(address(conversionPerp), MAKER_1_MARGIN);
+        uint256 makerPosId = conversionPerp.openMaker(maker1Params);
+        vm.stopPrank();
+
+        deal(USDC, MAKER_2_OPENER, MAKER_2_MARGIN);
+        vm.startPrank(MAKER_2_OPENER);
+        USDC.safeApprove(address(conversionPerp), MAKER_2_MARGIN);
+        conversionPerp.openMaker(maker2Params);
+        vm.stopPrank();
+
+        taker1Params.margin = 500e6;
+        deal(USDC, TAKER_1_OPENER, taker1Params.margin);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(conversionPerp), taker1Params.margin);
+        conversionPerp.openTaker(taker1Params);
+        vm.stopPrank();
+
+        AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
+            posId: makerPosId,
+            marginDelta: 0,
+            liquidityDelta: -MAKER_1_LIQUIDITY.toInt128(),
+            amt0Limit: MIN_AMT0_OUT,
+            amt1Limit: MIN_AMT1_OUT
+        });
+
+        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.prank(MAKER_1_HOLDER);
+        conversionPerp.adjustMaker(adjustMaker1Params);
     }
 
     function test_adjustMaker_Reverts_CannotCreateBadDebt() public {

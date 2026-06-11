@@ -4,8 +4,10 @@ pragma solidity 0.8.30;
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "../../../src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {Vm} from "forge-std/Vm.sol";
 import "../../../src/libraries/Constants.sol";
 import "../../../src/libraries/Errors.sol";
+import "../../../src/libraries/Events.sol";
 import "../../../src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -18,6 +20,8 @@ contract OpenTakerTest is Base {
 
     Perp public perp;
     Position public maker1;
+    bytes32 internal constant RATES_AND_EMAS_REFRESHED_TOPIC =
+        keccak256("RatesAndEmasRefreshed((int88,uint64,uint64,uint40),(uint128,uint128))");
 
     function setUp() public override {
         super.setUp();
@@ -46,7 +50,7 @@ contract OpenTakerTest is Base {
     }
 
     function test_openTaker() public {
-        (, uint24 liqMrBefore, uint24 backstopMrBefore) = MARGIN_RATIOS.takerMarginRatios();
+        (uint24 initMrBefore, uint24 liqMrBefore, uint24 backstopMrBefore) = MARGIN_RATIOS.takerMarginRatios();
         Cumulatives memory cumlsBefore1 = cumulatives(perp);
         (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = FEES.fees();
 
@@ -65,6 +69,7 @@ contract OpenTakerTest is Base {
         assertEq(taker1.delta.amount0(), TAKER_1_PERP_DELTA);
         assertLt(taker1.delta.amount1(), 0);
         assertGe(taker1.lastCumlFundingX96, cumlsBefore1.fundingX96);
+        assertEq(taker1.initMarginRatio, initMrBefore);
         assertEq(taker1.liqMarginRatio, liqMrBefore);
         assertEq(taker1.backstopMarginRatio, backstopMrBefore);
 
@@ -105,6 +110,7 @@ contract OpenTakerTest is Base {
         assertEq(taker2.delta.amount0(), TAKER_2_PERP_DELTA);
         assertGt(taker2.delta.amount1(), 0);
         assertGe(taker2.lastCumlFundingX96, cumlsBefore2.fundingX96);
+        assertEq(taker2.initMarginRatio, initMrBefore);
         assertEq(taker2.liqMarginRatio, liqMrBefore);
         assertEq(taker2.backstopMarginRatio, backstopMrBefore);
 
@@ -130,6 +136,30 @@ contract OpenTakerTest is Base {
         assertEq(feeFund2.protocolFees, taker1FeeAmts.protocolFee + taker2FeeAmts.protocolFee);
         (,, uint256 ammPriceX96_2,) = perp.poolState();
         assertApproxEqRel(ammPriceX96_2, INITIAL_INDEX, 1); // 1 / (1e16) % delta
+    }
+
+    function test_openTaker_AfterIdle_StoresPreSwapEma() public {
+        (,, uint256 ammPriceBefore,) = perp.poolState();
+
+        vm.warp(block.timestamp + 30 days);
+        vm.recordLogs();
+
+        vm.prank(TAKER_1_OPENER);
+        perp.openTaker(taker1Params);
+
+        (,, uint256 ammPriceAfter,) = perp.poolState();
+        assertGt(ammPriceAfter, ammPriceBefore);
+
+        PricePair memory refreshedEmas;
+        Vm.Log[] memory entries = vm.getRecordedLogs();
+        for (uint256 i = 0; i < entries.length; i++) {
+            if (entries[i].topics[0] == RATES_AND_EMAS_REFRESHED_TOPIC) {
+                (, refreshedEmas) = abi.decode(entries[i].data, (Rates, PricePair));
+            }
+        }
+
+        assertEq(refreshedEmas.ammPrice, ammPriceBefore.toUint128());
+        assertEq(refreshedEmas.index, uint128(INITIAL_INDEX));
     }
 
     function test_openTaker_Reverts_MarginTooLow() public {

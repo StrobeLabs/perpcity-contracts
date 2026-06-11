@@ -69,6 +69,8 @@ struct Position {
     BalanceDelta delta;
     /// @dev Settled collateral backing the position.
     uint128 margin;
+    /// @dev Initial margin threshold scaled by 1e6.
+    uint24 initMarginRatio;
     /// @dev Liquidation threshold scaled by 1e6.
     uint24 liqMarginRatio;
     /// @dev Backstop threshold scaled by 1e6.

@@ -1,0 +1,91 @@
+name: Claude PR Audit
+
+on:
+  issue_comment:
+    types: [created]
+
+concurrency:
+  group: claude-audit-${{ github.event.issue.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+jobs:
+  audit:
+    # Only run when:
+    #   - the comment is on a pull request (not a plain issue)
+    #   - the body contains "@claude"
+    #   - the commenter has write access (OWNER, MEMBER, COLLABORATOR)
+    if: |
+      github.event.issue.pull_request != null &&
+      contains(github.event.comment.body, '@claude') &&
+      (github.event.comment.author_association == 'OWNER' ||
+       github.event.comment.author_association == 'MEMBER' ||
+       github.event.comment.author_association == 'COLLABORATOR')
+
+    runs-on:
+      group: Anvil Runners
+    timeout-minutes: 30
+
+    steps:
+      - name: Setup SSH for private submodules
+        # webfactory/ssh-agent@v0.9.0
+        uses: webfactory/ssh-agent@dc588b651fe13675774614f8e6a936a468676387
+        with:
+          ssh-private-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
+
+      - name: Resolve PR head SHA
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          head_sha=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '.head.sha')
+          echo "head_sha=${head_sha}" >> "$GITHUB_OUTPUT"
+          echo "Auditing PR #${PR_NUMBER} @ ${head_sha}"
+
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ steps.pr.outputs.head_sha }}
+          fetch-depth: 0
+
+      - name: Checkout submodules
+        run: git submodule update --init --recursive
+
+      # foundry-rs/foundry-toolchain@v1
+      - uses: foundry-rs/foundry-toolchain@8789b3e21e6c11b2697f5eb56eddae542f746c10
+
+      - name: Acknowledge trigger
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+          TRIGGER_USER: ${{ github.event.comment.user.login }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+        run: |
+          gh pr comment "${PR_NUMBER}" \
+            --body "Audit started by @${TRIGGER_USER} on \`${HEAD_SHA}\`. Follow progress in the sticky comment below."
+
+      - name: Run Claude audit
+        # anthropics/claude-code-action@v1 (v1.0.99)
+        uses: anthropics/claude-code-action@c3d45e8e941e1b2ad7b278c57482d9c5bf1f35b3
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          use_sticky_comment: true
+          track_progress: true
+          prompt: |
+            Audit pull request #${{ github.event.issue.number }} in
+            ${{ github.repository }} @ commit
+            ${{ steps.pr.outputs.head_sha }}.
+
+            Your complete instructions, the codebase map, the known
+            invariants, the severity rubric, and the output contract
+            are in `.claude/audit-prompt.md`. Read that file first and
+            follow it exactly.
+          claude_args: >-
+            --model claude-opus-4-7
+            --max-turns 30
+            --allowedTools "Read,Grep,Glob,Bash(forge build:*),Bash(forge test:*),Bash(forge inspect:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git status:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr comment:*),mcp__github_inline_comment__create_inline_comment"
