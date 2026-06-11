@@ -116,7 +116,7 @@ library PerpLogic {
         updateCapacity(s, cap, true);
 
         (uint24 initMr, uint24 liqMr, uint24 backstopMr) = env.modules.marginRatios.makerMarginRatios();
-        s.positions[posId] = Position(delta, p.margin, liqMr, backstopMr, s.cumls.fundingX96);
+        s.positions[posId] = Position(delta, p.margin, initMr, liqMr, backstopMr, s.cumls.fundingX96);
 
         s.makers[posId] = Maker({
             tickLower: p.tickLower,
@@ -186,7 +186,8 @@ library PerpLogic {
         if (maker.liquidity != 0) {
             (uint256 val, int256 pnl) =
                 valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
-            if (!isHealthy(pos.margin.toInt256() + pnl, val, pos.liqMarginRatio)) revert MarginRatioTooLow();
+            uint24 refMr = p.marginDelta < 0 ? pos.initMarginRatio : pos.liqMarginRatio;
+            if (!isHealthy(pos.margin.toInt256() + pnl, val, refMr)) revert MarginRatioTooLow();
 
             if (p.liquidityDelta > 0) {
                 unchecked {
@@ -216,8 +217,11 @@ library PerpLogic {
 
             if (pos.delta.amount0() != 0) {
                 (uint256 val, int256 pnl) = valPnl(pos.delta, snap.markPrice);
-                (, pos.liqMarginRatio, pos.backstopMarginRatio) = env.modules.marginRatios.takerMarginRatios();
-                if (!isHealthy(pos.margin.toInt256() + pnl, val, pos.liqMarginRatio)) revert MarginRatioTooLow();
+                (uint24 initMr, uint24 liqMr, uint24 backstopMr) = env.modules.marginRatios.takerMarginRatios();
+                pos.initMarginRatio = initMr;
+                pos.liqMarginRatio = liqMr;
+                pos.backstopMarginRatio = backstopMr;
+                if (!isHealthy(pos.margin.toInt256() + pnl, val, initMr)) revert MarginRatioTooLow();
 
                 Taker memory taker = currentTaker(s);
 
@@ -313,7 +317,8 @@ library PerpLogic {
             deleteTicks(s, env.poolId, maker.tickLower, maker.tickUpper);
 
             if (pos.delta.amount0() != 0) {
-                (, pos.liqMarginRatio, pos.backstopMarginRatio) = env.modules.marginRatios.takerMarginRatios();
+                (pos.initMarginRatio, pos.liqMarginRatio, pos.backstopMarginRatio) =
+                    env.modules.marginRatios.takerMarginRatios();
                 s.positions[posId] = pos;
                 Taker memory taker = currentTaker(s);
                 s.takers[posId] = taker;
@@ -396,8 +401,9 @@ library PerpLogic {
         if (netMargin < INT_MIN_OPENING_MARGIN) revert MarginTooLow();
         (uint24 initMr, uint24 liquidationMr, uint24 backstopMr) = env.modules.marginRatios.takerMarginRatios();
 
-        s.positions[posId] =
-            Position(sr.delta, netMargin.toUint256().toUint128(), liquidationMr, backstopMr, s.cumls.fundingX96);
+        s.positions[posId] = Position(
+            sr.delta, netMargin.toUint256().toUint128(), initMr, liquidationMr, backstopMr, s.cumls.fundingX96
+        );
         s.takers[posId] = currentTaker(s);
 
         (uint256 val, int256 pnl) = valPnl(sr.delta, markPrice(env.modules.pricing, newSpots, s.emas));
@@ -442,7 +448,8 @@ library PerpLogic {
             pos.margin = netMargin.toUint256().toUint128();
 
             (uint256 val, int256 pnl) = valPnl(netDelta, markPrice(env.modules.pricing, newSpots, s.emas));
-            if (!isHealthy(netMargin + pnl, val, pos.liqMarginRatio)) revert MarginRatioTooLow();
+            uint24 refMr = p.marginDelta < 0 ? pos.initMarginRatio : pos.liqMarginRatio;
+            if (!isHealthy(netMargin + pnl, val, refMr)) revert MarginRatioTooLow();
 
             s.positions[p.posId] = pos;
             s.takers[p.posId] = taker;
