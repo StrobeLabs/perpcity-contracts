@@ -21,7 +21,7 @@ just
 
 1. Copy `.env.example` to `.env` and configure:
    - `ETHERSCAN_API_KEY` - Get from [Etherscan](https://etherscan.io/apis) (works across all chains)
-   - RPC URLs for chains you want to deploy to (defaults provided)
+   - RPC URLs and external contract addresses for Arbitrum chains
    - For `Deploy.s.sol`: set `OWNER` and `MAX_PROTOCOL_FEE` in `.env`
 
 2. Import a wallet (this account will deploy the contract):
@@ -36,11 +36,11 @@ cast wallet import devKey --interactive
 just deploy <contract-name> <chain> [constructor-args...]
 ```
 
-Supported chains: `base`, `base-sepolia`, `arbitrum`, `arbitrum-sepolia`
+Supported chains: `arbitrum`, `arbitrum-sepolia`
 
 ```sh
 # Examples
-just deploy PerpFactory base-sepolia
+just deploy PerpFactory arbitrum-sepolia
 just deploy PerpFactory arbitrum
 ```
 
