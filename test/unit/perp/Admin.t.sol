@@ -12,6 +12,67 @@ import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 
+contract FixedFunding is IFunding {
+    int88 public immutable fundingRate;
+
+    constructor(int88 _fundingRate) {
+        fundingRate = _fundingRate;
+    }
+
+    function funding(PricePair memory, PricePair memory) external view returns (int88) {
+        return fundingRate;
+    }
+}
+
+contract IndexAndEmaFunding is IFunding {
+    using SafeCastLib for *;
+
+    function funding(PricePair memory spots, PricePair memory emas) external pure returns (int88) {
+        uint256 encoded = uint256(spots.index) / Q96 * 1e12 + uint256(emas.index) / Q96;
+        return encoded.toInt256().toInt88();
+    }
+}
+
+contract FixedFees is IFees {
+    uint64 public immutable longFee;
+    uint64 public immutable shortFee;
+
+    constructor(uint64 _longFee, uint64 _shortFee) {
+        longFee = _longFee;
+        shortFee = _shortFee;
+    }
+
+    function fees() external pure returns (uint24, uint24, uint24) {
+        return (0, 0, 0);
+    }
+
+    function utilFees(uint256, uint256) external view returns (uint64, uint64) {
+        return (longFee, shortFee);
+    }
+
+    function liqFee() external pure returns (uint24) {
+        return 0;
+    }
+}
+
+contract FixedBeacon is IBeacon {
+    uint256 internal immutable _index;
+
+    constructor(uint256 index_) {
+        _index = index_;
+    }
+
+    function index() external view returns (uint256) {
+        return _index;
+    }
+
+    function twAvg(uint32) external view returns (uint256) {
+        return _index;
+    }
+
+    function increaseCardinalityCap(uint16) external pure {}
+}
+
 contract AdminTest is Base {
     Perp public perp;
 
@@ -122,13 +183,31 @@ contract AdminTest is Base {
     }
 
     function test_setBeacon() public {
-        IBeacon newBeacon = IBeacon(makeAddr("newBeacon"));
+        IBeacon newBeacon = new FixedBeacon(60 * Q96);
         vm.prank(PERP_OWNER);
         perp.submit(abi.encodeCall(Perp.setBeacon, newBeacon));
         skip(timelock);
         perp.setBeacon(newBeacon);
         (IBeacon beacon,,,,,) = perp.modules();
         assertEq(address(beacon), address(newBeacon));
+    }
+
+    function test_setBeacon_RefreshesRatesWithNewBeaconIndexAndBoundaryEma() public {
+        IFunding funding = new IndexAndEmaFunding();
+        vm.startPrank(PERP_OWNER);
+        perp.submit(abi.encodeCall(Perp.setFundingModule, funding));
+        skip(timelock);
+        perp.setFundingModule(funding);
+
+        IBeacon newBeacon = new FixedBeacon(75 * Q96);
+        perp.submit(abi.encodeCall(Perp.setBeacon, newBeacon));
+        skip(timelock);
+        perp.setBeacon(newBeacon);
+        vm.stopPrank();
+
+        Rates memory rates = perp.rates();
+        assertEq(rates.fundingPerDay, int88(75 * 1e12 + 50));
+        assertEq(rates.lastTouch, block.timestamp);
     }
 
     function test_setPricingModule() public {
@@ -142,23 +221,33 @@ contract AdminTest is Base {
     }
 
     function test_setFundingModule() public {
-        IFunding newFunding = IFunding(makeAddr("newFunding"));
+        int88 newFundingRate = 0.02e18;
+        IFunding newFunding = new FixedFunding(newFundingRate);
         vm.prank(PERP_OWNER);
         perp.submit(abi.encodeCall(Perp.setFundingModule, newFunding));
         skip(timelock);
         perp.setFundingModule(newFunding);
         (,, IFunding funding,,,) = perp.modules();
+        Rates memory rates = perp.rates();
         assertEq(address(funding), address(newFunding));
+        assertEq(rates.fundingPerDay, newFundingRate);
+        assertEq(rates.lastTouch, block.timestamp);
     }
 
     function test_setFeesModule() public {
-        IFees newFees = IFees(makeAddr("newFees"));
+        uint64 newLongFee = 0.03e18;
+        uint64 newShortFee = 0.04e18;
+        IFees newFees = new FixedFees(newLongFee, newShortFee);
         vm.prank(PERP_OWNER);
         perp.submit(abi.encodeCall(Perp.setFeesModule, newFees));
         skip(timelock);
         perp.setFeesModule(newFees);
         (, IFees fees,,,,) = perp.modules();
+        Rates memory rates = perp.rates();
         assertEq(address(fees), address(newFees));
+        assertEq(rates.longUtilFeePerDay, newLongFee);
+        assertEq(rates.shortUtilFeePerDay, newShortFee);
+        assertEq(rates.lastTouch, block.timestamp);
     }
 
     function test_setMarginRatiosModule() public {
