@@ -332,6 +332,7 @@ library PerpLogic {
         }
 
         refreshRatesAndEmas(s, env, snap.spots);
+        // Liquidation fees are outgoing margin transfers, so insolvency socialization can haircut them.
         transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
     }
 
@@ -520,6 +521,7 @@ library PerpLogic {
             emitTakerLiquidated(posId, perpAmount, liqFeeAmt);
         }
 
+        // Liquidation fees are outgoing margin transfers, so insolvency socialization can haircut them.
         transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
     }
 
