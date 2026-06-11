@@ -79,7 +79,9 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// backstop thresholds from the MarginRatios module. Liquidation is permissionless once a position falls below its
 /// liquidation threshold and pays the liquidator a fee from position margin. Backstopping is permissionless once a
 /// position falls below its backstop threshold; the backstopper adds margin, must restore the position above its
-/// liquidation threshold, and receives the NFT from Perp.
+/// liquidation threshold, and receives the NFT from Perp. A full liquidation that pays residual equity to a position
+/// owner may revert if that owner cannot receive USDC; such positions can still become eligible for backstopping once
+/// they fall below the backstop threshold.
 ///
 /// Risk checks also enforce utilization bounds and price-impact bounds. Trades or liquidity removals revert if they
 /// would leave taker open interest above available capacity. Swaps revert if the post-swap AMM price is outside the
@@ -129,7 +131,7 @@ library PerpLogic {
         (uint256 val, int256 pnl) = valPnl(delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity, snap.markPrice);
         if (!isHealthy(p.margin.toInt256() + pnl, val, initMr)) revert MarginRatioTooLow();
 
-        refreshRatesAndEmas(s, env, snap.spots);
+        refreshRatesAndEmas(s, env, snap.spots, snap.emas);
         transferMargin(s, p.margin.toInt128(), address(this));
         emit MakerOpened(posId);
     }
@@ -233,7 +235,7 @@ library PerpLogic {
             delete s.makers[p.posId];
         }
 
-        refreshRatesAndEmas(s, env, snap.spots);
+        refreshRatesAndEmas(s, env, snap.spots, snap.emas);
     }
 
     function liquidateMaker(
@@ -329,7 +331,8 @@ library PerpLogic {
             delete s.makers[posId];
         }
 
-        refreshRatesAndEmas(s, env, snap.spots);
+        refreshRatesAndEmas(s, env, snap.spots, snap.emas);
+        // Liquidation fees are outgoing margin transfers, so insolvency socialization can haircut them.
         transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
     }
 
@@ -368,7 +371,7 @@ library PerpLogic {
         s.positions[posId] = pos;
         s.makers[posId] = maker;
 
-        refreshRatesAndEmas(s, env, snap.spots);
+        refreshRatesAndEmas(s, env, snap.spots, snap.emas);
         transferMargin(s, marginIn.toInt128(), address(this));
         emit MakerBackstopped(
             posId, marginIn, posRecipient, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees
@@ -486,10 +489,9 @@ library PerpLogic {
 
         Delta netDelta = pos.delta + sr.delta;
 
-        PricePair memory newSpots = applyTakerSwapState(s, env, snap, oldPerpDelta, netDelta.amount0(), sr);
+        applyTakerSwapState(s, env, snap, oldPerpDelta, netDelta.amount0(), sr);
 
-        uint256 mark = markPrice(env.modules.pricing, newSpots, s.emas);
-        uint256 closedVal = uint256(perpAmount).fullMulDiv(mark, Q96);
+        uint256 closedVal = uint256(perpAmount).fullMulDiv(snap.markPrice, Q96);
         int256 liqFeeAmt = closedVal.fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
         int256 netMargin;
         unchecked {
@@ -518,6 +520,7 @@ library PerpLogic {
             emitTakerLiquidated(posId, perpAmount, liqFeeAmt);
         }
 
+        // Liquidation fees are outgoing margin transfers, so insolvency socialization can haircut them.
         transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
     }
 
@@ -548,14 +551,14 @@ library PerpLogic {
         s.positions[posId] = pos;
         s.takers[posId] = taker;
 
-        refreshRatesAndEmas(s, env, snap.spots);
+        refreshRatesAndEmas(s, env, snap.spots, snap.emas);
         transferMargin(s, marginIn.toInt128(), address(this));
         emit TakerBackstopped(posId, marginIn, posRecipient, funding, util);
     }
 
     function touch(PerpStorage storage s, Env memory env) external {
         Snapshot memory snap = accrue(s, env);
-        refreshRatesAndEmas(s, env, snap.spots);
+        refreshRatesAndEmas(s, env, snap.spots, snap.emas);
     }
 
     function donate(PerpStorage storage s, uint128 amount) external {
@@ -568,7 +571,7 @@ library PerpLogic {
 
     function accrue(PerpStorage storage s, Env memory env) internal returns (Snapshot memory snap) {
         (snap.tick, snap.sqrtAmmPrice, snap.spots.ammPrice) = poolState(env.poolId);
-        snap.spots.index = uint128(env.modules.beacon.index());
+        snap.spots.index = env.modules.beacon.index().toUint128();
 
         Rates memory lastRates = s.rates;
         uint256 dt;
@@ -605,15 +608,16 @@ library PerpLogic {
         emit CumulativesAccrued(s.cumls);
     }
 
-    function refreshRatesAndEmas(PerpStorage storage s, Env memory env, PricePair memory newSpots) internal {
+    function refreshRatesAndEmas(
+        PerpStorage storage s,
+        Env memory env,
+        PricePair memory newSpots,
+        PricePair memory newEmas
+    ) internal {
         Rates memory newRates;
 
-        uint256 dt;
-        unchecked {
-            dt = block.timestamp - s.rates.lastTouch;
-        }
         newRates.lastTouch = uint40(block.timestamp);
-        s.emas = calcEmas(s.emas, newSpots, env.emaWindow, dt);
+        s.emas = newEmas;
 
         uint256 longUtil = s.cap.long == 0 ? type(uint24).max : s.oi.long.fullMulDiv(E6, s.cap.long);
         uint256 shortUtil = s.cap.short == 0 ? type(uint24).max : s.oi.short.fullMulDiv(E6, s.cap.short);
@@ -725,7 +729,7 @@ library PerpLogic {
 
     function isHealthy(int256 equity, uint256 posVal, uint24 refMr) internal pure returns (bool) {
         unchecked {
-            return (equity <= 0 ? 0 : equity.toUint256().fullMulDiv(E6, posVal + 1)) >= refMr;
+            return (equity <= 0 ? 0 : equity.toUint256().fullMulDiv(E6, posVal == 0 ? 1 : posVal)) >= refMr;
         }
     }
 
@@ -759,7 +763,7 @@ library PerpLogic {
     ) internal returns (PricePair memory newSpots) {
         updateOpenInterest(s, oldPerpDelta, newPerpDelta);
         newSpots = PricePair(uint128(sr.ammPrice), snap.spots.index);
-        refreshRatesAndEmas(s, env, newSpots);
+        refreshRatesAndEmas(s, env, newSpots, snap.emas);
     }
 
     function removeSwapFeesFromMargin(PerpStorage storage s, SwapResult memory sr) internal {
