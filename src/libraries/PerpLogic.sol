@@ -9,6 +9,7 @@ import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {BitMath} from "@uniswap/v4-core/src/libraries/BitMath.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {TickBitmap} from "@uniswap/v4-core/src/libraries/TickBitmap.sol";
+import {LiquidityMath} from "@uniswap/v4-core/src/libraries/LiquidityMath.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
@@ -106,7 +107,7 @@ library PerpLogic {
         if (!isTickInitialized(env.poolId, p.tickLower)) initTick(s, p.tickLower, snap.tick);
         if (!isTickInitialized(env.poolId, p.tickUpper)) initTick(s, p.tickUpper, snap.tick);
 
-        (Delta delta,) = modifyLiq(posId, p.tickLower, p.tickUpper, p.liquidity.toInt128());
+        Delta delta = modifyLiq(posId, p.tickLower, p.tickUpper, p.liquidity.toInt128());
         checkMakerAmountLimits(p.liquidity.toInt128(), delta, p.maxAmt0In, p.maxAmt1In);
 
         uint160 sqrtPl = TickMath.getSqrtPriceAtTick(p.tickLower);
@@ -122,6 +123,7 @@ library PerpLogic {
             tickLower: p.tickLower,
             tickUpper: p.tickUpper,
             liquidity: p.liquidity,
+            lastLpFeeGrowthInsideX128: lpFeeGrowthInside(s, p.tickLower, p.tickUpper, snap.tick),
             lastLongUtilEarningsX96: s.cumls.longUtilEarningsX96,
             lastShortUtilEarningsX96: s.cumls.shortUtilEarningsX96,
             capacity: cap,
@@ -147,7 +149,10 @@ library PerpLogic {
         uint128 oldLiquidity = maker.liquidity;
         Capacity memory oldCapacity = maker.capacity;
 
-        (Delta delta, uint256 lpFees) = modifyLiq(p.posId, maker.tickLower, maker.tickUpper, p.liquidityDelta);
+        uint256 lpFeeGrowthInsideX128 = lpFeeGrowthInside(s, maker.tickLower, maker.tickUpper, snap.tick);
+        uint256 lpFees = makerLpFeesAccrued(maker, lpFeeGrowthInsideX128);
+
+        Delta delta = modifyLiq(p.posId, maker.tickLower, maker.tickUpper, p.liquidityDelta);
         checkMakerAmountLimits(p.liquidityDelta, delta, p.amt0Limit, p.amt1Limit);
 
         uint160 sqrtPl = TickMath.getSqrtPriceAtTick(maker.tickLower);
@@ -169,6 +174,7 @@ library PerpLogic {
         maker.lastLongUtilEarningsX96 = s.cumls.longUtilEarningsX96;
         maker.lastShortUtilEarningsX96 = s.cumls.shortUtilEarningsX96;
         maker.lastCumlFunding = makerFunding;
+        maker.lastLpFeeGrowthInsideX128 = lpFeeGrowthInsideX128;
 
         Capacity memory cap;
         if (p.liquidityDelta > 0) {
@@ -265,8 +271,10 @@ library PerpLogic {
             valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
         MakerFunding memory makerFunding = makerCumlFunding(s, maker.tickLower, maker.tickUpper, snap.tick);
         MakerTimeFees memory timeFees = makerFeesAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
+        uint256 lpFeeGrowthInsideX128 = lpFeeGrowthInside(s, maker.tickLower, maker.tickUpper, snap.tick);
+        uint256 lpFees = makerLpFeesAccrued(maker, lpFeeGrowthInsideX128);
 
-        (Delta delta, uint256 lpFees) = modifyLiq(posId, maker.tickLower, maker.tickUpper, -liquidityAmount.toInt128());
+        Delta delta = modifyLiq(posId, maker.tickLower, maker.tickUpper, -liquidityAmount.toInt128());
 
         int256 marginBeforeLiqFee;
         unchecked {
@@ -294,6 +302,7 @@ library PerpLogic {
             maker.liquidity = oldLiquidity - liquidityAmount;
         }
         maker.lastCumlFunding = makerFunding;
+        maker.lastLpFeeGrowthInsideX128 = lpFeeGrowthInsideX128;
         maker.lastLongUtilEarningsX96 = s.cumls.longUtilEarningsX96;
         maker.lastShortUtilEarningsX96 = s.cumls.shortUtilEarningsX96;
 
@@ -360,7 +369,8 @@ library PerpLogic {
 
         MakerFunding memory makerFunding = makerCumlFunding(s, maker.tickLower, maker.tickUpper, snap.tick);
         MakerTimeFees memory timeFees = makerFeesAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
-        (, uint256 lpFees) = modifyLiq(posId, maker.tickLower, maker.tickUpper, 0);
+        uint256 lpFeeGrowthInsideX128 = lpFeeGrowthInside(s, maker.tickLower, maker.tickUpper, snap.tick);
+        uint256 lpFees = makerLpFeesAccrued(maker, lpFeeGrowthInsideX128);
 
         int256 marginBefore;
         unchecked {
@@ -370,6 +380,7 @@ library PerpLogic {
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
 
         maker.lastCumlFunding = makerFunding;
+        maker.lastLpFeeGrowthInsideX128 = lpFeeGrowthInsideX128;
         maker.lastLongUtilEarningsX96 = s.cumls.longUtilEarningsX96;
         maker.lastShortUtilEarningsX96 = s.cumls.shortUtilEarningsX96;
 
@@ -679,14 +690,13 @@ library PerpLogic {
 
     function modifyLiq(uint256 posId, int24 tickLower, int24 tickUpper, int128 liquidityDelta)
         internal
-        returns (Delta delta, uint256 lpFees)
+        returns (Delta)
     {
         LiqParams memory params = LiqParams(tickLower, tickUpper, liquidityDelta, bytes32(posId));
         bytes memory encodedDelta = POOL_MANAGER.unlock(abi.encode(MODIFY_LIQUIDITY, abi.encode(params)));
         (Delta totalDelta, Delta feeDelta) = abi.decode(encodedDelta, (Delta, Delta));
 
-        delta = totalDelta - feeDelta;
-        lpFees = feeDelta.amount1().toUint256();
+        return totalDelta - feeDelta;
     }
 
     function swap(PerpStorage storage s, Env memory env, int256 perpDelta, Snapshot memory snap)
@@ -696,6 +706,7 @@ library PerpLogic {
         if (perpDelta == 0) return SwapResult(Delta.wrap(0), snap.spots.ammPrice, 0, 0, 0, 0, 0);
 
         bool zfo = perpDelta < 0;
+        uint128 startingLiquidity = StateLibrary.getLiquidity(POOL_MANAGER, env.poolId);
         SwapParams memory params = SwapParams(zfo, perpDelta, zfo ? UNI_MIN_SQRT_PRICE : UNI_MAX_SQRT_PRICE);
         bytes memory encodedDelta = POOL_MANAGER.unlock(abi.encode(SWAP, abi.encode(params)));
         sr.delta = abi.decode(encodedDelta, (Delta));
@@ -706,8 +717,6 @@ library PerpLogic {
         uint160 sqrtAmmPrice;
         (tick, sqrtAmmPrice, sr.ammPrice) = poolState(env.poolId);
 
-        crossTicks(s, env.poolId, snap.tick, tick, zfo);
-
         (uint256 sqrtMin, uint256 sqrtMax) = env.modules.priceImpact
             .sqrtPriceBounds(snap.spots.ammPrice, snap.spots.index, snap.emas.ammPrice, snap.emas.index);
         if (sqrtAmmPrice < sqrtMin || sqrtAmmPrice > sqrtMax) revert PriceImpactTooHigh();
@@ -715,8 +724,7 @@ library PerpLogic {
         (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = env.modules.fees.fees();
         uint256 volume = sr.delta.amount1().abs();
 
-        sr.lpFeeAmt = volume.fullMulDivUp(lpFee, E6);
-        POOL_MANAGER.unlock(abi.encode(DONATE, abi.encode(sr.lpFeeAmt)));
+        sr.lpFeeAmt = crossTicksAndAccrueLpFees(s, env.poolId, snap, tick, sqrtAmmPrice, zfo, lpFee, startingLiquidity);
 
         sr.protocolFeeAmt = volume.fullMulDivUp(env.protocolFee, E6);
         sr.creatorFeeAmt = volume.fullMulDivUp(creatorFee, E6);
@@ -995,6 +1003,7 @@ library PerpLogic {
         if (tick <= currentTick) {
             s.ticks[tick].cumlFundingOppX96 = s.cumls.fundingX96;
             s.ticks[tick].cumlFundingDivSqrtPOppX96 = s.cumls.fundingDivSqrtPX96;
+            s.ticks[tick].lpFeeGrowthOutsideX128 = s.cumls.lpFeeGrowthGlobalX128;
         }
 
         emit TickInitialized(tick, s.ticks[tick].cumlFundingOppX96, s.ticks[tick].cumlFundingDivSqrtPOppX96);
@@ -1012,28 +1021,95 @@ library PerpLogic {
         }
     }
 
-    function crossTicks(PerpStorage storage s, PoolId poolId, int24 startingTick, int24 endingTick, bool zeroForOne)
-        internal
-    {
-        int24 tick = zeroForOne ? startingTick - 1 : startingTick;
+    function crossTicksAndAccrueLpFees(
+        PerpStorage storage s,
+        PoolId poolId,
+        Snapshot memory snap,
+        int24 endingTick,
+        uint160 endingSqrtPrice,
+        bool zeroForOne,
+        uint24 lpFee,
+        uint128 liquidity
+    ) internal returns (uint256 lpFeeAmt) {
+        int24 tick = zeroForOne ? snap.tick - 1 : snap.tick;
+        uint160 sqrtPrice = snap.sqrtAmmPrice;
         bool isInitialized;
 
         while (true) {
-            (tick, isInitialized) = nextInitializedTickWithinOneWord(poolId, tick, zeroForOne);
+            (int24 nextTick, bool nextInitialized) = nextInitializedTickWithinOneWord(poolId, tick, zeroForOne);
+            if (zeroForOne ? nextTick < endingTick : nextTick > endingTick) {
+                lpFeeAmt += accrueLpFeeGrowth(s, sqrtPrice, endingSqrtPrice, liquidity, lpFee);
+                break;
+            }
 
-            if (zeroForOne ? tick < endingTick : tick > endingTick) break;
+            uint160 nextSqrtPrice = TickMath.getSqrtPriceAtTick(nextTick);
+            lpFeeAmt += accrueLpFeeGrowth(s, sqrtPrice, nextSqrtPrice, liquidity, lpFee);
 
+            isInitialized = nextInitialized;
+            tick = nextTick;
             if (isInitialized) {
                 TickInfo storage tickInfo = s.ticks[tick];
                 unchecked {
                     tickInfo.cumlFundingOppX96 = s.cumls.fundingX96 - tickInfo.cumlFundingOppX96;
                     tickInfo.cumlFundingDivSqrtPOppX96 = s.cumls.fundingDivSqrtPX96 - tickInfo.cumlFundingDivSqrtPOppX96;
+                    tickInfo.lpFeeGrowthOutsideX128 = s.cumls.lpFeeGrowthGlobalX128 - tickInfo.lpFeeGrowthOutsideX128;
                 }
+
+                (, int128 liquidityNet) = StateLibrary.getTickLiquidity(POOL_MANAGER, poolId, tick);
+                unchecked {
+                    if (zeroForOne) liquidityNet = -liquidityNet;
+                }
+                liquidity = LiquidityMath.addDelta(liquidity, liquidityNet);
             }
+
+            sqrtPrice = nextSqrtPrice;
             if (zeroForOne) tick--;
         }
 
-        if (startingTick != endingTick) emit TicksCrossed(startingTick, endingTick, zeroForOne);
+        if (snap.tick != endingTick) emit TicksCrossed(snap.tick, endingTick, zeroForOne);
+    }
+
+    function accrueLpFeeGrowth(
+        PerpStorage storage s,
+        uint160 sqrtPriceA,
+        uint160 sqrtPriceB,
+        uint128 liquidity,
+        uint24 lpFee
+    ) internal returns (uint256 feeAmt) {
+        if (sqrtPriceA == sqrtPriceB || liquidity == 0 || lpFee == 0) return 0;
+
+        uint256 volume = LiqAmts.getAmount1ForLiquidity(sqrtPriceA, sqrtPriceB, liquidity);
+        feeAmt = volume.fullMulDivUp(lpFee, E6);
+        if (feeAmt != 0) {
+            unchecked {
+                s.cumls.lpFeeGrowthGlobalX128 += feeAmt.fullMulDiv(Q128, liquidity);
+            }
+        }
+    }
+
+    function makerLpFeesAccrued(Maker memory maker, uint256 lpFeeGrowthInsideX128) internal pure returns (uint256) {
+        unchecked {
+            return (lpFeeGrowthInsideX128 - maker.lastLpFeeGrowthInsideX128).fullMulDiv(maker.liquidity, Q128);
+        }
+    }
+
+    function lpFeeGrowthInside(PerpStorage storage s, int24 lowerTick, int24 upperTick, int24 currentTick)
+        internal
+        view
+        returns (uint256 feeGrowthInsideX128)
+    {
+        uint256 feeGrowthGlobalX128 = s.cumls.lpFeeGrowthGlobalX128;
+        uint256 lowerFeeGrowthOutsideX128 = s.ticks[lowerTick].lpFeeGrowthOutsideX128;
+        uint256 upperFeeGrowthOutsideX128 = s.ticks[upperTick].lpFeeGrowthOutsideX128;
+
+        unchecked {
+            uint256 feeGrowthBelowX128 =
+                currentTick >= lowerTick ? lowerFeeGrowthOutsideX128 : feeGrowthGlobalX128 - lowerFeeGrowthOutsideX128;
+            uint256 feeGrowthAboveX128 =
+                currentTick < upperTick ? upperFeeGrowthOutsideX128 : feeGrowthGlobalX128 - upperFeeGrowthOutsideX128;
+
+            feeGrowthInsideX128 = feeGrowthGlobalX128 - feeGrowthBelowX128 - feeGrowthAboveX128;
+        }
     }
 
     function makerCumlFunding(PerpStorage storage s, int24 lowerTick, int24 upperTick, int24 currentTick)
