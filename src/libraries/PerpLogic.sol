@@ -278,14 +278,13 @@ library PerpLogic {
         Capacity memory cap = proratedCapacity(maker.capacity, liquidityAmount, oldLiquidity);
         updateCapacity(s, cap, false);
 
+        int256 liqFeeAmt =
+            valBefore.fullMulDiv(liquidityAmount, oldLiquidity).fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
         int256 equityBefore;
         unchecked {
             equityBefore = marginBeforeLiqFee + pnlBefore;
         }
-        if (isHealthy(equityBefore, valBefore, pos.liqMarginRatio)) revert NotLiquidatable();
-
-        int256 liqFeeAmt =
-            valBefore.fullMulDiv(liquidityAmount, oldLiquidity).fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
+        if (isHealthy(equityBefore - liqFeeAmt, valBefore, pos.liqMarginRatio)) revert NotLiquidatable();
         int256 netMargin;
         unchecked {
             netMargin = marginBeforeLiqFee - liqFeeAmt;
@@ -496,11 +495,13 @@ library PerpLogic {
         unchecked {
             settledMargin = pos.margin.toInt256() - accruedFees;
         }
+        int256 liqFeeAmt =
+            uint256(perpAmount).fullMulDiv(snap.markPrice, Q96).fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
         int256 equityBefore;
         unchecked {
             equityBefore = settledMargin + pnlBefore;
         }
-        if (isHealthy(equityBefore, valBefore, pos.liqMarginRatio)) revert NotLiquidatable();
+        if (isHealthy(equityBefore - liqFeeAmt, valBefore, pos.liqMarginRatio)) revert NotLiquidatable();
 
         int256 perpDelta = oldPerpDelta > 0 ? -perpAmount.toInt256() : perpAmount.toInt256();
         SwapResult memory sr = swap(s, env, perpDelta, snap);
@@ -508,9 +509,6 @@ library PerpLogic {
         Delta netDelta = pos.delta + sr.delta;
 
         PricePair memory newSpots = applyTakerSwapState(s, env, snap, oldPerpDelta, netDelta.amount0(), sr);
-
-        uint256 closedVal = uint256(perpAmount).fullMulDiv(snap.markPrice, Q96);
-        int256 liqFeeAmt = closedVal.fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
         int256 netMargin;
         unchecked {
             netMargin = settledMargin - sr.totalFeeAmt - liqFeeAmt;
