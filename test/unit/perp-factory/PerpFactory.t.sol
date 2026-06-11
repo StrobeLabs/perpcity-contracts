@@ -15,13 +15,21 @@ import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IUnlockCallback} from "@uniswap/v4-core/src/interfaces/callback/IUnlockCallback.sol";
 import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {IPerpFactory} from "../../../src/interfaces/IPerpFactory.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
-import {POOL_MANAGER, Q96, MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96} from "../../../src/libraries/Constants.sol";
+import {LibClone} from "@solady/src/utils/LibClone.sol";
+import {
+    POOL_MANAGER,
+    Q96,
+    MIN_SQRT_PRICE_X96,
+    MAX_SQRT_PRICE_X96,
+    TICK_SPACING
+} from "../../../src/libraries/Constants.sol";
 import {console2} from "forge-std/console2.sol";
 
 contract CreatePerpTest is Base {
@@ -111,6 +119,36 @@ contract CreatePerpTest is Base {
 
         vm.expectRevert(IPerpFactory.StartingPriceTooHigh.selector);
         PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT);
+    }
+
+    function test_createPerp_DirectPoolInitializeRevertsAndDoesNotBlockFactory() public {
+        bytes32 baseSalt = keccak256(abi.encode(address(this), PERP_SALT));
+        address currency0 = LibClone.predictDeterministicAddress(
+            address(ACCOUNTING_TOKEN_IMPL), keccak256(abi.encode(baseSalt, 0)), address(PERP_FACTORY)
+        );
+        address currency1 = LibClone.predictDeterministicAddress(
+            address(ACCOUNTING_TOKEN_IMPL), keccak256(abi.encode(baseSalt, 1)), address(PERP_FACTORY)
+        );
+        if (currency0 > currency1) (currency0, currency1) = (currency1, currency0);
+
+        PoolKey memory predictedPoolKey = PoolKey({
+            currency0: Currency.wrap(currency0),
+            currency1: Currency.wrap(currency1),
+            fee: 0,
+            tickSpacing: TICK_SPACING,
+            hooks: IHooks(TEST_PERP_GUARD_HOOK)
+        });
+
+        vm.prank(makeAddr("attacker"));
+        vm.expectRevert();
+        POOL_MANAGER.initialize(predictedPoolKey, uint160(Q96));
+
+        Perp perp = Perp(
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
+        );
+
+        assert(PERP_FACTORY.perps(address(perp)));
+        assertEq(PoolId.unwrap(perp.POOL_ID()), PoolId.unwrap(predictedPoolKey.toId()));
     }
 
     function test_unlockCallback_Reverts_NotPoolManager() public {
