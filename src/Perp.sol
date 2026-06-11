@@ -12,6 +12,7 @@ import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -59,6 +60,8 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// remain available for these positions once they fall below the backstop threshold.
 
 contract Perp is IUnlockCallback, ERC721, Ownable {
+    using SafeCastLib for *;
+
     IProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER;
 
     uint256 public immutable EMA_WINDOW;
@@ -234,7 +237,8 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         _consumeTimelock();
         Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.beacon = newBeacon;
-        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots);
+        snap.spots.index = newBeacon.index().toUint128();
+        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
         emit SetBeacon(address(newBeacon));
     }
 
@@ -242,7 +246,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         _consumeTimelock();
         Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.pricing = newPricing;
-        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots);
+        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
         emit SetPricingModule(address(newPricing));
     }
 
@@ -250,7 +254,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         _consumeTimelock();
         Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.funding = newFunding;
-        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots);
+        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
         emit SetFundingModule(address(newFunding));
     }
 
@@ -258,7 +262,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         _consumeTimelock();
         Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.fees = newFees;
-        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots);
+        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
         emit SetFeesModule(address(newFees));
     }
 
@@ -266,7 +270,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         _consumeTimelock();
         Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.marginRatios = newMarginRatios;
-        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots);
+        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
         emit SetMarginRatiosModule(address(newMarginRatios));
     }
 
@@ -274,7 +278,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         _consumeTimelock();
         Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.priceImpact = newPriceImpact;
-        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots);
+        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
         emit SetPriceImpactModule(address(newPriceImpact));
     }
 

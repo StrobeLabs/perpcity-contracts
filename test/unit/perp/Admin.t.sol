@@ -24,6 +24,15 @@ contract FixedFunding is IFunding {
     }
 }
 
+contract IndexAndEmaFunding is IFunding {
+    using SafeCastLib for *;
+
+    function funding(PricePair memory spots, PricePair memory emas) external pure returns (int88) {
+        uint256 encoded = uint256(spots.index) / Q96 * 1e12 + uint256(emas.index) / Q96;
+        return encoded.toInt256().toInt88();
+    }
+}
+
 contract FixedFees is IFees {
     uint64 public immutable longFee;
     uint64 public immutable shortFee;
@@ -44,6 +53,24 @@ contract FixedFees is IFees {
     function liqFee() external pure returns (uint24) {
         return 0;
     }
+}
+
+contract FixedBeacon is IBeacon {
+    uint256 internal immutable _index;
+
+    constructor(uint256 index_) {
+        _index = index_;
+    }
+
+    function index() external view returns (uint256) {
+        return _index;
+    }
+
+    function twAvg(uint32) external view returns (uint256) {
+        return _index;
+    }
+
+    function increaseCardinalityCap(uint16) external pure {}
 }
 
 contract AdminTest is Base {
@@ -156,13 +183,31 @@ contract AdminTest is Base {
     }
 
     function test_setBeacon() public {
-        IBeacon newBeacon = IBeacon(makeAddr("newBeacon"));
+        IBeacon newBeacon = new FixedBeacon(60 * Q96);
         vm.prank(PERP_OWNER);
         perp.submit(abi.encodeCall(Perp.setBeacon, newBeacon));
         skip(timelock);
         perp.setBeacon(newBeacon);
         (IBeacon beacon,,,,,) = perp.modules();
         assertEq(address(beacon), address(newBeacon));
+    }
+
+    function test_setBeacon_RefreshesRatesWithNewBeaconIndexAndBoundaryEma() public {
+        IFunding funding = new IndexAndEmaFunding();
+        vm.startPrank(PERP_OWNER);
+        perp.submit(abi.encodeCall(Perp.setFundingModule, funding));
+        skip(timelock);
+        perp.setFundingModule(funding);
+
+        IBeacon newBeacon = new FixedBeacon(75 * Q96);
+        perp.submit(abi.encodeCall(Perp.setBeacon, newBeacon));
+        skip(timelock);
+        perp.setBeacon(newBeacon);
+        vm.stopPrank();
+
+        Rates memory rates = perp.rates();
+        assertEq(rates.fundingPerDay, int88(75 * 1e12 + 50));
+        assertEq(rates.lastTouch, block.timestamp);
     }
 
     function test_setPricingModule() public {
