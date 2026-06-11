@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import "./Events.sol";
+import "./Constants.sol";
+import "./Structs.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {BitMath} from "@uniswap/v4-core/src/libraries/BitMath.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {TickBitmap} from "@uniswap/v4-core/src/libraries/TickBitmap.sol";
+import {LiquidityMath} from "@uniswap/v4-core/src/libraries/LiquidityMath.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
+
+library PerpTickLogic {
+    using FixedPointMathLib for *;
+
+    function crossTicksAndAccrueLpFees(
+        PerpStorage storage s,
+        PoolId poolId,
+        Snapshot memory snap,
+        int24 endingTick,
+        uint160 endingSqrtPrice,
+        bool zeroForOne,
+        uint24 lpFee,
+        uint128 liquidity
+    ) external returns (uint256 lpFeeAmt) {
+        int24 tick = zeroForOne ? snap.tick - 1 : snap.tick;
+        uint160 sqrtPrice = snap.sqrtAmmPrice;
+        bool isInitialized;
+
+        while (true) {
+            (int24 nextTick, bool nextInitialized) = nextInitializedTickWithinOneWord(poolId, tick, zeroForOne);
+            if (zeroForOne ? nextTick < endingTick : nextTick > endingTick) {
+                lpFeeAmt += accrueLpFeeGrowth(s, sqrtPrice, endingSqrtPrice, liquidity, lpFee);
+                break;
+            }
+
+            uint160 nextSqrtPrice = TickMath.getSqrtPriceAtTick(nextTick);
+            lpFeeAmt += accrueLpFeeGrowth(s, sqrtPrice, nextSqrtPrice, liquidity, lpFee);
+
+            isInitialized = nextInitialized;
+            tick = nextTick;
+            if (isInitialized) {
+                TickInfo storage tickInfo = s.ticks[tick];
+                unchecked {
+                    tickInfo.cumlFundingOppX96 = s.cumls.fundingX96 - tickInfo.cumlFundingOppX96;
+                    tickInfo.cumlFundingDivSqrtPOppX96 = s.cumls.fundingDivSqrtPX96 - tickInfo.cumlFundingDivSqrtPOppX96;
+                    tickInfo.lpFeeGrowthOutsideX128 = s.cumls.lpFeeGrowthGlobalX128 - tickInfo.lpFeeGrowthOutsideX128;
+                }
+
+                (, int128 liquidityNet) = StateLibrary.getTickLiquidity(POOL_MANAGER, poolId, tick);
+                unchecked {
+                    if (zeroForOne) liquidityNet = -liquidityNet;
+                }
+                liquidity = LiquidityMath.addDelta(liquidity, liquidityNet);
+            }
+
+            sqrtPrice = nextSqrtPrice;
+            if (zeroForOne) tick--;
+        }
+
+        if (snap.tick != endingTick) emit TicksCrossed(snap.tick, endingTick, zeroForOne);
+    }
+
+    function accrueLpFeeGrowth(
+        PerpStorage storage s,
+        uint160 sqrtPriceA,
+        uint160 sqrtPriceB,
+        uint128 liquidity,
+        uint24 lpFee
+    ) internal returns (uint256 feeAmt) {
+        if (sqrtPriceA == sqrtPriceB || liquidity == 0 || lpFee == 0) return 0;
+
+        uint256 volume = LiqAmts.getAmount1ForLiquidity(sqrtPriceA, sqrtPriceB, liquidity);
+        feeAmt = volume.fullMulDivUp(lpFee, E6);
+        if (feeAmt != 0) {
+            unchecked {
+                s.cumls.lpFeeGrowthGlobalX128 += feeAmt.fullMulDiv(Q128, liquidity);
+            }
+        }
+    }
+
+    function nextInitializedTickWithinOneWord(PoolId poolId, int24 tick, bool lte)
+        internal
+        view
+        returns (int24 next, bool initialized)
+    {
+        unchecked {
+            int24 compressed = TickBitmap.compress(tick, TICK_SPACING);
+
+            if (lte) {
+                (int16 wordPos, uint8 bitPos) = TickBitmap.position(compressed);
+                uint256 mask = type(uint256).max >> (uint256(type(uint8).max) - bitPos);
+                uint256 masked = StateLibrary.getTickBitmap(POOL_MANAGER, poolId, wordPos) & mask;
+
+                initialized = masked != 0;
+                next = initialized
+                    ? (compressed - int24(uint24(bitPos - BitMath.mostSignificantBit(masked)))) * TICK_SPACING
+                    : (compressed - int24(uint24(bitPos))) * TICK_SPACING;
+            } else {
+                (int16 wordPos, uint8 bitPos) = TickBitmap.position(++compressed);
+                uint256 mask = ~((uint256(1) << bitPos) - 1);
+                uint256 masked = StateLibrary.getTickBitmap(POOL_MANAGER, poolId, wordPos) & mask;
+
+                initialized = masked != 0;
+                next = initialized
+                    ? (compressed + int24(uint24(BitMath.leastSignificantBit(masked) - bitPos))) * TICK_SPACING
+                    : (compressed + int24(uint24(type(uint8).max - bitPos))) * TICK_SPACING;
+            }
+        }
+    }
+}

@@ -5,11 +5,9 @@ import "./Errors.sol";
 import "./Events.sol";
 import "./Constants.sol";
 import "./Structs.sol";
+import {PerpAmmLogic} from "./PerpAmmLogic.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {BitMath} from "@uniswap/v4-core/src/libraries/BitMath.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {TickBitmap} from "@uniswap/v4-core/src/libraries/TickBitmap.sol";
-import {LiquidityMath} from "@uniswap/v4-core/src/libraries/LiquidityMath.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
@@ -17,7 +15,7 @@ import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SignedFixedPointMathLib} from "./SignedFixedPointMathLib.sol";
 import {BalanceDelta as Delta, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
-import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 
 /// @dev OVERVIEW
 /// This library contains the core accounting, AMM, and risk logic for a single perp market. It is stateless: Perp owns
@@ -319,7 +317,7 @@ library PerpLogic {
             s.positions[posId] = pos;
             s.makers[posId] = maker;
             emit MakerAdjusted(posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
-            emitMakerLiquidated(posId, liquidityAmount, liqFeeAmt);
+            emit MakerLiquidated(posId, liquidityAmount, liqFeeAmt.toUint256());
         } else {
             deleteTicks(s, env.poolId, maker.tickLower, maker.tickUpper);
 
@@ -333,7 +331,7 @@ library PerpLogic {
                 s.takers[posId] = taker;
                 updateOpenInterest(s, 0, pos.delta.amount0());
                 emit MakerConverted(posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
-                emitMakerLiquidated(posId, liquidityAmount, liqFeeAmt);
+                emit MakerLiquidated(posId, liquidityAmount, liqFeeAmt.toUint256());
             } else {
                 int256 equity;
                 unchecked {
@@ -344,7 +342,7 @@ library PerpLogic {
                 transferMargin(s, -pos.margin.toInt128(), owner);
                 burn = true;
                 emit MakerClosed(posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
-                emitMakerLiquidated(posId, liquidityAmount, liqFeeAmt);
+                emit MakerLiquidated(posId, liquidityAmount, liqFeeAmt.toUint256());
                 delete s.positions[posId];
             }
 
@@ -406,7 +404,7 @@ library PerpLogic {
 
         Snapshot memory snap = accrue(s, env);
 
-        SwapResult memory sr = swap(s, env, p.perpDelta, snap);
+        SwapResult memory sr = PerpAmmLogic.swap(s, env, p.perpDelta, snap);
         checkTakerAmountLimits(sr.delta, p.amt1Limit);
 
         PricePair memory newSpots = applyTakerSwapState(s, env, snap, 0, sr.delta.amount0(), sr);
@@ -440,7 +438,7 @@ library PerpLogic {
 
         Snapshot memory snap = accrue(s, env);
 
-        SwapResult memory sr = swap(s, env, p.perpDelta, snap);
+        SwapResult memory sr = PerpAmmLogic.swap(s, env, p.perpDelta, snap);
         checkTakerAmountLimits(sr.delta, p.amt1Limit);
 
         Delta netDelta = pos.delta + sr.delta;
@@ -515,7 +513,7 @@ library PerpLogic {
         if (isHealthy(equityBefore - liqFeeAmt, valBefore, pos.liqMarginRatio)) revert NotLiquidatable();
 
         int256 perpDelta = oldPerpDelta > 0 ? -perpAmount.toInt256() : perpAmount.toInt256();
-        SwapResult memory sr = swap(s, env, perpDelta, snap);
+        SwapResult memory sr = PerpAmmLogic.swap(s, env, perpDelta, snap);
 
         Delta netDelta = pos.delta + sr.delta;
 
@@ -536,7 +534,7 @@ library PerpLogic {
             s.positions[posId] = pos;
             s.takers[posId] = currentTaker(s);
             emit TakerAdjusted(posId, sr, funding, util);
-            emitTakerLiquidated(posId, perpAmount, liqFeeAmt);
+            emit TakerLiquidated(posId, perpAmount, liqFeeAmt.toUint256());
         } else {
             int256 equity;
             unchecked {
@@ -546,7 +544,7 @@ library PerpLogic {
             closeTaker(s, owner, posId, remainingEquity);
             burn = true;
             emit TakerClosed(posId, sr, funding, util);
-            emitTakerLiquidated(posId, perpAmount, liqFeeAmt);
+            emit TakerLiquidated(posId, perpAmount, liqFeeAmt.toUint256());
         }
 
         // Liquidation fees are outgoing margin transfers, so insolvency socialization can haircut them.
@@ -592,14 +590,14 @@ library PerpLogic {
 
     function donate(PerpStorage storage s, uint128 amount) external {
         unchecked {
-            s.feeFund.insurance += creditInsurance(s.solvencyState, amount).toUint80();
+            s.feeFund.insurance += PerpAmmLogic.creditInsurance(s.solvencyState, amount).toUint80();
         }
         SafeTransferLib.safeTransferFrom(USDC, msg.sender, address(this), amount);
         emit Donated(msg.sender, amount, s.solvencyState.badDebt, s.feeFund.insurance);
     }
 
     function accrue(PerpStorage storage s, Env memory env) public returns (Snapshot memory snap) {
-        (snap.tick, snap.sqrtAmmPrice, snap.spots.ammPrice) = poolState(env.poolId);
+        (snap.tick, snap.sqrtAmmPrice, snap.spots.ammPrice) = PerpAmmLogic.poolState(env.poolId);
         snap.spots.index = env.modules.beacon.index().toUint128();
 
         Rates memory lastRates = s.rates;
@@ -699,60 +697,6 @@ library PerpLogic {
         return totalDelta - feeDelta;
     }
 
-    function swap(PerpStorage storage s, Env memory env, int256 perpDelta, Snapshot memory snap)
-        internal
-        returns (SwapResult memory sr)
-    {
-        if (perpDelta == 0) return SwapResult(Delta.wrap(0), snap.spots.ammPrice, 0, 0, 0, 0, 0);
-
-        bool zfo = perpDelta < 0;
-        uint128 startingLiquidity = StateLibrary.getLiquidity(POOL_MANAGER, env.poolId);
-        SwapParams memory params = SwapParams(zfo, perpDelta, zfo ? UNI_MIN_SQRT_PRICE : UNI_MAX_SQRT_PRICE);
-        bytes memory encodedDelta = POOL_MANAGER.unlock(abi.encode(SWAP, abi.encode(params)));
-        sr.delta = abi.decode(encodedDelta, (Delta));
-
-        if (sr.delta.amount0() != perpDelta) revert InsufficientLiquidityToFill();
-
-        int24 tick;
-        uint160 sqrtAmmPrice;
-        (tick, sqrtAmmPrice, sr.ammPrice) = poolState(env.poolId);
-
-        (uint256 sqrtMin, uint256 sqrtMax) = env.modules.priceImpact
-            .sqrtPriceBounds(snap.spots.ammPrice, snap.spots.index, snap.emas.ammPrice, snap.emas.index);
-        if (sqrtAmmPrice < sqrtMin || sqrtAmmPrice > sqrtMax) revert PriceImpactTooHigh();
-
-        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = env.modules.fees.fees();
-        uint256 volume = sr.delta.amount1().abs();
-
-        sr.lpFeeAmt = crossTicksAndAccrueLpFees(s, env.poolId, snap, tick, sqrtAmmPrice, zfo, lpFee, startingLiquidity);
-
-        sr.protocolFeeAmt = volume.fullMulDivUp(env.protocolFee, E6);
-        sr.creatorFeeAmt = volume.fullMulDivUp(creatorFee, E6);
-        sr.insuranceFeeAmt = volume.fullMulDivUp(insuranceFee, E6);
-
-        FeeFund memory feeFund = s.feeFund;
-        uint256 nonInsuranceFeeAmt;
-        unchecked {
-            nonInsuranceFeeAmt = sr.protocolFeeAmt + sr.creatorFeeAmt;
-        }
-        uint256 remainingNonInsuranceFees = socializeLoss(s.solvencyState, nonInsuranceFeeAmt);
-        if (nonInsuranceFeeAmt != 0) {
-            uint256 protocolFees = remainingNonInsuranceFees.fullMulDiv(sr.protocolFeeAmt, nonInsuranceFeeAmt);
-            unchecked {
-                feeFund.protocolFees += protocolFees.toUint80();
-                feeFund.creatorFees += (remainingNonInsuranceFees - protocolFees).toUint80();
-            }
-        }
-        unchecked {
-            feeFund.insurance += creditInsurance(s.solvencyState, sr.insuranceFeeAmt).toUint80();
-        }
-        s.feeFund = feeFund;
-
-        unchecked {
-            sr.totalFeeAmt = (sr.lpFeeAmt + sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt).toInt256();
-        }
-    }
-
     function isHealthy(int256 equity, uint256 posVal, uint24 refMr) internal pure returns (bool) {
         unchecked {
             return (equity <= 0 ? 0 : equity.toUint256().fullMulDiv(E6, posVal == 0 ? 1 : posVal)) >= refMr;
@@ -838,23 +782,6 @@ library PerpLogic {
         cap.short = oldCapacity.short.fullMulDivUp(amount, total).toUint128();
     }
 
-    function creditInsurance(SolvencyState storage solvency, uint256 originalAmt)
-        internal
-        returns (uint256 remainingAmt)
-    {
-        if (originalAmt == 0) return 0;
-
-        uint256 debt = solvency.badDebt;
-        if (debt == 0) return originalAmt;
-
-        uint256 debtPayment = originalAmt > debt ? debt : originalAmt;
-        unchecked {
-            solvency.badDebt = (debt - debtPayment).toUint128();
-
-            remainingAmt = originalAmt - debtPayment;
-        }
-    }
-
     function accountBadDebt(PerpStorage storage s, int256 equity) internal returns (uint256 remainingEquity) {
         if (equity >= 0) return equity.toUint256();
         remainingEquity = 0;
@@ -873,39 +800,6 @@ library PerpLogic {
             s.solvencyState.badDebt += (badDebt - insurance).toUint128();
         }
         emit BadDebtAccounted(badDebt, s.feeFund.insurance, s.solvencyState.badDebt);
-    }
-
-    function socializeLoss(SolvencyState storage solvency, uint256 originalAmt)
-        internal
-        returns (uint256 remainingAmt)
-    {
-        if (originalAmt == 0) return 0;
-
-        uint256 debt = solvency.badDebt;
-        uint256 margin = solvency.totalMargin;
-
-        if (debt == 0) return originalAmt;
-        if (margin == 0) revert NoSystemFunds();
-
-        uint256 fee = debt >= margin ? originalAmt : originalAmt.fullMulDivUp(debt, margin);
-        if (fee > debt) fee = debt;
-
-        unchecked {
-            solvency.badDebt -= fee.toUint128();
-        }
-
-        emit LossSocialized(originalAmt, fee, solvency.badDebt);
-        unchecked {
-            return originalAmt - fee;
-        }
-    }
-
-    function emitMakerLiquidated(uint256 posId, uint128 liquidityAmount, int256 liqFeeAmt) internal {
-        emit MakerLiquidated(posId, liquidityAmount, liqFeeAmt.toUint256());
-    }
-
-    function emitTakerLiquidated(uint256 posId, uint128 perpAmount, int256 liqFeeAmt) internal {
-        emit TakerLiquidated(posId, perpAmount, liqFeeAmt.toUint256());
     }
 
     function closeTaker(PerpStorage storage s, address equityRecipient, uint256 posId, uint256 equity) internal {
@@ -994,6 +888,12 @@ library PerpLogic {
         }
     }
 
+    function makerLpFeesAccrued(Maker memory maker, uint256 lpFeeGrowthInsideX128) internal pure returns (uint256) {
+        unchecked {
+            return (lpFeeGrowthInsideX128 - maker.lastLpFeeGrowthInsideX128).fullMulDiv(maker.liquidity, Q128);
+        }
+    }
+
     function isTickInitialized(PoolId poolId, int24 tick) internal view returns (bool) {
         (uint128 tickLowerLiquidityGrossBefore,,,) = StateLibrary.getTickInfo(POOL_MANAGER, poolId, tick);
         return tickLowerLiquidityGrossBefore > 0;
@@ -1018,78 +918,6 @@ library PerpLogic {
         if (!isTickInitialized(poolId, tickB)) {
             delete s.ticks[tickB];
             emit TickDeleted(tickB);
-        }
-    }
-
-    function crossTicksAndAccrueLpFees(
-        PerpStorage storage s,
-        PoolId poolId,
-        Snapshot memory snap,
-        int24 endingTick,
-        uint160 endingSqrtPrice,
-        bool zeroForOne,
-        uint24 lpFee,
-        uint128 liquidity
-    ) internal returns (uint256 lpFeeAmt) {
-        int24 tick = zeroForOne ? snap.tick - 1 : snap.tick;
-        uint160 sqrtPrice = snap.sqrtAmmPrice;
-        bool isInitialized;
-
-        while (true) {
-            (int24 nextTick, bool nextInitialized) = nextInitializedTickWithinOneWord(poolId, tick, zeroForOne);
-            if (zeroForOne ? nextTick < endingTick : nextTick > endingTick) {
-                lpFeeAmt += accrueLpFeeGrowth(s, sqrtPrice, endingSqrtPrice, liquidity, lpFee);
-                break;
-            }
-
-            uint160 nextSqrtPrice = TickMath.getSqrtPriceAtTick(nextTick);
-            lpFeeAmt += accrueLpFeeGrowth(s, sqrtPrice, nextSqrtPrice, liquidity, lpFee);
-
-            isInitialized = nextInitialized;
-            tick = nextTick;
-            if (isInitialized) {
-                TickInfo storage tickInfo = s.ticks[tick];
-                unchecked {
-                    tickInfo.cumlFundingOppX96 = s.cumls.fundingX96 - tickInfo.cumlFundingOppX96;
-                    tickInfo.cumlFundingDivSqrtPOppX96 = s.cumls.fundingDivSqrtPX96 - tickInfo.cumlFundingDivSqrtPOppX96;
-                    tickInfo.lpFeeGrowthOutsideX128 = s.cumls.lpFeeGrowthGlobalX128 - tickInfo.lpFeeGrowthOutsideX128;
-                }
-
-                (, int128 liquidityNet) = StateLibrary.getTickLiquidity(POOL_MANAGER, poolId, tick);
-                unchecked {
-                    if (zeroForOne) liquidityNet = -liquidityNet;
-                }
-                liquidity = LiquidityMath.addDelta(liquidity, liquidityNet);
-            }
-
-            sqrtPrice = nextSqrtPrice;
-            if (zeroForOne) tick--;
-        }
-
-        if (snap.tick != endingTick) emit TicksCrossed(snap.tick, endingTick, zeroForOne);
-    }
-
-    function accrueLpFeeGrowth(
-        PerpStorage storage s,
-        uint160 sqrtPriceA,
-        uint160 sqrtPriceB,
-        uint128 liquidity,
-        uint24 lpFee
-    ) internal returns (uint256 feeAmt) {
-        if (sqrtPriceA == sqrtPriceB || liquidity == 0 || lpFee == 0) return 0;
-
-        uint256 volume = LiqAmts.getAmount1ForLiquidity(sqrtPriceA, sqrtPriceB, liquidity);
-        feeAmt = volume.fullMulDivUp(lpFee, E6);
-        if (feeAmt != 0) {
-            unchecked {
-                s.cumls.lpFeeGrowthGlobalX128 += feeAmt.fullMulDiv(Q128, liquidity);
-            }
-        }
-    }
-
-    function makerLpFeesAccrued(Maker memory maker, uint256 lpFeeGrowthInsideX128) internal pure returns (uint256) {
-        unchecked {
-            return (lpFeeGrowthInsideX128 - maker.lastLpFeeGrowthInsideX128).fullMulDiv(maker.liquidity, Q128);
         }
     }
 
@@ -1150,43 +978,8 @@ library PerpLogic {
         }
     }
 
-    function nextInitializedTickWithinOneWord(PoolId poolId, int24 tick, bool lte)
-        internal
-        view
-        returns (int24 next, bool initialized)
-    {
-        unchecked {
-            int24 compressed = TickBitmap.compress(tick, TICK_SPACING);
-
-            if (lte) {
-                (int16 wordPos, uint8 bitPos) = TickBitmap.position(compressed);
-                uint256 mask = type(uint256).max >> (uint256(type(uint8).max) - bitPos);
-                uint256 masked = StateLibrary.getTickBitmap(POOL_MANAGER, poolId, wordPos) & mask;
-
-                initialized = masked != 0;
-                next = initialized
-                    ? (compressed - int24(uint24(bitPos - BitMath.mostSignificantBit(masked)))) * TICK_SPACING
-                    : (compressed - int24(uint24(bitPos))) * TICK_SPACING;
-            } else {
-                (int16 wordPos, uint8 bitPos) = TickBitmap.position(++compressed);
-                uint256 mask = ~((1 << bitPos) - 1);
-                uint256 masked = StateLibrary.getTickBitmap(POOL_MANAGER, poolId, wordPos) & mask;
-
-                initialized = masked != 0;
-                next = initialized
-                    ? (compressed + int24(uint24(BitMath.leastSignificantBit(masked) - bitPos))) * TICK_SPACING
-                    : (compressed + int24(uint24(type(uint8).max - bitPos))) * TICK_SPACING;
-            }
-        }
-    }
-
     function currentTaker(PerpStorage storage s) internal view returns (Taker memory) {
         return Taker(s.cumls.longUtilPaymentsX96, s.cumls.shortUtilPaymentsX96);
-    }
-
-    function poolState(PoolId poolId) internal view returns (int24 tick, uint160 sqrtAmmPriceX96, uint128 ammPriceX96) {
-        (sqrtAmmPriceX96, tick,,) = StateLibrary.getSlot0(POOL_MANAGER, poolId);
-        ammPriceX96 = uint128(sqrtAmmPriceX96.fullMulDivN(sqrtAmmPriceX96, Q96_RES));
     }
 
     function markPrice(IPricing pricing, PricePair memory spots, PricePair memory emas)
@@ -1218,7 +1011,7 @@ library PerpLogic {
         if (marginDelta > 0) {
             SafeTransferLib.safeTransferFrom(USDC, msg.sender, address(this), marginDelta.abs());
         } else if (marginDelta < 0) {
-            SafeTransferLib.safeTransfer(USDC, to, socializeLoss(s.solvencyState, marginDelta.abs()));
+            SafeTransferLib.safeTransfer(USDC, to, PerpAmmLogic.socializeLoss(s.solvencyState, marginDelta.abs()));
         }
 
         unchecked {
