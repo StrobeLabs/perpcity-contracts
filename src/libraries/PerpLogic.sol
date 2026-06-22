@@ -133,10 +133,10 @@ library PerpLogic {
 
         refreshRatesAndEmas(s, env, snap.spots, snap.emas);
         transferMargin(s, p.margin.toInt128(), address(this));
-        emit MakerOpened(posId);
+        emit MakerOpened(posId, p.holder);
     }
 
-    function adjustMaker(PerpStorage storage s, Env memory env, AdjustMakerParams calldata p)
+    function adjustMaker(PerpStorage storage s, Env memory env, AdjustMakerParams calldata p, address owner)
         external
         returns (bool burn)
     {
@@ -207,7 +207,16 @@ library PerpLogic {
 
             s.positions[p.posId] = pos;
             s.makers[p.posId] = maker;
-            emit MakerAdjusted(p.posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
+            emit MakerAdjusted(
+                p.posId,
+                owner,
+                p.marginDelta,
+                p.liquidityDelta,
+                timeFees.funding,
+                timeFees.longUtil,
+                timeFees.shortUtil,
+                lpFees
+            );
         } else {
             int256 equity;
             unchecked {
@@ -232,11 +241,29 @@ library PerpLogic {
                 s.positions[p.posId] = pos;
                 s.takers[p.posId] = taker;
                 updateOpenInterest(s, 0, pos.delta.amount0());
-                emit MakerConverted(p.posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
+                emit MakerConverted(
+                    p.posId,
+                    owner,
+                    p.marginDelta,
+                    p.liquidityDelta,
+                    timeFees.funding,
+                    timeFees.longUtil,
+                    timeFees.shortUtil,
+                    lpFees
+                );
             } else {
                 transferMargin(s, -(pos.margin.toInt128() + pos.delta.amount1()), msg.sender);
                 burn = true;
-                emit MakerClosed(p.posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
+                emit MakerClosed(
+                    p.posId,
+                    owner,
+                    p.marginDelta,
+                    p.liquidityDelta,
+                    timeFees.funding,
+                    timeFees.longUtil,
+                    timeFees.shortUtil,
+                    lpFees
+                );
                 delete s.positions[p.posId];
             }
 
@@ -316,7 +343,7 @@ library PerpLogic {
             }
             s.positions[posId] = pos;
             s.makers[posId] = maker;
-            emit MakerAdjusted(posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
+            emit MakerAdjusted(posId, owner, 0, 0, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
             emit MakerLiquidated(posId, liquidityAmount, liqFeeAmt.toUint256());
         } else {
             deleteTicks(s, env.poolId, maker.tickLower, maker.tickUpper);
@@ -330,7 +357,7 @@ library PerpLogic {
                 Taker memory taker = currentTaker(s);
                 s.takers[posId] = taker;
                 updateOpenInterest(s, 0, pos.delta.amount0());
-                emit MakerConverted(posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
+                emit MakerConverted(posId, owner, 0, 0, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
                 emit MakerLiquidated(posId, liquidityAmount, liqFeeAmt.toUint256());
             } else {
                 int256 equity;
@@ -341,7 +368,7 @@ library PerpLogic {
                 pos.margin = remainingEquity.toUint128();
                 transferMargin(s, -pos.margin.toInt128(), owner);
                 burn = true;
-                emit MakerClosed(posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
+                emit MakerClosed(posId, owner, 0, 0, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
                 emit MakerLiquidated(posId, liquidityAmount, liqFeeAmt.toUint256());
                 delete s.positions[posId];
             }
@@ -426,10 +453,10 @@ library PerpLogic {
 
         transferMargin(s, p.margin.toInt128(), address(this));
         removeSwapFeesFromMargin(s, sr);
-        emit TakerOpened(posId, sr);
+        emit TakerOpened(posId, p.holder, p.margin, sr);
     }
 
-    function adjustTaker(PerpStorage storage s, Env memory env, AdjustTakerParams calldata p)
+    function adjustTaker(PerpStorage storage s, Env memory env, AdjustTakerParams calldata p, address owner)
         external
         returns (bool burn)
     {
@@ -468,7 +495,7 @@ library PerpLogic {
 
             s.positions[p.posId] = pos;
             s.takers[p.posId] = taker;
-            emit TakerAdjusted(p.posId, sr, funding, util);
+            emit TakerAdjusted(p.posId, owner, p.marginDelta, sr, funding, util);
         } else {
             int256 equity;
             unchecked {
@@ -477,7 +504,7 @@ library PerpLogic {
             if (equity < 0) revert NegativeEquity();
             closeTaker(s, msg.sender, p.posId, equity.toUint256());
             burn = true;
-            emit TakerClosed(p.posId, sr, funding, util);
+            emit TakerClosed(p.posId, owner, p.marginDelta, sr, funding, util);
         }
     }
 
@@ -533,7 +560,7 @@ library PerpLogic {
             if (!healthImproved(equityBefore, valBefore, netMargin + pnlAfter, valAfter)) revert HealthNotImproved();
             s.positions[posId] = pos;
             s.takers[posId] = currentTaker(s);
-            emit TakerAdjusted(posId, sr, funding, util);
+            emit TakerAdjusted(posId, owner, 0, sr, funding, util);
             emit TakerLiquidated(posId, perpAmount, liqFeeAmt.toUint256());
         } else {
             int256 equity;
@@ -543,7 +570,7 @@ library PerpLogic {
             uint256 remainingEquity = accountBadDebt(s, equity);
             closeTaker(s, owner, posId, remainingEquity);
             burn = true;
-            emit TakerClosed(posId, sr, funding, util);
+            emit TakerClosed(posId, owner, 0, sr, funding, util);
             emit TakerLiquidated(posId, perpAmount, liqFeeAmt.toUint256());
         }
 

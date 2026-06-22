@@ -315,7 +315,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
     function adjustMaker(AdjustMakerParams calldata params) external {
         if (!_isApprovedOrOwner(msg.sender, params.posId)) revert UnauthorizedCaller();
         if (s.makers[params.posId].liquidity == 0) revert NonMakerPosition();
-        bool burn = PerpLogic.adjustMaker(s, env(), params);
+        bool burn = PerpLogic.adjustMaker(s, env(), params, ownerOf(params.posId));
         if (burn) _burn(params.posId);
     }
 
@@ -342,7 +342,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
     function adjustTaker(AdjustTakerParams calldata params) external {
         if (!_isApprovedOrOwner(msg.sender, params.posId)) revert UnauthorizedCaller();
         if (s.makers[params.posId].liquidity != 0) revert NonTakerPosition();
-        bool burn = PerpLogic.adjustTaker(s, env(), params);
+        bool burn = PerpLogic.adjustTaker(s, env(), params, ownerOf(params.posId));
         if (burn) _burn(params.posId);
     }
 
