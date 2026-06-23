@@ -26,13 +26,21 @@ library PerpTickLogic {
         uint24 lpFee,
         uint128 liquidity
     ) external returns (uint256 lpFeeAmt) {
-        int24 tick = zeroForOne ? snap.tick - 1 : snap.tick;
+        // Search inclusively from the pre-swap tick in both directions. A zero-for-one swap can cross
+        // `snap.tick` itself when it is an initialized boundary the price descends through; starting at
+        // `snap.tick - 1` skipped it and left that tick's funding/LP outside-growth stale. The lte search
+        // returns `snap.tick` only when it is initialized, and the gt search (one-for-zero) still excludes
+        // it, so this is a no-op for one-for-zero.
+        int24 tick = snap.tick;
         uint160 sqrtPrice = snap.sqrtAmmPrice;
         bool isInitialized;
 
         while (true) {
             (int24 nextTick, bool nextInitialized) = nextInitializedTickWithinOneWord(poolId, tick, zeroForOne);
-            if (zeroForOne ? nextTick < endingTick : nextTick > endingTick) {
+            // Cross initialized ticks in (endingTick, snap.tick] for zero-for-one and (snap.tick, endingTick]
+            // for one-for-zero: include the upper boundary, exclude the lower. Zero-for-one therefore stops
+            // at (not past) endingTick, mirroring V4's post-swap tick and avoiding an over-cross.
+            if (zeroForOne ? nextTick <= endingTick : nextTick > endingTick) {
                 lpFeeAmt += accrueLpFeeGrowth(s, sqrtPrice, endingSqrtPrice, liquidity, lpFee);
                 break;
             }
