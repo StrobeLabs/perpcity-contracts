@@ -5,10 +5,39 @@ import "./Structs.sol";
 
 /* MAKER */
 
-event MakerOpened(uint256 posId);
-event MakerAdjusted(uint256 posId, int256 funding, uint256 longUtilFees, uint256 shortUtilFees, uint256 lpFees);
-event MakerConverted(uint256 posId, int256 funding, uint256 longUtilFees, uint256 shortUtilFees, uint256 lpFees);
-event MakerClosed(uint256 posId, int256 funding, uint256 longUtilFees, uint256 shortUtilFees, uint256 lpFees);
+// `owner` is the position NFT owner (ownerOf(posId)); on liquidation `marginDelta`/`liquidityDelta` are 0 since
+// the liquidatee made no margin/liquidity request -- the forced amounts are in MakerLiquidated.
+event MakerOpened(uint256 posId, address indexed owner);
+event MakerAdjusted(
+    uint256 posId,
+    address indexed owner,
+    int128 marginDelta,
+    int128 liquidityDelta,
+    int256 funding,
+    uint256 longUtilFees,
+    uint256 shortUtilFees,
+    uint256 lpFees
+);
+event MakerConverted(
+    uint256 posId,
+    address indexed owner,
+    int128 marginDelta,
+    int128 liquidityDelta,
+    int256 funding,
+    uint256 longUtilFees,
+    uint256 shortUtilFees,
+    uint256 lpFees
+);
+event MakerClosed(
+    uint256 posId,
+    address indexed owner,
+    int128 marginDelta,
+    int128 liquidityDelta,
+    int256 funding,
+    uint256 longUtilFees,
+    uint256 shortUtilFees,
+    uint256 lpFees
+);
 event MakerLiquidated(uint256 indexed posId, uint128 liquidityAmount, uint256 liqFee);
 event MakerBackstopped(
     uint256 posId,
@@ -22,9 +51,15 @@ event MakerBackstopped(
 
 /* TAKER */
 
-event TakerOpened(uint256 posId, SwapResult sr);
-event TakerAdjusted(uint256 posId, SwapResult sr, int256 funding, uint256 utilFees);
-event TakerClosed(uint256 posId, SwapResult sr, int256 funding, uint256 utilFees);
+// `owner` is the position NFT owner (ownerOf(posId)); on liquidation `marginDelta` is 0 since the liquidatee
+// made no margin request -- the forced perp amount is in TakerLiquidated.
+event TakerOpened(uint256 posId, address indexed owner, uint128 margin, SwapResult sr);
+event TakerAdjusted(
+    uint256 posId, address indexed owner, int128 marginDelta, SwapResult sr, int256 funding, uint256 utilFees
+);
+event TakerClosed(
+    uint256 posId, address indexed owner, int128 marginDelta, SwapResult sr, int256 funding, uint256 utilFees
+);
 event TakerLiquidated(uint256 indexed posId, uint128 perpAmount, uint256 liqFee);
 event TakerBackstopped(uint256 posId, uint128 marginIn, address posRecipient, int256 funding, uint256 utilFees);
 
