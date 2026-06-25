@@ -60,6 +60,11 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 /// action. After actions that change spots, open interest, or capacity, PerpLogic refreshes EMAs and asks modules for
 /// new funding and utilization rates.
 ///
+/// Accrual is lazy and does not split elapsed time across external beacon updates. If the beacon index changes while a
+/// market is idle, the next touch or market action accrues the full idle interval at the previously cached funding rate;
+/// the funding rate implied by the new index only applies after rates are refreshed. Keepers can reduce this
+/// path-dependence by touching markets when beacon updates occur.
+///
 /// Funding is settled against position margin when a position is adjusted, liquidated, backstopped, closed, or
 /// converted. Positive settled funding is subtracted from margin; negative settled funding credits margin. Utilization
 /// payments are charged to takers over time and credited to makers that supplied consumed capacity.
@@ -637,6 +642,8 @@ library PerpLogic {
         snap.emas = calcEmas(s.emas, snap.spots, env.emaWindow, dt);
         snap.markPrice = markPrice(env.modules.pricing, snap.spots, snap.emas);
 
+        // Lazy accrual applies the previously cached rates to the full elapsed interval. Newly observed beacon/index
+        // values affect EMAs, mark price, and the next cached funding rate, but do not split funding for this interval.
         int256 fundingAccrued = lastRates.fundingPerDay.sFullMulDiv(dtDays.toInt256(), WAD, false);
         unchecked {
             s.cumls.fundingX96 += fundingAccrued;
