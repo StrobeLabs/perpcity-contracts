@@ -112,6 +112,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         EMA_WINDOW = emaWindow;
         s.emas = PricePair({ammPrice: index, index: index});
         s.rates.lastTouch = uint40(block.timestamp);
+        s.rates.lastMark = PerpLogic.markPrice(modules.pricing, s.emas, s.emas);
         nextPosId = 1;
     }
 

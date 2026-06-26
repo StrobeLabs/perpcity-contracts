@@ -60,6 +60,10 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 /// action. After actions that change spots, open interest, or capacity, PerpLogic refreshes EMAs and asks modules for
 /// new funding and utilization rates.
 ///
+/// Accrual is lazy and does not split elapsed time across external beacon updates. If the beacon index changes while a
+/// market is idle, the next touch or market action accrues the full idle interval at the previously cached funding rate
+/// and mark price; the funding and mark prices implied by the new index only apply after rates are refreshed.
+///
 /// Funding is settled against position margin when a position is adjusted, liquidated, backstopped, closed, or
 /// converted. Positive settled funding is subtracted from margin; negative settled funding credits margin. Utilization
 /// payments are charged to takers over time and credited to makers that supplied consumed capacity.
@@ -643,7 +647,7 @@ library PerpLogic {
             s.cumls.fundingDivSqrtPX96 += fundingAccrued.sFullMulDiv(INT_Q96, snap.sqrtAmmPrice, false);
         }
 
-        uint256 dtDaysMultMark = dtDays.fullMulDiv(snap.markPrice, Q96);
+        uint256 dtDaysMultMark = dtDays.fullMulDiv(lastRates.lastMark, Q96);
         uint256 longUtilFeesAccrued = lastRates.longUtilFeePerDay.mulWad(dtDaysMultMark);
         uint256 shortUtilFeesAccrued = lastRates.shortUtilFeePerDay.mulWad(dtDaysMultMark);
 
@@ -672,6 +676,7 @@ library PerpLogic {
 
         newRates.lastTouch = uint40(block.timestamp);
         s.emas = newEmas;
+        newRates.lastMark = markPrice(env.modules.pricing, newSpots, s.emas);
 
         uint256 longUtil = s.cap.long == 0 ? type(uint24).max : s.oi.long.fullMulDiv(E6, s.cap.long);
         uint256 shortUtil = s.cap.short == 0 ? type(uint24).max : s.oi.short.fullMulDiv(E6, s.cap.short);
