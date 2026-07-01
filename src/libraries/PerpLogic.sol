@@ -816,17 +816,14 @@ library PerpLogic {
 
         uint256 badDebt = equity.abs();
         uint256 insurance = s.feeFund.insurance;
-        if (badDebt <= insurance) {
-            unchecked {
-                // Insurance is a separate reserve: coverage reduces the reserve and prevents uncovered bad debt,
-                // but does not increase withdrawable active collateral in totalMargin.
-                s.feeFund.insurance -= badDebt.toUint80();
-            }
-            return 0;
+        uint256 covered = badDebt > insurance ? insurance : badDebt;
+        if (covered != 0) {
+            // Consumed insurance becomes active collateral backing the winning claim created by the loss.
+            s.feeFund.insurance = (insurance - covered).toUint80();
+            s.solvencyState.totalMargin += covered.toUint128();
         }
+        if (badDebt <= insurance) return 0;
 
-        // Drain the separate insurance reserve first; only the uncovered remainder is socialized as bad debt.
-        s.feeFund.insurance = 0;
         uint256 uncovered;
         unchecked {
             // `badDebt > insurance` is guaranteed by the early return above, so this cannot underflow.
