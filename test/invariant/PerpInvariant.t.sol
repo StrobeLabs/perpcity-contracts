@@ -68,6 +68,24 @@ contract PerpInvariantTest is Base {
         assertLe(shortfall, SOLVENCY_ROUNDING_TOLERANCE, "perp USDC short of obligations beyond rounding tolerance");
     }
 
+    /// @dev Bucket solvency: totalMargin is the active collateral pool, while FeeFund buckets are separate reserves.
+    /// Insurance-covered losses reduce feeFund.insurance and prevent badDebt, but must not be credited into totalMargin.
+    /// The actual USDC balance must cover the sum of these explicit accounting buckets.
+    function invariant_accountingBucketsCovered() public view {
+        uint256 perpUsdc = SafeTransferLib.balanceOf(USDC, address(perp));
+        SolvencyState memory solvency = perp.solvencyState();
+        FeeFund memory feeFund = perp.feeFund();
+
+        uint256 accounted = uint256(solvency.totalMargin) + uint256(feeFund.insurance) + uint256(feeFund.creatorFees)
+            + uint256(feeFund.protocolFees);
+        if (accounted <= perpUsdc) return;
+
+        uint256 shortfall = accounted - perpUsdc;
+        assertLe(
+            shortfall, SOLVENCY_ROUNDING_TOLERANCE, "perp USDC short of accounting buckets beyond rounding tolerance"
+        );
+    }
+
     /// @dev Capacity bound: open interest never exceeds available capacity.
     function invariant_capacity_geq_oi() public view {
         OpenInterest memory oi = perp.openInterest();

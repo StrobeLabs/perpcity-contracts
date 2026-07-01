@@ -779,6 +779,7 @@ library PerpLogic {
 
     function removeSwapFeesFromMargin(PerpStorage storage s, SwapResult memory sr) internal {
         unchecked {
+            // Non-LP swap fees leave withdrawable active collateral and accrue in FeeFund buckets instead.
             s.solvencyState.totalMargin -= (sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt).toUint128();
         }
     }
@@ -817,11 +818,14 @@ library PerpLogic {
         uint256 insurance = s.feeFund.insurance;
         if (badDebt <= insurance) {
             unchecked {
+                // Insurance is a separate reserve: coverage reduces the reserve and prevents uncovered bad debt,
+                // but does not increase withdrawable active collateral in totalMargin.
                 s.feeFund.insurance -= badDebt.toUint80();
             }
             return 0;
         }
 
+        // Drain the separate insurance reserve first; only the uncovered remainder is socialized as bad debt.
         s.feeFund.insurance = 0;
         uint256 uncovered;
         unchecked {

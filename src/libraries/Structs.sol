@@ -113,14 +113,17 @@ struct Capacity {
     uint128 short;
 }
 
-/// @dev Accrued protocol-owned and market-owned fee balances.
+/// @dev Accrued protocol-owned and market-owned fee balances. Insurance is a reserve bucket separate from
+/// withdrawable active collateral; when it absorbs losses, it reduces uncovered bad debt rather than being credited to
+/// totalMargin.
 struct FeeFund {
     uint80 insurance;
     uint80 creatorFees;
     uint80 protocolFees;
 }
 
-/// @dev Market-level solvency state used for bad debt socialization.
+/// @dev Market-level solvency state used for bad debt socialization. totalMargin tracks withdrawable active collateral,
+/// including settled margin and unclaimed position profits, and intentionally excludes FeeFund reserves.
 struct SolvencyState {
     uint128 badDebt;
     uint128 totalMargin;

@@ -15,12 +15,22 @@ contract AccountBadDebtHarness {
         s.feeFund.insurance = insurance_;
     }
 
+    function seed(uint128 badDebt_, uint80 insurance_, uint128 totalMargin_) external {
+        s.solvencyState.badDebt = badDebt_;
+        s.feeFund.insurance = insurance_;
+        s.solvencyState.totalMargin = totalMargin_;
+    }
+
     function badDebt() external view returns (uint128) {
         return s.solvencyState.badDebt;
     }
 
     function insurance() external view returns (uint80) {
         return s.feeFund.insurance;
+    }
+
+    function totalMargin() external view returns (uint128) {
+        return s.solvencyState.totalMargin;
     }
 
     function accountBadDebt(int256 equity) external returns (uint256) {
@@ -48,6 +58,15 @@ contract AccountBadDebtTest is Test {
         assertEq(remaining, 0);
         assertEq(harness.insurance(), 600, "insurance absorbs the loss");
         assertEq(harness.badDebt(), 0, "no bad debt booked");
+    }
+
+    function test_accountBadDebt_InsuranceCoverageDoesNotCreditTotalMargin() public {
+        harness.seed(0, 1000, 5000);
+        uint256 remaining = harness.accountBadDebt(-400);
+        assertEq(remaining, 0);
+        assertEq(harness.insurance(), 600, "insurance reserve reduced");
+        assertEq(harness.badDebt(), 0, "covered loss is not recorded as bad debt");
+        assertEq(harness.totalMargin(), 5000, "insurance is separate from active totalMargin");
     }
 
     function test_accountBadDebt_AccumulatesUncoveredLoss() public {
