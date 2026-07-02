@@ -349,8 +349,15 @@ library PerpLogic {
             deleteTicks(s, env.poolId, maker.tickLower, maker.tickUpper);
 
             if (pos.delta.amount0() != 0) {
-                if (netMargin < 0) revert NegativeMargin();
-                pos.margin = netMargin.toUint256().toUint128();
+                int256 equity;
+                unchecked {
+                    equity = netMargin + pos.delta.amount1();
+                }
+                uint256 remainingEquity = accountBadDebt(s, equity);
+                // If this liquidation is insolvent, the converted taker starts with 0 margin and remains immediately
+                // liquidatable; closing that residual perp exposure can realize additional bad debt.
+                pos.margin = remainingEquity.toUint128();
+                pos.delta = toBalanceDelta(pos.delta.amount0(), 0);
                 (pos.initMarginRatio, pos.liqMarginRatio, pos.backstopMarginRatio) =
                     env.modules.marginRatios.takerMarginRatios();
                 s.positions[posId] = pos;
