@@ -66,14 +66,14 @@ contract LiquidateMakerTest is Base {
         Taker memory taker1After = takerDetails(perp, makerPos1Id);
         assertEq(maker1After.liquidity, 0);
         assertTrue(maker1PosAfter.delta.amount0() != 0);
-        assertEq(maker1PosAfter.delta.amount1(), 0);
+        assertTrue(maker1PosAfter.delta.amount1() != 0);
         assertTrue(taker1After.lastLongUtilPaymentsX96 != 0 || taker1After.lastShortUtilPaymentsX96 != 0);
         assertGt(USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT), liquidationFeeRecipientBalanceBefore);
         uint128 badDebtAfter = perp.solvencyState().badDebt;
         assertEq(badDebtAfter, 0);
     }
 
-    function test_liquidateMaker_SettlesResidualUsdWithoutBadDebt() public {
+    function test_liquidateMaker_PreservesResidualUsdWithoutBadDebt() public {
         deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
         vm.startPrank(TAKER_1_OPENER);
         USDC.safeApprove(address(perp), TAKER_1_MARGIN);
@@ -100,7 +100,7 @@ contract LiquidateMakerTest is Base {
         assertEq(perp.solvencyState().badDebt, badDebtBefore);
         assertGt(maker1PosAfter.margin, 0);
         assertTrue(maker1PosAfter.delta.amount0() != 0);
-        assertEq(maker1PosAfter.delta.amount1(), 0);
+        assertTrue(maker1PosAfter.delta.amount1() != 0);
     }
 
     function test_liquidateMaker_Partial() public {
@@ -213,7 +213,12 @@ contract LiquidateMakerTest is Base {
         );
     }
 
-    function test_liquidateMaker_FullConversionAccountsBadDebtWhenResidualPerpIsInsolvent() public {
+    /// @dev H-06 follow-up: a fee-insolvent full maker liquidation still converts (no NegativeMargin
+    /// revert), but bad debt is no longer recognized on cash-only equity at conversion — booking it
+    /// there ignores the perp leg's value, over-socializing debt the leg may cover while forgiving
+    /// quote debt the owner could reclaim by closing. Instead the shortfall folds into the preserved
+    /// quote leg, and the follow-up taker liquidation realizes the perp leg and settles true equity.
+    function test_liquidateMaker_FullConversionDefersBadDebtToTakerLiquidation() public {
         Perp highLiqFeePerp = deployPerpWithLiqFee(2e6, "maker-full-insolvent");
 
         deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
@@ -240,11 +245,20 @@ contract LiquidateMakerTest is Base {
 
         assertEq(makerAfter.liquidity, 0);
         assertTrue(convertedPos.delta.amount0() != 0);
-        assertEq(convertedPos.delta.amount1(), 0);
+        assertTrue(convertedPos.delta.amount1() != 0); // fee shortfall folded into the preserved quote leg
         assertEq(convertedPos.margin, 0);
         (uint24 takerInit,,) = MARGIN_RATIOS.takerMarginRatios();
         assertEq(convertedPos.initMarginRatio, takerInit);
-        assertGt(highLiqFeePerp.solvencyState().badDebt, badDebtBefore);
+        assertEq(highLiqFeePerp.solvencyState().badDebt, badDebtBefore, "no bad debt booked at conversion");
+
+        vm.prank(LIQUIDATOR);
+        highLiqFeePerp.liquidateTaker(
+            highLiqFeeMakerPosId,
+            LIQUIDATION_FEE_RECIPIENT,
+            int256(convertedPos.delta.amount0()).abs().toUint128()
+        );
+
+        assertGt(highLiqFeePerp.solvencyState().badDebt, badDebtBefore, "full close settles realized bad debt");
     }
 
     function test_liquidateMaker_Reverts_ZeroLiquidityAmount() public {
