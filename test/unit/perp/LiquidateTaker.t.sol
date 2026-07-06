@@ -153,10 +153,7 @@ contract LiquidateTakerTest is Base {
         vm.prank(TAKER_2_HOLDER);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: taker2PosId,
-                marginDelta: 0,
-                perpDelta: int256(uint256(closeAmount)),
-                amt1Limit: MAX_AMT1_IN
+                posId: taker2PosId, marginDelta: 0, perpDelta: int256(uint256(closeAmount)), amt1Limit: MAX_AMT1_IN
             })
         );
 
