@@ -253,9 +253,7 @@ contract LiquidateMakerTest is Base {
 
         vm.prank(LIQUIDATOR);
         highLiqFeePerp.liquidateTaker(
-            highLiqFeeMakerPosId,
-            LIQUIDATION_FEE_RECIPIENT,
-            int256(convertedPos.delta.amount0()).abs().toUint128()
+            highLiqFeeMakerPosId, LIQUIDATION_FEE_RECIPIENT, int256(convertedPos.delta.amount0()).abs().toUint128()
         );
 
         assertGt(highLiqFeePerp.solvencyState().badDebt, badDebtBefore, "full close settles realized bad debt");

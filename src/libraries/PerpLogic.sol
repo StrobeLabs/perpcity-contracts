@@ -356,8 +356,7 @@ library PerpLogic {
                 // insolvent conversion is immediately liquidatable, and liquidateTaker's full close
                 // realizes the perp leg and settles true equity through accountBadDebt.
                 if (netMargin < 0) {
-                    pos.delta =
-                        toBalanceDelta(pos.delta.amount0(), (pos.delta.amount1() + netMargin).toInt128());
+                    pos.delta = toBalanceDelta(pos.delta.amount0(), (pos.delta.amount1() + netMargin).toInt128());
                     pos.margin = 0;
                 } else {
                     pos.margin = netMargin.toUint256().toUint128();
