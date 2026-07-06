@@ -1044,12 +1044,14 @@ library PerpLogic {
     function transferMargin(PerpStorage storage s, int128 marginDelta, address to) internal {
         if (marginDelta > 0) {
             SafeTransferLib.safeTransferFrom(USDC, msg.sender, address(this), marginDelta.abs());
+            s.solvencyState.totalMargin += uint128(marginDelta);
         } else if (marginDelta < 0) {
-            SafeTransferLib.safeTransfer(USDC, to, PerpAmmLogic.socializeLoss(s.solvencyState, marginDelta.abs()));
-        }
-
-        unchecked {
-            s.solvencyState.totalMargin = (s.solvencyState.totalMargin.toInt256() + marginDelta).toUint256().toUint128();
+            // Payouts are socialized while bad debt exists: the recipient gets the post-haircut
+            // amount and the haircut extinguishes bad debt. Only the USDC that actually left the
+            // pool exits totalMargin; the retained haircut still backs claims counted there.
+            uint256 payout = PerpAmmLogic.socializeLoss(s.solvencyState, marginDelta.abs());
+            SafeTransferLib.safeTransfer(USDC, to, payout);
+            s.solvencyState.totalMargin -= payout.toUint128();
         }
         emit MarginTransferred(marginDelta, s.solvencyState.totalMargin);
     }

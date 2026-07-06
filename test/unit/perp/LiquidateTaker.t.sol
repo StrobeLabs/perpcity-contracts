@@ -174,6 +174,54 @@ contract LiquidateTakerTest is Base {
         );
     }
 
+    /// @dev M-06 regression: while bad debt exists, margin withdrawals are paid net of the
+    /// socialization haircut, so `totalMargin` must be debited only by the USDC actually paid
+    /// out. Pre-fix, the full requested amount was subtracted even though the haircut cash stayed
+    /// in the pool, deflating the loss-socialization denominator toward the M-05 underflow state.
+    function test_liquidateTaker_M06_WithdrawalWithBadDebtDebitsOnlyPaidAmount() public {
+        updateBeacon(INITIAL_INDEX * 1 / 2);
+        perp.touch();
+
+        skip(1 hours);
+        perp.touch();
+
+        skip(1 days);
+        perp.touch();
+
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, fullTakerAmount(taker1PosId));
+
+        SolvencyState memory solvencyBefore = perp.solvencyState();
+        assertGt(solvencyBefore.badDebt, 0);
+        uint256 holderBalanceBefore = USDC.balanceOf(TAKER_2_HOLDER);
+
+        // taker2 is short and in profit after the crash; withdrawing margin routes a
+        // socialized payout through transferMargin while bad debt is outstanding
+        uint128 withdrawal = 1e6;
+        vm.prank(TAKER_2_HOLDER);
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: taker2PosId,
+                marginDelta: -int128(withdrawal),
+                perpDelta: 0,
+                amt1Limit: 0
+            })
+        );
+
+        SolvencyState memory solvencyAfter = perp.solvencyState();
+        uint256 received = USDC.balanceOf(TAKER_2_HOLDER) - holderBalanceBefore;
+
+        assertLt(received, withdrawal, "withdrawal was haircut");
+        assertEq(
+            solvencyBefore.badDebt - solvencyAfter.badDebt, withdrawal - received, "haircut extinguished bad debt"
+        );
+        assertEq(
+            solvencyBefore.totalMargin - solvencyAfter.totalMargin,
+            received,
+            "margin debited only by the paid amount"
+        );
+    }
+
     function test_liquidateTaker_Reverts_PartialHealthNotImproved() public {
         updateBeacon(INITIAL_INDEX * 11 / 20);
         perp.touch();
