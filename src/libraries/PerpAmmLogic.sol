@@ -27,7 +27,12 @@ library PerpAmmLogic {
 
         bool zfo = perpDelta < 0;
         uint128 startingLiquidity = StateLibrary.getLiquidity(POOL_MANAGER, env.poolId);
-        SwapParams memory params = SwapParams(zfo, perpDelta, zfo ? UNI_MIN_SQRT_PRICE : UNI_MAX_SQRT_PRICE);
+        // Price limits are clamped to the allowed maker tick band so the pool can never rest where
+        // every allowed range is inactive (currentTick == MAX_TICK strands buys until a sell
+        // re-enters the band). Swaps needing liquidity beyond the band stop at the limit and fail
+        // the all-or-nothing fill check below; a swap starting exactly at a limit is rejected by
+        // the pool's own price-limit validation instead.
+        SwapParams memory params = SwapParams(zfo, perpDelta, zfo ? MIN_SWAP_SQRT_PRICE : MAX_SWAP_SQRT_PRICE);
         bytes memory encodedDelta = POOL_MANAGER.unlock(abi.encode(SWAP, abi.encode(params)));
         sr.delta = abi.decode(encodedDelta, (Delta));
 
