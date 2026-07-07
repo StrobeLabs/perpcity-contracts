@@ -82,10 +82,7 @@ contract TerminalTickTest is Base {
         // limit one price-wei below the boundary, keeping the top range active
         uint256 posId = perp.openTaker(
             OpenTakerParams({
-                holder: TAKER_1_HOLDER,
-                margin: takerMargin,
-                perpDelta: int256(amt0Above),
-                amt1Limit: MAX_AMT1_IN
+                holder: TAKER_1_HOLDER, margin: takerMargin, perpDelta: int256(amt0Above), amt1Limit: MAX_AMT1_IN
             })
         );
         vm.stopPrank();
