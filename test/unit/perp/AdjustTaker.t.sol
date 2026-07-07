@@ -302,6 +302,32 @@ contract AdjustTakerTest is Base {
         perp.adjustTaker(adjustTaker2Params);
     }
 
+    /// @dev Gas-griefing regression (mirrors the openTaker test): capacity-exceeding adjusts are
+    /// rejected before the swap runs. The bound sits halfway between measured post/pre-fix costs.
+    function test_adjustTaker_UtilizationRevertSkipsSwapGas() public {
+        // a successful adjust first, so the revert below runs against realistic warm state
+        vm.startPrank(TAKER_2_HOLDER);
+        perp.adjustTaker(
+            AdjustTakerParams({posId: taker2PosId, marginDelta: 0, perpDelta: -0.1e6, amt1Limit: MIN_AMT1_OUT})
+        );
+
+        // capacity-exceeding adjust on the same position
+        uint256 remainingShortCap = perp.capacity().short - perp.openInterest().short;
+        AdjustTakerParams memory params = AdjustTakerParams({
+            posId: taker2PosId, marginDelta: 0, perpDelta: -remainingShortCap.toInt256() - 1, amt1Limit: MIN_AMT1_OUT
+        });
+        uint256 gasBefore = gasleft();
+        try perp.adjustTaker(params) {
+            revert("should have reverted");
+        } catch {}
+        uint256 revertGas = gasBefore - gasleft();
+        vm.stopPrank();
+
+        // measured: ~8k post-fix (warm-slot pre-accrue exit) vs ~73k pre-fix (full swap path);
+        // 35k sits between with ~2x headroom on both sides
+        assertLt(revertGas, 35_000, "utilization revert skips the swap path");
+    }
+
     function test_adjustTaker_Reverts_MarginTooLow() public {
         AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
             posId: taker1PosId,
@@ -314,23 +340,79 @@ contract AdjustTakerTest is Base {
         perp.adjustTaker(adjustTaker1Params);
     }
 
+    /// @dev With consistent capacity accounting, the pre-swap utilization check binds at least as
+    /// tightly as pool liquidity (fillable - headroom == oi.short for pure taker flows), so
+    /// reaching InsufficientLiquidityToFill requires stored capacity to overstate fillable
+    /// liquidity. The wedge: a maker removing liquidity while price sits below their open price
+    /// removes more fillable amount0 than prorated capacity, leaving cap.long > fillable.
     function test_adjustTaker_Reverts_InsufficientLiquidityToFill() public {
-        AdjustTakerParams memory adjustTaker1Params =
-            AdjustTakerParams({posId: taker1PosId, marginDelta: 0, perpDelta: 1e6, amt1Limit: MAX_AMT1_IN});
+        // big maker2 so its later removal dominates the accounting gap
+        OpenMakerParams memory bigMaker2 = maker2Params;
+        bigMaker2.liquidity = 300000000;
+        bigMaker2.margin = 500e6;
+        deal(USDC, MAKER_2_OPENER, bigMaker2.margin);
+        vm.startPrank(MAKER_2_OPENER);
+        USDC.safeApprove(address(perp), bigMaker2.margin);
+        uint256 maker2PosId_ = perp.openMaker(bigMaker2);
+        vm.stopPrank();
+
+        // taker2 deepens the short, displacing price below maker2's open price
+        vm.prank(TAKER_2_HOLDER);
+        perp.adjustTaker(
+            AdjustTakerParams({posId: taker2PosId, marginDelta: 0, perpDelta: -0.8e6, amt1Limit: MIN_AMT1_OUT})
+        );
+
+        // maker2 removes 90% below its open price: capacity drops by the prorated open-price
+        // amount, fillable drops by the larger current-price amount
+        vm.prank(MAKER_2_HOLDER);
+        perp.adjustMaker(
+            AdjustMakerParams({
+                posId: maker2PosId_,
+                marginDelta: 0,
+                liquidityDelta: -int128(uint128(bigMaker2.liquidity)) * 9 / 10,
+                amt0Limit: MIN_AMT0_OUT,
+                amt1Limit: MIN_AMT1_OUT
+            })
+        );
+
+        // taker2 fully closes (in steps, letting the EMA follow so price impact stays in bounds)
+        vm.prank(TAKER_2_HOLDER);
+        perp.adjustTaker(
+            AdjustTakerParams({posId: taker2PosId, marginDelta: 0, perpDelta: 0.6e6, amt1Limit: MAX_AMT1_IN})
+        );
+        skip(1 hours);
+        perp.touch();
+        vm.prank(TAKER_2_HOLDER);
+        perp.adjustTaker(
+            AdjustTakerParams({posId: taker2PosId, marginDelta: 0, perpDelta: 0.6e6, amt1Limit: MAX_AMT1_IN})
+        );
+        skip(1 hours);
+        perp.touch();
+
+        // within capacity headroom (pre-swap check passes) but beyond fillable liquidity
+        uint128 headroom = perp.capacity().long - perp.openInterest().long;
+        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
+            posId: taker1PosId, marginDelta: 0, perpDelta: int256(uint256(headroom)), amt1Limit: MAX_AMT1_IN
+        });
         vm.expectRevert(InsufficientLiquidityToFill.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(adjustTaker1Params);
     }
 
     function test_adjustTaker_Reverts_PriceImpactTooHigh() public {
-        deal(USDC, MAKER_2_OPENER, MAKER_2_MARGIN);
+        // a large wide-range maker keeps capacity headroom far above the price-impact threshold,
+        // so the delta below passes the pre-swap utilization check yet breaks the 10% bound
+        OpenMakerParams memory bigMaker2 = maker2Params;
+        bigMaker2.liquidity = 300000000;
+        bigMaker2.margin = 500e6;
+        deal(USDC, MAKER_2_OPENER, bigMaker2.margin);
         vm.startPrank(MAKER_2_OPENER);
-        USDC.safeApprove(address(perp), MAKER_2_MARGIN);
-        perp.openMaker(maker2Params);
+        USDC.safeApprove(address(perp), bigMaker2.margin);
+        perp.openMaker(bigMaker2);
         vm.stopPrank();
 
         AdjustTakerParams memory adjustTaker1Params =
-            AdjustTakerParams({posId: taker1PosId, marginDelta: 0, perpDelta: 1.5e6, amt1Limit: MAX_AMT1_IN});
+            AdjustTakerParams({posId: taker1PosId, marginDelta: 0, perpDelta: 3e6, amt1Limit: MAX_AMT1_IN});
         vm.expectRevert(PriceImpactTooHigh.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(adjustTaker1Params);

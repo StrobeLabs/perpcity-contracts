@@ -429,6 +429,12 @@ library PerpLogic {
         if (p.margin < MIN_OPENING_MARGIN) revert MarginTooLow();
         if (p.perpDelta == 0) revert ZeroDelta();
 
+        // The post-open OI is fully determined by p.perpDelta, so capacity-exceeding opens are
+        // rejected before paying for the swap. Exact: nothing before updateOpenInterest changes
+        // oi or cap, and the swap fills perpDelta all-or-nothing. The post-swap check in
+        // updateOpenInterest remains the authoritative state update.
+        checkUtilization(nextOpenInterest(s.oi, 0, p.perpDelta), s.cap);
+
         Snapshot memory snap = accrue(s, env);
 
         SwapResult memory sr = PerpAmmLogic.swap(s, env, p.perpDelta, snap);
@@ -462,6 +468,12 @@ library PerpLogic {
     {
         Position memory pos = s.positions[p.posId];
         Taker memory taker = s.takers[p.posId];
+
+        // Same pre-swap rejection as openTaker: the post-adjust OI is fully determined by the
+        // current delta and p.perpDelta before the swap runs.
+        if (p.perpDelta != 0) {
+            checkUtilization(nextOpenInterest(s.oi, pos.delta.amount0(), pos.delta.amount0() + p.perpDelta), s.cap);
+        }
 
         Snapshot memory snap = accrue(s, env);
 
@@ -784,19 +796,26 @@ library PerpLogic {
     }
 
     function updateOpenInterest(PerpStorage storage s, int128 oldPerpDelta, int128 newPerpDelta) internal {
-        OpenInterest memory openInterest = s.oi;
-
-        unchecked {
-            if (oldPerpDelta > 0) openInterest.long -= oldPerpDelta.abs().toUint128();
-            else if (oldPerpDelta < 0) openInterest.short -= oldPerpDelta.abs().toUint128();
-
-            if (newPerpDelta > 0) openInterest.long += newPerpDelta.abs().toUint128();
-            else if (newPerpDelta < 0) openInterest.short += newPerpDelta.abs().toUint128();
-        }
+        OpenInterest memory openInterest = nextOpenInterest(s.oi, oldPerpDelta, newPerpDelta);
 
         checkUtilization(openInterest, s.cap);
         s.oi = openInterest;
         emit OpenInterestUpdated(openInterest);
+    }
+
+    function nextOpenInterest(OpenInterest memory oi, int256 oldPerpDelta, int256 newPerpDelta)
+        internal
+        pure
+        returns (OpenInterest memory)
+    {
+        unchecked {
+            if (oldPerpDelta > 0) oi.long -= oldPerpDelta.abs().toUint128();
+            else if (oldPerpDelta < 0) oi.short -= oldPerpDelta.abs().toUint128();
+
+            if (newPerpDelta > 0) oi.long += newPerpDelta.abs().toUint128();
+            else if (newPerpDelta < 0) oi.short += newPerpDelta.abs().toUint128();
+        }
+        return oi;
     }
 
     function proratedCapacity(Capacity memory oldCapacity, uint128 amount, uint128 total)
