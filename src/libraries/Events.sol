@@ -86,6 +86,9 @@ event SetMarginRatiosModule(address indexed marginRatios);
 event CreatorFeesCollected(uint256 amount, address recipient);
 event ProtocolFeesCollected(uint256 amount, address recipient);
 event MarginTransferred(int128 marginDelta, uint128 totalMargin);
+/// @dev Emitted when taker swap fees are reclassified out of the margin pool. Together with
+/// MarginTransferred, the last totalMargin-bearing event in a transaction is the final total.
+event SwapFeesRemovedFromMargin(uint256 feeAmount, uint128 totalMargin);
 event Submit(bytes4 indexed selector, bytes data, uint256 executableAt);
 event Revoke(address indexed caller, bytes4 indexed selector, bytes data);
 event TicksCrossed(int24 startingTick, int24 endingTick, bool zeroForOne);

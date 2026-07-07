@@ -778,9 +778,17 @@ library PerpLogic {
     }
 
     function removeSwapFeesFromMargin(PerpStorage storage s, SwapResult memory sr) internal {
+        uint256 feeAmt;
         unchecked {
-            s.solvencyState.totalMargin -= (sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt).toUint128();
+            feeAmt = sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt;
         }
+        if (feeAmt == 0) return;
+        unchecked {
+            s.solvencyState.totalMargin -= feeAmt.toUint128();
+        }
+        // openTaker removes fees after its MarginTransferred, so consumers need this follow-up to
+        // reconstruct the final totalMargin of the transaction
+        emit SwapFeesRemovedFromMargin(feeAmt, s.solvencyState.totalMargin);
     }
 
     function updateOpenInterest(PerpStorage storage s, int128 oldPerpDelta, int128 newPerpDelta) internal {
