@@ -819,6 +819,8 @@ library PerpLogic {
             unchecked {
                 s.feeFund.insurance -= badDebt.toUint80();
             }
+            // fully insured losses still consume insurance, so event-only monitors need this
+            emit BadDebtAccounted(badDebt, badDebt, s.feeFund.insurance, s.solvencyState.badDebt);
             return 0;
         }
 
@@ -832,7 +834,7 @@ library PerpLogic {
         // `toUint128()` caps a single event and the checked `+=` caps the cumulative total. A revert at the
         // uint128 ceiling is strictly safer than a wrap, which would under-haircut later withdrawals.
         s.solvencyState.badDebt += uncovered.toUint128();
-        emit BadDebtAccounted(badDebt, s.feeFund.insurance, s.solvencyState.badDebt);
+        emit BadDebtAccounted(badDebt, insurance, 0, s.solvencyState.badDebt);
     }
 
     function closeTaker(PerpStorage storage s, address equityRecipient, uint256 posId, uint256 equity) internal {
