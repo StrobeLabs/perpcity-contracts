@@ -82,6 +82,12 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 /// owner may revert if that owner cannot receive USDC; such positions can still become eligible for backstopping once
 /// they fall below the backstop threshold.
 ///
+/// Taker liquidation eligibility subtracts only the explicit liquidation fee from equity; the forced close then also
+/// charges swap fees on the closed volume and realizes slippage, all from position margin. Eligibility therefore lags
+/// a fee-inclusive health measure by up to the swap-fee rate times position value, and the taker liquidation margin
+/// ratio is the buffer that must absorb these closing costs: modules must set it comfortably above the liquidation-fee
+/// rate plus the total swap-fee rate plus a slippage allowance, or boundary liquidations can realize bad debt.
+///
 /// Risk checks also enforce utilization bounds and price-impact bounds. Trades or liquidity removals revert if they
 /// would leave taker open interest above available capacity. Swaps revert if the post-swap AMM price is outside the
 /// sqrt-price bounds returned by the PriceImpact module.
@@ -508,6 +514,12 @@ library PerpLogic {
         }
     }
 
+    /// @dev Eligibility deliberately subtracts only the deterministic liquidation fee from equity.
+    /// The forced close additionally charges swap fees on the closed volume and realizes slippage —
+    /// both from position margin — so recognition lags a fee-inclusive measure by up to the total
+    /// swap-fee rate times value, and the realized equity is lower than the gate implies. Slippage
+    /// is unknowable at gate time, so the gate cannot be exact; the liquidation margin ratio is the
+    /// buffer that must absorb all closing costs (see MARGIN RATIOS docs above and IMarginRatios).
     function liquidateTaker(
         PerpStorage storage s,
         Env memory env,
