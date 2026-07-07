@@ -82,6 +82,11 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 /// owner may revert if that owner cannot receive USDC; such positions can still become eligible for backstopping once
 /// they fall below the backstop threshold.
 ///
+/// The backstop restoration gate checks full equity against the liquidation margin ratio, whereas liquidation
+/// eligibility subtracts the prospective liquidation fee from equity first. The gate is therefore a floor, not a
+/// safety guarantee: a minimum-accepted backstop can be liquidatable in the very next transaction, and backstoppers
+/// are responsible for sizing the added margin above liqMarginRatio plus the liquidation fee if they intend to hold.
+///
 /// Risk checks also enforce utilization bounds and price-impact bounds. Trades or liquidity removals revert if they
 /// would leave taker open interest above available capacity. Swaps revert if the post-swap AMM price is outside the
 /// sqrt-price bounds returned by the PriceImpact module.
@@ -381,6 +386,12 @@ library PerpLogic {
         transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
     }
 
+    /// @dev The post-backstop gate requires full equity to satisfy the liquidation margin ratio,
+    /// while liquidation eligibility subtracts the prospective liquidation fee from equity first.
+    /// A backstop near the accepted minimum can therefore leave the received position immediately
+    /// liquidatable in the next transaction. Backstoppers who intend to keep the position should
+    /// size marginIn to clear liqMarginRatio plus the full-size liquidation fee (or restore to the
+    /// initial margin ratio); the gate here is a floor, not a safety guarantee.
     function backstopMaker(PerpStorage storage s, Env memory env, uint256 posId, uint128 marginIn, address posRecipient)
         external
     {
@@ -578,6 +589,12 @@ library PerpLogic {
         transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
     }
 
+    /// @dev The post-backstop gate requires full equity to satisfy the liquidation margin ratio,
+    /// while liquidation eligibility subtracts the prospective liquidation fee from equity first.
+    /// A backstop near the accepted minimum can therefore leave the received position immediately
+    /// liquidatable in the next transaction. Backstoppers who intend to keep the position should
+    /// size marginIn to clear liqMarginRatio plus the full-size liquidation fee (or restore to the
+    /// initial margin ratio); the gate here is a floor, not a safety guarantee.
     function backstopTaker(PerpStorage storage s, Env memory env, uint256 posId, uint128 marginIn, address posRecipient)
         external
     {
