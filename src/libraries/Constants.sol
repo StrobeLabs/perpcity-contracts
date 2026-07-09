@@ -21,8 +21,13 @@ uint160 constant MIN_SQRT_PRICE_X96 = 79228162514264337593543951; // sqrt(1e-6) 
 uint160 constant MAX_SQRT_PRICE_X96 = 79228162514264337593543950336000; // sqrt(1e6) * 2^96
 int24 constant MIN_TICK = -138180; // slightly less than TickMath.getTickAtSqrtPrice(MIN_SQRT_PRICE_X96)
 int24 constant MAX_TICK = 138180; // slightly more than TickMath.getTickAtSqrtPrice(MAX_SQRT_PRICE_X96)
-uint160 constant UNI_MIN_SQRT_PRICE = 4295128740; // copied from uniswap
-uint160 constant UNI_MAX_SQRT_PRICE = 1461446703485210103287273052203988822378723970341; // copied from uniswap
+/// @dev Swap price limits clamped to the allowed maker tick band. V4 liquidity in [lower, upper) is
+/// active only while currentTick < tickUpper, so the pool must never rest at MAX_TICK (all allowed
+/// ranges inactive; buys would revert until a sell re-enters the band). Buys stop one below
+/// TickMath.getSqrtPriceAtTick(MAX_TICK) so the tick stays < MAX_TICK; sells stop exactly at
+/// TickMath.getSqrtPriceAtTick(MIN_TICK), which is safe because the lower bound is inclusive.
+uint160 constant MAX_SWAP_SQRT_PRICE = 79299443975792720780679863727830; // getSqrtPriceAtTick(MAX_TICK) - 1
+uint160 constant MIN_SWAP_SQRT_PRICE = 79156945126914824732836954; // getSqrtPriceAtTick(MIN_TICK)
 
 /* POOL ACTION NUMBERS */
 
