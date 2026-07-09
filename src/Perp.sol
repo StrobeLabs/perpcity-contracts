@@ -6,6 +6,7 @@ import "./libraries/Events.sol";
 import "./libraries/Constants.sol";
 import "./libraries/Structs.sol";
 import {PerpLogic} from "./libraries/PerpLogic.sol";
+import {PerpPreviewLogic} from "./libraries/PerpPreviewLogic.sol";
 import {ERC721} from "@solady/src/tokens/ERC721.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -143,6 +144,14 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
 
     function takerDetails(uint256 posId) external view returns (Taker memory) {
         return s.takers[posId];
+    }
+
+    /// @notice Read-only settled preview of a position's current economic state: margin with pending LP fees,
+    /// funding, and utilization settled to now, plus value, PnL, equity, and health flags. Uses the same lazy-accrual
+    /// math the write paths settle with; raw getters above return stored (unsettled) state.
+    function previewPosition(uint256 posId) external view returns (PositionPreview memory) {
+        if (!_exists(posId)) revert PositionDoesNotExist();
+        return PerpPreviewLogic.previewPosition(s, env(), posId);
     }
 
     function feeFund() external view returns (FeeFund memory) {
