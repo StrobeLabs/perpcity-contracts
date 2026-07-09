@@ -13,7 +13,7 @@ import "../../../src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {FlatFees} from "../../utils/PerpTestModules.sol";
+import {FlatFees, FlatMarginRatios} from "../../utils/PerpTestModules.sol";
 
 contract NarrowPriceImpact is IPriceImpact {
     using FixedPointMathLib for *;
@@ -34,6 +34,12 @@ contract NarrowPriceImpact is IPriceImpact {
 contract SpotIndexPricing is IPricing {
     function fairPrice(uint256 ammPrice, uint256 index, uint256, uint256) external pure returns (uint256) {
         return FixedPointMathLib.avg(ammPrice, index);
+    }
+}
+
+contract AmmPricing is IPricing {
+    function fairPrice(uint256 ammPrice, uint256, uint256, uint256) external pure returns (uint256) {
+        return ammPrice;
     }
 }
 
@@ -374,6 +380,76 @@ contract LiquidateTakerTest is Base {
         vm.expectRevert(NegativeMargin.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
+    }
+
+    /// @dev Characterizes the eligibility/close-fee band: liquidation eligibility subtracts only
+    /// the explicit liquidation fee, while the forced close also charges swap fees from the same
+    /// margin. On a market misparameterized with a taker liq ratio (0.5%) below its total swap-fee
+    /// rate (~2.1%), the first gate-passing (boundary) liquidation — pre-close equity still just
+    /// above the gate — realizes negative equity and books bad debt. With default-scale ratios
+    /// (5% liq vs ~1.1% fees) the same band is absorbed harmlessly; setting the ratio above the
+    /// closing costs is the module owner's responsibility (see IMarginRatios GUIDELINES).
+    function test_liquidateTaker_ThinLiqRatioBooksBadDebtFromCloseFees() public {
+        Modules memory thinModules = modules;
+        thinModules.fees = new FlatFees(0.0001e6, 0.001e6, 0.02e6, 0.01e18, 0.01e18, 0.001e6);
+        thinModules.marginRatios = new FlatMarginRatios(1e6, 0.9e6, 0.8e6, 0.1e6, 0.005e6, 0.002e6);
+        // mark at the AMM price so the eligibility gate and the realized close price agree; equity
+        // is drained by funding, isolating the close-fee band from mark/AMM divergence
+        thinModules.pricing = new AmmPricing();
+        Perp thinPerp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, thinModules, EMA_WINDOW, bytes32("thin-liq-ratio")
+            )
+        );
+
+        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.startPrank(MAKER_1_OPENER);
+        USDC.safeApprove(address(thinPerp), MAKER_1_MARGIN);
+        thinPerp.openMaker(maker1Params);
+        vm.stopPrank();
+
+        deal(USDC, MAKER_2_OPENER, MAKER_2_MARGIN);
+        vm.startPrank(MAKER_2_OPENER);
+        USDC.safeApprove(address(thinPerp), MAKER_2_MARGIN);
+        thinPerp.openMaker(maker2Params);
+        vm.stopPrank();
+
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(thinPerp), TAKER_1_MARGIN);
+        uint256 posId = thinPerp.openTaker(taker1Params);
+        vm.stopPrank();
+
+        uint256 ownerBalanceBefore = USDC.balanceOf(TAKER_1_HOLDER);
+        uint128 perpAmount = fullTakerAmount(thinPerp, posId);
+
+        // cache a funding rate that drains the long taker's margin over time
+        updateBeacon(INITIAL_INDEX / 2);
+        thinPerp.touch();
+        skip(1 hours);
+        thinPerp.touch();
+
+        // walk time forward in small steps (failed attempts revert, leaving state untouched) and
+        // liquidate at the FIRST eligible step: pre-close equity is then just under the gate
+        bool liquidated;
+        uint256 revertedSteps;
+        for (uint256 i = 1; i <= 200; i++) {
+            skip(10 minutes);
+            vm.prank(LIQUIDATOR);
+            try thinPerp.liquidateTaker(posId, LIQUIDATION_FEE_RECIPIENT, perpAmount) {
+                liquidated = true;
+                break;
+            } catch {
+                revertedSteps++;
+            }
+        }
+
+        assertTrue(liquidated, "boundary liquidation executed");
+        assertGt(revertedSteps, 0, "gate held above the boundary (not deep insolvency)");
+        // the gate passed with positive fee-exclusive equity, yet mandatory close swap fees pushed
+        // realized equity negative: bad debt is booked and the owner receives nothing
+        assertGt(thinPerp.solvencyState().badDebt, 0, "close fees realized bad debt at the boundary");
+        assertEq(USDC.balanceOf(TAKER_1_HOLDER), ownerBalanceBefore, "no equity payout to the owner");
     }
 
     function fullTakerAmount(uint256 posId) internal view returns (uint128) {
