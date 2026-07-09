@@ -99,6 +99,45 @@ contract OpenMakerTest is Base {
         perp.openMaker(maker1Params);
     }
 
+    function test_openMaker_Reverts_ZeroCapacity() public {
+        // narrow range straddling the current tick (39122) with dust liquidity: both capacity sides floor to zero
+        maker1Params.tickLower = 39090;
+        maker1Params.tickUpper = 39150;
+        maker1Params.liquidity = 1000;
+
+        vm.expectRevert(ZeroCapacity.selector);
+        vm.prank(MAKER_1_OPENER);
+        perp.openMaker(maker1Params);
+    }
+
+    function test_openMaker_MinimalCapacity() public {
+        // same narrow range with just enough liquidity for both capacity sides to round to 1
+        maker1Params.tickLower = 39090;
+        maker1Params.tickUpper = 39150;
+        maker1Params.liquidity = 6000;
+
+        vm.prank(MAKER_1_OPENER);
+        uint256 posId = perp.openMaker(maker1Params);
+
+        Maker memory details = makerDetails(perp, posId);
+        assertGt(details.capacity.long, 0);
+        assertGt(details.capacity.short, 0);
+    }
+
+    function test_openMaker_SingleSidedCapacity() public {
+        // range fully below the current tick: long capacity is legitimately zero, short capacity is not
+        maker1Params.tickLower = MAKER_2_TICK_LOWER;
+        maker1Params.tickUpper = MAKER_1_TICK_LOWER;
+        maker1Params.liquidity = 100000000;
+
+        vm.prank(MAKER_1_OPENER);
+        uint256 posId = perp.openMaker(maker1Params);
+
+        Maker memory details = makerDetails(perp, posId);
+        assertEq(details.capacity.long, 0);
+        assertGt(details.capacity.short, 0);
+    }
+
     function test_openMaker_Reverts_MaxAmtExceeded() public {
         maker1Params.maxAmt0In = 0;
         maker1Params.maxAmt1In = 0;

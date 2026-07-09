@@ -140,6 +140,35 @@ contract AdjustMakerTest is Base {
         assertGt(maker1DetailsAfter.capacity.short, maker1DetailsBefore.capacity.short);
     }
 
+    function test_adjustMaker_Reverts_ZeroCapacity() public {
+        // dust liquidity addition whose capacity increment floors to zero on both sides
+        AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
+            posId: maker1PosId, marginDelta: 0, liquidityDelta: 300, amt0Limit: MAX_AMT0_IN, amt1Limit: MAX_AMT1_IN
+        });
+
+        vm.expectRevert(ZeroCapacity.selector);
+        vm.prank(MAKER_1_HOLDER);
+        perp.adjustMaker(adjustMaker1Params);
+    }
+
+    function test_adjustMaker_AddLiquidity_MinimalCapacity() public {
+        // smallest addition whose capacity increment rounds to 1 on both sides
+        AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
+            posId: maker1PosId, marginDelta: 0, liquidityDelta: 400, amt0Limit: MAX_AMT0_IN, amt1Limit: MAX_AMT1_IN
+        });
+
+        vm.prank(MAKER_1_HOLDER);
+        perp.adjustMaker(adjustMaker1Params);
+
+        Maker memory maker1DetailsAfter = makerDetails(perp, maker1PosId);
+        assertGt(maker1DetailsAfter.capacity.long, maker1DetailsBefore.capacity.long);
+        assertGt(maker1DetailsAfter.capacity.short, maker1DetailsBefore.capacity.short);
+
+        Capacity memory capAfter = perp.capacity();
+        assertGt(capAfter.long, longCapBefore);
+        assertGt(capAfter.short, shortCapBefore);
+    }
+
     function test_adjustMaker_RemoveLiquidity() public {
         int128 liquidityDelta = -1000;
 

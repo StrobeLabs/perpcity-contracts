@@ -99,7 +99,8 @@ contract OpenMakerFuzzTest is BaseFuzz {
     function _isExpectedOpenMakerRevert(bytes4 sel) internal pure returns (bool) {
         return sel == MarginTooLow.selector || sel == TicksOutOfBounds.selector || sel == ZeroLiquidity.selector
             || sel == MarginRatioTooLow.selector || sel == MaxAmtExceeded.selector
-            || sel == ShortUtilizationExceeded.selector || sel == LongUtilizationExceeded.selector;
+            || sel == ShortUtilizationExceeded.selector || sel == LongUtilizationExceeded.selector
+            || sel == ZeroCapacity.selector;
     }
 
     function _selectorMessage(bytes4 sel) internal pure returns (string memory) {

@@ -128,6 +128,7 @@ library PerpLogic {
         uint160 sqrtPu = TickMath.getSqrtPriceAtTick(p.tickUpper);
 
         Capacity memory cap = calcCapacity(snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity);
+        checkCapacityIncrement(cap);
         updateCapacity(s, cap, true);
 
         (uint24 initMr, uint24 liqMr, uint24 backstopMr) = env.modules.marginRatios.makerMarginRatios();
@@ -193,6 +194,7 @@ library PerpLogic {
         Capacity memory cap;
         if (p.liquidityDelta > 0) {
             cap = calcCapacity(snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidityDelta.abs().toUint128());
+            checkCapacityIncrement(cap);
             updateCapacity(s, cap, true);
         } else if (p.liquidityDelta < 0) {
             uint128 removedLiquidity = p.liquidityDelta.abs().toUint128();
@@ -816,6 +818,13 @@ library PerpLogic {
         } else {
             cap.short = uint128(LiqAmts.getAmount0ForLiquidity(sqrtPriceLower, sqrtPriceUpper, liquidity));
         }
+    }
+
+    /// @dev Rejects liquidity additions whose recorded capacity increment floors to zero on both sides. Such
+    /// "shadow" liquidity would earn LP fees from taker volume while being invisible to utilization accounting.
+    /// Out-of-range or near-bound positions legitimately have one zero side, so only both-zero is rejected.
+    function checkCapacityIncrement(Capacity memory cap) internal pure {
+        if (cap.long == 0 && cap.short == 0) revert ZeroCapacity();
     }
 
     function checkUtilization(OpenInterest memory oi, Capacity memory cap) internal pure {
