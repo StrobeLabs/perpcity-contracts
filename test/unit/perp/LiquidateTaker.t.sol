@@ -132,6 +132,90 @@ contract LiquidateTakerTest is Base {
         assertGt(badDebtAfter, 0);
     }
 
+    /// @dev M-05 regression: while bad debt exists, a surviving taker's swap fees are partly
+    /// diverted to repay the debt, so `totalMargin` must be debited only by the portion that
+    /// became live fee-fund claims. Pre-fix, the full nominal fee was subtracted unchecked,
+    /// draining (and in an impaired market wrapping) the loss-socialization denominator.
+    function test_liquidateTaker_M05_SwapFeesWithBadDebtDebitOnlyLiveClaims() public {
+        updateBeacon(INITIAL_INDEX * 1 / 2);
+        perp.touch();
+
+        skip(1 hours);
+        perp.touch();
+
+        skip(1 days);
+        perp.touch();
+
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, fullTakerAmount(taker1PosId));
+
+        SolvencyState memory solvencyBefore = perp.solvencyState();
+        FeeFund memory feeFundBefore = perp.feeFund();
+        assertGt(solvencyBefore.badDebt, 0);
+
+        // taker2 is short and in profit after the crash; partially closing swaps fees
+        // through accrueSwapFees while bad debt is outstanding
+        uint128 closeAmount = fullTakerAmount(taker2PosId) / 2;
+        vm.prank(TAKER_2_HOLDER);
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: taker2PosId, marginDelta: 0, perpDelta: int256(uint256(closeAmount)), amt1Limit: MAX_AMT1_IN
+            })
+        );
+
+        SolvencyState memory solvencyAfter = perp.solvencyState();
+        FeeFund memory feeFundAfter = perp.feeFund();
+        uint256 liveClaimDelta = (uint256(feeFundAfter.protocolFees) - feeFundBefore.protocolFees)
+            + (uint256(feeFundAfter.creatorFees) - feeFundBefore.creatorFees)
+            + (uint256(feeFundAfter.insurance) - feeFundBefore.insurance);
+
+        assertLt(solvencyAfter.badDebt, solvencyBefore.badDebt, "swap fees repaid bad debt");
+        assertEq(
+            solvencyBefore.totalMargin - solvencyAfter.totalMargin,
+            liveClaimDelta,
+            "margin debited only by live fee-fund claims"
+        );
+    }
+
+    /// @dev M-06 regression: while bad debt exists, margin withdrawals are paid net of the
+    /// socialization haircut, so `totalMargin` must be debited only by the USDC actually paid
+    /// out. Pre-fix, the full requested amount was subtracted even though the haircut cash stayed
+    /// in the pool, deflating the loss-socialization denominator toward the M-05 underflow state.
+    function test_liquidateTaker_M06_WithdrawalWithBadDebtDebitsOnlyPaidAmount() public {
+        updateBeacon(INITIAL_INDEX * 1 / 2);
+        perp.touch();
+
+        skip(1 hours);
+        perp.touch();
+
+        skip(1 days);
+        perp.touch();
+
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, fullTakerAmount(taker1PosId));
+
+        SolvencyState memory solvencyBefore = perp.solvencyState();
+        assertGt(solvencyBefore.badDebt, 0);
+        uint256 holderBalanceBefore = USDC.balanceOf(TAKER_2_HOLDER);
+
+        // taker2 is short and in profit after the crash; withdrawing margin routes a
+        // socialized payout through transferMargin while bad debt is outstanding
+        uint128 withdrawal = 1e6;
+        vm.prank(TAKER_2_HOLDER);
+        perp.adjustTaker(
+            AdjustTakerParams({posId: taker2PosId, marginDelta: -int128(withdrawal), perpDelta: 0, amt1Limit: 0})
+        );
+
+        SolvencyState memory solvencyAfter = perp.solvencyState();
+        uint256 received = USDC.balanceOf(TAKER_2_HOLDER) - holderBalanceBefore;
+
+        assertLt(received, withdrawal, "withdrawal was haircut");
+        assertEq(solvencyBefore.badDebt - solvencyAfter.badDebt, withdrawal - received, "haircut extinguished bad debt");
+        assertEq(
+            solvencyBefore.totalMargin - solvencyAfter.totalMargin, received, "margin debited only by the paid amount"
+        );
+    }
+
     function test_liquidateTaker_Reverts_PartialHealthNotImproved() public {
         updateBeacon(INITIAL_INDEX * 11 / 20);
         perp.touch();

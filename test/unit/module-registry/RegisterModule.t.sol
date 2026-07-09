@@ -44,4 +44,28 @@ contract RegisterModuleTest is Base {
         vm.expectRevert(Ownable.Unauthorized.selector);
         MODULE_REGISTRY.registerModule(IModuleRegistry.Module.PriceImpact, address(PRICE_IMPACT));
     }
+
+    function test_unregisterModule() public {
+        vm.prank(CORE_OWNER);
+        MODULE_REGISTRY.registerModule(IModuleRegistry.Module.Pricing, address(PRICING));
+        assertTrue(MODULE_REGISTRY.modules(IModuleRegistry.Module.Pricing, address(PRICING)));
+
+        vm.expectEmit(true, true, true, true, address(MODULE_REGISTRY));
+        emit IModuleRegistry.ModuleUnregistered(IModuleRegistry.Module.Pricing, address(PRICING));
+        vm.prank(CORE_OWNER);
+        MODULE_REGISTRY.unregisterModule(IModuleRegistry.Module.Pricing, address(PRICING));
+
+        assertFalse(MODULE_REGISTRY.modules(IModuleRegistry.Module.Pricing, address(PRICING)));
+    }
+
+    function test_unregisterModule_reverts_Unauthorized() public {
+        vm.prank(CORE_OWNER);
+        MODULE_REGISTRY.registerModule(IModuleRegistry.Module.Pricing, address(PRICING));
+
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        MODULE_REGISTRY.unregisterModule(IModuleRegistry.Module.Pricing, address(PRICING));
+
+        // approval unchanged after the reverted unauthorized call
+        assertTrue(MODULE_REGISTRY.modules(IModuleRegistry.Module.Pricing, address(PRICING)));
+    }
 }

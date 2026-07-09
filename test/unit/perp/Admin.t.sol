@@ -3,6 +3,7 @@ pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "../../../src/Perp.sol";
+import {Pricing} from "../../mocks/Pricing.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "../../../src/libraries/Constants.sol";
 import "../../../src/libraries/Errors.sol";
@@ -210,8 +211,40 @@ contract AdminTest is Base {
         assertEq(rates.lastTouch, block.timestamp);
     }
 
+    /// @dev Characterizes the intended beacon-migration semantics: the index EMA deliberately
+    /// carries the old beacon's history at the switch and converges to the new beacon's index
+    /// over EMA_WINDOW, so EMA-derived pricing/funding transition smoothly rather than jumping.
+    /// The IndexAndEmaFunding module encodes (spot index, index EMA) in whole dollars as
+    /// spot * 1e12 + ema, so the stored funding rate exposes the EMA trajectory.
+    function test_setBeacon_IndexEmaConvergesToNewBeaconOverWindow() public {
+        IFunding funding = new IndexAndEmaFunding();
+        vm.startPrank(PERP_OWNER);
+        perp.submit(abi.encodeCall(Perp.setFundingModule, funding));
+        skip(timelock);
+        perp.setFundingModule(funding);
+
+        IBeacon newBeacon = new FixedBeacon(75 * Q96);
+        perp.submit(abi.encodeCall(Perp.setBeacon, newBeacon));
+        skip(timelock);
+        perp.setBeacon(newBeacon);
+        vm.stopPrank();
+
+        // at the switch: new spot, EMA still entirely old-beacon history
+        assertEq(perp.rates().fundingPerDay, int88(75 * 1e12 + 50));
+
+        // one EMA window later the gap has closed by 1 - 1/e: 50 + 25 * 0.632... = 65.8
+        skip(EMA_WINDOW);
+        perp.touch();
+        assertEq(perp.rates().fundingPerDay, int88(75 * 1e12 + 65));
+
+        // many windows later the EMA has fully converged to the new beacon's index
+        skip(100 * uint256(EMA_WINDOW));
+        perp.touch();
+        assertEq(perp.rates().fundingPerDay, int88(75 * 1e12 + 75));
+    }
+
     function test_setPricingModule() public {
-        IPricing newPricing = IPricing(makeAddr("newPricing"));
+        IPricing newPricing = new Pricing();
         vm.prank(PERP_OWNER);
         perp.submit(abi.encodeCall(Perp.setPricingModule, newPricing));
         skip(timelock);

@@ -41,6 +41,14 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// Modules are trusted market configuration. A malicious or misconfigured module can affect pricing, funding, fees,
 /// margin requirements, liquidation eligibility, and whether trades are accepted.
 ///
+/// @dev BEACON MIGRATION
+/// setBeacon switches the index oracle without reseeding EMA state: the index EMA deliberately
+/// carries the old beacon's history and converges to the new beacon's index over ~EMA_WINDOW, so
+/// EMA-derived pricing and funding transition smoothly rather than jumping at the switch. The
+/// admin is responsible (consistent with the module trust model) for only migrating between
+/// beacons with compatible scales and price levels, and for avoiding migrations during stressed
+/// markets, since an index jump distorts mark, funding, and health checks until the EMA converges.
+///
 /// @dev TIMELOCKED ADMIN
 /// Module addresses, the timelock duration, and selector abdications are managed through a timelock. The owner submits
 /// the exact calldata with submit(), waits until executableAt[data], then calls the function. The owner may revoke a
@@ -48,6 +56,9 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// Timelock delay intentionally starts at 0, so initial timelocked actions are executable immediately until updated.
 /// Submitted calldata is not validated until execution, so malformed calldata or calldata whose runtime conditions are
 /// no longer satisfied may still revert after the timelock has elapsed.
+/// Pending actions are keyed only by raw calldata and are not bound to the submitting owner. Because ownership transfer,
+/// handover, and renounce paths are inherited from Solady Ownable and do not clear executableAt, pending actions survive
+/// ownership changes and may be executed after a new owner takes control.
 ///
 /// @dev FEES
 /// Creator and protocol fees accrue in this contract. Creator fees are governed by the fee module. The protocol fee is
@@ -112,6 +123,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         EMA_WINDOW = emaWindow;
         s.emas = PricePair({ammPrice: index, index: index});
         s.rates.lastTouch = uint40(block.timestamp);
+        s.rates.lastMark = PerpLogic.markPrice(modules.pricing, s.emas, s.emas);
         nextPosId = 1;
     }
 
@@ -233,6 +245,19 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         emit SetTimelock(newTimelock);
     }
 
+    /// @dev Migrates the market to a new beacon. Accrual runs against the old beacon first, so all
+    /// funding and utilization up to the switch settles on old-beacon state; rates are then
+    /// refreshed from the new beacon's spot index combined with the pre-switch index EMA.
+    ///
+    /// The EMA carryover is intentional: the index EMA encodes historical oracle state and blends
+    /// toward the new beacon's index over ~EMA_WINDOW, so EMA-derived pricing and funding
+    /// transition smoothly instead of jumping discontinuously at the switch.
+    ///
+    /// Operational constraints: only migrate to a beacon whose index uses the same scale/units and
+    /// whose price level is economically compatible with the old beacon's. A large index jump
+    /// produces transient mark/funding distortion — and correspondingly distorted health checks —
+    /// until the EMA converges, so beacon switches should not be performed during stressed or
+    /// highly skewed markets.
     function setBeacon(IBeacon newBeacon) external {
         _consumeTimelock();
         Snapshot memory snap = PerpLogic.accrue(s, env());
