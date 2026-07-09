@@ -828,7 +828,12 @@ library PerpLogic {
         // Only fees that became live fee-fund claims leave the margin-backing pool; the portion
         // that repaid bad debt stays in the system. Checked so an accounting gap reverts
         // instead of wrapping totalMargin, which is the loss-socialization denominator.
-        s.solvencyState.totalMargin -= sr.feeFundFeeAmt.toUint128();
+        uint256 feeAmt = sr.feeFundFeeAmt;
+        if (feeAmt == 0) return;
+        s.solvencyState.totalMargin -= feeAmt.toUint128();
+        // openTaker removes fees after its MarginTransferred, so consumers need this follow-up to
+        // reconstruct the final totalMargin of the transaction
+        emit SwapFeesRemovedFromMargin(feeAmt, s.solvencyState.totalMargin);
     }
 
     function updateOpenInterest(PerpStorage storage s, int128 oldPerpDelta, int128 newPerpDelta) internal {
