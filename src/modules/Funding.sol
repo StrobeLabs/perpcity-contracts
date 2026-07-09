@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {PricePair} from "../libraries/Structs.sol";
+import {Q96, WAD} from "../libraries/Constants.sol";
+import {Ownable} from "@solady/src/auth/Ownable.sol";
+import {IFunding} from "../interfaces/modules/IFunding.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {SignedFixedPointMathLib} from "../libraries/SignedFixedPointMathLib.sol";
+
+/// @title Funding
+/// @notice Funding module that calculates an EMA mark-index spread, capped as a percentage of the current mark price.
+contract Funding is IFunding, Ownable {
+    using SafeCastLib for *;
+    using SignedFixedPointMathLib for int256;
+
+    /// @notice Thrown when the configured maximum funding rate is greater than 100%.
+    error MaxFundingPerDayPercentTooHigh();
+    /// @notice Thrown when the funding rate multiplier is too large to safely apply.
+    error FundingRateMultiplierTooHigh();
+
+    event MaxFundingPerDayPercentSet(uint256 maxFundingPerDayPercent);
+    event FundingRateMultiplierSet(uint256 fundingRateMultiplier);
+
+    uint256 internal constant MAX_FUNDING_RATE_MULTIPLIER = type(uint128).max;
+
+    /// @notice Maximum absolute funding paid per day as a WAD-scaled percentage of the current mark price.
+    uint256 public maxFundingPerDayPercent;
+    /// @notice WAD-scaled multiplier applied to the EMA mark-index spread before capping.
+    uint256 public fundingRateMultiplier;
+
+    /// @param owner The initial owner allowed to update funding parameters.
+    /// @param _maxFundingPerDayPercent WAD-scaled max daily funding percentage. Example: 0.05e18 is 5%.
+    /// @param _fundingRateMultiplier WAD-scaled spread multiplier. Example: 1e18 leaves the spread unchanged.
+    constructor(address owner, uint256 _maxFundingPerDayPercent, uint256 _fundingRateMultiplier) {
+        _initializeOwner(owner);
+
+        if (_maxFundingPerDayPercent > WAD) revert MaxFundingPerDayPercentTooHigh();
+        maxFundingPerDayPercent = _maxFundingPerDayPercent;
+        emit MaxFundingPerDayPercentSet(_maxFundingPerDayPercent);
+
+        if (_fundingRateMultiplier > MAX_FUNDING_RATE_MULTIPLIER) revert FundingRateMultiplierTooHigh();
+        fundingRateMultiplier = _fundingRateMultiplier;
+        emit FundingRateMultiplierSet(_fundingRateMultiplier);
+    }
+
+    /// @notice Sets the maximum absolute funding paid per day.
+    /// @param newMaxFundingPerDayPercent WAD-scaled max daily funding percentage. Example: 0.05e18 is 5%.
+    function setMaxFundingPerDayPercent(uint256 newMaxFundingPerDayPercent) external onlyOwner {
+        if (newMaxFundingPerDayPercent > WAD) revert MaxFundingPerDayPercentTooHigh();
+        maxFundingPerDayPercent = newMaxFundingPerDayPercent;
+        emit MaxFundingPerDayPercentSet(newMaxFundingPerDayPercent);
+    }
+
+    /// @notice Sets the WAD-scaled multiplier applied to the EMA mark-index spread before capping.
+    function setFundingRateMultiplier(uint256 newFundingRateMultiplier) external onlyOwner {
+        if (newFundingRateMultiplier > MAX_FUNDING_RATE_MULTIPLIER) revert FundingRateMultiplierTooHigh();
+        fundingRateMultiplier = newFundingRateMultiplier;
+        emit FundingRateMultiplierSet(newFundingRateMultiplier);
+    }
+
+    /// @inheritdoc IFunding
+    function funding(PricePair memory spots, PricePair memory emas) external view returns (int88) {
+        int256 emaSpread = emas.ammPrice.toInt256() - emas.index.toInt256();
+        int256 uncapped = emaSpread.sFullMulDiv(fundingRateMultiplier.toInt256(), Q96, false);
+        int256 maxFunding = (uint256(spots.ammPrice) * maxFundingPerDayPercent / Q96).toInt256();
+
+        if (uncapped > 0 && uncapped > maxFunding) return maxFunding.toInt88();
+        if (uncapped < 0 && uncapped < -maxFunding) return (-maxFunding).toInt88();
+        return uncapped.toInt88();
+    }
+}

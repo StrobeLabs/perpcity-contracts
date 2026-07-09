@@ -19,4 +19,9 @@ contract ModuleRegistry is IModuleRegistry, Ownable {
         modules[moduleType][module] = true;
         emit ModuleRegistered(moduleType, module);
     }
+
+    function unregisterModule(Module moduleType, address module) external onlyOwner {
+        modules[moduleType][module] = false;
+        emit ModuleUnregistered(moduleType, module);
+    }
 }

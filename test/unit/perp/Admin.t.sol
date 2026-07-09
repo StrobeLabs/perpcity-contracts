@@ -3,6 +3,7 @@ pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "../../../src/Perp.sol";
+import {Pricing} from "../../mocks/Pricing.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "../../../src/libraries/Constants.sol";
 import "../../../src/libraries/Errors.sol";
@@ -243,7 +244,7 @@ contract AdminTest is Base {
     }
 
     function test_setPricingModule() public {
-        IPricing newPricing = IPricing(makeAddr("newPricing"));
+        IPricing newPricing = new Pricing();
         vm.prank(PERP_OWNER);
         perp.submit(abi.encodeCall(Perp.setPricingModule, newPricing));
         skip(timelock);
