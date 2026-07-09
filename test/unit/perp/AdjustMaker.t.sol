@@ -244,6 +244,80 @@ contract AdjustMakerTest is Base {
         );
     }
 
+    /// @dev Opens a maker at exactly the MIN_OPENING_MARGIN floor with dust liquidity, gives it
+    /// perp inventory via a taker trade, then accrues funding against it so its settled margin
+    /// erodes just below the floor (~4.93e6 with these constants).
+    function _openFloorMakerAndErode() internal returns (uint256 maker3PosId) {
+        OpenMakerParams memory maker3Params = maker2Params;
+        maker3Params.liquidity = 3000000;
+        maker3Params.margin = MIN_OPENING_MARGIN.toUint128();
+        deal(USDC, MAKER_2_OPENER, maker3Params.margin);
+        vm.startPrank(MAKER_2_OPENER);
+        USDC.safeApprove(address(perp), maker3Params.margin);
+        maker3PosId = perp.openMaker(maker3Params);
+        vm.stopPrank();
+
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        perp.openTaker(taker1Params);
+        vm.stopPrank();
+
+        updateBeacon(INITIAL_INDEX * 3 / 2);
+        perp.touch();
+        skip(1 hours);
+        perp.touch();
+        skip(1 days);
+        perp.touch();
+    }
+
+    /// @dev Conversions re-enter the taker book, so they must meet the same opening floor as
+    /// openTaker. Pre-fix, a maker whose settled margin was fee-eroded below MIN_OPENING_MARGIN
+    /// could still convert on full removal, leaving sub-floor taker dust that consumes OI
+    /// capacity while being uneconomic to liquidate or backstop.
+    function test_adjustMaker_ConvertToTaker_Reverts_MarginTooLow() public {
+        uint256 maker3PosId = _openFloorMakerAndErode();
+
+        AdjustMakerParams memory exitParams = AdjustMakerParams({
+            posId: maker3PosId,
+            marginDelta: 0,
+            liquidityDelta: -3000000,
+            amt0Limit: MIN_AMT0_OUT,
+            amt1Limit: MIN_AMT1_OUT
+        });
+
+        vm.expectRevert(MarginTooLow.selector);
+        vm.prank(MAKER_2_HOLDER);
+        perp.adjustMaker(exitParams);
+    }
+
+    /// @dev A positive marginDelta in the same conversion call lifts settled margin past the
+    /// floor, so the maker is never stuck: top up and convert in one transaction.
+    function test_adjustMaker_ConvertToTaker_MarginTopUpMeetsFloor() public {
+        uint256 maker3PosId = _openFloorMakerAndErode();
+
+        int128 topUp = 10e6;
+        deal(USDC, MAKER_2_HOLDER, uint128(topUp));
+        vm.startPrank(MAKER_2_HOLDER);
+        USDC.safeApprove(address(perp), uint128(topUp));
+        perp.adjustMaker(
+            AdjustMakerParams({
+                posId: maker3PosId,
+                marginDelta: topUp,
+                liquidityDelta: -3000000,
+                amt0Limit: MIN_AMT0_OUT,
+                amt1Limit: MIN_AMT1_OUT
+            })
+        );
+        vm.stopPrank();
+
+        Position memory converted = position(perp, maker3PosId);
+        Maker memory makerAfter = makerDetails(perp, maker3PosId);
+        assertEq(makerAfter.liquidity, 0);
+        assertNotEq(converted.delta.amount0(), 0);
+        assertGe(converted.margin, MIN_OPENING_MARGIN);
+    }
+
     function test_adjustMaker_ConvertToTaker() public {
         deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
         vm.startPrank(TAKER_1_OPENER);
