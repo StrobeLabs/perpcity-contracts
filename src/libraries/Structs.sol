@@ -92,6 +92,11 @@ struct Maker {
     uint256 lastShortUtilEarningsX96;
     /// @dev Long and short taker open interest this maker can support.
     Capacity capacity;
+    /// @dev Sub-atom (X64) capacity rounding remainders. Capacity adds floor per delta and prorated
+    /// removals round the other way, so without a carried remainder each remove/add round trip leaks
+    /// up to one capacity atom per side; these keep round trips conserving.
+    uint64 capacityLongRemX64;
+    uint64 capacityShortRemX64;
     /// @dev Funding checkpoints for range-based maker exposure.
     MakerFunding lastCumlFunding;
 }
