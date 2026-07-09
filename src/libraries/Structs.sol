@@ -142,6 +142,8 @@ struct Rates {
     uint64 longUtilFeePerDay;
     uint64 shortUtilFeePerDay;
     uint40 lastTouch;
+    /// @dev Mark price cached at lastTouch and used for utilization accrual until the next refresh.
+    uint256 lastMark;
 }
 
 /// @dev Global cumulative values used to settle funding and utilization fees.
