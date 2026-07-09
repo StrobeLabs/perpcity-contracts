@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Test, stdError} from "forge-std/Test.sol";
+import {Test, stdError, Vm} from "forge-std/Test.sol";
 import {PerpLogic} from "../../../src/libraries/PerpLogic.sol";
 import {PerpStorage} from "../../../src/libraries/Structs.sol";
+import {BadDebtAccounted} from "../../../src/libraries/Events.sol";
 
 /// @dev Minimal harness exposing the internal `PerpLogic.accountBadDebt` over a controllable `PerpStorage`,
 /// so the bad-debt accumulator can be seeded near its `uint128` ceiling without standing up a full market.
@@ -90,5 +91,32 @@ contract AccountBadDebtTest is Test {
         harness.seed(type(uint128).max, 0);
         vm.expectRevert(stdError.arithmeticError);
         harness.accountBadDebt(-1);
+    }
+
+    /// @dev Event-visibility regression: a fully insured loss consumes insurance, so it must emit
+    /// BadDebtAccounted with the explicit consumed amount. Pre-fix this branch emitted nothing,
+    /// leaving event-only insurance monitors blind to insured loss events.
+    function test_accountBadDebt_FullyInsured_EmitsConsumption() public {
+        harness.seed(100, 1000);
+        vm.expectEmit(address(harness));
+        emit BadDebtAccounted(400, 400, 600, 100);
+        harness.accountBadDebt(-400);
+    }
+
+    /// @dev The underinsured branch now reports the consumed amount explicitly (the pre-depletion
+    /// insurance balance) instead of forcing consumers to infer it from pre-state.
+    function test_accountBadDebt_Underinsured_EmitsExplicitConsumption() public {
+        harness.seed(100, 50);
+        vm.expectEmit(address(harness));
+        emit BadDebtAccounted(200, 50, 0, 250);
+        harness.accountBadDebt(-200);
+    }
+
+    function test_accountBadDebt_PositiveEquity_EmitsNothing() public {
+        harness.seed(100, 1000);
+        vm.recordLogs();
+        harness.accountBadDebt(int256(500));
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        assertEq(logs.length, 0, "no accounting happened, no event");
     }
 }

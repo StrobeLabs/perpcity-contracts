@@ -93,6 +93,6 @@ event Submit(bytes4 indexed selector, bytes data, uint256 executableAt);
 event Revoke(address indexed caller, bytes4 indexed selector, bytes data);
 event TicksCrossed(int24 startingTick, int24 endingTick, bool zeroForOne);
 event Donated(address donor, uint128 amount, uint128 badDebt, uint80 insurance);
-event BadDebtAccounted(uint256 badDebt, uint256 insuranceAfter, uint128 badDebtAfter);
+event BadDebtAccounted(uint256 badDebt, uint256 insuranceConsumed, uint256 insuranceAfter, uint128 badDebtAfter);
 event LossSocialized(uint256 originalAmount, uint256 feeCharged, uint128 badDebtAfter);
 event TickInitialized(int24 tick, int256 cumlFundingOppX96, int256 cumlFundingDivSqrtPOppX96);
