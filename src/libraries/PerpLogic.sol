@@ -857,12 +857,15 @@ library PerpLogic {
         (uint256 perps, uint256 usd) = LiqAmts.getAmountsForLiquidity(sqrtAmmP, sqrtPriceL, sqrtPriceU, liq);
 
         uint256 liquidityVal;
+        uint256 residualPerps;
         int256 residualVal;
         unchecked {
             liquidityVal = perps.fullMulDivN(markP, Q96_RES) + usd;
             residualVal = delta.amount0().sFullMulDiv(markP.toInt256(), Q96, false) + delta.amount1();
+            // Count directional perp balance not covered by the remaining liquidity in the health denominator.
+            residualPerps = delta.amount0() < 0 ? delta.amount0().abs().zeroFloorSub(perps) : delta.amount0().abs();
         }
-        posVal = liquidityVal;
+        posVal = liquidityVal + residualPerps.fullMulDiv(markP, Q96);
         unchecked {
             unrealizedPnl = liquidityVal.toInt256() + residualVal;
         }
