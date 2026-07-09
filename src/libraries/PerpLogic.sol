@@ -60,6 +60,11 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 /// action. After actions that change spots, open interest, or capacity, PerpLogic refreshes EMAs and asks modules for
 /// new funding and utilization rates.
 ///
+/// Accrual is lazy and does not split elapsed time across external beacon updates. If the beacon index changes while a
+/// market is idle, the next touch or market action accrues the full idle interval at the previously cached funding rate
+/// and mark price; the funding and mark prices implied by the new index only apply after rates are refreshed. Keepers
+/// can reduce this path-dependence by touching markets when beacon updates occur.
+///
 /// Funding is settled against position margin when a position is adjusted, liquidated, backstopped, closed, or
 /// converted. Positive settled funding is subtracted from margin; negative settled funding credits margin. Utilization
 /// payments are charged to takers over time and credited to makers that supplied consumed capacity.
@@ -81,6 +86,17 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 /// liquidation threshold, and receives the NFT from Perp. A full liquidation that pays residual equity to a position
 /// owner may revert if that owner cannot receive USDC; such positions can still become eligible for backstopping once
 /// they fall below the backstop threshold.
+///
+/// The backstop restoration gate checks full equity against the liquidation margin ratio, whereas liquidation
+/// eligibility subtracts the prospective liquidation fee from equity first. The gate is therefore a floor, not a
+/// safety guarantee: a minimum-accepted backstop can be liquidatable in the very next transaction, and backstoppers
+/// are responsible for sizing the added margin above liqMarginRatio plus the liquidation fee if they intend to hold.
+///
+/// Taker liquidation eligibility subtracts only the explicit liquidation fee from equity; the forced close then also
+/// charges swap fees on the closed volume and realizes slippage, all from position margin. Eligibility therefore lags
+/// a fee-inclusive health measure by up to the swap-fee rate times position value, and the taker liquidation margin
+/// ratio is the buffer that must absorb these closing costs: modules must set it comfortably above the liquidation-fee
+/// rate plus the total swap-fee rate plus a slippage allowance, or boundary liquidations can realize bad debt.
 ///
 /// Risk checks also enforce utilization bounds and price-impact bounds. Trades or liquidity removals revert if they
 /// would leave taker open interest above available capacity. Swaps revert if the post-swap AMM price is outside the
@@ -220,17 +236,12 @@ library PerpLogic {
                 lpFees
             );
         } else {
-            int256 equity;
-            unchecked {
-                equity = pos.margin.toInt256() + pos.delta.amount1();
-            }
-            if (equity < 0) revert NegativeMargin();
-            pos.margin = equity.toUint256().toUint128();
-            pos.delta = toBalanceDelta(pos.delta.amount0(), 0);
-
             deleteTicks(s, env.poolId, maker.tickLower, maker.tickUpper);
 
             if (pos.delta.amount0() != 0) {
+                // The quote leg stays in the taker delta (as for any taker) so the health gate
+                // values the full residual position; folding it into margin demanded quote
+                // prepayment even when the perp leg left the position solvent.
                 (uint256 val, int256 pnl) = valPnl(pos.delta, snap.markPrice);
                 (uint24 initMr, uint24 liqMr, uint24 backstopMr) = env.modules.marginRatios.takerMarginRatios();
                 pos.initMarginRatio = initMr;
@@ -254,7 +265,12 @@ library PerpLogic {
                     lpFees
                 );
             } else {
-                transferMargin(s, -(pos.margin.toInt128() + pos.delta.amount1()), msg.sender);
+                int256 equity;
+                unchecked {
+                    equity = pos.margin.toInt256() + pos.delta.amount1();
+                }
+                if (equity < 0) revert NegativeMargin();
+                transferMargin(s, -equity.toInt128(), msg.sender);
                 burn = true;
                 emit MakerClosed(
                     p.posId,
@@ -351,8 +367,18 @@ library PerpLogic {
             deleteTicks(s, env.poolId, maker.tickLower, maker.tickUpper);
 
             if (pos.delta.amount0() != 0) {
-                if (netMargin < 0) revert NegativeMargin();
-                pos.margin = netMargin.toUint256().toUint128();
+                // The quote leg stays in the taker delta. No bad debt is recognized here: cash-only
+                // equity ignores the perp leg's value, so booking it would socialize debt the perp
+                // leg may cover (and forgive quote debt the owner could later reclaim by closing).
+                // Any fee shortfall folds into the quote leg so margin stays unsigned; a totally
+                // insolvent conversion is immediately liquidatable, and liquidateTaker's full close
+                // realizes the perp leg and settles true equity through accountBadDebt.
+                if (netMargin < 0) {
+                    pos.delta = toBalanceDelta(pos.delta.amount0(), (pos.delta.amount1() + netMargin).toInt128());
+                    pos.margin = 0;
+                } else {
+                    pos.margin = netMargin.toUint256().toUint128();
+                }
                 (pos.initMarginRatio, pos.liqMarginRatio, pos.backstopMarginRatio) =
                     env.modules.marginRatios.takerMarginRatios();
                 s.positions[posId] = pos;
@@ -383,6 +409,12 @@ library PerpLogic {
         transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
     }
 
+    /// @dev The post-backstop gate requires full equity to satisfy the liquidation margin ratio,
+    /// while liquidation eligibility subtracts the prospective liquidation fee from equity first.
+    /// A backstop near the accepted minimum can therefore leave the received position immediately
+    /// liquidatable in the next transaction. Backstoppers who intend to keep the position should
+    /// size marginIn to clear liqMarginRatio plus the full-size liquidation fee (or restore to the
+    /// initial margin ratio); the gate here is a floor, not a safety guarantee.
     function backstopMaker(PerpStorage storage s, Env memory env, uint256 posId, uint128 marginIn, address posRecipient)
         external
     {
@@ -431,6 +463,12 @@ library PerpLogic {
         if (p.margin < MIN_OPENING_MARGIN) revert MarginTooLow();
         if (p.perpDelta == 0) revert ZeroDelta();
 
+        // The post-open OI is fully determined by p.perpDelta, so capacity-exceeding opens are
+        // rejected before paying for the swap. Exact: nothing before updateOpenInterest changes
+        // oi or cap, and the swap fills perpDelta all-or-nothing. The post-swap check in
+        // updateOpenInterest remains the authoritative state update.
+        checkUtilization(nextOpenInterest(s.oi, 0, p.perpDelta), s.cap);
+
         Snapshot memory snap = accrue(s, env);
 
         SwapResult memory sr = PerpAmmLogic.swap(s, env, p.perpDelta, snap);
@@ -464,6 +502,12 @@ library PerpLogic {
     {
         Position memory pos = s.positions[p.posId];
         Taker memory taker = s.takers[p.posId];
+
+        // Same pre-swap rejection as openTaker: the post-adjust OI is fully determined by the
+        // current delta and p.perpDelta before the swap runs.
+        if (p.perpDelta != 0) {
+            checkUtilization(nextOpenInterest(s.oi, pos.delta.amount0(), pos.delta.amount0() + p.perpDelta), s.cap);
+        }
 
         Snapshot memory snap = accrue(s, env);
 
@@ -510,6 +554,12 @@ library PerpLogic {
         }
     }
 
+    /// @dev Eligibility deliberately subtracts only the deterministic liquidation fee from equity.
+    /// The forced close additionally charges swap fees on the closed volume and realizes slippage —
+    /// both from position margin — so recognition lags a fee-inclusive measure by up to the total
+    /// swap-fee rate times value, and the realized equity is lower than the gate implies. Slippage
+    /// is unknowable at gate time, so the gate cannot be exact; the liquidation margin ratio is the
+    /// buffer that must absorb all closing costs (see MARGIN RATIOS docs above and IMarginRatios).
     function liquidateTaker(
         PerpStorage storage s,
         Env memory env,
@@ -580,6 +630,12 @@ library PerpLogic {
         transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
     }
 
+    /// @dev The post-backstop gate requires full equity to satisfy the liquidation margin ratio,
+    /// while liquidation eligibility subtracts the prospective liquidation fee from equity first.
+    /// A backstop near the accepted minimum can therefore leave the received position immediately
+    /// liquidatable in the next transaction. Backstoppers who intend to keep the position should
+    /// size marginIn to clear liqMarginRatio plus the full-size liquidation fee (or restore to the
+    /// initial margin ratio); the gate here is a floor, not a safety guarantee.
     function backstopTaker(PerpStorage storage s, Env memory env, uint256 posId, uint128 marginIn, address posRecipient)
         external
     {
@@ -639,13 +695,15 @@ library PerpLogic {
         snap.emas = calcEmas(s.emas, snap.spots, env.emaWindow, dt);
         snap.markPrice = markPrice(env.modules.pricing, snap.spots, snap.emas);
 
+        // Lazy accrual applies the previously cached rates to the full elapsed interval. Newly observed beacon/index
+        // values affect EMAs, mark price, and the next cached funding rate, but do not split funding for this interval.
         int256 fundingAccrued = lastRates.fundingPerDay.sFullMulDiv(dtDays.toInt256(), WAD, false);
         unchecked {
             s.cumls.fundingX96 += fundingAccrued;
             s.cumls.fundingDivSqrtPX96 += fundingAccrued.sFullMulDiv(INT_Q96, snap.sqrtAmmPrice, false);
         }
 
-        uint256 dtDaysMultMark = dtDays.fullMulDiv(snap.markPrice, Q96);
+        uint256 dtDaysMultMark = dtDays.fullMulDiv(lastRates.lastMark, Q96);
         uint256 longUtilFeesAccrued = lastRates.longUtilFeePerDay.mulWad(dtDaysMultMark);
         uint256 shortUtilFeesAccrued = lastRates.shortUtilFeePerDay.mulWad(dtDaysMultMark);
 
@@ -674,6 +732,7 @@ library PerpLogic {
 
         newRates.lastTouch = uint40(block.timestamp);
         s.emas = newEmas;
+        newRates.lastMark = markPrice(env.modules.pricing, newSpots, s.emas);
 
         uint256 longUtil = s.cap.long == 0 ? type(uint24).max : s.oi.long.fullMulDiv(E6, s.cap.long);
         uint256 shortUtil = s.cap.short == 0 ? type(uint24).max : s.oi.short.fullMulDiv(E6, s.cap.short);
@@ -787,25 +846,38 @@ library PerpLogic {
     }
 
     function removeSwapFeesFromMargin(PerpStorage storage s, SwapResult memory sr) internal {
-        unchecked {
-            s.solvencyState.totalMargin -= (sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt).toUint128();
-        }
+        // Only fees that became live fee-fund claims leave the margin-backing pool; the portion
+        // that repaid bad debt stays in the system. Checked so an accounting gap reverts
+        // instead of wrapping totalMargin, which is the loss-socialization denominator.
+        uint256 feeAmt = sr.feeFundFeeAmt;
+        if (feeAmt == 0) return;
+        s.solvencyState.totalMargin -= feeAmt.toUint128();
+        // openTaker removes fees after its MarginTransferred, so consumers need this follow-up to
+        // reconstruct the final totalMargin of the transaction
+        emit SwapFeesRemovedFromMargin(feeAmt, s.solvencyState.totalMargin);
     }
 
     function updateOpenInterest(PerpStorage storage s, int128 oldPerpDelta, int128 newPerpDelta) internal {
-        OpenInterest memory openInterest = s.oi;
-
-        unchecked {
-            if (oldPerpDelta > 0) openInterest.long -= oldPerpDelta.abs().toUint128();
-            else if (oldPerpDelta < 0) openInterest.short -= oldPerpDelta.abs().toUint128();
-
-            if (newPerpDelta > 0) openInterest.long += newPerpDelta.abs().toUint128();
-            else if (newPerpDelta < 0) openInterest.short += newPerpDelta.abs().toUint128();
-        }
+        OpenInterest memory openInterest = nextOpenInterest(s.oi, oldPerpDelta, newPerpDelta);
 
         checkUtilization(openInterest, s.cap);
         s.oi = openInterest;
         emit OpenInterestUpdated(openInterest);
+    }
+
+    function nextOpenInterest(OpenInterest memory oi, int256 oldPerpDelta, int256 newPerpDelta)
+        internal
+        pure
+        returns (OpenInterest memory)
+    {
+        unchecked {
+            if (oldPerpDelta > 0) oi.long -= oldPerpDelta.abs().toUint128();
+            else if (oldPerpDelta < 0) oi.short -= oldPerpDelta.abs().toUint128();
+
+            if (newPerpDelta > 0) oi.long += newPerpDelta.abs().toUint128();
+            else if (newPerpDelta < 0) oi.short += newPerpDelta.abs().toUint128();
+        }
+        return oi;
     }
 
     function proratedCapacity(Capacity memory oldCapacity, uint128 amount, uint128 total)
@@ -824,14 +896,18 @@ library PerpLogic {
 
         uint256 badDebt = equity.abs();
         uint256 insurance = s.feeFund.insurance;
+        uint256 covered = badDebt > insurance ? insurance : badDebt;
+        if (covered != 0) {
+            // Consumed insurance becomes active collateral backing the winning claim created by the loss.
+            s.feeFund.insurance = (insurance - covered).toUint80();
+            s.solvencyState.totalMargin += covered.toUint128();
+        }
         if (badDebt <= insurance) {
-            unchecked {
-                s.feeFund.insurance -= badDebt.toUint80();
-            }
+            // fully insured losses still consume insurance, so event-only monitors need this
+            emit BadDebtAccounted(badDebt, badDebt, s.feeFund.insurance, s.solvencyState.badDebt);
             return 0;
         }
 
-        s.feeFund.insurance = 0;
         uint256 uncovered;
         unchecked {
             // `badDebt > insurance` is guaranteed by the early return above, so this cannot underflow.
@@ -841,7 +917,7 @@ library PerpLogic {
         // `toUint128()` caps a single event and the checked `+=` caps the cumulative total. A revert at the
         // uint128 ceiling is strictly safer than a wrap, which would under-haircut later withdrawals.
         s.solvencyState.badDebt += uncovered.toUint128();
-        emit BadDebtAccounted(badDebt, s.feeFund.insurance, s.solvencyState.badDebt);
+        emit BadDebtAccounted(badDebt, insurance, 0, s.solvencyState.badDebt);
     }
 
     function closeTaker(PerpStorage storage s, address equityRecipient, uint256 posId, uint256 equity) internal {
@@ -858,12 +934,15 @@ library PerpLogic {
         (uint256 perps, uint256 usd) = LiqAmts.getAmountsForLiquidity(sqrtAmmP, sqrtPriceL, sqrtPriceU, liq);
 
         uint256 liquidityVal;
+        uint256 residualPerps;
         int256 residualVal;
         unchecked {
             liquidityVal = perps.fullMulDivN(markP, Q96_RES) + usd;
             residualVal = delta.amount0().sFullMulDiv(markP.toInt256(), Q96, false) + delta.amount1();
+            // Count directional perp balance not covered by the remaining liquidity in the health denominator.
+            residualPerps = delta.amount0() < 0 ? delta.amount0().abs().zeroFloorSub(perps) : delta.amount0().abs();
         }
-        posVal = liquidityVal;
+        posVal = liquidityVal + residualPerps.fullMulDiv(markP, Q96);
         unchecked {
             unrealizedPnl = liquidityVal.toInt256() + residualVal;
         }
@@ -1052,12 +1131,14 @@ library PerpLogic {
     function transferMargin(PerpStorage storage s, int128 marginDelta, address to) internal {
         if (marginDelta > 0) {
             SafeTransferLib.safeTransferFrom(USDC, msg.sender, address(this), marginDelta.abs());
+            s.solvencyState.totalMargin += uint128(marginDelta);
         } else if (marginDelta < 0) {
-            SafeTransferLib.safeTransfer(USDC, to, PerpAmmLogic.socializeLoss(s.solvencyState, marginDelta.abs()));
-        }
-
-        unchecked {
-            s.solvencyState.totalMargin = (s.solvencyState.totalMargin.toInt256() + marginDelta).toUint256().toUint128();
+            // Payouts are socialized while bad debt exists: the recipient gets the post-haircut
+            // amount and the haircut extinguishes bad debt. Only the USDC that actually left the
+            // pool exits totalMargin; the retained haircut still backs claims counted there.
+            uint256 payout = PerpAmmLogic.socializeLoss(s.solvencyState, marginDelta.abs());
+            SafeTransferLib.safeTransfer(USDC, to, payout);
+            s.solvencyState.totalMargin -= payout.toUint128();
         }
         emit MarginTransferred(marginDelta, s.solvencyState.totalMargin);
     }

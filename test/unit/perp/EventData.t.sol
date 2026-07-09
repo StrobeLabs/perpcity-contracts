@@ -120,7 +120,109 @@ contract EventDataTest is Base {
         assertEq(eMarginDelta, marginDelta, "marginDelta");
     }
 
+    /// @dev openTaker deposits margin (emitting MarginTransferred with the post-deposit total)
+    /// and only then removes swap fees from totalMargin. SwapFeesRemovedFromMargin must follow so
+    /// the last totalMargin-bearing event of the transaction matches storage.
+    function test_OpenTaker_SwapFeeRemovalEmitsFinalTotalMargin() public {
+        _openMaker(MAKER_1_OPENER, MAKER_1_HOLDER, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER);
+
+        vm.recordLogs();
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        perp.openTaker(
+            OpenTakerParams({
+                holder: TAKER_1_HOLDER, margin: TAKER_1_MARGIN, perpDelta: TAKER_1_PERP_DELTA, amt1Limit: MAX_AMT1_IN
+            })
+        );
+        vm.stopPrank();
+
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+
+        (Vm.Log memory feeLog, bool ok) = _logBySig(logs, SwapFeesRemovedFromMargin.selector);
+        assertTrue(ok, "SwapFeesRemovedFromMargin emitted");
+        (uint256 feeAmount, uint128 feeTotalMargin) = abi.decode(feeLog.data, (uint256, uint128));
+
+        // the removed amount is exactly the non-LP fees the TakerOpened event exposes
+        (Vm.Log memory openLog,) = _logBySig(logs, TakerOpened.selector);
+        (,, SwapResult memory sr) = abi.decode(openLog.data, (uint256, uint128, SwapResult));
+        assertEq(feeAmount, sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt, "non-LP fee sum");
+
+        // the last totalMargin-bearing event now matches storage (pre-fix, the earlier
+        // MarginTransferred overstated it by the fee amount)
+        assertEq(feeTotalMargin, perp.solvencyState().totalMargin, "final totalMargin matches storage");
+        (Vm.Log memory marginLog,) = _logBySig(logs, MarginTransferred.selector);
+        (, uint128 depositTotalMargin) = abi.decode(marginLog.data, (int128, uint128));
+        assertEq(depositTotalMargin, feeTotalMargin + feeAmount, "deposit event preceded the fee removal");
+    }
+
+    function test_AdjustTaker_MarginOnly_EmitsNoSwapFeeRemoval() public {
+        _openMaker(MAKER_1_OPENER, MAKER_1_HOLDER, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER);
+
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        uint256 posId = perp.openTaker(
+            OpenTakerParams({
+                holder: TAKER_1_HOLDER, margin: TAKER_1_MARGIN, perpDelta: TAKER_1_PERP_DELTA, amt1Limit: MAX_AMT1_IN
+            })
+        );
+        vm.stopPrank();
+
+        vm.recordLogs();
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(AdjustTakerParams({posId: posId, marginDelta: -1e6, perpDelta: 0, amt1Limit: 0}));
+
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        (, bool ok) = _logBySig(logs, SwapFeesRemovedFromMargin.selector);
+        assertFalse(ok, "no fee-removal event without a swap");
+        // the margin-only path still ends with an accurate MarginTransferred
+        (Vm.Log memory marginLog,) = _logBySig(logs, MarginTransferred.selector);
+        (, uint128 totalMargin) = abi.decode(marginLog.data, (int128, uint128));
+        assertEq(totalMargin, perp.solvencyState().totalMargin, "final totalMargin matches storage");
+    }
+
+    /// @dev adjustTaker removes fees before its MarginTransferred; the consumer rule "last
+    /// totalMargin-bearing event is the final total" must hold there too.
+    function test_AdjustTaker_WithSwap_LastTotalMarginEventMatchesStorage() public {
+        _openMaker(MAKER_1_OPENER, MAKER_1_HOLDER, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER);
+
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        uint256 posId = perp.openTaker(
+            OpenTakerParams({
+                holder: TAKER_1_HOLDER, margin: TAKER_1_MARGIN, perpDelta: TAKER_1_PERP_DELTA, amt1Limit: MAX_AMT1_IN
+            })
+        );
+        vm.stopPrank();
+
+        vm.recordLogs();
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(
+            AdjustTakerParams({posId: posId, marginDelta: 0, perpDelta: TAKER_1_PERP_DELTA / 4, amt1Limit: MAX_AMT1_IN})
+        );
+
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        (uint128 lastTotalMargin, bool found) = _lastTotalMargin(logs);
+        assertTrue(found, "a totalMargin-bearing event was emitted");
+        assertEq(lastTotalMargin, perp.solvencyState().totalMargin, "final totalMargin matches storage");
+    }
+
     // ---- helpers ----
+
+    function _lastTotalMargin(Vm.Log[] memory logs) internal view returns (uint128 totalMargin, bool found) {
+        for (uint256 i = 0; i < logs.length; i++) {
+            if (logs[i].emitter != address(perp)) continue;
+            if (logs[i].topics[0] == MarginTransferred.selector) {
+                (, totalMargin) = abi.decode(logs[i].data, (int128, uint128));
+                found = true;
+            } else if (logs[i].topics[0] == SwapFeesRemovedFromMargin.selector) {
+                (, totalMargin) = abi.decode(logs[i].data, (uint256, uint128));
+                found = true;
+            }
+        }
+    }
 
     function _openMaker(address opener, address holder, int24 tickLower, int24 tickUpper)
         internal
