@@ -48,6 +48,9 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// Timelock delay intentionally starts at 0, so initial timelocked actions are executable immediately until updated.
 /// Submitted calldata is not validated until execution, so malformed calldata or calldata whose runtime conditions are
 /// no longer satisfied may still revert after the timelock has elapsed.
+/// Pending actions are keyed only by raw calldata and are not bound to the submitting owner. Because ownership transfer,
+/// handover, and renounce paths are inherited from Solady Ownable and do not clear executableAt, pending actions survive
+/// ownership changes and may be executed after a new owner takes control.
 ///
 /// @dev FEES
 /// Creator and protocol fees accrue in this contract. Creator fees are governed by the fee module. The protocol fee is
