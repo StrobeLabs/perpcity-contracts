@@ -239,6 +239,11 @@ library PerpLogic {
             deleteTicks(s, env.poolId, maker.tickLower, maker.tickUpper);
 
             if (pos.delta.amount0() != 0) {
+                // Conversions re-enter the taker book, so settled margin must meet the same opening
+                // floor as openTaker; otherwise fee-eroded makers could mint sub-floor taker dust
+                // that consumes OI capacity but is uneconomic to liquidate or backstop. The maker
+                // can top up past the floor with a positive marginDelta in this same call.
+                if (pos.margin < MIN_OPENING_MARGIN) revert MarginTooLow();
                 // The quote leg stays in the taker delta (as for any taker) so the health gate
                 // values the full residual position; folding it into margin demanded quote
                 // prepayment even when the perp leg left the position solvent.
