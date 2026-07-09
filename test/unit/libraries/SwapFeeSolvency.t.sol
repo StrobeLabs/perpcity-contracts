@@ -67,23 +67,23 @@ contract SwapFeeSolvencyTest is Test {
     }
 
     function test_accrueSwapFees_BadDebt_DebitsOnlyLiveClaims() public {
-        harness.seed(50e6, 100e6); // debt is half of margin, so half of non-insurance fees are diverted
+        harness.seed(50e6, 100e6); // debt/(margin+debt) = 1/3, so a third of non-insurance fees are diverted
         SwapResult memory sr = harness.accrueAndRemove(VOLUME, PROTOCOL_FEE, CREATOR_FEE, INSURANCE_FEE);
 
-        // protocol+creator (3e5): half socialized to debt, half credited pro rata;
+        // protocol+creator (3e5): a third socialized to debt, remainder credited pro rata;
         // insurance (3e5): fully consumed by debt repayment
-        assertEq(sr.feeFundFeeAmt, 1.5e5, "only the post-repayment portion is a live claim");
+        assertEq(sr.feeFundFeeAmt, 2e5, "only the post-repayment portion is a live claim");
         FeeFund memory feeFund = harness.feeFund();
-        assertEq(feeFund.protocolFees, 0.5e5);
-        assertEq(feeFund.creatorFees, 1e5);
+        assertEq(feeFund.protocolFees, 66666); // floor(2e5 * 1e5 / 3e5)
+        assertEq(feeFund.creatorFees, 133334);
         assertEq(feeFund.insurance, 0);
 
         SolvencyState memory solvency = harness.solvencyState();
-        assertEq(solvency.badDebt, 50e6 - 4.5e5, "diverted fees repaid bad debt");
-        assertEq(solvency.totalMargin, 100e6 - 1.5e5, "margin debited by live claims only");
+        assertEq(solvency.badDebt, 50e6 - 4e5, "diverted fees repaid bad debt");
+        assertEq(solvency.totalMargin, 100e6 - 2e5, "margin debited by live claims only");
 
         // conservation: nominal fees = live claims + bad debt repaid
-        assertEq(sr.feeFundFeeAmt + 4.5e5, NOMINAL_FEES);
+        assertEq(sr.feeFundFeeAmt + 4e5, NOMINAL_FEES);
     }
 
     /// @dev M-05 regression: with `totalMargin` below the nominal fee amount and all fees consumed

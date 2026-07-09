@@ -63,18 +63,19 @@ contract TransferMarginSolvencyTest is Test {
     /// amount was subtracted even though the haircut cash stayed in the pool, systematically
     /// deflating the loss-socialization denominator toward the M-05 underflow state.
     function test_transferMargin_WithdrawalWithBadDebt_DebitsOnlyPaidAmount() public {
-        harness.seed(50e6, 100e6); // debt is half of margin: withdrawals are haircut 50%
+        harness.seed(50e6, 100e6); // debt/(margin+debt) = 1/3: withdrawals are haircut a third
         deal(USDC, address(harness), 100e6);
 
         harness.transferMargin(-10e6, RECIPIENT);
 
-        assertEq(SafeTransferLib.balanceOf(USDC, RECIPIENT), 5e6, "recipient paid net of haircut");
+        uint256 haircut = 3333334; // ceil(10e6 * 50e6 / 150e6)
+        assertEq(SafeTransferLib.balanceOf(USDC, RECIPIENT), 10e6 - haircut, "recipient paid net of haircut");
         SolvencyState memory solvency = harness.solvencyState();
-        assertEq(solvency.badDebt, 45e6, "haircut extinguished bad debt");
-        assertEq(solvency.totalMargin, 95e6, "margin debited by paid amount only");
+        assertEq(solvency.badDebt, 50e6 - haircut, "haircut extinguished bad debt");
+        assertEq(solvency.totalMargin, 100e6 - (10e6 - haircut), "margin debited by paid amount only");
 
         // conservation: requested amount = paid out + bad debt extinguished
-        assertEq(uint256(10e6), 5e6 + (50e6 - solvency.badDebt));
+        assertEq(uint256(10e6), (10e6 - haircut) + (50e6 - solvency.badDebt));
     }
 
     /// @dev The payout debit stays checked: if tracked margin cannot cover the paid amount, the
