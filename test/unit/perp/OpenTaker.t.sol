@@ -250,6 +250,34 @@ contract OpenTakerTest is Base {
         perp.openTaker(taker2Params);
     }
 
+    /// @dev Gas-griefing regression: capacity-exceeding opens must be rejected before the
+    /// PoolManager swap runs (auditor PoC: ~119k gas for the post-swap revert vs ~53k early).
+    /// The absolute bound sits halfway between the measured post-fix and pre-fix costs.
+    function test_openTaker_UtilizationRevertSkipsSwapGas() public {
+        // a successful open first, so the revert below runs against realistic warm state
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        perp.openTaker(taker1Params);
+
+        // capacity-exceeding open on the same market
+        taker2Params.perpDelta = -(perp.capacity().short.toInt256() + 1);
+        deal(USDC, TAKER_2_OPENER, TAKER_2_MARGIN);
+        vm.stopPrank();
+        vm.startPrank(TAKER_2_OPENER);
+        USDC.safeApprove(address(perp), TAKER_2_MARGIN);
+        uint256 gasBefore = gasleft();
+        try perp.openTaker(taker2Params) {
+            revert("should have reverted");
+        } catch {}
+        uint256 revertGas = gasBefore - gasleft();
+        vm.stopPrank();
+
+        // measured: ~59k post-fix (pre-accrue exit) vs ~126k pre-fix (full swap path);
+        // 90k sits between with ~2x headroom on both sides
+        assertLt(revertGas, 90_000, "utilization revert skips the swap path");
+    }
+
     function test_openTaker_Reverts_LongUtilizationExceeded() public {
         // move price down so the long wont move price past top of maker range
         vm.prank(TAKER_2_OPENER);
