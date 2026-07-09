@@ -11,6 +11,14 @@ pragma solidity 0.8.30;
 /// * liq: The margin ratio at which the position is liquidatable.
 /// * backstop: The margin ratio at which the position can be backstopped.
 ///
+/// @dev SNAPSHOT SEMANTICS
+/// Perp reads these ratios only when a position's risk profile is created: maker open, taker open, and maker-to-taker
+/// conversion. The returned values are stored on the position, and every later health, liquidation, and backstop check
+/// uses the stored snapshot — exposure-changing adjustments do not resample the module. Ratio changes (including
+/// swapping the module) therefore apply only to positions opened or converted afterwards; outstanding positions keep
+/// their recorded tiers even when they enlarge exposure. Modules that vary ratios dynamically (e.g. by OI skew or
+/// utilization tiers) cannot enforce live tiers on outstanding positions and must be designed for these semantics.
+///
 /// @dev GUIDELINES
 /// For both makers and takers, backstop < liq < init. It is recommended that maker ratios are set more conservatively
 /// than taker ratios.
