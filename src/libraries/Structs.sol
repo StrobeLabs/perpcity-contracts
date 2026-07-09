@@ -113,14 +113,16 @@ struct Capacity {
     uint128 short;
 }
 
-/// @dev Accrued protocol-owned and market-owned fee balances.
+/// @dev Accrued protocol-owned and market-owned fee balances. Insurance is a reserve bucket separate from
+/// withdrawable active collateral until it absorbs losses, at which point covered loss is credited into totalMargin.
 struct FeeFund {
     uint80 insurance;
     uint80 creatorFees;
     uint80 protocolFees;
 }
 
-/// @dev Market-level solvency state used for bad debt socialization.
+/// @dev Market-level solvency state used for bad debt socialization. totalMargin tracks withdrawable active collateral,
+/// including settled margin, unclaimed position profits, and insurance reserves consumed to cover realized losses.
 struct SolvencyState {
     uint128 badDebt;
     uint128 totalMargin;
@@ -140,6 +142,8 @@ struct Rates {
     uint64 longUtilFeePerDay;
     uint64 shortUtilFeePerDay;
     uint40 lastTouch;
+    /// @dev Mark price cached at lastTouch and used for utilization accrual until the next refresh.
+    uint256 lastMark;
 }
 
 /// @dev Global cumulative values used to settle funding and utilization fees.
@@ -187,6 +191,8 @@ struct SwapResult {
     uint256 protocolFeeAmt;
     uint256 creatorFeeAmt;
     uint256 insuranceFeeAmt;
+    // portion of protocol+creator+insurance fees credited to the fee fund after bad-debt repayment
+    uint256 feeFundFeeAmt;
 }
 
 /// @dev Settled maker time fees. Positive total is subtracted from margin; negative total credits margin.

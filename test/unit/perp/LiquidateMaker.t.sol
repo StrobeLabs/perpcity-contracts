@@ -213,6 +213,52 @@ contract LiquidateMakerTest is Base {
         );
     }
 
+    /// @dev H-06 follow-up: a fee-insolvent full maker liquidation still converts (no NegativeMargin
+    /// revert), but bad debt is no longer recognized on cash-only equity at conversion — booking it
+    /// there ignores the perp leg's value, over-socializing debt the leg may cover while forgiving
+    /// quote debt the owner could reclaim by closing. Instead the shortfall folds into the preserved
+    /// quote leg, and the follow-up taker liquidation realizes the perp leg and settles true equity.
+    function test_liquidateMaker_FullConversionDefersBadDebtToTakerLiquidation() public {
+        Perp highLiqFeePerp = deployPerpWithLiqFee(2e6, "maker-full-insolvent");
+
+        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.startPrank(MAKER_1_OPENER);
+        USDC.safeApprove(address(highLiqFeePerp), MAKER_1_MARGIN);
+        uint256 highLiqFeeMakerPosId = highLiqFeePerp.openMaker(maker1Params);
+        vm.stopPrank();
+
+        deal(USDC, MAKER_2_OPENER, MAKER_2_MARGIN);
+        vm.startPrank(MAKER_2_OPENER);
+        USDC.safeApprove(address(highLiqFeePerp), MAKER_2_MARGIN);
+        highLiqFeePerp.openMaker(maker2Params);
+        vm.stopPrank();
+
+        uint128 badDebtBefore = highLiqFeePerp.solvencyState().badDebt;
+
+        vm.prank(LIQUIDATOR);
+        highLiqFeePerp.liquidateMaker(
+            highLiqFeeMakerPosId, LIQUIDATION_FEE_RECIPIENT, fullMakerLiquidity(highLiqFeePerp, highLiqFeeMakerPosId)
+        );
+
+        Position memory convertedPos = position(highLiqFeePerp, highLiqFeeMakerPosId);
+        Maker memory makerAfter = makerDetails(highLiqFeePerp, highLiqFeeMakerPosId);
+
+        assertEq(makerAfter.liquidity, 0);
+        assertTrue(convertedPos.delta.amount0() != 0);
+        assertTrue(convertedPos.delta.amount1() != 0); // fee shortfall folded into the preserved quote leg
+        assertEq(convertedPos.margin, 0);
+        (uint24 takerInit,,) = MARGIN_RATIOS.takerMarginRatios();
+        assertEq(convertedPos.initMarginRatio, takerInit);
+        assertEq(highLiqFeePerp.solvencyState().badDebt, badDebtBefore, "no bad debt booked at conversion");
+
+        vm.prank(LIQUIDATOR);
+        highLiqFeePerp.liquidateTaker(
+            highLiqFeeMakerPosId, LIQUIDATION_FEE_RECIPIENT, int256(convertedPos.delta.amount0()).abs().toUint128()
+        );
+
+        assertGt(highLiqFeePerp.solvencyState().badDebt, badDebtBefore, "full close settles realized bad debt");
+    }
+
     function test_liquidateMaker_Reverts_ZeroLiquidityAmount() public {
         vm.expectRevert(ZeroLiquidity.selector);
         vm.prank(LIQUIDATOR);

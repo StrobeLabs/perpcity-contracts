@@ -23,11 +23,16 @@ library PerpAmmLogic {
         external
         returns (SwapResult memory sr)
     {
-        if (perpDelta == 0) return SwapResult(Delta.wrap(0), snap.spots.ammPrice, 0, 0, 0, 0, 0);
+        if (perpDelta == 0) return SwapResult(Delta.wrap(0), snap.spots.ammPrice, 0, 0, 0, 0, 0, 0);
 
         bool zfo = perpDelta < 0;
         uint128 startingLiquidity = StateLibrary.getLiquidity(POOL_MANAGER, env.poolId);
-        SwapParams memory params = SwapParams(zfo, perpDelta, zfo ? UNI_MIN_SQRT_PRICE : UNI_MAX_SQRT_PRICE);
+        // Price limits are clamped to the allowed maker tick band so the pool can never rest where
+        // every allowed range is inactive (currentTick == MAX_TICK strands buys until a sell
+        // re-enters the band). Swaps needing liquidity beyond the band stop at the limit and fail
+        // the all-or-nothing fill check below; a swap starting exactly at a limit is rejected by
+        // the pool's own price-limit validation instead.
+        SwapParams memory params = SwapParams(zfo, perpDelta, zfo ? MIN_SWAP_SQRT_PRICE : MAX_SWAP_SQRT_PRICE);
         bytes memory encodedDelta = POOL_MANAGER.unlock(abi.encode(SWAP, abi.encode(params)));
         sr.delta = abi.decode(encodedDelta, (Delta));
 
@@ -45,7 +50,7 @@ library PerpAmmLogic {
         sr.lpFeeAmt = PerpTickLogic.crossTicksAndAccrueLpFees(
             s, env.poolId, snap, tick, sqrtAmmPrice, zfo, lpFee, startingLiquidity
         );
-        (sr.protocolFeeAmt, sr.creatorFeeAmt, sr.insuranceFeeAmt) =
+        (sr.protocolFeeAmt, sr.creatorFeeAmt, sr.insuranceFeeAmt, sr.feeFundFeeAmt) =
             accrueSwapFees(s, sr.delta.amount1().abs(), env.protocolFee, creatorFee, insuranceFee);
 
         unchecked {
@@ -59,7 +64,7 @@ library PerpAmmLogic {
         uint256 protocolFee,
         uint24 creatorFee,
         uint24 insuranceFee
-    ) internal returns (uint256 protocolFeeAmt, uint256 creatorFeeAmt, uint256 insuranceFeeAmt) {
+    ) internal returns (uint256 protocolFeeAmt, uint256 creatorFeeAmt, uint256 insuranceFeeAmt, uint256 feeFundFeeAmt) {
         protocolFeeAmt = volume.fullMulDivUp(protocolFee, E6);
         creatorFeeAmt = volume.fullMulDivUp(creatorFee, E6);
         insuranceFeeAmt = volume.fullMulDivUp(insuranceFee, E6);
@@ -76,8 +81,10 @@ library PerpAmmLogic {
                 feeFund.creatorFees += (remainingNonInsuranceFees - protocolFees).toUint80();
             }
         }
+        uint256 remainingInsuranceFees = creditInsuranceInternal(s.solvencyState, insuranceFeeAmt);
         unchecked {
-            feeFund.insurance += creditInsuranceInternal(s.solvencyState, insuranceFeeAmt).toUint80();
+            feeFund.insurance += remainingInsuranceFees.toUint80();
+            feeFundFeeAmt = remainingNonInsuranceFees + remainingInsuranceFees;
         }
         s.feeFund = feeFund;
     }
@@ -138,7 +145,11 @@ library PerpAmmLogic {
         if (debt == 0) return originalAmt;
         if (margin == 0) revert NoSystemFunds();
 
-        uint256 fee = debt >= margin ? originalAmt : originalAmt.fullMulDivUp(debt, margin);
+        uint256 claimBase;
+        unchecked {
+            claimBase = margin + debt;
+        }
+        uint256 fee = originalAmt.fullMulDivUp(debt, claimBase);
         if (fee > debt) fee = debt;
 
         unchecked {
