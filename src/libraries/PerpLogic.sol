@@ -223,17 +223,12 @@ library PerpLogic {
                 lpFees
             );
         } else {
-            int256 equity;
-            unchecked {
-                equity = pos.margin.toInt256() + pos.delta.amount1();
-            }
-            if (equity < 0) revert NegativeMargin();
-            pos.margin = equity.toUint256().toUint128();
-            pos.delta = toBalanceDelta(pos.delta.amount0(), 0);
-
             deleteTicks(s, env.poolId, maker.tickLower, maker.tickUpper);
 
             if (pos.delta.amount0() != 0) {
+                // The quote leg stays in the taker delta (as for any taker) so the health gate
+                // values the full residual position; folding it into margin demanded quote
+                // prepayment even when the perp leg left the position solvent.
                 (uint256 val, int256 pnl) = valPnl(pos.delta, snap.markPrice);
                 (uint24 initMr, uint24 liqMr, uint24 backstopMr) = env.modules.marginRatios.takerMarginRatios();
                 pos.initMarginRatio = initMr;
@@ -257,7 +252,12 @@ library PerpLogic {
                     lpFees
                 );
             } else {
-                transferMargin(s, -(pos.margin.toInt128() + pos.delta.amount1()), msg.sender);
+                int256 equity;
+                unchecked {
+                    equity = pos.margin.toInt256() + pos.delta.amount1();
+                }
+                if (equity < 0) revert NegativeMargin();
+                transferMargin(s, -equity.toInt128(), msg.sender);
                 burn = true;
                 emit MakerClosed(
                     p.posId,
@@ -354,15 +354,18 @@ library PerpLogic {
             deleteTicks(s, env.poolId, maker.tickLower, maker.tickUpper);
 
             if (pos.delta.amount0() != 0) {
-                int256 equity;
-                unchecked {
-                    equity = netMargin + pos.delta.amount1();
+                // The quote leg stays in the taker delta. No bad debt is recognized here: cash-only
+                // equity ignores the perp leg's value, so booking it would socialize debt the perp
+                // leg may cover (and forgive quote debt the owner could later reclaim by closing).
+                // Any fee shortfall folds into the quote leg so margin stays unsigned; a totally
+                // insolvent conversion is immediately liquidatable, and liquidateTaker's full close
+                // realizes the perp leg and settles true equity through accountBadDebt.
+                if (netMargin < 0) {
+                    pos.delta = toBalanceDelta(pos.delta.amount0(), (pos.delta.amount1() + netMargin).toInt128());
+                    pos.margin = 0;
+                } else {
+                    pos.margin = netMargin.toUint256().toUint128();
                 }
-                uint256 remainingEquity = accountBadDebt(s, equity);
-                // If this liquidation is insolvent, the converted taker starts with 0 margin and remains immediately
-                // liquidatable; closing that residual perp exposure can realize additional bad debt.
-                pos.margin = remainingEquity.toUint128();
-                pos.delta = toBalanceDelta(pos.delta.amount0(), 0);
                 (pos.initMarginRatio, pos.liqMarginRatio, pos.backstopMarginRatio) =
                     env.modules.marginRatios.takerMarginRatios();
                 s.positions[posId] = pos;
