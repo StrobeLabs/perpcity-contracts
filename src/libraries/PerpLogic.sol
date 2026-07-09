@@ -60,6 +60,11 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 /// action. After actions that change spots, open interest, or capacity, PerpLogic refreshes EMAs and asks modules for
 /// new funding and utilization rates.
 ///
+/// Accrual is lazy and does not split elapsed time across external beacon updates. If the beacon index changes while a
+/// market is idle, the next touch or market action accrues the full idle interval at the previously cached funding rate
+/// and mark price; the funding and mark prices implied by the new index only apply after rates are refreshed. Keepers
+/// can reduce this path-dependence by touching markets when beacon updates occur.
+///
 /// Funding is settled against position margin when a position is adjusted, liquidated, backstopped, closed, or
 /// converted. Positive settled funding is subtracted from margin; negative settled funding credits margin. Utilization
 /// payments are charged to takers over time and credited to makers that supplied consumed capacity.
@@ -637,13 +642,15 @@ library PerpLogic {
         snap.emas = calcEmas(s.emas, snap.spots, env.emaWindow, dt);
         snap.markPrice = markPrice(env.modules.pricing, snap.spots, snap.emas);
 
+        // Lazy accrual applies the previously cached rates to the full elapsed interval. Newly observed beacon/index
+        // values affect EMAs, mark price, and the next cached funding rate, but do not split funding for this interval.
         int256 fundingAccrued = lastRates.fundingPerDay.sFullMulDiv(dtDays.toInt256(), WAD, false);
         unchecked {
             s.cumls.fundingX96 += fundingAccrued;
             s.cumls.fundingDivSqrtPX96 += fundingAccrued.sFullMulDiv(INT_Q96, snap.sqrtAmmPrice, false);
         }
 
-        uint256 dtDaysMultMark = dtDays.fullMulDiv(snap.markPrice, Q96);
+        uint256 dtDaysMultMark = dtDays.fullMulDiv(lastRates.lastMark, Q96);
         uint256 longUtilFeesAccrued = lastRates.longUtilFeePerDay.mulWad(dtDaysMultMark);
         uint256 shortUtilFeesAccrued = lastRates.shortUtilFeePerDay.mulWad(dtDaysMultMark);
 
@@ -672,6 +679,7 @@ library PerpLogic {
 
         newRates.lastTouch = uint40(block.timestamp);
         s.emas = newEmas;
+        newRates.lastMark = markPrice(env.modules.pricing, newSpots, s.emas);
 
         uint256 longUtil = s.cap.long == 0 ? type(uint24).max : s.oi.long.fullMulDiv(E6, s.cap.long);
         uint256 shortUtil = s.cap.short == 0 ? type(uint24).max : s.oi.short.fullMulDiv(E6, s.cap.short);
@@ -779,6 +787,7 @@ library PerpLogic {
 
     function removeSwapFeesFromMargin(PerpStorage storage s, SwapResult memory sr) internal {
         unchecked {
+            // Non-LP swap fees leave withdrawable active collateral and accrue in FeeFund buckets instead.
             s.solvencyState.totalMargin -= (sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt).toUint128();
         }
     }
@@ -815,14 +824,14 @@ library PerpLogic {
 
         uint256 badDebt = equity.abs();
         uint256 insurance = s.feeFund.insurance;
-        if (badDebt <= insurance) {
-            unchecked {
-                s.feeFund.insurance -= badDebt.toUint80();
-            }
-            return 0;
+        uint256 covered = badDebt > insurance ? insurance : badDebt;
+        if (covered != 0) {
+            // Consumed insurance becomes active collateral backing the winning claim created by the loss.
+            s.feeFund.insurance = (insurance - covered).toUint80();
+            s.solvencyState.totalMargin += covered.toUint128();
         }
+        if (badDebt <= insurance) return 0;
 
-        s.feeFund.insurance = 0;
         uint256 uncovered;
         unchecked {
             // `badDebt > insurance` is guaranteed by the early return above, so this cannot underflow.
@@ -849,12 +858,15 @@ library PerpLogic {
         (uint256 perps, uint256 usd) = LiqAmts.getAmountsForLiquidity(sqrtAmmP, sqrtPriceL, sqrtPriceU, liq);
 
         uint256 liquidityVal;
+        uint256 residualPerps;
         int256 residualVal;
         unchecked {
             liquidityVal = perps.fullMulDivN(markP, Q96_RES) + usd;
             residualVal = delta.amount0().sFullMulDiv(markP.toInt256(), Q96, false) + delta.amount1();
+            // Count directional perp balance not covered by the remaining liquidity in the health denominator.
+            residualPerps = delta.amount0() < 0 ? delta.amount0().abs().zeroFloorSub(perps) : delta.amount0().abs();
         }
-        posVal = liquidityVal;
+        posVal = liquidityVal + residualPerps.fullMulDiv(markP, Q96);
         unchecked {
             unrealizedPnl = liquidityVal.toInt256() + residualVal;
         }
