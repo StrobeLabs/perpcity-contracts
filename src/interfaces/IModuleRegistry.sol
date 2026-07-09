@@ -18,6 +18,11 @@ interface IModuleRegistry {
     /// @param module The address of the module.
     event ModuleRegistered(Module moduleType, address module);
 
+    /// @notice Emitted when a module's approval is revoked.
+    /// @param moduleType The type of module.
+    /// @param module The address of the module.
+    event ModuleUnregistered(Module moduleType, address module);
+
     /// @notice Returns whether a module is registered.
     /// @param moduleType The type of module.
     /// @param module The address of the module.
@@ -28,4 +33,9 @@ interface IModuleRegistry {
     /// @param moduleType The type of module.
     /// @param module The address of the module.
     function registerModule(Module moduleType, address module) external;
+
+    /// @notice Revokes a module's approval so it is no longer recommended for new markets.
+    /// @param moduleType The type of module.
+    /// @param module The address of the module.
+    function unregisterModule(Module moduleType, address module) external;
 }
