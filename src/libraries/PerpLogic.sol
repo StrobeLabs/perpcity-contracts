@@ -793,10 +793,10 @@ library PerpLogic {
     }
 
     function removeSwapFeesFromMargin(PerpStorage storage s, SwapResult memory sr) internal {
-        unchecked {
-            // Non-LP swap fees leave withdrawable active collateral and accrue in FeeFund buckets instead.
-            s.solvencyState.totalMargin -= (sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt).toUint128();
-        }
+        // Only fees that became live fee-fund claims leave the margin-backing pool; the portion
+        // that repaid bad debt stays in the system. Checked so an accounting gap reverts
+        // instead of wrapping totalMargin, which is the loss-socialization denominator.
+        s.solvencyState.totalMargin -= sr.feeFundFeeAmt.toUint128();
     }
 
     function updateOpenInterest(PerpStorage storage s, int128 oldPerpDelta, int128 newPerpDelta) internal {

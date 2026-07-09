@@ -191,6 +191,8 @@ struct SwapResult {
     uint256 protocolFeeAmt;
     uint256 creatorFeeAmt;
     uint256 insuranceFeeAmt;
+    // portion of protocol+creator+insurance fees credited to the fee fund after bad-debt repayment
+    uint256 feeFundFeeAmt;
 }
 
 /// @dev Settled maker time fees. Positive total is subtracted from margin; negative total credits margin.

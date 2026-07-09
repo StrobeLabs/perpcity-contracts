@@ -126,6 +126,51 @@ contract LiquidateTakerTest is Base {
         assertGt(badDebtAfter, 0);
     }
 
+    /// @dev M-05 regression: while bad debt exists, a surviving taker's swap fees are partly
+    /// diverted to repay the debt, so `totalMargin` must be debited only by the portion that
+    /// became live fee-fund claims. Pre-fix, the full nominal fee was subtracted unchecked,
+    /// draining (and in an impaired market wrapping) the loss-socialization denominator.
+    function test_liquidateTaker_M05_SwapFeesWithBadDebtDebitOnlyLiveClaims() public {
+        updateBeacon(INITIAL_INDEX * 1 / 2);
+        perp.touch();
+
+        skip(1 hours);
+        perp.touch();
+
+        skip(1 days);
+        perp.touch();
+
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, fullTakerAmount(taker1PosId));
+
+        SolvencyState memory solvencyBefore = perp.solvencyState();
+        FeeFund memory feeFundBefore = perp.feeFund();
+        assertGt(solvencyBefore.badDebt, 0);
+
+        // taker2 is short and in profit after the crash; partially closing swaps fees
+        // through accrueSwapFees while bad debt is outstanding
+        uint128 closeAmount = fullTakerAmount(taker2PosId) / 2;
+        vm.prank(TAKER_2_HOLDER);
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: taker2PosId, marginDelta: 0, perpDelta: int256(uint256(closeAmount)), amt1Limit: MAX_AMT1_IN
+            })
+        );
+
+        SolvencyState memory solvencyAfter = perp.solvencyState();
+        FeeFund memory feeFundAfter = perp.feeFund();
+        uint256 liveClaimDelta = (uint256(feeFundAfter.protocolFees) - feeFundBefore.protocolFees)
+            + (uint256(feeFundAfter.creatorFees) - feeFundBefore.creatorFees)
+            + (uint256(feeFundAfter.insurance) - feeFundBefore.insurance);
+
+        assertLt(solvencyAfter.badDebt, solvencyBefore.badDebt, "swap fees repaid bad debt");
+        assertEq(
+            solvencyBefore.totalMargin - solvencyAfter.totalMargin,
+            liveClaimDelta,
+            "margin debited only by live fee-fund claims"
+        );
+    }
+
     function test_liquidateTaker_Reverts_PartialHealthNotImproved() public {
         updateBeacon(INITIAL_INDEX * 11 / 20);
         perp.touch();
