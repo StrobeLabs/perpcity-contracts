@@ -207,7 +207,7 @@ contract AdjustMakerTest is Base {
         vm.stopPrank();
 
         Position memory taker1Pos = position(perp, taker1PosId);
-        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = FEES.fees();
+        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = FEES.fees(0, PricePair(0, 0), PricePair(0, 0));
         FeeAmts memory taker1FeeAmts = feeAmts(taker1Pos, creatorFee, insuranceFee, lpFee);
 
         int128 addedMargin = 1000e6;

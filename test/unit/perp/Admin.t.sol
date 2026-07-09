@@ -43,7 +43,7 @@ contract FixedFees is IFees {
         shortFee = _shortFee;
     }
 
-    function fees() external pure returns (uint24, uint24, uint24) {
+    function fees(uint128, PricePair memory, PricePair memory) external pure returns (uint24, uint24, uint24) {
         return (0, 0, 0);
     }
 

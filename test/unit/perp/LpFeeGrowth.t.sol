@@ -93,7 +93,7 @@ contract LpFeeGrowthTest is Base {
 
     function lpFeeChargedToTaker(Position memory taker) internal view returns (uint256) {
         uint256 volume = taker.delta.amount1().abs();
-        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = FEES.fees();
+        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = FEES.fees(0, PricePair(0, 0), PricePair(0, 0));
         uint256 nonLpFees = volume.fullMulDivUp(creatorFee, E6) + volume.fullMulDivUp(insuranceFee, E6)
             + volume.fullMulDivUp(PROTOCOL_FEE, E6);
         uint256 maxLpFee = volume.fullMulDivUp(lpFee, E6);

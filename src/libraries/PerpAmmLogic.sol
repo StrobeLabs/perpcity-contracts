@@ -46,7 +46,8 @@ library PerpAmmLogic {
             .sqrtPriceBounds(snap.spots.ammPrice, snap.spots.index, snap.emas.ammPrice, snap.emas.index);
         if (sqrtAmmPrice < sqrtMin || sqrtAmmPrice > sqrtMax) revert PriceImpactTooHigh();
 
-        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = env.modules.fees.fees();
+        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) =
+            env.modules.fees.fees(startingLiquidity, snap.spots, snap.emas);
         sr.lpFeeAmt = PerpTickLogic.crossTicksAndAccrueLpFees(
             s, env.poolId, snap, tick, sqrtAmmPrice, zfo, lpFee, startingLiquidity
         );

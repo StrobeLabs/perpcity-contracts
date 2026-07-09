@@ -3,94 +3,121 @@ pragma solidity 0.8.30;
 
 import {IFees} from "../interfaces/modules/IFees.sol";
 import {E6, WAD} from "../libraries/Constants.sol";
+import {PricePair} from "../libraries/Structs.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 
 /// @title Fees
-/// @notice Fees module with fixed swap/liquidation fees and a dynamic, utilization-based fee paid from takers to
-/// makers over time.
+/// @notice Fees module with a dynamic LP fee based on liquidity and volatility, plus flat creator, insurance,
+/// utilization, and liquidation fees.
 ///
-/// @dev UTILIZATION FEE CURVE
-/// The utilization fee per day is a piecewise-linear ("kinked") function of utilization, applied independently to the
-/// long and short sides. Below the target utilization the fee grows slowly, keeping taker costs low while liquidity
-/// is underused. Above the target it grows steeply, compensating makers for the risk of taker open interest
-/// approaching capacity and pushing utilization back toward the target.
+/// @dev LP FEE FORMULA
+/// As liquidity grows, the LP fee decays from startFee, approaching targetFee asymptotically. At any point, high
+/// volatility increases the fee, up to maxFeeMultiplier * baseFee. With L the pool's active liquidity:
 ///
-/// With u the utilization, u* the target utilization, s1 the slope before the target, and s2 the slope after it
-/// (all WAD-scaled):
+///     baseFee(L) = targetFee + (startFee - targetFee) * liquidityDecay / (L + liquidityDecay)
 ///
-///              | u * s1                      if u <= u*
-///     fee(u) = |
-///              | u* * s1 + (u - u*) * s2     if u > u*
+/// so baseFee(0) = startFee, baseFee(liquidityDecay) is the midpoint of startFee and targetFee, and
+/// baseFee(L) -> targetFee as L -> infinity. A higher liquidityDecay means a slower decay.
 ///
-/// Utilization is clamped to 100% before evaluating the curve, so the maximum fee per day is:
+/// Volatility is measured as the squared deviation of the spot AMM price from its EMA:
 ///
-///     maxFee = u* * s1 + (1 - u*) * s2
+///     volatility = ((spot - ema) / ema)^2
 ///
-/// which is required to be at most WAD (100% per day). The second branch adds the post-kink slope on top of the fee
-/// accrued up to the kink, so the curve is continuous at u = u* by construction.
+/// and adds volatilityScaler * volatility to the base fee, capped at maxFeeMultiplier * baseFee:
+///
+///     lpFee(L, spot, ema) = min(baseFee(L) + volatilityScaler * volatility, maxFeeMultiplier * baseFee(L))
+///
+/// The cap bounds the LP fee by startFee * maxFeeMultiplier, which is required to keep the total swap fee
+/// (cFee + insFee + lpFee) at most 1e6 (100%) for any liquidity and volatility.
 contract Fees is IFees, Ownable {
     using FixedPointMathLib for uint256;
+    using SafeCastLib for uint256;
 
-    /// @notice Thrown when the swap fees sum to more than 100%.
+    /// @notice Thrown when the swap fees can sum to more than 100%.
     error SwapFeesTooHigh();
+    /// @notice Thrown when the target LP fee is greater than the start LP fee.
+    error TargetFeeAboveStartFee();
+    /// @notice Thrown when the liquidity decay is zero.
+    error LiquidityDecayZero();
+    /// @notice Thrown when the max fee multiplier is less than 100%.
+    error MaxFeeMultiplierTooLow();
+    /// @notice Thrown when a utilization fee is greater than 100% per day.
+    error UtilFeeTooHigh();
     /// @notice Thrown when the liquidation fee is greater than 100%.
     error LiqFeeTooHigh();
-    /// @notice Thrown when the target utilization is greater than 100%.
-    error TargetUtilizationTooHigh();
-    /// @notice Thrown when the fee curve exceeds 100% per day at full utilization.
-    error MaxUtilFeeTooHigh();
 
-    event SwapFeesSet(uint24 cFee, uint24 insFee, uint24 lpFee);
+    event SwapFeesSet(uint24 cFee, uint24 insFee);
+    event LpFeeConfigSet(LpFeeConfig config);
+    event UtilFeesSet(uint64 longUtilFeePerDay, uint64 shortUtilFeePerDay);
     event LiqFeeSet(uint24 liqFee);
-    event UtilFeeCurveSet(uint256 targetUtilization, uint256 slopeBeforeTarget, uint256 slopeAfterTarget);
 
-    /// @notice Converts a 1e6-scaled utilization into a WAD-scaled one.
-    uint256 internal constant E6_TO_WAD = WAD / E6;
+    /// @notice Parameters of the dynamic LP fee curve documented at the top of this contract.
+    /// @param startFee The LP fee at zero liquidity and zero volatility, scaled by 1e6.
+    /// @param targetFee The LP fee approached as liquidity grows, at zero volatility, scaled by 1e6.
+    /// @param liquidityDecay The liquidity at which the base fee has decayed halfway from startFee to targetFee.
+    /// @param volatilityScaler The multiplier on volatility's contribution to the fee, scaled by 1e6.
+    /// @param maxFeeMultiplier The cap on the fee as a multiple of the base fee, scaled by 1e6. Example: 2e6 caps the
+    /// fee at 200% of the base fee.
+    struct LpFeeConfig {
+        uint24 startFee;
+        uint24 targetFee;
+        uint128 liquidityDecay;
+        uint24 volatilityScaler;
+        uint24 maxFeeMultiplier;
+    }
 
     /// @notice The fee on taker volume reserved for the market creator, scaled by 1e6.
     uint24 public cFee;
     /// @notice The fee on taker volume sent to the insurance fund, scaled by 1e6.
     uint24 public insFee;
-    /// @notice The fee on taker volume paid to liquidity providers, scaled by 1e6.
-    uint24 public lpFee;
+    /// @notice The dynamic LP fee curve parameters.
+    LpFeeConfig public lpFeeConfig;
+
+    /// @notice The utilization fee charged to longs per day, scaled by 1e18.
+    uint64 public longUtilFeePerDay;
+    /// @notice The utilization fee charged to shorts per day, scaled by 1e18.
+    uint64 public shortUtilFeePerDay;
+
     /// @notice The fee charged to positions on liquidation, scaled by 1e6.
     uint24 public liqFee;
-
-    /// @notice The utilization at which the fee curve kinks, WAD-scaled. Example: 0.7e18 is 70%.
-    uint256 public targetUtilization;
-    /// @notice The fee growth per unit of utilization below the target, WAD-scaled.
-    uint256 public slopeBeforeTarget;
-    /// @notice The fee growth per unit of utilization above the target, WAD-scaled.
-    uint256 public slopeAfterTarget;
 
     /// @param owner The initial owner allowed to update fee parameters.
     /// @param _cFee The creator fee, scaled by 1e6.
     /// @param _insFee The insurance fee, scaled by 1e6.
-    /// @param _lpFee The liquidity provider fee, scaled by 1e6.
+    /// @param _lpFeeConfig The dynamic LP fee curve parameters.
+    /// @param _longUtilFeePerDay The utilization fee charged to longs per day, scaled by 1e18.
+    /// @param _shortUtilFeePerDay The utilization fee charged to shorts per day, scaled by 1e18.
     /// @param _liqFee The liquidation fee, scaled by 1e6.
-    /// @param _targetUtilization The utilization at which the fee curve kinks, WAD-scaled.
-    /// @param _slopeBeforeTarget The fee growth per unit of utilization below the target, WAD-scaled.
-    /// @param _slopeAfterTarget The fee growth per unit of utilization above the target, WAD-scaled.
     constructor(
         address owner,
         uint24 _cFee,
         uint24 _insFee,
-        uint24 _lpFee,
-        uint24 _liqFee,
-        uint256 _targetUtilization,
-        uint256 _slopeBeforeTarget,
-        uint256 _slopeAfterTarget
+        LpFeeConfig memory _lpFeeConfig,
+        uint64 _longUtilFeePerDay,
+        uint64 _shortUtilFeePerDay,
+        uint24 _liqFee
     ) {
         _initializeOwner(owner);
-        _setSwapFees(_cFee, _insFee, _lpFee);
+        _setSwapFees(_cFee, _insFee, _lpFeeConfig);
+        _setUtilFees(_longUtilFeePerDay, _shortUtilFeePerDay);
         _setLiqFee(_liqFee);
-        _setUtilFeeCurve(_targetUtilization, _slopeBeforeTarget, _slopeAfterTarget);
     }
 
-    /// @notice Sets the fees charged on taker volume.
-    function setSwapFees(uint24 newCFee, uint24 newInsFee, uint24 newLpFee) external onlyOwner {
-        _setSwapFees(newCFee, newInsFee, newLpFee);
+    /// @notice Sets the creator and insurance fees charged on taker volume.
+    function setSwapFees(uint24 newCFee, uint24 newInsFee) external onlyOwner {
+        _setSwapFees(newCFee, newInsFee, lpFeeConfig);
+    }
+
+    /// @notice Sets the dynamic LP fee curve parameters.
+    function setLpFeeConfig(LpFeeConfig calldata newLpFeeConfig) external onlyOwner {
+        _setSwapFees(cFee, insFee, newLpFeeConfig);
+    }
+
+    /// @notice Sets the utilization fees charged per day.
+    function setUtilFees(uint64 newLongUtilFeePerDay, uint64 newShortUtilFeePerDay) external onlyOwner {
+        _setUtilFees(newLongUtilFeePerDay, newShortUtilFeePerDay);
     }
 
     /// @notice Sets the fee charged to positions on liquidation.
@@ -98,66 +125,64 @@ contract Fees is IFees, Ownable {
         _setLiqFee(newLiqFee);
     }
 
-    /// @notice Sets the utilization fee curve parameters.
-    /// @param newTargetUtilization The utilization at which the fee curve kinks, WAD-scaled.
-    /// @param newSlopeBeforeTarget The fee growth per unit of utilization below the target, WAD-scaled.
-    /// @param newSlopeAfterTarget The fee growth per unit of utilization above the target, WAD-scaled.
-    function setUtilFeeCurve(uint256 newTargetUtilization, uint256 newSlopeBeforeTarget, uint256 newSlopeAfterTarget)
-        external
-        onlyOwner
-    {
-        _setUtilFeeCurve(newTargetUtilization, newSlopeBeforeTarget, newSlopeAfterTarget);
-    }
-
     /// @inheritdoc IFees
-    function fees() external view returns (uint24, uint24, uint24) {
-        return (cFee, insFee, lpFee);
-    }
-
-    /// @inheritdoc IFees
-    function utilFees(uint256 longUtilization, uint256 shortUtilization)
+    function fees(uint128 liquidity, PricePair memory spots, PricePair memory emas)
         external
         view
-        returns (uint64 longFee, uint64 shortFee)
+        returns (uint24, uint24, uint24)
     {
-        longFee = uint64(_utilFee(longUtilization * E6_TO_WAD));
-        shortFee = uint64(_utilFee(shortUtilization * E6_TO_WAD));
+        return (cFee, insFee, _lpFee(liquidity, spots.ammPrice, emas.ammPrice));
     }
 
-    /// @dev Evaluates the fee curve documented at the top of this contract for a WAD-scaled utilization.
-    /// The result fits in a uint64 because _setUtilFeeCurve bounds the curve's maximum by WAD.
-    function _utilFee(uint256 utilization) internal view returns (uint256) {
-        if (utilization > WAD) utilization = WAD;
-
-        uint256 target = targetUtilization;
-        if (utilization <= target) return utilization.mulWad(slopeBeforeTarget);
-        return target.mulWad(slopeBeforeTarget) + (utilization - target).mulWad(slopeAfterTarget);
+    /// @inheritdoc IFees
+    function utilFees(uint256, uint256) external view returns (uint64 longFee, uint64 shortFee) {
+        return (longUtilFeePerDay, shortUtilFeePerDay);
     }
 
-    function _setSwapFees(uint24 newCFee, uint24 newInsFee, uint24 newLpFee) internal {
-        require(uint256(newCFee) + newInsFee + newLpFee <= E6, SwapFeesTooHigh());
-        (cFee, insFee, lpFee) = (newCFee, newInsFee, newLpFee);
-        emit SwapFeesSet(newCFee, newInsFee, newLpFee);
+    /// @dev Evaluates the LP fee formula documented at the top of this contract. The result fits in a uint24 because
+    /// it is capped by startFee * maxFeeMultiplier, which _setSwapFees bounds by E6.
+    function _lpFee(uint128 liquidity, uint256 spot, uint256 ema) internal view returns (uint24) {
+        LpFeeConfig memory config = lpFeeConfig;
+
+        uint256 baseFee = config.targetFee
+            + uint256(config.startFee - config.targetFee)
+                .fullMulDiv(config.liquidityDecay, uint256(liquidity) + config.liquidityDecay);
+
+        // volatility = ((spot / ema) - 1)^2, WAD-scaled; ema + 1 guards against division by zero
+        uint256 ratio = spot.fullMulDiv(WAD, ema + 1);
+        uint256 deviation = ratio > WAD ? ratio - WAD : WAD - ratio;
+        uint256 volatility = deviation.fullMulDiv(deviation, WAD);
+        uint256 volatilityFee = volatility.fullMulDiv(config.volatilityScaler, WAD);
+
+        uint256 maxFee = baseFee.fullMulDiv(config.maxFeeMultiplier, E6);
+
+        return FixedPointMathLib.min(baseFee + volatilityFee, maxFee).toUint24();
+    }
+
+    /// @dev The swap fee bound must hold for the LP fee's maximum, so the creator/insurance fees and the LP fee curve
+    /// are validated together.
+    function _setSwapFees(uint24 newCFee, uint24 newInsFee, LpFeeConfig memory newLpFeeConfig) internal {
+        require(newLpFeeConfig.targetFee <= newLpFeeConfig.startFee, TargetFeeAboveStartFee());
+        require(newLpFeeConfig.liquidityDecay != 0, LiquidityDecayZero());
+        require(newLpFeeConfig.maxFeeMultiplier >= E6, MaxFeeMultiplierTooLow());
+
+        uint256 maxLpFee = uint256(newLpFeeConfig.startFee).fullMulDivUp(newLpFeeConfig.maxFeeMultiplier, E6);
+        require(uint256(newCFee) + newInsFee + maxLpFee <= E6, SwapFeesTooHigh());
+
+        (cFee, insFee, lpFeeConfig) = (newCFee, newInsFee, newLpFeeConfig);
+        emit SwapFeesSet(newCFee, newInsFee);
+        emit LpFeeConfigSet(newLpFeeConfig);
+    }
+
+    function _setUtilFees(uint64 newLongUtilFeePerDay, uint64 newShortUtilFeePerDay) internal {
+        require(newLongUtilFeePerDay <= WAD && newShortUtilFeePerDay <= WAD, UtilFeeTooHigh());
+        (longUtilFeePerDay, shortUtilFeePerDay) = (newLongUtilFeePerDay, newShortUtilFeePerDay);
+        emit UtilFeesSet(newLongUtilFeePerDay, newShortUtilFeePerDay);
     }
 
     function _setLiqFee(uint24 newLiqFee) internal {
         require(newLiqFee <= E6, LiqFeeTooHigh());
         liqFee = newLiqFee;
         emit LiqFeeSet(newLiqFee);
-    }
-
-    function _setUtilFeeCurve(uint256 newTargetUtilization, uint256 newSlopeBeforeTarget, uint256 newSlopeAfterTarget)
-        internal
-    {
-        require(newTargetUtilization <= WAD, TargetUtilizationTooHigh());
-
-        uint256 maxFee = newTargetUtilization.mulWad(newSlopeBeforeTarget)
-            + (WAD - newTargetUtilization).mulWad(newSlopeAfterTarget);
-        require(maxFee <= WAD, MaxUtilFeeTooHigh());
-
-        targetUtilization = newTargetUtilization;
-        slopeBeforeTarget = newSlopeBeforeTarget;
-        slopeAfterTarget = newSlopeAfterTarget;
-        emit UtilFeeCurveSet(newTargetUtilization, newSlopeBeforeTarget, newSlopeAfterTarget);
     }
 }

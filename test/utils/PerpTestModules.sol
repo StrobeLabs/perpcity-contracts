@@ -4,6 +4,7 @@ pragma solidity 0.8.30;
 import {IMarginRatios} from "../../src/interfaces/modules/IMarginRatios.sol";
 import {IPriceImpact} from "../../src/interfaces/modules/IPriceImpact.sol";
 import {IFees} from "../../src/interfaces/modules/IFees.sol";
+import {PricePair} from "../../src/libraries/Structs.sol";
 
 contract FlatMarginRatios is IMarginRatios {
     uint24 internal immutable _makerInit;
@@ -82,7 +83,11 @@ contract FlatFees is IFees {
         _liqFee = liqFee_;
     }
 
-    function fees() external view returns (uint24 cFee, uint24 insFee, uint24 lpFee) {
+    function fees(uint128, PricePair memory, PricePair memory)
+        external
+        view
+        returns (uint24 cFee, uint24 insFee, uint24 lpFee)
+    {
         return (_creatorFee, _insuranceFee, _lpFee);
     }
 

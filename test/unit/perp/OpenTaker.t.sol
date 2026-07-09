@@ -52,7 +52,7 @@ contract OpenTakerTest is Base {
     function test_openTaker() public {
         (uint24 initMrBefore, uint24 liqMrBefore, uint24 backstopMrBefore) = MARGIN_RATIOS.takerMarginRatios();
         Cumulatives memory cumlsBefore1 = cumulatives(perp);
-        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = FEES.fees();
+        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = FEES.fees(0, PricePair(0, 0), PricePair(0, 0));
 
         // open taker 1
         uint256 gasBefore1 = gasleft();
