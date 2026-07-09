@@ -23,7 +23,7 @@ library PerpAmmLogic {
         external
         returns (SwapResult memory sr)
     {
-        if (perpDelta == 0) return SwapResult(Delta.wrap(0), snap.spots.ammPrice, 0, 0, 0, 0, 0);
+        if (perpDelta == 0) return SwapResult(Delta.wrap(0), snap.spots.ammPrice, 0, 0, 0, 0, 0, 0);
 
         bool zfo = perpDelta < 0;
         uint128 startingLiquidity = StateLibrary.getLiquidity(POOL_MANAGER, env.poolId);
@@ -50,7 +50,7 @@ library PerpAmmLogic {
         sr.lpFeeAmt = PerpTickLogic.crossTicksAndAccrueLpFees(
             s, env.poolId, snap, tick, sqrtAmmPrice, zfo, lpFee, startingLiquidity
         );
-        (sr.protocolFeeAmt, sr.creatorFeeAmt, sr.insuranceFeeAmt) =
+        (sr.protocolFeeAmt, sr.creatorFeeAmt, sr.insuranceFeeAmt, sr.feeFundFeeAmt) =
             accrueSwapFees(s, sr.delta.amount1().abs(), env.protocolFee, creatorFee, insuranceFee);
 
         unchecked {
@@ -64,7 +64,7 @@ library PerpAmmLogic {
         uint256 protocolFee,
         uint24 creatorFee,
         uint24 insuranceFee
-    ) internal returns (uint256 protocolFeeAmt, uint256 creatorFeeAmt, uint256 insuranceFeeAmt) {
+    ) internal returns (uint256 protocolFeeAmt, uint256 creatorFeeAmt, uint256 insuranceFeeAmt, uint256 feeFundFeeAmt) {
         protocolFeeAmt = volume.fullMulDivUp(protocolFee, E6);
         creatorFeeAmt = volume.fullMulDivUp(creatorFee, E6);
         insuranceFeeAmt = volume.fullMulDivUp(insuranceFee, E6);
@@ -81,8 +81,10 @@ library PerpAmmLogic {
                 feeFund.creatorFees += (remainingNonInsuranceFees - protocolFees).toUint80();
             }
         }
+        uint256 remainingInsuranceFees = creditInsuranceInternal(s.solvencyState, insuranceFeeAmt);
         unchecked {
-            feeFund.insurance += creditInsuranceInternal(s.solvencyState, insuranceFeeAmt).toUint80();
+            feeFund.insurance += remainingInsuranceFees.toUint80();
+            feeFundFeeAmt = remainingNonInsuranceFees + remainingInsuranceFees;
         }
         s.feeFund = feeFund;
     }
@@ -143,7 +145,11 @@ library PerpAmmLogic {
         if (debt == 0) return originalAmt;
         if (margin == 0) revert NoSystemFunds();
 
-        uint256 fee = debt >= margin ? originalAmt : originalAmt.fullMulDivUp(debt, margin);
+        uint256 claimBase;
+        unchecked {
+            claimBase = margin + debt;
+        }
+        uint256 fee = originalAmt.fullMulDivUp(debt, claimBase);
         if (fee > debt) fee = debt;
 
         unchecked {
