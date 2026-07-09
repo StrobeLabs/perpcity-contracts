@@ -66,14 +66,14 @@ contract LiquidateMakerTest is Base {
         Taker memory taker1After = takerDetails(perp, makerPos1Id);
         assertEq(maker1After.liquidity, 0);
         assertTrue(maker1PosAfter.delta.amount0() != 0);
-        assertTrue(maker1PosAfter.delta.amount1() != 0);
+        assertEq(maker1PosAfter.delta.amount1(), 0);
         assertTrue(taker1After.lastLongUtilPaymentsX96 != 0 || taker1After.lastShortUtilPaymentsX96 != 0);
         assertGt(USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT), liquidationFeeRecipientBalanceBefore);
         uint128 badDebtAfter = perp.solvencyState().badDebt;
         assertEq(badDebtAfter, 0);
     }
 
-    function test_liquidateMaker_PreservesResidualUsdWithoutBadDebt() public {
+    function test_liquidateMaker_SettlesResidualUsdWithoutBadDebt() public {
         deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
         vm.startPrank(TAKER_1_OPENER);
         USDC.safeApprove(address(perp), TAKER_1_MARGIN);
@@ -100,7 +100,7 @@ contract LiquidateMakerTest is Base {
         assertEq(perp.solvencyState().badDebt, badDebtBefore);
         assertGt(maker1PosAfter.margin, 0);
         assertTrue(maker1PosAfter.delta.amount0() != 0);
-        assertTrue(maker1PosAfter.delta.amount1() != 0);
+        assertEq(maker1PosAfter.delta.amount1(), 0);
     }
 
     function test_liquidateMaker_Partial() public {
@@ -211,6 +211,40 @@ contract LiquidateMakerTest is Base {
             LIQUIDATION_FEE_RECIPIENT,
             fullMakerLiquidity(highLiqFeePerp, highLiqFeeMakerPosId) / 2
         );
+    }
+
+    function test_liquidateMaker_FullConversionAccountsBadDebtWhenResidualPerpIsInsolvent() public {
+        Perp highLiqFeePerp = deployPerpWithLiqFee(2e6, "maker-full-insolvent");
+
+        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.startPrank(MAKER_1_OPENER);
+        USDC.safeApprove(address(highLiqFeePerp), MAKER_1_MARGIN);
+        uint256 highLiqFeeMakerPosId = highLiqFeePerp.openMaker(maker1Params);
+        vm.stopPrank();
+
+        deal(USDC, MAKER_2_OPENER, MAKER_2_MARGIN);
+        vm.startPrank(MAKER_2_OPENER);
+        USDC.safeApprove(address(highLiqFeePerp), MAKER_2_MARGIN);
+        highLiqFeePerp.openMaker(maker2Params);
+        vm.stopPrank();
+
+        uint128 badDebtBefore = highLiqFeePerp.solvencyState().badDebt;
+
+        vm.prank(LIQUIDATOR);
+        highLiqFeePerp.liquidateMaker(
+            highLiqFeeMakerPosId, LIQUIDATION_FEE_RECIPIENT, fullMakerLiquidity(highLiqFeePerp, highLiqFeeMakerPosId)
+        );
+
+        Position memory convertedPos = position(highLiqFeePerp, highLiqFeeMakerPosId);
+        Maker memory makerAfter = makerDetails(highLiqFeePerp, highLiqFeeMakerPosId);
+
+        assertEq(makerAfter.liquidity, 0);
+        assertTrue(convertedPos.delta.amount0() != 0);
+        assertEq(convertedPos.delta.amount1(), 0);
+        assertEq(convertedPos.margin, 0);
+        (uint24 takerInit,,) = MARGIN_RATIOS.takerMarginRatios();
+        assertEq(convertedPos.initMarginRatio, takerInit);
+        assertGt(highLiqFeePerp.solvencyState().badDebt, badDebtBefore);
     }
 
     function test_liquidateMaker_Reverts_ZeroLiquidityAmount() public {

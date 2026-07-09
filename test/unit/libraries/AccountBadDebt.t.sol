@@ -15,12 +15,22 @@ contract AccountBadDebtHarness {
         s.feeFund.insurance = insurance_;
     }
 
+    function seed(uint128 badDebt_, uint80 insurance_, uint128 totalMargin_) external {
+        s.solvencyState.badDebt = badDebt_;
+        s.feeFund.insurance = insurance_;
+        s.solvencyState.totalMargin = totalMargin_;
+    }
+
     function badDebt() external view returns (uint128) {
         return s.solvencyState.badDebt;
     }
 
     function insurance() external view returns (uint80) {
         return s.feeFund.insurance;
+    }
+
+    function totalMargin() external view returns (uint128) {
+        return s.solvencyState.totalMargin;
     }
 
     function accountBadDebt(int256 equity) external returns (uint256) {
@@ -50,12 +60,22 @@ contract AccountBadDebtTest is Test {
         assertEq(harness.badDebt(), 0, "no bad debt booked");
     }
 
+    function test_accountBadDebt_InsuranceCoverageCreditsTotalMargin() public {
+        harness.seed(0, 1000, 5000);
+        uint256 remaining = harness.accountBadDebt(-400);
+        assertEq(remaining, 0);
+        assertEq(harness.insurance(), 600, "insurance reserve reduced");
+        assertEq(harness.badDebt(), 0, "covered loss is not recorded as bad debt");
+        assertEq(harness.totalMargin(), 5400, "covered loss is credited to active totalMargin");
+    }
+
     function test_accountBadDebt_AccumulatesUncoveredLoss() public {
-        harness.seed(100, 50); // prior badDebt 100, insurance 50
+        harness.seed(100, 50, 5000); // prior badDebt 100, insurance 50
         uint256 remaining = harness.accountBadDebt(-200); // 50 covered by insurance, 150 uncovered
         assertEq(remaining, 0);
         assertEq(harness.insurance(), 0, "insurance drained");
         assertEq(harness.badDebt(), 250, "uncovered 150 added to prior 100");
+        assertEq(harness.totalMargin(), 5050, "covered portion credited to active totalMargin");
     }
 
     function test_accountBadDebt_AccumulatesUpToMax() public {

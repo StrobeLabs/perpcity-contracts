@@ -140,7 +140,11 @@ library PerpAmmLogic {
         if (debt == 0) return originalAmt;
         if (margin == 0) revert NoSystemFunds();
 
-        uint256 fee = debt >= margin ? originalAmt : originalAmt.fullMulDivUp(debt, margin);
+        uint256 claimBase;
+        unchecked {
+            claimBase = margin + debt;
+        }
+        uint256 fee = originalAmt.fullMulDivUp(debt, claimBase);
         if (fee > debt) fee = debt;
 
         unchecked {
