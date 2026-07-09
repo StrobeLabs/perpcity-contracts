@@ -98,6 +98,15 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 /// ratio is the buffer that must absorb these closing costs: modules must set it comfortably above the liquidation-fee
 /// rate plus the total swap-fee rate plus a slippage allowance, or boundary liquidations can realize bad debt.
 ///
+/// Margin ratios are snapshots, not live values: init/liq/backstop thresholds are read from the MarginRatios module
+/// only when a position's risk profile is created — maker open, taker open, or maker-to-taker conversion — and are
+/// stored on the position. Margin and exposure adjustments (including adjustTaker exposure increases) re-check health
+/// against the stored thresholds without resampling, and liquidation and backstop eligibility use the stored values.
+/// A module output change, or swapping the module itself, therefore only governs positions opened or converted
+/// afterwards; existing positions are grandfathered at their recorded tiers even when they enlarge exposure. Dynamic
+/// or skew-aware margin modules that expect live tier enforcement on outstanding positions are unsupported by these
+/// semantics and must not be used expecting otherwise (see IMarginRatios SNAPSHOT SEMANTICS).
+///
 /// Risk checks also enforce utilization bounds and price-impact bounds. Trades or liquidity removals revert if they
 /// would leave taker open interest above available capacity. Swaps revert if the post-swap AMM price is outside the
 /// sqrt-price bounds returned by the PriceImpact module.

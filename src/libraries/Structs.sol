@@ -69,11 +69,14 @@ struct Position {
     BalanceDelta delta;
     /// @dev Settled collateral backing the position.
     uint128 margin;
-    /// @dev Initial margin threshold scaled by 1e6.
+    /// @dev Risk thresholds below are scaled by 1e6 and sampled from the MarginRatios module once, at open or
+    /// maker-to-taker conversion; adjustments, liquidations, and backstops check the stored values without
+    /// resampling (see IMarginRatios SNAPSHOT SEMANTICS).
+    /// @dev Initial margin threshold.
     uint24 initMarginRatio;
-    /// @dev Liquidation threshold scaled by 1e6.
+    /// @dev Liquidation threshold.
     uint24 liqMarginRatio;
-    /// @dev Backstop threshold scaled by 1e6.
+    /// @dev Backstop threshold.
     uint24 backstopMarginRatio;
     /// @dev Funding checkpoint for base perp exposure.
     int256 lastCumlFundingX96;
