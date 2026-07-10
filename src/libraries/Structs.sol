@@ -203,6 +203,37 @@ struct SwapResult {
     uint256 feeFundFeeAmt;
 }
 
+/// @dev Read-only settled preview of a position's current economic state, returned by Perp.previewPosition.
+/// Pending values are accrued to the current block without mutating state, using the same lazy-accrual math the
+/// write paths settle with. settledMargin and equity are signed: a preview can report a deficit that the write
+/// paths would instead revert on or fold into other accounting.
+struct PositionPreview {
+    bool isMaker;
+    /// @dev Mark price the preview was evaluated at, scaled by 2^96.
+    uint256 markPrice;
+    /// @dev Stored margin plus pending LP fees and utilization earnings minus pending funding (maker), or minus
+    /// pending funding and utilization payments (taker).
+    int256 settledMargin;
+    /// @dev Pending LP fees credited on settlement. Always 0 for takers.
+    uint256 pendingLpFees;
+    /// @dev Pending funding since the position's checkpoint; positive is owed by the position.
+    int256 pendingFunding;
+    /// @dev Pending utilization fees: earnings credited to makers (long + short), payments owed by takers.
+    uint256 pendingUtil;
+    /// @dev Position value at markPrice.
+    uint256 value;
+    int256 unrealizedPnl;
+    /// @dev settledMargin + unrealizedPnl.
+    int256 equity;
+    /// @dev Whether equity satisfies the stored initial margin ratio.
+    bool meetsInitialMargin;
+    /// @dev Whether a full-size liquidation is currently eligible (includes the liquidation fee, mirroring
+    /// liquidateMaker/liquidateTaker). Actual liquidation can still revert for other reasons (e.g. utilization).
+    bool liquidatable;
+    /// @dev Whether the position is below its backstop threshold.
+    bool backstoppable;
+}
+
 /// @dev Settled maker time fees. Positive total is subtracted from margin; negative total credits margin.
 struct MakerTimeFees {
     int256 total;
