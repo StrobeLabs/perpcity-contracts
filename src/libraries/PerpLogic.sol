@@ -696,6 +696,20 @@ library PerpLogic {
     }
 
     function accrue(PerpStorage storage s, Env memory env) public returns (Snapshot memory snap) {
+        Cumulatives memory cumls;
+        (snap, cumls) = previewAccrue(s, env);
+        s.cumls = cumls;
+        emit CumulativesAccrued(cumls);
+    }
+
+    /// @dev View core of accrue: computes the snapshot and the cumulatives accrued to the current block in memory,
+    /// without touching storage. accrue applies the result; previewPosition reads it to settle pending fees, so
+    /// previews and write-path settlement share the same lazy-accrual math by construction.
+    function previewAccrue(PerpStorage storage s, Env memory env)
+        internal
+        view
+        returns (Snapshot memory snap, Cumulatives memory cumls)
+    {
         (snap.tick, snap.sqrtAmmPrice, snap.spots.ammPrice) = PerpAmmLogic.poolState(env.poolId);
         snap.spots.index = env.modules.beacon.index().toUint128();
 
@@ -709,12 +723,14 @@ library PerpLogic {
         snap.emas = calcEmas(s.emas, snap.spots, env.emaWindow, dt);
         snap.markPrice = markPrice(env.modules.pricing, snap.spots, snap.emas);
 
+        cumls = s.cumls;
+
         // Lazy accrual applies the previously cached rates to the full elapsed interval. Newly observed beacon/index
         // values affect EMAs, mark price, and the next cached funding rate, but do not split funding for this interval.
         int256 fundingAccrued = lastRates.fundingPerDay.sFullMulDiv(dtDays.toInt256(), WAD, false);
         unchecked {
-            s.cumls.fundingX96 += fundingAccrued;
-            s.cumls.fundingDivSqrtPX96 += fundingAccrued.sFullMulDiv(INT_Q96, snap.sqrtAmmPrice, false);
+            cumls.fundingX96 += fundingAccrued;
+            cumls.fundingDivSqrtPX96 += fundingAccrued.sFullMulDiv(INT_Q96, snap.sqrtAmmPrice, false);
         }
 
         uint256 dtDaysMultMark = dtDays.fullMulDiv(lastRates.lastMark, Q96);
@@ -722,18 +738,16 @@ library PerpLogic {
         uint256 shortUtilFeesAccrued = lastRates.shortUtilFeePerDay.mulWad(dtDaysMultMark);
 
         unchecked {
-            s.cumls.longUtilPaymentsX96 += longUtilFeesAccrued;
-            s.cumls.shortUtilPaymentsX96 += shortUtilFeesAccrued;
+            cumls.longUtilPaymentsX96 += longUtilFeesAccrued;
+            cumls.shortUtilPaymentsX96 += shortUtilFeesAccrued;
         }
 
         unchecked {
-            if (s.cap.long != 0) s.cumls.longUtilEarningsX96 += longUtilFeesAccrued.fullMulDiv(s.oi.long, s.cap.long);
+            if (s.cap.long != 0) cumls.longUtilEarningsX96 += longUtilFeesAccrued.fullMulDiv(s.oi.long, s.cap.long);
             if (s.cap.short != 0) {
-                s.cumls.shortUtilEarningsX96 += shortUtilFeesAccrued.fullMulDiv(s.oi.short, s.cap.short);
+                cumls.shortUtilEarningsX96 += shortUtilFeesAccrued.fullMulDiv(s.oi.short, s.cap.short);
             }
         }
-
-        emit CumulativesAccrued(s.cumls);
     }
 
     function refreshRatesAndEmas(
@@ -978,7 +992,20 @@ library PerpLogic {
         uint160 sqrtPriceL,
         uint160 sqrtPriceU
     ) internal view returns (MakerTimeFees memory timeFees) {
-        int256 baseFunding = pos.delta.amount0().sFullMulDiv(s.cumls.fundingX96 - pos.lastCumlFundingX96, Q96, true);
+        return makerFeesAccrued(s.cumls, pos, maker, makerFunding, sqrtPriceL, sqrtPriceU);
+    }
+
+    /// @dev Memory-cumulatives variant shared with previewPosition, which settles against cumulatives accrued in
+    /// memory by previewAccrue rather than storage.
+    function makerFeesAccrued(
+        Cumulatives memory cumls,
+        Position memory pos,
+        Maker memory maker,
+        MakerFunding memory makerFunding,
+        uint160 sqrtPriceL,
+        uint160 sqrtPriceU
+    ) internal pure returns (MakerTimeFees memory timeFees) {
+        int256 baseFunding = pos.delta.amount0().sFullMulDiv(cumls.fundingX96 - pos.lastCumlFundingX96, Q96, true);
 
         int256 perpAmtBelow = LiqAmts.getAmount0ForLiquidity(sqrtPriceL, sqrtPriceU, maker.liquidity).toInt256();
         int256 fundingBelow =
@@ -996,9 +1023,9 @@ library PerpLogic {
         }
 
         timeFees.longUtil =
-            maker.capacity.long.fullMulDiv(s.cumls.longUtilEarningsX96 - maker.lastLongUtilEarningsX96, Q96);
+            maker.capacity.long.fullMulDiv(cumls.longUtilEarningsX96 - maker.lastLongUtilEarningsX96, Q96);
         timeFees.shortUtil =
-            maker.capacity.short.fullMulDiv(s.cumls.shortUtilEarningsX96 - maker.lastShortUtilEarningsX96, Q96);
+            maker.capacity.short.fullMulDiv(cumls.shortUtilEarningsX96 - maker.lastShortUtilEarningsX96, Q96);
 
         unchecked {
             timeFees.total = timeFees.funding - (timeFees.longUtil + timeFees.shortUtil).toInt256();
@@ -1010,12 +1037,21 @@ library PerpLogic {
         view
         returns (int256 total, int256 funding, uint256 util)
     {
+        return takerFeesAccrued(s.cumls, taker, pos);
+    }
+
+    /// @dev Memory-cumulatives variant shared with previewPosition (see makerFeesAccrued).
+    function takerFeesAccrued(Cumulatives memory cumls, Taker memory taker, Position memory pos)
+        internal
+        pure
+        returns (int256 total, int256 funding, uint256 util)
+    {
         int256 perpDelta = pos.delta.amount0();
-        funding = perpDelta.sFullMulDiv(s.cumls.fundingX96 - pos.lastCumlFundingX96, Q96, true);
+        funding = perpDelta.sFullMulDiv(cumls.fundingX96 - pos.lastCumlFundingX96, Q96, true);
         if (perpDelta > 0) {
-            util = perpDelta.abs().fullMulDivUp(s.cumls.longUtilPaymentsX96 - taker.lastLongUtilPaymentsX96, Q96);
+            util = perpDelta.abs().fullMulDivUp(cumls.longUtilPaymentsX96 - taker.lastLongUtilPaymentsX96, Q96);
         } else if (perpDelta < 0) {
-            util = perpDelta.abs().fullMulDivUp(s.cumls.shortUtilPaymentsX96 - taker.lastShortUtilPaymentsX96, Q96);
+            util = perpDelta.abs().fullMulDivUp(cumls.shortUtilPaymentsX96 - taker.lastShortUtilPaymentsX96, Q96);
         }
 
         unchecked {
@@ -1080,6 +1116,18 @@ library PerpLogic {
         view
         returns (MakerFunding memory makerFunding)
     {
+        return makerCumlFunding(s, s.cumls, lowerTick, upperTick, currentTick);
+    }
+
+    /// @dev Memory-cumulatives variant shared with previewPosition (see makerFeesAccrued). Tick checkpoints are
+    /// unaffected by lazy accrual, so they are always read from storage.
+    function makerCumlFunding(
+        PerpStorage storage s,
+        Cumulatives memory cumls,
+        int24 lowerTick,
+        int24 upperTick,
+        int24 currentTick
+    ) internal view returns (MakerFunding memory makerFunding) {
         TickInfo storage tickLower = s.ticks[lowerTick];
         TickInfo storage tickUpper = s.ticks[upperTick];
 
@@ -1092,8 +1140,8 @@ library PerpLogic {
             cumlFundingDivSqrtPBelowLowerX96 = tickLower.cumlFundingDivSqrtPOppX96;
         } else {
             unchecked {
-                makerFunding.belowX96 = s.cumls.fundingX96 - tickLower.cumlFundingOppX96;
-                cumlFundingDivSqrtPBelowLowerX96 = s.cumls.fundingDivSqrtPX96 - tickLower.cumlFundingDivSqrtPOppX96;
+                makerFunding.belowX96 = cumls.fundingX96 - tickLower.cumlFundingOppX96;
+                cumlFundingDivSqrtPBelowLowerX96 = cumls.fundingDivSqrtPX96 - tickLower.cumlFundingDivSqrtPOppX96;
             }
         }
 
@@ -1102,8 +1150,8 @@ library PerpLogic {
             cumlFundingDivSqrtPBelowUpperX96 = tickUpper.cumlFundingDivSqrtPOppX96;
         } else {
             unchecked {
-                cumlFundingBelowUpperX96 = s.cumls.fundingX96 - tickUpper.cumlFundingOppX96;
-                cumlFundingDivSqrtPBelowUpperX96 = s.cumls.fundingDivSqrtPX96 - tickUpper.cumlFundingDivSqrtPOppX96;
+                cumlFundingBelowUpperX96 = cumls.fundingX96 - tickUpper.cumlFundingOppX96;
+                cumlFundingDivSqrtPBelowUpperX96 = cumls.fundingDivSqrtPX96 - tickUpper.cumlFundingDivSqrtPOppX96;
             }
         }
 
