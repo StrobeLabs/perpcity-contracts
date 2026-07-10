@@ -136,7 +136,8 @@ library PerpLogic {
         uint160 sqrtPl = TickMath.getSqrtPriceAtTick(p.tickLower);
         uint160 sqrtPu = TickMath.getSqrtPriceAtTick(p.tickUpper);
 
-        Capacity memory cap = calcCapacity(snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity);
+        (uint256 longX64, uint256 shortX64) = calcCapacityX64(snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity);
+        Capacity memory cap = Capacity((longX64 >> 64).toUint128(), (shortX64 >> 64).toUint128());
         checkCapacityIncrement(cap);
         updateCapacity(s, cap, true);
 
@@ -151,6 +152,8 @@ library PerpLogic {
             lastLongUtilEarningsX96: s.cumls.longUtilEarningsX96,
             lastShortUtilEarningsX96: s.cumls.shortUtilEarningsX96,
             capacity: cap,
+            capacityLongRemX64: uint64(longX64),
+            capacityShortRemX64: uint64(shortX64),
             lastCumlFunding: makerCumlFunding(s, p.tickLower, p.tickUpper, snap.tick)
         });
 
@@ -171,7 +174,6 @@ library PerpLogic {
 
         Snapshot memory snap = accrue(s, env);
         uint128 oldLiquidity = maker.liquidity;
-        Capacity memory oldCapacity = maker.capacity;
 
         uint256 lpFeeGrowthInsideX128 = lpFeeGrowthInside(s, maker.tickLower, maker.tickUpper, snap.tick);
         uint256 lpFees = makerLpFeesAccrued(maker, lpFeeGrowthInsideX128);
@@ -200,15 +202,15 @@ library PerpLogic {
         maker.lastCumlFunding = makerFunding;
         maker.lastLpFeeGrowthInsideX128 = lpFeeGrowthInsideX128;
 
-        Capacity memory cap;
         if (p.liquidityDelta > 0) {
-            cap = calcCapacity(snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidityDelta.abs().toUint128());
-            checkCapacityIncrement(cap);
-            updateCapacity(s, cap, true);
+            (uint256 longX64, uint256 shortX64) =
+                calcCapacityX64(snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidityDelta.abs().toUint128());
+            // reject on the increment's own whole-atom part so dust additions cannot ride remainder carry
+            checkCapacityIncrement(Capacity((longX64 >> 64).toUint128(), (shortX64 >> 64).toUint128()));
+            updateCapacity(s, creditCapacityX64(maker, longX64, shortX64), true);
         } else if (p.liquidityDelta < 0) {
             uint128 removedLiquidity = p.liquidityDelta.abs().toUint128();
-            cap = proratedCapacity(oldCapacity, removedLiquidity, oldLiquidity);
-            updateCapacity(s, cap, false);
+            updateCapacity(s, prorateCapacityX64(maker, removedLiquidity, oldLiquidity), false);
         }
 
         if (p.marginDelta < 0 && pos.margin.toInt256() < INT_MIN_OPENING_MARGIN) revert MarginTooLow();
@@ -219,18 +221,6 @@ library PerpLogic {
                 valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
             uint24 refMr = p.marginDelta < 0 ? pos.initMarginRatio : pos.liqMarginRatio;
             if (!isHealthy(pos.margin.toInt256() + pnl, val, refMr)) revert MarginRatioTooLow();
-
-            if (p.liquidityDelta > 0) {
-                unchecked {
-                    maker.capacity.long = oldCapacity.long + cap.long;
-                    maker.capacity.short = oldCapacity.short + cap.short;
-                }
-            } else {
-                unchecked {
-                    maker.capacity.long = oldCapacity.long - cap.long;
-                    maker.capacity.short = oldCapacity.short - cap.short;
-                }
-            }
 
             s.positions[p.posId] = pos;
             s.makers[p.posId] = maker;
@@ -340,8 +330,7 @@ library PerpLogic {
         pos.delta = pos.delta + delta;
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
 
-        Capacity memory cap = proratedCapacity(maker.capacity, liquidityAmount, oldLiquidity);
-        updateCapacity(s, cap, false);
+        updateCapacity(s, prorateCapacityX64(maker, liquidityAmount, oldLiquidity), false);
 
         int256 liqFeeAmt =
             valBefore.fullMulDiv(liquidityAmount, oldLiquidity).fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
@@ -369,10 +358,6 @@ library PerpLogic {
             (uint256 valAfter, int256 pnlAfter) =
                 valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
             if (!healthImproved(equityBefore, valBefore, netMargin + pnlAfter, valAfter)) revert HealthNotImproved();
-            unchecked {
-                maker.capacity.long -= cap.long;
-                maker.capacity.short -= cap.short;
-            }
             s.positions[posId] = pos;
             s.makers[posId] = maker;
             emit MakerAdjusted(posId, owner, 0, 0, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
@@ -838,13 +823,93 @@ library PerpLogic {
         pure
         returns (Capacity memory cap)
     {
+        (uint256 longX64, uint256 shortX64) = calcCapacityX64(sqrtAmmPrice, sqrtPriceLower, sqrtPriceUpper, liquidity);
+        cap.long = (longX64 >> 64).toUint128();
+        cap.short = (shortX64 >> 64).toUint128();
+    }
+
+    /// @dev calcCapacity at X64 sub-atom precision. The whole-atom part (>> 64) matches the floored
+    /// uint128 capacity exactly; the fraction is carried in the maker's capacity remainders so
+    /// liquidity round trips conserve capacity.
+    function calcCapacityX64(uint160 sqrtAmmPrice, uint160 sqrtPriceLower, uint160 sqrtPriceUpper, uint128 liquidity)
+        internal
+        pure
+        returns (uint256 longX64, uint256 shortX64)
+    {
         if (sqrtAmmPrice <= sqrtPriceLower) {
-            cap.long = uint128(LiqAmts.getAmount0ForLiquidity(sqrtPriceLower, sqrtPriceUpper, liquidity));
+            longX64 = getAmount0X64(sqrtPriceLower, sqrtPriceUpper, liquidity);
         } else if (sqrtAmmPrice < sqrtPriceUpper) {
-            cap.long = uint128(LiqAmts.getAmount0ForLiquidity(sqrtAmmPrice, sqrtPriceUpper, liquidity));
-            cap.short = uint128(LiqAmts.getAmount0ForLiquidity(sqrtPriceLower, sqrtAmmPrice, liquidity));
+            longX64 = getAmount0X64(sqrtAmmPrice, sqrtPriceUpper, liquidity);
+            shortX64 = getAmount0X64(sqrtPriceLower, sqrtAmmPrice, liquidity);
         } else {
-            cap.short = uint128(LiqAmts.getAmount0ForLiquidity(sqrtPriceLower, sqrtPriceUpper, liquidity));
+            shortX64 = getAmount0X64(sqrtPriceLower, sqrtPriceUpper, liquidity);
+        }
+    }
+
+    /// @dev LiquidityAmounts.getAmount0ForLiquidity at X64 precision. Mirrors the v4 formula
+    /// (mulDiv(liquidity << 96, sqrtB - sqrtA, sqrtB) / sqrtA) with the final division carried out
+    /// at X64, so (result >> 64) equals the v4 floored amount exactly.
+    function getAmount0X64(uint160 sqrtPriceAX96, uint160 sqrtPriceBX96, uint128 liquidity)
+        internal
+        pure
+        returns (uint256)
+    {
+        uint256 intermediate = (uint256(liquidity) << 96).fullMulDiv(sqrtPriceBX96 - sqrtPriceAX96, sqrtPriceBX96);
+        return intermediate.fullMulDiv(1 << 64, sqrtPriceAX96);
+    }
+
+    /// @dev Credits an X64 capacity increment to the maker, carrying sub-atom remainders, and
+    /// returns the whole-atom capacity added (including remainder carry) for the global update.
+    function creditCapacityX64(Maker memory maker, uint256 longX64, uint256 shortX64)
+        internal
+        pure
+        returns (Capacity memory added)
+    {
+        unchecked {
+            uint256 longTotal = longX64 + maker.capacityLongRemX64;
+            uint256 shortTotal = shortX64 + maker.capacityShortRemX64;
+            added.long = (longTotal >> 64).toUint128();
+            added.short = (shortTotal >> 64).toUint128();
+            maker.capacityLongRemX64 = uint64(longTotal);
+            maker.capacityShortRemX64 = uint64(shortTotal);
+            maker.capacity.long += added.long;
+            maker.capacity.short += added.short;
+        }
+    }
+
+    /// @dev Prorates the maker's capacity (including sub-atom remainders) for a liquidity removal
+    /// and returns the whole-atom capacity removed for the global update. The remaining capacity is
+    /// floored at X64 granularity, so the removed side keeps the conservative rounding direction
+    /// while remove/add round trips conserve whole-atom capacity.
+    function prorateCapacityX64(Maker memory maker, uint128 removedLiquidity, uint128 oldLiquidity)
+        internal
+        pure
+        returns (Capacity memory removed)
+    {
+        if (removedLiquidity == oldLiquidity) {
+            removed = maker.capacity;
+            maker.capacity = Capacity(0, 0);
+            maker.capacityLongRemX64 = 0;
+            maker.capacityShortRemX64 = 0;
+            return removed;
+        }
+
+        uint128 remainingLiquidity;
+        unchecked {
+            remainingLiquidity = oldLiquidity - removedLiquidity;
+        }
+        uint256 longRemaining = ((uint256(maker.capacity.long) << 64) | maker.capacityLongRemX64)
+        .fullMulDiv(remainingLiquidity, oldLiquidity);
+        uint256 shortRemaining = ((uint256(maker.capacity.short) << 64) | maker.capacityShortRemX64)
+        .fullMulDiv(remainingLiquidity, oldLiquidity);
+
+        unchecked {
+            removed.long = maker.capacity.long - uint128(longRemaining >> 64);
+            removed.short = maker.capacity.short - uint128(shortRemaining >> 64);
+            maker.capacity.long = uint128(longRemaining >> 64);
+            maker.capacity.short = uint128(shortRemaining >> 64);
+            maker.capacityLongRemX64 = uint64(longRemaining);
+            maker.capacityShortRemX64 = uint64(shortRemaining);
         }
     }
 
@@ -906,16 +971,6 @@ library PerpLogic {
             else if (newPerpDelta < 0) oi.short += newPerpDelta.abs().toUint128();
         }
         return oi;
-    }
-
-    function proratedCapacity(Capacity memory oldCapacity, uint128 amount, uint128 total)
-        internal
-        pure
-        returns (Capacity memory cap)
-    {
-        if (amount == total) return oldCapacity;
-        cap.long = oldCapacity.long.fullMulDivUp(amount, total).toUint128();
-        cap.short = oldCapacity.short.fullMulDivUp(amount, total).toUint128();
     }
 
     function accountBadDebt(PerpStorage storage s, int256 equity) internal returns (uint256 remainingEquity) {
