@@ -7,6 +7,7 @@ import "./libraries/Constants.sol";
 import "./libraries/Structs.sol";
 import {PerpLogic} from "./libraries/PerpLogic.sol";
 import {PerpPreviewLogic} from "./libraries/PerpPreviewLogic.sol";
+import {PerpLiquidationLogic} from "./libraries/PerpLiquidationLogic.sol";
 import {ERC721} from "@solady/src/tokens/ERC721.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -357,13 +358,15 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         // May revert if a full liquidation closes the position and the owner cannot receive USDC.
         if (!_exists(posId)) revert PositionDoesNotExist();
         if (s.makers[posId].liquidity == 0) revert NonMakerPosition();
-        bool burn = PerpLogic.liquidateMaker(s, env(), posId, ownerOf(posId), liquidationFeeRecipient, liquidityAmount);
+        bool burn = PerpLiquidationLogic.liquidateMaker(
+            s, env(), posId, ownerOf(posId), liquidationFeeRecipient, liquidityAmount
+        );
         if (burn) _burn(posId);
     }
 
     function backstopMaker(uint256 posId, uint128 marginIn, address positionRecipient) external {
         if (s.makers[posId].liquidity == 0) revert NonMakerPosition();
-        PerpLogic.backstopMaker(s, env(), posId, marginIn, positionRecipient);
+        PerpLiquidationLogic.backstopMaker(s, env(), posId, marginIn, positionRecipient);
         _transfer(ownerOf(posId), positionRecipient, posId);
     }
 
@@ -384,14 +387,15 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         // May revert if a full liquidation closes the position and the owner cannot receive USDC.
         if (!_exists(posId)) revert PositionDoesNotExist();
         if (s.makers[posId].liquidity != 0) revert NonTakerPosition();
-        bool burn = PerpLogic.liquidateTaker(s, env(), posId, ownerOf(posId), liquidationFeeRecipient, perpAmount);
+        bool burn =
+            PerpLiquidationLogic.liquidateTaker(s, env(), posId, ownerOf(posId), liquidationFeeRecipient, perpAmount);
         if (burn) _burn(posId);
     }
 
     function backstopTaker(uint256 posId, uint128 marginIn, address positionRecipient) external {
         if (!_exists(posId)) revert PositionDoesNotExist();
         if (s.makers[posId].liquidity != 0) revert NonTakerPosition();
-        PerpLogic.backstopTaker(s, env(), posId, marginIn, positionRecipient);
+        PerpLiquidationLogic.backstopTaker(s, env(), posId, marginIn, positionRecipient);
         _transfer(ownerOf(posId), positionRecipient, posId);
     }
 
