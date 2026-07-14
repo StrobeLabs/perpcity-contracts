@@ -151,7 +151,7 @@ contract TickCrossingBoundaryTest is Base {
 
     function _lpFeeCharged(Position memory taker) internal view returns (uint256) {
         uint256 volume = taker.delta.amount1().abs();
-        (uint24 creatorFee, uint24 insuranceFee,) = FEES.fees();
+        (uint24 creatorFee, uint24 insuranceFee,) = FEES.fees(0, PricePair(0, 0), PricePair(0, 0));
         uint256 nonLp = volume.fullMulDivUp(creatorFee, E6) + volume.fullMulDivUp(insuranceFee, E6)
             + volume.fullMulDivUp(PROTOCOL_FEE, E6);
         uint256 total = TAKER_1_MARGIN - taker.margin;

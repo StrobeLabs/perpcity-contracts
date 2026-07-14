@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {PricePair} from "../../libraries/Structs.sol";
+
 /// @dev OVERVIEW
 /// This is the interface that Fees modules must implement.
 ///
 /// @dev SWAP FEES
 /// These fees are charged to takers on any swap as a percentage of the swapped value. Their sum must be less than or
-/// equal to 1e6 (100%).
+/// equal to 1e6 (100%). The module receives the pool's active liquidity and current spot/EMA prices, so any of these
+/// fees may be dynamic (e.g. decaying as liquidity grows or rising with volatility).
 /// * cFee: The fee reserved for the market creator to collect.
 /// * insFee: The fee sent into the insurance fund.
 /// * lpFee: The fee paid to liquidity providers.
@@ -26,10 +29,16 @@ pragma solidity 0.8.30;
 interface IFees {
     /// @notice Returns the fees charged on taker volume.
     /// @dev All fees are scaled by 1e6.
+    /// @param liquidity The pool's active liquidity before the swap.
+    /// @param spots The current spot amm price and index value, scaled by 2^96.
+    /// @param emas The current EMA amm price and index value, scaled by 2^96.
     /// @return cFee The creator fee.
     /// @return insFee The insurance fee.
     /// @return lpFee The liquidity provider fee.
-    function fees() external view returns (uint24 cFee, uint24 insFee, uint24 lpFee);
+    function fees(uint128 liquidity, PricePair memory spots, PricePair memory emas)
+        external
+        view
+        returns (uint24 cFee, uint24 insFee, uint24 lpFee);
 
     /// @notice Returns the utilization fees charged to takers per day.
     /// @dev Inputs are scaled by 1e6, outputs are scaled by 1e18.

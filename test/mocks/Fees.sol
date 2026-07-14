@@ -2,6 +2,7 @@
 pragma solidity 0.8.30;
 
 import {IFees} from "../../src/interfaces/modules/IFees.sol";
+import {PricePair} from "../../src/libraries/Structs.sol";
 
 /// @title Fees
 /// @notice A basic implementation of a fees module.
@@ -18,7 +19,7 @@ contract Fees is IFees {
     uint24 public constant LIQ_FEE = 0.01e6;
 
     /// @inheritdoc IFees
-    function fees() external pure returns (uint24, uint24, uint24) {
+    function fees(uint128, PricePair memory, PricePair memory) external pure returns (uint24, uint24, uint24) {
         return (CREATOR_FEE, INSURANCE_FEE, LP_FEE);
     }
 
