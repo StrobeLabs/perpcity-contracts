@@ -169,6 +169,88 @@ contract AdjustMakerTest is Base {
         assertGt(capAfter.short, shortCapBefore);
     }
 
+    /// @dev Rounding-drift regression: capacity adds floored per delta while prorated removals
+    /// rounded up, so each remove/add round trip leaked one capacity atom per side from the
+    /// maker's stored capacity and global cap despite unchanged liquidity, making utilization
+    /// checks reject trades a few atoms early. Sub-atom remainders now carry across operations,
+    /// so round trips conserve capacity exactly.
+    function test_adjustMaker_CapacityRoundTripConserved() public {
+        Capacity memory capBefore = perp.capacity();
+        Maker memory makerBefore = makerDetails(perp, maker1PosId);
+
+        for (uint256 i = 0; i < 10; i++) {
+            vm.startPrank(MAKER_1_HOLDER);
+            perp.adjustMaker(
+                AdjustMakerParams({
+                    posId: maker1PosId,
+                    marginDelta: 0,
+                    liquidityDelta: -1000,
+                    amt0Limit: MIN_AMT0_OUT,
+                    amt1Limit: MIN_AMT1_OUT
+                })
+            );
+            perp.adjustMaker(
+                AdjustMakerParams({
+                    posId: maker1PosId,
+                    marginDelta: 0,
+                    liquidityDelta: 1000,
+                    amt0Limit: MAX_AMT0_IN,
+                    amt1Limit: MAX_AMT1_IN
+                })
+            );
+            vm.stopPrank();
+        }
+
+        Capacity memory capAfter = perp.capacity();
+        Maker memory makerAfter = makerDetails(perp, maker1PosId);
+        assertEq(makerAfter.liquidity, makerBefore.liquidity);
+        assertEq(makerAfter.capacity.long, makerBefore.capacity.long, "maker long capacity conserved");
+        assertEq(makerAfter.capacity.short, makerBefore.capacity.short, "maker short capacity conserved");
+        assertEq(capAfter.long, capBefore.long, "global long capacity conserved");
+        assertEq(capAfter.short, capBefore.short, "global short capacity conserved");
+    }
+
+    /// @dev Splitting a removal into many partial removals must remove (within one atom of) the
+    /// same capacity as a single removal of the total, instead of one extra atom per split.
+    function test_adjustMaker_SplitRemovalsMatchSingleRemoval() public {
+        // remove 10_000 liquidity in ten slices from maker1
+        for (uint256 i = 0; i < 10; i++) {
+            vm.prank(MAKER_1_HOLDER);
+            perp.adjustMaker(
+                AdjustMakerParams({
+                    posId: maker1PosId,
+                    marginDelta: 0,
+                    liquidityDelta: -1000,
+                    amt0Limit: MIN_AMT0_OUT,
+                    amt1Limit: MIN_AMT1_OUT
+                })
+            );
+        }
+        Maker memory sliced = makerDetails(perp, maker1PosId);
+
+        // maker2 removes the same total in one call; scale expectation via its own proration
+        Maker memory maker2Before = makerDetails(perp, maker2PosId);
+        vm.prank(MAKER_2_HOLDER);
+        perp.adjustMaker(
+            AdjustMakerParams({
+                posId: maker2PosId,
+                marginDelta: 0,
+                liquidityDelta: -10000,
+                amt0Limit: MIN_AMT0_OUT,
+                amt1Limit: MIN_AMT1_OUT
+            })
+        );
+        Maker memory single = makerDetails(perp, maker2PosId);
+
+        // both makers lost the same liquidity fraction of their own capacity within one atom:
+        // sliced maker keeps at least the floor of its prorated share, same as the single removal
+        uint256 slicedExpected =
+            uint256(maker1DetailsBefore.capacity.long) * sliced.liquidity / maker1DetailsBefore.liquidity;
+        assertApproxEqAbs(sliced.capacity.long, slicedExpected, 1, "sliced removals track exact proration");
+        uint256 singleExpected = uint256(maker2Before.capacity.long) * single.liquidity / maker2Before.liquidity;
+        assertApproxEqAbs(single.capacity.long, singleExpected, 1, "single removal tracks exact proration");
+    }
+
     function test_adjustMaker_RemoveLiquidity() public {
         int128 liquidityDelta = -1000;
 
