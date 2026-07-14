@@ -396,9 +396,16 @@ library PerpLogic {
     }
 
     function donate(PerpStorage storage s, uint128 amount) external {
+        uint256 insuranceCredit = PerpAmmLogic.creditInsurance(s.solvencyState, amount);
+        uint256 debtPayment;
         unchecked {
-            s.feeFund.insurance += PerpAmmLogic.creditInsurance(s.solvencyState, amount).toUint80();
+            // creditInsurance returns the portion left after bad-debt repayment, so this subtraction is bounded.
+            debtPayment = amount - insuranceCredit;
+            s.feeFund.insurance += insuranceCredit.toUint80();
         }
+        // Unlike swap fees, donations are fresh collateral that is not already represented in totalMargin.
+        // The portion replacing bad debt therefore becomes active collateral backing restored claims.
+        s.solvencyState.totalMargin += debtPayment.toUint128();
         SafeTransferLib.safeTransferFrom(USDC, msg.sender, address(this), amount);
         emit Donated(msg.sender, amount, s.solvencyState.badDebt, s.feeFund.insurance);
     }
