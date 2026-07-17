@@ -344,6 +344,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
     /* MARKET ENTRY POINTS */
 
     function openMaker(OpenMakerParams calldata params) external returns (uint256 posId) {
+        _validateMarginInput(params.margin);
         posId = nextPosId++;
         _mint(params.holder, posId);
         PerpLogic.openMaker(s, env(), posId, params);
@@ -366,13 +367,16 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         if (burn) _burn(posId);
     }
 
+    /// @dev marginIn is capped at type(int128).max because collateral transfers and margin-delta events are signed.
     function backstopMaker(uint256 posId, uint128 marginIn, address positionRecipient) external {
+        _validateMarginInput(marginIn);
         if (s.makers[posId].liquidity == 0) revert NonMakerPosition();
         PerpLiquidationLogic.backstopMaker(s, env(), posId, marginIn, positionRecipient);
         _transfer(ownerOf(posId), positionRecipient, posId);
     }
 
     function openTaker(OpenTakerParams calldata params) external returns (uint256 posId) {
+        _validateMarginInput(params.margin);
         posId = nextPosId++;
         _mint(params.holder, posId);
         PerpLogic.openTaker(s, env(), posId, params);
@@ -394,11 +398,17 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         if (burn) _burn(posId);
     }
 
+    /// @dev marginIn is capped at type(int128).max because collateral transfers and margin-delta events are signed.
     function backstopTaker(uint256 posId, uint128 marginIn, address positionRecipient) external {
+        _validateMarginInput(marginIn);
         if (!_exists(posId)) revert PositionDoesNotExist();
         if (s.makers[posId].liquidity != 0) revert NonTakerPosition();
         PerpLiquidationLogic.backstopTaker(s, env(), posId, marginIn, positionRecipient);
         _transfer(ownerOf(posId), positionRecipient, posId);
+    }
+
+    function _validateMarginInput(uint128 margin) internal pure {
+        if (margin > uint128(type(int128).max)) revert MarginTooHigh();
     }
 
     function donate(uint128 amount) external {

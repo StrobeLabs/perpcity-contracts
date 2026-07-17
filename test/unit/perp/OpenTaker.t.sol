@@ -138,6 +138,14 @@ contract OpenTakerTest is Base {
         assertApproxEqRel(ammPriceX96_2, INITIAL_INDEX, 1); // 1 / (1e16) % delta
     }
 
+    function test_openTaker_Reverts_MarginTooHigh() public {
+        taker1Params.margin = uint128(type(int128).max) + 1;
+
+        vm.expectRevert(MarginTooHigh.selector);
+        vm.prank(TAKER_1_OPENER);
+        perp.openTaker(taker1Params);
+    }
+
     function test_openTaker_AfterIdle_StoresPreSwapEma() public {
         (,, uint256 ammPriceBefore,) = perp.poolState();
 

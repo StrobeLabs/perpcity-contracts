@@ -75,6 +75,27 @@ contract OpenMakerTest is Base {
         perp.tokenURI(0);
     }
 
+    function test_openMaker_MaxMarginAccepted() public {
+        uint128 maxMargin = uint128(type(int128).max);
+        maker1Params.margin = maxMargin;
+        deal(USDC, MAKER_1_OPENER, maxMargin);
+
+        vm.startPrank(MAKER_1_OPENER);
+        USDC.safeApprove(address(perp), maxMargin);
+        uint256 posId = perp.openMaker(maker1Params);
+        vm.stopPrank();
+
+        assertEq(perp.positions(posId).margin, maxMargin);
+    }
+
+    function test_openMaker_Reverts_MarginTooHigh() public {
+        maker1Params.margin = uint128(type(int128).max) + 1;
+
+        vm.expectRevert(MarginTooHigh.selector);
+        vm.prank(MAKER_1_OPENER);
+        perp.openMaker(maker1Params);
+    }
+
     function test_openMaker_Reverts_MarginTooLow() public {
         maker1Params.margin = MIN_OPENING_MARGIN - 1;
 

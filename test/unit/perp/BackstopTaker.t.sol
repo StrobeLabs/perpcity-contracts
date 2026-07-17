@@ -130,6 +130,11 @@ contract BackstopTakerTest is Base {
         perp.backstopTaker(takerPos1Id + 1, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT);
     }
 
+    function test_backstopTaker_Reverts_MarginTooHigh() public {
+        vm.expectRevert(MarginTooHigh.selector);
+        perp.backstopTaker(takerPos1Id, uint128(type(int128).max) + 1, BACKSTOP_RECIPIENT);
+    }
+
     function test_backstopTaker_Reverts_NotLiquidatable() public {
         vm.expectRevert(NotLiquidatable.selector);
         vm.prank(LIQUIDATOR);
