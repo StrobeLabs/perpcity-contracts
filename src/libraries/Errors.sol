@@ -5,6 +5,7 @@ error Abdicated();
 error ZeroDelta();
 error MinAmtUnmet();
 error MarginTooLow();
+error MarginTooHigh();
 error ZeroCapacity();
 error NoSystemFunds();
 error ZeroLiquidity();

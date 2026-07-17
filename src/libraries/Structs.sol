@@ -245,6 +245,7 @@ struct MakerTimeFees {
 /* EXTERNAL ACTION PARAMETERS */
 
 /// @dev Opens maker liquidity. maxAmt* are maximum amounts of underlying accounting tokens to deposit or borrow.
+/// margin is stored as uint128 but must not exceed type(int128).max because collateral transfers use signed deltas.
 struct OpenMakerParams {
     address holder;
     uint128 margin;
@@ -265,7 +266,8 @@ struct AdjustMakerParams {
     uint256 amt1Limit;
 }
 
-/// @dev Opens taker exposure. amt1Limit is max or min USD to pay or receive for buys or sells.
+/// @dev Opens taker exposure. amt1Limit is max or min USD to pay or receive for buys or sells. margin is stored as
+/// uint128 but must not exceed type(int128).max because collateral transfers use signed deltas.
 struct OpenTakerParams {
     address holder;
     uint128 margin;
