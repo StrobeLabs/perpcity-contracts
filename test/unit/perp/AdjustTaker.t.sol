@@ -228,6 +228,11 @@ contract AdjustTakerTest is Base {
         vm.expectRevert();
         perp.ownerOf(taker2PosId);
 
+        vm.expectRevert(ERC721.TokenDoesNotExist.selector);
+        perp.tokenURI(taker1PosId);
+        vm.expectRevert(ERC721.TokenDoesNotExist.selector);
+        perp.tokenURI(taker2PosId);
+
         Position memory taker1After = position(perp, taker1PosId);
         Position memory taker2After = position(perp, taker2PosId);
         assertEq(taker1After.delta.amount0(), 0);
