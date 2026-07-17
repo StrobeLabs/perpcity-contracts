@@ -368,11 +368,12 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
     }
 
     /// @dev marginIn is capped at type(int128).max because collateral transfers and margin-delta events are signed.
+    /// If positionRecipient is already the owner, the ERC-721 transfer is skipped so token approval is preserved.
     function backstopMaker(uint256 posId, uint128 marginIn, address positionRecipient) external {
         _validateMarginInput(marginIn);
         if (s.makers[posId].liquidity == 0) revert NonMakerPosition();
         PerpLiquidationLogic.backstopMaker(s, env(), posId, marginIn, positionRecipient);
-        _transfer(ownerOf(posId), positionRecipient, posId);
+        _transferPositionIfNeeded(posId, positionRecipient);
     }
 
     function openTaker(OpenTakerParams calldata params) external returns (uint256 posId) {
@@ -399,12 +400,18 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
     }
 
     /// @dev marginIn is capped at type(int128).max because collateral transfers and margin-delta events are signed.
+    /// If positionRecipient is already the owner, the ERC-721 transfer is skipped so token approval is preserved.
     function backstopTaker(uint256 posId, uint128 marginIn, address positionRecipient) external {
         _validateMarginInput(marginIn);
         if (!_exists(posId)) revert PositionDoesNotExist();
         if (s.makers[posId].liquidity != 0) revert NonTakerPosition();
         PerpLiquidationLogic.backstopTaker(s, env(), posId, marginIn, positionRecipient);
-        _transfer(ownerOf(posId), positionRecipient, posId);
+        _transferPositionIfNeeded(posId, positionRecipient);
+    }
+
+    function _transferPositionIfNeeded(uint256 posId, address positionRecipient) internal {
+        address currentOwner = ownerOf(posId);
+        if (positionRecipient != currentOwner) _transfer(currentOwner, positionRecipient, posId);
     }
 
     function _validateMarginInput(uint128 margin) internal pure {
