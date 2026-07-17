@@ -18,7 +18,9 @@ import {PricePair} from "../../libraries/Structs.sol";
 /// This fee is paid from takers to makers over time based on the percentage of available capacity used. The long and
 /// short fees must both be less than or equal to 1e18 (100%). It is recommended that the utilization fee curve
 /// incentivizes an optimal utilization rate such that liquidity is not idle but taker open interest does not exceed
-/// capacity.
+/// capacity. Perp supplies utilization as an E6 bucket floored from openInterest / capacity. The discarded fraction is
+/// strictly less than one ppm, and positive utilization below one ppm is supplied as zero. Implementations must
+/// evaluate the supplied bucket as-is rather than assuming it contains additional precision.
 /// * longFee: The utilization fee for long positions.
 /// * shortFee: The utilization fee for short positions.
 ///
@@ -41,7 +43,11 @@ interface IFees {
         returns (uint24 cFee, uint24 insFee, uint24 lpFee);
 
     /// @notice Returns the utilization fees charged to takers per day.
-    /// @dev Inputs are scaled by 1e6, outputs are scaled by 1e18.
+    /// @dev Inputs are utilization buckets floored to 1e6 precision; outputs are scaled by 1e18.
+    /// @param longUtilization Floored long-side utilization, scaled by 1e6.
+    /// @param shortUtilization Floored short-side utilization, scaled by 1e6.
+    /// @return longFee The long-side utilization fee per day, scaled by 1e18.
+    /// @return shortFee The short-side utilization fee per day, scaled by 1e18.
     function utilFees(uint256 longUtilization, uint256 shortUtilization)
         external
         view

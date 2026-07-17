@@ -40,8 +40,11 @@ import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 ///     fee(u) = |
 ///              | target * slopeBeforeTarget + (u - target) * slopeAfterTarget            if u > target
 ///
-/// Utilization is clamped to 100% before evaluation. The target and slopes are WAD-scaled, and the resulting fee is
-/// WAD-scaled per day. The curve passes through the origin and is continuous at the target.
+/// Perp supplies utilization in E6 buckets floored from openInterest / capacity. This intentionally discards less than
+/// one ppm and represents positive utilization below one ppm as zero. The bucket is clamped to 100% and converted to
+/// WAD before evaluation; that conversion changes the scale but does not restore discarded precision. The target,
+/// slopes, and resulting fee per day are WAD-scaled. The curve passes through the origin and is continuous at the
+/// target.
 contract Fees is IFees, Ownable {
     using FixedPointMathLib for uint256;
     using SafeCastLib for uint256;
@@ -90,7 +93,7 @@ contract Fees is IFees, Ownable {
     /// @notice The dynamic LP fee curve parameters.
     LpFeeConfig public lpFeeConfig;
 
-    /// @notice Converts 1e6-scaled utilization inputs to WAD scaling.
+    /// @notice Converts E6 utilization buckets to WAD scaling without adding precision.
     uint256 internal constant E6_TO_WAD = WAD / E6;
 
     /// @notice The utilization at which the utilization fee curve changes slope, scaled by 1e18.
@@ -189,8 +192,9 @@ contract Fees is IFees, Ownable {
         return FixedPointMathLib.min(baseFee + volatilityFee, maxFee).toUint24();
     }
 
-    /// @dev Evaluates the utilization fee curve for a 1e6-scaled utilization input. Clamping before conversion avoids
-    /// overflow for arbitrary external inputs and handles the zero-capacity sentinel used by PerpLogic.
+    /// @dev Evaluates the utilization fee curve for an already-floored E6 utilization bucket. Clamping before
+    /// conversion avoids overflow for arbitrary external inputs and handles the zero-capacity sentinel used by
+    /// PerpLogic. Multiplication by E6_TO_WAD changes only the scale, not the precision of the supplied bucket.
     function _utilFee(uint256 utilization) internal view returns (uint64) {
         utilization = FixedPointMathLib.min(utilization, E6) * E6_TO_WAD;
 

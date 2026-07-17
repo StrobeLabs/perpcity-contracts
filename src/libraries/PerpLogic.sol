@@ -477,6 +477,8 @@ library PerpLogic {
         s.emas = newEmas;
         newRates.lastMark = markPrice(env.modules.pricing, newSpots, s.emas);
 
+        // Utilization is intentionally floored to E6 precision before it reaches the fees module. The discarded
+        // fraction is strictly less than one ppm, and positive utilization below one ppm is represented as zero.
         uint256 longUtil = s.cap.long == 0 ? type(uint24).max : s.oi.long.fullMulDiv(E6, s.cap.long);
         uint256 shortUtil = s.cap.short == 0 ? type(uint24).max : s.oi.short.fullMulDiv(E6, s.cap.short);
 
