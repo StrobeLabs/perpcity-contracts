@@ -199,7 +199,9 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         return symbol_;
     }
 
-    function tokenURI(uint256) public view override returns (string memory) {
+    function tokenURI(uint256 tokenId) public view override returns (string memory) {
+        // Reverts if `tokenId` does not have an owner.
+        ownerOf(tokenId);
         return tokenUri_;
     }
 

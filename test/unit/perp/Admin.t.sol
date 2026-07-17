@@ -75,6 +75,8 @@ contract FixedBeacon is IBeacon {
 }
 
 contract AdminTest is Base {
+    using SafeTransferLib for address;
+
     Perp public perp;
 
     uint256 public timelock = 1 days;
@@ -110,7 +112,13 @@ contract AdminTest is Base {
         string memory newTokenURI = "new-token-uri";
         vm.prank(PERP_OWNER);
         perp.setTokenURI(newTokenURI);
-        assertEq(perp.tokenURI(0), newTokenURI);
+
+        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.startPrank(MAKER_1_OPENER);
+        USDC.safeApprove(address(perp), MAKER_1_MARGIN);
+        uint256 posId = perp.openMaker(maker1Params);
+        vm.stopPrank();
+        assertEq(perp.tokenURI(posId), newTokenURI);
     }
 
     function test_setName_Reverts_Unauthorized() public {
