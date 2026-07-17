@@ -125,19 +125,26 @@ contract Fees is IFees, Ownable {
         uint24 _liqFee
     ) {
         _initializeOwner(owner);
-        _setSwapFees(_cFee, _insFee, _lpFeeConfig);
+        _validateSwapFeeConfiguration(_cFee, _insFee, _lpFeeConfig);
+        (cFee, insFee, lpFeeConfig) = (_cFee, _insFee, _lpFeeConfig);
+        emit SwapFeesSet(_cFee, _insFee);
+        emit LpFeeConfigSet(_lpFeeConfig);
         _setUtilFeeCurve(_targetUtilization, _slopeBeforeTarget, _slopeAfterTarget);
         _setLiqFee(_liqFee);
     }
 
     /// @notice Sets the creator and insurance fees charged on taker volume.
     function setSwapFees(uint24 newCFee, uint24 newInsFee) external onlyOwner {
-        _setSwapFees(newCFee, newInsFee, lpFeeConfig);
+        _validateSwapFeeConfiguration(newCFee, newInsFee, lpFeeConfig);
+        (cFee, insFee) = (newCFee, newInsFee);
+        emit SwapFeesSet(newCFee, newInsFee);
     }
 
     /// @notice Sets the dynamic LP fee curve parameters.
     function setLpFeeConfig(LpFeeConfig calldata newLpFeeConfig) external onlyOwner {
-        _setSwapFees(cFee, insFee, newLpFeeConfig);
+        _validateSwapFeeConfiguration(cFee, insFee, newLpFeeConfig);
+        lpFeeConfig = newLpFeeConfig;
+        emit LpFeeConfigSet(newLpFeeConfig);
     }
 
     /// @notice Sets the shared utilization fee curve applied independently to the long and short sides.
@@ -173,7 +180,7 @@ contract Fees is IFees, Ownable {
     }
 
     /// @dev Evaluates the LP fee formula documented at the top of this contract. The result fits in a uint24 because
-    /// it is capped by startFee * maxFeeMultiplier, which _setSwapFees bounds by E6.
+    /// it is capped by startFee * maxFeeMultiplier, which _validateSwapFeeConfiguration bounds by E6.
     function _lpFee(uint128 liquidity, uint256 spot, uint256 ema) internal view returns (uint24) {
         LpFeeConfig memory config = lpFeeConfig;
 
@@ -206,18 +213,17 @@ contract Fees is IFees, Ownable {
     }
 
     /// @dev The swap fee bound must hold for the LP fee's maximum, so the creator/insurance fees and the LP fee curve
-    /// are validated together.
-    function _setSwapFees(uint24 newCFee, uint24 newInsFee, LpFeeConfig memory newLpFeeConfig) internal {
+    /// are validated together even though their setters update and emit independently.
+    function _validateSwapFeeConfiguration(uint24 newCFee, uint24 newInsFee, LpFeeConfig memory newLpFeeConfig)
+        internal
+        pure
+    {
         require(newLpFeeConfig.targetFee <= newLpFeeConfig.startFee, TargetFeeAboveStartFee());
         require(newLpFeeConfig.liquidityDecay != 0, LiquidityDecayZero());
         require(newLpFeeConfig.maxFeeMultiplier >= E6, MaxFeeMultiplierTooLow());
 
         uint256 maxLpFee = uint256(newLpFeeConfig.startFee).fullMulDivUp(newLpFeeConfig.maxFeeMultiplier, E6);
         require(uint256(newCFee) + newInsFee + maxLpFee <= E6, SwapFeesTooHigh());
-
-        (cFee, insFee, lpFeeConfig) = (newCFee, newInsFee, newLpFeeConfig);
-        emit SwapFeesSet(newCFee, newInsFee);
-        emit LpFeeConfigSet(newLpFeeConfig);
     }
 
     function _setUtilFeeCurve(uint256 newTargetUtilization, uint256 newSlopeBeforeTarget, uint256 newSlopeAfterTarget)

@@ -7,6 +7,7 @@ import {Fees as DynamicFees} from "../../../src/modules/Fees.sol";
 import {PricePair} from "../../../src/libraries/Structs.sol";
 import {E6, WAD} from "../../../src/libraries/Constants.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
+import {Vm} from "forge-std/Vm.sol";
 
 contract FeesFuzzTest is Test {
     Fees internal fees;
@@ -54,6 +55,9 @@ contract DynamicFeesFuzzTest is Test {
     uint256 internal constant TARGET_UTILIZATION = 0.8e18;
     uint256 internal constant SLOPE_BEFORE_TARGET = 0.0125e18;
     uint256 internal constant SLOPE_AFTER_TARGET = 0.45e18;
+    bytes32 internal constant SWAP_FEES_SET_TOPIC = keccak256("SwapFeesSet(uint24,uint24)");
+    bytes32 internal constant LP_FEE_CONFIG_SET_TOPIC =
+        keccak256("LpFeeConfigSet((uint24,uint24,uint128,uint24,uint24))");
 
     /// @dev AMM prices are X96-scaled and pool-bounded to [1e-6 * 2^96, 1e6 * 2^96], roughly [7.9e22, 7.9e34].
     uint128 internal constant MIN_PRICE = 7.9e22;
@@ -62,7 +66,11 @@ contract DynamicFeesFuzzTest is Test {
     DynamicFees internal fees;
 
     function setUp() public {
-        fees = new DynamicFees(
+        fees = _deployFees();
+    }
+
+    function _deployFees() internal returns (DynamicFees deployed) {
+        deployed = new DynamicFees(
             address(this),
             C_FEE,
             INS_FEE,
@@ -72,6 +80,18 @@ contract DynamicFeesFuzzTest is Test {
             SLOPE_AFTER_TARGET,
             0.01e6
         );
+    }
+
+    function _lpConfigHash(DynamicFees target) internal view returns (bytes32) {
+        (uint24 startFee, uint24 targetFee, uint128 decay, uint24 volatilityScaler, uint24 maxFeeMultiplier) =
+            target.lpFeeConfig();
+        return keccak256(abi.encode(startFee, targetFee, decay, volatilityScaler, maxFeeMultiplier));
+    }
+
+    function _countLogs(Vm.Log[] memory logs, address emitter, bytes32 topic) internal pure returns (uint256 count) {
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].emitter == emitter && logs[i].topics[0] == topic) ++count;
+        }
     }
 
     function _lpFee(uint128 liquidity, uint128 spot, uint128 ema) internal view returns (uint24 lpFee) {
@@ -140,6 +160,66 @@ contract DynamicFeesFuzzTest is Test {
 
         vm.expectRevert(DynamicFees.SwapFeesTooHigh.selector);
         fees.setSwapFees(cFee, insFee);
+    }
+
+    function test_setSwapFees_UpdatesAndEmitsOnlyCreatorAndInsuranceFees() public {
+        uint24 newCFee = C_FEE + 1;
+        uint24 newInsFee = INS_FEE + 1;
+        bytes32 lpConfigBefore = _lpConfigHash(fees);
+
+        vm.recordLogs();
+        fees.setSwapFees(newCFee, newInsFee);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+
+        assertEq(fees.cFee(), newCFee, "creator fee not updated");
+        assertEq(fees.insFee(), newInsFee, "insurance fee not updated");
+        assertEq(_lpConfigHash(fees), lpConfigBefore, "LP configuration changed");
+        assertEq(logs.length, 1, "unexpected setter event count");
+        assertEq(logs[0].emitter, address(fees), "unexpected event emitter");
+        assertEq(logs[0].topics[0], SWAP_FEES_SET_TOPIC, "unexpected setter event");
+    }
+
+    function test_setLpFeeConfig_UpdatesAndEmitsOnlyLpConfiguration() public {
+        DynamicFees.LpFeeConfig memory newConfig =
+            DynamicFees.LpFeeConfig(START_FEE, TARGET_FEE, LIQUIDITY_DECAY + 1, VOLATILITY_SCALER, MAX_FEE_MULTIPLIER);
+        uint24 cFeeBefore = fees.cFee();
+        uint24 insFeeBefore = fees.insFee();
+
+        vm.recordLogs();
+        fees.setLpFeeConfig(newConfig);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+
+        assertEq(fees.cFee(), cFeeBefore, "creator fee changed");
+        assertEq(fees.insFee(), insFeeBefore, "insurance fee changed");
+        assertEq(_lpConfigHash(fees), keccak256(abi.encode(newConfig)), "LP configuration not updated");
+        assertEq(logs.length, 1, "unexpected setter event count");
+        assertEq(logs[0].emitter, address(fees), "unexpected event emitter");
+        assertEq(logs[0].topics[0], LP_FEE_CONFIG_SET_TOPIC, "unexpected setter event");
+    }
+
+    function test_constructor_EmitsBothSwapFeeConfigurationEvents() public {
+        vm.recordLogs();
+        DynamicFees deployed = _deployFees();
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+
+        assertEq(_countLogs(logs, address(deployed), SWAP_FEES_SET_TOPIC), 1, "missing swap-fee initialization event");
+        assertEq(
+            _countLogs(logs, address(deployed), LP_FEE_CONFIG_SET_TOPIC), 1, "missing LP-config initialization event"
+        );
+    }
+
+    function test_setLpFeeConfig_PreservesStructuralAndCombinedValidation() public {
+        vm.expectRevert(DynamicFees.TargetFeeAboveStartFee.selector);
+        fees.setLpFeeConfig(DynamicFees.LpFeeConfig(1, 2, 1, 0, E6));
+
+        vm.expectRevert(DynamicFees.LiquidityDecayZero.selector);
+        fees.setLpFeeConfig(DynamicFees.LpFeeConfig(1, 1, 0, 0, E6));
+
+        vm.expectRevert(DynamicFees.MaxFeeMultiplierTooLow.selector);
+        fees.setLpFeeConfig(DynamicFees.LpFeeConfig(1, 1, 1, 0, E6 - 1));
+
+        vm.expectRevert(DynamicFees.SwapFeesTooHigh.selector);
+        fees.setLpFeeConfig(DynamicFees.LpFeeConfig(E6, E6, 1, 0, E6));
     }
 
     function test_utilFee_exactValues() public view {
