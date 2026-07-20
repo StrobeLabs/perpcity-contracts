@@ -3,20 +3,18 @@ pragma solidity 0.8.30;
 
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
+import {MAX_PROTOCOL_FEE} from "./libraries/Constants.sol";
 
 /// @dev OVERVIEW
 /// This contract stores the current protocol fee. Perp markets cache this value and only update it when
-/// syncProtocolFee() is called on the market.
+/// syncProtocolFee() is called on the market. The fee is capped at the system-wide MAX_PROTOCOL_FEE.
 
 contract ProtocolFeeManager is IProtocolFeeManager, Ownable {
-    uint256 public immutable MAX_PROTOCOL_FEE;
-
     /// @inheritdoc IProtocolFeeManager
     uint256 public protocolFee;
 
-    constructor(address owner, uint256 maxProtocolFee) {
+    constructor(address owner) {
         _initializeOwner(owner);
-        MAX_PROTOCOL_FEE = maxProtocolFee;
         emit ProtocolFeeSet(0);
     }
 

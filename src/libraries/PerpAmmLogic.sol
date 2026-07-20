@@ -48,6 +48,7 @@ library PerpAmmLogic {
 
         (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) =
             env.modules.fees.fees(startingLiquidity, snap.spots, snap.emas);
+        validateSwapFeeRates(env.protocolFee, creatorFee, insuranceFee, lpFee);
         sr.lpFeeAmt = PerpTickLogic.crossTicksAndAccrueLpFees(
             s, env.poolId, snap, tick, sqrtAmmPrice, zfo, lpFee, startingLiquidity
         );
@@ -57,6 +58,14 @@ library PerpAmmLogic {
         unchecked {
             sr.totalFeeAmt = (sr.lpFeeAmt + sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt).toInt256();
         }
+    }
+
+    function validateSwapFeeRates(uint256 protocolFee, uint24 creatorFee, uint24 insuranceFee, uint24 lpFee)
+        internal
+        pure
+    {
+        uint256 moduleFee = uint256(creatorFee) + insuranceFee + lpFee;
+        if (moduleFee > E6 || protocolFee > E6 - moduleFee) revert AggregateSwapFeesTooHigh();
     }
 
     function accrueSwapFees(

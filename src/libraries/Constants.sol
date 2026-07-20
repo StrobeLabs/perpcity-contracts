@@ -14,6 +14,10 @@ uint8 constant Q96_RES = 96;
 uint24 constant E6 = 1e6;
 uint256 constant WAD = 1e18;
 
+/// @dev The protocol fee can never exceed 1% of swap volume. Fee modules reserve this allowance so their creator,
+/// insurance, and maximum LP fees cannot exceed the remaining 99%.
+uint24 constant MAX_PROTOCOL_FEE = 0.01e6;
+
 /* AMM-RELATED VALUES */
 
 int24 constant TICK_SPACING = 30;
