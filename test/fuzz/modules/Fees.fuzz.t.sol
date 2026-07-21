@@ -5,7 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {Fees} from "../../mocks/Fees.sol";
 import {Fees as DynamicFees} from "../../../src/modules/Fees.sol";
 import {PricePair} from "../../../src/libraries/Structs.sol";
-import {E6, WAD} from "../../../src/libraries/Constants.sol";
+import {E6, WAD, MAX_PROTOCOL_FEE} from "../../../src/libraries/Constants.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {Vm} from "forge-std/Vm.sol";
 
@@ -150,16 +150,47 @@ contract DynamicFeesFuzzTest is Test {
         uint256 maxFee = baseFee * MAX_FEE_MULTIPLIER / E6;
         uint24 lpFee = _lpFee(liquidity, spot, ema);
         assertLe(lpFee, maxFee, "fee above the volatility cap");
-        assertLe(uint256(C_FEE) + INS_FEE + lpFee, E6, "total swap fee above 100%");
+        assertLe(uint256(C_FEE) + INS_FEE + lpFee + MAX_PROTOCOL_FEE, E6, "aggregate swap fee above 100%");
     }
 
     function testFuzz_setSwapFees_revertsAboveBound(uint24 cFee, uint24 insFee) public {
         uint256 maxLpFee = uint256(START_FEE) * MAX_FEE_MULTIPLIER / E6;
-        cFee = uint24(bound(cFee, 0, E6));
-        insFee = uint24(bound(insFee, E6 - maxLpFee < cFee ? 0 : E6 - maxLpFee - cFee + 1, E6));
+        uint256 maxModuleFee = E6 - MAX_PROTOCOL_FEE;
+        cFee = uint24(bound(cFee, 0, maxModuleFee));
+        insFee = uint24(bound(insFee, maxModuleFee - maxLpFee < cFee ? 0 : maxModuleFee - maxLpFee - cFee + 1, E6));
 
         vm.expectRevert(DynamicFees.SwapFeesTooHigh.selector);
         fees.setSwapFees(cFee, insFee);
+    }
+
+    function test_constructor_acceptsModuleFeesAt99PercentBoundary() public {
+        DynamicFees deployed = new DynamicFees(
+            address(this),
+            0,
+            0,
+            DynamicFees.LpFeeConfig(uint24(E6 - MAX_PROTOCOL_FEE), uint24(E6 - MAX_PROTOCOL_FEE), 1, 0, E6),
+            TARGET_UTILIZATION,
+            SLOPE_BEFORE_TARGET,
+            SLOPE_AFTER_TARGET,
+            0
+        );
+
+        (,, uint24 lpFee) = deployed.fees(0, PricePair(1, 0), PricePair(1, 0));
+        assertEq(uint256(lpFee) + MAX_PROTOCOL_FEE, E6, "aggregate boundary changed");
+    }
+
+    function test_constructor_revertsWhenModuleFeesExceed99Percent() public {
+        vm.expectRevert(DynamicFees.SwapFeesTooHigh.selector);
+        new DynamicFees(
+            address(this),
+            0,
+            0,
+            DynamicFees.LpFeeConfig(uint24(E6 - MAX_PROTOCOL_FEE + 1), uint24(E6 - MAX_PROTOCOL_FEE + 1), 1, 0, E6),
+            TARGET_UTILIZATION,
+            SLOPE_BEFORE_TARGET,
+            SLOPE_AFTER_TARGET,
+            0
+        );
     }
 
     function test_setSwapFees_UpdatesAndEmitsOnlyCreatorAndInsuranceFees() public {

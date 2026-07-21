@@ -7,9 +7,10 @@ import {PricePair} from "../../libraries/Structs.sol";
 /// This is the interface that Fees modules must implement.
 ///
 /// @dev SWAP FEES
-/// These fees are charged to takers on any swap as a percentage of the swapped value. Their sum must be less than or
-/// equal to 1e6 (100%). The module receives the pool's active liquidity and current spot/EMA prices, so any of these
-/// fees may be dynamic (e.g. decaying as liquidity grows or rising with volatility).
+/// These fees are charged to takers on any swap as a percentage of the swapped value. Together with the independently
+/// configured protocol fee, their sum must be less than or equal to 1e6 (100%). The module receives the pool's active
+/// liquidity and current spot/EMA prices, so any of these fees may be dynamic (e.g. decaying as liquidity grows or
+/// rising with volatility). Core swap execution enforces the aggregate bound for every implementation.
 /// * cFee: The fee reserved for the market creator to collect.
 /// * insFee: The fee sent into the insurance fund.
 /// * lpFee: The fee paid to liquidity providers.

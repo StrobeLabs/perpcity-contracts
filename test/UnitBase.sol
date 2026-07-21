@@ -37,9 +37,6 @@ abstract contract Base is Test {
         uint128 totalFee;
     }
 
-    // maximum protocol fee passed into ProtocolFeeManager constructor (0.1%)
-    uint256 public constant MAX_PROTOCOL_FEE = 0.001e6;
-
     // starting protocol fee (0.01%)
     uint24 public constant PROTOCOL_FEE = 0.0001e6;
     address public constant TEST_PERP_GUARD_HOOK = address(0x0000000000000000000000000000000000002AA0);
@@ -107,7 +104,7 @@ abstract contract Base is Test {
     BeaconRegistry public immutable BEACON_REGISTRY = new BeaconRegistry(CORE_OWNER);
     ModuleRegistry public immutable MODULE_REGISTRY = new ModuleRegistry(CORE_OWNER);
     AccountingToken public immutable ACCOUNTING_TOKEN_IMPL = new AccountingToken();
-    ProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER = new ProtocolFeeManager(CORE_OWNER, MAX_PROTOCOL_FEE);
+    ProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER = new ProtocolFeeManager(CORE_OWNER);
     PerpFactory public PERP_FACTORY;
 
     // module contract implementations
