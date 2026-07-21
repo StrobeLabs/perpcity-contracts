@@ -14,6 +14,7 @@ contract FundingTest is Test {
     address internal constant OWNER = address(0xA11CE);
     uint256 internal constant MAX_FUNDING_PER_DAY_PERCENT = 0.05e18;
     uint256 internal constant FUNDING_RATE_MULTIPLIER = 1e18;
+    uint256 internal constant MAX_FUNDING = uint256(uint88(type(int88).max));
 
     Funding internal fundingModule;
 
@@ -158,8 +159,16 @@ contract FundingTest is Test {
         int256 result = fundingModule.funding(_spots(0), PricePair({ammPrice: emaAmm, index: emaIndex}), markPrice);
         uint256 absoluteResult = result < 0 ? uint256(-result) : uint256(result);
         uint256 expectedCap = uint256(markPrice) * MAX_FUNDING_PER_DAY_PERCENT / Q96;
+        if (expectedCap > MAX_FUNDING) expectedCap = MAX_FUNDING;
 
         assertLe(absoluteResult, expectedCap, "funding exceeded mark-based cap");
+    }
+
+    function test_funding_saturatesUnrepresentableCapAtInt88Max() public view {
+        int88 result =
+            fundingModule.funding(_spots(0), PricePair({ammPrice: type(uint128).max, index: 0}), type(uint128).max);
+
+        assertEq(result, type(int88).max);
     }
 
     function _spots(uint256 ammPrice) internal pure returns (PricePair memory) {

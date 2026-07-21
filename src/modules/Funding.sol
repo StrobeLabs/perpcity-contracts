@@ -25,6 +25,7 @@ contract Funding is IFunding, Ownable {
     event FundingRateMultiplierSet(uint256 fundingRateMultiplier);
 
     uint256 internal constant MAX_FUNDING_RATE_MULTIPLIER = type(uint128).max;
+    uint256 internal constant MAX_FUNDING = uint256(uint88(type(int88).max));
 
     /// @notice Maximum absolute funding paid per day as a WAD-scaled percentage of the current mark price.
     uint256 public maxFundingPerDayPercent;
@@ -65,10 +66,9 @@ contract Funding is IFunding, Ownable {
     function funding(PricePair memory, PricePair memory emas, uint256 markPrice) external view returns (int88) {
         int256 emaSpread = emas.ammPrice.toInt256() - emas.index.toInt256();
         int256 uncapped = emaSpread.sFullMulDiv(fundingRateMultiplier.toInt256(), Q96, false);
-        int256 maxFunding = markPrice.fullMulDiv(maxFundingPerDayPercent, Q96).toInt256();
+        int256 maxFunding =
+            FixedPointMathLib.min(markPrice.fullMulDiv(maxFundingPerDayPercent, Q96), MAX_FUNDING).toInt256();
 
-        if (uncapped > 0 && uncapped > maxFunding) return maxFunding.toInt88();
-        if (uncapped < 0 && uncapped < -maxFunding) return (-maxFunding).toInt88();
-        return uncapped.toInt88();
+        return FixedPointMathLib.clamp(uncapped, -maxFunding, maxFunding).toInt88();
     }
 }
