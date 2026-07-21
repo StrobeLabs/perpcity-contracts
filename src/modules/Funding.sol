@@ -6,12 +6,14 @@ import {Q96, WAD} from "../libraries/Constants.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {IFunding} from "../interfaces/modules/IFunding.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SignedFixedPointMathLib} from "../libraries/SignedFixedPointMathLib.sol";
 
 /// @title Funding
 /// @notice Funding module that calculates an EMA mark-index spread, capped as a percentage of the current mark price.
 contract Funding is IFunding, Ownable {
     using SafeCastLib for *;
+    using FixedPointMathLib for uint256;
     using SignedFixedPointMathLib for int256;
 
     /// @notice Thrown when the configured maximum funding rate is greater than 100%.
@@ -60,10 +62,10 @@ contract Funding is IFunding, Ownable {
     }
 
     /// @inheritdoc IFunding
-    function funding(PricePair memory spots, PricePair memory emas) external view returns (int88) {
+    function funding(PricePair memory, PricePair memory emas, uint256 markPrice) external view returns (int88) {
         int256 emaSpread = emas.ammPrice.toInt256() - emas.index.toInt256();
         int256 uncapped = emaSpread.sFullMulDiv(fundingRateMultiplier.toInt256(), Q96, false);
-        int256 maxFunding = (uint256(spots.ammPrice) * maxFundingPerDayPercent / Q96).toInt256();
+        int256 maxFunding = markPrice.fullMulDiv(maxFundingPerDayPercent, Q96).toInt256();
 
         if (uncapped > 0 && uncapped > maxFunding) return maxFunding.toInt88();
         if (uncapped < 0 && uncapped < -maxFunding) return (-maxFunding).toInt88();

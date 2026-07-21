@@ -483,7 +483,7 @@ library PerpLogic {
         uint256 shortUtil = s.cap.short == 0 ? type(uint24).max : s.oi.short.fullMulDiv(E6, s.cap.short);
 
         (newRates.longUtilFeePerDay, newRates.shortUtilFeePerDay) = env.modules.fees.utilFees(longUtil, shortUtil);
-        newRates.fundingPerDay = env.modules.funding.funding(newSpots, s.emas);
+        newRates.fundingPerDay = env.modules.funding.funding(newSpots, s.emas, newRates.lastMark);
 
         s.rates = newRates;
         emit RatesAndEmasRefreshed(newRates, s.emas);

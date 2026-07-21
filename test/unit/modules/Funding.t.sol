@@ -80,8 +80,9 @@ contract FundingTest is Test {
     }
 
     function test_funding_returnsEmaSpreadWhenBelowCap() public view {
-        int88 result =
-            fundingModule.funding(_spots(100e18), PricePair({ammPrice: _q96Price(101e18), index: _q96Price(100e18)}));
+        int88 result = fundingModule.funding(
+            _spots(100e18), PricePair({ammPrice: _q96Price(101e18), index: _q96Price(100e18)}), _q96Price(100e18)
+        );
 
         assertEq(result, int88(1e18));
     }
@@ -90,8 +91,9 @@ contract FundingTest is Test {
         vm.prank(OWNER);
         fundingModule.setFundingRateMultiplier(2e18);
 
-        int88 result =
-            fundingModule.funding(_spots(100e18), PricePair({ammPrice: _q96Price(101e18), index: _q96Price(100e18)}));
+        int88 result = fundingModule.funding(
+            _spots(100e18), PricePair({ammPrice: _q96Price(101e18), index: _q96Price(100e18)}), _q96Price(100e18)
+        );
 
         assertEq(result, int88(2e18));
     }
@@ -100,22 +102,25 @@ contract FundingTest is Test {
         vm.prank(OWNER);
         fundingModule.setFundingRateMultiplier(10e18);
 
-        int88 result =
-            fundingModule.funding(_spots(100e18), PricePair({ammPrice: _q96Price(101e18), index: _q96Price(100e18)}));
+        int88 result = fundingModule.funding(
+            _spots(100e18), PricePair({ammPrice: _q96Price(101e18), index: _q96Price(100e18)}), _q96Price(100e18)
+        );
 
         assertEq(result, int88(5e18));
     }
 
     function test_funding_capsPositiveSpreadAtMaxPercentOfCurrentMark() public view {
-        int88 result =
-            fundingModule.funding(_spots(100e18), PricePair({ammPrice: _q96Price(125e18), index: _q96Price(100e18)}));
+        int88 result = fundingModule.funding(
+            _spots(100e18), PricePair({ammPrice: _q96Price(125e18), index: _q96Price(100e18)}), _q96Price(100e18)
+        );
 
         assertEq(result, int88(5e18));
     }
 
     function test_funding_capsNegativeSpreadAtMaxPercentOfCurrentMark() public view {
-        int88 result =
-            fundingModule.funding(_spots(100e18), PricePair({ammPrice: _q96Price(75e18), index: _q96Price(100e18)}));
+        int88 result = fundingModule.funding(
+            _spots(100e18), PricePair({ammPrice: _q96Price(75e18), index: _q96Price(100e18)}), _q96Price(100e18)
+        );
 
         assertEq(result, -int88(5e18));
     }
@@ -123,14 +128,42 @@ contract FundingTest is Test {
     function test_funding_capTracksCurrentMarkPrice() public {
         fundingModule = new Funding(OWNER, 0.1e18, FUNDING_RATE_MULTIPLIER);
 
-        int88 result =
-            fundingModule.funding(_spots(20e18), PricePair({ammPrice: _q96Price(50e18), index: _q96Price(10e18)}));
+        int88 result = fundingModule.funding(
+            _spots(100e18), PricePair({ammPrice: _q96Price(50e18), index: _q96Price(10e18)}), _q96Price(20e18)
+        );
 
         assertEq(result, int88(2e18));
     }
 
-    function _spots(uint256 markPrice) internal pure returns (PricePair memory) {
-        return PricePair({ammPrice: _q96Price(markPrice), index: 0});
+    function test_funding_capUsesMarkAboveAmmPrice() public view {
+        int88 result = fundingModule.funding(
+            _spots(100e18), PricePair({ammPrice: _q96Price(125e18), index: _q96Price(100e18)}), _q96Price(110e18)
+        );
+
+        assertEq(result, int88(5.5e18));
+    }
+
+    function test_funding_capUsesMarkBelowAmmPrice() public view {
+        int88 result = fundingModule.funding(
+            _spots(100e18), PricePair({ammPrice: _q96Price(75e18), index: _q96Price(100e18)}), _q96Price(90e18)
+        );
+
+        assertEq(result, -int88(4.5e18));
+    }
+
+    function testFuzz_funding_neverExceedsMarkBasedCap(uint128 markPrice, uint128 emaAmm, uint128 emaIndex)
+        public
+        view
+    {
+        int256 result = fundingModule.funding(_spots(0), PricePair({ammPrice: emaAmm, index: emaIndex}), markPrice);
+        uint256 absoluteResult = result < 0 ? uint256(-result) : uint256(result);
+        uint256 expectedCap = uint256(markPrice) * MAX_FUNDING_PER_DAY_PERCENT / Q96;
+
+        assertLe(absoluteResult, expectedCap, "funding exceeded mark-based cap");
+    }
+
+    function _spots(uint256 ammPrice) internal pure returns (PricePair memory) {
+        return PricePair({ammPrice: _q96Price(ammPrice), index: 0});
     }
 
     function _q96Price(uint256 wadPrice) internal pure returns (uint128) {
