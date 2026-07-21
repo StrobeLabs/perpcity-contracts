@@ -12,7 +12,7 @@ contract Funding is IFunding {
     using SafeCastLib for *;
 
     /// @inheritdoc IFunding
-    function funding(PricePair memory, PricePair memory emas) external pure returns (int88) {
+    function funding(PricePair memory, PricePair memory emas, uint256) external pure returns (int88) {
         return ((emas.ammPrice.toInt256() - emas.index.toInt256()) * WAD.toInt256() / INT_Q96).toInt88();
     }
 }

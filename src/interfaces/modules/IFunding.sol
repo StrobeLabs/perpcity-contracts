@@ -19,6 +19,7 @@ interface IFunding {
     /// @notice Returns the funding paid per day per unit of exposure in USD, scaled by 1e18.
     /// @param spots The current spot amm price and index value scaled by 2^96.
     /// @param emas The current amm price EMA and index value EMA scaled by 2^96.
+    /// @param markPrice The current mark price produced by the pricing module, scaled by 2^96.
     /// @return funding The funding paid per day per unit of exposure in USD.
-    function funding(PricePair memory spots, PricePair memory emas) external view returns (int88);
+    function funding(PricePair memory spots, PricePair memory emas, uint256 markPrice) external view returns (int88);
 }

@@ -29,7 +29,7 @@ contract EchoUtilizationFees is IFees {
 }
 
 contract ZeroFunding is IFunding {
-    function funding(PricePair memory, PricePair memory) external pure returns (int88) {
+    function funding(PricePair memory, PricePair memory, uint256) external pure returns (int88) {
         return 0;
     }
 }

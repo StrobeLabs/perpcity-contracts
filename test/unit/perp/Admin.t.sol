@@ -20,7 +20,7 @@ contract FixedFunding is IFunding {
         fundingRate = _fundingRate;
     }
 
-    function funding(PricePair memory, PricePair memory) external view returns (int88) {
+    function funding(PricePair memory, PricePair memory, uint256) external view returns (int88) {
         return fundingRate;
     }
 }
@@ -28,9 +28,17 @@ contract FixedFunding is IFunding {
 contract IndexAndEmaFunding is IFunding {
     using SafeCastLib for *;
 
-    function funding(PricePair memory spots, PricePair memory emas) external pure returns (int88) {
+    function funding(PricePair memory spots, PricePair memory emas, uint256) external pure returns (int88) {
         uint256 encoded = uint256(spots.index) / Q96 * 1e12 + uint256(emas.index) / Q96;
         return encoded.toInt256().toInt88();
+    }
+}
+
+contract MarkFunding is IFunding {
+    using SafeCastLib for *;
+
+    function funding(PricePair memory, PricePair memory, uint256 markPrice) external pure returns (int88) {
+        return (markPrice / Q96).toInt256().toInt88();
     }
 }
 
@@ -217,6 +225,24 @@ contract AdminTest is Base {
         Rates memory rates = perp.rates();
         assertEq(rates.fundingPerDay, int88(75 * 1e12 + 50));
         assertEq(rates.lastTouch, block.timestamp);
+    }
+
+    function test_setBeacon_ForwardsCurrentMarkToFundingModule() public {
+        IFunding funding = new MarkFunding();
+        vm.startPrank(PERP_OWNER);
+        perp.submit(abi.encodeCall(Perp.setFundingModule, funding));
+        skip(timelock);
+        perp.setFundingModule(funding);
+
+        IBeacon newBeacon = new FixedBeacon(75 * Q96);
+        perp.submit(abi.encodeCall(Perp.setBeacon, newBeacon));
+        skip(timelock);
+        perp.setBeacon(newBeacon);
+        vm.stopPrank();
+
+        // The pricing module averages the $50 AMM with the $75 premium-adjusted index, producing a $62.50 mark.
+        // MarkFunding floors that Q96 price to whole dollars so it fits in the int88 funding-rate return type.
+        assertEq(perp.rates().fundingPerDay, int88(62));
     }
 
     /// @dev Characterizes the intended beacon-migration semantics: the index EMA deliberately

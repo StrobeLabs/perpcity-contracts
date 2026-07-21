@@ -21,7 +21,7 @@ contract FundingFuzzTest is Test {
 
     function testFuzz_funding_zeroAtParity(uint128 ema) public view {
         ema = uint128(bound(uint256(ema), 0, MAX_PRICE));
-        int88 result = fundingModule.funding(_spot(), PricePair({ammPrice: ema, index: ema}));
+        int88 result = fundingModule.funding(_spot(), PricePair({ammPrice: ema, index: ema}), 0);
         assertEq(result, int88(0), "funding non-zero at parity");
     }
 
@@ -29,7 +29,7 @@ contract FundingFuzzTest is Test {
         emaAmm = uint128(bound(uint256(emaAmm), 0, MAX_PRICE));
         emaIndex = uint128(bound(uint256(emaIndex), 0, MAX_PRICE));
 
-        int88 result = fundingModule.funding(_spot(), PricePair({ammPrice: emaAmm, index: emaIndex}));
+        int88 result = fundingModule.funding(_spot(), PricePair({ammPrice: emaAmm, index: emaIndex}), 0);
 
         if (emaAmm > emaIndex) assertGe(result, int88(0), "expected non-negative funding when amm > index");
         else if (emaAmm < emaIndex) assertLe(result, int88(0), "expected non-positive funding when amm < index");
@@ -40,7 +40,7 @@ contract FundingFuzzTest is Test {
         emaAmm = uint128(bound(uint256(emaAmm), 0, MAX_PRICE));
         emaIndex = uint128(bound(uint256(emaIndex), 0, MAX_PRICE));
 
-        int88 result = fundingModule.funding(_spot(), PricePair({ammPrice: emaAmm, index: emaIndex}));
+        int88 result = fundingModule.funding(_spot(), PricePair({ammPrice: emaAmm, index: emaIndex}), 0);
 
         int256 diff = int256(uint256(emaAmm)) - int256(uint256(emaIndex));
         int256 expected = (diff * int256(WAD)) / INT_Q96;
@@ -54,8 +54,8 @@ contract FundingFuzzTest is Test {
 
         uint128 emaAmmHi = emaAmmLo + bump;
 
-        int88 lo = fundingModule.funding(_spot(), PricePair({ammPrice: emaAmmLo, index: emaIndex}));
-        int88 hi = fundingModule.funding(_spot(), PricePair({ammPrice: emaAmmHi, index: emaIndex}));
+        int88 lo = fundingModule.funding(_spot(), PricePair({ammPrice: emaAmmLo, index: emaIndex}), 0);
+        int88 hi = fundingModule.funding(_spot(), PricePair({ammPrice: emaAmmHi, index: emaIndex}), 0);
 
         assertGe(hi, lo, "funding not monotone in emaAmmPrice");
     }
