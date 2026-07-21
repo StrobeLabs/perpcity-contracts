@@ -274,7 +274,7 @@ contract LiquidateTakerTest is Base {
         assertEq(taker1PosAfter.delta.amount0(), int128(fullAmount));
     }
 
-    function test_liquidateTaker_LiquidationFeeUsesPreActionMarkPrice() public {
+    function test_liquidateTaker_LiquidationFeeUsesRealizedCloseValue() public {
         IPricing spotIndexPricing = new SpotIndexPricing();
         vm.prank(PERP_OWNER);
         perp.submit(abi.encodeCall(Perp.setPricingModule, spotIndexPricing));
@@ -293,17 +293,42 @@ contract LiquidateTakerTest is Base {
         uint128 perpAmount = fullTakerAmount(taker1PosId);
         (,, uint256 preAmmPrice,) = perp.poolState();
         uint256 preActionMark = spotIndexPricing.fairPrice(preAmmPrice, modules.beacon.index(), 0, 0);
-        uint256 expectedLiqFee =
+        uint256 markBasedLiqFee =
             uint256(perpAmount).fullMulDiv(preActionMark, Q96).fullMulDiv(modules.fees.liqFee(), E6);
-
-        vm.expectEmit(true, false, false, true, address(perp));
-        emit TakerLiquidated(taker1PosId, perpAmount, expectedLiqFee);
+        uint256 recipientBalanceBefore = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT);
 
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
 
         (,, uint256 postAmmPrice,) = perp.poolState();
+        uint256 paidLiqFee = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT) - recipientBalanceBefore;
+        assertGt(paidLiqFee, 0);
+        assertTrue(paidLiqFee != markBasedLiqFee, "fee is not the pre-action mark estimate");
         assertLt(postAmmPrice, preAmmPrice);
+    }
+
+    /// @dev An extreme but verifier-valid observation is clamped to the supported domain. It can still make a short
+    /// mark-unhealthy, but its liquidation reward is funded only from realized close economics and cannot drain the
+    /// pooled margin or manufacture bad debt.
+    function test_liquidateTaker_ExtremeBeaconCannotManufactureFeeBadDebt() public {
+        updateBeacon(type(uint256).max);
+        perp.touch();
+
+        PositionPreview memory pv = perp.previewPosition(taker2PosId);
+        assertLe(pv.markPrice, MAX_PRICE_X96);
+        assertTrue(pv.liquidatable);
+
+        SolvencyState memory solvencyBefore = perp.solvencyState();
+        uint256 recipientBalanceBefore = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT);
+
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(taker2PosId, LIQUIDATION_FEE_RECIPIENT, fullTakerAmount(taker2PosId));
+
+        SolvencyState memory solvencyAfter = perp.solvencyState();
+        uint256 paidLiqFee = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT) - recipientBalanceBefore;
+        assertLt(paidLiqFee, solvencyBefore.totalMargin / 100, "reward remains execution-sized");
+        assertEq(solvencyAfter.badDebt, solvencyBefore.badDebt, "reward cannot manufacture bad debt");
+        assertGt(solvencyAfter.totalMargin, solvencyBefore.totalMargin * 90 / 100, "pooled margin remains intact");
     }
 
     function test_liquidateTaker_Reverts_PositionDoesNotExist() public {

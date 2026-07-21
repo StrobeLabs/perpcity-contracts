@@ -100,7 +100,7 @@ contract PreviewPositionTest is Base {
         assertEq(reconstructed.toUint256(), uint256(MAKER_1_MARGIN), "components reconcile to the raw stored margin");
     }
 
-    /// @dev The liquidatable flag mirrors liquidateTaker's eligibility gate.
+    /// @dev Away from slippage-sensitive boundaries, the AMM-valued preview agrees with the realized-fee write path.
     function test_previewPosition_LiquidatableAgreesWithLiquidateTaker() public {
         // healthy: preview says not liquidatable and liquidation reverts
         PositionPreview memory pv = perp.previewPosition(taker1PosId);

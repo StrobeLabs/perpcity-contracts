@@ -274,7 +274,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         _consumeTimelock();
         Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.beacon = newBeacon;
-        snap.spots.index = newBeacon.index().toUint128();
+        snap.spots.index = PerpLogic.clampIndex(newBeacon.index());
         PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
         emit SetBeacon(address(newBeacon));
     }

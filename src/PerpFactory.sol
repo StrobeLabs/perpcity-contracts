@@ -13,7 +13,7 @@ import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IAccountingToken} from "./interfaces/IAccountingToken.sol";
 import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
-import {Q96, MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96, TICK_SPACING, POOL_MANAGER} from "./libraries/Constants.sol";
+import {Q96, MIN_PRICE_X96, MAX_PRICE_X96, TICK_SPACING, POOL_MANAGER} from "./libraries/Constants.sol";
 
 /// @dev OVERVIEW
 /// This contract is the factory for perp markets. It creates new markets and records which markets were created by the
@@ -52,9 +52,9 @@ contract PerpFactory is IPerpFactory {
         require(emaWindow != 0, EmaWindowTooLow());
 
         uint256 indexX96 = modules.beacon.index();
+        require(indexX96 >= MIN_PRICE_X96, StartingPriceTooLow());
+        require(indexX96 <= MAX_PRICE_X96, StartingPriceTooHigh());
         uint160 sqrtIndexX96 = indexX96.mulSqrt(Q96).toUint160();
-        require(sqrtIndexX96 >= MIN_SQRT_PRICE_X96, StartingPriceTooLow());
-        require(sqrtIndexX96 <= MAX_SQRT_PRICE_X96, StartingPriceTooHigh());
 
         bytes32 baseSalt = keccak256(abi.encode(msg.sender, salt));
         address currency0 = LibClone.cloneDeterministic(ACCOUNTING_TOKEN_IMPL, keccak256(abi.encode(baseSalt, 0)));

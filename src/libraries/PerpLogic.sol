@@ -88,15 +88,14 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 /// they fall below the backstop threshold.
 ///
 /// The backstop restoration gate checks full equity against the liquidation margin ratio, whereas liquidation
-/// eligibility subtracts the prospective liquidation fee from equity first. The gate is therefore a floor, not a
+/// eligibility subtracts the payable liquidation fee from equity first. The gate is therefore a floor, not a
 /// safety guarantee: a minimum-accepted backstop can be liquidatable in the very next transaction, and backstoppers
 /// are responsible for sizing the added margin above liqMarginRatio plus the liquidation fee if they intend to hold.
 ///
-/// Taker liquidation eligibility subtracts only the explicit liquidation fee from equity; the forced close then also
-/// charges swap fees on the closed volume and realizes slippage, all from position margin. Eligibility therefore lags
-/// a fee-inclusive health measure by up to the swap-fee rate times position value, and the taker liquidation margin
-/// ratio is the buffer that must absorb these closing costs: modules must set it comfortably above the liquidation-fee
-/// rate plus the total swap-fee rate plus a slippage allowance, or boundary liquidations can realize bad debt.
+/// Taker liquidation eligibility includes the funded reward computed from realized close notional. The forced close
+/// also charges swap fees and realizes slippage from position margin. The taker liquidation margin ratio must absorb
+/// those total closing costs; modules must set it comfortably above the liquidation-fee and swap-fee rates plus a
+/// slippage allowance, or boundary liquidations can still realize genuine trading bad debt.
 ///
 /// Margin ratios are snapshots, not live values: init/liq/backstop thresholds are read from the MarginRatios module
 /// only when a position's risk profile is created — maker open, taker open, or maker-to-taker conversion — and are
@@ -426,7 +425,7 @@ library PerpLogic {
         returns (Snapshot memory snap, Cumulatives memory cumls)
     {
         (snap.tick, snap.sqrtAmmPrice, snap.spots.ammPrice) = PerpAmmLogic.poolState(env.poolId);
-        snap.spots.index = env.modules.beacon.index().toUint128();
+        snap.spots.index = clampIndex(env.modules.beacon.index());
 
         Rates memory lastRates = s.rates;
         uint256 dt;
@@ -463,6 +462,15 @@ library PerpLogic {
                 cumls.shortUtilEarningsX96 += shortUtilFeesAccrued.fullMulDiv(s.oi.short, s.cap.short);
             }
         }
+    }
+
+    /// @dev Live observations saturate at the same fixed-point price domain accepted by PerpFactory. The AMM cannot
+    /// represent prices outside this domain, so propagating a wider beacon value would make mark-priced accounting
+    /// incompatible with executable pool prices.
+    function clampIndex(uint256 index) internal pure returns (uint128) {
+        if (index < MIN_PRICE_X96) return MIN_PRICE_X96;
+        if (index > MAX_PRICE_X96) return MAX_PRICE_X96;
+        return index.toUint128();
     }
 
     function refreshRatesAndEmas(

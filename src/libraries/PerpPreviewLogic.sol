@@ -8,6 +8,7 @@ import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SignedFixedPointMathLib} from "./SignedFixedPointMathLib.sol";
+import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 
 /// @dev Read-only preview logic, split into its own linked library so it does not contribute to PerpLogic's
 /// deployed code size. It reuses PerpLogic's internal accrual and settlement helpers (inlined here), so previews
@@ -20,9 +21,9 @@ library PerpPreviewLogic {
     /// @dev Canonical settled preview of a position's current economic state. Accrues cumulatives to the current
     /// block in memory and settles pending LP fees, funding, and utilization exactly as the write paths would, so
     /// integrators (UIs, indexers, liquidators, monitors) do not need to reconstruct lazy settlement off-chain from
-    /// raw getters. Read-only: no state is modified. The liquidatable/backstoppable flags mirror the eligibility
-    /// gates of liquidateMaker/liquidateTaker/backstop* at full size; an eligible action can still revert for
-    /// unrelated reasons (utilization bounds, price impact, USDC transfer failures).
+    /// raw getters. Read-only: no state is modified. Backstop eligibility is exact. Liquidation eligibility estimates
+    /// full-close notional at the current AMM price; the write path is authoritative because it uses the realized AMM
+    /// delta and caps the reward by funds actually available from the position.
     function previewPosition(PerpStorage storage s, Env memory env, uint256 posId)
         external
         view
@@ -68,11 +69,28 @@ library PerpPreviewLogic {
             pv.equity = pv.settledMargin + pnl;
         }
 
-        // full-size liquidation fee, mirroring the eligibility math in liquidateMaker/liquidateTaker
-        int256 liqFeeAmt = pv.isMaker
-            ? val.fullMulDiv(env.modules.fees.liqFee(), E6).toInt256()
-            : pos.delta.amount0().abs().fullMulDiv(snap.markPrice, Q96).fullMulDiv(env.modules.fees.liqFee(), E6)
-                .toInt256();
+        // Estimate the full-close fee from current executable AMM value rather than mark value. Actual liquidation
+        // tentatively executes first and uses the realized delta, so this flag can differ at slippage-sensitive edges.
+        uint256 estimatedCloseNotional;
+        uint256 availableForLiqFee;
+        if (pv.isMaker) {
+            uint160 sqrtPl = TickMath.getSqrtPriceAtTick(maker.tickLower);
+            uint160 sqrtPu = TickMath.getSqrtPriceAtTick(maker.tickUpper);
+            (uint256 perps, uint256 usd) =
+                LiqAmts.getAmountsForLiquidity(snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity);
+            estimatedCloseNotional = usd + perps.fullMulDiv(snap.spots.ammPrice, Q96);
+            if (pv.settledMargin > 0) availableForLiqFee = pv.settledMargin.toUint256();
+        } else {
+            estimatedCloseNotional = pos.delta.amount0().abs().fullMulDiv(snap.spots.ammPrice, Q96);
+            (, int256 pnlAtAmm) = PerpLogic.valPnl(pos.delta, snap.spots.ammPrice);
+            int256 estimatedRealizedEquity;
+            unchecked {
+                estimatedRealizedEquity = pv.settledMargin + pnlAtAmm;
+            }
+            if (estimatedRealizedEquity > 0) availableForLiqFee = estimatedRealizedEquity.toUint256();
+        }
+        uint256 nominalLiqFee = estimatedCloseNotional.fullMulDiv(env.modules.fees.liqFee(), E6);
+        int256 liqFeeAmt = FixedPointMathLib.min(nominalLiqFee, availableForLiqFee).toInt256();
         pv.meetsInitialMargin = PerpLogic.isHealthy(pv.equity, val, pos.initMarginRatio);
         pv.liquidatable = !PerpLogic.isHealthy(pv.equity - liqFeeAmt, val, pos.liqMarginRatio);
         pv.backstoppable = !PerpLogic.isHealthy(pv.equity, val, pos.backstopMarginRatio);

@@ -227,8 +227,8 @@ struct PositionPreview {
     int256 equity;
     /// @dev Whether equity satisfies the stored initial margin ratio.
     bool meetsInitialMargin;
-    /// @dev Whether a full-size liquidation is currently eligible (includes the liquidation fee, mirroring
-    /// liquidateMaker/liquidateTaker). Actual liquidation can still revert for other reasons (e.g. utilization).
+    /// @dev Estimated full-size liquidation eligibility using current AMM value for the close fee. The write path uses
+    /// realized close notional and is authoritative at slippage-sensitive boundaries.
     bool liquidatable;
     /// @dev Whether the position is below its backstop threshold.
     bool backstoppable;

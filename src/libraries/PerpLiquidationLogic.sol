@@ -59,16 +59,32 @@ library PerpLiquidationLogic {
 
         PerpLogic.updateCapacity(s, PerpLogic.prorateCapacityX64(maker, liquidityAmount, oldLiquidity), false);
 
-        int256 liqFeeAmt =
-            valBefore.fullMulDiv(liquidityAmount, oldLiquidity).fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
         int256 equityBefore;
         unchecked {
             equityBefore = marginBeforeLiqFee + pnlBefore;
         }
-        if (PerpLogic.isHealthy(equityBefore - liqFeeAmt, valBefore, pos.liqMarginRatio)) revert NotLiquidatable();
+
+        uint256 removedNotional = delta.amount1().abs() + delta.amount0().abs().fullMulDiv(snap.spots.ammPrice, Q96);
+        uint256 nominalLiqFee = removedNotional.fullMulDiv(env.modules.fees.liqFee(), E6);
+        uint256 availableForLiqFee;
+        if (liquidityAmount == oldLiquidity && pos.delta.amount0() == 0) {
+            int256 realizedEquityBeforeLiqFee;
+            unchecked {
+                realizedEquityBeforeLiqFee = marginBeforeLiqFee + pos.delta.amount1();
+            }
+            if (realizedEquityBeforeLiqFee > 0) availableForLiqFee = realizedEquityBeforeLiqFee.toUint256();
+        } else if (marginBeforeLiqFee > 0) {
+            // Partial liquidations and maker-to-taker conversions may not monetize the residual perp leg to fund an
+            // immediate cash reward. Only settled margin is available to pay their liquidation fee.
+            availableForLiqFee = marginBeforeLiqFee.toUint256();
+        }
+        uint256 liqFeeAmt = FixedPointMathLib.min(nominalLiqFee, availableForLiqFee);
+        if (PerpLogic.isHealthy(equityBefore - liqFeeAmt.toInt256(), valBefore, pos.liqMarginRatio)) {
+            revert NotLiquidatable();
+        }
         int256 netMargin;
         unchecked {
-            netMargin = marginBeforeLiqFee - liqFeeAmt;
+            netMargin = marginBeforeLiqFee - liqFeeAmt.toInt256();
         }
 
         unchecked {
@@ -90,7 +106,7 @@ library PerpLiquidationLogic {
             s.positions[posId] = pos;
             s.makers[posId] = maker;
             emit MakerAdjusted(posId, owner, 0, 0, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
-            emit MakerLiquidated(posId, liquidityAmount, liqFeeAmt.toUint256());
+            emit MakerLiquidated(posId, liquidityAmount, liqFeeAmt);
         } else {
             PerpLogic.deleteTicks(s, env.poolId, maker.tickLower, maker.tickUpper);
 
@@ -114,7 +130,7 @@ library PerpLiquidationLogic {
                 s.takers[posId] = taker;
                 PerpLogic.updateOpenInterest(s, 0, pos.delta.amount0());
                 emit MakerConverted(posId, owner, 0, 0, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
-                emit MakerLiquidated(posId, liquidityAmount, liqFeeAmt.toUint256());
+                emit MakerLiquidated(posId, liquidityAmount, liqFeeAmt);
             } else {
                 int256 equity;
                 unchecked {
@@ -125,7 +141,7 @@ library PerpLiquidationLogic {
                 PerpLogic.transferMargin(s, -pos.margin.toInt128(), owner);
                 burn = true;
                 emit MakerClosed(posId, owner, 0, 0, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
-                emit MakerLiquidated(posId, liquidityAmount, liqFeeAmt.toUint256());
+                emit MakerLiquidated(posId, liquidityAmount, liqFeeAmt);
                 delete s.positions[posId];
             }
 
@@ -133,12 +149,11 @@ library PerpLiquidationLogic {
         }
 
         PerpLogic.refreshRatesAndEmas(s, env, snap.spots, snap.emas);
-        // Liquidation fees are outgoing margin transfers, so insolvency socialization can haircut them.
         PerpLogic.transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
     }
 
     /// @dev The post-backstop gate requires full equity to satisfy the liquidation margin ratio,
-    /// while liquidation eligibility subtracts the prospective liquidation fee from equity first.
+    /// while liquidation eligibility subtracts the payable liquidation fee from equity first.
     /// A backstop near the accepted minimum can therefore leave the received position immediately
     /// liquidatable in the next transaction. Backstoppers who intend to keep the position should
     /// size marginIn to clear liqMarginRatio plus the full-size liquidation fee (or restore to the
@@ -188,12 +203,10 @@ library PerpLiquidationLogic {
         );
     }
 
-    /// @dev Eligibility deliberately subtracts only the deterministic liquidation fee from equity.
-    /// The forced close additionally charges swap fees on the closed volume and realizes slippage —
-    /// both from position margin — so recognition lags a fee-inclusive measure by up to the total
-    /// swap-fee rate times value, and the realized equity is lower than the gate implies. Slippage
-    /// is unknowable at gate time, so the gate cannot be exact; the liquidation margin ratio is the
-    /// buffer that must absorb all closing costs (see MARGIN RATIOS docs above and IMarginRatios).
+    /// @dev The AMM close is tentatively executed before eligibility is finalized so the health gate can include the
+    /// actual payable liquidation fee. A failed gate reverts the entire pool operation atomically. The nominal fee is
+    /// based on realized close notional and capped by funds available from the position, so the reward cannot itself
+    /// create bad debt. Swap fees and slippage remain closing costs that the liquidation margin buffer must absorb.
     function liquidateTaker(
         PerpStorage storage s,
         Env memory env,
@@ -217,13 +230,10 @@ library PerpLiquidationLogic {
         unchecked {
             settledMargin = pos.margin.toInt256() - accruedFees;
         }
-        int256 liqFeeAmt =
-            uint256(perpAmount).fullMulDiv(snap.markPrice, Q96).fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
         int256 equityBefore;
         unchecked {
             equityBefore = settledMargin + pnlBefore;
         }
-        if (PerpLogic.isHealthy(equityBefore - liqFeeAmt, valBefore, pos.liqMarginRatio)) revert NotLiquidatable();
 
         int256 perpDelta = oldPerpDelta > 0 ? -perpAmount.toInt256() : perpAmount.toInt256();
         SwapResult memory sr = PerpAmmLogic.swap(s, env, perpDelta, snap);
@@ -231,9 +241,29 @@ library PerpLiquidationLogic {
         Delta netDelta = pos.delta + sr.delta;
 
         PricePair memory newSpots = PerpLogic.applyTakerSwapState(s, env, snap, oldPerpDelta, netDelta.amount0(), sr);
+        int256 marginBeforeLiqFee;
+        unchecked {
+            marginBeforeLiqFee = settledMargin - sr.totalFeeAmt;
+        }
+        uint256 nominalLiqFee = sr.delta.amount1().abs().fullMulDiv(env.modules.fees.liqFee(), E6);
+        uint256 availableForLiqFee;
+        if (netDelta.amount0() == 0) {
+            int256 realizedEquityBeforeLiqFee;
+            unchecked {
+                realizedEquityBeforeLiqFee = marginBeforeLiqFee + netDelta.amount1();
+            }
+            if (realizedEquityBeforeLiqFee > 0) availableForLiqFee = realizedEquityBeforeLiqFee.toUint256();
+        } else if (marginBeforeLiqFee > 0) {
+            // Residual exposure remains, so only settled margin can fund the immediate liquidation reward.
+            availableForLiqFee = marginBeforeLiqFee.toUint256();
+        }
+        uint256 liqFeeAmt = FixedPointMathLib.min(nominalLiqFee, availableForLiqFee);
+        if (PerpLogic.isHealthy(equityBefore - liqFeeAmt.toInt256(), valBefore, pos.liqMarginRatio)) {
+            revert NotLiquidatable();
+        }
         int256 netMargin;
         unchecked {
-            netMargin = settledMargin - sr.totalFeeAmt - liqFeeAmt;
+            netMargin = marginBeforeLiqFee - liqFeeAmt.toInt256();
         }
         PerpLogic.removeSwapFeesFromMargin(s, sr);
 
@@ -250,7 +280,7 @@ library PerpLiquidationLogic {
             s.positions[posId] = pos;
             s.takers[posId] = PerpLogic.currentTaker(s);
             emit TakerAdjusted(posId, owner, 0, sr, funding, util);
-            emit TakerLiquidated(posId, perpAmount, liqFeeAmt.toUint256());
+            emit TakerLiquidated(posId, perpAmount, liqFeeAmt);
         } else {
             int256 equity;
             unchecked {
@@ -260,15 +290,14 @@ library PerpLiquidationLogic {
             PerpLogic.closeTaker(s, owner, posId, remainingEquity);
             burn = true;
             emit TakerClosed(posId, owner, 0, sr, funding, util);
-            emit TakerLiquidated(posId, perpAmount, liqFeeAmt.toUint256());
+            emit TakerLiquidated(posId, perpAmount, liqFeeAmt);
         }
 
-        // Liquidation fees are outgoing margin transfers, so insolvency socialization can haircut them.
         PerpLogic.transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
     }
 
     /// @dev The post-backstop gate requires full equity to satisfy the liquidation margin ratio,
-    /// while liquidation eligibility subtracts the prospective liquidation fee from equity first.
+    /// while liquidation eligibility subtracts the payable liquidation fee from equity first.
     /// A backstop near the accepted minimum can therefore leave the received position immediately
     /// liquidatable in the next transaction. Backstoppers who intend to keep the position should
     /// size marginIn to clear liqMarginRatio plus the full-size liquidation fee (or restore to the

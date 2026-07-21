@@ -213,11 +213,9 @@ contract LiquidateMakerTest is Base {
         );
     }
 
-    /// @dev H-06 follow-up: a fee-insolvent full maker liquidation still converts (no NegativeMargin
-    /// revert), but bad debt is no longer recognized on cash-only equity at conversion — booking it
-    /// there ignores the perp leg's value, over-socializing debt the leg may cover while forgiving
-    /// quote debt the owner could reclaim by closing. Instead the shortfall folds into the preserved
-    /// quote leg, and the follow-up taker liquidation realizes the perp leg and settles true equity.
+    /// @dev A full maker liquidation with residual perp exposure converts without recognizing cash-only bad debt.
+    /// The liquidation reward is capped by settled margin; any genuine residual loss is realized only when the
+    /// converted taker position is closed.
     function test_liquidateMaker_FullConversionDefersBadDebtToTakerLiquidation() public {
         Perp highLiqFeePerp = deployPerpWithLiqFee(2e6, "maker-full-insolvent");
 
@@ -245,7 +243,7 @@ contract LiquidateMakerTest is Base {
 
         assertEq(makerAfter.liquidity, 0);
         assertTrue(convertedPos.delta.amount0() != 0);
-        assertTrue(convertedPos.delta.amount1() != 0); // fee shortfall folded into the preserved quote leg
+        assertTrue(convertedPos.delta.amount1() != 0);
         assertEq(convertedPos.margin, 0);
         (uint24 takerInit,,) = MARGIN_RATIOS.takerMarginRatios();
         assertEq(convertedPos.initMarginRatio, takerInit);

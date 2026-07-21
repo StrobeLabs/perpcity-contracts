@@ -245,6 +245,32 @@ contract AdminTest is Base {
         assertEq(perp.rates().fundingPerDay, int88(62));
     }
 
+    function test_setBeacon_ClampsObservationAboveSupportedDomain() public {
+        IBeacon newBeacon = new FixedBeacon(type(uint256).max);
+        vm.startPrank(PERP_OWNER);
+        perp.submit(abi.encodeCall(Perp.setBeacon, newBeacon));
+        skip(timelock);
+        perp.setBeacon(newBeacon);
+        vm.stopPrank();
+
+        (,, uint256 ammPrice,) = perp.poolState();
+        uint256 expectedMark = PRICING.fairPrice(ammPrice, MAX_PRICE_X96, INITIAL_INDEX, INITIAL_INDEX);
+        assertApproxEqAbs(perp.rates().lastMark, expectedMark, 10);
+    }
+
+    function test_setBeacon_ClampsObservationBelowSupportedDomain() public {
+        IBeacon newBeacon = new FixedBeacon(0);
+        vm.startPrank(PERP_OWNER);
+        perp.submit(abi.encodeCall(Perp.setBeacon, newBeacon));
+        skip(timelock);
+        perp.setBeacon(newBeacon);
+        vm.stopPrank();
+
+        (,, uint256 ammPrice,) = perp.poolState();
+        uint256 expectedMark = PRICING.fairPrice(ammPrice, MIN_PRICE_X96, INITIAL_INDEX, INITIAL_INDEX);
+        assertApproxEqAbs(perp.rates().lastMark, expectedMark, 10);
+    }
+
     /// @dev Characterizes the intended beacon-migration semantics: the index EMA deliberately
     /// carries the old beacon's history at the switch and converges to the new beacon's index
     /// over EMA_WINDOW, so EMA-derived pricing/funding transition smoothly rather than jumping.

@@ -26,6 +26,8 @@ import {LibClone} from "@solady/src/utils/LibClone.sol";
 import {
     POOL_MANAGER,
     Q96,
+    MIN_PRICE_X96,
+    MAX_PRICE_X96,
     MIN_SQRT_PRICE_X96,
     MAX_SQRT_PRICE_X96,
     TICK_SPACING,
@@ -126,6 +128,20 @@ contract CreatePerpTest is Base {
 
         vm.expectRevert(IPerpFactory.StartingPriceTooHigh.selector);
         PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT);
+    }
+
+    function test_createPerp_AcceptsMinimumSupportedPrice() public {
+        modules.beacon = new IdentityBeacon(ecdsaVerifier, MIN_PRICE_X96);
+        address created =
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT);
+        assertTrue(PERP_FACTORY.perps(created));
+    }
+
+    function test_createPerp_AcceptsMaximumSupportedPrice() public {
+        modules.beacon = new IdentityBeacon(ecdsaVerifier, MAX_PRICE_X96);
+        address created =
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT);
+        assertTrue(PERP_FACTORY.perps(created));
     }
 
     function test_createPerp_DirectPoolInitializeRevertsAndDoesNotBlockFactory() public {
