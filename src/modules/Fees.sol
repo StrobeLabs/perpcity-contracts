@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {IFees} from "../interfaces/modules/IFees.sol";
-import {E6, WAD} from "../libraries/Constants.sol";
+import {E6, WAD, MAX_PROTOCOL_FEE} from "../libraries/Constants.sol";
 import {PricePair} from "../libraries/Structs.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -28,8 +28,8 @@ import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 ///
 ///     lpFee(L, spot, ema) = min(baseFee(L) + volatilityScaler * volatility, maxFeeMultiplier * baseFee(L))
 ///
-/// The cap bounds the LP fee by startFee * maxFeeMultiplier, which is required to keep the total swap fee
-/// (cFee + insFee + lpFee) at most 1e6 (100%) for any liquidity and volatility.
+/// The cap bounds the LP fee by startFee * maxFeeMultiplier. The creator, insurance, and maximum LP fees are limited
+/// to 99%, reserving the system-wide 1% protocol fee allowance so the aggregate swap fee cannot exceed 100%.
 ///
 /// @dev UTILIZATION FEE CURVE
 /// The utilization fee per day is a continuous piecewise-linear function applied independently to the long and short
@@ -49,7 +49,7 @@ contract Fees is IFees, Ownable {
     using FixedPointMathLib for uint256;
     using SafeCastLib for uint256;
 
-    /// @notice Thrown when the swap fees can sum to more than 100%.
+    /// @notice Thrown when the module's swap fees exceed the 99% available after reserving the protocol fee cap.
     error SwapFeesTooHigh();
     /// @notice Thrown when the target LP fee is greater than the start LP fee.
     error TargetFeeAboveStartFee();
@@ -223,7 +223,7 @@ contract Fees is IFees, Ownable {
         require(newLpFeeConfig.maxFeeMultiplier >= E6, MaxFeeMultiplierTooLow());
 
         uint256 maxLpFee = uint256(newLpFeeConfig.startFee).fullMulDivUp(newLpFeeConfig.maxFeeMultiplier, E6);
-        require(uint256(newCFee) + newInsFee + maxLpFee <= E6, SwapFeesTooHigh());
+        require(uint256(newCFee) + newInsFee + maxLpFee <= E6 - MAX_PROTOCOL_FEE, SwapFeesTooHigh());
     }
 
     function _setUtilFeeCurve(uint256 newTargetUtilization, uint256 newSlopeBeforeTarget, uint256 newSlopeAfterTarget)

@@ -37,7 +37,6 @@ import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 abstract contract Base is Test {
     using FixedPointMathLib for *;
 
-    uint256 public constant MAX_PROTOCOL_FEE = 0.02e6; // 2%
     uint256 public constant INITIAL_INDEX = 50 * Q96;
     address public constant TEST_PERP_GUARD_HOOK = address(0x0000000000000000000000000000000000002AA0);
     address public immutable FEE_RECIPIENT = makeAddr("feeRecipient");
@@ -99,7 +98,7 @@ abstract contract Base is Test {
         beaconRegistry = new BeaconRegistry(owner);
         moduleRegistry = new ModuleRegistry(owner);
         accountingTokenImplementation = new AccountingToken();
-        protocolFeeManager = new ProtocolFeeManager(owner, MAX_PROTOCOL_FEE);
+        protocolFeeManager = new ProtocolFeeManager(owner);
         perpFactory = new PerpFactory(address(accountingTokenImplementation), protocolFeeManager, TEST_PERP_GUARD_HOOK);
         deployCodeTo("PerpGuardHook.sol", abi.encode(address(perpFactory)), TEST_PERP_GUARD_HOOK);
 

@@ -18,7 +18,6 @@ import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 
 contract Deploy is Script {
     address public immutable OWNER = vm.envAddress("OWNER");
-    uint256 public immutable MAX_PROTOCOL_FEE = vm.envUint("MAX_PROTOCOL_FEE");
     uint160 internal constant REQUIRED_HOOK_FLAGS = 0x2AA0;
     uint160 internal constant ALL_HOOK_MASK = (1 << 14) - 1;
 
@@ -42,7 +41,7 @@ contract Deploy is Script {
         moduleRegistry.transferOwnership(OWNER);
 
         AccountingToken accountingTokenImpl = new AccountingToken();
-        ProtocolFeeManager protocolFeeManager = new ProtocolFeeManager(OWNER, MAX_PROTOCOL_FEE);
+        ProtocolFeeManager protocolFeeManager = new ProtocolFeeManager(OWNER);
 
         address predictedFactory = vm.computeCreateAddress(msg.sender, vm.getNonce(msg.sender));
         (address perpGuardHookAddress, bytes32 hookSalt) = _findHookSalt(predictedFactory);

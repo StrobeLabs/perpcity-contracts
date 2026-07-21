@@ -16,7 +16,7 @@ interface IProtocolFeeManager {
     function protocolFee() external view returns (uint256);
 
     /// @notice Sets the protocol fee.
-    /// @dev The protocol fee is expressed in hundredths of a bip.
+    /// @dev The protocol fee is expressed in hundredths of a bip and cannot exceed the system-wide 1% cap.
     /// @param newProtocolFee The new protocol fee.
     function setProtocolFee(uint256 newProtocolFee) external;
 
