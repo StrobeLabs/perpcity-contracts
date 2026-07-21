@@ -8,16 +8,45 @@ import {PerpFactory} from "../src/PerpFactory.sol";
 import {PerpGuardHook} from "../src/PerpGuardHook.sol";
 import {ProtocolFeeManager} from "../src/ProtocolFeeManager.sol";
 import {AccountingToken} from "../src/AccountingToken.sol";
-import {Pricing} from "../test/mocks/Pricing.sol";
-import {Funding} from "../test/mocks/Funding.sol";
-import {Fees} from "../test/mocks/Fees.sol";
-import {MarginRatios} from "../test/mocks/MarginRatios.sol";
-import {PriceImpact} from "../test/mocks/PriceImpact.sol";
+import {Pricing} from "../src/modules/Pricing.sol";
+import {Funding} from "../src/modules/Funding.sol";
+import {Fees} from "../src/modules/Fees.sol";
+import {MarginRatios} from "../src/modules/MarginRatios.sol";
+import {PriceImpact} from "../src/modules/PriceImpact.sol";
 import {console2} from "forge-std/console2.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 
 contract Deploy is Script {
     address public immutable OWNER = vm.envAddress("OWNER");
+
+    // Funding parameters, WAD-scaled.
+    uint256 internal constant FUNDING_MAX_PER_DAY_PERCENT = 0.05e18;
+    uint256 internal constant FUNDING_RATE_MULTIPLIER = 1e18;
+
+    // Swap and liquidation fees, E6-scaled unless noted.
+    uint24 internal constant CREATOR_FEE = 100;
+    uint24 internal constant INSURANCE_FEE = 1000;
+    uint24 internal constant LP_START_FEE = 10000;
+    uint24 internal constant LP_TARGET_FEE = 100;
+    uint128 internal constant LP_LIQUIDITY_DECAY = 15000000;
+    uint24 internal constant LP_VOLATILITY_SCALER = 200000;
+    uint24 internal constant LP_MAX_FEE_MULTIPLIER = 2000000;
+    uint256 internal constant TARGET_UTILIZATION = 0.8e18;
+    uint256 internal constant SLOPE_BEFORE_TARGET = 0.0125e18;
+    uint256 internal constant SLOPE_AFTER_TARGET = 0.45e18;
+    uint24 internal constant LIQ_FEE = 10000;
+
+    // Margin ratios, E6-scaled.
+    uint24 internal constant MAKER_INIT_RATIO = 1000000;
+    uint24 internal constant MAKER_LIQ_RATIO = 900000;
+    uint24 internal constant MAKER_BACKSTOP_RATIO = 800000;
+    uint24 internal constant TAKER_INIT_RATIO = 100000;
+    uint24 internal constant TAKER_LIQ_RATIO = 50000;
+    uint24 internal constant TAKER_BACKSTOP_RATIO = 20000;
+
+    // Price impact bound, WAD-scaled.
+    uint256 internal constant PRICE_IMPACT_BOUND = 0.1e18;
+
     uint160 internal constant REQUIRED_HOOK_FLAGS = 0x2AA0;
     uint160 internal constant ALL_HOOK_MASK = (1 << 14) - 1;
 
@@ -27,10 +56,33 @@ contract Deploy is Script {
         ModuleRegistry moduleRegistry = new ModuleRegistry(msg.sender);
 
         Pricing pricing = new Pricing();
-        Funding funding = new Funding();
-        Fees fees = new Fees();
-        MarginRatios marginRatios = new MarginRatios();
-        PriceImpact priceImpact = new PriceImpact();
+        Funding funding = new Funding(OWNER, FUNDING_MAX_PER_DAY_PERCENT, FUNDING_RATE_MULTIPLIER);
+        Fees fees = new Fees(
+            OWNER,
+            CREATOR_FEE,
+            INSURANCE_FEE,
+            Fees.LpFeeConfig({
+                startFee: LP_START_FEE,
+                targetFee: LP_TARGET_FEE,
+                liquidityDecay: LP_LIQUIDITY_DECAY,
+                volatilityScaler: LP_VOLATILITY_SCALER,
+                maxFeeMultiplier: LP_MAX_FEE_MULTIPLIER
+            }),
+            TARGET_UTILIZATION,
+            SLOPE_BEFORE_TARGET,
+            SLOPE_AFTER_TARGET,
+            LIQ_FEE
+        );
+        MarginRatios marginRatios = new MarginRatios(
+            OWNER,
+            MAKER_INIT_RATIO,
+            MAKER_LIQ_RATIO,
+            MAKER_BACKSTOP_RATIO,
+            TAKER_INIT_RATIO,
+            TAKER_LIQ_RATIO,
+            TAKER_BACKSTOP_RATIO
+        );
+        PriceImpact priceImpact = new PriceImpact(OWNER, PRICE_IMPACT_BOUND);
 
         moduleRegistry.registerModule(IModuleRegistry.Module.Pricing, address(pricing));
         moduleRegistry.registerModule(IModuleRegistry.Module.Funding, address(funding));

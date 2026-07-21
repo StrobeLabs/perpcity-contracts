@@ -22,7 +22,7 @@ just
 1. Copy `.env.example` to `.env` and configure:
    - `ETHERSCAN_API_KEY` - Get from [Etherscan](https://etherscan.io/apis) (works across all chains)
    - RPC URLs and external contract addresses for Arbitrum chains
-   - For `Deploy.s.sol`: set `OWNER` in `.env`
+   - For `Deploy.s.sol`: set `OWNER` in `.env`; module parameters are defined in the script
 
 2. Import a wallet (this account will deploy the contract):
 
