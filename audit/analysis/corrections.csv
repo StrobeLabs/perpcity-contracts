@@ -1,0 +1,22 @@
+action,uid,field,old,new,rationale
+APPLIED,rd3-M-05,baseline_applicability,pre-existing,remediation-introduced,"baseline gates liquidation on isHealthy BEFORE liqFeeAmt (PerpLogic.sol:483,:274); fee-first premise is remediation-only"
+APPLIED,rd2-H-06,cluster,maker-taker classification boundary,shared-pool settlement and loss socialization,"mechanism is bad-debt path reachability, not maker/taker classification"
+APPLIED,rd1-M-17,cluster,external dependency liveness dos,accumulator width and cast truncation,same defect as rd3-M-14; mechanism is the narrowing toUint256 cast at PerpLogic.sol:157-160
+NOOP,rd3-M-14,cluster,accumulator width and cast truncation,accumulator width and cast truncation,same defect as rd1-M-17
+APPLIED,rd3-H-04,cluster,trusted module configuration surface,same-block mark manipulation,exploit is open-manipulate-self-liquidate in one tx; config bound is only the proposed mitigation
+APPLIED,rd3-M-08,cluster,maker-taker classification boundary,liquidation eligibility ignores settlement costs,"liquidation-fee sizing defect (PerpLogic.sol:277-278), not classification"
+NOOP,rd1-M-06,cluster,liquidation eligibility ignores settlement costs,liquidation eligibility ignores settlement costs,singleton merged; pairs with rd3-I-22
+APPLIED,rd3-I-22,cluster,rounding direction in fee and capacity settlement,liquidation eligibility ignores settlement costs,direct consequence of the rd1-M-06 fix
+APPLIED,rd3-M-02a,scope,core-mechanism,module-implementation,targets src/libraries/Funding.sol which is not in the audited baseline tree; would pollute core-mechanism
+APPLIED,rd3-M-03,baseline_applicability,both,pre-existing,"remediation created no distinct second failure mode; ""both"" overused"
+APPLIED,rd3-L-10,baseline_applicability,both,pre-existing,"remediation created no distinct second failure mode; ""both"" overused"
+APPLIED,rd3-M-17,baseline_applicability,both,pre-existing,"remediation created no distinct second failure mode; ""both"" overused"
+APPLIED,rd2-L-02,nature,informational,enhancement,"missing-feature request (aggregated position view), not a defect"
+DUPE,rd3-I-19,duplicate_of,,rd3-I-18,restatement of earlier-round finding
+DUPE,rd3-I-16,duplicate_of,,rd3-I-02,restatement of earlier-round finding
+DUPE,rd3-L-07,duplicate_of,,rd2-L-10,restatement of earlier-round finding
+DUPE,rd3-M-13,duplicate_of,,rd1-M-11,restatement of earlier-round finding
+DUPE,rd3-M-15,duplicate_of,,rd1-M-18,restatement of earlier-round finding
+DUPE,rd3-H-03,duplicate_of,,rd1-H-10,restatement of earlier-round finding
+DUPE,rd3-L-06,duplicate_of,,rd1-L-05,restatement of earlier-round finding
+DUPE,rd3-L-18,duplicate_of,,rd2-L-16,restatement of earlier-round finding

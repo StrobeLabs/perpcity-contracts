@@ -1,0 +1,102 @@
+[
+  {
+    "label": "same-block mark manipulation",
+    "description": "markPrice() blends the live AMM spot while accrue()'s dt==0 path leaves both EMAs frozen (PerpLogic.sol:569-581), so an attacker can move slot0, act against the shifted mark, and revert the move inside one transaction.",
+    "architectural_change": "Introduce a distinct riskPrice() used by every risk decision (isHealthy gates in adjustTaker/adjustMaker/liquidate*/backstop*, liquidation-fee sizing, utilization-fee scaling) that is a pure function of time-weighted state — index EMA plus a capped time-weighted AMM premium — and make calcEmas refuse to admit a fresh spot when dt == 0 by carrying an explicit lastObservedAt so no observation can influence a decision in the block it was created."
+  },
+  {
+    "label": "accrual checkpoint ordering and coverage",
+    "description": "accrue() snapshots pre-action prices and refreshRatesAndEmas() recomputes the same EMA over the same dt with post-action prices, entry points execute V4 effects before validating them, and the checkpoint only ever runs when a user touches the market — so module swaps, beacon updates and fee-curve changes apply retroactively over an already-elapsed interval priced at stale cached rates.",
+    "architectural_change": "Collapse accrue() + refreshRatesAndEmas() into one checkpoint() in PerpLogic that settles cumulatives over dt at the rates/prices observed at the START of the interval and then writes the new observation as the start of the next interval, never recomputing an EMA over a consumed dt; standardise every entry point on validate -> checkpoint -> act -> observe (move checkUtilization and the price-impact bound ahead of the POOL_MANAGER.unlock), and require checkpoint() inside setBeacon, every module setter, and a permissionless touch() the oracle/coordinator calls on publish."
+  },
+  {
+    "label": "oracle liveness and index domain validation",
+    "description": "Perp consumes modules.beacon.index() with no freshness, sanity or range check and a raw uint128 downcast (PerpLogic.sol:571), so stale, out-of-domain, oversized or reverting indices flow straight into pricing, funding, mark and liquidation — and a reverting beacon also blocks its own replacement.",
+    "architectural_change": "Route all beacon reads through one readIndex() seam in PerpLogic that try/catches index(), enforces a staleness bound from an IBeacon lastUpdatedAt(), clamps to a configured [minIndex, maxIndex] domain, and uses a checked toUint128; on failure it returns the last accepted index and flips the market into reduce-only mode, and setBeacon accrues against that cached value rather than calling the outgoing beacon so a dead beacon can always be swapped out."
+  },
+  {
+    "label": "amm spot trusted without liquidity backing",
+    "description": "slot0 is read as the market's AMM oracle and swap fills are accepted regardless of whether meaningful liquidity backs the price, so dust, zero-liquidity gaps and stationary zero-quote fills produce price moves and OI that cost the mover nothing but feed EMAs, funding and liquidation.",
+    "architectural_change": "Gate observation and execution on backing depth: require poolManager.getLiquidity(poolId) >= minActiveLiquidity before a slot0 reading is admitted into s.emas or the price-impact bounds (otherwise substitute the beacon index), reject swaps whose executed quote is zero or whose realized average price implies no liquidity was crossed, and require any liquidity range that is credited AMM fees to also round to nonzero capacity in calcCapacity."
+  },
+  {
+    "label": "amm-index divergence with no convergence path",
+    "description": "Mark, the price-impact band and the funding rate are all anchored to the pool's own price and its own EMA rather than the external index, so divergence is self-referential and self-sustaining: the premium term is unbounded, funding can be gamed by round-tripping a sybil taker through one's own range, and the hard capacity/utilization/price-impact gates can reject exactly the trades that would restore convergence.",
+    "architectural_change": "Re-anchor every derived price on the index: mark = index EMA scaled by a hard-capped AMM premium, funding rate and its cap computed from mark/index rather than spots.ammPrice, and priceImpact.sqrtPriceBounds centered on the index EMA instead of the AMM EMA; then add an explicit convergence path by exempting trades that strictly reduce |ammPrice - index| from the capacity, utilization and price-impact rejections."
+  },
+  {
+    "label": "capacity decoupled from executable liquidity",
+    "description": "Capacity is an independently maintained per-maker accumulator computed at add-time price and prorated on removal, while actual closeability depends on directionally executable V4 liquidity at the current price — so add/remove cycles ratchet, out-of-range and remote ranges count as usable, and full closes or liquidations revert on exact fill while checkUtilization still passes.",
+    "architectural_change": "Delete the stored Capacity accumulator on Maker and s.cap and derive long/short capacity on demand by walking the initialized-tick bitmap outward from slot0 in each close direction, so checkUtilization admits exposure against exactly the quantity the all-or-nothing exact-fill close swap will later have to consume."
+  },
+  {
+    "label": "maker-taker classification boundary",
+    "description": "A position is treated as a maker while maker.liquidity != 0 and only converts at exactly zero, so dust liquidity keeps material directional residual off open interest, out of taker utilization accounting and out of the taker margin denominator, while conversion paths skip the opening-margin floor and 1-atom residuals brick exits.",
+    "architectural_change": "Classify by residual directional exposure rather than by liquidity: run updateOpenInterest and taker margin/utilization accounting on pos.delta.amount0() continuously regardless of maker.liquidity, route maker->taker conversion through the same gate as openTaker (MIN_OPENING_MARGIN floor plus the initial-margin ratio), and order the capacity credit for the converted residual before the maker capacity debit so an exit can never revert on its own utilization check."
+  },
+  {
+    "label": "margin-gate timing and stale risk tiers",
+    "description": "Health is checked once per flow against ratios snapshotted into Position at open, and the gate is absolute rather than direction-aware, so exposure increases are validated only at the liquidation tier, dynamic MarginRatios modules never rebind, and risk-reducing edits or partial liquidations are blocked by the same absolute band.",
+    "architectural_change": "Replace the single post-hoc isHealthy(..., pos.liqMarginRatio) with a direction-aware gate in PerpLogic: compute the exposure and margin deltas, require the freshly read initMarginRatio from modules.marginRatios for any risk-increasing edit, require only non-worsening health for risk-reducing edits and liquidations, and stop persisting liqMarginRatio/backstopMarginRatio in Position — read them live at each gate."
+  },
+  {
+    "label": "liquidation eligibility ignores settlement costs",
+    "description": "Eligibility and liquidation-fee sizing are computed from margin and mark without the swap fees, liquidation fee and post-trade price the same transaction will charge (liquidateTaker gates on settledMargin before liqFeeAmt exists), and no post-condition asserts the liquidation actually improved the position.",
+    "architectural_change": "Add one settlementQuote() helper in PerpLogic that returns equity net of the LP/protocol/creator/insurance swap fees, the liquidation fee, and the post-trade mark, and use it for both the NotLiquidatable predicate and as a cap on liqFeeAmt (fee <= remaining equity); then assert a post-condition that health strictly improved, the position closed, or the shortfall was booked through accountBadDebt — with the improvement measured in full precision, not floored E6."
+  },
+  {
+    "label": "shared-pool settlement and loss socialization",
+    "description": "Taker exposure is matched against aggregate liquidity and paid from a shared totalMargin pool, and socializeLoss/creditInsurance are applied ad hoc at individual payout and fee sites, so realized winner payouts can precede settlement of the offsetting maker losses, fee withdrawals escape the haircut, denominators are inflated or understated, and users can time withdrawals around the loss being booked.",
+    "architectural_change": "Route every inflow and outflow through a single settle() waterfall in PerpLogic — position payouts, liquidation rewards, protocol/creator/insurance fee claims, and donate() — applying one fixed order (realize loss -> insurance -> badDebt -> haircut) against a denominator that includes unpaid claims; and recognize counterparty losses before paying winners by having close/withdraw either escrow the payout until the offsetting maker side has been checkpointed or gate it on a caller-supplied maximum acceptable haircut."
+  },
+  {
+    "label": "accumulator width and cast truncation",
+    "description": "Packed storage widths (uint80 fee funds, uint128 margin/capacity/badDebt/totalMargin, int128 margin deltas) are mutated inside unchecked blocks or through narrowing casts after the value was validated at a different width, so totalMargin, capacity, insurance and fee buckets can wrap and legitimate values can revert or brick a position.",
+    "architectural_change": "Widen totalMargin, badDebt, s.cap, the FeeFund buckets and Position.margin to uint256/int256 in Structs.sol, delete the unchecked blocks around all of them, and enforce a single validation at the width the value is finally stored at (one toUintNNN/toIntNNN at the storage boundary) rather than validating at one width and casting at another."
+  },
+  {
+    "label": "rounding direction in fee and capacity settlement",
+    "description": "Fee, capacity, utilization and health computations mix floor and ceiling with no stated convention, per-position flooring discards remainders that are never re-aggregated, and sFullMulDiv rounds negatives toward zero instead of flooring — so LP fees under-collect, chunked liquidations lose fees, and fragmenting liquidity changes the recorded capacity and utilization.",
+    "architectural_change": "Fix one protocol-favorable convention at the SignedFixedPointMathLib seam (charges round up, credits round down, true floor for negative results, roundUp honored for negatives) and apply it uniformly; then carry fractional remainders in aggregate residual fields on the cumulatives and per-tick fee state instead of dropping them at each per-position checkpoint, and compute global capacity/utilization from unfloored aggregates rather than a sum of floored per-maker values."
+  },
+  {
+    "label": "tick funding replay and traversal",
+    "description": "Path-dependent quantities are reconstructed after the fact: Perp replays the tick path itself after V4 has already executed the swap (crossTicks) and donates the whole LP fee in one post-swap donate(), so funding checkpoints suffer boundary-skip and direction-dependent off-by-one bugs, LP fees accrue to whoever is active at the final tick, and tick spam is a gas-griefing vector.",
+    "architectural_change": "Make a single authoritative traversal the source of truth: collect per-segment crossing data inside Perp.unlockCallback (or consume V4's own crossing events) and use that one record to both checkpoint cumlFundingOppX96/cumlFundingDivSqrtPOppX96 at each crossed tick and attribute the LP-fee donation to the liquidity that actually serviced each segment, with a bounded maximum crossing count per swap."
+  },
+  {
+    "label": "missing caller-side execution guards",
+    "description": "User-facing params constrain only AMM token amounts (amt0Limit/amt1Limit) and carry no deadline, mark/index bound, expected-position baseline, reduce-only flag or acceptable bad-debt level, so pending transactions execute against arbitrarily different oracle, fee and socialization state.",
+    "architectural_change": "Add one ExecutionGuard struct to every user entry point's params (deadline, min/max acceptable mark and index, expected position delta or nonce, reduceOnly flag, max total economic cost including swap and protocol fees rather than just the AMM leg, max acceptable badDebt/haircut ratio) validated by a single checkGuard() helper at the top of adjustMaker/adjustTaker/openTaker/backstop*/transferMargin."
+  },
+  {
+    "label": "trusted module configuration surface",
+    "description": "Modules, fees, ratios, external addresses and the timelock are unvalidated trusted configuration: ModuleRegistry is advisory and append-only and PerpFactory never consults it, timelock is never initialized so it starts at zero, queued actions never expire or clear on ownership transfer, setters accept any address or degenerate parameter, and PoolManager/USDC are compile-time constants.",
+    "architectural_change": "Make configuration enforced rather than advisory — PerpFactory.createPerp and every module setter must check ModuleRegistry.isApproved (registry gains a revoke path), the Perp constructor must set a nonzero MIN_TIMELOCK floor that setTimelock cannot go below, each setter must range-check its own parameter (aggregate fee <= 100% including the protocol fee, liqFee cap, nonzero backstop ratio, nonzero price-impact bound, code-size/ERC-165 check on module addresses), executableAt entries must carry an expiry and be cleared on ownership transfer, and PoolManager/USDC must become constructor immutables instead of Constants.sol literals."
+  },
+  {
+    "label": "external dependency liveness dos",
+    "description": "Core flows hard-depend on external systems succeeding — USDC transfers to arbitrary recipients, all-or-nothing V4 exact fills, invariant checks that must hold mid-flow — with no fallback, so a blacklisted owner, a thin pool, or a maker caught between the capacity gate and the negative-margin check makes liquidation impossible and lets bad debt compound.",
+    "architectural_change": "Decouple settlement from execution: replace every push safeTransfer to a position owner in transferMargin/closeTaker/liquidate* with a pull-based claimable[address] credit, allow partial fills on forced closes instead of reverting with InsufficientLiquidityToFill, and stage the liquidation invariants so an unhealthy position can always be reduced — relieve the utilization/capacity gate and the NegativeMargin revert on liquidation paths, routing any shortfall to accountBadDebt."
+  },
+  {
+    "label": "beacon index model math",
+    "description": "Beacon base functions and transforms (CGBM, DGBM, allocation, dominance, softmax, GMNormalize, Bounded/Unbounded) do not satisfy the stochastic properties their whitepaper and interfaces claim — volatility budget, martingale/drift correction, relevance weighting, monotone confidence ordering — and their fixed-point implementations add clamping, saturation and rounding artifacts on top.",
+    "architectural_change": "out of scope — beacon library"
+  },
+  {
+    "label": "beacon update path integrity",
+    "description": "The beacon ingestion and deployment pipeline — verifier replay protection, TWAP observation accounting and accumulator widths, transform domain headroom, component binding, factory address derivation, and constructor parameter envelopes — admits stale, reordered, out-of-domain, degenerate or hijacked configurations that can freeze or poison a live feed.",
+    "architectural_change": "out of scope — beacon library"
+  },
+  {
+    "label": "metadata and event fidelity",
+    "description": "ERC-721 metadata, NFT transfer semantics and emitted state are unvalidated and frequently describe state that does not exist or has already changed: tokenURI ignores its tokenId, name/symbol are unbounded arbitrary bytes, backstop self-transfers silently wipe approvals, and events carry pre-fee or bad-debt-blind values.",
+    "architectural_change": "Validate metadata at the setter (length cap plus nonempty/UTF-8 check on name/symbol/tokenURI) and make tokenURI(uint256) revert for nonexistent ids and return per-token data; make backstopMaker/backstopTaker skip _transfer when positionRecipient == ownerOf(posId); and emit all position and solvency events from post-settlement values at a single emit site at the end of each PerpLogic entry point, including insurance consumed and bad debt booked in every branch."
+  },
+  {
+    "label": "dead code and documentation accuracy",
+    "description": "Unreachable branches, unused constructor parameters and hook permissions, and natspec that contradicts the implementation (e.g. TwAvg's once-per-block claim versus its timestamp deduplication) leave reviewers and integrators reasoning about behavior the code does not have.",
+    "architectural_change": "Delete unreachable code and unused surface area rather than documenting around it — drop the DONATE branch in Perp.unlockCallback and the beforeDonate permission in PerpGuardHook if LP fees no longer flow through donate(), remove unused preprocessor constructor arguments — and add a CI natspec/behaviour check so documented invariants (timelock semantics, fee ordering, block-vs-timestamp granularity) are asserted by a test rather than only by a comment."
+  }
+]
