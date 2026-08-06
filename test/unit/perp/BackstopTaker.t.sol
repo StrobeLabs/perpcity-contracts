@@ -48,6 +48,8 @@ contract BackstopTakerTest is Base {
         deal(USDC, LIQUIDATOR, BACKSTOP_MARGIN);
         uint256 liquidatorBalanceBefore = USDC.balanceOf(LIQUIDATOR);
 
+        vm.prank(PERP_OWNER);
+        perp.setPositionTransfersEnabled(true);
         vm.prank(TAKER_1_HOLDER);
         perp.approve(keeper, takerPos1Id);
 
@@ -71,6 +73,8 @@ contract BackstopTakerTest is Base {
     }
 
     function test_backstopTaker_SelfRecipientPreservesTokenApproval() public {
+        vm.prank(PERP_OWNER);
+        perp.setPositionTransfersEnabled(true);
         vm.prank(TAKER_1_HOLDER);
         perp.approve(keeper, takerPos1Id);
 

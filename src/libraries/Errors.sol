@@ -26,6 +26,7 @@ error AggregateSwapFeesTooHigh();
 error TimelockNotExpired();
 error UnauthorizedCaller();
 error PositionDoesNotExist();
+error PositionTransfersDisabled();
 error LongUtilizationExceeded();
 error ShortUtilizationExceeded();
 error InsufficientLiquidityToFill();

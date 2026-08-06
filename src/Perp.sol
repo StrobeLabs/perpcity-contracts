@@ -67,10 +67,18 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// cached from the ProtocolFeeManager and can be refreshed with syncProtocolFee().
 ///
 /// @dev TOKENIZED POSITIONS
-/// Each position is represented by an ERC-721. The owner or an approved operator may adjust the position. Liquidation
-/// and backstop entry points are permissionless and transfer or burn the NFT only when the underlying health checks
-/// in PerpLogic allow it. Liquidation may fail if the position owner cannot receive USDC; backstopping is intended to
-/// remain available for these positions once they fall below the backstop threshold.
+/// Each position is represented by an ERC-721. The owner may always adjust the position; an approved operator may
+/// adjust it only while positionTransfersEnabled is set. Liquidation and backstop entry points are permissionless and
+/// transfer or burn the NFT only when the underlying health checks in PerpLogic allow it. Liquidation may fail if the
+/// position owner cannot receive USDC; backstopping is intended to remain available for these positions once they fall
+/// below the backstop threshold.
+///
+/// @dev TRANSFER RESTRICTION
+/// External ERC-721 transfers, approvals, and approved-operator adjustments are gated by positionTransfersEnabled,
+/// which the market owner can toggle at any time without a timelock (an explicit market-level trust assumption).
+/// While disabled, stored approvals are not cleared -- they lie dormant and become active again if the flag is
+/// re-enabled. Mint on open, burn on close/liquidation, and forced ownership changes during backstops bypass the flag,
+/// so the owner cannot use it to block position lifecycle operations, move positions, or redirect payouts.
 
 contract Perp is IUnlockCallback, ERC721, Ownable {
     using SafeCastLib for *;
@@ -92,6 +100,9 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
 
     uint256 public nextPosId;
     uint256 public protocolFee;
+    /// @dev Gates external ERC-721 transfers, approvals, and approved-operator position adjustments. Defaults to
+    /// disabled; protocol-required transfers (mint, burn, backstop ownership changes) are unaffected.
+    bool public positionTransfersEnabled;
     /// @dev Intentionally starts at 0, so initial timelocked actions are executable immediately until updated.
     uint256 public timelock;
     mapping(bytes => uint256) public executableAt;
@@ -218,6 +229,47 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
     function setTokenURI(string calldata newTokenUri) external onlyOwner {
         tokenUri_ = newTokenUri;
         emit SetTokenURI(newTokenUri);
+    }
+
+    /// @notice Enables or disables external position-NFT transfers, approvals, and approved-operator position
+    /// adjustments for this market. The current position holder can always adjust their position, and protocol
+    /// transfers (mint, burn, backstop ownership changes) remain available regardless of the flag.
+    function setPositionTransfersEnabled(bool enabled) external onlyOwner {
+        positionTransfersEnabled = enabled;
+        emit PositionTransfersEnabledSet(enabled);
+    }
+
+    /* ERC-721 TRANSFER RESTRICTION */
+
+    /// @notice Approves `account` to manage position `id`. Reverts while position transfers are disabled.
+    function approve(address account, uint256 id) public payable override {
+        if (!positionTransfersEnabled) revert PositionTransfersDisabled();
+        super.approve(account, id);
+    }
+
+    /// @notice Sets `operator` approval for all of the caller's positions. Reverts while position transfers are
+    /// disabled.
+    function setApprovalForAll(address operator, bool isApproved) public override {
+        if (!positionTransfersEnabled) revert PositionTransfersDisabled();
+        super.setApprovalForAll(operator, isApproved);
+    }
+
+    /// @notice Transfers position `id` from `from` to `to`. Reverts while position transfers are disabled.
+    function transferFrom(address from, address to, uint256 id) public payable override {
+        if (!positionTransfersEnabled) revert PositionTransfersDisabled();
+        super.transferFrom(from, to, id);
+    }
+
+    /// @notice Safely transfers position `id` from `from` to `to`. Reverts while position transfers are disabled.
+    function safeTransferFrom(address from, address to, uint256 id) public payable override {
+        if (!positionTransfersEnabled) revert PositionTransfersDisabled();
+        super.safeTransferFrom(from, to, id);
+    }
+
+    /// @notice Safely transfers position `id` from `from` to `to`. Reverts while position transfers are disabled.
+    function safeTransferFrom(address from, address to, uint256 id, bytes calldata data) public payable override {
+        if (!positionTransfersEnabled) revert PositionTransfersDisabled();
+        super.safeTransferFrom(from, to, id, data);
     }
 
     /* TIMELOCKED FUNCTIONALITY */
@@ -351,7 +403,10 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
     }
 
     function adjustMaker(AdjustMakerParams calldata params) external {
-        if (!_isApprovedOrOwner(msg.sender, params.posId)) revert UnauthorizedCaller();
+        if (
+            msg.sender != ownerOf(params.posId)
+                && (!positionTransfersEnabled || !_isApprovedOrOwner(msg.sender, params.posId))
+        ) revert UnauthorizedCaller();
         if (s.makers[params.posId].liquidity == 0) revert NonMakerPosition();
         bool burn = PerpLogic.adjustMaker(s, env(), params, ownerOf(params.posId));
         if (burn) _burn(params.posId);
@@ -384,7 +439,10 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
     }
 
     function adjustTaker(AdjustTakerParams calldata params) external {
-        if (!_isApprovedOrOwner(msg.sender, params.posId)) revert UnauthorizedCaller();
+        if (
+            msg.sender != ownerOf(params.posId)
+                && (!positionTransfersEnabled || !_isApprovedOrOwner(msg.sender, params.posId))
+        ) revert UnauthorizedCaller();
         if (s.makers[params.posId].liquidity != 0) revert NonTakerPosition();
         bool burn = PerpLogic.adjustTaker(s, env(), params, ownerOf(params.posId));
         if (burn) _burn(params.posId);

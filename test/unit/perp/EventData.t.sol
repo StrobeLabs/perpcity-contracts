@@ -62,6 +62,8 @@ contract EventDataTest is Base {
         uint256 posId = _openMaker(MAKER_1_OPENER, MAKER_1_HOLDER, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER);
 
         // holder approves an operator; the operator (msg.sender) is NOT the owner
+        vm.prank(PERP_OWNER);
+        perp.setPositionTransfersEnabled(true);
         vm.prank(MAKER_1_HOLDER);
         perp.approve(operator, posId);
 
@@ -98,6 +100,8 @@ contract EventDataTest is Base {
         );
         vm.stopPrank();
 
+        vm.prank(PERP_OWNER);
+        perp.setPositionTransfersEnabled(true);
         vm.prank(TAKER_1_HOLDER);
         perp.approve(operator, posId);
 

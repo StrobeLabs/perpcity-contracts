@@ -66,6 +66,7 @@ event TakerBackstopped(uint256 posId, uint128 marginIn, address posRecipient, in
 /* OTHER */
 
 event SetName(string name);
+event PositionTransfersEnabledSet(bool enabled);
 event TickDeleted(int24 tick);
 event SetSymbol(string symbol);
 event SetTokenURI(string tokenUri);
