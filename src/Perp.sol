@@ -65,6 +65,10 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// Creator and protocol fees accrue in this contract. Creator fees are governed by the fee module. The protocol fee is
 /// cached from the ProtocolFeeManager and can be refreshed with syncProtocolFee().
 ///
+/// @dev DONATIONS
+/// donate() permanently contributes USDC to the market: bad debt is repaid first and any excess is credited to
+/// insurance. Donations are restricted to the market owner unless the owner enables permissionless donations.
+///
 /// @dev POSITION OWNERSHIP
 /// Positions are plain protocol records, not ERC-721 tokens. Each active position has exactly one owner recorded in
 /// positionOwner; the zero address means no active position exists for that ID, and IDs are monotonically increasing
@@ -98,6 +102,8 @@ contract Perp is IUnlockCallback, Ownable {
     uint256 public timelock;
     mapping(bytes => uint256) public executableAt;
     mapping(bytes4 => bool) public abdicated;
+    /// @dev When false (the default), only the market owner may donate; when true, anyone may.
+    bool public permissionlessDonationsEnabled;
 
     constructor(
         IProtocolFeeManager protocolFeeManager,
@@ -407,7 +413,14 @@ contract Perp is IUnlockCallback, Ownable {
         if (margin > uint128(type(int128).max)) revert MarginTooHigh();
     }
 
+    function setPermissionlessDonationsEnabled(bool enabled) external onlyOwner {
+        permissionlessDonationsEnabled = enabled;
+        emit PermissionlessDonationsEnabledSet(enabled);
+    }
+
     function donate(uint128 amount) external {
+        if (!permissionlessDonationsEnabled && msg.sender != owner()) revert DonationsRestricted();
+        if (amount == 0) revert ZeroAmount();
         PerpLogic.donate(s, amount);
     }
 
