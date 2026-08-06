@@ -23,9 +23,7 @@ contract LiquidateMakerTest is Base {
 
     function setUp() public override {
         super.setUp();
-        perp = Perp(
-            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
-        );
+        perp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, modules, EMA_WINDOW, PERP_SALT));
 
         deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
         vm.startPrank(MAKER_1_OPENER);
@@ -360,10 +358,6 @@ contract LiquidateMakerTest is Base {
     function deployPerpWithLiqFee(uint24 liqFee, string memory salt) internal returns (Perp targetPerp) {
         Modules memory targetModules = modules;
         targetModules.fees = new FlatFees(0.0001e6, 0.001e6, 0.01e6, 0.01e18, 0.01e18, liqFee);
-        targetPerp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, targetModules, EMA_WINDOW, keccak256(bytes(salt))
-            )
-        );
+        targetPerp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, targetModules, EMA_WINDOW, keccak256(bytes(salt))));
     }
 }

@@ -3,6 +3,8 @@ pragma solidity 0.8.30;
 
 error Abdicated();
 error ZeroDelta();
+error ZeroAddress();
+error ZeroAmount();
 error MinAmtUnmet();
 error MarginTooLow();
 error MarginTooHigh();
@@ -25,6 +27,7 @@ error PriceImpactTooHigh();
 error AggregateSwapFeesTooHigh();
 error TimelockNotExpired();
 error UnauthorizedCaller();
+error DonationsRestricted();
 error PositionDoesNotExist();
 error LongUtilizationExceeded();
 error ShortUtilizationExceeded();

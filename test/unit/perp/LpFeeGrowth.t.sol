@@ -18,9 +18,7 @@ contract LpFeeGrowthTest is Base {
 
     function setUp() public override {
         super.setUp();
-        perp = Perp(
-            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
-        );
+        perp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, modules, EMA_WINDOW, PERP_SALT));
     }
 
     function test_lpFeesAccrueToLiquidityUsedBeforeFinalTick() public {

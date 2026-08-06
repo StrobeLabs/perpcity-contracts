@@ -5,7 +5,6 @@ import {Base} from "../../UnitBase.sol";
 import {Perp} from "../../../src/Perp.sol";
 import {console2} from "forge-std/console2.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import {ERC721} from "@solady/src/tokens/ERC721.sol";
 import "../../../src/libraries/Constants.sol";
 import "../../../src/libraries/Structs.sol";
 import "../../../src/libraries/Errors.sol";
@@ -17,9 +16,7 @@ contract OpenMakerTest is Base {
 
     function setUp() public override {
         super.setUp();
-        perp = Perp(
-            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
-        );
+        perp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, modules, EMA_WINDOW, PERP_SALT));
 
         deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
         vm.prank(MAKER_1_OPENER);
@@ -40,8 +37,7 @@ contract OpenMakerTest is Base {
 
         // position details
         Position memory pos = position(perp, posId);
-        assertEq(perp.ownerOf(posId), MAKER_1_HOLDER);
-        assertEq(perp.tokenURI(posId), PERP_TOKEN_URI);
+        assertEq(perp.positionOwner(posId), MAKER_1_HOLDER);
         assertEq(pos.margin, MAKER_1_MARGIN);
         assertLt(pos.delta.amount0(), 0);
         assertLt(pos.delta.amount1(), 0);
@@ -68,11 +64,6 @@ contract OpenMakerTest is Base {
         assertEq(cap.long, details.capacity.long);
         assertEq(cap.short, details.capacity.short);
         assertEq(perp.solvencyState().totalMargin, MAKER_1_MARGIN);
-    }
-
-    function test_tokenURI_Reverts_NeverMinted() public {
-        vm.expectRevert(ERC721.TokenDoesNotExist.selector);
-        perp.tokenURI(0);
     }
 
     function test_openMaker_MaxMarginAccepted() public {

@@ -8,7 +8,6 @@ import "./libraries/Structs.sol";
 import {PerpLogic} from "./libraries/PerpLogic.sol";
 import {PerpPreviewLogic} from "./libraries/PerpPreviewLogic.sol";
 import {PerpLiquidationLogic} from "./libraries/PerpLiquidationLogic.sol";
-import {ERC721} from "@solady/src/tokens/ERC721.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
@@ -25,8 +24,8 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 
 /// @dev OVERVIEW
 /// This contract manages a single perp market. It owns the market's persistent state, exposes the user and admin entry
-/// points, tokenizes positions as ERC-721s, and implements the Uniswap V4 unlock callback used by PerpLogic. Most
-/// market accounting and risk logic is delegated to PerpLogic, where the perp mechanics are documented in detail.
+/// points, records position ownership, and implements the Uniswap V4 unlock callback used by PerpLogic. Most market
+/// accounting and risk logic is delegated to PerpLogic, where the perp mechanics are documented in detail.
 ///
 /// @dev UNISWAP V4 INTEGRATION
 /// The market is backed by a dedicated Uniswap V4 pool. During maker, taker, liquidation, donation, and settlement
@@ -66,13 +65,21 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// Creator and protocol fees accrue in this contract. Creator fees are governed by the fee module. The protocol fee is
 /// cached from the ProtocolFeeManager and can be refreshed with syncProtocolFee().
 ///
-/// @dev TOKENIZED POSITIONS
-/// Each position is represented by an ERC-721. The owner or an approved operator may adjust the position. Liquidation
-/// and backstop entry points are permissionless and transfer or burn the NFT only when the underlying health checks
-/// in PerpLogic allow it. Liquidation may fail if the position owner cannot receive USDC; backstopping is intended to
-/// remain available for these positions once they fall below the backstop threshold.
+/// @dev DONATIONS
+/// donate() permanently contributes USDC to the market: bad debt is repaid first and any excess is credited to
+/// insurance. Donations are restricted to the market owner unless the owner enables permissionless donations.
+///
+/// @dev POSITION OWNERSHIP
+/// Positions are plain protocol records, not ERC-721 tokens. Each active position has exactly one owner recorded in
+/// positionOwner; the zero address means no active position exists for that ID, and IDs are monotonically increasing
+/// and never reused. Only the exact recorded owner may adjust a position; there are no transfers, approvals, or
+/// operators. Ownership is set at open, cleared on full close or full liquidation, and reassigned only by a
+/// successful backstop. The recorded owner is also the payout authority: withdrawals and liquidation proceeds are
+/// paid to the owner loaded for that operation. Owners may be contracts; the core performs no receiver-interface
+/// calls. Liquidation may fail if the position owner cannot receive USDC; backstopping is intended to remain
+/// available for these positions once they fall below the backstop threshold.
 
-contract Perp is IUnlockCallback, ERC721, Ownable {
+contract Perp is IUnlockCallback, Ownable {
     using SafeCastLib for *;
 
     IProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER;
@@ -83,9 +90,8 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
     Currency public immutable CURRENCY_1;
     IHooks public immutable HOOKS;
 
-    string internal name_;
-    string internal symbol_;
-    string internal tokenUri_;
+    /// @dev Canonical active-position ownership; the zero address means no active position exists for that ID.
+    mapping(uint256 => address) public positionOwner;
 
     PerpStorage internal s;
     Modules public modules;
@@ -96,14 +102,13 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
     uint256 public timelock;
     mapping(bytes => uint256) public executableAt;
     mapping(bytes4 => bool) public abdicated;
+    /// @dev When false (the default), only the market owner may donate; when true, anyone may.
+    bool public permissionlessDonationsEnabled;
 
     constructor(
         IProtocolFeeManager protocolFeeManager,
         uint256 _protocolFee,
         address owner,
-        string memory _name,
-        string memory _symbol,
-        string memory _tokenUri,
         Modules memory _modules,
         PoolKey memory _poolKey,
         uint24 emaWindow,
@@ -112,10 +117,6 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         PROTOCOL_FEE_MANAGER = protocolFeeManager;
         protocolFee = _protocolFee;
         _initializeOwner(owner);
-
-        name_ = _name;
-        symbol_ = _symbol;
-        tokenUri_ = _tokenUri;
 
         modules = _modules;
         POOL_ID = _poolKey.toId();
@@ -151,7 +152,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
     /// funding, and utilization settled to now, plus value, PnL, equity, and health flags. Uses the same lazy-accrual
     /// math the write paths settle with; raw getters above return stored (unsettled) state.
     function previewPosition(uint256 posId) external view returns (PositionPreview memory) {
-        if (!_exists(posId)) revert PositionDoesNotExist();
+        if (!_positionExists(posId)) revert PositionDoesNotExist();
         return PerpPreviewLogic.previewPosition(s, env(), posId);
     }
 
@@ -189,35 +190,27 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         return Env({modules: modules, poolId: POOL_ID, emaWindow: EMA_WINDOW, protocolFee: protocolFee});
     }
 
-    /* ERC-721 METADATA */
+    /* POSITION OWNERSHIP */
 
-    function name() public view override returns (string memory) {
-        return name_;
+    /// @dev The ownership mapping is the canonical active-position existence check. Existence is never inferred
+    /// from maker liquidity, taker exposure, margin, or other economic fields: valid positions can temporarily
+    /// hold zero-valued fields, and conversion changes which detail structure is populated.
+    function _positionExists(uint256 posId) internal view returns (bool) {
+        return positionOwner[posId] != address(0);
     }
 
-    function symbol() public view override returns (string memory) {
-        return symbol_;
+    /// @dev Loads a position's recorded owner, reverting for nonexistent positions so every entry point
+    /// reports PositionDoesNotExist consistently before any authorization or position-type check.
+    function _positionOwner(uint256 posId) internal view returns (address posOwner) {
+        posOwner = positionOwner[posId];
+        if (posOwner == address(0)) revert PositionDoesNotExist();
     }
 
-    function tokenURI(uint256 tokenId) public view override returns (string memory) {
-        // Reverts if `tokenId` does not have an owner.
-        ownerOf(tokenId);
-        return tokenUri_;
-    }
-
-    function setName(string calldata newName) external onlyOwner {
-        name_ = newName;
-        emit SetName(newName);
-    }
-
-    function setSymbol(string calldata newSymbol) external onlyOwner {
-        symbol_ = newSymbol;
-        emit SetSymbol(newSymbol);
-    }
-
-    function setTokenURI(string calldata newTokenUri) external onlyOwner {
-        tokenUri_ = newTokenUri;
-        emit SetTokenURI(newTokenUri);
+    /// @dev Single write path for every ownership transition (open, full close, full liquidation, backstop
+    /// reassignment) so each one emits the canonical ownership-indexing event.
+    function _updatePositionOwner(uint256 posId, address oldOwner, address newOwner) internal {
+        positionOwner[posId] = newOwner;
+        emit PositionOwnerUpdated(posId, oldOwner, newOwner);
     }
 
     /* TIMELOCKED FUNCTIONALITY */
@@ -346,79 +339,91 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
     function openMaker(OpenMakerParams calldata params) external returns (uint256 posId) {
         _validateMarginInput(params.margin);
         posId = nextPosId++;
-        _mint(params.holder, posId);
+        if (params.holder == address(0)) revert ZeroAddress();
+        _updatePositionOwner(posId, address(0), params.holder);
         PerpLogic.openMaker(s, env(), posId, params);
     }
 
     function adjustMaker(AdjustMakerParams calldata params) external {
-        if (!_isApprovedOrOwner(msg.sender, params.posId)) revert UnauthorizedCaller();
+        address posOwner = _positionOwner(params.posId);
+        if (msg.sender != posOwner) revert UnauthorizedCaller();
         if (s.makers[params.posId].liquidity == 0) revert NonMakerPosition();
-        bool burn = PerpLogic.adjustMaker(s, env(), params, ownerOf(params.posId));
-        if (burn) _burn(params.posId);
+        bool closed = PerpLogic.adjustMaker(s, env(), params, posOwner);
+        if (closed) _updatePositionOwner(params.posId, posOwner, address(0));
     }
 
     function liquidateMaker(uint256 posId, address liquidationFeeRecipient, uint128 liquidityAmount) external {
         // May revert if a full liquidation closes the position and the owner cannot receive USDC.
-        if (!_exists(posId)) revert PositionDoesNotExist();
+        address posOwner = _positionOwner(posId);
         if (s.makers[posId].liquidity == 0) revert NonMakerPosition();
-        bool burn = PerpLiquidationLogic.liquidateMaker(
-            s, env(), posId, ownerOf(posId), liquidationFeeRecipient, liquidityAmount
-        );
-        if (burn) _burn(posId);
+        bool closed =
+            PerpLiquidationLogic.liquidateMaker(s, env(), posId, posOwner, liquidationFeeRecipient, liquidityAmount);
+        if (closed) _updatePositionOwner(posId, posOwner, address(0));
     }
 
     /// @dev marginIn is capped at type(int128).max because collateral transfers and margin-delta events are signed.
-    /// If positionRecipient is already the owner, the ERC-721 transfer is skipped so token approval is preserved.
+    /// Backstopping is the only operation that may reassign an active position without the current owner's
+    /// authorization; ownership is reassigned only after the backstop accounting succeeds, and is left untouched
+    /// when the recipient is already the owner.
     function backstopMaker(uint256 posId, uint128 marginIn, address positionRecipient) external {
         _validateMarginInput(marginIn);
+        address posOwner = _positionOwner(posId);
+        if (positionRecipient == address(0)) revert ZeroAddress();
         if (s.makers[posId].liquidity == 0) revert NonMakerPosition();
         PerpLiquidationLogic.backstopMaker(s, env(), posId, marginIn, positionRecipient);
-        _transferPositionIfNeeded(posId, positionRecipient);
+        if (positionRecipient != posOwner) _updatePositionOwner(posId, posOwner, positionRecipient);
     }
 
     function openTaker(OpenTakerParams calldata params) external returns (uint256 posId) {
         _validateMarginInput(params.margin);
         posId = nextPosId++;
-        _mint(params.holder, posId);
+        if (params.holder == address(0)) revert ZeroAddress();
+        _updatePositionOwner(posId, address(0), params.holder);
         PerpLogic.openTaker(s, env(), posId, params);
     }
 
     function adjustTaker(AdjustTakerParams calldata params) external {
-        if (!_isApprovedOrOwner(msg.sender, params.posId)) revert UnauthorizedCaller();
+        address posOwner = _positionOwner(params.posId);
+        if (msg.sender != posOwner) revert UnauthorizedCaller();
         if (s.makers[params.posId].liquidity != 0) revert NonTakerPosition();
-        bool burn = PerpLogic.adjustTaker(s, env(), params, ownerOf(params.posId));
-        if (burn) _burn(params.posId);
+        bool closed = PerpLogic.adjustTaker(s, env(), params, posOwner);
+        if (closed) _updatePositionOwner(params.posId, posOwner, address(0));
     }
 
     function liquidateTaker(uint256 posId, address liquidationFeeRecipient, uint128 perpAmount) external {
         // May revert if a full liquidation closes the position and the owner cannot receive USDC.
-        if (!_exists(posId)) revert PositionDoesNotExist();
+        address posOwner = _positionOwner(posId);
         if (s.makers[posId].liquidity != 0) revert NonTakerPosition();
-        bool burn =
-            PerpLiquidationLogic.liquidateTaker(s, env(), posId, ownerOf(posId), liquidationFeeRecipient, perpAmount);
-        if (burn) _burn(posId);
+        bool closed =
+            PerpLiquidationLogic.liquidateTaker(s, env(), posId, posOwner, liquidationFeeRecipient, perpAmount);
+        if (closed) _updatePositionOwner(posId, posOwner, address(0));
     }
 
     /// @dev marginIn is capped at type(int128).max because collateral transfers and margin-delta events are signed.
-    /// If positionRecipient is already the owner, the ERC-721 transfer is skipped so token approval is preserved.
+    /// Backstopping is the only operation that may reassign an active position without the current owner's
+    /// authorization; ownership is reassigned only after the backstop accounting succeeds, and is left untouched
+    /// when the recipient is already the owner.
     function backstopTaker(uint256 posId, uint128 marginIn, address positionRecipient) external {
         _validateMarginInput(marginIn);
-        if (!_exists(posId)) revert PositionDoesNotExist();
+        address posOwner = _positionOwner(posId);
+        if (positionRecipient == address(0)) revert ZeroAddress();
         if (s.makers[posId].liquidity != 0) revert NonTakerPosition();
         PerpLiquidationLogic.backstopTaker(s, env(), posId, marginIn, positionRecipient);
-        _transferPositionIfNeeded(posId, positionRecipient);
-    }
-
-    function _transferPositionIfNeeded(uint256 posId, address positionRecipient) internal {
-        address currentOwner = ownerOf(posId);
-        if (positionRecipient != currentOwner) _transfer(currentOwner, positionRecipient, posId);
+        if (positionRecipient != posOwner) _updatePositionOwner(posId, posOwner, positionRecipient);
     }
 
     function _validateMarginInput(uint128 margin) internal pure {
         if (margin > uint128(type(int128).max)) revert MarginTooHigh();
     }
 
+    function setPermissionlessDonationsEnabled(bool enabled) external onlyOwner {
+        permissionlessDonationsEnabled = enabled;
+        emit PermissionlessDonationsEnabledSet(enabled);
+    }
+
     function donate(uint128 amount) external {
+        if (!permissionlessDonationsEnabled && msg.sender != owner()) revert DonationsRestricted();
+        if (amount == 0) revert ZeroAmount();
         PerpLogic.donate(s, amount);
     }
 

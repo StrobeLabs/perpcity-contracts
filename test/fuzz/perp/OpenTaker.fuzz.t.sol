@@ -35,7 +35,7 @@ contract OpenTakerFuzzTest is BaseFuzz {
         ) {
             Position memory pos = position(perp, posId);
             assertLe(pos.margin, takerMargin, "stored margin must not exceed input (fees deducted)");
-            assertEq(perp.ownerOf(posId), TAKER_HOLDER, "NFT to taker holder");
+            assertEq(perp.positionOwner(posId), TAKER_HOLDER, "position owner is taker holder");
             assertEq(pos.delta.amount0(), int128(perpDelta), "perpDelta should pass through");
         } catch (bytes memory reason) {
             bytes4 sel = _firstSelector(reason);

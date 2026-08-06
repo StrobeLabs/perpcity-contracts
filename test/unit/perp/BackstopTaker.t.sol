@@ -11,7 +11,7 @@ import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {FlatFees} from "../../utils/PerpTestModules.sol";
-import {ERC721} from "@solady/src/tokens/ERC721.sol";
+import {PositionOwnerUpdated} from "../../../src/libraries/Events.sol";
 import {Vm} from "forge-std/Vm.sol";
 
 contract BackstopTakerTest is Base {
@@ -22,14 +22,10 @@ contract BackstopTakerTest is Base {
     Perp public perp;
     uint256 public makerPos1Id;
     uint256 public takerPos1Id;
-    address internal keeper = makeAddr("KEEPER");
-    bytes32 internal constant TRANSFER_TOPIC = keccak256("Transfer(address,address,uint256)");
 
     function setUp() public override {
         super.setUp();
-        perp = Perp(
-            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
-        );
+        perp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, modules, EMA_WINDOW, PERP_SALT));
 
         deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
         vm.startPrank(MAKER_1_OPENER);
@@ -48,9 +44,6 @@ contract BackstopTakerTest is Base {
         deal(USDC, LIQUIDATOR, BACKSTOP_MARGIN);
         uint256 liquidatorBalanceBefore = USDC.balanceOf(LIQUIDATOR);
 
-        vm.prank(TAKER_1_HOLDER);
-        perp.approve(keeper, takerPos1Id);
-
         updateBeacon(INITIAL_INDEX * 1 / 2);
         perp.touch();
 
@@ -66,14 +59,10 @@ contract BackstopTakerTest is Base {
         vm.stopPrank();
 
         assertEq(USDC.balanceOf(LIQUIDATOR), liquidatorBalanceBefore - BACKSTOP_MARGIN);
-        assertEq(perp.ownerOf(takerPos1Id), BACKSTOP_RECIPIENT);
-        assertEq(perp.getApproved(takerPos1Id), address(0), "real transfer must clear token approval");
+        assertEq(perp.positionOwner(takerPos1Id), BACKSTOP_RECIPIENT);
     }
 
-    function test_backstopTaker_SelfRecipientPreservesTokenApproval() public {
-        vm.prank(TAKER_1_HOLDER);
-        perp.approve(keeper, takerPos1Id);
-
+    function test_backstopTaker_SelfRecipientPreservesOwnership() public {
         updateBeacon(INITIAL_INDEX * 1 / 2);
         perp.touch();
         skip(1 hours);
@@ -89,13 +78,13 @@ contract BackstopTakerTest is Base {
         vm.stopPrank();
         Vm.Log[] memory logs = vm.getRecordedLogs();
 
-        assertEq(perp.ownerOf(takerPos1Id), TAKER_1_HOLDER, "owner changed on self-recipient backstop");
-        assertEq(perp.getApproved(takerPos1Id), keeper, "token approval cleared on self-recipient backstop");
-        assertFalse(_hasNftTransfer(logs), "self-recipient backstop emitted an ERC-721 transfer");
+        assertEq(perp.positionOwner(takerPos1Id), TAKER_1_HOLDER, "owner changed on self-recipient backstop");
+        assertFalse(_hasOwnerUpdate(logs), "self-recipient backstop emitted an ownership update");
 
+        // the unchanged owner can still adjust the position
         int128 marginDelta = 1e6;
-        deal(USDC, keeper, uint128(marginDelta));
-        vm.startPrank(keeper);
+        deal(USDC, TAKER_1_HOLDER, uint128(marginDelta));
+        vm.startPrank(TAKER_1_HOLDER);
         USDC.safeApprove(address(perp), uint128(marginDelta));
         perp.adjustTaker(AdjustTakerParams({posId: takerPos1Id, marginDelta: marginDelta, perpDelta: 0, amt1Limit: 0}));
         vm.stopPrank();
@@ -110,11 +99,8 @@ contract BackstopTakerTest is Base {
     function test_backstopTaker_MinimumBackstopCanBeImmediatelyLiquidatable() public {
         Modules memory highLiqFeeModules = modules;
         highLiqFeeModules.fees = new FlatFees(0.0001e6, 0.001e6, 0.01e6, 0.01e18, 0.01e18, 1e6);
-        Perp highLiqFeePerp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, highLiqFeeModules, EMA_WINDOW, bytes32("backstop")
-            )
-        );
+        Perp highLiqFeePerp =
+            Perp(PERP_FACTORY.createPerp(PERP_OWNER, highLiqFeeModules, EMA_WINDOW, bytes32("backstop")));
 
         deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
         vm.startPrank(MAKER_1_OPENER);
@@ -144,7 +130,7 @@ contract BackstopTakerTest is Base {
         USDC.safeApprove(address(highLiqFeePerp), marginIn);
         highLiqFeePerp.backstopTaker(takerPosId, marginIn, BACKSTOP_RECIPIENT);
         vm.stopPrank();
-        assertEq(highLiqFeePerp.ownerOf(takerPosId), BACKSTOP_RECIPIENT);
+        assertEq(highLiqFeePerp.positionOwner(takerPosId), BACKSTOP_RECIPIENT);
 
         // ...yet the received position is liquidatable in the very next transaction, because the
         // eligibility check subtracts the liquidation fee the backstop gate ignored
@@ -152,8 +138,7 @@ contract BackstopTakerTest is Base {
         vm.prank(LIQUIDATOR);
         highLiqFeePerp.liquidateTaker(takerPosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
 
-        vm.expectRevert(ERC721.TokenDoesNotExist.selector);
-        highLiqFeePerp.ownerOf(takerPosId);
+        assertEq(highLiqFeePerp.positionOwner(takerPosId), address(0), "full liquidation clears ownership");
     }
 
     function test_backstopTaker_Reverts_NonTakerPosition() public {
@@ -166,6 +151,12 @@ contract BackstopTakerTest is Base {
         vm.expectRevert(PositionDoesNotExist.selector);
         vm.prank(LIQUIDATOR);
         perp.backstopTaker(takerPos1Id + 1, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT);
+    }
+
+    function test_backstopTaker_Reverts_ZeroAddress() public {
+        vm.expectRevert(ZeroAddress.selector);
+        vm.prank(LIQUIDATOR);
+        perp.backstopTaker(takerPos1Id, BACKSTOP_MARGIN, address(0));
     }
 
     function test_backstopTaker_Reverts_MarginTooHigh() public {
@@ -199,9 +190,9 @@ contract BackstopTakerTest is Base {
         vm.stopPrank();
     }
 
-    function _hasNftTransfer(Vm.Log[] memory logs) internal view returns (bool) {
+    function _hasOwnerUpdate(Vm.Log[] memory logs) internal view returns (bool) {
         for (uint256 i; i < logs.length; ++i) {
-            if (logs[i].emitter == address(perp) && logs[i].topics[0] == TRANSFER_TOPIC) return true;
+            if (logs[i].emitter == address(perp) && logs[i].topics[0] == PositionOwnerUpdated.selector) return true;
         }
         return false;
     }

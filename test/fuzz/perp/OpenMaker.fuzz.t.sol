@@ -44,7 +44,7 @@ contract OpenMakerFuzzTest is BaseFuzz {
         ) returns (
             uint256 posId
         ) {
-            assertEq(perp.ownerOf(posId), holder, "NFT must be minted to holder");
+            assertEq(perp.positionOwner(posId), holder, "position owner must be the holder");
             Position memory pos = position(perp, posId);
             assertEq(pos.margin, margin, "stored margin must equal input margin");
             assertEq(pos.lastCumlFundingX96, int256(0), "fresh position has zero cuml funding");

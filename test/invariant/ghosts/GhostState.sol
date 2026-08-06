@@ -6,6 +6,12 @@ contract GhostState {
     mapping(uint256 => uint256) internal _activeIndex;
     mapping(uint256 => bool) internal _isActive;
 
+    uint256[] internal _closedPositions;
+    mapping(uint256 => bool) public isClosed;
+    /// @dev Handler-intended owner per active position: the requested holder at open, the recipient after a
+    /// successful backstop. Cleared when the position fully exits.
+    mapping(uint256 => address) public expectedOwner;
+
     uint256 public totalMarginIn;
     uint256 public totalMarginOut;
     uint256 public openCallCount;
@@ -24,6 +30,28 @@ contract GhostState {
     }
 
     function removePosition(uint256 posId) external {
+        _remove(posId);
+    }
+
+    /// @dev Records a full exit: the position leaves the active set, joins the closed set, and its expected
+    /// owner is cleared.
+    function closePosition(uint256 posId) external {
+        if (!_isActive[posId]) return;
+        _remove(posId);
+        _closedPositions.push(posId);
+        isClosed[posId] = true;
+        expectedOwner[posId] = address(0);
+    }
+
+    function setExpectedOwner(uint256 posId, address posOwner) external {
+        expectedOwner[posId] = posOwner;
+    }
+
+    function closedPositions() external view returns (uint256[] memory) {
+        return _closedPositions;
+    }
+
+    function _remove(uint256 posId) internal {
         if (!_isActive[posId]) return;
         uint256 idx = _activeIndex[posId];
         uint256 last = _activePositions[_activePositions.length - 1];

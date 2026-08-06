@@ -91,60 +91,13 @@ contract AdminTest is Base {
 
     function setUp() public override {
         super.setUp();
-        perp = Perp(
-            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
-        );
+        perp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, modules, EMA_WINDOW, PERP_SALT));
 
         vm.startPrank(PERP_OWNER);
         perp.submit(abi.encodeCall(Perp.setTimelock, timelock));
         skip(timelock);
         perp.setTimelock(timelock);
         vm.stopPrank();
-    }
-
-    function test_setName() public {
-        string memory newName = "New Perp Name";
-        vm.prank(PERP_OWNER);
-        perp.setName(newName);
-        assertEq(perp.name(), newName);
-    }
-
-    function test_setSymbol() public {
-        string memory newSymbol = "NEW";
-        vm.prank(PERP_OWNER);
-        perp.setSymbol(newSymbol);
-        assertEq(perp.symbol(), newSymbol);
-    }
-
-    function test_setTokenURI() public {
-        string memory newTokenURI = "new-token-uri";
-        vm.prank(PERP_OWNER);
-        perp.setTokenURI(newTokenURI);
-
-        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
-        vm.startPrank(MAKER_1_OPENER);
-        USDC.safeApprove(address(perp), MAKER_1_MARGIN);
-        uint256 posId = perp.openMaker(maker1Params);
-        vm.stopPrank();
-        assertEq(perp.tokenURI(posId), newTokenURI);
-    }
-
-    function test_setName_Reverts_Unauthorized() public {
-        string memory newName = "New Perp Name";
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        perp.setName(newName);
-    }
-
-    function test_setSymbol_Reverts_Unauthorized() public {
-        string memory newSymbol = "NEW";
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        perp.setSymbol(newSymbol);
-    }
-
-    function test_setTokenURI_Reverts_Unauthorized() public {
-        string memory newTokenURI = "new-token-uri";
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        perp.setTokenURI(newTokenURI);
     }
 
     function test_submit() public {

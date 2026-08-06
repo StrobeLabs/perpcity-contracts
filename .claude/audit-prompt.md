@@ -31,14 +31,16 @@ reproduction path rather than staying silent.
 
 ## Codebase map (current main, post-refactor `36f95f9`)
 
-`src/Perp.sol` — Core perpetual market. Inherits `ERC721` (positions
-are NFTs) and implements `IUnlockCallback` for Uniswap V4 interactions.
-Deployed as an EIP-1167 clone by `PerpFactory`.
+`src/Perp.sol` — Core perpetual market. Positions are plain protocol
+records (not NFTs): a canonical `positionOwner` mapping tracks each
+active position's single owner and every transition emits
+`PositionOwnerUpdated`. Implements `IUnlockCallback` for Uniswap V4
+interactions. Deployed directly (`new Perp`) by `PerpFactory`.
 
 `src/PerpFactory.sol` — Permissionless factory. For each new market:
 clones two `AccountingToken`s (sorted to form currency0/currency1),
-initializes a Uniswap V4 pool seeded from the beacon index, clones the
-`Perp` template. No admin; anyone can create a market.
+initializes a Uniswap V4 pool seeded from the beacon index, deploys a
+fresh `Perp`. No admin; anyone can create a market.
 
 `src/ModuleRegistry.sol` — Owner-whitelisted map of module type ->
 implementation. Perp markets read this at deploy to validate their
@@ -97,9 +99,12 @@ breaks one — or appears to, even transiently — that's at least High.
 5. **Bad-debt repayment.** `solvencyState.badDebt` decreases monotonically
    via `socializeLoss()`. Insurance fund (`feeFund.insurance`) is drained
    before socialization kicks in.
-6. **NFT authorization.** Only `ownerOf(posId)` or approved addresses
-   can adjust or close a position. Enforced through `_isApprovedOrOwner`
-   in `Perp.sol`.
+6. **Ownership authorization.** Only the exact recorded
+   `positionOwner[posId]` can adjust or close a position — there are no
+   transfers, approvals, or operators, and a successful backstop is the
+   only reassignment path. Enforced through `_positionOwner` in
+   `Perp.sol`; the recorded owner is also the payout recipient for
+   withdrawals and liquidation proceeds.
 7. **Accounting-token locality.** `AccountingToken` transfers revert
    for any path other than `mint` from `address(0)` to the
    `PoolManager`. If a diff adds a new transfer path, that's a flag.
