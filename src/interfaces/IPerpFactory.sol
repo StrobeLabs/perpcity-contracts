@@ -29,6 +29,18 @@ interface IPerpFactory {
         address owner
     );
 
+    /// @notice Emitted when the protocol-level controller roles are rotated.
+    /// @param admin The new controller admin.
+    /// @param guardian The new controller guardian.
+    event ControllerRolesSet(address admin, address guardian);
+
+    /// @notice Emitted when the default controller configuration for new markets changes.
+    /// @param capacity Default bucket capacity.
+    /// @param refillPerSecond Default bucket refill rate.
+    /// @param challengeWindow Default challenge window.
+    /// @param timelock Default controller admin timelock.
+    event ControllerDefaultsSet(uint128 capacity, uint128 refillPerSecond, uint48 challengeWindow, uint256 timelock);
+
     /// @notice Thrown when callback is attempted by any caller other than the PoolManager contract.
     error NotPoolManager();
     /// @notice Thrown when the starting square root price is less than MIN_SQRT_PRICE_X96.
@@ -47,4 +59,10 @@ interface IPerpFactory {
     function createPerp(address owner, Modules memory modules, uint24 emaWindow, bytes32 salt)
         external
         returns (address perp);
+
+    /// @notice The protocol-level admin for every market's withdrawal controller.
+    function controllerAdmin() external view returns (address);
+
+    /// @notice The protocol-level guardian for every market's withdrawal controller.
+    function controllerGuardian() external view returns (address);
 }

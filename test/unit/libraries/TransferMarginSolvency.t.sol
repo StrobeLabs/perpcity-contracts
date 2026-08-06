@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {Test, stdError} from "forge-std/Test.sol";
 import {PerpLogic} from "../../../src/libraries/PerpLogic.sol";
-import {PerpStorage, SolvencyState} from "../../../src/libraries/Structs.sol";
+import {Env, PerpStorage, SolvencyState} from "../../../src/libraries/Structs.sol";
 import {USDC} from "../../../src/libraries/Constants.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 
@@ -23,7 +23,8 @@ contract TransferMarginSolvencyHarness {
     }
 
     function transferMargin(int128 marginDelta, address to) external {
-        PerpLogic.transferMargin(s, marginDelta, to);
+        Env memory env;
+        PerpLogic.transferMargin(s, env, marginDelta, to);
     }
 }
 

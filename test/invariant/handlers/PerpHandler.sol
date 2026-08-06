@@ -11,6 +11,7 @@ import {GhostState} from "../ghosts/GhostState.sol";
 import {ActorManager} from "./ActorManager.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
+import {WithdrawalController} from "../../../src/WithdrawalController.sol";
 import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import "../../../src/libraries/Structs.sol";
 
@@ -20,6 +21,7 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils {
     ActorManager public immutable actors;
     IdentityBeacon public immutable beacon;
     ECDSAVerifier public immutable verifier;
+    WithdrawalController public immutable controller;
     uint256 public immutable signerPk;
     uint256 public immutable initialIndex;
 
@@ -35,7 +37,8 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils {
         IdentityBeacon _beacon,
         ECDSAVerifier _verifier,
         uint256 _signerPk,
-        uint256 _initialIndex
+        uint256 _initialIndex,
+        WithdrawalController _controller
     ) {
         perp = _perp;
         ghosts = _ghosts;
@@ -44,6 +47,7 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils {
         verifier = _verifier;
         signerPk = _signerPk;
         initialIndex = _initialIndex;
+        controller = _controller;
     }
 
     function openMaker(uint256 actorSeed, uint128 marginRaw, uint128 liquidityRaw) external {
@@ -269,6 +273,17 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils {
             }
         }
         vm.stopPrank();
+    }
+
+    /// @dev Releases a random matured escrow claim; reverts (not ready, paused, completed) are expected.
+    function releaseClaim(uint256 claimSeed) external {
+        uint256 next = controller.nextClaimId();
+        if (next <= 1) return;
+        uint256 claimId = 1 + (claimSeed % (next - 1));
+        try controller.release(claimId) {}
+        catch {
+            ghosts.bumpRevert();
+        }
     }
 
     /// @dev A full exit either closes the position outright or (for makers with residual exposure) converts it

@@ -11,6 +11,7 @@ import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
 import {Perp} from "../src/Perp.sol";
 import {AccountingToken} from "../src/AccountingToken.sol";
 import {PerpFactory} from "../src/PerpFactory.sol";
+import {WithdrawalController} from "../src/WithdrawalController.sol";
 import {ModuleRegistry} from "../src/ModuleRegistry.sol";
 import {ProtocolFeeManager} from "../src/ProtocolFeeManager.sol";
 import {Pricing} from "./mocks/Pricing.sol";
@@ -100,7 +101,13 @@ abstract contract Base is Test {
         moduleRegistry = new ModuleRegistry(owner);
         accountingTokenImplementation = new AccountingToken();
         protocolFeeManager = new ProtocolFeeManager(owner);
-        perpFactory = new PerpFactory(address(accountingTokenImplementation), protocolFeeManager, TEST_PERP_GUARD_HOOK);
+        perpFactory = new PerpFactory(
+            address(accountingTokenImplementation),
+            protocolFeeManager,
+            TEST_PERP_GUARD_HOOK,
+            address(new WithdrawalController()),
+            owner
+        );
         deployCodeTo("PerpGuardHook.sol", abi.encode(address(perpFactory)), TEST_PERP_GUARD_HOOK);
 
         // deploy modules

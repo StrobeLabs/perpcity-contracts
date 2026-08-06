@@ -8,6 +8,7 @@ import "../src/libraries/Structs.sol";
 import {Fees} from "./mocks/Fees.sol";
 import {Funding} from "./mocks/Funding.sol";
 import {PerpFactory} from "../src/PerpFactory.sol";
+import {WithdrawalController} from "../src/WithdrawalController.sol";
 import {Pricing} from "./mocks/Pricing.sol";
 import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
 import {ModuleRegistry} from "../src/ModuleRegistry.sol";
@@ -167,7 +168,13 @@ abstract contract Base is Test {
         // deploy testnet usdc to USDC
         deployCodeTo("TestnetUSDC.sol", abi.encode(CORE_OWNER), USDC);
 
-        PERP_FACTORY = new PerpFactory(address(ACCOUNTING_TOKEN_IMPL), PROTOCOL_FEE_MANAGER, TEST_PERP_GUARD_HOOK);
+        PERP_FACTORY = new PerpFactory(
+            address(ACCOUNTING_TOKEN_IMPL),
+            PROTOCOL_FEE_MANAGER,
+            TEST_PERP_GUARD_HOOK,
+            address(new WithdrawalController()),
+            CORE_OWNER
+        );
         deployCodeTo("PerpGuardHook.sol", abi.encode(address(PERP_FACTORY)), TEST_PERP_GUARD_HOOK);
 
         // set protocol fee

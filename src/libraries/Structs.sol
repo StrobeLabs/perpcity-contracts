@@ -42,6 +42,8 @@ struct Env {
     PoolId poolId;
     uint256 emaWindow;
     uint256 protocolFee;
+    /// @dev The market's withdrawal controller; the zero address bypasses payout routing entirely.
+    address withdrawalController;
 }
 
 /* ROOT STORAGE */

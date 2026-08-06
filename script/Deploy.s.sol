@@ -8,6 +8,7 @@ import {PerpFactory} from "../src/PerpFactory.sol";
 import {PerpGuardHook} from "../src/PerpGuardHook.sol";
 import {ProtocolFeeManager} from "../src/ProtocolFeeManager.sol";
 import {AccountingToken} from "../src/AccountingToken.sol";
+import {WithdrawalController} from "../src/WithdrawalController.sol";
 import {Pricing} from "../src/modules/Pricing.sol";
 import {Funding} from "../src/modules/Funding.sol";
 import {Fees} from "../src/modules/Fees.sol";
@@ -93,13 +94,19 @@ contract Deploy is Script {
         moduleRegistry.transferOwnership(OWNER);
 
         AccountingToken accountingTokenImpl = new AccountingToken();
+        WithdrawalController withdrawalControllerImpl = new WithdrawalController();
         ProtocolFeeManager protocolFeeManager = new ProtocolFeeManager(OWNER);
 
         address predictedFactory = vm.computeCreateAddress(msg.sender, vm.getNonce(msg.sender));
         (address perpGuardHookAddress, bytes32 hookSalt) = _findHookSalt(predictedFactory);
 
-        PerpFactory perpFactory =
-            new PerpFactory(address(accountingTokenImpl), protocolFeeManager, perpGuardHookAddress);
+        PerpFactory perpFactory = new PerpFactory(
+            address(accountingTokenImpl),
+            protocolFeeManager,
+            perpGuardHookAddress,
+            address(withdrawalControllerImpl),
+            OWNER
+        );
         require(address(perpFactory) == predictedFactory, "wrong predicted factory");
 
         PerpGuardHook perpGuardHook = new PerpGuardHook{salt: hookSalt}(address(perpFactory));
@@ -112,6 +119,7 @@ contract Deploy is Script {
         console2.log("fees", address(fees));
         console2.log("marginRatios", address(marginRatios));
         console2.log("priceImpact", address(priceImpact));
+        console2.log("withdrawalControllerImpl", address(withdrawalControllerImpl));
         console2.log("perpFactory", address(perpFactory));
         console2.log("perpGuardHook", address(perpGuardHook));
         console2.logBytes32(hookSalt);

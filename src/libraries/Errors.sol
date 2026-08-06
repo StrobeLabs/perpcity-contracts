@@ -32,3 +32,18 @@ error PositionDoesNotExist();
 error LongUtilizationExceeded();
 error ShortUtilizationExceeded();
 error InsufficientLiquidityToFill();
+
+/* WITHDRAWAL CONTROLLER */
+
+error NotPerp();
+error NotController();
+error NotGuardian();
+error ClaimNotReady();
+error ClaimIsPaused();
+error ClaimNotPaused();
+error ClaimNotPending();
+error ReleasesArePaused();
+error WindowNotIncreased();
+error AmountNotDecreased();
+error AlreadyInitialized();
+error NotControllerAdmin();

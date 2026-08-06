@@ -16,6 +16,7 @@ import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
+import {IWithdrawalController} from "./interfaces/IWithdrawalController.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
@@ -83,6 +84,8 @@ contract Perp is IUnlockCallback, Ownable {
     using SafeCastLib for *;
 
     IProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER;
+    /// @dev Routes every external USDC payout; the zero address disables routing (payouts wire directly).
+    address public immutable WITHDRAWAL_CONTROLLER;
 
     uint256 public immutable EMA_WINDOW;
     PoolId public immutable POOL_ID;
@@ -109,12 +112,14 @@ contract Perp is IUnlockCallback, Ownable {
         IProtocolFeeManager protocolFeeManager,
         uint256 _protocolFee,
         address owner,
+        address withdrawalController,
         Modules memory _modules,
         PoolKey memory _poolKey,
         uint24 emaWindow,
         uint128 index
     ) {
         PROTOCOL_FEE_MANAGER = protocolFeeManager;
+        WITHDRAWAL_CONTROLLER = withdrawalController;
         protocolFee = _protocolFee;
         _initializeOwner(owner);
 
@@ -187,7 +192,13 @@ contract Perp is IUnlockCallback, Ownable {
     }
 
     function env() internal view returns (Env memory) {
-        return Env({modules: modules, poolId: POOL_ID, emaWindow: EMA_WINDOW, protocolFee: protocolFee});
+        return Env({
+            modules: modules,
+            poolId: POOL_ID,
+            emaWindow: EMA_WINDOW,
+            protocolFee: protocolFee,
+            withdrawalController: WITHDRAWAL_CONTROLLER
+        });
     }
 
     /* POSITION OWNERSHIP */
@@ -316,16 +327,16 @@ contract Perp is IUnlockCallback, Ownable {
 
     function collectCreatorFees(address recipient) external onlyOwner {
         uint80 creatorFees = s.feeFund.creatorFees;
-        SafeTransferLib.safeTransfer(USDC, recipient, creatorFees);
         s.feeFund.creatorFees = 0;
+        PerpLogic.releasePayout(env(), recipient, creatorFees);
         emit CreatorFeesCollected(creatorFees, recipient);
     }
 
     function collectProtocolFees(address recipient) external {
         if (!PROTOCOL_FEE_MANAGER.canCollectProtocolFees(msg.sender)) revert UnauthorizedCaller();
         uint80 protocolFees = s.feeFund.protocolFees;
-        SafeTransferLib.safeTransfer(USDC, recipient, protocolFees);
         s.feeFund.protocolFees = 0;
+        PerpLogic.releasePayout(env(), recipient, protocolFees);
         emit ProtocolFeesCollected(protocolFees, recipient);
     }
 
@@ -425,6 +436,15 @@ contract Perp is IUnlockCallback, Ownable {
         if (!permissionlessDonationsEnabled && msg.sender != owner()) revert DonationsRestricted();
         if (amount == 0) revert ZeroAmount();
         PerpLogic.donate(s, amount);
+    }
+
+    /// @dev Recovery hook for guardian-reduced escrow claims: the controller pushes the removed USDC back and
+    /// this re-absorbs it into bad-debt/insurance accounting. Deliberately separate from donate so the two
+    /// access policies stay orthogonal.
+    function absorbRecovery(uint128 amount) external {
+        if (msg.sender != WITHDRAWAL_CONTROLLER) revert NotController();
+        if (amount == 0) revert ZeroAmount();
+        PerpLogic.absorbRecovery(s, amount);
     }
 
     function touch() external {
