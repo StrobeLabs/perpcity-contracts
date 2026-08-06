@@ -8,6 +8,7 @@ import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {PerpHandler} from "./handlers/PerpHandler.sol";
 import {ActorManager} from "./handlers/ActorManager.sol";
 import {GhostState} from "./ghosts/GhostState.sol";
+import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import "../../src/libraries/Structs.sol";
 
@@ -20,7 +21,8 @@ contract PerpInvariantTest is Base {
     function setUp() public override {
         super.setUp();
 
-        (, perp,) = deployBeaconAndPerp();
+        (IBeacon beacon, Perp deployed,) = deployBeaconAndPerp();
+        perp = deployed;
 
         address[] memory initialActors = new address[](4);
         initialActors[0] = makeAddr("alice");
@@ -30,14 +32,21 @@ contract PerpInvariantTest is Base {
 
         actorMgr = new ActorManager(initialActors);
         ghosts = new GhostState();
-        handler = new PerpHandler(perp, ghosts, actorMgr);
+        handler = new PerpHandler(
+            perp, ghosts, actorMgr, IdentityBeacon(address(beacon)), ecdsaVerifier, OWNER_PK, INITIAL_INDEX
+        );
 
-        bytes4[] memory selectors = new bytes4[](5);
+        bytes4[] memory selectors = new bytes4[](10);
         selectors[0] = PerpHandler.openMaker.selector;
         selectors[1] = PerpHandler.openTaker.selector;
         selectors[2] = PerpHandler.donate.selector;
         selectors[3] = PerpHandler.advanceTime.selector;
         selectors[4] = PerpHandler.touch.selector;
+        selectors[5] = PerpHandler.moveIndex.selector;
+        selectors[6] = PerpHandler.adjustMargin.selector;
+        selectors[7] = PerpHandler.closePosition.selector;
+        selectors[8] = PerpHandler.liquidatePosition.selector;
+        selectors[9] = PerpHandler.backstopPosition.selector;
 
         targetContract(address(handler));
         targetSelector(FuzzSelector({addr: address(handler), selectors: selectors}));
@@ -45,33 +54,18 @@ contract PerpInvariantTest is Base {
 
     uint256 internal constant SOLVENCY_ROUNDING_TOLERANCE = 1024;
 
-    /// @dev Solvency: Perp's USDC balance must cover all margin held by active positions
-    /// plus the fee fund (insurance + creator + protocol fees). A small absolute tolerance
-    /// is permitted because fee credits use round-up while protocol fees use round-down,
-    /// which can leave tracked obligations a few wei above the literal USDC balance for
-    /// micro-volume swaps. Any drift beyond this tolerance is treated as a real bug.
+    /// @dev Solvency: the actual USDC balance must cover the explicit accounting buckets -- totalMargin (the
+    /// active collateral pool) plus the fee fund (insurance + creator + protocol fees). A small absolute
+    /// tolerance is permitted because fee credits use round-up while protocol fees use round-down, which can
+    /// leave tracked obligations a few wei above the literal USDC balance for micro-volume swaps. Any drift
+    /// beyond this tolerance is treated as a real bug.
+    ///
+    /// Note this deliberately compares against totalMargin rather than the sum of stored per-position margins:
+    /// stored margins are lazy settlement snapshots, so once handlers settle positions one-sidedly (e.g. a
+    /// maker converting after funding/utilization accrued against an unsettled taker) the same accrued flow is
+    /// transiently reflected in one position's stored margin but not yet removed from the counterparty's,
+    /// making stored-margin sums incomparable to totalMargin or to the USDC balance.
     function invariant_solvency() public view {
-        uint256 perpUsdc = SafeTransferLib.balanceOf(USDC, address(perp));
-        FeeFund memory feeFund = perp.feeFund();
-
-        uint256[] memory active = ghosts.activePositions();
-        uint256 sumMargin = 0;
-        for (uint256 i = 0; i < active.length; i++) {
-            sumMargin += uint256(perp.positions(active[i]).margin);
-        }
-
-        uint256 obligations =
-            sumMargin + uint256(feeFund.insurance) + uint256(feeFund.creatorFees) + uint256(feeFund.protocolFees);
-        if (obligations <= perpUsdc) return;
-
-        uint256 shortfall = obligations - perpUsdc;
-        assertLe(shortfall, SOLVENCY_ROUNDING_TOLERANCE, "perp USDC short of obligations beyond rounding tolerance");
-    }
-
-    /// @dev Bucket solvency: totalMargin is the active collateral pool, while FeeFund buckets are separate reserves until
-    /// consumed. Insurance-covered losses reduce feeFund.insurance and credit totalMargin. The actual USDC balance must
-    /// cover the sum of these explicit accounting buckets.
-    function invariant_accountingBucketsCovered() public view {
         uint256 perpUsdc = SafeTransferLib.balanceOf(USDC, address(perp));
         SolvencyState memory solvency = perp.solvencyState();
         FeeFund memory feeFund = perp.feeFund();
@@ -104,11 +98,23 @@ contract PerpInvariantTest is Base {
         }
     }
 
-    /// @dev Active positions must have a nonzero recorded owner.
+    /// @dev Active positions must carry exactly the handler-intended owner: the requested holder at open,
+    /// or the recipient after a successful backstop. Nothing else may move ownership.
     function invariant_activePositionsHaveOwners() public view {
         uint256[] memory active = ghosts.activePositions();
         for (uint256 i = 0; i < active.length; i++) {
-            assertTrue(perp.positionOwner(active[i]) != address(0), "active position lost its owner");
+            address expected = ghosts.expectedOwner(active[i]);
+            assertTrue(expected != address(0), "ghost lost its expected owner");
+            assertEq(perp.positionOwner(active[i]), expected, "active position owner diverged from intent");
+        }
+    }
+
+    /// @dev Fully exited positions (economically empty at exit time) must have no recorded owner, and their
+    /// IDs must never be revived by later operations.
+    function invariant_closedPositionsHaveNoOwner() public view {
+        uint256[] memory closed = ghosts.closedPositions();
+        for (uint256 i = 0; i < closed.length; i++) {
+            assertEq(perp.positionOwner(closed[i]), address(0), "closed position retains an owner");
         }
     }
 
@@ -127,17 +133,5 @@ contract PerpInvariantTest is Base {
             Maker memory maker = perp.makerDetails(active[i]);
             if (maker.liquidity > 0) assertLt(maker.tickLower, maker.tickUpper, "maker tick range invalid");
         }
-    }
-
-    /// @dev Total margin tracked by Perp's solvency state matches sum of active position margins
-    /// plus any margin paid out in past closes (which we don't track precisely, so this is a one-way check).
-    function invariant_totalMarginCoversActive() public view {
-        SolvencyState memory solvency = perp.solvencyState();
-        uint256[] memory active = ghosts.activePositions();
-        uint256 sumMargin = 0;
-        for (uint256 i = 0; i < active.length; i++) {
-            sumMargin += uint256(perp.positions(active[i]).margin);
-        }
-        assertGe(uint256(solvency.totalMargin), sumMargin, "totalMargin under-counts active margin");
     }
 }

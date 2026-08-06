@@ -10,20 +10,40 @@ import {USDC, MIN_OPENING_MARGIN} from "../../../src/libraries/Constants.sol";
 import {GhostState} from "../ghosts/GhostState.sol";
 import {ActorManager} from "./ActorManager.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
+import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import "../../../src/libraries/Structs.sol";
 
 contract PerpHandler is CommonBase, StdCheats, StdUtils {
     Perp public immutable perp;
     GhostState public immutable ghosts;
     ActorManager public immutable actors;
+    IdentityBeacon public immutable beacon;
+    ECDSAVerifier public immutable verifier;
+    uint256 public immutable signerPk;
+    uint256 public immutable initialIndex;
+
+    uint256 public beaconNonce;
 
     int24 internal constant DEFAULT_TICK_LOWER = 36870;
     int24 internal constant DEFAULT_TICK_UPPER = 40950;
 
-    constructor(Perp _perp, GhostState _ghosts, ActorManager _actors) {
+    constructor(
+        Perp _perp,
+        GhostState _ghosts,
+        ActorManager _actors,
+        IdentityBeacon _beacon,
+        ECDSAVerifier _verifier,
+        uint256 _signerPk,
+        uint256 _initialIndex
+    ) {
         perp = _perp;
         ghosts = _ghosts;
         actors = _actors;
+        beacon = _beacon;
+        verifier = _verifier;
+        signerPk = _signerPk;
+        initialIndex = _initialIndex;
     }
 
     function openMaker(uint256 actorSeed, uint128 marginRaw, uint128 liquidityRaw) external {
@@ -50,6 +70,7 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils {
             uint256 posId
         ) {
             ghosts.addPosition(posId);
+            ghosts.setExpectedOwner(posId, actor);
             ghosts.recordMarginIn(margin);
             ghosts.bumpOpen();
         } catch {
@@ -77,6 +98,7 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils {
             uint256 posId
         ) {
             ghosts.addPosition(posId);
+            ghosts.setExpectedOwner(posId, actor);
             ghosts.recordMarginIn(margin);
             ghosts.bumpOpen();
         } catch {
@@ -110,5 +132,155 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils {
         catch {
             ghosts.bumpRevert();
         }
+    }
+
+    /// @dev Signs and submits a bounded beacon move so positions can actually drift into liquidatable and
+    /// backstoppable territory during a run.
+    function moveIndex(uint256 indexSeed) external {
+        uint256 newIndex = bound(indexSeed, initialIndex / 2, initialIndex * 2);
+        uint256[] memory measurement = new uint256[](1);
+        measurement[0] = newIndex;
+        uint256 nonce = ++beaconNonce;
+        bytes32 digest = verifier.digest(measurement, nonce);
+        (uint8 v, bytes32 r, bytes32 sig_s) = vm.sign(signerPk, digest);
+        beacon.update(abi.encodePacked(r, sig_s, v), abi.encode(measurement, nonce));
+        try perp.touch() {}
+        catch {
+            ghosts.bumpRevert();
+        }
+    }
+
+    function adjustMargin(uint256 posSeed, uint128 amountRaw) external {
+        (uint256 posId, bool ok) = ghosts.pickPosition(posSeed);
+        if (!ok) return;
+        address posOwner = ghosts.expectedOwner(posId);
+        uint128 amount = uint128(bound(uint256(amountRaw), 1e6, 50e6));
+
+        deal(USDC, posOwner, amount);
+        vm.startPrank(posOwner);
+        SafeTransferLib.safeApprove(USDC, address(perp), amount);
+        if (perp.makerDetails(posId).liquidity != 0) {
+            try perp.adjustMaker(
+                AdjustMakerParams({
+                    posId: posId, marginDelta: int128(amount), liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0
+                })
+            ) {
+                ghosts.recordMarginIn(amount);
+            } catch {
+                ghosts.bumpRevert();
+            }
+        } else {
+            try perp.adjustTaker(
+                AdjustTakerParams({posId: posId, marginDelta: int128(amount), perpDelta: 0, amt1Limit: 0})
+            ) {
+                ghosts.recordMarginIn(amount);
+            } catch {
+                ghosts.bumpRevert();
+            }
+        }
+        vm.stopPrank();
+    }
+
+    function closePosition(uint256 posSeed) external {
+        (uint256 posId, bool ok) = ghosts.pickPosition(posSeed);
+        if (!ok) return;
+        address posOwner = ghosts.expectedOwner(posId);
+
+        vm.startPrank(posOwner);
+        uint128 liquidity = perp.makerDetails(posId).liquidity;
+        if (liquidity != 0) {
+            try perp.adjustMaker(
+                AdjustMakerParams({
+                    posId: posId, marginDelta: 0, liquidityDelta: -int128(liquidity), amt0Limit: 0, amt1Limit: 0
+                })
+            ) {
+                _syncAfterExit(posId);
+                ghosts.bumpClose();
+            } catch {
+                ghosts.bumpRevert();
+            }
+        } else {
+            int256 closeDelta = -perp.positions(posId).delta.amount0();
+            try perp.adjustTaker(
+                AdjustTakerParams({
+                    posId: posId,
+                    marginDelta: 0,
+                    perpDelta: closeDelta,
+                    amt1Limit: closeDelta > 0 ? type(uint128).max : 1
+                })
+            ) {
+                _syncAfterExit(posId);
+                ghosts.bumpClose();
+            } catch {
+                ghosts.bumpRevert();
+            }
+        }
+        vm.stopPrank();
+    }
+
+    function liquidatePosition(uint256 posSeed) external {
+        (uint256 posId, bool ok) = ghosts.pickPosition(posSeed);
+        if (!ok) return;
+        address feeRecipient = actors.pick(posSeed);
+        if (feeRecipient == address(0)) return;
+
+        uint128 liquidity = perp.makerDetails(posId).liquidity;
+        if (liquidity != 0) {
+            try perp.liquidateMaker(posId, feeRecipient, liquidity) {
+                _syncAfterExit(posId);
+                ghosts.bumpLiquidate();
+            } catch {
+                ghosts.bumpRevert();
+            }
+        } else {
+            int256 amt0 = perp.positions(posId).delta.amount0();
+            uint128 perpAmount = uint128(uint256(amt0 < 0 ? -amt0 : amt0));
+            try perp.liquidateTaker(posId, feeRecipient, perpAmount) {
+                _syncAfterExit(posId);
+                ghosts.bumpLiquidate();
+            } catch {
+                ghosts.bumpRevert();
+            }
+        }
+    }
+
+    function backstopPosition(uint256 posSeed, uint256 recipientSeed, uint128 marginRaw) external {
+        (uint256 posId, bool ok) = ghosts.pickPosition(posSeed);
+        if (!ok) return;
+        address recipient = actors.pick(recipientSeed);
+        address caller = actors.pick(posSeed + 1);
+        if (recipient == address(0) || caller == address(0)) return;
+        uint128 marginIn = uint128(bound(uint256(marginRaw), 10e6, 500e6));
+
+        deal(USDC, caller, marginIn);
+        vm.startPrank(caller);
+        SafeTransferLib.safeApprove(USDC, address(perp), marginIn);
+        if (perp.makerDetails(posId).liquidity != 0) {
+            try perp.backstopMaker(posId, marginIn, recipient) {
+                ghosts.setExpectedOwner(posId, recipient);
+            } catch {
+                ghosts.bumpRevert();
+            }
+        } else {
+            try perp.backstopTaker(posId, marginIn, recipient) {
+                ghosts.setExpectedOwner(posId, recipient);
+            } catch {
+                ghosts.bumpRevert();
+            }
+        }
+        vm.stopPrank();
+    }
+
+    /// @dev A full exit either closes the position outright or (for makers with residual exposure) converts it
+    /// to a taker with the same ID and owner. Closure is detected from economic state, NOT from positionOwner,
+    /// so the ownership invariants remain a genuine cross-check.
+    function _syncAfterExit(uint256 posId) internal {
+        if (_isEconomicallyClosed(posId)) ghosts.closePosition(posId);
+    }
+
+    function _isEconomicallyClosed(uint256 posId) internal view returns (bool) {
+        Position memory pos = perp.positions(posId);
+        return pos.margin == 0 && pos.delta.amount0() == 0 && pos.delta.amount1() == 0
+            && perp.makerDetails(posId).liquidity == 0;
     }
 }

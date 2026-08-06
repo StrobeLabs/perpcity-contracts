@@ -69,6 +69,11 @@ abstract contract Base is Test {
     uint256 public immutable PROTOCOL_FEE = 0.0001e6; // 0.01%
 
     address public owner = makeAddr("owner");
+    /// @dev forge-std derives makeAddr("owner") from this key; the invariant handler signs beacon updates with it.
+    uint256 public constant OWNER_PK = uint256(keccak256(abi.encodePacked("owner")));
+
+    /// @dev The verifier of the most recently deployed registered beacon; used to sign invariant-handler updates.
+    ECDSAVerifier public ecdsaVerifier;
 
     IPoolManager public poolManager = IPoolManager(address(POOL_MANAGER));
     ERC20 public usdc = ERC20(USDC);
@@ -123,6 +128,7 @@ abstract contract Base is Test {
 
     function deployAndRegisterBeacon() public returns (IBeacon beacon) {
         ECDSAVerifier verifier = new ECDSAVerifier(owner);
+        ecdsaVerifier = verifier;
         beacon = new IdentityBeacon(verifier, INITIAL_INDEX);
 
         vm.prank(owner);
@@ -136,6 +142,7 @@ abstract contract Base is Test {
 
     function deployAndRegisterBeacon(uint256 initialIndex) public returns (IBeacon beacon) {
         ECDSAVerifier verifier = new ECDSAVerifier(owner);
+        ecdsaVerifier = verifier;
         beacon = new IdentityBeacon(verifier, initialIndex);
 
         vm.prank(owner);
