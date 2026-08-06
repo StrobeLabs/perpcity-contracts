@@ -291,6 +291,27 @@ contract PositionOwnershipTest is Base {
         assertEq(perp.positionOwner(takerPosId), TAKER_1_HOLDER, "failed adjustment leaves ownership unchanged");
     }
 
+    function test_adjustMaker_Reverts_PositionDoesNotExist() public {
+        vm.expectRevert(PositionDoesNotExist.selector);
+        perp.adjustMaker(AdjustMakerParams({posId: 999, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0}));
+    }
+
+    function test_adjustTaker_Reverts_PositionDoesNotExist() public {
+        openMaker1();
+        uint256 takerPosId = openTaker1();
+
+        // a fully closed position reports nonexistence, not an authorization failure
+        int256 closeDelta = -position(perp, takerPosId).delta.amount0();
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(
+            AdjustTakerParams({posId: takerPosId, marginDelta: 0, perpDelta: closeDelta, amt1Limit: MIN_AMT1_OUT})
+        );
+
+        vm.prank(TAKER_1_HOLDER);
+        vm.expectRevert(PositionDoesNotExist.selector);
+        perp.adjustTaker(AdjustTakerParams({posId: takerPosId, marginDelta: 0, perpDelta: 0, amt1Limit: 0}));
+    }
+
     function test_backstopTaker_Reassignment_MovesAdjustAuthority() public {
         openMaker1();
         uint256 takerPosId = openTaker1();

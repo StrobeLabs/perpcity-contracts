@@ -193,6 +193,13 @@ contract Perp is IUnlockCallback, Ownable {
         return positionOwner[posId] != address(0);
     }
 
+    /// @dev Loads a position's recorded owner, reverting for nonexistent positions so every entry point
+    /// reports PositionDoesNotExist consistently before any authorization or position-type check.
+    function _positionOwner(uint256 posId) internal view returns (address posOwner) {
+        posOwner = positionOwner[posId];
+        if (posOwner == address(0)) revert PositionDoesNotExist();
+    }
+
     /// @dev Single write path for every ownership transition (open, full close, full liquidation, backstop
     /// reassignment) so each one emits the canonical ownership-indexing event.
     function _updatePositionOwner(uint256 posId, address oldOwner, address newOwner) internal {
@@ -332,7 +339,7 @@ contract Perp is IUnlockCallback, Ownable {
     }
 
     function adjustMaker(AdjustMakerParams calldata params) external {
-        address posOwner = positionOwner[params.posId];
+        address posOwner = _positionOwner(params.posId);
         if (msg.sender != posOwner) revert UnauthorizedCaller();
         if (s.makers[params.posId].liquidity == 0) revert NonMakerPosition();
         bool closed = PerpLogic.adjustMaker(s, env(), params, posOwner);
@@ -341,8 +348,7 @@ contract Perp is IUnlockCallback, Ownable {
 
     function liquidateMaker(uint256 posId, address liquidationFeeRecipient, uint128 liquidityAmount) external {
         // May revert if a full liquidation closes the position and the owner cannot receive USDC.
-        address posOwner = positionOwner[posId];
-        if (posOwner == address(0)) revert PositionDoesNotExist();
+        address posOwner = _positionOwner(posId);
         if (s.makers[posId].liquidity == 0) revert NonMakerPosition();
         bool closed =
             PerpLiquidationLogic.liquidateMaker(s, env(), posId, posOwner, liquidationFeeRecipient, liquidityAmount);
@@ -355,8 +361,7 @@ contract Perp is IUnlockCallback, Ownable {
     /// when the recipient is already the owner.
     function backstopMaker(uint256 posId, uint128 marginIn, address positionRecipient) external {
         _validateMarginInput(marginIn);
-        address posOwner = positionOwner[posId];
-        if (posOwner == address(0)) revert PositionDoesNotExist();
+        address posOwner = _positionOwner(posId);
         if (positionRecipient == address(0)) revert ZeroAddress();
         if (s.makers[posId].liquidity == 0) revert NonMakerPosition();
         PerpLiquidationLogic.backstopMaker(s, env(), posId, marginIn, positionRecipient);
@@ -372,7 +377,7 @@ contract Perp is IUnlockCallback, Ownable {
     }
 
     function adjustTaker(AdjustTakerParams calldata params) external {
-        address posOwner = positionOwner[params.posId];
+        address posOwner = _positionOwner(params.posId);
         if (msg.sender != posOwner) revert UnauthorizedCaller();
         if (s.makers[params.posId].liquidity != 0) revert NonTakerPosition();
         bool closed = PerpLogic.adjustTaker(s, env(), params, posOwner);
@@ -381,8 +386,7 @@ contract Perp is IUnlockCallback, Ownable {
 
     function liquidateTaker(uint256 posId, address liquidationFeeRecipient, uint128 perpAmount) external {
         // May revert if a full liquidation closes the position and the owner cannot receive USDC.
-        address posOwner = positionOwner[posId];
-        if (posOwner == address(0)) revert PositionDoesNotExist();
+        address posOwner = _positionOwner(posId);
         if (s.makers[posId].liquidity != 0) revert NonTakerPosition();
         bool closed =
             PerpLiquidationLogic.liquidateTaker(s, env(), posId, posOwner, liquidationFeeRecipient, perpAmount);
@@ -395,8 +399,7 @@ contract Perp is IUnlockCallback, Ownable {
     /// when the recipient is already the owner.
     function backstopTaker(uint256 posId, uint128 marginIn, address positionRecipient) external {
         _validateMarginInput(marginIn);
-        address posOwner = positionOwner[posId];
-        if (posOwner == address(0)) revert PositionDoesNotExist();
+        address posOwner = _positionOwner(posId);
         if (positionRecipient == address(0)) revert ZeroAddress();
         if (s.makers[posId].liquidity != 0) revert NonTakerPosition();
         PerpLiquidationLogic.backstopTaker(s, env(), posId, marginIn, positionRecipient);
