@@ -55,20 +55,40 @@ change on it is already in the tree. Safe to delete.
 
 Ordered by findings mitigated per unit of risk. Each is a single decision, not a patch.
 
-### A. Collapse the module indirection (19 findings)
-Remove `ModuleRegistry` (zero on-chain consumers) and inline `IPricing`, `IFunding`, `IFees`,
-`IMarginRatios`; simplify `IPriceImpact` to a bounded settable band. Keep `modules.beacon` as
-a first-class external dependency.
+### A. Harden the module seam in three tiers (27 findings)
+Keep the pluggable-module architecture — the goals behind it (iterate post-audit, audit a new
+module alone) are sound and achievable. What is missing is a seam that bounds what a module
+can do, which is precisely what makes per-module audits possible.
 
-Highest value-to-risk ratio in the list. It eliminates 11 of 12 findings in *trusted module
-configuration surface*, removes 8 external staticcalls per trade (each a liveness dependency
-that can brick liquidations), and converts six unenforced read-time obligations into
-write-time invariants. **Critically, it pulls the mark-price function — which decides
-liquidation eligibility and currently lives in `test/mocks/` — inside the audited perimeter
-(NF-03).**
+Of 123 in-scope findings, **27 are seam-attributable: 14 `seam-contract` and 13
+`seam-lifecycle`.** Crucially, **none is a Critical**, and 12 of the 25 Critical/High findings
+are `consumer-internal` — PerpLogic ordering and accounting a perfect seam leaves untouched.
+So do this work, but do not let it displace B, C, E, G or H.
 
-Preserve the operational escape hatch: margin ratios stay timelocked *scalars* with
-setter-enforced bounds, not immutables.
+The 14 `seam-contract` findings are all cases of a module being allowed to hold a *degenerate
+config* that PerpLogic consumes unbounded — never a module returning a wrong value. That makes
+the fix range-checking rather than behavior validation.
+
+- **Tier 1 — beacon and pricing (all 3 seam-contract Highs).** A `readIndex()` seam with
+  try/catch, staleness bound, `[minIndex, maxIndex]` clamp, checked cast, and reduce-only
+  fallback; plus a mark-versus-executable divergence bound. Closes `rd1-H-10`, `rd3-H-02`,
+  `rd3-H-09`, `rd3-M-02b`, `rd1-L-12`, `rd2-L-14`. Overlaps change F — do them as one.
+- **Tier 2 — fees, funding, margin ratios (nothing above Low).** Constructor/setter range
+  checks: aggregate fees ≤ 1e6 *including `protocolFee`*, `liqFee` capped, `0 < backstop <
+  liq < init`, `|funding|` clamped, price-impact width bounded. Read ratios live rather than
+  snapshotting them onto `Position`.
+- **Tier 3 — lifecycle (13 findings, 1 High).** Accrue-before-swap in the six setters, nonzero
+  timelock floor, expiry and `onlyOwner` on queued actions, address validation, and
+  factory-side validation of the assembled module set (`rd3-H-04`).
+
+Two prerequisites that are nearly free: **move the module implementations back into `src/`**
+(`4bbe554` renamed them into `test/mocks/`, which is why the mark-price function escaped three
+audit rounds — NF-03), and **resolve `ModuleRegistry` to enforced-with-revoke or deleted, not
+advisory.**
+
+`IPricing` warrants a stricter change process than the others even while staying pluggable:
+iterating on mark price is legitimate research, but the same function decides every
+liquidation, so swapping it is never an isolated change.
 
 ### B. Single settlement waterfall (13 findings, 5 High)
 Route every inflow and outflow — position payouts, liquidation rewards, protocol/creator/
@@ -143,8 +163,17 @@ single-emit-site event refactor (8, ABI-breaking — coordinate with indexers).
 
 ## Feature decisions
 
-**Remove:** `ModuleRegistry`, four of five module contracts, the homegrown timelock (replace
-with `TimelockController`).
+**Keep and harden:** the five pluggable modules, per the three tiers in change A. Move their
+implementations back into `src/`.
+
+**Decide, don't defer:** `ModuleRegistry` goes enforced-with-revoke or deleted. The question
+that settles it is whether third parties will ever author modules for markets you don't
+control. Advisory approval is the one option to rule out — it implies a guarantee nothing
+enforces.
+
+**Replace:** the homegrown timelock, with an off-the-shelf `TimelockController`. It is never
+initialized (so the delay is zero), its setters carry no `onlyOwner`, and queued actions never
+expire — `rd1-L-05`, `rd3-L-09` and `rd2-I-05` vanish as a class rather than one patch each.
 
 **Keep:** ERC721 positions — the hypothesis is not supported. It is ~3% of core code, drew 4
 Info/Low findings, and removing it churns the liquidation and backstop paths that carry 25.
@@ -152,8 +181,12 @@ Fix the authorization semantics instead (action #1). Also keep `PerpGuardHook`,
 `AccountingToken` and the two-token design — all three are load-bearing and structurally
 sound.
 
-**Note on `IPriceImpact`:** the only module with a genuine case for varying behavior, since
-it is the manipulation-resistance backstop on a manipulable spot. Simplify, don't delete.
+**On per-module audits:** 8 findings are `module-internal` — the class an isolated audit would
+catch — and 3 of those are High, all inside the pricing and price-impact modules. So the
+isolated-audit goal has real value for the modules with genuine logic. It has little for
+`IFees`, `IFunding` and `IMarginRatios`, which are constants and a one-line formula; keeping
+those pluggable buys operational optionality, not audit isolation. Worth being clear about
+which benefit you are buying where.
 
 ---
 
@@ -177,11 +210,16 @@ accounting-token custody identity.
 1. **Immediate actions 1-7** — small, verified, independent.
 2. **Port the surviving regression tests** as red tests, establishing the invariant baseline.
 3. **Change D (widen accumulators)** — mechanical, unblocks B.
-4. **Changes A + E together** — the module collapse and the risk-price split are entangled
-   through the mark-price function.
-5. **Change F, then C** — the oracle seam must precede the accrual collapse.
+4. **Changes A + E + F together** — tier-1 seam hardening, the risk-price split and the
+   `readIndex()` oracle seam are one surface; the mark-price function is entangled with all
+   three. Move the module implementations into `src/` first so the work lands in scope.
+5. **Change C (accrual collapse)** — must follow F, because `setBeacon` needs to accrue
+   against the cached index. Getting this order backwards is what made `89699b5` spawn
+   `rd3-M-12`.
 6. **Change B**, then **G + H** (both touch the maker/taker gate), then **I**.
-7. Lower-priority items, then re-engage Guardian on the restructured code.
+7. Tier-2 and tier-3 module work — range-checked config and the lifecycle fixes. Cheap and
+   independent, so it can slot in wherever there is slack.
+8. Lower-priority items, then re-engage Guardian on the restructured code.
 
 Re-engaging before the top of this list is done would repeat the pattern that produced
 rounds 2 and 3.

@@ -9,8 +9,10 @@ against the `4bbe554` tree.
 
 | Feature | Findings drawn | Verdict |
 |---|---|---|
-| Pluggable modules (5 interfaces) | 12 (cluster) + 7 (attributed) | **Remove** — collapse to immutables and timelocked scalars |
-| `ModuleRegistry` | 3 | **Remove** — zero on-chain consumers |
+| Beacon + pricing seam | 3 High seam-contract, 3 High module-internal | **Keep pluggable, harden defensively** (tier 1) |
+| Fees / Funding / MarginRatios | no seam-contract finding above Low | **Keep pluggable, range-check config** (tier 2) |
+| `ModuleRegistry` | 3 | **Enforce with revoke, or delete** — not advisory (tier 3) |
+| Module implementations living in `test/` | `rd3-M-01` + the whole scope gap | **Move back into `src/`** |
 | Homegrown timelock | 5 | **Replace** with `TimelockController` |
 | ERC721 positions | 5 (all Low/Info) | **Keep** — fix authorization semantics instead |
 | Per-market metadata / `tokenURI` | 4 | **Keep**, validate at the setter |
@@ -18,40 +20,100 @@ against the `4bbe554` tree.
 | `AccountingToken` (two clones) | 0 (unreviewed) | **Keep** — design is structurally sound |
 | `unlockCallback` settlement | 1 (informational) | **Keep** — every branch verified balanced |
 
-The single largest simplification available is **collapsing the module indirection**. The
-NFT hypothesis does not survive contact with the code.
+The pluggable-module architecture is worth keeping. What it lacks is a seam that bounds
+what a module can do — and that seam is precisely what makes per-module audits possible.
+The NFT hypothesis does not survive contact with the code.
 
 ---
 
-## 1. Pluggable modules — REMOVE
+## 1. Pluggable modules — KEEP, hardened in three tiers
 
-**The abstraction has never had a second implementation.** There is exactly one
-implementation of every module type at the audited commit, and **all five live in
-`test/mocks/`**:
+The design intent is sound: iterate on modules after the audit, and audit a new module on
+its own later. Both goals are achievable. Neither is achievable *today*, and the findings
+data says exactly why.
 
-| Module | Implementation | LoC | Body |
-|---|---|---|---|
-| `IPricing` | `test/mocks/Pricing.sol` | 22 | one `pure` expression |
-| `IFunding` | `test/mocks/Funding.sol` | 18 | one `pure` line |
-| `IFees` | `test/mocks/Fees.sol` | 34 | five `constant`s |
-| `IMarginRatios` | `test/mocks/MarginRatios.sol` | 30 | six `constant`s |
-| `IPriceImpact` | `test/mocks/PriceImpact.sol` | 25 | two `constant`s, ignores 3 of 4 args |
+### What the seam analysis found
 
-`script/Deploy.s.sol:11-15, 30-34` imports these from `../test/mocks/` and deploys them as
-production (`rd3-M-01`).
+All 123 in-scope findings were adjudicated on whether seam hardening would fix them
+(`seam_class` in `findings.csv`):
 
-The strongest evidence that the seam is unearned comes from the repo's own history. The
-`origin/cgbm-beacon` branch carries both `src/modules/static/Fees.sol` and
-`src/modules/upgradeable/Fees.sol` — the only case where two implementations of one
-interface ever coexisted. They have identical constants and an identical curve; the only
-delta is `UUPSUpgradeable, Initializable, Ownable`. That is a **mutability** requirement,
-not a polymorphism requirement, and mutability is far cheaper as a governance-settable
-scalar than as a swappable contract.
+| Class | Critical | High | Medium | Low | Info | Total |
+|---|---|---|---|---|---|---|
+| `seam-contract` — consumer doesn't bound a module return | 0 | 3 | 3 | 4 | 4 | **14** |
+| `seam-lifecycle` — swap / config / registration | 0 | 1 | 5 | 5 | 2 | **13** |
+| `module-internal` — bug inside a module's own math | 0 | 3 | 0 | 1 | 4 | **8** |
+| `consumer-internal` — PerpLogic's own arithmetic | 3 | 9 | 22 | 12 | 17 | **63** |
+| `unrelated` | 1 | 5 | 7 | 5 | 7 | **25** |
 
-### The architectural cost: write-time invariants become read-time obligations
+**27 of 123 findings (22%) are seam-attributable, and none of them is a Critical.** All
+four Criticals are consumer-internal or unrelated, and 12 of the 25 Critical/High findings
+are consumer-internal — PerpLogic ordering and accounting that a perfectly validated seam
+leaves untouched. Hardening is worth doing; it must not displace the settlement waterfall,
+the accrual collapse, or the margin-gate rework, which is where the severity actually is.
 
-Every module interface documents constraints in prose, and **not one is checked at the call
-site**:
+Two results shape the tiering:
+
+**The 14 `seam-contract` findings are not modules returning wrong values.** Every one is a
+module permitted to hold a *degenerate config* that `PerpLogic` consumes unbounded — a
+`liqFee` of 100%, a zero price-impact band, a zero backstop ratio, aggregate fees reaching
+90%, an out-of-domain beacon index. Bounding a config range is far cheaper than validating
+behavior, which makes this tractable.
+
+**The severity splits cleanly by module.** All three `seam-contract` Highs sit on the
+beacon/pricing side (`rd1-H-10` freshness, `rd3-H-02` relayed extreme report, `rd3-H-09`
+mark-vs-executable divergence), and all three `module-internal` Highs are inside the pricing
+and price-impact modules (`rd2-H-01`, `rd3-H-05`, `rd3-H-08`). `IFees`, `IFunding` and
+`IMarginRatios` produce **no `seam-contract` finding above Low** — their returns are consumed
+correctly, and the defects near them are PerpLogic ordering.
+
+### Why isolated per-module audits don't work yet
+
+Not one of the 12 findings in the *trusted module configuration surface* cluster is a bug
+inside a module's math. Read the phrasing the auditors used: "the Fees module lets `liqFee`
+be 1e6, **and Perp consumes that rate without capping it**"; "a MarginRatios module returning
+`backstop = 0` permanently disables backstop rescue, **because `isHealthy`...**". These are
+consumer-side findings. An isolated module audit would have caught none of them, because a
+module's blast radius is currently unbounded — so reviewing a new module necessarily drags
+`PerpLogic`'s consumption of it back into scope.
+
+Bound the outputs and that inverts: the module's worst case becomes enumerable, and the
+isolation you designed for becomes real rather than nominal. The 8 `module-internal` findings
+(3 of them High) show there *is* genuine review value in the modules with real logic.
+
+### Tier 1 — beacon and pricing: defensive seam
+
+These carry every High. They need real machinery, not a range check:
+
+- One `readIndex()` seam: try/catch around `index()`, staleness bound from an `IBeacon`
+  observation timestamp, clamp to a configured `[minIndex, maxIndex]`, checked `toUint128`.
+  On failure return the last accepted index and flip the market reduce-only.
+  Closes `rd1-H-10`, `rd3-H-02`, `rd3-M-02b`, `rd1-L-12`, `rd2-L-14`.
+- A mark-versus-executable-price divergence bound at the consumption point (`rd3-H-09`).
+- `setBeacon` accrues against the cached index, never the outgoing beacon — getting this
+  backwards is what made commit `89699b5` spawn `rd3-M-12`.
+
+**`IPricing` deserves a stricter change process than the others even while staying
+pluggable.** Iterating on the mark-price formula is legitimate research, but the same
+function decides every liquidation, so swapping it is never an isolated change. Its current
+production formula puts 50% weight on the manipulable live spot — the mechanism behind the
+critical `rd3-C-02`.
+
+### Tier 2 — fees, funding, margin ratios: range-checked config
+
+No `seam-contract` finding above Low. These need constructor/setter bounds, not runtime
+defense:
+
+- aggregate swap fees ≤ 1e6 **including `env.protocolFee`**, which the `IFees` invariant
+  explicitly excludes today (`rd3-L-03`, `rd3-I-13`)
+- `liqFee` capped well below 1e6 (`rd3-I-04`)
+- `0 < backstop < liq < init ≤ 1e6` (`rd3-I-14`), and re-read live rather than snapshotted
+  onto `Position` (`rd2-L-07`)
+- `|funding|` clamped
+- price-impact band width bounded `0 < width ≤ MAX_WIDTH` (`rd3-I-09`, `rd3-M-17`)
+
+The general principle: **the module boundary currently converts write-time invariants into
+read-time obligations, and then skips them.** Every interface documents its constraints in
+prose and no call site enforces any of them:
 
 | Interface claim | Call site that ignores it |
 |---|---|
@@ -62,55 +124,74 @@ site**:
 | `IPriceImpact.sol:11` — "sqrtMin ≤ sqrtMax" | `PerpLogic.sol:691` never checks; inverted bounds revert every swap, exit and liquidation |
 | `IMarginRatios.sol:15` — `backstop < liq < init` | `PerpLogic.sol:116`, `:394` store without ordering checks |
 
-This is the cleanest argument for collapse. Adding six validation blocks costs gas on every
-trade forever and is the tax you pay *for having the boundary at all*. If the values are
-constructor immutables or timelocked scalars, you validate once at write time and never
-again at read time.
+Validating at write time costs nothing per trade. Validating at read time — the alternative
+if the values stay behind a live call — costs gas on every trade forever.
 
-**Liveness cost:** `openTaker` (`PerpLogic.sol:379-405`) makes **8 external staticcalls to 6
-distinct trusted contracts**. Any one of them reverting bricks trading, exits, **and
-liquidations** — the mechanism behind `rd3-L-08`, `rd3-I-09` and the *external dependency
-liveness dos* cluster.
+### Tier 3 — lifecycle: the 13 findings nobody priced
 
-### Per-module disposition
+The `seam-lifecycle` class is cheap, self-contained, and currently ignored: accrue-before-swap
+in the six setters (`Perp.sol:232-262`), a nonzero timelock floor, expiry and `onlyOwner` on
+queued actions, zero/codesize/interface checks on module addresses, and factory-side
+validation of the assembled module set at market creation (`rd3-H-04`, the one lifecycle
+High). This is where the pluggable architecture's real unpriced cost sits.
 
-- **`IMarginRatios` → remove.** Six constants, no inputs. Constructor-set immutable struct
-  validated once (`0 < backstop < liq < init ≤ 1e6`). Kills `rd3-I-14` structurally.
-- **`IFees` → remove as a contract, keep as parameters.** Three immutable swap-fee scalars,
-  one immutable `liqFee`, one inlined kinked utilization curve. Kills `rd3-I-04`.
-- **`IFunding` → inline.** Single call site (`PerpLogic.sol:622`); the implementation is one
-  line. Inline with a governance-settable clamp on `|rate|`.
-- **`IPricing` → inline. This is the important one.** See NF-03 in `new-findings.md`: the
-  mark price that decides liquidation eligibility currently lives in `test/`, outside the
-  audited perimeter, and puts 50% weight on the manipulable live spot — the mechanism behind
-  the critical `rd3-C-02`. Inlining forces it into scope.
-- **`IPriceImpact` → simplify, don't remove the mechanism.** This is the only module with a
-  real argument for varying behavior, and it is the manipulation-resistance backstop on a
-  manipulable V4 spot. Inline the band with a governance-settable width bounded at the
-  setter. Kills `rd3-I-09`.
+### Move the implementations back into `src/`
 
-**Keep `modules.beacon` as a first-class, timelocked, validated dependency.** It is a
-genuinely external oracle with a real multi-implementation story. Do not fold it into this
-collapse.
+Highest value per unit of effort, and nearly free. `4bbe554` — the rollback target itself —
+**renamed** `src/modules/*.sol` to `test/mocks/*.sol` (git records `similarity index 90%`;
+the only edits were import paths and one `INT_WAD` → `WAD.toInt256()`). These were never test
+doubles. But `script/Deploy.s.sol:11-15, 30-34` still deploys them, so the mark-price function
+that decides liquidation eligibility sat outside the audited perimeter for all three rounds.
+The audit filed this as Medium deploy hygiene (`rd3-M-01`) without drawing that conclusion.
 
-### Honest risk
+### Liveness cost, which hardening does not remove
 
-You lose per-market module customization at creation time, and the ability to de-risk a
-live market by swapping in stricter margin ratios mid-volatility. **Mitigation:** keep
-margin ratios as timelocked *scalars* with setter-enforced bounds rather than fully
-immutable — this preserves the operational capability while eliminating "arbitrary code
-decides who gets liquidated." Before committing, enumerate exactly which knobs markets are
-expected to differ on; if the answer is fee levels, margin ratios, price-impact width and
-funding clamp, constructor scalars cover it. If it includes a different *functional form*
-of the funding curve, use a versioned factory — which is the better answer regardless,
-since it makes market behavior immutable per market.
+`openTaker` (`PerpLogic.sol:379-405`) makes **8 external staticcalls to 6 trusted contracts**.
+Any one reverting bricks trading, exits, **and liquidations** — the mechanism behind
+`rd3-L-08`, `rd3-I-09` and the *external dependency liveness dos* cluster. Keeping the modules
+means keeping this, so the tier-1 try/catch-and-degrade pattern should extend to any module
+whose failure would otherwise block a liquidation.
 
-Also measure `forge build --sizes` before committing: `PerpLogic.sol` is 1117 lines and
-inlining adds ~150.
+### Historical note on the "second implementation"
+
+`origin/cgbm-beacon` carries both `src/modules/static/Fees.sol` and
+`src/modules/upgradeable/Fees.sol` — the only case where two implementations of one interface
+coexisted. Identical constants, identical curve; the sole delta is
+`UUPSUpgradeable, Initializable, Ownable`. That was a **mutability** requirement, not a
+polymorphism one. Worth knowing when deciding which modules genuinely need a swappable
+address versus a governance-settable scalar.
+
+### Current implementations, for reference
+
+| Module | Implementation | LoC | Body |
+|---|---|---|---|
+| `IPricing` | `test/mocks/Pricing.sol` | 22 | one `pure` expression |
+| `IFunding` | `test/mocks/Funding.sol` | 18 | one `pure` line |
+| `IFees` | `test/mocks/Fees.sol` | 34 | five `constant`s |
+| `IMarginRatios` | `test/mocks/MarginRatios.sol` | 30 | six `constant`s |
+| `IPriceImpact` | `test/mocks/PriceImpact.sol` | 25 | two `constant`s, ignores 3 of 4 args |
+
+These are thin today, which is the expected state for a design meant to be iterated on after
+the audit — it is an argument for hardening the boundary before that iteration happens, not
+for deleting the boundary.
+
+### Honest risk of keeping them
+
+Hardening does not remove the costs; it bounds them. You keep 8 external calls per trade and
+the liveness coupling that comes with them, so the degrade-gracefully behavior has to be real
+rather than assumed — a module reverting must never block a liquidation.
+
+You also keep a permanent obligation to enforce module invariants at the boundary. That is
+genuine ongoing work, and it is the price of the audit-isolation property. Before committing,
+enumerate which knobs markets are actually expected to differ on. If the answer is fee levels,
+margin ratios, price-impact width and a funding clamp, most of those want to be
+governance-settable scalars behind a validated setter rather than swappable addresses — keep
+the pluggable seam for the pieces with real logic (`IPricing`, `IPriceImpact`, the beacon) and
+let the rest be bounded configuration.
 
 ---
 
-## 2. `ModuleRegistry` — REMOVE
+## 2. `ModuleRegistry` — ENFORCE OR DELETE, not advisory
 
 22 lines (`src/ModuleRegistry.sol:11-21`): a nested mapping and a `registerModule` that only
 ever writes `true`. Its own header comment concedes the point — "It is informational only:
@@ -121,13 +202,24 @@ interface; the only consumers are test files and `script/Deploy.s.sol`.
 `PerpFactory.createPerp` (`:43-99`) forwards `Modules memory modules` verbatim into
 `new Perp(...)` with no registry lookup, no zero check, no codesize check.
 
-The taxonomy's cluster metadata proposes the *opposite* fix — make the registry enforced,
-add a revoke path, check it in six setters. That is the expensive branch: it makes the
-registry load-bearing and requires revoke-doesn't-brick-live-markets semantics and a
-migration story. **Deleting it closes the same findings** (`rd2-M-04`, `rd1-L-06`, the
-registry half of `rd3-M-01`) for ~22 LoC removed. Take the deletion unless there is a
-concrete third-party-module business line — and if there is, the registry as written does
-not deliver it.
+**Advisory approval is the worst of the three options**, because it implies a safety property
+to reviewers that nothing enforces. Either branch closes `rd2-M-04`, `rd1-L-06` and the
+registry half of `rd3-M-01`; leaving it as-is closes none of them.
+
+**Enforce it** if the plan is to audit and admit modules over time — which is the stated
+intent, so this is probably the right branch. `PerpFactory.createPerp` and every module setter
+must consult `isApproved`, and the registry needs a revoke path plus explicit semantics for
+what revocation does to live markets already using that module (almost certainly: block new
+markets and new installs, never retroactively brick an existing one). Budget for the
+migration story; this is real work, not a one-line check.
+
+**Delete it** (~22 LoC) if module changes will always go through the timelock under your own
+control. The timelock plus tier-1/tier-2 validation already bounds what an installed module
+can do, and that is the property that matters. A registry adds provenance, not safety.
+
+The deciding question is whether third parties will ever author modules for markets you do
+not control. If yes, enforce; if no, the registry is ceremony and the timelock is the real
+control.
 
 ---
 
