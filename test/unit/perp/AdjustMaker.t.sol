@@ -10,7 +10,6 @@ import "../../../src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {ERC721} from "@solady/src/tokens/ERC721.sol";
 import {FlatMarginRatios} from "../../utils/PerpTestModules.sol";
 
 contract AdjustMakerTest is Base {
@@ -32,9 +31,7 @@ contract AdjustMakerTest is Base {
 
     function setUp() public override {
         super.setUp();
-        perp = Perp(
-            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
-        );
+        perp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, modules, EMA_WINDOW, PERP_SALT));
 
         deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
         vm.startPrank(MAKER_1_OPENER);
@@ -491,11 +488,7 @@ contract AdjustMakerTest is Base {
 
     function test_adjustMaker_Reverts_MarginRatioTooLow_WhenConversionBelowTakerInitial() public {
         modules.marginRatios = new FlatMarginRatios(1e6, 0.9e6, 0.8e6, 10e6, 0.05e6, 0.02e6);
-        Perp conversionPerp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, bytes32("conversion")
-            )
-        );
+        Perp conversionPerp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, modules, EMA_WINDOW, bytes32("conversion")));
 
         deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
         vm.startPrank(MAKER_1_OPENER);

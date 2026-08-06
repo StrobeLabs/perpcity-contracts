@@ -25,9 +25,7 @@ contract OpenTakerTest is Base {
 
     function setUp() public override {
         super.setUp();
-        perp = Perp(
-            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
-        );
+        perp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, modules, EMA_WINDOW, PERP_SALT));
 
         deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
         vm.startPrank(MAKER_1_OPENER);
@@ -64,7 +62,7 @@ contract OpenTakerTest is Base {
         // position details (taker 1)
         Position memory taker1 = position(perp, posId1);
         FeeAmts memory taker1FeeAmts = feeAmts(taker1, creatorFee, insuranceFee, lpFee);
-        assertEq(perp.ownerOf(posId1), TAKER_1_HOLDER);
+        assertEq(perp.positionOwner(posId1), TAKER_1_HOLDER);
         assertEq(taker1.margin, TAKER_1_MARGIN - taker1FeeAmts.totalFee);
         assertEq(taker1.delta.amount0(), TAKER_1_PERP_DELTA);
         assertLt(taker1.delta.amount1(), 0);
@@ -104,7 +102,7 @@ contract OpenTakerTest is Base {
 
         // position details (taker 2)
         Position memory taker2 = position(perp, posId2);
-        assertEq(perp.ownerOf(posId2), TAKER_2_HOLDER);
+        assertEq(perp.positionOwner(posId2), TAKER_2_HOLDER);
         FeeAmts memory taker2FeeAmts = feeAmts(taker2, creatorFee, insuranceFee, lpFee);
         assertEq(taker2.margin, TAKER_2_MARGIN - taker2FeeAmts.totalFee);
         assertEq(taker2.delta.amount0(), TAKER_2_PERP_DELTA);

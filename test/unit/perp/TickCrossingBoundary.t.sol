@@ -38,9 +38,7 @@ contract TickCrossingBoundaryTest is Base {
         IdentityBeacon beacon = new IdentityBeacon(ecdsaVerifier, indexX96);
         Modules memory m = modules;
         m.beacon = beacon;
-        perp = Perp(
-            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, m, EMA_WINDOW, "tickcross")
-        );
+        perp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, m, EMA_WINDOW, "tickcross"));
 
         (int24 tick,,,) = perp.poolState();
         assertEq(tick, T, "pool must initialize with slot0.tick exactly on boundary T");

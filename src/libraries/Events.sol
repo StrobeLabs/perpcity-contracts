@@ -5,8 +5,8 @@ import "./Structs.sol";
 
 /* MAKER */
 
-// `owner` is the position NFT owner (ownerOf(posId)); on liquidation `marginDelta`/`liquidityDelta` are 0 since
-// the liquidatee made no margin/liquidity request -- the forced amounts are in MakerLiquidated.
+// `owner` is the recorded position owner (positionOwner[posId]); on liquidation `marginDelta`/`liquidityDelta` are 0
+// since the liquidatee made no margin/liquidity request -- the forced amounts are in MakerLiquidated.
 event MakerOpened(uint256 posId, address indexed owner);
 event MakerAdjusted(
     uint256 posId,
@@ -51,8 +51,8 @@ event MakerBackstopped(
 
 /* TAKER */
 
-// `owner` is the position NFT owner (ownerOf(posId)); on liquidation `marginDelta` is 0 since the liquidatee
-// made no margin request -- the forced perp amount is in TakerLiquidated.
+// `owner` is the recorded position owner (positionOwner[posId]); on liquidation `marginDelta` is 0 since the
+// liquidatee made no margin request -- the forced perp amount is in TakerLiquidated.
 event TakerOpened(uint256 posId, address indexed owner, uint128 margin, SwapResult sr);
 event TakerAdjusted(
     uint256 posId, address indexed owner, int128 marginDelta, SwapResult sr, int256 funding, uint256 utilFees
@@ -63,12 +63,15 @@ event TakerClosed(
 event TakerLiquidated(uint256 indexed posId, uint128 perpAmount, uint256 liqFee);
 event TakerBackstopped(uint256 posId, uint128 marginIn, address posRecipient, int256 funding, uint256 utilFees);
 
+/* POSITION OWNERSHIP */
+
+// Canonical ownership-indexing event, emitted on every ownership transition: open (zero -> holder),
+// full close and full liquidation (owner -> zero), and backstop reassignment (owner -> recipient).
+event PositionOwnerUpdated(uint256 indexed posId, address indexed oldOwner, address indexed newOwner);
+
 /* OTHER */
 
-event SetName(string name);
 event TickDeleted(int24 tick);
-event SetSymbol(string symbol);
-event SetTokenURI(string tokenUri);
 event CapacityUpdated(Capacity cap);
 event SetTimelock(uint256 timelock);
 event Abdicate(bytes4 indexed selector);

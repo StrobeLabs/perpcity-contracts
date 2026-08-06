@@ -108,8 +108,7 @@ contract PerpInvariantTest is Base {
     function invariant_activePositionsHaveOwners() public view {
         uint256[] memory active = ghosts.activePositions();
         for (uint256 i = 0; i < active.length; i++) {
-            address owner = perp.ownerOf(active[i]);
-            assertTrue(owner != address(0), "active position lost its owner");
+            assertTrue(perp.positionOwner(active[i]) != address(0), "active position lost its owner");
         }
     }
 

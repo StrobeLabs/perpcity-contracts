@@ -17,9 +17,6 @@ interface IPerpFactory {
     /// @param sqrtPriceX96 The starting square root price of the new perp.
     /// @param tick The initial tick of the new perp.
     /// @param owner The initial owner of the new perp.
-    /// @param name The name of the new perp position NFT.
-    /// @param symbol The symbol of the new perp position NFT.
-    /// @param tokenUri The token URI of the new perp position NFT.
     event PerpCreated(
         address perp,
         PoolId poolId,
@@ -29,10 +26,7 @@ interface IPerpFactory {
         uint256 protocolFee,
         uint160 sqrtPriceX96,
         int24 tick,
-        address owner,
-        string name,
-        string symbol,
-        string tokenUri
+        address owner
     );
 
     /// @notice Thrown when callback is attempted by any caller other than the PoolManager contract.
@@ -46,20 +40,11 @@ interface IPerpFactory {
 
     /// @notice Creates a new perp.
     /// @param owner The initial owner of the perp.
-    /// @param name The name of the perp position NFT.
-    /// @param symbol The symbol of the perp position NFT.
-    /// @param tokenUri The token URI of the perp position NFT.
     /// @param modules The initial set of modules for the perp.
     /// @param emaWindow The EMA window of the perp.
     /// @param salt A salt for unique deployment of the perp.
     /// @return perp The address of the new perp.
-    function createPerp(
-        address owner,
-        string memory name,
-        string memory symbol,
-        string memory tokenUri,
-        Modules memory modules,
-        uint24 emaWindow,
-        bytes32 salt
-    ) external returns (address perp);
+    function createPerp(address owner, Modules memory modules, uint24 emaWindow, bytes32 salt)
+        external
+        returns (address perp);
 }

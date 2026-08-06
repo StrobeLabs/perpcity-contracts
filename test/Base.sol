@@ -42,10 +42,6 @@ abstract contract Base is Test {
     address public immutable FEE_RECIPIENT = makeAddr("feeRecipient");
     uint24 public constant EMA_WINDOW = 15 minutes;
 
-    string public constant MARKET_NAME = "Test Perp";
-    string public constant MARKET_SYMBOL = "TEST";
-    string public constant MARKET_TOKEN_URI = "test-uri";
-
     address public immutable OPEN_MAKER_CALLER = makeAddr("maker");
     address public immutable MAKER_HOLDER = makeAddr("makerHolder");
     uint128 public immutable MAKER_MARGIN = 200e6;
@@ -174,13 +170,7 @@ abstract contract Base is Test {
         });
         perp = Perp(
             perpFactory.createPerp(
-                FEE_RECIPIENT,
-                MARKET_NAME,
-                MARKET_SYMBOL,
-                MARKET_TOKEN_URI,
-                modules_,
-                EMA_WINDOW,
-                keccak256(abi.encode(address(this), block.timestamp, gasleft()))
+                FEE_RECIPIENT, modules_, EMA_WINDOW, keccak256(abi.encode(address(this), block.timestamp, gasleft()))
             )
         );
         poolId = perp.POOL_ID();

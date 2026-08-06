@@ -10,6 +10,7 @@ import "../../../src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {PositionOwnerUpdated} from "../../../src/libraries/Events.sol";
 import {Vm} from "forge-std/Vm.sol";
 
 contract BackstopMakerTest is Base {
@@ -18,14 +19,10 @@ contract BackstopMakerTest is Base {
 
     Perp public perp;
     uint256 public makerPos1Id;
-    address internal keeper = makeAddr("KEEPER");
-    bytes32 internal constant TRANSFER_TOPIC = keccak256("Transfer(address,address,uint256)");
 
     function setUp() public override {
         super.setUp();
-        perp = Perp(
-            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
-        );
+        perp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, modules, EMA_WINDOW, PERP_SALT));
 
         deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
         vm.startPrank(MAKER_1_OPENER);
@@ -37,9 +34,6 @@ contract BackstopMakerTest is Base {
     function test_backstopMaker() public {
         deal(USDC, LIQUIDATOR, BACKSTOP_MARGIN);
         uint256 liquidatorBalanceBefore = USDC.balanceOf(LIQUIDATOR);
-
-        vm.prank(MAKER_1_HOLDER);
-        perp.approve(keeper, makerPos1Id);
 
         deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
         vm.startPrank(TAKER_1_OPENER);
@@ -58,18 +52,16 @@ contract BackstopMakerTest is Base {
 
         vm.startPrank(LIQUIDATOR);
         USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
+        vm.expectEmit(address(perp));
+        emit PositionOwnerUpdated(makerPos1Id, MAKER_1_HOLDER, BACKSTOP_RECIPIENT);
         perp.backstopMaker(makerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT);
         vm.stopPrank();
 
         assertEq(USDC.balanceOf(LIQUIDATOR), liquidatorBalanceBefore - BACKSTOP_MARGIN);
-        assertEq(perp.ownerOf(makerPos1Id), BACKSTOP_RECIPIENT);
-        assertEq(perp.getApproved(makerPos1Id), address(0), "real transfer must clear token approval");
+        assertEq(perp.positionOwner(makerPos1Id), BACKSTOP_RECIPIENT);
     }
 
-    function test_backstopMaker_SelfRecipientPreservesTokenApproval() public {
-        vm.prank(MAKER_1_HOLDER);
-        perp.approve(keeper, makerPos1Id);
-
+    function test_backstopMaker_SelfRecipientPreservesOwnership() public {
         deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
         vm.startPrank(TAKER_1_OPENER);
         USDC.safeApprove(address(perp), TAKER_1_MARGIN);
@@ -91,13 +83,13 @@ contract BackstopMakerTest is Base {
         vm.stopPrank();
         Vm.Log[] memory logs = vm.getRecordedLogs();
 
-        assertEq(perp.ownerOf(makerPos1Id), MAKER_1_HOLDER, "owner changed on self-recipient backstop");
-        assertEq(perp.getApproved(makerPos1Id), keeper, "token approval cleared on self-recipient backstop");
-        assertFalse(_hasNftTransfer(logs), "self-recipient backstop emitted an ERC-721 transfer");
+        assertEq(perp.positionOwner(makerPos1Id), MAKER_1_HOLDER, "owner changed on self-recipient backstop");
+        assertFalse(_hasOwnerUpdate(logs), "self-recipient backstop emitted an ownership update");
 
+        // the unchanged owner can still adjust the position
         int128 marginDelta = 1e6;
-        deal(USDC, keeper, uint128(marginDelta));
-        vm.startPrank(keeper);
+        deal(USDC, MAKER_1_HOLDER, uint128(marginDelta));
+        vm.startPrank(MAKER_1_HOLDER);
         USDC.safeApprove(address(perp), uint128(marginDelta));
         perp.adjustMaker(
             AdjustMakerParams({
@@ -117,6 +109,12 @@ contract BackstopMakerTest is Base {
         vm.expectRevert(NonMakerPosition.selector);
         vm.prank(LIQUIDATOR);
         perp.backstopMaker(taker1PosId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT);
+    }
+
+    function test_backstopMaker_Reverts_ZeroAddress() public {
+        vm.expectRevert(ZeroAddress.selector);
+        vm.prank(LIQUIDATOR);
+        perp.backstopMaker(makerPos1Id, BACKSTOP_MARGIN, address(0));
     }
 
     function test_backstopMaker_Reverts_MarginTooHigh() public {
@@ -156,9 +154,9 @@ contract BackstopMakerTest is Base {
         vm.stopPrank();
     }
 
-    function _hasNftTransfer(Vm.Log[] memory logs) internal view returns (bool) {
+    function _hasOwnerUpdate(Vm.Log[] memory logs) internal view returns (bool) {
         for (uint256 i; i < logs.length; ++i) {
-            if (logs[i].emitter == address(perp) && logs[i].topics[0] == TRANSFER_TOPIC) return true;
+            if (logs[i].emitter == address(perp) && logs[i].topics[0] == PositionOwnerUpdated.selector) return true;
         }
         return false;
     }

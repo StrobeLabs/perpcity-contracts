@@ -40,15 +40,10 @@ contract PerpFactory is IPerpFactory {
         PERP_GUARD_HOOK = perpGuardHook;
     }
 
-    function createPerp(
-        address owner,
-        string memory name,
-        string memory symbol,
-        string memory tokenUri,
-        Modules memory modules,
-        uint24 emaWindow,
-        bytes32 salt
-    ) external returns (address perp) {
+    function createPerp(address owner, Modules memory modules, uint24 emaWindow, bytes32 salt)
+        external
+        returns (address perp)
+    {
         require(emaWindow != 0, EmaWindowTooLow());
 
         uint256 indexX96 = modules.beacon.index();
@@ -73,18 +68,7 @@ contract PerpFactory is IPerpFactory {
         uint256 protocolFee = PROTOCOL_FEE_MANAGER.protocolFee();
 
         perp = address(
-            new Perp(
-                PROTOCOL_FEE_MANAGER,
-                protocolFee,
-                owner,
-                name,
-                symbol,
-                tokenUri,
-                modules,
-                poolKey,
-                emaWindow,
-                indexX96.toUint128()
-            )
+            new Perp(PROTOCOL_FEE_MANAGER, protocolFee, owner, modules, poolKey, emaWindow, indexX96.toUint128())
         );
 
         int24 tick = POOL_MANAGER.initialize(poolKey, sqrtIndexX96);
@@ -93,9 +77,7 @@ contract PerpFactory is IPerpFactory {
 
         perps[perp] = true;
 
-        emit PerpCreated(
-            perp, poolId, modules, indexX96, emaWindow, protocolFee, sqrtIndexX96, tick, owner, name, symbol, tokenUri
-        );
+        emit PerpCreated(perp, poolId, modules, indexX96, emaWindow, protocolFee, sqrtIndexX96, tick, owner);
     }
 
     function unlockCallback(bytes calldata data) external returns (bytes memory) {

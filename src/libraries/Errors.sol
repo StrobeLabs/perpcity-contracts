@@ -3,6 +3,7 @@ pragma solidity 0.8.30;
 
 error Abdicated();
 error ZeroDelta();
+error ZeroAddress();
 error MinAmtUnmet();
 error MarginTooLow();
 error MarginTooHigh();

@@ -45,9 +45,6 @@ abstract contract Base is Test {
     uint256 public constant INITIAL_INDEX = 50 * Q96;
 
     // perp parameters
-    string public constant PERP_NAME = "Test Perp";
-    string public constant PERP_SYMBOL = "TEST";
-    string public constant PERP_TOKEN_URI = "test-uri";
     uint24 public constant EMA_WINDOW = 10 minutes;
     bytes32 public constant PERP_SALT = bytes32("salt");
 

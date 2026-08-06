@@ -10,7 +10,6 @@ import "../../../src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {ERC721} from "@solady/src/tokens/ERC721.sol";
 
 contract AdjustTakerTest is Base {
     using SafeTransferLib for address;
@@ -28,9 +27,7 @@ contract AdjustTakerTest is Base {
 
     function setUp() public override {
         super.setUp();
-        perp = Perp(
-            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
-        );
+        perp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, modules, EMA_WINDOW, PERP_SALT));
 
         deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
         vm.startPrank(MAKER_1_OPENER);
@@ -223,15 +220,8 @@ contract AdjustTakerTest is Base {
         vm.prank(TAKER_2_HOLDER);
         perp.adjustTaker(adjustTaker2Params);
 
-        vm.expectRevert();
-        perp.ownerOf(taker1PosId);
-        vm.expectRevert();
-        perp.ownerOf(taker2PosId);
-
-        vm.expectRevert(ERC721.TokenDoesNotExist.selector);
-        perp.tokenURI(taker1PosId);
-        vm.expectRevert(ERC721.TokenDoesNotExist.selector);
-        perp.tokenURI(taker2PosId);
+        assertEq(perp.positionOwner(taker1PosId), address(0), "full close clears ownership");
+        assertEq(perp.positionOwner(taker2PosId), address(0), "full close clears ownership");
 
         Position memory taker1After = position(perp, taker1PosId);
         Position memory taker2After = position(perp, taker2PosId);
