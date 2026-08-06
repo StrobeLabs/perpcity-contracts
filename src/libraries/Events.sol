@@ -81,6 +81,7 @@ event SetFundingModule(address indexed funding);
 event SetPricingModule(address indexed pricing);
 event Accept(bytes4 indexed selector, bytes data);
 event SetPriceImpactModule(address indexed priceImpact);
+event PermissionlessDonationsEnabledSet(bool enabled);
 event RatesAndEmasRefreshed(Rates rates, PricePair emas);
 event SetMarginRatiosModule(address indexed marginRatios);
 event CreatorFeesCollected(uint256 amount, address recipient);
