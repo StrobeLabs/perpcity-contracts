@@ -27,7 +27,11 @@ contract PositionOwnershipTest is Base {
 
     function setUp() public override {
         super.setUp();
-        perp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, modules, EMA_WINDOW, PERP_SALT));
+        perp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+            )
+        );
     }
 
     function openMaker1() internal returns (uint256 posId) {

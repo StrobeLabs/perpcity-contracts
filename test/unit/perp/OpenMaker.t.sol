@@ -16,7 +16,11 @@ contract OpenMakerTest is Base {
 
     function setUp() public override {
         super.setUp();
-        perp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, modules, EMA_WINDOW, PERP_SALT));
+        perp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+            )
+        );
 
         deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
         vm.prank(MAKER_1_OPENER);

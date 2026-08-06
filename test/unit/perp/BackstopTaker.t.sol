@@ -25,7 +25,11 @@ contract BackstopTakerTest is Base {
 
     function setUp() public override {
         super.setUp();
-        perp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, modules, EMA_WINDOW, PERP_SALT));
+        perp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+            )
+        );
 
         deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
         vm.startPrank(MAKER_1_OPENER);
@@ -99,8 +103,16 @@ contract BackstopTakerTest is Base {
     function test_backstopTaker_MinimumBackstopCanBeImmediatelyLiquidatable() public {
         Modules memory highLiqFeeModules = modules;
         highLiqFeeModules.fees = new FlatFees(0.0001e6, 0.001e6, 0.01e6, 0.01e18, 0.01e18, 1e6);
-        Perp highLiqFeePerp =
-            Perp(PERP_FACTORY.createPerp(PERP_OWNER, highLiqFeeModules, EMA_WINDOW, bytes32("backstop")));
+        Perp highLiqFeePerp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER,
+                address(marketGovernor),
+                highLiqFeeModules,
+                EMA_WINDOW,
+                bytes32("backstop"),
+                openWithdrawalConfig()
+            )
+        );
 
         deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
         vm.startPrank(MAKER_1_OPENER);

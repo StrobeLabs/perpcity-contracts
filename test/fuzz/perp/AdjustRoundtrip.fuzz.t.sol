@@ -18,7 +18,7 @@ contract AdjustRoundtripFuzzTest is BaseFuzz {
         if (perpDelta == 0) perpDelta = 1;
 
         WidePriceImpact priceImpact_ = new WidePriceImpact();
-        (, Perp perp,) = deployBeaconAndPerp(pricing, funding, fees, marginRatios, priceImpact_);
+        (, Perp perp,) = deployBeaconAndPerp(openWithdrawalConfig(), pricing, funding, fees, marginRatios, priceImpact_);
 
         openMaker(perp, OPEN_MAKER_CALLER, MAKER_HOLDER, MAKER_MARGIN, LIQUIDITY, TICK_LOWER, TICK_UPPER);
 

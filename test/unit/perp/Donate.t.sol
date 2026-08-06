@@ -26,7 +26,11 @@ contract DonateTest is Base {
 
     function setUp() public override {
         super.setUp();
-        perp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, modules, EMA_WINDOW, PERP_SALT));
+        perp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+            )
+        );
 
         deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
         vm.startPrank(MAKER_1_OPENER);
@@ -159,7 +163,11 @@ contract DonateTest is Base {
     }
 
     function test_setPermissionlessDonationsEnabled_IsPerMarket() public {
-        Perp perp2 = Perp(PERP_FACTORY.createPerp(PERP_OWNER, modules, EMA_WINDOW, bytes32("salt2")));
+        Perp perp2 = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, bytes32("salt2"), openWithdrawalConfig()
+            )
+        );
 
         enablePermissionlessDonations(perp2);
         assertTrue(perp2.permissionlessDonationsEnabled());

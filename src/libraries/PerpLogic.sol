@@ -6,6 +6,7 @@ import "./Events.sol";
 import "./Constants.sol";
 import "./Structs.sol";
 import {PerpAmmLogic} from "./PerpAmmLogic.sol";
+import {IWithdrawalController} from "../interfaces/IWithdrawalController.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
@@ -161,7 +162,7 @@ library PerpLogic {
         if (!isHealthy(p.margin.toInt256() + pnl, val, initMr)) revert MarginRatioTooLow();
 
         refreshRatesAndEmas(s, env, snap.spots, snap.emas);
-        transferMargin(s, p.margin.toInt128(), address(this));
+        transferMargin(s, env, p.margin.toInt128(), address(this));
         emit MakerOpened(posId, p.holder);
     }
 
@@ -214,7 +215,7 @@ library PerpLogic {
         }
 
         if (p.marginDelta < 0 && pos.margin.toInt256() < INT_MIN_OPENING_MARGIN) revert MarginTooLow();
-        transferMargin(s, p.marginDelta, msg.sender);
+        transferMargin(s, env, p.marginDelta, msg.sender);
 
         if (maker.liquidity != 0) {
             (uint256 val, int256 pnl) =
@@ -274,7 +275,7 @@ library PerpLogic {
                     equity = pos.margin.toInt256() + pos.delta.amount1();
                 }
                 if (equity < 0) revert NegativeMargin();
-                transferMargin(s, -equity.toInt128(), msg.sender);
+                transferMargin(s, env, -equity.toInt128(), msg.sender);
                 burn = true;
                 emit MakerClosed(
                     p.posId,
@@ -327,7 +328,7 @@ library PerpLogic {
         (uint256 val, int256 pnl) = valPnl(sr.delta, markPrice(env.modules.pricing, newSpots, s.emas));
         if (!isHealthy(netMargin + pnl, val, initMr)) revert MarginRatioTooLow();
 
-        transferMargin(s, p.margin.toInt128(), address(this));
+        transferMargin(s, env, p.margin.toInt128(), address(this));
         removeSwapFeesFromMargin(s, sr);
         emit TakerOpened(posId, p.holder, p.margin, sr);
     }
@@ -365,7 +366,7 @@ library PerpLogic {
         taker = currentTaker(s);
 
         if (p.marginDelta < 0 && netMargin < INT_MIN_OPENING_MARGIN) revert MarginTooLow();
-        transferMargin(s, p.marginDelta, msg.sender);
+        transferMargin(s, env, p.marginDelta, msg.sender);
 
         if (pos.delta.amount0() != 0) {
             if (netMargin < 0) revert NegativeMargin();
@@ -384,7 +385,7 @@ library PerpLogic {
                 equity = netMargin + netDelta.amount1();
             }
             if (equity < 0) revert NegativeEquity();
-            closeTaker(s, msg.sender, p.posId, equity.toUint256());
+            closeTaker(s, env, msg.sender, p.posId, equity.toUint256());
             burn = true;
             emit TakerClosed(p.posId, owner, p.marginDelta, sr, funding, util);
         }
@@ -735,8 +736,10 @@ library PerpLogic {
         emit BadDebtAccounted(badDebt, insurance, 0, s.solvencyState.badDebt);
     }
 
-    function closeTaker(PerpStorage storage s, address equityRecipient, uint256 posId, uint256 equity) internal {
-        transferMargin(s, -equity.toInt128(), equityRecipient);
+    function closeTaker(PerpStorage storage s, Env memory env, address equityRecipient, uint256 posId, uint256 equity)
+        internal
+    {
+        transferMargin(s, env, -equity.toInt128(), equityRecipient);
         delete s.positions[posId];
         delete s.takers[posId];
     }
@@ -977,7 +980,7 @@ library PerpLogic {
         emit CapacityUpdated(nextCapacity);
     }
 
-    function transferMargin(PerpStorage storage s, int128 marginDelta, address to) internal {
+    function transferMargin(PerpStorage storage s, Env memory env, int128 marginDelta, address to) internal {
         if (marginDelta > 0) {
             SafeTransferLib.safeTransferFrom(USDC, msg.sender, address(this), marginDelta.abs());
             s.solvencyState.totalMargin += uint128(marginDelta);
@@ -986,9 +989,23 @@ library PerpLogic {
             // amount and the haircut extinguishes bad debt. Only the USDC that actually left the
             // pool exits totalMargin; the retained haircut still backs claims counted there.
             uint256 payout = PerpAmmLogic.socializeLoss(s.solvencyState, marginDelta.abs());
-            SafeTransferLib.safeTransfer(USDC, to, payout);
+            releasePayout(env, to, payout);
             s.solvencyState.totalMargin -= payout.toUint128();
         }
         emit MarginTransferred(marginDelta, s.solvencyState.totalMargin);
+    }
+
+    /// @dev Routes an external payout through the market's withdrawal controller when one is configured:
+    /// instant payouts wire straight to the recipient after consuming bucket capacity, and payouts that do
+    /// not fit are escrowed in full in the controller behind the market's challenge window. Escrowed funds
+    /// have already left totalMargin, so the position action itself never reverts for capacity reasons.
+    function releasePayout(Env memory env, address to, uint256 payout) internal {
+        if (payout == 0) return;
+        address controller = env.withdrawalController;
+        if (controller == address(0) || IWithdrawalController(controller).requestPayout(to, payout.toUint128())) {
+            SafeTransferLib.safeTransfer(USDC, to, payout);
+        } else {
+            SafeTransferLib.safeTransfer(USDC, controller, payout);
+        }
     }
 }

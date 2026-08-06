@@ -55,7 +55,11 @@ contract LiquidateTakerTest is Base {
 
     function setUp() public override {
         super.setUp();
-        perp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, modules, EMA_WINDOW, PERP_SALT));
+        perp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+            )
+        );
 
         deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
         vm.startPrank(MAKER_1_OPENER);
@@ -394,7 +398,16 @@ contract LiquidateTakerTest is Base {
         // mark at the AMM price so the eligibility gate and the realized close price agree; equity
         // is drained by funding, isolating the close-fee band from mark/AMM divergence
         thinModules.pricing = new AmmPricing();
-        Perp thinPerp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, thinModules, EMA_WINDOW, bytes32("thin-liq-ratio")));
+        Perp thinPerp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER,
+                address(marketGovernor),
+                thinModules,
+                EMA_WINDOW,
+                bytes32("thin-liq-ratio"),
+                openWithdrawalConfig()
+            )
+        );
 
         deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
         vm.startPrank(MAKER_1_OPENER);
@@ -457,6 +470,15 @@ contract LiquidateTakerTest is Base {
     function deployPerpWithLiqFee(uint24 liqFee, string memory salt) internal returns (Perp targetPerp) {
         Modules memory targetModules = modules;
         targetModules.fees = new FlatFees(0.0001e6, 0.001e6, 0.01e6, 0.01e18, 0.01e18, liqFee);
-        targetPerp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, targetModules, EMA_WINDOW, keccak256(bytes(salt))));
+        targetPerp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER,
+                address(marketGovernor),
+                targetModules,
+                EMA_WINDOW,
+                keccak256(bytes(salt)),
+                openWithdrawalConfig()
+            )
+        );
     }
 }

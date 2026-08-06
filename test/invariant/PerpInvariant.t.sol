@@ -9,6 +9,8 @@ import {PerpHandler} from "./handlers/PerpHandler.sol";
 import {ActorManager} from "./handlers/ActorManager.sol";
 import {GhostState} from "./ghosts/GhostState.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
+import {WithdrawalController} from "../../src/WithdrawalController.sol";
+import {IWithdrawalController} from "../../src/interfaces/IWithdrawalController.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import "../../src/libraries/Structs.sol";
 
@@ -18,11 +20,16 @@ contract PerpInvariantTest is Base {
     ActorManager internal actorMgr;
     GhostState internal ghosts;
 
+    WithdrawalController internal controller;
+
     function setUp() public override {
         super.setUp();
 
-        (IBeacon beacon, Perp deployed,) = deployBeaconAndPerp();
+        // Tightened so both payout paths (instant and escrowed) are exercised.
+        (IBeacon beacon, Perp deployed,) =
+            deployBeaconAndPerp(WithdrawalConfig({capacity: 20_000e6, refillPerSecond: 50e6, challengeWindow: 1 hours}));
         perp = deployed;
+        controller = WithdrawalController(perp.withdrawalController());
 
         // Donations are owner-restricted by default; enable the permissionless path so the
         // donate handler can keep contributing from arbitrary actors.
@@ -38,10 +45,19 @@ contract PerpInvariantTest is Base {
         actorMgr = new ActorManager(initialActors);
         ghosts = new GhostState();
         handler = new PerpHandler(
-            perp, ghosts, actorMgr, IdentityBeacon(address(beacon)), ecdsaVerifier, OWNER_PK, INITIAL_INDEX
+            perp,
+            ghosts,
+            actorMgr,
+            IdentityBeacon(address(beacon)),
+            ecdsaVerifier,
+            OWNER_PK,
+            INITIAL_INDEX,
+            controller,
+            FEE_RECIPIENT,
+            address(marketGovernor)
         );
 
-        bytes4[] memory selectors = new bytes4[](10);
+        bytes4[] memory selectors = new bytes4[](14);
         selectors[0] = PerpHandler.openMaker.selector;
         selectors[1] = PerpHandler.openTaker.selector;
         selectors[2] = PerpHandler.donate.selector;
@@ -52,6 +68,10 @@ contract PerpInvariantTest is Base {
         selectors[7] = PerpHandler.closePosition.selector;
         selectors[8] = PerpHandler.liquidatePosition.selector;
         selectors[9] = PerpHandler.backstopPosition.selector;
+        selectors[10] = PerpHandler.releaseClaim.selector;
+        selectors[11] = PerpHandler.guardianPauseCycle.selector;
+        selectors[12] = PerpHandler.guardianReduceClaim.selector;
+        selectors[13] = PerpHandler.guardianTighten.selector;
 
         targetContract(address(handler));
         targetSelector(FuzzSelector({addr: address(handler), selectors: selectors}));
@@ -121,6 +141,33 @@ contract PerpInvariantTest is Base {
         for (uint256 i = 0; i < closed.length; i++) {
             assertEq(perp.positionOwner(closed[i]), address(0), "closed position retains an owner");
         }
+    }
+
+    /// @dev The instant bucket's availability never exceeds its capacity.
+    function invariant_bucketAvailableLeqCapacity() public view {
+        (uint128 capacity, uint128 available,,) = controller.rateLimit();
+        assertLe(available, capacity, "bucket availability exceeds capacity");
+    }
+
+    /// @dev The claim book always reconciles: the sum of pending claims' current amounts equals the
+    /// reserved-liability counter, through creations, reductions, cancellations, and releases.
+    function invariant_claimBookMatchesReserved() public view {
+        uint256 next = controller.nextClaimId();
+        uint256 sumPending = 0;
+        for (uint256 id = 1; id < next; id++) {
+            (, uint128 currentAmount,,, IWithdrawalController.ClaimStatus status,) = controller.claims(id);
+            if (status == IWithdrawalController.ClaimStatus.Pending) sumPending += currentAmount;
+        }
+        assertEq(sumPending, controller.totalReserved(), "claim book diverged from reserved liability");
+    }
+
+    /// @dev The controller's USDC balance always covers the total reserved for pending claims.
+    function invariant_controllerCoversReserved() public view {
+        assertGe(
+            SafeTransferLib.balanceOf(USDC, address(controller)),
+            controller.totalReserved(),
+            "controller USDC short of reserved claims"
+        );
     }
 
     /// @dev Active positions must carry positive margin.

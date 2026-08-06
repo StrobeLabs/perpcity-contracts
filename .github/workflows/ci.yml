@@ -55,7 +55,10 @@ jobs:
           version: v1.7.0
 
       - name: Check contract sizes against the EIP-170/EIP-3860 limits
-        run: forge build --sizes --skip test --skip script
+        # Glob-scoped to production sources: bare "--skip test" only excludes *.t.sol, so test HELPERS
+        # (invariant handlers, bases) would be counted against EIP-170 - a limit foundry itself relaxes
+        # when running tests.
+        run: forge build --sizes --skip 'test/**' --skip 'script/**'
 
   unit:
     runs-on:

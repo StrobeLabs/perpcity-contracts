@@ -14,7 +14,6 @@ import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
@@ -83,6 +82,12 @@ contract Perp is IUnlockCallback, Ownable {
     using SafeCastLib for *;
 
     IProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER;
+    /// @dev Routes every external USDC payout; the zero address disables routing (payouts wire directly).
+    /// Rotatable by the governor so a market is never locked into one controller implementation.
+    address public withdrawalController;
+    /// @notice Delayed-authority for this market: loosens withdrawal protections and rotates the controller.
+    /// Each market creator supplies its own, so no protocol-wide role governs third-party markets.
+    address public governor;
 
     uint256 public immutable EMA_WINDOW;
     PoolId public immutable POOL_ID;
@@ -109,12 +114,16 @@ contract Perp is IUnlockCallback, Ownable {
         IProtocolFeeManager protocolFeeManager,
         uint256 _protocolFee,
         address owner,
+        address governor_,
+        address withdrawalController_,
         Modules memory _modules,
         PoolKey memory _poolKey,
         uint24 emaWindow,
         uint128 index
     ) {
         PROTOCOL_FEE_MANAGER = protocolFeeManager;
+        governor = governor_;
+        withdrawalController = withdrawalController_;
         protocolFee = _protocolFee;
         _initializeOwner(owner);
 
@@ -187,7 +196,13 @@ contract Perp is IUnlockCallback, Ownable {
     }
 
     function env() internal view returns (Env memory) {
-        return Env({modules: modules, poolId: POOL_ID, emaWindow: EMA_WINDOW, protocolFee: protocolFee});
+        return Env({
+            modules: modules,
+            poolId: POOL_ID,
+            emaWindow: EMA_WINDOW,
+            protocolFee: protocolFee,
+            withdrawalController: withdrawalController
+        });
     }
 
     /* POSITION OWNERSHIP */
@@ -316,16 +331,16 @@ contract Perp is IUnlockCallback, Ownable {
 
     function collectCreatorFees(address recipient) external onlyOwner {
         uint80 creatorFees = s.feeFund.creatorFees;
-        SafeTransferLib.safeTransfer(USDC, recipient, creatorFees);
         s.feeFund.creatorFees = 0;
+        PerpLogic.releasePayout(env(), recipient, creatorFees);
         emit CreatorFeesCollected(creatorFees, recipient);
     }
 
     function collectProtocolFees(address recipient) external {
         if (!PROTOCOL_FEE_MANAGER.canCollectProtocolFees(msg.sender)) revert UnauthorizedCaller();
         uint80 protocolFees = s.feeFund.protocolFees;
-        SafeTransferLib.safeTransfer(USDC, recipient, protocolFees);
         s.feeFund.protocolFees = 0;
+        PerpLogic.releasePayout(env(), recipient, protocolFees);
         emit ProtocolFeesCollected(protocolFees, recipient);
     }
 
@@ -412,6 +427,11 @@ contract Perp is IUnlockCallback, Ownable {
         if (positionRecipient != posOwner) _updatePositionOwner(posId, posOwner, positionRecipient);
     }
 
+    modifier onlyGovernor() {
+        if (msg.sender != governor) revert NotGovernor();
+        _;
+    }
+
     function _validateMarginInput(uint128 margin) internal pure {
         if (margin > uint128(type(int128).max)) revert MarginTooHigh();
     }
@@ -425,6 +445,21 @@ contract Perp is IUnlockCallback, Ownable {
         if (!permissionlessDonationsEnabled && msg.sender != owner()) revert DonationsRestricted();
         if (amount == 0) revert ZeroAmount();
         PerpLogic.donate(s, amount);
+    }
+
+    /// @notice Rotates the market's withdrawal controller. New payouts route through the new controller;
+    /// the old one keeps custody of its pending claims, which stay releasable there under its own guardian
+    /// and governor, so no claim migration is required.
+    function setWithdrawalController(address newController) external onlyGovernor {
+        withdrawalController = newController;
+        emit WithdrawalControllerSet(newController);
+    }
+
+    /// @notice Hands this market's delayed authority to a successor governor.
+    function setGovernor(address newGovernor) external onlyGovernor {
+        if (newGovernor == address(0)) revert ZeroAddress();
+        governor = newGovernor;
+        emit GovernorSet(newGovernor);
     }
 
     function touch() external {
