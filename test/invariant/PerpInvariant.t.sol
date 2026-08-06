@@ -24,6 +24,11 @@ contract PerpInvariantTest is Base {
         (IBeacon beacon, Perp deployed,) = deployBeaconAndPerp();
         perp = deployed;
 
+        // Donations are owner-restricted by default; enable the permissionless path so the
+        // donate handler can keep contributing from arbitrary actors.
+        vm.prank(FEE_RECIPIENT);
+        perp.setPermissionlessDonationsEnabled(true);
+
         address[] memory initialActors = new address[](4);
         initialActors[0] = makeAddr("alice");
         initialActors[1] = makeAddr("bob");
