@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Perp} from "./Perp.sol";
 import "./libraries/Structs.sol";
 import {LibClone} from "@solady/src/utils/LibClone.sol";
 import {IPerpFactory} from "./interfaces/IPerpFactory.sol";
+import {IPerpDeployer} from "./interfaces/IPerpDeployer.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {IPerpGuardHook} from "./interfaces/IPerpGuardHook.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
@@ -20,9 +20,11 @@ import {Q96, MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96, TICK_SPACING, POOL_MANAGER}
 /// official Perp City factory.
 ///
 /// @dev CREATION FLOW
-/// Creating a market deploys two accounting-token clones, sorts them as currency0 and currency1, deploys the Perp,
-/// initializes the Uniswap V4 pool, initializes accounting-token balances through the PoolManager unlock callback,
-/// registers the pool's Perp in the guard hook, and marks the Perp as factory-created.
+/// Creating a market deploys two accounting-token clones, sorts them as currency0 and currency1, deploys the Perp
+/// through the PerpDeployer, initializes the Uniswap V4 pool, initializes accounting-token balances through the
+/// PoolManager unlock callback, registers the pool's Perp in the guard hook, and marks the Perp as factory-created.
+/// Deployment is delegated to the PerpDeployer so the Perp creation code does not live in this contract's runtime
+/// bytecode, which would push it over the EIP-170 contract size limit.
 
 contract PerpFactory is IPerpFactory {
     using FixedPointMathLib for *;
@@ -31,13 +33,20 @@ contract PerpFactory is IPerpFactory {
     address public immutable ACCOUNTING_TOKEN_IMPL;
     IProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER;
     address public immutable PERP_GUARD_HOOK;
+    IPerpDeployer public immutable PERP_DEPLOYER;
 
     mapping(address => bool) public perps;
 
-    constructor(address accountingTokenImpl, IProtocolFeeManager protocolFeeManager, address perpGuardHook) {
+    constructor(
+        address accountingTokenImpl,
+        IProtocolFeeManager protocolFeeManager,
+        address perpGuardHook,
+        IPerpDeployer perpDeployer
+    ) {
         ACCOUNTING_TOKEN_IMPL = accountingTokenImpl;
         PROTOCOL_FEE_MANAGER = protocolFeeManager;
         PERP_GUARD_HOOK = perpGuardHook;
+        PERP_DEPLOYER = perpDeployer;
     }
 
     function createPerp(
@@ -72,19 +81,17 @@ contract PerpFactory is IPerpFactory {
 
         uint256 protocolFee = PROTOCOL_FEE_MANAGER.protocolFee();
 
-        perp = address(
-            new Perp(
-                PROTOCOL_FEE_MANAGER,
-                protocolFee,
-                owner,
-                name,
-                symbol,
-                tokenUri,
-                modules,
-                poolKey,
-                emaWindow,
-                indexX96.toUint128()
-            )
+        perp = PERP_DEPLOYER.deployPerp(
+            PROTOCOL_FEE_MANAGER,
+            protocolFee,
+            owner,
+            name,
+            symbol,
+            tokenUri,
+            modules,
+            poolKey,
+            emaWindow,
+            indexX96.toUint128()
         );
 
         int24 tick = POOL_MANAGER.initialize(poolKey, sqrtIndexX96);

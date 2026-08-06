@@ -5,6 +5,7 @@ import {Script} from "forge-std/Script.sol";
 import {ModuleRegistry} from "../src/ModuleRegistry.sol";
 import {IModuleRegistry} from "../src/interfaces/IModuleRegistry.sol";
 import {PerpFactory} from "../src/PerpFactory.sol";
+import {PerpDeployer} from "../src/PerpDeployer.sol";
 import {PerpGuardHook} from "../src/PerpGuardHook.sol";
 import {ProtocolFeeManager} from "../src/ProtocolFeeManager.sol";
 import {AccountingToken} from "../src/AccountingToken.sol";
@@ -94,12 +95,13 @@ contract Deploy is Script {
 
         AccountingToken accountingTokenImpl = new AccountingToken();
         ProtocolFeeManager protocolFeeManager = new ProtocolFeeManager(OWNER);
+        PerpDeployer perpDeployer = new PerpDeployer();
 
         address predictedFactory = vm.computeCreateAddress(msg.sender, vm.getNonce(msg.sender));
         (address perpGuardHookAddress, bytes32 hookSalt) = _findHookSalt(predictedFactory);
 
         PerpFactory perpFactory =
-            new PerpFactory(address(accountingTokenImpl), protocolFeeManager, perpGuardHookAddress);
+            new PerpFactory(address(accountingTokenImpl), protocolFeeManager, perpGuardHookAddress, perpDeployer);
         require(address(perpFactory) == predictedFactory, "wrong predicted factory");
 
         PerpGuardHook perpGuardHook = new PerpGuardHook{salt: hookSalt}(address(perpFactory));
@@ -112,6 +114,7 @@ contract Deploy is Script {
         console2.log("fees", address(fees));
         console2.log("marginRatios", address(marginRatios));
         console2.log("priceImpact", address(priceImpact));
+        console2.log("perpDeployer", address(perpDeployer));
         console2.log("perpFactory", address(perpFactory));
         console2.log("perpGuardHook", address(perpGuardHook));
         console2.logBytes32(hookSalt);

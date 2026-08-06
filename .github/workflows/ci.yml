@@ -36,6 +36,27 @@ jobs:
 
       - run: forge fmt --check
 
+  sizes:
+    runs-on:
+      group: Anvil Runners
+    steps:
+      - name: Setup SSH for private submodules
+        uses: webfactory/ssh-agent@dc588b651fe13675774614f8e6a936a468676387 # v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.0
+
+      - name: Checkout submodules
+        run: git submodule update --init --recursive
+
+      - uses: foundry-rs/foundry-toolchain@c7450ba673e133f5ee30098b3b54f444d3a2ca2d # v1
+        with:
+          version: v1.7.0
+
+      - name: Check contract sizes against the EIP-170/EIP-3860 limits
+        run: forge build --sizes --skip test --skip script
+
   unit:
     runs-on:
       group: Anvil Runners
