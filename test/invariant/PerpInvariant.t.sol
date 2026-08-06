@@ -104,7 +104,7 @@ contract PerpInvariantTest is Base {
         }
     }
 
-    /// @dev Active positions must have a holder (NFT not burned).
+    /// @dev Active positions must have a nonzero recorded owner.
     function invariant_activePositionsHaveOwners() public view {
         uint256[] memory active = ghosts.activePositions();
         for (uint256 i = 0; i < active.length; i++) {

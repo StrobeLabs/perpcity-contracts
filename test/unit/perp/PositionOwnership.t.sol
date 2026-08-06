@@ -16,6 +16,8 @@ import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 /// liquidations, cleared by full closes and full liquidations, and reassigned only by a successful
 /// backstop. Withdrawal and close-proceeds payout assertions live in the AdjustTaker suite;
 /// liquidation-proceeds payout direction is asserted here.
+contract PlainContractHolder {}
+
 contract PositionOwnershipTest is Base {
     using SafeTransferLib for address;
     using SafeCastLib for *;
@@ -105,6 +107,19 @@ contract PositionOwnershipTest is Base {
         taker1Params.holder = address(0);
         vm.expectRevert(ZeroAddress.selector);
         perp.openTaker(taker1Params);
+    }
+
+    function test_openMaker_ContractWithoutReceiverCanOwnPositions() public {
+        address contractHolder = address(new PlainContractHolder());
+        maker1Params.holder = contractHolder;
+
+        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.startPrank(MAKER_1_OPENER);
+        USDC.safeApprove(address(perp), MAKER_1_MARGIN);
+        uint256 posId = perp.openMaker(maker1Params);
+        vm.stopPrank();
+
+        assertEq(perp.positionOwner(posId), contractHolder, "contract without receiver interface owns the position");
     }
 
     function test_positionIds_MonotonicAndNeverReused() public {
