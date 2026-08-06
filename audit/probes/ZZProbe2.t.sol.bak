@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {Base} from "./UnitBase.sol";
+import {Perp} from "../src/Perp.sol";
+import {console2} from "forge-std/console2.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import "../src/libraries/Constants.sol";
+import "../src/libraries/Structs.sol";
+import "../src/libraries/Errors.sol";
+
+contract ZZProbe2Test is Base {
+    using SafeTransferLib for address;
+
+    Perp public perp;
+
+    function setUp() public override {
+        super.setUp();
+        perp = Perp(
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
+        );
+    }
+
+    function fund(address who, uint128 amt) internal {
+        deal(USDC, who, amt);
+        vm.prank(who);
+        USDC.safeApprove(address(perp), amt);
+    }
+
+    /// Probe A: the index LEVEL cancels out of the mark price (pure module property).
+    function test_probe_markIndexCancels() public view {
+        uint256 P = 50 * Q96; // amm spot
+        uint256 Ea = 50 * Q96; // amm ema
+        // steady state at index 50
+        console2.log("mark, index=50, emaIndex=50 :", PRICING.fairPrice(P, 50 * Q96, Ea, 50 * Q96) / Q96);
+        // steady state at index 20 (index fully crashed, EMA caught up)
+        console2.log("mark, index=20, emaIndex=20 :", PRICING.fairPrice(P, 20 * Q96, Ea, 20 * Q96) / Q96);
+        // steady state at index 500
+        console2.log("mark, index=500, emaIndex=500:", PRICING.fairPrice(P, 500 * Q96, Ea, 500 * Q96) / Q96);
+        // instantaneous amm move to 55 with everything else unchanged
+        console2.log("mark, amm=55 (ema 50)        :", PRICING.fairPrice(55 * Q96, 50 * Q96, Ea, 50 * Q96) / Q96);
+        // instantaneous index move to 60, emaIndex still 50
+        console2.log("mark, index=60 spot, emaI=50 :", PRICING.fairPrice(P, 60 * Q96, Ea, 50 * Q96) / Q96);
+        // the clamp branch: emaIndex far above index + emaAmm
+        console2.log("mark, clamp branch           :", PRICING.fairPrice(P, 1 * Q96, Ea, 500 * Q96) / Q96);
+    }
+
+    /// Probe B: drive bad debt via funding and watch totalMargin vs the real USDC balance.
+    function test_probe_badDebtLedger() public {
+        fund(MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.prank(MAKER_1_OPENER);
+        uint256 m1 = perp.openMaker(maker1Params);
+
+        fund(MAKER_2_OPENER, MAKER_2_MARGIN);
+        vm.prank(MAKER_2_OPENER);
+        uint256 m2 = perp.openMaker(maker2Params);
+
+        OpenTakerParams memory tp = OpenTakerParams({
+            holder: TAKER_1_HOLDER, margin: 6e6, perpDelta: 0.9e6, amt1Limit: type(uint256).max
+        });
+        fund(TAKER_1_OPENER, 6e6);
+        vm.prank(TAKER_1_OPENER);
+        uint256 t1 = perp.openTaker(tp);
+
+        console2.log("=== after opens ===");
+        logLedger();
+
+        // crash the index so funding turns strongly positive (longs pay)
+        updateBeacon(20 * Q96);
+        vm.warp(block.timestamp + 2 hours);
+        perp.touch(); // lets emaIndex fall and sets a large positive funding rate
+        console2.log("fundingPerDay after touch:", perp.rates().fundingPerDay);
+
+        vm.warp(block.timestamp + 2 days);
+        perp.touch(); // accrue 2 days at that rate
+        console2.log("=== after funding accrual ===");
+        logLedger();
+
+        vm.prank(LIQUIDATOR);
+        try perp.liquidateTaker(t1, LIQUIDATION_FEE_RECIPIENT, 0.9e6) {
+            console2.log("liquidated taker fully");
+        } catch (bytes memory err) {
+            console2.log("liquidateTaker reverted:");
+            console2.logBytes(err);
+        }
+        console2.log("=== after liquidation ===");
+        logLedger();
+        console2.log("liq fee recipient usdc:", SafeTransferLib.balanceOf(USDC, LIQUIDATION_FEE_RECIPIENT));
+
+        // now unwind the makers and see whether the ledger can be drained
+        unwindMaker(m1, MAKER_1_HOLDER, MAKER_1_LIQUIDITY);
+        console2.log("=== after maker1 close ===");
+        logLedger();
+        unwindMaker(m2, MAKER_2_HOLDER, MAKER_2_LIQUIDITY);
+        console2.log("=== after maker2 close ===");
+        logLedger();
+    }
+
+    function unwindMaker(uint256 posId, address holder, uint128 liq) internal {
+        AdjustMakerParams memory ap = AdjustMakerParams({
+            posId: posId, marginDelta: 0, liquidityDelta: -int128(liq), amt0Limit: 0, amt1Limit: 0
+        });
+        vm.prank(holder);
+        try perp.adjustMaker(ap) {
+            console2.log("maker closed", posId);
+        } catch (bytes memory err) {
+            console2.log("maker close reverted", posId);
+            console2.logBytes(err);
+        }
+    }
+
+    function logLedger() internal view {
+        SolvencyState memory sv = perp.solvencyState();
+        FeeFund memory ff = perp.feeFund();
+        uint256 bal = SafeTransferLib.balanceOf(USDC, address(perp));
+        console2.log("usdc balance ", bal);
+        console2.log("totalMargin  ", sv.totalMargin);
+        console2.log("badDebt      ", sv.badDebt);
+        console2.log("insurance    ", ff.insurance);
+        console2.log("creatorFees  ", ff.creatorFees);
+        console2.log("protocolFees ", ff.protocolFees);
+    }
+}

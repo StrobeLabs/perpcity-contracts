@@ -1,0 +1,164 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {Base} from "./UnitBase.sol";
+import {Perp} from "../src/Perp.sol";
+import {console2} from "forge-std/console2.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import "../src/libraries/Constants.sol";
+import "../src/libraries/Structs.sol";
+import "../src/libraries/Errors.sol";
+
+contract ZZProbeTest is Base {
+    using SafeTransferLib for address;
+
+    Perp public perp;
+
+    function setUp() public override {
+        super.setUp();
+        perp = Perp(
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
+        );
+    }
+
+    function fund(address who, uint128 amt) internal {
+        deal(USDC, who, amt);
+        vm.prank(who);
+        USDC.safeApprove(address(perp), amt);
+    }
+
+    /// Probe 1: far-out-of-the-money short capacity per dollar of margin.
+    function test_probe_farOtmShortCapacity() public {
+        // baseline: at-the-money maker
+        fund(MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.prank(MAKER_1_OPENER);
+        uint256 atmId = perp.openMaker(maker1Params);
+        Maker memory atm = makerDetails(perp, atmId);
+        console2.log("ATM margin (usdc)", MAKER_1_MARGIN);
+        console2.log("ATM cap.long ", atm.capacity.long);
+        console2.log("ATM cap.short", atm.capacity.short);
+
+        // far-below-spot maker at the very bottom of the allowed tick range
+        uint128 margin = MIN_OPENING_MARGIN; // 5 USDC
+        fund(MAKER_2_OPENER, margin);
+
+        OpenMakerParams memory p = OpenMakerParams({
+            holder: MAKER_2_HOLDER,
+            margin: margin,
+            tickLower: MIN_TICK,
+            tickUpper: MIN_TICK + TICK_SPACING,
+            liquidity: 3_000_000_000_000, // 3e12
+            maxAmt0In: type(uint256).max,
+            maxAmt1In: type(uint256).max
+        });
+
+        vm.prank(MAKER_2_OPENER);
+        uint256 otmId = perp.openMaker(p);
+        Maker memory otm = makerDetails(perp, otmId);
+        Position memory otmPos = position(perp, otmId);
+        console2.log("OTM margin (usdc)", margin);
+        console2.log("OTM delta.amount0", otmPos.delta.amount0());
+        console2.log("OTM delta.amount1", otmPos.delta.amount1());
+        console2.log("OTM cap.long ", otm.capacity.long);
+        console2.log("OTM cap.short", otm.capacity.short);
+
+        Capacity memory cap = perp.capacity();
+        console2.log("GLOBAL cap.long ", cap.long);
+        console2.log("GLOBAL cap.short", cap.short);
+    }
+
+    /// Probe 2: does the far-OTM maker capture utilization rent, and can it be liquidated?
+    function test_probe_farOtmRentCapture() public {
+        fund(MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.prank(MAKER_1_OPENER);
+        uint256 atmId = perp.openMaker(maker1Params);
+
+        uint128 margin = MIN_OPENING_MARGIN;
+        fund(MAKER_2_OPENER, margin);
+        OpenMakerParams memory p = OpenMakerParams({
+            holder: MAKER_2_HOLDER,
+            margin: margin,
+            tickLower: MIN_TICK,
+            tickUpper: MIN_TICK + TICK_SPACING,
+            liquidity: 3_000_000_000_000,
+            maxAmt0In: type(uint256).max,
+            maxAmt1In: type(uint256).max
+        });
+        vm.prank(MAKER_2_OPENER);
+        uint256 otmId = perp.openMaker(p);
+
+        // a short taker consumes short capacity
+        fund(TAKER_2_OPENER, TAKER_2_MARGIN);
+        vm.prank(TAKER_2_OPENER);
+        perp.openTaker(taker2Params);
+
+        vm.warp(block.timestamp + 7 days);
+        perp.touch();
+
+        Cumulatives memory c = cumulatives(perp);
+        console2.log("shortUtilPaymentsX96 (per perp)", c.shortUtilPaymentsX96);
+        console2.log("shortUtilEarningsX96 (per cap) ", c.shortUtilEarningsX96);
+
+        Maker memory otm = makerDetails(perp, otmId);
+        Maker memory atm = makerDetails(perp, atmId);
+        uint256 otmEarn = uint256(otm.capacity.short) * c.shortUtilEarningsX96 / Q96;
+        uint256 atmEarn = uint256(atm.capacity.short) * c.shortUtilEarningsX96 / Q96;
+        console2.log("OTM maker short-util earnings (usdc units)", otmEarn);
+        console2.log("ATM maker short-util earnings (usdc units)", atmEarn);
+
+        // is the OTM maker liquidatable?
+        vm.prank(LIQUIDATOR);
+        try perp.liquidateMaker(otmId, LIQUIDATION_FEE_RECIPIENT, 1_000_000_000_000) {
+            console2.log("OTM maker WAS liquidatable");
+        } catch (bytes memory err) {
+            console2.log("OTM maker NOT liquidatable, revert:");
+            console2.logBytes(err);
+        }
+    }
+
+    /// Probe 3: totalMargin bookkeeping vs actual USDC when insurance absorbs a loss / socialization runs.
+    function test_probe_totalMarginDrift() public {
+        fund(MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.prank(MAKER_1_OPENER);
+        perp.openMaker(maker1Params);
+
+        fund(TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.prank(TAKER_1_OPENER);
+        uint256 t1 = perp.openTaker(taker1Params);
+
+        console2.log("--- after opens ---");
+        logLedger();
+
+        // move index down hard and let time pass so the long taker becomes insolvent
+        updateBeacon(20 * Q96);
+        vm.warp(block.timestamp + 14 days);
+        perp.touch();
+
+        console2.log("--- after 14d + index 50->20 ---");
+        logLedger();
+
+        vm.prank(LIQUIDATOR);
+        try perp.liquidateTaker(t1, LIQUIDATION_FEE_RECIPIENT, uint128(uint256(TAKER_1_PERP_DELTA))) {
+            console2.log("liquidated taker fully");
+        } catch (bytes memory err) {
+            console2.log("liquidateTaker reverted:");
+            console2.logBytes(err);
+        }
+
+        console2.log("--- after liquidation ---");
+        logLedger();
+    }
+
+    function logLedger() internal view {
+        SolvencyState memory sv = perp.solvencyState();
+        FeeFund memory ff = perp.feeFund();
+        uint256 bal = SafeTransferLib.balanceOf(USDC, address(perp));
+        console2.log("usdc balance     ", bal);
+        console2.log("totalMargin      ", sv.totalMargin);
+        console2.log("badDebt          ", sv.badDebt);
+        console2.log("insurance        ", ff.insurance);
+        console2.log("creatorFees      ", ff.creatorFees);
+        console2.log("protocolFees     ", ff.protocolFees);
+    }
+}
