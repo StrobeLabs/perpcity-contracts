@@ -14,6 +14,7 @@ contract TransferMarginSolvencyHarness {
     PerpStorage internal s;
 
     function seed(uint128 badDebt_, uint128 totalMargin_) external {
+        s.tvlCap = type(uint256).max;
         s.solvencyState.badDebt = badDebt_;
         s.solvencyState.totalMargin = totalMargin_;
     }
