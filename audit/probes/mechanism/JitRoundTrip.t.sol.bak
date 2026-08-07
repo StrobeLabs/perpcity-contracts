@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {Base} from "../UnitBase.sol";
+import {Perp} from "../../src/Perp.sol";
+import {console2} from "forge-std/console2.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import "../../src/libraries/Constants.sol";
+import "../../src/libraries/Structs.sol";
+import "../../src/libraries/Errors.sol";
+
+contract JitRoundTrip is Base {
+    using SafeTransferLib for address;
+
+    Perp public perp;
+    address public ATTACKER = makeAddr("ATTACKER");
+
+    uint128 constant JIT_LIQ = 20_000_000_000;
+    uint128 constant JIT_MARGIN = 2000e6;
+    int256 constant SIZE = 1.0e6;
+
+    function setUp() public override {
+        super.setUp();
+        perp = Perp(
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
+        );
+        fund(MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.prank(MAKER_1_OPENER);
+        perp.openMaker(maker1Params);
+        fund(MAKER_2_OPENER, MAKER_2_MARGIN);
+        vm.prank(MAKER_2_OPENER);
+        perp.openMaker(maker2Params);
+        fund(ATTACKER, 100_000_000e6);
+    }
+
+    function fund(address who, uint128 amt) internal {
+        deal(USDC, who, amt);
+        vm.prank(who);
+        USDC.safeApprove(address(perp), amt);
+    }
+
+    function tickNow() internal view returns (int24 t) {
+        (t,,,) = perp.poolState();
+    }
+
+    function bal() internal view returns (int256) {
+        return int256(SafeTransferLib.balanceOf(USDC, ATTACKER));
+    }
+
+    /// probe the terminal tick of a swap of `size` from current state
+    function terminalTick(int256 size) internal returns (int24 t) {
+        uint256 snapId = vm.snapshotState();
+        vm.prank(ATTACKER);
+        perp.openTaker(
+            OpenTakerParams({
+                holder: ATTACKER,
+                margin: 100e6,
+                perpDelta: size,
+                amt1Limit: size > 0 ? MAX_AMT1_IN : MIN_AMT1_OUT
+            })
+        );
+        t = tickNow();
+        vm.revertToState(snapId);
+    }
+
+    function floorSpacing(int24 t) internal pure returns (int24) {
+        int24 f = (t / TICK_SPACING) * TICK_SPACING;
+        if (t < 0 && f != t) f -= TICK_SPACING;
+        return f;
+    }
+
+    /// open a JIT maker straddling the terminal tick of the upcoming swap of `size`
+    function openJit(int256 size) internal returns (uint256 id, int24 lo, int24 hi) {
+        int24 t = terminalTick(size);
+        lo = floorSpacing(t);
+        hi = lo + TICK_SPACING;
+        vm.prank(ATTACKER);
+        id = perp.openMaker(
+            OpenMakerParams({
+                holder: ATTACKER,
+                margin: JIT_MARGIN,
+                tickLower: lo,
+                tickUpper: hi,
+                liquidity: JIT_LIQ,
+                maxAmt0In: MAX_AMT0_IN,
+                maxAmt1In: MAX_AMT1_IN
+            })
+        );
+    }
+
+    /// fully unwind a JIT maker: remove all liquidity (converts to taker on residual), then flatten
+    function closeJit(uint256 id) internal {
+        vm.prank(ATTACKER);
+        perp.adjustMaker(
+            AdjustMakerParams({
+                posId: id,
+                liquidityDelta: -int128(JIT_LIQ),
+                marginDelta: 0,
+                amt0Limit: 0,
+                amt1Limit: 0
+            })
+        );
+        int128 residual = perp.positions(id).delta.amount0();
+        console2.log("  jit residual perp ", residual);
+        if (residual != 0) {
+            vm.prank(ATTACKER);
+            perp.adjustTaker(
+                AdjustTakerParams({
+                    posId: id,
+                    perpDelta: -int256(residual),
+                    marginDelta: 0,
+                    amt1Limit: residual < 0 ? MAX_AMT1_IN : MIN_AMT1_OUT
+                })
+            );
+        }
+    }
+
+    function roundTrip(bool jit) internal returns (int256 cost) {
+        int256 start = bal();
+
+        // ---- leg 1: buy ----
+        uint256 j1;
+        if (jit) (j1,,) = openJit(SIZE);
+        vm.prank(ATTACKER);
+        uint256 pid = perp.openTaker(
+            OpenTakerParams({holder: ATTACKER, margin: 100e6, perpDelta: SIZE, amt1Limit: MAX_AMT1_IN})
+        );
+        console2.log("  tick after buy    ", tickNow());
+        if (jit) closeJit(j1);
+
+        // ---- leg 2: sell back ----
+        uint256 j2;
+        if (jit) (j2,,) = openJit(-SIZE);
+        vm.prank(ATTACKER);
+        perp.adjustTaker(
+            AdjustTakerParams({posId: pid, perpDelta: -SIZE, marginDelta: 0, amt1Limit: MIN_AMT1_OUT})
+        );
+        console2.log("  tick after sell   ", tickNow());
+        if (jit) closeJit(j2);
+
+        cost = start - bal();
+    }
+
+    function test_roundTrip_control() public {
+        int256 c = roundTrip(false);
+        console2.log("CONTROL round trip cost (usdc 1e6):", c);
+    }
+
+    function test_roundTrip_jit() public {
+        int256 c = roundTrip(true);
+        console2.log("JIT round trip cost (usdc 1e6):", c);
+    }
+}

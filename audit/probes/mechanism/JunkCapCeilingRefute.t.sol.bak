@@ -1,0 +1,228 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {Base} from "../Base.sol";
+import {Perp} from "../../src/Perp.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
+import {USDC, MIN_TICK, Q96} from "../../src/libraries/Constants.sol";
+import "../../src/libraries/Structs.sol";
+import "../../src/libraries/Errors.sol";
+
+contract JunkCapCeilingRefuteTest is Base {
+    Perp perp;
+    IBeacon beacon;
+    PoolId poolId;
+
+    address attacker = makeAddr("attacker");
+    address victim = makeAddr("victim");
+
+    function setUp() public override {
+        super.setUp();
+        (beacon, perp, poolId) = deployBeaconAndPerp();
+    }
+
+    function _junk() internal returns (uint256) {
+        return openMaker(perp, attacker, attacker, 5e6, 3_320_000_000_000, MIN_TICK, MIN_TICK + 30);
+    }
+
+    /// CLAIM 3 CORE: "checkUtilization permits OI vastly exceeding the liquidity that can fill a close".
+    /// Test: with 4.98e12 units of registered junk short capacity and only a small honest book,
+    /// try to actually OPEN short OI far beyond the honest book. Does the cap gate let it through?
+    function test_cannotOpenOiBeyondRealBook() public {
+        openMaker(perp); // honest: 200 USDC, ticks ~40-60, L=1e8
+        _junk();
+
+        Capacity memory cap = perp.capacity();
+        emit log_named_uint("registered cap.short", cap.short);
+
+        // try increasingly large shorts, all far below registered capacity
+        int256[5] memory sizes = [int256(-2e6), -5e6, -20e6, -1000e6, -1_000_000e6];
+        for (uint256 i; i < sizes.length; i++) {
+            uint256 snap = vm.snapshotState();
+            deal(USDC, victim, 1_000_000_000e6);
+            vm.startPrank(victim);
+            (bool ok, bytes memory ret) = address(perp).call(
+                abi.encodeCall(
+                    perp.openTaker,
+                    (OpenTakerParams({holder: victim, margin: 1_000_000_000e6, perpDelta: sizes[i], amt1Limit: 1}))
+                )
+            );
+            vm.stopPrank();
+            emit log_named_int("size", sizes[i]);
+            emit log_named_string("opened?", ok ? "YES" : "no");
+            if (!ok) emit log_named_bytes32("revert selector", bytes32(ret));
+            vm.revertToState(snap);
+        }
+    }
+
+    /// What is the largest short actually openable, junk capacity present?
+    function test_maxOpenableShort() public {
+        openMaker(perp);
+        _junk();
+        uint256 lo = 1;
+        uint256 hi = 100e6; // 100 perps
+        for (uint256 i; i < 40; i++) {
+            uint256 mid = (lo + hi + 1) / 2;
+            uint256 snap = vm.snapshotState();
+            deal(USDC, victim, 1_000_000e6);
+            vm.startPrank(victim);
+            (bool okA,) = USDC.call(abi.encodeWithSignature("approve(address,uint256)", address(perp), type(uint256).max));
+            require(okA, "approve");
+            (bool ok,) = address(perp).call(
+                abi.encodeCall(
+                    perp.openTaker,
+                    (
+                        OpenTakerParams({
+                            holder: victim,
+                            margin: 1_000_000e6,
+                            perpDelta: -int256(mid),
+                            amt1Limit: 1
+                        })
+                    )
+                )
+            );
+            vm.stopPrank();
+            vm.revertToState(snap);
+            if (ok) lo = mid;
+            else hi = mid - 1;
+        }
+        emit log_named_uint("max openable short (perp units)", lo);
+        emit log_named_uint("registered cap.short", perp.capacity().short);
+    }
+
+    /// Is a short opened against the honest book closable immediately (no maker exit)?
+    function test_openThenCloseRoundTrip() public {
+        openMaker(perp);
+        _junk();
+        uint256 pos = openTaker(perp, victim, victim, 100e6, -0.4e6);
+        vm.startPrank(victim);
+        perp.adjustTaker(
+            AdjustTakerParams({posId: pos, marginDelta: 0, perpDelta: 0.4e6, amt1Limit: type(uint256).max})
+        );
+        vm.stopPrank();
+        emit log("round trip close SUCCEEDS with junk capacity registered");
+    }
+
+    /// Does the honest maker's FULL exit (the one that strands the short) get blocked
+    /// by the long-side utilization gate on maker->taker conversion?
+    function test_fullExitBlockedByLongGate() public {
+        uint256 honest = openMaker(perp);
+        uint256 shortPos = openTaker(perp, victim, victim, 100e6, -0.4e6);
+        _junk();
+
+        vm.startPrank(MAKER_HOLDER);
+        (bool ok, bytes memory ret) = address(perp).call(
+            abi.encodeCall(
+                perp.adjustMaker,
+                (
+                    AdjustMakerParams({
+                        posId: honest,
+                        marginDelta: 0,
+                        liquidityDelta: -int128(LIQUIDITY),
+                        amt0Limit: 0,
+                        amt1Limit: 0
+                    })
+                )
+            )
+        );
+        vm.stopPrank();
+        emit log_named_string("full exit ok?", ok ? "YES" : "no");
+        if (!ok) emit log_named_bytes32("selector", bytes32(ret));
+        shortPos;
+    }
+
+    /// COUNTERFACTUAL: without junk capacity, is the dust-exit blocked?
+    function test_dustExitBaselineNoJunk() public {
+        uint256 honest = openMaker(perp);
+        openTaker(perp, victim, victim, 100e6, -0.4e6);
+
+        vm.startPrank(MAKER_HOLDER);
+        (bool ok, bytes memory ret) = address(perp).call(
+            abi.encodeCall(
+                perp.adjustMaker,
+                (
+                    AdjustMakerParams({
+                        posId: honest,
+                        marginDelta: 0,
+                        liquidityDelta: -int128(LIQUIDITY - 1),
+                        amt0Limit: 0,
+                        amt1Limit: 0
+                    })
+                )
+            )
+        );
+        vm.stopPrank();
+        emit log_named_string("dust exit ok (no junk)?", ok ? "YES" : "no");
+        if (!ok) emit log_named_bytes32("selector", bytes32(ret));
+
+        // how far CAN the honest maker withdraw without junk capacity?
+        uint256 lo = 0;
+        uint256 hi = LIQUIDITY - 1;
+        for (uint256 i; i < 40; i++) {
+            uint256 mid = (lo + hi + 1) / 2;
+            uint256 snap = vm.snapshotState();
+            vm.startPrank(MAKER_HOLDER);
+            (bool ok2,) = address(perp).call(
+                abi.encodeCall(
+                    perp.adjustMaker,
+                    (
+                        AdjustMakerParams({
+                            posId: honest,
+                            marginDelta: 0,
+                            liquidityDelta: -int128(uint128(mid)),
+                            amt0Limit: 0,
+                            amt1Limit: 0
+                        })
+                    )
+                )
+            );
+            vm.stopPrank();
+            vm.revertToState(snap);
+            if (ok2) lo = mid;
+            else hi = mid - 1;
+        }
+        emit log_named_uint("max removable liquidity without junk (of 1e8)", lo);
+    }
+
+    /// Partial-exit variant: 1 wei of liquidity left. Confirm the strand and then see whether
+    /// a new maker can restore the ability to close.
+    function test_strandThenRescue() public {
+        uint256 honest = openMaker(perp);
+        uint256 shortPos = openTaker(perp, victim, victim, 100e6, -0.4e6);
+        _junk();
+
+        vm.prank(MAKER_HOLDER);
+        perp.adjustMaker(
+            AdjustMakerParams({
+                posId: honest,
+                marginDelta: 0,
+                liquidityDelta: -int128(LIQUIDITY - 1),
+                amt0Limit: 0,
+                amt1Limit: 0
+            })
+        );
+
+        vm.startPrank(victim);
+        (bool ok,) = address(perp).call(
+            abi.encodeCall(
+                perp.adjustTaker,
+                (AdjustTakerParams({posId: shortPos, marginDelta: 0, perpDelta: 0.4e6, amt1Limit: type(uint256).max}))
+            )
+        );
+        vm.stopPrank();
+        emit log_named_string("close after strand ok?", ok ? "YES" : "no");
+
+        // anyone adds liquidity again
+        openMaker(perp, makeAddr("rescuer"), makeAddr("rescuer"), 200e6, LIQUIDITY, TICK_LOWER, TICK_UPPER);
+        vm.startPrank(victim);
+        (bool ok2,) = address(perp).call(
+            abi.encodeCall(
+                perp.adjustTaker,
+                (AdjustTakerParams({posId: shortPos, marginDelta: 0, perpDelta: 0.4e6, amt1Limit: type(uint256).max}))
+            )
+        );
+        vm.stopPrank();
+        emit log_named_string("close after rescue liquidity ok?", ok2 ? "YES" : "no");
+    }
+}

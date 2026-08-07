@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {Base} from "../Base.sol";
+import {Perp} from "../../src/Perp.sol";
+import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {USDC, Q96} from "../../src/libraries/Constants.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import "../../src/libraries/Structs.sol";
+
+contract OracleFreeOptionTest is Base {
+    IBeacon beacon;
+    Perp perp;
+    PoolId poolId;
+
+    address attacker = makeAddr("attacker");
+
+    function setUp() public override {
+        super.setUp();
+        (beacon, perp, poolId) = deployBeaconAndPerp();
+        openMaker(perp, OPEN_MAKER_CALLER, MAKER_HOLDER, 60000e6, 2e10, TICK_LOWER, TICK_UPPER);
+    }
+
+    function _setIndex(uint256 idx) internal {
+        vm.mockCall(address(beacon), abi.encodeWithSelector(IBeacon.index.selector), abi.encode(idx));
+    }
+
+    function _try(uint128 margin, int256 delta) internal returns (bool ok, bytes memory err) {
+        deal(USDC, attacker, margin);
+        vm.startPrank(attacker);
+        SafeTransferLib.safeApprove(USDC, address(perp), margin);
+        (ok, err) = address(perp).call(
+            abi.encodeCall(
+                Perp.openTaker,
+                (OpenTakerParams({holder: attacker, margin: margin, perpDelta: delta, amt1Limit: MAX_AMT1_IN}))
+            )
+        );
+        vm.stopPrank();
+    }
+
+    /// binary search for the minimum margin that lets `delta` perps be opened
+    function _minMargin(int256 delta) internal returns (uint128 lo, bytes memory lastErr) {
+        uint256 snap = vm.snapshot();
+        uint128 hi = 2_000_000e6;
+        uint128 low = 0;
+        bool any;
+        for (uint256 i = 0; i < 40; i++) {
+            if (hi - low <= 1e5) break;
+            uint128 mid = low + (hi - low) / 2;
+            (bool ok, bytes memory e) = _try(mid, delta);
+            vm.revertTo(snap);
+            snap = vm.snapshot();
+            if (ok) {
+                hi = mid;
+                any = true;
+            } else {
+                low = mid;
+                lastErr = e;
+            }
+        }
+        lo = any ? hi : type(uint128).max;
+    }
+
+    function _report(string memory label, int256 delta) internal {
+        (uint128 m, bytes memory e) = _minMargin(delta);
+        emit log_named_int("  perps (1e6=1)", delta);
+        emit log_named_uint("  notional approx USD", uint256(delta) * 50 / 1e6);
+        if (m == type(uint128).max) {
+            emit log_named_string(label, "IMPOSSIBLE at any margin");
+            emit log_named_bytes("  last err", e);
+        } else {
+            emit log_named_uint(string.concat(label, " min margin (USDC 1e6)"), m);
+            emit log_named_uint("  implied leverage x", (uint256(delta) * 50 / 1e6) * 1e6 / m);
+        }
+    }
+
+    function test_A_baseline() public {
+        emit log("=== index at parity (50) ===");
+        _report("baseline", 10e6);
+        _report("baseline", 100e6);
+        _report("baseline", 1000e6);
+    }
+
+    function test_B_index25pctHigh() public {
+        _setIndex(INITIAL_INDEX * 125 / 100);
+        emit log("=== index reported 25% high (62.5) ===");
+        _report("dislocated", 10e6);
+        _report("dislocated", 100e6);
+        _report("dislocated", 1000e6);
+        _report("dislocated", 10000e6);
+    }
+
+    function test_C_index50pctHigh() public {
+        _setIndex(INITIAL_INDEX * 150 / 100);
+        emit log("=== index reported 50% high (75) ===");
+        _report("dislocated", 100e6);
+        _report("dislocated", 1000e6);
+    }
+}

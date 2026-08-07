@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {Base} from "../UnitBase.sol";
+import {Perp} from "../../src/Perp.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import "../../src/libraries/Constants.sol";
+import "../../src/libraries/Errors.sol";
+import "../../src/libraries/Structs.sol";
+import {console2} from "forge-std/console2.sol";
+
+/// Case B of the claim: full maker liquidation producing a SHORT residual zombie
+/// with zero margin, then a second (guaranteed) bad-debt liquidation whose payout is
+/// the liquidator's 1% fee.
+contract ZombieCaseB is Base {
+    using SafeTransferLib for address;
+
+    Perp public perp;
+
+    address public immutable HELPER = makeAddr("HELPER");
+    address public immutable ROT = makeAddr("ROT"); // maker that will be left to rot
+    address public immutable LIQ = makeAddr("LIQ"); // the "attacker" / liquidator
+
+    int24 public constant H_LOWER = 30000; // ~$20
+    int24 public constant H_UPPER = 54990; // ~$244
+    uint128 public constant H_LIQ = 3e9;
+
+    uint256 public rotId;
+    uint256 public n;
+
+    function setUp() public override {
+        super.setUp();
+        perp = Perp(
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
+        );
+        deal(USDC, HELPER, 400_000e6);
+        vm.startPrank(HELPER);
+        USDC.safeApprove(address(perp), type(uint256).max);
+        perp.openMaker(
+            OpenMakerParams({
+                holder: HELPER,
+                margin: 400_000e6,
+                tickLower: H_LOWER,
+                tickUpper: H_UPPER,
+                liquidity: H_LIQ,
+                maxAmt0In: MAX_AMT0_IN,
+                maxAmt1In: MAX_AMT1_IN
+            })
+        );
+        vm.stopPrank();
+    }
+
+    function _amm() internal view returns (uint256) {
+        (,, uint256 a,) = perp.poolState();
+        return a * 1e6 / Q96;
+    }
+
+    function _push(int256 perps) internal returns (bool ok) {
+        address w = address(uint160(0x770000 + n++));
+        uint256 notional = uint256(perps < 0 ? -perps : perps) * _amm() / 1e6;
+        uint128 m = uint128(notional * 3);
+        deal(USDC, w, m);
+        vm.startPrank(w);
+        USDC.safeApprove(address(perp), type(uint256).max);
+        (ok,) = address(perp).call(
+            abi.encodeCall(
+                perp.openTaker,
+                (
+                    OpenTakerParams({
+                        holder: w,
+                        margin: m,
+                        perpDelta: perps,
+                        amt1Limit: perps > 0 ? MAX_AMT1_IN : MIN_AMT1_OUT
+                    })
+                )
+            )
+        );
+        vm.stopPrank();
+        if (trackIndex) {
+            (,, uint256 a,) = perp.poolState();
+            updateBeacon(a);
+        }
+        skip(30 minutes);
+        perp.touch();
+    }
+
+    bool public trackIndex;
+
+    /// price BELOW range at open -> maker holds all perps (token0); price rises through
+    /// the range -> maker ends net SHORT.  Question: can margin' hit 0 (bad-debt path)?
+    function test_caseB_shortZombie() public {
+        trackIndex = true;
+        console2.log("start amm", _amm());
+        // range just above spot
+        int24 lo = 39300;
+        int24 hi = 39690;
+        uint128 liq = 1.0e9;
+
+        deal(USDC, ROT, 1_000_000e6);
+        vm.startPrank(ROT);
+        USDC.safeApprove(address(perp), type(uint256).max);
+        rotId = perp.openMaker(
+            OpenMakerParams({
+                holder: ROT,
+                margin: 1_000_000e6,
+                tickLower: lo,
+                tickUpper: hi,
+                liquidity: liq,
+                maxAmt0In: MAX_AMT0_IN,
+                maxAmt1In: MAX_AMT1_IN
+            })
+        );
+        vm.stopPrank();
+        Position memory p0 = position(perp, rotId);
+        console2.log("perp leg deposited A0", uint256(uint128(-p0.delta.amount0())));
+        console2.log("usd leg", p0.delta.amount1());
+        console2.log("margin", p0.margin);
+
+        // withdraw margin down to the liquidation ratio to make it as thin as allowed
+        uint128 lowM;
+        {
+            uint128 loB = 0;
+            uint128 hiB = p0.margin;
+            for (uint256 i = 0; i < 40; i++) {
+                uint128 mid = (loB + hiB) / 2;
+                if (mid == loB) break;
+                uint256 sn = vm.snapshotState();
+                vm.prank(ROT);
+                (bool okw,) = address(perp).call(
+                    abi.encodeCall(
+                        perp.adjustMaker,
+                        (
+                            AdjustMakerParams({
+                                posId: rotId,
+                                marginDelta: -int128(mid),
+                                liquidityDelta: 0,
+                                amt0Limit: 0,
+                                amt1Limit: 0
+                            })
+                        )
+                    )
+                );
+                vm.revertToState(sn);
+                if (okw) {
+                    loB = mid;
+                    lowM = mid;
+                } else {
+                    hiB = mid;
+                }
+            }
+        }
+        console2.log("max withdrawable", lowM);
+        vm.prank(ROT);
+        perp.adjustMaker(
+            AdjustMakerParams({posId: rotId, marginDelta: -int128(lowM), liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0})
+        );
+        console2.log("margin after withdraw", position(perp, rotId).margin);
+
+        // now drive price UP, checking each step whether the maker is liquidatable and
+        // what the converted zombie would look like
+        for (uint256 i = 0; i < 200; i++) {
+            bool ok = _push(2e6);
+            if (!ok) {
+                console2.log("push failed at step", i);
+                break;
+            }
+            uint128 L = makerDetails(perp, rotId).liquidity;
+            if (L == 0) break;
+            uint256 sn = vm.snapshotState();
+            vm.prank(LIQ);
+            (bool okl,) = address(perp).call(abi.encodeCall(perp.liquidateMaker, (rotId, LIQ, L)));
+            if (okl) {
+                Position memory z = position(perp, rotId);
+                console2.log("step", i);
+                console2.log("  amm", _amm());
+                console2.log("  zombie amount0", z.delta.amount0());
+                console2.log("  zombie margin", z.margin);
+                console2.log("  badDebt", perp.solvencyState().badDebt);
+                // is the zombie liquidatable?
+                vm.prank(LIQ);
+                (bool okz,) = address(perp).call(
+                    abi.encodeCall(
+                        perp.liquidateTaker,
+                        (
+                            rotId,
+                            LIQ,
+                            uint128(z.delta.amount0() < 0 ? -z.delta.amount0() : z.delta.amount0())
+                        )
+                    )
+                );
+                console2.log("  zombie liquidatable?", okz);
+                if (okz) {
+                    console2.log("  badDebt after zombie liq", perp.solvencyState().badDebt);
+                    console2.log("  LIQ usdc", USDC.balanceOf(LIQ));
+                    vm.revertToState(sn);
+                    return;
+                }
+            }
+            vm.revertToState(sn);
+        }
+        console2.log("final amm", _amm());
+        console2.log("never produced a liquidatable short zombie");
+    }
+}

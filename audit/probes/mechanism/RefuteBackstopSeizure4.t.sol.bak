@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {Base} from "../UnitBase.sol";
+import {Perp} from "../../src/Perp.sol";
+import {console2} from "forge-std/console2.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import "../../src/libraries/Constants.sol";
+import "../../src/libraries/Structs.sol";
+import "../../src/libraries/Errors.sol";
+
+contract RefuteBackstopSeizure4 is Base {
+    using SafeTransferLib for address;
+
+    Perp public perp;
+    address public ATTACKER = makeAddr("ATTACKER");
+
+    function setUp() public override {
+        super.setUp();
+        perp = Perp(
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
+        );
+    }
+
+    function fund(address who, uint128 amt) internal {
+        deal(USDC, who, amt);
+        vm.prank(who);
+        USDC.safeApprove(address(perp), amt);
+    }
+
+    function spot() internal view returns (uint256 p) {
+        (,, p,) = perp.poolState();
+        p = p * 1e6 / Q96;
+    }
+
+    function bigMaker() internal returns (uint256) {
+        fund(MAKER_2_OPENER, 2_000_000e6);
+        vm.prank(MAKER_2_OPENER);
+        return perp.openMaker(
+            OpenMakerParams({
+                holder: MAKER_2_HOLDER, margin: 1_000_000e6, tickLower: 30000, tickUpper: 48000,
+                liquidity: 2_000_000_000, maxAmt0In: MAX_AMT0_IN, maxAmt1In: MAX_AMT1_IN
+            })
+        );
+    }
+
+    uint128 public VMARGIN = 24e6;
+    address[] public victims;
+    uint256[] public vIds;
+
+    function _stage(uint256 nVictims, uint256 extraHours) internal {
+        fund(MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.prank(MAKER_1_OPENER);
+        perp.openMaker(maker1Params);
+        bigMaker();
+
+        for (uint256 i = 0; i < nVictims; i++) {
+            address v = makeAddr(string(abi.encodePacked("VICTIM", i)));
+            victims.push(v);
+            fund(v, 1_000_000e6);
+            vm.prank(v);
+            vIds.push(perp.openTaker(OpenTakerParams({holder: v, margin: VMARGIN, perpDelta: 4e6, amt1Limit: MAX_AMT1_IN})));
+        }
+
+        vm.warp(6 hours);
+        perp.touch();
+        vm.warp(12 hours);
+        perp.touch();
+        skip(extraHours * 1 hours);
+    }
+
+    /// CONTROL: pure push + unwind, no seizure. Isolates the round-trip cost.
+    function test_control_pureRoundTripCost() public {
+        _stage(1, 4);
+        fund(ATTACKER, 10_000_000e6);
+        uint256 start = SafeTransferLib.balanceOf(USDC, ATTACKER);
+        vm.prank(ATTACKER);
+        uint256 aId = perp.openTaker(
+            OpenTakerParams({holder: ATTACKER, margin: 500000e6, perpDelta: -14e6, amt1Limit: MIN_AMT1_OUT})
+        );
+        console2.log("fundingPerDay AFTER push", perp.rates().fundingPerDay);
+        console2.log("pushed spot", spot());
+        console2.log("fundingPerDay BEFORE push (implies emaAmm-emaIndex)", perp.rates().fundingPerDay);
+        vm.prank(ATTACKER);
+        perp.adjustTaker(AdjustTakerParams({posId: aId, perpDelta: 14e6, marginDelta: 0, amt1Limit: MAX_AMT1_IN}));
+        console2.log("restored spot", spot());
+        console2.log("pure round-trip P&L", int256(SafeTransferLib.balanceOf(USDC, ATTACKER)) - int256(start));
+    }
+
+    /// Multi-victim: one fixed push, N seizures.
+    function _multi(uint256 n) internal { _multiAt(n, 4); }
+
+    function _multiAt(uint256 n, uint256 hrs) internal {
+        _stage(n, hrs);
+        fund(ATTACKER, 10_000_000e6);
+        uint256 start = SafeTransferLib.balanceOf(USDC, ATTACKER);
+
+        vm.prank(ATTACKER);
+        uint256 aId = perp.openTaker(
+            OpenTakerParams({holder: ATTACKER, margin: 500000e6, perpDelta: -14e6, amt1Limit: MIN_AMT1_OUT})
+        );
+        uint256 seizedCount;
+        // generous fixed marginIn: any excess is recovered when the position is closed,
+        // so this costs capital but not P&L.
+        for (uint256 i = 0; i < n; i++) {
+            vm.prank(ATTACKER);
+            try perp.backstopTaker(vIds[i], 60e6, ATTACKER) { seizedCount++; } catch {}
+        }
+        vm.prank(ATTACKER);
+        perp.adjustTaker(AdjustTakerParams({posId: aId, perpDelta: 14e6, marginDelta: 0, amt1Limit: MAX_AMT1_IN}));
+        for (uint256 i = 0; i < n; i++) {
+            if (perp.ownerOf(vIds[i]) != ATTACKER) continue;
+            vm.prank(ATTACKER);
+            perp.adjustTaker(AdjustTakerParams({posId: vIds[i], perpDelta: -4e6, marginDelta: 0, amt1Limit: 0}));
+        }
+        console2.log("victims staged", n);
+        console2.log("  hours", 12 + hrs);
+        console2.log("  seized", seizedCount);
+        console2.log("  final spot", spot());
+        console2.log("  ATTACKER NET", int256(SafeTransferLib.balanceOf(USDC, ATTACKER)) - int256(start));
+        console2.log("  badDebt", perp.solvencyState().badDebt);
+    }
+
+    function test_econ_1victim() public { _multi(1); }
+    function test_econ_3victims_v2() public { VMARGIN = 30e6; _multiAt(3, 12); }
+    function test_econ_sweep3() public {
+        for (uint256 h = 4; h <= 28; h += 4) {
+            uint256 sid = vm.snapshotState();
+            VMARGIN = 30e6;
+            delete victims; delete vIds;
+            _multiAt(3, h);
+            vm.revertToState(sid);
+        }
+    }
+    
+}

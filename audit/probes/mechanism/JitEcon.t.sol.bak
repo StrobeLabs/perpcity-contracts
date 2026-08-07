@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {Base} from "../UnitBase.sol";
+import {Perp} from "../../src/Perp.sol";
+import {console2} from "forge-std/console2.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import "../../src/libraries/Constants.sol";
+import "../../src/libraries/Structs.sol";
+import "../../src/libraries/Errors.sol";
+
+/// Economic sizing of the JIT LP-fee-refund attack.
+/// Measures: (a) minimum JIT margin actually required, (b) fee recovered,
+/// (c) capital / recovery ratio, across trade sizes and JIT liquidity multiples.
+contract JitEcon is Base {
+    using SafeTransferLib for address;
+
+    Perp public perp;
+    address public ATTACKER = makeAddr("ATTACKER");
+
+    function setUp() public override {
+        super.setUp();
+        perp = Perp(
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
+        );
+        fund(MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.prank(MAKER_1_OPENER);
+        perp.openMaker(maker1Params);
+        fund(MAKER_2_OPENER, MAKER_2_MARGIN);
+        vm.prank(MAKER_2_OPENER);
+        perp.openMaker(maker2Params);
+        fund(ATTACKER, 1_000_000_000e6);
+    }
+
+    function fund(address who, uint128 amt) internal {
+        deal(USDC, who, amt);
+        vm.prank(who);
+        USDC.safeApprove(address(perp), amt);
+    }
+
+    function tickNow() internal view returns (int24 t) {
+        (t,,,) = perp.poolState();
+    }
+
+    function bal() internal view returns (int256) {
+        return int256(SafeTransferLib.balanceOf(USDC, ATTACKER));
+    }
+
+    function terminalTick(int256 size) internal returns (int24 t) {
+        uint256 snapId = vm.snapshotState();
+        vm.prank(ATTACKER);
+        perp.openTaker(
+            OpenTakerParams({
+                holder: ATTACKER,
+                margin: 100_000e6,
+                perpDelta: size,
+                amt1Limit: size > 0 ? MAX_AMT1_IN : MIN_AMT1_OUT
+            })
+        );
+        t = tickNow();
+        vm.revertToState(snapId);
+    }
+
+    function floorSpacing(int24 t) internal pure returns (int24) {
+        int24 f = (t / TICK_SPACING) * TICK_SPACING;
+        if (t < 0 && f != t) f -= TICK_SPACING;
+        return f;
+    }
+
+    /// binary-search the minimum margin that openMaker accepts for this JIT range
+    function minJitMargin(int24 lo, int24 hi, uint128 liq) internal returns (uint128) {
+        uint128 loM = 5e6;
+        uint128 hiM = 10_000_000e6;
+        while (hiM - loM > 1e4) {
+            uint128 mid = loM + (hiM - loM) / 2;
+            uint256 snapId = vm.snapshotState();
+            vm.prank(ATTACKER);
+            try perp.openMaker(
+                OpenMakerParams({
+                    holder: ATTACKER,
+                    margin: mid,
+                    tickLower: lo,
+                    tickUpper: hi,
+                    liquidity: liq,
+                    maxAmt0In: MAX_AMT0_IN,
+                    maxAmt1In: MAX_AMT1_IN
+                })
+            ) {
+                hiM = mid;
+            } catch {
+                loM = mid;
+            }
+            vm.revertToState(snapId);
+        }
+        return hiM;
+    }
+
+    struct Res {
+        uint128 jitMargin;
+        int256 costCtl;
+        int256 costJit;
+        int256 saved;
+    }
+
+    function runLeg(int256 size, uint128 jitLiq, bool jit) internal returns (int256 cost, uint128 marginUsed) {
+        int256 start = bal();
+        uint256 jitId;
+        if (jit) {
+            int24 t = terminalTick(size);
+            int24 lo = floorSpacing(t);
+            int24 hi = lo + TICK_SPACING;
+            marginUsed = minJitMargin(lo, hi, jitLiq);
+            // pad 2% for safety since terminal tick shifts once JIT liq is added
+            marginUsed = marginUsed * 102 / 100;
+            vm.prank(ATTACKER);
+            jitId = perp.openMaker(
+                OpenMakerParams({
+                    holder: ATTACKER,
+                    margin: marginUsed,
+                    tickLower: lo,
+                    tickUpper: hi,
+                    liquidity: jitLiq,
+                    maxAmt0In: MAX_AMT0_IN,
+                    maxAmt1In: MAX_AMT1_IN
+                })
+            );
+        }
+        vm.prank(ATTACKER);
+        perp.openTaker(
+            OpenTakerParams({
+                holder: ATTACKER,
+                margin: 100_000e6,
+                perpDelta: size,
+                amt1Limit: size > 0 ? MAX_AMT1_IN : MIN_AMT1_OUT
+            })
+        );
+        if (jit) {
+            vm.prank(ATTACKER);
+            perp.adjustMaker(
+                AdjustMakerParams({
+                    posId: jitId,
+                    liquidityDelta: -int128(jitLiq),
+                    marginDelta: 0,
+                    amt0Limit: 0,
+                    amt1Limit: 0
+                })
+            );
+            int128 residual = perp.positions(jitId).delta.amount0();
+            if (residual != 0) {
+                vm.prank(ATTACKER);
+                perp.adjustTaker(
+                    AdjustTakerParams({
+                        posId: jitId,
+                        perpDelta: -int256(residual),
+                        marginDelta: 0,
+                        amt1Limit: residual < 0 ? MAX_AMT1_IN : MIN_AMT1_OUT
+                    })
+                );
+            }
+        }
+        cost = start - bal();
+    }
+
+    /// one leg only (open long), measured as USDC out-of-pocket minus position margin returned later.
+    /// Simpler proxy: full round trip open+close of the taker with JIT on both legs.
+    function measure(int256 size, uint128 jitLiq) internal returns (int256 ctl, int256 jitCost, uint128 cap) {
+        uint256 s0 = vm.snapshotState();
+        ctl = roundTrip(size, 0, false);
+        vm.revertToState(s0);
+        (jitCost, cap) = roundTripJit(size, jitLiq);
+        vm.revertToState(s0);
+    }
+
+    function roundTrip(int256 size, uint128, bool) internal returns (int256 cost) {
+        int256 start = bal();
+        vm.prank(ATTACKER);
+        uint256 pid = perp.openTaker(
+            OpenTakerParams({holder: ATTACKER, margin: 100_000e6, perpDelta: size, amt1Limit: MAX_AMT1_IN})
+        );
+        vm.prank(ATTACKER);
+        perp.adjustTaker(
+            AdjustTakerParams({posId: pid, perpDelta: -size, marginDelta: 0, amt1Limit: MIN_AMT1_OUT})
+        );
+        cost = start - bal();
+    }
+
+    function openJitAt(int256 size, uint128 jitLiq) internal returns (uint256 id, uint128 marginUsed) {
+        int24 t = terminalTick(size);
+        int24 lo = floorSpacing(t);
+        int24 hi = lo + TICK_SPACING;
+        marginUsed = minJitMargin(lo, hi, jitLiq) * 105 / 100;
+        vm.prank(ATTACKER);
+        id = perp.openMaker(
+            OpenMakerParams({
+                holder: ATTACKER,
+                margin: marginUsed,
+                tickLower: lo,
+                tickUpper: hi,
+                liquidity: jitLiq,
+                maxAmt0In: MAX_AMT0_IN,
+                maxAmt1In: MAX_AMT1_IN
+            })
+        );
+    }
+
+    function closeJit(uint256 id, uint128 jitLiq) internal {
+        vm.prank(ATTACKER);
+        perp.adjustMaker(
+            AdjustMakerParams({posId: id, liquidityDelta: -int128(jitLiq), marginDelta: 0, amt0Limit: 0, amt1Limit: 0})
+        );
+        int128 residual = perp.positions(id).delta.amount0();
+        if (residual != 0) {
+            vm.prank(ATTACKER);
+            perp.adjustTaker(
+                AdjustTakerParams({
+                    posId: id,
+                    perpDelta: -int256(residual),
+                    marginDelta: 0,
+                    amt1Limit: residual < 0 ? MAX_AMT1_IN : MIN_AMT1_OUT
+                })
+            );
+        }
+    }
+
+    function roundTripJit(int256 size, uint128 jitLiq) internal returns (int256 cost, uint128 peakCapital) {
+        int256 start = bal();
+        (uint256 j1, uint128 m1) = openJitAt(size, jitLiq);
+        vm.prank(ATTACKER);
+        uint256 pid = perp.openTaker(
+            OpenTakerParams({holder: ATTACKER, margin: 100_000e6, perpDelta: size, amt1Limit: MAX_AMT1_IN})
+        );
+        closeJit(j1, jitLiq);
+        (uint256 j2, uint128 m2) = openJitAt(-size, jitLiq);
+        vm.prank(ATTACKER);
+        perp.adjustTaker(
+            AdjustTakerParams({posId: pid, perpDelta: -size, marginDelta: 0, amt1Limit: MIN_AMT1_OUT})
+        );
+        closeJit(j2, jitLiq);
+        cost = start - bal();
+        peakCapital = m1 > m2 ? m1 : m2;
+    }
+
+    function notional(int256 size) internal view returns (int256) {
+        (,, uint256 p,) = perp.poolState();
+        return size * int256(p) / int256(Q96);
+    }
+
+    function report(string memory tag, int256 size, uint128 jitLiq) internal {
+        uint256 s0 = vm.snapshotState();
+        int256 n = notional(size < 0 ? -size : size);
+        int256 ctl = roundTrip(size, 0, false);
+        vm.revertToState(s0);
+        (int256 jc, uint128 cap) = roundTripJit(size, jitLiq);
+        vm.revertToState(s0);
+        console2.log("=== %s", tag);
+        console2.log("  notional (1e6 usdc)      ", n);
+        console2.log("  control rt cost          ", ctl);
+        console2.log("  jit rt cost              ", jc);
+        console2.log("  saved                    ", ctl - jc);
+        console2.log("  peak jit margin (capital)", uint256(cap));
+        console2.log("  ctl cost bps of notional ", ctl * 10000 / n);
+        console2.log("  jit cost bps of notional ", jc * 10000 / n);
+        console2.log("  capital / saved (x)      ", int256(uint256(cap)) / (ctl - jc == 0 ? int256(1) : ctl - jc));
+    }
+
+    // resident in-range liquidity is 335e6 + 70e6 = 405e6
+    function test_sweep_jit_multiple() public {
+        report("size 1 perp, jit 1x resident", 1e6, 405_000_000);
+        report("size 1 perp, jit 3x resident", 1e6, 1_215_000_000);
+        report("size 1 perp, jit 9x resident", 1e6, 3_645_000_000);
+        report("size 1 perp, jit 49x resident", 1e6, 19_845_000_000);
+    }
+
+    function test_sweep_trade_size() public {
+        report("size 0.2 perp, jit 9x", 0.2e6, 3_645_000_000);
+        report("size 1 perp,   jit 9x", 1e6, 3_645_000_000);
+        report("size 3 perp,   jit 9x", 3e6, 3_645_000_000);
+        report("size 6 perp,   jit 9x", 6e6, 3_645_000_000);
+    }
+}

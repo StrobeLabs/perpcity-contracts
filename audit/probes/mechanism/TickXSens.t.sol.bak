@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {TickXCapital} from "./TickXCapital.t.sol";
+import {console2} from "forge-std/console2.sol";
+import "../../src/libraries/Constants.sol";
+import "../../src/libraries/Structs.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+
+/// Sensitivity: how much of the edge survives when the market history is "boring".
+contract TickXSens is TickXCapital {
+    using SafeTransferLib for address;
+
+    // A: funding accrues, price stays put (p_hist == p_now)
+    function _marketNoMove() internal {
+        _openMaker(HONEST, 400_000_000e6, 32190, 46050, BOOK_LIQ);
+        vm.warp(block.timestamp + 1);
+        _taker(MOVER, 200_000_000e6, 7_500e6);
+        vm.warp(block.timestamp + 1 hours);
+        perp.touch();
+        vm.warp(block.timestamp + 5 days);
+        perp.touch();
+        // no drop: attack at the same price the funding accrued at
+    }
+
+    // B: price moves but essentially no funding has accrued (fresh market)
+    function _marketNoFunding() internal {
+        _openMaker(HONEST, 400_000_000e6, 32190, 46050, BOOK_LIQ);
+        vm.warp(block.timestamp + 1);
+        _taker(MOVER, 200_000_000e6, 7_500e6);
+        _taker(MOVER, 200_000_000e6, -30_000e6);
+        _taker(MOVER, 200_000_000e6, -30_000e6);
+        vm.warp(block.timestamp + 1);
+        perp.touch();
+    }
+
+    function _oneCycleNet() internal returns (int256) {
+        deal(USDC, ATK, BANKROLL);
+        minBal = BANKROLL;
+        vm.prank(ATK);
+        USDC.safeApprove(address(perp), type(uint256).max);
+        console2.log("  price e6", priceE6());
+        console2.log("  cuml funding e6/perp");
+        console2.logInt(perp.cumulatives().fundingX96 * 1e6 / int256(Q96));
+        _cycle(1);
+        return int256(USDC.balanceOf(ATK)) - int256(BANKROLL);
+    }
+
+    function test_A_noPriceMove() public {
+        _marketNoMove();
+        int256 n = _oneCycleNet();
+        console2.log("A: funding accrued, price flat -> net");
+        console2.logInt(n);
+    }
+
+    function test_B_noFunding() public {
+        _marketNoFunding();
+        int256 n = _oneCycleNet();
+        console2.log("B: price moved, ~no funding -> net");
+        console2.logInt(n);
+    }
+}

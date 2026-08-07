@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {Base} from "../UnitBase.sol";
+import {Perp} from "../../src/Perp.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import "../../src/libraries/Constants.sol";
+import "../../src/libraries/Errors.sol";
+import "../../src/libraries/Structs.sol";
+import {console2} from "forge-std/console2.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+
+/// PoC: a taker whose accrued funding+utilization exceeds pos.margin can only be liquidated at 100%,
+/// and 100% can be blocked by the shipped +/-10% price-impact band.
+contract FrozenTakerPoC is Base {
+    using SafeTransferLib for address;
+    using SafeCastLib for *;
+    using FixedPointMathLib for *;
+
+    Perp public perp;
+    uint256 public wideMakerId;
+    uint256 public takerId;
+
+    address public WIDE_MAKER = makeAddr("WIDE_MAKER");
+    address public BIG_TAKER = makeAddr("BIG_TAKER");
+
+    // wide range starting at ~spot (tick 39120 ~ $50) up to tick 69000 (~$992)
+    int24 constant WML = 39120;
+    int24 constant WMU = 69000;
+    uint128 constant WM_LIQ = 100_000_000;
+
+    function setUp() public override {
+        super.setUp();
+        perp = Perp(
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
+        );
+
+        // wide maker: registers large cap.long, but only a thin slice of it is reachable
+        // inside the +/-10% price-impact band in any single swap.
+        deal(USDC, WIDE_MAKER, 5_000e6);
+        vm.startPrank(WIDE_MAKER);
+        USDC.safeApprove(address(perp), type(uint256).max);
+        wideMakerId = perp.openMaker(
+            OpenMakerParams({
+                holder: WIDE_MAKER,
+                margin: 3_000e6,
+                tickLower: WML,
+                tickUpper: WMU,
+                liquidity: WM_LIQ,
+                maxAmt0In: MAX_AMT0_IN,
+                maxAmt1In: MAX_AMT1_IN
+            })
+        );
+        vm.stopPrank();
+
+        (, , uint256 p, ) = perp.poolState();
+        console2.log("spot after maker open (x1e6)", (p * 1e6) / Q96);
+        console2.log("cap.long", perp.capacity().long);
+    }
+
+    function _price() internal view returns (uint256) {
+        (, , uint256 p, ) = perp.poolState();
+        return (p * 1e6) / Q96;
+    }
+
+    function test_frozen_taker() public {
+        deal(USDC, BIG_TAKER, 5_000e6);
+        vm.startPrank(BIG_TAKER);
+        USDC.safeApprove(address(perp), type(uint256).max);
+
+        // ---- accumulate the position in slices; each slice is inside the +/-10% band ----
+        takerId = perp.openTaker(
+            OpenTakerParams({holder: BIG_TAKER, margin: 20e6, perpDelta: 0.5e6, amt1Limit: MAX_AMT1_IN})
+        );
+        vm.stopPrank();
+
+        for (uint256 i; i < 6; ++i) {
+            skip(1 hours);
+            // keep index tracking the amm price so funding stays ~0 while accumulating
+            updateBeacon((_price() * Q96) / 1e6);
+            perp.touch();
+
+            vm.prank(BIG_TAKER);
+            perp.adjustTaker(
+                AdjustTakerParams({posId: takerId, marginDelta: 10e6, perpDelta: 0.5e6, amt1Limit: MAX_AMT1_IN})
+            );
+            console2.log("slice", i, "price(x1e6)", _price());
+        }
+
+        Position memory pos = position(perp, takerId);
+        console2.log("perp size", uint256(int256(pos.delta.amount0())));
+        console2.log("margin", pos.margin);
+        console2.log("price now", _price());
+
+        // ---- index gaps down: funding = emaAmm - emaIndex, unclamped ----
+        updateBeacon(INITIAL_INDEX / 4);
+        perp.touch();
+        skip(1 hours);
+        perp.touch();
+        skip(2 days);
+        perp.touch();
+
+        uint128 full = uint128(uint256(int256(position(perp, takerId).delta.amount0())));
+
+        // (1) full liquidation: blocked by the shipped +/-10% price impact band
+        vm.expectRevert(PriceImpactTooHigh.selector);
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(takerId, LIQUIDATION_FEE_RECIPIENT, full);
+
+        // (2) partial liquidation: blocked by NegativeMargin (accrued fees > margin)
+        vm.expectRevert(NegativeMargin.selector);
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(takerId, LIQUIDATION_FEE_RECIPIENT, full / 10);
+
+        // (3) owner-side deleverage: same NegativeMargin wall
+        vm.expectRevert(NegativeMargin.selector);
+        vm.prank(BIG_TAKER);
+        perp.adjustTaker(
+            AdjustTakerParams({posId: takerId, marginDelta: 0, perpDelta: -int256(uint256(full / 10)), amt1Limit: 0})
+        );
+
+        // (4) nothing is recorded as bad debt
+        assertEq(perp.solvencyState().badDebt, 0, "bad debt booked");
+        console2.log("badDebt", perp.solvencyState().badDebt);
+        console2.log("totalMargin", perp.solvencyState().totalMargin);
+    }
+
+    /// Third-party JIT bid-side liquidity restores closability: openMaker has no price-impact check,
+    /// so anyone can post depth and then execute the 100% liquidation, which books the bad debt.
+    function test_jit_liquidity_unfreezes() public {
+        deal(USDC, BIG_TAKER, 5_000e6);
+        vm.startPrank(BIG_TAKER);
+        USDC.safeApprove(address(perp), type(uint256).max);
+        takerId = perp.openTaker(
+            OpenTakerParams({holder: BIG_TAKER, margin: 20e6, perpDelta: 0.5e6, amt1Limit: MAX_AMT1_IN})
+        );
+        vm.stopPrank();
+
+        for (uint256 i; i < 6; ++i) {
+            skip(1 hours);
+            updateBeacon((_price() * Q96) / 1e6);
+            perp.touch();
+            vm.prank(BIG_TAKER);
+            perp.adjustTaker(
+                AdjustTakerParams({posId: takerId, marginDelta: 10e6, perpDelta: 0.5e6, amt1Limit: MAX_AMT1_IN})
+            );
+        }
+
+        updateBeacon(INITIAL_INDEX / 4);
+        perp.touch();
+        skip(1 hours);
+        perp.touch();
+        skip(2 days);
+        perp.touch();
+
+        uint128 full = uint128(uint256(int256(position(perp, takerId).delta.amount0())));
+
+        // frozen first
+        vm.expectRevert(PriceImpactTooHigh.selector);
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(takerId, LIQUIDATION_FEE_RECIPIENT, full);
+
+        // JIT maker posts tight bid-side depth around spot
+        deal(USDC, LIQUIDATOR, 100_000e6);
+        vm.startPrank(LIQUIDATOR);
+        USDC.safeApprove(address(perp), type(uint256).max);
+        perp.openMaker(
+            OpenMakerParams({
+                holder: LIQUIDATOR,
+                margin: 2_000e6,
+                tickLower: 43800,
+                tickUpper: 44820,
+                liquidity: 900_000_000,
+                maxAmt0In: MAX_AMT0_IN,
+                maxAmt1In: MAX_AMT1_IN
+            })
+        );
+
+        perp.liquidateTaker(takerId, LIQUIDATION_FEE_RECIPIENT, full);
+        vm.stopPrank();
+
+        console2.log("badDebt after JIT liquidation", perp.solvencyState().badDebt);
+        console2.log("liq fee recipient USDC", USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT));
+        assertGt(perp.solvencyState().badDebt, 0, "bad debt should be booked");
+    }
+
+    /// backstopTaker performs no swap, so it is immune to the price-impact / exact-fill walls:
+    /// it is a permissionless escape hatch, but it requires injecting USDC covering the deficit.
+    function test_backstop_escape_hatch() public {
+        deal(USDC, BIG_TAKER, 5_000e6);
+        vm.startPrank(BIG_TAKER);
+        USDC.safeApprove(address(perp), type(uint256).max);
+        takerId = perp.openTaker(
+            OpenTakerParams({holder: BIG_TAKER, margin: 20e6, perpDelta: 0.5e6, amt1Limit: MAX_AMT1_IN})
+        );
+        vm.stopPrank();
+
+        for (uint256 i; i < 6; ++i) {
+            skip(1 hours);
+            updateBeacon((_price() * Q96) / 1e6);
+            perp.touch();
+            vm.prank(BIG_TAKER);
+            perp.adjustTaker(
+                AdjustTakerParams({posId: takerId, marginDelta: 10e6, perpDelta: 0.5e6, amt1Limit: MAX_AMT1_IN})
+            );
+        }
+
+        updateBeacon(INITIAL_INDEX / 4);
+        perp.touch();
+        skip(1 hours);
+        perp.touch();
+        skip(2 days);
+        perp.touch();
+
+        deal(USDC, BACKSTOP_RECIPIENT, 100_000e6);
+        vm.startPrank(BACKSTOP_RECIPIENT);
+        USDC.safeApprove(address(perp), type(uint256).max);
+        perp.backstopTaker(takerId, 5_000e6, BACKSTOP_RECIPIENT);
+        vm.stopPrank();
+
+        console2.log("margin after backstop", position(perp, takerId).margin);
+        assertEq(perp.ownerOf(takerId), BACKSTOP_RECIPIENT);
+    }
+}

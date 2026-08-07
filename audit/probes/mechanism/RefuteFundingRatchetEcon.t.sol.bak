@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+// Economic stress-test of the "funding ratchet round trip" claim.
+// Measures ABSOLUTE attacker P&L (vs. doing nothing), not the A/B delta vs. a losing long.
+
+import {Base} from "../UnitBase.sol";
+import {Perp} from "../../src/Perp.sol";
+import {console2} from "forge-std/console2.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import "../../src/libraries/Constants.sol";
+import "../../src/libraries/Structs.sol";
+import "../../src/libraries/Errors.sol";
+
+contract RefuteFundingRatchetEcon is Base {
+    using SafeTransferLib for address;
+
+    Perp public perp;
+    address public ATTACKER = makeAddr("ATTACKER");
+    address public PASSERBY = makeAddr("PASSERBY");
+
+    function setUp() public override {
+        super.setUp();
+        perp = Perp(
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
+        );
+    }
+
+    function fund(address who, uint128 amt) internal {
+        deal(USDC, who, amt);
+        vm.prank(who);
+        USDC.safeApprove(address(perp), amt);
+    }
+
+    function spot() internal view returns (uint256 p) {
+        (,, p,) = perp.poolState();
+        p = p * 1e6 / Q96;
+    }
+
+    uint128 public LIQ_MULT = 1;
+
+    function bigMaker() internal returns (uint256) {
+        fund(MAKER_2_OPENER, uint128(2_000_000e6) * LIQ_MULT);
+        vm.prank(MAKER_2_OPENER);
+        return perp.openMaker(
+            OpenMakerParams({
+                holder: MAKER_2_HOLDER,
+                margin: uint128(1_000_000e6) * LIQ_MULT,
+                tickLower: 30000,
+                tickUpper: 48000,
+                liquidity: 2_000_000_000 * LIQ_MULT,
+                maxAmt0In: MAX_AMT0_IN,
+                maxAmt1In: MAX_AMT1_IN
+            })
+        );
+    }
+
+    struct Cfg {
+        int256 longPerps;
+        int256 push; // negative = sell
+        uint256 holdHours; // hours the poisoned rate is left standing
+        bool attack;
+        uint256 interruptMins; // 0 = nobody touches; else a 0.05-perp trade this many minutes after the poison
+    }
+
+    function _run(Cfg memory c) internal returns (int256 net, int256 makerDelta, int256 poisonedRate) {
+        fund(MAKER_1_OPENER, uint128(MAKER_1_MARGIN) * LIQ_MULT * 4);
+        vm.prank(MAKER_1_OPENER);
+        perp.openMaker(
+            OpenMakerParams({
+                holder: MAKER_1_HOLDER,
+                margin: uint128(MAKER_1_MARGIN) * LIQ_MULT * 4,
+                tickLower: MAKER_1_TICK_LOWER,
+                tickUpper: MAKER_1_TICK_UPPER,
+                liquidity: MAKER_1_LIQUIDITY * LIQ_MULT,
+                maxAmt0In: MAX_AMT0_IN,
+                maxAmt1In: MAX_AMT1_IN
+            })
+        );
+        uint256 mId = bigMaker();
+
+        fund(ATTACKER, uint128(50_000_000e6) * LIQ_MULT);
+        uint256 usdcStart = SafeTransferLib.balanceOf(USDC, ATTACKER);
+
+        uint256 longId;
+        if (c.longPerps != 0) {
+            vm.prank(ATTACKER);
+            longId = perp.openTaker(
+                OpenTakerParams({
+                    holder: ATTACKER,
+                    margin: uint128(500_000e6) * LIQ_MULT,
+                    perpDelta: int128(c.longPerps),
+                    amt1Limit: MAX_AMT1_IN
+                })
+            );
+        }
+
+        vm.warp(6 hours);
+        perp.touch();
+        uint128 mMarginBefore = perp.positions(mId).margin;
+
+        vm.warp(12 hours);
+
+        if (c.attack) {
+            vm.prank(ATTACKER);
+            uint256 aId = perp.openTaker(
+                OpenTakerParams({
+                    holder: ATTACKER,
+                    margin: uint128(500_000e6) * LIQ_MULT,
+                    perpDelta: int128(c.push),
+                    amt1Limit: MIN_AMT1_OUT
+                })
+            );
+            vm.prank(ATTACKER);
+            perp.adjustTaker(
+                AdjustTakerParams({posId: aId, perpDelta: int128(-c.push), marginDelta: 0, amt1Limit: MAX_AMT1_IN})
+            );
+        }
+        poisonedRate = perp.rates().fundingPerDay;
+
+        if (c.interruptMins != 0) {
+            vm.warp(12 hours + c.interruptMins * 60);
+            fund(PASSERBY, 1_000_000e6);
+            vm.prank(PASSERBY);
+            uint256 pid = perp.openTaker(
+                OpenTakerParams({holder: PASSERBY, margin: 100_000e6, perpDelta: 0.05e6, amt1Limit: MAX_AMT1_IN})
+            );
+            pid; // passerby just sits there
+        }
+
+        vm.warp(12 hours + c.holdHours * 1 hours);
+        perp.touch();
+
+        if (c.longPerps != 0) {
+            vm.prank(ATTACKER);
+            perp.adjustTaker(
+                AdjustTakerParams({
+                    posId: longId,
+                    perpDelta: -int128(c.longPerps),
+                    marginDelta: 0,
+                    amt1Limit: MIN_AMT1_OUT
+                })
+            );
+        }
+
+        net = int256(SafeTransferLib.balanceOf(USDC, ATTACKER)) - int256(usdcStart);
+
+        vm.prank(MAKER_2_HOLDER);
+        perp.adjustMaker(
+            AdjustMakerParams({
+                posId: mId,
+                liquidityDelta: 0,
+                marginDelta: 0,
+                amt0Limit: MAX_AMT0_IN,
+                amt1Limit: MAX_AMT1_IN
+            })
+        );
+        makerDelta = int256(uint256(perp.positions(mId).margin)) - int256(uint256(mMarginBefore));
+    }
+
+    function test_scaleInvariance() public {
+        uint128[3] memory mults = [uint128(1), 4, 16];
+        for (uint256 j; j < mults.length; ++j) {
+            for (uint256 i; i < 4; ++i) {
+                uint256 snapId = vm.snapshotState();
+                LIQ_MULT = mults[j];
+                int256 n = int256(uint256(mults[j])) * 8e6;
+                int256 push = -int256(uint256(mults[j])) * 15e6;
+                uint256 hrs = [uint256(24), 48, 72, 96][i];
+                try this.runExternal(Cfg({longPerps: n, push: push, holdHours: hrs, attack: true, interruptMins: 0}))
+                returns (int256 net, int256 mk, int256 rate) {
+                    console2.log("liqMult", mults[j]);
+                    console2.log("   hold hrs     ", hrs);
+                    console2.log("   long perps   ", n);
+                    console2.log("   poisoned rate", rate);
+                    console2.log("   attacker net ", net);
+                    console2.log("   maker delta  ", mk);
+                } catch (bytes memory r) { console2.log("REVERT liqMult", mults[j]); console2.logBytes(r); }
+                LIQ_MULT = 1;
+                vm.revertToState(snapId);
+            }
+        }
+    }
+
+    function test_sweep_longSize() public {
+        int256[8] memory sizes = [int256(1e6), 2e6, 4e6, 8e6, 16e6, 32e6, 64e6, 128e6];
+        for (uint256 i; i < sizes.length; ++i) {
+            uint256 snapId = vm.snapshotState();
+            try this.runExternal(Cfg({longPerps: sizes[i], push: -14e6, holdHours: 24, attack: true, interruptMins: 0}))
+            returns (int256 net, int256 mk, int256 rate) {
+                console2.log("long perps(1e6)", sizes[i]);
+                console2.log("   poisoned rate", rate);
+                console2.log("   attacker net ", net);
+                console2.log("   maker delta  ", mk);
+            } catch { console2.log("REVERTED long", sizes[i]); }
+            vm.revertToState(snapId);
+        }
+    }
+
+    function test_sweep_pushSize() public {
+        int256[8] memory pushes = [int256(-4e6), -8e6, -12e6, -14e6, -15e6, -16e6, -18e6, -20e6];
+        for (uint256 i; i < pushes.length; ++i) {
+            uint256 snapId = vm.snapshotState();
+            try this.runExternal(Cfg({longPerps: 8e6, push: pushes[i], holdHours: 24, attack: true, interruptMins: 0}))
+            returns (int256 net, int256 mk, int256 rate) {
+                console2.log("push(1e6)", pushes[i]);
+                console2.log("   poisoned rate", rate);
+                console2.log("   attacker net ", net);
+                console2.log("   maker delta  ", mk);
+            } catch { console2.log("push REVERTED", pushes[i]); }
+            vm.revertToState(snapId);
+        }
+    }
+
+    function test_sweep_holdHours() public {
+        uint256[8] memory hrs = [uint256(12), 13, 14, 18, 24, 36, 60, 108];
+        for (uint256 i; i < hrs.length; ++i) {
+            uint256 snapId = vm.snapshotState();
+            try this.runExternal(Cfg({longPerps: 8e6, push: -14e6, holdHours: hrs[i], attack: true, interruptMins: 0}))
+            returns (int256 net, int256 mk, int256 rate) {
+                console2.log("hold hours", hrs[i]);
+                console2.log("   rate         ", rate);
+                console2.log("   attack net   ", net);
+                console2.log("   maker delta  ", mk);
+            } catch { console2.log("hold REVERTED", hrs[i]); }
+            vm.revertToState(snapId);
+        }
+    }
+
+    function test_interrupt() public {
+        uint256[6] memory mins = [uint256(0), 5, 10, 30, 60, 240];
+        for (uint256 i; i < mins.length; ++i) {
+            uint256 snapId = vm.snapshotState();
+            try this.runExternal(Cfg({longPerps: 8e6, push: -14e6, holdHours: 36, attack: true, interruptMins: mins[i]}))
+            returns (int256 net, int256 mk, int256) {
+                console2.log("interrupt mins", mins[i]);
+                console2.log("   attacker net", net);
+                console2.log("   maker delta ", mk);
+            } catch { console2.log("interrupt REVERTED", mins[i]); }
+            vm.revertToState(snapId);
+        }
+    }
+
+    function _marginProbe(uint128 m) internal {
+        fund(MAKER_1_OPENER, uint128(MAKER_1_MARGIN) * LIQ_MULT * 4);
+        vm.prank(MAKER_1_OPENER);
+        perp.openMaker(
+            OpenMakerParams({
+                holder: MAKER_1_HOLDER,
+                margin: uint128(MAKER_1_MARGIN) * LIQ_MULT * 4,
+                tickLower: MAKER_1_TICK_LOWER,
+                tickUpper: MAKER_1_TICK_UPPER,
+                liquidity: MAKER_1_LIQUIDITY * LIQ_MULT,
+                maxAmt0In: MAX_AMT0_IN,
+                maxAmt1In: MAX_AMT1_IN
+            })
+        );
+        bigMaker();
+        fund(ATTACKER, uint128(50_000_000e6) * LIQ_MULT);
+        vm.prank(ATTACKER);
+        perp.openTaker(OpenTakerParams({holder: ATTACKER, margin: m, perpDelta: 2e6, amt1Limit: MAX_AMT1_IN}));
+        vm.warp(6 hours);
+        perp.touch();
+        console2.log("lastTouch after touch", perp.rates().lastTouch);
+        vm.warp(12 hours);
+        vm.prank(ATTACKER);
+        perp.openTaker(OpenTakerParams({holder: ATTACKER, margin: m, perpDelta: -14e6, amt1Limit: MIN_AMT1_OUT}));
+        console2.log("margin", m);
+        console2.log("  leg1 rate", perp.rates().fundingPerDay);
+        console2.log("  lastTouch", perp.rates().lastTouch);
+    }
+
+    function test_marginProbe_500k() public { _marginProbe(500_000e6); }
+    function test_marginProbe_2m() public { _marginProbe(2_000_000e6); }
+
+    function runExternal(Cfg memory c) external returns (int256, int256, int256) {
+        require(msg.sender == address(this));
+        return _run(c);
+    }
+}

@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {Base} from "../UnitBase.sol";
+import {Perp} from "../../src/Perp.sol";
+import {console2} from "forge-std/console2.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import "../../src/libraries/Constants.sol";
+import "../../src/libraries/Structs.sol";
+import "../../src/libraries/Errors.sol";
+
+/// Isolates the INCREMENTAL cost of AMM churn for (a) a taker with no LP seat
+/// and (b) a taker who is also the dominant LP, with the LP seat FULLY closed
+/// out (margin + inventory), not just its `margin` field.
+contract SelfLpIncremental is Base {
+    using SafeTransferLib for address;
+
+    Perp public perp;
+    address public ATTACKER = makeAddr("ATTACKER");
+
+    uint128 constant BIG_L = 2_000_000_000;
+    int24 constant BIG_LO = 30000;
+    int24 constant BIG_HI = 48000;
+
+    function setUp() public override {
+        super.setUp();
+        perp = Perp(
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
+        );
+    }
+
+    function fund(address who, uint128 amt) internal {
+        deal(USDC, who, amt);
+        vm.prank(who);
+        USDC.safeApprove(address(perp), amt);
+    }
+
+    function bal(address a) internal view returns (int256) {
+        return int256(SafeTransferLib.balanceOf(USDC, a));
+    }
+
+    function honestSmallMaker() internal {
+        fund(MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.prank(MAKER_1_OPENER);
+        perp.openMaker(maker1Params);
+    }
+
+    function honestBigMaker() internal returns (uint256) {
+        fund(MAKER_2_OPENER, 2_000_000e6);
+        vm.prank(MAKER_2_OPENER);
+        return perp.openMaker(
+            OpenMakerParams({
+                holder: MAKER_2_HOLDER, margin: 1_000_000e6, tickLower: BIG_LO, tickUpper: BIG_HI,
+                liquidity: BIG_L, maxAmt0In: MAX_AMT0_IN, maxAmt1In: MAX_AMT1_IN
+            })
+        );
+    }
+
+    function attackerBigMaker() internal returns (uint256) {
+        vm.prank(ATTACKER);
+        return perp.openMaker(
+            OpenMakerParams({
+                holder: ATTACKER, margin: 1_000_000e6, tickLower: BIG_LO, tickUpper: BIG_HI,
+                liquidity: BIG_L, maxAmt0In: MAX_AMT0_IN, maxAmt1In: MAX_AMT1_IN
+            })
+        );
+    }
+
+    /// full close of a maker seat: pull all liquidity, then flatten any residual taker leg
+    function closeMakerFully(address who, uint256 id, uint128 liq) internal {
+        vm.prank(who);
+        perp.adjustMaker(AdjustMakerParams({
+            posId: id, liquidityDelta: -int128(liq), marginDelta: 0, amt0Limit: 0, amt1Limit: 0
+        }));
+        // if it converted into a taker (residual inventory), flatten it
+        Position memory p = position(perp, id);
+        if (p.delta.amount0() != 0) {
+            vm.prank(who);
+            perp.adjustTaker(AdjustTakerParams({
+                posId: id, perpDelta: -p.delta.amount0(), marginDelta: 0,
+                amt1Limit: p.delta.amount0() > 0 ? MIN_AMT1_OUT : MAX_AMT1_IN
+            }));
+        }
+    }
+
+    function churn(int128 size) internal {
+        vm.prank(ATTACKER);
+        uint256 aId = perp.openTaker(
+            OpenTakerParams({holder: ATTACKER, margin: 500_000e6, perpDelta: size, amt1Limit: MIN_AMT1_OUT})
+        );
+        vm.prank(ATTACKER);
+        perp.adjustTaker(AdjustTakerParams({posId: aId, perpDelta: -size, marginDelta: 0, amt1Limit: MAX_AMT1_IN}));
+    }
+
+    /* ============ A: churn cost, no LP seat ============ */
+    function test_A_churnCost_noLp() public {
+        honestSmallMaker();
+        honestBigMaker();
+        fund(ATTACKER, 10_000_000e6);
+        int256 start = bal(ATTACKER);
+        churn(-14e6);
+        console2.log("A  no-LP churn PnL          ", bal(ATTACKER) - start);
+    }
+
+    /* ============ B: dominant LP, NO churn (baseline) ============ */
+    function test_B_lpSeat_noChurn() public {
+        honestSmallMaker();
+        fund(ATTACKER, 10_000_000e6);
+        uint256 lp = attackerBigMaker();
+        int256 start = bal(ATTACKER) ; // after posting margin
+        closeMakerFully(ATTACKER, lp, BIG_L);
+        console2.log("B  LP seat, no churn PnL    ", bal(ATTACKER) - start);
+    }
+
+    /* ============ C: dominant LP + churn ============ */
+    function test_C_lpSeat_withChurn() public {
+        honestSmallMaker();
+        fund(ATTACKER, 10_000_000e6);
+        uint256 lp = attackerBigMaker();
+        int256 start = bal(ATTACKER);
+        churn(-14e6);
+        int256 afterChurn = bal(ATTACKER) - start;
+        closeMakerFully(ATTACKER, lp, BIG_L);
+        console2.log("C  taker leg PnL            ", afterChurn);
+        console2.log("C  LP seat + churn total    ", bal(ATTACKER) - start);
+    }
+
+    /* ============ D: what the honest big LP earns when the attacker churns ============ */
+    function test_D_honestLp_whenChurned() public {
+        honestSmallMaker();
+        uint256 lp = honestBigMaker();
+        fund(ATTACKER, 10_000_000e6);
+        int256 start = bal(MAKER_2_HOLDER);
+        churn(-14e6);
+        closeMakerFully(MAKER_2_HOLDER, lp, BIG_L);
+        console2.log("D  honest LP PnL (churned)  ", bal(MAKER_2_HOLDER) - start);
+    }
+
+    /* ============ E: honest big LP, nobody churns ============ */
+    function test_E_honestLp_noChurn() public {
+        honestSmallMaker();
+        uint256 lp = honestBigMaker();
+        int256 start = bal(MAKER_2_HOLDER);
+        closeMakerFully(MAKER_2_HOLDER, lp, BIG_L);
+        console2.log("E  honest LP PnL (idle)     ", bal(MAKER_2_HOLDER) - start);
+    }
+}

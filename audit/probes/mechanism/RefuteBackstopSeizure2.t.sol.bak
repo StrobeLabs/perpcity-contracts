@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {Base} from "../UnitBase.sol";
+import {Perp} from "../../src/Perp.sol";
+import {console2} from "forge-std/console2.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import "../../src/libraries/Constants.sol";
+import "../../src/libraries/Structs.sol";
+import "../../src/libraries/Errors.sol";
+
+contract RefuteBackstopSeizure2 is Base {
+    using SafeTransferLib for address;
+
+    Perp public perp;
+    address public ATTACKER = makeAddr("ATTACKER");
+    address public VICTIM = makeAddr("VICTIM");
+
+    function setUp() public override {
+        super.setUp();
+        perp = Perp(
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
+        );
+    }
+
+    function fund(address who, uint128 amt) internal {
+        deal(USDC, who, amt);
+        vm.prank(who);
+        USDC.safeApprove(address(perp), amt);
+    }
+
+    function spot() internal view returns (uint256 p) {
+        (,, p,) = perp.poolState();
+        p = p * 1e6 / Q96;
+    }
+
+    function bigMaker() internal returns (uint256) {
+        fund(MAKER_2_OPENER, 2_000_000e6);
+        vm.prank(MAKER_2_OPENER);
+        return perp.openMaker(
+            OpenMakerParams({
+                holder: MAKER_2_HOLDER, margin: 1_000_000e6, tickLower: 30000, tickUpper: 48000,
+                liquidity: 2_000_000_000, maxAmt0In: MAX_AMT0_IN, maxAmt1In: MAX_AMT1_IN
+            })
+        );
+    }
+
+    /// Sweep from fresh open onwards: at each time, is the victim honestly liquidatable,
+    /// and is it seizable via a max-band push + backstop?
+    function test_sweep_healthyWindow() public {
+        fund(MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.prank(MAKER_1_OPENER);
+        perp.openMaker(maker1Params);
+        bigMaker();
+
+        fund(VICTIM, 1_000_000e6);
+        vm.prank(VICTIM);
+        uint256 vId =
+            perp.openTaker(OpenTakerParams({holder: VICTIM, margin: 24e6, perpDelta: 4e6, amt1Limit: MAX_AMT1_IN}));
+
+        vm.warp(6 hours);
+        perp.touch();
+        vm.warp(12 hours);
+        perp.touch();
+
+        for (uint256 step = 0; step <= 24; step++) {
+            uint256 outer = vm.snapshotState();
+            if (step > 0) skip(step * 2 hours);
+
+            bool honestLiq;
+            uint256 victimBack;
+            {
+                uint256 s1 = vm.snapshotState();
+                fund(ATTACKER, 10_000_000e6);
+                uint256 vb = SafeTransferLib.balanceOf(USDC, VICTIM);
+                vm.prank(ATTACKER);
+                try perp.liquidateTaker(vId, ATTACKER, 4e6) {
+                    honestLiq = true;
+                    victimBack = SafeTransferLib.balanceOf(USDC, VICTIM) - vb;
+                } catch { honestLiq = false; }
+                vm.revertToState(s1);
+            }
+
+            bool honestBackstop;
+            {
+                uint256 s3 = vm.snapshotState();
+                fund(ATTACKER, 200e6);
+                vm.prank(ATTACKER);
+                try perp.backstopTaker(vId, 200e6, ATTACKER) { honestBackstop = true; } catch {}
+                vm.revertToState(s3);
+            }
+
+            fund(ATTACKER, 10_000_000e6);
+            vm.prank(ATTACKER);
+            perp.openTaker(
+                OpenTakerParams({holder: ATTACKER, margin: 500000e6, perpDelta: -14e6, amt1Limit: MIN_AMT1_OUT})
+            );
+            uint256 pushedSpot = spot();
+            bool seized;
+            uint128 minIn;
+            for (uint128 m = 1e6; m <= 60e6; m += 1e6) {
+                uint256 s2 = vm.snapshotState();
+                vm.prank(ATTACKER);
+                try perp.backstopTaker(vId, m, ATTACKER) { seized = true; minIn = m; vm.revertToState(s2); break; }
+                catch { vm.revertToState(s2); }
+            }
+            console2.log("hours since open", 12 + step * 2);
+            console2.log("   pushedSpot", pushedSpot);
+            console2.log("   honestLiquidatable", honestLiq);
+            console2.log("   victimGetsBackOnHonestLiq", victimBack);
+            console2.log("   honestBackstoppable", honestBackstop);
+            console2.log("   pushedSeizable", seized);
+            console2.log("   minMarginIn", uint256(minIn));
+            vm.revertToState(outer);
+        }
+    }
+}

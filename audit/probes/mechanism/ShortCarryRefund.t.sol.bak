@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {Base} from "../Base.sol";
+import {Perp} from "../../src/Perp.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import "../../src/libraries/Structs.sol";
+import "../../src/libraries/Constants.sol";
+
+contract ShortCarryRefund is Base {
+    Perp internal perp;
+    PoolId internal poolId;
+
+    address internal ATTACKER = makeAddr("attacker");
+
+    int24 internal constant JUNK_LOWER = MIN_TICK;
+    int24 internal constant JUNK_UPPER = MIN_TICK + TICK_SPACING;
+    uint128 internal constant JUNK_LIQUIDITY = 3_300_000_000_000;
+
+    function setUp() public override {
+        super.setUp();
+        (, perp, poolId) = deployBeaconAndPerp();
+    }
+
+    function _run(bool withJunk) internal returns (int256 netCarry, uint256 honestUtil) {
+        uint256 honest = openMaker(perp);
+
+        // attacker opens a short taker position
+        uint256 shortId = openTaker(perp, ATTACKER, ATTACKER, 20e6, -0.4e6);
+
+        uint256 junk;
+        if (withJunk) {
+            junk = openMaker(perp, ATTACKER, ATTACKER, MIN_OPENING_MARGIN, JUNK_LIQUIDITY, JUNK_LOWER, JUNK_UPPER);
+        }
+
+        uint128 takerMarginBefore = position(perp, shortId).margin;
+        uint128 junkMarginBefore = withJunk ? position(perp, junk).margin : 0;
+        uint128 honestMarginBefore = position(perp, honest).margin;
+
+        vm.warp(block.timestamp + 1 days);
+
+        // poke taker (no-op adjust) to settle its util payment
+        vm.prank(ATTACKER);
+        perp.adjustTaker(AdjustTakerParams({posId: shortId, marginDelta: 0, perpDelta: 0, amt1Limit: 0}));
+
+        vm.prank(MAKER_HOLDER);
+        perp.adjustMaker(AdjustMakerParams({posId: honest, liquidityDelta: 0, marginDelta: 0, amt0Limit: 0, amt1Limit: 0}));
+
+        int256 takerLoss = int256(uint256(takerMarginBefore)) - int256(uint256(position(perp, shortId).margin));
+        int256 junkGain = 0;
+        if (withJunk) {
+            vm.prank(ATTACKER);
+            perp.adjustMaker(AdjustMakerParams({posId: junk, liquidityDelta: 0, marginDelta: 0, amt0Limit: 0, amt1Limit: 0}));
+            junkGain = int256(uint256(position(perp, junk).margin)) - int256(uint256(junkMarginBefore));
+        }
+        honestUtil = uint256(int256(uint256(position(perp, honest).margin)) - int256(uint256(honestMarginBefore)));
+
+        emit log_named_int("taker margin loss (funding+util)", takerLoss);
+        emit log_named_int("junk maker gain", junkGain);
+        emit log_named_uint("honest maker gain (lpfees+util-funding)", honestUtil);
+        netCarry = takerLoss - junkGain;
+        emit log_named_int("attacker NET carry", netCarry);
+    }
+
+    function test_withoutJunk() public {
+        _run(false);
+    }
+
+    function test_withJunk() public {
+        _run(true);
+    }
+}

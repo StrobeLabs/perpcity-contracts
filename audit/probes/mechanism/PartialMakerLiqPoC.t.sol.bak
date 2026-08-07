@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {Base} from "../UnitBase.sol";
+import {Perp} from "../../src/Perp.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import "../../src/libraries/Constants.sol";
+import "../../src/libraries/Errors.sol";
+import "../../src/libraries/Structs.sol";
+import {console2} from "forge-std/console2.sol";
+
+contract PartialMakerLiqPoC is Base {
+    using SafeTransferLib for address;
+
+    Perp public perp;
+    uint256 public makerPos1Id;
+    uint256 public makerPos2Id;
+
+    function setUp() public override {
+        super.setUp();
+        perp = Perp(
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
+        );
+
+        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.startPrank(MAKER_1_OPENER);
+        USDC.safeApprove(address(perp), MAKER_1_MARGIN);
+        makerPos1Id = perp.openMaker(maker1Params);
+        vm.stopPrank();
+
+        deal(USDC, MAKER_2_OPENER, MAKER_2_MARGIN);
+        vm.startPrank(MAKER_2_OPENER);
+        USDC.safeApprove(address(perp), MAKER_2_MARGIN);
+        makerPos2Id = perp.openMaker(maker2Params);
+        vm.stopPrank();
+    }
+
+    function _stress() internal {
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        perp.openTaker(taker1Params);
+        vm.stopPrank();
+
+        updateBeacon(INITIAL_INDEX * 3 / 2);
+        perp.touch();
+        skip(1 hours);
+        perp.touch();
+        skip(1 weeks);
+        perp.touch();
+    }
+
+    // 99% partial liquidation, then show the position is no longer liquidatable
+    function test_poc_partialLiqRemovesFromWindow() public {
+        _stress();
+
+        uint128 fullL = makerDetails(perp, makerPos1Id).liquidity;
+        Position memory p0 = position(perp, makerPos1Id);
+        console2.log("pre  margin", p0.margin);
+        console2.log("pre  delta0", p0.delta.amount0());
+        console2.log("pre  delta1", p0.delta.amount1());
+
+        uint128 part = uint128(uint256(fullL) * 99 / 100);
+        uint256 recipBefore = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT);
+        vm.prank(LIQUIDATOR);
+        perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, part);
+        uint256 fee = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT) - recipBefore;
+        console2.log("liq fee collected", fee);
+
+        Position memory p1 = position(perp, makerPos1Id);
+        Maker memory m1 = makerDetails(perp, makerPos1Id);
+        console2.log("post margin", p1.margin);
+        console2.log("post delta0", p1.delta.amount0());
+        console2.log("post delta1", p1.delta.amount1());
+        console2.log("post liquidity", m1.liquidity);
+        assertGt(m1.liquidity, 0, "still a maker");
+
+        // Now try to liquidate the remainder: expect NotLiquidatable
+        vm.expectRevert(NotLiquidatable.selector);
+        vm.prank(LIQUIDATOR);
+        perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, m1.liquidity);
+
+        // Backstop should also be blocked
+        deal(USDC, LIQUIDATOR, 1_000_000e6);
+        vm.startPrank(LIQUIDATOR);
+        USDC.safeApprove(address(perp), type(uint256).max);
+        vm.expectRevert(NotLiquidatable.selector);
+        perp.backstopMaker(makerPos1Id, 1e6, LIQUIDATOR);
+        vm.stopPrank();
+    }
+
+    // Control: full liquidation at the same state succeeds
+    function test_poc_fullLiqSucceeds() public {
+        _stress();
+        uint128 fullL = makerDetails(perp, makerPos1Id).liquidity;
+        vm.prank(LIQUIDATOR);
+        perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, fullL);
+        assertEq(makerDetails(perp, makerPos1Id).liquidity, 0);
+    }
+
+    // Owner self-rescue via adjustMaker (no fee at all)
+    function test_poc_ownerSelfRescueViaAdjustMaker() public {
+        _stress();
+        uint128 fullL = makerDetails(perp, makerPos1Id).liquidity;
+        int128 removed = -int128(uint128(uint256(fullL) * 99 / 100));
+
+        AdjustMakerParams memory ap = AdjustMakerParams({
+            posId: makerPos1Id,
+            liquidityDelta: removed,
+            marginDelta: 0,
+            amt0Limit: 0,
+            amt1Limit: 0
+        });
+        vm.prank(MAKER_1_HOLDER);
+        perp.adjustMaker(ap);
+
+        Maker memory m1 = makerDetails(perp, makerPos1Id);
+        console2.log("self-rescue remaining liquidity", m1.liquidity);
+        vm.expectRevert(NotLiquidatable.selector);
+        vm.prank(LIQUIDATOR);
+        perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, m1.liquidity);
+    }
+
+    // Is the removal from the window PERMANENT, or just a large buffer?
+    function test_poc_reentersWindowOnFurtherMove() public {
+        _stress();
+        uint128 fullL = makerDetails(perp, makerPos1Id).liquidity;
+        uint128 part = uint128(uint256(fullL) * 99 / 100);
+        vm.prank(LIQUIDATOR);
+        perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, part);
+        uint128 rem = makerDetails(perp, makerPos1Id).liquidity;
+
+        // push index much further in the same direction + let funding run
+        updateBeacon(INITIAL_INDEX * 4);
+        perp.touch();
+        skip(1 hours); perp.touch();
+        skip(8 weeks); perp.touch();
+
+        Position memory p = position(perp, makerPos1Id);
+        console2.log("after further move: margin", p.margin);
+        console2.log("after further move: delta0", p.delta.amount0());
+        console2.log("after further move: delta1", p.delta.amount1());
+
+        vm.prank(LIQUIDATOR);
+        try perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, rem) {
+            console2.log("RE-LIQUIDATABLE: not permanent");
+        } catch (bytes memory err) {
+            console2.log("still blocked, selector:");
+            console2.logBytes(err);
+        }
+    }
+
+    function test_poc_ownerCanExitAfterPartial() public {
+        _stress();
+        uint128 fullL = makerDetails(perp, makerPos1Id).liquidity;
+        vm.prank(LIQUIDATOR);
+        perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, uint128(uint256(fullL)*99/100));
+        uint128 rem = makerDetails(perp, makerPos1Id).liquidity;
+
+        AdjustMakerParams memory ap = AdjustMakerParams({
+            posId: makerPos1Id, liquidityDelta: -int128(rem), marginDelta: 0, amt0Limit: 0, amt1Limit: 0
+        });
+        vm.prank(MAKER_1_HOLDER);
+        try perp.adjustMaker(ap) {
+            console2.log("OWNER EXIT SUCCEEDED (converted/closed)");
+            console2.log("maker liq now", makerDetails(perp, makerPos1Id).liquidity);
+        } catch (bytes memory err) {
+            console2.log("owner exit blocked:");
+            console2.logBytes(err);
+        }
+    }
+}

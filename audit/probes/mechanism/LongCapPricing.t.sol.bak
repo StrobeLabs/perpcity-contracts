@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {Base} from "../Base.sol";
+import {Perp} from "../../src/Perp.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import "../../src/libraries/Structs.sol";
+import "../../src/libraries/Constants.sol";
+
+contract LongCapPricing is Base {
+    Perp internal perp;
+    PoolId internal poolId;
+    address internal A = makeAddr("a");
+
+    function setUp() public override {
+        super.setUp();
+        (, perp, poolId) = deployBeaconAndPerp();
+    }
+
+    // try to buy cheap LONG capacity with $5 at the far OTM upper end
+    function test_farOtmLongCapacity() public {
+        openMaker(perp);
+        // range far ABOVE spot, near MAX_TICK
+        int24 lo = MAX_TICK - TICK_SPACING;
+        int24 hi = MAX_TICK;
+        // liquidity sized so that amount0 deposited * mark <= 5 USDC (the 100% initial maker ratio)
+        uint128 liq = 65_000_000_000;
+        uint256 id = openMaker(perp, A, A, MIN_OPENING_MARGIN, liq, lo, hi);
+        Maker memory m = makerDetails(perp, id);
+        Position memory p = position(perp, id);
+        emit log_named_uint("far-OTM-high cap.long (perp 6dp)", m.capacity.long);
+        emit log_named_uint("far-OTM-high cap.short", m.capacity.short);
+        emit log_named_int("delta0", p.delta.amount0());
+        emit log_named_int("delta1", p.delta.amount1());
+        emit log_named_uint("total cap.long", perp.capacity().long);
+    }
+}

@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {Base} from "../Base.sol";
+import {Perp} from "../../src/Perp.sol";
+import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {USDC, Q96} from "../../src/libraries/Constants.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {ERC20} from "@solady/src/tokens/ERC20.sol";
+import "../../src/libraries/Structs.sol";
+
+contract OracleFreeOption2Test is Base {
+    IBeacon beacon;
+    Perp perp;
+    PoolId poolId;
+
+    address attacker = makeAddr("attacker");
+
+    function setUp() public override {
+        super.setUp();
+        (beacon, perp, poolId) = deployBeaconAndPerp();
+        openMaker(perp, OPEN_MAKER_CALLER, MAKER_HOLDER, 60000e6, 2e10, TICK_LOWER, TICK_UPPER);
+    }
+
+    function _setIndex(uint256 idx) internal {
+        vm.mockCall(address(beacon), abi.encodeWithSelector(IBeacon.index.selector), abi.encode(idx));
+    }
+
+    function _open(uint128 margin, int256 delta) internal returns (uint256 id) {
+        deal(USDC, attacker, margin);
+        vm.startPrank(attacker);
+        SafeTransferLib.safeApprove(USDC, address(perp), margin);
+        id = perp.openTaker(
+            OpenTakerParams({holder: attacker, margin: margin, perpDelta: delta, amt1Limit: MAX_AMT1_IN})
+        );
+        vm.stopPrank();
+    }
+
+    function _dump() internal {
+        SolvencyState memory ss = perp.solvencyState();
+        FeeFund memory ff = perp.feeFund();
+        emit log_named_uint("  totalMargin", ss.totalMargin);
+        emit log_named_uint("  badDebt", ss.badDebt);
+        emit log_named_uint("  insurance", ff.insurance);
+        emit log_named_uint("  perp USDC bal", ERC20(USDC).balanceOf(address(perp)));
+    }
+
+    /// Open at 25% dislocation with minimum margin, then let the index revert and liquidate.
+    function test_indexRevertsThenLiquidate() public {
+        _setIndex(INITIAL_INDEX * 125 / 100);
+        uint128 margin = 64e6;
+        uint256 id = _open(margin, 100e6); // 100 perps ~ $5000 notional
+        Position memory p = perp.positions(id);
+        emit log_named_uint("post-open margin", p.margin);
+        emit log_named_int("post-open amount1 (cost)", p.delta.amount1());
+        emit log("state after open:");
+        _dump();
+
+        // index snaps back to truth
+        _setIndex(INITIAL_INDEX);
+        vm.warp(block.timestamp + 12);
+
+        address liq = makeAddr("liq");
+        vm.prank(liq);
+        try perp.liquidateTaker(id, liq, 100e6) {
+            emit log("full liquidation succeeded");
+        } catch (bytes memory e) {
+            emit log_named_bytes("full liquidation reverted", e);
+            // try partial
+            vm.prank(liq);
+            try perp.liquidateTaker(id, liq, 50e6) {
+                emit log("partial (50) liquidation succeeded");
+            } catch (bytes memory e2) {
+                emit log_named_bytes("partial liquidation reverted", e2);
+            }
+        }
+        emit log("state after liquidation:");
+        _dump();
+        emit log_named_uint("attacker usdc", ERC20(USDC).balanceOf(attacker));
+    }
+
+    /// Open at 25% dislocation, then try to close immediately for profit.
+    function test_immediateClose() public {
+        _setIndex(INITIAL_INDEX * 125 / 100);
+        uint128 margin = 64e6;
+        uint256 id = _open(margin, 100e6);
+        uint256 before = ERC20(USDC).balanceOf(attacker);
+        vm.prank(attacker);
+        try perp.adjustTaker(AdjustTakerParams({posId: id, perpDelta: -100e6, marginDelta: 0, amt1Limit: 0})) {
+            emit log_named_uint("closed, attacker usdc", ERC20(USDC).balanceOf(attacker) - before);
+            emit log_named_uint("spent margin", margin);
+        } catch (bytes memory e) {
+            emit log_named_bytes("close reverted", e);
+        }
+        _dump();
+    }
+
+    /// The price actually rises to the reported index over time; attacker exits.
+    function test_priceCatchesUp() public {
+        _setIndex(INITIAL_INDEX * 125 / 100);
+        uint128 margin = 64e6;
+        uint256 id = _open(margin, 100e6);
+
+        // an honest arbitrageur pushes the amm up over several blocks
+        address arb = makeAddr("arb");
+        for (uint256 i = 0; i < 20; i++) {
+            vm.warp(block.timestamp + 300);
+            deal(USDC, arb, 20000e6);
+            vm.startPrank(arb);
+            SafeTransferLib.safeApprove(USDC, address(perp), 20000e6);
+            try perp.openTaker(
+                OpenTakerParams({holder: arb, margin: 20000e6, perpDelta: 20e6, amt1Limit: MAX_AMT1_IN})
+            ) {} catch {}
+            vm.stopPrank();
+        }
+        (,,, uint256 mark) = (0, 0, 0, 0);
+        mark = 0;
+        emit log_named_uint("index-ish", INITIAL_INDEX * 125 / 100 / Q96);
+
+        uint256 before = ERC20(USDC).balanceOf(attacker);
+        vm.prank(attacker);
+        try perp.adjustTaker(AdjustTakerParams({posId: id, perpDelta: -100e6, marginDelta: 0, amt1Limit: 0})) {
+            emit log_named_uint("closed, attacker received", ERC20(USDC).balanceOf(attacker) - before);
+            emit log_named_uint("margin put up", margin);
+        } catch (bytes memory e) {
+            emit log_named_bytes("close reverted", e);
+        }
+        _dump();
+    }
+}

@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {Base} from "../UnitBase.sol";
+import {Perp} from "../../src/Perp.sol";
+import {console2} from "forge-std/console2.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import "../../src/libraries/Constants.sol";
+import "../../src/libraries/Structs.sol";
+import "../../src/libraries/Errors.sol";
+
+contract RefuteBackstopSeizure is Base {
+    using SafeTransferLib for address;
+
+    Perp public perp;
+    address public ATTACKER = makeAddr("ATTACKER");
+    address public VICTIM = makeAddr("VICTIM");
+
+    function setUp() public override {
+        super.setUp();
+        perp = Perp(
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
+        );
+    }
+
+    function fund(address who, uint128 amt) internal {
+        deal(USDC, who, amt);
+        vm.prank(who);
+        USDC.safeApprove(address(perp), amt);
+    }
+
+    function spot() internal view returns (uint256 p) {
+        (,, p,) = perp.poolState();
+        p = p * 1e6 / Q96;
+    }
+
+    function bigMaker() internal returns (uint256) {
+        fund(MAKER_2_OPENER, 2_000_000e6);
+        vm.prank(MAKER_2_OPENER);
+        return perp.openMaker(
+            OpenMakerParams({
+                holder: MAKER_2_HOLDER,
+                margin: 1_000_000e6,
+                tickLower: 30000,
+                tickUpper: 48000,
+                liquidity: 2_000_000_000,
+                maxAmt0In: MAX_AMT0_IN,
+                maxAmt1In: MAX_AMT1_IN
+            })
+        );
+    }
+
+    function _setup() internal returns (uint256 vId) {
+        fund(MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.prank(MAKER_1_OPENER);
+        perp.openMaker(maker1Params);
+        bigMaker();
+
+        fund(VICTIM, 1_000_000e6);
+        vm.prank(VICTIM);
+        vId = perp.openTaker(OpenTakerParams({holder: VICTIM, margin: 24e6, perpDelta: 4e6, amt1Limit: MAX_AMT1_IN}));
+
+        vm.warp(6 hours);
+        perp.touch();
+        vm.warp(2 days);
+        perp.touch();
+        vm.warp(3 days);
+    }
+
+    /// Is the victim ALREADY liquidatable at the honest, unmanipulated price?
+    function test_control_victimIsAlreadyLiquidatableWithoutAnyPush() public {
+        uint256 vId = _setup();
+        console2.log("honest spot        ", spot());
+
+        uint256 victimStart = SafeTransferLib.balanceOf(USDC, VICTIM);
+        fund(ATTACKER, 10_000_000e6);
+        uint256 aStart = SafeTransferLib.balanceOf(USDC, ATTACKER);
+
+        // NO PUSH. Plain permissionless liquidation at the honest price.
+        vm.prank(ATTACKER);
+        perp.liquidateTaker(vId, ATTACKER, 4e6);
+
+        console2.log("liquidator net USDC ", int256(SafeTransferLib.balanceOf(USDC, ATTACKER)) - int256(aStart));
+        console2.log("victim recovered    ", int256(SafeTransferLib.balanceOf(USDC, VICTIM)) - int256(victimStart));
+    }
+
+    /// Can the victim be backstopped at the honest price (no push)?
+    function test_control_backstopWithoutPush() public {
+        uint256 vId = _setup();
+        for (uint128 m = 1e6; m <= 60e6; m += 1e6) {
+            uint256 snapId = vm.snapshotState();
+            fund(ATTACKER, m);
+            vm.prank(ATTACKER);
+            try perp.backstopTaker(vId, m, ATTACKER) {
+                console2.log(">>> honest backstop possible at marginIn", m);
+                vm.revertToState(snapId);
+                return;
+            } catch {
+                vm.revertToState(snapId);
+            }
+        }
+        console2.log("honest backstop NOT possible at any marginIn 1..60");
+    }
+
+    /// How much natural carry until the victim becomes backstoppable with NO manipulation?
+    function test_control_timeToNaturalBackstop() public {
+        uint256 vId = _setup();
+        for (uint256 i = 0; i < 60; i++) {
+            uint256 snapId = vm.snapshotState();
+            fund(ATTACKER, 60e6);
+            vm.prank(ATTACKER);
+            try perp.backstopTaker(vId, 60e6, ATTACKER) {
+                console2.log(">>> naturally backstoppable after extra minutes", i * 15);
+                vm.revertToState(snapId);
+                return;
+            } catch {
+                vm.revertToState(snapId);
+            }
+            skip(15 minutes);
+        }
+        console2.log("not naturally backstoppable within 15h");
+    }
+
+    /// Victim's true equity at the honest price at the moment of the attack.
+    function test_control_victimHonestEquity() public {
+        uint256 vId = _setup();
+        perp.touch(); // accrue so stored margin reflects carry? (touch does not settle position margin)
+        Position memory p = perp.positions(vId);
+        console2.log("stored margin       ", p.margin);
+        console2.log("amount0             ", p.delta.amount0());
+        console2.log("amount1             ", p.delta.amount1());
+        console2.log("honest spot         ", spot());
+    }
+
+    /// Try to seize a HEALTHY (non-liquidatable) victim: open the same position fresh,
+    /// so its ratio is well above the 5% liquidation line, then push and try to backstop.
+    function test_refute_freshHealthyVictimNotSeizable() public {
+        fund(MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.prank(MAKER_1_OPENER);
+        perp.openMaker(maker1Params);
+        bigMaker();
+
+        fund(VICTIM, 1_000_000e6);
+        vm.prank(VICTIM);
+        uint256 vId =
+            perp.openTaker(OpenTakerParams({holder: VICTIM, margin: 24e6, perpDelta: 4e6, amt1Limit: MAX_AMT1_IN}));
+
+        vm.warp(6 hours);
+        perp.touch();
+        vm.warp(2 days);
+        perp.touch();
+        vm.warp(3 days);
+
+        // sweep: how many extra hours of carry are needed before the pushed backstop works?
+        for (uint256 h = 0; h <= 12; h++) {
+            uint256 outer = vm.snapshotState();
+            if (h > 0) skip(h * 1 hours);
+
+            // is it liquidatable honestly at this point?
+            bool honestLiquidatable;
+            {
+                uint256 s1 = vm.snapshotState();
+                fund(ATTACKER, 10_000_000e6);
+                vm.prank(ATTACKER);
+                try perp.liquidateTaker(vId, ATTACKER, 4e6) {
+                    honestLiquidatable = true;
+                } catch {
+                    honestLiquidatable = false;
+                }
+                vm.revertToState(s1);
+            }
+
+            fund(ATTACKER, 10_000_000e6);
+            vm.prank(ATTACKER);
+            uint256 aId = perp.openTaker(
+                OpenTakerParams({holder: ATTACKER, margin: 500000e6, perpDelta: -14e6, amt1Limit: MIN_AMT1_OUT})
+            );
+            bool seized;
+            for (uint128 m = 1e6; m <= 60e6; m += 1e6) {
+                uint256 s2 = vm.snapshotState();
+                vm.prank(ATTACKER);
+                try perp.backstopTaker(vId, m, ATTACKER) {
+                    seized = true;
+                    vm.revertToState(s2);
+                    break;
+                } catch {
+                    vm.revertToState(s2);
+                }
+            }
+            console2.log("extra hours of carry", h);
+            console2.log("   honest liquidatable?", honestLiquidatable);
+            console2.log("   pushed-backstop seizable?", seized);
+            vm.revertToState(outer);
+            aId;
+        }
+    }
+}

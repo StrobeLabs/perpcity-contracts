@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {Base} from "../Base.sol";
+import {Perp} from "../../src/Perp.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import "../../src/libraries/Structs.sol";
+import "../../src/libraries/Constants.sol";
+import "../../src/libraries/Errors.sol";
+
+/// Atomic pin-breaker: mints $5 of junk short capacity and immediately liquidates
+/// the pinned maker, in ONE transaction.
+contract Rescuer {
+    function rescue(Perp perp, uint256 posId, uint128 junkLiquidity, uint128 liqAmount) external {
+        SafeTransferLib.safeApprove(USDC, address(perp), MIN_OPENING_MARGIN);
+        perp.openMaker(
+            OpenMakerParams({
+                holder: address(this),
+                margin: MIN_OPENING_MARGIN,
+                tickLower: MIN_TICK,
+                tickUpper: MIN_TICK + TICK_SPACING,
+                liquidity: junkLiquidity,
+                maxAmt0In: type(uint256).max,
+                maxAmt1In: type(uint256).max
+            })
+        );
+        perp.liquidateMaker(posId, msg.sender, liqAmount);
+    }
+}
+
+contract UtilPinRefute is Base {
+    Perp internal perp;
+    PoolId internal poolId;
+
+    address internal ATTACKER = makeAddr("attacker");
+    address internal RESCUER_EOA = makeAddr("rescuerEoa");
+
+    uint128 internal constant JUNK_LIQUIDITY = 3_300_000_000_000; // ~4.95 USDC of amount1 at [MIN_TICK, MIN_TICK+30]
+
+    uint256 internal attackerSpent;
+
+    function setUp() public override {
+        super.setUp();
+        (, perp, poolId) = deployBeaconAndPerp();
+        vm.warp(1_000_000);
+    }
+
+    function spot() internal view returns (uint256 p) {
+        (,, p,) = perp.poolState();
+        p = p * 1e6 / Q96;
+    }
+
+    // biggest short the attacker can execute on `posId` right now
+    function maxShort(uint256 posId, uint256 hiStart) internal returns (uint256 lo) {
+        lo = 0;
+        uint256 hi = hiStart;
+        while (lo < hi) {
+            uint256 mid = (lo + hi + 1) / 2;
+            uint256 ts0 = block.timestamp;
+            uint256 snapId = vm.snapshotState();
+            bool ok;
+            vm.startPrank(ATTACKER);
+            if (posId == 0) {
+                try perp.openTaker(
+                    OpenTakerParams({
+                        holder: ATTACKER,
+                        margin: 5_000_000e6,
+                        perpDelta: -int256(mid),
+                        amt1Limit: 1
+                    })
+                ) {
+                    ok = true;
+                } catch {}
+            } else {
+                try perp.adjustTaker(
+                    AdjustTakerParams({
+                        posId: posId,
+                        perpDelta: -int128(int256(mid)),
+                        marginDelta: 0,
+                        amt1Limit: 1
+                    })
+                ) {
+                    ok = true;
+                } catch {}
+            }
+            vm.stopPrank();
+            vm.revertToState(snapId);
+            vm.warp(ts0);
+            if (ok) lo = mid;
+            else hi = mid - 1;
+        }
+    }
+
+    /// Fill oi.short up to exactly cap.short.
+    function pinShortSide() internal returns (uint256 posId) {
+        deal(USDC, ATTACKER, 50_000_000e6);
+        vm.prank(ATTACKER);
+        SafeTransferLib.safeApprove(USDC, address(perp), type(uint256).max);
+        uint256 start = SafeTransferLib.balanceOf(USDC, ATTACKER);
+
+        uint128 capShort = perp.capacity().short;
+        uint256 filled;
+        uint256 t = block.timestamp;
+        for (uint256 i; i < 25 && filled < capShort; ++i) {
+            t += 30 minutes;
+            vm.warp(t); // let the EMA track spot so the impact band moves
+            uint256 got = maxShort(posId, capShort - filled);
+            emit log_named_uint("  fill step", got);
+            if (got == 0) break;
+            vm.startPrank(ATTACKER);
+            if (posId == 0) {
+                posId = perp.openTaker(
+                    OpenTakerParams({
+                        holder: ATTACKER,
+                        margin: 5_000_000e6,
+                        perpDelta: -int256(got),
+                        amt1Limit: 1
+                    })
+                );
+            } else {
+                perp.adjustTaker(
+                    AdjustTakerParams({
+                        posId: posId,
+                        perpDelta: -int128(int256(got)),
+                        marginDelta: 0,
+                        amt1Limit: 1
+                    })
+                );
+            }
+            vm.stopPrank();
+            filled += got;
+        }
+        attackerSpent = start - SafeTransferLib.balanceOf(USDC, ATTACKER);
+
+        emit log_named_uint("spot after pin (1e6)", spot());
+        emit log_named_uint("oi.short", perp.openInterest().short);
+        emit log_named_uint("cap.short", perp.capacity().short);
+        emit log_named_uint("attacker USDC margin locked", attackerSpent);
+    }
+
+    function test_pinIsReal_thenBrokenForFiveDollars() public {
+        uint256 maker = openMaker(perp); // 200 USDC, ticks 36870..40950, liq 1e8
+        emit log_named_uint("honest maker cap.short", perp.capacity().short);
+
+        pinShortSide();
+        assertEq(perp.openInterest().short, perp.capacity().short, "not pinned");
+
+        // ---- the pin: maker cannot withdraw a dust slice of liquidity ----
+        vm.prank(MAKER_HOLDER);
+        vm.expectRevert(ShortUtilizationExceeded.selector);
+        perp.adjustMaker(
+            AdjustMakerParams({posId: maker, liquidityDelta: -1, marginDelta: 0, amt0Limit: 0, amt1Limit: 0})
+        );
+
+        // ---- the pin: liquidation reverts on utilisation, before the eligibility check ----
+        vm.prank(RESCUER_EOA);
+        vm.expectRevert(ShortUtilizationExceeded.selector);
+        perp.liquidateMaker(maker, RESCUER_EOA, 1);
+
+        // ---- the escape: $5 of junk short capacity, atomically, then liquidate ----
+        Rescuer r = new Rescuer();
+        deal(USDC, address(r), MIN_OPENING_MARGIN);
+        uint128 liqBefore = makerDetails(perp, maker).liquidity;
+        vm.prank(RESCUER_EOA);
+        vm.expectRevert(NotLiquidatable.selector); // <- utilisation gate GONE; only eligibility remains
+        r.rescue(perp, maker, JUNK_LIQUIDITY, liqBefore);
+
+        // and the trapped maker can now withdraw liquidity, which was impossible one line earlier
+        openMaker(perp, RESCUER_EOA, RESCUER_EOA, MIN_OPENING_MARGIN, JUNK_LIQUIDITY, MIN_TICK, MIN_TICK + TICK_SPACING);
+        emit log_named_uint("cap.short after $5 junk mint", perp.capacity().short);
+        vm.prank(MAKER_HOLDER);
+        perp.adjustMaker(
+            AdjustMakerParams({posId: maker, liquidityDelta: -1e6, marginDelta: 0, amt0Limit: 0, amt1Limit: 0})
+        );
+        emit log_named_uint("maker liquidity after withdrawal", makerDetails(perp, maker).liquidity);
+
+        emit log_named_uint("cost to pin (USDC)", attackerSpent);
+        emit log_named_uint("cost to break the pin (USDC)", MIN_OPENING_MARGIN);
+    }
+
+    /// Same thing, but the pinned maker is genuinely insolvent-ish and actually gets liquidated.
+    function test_pinnedMakerIsLiquidatedAfterCheapUnpin() public {
+        uint256 maker = openMaker(perp);
+        pinShortSide();
+
+        // price is now at the bottom of the maker's range; let funding/util fees bleed the maker
+        vm.warp(block.timestamp + 60 days);
+        perp.touch();
+
+        // still pinned
+        uint128 liq = makerDetails(perp, maker).liquidity;
+        vm.prank(RESCUER_EOA);
+        vm.expectRevert(ShortUtilizationExceeded.selector);
+        perp.liquidateMaker(maker, RESCUER_EOA, liq);
+
+        // $5 junk capacity, then full liquidation, atomically
+        Rescuer r = new Rescuer();
+        deal(USDC, address(r), MIN_OPENING_MARGIN);
+        vm.prank(RESCUER_EOA);
+        try r.rescue(perp, maker, JUNK_LIQUIDITY, liq) {
+            emit log("liquidateMaker SUCCEEDED after $5 unpin");
+        } catch (bytes memory err) {
+            emit log_named_bytes32("revert selector after unpin", bytes32(err));
+        }
+        emit log_named_uint("maker liquidity after", makerDetails(perp, maker).liquidity);
+        emit log_named_uint("badDebt", perp.solvencyState().badDebt);
+    }
+}

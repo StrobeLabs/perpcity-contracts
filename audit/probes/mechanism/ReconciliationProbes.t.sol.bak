@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+// Observation harness written while reconciling the 8 subsystem economic models.
+// These are PASSING probes that log measurements; they are not an assertion suite.
+
+import {Base} from "../UnitBase.sol";
+import {Perp} from "../../src/Perp.sol";
+import {console2} from "forge-std/console2.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import "../../src/libraries/Constants.sol";
+import "../../src/libraries/Structs.sol";
+import "../../src/libraries/Errors.sol";
+
+contract ReconciliationProbes is Base {
+    using SafeTransferLib for address;
+
+    Perp public perp;
+
+    function setUp() public override {
+        super.setUp();
+        perp = Perp(
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
+        );
+    }
+
+    function fund(address who, uint128 amt) internal {
+        deal(USDC, who, amt);
+        vm.prank(who);
+        USDC.safeApprove(address(perp), amt);
+    }
+
+    function logLedger() internal view {
+        SolvencyState memory sv = perp.solvencyState();
+        FeeFund memory ff = perp.feeFund();
+        console2.log("usdc balance ", SafeTransferLib.balanceOf(USDC, address(perp)));
+        console2.log("totalMargin  ", sv.totalMargin);
+        console2.log("badDebt      ", sv.badDebt);
+        console2.log("insurance    ", ff.insurance);
+        console2.log("creatorFees  ", ff.creatorFees);
+        console2.log("protocolFees ", ff.protocolFees);
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* P1: the index LEVEL cancels out of the mark price (Pricing.sol:18-20) */
+    /* ------------------------------------------------------------------ */
+
+    function test_probe_markIndexCancels() public view {
+        uint256 P = 50 * Q96; // amm spot
+        uint256 Ea = 50 * Q96; // amm ema
+        console2.log("mark, index=50,  emaIndex=50 :", PRICING.fairPrice(P, 50 * Q96, Ea, 50 * Q96) / Q96);
+        console2.log("mark, index=20,  emaIndex=20 :", PRICING.fairPrice(P, 20 * Q96, Ea, 20 * Q96) / Q96);
+        console2.log("mark, index=500, emaIndex=500:", PRICING.fairPrice(P, 500 * Q96, Ea, 500 * Q96) / Q96);
+        console2.log("mark, amm=55 (emaAmm 50)     :", PRICING.fairPrice(55 * Q96, 50 * Q96, Ea, 50 * Q96) / Q96);
+        console2.log("mark, index spot 60, emaI=50 :", PRICING.fairPrice(P, 60 * Q96, Ea, 50 * Q96) / Q96);
+        console2.log("mark, clamp branch (line 19) :", PRICING.fairPrice(P, 1 * Q96, Ea, 500 * Q96) / Q96);
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* P2: far-out-of-the-money short capacity per dollar of maker margin  */
+    /* ------------------------------------------------------------------ */
+
+    function _openFarOtmMaker(uint128 margin, uint128 liquidity) internal returns (uint256) {
+        fund(MAKER_2_OPENER, margin);
+        OpenMakerParams memory p = OpenMakerParams({
+            holder: MAKER_2_HOLDER,
+            margin: margin,
+            tickLower: MIN_TICK,
+            tickUpper: MIN_TICK + TICK_SPACING,
+            liquidity: liquidity,
+            maxAmt0In: type(uint256).max,
+            maxAmt1In: type(uint256).max
+        });
+        vm.prank(MAKER_2_OPENER);
+        return perp.openMaker(p);
+    }
+
+    function test_probe_farOtmShortCapacity() public {
+        fund(MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.prank(MAKER_1_OPENER);
+        uint256 atmId = perp.openMaker(maker1Params);
+        Maker memory atm = makerDetails(perp, atmId);
+        console2.log("ATM margin (usdc)", MAKER_1_MARGIN);
+        console2.log("ATM cap.long ", atm.capacity.long);
+        console2.log("ATM cap.short", atm.capacity.short);
+
+        uint256 otmId = _openFarOtmMaker(MIN_OPENING_MARGIN, 3_000_000_000_000);
+        Maker memory otm = makerDetails(perp, otmId);
+        console2.log("OTM margin (usdc)", MIN_OPENING_MARGIN);
+        console2.log("OTM cap.long ", otm.capacity.long);
+        console2.log("OTM cap.short", otm.capacity.short);
+
+        Capacity memory cap = perp.capacity();
+        console2.log("GLOBAL cap.long ", cap.long);
+        console2.log("GLOBAL cap.short", cap.short);
+    }
+
+    function test_probe_farOtmRentCapture() public {
+        fund(MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.prank(MAKER_1_OPENER);
+        uint256 atmId = perp.openMaker(maker1Params);
+        uint256 otmId = _openFarOtmMaker(MIN_OPENING_MARGIN, 3_000_000_000_000);
+
+        fund(TAKER_2_OPENER, TAKER_2_MARGIN);
+        vm.prank(TAKER_2_OPENER);
+        perp.openTaker(taker2Params);
+
+        vm.warp(block.timestamp + 7 days);
+        perp.touch();
+
+        Cumulatives memory c = cumulatives(perp);
+        Maker memory otm = makerDetails(perp, otmId);
+        Maker memory atm = makerDetails(perp, atmId);
+        console2.log("OTM ($5)  short-util earnings:", uint256(otm.capacity.short) * c.shortUtilEarningsX96 / Q96);
+        console2.log("ATM ($100) short-util earnings:", uint256(atm.capacity.short) * c.shortUtilEarningsX96 / Q96);
+
+        vm.prank(LIQUIDATOR);
+        try perp.liquidateMaker(otmId, LIQUIDATION_FEE_RECIPIENT, 1_000_000_000_000) {
+            console2.log("OTM maker WAS liquidatable");
+        } catch (bytes memory err) {
+            console2.log("OTM maker NOT liquidatable, revert:");
+            console2.logBytes(err); // 0xddeb79ba == NotLiquidatable()
+        }
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* P3: unbounded funding accrual -> bad debt; ledger drift; maker lock  */
+    /* ------------------------------------------------------------------ */
+
+    function test_probe_badDebtLedger() public {
+        fund(MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.prank(MAKER_1_OPENER);
+        uint256 m1 = perp.openMaker(maker1Params);
+        fund(MAKER_2_OPENER, MAKER_2_MARGIN);
+        vm.prank(MAKER_2_OPENER);
+        uint256 m2 = perp.openMaker(maker2Params);
+
+        fund(TAKER_1_OPENER, 6e6);
+        OpenTakerParams memory tp = OpenTakerParams({
+            holder: TAKER_1_HOLDER, margin: 6e6, perpDelta: 0.9e6, amt1Limit: type(uint256).max
+        });
+        vm.prank(TAKER_1_OPENER);
+        uint256 t1 = perp.openTaker(tp);
+        console2.log("=== after opens ===");
+        logLedger();
+
+        updateBeacon(20 * Q96); // index crashes 50 -> 20; mark is unaffected, funding is not
+        vm.warp(block.timestamp + 2 hours);
+        perp.touch();
+        console2.log("fundingPerDay (WAD usd/perp/day):", perp.rates().fundingPerDay);
+
+        vm.warp(block.timestamp + 2 days);
+        perp.touch();
+
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(t1, LIQUIDATION_FEE_RECIPIENT, 0.9e6);
+        console2.log("=== after liquidation ===");
+        logLedger();
+        console2.log("liq fee recipient usdc:", SafeTransferLib.balanceOf(USDC, LIQUIDATION_FEE_RECIPIENT));
+
+        _tryCloseMaker(m1, MAKER_1_HOLDER, MAKER_1_LIQUIDITY);
+        _tryCloseMaker(m2, MAKER_2_HOLDER, MAKER_2_LIQUIDITY);
+        console2.log("=== after maker unwind attempts ===");
+        logLedger();
+    }
+
+    function _tryCloseMaker(uint256 posId, address holder, uint128 liq) internal {
+        AdjustMakerParams memory ap = AdjustMakerParams({
+            posId: posId, marginDelta: 0, liquidityDelta: -int128(liq), amt0Limit: 0, amt1Limit: 0
+        });
+        vm.prank(holder);
+        try perp.adjustMaker(ap) {
+            console2.log("maker closed/converted", posId);
+        } catch (bytes memory err) {
+            console2.log("maker close REVERTED", posId);
+            console2.logBytes(err); // 0x3615a2a2 == ShortUtilizationExceeded()
+        }
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* P4: maker residual perp exposure is absent from the health denominator */
+    /* ------------------------------------------------------------------ */
+
+    function test_probe_makerResidualEscapesDenominator() public {
+        fund(MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.prank(MAKER_1_OPENER);
+        uint256 m1 = perp.openMaker(maker1Params);
+        fund(MAKER_2_OPENER, MAKER_2_MARGIN);
+        vm.prank(MAKER_2_OPENER);
+        perp.openMaker(maker2Params);
+
+        fund(TAKER_1_OPENER, 10e6);
+        OpenTakerParams memory tp = OpenTakerParams({
+            holder: TAKER_1_HOLDER, margin: 10e6, perpDelta: 0.45e6, amt1Limit: type(uint256).max
+        });
+        vm.prank(TAKER_1_OPENER);
+        perp.openTaker(tp);
+
+        Position memory p0 = position(perp, m1);
+        Maker memory k0 = makerDetails(perp, m1);
+
+        AdjustMakerParams memory ap = AdjustMakerParams({
+            posId: m1,
+            marginDelta: -int128(uint128(p0.margin - MIN_OPENING_MARGIN)),
+            liquidityDelta: -int128(k0.liquidity - 1), // keep 1 wei of liquidity
+            amt0Limit: 0,
+            amt1Limit: 0
+        });
+        vm.prank(MAKER_1_HOLDER);
+        perp.adjustMaker(ap);
+
+        Position memory p1 = position(perp, m1);
+        Maker memory k1 = makerDetails(perp, m1);
+        console2.log("AFTER margin       ", p1.margin);
+        console2.log("AFTER delta.amount0", p1.delta.amount0());
+        console2.log("AFTER delta.amount1", p1.delta.amount1());
+        console2.log("AFTER liquidity    ", k1.liquidity);
+        console2.log("withdrawn to holder", SafeTransferLib.balanceOf(USDC, MAKER_1_HOLDER));
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* P5: adjustTaker never re-checks the INITIAL margin ratio            */
+    /* ------------------------------------------------------------------ */
+
+    function test_probe_takerLeveragePastInitial() public {
+        fund(MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.prank(MAKER_1_OPENER);
+        perp.openMaker(maker1Params);
+        fund(MAKER_2_OPENER, MAKER_2_MARGIN);
+        vm.prank(MAKER_2_OPENER);
+        perp.openMaker(maker2Params);
+
+        fund(TAKER_1_OPENER, 10e6);
+        OpenTakerParams memory tp = OpenTakerParams({
+            holder: TAKER_1_HOLDER, margin: 10e6, perpDelta: 0.5e6, amt1Limit: type(uint256).max
+        });
+        vm.prank(TAKER_1_OPENER);
+        uint256 t1 = perp.openTaker(tp);
+        Position memory p0 = position(perp, t1);
+        console2.log("open   margin", p0.margin);
+        console2.log("open   amount0", p0.delta.amount0());
+
+        AdjustTakerParams memory ap =
+            AdjustTakerParams({posId: t1, marginDelta: 0, perpDelta: 0.45e6, amt1Limit: type(uint256).max});
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(ap);
+        Position memory p1 = position(perp, t1);
+        console2.log("adjust margin", p1.margin);
+        console2.log("adjust amount0", p1.delta.amount0());
+    }
+}

@@ -1,0 +1,233 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {Base} from "../UnitBase.sol";
+import {Perp} from "../../src/Perp.sol";
+import {console2} from "forge-std/console2.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import "../../src/libraries/Constants.sol";
+import "../../src/libraries/Structs.sol";
+import "../../src/libraries/Errors.sol";
+
+contract RatchetRefute is Base {
+    using SafeTransferLib for address;
+
+    Perp public perp;
+    address public ATTACKER = makeAddr("ATTACKER");
+
+    function setUp() public override {
+        super.setUp();
+        perp = Perp(
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
+        );
+    }
+
+    function fund(address who, uint128 amt) internal {
+        deal(USDC, who, amt);
+        vm.prank(who);
+        USDC.safeApprove(address(perp), amt);
+    }
+
+    function spot() internal view returns (uint256 p) {
+        (,, p,) = perp.poolState();
+        p = p * 1e6 / Q96;
+    }
+
+    function bigMaker() internal returns (uint256) {
+        fund(MAKER_2_OPENER, 2_000_000e6);
+        vm.prank(MAKER_2_OPENER);
+        return perp.openMaker(
+            OpenMakerParams({
+                holder: MAKER_2_HOLDER, margin: 1_000_000e6, tickLower: 30000, tickUpper: 48000,
+                liquidity: 2_000_000_000, maxAmt0In: MAX_AMT0_IN, maxAmt1In: MAX_AMT1_IN
+            })
+        );
+    }
+
+    // mode 0 = control, 1 = same-block round trip, 2 = reversal 1s later (dt != 0),
+    // 3 = leg1 only (no reversal), 4 = same-block round trip but keeper touches hourly after
+    function _run(uint8 mode, uint256 endHours, int256 longSize) internal returns (int256 atk, int256 mkr) {
+        fund(MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.prank(MAKER_1_OPENER);
+        perp.openMaker(maker1Params);
+        uint256 mId = bigMaker();
+
+        fund(ATTACKER, 10_000_000e6);
+        uint256 usdcStart = SafeTransferLib.balanceOf(USDC, ATTACKER);
+        vm.prank(ATTACKER);
+        uint256 longId = perp.openTaker(
+            OpenTakerParams({holder: ATTACKER, margin: 500000e6, perpDelta: longSize, amt1Limit: MAX_AMT1_IN})
+        );
+
+        vm.warp(6 hours);
+        perp.touch();
+        uint128 mMarginBefore = position(perp, mId).margin;
+
+        vm.warp(12 hours);
+
+        if (mode != 0) {
+            int256 push = -14e6;
+            vm.prank(ATTACKER);
+            uint256 aId = perp.openTaker(
+                OpenTakerParams({holder: ATTACKER, margin: 500000e6, perpDelta: push, amt1Limit: MIN_AMT1_OUT})
+            );
+            console2.log("  after leg1 spot ", spot());
+            console2.log("  after leg1 rate ", perp.rates().fundingPerDay);
+            if (mode == 2) vm.warp(12 hours + 1);
+            if (mode != 3) {
+                vm.prank(ATTACKER);
+                perp.adjustTaker(
+                    AdjustTakerParams({posId: aId, perpDelta: -push, marginDelta: 0, amt1Limit: MAX_AMT1_IN})
+                );
+                console2.log("  after leg2 spot ", spot());
+                console2.log("  after leg2 rate ", perp.rates().fundingPerDay);
+            }
+        }
+
+        if (mode == 4) {
+            for (uint256 t = 13 hours; t <= endHours * 1 hours; t += 1 hours) {
+                vm.warp(t);
+                perp.touch();
+            }
+        }
+
+        vm.warp(endHours * 1 hours);
+        perp.touch();
+
+        if (mode == 3) {
+            // unwind the leftover short at the end so PnL is comparable
+        }
+
+        vm.prank(ATTACKER);
+        perp.adjustTaker(
+            AdjustTakerParams({posId: longId, perpDelta: -longSize, marginDelta: 0, amt1Limit: MIN_AMT1_OUT})
+        );
+        atk = int256(SafeTransferLib.balanceOf(USDC, ATTACKER)) - int256(usdcStart);
+
+        vm.prank(MAKER_2_HOLDER);
+        perp.adjustMaker(
+            AdjustMakerParams({posId: mId, liquidityDelta: 0, marginDelta: 0, amt0Limit: MAX_AMT0_IN, amt1Limit: MAX_AMT1_IN})
+        );
+        mkr = int256(uint256(position(perp, mId).margin)) - int256(uint256(mMarginBefore));
+    }
+
+    function test_A_dtZeroIsLoadBearing() public {
+        console2.log("== mode1 same-block round trip, end 36h ==");
+        (int256 a1, int256 m1) = _run(1, 36, 8e6);
+        console2.log("atk", a1); console2.log("mkr", m1);
+    }
+
+    function test_B_reversalOneSecondLater() public {
+        console2.log("== mode2 reversal 1s later (dt=1, EMA does update) ==");
+        (int256 a2, int256 m2) = _run(2, 36, 8e6);
+        console2.log("atk", a2); console2.log("mkr", m2);
+    }
+
+    function test_C_control() public {
+        console2.log("== mode0 control, end 36h ==");
+        (int256 a0, int256 m0) = _run(0, 36, 8e6);
+        console2.log("atk", a0); console2.log("mkr", m0);
+    }
+
+    function test_D_hourlyKeeper() public {
+        console2.log("== mode4 attack + hourly touch keeper ==");
+        (int256 a4, int256 m4) = _run(4, 36, 8e6);
+        console2.log("atk", a4); console2.log("mkr", m4);
+    }
+
+    function test_E_controlHourlyKeeper() public {
+        console2.log("== mode0 control with hourly keeper ==");
+        // control path with keeper: reuse mode 4 without attack by passing mode 0 then touching
+        (int256 a, int256 m) = _runControlKeeper();
+        console2.log("atk", a); console2.log("mkr", m);
+    }
+
+    function _runControlKeeper() internal returns (int256 atk, int256 mkr) {
+        fund(MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.prank(MAKER_1_OPENER);
+        perp.openMaker(maker1Params);
+        uint256 mId = bigMaker();
+        fund(ATTACKER, 10_000_000e6);
+        uint256 usdcStart = SafeTransferLib.balanceOf(USDC, ATTACKER);
+        vm.prank(ATTACKER);
+        uint256 longId = perp.openTaker(
+            OpenTakerParams({holder: ATTACKER, margin: 500000e6, perpDelta: 8e6, amt1Limit: MAX_AMT1_IN})
+        );
+        vm.warp(6 hours);
+        perp.touch();
+        uint128 mMarginBefore = position(perp, mId).margin;
+        for (uint256 t = 13 hours; t <= 36 hours; t += 1 hours) { vm.warp(t); perp.touch(); }
+        vm.warp(36 hours);
+        perp.touch();
+        vm.prank(ATTACKER);
+        perp.adjustTaker(AdjustTakerParams({posId: longId, perpDelta: -8e6, marginDelta: 0, amt1Limit: MIN_AMT1_OUT}));
+        atk = int256(SafeTransferLib.balanceOf(USDC, ATTACKER)) - int256(usdcStart);
+        vm.prank(MAKER_2_HOLDER);
+        perp.adjustMaker(AdjustMakerParams({posId: mId, liquidityDelta: 0, marginDelta: 0, amt0Limit: MAX_AMT0_IN, amt1Limit: MAX_AMT1_IN}));
+        mkr = int256(uint256(position(perp, mId).margin)) - int256(uint256(mMarginBefore));
+    }
+
+    function test_F_shortQuietWindow() public {
+        console2.log("== attack, only 1h before next touch (end 13h) ==");
+        (int256 a, int256 m) = _run(1, 13, 8e6);
+        console2.log("atk", a); console2.log("mkr", m);
+    }
+
+    function test_H_exactRestore() public {
+        fund(MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.prank(MAKER_1_OPENER);
+        perp.openMaker(maker1Params);
+        bigMaker();
+        fund(ATTACKER, 10_000_000e6);
+        vm.prank(ATTACKER);
+        perp.openTaker(OpenTakerParams({holder: ATTACKER, margin: 500000e6, perpDelta: 8e6, amt1Limit: MAX_AMT1_IN}));
+        vm.warp(6 hours); perp.touch();
+        (,,uint256 p0,) = perp.poolState();
+        console2.log("p0 Q96", p0);
+        vm.warp(12 hours);
+        vm.prank(ATTACKER);
+        uint256 aId = perp.openTaker(OpenTakerParams({holder: ATTACKER, margin: 500000e6, perpDelta: -14e6, amt1Limit: MIN_AMT1_OUT}));
+        vm.prank(ATTACKER);
+        perp.adjustTaker(AdjustTakerParams({posId: aId, perpDelta: 14e6, marginDelta: 0, amt1Limit: MAX_AMT1_IN}));
+        (,,uint256 p1,) = perp.poolState();
+        console2.log("p1 Q96", p1);
+        console2.log("diff  ", int256(p1) - int256(p0));
+    }
+
+    function test_I_pushTooFar() public {
+        fund(MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.prank(MAKER_1_OPENER);
+        perp.openMaker(maker1Params);
+        bigMaker();
+        fund(ATTACKER, 10_000_000e6);
+        vm.prank(ATTACKER);
+        perp.openTaker(OpenTakerParams({holder: ATTACKER, margin: 500000e6, perpDelta: 8e6, amt1Limit: MAX_AMT1_IN}));
+        vm.warp(6 hours); perp.touch();
+        vm.warp(12 hours);
+        vm.prank(ATTACKER);
+        uint256 aId = perp.openTaker(OpenTakerParams({holder: ATTACKER, margin: 500000e6, perpDelta: -15.6e6, amt1Limit: MIN_AMT1_OUT}));
+        console2.log("spot after big push", spot());
+        console2.log("rate after big push", perp.rates().fundingPerDay);
+        console2.log("lastTouch", perp.rates().lastTouch);
+        console2.log("now", block.timestamp);
+        {
+            (,uint160 sq,,) = perp.poolState();
+            uint256 emaAmm = uint256(int256(50 * int256(Q96)) + int256(perp.rates().fundingPerDay) * int256(Q96) / 1e18);
+            (uint256 mn, uint256 mx) = PRICE_IMPACT.sqrtPriceBounds(0,0,emaAmm,0);
+            console2.log("emaAmm(1e6)", emaAmm * 1e6 / Q96);
+            console2.log("sqrtMin", mn); console2.log("sqrtMax", mx); console2.log("sqrtNow", sq);
+        }
+        vm.prank(ATTACKER);
+        try perp.adjustTaker(AdjustTakerParams({posId: aId, perpDelta: 15.6e6, marginDelta: 0, amt1Limit: MAX_AMT1_IN})) {
+            console2.log("reverse OK, spot", spot());
+            (,uint160 sq2,,) = perp.poolState();
+            console2.log("sqrtAfterReverse", sq2);
+        } catch (bytes memory r) { console2.logBytes(r); }
+    }
+
+    function test_G_shortQuietControl() public {
+        console2.log("== control, end 13h ==");
+        (int256 a, int256 m) = _run(0, 13, 8e6);
+        console2.log("atk", a); console2.log("mkr", m);
+    }
+}

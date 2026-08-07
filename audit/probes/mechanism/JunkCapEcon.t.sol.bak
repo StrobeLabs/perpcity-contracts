@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {Base} from "../Base.sol";
+import {Perp} from "../../src/Perp.sol";
+import {Vm} from "forge-std/Vm.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import "../../src/libraries/Structs.sol";
+import "../../src/libraries/Constants.sol";
+
+/// Economic assessment of the "junk short capacity" claim.
+contract JunkCapEcon is Base {
+    Perp internal perp;
+    PoolId internal poolId;
+
+    address internal ATT = makeAddr("att");
+    address internal SHORT = makeAddr("short");
+
+    int24 internal constant JL = MIN_TICK;
+    int24 internal constant JU = MIN_TICK + TICK_SPACING;
+    uint128 internal constant JLIQ = 3_300_000_000_000;
+
+    bytes32 internal constant ADJ_SIG = keccak256("MakerAdjusted(uint256,int256,uint256,uint256,uint256)");
+
+    function setUp() public override {
+        super.setUp();
+        (, perp, poolId) = deployBeaconAndPerp();
+    }
+
+    // returns (funding, longUtil, shortUtil, lpFees) from the last MakerAdjusted
+    function poke(uint256 posId, address who, int128 marginDelta)
+        internal
+        returns (int256 f, uint256 lu, uint256 su, uint256 lp)
+    {
+        vm.recordLogs();
+        vm.prank(who);
+        perp.adjustMaker(
+            AdjustMakerParams({posId: posId, liquidityDelta: 0, marginDelta: marginDelta, amt0Limit: 0, amt1Limit: 0})
+        );
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] == ADJ_SIG) {
+                (, f, lu, su, lp) = abi.decode(logs[i].data, (uint256, int256, uint256, uint256, uint256));
+            }
+        }
+    }
+
+    /// A: baseline — no junk capacity. Who gets the short-side rent?
+    function test_A_baseline_noJunk() public {
+        uint256 honest = openMaker(perp);
+        uint256 sid = openTaker(perp, SHORT, SHORT, 20e6, -0.4e6);
+        uint128 takerMarginStart = position(perp, sid).margin;
+
+        vm.warp(block.timestamp + 1 days);
+        (int256 f, uint256 lu, uint256 su, uint256 lp) = poke(honest, MAKER_HOLDER, 0);
+        emit log_named_int("honest funding", f);
+        emit log_named_uint("honest longUtil", lu);
+        emit log_named_uint("honest shortUtil earn", su);
+        emit log_named_uint("honest lpFees", lp);
+
+        // close the short to realise its util payment
+        vm.prank(SHORT);
+        perp.adjustTaker(
+            AdjustTakerParams({posId: sid, perpDelta: 0, marginDelta: 0, amt1Limit: type(uint128).max})
+        );
+        emit log_named_uint("taker margin start", takerMarginStart);
+        emit log_named_uint("taker margin after 1d", position(perp, sid).margin);
+    }
+
+    /// B: with $5 junk maker. Compare split.
+    function test_B_withJunk() public {
+        uint256 honest = openMaker(perp);
+        uint256 sid = openTaker(perp, SHORT, SHORT, 20e6, -0.4e6);
+        uint256 junk = openMaker(perp, ATT, ATT, MIN_OPENING_MARGIN, JLIQ, JL, JU);
+        uint128 takerMarginStart = position(perp, sid).margin;
+
+        vm.warp(block.timestamp + 1 days);
+        (, , uint256 hsu, uint256 hlp) = poke(honest, MAKER_HOLDER, 0);
+        (, , uint256 jsu, uint256 jlp) = poke(junk, ATT, 0);
+
+        emit log_named_uint("honest shortUtil earn", hsu);
+        emit log_named_uint("honest lpFees", hlp);
+        emit log_named_uint("JUNK  shortUtil earn", jsu);
+        emit log_named_uint("JUNK  lpFees", jlp);
+
+        vm.prank(SHORT);
+        perp.adjustTaker(
+            AdjustTakerParams({posId: sid, perpDelta: 0, marginDelta: 0, amt1Limit: type(uint128).max})
+        );
+        emit log_named_uint("taker margin start", takerMarginStart);
+        emit log_named_uint("taker margin after close", position(perp, sid).margin);
+        emit log_named_uint("capture ratio ppm (junk/(junk+honest))", jsu * 1e6 / (jsu + hsu + 1));
+    }
+
+    /// D: how big can $5 of long capacity get? sweep tick bands above spot, max liquidity per $5.
+    function test_D_longCapPerDollarSweep() public {
+        openMaker(perp);
+        int24[6] memory lowers = [int24(41010), 50010, 60000, 80010, 100020, 138150];
+        for (uint256 i; i < 6; ++i) {
+            uint128 lo = 1;
+            uint128 hiL = 1e18;
+            // binary search max liquidity that a 5 USDC maker can open at [lowers[i], lowers[i]+30]
+            while (lo < hiL) {
+                uint128 mid = lo + (hiL - lo + 1) / 2;
+                (bool ok,) = address(this).call(
+                    abi.encodeWithSelector(this.tryOpen.selector, MIN_OPENING_MARGIN, mid, lowers[i], lowers[i] + 30)
+                );
+                if (ok) lo = mid;
+                else hiL = mid - 1;
+            }
+            uint256 snap = vm.snapshotState();
+            Capacity memory a = perp.capacity();
+            uint256 id = openMaker(perp, ATT, ATT, MIN_OPENING_MARGIN, lo, lowers[i], lowers[i] + 30);
+            id;
+            Capacity memory b = perp.capacity();
+            emit log_named_int("tick", int256(lowers[i]));
+            emit log_named_uint("  cap.long per $5", b.long - a.long);
+            emit log_named_uint("  cap.short per $5", b.short - a.short);
+            vm.revertToState(snap);
+        }
+    }
+
+    function tryOpen(uint128 margin, uint128 liq, int24 tl, int24 tu) external {
+        require(msg.sender == address(this));
+        uint256 s = vm.snapshotState();
+        openMaker(perp, ATT, ATT, margin, liq, tl, tu);
+        vm.revertToState(s);
+    }
+
+    /// E: competition — N junk makers dilute each other pro-rata.
+    function test_E_competition() public {
+        uint256 honest = openMaker(perp);
+        honest;
+        openTaker(perp, SHORT, SHORT, 20e6, -0.4e6);
+
+        uint256[5] memory ids;
+        for (uint256 i; i < 5; ++i) {
+            ids[i] = openMaker(perp, address(uint160(0xA000 + i)), address(uint160(0xA000 + i)), MIN_OPENING_MARGIN, JLIQ, JL, JU);
+        }
+        vm.warp(block.timestamp + 1 days);
+        uint256 tot;
+        for (uint256 i; i < 5; ++i) {
+            (, , uint256 su,) = poke(ids[i], address(uint160(0xA000 + i)), 0);
+            emit log_named_uint("junk i shortUtil", su);
+            tot += su;
+        }
+        emit log_named_uint("total junk shortUtil (5 x $5)", tot);
+    }
+}

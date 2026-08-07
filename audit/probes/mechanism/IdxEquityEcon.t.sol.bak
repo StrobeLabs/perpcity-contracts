@@ -1,0 +1,368 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {Base} from "../Base.sol";
+import {Perp} from "../../src/Perp.sol";
+import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {USDC, Q96} from "../../src/libraries/Constants.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {ERC20} from "@solady/src/tokens/ERC20.sol";
+import {console2} from "forge-std/console2.sol";
+import "../../src/libraries/Structs.sol";
+
+/// Economic assessment of the "index-driven mark PnL counted as equity at open" claim.
+contract IdxEquityEcon is Base {
+    IBeacon beacon;
+    Perp perp;
+    PoolId poolId;
+
+    address atk = makeAddr("atk");
+    address arb = makeAddr("arb");
+    address liq = makeAddr("liqRecipient");
+
+    function setUp() public override {
+        super.setUp();
+        (beacon, perp, poolId) = deployBeaconAndPerp();
+        openMaker(perp, OPEN_MAKER_CALLER, MAKER_HOLDER, 200_000e6, 2e10, TICK_LOWER, TICK_UPPER);
+    }
+
+    function _idx(uint256 v) internal {
+        vm.mockCall(address(beacon), abi.encodeWithSelector(IBeacon.index.selector), abi.encode(v));
+    }
+
+    function _open(address who, uint128 margin, int256 delta) internal returns (bool ok, uint256 posId) {
+        deal(USDC, who, ERC20(USDC).balanceOf(who) + margin);
+        vm.startPrank(who);
+        SafeTransferLib.safeApprove(USDC, address(perp), type(uint256).max);
+        (bool s, bytes memory ret) = address(perp).call(
+            abi.encodeCall(
+                Perp.openTaker, (OpenTakerParams({holder: who, margin: margin, perpDelta: delta, amt1Limit: MAX_AMT1_IN}))
+            )
+        );
+        vm.stopPrank();
+        ok = s;
+        if (s) posId = abi.decode(ret, (uint256));
+    }
+
+    function _minMargin(int256 delta) internal returns (uint128) {
+        uint256 sn = vm.snapshot();
+        uint128 hi = 500_000e6;
+        uint128 lo = 0;
+        bool any;
+        for (uint256 i = 0; i < 40; i++) {
+            if (hi - lo <= 1e4) break;
+            uint128 mid = lo + (hi - lo) / 2;
+            (bool ok,) = _open(atk, mid, delta);
+            vm.revertTo(sn);
+            sn = vm.snapshot();
+            if (ok) {
+                hi = mid;
+                any = true;
+            } else {
+                lo = mid;
+            }
+        }
+        vm.revertTo(sn);
+        return any ? hi : type(uint128).max;
+    }
+
+    function _price() internal view returns (uint256) {
+        (,, uint256 p,) = perp.poolState();
+        return p * 1e6 / Q96; // price * 1e6
+    }
+
+    // ------------------------------------------------------------------
+    // 1. Is leverage really unbounded on the 5 USDC floor?
+    // ------------------------------------------------------------------
+    function test_1_leverageCeiling() public {
+        int256[4] memory sizes = [int256(10e6), 40e6, 80e6, 120e6];
+
+        console2.log("--- index at parity (50) ---");
+        for (uint256 i; i < sizes.length; i++) {
+            uint128 m = _minMargin(sizes[i]);
+            uint256 notional = uint256(sizes[i]) * 50 / 1e6;
+            if (m == type(uint128).max) console2.log("  size(perps 1e6) IMPOSSIBLE", uint256(sizes[i]));
+            else {
+                console2.log("  perps", uint256(sizes[i]));
+                console2.log("    notional$", notional);
+                console2.log("    minMargin(1e6)", m);
+                console2.log("    leverage x", notional * 1e6 / m);
+            }
+        }
+
+        console2.log("--- index +25% (62.5) ---");
+        _idx(INITIAL_INDEX * 125 / 100);
+        for (uint256 i; i < sizes.length; i++) {
+            uint128 m = _minMargin(sizes[i]);
+            uint256 notional = uint256(sizes[i]) * 50 / 1e6;
+            if (m == type(uint128).max) console2.log("  size(perps 1e6) IMPOSSIBLE", uint256(sizes[i]));
+            else {
+                console2.log("  perps", uint256(sizes[i]));
+                console2.log("    notional$", notional);
+                console2.log("    minMargin(1e6)", m);
+                console2.log("    leverage x", notional * 1e6 / m);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 2. Largest position obtainable and what it costs
+    // ------------------------------------------------------------------
+    function _maxSize(uint128 margin) internal returns (int256) {
+        uint256 sn = vm.snapshot();
+        int256 lo = 0;
+        int256 hi = 400e6;
+        for (uint256 i = 0; i < 32; i++) {
+            if (hi - lo <= 1e4) break;
+            int256 mid = (lo + hi) / 2;
+            (bool ok,) = _open(atk, margin, mid);
+            vm.revertTo(sn);
+            sn = vm.snapshot();
+            if (ok) lo = mid;
+            else hi = mid;
+        }
+        vm.revertTo(sn);
+        return lo;
+    }
+
+    function test_2_maxSizeAndCost() public {
+        _idx(INITIAL_INDEX * 125 / 100);
+        uint128[3] memory margins = [uint128(5e6), 50e6, 500e6];
+        for (uint256 i; i < margins.length; i++) {
+            int256 s = _maxSize(margins[i]);
+            console2.log("  margin(1e6)", margins[i]);
+            console2.log("    max perps", uint256(s));
+            console2.log("    notional$", uint256(s) * 50 / 1e6);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 3. Round trip: open at dislocation, close immediately
+    // ------------------------------------------------------------------
+    function test_3_immediateRoundTrip() public {
+        _idx(INITIAL_INDEX * 125 / 100);
+        int256 size = 120e6;
+        uint128 margin = _minMargin(size) + 1e4;
+        (bool ok, uint256 posId) = _open(atk, margin, size);
+        require(ok, "open failed");
+        uint256 spent = margin;
+        Position memory p = perp.positions(posId);
+        console2.log("  margin posted(1e6)", margin);
+        console2.log("  netMargin after fees(1e6)", p.margin);
+        console2.log("  amount1 (usd debt, abs)", uint256(int256(-p.delta.amount1())));
+        console2.log("  avg entry price x1e6", uint256(int256(-p.delta.amount1())) * 1e6 / uint256(int256(p.delta.amount0())));
+        console2.log("  amm price after x1e6", _price());
+
+        uint256 balBefore = ERC20(USDC).balanceOf(atk);
+        vm.prank(atk);
+        perp.adjustTaker(AdjustTakerParams({posId: posId, marginDelta: 0, perpDelta: -size, amt1Limit: 1}));
+        uint256 got = ERC20(USDC).balanceOf(atk) - balBefore;
+        console2.log("  received on close(1e6)", got);
+        console2.log("  spent(1e6)", spent);
+        if (got >= spent) console2.log("  NET PROFIT(1e6)", got - spent);
+        else console2.log("  NET LOSS(1e6)", spent - got);
+    }
+
+    // ------------------------------------------------------------------
+    // 4. Index spike is spurious: it reverts, position is liquidated
+    // ------------------------------------------------------------------
+    function test_4_spuriousSpikeThenRevert() public {
+        _idx(INITIAL_INDEX * 125 / 100);
+        int256 size = 120e6;
+        uint128 margin = _minMargin(size) + 1e4;
+        (bool ok, uint256 posId) = _open(atk, margin, size);
+        require(ok, "open failed");
+        console2.log("  attacker outlay(1e6)", margin);
+        console2.log("  amm after open x1e6", _price());
+
+        // spike was spurious -> index back to 50
+        _idx(INITIAL_INDEX);
+        // let EMAs catch up
+        for (uint256 i; i < 20; i++) {
+            vm.warp(block.timestamp + 120);
+            perp.touch();
+        }
+        // arbitrageur sells the perp back toward 50
+        (bool ok2,) = _open(arb, 20_000e6, -size);
+        console2.log("  arb short opened", ok2 ? 1 : 0);
+        console2.log("  amm after arb x1e6", _price());
+
+        SolvencyState memory s0 = perp.solvencyState();
+        FeeFund memory f0 = perp.feeFund();
+        console2.log("  badDebt before(1e6)", s0.badDebt);
+        console2.log("  insurance before(1e6)", f0.insurance);
+
+        uint256 balBefore = ERC20(USDC).balanceOf(atk);
+        (bool okL, bytes memory e) = address(perp).call(
+            abi.encodeCall(Perp.liquidateTaker, (posId, liq, uint128(uint256(size))))
+        );
+        if (!okL) {
+            console2.log("  liquidation reverted");
+            console2.logBytes(e);
+        }
+        SolvencyState memory s1 = perp.solvencyState();
+        FeeFund memory f1 = perp.feeFund();
+        console2.log("  badDebt after(1e6)", s1.badDebt);
+        console2.log("  insurance after(1e6)", f1.insurance);
+        console2.log("  attacker recovered(1e6)", ERC20(USDC).balanceOf(atk) - balBefore);
+        console2.log("  attacker net loss(1e6)", margin - (ERC20(USDC).balanceOf(atk) - balBefore));
+    }
+
+    // ------------------------------------------------------------------
+    // 5. Index spike is REAL: price converges. Exploit vs honest 10x.
+    // ------------------------------------------------------------------
+    function test_5_realSpikeConvergence() public {
+        _idx(INITIAL_INDEX * 125 / 100);
+        int256 size = 120e6;
+
+        uint128 margin = _minMargin(size) + 1e4;
+        (bool ok, uint256 posId) = _open(atk, margin, size);
+        require(ok, "open failed");
+        console2.log("  [exploit] outlay(1e6)", margin);
+        console2.log("  [exploit] amm at entry x1e6", _price());
+        bool killed = _converge(posId);
+        console2.log("  [exploit] amm after convergence x1e6", _price());
+        if (killed) {
+            console2.log("  [exploit] LIQUIDATED before convergence; loss(1e6)", margin);
+            return;
+        }
+        uint256 b0 = ERC20(USDC).balanceOf(atk);
+        vm.prank(atk);
+        perp.adjustTaker(AdjustTakerParams({posId: posId, marginDelta: 0, perpDelta: -size, amt1Limit: 1}));
+        uint256 gotA = ERC20(USDC).balanceOf(atk) - b0;
+        console2.log("  [exploit] proceeds(1e6)", gotA);
+        if (gotA > margin) {
+            console2.log("  [exploit] profit(1e6)", gotA - margin);
+            console2.log("  [exploit] ROE %", (gotA - margin) * 100 / margin);
+        } else {
+            console2.log("  [exploit] loss(1e6)", margin - gotA);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 6. How big must the index dislocation be? (leverage vs g)
+    // ------------------------------------------------------------------
+    function test_6_dislocationThreshold() public {
+        uint256[8] memory pcts = [uint256(100), 105, 110, 115, 120, 122, 125, 150];
+        for (uint256 i; i < pcts.length; i++) {
+            uint256 sn = vm.snapshot();
+            _idx(INITIAL_INDEX * pcts[i] / 100);
+            uint128 m = _minMargin(40e6); // $2000 notional
+            console2.log("  index pct of spot", pcts[i]);
+            if (m == type(uint128).max) console2.log("    IMPOSSIBLE");
+            else {
+                console2.log("    minMargin(1e6)", m);
+                console2.log("    leverage x", uint256(2000) * 1e6 / m);
+            }
+            vm.revertTo(sn);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 7. Honest, correctly-margined trader with the same outlay
+    // ------------------------------------------------------------------
+    function test_7_honestComparison() public {
+        _idx(INITIAL_INDEX * 125 / 100);
+        // same $75 outlay, but sized to what a correct 10x initial-margin gate would allow
+        uint128 outlay = 75193806;
+        int256 size = 12e6; // ~$600 notional -> ~8x, the parity-leverage ceiling
+        (bool ok, uint256 posId) = _open(atk, outlay, size);
+        require(ok, "open failed");
+        bool killed = _converge(posId);
+        console2.log("  [honest] amm after convergence x1e6", _price());
+        if (killed) {
+            console2.log("  [honest] liquidated");
+            return;
+        }
+        uint256 b0 = ERC20(USDC).balanceOf(atk);
+        vm.prank(atk);
+        perp.adjustTaker(AdjustTakerParams({posId: posId, marginDelta: 0, perpDelta: -size, amt1Limit: 1}));
+        uint256 got = ERC20(USDC).balanceOf(atk) - b0;
+        console2.log("  [honest] outlay(1e6)", outlay);
+        console2.log("  [honest] proceeds(1e6)", got);
+        if (got > outlay) {
+            console2.log("  [honest] profit(1e6)", got - outlay);
+            console2.log("  [honest] ROE %", (got - outlay) * 100 / outlay);
+        } else {
+            console2.log("  [honest] loss(1e6)", outlay - got);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 8. Sweep exploit sizes: is a smaller (less self-impacting) size better?
+    // ------------------------------------------------------------------
+    function test_8_sizeSweep() public {
+        int256[5] memory sizes = [int256(12e6), 40e6, 80e6, 120e6, 131e6];
+        for (uint256 i; i < sizes.length; i++) {
+            uint256 sn = vm.snapshot();
+            _idx(INITIAL_INDEX * 125 / 100);
+            uint128 m = _minMargin(sizes[i]);
+            if (m == type(uint128).max) {
+                console2.log("  perps IMPOSSIBLE", uint256(sizes[i]));
+                vm.revertTo(sn);
+                continue;
+            }
+            m += 1e4;
+            (bool ok, uint256 posId) = _open(atk, m, sizes[i]);
+            require(ok, "open");
+            Position memory p = perp.positions(posId);
+            uint256 entry = uint256(int256(-p.delta.amount1())) * 1e6 / uint256(int256(p.delta.amount0()));
+            bool killed = _converge(posId);
+            console2.log("  perps", uint256(sizes[i]));
+            console2.log("    outlay(1e6)", m);
+            console2.log("    entry px x1e6", entry);
+            console2.log("    amm end x1e6", _price());
+            if (killed) {
+                console2.log("    LIQUIDATED, total loss");
+                vm.revertTo(sn);
+                continue;
+            }
+            uint256 b0 = ERC20(USDC).balanceOf(atk);
+            vm.prank(atk);
+            perp.adjustTaker(
+                AdjustTakerParams({posId: posId, marginDelta: 0, perpDelta: -sizes[i], amt1Limit: 1})
+            );
+            uint256 got = ERC20(USDC).balanceOf(atk) - b0;
+            console2.log("    proceeds(1e6)", got);
+            if (got > m) console2.log("    ROE %", (got - m) * 100 / m);
+            else console2.log("    LOSS(1e6)", m - got);
+            vm.revertTo(sn);
+        }
+    }
+
+    /// push the amm up toward the index over successive blocks (band ratchets with the ema)
+    function _converge(uint256 posId) internal returns (bool killed) {
+        for (uint256 r; r < 40; r++) {
+            vm.warp(block.timestamp + 300);
+            perp.touch();
+            // is the attacker's position liquidatable right now?
+            {
+                uint256 s2 = vm.snapshot();
+                (bool lok,) = address(perp).call(abi.encodeCall(Perp.liquidateTaker, (posId, liq, 1e6)));
+                vm.revertTo(s2);
+                if (lok) {
+                    console2.log("  [exploit] became liquidatable at round", r);
+                    console2.log("            amm x1e6", _price());
+                    return true;
+                }
+            }
+            // arb buys as much as the band allows
+            uint256 sn = vm.snapshot();
+            int256 lo = 0;
+            int256 hi = 60e6;
+            for (uint256 i; i < 18; i++) {
+                if (hi - lo <= 1e4) break;
+                int256 mid = (lo + hi) / 2;
+                (bool ok,) = _open(arb, 100_000e6, mid);
+                vm.revertTo(sn);
+                sn = vm.snapshot();
+                if (ok) lo = mid;
+                else hi = mid;
+            }
+            vm.revertTo(sn);
+            if (lo <= 1e4) break;
+            _open(arb, 100_000e6, lo);
+        }
+    }
+}

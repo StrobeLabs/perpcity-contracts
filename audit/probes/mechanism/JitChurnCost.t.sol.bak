@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {Base} from "../UnitBase.sol";
+import {Perp} from "../../src/Perp.sol";
+import {console2} from "forge-std/console2.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import "../../src/libraries/Constants.sol";
+import "../../src/libraries/Structs.sol";
+import "../../src/libraries/Errors.sol";
+
+/// Can a searcher with NO standing book cut his churn cost with a one-tick-spacing
+/// JIT wall minted in the same tx? And what margin does that wall actually require?
+contract JitChurnCost is Base {
+    using SafeTransferLib for address;
+
+    Perp public perp;
+    address public ATTACKER = makeAddr("ATTACKER");
+
+    uint128 constant BIG_L = 2_000_000_000;
+
+    function setUp() public override {
+        super.setUp();
+        perp = Perp(
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
+        );
+    }
+
+    function fund(address who, uint128 amt) internal {
+        deal(USDC, who, amt);
+        vm.prank(who);
+        USDC.safeApprove(address(perp), amt);
+    }
+    function bal(address a) internal view returns (int256) { return int256(SafeTransferLib.balanceOf(USDC, a)); }
+    function tickNow() internal view returns (int24 t) { (t,,,) = perp.poolState(); }
+
+    function book() internal {
+        fund(MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.prank(MAKER_1_OPENER);
+        perp.openMaker(maker1Params);
+        fund(MAKER_2_OPENER, 2_000_000e6);
+        vm.prank(MAKER_2_OPENER);
+        perp.openMaker(OpenMakerParams({
+            holder: MAKER_2_HOLDER, margin: 1_000_000e6, tickLower: 30000, tickUpper: 48000,
+            liquidity: BIG_L, maxAmt0In: MAX_AMT0_IN, maxAmt1In: MAX_AMT1_IN
+        }));
+    }
+
+    function floorTs(int24 t) internal pure returns (int24) {
+        int24 f = (t / TICK_SPACING) * TICK_SPACING;
+        if (t < 0 && f != t) f -= TICK_SPACING;
+        return f;
+    }
+
+    function closeMakerFully(uint256 id, uint128 liq) internal {
+        vm.prank(ATTACKER);
+        perp.adjustMaker(AdjustMakerParams({posId: id, liquidityDelta: -int128(liq), marginDelta: 0, amt0Limit: 0, amt1Limit: 0}));
+        Position memory p = position(perp, id);
+        if (p.delta.amount0() != 0) {
+            vm.prank(ATTACKER);
+            perp.adjustTaker(AdjustTakerParams({posId: id, perpDelta: -p.delta.amount0(), marginDelta: 0,
+                amt1Limit: p.delta.amount0() > 0 ? MIN_AMT1_OUT : MAX_AMT1_IN}));
+        }
+    }
+
+    /// probe the two terminal ticks of a -14/+14 round trip with no JIT present
+    function test_0_probeTerminals() public {
+        book();
+        fund(ATTACKER, 10_000_000e6);
+        console2.log("start tick   ", tickNow());
+        vm.prank(ATTACKER);
+        uint256 a = perp.openTaker(OpenTakerParams({holder: ATTACKER, margin: 500_000e6, perpDelta: -14e6, amt1Limit: MIN_AMT1_OUT}));
+        console2.log("down terminal", tickNow());
+        vm.prank(ATTACKER);
+        perp.adjustTaker(AdjustTakerParams({posId: a, perpDelta: 14e6, marginDelta: 0, amt1Limit: MAX_AMT1_IN}));
+        console2.log("up terminal  ", tickNow());
+    }
+
+    /// JIT wall minted before the push, harvested + removed after the unwind.
+    /// jitL is swept to find the minimum capital that captures the fee.
+    function _jitChurn(uint128 jitL, uint128 jitMargin, int24 lo, int24 hi) internal returns (int256 total, int256 takerLeg) {
+        book();
+        fund(ATTACKER, 10_000_000e6);
+        int256 start = bal(ATTACKER);
+
+        vm.prank(ATTACKER);
+        uint256 jit = perp.openMaker(OpenMakerParams({
+            holder: ATTACKER, margin: jitMargin, tickLower: lo, tickUpper: hi,
+            liquidity: jitL, maxAmt0In: MAX_AMT0_IN, maxAmt1In: MAX_AMT1_IN
+        }));
+        int256 posted = start - bal(ATTACKER);
+
+        vm.prank(ATTACKER);
+        uint256 a = perp.openTaker(OpenTakerParams({holder: ATTACKER, margin: 500_000e6, perpDelta: -14e6, amt1Limit: MIN_AMT1_OUT}));
+        console2.log("  tick after push ", tickNow());
+        vm.prank(ATTACKER);
+        perp.adjustTaker(AdjustTakerParams({posId: a, perpDelta: 14e6, marginDelta: 0, amt1Limit: MAX_AMT1_IN}));
+        console2.log("  tick after undo ", tickNow());
+        takerLeg = bal(ATTACKER) - start + posted;
+
+        closeMakerFully(jit, jitL);
+        total = bal(ATTACKER) - start;
+        console2.log("  margin posted   ", posted);
+        console2.log("  taker leg       ", takerLeg);
+        console2.log("  TOTAL           ", total);
+    }
+
+    function test_1_jit_downWall() public {
+        // wall placed at the down-leg terminal tick
+        console2.log("== JIT wall at down terminal, L=20e9 ==");
+        _jitChurn(20_000_000_000, 400_000e6, 38220, 38250);
+    }
+
+    function test_2_jit_downWall_small() public {
+        console2.log("== JIT wall at down terminal, L=2e9 (1x book) ==");
+        _jitChurn(2_000_000_000, 400_000e6, 38220, 38250);
+    }
+
+    function test_3_jit_spanBoth() public {
+        console2.log("== JIT range spanning both terminals ==");
+        _jitChurn(20_000_000_000, 900_000e6, 38220, 39150);
+    }
+
+    /// two narrow walls: one at each leg's terminal tick. Preserves price impact
+    /// (walls are off the path) while capturing the donate on BOTH legs.
+    function _twoWall(uint128 jitL, uint128 m) internal {
+        book();
+        fund(ATTACKER, 10_000_000e6);
+        int256 start = bal(ATTACKER);
+
+        vm.prank(ATTACKER);
+        uint256 wDown = perp.openMaker(OpenMakerParams({holder: ATTACKER, margin: m, tickLower: 38220, tickUpper: 38250,
+            liquidity: jitL, maxAmt0In: MAX_AMT0_IN, maxAmt1In: MAX_AMT1_IN}));
+        vm.prank(ATTACKER);
+        uint256 wUp = perp.openMaker(OpenMakerParams({holder: ATTACKER, margin: m, tickLower: 39120, tickUpper: 39150,
+            liquidity: jitL, maxAmt0In: MAX_AMT0_IN, maxAmt1In: MAX_AMT1_IN}));
+        int256 posted = start - bal(ATTACKER);
+
+        vm.prank(ATTACKER);
+        uint256 a = perp.openTaker(OpenTakerParams({holder: ATTACKER, margin: 500_000e6, perpDelta: -14e6, amt1Limit: MIN_AMT1_OUT}));
+        console2.log("  tick after push ", tickNow());
+        vm.prank(ATTACKER);
+        perp.adjustTaker(AdjustTakerParams({posId: a, perpDelta: 14e6, marginDelta: 0, amt1Limit: MAX_AMT1_IN}));
+        console2.log("  tick after undo ", tickNow());
+        console2.log("  taker leg       ", bal(ATTACKER) - start + posted);
+
+        closeMakerFully(wDown, jitL);
+        closeMakerFully(wUp, jitL);
+        console2.log("  margin posted   ", posted);
+        console2.log("  TOTAL           ", bal(ATTACKER) - start);
+    }
+
+    function test_4_twoWall() public {
+        console2.log("== two narrow JIT walls, L=20e9 each ==");
+        _twoWall(20_000_000_000, 400_000e6);
+    }
+
+    function test_5_twoWall_minMargin() public {
+        // find the actual margin floor openMaker will accept for one 30-tick wall at L=20e9
+        book();
+        fund(ATTACKER, 10_000_000e6);
+        for (uint128 m = 5e6; m <= 2000e6; m = m * 2) {
+            uint256 snap = vm.snapshotState();
+            vm.prank(ATTACKER);
+            try perp.openMaker(OpenMakerParams({holder: ATTACKER, margin: m, tickLower: 38220, tickUpper: 38250,
+                liquidity: 20_000_000_000, maxAmt0In: MAX_AMT0_IN, maxAmt1In: MAX_AMT1_IN})) {
+                console2.log("  wall margin OK at ", m);
+                vm.revertToState(snap);
+                break;
+            } catch { console2.log("  wall margin REVERT ", m); }
+            vm.revertToState(snap);
+        }
+    }
+}
