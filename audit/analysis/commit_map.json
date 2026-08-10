@@ -33,7 +33,7 @@
  "commits": [
   {
    "sha": "9319f9c",
-   "subject": "agentic audit workflow",
+   "subject": "Add @claude agentic audit workflow (#164)",
    "bucket": "keep",
    "mech": "-",
    "decentralization_flag": false,
@@ -45,7 +45,7 @@
   },
   {
    "sha": "3924ed2",
-   "subject": "m-16 fix",
+   "subject": "m-16 fix (#183)",
    "bucket": "keep",
    "mech": "E",
    "decentralization_flag": false,
@@ -67,7 +67,7 @@
   },
   {
    "sha": "d04fdd6",
-   "subject": "h-02 fix (actually rd2-C-01)",
+   "subject": "h-02 fix: cross the current initialized boundary on zero-for-one swaps",
    "bucket": "keep",
    "mech": "F",
    "decentralization_flag": false,
@@ -89,7 +89,7 @@
   },
   {
    "sha": "88ac7f1",
-   "subject": "l-08 fix",
+   "subject": "l-08 fix (#186)",
    "bucket": "keep",
    "mech": "E",
    "decentralization_flag": false,
@@ -111,7 +111,7 @@
   },
   {
    "sha": "6ba93db",
-   "subject": "m-12 fix",
+   "subject": "m-12 fix (#182)",
    "bucket": "keep",
    "mech": "T",
    "decentralization_flag": false,
@@ -133,7 +133,7 @@
   },
   {
    "sha": "c069743",
-   "subject": "h-06 fix",
+   "subject": "h-06 fix (#176)",
    "bucket": "rework-deeper",
    "mech": "B",
    "decentralization_flag": false,
@@ -165,7 +165,7 @@
   },
   {
    "sha": "c603d7d",
-   "subject": "l-03 fix",
+   "subject": "l-03 fix (#184)",
    "bucket": "rework-deeper",
    "mech": "S",
    "decentralization_flag": false,
@@ -187,7 +187,7 @@
   },
   {
    "sha": "9b362ad",
-   "subject": "l-01 fix",
+   "subject": "l-01 fix: checked bad-debt accumulation",
    "bucket": "rework-deeper",
    "mech": "M",
    "decentralization_flag": false,
@@ -209,7 +209,7 @@
   },
   {
    "sha": "89699b5",
-   "subject": "m-05 fix (rd1-M-05 + rd1-M-15: setters/setBeacon don't accrue before switching)",
+   "subject": "m-05 fix (#178)",
    "bucket": "rework-deeper",
    "mech": "J",
    "decentralization_flag": false,
@@ -250,7 +250,7 @@
   },
   {
    "sha": "6e07e2f",
-   "subject": "internal fee accounting (rd1-H-04: post-swap donation misallocates LP fees)",
+   "subject": "internal fee accounting (#190)",
    "bucket": "rework-deeper",
    "mech": "E",
    "decentralization_flag": false,
@@ -300,7 +300,7 @@
   },
   {
    "sha": "ee618bd",
-   "subject": "l-12 fix",
+   "subject": "l-12 fix (#188)",
    "bucket": "rework-deeper",
    "mech": "G",
    "decentralization_flag": false,
@@ -322,7 +322,7 @@
   },
   {
    "sha": "5c5af96",
-   "subject": "m-06 fix",
+   "subject": "m-06 fix (#180)",
    "bucket": "rework-deeper",
    "mech": "A",
    "decentralization_flag": false,
@@ -354,7 +354,7 @@
   },
   {
    "sha": "08e2efb",
-   "subject": "h-03 fix",
+   "subject": "h-03 fix (#175)",
    "bucket": "rework-deeper",
    "mech": "J",
    "decentralization_flag": false,
@@ -376,7 +376,7 @@
   },
   {
    "sha": "5756aa1",
-   "subject": "m-08 fix (+m-16)",
+   "subject": "m-08 fix (#181)",
    "bucket": "rework-deeper",
    "mech": "E,L",
    "decentralization_flag": false,
@@ -426,7 +426,7 @@
   },
   {
    "sha": "47ca72b",
-   "subject": "h-07 fix",
+   "subject": "h-07 fix (#177)",
    "bucket": "rework-deeper",
    "mech": "H",
    "decentralization_flag": false,
@@ -470,7 +470,7 @@
   },
   {
    "sha": "4993a1a",
-   "subject": "m-11 fix (rd1-M-11: blacklisted owner blocks liquidation)",
+   "subject": "m-11 fix (#189)",
    "bucket": "drop",
    "mech": "N",
    "decentralization_flag": false,
@@ -492,7 +492,7 @@
   },
   {
    "sha": "1d3cc6c",
-   "subject": "comment for timelock init at 0 (rd1-L-05)",
+   "subject": "comment for timelock init at 0 (#185)",
    "bucket": "drop",
    "mech": "P",
    "decentralization_flag": true,
@@ -514,7 +514,7 @@
   },
   {
    "sha": "e33e801",
-   "subject": "sFullMulDiv docs",
+   "subject": "docs(perpcity): clarify sFullMulDiv round-toward-zero semantics (L-07) (#179)",
    "bucket": "drop",
    "mech": "E",
    "decentralization_flag": false,
@@ -536,7 +536,7 @@
   },
   {
    "sha": "3f25c9b",
-   "subject": "library split",
+   "subject": "library split (#191)",
    "bucket": "drop",
    "mech": "-",
    "decentralization_flag": false,
@@ -548,7 +548,7 @@
   },
   {
    "sha": "a20db7d",
-   "subject": "l-09 fix",
+   "subject": "l-09 fix (#187)",
    "bucket": "drop",
    "mech": "K",
    "decentralization_flag": false,

@@ -446,8 +446,9 @@ table.rem thead th{position:sticky;top:0;background:var(--ground);font-family:va
 table.rem tbody tr{border-bottom:1px solid var(--line)}
 table.rem tbody tr:last-child{border-bottom:none}
 table.rem td{padding:10px 11px;vertical-align:top}
-td.sha{font-family:var(--mono);font-size:11.5px;color:var(--ink-3);white-space:nowrap}
-td.sha .subj{color:var(--ink-2);font-family:var(--sans);font-size:11.5px;margin-top:2px;max-width:180px}
+td.sha{font-family:var(--mono);font-size:11.5px;color:var(--ink-3);white-space:nowrap;width:190px}
+td.sha .subj{color:var(--ink-2);font-family:var(--sans);font-size:11.5px;line-height:1.35;margin-top:3px;
+  white-space:normal;overflow-wrap:anywhere;max-width:180px}
 .bkt{font-family:var(--mono);font-size:10px;letter-spacing:.05em;text-transform:uppercase;font-weight:600;
   padding:2px 8px;border-radius:20px;white-space:nowrap}
 .bkt.keep{background:var(--low-wash);color:var(--low)}
