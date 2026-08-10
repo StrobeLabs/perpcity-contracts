@@ -1,0 +1,227 @@
+{
+ "rd1-H-07": {
+  "outcome": "reproduced",
+  "forge_evidence": "PASS \u2014 asserted bad outcome held",
+  "author_status": "partial",
+  "test_name": "test_rd1_H_07_insurance_charged_for_solvent_maker_residual",
+  "mechanism": "On full maker liquidation the bad-debt equity is computed as netMargin + delta.amount1() and ignores the residual perp delta.amount0(), so insurance/bad-debt is charged on the USD leg while the valuable perp residual is kept and converted to a taker.",
+  "root": "C",
+  "root_name": "Bad-debt/solvency ledger updated on one side only"
+ },
+ "rd1-H-11": {
+  "outcome": "reproduced",
+  "forge_evidence": "PASS \u2014 asserted bad outcome held",
+  "author_status": "authored",
+  "test_name": "test_rd1_H_11_inflated_total_margin",
+  "mechanism": "An insolvent full taker liquidation books badDebt but closeTaker(remainingEquity==0) deletes the position without subtracting its stale margin from solvencyState.totalMargin.",
+  "root": "C",
+  "root_name": "Bad-debt/solvency ledger updated on one side only"
+ },
+ "rd2-H-01": {
+  "outcome": "not_reproduced",
+  "forge_evidence": "assertion \"manipulated spot enabled seizure\" did not hold \u2014 threshold not crossed at chosen drain magnitude",
+  "author_status": "partial",
+  "test_name": "test_rd2_H_01_spot_mark_backstop_seizes_healthy",
+  "mechanism": "backstopTaker gates seizure on markPrice(snap.spots,...) which reads live AMM spot with no swap/manipulation resistance, so a transient in-band spot push flips eligibility and transfers the NFT.",
+  "root": "A",
+  "root_name": "Manipulable/transient price used in a risk gate or unbounded action"
+ },
+ "rd2-H-02": {
+  "outcome": "reproduced",
+  "forge_evidence": "PASS \u2014 asserted bad outcome held",
+  "author_status": "authored",
+  "test_name": "test_rd2_H_02_insurance_spend_skews_solvency",
+  "mechanism": "Insurance fees are removed from totalMargin when charged, but when insurance later covers a loss accountBadDebt only debits feeFund.insurance and never re-credits the margin buckets, so tracked buckets diverge from actual USDC held.",
+  "root": "C",
+  "root_name": "Bad-debt/solvency ledger updated on one side only"
+ },
+ "rd2-H-03": {
+  "outcome": "reproduced",
+  "forge_evidence": "PASS \u2014 asserted bad outcome held",
+  "author_status": "authored",
+  "test_name": "test_rd2_H_03_liquidation_sandwich",
+  "mechanism": "Taker liquidation swaps close the victim with no victim-side quote (amount1) bound \u2014 only exact perp fill plus the general price-impact band \u2014 so a searcher can push the AMM adversely first and force a worse realized close.",
+  "root": "A",
+  "root_name": "Manipulable/transient price used in a risk gate or unbounded action"
+ },
+ "rd2-H-05": {
+  "outcome": "reproduced",
+  "forge_evidence": "PASS \u2014 asserted bad outcome held",
+  "author_status": "authored",
+  "test_name": "test_rd2_H_05_uninsured_debt_omitted_from_claim_base",
+  "mechanism": "When realized loss exceeds insurance, accountBadDebt books only badDebt and does not add the unpaid claim to totalMargin, so socializeLoss haircuts later exits against badDebt/totalMargin \u2014 a denominator that omits the shortfall, over-haircutting.",
+  "root": "C",
+  "root_name": "Bad-debt/solvency ledger updated on one side only"
+ },
+ "rd3-H-09": {
+  "outcome": "not_reproduced",
+  "forge_evidence": "expected liquidateTaker to revert NotLiquidatable but it did not \u2014 single-swap move bounded by price-impact band",
+  "author_status": "partial",
+  "test_name": "test_rd3_H_09_mark_amm_divergence_hides_insolvency",
+  "mechanism": "Taker liquidation eligibility is gated on the blended mark while positions settle against the AMM; when the AMM is pushed below the lagging mark, the executable price has deteriorated but the mark gate still reports healthy and blocks liquidation.",
+  "root": "A",
+  "root_name": "Manipulable/transient price used in a risk gate or unbounded action"
+ },
+ "rd1-H-03": {
+  "outcome": "reproduced",
+  "forge_evidence": "PASS \u2014 asserted bad outcome held",
+  "author_status": "authored",
+  "test_name": "test_rd1_H_03_refresh_uses_post_swap_price",
+  "mechanism": "accrue() computes the idle EMA from the pre-swap price but discards it; refreshRatesAndEmas() recomputes the stored EMA over the same idle dt using the post-swap price, so after a long idle the EMA snaps fully onto the just-executed swap price.",
+  "root": "A",
+  "root_name": "Manipulable/transient price used in a risk gate or unbounded action"
+ },
+ "rd3-H-07": {
+  "outcome": "reproduced",
+  "forge_evidence": "PASS \u2014 asserted bad outcome held",
+  "author_status": "authored",
+  "test_name": "test_rd3_H_07_transient_mark_pnl_bypasses_initial_margin",
+  "mechanism": "After a beacon index jump the mark uses the new spot index while subtracting the lagging index EMA, and openTaker() counts that transient mark PnL toward the initial-margin check.",
+  "root": "A",
+  "root_name": "Manipulable/transient price used in a risk gate or unbounded action"
+ },
+ "rd3-H-02": {
+  "outcome": "reproduced",
+  "forge_evidence": "PASS \u2014 asserted bad outcome held",
+  "author_status": "authored",
+  "test_name": "test_rd3_H_02_poisoned_index_ema_enables_wrongful_backstop",
+  "mechanism": "A relayer applies an extreme report over the full elapsed EMA interval (dt>>window snaps emaIndex to the extreme) then restores the normal beacon value; calcEmas() preserves the poisoned emaIndex at dt==0, collapsing mark = avg(amm, index+emaAmm-emaIndex) to ~amm/2.",
+  "root": "A",
+  "root_name": "Manipulable/transient price used in a risk gate or unbounded action"
+ },
+ "rd3-C-02": {
+  "outcome": "reproduced",
+  "forge_evidence": "PASS \u2014 asserted bad outcome held",
+  "author_status": "authored",
+  "test_name": "test_rd3_C_02_same_block_mark_manipulation_self_liquidation",
+  "mechanism": "Same-block accrual (dt==0) freezes the EMAs while the mark gives the live AMM price 50% weight, so inflating the AMM inflates the mark and lets an attacker withdraw collateral its position cannot really back.",
+  "root": "A",
+  "root_name": "Manipulable/transient price used in a risk gate or unbounded action"
+ },
+ "rd1-H-05": {
+  "outcome": "reproduced",
+  "forge_evidence": "PASS \u2014 asserted bad outcome held",
+  "author_status": "partial",
+  "test_name": "test_rd1_H_05_validations_block_amm_moving_trade",
+  "mechanism": "A hard protocol risk validation (the price-impact bound in swap()) rejects a directional taker trade that moves the AMM, so arbitrage cannot be relied on to move the AMM.",
+  "root": "D",
+  "root_name": "Capacity/price-impact basis diverges from executable liquidity"
+ },
+ "rd2-H-04": {
+  "outcome": "reproduced",
+  "forge_evidence": "PASS \u2014 asserted bad outcome held",
+  "author_status": "authored",
+  "test_name": "test_rd2_H_04_removeReadd_ratchets_capacity_below_liquidity",
+  "mechanism": "adjustMaker() debits capacity by prorating the maker's stored (add-time-price basis) capacity but re-credits via a fresh calcCapacity() at the current AMM price, so a remove+re-add of identical liquidity after a price move is not inverse and ratchets stored capacity down.",
+  "root": "D",
+  "root_name": "Capacity/price-impact basis diverges from executable liquidity"
+ },
+ "rd2-H-07": {
+  "outcome": "reproduced",
+  "forge_evidence": "PASS \u2014 asserted bad outcome held",
+  "author_status": "authored",
+  "test_name": "test_rd2_H_07_full_close_reverts_while_utilization_valid",
+  "mechanism": "Above-range (OOR) maker liquidity is counted as long capacity, so an in-range maker can strip almost all executable depth while checkUtilization still passes, leaving an outstanding long with no liquidity in the price-decreasing close direction.",
+  "root": "D",
+  "root_name": "Capacity/price-impact basis diverges from executable liquidity"
+ },
+ "rd3-H-06": {
+  "outcome": "reproduced",
+  "forge_evidence": "PASS \u2014 asserted bad outcome held",
+  "author_status": "authored",
+  "test_name": "test_rd3_H_06_liquidation_frozen_baddebt_unrealized",
+  "mechanism": "Closing/liquidating a long moves the AMM price DOWN, away from the above-range liquidity that keeps utilization valid, so an underwater long's liquidation swap cannot source executable depth and reverts, freezing bad-debt realization.",
+  "root": "D",
+  "root_name": "Capacity/price-impact basis diverges from executable liquidity"
+ },
+ "rd3-C-01": {
+  "outcome": "reproduced",
+  "forge_evidence": "PASS \u2014 asserted bad outcome held",
+  "author_status": "authored",
+  "test_name": "test_rd3_C_01_exposure_increase_bypasses_initial_margin",
+  "mechanism": "adjustTaker validates an exposure increase against the liquidation margin ratio (5%) instead of the initial ratio (10%), so |perpDelta| can be ratcheted up with marginDelta==0 into the sub-init tier.",
+  "root": "B",
+  "root_name": "Initial-margin check uses the liquidation threshold"
+ },
+ "rd1-H-06": {
+  "outcome": "reproduced",
+  "forge_evidence": "PASS \u2014 asserted bad outcome held",
+  "author_status": "authored",
+  "test_name": "test_rd1_H_06_adjustTaker_withdraw_below_init_margin",
+  "mechanism": "adjustTaker checks a margin withdrawal only against the liquidation ratio (5%) plus a MIN_OPENING_MARGIN floor, never re-enforcing the initial ratio (10%) on the larger position.",
+  "root": "B",
+  "root_name": "Initial-margin check uses the liquidation threshold"
+ },
+ "rd3-H-01": {
+  "outcome": "reproduced",
+  "forge_evidence": "PASS \u2014 asserted bad outcome held",
+  "author_status": "authored",
+  "test_name": "test_rd3_H_01_open_lacks_mark_price_bound",
+  "mechanism": "No position action accepts a mark/Beacon bound or deadline, so an execution-time Beacon-index move (mocked via vm.mockCall on IBeacon.index) reshapes the opened position's mark-based health while only the AMM slippage limit is satisfied.",
+  "root": "A",
+  "root_name": "Manipulable/transient price used in a risk gate or unbounded action"
+ },
+ "rd2-C-02": {
+  "outcome": "not_reproduced",
+  "forge_evidence": "LongUtilizationExceeded() \u2014 setup hit capacity revert before reaching exploit state",
+  "author_status": "authored",
+  "test_name": "test_rd2_C_02_dust_maker_hides_exposure",
+  "mechanism": "adjustMaker keeps a maker with leftover dust liquidity in the maker branch, skipping updateOpenInterest and using only the tiny dust liquidity as the margin denominator, so residual directional delta.amount0() stays off taker OI while collateral is withdrawn.",
+  "root": "F",
+  "root_name": "Tick & dust maker accounting"
+ },
+ "rd2-C-01": {
+  "outcome": "reproduced",
+  "forge_evidence": "PASS \u2014 asserted bad outcome held",
+  "author_status": "partial",
+  "test_name": "test_rd2_C_01_zero_for_one_skips_current_boundary",
+  "mechanism": "PerpLogic.crossTicks starts the zero-for-one tick replay at snap.tick-1 (line 982), so when the current tick is itself an initialized TICK_SPACING-multiple boundary, Uniswap crosses it during the swap but the replay begins one tick lower (different compressed word) and skips it, leaving the tick's custom outside-funding state stale.",
+  "root": "F",
+  "root_name": "Tick & dust maker accounting"
+ },
+ "rd1-H-04": {
+  "outcome": "reproduced",
+  "forge_evidence": "PASS \u2014 asserted bad outcome held",
+  "author_status": "authored",
+  "test_name": "test_rd1_H_04_post_swap_donation_misallocates_lp_fees",
+  "mechanism": "PerpLogic.swap runs the Uniswap swap first, then computes the LP fee on the whole volume and hands it to the pool via a single post-swap POOL_MANAGER.donate, which credits fee growth to whatever liquidity is active at the FINAL tick rather than the liquidity that actually serviced the swap path.",
+  "root": "E",
+  "root_name": "Fee-model / rounding / config edge"
+ },
+ "rd3-H-04": {
+  "outcome": "reproduced",
+  "forge_evidence": "PASS \u2014 asserted bad outcome held",
+  "author_status": "partial",
+  "test_name": "test_rd3_H_04_low_fee_atomic_self_liquidation",
+  "mechanism": "The Fees module enforces only a fee maximum, no minimum-effective-fee / joint-solvency constraint, so a market can run with creator/insurance/LP fees at zero; with market fees that low a single actor can open a long at 10% initial margin, open a larger opposite short to self-induce liquidatability, and self-liquidate the long atomically, closing it with negative equity that insurance cannot cover and leaving unbacked bad debt.",
+  "root": "E",
+  "root_name": "Fee-model / rounding / config edge"
+ },
+ "rd3-H-05": {
+  "outcome": "reproduced",
+  "forge_evidence": "PASS \u2014 asserted bad outcome held",
+  "author_status": "authored",
+  "test_name": "test_rd3_H_05_ema_anchored_ratchet_bypasses_beacon",
+  "mechanism": "PriceImpact.sqrtPriceBounds bounds each post-trade AMM price only against the AMM's own EMA and ignores the Beacon index, so repeated within-band swaps (each re-anchored higher after a time skip that snaps the EMA to the last spot) ratchet the AMM/mark arbitrarily far from the unchanged oracle with no Beacon-relative ceiling.",
+  "root": "A",
+  "root_name": "Manipulable/transient price used in a risk gate or unbounded action"
+ },
+ "rd3-H-08": {
+  "outcome": "reproduced",
+  "forge_evidence": "PASS \u2014 asserted bad outcome held",
+  "author_status": "not_reproducible",
+  "test_name": "test_rd3_H_08_one_wei_mark_floor_undercollateralized_short",
+  "mechanism": "Production Pricing floors a nonpositive premium-adjusted mark numerator to 1 Q96-wei so a stale-high index EMA cancels the live index/AMM, mark collapses to ~0, taker posVal rounds to 0, and PerpLogic.isHealthy divides by posVal+1==1 admitting a meaningful short with ~0 margin.",
+  "root": "E",
+  "root_name": "Fee-model / rounding / config edge"
+ },
+ "rd1-H-10": {
+  "outcome": "reproduced",
+  "forge_evidence": "PASS \u2014 asserted bad outcome held",
+  "author_status": "authored",
+  "test_name": "test_rd1_H_10_stale_beacon_prices",
+  "mechanism": "PerpLogic.accrue() reads beacon.index() with no freshness check and the beacon returns its last stored index indefinitely, so the market keeps operating on a stale price.",
+  "root": "G",
+  "root_name": "Oracle liveness"
+ }
+}
