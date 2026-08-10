@@ -1,0 +1,2747 @@
+{
+ "summary": {
+  "n_entry_points": 33,
+  "n_mutating_entry_points": 31,
+  "n_trading_entry_points": 10,
+  "collapse_candidates": 7,
+  "n_regions": 9,
+  "in_scope_findings": 139,
+  "mapped_findings": 125,
+  "unmapped_findings": 14,
+  "tested_entry_points": 12
+ },
+ "spine": [
+  "validate",
+  "accrue",
+  "module-read",
+  "v4-unlock",
+  "v4-call",
+  "state-write",
+  "payout",
+  "emit"
+ ],
+ "regions": [
+  {
+   "key": "tick-funding",
+   "name": "Tick-scoped funding accumulators",
+   "blurb": "Per-tick cumulative funding snapshots crossed during maker range traversal.",
+   "entry_points": [
+    "adjustTaker",
+    "liquidateTaker",
+    "openMaker",
+    "openTaker"
+   ],
+   "n_entry_points": 4,
+   "trading_coverage": "4/10",
+   "mandatory_prefix": false,
+   "owns_slots": [
+    "s.ticks[].cumlFundingDivSqrtPOppX96",
+    "s.ticks[].cumlFundingOppX96",
+    "tickInfo.cumlFundingDivSqrtPOppX96",
+    "tickInfo.cumlFundingOppX96"
+   ],
+   "seams": [],
+   "findings": [
+    {
+     "uid": "rd1-M-17",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "accumulator width and cast truncation",
+     "feature": "maker liquidity ranges and tick funding",
+     "title": "Unnecessary Maker Position Close DoS",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-M-13",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "maker-taker classification boundary",
+     "feature": "maker liquidity ranges and tick funding",
+     "title": "Maker conversion checks quote debt before valuing residual perps",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-M-14",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "accumulator width and cast truncation",
+     "feature": "maker liquidity ranges and tick funding",
+     "title": "Unnecessary Maker Position Close DoS",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-L-10",
+     "severity": "Low",
+     "sev_rank": 3,
+     "cluster": "maker-taker classification boundary",
+     "feature": "maker liquidity ranges and tick funding",
+     "title": "V4 rounding dust can block final maker exit without opposite capacity",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-L-07",
+     "severity": "Low",
+     "sev_rank": 3,
+     "cluster": "maker-taker classification boundary",
+     "feature": "maker liquidity ranges and tick funding",
+     "title": "V4 rounding dust can block final maker exit without opposite capacity",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-L-14",
+     "severity": "Low",
+     "sev_rank": 3,
+     "cluster": "rounding direction in fee and capacity settlement",
+     "feature": "maker liquidity ranges and tick funding",
+     "title": "Forced partial maker liquidations discard LP and utilization fee remainders",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-I-09",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "tick funding replay and traversal",
+     "feature": "maker liquidity ranges and tick funding",
+     "title": "Tick spam raises taker swap gas along crossed path",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-I-11",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "maker-taker classification boundary",
+     "feature": "maker liquidity ranges and tick funding",
+     "title": "Maker-to-taker conversion skips MIN_OPENING_MARGIN floor",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-I-16",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "external dependency liveness dos",
+     "feature": "maker liquidity ranges and tick funding",
+     "title": "Terminal MAX_TICK leaves no active maker liquidity for buy-side fills",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-C-01",
+     "severity": "Critical",
+     "sev_rank": 0,
+     "cluster": "tick funding replay and traversal",
+     "feature": "maker liquidity ranges and tick funding",
+     "title": "Zero-For-One Tick Replay Can Skip Current Boundary",
+     "mapped_by": "location"
+    },
+    {
+     "uid": "rd2-C-02",
+     "severity": "Critical",
+     "sev_rank": 0,
+     "cluster": "maker-taker classification boundary",
+     "feature": "maker liquidity ranges and tick funding",
+     "title": "Dust maker liquidity hides residual exposure from OI and margin checks",
+     "mapped_by": "feature"
+    }
+   ],
+   "severity_mix": {
+    "Critical": 2,
+    "High": 0,
+    "Medium": 3,
+    "Low": 3,
+    "Info": 3
+   },
+   "n_findings": 11,
+   "clusters_present": [
+    "accumulator width and cast truncation",
+    "external dependency liveness dos",
+    "maker-taker classification boundary",
+    "rounding direction in fee and capacity settlement",
+    "tick funding replay and traversal"
+   ]
+  },
+  {
+   "key": "accrual",
+   "name": "Funding / accrual engine",
+   "blurb": "Global cumulative funding, util payments/earnings, EMAs and rate checkpoint. The mandatory prefix nearly every mutating entry point walks first.",
+   "entry_points": [
+    "adjustMaker",
+    "adjustTaker",
+    "backstopMaker",
+    "backstopTaker",
+    "createPerp",
+    "liquidateMaker",
+    "liquidateTaker",
+    "openMaker",
+    "openTaker",
+    "touch"
+   ],
+   "n_entry_points": 10,
+   "trading_coverage": "10/10",
+   "mandatory_prefix": true,
+   "owns_slots": [
+    "s.cumls.fundingDivSqrtPX96",
+    "s.cumls.fundingX96",
+    "s.cumls.longUtilEarningsX96",
+    "s.cumls.longUtilPaymentsX96",
+    "s.cumls.shortUtilEarningsX96",
+    "s.cumls.shortUtilPaymentsX96",
+    "s.emas",
+    "s.rates"
+   ],
+   "seams": [
+    "env.modules.funding.funding",
+    "env.modules.beacon.index",
+    "modules.beacon.index"
+   ],
+   "findings": [
+    {
+     "uid": "rd1-H-03",
+     "severity": "High",
+     "sev_rank": 1,
+     "cluster": "accrual checkpoint ordering and coverage",
+     "feature": "mark price and emas",
+     "title": "refreshRatesAndEmas uses post-swap price",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-H-02",
+     "severity": "High",
+     "sev_rank": 1,
+     "cluster": "accrual checkpoint ordering and coverage",
+     "feature": "mark price and emas",
+     "title": "Sandwiched reports poison index EMA and enable wrongful taker backstops",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-H-07",
+     "severity": "High",
+     "sev_rank": 1,
+     "cluster": "same-block mark manipulation",
+     "feature": "mark price and emas",
+     "title": "Transient Mark PnL Bypasses Initial Margin",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd1-M-13",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "same-block mark manipulation",
+     "feature": "mark price and emas",
+     "title": "Same-Block Beacon EMA Desync",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-M-12",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "amm spot trusted without liquidity backing",
+     "feature": "mark price and emas",
+     "title": "Zero-liquidity gap poisons AMM EMA to force liquidation",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-M-02a",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "amm-index divergence with no convergence path",
+     "feature": "funding accrual and cumulatives",
+     "title": "Funding Cap Calc Uses Wrong Price",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-M-04",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "amm spot trusted without liquidity backing",
+     "feature": "mark price and emas",
+     "title": "Dormant markets force makers to reopen at stale AMM price and expose collateral to funding extraction",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-M-09",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "amm-index divergence with no convergence path",
+     "feature": "funding accrual and cumulatives",
+     "title": "Self-matched trades can modestly bias maker funding receipts",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-L-17",
+     "severity": "Low",
+     "sev_rank": 3,
+     "cluster": "accrual checkpoint ordering and coverage",
+     "feature": "funding accrual and cumulatives",
+     "title": "Utilization-curve updates require each market to refresh its cached rates",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-I-04",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "accrual checkpoint ordering and coverage",
+     "feature": "funding accrual and cumulatives",
+     "title": "Funding Uses Cached Rate",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-I-06",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "accrual checkpoint ordering and coverage",
+     "feature": "funding accrual and cumulatives",
+     "title": "Util Fees Use Latest Beacon Spot",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-I-10",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "amm spot trusted without liquidity backing",
+     "feature": "mark price and emas",
+     "title": "Positive dust liquidity permits one-atom AMM spot displacement",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-C-02",
+     "severity": "Critical",
+     "sev_rank": 0,
+     "cluster": "same-block mark manipulation",
+     "feature": "mark price and emas",
+     "title": "Same-block mark manipulation enables profitable atomic self-liquidation",
+     "mapped_by": "feature"
+    }
+   ],
+   "severity_mix": {
+    "Critical": 1,
+    "High": 3,
+    "Medium": 5,
+    "Low": 1,
+    "Info": 3
+   },
+   "n_findings": 13,
+   "clusters_present": [
+    "accrual checkpoint ordering and coverage",
+    "amm spot trusted without liquidity backing",
+    "amm-index divergence with no convergence path",
+    "same-block mark manipulation"
+   ]
+  },
+  {
+   "key": "capacity",
+   "name": "Open interest & capacity",
+   "blurb": "Long/short open interest and per-side capacity caps that gate new exposure.",
+   "entry_points": [
+    "adjustMaker",
+    "adjustTaker",
+    "liquidateMaker",
+    "liquidateTaker",
+    "openMaker",
+    "openTaker"
+   ],
+   "n_entry_points": 6,
+   "trading_coverage": "6/10",
+   "mandatory_prefix": false,
+   "owns_slots": [
+    "s.cap",
+    "s.oi"
+   ],
+   "seams": [],
+   "findings": [
+    {
+     "uid": "rd1-H-05",
+     "severity": "High",
+     "sev_rank": 1,
+     "cluster": "amm-index divergence with no convergence path",
+     "feature": "capacity and utilization",
+     "title": "Validations can prevent AMM/index convergence",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-H-04",
+     "severity": "High",
+     "sev_rank": 1,
+     "cluster": "capacity decoupled from executable liquidity",
+     "feature": "capacity and utilization",
+     "title": "Transient-price maker cycles under-account capacity below executable liquidity",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-H-07",
+     "severity": "High",
+     "sev_rank": 1,
+     "cluster": "capacity decoupled from executable liquidity",
+     "feature": "capacity and utilization",
+     "title": "Stripping in-range liquidity while OOR capacity remains freezes underwater taker liquidations",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-H-06",
+     "severity": "High",
+     "sev_rank": 1,
+     "cluster": "capacity decoupled from executable liquidity",
+     "feature": "capacity and utilization",
+     "title": "Reported capacity does not guarantee executable close liquidity",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-M-06",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "capacity decoupled from executable liquidity",
+     "feature": "capacity and utilization",
+     "title": "Remote low-price maker ranges capture utilization rent with cheap capacity",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-L-09",
+     "severity": "Low",
+     "sev_rank": 3,
+     "cluster": "rounding direction in fee and capacity settlement",
+     "feature": "capacity and utilization",
+     "title": "Rounded-up maker capacity proration causes dust-scale cap drift",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-L-02",
+     "severity": "Low",
+     "sev_rank": 3,
+     "cluster": "rounding direction in fee and capacity settlement",
+     "feature": "capacity and utilization",
+     "title": "Six-decimal utilization flooring slightly underprices utilization fees",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-L-10",
+     "severity": "Low",
+     "sev_rank": 3,
+     "cluster": "rounding direction in fee and capacity settlement",
+     "feature": "capacity and utilization",
+     "title": "Per-maker capacity remainders understate global capacity and inflate utilization fees",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-I-12",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "amm spot trusted without liquidity backing",
+     "feature": "capacity and utilization",
+     "title": "Zero-capacity shadow liquidity dilutes honest LP fees",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-I-06",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "accumulator width and cast truncation",
+     "feature": "capacity and utilization",
+     "title": "Aggregate capacity can wrap at uint128 boundary",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-I-12",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "capacity decoupled from executable liquidity",
+     "feature": "capacity and utilization",
+     "title": "Bitmap-word segmentation leaves irreducible exact-fill residual",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-I-21",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "rounding direction in fee and capacity settlement",
+     "feature": "capacity and utilization",
+     "title": "Utilization proration discards sub-atom maker earnings dust",
+     "mapped_by": "feature"
+    }
+   ],
+   "severity_mix": {
+    "Critical": 0,
+    "High": 4,
+    "Medium": 1,
+    "Low": 3,
+    "Info": 4
+   },
+   "n_findings": 12,
+   "clusters_present": [
+    "accumulator width and cast truncation",
+    "amm spot trusted without liquidity backing",
+    "amm-index divergence with no convergence path",
+    "capacity decoupled from executable liquidity",
+    "rounding direction in fee and capacity settlement"
+   ]
+  },
+  {
+   "key": "positions",
+   "name": "Position & liquidity ledger",
+   "blurb": "Taker positions, maker ranges, tick liquidity, position-id issuance.",
+   "entry_points": [
+    "adjustMaker",
+    "adjustTaker",
+    "backstopMaker",
+    "backstopTaker",
+    "liquidateMaker",
+    "liquidateTaker",
+    "openMaker",
+    "openTaker"
+   ],
+   "n_entry_points": 8,
+   "trading_coverage": "8/10",
+   "mandatory_prefix": true,
+   "owns_slots": [
+    "nextPosId",
+    "s.makers.[]",
+    "s.positions.[]",
+    "s.takers.[]",
+    "s.ticks.[]"
+   ],
+   "seams": [],
+   "findings": [
+    {
+     "uid": "rd1-H-06",
+     "severity": "High",
+     "sev_rank": 1,
+     "cluster": "margin-gate timing and stale risk tiers",
+     "feature": "taker swaps and open interest",
+     "title": "adjustTaker\u00a0Allows Expo Below Init Margin",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-H-01",
+     "severity": "High",
+     "sev_rank": 1,
+     "cluster": "missing caller-side execution guards",
+     "feature": "taker swaps and open interest",
+     "title": "Position Actions Lack Mark-Price Bounds",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-M-21",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "maker-taker classification boundary",
+     "feature": "taker swaps and open interest",
+     "title": "Dust liquidity lets directional maker residuals bypass taker OI and utilization fees",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-M-22",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "margin-gate timing and stale risk tiers",
+     "feature": "taker swaps and open interest",
+     "title": "adjustTaker absolute health gate blocks incremental deleveraging",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-L-12",
+     "severity": "Low",
+     "sev_rank": 3,
+     "cluster": "amm spot trusted without liquidity backing",
+     "feature": "taker swaps and open interest",
+     "title": "High liquidity permits stationary zero-quote exact-input shorts",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-L-16",
+     "severity": "Low",
+     "sev_rank": 3,
+     "cluster": "missing caller-side execution guards",
+     "feature": "taker swaps and open interest",
+     "title": "Partial liquidation can turn a pending full close into an opposite-side position",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-I-13",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "accrual checkpoint ordering and coverage",
+     "feature": "taker swaps and open interest",
+     "title": "openTaker utilization failures occur after swap execution",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-I-03",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "metadata and event fidelity",
+     "feature": "erc721 position nfts",
+     "title": "Self-recipient backstops clear token-specific ERC-721 approvals",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-C-01",
+     "severity": "Critical",
+     "sev_rank": 0,
+     "cluster": "margin-gate timing and stale risk tiers",
+     "feature": "taker swaps and open interest",
+     "title": "Exposure increases bypass the initial margin requirement",
+     "mapped_by": "feature"
+    }
+   ],
+   "severity_mix": {
+    "Critical": 1,
+    "High": 2,
+    "Medium": 2,
+    "Low": 2,
+    "Info": 2
+   },
+   "n_findings": 9,
+   "clusters_present": [
+    "accrual checkpoint ordering and coverage",
+    "amm spot trusted without liquidity backing",
+    "maker-taker classification boundary",
+    "margin-gate timing and stale risk tiers",
+    "metadata and event fidelity",
+    "missing caller-side execution guards"
+   ]
+  },
+  {
+   "key": "solvency",
+   "name": "Solvency & bad-debt accounting",
+   "blurb": "Total margin custody and socialized bad-debt ledger.",
+   "entry_points": [
+    "adjustMaker",
+    "adjustTaker",
+    "backstopMaker",
+    "backstopTaker",
+    "liquidateMaker",
+    "liquidateTaker",
+    "openMaker",
+    "openTaker"
+   ],
+   "n_entry_points": 8,
+   "trading_coverage": "8/10",
+   "mandatory_prefix": true,
+   "owns_slots": [
+    "s.solvencyState.badDebt",
+    "s.solvencyState.totalMargin",
+    "solvency.badDebt"
+   ],
+   "seams": [],
+   "findings": [
+    {
+     "uid": "rd1-H-07",
+     "severity": "High",
+     "sev_rank": 1,
+     "cluster": "shared-pool settlement and loss socialization",
+     "feature": "margin custody and solvency accounting",
+     "title": "Insurance Fund Charged For Solvent Positions",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd1-H-11",
+     "severity": "High",
+     "sev_rank": 1,
+     "cluster": "shared-pool settlement and loss socialization",
+     "feature": "margin custody and solvency accounting",
+     "title": "Bad-Debt Socialization Uses Inflated totalMargin",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-H-01",
+     "severity": "High",
+     "sev_rank": 1,
+     "cluster": "same-block mark manipulation",
+     "feature": "liquidation and backstop",
+     "title": "Spot-Mark Backstops Can Seize Healthy Positions",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-H-02",
+     "severity": "High",
+     "sev_rank": 1,
+     "cluster": "shared-pool settlement and loss socialization",
+     "feature": "margin custody and solvency accounting",
+     "title": "Insurance Spend Skews Solvency",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-H-03",
+     "severity": "High",
+     "sev_rank": 1,
+     "cluster": "missing caller-side execution guards",
+     "feature": "liquidation and backstop",
+     "title": "Taker Liquidation Sandwich",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-H-05",
+     "severity": "High",
+     "sev_rank": 1,
+     "cluster": "shared-pool settlement and loss socialization",
+     "feature": "margin custody and solvency accounting",
+     "title": "Uninsured bad debt omitted from socialization claim base",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-H-06",
+     "severity": "High",
+     "sev_rank": 1,
+     "cluster": "shared-pool settlement and loss socialization",
+     "feature": "liquidation and backstop",
+     "title": "Full maker liquidation cannot book bad debt when residual perp remains",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-H-09",
+     "severity": "High",
+     "sev_rank": 1,
+     "cluster": "shared-pool settlement and loss socialization",
+     "feature": "liquidation and backstop",
+     "title": "Mark\u2013AMM divergence hides executable insolvency",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd1-M-06",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "liquidation eligibility ignores settlement costs",
+     "feature": "liquidation and backstop",
+     "title": "Missing Check In Liquidation Flow",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd1-M-08",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "liquidation eligibility ignores settlement costs",
+     "feature": "liquidation and backstop",
+     "title": "Liquidation Fee Excluded From Eligibility",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd1-M-11",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "external dependency liveness dos",
+     "feature": "liquidation and backstop",
+     "title": "Blacklisted Users Are Not Liquidatable",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd1-M-16",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "liquidation eligibility ignores settlement costs",
+     "feature": "liquidation and backstop",
+     "title": "Liquidation Fees Use Post-Liquidation Price",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd1-M-18",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "shared-pool settlement and loss socialization",
+     "feature": "margin custody and solvency accounting",
+     "title": "Users can avoid socialized losses",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd1-M-19",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "external dependency liveness dos",
+     "feature": "liquidation and backstop",
+     "title": "Maker liquidation can get stuck",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-M-01",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "shared-pool settlement and loss socialization",
+     "feature": "margin custody and solvency accounting",
+     "title": "Winning Takers Can Exit Before Maker Losses Settle",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-M-02",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "shared-pool settlement and loss socialization",
+     "feature": "margin custody and solvency accounting",
+     "title": "Bad Debt Ignored In Health Checks",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-M-03",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "liquidation eligibility ignores settlement costs",
+     "feature": "liquidation and backstop",
+     "title": "Insolvent Liquidations Pay Fees",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-M-06",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "accumulator width and cast truncation",
+     "feature": "margin custody and solvency accounting",
+     "title": "Lazy Funding Wraps Total Margin",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-M-05",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "liquidation eligibility ignores settlement costs",
+     "feature": "liquidation and backstop",
+     "title": "Backstops can hand over positions that remain liquidatable after the liquidation fee",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-M-07",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "missing caller-side execution guards",
+     "feature": "margin custody and solvency accounting",
+     "title": "Margin operations lack bad-debt slippage protection",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-M-08",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "liquidation eligibility ignores settlement costs",
+     "feature": "liquidation and backstop",
+     "title": "Split maker liquidations repeatedly charge unchanged residual notional",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-M-13",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "external dependency liveness dos",
+     "feature": "liquidation and backstop",
+     "title": "Blacklisted Users Are Not Liquidatable",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-M-15",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "shared-pool settlement and loss socialization",
+     "feature": "margin custody and solvency accounting",
+     "title": "Users can avoid socialized losses",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-M-16",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "liquidation eligibility ignores settlement costs",
+     "feature": "liquidation and backstop",
+     "title": "Taker liquidation eligibility ignores mandatory swap fees",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-M-18",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "missing caller-side execution guards",
+     "feature": "liquidation and backstop",
+     "title": "Partial liquidations can sandwich pending maker backstops",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-M-19",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "accumulator width and cast truncation",
+     "feature": "liquidation and backstop",
+     "title": "Unsigned margin write blocks net-equity maker recapitalization",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd1-L-08",
+     "severity": "Low",
+     "sev_rank": 3,
+     "cluster": "rounding direction in fee and capacity settlement",
+     "feature": "margin custody and solvency accounting",
+     "title": "Health Check Adds One To Position Value",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd1-L-09",
+     "severity": "Low",
+     "sev_rank": 3,
+     "cluster": "shared-pool settlement and loss socialization",
+     "feature": "liquidation and backstop",
+     "title": "Liquidation Fees Are Socialized During Bad Debt",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-L-01",
+     "severity": "Low",
+     "sev_rank": 3,
+     "cluster": "accumulator width and cast truncation",
+     "feature": "margin custody and solvency accounting",
+     "title": "Bad Debt Can Wrap Around uint128",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-L-07",
+     "severity": "Low",
+     "sev_rank": 3,
+     "cluster": "margin-gate timing and stale risk tiers",
+     "feature": "liquidation and backstop",
+     "title": "Stale taker margin snapshots can bypass dynamic risk tiers",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-L-15",
+     "severity": "Low",
+     "sev_rank": 3,
+     "cluster": "rounding direction in fee and capacity settlement",
+     "feature": "liquidation and backstop",
+     "title": "Chunked maker liquidations reduce fees through repeated flooring",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-I-10",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "amm spot trusted without liquidity backing",
+     "feature": "liquidation and backstop",
+     "title": "Dust ranges can add zero-output exact-output liquidation tolls",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-I-14",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "metadata and event fidelity",
+     "feature": "margin custody and solvency accounting",
+     "title": "Insurance consumption lacks complete bad-debt event coverage",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-I-15",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "metadata and event fidelity",
+     "feature": "margin custody and solvency accounting",
+     "title": "openTaker MarginTransferred reports pre-fee totalMargin",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-I-17",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "liquidation eligibility ignores settlement costs",
+     "feature": "liquidation and backstop",
+     "title": "Taker liquidation eligibility ignores mandatory swap fees",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-I-18",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "liquidation eligibility ignores settlement costs",
+     "feature": "liquidation and backstop",
+     "title": "Backstops can hand over positions that remain liquidatable after the liquidation fee",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-I-01",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "accumulator width and cast truncation",
+     "feature": "liquidation and backstop",
+     "title": "Backstop deposits above int128.max contradict the uint128 API",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-I-13",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "liquidation eligibility ignores settlement costs",
+     "feature": "liquidation and backstop",
+     "title": "Excessive permitted fees can block insolvent taker liquidations",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-I-14",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "trusted module configuration surface",
+     "feature": "liquidation and backstop",
+     "title": "Zero backstop margin ratio permanently disables backstop rescue",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-I-18",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "accumulator width and cast truncation",
+     "feature": "margin custody and solvency accounting",
+     "title": "Unchecked insurance credits can wrap the uint80 reserve balance",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-I-19",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "accumulator width and cast truncation",
+     "feature": "margin custody and solvency accounting",
+     "title": "Unchecked insurance credits can wrap the uint80 reserve balance",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-I-22",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "liquidation eligibility ignores settlement costs",
+     "feature": "liquidation and backstop",
+     "title": "E6 health flooring rejects atom-scale maker liquidations within capacity slack",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-I-24",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "accumulator width and cast truncation",
+     "feature": "margin custody and solvency accounting",
+     "title": "Oversized maker margin bricks converted taker adjustments",
+     "mapped_by": "feature"
+    }
+   ],
+   "severity_mix": {
+    "Critical": 0,
+    "High": 8,
+    "Medium": 18,
+    "Low": 5,
+    "Info": 12
+   },
+   "n_findings": 43,
+   "clusters_present": [
+    "accumulator width and cast truncation",
+    "amm spot trusted without liquidity backing",
+    "external dependency liveness dos",
+    "liquidation eligibility ignores settlement costs",
+    "margin-gate timing and stale risk tiers",
+    "metadata and event fidelity",
+    "missing caller-side execution guards",
+    "rounding direction in fee and capacity settlement",
+    "same-block mark manipulation",
+    "shared-pool settlement and loss socialization",
+    "trusted module configuration surface"
+   ]
+  },
+  {
+   "key": "fees",
+   "name": "Fee fund & protocol fees",
+   "blurb": "Insurance / creator / protocol fee sub-funds and the protocol fee rate.",
+   "entry_points": [
+    "adjustMaker",
+    "adjustTaker",
+    "backstopMaker",
+    "backstopTaker",
+    "collectCreatorFees",
+    "collectProtocolFees",
+    "donate",
+    "liquidateMaker",
+    "liquidateTaker",
+    "openMaker",
+    "openTaker",
+    "setProtocolFee",
+    "syncProtocolFee",
+    "touch"
+   ],
+   "n_entry_points": 14,
+   "trading_coverage": "9/10",
+   "mandatory_prefix": true,
+   "owns_slots": [
+    "protocolFee",
+    "s.feeFund",
+    "s.feeFund.creatorFees",
+    "s.feeFund.insurance",
+    "s.feeFund.protocolFees"
+   ],
+   "seams": [
+    "env.modules.fees.utilFees",
+    "env.modules.fees.fees"
+   ],
+   "findings": [
+    {
+     "uid": "rd1-H-04",
+     "severity": "High",
+     "sev_rank": 1,
+     "cluster": "tick funding replay and traversal",
+     "feature": "swap fee accounting",
+     "title": "Post-Swap Donation Misallocates LP Fees",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-H-04",
+     "severity": "High",
+     "sev_rank": 1,
+     "cluster": "same-block mark manipulation",
+     "feature": "swap fee accounting",
+     "title": "Unsafe Low-Fee Configurations Enable Profitable Atomic Self-Liquidation",
+     "mapped_by": "location"
+    },
+    {
+     "uid": "rd1-M-07",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "shared-pool settlement and loss socialization",
+     "feature": "swap fee accounting",
+     "title": "Fee withdrawals bypass bad-debt socialization",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-M-05",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "accumulator width and cast truncation",
+     "feature": "swap fee accounting",
+     "title": "Taker Fees Wrap Total Margin",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-M-03",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "missing caller-side execution guards",
+     "feature": "taker swaps and open interest",
+     "title": "Taker Limits Exclude Dynamic Swap Fees",
+     "mapped_by": "location"
+    },
+    {
+     "uid": "rd3-M-10",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "rounding direction in fee and capacity settlement",
+     "feature": "swap fee accounting",
+     "title": "Per-tick LP fee rounding slightly overcharges fragmented liquidity books",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-M-20",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "shared-pool settlement and loss socialization",
+     "feature": "swap fee accounting",
+     "title": "Opening collateral is omitted from same-transaction fee socialization",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-L-08",
+     "severity": "Low",
+     "sev_rank": 3,
+     "cluster": "shared-pool settlement and loss socialization",
+     "feature": "swap fee accounting",
+     "title": "Same-liquidation swap fees accrue before insolvency bad debt is recorded",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-L-03",
+     "severity": "Low",
+     "sev_rank": 3,
+     "cluster": "trusted module configuration surface",
+     "feature": "swap fee accounting",
+     "title": "Swap-Fee Limit Excludes the Protocol Fee",
+     "mapped_by": "location"
+    },
+    {
+     "uid": "rd3-L-11",
+     "severity": "Low",
+     "sev_rank": 3,
+     "cluster": "shared-pool settlement and loss socialization",
+     "feature": "swap fee accounting",
+     "title": "Swap fee ordering diverts protocol and creator fees into insurance",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-L-13",
+     "severity": "Low",
+     "sev_rank": 3,
+     "cluster": "rounding direction in fee and capacity settlement",
+     "feature": "swap fee accounting",
+     "title": "Long swaps undercharge LP fees due to floor-vs-ceil replay rounding",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-I-02",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "metadata and event fidelity",
+     "feature": "swap fee accounting",
+     "title": "setSwapFees emits an unchanged LP-configuration event",
+     "mapped_by": "location"
+    },
+    {
+     "uid": "rd3-I-04",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "trusted module configuration surface",
+     "feature": "module registry and pluggable modules",
+     "title": "Liquidation Fee Can Be Set to 100%",
+     "mapped_by": "location"
+    },
+    {
+     "uid": "rd3-I-11",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "accumulator width and cast truncation",
+     "feature": "swap fee accounting",
+     "title": "Unchecked uint80 accumulators can erase protocol and creator fee claims",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-I-16",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "metadata and event fidelity",
+     "feature": "swap fee accounting",
+     "title": "setSwapFees emits an unchanged LP-configuration event",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-I-23",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "rounding direction in fee and capacity settlement",
+     "feature": "swap fee accounting",
+     "title": "Post-socialization fee split assigns rounding residuals to creator",
+     "mapped_by": "feature"
+    }
+   ],
+   "severity_mix": {
+    "Critical": 0,
+    "High": 2,
+    "Medium": 5,
+    "Low": 4,
+    "Info": 5
+   },
+   "n_findings": 16,
+   "clusters_present": [
+    "accumulator width and cast truncation",
+    "metadata and event fidelity",
+    "missing caller-side execution guards",
+    "rounding direction in fee and capacity settlement",
+    "same-block mark manipulation",
+    "shared-pool settlement and loss socialization",
+    "tick funding replay and traversal",
+    "trusted module configuration surface"
+   ]
+  },
+  {
+   "key": "margin-gate",
+   "name": "Margin ratio gate",
+   "blurb": "Taker/maker margin-ratio lookups that decide open-eligibility and liquidation.",
+   "entry_points": [
+    "adjustMaker",
+    "liquidateMaker",
+    "openMaker",
+    "openTaker"
+   ],
+   "n_entry_points": 4,
+   "trading_coverage": "4/10",
+   "mandatory_prefix": false,
+   "owns_slots": [],
+   "seams": [
+    "env.modules.marginRatios.takerMarginRatios",
+    "env.modules.marginRatios.makerMarginRatios"
+   ],
+   "findings": [],
+   "severity_mix": {
+    "Critical": 0,
+    "High": 0,
+    "Medium": 0,
+    "Low": 0,
+    "Info": 0
+   },
+   "n_findings": 0,
+   "clusters_present": []
+  },
+  {
+   "key": "amm-settlement",
+   "name": "AMM swap, price-impact & V4 settlement",
+   "blurb": "Uniswap V4 unlock/swap, price-impact sqrt bounds, mark/pricing at execution.",
+   "entry_points": [
+    "adjustMaker",
+    "adjustTaker",
+    "backstopMaker",
+    "createPerp",
+    "liquidateMaker",
+    "liquidateTaker",
+    "openMaker",
+    "openTaker"
+   ],
+   "n_entry_points": 8,
+   "trading_coverage": "8/10",
+   "mandatory_prefix": true,
+   "owns_slots": [],
+   "seams": [
+    "env.modules.priceImpact.sqrtPriceBounds",
+    "env.modules.pricing.mark",
+    "env.modules.pricing"
+   ],
+   "findings": [
+    {
+     "uid": "rd3-H-05",
+     "severity": "High",
+     "sev_rank": 1,
+     "cluster": "same-block mark manipulation",
+     "feature": "mark price and emas",
+     "title": "EMA-Anchored Price Bounds Enable Profitable Ratchet Liquidations",
+     "mapped_by": "location"
+    },
+    {
+     "uid": "rd3-H-08",
+     "severity": "High",
+     "sev_rank": 1,
+     "cluster": "amm-index divergence with no convergence path",
+     "feature": "mark price and emas",
+     "title": "One-wei mark floor enables undercollateralized shorts and bad debt",
+     "mapped_by": "location"
+    },
+    {
+     "uid": "rd3-M-17",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "margin-gate timing and stale risk tiers",
+     "feature": "taker swaps and open interest",
+     "title": "Tightened PriceImpact bounds temporarily block incremental risk-reducing swaps",
+     "mapped_by": "location"
+    },
+    {
+     "uid": "rd3-I-09",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "trusted module configuration surface",
+     "feature": "module registry and pluggable modules",
+     "title": "Zero Price-Impact Bound Freezes Swaps",
+     "mapped_by": "location"
+    },
+    {
+     "uid": "rd3-I-17",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "dead code and documentation accuracy",
+     "feature": "v4 unlock callback accounting",
+     "title": "The V4 donation callback is unreachable from production Perp flows",
+     "mapped_by": "feature"
+    }
+   ],
+   "severity_mix": {
+    "Critical": 0,
+    "High": 2,
+    "Medium": 1,
+    "Low": 0,
+    "Info": 2
+   },
+   "n_findings": 5,
+   "clusters_present": [
+    "amm-index divergence with no convergence path",
+    "dead code and documentation accuracy",
+    "margin-gate timing and stale risk tiers",
+    "same-block mark manipulation",
+    "trusted module configuration surface"
+   ]
+  },
+  {
+   "key": "admin-config",
+   "name": "Admin / timelock / module config",
+   "blurb": "Timelock queue, abdication, module pointers, market metadata, factory registry.",
+   "entry_points": [
+    "abdicate",
+    "createPerp",
+    "initialize",
+    "registerModule",
+    "registerPerp",
+    "revoke",
+    "setBeacon",
+    "setFeesModule",
+    "setFundingModule",
+    "setMarginRatiosModule",
+    "setName",
+    "setPriceImpactModule",
+    "setPricingModule",
+    "setSymbol",
+    "setTimelock",
+    "setTokenURI",
+    "submit"
+   ],
+   "n_entry_points": 17,
+   "trading_coverage": "1/10",
+   "mandatory_prefix": false,
+   "owns_slots": [
+    "abdicated.[]",
+    "executableAt.[]",
+    "isInitialized",
+    "modules.beacon",
+    "modules.fees",
+    "modules.funding",
+    "modules.marginRatios",
+    "modules.priceImpact",
+    "modules.pricing",
+    "modules[].[]",
+    "name_",
+    "perps.[]",
+    "symbol_",
+    "timelock",
+    "tokenUri_"
+   ],
+   "seams": [],
+   "findings": [
+    {
+     "uid": "rd1-M-05",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "accrual checkpoint ordering and coverage",
+     "feature": "module registry and pluggable modules",
+     "title": "Missing `touch` On Module Updates",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd1-M-12",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "external dependency liveness dos",
+     "feature": "factory market creation",
+     "title": "Predicted UniV4 Pools Can Be Pre-Initialized",
+     "mapped_by": "location"
+    },
+    {
+     "uid": "rd2-M-04",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "trusted module configuration surface",
+     "feature": "module registry and pluggable modules",
+     "title": "Module Registry Approvals Are Append-Only",
+     "mapped_by": "location"
+    },
+    {
+     "uid": "rd3-M-01",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "trusted module configuration surface",
+     "feature": "module registry and pluggable modules",
+     "title": "Deploy Script Still Uses Mock Contracts",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-M-02b",
+     "severity": "Medium",
+     "sev_rank": 2,
+     "cluster": "oracle liveness and index domain validation",
+     "feature": "beacon index oracle",
+     "title": "Out-of-domain beacon index lets liquidators drain shared collateral through mark-priced fees",
+     "mapped_by": "location"
+    },
+    {
+     "uid": "rd1-L-03",
+     "severity": "Low",
+     "sev_rank": 3,
+     "cluster": "trusted module configuration surface",
+     "feature": "factory market creation",
+     "title": "Hardcoded chain-specific addresses create deployment risk",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd1-L-05",
+     "severity": "Low",
+     "sev_rank": 3,
+     "cluster": "trusted module configuration surface",
+     "feature": "timelocked admin controls",
+     "title": "Timelock defaults to zero, allowing immediate admin changes",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd1-L-06",
+     "severity": "Low",
+     "sev_rank": 3,
+     "cluster": "trusted module configuration surface",
+     "feature": "module registry and pluggable modules",
+     "title": "Module Registry Is Not Enforced",
+     "mapped_by": "location"
+    },
+    {
+     "uid": "rd2-L-02",
+     "severity": "Low",
+     "sev_rank": 3,
+     "cluster": "metadata and event fidelity",
+     "feature": "per-market metadata and tokenuri",
+     "title": "Missing Settled Position Preview View",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-L-01",
+     "severity": "Low",
+     "sev_rank": 3,
+     "cluster": "metadata and event fidelity",
+     "feature": "per-market metadata and tokenuri",
+     "title": "tokenURI returns metadata for nonexistent and burned position NFTs",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-L-06",
+     "severity": "Low",
+     "sev_rank": 3,
+     "cluster": "trusted module configuration surface",
+     "feature": "timelocked admin controls",
+     "title": "Timelock defaults to zero, allowing immediate admin changes",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-L-08",
+     "severity": "Low",
+     "sev_rank": 3,
+     "cluster": "trusted module configuration surface",
+     "feature": "module registry and pluggable modules",
+     "title": "Module Setters Can Install Unusable Addresses",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-L-09",
+     "severity": "Low",
+     "sev_rank": 3,
+     "cluster": "trusted module configuration surface",
+     "feature": "timelocked admin controls",
+     "title": "Stale timelocked beacon migrations let third parties liquidate healthy positions",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd2-I-05",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "trusted module configuration surface",
+     "feature": "timelocked admin controls",
+     "title": "Timelock Survives Owner Transfer",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-I-15",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "metadata and event fidelity",
+     "feature": "per-market metadata and tokenuri",
+     "title": "Unbounded symbol length enables metadata gas griefing",
+     "mapped_by": "feature"
+    },
+    {
+     "uid": "rd3-I-25",
+     "severity": "Info",
+     "sev_rank": 4,
+     "cluster": "metadata and event fidelity",
+     "feature": "per-market metadata and tokenuri",
+     "title": "Malformed UTF-8 market names can disrupt strict metadata consumers",
+     "mapped_by": "feature"
+    }
+   ],
+   "severity_mix": {
+    "Critical": 0,
+    "High": 0,
+    "Medium": 5,
+    "Low": 8,
+    "Info": 3
+   },
+   "n_findings": 16,
+   "clusters_present": [
+    "accrual checkpoint ordering and coverage",
+    "external dependency liveness dos",
+    "metadata and event fidelity",
+    "oracle liveness and index domain validation",
+    "trusted module configuration surface"
+   ]
+  }
+ ],
+ "collapse_candidates": [
+  {
+   "region": "solvency",
+   "name": "Solvency & bad-debt accounting",
+   "n_findings": 43,
+   "severity_mix": {
+    "Critical": 0,
+    "High": 8,
+    "Medium": 18,
+    "Low": 5,
+    "Info": 12
+   },
+   "severity_weight": 73,
+   "mandatory_prefix": true,
+   "max_choke_blast": 8,
+   "clusters_present": [
+    "accumulator width and cast truncation",
+    "amm spot trusted without liquidity backing",
+    "external dependency liveness dos",
+    "liquidation eligibility ignores settlement costs",
+    "margin-gate timing and stale risk tiers",
+    "metadata and event fidelity",
+    "missing caller-side execution guards",
+    "rounding direction in fee and capacity settlement",
+    "same-block mark manipulation",
+    "shared-pool settlement and loss socialization",
+    "trusted module configuration surface"
+   ],
+   "leverage": 5.38
+  },
+  {
+   "region": "accrual",
+   "name": "Funding / accrual engine",
+   "n_findings": 13,
+   "severity_mix": {
+    "Critical": 1,
+    "High": 3,
+    "Medium": 5,
+    "Low": 1,
+    "Info": 3
+   },
+   "severity_weight": 31,
+   "mandatory_prefix": true,
+   "max_choke_blast": 9,
+   "clusters_present": [
+    "accrual checkpoint ordering and coverage",
+    "amm spot trusted without liquidity backing",
+    "amm-index divergence with no convergence path",
+    "same-block mark manipulation"
+   ],
+   "leverage": 1.3
+  },
+  {
+   "region": "fees",
+   "name": "Fee fund & protocol fees",
+   "n_findings": 16,
+   "severity_mix": {
+    "Critical": 0,
+    "High": 2,
+    "Medium": 5,
+    "Low": 4,
+    "Info": 5
+   },
+   "severity_weight": 22,
+   "mandatory_prefix": true,
+   "max_choke_blast": 6,
+   "clusters_present": [
+    "accumulator width and cast truncation",
+    "metadata and event fidelity",
+    "missing caller-side execution guards",
+    "rounding direction in fee and capacity settlement",
+    "same-block mark manipulation",
+    "shared-pool settlement and loss socialization",
+    "tick funding replay and traversal",
+    "trusted module configuration surface"
+   ],
+   "leverage": 1.14
+  },
+  {
+   "region": "positions",
+   "name": "Position & liquidity ledger",
+   "n_findings": 9,
+   "severity_mix": {
+    "Critical": 1,
+    "High": 2,
+    "Medium": 2,
+    "Low": 2,
+    "Info": 2
+   },
+   "severity_weight": 22,
+   "mandatory_prefix": true,
+   "max_choke_blast": 8,
+   "clusters_present": [
+    "accrual checkpoint ordering and coverage",
+    "amm spot trusted without liquidity backing",
+    "maker-taker classification boundary",
+    "margin-gate timing and stale risk tiers",
+    "metadata and event fidelity",
+    "missing caller-side execution guards"
+   ],
+   "leverage": 1.12
+  },
+  {
+   "region": "capacity",
+   "name": "Open interest & capacity",
+   "n_findings": 12,
+   "severity_mix": {
+    "Critical": 0,
+    "High": 4,
+    "Medium": 1,
+    "Low": 3,
+    "Info": 4
+   },
+   "severity_weight": 21,
+   "mandatory_prefix": false,
+   "max_choke_blast": 9,
+   "clusters_present": [
+    "accumulator width and cast truncation",
+    "amm spot trusted without liquidity backing",
+    "amm-index divergence with no convergence path",
+    "capacity decoupled from executable liquidity",
+    "rounding direction in fee and capacity settlement"
+   ],
+   "leverage": 2.0
+  },
+  {
+   "region": "admin-config",
+   "name": "Admin / timelock / module config",
+   "n_findings": 16,
+   "severity_mix": {
+    "Critical": 0,
+    "High": 0,
+    "Medium": 5,
+    "Low": 8,
+    "Info": 3
+   },
+   "severity_weight": 18,
+   "mandatory_prefix": false,
+   "max_choke_blast": 10,
+   "clusters_present": [
+    "accrual checkpoint ordering and coverage",
+    "external dependency liveness dos",
+    "metadata and event fidelity",
+    "oracle liveness and index domain validation",
+    "trusted module configuration surface"
+   ],
+   "leverage": 0.94
+  },
+  {
+   "region": "amm-settlement",
+   "name": "AMM swap, price-impact & V4 settlement",
+   "n_findings": 5,
+   "severity_mix": {
+    "Critical": 0,
+    "High": 2,
+    "Medium": 1,
+    "Low": 0,
+    "Info": 2
+   },
+   "severity_weight": 10,
+   "mandatory_prefix": true,
+   "max_choke_blast": 0,
+   "clusters_present": [
+    "amm-index divergence with no convergence path",
+    "dead code and documentation accuracy",
+    "margin-gate timing and stale risk tiers",
+    "same-block mark manipulation",
+    "trusted module configuration surface"
+   ],
+   "leverage": 0.62
+  }
+ ],
+ "entry_points": [
+  {
+   "entry": "initialize",
+   "contract": "AccountingToken",
+   "file": "src/AccountingToken.sol",
+   "line": 42,
+   "regions": [
+    "admin-config"
+   ],
+   "spine_reach": "state-write",
+   "crosses_unlock": false,
+   "n_writes": 1,
+   "n_reads": 0,
+   "tested": false
+  },
+  {
+   "entry": "registerModule",
+   "contract": "ModuleRegistry",
+   "file": "src/ModuleRegistry.sol",
+   "line": 18,
+   "regions": [
+    "admin-config"
+   ],
+   "spine_reach": "emit",
+   "crosses_unlock": false,
+   "n_writes": 1,
+   "n_reads": 0,
+   "tested": false
+  },
+  {
+   "entry": "abdicate",
+   "contract": "Perp",
+   "file": "src/Perp.sol",
+   "line": 218,
+   "regions": [
+    "admin-config"
+   ],
+   "spine_reach": "emit",
+   "crosses_unlock": false,
+   "n_writes": 2,
+   "n_reads": 0,
+   "tested": false
+  },
+  {
+   "entry": "adjustMaker",
+   "contract": "Perp",
+   "file": "src/Perp.sol",
+   "line": 296,
+   "regions": [
+    "accrual",
+    "amm-settlement",
+    "capacity",
+    "fees",
+    "margin-gate",
+    "positions",
+    "solvency",
+    "tick-funding"
+   ],
+   "spine_reach": "emit",
+   "crosses_unlock": true,
+   "n_writes": 16,
+   "n_reads": 21,
+   "tested": true
+  },
+  {
+   "entry": "adjustTaker",
+   "contract": "Perp",
+   "file": "src/Perp.sol",
+   "line": 322,
+   "regions": [
+    "accrual",
+    "amm-settlement",
+    "capacity",
+    "fees",
+    "positions",
+    "solvency",
+    "tick-funding"
+   ],
+   "spine_reach": "emit",
+   "crosses_unlock": true,
+   "n_writes": 16,
+   "n_reads": 19,
+   "tested": true
+  },
+  {
+   "entry": "backstopMaker",
+   "contract": "Perp",
+   "file": "src/Perp.sol",
+   "line": 310,
+   "regions": [
+    "accrual",
+    "amm-settlement",
+    "capacity",
+    "fees",
+    "positions",
+    "solvency",
+    "tick-funding"
+   ],
+   "spine_reach": "emit",
+   "crosses_unlock": true,
+   "n_writes": 12,
+   "n_reads": 21,
+   "tested": true
+  },
+  {
+   "entry": "backstopTaker",
+   "contract": "Perp",
+   "file": "src/Perp.sol",
+   "line": 336,
+   "regions": [
+    "accrual",
+    "capacity",
+    "fees",
+    "positions",
+    "solvency"
+   ],
+   "spine_reach": "emit",
+   "crosses_unlock": false,
+   "n_writes": 12,
+   "n_reads": 17,
+   "tested": true
+  },
+  {
+   "entry": "collectCreatorFees",
+   "contract": "Perp",
+   "file": "src/Perp.sol",
+   "line": 268,
+   "regions": [
+    "fees"
+   ],
+   "spine_reach": "emit",
+   "crosses_unlock": false,
+   "n_writes": 1,
+   "n_reads": 2,
+   "tested": false
+  },
+  {
+   "entry": "collectProtocolFees",
+   "contract": "Perp",
+   "file": "src/Perp.sol",
+   "line": 275,
+   "regions": [
+    "fees"
+   ],
+   "spine_reach": "emit",
+   "crosses_unlock": false,
+   "n_writes": 1,
+   "n_reads": 2,
+   "tested": false
+  },
+  {
+   "entry": "donate",
+   "contract": "Perp",
+   "file": "src/Perp.sol",
+   "line": 343,
+   "regions": [
+    "fees"
+   ],
+   "spine_reach": "emit",
+   "crosses_unlock": false,
+   "n_writes": 1,
+   "n_reads": 0,
+   "tested": true
+  },
+  {
+   "entry": "liquidateMaker",
+   "contract": "Perp",
+   "file": "src/Perp.sol",
+   "line": 303,
+   "regions": [
+    "accrual",
+    "amm-settlement",
+    "capacity",
+    "fees",
+    "margin-gate",
+    "positions",
+    "solvency",
+    "tick-funding"
+   ],
+   "spine_reach": "emit",
+   "crosses_unlock": true,
+   "n_writes": 18,
+   "n_reads": 23,
+   "tested": true
+  },
+  {
+   "entry": "liquidateTaker",
+   "contract": "Perp",
+   "file": "src/Perp.sol",
+   "line": 329,
+   "regions": [
+    "accrual",
+    "amm-settlement",
+    "capacity",
+    "fees",
+    "positions",
+    "solvency",
+    "tick-funding"
+   ],
+   "spine_reach": "emit",
+   "crosses_unlock": true,
+   "n_writes": 18,
+   "n_reads": 20,
+   "tested": true
+  },
+  {
+   "entry": "openMaker",
+   "contract": "Perp",
+   "file": "src/Perp.sol",
+   "line": 290,
+   "regions": [
+    "accrual",
+    "amm-settlement",
+    "capacity",
+    "fees",
+    "margin-gate",
+    "positions",
+    "solvency",
+    "tick-funding"
+   ],
+   "spine_reach": "emit",
+   "crosses_unlock": true,
+   "n_writes": 16,
+   "n_reads": 18,
+   "tested": true
+  },
+  {
+   "entry": "openTaker",
+   "contract": "Perp",
+   "file": "src/Perp.sol",
+   "line": 316,
+   "regions": [
+    "accrual",
+    "amm-settlement",
+    "capacity",
+    "fees",
+    "margin-gate",
+    "positions",
+    "solvency",
+    "tick-funding"
+   ],
+   "spine_reach": "emit",
+   "crosses_unlock": true,
+   "n_writes": 17,
+   "n_reads": 15,
+   "tested": true
+  },
+  {
+   "entry": "revoke",
+   "contract": "Perp",
+   "file": "src/Perp.sol",
+   "line": 202,
+   "regions": [
+    "admin-config"
+   ],
+   "spine_reach": "emit",
+   "crosses_unlock": false,
+   "n_writes": 1,
+   "n_reads": 0,
+   "tested": false
+  },
+  {
+   "entry": "setBeacon",
+   "contract": "Perp",
+   "file": "src/Perp.sol",
+   "line": 230,
+   "regions": [
+    "admin-config"
+   ],
+   "spine_reach": "emit",
+   "crosses_unlock": false,
+   "n_writes": 2,
+   "n_reads": 0,
+   "tested": true
+  },
+  {
+   "entry": "setFeesModule",
+   "contract": "Perp",
+   "file": "src/Perp.sol",
+   "line": 248,
+   "regions": [
+    "admin-config"
+   ],
+   "spine_reach": "emit",
+   "crosses_unlock": false,
+   "n_writes": 2,
+   "n_reads": 0,
+   "tested": false
+  },
+  {
+   "entry": "setFundingModule",
+   "contract": "Perp",
+   "file": "src/Perp.sol",
+   "line": 242,
+   "regions": [
+    "admin-config"
+   ],
+   "spine_reach": "emit",
+   "crosses_unlock": false,
+   "n_writes": 2,
+   "n_reads": 0,
+   "tested": false
+  },
+  {
+   "entry": "setMarginRatiosModule",
+   "contract": "Perp",
+   "file": "src/Perp.sol",
+   "line": 254,
+   "regions": [
+    "admin-config"
+   ],
+   "spine_reach": "emit",
+   "crosses_unlock": false,
+   "n_writes": 2,
+   "n_reads": 0,
+   "tested": false
+  },
+  {
+   "entry": "setName",
+   "contract": "Perp",
+   "file": "src/Perp.sol",
+   "line": 178,
+   "regions": [
+    "admin-config"
+   ],
+   "spine_reach": "emit",
+   "crosses_unlock": false,
+   "n_writes": 1,
+   "n_reads": 0,
+   "tested": false
+  },
+  {
+   "entry": "setPriceImpactModule",
+   "contract": "Perp",
+   "file": "src/Perp.sol",
+   "line": 260,
+   "regions": [
+    "admin-config"
+   ],
+   "spine_reach": "emit",
+   "crosses_unlock": false,
+   "n_writes": 2,
+   "n_reads": 0,
+   "tested": false
+  },
+  {
+   "entry": "setPricingModule",
+   "contract": "Perp",
+   "file": "src/Perp.sol",
+   "line": 236,
+   "regions": [
+    "admin-config"
+   ],
+   "spine_reach": "emit",
+   "crosses_unlock": false,
+   "n_writes": 2,
+   "n_reads": 0,
+   "tested": false
+  },
+  {
+   "entry": "setSymbol",
+   "contract": "Perp",
+   "file": "src/Perp.sol",
+   "line": 183,
+   "regions": [
+    "admin-config"
+   ],
+   "spine_reach": "emit",
+   "crosses_unlock": false,
+   "n_writes": 1,
+   "n_reads": 0,
+   "tested": false
+  },
+  {
+   "entry": "setTimelock",
+   "contract": "Perp",
+   "file": "src/Perp.sol",
+   "line": 224,
+   "regions": [
+    "admin-config"
+   ],
+   "spine_reach": "emit",
+   "crosses_unlock": false,
+   "n_writes": 2,
+   "n_reads": 0,
+   "tested": false
+  },
+  {
+   "entry": "setTokenURI",
+   "contract": "Perp",
+   "file": "src/Perp.sol",
+   "line": 188,
+   "regions": [
+    "admin-config"
+   ],
+   "spine_reach": "emit",
+   "crosses_unlock": false,
+   "n_writes": 1,
+   "n_reads": 0,
+   "tested": false
+  },
+  {
+   "entry": "submit",
+   "contract": "Perp",
+   "file": "src/Perp.sol",
+   "line": 195,
+   "regions": [
+    "admin-config"
+   ],
+   "spine_reach": "emit",
+   "crosses_unlock": false,
+   "n_writes": 1,
+   "n_reads": 0,
+   "tested": false
+  },
+  {
+   "entry": "syncProtocolFee",
+   "contract": "Perp",
+   "file": "src/Perp.sol",
+   "line": 283,
+   "regions": [
+    "fees"
+   ],
+   "spine_reach": "emit",
+   "crosses_unlock": false,
+   "n_writes": 1,
+   "n_reads": 0,
+   "tested": false
+  },
+  {
+   "entry": "touch",
+   "contract": "Perp",
+   "file": "src/Perp.sol",
+   "line": 347,
+   "regions": [
+    "accrual",
+    "capacity",
+    "fees"
+   ],
+   "spine_reach": "emit",
+   "crosses_unlock": false,
+   "n_writes": 8,
+   "n_reads": 9,
+   "tested": true
+  },
+  {
+   "entry": "unlockCallback",
+   "contract": "Perp",
+   "file": "src/Perp.sol",
+   "line": 353,
+   "regions": [],
+   "spine_reach": "v4-call",
+   "crosses_unlock": false,
+   "n_writes": 0,
+   "n_reads": 0,
+   "tested": false
+  },
+  {
+   "entry": "createPerp",
+   "contract": "PerpFactory",
+   "file": "src/PerpFactory.sol",
+   "line": 43,
+   "regions": [
+    "accrual",
+    "admin-config",
+    "amm-settlement"
+   ],
+   "spine_reach": "emit",
+   "crosses_unlock": true,
+   "n_writes": 1,
+   "n_reads": 0,
+   "tested": true
+  },
+  {
+   "entry": "unlockCallback",
+   "contract": "PerpFactory",
+   "file": "src/PerpFactory.sol",
+   "line": 101,
+   "regions": [],
+   "spine_reach": "v4-call",
+   "crosses_unlock": false,
+   "n_writes": 0,
+   "n_reads": 0,
+   "tested": false
+  },
+  {
+   "entry": "registerPerp",
+   "contract": "PerpGuardHook",
+   "file": "src/PerpGuardHook.sol",
+   "line": 27,
+   "regions": [
+    "admin-config"
+   ],
+   "spine_reach": "state-write",
+   "crosses_unlock": false,
+   "n_writes": 1,
+   "n_reads": 0,
+   "tested": false
+  },
+  {
+   "entry": "setProtocolFee",
+   "contract": "ProtocolFeeManager",
+   "file": "src/ProtocolFeeManager.sol",
+   "line": 24,
+   "regions": [
+    "fees"
+   ],
+   "spine_reach": "emit",
+   "crosses_unlock": false,
+   "n_writes": 1,
+   "n_reads": 0,
+   "tested": false
+  }
+ ],
+ "chokepoints": [
+  {
+   "slot": "executableAt.[]",
+   "region": "admin-config",
+   "writers": 10,
+   "readers": 0,
+   "blast_radius": 10
+  },
+  {
+   "slot": "s.cumls.fundingX96",
+   "region": "accrual",
+   "writers": 9,
+   "readers": 0,
+   "blast_radius": 9
+  },
+  {
+   "slot": "s.cumls.fundingDivSqrtPX96",
+   "region": "accrual",
+   "writers": 9,
+   "readers": 0,
+   "blast_radius": 9
+  },
+  {
+   "slot": "s.cumls.longUtilPaymentsX96",
+   "region": "accrual",
+   "writers": 9,
+   "readers": 0,
+   "blast_radius": 9
+  },
+  {
+   "slot": "s.cumls.shortUtilPaymentsX96",
+   "region": "accrual",
+   "writers": 9,
+   "readers": 0,
+   "blast_radius": 9
+  },
+  {
+   "slot": "s.cumls.longUtilEarningsX96",
+   "region": "accrual",
+   "writers": 9,
+   "readers": 0,
+   "blast_radius": 9
+  },
+  {
+   "slot": "s.cumls.shortUtilEarningsX96",
+   "region": "accrual",
+   "writers": 9,
+   "readers": 0,
+   "blast_radius": 9
+  },
+  {
+   "slot": "s.emas",
+   "region": "accrual",
+   "writers": 9,
+   "readers": 9,
+   "blast_radius": 9
+  },
+  {
+   "slot": "s.rates",
+   "region": "accrual",
+   "writers": 9,
+   "readers": 9,
+   "blast_radius": 9
+  },
+  {
+   "slot": "solvency.badDebt",
+   "region": "solvency",
+   "writers": 8,
+   "readers": 8,
+   "blast_radius": 8
+  },
+  {
+   "slot": "s.solvencyState.totalMargin",
+   "region": "solvency",
+   "writers": 8,
+   "readers": 0,
+   "blast_radius": 8
+  },
+  {
+   "slot": "s.positions.[]",
+   "region": "positions",
+   "writers": 8,
+   "readers": 0,
+   "blast_radius": 8
+  },
+  {
+   "slot": "s.takers.[]",
+   "region": "positions",
+   "writers": 6,
+   "readers": 0,
+   "blast_radius": 6
+  },
+  {
+   "slot": "s.oi",
+   "region": "capacity",
+   "writers": 5,
+   "readers": 9,
+   "blast_radius": 9
+  },
+  {
+   "slot": "s.makers.[]",
+   "region": "positions",
+   "writers": 4,
+   "readers": 0,
+   "blast_radius": 4
+  },
+  {
+   "slot": "s.cap",
+   "region": "capacity",
+   "writers": 3,
+   "readers": 9,
+   "blast_radius": 9
+  },
+  {
+   "slot": "s.feeFund",
+   "region": "fees",
+   "writers": 3,
+   "readers": 6,
+   "blast_radius": 6
+  },
+  {
+   "slot": "tickInfo.cumlFundingOppX96",
+   "region": "tick-funding",
+   "writers": 3,
+   "readers": 0,
+   "blast_radius": 3
+  },
+  {
+   "slot": "tickInfo.cumlFundingDivSqrtPOppX96",
+   "region": "tick-funding",
+   "writers": 3,
+   "readers": 0,
+   "blast_radius": 3
+  },
+  {
+   "slot": "s.feeFund.insurance",
+   "region": "fees",
+   "writers": 3,
+   "readers": 2,
+   "blast_radius": 3
+  },
+  {
+   "slot": "s.ticks.[]",
+   "region": "positions",
+   "writers": 2,
+   "readers": 0,
+   "blast_radius": 2
+  },
+  {
+   "slot": "s.solvencyState.badDebt",
+   "region": "solvency",
+   "writers": 2,
+   "readers": 0,
+   "blast_radius": 2
+  },
+  {
+   "slot": "nextPosId",
+   "region": "positions",
+   "writers": 2,
+   "readers": 0,
+   "blast_radius": 2
+  },
+  {
+   "slot": "protocolFee",
+   "region": "fees",
+   "writers": 2,
+   "readers": 0,
+   "blast_radius": 2
+  },
+  {
+   "slot": "perps.[]",
+   "region": "admin-config",
+   "writers": 2,
+   "readers": 0,
+   "blast_radius": 2
+  },
+  {
+   "slot": "isInitialized",
+   "region": "admin-config",
+   "writers": 1,
+   "readers": 0,
+   "blast_radius": 1
+  },
+  {
+   "slot": "modules[].[]",
+   "region": "admin-config",
+   "writers": 1,
+   "readers": 0,
+   "blast_radius": 1
+  },
+  {
+   "slot": "abdicated.[]",
+   "region": "admin-config",
+   "writers": 1,
+   "readers": 0,
+   "blast_radius": 1
+  },
+  {
+   "slot": "s.feeFund.creatorFees",
+   "region": "fees",
+   "writers": 1,
+   "readers": 1,
+   "blast_radius": 1
+  },
+  {
+   "slot": "s.feeFund.protocolFees",
+   "region": "fees",
+   "writers": 1,
+   "readers": 1,
+   "blast_radius": 1
+  },
+  {
+   "slot": "s.ticks[].cumlFundingOppX96",
+   "region": "tick-funding",
+   "writers": 1,
+   "readers": 0,
+   "blast_radius": 1
+  },
+  {
+   "slot": "s.ticks[].cumlFundingDivSqrtPOppX96",
+   "region": "tick-funding",
+   "writers": 1,
+   "readers": 0,
+   "blast_radius": 1
+  },
+  {
+   "slot": "modules.beacon",
+   "region": "admin-config",
+   "writers": 1,
+   "readers": 0,
+   "blast_radius": 1
+  },
+  {
+   "slot": "modules.fees",
+   "region": "admin-config",
+   "writers": 1,
+   "readers": 0,
+   "blast_radius": 1
+  },
+  {
+   "slot": "modules.funding",
+   "region": "admin-config",
+   "writers": 1,
+   "readers": 0,
+   "blast_radius": 1
+  },
+  {
+   "slot": "modules.marginRatios",
+   "region": "admin-config",
+   "writers": 1,
+   "readers": 0,
+   "blast_radius": 1
+  },
+  {
+   "slot": "name_",
+   "region": "admin-config",
+   "writers": 1,
+   "readers": 0,
+   "blast_radius": 1
+  },
+  {
+   "slot": "modules.priceImpact",
+   "region": "admin-config",
+   "writers": 1,
+   "readers": 0,
+   "blast_radius": 1
+  },
+  {
+   "slot": "modules.pricing",
+   "region": "admin-config",
+   "writers": 1,
+   "readers": 0,
+   "blast_radius": 1
+  },
+  {
+   "slot": "symbol_",
+   "region": "admin-config",
+   "writers": 1,
+   "readers": 0,
+   "blast_radius": 1
+  },
+  {
+   "slot": "timelock",
+   "region": "admin-config",
+   "writers": 1,
+   "readers": 0,
+   "blast_radius": 1
+  },
+  {
+   "slot": "tokenUri_",
+   "region": "admin-config",
+   "writers": 1,
+   "readers": 0,
+   "blast_radius": 1
+  }
+ ],
+ "unmapped_findings": [
+  {
+   "uid": "rd1-H-10",
+   "severity": "High",
+   "sev_rank": 1,
+   "cluster": "oracle liveness and index domain validation",
+   "feature": "beacon index oracle",
+   "title": "Perp Markets Accept Stale Beacon Prices",
+   "mapped_by": null
+  },
+  {
+   "uid": "rd3-H-03",
+   "severity": "High",
+   "sev_rank": 1,
+   "cluster": "oracle liveness and index domain validation",
+   "feature": "beacon index oracle",
+   "title": "Perp Markets Accept Stale Beacon Prices",
+   "mapped_by": null
+  },
+  {
+   "uid": "rd1-M-15",
+   "severity": "Medium",
+   "sev_rank": 2,
+   "cluster": "accrual checkpoint ordering and coverage",
+   "feature": "beacon index oracle",
+   "title": "`setBeacon()` Does Not Accrue Before Switching",
+   "mapped_by": null
+  },
+  {
+   "uid": "rd3-M-11",
+   "severity": "Medium",
+   "sev_rank": 2,
+   "cluster": "accrual checkpoint ordering and coverage",
+   "feature": "beacon index oracle",
+   "title": "Beacon Updates Do Not Checkpoint Perp Markets",
+   "mapped_by": null
+  },
+  {
+   "uid": "rd3-M-12",
+   "severity": "Medium",
+   "sev_rank": 2,
+   "cluster": "oracle liveness and index domain validation",
+   "feature": "beacon index oracle",
+   "title": "A Reverting Beacon Prevents Beacon Migration",
+   "mapped_by": null
+  },
+  {
+   "uid": "rd1-L-07",
+   "severity": "Low",
+   "sev_rank": 3,
+   "cluster": "rounding direction in fee and capacity settlement",
+   "feature": "signed fixed-point math library",
+   "title": "Signed Fixed-Point Rounds Toward Zero",
+   "mapped_by": null
+  },
+  {
+   "uid": "rd1-L-12",
+   "severity": "Low",
+   "sev_rank": 3,
+   "cluster": "oracle liveness and index domain validation",
+   "feature": "beacon index oracle",
+   "title": "Beacon Index Is Downcast Without Bounds Check",
+   "mapped_by": null
+  },
+  {
+   "uid": "rd2-L-11",
+   "severity": "Low",
+   "sev_rank": 3,
+   "cluster": "oracle liveness and index domain validation",
+   "feature": "beacon index oracle",
+   "title": "Bounded round-trip can brick perps on first zero-delta update",
+   "mapped_by": null
+  },
+  {
+   "uid": "rd2-L-14",
+   "severity": "Low",
+   "sev_rank": 3,
+   "cluster": "oracle liveness and index domain validation",
+   "feature": "beacon index oracle",
+   "title": "Unbounded Exceeds Consumer Domains",
+   "mapped_by": null
+  },
+  {
+   "uid": "rd1-I-02",
+   "severity": "Info",
+   "sev_rank": 4,
+   "cluster": "beacon update path integrity",
+   "feature": "beacon index oracle",
+   "title": "Mixed Composite Beacon Updates",
+   "mapped_by": null
+  },
+  {
+   "uid": "rd2-I-01",
+   "severity": "Info",
+   "sev_rank": 4,
+   "cluster": "beacon update path integrity",
+   "feature": "beacon index oracle",
+   "title": "Oracle Reports Lack Expiry",
+   "mapped_by": null
+  },
+  {
+   "uid": "rd2-I-03",
+   "severity": "Info",
+   "sev_rank": 4,
+   "cluster": "accrual checkpoint ordering and coverage",
+   "feature": "beacon index oracle",
+   "title": "Beacon Switch Keeps Old EMA",
+   "mapped_by": null
+  },
+  {
+   "uid": "rd3-I-07",
+   "severity": "Info",
+   "sev_rank": 4,
+   "cluster": "oracle liveness and index domain validation",
+   "feature": "beacon index oracle",
+   "title": "Bundled group reports create live-spot moves absent from wall-clock TWAP",
+   "mapped_by": null
+  },
+  {
+   "uid": "rd3-I-20",
+   "severity": "Info",
+   "sev_rank": 4,
+   "cluster": "accumulator width and cast truncation",
+   "feature": "signed fixed-point math library",
+   "title": "sFullMulDiv reverts on the representable int256 minimum",
+   "mapped_by": null
+  }
+ ],
+ "cluster_region_split": {
+  "tick funding replay and traversal": {
+   "tick-funding": 2,
+   "fees": 1
+  },
+  "maker-taker classification boundary": {
+   "tick-funding": 5,
+   "positions": 1
+  },
+  "accumulator width and cast truncation": {
+   "tick-funding": 2,
+   "fees": 2,
+   "capacity": 1,
+   "solvency": 7
+  },
+  "rounding direction in fee and capacity settlement": {
+   "tick-funding": 1,
+   "fees": 3,
+   "capacity": 4,
+   "solvency": 2
+  },
+  "external dependency liveness dos": {
+   "tick-funding": 1,
+   "solvency": 3,
+   "admin-config": 1
+  },
+  "margin-gate timing and stale risk tiers": {
+   "positions": 3,
+   "solvency": 1,
+   "amm-settlement": 1
+  },
+  "missing caller-side execution guards": {
+   "positions": 2,
+   "fees": 1,
+   "solvency": 3
+  },
+  "amm spot trusted without liquidity backing": {
+   "positions": 1,
+   "accrual": 3,
+   "capacity": 1,
+   "solvency": 1
+  },
+  "accrual checkpoint ordering and coverage": {
+   "positions": 1,
+   "accrual": 5,
+   "admin-config": 1
+  },
+  "metadata and event fidelity": {
+   "positions": 1,
+   "fees": 2,
+   "solvency": 2,
+   "admin-config": 4
+  },
+  "same-block mark manipulation": {
+   "accrual": 3,
+   "fees": 1,
+   "solvency": 1,
+   "amm-settlement": 1
+  },
+  "amm-index divergence with no convergence path": {
+   "accrual": 2,
+   "capacity": 1,
+   "amm-settlement": 1
+  },
+  "shared-pool settlement and loss socialization": {
+   "fees": 4,
+   "solvency": 11
+  },
+  "trusted module configuration surface": {
+   "fees": 2,
+   "solvency": 1,
+   "amm-settlement": 1,
+   "admin-config": 9
+  }
+ },
+ "method": {
+  "state_partition": "storage slots from paths.json bucketed by ownership rule",
+  "temporal_spine": "phase tags on static steps, ordered validate..emit",
+  "choke_scoring": "blast radius = #entry points reading|writing a slot; writers ranked first",
+  "finding_join": "location->region (high conf), else feature->region (med conf), else UNMAPPED for the workflow read pass",
+  "caveat": "regions are derived WITHOUT reading finding bodies, so region-vs-cluster divergence is a signal about the hand taxonomy, not noise."
+ }
+}

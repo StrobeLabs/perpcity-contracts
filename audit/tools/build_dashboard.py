@@ -20,14 +20,65 @@ KEEP = (
     "seam_class md_path"
 ).split()
 
+# Kinds worth showing in the Paths trace ribbon; the rest (internal plumbing) are elided.
+STEP_KINDS = {"external", "write", "require", "emit", "revert", "call", "delete", "mutate"}
+
+
+def _uid_to_region(regions: dict) -> dict:
+    """Invert regions.json so every mapped finding carries its execution region."""
+    m = {}
+    for r in regions["regions"]:
+        for f in r.get("findings", []):
+            m[f["uid"]] = r["key"]
+    return m
+
+
+def _merge_entry_points(paths: dict, regions: dict) -> list:
+    """One record per entry point: static detail (paths.json) + region signature (regions.json)."""
+    by_name = {e["entry"]: e for e in regions["entry_points"]}
+    out = []
+    for ep in paths["entry_points"]:
+        rr = by_name.get(ep["name"], {})
+        steps = [
+            {"p": s.get("phase"), "k": s["kind"], "d": s["detail"][:70], "x": s["depth"]}
+            for s in ep["steps"] if s["kind"] in STEP_KINDS
+        ]
+        out.append({
+            "name": ep["name"],
+            "contract": ep["contract"],
+            "file": ep["file"],
+            "line": ep["line"],
+            "mutability": ep["mutability"],
+            "regions": rr.get("regions", []),
+            "spine_reach": rr.get("spine_reach"),
+            "crosses_unlock": ep["crosses_unlock"],
+            "tested": rr.get("tested", False),
+            "reads": ep["state_reads"],
+            "writes": ep["state_writes"],
+            "seams": ep["module_calls"],
+            "reverts": ep["reverts"],
+            "events": ep["events"],
+            "steps": steps,
+        })
+    # Contract order: Perp trading entry points first, then factory/registry/token.
+    order = {"Perp": 0, "PerpFactory": 1, "ModuleRegistry": 2, "AccountingToken": 3}
+    out.sort(key=lambda e: (order.get(e["contract"], 9), e["name"]))
+    return out
+
 
 def build_payload() -> dict:
     findings = json.loads((ANALYSIS / "findings.json").read_text(encoding="utf-8"))
     clusters = json.loads((ANALYSIS / "clusters.json").read_text(encoding="utf-8"))
+    regions = json.loads((ANALYSIS / "regions.json").read_text(encoding="utf-8"))
+    paths = json.loads((ANALYSIS / "paths.json").read_text(encoding="utf-8"))
+    traces = json.loads((ANALYSIS / "traces.json").read_text(encoding="utf-8"))
+
+    uid_region = _uid_to_region(regions)
 
     rows = []
     for f in findings:
         row = {k: f.get(k, "") for k in KEEP}
+        row["region"] = uid_region.get(f["uid"], "")
         # Trim the longest free-text field; the full body is one click away on disk.
         if len(row["notes"]) > 600:
             row["notes"] = row["notes"][:600].rstrip() + "…"
@@ -35,7 +86,28 @@ def build_payload() -> dict:
 
     used = {f.get("cluster", "") for f in findings}
     cl = [c for c in clusters if c["label"] in used]
-    return {"findings": rows, "clusters": cl}
+
+    tested_names = {e["entry"].split(".")[-1] for e in traces["entry_points"]}
+
+    return {
+        "findings": rows,
+        "clusters": cl,
+        "regions": {
+            "summary": regions["summary"],
+            "spine": regions["spine"],
+            "rows": regions["regions"],
+            "collapse": regions["collapse_candidates"],
+            "chokepoints": regions["chokepoints"][:16],
+            "split": regions["cluster_region_split"],
+            "unmapped": regions["unmapped_findings"],
+        },
+        "entry_points": _merge_entry_points(paths, regions),
+        "coverage": {
+            "total": len(paths["entry_points"]),
+            "tested": len(tested_names),
+            "tests_run": traces["tests_run"],
+        },
+    }
 
 
 CSS = """
@@ -218,7 +290,306 @@ td.meta{font-family:var(--mono);font-size:11px;color:var(--ink-3);white-space:no
   padding:11px 13px;border-radius:7px;margin-bottom:15px;white-space:pre-wrap}
 .drawer code{font-family:var(--mono);font-size:11.5px;background:var(--surface-2);padding:1px 4px;border-radius:3px}
 .drawer .path{font-family:var(--mono);font-size:11px;color:var(--ink-3);word-break:break-all}
+
+/* ---- shared: region chips ---- */
+.rchip{display:inline-flex;align-items:center;gap:5px;font-family:var(--mono);font-size:10.5px;
+  padding:2px 7px;border-radius:20px;background:var(--rc-wash,var(--surface-2));color:var(--rc,var(--ink-3));
+  border:1px solid var(--rc-line,var(--line));white-space:nowrap}
+.rdot{width:7px;height:7px;border-radius:50%;background:var(--rc,var(--ink-4));flex:none}
+
+/* ---- regions view ---- */
+.regionwrap{padding:22px}
+.rlede{max-width:720px;margin:0 0 20px;color:var(--ink-2);font-size:13.5px;line-height:1.6}
+.rlede b{color:var(--ink)}
+.rgrid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(360px,1fr))}
+.rcard{border:1px solid var(--line);border-radius:11px;background:var(--surface);overflow:hidden;
+  box-shadow:var(--shadow);border-top:3px solid var(--rc,var(--accent))}
+.rcard .hd{padding:14px 16px 12px}
+.rcard .hd .top{display:flex;align-items:center;gap:8px;margin-bottom:5px}
+.rcard h3{font-size:15px}
+.rcard .who{font-family:var(--mono);font-size:10.5px;color:var(--ink-4);margin-left:auto;text-align:right}
+.rcard .bl{font-size:12.5px;color:var(--ink-2);line-height:1.5;margin:0}
+.rcard .band{display:flex;height:6px;background:var(--surface-2)}
+.rcard .band i{display:block}
+.rcard .ft{display:flex;align-items:center;gap:14px;padding:10px 16px;border-top:1px solid var(--line);
+  background:var(--surface-2);flex-wrap:wrap}
+.rcard .stat{display:flex;flex-direction:column;gap:1px}
+.rcard .stat .n{font-family:var(--mono);font-size:16px;font-variant-numeric:tabular-nums;letter-spacing:-.02em;line-height:1}
+.rcard .stat .l{font-family:var(--mono);font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-4)}
+.rcard .flags{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.pill{font-family:var(--mono);font-size:9.5px;letter-spacing:.05em;text-transform:uppercase;font-weight:600;
+  padding:2px 7px;border-radius:20px}
+.pill.mand{background:var(--accent);color:var(--accent-ink)}
+.pill.choke{background:var(--high-wash);color:var(--high);border:1px solid var(--high)}
+.rcard .findlink{width:100%;text-align:left;padding:8px 16px;font-size:12px;color:var(--accent);
+  font-weight:560;border-top:1px solid var(--line)}
+.rcard .findlink:hover{background:var(--accent-wash)}
+
+/* collapse-candidate leaderboard */
+.collapse{margin:26px 0 8px}
+.collapse h2{font-size:14px;margin-bottom:4px}
+.collapse .sub{color:var(--ink-3);font-size:12.5px;margin-bottom:14px;max-width:680px;line-height:1.55}
+.crow{display:grid;grid-template-columns:150px 1fr 78px;align-items:center;gap:14px;padding:9px 0;
+  border-bottom:1px solid var(--line)}
+.crow .lbl{display:flex;align-items:center;gap:8px;font-weight:560;font-size:13px}
+.crow .meter{height:12px;border-radius:6px;background:var(--surface-2);overflow:hidden;position:relative}
+.crow .meter i{display:block;height:100%;background:var(--rc,var(--accent))}
+.crow .val{font-family:var(--mono);font-size:12px;text-align:right;color:var(--ink-2)}
+.crow .why{font-family:var(--mono);font-size:10px;color:var(--ink-4);margin-top:2px}
+
+/* taxonomy-tension table */
+.split{margin:30px 0 8px}
+.split h2{font-size:14px;margin-bottom:4px}
+.split .sub{color:var(--ink-3);font-size:12.5px;margin-bottom:14px;max-width:680px;line-height:1.55}
+.splitrow{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.splitrow .cn{font-size:12.5px;color:var(--ink-2);min-width:230px;flex:1}
+.splitrow .rs{display:flex;gap:5px;flex-wrap:wrap}
+
+/* ---- paths view ---- */
+.pathshell{display:grid;grid-template-columns:250px minmax(0,1fr);align-items:start}
+@media (max-width:820px){.pathshell{grid-template-columns:1fr}}
+.eplist{border-right:1px solid var(--line);background:var(--surface);padding:14px 10px 40px;
+  position:sticky;top:0;max-height:calc(100vh - 56px);overflow-y:auto}
+@media (max-width:820px){.eplist{position:static;max-height:none;border-right:none;border-bottom:1px solid var(--line)}}
+.epgroup{font-family:var(--mono);font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;
+  color:var(--ink-4);margin:12px 8px 5px}
+.epbtn{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:6px 9px;border-radius:6px;
+  font-family:var(--mono);font-size:12px;color:var(--ink-2)}
+.epbtn:hover{background:var(--surface-2)}
+.epbtn[aria-pressed="true"]{background:var(--accent-wash);color:var(--accent);font-weight:560}
+.epbtn .cov{width:6px;height:6px;border-radius:50%;flex:none}
+.epbtn .cov.y{background:var(--low)}
+.epbtn .cov.n{background:var(--crit)}
+.epbtn .nm{flex:1;overflow:hidden;text-overflow:ellipsis}
+.epbtn .fc{font-size:10px;color:var(--ink-4)}
+.pathmain{padding:20px 24px 60px;min-width:0}
+.pathhero h2{font-size:19px;font-family:var(--mono);letter-spacing:-.01em}
+.pathhero .loc{font-family:var(--mono);font-size:11.5px;color:var(--ink-3);margin-top:3px}
+.badges{display:flex;gap:7px;flex-wrap:wrap;margin:12px 0 6px}
+.badge{font-family:var(--mono);font-size:10.5px;padding:2.5px 9px;border-radius:20px;border:1px solid var(--line);
+  color:var(--ink-3);background:var(--surface-2)}
+.badge.warn{background:var(--crit-wash);color:var(--crit);border-color:transparent}
+.badge.ok{background:var(--low-wash);color:var(--low);border-color:transparent}
+.badge.unlock{background:var(--med-wash);color:var(--med);border-color:transparent}
+
+.spine{display:flex;align-items:stretch;gap:0;margin:18px 0 22px;border:1px solid var(--line);border-radius:8px;
+  overflow:hidden;background:var(--surface)}
+.spine .ph{flex:1;padding:9px 6px;text-align:center;border-right:1px solid var(--line);position:relative}
+.spine .ph:last-child{border-right:none}
+.spine .ph .nm{font-family:var(--mono);font-size:9.5px;letter-spacing:.03em;text-transform:uppercase;color:var(--ink-4)}
+.spine .ph.on{background:var(--accent-wash)}
+.spine .ph.on .nm{color:var(--accent);font-weight:600}
+.spine .ph.reach{background:var(--accent);}
+.spine .ph.reach .nm{color:var(--accent-ink)}
+
+.pcols{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:20px}
+@media (max-width:680px){.pcols{grid-template-columns:1fr}}
+.pbox h4{font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-4);
+  margin:0 0 8px}
+.slotlist{display:flex;flex-direction:column;gap:3px}
+.slot{font-family:var(--mono);font-size:11px;padding:3px 8px;border-radius:5px;background:var(--surface-2);
+  color:var(--ink-2);border-left:2px solid var(--rc,var(--line-2))}
+.seamrow{display:flex;flex-wrap:wrap;gap:6px}
+
+.trace{border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-top:6px}
+.trace summary{padding:9px 13px;background:var(--surface-2);font-family:var(--mono);font-size:11.5px;
+  color:var(--ink-2);cursor:pointer;user-select:none}
+.trace .steps{max-height:340px;overflow-y:auto;padding:6px 0}
+.tstep{display:grid;grid-template-columns:78px 66px 1fr;gap:10px;padding:2.5px 13px;font-family:var(--mono);
+  font-size:11px;align-items:baseline}
+.tstep:hover{background:var(--surface-2)}
+.tstep .ph{color:var(--accent);font-size:9.5px;text-transform:uppercase;letter-spacing:.04em}
+.tstep .kd{color:var(--ink-4);font-size:10px}
+.tstep .dt{color:var(--ink-2);word-break:break-all}
+.tstep.revert .dt{color:var(--crit)}
+.tstep.write .dt{color:var(--high)}
+.pfind{margin-top:20px}
+.pfind h4{font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-4);margin:0 0 8px}
+.pfrow{display:flex;align-items:center;gap:9px;padding:6px 0;border-bottom:1px solid var(--line);cursor:pointer}
+.pfrow:hover{background:var(--surface-2)}
+.pfrow .u{font-family:var(--mono);font-size:11px;color:var(--ink-3);white-space:nowrap}
+.pfrow .t{font-size:12.5px;flex:1;min-width:0}
+
+/* ---- mechanism view ---- */
+.mech{max-width:900px;margin:0 auto;padding:26px 24px 80px}
+.mech h2{font-size:20px;margin:34px 0 8px;letter-spacing:-.015em}
+.mech h2:first-child{margin-top:6px}
+.mech .kicker{font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);margin-bottom:14px}
+.mech p{font-size:14px;line-height:1.68;color:var(--ink-2);margin:0 0 14px;max-width:70ch}
+.mech p b{color:var(--ink);font-weight:600}
+.mech .fig{margin:20px 0 8px;border:1px solid var(--line);border-radius:12px;background:var(--surface);
+  padding:20px;box-shadow:var(--shadow);overflow-x:auto}
+.mech .fig svg{display:block;width:100%;height:auto;min-width:520px}
+.mech figcaption{font-size:12px;color:var(--ink-3);margin-top:12px;line-height:1.55;font-style:italic}
+.mech .eq{font-family:var(--mono);font-size:13.5px;background:var(--surface-2);padding:13px 16px;border-radius:8px;
+  color:var(--ink);margin:6px 0 16px;overflow-x:auto;border-left:3px solid var(--accent)}
+.mech .callout{border-left:3px solid var(--high);background:var(--high-wash);padding:12px 15px;border-radius:8px;
+  margin:16px 0;font-size:13px;line-height:1.6;color:var(--ink-2)}
+.mech .callout b{color:var(--high)}
+.mech .method{border:1px dashed var(--line-2);border-radius:10px;padding:16px 18px;margin:18px 0;background:var(--surface)}
+.mech .method h4{font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-4);margin:0 0 9px}
+.mech .method ol{margin:0;padding-left:20px}
+.mech .method li{font-size:13px;line-height:1.6;color:var(--ink-2);margin-bottom:7px}
+.mech .method code{font-family:var(--mono);font-size:12px;background:var(--surface-2);padding:1px 5px;border-radius:4px}
+/* svg element helpers (theme-aware via currentColor / vars) */
+.svg-ink{fill:var(--ink)} .svg-ink2{fill:var(--ink-2)} .svg-ink3{fill:var(--ink-3)} .svg-ink4{fill:var(--ink-4)}
+.svg-box{fill:var(--surface);stroke:var(--line-2)} .svg-box2{fill:var(--surface-2);stroke:var(--line)}
+.svg-acc{fill:var(--accent)} .svg-accw{fill:var(--accent-wash);stroke:var(--accent-line)}
+.svg-stroke{stroke:var(--line-2);fill:none} .svg-astroke{stroke:var(--accent);fill:none}
+.svg-lbl{font-family:var(--mono);font-size:11px;fill:var(--ink-2)}
+.svg-lbl-s{font-family:var(--mono);font-size:9.5px;fill:var(--ink-4)}
+.svg-lbl-b{font-family:var(--sans);font-size:12.5px;font-weight:600;fill:var(--ink)}
+.svg-crit{fill:var(--crit)} .svg-critw{fill:var(--crit-wash);stroke:var(--crit)}
+.svg-medw{fill:var(--med-wash);stroke:var(--med)} .svg-med{fill:var(--med)}
+.svg-tmono{font-family:var(--mono)} .svg-tsans{font-family:var(--sans)}
 """
+
+
+ARROW = ('<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" '
+         'markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" '
+         'class="svg-ink4" stroke="none"/></marker>'
+         '<marker id="ara" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" '
+         'markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" '
+         'class="svg-acc" stroke="none"/></marker></defs>')
+
+# --- Figure 1: sealed value loop -------------------------------------------
+FIG_LOOP = f'''<svg viewBox="0 0 720 330" role="img" aria-label="Sealed value loop">{ARROW}
+<rect x="255" y="30" width="210" height="270" rx="12" class="svg-box2" stroke-dasharray="5 4"/>
+<text x="360" y="52" text-anchor="middle" class="svg-lbl-s">REAL VALUE BOUNDARY · only USDC held by Perp is real</text>
+<!-- inflows -->
+<g>
+<rect x="20" y="70" width="150" height="34" rx="7" class="svg-box"/><text x="95" y="91" text-anchor="middle" class="svg-lbl">trader margin</text>
+<rect x="20" y="128" width="150" height="34" rx="7" class="svg-box"/><text x="95" y="149" text-anchor="middle" class="svg-lbl">util + swap fees</text>
+<rect x="20" y="186" width="150" height="34" rx="7" class="svg-box"/><text x="95" y="207" text-anchor="middle" class="svg-lbl">donations</text>
+</g>
+<line x1="172" y1="87"  x2="252" y2="120" class="svg-stroke" marker-end="url(#ar)"/>
+<line x1="172" y1="145" x2="252" y2="140" class="svg-stroke" marker-end="url(#ar)"/>
+<line x1="172" y1="203" x2="252" y2="160" class="svg-stroke" marker-end="url(#ar)"/>
+<!-- perp vault -->
+<rect x="278" y="110" width="164" height="70" rx="10" class="svg-accw"/>
+<text x="360" y="140" text-anchor="middle" class="svg-lbl-b">Perp vault</text>
+<text x="360" y="160" text-anchor="middle" class="svg-lbl-s">holds the USDC · sole counterparty</text>
+<!-- virtual pool -->
+<rect x="288" y="212" width="144" height="66" rx="10" class="svg-box"/>
+<text x="360" y="236" text-anchor="middle" class="svg-lbl">V4 PoolManager</text>
+<text x="360" y="253" text-anchor="middle" class="svg-lbl-s">2 AccountingToken</text>
+<text x="360" y="267" text-anchor="middle" class="svg-lbl-s">clones · fee tier 0</text>
+<line x1="345" y1="182" x2="345" y2="210" class="svg-astroke" marker-end="url(#ara)"/>
+<line x1="375" y1="210" x2="375" y2="184" class="svg-astroke" marker-end="url(#ara)"/>
+<text x="470" y="248" class="svg-lbl-s">swap nets through</text>
+<text x="470" y="262" class="svg-lbl-s">unlockCallback</text>
+<!-- outflows -->
+<rect x="548" y="99"  width="150" height="34" rx="7" class="svg-box"/><text x="623" y="120" text-anchor="middle" class="svg-lbl">position payouts</text>
+<rect x="548" y="157" width="150" height="34" rx="7" class="svg-box"/><text x="623" y="178" text-anchor="middle" class="svg-lbl">liquidation fees</text>
+<line x1="444" y1="135" x2="546" y2="116" class="svg-stroke" marker-end="url(#ar)"/>
+<line x1="444" y1="155" x2="546" y2="174" class="svg-stroke" marker-end="url(#ar)"/>
+</svg>'''
+
+# --- Figure 2: mark composition + funding tether ---------------------------
+FIG_MARK = f'''<svg viewBox="0 0 720 340" role="img" aria-label="Mark price and funding">{ARROW}
+<text x="20" y="28" class="svg-lbl-s">MARK PRICE — a blend the AMM dominates</text>
+<rect x="20"  y="44" width="150" height="40" rx="8" class="svg-box"/><text x="95" y="63" text-anchor="middle" class="svg-lbl">P_amm</text><text x="95" y="77" text-anchor="middle" class="svg-lbl-s">spot pool price</text>
+<rect x="20"  y="98" width="150" height="40" rx="8" class="svg-box"/><text x="95" y="117" text-anchor="middle" class="svg-lbl">emaAmm</text><text x="95" y="131" text-anchor="middle" class="svg-lbl-s">smoothed pool</text>
+<rect x="20"  y="152" width="150" height="40" rx="8" class="svg-box"/><text x="95" y="171" text-anchor="middle" class="svg-lbl">index − emaIndex</text><text x="95" y="185" text-anchor="middle" class="svg-lbl-s">oracle residual</text>
+<rect x="300" y="92" width="150" height="56" rx="10" class="svg-accw"/><text x="375" y="116" text-anchor="middle" class="svg-lbl-b">mark price</text><text x="375" y="135" text-anchor="middle" class="svg-lbl-s">½·each term</text>
+<line x1="172" y1="64"  x2="298" y2="108" class="svg-astroke" marker-end="url(#ara)"/>
+<line x1="172" y1="118" x2="298" y2="120" class="svg-astroke" marker-end="url(#ara)"/>
+<line x1="172" y1="172" x2="298" y2="132" class="svg-astroke" marker-end="url(#ara)"/>
+<text x="207" y="60" class="svg-lbl-s">½</text><text x="207" y="114" class="svg-lbl-s">½</text><text x="207" y="168" class="svg-lbl-s">½</text>
+<!-- funding tether -->
+<text x="20" y="240" class="svg-lbl-s">FUNDING — the tether that drags mark toward index</text>
+<rect x="20"  y="256" width="168" height="48" rx="8" class="svg-box"/><text x="104" y="277" text-anchor="middle" class="svg-lbl">emaAmm − emaIndex</text><text x="104" y="292" text-anchor="middle" class="svg-lbl-s">price gap</text>
+<rect x="248" y="256" width="150" height="48" rx="8" class="svg-medw"/><text x="323" y="277" text-anchor="middle" class="svg-med svg-tmono" font-weight="600" font-size="11">funding/day</text><text x="323" y="292" text-anchor="middle" class="svg-lbl-s">USD per perp</text>
+<rect x="458" y="256" width="240" height="48" rx="8" class="svg-box"/><text x="578" y="277" text-anchor="middle" class="svg-lbl">longs ⇄ shorts settle each touch</text><text x="578" y="292" text-anchor="middle" class="svg-lbl-s">incentive nudges P_amm back</text>
+<line x1="190" y1="280" x2="246" y2="280" class="svg-stroke" marker-end="url(#ar)"/>
+<line x1="400" y1="280" x2="456" y2="280" class="svg-stroke" marker-end="url(#ar)"/>
+<path d="M578 254 C 578 220, 375 200, 375 150" class="svg-astroke" stroke-dasharray="4 3" marker-end="url(#ara)"/>
+</svg>'''
+
+# --- Figure 3: health waterfall --------------------------------------------
+FIG_LIQ = f'''<svg viewBox="0 0 720 210" role="img" aria-label="Position health waterfall">{ARROW}
+<line x1="30" y1="150" x2="690" y2="150" class="svg-stroke"/>
+<text x="30" y="176" class="svg-lbl-s">margin ratio  ▸  healthier</text><text x="690" y="176" text-anchor="end" class="svg-lbl-s">underwater  ▸</text>
+<rect x="40"  y="60" width="180" height="66" rx="9" class="svg-box2"/><text x="130" y="88" text-anchor="middle" class="svg-lbl-b">healthy</text><text x="130" y="107" text-anchor="middle" class="svg-lbl-s">holder controls position</text>
+<rect x="248" y="60" width="196" height="66" rx="9" class="svg-medw"/><text x="346" y="82" text-anchor="middle" class="svg-med svg-tsans" font-weight="600" font-size="12">below liqMarginRatio</text><text x="346" y="101" text-anchor="middle" class="svg-lbl-s">anyone may liquidate for a fee</text>
+<rect x="472" y="60" width="210" height="66" rx="9" class="svg-critw"/><text x="577" y="82" text-anchor="middle" class="svg-crit svg-tsans" font-weight="600" font-size="12">below backstopMarginRatio</text><text x="577" y="101" text-anchor="middle" class="svg-lbl-s">backstop takes it; residual loss</text>
+<line x1="222" y1="93" x2="246" y2="93" class="svg-stroke" marker-end="url(#ar)"/>
+<line x1="446" y1="93" x2="470" y2="93" class="svg-stroke" marker-end="url(#ar)"/>
+<circle cx="130" cy="150" r="4" class="svg-ink4"/><circle cx="346" cy="150" r="4" class="svg-med"/><circle cx="577" cy="150" r="4" class="svg-crit"/>
+</svg>'''
+
+
+def mech_html() -> str:
+    return f'''
+<div class="mech">
+  <div class="kicker">How Perp City actually works</div>
+  <h2>One sealed loop per market</h2>
+  <p>Each market is a closed system in which the <b>Perp contract is the sole counterparty</b>
+  to every trader. The only real value in the system is the USDC the Perp holds. The Uniswap V4
+  pool is a pricing instrument, not a treasury: it is seeded with two non-transferable
+  <code>AccountingToken</code> clones minted to the PoolManager, and its fee tier is hardcoded to
+  zero so no value ever accrues inside the swap — every fee is charged outside it, against the
+  real USDC balance. Swaps net through <code>unlockCallback</code> and change only the virtual
+  reserves, i.e. the price. Solvency therefore reduces to one statement: the Perp's USDC must
+  always cover the margin it owes plus the fee fund.</p>
+  <figure class="fig">{FIG_LOOP}
+    <figcaption>Value only ever enters and leaves across the dashed boundary. Inside it, the
+    pool moves price, not money — which is why the whole audit surface collapses onto the
+    accounting between the vault and the positions it backs.</figcaption>
+  </figure>
+
+  <h2>Mark tracks the AMM; funding is the tether to the index</h2>
+  <p>The mark price is a blend in which the pool dominates. Written out, the three half-weighted
+  terms are:</p>
+  <div class="eq">mark = ½·P_amm + ½·emaAmm + ½·(index − emaIndex)</div>
+  <p>The index <b>level</b> cancels in steady state — only its <b>deviation from its own EMA</b>
+  survives — so mark is deliberately anchored to the pool, not slaved to the oracle. That is not
+  a defect: it is the design. The mechanism that keeps mark honest to the index is <b>funding</b>,
+  paid every time the market is touched. When the pool drifts above the index, funding turns
+  positive, longs pay shorts, and the incentive pushes the pool back down. Mark tracking the AMM
+  while funding does the tethering is the intended division of labor.</p>
+  <figure class="fig">{FIG_MARK}
+    <figcaption>Top: mark is a pool-dominated blend. Bottom: the funding loop is the corrective
+    force — the dashed line is the incentive feeding back into the pool price.</figcaption>
+  </figure>
+  <div class="callout"><b>Where this bites.</b> <code>IFunding</code> documents the rate as bounded
+  at <code>1e18</code> (“100%”), but no call site clamps the module's output. The adversarial
+  harness reaches <code>fundingPerDay = 3.23e18</code> from a three-call sequence — the tether can
+  pull far harder than the interface promises. This is the accrual-region seam the audit findings
+  cluster around.</div>
+
+  <h2>Health, liquidation, and the backstop</h2>
+  <p>A position lives in one of three bands. While its margin ratio is healthy the holder is in
+  control. Once it falls below <code>liqMarginRatio</code>, anyone may liquidate it for a fee;
+  if it deteriorates past <code>backstopMarginRatio</code> before that happens, the backstop
+  assumes it and any shortfall becomes socialized bad debt. Almost every high-severity finding
+  lives in the accounting of these two transitions — which is exactly the <b>solvency region</b>
+  the execution map flags as the densest and highest-leverage place to intervene.</p>
+  <figure class="fig">{FIG_LIQ}
+    <figcaption>The two thresholds are where value can leak: a liquidation that ignores
+    settlement cost, or a backstop that mis-socializes, breaks the sealed-loop invariant above.</figcaption>
+  </figure>
+
+  <div class="method">
+    <h4>How these execution paths were derived</h4>
+    <p style="margin:0 0 10px">You asked to be explicit about process — the Solidity equivalent of
+    dumping and reading the assembly:</p>
+    <ol>
+      <li><b>Static structure from the typed AST.</b> <code>forge build --build-info</code> emits
+      the full AST with a <code>referencedDeclaration</code> on each call site, resolving ~92% of
+      calls to their exact target. A document-order walk of every external entry point records the
+      storage slots it reads and writes, the module seams it calls, whether it crosses the V4
+      unlock, its reverts and events, and a phase-tagged step sequence. → <code>paths.json</code></li>
+      <li><b>Dynamic ground truth from call arenas.</b> <code>forge test -vvvv --json</code> gives a
+      structured call arena per test; decoding each node by 4-byte selector yields the paths that
+      actually run, including re-entry through <code>unlockCallback</code> that a static walk cannot
+      show. → <code>traces.json</code></li>
+      <li><b>Regions from state, not from prose.</b> Storage slots are bucketed into regions by
+      ownership and crossed with the temporal phase spine — with no reference to any finding text —
+      so the resulting grouping can be diffed against the hand-drawn clusters. → <code>regions.json</code></li>
+    </ol>
+  </div>
+</div>'''
 
 
 JS = r"""
@@ -226,10 +597,30 @@ const D = window.__DATA__;
 const SEV = ['Critical','High','Medium','Low','Info'];
 const SEVVAR = {Critical:'crit',High:'high',Medium:'med',Low:'low',Info:'info'};
 const FACETS = [
-  ['severity','Severity'], ['seam_class','Module seam'], ['scope','Scope'],
+  ['severity','Severity'], ['region','Execution region'], ['seam_class','Module seam'], ['scope','Scope'],
   ['baseline_applicability','At baseline'], ['nature','Nature'],
   ['round','Round'], ['client_status','Client status'], ['feature','Feature'], ['cluster','Cluster'],
 ];
+// Categorical region palette — fixed hues that read on both themes; wash/line derived by alpha.
+const RCOLOR = {
+  'tick-funding':'#7C5CBF','accrual':'#159AA6','capacity':'#4A78B0','positions':'#2E8B57',
+  'solvency':'#C0392B','fees':'#B08415','margin-gate':'#C06A1A','amm-settlement':'#1487A6',
+  'admin-config':'#7A8695','':'#8A94A2',
+};
+const RNAME = {}; // key -> display name, filled from D.regions.rows
+const rcStyle = k => { const c = RCOLOR[k]||RCOLOR['']; return `--rc:${c};--rc-wash:${c}22;--rc-line:${c}66`; };
+// slot -> region, mirroring regions.py ownership prefixes (for colouring path slot chips).
+const RPREFIX = [
+  [['tickInfo.','s.ticks[].cuml','tickLower.','tickUpper.'],'tick-funding'],
+  [['s.cumls','s.emas','s.rates'],'accrual'],
+  [['s.oi','s.cap'],'capacity'],
+  [['s.positions','s.takers','s.makers','s.ticks','nextPosId'],'positions'],
+  [['s.solvencyState','solvency.'],'solvency'],
+  [['s.feeFund','protocolFee'],'fees'],
+  [['executableAt','abdicated','timelock','modules','isInitialized','name_','symbol_','tokenUri_','perps'],'admin-config'],
+];
+const regionOfSlot = s => { for (const [ps,k] of RPREFIX) for (const p of ps) if (s.startsWith(p)) return k; return ''; };
+const rchip = k => `<span class="rchip" style="${rcStyle(k)}"><span class="rdot"></span>${esc(RNAME[k]||k)}</span>`;
 const PRESETS = [
   ['work',    'Real work list',        f => !f.duplicate_of && f.scope !== 'beacon-internal' && f.baseline_applicability !== 'remediation-introduced'],
   ['ch',      'Criticals & Highs',     f => !f.duplicate_of && (f.severity === 'Critical' || f.severity === 'High')],
@@ -382,17 +773,182 @@ function openDrawer(uid){
 }
 function closeDrawer(){ state.open=null; $('#drawer').classList.remove('on'); $('#scrim').classList.remove('on'); renderTable(); }
 
+const VIEWS = ['findings','clusters','regions','paths','mechanism'];
+let pathsBuilt = false, regionsBuilt = false;
 function setView(v){
   state.view = v;
-  $('#findingsView').hidden = v !== 'findings';
-  $('#clustersView').hidden = v !== 'clusters';
+  VIEWS.forEach(name => { const el = $('#'+name+'View'); if (el) el.hidden = name !== v; });
+  const isFindingsLike = (v === 'findings' || v === 'clusters');
+  $('#rail').closest('.shell').style.display = isFindingsLike ? '' : 'none';
+  const fn = $('#funnel'); if (fn) fn.style.display = isFindingsLike ? '' : 'none';
+  if (v === 'regions' && !regionsBuilt){ renderRegions(); regionsBuilt = true; }
+  if (v === 'paths' && !pathsBuilt){ renderPaths(); pathsBuilt = true; }
   document.querySelectorAll('.viewtabs button').forEach(b =>
     b.setAttribute('aria-selected', String(b.dataset.view === v)));
 }
 
+// findings in the work-list whose execution region == a given key
+function regionFindings(key){
+  return D.findings.filter(f => f.region === key && !f.duplicate_of && f.scope !== 'beacon-internal');
+}
+
+function renderRegions(){
+  D.regions.rows.forEach(r => RNAME[r.key] = r.name);
+  const S = D.regions.summary;
+  const rows = D.regions.rows.slice().sort((a,b) =>
+    (SEV_W(b.severity_mix) - SEV_W(a.severity_mix)) || b.n_findings - a.n_findings);
+
+  let h = `<div class="regionwrap">
+    <p class="rlede">The execution model splits into <b>${D.regions.rows.length} regions</b>, derived
+    only from which storage a path touches and in which phase — <b>never from the finding text</b>.
+    That independence is the point: it lets us diff this grouping against the hand-drawn clusters.
+    Of ${S.in_scope_findings} in-scope findings, ${S.mapped_findings} map onto a region
+    (${S.unmapped_findings} unmapped). Cards are ordered by concentrated severity.</p>
+    <div class="rgrid">`;
+
+  for (const r of rows){
+    const m = r.severity_mix, t = r.n_findings || 1;
+    const band = SEV.map(s => m[s] ? `<i style="width:${m[s]/t*100}%;background:var(--${SEVVAR[s]})"></i>` : '').join('');
+    const sig = SEV.filter(s => m[s]).map(s => `${m[s]} ${s}`).join(' · ') || 'no mapped findings';
+    const choke = (r.owns_slots||[]).length;
+    h += `<div class="rcard" style="${rcStyle(r.key)}">
+      <div class="hd">
+        <div class="top">${rchip(r.key)}<span class="who">${r.n_entry_points} entry pts · trading ${esc(r.trading_coverage||'—')}</span></div>
+        <h3>${esc(r.name)}</h3>
+      </div>
+      <div class="hd" style="padding-top:0"><p class="bl">${esc(r.blurb)}</p></div>
+      <div class="band">${band}</div>
+      <div class="ft">
+        <div class="stat"><span class="n">${r.n_findings}</span><span class="l">findings</span></div>
+        <div class="stat"><span class="n">${choke}</span><span class="l">owned slots</span></div>
+        <div class="flags">
+          ${r.mandatory_prefix ? '<span class="pill mand">mandatory prefix</span>' : ''}
+        </div>
+      </div>
+      <div class="hd" style="padding:8px 16px 0"><span class="who" style="text-align:left">${sig}</span></div>
+      ${r.n_findings ? `<button class="findlink" data-region-find="${esc(r.key)}">Filter ${r.n_findings} findings in this region →</button>` : '<div style="height:12px"></div>'}
+    </div>`;
+  }
+  h += `</div>`;
+
+  // collapse leaderboard
+  const cmax = Math.max(...D.regions.collapse.map(c => c.severity_weight), 1);
+  h += `<div class="collapse"><h2>Collapse candidates — one change, many findings</h2>
+    <p class="sub">A region scores here when it is a mandatory prefix of the trading paths or owns a
+    high-blast choke slot, and carries enough findings that a single structural change at its
+    checkpoint plausibly neutralizes several at once. Bar = concentrated severity weight.</p>`;
+  for (const c of D.regions.collapse){
+    const why = c.mandatory_prefix ? 'mandatory prefix of trading paths' : `choke slot, blast radius ${c.max_choke_blast}`;
+    h += `<div class="crow">
+      <div><div class="lbl">${rchip(c.region)}</div><div class="why">${esc(why)} · leverage ${c.leverage}</div></div>
+      <div class="meter" style="${rcStyle(c.region)}"><i style="width:${c.severity_weight/cmax*100}%"></i></div>
+      <div class="val">${c.n_findings} finds</div>
+    </div>`;
+  }
+  h += `</div>`;
+
+  // taxonomy tension
+  const split = Object.entries(D.regions.split).sort((a,b) =>
+    Object.values(b[1]).reduce((x,y)=>x+y,0) - Object.values(a[1]).reduce((x,y)=>x+y,0));
+  h += `<div class="split"><h2>Taxonomy tension — ${split.length} hand-clusters span multiple regions</h2>
+    <p class="sub">Each row is a hand-drawn cluster whose findings scatter across more than one
+    execution region. This is the concrete signal that the current clusters group by finding
+    similarity rather than by code locus — so a single "cluster fix" doesn't map to a single change.</p>`;
+  for (const [cl, rc] of split){
+    const chips = Object.entries(rc).sort((a,b)=>b[1]-a[1])
+      .map(([k,n]) => `<span class="rchip" style="${rcStyle(k)}"><span class="rdot"></span>${esc(RNAME[k]||k)} ×${n}</span>`).join('');
+    h += `<div class="splitrow"><span class="cn">${esc(cl)}</span><span class="rs">${chips}</span></div>`;
+  }
+  h += `</div></div>`;
+  $('#regionsView').innerHTML = h;
+}
+function SEV_W(mix){ return (mix.Critical||0)*8+(mix.High||0)*4+(mix.Medium||0)*2+(mix.Low||0); }
+
+function renderPaths(){
+  D.regions.rows.forEach(r => RNAME[r.key] = r.name);
+  const eps = D.entry_points;
+  const groups = {};
+  eps.forEach(e => { (groups[e.contract] = groups[e.contract] || []).push(e); });
+  const cov = D.coverage;
+  let list = `<div class="epgroup" style="margin-top:2px">${cov.tested}/${cov.total} entry points covered by tests</div>`;
+  for (const [c, arr] of Object.entries(groups)){
+    list += `<div class="epgroup">${esc(c)}</div>`;
+    for (const e of arr){
+      list += `<button class="epbtn" data-ep="${esc(e.name)}" aria-pressed="false">
+        <span class="cov ${e.tested?'y':'n'}" title="${e.tested?'tested':'no test coverage'}"></span>
+        <span class="nm">${esc(e.name)}</span></button>`;
+    }
+  }
+  $('#eplist').innerHTML = list;
+  // open the first mutating unlock-crossing entry point by default
+  const first = eps.find(e => e.crosses_unlock) || eps[0];
+  selectEp(first.name);
+}
+
+function selectEp(name){
+  const e = D.entry_points.find(x => x.name === name); if (!e) return;
+  document.querySelectorAll('.epbtn').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.ep === name)));
+  const phasesPresent = new Set(e.steps.map(s => s.p).filter(Boolean));
+  if (e.writes.length) phasesPresent.add('state-write');
+  const reachIdx = D.regions.spine.indexOf(e.spine_reach);
+  const spine = D.regions.spine.map((p,i) => {
+    const on = phasesPresent.has(p), reach = (i === reachIdx);
+    return `<div class="ph ${reach?'reach':(on?'on':'')}"><div class="nm">${esc(p)}</div></div>`;
+  }).join('');
+
+  const slotChip = (s, kind) => `<div class="slot" style="--rc:${RCOLOR[regionOfSlot(s)]||'var(--line-2)'}">${esc(s)}</div>`;
+  const reads = e.reads.length ? e.reads.map(s => slotChip(s)).join('') : '<span class="svg-lbl-s">— none —</span>';
+  const writes = e.writes.length ? e.writes.map(s => slotChip(s)).join('') : '<span class="svg-lbl-s">— none —</span>';
+  const seams = e.seams.length ? e.seams.map(s => rchip(regionOfSlot(s) || seamRegion(s))).join('') : '<span class="svg-lbl-s">— none —</span>';
+
+  const steps = e.steps.map(s => `<div class="tstep ${s.k==='revert'?'revert':(s.k==='write'||s.k==='mutate'?'write':'')}">
+    <span class="ph">${esc(s.p||'')}</span><span class="kd">${esc(s.k)}</span><span class="dt">${esc(s.d)}</span></div>`).join('');
+
+  const finds = [];
+  new Set(e.regions).forEach(k => regionFindings(k).forEach(f => finds.push(f)));
+  finds.sort((a,b) => SEV.indexOf(a.severity) - SEV.indexOf(b.severity));
+  const seen = new Set();
+  const findRows = finds.filter(f => !seen.has(f.uid) && seen.add(f.uid)).slice(0,40).map(f =>
+    `<div class="pfrow" data-uid="${esc(f.uid)}"><span class="sev" style="--sv:var(--${SEVVAR[f.severity]});--sv-wash:var(--${SEVVAR[f.severity]}-wash)">${esc(f.severity)}</span>
+     <span class="u">${esc(f.uid)}</span><span class="t">${esc(f.title)}</span></div>`).join('');
+
+  $('#pathmain').innerHTML = `
+    <div class="pathhero">
+      <h2>${esc(e.contract)}.${esc(e.name)}</h2>
+      <div class="loc">${esc(e.file)}:${e.line} · ${esc(e.mutability)}</div>
+      <div class="badges">
+        <span class="badge ${e.tested?'ok':'warn'}">${e.tested?'tested':'no test coverage'}</span>
+        ${e.crosses_unlock?'<span class="badge unlock">crosses V4 unlock</span>':''}
+        <span class="badge">reaches: ${esc(e.spine_reach||'—')}</span>
+        ${e.regions.map(rchip).join('')}
+      </div>
+    </div>
+    <div class="spine">${spine}</div>
+    <div class="pcols">
+      <div class="pbox"><h4>State read (${e.reads.length})</h4><div class="slotlist">${reads}</div></div>
+      <div class="pbox"><h4>State written (${e.writes.length})</h4><div class="slotlist">${writes}</div></div>
+    </div>
+    <div class="pbox" style="margin-bottom:18px"><h4>Module seams called (${e.seams.length})</h4><div class="seamrow">${seams}</div></div>
+    <div class="pfind"><h4>Findings in the regions this path traverses (${findRows?new Set(finds.map(f=>f.uid)).size:0})</h4>${findRows||'<span class="svg-lbl-s">none mapped</span>'}</div>
+    <details class="trace" ${e.steps.length<30?'open':''}><summary>Execution trace — ${e.steps.length} significant steps (AST document order)</summary>
+      <div class="steps">${steps}</div></details>`;
+}
+function seamRegion(s){
+  if (s.includes('funding')||s.includes('beacon')) return 'accrual';
+  if (s.includes('fees')) return 'fees';
+  if (s.includes('marginRatios')) return 'margin-gate';
+  if (s.includes('priceImpact')||s.includes('pricing')) return 'amm-settlement';
+  return '';
+}
+
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-preset],[data-facet],[data-clear],[data-view],[data-cluster],[data-close],[data-sort],tr[data-uid]');
+  const t = e.target.closest('[data-preset],[data-facet],[data-clear],[data-view],[data-cluster],[data-close],[data-sort],[data-ep],[data-region-find],[data-uid]');
   if (!t) return;
+  if (t.dataset.ep){ selectEp(t.dataset.ep); return; }
+  if (t.dataset.regionFind){
+    state.preset='work'; state.sel={region:new Set([t.dataset.regionFind])};
+    setView('findings'); renderRail(); renderTable(); window.scrollTo({top:0,behavior:'smooth'}); return;
+  }
   if (t.dataset.preset){ state.preset = t.dataset.preset; state.sel = {}; renderRail(); renderTable(); }
   else if (t.dataset.facet){
     const k = t.dataset.facet, v = t.dataset.val;
@@ -463,20 +1019,25 @@ def main() -> None:
     ]
     thead = "".join(f'<th data-sort="{k}">{lbl}<span class="ar"></span></th>' for k, lbl in cols)
 
-    html = f"""<title>Perp City — Audit Findings</title>
+    mech = mech_html()
+
+    html = f"""<title>Perp City — Audit Atlas</title>
 <style>{CSS}</style>
 
 <header class="masthead">
-  <h1>Perp City audit findings</h1>
-  <span class="sub">3 Guardian rounds against pre-audit baseline <code>4bbe554</code></span>
+  <h1>Perp City audit atlas</h1>
+  <span class="sub">203 findings · 9 execution regions · 33 entry paths · mechanism — baseline <code>4bbe554</code></span>
   <span class="spacer"></span>
   <div class="viewtabs" role="tablist">
     <button data-view="findings" role="tab" aria-selected="true">Findings</button>
     <button data-view="clusters" role="tab" aria-selected="false">Clusters</button>
+    <button data-view="regions" role="tab" aria-selected="false">Regions</button>
+    <button data-view="paths" role="tab" aria-selected="false">Paths</button>
+    <button data-view="mechanism" role="tab" aria-selected="false">Mechanism</button>
   </div>
 </header>
 
-<div class="funnel">{funnel_html}</div>
+<div class="funnel" id="funnel">{funnel_html}</div>
 
 <div class="shell">
   <aside class="rail" id="rail"></aside>
@@ -496,6 +1057,15 @@ def main() -> None:
   </main>
 </div>
 
+<div id="regionsView" hidden></div>
+<div id="pathsView" hidden>
+  <div class="pathshell">
+    <aside class="eplist" id="eplist"></aside>
+    <main class="pathmain" id="pathmain"></main>
+  </div>
+</div>
+<div id="mechanismView" hidden>{mech}</div>
+
 <div class="scrim" id="scrim"></div>
 <aside class="drawer" id="drawer" aria-label="Finding detail"></aside>
 
@@ -507,6 +1077,8 @@ def main() -> None:
     out.write_text(html, encoding="utf-8")
     print(f"wrote {out.relative_to(REPO)}  {len(html)/1024:.0f} KB")
     print(f"  {total} findings, {uniq} unique, {work} in scope, {len(payload['clusters'])} clusters")
+    print(f"  {len(payload['entry_points'])} entry points, {len(payload['regions']['rows'])} regions, "
+          f"{len(payload['regions']['collapse'])} collapse candidates")
 
 
 if __name__ == "__main__":
