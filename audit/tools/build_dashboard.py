@@ -74,13 +74,23 @@ def build_payload() -> dict:
     traces = json.loads((ANALYSIS / "traces.json").read_text(encoding="utf-8"))
     repro_path = ANALYSIS / "repro_results.json"
     repro = json.loads(repro_path.read_text(encoding="utf-8")) if repro_path.exists() else {}
+    recl_path = ANALYSIS / "reclustered.json"
+    recl = json.loads(recl_path.read_text(encoding="utf-8")) if recl_path.exists() else {}
 
     uid_region = _uid_to_region(regions)
+    # uid -> revised root-mechanism id/label (first membership is primary; a few findings split).
+    uid_mech = {}
+    for c in recl.get("clusters", []):
+        for u in c.get("member_uids", []):
+            uid_mech.setdefault(u, (c["id"], c["label"]))
 
     rows = []
     for f in findings:
         row = {k: f.get(k, "") for k in KEEP}
         row["region"] = uid_region.get(f["uid"], "")
+        mid = uid_mech.get(f["uid"])
+        row["mechanism"] = f"{mid[0]} · {mid[1]}" if mid else ""
+        row["mech_id"] = mid[0] if mid else ""
         rp = repro.get(f["uid"])
         if rp:
             row["repro"] = "reproduced" if rp["outcome"] == "reproduced" else "not reproduced"
@@ -116,6 +126,12 @@ def build_payload() -> dict:
             "total": len(paths["entry_points"]),
             "tested": len(tested_names),
             "tests_run": traces["tests_run"],
+        },
+        "rootcauses": {
+            "headline": recl.get("headline", ""),
+            "defs": recl.get("mechanisms", []),
+            "clusters": recl.get("clusters", []),
+            "old_to_new": recl.get("old_to_new", []),
         },
     }
 
@@ -360,6 +376,43 @@ td.meta{font-family:var(--mono);font-size:11px;color:var(--ink-3);white-space:no
 .splitrow{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .splitrow .cn{font-size:12.5px;color:var(--ink-2);min-width:230px;flex:1}
 .splitrow .rs{display:flex;gap:5px;flex-wrap:wrap}
+
+/* ---- root causes view ---- */
+.rcwrap{padding:22px;max-width:1100px}
+.rchead{max-width:820px;margin:0 0 22px}
+.rchead .big{font-size:15px;line-height:1.6;color:var(--ink-2)}
+.rchead .big b{color:var(--ink)}
+.mgrid{display:grid;gap:13px;grid-template-columns:repeat(auto-fill,minmax(340px,1fr))}
+.mcard{border:1px solid var(--line);border-radius:11px;background:var(--surface);box-shadow:var(--shadow);
+  display:flex;flex-direction:column;overflow:hidden}
+.mcard .hd{padding:14px 15px 11px;display:flex;gap:11px;align-items:flex-start}
+.mid{flex:none;width:30px;height:30px;border-radius:8px;background:var(--accent);color:var(--accent-ink);
+  font-family:var(--mono);font-weight:700;font-size:14px;display:flex;align-items:center;justify-content:center}
+.mcard h3{font-size:13.5px;line-height:1.34;margin-top:2px}
+.mcard .band{display:flex;height:6px;background:var(--surface-2)}
+.mcard .band i{display:block}
+.mcard .rem{margin:11px 15px 13px;font-size:12.5px;line-height:1.5;color:var(--ink-2);
+  background:var(--accent-wash);border-left:2px solid var(--accent);border-radius:6px;padding:9px 11px}
+.mcard .rem b{font-family:var(--mono);font-size:9.5px;letter-spacing:.07em;text-transform:uppercase;
+  color:var(--accent);display:block;margin-bottom:3px;font-weight:600}
+.mcard .ft{margin-top:auto;display:flex;align-items:center;gap:10px;padding:9px 15px;border-top:1px solid var(--line);
+  background:var(--surface-2);font-family:var(--mono);font-size:11px;color:var(--ink-3)}
+.mcard .ft .go{margin-left:auto;color:var(--accent);font-weight:560;font-size:11.5px}
+.mcard .ft .go:hover{text-decoration:underline}
+/* old->new diff */
+.diff{margin:32px 0 8px}
+.diff h2{font-size:14px;margin-bottom:4px}
+.diff .sub{color:var(--ink-3);font-size:12.5px;margin-bottom:14px;max-width:720px;line-height:1.55}
+.diffrow{display:grid;grid-template-columns:280px 22px 1fr;align-items:center;gap:8px;padding:8px 0;
+  border-bottom:1px solid var(--line)}
+.diffrow .old{font-size:12.5px;color:var(--ink-2)}
+.diffrow .old.fan{font-weight:560}
+.diffrow .ar{font-family:var(--mono);color:var(--ink-4);text-align:center}
+.diffrow .new{display:flex;gap:5px;flex-wrap:wrap}
+.mchip{font-family:var(--mono);font-size:10.5px;font-weight:600;padding:2px 7px;border-radius:5px;
+  background:var(--accent-wash);color:var(--accent);border:1px solid var(--accent-line)}
+.fantag{font-family:var(--mono);font-size:9px;letter-spacing:.05em;text-transform:uppercase;
+  color:var(--high);background:var(--high-wash);padding:1px 6px;border-radius:10px;margin-left:6px}
 
 /* ---- paths view ---- */
 .pathshell{display:grid;grid-template-columns:250px minmax(0,1fr);align-items:start}
@@ -613,10 +666,10 @@ const D = window.__DATA__;
 const SEV = ['Critical','High','Medium','Low','Info'];
 const SEVVAR = {Critical:'crit',High:'high',Medium:'med',Low:'low',Info:'info'};
 const FACETS = [
-  ['severity','Severity'], ['region','Execution region'], ['repro','PoC reproduced'],
-  ['seam_class','Module seam'], ['scope','Scope'],
+  ['severity','Severity'], ['mechanism','Root mechanism (revised)'], ['region','Execution region'],
+  ['repro','PoC reproduced'], ['seam_class','Module seam'], ['scope','Scope'],
   ['baseline_applicability','At baseline'], ['nature','Nature'],
-  ['round','Round'], ['client_status','Client status'], ['feature','Feature'], ['cluster','Cluster'],
+  ['round','Round'], ['client_status','Client status'], ['feature','Feature'], ['cluster','Cluster (audit)'],
 ];
 // Categorical region palette — fixed hues that read on both themes; wash/line derived by alpha.
 const RCOLOR = {
@@ -796,18 +849,60 @@ function openDrawer(uid){
 }
 function closeDrawer(){ state.open=null; $('#drawer').classList.remove('on'); $('#scrim').classList.remove('on'); renderTable(); }
 
-const VIEWS = ['findings','clusters','regions','paths','mechanism'];
-let pathsBuilt = false, regionsBuilt = false;
+const VIEWS = ['findings','clusters','rootcauses','regions','paths','mechanism'];
+let pathsBuilt = false, regionsBuilt = false, rootcausesBuilt = false;
 function setView(v){
   state.view = v;
   VIEWS.forEach(name => { const el = $('#'+name+'View'); if (el) el.hidden = name !== v; });
   const isFindingsLike = (v === 'findings' || v === 'clusters');
   $('#rail').closest('.shell').style.display = isFindingsLike ? '' : 'none';
   const fn = $('#funnel'); if (fn) fn.style.display = isFindingsLike ? '' : 'none';
+  if (v === 'rootcauses' && !rootcausesBuilt){ renderRootcauses(); rootcausesBuilt = true; }
   if (v === 'regions' && !regionsBuilt){ renderRegions(); regionsBuilt = true; }
   if (v === 'paths' && !pathsBuilt){ renderPaths(); pathsBuilt = true; }
   document.querySelectorAll('.viewtabs button').forEach(b =>
     b.setAttribute('aria-selected', String(b.dataset.view === v)));
+}
+
+function renderRootcauses(){
+  const rc = D.rootcauses;
+  if (!rc || !rc.clusters || !rc.clusters.length){ $('#rootcausesView').innerHTML =
+    '<div class="rcwrap"><p class="rlede">No reclustered.json data embedded.</p></div>'; return; }
+  const inScope = f => !f.duplicate_of && f.scope !== 'beacon-internal' && f.baseline_applicability !== 'remediation-introduced';
+  const memFindings = ids => D.findings.filter(f => ids.includes(f.uid));
+
+  const cards = rc.clusters.slice().sort((a,b) => b.member_uids.length - a.member_uids.length).map(m => {
+    const fs = memFindings(m.member_uids);
+    const c = {}; fs.forEach(f => c[f.severity] = (c[f.severity]||0)+1);
+    const t = fs.length || 1;
+    const band = SEV.map(s => c[s] ? `<i style="width:${c[s]/t*100}%;background:var(--${SEVVAR[s]})"></i>` : '').join('');
+    const sig = SEV.filter(s => c[s]).map(s => `${c[s]}${s[0]}`).join(' ');
+    return `<div class="mcard">
+      <div class="hd"><div class="mid">${esc(m.id)}</div><h3>${esc(m.label)}</h3></div>
+      <div class="band">${band}</div>
+      <div class="rem"><b>Single structural fix</b>${esc(m.remediation)}</div>
+      <div class="ft"><span>${fs.length} findings</span><span>${sig}</span>
+        <button class="go" data-mech-find="${esc(m.id)}">filter →</button></div>
+    </div>`;
+  }).join('');
+
+  const diff = rc.old_to_new.map(o => {
+    const fan = o.new_mechs.length >= 3;
+    return `<div class="diffrow">
+      <div class="old ${fan?'fan':''}">${esc(o.old_cluster)}${fan?'<span class="fantag">fans out</span>':''}</div>
+      <div class="ar">→</div>
+      <div class="new">${o.new_mechs.map(x => `<span class="mchip">${esc(x)}</span>`).join('')}</div>
+    </div>`;
+  }).join('');
+
+  $('#rootcausesView').innerHTML = `<div class="rcwrap">
+    <div class="rchead"><p class="big">${esc(rc.headline)}</p></div>
+    <div class="mgrid">${cards}</div>
+    <div class="diff"><h2>How the 18 audit clusters map onto the ${rc.clusters.length} root mechanisms</h2>
+      <p class="sub">Only four old clusters survived intact. The two heaviest fanned across five mechanisms
+      each — the concrete evidence that the audit taxonomy grouped by symptom, so one "cluster fix"
+      never mapped to one code change.</p>${diff}</div>
+  </div>`;
 }
 
 // findings in the work-list whose execution region == a given key
@@ -965,11 +1060,17 @@ function seamRegion(s){
 }
 
 document.addEventListener('click', e => {
-  const t = e.target.closest('[data-preset],[data-facet],[data-clear],[data-view],[data-cluster],[data-close],[data-sort],[data-ep],[data-region-find],[data-uid]');
+  const t = e.target.closest('[data-preset],[data-facet],[data-clear],[data-view],[data-cluster],[data-close],[data-sort],[data-ep],[data-region-find],[data-mech-find],[data-uid]');
   if (!t) return;
   if (t.dataset.ep){ selectEp(t.dataset.ep); return; }
   if (t.dataset.regionFind){
     state.preset='work'; state.sel={region:new Set([t.dataset.regionFind])};
+    setView('findings'); renderRail(); renderTable(); window.scrollTo({top:0,behavior:'smooth'}); return;
+  }
+  if (t.dataset.mechFind){
+    const id = t.dataset.mechFind;
+    const label = (D.findings.find(f => f.mech_id === id) || {}).mechanism || '';
+    state.preset='all'; state.sel={mechanism:new Set([label])};
     setView('findings'); renderRail(); renderTable(); window.scrollTo({top:0,behavior:'smooth'}); return;
   }
   if (t.dataset.preset){ state.preset = t.dataset.preset; state.sel = {}; renderRail(); renderTable(); }
@@ -1049,11 +1150,12 @@ def main() -> None:
 
 <header class="masthead">
   <h1>Perp City audit atlas</h1>
-  <span class="sub">203 findings · 9 regions · 33 entry paths · 25/25 C+H reproduced · baseline <code>4bbe554</code></span>
+  <span class="sub">203 findings → 24 root mechanisms · 9 regions · 25/25 C+H reproduced · baseline <code>4bbe554</code></span>
   <span class="spacer"></span>
   <div class="viewtabs" role="tablist">
     <button data-view="findings" role="tab" aria-selected="true">Findings</button>
     <button data-view="clusters" role="tab" aria-selected="false">Clusters</button>
+    <button data-view="rootcauses" role="tab" aria-selected="false">Root causes</button>
     <button data-view="regions" role="tab" aria-selected="false">Regions</button>
     <button data-view="paths" role="tab" aria-selected="false">Paths</button>
     <button data-view="mechanism" role="tab" aria-selected="false">Mechanism</button>
@@ -1080,6 +1182,7 @@ def main() -> None:
   </main>
 </div>
 
+<div id="rootcausesView" hidden></div>
 <div id="regionsView" hidden></div>
 <div id="pathsView" hidden>
   <div class="pathshell">
