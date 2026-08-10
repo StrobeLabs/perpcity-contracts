@@ -330,7 +330,7 @@ td.meta{font-family:var(--mono);font-size:11px;color:var(--ink-3);white-space:no
 .rdot{width:7px;height:7px;border-radius:50%;background:var(--rc,var(--ink-4));flex:none}
 
 /* ---- regions view ---- */
-.regionwrap{padding:22px}
+.regionwrap{padding:26px 24px;max-width:1120px;margin:0 auto}
 .rlede{max-width:720px;margin:0 0 20px;color:var(--ink-2);font-size:13.5px;line-height:1.6}
 .rlede b{color:var(--ink)}
 .rgrid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(360px,1fr))}
@@ -378,10 +378,20 @@ td.meta{font-family:var(--mono);font-size:11px;color:var(--ink-3);white-space:no
 .splitrow .rs{display:flex;gap:5px;flex-wrap:wrap}
 
 /* ---- root causes view ---- */
-.rcwrap{padding:22px;max-width:1100px}
-.rchead{max-width:820px;margin:0 0 22px}
-.rchead .big{font-size:15px;line-height:1.6;color:var(--ink-2)}
-.rchead .big b{color:var(--ink)}
+.rcwrap{padding:26px 24px;max-width:1120px;margin:0 auto}
+.rchead{margin:0 0 26px}
+.rchead .eyebrow{margin-bottom:12px}
+.rchead .big{font-size:14px;line-height:1.62;color:var(--ink-3);max-width:820px;margin-top:14px}
+.rchead .big b{color:var(--ink-2)}
+.mstat{display:flex;gap:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;
+  background:var(--surface);width:fit-content;box-shadow:var(--shadow)}
+.mstat .ms{padding:12px 20px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:2px}
+.mstat .ms:last-child{border-right:none}
+.mstat .ms .v{font-family:var(--mono);font-size:22px;letter-spacing:-.02em;line-height:1;color:var(--accent)}
+.mstat .ms .k{font-family:var(--mono);font-size:10px;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-4)}
+.tier{margin-bottom:30px}
+.tier h2{font-size:15px;margin-bottom:3px}
+.tier .tiersub{color:var(--ink-3);font-size:12.5px;line-height:1.5;margin:0 0 14px;max-width:760px}
 .mgrid{display:grid;gap:13px;grid-template-columns:repeat(auto-fill,minmax(340px,1fr))}
 .mcard{border:1px solid var(--line);border-radius:11px;background:var(--surface);box-shadow:var(--shadow);
   display:flex;flex-direction:column;overflow:hidden}
@@ -792,69 +802,44 @@ function renderTable(){
     </tr>`).join('');
 }
 
-function renderClusters(){
-  const inWork = D.findings.filter(PRESETS[0][2]);
-  const cards = D.clusters.map(cl => {
-    const mem = inWork.filter(f => f.cluster === cl.label);
-    return {cl, mem};
-  }).filter(x => x.mem.length).sort((a,b) => b.mem.length - a.mem.length);
-
-  $('#clusters').innerHTML = cards.map(({cl,mem}) => {
-    const c = {}; mem.forEach(f => c[f.severity] = (c[f.severity]||0)+1);
-    const t = mem.length;
-    const mix = SEV.map(s => c[s] ? `<i style="width:${c[s]/t*100}%;background:var(--${SEVVAR[s]})" title="${c[s]} ${s}"></i>` : '').join('');
-    const sig = SEV.filter(s => c[s]).map(s => `${c[s]} ${s}`).join(' · ');
-    return `<div class="card">
-      <h3>${esc(cl.label)}</h3>
-      <div class="n">${t} in-scope · ${sig}</div>
-      <div class="mix">${mix}</div>
-      <p>${esc(cl.description)}</p>
-      <div class="fix"><b>Structural change</b>${esc(cl.architectural_change)}</div>
-      <button class="open" data-cluster="${esc(cl.label)}">Show ${t} findings →</button>
-    </div>`;
-  }).join('');
-}
-
 function openDrawer(uid){
   const f = D.findings.find(x => x.uid === uid); if (!f) return;
   state.open = uid;
-  const cl = D.clusters.find(c => c.label === f.cluster);
+  const mdef = (D.rootcauses.defs || []).find(m => m.id === f.mech_id);
   $('#drawer').innerHTML = `
     <button class="close" data-close="1" aria-label="Close">×</button>
     <div class="duid">${esc(f.uid)} · ${esc(f.round)} · <span class="sev" style="--sv:var(--${SEVVAR[f.severity]});--sv-wash:var(--${SEVVAR[f.severity]}-wash)">${esc(f.severity)}</span></div>
     <h2>${esc(f.title)}</h2>
     <p class="lead">${esc(f.one_line)}</p>
     <dl class="kv">
-      <dt>Cluster</dt><dd>${esc(f.cluster||'—')}</dd>
+      <dt>Root mechanism</dt><dd>${esc(f.mechanism||'—')}</dd>
+      <dt>Region</dt><dd>${esc(RNAME[f.region]||f.region||'—')}</dd>
+      <dt>Cluster (audit)</dt><dd>${esc(f.cluster||'—')}</dd>
       <dt>Feature</dt><dd>${esc(f.feature||'—')}</dd>
-      <dt>Seam</dt><dd>${esc(f.seam_class||'—')}</dd>
       <dt>Scope</dt><dd>${esc(f.scope||'—')}</dd>
       <dt>Nature</dt><dd>${esc(f.nature||'—')}</dd>
       <dt>At baseline</dt><dd>${esc(f.baseline_applicability||'—')}</dd>
-      <dt>Category</dt><dd>${esc(f.category||'—')}</dd>
       <dt>Client status</dt><dd>${esc(f.client_status||'—')}</dd>
-      <dt>Confidence</dt><dd>${esc(f.confidence||'—')}</dd>
       ${f.duplicate_of ? `<dt>Duplicate of</dt><dd>${esc(f.duplicate_of)}</dd>` : ''}
     </dl>
     ${f.repro === 'reproduced' ? `<div class="repro"><b>Reproduced by PoC ✓</b>
-      ${f.root ? `Root mechanism: ${esc(f.root)}<br>` : ''}
       <span class="tn">${esc(f.repro_test)}</span>
       ${f.repro_evidence ? `<div style="margin-top:6px">${esc(f.repro_evidence)}</div>` : ''}</div>` : ''}
+    ${mdef ? `<h3 class="sec">Single structural fix for mechanism ${esc(mdef.id)}</h3><div class="notes">${esc(mdef.remediation_hint)}</div>` : ''}
     ${f.location ? `<h3 class="sec">Location</h3><p class="path">${esc(f.location)}</p>` : ''}
     ${f.notes ? `<h3 class="sec">Classification notes</h3><div class="notes">${esc(f.notes)}</div>` : ''}
-    ${cl ? `<h3 class="sec">Structural change for this cluster</h3><div class="notes">${esc(cl.architectural_change)}</div>` : ''}
     <h3 class="sec">Source</h3><p class="path">${esc(f.md_path)}</p>`;
   $('#drawer').classList.add('on'); $('#scrim').classList.add('on');
   renderTable();
 }
 function closeDrawer(){ state.open=null; $('#drawer').classList.remove('on'); $('#scrim').classList.remove('on'); renderTable(); }
 
-const VIEWS = ['findings','clusters','rootcauses','regions','paths','mechanism'];
+const VIEWS = ['findings','rootcauses','regions','paths','mechanism'];
 let pathsBuilt = false, regionsBuilt = false, rootcausesBuilt = false;
 function setView(v){
   state.view = v;
   VIEWS.forEach(name => { const el = $('#'+name+'View'); if (el) el.hidden = name !== v; });
-  const isFindingsLike = (v === 'findings' || v === 'clusters');
+  const isFindingsLike = (v === 'findings');
   $('#rail').closest('.shell').style.display = isFindingsLike ? '' : 'none';
   const fn = $('#funnel'); if (fn) fn.style.display = isFindingsLike ? '' : 'none';
   if (v === 'rootcauses' && !rootcausesBuilt){ renderRootcauses(); rootcausesBuilt = true; }
@@ -868,12 +853,16 @@ function renderRootcauses(){
   const rc = D.rootcauses;
   if (!rc || !rc.clusters || !rc.clusters.length){ $('#rootcausesView').innerHTML =
     '<div class="rcwrap"><p class="rlede">No reclustered.json data embedded.</p></div>'; return; }
-  const inScope = f => !f.duplicate_of && f.scope !== 'beacon-internal' && f.baseline_applicability !== 'remediation-introduced';
   const memFindings = ids => D.findings.filter(f => ids.includes(f.uid));
+  const W = {Critical:8,High:4,Medium:2,Low:1,Info:0};
 
-  const cards = rc.clusters.slice().sort((a,b) => b.member_uids.length - a.member_uids.length).map(m => {
+  const enriched = rc.clusters.map(m => {
     const fs = memFindings(m.member_uids);
     const c = {}; fs.forEach(f => c[f.severity] = (c[f.severity]||0)+1);
+    return {m, fs, c, weight: fs.reduce((n,f)=>n+W[f.severity],0), hasCH: fs.some(f=>f.severity==='Critical'||f.severity==='High')};
+  }).sort((a,b) => b.weight - a.weight || b.fs.length - a.fs.length);
+
+  const card = ({m,fs,c}) => {
     const t = fs.length || 1;
     const band = SEV.map(s => c[s] ? `<i style="width:${c[s]/t*100}%;background:var(--${SEVVAR[s]})"></i>` : '').join('');
     const sig = SEV.filter(s => c[s]).map(s => `${c[s]}${s[0]}`).join(' ');
@@ -884,7 +873,17 @@ function renderRootcauses(){
       <div class="ft"><span>${fs.length} findings</span><span>${sig}</span>
         <button class="go" data-mech-find="${esc(m.id)}">filter →</button></div>
     </div>`;
-  }).join('');
+  };
+  const spine = enriched.filter(e => e.hasCH);
+  const tail = enriched.filter(e => !e.hasCH);
+  const survived = rc.old_to_new.filter(o => o.new_mechs.length === 1).length;
+
+  const tierBlock = (title, sub, items) => items.length
+    ? `<div class="tier"><h2>${title}</h2><p class="tiersub">${sub}</p><div class="mgrid">${items.map(card).join('')}</div></div>` : '';
+
+  const cardsHtml =
+    tierBlock('Structural spine', `${spine.length} mechanisms that carry every Critical and High. Each row is one fix that retires the whole group — this is the rework queue.`, spine) +
+    tierBlock('Configuration, trust surface &amp; long tail', `${tail.length} mechanisms holding Medium/Low/Info only: config edges, accounting widths, metadata, events, deployment. Small independent fixes or drops, several shaped by the decentralization filter.`, tail);
 
   const diff = rc.old_to_new.map(o => {
     const fan = o.new_mechs.length >= 3;
@@ -896,12 +895,20 @@ function renderRootcauses(){
   }).join('');
 
   $('#rootcausesView').innerHTML = `<div class="rcwrap">
-    <div class="rchead"><p class="big">${esc(rc.headline)}</p></div>
-    <div class="mgrid">${cards}</div>
-    <div class="diff"><h2>How the 18 audit clusters map onto the ${rc.clusters.length} root mechanisms</h2>
-      <p class="sub">Only four old clusters survived intact. The two heaviest fanned across five mechanisms
-      each — the concrete evidence that the audit taxonomy grouped by symptom, so one "cluster fix"
-      never mapped to one code change.</p>${diff}</div>
+    <div class="rchead">
+      <div class="eyebrow">Revised taxonomy — keyed by root cause, not symptom</div>
+      <div class="mstat">
+        <div class="ms"><span class="v num">${rc.clusters.length}</span><span class="k">root mechanisms</span></div>
+        <div class="ms"><span class="v num">${spine.length}</span><span class="k">carry the C/H risk</span></div>
+        <div class="ms"><span class="v num">${survived}/${rc.old_to_new.length}</span><span class="k">audit clusters survived intact</span></div>
+      </div>
+      <p class="big">${esc(rc.headline)}</p>
+    </div>
+    ${cardsHtml}
+    <div class="diff"><h2>How the ${rc.old_to_new.length} audit clusters map onto the ${rc.clusters.length} root mechanisms</h2>
+      <p class="sub">Only ${survived} old clusters survived intact. The two heaviest fanned across five
+      mechanisms each — the concrete evidence that the audit taxonomy grouped by symptom, so one
+      "cluster fix" never mapped to one code change.</p>${diff}</div>
   </div>`;
 }
 
@@ -1082,10 +1089,6 @@ document.addEventListener('click', e => {
   }
   else if (t.dataset.clear){ state.sel = {}; state.q=''; $('#q').value=''; renderRail(); renderTable(); }
   else if (t.dataset.view){ setView(t.dataset.view); }
-  else if (t.dataset.cluster){
-    state.preset='work'; state.sel={cluster:new Set([t.dataset.cluster])};
-    setView('findings'); renderRail(); renderTable(); window.scrollTo({top:0,behavior:'smooth'});
-  }
   else if (t.dataset.close){ closeDrawer(); }
   else if (t.dataset.sort){
     const k = t.dataset.sort;
@@ -1100,7 +1103,8 @@ $('#scrim').addEventListener('click', closeDrawer);
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(); });
 $('#q').addEventListener('input', e => { state.q = e.target.value; renderRail(); renderTable(); });
 
-renderRail(); renderTable(); renderClusters(); setView('findings');
+D.regions.rows.forEach(r => RNAME[r.key] = r.name);
+renderRail(); renderTable(); setView('findings');
 """
 
 
@@ -1154,11 +1158,10 @@ def main() -> None:
   <span class="spacer"></span>
   <div class="viewtabs" role="tablist">
     <button data-view="findings" role="tab" aria-selected="true">Findings</button>
-    <button data-view="clusters" role="tab" aria-selected="false">Clusters</button>
     <button data-view="rootcauses" role="tab" aria-selected="false">Root causes</button>
     <button data-view="regions" role="tab" aria-selected="false">Regions</button>
     <button data-view="paths" role="tab" aria-selected="false">Paths</button>
-    <button data-view="mechanism" role="tab" aria-selected="false">Mechanism</button>
+    <button data-view="mechanism" role="tab" aria-selected="false">Economic model</button>
   </div>
 </header>
 
@@ -1178,7 +1181,6 @@ def main() -> None:
         <table><thead><tr>{thead}</tr></thead><tbody id="tbody"></tbody></table>
       </div>
     </div>
-    <div id="clustersView" hidden><div class="clusters" id="clusters"></div></div>
   </main>
 </div>
 
