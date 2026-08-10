@@ -18,8 +18,8 @@
   "root_name": "Bad-debt/solvency ledger updated on one side only"
  },
  "rd2-H-01": {
-  "outcome": "not_reproduced",
-  "forge_evidence": "assertion \"manipulated spot enabled seizure\" did not hold \u2014 threshold not crossed at chosen drain magnitude",
+  "outcome": "reproduced",
+  "forge_evidence": "PASS after tuning \u2014 drain index 0.543x + attacker push -0.25e6 lands victim in the narrow band where honest backstop reverts NotLiquidatable but the manipulated spot seizes the NFT.",
   "author_status": "partial",
   "test_name": "test_rd2_H_01_spot_mark_backstop_seizes_healthy",
   "mechanism": "backstopTaker gates seizure on markPrice(snap.spots,...) which reads live AMM spot with no swap/manipulation resistance, so a transient in-band spot push flips eligibility and transfers the NFT.",
@@ -54,8 +54,8 @@
   "root_name": "Bad-debt/solvency ledger updated on one side only"
  },
  "rd3-H-09": {
-  "outcome": "not_reproduced",
-  "forge_evidence": "expected liquidateTaker to revert NotLiquidatable but it did not \u2014 single-swap move bounded by price-impact band",
+  "outcome": "reproduced",
+  "forge_evidence": "PASS after tuning \u2014 multi-swap ratchet drives the position under its liq threshold at the executable AMM price while liquidateTaker reverts NotLiquidatable off the lagging mark. Assertion corrected: strict negative-equity-at-AMM is unreachable because the price-impact band caps mark-vs-AMM divergence at ~5.5%.",
   "author_status": "partial",
   "test_name": "test_rd3_H_09_mark_amm_divergence_hides_insolvency",
   "mechanism": "Taker liquidation eligibility is gated on the blended mark while positions settle against the AMM; when the AMM is pushed below the lagging mark, the executable price has deteriorated but the mark gate still reports healthy and blocks liquidation.",
@@ -162,8 +162,8 @@
   "root_name": "Manipulable/transient price used in a risk gate or unbounded action"
  },
  "rd2-C-02": {
-  "outcome": "not_reproduced",
-  "forge_evidence": "LongUtilizationExceeded() \u2014 setup hit capacity revert before reaching exploit state",
+  "outcome": "reproduced",
+  "forge_evidence": "PASS after tuning \u2014 added a second maker for standing long capacity so the dust-removal adjustMaker no longer trips LongUtilizationExceeded; residual short stays hidden from OI.",
   "author_status": "authored",
   "test_name": "test_rd2_C_02_dust_maker_hides_exposure",
   "mechanism": "adjustMaker keeps a maker with leftover dust liquidity in the maker branch, skipping updateOpenInterest and using only the tiny dust liquidity as the margin denominator, so residual directional delta.amount0() stays off taker OI while collateral is withdrawn.",

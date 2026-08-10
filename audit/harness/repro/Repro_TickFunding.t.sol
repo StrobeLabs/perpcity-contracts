@@ -37,7 +37,14 @@ contract Repro_TickFunding is Base {
         // 1. Maker supplies wide-range liquidity straddling the current price.
         uint256 makerId = openMaker(perp); // [36870, 40950], liquidity 1e8, margin 200e6
 
-        // 2. A taker opens a LONG, pushing price up and leaving the sole maker net SHORT inventory.
+        // TUNING: a second maker over the same range supplies standing long capacity. Without it, the
+        // exploit maker is the ONLY capacity source, so removing its liquidity to dust drops global
+        // long capacity below the taker's long OI and `updateCapacity` reverts LongUtilizationExceeded
+        // before the exploit state is reached. The residual-short hiding bug is independent of this
+        // second maker; it just keeps the taker's OI within capacity after the dust removal.
+        openMaker(perp, OPEN_MAKER_CALLER, OPEN_MAKER_CALLER, MAKER_MARGIN, LIQUIDITY, TICK_LOWER, TICK_UPPER);
+
+        // 2. A taker opens a LONG, pushing price up and leaving the exploit maker net SHORT inventory.
         openTaker(perp, OPEN_TAKER_CALLER, TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA); // +0.4 perp
 
         skip(1 minutes); // accrue nonzero cumulatives

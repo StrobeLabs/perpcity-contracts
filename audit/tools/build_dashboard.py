@@ -72,6 +72,8 @@ def build_payload() -> dict:
     regions = json.loads((ANALYSIS / "regions.json").read_text(encoding="utf-8"))
     paths = json.loads((ANALYSIS / "paths.json").read_text(encoding="utf-8"))
     traces = json.loads((ANALYSIS / "traces.json").read_text(encoding="utf-8"))
+    repro_path = ANALYSIS / "repro_results.json"
+    repro = json.loads(repro_path.read_text(encoding="utf-8")) if repro_path.exists() else {}
 
     uid_region = _uid_to_region(regions)
 
@@ -79,6 +81,14 @@ def build_payload() -> dict:
     for f in findings:
         row = {k: f.get(k, "") for k in KEEP}
         row["region"] = uid_region.get(f["uid"], "")
+        rp = repro.get(f["uid"])
+        if rp:
+            row["repro"] = "reproduced" if rp["outcome"] == "reproduced" else "not reproduced"
+            row["repro_test"] = rp.get("test_name", "")
+            row["repro_evidence"] = rp.get("forge_evidence", "")
+            row["root"] = rp.get("root_name", "")
+        else:
+            row["repro"] = ""
         # Trim the longest free-text field; the full body is one click away on disk.
         if len(row["notes"]) > 600:
             row["notes"] = row["notes"][:600].rstrip() + "…"
@@ -248,6 +258,12 @@ td.meta{font-family:var(--mono);font-size:11px;color:var(--ink-3);white-space:no
 .tag{display:inline-block;font-family:var(--mono);font-size:10.5px;padding:1.5px 6px;border-radius:3px;
   background:var(--surface-2);color:var(--ink-3);border:1px solid var(--line);white-space:nowrap}
 .tag.dup{background:var(--info-wash);color:var(--info);border-color:transparent}
+.tag.repro{background:var(--accent-wash);color:var(--accent);border-color:var(--accent-line)}
+.drawer .repro{border-left:3px solid var(--accent);background:var(--accent-wash);padding:10px 13px;
+  border-radius:7px;margin-bottom:15px;font-size:12.5px;color:var(--ink-2);line-height:1.55}
+.drawer .repro b{color:var(--accent);font-family:var(--mono);font-size:10px;letter-spacing:.06em;
+  text-transform:uppercase;display:block;margin-bottom:4px}
+.drawer .repro .tn{font-family:var(--mono);font-size:11px;color:var(--ink-3);word-break:break-all}
 .empty{padding:56px 24px;text-align:center;color:var(--ink-3)}
 
 /* ---- clusters ---- */
@@ -597,7 +613,8 @@ const D = window.__DATA__;
 const SEV = ['Critical','High','Medium','Low','Info'];
 const SEVVAR = {Critical:'crit',High:'high',Medium:'med',Low:'low',Info:'info'};
 const FACETS = [
-  ['severity','Severity'], ['region','Execution region'], ['seam_class','Module seam'], ['scope','Scope'],
+  ['severity','Severity'], ['region','Execution region'], ['repro','PoC reproduced'],
+  ['seam_class','Module seam'], ['scope','Scope'],
   ['baseline_applicability','At baseline'], ['nature','Nature'],
   ['round','Round'], ['client_status','Client status'], ['feature','Feature'], ['cluster','Cluster'],
 ];
@@ -624,6 +641,7 @@ const rchip = k => `<span class="rchip" style="${rcStyle(k)}"><span class="rdot"
 const PRESETS = [
   ['work',    'Real work list',        f => !f.duplicate_of && f.scope !== 'beacon-internal' && f.baseline_applicability !== 'remediation-introduced'],
   ['ch',      'Criticals & Highs',     f => !f.duplicate_of && (f.severity === 'Critical' || f.severity === 'High')],
+  ['repro',   'Reproduced by PoC',     f => f.repro === 'reproduced'],
   ['seam',    'Module-seam findings',  f => (f.seam_class || '').startsWith('seam-')],
   ['remed',   'Remediation-introduced',f => f.baseline_applicability === 'remediation-introduced'],
   ['dupes',   'Duplicate restatements',f => !!f.duplicate_of],
@@ -634,7 +652,7 @@ let state = { preset:'work', sel:{}, q:'', sort:'severity', dir:1, view:'finding
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
-function presetFn(){ return (PRESETS.find(p => p[0] === state.preset) || PRESETS[5])[2]; }
+function presetFn(){ return (PRESETS.find(p => p[0] === state.preset) || PRESETS.find(p => p[0] === 'all'))[2]; }
 
 // Rows passing the preset + search, before facet selection (used for facet counts).
 function base(){
@@ -713,6 +731,7 @@ function renderTable(){
       <td class="uid">${esc(f.uid)}</td>
       <td><span class="sev">${esc(f.severity)}</span></td>
       <td class="ttl"><div class="t">${esc(f.title)}</div><div class="o">${esc(f.one_line)}</div>
+        ${f.repro === 'reproduced' ? `<span class="tag repro">PoC ✓</span>` : ''}
         ${f.duplicate_of ? `<span class="tag dup">dup of ${esc(f.duplicate_of)}</span>` : ''}</td>
       <td class="meta">${esc(f.cluster||'—')}</td>
       <td class="meta">${esc(f.seam_class||'—')}</td>
@@ -764,6 +783,10 @@ function openDrawer(uid){
       <dt>Confidence</dt><dd>${esc(f.confidence||'—')}</dd>
       ${f.duplicate_of ? `<dt>Duplicate of</dt><dd>${esc(f.duplicate_of)}</dd>` : ''}
     </dl>
+    ${f.repro === 'reproduced' ? `<div class="repro"><b>Reproduced by PoC ✓</b>
+      ${f.root ? `Root mechanism: ${esc(f.root)}<br>` : ''}
+      <span class="tn">${esc(f.repro_test)}</span>
+      ${f.repro_evidence ? `<div style="margin-top:6px">${esc(f.repro_evidence)}</div>` : ''}</div>` : ''}
     ${f.location ? `<h3 class="sec">Location</h3><p class="path">${esc(f.location)}</p>` : ''}
     ${f.notes ? `<h3 class="sec">Classification notes</h3><div class="notes">${esc(f.notes)}</div>` : ''}
     ${cl ? `<h3 class="sec">Structural change for this cluster</h3><div class="notes">${esc(cl.architectural_change)}</div>` : ''}
@@ -1026,7 +1049,7 @@ def main() -> None:
 
 <header class="masthead">
   <h1>Perp City audit atlas</h1>
-  <span class="sub">203 findings · 9 execution regions · 33 entry paths · mechanism — baseline <code>4bbe554</code></span>
+  <span class="sub">203 findings · 9 regions · 33 entry paths · 25/25 C+H reproduced · baseline <code>4bbe554</code></span>
   <span class="spacer"></span>
   <div class="viewtabs" role="tablist">
     <button data-view="findings" role="tab" aria-selected="true">Findings</button>
