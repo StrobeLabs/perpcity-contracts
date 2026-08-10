@@ -1,0 +1,674 @@
+{
+ "git": {
+  "rollback": "4bbe554",
+  "final": "1cce104",
+  "note": "main (final state, 1cce104) = 4bbe554 + these 24 commits. The unmerged branches below branch OFF 1cce104 (final state) and were never merged into it."
+ },
+ "mech_labels": {
+  "A": "Manipulable/transient price in a risk decision, or an unbounded/unguarded action",
+  "B": "Initial-margin gate uses the liquidation threshold on exposure increase",
+  "C": "One-sided/incomplete ledger update drifts solvency buckets from real USDC",
+  "D": "Capacity/OI/price-impact accounting diverges from executable liquidity",
+  "E": "Fee-model / rounding-direction / module-config edge",
+  "F": "Tick-traversal & maker/dust accounting",
+  "G": "Oracle/beacon liveness & index-domain validation",
+  "H": "Maker->taker conversion branch diverges from openTaker semantics",
+  "I": "Unbacked AMM spot/slot0 ingested into oracle state (dust-liquidity poisoning)",
+  "J": "Lazy accrual not checkpointed/split at a rate/oracle/config boundary",
+  "K": "Swap-fee accrual/claim not sequenced through the bad-debt/loss-socialization waterfall",
+  "L": "Health/eligibility/exit valuation omits mandatory costs or lazily-realized losses",
+  "M": "Narrow-type cast / unchecked accumulator wraps or reverts at a type boundary",
+  "N": "Liquidation lacks an unblockable fallback",
+  "O": "Module trust surface lacks validation/enforcement/revocation",
+  "P": "Timelock queued-action lifecycle unbounded",
+  "Q": "Metadata/view surface misreports state or accepts unvalidated/unbounded input",
+  "R": "Event emission fidelity gap",
+  "S": "Deployment/environment configuration hardcoded or mock",
+  "T": "Permissionless pool initialization front-runnable",
+  "U": "Bound tightened without a transition rule freezes in-flight risk-reducing exits",
+  "V": "No-op ERC-721 self-transfer clears token approvals",
+  "W": "Swap/open path performs avoidable or unbounded work",
+  "X": "Stale risk-tier snapshot used for later-enlarged exposure"
+ },
+ "commits": [
+  {
+   "sha": "9319f9c",
+   "subject": "agentic audit workflow",
+   "bucket": "keep",
+   "mech": "-",
+   "decentralization_flag": false,
+   "decentralization_note": "",
+   "rationale": "Pure CI/tooling addition with zero contract or protocol-trust surface; trust-neutral and orthogonal to every cluster. Carry forward as-is.",
+   "regression_tests": "None \u2014 the commit adds only .claude/audit-prompt.md and .github/workflows/claude-audit.yml; no .sol or .t.sol. Nothing to port or keep as an invariant.",
+   "addressed": [],
+   "spawned": []
+  },
+  {
+   "sha": "3924ed2",
+   "subject": "m-16 fix",
+   "bucket": "keep",
+   "mech": "E",
+   "decentralization_flag": false,
+   "decentralization_note": "",
+   "rationale": "The diff replaces the post-swap `mark = markPrice(...newSpots...)` with the pre-action `snap.markPrice` when computing closedVal/liqFeeAmt \u2014 precisely cluster E's 'fix the fee basis,' and it makes the fee share the same manipulation-resistant pre-action mark the eligibility check already uses (a slippage/valuation bound on the protocol's own realized value \u2014 a keep case). Fully resolves rd1-M-16, spawned nothing; the literal hunk is textually absorbed by 5756aa1, so port the pre-action-mark invariant + its test rather than cherry-picking the raw lines.",
+   "regression_tests": "Adds LiquidateTaker.t.sol::test_liquidateTaker_LiquidationFeeUsesPreActionMarkPrice, which asserts liqFee is sized from the pre-action mark and that the swap moved post-price down. Encodes exactly the invariant to keep; per remediation-review port it as a red test that turns green via settlementQuote() in the rework.",
+   "addressed": [
+    {
+     "uid": "rd1-M-16",
+     "severity": "Medium",
+     "mech": "E",
+     "region": "solvency",
+     "cluster": "liquidation eligibility ignores settlement costs",
+     "repro": "",
+     "title": "Liquidation Fees Use Post-Liquidation Price"
+    }
+   ],
+   "spawned": []
+  },
+  {
+   "sha": "d04fdd6",
+   "subject": "h-02 fix (actually rd2-C-01)",
+   "bucket": "keep",
+   "mech": "F",
+   "decentralization_flag": false,
+   "decentralization_note": "",
+   "rationale": "Critical, correct, mechanical, trust-neutral. Sets the zero-for-one replay start tick to snap.tick (was snap.tick-1) and tightens the break to nextTick <= endingTick, so PerpCity's custom funding/LP outside-growth crosses the same initialized boundary Uniswap V4 crossed \u2014 stopping the stale lpFeeGrowthOutsideX128/funding-outside that let an attacker underflow makerLpFeesAccrued and brick maker settlement. This IS mechanism F's structural change ('replay ticks from the current tick') applied at the exact locus, adding a permissionless invariant rather than any privileged surface. Carry forward as-is; the only nuance is porting the <= break half with its regression coverage, which this commit already ships. Highest-priority port: the only Critical addressed by merged work.",
+   "regression_tests": "test/unit/perp/TickCrossingBoundary.t.sol (160 lines, new) \u2014 initializes a pool with slot0.tick exactly on a 30-multiple boundary, makers straddling it; test_zeroForOneCrossingBoundary_allocatesFeesToBothMakers is red pre-fix (at-boundary maker earned 0), plus a no-cross guard for the break-condition half. Best-constructed regression in the range; KEEP. Caveat: on baselines without the segmented LP-fee loop its fee-split assertion may need retargeting to the s.ticks[T] funding-outside flip.",
+   "addressed": [
+    {
+     "uid": "rd2-C-01",
+     "severity": "Critical",
+     "mech": "F",
+     "region": "tick-funding",
+     "cluster": "tick funding replay and traversal",
+     "repro": "reproduced",
+     "title": "Zero-For-One Tick Replay Can Skip Current Boundary"
+    }
+   ],
+   "spawned": []
+  },
+  {
+   "sha": "88ac7f1",
+   "subject": "l-08 fix",
+   "bucket": "keep",
+   "mech": "E",
+   "decentralization_flag": false,
+   "decentralization_note": "",
+   "rationale": "Diff replaces the `posVal + 1` denominator in isHealthy with an explicit `posVal == 0 ? 1 : posVal` branch (PerpLogic.sol:731), exactly the fix rd1-L-08 recommends: it removes the systematic downward margin-ratio bias that hurt tiny positions while keeping the div-by-zero guard. Pure, mechanical, trust-neutral, fixed at the shared margin-ratio primitive \u2014 the right locus. Zero-posVal/positive-equity is now trivially healthy (equity*E6 >= refMr), which is correct.",
+   "regression_tests": "The fuzz test was rewritten from testFuzz_isHealthy_revertsOnZeroPosValWithPositiveEquity (pinning solady's FullMulDivFailed selector) to testFuzz_isHealthy_zeroPosValUsesOneDenominatorForPositiveEquity, asserting healthy == (equity*E6 >= refMr) \u2014 a genuine behavioral spec of the new edge, plus the harness copy was updated in lockstep. Worth keeping, but it is tightly coupled to the isHealthy signature/harness, so it should travel with this commit (remediation-review flags it as hold-with-parent).",
+   "addressed": [
+    {
+     "uid": "rd1-L-08",
+     "severity": "Low",
+     "mech": "E",
+     "region": "solvency",
+     "cluster": "rounding direction in fee and capacity settlement",
+     "repro": "",
+     "title": "Health Check Adds One To Position Value"
+    }
+   ],
+   "spawned": []
+  },
+  {
+   "sha": "6ba93db",
+   "subject": "m-12 fix",
+   "bucket": "keep",
+   "mech": "T",
+   "decentralization_flag": false,
+   "decentralization_note": "Not flagged: restricting pool initialization to the immutable factory is a decentralization-aligned mechanical anti-grief invariant, not a privileged actor gating market creation; the factory remains open to all callers.",
+   "rationale": "Adds the BEFORE_INITIALIZE flag (0x0AA0 -> 0x2AA0 = |0x2000) and a beforeInitialize hook that reverts UnauthorizedPoolAction unless sender == PERP_FACTORY (immutable), closing the mempool front-run/grief of createPerp at the root exactly as mechanism T prescribes. This is a mechanical, permissionless-aligned invariant, NOT trusted surface: the factory itself stays permissionless (anyone can call createPerp), PERP_FACTORY is an immutable constructor value with no admin/governance knob, and it only forces pool init to go through the intended factory path. Deploy addresses/hook-mask test constants updated consistently (0x...0aa0 -> 0x...2AA0).",
+   "regression_tests": "test_createPerp_DirectPoolInitializeRevertsAndDoesNotBlockFactory predicts the pool key, proves a direct attacker POOL_MANAGER.initialize reverts, and proves the legitimate factory call still succeeds and yields the same POOL_ID \u2014 a strong behavioral invariant independent of any cluster restructure. Keep; remediation-review explicitly earmarks it to port with the re-applied fix.",
+   "addressed": [
+    {
+     "uid": "rd1-M-12",
+     "severity": "Medium",
+     "mech": "T",
+     "region": "admin-config",
+     "cluster": "external dependency liveness dos",
+     "repro": "",
+     "title": "Predicted UniV4 Pools Can Be Pre-Initialized"
+    }
+   ],
+   "spawned": []
+  },
+  {
+   "sha": "c069743",
+   "subject": "h-06 fix",
+   "bucket": "rework-deeper",
+   "mech": "B",
+   "decentralization_flag": false,
+   "decentralization_note": "",
+   "rationale": "The fix gates on `p.marginDelta < 0 ? pos.initMarginRatio : pos.liqMarginRatio` and persists a new Position.initMarginRatio \u2014 the exact anti-pattern cluster B names ('key on the exposure change, not marginDelta sign'), and it spawned rd3-C-01 (Critical, same cluster) which describes that line verbatim. The correct fix is cluster B's structural change: gate on exposure delta, require initial margin whenever exposure increases/flips, read the ratio live from modules.marginRatios, and stop persisting ratios on Position (this commit persists one more).",
+   "regression_tests": "Adds AdjustMaker.t.sol / AdjustTaker.t.sol cases plus OpenMaker/OpenTaker/PerpInvariant touch-ups. As written these certify the marginDelta-sign gate that produced the Critical, so they must NOT be ported as-is \u2014 they need the missing rd3-C-01 case (a notional increase at marginDelta >= 0 must also be gated at the initial-margin ratio). Keep the harness/scaffolding, rewrite the assertions to the exposure-delta invariant.",
+   "addressed": [
+    {
+     "uid": "rd1-H-06",
+     "severity": "High",
+     "mech": "B",
+     "region": "positions",
+     "cluster": "margin-gate timing and stale risk tiers",
+     "repro": "reproduced",
+     "title": "adjustTaker\u00a0Allows Expo Below Init Margin"
+    }
+   ],
+   "spawned": [
+    {
+     "uid": "rd3-C-01",
+     "severity": "Critical",
+     "mech": "B",
+     "region": "positions",
+     "cluster": "margin-gate timing and stale risk tiers",
+     "repro": "reproduced",
+     "title": "Exposure increases bypass the initial margin requirement"
+    }
+   ]
+  },
+  {
+   "sha": "c603d7d",
+   "subject": "l-03 fix",
+   "bucket": "rework-deeper",
+   "mech": "S",
+   "decentralization_flag": false,
+   "decentralization_note": "",
+   "rationale": "The fix relocates hardcoded POOL_MANAGER/USDC out of Constants.sol into src/config/ExternalAddresses.sol swappable via a `deploy-config/` remapping \u2014 an improvement (drops the mixed-in commented mainnet values) but still compile-time constants, not cluster S's structural change of passing per-chain PoolManager/USDC as constructor/deploy parameters. The correct fix is constructor immutables, which is also the decentralization-aligned (no admin knob, no setter) target \u2014 so no flag; it simply doesn't go far enough.",
+   "regression_tests": "None shipped \u2014 config/build only (.env.example, foundry.toml, justfile, Constants.sol, new ExternalAddresses.sol). No .t.sol to keep.",
+   "addressed": [
+    {
+     "uid": "rd1-L-03",
+     "severity": "Low",
+     "mech": "S",
+     "region": "admin-config",
+     "cluster": "trusted module configuration surface",
+     "repro": "",
+     "title": "Hardcoded chain-specific addresses create deployment risk"
+    }
+   ],
+   "spawned": []
+  },
+  {
+   "sha": "9b362ad",
+   "subject": "l-01 fix",
+   "bucket": "rework-deeper",
+   "mech": "M",
+   "decentralization_flag": false,
+   "decentralization_note": "",
+   "rationale": "The 6-line fix moves the badDebt `+=` out of unchecked so it reverts at the uint128 ceiling instead of silently wrapping (a fail-safe, trust-neutral, permissionless invariant) \u2014 but it keeps the field uint128, whereas cluster M's single structural change is to accumulate in checked wide arithmetic AND widen the stored field. Fold it into the accumulator-width widening (which supersedes the revert path and inverts its test); keep the checked change only as a 6-line interim until widening lands. The revert-at-ceiling is a theoretical DoS but the ~3.4e38 bad-debt ceiling is unreachable, so no decentralization flag.",
+   "regression_tests": "Adds AccountBadDebt.t.sol (5 tests) via a minimal PerpLogic.accountBadDebt harness. Four (PositiveEquityIsNoOp, FullyCoveredByInsurance, AccumulatesUncoveredLoss, AccumulatesUpToMax) are architecture-independent behavioral specs worth keeping; the 5th (RevertsOnUint128Overflow) encodes the interim revert and should be inverted to 'does not wrap' once the accumulator widening lands.",
+   "addressed": [
+    {
+     "uid": "rd2-L-01",
+     "severity": "Low",
+     "mech": "M",
+     "region": "solvency",
+     "cluster": "accumulator width and cast truncation",
+     "repro": "",
+     "title": "Bad Debt Can Wrap Around uint128"
+    }
+   ],
+   "spawned": []
+  },
+  {
+   "sha": "89699b5",
+   "subject": "m-05 fix (rd1-M-05 + rd1-M-15: setters/setBeacon don't accrue before switching)",
+   "bucket": "rework-deeper",
+   "mech": "J",
+   "decentralization_flag": false,
+   "decentralization_note": "",
+   "rationale": "The intent is correct and matches mechanism J: each module setter now calls PerpLogic.accrue(s,env()) to checkpoint the elapsed interval against the OLD module before installing the new one, then refreshRatesAndEmas starts the new interval (setBeacon reads newBeacon.index() into snap.spots.index post-swap). But the point-fix accrues THROUGH the outgoing beacon, which spawned rd3-M-12 (Medium): a beacon whose index() reverts or overflows uint128 makes accrue()+migration both revert, freezing the market and blocking its own replacement. Mechanism J's single checkpoint-before-change seam is the right locus, but the re-implementation must not hard-depend on a live outgoing oracle (emergency migration path that tolerates a broken old beacon). Also makes PerpLogic.accrue public \u2014 permissionless/idempotent, decentralization-neutral, not a concern.",
+   "regression_tests": "Admin.t.sol: test_setBeacon_RefreshesRatesWithNewBeaconIndexAndBoundaryEma plus updated test_setFundingModule/test_setFeesModule assert rates update immediately with lastTouch==block.timestamp \u2014 a genuine checkpoint-on-config-change invariant worth keeping. Its four mock modules (FixedFunding, IndexAndEmaFunding, FixedFees, FixedBeacon) are reusable test infrastructure worth porting regardless. Caveat: the beacon test as written couples to reading through the outgoing beacon (the rd3-M-12 trigger) \u2014 keep the invariant, retarget so it does not require the old beacon to be live.",
+   "addressed": [
+    {
+     "uid": "rd1-M-05",
+     "severity": "Medium",
+     "mech": "J",
+     "region": "admin-config",
+     "cluster": "accrual checkpoint ordering and coverage",
+     "repro": "",
+     "title": "Missing `touch` On Module Updates"
+    },
+    {
+     "uid": "rd1-M-15",
+     "severity": "Medium",
+     "mech": "J",
+     "region": "",
+     "cluster": "accrual checkpoint ordering and coverage",
+     "repro": "",
+     "title": "`setBeacon()` Does Not Accrue Before Switching"
+    }
+   ],
+   "spawned": [
+    {
+     "uid": "rd3-M-12",
+     "severity": "Medium",
+     "mech": "",
+     "region": "",
+     "cluster": "oracle liveness and index domain validation",
+     "repro": "",
+     "title": "A Reverting Beacon Prevents Beacon Migration"
+    }
+   ]
+  },
+  {
+   "sha": "6e07e2f",
+   "subject": "internal fee accounting (rd1-H-04: post-swap donation misallocates LP fees)",
+   "bucket": "rework-deeper",
+   "mech": "E",
+   "decentralization_flag": false,
+   "decentralization_note": "",
+   "rationale": "Principled and correct-direction: replaces the single post-swap donate() with Uniswap-style per-path accrual (crossTicksAndAccrueLpFees / accrueLpFeeGrowth / lpFeeGrowthInside / makerLpFeesAccrued, with new lpFeeGrowthGlobalX128, per-tick lpFeeGrowthOutsideX128, per-maker lastLpFeeGrowthInsideX128), so fees credit the liquidity that actually serviced each swap segment. This is the decentralization-ALIGNED mechanical invariant that also removes H-04's JIT/sandwich amplification without privileging orderflow. But it is a large re-implementation that walks the tick bitmap independently and re-derives volume per segment, spawning three findings, so per mechanism E (fix the fee basis, carry remainders / round conservatively) the correct fix reuses the actual swap's per-step amounts and consistent rounding rather than an independent floored replay, and deletes the now-dead donate path.",
+   "regression_tests": "LpFeeGrowth.t.sol: test_lpFeesAccrueToLiquidityUsedBeforeFinalTick asserts fees accrue to liquidity used before the final tick (maker A earns, maker B earns strictly less, total charged <= maxLpFee) \u2014 this IS rd1-H-04 as an executable, baseline-true behavioral spec and is worth keeping. Keep the path-attribution invariant but drop its coupling to the internal lastLpFeeGrowthInsideX128 field so it survives the re-implementation.",
+   "addressed": [
+    {
+     "uid": "rd1-H-04",
+     "severity": "High",
+     "mech": "E",
+     "region": "fees",
+     "cluster": "tick funding replay and traversal",
+     "repro": "reproduced",
+     "title": "Post-Swap Donation Misallocates LP Fees"
+    }
+   ],
+   "spawned": [
+    {
+     "uid": "rd3-M-10",
+     "severity": "Medium",
+     "mech": "",
+     "region": "fees",
+     "cluster": "rounding direction in fee and capacity settlement",
+     "repro": "",
+     "title": "Per-tick LP fee rounding slightly overcharges fragmented liquidity books"
+    },
+    {
+     "uid": "rd3-L-13",
+     "severity": "Low",
+     "mech": "",
+     "region": "fees",
+     "cluster": "rounding direction in fee and capacity settlement",
+     "repro": "",
+     "title": "Long swaps undercharge LP fees due to floor-vs-ceil replay rounding"
+    },
+    {
+     "uid": "rd3-I-17",
+     "severity": "Info",
+     "mech": "",
+     "region": "amm-settlement",
+     "cluster": "dead code and documentation accuracy",
+     "repro": "",
+     "title": "The V4 donation callback is unreachable from production Perp flows"
+    }
+   ]
+  },
+  {
+   "sha": "ee618bd",
+   "subject": "l-12 fix",
+   "bucket": "rework-deeper",
+   "mech": "G",
+   "decentralization_flag": false,
+   "decentralization_note": "Checked cast is a mechanical, immutable, permissionless fail-safe with no privileged actor or knob \u2014 decentralization-aligned; the rework is about locus/scope, not trust surface.",
+   "rationale": "Diff swaps `uint128(env.modules.beacon.index())` for the checked `.toUint128()` in accrue() \u2014 correct and trust-neutral, but at the wrong locus. Mechanism G's structural change routes the index through a readIndex() seam that validates it against the AMM/consumer price domain before downcast; standalone the bare checked cast only turns a corrupt (>uint128.max) beacon value into a DoS revert instead of domain-validating it. Keep the cast intent, re-implement inside the seam.",
+   "regression_tests": "None shipped \u2014 single-line diff, no test file touched. The invariant (beacon index above the AMM/consumer domain must not be silently truncated) is untested and should get a regression test when re-implemented in the seam.",
+   "addressed": [
+    {
+     "uid": "rd1-L-12",
+     "severity": "Low",
+     "mech": "G",
+     "region": "",
+     "cluster": "oracle liveness and index domain validation",
+     "repro": "",
+     "title": "Beacon Index Is Downcast Without Bounds Check"
+    }
+   ],
+   "spawned": []
+  },
+  {
+   "sha": "5c5af96",
+   "subject": "m-06 fix",
+   "bucket": "rework-deeper",
+   "mech": "A",
+   "decentralization_flag": false,
+   "decentralization_note": "The post-action health-improved gate is a mechanical, permissionless invariant (no role/keeper/allowlist, no admin knob, does not restrict who may call liquidate) \u2014 decentralization-aligned. Only the comparison precision needs rework, not the trust model.",
+   "rationale": "Diff adds mechanism A's post-action health-improved invariant to both maker and taker liquidation paths (new HealthNotImproved error, healthImproved() helper, threads newSpots to recompute post-swap mark) \u2014 the right shape and the mechanism's structural change. But healthImproved() compares health floored to E6 via fullMulDiv, which rejects positively-collateralized atom-scale liquidations within capacity slack and spawned rd3-I-22. Re-implement with a safe cross-multiplied exact-ratio comparison, preserving the OI<=capacity check.",
+   "regression_tests": "Rewrote three LiquidateTaker tests: test_liquidateTaker_Partial -> ...Reverts_PartialHealthNotImproved and the narrow-price-impact case now expectRevert(HealthNotImproved)/PriceImpactTooHigh, asserting position/margin/OI are unchanged. These correctly encode the 'partial liquidation must strictly improve health' invariant worth keeping, but they bake in the E6-quantized revert boundary that rd3-I-22 flags as over-strict (rejects legitimate atom-scale removals). Keep the invariant; retarget the specific revert-boundary assertions once precision is fixed.",
+   "addressed": [
+    {
+     "uid": "rd1-M-06",
+     "severity": "Medium",
+     "mech": "A",
+     "region": "solvency",
+     "cluster": "liquidation eligibility ignores settlement costs",
+     "repro": "",
+     "title": "Missing Check In Liquidation Flow"
+    }
+   ],
+   "spawned": [
+    {
+     "uid": "rd3-I-22",
+     "severity": "Info",
+     "mech": "",
+     "region": "solvency",
+     "cluster": "liquidation eligibility ignores settlement costs",
+     "repro": "",
+     "title": "E6 health flooring rejects atom-scale maker liquidations within capacity slack"
+    }
+   ]
+  },
+  {
+   "sha": "08e2efb",
+   "subject": "h-03 fix",
+   "bucket": "rework-deeper",
+   "mech": "J",
+   "decentralization_flag": false,
+   "decentralization_note": "",
+   "rationale": "Real High: refreshRatesAndEmas recomputed the EMA from s.emas over the full idle dt using the POST-swap price, snapping the stored EMA toward P_new and mispricing funding after any trade in an idle market. The fix is behaviorally correct \u2014 it discards the recompute and stores accrue()'s already-correct pre-swap snap.emas. But it does so by threading a 6th PricePair arg (snap.emas) through all seven refreshRatesAndEmas call sites \u2014 threading state the design shouldn't carry. Mechanism J's structural change is a checkpoint()/touch that settles accrual before the rate/price move; rework as that, not a threaded arg.",
+   "regression_tests": "test/unit/perp/OpenTaker.t.sol::test_openTaker_AfterIdle_StoresPreSwapEma \u2014 warps 30 days, opens a taker, decodes RatesAndEmasRefreshed and asserts the stored EMA equals the PRE-swap ammPrice (not post-swap). States the checkpoint invariant behaviorally, so it survives a checkpoint() rewrite. The single most valuable regression in the range. KEEP.",
+   "addressed": [
+    {
+     "uid": "rd1-H-03",
+     "severity": "High",
+     "mech": "J",
+     "region": "accrual",
+     "cluster": "accrual checkpoint ordering and coverage",
+     "repro": "reproduced",
+     "title": "refreshRatesAndEmas uses post-swap price"
+    }
+   ],
+   "spawned": []
+  },
+  {
+   "sha": "5756aa1",
+   "subject": "m-08 fix (+m-16)",
+   "bucket": "rework-deeper",
+   "mech": "E,L",
+   "decentralization_flag": false,
+   "decentralization_note": "",
+   "rationale": "Real and correct in direction: folds liqFeeAmt into the isHealthy gate (isHealthy(equityBefore - liqFeeAmt, ...)) for both maker and taker (mechanism L), and hoists the fee computation ABOVE the swap so it is sized off the pre-swap snap.markPrice instead of the post-swap price the liquidation itself moved (mechanism E, subsuming rd1-M-16). But it is an asymmetric point patch: the fee-inclusive predicate was applied only to liquidate{Maker,Taker}, leaving backstop* testing full post-deposit equity \u2014 that asymmetry alone spawned rd3-M-05 and rd2-I-18 (minimal backstop can hand over an already-liquidatable NFT). It also omits the other mandatory costs mechanism L requires (close swap fees, bad-debt/lazy-loss haircut). Rework as one shared cost-inclusive valuation used by both liquidate and backstop.",
+   "regression_tests": "LiquidateMaker.t.sol::test_liquidateMaker_IncludesLiquidationFeeInEligibility and LiquidateTaker.t.sol::test_liquidateTaker_IncludesLiquidationFeeInEligibility \u2014 deploy a high-liqFee (1e6) Perp via FlatFees config and assert a full-size liquidation succeeds (fee counted toward eligibility). Encode a real invariant; KEEP as red->green specs once folded into a single settlementQuote-style valuation.",
+   "addressed": [
+    {
+     "uid": "rd1-M-08",
+     "severity": "Medium",
+     "mech": "L",
+     "region": "solvency",
+     "cluster": "liquidation eligibility ignores settlement costs",
+     "repro": "",
+     "title": "Liquidation Fee Excluded From Eligibility"
+    },
+    {
+     "uid": "rd1-M-16",
+     "severity": "Medium",
+     "mech": "E",
+     "region": "solvency",
+     "cluster": "liquidation eligibility ignores settlement costs",
+     "repro": "",
+     "title": "Liquidation Fees Use Post-Liquidation Price"
+    }
+   ],
+   "spawned": [
+    {
+     "uid": "rd3-M-05",
+     "severity": "Medium",
+     "mech": "",
+     "region": "solvency",
+     "cluster": "liquidation eligibility ignores settlement costs",
+     "repro": "",
+     "title": "Backstops can hand over positions that remain liquidatable after the liquidation"
+    },
+    {
+     "uid": "rd2-I-18",
+     "severity": "Info",
+     "mech": "",
+     "region": "solvency",
+     "cluster": "liquidation eligibility ignores settlement costs",
+     "repro": "",
+     "title": "Backstops can hand over positions that remain liquidatable after the liquidation"
+    }
+   ]
+  },
+  {
+   "sha": "47ca72b",
+   "subject": "h-07 fix",
+   "bucket": "rework-deeper",
+   "mech": "H",
+   "decentralization_flag": false,
+   "decentralization_note": "Not flagged (adds no privileged actor/knob), but note the revert undermines permissionless full-maker liquidatability \u2014 the reason rd2-H-06 (High) was spawned.",
+   "rationale": "The finding (insurance debited for makers with positive total marked equity because accountBadDebt ignored the residual amount0 leg) is real, but the point fix only moves accountBadDebt into the amount0 == 0 branch and, on the convert-to-taker branch, substitutes `if (netMargin < 0) revert NegativeMargin()` for valuation. It does not do mechanism H's structural change \u2014 replicate openTaker by netting funding + residual perp value (amount0) into close-equity and enforcing MIN_OPENING_MARGIN before storing the taker. As a result a fee-insolvent maker holding residual perp inventory now reverts before any bad-debt path, i.e. cannot be fully liquidated at all, degrading the permissionless liquidation path toward the voluntary/stricter backstop.",
+   "regression_tests": "test_liquidateMaker_PreservesResidualUsdWithoutBadDebt (renamed from ...NetsResidualUsdBeforeBadDebt) is the keeper: it asserts insurance and badDebt are unchanged and residual margin + both delta legs (amount0 and amount1) are preserved \u2014 it encodes the rd1-H-07 invariant WITHOUT prescribing the NegativeMargin revert, so it survives the correct re-implementation. The other edited full-liquidation test's added asserts (amount0/amount1 nonzero, util-payment checkpoints) are fine to carry. Keep both invariants even though the fix itself is superseded.",
+   "addressed": [
+    {
+     "uid": "rd1-H-07",
+     "severity": "High",
+     "mech": "H",
+     "region": "solvency",
+     "cluster": "shared-pool settlement and loss socialization",
+     "repro": "reproduced",
+     "title": "Insurance Fund Charged For Solvent Positions"
+    }
+   ],
+   "spawned": [
+    {
+     "uid": "rd2-H-06",
+     "severity": "High",
+     "mech": "",
+     "region": "solvency",
+     "cluster": "shared-pool settlement and loss socialization",
+     "repro": "",
+     "title": "Full maker liquidation cannot book bad debt when residual perp remains"
+    }
+   ]
+  },
+  {
+   "sha": "7d79225",
+   "subject": "emit position owner + amount deltas in Taker/Maker events",
+   "bucket": "rework-deeper",
+   "mech": "-",
+   "decentralization_flag": false,
+   "decentralization_note": "",
+   "rationale": "Fixes no audit finding; it is a product-driven change adding `address indexed owner` (ownerOf, so operator/ERC-4337 callers attribute to the real owner) plus margin/marginDelta/liquidityDelta to all 7 Taker/Maker lifecycle events for indexer attribution. Intent is sound and worth carrying, but it is ABI-breaking (must deploy in lockstep with the indexer ABI bump + Goldsky backfill, issue #192) and threads the new owner arg through adjustMaker/adjustTaker and scatters new fields across every emit site. Per the v1 seed, re-implement folded into the single-emit-site refactor rather than porting the scattered per-site edits as-is.",
+   "regression_tests": "test/unit/perp/EventData.t.sol (new, 155 lines) decodes recorded logs to prove owner == holder even when opener != holder or an approved operator adjusts, and checks margin/marginDelta/liquidityDelta values. The invariant (owner attribution == position owner, correct deltas) is valuable, but the test is 100% coupled to the new event ABI, so hold it with this commit / the eventual re-implementation rather than porting standalone.",
+   "addressed": [],
+   "spawned": []
+  },
+  {
+   "sha": "4993a1a",
+   "subject": "m-11 fix (rd1-M-11: blacklisted owner blocks liquidation)",
+   "bucket": "drop",
+   "mech": "N",
+   "decentralization_flag": false,
+   "decentralization_note": "",
+   "rationale": "Comments-only. The diff adds NatSpec to Perp.liquidateMaker/liquidateTaker and PerpLogic saying a full liquidation 'may revert if the owner cannot receive USDC' and that 'backstopping is intended to remain available' \u2014 it never touches the push transfer that is the actual defect. It ratifies exactly the liquidation-can-revert / rely-on-backstop behavior that mechanism N's structural change reverses (isolate the owner payout with try/catch+escrow and give an unblockable fallback that books bad debt), so per drop-(c) it is dropped. The finding is real and stays open; note the correct fix (unblockable, permissionless liquidation fallback) is decentralization-ALIGNED and belongs in the 'keep' family once implemented, not this comment.",
+   "regression_tests": "None shipped (documentation-only commit). Nothing to keep.",
+   "addressed": [
+    {
+     "uid": "rd1-M-11",
+     "severity": "Medium",
+     "mech": "N",
+     "region": "solvency",
+     "cluster": "external dependency liveness dos",
+     "repro": "",
+     "title": "Blacklisted Users Are Not Liquidatable"
+    }
+   ],
+   "spawned": []
+  },
+  {
+   "sha": "1d3cc6c",
+   "subject": "comment for timelock init at 0 (rd1-L-05)",
+   "bucket": "drop",
+   "mech": "P",
+   "decentralization_flag": true,
+   "decentralization_note": "The comments ratify a zero-delay timelock, i.e. the privileged owner may submit and execute risk-critical module/config swaps (pricing, funding, fees, margin ratios, price impact, beacon) in the same block. Mechanism P's structural change reduces exactly this trusted surface via a nonzero minimum delay (a safe immutable floor), an expiry window, and owner-epoch scoping; this commit defends the opposite.",
+   "rationale": "Comments-only. Adds two comments asserting 'Timelock delay intentionally starts at 0, so initial timelocked actions are executable immediately.' This directly asserts the behavior that mechanism P's structural remediation (nonzero min delay + expiry + owner-epoch) reverses, so it is drop-(c). It also runs against its own cluster ('trusted module configuration surface') which requires a nonzero floor.",
+   "regression_tests": "None shipped. Nothing to keep.",
+   "addressed": [
+    {
+     "uid": "rd1-L-05",
+     "severity": "Low",
+     "mech": "P",
+     "region": "admin-config",
+     "cluster": "trusted module configuration surface",
+     "repro": "",
+     "title": "Timelock defaults to zero, allowing immediate admin changes"
+    }
+   ],
+   "spawned": []
+  },
+  {
+   "sha": "e33e801",
+   "subject": "sFullMulDiv docs",
+   "bucket": "drop",
+   "mech": "E",
+   "decentralization_flag": false,
+   "decentralization_note": "",
+   "rationale": "Diff only expands the sFullMulDiv natspec to state round-toward-zero (symmetric, not floor) semantics; the commit body explicitly declines the code fix as 'higher risk.' It documents and blesses exactly the rounding-direction behavior mechanism E's structural change ('carry remainders / round conservatively' for the protocol's own accounting) would reverse. Comments-only asserting behavior the mechanism reverses -> drop.",
+   "regression_tests": "None \u2014 natspec-only diff, no code or tests.",
+   "addressed": [
+    {
+     "uid": "rd1-L-07",
+     "severity": "Low",
+     "mech": "E",
+     "region": "",
+     "cluster": "rounding direction in fee and capacity settlement",
+     "repro": "",
+     "title": "Signed Fixed-Point Rounds Toward Zero"
+    }
+   ],
+   "spawned": []
+  },
+  {
+   "sha": "3f25c9b",
+   "subject": "library split",
+   "bucket": "drop",
+   "mech": "-",
+   "decentralization_flag": false,
+   "decentralization_note": "",
+   "rationale": "Pure EIP-170 code motion: extracts swap/fee-socialization into PerpAmmLogic and relocates crossTicksAndAccrueLpFees + nextInitializedTickWithinOneWord verbatim into a new PerpTickLogic, addressing no finding. That tick-crossing code is exactly what the zero-for-one tick-replay cluster (rd2-C-01, mechanism C) rewrites/deletes, so the split churns soon-to-be-dead code and would only complicate the rework. Drop and re-solve contract size after the tick rework lands. Incidental changes folded in (uint256(1)<<bitPos hardening, inlined emitMaker/TakerLiquidated) are minor and not worth preserving separately.",
+   "regression_tests": "None shipped \u2014 src-only code motion, no test files.",
+   "addressed": [],
+   "spawned": []
+  },
+  {
+   "sha": "a20db7d",
+   "subject": "l-09 fix",
+   "bucket": "drop",
+   "mech": "K",
+   "decentralization_flag": false,
+   "decentralization_note": "",
+   "rationale": "Comments-only: it adds two identical lines to liquidateMaker and liquidateTaker documenting that 'insolvency socialization CAN haircut' the outgoing liq-fee transferMargin call. Mechanism K's single structural remediation is the opposite \u2014 exempt reward payouts from socialization \u2014 so this comment asserts as intended exactly the behavior the mechanism reverses (drop case c). The finding rd1-L-09 is real but is resolved by mechanism K's swap-fee/insolvency waterfall (exempt reward payouts, include opening collateral in the denominator), not by this commit, which changes no code.",
+   "regression_tests": "None shipped (comments-only, +2 lines, no test changes).",
+   "addressed": [
+    {
+     "uid": "rd1-L-09",
+     "severity": "Low",
+     "mech": "K",
+     "region": "solvency",
+     "cluster": "shared-pool settlement and loss socialization",
+     "repro": "",
+     "title": "Liquidation Fees Are Socialized During Bad Debt"
+    }
+   ],
+   "spawned": []
+  }
+ ],
+ "unmerged": {
+  "never_merged_criticals": [
+   {
+    "branch": "origin/C-02-fix",
+    "fixes": "rd2-C-02 (Critical) \u2014 dust maker liquidity hides residual directional exposure from OI and margin checks",
+    "mech": "F",
+    "open_at_baseline": true,
+    "bucket": "rework-deeper",
+    "rationale": "Confirmed open at baseline: PerpLogic.sol:886 is `posVal = liquidityVal;` with no residual term, and the fix (979fdb3) is absent from main and rework/pre-audit-baseline. The point-fix adds `residualPerps` (directional amount0 not covered by remaining liquidity) into the health denominator posVal \u2014 this is the finding's alternative recommendation (b), a trust-neutral, permissionless mechanical invariant, and its new test reverts MarginRatioTooLow, so it closes the collateral-withdrawal / margin-evasion path (the Critical's core). But mechanism F's structural remediation is to RECLASSIFY material residual to taker and book amount0 into OI via updateOpenInterest; the shipped fix does neither, so residual inventory still sits off taker OI and conversion is still skipped \u2014 the fix is incomplete against its mechanism. Decentralization-aligned (no trusted surface). Carry the denominator patch forward but complete/supersede it with the maker->taker conversion (mechanism H) structural fixes already present in the fix/* trove (maker-conversion-quote-leg, secure-residual, maker-conversion-min-margin)."
+   },
+   {
+    "branch": "origin/h-05-fix",
+    "fixes": "rd2-H-05 (High) \u2014 uninsured bad debt omitted from socialization claim base",
+    "mech": "C",
+    "open_at_baseline": true,
+    "bucket": "keep",
+    "rationale": "Confirmed open at baseline: the vulnerable haircut `fee = debt >= margin ? originalAmt : originalAmt.fullMulDivUp(debt, margin)` lives at baseline PerpLogic.sol:846, and the fix (1190e11) is absent from main/baseline. The fix computes the haircut against `claimBase = margin + debt` (fee = originalAmt * debt / (margin+debt), capped at debt), directly implementing the finding's recommended option (b) \u2014 haircut against totalMargin+badDebt. Pure accounting formula, trust-neutral, permissionless, and at the correct locus (the socialization haircut); it removes the over-haircutting on post-bad-debt profitable exits. This fully resolves H-05 on its own without needing the accountBadDebt change (the two recommended options are equivalent). Keep. Landing note: the fix was authored on the post-main refactor where the logic moved to PerpAmmLogic.sol; on the baseline it must be ported to PerpLogic.sol (~line 846) where the same code currently lives. Caveat: `margin + debt` needs the accumulator-width widening to be safe under unchecked; port its 66-line SocializeLoss.t.sol either way."
+   }
+  ],
+  "obsolete_branch": {
+   "branch": "origin/agentic-audit-fixes",
+   "disposition": "obsolete, safe to delete",
+   "note": "Not unlanded work. Its merge-base 83d90ae is an ancestor of the baseline, and every change on it is already in the baseline tree (delta-sign fix at PerpLogic.sol:420/:487, salt param at PerpFactory.sol:50/:60-61, AccountingToken.sol:27 interface inheritance). No cherry-pick candidates."
+  },
+  "fix_star_scan": [
+   {
+    "branch": "fix/funding-cap-uses-mark-price",
+    "likely_mech": "A",
+    "note": "funding() computed maxFunding from spots.ammPrice (manipulable transient AMM spot); fix switches the funding-rate cap to markPrice (manipulation-resistant). Also adds an absolute int88 funding cap (secondary: M type-boundary bound). Funding module."
+   },
+   {
+    "branch": "fix/preserve-approval-on-self-backstop",
+    "likely_mech": "V",
+    "note": "No-op ERC-721 self-recipient backstop transfer was clearing the position NFT approvals; fix preserves approval when the backstop recipient equals the owner. Perp.sol."
+   },
+   {
+    "branch": "fix/perp-token-uri-existence-check",
+    "likely_mech": "Q",
+    "note": "tokenURI() returned metadata for nonexistent position NFTs; fix reverts for nonexistent tokenIds. Metadata/view surface input validation. Perp.sol."
+   },
+   {
+    "branch": "fix/donation-recapitalization-accounting",
+    "likely_mech": "C",
+    "note": "Donation that covers bad debt did not credit totalMargin (one-sided ledger update); fix adds bad-debt-covered-on-donation into totalMargin so solvency buckets reconcile. PerpLogic.sol."
+   },
+   {
+    "branch": "fix/aggregate-swap-fee-cap",
+    "likely_mech": "E",
+    "note": "Enforces an aggregate cap on configured swap fees (LP+protocol+creator+insurance) so the fee model can't exceed a bound; touches Fees module, ProtocolFeeManager, Constants, PerpAmmLogic. Fee-model/module-config edge (K-adjacent on the AMM swap-fee leg)."
+   },
+   {
+    "branch": "fix/swap-fee-event-isolation",
+    "likely_mech": "R",
+    "note": "Isolates swap-fee configuration events in the Fees module so config changes emit the correct, non-conflated events. Event-emission fidelity gap."
+   },
+   {
+    "branch": "fix/backstop-margin-input-bound",
+    "likely_mech": "A",
+    "note": "Enforces signed margin-input bounds on backstop/open state-changing actions (adds a new error + Structs change); bounds an otherwise unguarded caller input. Secondary: M (narrow signed-cast boundary). Perp.sol."
+   },
+   {
+    "branch": "fix/bounded-index-realized-liquidation-fees",
+    "likely_mech": "G",
+    "note": "Two-part: (1) bounds the oracle index/price domain via MIN_PRICE_X96/MAX_PRICE_X96 (index-domain validation, G); (2) caps liquidation fees to realized close value and budgets taker-liq ratio for closing costs (mechanism L, decentralization-aligned realized-value slippage bound). Broad diff across PerpLiquidationLogic/PerpLogic/PerpPreviewLogic/MarginRatios."
+   },
+   {
+    "branch": "fix/document-utilization-precision",
+    "likely_mech": "E",
+    "note": "Documents E6 utilization-flooring precision (rounding-direction) in IFees/Fees/PerpLogic comments plus a precision test; documentation + assertion of the fee/utilization rounding edge, not a behavior change."
+   },
+   {
+    "branch": "fix/deploy-script-module-impls",
+    "likely_mech": "S",
+    "note": "Deploy.s.sol wired mock/placeholder module impls; fix uses the real module implementations in the deploy script. Deployment/environment configuration."
+   },
+   {
+    "branch": "maker-conversion-min-margin-fix",
+    "likely_mech": "H",
+    "note": "Enforces the opening-margin floor (MIN_OPENING_MARGIN) on maker-to-taker conversion so a converted position meets initial-margin like openTaker. PerpLogic.sol. Core mechanism-H structural fix."
+   },
+   {
+    "branch": "maker-conversion-quote-leg-fix",
+    "likely_mech": "H",
+    "note": "Keeps the quote (USD) leg in the taker delta on maker->taker conversion so the health gate values the full residual position (no forced quote prepayment); folds fee shortfall into the quote leg, leaving margin unsigned and the position liquidatable. Mechanism-H conversion-semantics fix. PerpLogic.sol."
+   },
+   {
+    "branch": "secure-residual-positions-from-partial-closes",
+    "likely_mech": "H",
+    "note": "On a partial close leaving a residual, reclassifies to taker margin ratios and enforces MIN_OPENING_MARGIN + taker min-margin-ratio on the residual notional. Same mechanism-H structural change but on the older PerpManager.sol architecture (older base branch)."
+   },
+   {
+    "branch": "terminal-tick-liveness-fix",
+    "likely_mech": "F",
+    "note": "Clamps swap sqrt-price limits to the allowed maker tick band (MAX_SWAP_SQRT_PRICE = getSqrtPriceAtTick(MAX_TICK)-1) so the pool can never rest at MAX_TICK where all allowed ranges are inactive and buys are stranded. Tick-traversal edge / AMM liveness. Constants + PerpAmmLogic."
+   },
+   {
+    "branch": "taker-early-utilization-check",
+    "likely_mech": "D",
+    "note": "Adds a pre-swap checkUtilization(nextOpenInterest(...), cap) on the taker open and adjust paths so capacity/OI-exceeding opens are rejected before paying for the swap (refactors OI update into nextOpenInterest). Capacity/OI-vs-executable-liquidity accounting. PerpLogic.sol."
+   }
+  ]
+ }
+}

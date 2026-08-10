@@ -76,6 +76,8 @@ def build_payload() -> dict:
     repro = json.loads(repro_path.read_text(encoding="utf-8")) if repro_path.exists() else {}
     recl_path = ANALYSIS / "reclustered.json"
     recl = json.loads(recl_path.read_text(encoding="utf-8")) if recl_path.exists() else {}
+    cmap_path = ANALYSIS / "commit_map.json"
+    cmap = json.loads(cmap_path.read_text(encoding="utf-8")) if cmap_path.exists() else {}
 
     uid_region = _uid_to_region(regions)
     # uid -> revised root-mechanism id/label (first membership is primary; a few findings split).
@@ -132,6 +134,12 @@ def build_payload() -> dict:
             "defs": recl.get("mechanisms", []),
             "clusters": recl.get("clusters", []),
             "old_to_new": recl.get("old_to_new", []),
+        },
+        "remediations": {
+            "git": cmap.get("git", {}),
+            "mech_labels": cmap.get("mech_labels", {}),
+            "commits": cmap.get("commits", []),
+            "unmerged": cmap.get("unmerged", {}),
         },
     }
 
@@ -423,6 +431,51 @@ td.meta{font-family:var(--mono);font-size:11px;color:var(--ink-3);white-space:no
   background:var(--accent-wash);color:var(--accent);border:1px solid var(--accent-line)}
 .fantag{font-family:var(--mono);font-size:9px;letter-spacing:.05em;text-transform:uppercase;
   color:var(--high);background:var(--high-wash);padding:1px 6px;border-radius:10px;margin-left:6px}
+
+/* ---- remediations view ---- */
+.remwrap{padding:26px 24px;max-width:1180px;margin:0 auto}
+.remwrap .eyebrow{margin-bottom:12px}
+.gitnote{border:1px solid var(--line);border-left:3px solid var(--med);background:var(--med-wash);
+  border-radius:8px;padding:12px 15px;margin:16px 0 22px;font-size:12.5px;line-height:1.6;color:var(--ink-2)}
+.gitnote code{font-family:var(--mono);font-size:11.5px;background:var(--surface);padding:1px 5px;border-radius:4px}
+.remtable{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+table.rem{width:100%;border-collapse:collapse;min-width:900px;font-size:12.5px}
+table.rem thead th{position:sticky;top:0;background:var(--ground);font-family:var(--mono);font-size:10px;
+  letter-spacing:.06em;text-transform:uppercase;color:var(--ink-4);font-weight:500;text-align:left;
+  padding:9px 11px;border-bottom:1px solid var(--line-2);white-space:nowrap}
+table.rem tbody tr{border-bottom:1px solid var(--line)}
+table.rem tbody tr:last-child{border-bottom:none}
+table.rem td{padding:10px 11px;vertical-align:top}
+td.sha{font-family:var(--mono);font-size:11.5px;color:var(--ink-3);white-space:nowrap}
+td.sha .subj{color:var(--ink-2);font-family:var(--sans);font-size:11.5px;margin-top:2px;max-width:180px}
+.bkt{font-family:var(--mono);font-size:10px;letter-spacing:.05em;text-transform:uppercase;font-weight:600;
+  padding:2px 8px;border-radius:20px;white-space:nowrap}
+.bkt.keep{background:var(--low-wash);color:var(--low)}
+.bkt.rework-deeper{background:var(--med-wash);color:var(--med)}
+.bkt.drop{background:var(--info-wash);color:var(--info)}
+.fchip{display:inline-flex;align-items:center;gap:4px;font-family:var(--mono);font-size:10.5px;
+  padding:1.5px 6px;border-radius:4px;background:var(--surface-2);border:1px solid var(--line);
+  color:var(--ink-2);white-space:nowrap;cursor:pointer;margin:1px}
+.fchip:hover{border-color:var(--accent-line)}
+.fchip .sd{width:6px;height:6px;border-radius:2px;flex:none}
+.fchip .pc{color:var(--accent);font-weight:600}
+.fchip.spawn{background:var(--crit-wash);border-color:var(--crit)}
+.fchip.spawn .u{color:var(--crit)}
+.mtag{font-family:var(--mono);font-size:11px;font-weight:600;color:var(--accent)}
+.flagdot{color:var(--high);font-size:11px}
+.remrat{color:var(--ink-3);font-size:11.5px;line-height:1.45;max-width:340px}
+.remsec{margin:32px 0 8px}
+.remsec h2{font-size:14px;margin-bottom:4px}
+.remsec .sub{color:var(--ink-3);font-size:12.5px;margin-bottom:14px;max-width:760px;line-height:1.55}
+.nmcard{border:1px solid var(--crit);border-left-width:3px;border-radius:9px;background:var(--surface);
+  padding:13px 15px;margin-bottom:11px}
+.nmcard h3{font-family:var(--mono);font-size:13px;margin-bottom:4px}
+.nmcard p{font-size:12.5px;color:var(--ink-2);line-height:1.5;margin:0}
+.trove{display:grid;gap:6px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+.trow{display:flex;align-items:baseline;gap:9px;padding:7px 11px;border:1px solid var(--line);border-radius:7px;
+  background:var(--surface);font-size:12px}
+.trow .br{font-family:var(--mono);font-size:11px;color:var(--ink-2);flex:1;overflow:hidden;text-overflow:ellipsis}
+.trow .mt{font-family:var(--mono);font-weight:700;color:var(--accent);flex:none}
 
 /* ---- paths view ---- */
 .pathshell{display:grid;grid-template-columns:250px minmax(0,1fr);align-items:start}
@@ -834,8 +887,8 @@ function openDrawer(uid){
 }
 function closeDrawer(){ state.open=null; $('#drawer').classList.remove('on'); $('#scrim').classList.remove('on'); renderTable(); }
 
-const VIEWS = ['findings','rootcauses','regions','paths','mechanism'];
-let pathsBuilt = false, regionsBuilt = false, rootcausesBuilt = false;
+const VIEWS = ['findings','rootcauses','remediations','regions','paths','mechanism'];
+let pathsBuilt = false, regionsBuilt = false, rootcausesBuilt = false, remediationsBuilt = false;
 function setView(v){
   state.view = v;
   VIEWS.forEach(name => { const el = $('#'+name+'View'); if (el) el.hidden = name !== v; });
@@ -843,10 +896,57 @@ function setView(v){
   $('#rail').closest('.shell').style.display = isFindingsLike ? '' : 'none';
   const fn = $('#funnel'); if (fn) fn.style.display = isFindingsLike ? '' : 'none';
   if (v === 'rootcauses' && !rootcausesBuilt){ renderRootcauses(); rootcausesBuilt = true; }
+  if (v === 'remediations' && !remediationsBuilt){ renderRemediations(); remediationsBuilt = true; }
   if (v === 'regions' && !regionsBuilt){ renderRegions(); regionsBuilt = true; }
   if (v === 'paths' && !pathsBuilt){ renderPaths(); pathsBuilt = true; }
   document.querySelectorAll('.viewtabs button').forEach(b =>
     b.setAttribute('aria-selected', String(b.dataset.view === v)));
+}
+
+function renderRemediations(){
+  const R = D.remediations;
+  if (!R || !R.commits || !R.commits.length){ $('#remediationsView').innerHTML =
+    '<div class="remwrap"><p class="rlede">No commit_map.json data embedded.</p></div>'; return; }
+  const BW = {keep:0, 'rework-deeper':0, drop:0};
+  R.commits.forEach(c => BW[c.bucket]++);
+  const spawnedN = R.commits.filter(c => c.spawned.length).length;
+
+  const fchip = (t, spawn) => `<span class="fchip ${spawn?'spawn':''}" data-uid="${esc(t.uid)}" title="${esc(t.title)}">
+    <span class="sd" style="background:var(--${SEVVAR[t.severity]||'info'})"></span>
+    <span class="u">${esc(t.uid)}</span>${t.mech?`<span class="mt">${esc(t.mech)}</span>`:''}${t.repro==='reproduced'?'<span class="pc">✓</span>':''}</span>`;
+
+  const rows = R.commits.map(c => `<tr>
+    <td class="sha">${esc(c.sha)}<div class="subj">${esc(c.subject)}</div></td>
+    <td>${c.addressed.length ? c.addressed.map(t=>fchip(t,false)).join('') : '<span class="svg-lbl-s">—</span>'}</td>
+    <td><span class="mtag">${esc(c.mech)}</span></td>
+    <td><span class="bkt ${esc(c.bucket)}">${esc(c.bucket)}</span>${c.decentralization_flag?' <span class="flagdot" title="'+esc(c.decentralization_note)+'">⚑ trust</span>':''}</td>
+    <td>${c.spawned.length ? c.spawned.map(t=>fchip(t,true)).join('') : '<span class="svg-lbl-s">—</span>'}</td>
+    <td class="remrat">${esc(c.rationale)}</td>
+  </tr>`).join('');
+
+  const nm = (R.unmerged.never_merged_criticals || []).map(b => `<div class="nmcard">
+    <h3>${esc(b.branch||b.name||'')}</h3><p>${esc(b.rationale||b.note||b.fixes||'')}</p></div>`).join('');
+  const trove = (R.unmerged.fix_star_scan || []).map(f => `<div class="trow">
+    <span class="mt">${esc(f.likely_mech||f.mech||'?')}</span><span class="br">${esc(f.branch)}</span></div>`).join('');
+
+  $('#remediationsView').innerHTML = `<div class="remwrap">
+    <div class="eyebrow">What the 24 remediation commits did — and what to keep</div>
+    <div class="mstat">
+      <div class="ms"><span class="v num" style="color:var(--low)">${BW.keep}</span><span class="k">keep as-is</span></div>
+      <div class="ms"><span class="v num" style="color:var(--med)">${BW['rework-deeper']}</span><span class="k">rework deeper</span></div>
+      <div class="ms"><span class="v num" style="color:var(--info)">${BW.drop}</span><span class="k">drop</span></div>
+      <div class="ms"><span class="v num" style="color:var(--crit)">${spawnedN}</span><span class="k">spawned new findings</span></div>
+    </div>
+    <div class="gitnote">${esc(R.git.note||'')} Rollback baseline <code>${esc(R.git.rollback||'')}</code>; final state <code>${esc(R.git.final||'')}</code>. The unmerged branches below branch off the <b>final</b> state and were never merged into it — so their fixes are absent from production and would need re-applying onto the rework.</div>
+    <div class="remtable"><table class="rem"><thead><tr>
+      <th>Commit</th><th>Findings addressed</th><th>Mech</th><th>Verdict</th><th>Findings spawned</th><th>Why</th>
+    </tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="remsec"><h2>Never-merged fixes for still-open findings</h2>
+      <p class="sub">Both branch off the final state (${esc(R.git.final||'')}) and fix findings open at baseline; neither ever landed.</p>${nm}</div>
+    <div class="remsec"><h2>The unmerged <code>fix/*</code> remediation trove — ${(R.unmerged.fix_star_scan||[]).length} branches</h2>
+      <p class="sub">A later remediation pass, never merged, that covers mechanisms the shipped code never touched. Mine these before writing fixes from scratch.</p>
+      <div class="trove">${trove}</div></div>
+  </div>`;
 }
 
 function renderRootcauses(){
@@ -1159,6 +1259,7 @@ def main() -> None:
   <div class="viewtabs" role="tablist">
     <button data-view="findings" role="tab" aria-selected="true">Findings</button>
     <button data-view="rootcauses" role="tab" aria-selected="false">Root causes</button>
+    <button data-view="remediations" role="tab" aria-selected="false">Remediations</button>
     <button data-view="regions" role="tab" aria-selected="false">Regions</button>
     <button data-view="paths" role="tab" aria-selected="false">Paths</button>
     <button data-view="mechanism" role="tab" aria-selected="false">Economic model</button>
@@ -1185,6 +1286,7 @@ def main() -> None:
 </div>
 
 <div id="rootcausesView" hidden></div>
+<div id="remediationsView" hidden></div>
 <div id="regionsView" hidden></div>
 <div id="pathsView" hidden>
   <div class="pathshell">
