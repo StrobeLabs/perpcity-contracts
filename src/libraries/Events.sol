@@ -51,6 +51,8 @@ event SetMarginRatiosModule(address indexed marginRatios);
 event CreatorFeesCollected(uint256 amount, address recipient);
 event ProtocolFeesCollected(uint256 amount, address recipient);
 event MarginTransferred(int128 marginDelta, uint128 totalMargin);
+event MarginEscrowed(address indexed owner, uint256 amount);
+event MarginClaimed(address indexed owner, uint256 amount);
 event Submit(bytes4 indexed selector, bytes data, uint256 executableAt);
 event Revoke(address indexed caller, bytes4 indexed selector, bytes data);
 event TicksCrossed(int24 startingTick, int24 endingTick, bool zeroForOne);

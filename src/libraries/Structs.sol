@@ -59,6 +59,10 @@ struct PerpStorage {
     PricePair emas;
     Cumulatives cumls;
     Rates rates;
+    /// @dev Pull-based escrow for liquidation owner payouts that could not be delivered inline
+    /// (e.g. a USDC-blacklisted / non-receiving owner). Credited during liquidation so the payout is
+    /// never lost and the liquidation is never blocked; the owner withdraws later via Perp.claim().
+    mapping(address => uint256) claimable;
 }
 
 /* POSITION STATE */

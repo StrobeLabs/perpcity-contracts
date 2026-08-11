@@ -344,6 +344,22 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         PerpLogic.donate(s, amount);
     }
 
+    /// @notice USDC escrowed for `account` from a liquidation payout that could not be delivered inline
+    /// (Mechanism N). Withdrawable by the account itself via claim().
+    function claimable(address account) external view returns (uint256) {
+        return s.claimable[account];
+    }
+
+    /// @notice Pull the caller's escrowed liquidation payout. Permissionless per-account: each caller can
+    /// only withdraw its own balance, so a non-owner cannot claim another owner's escrow.
+    function claim() external returns (uint256 amount) {
+        amount = s.claimable[msg.sender];
+        if (amount == 0) revert NothingToClaim();
+        s.claimable[msg.sender] = 0;
+        SafeTransferLib.safeTransfer(USDC, msg.sender, amount);
+        emit MarginClaimed(msg.sender, amount);
+    }
+
     function touch() external {
         PerpLogic.touch(s, env());
     }

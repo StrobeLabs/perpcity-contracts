@@ -289,7 +289,18 @@ library PerpLogic {
         maker.lastShortUtilEarningsX96 = s.cumls.shortUtilEarningsX96;
 
         if (maker.liquidity != 0) {
-            if (netMargin < 0) revert NegativeMargin();
+            if (netMargin < 0) {
+                // Mechanism N (rd1-M-19): a below-threshold maker must always be liquidatable. Rather than
+                // reverting NegativeMargin, cap the liquidation fee to the margin actually available and
+                // book any remaining negative residual as bad debt, so the partial liquidation completes.
+                if (marginBeforeLiqFee < 0) {
+                    accountBadDebt(s, marginBeforeLiqFee);
+                    liqFeeAmt = 0;
+                } else {
+                    liqFeeAmt = marginBeforeLiqFee;
+                }
+                netMargin = 0;
+            }
             pos.margin = netMargin.toUint256().toUint128();
             unchecked {
                 maker.capacity.long -= cap.long;
@@ -319,7 +330,9 @@ library PerpLogic {
                 emit MakerConverted(posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
                 emitMakerLiquidated(posId, liquidityAmount, liqFeeAmt);
             } else {
-                transferMargin(s, -(pos.margin.toInt128() + pos.delta.amount1()), owner);
+                // amount1 was zeroed above, so the owner is owed exactly pos.margin. Escrow on transfer
+                // failure so a non-receiving owner cannot block the liquidation (Mechanism N, rd1-M-11).
+                payoutOrEscrow(s, pos.margin, owner);
                 burn = true;
                 emit MakerClosed(posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
                 emitMakerLiquidated(posId, liquidityAmount, liqFeeAmt);
@@ -450,7 +463,7 @@ library PerpLogic {
                 equity = netMargin + netDelta.amount1();
             }
             if (equity < 0) revert NegativeEquity();
-            closeTaker(s, msg.sender, p.posId, equity.toUint256());
+            closeTaker(s, msg.sender, p.posId, equity.toUint256(), false);
             burn = true;
             emit TakerClosed(p.posId, sr, funding, util);
         }
@@ -512,7 +525,7 @@ library PerpLogic {
                 equity = netMargin + netDelta.amount1();
             }
             uint256 remainingEquity = accountBadDebt(s, equity);
-            closeTaker(s, owner, posId, remainingEquity);
+            closeTaker(s, owner, posId, remainingEquity, true);
             burn = true;
             emit TakerClosed(posId, sr, funding, util);
             emitTakerLiquidated(posId, perpAmount, liqFeeAmt);
@@ -864,8 +877,14 @@ library PerpLogic {
         emit TakerLiquidated(posId, perpAmount, liqFeeAmt.toUint256());
     }
 
-    function closeTaker(PerpStorage storage s, address equityRecipient, uint256 posId, uint256 equity) internal {
-        transferMargin(s, -equity.toInt128(), equityRecipient);
+    function closeTaker(PerpStorage storage s, address equityRecipient, uint256 posId, uint256 equity, bool escrow)
+        internal
+    {
+        // In the liquidation context (escrow == true) the payout goes to the position owner, who must not
+        // be able to block the close by refusing USDC; escrow the payout on transfer failure. For
+        // owner-initiated closes (adjustTaker) the recipient is the caller, so a plain transfer is used.
+        if (escrow) payoutOrEscrow(s, equity, equityRecipient);
+        else transferMargin(s, -equity.toInt128(), equityRecipient);
         delete s.positions[posId];
         delete s.takers[posId];
     }
@@ -1113,5 +1132,36 @@ library PerpLogic {
             s.solvencyState.totalMargin = (s.solvencyState.totalMargin.toInt256() + marginDelta).toUint256().toUint128();
         }
         emit MarginTransferred(marginDelta, s.solvencyState.totalMargin);
+    }
+
+    /// @dev Mechanism N: liquidation-context owner payout that can never be blocked by the recipient.
+    /// Socializes bad debt exactly like transferMargin's negative branch, but if the outbound USDC
+    /// transfer fails (e.g. a blacklisted / non-receiving owner) the payout is booked to a pull-based
+    /// escrow (`s.claimable[to]`) instead of reverting, so the liquidation always completes. The escrow
+    /// is a tracked obligation: the same USDC stays in the contract and totalMargin is reduced by the
+    /// full owed amount, identically to a delivered payout — no value is created.
+    function payoutOrEscrow(PerpStorage storage s, uint256 owed, address to) internal {
+        uint256 payout = socializeLoss(s.solvencyState, owed);
+        if (payout != 0 && !trySafeTransfer(USDC, to, payout)) {
+            unchecked {
+                s.claimable[to] += payout;
+            }
+            emit MarginEscrowed(to, payout);
+        }
+
+        int128 marginDelta = -owed.toInt256().toInt128();
+        unchecked {
+            s.solvencyState.totalMargin = (s.solvencyState.totalMargin.toInt256() + marginDelta).toUint256().toUint128();
+        }
+        emit MarginTransferred(marginDelta, s.solvencyState.totalMargin);
+    }
+
+    /// @dev Non-reverting ERC20 transfer: performs the transfer and returns whether it succeeded,
+    /// applying the same return-value handling as SafeTransferLib.safeTransfer (missing return data is
+    /// treated as success). Used so a reverting/failed owner payout can be caught and escrowed rather
+    /// than bubbling up and blocking the liquidation.
+    function trySafeTransfer(address token, address to, uint256 amount) internal returns (bool success) {
+        (bool ok, bytes memory ret) = token.call(abi.encodeWithSelector(0xa9059cbb, to, amount));
+        success = ok && (ret.length == 0 || (ret.length >= 32 && abi.decode(ret, (bool))));
     }
 }
