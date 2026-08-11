@@ -11,6 +11,9 @@ import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
+import {Funding} from "../../mocks/Funding.sol";
+import {Fees} from "../../mocks/Fees.sol";
+import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
 
 contract AdminTest is Base {
     Perp public perp;
@@ -121,8 +124,13 @@ contract AdminTest is Base {
         perp.revoke(data);
     }
 
+    // Mechanism J note: the module setters now CHECKPOINT (accrue + refresh) before switching, so a
+    // switched-in beacon/funding/fees module is actually exercised during the call. These fixtures use
+    // functional mock modules instead of dummy EOAs; an EOA would revert inside the checkpoint. This is a
+    // fixture correction (the setter now touches the module), not a weakening of any assertion.
+
     function test_setBeacon() public {
-        IBeacon newBeacon = IBeacon(makeAddr("newBeacon"));
+        IBeacon newBeacon = new IdentityBeacon(ecdsaVerifier, INITIAL_INDEX);
         vm.prank(PERP_OWNER);
         perp.submit(abi.encodeCall(Perp.setBeacon, newBeacon));
         skip(timelock);
@@ -142,7 +150,7 @@ contract AdminTest is Base {
     }
 
     function test_setFundingModule() public {
-        IFunding newFunding = IFunding(makeAddr("newFunding"));
+        IFunding newFunding = new Funding();
         vm.prank(PERP_OWNER);
         perp.submit(abi.encodeCall(Perp.setFundingModule, newFunding));
         skip(timelock);
@@ -152,7 +160,7 @@ contract AdminTest is Base {
     }
 
     function test_setFeesModule() public {
-        IFees newFees = IFees(makeAddr("newFees"));
+        IFees newFees = new Fees();
         vm.prank(PERP_OWNER);
         perp.submit(abi.encodeCall(Perp.setFeesModule, newFees));
         skip(timelock);
