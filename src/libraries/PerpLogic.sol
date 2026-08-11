@@ -129,7 +129,7 @@ library PerpLogic {
         (uint256 val, int256 pnl) = valPnl(delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity, snap.markPrice);
         if (!isHealthy(p.margin.toInt256() + pnl, val, initMr)) revert MarginRatioTooLow();
 
-        refreshRatesAndEmas(s, env, snap.spots);
+        refreshRatesAndEmas(s, env, snap.spots, snap.emas);
         transferMargin(s, p.margin.toInt128(), address(this));
         emit MakerOpened(posId);
     }
@@ -233,7 +233,7 @@ library PerpLogic {
             delete s.makers[p.posId];
         }
 
-        refreshRatesAndEmas(s, env, snap.spots);
+        refreshRatesAndEmas(s, env, snap.spots, snap.emas);
     }
 
     function liquidateMaker(
@@ -329,7 +329,7 @@ library PerpLogic {
             delete s.makers[posId];
         }
 
-        refreshRatesAndEmas(s, env, snap.spots);
+        refreshRatesAndEmas(s, env, snap.spots, snap.emas);
         transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
     }
 
@@ -368,7 +368,7 @@ library PerpLogic {
         s.positions[posId] = pos;
         s.makers[posId] = maker;
 
-        refreshRatesAndEmas(s, env, snap.spots);
+        refreshRatesAndEmas(s, env, snap.spots, snap.emas);
         transferMargin(s, marginIn.toInt128(), address(this));
         emit MakerBackstopped(
             posId, marginIn, posRecipient, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees
@@ -548,14 +548,14 @@ library PerpLogic {
         s.positions[posId] = pos;
         s.takers[posId] = taker;
 
-        refreshRatesAndEmas(s, env, snap.spots);
+        refreshRatesAndEmas(s, env, snap.spots, snap.emas);
         transferMargin(s, marginIn.toInt128(), address(this));
         emit TakerBackstopped(posId, marginIn, posRecipient, funding, util);
     }
 
     function touch(PerpStorage storage s, Env memory env) external {
         Snapshot memory snap = accrue(s, env);
-        refreshRatesAndEmas(s, env, snap.spots);
+        refreshRatesAndEmas(s, env, snap.spots, snap.emas);
     }
 
     function donate(PerpStorage storage s, uint128 amount) external {
@@ -566,7 +566,7 @@ library PerpLogic {
         emit Donated(msg.sender, amount, s.solvencyState.badDebt, s.feeFund.insurance);
     }
 
-    function accrue(PerpStorage storage s, Env memory env) internal returns (Snapshot memory snap) {
+    function accrue(PerpStorage storage s, Env memory env) public returns (Snapshot memory snap) {
         (snap.tick, snap.sqrtAmmPrice, snap.spots.ammPrice) = poolState(env.poolId);
         snap.spots.index = uint128(env.modules.beacon.index());
 
@@ -605,15 +605,25 @@ library PerpLogic {
         emit CumulativesAccrued(s.cumls);
     }
 
-    function refreshRatesAndEmas(PerpStorage storage s, Env memory env, PricePair memory newSpots) internal {
+    /// @dev Recompute the next interval's funding/util rates from the CHECKPOINTED EMA.
+    /// `newEmas` is the EMA `accrue` already settled at the interval boundary (the pre-swap /
+    /// pre-change spot integrated over the elapsed `dt`). Mechanism J stores it verbatim instead of
+    /// re-running `calcEmas` against `newSpots`: after a mid-interval boundary (a swap that moved the
+    /// AMM, or a module/beacon change) `newSpots` carries the post-boundary price, and re-integrating
+    /// it over the whole idle `dt` — where `alpha -> 0` for a long idle window — would snap the stored
+    /// EMA onto the just-moved price and let the mover set the next interval's rate. Feeding the
+    /// checkpointed EMA keeps the next rate anchored to the price history up to the boundary; the
+    /// post-boundary price only earns EMA weight as real time elapses on the next accrual.
+    function refreshRatesAndEmas(
+        PerpStorage storage s,
+        Env memory env,
+        PricePair memory newSpots,
+        PricePair memory newEmas
+    ) internal {
         Rates memory newRates;
 
-        uint256 dt;
-        unchecked {
-            dt = block.timestamp - s.rates.lastTouch;
-        }
         newRates.lastTouch = uint40(block.timestamp);
-        s.emas = calcEmas(s.emas, newSpots, env.emaWindow, dt);
+        s.emas = newEmas;
 
         uint256 longUtil = s.cap.long == 0 ? type(uint24).max : s.oi.long.fullMulDiv(E6, s.cap.long);
         uint256 shortUtil = s.cap.short == 0 ? type(uint24).max : s.oi.short.fullMulDiv(E6, s.cap.short);
@@ -759,7 +769,10 @@ library PerpLogic {
     ) internal returns (PricePair memory newSpots) {
         updateOpenInterest(s, oldPerpDelta, newPerpDelta);
         newSpots = PricePair(uint128(sr.ammPrice), snap.spots.index);
-        refreshRatesAndEmas(s, env, newSpots);
+        // J: refresh against the EMA `accrue` checkpointed at the PRE-swap price (snap.emas), not a
+        // re-integration of the post-swap `newSpots`. This is the swap-boundary split that closes
+        // rd1-H-03 — the taker's own price move can no longer set the next interval's funding/util rate.
+        refreshRatesAndEmas(s, env, newSpots, snap.emas);
     }
 
     function removeSwapFeesFromMargin(PerpStorage storage s, SwapResult memory sr) internal {

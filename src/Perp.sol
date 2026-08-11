@@ -227,39 +227,63 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         emit SetTimelock(newTimelock);
     }
 
+    // Mechanism J — checkpoint (accrue + refresh) before switching any rate/oracle/config input, so
+    // the elapsed interval is settled at the OUTGOING module's parameters and the next interval uses
+    // the incoming module's. Without this the new module's parameters apply retroactively to the whole
+    // idle interval at the next touch (rd1-M-05, rd1-M-15, rd3-L-17).
+
     function setBeacon(IBeacon newBeacon) external {
         _consumeTimelock();
+        // Switch the beacon BEFORE checkpointing. accrue() reads beacon.index(), so accruing through the
+        // OUTGOING beacon (as the shipped m-05 remediation did) lets a reverting/oversized beacon block
+        // its own replacement (rd3-M-12). Funding for the elapsed interval settles at the cached rate,
+        // which is index-independent, so switching first still checkpoints funding correctly.
         modules.beacon = newBeacon;
+        Snapshot memory snap = PerpLogic.accrue(s, env());
+        // rd2-I-03: drop the outgoing beacon's index-EMA history — reseed emaIndex to the incoming
+        // beacon's current index so mark/funding do not blend a foreign price history after the switch.
+        snap.emas.index = snap.spots.index;
+        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
         emit SetBeacon(address(newBeacon));
     }
 
     function setPricingModule(IPricing newPricing) external {
         _consumeTimelock();
+        Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.pricing = newPricing;
+        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
         emit SetPricingModule(address(newPricing));
     }
 
     function setFundingModule(IFunding newFunding) external {
         _consumeTimelock();
+        Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.funding = newFunding;
+        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
         emit SetFundingModule(address(newFunding));
     }
 
     function setFeesModule(IFees newFees) external {
         _consumeTimelock();
+        Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.fees = newFees;
+        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
         emit SetFeesModule(address(newFees));
     }
 
     function setMarginRatiosModule(IMarginRatios newMarginRatios) external {
         _consumeTimelock();
+        Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.marginRatios = newMarginRatios;
+        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
         emit SetMarginRatiosModule(address(newMarginRatios));
     }
 
     function setPriceImpactModule(IPriceImpact newPriceImpact) external {
         _consumeTimelock();
+        Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.priceImpact = newPriceImpact;
+        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
         emit SetPriceImpactModule(address(newPriceImpact));
     }
 
