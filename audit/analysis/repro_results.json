@@ -100,10 +100,10 @@
  },
  "rd1-H-05": {
   "outcome": "reproduced",
-  "forge_evidence": "PASS \u2014 asserted bad outcome held",
+  "forge_evidence": "PASS after PoC rewrite \u2014 index displaced to 0.8x while AMM/emaAmm stay at 1x; a convergence short (AMM\u2192~0.84x, toward index) reverts PriceImpactTooHigh under the emaAmm-anchored band. Flips to allowed once the band is index-anchored (mechanism Y).",
   "author_status": "partial",
   "test_name": "test_rd1_H_05_validations_block_amm_moving_trade",
-  "mechanism": "A hard protocol risk validation (the price-impact bound in swap()) rejects a directional taker trade that moves the AMM, so arbitrage cannot be relied on to move the AMM.",
+  "mechanism": "The emaAmm-anchored price-impact band rejects a taker trade that moves the AMM toward the index (strictly reducing |AMM \u2212 index|) but lands outside the band, so the protocol blocks the very trade that would restore convergence.",
   "root": "D",
   "root_name": "Capacity/price-impact basis diverges from executable liquidity"
  },
