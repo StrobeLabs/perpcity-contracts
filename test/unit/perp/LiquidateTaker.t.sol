@@ -78,7 +78,10 @@ contract LiquidateTakerTest is Base {
         skip(1 hours);
         perp.touch();
 
-        skip(1 days);
+        // Funding is capped at the IFunding-documented 1e18/day (Mechanism Z). The same premium that
+        // drove this taker to a clean liquidation in ~1 day at the old out-of-spec rate now accrues at
+        // the in-spec cap, so the equivalent cumulative funding takes proportionally longer to reach.
+        skip(15 days);
         perp.touch();
 
         uint128 perpAmount = fullTakerAmount(taker1PosId);
@@ -105,7 +108,9 @@ contract LiquidateTakerTest is Base {
         skip(1 hours);
         perp.touch();
 
-        skip(1 days);
+        // Funding capped at 1e18/day (Mechanism Z): accrue past the point of clean liquidation so the
+        // in-spec rate drives the taker underwater into bad debt.
+        skip(20 days);
         perp.touch();
 
         uint128 perpAmount = fullTakerAmount(taker1PosId);
@@ -124,7 +129,9 @@ contract LiquidateTakerTest is Base {
         skip(1 hours);
         perp.touch();
 
-        skip(1 days);
+        // Funding capped at 1e18/day (Mechanism Z): accrue the equivalent cumulative funding over
+        // proportionally longer to reach the liquidatable threshold.
+        skip(15 days);
         perp.touch();
 
         Position memory taker1PosBefore = position(perp, taker1PosId);
@@ -161,7 +168,8 @@ contract LiquidateTakerTest is Base {
         skip(1 hours);
         perp.touch();
 
-        skip(1 days);
+        // Funding capped at 1e18/day (Mechanism Z): accrue to the liquidatable threshold at the in-spec rate.
+        skip(15 days);
         perp.touch();
 
         uint128 fullAmount = fullTakerAmount(taker1PosId);
@@ -216,7 +224,9 @@ contract LiquidateTakerTest is Base {
         skip(1 hours);
         perp.touch();
 
-        skip(1 days);
+        // Funding capped at 1e18/day (Mechanism Z): accrue well past insolvency so a partial-close
+        // residual margin is driven negative at the in-spec rate.
+        skip(40 days);
         perp.touch();
 
         uint128 perpAmount = fullTakerAmount(taker1PosId) / 10;

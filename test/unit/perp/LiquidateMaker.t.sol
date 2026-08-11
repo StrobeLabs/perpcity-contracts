@@ -54,7 +54,9 @@ contract LiquidateMakerTest is Base {
         skip(1 hours);
         perp.touch();
 
-        skip(1 weeks);
+        // Funding capped at 1e18/day (Mechanism Z): drive the maker liquidatable/insolvent at the
+        // in-spec rate, which takes proportionally longer than at the old out-of-spec funding rate.
+        skip(12 weeks);
         perp.touch();
 
         vm.prank(LIQUIDATOR);
@@ -80,7 +82,9 @@ contract LiquidateMakerTest is Base {
         skip(1 hours);
         perp.touch();
 
-        skip(2 weeks);
+        // Funding capped at 1e18/day (Mechanism Z): drive the maker liquidatable/insolvent at the
+        // in-spec rate, which takes proportionally longer than at the old out-of-spec funding rate.
+        skip(12 weeks);
         perp.touch();
 
         vm.prank(LIQUIDATOR);
@@ -109,7 +113,9 @@ contract LiquidateMakerTest is Base {
         skip(1 hours);
         perp.touch();
 
-        skip(1 weeks);
+        // Funding capped at 1e18/day (Mechanism Z): drive the maker liquidatable/insolvent at the
+        // in-spec rate, which takes proportionally longer than at the old out-of-spec funding rate.
+        skip(12 weeks);
         perp.touch();
 
         Position memory maker1PosBefore = position(perp, makerPos1Id);
@@ -146,7 +152,9 @@ contract LiquidateMakerTest is Base {
         skip(1 hours);
         perp.touch();
 
-        skip(1 weeks);
+        // Funding capped at 1e18/day (Mechanism Z): drive the maker liquidatable/insolvent at the
+        // in-spec rate, which takes proportionally longer than at the old out-of-spec funding rate.
+        skip(12 weeks);
         perp.touch();
 
         uint128 fullAmount = fullMakerLiquidity(makerPos1Id);
@@ -216,7 +224,9 @@ contract LiquidateMakerTest is Base {
         skip(1 hours);
         perp.touch();
 
-        skip(2 weeks);
+        // Funding capped at 1e18/day (Mechanism Z): drive the maker liquidatable/insolvent at the
+        // in-spec rate, which takes proportionally longer than at the old out-of-spec funding rate.
+        skip(32 weeks);
         perp.touch();
 
         uint128 liquidityAmount = fullMakerLiquidity(makerPos1Id) / 100;

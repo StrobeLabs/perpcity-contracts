@@ -47,7 +47,9 @@ contract BackstopMakerTest is Base {
         skip(1 hours);
         perp.touch();
 
-        skip(1 weeks);
+        // Funding capped at 1e18/day (Mechanism Z): the maker is driven below the backstop margin ratio
+        // at the in-spec rate, which takes proportionally longer than at the old out-of-spec rate.
+        skip(40 weeks);
         perp.touch();
 
         vm.startPrank(LIQUIDATOR);
@@ -93,7 +95,9 @@ contract BackstopMakerTest is Base {
         skip(1 hours);
         perp.touch();
 
-        skip(1 weeks);
+        // Funding capped at 1e18/day (Mechanism Z): accrue until the maker is backstoppable; the 1 USDC
+        // top-up is still insufficient to restore it above the liquidation ratio (MarginRatioTooLow).
+        skip(25 weeks);
         perp.touch();
 
         vm.startPrank(LIQUIDATOR);

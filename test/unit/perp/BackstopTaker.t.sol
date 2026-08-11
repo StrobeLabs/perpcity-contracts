@@ -48,7 +48,9 @@ contract BackstopTakerTest is Base {
         skip(1 hours);
         perp.touch();
 
-        skip(1 days);
+        // Funding capped at 1e18/day (Mechanism Z): the same premium accrues at the in-spec cap, so
+        // driving the taker below the backstop margin ratio takes proportionally longer.
+        skip(20 days);
         perp.touch();
 
         vm.startPrank(LIQUIDATOR);
@@ -88,7 +90,10 @@ contract BackstopTakerTest is Base {
         skip(1 hours);
         perp.touch();
 
-        skip(1 days);
+        // Funding capped at 1e18/day (Mechanism Z): accrue just past the backstop margin ratio so the
+        // position is backstoppable, but the insufficient 1 USDC top-up cannot restore it above the
+        // liquidation ratio (MarginRatioTooLow). A deeper accrual would drive the residual negative.
+        skip(17 days);
         perp.touch();
 
         vm.startPrank(LIQUIDATOR);

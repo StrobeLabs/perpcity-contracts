@@ -321,7 +321,9 @@ contract AdjustTakerTest is Base {
         skip(1 hours);
         perp.touch();
 
-        skip(22 hours); // taker pays funding over time
+        // Funding capped at 1e18/day (Mechanism Z): taker pays funding at the in-spec cap, so reaching
+        // the margin-ratio floor takes proportionally longer than at the old out-of-spec rate.
+        skip(16 days); // taker pays funding over time
 
         AdjustTakerParams memory adjustTaker1Params =
             AdjustTakerParams({posId: taker1PosId, marginDelta: 0, perpDelta: 0.01e6, amt1Limit: MAX_AMT1_IN});
@@ -339,7 +341,9 @@ contract AdjustTakerTest is Base {
         skip(1 hours);
         perp.touch();
 
-        skip(2 weeks); // taker pays funding over time
+        // Funding capped at 1e18/day (Mechanism Z): accrue well past insolvency so the adjust settles
+        // to a negative margin at the in-spec rate.
+        skip(4 weeks); // taker pays funding over time
 
         AdjustTakerParams memory adjustTaker1Params =
             AdjustTakerParams({posId: taker1PosId, marginDelta: 0, perpDelta: 0.01e6, amt1Limit: MAX_AMT1_IN});
@@ -357,7 +361,9 @@ contract AdjustTakerTest is Base {
         skip(1 hours);
         perp.touch();
 
-        skip(2 weeks); // taker pays funding over time
+        // Funding capped at 1e18/day (Mechanism Z): accrue past insolvency so closing the position
+        // would create bad debt and reverts, at the in-spec rate.
+        skip(4 weeks); // taker pays funding over time
 
         AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
             posId: taker1PosId, marginDelta: 0, perpDelta: -taker1PosBefore.delta.amount0(), amt1Limit: MIN_AMT1_OUT

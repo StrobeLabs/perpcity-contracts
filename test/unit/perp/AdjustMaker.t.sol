@@ -248,7 +248,9 @@ contract AdjustMakerTest is Base {
         perp.openTaker(taker1Params);
         vm.stopPrank();
 
-        skip(2 weeks); // enough time to accrue more funding than the position's margin
+        // Funding capped at 1e18/day (Mechanism Z): accrue more funding than the maker's margin at the
+        // in-spec rate, which takes proportionally longer than at the old out-of-spec rate.
+        skip(120 weeks); // enough time to accrue more funding than the position's margin
 
         AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
             posId: maker1PosId,

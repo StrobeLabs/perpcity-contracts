@@ -59,7 +59,9 @@ contract DonateTest is Base {
         skip(1 hours);
         perp.touch();
 
-        skip(1 days);
+        // Funding capped at 1e18/day (Mechanism Z): accrue past insolvency at the in-spec rate so the
+        // taker liquidation books bad debt (which the subsequent donation then repays).
+        skip(20 days);
         perp.touch();
 
         vm.startPrank(LIQUIDATOR);
