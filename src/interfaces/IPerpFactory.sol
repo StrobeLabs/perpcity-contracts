@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Modules} from "../libraries/Structs.sol";
+import {Modules, WithdrawalConfig} from "../libraries/Structs.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 
 /// @title IPerpFactory
@@ -40,11 +40,18 @@ interface IPerpFactory {
 
     /// @notice Creates a new perp.
     /// @param owner The initial owner of the perp.
+    /// @param governor The market's delayed authority: loosens withdrawal limits and rotates the controller.
     /// @param modules The initial set of modules for the perp.
     /// @param emaWindow The EMA window of the perp.
     /// @param salt A salt for unique deployment of the perp.
+    /// @param withdrawalConfig The market's withdrawal-controller limits.
     /// @return perp The address of the new perp.
-    function createPerp(address owner, Modules memory modules, uint24 emaWindow, bytes32 salt)
-        external
-        returns (address perp);
+    function createPerp(
+        address owner,
+        address governor,
+        Modules memory modules,
+        uint24 emaWindow,
+        bytes32 salt,
+        WithdrawalConfig memory withdrawalConfig
+    ) external returns (address perp);
 }

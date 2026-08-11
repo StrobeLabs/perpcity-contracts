@@ -100,3 +100,21 @@ event Donated(address donor, uint128 amount, uint128 badDebt, uint80 insurance);
 event BadDebtAccounted(uint256 badDebt, uint256 insuranceConsumed, uint256 insuranceAfter, uint128 badDebtAfter);
 event LossSocialized(uint256 originalAmount, uint256 feeCharged, uint128 badDebtAfter);
 event TickInitialized(int24 tick, int256 cumlFundingOppX96, int256 cumlFundingDivSqrtPOppX96);
+
+/* WITHDRAWAL CONTROLLER */
+
+event ReleasesPaused();
+event ReleasesUnpaused();
+event ClaimPaused(uint256 indexed claimId);
+event ClaimUnpaused(uint256 indexed claimId);
+event ChallengeWindowSet(uint48 challengeWindow);
+event RateLimitSet(uint128 capacity, uint128 refillPerSecond);
+event InstantPayout(address indexed recipient, uint128 amount, uint128 availableAfter);
+event ClaimCreated(uint256 indexed claimId, address indexed recipient, uint128 amount);
+event ClaimReleased(uint256 indexed claimId, address indexed recipient, uint128 amount);
+event ClaimReduced(
+    uint256 indexed claimId, uint128 oldAmount, uint128 newAmount, bytes32 evidenceHash, address guardian
+);
+event GovernorSet(address governor);
+event WithdrawalControllerSet(address controller);
+event ControllerInitialized(address indexed perp, uint128 capacity, uint128 refillPerSecond, uint48 challengeWindow);

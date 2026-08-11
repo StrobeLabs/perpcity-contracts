@@ -11,6 +11,8 @@ import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
 import {Perp} from "../src/Perp.sol";
 import {AccountingToken} from "../src/AccountingToken.sol";
 import {PerpFactory} from "../src/PerpFactory.sol";
+import {WithdrawalController} from "../src/WithdrawalController.sol";
+import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {ModuleRegistry} from "../src/ModuleRegistry.sol";
 import {ProtocolFeeManager} from "../src/ProtocolFeeManager.sol";
 import {Pricing} from "./mocks/Pricing.sol";
@@ -90,6 +92,38 @@ abstract contract Base is Test {
     MarginRatios public marginRatios;
     PriceImpact public priceImpact;
 
+    /// @dev Shared governance timelock for every market's withdrawal controller: `owner` proposes, execution
+    /// is open once matured.
+    TimelockController public marketGovernor;
+    address public timelockProposer;
+    uint256 public constant TIMELOCK_DELAY = 2 days;
+
+    /// @dev Permissive default so existing suites behave as they did before withdrawal limits existed.
+    function openWithdrawalConfig() internal pure returns (WithdrawalConfig memory) {
+        return
+            WithdrawalConfig({
+                capacity: type(uint128).max, refillPerSecond: type(uint128).max, challengeWindow: 1 hours
+            });
+    }
+
+    function deployControllerTimelock(address proposer) internal returns (TimelockController tl) {
+        address[] memory proposers = new address[](1);
+        proposers[0] = proposer;
+        address[] memory executors = new address[](1);
+        executors[0] = address(0);
+        timelockProposer = proposer;
+        tl = new TimelockController(TIMELOCK_DELAY, proposers, executors, address(0));
+    }
+
+    /// @dev Schedules a controller call through the timelock, waits out the delay, and executes it.
+    function executeViaGovernor(address target, bytes memory data) internal {
+        bytes32 salt = keccak256(abi.encode(data, block.timestamp));
+        vm.prank(timelockProposer);
+        marketGovernor.schedule(target, 0, data, bytes32(0), salt, TIMELOCK_DELAY);
+        skip(TIMELOCK_DELAY);
+        marketGovernor.execute(target, 0, data, bytes32(0), salt);
+    }
+
     function setUp() public virtual {
         // deploy pool manager & usdc
         vm.etch(address(POOL_MANAGER), ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE);
@@ -100,7 +134,13 @@ abstract contract Base is Test {
         moduleRegistry = new ModuleRegistry(owner);
         accountingTokenImplementation = new AccountingToken();
         protocolFeeManager = new ProtocolFeeManager(owner);
-        perpFactory = new PerpFactory(address(accountingTokenImplementation), protocolFeeManager, TEST_PERP_GUARD_HOOK);
+        marketGovernor = deployControllerTimelock(owner);
+        perpFactory = new PerpFactory(
+            address(accountingTokenImplementation),
+            protocolFeeManager,
+            TEST_PERP_GUARD_HOOK,
+            address(new WithdrawalController())
+        );
         deployCodeTo("PerpGuardHook.sol", abi.encode(address(perpFactory)), TEST_PERP_GUARD_HOOK);
 
         // deploy modules
@@ -150,7 +190,15 @@ abstract contract Base is Test {
     }
 
     function deployBeaconAndPerp() public returns (IBeacon beacon, Perp perp, PoolId poolId) {
+        return deployBeaconAndPerp(openWithdrawalConfig());
+    }
+
+    function deployBeaconAndPerp(WithdrawalConfig memory withdrawalConfig)
+        public
+        returns (IBeacon beacon, Perp perp, PoolId poolId)
+    {
         return deployBeaconAndPerp(
+            withdrawalConfig,
             IPricing(address(pricing)),
             IFunding(address(funding)),
             IFees(address(fees)),
@@ -160,6 +208,7 @@ abstract contract Base is Test {
     }
 
     function deployBeaconAndPerp(
+        WithdrawalConfig memory withdrawalConfig,
         IPricing pricing_,
         IFunding funding_,
         IFees fees_,
@@ -177,7 +226,12 @@ abstract contract Base is Test {
         });
         perp = Perp(
             perpFactory.createPerp(
-                FEE_RECIPIENT, modules_, EMA_WINDOW, keccak256(abi.encode(address(this), block.timestamp, gasleft()))
+                FEE_RECIPIENT,
+                address(marketGovernor),
+                modules_,
+                EMA_WINDOW,
+                keccak256(abi.encode(address(this), block.timestamp, gasleft())),
+                withdrawalConfig
             )
         );
         poolId = perp.POOL_ID();

@@ -24,7 +24,16 @@ contract TerminalTickTest is Base {
         super.setUp();
         // initialize at the market's price ceiling (index 1e6, the inclusive factory bound)
         updateBeacon(1e6 * Q96);
-        perp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, modules, EMA_WINDOW, bytes32("terminal-tick")));
+        perp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER,
+                address(marketGovernor),
+                modules,
+                EMA_WINDOW,
+                bytes32("terminal-tick"),
+                openWithdrawalConfig()
+            )
+        );
 
         // topmost allowed maker range, ending exactly at MAX_TICK
         (, uint160 sqrtC,,) = perp.poolState();

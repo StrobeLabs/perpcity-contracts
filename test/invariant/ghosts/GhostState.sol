@@ -17,6 +17,8 @@ contract GhostState {
     uint256 public openCallCount;
     uint256 public closeCallCount;
     uint256 public liquidateCallCount;
+    uint256 public releaseCallCount;
+    uint256 public reduceCallCount;
     uint256 public revertCount;
 
     int256 public lastFundingX96;
@@ -97,6 +99,14 @@ contract GhostState {
 
     function bumpLiquidate() external {
         liquidateCallCount++;
+    }
+
+    function bumpRelease() external {
+        releaseCallCount++;
+    }
+
+    function bumpReduce() external {
+        reduceCallCount++;
     }
 
     function bumpRevert() external {

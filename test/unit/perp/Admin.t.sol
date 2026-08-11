@@ -91,7 +91,11 @@ contract AdminTest is Base {
 
     function setUp() public override {
         super.setUp();
-        perp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, modules, EMA_WINDOW, PERP_SALT));
+        perp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+            )
+        );
 
         vm.startPrank(PERP_OWNER);
         perp.submit(abi.encodeCall(Perp.setTimelock, timelock));

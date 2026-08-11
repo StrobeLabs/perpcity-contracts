@@ -39,7 +39,11 @@ contract CreatePerpTest is Base {
     function test_createPerp() public {
         uint256 gasBefore = gasleft();
 
-        Perp perp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, modules, EMA_WINDOW, PERP_SALT));
+        Perp perp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+            )
+        );
 
         uint256 gasAfter = gasleft();
         console2.log("createPerp gas used", gasBefore - gasAfter);
@@ -103,7 +107,9 @@ contract CreatePerpTest is Base {
     function test_createPerp_Reverts_EmaWindowTooLow() public {
         uint24 emaWindow = 0;
         vm.expectRevert(IPerpFactory.EmaWindowTooLow.selector);
-        PERP_FACTORY.createPerp(PERP_OWNER, modules, emaWindow, PERP_SALT);
+        PERP_FACTORY.createPerp(
+            PERP_OWNER, address(marketGovernor), modules, emaWindow, PERP_SALT, openWithdrawalConfig()
+        );
     }
 
     function test_createPerp_Reverts_StartingPriceTooLow() public {
@@ -112,7 +118,9 @@ contract CreatePerpTest is Base {
         modules.beacon = beacon;
 
         vm.expectRevert(IPerpFactory.StartingPriceTooLow.selector);
-        PERP_FACTORY.createPerp(PERP_OWNER, modules, EMA_WINDOW, PERP_SALT);
+        PERP_FACTORY.createPerp(
+            PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+        );
     }
 
     function test_createPerp_Reverts_StartingPriceTooHigh() public {
@@ -121,7 +129,9 @@ contract CreatePerpTest is Base {
         modules.beacon = beacon;
 
         vm.expectRevert(IPerpFactory.StartingPriceTooHigh.selector);
-        PERP_FACTORY.createPerp(PERP_OWNER, modules, EMA_WINDOW, PERP_SALT);
+        PERP_FACTORY.createPerp(
+            PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+        );
     }
 
     function test_createPerp_DirectPoolInitializeRevertsAndDoesNotBlockFactory() public {
@@ -146,7 +156,11 @@ contract CreatePerpTest is Base {
         vm.expectRevert();
         POOL_MANAGER.initialize(predictedPoolKey, uint160(Q96));
 
-        Perp perp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, modules, EMA_WINDOW, PERP_SALT));
+        Perp perp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+            )
+        );
 
         assert(PERP_FACTORY.perps(address(perp)));
         assertEq(PoolId.unwrap(perp.POOL_ID()), PoolId.unwrap(predictedPoolKey.toId()));
@@ -158,7 +172,11 @@ contract CreatePerpTest is Base {
     }
 
     function test_createPerp_DirectPoolManagerActionsRevert() public {
-        Perp perp = Perp(PERP_FACTORY.createPerp(PERP_OWNER, modules, EMA_WINDOW, PERP_SALT));
+        Perp perp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+            )
+        );
 
         DirectPoolActor actor = new DirectPoolActor();
         PoolKey memory key = perp.poolKey();

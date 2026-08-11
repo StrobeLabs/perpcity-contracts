@@ -8,6 +8,8 @@ import "../src/libraries/Structs.sol";
 import {Fees} from "./mocks/Fees.sol";
 import {Funding} from "./mocks/Funding.sol";
 import {PerpFactory} from "../src/PerpFactory.sol";
+import {WithdrawalController} from "../src/WithdrawalController.sol";
+import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {Pricing} from "./mocks/Pricing.sol";
 import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
 import {ModuleRegistry} from "../src/ModuleRegistry.sol";
@@ -160,6 +162,38 @@ abstract contract Base is Test {
         holder: TAKER_2_HOLDER, margin: TAKER_2_MARGIN, perpDelta: TAKER_2_PERP_DELTA, amt1Limit: MIN_AMT1_OUT
     });
 
+    /// @dev Shared governance timelock for every market's withdrawal controller: `owner` proposes, execution
+    /// is open once matured.
+    TimelockController public marketGovernor;
+    address public timelockProposer;
+    uint256 public constant TIMELOCK_DELAY = 2 days;
+
+    /// @dev Permissive default so existing suites behave as they did before withdrawal limits existed.
+    function openWithdrawalConfig() internal pure returns (WithdrawalConfig memory) {
+        return
+            WithdrawalConfig({
+                capacity: type(uint128).max, refillPerSecond: type(uint128).max, challengeWindow: 1 hours
+            });
+    }
+
+    function deployControllerTimelock(address proposer) internal returns (TimelockController tl) {
+        address[] memory proposers = new address[](1);
+        proposers[0] = proposer;
+        address[] memory executors = new address[](1);
+        executors[0] = address(0);
+        timelockProposer = proposer;
+        tl = new TimelockController(TIMELOCK_DELAY, proposers, executors, address(0));
+    }
+
+    /// @dev Schedules a controller call through the timelock, waits out the delay, and executes it.
+    function executeViaGovernor(address target, bytes memory data) internal {
+        bytes32 salt = keccak256(abi.encode(data, block.timestamp));
+        vm.prank(timelockProposer);
+        marketGovernor.schedule(target, 0, data, bytes32(0), salt, TIMELOCK_DELAY);
+        skip(TIMELOCK_DELAY);
+        marketGovernor.execute(target, 0, data, bytes32(0), salt);
+    }
+
     function setUp() public virtual {
         // deploy pool manager to POOL_MANAGER
         vm.etch(address(POOL_MANAGER), ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE);
@@ -167,7 +201,13 @@ abstract contract Base is Test {
         // deploy testnet usdc to USDC
         deployCodeTo("TestnetUSDC.sol", abi.encode(CORE_OWNER), USDC);
 
-        PERP_FACTORY = new PerpFactory(address(ACCOUNTING_TOKEN_IMPL), PROTOCOL_FEE_MANAGER, TEST_PERP_GUARD_HOOK);
+        marketGovernor = deployControllerTimelock(CORE_OWNER);
+        PERP_FACTORY = new PerpFactory(
+            address(ACCOUNTING_TOKEN_IMPL),
+            PROTOCOL_FEE_MANAGER,
+            TEST_PERP_GUARD_HOOK,
+            address(new WithdrawalController())
+        );
         deployCodeTo("PerpGuardHook.sol", abi.encode(address(PERP_FACTORY)), TEST_PERP_GUARD_HOOK);
 
         // set protocol fee

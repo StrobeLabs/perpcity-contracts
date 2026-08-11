@@ -2,9 +2,11 @@
 pragma solidity 0.8.30;
 
 import {Perp} from "./Perp.sol";
+import "./libraries/Errors.sol";
 import "./libraries/Structs.sol";
 import {LibClone} from "@solady/src/utils/LibClone.sol";
 import {IPerpFactory} from "./interfaces/IPerpFactory.sol";
+import {IWithdrawalController} from "./interfaces/IWithdrawalController.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {IPerpGuardHook} from "./interfaces/IPerpGuardHook.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
@@ -31,19 +33,33 @@ contract PerpFactory is IPerpFactory {
     address public immutable ACCOUNTING_TOKEN_IMPL;
     IProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER;
     address public immutable PERP_GUARD_HOOK;
+    address public immutable WITHDRAWAL_CONTROLLER_IMPL;
 
     mapping(address => bool) public perps;
 
-    constructor(address accountingTokenImpl, IProtocolFeeManager protocolFeeManager, address perpGuardHook) {
+    constructor(
+        address accountingTokenImpl,
+        IProtocolFeeManager protocolFeeManager,
+        address perpGuardHook,
+        address withdrawalControllerImpl
+    ) {
         ACCOUNTING_TOKEN_IMPL = accountingTokenImpl;
         PROTOCOL_FEE_MANAGER = protocolFeeManager;
         PERP_GUARD_HOOK = perpGuardHook;
+        // A codeless implementation would make clone initialization succeed silently (delegatecall to empty
+        // code returns empty) while every later payout reverts decoding empty returndata.
+        if (withdrawalControllerImpl.code.length == 0) revert NotAContract();
+        WITHDRAWAL_CONTROLLER_IMPL = withdrawalControllerImpl;
     }
 
-    function createPerp(address owner, Modules memory modules, uint24 emaWindow, bytes32 salt)
-        external
-        returns (address perp)
-    {
+    function createPerp(
+        address owner,
+        address governor,
+        Modules memory modules,
+        uint24 emaWindow,
+        bytes32 salt,
+        WithdrawalConfig memory withdrawalConfig
+    ) external returns (address perp) {
         require(emaWindow != 0, EmaWindowTooLow());
 
         uint256 indexX96 = modules.beacon.index();
@@ -55,6 +71,7 @@ contract PerpFactory is IPerpFactory {
         address currency0 = LibClone.cloneDeterministic(ACCOUNTING_TOKEN_IMPL, keccak256(abi.encode(baseSalt, 0)));
         address currency1 = LibClone.cloneDeterministic(ACCOUNTING_TOKEN_IMPL, keccak256(abi.encode(baseSalt, 1)));
         if (currency0 > currency1) (currency0, currency1) = (currency1, currency0);
+        address controller = LibClone.cloneDeterministic(WITHDRAWAL_CONTROLLER_IMPL, keccak256(abi.encode(baseSalt, 2)));
 
         PoolKey memory poolKey = PoolKey({
             currency0: Currency.wrap(currency0),
@@ -68,8 +85,25 @@ contract PerpFactory is IPerpFactory {
         uint256 protocolFee = PROTOCOL_FEE_MANAGER.protocolFee();
 
         perp = address(
-            new Perp(PROTOCOL_FEE_MANAGER, protocolFee, owner, modules, poolKey, emaWindow, indexX96.toUint128())
+            new Perp(
+                PROTOCOL_FEE_MANAGER,
+                protocolFee,
+                owner,
+                governor,
+                controller,
+                modules,
+                poolKey,
+                emaWindow,
+                indexX96.toUint128()
+            )
         );
+        // The Perp constructor above calls the (creator-supplied) pricing module before this initialize runs.
+        // A malicious module could front-initialize the controller clone, but the factory's own initialize then
+        // reverts AlreadyInitialized, atomically reverting the whole creation - a self-DoS, never a hijack.
+        IWithdrawalController(controller)
+            .initialize(
+                perp, withdrawalConfig.capacity, withdrawalConfig.refillPerSecond, withdrawalConfig.challengeWindow
+            );
 
         int24 tick = POOL_MANAGER.initialize(poolKey, sqrtIndexX96);
         POOL_MANAGER.unlock(abi.encode(currency0, currency1, perp));

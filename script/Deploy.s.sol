@@ -8,6 +8,8 @@ import {PerpFactory} from "../src/PerpFactory.sol";
 import {PerpGuardHook} from "../src/PerpGuardHook.sol";
 import {ProtocolFeeManager} from "../src/ProtocolFeeManager.sol";
 import {AccountingToken} from "../src/AccountingToken.sol";
+import {WithdrawalController} from "../src/WithdrawalController.sol";
+import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {Pricing} from "../src/modules/Pricing.sol";
 import {Funding} from "../src/modules/Funding.sol";
 import {Fees} from "../src/modules/Fees.sol";
@@ -18,6 +20,7 @@ import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 
 contract Deploy is Script {
     address public immutable OWNER = vm.envAddress("OWNER");
+    uint256 public constant CONTROLLER_TIMELOCK_DELAY = 2 days;
 
     // Funding parameters, WAD-scaled.
     uint256 internal constant FUNDING_MAX_PER_DAY_PERCENT = 0.05e18;
@@ -93,13 +96,25 @@ contract Deploy is Script {
         moduleRegistry.transferOwnership(OWNER);
 
         AccountingToken accountingTokenImpl = new AccountingToken();
+        WithdrawalController withdrawalControllerImpl = new WithdrawalController();
+
+        // PerpCity's own market governor: OWNER proposes, execution is open (anyone may execute a matured
+        // operation), and the self-admin role is renounced so there is no backdoor. Passed as `governor` when
+        // creating PerpCity markets; independent creators supply their own.
+        address[] memory proposers = new address[](1);
+        proposers[0] = OWNER;
+        address[] memory executors = new address[](1);
+        executors[0] = address(0);
+        TimelockController timelock =
+            new TimelockController(CONTROLLER_TIMELOCK_DELAY, proposers, executors, address(0));
         ProtocolFeeManager protocolFeeManager = new ProtocolFeeManager(OWNER);
 
         address predictedFactory = vm.computeCreateAddress(msg.sender, vm.getNonce(msg.sender));
         (address perpGuardHookAddress, bytes32 hookSalt) = _findHookSalt(predictedFactory);
 
-        PerpFactory perpFactory =
-            new PerpFactory(address(accountingTokenImpl), protocolFeeManager, perpGuardHookAddress);
+        PerpFactory perpFactory = new PerpFactory(
+            address(accountingTokenImpl), protocolFeeManager, perpGuardHookAddress, address(withdrawalControllerImpl)
+        );
         require(address(perpFactory) == predictedFactory, "wrong predicted factory");
 
         PerpGuardHook perpGuardHook = new PerpGuardHook{salt: hookSalt}(address(perpFactory));
@@ -112,6 +127,8 @@ contract Deploy is Script {
         console2.log("fees", address(fees));
         console2.log("marginRatios", address(marginRatios));
         console2.log("priceImpact", address(priceImpact));
+        console2.log("withdrawalControllerImpl", address(withdrawalControllerImpl));
+        console2.log("marketGovernor", address(timelock));
         console2.log("perpFactory", address(perpFactory));
         console2.log("perpGuardHook", address(perpGuardHook));
         console2.logBytes32(hookSalt);

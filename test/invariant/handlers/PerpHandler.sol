@@ -11,6 +11,8 @@ import {GhostState} from "../ghosts/GhostState.sol";
 import {ActorManager} from "./ActorManager.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
+import {WithdrawalController} from "../../../src/WithdrawalController.sol";
+import {IWithdrawalController} from "../../../src/interfaces/IWithdrawalController.sol";
 import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import "../../../src/libraries/Structs.sol";
 
@@ -20,6 +22,9 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils {
     ActorManager public immutable actors;
     IdentityBeacon public immutable beacon;
     ECDSAVerifier public immutable verifier;
+    WithdrawalController public immutable controller;
+    address public immutable guardian;
+    address public immutable governor;
     uint256 public immutable signerPk;
     uint256 public immutable initialIndex;
 
@@ -35,7 +40,10 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils {
         IdentityBeacon _beacon,
         ECDSAVerifier _verifier,
         uint256 _signerPk,
-        uint256 _initialIndex
+        uint256 _initialIndex,
+        WithdrawalController _controller,
+        address _guardian,
+        address _governor
     ) {
         perp = _perp;
         ghosts = _ghosts;
@@ -44,6 +52,9 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils {
         verifier = _verifier;
         signerPk = _signerPk;
         initialIndex = _initialIndex;
+        controller = _controller;
+        guardian = _guardian;
+        governor = _governor;
     }
 
     function openMaker(uint256 actorSeed, uint128 marginRaw, uint128 liquidityRaw) external {
@@ -269,6 +280,81 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils {
             }
         }
         vm.stopPrank();
+    }
+
+    /// @dev Toggles the guardian release pause. Unpausing resets the auto-trip window, so this exercises
+    /// pause/reopen transitions against live flows.
+    function guardianPauseCycle() external {
+        if (controller.releasesPaused()) {
+            // Reopening is governed by the market governor; the real schedule/execute flow is covered in the
+            // unit suites, so here we exercise the post-execution effect directly.
+            vm.prank(governor);
+            try controller.unpauseReleases() {}
+            catch {
+                ghosts.bumpRevert();
+            }
+        } else {
+            vm.prank(guardian);
+            controller.pauseReleases();
+        }
+    }
+
+    /// @dev Pauses and reduces a random pending claim, exercising the recovery path (delta returns to the
+    /// market's bad-debt/insurance accounting) under live flows; unpauses nonzero remainders so they can
+    /// still release later.
+    function guardianReduceClaim(uint256 claimSeed, uint256 amountSeed) external {
+        uint256 next = controller.nextClaimId();
+        if (next <= 1) return;
+        uint256 claimId = 1 + (claimSeed % (next - 1));
+        (, uint128 currentAmount,,, IWithdrawalController.ClaimStatus status,) = controller.claims(claimId);
+        if (status != IWithdrawalController.ClaimStatus.Pending) return;
+
+        uint128 newAmount = uint128(bound(amountSeed, 0, uint256(currentAmount) - 1));
+        vm.startPrank(guardian);
+        controller.pauseClaim(claimId);
+        try controller.reduceClaim(claimId, newAmount, bytes32(claimSeed)) {
+            ghosts.bumpReduce();
+        } catch {
+            ghosts.bumpRevert();
+        }
+        vm.stopPrank();
+    }
+
+    /// @dev Tightens the bucket or raises the challenge window (bounded), interleaving guardian restriction
+    /// with live payouts and pending claims.
+    function guardianTighten(uint256 seed, uint128 capSeed) external {
+        vm.startPrank(guardian);
+        if (seed % 3 == 0) {
+            uint48 window = controller.challengeWindow();
+            if (window < 4 hours) {
+                try controller.increaseChallengeWindow(window + 1 hours) {}
+                catch {
+                    ghosts.bumpRevert();
+                }
+            }
+        } else {
+            (uint128 capacity,,,) = controller.rateLimit();
+            if (capacity > 0) {
+                uint128 newCap = uint128(bound(uint256(capSeed), 0, uint256(capacity) - 1));
+                try controller.lowerRateLimit(newCap, 0) {}
+                catch {
+                    ghosts.bumpRevert();
+                }
+            }
+        }
+        vm.stopPrank();
+    }
+
+    /// @dev Releases a random matured escrow claim; reverts (not ready, paused, completed) are expected.
+    function releaseClaim(uint256 claimSeed) external {
+        uint256 next = controller.nextClaimId();
+        if (next <= 1) return;
+        uint256 claimId = 1 + (claimSeed % (next - 1));
+        try controller.release(claimId) {
+            ghosts.bumpRelease();
+        } catch {
+            ghosts.bumpRevert();
+        }
     }
 
     /// @dev A full exit either closes the position outright or (for makers with residual exposure) converts it

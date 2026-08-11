@@ -37,11 +37,23 @@ struct Modules {
 }
 
 /// @dev Module set plus immutable and cached market context passed into PerpLogic.
+/// @dev Per-market withdrawal-controller configuration, supplied by the market creator at creation.
+struct WithdrawalConfig {
+    /// @dev Maximum instant-withdrawal burst.
+    uint128 capacity;
+    /// @dev Instant capacity restored per second.
+    uint128 refillPerSecond;
+    /// @dev Delay a queued claim waits before it may be released.
+    uint48 challengeWindow;
+}
+
 struct Env {
     Modules modules;
     PoolId poolId;
     uint256 emaWindow;
     uint256 protocolFee;
+    /// @dev The market's withdrawal controller; the zero address bypasses payout routing entirely.
+    address withdrawalController;
 }
 
 /* ROOT STORAGE */
