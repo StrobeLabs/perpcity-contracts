@@ -559,9 +559,18 @@ library PerpLogic {
     }
 
     function donate(PerpStorage storage s, uint128 amount) external {
+        uint256 insuranceCredit = creditInsurance(s.solvencyState, amount);
+        uint256 debtPayment;
         unchecked {
-            s.feeFund.insurance += creditInsurance(s.solvencyState, amount).toUint80();
+            // creditInsurance returns the portion left after bad-debt repayment, so this is bounded.
+            debtPayment = amount - insuranceCredit;
+            s.feeFund.insurance += insuranceCredit.toUint80();
         }
+        // Mechanism C — both legs of the donation. Unlike swap fees, a donation is fresh USDC that is not
+        // already represented in totalMargin. The slice that repays bad debt becomes active collateral
+        // backing the restored winning claims, so it must be credited to totalMargin (recapitalization);
+        // otherwise the incoming USDC is orphaned and the buckets drift below the balance.
+        s.solvencyState.totalMargin += debtPayment.toUint128();
         SafeTransferLib.safeTransferFrom(USDC, msg.sender, address(this), amount);
         emit Donated(msg.sender, amount, s.solvencyState.badDebt, s.feeFund.insurance);
     }
@@ -763,9 +772,13 @@ library PerpLogic {
     }
 
     function removeSwapFeesFromMargin(PerpStorage storage s, SwapResult memory sr) internal {
-        unchecked {
-            s.solvencyState.totalMargin -= (sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt).toUint128();
-        }
+        // Mechanism C — non-LP swap fees leave the withdrawable collateral pool and accrue in FeeFund
+        // buckets instead. Saturate at zero rather than subtracting `unchecked`: when accrued funding has
+        // driven the tracked margin below the fee owed, the baseline `-=` WRAPPED totalMargin to a near-
+        // uint128 value (rd2-M-05 "Taker Fees Wrap Total Margin", rd2-M-06 "Lazy Funding Wraps Total
+        // Margin" — both reach this one subtraction). `zeroFloorSub` settles correctly with no underflow.
+        uint256 fees = sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt;
+        s.solvencyState.totalMargin = uint256(s.solvencyState.totalMargin).zeroFloorSub(fees).toUint128();
     }
 
     function updateOpenInterest(PerpStorage storage s, int128 oldPerpDelta, int128 newPerpDelta) internal {
@@ -817,17 +830,30 @@ library PerpLogic {
 
         uint256 badDebt = equity.abs();
         uint256 insurance = s.feeFund.insurance;
-        if (badDebt <= insurance) {
+
+        // Mechanism C — both legs of the insurance spend (rd2-H-02). Insurance that absorbs a loss does
+        // not leave the contract: that USDC now backs the winning claim the loss created. Move it out of
+        // the insurance reserve and INTO the active collateral pool instead of silently retiring it, so
+        // `totalMargin + insurance` — and therefore the USDC the buckets must cover — stays invariant.
+        uint256 covered = badDebt > insurance ? insurance : badDebt;
+        if (covered != 0) {
             unchecked {
-                s.feeFund.insurance -= badDebt.toUint80();
+                s.feeFund.insurance = (insurance - covered).toUint80();
             }
-            return 0;
+            s.solvencyState.totalMargin += covered.toUint128();
         }
 
-        s.feeFund.insurance = 0;
+        if (badDebt <= insurance) return 0;
+
+        uint256 uncovered;
         unchecked {
-            s.solvencyState.badDebt += (badDebt - insurance).toUint128();
+            // `badDebt > insurance` guaranteed by the early return above.
+            uncovered = badDebt - insurance;
         }
+        // Checked accumulation: a single event is capped by toUint128() and the running total by the
+        // checked `+=`. A revert at the uint128 ceiling is strictly safer than a wrap, which would under-
+        // haircut later withdrawals (rd2-M-05/M-06 family — no unchecked bucket subtraction may wrap).
+        s.solvencyState.badDebt += uncovered.toUint128();
         emit BadDebtAccounted(badDebt, s.feeFund.insurance, s.solvencyState.badDebt);
     }
 
@@ -843,7 +869,19 @@ library PerpLogic {
         if (debt == 0) return originalAmt;
         if (margin == 0) revert NoSystemFunds();
 
-        uint256 fee = debt >= margin ? originalAmt : originalAmt.fullMulDivUp(debt, margin);
+        // Mechanism C — truthful socialization base. Every outstanding claim shares the loss, so the
+        // denominator is the FULL claim base: the active collateral pool PLUS the unpaid bad debt
+        // (the winning claims the loss created). Baseline prorated against `margin` alone, which both
+        //   (rd1-H-11) treated an inflated/stale totalMargin as the whole base, and
+        //   (rd2-H-05) omitted uninsured bad debt from the base,
+        // over-haircutting honest exits. `claimBase = margin + debt` reconciles the base with what is
+        // actually owed. `claimBase >= debt` always holds, so the ratio is a true fraction (<= 1) and
+        // the `fee > debt` clamp below only matters for rounding-up.
+        uint256 claimBase;
+        unchecked {
+            claimBase = margin + debt;
+        }
+        uint256 fee = originalAmt.fullMulDivUp(debt, claimBase);
         if (fee > debt) fee = debt;
 
         unchecked {
