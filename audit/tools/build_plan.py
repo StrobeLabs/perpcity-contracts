@@ -33,10 +33,10 @@ ANALYSIS = REPO / "audit" / "analysis"
 
 TIERS = [
     ("Structural spine", "Carries every Critical and High — this is the rework.",
-     ["A", "B", "C", "D", "E", "F", "G", "H", "J", "K", "L"]),
+     ["A", "B", "C", "D", "E", "F", "G", "H", "J", "K", "L", "Y"]),
     ("Accounting & safety hardening", "Correctness and liveness backstops.", ["M", "I", "N"]),
     ("Config & trust surface", "Where the decentralization filter bites — prefer mechanical over trusted.",
-     ["O", "P", "S", "T", "U"]),
+     ["O", "P", "S", "T"]),
     ("Surface & informational", "Mostly small fixes or documented accepts.", ["Q", "R", "V", "W", "X"]),
 ]
 SEV = ["Critical", "High", "Medium", "Low", "Info"]

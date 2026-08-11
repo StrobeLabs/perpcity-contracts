@@ -1,1 +1,1852 @@
-[{"id": "A", "label": "Manipulable/transient price in a risk decision, or an unbounded/unguarded action", "description": "A post-swap spot, same-block/frozen mark, freshly-jumped index, or long-idle EMA snapshot drives a margin gate, liquidation/backstop eligibility, or PnL; or a state-changing action carries no price/mark bound, deadline, or post-action health invariant.", "structural_change": "Route every risk decision through one manipulation-resistant price and attach caller price/mark bounds, deadlines, or health-improved invariants to sensitive actions.", "weight": 45, "n": 16, "reproduced_count": 7, "regions": ["Solvency & bad-debt accounting (choke/mandatory-prefix)", "Funding / accrual engine (choke/mandatory-prefix)"], "commits_retired": ["5c5af96 m-06 fix (#180)"], "unmerged_branches": ["fix/funding-cap-uses-mark-price", "fix/backstop-margin-input-bound"], "members": [{"uid": "rd3-H-01", "severity": "High", "round": "rd3", "title": "Position Actions Lack Mark-Price Bounds", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/H-01 3a58bda5828c81ff8098c1ec2ea3dcbc.md", "reproduced": true, "test": "test_rd3_H_01_open_lacks_mark_price_bound", "evidence": "PASS \u2014 asserted bad outcome held", "region": "positions"}, {"uid": "rd3-L-16", "severity": "Low", "round": "rd3", "title": "Partial liquidation can turn a pending full close into an opposite-side position", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/L-16 3ad8bda5828c8034bc90d3c89008115a.md", "reproduced": false, "test": "", "evidence": "", "region": "positions"}, {"uid": "rd3-C-02", "severity": "Critical", "round": "rd3", "title": "Same-block mark manipulation enables profitable atomic self-liquidation", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/C-02 3ad8bda5828c805296f2f8e245acb6b9.md", "reproduced": true, "test": "test_rd3_C_02_same_block_mark_manipulation_self_liquidation", "evidence": "PASS \u2014 asserted bad outcome held", "region": "accrual"}, {"uid": "rd3-H-07", "severity": "High", "round": "rd3", "title": "Transient Mark PnL Bypasses Initial Margin", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/H-07 3ac8bda5828c80e783f9d64ee0d9debc.md", "reproduced": true, "test": "test_rd3_H_07_transient_mark_pnl_bypasses_initial_margin", "evidence": "PASS \u2014 asserted bad outcome held", "region": "accrual"}, {"uid": "rd1-M-13", "severity": "Medium", "round": "rd1", "title": "Same-Block Beacon EMA Desync", "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/M-13 3768bda5828c81d48250ebf647647a2e.md", "reproduced": false, "test": "", "evidence": "", "region": "accrual"}, {"uid": "rd3-M-09", "severity": "Medium", "round": "rd3", "title": "Self-matched trades can modestly bias maker funding receipts", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-09 3ab8bda5828c8042b43ae56b0072eb17.md", "reproduced": false, "test": "", "evidence": "", "region": "accrual"}, {"uid": "rd3-M-03", "severity": "Medium", "round": "rd3", "title": "Taker Limits Exclude Dynamic Swap Fees", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-03 3a58bda5828c8164bf5ff2de16e964d8.md", "reproduced": false, "test": "", "evidence": "", "region": "fees"}, {"uid": "rd2-H-01", "severity": "High", "round": "rd2", "title": "Spot-Mark Backstops Can Seize Healthy Positions", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/H-01 3848bda5828c80f394c0cef29ccc8e8b.md", "reproduced": true, "test": "test_rd2_H_01_spot_mark_backstop_seizes_healthy", "evidence": "PASS after tuning \u2014 drain index 0.543x + attacker push -0.25e6 lands victim in the narrow band where honest backstop reverts NotLiquidatable but the manipulated", "region": "solvency"}, {"uid": "rd2-H-03", "severity": "High", "round": "rd2", "title": "Taker Liquidation Sandwich", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/H-03 3888bda5828c803399d7e9e3279813ca.md", "reproduced": true, "test": "test_rd2_H_03_liquidation_sandwich", "evidence": "PASS \u2014 asserted bad outcome held", "region": "solvency"}, {"uid": "rd3-H-09", "severity": "High", "round": "rd3", "title": "Mark\u2013AMM divergence hides executable insolvency", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/H-09 3ad8bda5828c8098a9bfc663a4e28c2f.md", "reproduced": true, "test": "test_rd3_H_09_mark_amm_divergence_hides_insolvency", "evidence": "PASS after tuning \u2014 multi-swap ratchet drives the position under its liq threshold at the executable AMM price while liquidateTaker reverts NotLiquidatable off ", "region": "solvency"}, {"uid": "rd1-M-06", "severity": "Medium", "round": "rd1", "title": "Missing Check In Liquidation Flow", "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/M-06 3728bda5828c81168f52dc43d729e09d.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}, {"uid": "rd3-M-07", "severity": "Medium", "round": "rd3", "title": "Margin operations lack bad-debt slippage protection", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-07 3ab8bda5828c805bbafcca71d338b18b.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}, {"uid": "rd3-M-18", "severity": "Medium", "round": "rd3", "title": "Partial liquidations can sandwich pending maker backstops", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-18 3ad8bda5828c802984f2f235a6059da3.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}, {"uid": "rd1-I-02", "severity": "Info", "round": "rd1", "title": "Mixed Composite Beacon Updates", "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/I-02 3768bda5828c81b08709f68481f65871.md", "reproduced": false, "test": "", "evidence": "", "region": ""}, {"uid": "rd3-I-07", "severity": "Info", "round": "rd3", "title": "Bundled group reports create live-spot moves absent from wall-clock TWAP", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-07 3ab8bda5828c80b4bd20c6a5f19ee593.md", "reproduced": false, "test": "", "evidence": "", "region": ""}, {"uid": "rd3-H-05", "severity": "High", "round": "rd3", "title": "EMA-Anchored Price Bounds Enable Profitable Ratchet Liquidations", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/H-05 3ac8bda5828c80909756ced02bb062c5.md", "reproduced": true, "test": "test_rd3_H_05_ema_anchored_ratchet_bypasses_beacon", "evidence": "PASS \u2014 asserted bad outcome held", "region": "amm-settlement"}]}, {"id": "E", "label": "Fee-model / rounding-direction / module-config edge", "description": "Fee on the wrong basis, low/zero-fee or unbounded-fee config, one-wei floors, or value-leaking/partition-dependent rounding (dropped remainders, floored buckets, wrong rounding direction).", "structural_change": "Fix the fee basis, validate config against worst-case solvency/aggregate caps, and carry remainders / round conservatively.", "weight": 24, "n": 20, "reproduced_count": 3, "regions": ["Solvency & bad-debt accounting (choke/mandatory-prefix)", "Fee fund & protocol fees (choke/mandatory-prefix)"], "commits_retired": ["3924ed2 m-16 fix (#183)", "88ac7f1 l-08 fix (#186)", "6e07e2f internal fee accounting (#", "e33e801 docs(perpcity): clarify sF"], "unmerged_branches": ["fix/aggregate-swap-fee-cap", "fix/document-utilization-precision"], "members": [{"uid": "rd3-L-14", "severity": "Low", "round": "rd3", "title": "Forced partial maker liquidations discard LP and utilization fee remainders", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/L-14 3ad8bda5828c80fb9888f1dd29b54057.md", "reproduced": false, "test": "", "evidence": "", "region": "tick-funding"}, {"uid": "rd1-H-04", "severity": "High", "round": "rd1", "title": "Post-Swap Donation Misallocates LP Fees", "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/H-04 3728bda5828c812bb09bee4502d89278.md", "reproduced": true, "test": "test_rd1_H_04_post_swap_donation_misallocates_lp_fees", "evidence": "PASS \u2014 asserted bad outcome held", "region": "fees"}, {"uid": "rd3-H-04", "severity": "High", "round": "rd3", "title": "Unsafe Low-Fee Configurations Enable Profitable Atomic Self-Liquidation", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/H-04 3ac8bda5828c80a3a3d9ebf6a1b7a31e.md", "reproduced": true, "test": "test_rd3_H_04_low_fee_atomic_self_liquidation", "evidence": "PASS \u2014 asserted bad outcome held", "region": "fees"}, {"uid": "rd3-L-03", "severity": "Low", "round": "rd3", "title": "Swap-Fee Limit Excludes the Protocol Fee", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/L-03 3a38bda5828c81518a20e8cf1f10271c.md", "reproduced": false, "test": "", "evidence": "", "region": "fees"}, {"uid": "rd3-I-04", "severity": "Info", "round": "rd3", "title": "Liquidation Fee Can Be Set to 100%", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-04 3a58bda5828c8176ac34c7191f9c811a.md", "reproduced": false, "test": "", "evidence": "", "region": "fees"}, {"uid": "rd3-I-23", "severity": "Info", "round": "rd3", "title": "Post-socialization fee split assigns rounding residuals to creator", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-23 3ad8bda5828c80cfb590ce3ec0b2f0f1.md", "reproduced": false, "test": "", "evidence": "", "region": "fees"}, {"uid": "rd2-L-09", "severity": "Low", "round": "rd2", "title": "Rounded-up maker capacity proration causes dust-scale cap drift", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/L-09 38f8bda5828c80f28c33c614d606abc4.md", "reproduced": false, "test": "", "evidence": "", "region": "capacity"}, {"uid": "rd3-L-02", "severity": "Low", "round": "rd3", "title": "Six-decimal utilization flooring slightly underprices utilization fees", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/L-02 3a08bda5828c8000a51fd2d9375a9a07.md", "reproduced": false, "test": "", "evidence": "", "region": "capacity"}, {"uid": "rd3-L-10", "severity": "Low", "round": "rd3", "title": "Per-maker capacity remainders understate global capacity and inflate utilization fees", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/L-10 3ad8bda5828c8036ac94cb177c18c68e.md", "reproduced": false, "test": "", "evidence": "", "region": "capacity"}, {"uid": "rd2-I-12", "severity": "Info", "round": "rd2", "title": "Zero-capacity shadow liquidity dilutes honest LP fees", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/I-12 38f8bda5828c80c3895aff91c28a0376.md", "reproduced": false, "test": "", "evidence": "", "region": "capacity"}, {"uid": "rd3-I-21", "severity": "Info", "round": "rd3", "title": "Utilization proration discards sub-atom maker earnings dust", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-21 3ad8bda5828c807692ebf6cb201fb3ff.md", "reproduced": false, "test": "", "evidence": "", "region": "capacity"}, {"uid": "rd1-M-16", "severity": "Medium", "round": "rd1", "title": "Liquidation Fees Use Post-Liquidation Price", "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/M-16 3768bda5828c81be8767e005dba540f7.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}, {"uid": "rd3-M-08", "severity": "Medium", "round": "rd3", "title": "Split maker liquidations repeatedly charge unchanged residual notional", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-08 3ab8bda5828c800eade0c87ecbcc3609.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}, {"uid": "rd1-L-08", "severity": "Low", "round": "rd1", "title": "Health Check Adds One To Position Value", "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/L-08 3728bda5828c80f7b422d7f5ad153897.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}, {"uid": "rd3-L-15", "severity": "Low", "round": "rd3", "title": "Chunked maker liquidations reduce fees through repeated flooring", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/L-15 3ad8bda5828c809ba565cbcf46d19b6e.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}, {"uid": "rd3-I-13", "severity": "Info", "round": "rd3", "title": "Excessive permitted fees can block insolvent taker liquidations", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-13 3ad8bda5828c809cb416f91a172b1e34.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}, {"uid": "rd3-I-14", "severity": "Info", "round": "rd3", "title": "Zero backstop margin ratio permanently disables backstop rescue", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-14 3ad8bda5828c80a2b98dcddb93342549.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}, {"uid": "rd3-H-08", "severity": "High", "round": "rd3", "title": "One-wei mark floor enables undercollateralized shorts and bad debt", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/H-08 3a58bda5828c8037bd5af597bce35e52.md", "reproduced": true, "test": "test_rd3_H_08_one_wei_mark_floor_undercollateralized_short", "evidence": "PASS \u2014 asserted bad outcome held", "region": "amm-settlement"}, {"uid": "rd3-I-09", "severity": "Info", "round": "rd3", "title": "Zero Price-Impact Bound Freezes Swaps", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-09 3ad8bda5828c8046b66ace1ae29cb824.md", "reproduced": false, "test": "", "evidence": "", "region": "amm-settlement"}, {"uid": "rd1-L-07", "severity": "Low", "round": "rd1", "title": "Signed Fixed-Point Rounds Toward Zero", "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/L-07 3728bda5828c80aca205cf81713e6129.md", "reproduced": false, "test": "", "evidence": "", "region": ""}]}, {"id": "F", "label": "Tick-traversal & maker/dust accounting", "description": "Tick replay starting from the wrong tick or skipping a boundary, dust/residual amount0 hiding directional maker exposure, zero-output dust swap steps, or maker/taker misclassification.", "structural_change": "Replay ticks from the current tick, book residual amount0 into OI/margin (reclassify to taker on material residual), and stop swap steps that produce zero output.", "weight": 20, "n": 6, "reproduced_count": 2, "regions": ["Tick-scoped funding accumulators", "Position & liquidity ledger (choke/mandatory-prefix)"], "commits_retired": ["d04fdd6 h-02 fix: cross the curren"], "unmerged_branches": ["terminal-tick-liveness-fix", "origin/C-02-fix"], "members": [{"uid": "rd2-C-01", "severity": "Critical", "round": "rd2", "title": "Zero-For-One Tick Replay Can Skip Current Boundary", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/C-01 3848bda5828c809c9076f2d5b6fc4f4c.md", "reproduced": true, "test": "test_rd2_C_01_zero_for_one_skips_current_boundary", "evidence": "PASS \u2014 asserted bad outcome held", "region": "tick-funding"}, {"uid": "rd2-C-02", "severity": "Critical", "round": "rd2", "title": "Dust maker liquidity hides residual exposure from OI and margin checks", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/C-02 38f8bda5828c8022a3c8fcb44a6ea590.md", "reproduced": true, "test": "test_rd2_C_02_dust_maker_hides_exposure", "evidence": "PASS after tuning \u2014 added a second maker for standing long capacity so the dust-removal adjustMaker no longer trips LongUtilizationExceeded; residual short stay", "region": "tick-funding"}, {"uid": "rd2-L-10", "severity": "Low", "round": "rd2", "title": "V4 rounding dust can block final maker exit without opposite capacity", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/L-10 38f8bda5828c803eba0ecb71bee221ea.md", "reproduced": false, "test": "", "evidence": "", "region": "tick-funding"}, {"uid": "rd3-M-21", "severity": "Medium", "round": "rd3", "title": "Dust liquidity lets directional maker residuals bypass taker OI and utilization fees", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-21 3ad8bda5828c80b3a550fb60594af976.md", "reproduced": false, "test": "", "evidence": "", "region": "positions"}, {"uid": "rd3-L-12", "severity": "Low", "round": "rd3", "title": "High liquidity permits stationary zero-quote exact-input shorts", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/L-12 3ad8bda5828c80db9d7ceee35148f4c6.md", "reproduced": false, "test": "", "evidence": "", "region": "positions"}, {"uid": "rd2-I-10", "severity": "Info", "round": "rd2", "title": "Dust ranges can add zero-output exact-output liquidation tolls", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/I-10 38f8bda5828c80678cf2ea710f8d0192.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}]}, {"id": "D", "label": "Capacity/OI/price-impact accounting diverges from executable liquidity", "description": "Capacity, OI, or price-impact uses a basis (add-time price, out-of-range or remote maker liquidity, reported capacity) that diverges from liquidity actually executable in the close/liquidation direction, so caps mislead and closes/liquidations freeze.", "structural_change": "Tie capacity/utilization to swap-direction-executable liquidity within price-impact bounds and make debit/credit symmetric across remove/add.", "weight": 18, "n": 7, "reproduced_count": 4, "regions": ["Open interest & capacity", "Tick-scoped funding accumulators"], "commits_retired": [], "unmerged_branches": ["taker-early-utilization-check"], "members": [{"uid": "rd2-I-16", "severity": "Info", "round": "rd2", "title": "Terminal MAX_TICK leaves no active maker liquidity for buy-side fills", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/I-16 38f8bda5828c8068b0d8ce461e8fdffe.md", "reproduced": false, "test": "", "evidence": "", "region": "tick-funding"}, {"uid": "rd1-H-05", "severity": "High", "round": "rd1", "title": "Validations can prevent AMM/index convergence", "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/H-05 3728bda5828c8113a62cc683b70207b6.md", "reproduced": true, "test": "test_rd1_H_05_validations_block_amm_moving_trade", "evidence": "PASS \u2014 asserted bad outcome held", "region": "capacity"}, {"uid": "rd2-H-04", "severity": "High", "round": "rd2", "title": "Transient-price maker cycles under-account capacity below executable liquidity", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/H-04 38f8bda5828c801c850be97e4402b6ea.md", "reproduced": true, "test": "test_rd2_H_04_removeReadd_ratchets_capacity_below_liquidity", "evidence": "PASS \u2014 asserted bad outcome held", "region": "capacity"}, {"uid": "rd2-H-07", "severity": "High", "round": "rd2", "title": "Stripping in-range liquidity while OOR capacity remains freezes underwater taker liquidations", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/H-07 38f8bda5828c80a79ba3e7939c9ee54e.md", "reproduced": true, "test": "test_rd2_H_07_full_close_reverts_while_utilization_valid", "evidence": "PASS \u2014 asserted bad outcome held", "region": "capacity"}, {"uid": "rd3-H-06", "severity": "High", "round": "rd3", "title": "Reported capacity does not guarantee executable close liquidity", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/H-06 3ac8bda5828c806ca3dfcc8549654234.md", "reproduced": true, "test": "test_rd3_H_06_liquidation_frozen_baddebt_unrealized", "evidence": "PASS \u2014 asserted bad outcome held", "region": "capacity"}, {"uid": "rd3-M-06", "severity": "Medium", "round": "rd3", "title": "Remote low-price maker ranges capture utilization rent with cheap capacity", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-06 3a58bda5828c8009b25dd8b72508607b.md", "reproduced": false, "test": "", "evidence": "", "region": "capacity"}, {"uid": "rd3-I-12", "severity": "Info", "round": "rd3", "title": "Bitmap-word segmentation leaves irreducible exact-fill residual", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-12 3ad8bda5828c80da8e48ce0b15222178.md", "reproduced": false, "test": "", "evidence": "", "region": "capacity"}]}, {"id": "C", "label": "One-sided/incomplete ledger update drifts solvency buckets from real USDC", "description": "A settlement updates one balance but not its pair, so totalMargin/badDebt/insurance/feeFund (and the socialization denominator) diverge from actual USDC held.", "structural_change": "Update both legs of every settlement and reconcile totalMargin/badDebt/insurance against real balances when booking losses.", "weight": 16, "n": 5, "reproduced_count": 3, "regions": ["Solvency & bad-debt accounting (choke/mandatory-prefix)", "Fee fund & protocol fees (choke/mandatory-prefix)"], "commits_retired": [], "unmerged_branches": ["fix/donation-recapitalization-accounting", "origin/h-05-fix"], "members": [{"uid": "rd2-M-05", "severity": "Medium", "round": "rd2", "title": "Taker Fees Wrap Total Margin", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/M-05 3888bda5828c8024b232d54d34befdcf.md", "reproduced": false, "test": "", "evidence": "", "region": "fees"}, {"uid": "rd1-H-11", "severity": "High", "round": "rd1", "title": "Bad-Debt Socialization Uses Inflated totalMargin", "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/H-11 3768bda5828c81819dcbe56b65886850.md", "reproduced": true, "test": "test_rd1_H_11_inflated_total_margin", "evidence": "PASS \u2014 asserted bad outcome held", "region": "solvency"}, {"uid": "rd2-H-02", "severity": "High", "round": "rd2", "title": "Insurance Spend Skews Solvency", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/H-02 3888bda5828c80c2b914c49f5bb668d9.md", "reproduced": true, "test": "test_rd2_H_02_insurance_spend_skews_solvency", "evidence": "PASS \u2014 asserted bad outcome held", "region": "solvency"}, {"uid": "rd2-H-05", "severity": "High", "round": "rd2", "title": "Uninsured bad debt omitted from socialization claim base", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/H-05 38f8bda5828c80c48eedee7983e32ba5.md", "reproduced": true, "test": "test_rd2_H_05_uninsured_debt_omitted_from_claim_base", "evidence": "PASS \u2014 asserted bad outcome held", "region": "solvency"}, {"uid": "rd2-M-06", "severity": "Medium", "round": "rd2", "title": "Lazy Funding Wraps Total Margin", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/M-06 3888bda5828c80448dafd133696cc331.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}]}, {"id": "J", "label": "Lazy accrual not checkpointed/split at a rate/oracle/config boundary", "description": "Lazy funding/utilization/EMA accrual settles an entire idle interval at one cached rate or the latest spot, and config/module/beacon setters mutate params without a prior touch(), so a boundary crossed mid-interval is ignored.", "structural_change": "Checkpoint (touch/settle) before any rate/oracle/module/beacon change and split accrual at boundaries within the interval.", "weight": 16, "n": 10, "reproduced_count": 2, "regions": ["Funding / accrual engine (choke/mandatory-prefix)", "Admin / timelock / module config"], "commits_retired": ["89699b5 m-05 fix (#178)", "08e2efb h-03 fix (#175)"], "unmerged_branches": [], "members": [{"uid": "rd1-H-03", "severity": "High", "round": "rd1", "title": "refreshRatesAndEmas uses post-swap price", "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/H-03 36d8bda5828c818887dbd86d1857c092.md", "reproduced": true, "test": "test_rd1_H_03_refresh_uses_post_swap_price", "evidence": "PASS \u2014 asserted bad outcome held", "region": "accrual"}, {"uid": "rd3-H-02", "severity": "High", "round": "rd3", "title": "Sandwiched reports poison index EMA and enable wrongful taker backstops", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/H-02 3a78bda5828c80938dc2d82e8367ed8a.md", "reproduced": true, "test": "test_rd3_H_02_poisoned_index_ema_enables_wrongful_backstop", "evidence": "PASS \u2014 asserted bad outcome held", "region": "accrual"}, {"uid": "rd3-L-17", "severity": "Low", "round": "rd3", "title": "Utilization-curve updates require each market to refresh its cached rates", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/L-17 3ad8bda5828c80f1bdcec4f70245f288.md", "reproduced": false, "test": "", "evidence": "", "region": "accrual"}, {"uid": "rd2-I-04", "severity": "Info", "round": "rd2", "title": "Funding Uses Cached Rate", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/I-04 3888bda5828c80539adec60fc7bf522f.md", "reproduced": false, "test": "", "evidence": "", "region": "accrual"}, {"uid": "rd2-I-06", "severity": "Info", "round": "rd2", "title": "Util Fees Use Latest Beacon Spot", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/I-06 3888bda5828c801cbaf2f24fe4344979.md", "reproduced": false, "test": "", "evidence": "", "region": "accrual"}, {"uid": "rd1-M-15", "severity": "Medium", "round": "rd1", "title": "`setBeacon()` Does Not Accrue Before Switching", "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/M-15 3768bda5828c81828228e21947a172e5.md", "reproduced": false, "test": "", "evidence": "", "region": ""}, {"uid": "rd2-I-03", "severity": "Info", "round": "rd2", "title": "Beacon Switch Keeps Old EMA", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/I-03 3888bda5828c80e18130f7b528b7ca06.md", "reproduced": false, "test": "", "evidence": "", "region": ""}, {"uid": "rd3-M-11", "severity": "Medium", "round": "rd3", "title": "Beacon Updates Do Not Checkpoint Perp Markets", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-11 3ab8bda5828c81718baae38c35ba53fe.md", "reproduced": false, "test": "", "evidence": "", "region": ""}, {"uid": "rd1-M-05", "severity": "Medium", "round": "rd1", "title": "Missing `touch` On Module Updates", "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/M-05 3728bda5828c81ca80b6d0bfea72d082.md", "reproduced": false, "test": "", "evidence": "", "region": "admin-config"}, {"uid": "rd3-L-09", "severity": "Low", "round": "rd3", "title": "Stale timelocked beacon migrations let third parties liquidate healthy positions", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/L-09 3ad8bda5828c805185d1d7189eca3dff.md", "reproduced": false, "test": "", "evidence": "", "region": "admin-config"}]}, {"id": "B", "label": "Initial-margin gate uses the liquidation threshold on exposure increase", "description": "adjustTaker (or an open/increase path) selects the health tier by marginDelta sign instead of the exposure change, so exposure can grow while only the looser liquidation ratio is enforced.", "structural_change": "Key the health gate on the adjustment's economic effect and require the initial-margin ratio whenever exposure increases or flips.", "weight": 14, "n": 3, "reproduced_count": 2, "regions": ["Position & liquidity ledger (choke/mandatory-prefix)"], "commits_retired": ["c069743 h-06 fix (#176)"], "unmerged_branches": [], "members": [{"uid": "rd3-C-01", "severity": "Critical", "round": "rd3", "title": "Exposure increases bypass the initial margin requirement", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/C-01 3ac8bda5828c802db821f42e3ed517d0.md", "reproduced": true, "test": "test_rd3_C_01_exposure_increase_bypasses_initial_margin", "evidence": "PASS \u2014 asserted bad outcome held", "region": "positions"}, {"uid": "rd1-H-06", "severity": "High", "round": "rd1", "title": "adjustTaker\u00a0Allows Expo Below Init Margin", "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/H-06 3738bda5828c81cc8aa0fe3a6b625589.md", "reproduced": true, "test": "test_rd1_H_06_adjustTaker_withdraw_below_init_margin", "evidence": "PASS \u2014 asserted bad outcome held", "region": "positions"}, {"uid": "rd3-M-22", "severity": "Medium", "round": "rd3", "title": "adjustTaker absolute health gate blocks incremental deleveraging", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-22 3ad8bda5828c8075989fc5f48bce72b6.md", "reproduced": false, "test": "", "evidence": "", "region": "positions"}]}, {"id": "L", "label": "Health/eligibility/exit valuation omits mandatory costs or lazily-realized losses", "description": "A solvency-gating check (liquidation eligibility, health, withdrawal/close-at-par) values the position without mandatory settlement costs (close swap fees, liq fee) or without crystallizing pending/lazy shared-pool losses, so a doomed or impaired position passes or is paid at par.", "structural_change": "Fold all mandatory settlement costs and the bad-debt/lazy-loss haircut into the eligibility/health/exit valuation before it gates or pays.", "weight": 12, "n": 7, "reproduced_count": 0, "regions": ["Solvency & bad-debt accounting (choke/mandatory-prefix)"], "commits_retired": [], "unmerged_branches": [], "members": [{"uid": "rd1-M-08", "severity": "Medium", "round": "rd1", "title": "Liquidation Fee Excluded From Eligibility", "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/M-08 3738bda5828c810d960be19c06676e76.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}, {"uid": "rd1-M-18", "severity": "Medium", "round": "rd1", "title": "Users can avoid socialized losses", "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/M-18 3768bda5828c815ba2f8d7679a141b79.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}, {"uid": "rd2-M-01", "severity": "Medium", "round": "rd2", "title": "Winning Takers Can Exit Before Maker Losses Settle", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/M-01 3848bda5828c80b0a0c5eb7300ca1574.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}, {"uid": "rd2-M-02", "severity": "Medium", "round": "rd2", "title": "Bad Debt Ignored In Health Checks", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/M-02 3888bda5828c80369cf2c31ec4a2d8d8.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}, {"uid": "rd2-M-03", "severity": "Medium", "round": "rd2", "title": "Insolvent Liquidations Pay Fees", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/M-03 3888bda5828c80cd9bdeec86ba379397.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}, {"uid": "rd3-M-16", "severity": "Medium", "round": "rd3", "title": "Taker liquidation eligibility ignores mandatory swap fees", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-16 3ac8bda5828c802cb4b3fc556d115586.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}, {"uid": "rd2-I-17", "severity": "Info", "round": "rd2", "title": "Taker liquidation eligibility ignores mandatory swap fees", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/I-17 38f8bda5828c80e88a9de6dacde8991f.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}]}, {"id": "H", "label": "Maker->taker conversion branch diverges from openTaker semantics", "description": "The maker-close/convert branch enforces settled-margin/solvency without netting the full close-equity path (funding + residual perp amount0) and without openTaker's MIN_OPENING_MARGIN/initial-margin check.", "structural_change": "Make the conversion branch replicate openTaker: net funding + residual perp value into equity and enforce MIN_OPENING_MARGIN before storing the taker.", "weight": 10, "n": 5, "reproduced_count": 1, "regions": ["Tick-scoped funding accumulators", "Solvency & bad-debt accounting (choke/mandatory-prefix)"], "commits_retired": ["47ca72b h-07 fix (#177)"], "unmerged_branches": ["maker-conversion-min-margin-fix", "maker-conversion-quote-leg-fix", "secure-residual-positions-from-partial-closes"], "members": [{"uid": "rd1-M-17", "severity": "Medium", "round": "rd1", "title": "Unnecessary Maker Position Close DoS", "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/M-17 3768bda5828c81b1b556fb3b1a606ed8.md", "reproduced": false, "test": "", "evidence": "", "region": "tick-funding"}, {"uid": "rd2-M-13", "severity": "Medium", "round": "rd2", "title": "Maker conversion checks quote debt before valuing residual perps", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/M-13 38f8bda5828c80a5ba39cd8b1fe9b514.md", "reproduced": false, "test": "", "evidence": "", "region": "tick-funding"}, {"uid": "rd3-M-14", "severity": "Medium", "round": "rd3", "title": "Unnecessary Maker Position Close DoS", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-14 3ab8bda5828c80ccb22ccda8eac48d54.md", "reproduced": false, "test": "", "evidence": "", "region": "tick-funding"}, {"uid": "rd2-I-11", "severity": "Info", "round": "rd2", "title": "Maker-to-taker conversion skips MIN_OPENING_MARGIN floor", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/I-11 38f8bda5828c80c89222df6880240ada.md", "reproduced": false, "test": "", "evidence": "", "region": "tick-funding"}, {"uid": "rd1-H-07", "severity": "High", "round": "rd1", "title": "Insurance Fund Charged For Solvent Positions", "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/H-07 3748bda5828c815fbc40fac6737f0cfa.md", "reproduced": true, "test": "test_rd1_H_07_insurance_charged_for_solvent_maker_residual", "evidence": "PASS \u2014 asserted bad outcome held", "region": "solvency"}]}, {"id": "G", "label": "Oracle/beacon liveness & index-domain validation", "description": "A stale or replayed beacon/signed price is accepted without a freshness/expiry check, or an index is consumed without validating it against the consumer/AMM price domain before downcast.", "structural_change": "Enforce max-age/expiry on every consumed price and validate each live index against the supported domain before use/downcast.", "weight": 9, "n": 6, "reproduced_count": 1, "regions": ["Admin / timelock / module config"], "commits_retired": ["ee618bd l-12 fix (#188)"], "unmerged_branches": ["fix/bounded-index-realized-liquidation-fees"], "members": [{"uid": "rd1-H-10", "severity": "High", "round": "rd1", "title": "Perp Markets Accept Stale Beacon Prices", "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/H-10 3758bda5828c814fa542c5260538a993.md", "reproduced": true, "test": "test_rd1_H_10_stale_beacon_prices", "evidence": "PASS \u2014 asserted bad outcome held", "region": ""}, {"uid": "rd2-I-01", "severity": "Info", "round": "rd2", "title": "Oracle Reports Lack Expiry", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/I-01 3848bda5828c8006abf9c7947e570507.md", "reproduced": false, "test": "", "evidence": "", "region": ""}, {"uid": "rd1-L-12", "severity": "Low", "round": "rd1", "title": "Beacon Index Is Downcast Without Bounds Check", "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/L-12 3768bda5828c8182be0bdd8110e01c64.md", "reproduced": false, "test": "", "evidence": "", "region": ""}, {"uid": "rd2-L-14", "severity": "Low", "round": "rd2", "title": "Unbounded Exceeds Consumer Domains", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/L-14 38f8bda5828c8162876df0aaddd48560.md", "reproduced": false, "test": "", "evidence": "", "region": ""}, {"uid": "rd2-L-11", "severity": "Low", "round": "rd2", "title": "Bounded round-trip can brick perps on first zero-delta update", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/L-11 38f8bda5828c8020ac84f0406712add2.md", "reproduced": false, "test": "", "evidence": "", "region": ""}, {"uid": "rd3-M-02b", "severity": "Medium", "round": "rd3", "title": "Out-of-domain beacon index lets liquidators drain shared collateral through mark-priced fees", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-02 3a48bda5828c8099a7dbd57fbf87db86.md", "reproduced": false, "test": "", "evidence": "", "region": "admin-config"}]}, {"id": "K", "label": "Swap-fee accrual/claim not sequenced through the bad-debt/loss-socialization waterfall", "description": "Creator/protocol/insurance swap fees accrue or are claimed out of order relative to bad debt (escaping socialization or diverting from insurance), the socialization denominator omits opening collateral, or liquidator rewards are wrongly haircut.", "structural_change": "Define one explicit swap-fee insolvency waterfall (insurance->badDebt before creator/protocol), include opening collateral in the denominator, and exempt reward payouts from socialization.", "weight": 9, "n": 6, "reproduced_count": 0, "regions": ["Fee fund & protocol fees (choke/mandatory-prefix)", "Solvency & bad-debt accounting (choke/mandatory-prefix)"], "commits_retired": ["a20db7d l-09 fix (#187)"], "unmerged_branches": [], "members": [{"uid": "rd1-M-07", "severity": "Medium", "round": "rd1", "title": "Fee withdrawals bypass bad-debt socialization", "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/M-07 36d8bda5828c80369b77c9ca0b5ba487.md", "reproduced": false, "test": "", "evidence": "", "region": "fees"}, {"uid": "rd3-M-20", "severity": "Medium", "round": "rd3", "title": "Opening collateral is omitted from same-transaction fee socialization", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-20 3ad8bda5828c80d5b43af5730e4223f9.md", "reproduced": false, "test": "", "evidence": "", "region": "fees"}, {"uid": "rd2-L-08", "severity": "Low", "round": "rd2", "title": "Same-liquidation swap fees accrue before insolvency bad debt is recorded", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/L-08 38f8bda5828c8092a9effea04316f96c.md", "reproduced": false, "test": "", "evidence": "", "region": "fees"}, {"uid": "rd3-L-11", "severity": "Low", "round": "rd3", "title": "Swap fee ordering diverts protocol and creator fees into insurance", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/L-11 3ad8bda5828c8068a429cd523ca050eb.md", "reproduced": false, "test": "", "evidence": "", "region": "fees"}, {"uid": "rd1-L-09", "severity": "Low", "round": "rd1", "title": "Liquidation Fees Are Socialized During Bad Debt", "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/L-09 3728bda5828c80ee8bf7f21c2ac8ca0e.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}, {"uid": "rd3-M-02b", "severity": "Medium", "round": "rd3", "title": "Out-of-domain beacon index lets liquidators drain shared collateral through mark-priced fees", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-02 3a48bda5828c8099a7dbd57fbf87db86.md", "reproduced": false, "test": "", "evidence": "", "region": "admin-config"}]}, {"id": "M", "label": "Narrow-type cast / unchecked accumulator wraps or reverts at a type boundary", "description": "Solvency/fee/insurance accumulators or margin casts use narrow (uint80/uint128) or unchecked arithmetic, or cast unsigned magnitudes at signed extremes, so values wrap, truncate, or revert at the boundary.", "structural_change": "Accumulate in checked wide (uint256/int256) arithmetic, widen stored fields, and special-case signed extremes before downcasting.", "weight": 7, "n": 10, "reproduced_count": 0, "regions": ["Solvency & bad-debt accounting (choke/mandatory-prefix)", "Fee fund & protocol fees (choke/mandatory-prefix)"], "commits_retired": ["9b362ad l-01 fix: checked bad-debt"], "unmerged_branches": [], "members": [{"uid": "rd2-M-05", "severity": "Medium", "round": "rd2", "title": "Taker Fees Wrap Total Margin", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/M-05 3888bda5828c8024b232d54d34befdcf.md", "reproduced": false, "test": "", "evidence": "", "region": "fees"}, {"uid": "rd3-I-11", "severity": "Info", "round": "rd3", "title": "Unchecked uint80 accumulators can erase protocol and creator fee claims", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-11 3ad8bda5828c809ea213e469a857e7a6.md", "reproduced": false, "test": "", "evidence": "", "region": "fees"}, {"uid": "rd3-I-06", "severity": "Info", "round": "rd3", "title": "Aggregate capacity can wrap at uint128 boundary", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-06 3ab8bda5828c81198ca2ebbfcd416a42.md", "reproduced": false, "test": "", "evidence": "", "region": "capacity"}, {"uid": "rd2-M-06", "severity": "Medium", "round": "rd2", "title": "Lazy Funding Wraps Total Margin", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/M-06 3888bda5828c80448dafd133696cc331.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}, {"uid": "rd3-M-19", "severity": "Medium", "round": "rd3", "title": "Unsigned margin write blocks net-equity maker recapitalization", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-19 3ad8bda5828c8080a2f7f2f1594adfb4.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}, {"uid": "rd2-L-01", "severity": "Low", "round": "rd2", "title": "Bad Debt Can Wrap Around uint128", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/L-01 3848bda5828c80b79b3bc4922ca4ea7b.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}, {"uid": "rd3-I-01", "severity": "Info", "round": "rd3", "title": "Backstop deposits above int128.max contradict the uint128 API", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-01 3a08bda5828c80a2bef4c8994c7e3077.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}, {"uid": "rd3-I-18", "severity": "Info", "round": "rd3", "title": "Unchecked insurance credits can wrap the uint80 reserve balance", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-18 3ad8bda5828c80b4b3bfc4cb976399b4.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}, {"uid": "rd3-I-24", "severity": "Info", "round": "rd3", "title": "Oversized maker margin bricks converted taker adjustments", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-24 3ad8bda5828c80eb8fa6df9c9b7430ec.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}, {"uid": "rd3-I-20", "severity": "Info", "round": "rd3", "title": "sFullMulDiv reverts on the representable int256 minimum", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-20 3ad8bda5828c80d9a82fe6fabf53dc04.md", "reproduced": false, "test": "", "evidence": "", "region": ""}]}, {"id": "I", "label": "Unbacked AMM spot/slot0 ingested into oracle state (dust-liquidity poisoning)", "description": "slot0/spot from a swap against dust or dormant (near-zero) liquidity is ingested into EMA/mark/funding, so a one-atom fill poisons the AMM oracle.", "structural_change": "Require a minimum active-liquidity/nonzero-quote threshold to ingest slot0, and re-anchor the AMM EMA to the beacon after a zero-liquidity epoch.", "weight": 4, "n": 3, "reproduced_count": 0, "regions": ["Funding / accrual engine (choke/mandatory-prefix)"], "commits_retired": [], "unmerged_branches": [], "members": [{"uid": "rd2-M-12", "severity": "Medium", "round": "rd2", "title": "Zero-liquidity gap poisons AMM EMA to force liquidation", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/M-12 38f8bda5828c803c972edaceb5ec045f.md", "reproduced": false, "test": "", "evidence": "", "region": "accrual"}, {"uid": "rd3-M-04", "severity": "Medium", "round": "rd3", "title": "Dormant markets force makers to reopen at stale AMM price and expose collateral to funding extraction", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-04 3a58bda5828c80dfbde6fd09e4649c00.md", "reproduced": false, "test": "", "evidence": "", "region": "accrual"}, {"uid": "rd3-I-10", "severity": "Info", "round": "rd3", "title": "Positive dust liquidity permits one-atom AMM spot displacement", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-10 3ad8bda5828c8094b233c126991f7101.md", "reproduced": false, "test": "", "evidence": "", "region": "accrual"}]}, {"id": "N", "label": "Liquidation lacks an unblockable fallback", "description": "Liquidation reverts entirely when an external transfer (blacklisted owner payout) or an internal invariant (capacity/negative-residual-margin) fails, so bad debt cannot be cleared.", "structural_change": "Isolate the owner payout (try/catch + escrow) and provide an unblockable fallback that books bad debt / caps the fee when invariants would revert.", "weight": 4, "n": 2, "reproduced_count": 0, "regions": ["Solvency & bad-debt accounting (choke/mandatory-prefix)"], "commits_retired": ["4993a1a m-11 fix (#189)"], "unmerged_branches": [], "members": [{"uid": "rd1-M-11", "severity": "Medium", "round": "rd1", "title": "Blacklisted Users Are Not Liquidatable", "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/M-11 3758bda5828c811f878ad23e6c3c40c2.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}, {"uid": "rd1-M-19", "severity": "Medium", "round": "rd1", "title": "Maker liquidation can get stuck", "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/M-19 3768bda5828c811c8b79f76d0b6ee081.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}]}, {"id": "O", "label": "Module trust surface lacks validation/enforcement/revocation", "description": "ModuleRegistry is append-only and treated as informational: membership isn't enforced at createPerp, replacement modules aren't validated, and approvals can't be revoked.", "structural_change": "Enforce registry membership at creation, validate replacement modules (code/interface), and add revocation.", "weight": 4, "n": 3, "reproduced_count": 0, "regions": ["Admin / timelock / module config"], "commits_retired": [], "unmerged_branches": [], "members": [{"uid": "rd2-M-04", "severity": "Medium", "round": "rd2", "title": "Module Registry Approvals Are Append-Only", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/M-04 3898bda5828c81fdad3ff26018320fbb.md", "reproduced": false, "test": "", "evidence": "", "region": "admin-config"}, {"uid": "rd1-L-06", "severity": "Low", "round": "rd1", "title": "Module Registry Is Not Enforced", "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/L-06 3728bda5828c80f48b2ac0fb7cca75d2.md", "reproduced": false, "test": "", "evidence": "", "region": "admin-config"}, {"uid": "rd3-L-08", "severity": "Low", "round": "rd3", "title": "Module Setters Can Install Unusable Addresses", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/L-08 3ad8bda5828c803da8f3e21135600948.md", "reproduced": false, "test": "", "evidence": "", "region": "admin-config"}]}, {"id": "S", "label": "Deployment/environment configuration hardcoded or mock", "description": "Deploy scripts wire mock module implementations and per-chain addresses (PoolManager/USDC) are hardcoded constants rather than deployment parameters.", "structural_change": "Deploy real implementations and pass environment addresses as constructor/deploy parameters.", "weight": 3, "n": 2, "reproduced_count": 0, "regions": ["Admin / timelock / module config"], "commits_retired": ["c603d7d l-03 fix (#184)"], "unmerged_branches": ["fix/deploy-script-module-impls"], "members": [{"uid": "rd3-M-01", "severity": "Medium", "round": "rd3", "title": "Deploy Script Still Uses Mock Contracts", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-01 3a38bda5828c817da2dcea7dfffd9d3e.md", "reproduced": false, "test": "", "evidence": "", "region": "admin-config"}, {"uid": "rd1-L-03", "severity": "Low", "round": "rd1", "title": "Hardcoded chain-specific addresses create deployment risk", "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/L-03 3728bda5828c803685b2c901a70c6aa0.md", "reproduced": false, "test": "", "evidence": "", "region": "admin-config"}]}, {"id": "P", "label": "Timelock queued-action lifecycle unbounded", "description": "Queued admin actions have no minimum delay (same-block execution), no bounded execution window after maturity, and aren't tied to an owner epoch, so stale/grandfathered actions survive ownership change and feed divergence.", "structural_change": "Set a nonzero min delay, add an expiry window after maturity, and scope queued actions to an owner nonce/epoch.", "weight": 2, "n": 3, "reproduced_count": 0, "regions": ["Admin / timelock / module config"], "commits_retired": ["1d3cc6c comment for timelock init "], "unmerged_branches": [], "members": [{"uid": "rd1-L-05", "severity": "Low", "round": "rd1", "title": "Timelock defaults to zero, allowing immediate admin changes", "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/L-05 3728bda5828c80e980b0c38afbcc8cd4.md", "reproduced": false, "test": "", "evidence": "", "region": "admin-config"}, {"uid": "rd3-L-09", "severity": "Low", "round": "rd3", "title": "Stale timelocked beacon migrations let third parties liquidate healthy positions", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/L-09 3ad8bda5828c805185d1d7189eca3dff.md", "reproduced": false, "test": "", "evidence": "", "region": "admin-config"}, {"uid": "rd2-I-05", "severity": "Info", "round": "rd2", "title": "Timelock Survives Owner Transfer", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/I-05 3888bda5828c804db475ea916701ba4a.md", "reproduced": false, "test": "", "evidence": "", "region": "admin-config"}]}, {"id": "Q", "label": "Metadata/view surface misreports state or accepts unvalidated/unbounded input", "description": "Views don't reflect lazily-settled economic state, tokenURI returns for never-minted/burned ids, and name/symbol metadata is unbounded/unvalidated (length, UTF-8).", "structural_change": "Add settled-preview views, revert metadata for nonexistent ids, and bound/validate name/symbol inputs.", "weight": 2, "n": 4, "reproduced_count": 0, "regions": ["Admin / timelock / module config"], "commits_retired": [], "unmerged_branches": ["fix/perp-token-uri-existence-check"], "members": [{"uid": "rd2-L-02", "severity": "Low", "round": "rd2", "title": "Missing Settled Position Preview View", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/L-02 3898bda5828c8134bdcae29537f34a58.md", "reproduced": false, "test": "", "evidence": "", "region": "admin-config"}, {"uid": "rd3-L-01", "severity": "Low", "round": "rd3", "title": "tokenURI returns metadata for nonexistent and burned position NFTs", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/L-01 3a08bda5828c80a6ae26f9713ded35d9.md", "reproduced": false, "test": "", "evidence": "", "region": "admin-config"}, {"uid": "rd3-I-15", "severity": "Info", "round": "rd3", "title": "Unbounded symbol length enables metadata gas griefing", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-15 3ad8bda5828c80e3acc3d8abdf8518ce.md", "reproduced": false, "test": "", "evidence": "", "region": "admin-config"}, {"uid": "rd3-I-25", "severity": "Info", "round": "rd3", "title": "Malformed UTF-8 market names can disrupt strict metadata consumers", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-25 3ad8bda5828c80168d21c20d647aa888.md", "reproduced": false, "test": "", "evidence": "", "region": "admin-config"}]}, {"id": "T", "label": "Permissionless pool initialization front-runnable", "description": "The deterministically-derived UniV4 pool for a new perp can be initialized by anyone in the mempool, letting createPerp be front-run/griefed.", "structural_change": "Add a beforeInitialize hook restricting initialization to the perp factory.", "weight": 2, "n": 1, "reproduced_count": 0, "regions": ["Admin / timelock / module config"], "commits_retired": ["6ba93db m-12 fix (#182)"], "unmerged_branches": [], "members": [{"uid": "rd1-M-12", "severity": "Medium", "round": "rd1", "title": "Predicted UniV4 Pools Can Be Pre-Initialized", "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/M-12 3758bda5828c814089a7d2c78fc6de36.md", "reproduced": false, "test": "", "evidence": "", "region": "admin-config"}]}, {"id": "U", "label": "Bound tightened without a transition rule freezes in-flight risk-reducing exits", "description": "Narrowing the PriceImpact band requires absolute in-band swap termination, so in-flight risk-reducing exits/liquidations that move monotonically toward the band are rejected.", "structural_change": "Allow swaps that move monotonically toward the band (grandfather in-flight exits) instead of requiring in-band termination.", "weight": 2, "n": 1, "reproduced_count": 0, "regions": ["AMM swap, price-impact & V4 settlement (choke/mandatory-prefix)"], "commits_retired": [], "unmerged_branches": [], "members": [{"uid": "rd3-M-17", "severity": "Medium", "round": "rd3", "title": "Tightened PriceImpact bounds temporarily block incremental risk-reducing swaps", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-17 3ad8bda5828c801795bbde4cb07c16f0.md", "reproduced": false, "test": "", "evidence": "", "region": "amm-settlement"}]}, {"id": "X", "label": "Stale risk-tier snapshot used for later-enlarged exposure", "description": "Taker init/liq/backstop margin ratios are snapshotted at open and reused when exposure is later increased (or in liquidateTaker), instead of the current active-module thresholds.", "structural_change": "Reload risk-tier ratios from the active module on OI-changing adjustments and in liquidation checks.", "weight": 1, "n": 1, "reproduced_count": 0, "regions": ["Solvency & bad-debt accounting (choke/mandatory-prefix)"], "commits_retired": [], "unmerged_branches": [], "members": [{"uid": "rd2-L-07", "severity": "Low", "round": "rd2", "title": "Stale taker margin snapshots can bypass dynamic risk tiers", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/L-07 38f8bda5828c8014b5d2de03af738220.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}]}, {"id": "R", "label": "Event emission fidelity gap", "description": "Events are missing on a branch, emitted when nothing changed, or emitted before the state they report is finalized, misleading indexers.", "structural_change": "Emit accurate branch-specific events after the relevant state update, with the fields consumers need.", "weight": 0, "n": 3, "reproduced_count": 0, "regions": ["Solvency & bad-debt accounting (choke/mandatory-prefix)", "Fee fund & protocol fees (choke/mandatory-prefix)"], "commits_retired": [], "unmerged_branches": ["fix/swap-fee-event-isolation"], "members": [{"uid": "rd3-I-02", "severity": "Info", "round": "rd3", "title": "setSwapFees emits an unchanged LP-configuration event", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-02 3a08bda5828c80b3b380c24f340d95af.md", "reproduced": false, "test": "", "evidence": "", "region": "fees"}, {"uid": "rd2-I-14", "severity": "Info", "round": "rd2", "title": "Insurance consumption lacks complete bad-debt event coverage", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/I-14 38f8bda5828c80298002c442c29d1700.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}, {"uid": "rd2-I-15", "severity": "Info", "round": "rd2", "title": "openTaker MarginTransferred reports pre-fee totalMargin", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/I-15 38f8bda5828c80a2b090ed54d7415493.md", "reproduced": false, "test": "", "evidence": "", "region": "solvency"}]}, {"id": "V", "label": "No-op ERC-721 self-transfer clears token approvals", "description": "The backstop transfer runs ERC-721 _transfer even when the recipient equals the current owner, clearing token-specific approvals as a side effect.", "structural_change": "Skip the transfer (or reject self-recipient) when positionRecipient equals the current owner.", "weight": 0, "n": 1, "reproduced_count": 0, "regions": ["Position & liquidity ledger (choke/mandatory-prefix)"], "commits_retired": [], "unmerged_branches": ["fix/preserve-approval-on-self-backstop"], "members": [{"uid": "rd3-I-03", "severity": "Info", "round": "rd3", "title": "Self-recipient backstops clear token-specific ERC-721 approvals", "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-03 3a08bda5828c80feba05c17e49b65e01.md", "reproduced": false, "test": "", "evidence": "", "region": "positions"}]}, {"id": "W", "label": "Swap/open path performs avoidable or unbounded work", "description": "The swap path has no per-swap tick-crossing cap (unbounded second traversal) and runs precomputable capacity/utilization validation only after the PoolManager swap, so adversarial or doomed swaps waste/grief gas.", "structural_change": "Add a per-swap crossing cap and hoist precomputable validation ahead of the swap.", "weight": 0, "n": 2, "reproduced_count": 0, "regions": ["Tick-scoped funding accumulators", "Position & liquidity ledger (choke/mandatory-prefix)"], "commits_retired": [], "unmerged_branches": [], "members": [{"uid": "rd2-I-09", "severity": "Info", "round": "rd2", "title": "Tick spam raises taker swap gas along crossed path", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/I-09 38f8bda5828c80c3979ac804db39d575.md", "reproduced": false, "test": "", "evidence": "", "region": "tick-funding"}, {"uid": "rd2-I-13", "severity": "Info", "round": "rd2", "title": "openTaker utilization failures occur after swap execution", "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/I-13 38f8bda5828c800db362de98ca94d10f.md", "reproduced": false, "test": "", "evidence": "", "region": "positions"}]}]
+[
+ {
+  "id": "A",
+  "label": "Manipulable/transient price in a risk decision, or an unbounded/unguarded action",
+  "description": "A post-swap spot, same-block/frozen mark, freshly-jumped index, or long-idle EMA snapshot drives a margin gate, liquidation/backstop eligibility, or PnL; or a state-changing action carries no price/mark bound, deadline, or post-action health invariant.",
+  "structural_change": "Route every risk decision through one manipulation-resistant price and attach caller price/mark bounds, deadlines, or health-improved invariants to sensitive actions.",
+  "weight": 41,
+  "n": 16,
+  "reproduced_count": 7,
+  "regions": [
+   "Solvency & bad-debt accounting (choke/mandatory-prefix)",
+   "Funding / accrual engine (choke/mandatory-prefix)"
+  ],
+  "commits_retired": [
+   "5c5af96 m-06 fix (#180)"
+  ],
+  "unmerged_branches": [
+   "fix/funding-cap-uses-mark-price",
+   "fix/backstop-margin-input-bound"
+  ],
+  "members": [
+   {
+    "uid": "rd3-H-01",
+    "severity": "High",
+    "round": "rd3",
+    "title": "Position Actions Lack Mark-Price Bounds",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/H-01 3a58bda5828c81ff8098c1ec2ea3dcbc.md",
+    "reproduced": true,
+    "test": "test_rd3_H_01_open_lacks_mark_price_bound",
+    "evidence": "PASS \u2014 asserted bad outcome held",
+    "region": "positions"
+   },
+   {
+    "uid": "rd3-L-16",
+    "severity": "Low",
+    "round": "rd3",
+    "title": "Partial liquidation can turn a pending full close into an opposite-side position",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/L-16 3ad8bda5828c8034bc90d3c89008115a.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "positions"
+   },
+   {
+    "uid": "rd3-C-02",
+    "severity": "Critical",
+    "round": "rd3",
+    "title": "Same-block mark manipulation enables profitable atomic self-liquidation",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/C-02 3ad8bda5828c805296f2f8e245acb6b9.md",
+    "reproduced": true,
+    "test": "test_rd3_C_02_same_block_mark_manipulation_self_liquidation",
+    "evidence": "PASS \u2014 asserted bad outcome held",
+    "region": "accrual"
+   },
+   {
+    "uid": "rd3-H-07",
+    "severity": "High",
+    "round": "rd3",
+    "title": "Transient Mark PnL Bypasses Initial Margin",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/H-07 3ac8bda5828c80e783f9d64ee0d9debc.md",
+    "reproduced": true,
+    "test": "test_rd3_H_07_transient_mark_pnl_bypasses_initial_margin",
+    "evidence": "PASS \u2014 asserted bad outcome held",
+    "region": "accrual"
+   },
+   {
+    "uid": "rd1-M-13",
+    "severity": "Medium",
+    "round": "rd1",
+    "title": "Same-Block Beacon EMA Desync",
+    "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/M-13 3768bda5828c81d48250ebf647647a2e.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "accrual"
+   },
+   {
+    "uid": "rd3-M-09",
+    "severity": "Medium",
+    "round": "rd3",
+    "title": "Self-matched trades can modestly bias maker funding receipts",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-09 3ab8bda5828c8042b43ae56b0072eb17.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "accrual"
+   },
+   {
+    "uid": "rd3-M-03",
+    "severity": "Medium",
+    "round": "rd3",
+    "title": "Taker Limits Exclude Dynamic Swap Fees",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-03 3a58bda5828c8164bf5ff2de16e964d8.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "fees"
+   },
+   {
+    "uid": "rd2-H-01",
+    "severity": "High",
+    "round": "rd2",
+    "title": "Spot-Mark Backstops Can Seize Healthy Positions",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/H-01 3848bda5828c80f394c0cef29ccc8e8b.md",
+    "reproduced": true,
+    "test": "test_rd2_H_01_spot_mark_backstop_seizes_healthy",
+    "evidence": "PASS after tuning \u2014 drain index 0.543x + attacker push -0.25e6 lands victim in the narrow band where honest backstop reverts NotLiquidatable but the manipulated",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd2-H-03",
+    "severity": "High",
+    "round": "rd2",
+    "title": "Taker Liquidation Sandwich",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/H-03 3888bda5828c803399d7e9e3279813ca.md",
+    "reproduced": true,
+    "test": "test_rd2_H_03_liquidation_sandwich",
+    "evidence": "PASS \u2014 asserted bad outcome held",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd3-H-09",
+    "severity": "High",
+    "round": "rd3",
+    "title": "Mark\u2013AMM divergence hides executable insolvency",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/H-09 3ad8bda5828c8098a9bfc663a4e28c2f.md",
+    "reproduced": true,
+    "test": "test_rd3_H_09_mark_amm_divergence_hides_insolvency",
+    "evidence": "PASS after tuning \u2014 multi-swap ratchet drives the position under its liq threshold at the executable AMM price while liquidateTaker reverts NotLiquidatable off ",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd1-M-06",
+    "severity": "Medium",
+    "round": "rd1",
+    "title": "Missing Check In Liquidation Flow",
+    "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/M-06 3728bda5828c81168f52dc43d729e09d.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd3-M-07",
+    "severity": "Medium",
+    "round": "rd3",
+    "title": "Margin operations lack bad-debt slippage protection",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-07 3ab8bda5828c805bbafcca71d338b18b.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd3-M-18",
+    "severity": "Medium",
+    "round": "rd3",
+    "title": "Partial liquidations can sandwich pending maker backstops",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-18 3ad8bda5828c802984f2f235a6059da3.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd1-I-02",
+    "severity": "Info",
+    "round": "rd1",
+    "title": "Mixed Composite Beacon Updates",
+    "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/I-02 3768bda5828c81b08709f68481f65871.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": ""
+   },
+   {
+    "uid": "rd3-I-07",
+    "severity": "Info",
+    "round": "rd3",
+    "title": "Bundled group reports create live-spot moves absent from wall-clock TWAP",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-07 3ab8bda5828c80b4bd20c6a5f19ee593.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": ""
+   }
+  ]
+ },
+ {
+  "id": "E",
+  "label": "Fee-model / rounding-direction / module-config edge",
+  "description": "Fee on the wrong basis, low/zero-fee or unbounded-fee config, one-wei floors, or value-leaking/partition-dependent rounding (dropped remainders, floored buckets, wrong rounding direction).",
+  "structural_change": "Fix the fee basis, validate config against worst-case solvency/aggregate caps, and carry remainders / round conservatively.",
+  "weight": 24,
+  "n": 20,
+  "reproduced_count": 3,
+  "regions": [
+   "Solvency & bad-debt accounting (choke/mandatory-prefix)",
+   "Fee fund & protocol fees (choke/mandatory-prefix)"
+  ],
+  "commits_retired": [
+   "3924ed2 m-16 fix (#183)",
+   "88ac7f1 l-08 fix (#186)",
+   "6e07e2f internal fee accounting (#",
+   "e33e801 docs(perpcity): clarify sF"
+  ],
+  "unmerged_branches": [
+   "fix/aggregate-swap-fee-cap",
+   "fix/document-utilization-precision"
+  ],
+  "members": [
+   {
+    "uid": "rd3-L-14",
+    "severity": "Low",
+    "round": "rd3",
+    "title": "Forced partial maker liquidations discard LP and utilization fee remainders",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/L-14 3ad8bda5828c80fb9888f1dd29b54057.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "tick-funding"
+   },
+   {
+    "uid": "rd1-H-04",
+    "severity": "High",
+    "round": "rd1",
+    "title": "Post-Swap Donation Misallocates LP Fees",
+    "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/H-04 3728bda5828c812bb09bee4502d89278.md",
+    "reproduced": true,
+    "test": "test_rd1_H_04_post_swap_donation_misallocates_lp_fees",
+    "evidence": "PASS \u2014 asserted bad outcome held",
+    "region": "fees"
+   },
+   {
+    "uid": "rd3-H-04",
+    "severity": "High",
+    "round": "rd3",
+    "title": "Unsafe Low-Fee Configurations Enable Profitable Atomic Self-Liquidation",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/H-04 3ac8bda5828c80a3a3d9ebf6a1b7a31e.md",
+    "reproduced": true,
+    "test": "test_rd3_H_04_low_fee_atomic_self_liquidation",
+    "evidence": "PASS \u2014 asserted bad outcome held",
+    "region": "fees"
+   },
+   {
+    "uid": "rd3-L-03",
+    "severity": "Low",
+    "round": "rd3",
+    "title": "Swap-Fee Limit Excludes the Protocol Fee",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/L-03 3a38bda5828c81518a20e8cf1f10271c.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "fees"
+   },
+   {
+    "uid": "rd3-I-04",
+    "severity": "Info",
+    "round": "rd3",
+    "title": "Liquidation Fee Can Be Set to 100%",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-04 3a58bda5828c8176ac34c7191f9c811a.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "fees"
+   },
+   {
+    "uid": "rd3-I-23",
+    "severity": "Info",
+    "round": "rd3",
+    "title": "Post-socialization fee split assigns rounding residuals to creator",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-23 3ad8bda5828c80cfb590ce3ec0b2f0f1.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "fees"
+   },
+   {
+    "uid": "rd2-L-09",
+    "severity": "Low",
+    "round": "rd2",
+    "title": "Rounded-up maker capacity proration causes dust-scale cap drift",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/L-09 38f8bda5828c80f28c33c614d606abc4.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "capacity"
+   },
+   {
+    "uid": "rd3-L-02",
+    "severity": "Low",
+    "round": "rd3",
+    "title": "Six-decimal utilization flooring slightly underprices utilization fees",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/L-02 3a08bda5828c8000a51fd2d9375a9a07.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "capacity"
+   },
+   {
+    "uid": "rd3-L-10",
+    "severity": "Low",
+    "round": "rd3",
+    "title": "Per-maker capacity remainders understate global capacity and inflate utilization fees",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/L-10 3ad8bda5828c8036ac94cb177c18c68e.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "capacity"
+   },
+   {
+    "uid": "rd2-I-12",
+    "severity": "Info",
+    "round": "rd2",
+    "title": "Zero-capacity shadow liquidity dilutes honest LP fees",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/I-12 38f8bda5828c80c3895aff91c28a0376.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "capacity"
+   },
+   {
+    "uid": "rd3-I-21",
+    "severity": "Info",
+    "round": "rd3",
+    "title": "Utilization proration discards sub-atom maker earnings dust",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-21 3ad8bda5828c807692ebf6cb201fb3ff.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "capacity"
+   },
+   {
+    "uid": "rd1-M-16",
+    "severity": "Medium",
+    "round": "rd1",
+    "title": "Liquidation Fees Use Post-Liquidation Price",
+    "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/M-16 3768bda5828c81be8767e005dba540f7.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd3-M-08",
+    "severity": "Medium",
+    "round": "rd3",
+    "title": "Split maker liquidations repeatedly charge unchanged residual notional",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-08 3ab8bda5828c800eade0c87ecbcc3609.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd1-L-08",
+    "severity": "Low",
+    "round": "rd1",
+    "title": "Health Check Adds One To Position Value",
+    "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/L-08 3728bda5828c80f7b422d7f5ad153897.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd3-L-15",
+    "severity": "Low",
+    "round": "rd3",
+    "title": "Chunked maker liquidations reduce fees through repeated flooring",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/L-15 3ad8bda5828c809ba565cbcf46d19b6e.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd3-I-13",
+    "severity": "Info",
+    "round": "rd3",
+    "title": "Excessive permitted fees can block insolvent taker liquidations",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-13 3ad8bda5828c809cb416f91a172b1e34.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd3-I-14",
+    "severity": "Info",
+    "round": "rd3",
+    "title": "Zero backstop margin ratio permanently disables backstop rescue",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-14 3ad8bda5828c80a2b98dcddb93342549.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd3-H-08",
+    "severity": "High",
+    "round": "rd3",
+    "title": "One-wei mark floor enables undercollateralized shorts and bad debt",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/H-08 3a58bda5828c8037bd5af597bce35e52.md",
+    "reproduced": true,
+    "test": "test_rd3_H_08_one_wei_mark_floor_undercollateralized_short",
+    "evidence": "PASS \u2014 asserted bad outcome held",
+    "region": "amm-settlement"
+   },
+   {
+    "uid": "rd3-I-09",
+    "severity": "Info",
+    "round": "rd3",
+    "title": "Zero Price-Impact Bound Freezes Swaps",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-09 3ad8bda5828c8046b66ace1ae29cb824.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "amm-settlement"
+   },
+   {
+    "uid": "rd1-L-07",
+    "severity": "Low",
+    "round": "rd1",
+    "title": "Signed Fixed-Point Rounds Toward Zero",
+    "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/L-07 3728bda5828c80aca205cf81713e6129.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": ""
+   }
+  ]
+ },
+ {
+  "id": "F",
+  "label": "Tick-traversal & maker/dust accounting",
+  "description": "Tick replay starting from the wrong tick or skipping a boundary, dust/residual amount0 hiding directional maker exposure, zero-output dust swap steps, or maker/taker misclassification.",
+  "structural_change": "Replay ticks from the current tick, book residual amount0 into OI/margin (reclassify to taker on material residual), and stop swap steps that produce zero output.",
+  "weight": 20,
+  "n": 6,
+  "reproduced_count": 2,
+  "regions": [
+   "Tick-scoped funding accumulators",
+   "Position & liquidity ledger (choke/mandatory-prefix)"
+  ],
+  "commits_retired": [
+   "d04fdd6 h-02 fix: cross the curren"
+  ],
+  "unmerged_branches": [
+   "terminal-tick-liveness-fix",
+   "origin/C-02-fix"
+  ],
+  "members": [
+   {
+    "uid": "rd2-C-01",
+    "severity": "Critical",
+    "round": "rd2",
+    "title": "Zero-For-One Tick Replay Can Skip Current Boundary",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/C-01 3848bda5828c809c9076f2d5b6fc4f4c.md",
+    "reproduced": true,
+    "test": "test_rd2_C_01_zero_for_one_skips_current_boundary",
+    "evidence": "PASS \u2014 asserted bad outcome held",
+    "region": "tick-funding"
+   },
+   {
+    "uid": "rd2-C-02",
+    "severity": "Critical",
+    "round": "rd2",
+    "title": "Dust maker liquidity hides residual exposure from OI and margin checks",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/C-02 38f8bda5828c8022a3c8fcb44a6ea590.md",
+    "reproduced": true,
+    "test": "test_rd2_C_02_dust_maker_hides_exposure",
+    "evidence": "PASS after tuning \u2014 added a second maker for standing long capacity so the dust-removal adjustMaker no longer trips LongUtilizationExceeded; residual short stay",
+    "region": "tick-funding"
+   },
+   {
+    "uid": "rd2-L-10",
+    "severity": "Low",
+    "round": "rd2",
+    "title": "V4 rounding dust can block final maker exit without opposite capacity",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/L-10 38f8bda5828c803eba0ecb71bee221ea.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "tick-funding"
+   },
+   {
+    "uid": "rd3-M-21",
+    "severity": "Medium",
+    "round": "rd3",
+    "title": "Dust liquidity lets directional maker residuals bypass taker OI and utilization fees",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-21 3ad8bda5828c80b3a550fb60594af976.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "positions"
+   },
+   {
+    "uid": "rd3-L-12",
+    "severity": "Low",
+    "round": "rd3",
+    "title": "High liquidity permits stationary zero-quote exact-input shorts",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/L-12 3ad8bda5828c80db9d7ceee35148f4c6.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "positions"
+   },
+   {
+    "uid": "rd2-I-10",
+    "severity": "Info",
+    "round": "rd2",
+    "title": "Dust ranges can add zero-output exact-output liquidation tolls",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/I-10 38f8bda5828c80678cf2ea710f8d0192.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   }
+  ]
+ },
+ {
+  "id": "D",
+  "label": "Capacity/OI/price-impact accounting diverges from executable liquidity",
+  "description": "Capacity, OI, or price-impact uses a basis (add-time price, out-of-range or remote maker liquidity, reported capacity) that diverges from liquidity actually executable in the close/liquidation direction, so caps mislead and closes/liquidations freeze.",
+  "structural_change": "Tie capacity/utilization to swap-direction-executable liquidity within price-impact bounds and make debit/credit symmetric across remove/add.",
+  "weight": 14,
+  "n": 7,
+  "reproduced_count": 4,
+  "regions": [
+   "Open interest & capacity",
+   "Tick-scoped funding accumulators"
+  ],
+  "commits_retired": [],
+  "unmerged_branches": [
+   "taker-early-utilization-check"
+  ],
+  "members": [
+   {
+    "uid": "rd2-I-16",
+    "severity": "Info",
+    "round": "rd2",
+    "title": "Terminal MAX_TICK leaves no active maker liquidity for buy-side fills",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/I-16 38f8bda5828c8068b0d8ce461e8fdffe.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "tick-funding"
+   },
+   {
+    "uid": "rd2-H-04",
+    "severity": "High",
+    "round": "rd2",
+    "title": "Transient-price maker cycles under-account capacity below executable liquidity",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/H-04 38f8bda5828c801c850be97e4402b6ea.md",
+    "reproduced": true,
+    "test": "test_rd2_H_04_removeReadd_ratchets_capacity_below_liquidity",
+    "evidence": "PASS \u2014 asserted bad outcome held",
+    "region": "capacity"
+   },
+   {
+    "uid": "rd2-H-07",
+    "severity": "High",
+    "round": "rd2",
+    "title": "Stripping in-range liquidity while OOR capacity remains freezes underwater taker liquidations",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/H-07 38f8bda5828c80a79ba3e7939c9ee54e.md",
+    "reproduced": true,
+    "test": "test_rd2_H_07_full_close_reverts_while_utilization_valid",
+    "evidence": "PASS \u2014 asserted bad outcome held",
+    "region": "capacity"
+   },
+   {
+    "uid": "rd3-H-06",
+    "severity": "High",
+    "round": "rd3",
+    "title": "Reported capacity does not guarantee executable close liquidity",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/H-06 3ac8bda5828c806ca3dfcc8549654234.md",
+    "reproduced": true,
+    "test": "test_rd3_H_06_liquidation_frozen_baddebt_unrealized",
+    "evidence": "PASS \u2014 asserted bad outcome held",
+    "region": "capacity"
+   },
+   {
+    "uid": "rd3-M-06",
+    "severity": "Medium",
+    "round": "rd3",
+    "title": "Remote low-price maker ranges capture utilization rent with cheap capacity",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-06 3a58bda5828c8009b25dd8b72508607b.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "capacity"
+   },
+   {
+    "uid": "rd3-I-12",
+    "severity": "Info",
+    "round": "rd3",
+    "title": "Bitmap-word segmentation leaves irreducible exact-fill residual",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-12 3ad8bda5828c80da8e48ce0b15222178.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "capacity"
+   }
+  ]
+ },
+ {
+  "id": "C",
+  "label": "One-sided/incomplete ledger update drifts solvency buckets from real USDC",
+  "description": "A settlement updates one balance but not its pair, so totalMargin/badDebt/insurance/feeFund (and the socialization denominator) diverge from actual USDC held.",
+  "structural_change": "Update both legs of every settlement and reconcile totalMargin/badDebt/insurance against real balances when booking losses.",
+  "weight": 16,
+  "n": 5,
+  "reproduced_count": 3,
+  "regions": [
+   "Solvency & bad-debt accounting (choke/mandatory-prefix)",
+   "Fee fund & protocol fees (choke/mandatory-prefix)"
+  ],
+  "commits_retired": [],
+  "unmerged_branches": [
+   "fix/donation-recapitalization-accounting",
+   "origin/h-05-fix"
+  ],
+  "members": [
+   {
+    "uid": "rd2-M-05",
+    "severity": "Medium",
+    "round": "rd2",
+    "title": "Taker Fees Wrap Total Margin",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/M-05 3888bda5828c8024b232d54d34befdcf.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "fees"
+   },
+   {
+    "uid": "rd1-H-11",
+    "severity": "High",
+    "round": "rd1",
+    "title": "Bad-Debt Socialization Uses Inflated totalMargin",
+    "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/H-11 3768bda5828c81819dcbe56b65886850.md",
+    "reproduced": true,
+    "test": "test_rd1_H_11_inflated_total_margin",
+    "evidence": "PASS \u2014 asserted bad outcome held",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd2-H-02",
+    "severity": "High",
+    "round": "rd2",
+    "title": "Insurance Spend Skews Solvency",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/H-02 3888bda5828c80c2b914c49f5bb668d9.md",
+    "reproduced": true,
+    "test": "test_rd2_H_02_insurance_spend_skews_solvency",
+    "evidence": "PASS \u2014 asserted bad outcome held",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd2-H-05",
+    "severity": "High",
+    "round": "rd2",
+    "title": "Uninsured bad debt omitted from socialization claim base",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/H-05 38f8bda5828c80c48eedee7983e32ba5.md",
+    "reproduced": true,
+    "test": "test_rd2_H_05_uninsured_debt_omitted_from_claim_base",
+    "evidence": "PASS \u2014 asserted bad outcome held",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd2-M-06",
+    "severity": "Medium",
+    "round": "rd2",
+    "title": "Lazy Funding Wraps Total Margin",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/M-06 3888bda5828c80448dafd133696cc331.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   }
+  ]
+ },
+ {
+  "id": "J",
+  "label": "Lazy accrual not checkpointed/split at a rate/oracle/config boundary",
+  "description": "Lazy funding/utilization/EMA accrual settles an entire idle interval at one cached rate or the latest spot, and config/module/beacon setters mutate params without a prior touch(), so a boundary crossed mid-interval is ignored.",
+  "structural_change": "Checkpoint (touch/settle) before any rate/oracle/module/beacon change and split accrual at boundaries within the interval.",
+  "weight": 16,
+  "n": 10,
+  "reproduced_count": 2,
+  "regions": [
+   "Funding / accrual engine (choke/mandatory-prefix)",
+   "Admin / timelock / module config"
+  ],
+  "commits_retired": [
+   "89699b5 m-05 fix (#178)",
+   "08e2efb h-03 fix (#175)"
+  ],
+  "unmerged_branches": [],
+  "members": [
+   {
+    "uid": "rd1-H-03",
+    "severity": "High",
+    "round": "rd1",
+    "title": "refreshRatesAndEmas uses post-swap price",
+    "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/H-03 36d8bda5828c818887dbd86d1857c092.md",
+    "reproduced": true,
+    "test": "test_rd1_H_03_refresh_uses_post_swap_price",
+    "evidence": "PASS \u2014 asserted bad outcome held",
+    "region": "accrual"
+   },
+   {
+    "uid": "rd3-H-02",
+    "severity": "High",
+    "round": "rd3",
+    "title": "Sandwiched reports poison index EMA and enable wrongful taker backstops",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/H-02 3a78bda5828c80938dc2d82e8367ed8a.md",
+    "reproduced": true,
+    "test": "test_rd3_H_02_poisoned_index_ema_enables_wrongful_backstop",
+    "evidence": "PASS \u2014 asserted bad outcome held",
+    "region": "accrual"
+   },
+   {
+    "uid": "rd3-L-17",
+    "severity": "Low",
+    "round": "rd3",
+    "title": "Utilization-curve updates require each market to refresh its cached rates",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/L-17 3ad8bda5828c80f1bdcec4f70245f288.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "accrual"
+   },
+   {
+    "uid": "rd2-I-04",
+    "severity": "Info",
+    "round": "rd2",
+    "title": "Funding Uses Cached Rate",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/I-04 3888bda5828c80539adec60fc7bf522f.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "accrual"
+   },
+   {
+    "uid": "rd2-I-06",
+    "severity": "Info",
+    "round": "rd2",
+    "title": "Util Fees Use Latest Beacon Spot",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/I-06 3888bda5828c801cbaf2f24fe4344979.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "accrual"
+   },
+   {
+    "uid": "rd1-M-15",
+    "severity": "Medium",
+    "round": "rd1",
+    "title": "`setBeacon()` Does Not Accrue Before Switching",
+    "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/M-15 3768bda5828c81828228e21947a172e5.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": ""
+   },
+   {
+    "uid": "rd2-I-03",
+    "severity": "Info",
+    "round": "rd2",
+    "title": "Beacon Switch Keeps Old EMA",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/I-03 3888bda5828c80e18130f7b528b7ca06.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": ""
+   },
+   {
+    "uid": "rd3-M-11",
+    "severity": "Medium",
+    "round": "rd3",
+    "title": "Beacon Updates Do Not Checkpoint Perp Markets",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-11 3ab8bda5828c81718baae38c35ba53fe.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": ""
+   },
+   {
+    "uid": "rd1-M-05",
+    "severity": "Medium",
+    "round": "rd1",
+    "title": "Missing `touch` On Module Updates",
+    "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/M-05 3728bda5828c81ca80b6d0bfea72d082.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "admin-config"
+   },
+   {
+    "uid": "rd3-L-09",
+    "severity": "Low",
+    "round": "rd3",
+    "title": "Stale timelocked beacon migrations let third parties liquidate healthy positions",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/L-09 3ad8bda5828c805185d1d7189eca3dff.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "admin-config"
+   }
+  ]
+ },
+ {
+  "id": "B",
+  "label": "Initial-margin gate uses the liquidation threshold on exposure increase",
+  "description": "adjustTaker (or an open/increase path) selects the health tier by marginDelta sign instead of the exposure change, so exposure can grow while only the looser liquidation ratio is enforced.",
+  "structural_change": "Key the health gate on the adjustment's economic effect and require the initial-margin ratio whenever exposure increases or flips.",
+  "weight": 14,
+  "n": 3,
+  "reproduced_count": 2,
+  "regions": [
+   "Position & liquidity ledger (choke/mandatory-prefix)"
+  ],
+  "commits_retired": [
+   "c069743 h-06 fix (#176)"
+  ],
+  "unmerged_branches": [],
+  "members": [
+   {
+    "uid": "rd3-C-01",
+    "severity": "Critical",
+    "round": "rd3",
+    "title": "Exposure increases bypass the initial margin requirement",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/C-01 3ac8bda5828c802db821f42e3ed517d0.md",
+    "reproduced": true,
+    "test": "test_rd3_C_01_exposure_increase_bypasses_initial_margin",
+    "evidence": "PASS \u2014 asserted bad outcome held",
+    "region": "positions"
+   },
+   {
+    "uid": "rd1-H-06",
+    "severity": "High",
+    "round": "rd1",
+    "title": "adjustTaker\u00a0Allows Expo Below Init Margin",
+    "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/H-06 3738bda5828c81cc8aa0fe3a6b625589.md",
+    "reproduced": true,
+    "test": "test_rd1_H_06_adjustTaker_withdraw_below_init_margin",
+    "evidence": "PASS \u2014 asserted bad outcome held",
+    "region": "positions"
+   },
+   {
+    "uid": "rd3-M-22",
+    "severity": "Medium",
+    "round": "rd3",
+    "title": "adjustTaker absolute health gate blocks incremental deleveraging",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-22 3ad8bda5828c8075989fc5f48bce72b6.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "positions"
+   }
+  ]
+ },
+ {
+  "id": "L",
+  "label": "Health/eligibility/exit valuation omits mandatory costs or lazily-realized losses",
+  "description": "A solvency-gating check (liquidation eligibility, health, withdrawal/close-at-par) values the position without mandatory settlement costs (close swap fees, liq fee) or without crystallizing pending/lazy shared-pool losses, so a doomed or impaired position passes or is paid at par.",
+  "structural_change": "Fold all mandatory settlement costs and the bad-debt/lazy-loss haircut into the eligibility/health/exit valuation before it gates or pays.",
+  "weight": 12,
+  "n": 7,
+  "reproduced_count": 0,
+  "regions": [
+   "Solvency & bad-debt accounting (choke/mandatory-prefix)"
+  ],
+  "commits_retired": [],
+  "unmerged_branches": [],
+  "members": [
+   {
+    "uid": "rd1-M-08",
+    "severity": "Medium",
+    "round": "rd1",
+    "title": "Liquidation Fee Excluded From Eligibility",
+    "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/M-08 3738bda5828c810d960be19c06676e76.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd1-M-18",
+    "severity": "Medium",
+    "round": "rd1",
+    "title": "Users can avoid socialized losses",
+    "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/M-18 3768bda5828c815ba2f8d7679a141b79.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd2-M-01",
+    "severity": "Medium",
+    "round": "rd2",
+    "title": "Winning Takers Can Exit Before Maker Losses Settle",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/M-01 3848bda5828c80b0a0c5eb7300ca1574.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd2-M-02",
+    "severity": "Medium",
+    "round": "rd2",
+    "title": "Bad Debt Ignored In Health Checks",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/M-02 3888bda5828c80369cf2c31ec4a2d8d8.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd2-M-03",
+    "severity": "Medium",
+    "round": "rd2",
+    "title": "Insolvent Liquidations Pay Fees",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/M-03 3888bda5828c80cd9bdeec86ba379397.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd3-M-16",
+    "severity": "Medium",
+    "round": "rd3",
+    "title": "Taker liquidation eligibility ignores mandatory swap fees",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-16 3ac8bda5828c802cb4b3fc556d115586.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd2-I-17",
+    "severity": "Info",
+    "round": "rd2",
+    "title": "Taker liquidation eligibility ignores mandatory swap fees",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/I-17 38f8bda5828c80e88a9de6dacde8991f.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   }
+  ]
+ },
+ {
+  "id": "H",
+  "label": "Maker->taker conversion branch diverges from openTaker semantics",
+  "description": "The maker-close/convert branch enforces settled-margin/solvency without netting the full close-equity path (funding + residual perp amount0) and without openTaker's MIN_OPENING_MARGIN/initial-margin check.",
+  "structural_change": "Make the conversion branch replicate openTaker: net funding + residual perp value into equity and enforce MIN_OPENING_MARGIN before storing the taker.",
+  "weight": 10,
+  "n": 5,
+  "reproduced_count": 1,
+  "regions": [
+   "Tick-scoped funding accumulators",
+   "Solvency & bad-debt accounting (choke/mandatory-prefix)"
+  ],
+  "commits_retired": [
+   "47ca72b h-07 fix (#177)"
+  ],
+  "unmerged_branches": [
+   "maker-conversion-min-margin-fix",
+   "maker-conversion-quote-leg-fix",
+   "secure-residual-positions-from-partial-closes"
+  ],
+  "members": [
+   {
+    "uid": "rd1-M-17",
+    "severity": "Medium",
+    "round": "rd1",
+    "title": "Unnecessary Maker Position Close DoS",
+    "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/M-17 3768bda5828c81b1b556fb3b1a606ed8.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "tick-funding"
+   },
+   {
+    "uid": "rd2-M-13",
+    "severity": "Medium",
+    "round": "rd2",
+    "title": "Maker conversion checks quote debt before valuing residual perps",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/M-13 38f8bda5828c80a5ba39cd8b1fe9b514.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "tick-funding"
+   },
+   {
+    "uid": "rd3-M-14",
+    "severity": "Medium",
+    "round": "rd3",
+    "title": "Unnecessary Maker Position Close DoS",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-14 3ab8bda5828c80ccb22ccda8eac48d54.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "tick-funding"
+   },
+   {
+    "uid": "rd2-I-11",
+    "severity": "Info",
+    "round": "rd2",
+    "title": "Maker-to-taker conversion skips MIN_OPENING_MARGIN floor",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/I-11 38f8bda5828c80c89222df6880240ada.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "tick-funding"
+   },
+   {
+    "uid": "rd1-H-07",
+    "severity": "High",
+    "round": "rd1",
+    "title": "Insurance Fund Charged For Solvent Positions",
+    "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/H-07 3748bda5828c815fbc40fac6737f0cfa.md",
+    "reproduced": true,
+    "test": "test_rd1_H_07_insurance_charged_for_solvent_maker_residual",
+    "evidence": "PASS \u2014 asserted bad outcome held",
+    "region": "solvency"
+   }
+  ]
+ },
+ {
+  "id": "G",
+  "label": "Oracle/beacon liveness & index-domain validation",
+  "description": "A stale or replayed beacon/signed price is accepted without a freshness/expiry check, or an index is consumed without validating it against the consumer/AMM price domain before downcast.",
+  "structural_change": "Enforce max-age/expiry on every consumed price and validate each live index against the supported domain before use/downcast.",
+  "weight": 9,
+  "n": 6,
+  "reproduced_count": 1,
+  "regions": [
+   "Admin / timelock / module config"
+  ],
+  "commits_retired": [
+   "ee618bd l-12 fix (#188)"
+  ],
+  "unmerged_branches": [
+   "fix/bounded-index-realized-liquidation-fees"
+  ],
+  "members": [
+   {
+    "uid": "rd1-H-10",
+    "severity": "High",
+    "round": "rd1",
+    "title": "Perp Markets Accept Stale Beacon Prices",
+    "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/H-10 3758bda5828c814fa542c5260538a993.md",
+    "reproduced": true,
+    "test": "test_rd1_H_10_stale_beacon_prices",
+    "evidence": "PASS \u2014 asserted bad outcome held",
+    "region": ""
+   },
+   {
+    "uid": "rd2-I-01",
+    "severity": "Info",
+    "round": "rd2",
+    "title": "Oracle Reports Lack Expiry",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/I-01 3848bda5828c8006abf9c7947e570507.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": ""
+   },
+   {
+    "uid": "rd1-L-12",
+    "severity": "Low",
+    "round": "rd1",
+    "title": "Beacon Index Is Downcast Without Bounds Check",
+    "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/L-12 3768bda5828c8182be0bdd8110e01c64.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": ""
+   },
+   {
+    "uid": "rd2-L-14",
+    "severity": "Low",
+    "round": "rd2",
+    "title": "Unbounded Exceeds Consumer Domains",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/L-14 38f8bda5828c8162876df0aaddd48560.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": ""
+   },
+   {
+    "uid": "rd2-L-11",
+    "severity": "Low",
+    "round": "rd2",
+    "title": "Bounded round-trip can brick perps on first zero-delta update",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/L-11 38f8bda5828c8020ac84f0406712add2.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": ""
+   },
+   {
+    "uid": "rd3-M-02b",
+    "severity": "Medium",
+    "round": "rd3",
+    "title": "Out-of-domain beacon index lets liquidators drain shared collateral through mark-priced fees",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-02 3a48bda5828c8099a7dbd57fbf87db86.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "admin-config"
+   }
+  ]
+ },
+ {
+  "id": "K",
+  "label": "Swap-fee accrual/claim not sequenced through the bad-debt/loss-socialization waterfall",
+  "description": "Creator/protocol/insurance swap fees accrue or are claimed out of order relative to bad debt (escaping socialization or diverting from insurance), the socialization denominator omits opening collateral, or liquidator rewards are wrongly haircut.",
+  "structural_change": "Define one explicit swap-fee insolvency waterfall (insurance->badDebt before creator/protocol), include opening collateral in the denominator, and exempt reward payouts from socialization.",
+  "weight": 9,
+  "n": 6,
+  "reproduced_count": 0,
+  "regions": [
+   "Fee fund & protocol fees (choke/mandatory-prefix)",
+   "Solvency & bad-debt accounting (choke/mandatory-prefix)"
+  ],
+  "commits_retired": [
+   "a20db7d l-09 fix (#187)"
+  ],
+  "unmerged_branches": [],
+  "members": [
+   {
+    "uid": "rd1-M-07",
+    "severity": "Medium",
+    "round": "rd1",
+    "title": "Fee withdrawals bypass bad-debt socialization",
+    "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/M-07 36d8bda5828c80369b77c9ca0b5ba487.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "fees"
+   },
+   {
+    "uid": "rd3-M-20",
+    "severity": "Medium",
+    "round": "rd3",
+    "title": "Opening collateral is omitted from same-transaction fee socialization",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-20 3ad8bda5828c80d5b43af5730e4223f9.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "fees"
+   },
+   {
+    "uid": "rd2-L-08",
+    "severity": "Low",
+    "round": "rd2",
+    "title": "Same-liquidation swap fees accrue before insolvency bad debt is recorded",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/L-08 38f8bda5828c8092a9effea04316f96c.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "fees"
+   },
+   {
+    "uid": "rd3-L-11",
+    "severity": "Low",
+    "round": "rd3",
+    "title": "Swap fee ordering diverts protocol and creator fees into insurance",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/L-11 3ad8bda5828c8068a429cd523ca050eb.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "fees"
+   },
+   {
+    "uid": "rd1-L-09",
+    "severity": "Low",
+    "round": "rd1",
+    "title": "Liquidation Fees Are Socialized During Bad Debt",
+    "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/L-09 3728bda5828c80ee8bf7f21c2ac8ca0e.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd3-M-02b",
+    "severity": "Medium",
+    "round": "rd3",
+    "title": "Out-of-domain beacon index lets liquidators drain shared collateral through mark-priced fees",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-02 3a48bda5828c8099a7dbd57fbf87db86.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "admin-config"
+   }
+  ]
+ },
+ {
+  "id": "M",
+  "label": "Narrow-type cast / unchecked accumulator wraps or reverts at a type boundary",
+  "description": "Solvency/fee/insurance accumulators or margin casts use narrow (uint80/uint128) or unchecked arithmetic, or cast unsigned magnitudes at signed extremes, so values wrap, truncate, or revert at the boundary.",
+  "structural_change": "Accumulate in checked wide (uint256/int256) arithmetic, widen stored fields, and special-case signed extremes before downcasting.",
+  "weight": 7,
+  "n": 10,
+  "reproduced_count": 0,
+  "regions": [
+   "Solvency & bad-debt accounting (choke/mandatory-prefix)",
+   "Fee fund & protocol fees (choke/mandatory-prefix)"
+  ],
+  "commits_retired": [
+   "9b362ad l-01 fix: checked bad-debt"
+  ],
+  "unmerged_branches": [],
+  "members": [
+   {
+    "uid": "rd2-M-05",
+    "severity": "Medium",
+    "round": "rd2",
+    "title": "Taker Fees Wrap Total Margin",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/M-05 3888bda5828c8024b232d54d34befdcf.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "fees"
+   },
+   {
+    "uid": "rd3-I-11",
+    "severity": "Info",
+    "round": "rd3",
+    "title": "Unchecked uint80 accumulators can erase protocol and creator fee claims",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-11 3ad8bda5828c809ea213e469a857e7a6.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "fees"
+   },
+   {
+    "uid": "rd3-I-06",
+    "severity": "Info",
+    "round": "rd3",
+    "title": "Aggregate capacity can wrap at uint128 boundary",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-06 3ab8bda5828c81198ca2ebbfcd416a42.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "capacity"
+   },
+   {
+    "uid": "rd2-M-06",
+    "severity": "Medium",
+    "round": "rd2",
+    "title": "Lazy Funding Wraps Total Margin",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/M-06 3888bda5828c80448dafd133696cc331.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd3-M-19",
+    "severity": "Medium",
+    "round": "rd3",
+    "title": "Unsigned margin write blocks net-equity maker recapitalization",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-19 3ad8bda5828c8080a2f7f2f1594adfb4.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd2-L-01",
+    "severity": "Low",
+    "round": "rd2",
+    "title": "Bad Debt Can Wrap Around uint128",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/L-01 3848bda5828c80b79b3bc4922ca4ea7b.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd3-I-01",
+    "severity": "Info",
+    "round": "rd3",
+    "title": "Backstop deposits above int128.max contradict the uint128 API",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-01 3a08bda5828c80a2bef4c8994c7e3077.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd3-I-18",
+    "severity": "Info",
+    "round": "rd3",
+    "title": "Unchecked insurance credits can wrap the uint80 reserve balance",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-18 3ad8bda5828c80b4b3bfc4cb976399b4.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd3-I-24",
+    "severity": "Info",
+    "round": "rd3",
+    "title": "Oversized maker margin bricks converted taker adjustments",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-24 3ad8bda5828c80eb8fa6df9c9b7430ec.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd3-I-20",
+    "severity": "Info",
+    "round": "rd3",
+    "title": "sFullMulDiv reverts on the representable int256 minimum",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-20 3ad8bda5828c80d9a82fe6fabf53dc04.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": ""
+   }
+  ]
+ },
+ {
+  "id": "I",
+  "label": "Unbacked AMM spot/slot0 ingested into oracle state (dust-liquidity poisoning)",
+  "description": "slot0/spot from a swap against dust or dormant (near-zero) liquidity is ingested into EMA/mark/funding, so a one-atom fill poisons the AMM oracle.",
+  "structural_change": "Require a minimum active-liquidity/nonzero-quote threshold to ingest slot0, and re-anchor the AMM EMA to the beacon after a zero-liquidity epoch.",
+  "weight": 4,
+  "n": 3,
+  "reproduced_count": 0,
+  "regions": [
+   "Funding / accrual engine (choke/mandatory-prefix)"
+  ],
+  "commits_retired": [],
+  "unmerged_branches": [],
+  "members": [
+   {
+    "uid": "rd2-M-12",
+    "severity": "Medium",
+    "round": "rd2",
+    "title": "Zero-liquidity gap poisons AMM EMA to force liquidation",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/M-12 38f8bda5828c803c972edaceb5ec045f.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "accrual"
+   },
+   {
+    "uid": "rd3-M-04",
+    "severity": "Medium",
+    "round": "rd3",
+    "title": "Dormant markets force makers to reopen at stale AMM price and expose collateral to funding extraction",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-04 3a58bda5828c80dfbde6fd09e4649c00.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "accrual"
+   },
+   {
+    "uid": "rd3-I-10",
+    "severity": "Info",
+    "round": "rd3",
+    "title": "Positive dust liquidity permits one-atom AMM spot displacement",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-10 3ad8bda5828c8094b233c126991f7101.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "accrual"
+   }
+  ]
+ },
+ {
+  "id": "N",
+  "label": "Liquidation lacks an unblockable fallback",
+  "description": "Liquidation reverts entirely when an external transfer (blacklisted owner payout) or an internal invariant (capacity/negative-residual-margin) fails, so bad debt cannot be cleared.",
+  "structural_change": "Isolate the owner payout (try/catch + escrow) and provide an unblockable fallback that books bad debt / caps the fee when invariants would revert.",
+  "weight": 4,
+  "n": 2,
+  "reproduced_count": 0,
+  "regions": [
+   "Solvency & bad-debt accounting (choke/mandatory-prefix)"
+  ],
+  "commits_retired": [
+   "4993a1a m-11 fix (#189)"
+  ],
+  "unmerged_branches": [],
+  "members": [
+   {
+    "uid": "rd1-M-11",
+    "severity": "Medium",
+    "round": "rd1",
+    "title": "Blacklisted Users Are Not Liquidatable",
+    "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/M-11 3758bda5828c811f878ad23e6c3c40c2.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd1-M-19",
+    "severity": "Medium",
+    "round": "rd1",
+    "title": "Maker liquidation can get stuck",
+    "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/M-19 3768bda5828c811c8b79f76d0b6ee081.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   }
+  ]
+ },
+ {
+  "id": "O",
+  "label": "Module trust surface lacks validation/enforcement/revocation",
+  "description": "ModuleRegistry is append-only and treated as informational: membership isn't enforced at createPerp, replacement modules aren't validated, and approvals can't be revoked.",
+  "structural_change": "Enforce registry membership at creation, validate replacement modules (code/interface), and add revocation.",
+  "weight": 4,
+  "n": 3,
+  "reproduced_count": 0,
+  "regions": [
+   "Admin / timelock / module config"
+  ],
+  "commits_retired": [],
+  "unmerged_branches": [],
+  "members": [
+   {
+    "uid": "rd2-M-04",
+    "severity": "Medium",
+    "round": "rd2",
+    "title": "Module Registry Approvals Are Append-Only",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/M-04 3898bda5828c81fdad3ff26018320fbb.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "admin-config"
+   },
+   {
+    "uid": "rd1-L-06",
+    "severity": "Low",
+    "round": "rd1",
+    "title": "Module Registry Is Not Enforced",
+    "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/L-06 3728bda5828c80f48b2ac0fb7cca75d2.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "admin-config"
+   },
+   {
+    "uid": "rd3-L-08",
+    "severity": "Low",
+    "round": "rd3",
+    "title": "Module Setters Can Install Unusable Addresses",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/L-08 3ad8bda5828c803da8f3e21135600948.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "admin-config"
+   }
+  ]
+ },
+ {
+  "id": "S",
+  "label": "Deployment/environment configuration hardcoded or mock",
+  "description": "Deploy scripts wire mock module implementations and per-chain addresses (PoolManager/USDC) are hardcoded constants rather than deployment parameters.",
+  "structural_change": "Deploy real implementations and pass environment addresses as constructor/deploy parameters.",
+  "weight": 3,
+  "n": 2,
+  "reproduced_count": 0,
+  "regions": [
+   "Admin / timelock / module config"
+  ],
+  "commits_retired": [
+   "c603d7d l-03 fix (#184)"
+  ],
+  "unmerged_branches": [
+   "fix/deploy-script-module-impls"
+  ],
+  "members": [
+   {
+    "uid": "rd3-M-01",
+    "severity": "Medium",
+    "round": "rd3",
+    "title": "Deploy Script Still Uses Mock Contracts",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-01 3a38bda5828c817da2dcea7dfffd9d3e.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "admin-config"
+   },
+   {
+    "uid": "rd1-L-03",
+    "severity": "Low",
+    "round": "rd1",
+    "title": "Hardcoded chain-specific addresses create deployment risk",
+    "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/L-03 3728bda5828c803685b2c901a70c6aa0.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "admin-config"
+   }
+  ]
+ },
+ {
+  "id": "P",
+  "label": "Timelock queued-action lifecycle unbounded",
+  "description": "Queued admin actions have no minimum delay (same-block execution), no bounded execution window after maturity, and aren't tied to an owner epoch, so stale/grandfathered actions survive ownership change and feed divergence.",
+  "structural_change": "Set a nonzero min delay, add an expiry window after maturity, and scope queued actions to an owner nonce/epoch.",
+  "weight": 2,
+  "n": 3,
+  "reproduced_count": 0,
+  "regions": [
+   "Admin / timelock / module config"
+  ],
+  "commits_retired": [
+   "1d3cc6c comment for timelock init "
+  ],
+  "unmerged_branches": [],
+  "members": [
+   {
+    "uid": "rd1-L-05",
+    "severity": "Low",
+    "round": "rd1",
+    "title": "Timelock defaults to zero, allowing immediate admin changes",
+    "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/L-05 3728bda5828c80e980b0c38afbcc8cd4.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "admin-config"
+   },
+   {
+    "uid": "rd3-L-09",
+    "severity": "Low",
+    "round": "rd3",
+    "title": "Stale timelocked beacon migrations let third parties liquidate healthy positions",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/L-09 3ad8bda5828c805185d1d7189eca3dff.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "admin-config"
+   },
+   {
+    "uid": "rd2-I-05",
+    "severity": "Info",
+    "round": "rd2",
+    "title": "Timelock Survives Owner Transfer",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/I-05 3888bda5828c804db475ea916701ba4a.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "admin-config"
+   }
+  ]
+ },
+ {
+  "id": "Q",
+  "label": "Metadata/view surface misreports state or accepts unvalidated/unbounded input",
+  "description": "Views don't reflect lazily-settled economic state, tokenURI returns for never-minted/burned ids, and name/symbol metadata is unbounded/unvalidated (length, UTF-8).",
+  "structural_change": "Add settled-preview views, revert metadata for nonexistent ids, and bound/validate name/symbol inputs.",
+  "weight": 2,
+  "n": 4,
+  "reproduced_count": 0,
+  "regions": [
+   "Admin / timelock / module config"
+  ],
+  "commits_retired": [],
+  "unmerged_branches": [
+   "fix/perp-token-uri-existence-check"
+  ],
+  "members": [
+   {
+    "uid": "rd2-L-02",
+    "severity": "Low",
+    "round": "rd2",
+    "title": "Missing Settled Position Preview View",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/L-02 3898bda5828c8134bdcae29537f34a58.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "admin-config"
+   },
+   {
+    "uid": "rd3-L-01",
+    "severity": "Low",
+    "round": "rd3",
+    "title": "tokenURI returns metadata for nonexistent and burned position NFTs",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/L-01 3a08bda5828c80a6ae26f9713ded35d9.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "admin-config"
+   },
+   {
+    "uid": "rd3-I-15",
+    "severity": "Info",
+    "round": "rd3",
+    "title": "Unbounded symbol length enables metadata gas griefing",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-15 3ad8bda5828c80e3acc3d8abdf8518ce.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "admin-config"
+   },
+   {
+    "uid": "rd3-I-25",
+    "severity": "Info",
+    "round": "rd3",
+    "title": "Malformed UTF-8 market names can disrupt strict metadata consumers",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-25 3ad8bda5828c80168d21c20d647aa888.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "admin-config"
+   }
+  ]
+ },
+ {
+  "id": "T",
+  "label": "Permissionless pool initialization front-runnable",
+  "description": "The deterministically-derived UniV4 pool for a new perp can be initialized by anyone in the mempool, letting createPerp be front-run/griefed.",
+  "structural_change": "Add a beforeInitialize hook restricting initialization to the perp factory.",
+  "weight": 2,
+  "n": 1,
+  "reproduced_count": 0,
+  "regions": [
+   "Admin / timelock / module config"
+  ],
+  "commits_retired": [
+   "6ba93db m-12 fix (#182)"
+  ],
+  "unmerged_branches": [],
+  "members": [
+   {
+    "uid": "rd1-M-12",
+    "severity": "Medium",
+    "round": "rd1",
+    "title": "Predicted UniV4 Pools Can Be Pre-Initialized",
+    "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/M-12 3758bda5828c814089a7d2c78fc6de36.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "admin-config"
+   }
+  ]
+ },
+ {
+  "id": "X",
+  "label": "Stale risk-tier snapshot used for later-enlarged exposure",
+  "description": "Taker init/liq/backstop margin ratios are snapshotted at open and reused when exposure is later increased (or in liquidateTaker), instead of the current active-module thresholds.",
+  "structural_change": "Reload risk-tier ratios from the active module on OI-changing adjustments and in liquidation checks.",
+  "weight": 1,
+  "n": 1,
+  "reproduced_count": 0,
+  "regions": [
+   "Solvency & bad-debt accounting (choke/mandatory-prefix)"
+  ],
+  "commits_retired": [],
+  "unmerged_branches": [],
+  "members": [
+   {
+    "uid": "rd2-L-07",
+    "severity": "Low",
+    "round": "rd2",
+    "title": "Stale taker margin snapshots can bypass dynamic risk tiers",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/L-07 38f8bda5828c8014b5d2de03af738220.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   }
+  ]
+ },
+ {
+  "id": "R",
+  "label": "Event emission fidelity gap",
+  "description": "Events are missing on a branch, emitted when nothing changed, or emitted before the state they report is finalized, misleading indexers.",
+  "structural_change": "Emit accurate branch-specific events after the relevant state update, with the fields consumers need.",
+  "weight": 0,
+  "n": 3,
+  "reproduced_count": 0,
+  "regions": [
+   "Solvency & bad-debt accounting (choke/mandatory-prefix)",
+   "Fee fund & protocol fees (choke/mandatory-prefix)"
+  ],
+  "commits_retired": [],
+  "unmerged_branches": [
+   "fix/swap-fee-event-isolation"
+  ],
+  "members": [
+   {
+    "uid": "rd3-I-02",
+    "severity": "Info",
+    "round": "rd3",
+    "title": "setSwapFees emits an unchanged LP-configuration event",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-02 3a08bda5828c80b3b380c24f340d95af.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "fees"
+   },
+   {
+    "uid": "rd2-I-14",
+    "severity": "Info",
+    "round": "rd2",
+    "title": "Insurance consumption lacks complete bad-debt event coverage",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/I-14 38f8bda5828c80298002c442c29d1700.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   },
+   {
+    "uid": "rd2-I-15",
+    "severity": "Info",
+    "round": "rd2",
+    "title": "openTaker MarginTransferred reports pre-fee totalMargin",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/I-15 38f8bda5828c80a2b090ed54d7415493.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "solvency"
+   }
+  ]
+ },
+ {
+  "id": "V",
+  "label": "No-op ERC-721 self-transfer clears token approvals",
+  "description": "The backstop transfer runs ERC-721 _transfer even when the recipient equals the current owner, clearing token-specific approvals as a side effect.",
+  "structural_change": "Skip the transfer (or reject self-recipient) when positionRecipient equals the current owner.",
+  "weight": 0,
+  "n": 1,
+  "reproduced_count": 0,
+  "regions": [
+   "Position & liquidity ledger (choke/mandatory-prefix)"
+  ],
+  "commits_retired": [],
+  "unmerged_branches": [
+   "fix/preserve-approval-on-self-backstop"
+  ],
+  "members": [
+   {
+    "uid": "rd3-I-03",
+    "severity": "Info",
+    "round": "rd3",
+    "title": "Self-recipient backstops clear token-specific ERC-721 approvals",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/I-03 3a08bda5828c80feba05c17e49b65e01.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "positions"
+   }
+  ]
+ },
+ {
+  "id": "W",
+  "label": "Swap/open path performs avoidable or unbounded work",
+  "description": "The swap path has no per-swap tick-crossing cap (unbounded second traversal) and runs precomputable capacity/utilization validation only after the PoolManager swap, so adversarial or doomed swaps waste/grief gas.",
+  "structural_change": "Add a per-swap crossing cap and hoist precomputable validation ahead of the swap.",
+  "weight": 0,
+  "n": 2,
+  "reproduced_count": 0,
+  "regions": [
+   "Tick-scoped funding accumulators",
+   "Position & liquidity ledger (choke/mandatory-prefix)"
+  ],
+  "commits_retired": [],
+  "unmerged_branches": [],
+  "members": [
+   {
+    "uid": "rd2-I-09",
+    "severity": "Info",
+    "round": "rd2",
+    "title": "Tick spam raises taker swap gas along crossed path",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/I-09 38f8bda5828c80c3979ac804db39d575.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "tick-funding"
+   },
+   {
+    "uid": "rd2-I-13",
+    "severity": "Info",
+    "round": "rd2",
+    "title": "openTaker utilization failures occur after swap execution",
+    "md_path": "audit/rounds/rd2/Private & Shared/Perp City Protocol Remediation Findings Table/I-13 38f8bda5828c800db362de98ca94d10f.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "positions"
+   }
+  ]
+ },
+ {
+  "id": "Y",
+  "label": "Price-impact band anchored to the AMM-EMA instead of the index",
+  "description": "The band is a per-swap cap relative to the AMM own EMA, so it rate-limits a swap but never caps cumulative drift from the oracle, and symmetric tightening blocks convergence and exits.",
+  "structural_change": "",
+  "weight": 10,
+  "n": 3,
+  "reproduced_count": 2,
+  "regions": [
+   "Tick-scoped funding accumulators / AMM band"
+  ],
+  "commits_retired": [],
+  "unmerged_branches": [],
+  "members": [
+   {
+    "uid": "rd3-H-05",
+    "severity": "High",
+    "round": "rd3",
+    "title": "EMA-Anchored Price Bounds Enable Profitable Ratchet Liquidations",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/H-05 3ac8bda5828c80909756ced02bb062c5.md",
+    "reproduced": true,
+    "test": "test_rd3_H_05_ema_anchored_ratchet_bypasses_beacon",
+    "evidence": "PASS \u2014 asserted bad outcome held",
+    "region": "amm-settlement"
+   },
+   {
+    "uid": "rd1-H-05",
+    "severity": "High",
+    "round": "rd1",
+    "title": "Validations can prevent AMM/index convergence",
+    "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/H-05 3728bda5828c8113a62cc683b70207b6.md",
+    "reproduced": true,
+    "test": "test_rd1_H_05_validations_block_amm_moving_trade",
+    "evidence": "PASS \u2014 asserted bad outcome held",
+    "region": "capacity"
+   },
+   {
+    "uid": "rd3-M-17",
+    "severity": "Medium",
+    "round": "rd3",
+    "title": "Tightened PriceImpact bounds temporarily block incremental risk-reducing swaps",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-17 3ad8bda5828c801795bbde4cb07c16f0.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "amm-settlement"
+   }
+  ]
+ }
+]

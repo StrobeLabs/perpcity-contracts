@@ -2,9 +2,9 @@
  {
   "id": "A",
   "label": "Manipulable/transient price in a risk decision, or an unbounded/unguarded action",
-  "weight": 45,
+  "weight": 41,
   "root_cause": "Every risk gate \u2014 taker/maker health, liquidation/backstop eligibility, openTaker initial margin, and PnL \u2014 reads the single mark price, correctly a 50/50 blend of the live AMM spot and a beacon-anchored EMA term: avg(ammPrice, max(0, index+emaAmm\u2212emaIndex)). The mark must include the AMM spot \u2014 it is the price positions settle and realize PnL against. The bug is not the mark's composition; it is that risk decisions treat this mark as manipulation-resistant when its live-spot half is movable within one transaction and its EMA half lags a fast move, while the sensitive actions carry no caller price bound, deadline, or post-action health invariant. So the same correct mark can be pumped up to clear a withdrawal check (rd3-C-02) or lag a real drop to hide insolvency (rd3-H-09). One change at the risk-decision layer \u2014 not at the mark \u2014 neutralizes the cluster.",
-  "structural_change": "Keep the mark AMM-derived \u2014 it is the settlement and PnL price, and stays untouched. The fix is entirely at the risk-decision layer, in four coordinated mechanical parts with no trusted knobs. (1) Risk-increasing actions (open, increase exposure, withdraw margin) gate on a conservative, same-block-robust price the caller cannot self-inflate \u2014 the pre-swap EMA-consistent mark, or the more conservative of the pre- and post-swap mark \u2014 with a dt==0 guard so a same-block spot push or the action's own price impact is never credited as equity. (2) Liquidation and backstop share one eligibility valuation: the position's health at the price its close would actually realize (the post-price-impact executable price), differing only in threshold (liquidation vs backstop ratio). A lagging mark can no longer hide executable insolvency (rd3-H-09), and backstop stops valuing on a raw spot mark; the manipulation resistance comes from a same-block guard \u2014 a pool move made in the same transaction cannot be acted on \u2014 rather than from a special reference price, since a bounded atomic push can otherwise still flip a position within \u03b4 of the threshold (rd2-H-01). (3) The price-impact band is beacon-anchored and asymmetric: a swap may not move the AMM further than \u03b4 from the index, but a swap moving the AMM toward the index is always allowed, which preserves convergence and in-flight risk-reducing exits (the transition-rule concern, mechanism U). \u03b4 is a per-market constructor immutable on the PriceImpact module (no admin setter), and the seam already passes the index that the current module ignores; because |AMM \u2212 index| \u2264 \u03b4, mark push and lag are transitively bounded too. (4) Attach caller price bounds, a minimum post-fee margin bound, and a deadline to open, adjust, withdraw, and close; add reduce-only and expected-exposure semantics; and assert a health-improved invariant at the end of every liquidation.",
+  "structural_change": "Keep the mark AMM-derived \u2014 it is the settlement and PnL price, and stays untouched. The fix is entirely at the risk-decision layer, in four coordinated mechanical parts with no trusted knobs. (1) Risk-increasing actions (open, increase exposure, withdraw margin) gate on a conservative, same-block-robust price the caller cannot self-inflate \u2014 the pre-swap EMA-consistent mark, or the more conservative of the pre- and post-swap mark \u2014 with a dt==0 guard so a same-block spot push or the action's own price impact is never credited as equity. (2) Liquidation and backstop share one eligibility valuation: the position's health at the price its close would actually realize (the post-price-impact executable price), differing only in threshold (liquidation vs backstop ratio). A lagging mark can no longer hide executable insolvency (rd3-H-09), and backstop stops valuing on a raw spot mark; the manipulation resistance comes from a same-block guard \u2014 a pool move made in the same transaction cannot be acted on \u2014 rather than from a special reference price, since a bounded atomic push can otherwise still flip a position within \u03b4 of the threshold (rd2-H-01). (3) Rely on the price-impact-band mechanism (Y) to bound |AMM \u2212 index| \u2264 \u03b4; that cap is what transitively limits how far the mark can be pushed or lag, so the risk-decision changes here do not re-derive it. (4) Attach caller price bounds, a minimum post-fee margin bound, and a deadline to open, adjust, withdraw, and close; add reduce-only and expected-exposure semantics; and assert a health-improved invariant at the end of every liquidation.",
   "evidence_note": "7 of 16 members carry passing PoCs (e.g. test_rd3_C_02_same_block_mark_manipulation_self_liquidation, test_rd2_H_01_spot_mark_backstop_seizes_healthy, test_rd3_H_09_mark_amm_divergence_hides_insolvency, test_rd3_H_05_ema_anchored_ratchet_bypasses_beacon, test_rd3_H_07_transient_mark_pnl_bypasses_initial_margin, test_rd3_H_01_open_lacks_mark_price_bound, test_rd2_H_03_liquidation_sandwich). The fix locus sits in the Solvency & bad-debt accounting and Funding/accrual engine regions, both choke/mandatory-prefix, so the shared risk-price change has wide blast radius across all risk gates.",
   "regions": [
    "Solvency & bad-debt accounting (choke/mandatory-prefix)",
@@ -198,7 +198,7 @@
     "evidence": "",
     "region": "",
     "disposition": "ACCEPT",
-    "how": "Informational beacon-library atomicity note (remedy: document); the EMA-based risk price already smooths the transient mixed-constituent state for Perp's risk decisions, so no separate fix at this locus."
+    "how": "Informational beacon-library atomicity note (remedy: document); the transient mixed-constituent state does not drive a risk decision beyond what the same-block guard and the |AMM \u2212 index| band cap already bound, so no separate fix at this locus."
    },
    {
     "uid": "rd3-I-07",
@@ -211,20 +211,7 @@
     "evidence": "",
     "region": "",
     "disposition": "ACCEPT",
-    "how": "Informational \u2014 no liquidation, bad debt, or attacker profit shown; dropping the live-spot weight from risk decisions already blunts same-block live-index excursions, and the remedy is to document TWAP semantics."
-   },
-   {
-    "uid": "rd3-H-05",
-    "severity": "High",
-    "round": "rd3",
-    "title": "EMA-Anchored Price Bounds Enable Profitable Ratchet Liquidations",
-    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/H-05 3ac8bda5828c80909756ced02bb062c5.md",
-    "reproduced": true,
-    "test": "test_rd3_H_05_ema_anchored_ratchet_bypasses_beacon",
-    "evidence": "PASS \u2014 asserted bad outcome held",
-    "region": "amm-settlement",
-    "disposition": "FIX",
-    "how": "Anchoring the price-impact band to the index via a per-market constructor-immutable delta (using the index the module already receives), with an always-allow-toward-index exception, removes the self-referential AMM-EMA anchor the ratchet walks."
+    "how": "Informational \u2014 no liquidation, bad debt, or attacker profit shown; the same-block guard and the beacon-anchored band already bound same-block excursions, and the remedy is to document the TWAP semantics."
    }
   ]
  },
@@ -614,7 +601,7 @@
  {
   "id": "D",
   "label": "Capacity/OI/price-impact accounting diverges from executable liquidity",
-  "weight": 18,
+  "weight": 14,
   "root_cause": "Capacity, OI headroom, and utilization rent are all derived from a liquidity/price basis that is not the liquidity actually executable in the required close/liquidation swap direction within price-impact bounds: add-time price vs prorated remove (H-04), above/out-of-range liquidity counted as long capacity that a downward close can never reach (H-07, H-06), full potential base amount of remote near-MIN_TICK ranges (M-06), consolidated capacity that V4 floors away per bitmap word (I-12), and the terminal MAX_TICK where all allowed ranges are inactive (I-16). The single fix locus is calcCapacity/the utilization accounting in PerpLogic: redefine 'capacity' as direction-executable, price-impact-reachable liquidity with symmetric debit/credit.",
   "structural_change": "Redefine capacity and utilization so both are tied to liquidity executable in the relevant close/liquidation direction within PriceImpact bounds \u2014 exclude out-of-range and remote/unreachable ranges, weight by reachability/distance from spot, and haircut to conservatively deliverable exact-output across bitmap-word segments \u2014 and make capacity debit-on-remove symmetric with credit-on-add so a remove/re-add cycle cannot ratchet stored capacity below unchanged pool liquidity (and the pool cannot rest at a terminal tick with no active reachable liquidity).",
   "evidence_note": "4 of 7 members are reproduced by PoC, including test_rd2_H_07_full_close_reverts_while_utilization_valid and its escalation test_rd3_H_06_liquidation_frozen_baddebt_unrealized (full close/liquidation reverts InsufficientLiquidityToFill while utilization stays valid, leaving bad debt unrealized), plus test_rd2_H_04_removeReadd_ratchets_capacity_below_liquidity. The fix locus is the Open interest & capacity accounting whose checkUtilization runs after every taker swap (per H-05's body), so it sits on the mandatory taker-swap validation path.",
@@ -639,19 +626,6 @@
     "region": "tick-funding",
     "disposition": "FIX",
     "how": "Ensuring capacity reflects active reachable liquidity (treating the upper bound as exclusive) prevents the terminal MAX_TICK state where all allowed maker ranges are inactive and buy-side fills revert."
-   },
-   {
-    "uid": "rd1-H-05",
-    "severity": "High",
-    "round": "rd1",
-    "title": "Validations can prevent AMM/index convergence",
-    "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/H-05 3728bda5828c8113a62cc683b70207b6.md",
-    "reproduced": true,
-    "test": "test_rd1_H_05_validations_block_amm_moving_trade",
-    "evidence": "PASS \u2014 asserted bad outcome held",
-    "region": "capacity",
-    "disposition": "ACCEPT",
-    "how": "Fixable false-block portion is subsumed by the executable-capacity redefinition (shared with H-07/H-06); the residual inability to force AMM/index convergence purely via arbitrage under a genuinely full side is an inherent capacity-bounded-perp tradeoff the protocol bounds via funding/utilization incentives and backstop, not a ledger fix."
    },
    {
     "uid": "rd2-H-04",
@@ -1895,34 +1869,6 @@
   ]
  },
  {
-  "id": "U",
-  "label": "Bound tightened without a transition rule freezes in-flight risk-reducing exits",
-  "weight": 2,
-  "root_cause": "Single finding: setPriceImpactBound installs a tighter EMA-centered band with an absolute \"swap must terminate in-band\" rule and no transition handling, so an in-flight risk-reducing swap that moves spot toward the band but cannot fully cross is rejected. The fix locus is the price-impact termination check.",
-  "structural_change": "In the PriceImpact termination check, accept a swap whose end spot is still out-of-band only when it moves monotonically toward the band (post-swap distance-to-band strictly less than pre-swap), grandfathering in-flight exits/liquidations until spot/EMA convergence brings the pool inside the new range.",
-  "evidence_note": "The single member is not reproduced by PoC; its own narrative confirms full closes and larger liquidations still succeed and small exits recover in ~2 minutes, so it is a short-lived sizing/keeper liveness gap. Locus is the AMM swap / price-impact / V4 settlement region \u2014 a mandatory-prefix choke every swap traverses \u2014 so the check change has wide blast radius and must preserve existing in-band behavior.",
-  "regions": [
-   "AMM swap, price-impact & V4 settlement (choke/mandatory-prefix)"
-  ],
-  "commits_retired": [],
-  "unmerged_branches": [],
-  "members": [
-   {
-    "uid": "rd3-M-17",
-    "severity": "Medium",
-    "round": "rd3",
-    "title": "Tightened PriceImpact bounds temporarily block incremental risk-reducing swaps",
-    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-17 3ad8bda5828c801795bbde4cb07c16f0.md",
-    "reproduced": false,
-    "test": "",
-    "evidence": "",
-    "region": "amm-settlement",
-    "disposition": "FIX",
-    "how": "The monotonic-improvement allowance lets granular risk-reducing closes and small liquidations execute during a bound tightening instead of reverting until a large corrective swap fires."
-   }
-  ]
- },
- {
   "id": "X",
   "label": "Stale risk-tier snapshot used for later-enlarged exposure",
   "weight": 1,
@@ -2076,6 +2022,60 @@
     "region": "positions",
     "disposition": "FIX",
     "how": "Precomputing post-open OI and checking utilization before the swap rejects capacity-exceeding opens at ~53k instead of ~119k gas, with the post-swap check retained as authoritative state update."
+   }
+  ]
+ },
+ {
+  "id": "Y",
+  "label": "Price-impact band anchored to the AMM-EMA instead of the index",
+  "weight": 10,
+  "root_cause": "The price-impact band is \u00b1\u03b4 around the AMM own EMA \u2014 a self-referential anchor that follows wherever the pool is pushed. It rate-limits a single swap but places no absolute cap on cumulative drift from the oracle, so the price can be walked arbitrarily far step by step (rd3-H-05); and because the anchor is symmetric, tightening it or sitting outside it blocks the very swaps that would restore convergence or let a position exit (rd1-H-05, rd3-M-17). All three are the same one change: what the band is anchored to.",
+  "structural_change": "The band is a per-market cap on how far the AMM may sit from the oracle, and it is the single fix locus for three findings the symptom reading had scattered. (1) Anchor the band to the index the module already receives (and currently ignores), with \u03b4 a per-market constructor immutable on the PriceImpact module \u2014 no admin setter \u2014 so the AMM cannot drift more than \u03b4 from the oracle and the self-referential AMM-EMA ratchet is gone. (2) Make the band asymmetric: a swap moving the AMM toward the index is always allowed, even from outside the band, which preserves legitimate convergence and lets in-flight risk-reducing exits through when \u03b4 is tightened \u2014 the directional exception is the transition rule. (3) Optionally keep a small separate per-swap rate limit for execution quality, independent of the absolute cap. Because |AMM \u2212 index| \u2264 \u03b4, the mark push and lag are transitively bounded, which the risk-decision mechanism (A) depends on.",
+  "evidence_note": "",
+  "regions": [
+   "Tick-scoped funding accumulators / AMM band"
+  ],
+  "commits_retired": [],
+  "unmerged_branches": [],
+  "members": [
+   {
+    "uid": "rd3-H-05",
+    "severity": "High",
+    "round": "rd3",
+    "title": "EMA-Anchored Price Bounds Enable Profitable Ratchet Liquidations",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/H-05 3ac8bda5828c80909756ced02bb062c5.md",
+    "reproduced": true,
+    "test": "test_rd3_H_05_ema_anchored_ratchet_bypasses_beacon",
+    "evidence": "PASS \u2014 asserted bad outcome held",
+    "region": "amm-settlement",
+    "disposition": "FIX",
+    "how": "Anchoring to the index (per-market constructor-immutable \u03b4) removes the self-referential AMM-EMA anchor the ratchet walks."
+   },
+   {
+    "uid": "rd1-H-05",
+    "severity": "High",
+    "round": "rd1",
+    "title": "Validations can prevent AMM/index convergence",
+    "md_path": "audit/rounds/rd1/Private & Shared/Perp City Protocol Main Review Findings Table/H-05 3728bda5828c8113a62cc683b70207b6.md",
+    "reproduced": true,
+    "test": "test_rd1_H_05_validations_block_amm_moving_trade",
+    "evidence": "PASS \u2014 asserted bad outcome held",
+    "region": "capacity",
+    "disposition": "FIX",
+    "how": "The always-allow-toward-index exception lets convergence trades through even when the AMM is outside the band, so the price-impact validation no longer blocks AMM/index convergence."
+   },
+   {
+    "uid": "rd3-M-17",
+    "severity": "Medium",
+    "round": "rd3",
+    "title": "Tightened PriceImpact bounds temporarily block incremental risk-reducing swaps",
+    "md_path": "audit/rounds/rd3/Private & Shared/Perp City Protocol Remediation Remediation Round 2/M-17 3ad8bda5828c801795bbde4cb07c16f0.md",
+    "reproduced": false,
+    "test": "",
+    "evidence": "",
+    "region": "amm-settlement",
+    "disposition": "FIX",
+    "how": "The same directional exception is the transition rule: a tightened band never traps an in-flight risk-reducing exit, since a close moving toward the index is always allowed."
    }
   ]
  }
