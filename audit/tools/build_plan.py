@@ -11,7 +11,22 @@ four tiers. Splittable into presentable pieces later.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
+
+
+def render_fix(text: str) -> str:
+    """Render 'The one change', turning a (1)…(2)… or (a)…(b)… enumeration into an <ol>."""
+    m = re.search(r"\((\d+|[a-z])\)\s", text)
+    if not m:
+        return f'<div class="fix"><span class="lbl">The one change</span><p>{text}</p></div>'
+    digit = m.group(1).isdigit()
+    parts = re.split(r"\s*\((\d+)\)\s+" if digit else r"\s*\(([a-z])\)\s+", text)
+    lead, items = parts[0].strip(), parts[2::2]
+    lead_html = f"<p class='fixlead'>{lead}</p>" if lead else ""
+    lis = "".join(f"<li>{it.strip()}</li>" for it in items)
+    ol = f'<ol{"" if digit else " type=a"}>{lis}</ol>'
+    return f'<div class="fix"><span class="lbl">The one change</span>{lead_html}{ol}</div>'
 
 REPO = Path(__file__).resolve().parents[2]
 ANALYSIS = REPO / "audit" / "analysis"
@@ -91,8 +106,7 @@ def build() -> str:
   </div>
   <div class="m-body">
     <p class="root"><span class="lbl">Root cause</span>{c['root_cause']}</p>
-    <p class="fix"><span class="lbl">The one change</span>{c['structural_change']}</p>
-    <p class="evid"><span class="lbl">Evidence</span>{c['evidence_note']}</p>
+    {render_fix(c['structural_change'])}
     <div class="prov"><span class="pl">retires</span>{retired}<span class="pl">mine</span>{branches}<span class="pl">regions</span><span class="rg">{reg}</span></div>
     <table class="ft"><thead><tr><th>Finding</th><th>Disp.</th><th>How</th></tr></thead><tbody>{rows}</tbody></table>
   </div>
@@ -176,9 +190,13 @@ font-weight:700;font-size:16px;display:flex;align-items:center;justify-content:c
 .m-body{padding:0 16px 15px}
 .m-body p{margin:0 0 9px;font-size:12.8px;line-height:1.55;color:var(--ink-2)}
 .m-body .lbl{font-family:var(--mono);font-size:9.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--ink-4);display:block;margin-bottom:2px}
-.m-body .fix{background:var(--accent-wash);border-left:2px solid var(--accent);border-radius:6px;padding:9px 11px}
+.m-body .fix{background:var(--accent-wash);border-left:2px solid var(--accent);border-radius:6px;padding:10px 13px}
 .m-body .fix .lbl{color:var(--accent)}
-.m-body .evid{color:var(--ink-3);font-size:12px}
+.m-body .fix p{margin:0}
+.fix .fixlead{margin:0 0 8px!important;color:var(--ink-2)}
+.fix ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:7px}
+.fix li{font-size:12.8px;line-height:1.5;color:var(--ink-2)}
+.fix li::marker{color:var(--accent);font-family:var(--mono);font-size:11px}
 .prov{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:2px 0 12px;font-size:11px}
 .prov .pl{font-family:var(--mono);font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-4);margin-left:8px}
 .prov .pl:first-child{margin-left:0}

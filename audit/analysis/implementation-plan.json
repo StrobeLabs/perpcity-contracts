@@ -3,8 +3,8 @@
   "id": "A",
   "label": "Manipulable/transient price in a risk decision, or an unbounded/unguarded action",
   "weight": 45,
-  "root_cause": "Every risk gate \u2014 taker/maker health, liquidation/backstop eligibility, openTaker initial margin, and PnL \u2014 reads the single mark price, correctly a 50/50 blend of the live AMM spot and a beacon-anchored EMA term: avg(ammPrice, max(0, index+emaAmm\u2212emaIndex)). The mark MUST include the AMM spot \u2014 it is the price positions settle and realize PnL against. The bug is not the mark's composition; it is that risk decisions treat this mark as manipulation-resistant when its live-spot half is movable within one transaction and its EMA half lags a fast move, while the sensitive actions carry no caller price bound, deadline, or post-action health invariant. So the same correct mark can be pumped up to clear a withdrawal check (rd3-C-02) or lag a real drop to hide insolvency (rd3-H-09). One change at the risk-DECISION layer \u2014 not at the mark \u2014 neutralizes the cluster.",
-  "structural_change": "Keep the mark AMM-derived (it is the settlement/PnL price). Fix at the risk-DECISION layer, in four coordinated parts, all mechanical \u2014 no trusted knobs. (1) RISK-INCREASING actions (open, increase exposure, withdraw margin) gate on a conservative, same-block-robust price the caller cannot self-inflate (the pre-swap EMA-consistent mark, or min(pre,post)), with a dt==0 guard so a same-block spot push or the action's own price impact is never credited as equity. (2) LIQUIDATION and BACKSTOP share ONE eligibility valuation: the position's health at the price its close would actually REALIZE (post-price-impact executable price), differing only in threshold (liq vs backstop ratio). A lagging mark can no longer hide executable insolvency (rd3-H-09), and backstop stops valuing on a raw spot mark. Manipulation resistance comes from a same-block/transient guard \u2014 a pool move made in the same transaction cannot be acted on \u2014 NOT from a special reference price, since a bounded atomic push can otherwise still flip a position within delta of the threshold (rd2-H-01). (3) PRICE-IMPACT BAND is beacon-anchored and asymmetric: a swap may not move the AMM further than delta from the index, but a swap moving the AMM TOWARD the index is always allowed (preserving convergence and in-flight risk-reducing exits \u2014 the transition-rule concern, mechanism U). delta is a per-market CONSTRUCTOR IMMUTABLE on the PriceImpact module (no admin setter; the seam already passes the index, which the current module ignores). Because |AMM-index| <= delta, mark push/lag is transitively bounded too. (4) Attach caller price/mark bounds, a min-post-fee-margin bound, and a deadline to open/adjust/withdraw/close; add reduce-only / expected-exposure semantics; assert a health-improved invariant at the end of every liquidation.",
+  "root_cause": "Every risk gate \u2014 taker/maker health, liquidation/backstop eligibility, openTaker initial margin, and PnL \u2014 reads the single mark price, correctly a 50/50 blend of the live AMM spot and a beacon-anchored EMA term: avg(ammPrice, max(0, index+emaAmm\u2212emaIndex)). The mark must include the AMM spot \u2014 it is the price positions settle and realize PnL against. The bug is not the mark's composition; it is that risk decisions treat this mark as manipulation-resistant when its live-spot half is movable within one transaction and its EMA half lags a fast move, while the sensitive actions carry no caller price bound, deadline, or post-action health invariant. So the same correct mark can be pumped up to clear a withdrawal check (rd3-C-02) or lag a real drop to hide insolvency (rd3-H-09). One change at the risk-decision layer \u2014 not at the mark \u2014 neutralizes the cluster.",
+  "structural_change": "Keep the mark AMM-derived \u2014 it is the settlement and PnL price, and stays untouched. The fix is entirely at the risk-decision layer, in four coordinated mechanical parts with no trusted knobs. (1) Risk-increasing actions (open, increase exposure, withdraw margin) gate on a conservative, same-block-robust price the caller cannot self-inflate \u2014 the pre-swap EMA-consistent mark, or the more conservative of the pre- and post-swap mark \u2014 with a dt==0 guard so a same-block spot push or the action's own price impact is never credited as equity. (2) Liquidation and backstop share one eligibility valuation: the position's health at the price its close would actually realize (the post-price-impact executable price), differing only in threshold (liquidation vs backstop ratio). A lagging mark can no longer hide executable insolvency (rd3-H-09), and backstop stops valuing on a raw spot mark; the manipulation resistance comes from a same-block guard \u2014 a pool move made in the same transaction cannot be acted on \u2014 rather than from a special reference price, since a bounded atomic push can otherwise still flip a position within \u03b4 of the threshold (rd2-H-01). (3) The price-impact band is beacon-anchored and asymmetric: a swap may not move the AMM further than \u03b4 from the index, but a swap moving the AMM toward the index is always allowed, which preserves convergence and in-flight risk-reducing exits (the transition-rule concern, mechanism U). \u03b4 is a per-market constructor immutable on the PriceImpact module (no admin setter), and the seam already passes the index that the current module ignores; because |AMM \u2212 index| \u2264 \u03b4, mark push and lag are transitively bounded too. (4) Attach caller price bounds, a minimum post-fee margin bound, and a deadline to open, adjust, withdraw, and close; add reduce-only and expected-exposure semantics; and assert a health-improved invariant at the end of every liquidation.",
   "evidence_note": "7 of 16 members carry passing PoCs (e.g. test_rd3_C_02_same_block_mark_manipulation_self_liquidation, test_rd2_H_01_spot_mark_backstop_seizes_healthy, test_rd3_H_09_mark_amm_divergence_hides_insolvency, test_rd3_H_05_ema_anchored_ratchet_bypasses_beacon, test_rd3_H_07_transient_mark_pnl_bypasses_initial_margin, test_rd3_H_01_open_lacks_mark_price_bound, test_rd2_H_03_liquidation_sandwich). The fix locus sits in the Solvency & bad-debt accounting and Funding/accrual engine regions, both choke/mandatory-prefix, so the shared risk-price change has wide blast radius across all risk gates.",
   "regions": [
    "Solvency & bad-debt accounting (choke/mandatory-prefix)",
@@ -233,7 +233,7 @@
   "label": "Fee-model / rounding-direction / module-config edge",
   "weight": 24,
   "root_cause": "Every member is a scalar that flows into solvency accounting - a fee amount, a configurable bound, or a rounded remainder - computed at one surface (the Fees / Pricing / PriceImpact / MarginRatios modules plus the shared signed fixed-point / capacity rounding library) with no invariant binding it to real economics. Config setters validate each parameter in isolation (per-fee caps but not an aggregate; maxima but not minima) and fee/remainder math floors per-atom without carrying or conserving, so an admin misconfig or a permissionless actor can drive the computed value away from actual value or worst-case solvency. The single fix locus is that compute-then-validate surface: one coordinated hardening (correct fee basis + worst-case config validation + conservative/remainder-carrying rounding) neutralizes all of them.",
-  "structural_change": "Harden the fee/config/rounding computation surface with three mechanical invariants: (1) BASIS - compute every fee on its correct pre-action basis: distribute LP fees on the liquidity that serviced each swap step instead of a single post-swap donate() to final active liquidity, and use one consistent pre-swap mark for both liquidation eligibility and the liquidation fee. (2) CONFIG - validate the complete market config at set-time against a worst-case solvency invariant (a nonzero minimum effective trading fee) and an aggregate <=100% cap spanning ALL fee sources (protocol + creator + insurance + LP + liq), with a sub-100% liq-fee cap, a nonzero minimum price-impact bound, and a positive backstop ratio. (3) ROUNDING - carry LP/utilization/liquidation-fee numerator remainders across checkpoints, aggregate fractional capacity before flooring and make remove/add capacity symmetric, reject liquidity additions whose capacity increment floors to zero, charge maker liq fees from value actually removed, and round conservatively at the primitive level (true signed floor toward -inf, and an explicit posVal==0 branch rather than a +1 / floor-to-1-wei denominator).",
+  "structural_change": "Harden the fee/config/rounding computation surface with three mechanical invariants: (1) basis - compute every fee on its correct pre-action basis: distribute LP fees on the liquidity that serviced each swap step instead of a single post-swap donate() to final active liquidity, and use one consistent pre-swap mark for both liquidation eligibility and the liquidation fee. (2) config - validate the complete market config at set-time against a worst-case solvency invariant (a nonzero minimum effective trading fee) and an aggregate <=100% cap spanning all fee sources (protocol + creator + insurance + LP + liq), with a sub-100% liq-fee cap, a nonzero minimum price-impact bound, and a positive backstop ratio. (3) rounding - carry LP/utilization/liquidation-fee numerator remainders across checkpoints, aggregate fractional capacity before flooring and make remove/add capacity symmetric, reject liquidity additions whose capacity increment floors to zero, charge maker liq fees from value actually removed, and round conservatively at the primitive level (true signed floor toward -inf, and an explicit posVal==0 branch rather than a +1 / floor-to-1-wei denominator).",
   "evidence_note": "3 of 20 members are reproduced by PoC, one per sub-rule: config via test_rd3_H_04_low_fee_atomic_self_liquidation, fee-basis via test_rd1_H_04_post_swap_donation_misallocates_lp_fees, and rounding/floor via test_rd3_H_08_one_wei_mark_floor_undercollateralized_short. The fix locus sits in the Fee fund & protocol fees and Solvency & bad-debt accounting regions - both choke/mandatory-prefix - so the blast radius is wide.",
   "regions": [
    "Solvency & bad-debt accounting (choke/mandatory-prefix)",
@@ -261,7 +261,7 @@
     "evidence": "",
     "region": "tick-funding",
     "disposition": "FIX",
-    "how": "ROUNDING rule: carry per-maker LP and utilization numerator remainders across checkpoints, including during liquidation, so partial liquidations cannot force forfeiture of sub-atom entitlements."
+    "how": "rounding rule: carry per-maker LP and utilization numerator remainders across checkpoints, including during liquidation, so partial liquidations cannot force forfeiture of sub-atom entitlements."
    },
    {
     "uid": "rd1-H-04",
@@ -274,7 +274,7 @@
     "evidence": "PASS \u2014 asserted bad outcome held",
     "region": "fees",
     "disposition": "FIX",
-    "how": "BASIS rule: accrue LP fees per swap step on the liquidity that serviced each step (native pool fee) instead of one post-swap donate() credited to final active liquidity, killing the misallocation and JIT capture."
+    "how": "basis rule: accrue LP fees per swap step on the liquidity that serviced each step (native pool fee) instead of one post-swap donate() credited to final active liquidity, killing the misallocation and JIT capture."
    },
    {
     "uid": "rd3-H-04",
@@ -287,7 +287,7 @@
     "evidence": "PASS \u2014 asserted bad outcome held",
     "region": "fees",
     "disposition": "FIX",
-    "how": "CONFIG rule: validate full market config against a worst-case solvency invariant / minimum effective trading fee so no low-fee config makes atomic self-liquidation profitable (reproduced)."
+    "how": "config rule: validate full market config against a worst-case solvency invariant / minimum effective trading fee so no low-fee config makes atomic self-liquidation profitable (reproduced)."
    },
    {
     "uid": "rd3-L-03",
@@ -300,7 +300,7 @@
     "evidence": "",
     "region": "fees",
     "disposition": "FIX",
-    "how": "CONFIG rule: fold the independently-configured protocol fee into the aggregate <=100% swap-fee validation so individually-valid configs cannot exceed 100% in aggregate."
+    "how": "config rule: fold the independently-configured protocol fee into the aggregate <=100% swap-fee validation so individually-valid configs cannot exceed 100% in aggregate."
    },
    {
     "uid": "rd3-I-04",
@@ -313,7 +313,7 @@
     "evidence": "",
     "region": "fees",
     "disposition": "FIX",
-    "how": "CONFIG rule: enforce a safe sub-100% liquidation-fee cap in _setLiqFee."
+    "how": "config rule: enforce a safe sub-100% liquidation-fee cap in _setLiqFee."
    },
    {
     "uid": "rd3-I-23",
@@ -326,7 +326,7 @@
     "evidence": "",
     "region": "fees",
     "disposition": "FIX",
-    "how": "ROUNDING rule: assign the post-socialization protocol/creator split residual by a neutral policy (to protocol or reconciled) instead of deterministically to the creator."
+    "how": "rounding rule: assign the post-socialization protocol/creator split residual by a neutral policy (to protocol or reconciled) instead of deterministically to the creator."
    },
    {
     "uid": "rd2-L-09",
@@ -339,7 +339,7 @@
     "evidence": "",
     "region": "capacity",
     "disposition": "FIX",
-    "how": "ROUNDING rule: make remove/add capacity proration symmetric (matching rounding / carried remainder / recompute from removed liquidity) so round trips conserve capacity."
+    "how": "rounding rule: make remove/add capacity proration symmetric (matching rounding / carried remainder / recompute from removed liquidity) so round trips conserve capacity."
    },
    {
     "uid": "rd3-L-02",
@@ -365,7 +365,7 @@
     "evidence": "",
     "region": "capacity",
     "disposition": "FIX",
-    "how": "ROUNDING rule: aggregate fractional per-maker capacity before flooring at the global level so fragmenting liquidity cannot understate capacity and inflate utilization fees."
+    "how": "rounding rule: aggregate fractional per-maker capacity before flooring at the global level so fragmenting liquidity cannot understate capacity and inflate utilization fees."
    },
    {
     "uid": "rd2-I-12",
@@ -378,7 +378,7 @@
     "evidence": "",
     "region": "capacity",
     "disposition": "FIX",
-    "how": "ROUNDING rule: reject positive liquidity additions whose computed capacity increment floors to zero, removing shadow liquidity that dilutes honest LP fees."
+    "how": "rounding rule: reject positive liquidity additions whose computed capacity increment floors to zero, removing shadow liquidity that dilutes honest LP fees."
    },
    {
     "uid": "rd3-I-21",
@@ -404,7 +404,7 @@
     "evidence": "",
     "region": "solvency",
     "disposition": "FIX",
-    "how": "BASIS rule: charge the liquidation fee on the same pre-swap mark used for eligibility so the liquidation swap can no longer move its own fee basis."
+    "how": "basis rule: charge the liquidation fee on the same pre-swap mark used for eligibility so the liquidation swap can no longer move its own fee basis."
    },
    {
     "uid": "rd3-M-08",
@@ -417,7 +417,7 @@
     "evidence": "",
     "region": "solvency",
     "disposition": "FIX",
-    "how": "ROUNDING/BASIS rule: charge maker liquidation fees from value actually removed (track residual notional separately) so split liquidations cannot re-prorate the unchanged residual repeatedly."
+    "how": "rounding/basis rule: charge maker liquidation fees from value actually removed (track residual notional separately) so split liquidations cannot re-prorate the unchanged residual repeatedly."
    },
    {
     "uid": "rd1-L-08",
@@ -430,7 +430,7 @@
     "evidence": "",
     "region": "solvency",
     "disposition": "FIX",
-    "how": "ROUNDING rule, same locus as H-08: replace the posVal+1 denominator in isHealthy with an explicit posVal==0 branch instead of biasing every margin ratio."
+    "how": "rounding rule, same locus as H-08: replace the posVal+1 denominator in isHealthy with an explicit posVal==0 branch instead of biasing every margin ratio."
    },
    {
     "uid": "rd3-L-15",
@@ -443,7 +443,7 @@
     "evidence": "",
     "region": "solvency",
     "disposition": "FIX",
-    "how": "ROUNDING rule: carry liquidation-fee numerator remainders (or derive from an aggregate removed-liquidity basis) so chunked liquidations charge the same total as a single removal."
+    "how": "rounding rule: carry liquidation-fee numerator remainders (or derive from an aggregate removed-liquidity basis) so chunked liquidations charge the same total as a single removal."
    },
    {
     "uid": "rd3-I-13",
@@ -456,7 +456,7 @@
     "evidence": "",
     "region": "solvency",
     "disposition": "FIX",
-    "how": "CONFIG rule: lower max creator/insurance rates and enforce the aggregate cap plus liq-fee <= margin available, so extreme fee config cannot revert and block insolvent liquidations."
+    "how": "config rule: lower max creator/insurance rates and enforce the aggregate cap plus liq-fee <= margin available, so extreme fee config cannot revert and block insolvent liquidations."
    },
    {
     "uid": "rd3-I-14",
@@ -469,7 +469,7 @@
     "evidence": "",
     "region": "solvency",
     "disposition": "FIX",
-    "how": "CONFIG rule: require a positive backstop margin ratio at set-time so the backstop rescue path cannot be silently and permanently disabled."
+    "how": "config rule: require a positive backstop margin ratio at set-time so the backstop rescue path cannot be silently and permanently disabled."
    },
    {
     "uid": "rd3-H-08",
@@ -482,7 +482,7 @@
     "evidence": "PASS \u2014 asserted bad outcome held",
     "region": "amm-settlement",
     "disposition": "FIX",
-    "how": "ROUNDING rule: stop flooring the premium-adjusted mark numerator to 1 Q96 wei and bound the premium to a percent of the live anchor, with a true zero-position-value branch, so shorts cannot open undercollateralized (reproduced)."
+    "how": "rounding rule: stop flooring the premium-adjusted mark numerator to 1 Q96 wei and bound the premium to a percent of the live anchor, with a true zero-position-value branch, so shorts cannot open undercollateralized (reproduced)."
    },
    {
     "uid": "rd3-I-09",
@@ -495,7 +495,7 @@
     "evidence": "",
     "region": "amm-settlement",
     "disposition": "FIX",
-    "how": "CONFIG rule: enforce a nonzero minimum price-impact bound in _setPriceImpactBound alongside the existing maximum so a zero bound cannot freeze all swaps/exits/liquidations."
+    "how": "config rule: enforce a nonzero minimum price-impact bound in _setPriceImpactBound alongside the existing maximum so a zero bound cannot freeze all swaps/exits/liquidations."
    },
    {
     "uid": "rd1-L-07",
@@ -508,7 +508,7 @@
     "evidence": "",
     "region": "",
     "disposition": "FIX",
-    "how": "ROUNDING rule at the primitive: make sFullMulDiv round negative results toward -inf when roundUp=false, giving conservative floor semantics the rest of the fix depends on."
+    "how": "rounding rule at the primitive: make sFullMulDiv round negative results toward -inf when roundUp=false, giving conservative floor semantics the rest of the fix depends on."
    }
   ]
  },
@@ -810,7 +810,7 @@
   "weight": 16,
   "root_cause": "The accrual engine collapses an entire idle interval onto a single end-of-interval observation and the config/beacon setters mutate accrual-affecting params without a prior checkpoint. accrue()/refreshRatesAndEmas in PerpLogic recompute the EMA/rates over the full dt=(now-lastTouch) using the post-swap (or just-reported) spot, and setters (setBeacon/setFundingModule/setUtilFeeCurve) swap in new price/rate sources while the market is idle. One settle-before-you-change / split-at-the-boundary discipline in that accrual settlement plus a touch() prefix in the setters is the single locus that neutralizes them all: weight each idle interval by the price that actually prevailed during it and take any new observation or param as the starting point going forward (dt=0 contributes nothing).",
   "structural_change": "In accrue()/refreshRatesAndEmas, settle the idle interval [lastTouch, now] with the pre-action observation (pass the pre-swap snap.emas through instead of recomputing with the post-swap spot) so a newly-observed spot never back-fills the whole elapsed period; and make every accrual-affecting setter (setBeacon, setFundingModule, setUtilFeeCurve) call touch() to checkpoint the old interval before mutating, reseeding/reconciling the index EMA to the new beacon on migration.",
-  "evidence_note": "2 of 10 members are PoC-reproduced: test_rd1_H_03_refresh_uses_post_swap_price and test_rd3_H_02_poisoned_index_ema_enables_wrongful_backstop both PASS asserting the bad outcome. The fix locus sits in the Funding/accrual engine (choke/mandatory-prefix \u2014 accrue() prefixes every taker/position action) plus the Admin/module-config setters, giving it wide blast radius.",
+  "evidence_note": "2 of 10 members are PoC-reproduced: test_rd1_H_03_refresh_uses_post_swap_price and test_rd3_H_02_poisoned_index_ema_enables_wrongful_backstop both pass asserting the bad outcome. The fix locus sits in the Funding/accrual engine (choke/mandatory-prefix \u2014 accrue() prefixes every taker/position action) plus the Admin/module-config setters, giving it wide blast radius.",
   "regions": [
    "Funding / accrual engine (choke/mandatory-prefix)",
    "Admin / timelock / module config"
@@ -871,7 +871,7 @@
     "evidence": "",
     "region": "accrual",
     "disposition": "ACCEPT",
-    "how": "Informational: charging the idle interval at the OLD cached funding rate is the correct (conservative) direction and is the protocol's documented lazy-accrual model, permissionlessly mitigable by any keeper touch \u2014 no invariant violation."
+    "how": "Informational: charging the idle interval at the old cached funding rate is the correct (conservative) direction and is the protocol's documented lazy-accrual model, permissionlessly mitigable by any keeper touch \u2014 no invariant violation."
    },
    {
     "uid": "rd2-I-06",
@@ -959,7 +959,7 @@
   "weight": 14,
   "root_cause": "adjustTaker (and adjustMaker) pick the post-action health tier from the sign of marginDelta rather than from the adjustment's economic effect on exposure: withdrawals get the snapshotted initMarginRatio while zero/positive-margin adjustments \u2014 including exposure increases \u2014 get only the looser liqMarginRatio, and the symmetric strict absolute floor blocks genuinely risk-reducing trades. All three findings live in the single tier-selection branch of the adjust health gate; re-keying that one branch on the exposure delta (and on health-improvement for reductions) fixes both the too-loose and too-strict directions at once.",
   "structural_change": "Select the required margin tier from the adjustment's economic effect, not marginDelta's sign: require the initial-margin ratio whenever abs(perpDelta) increases or the position flips side (apply the same to maker capacity/exposure increases), and for exposure-reducing adjustments accept the trade when post-trade health strictly improves rather than demanding the absolute liq floor \u2014 evaluated on fully-settled post-action equity (funding, utilization, swap fees, post-swap mark).",
-  "evidence_note": "2 of 3 members are PoC-reproduced: test_rd3_C_01_exposure_increase_bypasses_initial_margin and test_rd1_H_06_adjustTaker_withdraw_below_init_margin both PASS asserting the bad outcome (C-01 turns $27 into ~$29.76 leaving $4.73 bad debt). The fix locus is the Position & liquidity ledger (choke/mandatory-prefix \u2014 the adjustTaker/adjustMaker health gate that every position modification must pass).",
+  "evidence_note": "2 of 3 members are PoC-reproduced: test_rd3_C_01_exposure_increase_bypasses_initial_margin and test_rd1_H_06_adjustTaker_withdraw_below_init_margin both pass asserting the bad outcome (C-01 turns $27 into ~$29.76 leaving $4.73 bad debt). The fix locus is the Position & liquidity ledger (choke/mandatory-prefix \u2014 the adjustTaker/adjustMaker health gate that every position modification must pass).",
   "regions": [
    "Position & liquidity ledger (choke/mandatory-prefix)"
   ],
@@ -1120,8 +1120,8 @@
   "label": "Maker->taker conversion branch diverges from openTaker semantics",
   "weight": 10,
   "root_cause": "Every member is a symptom of one branch: the maker full-close/convert `else` block in `PerpLogic.adjustMaker()` (PerpLogic.sol ~L302-330). It settles equity as `netMargin + pos.delta.amount1()` and runs `accountBadDebt` on it while ignoring the marked value of the residual `amount0` perp leg, then stores a taker with only liq/backstop ratios and no opening floor. `openTaker` (L378-406) instead nets the full delta, enforces `INT_MIN_OPENING_MARGIN`, and checks the initial-margin ratio. Making this one branch replicate `openTaker`'s close-equity + opening-floor path is the single locus that neutralizes all five.",
-  "structural_change": "Factor openTaker's close-equity/opening-floor logic into a shared internal helper and route the conversion branch through it: compute equity over the FULL residual delta (settled margin + funding + residual amount1 + marked value of residual amount0) before any bad-debt accounting, book bad debt only on a genuine full-equity deficit, and whenever a nonzero taker is stored enforce MIN_OPENING_MARGIN/INT_MIN_OPENING_MARGIN and the initial-margin health check.",
-  "evidence_note": "1 of 5 members reproduced by PoC: rd1-H-07 (test_rd1_H_07_insurance_charged_for_solvent_maker_residual, PASS). The fix locus is the maker full-close branch of adjustMaker, spanning the Tick-scoped funding accumulators and Solvency & bad-debt accounting (choke/mandatory-prefix) regions, so it gates every full maker exit/conversion.",
+  "structural_change": "Factor openTaker's close-equity/opening-floor logic into a shared internal helper and route the conversion branch through it: compute equity over the full residual delta (settled margin + funding + residual amount1 + marked value of residual amount0) before any bad-debt accounting, book bad debt only on a genuine full-equity deficit, and whenever a nonzero taker is stored enforce MIN_OPENING_MARGIN/INT_MIN_OPENING_MARGIN and the initial-margin health check.",
+  "evidence_note": "1 of 5 members reproduced by PoC: rd1-H-07 (test_rd1_H_07_insurance_charged_for_solvent_maker_residual, pass). The fix locus is the maker full-close branch of adjustMaker, spanning the Tick-scoped funding accumulators and Solvency & bad-debt accounting (choke/mandatory-prefix) regions, so it gates every full maker exit/conversion.",
   "regions": [
    "Tick-scoped funding accumulators",
    "Solvency & bad-debt accounting (choke/mandatory-prefix)"
@@ -1207,8 +1207,8 @@
   "label": "Oracle/beacon liveness & index-domain validation",
   "weight": 9,
   "root_cause": "All members trace to one consumption point: `PerpLogic.accrue()` L571, `snap.spots.index = uint128(env.modules.beacon.index())`, which ingests the beacon index with no freshness bound and no domain validation before the silent uint128 downcast. Because accrue() is the mandatory prefix of every market action, a single guard here (max-age check plus validate-against-supported-domain-then-cast), mirrored at the factory/beacon creation-and-update boundary, is the one locus that neutralizes stale operation, silent truncation, out-of-domain marks, and the brick-on-out-of-range update.",
-  "structural_change": "At the accrue() ingestion point (1) enforce a max-age/expiry bound on the consumed beacon index and revert when stale, and (2) validate the raw uint256 index against the perp's supported [MIN,MAX] AMM-price domain and revert (never silently truncate) before the uint128 downcast; enforce that same domain bound at the PerpFactory/beacon boundary so a market cannot be created on, or updated into, an out-of-domain beacon index.",
-  "evidence_note": "1 of 6 members reproduced by PoC: rd1-H-10 (test_rd1_H_10_stale_beacon_prices, PASS). The consumer locus is accrue() (choke/mandatory-prefix), with the domain-enforcement half in the Admin/timelock/module-config (factory + beacon setter) region; wide blast radius since every entry point calls accrue().",
+  "structural_change": "At the accrue() ingestion point (1) enforce a max-age/expiry bound on the consumed beacon index and revert when stale, and (2) validate the raw uint256 index against the perp's supported [min,max] AMM-price domain and revert (never silently truncate) before the uint128 downcast; enforce that same domain bound at the PerpFactory/beacon boundary so a market cannot be created on, or updated into, an out-of-domain beacon index.",
+  "evidence_note": "1 of 6 members reproduced by PoC: rd1-H-10 (test_rd1_H_10_stale_beacon_prices, pass). The consumer locus is accrue() (choke/mandatory-prefix), with the domain-enforcement half in the Admin/timelock/module-config (factory + beacon setter) region; wide blast radius since every entry point calls accrue().",
   "regions": [
    "Admin / timelock / module config"
   ],
@@ -2042,7 +2042,7 @@
   "label": "Swap/open path performs avoidable or unbounded work",
   "weight": 0,
   "root_cause": "Both findings are the taker swap path doing work in the wrong shape: openTaker runs the PoolManager swap plus a second full tick traversal before it runs precomputable capacity/utilization validation, and it caps neither traversal. The shared locus is openTaker's ordering of validation vs. PerpAmmLogic.swap (I-13) and the unbounded crossed-tick path (I-09).",
-  "structural_change": "Hoist the precomputable post-open OI/utilization check (derivable from p.perpDelta + s.oi) ahead of PerpAmmLogic.swap in openTaker, keeping the post-swap check authoritative. Do NOT add a hard per-swap tick-crossing cap \u2014 a fixed cap would itself create a liquidation-liveness DoS; the tick-spam vector is already bounded by fixed tick spacing and paid for by the attacker.",
+  "structural_change": "Hoist the precomputable post-open OI/utilization check (derivable from p.perpDelta + s.oi) ahead of PerpAmmLogic.swap in openTaker, keeping the post-swap check authoritative. Do not add a hard per-swap tick-crossing cap \u2014 a fixed cap would itself create a liquidation-liveness DoS; the tick-spam vector is already bounded by fixed tick spacing and paid for by the attacker.",
   "evidence_note": "0 of 2 members reproduced by PoC (both Info; I-13 narrative measures ~119k vs ~53k gas, I-09 acknowledged as bounded by tick spacing 30). Loci are the tick-scoped funding accumulators and the position ledger (mandatory-prefix choke), so the openTaker reordering sits on the hot swap path.",
   "regions": [
    "Tick-scoped funding accumulators",
