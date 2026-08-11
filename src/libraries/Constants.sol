@@ -39,6 +39,14 @@ uint8 constant DONATE = 0x02;
 
 /* MISC */
 
+/* FUNDING */
+
+// IFunding documents that the absolute funding rate must be <= 1e18 (100%) per day. Nothing in the
+// module ABI enforces it, so PerpLogic clamps the value it reads from the funding module to this cap
+// at the consumption boundary (defense-in-depth at the trust boundary), and the reference funding
+// module honors the same cap on its own return. Scaled by 1e18, same units as `Rates.fundingPerDay`.
+int256 constant MAX_FUNDING_PER_DAY = 1e18;
+
 /* POSITIONING VALUES */
 
 uint128 constant MIN_OPENING_MARGIN = 5e6;

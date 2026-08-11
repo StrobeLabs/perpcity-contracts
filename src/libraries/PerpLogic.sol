@@ -619,10 +619,23 @@ library PerpLogic {
         uint256 shortUtil = s.cap.short == 0 ? type(uint24).max : s.oi.short.fullMulDiv(E6, s.cap.short);
 
         (newRates.longUtilFeePerDay, newRates.shortUtilFeePerDay) = env.modules.fees.utilFees(longUtil, shortUtil);
-        newRates.fundingPerDay = env.modules.funding.funding(newSpots, s.emas);
+        // Enforce the IFunding-documented cap (|rate| <= 1e18) at the consumption boundary. A
+        // misconfigured or out-of-spec funding module can never inject a solvency-breaking rate that
+        // would then accrete into the per-position margin fields through the accrual integral.
+        newRates.fundingPerDay = clampFunding(env.modules.funding.funding(newSpots, s.emas));
 
         s.rates = newRates;
         emit RatesAndEmasRefreshed(newRates, s.emas);
+    }
+
+    /// @dev Clamp a funding module's per-day rate to the IFunding-documented cap of |1e18|. Bounding
+    /// the magnitude (not the sign) preserves the convergence incentive while ensuring an out-of-spec
+    /// module cannot drive the accrual integral outside the documented envelope.
+    function clampFunding(int88 fundingPerDay) internal pure returns (int88) {
+        int256 f = fundingPerDay;
+        if (f > MAX_FUNDING_PER_DAY) return int88(MAX_FUNDING_PER_DAY);
+        if (f < -MAX_FUNDING_PER_DAY) return int88(-MAX_FUNDING_PER_DAY);
+        return fundingPerDay;
     }
 
     function calcEmas(PricePair memory prevEmas, PricePair memory spotObs, uint256 emaWindow, uint256 dt)
