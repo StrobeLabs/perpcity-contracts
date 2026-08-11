@@ -24,19 +24,27 @@ contract PerpLogicHarness {
         return (equity <= 0 ? 0 : uint256(equity).fullMulDiv(E6, posVal)) >= refMr;
     }
 
-    function calcCapacity(uint160 sqrtAmmPrice, uint160 sqrtPriceLower, uint160 sqrtPriceUpper, uint128 liquidity)
-        external
-        pure
-        returns (Capacity memory cap)
-    {
-        if (liquidity == 0) return cap;
-        if (sqrtAmmPrice <= sqrtPriceLower) {
-            cap.long = LiqAmts.getAmount0ForLiquidity(sqrtPriceLower, sqrtPriceUpper, liquidity).toUint128();
-        } else if (sqrtAmmPrice < sqrtPriceUpper) {
-            cap.long = LiqAmts.getAmount0ForLiquidity(sqrtAmmPrice, sqrtPriceUpper, liquidity).toUint128();
-            cap.short = LiqAmts.getAmount0ForLiquidity(sqrtPriceLower, sqrtAmmPrice, liquidity).toUint128();
-        } else {
-            cap.short = LiqAmts.getAmount0ForLiquidity(sqrtPriceLower, sqrtPriceUpper, liquidity).toUint128();
+    /// @dev Mirrors PerpLogic.calcCapacity (Mechanism D): capacity is the close-direction-executable perp within
+    ///      the price-impact band. Long capacity is depth BELOW the price down to the band floor; short capacity is
+    ///      depth ABOVE the price up to the band ceiling. Empty intersection is zero.
+    function calcCapacity(
+        uint160 sqrtAmmPrice,
+        uint160 sqrtPriceLower,
+        uint160 sqrtPriceUpper,
+        uint128 liquidity,
+        uint256 sqrtBandMin,
+        uint256 sqrtBandMax
+    ) external pure returns (Capacity memory cap) {
+        uint256 longLo = uint256(sqrtPriceLower).max(sqrtBandMin);
+        uint256 longHi = uint256(sqrtAmmPrice).min(sqrtPriceUpper);
+        if (longLo < longHi) {
+            cap.long = LiqAmts.getAmount0ForLiquidity(uint160(longLo), uint160(longHi), liquidity).toUint128();
+        }
+
+        uint256 shortLo = uint256(sqrtAmmPrice).max(sqrtPriceLower);
+        uint256 shortHi = uint256(sqrtPriceUpper).min(sqrtBandMax);
+        if (shortLo < shortHi) {
+            cap.short = LiqAmts.getAmount0ForLiquidity(uint160(shortLo), uint160(shortHi), liquidity).toUint128();
         }
     }
 }

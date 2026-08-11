@@ -93,6 +93,12 @@ contract PerpLogicMathFuzzTest is Test {
         assertEq(pnl, int256(0), "pnl of zero delta must be zero");
     }
 
+    /// @dev A band wide enough (whole tick space) to never clip the maker range, isolating the side-of-price behavior.
+    function _wideBand() internal pure returns (uint256 sqrtBandMin, uint256 sqrtBandMax) {
+        sqrtBandMin = uint256(TickMath.getSqrtPriceAtTick(MIN_TICK));
+        sqrtBandMax = uint256(TickMath.getSqrtPriceAtTick(MAX_TICK));
+    }
+
     function testFuzz_calcCapacity_zeroLiquidityProducesZero(uint160 sqrtAmm) public view {
         uint160 sqrtL = TickMath.getSqrtPriceAtTick(0);
         uint160 sqrtU = TickMath.getSqrtPriceAtTick(60);
@@ -103,44 +109,61 @@ contract PerpLogicMathFuzzTest is Test {
                 uint256(TickMath.getSqrtPriceAtTick(MAX_TICK))
             )
         );
-        Capacity memory cap = h.calcCapacity(sqrtAmm, sqrtL, sqrtU, 0);
+        (uint256 bMin, uint256 bMax) = _wideBand();
+        Capacity memory cap = h.calcCapacity(sqrtAmm, sqrtL, sqrtU, 0, bMin, bMax);
         assertEq(cap.long, 0);
         assertEq(cap.short, 0);
     }
 
-    function testFuzz_calcCapacity_aboveRangeNoLong(uint128 liquidity) public view {
+    /// Mechanism D: a maker range sitting BELOW the price (price above the range) backs the LONG side — a
+    /// long-closing sell traverses down into it. It contributes no short capacity.
+    function testFuzz_calcCapacity_rangeBelowPrice_backsLongOnly(uint128 liquidity) public view {
         liquidity = uint128(bound(uint256(liquidity), 1e9, 1e18));
-        int24 tickLower = 100;
-        int24 tickUpper = 200;
-        uint160 sqrtL = TickMath.getSqrtPriceAtTick(tickLower);
-        uint160 sqrtU = TickMath.getSqrtPriceAtTick(tickUpper);
-        uint160 sqrtAmm = TickMath.getSqrtPriceAtTick(tickUpper + 1);
-        Capacity memory cap = h.calcCapacity(sqrtAmm, sqrtL, sqrtU, liquidity);
-        assertEq(cap.long, 0, "long capacity must be zero when price is above range");
-        assertGt(cap.short, 0, "short capacity must stay positive when price is above range");
+        uint160 sqrtL = TickMath.getSqrtPriceAtTick(100);
+        uint160 sqrtU = TickMath.getSqrtPriceAtTick(200);
+        uint160 sqrtAmm = TickMath.getSqrtPriceAtTick(201); // price above the range
+        (uint256 bMin, uint256 bMax) = _wideBand();
+        Capacity memory cap = h.calcCapacity(sqrtAmm, sqrtL, sqrtU, liquidity, bMin, bMax);
+        assertGt(cap.long, 0, "range below price backs long (close-executable) capacity");
+        assertEq(cap.short, 0, "range below price backs no short capacity");
     }
 
-    function testFuzz_calcCapacity_belowRangeNoShort(uint128 liquidity) public view {
+    /// Mechanism D: a maker range sitting ABOVE the price (price below the range) backs the SHORT side — a
+    /// short-closing buy traverses up into it. It contributes no long capacity.
+    function testFuzz_calcCapacity_rangeAbovePrice_backsShortOnly(uint128 liquidity) public view {
         liquidity = uint128(bound(uint256(liquidity), 1e9, 1e18));
-        int24 tickLower = 100;
-        int24 tickUpper = 200;
-        uint160 sqrtL = TickMath.getSqrtPriceAtTick(tickLower);
-        uint160 sqrtU = TickMath.getSqrtPriceAtTick(tickUpper);
-        uint160 sqrtAmm = TickMath.getSqrtPriceAtTick(tickLower - 1);
-        Capacity memory cap = h.calcCapacity(sqrtAmm, sqrtL, sqrtU, liquidity);
-        assertEq(cap.short, 0, "short capacity must be zero when price is below range");
-        assertGt(cap.long, 0, "long capacity must stay positive when price is below range");
+        uint160 sqrtL = TickMath.getSqrtPriceAtTick(100);
+        uint160 sqrtU = TickMath.getSqrtPriceAtTick(200);
+        uint160 sqrtAmm = TickMath.getSqrtPriceAtTick(99); // price below the range
+        (uint256 bMin, uint256 bMax) = _wideBand();
+        Capacity memory cap = h.calcCapacity(sqrtAmm, sqrtL, sqrtU, liquidity, bMin, bMax);
+        assertGt(cap.short, 0, "range above price backs short (close-executable) capacity");
+        assertEq(cap.long, 0, "range above price backs no long capacity");
     }
 
-    function testFuzz_calcCapacity_inRangeNeitherDominates(uint128 liquidity) public view {
+    function testFuzz_calcCapacity_inRangeWithinBand_bothSides(uint128 liquidity) public view {
         liquidity = uint128(bound(uint256(liquidity), 1e9, 1e18));
-        int24 tickLower = 100;
-        int24 tickUpper = 200;
-        uint160 sqrtL = TickMath.getSqrtPriceAtTick(tickLower);
-        uint160 sqrtU = TickMath.getSqrtPriceAtTick(tickUpper);
+        uint160 sqrtL = TickMath.getSqrtPriceAtTick(100);
+        uint160 sqrtU = TickMath.getSqrtPriceAtTick(200);
         uint160 sqrtAmm = TickMath.getSqrtPriceAtTick(150);
-        Capacity memory cap = h.calcCapacity(sqrtAmm, sqrtL, sqrtU, liquidity);
-        assertGt(cap.long, 0, "in-range should produce positive long capacity");
-        assertGt(cap.short, 0, "in-range should produce positive short capacity");
+        (uint256 bMin, uint256 bMax) = _wideBand();
+        Capacity memory cap = h.calcCapacity(sqrtAmm, sqrtL, sqrtU, liquidity, bMin, bMax);
+        assertGt(cap.long, 0, "in-range within band produces positive long capacity");
+        assertGt(cap.short, 0, "in-range within band produces positive short capacity");
+    }
+
+    /// Mechanism D: liquidity sitting entirely OUTSIDE the price-impact band is not reachable by a bounded
+    /// closing swap and contributes ZERO capacity on both sides.
+    function testFuzz_calcCapacity_outOfBandRange_yieldsZero(uint128 liquidity) public view {
+        liquidity = uint128(bound(uint256(liquidity), 1e9, 1e18));
+        // Range [tick 100, 200] sits entirely ABOVE a band whose ceiling is tick 60.
+        uint160 sqrtL = TickMath.getSqrtPriceAtTick(100);
+        uint160 sqrtU = TickMath.getSqrtPriceAtTick(200);
+        uint160 sqrtAmm = TickMath.getSqrtPriceAtTick(50); // price inside the band, below the range
+        uint256 bMin = uint256(TickMath.getSqrtPriceAtTick(40));
+        uint256 bMax = uint256(TickMath.getSqrtPriceAtTick(60));
+        Capacity memory cap = h.calcCapacity(sqrtAmm, sqrtL, sqrtU, liquidity, bMin, bMax);
+        assertEq(cap.long, 0, "out-of-band range backs no long capacity");
+        assertEq(cap.short, 0, "out-of-band range backs no short capacity");
     }
 }
