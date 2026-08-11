@@ -1,8 +1,8 @@
 [
  {
   "id": "A",
-  "root_cause": "Every risk gate in Perp \u2014 taker/maker health, liquidation and backstop eligibility, openTaker initial-margin/equity, and PnL \u2014 funnels through one shared mark/valPnl derivation that gives the live AMM spot 50% weight and values a fresh beacon index against a lagging EMA, while those same state-changing actions carry no mark/beacon bound, deadline, or post-action health invariant. So one transient or manipulable price (post-swap spot, dt==0 fresh-index-vs-stale-EMA, a ratcheted AMM-EMA, or a mark that has diverged from the executable AMM) is what actually drives all of these decisions. A single change at the shared risk-price derivation plus the action-binding layer neutralizes the whole cluster.",
-  "structural_change": "Make every risk decision consume ONE manipulation-resistant risk price and bind every sensitive action. (a) Derive the mark used for health/eligibility/initial-margin/PnL from beacon index + EMAs only \u2014 drop the live-AMM-spot weight from risk decisions (spot still prices swap token amounts), enforce EMA/index consistency when dt==0, and cap AMM divergence from the beacon so the AMM-EMA cannot ratchet away. (b) Require liquidation/backstop eligibility to hold insolvency at BOTH the risk price and the executable AMM price, and block risk-increasing opens/increases/withdrawals while the two diverge. (c) Attach caller mark/beacon-price bounds, a total-cost / min-post-fee-margin bound, and a deadline to open/adjust/withdraw/close; add reduce-only / expected-exposure semantics; derive a quote-side amount1 bound for forced liquidation closes from the pre-liq risk price (separate from the price-impact band); and assert a health-improved invariant at the end of every liquidation. These are mechanical invariants, not new trusted knobs.",
+  "root_cause": "Every risk gate \u2014 taker/maker health, liquidation/backstop eligibility, openTaker initial margin, and PnL \u2014 reads the single mark price, correctly a 50/50 blend of the live AMM spot and a beacon-anchored EMA term: avg(ammPrice, max(0, index+emaAmm\u2212emaIndex)). The mark MUST include the AMM spot \u2014 it is the price positions settle and realize PnL against. The bug is not the mark's composition; it is that risk decisions treat this mark as manipulation-resistant when its live-spot half is movable within one transaction and its EMA half lags a fast move, while the sensitive actions carry no caller price bound, deadline, or post-action health invariant. So the same correct mark can be pumped up to clear a withdrawal check (rd3-C-02) or lag a real drop to hide insolvency (rd3-H-09). One change at the risk-DECISION layer \u2014 not at the mark \u2014 neutralizes the cluster.",
+  "structural_change": "Keep the mark AMM-derived (it is the settlement/PnL price). Harden the risk-DECISION layer to be transient-robust and asymmetric. (a) Evaluate risk-INCREASING actions (margin withdrawal, exposure increase, open) against a price the caller cannot move in the same tx \u2014 the more conservative of the live mark and a same-block-robust reference (the beacon-anchored EMA term or the pre-action checkpointed mark) \u2014 and guard the dt==0 path so a same-block favorable spot move isn't credited. (b) Base liquidation/backstop eligibility on insolvency at the price the close would actually REALIZE (post-price-impact executable price), so a lagging mark can't hide executable insolvency (rd3-H-09) while a purely transient spot push can't wrongly seize a healthy position (rd2-H-01). (c) Cap sustained AMM-vs-beacon divergence within the price-impact band so the AMM-EMA can't ratchet arbitrarily far from the beacon (rd3-H-05); funding is the long-run tether, not a per-tx guard. (d) Attach caller mark/price bounds, a min-post-fee-margin bound, and a deadline to open/adjust/withdraw/close; add reduce-only / expected-exposure semantics; assert a health-improved invariant at the end of every liquidation. All mechanical invariants \u2014 no new trusted knobs. (Reconciling the up-manipulation and lagging-mark directions precisely is the core design work here.)",
   "evidence_note": "7 of 16 members carry passing PoCs (e.g. test_rd3_C_02_same_block_mark_manipulation_self_liquidation, test_rd2_H_01_spot_mark_backstop_seizes_healthy, test_rd3_H_09_mark_amm_divergence_hides_insolvency, test_rd3_H_05_ema_anchored_ratchet_bypasses_beacon, test_rd3_H_07_transient_mark_pnl_bypasses_initial_margin, test_rd3_H_01_open_lacks_mark_price_bound, test_rd2_H_03_liquidation_sandwich). The fix locus sits in the Solvency & bad-debt accounting and Funding/accrual engine regions, both choke/mandatory-prefix, so the shared risk-price change has wide blast radius across all risk gates.",
   "members": [
    {
@@ -18,17 +18,17 @@
    {
     "uid": "rd3-C-02",
     "disposition": "FIX",
-    "how": "Removing the live-AMM-spot weight from the risk/mark price kills the inflated-mark withdrawal step, so the atomic manipulate->withdraw->self-liquidate loop no longer clears the margin gate; the end-of-liquidation health invariant further blocks the self-liquidation leg."
+    "how": "Evaluating the withdrawal against a same-block-robust conservative reference (min of the live mark and the beacon-anchored / pre-action mark) means an atomic AMM pump can no longer inflate the health check; the end-of-liquidation health invariant blocks the self-liquidation leg."
    },
    {
     "uid": "rd3-H-07",
     "disposition": "FIX",
-    "how": "Valuing initial margin off the EMA-consistent conservative risk price (not a fresh index against a lagging EMA) stops transient paper PnL from counting as opening equity."
+    "how": "Evaluating initial margin against the same-block-robust conservative reference stops a transient index/mark jump from counting as opening equity (the mark itself is unchanged)."
    },
    {
     "uid": "rd1-M-13",
     "disposition": "FIX",
-    "how": "The dt==0 clamp \u2014 consume a new index only with a consistent EMA \u2014 removes the same-block spot/EMA desync this finding describes."
+    "how": "Guarding the dt==0 path (no favorable same-block spot credit; consume a new index only with a consistent EMA) removes the same-block spot/EMA desync \u2014 without altering the mark."
    },
    {
     "uid": "rd3-M-09",
@@ -43,7 +43,7 @@
    {
     "uid": "rd2-H-01",
     "disposition": "FIX",
-    "how": "Backstop eligibility reading the beacon+EMA risk price instead of live AMM spot prevents seizing healthy NFTs via a transient spot push on the swap-less backstop path."
+    "how": "Basing the backstop seize decision on the realized/manipulation-resistant reference \u2014 not a transiently-pushed live spot \u2014 prevents seizing a healthy NFT via a same-block spot push on the swap-less backstop path."
    },
    {
     "uid": "rd2-H-03",
@@ -53,7 +53,7 @@
    {
     "uid": "rd3-H-09",
     "disposition": "FIX",
-    "how": "Gating eligibility on insolvency at BOTH the risk price and the executable AMM price, plus blocking risk-increasing actions during divergence, exposes the executable-price insolvency this mark-AMM gap hides."
+    "how": "Gating eligibility on insolvency at the realized executable close price (post-price-impact), not the lagging blended mark, exposes the executable-price insolvency the mark hides."
    },
    {
     "uid": "rd1-M-06",
