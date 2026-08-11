@@ -108,7 +108,7 @@ abstract contract Base is Test {
         funding = new Funding();
         fees = new Fees();
         marginRatios = new MarginRatios();
-        priceImpact = new PriceImpact();
+        priceImpact = new PriceImpact(0.1e18);
 
         vm.prank(owner);
         protocolFeeManager.setProtocolFee(PROTOCOL_FEE);

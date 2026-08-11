@@ -3,23 +3,29 @@ pragma solidity 0.8.30;
 
 import {IPriceImpact} from "../../src/interfaces/modules/IPriceImpact.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
-import {Q96} from "../../src/libraries/Constants.sol";
+import {Q96, WAD} from "../../src/libraries/Constants.sol";
 
 /// @title PriceImpact
 /// @notice A basic implementation of a price impact module.
+/// @dev The allowed band is anchored to the Beacon `index` (not the AMM's own moving average) so the AMM cannot be
+/// ratcheted arbitrarily far from the oracle. The half-width of the band, `deviation`, is a constructor immutable.
 contract PriceImpact is IPriceImpact {
     using FixedPointMathLib for *;
 
-    uint256 public constant MAX_DEVIATION = 0.1e18; // 10% deviation from EMA
-    uint256 public constant MIN_FACTOR = 0.9e18; // 90% of EMA
-    uint256 public constant MAX_FACTOR = 1.1e18; // 110% of EMA
+    /// @notice Half-width of the allowed band as a fraction of the index, scaled by 1e18 (e.g. 0.1e18 = 10%).
+    uint256 public immutable deviation;
 
-    function sqrtPriceBounds(uint256, uint256, uint256 emaAmmPrice, uint256)
+    constructor(uint256 deviation_) {
+        deviation = deviation_;
+    }
+
+    /// @dev Bounds are ±`deviation` around the current index price.
+    function sqrtPriceBounds(uint256, uint256 index, uint256, uint256)
         external
-        pure
+        view
         returns (uint256 sqrtMin, uint256 sqrtMax)
     {
-        sqrtMin = emaAmmPrice.mulWad(MIN_FACTOR).mulSqrt(Q96);
-        sqrtMax = emaAmmPrice.mulWad(MAX_FACTOR).mulSqrt(Q96);
+        sqrtMin = index.mulWad(WAD - deviation).mulSqrt(Q96);
+        sqrtMax = index.mulWad(WAD + deviation).mulSqrt(Q96);
     }
 }

@@ -115,7 +115,7 @@ abstract contract Base is Test {
     Funding public immutable FUNDING = new Funding();
     Fees public immutable FEES = new Fees();
     MarginRatios public immutable MARGIN_RATIOS = new MarginRatios();
-    PriceImpact public immutable PRICE_IMPACT = new PriceImpact();
+    PriceImpact public immutable PRICE_IMPACT = new PriceImpact(0.1e18);
 
     // beacon and related
     ECDSAVerifier public ecdsaVerifier;

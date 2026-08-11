@@ -688,7 +688,14 @@ library PerpLogic {
 
         (uint256 sqrtMin, uint256 sqrtMax) = env.modules.priceImpact
             .sqrtPriceBounds(snap.spots.ammPrice, snap.spots.index, snap.emas.ammPrice, snap.emas.index);
-        if (sqrtAmmPrice < sqrtMin || sqrtAmmPrice > sqrtMax) revert PriceImpactTooHigh();
+        if (sqrtAmmPrice < sqrtMin || sqrtAmmPrice > sqrtMax) {
+            // A swap that lands outside the band is still allowed if it moved the AMM toward the index (a convergence
+            // trade). Bounds are sqrt-price space; the pre/post/index prices are linear X96, so compare distances there.
+            uint256 index = snap.spots.index;
+            uint256 preDist = snap.spots.ammPrice.dist(index);
+            uint256 postDist = sr.ammPrice.dist(index);
+            if (postDist > preDist) revert PriceImpactTooHigh();
+        }
 
         (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = env.modules.fees.fees();
         uint256 volume = sr.delta.amount1().abs();

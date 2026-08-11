@@ -323,8 +323,11 @@ contract AdjustTakerTest is Base {
 
         skip(22 hours); // taker pays funding over time
 
+        // Index sits at 0.5x while the AMM is unchanged, so a corrective (convergence) short — which moves the AMM
+        // back toward the index — is used to trigger the settle+health recheck. A long here would push the AMM
+        // further from the index and is (correctly) rejected by the index-anchored price-impact band.
         AdjustTakerParams memory adjustTaker1Params =
-            AdjustTakerParams({posId: taker1PosId, marginDelta: 0, perpDelta: 0.01e6, amt1Limit: MAX_AMT1_IN});
+            AdjustTakerParams({posId: taker1PosId, marginDelta: 0, perpDelta: -0.01e6, amt1Limit: MIN_AMT1_OUT});
 
         vm.expectRevert(MarginRatioTooLow.selector);
         vm.prank(TAKER_1_HOLDER);
@@ -341,8 +344,10 @@ contract AdjustTakerTest is Base {
 
         skip(2 weeks); // taker pays funding over time
 
+        // Corrective (convergence) short: moves the AMM back toward the 0.5x index so the trade clears the
+        // index-anchored price-impact band and the settle exposes the negative margin.
         AdjustTakerParams memory adjustTaker1Params =
-            AdjustTakerParams({posId: taker1PosId, marginDelta: 0, perpDelta: 0.01e6, amt1Limit: MAX_AMT1_IN});
+            AdjustTakerParams({posId: taker1PosId, marginDelta: 0, perpDelta: -0.01e6, amt1Limit: MIN_AMT1_OUT});
 
         vm.expectRevert(NegativeMargin.selector);
         vm.prank(TAKER_1_HOLDER);

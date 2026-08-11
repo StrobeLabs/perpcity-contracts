@@ -31,7 +31,7 @@ contract Deploy is Script {
         Funding funding = new Funding();
         Fees fees = new Fees();
         MarginRatios marginRatios = new MarginRatios();
-        PriceImpact priceImpact = new PriceImpact();
+        PriceImpact priceImpact = new PriceImpact(0.1e18);
 
         moduleRegistry.registerModule(IModuleRegistry.Module.Pricing, address(pricing));
         moduleRegistry.registerModule(IModuleRegistry.Module.Funding, address(funding));

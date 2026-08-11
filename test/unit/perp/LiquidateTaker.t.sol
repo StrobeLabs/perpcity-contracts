@@ -148,7 +148,7 @@ contract LiquidateTakerTest is Base {
         assertGt(taker1After.lastShortUtilPaymentsX96, taker1Before.lastShortUtilPaymentsX96);
     }
 
-    function test_liquidateTaker_PartialSucceedsWhenFullCloseExceedsPriceImpact() public {
+    function test_liquidateTaker_FullCloseConvergesDespiteNarrowBand() public {
         IPriceImpact narrowPriceImpact = new NarrowPriceImpact();
         vm.prank(PERP_OWNER);
         perp.submit(abi.encodeCall(Perp.setPriceImpactModule, narrowPriceImpact));
@@ -164,17 +164,16 @@ contract LiquidateTakerTest is Base {
         skip(1 days);
         perp.touch();
 
+        // The index dropped to 0.55x while the AMM stayed near 1.0x, so liquidating taker1 (a long) sells and pushes
+        // the AMM DOWN toward the index. Even though this full close moves the price well past the narrow +/-1% band,
+        // it strictly reduces |ammPrice - index|, so the asymmetric price-impact exception permits it: the corrective
+        // liquidation is no longer frozen by the band. (Pre-fix, this reverted with PriceImpactTooHigh.)
         uint128 fullAmount = fullTakerAmount(taker1PosId);
-        vm.expectRevert(PriceImpactTooHigh.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, fullAmount);
 
-        uint128 partialAmount = fullAmount / 10;
-        vm.prank(LIQUIDATOR);
-        perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, partialAmount);
-
         Position memory taker1PosAfter = position(perp, taker1PosId);
-        assertEq(taker1PosAfter.delta.amount0(), int128(fullAmount - partialAmount));
+        assertEq(taker1PosAfter.delta.amount0(), 0, "full converging liquidation should close the position");
     }
 
     function test_liquidateTaker_Reverts_PositionDoesNotExist() public {
