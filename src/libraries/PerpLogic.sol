@@ -140,6 +140,7 @@ library PerpLogic {
     {
         Position memory pos = s.positions[p.posId];
         Maker memory maker = s.makers[p.posId];
+        Delta oldDelta = pos.delta;
 
         Snapshot memory snap = accrue(s, env);
         uint128 oldLiquidity = maker.liquidity;
@@ -184,7 +185,19 @@ library PerpLogic {
         if (maker.liquidity != 0) {
             (uint256 val, int256 pnl) =
                 valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
-            if (!isHealthy(pos.margin.toInt256() + pnl, val, pos.liqMarginRatio)) revert MarginRatioTooLow();
+            (uint256 oldVal, int256 oldPnl) =
+                valPnl(oldDelta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, oldLiquidity, snap.markPrice);
+            (uint24 initMr,,) = env.modules.marginRatios.makerMarginRatios();
+
+            checkMarginGate({
+                exposureUp: p.liquidityDelta > 0,
+                marginWithdrawn: p.marginDelta < 0,
+                initMr: initMr,
+                newEquity: pos.margin.toInt256() + pnl,
+                newVal: val,
+                oldEquity: (pos.margin.toInt256() - p.marginDelta) + oldPnl,
+                oldVal: oldVal
+            });
 
             if (p.liquidityDelta > 0) {
                 unchecked {
@@ -214,8 +227,10 @@ library PerpLogic {
 
             if (pos.delta.amount0() != 0) {
                 (uint256 val, int256 pnl) = valPnl(pos.delta, snap.markPrice);
-                (, pos.liqMarginRatio, pos.backstopMarginRatio) = env.modules.marginRatios.takerMarginRatios();
-                if (!isHealthy(pos.margin.toInt256() + pnl, val, pos.liqMarginRatio)) revert MarginRatioTooLow();
+                uint24 initMr;
+                (initMr, pos.liqMarginRatio, pos.backstopMarginRatio) = env.modules.marginRatios.takerMarginRatios();
+                // A maker converting to a taker opens fresh directional exposure: gate at the taker initial ratio.
+                if (!isHealthy(pos.margin.toInt256() + pnl, val, initMr)) revert MarginRatioTooLow();
 
                 Taker memory taker = currentTaker(s);
 
@@ -272,7 +287,8 @@ library PerpLogic {
         Capacity memory cap = proratedCapacity(maker.capacity, liquidityAmount, oldLiquidity);
         updateCapacity(s, cap, false);
 
-        if (isHealthy(marginBeforeLiqFee + pnl, val, pos.liqMarginRatio)) revert NotLiquidatable();
+        (, uint24 liqMr,) = env.modules.marginRatios.makerMarginRatios();
+        if (isHealthy(marginBeforeLiqFee + pnl, val, liqMr)) revert NotLiquidatable();
 
         int256 liqFeeAmt =
             val.fullMulDiv(liquidityAmount, oldLiquidity).fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
@@ -362,8 +378,9 @@ library PerpLogic {
         uint256 mark = markPrice(env.modules.pricing, snap.spots, snap.emas);
         (uint256 val, int256 pnl) = valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, mark);
 
-        if (isHealthy(marginBefore + pnl, val, pos.backstopMarginRatio)) revert NotLiquidatable();
-        if (!isHealthy(pos.margin.toInt256() + pnl, val, pos.liqMarginRatio)) revert MarginRatioTooLow();
+        (, uint24 liqMr, uint24 backstopMr) = env.modules.marginRatios.makerMarginRatios();
+        if (isHealthy(marginBefore + pnl, val, backstopMr)) revert NotLiquidatable();
+        if (!isHealthy(pos.margin.toInt256() + pnl, val, liqMr)) revert MarginRatioTooLow();
 
         s.positions[posId] = pos;
         s.makers[posId] = maker;
@@ -411,6 +428,7 @@ library PerpLogic {
     {
         Position memory pos = s.positions[p.posId];
         Taker memory taker = s.takers[p.posId];
+        Delta oldDelta = pos.delta;
 
         Snapshot memory snap = accrue(s, env);
 
@@ -438,8 +456,20 @@ library PerpLogic {
             if (netMargin < 0) revert NegativeMargin();
             pos.margin = netMargin.toUint256().toUint128();
 
-            (uint256 val, int256 pnl) = valPnl(netDelta, markPrice(env.modules.pricing, newSpots, s.emas));
-            if (!isHealthy(netMargin + pnl, val, pos.liqMarginRatio)) revert MarginRatioTooLow();
+            uint256 mark = markPrice(env.modules.pricing, newSpots, s.emas);
+            (uint256 val, int256 pnl) = valPnl(netDelta, mark);
+            (uint256 oldVal, int256 oldPnl) = valPnl(oldDelta, mark);
+            (uint24 initMr,,) = env.modules.marginRatios.takerMarginRatios();
+
+            checkMarginGate({
+                exposureUp: increasesExposure(oldDelta.amount0(), netDelta.amount0()),
+                marginWithdrawn: p.marginDelta < 0,
+                initMr: initMr,
+                newEquity: netMargin + pnl,
+                newVal: val,
+                oldEquity: (netMargin - p.marginDelta) + oldPnl,
+                oldVal: oldVal
+            });
 
             s.positions[p.posId] = pos;
             s.takers[p.posId] = taker;
@@ -479,7 +509,8 @@ library PerpLogic {
         unchecked {
             settledMargin = pos.margin.toInt256() - accruedFees;
         }
-        if (isHealthy(settledMargin + pnl, val, pos.liqMarginRatio)) revert NotLiquidatable();
+        (, uint24 liqMr,) = env.modules.marginRatios.takerMarginRatios();
+        if (isHealthy(settledMargin + pnl, val, liqMr)) revert NotLiquidatable();
 
         int256 perpDelta = oldPerpDelta > 0 ? -perpAmount.toInt256() : perpAmount.toInt256();
         SwapResult memory sr = swap(s, env, perpDelta, snap);
@@ -539,11 +570,12 @@ library PerpLogic {
 
         (uint256 val, int256 pnl) = valPnl(pos.delta, markPrice(env.modules.pricing, snap.spots, snap.emas));
 
-        if (isHealthy(netMargin + pnl, val, pos.backstopMarginRatio)) revert NotLiquidatable();
+        (, uint24 liqMr, uint24 backstopMr) = env.modules.marginRatios.takerMarginRatios();
+        if (isHealthy(netMargin + pnl, val, backstopMr)) revert NotLiquidatable();
         unchecked {
             pos.margin = (netMargin + marginIn.toInt256()).toUint256().toUint128();
         }
-        if (!isHealthy(pos.margin.toInt256() + pnl, val, pos.liqMarginRatio)) revert MarginRatioTooLow();
+        if (!isHealthy(pos.margin.toInt256() + pnl, val, liqMr)) revert MarginRatioTooLow();
 
         s.positions[posId] = pos;
         s.takers[posId] = taker;
@@ -724,8 +756,44 @@ library PerpLogic {
     }
 
     function isHealthy(int256 equity, uint256 posVal, uint24 refMr) internal pure returns (bool) {
+        return healthRatio(equity, posVal) >= refMr;
+    }
+
+    /// @dev The health ratio (equity / value, scaled by 1e6) that isHealthy compares against a margin tier.
+    function healthRatio(int256 equity, uint256 posVal) internal pure returns (uint256) {
         unchecked {
-            return (equity <= 0 ? 0 : equity.toUint256().fullMulDiv(E6, posVal + 1)) >= refMr;
+            return equity <= 0 ? 0 : equity.toUint256().fullMulDiv(E6, posVal + 1);
+        }
+    }
+
+    /// @dev True when a delta change raises exposure: the magnitude grows, or the position flips side.
+    ///      A side flip is treated as an increase regardless of magnitude because it opens fresh exposure
+    ///      in the opposite direction that must clear the initial-margin gate.
+    function increasesExposure(int128 oldPerp, int128 newPerp) internal pure returns (bool) {
+        if (oldPerp != 0 && newPerp != 0 && (oldPerp < 0) != (newPerp < 0)) return true;
+        return newPerp.abs() > oldPerp.abs();
+    }
+
+    /// @dev Direction-aware post-action margin gate.
+    ///      A risk-increasing edit (exposure grows/flips, or margin is withdrawn) must clear the freshly-read
+    ///      initial-margin ratio. A risk-reducing edit (exposure shrinks and no margin is withdrawn) only has
+    ///      to leave health no worse than before, so incremental delevering of an unhealthy-but-solvent
+    ///      position is never blocked by the absolute band.
+    function checkMarginGate(
+        bool exposureUp,
+        bool marginWithdrawn,
+        uint24 initMr,
+        int256 newEquity,
+        uint256 newVal,
+        int256 oldEquity,
+        uint256 oldVal
+    ) internal pure {
+        if (exposureUp || marginWithdrawn) {
+            if (!isHealthy(newEquity, newVal, initMr)) revert MarginRatioTooLow();
+        } else if (
+            healthRatio(newEquity, newVal) < initMr && healthRatio(newEquity, newVal) < healthRatio(oldEquity, oldVal)
+        ) {
+            revert MarginRatioTooLow();
         }
     }
 

@@ -81,21 +81,35 @@ contract AdjustMakerTest is Base {
     }
 
     function test_adjustMaker_RemoveMargin() public {
+        // The seed maker opens at the maker initial-margin boundary (margin == position value, i.e. 100% / 1x),
+        // so the direction-aware gate treats a bare withdrawal as risk-increasing and holds it to the initial
+        // ratio. Post $10 of headroom first, then withdraw $5 and confirm the payout and margin decrease.
+        int128 headroom = 10e6;
+        deal(USDC, MAKER_1_HOLDER, uint128(headroom));
+        vm.startPrank(MAKER_1_HOLDER);
+        USDC.safeApprove(address(perp), uint128(headroom));
+        perp.adjustMaker(
+            AdjustMakerParams({posId: maker1PosId, marginDelta: headroom, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0})
+        );
+        vm.stopPrank();
+
+        Position memory maker1PosAfterAdd = position(perp, maker1PosId);
+        uint128 totalMarginAfterAdd = perp.solvencyState().totalMargin;
+        uint256 maker1HolderBalanceBefore = USDC.balanceOf(MAKER_1_HOLDER);
+
         int128 marginDelta = -5e6; // remove $5 of margin
 
         AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
             posId: maker1PosId, marginDelta: marginDelta, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0
         });
 
-        uint256 maker1HolderBalanceBefore = USDC.balanceOf(MAKER_1_HOLDER);
-
         vm.prank(MAKER_1_HOLDER);
         perp.adjustMaker(adjustMaker1Params);
 
         Position memory maker1After = position(perp, maker1PosId);
-        assertEq(maker1After.margin, maker1PosBefore.margin - marginDelta.abs()); // no time passed, 0 funding & fees
+        assertEq(maker1After.margin, maker1PosAfterAdd.margin - marginDelta.abs()); // no time passed, 0 funding & fees
         uint128 totalMarginAfter = perp.solvencyState().totalMargin;
-        assertEq(totalMarginAfter, totalMarginBefore - marginDelta.abs());
+        assertEq(totalMarginAfter, totalMarginAfterAdd - marginDelta.abs());
 
         assertEq(USDC.balanceOf(MAKER_1_HOLDER), maker1HolderBalanceBefore + marginDelta.abs());
     }
