@@ -43,6 +43,14 @@ SEV = ["Critical", "High", "Medium", "Low", "Info"]
 SEVVAR = {"Critical": "crit", "High": "high", "Medium": "med", "Low": "low", "Info": "info"}
 W = {"Critical": 8, "High": 4, "Medium": 2, "Low": 1, "Info": 0}
 
+# Descriptive names and curated order, filled in as we review each mechanism. The letter stays
+# as a stable handle. Named/ordered mechanisms lead; the rest trail by severity weight.
+NAMES = {
+    "A": "Manipulation-resistant risk pricing",
+    "Y": "Beacon-anchored price-impact band",
+}
+ORDER = ["A", "Y"]
+
 
 def build() -> str:
     pi = {m["id"]: m for m in json.loads((ANALYSIS / "plan_input.json").read_text())}
@@ -76,10 +84,13 @@ def build() -> str:
                 f'{mem["uid"]}{rp}</span>')
 
     tiers_html = []
+    num = 0
     for tname, tsub, ids in TIERS:
-        mechs = sorted((by_id[i] for i in ids if i in by_id), key=lambda c: -c["weight"])
+        mechs = [by_id[i] for i in ids if i in by_id]
+        mechs.sort(key=lambda c: (ORDER.index(c["id"]) if c["id"] in ORDER else 999, -c["weight"]))
         cards = []
         for c in mechs:
+            num += 1
             mem = c["members"]
             mix = {s: sum(1 for x in mem if x["severity"] == s) for s in SEV}
             fix = sum(1 for x in mem if x["disposition"] == "FIX")
@@ -98,8 +109,8 @@ def build() -> str:
             reg = " · ".join(c["regions"])
             cards.append(f'''<section class="mech" id="mech-{c['id']}">
   <div class="m-hd">
-    <div class="mid">{c['id']}</div>
-    <div class="m-title"><h3>{c['label']}</h3>
+    <div class="mid">{num}</div>
+    <div class="m-title"><h3>{NAMES.get(c['id'], c['label'])} <span class="mtag">{c['id']}</span></h3>
       <div class="m-sub">{len(mem)} findings · <b class="fx">{fix} fix</b>{f' · <b class="ac">{acc} accept</b>' if acc else ''} · {reproN} reproduced</div>
     </div>
     <div class="band">{band}</div>
@@ -182,6 +193,8 @@ font-weight:700;font-size:16px;display:flex;align-items:center;justify-content:c
 :root[data-theme="dark"] .mid,@media (prefers-color-scheme:dark){.mid{color:#07222A}}
 .m-title{flex:1;min-width:0}
 .m-title h3{font-size:14.5px;line-height:1.3}
+.mtag{font-family:var(--mono);font-size:10.5px;font-weight:600;color:var(--ink-4);background:var(--surface-2);
+border:1px solid var(--line);border-radius:5px;padding:0 6px;vertical-align:middle;margin-left:2px}
 .m-sub{font-family:var(--mono);font-size:11px;color:var(--ink-4);margin-top:3px}
 .m-sub .fx{color:var(--low)}.m-sub .ac{color:var(--info)}
 .band{width:130px;flex:none;display:flex;height:6px;border-radius:3px;overflow:hidden;background:var(--surface-2)}
