@@ -200,7 +200,10 @@ contract LiquidateMakerTest is Base {
         perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, liquidityAmount);
     }
 
-    function test_liquidateMaker_Reverts_NegativeResidualMargin() public {
+    /// @dev Mechanism N (rd1-M-19): a below-threshold maker whose partial liquidation would drive the
+    /// residual margin negative previously reverted `NegativeMargin` and got stuck. It now completes,
+    /// booking the shortfall as bad debt instead of reverting, so the position is always liquidatable.
+    function test_liquidateMaker_NegativeResidualMargin_BooksBadDebt() public {
         uint128 longCap = perp.capacity().long;
         taker1Params.perpDelta = longCap.toInt256() * 3 / 5;
 
@@ -219,10 +222,20 @@ contract LiquidateMakerTest is Base {
         skip(2 weeks);
         perp.touch();
 
-        uint128 liquidityAmount = fullMakerLiquidity(makerPos1Id) / 100;
-        vm.expectRevert(NegativeMargin.selector);
+        uint128 badDebtBefore = perp.solvencyState().badDebt;
+        uint128 fullLiquidity = fullMakerLiquidity(makerPos1Id);
+        uint128 liquidityAmount = fullLiquidity / 100;
+
+        // No revert: the partial liquidation completes.
         vm.prank(LIQUIDATOR);
         perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, liquidityAmount);
+
+        Maker memory maker1After = makerDetails(perp, makerPos1Id);
+        // The position survives (partial removal) but its residual margin was clamped to zero, and the
+        // negative residual was socialized as bad debt.
+        assertEq(maker1After.liquidity, fullLiquidity - liquidityAmount, "partial liquidity removed");
+        assertEq(position(perp, makerPos1Id).margin, 0, "residual margin clamped to zero");
+        assertGt(perp.solvencyState().badDebt, badDebtBefore, "negative residual booked as bad debt");
     }
 
     function test_liquidateMaker_Reverts_LongUtilizationExceeded() public {
