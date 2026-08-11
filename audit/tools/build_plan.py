@@ -19,14 +19,14 @@ def render_fix(text: str) -> str:
     """Render 'The one change', turning a (1)…(2)… or (a)…(b)… enumeration into an <ol>."""
     m = re.search(r"\((\d+|[a-z])\)\s", text)
     if not m:
-        return f'<div class="fix"><span class="lbl">The one change</span><p>{text}</p></div>'
+        return f'<div class="fix"><span class="lbl">Solution</span><p>{text}</p></div>'
     digit = m.group(1).isdigit()
     parts = re.split(r"\s*\((\d+)\)\s+" if digit else r"\s*\(([a-z])\)\s+", text)
     lead, items = parts[0].strip(), parts[2::2]
     lead_html = f"<p class='fixlead'>{lead}</p>" if lead else ""
     lis = "".join(f"<li>{it.strip()}</li>" for it in items)
     ol = f'<ol{"" if digit else " type=a"}>{lis}</ol>'
-    return f'<div class="fix"><span class="lbl">The one change</span>{lead_html}{ol}</div>'
+    return f'<div class="fix"><span class="lbl">Solution</span>{lead_html}{ol}</div>'
 
 REPO = Path(__file__).resolve().parents[2]
 ANALYSIS = REPO / "audit" / "analysis"
@@ -105,7 +105,7 @@ def build() -> str:
     <div class="band">{band}</div>
   </div>
   <div class="m-body">
-    <p class="root"><span class="lbl">Root cause</span>{c['root_cause']}</p>
+    <p class="root"><span class="lbl">Issue</span>{c['root_cause']}</p>
     {render_fix(c['structural_change'])}
     <div class="prov"><span class="pl">retires</span>{retired}<span class="pl">mine</span>{branches}<span class="pl">regions</span><span class="rg">{reg}</span></div>
     <table class="ft"><thead><tr><th>Finding</th><th>Disp.</th><th>How</th></tr></thead><tbody>{rows}</tbody></table>
@@ -120,11 +120,10 @@ def build() -> str:
 <style>{CSS}</style>
 <header class="masthead">
   <h1>Perp City — mechanism implementation plan</h1>
-  <p class="lede">The 123 in-scope findings reduce to <b>24 root-cause mechanisms</b>. Each is one
-  structural change; the findings under it are the same bug seen from different angles. Every finding
-  is a conscious decision — <b>FIX</b> (closed by the change) or <b>ACCEPT</b> (rejected for a stated
-  reason). Evidence is the reproduced PoCs and the execution-path region each fix locus sits in.
-  Framed from the current repo state; ordered by severity weight within four tiers.</p>
+  <p class="lede">The 123 in-scope findings reduce to <b>24 root-cause mechanisms</b>. Each has one
+  issue and one solution; the findings under it are the same bug seen from different angles. Every
+  finding is a conscious decision — <b>FIX</b> (closed by the solution) or <b>ACCEPT</b> (rejected for
+  a stated reason). Framed from the current repo state; ordered by severity weight within four tiers.</p>
   <div class="mstat">
     <div class="ms"><span class="v num">24</span><span class="k">mechanisms</span></div>
     <div class="ms"><span class="v num" style="color:var(--low)">{tot_fix}</span><span class="k">findings to fix</span></div>
