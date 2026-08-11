@@ -92,6 +92,23 @@ contract PerpAdversarialTest is Base {
         assertLe(obligations - perpUsdc, SOLVENCY_ROUNDING_TOLERANCE, "perp USDC short of obligations");
     }
 
+    /// @dev LEDGER CONSISTENCY (Mechanism C). The tracked accounting buckets — the active-collateral pool
+    /// `totalMargin` plus the FeeFund reserves — must be covered by real USDC. Unlike `invariant_solvency`
+    /// above (which sums per-position `margin` FIELDS and so is broken by unclamped funding inflating those
+    /// fields), this reconciles the LEDGER against the balance. Mechanism C keeps every settlement leg
+    /// consistent (insurance spend recapitalises `totalMargin`, donations recapitalise, socialization uses
+    /// the truthful `totalMargin + badDebt` base, and no bucket subtraction wraps), so `totalMargin` never
+    /// drifts above the USDC that backs it.
+    function invariant_accountingBucketsCovered() public view {
+        uint256 perpUsdc = SafeTransferLib.balanceOf(USDC, address(perp));
+        SolvencyState memory sv = perp.solvencyState();
+        FeeFund memory ff = perp.feeFund();
+        uint256 accounted =
+            uint256(sv.totalMargin) + uint256(ff.insurance) + uint256(ff.creatorFees) + uint256(ff.protocolFees);
+        if (accounted <= perpUsdc) return;
+        assertLe(accounted - perpUsdc, SOLVENCY_ROUNDING_TOLERANCE, "totalMargin ledger drifts above USDC held");
+    }
+
     /// @dev CAPACITY. Open interest never exceeds capacity.
     /// Targets: "capacity decoupled from executable liquidity" (region: capacity).
     function invariant_capacity_geq_oi() public view {

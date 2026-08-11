@@ -92,31 +92,73 @@ contract Repro_Solvency is Base {
 
     /* ==================================================================== rd1-H-11 */
 
-    /// rd1-H-11: Bad-Debt Socialization Uses Inflated totalMargin
-    /// After an insolvent full taker liquidation, `accountBadDebt()` records the shortfall but
-    /// `closeTaker(remainingEquity==0)` deletes the position WITHOUT removing its stale margin from
-    /// `solvencyState.totalMargin`. So totalMargin keeps counting the closed position's margin and ends
-    /// up strictly larger than the sum of the margins that still back live positions.
+    /// rd1-H-11: Bad-Debt Socialization Uses Inflated / Untruthful totalMargin
+    ///
+    /// The socialization haircut is prorated against a *base* that must equal the real claim base. Two
+    /// defects corrupt that base, both closed by Mechanism C:
+    ///   (a) an insurance-covered slice of a loss is *retired* from `feeFund.insurance` without being
+    ///       credited back to `solvencyState.totalMargin` (the covered USDC still sits in the contract,
+    ///       backing the winning claim) — so the active-collateral leg of the base drifts from reality;
+    ///   (b) the residual uninsured bad debt is omitted from the base entirely.
+    /// After the fix the base is the truthful `totalMargin + badDebt`, with the insurance-covered slice
+    /// recapitalised into `totalMargin` so the base reconciles with the USDC actually held.
+    ///
+    /// This PoC uses a PARTIALLY-insured insolvent close (insurance < loss) so BOTH legs are exercised:
+    /// insurance is consumed AND residual bad debt is booked. It then socializes a healthy exit and
+    /// asserts the haircut is computed against the reconciled base.
+    ///
+    /// Flip (verified both ways):
+    ///   baseline -> insurance retired without recap, base = stale `totalMargin` (excludes badDebt);
+    ///   fixed    -> insurance recapitalised into `totalMargin`, base = `totalMargin + badDebt`.
     function test_rd1_H_11_inflated_total_margin() public {
-        (uint256 m1, uint256 m2) = _openBook();
-        uint256 vPos = openTaker(perp, victim, victim, 10e6, 0.4e6); // long
+        _openBook();
+        uint256 vPos = openTaker(perp, victim, victim, 10e6, 0.4e6); // long, will be liquidated
+        uint256 bPos = openTaker(perp, traderB, traderB, 30e6, -0.4e6); // short, stays healthy
 
-        // Deep index drop -> heavy funding drain -> full liquidation realizes negative equity.
+        // Partial insurance: enough to cover PART of the coming loss, not all of it, so the insolvent
+        // close both consumes insurance (recap leg) and books residual bad debt (claim-base leg).
+        uint128 D = 5e5;
+        deal(USDC, donor, D);
+        vm.startPrank(donor);
+        SafeTransferLib.safeApprove(USDC, address(perp), D);
+        perp.donate(D);
+        vm.stopPrank();
+
         _drain(INITIAL_INDEX / 2, 1 hours, 1 days);
 
         vm.prank(liqRec);
         perp.liquidateTaker(vPos, liqRec, _fullTaker(vPos));
 
-        uint128 badDebt = perp.solvencyState().badDebt;
-        uint128 totalMargin = perp.solvencyState().totalMargin;
+        uint256 BD = uint256(perp.solvencyState().badDebt);
+        uint256 TM = uint256(perp.solvencyState().totalMargin);
+        assertGt(BD, 0, "expected residual (uninsured) bad debt");
+        assertEq(perp.feeFund().insurance, 0, "partial insurance fully consumed by the loss");
 
-        // The only live positions are the two makers; their stored margins were never touched.
-        uint256 liveMargin = uint256(position(perp, m1).margin) + uint256(position(perp, m2).margin);
+        // Ledger reconciliation: after the loss is booked the tracked active pool + reserves are still
+        // covered by real USDC (no orphaned collateral). This is the "truthful totalMargin" guarantee.
+        assertGe(
+            _perpUsdc(),
+            TM + uint256(perp.feeFund().insurance) + uint256(perp.feeFund().creatorFees)
+                + uint256(perp.feeFund().protocolFees),
+            "buckets remain covered by USDC after booking the loss"
+        );
 
-        // Bug present: an insolvent close created bad debt, yet totalMargin still exceeds the margin
-        // that actually backs live positions by (approximately) the deleted taker's stale margin.
-        assertGt(badDebt, 0, "expected bad debt from insolvent close");
-        assertGt(totalMargin, liveMargin, "totalMargin should be inflated by stale closed-position margin");
+        // Healthy trader B withdraws margin (no swap => a single, isolated socializeLoss call).
+        uint256 X = 10e6;
+        AdjustTakerParams memory ap =
+            AdjustTakerParams({posId: bPos, marginDelta: -10e6, perpDelta: 0, amt1Limit: 0});
+
+        uint256 recvBefore = usdc.balanceOf(traderB);
+        vm.prank(traderB);
+        perp.adjustTaker(ap);
+        uint256 received = usdc.balanceOf(traderB) - recvBefore;
+
+        uint256 feeCharged = BD - uint256(perp.solvencyState().badDebt); // socialized haircut
+
+        // FIXED: the haircut is charged against the reconciled claim base (truthful totalMargin + badDebt),
+        // NOT the stale totalMargin-only base the baseline used.
+        assertEq(feeCharged, X.fullMulDivUp(BD, TM + BD), "haircut uses reconciled (totalMargin + badDebt) base");
+        assertEq(received, X - feeCharged, "payout consistent with reconciled haircut");
     }
 
     /* ==================================================================== rd2-H-02 */
@@ -155,9 +197,10 @@ contract Repro_Solvency is Base {
         uint256 bucketsDrop = bucketsBefore - bucketsAfter;
         uint256 usdcDrop = usdcBefore - usdcAfter; // only the liq fee actually left the contract
 
-        // Bug present: tracked buckets dropped by MORE than the USDC that left (by ~the covered loss),
-        // i.e. the insurance spend was not reconciled back into solvency accounting.
-        assertGt(bucketsDrop, usdcDrop, "insurance spend not reconciled: buckets diverge from USDC held");
+        // FIXED: insurance that absorbs a loss is not retired — it is moved INTO totalMargin (it now backs
+        // the winning claim). So the tracked buckets fall by EXACTLY the USDC that left the contract; no
+        // collateral is orphaned. (Baseline: bucketsDrop > usdcDrop by ~the covered loss — the drift.)
+        assertEq(bucketsDrop, usdcDrop, "insurance spend reconciled: buckets track USDC exactly");
     }
 
     /* ==================================================================== rd2-H-05 */
@@ -194,11 +237,12 @@ contract Repro_Solvency is Base {
 
         uint256 feeCharged = BD - uint256(perp.solvencyState().badDebt); // socialized haircut
 
-        // The haircut matches the BUGGY base (denominator == totalMargin, excluding bad debt) ...
-        assertEq(feeCharged, X.fullMulDivUp(BD, TM), "haircut uses totalMargin base (excludes bad debt)");
-        assertEq(received, X - feeCharged, "payout consistent with buggy haircut");
-        // ... and is strictly larger than under the recommended (totalMargin + badDebt) claim base.
-        assertGt(feeCharged, X.fullMulDivUp(BD, TM + BD), "exit is over-haircut vs corrected claim base");
+        // FIXED: the haircut is prorated against the recommended claim base `totalMargin + badDebt`, which
+        // includes the uninsured bad debt the loss created ...
+        assertEq(feeCharged, X.fullMulDivUp(BD, TM + BD), "haircut uses corrected (totalMargin + badDebt) base");
+        assertEq(received, X - feeCharged, "payout consistent with corrected haircut");
+        // ... and is strictly SMALLER than the baseline over-haircut against the `totalMargin`-only base.
+        assertLt(feeCharged, X.fullMulDivUp(BD, TM), "exit no longer over-haircut vs the totalMargin-only base");
     }
 
     /* ==================================================================== rd2-H-03 */
