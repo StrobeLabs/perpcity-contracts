@@ -888,7 +888,7 @@ function openDrawer(uid){
 }
 function closeDrawer(){ state.open=null; $('#drawer').classList.remove('on'); $('#scrim').classList.remove('on'); renderTable(); }
 
-const VIEWS = ['findings','rootcauses','remediations','regions','paths','mechanism'];
+const VIEWS = ['findings','rootcauses','remediations','regions','paths'];
 let pathsBuilt = false, regionsBuilt = false, rootcausesBuilt = false, remediationsBuilt = false;
 function setView(v){
   state.view = v;
@@ -1248,8 +1248,6 @@ def main() -> None:
     ]
     thead = "".join(f'<th data-sort="{k}">{lbl}<span class="ar"></span></th>' for k, lbl in cols)
 
-    mech = mech_html()
-
     html = f"""<title>Perp City — Audit Atlas</title>
 <style>{CSS}</style>
 
@@ -1263,7 +1261,6 @@ def main() -> None:
     <button data-view="remediations" role="tab" aria-selected="false">Remediations</button>
     <button data-view="regions" role="tab" aria-selected="false">Regions</button>
     <button data-view="paths" role="tab" aria-selected="false">Paths</button>
-    <button data-view="mechanism" role="tab" aria-selected="false">Economic model</button>
   </div>
 </header>
 
@@ -1295,7 +1292,6 @@ def main() -> None:
     <main class="pathmain" id="pathmain"></main>
   </div>
 </div>
-<div id="mechanismView" hidden>{mech}</div>
 
 <div class="scrim" id="scrim"></div>
 <aside class="drawer" id="drawer" aria-label="Finding detail"></aside>
