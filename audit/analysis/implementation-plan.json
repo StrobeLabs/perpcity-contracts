@@ -4,7 +4,7 @@
   "label": "Manipulable/transient price in a risk decision, or an unbounded/unguarded action",
   "weight": 45,
   "root_cause": "Every risk gate \u2014 taker/maker health, liquidation/backstop eligibility, openTaker initial margin, and PnL \u2014 reads the single mark price, correctly a 50/50 blend of the live AMM spot and a beacon-anchored EMA term: avg(ammPrice, max(0, index+emaAmm\u2212emaIndex)). The mark MUST include the AMM spot \u2014 it is the price positions settle and realize PnL against. The bug is not the mark's composition; it is that risk decisions treat this mark as manipulation-resistant when its live-spot half is movable within one transaction and its EMA half lags a fast move, while the sensitive actions carry no caller price bound, deadline, or post-action health invariant. So the same correct mark can be pumped up to clear a withdrawal check (rd3-C-02) or lag a real drop to hide insolvency (rd3-H-09). One change at the risk-DECISION layer \u2014 not at the mark \u2014 neutralizes the cluster.",
-  "structural_change": "Keep the mark AMM-derived (it is the settlement/PnL price). Harden the risk-DECISION layer to be transient-robust and asymmetric. (a) Evaluate risk-INCREASING actions (margin withdrawal, exposure increase, open) against a price the caller cannot move in the same tx \u2014 the more conservative of the live mark and a same-block-robust reference (the beacon-anchored EMA term or the pre-action checkpointed mark) \u2014 and guard the dt==0 path so a same-block favorable spot move isn't credited. (b) Base liquidation/backstop eligibility on insolvency at the price the close would actually REALIZE (post-price-impact executable price), so a lagging mark can't hide executable insolvency (rd3-H-09) while a purely transient spot push can't wrongly seize a healthy position (rd2-H-01). (c) Cap sustained AMM-vs-beacon divergence within the price-impact band so the AMM-EMA can't ratchet arbitrarily far from the beacon (rd3-H-05); funding is the long-run tether, not a per-tx guard. (d) Attach caller mark/price bounds, a min-post-fee-margin bound, and a deadline to open/adjust/withdraw/close; add reduce-only / expected-exposure semantics; assert a health-improved invariant at the end of every liquidation. All mechanical invariants \u2014 no new trusted knobs. (Reconciling the up-manipulation and lagging-mark directions precisely is the core design work here.)",
+  "structural_change": "Keep the mark AMM-derived (it is the settlement/PnL price). Fix at the risk-DECISION layer, in four coordinated parts, all mechanical \u2014 no trusted knobs. (1) RISK-INCREASING actions (open, increase exposure, withdraw margin) gate on a conservative, same-block-robust price the caller cannot self-inflate (the pre-swap EMA-consistent mark, or min(pre,post)), with a dt==0 guard so a same-block spot push or the action's own price impact is never credited as equity. (2) LIQUIDATION and BACKSTOP share ONE eligibility valuation: the position's health at the price its close would actually REALIZE (post-price-impact executable price), differing only in threshold (liq vs backstop ratio). A lagging mark can no longer hide executable insolvency (rd3-H-09), and backstop stops valuing on a raw spot mark. Manipulation resistance comes from a same-block/transient guard \u2014 a pool move made in the same transaction cannot be acted on \u2014 NOT from a special reference price, since a bounded atomic push can otherwise still flip a position within delta of the threshold (rd2-H-01). (3) PRICE-IMPACT BAND is beacon-anchored and asymmetric: a swap may not move the AMM further than delta from the index, but a swap moving the AMM TOWARD the index is always allowed (preserving convergence and in-flight risk-reducing exits \u2014 the transition-rule concern, mechanism U). delta is a per-market CONSTRUCTOR IMMUTABLE on the PriceImpact module (no admin setter; the seam already passes the index, which the current module ignores). Because |AMM-index| <= delta, mark push/lag is transitively bounded too. (4) Attach caller price/mark bounds, a min-post-fee-margin bound, and a deadline to open/adjust/withdraw/close; add reduce-only / expected-exposure semantics; assert a health-improved invariant at the end of every liquidation.",
   "evidence_note": "7 of 16 members carry passing PoCs (e.g. test_rd3_C_02_same_block_mark_manipulation_self_liquidation, test_rd2_H_01_spot_mark_backstop_seizes_healthy, test_rd3_H_09_mark_amm_divergence_hides_insolvency, test_rd3_H_05_ema_anchored_ratchet_bypasses_beacon, test_rd3_H_07_transient_mark_pnl_bypasses_initial_margin, test_rd3_H_01_open_lacks_mark_price_bound, test_rd2_H_03_liquidation_sandwich). The fix locus sits in the Solvency & bad-debt accounting and Funding/accrual engine regions, both choke/mandatory-prefix, so the shared risk-price change has wide blast radius across all risk gates.",
   "regions": [
    "Solvency & bad-debt accounting (choke/mandatory-prefix)",
@@ -120,7 +120,7 @@
     "evidence": "PASS after tuning \u2014 drain index 0.543x + attacker push -0.25e6 lands victim in the narrow band where honest backstop reverts NotLiquidatable but the manipulated",
     "region": "solvency",
     "disposition": "FIX",
-    "how": "Basing the backstop seize decision on the realized/manipulation-resistant reference \u2014 not a transiently-pushed live spot \u2014 prevents seizing a healthy NFT via a same-block spot push on the swap-less backstop path."
+    "how": "Eligibility on the realized executable close price plus a same-block guard stops a transiently-pushed spot from seizing a healthy position; the beacon-anchored band bounds how far one swap can push at all."
    },
    {
     "uid": "rd2-H-03",
@@ -146,7 +146,7 @@
     "evidence": "PASS after tuning \u2014 multi-swap ratchet drives the position under its liq threshold at the executable AMM price while liquidateTaker reverts NotLiquidatable off ",
     "region": "solvency",
     "disposition": "FIX",
-    "how": "Gating eligibility on insolvency at the realized executable close price (post-price-impact), not the lagging blended mark, exposes the executable-price insolvency the mark hides."
+    "how": "Basing eligibility on the realized executable close price (not the lagging blended mark) exposes the executable insolvency the mark hides \u2014 same valuation as normal liquidation."
    },
    {
     "uid": "rd1-M-06",
@@ -224,7 +224,7 @@
     "evidence": "PASS \u2014 asserted bad outcome held",
     "region": "amm-settlement",
     "disposition": "FIX",
-    "how": "A cumulative directional beacon-divergence cap on the AMM price (and/or a beacon-anchored liquidation price) stops the EMA-follows-AMM ratchet from drifting the mark arbitrarily far from the unchanged beacon."
+    "how": "Anchoring the price-impact band to the index via a per-market constructor-immutable delta (using the index the module already receives), with an always-allow-toward-index exception, removes the self-referential AMM-EMA anchor the ratchet walks."
    }
   ]
  },
