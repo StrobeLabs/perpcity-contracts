@@ -8,6 +8,9 @@ import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "../../../src/libraries/Structs.sol";
 import "../../../src/libraries/Errors.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
+import {IProofUpdatable} from "@strobe/beacons/src/interfaces/IProofUpdatable.sol";
+import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 
 /// @notice Reproductions for the "capacity" execution region.
 ///
@@ -19,6 +22,7 @@ import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 /// capacity, and asserts that the bad outcome occurs at this baseline commit.
 contract Repro_Capacity is Base {
     Perp internal perp;
+    IBeacon internal beacon;
 
     // Out-of-range (above-price) maker range, roughly 55..60 (multiples of TICK_SPACING = 30).
     int24 internal constant OOR_TICK_LOWER = 40080; // ~55
@@ -30,7 +34,21 @@ contract Repro_Capacity is Base {
 
     function setUp() public override {
         super.setUp();
-        (, perp,) = deployBeaconAndPerp();
+        (beacon, perp,) = deployBeaconAndPerp();
+    }
+
+    /// @dev Push a new index into the beacon WITHOUT moving the pool. The verifier's authorized SIGNER is `owner`
+    ///      (see Base.deployAndRegisterBeacon), whose key we recover with makeAddrAndKey. First update uses nonce 1.
+    function _setBeaconIndex(uint256 newIndex) internal {
+        ECDSAVerifier verifier = ECDSAVerifier(address(IProofUpdatable(address(beacon)).verifier()));
+        (, uint256 ownerPk) = makeAddrAndKey("owner");
+
+        uint256[] memory measurement = new uint256[](1);
+        measurement[0] = newIndex;
+        uint256 nonce = 1;
+
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(ownerPk, verifier.digest(measurement, nonce));
+        IProofUpdatable(address(beacon)).update(abi.encodePacked(r, s, v), abi.encode(measurement, nonce));
     }
 
     /* ----------------------------------------------------------------------- */
@@ -39,36 +57,41 @@ contract Repro_Capacity is Base {
 
     /// rd1-H-05 — Validations can prevent AMM/index convergence
     ///
-    /// A directional (AMM-moving) taker trade is rejected outright by a protocol
-    /// risk validation. Here the price-impact bound (a hard, non-negotiable
-    /// validation applied to every swap) reverts a long that would move the AMM
-    /// price upward, exactly the class of "corrective / convergence" trade the
-    /// finding says the protocol can refuse. The trade is fully backed by
-    /// executable liquidity (it fills), yet the validation blocks it.
+    /// A hard price-impact validation rejects a directional taker trade even when that trade would pull the AMM
+    /// back TOWARD the index — the exact "corrective / convergence" trade the finding says the protocol must not
+    /// refuse. The baseline band is anchored to the AMM's own EMA (emaAmm), not the beacon, so a trade that
+    /// strictly reduces |ammPrice - index| but leaves the emaAmm-centered band is rejected.
+    ///
+    /// Construction: displace the index BELOW the AMM (AMM/emaAmm ~50, index ~40) so the baseline band is
+    /// ~[45, 55]. A well-funded short pushes the AMM DOWN toward the index (~50 -> ~42): |amm-index| shrinks from
+    /// ~10 to ~2 (convergence), yet 42 < 45 leaves the emaAmm band, so the baseline reverts PriceImpactTooHigh.
+    /// The actor is funded so the ONLY baseline failure mode is the price-impact bound (never a margin/health
+    /// error). After the index-anchored + toward-index fix, this convergence swap is admitted and the openTaker
+    /// succeeds, so this expect-revert no longer holds (the test flips).
     function test_rd1_H_05_validations_block_amm_moving_trade() public {
-        // Single maker straddling the initial price (~50), range ~40..60.
+        // Single maker straddling the initial price (~50), range ~40..60. Pool and EMAs sit at ~50.
         openMaker(perp);
 
-        // Size a long that consumes 3/4 of long-side capacity. That is entirely
-        // fillable (liquidity exists all the way to the upper tick ~60), but it
-        // drives the AMM price to ~57, past the +10% price-impact bound (~55).
+        // Displace the index below the AMM WITHOUT moving the pool: beacon now reports ~40 while the AMM and its
+        // EMA remain ~50. The baseline (emaAmm-anchored) band is therefore ~[45, 55].
+        _setBeaconIndex(INITIAL_INDEX * 4 / 5); // 40 * Q96
+
+        // A short consuming 3/4 of short-side capacity is fully fillable (liquidity exists down to the lower tick
+        // ~40) and pushes the AMM DOWN from ~50 to ~42 — a strict reduction of |ammPrice - index|.
         Capacity memory cap = perp.capacity();
-        assertGt(cap.long, 0, "expected long capacity");
-        int256 longDelta = int256(uint256(cap.long) * 3 / 4);
+        assertGt(cap.short, 0, "expected short capacity");
+        int256 shortDelta = -int256(uint256(cap.short) * 3 / 4);
 
-        deal(USDC, ALICE, MIN_OPENING_MARGIN);
+        // Fund the actor generously so the sole baseline failure mode is the price-impact bound.
+        uint128 margin = 1e12;
+        deal(USDC, ALICE, margin);
         vm.startPrank(ALICE);
-        SafeTransferLib.safeApprove(USDC, address(perp), MIN_OPENING_MARGIN);
+        SafeTransferLib.safeApprove(USDC, address(perp), margin);
 
-        // The convergence/AMM-moving trade is refused by protocol validation.
+        // Baseline: the convergence (toward-index) swap is refused purely by the price-impact validation.
         vm.expectRevert(PriceImpactTooHigh.selector);
         perp.openTaker(
-            OpenTakerParams({
-                holder: ALICE,
-                margin: MIN_OPENING_MARGIN,
-                perpDelta: longDelta,
-                amt1Limit: type(uint256).max
-            })
+            OpenTakerParams({holder: ALICE, margin: margin, perpDelta: shortDelta, amt1Limit: 0})
         );
         vm.stopPrank();
     }
