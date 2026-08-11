@@ -110,7 +110,8 @@ library PerpLogic {
         uint160 sqrtPl = TickMath.getSqrtPriceAtTick(p.tickLower);
         uint160 sqrtPu = TickMath.getSqrtPriceAtTick(p.tickUpper);
 
-        Capacity memory cap = calcCapacity(snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity);
+        (uint256 sqrtBandMin, uint256 sqrtBandMax) = bandBounds(env, snap);
+        Capacity memory cap = calcCapacity(snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity, sqrtBandMin, sqrtBandMax);
         updateCapacity(s, cap, true);
 
         (uint24 initMr, uint24 liqMr, uint24 backstopMr) = env.modules.marginRatios.makerMarginRatios();
@@ -168,14 +169,16 @@ library PerpLogic {
         maker.lastShortUtilEarningsX96 = s.cumls.shortUtilEarningsX96;
         maker.lastCumlFunding = makerFunding;
 
+        // Mechanism D (change 2): credit-on-add and debit-on-remove share ONE basis — the maker's stored
+        // per-unit capacity, prorated by the liquidity fraction. An identical remove + re-add is then exactly
+        // inverse and stored capacity can never ratchet away from the liquidity present (rd2-H-04). The add-time
+        // basis is established once, at openMaker, by the band-executable calcCapacity above; adjustMaker only
+        // scales it. (Never one side at the stored basis and the other recomputed at the live price.)
         Capacity memory cap;
-        if (p.liquidityDelta > 0) {
-            cap = calcCapacity(snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidityDelta.abs().toUint128());
-            updateCapacity(s, cap, true);
-        } else if (p.liquidityDelta < 0) {
-            uint128 removedLiquidity = p.liquidityDelta.abs().toUint128();
-            cap = proratedCapacity(oldCapacity, removedLiquidity, oldLiquidity);
-            updateCapacity(s, cap, false);
+        if (p.liquidityDelta != 0) {
+            uint128 deltaLiquidity = p.liquidityDelta.abs().toUint128();
+            cap = proratedCapacity(oldCapacity, deltaLiquidity, oldLiquidity);
+            updateCapacity(s, cap, p.liquidityDelta > 0);
         }
 
         if (p.marginDelta < 0 && pos.margin.toInt256() < INT_MIN_OPENING_MARGIN) revert MarginTooLow();
@@ -736,19 +739,48 @@ library PerpLogic {
         }
     }
 
-    function calcCapacity(uint160 sqrtAmmPrice, uint160 sqrtPriceLower, uint160 sqrtPriceUpper, uint128 liquidity)
-        internal
-        pure
-        returns (Capacity memory cap)
-    {
-        if (sqrtAmmPrice <= sqrtPriceLower) {
-            cap.long = uint128(LiqAmts.getAmount0ForLiquidity(sqrtPriceLower, sqrtPriceUpper, liquidity));
-        } else if (sqrtAmmPrice < sqrtPriceUpper) {
-            cap.long = uint128(LiqAmts.getAmount0ForLiquidity(sqrtAmmPrice, sqrtPriceUpper, liquidity));
-            cap.short = uint128(LiqAmts.getAmount0ForLiquidity(sqrtPriceLower, sqrtAmmPrice, liquidity));
-        } else {
-            cap.short = uint128(LiqAmts.getAmount0ForLiquidity(sqrtPriceLower, sqrtPriceUpper, liquidity));
+    /// @notice Capacity a maker range backs, measured as the perp a *bounded closing swap* can execute against.
+    /// @dev Mechanism D: capacity is close-direction-executable depth within the price-impact band (the same band
+    ///      Mechanism Y enforces on swaps), not a raw side-of-price classification of the range.
+    ///      - `cap.long` backs long OI, which is closed by a price-DECREASING sell. Such a sell traverses depth BELOW
+    ///        the current price, down to the band floor `sqrtBandMin`. So long capacity is the perp (token0) that can
+    ///        be pushed into `[max(sqrtPriceLower, sqrtBandMin), min(sqrtAmmPrice, sqrtPriceUpper)]`. A range entirely
+    ///        above the price contributes nothing — a long-closing sell can never reach it.
+    ///      - `cap.short` backs short OI, which is closed by a price-INCREASING buy that traverses depth ABOVE the
+    ///        current price, up to the band ceiling `sqrtBandMax`:
+    ///        `[max(sqrtAmmPrice, sqrtPriceLower), min(sqrtPriceUpper, sqrtBandMax)]`.
+    ///      Both are denominated in perp (token0), matching the OI they authorize. An empty intersection is 0.
+    function calcCapacity(
+        uint160 sqrtAmmPrice,
+        uint160 sqrtPriceLower,
+        uint160 sqrtPriceUpper,
+        uint128 liquidity,
+        uint256 sqrtBandMin,
+        uint256 sqrtBandMax
+    ) internal pure returns (Capacity memory cap) {
+        uint256 longLo = uint256(sqrtPriceLower).max(sqrtBandMin);
+        uint256 longHi = uint256(sqrtAmmPrice).min(sqrtPriceUpper);
+        if (longLo < longHi) {
+            cap.long = uint128(LiqAmts.getAmount0ForLiquidity(uint160(longLo), uint160(longHi), liquidity));
         }
+
+        uint256 shortLo = uint256(sqrtAmmPrice).max(sqrtPriceLower);
+        uint256 shortHi = uint256(sqrtPriceUpper).min(sqrtBandMax);
+        if (shortLo < shortHi) {
+            cap.short = uint128(LiqAmts.getAmount0ForLiquidity(uint160(shortLo), uint160(shortHi), liquidity));
+        }
+    }
+
+    /// @notice The price-impact band, in sqrt-price space, as seen from a snapshot. Reused as the reachable window
+    ///         for capacity: liquidity outside it cannot be reached by a bounded closing swap.
+    function bandBounds(Env memory env, Snapshot memory snap)
+        internal
+        view
+        returns (uint256 sqrtBandMin, uint256 sqrtBandMax)
+    {
+        (sqrtBandMin, sqrtBandMax) = env.modules.priceImpact.sqrtPriceBounds(
+            snap.spots.ammPrice, snap.spots.index, snap.emas.ammPrice, snap.emas.index
+        );
     }
 
     function checkUtilization(OpenInterest memory oi, Capacity memory cap) internal pure {
