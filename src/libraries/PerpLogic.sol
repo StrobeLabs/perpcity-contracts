@@ -399,6 +399,12 @@ library PerpLogic {
 
         (uint256 val, int256 pnl) = valPnl(sr.delta, markPrice(env.modules.pricing, newSpots, s.emas));
         if (!isHealthy(netMargin + pnl, val, initMr)) revert MarginRatioTooLow();
+        // Mechanism A (part 2 / rd3-H-07): the index-anchored mark can diverge from the price the open just
+        // executed at (e.g. a beacon jump the AMM has not caught up to). Favorable mark-vs-execution basis
+        // PnL must NOT be credited toward initial margin, so the position must also clear init margin valued
+        // at the conservative execution price it just traded against.
+        (uint256 valX, int256 pnlX) = valPnl(sr.delta, uint256(newSpots.ammPrice));
+        if (!isHealthy(netMargin + pnlX, valX, initMr)) revert MarginRatioTooLow();
 
         transferMargin(s, p.margin.toInt128(), address(this));
         removeSwapFeesFromMargin(s, sr);
@@ -474,12 +480,22 @@ library PerpLogic {
         Snapshot memory snap = accrue(s, env);
 
         (uint256 val, int256 pnl) = valPnl(pos.delta, snap.markPrice);
+        // Mechanism A (part 2 / rd3-H-09): the index-anchored mark can sit far above the price a close would
+        // actually realize on the AMM. Eligibility keys on the WORSE of the mark and the settled executable
+        // price (the AMM EMA), so a position that is under water at the price its close realizes is
+        // liquidatable even while the mark reads healthy. The executable side uses the EMA rather than the
+        // live spot as a same-block guard: a pool move made in this same block (dt==0 keeps the EMA) cannot
+        // flip eligibility.
+        (uint256 valX, int256 pnlX) = valPnl(pos.delta, uint256(snap.emas.ammPrice));
         (int256 accruedFees, int256 funding, uint256 util) = takerFeesAccrued(s, taker, pos);
         int256 settledMargin;
         unchecked {
             settledMargin = pos.margin.toInt256() - accruedFees;
         }
-        if (isHealthy(settledMargin + pnl, val, pos.liqMarginRatio)) revert NotLiquidatable();
+        if (
+            isHealthy(settledMargin + pnl, val, pos.liqMarginRatio)
+                && isHealthy(settledMargin + pnlX, valX, pos.liqMarginRatio)
+        ) revert NotLiquidatable();
 
         int256 perpDelta = oldPerpDelta > 0 ? -perpAmount.toInt256() : perpAmount.toInt256();
         SwapResult memory sr = swap(s, env, perpDelta, snap);
@@ -538,8 +554,16 @@ library PerpLogic {
         taker = currentTaker(s);
 
         (uint256 val, int256 pnl) = valPnl(pos.delta, markPrice(env.modules.pricing, snap.spots, snap.emas));
+        // Mechanism A (part 2 / rd2-H-01): a transient same-block spot push must not flip backstop
+        // eligibility. Eligibility keys on the WORSE of the index-anchored mark and the settled executable
+        // price (the AMM EMA); using the EMA rather than the live spot is the same-block guard, so a pool
+        // move made in this same block (dt==0 keeps the EMA) cannot seize an otherwise-healthy position.
+        (uint256 valX, int256 pnlX) = valPnl(pos.delta, uint256(snap.emas.ammPrice));
 
-        if (isHealthy(netMargin + pnl, val, pos.backstopMarginRatio)) revert NotLiquidatable();
+        if (
+            isHealthy(netMargin + pnl, val, pos.backstopMarginRatio)
+                && isHealthy(netMargin + pnlX, valX, pos.backstopMarginRatio)
+        ) revert NotLiquidatable();
         unchecked {
             pos.margin = (netMargin + marginIn.toInt256()).toUint256().toUint128();
         }
