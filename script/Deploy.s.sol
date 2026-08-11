@@ -27,7 +27,7 @@ contract Deploy is Script {
 
         ModuleRegistry moduleRegistry = new ModuleRegistry(msg.sender);
 
-        Pricing pricing = new Pricing();
+        Pricing pricing = new Pricing(0.1e18);
         Funding funding = new Funding();
         Fees fees = new Fees();
         MarginRatios marginRatios = new MarginRatios();

@@ -104,7 +104,7 @@ abstract contract Base is Test {
         deployCodeTo("PerpGuardHook.sol", abi.encode(address(perpFactory)), TEST_PERP_GUARD_HOOK);
 
         // deploy modules
-        pricing = new Pricing();
+        pricing = new Pricing(0.1e18);
         funding = new Funding();
         fees = new Fees();
         marginRatios = new MarginRatios();

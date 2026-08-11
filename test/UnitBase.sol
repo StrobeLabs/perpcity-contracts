@@ -111,7 +111,7 @@ abstract contract Base is Test {
     PerpFactory public PERP_FACTORY;
 
     // module contract implementations
-    Pricing public immutable PRICING = new Pricing();
+    Pricing public immutable PRICING = new Pricing(0.1e18);
     Funding public immutable FUNDING = new Funding();
     Fees public immutable FEES = new Fees();
     MarginRatios public immutable MARGIN_RATIOS = new MarginRatios();
