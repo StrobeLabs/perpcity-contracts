@@ -87,8 +87,6 @@ contract AdminTest is Base {
 
     Perp public perp;
 
-    uint256 public timelock = 1 days;
-
     function setUp() public override {
         super.setUp();
         perp = Perp(
@@ -96,71 +94,11 @@ contract AdminTest is Base {
                 PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
             )
         );
-
-        vm.startPrank(PERP_OWNER);
-        perp.submit(abi.encodeCall(Perp.setTimelock, timelock));
-        skip(timelock);
-        perp.setTimelock(timelock);
-        vm.stopPrank();
-    }
-
-    function test_submit() public {
-        uint256 newTimelock = timelock + 1 days;
-        bytes memory data = abi.encodeCall(Perp.setTimelock, newTimelock);
-        vm.prank(PERP_OWNER);
-        perp.submit(data);
-        assertEq(perp.executableAt(data), block.timestamp + timelock);
-    }
-
-    function test_revoke() public {
-        uint256 newTimelock = timelock + 1 days;
-        bytes memory data = abi.encodeCall(Perp.setTimelock, newTimelock);
-
-        vm.startPrank(PERP_OWNER);
-        perp.submit(data);
-        perp.revoke(data);
-        vm.stopPrank();
-
-        assertEq(perp.executableAt(data), 0);
-    }
-
-    function test_submit_Reverts_Unauthorized() public {
-        uint256 newTimelock = timelock + 1 days;
-        bytes memory data = abi.encodeCall(Perp.setTimelock, newTimelock);
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        perp.submit(data);
-    }
-
-    function test_submit_Reverts_DataAlreadyPending() public {
-        uint256 newTimelock = timelock + 1 days;
-        bytes memory data = abi.encodeCall(Perp.setTimelock, newTimelock);
-
-        vm.startPrank(PERP_OWNER);
-        perp.submit(data);
-        vm.expectRevert(DataAlreadyPending.selector);
-        perp.submit(data);
-    }
-
-    function test_revoke_Reverts_Unauthorized() public {
-        uint256 newTimelock = timelock + 1 days;
-        bytes memory data = abi.encodeCall(Perp.setTimelock, newTimelock);
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        perp.revoke(data);
-    }
-
-    function test_revoke_Reverts_DataNotTimelocked() public {
-        uint256 newTimelock = timelock + 1 days;
-        bytes memory data = abi.encodeCall(Perp.setTimelock, newTimelock);
-        vm.expectRevert(DataNotTimelocked.selector);
-        vm.prank(PERP_OWNER);
-        perp.revoke(data);
     }
 
     function test_setBeacon() public {
         IBeacon newBeacon = new FixedBeacon(60 * Q96);
-        vm.prank(PERP_OWNER);
-        perp.submit(abi.encodeCall(Perp.setBeacon, newBeacon));
-        skip(timelock);
+        vm.prank(address(marketGovernor));
         perp.setBeacon(newBeacon);
         (IBeacon beacon,,,,,) = perp.modules();
         assertEq(address(beacon), address(newBeacon));
@@ -168,14 +106,10 @@ contract AdminTest is Base {
 
     function test_setBeacon_RefreshesRatesWithNewBeaconIndexAndBoundaryEma() public {
         IFunding funding = new IndexAndEmaFunding();
-        vm.startPrank(PERP_OWNER);
-        perp.submit(abi.encodeCall(Perp.setFundingModule, funding));
-        skip(timelock);
+        vm.startPrank(address(marketGovernor));
         perp.setFundingModule(funding);
 
         IBeacon newBeacon = new FixedBeacon(75 * Q96);
-        perp.submit(abi.encodeCall(Perp.setBeacon, newBeacon));
-        skip(timelock);
         perp.setBeacon(newBeacon);
         vm.stopPrank();
 
@@ -186,14 +120,10 @@ contract AdminTest is Base {
 
     function test_setBeacon_ForwardsCurrentMarkToFundingModule() public {
         IFunding funding = new MarkFunding();
-        vm.startPrank(PERP_OWNER);
-        perp.submit(abi.encodeCall(Perp.setFundingModule, funding));
-        skip(timelock);
+        vm.startPrank(address(marketGovernor));
         perp.setFundingModule(funding);
 
         IBeacon newBeacon = new FixedBeacon(75 * Q96);
-        perp.submit(abi.encodeCall(Perp.setBeacon, newBeacon));
-        skip(timelock);
         perp.setBeacon(newBeacon);
         vm.stopPrank();
 
@@ -209,14 +139,10 @@ contract AdminTest is Base {
     /// spot * 1e12 + ema, so the stored funding rate exposes the EMA trajectory.
     function test_setBeacon_IndexEmaConvergesToNewBeaconOverWindow() public {
         IFunding funding = new IndexAndEmaFunding();
-        vm.startPrank(PERP_OWNER);
-        perp.submit(abi.encodeCall(Perp.setFundingModule, funding));
-        skip(timelock);
+        vm.startPrank(address(marketGovernor));
         perp.setFundingModule(funding);
 
         IBeacon newBeacon = new FixedBeacon(75 * Q96);
-        perp.submit(abi.encodeCall(Perp.setBeacon, newBeacon));
-        skip(timelock);
         perp.setBeacon(newBeacon);
         vm.stopPrank();
 
@@ -236,9 +162,7 @@ contract AdminTest is Base {
 
     function test_setPricingModule() public {
         IPricing newPricing = new Pricing();
-        vm.prank(PERP_OWNER);
-        perp.submit(abi.encodeCall(Perp.setPricingModule, newPricing));
-        skip(timelock);
+        vm.prank(address(marketGovernor));
         perp.setPricingModule(newPricing);
         (,,,,, IPricing pricing) = perp.modules();
         assertEq(address(pricing), address(newPricing));
@@ -247,9 +171,7 @@ contract AdminTest is Base {
     function test_setFundingModule() public {
         int88 newFundingRate = 0.02e18;
         IFunding newFunding = new FixedFunding(newFundingRate);
-        vm.prank(PERP_OWNER);
-        perp.submit(abi.encodeCall(Perp.setFundingModule, newFunding));
-        skip(timelock);
+        vm.prank(address(marketGovernor));
         perp.setFundingModule(newFunding);
         (,, IFunding funding,,,) = perp.modules();
         Rates memory rates = perp.rates();
@@ -262,9 +184,7 @@ contract AdminTest is Base {
         uint64 newLongFee = 0.03e18;
         uint64 newShortFee = 0.04e18;
         IFees newFees = new FixedFees(newLongFee, newShortFee);
-        vm.prank(PERP_OWNER);
-        perp.submit(abi.encodeCall(Perp.setFeesModule, newFees));
-        skip(timelock);
+        vm.prank(address(marketGovernor));
         perp.setFeesModule(newFees);
         (, IFees fees,,,,) = perp.modules();
         Rates memory rates = perp.rates();
@@ -276,9 +196,7 @@ contract AdminTest is Base {
 
     function test_setMarginRatiosModule() public {
         IMarginRatios newMarginRatios = IMarginRatios(makeAddr("newMarginRatios"));
-        vm.prank(PERP_OWNER);
-        perp.submit(abi.encodeCall(Perp.setMarginRatiosModule, newMarginRatios));
-        skip(timelock);
+        vm.prank(address(marketGovernor));
         perp.setMarginRatiosModule(newMarginRatios);
         (,,, IMarginRatios marginRatios,,) = perp.modules();
         assertEq(address(marginRatios), address(newMarginRatios));
@@ -286,58 +204,61 @@ contract AdminTest is Base {
 
     function test_setPriceImpactModule() public {
         IPriceImpact newPriceImpact = IPriceImpact(makeAddr("newPriceImpact"));
-        vm.prank(PERP_OWNER);
-        perp.submit(abi.encodeCall(Perp.setPriceImpactModule, newPriceImpact));
-        skip(timelock);
+        vm.prank(address(marketGovernor));
         perp.setPriceImpactModule(newPriceImpact);
         (,,,, IPriceImpact priceImpact,) = perp.modules();
         assertEq(address(priceImpact), address(newPriceImpact));
     }
 
-    function test_setTimelock() public {
-        uint256 newTimelock = timelock + 1 days;
-        vm.prank(PERP_OWNER);
-        perp.submit(abi.encodeCall(Perp.setTimelock, newTimelock));
-        skip(timelock);
-        perp.setTimelock(newTimelock);
-        assertEq(perp.timelock(), newTimelock);
-    }
-
     function test_abdicate() public {
-        bytes4 selector = perp.setTimelock.selector;
-        vm.prank(PERP_OWNER);
-        perp.submit(abi.encodeCall(Perp.abdicate, selector));
-        skip(timelock);
+        bytes4 selector = perp.setBeacon.selector;
+        vm.prank(address(marketGovernor));
         perp.abdicate(selector);
         assertEq(perp.abdicated(selector), true);
     }
 
-    function test_setBeacon_Reverts_DataNotTimelocked() public {
+    function test_setBeacon_Reverts_NotGovernor() public {
         IBeacon newBeacon = IBeacon(makeAddr("newBeacon"));
-        vm.expectRevert(DataNotTimelocked.selector);
+        vm.expectRevert(NotGovernor.selector);
+        perp.setBeacon(newBeacon);
+
+        vm.prank(PERP_OWNER); // the market owner is not the governor
+        vm.expectRevert(NotGovernor.selector);
         perp.setBeacon(newBeacon);
     }
 
-    function test_setBeacon_Reverts_TimelockNotExpired() public {
-        IBeacon newBeacon = IBeacon(makeAddr("newBeacon"));
-        vm.prank(PERP_OWNER);
-        perp.submit(abi.encodeCall(Perp.setBeacon, newBeacon));
-        vm.expectRevert(TimelockNotExpired.selector);
-        perp.setBeacon(newBeacon);
-    }
-
+    /// @dev Abdication is permanent and survives the governor itself: no schedule, no delay, no override.
     function test_setBeacon_Reverts_Abdicated() public {
-        bytes4 selector = perp.setBeacon.selector;
-        vm.startPrank(PERP_OWNER);
-        perp.submit(abi.encodeCall(Perp.abdicate, selector));
-        skip(timelock);
-        perp.abdicate(selector);
         IBeacon newBeacon = IBeacon(makeAddr("newBeacon"));
-        vm.startPrank(PERP_OWNER);
-        perp.submit(abi.encodeCall(Perp.setBeacon, newBeacon));
-        skip(timelock);
+        vm.startPrank(address(marketGovernor));
+        perp.abdicate(perp.setBeacon.selector);
         vm.expectRevert(Abdicated.selector);
         perp.setBeacon(newBeacon);
         vm.stopPrank();
+    }
+
+    /// @dev Abdication covers every governor selector, including rotation, handoff, and abdicate itself.
+    function test_abdicate_CoversGovernanceSelectors() public {
+        vm.startPrank(address(marketGovernor));
+        perp.abdicate(perp.setGovernor.selector);
+        vm.expectRevert(Abdicated.selector);
+        perp.setGovernor(makeAddr("NEW_GOVERNOR"));
+
+        perp.abdicate(perp.setWithdrawalController.selector);
+        vm.expectRevert(Abdicated.selector);
+        perp.setWithdrawalController(address(1));
+
+        perp.abdicate(perp.abdicate.selector);
+        vm.expectRevert(Abdicated.selector);
+        perp.abdicate(perp.setBeacon.selector);
+        vm.stopPrank();
+    }
+
+    /// @dev The real governance path: schedule through the OpenZeppelin timelock, wait, execute.
+    function test_setBeacon_ThroughRealTimelock() public {
+        IBeacon newBeacon = new FixedBeacon(60 * Q96);
+        executeViaGovernor(address(perp), abi.encodeCall(Perp.setBeacon, newBeacon));
+        (IBeacon beacon,,,,,) = perp.modules();
+        assertEq(address(beacon), address(newBeacon));
     }
 }

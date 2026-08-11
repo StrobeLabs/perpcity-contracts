@@ -49,16 +49,11 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// beacons with compatible scales and price levels, and for avoiding migrations during stressed
 /// markets, since an index jump distorts mark, funding, and health checks until the EMA converges.
 ///
-/// @dev TIMELOCKED ADMIN
-/// Module addresses, the timelock duration, and selector abdications are managed through a timelock. The owner submits
-/// the exact calldata with submit(), waits until executableAt[data], then calls the function. The owner may revoke a
-/// pending action before execution. A selector may also be abdicated, permanently disabling that timelocked function.
-/// Timelock delay intentionally starts at 0, so initial timelocked actions are executable immediately until updated.
-/// Submitted calldata is not validated until execution, so malformed calldata or calldata whose runtime conditions are
-/// no longer satisfied may still revert after the timelock has elapsed.
-/// Pending actions are keyed only by raw calldata and are not bound to the submitting owner. Because ownership transfer,
-/// handover, and renounce paths are inherited from Solady Ownable and do not clear executableAt, pending actions survive
-/// ownership changes and may be executed after a new owner takes control.
+/// @dev GOVERNED ADMIN
+/// Module addresses are changed by the market's governor - an external timelock (OpenZeppelin
+/// TimelockController for PerpCity markets), so scheduling, delay, and cancellation live there rather than
+/// in this contract. A selector may also be abdicated, permanently and irreversibly disabling that function
+/// for this market; that guarantee has no timelock equivalent, so it stays here.
 ///
 /// @dev FEES
 /// Creator and protocol fees accrue in this contract. Creator fees are governed by the fee module. The protocol fee is
@@ -103,9 +98,7 @@ contract Perp is IUnlockCallback, Ownable {
 
     uint256 public nextPosId;
     uint256 public protocolFee;
-    /// @dev Intentionally starts at 0, so initial timelocked actions are executable immediately until updated.
-    uint256 public timelock;
-    mapping(bytes => uint256) public executableAt;
+    /// @dev Governed functions permanently disabled for this market; see abdicate().
     mapping(bytes4 => bool) public abdicated;
     /// @dev When false (the default), only the market owner may donate; when true, anyone may.
     bool public permissionlessDonationsEnabled;
@@ -228,41 +221,21 @@ contract Perp is IUnlockCallback, Ownable {
         emit PositionOwnerUpdated(posId, oldOwner, newOwner);
     }
 
-    /* TIMELOCKED FUNCTIONALITY */
+    /* GOVERNED FUNCTIONALITY */
 
-    function submit(bytes calldata data) external onlyOwner {
-        if (executableAt[data] != 0) revert DataAlreadyPending();
-        bytes4 selector = bytes4(data);
-        executableAt[data] = block.timestamp + timelock;
-        emit Submit(selector, data, executableAt[data]);
-    }
-
-    function revoke(bytes calldata data) external onlyOwner {
-        if (executableAt[data] == 0) revert DataNotTimelocked();
-        executableAt[data] = 0;
-        bytes4 selector = bytes4(data);
-        emit Revoke(msg.sender, selector, data);
-    }
-
-    function _consumeTimelock() internal {
-        if (executableAt[msg.data] == 0) revert DataNotTimelocked();
-        if (block.timestamp < executableAt[msg.data]) revert TimelockNotExpired();
+    /// @dev Abdication is permanent and per-selector: it is the one guarantee an external timelock cannot
+    /// express, since revoking a proposer role is global and reversible. Kept so a market can irreversibly
+    /// renounce a configuration power.
+    modifier notAbdicated() {
         if (abdicated[msg.sig]) revert Abdicated();
-
-        executableAt[msg.data] = 0;
-        emit Accept(msg.sig, msg.data);
+        _;
     }
 
-    function abdicate(bytes4 selector) external {
-        _consumeTimelock();
+    /// @notice Permanently disables a governed function for this market. Irreversible - including for
+    /// abdicate itself, which freezes the abdication set forever.
+    function abdicate(bytes4 selector) external onlyGovernor notAbdicated {
         abdicated[selector] = true;
         emit Abdicate(selector);
-    }
-
-    function setTimelock(uint256 newTimelock) external {
-        _consumeTimelock();
-        timelock = newTimelock;
-        emit SetTimelock(newTimelock);
     }
 
     /// @dev Migrates the market to a new beacon. Accrual runs against the old beacon first, so all
@@ -278,8 +251,7 @@ contract Perp is IUnlockCallback, Ownable {
     /// produces transient mark/funding distortion — and correspondingly distorted health checks —
     /// until the EMA converges, so beacon switches should not be performed during stressed or
     /// highly skewed markets.
-    function setBeacon(IBeacon newBeacon) external {
-        _consumeTimelock();
+    function setBeacon(IBeacon newBeacon) external onlyGovernor notAbdicated {
         Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.beacon = newBeacon;
         snap.spots.index = newBeacon.index().toUint128();
@@ -287,40 +259,35 @@ contract Perp is IUnlockCallback, Ownable {
         emit SetBeacon(address(newBeacon));
     }
 
-    function setPricingModule(IPricing newPricing) external {
-        _consumeTimelock();
+    function setPricingModule(IPricing newPricing) external onlyGovernor notAbdicated {
         Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.pricing = newPricing;
         PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
         emit SetPricingModule(address(newPricing));
     }
 
-    function setFundingModule(IFunding newFunding) external {
-        _consumeTimelock();
+    function setFundingModule(IFunding newFunding) external onlyGovernor notAbdicated {
         Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.funding = newFunding;
         PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
         emit SetFundingModule(address(newFunding));
     }
 
-    function setFeesModule(IFees newFees) external {
-        _consumeTimelock();
+    function setFeesModule(IFees newFees) external onlyGovernor notAbdicated {
         Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.fees = newFees;
         PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
         emit SetFeesModule(address(newFees));
     }
 
-    function setMarginRatiosModule(IMarginRatios newMarginRatios) external {
-        _consumeTimelock();
+    function setMarginRatiosModule(IMarginRatios newMarginRatios) external onlyGovernor notAbdicated {
         Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.marginRatios = newMarginRatios;
         PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
         emit SetMarginRatiosModule(address(newMarginRatios));
     }
 
-    function setPriceImpactModule(IPriceImpact newPriceImpact) external {
-        _consumeTimelock();
+    function setPriceImpactModule(IPriceImpact newPriceImpact) external onlyGovernor notAbdicated {
         Snapshot memory snap = PerpLogic.accrue(s, env());
         modules.priceImpact = newPriceImpact;
         PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
@@ -450,13 +417,13 @@ contract Perp is IUnlockCallback, Ownable {
     /// @notice Rotates the market's withdrawal controller. New payouts route through the new controller;
     /// the old one keeps custody of its pending claims, which stay releasable there under its own guardian
     /// and governor, so no claim migration is required.
-    function setWithdrawalController(address newController) external onlyGovernor {
+    function setWithdrawalController(address newController) external onlyGovernor notAbdicated {
         withdrawalController = newController;
         emit WithdrawalControllerSet(newController);
     }
 
     /// @notice Hands this market's delayed authority to a successor governor.
-    function setGovernor(address newGovernor) external onlyGovernor {
+    function setGovernor(address newGovernor) external onlyGovernor notAbdicated {
         if (newGovernor == address(0)) revert ZeroAddress();
         governor = newGovernor;
         emit GovernorSet(newGovernor);
