@@ -3,6 +3,9 @@ pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "../../../src/Perp.sol";
+import {PerpFactory} from "../../../src/PerpFactory.sol";
+import {WithdrawalController} from "../../../src/WithdrawalController.sol";
+import {ZeroAddress} from "../../../src/libraries/Errors.sol";
 import {PerpGuardHook} from "../../../src/PerpGuardHook.sol";
 import {Modules} from "../../../src/libraries/Structs.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
@@ -205,6 +208,20 @@ contract CreatePerpTest is Base {
 
         vm.expectRevert();
         actor.donate(key, 0, 1);
+    }
+
+    function test_constructor_Reverts_NotAContract() public {
+        vm.expectRevert(IPerpFactory.NotAContract.selector);
+        new PerpFactory(address(ACCOUNTING_TOKEN_IMPL), PROTOCOL_FEE_MANAGER, TEST_PERP_GUARD_HOOK, makeAddr("EOA"));
+
+        address controllerImpl = address(new WithdrawalController());
+        vm.expectRevert(IPerpFactory.NotAContract.selector);
+        new PerpFactory(makeAddr("EOA"), PROTOCOL_FEE_MANAGER, TEST_PERP_GUARD_HOOK, controllerImpl);
+    }
+
+    function test_createPerp_Reverts_ZeroGovernor() public {
+        vm.expectRevert(ZeroAddress.selector);
+        PERP_FACTORY.createPerp(PERP_OWNER, address(0), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig());
     }
 }
 

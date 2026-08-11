@@ -36,7 +36,42 @@ struct Modules {
     IPricing pricing;
 }
 
-/// @dev Module set plus immutable and cached market context passed into PerpLogic.
+/// @notice Token-bucket configuration bounding a market's instant USDC egress.
+struct ExitRateLimit {
+    /// @dev Maximum accumulated instant-withdrawal capacity.
+    uint128 capacity;
+    /// @dev Currently available instant-withdrawal capacity; never exceeds capacity.
+    uint128 available;
+    /// @dev Capacity restored per second, saturating at capacity.
+    uint128 refillPerSecond;
+    /// @dev Timestamp of the last refill accrual.
+    uint48 lastUpdated;
+}
+
+/// @notice Lifecycle status of an escrowed claim.
+enum ClaimStatus {
+    None,
+    Pending,
+    Completed,
+    Cancelled
+}
+
+/// @notice An escrowed payout awaiting its challenge window.
+struct Claim {
+    /// @dev Amount escrowed at creation.
+    uint128 originalAmount;
+    /// @dev Releasable amount; only the guardian may decrease it.
+    uint128 currentAmount;
+    /// @dev Immutable payout recipient.
+    address recipient;
+    /// @dev Creation timestamp; readiness derives from this plus the market's current challenge window.
+    uint48 createdAt;
+    /// @dev Lifecycle status.
+    ClaimStatus status;
+    /// @dev Whether the guardian has paused this specific claim.
+    bool paused;
+}
+
 /// @dev Per-market withdrawal-controller configuration, supplied by the market creator at creation.
 struct WithdrawalConfig {
     /// @dev Maximum instant-withdrawal burst.
@@ -47,13 +82,12 @@ struct WithdrawalConfig {
     uint48 challengeWindow;
 }
 
+/// @dev Module set plus immutable and cached market context passed into PerpLogic.
 struct Env {
     Modules modules;
     PoolId poolId;
     uint256 emaWindow;
     uint256 protocolFee;
-    /// @dev The market's withdrawal controller; the zero address bypasses payout routing entirely.
-    address withdrawalController;
 }
 
 /* ROOT STORAGE */
@@ -71,6 +105,16 @@ struct PerpStorage {
     PricePair emas;
     Cumulatives cumls;
     Rates rates;
+    /// @dev Routes every external USDC payout; the zero address disables routing (payouts wire directly).
+    address withdrawalController;
+    /// @dev The market's delayed authority: loosens withdrawal protections and rotates the controller.
+    address governor;
+    /// @dev The next position id to be minted.
+    uint256 nextPosId;
+    /// @dev The protocol fee synced from the ProtocolFeeManager.
+    uint256 protocolFee;
+    /// @dev When false (the default), only the market owner may donate; when true, anyone may.
+    bool permissionlessDonationsEnabled;
 }
 
 /* POSITION STATE */

@@ -3,7 +3,8 @@ pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
 import {WithdrawalController} from "../../../src/WithdrawalController.sol";
-import {IWithdrawalController} from "../../../src/interfaces/IWithdrawalController.sol";
+import {MockPerp} from "../../mocks/Perp.sol";
+import {Claim, ClaimStatus, ExitRateLimit, WithdrawalConfig} from "../../../src/libraries/Structs.sol";
 import {USDC} from "../../../src/libraries/Constants.sol";
 import "../../../src/libraries/Errors.sol";
 import {
@@ -15,18 +16,6 @@ import {
     ChallengeWindowSet
 } from "../../../src/libraries/Events.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-
-/// @dev Stands in for the bound Perp: exposes the market owner (the controller's guardian, and the recipient
-/// of reduced claim amounts) and the market governor.
-contract MockPerp {
-    address public owner;
-    address public governor;
-
-    constructor(address owner_, address governor_) {
-        owner = owner_;
-        governor = governor_;
-    }
-}
 
 /// @dev Exercises the controller in isolation: the "perp" is a mock whose address we prank, and USDC is
 /// dealt directly to mirror the escrow pushes the real Perp performs on the queued path.
@@ -49,7 +38,9 @@ contract WithdrawalControllerTest is Test {
         deployCodeTo("TestnetUSDC.sol", abi.encode(GUARDIAN), USDC);
         perp = new MockPerp(GUARDIAN, GOVERNOR);
         controller = new WithdrawalController();
-        controller.initialize(address(perp), CAPACITY, REFILL, WINDOW);
+        controller.initialize(
+            address(perp), WithdrawalConfig({capacity: CAPACITY, refillPerSecond: REFILL, challengeWindow: WINDOW})
+        );
     }
 
     function requestAsPerp(address recipient, uint128 amount) internal returns (bool instant) {
@@ -67,11 +58,11 @@ contract WithdrawalControllerTest is Test {
         require(ok, "timelocked call failed");
     }
 
-    function rateLimit() internal view returns (IWithdrawalController.ExitRateLimit memory l) {
+    function rateLimit() internal view returns (ExitRateLimit memory l) {
         (l.capacity, l.available, l.refillPerSecond, l.lastUpdated) = controller.rateLimit();
     }
 
-    function claim(uint256 id) internal view returns (IWithdrawalController.Claim memory c) {
+    function claim(uint256 id) internal view returns (Claim memory c) {
         (c.originalAmount, c.currentAmount, c.recipient, c.createdAt, c.status, c.paused) = controller.claims(id);
     }
 
@@ -79,18 +70,24 @@ contract WithdrawalControllerTest is Test {
 
     function test_initialize_Reverts_AlreadyInitialized() public {
         vm.expectRevert(AlreadyInitialized.selector);
-        controller.initialize(address(perp), CAPACITY, REFILL, WINDOW);
+        controller.initialize(
+            address(perp), WithdrawalConfig({capacity: CAPACITY, refillPerSecond: REFILL, challengeWindow: WINDOW})
+        );
     }
 
     function test_initialize_Reverts_ZeroAddress() public {
         WithdrawalController fresh = new WithdrawalController();
         vm.expectRevert(ZeroAddress.selector);
-        fresh.initialize(address(0), CAPACITY, REFILL, WINDOW);
+        fresh.initialize(
+            address(0), WithdrawalConfig({capacity: CAPACITY, refillPerSecond: REFILL, challengeWindow: WINDOW})
+        );
     }
 
     /* TOKEN BUCKET */
 
     function test_requestPayout_InstantConsumesCapacity() public {
+        vm.expectEmit(address(controller));
+        emit InstantPayout(RECIPIENT, 30e6, CAPACITY - 30e6);
         assertTrue(requestAsPerp(RECIPIENT, 30e6));
         assertEq(rateLimit().available, CAPACITY - 30e6);
     }
@@ -202,7 +199,7 @@ contract WithdrawalControllerTest is Test {
 
         assertEq(USDC.balanceOf(RECIPIENT), 50e6);
         assertEq(controller.totalReserved(), 0);
-        assertEq(uint8(claim(1).status), uint8(IWithdrawalController.ClaimStatus.Completed));
+        assertEq(uint8(claim(1).status), uint8(ClaimStatus.Completed));
     }
 
     function test_release_Reverts_ClaimNotReady() public {
@@ -249,7 +246,8 @@ contract WithdrawalControllerTest is Test {
         vm.expectRevert(ReleasesArePaused.selector);
         controller.release(1);
 
-        executeTimelocked(abi.encodeCall(WithdrawalController.unpauseReleases, ()));
+        vm.prank(GOVERNOR);
+        controller.unpauseReleases();
         controller.release(1);
     }
 
@@ -284,7 +282,8 @@ contract WithdrawalControllerTest is Test {
         assertEq(controller.totalReserved(), 20e6);
         assertEq(USDC.balanceOf(GUARDIAN), 30e6, "removed amount paid to the market owner");
 
-        executeTimelocked(abi.encodeCall(WithdrawalController.unpauseClaim, (1)));
+        vm.prank(GOVERNOR);
+        controller.unpauseClaim(1);
         skip(WINDOW);
         controller.release(1);
         assertEq(USDC.balanceOf(RECIPIENT), 20e6, "claim releases only the adjusted entitlement");
@@ -300,7 +299,7 @@ contract WithdrawalControllerTest is Test {
         controller.reduceClaim(1, 0, bytes32(0));
         vm.stopPrank();
 
-        assertEq(uint8(claim(1).status), uint8(IWithdrawalController.ClaimStatus.Cancelled));
+        assertEq(uint8(claim(1).status), uint8(ClaimStatus.Cancelled));
         skip(WINDOW);
         vm.expectRevert(ClaimNotPending.selector);
         controller.release(1);
@@ -381,7 +380,9 @@ contract WithdrawalControllerTest is Test {
     function test_initialize_Reverts_ZeroWindow() public {
         WithdrawalController fresh = new WithdrawalController();
         vm.expectRevert(ZeroWindow.selector);
-        fresh.initialize(address(perp), CAPACITY, REFILL, 0);
+        fresh.initialize(
+            address(perp), WithdrawalConfig({capacity: CAPACITY, refillPerSecond: REFILL, challengeWindow: 0})
+        );
     }
 
     function test_setChallengeWindow_Reverts_ZeroWindow() public {
@@ -395,8 +396,6 @@ contract WithdrawalControllerTest is Test {
     function test_guardianFunctions_Revert_NotGuardian() public {
         vm.expectRevert(NotGuardian.selector);
         controller.pauseReleases();
-        vm.expectRevert(NotGuardian.selector);
-        controller.lowerRateLimit(1, 0);
         vm.expectRevert(NotGuardian.selector);
         controller.lowerRateLimit(0, 0);
         vm.expectRevert(NotGuardian.selector);
@@ -413,7 +412,8 @@ contract WithdrawalControllerTest is Test {
         vm.expectRevert(NotGovernor.selector);
         controller.unpauseReleases();
 
-        executeTimelocked(abi.encodeCall(WithdrawalController.unpauseReleases, ()));
+        vm.prank(GOVERNOR);
+        controller.unpauseReleases();
         assertFalse(controller.releasesPaused());
     }
 
@@ -428,7 +428,8 @@ contract WithdrawalControllerTest is Test {
         vm.expectRevert(NotGovernor.selector);
         controller.unpauseClaim(1);
 
-        executeTimelocked(abi.encodeCall(WithdrawalController.unpauseClaim, (1)));
+        vm.prank(GOVERNOR);
+        controller.unpauseClaim(1);
         (,,,,, bool paused) = controller.claims(1);
         assertFalse(paused);
     }

@@ -12,7 +12,7 @@ import {ActorManager} from "./ActorManager.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
 import {WithdrawalController} from "../../../src/WithdrawalController.sol";
-import {IWithdrawalController} from "../../../src/interfaces/IWithdrawalController.sol";
+import {ClaimStatus} from "../../../src/libraries/Structs.sol";
 import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import "../../../src/libraries/Structs.sol";
 
@@ -282,8 +282,7 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils {
         vm.stopPrank();
     }
 
-    /// @dev Toggles the guardian release pause. Unpausing resets the auto-trip window, so this exercises
-    /// pause/reopen transitions against live flows.
+    /// @dev Toggles the guardian release pause against live flows.
     function guardianPauseCycle() external {
         if (controller.releasesPaused()) {
             // Reopening is governed by the market governor; the real schedule/execute flow is covered in the
@@ -299,15 +298,14 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils {
         }
     }
 
-    /// @dev Pauses and reduces a random pending claim, exercising the recovery path (delta returns to the
-    /// market's bad-debt/insurance accounting) under live flows; unpauses nonzero remainders so they can
-    /// still release later.
+    /// @dev Pauses and reduces a random pending claim under live flows; the removed amount is paid to the
+    /// market owner. The claim stays paused - unpausing is a governor action.
     function guardianReduceClaim(uint256 claimSeed, uint256 amountSeed) external {
         uint256 next = controller.nextClaimId();
         if (next <= 1) return;
         uint256 claimId = 1 + (claimSeed % (next - 1));
-        (, uint128 currentAmount,,, IWithdrawalController.ClaimStatus status,) = controller.claims(claimId);
-        if (status != IWithdrawalController.ClaimStatus.Pending) return;
+        (, uint128 currentAmount,,, ClaimStatus status,) = controller.claims(claimId);
+        if (status != ClaimStatus.Pending) return;
 
         uint128 newAmount = uint128(bound(amountSeed, 0, uint256(currentAmount) - 1));
         vm.startPrank(guardian);

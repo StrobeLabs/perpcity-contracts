@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
 import {PerpLogic} from "../../../src/libraries/PerpLogic.sol";
-import {Env, PerpStorage, SolvencyState, FeeFund} from "../../../src/libraries/Structs.sol";
+import {PerpStorage, SolvencyState, FeeFund} from "../../../src/libraries/Structs.sol";
 import {USDC} from "../../../src/libraries/Constants.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 
@@ -23,8 +23,7 @@ contract DonateSolvencyHarness {
     }
 
     function withdraw(uint128 amount, address recipient) external {
-        Env memory env;
-        PerpLogic.transferMargin(s, env, -int128(amount), recipient);
+        PerpLogic.transferMargin(s, -int128(amount), recipient);
     }
 
     function solvencyState() external view returns (SolvencyState memory) {

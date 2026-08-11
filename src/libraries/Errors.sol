@@ -46,5 +46,4 @@ error WindowNotIncreased();
 error AmountNotDecreased();
 error AlreadyInitialized();
 error ZeroWindow();
-error NotAContract();
 error NotGovernor();

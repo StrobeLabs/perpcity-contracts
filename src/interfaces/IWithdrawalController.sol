@@ -1,51 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {WithdrawalConfig} from "../libraries/Structs.sol";
+
 /// @title IWithdrawalController
-/// @notice Interface for the per-market WithdrawalController contract.
+/// @notice Per-market escrow and rate limiter that every external USDC payout routes through.
 interface IWithdrawalController {
-    /// @notice Token-bucket configuration bounding a market's instant USDC egress.
-    struct ExitRateLimit {
-        /// @dev Maximum accumulated instant-withdrawal capacity.
-        uint128 capacity;
-        /// @dev Currently available instant-withdrawal capacity; never exceeds capacity.
-        uint128 available;
-        /// @dev Capacity restored per second, saturating at capacity.
-        uint128 refillPerSecond;
-        /// @dev Timestamp of the last refill accrual.
-        uint48 lastUpdated;
-    }
-
-    /// @notice Lifecycle status of an escrowed claim.
-    enum ClaimStatus {
-        None,
-        Pending,
-        Completed,
-        Cancelled
-    }
-
-    /// @notice An escrowed payout awaiting its challenge window.
-    struct Claim {
-        /// @dev Amount escrowed at creation.
-        uint128 originalAmount;
-        /// @dev Releasable amount; only the guardian may decrease it.
-        uint128 currentAmount;
-        /// @dev Immutable payout recipient.
-        address recipient;
-        /// @dev Creation timestamp; readiness derives from this plus the market's current challenge window.
-        uint48 createdAt;
-        /// @dev Lifecycle status.
-        ClaimStatus status;
-        /// @dev Whether the guardian has paused this specific claim.
-        bool paused;
-    }
-
     /// @notice Binds the controller to its market and seeds configuration. One-shot.
     /// @param perp The Perp this controller is permanently bound to; its owner is the guardian.
-    /// @param capacity Initial bucket capacity (also the initial available amount).
-    /// @param refillPerSecond Initial bucket refill rate.
-    /// @param challengeWindow Initial challenge window for escrowed claims.
-    function initialize(address perp, uint128 capacity, uint128 refillPerSecond, uint48 challengeWindow) external;
+    /// @param config The market's instant-withdrawal bucket and challenge window. There are no factory
+    /// defaults; a zero challenge window is rejected, and a zero bucket queues every payout.
+    function initialize(address perp, WithdrawalConfig memory config) external;
 
     /// @notice Requests an external payout. Instant when the full amount fits available capacity and releases
     /// are not paused; otherwise records an escrowed claim for the full amount.
@@ -59,4 +24,41 @@ interface IWithdrawalController {
     /// @notice Releases a matured, unpaused claim in full. Permissionless.
     /// @param claimId The claim to release.
     function release(uint256 claimId) external;
+
+    /// @notice Blocks all claim releases and forces every new payout to queue. Guardian only, immediate.
+    function pauseReleases() external;
+
+    /// @notice Pauses a specific pending claim. Guardian only, immediate.
+    function pauseClaim(uint256 claimId) external;
+
+    /// @notice Reduces (possibly to zero) a paused pending claim. Guardian only, immediate. The removed
+    /// amount is sent to the current market owner - this controller's guardian - who is expected to route it
+    /// to affected users or an incident distributor; the claim's recipient cannot change.
+    /// @param claimId The claim to reduce.
+    /// @param newAmount The new releasable amount; must be strictly lower than the current one.
+    /// @param evidenceHash Hash of the off-chain evidence justifying the reduction.
+    function reduceClaim(uint256 claimId, uint128 newAmount, bytes32 evidenceHash) external;
+
+    /// @notice Tightens the bucket: neither value may increase, and availability is clamped to the new
+    /// capacity. Guardian only, immediate. Passing (0, 0) atomically disables the instant path, so new
+    /// payouts queue; matured escrow claims are unaffected, use pauseReleases to block those.
+    function lowerRateLimit(uint128 newCapacity, uint128 newRefillPerSecond) external;
+
+    /// @notice Extends the challenge window; applies immediately to every pending, unreleased claim.
+    /// Guardian only.
+    function increaseChallengeWindow(uint48 newWindow) external;
+
+    /// @notice Unblocks claim releases. Governor only.
+    function unpauseReleases() external;
+
+    /// @notice Unpauses a specific pending claim. Governor only.
+    function unpauseClaim(uint256 claimId) external;
+
+    /// @notice Sets bucket capacity and refill rate, clamping availability to the new capacity. Governor
+    /// only.
+    function setRateLimit(uint128 newCapacity, uint128 newRefillPerSecond) external;
+
+    /// @notice Sets the challenge window; reductions only happen through this governor path. Zero is
+    /// unrepresentable - it would make the escrow a same-transaction pass-through.
+    function setChallengeWindow(uint48 newWindow) external;
 }

@@ -20,7 +20,7 @@ import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 
 contract Deploy is Script {
     address public immutable OWNER = vm.envAddress("OWNER");
-    uint256 public constant CONTROLLER_TIMELOCK_DELAY = 2 days;
+    uint256 internal constant GOVERNOR_TIMELOCK_DELAY = 2 days;
 
     // Funding parameters, WAD-scaled.
     uint256 internal constant FUNDING_MAX_PER_DAY_PERCENT = 0.05e18;
@@ -98,15 +98,16 @@ contract Deploy is Script {
         AccountingToken accountingTokenImpl = new AccountingToken();
         WithdrawalController withdrawalControllerImpl = new WithdrawalController();
 
-        // PerpCity's own market governor: OWNER proposes, execution is open (anyone may execute a matured
-        // operation), and the self-admin role is renounced so there is no backdoor. Passed as `governor` when
-        // creating PerpCity markets; independent creators supply their own.
+        // PerpCity's own market governor: OWNER may propose and cancel, execution is open (anyone may execute
+        // a matured operation), and no optional external admin is granted - the timelock administers itself,
+        // so role changes must pass through the delay. Passed as `governor` when creating PerpCity markets;
+        // independent creators supply their own.
         address[] memory proposers = new address[](1);
         proposers[0] = OWNER;
         address[] memory executors = new address[](1);
         executors[0] = address(0);
-        TimelockController timelock =
-            new TimelockController(CONTROLLER_TIMELOCK_DELAY, proposers, executors, address(0));
+        TimelockController marketGovernor =
+            new TimelockController(GOVERNOR_TIMELOCK_DELAY, proposers, executors, address(0));
         ProtocolFeeManager protocolFeeManager = new ProtocolFeeManager(OWNER);
 
         address predictedFactory = vm.computeCreateAddress(msg.sender, vm.getNonce(msg.sender));
@@ -128,7 +129,7 @@ contract Deploy is Script {
         console2.log("marginRatios", address(marginRatios));
         console2.log("priceImpact", address(priceImpact));
         console2.log("withdrawalControllerImpl", address(withdrawalControllerImpl));
-        console2.log("marketGovernor", address(timelock));
+        console2.log("marketGovernor", address(marketGovernor));
         console2.log("perpFactory", address(perpFactory));
         console2.log("perpGuardHook", address(perpGuardHook));
         console2.logBytes32(hookSalt);

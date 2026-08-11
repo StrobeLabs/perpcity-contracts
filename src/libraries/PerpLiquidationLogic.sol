@@ -122,7 +122,7 @@ library PerpLiquidationLogic {
                 }
                 uint256 remainingEquity = PerpLogic.accountBadDebt(s, equity);
                 pos.margin = remainingEquity.toUint128();
-                PerpLogic.transferMargin(s, env, -pos.margin.toInt128(), owner);
+                PerpLogic.transferMargin(s, -pos.margin.toInt128(), owner);
                 burn = true;
                 emit MakerClosed(posId, owner, 0, 0, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
                 emit MakerLiquidated(posId, liquidityAmount, liqFeeAmt.toUint256());
@@ -134,7 +134,7 @@ library PerpLiquidationLogic {
 
         PerpLogic.refreshRatesAndEmas(s, env, snap.spots, snap.emas);
         // Liquidation fees are outgoing margin transfers, so insolvency socialization can haircut them.
-        PerpLogic.transferMargin(s, env, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
+        PerpLogic.transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
     }
 
     /// @dev The post-backstop gate requires full equity to satisfy the liquidation margin ratio,
@@ -182,7 +182,7 @@ library PerpLiquidationLogic {
         s.makers[posId] = maker;
 
         PerpLogic.refreshRatesAndEmas(s, env, snap.spots, snap.emas);
-        PerpLogic.transferMargin(s, env, marginIn.toInt128(), address(this));
+        PerpLogic.transferMargin(s, marginIn.toInt128(), address(this));
         emit MakerBackstopped(
             posId, marginIn, posRecipient, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees
         );
@@ -257,14 +257,14 @@ library PerpLiquidationLogic {
                 equity = netMargin + netDelta.amount1();
             }
             uint256 remainingEquity = PerpLogic.accountBadDebt(s, equity);
-            PerpLogic.closeTaker(s, env, owner, posId, remainingEquity);
+            PerpLogic.closeTaker(s, owner, posId, remainingEquity);
             burn = true;
             emit TakerClosed(posId, owner, 0, sr, funding, util);
             emit TakerLiquidated(posId, perpAmount, liqFeeAmt.toUint256());
         }
 
         // Liquidation fees are outgoing margin transfers, so insolvency socialization can haircut them.
-        PerpLogic.transferMargin(s, env, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
+        PerpLogic.transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
     }
 
     /// @dev The post-backstop gate requires full equity to satisfy the liquidation margin ratio,
@@ -302,7 +302,7 @@ library PerpLiquidationLogic {
         s.takers[posId] = taker;
 
         PerpLogic.refreshRatesAndEmas(s, env, snap.spots, snap.emas);
-        PerpLogic.transferMargin(s, env, marginIn.toInt128(), address(this));
+        PerpLogic.transferMargin(s, marginIn.toInt128(), address(this));
         emit TakerBackstopped(posId, marginIn, posRecipient, funding, util);
     }
 }

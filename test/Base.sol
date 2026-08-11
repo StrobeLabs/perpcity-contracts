@@ -2,6 +2,7 @@
 pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
+import {WithdrawalGovernance} from "./utils/WithdrawalGovernance.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {ERC20} from "@solady/src/tokens/ERC20.sol";
@@ -12,7 +13,6 @@ import {Perp} from "../src/Perp.sol";
 import {AccountingToken} from "../src/AccountingToken.sol";
 import {PerpFactory} from "../src/PerpFactory.sol";
 import {WithdrawalController} from "../src/WithdrawalController.sol";
-import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {ModuleRegistry} from "../src/ModuleRegistry.sol";
 import {ProtocolFeeManager} from "../src/ProtocolFeeManager.sol";
 import {Pricing} from "./mocks/Pricing.sol";
@@ -36,7 +36,7 @@ import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 
-abstract contract Base is Test {
+abstract contract Base is WithdrawalGovernance {
     using FixedPointMathLib for *;
 
     uint256 public constant INITIAL_INDEX = 50 * Q96;
@@ -91,38 +91,6 @@ abstract contract Base is Test {
     Fees public fees;
     MarginRatios public marginRatios;
     PriceImpact public priceImpact;
-
-    /// @dev Shared governance timelock for every market's withdrawal controller: `owner` proposes, execution
-    /// is open once matured.
-    TimelockController public marketGovernor;
-    address public timelockProposer;
-    uint256 public constant TIMELOCK_DELAY = 2 days;
-
-    /// @dev Permissive default so existing suites behave as they did before withdrawal limits existed.
-    function openWithdrawalConfig() internal pure returns (WithdrawalConfig memory) {
-        return
-            WithdrawalConfig({
-                capacity: type(uint128).max, refillPerSecond: type(uint128).max, challengeWindow: 1 hours
-            });
-    }
-
-    function deployControllerTimelock(address proposer) internal returns (TimelockController tl) {
-        address[] memory proposers = new address[](1);
-        proposers[0] = proposer;
-        address[] memory executors = new address[](1);
-        executors[0] = address(0);
-        timelockProposer = proposer;
-        tl = new TimelockController(TIMELOCK_DELAY, proposers, executors, address(0));
-    }
-
-    /// @dev Schedules a controller call through the timelock, waits out the delay, and executes it.
-    function executeViaGovernor(address target, bytes memory data) internal {
-        bytes32 salt = keccak256(abi.encode(data, block.timestamp));
-        vm.prank(timelockProposer);
-        marketGovernor.schedule(target, 0, data, bytes32(0), salt, TIMELOCK_DELAY);
-        skip(TIMELOCK_DELAY);
-        marketGovernor.execute(target, 0, data, bytes32(0), salt);
-    }
 
     function setUp() public virtual {
         // deploy pool manager & usdc

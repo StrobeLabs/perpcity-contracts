@@ -4,23 +4,18 @@ pragma solidity 0.8.30;
 import "./libraries/Errors.sol";
 import "./libraries/Events.sol";
 import {USDC} from "./libraries/Constants.sol";
+import {IPerp} from "./interfaces/IPerp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {IWithdrawalController} from "./interfaces/IWithdrawalController.sol";
-
-/// @dev The minimal surface the controller needs from its bound Perp: the market owner (this controller's
-/// guardian, and the recipient of reduced claim amounts) and the market governor (delayed authority).
-interface IPerp {
-    function owner() external view returns (address);
-    function governor() external view returns (address);
-}
+import {Claim, ClaimStatus, ExitRateLimit, WithdrawalConfig} from "./libraries/Structs.sol";
 
 /// @dev OVERVIEW
-/// One WithdrawalController is deployed per market as a minimal proxy and permanently bound to its Perp. Every
-/// external USDC payout from the market either passes through this controller's token bucket (instant path) or
-/// becomes a fixed escrowed claim held here behind the market's challenge window (queued path). Position state
-/// changes always complete in the Perp; only USDC release is limited. Markets share nothing: funds, claims,
-/// capacity, pauses, and configuration are all per-controller.
+/// One WithdrawalController is deployed per market as a minimal proxy and permanently bound to its Perp.
+/// While the Perp points at it, every external USDC payout from the market either passes through this
+/// controller's token bucket (instant path) or becomes a fixed escrowed claim held here behind the market's
+/// challenge window (queued path). Position state changes always complete in the Perp; only USDC release is
+/// limited. Markets share nothing: funds, claims, capacity, pauses, and configuration are all per-controller.
 ///
 /// The security bound is `capacity + refillPerSecond * guardianResponseTime`: that much can leave before a
 /// guardian responds. Detecting abnormal flow is deliberately left off-chain (index InstantPayout and
@@ -30,23 +25,23 @@ interface IPerp {
 /// Both roles resolve live from the bound Perp, so each market is governed by whoever its creator designated.
 /// The guardian is the market owner and may only restrict, immediately: pause releases, pause a claim, reduce
 /// a paused claim, lower instant limits, and increase the challenge window. Every loosening action - unpausing
-/// releases or a claim, raising limits, shortening the window - is callable only by the market's governor
-/// (a timelock or other governance contract), so emergency shutdown is immediate while reopening is delayed.
+/// releases or a claim, raising limits, shortening the window - is callable only by the market's governor.
+/// Creators are expected to supply a timelock or governance contract as the governor; with an EOA governor
+/// there is no delay on reopening. The governor can also rotate the market to a different controller - or to
+/// none - via Perp.setWithdrawalController, which removes this controller's protection for future payouts.
 /// A reduced claim's removed amount is sent to the current market owner, who is expected to route it to the
 /// affected users or an incident distributor rather than have it socialized automatically. Claim recipients
 /// can never change, and no arbitrary-call or sweep functionality exists.
 contract WithdrawalController is IWithdrawalController {
-    using SafeTransferLib for address;
-
     /// @notice The Perp this controller is permanently bound to; its owner is the guardian.
     address public perp;
-
-    /// @notice The market's instant-payout token bucket.
-    ExitRateLimit public rateLimit;
     /// @notice Challenge window applied to every pending claim; readiness derives from it live.
     uint48 public challengeWindow;
     /// @notice Blocks both instant payouts (they queue instead) and claim releases while set.
     bool public releasesPaused;
+
+    /// @notice The market's instant-payout token bucket.
+    ExitRateLimit public rateLimit;
 
     /// @notice Escrowed claims by id. Ids are monotonically increasing and never reused.
     mapping(uint256 => Claim) public claims;
@@ -73,20 +68,20 @@ contract WithdrawalController is IWithdrawalController {
     }
 
     /// @inheritdoc IWithdrawalController
-    function initialize(address perp_, uint128 capacity_, uint128 refillPerSecond_, uint48 challengeWindow_) external {
+    function initialize(address perp_, WithdrawalConfig memory config) external {
         if (perp != address(0)) revert AlreadyInitialized();
         if (perp_ == address(0)) revert ZeroAddress();
-        if (challengeWindow_ == 0) revert ZeroWindow();
+        if (config.challengeWindow == 0) revert ZeroWindow();
         perp = perp_;
+        challengeWindow = config.challengeWindow;
         rateLimit = ExitRateLimit({
-            capacity: capacity_,
-            available: capacity_,
-            refillPerSecond: refillPerSecond_,
+            capacity: config.capacity,
+            available: config.capacity,
+            refillPerSecond: config.refillPerSecond,
             lastUpdated: uint48(block.timestamp)
         });
-        challengeWindow = challengeWindow_;
         nextClaimId = 1;
-        emit ControllerInitialized(perp_, capacity_, refillPerSecond_, challengeWindow_);
+        emit ControllerInitialized(perp_, config.capacity, config.refillPerSecond, config.challengeWindow);
     }
 
     /* PERP-FACING */
@@ -129,25 +124,26 @@ contract WithdrawalController is IWithdrawalController {
 
         claims[claimId].status = ClaimStatus.Completed;
         totalReserved -= claim.currentAmount;
-        USDC.safeTransfer(claim.recipient, claim.currentAmount);
+        SafeTransferLib.safeTransfer(USDC, claim.recipient, claim.currentAmount);
         emit ClaimReleased(claimId, claim.recipient, claim.currentAmount);
     }
 
-    /* GUARDIAN - immediate, restrict-only */
+    /* GUARDIAN */
 
+    /// @inheritdoc IWithdrawalController
     function pauseReleases() external onlyGuardian {
         releasesPaused = true;
         emit ReleasesPaused();
     }
 
+    /// @inheritdoc IWithdrawalController
     function pauseClaim(uint256 claimId) external onlyGuardian {
         if (claims[claimId].status != ClaimStatus.Pending) revert ClaimNotPending();
         claims[claimId].paused = true;
         emit ClaimPaused(claimId);
     }
 
-    /// @notice Reduces (possibly to zero) a paused pending claim. The removed amount returns to the market
-    /// via the Perp's recovery hook - never to the guardian - and the recipient cannot change.
+    /// @inheritdoc IWithdrawalController
     function reduceClaim(uint256 claimId, uint128 newAmount, bytes32 evidenceHash) external onlyGuardian {
         Claim memory claim = claims[claimId];
         if (claim.status != ClaimStatus.Pending) revert ClaimNotPending();
@@ -162,55 +158,47 @@ contract WithdrawalController is IWithdrawalController {
         // The removed amount goes to the current market owner as a manual gate: an incident operator can
         // refund the specific affected users or forward to a distributor, instead of the protocol silently
         // socializing funds clawed back from what may have been a malicious claim.
-        USDC.safeTransfer(IPerp(perp).owner(), delta);
+        SafeTransferLib.safeTransfer(USDC, IPerp(perp).owner(), delta);
         emit ClaimReduced(claimId, claim.currentAmount, newAmount, evidenceHash, msg.sender);
     }
 
-    /// @notice Tightens the bucket: neither value may increase, and availability is clamped to the new
-    /// capacity. Refreshes under the old configuration first. Passing (0, 0) atomically disables the instant
-    /// path, so new payouts queue; matured escrow claims are unaffected, use pauseReleases to block those.
+    /// @inheritdoc IWithdrawalController
     function lowerRateLimit(uint128 newCapacity, uint128 newRefillPerSecond) external onlyGuardian {
         _refresh();
         ExitRateLimit memory limit = rateLimit;
         if (newCapacity > limit.capacity || newRefillPerSecond > limit.refillPerSecond) revert AmountNotDecreased();
-        rateLimit.capacity = newCapacity;
-        rateLimit.refillPerSecond = newRefillPerSecond;
-        if (rateLimit.available > newCapacity) rateLimit.available = newCapacity;
-        emit RateLimitSet(newCapacity, newRefillPerSecond);
+        _setRateLimit(newCapacity, newRefillPerSecond);
     }
 
-    /// @notice Extends the challenge window; applies immediately to every pending, unreleased claim.
+    /// @inheritdoc IWithdrawalController
     function increaseChallengeWindow(uint48 newWindow) external onlyGuardian {
         if (newWindow <= challengeWindow) revert WindowNotIncreased();
         challengeWindow = newWindow;
         emit ChallengeWindowSet(newWindow);
     }
 
-    /* LOOSENING - callable only by the market governor */
+    /* GOVERNOR */
 
+    /// @inheritdoc IWithdrawalController
     function unpauseReleases() external onlyGovernor {
         releasesPaused = false;
         emit ReleasesUnpaused();
     }
 
+    /// @inheritdoc IWithdrawalController
     function unpauseClaim(uint256 claimId) external onlyGovernor {
         if (claims[claimId].status != ClaimStatus.Pending) revert ClaimNotPending();
         claims[claimId].paused = false;
         emit ClaimUnpaused(claimId);
     }
 
-    /// @notice Sets bucket capacity and refill rate. Refreshes with the old configuration first and clamps
-    /// availability to the new capacity.
+    /// @inheritdoc IWithdrawalController
     function setRateLimit(uint128 newCapacity, uint128 newRefillPerSecond) external onlyGovernor {
         _refresh();
-        rateLimit.capacity = newCapacity;
-        rateLimit.refillPerSecond = newRefillPerSecond;
-        if (rateLimit.available > newCapacity) rateLimit.available = newCapacity;
-        emit RateLimitSet(newCapacity, newRefillPerSecond);
+        _setRateLimit(newCapacity, newRefillPerSecond);
     }
 
-    /// @notice Sets the challenge window; reductions only happen through this governor path. Zero is
-    /// unrepresentable - it would make the escrow a same-transaction pass-through.
+    /// @inheritdoc IWithdrawalController
     function setChallengeWindow(uint48 newWindow) external onlyGovernor {
         if (newWindow == 0) revert ZeroWindow();
         challengeWindow = newWindow;
@@ -225,8 +213,17 @@ contract WithdrawalController is IWithdrawalController {
         return block.timestamp >= uint256(createdAt) + uint256(challengeWindow);
     }
 
+    /// @dev Callers must _refresh() first so accrual runs under the old configuration; availability is then
+    /// clamped so it never exceeds the new capacity.
+    function _setRateLimit(uint128 newCapacity, uint128 newRefillPerSecond) private {
+        rateLimit.capacity = newCapacity;
+        rateLimit.refillPerSecond = newRefillPerSecond;
+        if (rateLimit.available > newCapacity) rateLimit.available = newCapacity;
+        emit RateLimitSet(newCapacity, newRefillPerSecond);
+    }
+
     /// @dev Accrues refill up to now, saturating at capacity. Unused refill never accumulates beyond it.
-    function _refresh() internal {
+    function _refresh() private {
         ExitRateLimit memory limit = rateLimit;
         uint256 refilled =
             uint256(limit.available) + (block.timestamp - uint256(limit.lastUpdated)) * uint256(limit.refillPerSecond);

@@ -14,6 +14,7 @@ import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {IPerp} from "./interfaces/IPerp.sol";
 import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
@@ -75,20 +76,19 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// operators. Ownership is set at open, cleared on full close or full liquidation, and reassigned only by a
 /// successful backstop. The recorded owner is also the payout authority: withdrawals and liquidation proceeds are
 /// paid to the owner loaded for that operation. Owners may be contracts; the core performs no receiver-interface
-/// calls. Liquidation may fail if the position owner cannot receive USDC; backstopping is intended to remain
+/// calls. On the instant payout path, liquidation may fail if the position owner cannot receive USDC (a queued
+/// payout escrows in the controller instead); backstopping is intended to remain
 /// available for these positions once they fall below the backstop threshold.
 
-contract Perp is IUnlockCallback, Ownable {
+/// @dev WITHDRAWAL ROUTING AND GOVERNOR
+/// Every external USDC payout routes through the market's withdrawal controller (PerpLogic.releasePayout);
+/// the zero address disables routing. The governor - a per-market delayed authority supplied by the market
+/// creator - can rotate the controller and loosen its protections; the market owner (the controller's
+/// guardian) can only restrict. See WithdrawalController for the full trust model.
+contract Perp is IPerp, IUnlockCallback, Ownable {
     using SafeCastLib for *;
 
     IProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER;
-    /// @dev Routes every external USDC payout; the zero address disables routing (payouts wire directly).
-    /// Rotatable by the governor so a market is never locked into one controller implementation.
-    address public withdrawalController;
-    /// @notice Delayed-authority for this market: loosens withdrawal protections and rotates the controller.
-    /// Each market creator supplies its own, so no protocol-wide role governs third-party markets.
-    address public governor;
-
     uint256 public immutable EMA_WINDOW;
     PoolId public immutable POOL_ID;
     Currency public immutable CURRENCY_0;
@@ -101,30 +101,37 @@ contract Perp is IUnlockCallback, Ownable {
     PerpStorage internal s;
     Modules public modules;
 
-    uint256 public nextPosId;
-    uint256 public protocolFee;
     /// @dev Intentionally starts at 0, so initial timelocked actions are executable immediately until updated.
     uint256 public timelock;
     mapping(bytes => uint256) public executableAt;
     mapping(bytes4 => bool) public abdicated;
-    /// @dev When false (the default), only the market owner may donate; when true, anyone may.
-    bool public permissionlessDonationsEnabled;
+
+    /// @inheritdoc IPerp
+    function owner() public view override(IPerp, Ownable) returns (address) {
+        return super.owner();
+    }
+
+    modifier onlyGovernor() {
+        if (msg.sender != s.governor) revert NotGovernor();
+        _;
+    }
 
     constructor(
         IProtocolFeeManager protocolFeeManager,
         uint256 _protocolFee,
         address owner,
-        address governor_,
-        address withdrawalController_,
+        address _governor,
+        address _withdrawalController,
         Modules memory _modules,
         PoolKey memory _poolKey,
         uint24 emaWindow,
         uint128 index
     ) {
+        if (_governor == address(0)) revert ZeroAddress();
         PROTOCOL_FEE_MANAGER = protocolFeeManager;
-        governor = governor_;
-        withdrawalController = withdrawalController_;
-        protocolFee = _protocolFee;
+        s.governor = _governor;
+        s.withdrawalController = _withdrawalController;
+        s.protocolFee = _protocolFee;
         _initializeOwner(owner);
 
         modules = _modules;
@@ -136,7 +143,32 @@ contract Perp is IUnlockCallback, Ownable {
         s.emas = PricePair({ammPrice: index, index: index});
         s.rates.lastTouch = uint40(block.timestamp);
         s.rates.lastMark = PerpLogic.markPrice(modules.pricing, s.emas, s.emas);
-        nextPosId = 1;
+        s.nextPosId = 1;
+    }
+
+    /// @notice Routes every external USDC payout; the zero address disables routing (payouts wire directly).
+    function withdrawalController() external view returns (address) {
+        return s.withdrawalController;
+    }
+
+    /// @inheritdoc IPerp
+    function governor() external view returns (address) {
+        return s.governor;
+    }
+
+    /// @notice The next position id to be minted.
+    function nextPosId() external view returns (uint256) {
+        return s.nextPosId;
+    }
+
+    /// @notice The protocol fee cached from the ProtocolFeeManager.
+    function protocolFee() external view returns (uint256) {
+        return s.protocolFee;
+    }
+
+    /// @notice When false (the default), only the market owner may donate; when true, anyone may.
+    function permissionlessDonationsEnabled() external view returns (bool) {
+        return s.permissionlessDonationsEnabled;
     }
 
     /* POOL STATE VIEW */
@@ -196,13 +228,7 @@ contract Perp is IUnlockCallback, Ownable {
     }
 
     function env() internal view returns (Env memory) {
-        return Env({
-            modules: modules,
-            poolId: POOL_ID,
-            emaWindow: EMA_WINDOW,
-            protocolFee: protocolFee,
-            withdrawalController: withdrawalController
-        });
+        return Env({modules: modules, poolId: POOL_ID, emaWindow: EMA_WINDOW, protocolFee: s.protocolFee});
     }
 
     /* POSITION OWNERSHIP */
@@ -332,7 +358,7 @@ contract Perp is IUnlockCallback, Ownable {
     function collectCreatorFees(address recipient) external onlyOwner {
         uint80 creatorFees = s.feeFund.creatorFees;
         s.feeFund.creatorFees = 0;
-        PerpLogic.releasePayout(env(), recipient, creatorFees);
+        PerpLogic.releasePayout(s, recipient, creatorFees);
         emit CreatorFeesCollected(creatorFees, recipient);
     }
 
@@ -340,20 +366,20 @@ contract Perp is IUnlockCallback, Ownable {
         if (!PROTOCOL_FEE_MANAGER.canCollectProtocolFees(msg.sender)) revert UnauthorizedCaller();
         uint80 protocolFees = s.feeFund.protocolFees;
         s.feeFund.protocolFees = 0;
-        PerpLogic.releasePayout(env(), recipient, protocolFees);
+        PerpLogic.releasePayout(s, recipient, protocolFees);
         emit ProtocolFeesCollected(protocolFees, recipient);
     }
 
     function syncProtocolFee() external {
-        protocolFee = PROTOCOL_FEE_MANAGER.protocolFee();
-        emit ProtocolFeeSynced(protocolFee);
+        s.protocolFee = PROTOCOL_FEE_MANAGER.protocolFee();
+        emit ProtocolFeeSynced(s.protocolFee);
     }
 
     /* MARKET ENTRY POINTS */
 
     function openMaker(OpenMakerParams calldata params) external returns (uint256 posId) {
         _validateMarginInput(params.margin);
-        posId = nextPosId++;
+        posId = s.nextPosId++;
         if (params.holder == address(0)) revert ZeroAddress();
         _updatePositionOwner(posId, address(0), params.holder);
         PerpLogic.openMaker(s, env(), posId, params);
@@ -391,7 +417,7 @@ contract Perp is IUnlockCallback, Ownable {
 
     function openTaker(OpenTakerParams calldata params) external returns (uint256 posId) {
         _validateMarginInput(params.margin);
-        posId = nextPosId++;
+        posId = s.nextPosId++;
         if (params.holder == address(0)) revert ZeroAddress();
         _updatePositionOwner(posId, address(0), params.holder);
         PerpLogic.openTaker(s, env(), posId, params);
@@ -427,39 +453,36 @@ contract Perp is IUnlockCallback, Ownable {
         if (positionRecipient != posOwner) _updatePositionOwner(posId, posOwner, positionRecipient);
     }
 
-    modifier onlyGovernor() {
-        if (msg.sender != governor) revert NotGovernor();
-        _;
-    }
-
     function _validateMarginInput(uint128 margin) internal pure {
         if (margin > uint128(type(int128).max)) revert MarginTooHigh();
     }
 
     function setPermissionlessDonationsEnabled(bool enabled) external onlyOwner {
-        permissionlessDonationsEnabled = enabled;
+        s.permissionlessDonationsEnabled = enabled;
         emit PermissionlessDonationsEnabledSet(enabled);
     }
 
     function donate(uint128 amount) external {
-        if (!permissionlessDonationsEnabled && msg.sender != owner()) revert DonationsRestricted();
+        if (!s.permissionlessDonationsEnabled && msg.sender != owner()) revert DonationsRestricted();
         if (amount == 0) revert ZeroAmount();
         PerpLogic.donate(s, amount);
     }
+
+    /* GOVERNANCE */
 
     /// @notice Rotates the market's withdrawal controller. New payouts route through the new controller;
     /// the old one keeps custody of its pending claims, which stay releasable there under its own guardian
     /// and governor, so no claim migration is required.
     function setWithdrawalController(address newController) external onlyGovernor {
-        withdrawalController = newController;
-        emit WithdrawalControllerSet(newController);
+        s.withdrawalController = newController;
+        emit SetWithdrawalController(newController);
     }
 
     /// @notice Hands this market's delayed authority to a successor governor.
     function setGovernor(address newGovernor) external onlyGovernor {
         if (newGovernor == address(0)) revert ZeroAddress();
-        governor = newGovernor;
-        emit GovernorSet(newGovernor);
+        s.governor = newGovernor;
+        emit SetGovernor(newGovernor);
     }
 
     function touch() external {
