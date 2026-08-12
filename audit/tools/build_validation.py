@@ -27,13 +27,13 @@ MECH = {
     "N": ("Unblockable liquidation fallback", "verified", "rework/verify-N", "182/182", "N.md"),
     "Z": ("Funding magnitude clamp", "verified", "rework/verify-Z", "188/188", "Z.md"),
     "H": ("Maker->taker conversion parity", "verified", "rework/verify-H", "184/184", "H.md"),
-    "M": ("Type-boundary arithmetic", "todo", "", "", ""),
+    "M": ("Type-boundary arithmetic", "verified", "rework/verify-M-R", "183/183", "M_R.md"),
     "O": ("Module trust surface", "verified", "rework/verify-O-P", "182/182", "O_P.md"),
     "P": ("Timelock lifecycle", "verified", "rework/verify-O-P", "182/182", "O_P.md"),
     "Q": ("Metadata / view surface", "todo", "", "", ""),
-    "R": ("Event fidelity", "todo", "", "", ""),
-    "S": ("Deployment / env config", "todo", "", "", ""),
-    "T": ("Permissionless pool init", "todo", "", "", ""),
+    "R": ("Event fidelity", "verified", "rework/verify-M-R", "183/183", "M_R.md"),
+    "S": ("Deployment / env config", "verified", "rework/verify-S-T", "182/182", "S_T.md"),
+    "T": ("Permissionless pool init", "verified", "rework/verify-S-T", "182/182", "S_T.md"),
     "V": ("NFT self-transfer approvals", "todo", "", "", ""),
     "W": ("Swap/open-path work bounds", "todo", "", "", ""),
 }
@@ -66,6 +66,8 @@ ACCEPT = {  # accepted, not code-fixed (trusted-config / documented dust / perip
     "rd3-M-09", "rd1-I-02", "rd3-I-07",  # A — inherent MEV / informational
     "rd2-I-06",  # J — switch-first util-mark residual
     "rd1-L-06",  # O — registry enforcement is permissionless-by-design policy, not a fix (NatSpec strengthened)
+    "rd1-L-03",  # S — hardcoded POOL_MANAGER/USDC constants; per-chain build profile, not a logic refactor
+    "rd3-I-06", "rd3-I-01", "rd3-I-24",  # M — unreachable-magnitude wraps (trusted 6-dec bound / self-harm)
 }
 OPEN = {  # real, not yet closed
     "rd2-H-03", "rd3-H-01", "rd3-L-16", "rd1-M-06",  # Caller guards
