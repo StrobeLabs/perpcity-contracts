@@ -154,11 +154,14 @@ library PerpLogic {
         MakerFunding memory makerFunding = makerCumlFunding(s, maker.tickLower, maker.tickUpper, snap.tick);
         MakerTimeFees memory timeFees = makerFeesAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
 
+        int256 netSettled;
         unchecked {
-            pos.margin =
-                (pos.margin.toInt256() + p.marginDelta + lpFees.toInt256() - timeFees.total).toUint256().toUint128();
+            netSettled = pos.margin.toInt256() + p.marginDelta + lpFees.toInt256() - timeFees.total;
         }
         pos.delta = pos.delta + delta;
+        // rd3-M-19: fold any residual settled deficit into the signed USD delta instead of reverting the
+        // downcast, so a net-equity-solvent maker can still be adjusted/recapitalized.
+        settleSignedMargin(pos, netSettled);
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
 
         unchecked {
@@ -178,7 +181,7 @@ library PerpLogic {
             updateCapacity(s, cap, false);
         }
 
-        if (p.marginDelta < 0 && pos.margin.toInt256() < INT_MIN_OPENING_MARGIN) revert MarginTooLow();
+        if (p.marginDelta < 0 && netSettled < INT_MIN_OPENING_MARGIN) revert MarginTooLow();
         transferMargin(s, p.marginDelta, msg.sender);
 
         if (maker.liquidity != 0) {
@@ -349,9 +352,10 @@ library PerpLogic {
         (, uint256 lpFees) = modifyLiq(posId, maker.tickLower, maker.tickUpper, 0);
 
         int256 marginBefore;
+        int256 netSettled;
         unchecked {
             marginBefore = pos.margin.toInt256() + lpFees.toInt256() - timeFees.total;
-            pos.margin = (marginBefore + marginIn.toInt256()).toUint256().toUint128();
+            netSettled = marginBefore + marginIn.toInt256();
         }
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
 
@@ -363,7 +367,10 @@ library PerpLogic {
         (uint256 val, int256 pnl) = valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, mark);
 
         if (isHealthy(marginBefore + pnl, val, pos.backstopMarginRatio)) revert NotLiquidatable();
-        if (!isHealthy(pos.margin.toInt256() + pnl, val, pos.liqMarginRatio)) revert MarginRatioTooLow();
+        // rd3-M-19: gate recapitalization on signed net equity, then persist without reverting the downcast
+        // when settled margin is negative but covered by inventory PnL.
+        if (!isHealthy(netSettled + pnl, val, pos.liqMarginRatio)) revert MarginRatioTooLow();
+        settleSignedMargin(pos, netSettled);
 
         s.positions[posId] = pos;
         s.makers[posId] = maker;
@@ -402,6 +409,13 @@ library PerpLogic {
 
         transferMargin(s, p.margin.toInt128(), address(this));
         removeSwapFeesFromMargin(s, sr);
+        // rd2-I-15: the MarginTransferred emitted by transferMargin reports the pre-fee total. Emit the
+        // post-fee solvency total so consumers see the final totalMargin after non-LP swap fees are
+        // reclassified out of margin.
+        emit MarginTransferred(
+            (-(sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt).toInt256()).toInt128(),
+            s.solvencyState.totalMargin
+        );
         emit TakerOpened(posId, sr);
     }
 
@@ -540,10 +554,14 @@ library PerpLogic {
         (uint256 val, int256 pnl) = valPnl(pos.delta, markPrice(env.modules.pricing, snap.spots, snap.emas));
 
         if (isHealthy(netMargin + pnl, val, pos.backstopMarginRatio)) revert NotLiquidatable();
+        int256 netSettled;
         unchecked {
-            pos.margin = (netMargin + marginIn.toInt256()).toUint256().toUint128();
+            netSettled = netMargin + marginIn.toInt256();
         }
-        if (!isHealthy(pos.margin.toInt256() + pnl, val, pos.liqMarginRatio)) revert MarginRatioTooLow();
+        // rd3-M-19: gate recapitalization on signed net equity, then persist without reverting the downcast
+        // when settled margin is negative but covered by inventory PnL.
+        if (!isHealthy(netSettled + pnl, val, pos.liqMarginRatio)) revert MarginRatioTooLow();
+        settleSignedMargin(pos, netSettled);
 
         s.positions[posId] = pos;
         s.takers[posId] = taker;
@@ -559,9 +577,8 @@ library PerpLogic {
     }
 
     function donate(PerpStorage storage s, uint128 amount) external {
-        unchecked {
-            s.feeFund.insurance += creditInsurance(s.solvencyState, amount).toUint80();
-        }
+        // rd3-I-18: checked-accumulate the insurance reserve so a donation credit cannot wrap uint80.
+        s.feeFund.insurance = (uint256(s.feeFund.insurance) + creditInsurance(s.solvencyState, amount)).toUint80();
         SafeTransferLib.safeTransferFrom(USDC, msg.sender, address(this), amount);
         emit Donated(msg.sender, amount, s.solvencyState.badDebt, s.feeFund.insurance);
     }
@@ -708,14 +725,14 @@ library PerpLogic {
         uint256 remainingNonInsuranceFees = socializeLoss(s.solvencyState, nonInsuranceFeeAmt);
         if (nonInsuranceFeeAmt != 0) {
             uint256 protocolFees = remainingNonInsuranceFees.fullMulDiv(sr.protocolFeeAmt, nonInsuranceFeeAmt);
-            unchecked {
-                feeFund.protocolFees += protocolFees.toUint80();
-                feeFund.creatorFees += (remainingNonInsuranceFees - protocolFees).toUint80();
-            }
+            // rd3-I-11: accumulate in checked wide arithmetic and cast the total so a bucket cannot wrap uint80.
+            feeFund.protocolFees = (uint256(feeFund.protocolFees) + protocolFees).toUint80();
+            feeFund.creatorFees =
+                (uint256(feeFund.creatorFees) + (remainingNonInsuranceFees - protocolFees)).toUint80();
         }
-        unchecked {
-            feeFund.insurance += creditInsurance(s.solvencyState, sr.insuranceFeeAmt).toUint80();
-        }
+        // rd3-I-18: same checked-accumulate for the insurance reserve.
+        feeFund.insurance =
+            (uint256(feeFund.insurance) + creditInsurance(s.solvencyState, sr.insuranceFeeAmt)).toUint80();
         s.feeFund = feeFund;
 
         unchecked {
@@ -815,20 +832,21 @@ library PerpLogic {
         if (equity >= 0) return equity.toUint256();
         remainingEquity = 0;
 
-        uint256 badDebt = equity.abs();
+        uint256 loss = equity.abs();
         uint256 insurance = s.feeFund.insurance;
-        if (badDebt <= insurance) {
-            unchecked {
-                s.feeFund.insurance -= badDebt.toUint80();
-            }
+        if (loss <= insurance) {
+            uint80 insuranceAfter = (insurance - loss).toUint80();
+            s.feeFund.insurance = insuranceAfter;
+            // rd2-I-14: emit on the fully-insured branch too, with explicit insuranceConsumed / insuranceAfter.
+            emit BadDebtAccounted(loss, loss, insuranceAfter, s.solvencyState.badDebt);
             return 0;
         }
 
         s.feeFund.insurance = 0;
-        unchecked {
-            s.solvencyState.badDebt += (badDebt - insurance).toUint128();
-        }
-        emit BadDebtAccounted(badDebt, s.feeFund.insurance, s.solvencyState.badDebt);
+        // rd2-L-01: checked-accumulate bad debt so a solvency-critical total cannot silently wrap uint128.
+        s.solvencyState.badDebt = (uint256(s.solvencyState.badDebt) + (loss - insurance)).toUint128();
+        // rd2-I-14: insuranceConsumed is the full pre-depletion reserve; insuranceAfter is now zero.
+        emit BadDebtAccounted(loss, insurance, 0, s.solvencyState.badDebt);
     }
 
     function socializeLoss(SolvencyState storage solvency, uint256 originalAmt)
@@ -894,6 +912,21 @@ library PerpLogic {
         posVal = perpVal.abs();
         unchecked {
             unrealizedPnl = perpVal + delta.amount1();
+        }
+    }
+
+    /// @dev Persist settled margin while preserving the unsigned `Position.margin` invariant. When net settled
+    /// margin is non-negative it is stored directly. When funding/fees have driven it negative but positive
+    /// inventory PnL still covers the position, the residual deficit is folded into the signed USD delta
+    /// (`amount1`) instead of reverting the downcast, so net-equity recapitalization is not blocked. The fold is
+    /// equity- and health-denominator-neutral: `amount1` enters position equity 1:1 and is excluded from
+    /// position value in both `valPnl` overloads. (rd3-M-19)
+    function settleSignedMargin(Position memory pos, int256 netSettled) internal pure {
+        if (netSettled >= 0) {
+            pos.margin = netSettled.toUint256().toUint128();
+        } else {
+            pos.margin = 0;
+            pos.delta = toBalanceDelta(pos.delta.amount0(), (int256(pos.delta.amount1()) + netSettled).toInt128());
         }
     }
 

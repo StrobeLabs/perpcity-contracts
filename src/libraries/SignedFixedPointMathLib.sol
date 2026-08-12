@@ -20,8 +20,16 @@ library SignedFixedPointMathLib {
         (uint256 unsignedA, uint256 unsignedB) = (FixedPointMathLib.abs(a), FixedPointMathLib.abs(b));
         bool negative = ((a < 0 && b > 0) || (a > 0 && b < 0)) ? true : false;
 
+        uint256 unsignedResult = FixedPointMathLib.fullMulDiv(unsignedA, unsignedB, denominator);
+
+        // rd3-I-20: a negative result whose magnitude is exactly 2**255 is representable as type(int256).min,
+        // but 2**255 is not a positive int256, so the checked cast below would revert. Return it directly.
+        if (negative && unsignedResult == uint256(type(int256).min)) {
+            return type(int256).min;
+        }
+
         // Convert the absolute result back to signed form before applying signed rounding.
-        int256 absResult = SafeCastLib.toInt256(FixedPointMathLib.fullMulDiv(unsignedA, unsignedB, denominator));
+        int256 absResult = SafeCastLib.toInt256(unsignedResult);
         result = negative ? -absResult : absResult;
 
         // Rounding toward positive infinity increments only non-exact positive results.
