@@ -3,6 +3,9 @@ pragma solidity 0.8.30;
 
 error Abdicated();
 error ZeroDelta();
+error InvalidModule();
+error TimelockTooLow();
+error StaleOwnerEpoch();
 error MinAmtUnmet();
 error MarginTooLow();
 error NoSystemFunds();

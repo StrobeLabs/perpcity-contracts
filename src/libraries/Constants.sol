@@ -44,3 +44,10 @@ uint8 constant DONATE = 0x02;
 uint128 constant MIN_OPENING_MARGIN = 5e6;
 int256 constant INT_MIN_OPENING_MARGIN = 5e6;
 uint256 constant ONE_DAY = 1 days;
+
+/* TIMELOCK */
+
+// Minimum admin timelock delay and floor. The market is created with this delay, and setTimelock cannot lower it below
+// this floor, so a submitted admin action can never be executed in the same block it is queued (rd1-L-05). This is a
+// floor that rules out the zero-delay footgun; markets are expected to configure a longer delay (e.g. 1 day).
+uint256 constant MIN_TIMELOCK = 1 hours;

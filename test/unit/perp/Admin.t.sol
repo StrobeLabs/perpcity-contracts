@@ -11,6 +11,12 @@ import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
+import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
+import {Pricing} from "../../mocks/Pricing.sol";
+import {Funding} from "../../mocks/Funding.sol";
+import {Fees} from "../../mocks/Fees.sol";
+import {MarginRatios} from "../../mocks/MarginRatios.sol";
+import {PriceImpact} from "../../mocks/PriceImpact.sol";
 
 contract AdminTest is Base {
     Perp public perp;
@@ -122,7 +128,7 @@ contract AdminTest is Base {
     }
 
     function test_setBeacon() public {
-        IBeacon newBeacon = IBeacon(makeAddr("newBeacon"));
+        IBeacon newBeacon = new IdentityBeacon(ecdsaVerifier, INITIAL_INDEX);
         vm.prank(PERP_OWNER);
         perp.submit(abi.encodeCall(Perp.setBeacon, newBeacon));
         skip(timelock);
@@ -132,7 +138,7 @@ contract AdminTest is Base {
     }
 
     function test_setPricingModule() public {
-        IPricing newPricing = IPricing(makeAddr("newPricing"));
+        IPricing newPricing = new Pricing();
         vm.prank(PERP_OWNER);
         perp.submit(abi.encodeCall(Perp.setPricingModule, newPricing));
         skip(timelock);
@@ -142,7 +148,7 @@ contract AdminTest is Base {
     }
 
     function test_setFundingModule() public {
-        IFunding newFunding = IFunding(makeAddr("newFunding"));
+        IFunding newFunding = new Funding();
         vm.prank(PERP_OWNER);
         perp.submit(abi.encodeCall(Perp.setFundingModule, newFunding));
         skip(timelock);
@@ -152,7 +158,7 @@ contract AdminTest is Base {
     }
 
     function test_setFeesModule() public {
-        IFees newFees = IFees(makeAddr("newFees"));
+        IFees newFees = new Fees();
         vm.prank(PERP_OWNER);
         perp.submit(abi.encodeCall(Perp.setFeesModule, newFees));
         skip(timelock);
@@ -162,7 +168,7 @@ contract AdminTest is Base {
     }
 
     function test_setMarginRatiosModule() public {
-        IMarginRatios newMarginRatios = IMarginRatios(makeAddr("newMarginRatios"));
+        IMarginRatios newMarginRatios = new MarginRatios();
         vm.prank(PERP_OWNER);
         perp.submit(abi.encodeCall(Perp.setMarginRatiosModule, newMarginRatios));
         skip(timelock);
@@ -172,7 +178,7 @@ contract AdminTest is Base {
     }
 
     function test_setPriceImpactModule() public {
-        IPriceImpact newPriceImpact = IPriceImpact(makeAddr("newPriceImpact"));
+        IPriceImpact newPriceImpact = new PriceImpact();
         vm.prank(PERP_OWNER);
         perp.submit(abi.encodeCall(Perp.setPriceImpactModule, newPriceImpact));
         skip(timelock);

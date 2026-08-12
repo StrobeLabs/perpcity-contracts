@@ -18,6 +18,11 @@ interface IModuleRegistry {
     /// @param module The address of the module.
     event ModuleRegistered(Module moduleType, address module);
 
+    /// @notice Emitted when a module's registration is revoked.
+    /// @param moduleType The type of module.
+    /// @param module The address of the module.
+    event ModuleUnregistered(Module moduleType, address module);
+
     /// @notice Returns whether a module is registered.
     /// @param moduleType The type of module.
     /// @param module The address of the module.
@@ -28,4 +33,11 @@ interface IModuleRegistry {
     /// @param moduleType The type of module.
     /// @param module The address of the module.
     function registerModule(Module moduleType, address module) external;
+
+    /// @notice Revokes a module's registration.
+    /// @dev Approvals are no longer append-only: a module later found compromised, obsolete, or unsafe can be
+    /// unregistered so integrators reading `modules()` stop treating it as approved.
+    /// @param moduleType The type of module.
+    /// @param module The address of the module.
+    function unregisterModule(Module moduleType, address module) external;
 }

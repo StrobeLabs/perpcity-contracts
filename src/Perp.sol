@@ -75,7 +75,9 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
     uint256 public nextPosId;
     uint256 public protocolFee;
     uint256 public timelock;
+    uint256 public ownerEpoch;
     mapping(bytes => uint256) public executableAt;
+    mapping(bytes => uint256) public pendingEpoch;
     mapping(bytes4 => bool) public abdicated;
 
     constructor(
@@ -92,6 +94,9 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
     ) {
         PROTOCOL_FEE_MANAGER = protocolFeeManager;
         protocolFee = _protocolFee;
+        // Start with a nonzero admin delay so an action can never be queued and executed in the same block, and so
+        // setTimelock cannot lower it below MIN_TIMELOCK (rd1-L-05).
+        timelock = MIN_TIMELOCK;
         _initializeOwner(owner);
 
         name_ = _name;
@@ -193,9 +198,12 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
     /* TIMELOCKED FUNCTIONALITY */
 
     function submit(bytes calldata data) external onlyOwner {
-        if (executableAt[data] != 0) revert DataAlreadyPending();
+        // A pending entry only blocks resubmission when it belongs to the current owner epoch. Entries left behind by a
+        // previous owner are stale (see _consumeTimelock) and may be overwritten by the new owner (rd2-I-05).
+        if (executableAt[data] != 0 && pendingEpoch[data] == ownerEpoch) revert DataAlreadyPending();
         bytes4 selector = bytes4(data);
         executableAt[data] = block.timestamp + timelock;
+        pendingEpoch[data] = ownerEpoch;
         emit Submit(selector, data, executableAt[data]);
     }
 
@@ -208,11 +216,23 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
 
     function _consumeTimelock() internal {
         if (executableAt[msg.data] == 0) revert DataNotTimelocked();
+        // An action queued under a previous owner does not survive an ownership change (rd2-I-05).
+        if (pendingEpoch[msg.data] != ownerEpoch) revert StaleOwnerEpoch();
         if (block.timestamp < executableAt[msg.data]) revert TimelockNotExpired();
         if (abdicated[msg.sig]) revert Abdicated();
 
         executableAt[msg.data] = 0;
         emit Accept(msg.sig, msg.data);
+    }
+
+    /// @dev All Solady ownership paths (transfer, renounce, two-step handover completion) route through _setOwner, but
+    /// _initializeOwner does not, so bumping the epoch here invalidates every action queued under the previous owner
+    /// without affecting market construction (rd2-I-05).
+    function _setOwner(address newOwner) internal override {
+        unchecked {
+            ownerEpoch++;
+        }
+        super._setOwner(newOwner);
     }
 
     function abdicate(bytes4 selector) external {
@@ -223,42 +243,66 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
 
     function setTimelock(uint256 newTimelock) external {
         _consumeTimelock();
+        if (newTimelock < MIN_TIMELOCK) revert TimelockTooLow();
         timelock = newTimelock;
         emit SetTimelock(newTimelock);
     }
 
+    /// @dev Reject a replacement module that is a zero address, an EOA, or any address without deployed code before it
+    /// is stored (rd3-L-08). Each setter additionally trial-calls the module's primary interface function with
+    /// representative in-domain inputs, so a contract that does not implement the expected interface reverts here rather
+    /// than bricking dependent operations (opens, swaps, exits, liquidations) once installed.
+    function _requireDeployed(address module) private view {
+        if (module.code.length == 0) revert InvalidModule();
+    }
+
     function setBeacon(IBeacon newBeacon) external {
         _consumeTimelock();
+        _requireDeployed(address(newBeacon));
+        try newBeacon.index() returns (uint256) {} catch { revert InvalidModule(); }
         modules.beacon = newBeacon;
         emit SetBeacon(address(newBeacon));
     }
 
     function setPricingModule(IPricing newPricing) external {
         _consumeTimelock();
+        _requireDeployed(address(newPricing));
+        try newPricing.fairPrice(Q96, Q96, Q96, Q96) returns (uint256) {} catch { revert InvalidModule(); }
         modules.pricing = newPricing;
         emit SetPricingModule(address(newPricing));
     }
 
     function setFundingModule(IFunding newFunding) external {
         _consumeTimelock();
+        _requireDeployed(address(newFunding));
+        PricePair memory probe = PricePair({ammPrice: uint128(Q96), index: uint128(Q96)});
+        try newFunding.funding(probe, probe) returns (int88) {} catch { revert InvalidModule(); }
         modules.funding = newFunding;
         emit SetFundingModule(address(newFunding));
     }
 
     function setFeesModule(IFees newFees) external {
         _consumeTimelock();
+        _requireDeployed(address(newFees));
+        try newFees.liqFee() returns (uint24) {} catch { revert InvalidModule(); }
         modules.fees = newFees;
         emit SetFeesModule(address(newFees));
     }
 
     function setMarginRatiosModule(IMarginRatios newMarginRatios) external {
         _consumeTimelock();
+        _requireDeployed(address(newMarginRatios));
+        try newMarginRatios.takerMarginRatios() returns (uint24, uint24, uint24) {}
+        catch { revert InvalidModule(); }
         modules.marginRatios = newMarginRatios;
         emit SetMarginRatiosModule(address(newMarginRatios));
     }
 
     function setPriceImpactModule(IPriceImpact newPriceImpact) external {
         _consumeTimelock();
+        _requireDeployed(address(newPriceImpact));
+        try newPriceImpact.sqrtPriceBounds(Q96, Q96, Q96, Q96) returns (uint256, uint256) {}
+        catch { revert InvalidModule(); }
         modules.priceImpact = newPriceImpact;
         emit SetPriceImpactModule(address(newPriceImpact));
     }
