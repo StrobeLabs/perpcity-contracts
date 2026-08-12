@@ -5,6 +5,7 @@ import {Base} from "../../../test/Base.sol";
 import {Perp} from "../../../src/Perp.sol";
 import {USDC, MIN_OPENING_MARGIN, Q96} from "../../../src/libraries/Constants.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {ZeroSwapOutput} from "../../../src/libraries/Errors.sol";
 import "../../../src/libraries/Structs.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
@@ -17,8 +18,9 @@ import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 
 /// @title Repro_TickFunding
-/// @notice Foundry PoC tests for the "tick-funding" execution region of Perp City.
-///         Each test PASSES at the pre-audit baseline (bug PRESENT) and would FAIL once fixed.
+/// @notice Flip PoCs for Mechanism F. Each test asserts the FIXED behavior: it PASSES with Mechanism F
+///         applied and FAILS when the src fix is reverted to the pre-audit baseline (bug present).
+///         The rd2-C-01 tick-replay flip (funding conservation) lives in Repro_TickFundingFlip.t.sol.
 contract Repro_TickFunding is Base {
     Perp internal perp;
 
@@ -27,12 +29,18 @@ contract Repro_TickFunding is Base {
         (, perp,) = deployBeaconAndPerp();
     }
 
-    /// rd2-C-02: Dust maker liquidity hides residual exposure from OI and margin checks
+    /// rd2-C-02 / rd3-M-21: Dust maker liquidity hides residual exposure from OI and margin checks.
     ///
-    /// When a maker removes nearly all liquidity but leaves nonzero dust, `adjustMaker()` stays in
-    /// the maker branch: `updateOpenInterest()` is skipped and `valPnl()` uses only the tiny dust
-    /// liquidity value as the margin denominator. The residual directional `delta.amount0()` therefore
-    /// stays off taker open interest and the collateral can be withdrawn behind the dust.
+    /// BASELINE (bug): removing nearly all liquidity but leaving nonzero dust keeps `adjustMaker()` in the
+    /// maker branch — `updateOpenInterest()` is skipped and `valPnl()` uses only the dust liquidity value as
+    /// the margin denominator, so the residual directional `delta.amount0()` stays off taker OI (short OI == 0)
+    /// and outside taker utilization, while collateral is withdrawn behind the dust.
+    ///
+    /// FIXED (Mechanism F): a dust-liquidity position that still carries a directional residual is force-
+    /// converted to the taker it effectively is. The maker record is deleted (liquidity 0), the residual short
+    /// is booked into side-specific OI via `updateOpenInterest` (so it now consumes short capacity and pays
+    /// short utilization), and taker margin ratios apply. This test asserts the fixed outcome, so it PASSES
+    /// with F and FAILS on the reverted baseline (short OI stays 0, liquidity stays 1).
     function test_rd2_C_02_dust_maker_hides_exposure() public {
         // 1. Maker supplies wide-range liquidity straddling the current price.
         uint256 makerId = openMaker(perp); // [36870, 40950], liquidity 1e8, margin 200e6
@@ -73,40 +81,38 @@ contract Repro_TickFunding is Base {
         Position memory pos = perp.positions(makerId);
         OpenInterest memory oiAfter = perp.openInterest();
 
-        // BUG: the dust suppressed maker->taker conversion; the position is still a maker...
-        assertEq(md.liquidity, 1);
-        // ...yet it now holds real directional (short) perp inventory...
-        assertTrue(pos.delta.amount0() < 0);
-        // ...which is entirely HIDDEN from taker open interest (short OI is still zero)...
-        assertEq(oiAfter.short, 0);
-        // ...and the maker successfully pulled collateral out while hiding that exposure.
-        assertGt(usdc.balanceOf(MAKER_HOLDER), makerHolderBalBefore);
+        // FIXED: the dust-liquidity maker carrying a directional residual was force-converted to a taker...
+        assertEq(md.liquidity, 0, "maker force-converted: no dust maker liquidity remains (baseline: 1)");
+        // ...it still holds the real directional (short) perp inventory...
+        assertTrue(pos.delta.amount0() < 0, "residual short retained through conversion");
+        // ...which is now BOOKED into side-specific taker open interest (baseline hid it: short OI == 0)...
+        uint256 residualShort = uint256(uint128(-pos.delta.amount0()));
+        assertEq(uint256(oiAfter.short), residualShort, "residual short now on taker OI == |residual|");
+        assertGt(oiAfter.short, 0, "residual short is on taker OI (baseline: 0, hidden)");
+
+        // rd3-M-21: the residual is now a taker on the short-utilization books (its last-util cumulative was
+        // stamped from the nonzero global cumulative at conversion). Baseline leaves it a maker, so the taker
+        // record is empty and this is 0 — it never pays taker short utilization.
+        Taker memory tk = perp.takerDetails(makerId);
+        assertGt(tk.lastShortUtilPaymentsX96, 0, "converted residual is on the taker short-utilization books");
     }
 
-    /// rd2-C-01: Zero-For-One Tick Replay Can Skip Current Boundary
+    /// rd3-L-12: Stop swap steps that produce zero output.
     ///
-    /// For zero-for-one swaps `PerpLogic.crossTicks` starts its custom tick replay at
-    /// `snap.tick - 1` (src/libraries/PerpLogic.sol:982). When the current tick is itself an
-    /// initialized boundary (a TICK_SPACING multiple), Uniswap crosses that boundary during the
-    /// real swap but the replay starts one tick lower and skips it, leaving the tick's
-    /// custom outside-funding state (`cumlFundingOppX96` / `cumlFundingDivSqrtPOppX96`) stale.
-    ///
-    /// STATUS: PARTIAL. This test deterministically reproduces the exact TRIGGER of the buggy
-    /// branch — it forces the market to open with the current tick sitting exactly on an
-    /// initialized spacing-multiple boundary and then drives a zero-for-one swap that crosses that
-    /// boundary downward, so `crossTicks` runs with `startingTick` on the boundary and computes
-    /// `tick = startingTick - 1`, excluding the boundary from replay (its compressed word position
-    /// differs). See notes for why the downstream fee/funding corruption cannot be asserted at this
-    /// baseline commit.
-    function test_rd2_C_01_zero_for_one_skips_current_boundary() public {
-        int24 boundary = 39120; // == 30 * 1304, an exact TICK_SPACING multiple
-
-        // Build a market whose initial price lands the current tick exactly on `boundary` by
-        // choosing an index at the mid-point of that tick's price band (robust to wei rounding).
-        uint160 sqrtLo = TickMath.getSqrtPriceAtTick(boundary);
-        uint160 sqrtHi = TickMath.getSqrtPriceAtTick(boundary + 1);
-        uint160 midSqrt = uint160((uint256(sqrtLo) + uint256(sqrtHi)) / 2);
-        uint256 index = FixedPointMathLib.fullMulDiv(midSqrt, midSqrt, Q96); // price * Q96
+    /// BASELINE (bug): a nonzero exact-input short can fill with zero quote output and an unchanged sqrt
+    /// price (Q64.96 rounding across dust / very-high-liquidity ranges), minting real short OI and liability
+    /// for no observable price/quote response. FIXED (Mechanism F): `swap()` reverts `ZeroSwapOutput` when a
+    /// nonzero perp fill returns `amount1 == 0`. This test asserts the revert, so it PASSES with F and FAILS
+    /// on the reverted baseline (the zero-consideration short would go through).
+    function test_rd3_L_12_zero_output_short_halted() public {
+        // At a very low price level (tick -120000, price ~6e-6) the quote per perp is far below one atom, so a
+        // small short's executed quote (amount1) rounds to zero while the perp leg (amount0) fills — the exact
+        // zero-output swap step. Build such a market and drive that short.
+        int24 t = -120000;
+        uint160 sqrtLo = TickMath.getSqrtPriceAtTick(t);
+        uint160 sqrtHi = TickMath.getSqrtPriceAtTick(t + 1);
+        uint160 mid = uint160((uint256(sqrtLo) + uint256(sqrtHi)) / 2);
+        uint256 index = FixedPointMathLib.fullMulDiv(mid, mid, Q96);
 
         IBeacon beacon = deployAndRegisterBeacon(index);
         Modules memory m = Modules({
@@ -119,30 +125,18 @@ contract Repro_TickFunding is Base {
         });
         Perp p2 = Perp(
             perpFactory.createPerp(
-                FEE_RECIPIENT, MARKET_NAME, MARKET_SYMBOL, MARKET_TOKEN_URI, m, EMA_WINDOW, keccak256("rd2-C-01")
+                FEE_RECIPIENT, MARKET_NAME, MARKET_SYMBOL, MARKET_TOKEN_URI, m, EMA_WINDOW, keccak256("rd3-L-12")
             )
         );
+        openMaker(p2, OPEN_MAKER_CALLER, MAKER_HOLDER, MAKER_MARGIN, LIQUIDITY, t - 3000, t + 3000);
 
-        // The market opens with the current tick sitting exactly on the boundary multiple.
-        (int24 tickAtInit,,,) = p2.poolState();
-        assertEq(tickAtInit, boundary);
-
-        // Maker A: wide range straddling the boundary -> active liquidity on both sides.
-        openMaker(p2, OPEN_MAKER_CALLER, MAKER_HOLDER, MAKER_MARGIN, LIQUIDITY, TICK_LOWER, TICK_UPPER);
-        // Maker B: upper edge exactly at the boundary -> INITIALIZES tick `boundary` in the pool bitmap.
-        openMaker(p2, OPEN_MAKER_CALLER, MAKER_HOLDER, MAKER_MARGIN, 1e6, 38970, boundary);
-
-        // Adding liquidity does not move price: the tick is still exactly on the boundary pre-swap.
-        (int24 tickBefore,,,) = p2.poolState();
-        assertEq(tickBefore, boundary);
-
-        // Zero-for-one taker swap (short) drives price DOWN through the boundary. Uniswap crosses
-        // tick `boundary`; crossTicks starts its replay at `boundary - 1` and skips it.
-        openTaker(p2, OPEN_TAKER_CALLER, TAKER_HOLDER, TAKER_MARGIN, -0.1e6);
-
-        (int24 tickAfter,,,) = p2.poolState();
-        // The boundary that sat under the pre-swap tick was crossed downward: this is exactly the
-        // condition under which the `snap.tick - 1` replay start skips the current boundary.
-        assertLt(tickAfter, boundary);
+        deal(USDC, OPEN_TAKER_CALLER, TAKER_MARGIN);
+        vm.startPrank(OPEN_TAKER_CALLER);
+        SafeTransferLib.safeApprove(USDC, address(p2), TAKER_MARGIN);
+        // FIXED: reverts ZeroSwapOutput. BASELINE: the short fills with amount1 == 0, minting short OI/liability
+        // for no consideration.
+        vm.expectRevert(ZeroSwapOutput.selector);
+        p2.openTaker(OpenTakerParams({holder: TAKER_HOLDER, margin: TAKER_MARGIN, perpDelta: -100, amt1Limit: 0}));
+        vm.stopPrank();
     }
 }

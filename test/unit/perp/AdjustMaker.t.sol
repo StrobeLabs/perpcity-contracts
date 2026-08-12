@@ -171,21 +171,37 @@ contract AdjustMakerTest is Base {
         (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = FEES.fees();
         FeeAmts memory taker1FeeAmts = feeAmts(taker1Pos, creatorFee, insuranceFee, lpFee);
 
-        AdjustMakerParams memory adjustMaker1Params =
-            AdjustMakerParams({posId: maker1PosId, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0});
+        // The taker's long left each maker net short by a residual perp not covered by remaining liquidity.
+        // Mechanism F now values that uncovered residual in maker health (valPnl), so settling at the 90%
+        // maker ratio requires topping up margin; add it here so the settle succeeds (fee accrual is the
+        // property under test, not the health gate). See F: residual-in-health denominator (rd2-C-02).
+        int128 addedMargin = 1000e6;
+        deal(USDC, MAKER_1_HOLDER, addedMargin.toUint256());
+        vm.prank(MAKER_1_HOLDER);
+        USDC.safeApprove(address(perp), addedMargin.toUint256());
+
+        AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
+            posId: maker1PosId, marginDelta: addedMargin, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0
+        });
 
         vm.prank(MAKER_1_HOLDER);
         perp.adjustMaker(adjustMaker1Params);
 
-        AdjustMakerParams memory adjustMaker2Params =
-            AdjustMakerParams({posId: maker2PosId, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0});
+        deal(USDC, MAKER_2_HOLDER, addedMargin.toUint256());
+        vm.prank(MAKER_2_HOLDER);
+        USDC.safeApprove(address(perp), addedMargin.toUint256());
+
+        AdjustMakerParams memory adjustMaker2Params = AdjustMakerParams({
+            posId: maker2PosId, marginDelta: addedMargin, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0
+        });
 
         vm.prank(MAKER_2_HOLDER);
         perp.adjustMaker(adjustMaker2Params);
 
         Position memory maker1PosAfter = position(perp, maker1PosId);
         Position memory maker2PosAfter = position(perp, maker2PosId);
-        uint256 combinedMarginBeforeWithLpFee = maker1PosBefore.margin + maker2PosBefore.margin + taker1FeeAmts.lpFee;
+        uint256 combinedMarginBeforeWithLpFee =
+            maker1PosBefore.margin + maker2PosBefore.margin + uint256(uint128(addedMargin)) * 2 + taker1FeeAmts.lpFee;
         uint256 combinedMarginAfter = maker1PosAfter.margin + maker2PosAfter.margin;
         assertTrue(
             combinedMarginAfter == combinedMarginBeforeWithLpFee
