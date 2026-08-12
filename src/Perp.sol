@@ -266,18 +266,22 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
     /* FEES */
 
     function collectCreatorFees(address recipient) external onlyOwner {
-        uint80 creatorFees = s.feeFund.creatorFees;
-        SafeTransferLib.safeTransfer(USDC, recipient, creatorFees);
+        // K (rd1-M-07): fee claims are junior to bad debt. Apply the bucket against outstanding
+        // bad debt before paying, so only the residual leaves the contract.
+        uint80 payable_ = uint80(PerpLogic.collectFees(s, s.feeFund.creatorFees));
         s.feeFund.creatorFees = 0;
-        emit CreatorFeesCollected(creatorFees, recipient);
+        SafeTransferLib.safeTransfer(USDC, recipient, payable_);
+        emit CreatorFeesCollected(payable_, recipient);
     }
 
     function collectProtocolFees(address recipient) external {
         if (!PROTOCOL_FEE_MANAGER.canCollectProtocolFees(msg.sender)) revert UnauthorizedCaller();
-        uint80 protocolFees = s.feeFund.protocolFees;
-        SafeTransferLib.safeTransfer(USDC, recipient, protocolFees);
+        // K (rd1-M-07): fee claims are junior to bad debt. Apply the bucket against outstanding
+        // bad debt before paying, so only the residual leaves the contract.
+        uint80 payable_ = uint80(PerpLogic.collectFees(s, s.feeFund.protocolFees));
         s.feeFund.protocolFees = 0;
-        emit ProtocolFeesCollected(protocolFees, recipient);
+        SafeTransferLib.safeTransfer(USDC, recipient, payable_);
+        emit ProtocolFeesCollected(payable_, recipient);
     }
 
     function syncProtocolFee() external {

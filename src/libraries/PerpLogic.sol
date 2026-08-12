@@ -381,6 +381,12 @@ library PerpLogic {
 
         Snapshot memory snap = accrue(s, env);
 
+        // K (rd3-M-20): credit the opening collateral into totalMargin BEFORE the swap socializes
+        // this trade's protocol/creator fees. The socialization denominator is the collateral pool,
+        // and this position's own margin is part of it in the same transaction; crediting it first
+        // stops the swap from over-haircutting fee revenue against a stale, pre-deposit pool.
+        transferMargin(s, p.margin.toInt128(), address(this));
+
         SwapResult memory sr = swap(s, env, p.perpDelta, snap);
         checkTakerAmountLimits(sr.delta, p.amt1Limit);
 
@@ -400,7 +406,6 @@ library PerpLogic {
         (uint256 val, int256 pnl) = valPnl(sr.delta, markPrice(env.modules.pricing, newSpots, s.emas));
         if (!isHealthy(netMargin + pnl, val, initMr)) revert MarginRatioTooLow();
 
-        transferMargin(s, p.margin.toInt128(), address(this));
         removeSwapFeesFromMargin(s, sr);
         emit TakerOpened(posId, sr);
     }
@@ -701,6 +706,17 @@ library PerpLogic {
         sr.insuranceFeeAmt = volume.fullMulDivUp(insuranceFee, E6);
 
         FeeFund memory feeFund = s.feeFund;
+
+        // K — swap-fee insolvency waterfall (rd3-L-11). The insurance fee is the dedicated
+        // loss-absorbing reserve, so it repays outstanding bad debt FIRST. Only the debt that
+        // insurance cannot cover is then socialized against the junior protocol/creator fees.
+        // Baseline ran the protocol/creator socialization first, haircutting those claims while
+        // insurance kept its full share — diverting protocol/creator fees to cover debt that the
+        // insurance reserve should have absorbed.
+        unchecked {
+            feeFund.insurance += creditInsurance(s.solvencyState, sr.insuranceFeeAmt).toUint80();
+        }
+
         uint256 nonInsuranceFeeAmt;
         unchecked {
             nonInsuranceFeeAmt = sr.protocolFeeAmt + sr.creatorFeeAmt;
@@ -712,9 +728,6 @@ library PerpLogic {
                 feeFund.protocolFees += protocolFees.toUint80();
                 feeFund.creatorFees += (remainingNonInsuranceFees - protocolFees).toUint80();
             }
-        }
-        unchecked {
-            feeFund.insurance += creditInsurance(s.solvencyState, sr.insuranceFeeAmt).toUint80();
         }
         s.feeFund = feeFund;
 
@@ -792,6 +805,15 @@ library PerpLogic {
         if (amount == total) return oldCapacity;
         cap.long = oldCapacity.long.fullMulDivUp(amount, total).toUint128();
         cap.short = oldCapacity.short.fullMulDivUp(amount, total).toUint128();
+    }
+
+    /// @dev K (rd1-M-07) — fee withdrawals are junior to outstanding bad debt. Before a
+    /// creator/protocol fee bucket is paid out, apply it against bad debt dollar-for-dollar
+    /// (the same waterfall the insurance fee follows) and return only the residual that may be
+    /// transferred. The absorbed USDC stays in the contract, backing the reduced bad debt, so
+    /// fee recipients no longer escape the haircut that margin payouts take.
+    function collectFees(PerpStorage storage s, uint256 feeAmount) internal returns (uint256 payableAmt) {
+        return creditInsurance(s.solvencyState, feeAmount);
     }
 
     function creditInsurance(SolvencyState storage solvency, uint256 originalAmt)
