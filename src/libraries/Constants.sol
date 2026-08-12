@@ -43,4 +43,9 @@ uint8 constant DONATE = 0x02;
 
 uint128 constant MIN_OPENING_MARGIN = 5e6;
 int256 constant INT_MIN_OPENING_MARGIN = 5e6;
+/// @dev Liquidity below which a maker position that still carries a directional perp residual is treated as
+/// "dust" and force-converted to a taker on adjust, so its residual can no longer hide from side-specific
+/// open interest and taker utilization behind a crumb of liquidity (rd2-C-02 / rd3-M-21). A full removal
+/// (liquidity == 0) already converts; this only bites the "leave a crumb behind" evasion.
+uint128 constant MIN_MAKER_LIQUIDITY = 1e3;
 uint256 constant ONE_DAY = 1 days;

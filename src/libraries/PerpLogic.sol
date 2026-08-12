@@ -168,8 +168,26 @@ library PerpLogic {
         maker.lastShortUtilEarningsX96 = s.cumls.shortUtilEarningsX96;
         maker.lastCumlFunding = makerFunding;
 
+        // Dust-maker reclassification (rd2-C-02 / rd3-M-21): a position left with only dust liquidity while it
+        // still carries a directional perp residual is economically a taker, not a maker. Keeping it on the
+        // maker branch hides that residual from side-specific OI and taker utilization and shields it behind
+        // the near-zero liquidity value. Pull the residual dust so the position converts to the taker it
+        // effectively is; the conversion branch below books the residual into OI and applies taker margin
+        // ratios. A full removal (liquidity == 0) already routes there, so this only bites the crumb case.
+        bool forceConvert = maker.liquidity != 0 && maker.liquidity < MIN_MAKER_LIQUIDITY && pos.delta.amount0() != 0;
+
         Capacity memory cap;
-        if (p.liquidityDelta > 0) {
+        if (forceConvert) {
+            (Delta dustDelta, uint256 dustLpFees) =
+                modifyLiq(p.posId, maker.tickLower, maker.tickUpper, -maker.liquidity.toInt128());
+            pos.delta = pos.delta + dustDelta;
+            unchecked {
+                pos.margin = (pos.margin.toInt256() + dustLpFees.toInt256()).toUint256().toUint128();
+            }
+            // The maker is fully exiting; strip its entire capacity contribution from the global book.
+            updateCapacity(s, oldCapacity, false);
+            maker.liquidity = 0;
+        } else if (p.liquidityDelta > 0) {
             cap = calcCapacity(snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidityDelta.abs().toUint128());
             updateCapacity(s, cap, true);
         } else if (p.liquidityDelta < 0) {
@@ -679,6 +697,12 @@ library PerpLogic {
         sr.delta = abi.decode(encodedDelta, (Delta));
 
         if (sr.delta.amount0() != perpDelta) revert InsufficientLiquidityToFill();
+        // Halt a zero-output swap: a nonzero perp fill (perpDelta != 0, enforced above) that returns zero
+        // quote (`amount1 == 0`) is a Q64.96 rounding artifact across dust / very-high-liquidity ranges. It
+        // mints real perp OI and liability with no observable price/quote response and lets a stationary
+        // dust step tax a forced close, so reject it rather than book a phantom no-consideration trade
+        // (rd3-L-12; bounds the whole-swap case of the rd2-I-10 dust-step toll).
+        if (sr.delta.amount1() == 0) revert ZeroSwapOutput();
 
         int24 tick;
         uint160 sqrtAmmPrice;
@@ -878,12 +902,19 @@ library PerpLogic {
         (uint256 perps, uint256 usd) = LiqAmts.getAmountsForLiquidity(sqrtAmmP, sqrtPriceL, sqrtPriceU, liq);
 
         uint256 liquidityVal;
+        uint256 residualPerps;
         int256 residualVal;
         unchecked {
             liquidityVal = perps.fullMulDivN(markP, Q96_RES) + usd;
             residualVal = delta.amount0().sFullMulDiv(markP.toInt256(), Q96, false) + delta.amount1();
+            // Directional perp inventory in the residual delta that the remaining liquidity does NOT cover.
+            // A residual short is netted against the long perps the liquidity holds (`perps`); a residual long
+            // is same-signed as those perps, so it is counted in full. This puts the uncovered directional
+            // exposure into the health denominator so a dust-liquidity maker can no longer hide a large
+            // residual perp behind a near-zero liquidity value (rd2-C-02).
+            residualPerps = delta.amount0() < 0 ? delta.amount0().abs().zeroFloorSub(perps) : delta.amount0().abs();
         }
-        posVal = liquidityVal;
+        posVal = liquidityVal + residualPerps.fullMulDiv(markP, Q96);
         unchecked {
             unrealizedPnl = liquidityVal.toInt256() + residualVal;
         }
@@ -979,13 +1010,23 @@ library PerpLogic {
     function crossTicks(PerpStorage storage s, PoolId poolId, int24 startingTick, int24 endingTick, bool zeroForOne)
         internal
     {
-        int24 tick = zeroForOne ? startingTick - 1 : startingTick;
+        // Search inclusively from the pre-swap tick in both directions. A zero-for-one swap can cross
+        // `startingTick` itself when it is an initialized boundary the price descends through; starting the
+        // replay at `startingTick - 1` skipped it and left that tick's funding outside-growth stale,
+        // corrupting maker funding settlement across the adjacent ranges. The lte search returns
+        // `startingTick` only when it is initialized; the gt (one-for-zero) search does `++compressed` and
+        // still excludes it, so this is a no-op for one-for-zero.
+        int24 tick = startingTick;
         bool isInitialized;
 
         while (true) {
             (tick, isInitialized) = nextInitializedTickWithinOneWord(poolId, tick, zeroForOne);
 
-            if (zeroForOne ? tick < endingTick : tick > endingTick) break;
+            // Cross initialized ticks in (endingTick, startingTick] for zero-for-one and (startingTick,
+            // endingTick] for one-for-zero: include the boundary the price descends through, exclude the tick
+            // the pool comes to rest in. Zero-for-one therefore stops at (not past) endingTick — mirroring V4's
+            // post-swap tick and avoiding an over-cross of the resting tick.
+            if (zeroForOne ? tick <= endingTick : tick > endingTick) break;
 
             if (isInitialized) {
                 TickInfo storage tickInfo = s.ticks[tick];

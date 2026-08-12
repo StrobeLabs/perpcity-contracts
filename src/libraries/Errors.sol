@@ -25,3 +25,4 @@ error PositionDoesNotExist();
 error LongUtilizationExceeded();
 error ShortUtilizationExceeded();
 error InsufficientLiquidityToFill();
+error ZeroSwapOutput();
