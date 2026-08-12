@@ -222,7 +222,9 @@ contract AdjustMakerTest is Base {
 
         assertEq(convertedPosAfter.liqMarginRatio, liqMrBefore);
         assertEq(convertedPosAfter.backstopMarginRatio, backstopMrBefore);
-        assertEq(convertedPosAfter.delta.amount1(), 0);
+        // Conversion parity: the residual quote leg stays in the taker delta (valued by the health
+        // gate) rather than being folded into margin.
+        assertNotEq(convertedPosAfter.delta.amount1(), 0);
         assertEq(convertedMakerDetailsAfter.liquidity, 0);
         assertNotEq(convertedTakerDetailsAfter.lastLongUtilPaymentsX96, 0);
         assertNotEq(convertedTakerDetailsAfter.lastShortUtilPaymentsX96, 0);
@@ -234,6 +236,98 @@ contract AdjustMakerTest is Base {
         assertGt(oiAfter.short, oiBefore.short);
         assertLt(capAfter.long, longCapBefore);
         assertLt(capAfter.short, shortCapBefore);
+    }
+
+    /// @dev Exit-DoS / quote-before-residual regression (rd1-M-17 / rd3-M-14 / rd2-M-13). A full exit
+    /// leaving a residual perp LONG can have negative cash equity (margin + amount1 < 0) while being
+    /// solvent and healthy at the taker ratio once the perp leg is valued. Pre-fix, adjustMaker folded
+    /// the quote leg into margin and reverted NegativeMargin before valPnl ever saw the perp leg,
+    /// forcing the maker to prepay the transient quote debt. Post-fix the quote leg stays in the taker
+    /// delta and the health gate values the full residual, so the benign exit converts instead of
+    /// reverting.
+    function test_adjustMaker_ConvertToTaker_SolventDespiteNegativeQuoteLeg() public {
+        // Extra maker so capacity outlives maker1's exit while short OI is outstanding.
+        OpenMakerParams memory maker3Params = maker2Params;
+        maker3Params.liquidity = 300000000;
+        maker3Params.margin = 500e6;
+        deal(USDC, MAKER_2_OPENER, maker3Params.margin);
+        vm.startPrank(MAKER_2_OPENER);
+        USDC.safeApprove(address(perp), maker3Params.margin);
+        perp.openMaker(maker3Params);
+        vm.stopPrank();
+
+        // Taker sells down through maker1's range: maker1 accumulates perps and owes quote.
+        deal(USDC, TAKER_1_OPENER, 30e6);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), 30e6);
+        perp.openTaker(
+            OpenTakerParams({holder: TAKER_1_HOLDER, margin: 30e6, perpDelta: -2.2e6, amt1Limit: MIN_AMT1_OUT})
+        );
+        vm.stopPrank();
+
+        // Full exit, withdrawing margin so the remaining cash cannot cover the quote debt.
+        AdjustMakerParams memory exitParams = AdjustMakerParams({
+            posId: maker1PosId,
+            marginDelta: -85e6,
+            liquidityDelta: -MAKER_1_LIQUIDITY.toInt128(),
+            amt0Limit: MIN_AMT0_OUT,
+            amt1Limit: MIN_AMT1_OUT
+        });
+        vm.prank(MAKER_1_HOLDER);
+        perp.adjustMaker(exitParams);
+
+        Position memory converted = position(perp, maker1PosId);
+        assertGt(converted.delta.amount0(), 0, "residual perp long");
+        assertLt(converted.delta.amount1(), 0, "quote leg preserved in the taker delta");
+        // Cash-only equity is negative: the pre-fix fold-and-gate reverted NegativeMargin here.
+        assertLt(int256(uint256(converted.margin)) + converted.delta.amount1(), 0);
+        assertEq(makerDetails(perp, maker1PosId).liquidity, 0);
+    }
+
+    /// @dev Conversion opening-margin floor (rd2-I-11). openTaker refuses to mint a taker below
+    /// MIN_OPENING_MARGIN; the maker->taker conversion must match. With marginDelta >= 0 the
+    /// withdrawal floor never fires, so a maker whose settled margin has been fee-eroded below the
+    /// floor would otherwise convert into sub-floor taker dust. The conversion now reverts MarginTooLow.
+    function test_adjustMaker_Reverts_ConversionBelowOpeningMargin() public {
+        // A thin maker: open at exactly the floor with little liquidity, so funding erosion (not
+        // offset by utilization earnings) drops settled margin below the floor on exit.
+        OpenMakerParams memory thinParams = maker1Params;
+        thinParams.holder = makeAddr("thin_holder");
+        thinParams.margin = MIN_OPENING_MARGIN;
+        thinParams.liquidity = 1000000;
+        address thinOpener = makeAddr("thin_opener");
+        deal(USDC, thinOpener, thinParams.margin);
+        vm.startPrank(thinOpener);
+        USDC.safeApprove(address(perp), thinParams.margin);
+        uint256 thinPosId = perp.openMaker(thinParams);
+        vm.stopPrank();
+
+        // Consume the thin maker's liquidity and drain its margin below the floor via funding.
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        perp.openTaker(taker1Params);
+        vm.stopPrank();
+
+        updateBeacon(INITIAL_INDEX * 3 / 2);
+        perp.touch();
+        skip(1 hours);
+        perp.touch();
+        skip(3 days);
+        perp.touch();
+
+        // marginDelta == 0: the pre-branch withdrawal floor never fires, so only the conversion floor
+        // can catch the sub-floor settled margin.
+        AdjustMakerParams memory exitParams = AdjustMakerParams({
+            posId: thinPosId,
+            marginDelta: 0,
+            liquidityDelta: -int128(makerDetails(perp, thinPosId).liquidity),
+            amt0Limit: MIN_AMT0_OUT,
+            amt1Limit: MIN_AMT1_OUT
+        });
+        vm.prank(makeAddr("thin_holder"));
+        vm.expectRevert(MarginTooLow.selector);
+        perp.adjustMaker(exitParams);
     }
 
     function test_adjustMaker_Reverts_CannotCreateBadDebt() public {

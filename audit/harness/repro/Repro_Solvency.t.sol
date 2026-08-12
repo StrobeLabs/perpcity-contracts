@@ -416,18 +416,19 @@ contract Repro_Solvency is Base {
 
     /* ==================================================================== rd1-H-07 */
 
-    /// rd1-H-07: Insurance Fund Charged For Solvent Positions
-    /// On FULL maker liquidation the eligibility uses full marked equity, but the bad-debt step uses
-    /// `equity = netMargin + pos.delta.amount1()` and IGNORES the residual perp `amount0()`. When the USD
-    /// leg is negative, `accountBadDebt()` charges insurance / records bad debt even though the residual
-    /// perp exposure is preserved and converted into a taker position the owner keeps.
+    /// rd1-H-07: Insurance Fund Charged For Solvent Positions (mechanism H fix — FLIPPED to assert the
+    /// fixed outcome). On FULL maker liquidation the pre-fix bad-debt step used
+    /// `equity = netMargin + pos.delta.amount1()` and IGNORED the residual perp `amount0()`. With a
+    /// negative USD leg, `accountBadDebt()` drew insurance / recorded bad debt on a position that is
+    /// solvent once the retained residual perp is valued. The H conversion-parity fix preserves both
+    /// residual legs in the taker delta and books no bad debt at conversion, so a solvent converted
+    /// maker never touches insurance.
     ///
-    /// STATUS partial: reaches the buggy conversion branch (bad debt booked on the USD leg while a nonzero
-    /// residual perp is retained). The residual's sign / profitability is not tuned here; the point is
-    /// that `amount0` is excluded from the bad-debt equity while it is kept by the owner.
-    function test_rd1_H_07_insurance_charged_for_solvent_maker_residual() public {
-        // Proven maker-conversion setup (index UP so the taker-facing maker leg loses), pushed longer in
-        // time so the maker's settled margin goes negative and the bad-debt branch is exercised.
+    /// Baseline (src reverted): `badDebt > 0 || insuranceSpent` and `amount1 == 0`.
+    /// With H: insurance/bad-debt untouched, and the residual quote leg is preserved (`amount1 != 0`).
+    function test_rd1_H_07_solvent_maker_residual_not_charged() public {
+        // Index UP so the taker-facing maker leg loses; a moderate drain makes the maker liquidatable
+        // while its settled margin (net of fees) stays positive: the position is genuinely SOLVENT.
         uint256 m1 = openMaker(perp, makeAddr("h07_m1o"), makeAddr("h07_m1h"), 100e6, 335000000, 38700, 39540);
         openMaker(perp, makeAddr("h07_m2o"), makeAddr("h07_m2h"), 100e6, 70000000, 36870, 40950);
         openTaker(perp, victim, victim, 10e6, 0.4e6); // consumes maker1 liquidity
@@ -436,23 +437,60 @@ contract Repro_Solvency is Base {
         perp.touch();
         skip(1 hours);
         perp.touch();
-        skip(12 weeks); // heavy funding drain to force negative settled maker margin
+        skip(1 weeks);
         perp.touch();
 
         uint128 insuranceBefore = perp.feeFund().insurance;
+        uint128 badDebtBefore = perp.solvencyState().badDebt;
 
         vm.prank(liqRec);
         perp.liquidateMaker(m1, liqRec, makerDetails(perp, m1).liquidity); // full removal
 
         Position memory pos = position(perp, m1);
-        uint128 badDebt = perp.solvencyState().badDebt;
-        bool insuranceSpent = perp.feeFund().insurance < insuranceBefore;
 
-        // The USD leg was treated as bad debt / drew insurance ...
-        assertTrue(badDebt > 0 || insuranceSpent, "USD leg booked as bad debt / drew insurance");
-        // ... while a nonzero residual perp exposure (amount0, excluded from the equity check) is retained
-        // by the converted position and its USD leg was zeroed out.
-        assertTrue(pos.delta.amount0() != 0, "residual perp exposure retained despite bad-debt charge");
-        assertEq(pos.delta.amount1(), 0, "USD leg zeroed after residual netting");
+        // Solvent conversion draws no insurance and books no bad debt (the flip of the exploit).
+        assertEq(perp.feeFund().insurance, insuranceBefore, "insurance untouched for solvent residual");
+        assertEq(perp.solvencyState().badDebt, badDebtBefore, "no bad debt booked at conversion");
+        // The residual perp is retained AND its quote leg is preserved in the taker delta (not zeroed).
+        assertTrue(pos.delta.amount0() != 0, "residual perp exposure retained");
+        assertTrue(pos.delta.amount1() != 0, "quote leg preserved in the taker delta");
+        assertGt(pos.margin, 0, "settled margin positive: position is solvent, not merely deferred");
+    }
+
+    /* ==================================================================== rd2-H-06 */
+
+    /// rd2-H-06: the shipped h-07 fix (47ca72b) replaced the bad-debt netting with a bare
+    /// `if (netMargin < 0) revert NegativeMargin()` in the liquidateMaker conversion branch, which
+    /// left a fee-insolvent maker holding a residual perp UN-LIQUIDATABLE (the permissionless
+    /// liquidation reverted forever). H supersedes that: a fee shortfall folds into the quote leg,
+    /// margin goes to 0, the liquidation always completes, and the converted taker stays permissionlessly
+    /// liquidatable so its true equity is settled through accountBadDebt on the taker close.
+    function test_rd2_H_06_fee_insolvent_maker_residual_stays_liquidatable() public {
+        uint256 m1 = openMaker(perp, makeAddr("h06_m1o"), makeAddr("h06_m1h"), 100e6, 335000000, 38700, 39540);
+        openMaker(perp, makeAddr("h06_m2o"), makeAddr("h06_m2h"), 100e6, 70000000, 36870, 40950);
+        openTaker(perp, victim, victim, 10e6, 0.4e6);
+
+        _setIndex(INITIAL_INDEX * 3 / 2);
+        perp.touch();
+        skip(1 hours);
+        perp.touch();
+        skip(12 weeks); // heavy drain: settled maker margin (net of fees) goes negative
+        perp.touch();
+
+        uint128 badDebtBefore = perp.solvencyState().badDebt;
+
+        // The permissionless liquidation MUST complete (no bare NegativeMargin revert).
+        vm.prank(liqRec);
+        perp.liquidateMaker(m1, liqRec, makerDetails(perp, m1).liquidity);
+
+        Position memory pos = position(perp, m1);
+        assertTrue(pos.delta.amount0() != 0, "residual perp exposure retained");
+        assertEq(pos.margin, 0, "fee shortfall folded into the quote leg; margin floored at 0");
+        assertEq(perp.solvencyState().badDebt, badDebtBefore, "no bad debt booked at conversion");
+
+        // The converted taker stays permissionlessly liquidatable; closing it realizes true equity.
+        vm.prank(liqRec);
+        perp.liquidateTaker(m1, liqRec, _fullTaker(m1));
+        assertGt(perp.solvencyState().badDebt, badDebtBefore, "taker close settles realized bad debt");
     }
 }

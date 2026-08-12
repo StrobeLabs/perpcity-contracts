@@ -67,7 +67,11 @@ contract LiquidateMakerTest is Base {
         assertEq(badDebtAfter, 0);
     }
 
-    function test_liquidateMaker_NetsResidualUsdBeforeBadDebt() public {
+    /// @dev Conversion parity (rd1-H-07): a solvent full maker liquidation whose settled margin is
+    /// fee-eroded but still positive converts to a taker preserving BOTH residual legs. Insurance is
+    /// not drawn and no bad debt is booked, because the residual perp leg is retained and valued by
+    /// the taker rather than the cash-only equity being socialized at conversion.
+    function test_liquidateMaker_PreservesResidualUsdWithoutBadDebt() public {
         deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
         vm.startPrank(TAKER_1_OPENER);
         USDC.safeApprove(address(perp), TAKER_1_MARGIN);
@@ -80,18 +84,21 @@ contract LiquidateMakerTest is Base {
         skip(1 hours);
         perp.touch();
 
-        skip(2 weeks);
+        skip(1 weeks);
         perp.touch();
+
+        uint80 insuranceBefore = perp.feeFund().insurance;
+        uint128 badDebtBefore = perp.solvencyState().badDebt;
 
         vm.prank(LIQUIDATOR);
         perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, fullMakerLiquidity(makerPos1Id));
 
         Position memory maker1PosAfter = position(perp, makerPos1Id);
-        uint128 badDebtAfter = perp.solvencyState().badDebt;
-        assertEq(badDebtAfter, 0);
+        assertEq(perp.feeFund().insurance, insuranceBefore);
+        assertEq(perp.solvencyState().badDebt, badDebtBefore);
         assertGt(maker1PosAfter.margin, 0);
         assertTrue(maker1PosAfter.delta.amount0() != 0);
-        assertEq(maker1PosAfter.delta.amount1(), 0);
+        assertTrue(maker1PosAfter.delta.amount1() != 0);
     }
 
     function test_liquidateMaker_Partial() public {
