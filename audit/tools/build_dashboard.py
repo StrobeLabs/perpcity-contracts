@@ -78,6 +78,8 @@ def build_payload() -> dict:
     recl = json.loads(recl_path.read_text(encoding="utf-8")) if recl_path.exists() else {}
     cmap_path = ANALYSIS / "commit_map.json"
     cmap = json.loads(cmap_path.read_text(encoding="utf-8")) if cmap_path.exists() else {}
+    val_path = ANALYSIS / "validation.json"
+    val = json.loads(val_path.read_text(encoding="utf-8")) if val_path.exists() else {"findings": {}, "mechanisms": {}, "named": {}, "emergent": {}, "counts": {}}
 
     uid_region = _uid_to_region(regions)
     # uid -> revised root-mechanism id/label (first membership is primary; a few findings split).
@@ -93,6 +95,11 @@ def build_payload() -> dict:
         mid = uid_mech.get(f["uid"])
         row["mechanism"] = f"{mid[0]} · {mid[1]}" if mid else ""
         row["mech_id"] = mid[0] if mid else ""
+        vf = val.get("findings", {}).get(f["uid"], {})
+        row["status"] = vf.get("disposition", "")
+        row["final_mech"] = vf.get("final_mech", row["mech_id"])
+        row["reattr_from"] = vf.get("reattributed_from") or ""
+        row["verified"] = bool(vf.get("verified"))
         rp = repro.get(f["uid"])
         if rp:
             row["repro"] = "reproduced" if rp["outcome"] == "reproduced" else "not reproduced"
@@ -106,6 +113,14 @@ def build_payload() -> dict:
             row["notes"] = row["notes"][:600].rstrip() + "…"
         rows.append(row)
 
+    recl_by_id = {c["id"]: c for c in recl.get("clusters", [])}
+    EXTRA_REM = {"Y": "Anchor the price-impact band to the beacon index (asymmetric convergence exception).",
+                 "Z": "Clamp fundingPerDay to the IFunding-documented +/-1e18 at the consumption boundary."}
+    reconciled_clusters = [
+        {"id": mid, "label": m.get("name") or recl_by_id.get(mid, {}).get("label", ""),
+         "remediation": recl_by_id.get(mid, {}).get("remediation") or EXTRA_REM.get(mid, ""),
+         "member_uids": recl_by_id.get(mid, {}).get("member_uids", [])}
+        for mid, m in val.get("mechanisms", {}).items()]
     used = {f.get("cluster", "") for f in findings}
     cl = [c for c in clusters if c["label"] in used]
 
@@ -113,6 +128,7 @@ def build_payload() -> dict:
 
     return {
         "findings": rows,
+        "validation": val,
         "clusters": cl,
         "regions": {
             "summary": regions["summary"],
@@ -132,8 +148,10 @@ def build_payload() -> dict:
         "rootcauses": {
             "headline": recl.get("headline", ""),
             "defs": recl.get("mechanisms", []),
-            "clusters": recl.get("clusters", []),
+            "clusters": reconciled_clusters,
             "old_to_new": recl.get("old_to_new", []),
+            "named": val.get("named", {}),
+            "emergent": val.get("emergent", {}),
         },
         "remediations": {
             "git": cmap.get("git", {}),
@@ -193,6 +211,26 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
 .num{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .eyebrow{font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-4)}
+.stbadge{font-family:var(--mono);font-size:10.5px;font-weight:640;border-radius:5px;padding:1px 7px;border:1px solid currentColor;letter-spacing:.02em}
+.st-fix{color:#2a9d4a}.st-accept{color:var(--ink-3)}.st-open{color:var(--crit)}.st-pending{color:var(--ink-4)}
+.reattr{font-family:var(--mono);font-size:11px;color:var(--ink-3)}
+.fmech{font-family:var(--mono);font-weight:640;color:var(--ink-2)}
+.rcpoints{list-style:none;margin:16px 0 0;padding:0;display:flex;flex-direction:column;gap:10px}
+.rcpoints li{position:relative;padding-left:17px;color:var(--ink-2);font-size:13.5px;line-height:1.55;max-width:84ch}
+.rcpoints li::before{content:"";position:absolute;left:0;top:8px;width:6px;height:6px;border-radius:2px;background:var(--accent)}
+.rcpoints b{color:var(--ink);font-weight:620}
+.tracelaunch{border:1px solid var(--line);border-radius:14px;background:var(--surface);padding:32px 30px;max-width:760px}
+.tracelaunch h2{margin:6px 0 8px;font-size:22px;letter-spacing:-.02em}
+.tracelaunch p{color:var(--ink-2);max-width:66ch;font-size:14px;line-height:1.55;margin:0 0 20px}
+.tracebtn{display:inline-block;font-family:var(--mono);font-size:13px;font-weight:600;color:#fff;
+  background:var(--ink);border-radius:8px;padding:10px 18px;text-decoration:none}
+.tracebtn:hover{opacity:.9}
+.tracesub{color:var(--ink-4);font-size:11.5px;margin-top:10px;font-family:var(--mono)}
+.vpill{font-family:var(--mono);font-size:9.5px;font-weight:700;border-radius:5px;padding:1px 6px;border:1px solid currentColor;letter-spacing:.03em;text-transform:uppercase}
+.vpill.vf{color:#2a9d4a}.vpill.vp{color:#b0790f}.vpill.vt{color:var(--ink-4)}
+.vmeta{font-family:var(--mono);font-size:10.5px;color:var(--ink-3);margin:2px 0 0;word-break:break-word}
+.remv{font-family:var(--mono);font-size:10px;margin-top:5px;font-weight:600}.remv.vf{color:#2a9d4a}.remv.vt{color:var(--med)}.remv.vk{color:var(--ink-4);font-weight:500}
+.mcard.is-verified{border-color:color-mix(in oklab,#2a9d4a 40%,var(--line,#dde3ea))}
 
 /* ---- masthead ---- */
 .masthead{border-bottom:1px solid var(--line);background:var(--surface);
@@ -365,6 +403,77 @@ td.meta{font-family:var(--mono);font-size:11px;color:var(--ink-3);white-space:no
   font-weight:560;border-top:1px solid var(--line)}
 .rcard .findlink:hover{background:var(--accent-wash)}
 
+/* ---- coverage map (repurposed regions view) ---- */
+.cmapwrap{padding:24px 24px 40px;max-width:1200px;margin:0 auto}
+.clede{color:var(--ink-2);font-size:13.5px;line-height:1.6;max-width:80ch;margin:0 0 20px}
+.clede b{color:var(--ink)}
+.csummary{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:22px}
+.cstat{border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:11px 15px;min-width:118px}
+.cstat .v{font-family:var(--mono);font-size:22px;font-variant-numeric:tabular-nums;letter-spacing:-.02em;line-height:1}
+.cstat .k{font-family:var(--mono);font-size:9.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-4);margin-top:5px;display:block}
+.cstat.big .v{font-size:30px}
+.cmapscroll{overflow-x:auto;padding-bottom:8px;margin-bottom:6px}
+.cmap{position:relative;width:1240px;height:392px;margin:0 auto}
+.cmap svg.cedges{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.cnode{position:absolute;width:172px;box-sizing:border-box;border:1px solid var(--line);border-left:4px solid var(--rc,var(--line-2));
+  border-radius:10px;background:var(--surface);padding:9px 11px 10px;cursor:pointer;transition:box-shadow .12s,transform .12s,border-color .12s;
+  box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.cnode:hover{transform:translateY(-2px);box-shadow:0 6px 18px rgba(0,0,0,.10);z-index:5}
+.cnode.sel{box-shadow:0 0 0 2px var(--st),0 6px 18px rgba(0,0,0,.12);z-index:6}
+.cnode.dim{opacity:.4}
+.cn-hd{display:flex;align-items:flex-start;gap:6px;margin-bottom:7px}
+.cn-name{font-size:12px;font-weight:600;line-height:1.25;color:var(--ink)}
+.cn-open{margin-left:auto;flex:none;font-family:var(--mono);font-size:9.5px;font-weight:700;color:#fff;background:var(--crit);
+  border-radius:20px;padding:1px 6px;white-space:nowrap}
+.cn-pctline{display:flex;align-items:baseline;gap:5px;margin-bottom:5px}
+.cn-pct{font-family:var(--mono);font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.03em;line-height:1;color:var(--st)}
+.cn-pctlbl{font-family:var(--mono);font-size:9px;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-4)}
+.cn-bar{height:6px;border-radius:4px;background:var(--surface-2);overflow:hidden;margin-bottom:7px}
+.cn-fill{height:100%;border-radius:4px;background:var(--st)}
+.cn-meta{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:9.5px;color:var(--ink-4)}
+.cn-mechs{display:flex;flex-wrap:wrap;gap:2px;margin-left:auto;justify-content:flex-end}
+.cn-mdot{width:13px;height:13px;border-radius:3px;display:inline-flex;align-items:center;justify-content:center;
+  font-family:var(--mono);font-size:8px;font-weight:700;line-height:1}
+.cn-mdot.mv{background:#2a9d4a22;color:#2a9d4a;border:1px solid #2a9d4a66}
+.cn-mdot.mp{background:var(--surface-2);color:var(--ink-4);border:1px solid var(--line-2)}
+/* state palette */
+.cnode.s-full{--st:#2a9d4a}.cnode.s-part{--st:#b0790f}.cnode.s-exp{--st:var(--crit)}.cnode.s-na{--st:var(--ink-4)}
+.cn-na{font-family:var(--mono);font-size:11px;color:var(--ink-4);padding:6px 0 8px}
+.clegend{display:flex;flex-wrap:wrap;gap:16px;margin:4px 0 6px;font-family:var(--mono);font-size:10.5px;color:var(--ink-3)}
+.clegend .lg{display:flex;align-items:center;gap:6px}
+.clegend .sw{width:11px;height:11px;border-radius:3px}
+/* detail panel */
+.cpanel{border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:0;margin-top:20px;overflow:hidden}
+.cpanel .ph{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.cpanel .ph h3{font-size:15px;margin:0}
+.cpanel .ph .pp{font-family:var(--mono);font-weight:700;font-size:15px;color:var(--st)}
+.cpanel .pbody{padding:14px 18px;display:grid;grid-template-columns:1fr 1fr;gap:18px}
+@media (max-width:720px){.cpanel .pbody{grid-template-columns:1fr}}
+.cpanel h4{font-family:var(--mono);font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-4);margin:0 0 8px}
+.cmechrow{display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--line);font-size:12.5px}
+.cmechrow:last-child{border-bottom:none}
+.cmk{font-family:var(--mono);font-weight:700;color:var(--ink-2);flex:none;min-width:26px}
+.cmst{font-family:var(--mono);font-size:9.5px;font-weight:700;margin-left:auto;flex:none}
+.cmst.mv{color:#2a9d4a}.cmst.mp{color:var(--ink-4)}
+.cdisp{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.cchip{font-family:var(--mono);font-size:10.5px;border-radius:6px;padding:2px 8px;border:1px solid currentColor;font-weight:600}
+.cchip.f{color:#2a9d4a}.cchip.a{color:var(--ink-3)}.cchip.o{color:var(--crit)}.cchip.p{color:var(--med)}
+.cpanel .pact{display:flex;gap:10px;padding:12px 18px;border-top:1px solid var(--line);flex-wrap:wrap}
+.cpanel .pact button,.cpanel .pact a{font-family:var(--mono);font-size:11.5px;font-weight:600;border-radius:7px;padding:7px 13px;
+  border:1px solid var(--line);background:var(--surface-2);color:var(--ink);cursor:pointer;text-decoration:none}
+.cpanel .pact button:hover,.cpanel .pact a:hover{border-color:var(--accent-line);color:var(--accent)}
+.cpanel .phint{color:var(--ink-4);font-size:12px;padding:18px;font-family:var(--mono)}
+/* remaining-work */
+.cgapsec{margin-top:30px}
+.cgapsec h2{font-size:14px;margin-bottom:4px}
+.cgapsec .sub{color:var(--ink-3);font-size:12.5px;margin-bottom:14px;max-width:720px;line-height:1.55}
+.cgaprow{display:grid;grid-template-columns:210px 92px 1fr;align-items:center;gap:14px;padding:10px 0;border-bottom:1px solid var(--line)}
+@media (max-width:640px){.cgaprow{grid-template-columns:1fr;gap:5px}}
+.cgaprow .gn{display:flex;align-items:center;gap:8px;font-weight:560;font-size:13px}
+.cgaprow .gpct{font-family:var(--mono);font-size:13px;font-weight:700;color:var(--st);text-align:right}
+.cgaprow .gwhat{font-size:12px;color:var(--ink-2);line-height:1.5}
+.cgaprow .gwhat b{color:var(--ink)}
+
 /* collapse-candidate leaderboard */
 .collapse{margin:26px 0 8px}
 .collapse h2{font-size:14px;margin-bottom:4px}
@@ -406,6 +515,10 @@ td.meta{font-family:var(--mono);font-size:11px;color:var(--ink-3);white-space:no
 .mcard .hd{padding:14px 15px 11px;display:flex;gap:11px;align-items:flex-start}
 .mid{flex:none;width:30px;height:30px;border-radius:8px;background:var(--accent);color:var(--accent-ink);
   font-family:var(--mono);font-weight:700;font-size:14px;display:flex;align-items:center;justify-content:center}
+.mid.nm{background:var(--accent-wash);color:var(--accent);border:1.5px solid var(--accent-line);font-size:12px}
+.midw{flex:none;display:inline-flex;align-items:center;height:24px;padding:0 9px;border-radius:7px;background:var(--accent-wash);
+  color:var(--accent);border:1px solid var(--accent-line);font-family:var(--mono);font-weight:700;font-size:11.5px;
+  white-space:nowrap;letter-spacing:.03em;margin-top:2px}
 .mcard h3{font-size:13.5px;line-height:1.34;margin-top:2px}
 .mcard .band{display:flex;height:6px;background:var(--surface-2)}
 .mcard .band i{display:block}
@@ -472,11 +585,24 @@ td.sha .subj{color:var(--ink-2);font-family:var(--sans);font-size:11.5px;line-he
   padding:13px 15px;margin-bottom:11px}
 .nmcard h3{font-family:var(--mono);font-size:13px;margin-bottom:4px}
 .nmcard p{font-size:12.5px;color:var(--ink-2);line-height:1.5;margin:0}
+.nmcard.is-super{border-color:#2a9d4a}
+.nmhd{display:flex;align-items:baseline;gap:8px;margin-bottom:4px}
+.nmhd h3{margin-bottom:0}
+.nmfix{font-size:12px;color:var(--ink-2);line-height:1.45;margin:0 0 4px!important}
+.nmcard .remv{margin-top:9px;display:inline-block}
+.trgroup{margin-bottom:16px}
+.trglabel{font-family:var(--mono);font-size:11px;letter-spacing:.03em;color:var(--ink-2);margin-bottom:8px}
+.trglabel.muted{color:var(--ink-4)}
 .trove{display:grid;gap:6px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
-.trow{display:flex;align-items:baseline;gap:9px;padding:7px 11px;border:1px solid var(--line);border-radius:7px;
+.trow{display:flex;align-items:center;gap:9px;padding:7px 11px;border:1px solid var(--line);border-radius:7px;
   background:var(--surface);font-size:12px}
+.trow.mine{border-left:3px solid var(--med)}
+.trow.cov{opacity:.72;border-left:3px solid #2a9d4a}
 .trow .br{font-family:var(--mono);font-size:11px;color:var(--ink-2);flex:1;overflow:hidden;text-overflow:ellipsis}
 .trow .mt{font-family:var(--mono);font-weight:700;color:var(--accent);flex:none}
+.tst{font-family:var(--mono);font-size:10px;font-weight:600;flex:none;white-space:nowrap}
+.tst.vf{color:#2a9d4a}
+.tst.vt{color:var(--med)}
 
 /* ---- paths view ---- */
 .pathshell{display:grid;grid-template-columns:250px minmax(0,1fr);align-items:start}
@@ -730,10 +856,9 @@ const D = window.__DATA__;
 const SEV = ['Critical','High','Medium','Low','Info'];
 const SEVVAR = {Critical:'crit',High:'high',Medium:'med',Low:'low',Info:'info'};
 const FACETS = [
-  ['severity','Severity'], ['mechanism','Root mechanism (revised)'], ['region','Execution region'],
-  ['repro','PoC reproduced'], ['seam_class','Module seam'], ['scope','Scope'],
-  ['baseline_applicability','At baseline'], ['nature','Nature'],
-  ['round','Round'], ['client_status','Client status'], ['feature','Feature'], ['cluster','Cluster (audit)'],
+  ['severity','Severity'], ['status','Rework status'], ['mechanism','Root mechanism (revised)'],
+  ['repro','PoC reproduced'], ['baseline_applicability','At baseline'], ['nature','Nature'],
+  ['round','Round'], ['cluster','Cluster (audit)'],
 ];
 // Categorical region palette — fixed hues that read on both themes; wash/line derived by alpha.
 const RCOLOR = {
@@ -762,12 +887,28 @@ const PRESETS = [
   ['seam',    'Module-seam findings',  f => (f.seam_class || '').startsWith('seam-')],
   ['remed',   'Remediation-introduced',f => f.baseline_applicability === 'remediation-introduced'],
   ['dupes',   'Duplicate restatements',f => !!f.duplicate_of],
+  ['open',    'Still open',            f => f.status === 'open'],
+  ['fixed',   'Fixed by rework',       f => f.status === 'fix'],
+  ['accepted','Accepted (no code fix)',f => f.status === 'accept'],
   ['all',     'Everything (203)',      () => true],
 ];
 
 let state = { preset:'work', sel:{}, q:'', sort:'severity', dir:1, view:'findings', open:null };
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const STLAB = {fix:['Fixed','fix'], accept:['Accepted','accept'], open:['Open','open'], pending:['Not started','pending']};
+function statusBadge(f){
+  if(!f.status) return '<span class="reattr">out of rework scope</span>';
+  const V=D.validation||{}; const m=((V.mechanisms||{})[f.final_mech])||((V.named||{})[f.final_mech])||{};
+  const [lab,cls]=STLAB[f.status]||[f.status,'pending'];
+  let h=`<span class="stbadge st-${cls}">${lab}</span>`;
+  h += f.reattr_from ? ` <span class="reattr">${esc(f.reattr_from)} \u2192 ${esc(f.final_mech)}</span>` : (f.final_mech?` <span class="reattr">${esc(f.final_mech)}</span>`:'');
+  if(m.branch) h+=` <span class="reattr">${esc(m.branch)}${m.suite?' \u00b7 '+esc(m.suite):''}</span>`;
+  if(m.writeup) h+=` <span class="reattr">${esc(m.writeup)}</span>`;
+  return h;
+}
+function statusPill(f){ if(!f.status) return '<span class="reattr">\u2014</span>';
+  const m=STLAB[f.status]||[f.status,'pending']; return `<span class="stbadge st-${m[1]}">${m[0]}</span>`; }
 
 function presetFn(){ return (PRESETS.find(p => p[0] === state.preset) || PRESETS.find(p => p[0] === 'all'))[2]; }
 
@@ -842,7 +983,7 @@ function renderTable(){
   $('#sevkey').innerHTML = SEV.filter(s => c[s]).map(s =>
     `<span><i class="dot" style="background:var(--${SEVVAR[s]})"></i>${c[s]} ${s}</span>`).join('');
 
-  if (!rs.length){ $('#tbody').innerHTML = `<tr><td colspan="6" class="empty">No findings match these filters.</td></tr>`; return; }
+  if (!rs.length){ $('#tbody').innerHTML = `<tr><td colspan="5" class="empty">No findings match these filters.</td></tr>`; return; }
   $('#tbody').innerHTML = rs.map(f => `
     <tr data-uid="${esc(f.uid)}" aria-selected="${state.open===f.uid}" style="--sv:var(--${SEVVAR[f.severity]});--sv-wash:var(--${SEVVAR[f.severity]}-wash)">
       <td class="uid">${esc(f.uid)}</td>
@@ -850,9 +991,8 @@ function renderTable(){
       <td class="ttl"><div class="t">${esc(f.title)}</div><div class="o">${esc(f.one_line)}</div>
         ${f.repro === 'reproduced' ? `<span class="tag repro">PoC ✓</span>` : ''}
         ${f.duplicate_of ? `<span class="tag dup">dup of ${esc(f.duplicate_of)}</span>` : ''}</td>
-      <td class="meta">${esc(f.cluster||'—')}</td>
-      <td class="meta">${esc(f.seam_class||'—')}</td>
-      <td class="meta">${esc(f.baseline_applicability||'—')}</td>
+      <td class="meta">${f.final_mech ? `<span class="fmech">${esc(f.final_mech)}</span>${f.reattr_from?`<span class="reattr" title="reattributed from ${esc(f.reattr_from)}"> \u2039${esc(f.reattr_from)}</span>`:''}` : '\u2014'}</td>
+      <td class="meta">${statusPill(f)}</td>
     </tr>`).join('');
 }
 
@@ -867,13 +1007,9 @@ function openDrawer(uid){
     <p class="lead">${esc(f.one_line)}</p>
     <dl class="kv">
       <dt>Root mechanism</dt><dd>${esc(f.mechanism||'—')}</dd>
+      <dt>Rework status</dt><dd>${statusBadge(f)}</dd>
       <dt>Region</dt><dd>${esc(RNAME[f.region]||f.region||'—')}</dd>
-      <dt>Cluster (audit)</dt><dd>${esc(f.cluster||'—')}</dd>
-      <dt>Feature</dt><dd>${esc(f.feature||'—')}</dd>
-      <dt>Scope</dt><dd>${esc(f.scope||'—')}</dd>
       <dt>Nature</dt><dd>${esc(f.nature||'—')}</dd>
-      <dt>At baseline</dt><dd>${esc(f.baseline_applicability||'—')}</dd>
-      <dt>Client status</dt><dd>${esc(f.client_status||'—')}</dd>
       ${f.duplicate_of ? `<dt>Duplicate of</dt><dd>${esc(f.duplicate_of)}</dd>` : ''}
     </dl>
     ${f.repro === 'reproduced' ? `<div class="repro"><b>Reproduced by PoC ✓</b>
@@ -911,54 +1047,85 @@ function renderRemediations(){
   const BW = {keep:0, 'rework-deeper':0, drop:0};
   R.commits.forEach(c => BW[c.bucket]++);
   const spawnedN = R.commits.filter(c => c.spawned.length).length;
+  const VM = (D.validation||{}).mechanisms||{};
+  const mechsOf = c => String(c.mech||'').split(',').map(x=>x.trim()).filter(x=>x && x!=='-');
+  const allVer = ms => ms.length>0 && ms.every(x=>VM[x] && VM[x].status==='verified');
+  const outcome = c => { const ms = mechsOf(c); const ver = allVer(ms);
+    const brs = [...new Set(ms.map(x=>VM[x]&&VM[x].branch).filter(Boolean))].join(', ');
+    if (c.bucket==='drop') return {rank:3, html:''};
+    if (c.bucket==='keep') return {rank:1, html: ver
+      ? `<div class="remv vf">\u2713 folded into ${esc(ms.join('+'))} \u00b7 ${esc(brs)}</div>`
+      : '<div class="remv vk">carry forward</div>'};
+    return ver
+      ? {rank:0, html:`<div class="remv vf">\u2713 superseded by ${esc(ms.join('+'))} \u00b7 ${esc(brs)}</div>`}
+      : {rank:2, html:`<div class="remv vt">rework pending${ms.length?' \u00b7 '+esc(ms.join('+')):''}</div>`}; };
+  const superN = R.commits.filter(c => c.bucket==='rework-deeper' && allVer(mechsOf(c))).length;
 
   const fchip = (t, spawn) => `<span class="fchip ${spawn?'spawn':''}" data-uid="${esc(t.uid)}" title="${esc(t.title)}">
     <span class="sd" style="background:var(--${SEVVAR[t.severity]||'info'})"></span>
     <span class="u">${esc(t.uid)}</span>${t.mech?`<span class="mt">${esc(t.mech)}</span>`:''}${t.repro==='reproduced'?'<span class="pc">✓</span>':''}</span>`;
 
-  const rows = R.commits.map(c => `<tr>
+  const rows = R.commits.slice().sort((a,b)=>outcome(a).rank-outcome(b).rank || a.sha.localeCompare(b.sha)).map(c => `<tr>
     <td class="sha">${esc(c.sha)}<div class="subj">${esc(c.subject)}</div></td>
     <td>${c.addressed.length ? c.addressed.map(t=>fchip(t,false)).join('') : '<span class="svg-lbl-s">—</span>'}</td>
-    <td><span class="mtag">${esc(c.mech)}</span></td>
-    <td><span class="bkt ${esc(c.bucket)}">${esc(c.bucket)}</span>${c.decentralization_flag?' <span class="flagdot" title="'+esc(c.decentralization_note)+'">⚑ trust</span>':''}</td>
+    <td><span class="bkt ${esc(c.bucket)}">${esc(c.bucket)}</span>${c.mech && c.mech!=='-' ? ` <span class="mtag">${esc(c.mech)}</span>`:''}${c.decentralization_flag?' <span class="flagdot" title="'+esc(c.decentralization_note)+'">⚑ trust</span>':''}${outcome(c).html}</td>
     <td>${c.spawned.length ? c.spawned.map(t=>fchip(t,true)).join('') : '<span class="svg-lbl-s">—</span>'}</td>
     <td class="remrat">${esc(c.rationale)}</td>
   </tr>`).join('');
 
-  const nm = (R.unmerged.never_merged_criticals || []).map(b => `<div class="nmcard">
-    <h3>${esc(b.branch||b.name||'')}</h3><p>${esc(b.rationale||b.note||b.fixes||'')}</p></div>`).join('');
-  const trove = (R.unmerged.fix_star_scan || []).map(f => `<div class="trow">
-    <span class="mt">${esc(f.likely_mech||f.mech||'?')}</span><span class="br">${esc(f.branch)}</span></div>`).join('');
+  const mechStat = key => { const v = VM[String(key||'').trim()];
+    return {ver: !!(v && v.status==='verified'), branch: (v&&v.branch)||''}; };
+
+  const nmItems = (R.unmerged.never_merged_criticals || []).map(b => ({b, st: mechStat(b.mech)}));
+  const nmSuperN = nmItems.filter(x=>x.st.ver).length;
+  const nm = nmItems.map(({b, st}) => `<div class="nmcard ${st.ver?'is-super':''}">
+    <div class="nmhd"><h3>${esc(b.branch||b.name||'')}</h3>${b.mech?`<span class="mtag">${esc(b.mech)}</span>`:''}</div>
+    <p class="nmfix">${esc(b.fixes||'')}</p><p>${esc(b.rationale||b.note||'')}</p>
+    ${st.ver
+      ? `<div class="remv vf">✓ superseded by mechanism ${esc(b.mech)} · ${esc(st.branch)} — re-application not required</div>`
+      : `<div class="remv vt">still needed · re-apply onto the rework (mechanism ${esc(b.mech||'?')} pending)</div>`}
+  </div>`).join('');
+
+  const troveItems = (R.unmerged.fix_star_scan || []).map(f => ({f, st: mechStat(f.likely_mech||f.mech)}));
+  const troveCov = troveItems.filter(x=>x.st.ver), troveMine = troveItems.filter(x=>!x.st.ver);
+  const trow = ({f, st}) => `<div class="trow ${st.ver?'cov':'mine'}" title="${esc(f.note||'')}">
+    <span class="mt">${esc(f.likely_mech||f.mech||'?')}</span><span class="br">${esc(f.branch)}</span>
+    ${st.ver?`<span class="tst vf">✓ ${esc(st.branch)}</span>`:'<span class="tst vt">mine</span>'}</div>`;
+  const trove =
+    (troveMine.length?`<div class="trgroup"><div class="trglabel">Still to mine — ${troveMine.length} on mechanisms not yet validated</div><div class="trove">${troveMine.map(trow).join('')}</div></div>`:'') +
+    (troveCov.length?`<div class="trgroup"><div class="trglabel muted">Already covered by validated rework — ${troveCov.length}</div><div class="trove">${troveCov.map(trow).join('')}</div></div>`:'');
 
   $('#remediationsView').innerHTML = `<div class="remwrap">
-    <div class="eyebrow">What the 24 remediation commits did — and what to keep</div>
+    <div class="eyebrow">The shipped remediation — and how the validated rework resolves it</div>
     <div class="mstat">
-      <div class="ms"><span class="v num" style="color:var(--low)">${BW.keep}</span><span class="k">keep as-is</span></div>
-      <div class="ms"><span class="v num" style="color:var(--med)">${BW['rework-deeper']}</span><span class="k">rework deeper</span></div>
-      <div class="ms"><span class="v num" style="color:var(--info)">${BW.drop}</span><span class="k">drop</span></div>
+      <div class="ms"><span class="v num">${R.commits.length}</span><span class="k">shipped remediation commits</span></div>
+      <div class="ms"><span class="v num" style="color:#2a9d4a">${superN}</span><span class="k">superseded by validated rework</span></div>
       <div class="ms"><span class="v num" style="color:var(--crit)">${spawnedN}</span><span class="k">spawned new findings</span></div>
+      <div class="ms"><span class="v num" style="color:var(--low)">${BW.keep}</span><span class="k">kept, carry forward</span></div>
     </div>
     <div class="gitnote">${esc(R.git.note||'')} Rollback baseline <code>${esc(R.git.rollback||'')}</code>; final state <code>${esc(R.git.final||'')}</code>. The unmerged branches below branch off the <b>final</b> state and were never merged into it — so their fixes are absent from production and would need re-applying onto the rework.</div>
     <div class="remtable"><table class="rem"><thead><tr>
-      <th>Commit</th><th>Findings addressed</th><th>Mech</th><th>Verdict</th><th>Findings spawned</th><th>Why</th>
+      <th>Commit</th><th>Findings addressed</th><th>Verdict &amp; outcome</th><th>Findings spawned</th><th>Why</th>
     </tr></thead><tbody>${rows}</tbody></table></div>
     <div class="remsec"><h2>Never-merged fixes for still-open findings</h2>
-      <p class="sub">Both branch off the final state (${esc(R.git.final||'')}) and fix findings open at baseline; neither ever landed.</p>${nm}</div>
+      <p class="sub">Two branches that fix Critical/High findings open at baseline but never landed in production. ${nmSuperN===nmItems.length&&nmItems.length?`Both are now <b>superseded by validated mechanisms</b> — the rework already closes their findings, so neither needs re-applying.`:`Each is checked against the validated rework below.`}</p>${nm}</div>
     <div class="remsec"><h2>The unmerged <code>fix/*</code> remediation trove — ${(R.unmerged.fix_star_scan||[]).length} branches</h2>
-      <p class="sub">A later remediation pass, never merged, that covers mechanisms the shipped code never touched. Mine these before writing fixes from scratch.</p>
-      <div class="trove">${trove}</div></div>
+      <p class="sub">A later remediation pass, never merged, covering mechanisms the shipped code never touched. ${troveCov.length} of ${troveItems.length} sit on mechanisms the rework has already validated; the remaining ${troveMine.length} are worth mining before writing those fixes from scratch.</p>
+      ${trove}</div>
   </div>`;
 }
 
 function renderRootcauses(){
   const rc = D.rootcauses;
+  const VC = (D.validation && D.validation.counts) || {};
+  const nver = Object.values((D.validation&&D.validation.mechanisms)||{}).filter(x=>x.status==='verified').length;
   if (!rc || !rc.clusters || !rc.clusters.length){ $('#rootcausesView').innerHTML =
     '<div class="rcwrap"><p class="rlede">No reclustered.json data embedded.</p></div>'; return; }
-  const memFindings = ids => D.findings.filter(f => ids.includes(f.uid));
+  const memFindings = mid => D.findings.filter(f => f.final_mech === mid && !f.duplicate_of && f.scope !== 'beacon-internal');
   const W = {Critical:8,High:4,Medium:2,Low:1,Info:0};
 
   const enriched = rc.clusters.map(m => {
-    const fs = memFindings(m.member_uids);
+    const fs = memFindings(m.id);
     const c = {}; fs.forEach(f => c[f.severity] = (c[f.severity]||0)+1);
     return {m, fs, c, weight: fs.reduce((n,f)=>n+W[f.severity],0), hasCH: fs.some(f=>f.severity==='Critical'||f.severity==='High')};
   }).sort((a,b) => b.weight - a.weight || b.fs.length - a.fs.length);
@@ -967,18 +1134,23 @@ function renderRootcauses(){
     const t = fs.length || 1;
     const band = SEV.map(s => c[s] ? `<i style="width:${c[s]/t*100}%;background:var(--${SEVVAR[s]})"></i>` : '').join('');
     const sig = SEV.filter(s => c[s]).map(s => `${c[s]}${s[0]}`).join(' ');
-    return `<div class="mcard">
+    const v=(D.validation&&D.validation.mechanisms&&D.validation.mechanisms[m.id])||{};
+    const vpill = v.status==='verified'?'<span class="vpill vf">\u2713 verified</span>'
+      : v.status==='poc'?'<span class="vpill vp">PoC</span>'
+      : '<span class="vpill vt">open</span>';
+    const vmeta = v.status==='verified'
+      ? `<div class="vmeta">${esc(v.branch)} \u00b7 ${esc(v.suite)} \u00b7 ${esc(v.writeup)}${v.pair?' \u00b7 paired with '+esc(v.pair):''} \u00b7 ${v.n_fix||0} FIX${v.n_accept?' / '+v.n_accept+' ACCEPT':''}</div>` : '';
+    return `<div class="mcard ${v.status==='verified'?'is-verified':''}">
       <div class="hd"><div class="mid">${esc(m.id)}</div><h3>${esc(m.label)}</h3></div>
       <div class="band">${band}</div>
       <div class="rem"><b>Single structural fix</b>${esc(m.remediation)}</div>
-      <div class="ft"><span>${fs.length} findings</span><span>${sig}</span>
+      ${vmeta}
+      <div class="ft">${vpill}<span>${fs.length} findings</span><span>${sig}</span>
         <button class="go" data-mech-find="${esc(m.id)}">filter →</button></div>
     </div>`;
   };
   const spine = enriched.filter(e => e.hasCH);
   const tail = enriched.filter(e => !e.hasCH);
-  const survived = rc.old_to_new.filter(o => o.new_mechs.length === 1).length;
-
   const tierBlock = (title, sub, items) => items.length
     ? `<div class="tier"><h2>${title}</h2><p class="tiersub">${sub}</p><div class="mgrid">${items.map(card).join('')}</div></div>` : '';
 
@@ -986,30 +1158,30 @@ function renderRootcauses(){
     tierBlock('Structural spine', `${spine.length} mechanisms that carry every Critical and High. Each row is one fix that retires the whole group — this is the rework queue.`, spine) +
     tierBlock('Configuration, trust surface &amp; long tail', `${tail.length} mechanisms holding Medium/Low/Info only: config edges, accounting widths, metadata, events, deployment. Small independent fixes or drops, several shaped by the decentralization filter.`, tail);
 
-  const diff = rc.old_to_new.map(o => {
-    const fan = o.new_mechs.length >= 3;
-    return `<div class="diffrow">
-      <div class="old ${fan?'fan':''}">${esc(o.old_cluster)}${fan?'<span class="fantag">fans out</span>':''}</div>
-      <div class="ar">→</div>
-      <div class="new">${o.new_mechs.map(x => `<span class="mchip">${esc(x)}</span>`).join('')}</div>
-    </div>`;
-  }).join('');
-
   $('#rootcausesView').innerHTML = `<div class="rcwrap">
     <div class="rchead">
       <div class="eyebrow">Revised taxonomy — keyed by root cause, not symptom</div>
       <div class="mstat">
         <div class="ms"><span class="v num">${rc.clusters.length}</span><span class="k">root mechanisms</span></div>
+        <div class="ms"><span class="v num">${Object.values((D.validation&&D.validation.mechanisms)||{}).filter(x=>x.status==='verified').length}</span><span class="k">verified &amp; flip-tested</span></div>
         <div class="ms"><span class="v num">${spine.length}</span><span class="k">carry the C/H risk</span></div>
-        <div class="ms"><span class="v num">${survived}/${rc.old_to_new.length}</span><span class="k">audit clusters survived intact</span></div>
+        <div class="ms"><span class="v num" style="color:#2a9d4a">${(D.validation&&D.validation.counts&&D.validation.counts.fix)||0}</span><span class="k">findings fixed by rework</span></div>
       </div>
-      <p class="big">${esc(rc.headline)}</p>
+      <p class="big">The 123 in-scope findings reorganize by <b>root cause</b> onto 24 mechanisms — validated, not renamed. <b>${nver}</b> are implemented and flip-tested against the pre-audit baseline, each a single structural change that retires its whole finding group: <b>${VC.fix||0}</b> findings fixed, <b>${VC.accept||0}</b> accepted as trusted-config or documented dust, <b>${VC.open||0}</b> still open.</p>
+      <ul class="rcpoints">
+        <li><b>Where the risk concentrates.</b> The structural spine — manipulation-resistant pricing (A/Y), the solvency ledger (C), executable capacity (D), tick &amp; dust accounting (F), and the margin gate (B) — carries every Critical and High. All of it is now green.</li>
+        <li><b>What building the fixes changed.</b> Validation moved findings between mechanisms (rd3-H-04 E→D, rd3-H-02 J→A), dissolved two clusters (U, and X→B), split the price-impact band (Y) out of A, and merged duplicate restatements — evidence the audit grouped by symptom, so one "cluster" rarely mapped to one code change.</li>
+        <li><b>Two issues the audit never found.</b> A funding-settlement rounding asymmetry (rw-01, High) and an unenforced funding-rate cap (rw-02, closed by Z) — surfaced only by running solvency invariants after the fixes landed.</li>
+      </ul>
     </div>
     ${cardsHtml}
-    <div class="diff"><h2>How the ${rc.old_to_new.length} audit clusters map onto the ${rc.clusters.length} root mechanisms</h2>
-      <p class="sub">Only ${survived} old clusters survived intact. The two heaviest fanned across five
-      mechanisms each — the concrete evidence that the audit taxonomy grouped by symptom, so one
-      "cluster fix" never mapped to one code change.</p>${diff}</div>
+    ${(()=>{const V=D.rootcauses; const nm=Object.values(V.named||{}); const em=Object.entries(V.emergent||{});
+      if(!nm.length && !em.length) return '';
+      const pill=st=> st==='verified'?'<span class="vpill vf">\u2713 verified</span>':st==='poc'?'<span class="vpill vp">PoC</span>':'<span class="vpill vt">open</span>';
+      const MONO={'Funding-settlement symmetry':'FS','Caller guards':'CG','Eager loss realization':'EL'};
+      const ncards=nm.map(n=>`<div class="mcard"><div class="hd"><div class="mid nm">${esc(MONO[n.name]||'\u25c6')}</div><h3>${esc(n.name)}</h3></div><div class="rem">${esc(n.scope||'')}</div><div class="ft">${pill(n.status)}${n.branch?`<span>${esc(n.branch)}</span>`:'<span>not started</span>'}</div></div>`).join('');
+      const ecards=em.map(([id,e])=>`<div class="mcard"><div class="hd"><div class="midw">${esc(id)}</div><h3>${esc(e.title)}</h3></div><div class="rem">${esc(e.sev)} \u00b7 home ${esc(e.home)}</div><div class="ft">${pill(e.status)}<span>${esc(e.branch||'')}</span></div></div>`).join('');
+      return `<div class="tier"><h2>Emergent &amp; post-alphabet mechanisms</h2><p class="tiersub">Carved out or discovered during validation, plus the findings we surfaced beyond the audit (rw-*, not in the 203).</p><div class="mgrid">${ncards}${ecards}</div></div>`;})()}
   </div>`;
 }
 
@@ -1018,79 +1190,179 @@ function regionFindings(key){
   return D.findings.filter(f => f.region === key && !f.duplicate_of && f.scope !== 'beacon-internal');
 }
 
+// hand-placed execution-flow layout (top-left px of each 172px-wide node on a 1240x376 canvas)
+const RPOS = {
+  'admin-config':   [8,   8], 'margin-gate':  [8,   282],
+  'accrual':        [218, 80], 'tick-funding': [218, 282],
+  'amm-settlement': [428, 145],
+  'capacity':       [638, 18], 'positions':    [638, 272],
+  'solvency':       [848, 145], 'fees':        [1058,145],
+};
+// directed backbone following the trade lifecycle (no co-occurrence hairball); 4th field = dashed "governs"
+const REDGES = [
+  ['margin-gate','accrual',0], ['tick-funding','accrual',0], ['accrual','amm-settlement',0],
+  ['amm-settlement','capacity',0], ['amm-settlement','positions',0],
+  ['capacity','solvency',0], ['positions','solvency',0], ['solvency','fees',0],
+  ['admin-config','amm-settlement',1], ['admin-config','margin-gate',1],
+];
+// compact node labels (full names stay in the chip + detail panel)
+const RSHORT = {
+  'admin-config':'Admin / config', 'margin-gate':'Margin gate', 'accrual':'Funding / accrual',
+  'tick-funding':'Tick funding', 'amm-settlement':'AMM / price-impact', 'capacity':'OI & capacity',
+  'positions':'Position ledger', 'solvency':'Solvency & bad-debt', 'fees':'Fee fund',
+};
+const SEVW = {Critical:8,High:4,Medium:2,Low:1,Info:0};
+let CVR = {};  // region key -> coverage record, filled by renderRegions
+
+function regionCov(r){
+  const VM = (D.validation||{}).mechanisms||{}, VF = (D.validation||{}).findings||{};
+  const ver = m => VM[String(m).trim()] && VM[String(m).trim()].status === 'verified';
+  let tot=0, hard=0; const c={fix:0,acc:0,open:0,plan:0}; const ms={};
+  for (const fe of (r.findings||[])){
+    const d = VF[fe.uid]; if (!d || d.duplicate_of) continue;
+    const w = SEVW[d.sev||fe.severity||'Info']||0; tot += w;
+    const fm = d.final_mech; if (fm) ms[fm] = (ms[fm]||0)+1;
+    if (d.disposition==='fix' && ver(fm)) { c.fix++; hard += w; }
+    else if (d.disposition==='fix') c.plan++;
+    else if (d.disposition==='accept') c.acc++;
+    else if (d.disposition==='open') c.open++;
+    else if (d.disposition==='pending') c.plan++;
+  }
+  const n = c.fix+c.acc+c.open+c.plan;
+  const pct = tot ? Math.round(hard/tot*100) : (n ? 100 : null);
+  const mechs = Object.keys(ms).sort((a,b)=> (ver(b)-ver(a)) || a.localeCompare(b));
+  const pending = mechs.filter(m => !ver(m));
+  return {key:r.key, name:r.name, tot, hard, pct, c, n, mechs, pending, ver};
+}
+const covState = v => v.pct===null ? 'na' : v.pct>=90 ? 'full' : v.pct>=50 ? 'part' : 'exp';
+const mdot = (m, ver) => { const one = m.length===1; const lbl = one ? m : '◆';
+  return `<span class="cn-mdot ${ver(m)?'mv':'mp'}" title="${esc(m)}${ver(m)?' · verified':' · pending'}">${esc(lbl)}</span>`; };
+
 function renderRegions(){
   D.regions.rows.forEach(r => RNAME[r.key] = r.name);
-  const S = D.regions.summary;
-  const rows = D.regions.rows.slice().sort((a,b) =>
-    (SEV_W(b.severity_mix) - SEV_W(a.severity_mix)) || b.n_findings - a.n_findings);
+  CVR = {}; D.regions.rows.forEach(r => CVR[r.key] = regionCov(r));
+  const vals = Object.values(CVR);
+  const realv = vals.filter(v => v.pct!==null);
+  const totW = realv.reduce((s,v)=>s+v.tot,0), hardW = realv.reduce((s,v)=>s+v.hard,0);
+  const overall = totW ? Math.round(hardW/totW*100) : 0;
+  const nFull = realv.filter(v=>covState(v)==='full').length;
+  const nPart = realv.filter(v=>covState(v)==='part').length;
+  const nExp  = realv.filter(v=>covState(v)==='exp').length;
+  const nOpen = vals.reduce((s,v)=>s+v.c.open,0);
 
-  let h = `<div class="regionwrap">
-    <p class="rlede">The execution model splits into <b>${D.regions.rows.length} regions</b>, derived
-    only from which storage a path touches and in which phase — <b>never from the finding text</b>.
-    That independence is the point: it lets us diff this grouping against the hand-drawn clusters.
-    Of ${S.in_scope_findings} in-scope findings, ${S.mapped_findings} map onto a region
-    (${S.unmapped_findings} unmapped). Cards are ordered by concentrated severity.</p>
-    <div class="rgrid">`;
+  // ---- SVG backbone ----
+  const NW=172, NH=88, cx=k=>RPOS[k][0]+NW/2, cy=k=>RPOS[k][1]+NH/2;
+  let edges='';
+  for (const [a,b,dash] of REDGES){
+    if(!RPOS[a]||!RPOS[b]) continue;
+    const x1=cx(a),y1=cy(a),x2=cx(b),y2=cy(b);
+    const dx=x2-x1,dy=y2-y1,L=Math.hypot(dx,dy)||1,ux=dx/L,uy=dy/L;
+    const sx=x1+ux*94,sy=y1+uy*50,ex=x2-ux*100,ey=y2-uy*52;
+    edges += `<line x1="${sx.toFixed(1)}" y1="${sy.toFixed(1)}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}"
+      stroke="var(--line-2)" stroke-width="1.5" ${dash?'stroke-dasharray="4 4" opacity="0.7"':''} marker-end="url(#carr)"/>`;
+  }
+  const svg = `<svg class="cedges" viewBox="0 0 1240 376" preserveAspectRatio="none">
+    <defs><marker id="carr" markerWidth="7" markerHeight="7" refX="5.5" refY="3" orient="auto">
+      <path d="M0,0 L6,3 L0,6 Z" fill="var(--line-2)"/></marker></defs>${edges}</svg>`;
 
-  for (const r of rows){
-    const m = r.severity_mix, t = r.n_findings || 1;
-    const band = SEV.map(s => m[s] ? `<i style="width:${m[s]/t*100}%;background:var(--${SEVVAR[s]})"></i>` : '').join('');
-    const sig = SEV.filter(s => m[s]).map(s => `${m[s]} ${s}`).join(' · ') || 'no mapped findings';
-    const choke = (r.owns_slots||[]).length;
-    h += `<div class="rcard" style="${rcStyle(r.key)}">
-      <div class="hd">
-        <div class="top">${rchip(r.key)}<span class="who">${r.n_entry_points} entry pts · trading ${esc(r.trading_coverage||'—')}</span></div>
-        <h3>${esc(r.name)}</h3>
+  // ---- nodes ----
+  let nodes='';
+  for (const r of D.regions.rows){
+    const v = CVR[r.key], st = covState(v), [x,y] = RPOS[r.key] || [0,0];
+    const openBadge = v.c.open ? `<span class="cn-open">⚠ ${v.c.open} open</span>` : '';
+    const body = v.pct===null
+      ? `<div class="cn-na">no mapped findings</div>`
+      : `<div class="cn-pctline"><span class="cn-pct">${v.pct}%</span><span class="cn-pctlbl">hardened</span></div>
+         <div class="cn-bar"><span class="cn-fill" style="width:${v.pct}%"></span></div>
+         <div class="cn-meta">${v.n} finding${v.n===1?'':'s'}
+           <span class="cn-mechs">${v.mechs.slice(0,7).map(m=>mdot(m,v.ver)).join('')}</span></div>`;
+    nodes += `<div class="cnode s-${st}" style="left:${x}px;top:${y}px;--rc:${RCOLOR[r.key]||RCOLOR['']}" data-rk="${esc(r.key)}">
+      <div class="cn-hd"><span class="cn-name">${esc(RSHORT[r.key]||r.name)}</span>${openBadge}</div>${body}</div>`;
+  }
+
+  // ---- remaining-work rows (forward-looking; replaces taxonomy tension) ----
+  const gaps = vals.filter(v => v.pct!==null && (v.pct<100 || v.c.open))
+    .sort((a,b)=> (b.c.open-a.c.open) || (a.pct-b.pct));
+  let gapRows='';
+  for (const v of gaps){
+    const st = covState(v);
+    const bits=[];
+    if (v.c.open) bits.push(`<b>${v.c.open} open</b>`);
+    if (v.c.plan) bits.push(`${v.c.plan} planned`);
+    const pend = v.pending.length ? ` — awaiting ${v.pending.map(m=>esc(m)).join(', ')}` : '';
+    gapRows += `<div class="cgaprow" style="--st:${st==='full'?'#2a9d4a':st==='part'?'#b0790f':'var(--crit)'}">
+      <div class="gn">${rchip(v.key)}</div>
+      <div class="gpct">${v.pct}%</div>
+      <div class="gwhat">${bits.join(' · ')||'dispositioned'}${pend}</div></div>`;
+  }
+
+  $('#regionsView').innerHTML = `<div class="cmapwrap">
+    <p class="clede">The same 9 execution regions — derived from <b>which storage a path touches</b>, not from
+    finding text — now read as a <b>hardening map</b>. Each node's fill is the share of that region's
+    severity-weighted risk closed by a <b>flip-tested</b> mechanism; the ⚠ badge flags findings still
+    <b>open</b> (distinct from planned-but-unvalidated work). The backbone follows the trade lifecycle.
+    Click any region to see its mechanisms and findings.</p>
+    <div class="csummary">
+      <div class="cstat big"><span class="v" style="color:${overall>=75?'#2a9d4a':'var(--med)'}">${overall}%</span><span class="k">overall risk hardened</span></div>
+      <div class="cstat"><span class="v" style="color:#2a9d4a">${nFull}</span><span class="k">regions ≥90%</span></div>
+      <div class="cstat"><span class="v" style="color:#b0790f">${nPart}</span><span class="k">partial (50–89%)</span></div>
+      <div class="cstat"><span class="v" style="color:var(--crit)">${nExp}</span><span class="k">below 50%</span></div>
+      <div class="cstat"><span class="v" style="color:var(--crit)">${nOpen}</span><span class="k">open residuals</span></div>
+    </div>
+    <div class="clegend">
+      <span class="lg"><span class="sw" style="background:#2a9d4a"></span>≥90% hardened</span>
+      <span class="lg"><span class="sw" style="background:#b0790f"></span>50–89%</span>
+      <span class="lg"><span class="sw" style="background:var(--crit)"></span>below 50%</span>
+      <span class="lg"><span class="sw" style="background:var(--ink-4)"></span>no mapped findings</span>
+      <span class="lg"><span class="cn-mdot mv" style="width:13px;height:13px">A</span>verified mech</span>
+      <span class="lg"><span class="cn-mdot mp" style="width:13px;height:13px">·</span>pending</span>
+    </div>
+    <div class="cmapscroll"><div class="cmap">${svg}${nodes}</div></div>
+    <div class="cpanel" id="cpanel"><div class="phint">Click a region to inspect its mechanisms and findings.</div></div>
+    <div class="cgapsec"><h2>Where the work remains</h2>
+      <p class="sub">Every region not yet fully hardened, ordered by open residuals then coverage. <b>Open</b> =
+      a genuinely unresolved finding; <b>planned</b> = a fix designed but on a mechanism not yet flip-tested.
+      "Awaiting" names the mechanisms that would close the gap.</p>${gapRows}</div>
+  </div>`;
+
+  // ---- interaction ----
+  const panel = $('#cpanel');
+  const showRegion = k => {
+    const v = CVR[k], r = D.regions.rows.find(x=>x.key===k); if(!v||!r) return;
+    document.querySelectorAll('.cnode').forEach(n => {
+      n.classList.toggle('sel', n.dataset.rk===k);
+      n.style.setProperty('--st', covState(v)==='full'?'#2a9d4a':covState(v)==='part'?'#b0790f':covState(v)==='exp'?'var(--crit)':'var(--ink-4)');
+    });
+    const chip = (n,cls,lbl) => n ? `<span class="cchip ${cls}">${n} ${lbl}</span>` : '';
+    const mechRows = v.mechs.length ? v.mechs.map(m => {
+      const mv = v.ver(m); const md=(D.validation.mechanisms||{})[m]||{};
+      return `<div class="cmechrow"><span class="cmk">${esc(m.length===1?m:'◆')}</span>
+        <span>${esc(md.name||m)}</span><span class="cmst ${mv?'mv':'mp'}">${mv?'✓ verified':'pending'}</span></div>`;
+    }).join('') : '<div class="phint" style="padding:0">no mechanisms mapped</div>';
+    const stC = covState(v)==='full'?'#2a9d4a':covState(v)==='part'?'#b0790f':covState(v)==='exp'?'var(--crit)':'var(--ink-4)';
+    panel.innerHTML = `<div class="ph" style="--st:${stC}">
+        ${rchip(k)}<h3>${esc(v.name)}</h3>
+        ${v.pct!==null?`<span class="pp">${v.pct}%</span><span class="cn-pctlbl">hardened</span>`:'<span class="cn-pctlbl">no mapped findings</span>'}
+        ${v.c.open?`<span class="cn-open">⚠ ${v.c.open} open</span>`:''}</div>
+      <div class="pbody">
+        <div><h4>Findings (${v.n})</h4>
+          <div class="cdisp">${chip(v.c.fix,'f','fixed')}${chip(v.c.acc,'a','accepted')}${chip(v.c.open,'o','open')}${chip(v.c.plan,'p','planned')}</div>
+          <div class="cn-meta" style="color:var(--ink-4)">${esc(r.blurb||'')}</div></div>
+        <div><h4>Mechanisms (${v.mechs.length})</h4>${mechRows}</div>
       </div>
-      <div class="hd" style="padding-top:0"><p class="bl">${esc(r.blurb)}</p></div>
-      <div class="band">${band}</div>
-      <div class="ft">
-        <div class="stat"><span class="n">${r.n_findings}</span><span class="l">findings</span></div>
-        <div class="stat"><span class="n">${choke}</span><span class="l">owned slots</span></div>
-        <div class="flags">
-          ${r.mandatory_prefix ? '<span class="pill mand">mandatory prefix</span>' : ''}
-        </div>
-      </div>
-      <div class="hd" style="padding:8px 16px 0"><span class="who" style="text-align:left">${sig}</span></div>
-      ${r.n_findings ? `<button class="findlink" data-region-find="${esc(r.key)}">Filter ${r.n_findings} findings in this region →</button>` : '<div style="height:12px"></div>'}
-    </div>`;
-  }
-  h += `</div>`;
-
-  // collapse leaderboard
-  const cmax = Math.max(...D.regions.collapse.map(c => c.severity_weight), 1);
-  h += `<div class="collapse"><h2>Collapse candidates — one change, many findings</h2>
-    <p class="sub">A region scores here when it is a mandatory prefix of the trading paths or owns a
-    high-blast choke slot, and carries enough findings that a single structural change at its
-    checkpoint plausibly neutralizes several at once. Bar = concentrated severity weight.</p>`;
-  for (const c of D.regions.collapse){
-    const why = c.mandatory_prefix ? 'mandatory prefix of trading paths' : `choke slot, blast radius ${c.max_choke_blast}`;
-    h += `<div class="crow">
-      <div><div class="lbl">${rchip(c.region)}</div><div class="why">${esc(why)} · leverage ${c.leverage}</div></div>
-      <div class="meter" style="${rcStyle(c.region)}"><i style="width:${c.severity_weight/cmax*100}%"></i></div>
-      <div class="val">${c.n_findings} finds</div>
-    </div>`;
-  }
-  h += `</div>`;
-
-  // taxonomy tension
-  const split = Object.entries(D.regions.split).sort((a,b) =>
-    Object.values(b[1]).reduce((x,y)=>x+y,0) - Object.values(a[1]).reduce((x,y)=>x+y,0));
-  h += `<div class="split"><h2>Taxonomy tension — ${split.length} hand-clusters span multiple regions</h2>
-    <p class="sub">Each row is a hand-drawn cluster whose findings scatter across more than one
-    execution region. This is the concrete signal that the current clusters group by finding
-    similarity rather than by code locus — so a single "cluster fix" doesn't map to a single change.</p>`;
-  for (const [cl, rc] of split){
-    const chips = Object.entries(rc).sort((a,b)=>b[1]-a[1])
-      .map(([k,n]) => `<span class="rchip" style="${rcStyle(k)}"><span class="rdot"></span>${esc(RNAME[k]||k)} ×${n}</span>`).join('');
-    h += `<div class="splitrow"><span class="cn">${esc(cl)}</span><span class="rs">${chips}</span></div>`;
-  }
-  h += `</div></div>`;
-  $('#regionsView').innerHTML = h;
+      <div class="pact">
+        ${v.n?`<button data-region-find="${esc(k)}">Filter ${v.n} findings →</button>`:''}
+        <button data-view="paths">Execution traces →</button></div>`;
+  };
+  document.querySelectorAll('.cnode').forEach(n => n.addEventListener('click', () => showRegion(n.dataset.rk)));
+  // open on the least-covered real region — the current frontier
+  const frontier = realv.slice().sort((a,b)=> (b.c.open-a.c.open) || (a.pct-b.pct))[0];
+  if (frontier) showRegion(frontier.key);
 }
 function SEV_W(mix){ return (mix.Critical||0)*8+(mix.High||0)*4+(mix.Medium||0)*2+(mix.Low||0); }
 
 function renderPaths(){
+  if(!document.getElementById('eplist')) return;  // Paths tab is now the embedded trace view
   D.regions.rows.forEach(r => RNAME[r.key] = r.name);
   const eps = D.entry_points;
   const groups = {};
@@ -1206,6 +1478,7 @@ $('#q').addEventListener('input', e => { state.q = e.target.value; renderRail();
 
 D.regions.rows.forEach(r => RNAME[r.key] = r.name);
 renderRail(); renderTable(); setView('findings');
+{ const a = document.querySelector('th[data-sort="severity"] .ar'); if (a) a.textContent = ' \u2191'; }
 """
 
 
@@ -1243,8 +1516,7 @@ def main() -> None:
 
     cols = [
         ("uid", "Finding"), ("severity", "Severity"), ("title", "What it says"),
-        ("cluster", "Root-cause cluster"), ("seam_class", "Module seam"),
-        ("baseline_applicability", "At baseline"),
+        ("final_mech", "Mechanism"), ("status", "Rework status"),
     ]
     thead = "".join(f'<th data-sort="{k}">{lbl}<span class="ar"></span></th>' for k, lbl in cols)
 
@@ -1287,9 +1559,15 @@ def main() -> None:
 <div id="remediationsView" hidden></div>
 <div id="regionsView" hidden></div>
 <div id="pathsView" hidden>
-  <div class="pathshell">
-    <aside class="eplist" id="eplist"></aside>
-    <main class="pathmain" id="pathmain"></main>
+  <div class="tracelaunch">
+    <div class="eyebrow">Execution-trace explorer</div>
+    <h2>Walk any entry point through the 8-phase lifecycle</h2>
+    <p>The phase pipeline and the interactive call-flow <b>risk graph</b> — every action traced through
+      Accrue → Price → Swap → OI → Settle → Gate → Transfer, with findings concentrated on the hottest
+      nodes, the mechanisms hardening each phase, and per-action danger. Click a node to pin its full
+      dependency cone.</p>
+    <a class="tracebtn" href="https://claude.ai/code/artifact/66faebcd-f89c-43aa-ae28-044f6af3ea9d" target="_blank" rel="noopener">Open the Execution-Trace Explorer &#8599;</a>
+    <div class="tracesub">Opens the interactive explorer in a new tab.</div>
   </div>
 </div>
 

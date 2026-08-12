@@ -1,0 +1,1528 @@
+{
+ "mechanisms": {
+  "A": {
+   "name": "Manipulation-resistant risk pricing",
+   "status": "verified",
+   "branch": "rework/verify-A",
+   "suite": "184/184",
+   "writeup": "A_Y.md",
+   "pair": "Y",
+   "n_fix": 9,
+   "n_accept": 3
+  },
+  "Y": {
+   "name": "Index-anchored price-impact band",
+   "status": "verified",
+   "branch": "rework/verify-A",
+   "suite": "184/184",
+   "writeup": "A_Y.md",
+   "pair": "A",
+   "n_fix": 3,
+   "n_accept": 0
+  },
+  "B": {
+   "name": "Initial-margin gate keyed on exposure change",
+   "status": "verified",
+   "branch": "rework/verify-B",
+   "suite": "182/182",
+   "writeup": "B.md",
+   "pair": null,
+   "n_fix": 4,
+   "n_accept": 0
+  },
+  "C": {
+   "name": "Solvency-ledger consistency",
+   "status": "verified",
+   "branch": "rework/verify-C",
+   "suite": "182/182",
+   "writeup": "C.md",
+   "pair": null,
+   "n_fix": 5,
+   "n_accept": 0
+  },
+  "D": {
+   "name": "Executable capacity",
+   "status": "verified",
+   "branch": "rework/verify-D",
+   "suite": "183/183",
+   "writeup": "D.md",
+   "pair": null,
+   "n_fix": 7,
+   "n_accept": 0
+  },
+  "E": {
+   "name": "Fee basis, config validation, rounding",
+   "status": "verified",
+   "branch": "rework/verify-E",
+   "suite": "182/182",
+   "writeup": "E.md",
+   "pair": null,
+   "n_fix": 4,
+   "n_accept": 14
+  },
+  "F": {
+   "name": "Tick-traversal & maker/dust accounting",
+   "status": "verified",
+   "branch": "rework/verify-F",
+   "suite": "182/182",
+   "writeup": "F.md",
+   "pair": null,
+   "n_fix": 4,
+   "n_accept": 2
+  },
+  "G": {
+   "name": "Beacon liveness & index-domain validation",
+   "status": "verified",
+   "branch": "rework/verify-G-I",
+   "suite": "182/182",
+   "writeup": "G_I.md",
+   "pair": "I",
+   "n_fix": 5,
+   "n_accept": 3
+  },
+  "I": {
+   "name": "AMM-spot integrity",
+   "status": "verified",
+   "branch": "rework/verify-G-I",
+   "suite": "182/182",
+   "writeup": "G_I.md",
+   "pair": "G",
+   "n_fix": 3,
+   "n_accept": 0
+  },
+  "J": {
+   "name": "Checkpointed accrual at boundaries",
+   "status": "verified",
+   "branch": "rework/verify-J",
+   "suite": "182/182",
+   "writeup": "J.md",
+   "pair": null,
+   "n_fix": 6,
+   "n_accept": 1
+  },
+  "K": {
+   "name": "Swap-fee insolvency waterfall",
+   "status": "verified",
+   "branch": "rework/verify-K-L",
+   "suite": "182/182",
+   "writeup": "K_L.md",
+   "pair": "L",
+   "n_fix": 3,
+   "n_accept": 1
+  },
+  "L": {
+   "name": "Cost/loss-inclusive valuation",
+   "status": "verified",
+   "branch": "rework/verify-K-L",
+   "suite": "182/182",
+   "writeup": "K_L.md",
+   "pair": "K",
+   "n_fix": 5,
+   "n_accept": 0
+  },
+  "N": {
+   "name": "Unblockable liquidation fallback",
+   "status": "verified",
+   "branch": "rework/verify-N",
+   "suite": "182/182",
+   "writeup": "N.md",
+   "pair": null,
+   "n_fix": 2,
+   "n_accept": 0
+  },
+  "Z": {
+   "name": "Funding magnitude clamp",
+   "status": "verified",
+   "branch": "rework/verify-Z",
+   "suite": "188/188",
+   "writeup": "Z.md",
+   "pair": null,
+   "n_fix": 0,
+   "n_accept": 0
+  },
+  "H": {
+   "name": "Maker->taker conversion parity",
+   "status": "verified",
+   "branch": "rework/verify-H",
+   "suite": "184/184",
+   "writeup": "H.md",
+   "pair": null,
+   "n_fix": 4,
+   "n_accept": 0
+  },
+  "M": {
+   "name": "Type-boundary arithmetic",
+   "status": "todo",
+   "branch": "",
+   "suite": "",
+   "writeup": "",
+   "pair": null,
+   "n_fix": 0,
+   "n_accept": 0
+  },
+  "O": {
+   "name": "Module trust surface",
+   "status": "verified",
+   "branch": "rework/verify-O-P",
+   "suite": "182/182",
+   "writeup": "O_P.md",
+   "pair": null,
+   "n_fix": 2,
+   "n_accept": 1
+  },
+  "P": {
+   "name": "Timelock lifecycle",
+   "status": "verified",
+   "branch": "rework/verify-O-P",
+   "suite": "182/182",
+   "writeup": "O_P.md",
+   "pair": null,
+   "n_fix": 2,
+   "n_accept": 0
+  },
+  "Q": {
+   "name": "Metadata / view surface",
+   "status": "todo",
+   "branch": "",
+   "suite": "",
+   "writeup": "",
+   "pair": null,
+   "n_fix": 0,
+   "n_accept": 0
+  },
+  "R": {
+   "name": "Event fidelity",
+   "status": "todo",
+   "branch": "",
+   "suite": "",
+   "writeup": "",
+   "pair": null,
+   "n_fix": 0,
+   "n_accept": 0
+  },
+  "S": {
+   "name": "Deployment / env config",
+   "status": "todo",
+   "branch": "",
+   "suite": "",
+   "writeup": "",
+   "pair": null,
+   "n_fix": 0,
+   "n_accept": 0
+  },
+  "T": {
+   "name": "Permissionless pool init",
+   "status": "todo",
+   "branch": "",
+   "suite": "",
+   "writeup": "",
+   "pair": null,
+   "n_fix": 0,
+   "n_accept": 0
+  },
+  "V": {
+   "name": "NFT self-transfer approvals",
+   "status": "todo",
+   "branch": "",
+   "suite": "",
+   "writeup": "",
+   "pair": null,
+   "n_fix": 0,
+   "n_accept": 0
+  },
+  "W": {
+   "name": "Swap/open-path work bounds",
+   "status": "todo",
+   "branch": "",
+   "suite": "",
+   "writeup": "",
+   "pair": null,
+   "n_fix": 0,
+   "n_accept": 0
+  }
+ },
+ "named": {
+  "Funding-settlement symmetry": {
+   "name": "Funding-settlement symmetry",
+   "status": "poc",
+   "branch": "rework/probe-funding-symmetry",
+   "writeup": "lessons.md",
+   "scope": "Consistent funding-leg rounding + belowX96->withinX96 handoff (rw-01)"
+  },
+  "Caller guards": {
+   "name": "Caller guards",
+   "status": "todo",
+   "branch": "",
+   "writeup": "A_Y.md",
+   "scope": "Caller-side execution guards (A's Change 4): rd2-H-03, rd3-H-01, rd3-L-16, rd1-M-06"
+  },
+  "Eager loss realization": {
+   "name": "Eager loss realization",
+   "status": "open",
+   "branch": "rework/verify-K-L",
+   "writeup": "K_L.md",
+   "scope": "Settle losses before an exit is paid: rd2-M-01, rd1-M-18"
+  }
+ },
+ "findings": {
+  "rd3-H-01": {
+   "plan_mech": "A",
+   "final_mech": "Caller guards",
+   "disposition": "open",
+   "verified": false,
+   "reattributed_from": "A",
+   "duplicate_of": null,
+   "poc": true,
+   "sev": "High"
+  },
+  "rd3-L-16": {
+   "plan_mech": "A",
+   "final_mech": "Caller guards",
+   "disposition": "open",
+   "verified": false,
+   "reattributed_from": "A",
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Low"
+  },
+  "rd3-C-02": {
+   "plan_mech": "A",
+   "final_mech": "A",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": true,
+   "sev": "Critical"
+  },
+  "rd3-H-07": {
+   "plan_mech": "A",
+   "final_mech": "A",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": true,
+   "sev": "High"
+  },
+  "rd1-M-13": {
+   "plan_mech": "A",
+   "final_mech": "A",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd3-M-09": {
+   "plan_mech": "A",
+   "final_mech": "A",
+   "disposition": "accept",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd3-M-03": {
+   "plan_mech": "A",
+   "final_mech": "A",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd2-H-01": {
+   "plan_mech": "A",
+   "final_mech": "A",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": true,
+   "sev": "High"
+  },
+  "rd2-H-03": {
+   "plan_mech": "A",
+   "final_mech": "Caller guards",
+   "disposition": "open",
+   "verified": false,
+   "reattributed_from": "A",
+   "duplicate_of": null,
+   "poc": true,
+   "sev": "High"
+  },
+  "rd3-H-09": {
+   "plan_mech": "A",
+   "final_mech": "A",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": true,
+   "sev": "High"
+  },
+  "rd1-M-06": {
+   "plan_mech": "A",
+   "final_mech": "Caller guards",
+   "disposition": "open",
+   "verified": false,
+   "reattributed_from": "A",
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd3-M-07": {
+   "plan_mech": "A",
+   "final_mech": "A",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd3-M-18": {
+   "plan_mech": "A",
+   "final_mech": "A",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd1-I-02": {
+   "plan_mech": "A",
+   "final_mech": "A",
+   "disposition": "accept",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd3-I-07": {
+   "plan_mech": "A",
+   "final_mech": "A",
+   "disposition": "accept",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd3-L-14": {
+   "plan_mech": "E",
+   "final_mech": "E",
+   "disposition": "accept",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Low"
+  },
+  "rd1-H-04": {
+   "plan_mech": "E",
+   "final_mech": "E",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": true,
+   "sev": "High"
+  },
+  "rd3-H-04": {
+   "plan_mech": "E",
+   "final_mech": "D",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": "E",
+   "duplicate_of": null,
+   "poc": true,
+   "sev": "High"
+  },
+  "rd3-L-03": {
+   "plan_mech": "E",
+   "final_mech": "E",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Low"
+  },
+  "rd3-I-04": {
+   "plan_mech": "E",
+   "final_mech": "E",
+   "disposition": "accept",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd3-I-23": {
+   "plan_mech": "E",
+   "final_mech": "E",
+   "disposition": "accept",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd2-L-09": {
+   "plan_mech": "E",
+   "final_mech": "E",
+   "disposition": "accept",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Low"
+  },
+  "rd3-L-02": {
+   "plan_mech": "E",
+   "final_mech": "E",
+   "disposition": "accept",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Low"
+  },
+  "rd3-L-10": {
+   "plan_mech": "E",
+   "final_mech": "E",
+   "disposition": "accept",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Low"
+  },
+  "rd2-I-12": {
+   "plan_mech": "E",
+   "final_mech": "E",
+   "disposition": "accept",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd3-I-21": {
+   "plan_mech": "E",
+   "final_mech": "E",
+   "disposition": "accept",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd1-M-16": {
+   "plan_mech": "E",
+   "final_mech": "E",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd3-M-08": {
+   "plan_mech": "E",
+   "final_mech": "E",
+   "disposition": "accept",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd1-L-08": {
+   "plan_mech": "E",
+   "final_mech": "E",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Low"
+  },
+  "rd3-L-15": {
+   "plan_mech": "E",
+   "final_mech": "E",
+   "disposition": "accept",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Low"
+  },
+  "rd3-I-13": {
+   "plan_mech": "E",
+   "final_mech": "E",
+   "disposition": "accept",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd3-I-14": {
+   "plan_mech": "E",
+   "final_mech": "E",
+   "disposition": "accept",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd3-H-08": {
+   "plan_mech": "E",
+   "final_mech": "A",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": "E",
+   "duplicate_of": null,
+   "poc": true,
+   "sev": "High"
+  },
+  "rd3-I-09": {
+   "plan_mech": "E",
+   "final_mech": "E",
+   "disposition": "accept",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd1-L-07": {
+   "plan_mech": "E",
+   "final_mech": "E",
+   "disposition": "accept",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Low"
+  },
+  "rd2-C-01": {
+   "plan_mech": "F",
+   "final_mech": "F",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": true,
+   "sev": "Critical"
+  },
+  "rd2-C-02": {
+   "plan_mech": "F",
+   "final_mech": "F",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": true,
+   "sev": "Critical"
+  },
+  "rd2-L-10": {
+   "plan_mech": "F",
+   "final_mech": "F",
+   "disposition": "accept",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": "rd3-L-07",
+   "poc": false,
+   "sev": "Low"
+  },
+  "rd3-M-21": {
+   "plan_mech": "F",
+   "final_mech": "F",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd3-L-12": {
+   "plan_mech": "F",
+   "final_mech": "F",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Low"
+  },
+  "rd2-I-10": {
+   "plan_mech": "F",
+   "final_mech": "F",
+   "disposition": "accept",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd2-I-16": {
+   "plan_mech": "D",
+   "final_mech": "D",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd2-H-04": {
+   "plan_mech": "D",
+   "final_mech": "D",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": true,
+   "sev": "High"
+  },
+  "rd2-H-07": {
+   "plan_mech": "D",
+   "final_mech": "D",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": true,
+   "sev": "High"
+  },
+  "rd3-H-06": {
+   "plan_mech": "D",
+   "final_mech": "D",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": true,
+   "sev": "High"
+  },
+  "rd3-M-06": {
+   "plan_mech": "D",
+   "final_mech": "D",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd3-I-12": {
+   "plan_mech": "D",
+   "final_mech": "D",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd2-M-05": {
+   "plan_mech": "C",
+   "final_mech": "C",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd1-H-11": {
+   "plan_mech": "C",
+   "final_mech": "C",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": true,
+   "sev": "High"
+  },
+  "rd2-H-02": {
+   "plan_mech": "C",
+   "final_mech": "C",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": true,
+   "sev": "High"
+  },
+  "rd2-H-05": {
+   "plan_mech": "C",
+   "final_mech": "C",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": true,
+   "sev": "High"
+  },
+  "rd2-M-06": {
+   "plan_mech": "C",
+   "final_mech": "C",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd1-H-03": {
+   "plan_mech": "J",
+   "final_mech": "J",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": true,
+   "sev": "High"
+  },
+  "rd3-H-02": {
+   "plan_mech": "J",
+   "final_mech": "A",
+   "disposition": "open",
+   "verified": false,
+   "reattributed_from": "J",
+   "duplicate_of": null,
+   "poc": true,
+   "sev": "High"
+  },
+  "rd3-L-17": {
+   "plan_mech": "J",
+   "final_mech": "J",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Low"
+  },
+  "rd2-I-04": {
+   "plan_mech": "J",
+   "final_mech": "J",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd2-I-06": {
+   "plan_mech": "J",
+   "final_mech": "J",
+   "disposition": "accept",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd1-M-15": {
+   "plan_mech": "J",
+   "final_mech": "J",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd2-I-03": {
+   "plan_mech": "J",
+   "final_mech": "J",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd3-M-11": {
+   "plan_mech": "J",
+   "final_mech": "G",
+   "disposition": "accept",
+   "verified": false,
+   "reattributed_from": "J",
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd1-M-05": {
+   "plan_mech": "J",
+   "final_mech": "J",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd3-L-09": {
+   "plan_mech": "J",
+   "final_mech": "G",
+   "disposition": "accept",
+   "verified": false,
+   "reattributed_from": "J",
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Low"
+  },
+  "rd3-C-01": {
+   "plan_mech": "B",
+   "final_mech": "B",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": true,
+   "sev": "Critical"
+  },
+  "rd1-H-06": {
+   "plan_mech": "B",
+   "final_mech": "B",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": true,
+   "sev": "High"
+  },
+  "rd3-M-22": {
+   "plan_mech": "B",
+   "final_mech": "B",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd1-M-08": {
+   "plan_mech": "L",
+   "final_mech": "L",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd1-M-18": {
+   "plan_mech": "L",
+   "final_mech": "Eager loss realization",
+   "disposition": "open",
+   "verified": false,
+   "reattributed_from": "L",
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd2-M-01": {
+   "plan_mech": "L",
+   "final_mech": "Eager loss realization",
+   "disposition": "open",
+   "verified": false,
+   "reattributed_from": "L",
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd2-M-02": {
+   "plan_mech": "L",
+   "final_mech": "L",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd2-M-03": {
+   "plan_mech": "L",
+   "final_mech": "L",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd3-M-16": {
+   "plan_mech": "L",
+   "final_mech": "L",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd2-I-17": {
+   "plan_mech": "L",
+   "final_mech": "L",
+   "disposition": "duplicate",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": "rd3-M-16",
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd1-M-17": {
+   "plan_mech": "H",
+   "final_mech": "H",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd2-M-13": {
+   "plan_mech": "H",
+   "final_mech": "H",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd3-M-14": {
+   "plan_mech": "H",
+   "final_mech": "H",
+   "disposition": "duplicate",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": "rd1-M-17",
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd2-I-11": {
+   "plan_mech": "H",
+   "final_mech": "H",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd1-H-07": {
+   "plan_mech": "H",
+   "final_mech": "H",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": true,
+   "sev": "High"
+  },
+  "rd1-H-10": {
+   "plan_mech": "G",
+   "final_mech": "G",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": true,
+   "sev": "High"
+  },
+  "rd2-I-01": {
+   "plan_mech": "G",
+   "final_mech": "G",
+   "disposition": "accept",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd1-L-12": {
+   "plan_mech": "G",
+   "final_mech": "G",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Low"
+  },
+  "rd2-L-14": {
+   "plan_mech": "G",
+   "final_mech": "G",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Low"
+  },
+  "rd2-L-11": {
+   "plan_mech": "G",
+   "final_mech": "G",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Low"
+  },
+  "rd3-M-02b": {
+   "plan_mech": "G",
+   "final_mech": "G",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd1-M-07": {
+   "plan_mech": "K",
+   "final_mech": "K",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd3-M-20": {
+   "plan_mech": "K",
+   "final_mech": "K",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd2-L-08": {
+   "plan_mech": "K",
+   "final_mech": "K",
+   "disposition": "accept",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Low"
+  },
+  "rd3-L-11": {
+   "plan_mech": "K",
+   "final_mech": "K",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Low"
+  },
+  "rd1-L-09": {
+   "plan_mech": "L",
+   "final_mech": "L",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Low"
+  },
+  "rd3-I-11": {
+   "plan_mech": "M",
+   "final_mech": "M",
+   "disposition": "pending",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd3-I-06": {
+   "plan_mech": "M",
+   "final_mech": "M",
+   "disposition": "pending",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd3-M-19": {
+   "plan_mech": "M",
+   "final_mech": "M",
+   "disposition": "pending",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd2-L-01": {
+   "plan_mech": "M",
+   "final_mech": "M",
+   "disposition": "pending",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Low"
+  },
+  "rd3-I-01": {
+   "plan_mech": "M",
+   "final_mech": "M",
+   "disposition": "pending",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd3-I-18": {
+   "plan_mech": "M",
+   "final_mech": "M",
+   "disposition": "pending",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd3-I-24": {
+   "plan_mech": "M",
+   "final_mech": "M",
+   "disposition": "pending",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd3-I-20": {
+   "plan_mech": "M",
+   "final_mech": "M",
+   "disposition": "pending",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd2-M-12": {
+   "plan_mech": "I",
+   "final_mech": "I",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd3-M-04": {
+   "plan_mech": "I",
+   "final_mech": "I",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd3-I-10": {
+   "plan_mech": "I",
+   "final_mech": "I",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd1-M-11": {
+   "plan_mech": "N",
+   "final_mech": "N",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd1-M-19": {
+   "plan_mech": "N",
+   "final_mech": "N",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd2-M-04": {
+   "plan_mech": "O",
+   "final_mech": "O",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd1-L-06": {
+   "plan_mech": "O",
+   "final_mech": "O",
+   "disposition": "accept",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Low"
+  },
+  "rd3-L-08": {
+   "plan_mech": "O",
+   "final_mech": "O",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Low"
+  },
+  "rd3-M-01": {
+   "plan_mech": "S",
+   "final_mech": "S",
+   "disposition": "pending",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd1-L-03": {
+   "plan_mech": "S",
+   "final_mech": "S",
+   "disposition": "pending",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Low"
+  },
+  "rd1-L-05": {
+   "plan_mech": "P",
+   "final_mech": "P",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Low"
+  },
+  "rd2-I-05": {
+   "plan_mech": "P",
+   "final_mech": "P",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd2-L-02": {
+   "plan_mech": "Q",
+   "final_mech": "Q",
+   "disposition": "pending",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Low"
+  },
+  "rd3-L-01": {
+   "plan_mech": "Q",
+   "final_mech": "Q",
+   "disposition": "pending",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Low"
+  },
+  "rd3-I-15": {
+   "plan_mech": "Q",
+   "final_mech": "Q",
+   "disposition": "pending",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd3-I-25": {
+   "plan_mech": "Q",
+   "final_mech": "Q",
+   "disposition": "pending",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd1-M-12": {
+   "plan_mech": "T",
+   "final_mech": "T",
+   "disposition": "pending",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  },
+  "rd2-L-07": {
+   "plan_mech": "X",
+   "final_mech": "B",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": "X",
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Low"
+  },
+  "rd3-I-02": {
+   "plan_mech": "R",
+   "final_mech": "R",
+   "disposition": "pending",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd2-I-14": {
+   "plan_mech": "R",
+   "final_mech": "R",
+   "disposition": "pending",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd2-I-15": {
+   "plan_mech": "R",
+   "final_mech": "R",
+   "disposition": "pending",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd3-I-03": {
+   "plan_mech": "V",
+   "final_mech": "V",
+   "disposition": "pending",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd2-I-09": {
+   "plan_mech": "W",
+   "final_mech": "W",
+   "disposition": "pending",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd2-I-13": {
+   "plan_mech": "W",
+   "final_mech": "W",
+   "disposition": "pending",
+   "verified": false,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Info"
+  },
+  "rd3-H-05": {
+   "plan_mech": "Y",
+   "final_mech": "Y",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": true,
+   "sev": "High"
+  },
+  "rd1-H-05": {
+   "plan_mech": "Y",
+   "final_mech": "Y",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": true,
+   "sev": "High"
+  },
+  "rd3-M-17": {
+   "plan_mech": "Y",
+   "final_mech": "Y",
+   "disposition": "fix",
+   "verified": true,
+   "reattributed_from": null,
+   "duplicate_of": null,
+   "poc": false,
+   "sev": "Medium"
+  }
+ },
+ "emergent": {
+  "rw-01": {
+   "title": "Funding-settlement asymmetry",
+   "sev": "High",
+   "status": "poc",
+   "home": "Funding-settlement symmetry",
+   "branch": "rework/probe-funding-symmetry"
+  },
+  "rw-02": {
+   "title": "Unenforced funding-magnitude cap",
+   "sev": "High",
+   "status": "verified",
+   "home": "Z",
+   "branch": "rework/verify-Z"
+  },
+  "rw-03": {
+   "title": "maxPremiumRatio vs delta dependency",
+   "sev": "Low-Med",
+   "status": "poc",
+   "home": "A",
+   "branch": "rework/probe-premium-delta"
+  }
+ },
+ "counts": {
+  "verified": 17,
+  "fix": 68,
+  "accept": 25,
+  "open": 7
+ }
+}
