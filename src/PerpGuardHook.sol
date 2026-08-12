@@ -24,6 +24,17 @@ contract PerpGuardHook is IPerpGuardHook {
         PERP_FACTORY = factory;
     }
 
+    /// @notice Restricts Uniswap V4 pool initialization for perp-hooked pools to the perp factory.
+    /// @dev Without this gate, anyone can pre-initialize a pool at the deterministically-predictable `PoolKey`
+    /// (derived from the caller and salt of a pending `createPerp` transaction) and permanently brick that
+    /// (creator, salt) market: the factory's later `POOL_MANAGER.initialize` reverts `PoolAlreadyInitialized`
+    /// (rd1-M-12). The PoolManager only invokes this callback because the hook address carries the
+    /// `BEFORE_INITIALIZE_FLAG` bit, and `msg.sender` here is whoever called `POOL_MANAGER.initialize`.
+    function beforeInitialize(address sender, PoolKey calldata, uint160) external view returns (bytes4) {
+        if (sender != PERP_FACTORY) revert UnauthorizedPoolAction();
+        return IHooks.beforeInitialize.selector;
+    }
+
     function registerPerp(PoolKey calldata key, address perp) external {
         if (msg.sender != PERP_FACTORY) revert UnauthorizedPoolAction();
 

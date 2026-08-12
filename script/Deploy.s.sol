@@ -8,18 +8,15 @@ import {PerpFactory} from "../src/PerpFactory.sol";
 import {PerpGuardHook} from "../src/PerpGuardHook.sol";
 import {ProtocolFeeManager} from "../src/ProtocolFeeManager.sol";
 import {AccountingToken} from "../src/AccountingToken.sol";
-import {Pricing} from "../test/mocks/Pricing.sol";
-import {Funding} from "../test/mocks/Funding.sol";
-import {Fees} from "../test/mocks/Fees.sol";
-import {MarginRatios} from "../test/mocks/MarginRatios.sol";
-import {PriceImpact} from "../test/mocks/PriceImpact.sol";
 import {console2} from "forge-std/console2.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 
 contract Deploy is Script {
     address public immutable OWNER = vm.envAddress("OWNER");
     uint256 public immutable MAX_PROTOCOL_FEE = vm.envUint("MAX_PROTOCOL_FEE");
-    uint160 internal constant REQUIRED_HOOK_FLAGS = 0x0AA0;
+    // beforeInitialize (0x2000) | beforeAddLiquidity (0x0800) | beforeRemoveLiquidity (0x0200)
+    //   | beforeSwap (0x0080) | beforeDonate (0x0020). beforeInitialize gates pool creation to the factory (rd1-M-12).
+    uint160 internal constant REQUIRED_HOOK_FLAGS = 0x2AA0;
     uint160 internal constant ALL_HOOK_MASK = (1 << 14) - 1;
 
     function run() public {
@@ -27,17 +24,22 @@ contract Deploy is Script {
 
         ModuleRegistry moduleRegistry = new ModuleRegistry(msg.sender);
 
-        Pricing pricing = new Pricing();
-        Funding funding = new Funding();
-        Fees fees = new Fees();
-        MarginRatios marginRatios = new MarginRatios();
-        PriceImpact priceImpact = new PriceImpact();
+        // rd3-M-01: the production deploy no longer instantiates the reference (test) module implementations.
+        // Real, independently-deployed and audited module addresses are supplied by the operator via the
+        // environment, and only those are registered. The Perp/factory layer is module-agnostic by design;
+        // the registry is an advisory allowlist (see rd1-L-06), so operators must point these at the modules
+        // they actually intend to endorse for this deployment.
+        address pricing = vm.envAddress("PRICING_MODULE");
+        address funding = vm.envAddress("FUNDING_MODULE");
+        address fees = vm.envAddress("FEES_MODULE");
+        address marginRatios = vm.envAddress("MARGIN_RATIOS_MODULE");
+        address priceImpact = vm.envAddress("PRICE_IMPACT_MODULE");
 
-        moduleRegistry.registerModule(IModuleRegistry.Module.Pricing, address(pricing));
-        moduleRegistry.registerModule(IModuleRegistry.Module.Funding, address(funding));
-        moduleRegistry.registerModule(IModuleRegistry.Module.Fees, address(fees));
-        moduleRegistry.registerModule(IModuleRegistry.Module.MarginRatios, address(marginRatios));
-        moduleRegistry.registerModule(IModuleRegistry.Module.PriceImpact, address(priceImpact));
+        moduleRegistry.registerModule(IModuleRegistry.Module.Pricing, pricing);
+        moduleRegistry.registerModule(IModuleRegistry.Module.Funding, funding);
+        moduleRegistry.registerModule(IModuleRegistry.Module.Fees, fees);
+        moduleRegistry.registerModule(IModuleRegistry.Module.MarginRatios, marginRatios);
+        moduleRegistry.registerModule(IModuleRegistry.Module.PriceImpact, priceImpact);
 
         moduleRegistry.transferOwnership(OWNER);
 
@@ -56,11 +58,11 @@ contract Deploy is Script {
         require(perpGuardHook.PERP_FACTORY() == address(perpFactory), "wrong guard hook factory");
 
         console2.log("moduleRegistry", address(moduleRegistry));
-        console2.log("pricing", address(pricing));
-        console2.log("funding", address(funding));
-        console2.log("fees", address(fees));
-        console2.log("marginRatios", address(marginRatios));
-        console2.log("priceImpact", address(priceImpact));
+        console2.log("pricing", pricing);
+        console2.log("funding", funding);
+        console2.log("fees", fees);
+        console2.log("marginRatios", marginRatios);
+        console2.log("priceImpact", priceImpact);
         console2.log("perpFactory", address(perpFactory));
         console2.log("perpGuardHook", address(perpGuardHook));
         console2.logBytes32(hookSalt);

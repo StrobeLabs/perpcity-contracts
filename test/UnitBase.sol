@@ -42,7 +42,9 @@ abstract contract Base is Test {
 
     // starting protocol fee (0.01%)
     uint24 public constant PROTOCOL_FEE = 0.0001e6;
-    address public constant TEST_PERP_GUARD_HOOK = address(0x0000000000000000000000000000000000000aa0);
+    // Low 14 bits encode the hook permission flags; 0x2aa0 adds BEFORE_INITIALIZE (0x2000) on top of the
+    // baseline 0x0aa0 so the PoolManager invokes PerpGuardHook.beforeInitialize (rd1-M-12).
+    address public constant TEST_PERP_GUARD_HOOK = address(0x0000000000000000000000000000000000002AA0);
 
     // initial index parameter for an identity beacon implementation (50 scaled by 2^96)
     uint256 public constant INITIAL_INDEX = 50 * Q96;

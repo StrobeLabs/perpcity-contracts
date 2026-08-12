@@ -39,7 +39,9 @@ abstract contract Base is Test {
 
     uint256 public constant MAX_PROTOCOL_FEE = 0.02e6; // 2%
     uint256 public constant INITIAL_INDEX = 50 * Q96;
-    address public constant TEST_PERP_GUARD_HOOK = address(0x0000000000000000000000000000000000000aa0);
+    // Low 14 bits encode the hook permission flags; 0x2aa0 adds BEFORE_INITIALIZE (0x2000) on top of the
+    // baseline 0x0aa0 so the PoolManager invokes PerpGuardHook.beforeInitialize (rd1-M-12).
+    address public constant TEST_PERP_GUARD_HOOK = address(0x0000000000000000000000000000000000002AA0);
     address public immutable FEE_RECIPIENT = makeAddr("feeRecipient");
     uint24 public constant EMA_WINDOW = 15 minutes;
 
