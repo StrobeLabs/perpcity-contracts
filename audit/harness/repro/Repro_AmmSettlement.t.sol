@@ -96,6 +96,15 @@ contract Repro_AmmSettlement is Base {
     /// the mark is floored at ammPrice/2 > 0, so a meaningful short's position value can never round to zero.
     /// The undercollateralization bypass is therefore NOT reachable at this baseline with the wired module.
     /// We reproduce the exact cancellation input and assert the closest reachable facts, documenting the gap.
+    ///
+    /// ATTRIBUTION (Mechanism E vs A, verified — not forced). rd3-H-08 has two enablers: (1) the mark collapsing
+    /// to ~0, and (2) isHealthy's zero-value fallback. E owns (2) via lever 3 (rd1-L-08): the blanket `posVal + 1`
+    /// is replaced by `posVal == 0 ? 1 : posVal`, which removes the downward bias for small-but-non-zero positions.
+    /// But it does NOT close the exploit: when posVal genuinely rounds to 0, the denominator is still 1 (the divide-
+    /// by-zero guard is unavoidable), so `equity·E6/1 >= refMr` still admits a dust-margin short. The load-bearing
+    /// fix is (1), which is Mechanism A's business: A's index-anchored mark is clamped non-zero to `index·(1−ratio)`,
+    /// so a taker's position value can never round to 0 and the fallback is never triggered. rd3-H-08 is therefore an
+    /// A concern (mark floor), not an E one; E only hardens the health denominator around it.
     function test_rd3_H_08_one_wei_mark_floor_undercollateralized_short() public {
         // Stale-high index EMA (~150) after a spike, with live index and AMM EMA retraced back to ~50.
         uint256 ammPrice = INITIAL_INDEX; // 50 * Q96

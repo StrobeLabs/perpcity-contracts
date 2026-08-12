@@ -5,6 +5,7 @@ import {Base} from "../../../test/Base.sol";
 import {Perp} from "../../../src/Perp.sol";
 import {USDC, MIN_OPENING_MARGIN} from "../../../src/libraries/Constants.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import "../../../src/libraries/Structs.sol";
 import "../../../src/libraries/Errors.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -79,7 +80,7 @@ contract Repro_Fees is Base {
 
         // Long taker buy of 4 perps. Crossing Maker A's upper tick needs ~2.92 perps, so the
         // price is pushed just past 52.13 into Maker B while Maker B (deep) barely moves it.
-        openTaker(perp, taker, taker, 500e6, int256(4e6));
+        uint256 takerId = openTaker(perp, taker, taker, 500e6, int256(4e6));
 
         // Realize each maker's accrued LP fees via a no-op liquidity adjust (liquidityDelta == 0
         // collects fees; with no time elapsed, funding/util time-fees are zero, so the margin
@@ -110,10 +111,19 @@ contract Repro_Fees is Base {
         );
         uint256 makerB_lpFees = perp.positions(makerBId).margin - bBefore;
 
-        // Bug present: the maker that serviced the swap earns nothing, the final-tick maker
-        // captures the entire donated LP fee.
-        assertEq(makerA_lpFees, 0, "Maker A (serviced the swap) should have gotten 0 under the bug");
-        assertGt(makerB_lpFees, 0, "Maker B (final-tick) captured the misallocated LP fee");
+        // LP fee actually charged on the swap's executed volume (Fees mock LP fee = 1%).
+        uint256 volume = FixedPointMathLib.abs(int256(perp.positions(takerId).delta.amount1()));
+        uint256 lpFeeCharged = FixedPointMathLib.fullMulDivUp(volume, 0.01e6, 1e6);
+
+        // Fixed (Mechanism E, lever 1): LP fees are attributed per segment to the liquidity that serviced the swap.
+        // Maker A serviced the bulk of the path (50 -> 52.13) and now earns the majority; Maker B serviced only the
+        // small tail past 52.13 and earns proportionally little — the reverse of the post-swap-donation misallocation,
+        // which credited the entire fee to Maker B (active at the final tick). Total credited never exceeds the fee
+        // charged (conservation; sub-wei dust may be floored off).
+        assertGt(makerA_lpFees, 0, "Maker A (serviced the swap) now earns LP fees");
+        assertGt(makerA_lpFees, makerB_lpFees, "the maker that serviced the majority earns the majority");
+        assertLe(makerA_lpFees + makerB_lpFees, lpFeeCharged, "credited LP fees never exceed the fee charged");
+        assertApproxEqAbs(makerA_lpFees + makerB_lpFees, lpFeeCharged, 2, "credited LP fees conserve the fee charged");
     }
 
     /// rd3-H-04: Unsafe Low-Fee Configurations Enable Profitable Atomic Self-Liquidation
@@ -134,6 +144,20 @@ contract Repro_Fees is Base {
     /// *configuration* the finding is about (zero market fees + a permissive price-impact bound)
     /// and asserts the reachable solvency-invariant violation: bad debt created atomically by a
     /// self-induced, self-serviced liquidation. The exact dollar profit figure is not asserted.
+    ///
+    /// ATTRIBUTION (Mechanism E, verified — not forced). This PoC still PASSES with E applied, and
+    /// that is correct: E's config lever is not the load-bearing fix here. The bad debt is a
+    /// mark-manipulation + un-closeable-position solvency hole, not a fee shortfall — a minimum-fee
+    /// floor would reject only this *specific* zero-fee config (the same attack survives with any
+    /// tiny non-zero fee) and does not stop the mark crash that creates the debt, so E declines to
+    /// force it. The real homes are:
+    ///   * D (executable capacity): the 60-perp short is un-closeable, so D blocks it up front with
+    ///     ShortUtilizationExceeded (confirmed on D's branch).
+    ///   * A (index-anchored mark): the self-induced AMM crash cannot move the mark, so the long
+    ///     never becomes liquidatable and no debt is created.
+    ///   * Y (price-impact band): the permissive WidePriceImpact config is the swap-side enabler.
+    /// E's lever-2 config validation legitimately closes the adjacent aggregate-fee vector (rd3-L-03,
+    /// fees can never exceed swap volume); for this bad-debt PoC E is defense-in-depth at most.
     function test_rd3_H_04_low_fee_atomic_self_liquidation() public {
         // Deploy a market with zero market fees + no price-impact bound (default everything else).
         (, Perp p,) = deployBeaconAndPerp(
