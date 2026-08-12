@@ -44,6 +44,22 @@ contract WidePriceImpact is IPriceImpact {
     }
 }
 
+/// @dev Fees module whose creator + insurance + LP fees sum to more than 100% of volume, i.e. an
+///      aggregate-swap-fee configuration that would charge a swap more than the volume it moves.
+contract OverCapFees is IFees {
+    function fees() external pure returns (uint24, uint24, uint24) {
+        return (0.5e6, 0.5e6, 0.5e6); // sums to 150%
+    }
+
+    function utilFees(uint256, uint256) external pure returns (uint64, uint64) {
+        return (0, 0);
+    }
+
+    function liqFee() external pure returns (uint24) {
+        return 0.01e6;
+    }
+}
+
 contract Repro_Fees is Base {
     Perp internal perp;
 
@@ -193,5 +209,34 @@ contract Repro_Fees is Base {
         // Bug present: the atomic self-liquidation left unbacked bad debt in the market.
         uint128 badDebt = p.solvencyState().badDebt;
         assertGt(badDebt, 0, "atomic self-liquidation under zero market fees created bad debt");
+    }
+
+    /// rd3-L-03 (Mechanism E, lever 2 — FIX): the swap-fee limit must include the protocol fee.
+    ///
+    /// Baseline only bounds creator + insurance + LP fees against volume and adds the independently
+    /// configured protocol fee on top, so the aggregate can exceed 100% of the swap's volume. E validates
+    /// the full aggregate (creator + insurance + LP + cached protocol) at the swap consumption boundary and
+    /// rejects a configuration that would charge more than the volume moved.
+    function test_rd3_L_03_aggregate_swap_fee_cap_rejects_over_100_percent_config() public {
+        (, Perp p,) = deployBeaconAndPerp(
+            IPricing(address(pricing)),
+            IFunding(address(funding)),
+            IFees(address(new OverCapFees())), // creator+insurance+LP = 150% > 100%
+            IMarginRatios(address(marginRatios)),
+            IPriceImpact(address(priceImpact))
+        );
+
+        address maker = makeAddr("l03_maker");
+        address taker = makeAddr("l03_taker");
+        openMaker(p, maker, maker, 6_000_000_000, 1e9, 26400, 46080);
+
+        // The very first taker swap prices fees against the over-cap config and reverts, so no swap can
+        // ever charge more than its own volume. Baseline (no aggregate check) would accept the config.
+        deal(USDC, taker, 500e6);
+        vm.startPrank(taker);
+        SafeTransferLib.safeApprove(USDC, address(p), 500e6);
+        vm.expectRevert(AggregateSwapFeesTooHigh.selector);
+        p.openTaker(OpenTakerParams({holder: taker, margin: 500e6, perpDelta: int256(1e6), amt1Limit: type(uint256).max}));
+        vm.stopPrank();
     }
 }
