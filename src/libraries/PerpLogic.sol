@@ -127,7 +127,7 @@ library PerpLogic {
         });
 
         (uint256 val, int256 pnl) = valPnl(delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity, snap.markPrice);
-        if (!isHealthy(p.margin.toInt256() + pnl, val, initMr)) revert MarginRatioTooLow();
+        if (!isHealthy(realizableEquity(s.solvencyState, p.margin.toInt256() + pnl), val, initMr)) revert MarginRatioTooLow();
 
         refreshRatesAndEmas(s, env, snap.spots);
         transferMargin(s, p.margin.toInt128(), address(this));
@@ -184,7 +184,7 @@ library PerpLogic {
         if (maker.liquidity != 0) {
             (uint256 val, int256 pnl) =
                 valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
-            if (!isHealthy(pos.margin.toInt256() + pnl, val, pos.liqMarginRatio)) revert MarginRatioTooLow();
+            if (!isHealthy(realizableEquity(s.solvencyState, pos.margin.toInt256() + pnl), val, pos.liqMarginRatio)) revert MarginRatioTooLow();
 
             if (p.liquidityDelta > 0) {
                 unchecked {
@@ -215,7 +215,7 @@ library PerpLogic {
             if (pos.delta.amount0() != 0) {
                 (uint256 val, int256 pnl) = valPnl(pos.delta, snap.markPrice);
                 (, pos.liqMarginRatio, pos.backstopMarginRatio) = env.modules.marginRatios.takerMarginRatios();
-                if (!isHealthy(pos.margin.toInt256() + pnl, val, pos.liqMarginRatio)) revert MarginRatioTooLow();
+                if (!isHealthy(realizableEquity(s.solvencyState, pos.margin.toInt256() + pnl), val, pos.liqMarginRatio)) revert MarginRatioTooLow();
 
                 Taker memory taker = currentTaker(s);
 
@@ -272,13 +272,21 @@ library PerpLogic {
         Capacity memory cap = proratedCapacity(maker.capacity, liquidityAmount, oldLiquidity);
         updateCapacity(s, cap, false);
 
-        if (isHealthy(marginBeforeLiqFee + pnl, val, pos.liqMarginRatio)) revert NotLiquidatable();
-
         int256 liqFeeAmt =
             val.fullMulDiv(liquidityAmount, oldLiquidity).fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
+
+        // L (rd1-M-08): fold the mandatory liquidation fee into eligibility. A maker liquidation charges
+        // no close swap (it only removes liquidity), so the liq fee is the whole mandatory settlement
+        // cost. Baseline gated on pre-fee equity, so a position could be judged NotLiquidatable yet sit
+        // below maintenance once the fee lands.
+        if (isHealthy(marginBeforeLiqFee + pnl - liqFeeAmt, val, pos.liqMarginRatio)) revert NotLiquidatable();
+
+        // L (rd2-M-03): cap the reward at the position's own mark-valued equity; an insolvent maker
+        // close pays 0 rather than manufacturing bad debt to fund the liquidator.
+        uint128 payableLiqFee = capReward(liqFeeAmt, marginBeforeLiqFee + pnl);
         int256 netMargin;
         unchecked {
-            netMargin = marginBeforeLiqFee - liqFeeAmt;
+            netMargin = marginBeforeLiqFee - payableLiqFee.toInt256();
         }
 
         unchecked {
@@ -298,7 +306,7 @@ library PerpLogic {
             s.positions[posId] = pos;
             s.makers[posId] = maker;
             emit MakerAdjusted(posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
-            emitMakerLiquidated(posId, liquidityAmount, liqFeeAmt);
+            emitMakerLiquidated(posId, liquidityAmount, payableLiqFee.toInt256());
         } else {
             int256 equity;
             unchecked {
@@ -317,12 +325,12 @@ library PerpLogic {
                 s.takers[posId] = taker;
                 updateOpenInterest(s, 0, pos.delta.amount0());
                 emit MakerConverted(posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
-                emitMakerLiquidated(posId, liquidityAmount, liqFeeAmt);
+                emitMakerLiquidated(posId, liquidityAmount, payableLiqFee.toInt256());
             } else {
                 transferMargin(s, -(pos.margin.toInt128() + pos.delta.amount1()), owner);
                 burn = true;
                 emit MakerClosed(posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
-                emitMakerLiquidated(posId, liquidityAmount, liqFeeAmt);
+                emitMakerLiquidated(posId, liquidityAmount, payableLiqFee.toInt256());
                 delete s.positions[posId];
             }
 
@@ -330,7 +338,8 @@ library PerpLogic {
         }
 
         refreshRatesAndEmas(s, env, snap.spots);
-        transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
+        // K/L seam (rd1-L-09): pay the capped reward WITHOUT the insolvency haircut.
+        payReward(s, payableLiqFee, liquidationFeeRecipient);
     }
 
     function backstopMaker(PerpStorage storage s, Env memory env, uint256 posId, uint128 marginIn, address posRecipient)
@@ -363,7 +372,7 @@ library PerpLogic {
         (uint256 val, int256 pnl) = valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, mark);
 
         if (isHealthy(marginBefore + pnl, val, pos.backstopMarginRatio)) revert NotLiquidatable();
-        if (!isHealthy(pos.margin.toInt256() + pnl, val, pos.liqMarginRatio)) revert MarginRatioTooLow();
+        if (!isHealthy(realizableEquity(s.solvencyState, pos.margin.toInt256() + pnl), val, pos.liqMarginRatio)) revert MarginRatioTooLow();
 
         s.positions[posId] = pos;
         s.makers[posId] = maker;
@@ -404,7 +413,7 @@ library PerpLogic {
         s.takers[posId] = currentTaker(s);
 
         (uint256 val, int256 pnl) = valPnl(sr.delta, markPrice(env.modules.pricing, newSpots, s.emas));
-        if (!isHealthy(netMargin + pnl, val, initMr)) revert MarginRatioTooLow();
+        if (!isHealthy(realizableEquity(s.solvencyState, netMargin + pnl), val, initMr)) revert MarginRatioTooLow();
 
         removeSwapFeesFromMargin(s, sr);
         emit TakerOpened(posId, sr);
@@ -444,7 +453,7 @@ library PerpLogic {
             pos.margin = netMargin.toUint256().toUint128();
 
             (uint256 val, int256 pnl) = valPnl(netDelta, markPrice(env.modules.pricing, newSpots, s.emas));
-            if (!isHealthy(netMargin + pnl, val, pos.liqMarginRatio)) revert MarginRatioTooLow();
+            if (!isHealthy(realizableEquity(s.solvencyState, netMargin + pnl), val, pos.liqMarginRatio)) revert MarginRatioTooLow();
 
             s.positions[p.posId] = pos;
             s.takers[p.posId] = taker;
@@ -484,7 +493,13 @@ library PerpLogic {
         unchecked {
             settledMargin = pos.margin.toInt256() - accruedFees;
         }
-        if (isHealthy(settledMargin + pnl, val, pos.liqMarginRatio)) revert NotLiquidatable();
+        // L (rd1-M-08 / rd3-M-16): judge eligibility against equity net of ALL mandatory close costs
+        // (liq fee + the close swap's fees), priced at the pre-swap gating mark. Baseline subtracted
+        // neither, so a position could pass this gate yet settle below maintenance after the forced close.
+        if (isHealthy(settledMargin + pnl - mandatoryCloseCost(env, perpAmount, snap.markPrice), val, pos.liqMarginRatio))
+        {
+            revert NotLiquidatable();
+        }
 
         int256 perpDelta = oldPerpDelta > 0 ? -perpAmount.toInt256() : perpAmount.toInt256();
         SwapResult memory sr = swap(s, env, perpDelta, snap);
@@ -496,13 +511,22 @@ library PerpLogic {
         uint256 mark = markPrice(env.modules.pricing, newSpots, s.emas);
         uint256 closedVal = uint256(perpAmount).fullMulDiv(mark, Q96);
         int256 liqFeeAmt = closedVal.fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
-        int256 netMargin;
+
+        int256 marginAfterSwapFees;
         unchecked {
-            netMargin = settledMargin - sr.totalFeeAmt - liqFeeAmt;
+            marginAfterSwapFees = settledMargin - sr.totalFeeAmt;
         }
         removeSwapFeesFromMargin(s, sr);
 
+        uint128 payableLiqFee;
         if (netDelta.amount0() != 0) {
+            // Partial close: the position survives and must keep non-negative margin, so the reward is
+            // bounded by the surviving margin exactly as in baseline (no bad debt is created on a partial).
+            payableLiqFee = liqFeeAmt.toUint256().toUint128();
+            int256 netMargin;
+            unchecked {
+                netMargin = marginAfterSwapFees - payableLiqFee.toInt256();
+            }
             if (netMargin < 0) revert NegativeMargin();
             pos.delta = netDelta;
             pos.margin = netMargin.toUint256().toUint128();
@@ -510,20 +534,28 @@ library PerpLogic {
             s.positions[posId] = pos;
             s.takers[posId] = currentTaker(s);
             emit TakerAdjusted(posId, sr, funding, util);
-            emitTakerLiquidated(posId, perpAmount, liqFeeAmt);
+            emitTakerLiquidated(posId, perpAmount, payableLiqFee.toInt256());
         } else {
+            // Full close: L (rd2-M-03) caps the reward at the position's own realized equity, so an
+            // insolvent close pays 0 rather than manufacturing fresh bad debt to fund the liquidator.
+            int256 equityBeforeReward;
+            unchecked {
+                equityBeforeReward = marginAfterSwapFees + netDelta.amount1();
+            }
+            payableLiqFee = capReward(liqFeeAmt, equityBeforeReward);
             int256 equity;
             unchecked {
-                equity = netMargin + netDelta.amount1();
+                equity = marginAfterSwapFees - payableLiqFee.toInt256() + netDelta.amount1();
             }
             uint256 remainingEquity = accountBadDebt(s, equity);
             closeTaker(s, owner, posId, remainingEquity);
             burn = true;
             emit TakerClosed(posId, sr, funding, util);
-            emitTakerLiquidated(posId, perpAmount, liqFeeAmt);
+            emitTakerLiquidated(posId, perpAmount, payableLiqFee.toInt256());
         }
 
-        transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
+        // K/L seam (rd1-L-09): pay the (capped) reward WITHOUT the insolvency haircut.
+        payReward(s, payableLiqFee, liquidationFeeRecipient);
     }
 
     function backstopTaker(PerpStorage storage s, Env memory env, uint256 posId, uint128 marginIn, address posRecipient)
@@ -548,7 +580,7 @@ library PerpLogic {
         unchecked {
             pos.margin = (netMargin + marginIn.toInt256()).toUint256().toUint128();
         }
-        if (!isHealthy(pos.margin.toInt256() + pnl, val, pos.liqMarginRatio)) revert MarginRatioTooLow();
+        if (!isHealthy(realizableEquity(s.solvencyState, pos.margin.toInt256() + pnl), val, pos.liqMarginRatio)) revert MarginRatioTooLow();
 
         s.positions[posId] = pos;
         s.takers[posId] = taker;
@@ -740,6 +772,64 @@ library PerpLogic {
         unchecked {
             return (equity <= 0 ? 0 : equity.toUint256().fullMulDiv(E6, posVal + 1)) >= refMr;
         }
+    }
+
+    /// @dev L (rd2-M-02) — value equity at what the shared pool can actually PAY it, not its nominal
+    /// amount. While bad debt is outstanding every outgoing claim is haircut by socializeLoss against
+    /// `badDebt / totalMargin`; a health check that ignores that haircut lets impaired positions look
+    /// solvent and lets makers build capacity on collateral that cannot be paid out in full. This folds
+    /// the same haircut into the equity BEFORE it gates or pays. It is a no-op whenever `badDebt == 0`
+    /// (the common case, and every default-suite path), so it only bites during insolvency.
+    /// NOTE: mirrors the baseline `socializeLoss` base (`totalMargin`); if Mechanism C widens that base
+    /// to `totalMargin + badDebt`, this denominator must track it.
+    function realizableEquity(SolvencyState storage solvency, int256 equity) internal view returns (int256) {
+        if (equity <= 0) return equity;
+        uint256 debt = solvency.badDebt;
+        if (debt == 0) return equity;
+        uint256 margin = solvency.totalMargin;
+        uint256 e = uint256(equity);
+        uint256 haircut = (margin == 0 || debt >= margin) ? e : e.fullMulDivUp(debt, margin);
+        if (haircut > e) haircut = e;
+        unchecked {
+            return (e - haircut).toInt256();
+        }
+    }
+
+    /// @dev L (rd1-M-08 / rd3-M-16) — the mandatory cost of force-closing `perpAmount` at the pre-swap
+    /// gating mark: the liquidation reward PLUS the swap fees the close itself will charge to the same
+    /// margin. Folded into taker-liquidation eligibility so a position cannot pass the gate yet settle
+    /// below maintenance once those unavoidable costs land.
+    function mandatoryCloseCost(Env memory env, uint256 perpAmount, uint256 markP)
+        internal
+        view
+        returns (int256)
+    {
+        uint256 closeVal = perpAmount.fullMulDiv(markP, Q96);
+        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = env.modules.fees.fees();
+        uint256 rate = uint256(creatorFee) + insuranceFee + lpFee + env.protocolFee + env.modules.fees.liqFee();
+        return closeVal.fullMulDivUp(rate, E6).toInt256();
+    }
+
+    /// @dev K/L seam (rd1-L-09) — pay a liquidator reward WITHOUT the insolvency haircut. The reward is
+    /// funded from the liquidated position's own equity (capped by `capReward` below, rd2-M-03), so it is
+    /// not a socialized claim on the shared pool; haircutting it would cut liquidation incentives exactly
+    /// when the market most needs the position closed. Decrements `totalMargin` by the amount paid.
+    function payReward(PerpStorage storage s, uint128 amount, address to) internal {
+        if (amount == 0) return;
+        SafeTransferLib.safeTransfer(USDC, to, amount);
+        uint256 tm = s.solvencyState.totalMargin;
+        s.solvencyState.totalMargin = (amount >= tm ? 0 : tm - amount).toUint128();
+        emit MarginTransferred(-(int256(uint256(amount)).toInt128()), s.solvencyState.totalMargin);
+    }
+
+    /// @dev L (rd2-M-03) — a liquidation reward may never exceed the equity the closing position can
+    /// itself fund. Clamp the nominal fee into `[0, equityBeforeReward]`: a solvent close pays the full
+    /// fee, an insolvent one pays only what is left (0 in the worst case) instead of booking the reward
+    /// as fresh bad debt on everyone else.
+    function capReward(int256 nominalFee, int256 equityBeforeReward) internal pure returns (uint128) {
+        if (equityBeforeReward <= 0) return 0;
+        if (equityBeforeReward >= nominalFee) return nominalFee.toUint256().toUint128();
+        return equityBeforeReward.toUint256().toUint128();
     }
 
     function calcCapacity(uint160 sqrtAmmPrice, uint160 sqrtPriceLower, uint160 sqrtPriceUpper, uint128 liquidity)
