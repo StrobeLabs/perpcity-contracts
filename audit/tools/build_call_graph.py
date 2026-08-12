@@ -40,8 +40,14 @@ MECH = {
     "isHealthy": ["B"], "takerMarginRatios": ["B"], "makerMarginRatios": ["B"],
     "transferMargin": ["N"], "safeTransfer": ["N"], "safeTransferFrom": ["N"],
 }
-STATUS = {m: "ok" for m in ["A", "Y", "B", "C", "D", "E", "F", "G", "I", "J", "K", "L", "N", "Z"]}
-# K, L now verified (all in-graph mechanisms verified)
+# mechanism status + per-finding disposition come from validation.json (never hand-maintained)
+_val = json.loads((A / "validation.json").read_text()) if (A / "validation.json").exists() else {"findings": {}, "mechanisms": {}}
+VF = _val.get("findings", {})
+VMECH = _val.get("mechanisms", {})
+_ALLMECH = ["A", "Y", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
+            "N", "O", "P", "Q", "R", "S", "T", "V", "W", "Z"]
+STATUS = {m: ("ok" if VMECH.get(m, {}).get("status") == "verified"
+             else "wip" if VMECH.get(m, {}).get("status") == "poc" else "todo") for m in _ALLMECH}
 COLS = ["action", "accrue", "price", "execute", "capacity", "settle", "gate", "transfer"]
 CALL_KINDS = {"internal", "call", "v4-call", "v4-unlock"}
 
@@ -134,12 +140,19 @@ def build():
     uid_mech.update({u: mid for u, mid in PRIMARY.items() if u in uid_mech})
     node_finds = defaultdict(list)
     off_graph = 0
+    def _hard(disp, mech):  # a finding is "hardened" if fixed on a verified mechanism, or accepted
+        return disp == "accept" or (disp == "fix" and STATUS.get(mech) == "ok")
     for uid, planmech in uid_mech.items():
         f = uid_f[uid]
-        mech = REATTR.get(uid, planmech)
-        rn = REPNODE.get(mech)
+        vf = VF.get(uid, {})
+        if vf.get("duplicate_of") or vf.get("disposition") == "duplicate":
+            continue
+        mech = vf.get("final_mech") or REATTR.get(uid, planmech)
+        disp = vf.get("disposition", "pending")
         rec = {"uid": uid, "sev": f.get("severity", "?"), "title": f.get("title", ""),
-               "mech": mech, "w": SEVW.get(f.get("severity"), 0)}
+               "mech": mech, "w": SEVW.get(f.get("severity"), 0),
+               "disp": disp, "hard": _hard(disp, mech)}
+        rn = REPNODE.get(mech)
         if rn:
             node_finds[rn].append(rec)
         else:
@@ -147,11 +160,14 @@ def build():
     nf_by_id = {}
     for n in nodes:
         fs = sorted(node_finds.get(n["id"], []), key=lambda r: -r["w"])
-        worst = fs[0]["sev"] if fs else None
+        openfs = [r for r in fs if not r["hard"]]
         n["findings"] = fs
         n["nf"] = len(fs)
-        n["worst"] = worst
-        n["danger"] = sum(r["w"] for r in fs)
+        n["worst"] = fs[0]["sev"] if fs else None
+        n["danger"] = sum(r["w"] for r in fs)          # raw (original finding weight)
+        n["nopen"] = len(openfs)                          # findings not yet hardened
+        n["worstOpen"] = openfs[0]["sev"] if openfs else None
+        n["residual"] = sum(r["w"] for r in openfs)       # residual (open) risk weight
         nf_by_id[n["id"]] = fs
 
     # transitive downstream reach per entry (BFS over edges)
@@ -174,9 +190,12 @@ def build():
     # per-action danger profile: findings across the nodes its flow reaches
     danger = {}
     for en in keep_entries:
-        prof = {"Critical": 0, "High": 0, "Medium": 0, "Low": 0, "Info": 0, "score": 0, "n": 0}
+        prof = {"Critical": 0, "High": 0, "Medium": 0, "Low": 0, "Info": 0, "score": 0, "n": 0, "total": 0}
         for nid in reach[en]:
             for r in nf_by_id.get(nid, []):
+                prof["total"] += 1
+                if r["hard"]:            # hardened findings no longer count as flow risk
+                    continue
                 k = "Info" if r["sev"] in ("Informational", "Info") else r["sev"]
                 prof[k] = prof.get(k, 0) + 1
                 prof["score"] += r["w"]

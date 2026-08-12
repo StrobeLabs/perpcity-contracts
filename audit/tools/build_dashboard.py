@@ -413,7 +413,7 @@ td.meta{font-family:var(--mono);font-size:11px;color:var(--ink-3);white-space:no
 .cstat .k{font-family:var(--mono);font-size:9.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-4);margin-top:5px;display:block}
 .cstat.big .v{font-size:30px}
 .cmapscroll{overflow-x:auto;padding-bottom:8px;margin-bottom:6px}
-.cmap{position:relative;width:1240px;height:392px;margin:0 auto}
+.cmap{position:relative;width:1460px;height:430px;margin:0 auto}
 .cmap svg.cedges{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
 .cnode{position:absolute;width:172px;box-sizing:border-box;border:1px solid var(--line);border-left:4px solid var(--rc,var(--line-2));
   border-radius:10px;background:var(--surface);padding:9px 11px 10px;cursor:pointer;transition:box-shadow .12s,transform .12s,border-color .12s;
@@ -473,6 +473,22 @@ td.meta{font-family:var(--mono);font-size:11px;color:var(--ink-3);white-space:no
 .cgaprow .gpct{font-family:var(--mono);font-size:13px;font-weight:700;color:var(--st);text-align:right}
 .cgaprow .gwhat{font-size:12px;color:var(--ink-2);line-height:1.5}
 .cgaprow .gwhat b{color:var(--ink)}
+.cnode{min-height:74px}
+.chres{font-size:12.5px;color:var(--ink-2);line-height:1.9;margin:14px 0 0;max-width:88ch}
+.chres b{color:var(--ink)}
+.gfinds{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+.gfind{display:inline-flex;align-items:center;gap:5px;font-family:var(--mono);font-size:10.5px;
+  padding:1.5px 7px;border:1px solid var(--line);border-radius:5px;background:var(--surface-2);
+  color:var(--ink-2);cursor:pointer;white-space:nowrap}
+.gfind:hover{border-color:var(--accent-line);color:var(--accent)}
+.gfind .sd{width:6px;height:6px;border-radius:2px;flex:none}
+.popen{margin-top:11px;border-top:1px solid var(--line);padding-top:9px}
+.popenh{font-family:var(--mono);font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--crit);margin-bottom:6px}
+.pfind{display:flex;align-items:center;gap:7px;padding:3px 0;font-size:12px;cursor:pointer}
+.pfind:hover .pu{color:var(--accent)}
+.pfind .sd{width:7px;height:7px;border-radius:2px;flex:none}
+.pfind .pu{font-family:var(--mono);font-size:11px;font-weight:600;color:var(--ink-2);flex:none}
+.pfind .pt{color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* collapse-candidate leaderboard */
 .collapse{margin:26px 0 8px}
@@ -1190,13 +1206,13 @@ function regionFindings(key){
   return D.findings.filter(f => f.region === key && !f.duplicate_of && f.scope !== 'beacon-internal');
 }
 
-// hand-placed execution-flow layout (top-left px of each 172px-wide node on a 1240x376 canvas)
+// hand-placed execution-flow layout — [centerX, centerY] on a 1460x430 canvas; node size scales with risk weight
 const RPOS = {
-  'admin-config':   [8,   8], 'margin-gate':  [8,   282],
-  'accrual':        [218, 80], 'tick-funding': [218, 282],
-  'amm-settlement': [428, 145],
-  'capacity':       [638, 18], 'positions':    [638, 272],
-  'solvency':       [848, 145], 'fees':        [1058,145],
+  'admin-config':   [110, 62],  'margin-gate':  [110, 360],
+  'accrual':        [350, 62],  'tick-funding': [350, 360],
+  'amm-settlement': [590, 210],
+  'capacity':       [830, 62],  'positions':    [830, 360],
+  'solvency':       [1080,210], 'fees':         [1330,210],
 };
 // directed backbone following the trade lifecycle (no co-occurrence hairball); 4th field = dashed "governs"
 const REDGES = [
@@ -1249,38 +1265,59 @@ function renderRegions(){
   const nPart = realv.filter(v=>covState(v)==='part').length;
   const nExp  = realv.filter(v=>covState(v)==='exp').length;
   const nOpen = vals.reduce((s,v)=>s+v.c.open,0);
+  const maxTot = Math.max(1, ...realv.map(v=>v.tot));
 
-  // ---- SVG backbone ----
-  const NW=172, NH=88, cx=k=>RPOS[k][0]+NW/2, cy=k=>RPOS[k][1]+NH/2;
+  // ---- Critical/High-only coverage (the safety headline) ----
+  const VF = (D.validation||{}).findings||{}, VMm = (D.validation||{}).mechanisms||{};
+  const verM = m => VMm[String(m).trim()] && VMm[String(m).trim()].status==='verified';
+  let chTot=0, chHard=0; const chRes=[];
+  D.findings.forEach(f => {
+    if (f.duplicate_of || f.scope==='beacon-internal') return;
+    if (f.severity!=='Critical' && f.severity!=='High') return;
+    const d = VF[f.uid]; if (!d) return;
+    chTot += SEVW[f.severity];
+    if (d.disposition==='fix' && verM(d.final_mech)) chHard += SEVW[f.severity];
+    else chRes.push(f);
+  });
+  const chPct = chTot ? Math.round(chHard/chTot*100) : 100;
+  // node dimensions scale with severity-weighted risk (area channel = where risk concentrates)
+  const dimOf = v => v.pct===null ? {w:150,h:58} : {w: Math.round(150 + 74*(v.tot/maxTot)), h:90};
+
+  // ---- SVG backbone (box-trimmed edges between variable-size nodes) ----
+  const cx=k=>RPOS[k][0], cy=k=>RPOS[k][1];
+  const trim=(k,ux,uy)=>{const d=dimOf(CVR[k]),a=d.w/2+7,b=d.h/2+7;
+    return Math.min(Math.abs(ux)<1e-6?1e9:a/Math.abs(ux), Math.abs(uy)<1e-6?1e9:b/Math.abs(uy));};
   let edges='';
   for (const [a,b,dash] of REDGES){
     if(!RPOS[a]||!RPOS[b]) continue;
     const x1=cx(a),y1=cy(a),x2=cx(b),y2=cy(b);
     const dx=x2-x1,dy=y2-y1,L=Math.hypot(dx,dy)||1,ux=dx/L,uy=dy/L;
-    const sx=x1+ux*94,sy=y1+uy*50,ex=x2-ux*100,ey=y2-uy*52;
+    const sx=x1+ux*trim(a,ux,uy),sy=y1+uy*trim(a,ux,uy),ex=x2-ux*trim(b,ux,uy),ey=y2-uy*trim(b,ux,uy);
     edges += `<line x1="${sx.toFixed(1)}" y1="${sy.toFixed(1)}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}"
       stroke="var(--line-2)" stroke-width="1.5" ${dash?'stroke-dasharray="4 4" opacity="0.7"':''} marker-end="url(#carr)"/>`;
   }
-  const svg = `<svg class="cedges" viewBox="0 0 1240 376" preserveAspectRatio="none">
+  const svg = `<svg class="cedges" viewBox="0 0 1460 430" preserveAspectRatio="none">
     <defs><marker id="carr" markerWidth="7" markerHeight="7" refX="5.5" refY="3" orient="auto">
       <path d="M0,0 L6,3 L0,6 Z" fill="var(--line-2)"/></marker></defs>${edges}</svg>`;
 
-  // ---- nodes ----
+  // ---- nodes (positioned by center, sized by risk weight) ----
   let nodes='';
   for (const r of D.regions.rows){
-    const v = CVR[r.key], st = covState(v), [x,y] = RPOS[r.key] || [0,0];
-    const openBadge = v.c.open ? `<span class="cn-open">⚠ ${v.c.open} open</span>` : '';
+    const v = CVR[r.key], st = covState(v), d = dimOf(v);
+    const left = RPOS[r.key][0]-d.w/2, top = RPOS[r.key][1]-d.h/2;
+    const openBadge = v.c.open ? `<span class="cn-open">⚠ ${v.c.open}</span>` : '';
     const body = v.pct===null
       ? `<div class="cn-na">no mapped findings</div>`
       : `<div class="cn-pctline"><span class="cn-pct">${v.pct}%</span><span class="cn-pctlbl">hardened</span></div>
          <div class="cn-bar"><span class="cn-fill" style="width:${v.pct}%"></span></div>
-         <div class="cn-meta">${v.n} finding${v.n===1?'':'s'}
+         <div class="cn-meta">${v.n} finding${v.n===1?'':'s'} · wt ${v.tot}
            <span class="cn-mechs">${v.mechs.slice(0,7).map(m=>mdot(m,v.ver)).join('')}</span></div>`;
-    nodes += `<div class="cnode s-${st}" style="left:${x}px;top:${y}px;--rc:${RCOLOR[r.key]||RCOLOR['']}" data-rk="${esc(r.key)}">
+    nodes += `<div class="cnode s-${st}" style="left:${left}px;top:${top}px;width:${d.w}px;--rc:${RCOLOR[r.key]||RCOLOR['']}" data-rk="${esc(r.key)}">
       <div class="cn-hd"><span class="cn-name">${esc(RSHORT[r.key]||r.name)}</span>${openBadge}</div>${body}</div>`;
   }
 
-  // ---- remaining-work rows (forward-looking; replaces taxonomy tension) ----
+  // ---- remaining-work rows (forward-looking; names the actual open findings) ----
+  const openFinds = k => D.findings.filter(f => f.region===k && f.status==='open' && !f.duplicate_of);
   const gaps = vals.filter(v => v.pct!==null && (v.pct<100 || v.c.open))
     .sort((a,b)=> (b.c.open-a.c.open) || (a.pct-b.pct));
   let gapRows='';
@@ -1290,25 +1327,32 @@ function renderRegions(){
     if (v.c.open) bits.push(`<b>${v.c.open} open</b>`);
     if (v.c.plan) bits.push(`${v.c.plan} planned`);
     const pend = v.pending.length ? ` — awaiting ${v.pending.map(m=>esc(m)).join(', ')}` : '';
+    const opens = openFinds(v.key);
+    const openList = opens.length
+      ? `<div class="gfinds">${opens.map(f=>`<span class="gfind" data-uid="${esc(f.uid)}" title="${esc(f.title)}"><span class="sd" style="background:var(--${SEVVAR[f.severity]||'info'})"></span>${esc(f.uid)}</span>`).join('')}</div>` : '';
     gapRows += `<div class="cgaprow" style="--st:${st==='full'?'#2a9d4a':st==='part'?'#b0790f':'var(--crit)'}">
       <div class="gn">${rchip(v.key)}</div>
       <div class="gpct">${v.pct}%</div>
-      <div class="gwhat">${bits.join(' · ')||'dispositioned'}${pend}</div></div>`;
+      <div class="gwhat">${bits.join(' · ')||'dispositioned'}${pend}${openList}</div></div>`;
   }
 
   $('#regionsView').innerHTML = `<div class="cmapwrap">
     <p class="clede">The same 9 execution regions — derived from <b>which storage a path touches</b>, not from
     finding text — now read as a <b>hardening map</b>. Each node's fill is the share of that region's
-    severity-weighted risk closed by a <b>flip-tested</b> mechanism; the ⚠ badge flags findings still
-    <b>open</b> (distinct from planned-but-unvalidated work). The backbone follows the trade lifecycle.
-    Click any region to see its mechanisms and findings.</p>
+    severity-weighted risk closed by a <b>flip-tested</b> mechanism; <b>node size scales with that risk weight</b>,
+    so the map shows where risk concentrates (Solvency is the giant). The ⚠ badge flags findings still
+    <b>open</b> (distinct from planned-but-unvalidated work); the backbone follows the trade lifecycle.
+    Click any region to inspect its mechanisms and findings.</p>
     <div class="csummary">
-      <div class="cstat big"><span class="v" style="color:${overall>=75?'#2a9d4a':'var(--med)'}">${overall}%</span><span class="k">overall risk hardened</span></div>
+      <div class="cstat big"><span class="v" style="color:${chPct>=90?'#2a9d4a':'var(--med)'}">${chPct}%</span><span class="k">Critical/High risk hardened</span></div>
+      <div class="cstat big"><span class="v" style="color:${overall>=75?'#2a9d4a':'var(--med)'}">${overall}%</span><span class="k">all risk hardened</span></div>
       <div class="cstat"><span class="v" style="color:#2a9d4a">${nFull}</span><span class="k">regions ≥90%</span></div>
-      <div class="cstat"><span class="v" style="color:#b0790f">${nPart}</span><span class="k">partial (50–89%)</span></div>
-      <div class="cstat"><span class="v" style="color:var(--crit)">${nExp}</span><span class="k">below 50%</span></div>
+      <div class="cstat"><span class="v" style="color:#b0790f">${nPart}</span><span class="k">partial 50–89%</span></div>
       <div class="cstat"><span class="v" style="color:var(--crit)">${nOpen}</span><span class="k">open residuals</span></div>
     </div>
+    ${chRes.length?`<p class="chres"><b>The only Critical/High risk not yet hardened:</b>
+      ${chRes.map(f=>`<span class="gfind" data-uid="${esc(f.uid)}" title="${esc(f.title)}"><span class="sd" style="background:var(--${SEVVAR[f.severity]||'info'})"></span>${esc(f.uid)}</span>`).join('')}
+      — ${esc([...new Set(chRes.map(f=>f.final_mech).filter(Boolean))].join(', '))}.</p>`:''}
     <div class="clegend">
       <span class="lg"><span class="sw" style="background:#2a9d4a"></span>≥90% hardened</span>
       <span class="lg"><span class="sw" style="background:#b0790f"></span>50–89%</span>
@@ -1347,7 +1391,9 @@ function renderRegions(){
       <div class="pbody">
         <div><h4>Findings (${v.n})</h4>
           <div class="cdisp">${chip(v.c.fix,'f','fixed')}${chip(v.c.acc,'a','accepted')}${chip(v.c.open,'o','open')}${chip(v.c.plan,'p','planned')}</div>
-          <div class="cn-meta" style="color:var(--ink-4)">${esc(r.blurb||'')}</div></div>
+          ${(()=>{const o=D.findings.filter(f=>f.region===k && f.status==='open' && !f.duplicate_of);
+            return o.length?`<div class="popen"><div class="popenh">Open — unresolved</div>${o.map(f=>`<div class="pfind" data-uid="${esc(f.uid)}"><span class="sd" style="background:var(--${SEVVAR[f.severity]||'info'})"></span><span class="pu">${esc(f.uid)}</span><span class="pt">${esc(f.title)}</span></div>`).join('')}</div>`:'';})()}
+          <div class="cn-meta" style="color:var(--ink-4);margin-top:9px">${esc(r.blurb||'')}</div></div>
         <div><h4>Mechanisms (${v.mechs.length})</h4>${mechRows}</div>
       </div>
       <div class="pact">
@@ -1531,7 +1577,7 @@ def main() -> None:
     <button data-view="findings" role="tab" aria-selected="true">Findings</button>
     <button data-view="rootcauses" role="tab" aria-selected="false">Root causes</button>
     <button data-view="remediations" role="tab" aria-selected="false">Remediations</button>
-    <button data-view="regions" role="tab" aria-selected="false">Regions</button>
+    <button data-view="regions" role="tab" aria-selected="false">Coverage</button>
     <button data-view="paths" role="tab" aria-selected="false">Paths</button>
   </div>
 </header>

@@ -21,8 +21,10 @@ MECH_NAME = {
     "N": "Unblockable payout", "Z": "Funding-magnitude clamp", "H": "Maker→taker conversion",
     "M": "Type-boundary arithmetic", "R": "Event fidelity", "V": "NFT self-transfer", "W": "Swap-path work",
 }
-STATUS = {m: "ok" for m in ["A", "Y", "B", "C", "D", "E", "F", "G", "I", "J", "K", "L", "N", "Z"]}
-# K, L now verified (all in-graph mechanisms verified)
+# mechanism status comes from validation.json (verified -> ok, poc -> wip, else todo) — never hand-maintained
+_val = json.loads((A / "validation.json").read_text()) if (A / "validation.json").exists() else {"mechanisms": {}}
+STATUS = {m: ("ok" if v.get("status") == "verified" else "wip" if v.get("status") == "poc" else "todo")
+          for m, v in _val.get("mechanisms", {}).items()}
 GROUPS = [
     ("Taker", ["openTaker", "adjustTaker", "liquidateTaker", "backstopTaker"]),
     ("Maker", ["openMaker", "adjustMaker", "liquidateMaker", "backstopMaker"]),
@@ -158,8 +160,10 @@ tr.sel .cell .dot{outline:2px solid var(--accent);outline-offset:1px}
 .gnodeC.gentry{fill:var(--accent-soft)}
 .ghalo{pointer-events:none;opacity:.15}
 .ghalo.s-crit{fill:var(--crit)}.ghalo.s-high{fill:var(--high)}.ghalo.s-med{fill:var(--med)}.ghalo.s-low{fill:var(--low)}
+.ghalo.s-hard{fill:var(--ok);opacity:.13}
 .gcount{font-family:var(--mono);font-size:8.5px;font-weight:700;text-anchor:middle;pointer-events:none}
 .s-crit{color:var(--crit);fill:var(--crit)}.s-high{color:var(--high);fill:var(--high)}.s-med{color:var(--med);fill:var(--med)}.s-low{color:var(--low);fill:var(--low)}
+.s-hard{color:var(--ok);fill:var(--ok)}
 .finds{display:flex;flex-direction:column;margin-top:2px}
 .frow{display:flex;gap:6px;align-items:flex-start;padding:4px 0;border-top:1px solid var(--line-2);font-family:var(--mono);font-size:10.5px}
 .frow:first-child{border-top:none}
@@ -167,11 +171,14 @@ tr.sel .cell .dot{outline:2px solid var(--accent);outline-offset:1px}
 .sdot.s-crit{background:var(--crit)}.sdot.s-high{background:var(--high)}.sdot.s-med{background:var(--med)}.sdot.s-low{background:var(--low)}
 .fuid{color:var(--ink-2);font-weight:600;flex:none}
 .ftitle{color:var(--ink-3);line-height:1.35}
+.fdisp{margin-left:auto;flex:none;font-family:var(--mono);font-size:9px;font-weight:700;white-space:nowrap;padding-left:6px}
+.fdisp.d-fix{color:var(--ok)}.fdisp.d-accept{color:var(--ink-4)}.fdisp.d-open{color:var(--crit)}.fdisp.d-pending{color:var(--warn)}
+.frow.fhard .fuid,.frow.fhard .ftitle{opacity:.62}
 .dbar{display:inline-flex;height:5px;width:44px;border-radius:3px;overflow:hidden;background:var(--line-2);flex:none}
 .dbar i{display:block;height:100%}
 .dbar i.s-crit{background:var(--crit)}.dbar i.s-high{background:var(--high)}.dbar i.s-med{background:var(--med)}.dbar i.s-low{background:var(--low)}
 .hsw{width:9px;height:9px;border-radius:50%;display:inline-block;opacity:.55}
-.hsw.s-crit{background:var(--crit)}.hsw.s-high{background:var(--high)}.hsw.s-med{background:var(--med)}.hsw.s-low{background:var(--low)}
+.hsw.s-crit{background:var(--crit)}.hsw.s-high{background:var(--high)}.hsw.s-med{background:var(--med)}.hsw.s-low{background:var(--low)}.hsw.s-hard{background:var(--ok)}
 .gcol-h{fill:var(--ink-3);font-family:var(--mono);font-size:10px;letter-spacing:.05em}
 .gcol-sep{stroke:var(--line-2);stroke-width:1}
 .gedge{fill:none;stroke:var(--line);stroke-width:1.1;opacity:.4;transition:stroke .1s,opacity .1s}
@@ -252,7 +259,8 @@ amber in-progress, grey open) and the real seams, state writes, and reverts it e
   <span class="li"><span class="gnode" style="border-color:var(--ok)"></span>verified</span>
   <span class="li"><span class="gnode" style="border-color:var(--warn)"></span>in progress</span>
   <span class="li"><span class="gnode" style="border-color:var(--todo)"></span>open</span>
-  <span class="li"><span class="hsw s-crit"></span><span class="hsw s-high"></span><span class="hsw s-med"></span><span class="hsw s-low"></span> halo = findings here (by severity)</span>
+  <span class="li"><span class="hsw s-crit"></span><span class="hsw s-high"></span><span class="hsw s-med"></span><span class="hsw s-low"></span> halo = <b>open</b> findings (by severity)</span>
+  <span class="li"><span class="hsw s-hard"></span> green halo / ✓ = hardened (fixed &amp; verified)</span>
   <span class="li">node size = fan-in · <b style="color:var(--accent)">click</b> = pin cone</span>
 </div>
 </section>
@@ -342,12 +350,14 @@ function drawGraph(nm){
     ed+=`<path class="gedge" data-s="${e.s}" data-d="${e.d}" d="M${a.x} ${a.y} C ${mx} ${a.y}, ${mx} ${b.y}, ${b.x} ${b.y}"/>`;});
   G.nodes.forEach(n=>{const p=GPOS[n.id];
     const r=n.entry?7+Math.min(n.outdeg,14)*0.5:6+Math.min(n.fanin,10)*1.0;
-    if(n.nf){const hr=r+4+Math.min(n.nf,18)*0.6;
-      ha+=`<circle class="ghalo s-${SEVC[n.worst]||'low'}" cx="${p.x}" cy="${p.y}" r="${hr.toFixed(1)}" data-id="${n.id}"/>`;}
+    if(n.nf){ if(n.nopen){const hr=r+4+Math.min(n.nopen,18)*0.9;
+        ha+=`<circle class="ghalo s-${SEVC[n.worstOpen]||'low'}" cx="${p.x}" cy="${p.y}" r="${hr.toFixed(1)}" data-id="${n.id}"/>`;}
+      else{ha+=`<circle class="ghalo s-hard" cx="${p.x}" cy="${p.y}" r="${(r+3.5).toFixed(1)}" data-id="${n.id}"/>`;} }
     const stk=n.entry?'var(--accent)':n.status==='ok'?'var(--ok)':n.status==='wip'?'var(--warn)':'var(--todo)';
     nd+=`<circle class="gnodeC${n.entry?' gentry':''}" cx="${p.x}" cy="${p.y}" r="${r.toFixed(1)}" style="stroke:${stk}" data-id="${n.id}"/>`;
     nd+=`<text class="glabel" x="${(p.x+r+5).toFixed(1)}" y="${p.y}" data-id="${n.id}">${shortName(n.id)}</text>`;
-    if(n.nf)nd+=`<text class="gcount s-${SEVC[n.worst]||'low'}" x="${(p.x).toFixed(1)}" y="${(p.y-r-3).toFixed(1)}">${n.nf}</text>`;});
+    if(n.nopen)nd+=`<text class="gcount s-${SEVC[n.worstOpen]||'low'}" x="${(p.x).toFixed(1)}" y="${(p.y-r-3).toFixed(1)}">${n.nopen}</text>`;
+    else if(n.nf)nd+=`<text class="gcount s-hard" x="${(p.x).toFixed(1)}" y="${(p.y-r-3).toFixed(1)}">✓</text>`;});
   const svg=document.getElementById('cg');svg.setAttribute('viewBox',`0 0 ${W} ${Hsvg}`);svg.innerHTML=hd+ed+ha+nd;
   const gw=document.querySelector('.graphwrap');GWRECT=gw.getBoundingClientRect();
   gw.onscroll=()=>{GWRECT=gw.getBoundingClientRect();};
@@ -364,7 +374,7 @@ function applyHL(){
   const svg=document.getElementById('cg');if(!svg)return;
   const focus=GST.focus;const up=cone(focus,IN),down=cone(focus,OUT);
   const dg=(G.danger&&G.danger[focus]);
-  const dgHtml=dg?`<span class="meta">flow risk · `+SEVK.map(k=>dg[k]?`<b class="s-${SEVC[k]}">${dg[k]} ${k[0]}</b>`:``).filter(Boolean).join(' ')+` · <b>${dg.n}</b> findings on ${1+down.size} nodes</span>`:'';
+  const dgHtml=dg?`<span class="meta">open risk on flow · `+(dg.n?SEVK.map(k=>dg[k]?`<b class="s-${SEVC[k]}">${dg[k]} ${k[0]}</b>`:``).filter(Boolean).join(' '):`<b class="s-hard">all hardened</b>`)+` · <b>${dg.n}</b> open of ${dg.total} findings on ${1+down.size} nodes</span>`:'';
   document.getElementById('ghead').innerHTML=
     `<span class="nm">${focus}</span>`+
     `<span class="meta"><b style="color:var(--up)">${up.size}</b> upstream · <b style="color:var(--accent)">${down.size}</b> downstream</span>`+dgHtml;
@@ -403,8 +413,8 @@ function updatePanel(){
     '<div class="lbl">callers · '+callers.length+'</div><div class="pchips">'+chip(callers,'up')+'</div>'+
     '<div class="lbl">calls · '+calls.length+'</div><div class="pchips">'+chip(calls,'down')+'</div>'+
     '<div class="lbl">reached by '+rb.length+' actions</div><div class="pchips">'+eps+'</div>'+
-    (n.findings&&n.findings.length?'<div class="lbl">findings here · '+n.nf+'</div><div class="finds">'+
-      n.findings.map(f=>'<div class="frow"><span class="sdot s-'+(SEVC[f.sev]||'low')+'"></span><span class="fuid">'+f.uid+'</span> <span class="ftitle">'+f.title+'</span></div>').join('')+'</div>':'')+
+    (n.findings&&n.findings.length?'<div class="lbl">findings here · '+n.nf+(n.nopen?' · <b class="s-'+(SEVC[n.worstOpen]||'low')+'">'+n.nopen+' open</b>':' · <b class="s-hard">all hardened</b>')+'</div><div class="finds">'+
+      n.findings.map(f=>'<div class="frow'+(f.hard?' fhard':'')+'"><span class="sdot s-'+(f.hard?'hard':(SEVC[f.sev]||'low'))+'"></span><span class="fuid">'+f.uid+'</span> <span class="ftitle">'+f.title+'</span><span class="fdisp d-'+(f.disp||'')+'">'+(f.hard?(f.disp==='accept'?'accepted':'✓ fixed'):(f.disp==='open'?'open':f.disp==='pending'?'planned':f.disp))+'</span></div>').join('')+'</div>':'')+
     (GST.focus===id&&GST.focus!==GST.entry?'<button class="unpin" id="unpin">reset to '+GST.entry+'</button>':'');
   el.querySelectorAll('.pchip[data-focus]').forEach(c=>c.onclick=()=>{GST.focus=c.getAttribute('data-focus');GST.hover=null;applyHL();});
   el.querySelectorAll('.pchip[data-ep]').forEach(c=>c.onclick=()=>select(c.getAttribute('data-ep')));
