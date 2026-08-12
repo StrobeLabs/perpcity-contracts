@@ -568,7 +568,8 @@ library PerpLogic {
 
     function accrue(PerpStorage storage s, Env memory env) internal returns (Snapshot memory snap) {
         (snap.tick, snap.sqrtAmmPrice, snap.spots.ammPrice) = poolState(env.poolId);
-        snap.spots.index = uint128(env.modules.beacon.index());
+        // G: validate the live beacon index (domain clamp + staleness) before it enters EMA/mark state.
+        snap.spots.index = readIndex(env);
 
         Rates memory lastRates = s.rates;
         uint256 dt;
@@ -1075,6 +1076,45 @@ library PerpLogic {
     function poolState(PoolId poolId) internal view returns (int24 tick, uint160 sqrtAmmPriceX96, uint128 ammPriceX96) {
         (sqrtAmmPriceX96, tick,,) = StateLibrary.getSlot0(POOL_MANAGER, poolId);
         ammPriceX96 = uint128(sqrtAmmPriceX96.fullMulDivN(sqrtAmmPriceX96, Q96_RES));
+    }
+
+    /// @dev G: single validated seam for consuming the live beacon index. Every consumer reads the
+    /// index through here so the same domain and freshness checks apply before it reaches EMA/mark
+    /// state, funding, price-impact bounds, health, or liquidation eligibility.
+    function readIndex(Env memory env) internal view returns (uint128) {
+        IBeacon beacon = env.modules.beacon;
+        // Freshness (rd1-H-10): reject a report older than MAX_INDEX_AGE. Enforced fail-closed, but
+        // only when the beacon advertises an updatedAt() accessor; beacons without freshness metadata
+        // (rd2-I-01) are trusted-fresh operationally and pass through unchecked.
+        enforceIndexFreshness(beacon);
+        // Domain (rd1-L-12 / rd2-L-14 / rd3-M-02b / rd2-L-11): saturate into the representable price
+        // band and downcast once. Saturation is fail-safe — a bad/oversized index degrades to a
+        // boundary rather than reverting the whole accrual path (avoids the rd2-L-11 DoS class).
+        return clampIndex(beacon.index());
+    }
+
+    /// @dev Saturate a raw beacon index into the AMM/mark-representable price domain, then downcast.
+    /// Because the result is bounded to <= MAX_PRICE_X96 (< type(uint128).max) the cast never truncates.
+    function clampIndex(uint256 index) internal pure returns (uint128) {
+        if (index < MIN_PRICE_X96) return MIN_PRICE_X96;
+        if (index > MAX_PRICE_X96) return MAX_PRICE_X96;
+        return uint128(index);
+    }
+
+    /// @dev Reject a stale index when the beacon exposes freshness metadata. Probed with a low-level
+    /// staticcall so any IBeacon works: a beacon without `updatedAt()` (like IdentityBeacon) makes the
+    /// call fail or return nothing and is left ungated (rd2-I-01 residual, handled operationally),
+    /// while a freshness-capable beacon that has gone stale reverts the consuming action.
+    function enforceIndexFreshness(IBeacon beacon) internal view {
+        (bool ok, bytes memory ret) = address(beacon).staticcall(abi.encodeWithSignature("updatedAt()"));
+        if (!ok || ret.length < 32) return; // no freshness metadata -> trusted-fresh operationally
+        uint256 updatedAt = abi.decode(ret, (uint256));
+        if (updatedAt == 0) return; // unset / not-yet-written sentinel
+        unchecked {
+            if (block.timestamp > updatedAt && block.timestamp - updatedAt > MAX_INDEX_AGE) {
+                revert StaleBeaconIndex();
+            }
+        }
     }
 
     function markPrice(IPricing pricing, PricePair memory spots, PricePair memory emas)

@@ -31,6 +31,24 @@ int24 constant MAX_TICK = 138180; // slightly more than TickMath.getTickAtSqrtPr
 uint160 constant UNI_MIN_SQRT_PRICE = 4295128740; // copied from uniswap
 uint160 constant UNI_MAX_SQRT_PRICE = 1461446703485210103287273052203988822378723970341; // copied from uniswap
 
+/* PRICE-INPUT INTEGRITY (mechanism G) */
+
+/// @dev Price/index domain the AMM and mark accounting can represent (== the price square of
+/// MIN/MAX_SQRT_PRICE_X96, i.e. the domain PerpFactory accepts at market creation). A live beacon
+/// index is *saturated* into this band before it enters EMA/mark state (mechanism G) so an
+/// out-of-domain report can neither poison mark-priced accounting nor brick the market via an
+/// unchecked/overflowing downcast. Saturation is deliberately fail-safe: a bad index degrades to a
+/// domain boundary, it never reverts the accrual path.
+uint128 constant MIN_PRICE_X96 = 79228162514264337593543; // 1e-6 * 2^96, rounded down
+uint128 constant MAX_PRICE_X96 = 79228162514264337593543950336000000; // 1e6 * 2^96
+
+/// @dev Maximum age a beacon index may reach before consumers reject it (mechanism G, rd1-H-10).
+/// Enforced fail-closed, but only for beacons that expose freshness metadata (an `updatedAt()`
+/// accessor). The current IBeacon interface exposes none (rd2-I-01), so IdentityBeacon-style
+/// beacons remain trusted-fresh operationally until that accessor is added; the seam is already in
+/// place to gate them the moment it exists.
+uint256 constant MAX_INDEX_AGE = 1 hours;
+
 /* POOL ACTION NUMBERS */
 
 uint8 constant MODIFY_LIQUIDITY = 0x00;

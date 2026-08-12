@@ -18,6 +18,7 @@ error TicksOutOfBounds();
 error DataNotTimelocked();
 error MarginRatioTooLow();
 error DataAlreadyPending();
+error StaleBeaconIndex();
 error PriceImpactTooHigh();
 error TimelockNotExpired();
 error UnauthorizedCaller();
