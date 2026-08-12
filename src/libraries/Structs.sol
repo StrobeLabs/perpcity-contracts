@@ -82,6 +82,8 @@ struct Maker {
     int24 tickLower;
     int24 tickUpper;
     uint128 liquidity;
+    /// @dev Checkpoint of the in-range LP fee growth, used to settle accrued LP fees on this range.
+    uint256 lastLpFeeGrowthInsideX128;
     uint256 lastLongUtilEarningsX96;
     uint256 lastShortUtilEarningsX96;
     /// @dev Long and short taker open interest this maker can support.
@@ -143,16 +145,20 @@ struct Rates {
 struct Cumulatives {
     int256 fundingX96;
     int256 fundingDivSqrtPX96;
+    /// @dev Global LP fee growth per unit of liquidity, scaled by 2^128. Accrued per swap segment.
+    uint256 lpFeeGrowthGlobalX128;
     uint256 longUtilPaymentsX96;
     uint256 shortUtilPaymentsX96;
     uint256 longUtilEarningsX96;
     uint256 shortUtilEarningsX96;
 }
 
-/// @dev Per-tick funding state used to calculate maker funding inside a liquidity range.
+/// @dev Per-tick growth state used to calculate maker funding and LP fees inside a liquidity range.
 struct TickInfo {
     int256 cumlFundingOppX96;
     int256 cumlFundingDivSqrtPOppX96;
+    /// @dev LP fee growth recorded on the far side of this tick, scaled by 2^128.
+    uint256 lpFeeGrowthOutsideX128;
 }
 
 /// @dev Cumulative funding values needed to settle maker range exposure.

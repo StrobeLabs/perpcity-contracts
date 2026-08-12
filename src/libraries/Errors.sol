@@ -19,6 +19,7 @@ error DataNotTimelocked();
 error MarginRatioTooLow();
 error DataAlreadyPending();
 error PriceImpactTooHigh();
+error AggregateSwapFeesTooHigh();
 error TimelockNotExpired();
 error UnauthorizedCaller();
 error PositionDoesNotExist();

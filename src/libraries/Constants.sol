@@ -17,9 +17,14 @@ address constant USDC = 0xBEF280BefeE2Cb28c20D1E4Cc1da999B4DA0f1fD;
 
 uint256 constant Q96 = 0x1000000000000000000000000; // 2^96
 int256 constant INT_Q96 = 0x1000000000000000000000000; // 2^96
+uint256 constant Q128 = 0x100000000000000000000000000000000; // 2^128
 uint8 constant Q96_RES = 96;
 uint24 constant E6 = 1e6;
 uint256 constant WAD = 1e18;
+
+/// @dev The protocol fee can never exceed 1% of swap volume. Config validation reserves this allowance so the
+/// creator, insurance, and LP fees returned by a Fees module plus the cached protocol fee cannot exceed 100%.
+uint24 constant MAX_PROTOCOL_FEE = 0.01e6;
 
 /* AMM-RELATED VALUES */
 
