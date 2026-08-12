@@ -21,7 +21,7 @@ import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {IPerpFactory} from "../../../src/interfaces/IPerpFactory.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
-import {POOL_MANAGER, Q96, MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96} from "../../../src/libraries/Constants.sol";
+import {POOL_MANAGER, Q96, MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96, USDC} from "../../../src/libraries/Constants.sol";
 import {console2} from "forge-std/console2.sol";
 
 contract CreatePerpTest is Base {
@@ -44,7 +44,6 @@ contract CreatePerpTest is Base {
         assertEq(perp.owner(), PERP_OWNER);
         assertEq(perp.name(), PERP_NAME);
         assertEq(perp.symbol(), PERP_SYMBOL);
-        assertEq(perp.tokenURI(0), PERP_TOKEN_URI);
         assertEq(perp.EMA_WINDOW(), EMA_WINDOW);
 
         // module params initialized
@@ -87,6 +86,14 @@ contract CreatePerpTest is Base {
         (uint160 sqrtAmmPriceX96,,,) = StateLibrary.getSlot0(POOL_MANAGER, poolKey.toId());
         uint256 ammPriceX96 = FixedPointMathLib.fullMulDiv(sqrtAmmPriceX96, sqrtAmmPriceX96, Q96);
         assertApproxEqRel(ammPriceX96, INITIAL_INDEX, 0.0001e18); // 0.01% delta
+
+        // tokenURI now requires an existing tokenId, so mint a position before reading it.
+        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.startPrank(MAKER_1_OPENER);
+        USDC.safeApprove(address(perp), MAKER_1_MARGIN);
+        uint256 posId = perp.openMaker(maker1Params);
+        vm.stopPrank();
+        assertEq(perp.tokenURI(posId), PERP_TOKEN_URI);
     }
 
     function test_createPerp_Reverts_EmaWindowTooLow() public {

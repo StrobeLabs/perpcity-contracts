@@ -39,6 +39,11 @@ uint8 constant DONATE = 0x02;
 
 /* MISC */
 
+/// @dev Upper bound on the byte length of ERC-721 metadata strings (name, symbol, tokenURI). Metadata is never read by
+/// trading, liquidation, solvency, or accounting paths, so this is a griefing bound for optional off-chain consumers
+/// that batch-read factory markets, not a protocol-critical limit.
+uint256 constant MAX_METADATA_BYTES = 128;
+
 /* POSITIONING VALUES */
 
 uint128 constant MIN_OPENING_MARGIN = 5e6;

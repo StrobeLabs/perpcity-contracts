@@ -11,8 +11,11 @@ import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
+import {ERC721} from "@solady/src/tokens/ERC721.sol";
 
 contract AdminTest is Base {
+    using SafeTransferLib for address;
+
     Perp public perp;
 
     uint256 public timelock = 1 days;
@@ -48,7 +51,28 @@ contract AdminTest is Base {
         string memory newTokenURI = "new-token-uri";
         vm.prank(PERP_OWNER);
         perp.setTokenURI(newTokenURI);
-        assertEq(perp.tokenURI(0), newTokenURI);
+
+        // tokenURI now requires an existing tokenId, so mint a position before reading it.
+        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.startPrank(MAKER_1_OPENER);
+        USDC.safeApprove(address(perp), MAKER_1_MARGIN);
+        uint256 posId = perp.openMaker(maker1Params);
+        vm.stopPrank();
+        assertEq(perp.tokenURI(posId), newTokenURI);
+    }
+
+    /// rd3-L-01 — tokenURI reverts for never-minted / burned tokenIds instead of returning the collection URI, so
+    /// tokenURI success is a valid ERC-721 existence signal. Baseline returns the URI for any id.
+    function test_tokenURI_Reverts_Nonexistent() public {
+        vm.expectRevert(ERC721.TokenDoesNotExist.selector);
+        perp.tokenURI(999);
+    }
+
+    function test_setName_boundsLength() public {
+        bytes memory tooLong = new bytes(MAX_METADATA_BYTES + 1);
+        vm.prank(PERP_OWNER);
+        vm.expectRevert(MetadataTooLong.selector);
+        perp.setName(string(tooLong));
     }
 
     function test_setName_Reverts_Unauthorized() public {

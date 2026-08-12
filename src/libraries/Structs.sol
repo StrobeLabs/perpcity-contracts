@@ -192,6 +192,37 @@ struct MakerTimeFees {
     uint256 shortUtil;
 }
 
+/* SETTLED PREVIEW VIEWS */
+
+/// @dev Read-only settled snapshot of a maker position, computed as if funding, utilization, and LP fees were settled
+/// at the current block. `margin` is the settled collateral (starting margin plus pending LP fees, minus net pending
+/// time fees). `value` and `pnl` are evaluated at the current mark price, `equity` is `margin + pnl`, and `healthy`
+/// reflects the liquidation-threshold check the write paths apply. Mirrors the accounting in `PerpLogic.adjustMaker`.
+struct MakerPreview {
+    uint256 margin;
+    int256 pendingFunding;
+    uint256 pendingLongUtil;
+    uint256 pendingShortUtil;
+    uint256 pendingLpFees;
+    uint256 value;
+    int256 pnl;
+    int256 equity;
+    bool healthy;
+}
+
+/// @dev Read-only settled snapshot of a taker position, computed as if funding and utilization were settled at the
+/// current block. `margin` is the settled collateral, `value` and `pnl` are evaluated at the current mark price,
+/// `equity` is `margin + pnl`, and `healthy` reflects the liquidation-threshold check. Mirrors `PerpLogic.adjustTaker`.
+struct TakerPreview {
+    uint256 margin;
+    int256 pendingFunding;
+    uint256 pendingUtil;
+    uint256 value;
+    int256 pnl;
+    int256 equity;
+    bool healthy;
+}
+
 /* EXTERNAL ACTION PARAMETERS */
 
 /// @dev Opens maker liquidity. maxAmt* are maximum amounts of underlying accounting tokens to deposit or borrow.

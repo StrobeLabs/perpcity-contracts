@@ -123,7 +123,7 @@ library PerpLogic {
             lastLongUtilEarningsX96: s.cumls.longUtilEarningsX96,
             lastShortUtilEarningsX96: s.cumls.shortUtilEarningsX96,
             capacity: cap,
-            lastCumlFunding: makerCumlFunding(s, p.tickLower, p.tickUpper, snap.tick)
+            lastCumlFunding: makerCumlFunding(s, s.cumls, p.tickLower, p.tickUpper, snap.tick)
         });
 
         (uint256 val, int256 pnl) = valPnl(delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity, snap.markPrice);
@@ -151,8 +151,8 @@ library PerpLogic {
         uint160 sqrtPl = TickMath.getSqrtPriceAtTick(maker.tickLower);
         uint160 sqrtPu = TickMath.getSqrtPriceAtTick(maker.tickUpper);
 
-        MakerFunding memory makerFunding = makerCumlFunding(s, maker.tickLower, maker.tickUpper, snap.tick);
-        MakerTimeFees memory timeFees = makerFeesAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
+        MakerFunding memory makerFunding = makerCumlFunding(s, s.cumls, maker.tickLower, maker.tickUpper, snap.tick);
+        MakerTimeFees memory timeFees = makerFeesAccrued(s.cumls, pos, maker, makerFunding, sqrtPl, sqrtPu);
 
         unchecked {
             pos.margin =
@@ -257,8 +257,8 @@ library PerpLogic {
 
         (uint256 val, int256 pnl) =
             valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
-        MakerFunding memory makerFunding = makerCumlFunding(s, maker.tickLower, maker.tickUpper, snap.tick);
-        MakerTimeFees memory timeFees = makerFeesAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
+        MakerFunding memory makerFunding = makerCumlFunding(s, s.cumls, maker.tickLower, maker.tickUpper, snap.tick);
+        MakerTimeFees memory timeFees = makerFeesAccrued(s.cumls, pos, maker, makerFunding, sqrtPl, sqrtPu);
 
         (Delta delta, uint256 lpFees) = modifyLiq(posId, maker.tickLower, maker.tickUpper, -liquidityAmount.toInt128());
 
@@ -344,8 +344,8 @@ library PerpLogic {
         uint160 sqrtPl = TickMath.getSqrtPriceAtTick(maker.tickLower);
         uint160 sqrtPu = TickMath.getSqrtPriceAtTick(maker.tickUpper);
 
-        MakerFunding memory makerFunding = makerCumlFunding(s, maker.tickLower, maker.tickUpper, snap.tick);
-        MakerTimeFees memory timeFees = makerFeesAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
+        MakerFunding memory makerFunding = makerCumlFunding(s, s.cumls, maker.tickLower, maker.tickUpper, snap.tick);
+        MakerTimeFees memory timeFees = makerFeesAccrued(s.cumls, pos, maker, makerFunding, sqrtPl, sqrtPu);
         (, uint256 lpFees) = modifyLiq(posId, maker.tickLower, maker.tickUpper, 0);
 
         int256 marginBefore;
@@ -378,6 +378,11 @@ library PerpLogic {
     function openTaker(PerpStorage storage s, Env memory env, uint256 posId, OpenTakerParams calldata p) external {
         if (p.margin < MIN_OPENING_MARGIN) revert MarginTooLow();
         if (p.perpDelta == 0) revert ZeroDelta();
+
+        // A new taker open fills p.perpDelta exactly (swap reverts otherwise), and neither accrual nor the swap change
+        // capacity, so the post-open utilization is knowable up front. Check it before the swap so a capacity-exceeding
+        // open reverts early instead of paying the full swap path. updateOpenInterest re-checks authoritatively below.
+        checkOpenTakerUtilization(s, p.perpDelta);
 
         Snapshot memory snap = accrue(s, env);
 
@@ -420,7 +425,7 @@ library PerpLogic {
         Delta netDelta = pos.delta + sr.delta;
         PricePair memory newSpots = applyTakerSwapState(s, env, snap, pos.delta.amount0(), netDelta.amount0(), sr);
 
-        (int256 accruedFees, int256 funding, uint256 util) = takerFeesAccrued(s, taker, pos);
+        (int256 accruedFees, int256 funding, uint256 util) = takerFeesAccrued(s.cumls, taker, pos);
         int256 netMargin;
         unchecked {
             netMargin = pos.margin.toInt128() + p.marginDelta - accruedFees - sr.totalFeeAmt;
@@ -474,7 +479,7 @@ library PerpLogic {
         Snapshot memory snap = accrue(s, env);
 
         (uint256 val, int256 pnl) = valPnl(pos.delta, snap.markPrice);
-        (int256 accruedFees, int256 funding, uint256 util) = takerFeesAccrued(s, taker, pos);
+        (int256 accruedFees, int256 funding, uint256 util) = takerFeesAccrued(s.cumls, taker, pos);
         int256 settledMargin;
         unchecked {
             settledMargin = pos.margin.toInt256() - accruedFees;
@@ -529,7 +534,7 @@ library PerpLogic {
 
         Snapshot memory snap = accrue(s, env);
 
-        (int256 accruedFees, int256 funding, uint256 util) = takerFeesAccrued(s, taker, pos);
+        (int256 accruedFees, int256 funding, uint256 util) = takerFeesAccrued(s.cumls, taker, pos);
         int256 netMargin;
         unchecked {
             netMargin = pos.margin.toInt256() - accruedFees;
@@ -749,6 +754,19 @@ library PerpLogic {
         if (oi.short > cap.short) revert ShortUtilizationExceeded();
     }
 
+    /// @dev Early utilization guard for a new taker open: adds the requested perp delta to current open interest and
+    /// checks it against capacity before any swap work. Cheaper failure for capacity-exceeding opens; the post-swap
+    /// updateOpenInterest remains the authoritative check.
+    function checkOpenTakerUtilization(PerpStorage storage s, int256 perpDelta) internal view {
+        OpenInterest memory prospectiveOi = s.oi;
+        uint128 amount = perpDelta.abs().toUint128();
+        unchecked {
+            if (perpDelta > 0) prospectiveOi.long += amount;
+            else prospectiveOi.short += amount;
+        }
+        checkUtilization(prospectiveOi, s.cap);
+    }
+
     function applyTakerSwapState(
         PerpStorage storage s,
         Env memory env,
@@ -897,15 +915,17 @@ library PerpLogic {
         }
     }
 
+    /// @dev `cumls` is the accrued global cumulatives at settlement time. Write paths pass `s.cumls` (bumped by
+    /// `accrue`); the settled-preview views pass an in-memory accrual so the same math serves both.
     function makerFeesAccrued(
-        PerpStorage storage s,
+        Cumulatives memory cumls,
         Position memory pos,
         Maker memory maker,
         MakerFunding memory makerFunding,
         uint160 sqrtPriceL,
         uint160 sqrtPriceU
-    ) internal view returns (MakerTimeFees memory timeFees) {
-        int256 baseFunding = pos.delta.amount0().sFullMulDiv(s.cumls.fundingX96 - pos.lastCumlFundingX96, Q96, true);
+    ) internal pure returns (MakerTimeFees memory timeFees) {
+        int256 baseFunding = pos.delta.amount0().sFullMulDiv(cumls.fundingX96 - pos.lastCumlFundingX96, Q96, true);
 
         int256 perpAmtBelow = LiqAmts.getAmount0ForLiquidity(sqrtPriceL, sqrtPriceU, maker.liquidity).toInt256();
         int256 fundingBelow =
@@ -923,31 +943,162 @@ library PerpLogic {
         }
 
         timeFees.longUtil =
-            maker.capacity.long.fullMulDiv(s.cumls.longUtilEarningsX96 - maker.lastLongUtilEarningsX96, Q96);
+            maker.capacity.long.fullMulDiv(cumls.longUtilEarningsX96 - maker.lastLongUtilEarningsX96, Q96);
         timeFees.shortUtil =
-            maker.capacity.short.fullMulDiv(s.cumls.shortUtilEarningsX96 - maker.lastShortUtilEarningsX96, Q96);
+            maker.capacity.short.fullMulDiv(cumls.shortUtilEarningsX96 - maker.lastShortUtilEarningsX96, Q96);
 
         unchecked {
             timeFees.total = timeFees.funding - (timeFees.longUtil + timeFees.shortUtil).toInt256();
         }
     }
 
-    function takerFeesAccrued(PerpStorage storage s, Taker memory taker, Position memory pos)
+    /// @dev `cumls` is the accrued global cumulatives at settlement time. Write paths pass `s.cumls` (bumped by
+    /// `accrue`); the settled-preview views pass an in-memory accrual so the same math serves both.
+    function takerFeesAccrued(Cumulatives memory cumls, Taker memory taker, Position memory pos)
         internal
-        view
+        pure
         returns (int256 total, int256 funding, uint256 util)
     {
         int256 perpDelta = pos.delta.amount0();
-        funding = perpDelta.sFullMulDiv(s.cumls.fundingX96 - pos.lastCumlFundingX96, Q96, true);
+        funding = perpDelta.sFullMulDiv(cumls.fundingX96 - pos.lastCumlFundingX96, Q96, true);
         if (perpDelta > 0) {
-            util = perpDelta.abs().fullMulDivUp(s.cumls.longUtilPaymentsX96 - taker.lastLongUtilPaymentsX96, Q96);
+            util = perpDelta.abs().fullMulDivUp(cumls.longUtilPaymentsX96 - taker.lastLongUtilPaymentsX96, Q96);
         } else if (perpDelta < 0) {
-            util = perpDelta.abs().fullMulDivUp(s.cumls.shortUtilPaymentsX96 - taker.lastShortUtilPaymentsX96, Q96);
+            util = perpDelta.abs().fullMulDivUp(cumls.shortUtilPaymentsX96 - taker.lastShortUtilPaymentsX96, Q96);
         }
 
         unchecked {
             total = funding + util.toInt256();
         }
+    }
+
+    /* SETTLED PREVIEW VIEWS */
+
+    /// @dev View-only mirror of `accrue`: advances the global cumulatives, mark price, and pool snapshot to the current
+    /// block in memory without mutating storage. The settled-preview views feed the returned `cumls` into the same fee
+    /// math the write paths use, so a preview matches what the next state-changing call would settle.
+    function previewAccrue(PerpStorage storage s, Env memory env)
+        internal
+        view
+        returns (Cumulatives memory cumls, uint256 markP, uint160 sqrtAmmPrice, int24 tick)
+    {
+        PricePair memory spots;
+        (tick, sqrtAmmPrice, spots.ammPrice) = poolState(env.poolId);
+        spots.index = uint128(env.modules.beacon.index());
+
+        Rates memory lastRates = s.rates;
+        uint256 dt;
+        unchecked {
+            dt = block.timestamp - lastRates.lastTouch;
+        }
+        uint256 dtDays = dt.fullMulDiv(Q96, ONE_DAY);
+
+        PricePair memory emas = calcEmas(s.emas, spots, env.emaWindow, dt);
+        markP = markPrice(env.modules.pricing, spots, emas);
+
+        cumls = s.cumls;
+
+        int256 fundingAccrued = lastRates.fundingPerDay.sFullMulDiv(dtDays.toInt256(), WAD, false);
+        unchecked {
+            cumls.fundingX96 += fundingAccrued;
+            cumls.fundingDivSqrtPX96 += fundingAccrued.sFullMulDiv(INT_Q96, sqrtAmmPrice, false);
+        }
+
+        uint256 dtDaysMultMark = dtDays.fullMulDiv(markP, Q96);
+        uint256 longUtilFeesAccrued = lastRates.longUtilFeePerDay.mulWad(dtDaysMultMark);
+        uint256 shortUtilFeesAccrued = lastRates.shortUtilFeePerDay.mulWad(dtDaysMultMark);
+
+        unchecked {
+            cumls.longUtilPaymentsX96 += longUtilFeesAccrued;
+            cumls.shortUtilPaymentsX96 += shortUtilFeesAccrued;
+            if (s.cap.long != 0) cumls.longUtilEarningsX96 += longUtilFeesAccrued.fullMulDiv(s.oi.long, s.cap.long);
+            if (s.cap.short != 0) cumls.shortUtilEarningsX96 += shortUtilFeesAccrued.fullMulDiv(s.oi.short, s.cap.short);
+        }
+    }
+
+    /// @dev Uncollected token1 (USD) LP fees owed to a maker position, read from the pool the same way a zero-delta
+    /// `modifyLiq` poke would settle them. Returns 0 for a position with no live liquidity.
+    function pendingLpFees(PoolId poolId, uint256 posId, int24 tickLower, int24 tickUpper)
+        internal
+        view
+        returns (uint256 lpFees)
+    {
+        (uint128 liquidity,, uint256 feeGrowthInside1LastX128) =
+            StateLibrary.getPositionInfo(POOL_MANAGER, poolId, address(this), tickLower, tickUpper, bytes32(posId));
+        if (liquidity == 0) return 0;
+        (, uint256 feeGrowthInside1X128) = StateLibrary.getFeeGrowthInside(POOL_MANAGER, poolId, tickLower, tickUpper);
+        unchecked {
+            lpFees = (feeGrowthInside1X128 - feeGrowthInside1LastX128).fullMulDiv(liquidity, 1 << 128);
+        }
+    }
+
+    /// @dev Settled preview of a maker position at the current block. Mirrors the settlement in `adjustMaker` /
+    /// `liquidateMaker`: margin settles pending LP fees in and net time fees out, and health is evaluated against the
+    /// liquidation threshold using signed settled margin plus mark-priced PnL. `p.healthy == false` means the position
+    /// is currently liquidatable.
+    function previewMaker(PerpStorage storage s, Env memory env, uint256 posId)
+        internal
+        view
+        returns (MakerPreview memory p)
+    {
+        Position memory pos = s.positions[posId];
+        Maker memory maker = s.makers[posId];
+
+        (Cumulatives memory cumls, uint256 markP, uint160 sqrtAmmPrice, int24 tick) = previewAccrue(s, env);
+
+        uint160 sqrtPl = TickMath.getSqrtPriceAtTick(maker.tickLower);
+        uint160 sqrtPu = TickMath.getSqrtPriceAtTick(maker.tickUpper);
+
+        MakerFunding memory makerFunding = makerCumlFunding(s, cumls, maker.tickLower, maker.tickUpper, tick);
+        MakerTimeFees memory timeFees = makerFeesAccrued(cumls, pos, maker, makerFunding, sqrtPl, sqrtPu);
+
+        p.pendingFunding = timeFees.funding;
+        p.pendingLongUtil = timeFees.longUtil;
+        p.pendingShortUtil = timeFees.shortUtil;
+        p.pendingLpFees = pendingLpFees(env.poolId, posId, maker.tickLower, maker.tickUpper);
+
+        int256 settledMargin;
+        unchecked {
+            settledMargin = pos.margin.toInt256() + p.pendingLpFees.toInt256() - timeFees.total;
+        }
+        p.margin = settledMargin < 0 ? 0 : settledMargin.toUint256();
+
+        (p.value, p.pnl) = valPnl(pos.delta, sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, markP);
+        unchecked {
+            p.equity = settledMargin + p.pnl;
+        }
+        p.healthy = isHealthy(p.equity, p.value, pos.liqMarginRatio);
+    }
+
+    /// @dev Settled preview of a taker position at the current block. Mirrors the settlement in `adjustTaker` /
+    /// `liquidateTaker`: margin settles net time fees out, and health is evaluated against the liquidation threshold
+    /// using signed settled margin plus mark-priced PnL. `p.healthy == false` means the position is currently
+    /// liquidatable.
+    function previewTaker(PerpStorage storage s, Env memory env, uint256 posId)
+        internal
+        view
+        returns (TakerPreview memory p)
+    {
+        Position memory pos = s.positions[posId];
+        Taker memory taker = s.takers[posId];
+
+        (Cumulatives memory cumls, uint256 markP,,) = previewAccrue(s, env);
+
+        (int256 accruedFees, int256 funding, uint256 util) = takerFeesAccrued(cumls, taker, pos);
+        p.pendingFunding = funding;
+        p.pendingUtil = util;
+
+        int256 settledMargin;
+        unchecked {
+            settledMargin = pos.margin.toInt256() - accruedFees;
+        }
+        p.margin = settledMargin < 0 ? 0 : settledMargin.toUint256();
+
+        (p.value, p.pnl) = valPnl(pos.delta, markP);
+        unchecked {
+            p.equity = settledMargin + p.pnl;
+        }
+        p.healthy = isHealthy(p.equity, p.value, pos.liqMarginRatio);
     }
 
     function isTickInitialized(PoolId poolId, int24 tick) internal view returns (bool) {
@@ -1000,11 +1151,16 @@ library PerpLogic {
         if (startingTick != endingTick) emit TicksCrossed(startingTick, endingTick, zeroForOne);
     }
 
-    function makerCumlFunding(PerpStorage storage s, int24 lowerTick, int24 upperTick, int24 currentTick)
-        internal
-        view
-        returns (MakerFunding memory makerFunding)
-    {
+    /// @dev `cumls` is the accrued global cumulatives at settlement time. Write paths pass `s.cumls` (bumped by
+    /// `accrue`); the settled-preview views pass an in-memory accrual so the same math serves both. The per-tick
+    /// funding snapshots are read from storage and are unaffected by accrual.
+    function makerCumlFunding(
+        PerpStorage storage s,
+        Cumulatives memory cumls,
+        int24 lowerTick,
+        int24 upperTick,
+        int24 currentTick
+    ) internal view returns (MakerFunding memory makerFunding) {
         TickInfo storage tickLower = s.ticks[lowerTick];
         TickInfo storage tickUpper = s.ticks[upperTick];
 
@@ -1017,8 +1173,8 @@ library PerpLogic {
             cumlFundingDivSqrtPBelowLowerX96 = tickLower.cumlFundingDivSqrtPOppX96;
         } else {
             unchecked {
-                makerFunding.belowX96 = s.cumls.fundingX96 - tickLower.cumlFundingOppX96;
-                cumlFundingDivSqrtPBelowLowerX96 = s.cumls.fundingDivSqrtPX96 - tickLower.cumlFundingDivSqrtPOppX96;
+                makerFunding.belowX96 = cumls.fundingX96 - tickLower.cumlFundingOppX96;
+                cumlFundingDivSqrtPBelowLowerX96 = cumls.fundingDivSqrtPX96 - tickLower.cumlFundingDivSqrtPOppX96;
             }
         }
 
@@ -1027,8 +1183,8 @@ library PerpLogic {
             cumlFundingDivSqrtPBelowUpperX96 = tickUpper.cumlFundingDivSqrtPOppX96;
         } else {
             unchecked {
-                cumlFundingBelowUpperX96 = s.cumls.fundingX96 - tickUpper.cumlFundingOppX96;
-                cumlFundingDivSqrtPBelowUpperX96 = s.cumls.fundingDivSqrtPX96 - tickUpper.cumlFundingDivSqrtPOppX96;
+                cumlFundingBelowUpperX96 = cumls.fundingX96 - tickUpper.cumlFundingOppX96;
+                cumlFundingDivSqrtPBelowUpperX96 = cumls.fundingDivSqrtPX96 - tickUpper.cumlFundingDivSqrtPOppX96;
             }
         }
 

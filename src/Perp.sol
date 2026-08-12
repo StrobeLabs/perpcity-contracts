@@ -94,6 +94,10 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         protocolFee = _protocolFee;
         _initializeOwner(owner);
 
+        if (
+            bytes(_name).length > MAX_METADATA_BYTES || bytes(_symbol).length > MAX_METADATA_BYTES
+                || bytes(_tokenUri).length > MAX_METADATA_BYTES
+        ) revert MetadataTooLong();
         name_ = _name;
         symbol_ = _symbol;
         tokenUri_ = _tokenUri;
@@ -125,6 +129,24 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
 
     function takerDetails(uint256 posId) external view returns (Taker memory) {
         return s.takers[posId];
+    }
+
+    /// @dev Read-only settled preview of a maker position at the current block: margin after settling pending LP and
+    /// time fees, pending fee components, value and PnL at the current mark price, equity, and liquidation health.
+    /// Mirrors the settlement the write paths apply, so integrators no longer need to reconstruct it off-chain.
+    /// `healthy == false` means the position is currently liquidatable.
+    function previewMaker(uint256 posId) external view returns (MakerPreview memory) {
+        if (s.makers[posId].liquidity == 0) revert NonMakerPosition();
+        return PerpLogic.previewMaker(s, env(), posId);
+    }
+
+    /// @dev Read-only settled preview of a taker position at the current block: margin after settling pending time
+    /// fees, pending fee components, value and PnL at the current mark price, equity, and liquidation health. Mirrors
+    /// the settlement the write paths apply. `healthy == false` means the position is currently liquidatable.
+    function previewTaker(uint256 posId) external view returns (TakerPreview memory) {
+        if (!_exists(posId)) revert PositionDoesNotExist();
+        if (s.makers[posId].liquidity != 0) revert NonTakerPosition();
+        return PerpLogic.previewTaker(s, env(), posId);
     }
 
     function feeFund() external view returns (FeeFund memory) {
@@ -171,23 +193,37 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         return symbol_;
     }
 
-    function tokenURI(uint256) public view override returns (string memory) {
+    /// @dev Reverts for never-minted or burned tokenIds so tokenURI success is a valid ERC-721 existence signal.
+    function tokenURI(uint256 tokenId) public view override returns (string memory) {
+        // ownerOf reverts (TokenDoesNotExist) when tokenId has no owner.
+        ownerOf(tokenId);
         return tokenUri_;
     }
 
+    /// @dev name, symbol, and tokenURI are optional off-chain metadata. They are stored as raw bytes and never read by
+    /// trading, liquidation, solvency, or accounting paths. Length is bounded to limit gas griefing of consumers that
+    /// batch-read factory markets; byte content is not otherwise validated, so integrations must treat metadata as
+    /// untrusted bytes, decode defensively (e.g. against malformed UTF-8), and isolate failures per market.
     function setName(string calldata newName) external onlyOwner {
+        _validateMetadataLength(newName);
         name_ = newName;
         emit SetName(newName);
     }
 
     function setSymbol(string calldata newSymbol) external onlyOwner {
+        _validateMetadataLength(newSymbol);
         symbol_ = newSymbol;
         emit SetSymbol(newSymbol);
     }
 
     function setTokenURI(string calldata newTokenUri) external onlyOwner {
+        _validateMetadataLength(newTokenUri);
         tokenUri_ = newTokenUri;
         emit SetTokenURI(newTokenUri);
+    }
+
+    function _validateMetadataLength(string calldata metadata) internal pure {
+        if (bytes(metadata).length > MAX_METADATA_BYTES) revert MetadataTooLong();
     }
 
     /* TIMELOCKED FUNCTIONALITY */
@@ -307,10 +343,12 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         if (burn) _burn(posId);
     }
 
+    /// @dev If positionRecipient is already the owner, the ERC-721 transfer is skipped so the owner's token-specific
+    /// approval is preserved; a no-op self-transfer would otherwise clear it.
     function backstopMaker(uint256 posId, uint128 marginIn, address positionRecipient) external {
         if (s.makers[posId].liquidity == 0) revert NonMakerPosition();
         PerpLogic.backstopMaker(s, env(), posId, marginIn, positionRecipient);
-        _transfer(ownerOf(posId), positionRecipient, posId);
+        _transferPositionIfNeeded(posId, positionRecipient);
     }
 
     function openTaker(OpenTakerParams calldata params) external returns (uint256 posId) {
@@ -333,11 +371,18 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         if (burn) _burn(posId);
     }
 
+    /// @dev If positionRecipient is already the owner, the ERC-721 transfer is skipped so the owner's token-specific
+    /// approval is preserved; a no-op self-transfer would otherwise clear it.
     function backstopTaker(uint256 posId, uint128 marginIn, address positionRecipient) external {
         if (!_exists(posId)) revert PositionDoesNotExist();
         if (s.makers[posId].liquidity != 0) revert NonTakerPosition();
         PerpLogic.backstopTaker(s, env(), posId, marginIn, positionRecipient);
-        _transfer(ownerOf(posId), positionRecipient, posId);
+        _transferPositionIfNeeded(posId, positionRecipient);
+    }
+
+    function _transferPositionIfNeeded(uint256 posId, address positionRecipient) internal {
+        address currentOwner = ownerOf(posId);
+        if (positionRecipient != currentOwner) _transfer(currentOwner, positionRecipient, posId);
     }
 
     function donate(uint128 amount) external {
