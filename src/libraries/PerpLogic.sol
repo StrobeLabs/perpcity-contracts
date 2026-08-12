@@ -570,6 +570,15 @@ library PerpLogic {
         (snap.tick, snap.sqrtAmmPrice, snap.spots.ammPrice) = poolState(env.poolId);
         // G: validate the live beacon index (domain clamp + staleness) before it enters EMA/mark state.
         snap.spots.index = readIndex(env);
+        // I: gate the AMM spot on active liquidity. A slot0 read backed by less than
+        //    MIN_ACTIVE_LIQUIDITY of in-range liquidity is economically unbacked — a dust/zero-liquidity
+        //    gap lets an attacker (rd2-M-12/rd3-I-10) or a stale one-time write (rd3-M-04) move slot0 for
+        //    free. Re-anchor the observation to the beacon index so the manipulable/stale spot never
+        //    enters emaAmm/mark; the first liquidity add after a zero-liquidity epoch (accrue runs before
+        //    modifyLiq) therefore reseeds the AMM EMA from the live index instead of the persistent spot.
+        if (StateLibrary.getLiquidity(POOL_MANAGER, env.poolId) < MIN_ACTIVE_LIQUIDITY) {
+            snap.spots.ammPrice = snap.spots.index;
+        }
 
         Rates memory lastRates = s.rates;
         uint256 dt;

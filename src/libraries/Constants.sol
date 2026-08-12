@@ -31,7 +31,7 @@ int24 constant MAX_TICK = 138180; // slightly more than TickMath.getTickAtSqrtPr
 uint160 constant UNI_MIN_SQRT_PRICE = 4295128740; // copied from uniswap
 uint160 constant UNI_MAX_SQRT_PRICE = 1461446703485210103287273052203988822378723970341; // copied from uniswap
 
-/* PRICE-INPUT INTEGRITY (mechanism G) */
+/* PRICE-INPUT INTEGRITY (mechanisms G + I) */
 
 /// @dev Price/index domain the AMM and mark accounting can represent (== the price square of
 /// MIN/MAX_SQRT_PRICE_X96, i.e. the domain PerpFactory accepts at market creation). A live beacon
@@ -48,6 +48,14 @@ uint128 constant MAX_PRICE_X96 = 79228162514264337593543950336000000; // 1e6 * 2
 /// beacons remain trusted-fresh operationally until that accessor is added; the seam is already in
 /// place to gate them the moment it exists.
 uint256 constant MAX_INDEX_AGE = 1 hours;
+
+/// @dev Minimum in-range V4 liquidity required before a live slot0 observation may be blended into
+/// AMM oracle/EMA state (mechanism I, rd2-M-12 / rd3-M-04 / rd3-I-10). Below it the AMM spot is
+/// economically unbacked (a dust/zero-liquidity gap lets an attacker or a stale write drive slot0
+/// for free), so the observation is re-anchored to the beacon index instead of being ingested.
+/// Sits far above the dust regime (1–128 liquidity) and far below any real maker (handlers/tests
+/// mint >= 1e7), so normal operation is untouched.
+uint128 constant MIN_ACTIVE_LIQUIDITY = 1e6;
 
 /* POOL ACTION NUMBERS */
 
