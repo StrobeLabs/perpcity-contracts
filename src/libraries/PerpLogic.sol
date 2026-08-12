@@ -202,17 +202,16 @@ library PerpLogic {
             s.makers[p.posId] = maker;
             emit MakerAdjusted(p.posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
         } else {
-            int256 equity;
-            unchecked {
-                equity = pos.margin.toInt256() + pos.delta.amount1();
-            }
-            if (equity < 0) revert NegativeMargin();
-            pos.margin = equity.toUint256().toUint128();
-            pos.delta = toBalanceDelta(pos.delta.amount0(), 0);
-
             deleteTicks(s, env.poolId, maker.tickLower, maker.tickUpper);
 
             if (pos.delta.amount0() != 0) {
+                // Conversion parity with openTaker. The quote leg stays in the taker delta so the
+                // health gate values the FULL residual (perp + quote); folding it into margin and
+                // gating cash-only equity reverted solvent exits whose perp leg covered a transient
+                // quote debt (the exit DoS / rd2-M-13). Settled margin must also clear the same
+                // opening-margin floor openTaker enforces (rd2-I-11) — a fee-eroded maker can top up
+                // past the floor with a positive marginDelta in this same call.
+                if (pos.margin < MIN_OPENING_MARGIN) revert MarginTooLow();
                 (uint256 val, int256 pnl) = valPnl(pos.delta, snap.markPrice);
                 (, pos.liqMarginRatio, pos.backstopMarginRatio) = env.modules.marginRatios.takerMarginRatios();
                 if (!isHealthy(pos.margin.toInt256() + pnl, val, pos.liqMarginRatio)) revert MarginRatioTooLow();
@@ -224,7 +223,12 @@ library PerpLogic {
                 updateOpenInterest(s, 0, pos.delta.amount0());
                 emit MakerConverted(p.posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
             } else {
-                transferMargin(s, -(pos.margin.toInt128() + pos.delta.amount1()), msg.sender);
+                int256 equity;
+                unchecked {
+                    equity = pos.margin.toInt256() + pos.delta.amount1();
+                }
+                if (equity < 0) revert NegativeMargin();
+                transferMargin(s, -equity.toInt128(), msg.sender);
                 burn = true;
                 emit MakerClosed(p.posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
                 delete s.positions[p.posId];
@@ -300,17 +304,23 @@ library PerpLogic {
             emit MakerAdjusted(posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
             emitMakerLiquidated(posId, liquidityAmount, liqFeeAmt);
         } else {
-            int256 equity;
-            unchecked {
-                equity = netMargin + pos.delta.amount1();
-            }
-            uint256 remainingEquity = accountBadDebt(s, equity);
-            pos.margin = remainingEquity.toUint128();
-            pos.delta = toBalanceDelta(pos.delta.amount0(), 0);
-
             deleteTicks(s, env.poolId, maker.tickLower, maker.tickUpper);
 
             if (pos.delta.amount0() != 0) {
+                // Conversion parity: preserve and value the residual perp instead of booking bad debt
+                // on cash-only equity (which ignores the perp leg's value, socializing debt the leg
+                // may cover — rd1-H-07). The quote leg stays in the taker delta; a fee shortfall
+                // (netMargin < 0) folds into that leg so margin stays unsigned and the liquidation
+                // never reverts. This supersedes 47ca72b's bare `NegativeMargin` revert, which left a
+                // fee-insolvent residual un-liquidatable (rd2-H-06). The converted taker is
+                // immediately liquidatable when underwater; liquidateTaker's full close realizes the
+                // perp leg and settles true equity through accountBadDebt.
+                if (netMargin < 0) {
+                    pos.delta = toBalanceDelta(pos.delta.amount0(), (pos.delta.amount1() + netMargin).toInt128());
+                    pos.margin = 0;
+                } else {
+                    pos.margin = netMargin.toUint256().toUint128();
+                }
                 (, pos.liqMarginRatio, pos.backstopMarginRatio) = env.modules.marginRatios.takerMarginRatios();
                 s.positions[posId] = pos;
                 Taker memory taker = currentTaker(s);
@@ -319,7 +329,13 @@ library PerpLogic {
                 emit MakerConverted(posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
                 emitMakerLiquidated(posId, liquidityAmount, liqFeeAmt);
             } else {
-                transferMargin(s, -(pos.margin.toInt128() + pos.delta.amount1()), owner);
+                int256 equity;
+                unchecked {
+                    equity = netMargin + pos.delta.amount1();
+                }
+                uint256 remainingEquity = accountBadDebt(s, equity);
+                pos.margin = remainingEquity.toUint128();
+                transferMargin(s, -pos.margin.toInt128(), owner);
                 burn = true;
                 emit MakerClosed(posId, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
                 emitMakerLiquidated(posId, liquidityAmount, liqFeeAmt);
