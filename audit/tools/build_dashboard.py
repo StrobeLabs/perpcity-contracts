@@ -1183,7 +1183,7 @@ function renderRootcauses(){
         <div class="ms"><span class="v num">${spine.length}</span><span class="k">carry the C/H risk</span></div>
         <div class="ms"><span class="v num" style="color:#2a9d4a">${(D.validation&&D.validation.counts&&D.validation.counts.fix)||0}</span><span class="k">findings fixed by rework</span></div>
       </div>
-      <p class="big">The 123 in-scope findings reorganize by <b>root cause</b> onto 24 mechanisms — validated, not renamed. <b>${nver}</b> are implemented and flip-tested against the pre-audit baseline, each a single structural change that retires its whole finding group: <b>${VC.fix||0}</b> findings fixed, <b>${VC.accept||0}</b> accepted as trusted-config or documented dust, <b>${VC.open||0}</b> still open.</p>
+      <p class="big">The 123 in-scope findings reorganize by <b>root cause</b> onto 24 mechanisms — validated, not renamed. ${nver===rc.clusters.length?'<b>All '+nver+'</b> are':'<b>'+nver+'</b> are'} implemented and flip-tested against the pre-audit baseline, each a single structural change that retires its whole finding group: <b>${VC.fix||0}</b> findings fixed, <b>${VC.accept||0}</b> accepted as trusted-config or documented dust, <b>${VC.open||0}</b> still open in the three named follow-ups.</p>
       <ul class="rcpoints">
         <li><b>Where the risk concentrates.</b> The structural spine — manipulation-resistant pricing (A/Y), the solvency ledger (C), executable capacity (D), tick &amp; dust accounting (F), and the margin gate (B) — carries every Critical and High. All of it is now green.</li>
         <li><b>What building the fixes changed.</b> Validation moved findings between mechanisms (rd3-H-04 E→D, rd3-H-02 J→A), dissolved two clusters (U, and X→B), split the price-impact band (Y) out of A, and merged duplicate restatements — evidence the audit grouped by symptom, so one "cluster" rarely mapped to one code change.</li>
@@ -1523,6 +1523,13 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawer(
 $('#q').addEventListener('input', e => { state.q = e.target.value; renderRail(); renderTable(); });
 
 D.regions.rows.forEach(r => RNAME[r.key] = r.name);
+(function setMasthead(){
+  const M=(D.validation&&D.validation.mechanisms)||{}, c=(D.validation&&D.validation.counts)||{};
+  const tot=Object.keys(M).length, nver=Object.values(M).filter(x=>x.status==='verified').length;
+  const el=document.getElementById('mastsub'); if(!el||!tot)return;
+  const ver=nver===tot?`all ${tot} mechanisms verified`:`${nver}/${tot} mechanisms verified`;
+  el.innerHTML=`203 findings → 24 root mechanisms · <b>${ver}</b> &amp; flip-tested · ${c.fix||0} fixed / ${c.accept||0} accepted / ${c.open||0} open · baseline <code>4bbe554</code>`;
+})();
 renderRail(); renderTable(); setView('findings');
 { const a = document.querySelector('th[data-sort="severity"] .ar'); if (a) a.textContent = ' \u2191'; }
 """
@@ -1571,7 +1578,7 @@ def main() -> None:
 
 <header class="masthead">
   <h1>Perp City audit atlas</h1>
-  <span class="sub">203 findings → 24 root mechanisms · 9 regions · 25/25 C+H reproduced · baseline <code>4bbe554</code></span>
+  <span class="sub" id="mastsub">203 findings → 24 root mechanisms · 9 regions · baseline <code>4bbe554</code></span>
   <span class="spacer"></span>
   <div class="viewtabs" role="tablist">
     <button data-view="findings" role="tab" aria-selected="true">Findings</button>
