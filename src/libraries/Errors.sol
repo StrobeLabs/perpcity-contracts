@@ -48,3 +48,4 @@ error AlreadyInitialized();
 error ZeroWindow();
 error NotAContract();
 error NotGovernor();
+error TvlCapExceeded();

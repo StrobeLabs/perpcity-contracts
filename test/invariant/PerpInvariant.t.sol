@@ -25,11 +25,16 @@ contract PerpInvariantTest is Base {
     function setUp() public override {
         super.setUp();
 
-        // Tightened so both payout paths (instant and escrowed) are exercised.
+        // Tightened so both payout paths (instant and escrowed) are exercised, with a finite TVL cap so
+        // ingress admission is exercised; the cap handlers pinch and raise it live.
         (IBeacon beacon, Perp deployed,) =
             deployBeaconAndPerp(WithdrawalConfig({capacity: 20_000e6, refillPerSecond: 50e6, challengeWindow: 1 hours}));
         perp = deployed;
         controller = WithdrawalController(perp.withdrawalController());
+
+        // Finite TVL cap so ingress admission is exercised; the cap handlers pinch and raise it live.
+        vm.prank(FEE_RECIPIENT);
+        perp.lowerTvlCap(500_000e6);
 
         // Donations are owner-restricted by default; enable the permissionless path so the
         // donate handler can keep contributing from arbitrary actors.
@@ -57,7 +62,7 @@ contract PerpInvariantTest is Base {
             address(marketGovernor)
         );
 
-        bytes4[] memory selectors = new bytes4[](14);
+        bytes4[] memory selectors = new bytes4[](16);
         selectors[0] = PerpHandler.openMaker.selector;
         selectors[1] = PerpHandler.openTaker.selector;
         selectors[2] = PerpHandler.donate.selector;
@@ -72,6 +77,8 @@ contract PerpInvariantTest is Base {
         selectors[11] = PerpHandler.guardianPauseCycle.selector;
         selectors[12] = PerpHandler.guardianReduceClaim.selector;
         selectors[13] = PerpHandler.guardianTighten.selector;
+        selectors[14] = PerpHandler.guardianLowerTvlCap.selector;
+        selectors[15] = PerpHandler.adminRaiseTvlCap.selector;
 
         targetContract(address(handler));
         targetSelector(FuzzSelector({addr: address(handler), selectors: selectors}));
@@ -102,6 +109,18 @@ contract PerpInvariantTest is Base {
         uint256 shortfall = accounted - perpUsdc;
         assertLe(
             shortfall, SOLVENCY_ROUNDING_TOLERANCE, "perp USDC short of accounting buckets beyond rounding tolerance"
+        );
+    }
+
+    /// @dev The TVL hard cap: accounted custody (perp buckets plus controller escrow) never exceeds the
+    /// cap. Ingress reverts above it, everything else moves value between buckets or out of the market,
+    /// and the suite's guardian handler never lowers the cap below current TVL -- so the bound holds
+    /// globally. The solvency rounding tolerance absorbs micro-volume fee rounding dust.
+    function invariant_accountedTvlWithinCap() public view {
+        assertLe(
+            perp.accountedTvl(),
+            perp.tvlCap() + SOLVENCY_ROUNDING_TOLERANCE,
+            "accounted TVL exceeds the hard cap beyond rounding tolerance"
         );
     }
 
