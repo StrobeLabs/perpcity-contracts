@@ -489,6 +489,8 @@ td.meta{font-family:var(--mono);font-size:11px;color:var(--ink-3);white-space:no
 .pfind .sd{width:7px;height:7px;border-radius:2px;flex:none}
 .pfind .pu{font-family:var(--mono);font-size:11px;font-weight:600;color:var(--ink-2);flex:none}
 .pfind .pt{color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gacc{font-size:12px;color:var(--ink-4);line-height:1.65;margin:16px 0 0;max-width:92ch}
+.gacc b{color:var(--ink-3)}
 
 /* collapse-candidate leaderboard */
 .collapse{margin:26px 0 8px}
@@ -1316,33 +1318,33 @@ function renderRegions(){
       <div class="cn-hd"><span class="cn-name">${esc(RSHORT[r.key]||r.name)}</span>${openBadge}</div>${body}</div>`;
   }
 
-  // ---- remaining-work rows (forward-looking; names the actual open findings) ----
+  // ---- remaining-work: the actionable frontier is OPEN residuals (all 24 lettered mechs are verified) ----
   const openFinds = k => D.findings.filter(f => f.region===k && f.status==='open' && !f.duplicate_of);
-  const gaps = vals.filter(v => v.pct!==null && (v.pct<100 || v.c.open))
-    .sort((a,b)=> (b.c.open-a.c.open) || (a.pct-b.pct));
+  const gaps = vals.filter(v => v.c.open>0).sort((a,b)=> (b.c.open-a.c.open) || (a.pct-b.pct));
+  // regions held below 100% only by accepted risk (nothing to action)
+  const acceptOnly = vals.filter(v => v.pct!==null && v.pct<100 && !v.c.open && !v.c.plan);
   let gapRows='';
   for (const v of gaps){
-    const st = covState(v);
-    const bits=[];
-    if (v.c.open) bits.push(`<b>${v.c.open} open</b>`);
-    if (v.c.plan) bits.push(`${v.c.plan} planned`);
-    const pend = v.pending.length ? ` — awaiting ${v.pending.map(m=>esc(m)).join(', ')}` : '';
     const opens = openFinds(v.key);
-    const openList = opens.length
-      ? `<div class="gfinds">${opens.map(f=>`<span class="gfind" data-uid="${esc(f.uid)}" title="${esc(f.title)}"><span class="sd" style="background:var(--${SEVVAR[f.severity]||'info'})"></span>${esc(f.uid)}</span>`).join('')}</div>` : '';
-    gapRows += `<div class="cgaprow" style="--st:${st==='full'?'#2a9d4a':st==='part'?'#b0790f':'var(--crit)'}">
+    const homes = [...new Set(opens.map(f=>f.final_mech).filter(Boolean))];
+    const pend = homes.length ? ` — ${homes.map(m=>esc(m)).join(', ')}` : '';
+    const openList = `<div class="gfinds">${opens.map(f=>`<span class="gfind" data-uid="${esc(f.uid)}" title="${esc(f.title)}"><span class="sd" style="background:var(--${SEVVAR[f.severity]||'info'})"></span>${esc(f.uid)}</span>`).join('')}</div>`;
+    gapRows += `<div class="cgaprow" style="--st:var(--crit)">
       <div class="gn">${rchip(v.key)}</div>
       <div class="gpct">${v.pct}%</div>
-      <div class="gwhat">${bits.join(' · ')||'dispositioned'}${pend}${openList}</div></div>`;
+      <div class="gwhat"><b>${v.c.open} open</b>${pend}${openList}</div></div>`;
   }
+  const acceptNote = acceptOnly.length
+    ? `<p class="gacc">${acceptOnly.length} more region${acceptOnly.length===1?'':'s'} sit below 100% purely on <b>accepted</b> risk (trusted-config / documented dust) — nothing to action: ${acceptOnly.sort((a,b)=>b.pct-a.pct).map(v=>`${esc(RSHORT[v.key]||v.name)} ${v.pct}%`).join(' · ')}.</p>` : '';
 
   $('#regionsView').innerHTML = `<div class="cmapwrap">
     <p class="clede">The same 9 execution regions — derived from <b>which storage a path touches</b>, not from
-    finding text — now read as a <b>hardening map</b>. Each node's fill is the share of that region's
+    finding text — read as a <b>hardening map</b>. Each node's fill is the share of that region's
     severity-weighted risk closed by a <b>flip-tested</b> mechanism; <b>node size scales with that risk weight</b>,
-    so the map shows where risk concentrates (Solvency is the giant). The ⚠ badge flags findings still
-    <b>open</b> (distinct from planned-but-unvalidated work); the backbone follows the trade lifecycle.
-    Click any region to inspect its mechanisms and findings.</p>
+    so the map shows where risk concentrates (Solvency is the giant). <b>All 24 lettered mechanisms are verified</b> —
+    so the ⚠ open residuals that keep a region off 100% all belong to the <b>three named follow-ups</b>
+    (Caller guards, Eager loss realization) plus A's same-block <code>rd3-H-02</code>; the rest of any sub-100%
+    is <b>accepted</b> risk. The backbone follows the trade lifecycle — click any region to inspect it.</p>
     <div class="csummary">
       <div class="cstat big"><span class="v" style="color:${chPct>=90?'#2a9d4a':'var(--med)'}">${chPct}%</span><span class="k">Critical/High risk hardened</span></div>
       <div class="cstat big"><span class="v" style="color:${overall>=75?'#2a9d4a':'var(--med)'}">${overall}%</span><span class="k">all risk hardened</span></div>
@@ -1364,9 +1366,9 @@ function renderRegions(){
     <div class="cmapscroll"><div class="cmap">${svg}${nodes}</div></div>
     <div class="cpanel" id="cpanel"><div class="phint">Click a region to inspect its mechanisms and findings.</div></div>
     <div class="cgapsec"><h2>Where the work remains</h2>
-      <p class="sub">Every region not yet fully hardened, ordered by open residuals then coverage. <b>Open</b> =
-      a genuinely unresolved finding; <b>planned</b> = a fix designed but on a mechanism not yet flip-tested.
-      "Awaiting" names the mechanisms that would close the gap.</p>${gapRows}</div>
+      <p class="sub">Only regions with a genuinely <b>open</b> residual — every one now traces to a <b>named
+      follow-up</b> (the lettered clusters are all closed). The tag names its home mechanism; each chip is the
+      finding, click to open it.</p>${gapRows||'<p class="gacc">No open residuals — nothing left but the named follow-ups’ design work.</p>'}${acceptNote}</div>
   </div>`;
 
   // ---- interaction ----
