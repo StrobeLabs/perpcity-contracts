@@ -30,12 +30,12 @@ MECH = {
     "M": ("Type-boundary arithmetic", "verified", "rework/verify-M-R", "183/183", "M_R.md"),
     "O": ("Module trust surface", "verified", "rework/verify-O-P", "182/182", "O_P.md"),
     "P": ("Timelock lifecycle", "verified", "rework/verify-O-P", "182/182", "O_P.md"),
-    "Q": ("Metadata / view surface", "todo", "", "", ""),
+    "Q": ("Metadata / view surface", "verified", "rework/verify-Q-V-W", "186/186", "Q_V_W.md"),
     "R": ("Event fidelity", "verified", "rework/verify-M-R", "183/183", "M_R.md"),
     "S": ("Deployment / env config", "verified", "rework/verify-S-T", "182/182", "S_T.md"),
     "T": ("Permissionless pool init", "verified", "rework/verify-S-T", "182/182", "S_T.md"),
-    "V": ("NFT self-transfer approvals", "todo", "", "", ""),
-    "W": ("Swap/open-path work bounds", "todo", "", "", ""),
+    "V": ("NFT self-transfer approvals", "verified", "rework/verify-Q-V-W", "186/186", "Q_V_W.md"),
+    "W": ("Swap/open-path work bounds", "verified", "rework/verify-Q-V-W", "186/186", "Q_V_W.md"),
 }
 PAIRING = {"A": "Y", "Y": "A", "G": "I", "I": "G", "K": "L", "L": "K"}
 NAMED = {
@@ -68,6 +68,8 @@ ACCEPT = {  # accepted, not code-fixed (trusted-config / documented dust / perip
     "rd1-L-06",  # O — registry enforcement is permissionless-by-design policy, not a fix (NatSpec strengthened)
     "rd1-L-03",  # S — hardcoded POOL_MANAGER/USDC constants; per-chain build profile, not a logic refactor
     "rd3-I-06", "rd3-I-01", "rd3-I-24",  # M — unreachable-magnitude wraps (trusted 6-dec bound / self-harm)
+    "rd3-I-25",  # Q — malformed-UTF-8 names: off-chain consumer concern; metadata documented as untrusted bytes
+    "rd2-I-09",  # W — tick-spam swap gas: economically bounded, client-acknowledged; a hard cap bricks deep swaps
 }
 OPEN = {  # real, not yet closed
     "rd2-H-03", "rd3-H-01", "rd3-L-16", "rd1-M-06",  # Caller guards

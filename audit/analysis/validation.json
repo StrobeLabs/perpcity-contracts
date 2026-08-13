@@ -182,13 +182,13 @@
   },
   "Q": {
    "name": "Metadata / view surface",
-   "status": "todo",
-   "branch": "",
-   "suite": "",
-   "writeup": "",
+   "status": "verified",
+   "branch": "rework/verify-Q-V-W",
+   "suite": "186/186",
+   "writeup": "Q_V_W.md",
    "pair": null,
-   "n_fix": 0,
-   "n_accept": 0
+   "n_fix": 3,
+   "n_accept": 1
   },
   "R": {
    "name": "Event fidelity",
@@ -222,23 +222,23 @@
   },
   "V": {
    "name": "NFT self-transfer approvals",
-   "status": "todo",
-   "branch": "",
-   "suite": "",
-   "writeup": "",
+   "status": "verified",
+   "branch": "rework/verify-Q-V-W",
+   "suite": "186/186",
+   "writeup": "Q_V_W.md",
    "pair": null,
-   "n_fix": 0,
+   "n_fix": 1,
    "n_accept": 0
   },
   "W": {
    "name": "Swap/open-path work bounds",
-   "status": "todo",
-   "branch": "",
-   "suite": "",
-   "writeup": "",
+   "status": "verified",
+   "branch": "rework/verify-Q-V-W",
+   "suite": "186/186",
+   "writeup": "Q_V_W.md",
    "pair": null,
-   "n_fix": 0,
-   "n_accept": 0
+   "n_fix": 1,
+   "n_accept": 1
   }
  },
  "named": {
@@ -1348,8 +1348,8 @@
   "rd2-L-02": {
    "plan_mech": "Q",
    "final_mech": "Q",
-   "disposition": "pending",
-   "verified": false,
+   "disposition": "fix",
+   "verified": true,
    "reattributed_from": null,
    "duplicate_of": null,
    "poc": false,
@@ -1358,8 +1358,8 @@
   "rd3-L-01": {
    "plan_mech": "Q",
    "final_mech": "Q",
-   "disposition": "pending",
-   "verified": false,
+   "disposition": "fix",
+   "verified": true,
    "reattributed_from": null,
    "duplicate_of": null,
    "poc": false,
@@ -1368,8 +1368,8 @@
   "rd3-I-15": {
    "plan_mech": "Q",
    "final_mech": "Q",
-   "disposition": "pending",
-   "verified": false,
+   "disposition": "fix",
+   "verified": true,
    "reattributed_from": null,
    "duplicate_of": null,
    "poc": false,
@@ -1378,7 +1378,7 @@
   "rd3-I-25": {
    "plan_mech": "Q",
    "final_mech": "Q",
-   "disposition": "pending",
+   "disposition": "accept",
    "verified": false,
    "reattributed_from": null,
    "duplicate_of": null,
@@ -1438,8 +1438,8 @@
   "rd3-I-03": {
    "plan_mech": "V",
    "final_mech": "V",
-   "disposition": "pending",
-   "verified": false,
+   "disposition": "fix",
+   "verified": true,
    "reattributed_from": null,
    "duplicate_of": null,
    "poc": false,
@@ -1448,7 +1448,7 @@
   "rd2-I-09": {
    "plan_mech": "W",
    "final_mech": "W",
-   "disposition": "pending",
+   "disposition": "accept",
    "verified": false,
    "reattributed_from": null,
    "duplicate_of": null,
@@ -1458,8 +1458,8 @@
   "rd2-I-13": {
    "plan_mech": "W",
    "final_mech": "W",
-   "disposition": "pending",
-   "verified": false,
+   "disposition": "fix",
+   "verified": true,
    "reattributed_from": null,
    "duplicate_of": null,
    "poc": false,
@@ -1520,9 +1520,9 @@
   }
  },
  "counts": {
-  "verified": 21,
-  "fix": 78,
-  "accept": 29,
+  "verified": 24,
+  "fix": 83,
+  "accept": 31,
   "open": 7
  }
 }
