@@ -345,6 +345,27 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils {
         vm.stopPrank();
     }
 
+    /// @dev Pinches the TVL cap down to as little as zero headroom -- never below current accounted TVL --
+    /// so ingress paths get exercised against a binding cap without permanently collapsing coverage.
+    function guardianLowerTvlCap(uint256 capSeed) external {
+        uint256 tvlCap = perp.tvlCap();
+        uint256 accounted = perp.accountedTvl();
+        if (tvlCap == 0 || accounted > tvlCap - 1) return;
+        uint256 newCap = bound(capSeed, accounted, tvlCap - 1);
+        vm.prank(guardian);
+        perp.lowerTvlCap(newCap);
+    }
+
+    /// @dev Raises the cap through governance, restoring headroom after guardian pinches. The scheduling
+    /// delay belongs to the external timelock and is covered in the unit suite; here we call as the timelock.
+    function adminRaiseTvlCap(uint256 capSeed) external {
+        uint256 tvlCap = perp.tvlCap();
+        if (tvlCap > type(uint256).max - 250_000e6) return;
+        uint256 newCap = bound(capSeed, tvlCap, tvlCap + 250_000e6);
+        vm.prank(governor);
+        perp.setTvlCap(newCap);
+    }
+
     /// @dev Releases a random matured escrow claim; reverts (not ready, paused, completed) are expected.
     function releaseClaim(uint256 claimSeed) external {
         uint256 next = controller.nextClaimId();

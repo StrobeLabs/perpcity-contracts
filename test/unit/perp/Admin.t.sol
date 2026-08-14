@@ -248,6 +248,10 @@ contract AdminTest is Base {
         vm.expectRevert(Abdicated.selector);
         perp.setWithdrawalController(address(1));
 
+        perp.abdicate(perp.setTvlCap.selector);
+        vm.expectRevert(Abdicated.selector);
+        perp.setTvlCap(1e6);
+
         perp.abdicate(perp.abdicate.selector);
         vm.expectRevert(Abdicated.selector);
         perp.abdicate(perp.setBeacon.selector);

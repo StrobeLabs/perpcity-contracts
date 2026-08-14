@@ -71,6 +71,9 @@ struct PerpStorage {
     PricePair emas;
     Cumulatives cumls;
     Rates rates;
+    /// @dev Hard cap on the market's accounted TVL; fresh USDC ingress above it reverts. Escrowed claims are
+    /// treated as already exited, so they do not count toward the cap.
+    uint256 tvlCap;
 }
 
 /* POSITION STATE */

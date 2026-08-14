@@ -113,4 +113,5 @@ event ClaimReduced(
 );
 event GovernorSet(address governor);
 event WithdrawalControllerSet(address controller);
+event TvlCapSet(uint256 tvlCap);
 event ControllerInitialized(address indexed perp, uint128 capacity, uint128 refillPerSecond, uint48 challengeWindow);

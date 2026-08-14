@@ -4,6 +4,7 @@ pragma solidity 0.8.30;
 import {Test} from "forge-std/Test.sol";
 import {WithdrawalController} from "../../../src/WithdrawalController.sol";
 import {USDC} from "../../../src/libraries/Constants.sol";
+import "../../../src/libraries/Errors.sol";
 
 contract MockPerp {
     address public owner = address(0xA11CE);

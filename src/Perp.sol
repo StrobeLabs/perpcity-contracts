@@ -15,6 +15,7 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
+import {IWithdrawalController} from "./interfaces/IWithdrawalController.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
@@ -117,6 +118,7 @@ contract Perp is IUnlockCallback, Ownable {
         PROTOCOL_FEE_MANAGER = protocolFeeManager;
         governor = governor_;
         withdrawalController = withdrawalController_;
+        s.tvlCap = type(uint256).max;
         protocolFee = _protocolFee;
         _initializeOwner(owner);
 
@@ -172,6 +174,20 @@ contract Perp is IUnlockCallback, Ownable {
 
     function capacity() external view returns (Capacity memory) {
         return s.cap;
+    }
+
+    /// @notice The market's accounted USDC custody: totalMargin plus the insurance/creator/protocol fee
+    /// buckets. Fresh ingress is admitted only while this stays within the market's TVL hard cap. Escrowed
+    /// claims are treated as already exited, and raw USDC transfers are never counted.
+    function accountedTvl() external view returns (uint256 tvl) {
+        FeeFund memory fees = s.feeFund;
+        tvl = uint256(s.solvencyState.totalMargin) + uint256(fees.insurance) + uint256(fees.creatorFees)
+            + uint256(fees.protocolFees);
+    }
+
+    /// @notice Hard cap on the market's accounted TVL; fresh USDC ingress above it reverts.
+    function tvlCap() external view returns (uint256) {
+        return s.tvlCap;
     }
 
     function rates() external view returns (Rates memory) {
@@ -420,6 +436,21 @@ contract Perp is IUnlockCallback, Ownable {
     function setWithdrawalController(address newController) external onlyGovernor notAbdicated {
         withdrawalController = newController;
         emit WithdrawalControllerSet(newController);
+    }
+
+    /// @notice Lowers the market's TVL hard cap. Owner only, immediate: capping exposure is a restriction.
+    /// TVL already above the new cap only blocks fresh ingress; it never forces exits or affects payouts.
+    function lowerTvlCap(uint256 newTvlCap) external onlyOwner {
+        if (newTvlCap >= s.tvlCap) revert AmountNotDecreased();
+        s.tvlCap = newTvlCap;
+        emit TvlCapSet(newTvlCap);
+    }
+
+    /// @notice Sets the market's TVL hard cap. Raises only happen through the governor; the owner lowers
+    /// immediately via lowerTvlCap.
+    function setTvlCap(uint256 newTvlCap) external onlyGovernor notAbdicated {
+        s.tvlCap = newTvlCap;
+        emit TvlCapSet(newTvlCap);
     }
 
     /// @notice Hands this market's delayed authority to a successor governor.

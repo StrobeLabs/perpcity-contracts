@@ -13,6 +13,7 @@ contract DonateSolvencyHarness {
     PerpStorage internal s;
 
     function seed(uint128 badDebt_, uint128 totalMargin_, uint80 insurance_) external {
+        s.tvlCap = type(uint256).max;
         s.solvencyState.badDebt = badDebt_;
         s.solvencyState.totalMargin = totalMargin_;
         s.feeFund.insurance = insurance_;
