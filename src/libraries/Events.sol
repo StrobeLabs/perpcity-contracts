@@ -73,7 +73,6 @@ event PositionOwnerUpdated(uint256 indexed posId, address indexed oldOwner, addr
 
 event TickDeleted(int24 tick);
 event CapacityUpdated(Capacity cap);
-event SetTimelock(uint256 timelock);
 event SetGovernor(address indexed governor);
 event SetWithdrawalController(address indexed controller);
 event Abdicate(bytes4 indexed selector);
@@ -84,7 +83,6 @@ event CumulativesAccrued(Cumulatives cumls);
 event ProtocolFeeSynced(uint256 protocolFee);
 event SetFundingModule(address indexed funding);
 event SetPricingModule(address indexed pricing);
-event Accept(bytes4 indexed selector, bytes data);
 event SetPriceImpactModule(address indexed priceImpact);
 event PermissionlessDonationsEnabledSet(bool enabled);
 event RatesAndEmasRefreshed(Rates rates, PricePair emas);
@@ -95,8 +93,6 @@ event MarginTransferred(int128 marginDelta, uint128 totalMargin);
 /// @dev Emitted when taker swap fees are reclassified out of the margin pool. Together with
 /// MarginTransferred, the last totalMargin-bearing event in a transaction is the final total.
 event SwapFeesRemovedFromMargin(uint256 feeAmount, uint128 totalMargin);
-event Submit(bytes4 indexed selector, bytes data, uint256 executableAt);
-event Revoke(address indexed caller, bytes4 indexed selector, bytes data);
 event TicksCrossed(int24 startingTick, int24 endingTick, bool zeroForOne);
 event Donated(address donor, uint128 amount, uint128 badDebt, uint80 insurance);
 event BadDebtAccounted(uint256 badDebt, uint256 insuranceConsumed, uint256 insuranceAfter, uint128 badDebtAfter);
@@ -117,4 +113,5 @@ event ClaimReleased(uint256 indexed claimId, address indexed recipient, uint128 
 event ClaimReduced(
     uint256 indexed claimId, uint128 oldAmount, uint128 newAmount, bytes32 evidenceHash, address guardian
 );
+event SetTvlCap(uint256 tvlCap);
 event ControllerInitialized(address indexed perp, uint128 capacity, uint128 refillPerSecond, uint48 challengeWindow);

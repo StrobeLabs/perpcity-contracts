@@ -328,8 +328,11 @@ library PerpLogic {
         (uint256 val, int256 pnl) = valPnl(sr.delta, markPrice(env.modules.pricing, newSpots, s.emas));
         if (!isHealthy(netMargin + pnl, val, initMr)) revert MarginRatioTooLow();
 
-        transferMargin(s, p.margin.toInt128(), address(this));
+        // Fee reclassification precedes the deposit (matching adjustTaker) so the TVL cap check inside
+        // transferMargin sees the fee buckets and the margin pool consistently: the check admits a deposit
+        // that fits exactly instead of overcounting this open's own swap fees.
         removeSwapFeesFromMargin(s, sr);
+        transferMargin(s, p.margin.toInt128(), address(this));
         emit TakerOpened(posId, p.holder, p.margin, sr);
     }
 
@@ -397,6 +400,7 @@ library PerpLogic {
     }
 
     function donate(PerpStorage storage s, uint128 amount) external {
+        checkTvlCap(s, amount);
         uint256 insuranceCredit = PerpAmmLogic.creditInsurance(s.solvencyState, amount);
         uint256 debtPayment;
         unchecked {
@@ -678,8 +682,8 @@ library PerpLogic {
         uint256 feeAmt = sr.feeFundFeeAmt;
         if (feeAmt == 0) return;
         s.solvencyState.totalMargin -= feeAmt.toUint128();
-        // openTaker removes fees after its MarginTransferred, so consumers need this follow-up to
-        // reconstruct the final totalMargin of the transaction
+        // Every taker flow removes fees before its MarginTransferred, so the last totalMargin-bearing
+        // event of a transaction is the final total.
         emit SwapFeesRemovedFromMargin(feeAmt, s.solvencyState.totalMargin);
     }
 
@@ -980,6 +984,7 @@ library PerpLogic {
 
     function transferMargin(PerpStorage storage s, int128 marginDelta, address to) internal {
         if (marginDelta > 0) {
+            checkTvlCap(s, marginDelta.abs());
             SafeTransferLib.safeTransferFrom(USDC, msg.sender, address(this), marginDelta.abs());
             s.solvencyState.totalMargin += uint128(marginDelta);
         } else if (marginDelta < 0) {
@@ -991,6 +996,18 @@ library PerpLogic {
             releasePayout(s, to, payout);
         }
         emit MarginTransferred(marginDelta, s.solvencyState.totalMargin);
+    }
+
+    /// @dev Enforces the market's hard cap on accounted TVL before a fresh USDC ingress. The Perp-side sum is
+    /// totalMargin plus the three fee buckets; the controller adds USDC reserved for pending escrow claims, so
+    /// Because fee reclassification and loss socialization only move value between these buckets, checking
+    /// at ingress time is exact regardless of what else the transaction has already accrued. Escrowed claims
+    /// are treated as already exited and do not count.
+    function checkTvlCap(PerpStorage storage s, uint256 amount) internal view {
+        FeeFund memory feeFund = s.feeFund;
+        uint256 accountedTvl = uint256(s.solvencyState.totalMargin) + uint256(feeFund.insurance)
+            + uint256(feeFund.creatorFees) + uint256(feeFund.protocolFees);
+        if (accountedTvl + amount > s.tvlCap) revert TvlCapExceeded();
     }
 
     /// @dev Routes an external payout through the market's withdrawal controller when one is configured:

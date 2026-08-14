@@ -115,6 +115,9 @@ struct PerpStorage {
     uint256 protocolFee;
     /// @dev When false (the default), only the market owner may donate; when true, anyone may.
     bool permissionlessDonationsEnabled;
+    /// @dev Hard cap on the market's accounted TVL; fresh USDC ingress above it reverts. Escrowed claims are
+    /// treated as already exited, so they do not count toward the cap.
+    uint256 tvlCap;
 }
 
 /* POSITION STATE */

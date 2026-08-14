@@ -115,9 +115,9 @@ contract EventDataTest is Base {
         assertEq(eMarginDelta, marginDelta, "marginDelta");
     }
 
-    /// @dev openTaker deposits margin (emitting MarginTransferred with the post-deposit total)
-    /// and only then removes swap fees from totalMargin. SwapFeesRemovedFromMargin must follow so
-    /// the last totalMargin-bearing event of the transaction matches storage.
+    /// @dev openTaker removes swap fees from totalMargin and only then deposits margin (matching
+    /// adjustTaker, so the TVL cap check is exact). MarginTransferred comes last, so the last
+    /// totalMargin-bearing event of the transaction matches storage.
     function test_OpenTaker_SwapFeeRemovalEmitsFinalTotalMargin() public {
         _openMaker(MAKER_1_OPENER, MAKER_1_HOLDER, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER);
 
@@ -143,12 +143,12 @@ contract EventDataTest is Base {
         (,, SwapResult memory sr) = abi.decode(openLog.data, (uint256, uint128, SwapResult));
         assertEq(feeAmount, sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt, "non-LP fee sum");
 
-        // the last totalMargin-bearing event now matches storage (pre-fix, the earlier
-        // MarginTransferred overstated it by the fee amount)
-        assertEq(feeTotalMargin, perp.solvencyState().totalMargin, "final totalMargin matches storage");
+        // the fee removal precedes the deposit, so the deposit's MarginTransferred is the last
+        // totalMargin-bearing event and matches storage
         (Vm.Log memory marginLog,) = _logBySig(logs, MarginTransferred.selector);
         (, uint128 depositTotalMargin) = abi.decode(marginLog.data, (int128, uint128));
-        assertEq(depositTotalMargin, feeTotalMargin + feeAmount, "deposit event preceded the fee removal");
+        assertEq(depositTotalMargin, perp.solvencyState().totalMargin, "final totalMargin matches storage");
+        assertEq(depositTotalMargin, feeTotalMargin + TAKER_1_MARGIN, "fee removal preceded the deposit");
     }
 
     function test_AdjustTaker_MarginOnly_EmitsNoSwapFeeRemoval() public {

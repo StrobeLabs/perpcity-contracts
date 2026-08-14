@@ -6,6 +6,7 @@ import {MockPerp} from "../../mocks/Perp.sol";
 import {WithdrawalConfig} from "../../../src/libraries/Structs.sol";
 import {WithdrawalController} from "../../../src/WithdrawalController.sol";
 import {USDC} from "../../../src/libraries/Constants.sol";
+import "../../../src/libraries/Errors.sol";
 
 contract WithdrawalControllerFuzzTest is Test {
     address internal constant GUARDIAN = address(0xA11CE);
