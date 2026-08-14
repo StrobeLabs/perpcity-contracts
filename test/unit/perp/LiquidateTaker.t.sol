@@ -248,9 +248,7 @@ contract LiquidateTakerTest is Base {
 
     function test_liquidateTaker_Reverts_PartialHealthNotImprovedWhenFullCloseExceedsPriceImpact() public {
         IPriceImpact narrowPriceImpact = new NarrowPriceImpact();
-        vm.prank(PERP_OWNER);
-        perp.submit(abi.encodeCall(Perp.setPriceImpactModule, narrowPriceImpact));
-        skip(perp.timelock());
+        vm.prank(address(marketGovernor));
         perp.setPriceImpactModule(narrowPriceImpact);
 
         updateBeacon(INITIAL_INDEX * 11 / 20);
@@ -278,9 +276,7 @@ contract LiquidateTakerTest is Base {
 
     function test_liquidateTaker_LiquidationFeeUsesPreActionMarkPrice() public {
         IPricing spotIndexPricing = new SpotIndexPricing();
-        vm.prank(PERP_OWNER);
-        perp.submit(abi.encodeCall(Perp.setPricingModule, spotIndexPricing));
-        skip(perp.timelock());
+        vm.prank(address(marketGovernor));
         perp.setPricingModule(spotIndexPricing);
 
         updateBeacon(INITIAL_INDEX * 14 / 25);
