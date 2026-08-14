@@ -28,10 +28,11 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// accounting and risk logic is delegated to PerpLogic, where the perp mechanics are documented in detail.
 ///
 /// @dev UNISWAP V4 INTEGRATION
-/// The market is backed by a dedicated Uniswap V4 pool. During maker, taker, liquidation, donation, and settlement
-/// flows, PerpLogic calls the Uniswap V4 PoolManager through unlock(). This contract receives the unlock callback,
-/// performs the requested pool operation, and mints or burns PoolManager claim balances to settle accounting-token
-/// deltas.
+/// The market is backed by a dedicated Uniswap V4 pool. During maker, taker, liquidation, and settlement flows,
+/// PerpLogic calls the Uniswap V4 PoolManager through unlock(). This contract receives the unlock callback, performs
+/// the requested pool operation, and mints or burns PoolManager claim balances to settle accounting-token deltas.
+/// Donations do not go through unlock(): donate() moves USDC directly into insurance/bad-debt accounting and never
+/// touches the pool.
 ///
 /// @dev MODULES
 /// Market behavior is parameterized by a set of configurable modules that define core perp behavior. These modules are
@@ -479,8 +480,8 @@ contract Perp is IUnlockCallback, Ownable {
                 POOL_MANAGER.modifyLiquidity(poolKey(), abi.decode(encodedParams, (LiqParams)), "");
         } else if (action == SWAP) {
             balanceDelta = POOL_MANAGER.swap(poolKey(), abi.decode(encodedParams, (SwapParams)), "");
-        } else if (action == DONATE) {
-            balanceDelta = POOL_MANAGER.donate(poolKey(), 0, abi.decode(encodedParams, (uint256)), "");
+        } else {
+            revert InvalidCallbackAction();
         }
 
         int256 currency0Delta = balanceDelta.amount0();
