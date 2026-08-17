@@ -198,3 +198,34 @@ jobs:
             fi
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # Aggregate gate required by the main branch ruleset. Without `always()` plus the
+  # explicit result check, a failed dependency would skip this job, and GitHub counts
+  # a skipped required check as passing.
+  test:
+    if: always()
+    needs: [unit, fuzz, invariant]
+    runs-on:
+      group: Anvil Runners
+    steps:
+      - name: Fail if any test job did not succeed
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: exit 1
+  lint:
+    if: always()
+    needs: [fmt]
+    runs-on:
+      group: Anvil Runners
+    steps:
+      - name: Fail if fmt did not succeed
+        if: needs.fmt.result != 'success'
+        run: exit 1
+  build:
+    if: always()
+    needs: [sizes]
+    runs-on:
+      group: Anvil Runners
+    steps:
+      - name: Fail if sizes did not succeed
+        if: needs.sizes.result != 'success'
+        run: exit 1
