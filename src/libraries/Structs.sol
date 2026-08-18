@@ -87,7 +87,6 @@ struct Env {
     Modules modules;
     PoolId poolId;
     uint256 emaWindow;
-    uint256 protocolFee;
 }
 
 /* ROOT STORAGE */

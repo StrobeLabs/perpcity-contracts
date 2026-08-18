@@ -30,8 +30,8 @@ contract PerpFactory is IPerpFactory {
     using SafeCastLib for *;
 
     address public immutable ACCOUNTING_TOKEN_IMPL;
-    IProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER;
     address public immutable PERP_GUARD_HOOK;
+    IProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER;
     address public immutable WITHDRAWAL_CONTROLLER_IMPL;
 
     mapping(address => bool) public perps;
@@ -42,13 +42,14 @@ contract PerpFactory is IPerpFactory {
         address perpGuardHook,
         address withdrawalControllerImpl
     ) {
-        ACCOUNTING_TOKEN_IMPL = accountingTokenImpl;
-        PROTOCOL_FEE_MANAGER = protocolFeeManager;
-        PERP_GUARD_HOOK = perpGuardHook;
         // A codeless implementation would make clone initialization succeed silently (delegatecall to empty
         // code returns empty) while later calls revert decoding empty returndata.
         if (accountingTokenImpl.code.length == 0) revert NotAContract();
         if (withdrawalControllerImpl.code.length == 0) revert NotAContract();
+
+        ACCOUNTING_TOKEN_IMPL = accountingTokenImpl;
+        PERP_GUARD_HOOK = perpGuardHook;
+        PROTOCOL_FEE_MANAGER = protocolFeeManager;
         WITHDRAWAL_CONTROLLER_IMPL = withdrawalControllerImpl;
     }
 

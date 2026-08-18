@@ -33,6 +33,8 @@ import {Claim, ClaimStatus, ExitRateLimit, WithdrawalConfig} from "./libraries/S
 /// affected users or an incident distributor rather than have it socialized automatically. Claim recipients
 /// can never change, and no arbitrary-call or sweep functionality exists.
 contract WithdrawalController is IWithdrawalController {
+    using SafeTransferLib for address;
+
     /// @notice The Perp this controller is permanently bound to; its owner is the guardian.
     address public perp;
     /// @notice Challenge window applied to every pending claim; readiness derives from it live.
@@ -124,7 +126,7 @@ contract WithdrawalController is IWithdrawalController {
 
         claims[claimId].status = ClaimStatus.Completed;
         totalReserved -= claim.currentAmount;
-        SafeTransferLib.safeTransfer(USDC, claim.recipient, claim.currentAmount);
+        USDC.safeTransfer(claim.recipient, claim.currentAmount);
         emit ClaimReleased(claimId, claim.recipient, claim.currentAmount);
     }
 
@@ -158,15 +160,16 @@ contract WithdrawalController is IWithdrawalController {
         // The removed amount goes to the current market owner as a manual gate: an incident operator can
         // refund the specific affected users or forward to a distributor, instead of the protocol silently
         // socializing funds clawed back from what may have been a malicious claim.
-        SafeTransferLib.safeTransfer(USDC, IPerp(perp).owner(), delta);
+        USDC.safeTransfer(IPerp(perp).owner(), delta);
         emit ClaimReduced(claimId, claim.currentAmount, newAmount, evidenceHash, msg.sender);
     }
 
     /// @inheritdoc IWithdrawalController
     function lowerRateLimit(uint128 newCapacity, uint128 newRefillPerSecond) external onlyGuardian {
         _refresh();
-        ExitRateLimit memory limit = rateLimit;
-        if (newCapacity > limit.capacity || newRefillPerSecond > limit.refillPerSecond) revert AmountNotDecreased();
+        if (newCapacity > rateLimit.capacity || newRefillPerSecond > rateLimit.refillPerSecond) {
+            revert AmountNotDecreased();
+        }
         _setRateLimit(newCapacity, newRefillPerSecond);
     }
 
@@ -205,7 +208,7 @@ contract WithdrawalController is IWithdrawalController {
         emit ChallengeWindowSet(newWindow);
     }
 
-    /* INTERNAL */
+    /* PRIVATE */
 
     /// @dev Claim readiness derives from the market's CURRENT window, so guardian increases apply
     /// retroactively to pending claims.
@@ -224,10 +227,9 @@ contract WithdrawalController is IWithdrawalController {
 
     /// @dev Accrues refill up to now, saturating at capacity. Unused refill never accumulates beyond it.
     function _refresh() private {
-        ExitRateLimit memory limit = rateLimit;
-        uint256 refilled =
-            uint256(limit.available) + (block.timestamp - uint256(limit.lastUpdated)) * uint256(limit.refillPerSecond);
-        rateLimit.available = uint128(FixedPointMathLib.min(refilled, uint256(limit.capacity)));
+        uint256 refilled = uint256(rateLimit.available) + (block.timestamp - uint256(rateLimit.lastUpdated))
+            * uint256(rateLimit.refillPerSecond);
+        rateLimit.available = uint128(FixedPointMathLib.min(refilled, uint256(rateLimit.capacity)));
         rateLimit.lastUpdated = uint48(block.timestamp);
     }
 }
