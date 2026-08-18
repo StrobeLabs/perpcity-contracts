@@ -37,7 +37,6 @@ uint160 constant MIN_SWAP_SQRT_PRICE = 79156945126914824732836954; // getSqrtPri
 
 uint8 constant MODIFY_LIQUIDITY = 0x00;
 uint8 constant SWAP = 0x01;
-uint8 constant DONATE = 0x02;
 
 /* MISC */
 
