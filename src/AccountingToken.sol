@@ -37,7 +37,7 @@ contract AccountingToken is ERC20, IAccountingToken {
     /// @notice Mints accounting tokens to PoolManager to increase the perp's ERC-6909 balance.
     /// @dev This is called on each perp creation for a perp accounting token and USD accounting token. This can only be
     /// called once for each accounting token's lifetime.
-    function initialize(address perp) external {
+    function initialize(address perp) external override {
         require(!isInitialized, AlreadyInitialized());
         isInitialized = true;
 

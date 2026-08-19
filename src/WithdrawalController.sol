@@ -70,7 +70,7 @@ contract WithdrawalController is IWithdrawalController {
     }
 
     /// @inheritdoc IWithdrawalController
-    function initialize(address perp_, WithdrawalConfig memory config) external {
+    function initialize(address perp_, WithdrawalConfig memory config) external override {
         if (perp != address(0)) revert AlreadyInitialized();
         if (perp_ == address(0)) revert ZeroAddress();
         if (config.challengeWindow == 0) revert ZeroWindow();
@@ -89,7 +89,7 @@ contract WithdrawalController is IWithdrawalController {
     /* PERP-FACING */
 
     /// @inheritdoc IWithdrawalController
-    function requestPayout(address recipient, uint128 amount) external onlyPerp returns (bool instant) {
+    function requestPayout(address recipient, uint128 amount) external override onlyPerp returns (bool instant) {
         // A zero recipient reverts on transfer anyway; rejecting it here stops the queued path from minting
         // a claim that can never be released.
         if (recipient == address(0)) revert ZeroAddress();
@@ -117,7 +117,7 @@ contract WithdrawalController is IWithdrawalController {
     /* RELEASE */
 
     /// @inheritdoc IWithdrawalController
-    function release(uint256 claimId) external {
+    function release(uint256 claimId) external override {
         Claim memory claim = claims[claimId];
         if (claim.status != ClaimStatus.Pending) revert ClaimNotPending();
         if (releasesPaused) revert ReleasesArePaused();

@@ -63,7 +63,12 @@ contract Funding is IFunding, Ownable {
     }
 
     /// @inheritdoc IFunding
-    function funding(PricePair memory, PricePair memory emas, uint256 markPrice) external view returns (int88) {
+    function funding(PricePair memory, PricePair memory emas, uint256 markPrice)
+        external
+        view
+        override
+        returns (int88)
+    {
         int256 emaSpread = emas.ammPrice.toInt256() - emas.index.toInt256();
         int256 uncapped = emaSpread.sFullMulDiv(fundingRateMultiplier.toInt256(), Q96, false);
         int256 maxFunding =

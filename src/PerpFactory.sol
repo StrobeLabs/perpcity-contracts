@@ -60,7 +60,7 @@ contract PerpFactory is IPerpFactory {
         uint24 emaWindow,
         bytes32 salt,
         WithdrawalConfig memory withdrawalConfig
-    ) external returns (address perp) {
+    ) external override returns (address perp) {
         require(emaWindow != 0, EmaWindowTooLow());
 
         uint256 indexX96 = modules.beacon.index();

@@ -9,18 +9,18 @@ import {IModuleRegistry} from "./interfaces/IModuleRegistry.sol";
 /// with modules that are not registered here.
 
 contract ModuleRegistry is IModuleRegistry, Ownable {
-    mapping(Module => mapping(address => bool)) public modules;
+    mapping(Module => mapping(address => bool)) public override modules;
 
     constructor(address owner) {
         _initializeOwner(owner);
     }
 
-    function registerModule(Module moduleType, address module) external onlyOwner {
+    function registerModule(Module moduleType, address module) external override onlyOwner {
         modules[moduleType][module] = true;
         emit ModuleRegistered(moduleType, module);
     }
 
-    function unregisterModule(Module moduleType, address module) external onlyOwner {
+    function unregisterModule(Module moduleType, address module) external override onlyOwner {
         modules[moduleType][module] = false;
         emit ModuleUnregistered(moduleType, module);
     }

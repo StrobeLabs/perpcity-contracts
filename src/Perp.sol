@@ -511,7 +511,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
 
     /* UNISWAP V4 UNLOCK CALLBACK */
 
-    function unlockCallback(bytes calldata data) external returns (bytes memory encodedDelta) {
+    function unlockCallback(bytes calldata data) external override returns (bytes memory encodedDelta) {
         if (msg.sender != address(POOL_MANAGER)) revert NotPoolManager();
 
         (uint8 action, bytes memory encodedParams) = abi.decode(data, (uint8, bytes));
