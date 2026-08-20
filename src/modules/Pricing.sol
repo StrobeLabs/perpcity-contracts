@@ -1,31 +1,61 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {IPricing} from "../interfaces/modules/IPricing.sol";
+import {WAD} from "../libraries/Constants.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 
 /// @title Pricing
-/// @notice Pricing module that averages the premium-adjusted index with the current amm price:
-///         fairPrice = (index + emaAmmPrice - emaIndex + ammPrice) / 2.
-/// @dev The premium-adjusted index carries the amm-vs-index EMA spread (emaAmmPrice - emaIndex) onto the
-///      current index, and the result is averaged with the live amm price. Bounding how far the mark can
-///      drift from the index is the price impact module's responsibility, so this module applies no
-///      deviation clamp of its own.
-contract Pricing is IPricing {
-    /// @inheritdoc IPricing
-    /// @dev The signed EMA premium (emaAmmPrice - emaIndex) is applied to the full numerator before the
-    ///      nonzero floor, so a negative premium is subtracted from (index + ammPrice) rather than flooring
-    ///      an intermediate term. The result is floored at 1 because the mark price must be nonzero and a
-    ///      reverting pricing module would freeze every market action.
-    function fairPrice(uint256 ammPrice, uint256 index, uint256 emaAmmPrice, uint256 emaIndex)
-        external
-        pure
-        returns (uint256)
-    {
-        // fair = (index + emaAmmPrice - emaIndex + ammPrice) / 2
-        uint256 gross = index + emaAmmPrice + ammPrice;
-        uint256 fair = gross > emaIndex ? (gross - emaIndex) / 2 : 0;
+/// @notice Anchors the mark price to the index and adds the EMA amm premium, bounded to a fraction of the index:
+///         fairPrice = index + clamp(emaAmmPrice - emaIndex, -index * maxPremiumRatio, +index * maxPremiumRatio).
+/// @dev The live amm price is not an input. It stays the execution price for swaps, slippage, price impact, LP
+///      accounting and capacity, but weighting it in the mark would let a single swap move PnL, margin health and
+///      liquidation eligibility within the same transaction. The amm still reaches the mark through emaAmmPrice,
+///      which only moves as time elapses, and the bound stops it from ratcheting the mark away from the index.
+contract Pricing is IPricing, Ownable {
+    using FixedPointMathLib for uint256;
 
-        // the mark price must be a valid nonzero price
+    /// @notice Thrown when the configured maximum premium ratio is not strictly below 100%.
+    error MaxPremiumRatioTooHigh();
+
+    event MaxPremiumRatioSet(uint256 maxPremiumRatio);
+
+    /// @notice Maximum premium the mark may carry over the index, WAD-scaled. Zero pins the mark to the index.
+    uint256 public maxPremiumRatio;
+
+    /// @param owner The initial owner allowed to update the maximum premium ratio.
+    /// @param initialMaxPremiumRatio WAD-scaled premium fraction, strictly below WAD. Example: 0.1e18 is 10%.
+    constructor(address owner, uint256 initialMaxPremiumRatio) {
+        _initializeOwner(owner);
+        _setMaxPremiumRatio(initialMaxPremiumRatio);
+    }
+
+    /// @notice Sets the maximum premium the mark may carry over the index.
+    /// @dev Applies from the next mark calculation, so it also reprices health and liquidation eligibility for
+    ///      positions that are already open.
+    /// @param newMaxPremiumRatio WAD-scaled premium fraction, strictly below WAD.
+    function setMaxPremiumRatio(uint256 newMaxPremiumRatio) external onlyOwner {
+        _setMaxPremiumRatio(newMaxPremiumRatio);
+    }
+
+    /// @inheritdoc IPricing
+    /// @dev maxPremiumRatio < WAD keeps maxPremium below a nonzero index, so the discount branch can neither
+    ///      underflow nor return zero. Only a zero index reaches the floor of 1, which exists because the mark
+    ///      must be nonzero and a reverting pricing module would freeze every market action.
+    function fairPrice(uint256, uint256 index, uint256 emaAmmPrice, uint256 emaIndex) external view returns (uint256) {
+        uint256 maxPremium = index.mulWad(maxPremiumRatio);
+
+        uint256 fair = emaAmmPrice >= emaIndex
+            ? index + FixedPointMathLib.min(emaAmmPrice - emaIndex, maxPremium)
+            : index - FixedPointMathLib.min(emaIndex - emaAmmPrice, maxPremium);
+
         return fair == 0 ? 1 : fair;
+    }
+
+    function _setMaxPremiumRatio(uint256 newMaxPremiumRatio) internal {
+        require(newMaxPremiumRatio < WAD, MaxPremiumRatioTooHigh());
+        maxPremiumRatio = newMaxPremiumRatio;
+        emit MaxPremiumRatioSet(newMaxPremiumRatio);
     }
 }

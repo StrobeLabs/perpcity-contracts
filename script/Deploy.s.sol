@@ -50,6 +50,9 @@ contract Deploy is Script {
     // Price impact bound, WAD-scaled.
     uint256 internal constant PRICE_IMPACT_BOUND = 0.1e18;
 
+    // Maximum mark premium over the index, WAD-scaled. Must stay strictly below 1e18.
+    uint256 internal constant MAX_PREMIUM_RATIO = 0.1e18;
+
     uint160 internal constant REQUIRED_HOOK_FLAGS = 0x2AA0;
     uint160 internal constant ALL_HOOK_MASK = (1 << 14) - 1;
 
@@ -58,7 +61,7 @@ contract Deploy is Script {
 
         ModuleRegistry moduleRegistry = new ModuleRegistry(msg.sender);
 
-        Pricing pricing = new Pricing();
+        Pricing pricing = new Pricing(OWNER, MAX_PREMIUM_RATIO);
         Funding funding = new Funding(OWNER, FUNDING_MAX_PER_DAY_PERCENT, FUNDING_RATE_MULTIPLIER);
         Fees fees = new Fees(
             OWNER,
