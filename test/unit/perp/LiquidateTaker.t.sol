@@ -286,6 +286,33 @@ contract LiquidateTakerTest is Base {
         assertEq(taker1PosAfter.delta.amount0(), int128(fullAmount));
     }
 
+    function test_skipHealthCheckWhen_FullClose() public {
+        updateBeacon(INITIAL_INDEX * 11 / 20);
+        perp.touch();
+
+        skip(1 hours);
+        perp.touch();
+
+        skip(1 days);
+        perp.touch();
+
+        uint128 fullAmount = fullTakerAmount(taker1PosId);
+        uint128 partialAmount = fullAmount / 10;
+
+        vm.expectRevert(HealthNotImproved.selector);
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, partialAmount);
+
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, fullAmount);
+
+        Position memory taker1PosAfter = position(perp, taker1PosId);
+        assertEq(taker1PosAfter.delta.amount0(), 0);
+        assertEq(taker1PosAfter.delta.amount1(), 0);
+        assertEq(taker1PosAfter.margin, 0);
+        assertEq(perp.positionOwner(taker1PosId), address(0));
+    }
+
     function test_liquidateTaker_LiquidationFeeUsesPreActionMarkPrice() public {
         IPricing spotIndexPricing = new SpotIndexPricing();
         vm.prank(address(marketGovernor));
