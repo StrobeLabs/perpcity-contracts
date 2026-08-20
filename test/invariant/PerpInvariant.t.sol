@@ -10,7 +10,7 @@ import {ActorManager} from "./handlers/ActorManager.sol";
 import {GhostState} from "./ghosts/GhostState.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
 import {WithdrawalController} from "../../src/WithdrawalController.sol";
-import {IWithdrawalController} from "../../src/interfaces/IWithdrawalController.sol";
+import {ClaimStatus, WithdrawalConfig} from "../../src/libraries/Structs.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import "../../src/libraries/Structs.sol";
 
@@ -174,8 +174,8 @@ contract PerpInvariantTest is Base {
         uint256 next = controller.nextClaimId();
         uint256 sumPending = 0;
         for (uint256 id = 1; id < next; id++) {
-            (, uint128 currentAmount,,, IWithdrawalController.ClaimStatus status,) = controller.claims(id);
-            if (status == IWithdrawalController.ClaimStatus.Pending) sumPending += currentAmount;
+            (, uint128 currentAmount,,, ClaimStatus status,) = controller.claims(id);
+            if (status == ClaimStatus.Pending) sumPending += currentAmount;
         }
         assertEq(sumPending, controller.totalReserved(), "claim book diverged from reserved liability");
     }

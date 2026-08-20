@@ -2,6 +2,7 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
+import {AlreadyInitialized} from "../../../src/libraries/Errors.sol";
 import {AccountingToken} from "../../../src/AccountingToken.sol";
 import {Perp} from "../../../src/Perp.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
@@ -23,10 +24,10 @@ contract AccountingTokenTest is Base {
     }
 
     function test_initialize_Reverts_AlreadyInitialized() public {
-        vm.expectRevert(AccountingToken.AlreadyInitialized.selector);
+        vm.expectRevert(AlreadyInitialized.selector);
         currency0.initialize(address(0));
 
-        vm.expectRevert(AccountingToken.AlreadyInitialized.selector);
+        vm.expectRevert(AlreadyInitialized.selector);
         currency1.initialize(address(0));
     }
 

@@ -20,8 +20,8 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 
 /// @dev OVERVIEW
 /// This library contains the core accounting, AMM, and risk logic for a single perp market. It is stateless: Perp owns
-/// persistent storage, ERC-721 position tokens, admin controls, and the Uniswap V4 unlock callback, while this library
-/// mutates PerpStorage through a storage pointer and uses Env for module and market context.
+/// persistent storage, position ownership records, admin controls, and the Uniswap V4 unlock callback, while this
+/// library mutates PerpStorage through a storage pointer and uses Env for module and market context.
 ///
 /// @dev UNITS AND SIGN CONVENTIONS
 /// Shared units and BalanceDelta sign conventions are defined in Structs.sol. In short, amount0 is the signed perp
@@ -44,8 +44,8 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 ///
 /// Maker funding is tracked with cumulative values at initialized ticks. As swaps cross ticks, PerpLogic updates tick
 /// funding state so maker range exposure can be settled later. When a maker removes all liquidity, any remaining USD
-/// balance is settled into margin. If residual perp exposure remains, the NFT is kept and the position converts into a
-/// taker position with taker margin ratios; otherwise the position closes and the NFT is burned by Perp.
+/// balance is settled into margin. If residual perp exposure remains, the position record is kept and converts into a
+/// taker position with taker margin ratios; otherwise the position closes and Perp clears its ownership record.
 ///
 /// @dev TAKER POSITIONS
 /// Takers use AMM swaps to buy or sell perp exposure. Positive perp delta is long exposure; negative perp delta is
@@ -71,9 +71,11 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 /// payments are charged to takers over time and credited to makers that supplied consumed capacity.
 ///
 /// @dev FEES AND SOLVENCY
-/// Taker swaps pay fees on absolute USD volume. LP fees are donated back through the Uniswap V4 pool. Creator and
-/// protocol fees accrue in FeeFund, while insurance fees first repay outstanding bad debt before rebuilding insurance.
-/// The protocol fee used for a swap is the cached value in Env, synced by Perp from ProtocolFeeManager.
+/// Taker swaps pay fees on absolute USD volume. The backing pool is created with a zero LP fee, so no fee is charged
+/// or donated through Uniswap: LP fees are taken in USDC out of taker margin and credited to in-range makers through
+/// the market's own cumls.lpFeeGrowthGlobalX128 accumulator. Creator and protocol fees accrue in FeeFund, while
+/// insurance fees first repay outstanding bad debt before rebuilding insurance. The protocol fee used for a swap is
+/// the value cached in PerpStorage, synced by Perp from ProtocolFeeManager.
 ///
 /// If a closed or liquidated position has negative equity, insurance covers the loss first and any remainder becomes
 /// bad debt. While bad debt exists, outgoing margin and fee payouts are socialized by charging a recapitalization
@@ -84,9 +86,9 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 /// backstop thresholds from the MarginRatios module. Liquidation is permissionless once a position falls below its
 /// liquidation threshold and pays the liquidator a fee from position margin. Backstopping is permissionless once a
 /// position falls below its backstop threshold; the backstopper adds margin, must restore the position above its
-/// liquidation threshold, and receives the NFT from Perp. A full liquidation that pays residual equity to a position
-/// owner may revert if that owner cannot receive USDC; such positions can still become eligible for backstopping once
-/// they fall below the backstop threshold.
+/// liquidation threshold, and has the position reassigned to them by Perp. A full liquidation that pays residual
+/// equity to a position owner may revert if that owner cannot receive USDC; such positions can still become eligible
+/// for backstopping once they fall below the backstop threshold.
 ///
 /// The backstop restoration gate checks full equity against the liquidation margin ratio, whereas liquidation
 /// eligibility subtracts the prospective liquidation fee from equity first. The gate is therefore a floor, not a
@@ -120,6 +122,7 @@ library PerpLogic {
     using FixedPointMathLib for *;
     using SignedFixedPointMathLib for *;
     using SafeCastLib for *;
+    using SafeTransferLib for address;
 
     function openMaker(PerpStorage storage s, Env memory env, uint256 posId, OpenMakerParams calldata p) external {
         if (p.margin < MIN_OPENING_MARGIN) revert MarginTooLow();
@@ -162,7 +165,7 @@ library PerpLogic {
         if (!isHealthy(p.margin.toInt256() + pnl, val, initMr)) revert MarginRatioTooLow();
 
         refreshRatesAndEmas(s, env, snap.spots, snap.emas);
-        transferMargin(s, env, p.margin.toInt128(), address(this));
+        transferMargin(s, p.margin.toInt128(), address(this));
         emit MakerOpened(posId, p.holder);
     }
 
@@ -215,7 +218,7 @@ library PerpLogic {
         }
 
         if (p.marginDelta < 0 && pos.margin.toInt256() < INT_MIN_OPENING_MARGIN) revert MarginTooLow();
-        transferMargin(s, env, p.marginDelta, msg.sender);
+        transferMargin(s, p.marginDelta, msg.sender);
 
         if (maker.liquidity != 0) {
             (uint256 val, int256 pnl) =
@@ -275,7 +278,7 @@ library PerpLogic {
                     equity = pos.margin.toInt256() + pos.delta.amount1();
                 }
                 if (equity < 0) revert NegativeMargin();
-                transferMargin(s, env, -equity.toInt128(), msg.sender);
+                transferMargin(s, -equity.toInt128(), msg.sender);
                 burn = true;
                 emit MakerClosed(
                     p.posId,
@@ -332,7 +335,7 @@ library PerpLogic {
         // transferMargin sees the fee buckets and the margin pool consistently: the check admits a deposit
         // that fits exactly instead of overcounting this open's own swap fees.
         removeSwapFeesFromMargin(s, sr);
-        transferMargin(s, env, p.margin.toInt128(), address(this));
+        transferMargin(s, p.margin.toInt128(), address(this));
         emit TakerOpened(posId, p.holder, p.margin, sr);
     }
 
@@ -369,7 +372,7 @@ library PerpLogic {
         taker = currentTaker(s);
 
         if (p.marginDelta < 0 && netMargin < INT_MIN_OPENING_MARGIN) revert MarginTooLow();
-        transferMargin(s, env, p.marginDelta, msg.sender);
+        transferMargin(s, p.marginDelta, msg.sender);
 
         if (pos.delta.amount0() != 0) {
             if (netMargin < 0) revert NegativeMargin();
@@ -388,7 +391,7 @@ library PerpLogic {
                 equity = netMargin + netDelta.amount1();
             }
             if (equity < 0) revert NegativeEquity();
-            closeTaker(s, env, msg.sender, p.posId, equity.toUint256());
+            closeTaker(s, msg.sender, p.posId, equity.toUint256());
             burn = true;
             emit TakerClosed(p.posId, owner, p.marginDelta, sr, funding, util);
         }
@@ -411,7 +414,7 @@ library PerpLogic {
         // Unlike swap fees, donations are fresh collateral that is not already represented in totalMargin.
         // The portion replacing bad debt therefore becomes active collateral backing restored claims.
         s.solvencyState.totalMargin += debtPayment.toUint128();
-        SafeTransferLib.safeTransferFrom(USDC, msg.sender, address(this), amount);
+        USDC.safeTransferFrom(msg.sender, address(this), amount);
         emit Donated(msg.sender, amount, s.solvencyState.badDebt, s.feeFund.insurance);
     }
 
@@ -740,10 +743,8 @@ library PerpLogic {
         emit BadDebtAccounted(badDebt, insurance, 0, s.solvencyState.badDebt);
     }
 
-    function closeTaker(PerpStorage storage s, Env memory env, address equityRecipient, uint256 posId, uint256 equity)
-        internal
-    {
-        transferMargin(s, env, -equity.toInt128(), equityRecipient);
+    function closeTaker(PerpStorage storage s, address equityRecipient, uint256 posId, uint256 equity) internal {
+        transferMargin(s, -equity.toInt128(), equityRecipient);
         delete s.positions[posId];
         delete s.takers[posId];
     }
@@ -984,18 +985,18 @@ library PerpLogic {
         emit CapacityUpdated(nextCapacity);
     }
 
-    function transferMargin(PerpStorage storage s, Env memory env, int128 marginDelta, address to) internal {
+    function transferMargin(PerpStorage storage s, int128 marginDelta, address to) internal {
         if (marginDelta > 0) {
             checkTvlCap(s, marginDelta.abs());
-            SafeTransferLib.safeTransferFrom(USDC, msg.sender, address(this), marginDelta.abs());
+            USDC.safeTransferFrom(msg.sender, address(this), marginDelta.abs());
             s.solvencyState.totalMargin += uint128(marginDelta);
         } else if (marginDelta < 0) {
             // Payouts are socialized while bad debt exists: the recipient gets the post-haircut
             // amount and the haircut extinguishes bad debt. Only the USDC that actually left the
             // pool exits totalMargin; the retained haircut still backs claims counted there.
             uint256 payout = PerpAmmLogic.socializeLoss(s.solvencyState, marginDelta.abs());
-            releasePayout(env, to, payout);
             s.solvencyState.totalMargin -= payout.toUint128();
+            releasePayout(s.withdrawalController, to, payout);
         }
         emit MarginTransferred(marginDelta, s.solvencyState.totalMargin);
     }
@@ -1016,13 +1017,12 @@ library PerpLogic {
     /// instant payouts wire straight to the recipient after consuming bucket capacity, and payouts that do
     /// not fit are escrowed in full in the controller behind the market's challenge window. Escrowed funds
     /// have already left totalMargin, so the position action itself never reverts for capacity reasons.
-    function releasePayout(Env memory env, address to, uint256 payout) internal {
+    function releasePayout(address withdrawalController, address to, uint256 payout) internal {
         if (payout == 0) return;
-        address controller = env.withdrawalController;
-        if (controller == address(0) || IWithdrawalController(controller).requestPayout(to, payout.toUint128())) {
-            SafeTransferLib.safeTransfer(USDC, to, payout);
-        } else {
-            SafeTransferLib.safeTransfer(USDC, controller, payout);
-        }
+        if (
+            withdrawalController == address(0)
+                || IWithdrawalController(withdrawalController).requestPayout(to, payout.toUint128())
+        ) USDC.safeTransfer(to, payout);
+        else USDC.safeTransfer(withdrawalController, payout);
     }
 }

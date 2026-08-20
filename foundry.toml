@@ -8,14 +8,14 @@
   bytecode_hash = "none"
   cbor_metadata = false
 
-remappings = [
-  "@forge-std/=lib/forge-std/",
-  "@solady/=lib/solady/",
-  "@uniswap/v4-core/=lib/v4-core/",
-  "@strobe/beacons/=lib/beacons/",
-  "@openzeppelin/=lib/openzeppelin-contracts/",
-  "deploy-config/=src/config/"
-]
+  remappings = [
+    "@forge-std/=lib/forge-std/",
+    "@solady/=lib/solady/",
+    "@uniswap/v4-core/=lib/v4-core/",
+    "@strobe/beacons/=lib/beacons/",
+    "@openzeppelin/=lib/openzeppelin-contracts/",
+    "deploy-config/=src/config/",
+  ]
 
 [fmt]
   single_line_statement_blocks = "single"
@@ -56,9 +56,9 @@ remappings = [
   shrink_run_limit = 5000
 
 [rpc_endpoints]
-arbitrum = "${ARBITRUM_RPC_URL}"
-arbitrum-sepolia = "${ARBITRUM_SEPOLIA_RPC_URL}"
+  arbitrum = "${ARBITRUM_RPC_URL}"
+  arbitrum-sepolia = "${ARBITRUM_SEPOLIA_RPC_URL}"
 
 [etherscan]
-arbitrum = { key = "${ETHERSCAN_API_KEY}", url = "https://api.arbiscan.io/api" }
-arbitrum-sepolia = { key = "${ETHERSCAN_API_KEY}", url = "https://api-sepolia.arbiscan.io/api" }
+  arbitrum = { key = "${ETHERSCAN_API_KEY}", url = "https://api.arbiscan.io/api" }
+  arbitrum-sepolia = { key = "${ETHERSCAN_API_KEY}", url = "https://api-sepolia.arbiscan.io/api" }

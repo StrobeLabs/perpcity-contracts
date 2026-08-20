@@ -2,16 +2,14 @@
 pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
+import {MockPerp} from "../../mocks/Perp.sol";
+import {WithdrawalConfig} from "../../../src/libraries/Structs.sol";
 import {WithdrawalController} from "../../../src/WithdrawalController.sol";
 import {USDC} from "../../../src/libraries/Constants.sol";
 import "../../../src/libraries/Errors.sol";
 
-contract MockPerp {
-    address public owner = address(0xA11CE);
-    address public governor = address(0xA11CE);
-}
-
 contract WithdrawalControllerFuzzTest is Test {
+    address internal constant GUARDIAN = address(0xA11CE);
     WithdrawalController internal controller;
     address internal perp;
 
@@ -22,7 +20,10 @@ contract WithdrawalControllerFuzzTest is Test {
 
     function newController(uint128 capacity, uint128 refill, uint48 window) internal returns (WithdrawalController c) {
         c = new WithdrawalController();
-        c.initialize(address(new MockPerp()), capacity, refill, window);
+        c.initialize(
+            address(new MockPerp(GUARDIAN, GUARDIAN)),
+            WithdrawalConfig({capacity: capacity, refillPerSecond: refill, challengeWindow: window})
+        );
         perp = c.perp();
     }
 

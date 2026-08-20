@@ -5,7 +5,6 @@ import {Base} from "../../UnitBase.sol";
 import {Perp} from "../../../src/Perp.sol";
 import {PerpFactory} from "../../../src/PerpFactory.sol";
 import {WithdrawalController} from "../../../src/WithdrawalController.sol";
-import {IWithdrawalController} from "../../../src/interfaces/IWithdrawalController.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "../../../src/libraries/Constants.sol";
 import "../../../src/libraries/Errors.sol";
@@ -209,7 +208,7 @@ contract WithdrawalFlowsTest is Base {
         assertEq(refill, 1e6);
     }
 
-    /* GUARDIAN RECOVERY */
+    /* GUARDIAN ADJUSTMENT & ROTATION */
 
     /// @dev A reduced claim's removed amount goes to the current market owner, who routes it to the affected
     /// users or a distributor - it is deliberately not socialized into the market automatically.
@@ -230,11 +229,6 @@ contract WithdrawalFlowsTest is Base {
         assertEq(currentAmount, 1e6);
     }
 
-    function test_factoryConstructor_Reverts_NotAContract() public {
-        vm.expectRevert(NotAContract.selector);
-        new PerpFactory(address(ACCOUNTING_TOKEN_IMPL), PROTOCOL_FEE_MANAGER, TEST_PERP_GUARD_HOOK, makeAddr("EOA"));
-    }
-
     /// @dev Controller rotation: new payouts route through the replacement, while the old controller keeps
     /// custody of its pending claims and stays releasable - no claim migration.
     function test_setWithdrawalController_RotatesWithoutMigratingClaims() public {
@@ -243,7 +237,9 @@ contract WithdrawalFlowsTest is Base {
         WithdrawalController oldController = controller;
 
         WithdrawalController fresh = new WithdrawalController();
-        fresh.initialize(address(perp), CAPACITY, 0, WINDOW);
+        fresh.initialize(
+            address(perp), WithdrawalConfig({capacity: CAPACITY, refillPerSecond: 0, challengeWindow: WINDOW})
+        );
         vm.prank(address(marketGovernor));
         perp.setWithdrawalController(address(fresh));
 

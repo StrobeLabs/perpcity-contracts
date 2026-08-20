@@ -2,7 +2,6 @@
 pragma solidity 0.8.30;
 
 import {Perp} from "./Perp.sol";
-import "./libraries/Errors.sol";
 import "./libraries/Structs.sol";
 import {LibClone} from "@solady/src/utils/LibClone.sol";
 import {IPerpFactory} from "./interfaces/IPerpFactory.sol";
@@ -31,8 +30,8 @@ contract PerpFactory is IPerpFactory {
     using SafeCastLib for *;
 
     address public immutable ACCOUNTING_TOKEN_IMPL;
-    IProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER;
     address public immutable PERP_GUARD_HOOK;
+    IProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER;
     address public immutable WITHDRAWAL_CONTROLLER_IMPL;
 
     mapping(address => bool) public perps;
@@ -43,12 +42,14 @@ contract PerpFactory is IPerpFactory {
         address perpGuardHook,
         address withdrawalControllerImpl
     ) {
-        ACCOUNTING_TOKEN_IMPL = accountingTokenImpl;
-        PROTOCOL_FEE_MANAGER = protocolFeeManager;
-        PERP_GUARD_HOOK = perpGuardHook;
         // A codeless implementation would make clone initialization succeed silently (delegatecall to empty
-        // code returns empty) while every later payout reverts decoding empty returndata.
+        // code returns empty) while later calls revert decoding empty returndata.
+        if (accountingTokenImpl.code.length == 0) revert NotAContract();
         if (withdrawalControllerImpl.code.length == 0) revert NotAContract();
+
+        ACCOUNTING_TOKEN_IMPL = accountingTokenImpl;
+        PERP_GUARD_HOOK = perpGuardHook;
+        PROTOCOL_FEE_MANAGER = protocolFeeManager;
         WITHDRAWAL_CONTROLLER_IMPL = withdrawalControllerImpl;
     }
 
@@ -100,10 +101,7 @@ contract PerpFactory is IPerpFactory {
         // The Perp constructor above calls the (creator-supplied) pricing module before this initialize runs.
         // A malicious module could front-initialize the controller clone, but the factory's own initialize then
         // reverts AlreadyInitialized, atomically reverting the whole creation - a self-DoS, never a hijack.
-        IWithdrawalController(controller)
-            .initialize(
-                perp, withdrawalConfig.capacity, withdrawalConfig.refillPerSecond, withdrawalConfig.challengeWindow
-            );
+        IWithdrawalController(controller).initialize(perp, withdrawalConfig);
 
         int24 tick = POOL_MANAGER.initialize(poolKey, sqrtIndexX96);
         POOL_MANAGER.unlock(abi.encode(currency0, currency1, perp));

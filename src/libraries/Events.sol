@@ -73,6 +73,8 @@ event PositionOwnerUpdated(uint256 indexed posId, address indexed oldOwner, addr
 
 event TickDeleted(int24 tick);
 event CapacityUpdated(Capacity cap);
+event SetGovernor(address indexed governor);
+event SetWithdrawalController(address indexed controller);
 event Abdicate(bytes4 indexed selector);
 event SetBeacon(address indexed beacon);
 event SetFeesModule(address indexed fees);
@@ -111,7 +113,5 @@ event ClaimReleased(uint256 indexed claimId, address indexed recipient, uint128 
 event ClaimReduced(
     uint256 indexed claimId, uint128 oldAmount, uint128 newAmount, bytes32 evidenceHash, address guardian
 );
-event GovernorSet(address governor);
-event WithdrawalControllerSet(address controller);
-event TvlCapSet(uint256 tvlCap);
+event SetTvlCap(uint256 tvlCap);
 event ControllerInitialized(address indexed perp, uint128 capacity, uint128 refillPerSecond, uint48 challengeWindow);

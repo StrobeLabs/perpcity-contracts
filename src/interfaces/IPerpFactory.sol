@@ -37,6 +37,8 @@ interface IPerpFactory {
     error StartingPriceTooHigh();
     /// @notice Thrown when the EMA window is 0.
     error EmaWindowTooLow();
+    /// @notice Thrown when the withdrawal-controller implementation has no runtime code.
+    error NotAContract();
 
     /// @notice Creates a new perp.
     /// @param owner The initial owner of the perp.
@@ -44,7 +46,8 @@ interface IPerpFactory {
     /// @param modules The initial set of modules for the perp.
     /// @param emaWindow The EMA window of the perp.
     /// @param salt A salt for unique deployment of the perp.
-    /// @param withdrawalConfig The market's withdrawal-controller limits.
+    /// @param withdrawalConfig The market's instant-withdrawal bucket and challenge window. There are no
+    /// factory defaults; a zero challenge window is rejected, and a zero bucket queues every payout.
     /// @return perp The address of the new perp.
     function createPerp(
         address owner,

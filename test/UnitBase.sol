@@ -4,12 +4,12 @@ pragma solidity 0.8.30;
 import {Perp} from "../src/Perp.sol";
 import "../src/libraries/Constants.sol";
 import {Test} from "forge-std/Test.sol";
+import {WithdrawalGovernance} from "./utils/WithdrawalGovernance.sol";
 import "../src/libraries/Structs.sol";
 import {Fees} from "./mocks/Fees.sol";
 import {Funding} from "./mocks/Funding.sol";
 import {PerpFactory} from "../src/PerpFactory.sol";
 import {WithdrawalController} from "../src/WithdrawalController.sol";
-import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {Pricing} from "./mocks/Pricing.sol";
 import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
 import {ModuleRegistry} from "../src/ModuleRegistry.sol";
@@ -27,7 +27,7 @@ import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.s
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
 import {ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE} from "./utils/PoolManagerBytecode.sol";
 
-abstract contract Base is Test {
+abstract contract Base is WithdrawalGovernance {
     using SafeCastLib for *;
     using FixedPointMathLib for *;
 
@@ -161,38 +161,6 @@ abstract contract Base is Test {
     OpenTakerParams public taker2Params = OpenTakerParams({
         holder: TAKER_2_HOLDER, margin: TAKER_2_MARGIN, perpDelta: TAKER_2_PERP_DELTA, amt1Limit: MIN_AMT1_OUT
     });
-
-    /// @dev Shared governance timelock for every market's withdrawal controller: `owner` proposes, execution
-    /// is open once matured.
-    TimelockController public marketGovernor;
-    address public timelockProposer;
-    uint256 public constant TIMELOCK_DELAY = 2 days;
-
-    /// @dev Permissive default so existing suites behave as they did before withdrawal limits existed.
-    function openWithdrawalConfig() internal pure returns (WithdrawalConfig memory) {
-        return
-            WithdrawalConfig({
-                capacity: type(uint128).max, refillPerSecond: type(uint128).max, challengeWindow: 1 hours
-            });
-    }
-
-    function deployControllerTimelock(address proposer) internal returns (TimelockController tl) {
-        address[] memory proposers = new address[](1);
-        proposers[0] = proposer;
-        address[] memory executors = new address[](1);
-        executors[0] = address(0);
-        timelockProposer = proposer;
-        tl = new TimelockController(TIMELOCK_DELAY, proposers, executors, address(0));
-    }
-
-    /// @dev Schedules a controller call through the timelock, waits out the delay, and executes it.
-    function executeViaGovernor(address target, bytes memory data) internal {
-        bytes32 salt = keccak256(abi.encode(data, block.timestamp));
-        vm.prank(timelockProposer);
-        marketGovernor.schedule(target, 0, data, bytes32(0), salt, TIMELOCK_DELAY);
-        skip(TIMELOCK_DELAY);
-        marketGovernor.execute(target, 0, data, bytes32(0), salt);
-    }
 
     function setUp() public virtual {
         // deploy pool manager to POOL_MANAGER

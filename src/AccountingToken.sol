@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {AlreadyInitialized} from "./libraries/Errors.sol";
 import {ERC20} from "@solady/src/tokens/ERC20.sol";
 import {POOL_MANAGER} from "./libraries/Constants.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
@@ -30,9 +31,6 @@ contract AccountingToken is ERC20, IAccountingToken {
 
     /// @notice Whether the token has been initialized.
     bool public isInitialized;
-
-    /// @notice Thrown when trying to initialize a token that has already been initialized.
-    error AlreadyInitialized();
     /// @notice Thrown when trying to transfer the token.
     error TransferNotAllowed();
 
