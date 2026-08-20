@@ -1,0 +1,144 @@
+# perpcity-contracts
+
+Perpetual futures markets on Arbitrum, using a dedicated Uniswap V4 pool per market as the AMM engine and an
+external `IBeacon` oracle as the index. One `Perp` contract == one market.
+
+## Stack and commands
+
+Solidity `0.8.30` (pinned, never `^`), Foundry, `evm_version = "prague"`, `via_ir = true`, `optimizer_runs = 1`.
+Dependencies are git submodules; `lib/beacons` is **private** (CI needs `BEACONS_SUBMODULE_SSH_KEY`).
+
+```sh
+just                                                       # install foundry + forge install
+forge build
+forge test --no-match-contract '(Fuzz|Invariant)Test$'     # unit (fast)
+forge test --match-contract 'FuzzTest$'                    # fuzz
+forge test --match-contract 'InvariantTest$'               # invariant
+forge fmt --check                                          # CI gate
+forge build --sizes --skip 'test/**' --skip 'script/**'    # CI gate (EIP-170/3860)
+```
+
+Run `forge fmt --check` and the affected partition before committing. CI (`FOUNDRY_PROFILE=ci`) runs `fmt`,
+`sizes`, `unit`, `fuzz`, `invariant`, plus `lint`/`build`/`test` aggregate jobs that exist only to satisfy the
+branch ruleset — do not delete them or make them conditional; a skipped required check counts as passing.
+
+`optimizer_runs = 1` is deliberate: `PerpFactory` (20.4 KB), `PerpLogic` (19.5 KB), and `PerpLiquidationLogic`
+(17.8 KB) are within a few KB of the 24,576-byte limit. Re-run the `--sizes` command after adding code to any
+of them or to `Perp`.
+
+## Layout
+
+```
+src/
+  Perp.sol                  # one market: storage owner, entry points, admin, V4 unlockCallback
+  PerpFactory.sol           # creates a market (tokens + controller clones, pool init, guard-hook registration)
+  WithdrawalController.sol  # per-market USDC egress limiter (rate-limit bucket + escrowed claims)
+  PerpGuardHook.sol         # shared V4 hook; only a pool's registered Perp may mutate it
+  AccountingToken.sol       # valueless ERC20 clone used as pool currency0/currency1
+  ModuleRegistry.sol        # informational allowlist; does NOT gate market creation
+  ProtocolFeeManager.sol    # global protocol fee, capped by Constants.MAX_PROTOCOL_FEE
+  modules/                  # production module impls: Fees, Funding, MarginRatios, PriceImpact, Pricing
+  interfaces/               # IPerp, IPerpFactory, IWithdrawalController, ..., interfaces/modules/*
+  libraries/                # Constants, Errors, Events, Structs + the Perp*Logic libraries
+  config/ExternalAddresses.sol   # local/test PoolManager + USDC; overridden at deploy time
+test/
+  UnitBase.sol              # `abstract contract Base` for test/unit/**
+  Base.sol                  # a DIFFERENT `abstract contract Base` for test/fuzz/** + test/invariant/**
+  mocks/                    # minimal module impls + MockPerp used by tests
+  utils/                    # PoolManagerBytecode, TestnetUSDC, PerpTestModules, WithdrawalGovernance
+script/Deploy.s.sol
+halmos/                     # LEGACY, unmaintained: still targets the pre-split `PerpManager`. Ignore it.
+```
+
+## Architecture rules
+
+- **Positions are plain records, not ERC-721 tokens.** Ownership lives in `Perp.positionOwner[posId]`; the zero
+  address means no active position. No transfers, approvals, or operators. Ids are monotonic and never reused.
+  Route every ownership transition through `_updatePositionOwner` so `PositionOwnerUpdated` always fires.
+- Keep business logic out of `Perp.sol`. It owns storage, ownership records, admin, and `unlockCallback`;
+  everything else belongs in the libraries, which are stateless and mutate a `PerpStorage storage` pointer with
+  an `Env memory` for module/market context. `PerpLiquidationLogic` and `PerpPreviewLogic` were split out purely
+  to keep `PerpLogic` under the size limit — put new code where it fits, not where it reads best.
+- Modules (`beacon`, `fees`, `funding`, `marginRatios`, `priceImpact`, `pricing`) are **trusted market
+  configuration**. Do not add defensive validation against a hostile module beyond the bounds already enforced
+  (aggregate swap fees, sqrt-price bounds); assume they can move mark price, funding, fees, and liquidation
+  eligibility.
+- Users never touch accounting tokens or ERC-6909 claims. All user-facing collateral is USDC margin tracked in
+  `PerpStorage`; there is no vault contract.
+- Every external USDC payout goes through `PerpLogic.releasePayout`, never a bare `safeTransfer`.
+
+## Roles
+
+| Role | Who | Can do |
+| --- | --- | --- |
+| `owner` (market) | market creator's address | collect creator fees, toggle permissionless donations, `lowerTvlCap`; is the controller's **guardian** — restrict-only actions |
+| `governor` | per-market delayed authority (OZ `TimelockController` for PerpCity markets) | swap modules/beacon, rotate controller, `setTvlCap`, `setGovernor`, `abdicate`; all loosening actions on the controller |
+| anyone | — | `openMaker`/`openTaker` (for any `holder`), liquidate, backstop, `touch`, `syncProtocolFee` |
+| position owner | `positionOwner[posId]` | `adjustMaker`/`adjustTaker` only |
+
+Governed setters carry `onlyGovernor notAbdicated`. `abdicate(selector)` is permanent and irreversible,
+including on `abdicate` itself.
+
+## Conventions
+
+- `// SPDX-License-Identifier: GPL-3.0-or-later` + `pragma solidity 0.8.30;` on every file.
+- NatSpec on public/external functions. Never reference audit finding codes (`H-02`) in source comments — they
+  belong in the branch, PR, or commit message.
+- `forge fmt` does **not** sort imports here (no `sort_imports`); leave existing import order alone.
+- Addresses belong in `libraries/Constants.sol` or generated `config/ExternalAddresses.sol` — nowhere else.
+- Shared units live in the `Structs.sol` header: prices `2^96`; margin/fees USDC decimals; fee and margin-ratio
+  params `1e6`; funding and utilization rates `1e18` per day. `BalanceDelta.amount0` is perp, `amount1` is USD;
+  positive is an asset held, negative is a debt owed.
+
+## Testing
+
+Partition by contract-name suffix, matching CI: `*FuzzTest` and `*InvariantTest` are excluded from the unit run.
+Naming a new contract accordingly is what puts it in the right job.
+
+- `test/unit/**` inherits `Base` from `test/UnitBase.sol`; `test/fuzz/**` and `test/invariant/**` inherit a
+  *different* `Base` from `test/Base.sol`. Check the import before reusing a constant or helper name.
+- Both bases `vm.etch` a real V4 PoolManager (`utils/PoolManagerBytecode.sol`), deploy `TestnetUSDC` to the
+  `USDC` constant address, wire an `IdentityBeacon` + `ECDSAVerifier`, and stand up an OZ timelock as governor.
+  `UnitBase` exposes `updateBeacon(index)` and ready-made maker/taker param structs; `test/Base.sol` instead
+  exposes `deployAndRegisterBeacon()` / `deployBeaconAndPerp(...)` overloads. Verifier nonces are strictly
+  sequential, so beacon updates must be pushed in order.
+- Heavy fuzz tests carry per-test `/// forge-config: default.fuzz.runs` / `ci.fuzz.runs` annotations. The `ci`
+  profile's global 800k default is sized for cheap pure/view tests only — annotate anything expensive.
+- When fixing a bug, add a test that fails against the reintroduced bug. Verify by temporarily reverting the fix.
+  Library-internal logic can be exercised through a small harness holding a `PerpStorage` (see
+  `test/unit/libraries/AccountBadDebt.t.sol`); assert event payloads with `vm.recordLogs()` + `abi.decode`
+  (see `test/unit/perp/EventData.t.sol`).
+
+## Deployment
+
+`script/Deploy.s.sol` (`just deploy PerpFactory <chain>` routes to it; other contracts go through `forge create`).
+Chains: `arbitrum`, `arbitrum-sepolia` only. Requires `.env` (copied from `.env.example`, git-ignored) with
+`OWNER`, `ETHERSCAN_API_KEY`, RPC URLs, and per-chain `POOL_MANAGER`/`USDC`; wallet via
+`cast wallet import devKey --interactive`.
+
+`just deploy` **generates** `cache/deploy-config/ExternalAddresses.sol` from the env vars and remaps
+`deploy-config/` at it, shadowing the checked-in `src/config/ExternalAddresses.sol`. The checked-in file holds
+local/test defaults only — do not treat its addresses as a deployment record, and do not hand-edit either copy.
+
+The deploy script CREATE2-mines a `PerpGuardHook` salt for the V4 hook-permission flags (`0x2AA0`) and predicts
+the factory address; both are asserted, so reordering deployments in `run()` breaks it.
+
+## Gotchas
+
+- **`lib/beacons` is pinned well behind the beacons repo** (currently `v0.0.1~11`). The pinned tree has only
+  Identity / Standalone / Group beacons, `ECDSAVerifier`, `BeaconRegistry`, and `TwAvg`. Composite beacons,
+  `CallerBound`, group transforms, and the per-component factory layer exist upstream but **not** at this pin.
+  Verify against `lib/beacons/src`, not the standalone repo, before writing integration code.
+- Only `index()` is consumed from a beacon (`Q96`-scaled). Everything else is test scaffolding.
+- Price bounds are `sqrt(1e-6)`..`sqrt(1e6)` (`MIN/MAX_SQRT_PRICE_X96`), `MIN_TICK = -138180`, `MAX_TICK = 138180`,
+  `TICK_SPACING = 30`. Swaps clamp just inside the top (`MAX_SWAP_SQRT_PRICE`) so the pool never rests at
+  `MAX_TICK`, where every allowed maker range would be inactive.
+- Margin ratios are **snapshots**, read from the `MarginRatios` module only at maker open, taker open, and
+  maker-to-taker conversion, then stored on the `Position`. Adjustments, liquidations, and backstops use the
+  stored values. Dynamic/skew-aware ratio modules cannot enforce live tiers and are unsupported.
+- `ModuleRegistry` is informational. `createPerp` accepts unregistered modules.
+- `EMA_WINDOW` is a per-market `createPerp` argument with no protocol default (only `0` is rejected).
+- `halmos/` predates the library split and does not compile against current sources. It is not in CI.
+
+For the accounting, funding, capacity, liquidation, and withdrawal-controller model, load the `perp-mechanics`
+skill in `.claude/skills/`.
