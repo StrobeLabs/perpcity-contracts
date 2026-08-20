@@ -15,6 +15,7 @@ error MaxAmtExceeded();
 error NegativeEquity();
 error NegativeMargin();
 error NotPoolManager();
+error InvalidCallbackAction();
 error NotLiquidatable();
 error NonMakerPosition();
 error NonTakerPosition();
