@@ -115,6 +115,29 @@ contract BackstopMakerTest is Base {
         assertEq(perp.positionOwner(makerPos1Id), MAKER_1_HOLDER);
     }
 
+    function test_backstopMaker_DeadlineEqualsBlockTimestamp() public {
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        perp.openTaker(taker1Params);
+        vm.stopPrank();
+
+        updateBeacon(INITIAL_INDEX * 3 / 2);
+        perp.touch();
+        skip(1 hours);
+        perp.touch();
+        skip(1 weeks);
+        perp.touch();
+
+        deal(USDC, LIQUIDATOR, BACKSTOP_MARGIN);
+        vm.startPrank(LIQUIDATOR);
+        USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
+        perp.backstopMaker(makerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, uint64(block.timestamp));
+        vm.stopPrank();
+
+        assertEq(perp.positionOwner(makerPos1Id), BACKSTOP_RECIPIENT);
+    }
+
     function test_backstopMaker_Reverts_NonMakerPosition() public {
         deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
         vm.startPrank(TAKER_1_OPENER);

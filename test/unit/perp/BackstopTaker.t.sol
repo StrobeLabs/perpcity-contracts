@@ -169,6 +169,23 @@ contract BackstopTakerTest is Base {
         assertEq(perp.positionOwner(takerPos1Id), TAKER_1_HOLDER);
     }
 
+    function test_backstopTaker_DeadlineEqualsBlockTimestamp() public {
+        updateBeacon(INITIAL_INDEX * 1 / 2);
+        perp.touch();
+        skip(1 hours);
+        perp.touch();
+        skip(1 days);
+        perp.touch();
+
+        deal(USDC, LIQUIDATOR, BACKSTOP_MARGIN);
+        vm.startPrank(LIQUIDATOR);
+        USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
+        perp.backstopTaker(takerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, uint64(block.timestamp));
+        vm.stopPrank();
+
+        assertEq(perp.positionOwner(takerPos1Id), BACKSTOP_RECIPIENT);
+    }
+
     function test_backstopTaker_Reverts_NonTakerPosition() public {
         vm.expectRevert(NonTakerPosition.selector);
         vm.prank(LIQUIDATOR);

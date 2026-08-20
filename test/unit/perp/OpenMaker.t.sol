@@ -91,6 +91,14 @@ contract OpenMakerTest is Base {
         assertEq(perp.nextPosId(), 1);
     }
 
+    function test_openMaker_DeadlineEqualsBlockTimestamp() public {
+        maker1Params.deadline = uint64(block.timestamp);
+        vm.prank(MAKER_1_OPENER);
+        uint256 posId = perp.openMaker(maker1Params);
+        assertEq(perp.positionOwner(posId), MAKER_1_HOLDER);
+        assertEq(perp.nextPosId(), 2);
+    }
+
     function test_openMaker_Reverts_MarginTooHigh() public {
         maker1Params.margin = uint128(type(int128).max) + 1;
 

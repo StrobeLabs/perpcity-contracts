@@ -612,6 +612,20 @@ contract AdjustMakerTest is Base {
         assertEq(perp.positionOwner(maker1PosId), MAKER_1_HOLDER);
     }
 
+    function test_adjustMaker_DeadlineEqualsBlockTimestamp() public {
+        AdjustMakerParams memory params = AdjustMakerParams({
+            posId: maker1PosId,
+            marginDelta: 0,
+            liquidityDelta: 0,
+            amt0Limit: 0,
+            amt1Limit: 0,
+            deadline: uint64(block.timestamp)
+        });
+        vm.prank(MAKER_1_HOLDER);
+        perp.adjustMaker(params);
+        assertEq(perp.positionOwner(maker1PosId), MAKER_1_HOLDER);
+    }
+
     function test_adjustMaker_Reverts_UnauthorizedCaller() public {
         AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
             posId: maker1PosId, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0, deadline: EXPIRE_AFTER

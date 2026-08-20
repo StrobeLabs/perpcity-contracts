@@ -148,6 +148,14 @@ contract OpenTakerTest is Base {
         assertEq(perp.nextPosId(), 2);
     }
 
+    function test_openTaker_DeadlineEqualsBlockTimestamp() public {
+        taker1Params.deadline = uint64(block.timestamp);
+        vm.prank(TAKER_1_OPENER);
+        uint256 posId = perp.openTaker(taker1Params);
+        assertEq(perp.positionOwner(posId), TAKER_1_HOLDER);
+        assertEq(perp.nextPosId(), 3);
+    }
+
     function test_openTaker_Reverts_MarginTooHigh() public {
         taker1Params.margin = uint128(type(int128).max) + 1;
 

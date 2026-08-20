@@ -315,6 +315,20 @@ contract AdjustTakerTest is Base {
         assertEq(perp.positionOwner(taker1PosId), TAKER_1_HOLDER);
     }
 
+    function test_adjustTaker_DeadlineEqualsBlockTimestamp() public {
+        AdjustTakerParams memory params = AdjustTakerParams({
+            posId: taker1PosId,
+            marginDelta: 0,
+            perpDelta: 0,
+            amt1Limit: 0,
+            reduceOnly: false,
+            deadline: uint64(block.timestamp)
+        });
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(params);
+        assertEq(perp.positionOwner(taker1PosId), TAKER_1_HOLDER);
+    }
+
     function test_adjustTaker_Reverts_UnauthorizedCaller() public {
         AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
             posId: taker1PosId, marginDelta: 0, perpDelta: 0, amt1Limit: 0, reduceOnly: false, deadline: EXPIRE_AFTER
