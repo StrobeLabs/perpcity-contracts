@@ -161,7 +161,12 @@ contract LiquidateTakerTest is Base {
         vm.prank(TAKER_2_HOLDER);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: taker2PosId, marginDelta: 0, perpDelta: int256(uint256(closeAmount)), amt1Limit: MAX_AMT1_IN
+                posId: taker2PosId,
+                marginDelta: 0,
+                perpDelta: int256(uint256(closeAmount)),
+                amt1Limit: MAX_AMT1_IN,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
             })
         );
 
@@ -205,7 +210,14 @@ contract LiquidateTakerTest is Base {
         uint128 withdrawal = 1e6;
         vm.prank(TAKER_2_HOLDER);
         perp.adjustTaker(
-            AdjustTakerParams({posId: taker2PosId, marginDelta: -int128(withdrawal), perpDelta: 0, amt1Limit: 0})
+            AdjustTakerParams({
+                posId: taker2PosId,
+                marginDelta: -int128(withdrawal),
+                perpDelta: 0,
+                amt1Limit: 0,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
         );
 
         SolvencyState memory solvencyAfter = perp.solvencyState();

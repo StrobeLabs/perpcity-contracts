@@ -26,8 +26,9 @@ import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
 import {ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE} from "./utils/PoolManagerBytecode.sol";
+import {Constants} from "./utils/Constants.sol";
 
-abstract contract Base is WithdrawalGovernance {
+abstract contract Base is WithdrawalGovernance, Constants {
     using SafeCastLib for *;
     using FixedPointMathLib for *;
 
@@ -138,7 +139,8 @@ abstract contract Base is WithdrawalGovernance {
         tickUpper: MAKER_1_TICK_UPPER,
         liquidity: MAKER_1_LIQUIDITY,
         maxAmt0In: MAX_AMT0_IN,
-        maxAmt1In: MAX_AMT1_IN
+        maxAmt1In: MAX_AMT1_IN,
+        deadline: EXPIRE_AFTER
     });
 
     // maker 2 params in struct form
@@ -149,17 +151,26 @@ abstract contract Base is WithdrawalGovernance {
         tickUpper: MAKER_2_TICK_UPPER,
         liquidity: MAKER_2_LIQUIDITY,
         maxAmt0In: MAX_AMT0_IN,
-        maxAmt1In: MAX_AMT1_IN
+        maxAmt1In: MAX_AMT1_IN,
+        deadline: EXPIRE_AFTER
     });
 
     // taker 1 params in struct form
     OpenTakerParams public taker1Params = OpenTakerParams({
-        holder: TAKER_1_HOLDER, margin: TAKER_1_MARGIN, perpDelta: TAKER_1_PERP_DELTA, amt1Limit: MAX_AMT1_IN
+        holder: TAKER_1_HOLDER,
+        margin: TAKER_1_MARGIN,
+        perpDelta: TAKER_1_PERP_DELTA,
+        amt1Limit: MAX_AMT1_IN,
+        deadline: EXPIRE_AFTER
     });
 
     // taker 2 params in struct form
     OpenTakerParams public taker2Params = OpenTakerParams({
-        holder: TAKER_2_HOLDER, margin: TAKER_2_MARGIN, perpDelta: TAKER_2_PERP_DELTA, amt1Limit: MIN_AMT1_OUT
+        holder: TAKER_2_HOLDER,
+        margin: TAKER_2_MARGIN,
+        perpDelta: TAKER_2_PERP_DELTA,
+        amt1Limit: MIN_AMT1_OUT,
+        deadline: EXPIRE_AFTER
     });
 
     function setUp() public virtual {

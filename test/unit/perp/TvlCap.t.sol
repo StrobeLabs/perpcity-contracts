@@ -67,7 +67,16 @@ contract TvlCapTest is Base {
             USDC.safeApprove(address(perp), uint128(marginDelta));
         }
         vm.prank(TAKER_1_HOLDER);
-        perp.adjustTaker(AdjustTakerParams({posId: takerPosId, marginDelta: marginDelta, perpDelta: 0, amt1Limit: 0}));
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: takerPosId,
+                marginDelta: marginDelta,
+                perpDelta: 0,
+                amt1Limit: 0,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
+        );
     }
 
     function adjustMakerMargin(int128 marginDelta) internal {
@@ -79,7 +88,12 @@ contract TvlCapTest is Base {
         vm.prank(MAKER_1_HOLDER);
         perp.adjustMaker(
             AdjustMakerParams({
-                posId: makerPosId, marginDelta: marginDelta, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0
+                posId: makerPosId,
+                marginDelta: marginDelta,
+                liquidityDelta: 0,
+                amt0Limit: 0,
+                amt1Limit: 0,
+                deadline: EXPIRE_AFTER
             })
         );
     }
@@ -167,7 +181,12 @@ contract TvlCapTest is Base {
         vm.expectRevert(TvlCapExceeded.selector);
         perp.adjustMaker(
             AdjustMakerParams({
-                posId: makerPosId, marginDelta: int128(over), liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0
+                posId: makerPosId,
+                marginDelta: int128(over),
+                liquidityDelta: 0,
+                amt0Limit: 0,
+                amt1Limit: 0,
+                deadline: EXPIRE_AFTER
             })
         );
         vm.stopPrank();
@@ -182,7 +201,16 @@ contract TvlCapTest is Base {
         vm.startPrank(TAKER_1_HOLDER);
         USDC.safeApprove(address(perp), 2e6);
         vm.expectRevert(TvlCapExceeded.selector);
-        perp.adjustTaker(AdjustTakerParams({posId: takerPosId, marginDelta: 2e6, perpDelta: 0, amt1Limit: 0}));
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: takerPosId,
+                marginDelta: 2e6,
+                perpDelta: 0,
+                amt1Limit: 0,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
+        );
         vm.stopPrank();
 
         adjustTakerMargin(1e6); // the exact remaining headroom still fits
@@ -196,7 +224,7 @@ contract TvlCapTest is Base {
         vm.startPrank(LIQUIDATOR);
         USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
         vm.expectRevert(TvlCapExceeded.selector);
-        perp.backstopTaker(takerPosId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT);
+        perp.backstopTaker(takerPosId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
         vm.stopPrank();
     }
 
@@ -214,7 +242,7 @@ contract TvlCapTest is Base {
         vm.startPrank(LIQUIDATOR);
         USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
         vm.expectRevert(TvlCapExceeded.selector);
-        perp.backstopMaker(makerPosId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT);
+        perp.backstopMaker(makerPosId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
         vm.stopPrank();
     }
 
@@ -245,7 +273,14 @@ contract TvlCapTest is Base {
         int256 closeDelta = -position(perp, takerPosId).delta.amount0();
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(
-            AdjustTakerParams({posId: takerPosId, marginDelta: 0, perpDelta: closeDelta, amt1Limit: MIN_AMT1_OUT})
+            AdjustTakerParams({
+                posId: takerPosId,
+                marginDelta: 0,
+                perpDelta: closeDelta,
+                amt1Limit: MIN_AMT1_OUT,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
         );
         assertEq(perp.positionOwner(takerPosId), address(0), "full close unaffected at the cap");
     }
@@ -297,7 +332,16 @@ contract TvlCapTest is Base {
         deal(USDC, TAKER_1_HOLDER, 2e6);
         vm.startPrank(TAKER_1_HOLDER);
         USDC.safeApprove(address(perp), 2e6);
-        perp.adjustTaker(AdjustTakerParams({posId: takerPosId, marginDelta: 2e6, perpDelta: 0, amt1Limit: 0}));
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: takerPosId,
+                marginDelta: 2e6,
+                perpDelta: 0,
+                amt1Limit: 0,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
+        );
         vm.stopPrank();
 
         assertEq(perp.accountedTvl(), tvlBefore, "re-deposit consumed the freed headroom");
@@ -363,7 +407,16 @@ contract TvlCapTest is Base {
         vm.startPrank(TAKER_1_HOLDER);
         USDC.safeApprove(address(perp), 1e6);
         vm.expectRevert(TvlCapExceeded.selector);
-        perp.adjustTaker(AdjustTakerParams({posId: takerPosId, marginDelta: 1e6, perpDelta: 0, amt1Limit: 0}));
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: takerPosId,
+                marginDelta: 1e6,
+                perpDelta: 0,
+                amt1Limit: 0,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
+        );
         vm.stopPrank();
 
         uint256 raisedCap = perp.accountedTvl() + 50e6;
@@ -408,7 +461,14 @@ contract TvlCapTest is Base {
         vm.startPrank(MAKER_1_HOLDER);
         USDC.safeApprove(address(openPerp), 100_000e6);
         openPerp.adjustMaker(
-            AdjustMakerParams({posId: posId, marginDelta: 100_000e6, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0})
+            AdjustMakerParams({
+                posId: posId,
+                marginDelta: 100_000e6,
+                liquidityDelta: 0,
+                amt0Limit: 0,
+                amt1Limit: 0,
+                deadline: EXPIRE_AFTER
+            })
         );
         vm.stopPrank();
     }
@@ -439,7 +499,16 @@ contract TvlCapTest is Base {
         vm.startPrank(TAKER_1_HOLDER);
         USDC.safeApprove(address(perp), 1e6);
         vm.expectRevert(TvlCapExceeded.selector);
-        perp.adjustTaker(AdjustTakerParams({posId: takerPosId, marginDelta: 1e6, perpDelta: 0, amt1Limit: 0}));
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: takerPosId,
+                marginDelta: 1e6,
+                perpDelta: 0,
+                amt1Limit: 0,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
+        );
         vm.stopPrank();
     }
 }

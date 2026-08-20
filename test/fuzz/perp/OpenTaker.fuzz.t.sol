@@ -28,7 +28,8 @@ contract OpenTakerFuzzTest is BaseFuzz {
                 holder: TAKER_HOLDER,
                 margin: takerMargin,
                 perpDelta: perpDelta,
-                amt1Limit: perpDelta > 0 ? MAX_AMT1_IN : 1
+                amt1Limit: perpDelta > 0 ? MAX_AMT1_IN : 1,
+                deadline: EXPIRE_AFTER
             })
         ) returns (
             uint256 posId
@@ -73,7 +74,11 @@ contract OpenTakerFuzzTest is BaseFuzz {
         SafeTransferLib.safeApprove(USDC, address(perp), TAKER_MARGIN);
         try perp.openTaker(
             OpenTakerParams({
-                holder: holder, margin: TAKER_MARGIN, perpDelta: size, amt1Limit: size > 0 ? MAX_AMT1_IN : 1
+                holder: holder,
+                margin: TAKER_MARGIN,
+                perpDelta: size,
+                amt1Limit: size > 0 ? MAX_AMT1_IN : 1,
+                deadline: EXPIRE_AFTER
             })
         ) returns (
             uint256 posId

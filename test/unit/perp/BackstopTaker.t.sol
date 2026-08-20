@@ -59,7 +59,7 @@ contract BackstopTakerTest is Base {
 
         vm.startPrank(LIQUIDATOR);
         USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
-        perp.backstopTaker(takerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT);
+        perp.backstopTaker(takerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
         vm.stopPrank();
 
         assertEq(USDC.balanceOf(LIQUIDATOR), liquidatorBalanceBefore - BACKSTOP_MARGIN);
@@ -78,7 +78,7 @@ contract BackstopTakerTest is Base {
         vm.recordLogs();
         vm.startPrank(LIQUIDATOR);
         USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
-        perp.backstopTaker(takerPos1Id, BACKSTOP_MARGIN, TAKER_1_HOLDER);
+        perp.backstopTaker(takerPos1Id, BACKSTOP_MARGIN, TAKER_1_HOLDER, EXPIRE_AFTER);
         vm.stopPrank();
         Vm.Log[] memory logs = vm.getRecordedLogs();
 
@@ -90,7 +90,16 @@ contract BackstopTakerTest is Base {
         deal(USDC, TAKER_1_HOLDER, uint128(marginDelta));
         vm.startPrank(TAKER_1_HOLDER);
         USDC.safeApprove(address(perp), uint128(marginDelta));
-        perp.adjustTaker(AdjustTakerParams({posId: takerPos1Id, marginDelta: marginDelta, perpDelta: 0, amt1Limit: 0}));
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: takerPos1Id,
+                marginDelta: marginDelta,
+                perpDelta: 0,
+                amt1Limit: 0,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
+        );
         vm.stopPrank();
     }
 
@@ -140,7 +149,7 @@ contract BackstopTakerTest is Base {
         deal(USDC, LIQUIDATOR, marginIn);
         vm.startPrank(LIQUIDATOR);
         USDC.safeApprove(address(highLiqFeePerp), marginIn);
-        highLiqFeePerp.backstopTaker(takerPosId, marginIn, BACKSTOP_RECIPIENT);
+        highLiqFeePerp.backstopTaker(takerPosId, marginIn, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
         vm.stopPrank();
         assertEq(highLiqFeePerp.positionOwner(takerPosId), BACKSTOP_RECIPIENT);
 
@@ -153,33 +162,40 @@ contract BackstopTakerTest is Base {
         assertEq(highLiqFeePerp.positionOwner(takerPosId), address(0), "full liquidation clears ownership");
     }
 
+    function test_backstopTaker_Reverts_DeadlineExpired() public {
+        vm.expectRevert(DeadlineExpired.selector);
+        vm.prank(LIQUIDATOR);
+        perp.backstopTaker(takerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, 0);
+        assertEq(perp.positionOwner(takerPos1Id), TAKER_1_HOLDER);
+    }
+
     function test_backstopTaker_Reverts_NonTakerPosition() public {
         vm.expectRevert(NonTakerPosition.selector);
         vm.prank(LIQUIDATOR);
-        perp.backstopTaker(makerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT);
+        perp.backstopTaker(makerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
     }
 
     function test_backstopTaker_Reverts_PositionDoesNotExist() public {
         vm.expectRevert(PositionDoesNotExist.selector);
         vm.prank(LIQUIDATOR);
-        perp.backstopTaker(takerPos1Id + 1, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT);
+        perp.backstopTaker(takerPos1Id + 1, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
     }
 
     function test_backstopTaker_Reverts_ZeroAddress() public {
         vm.expectRevert(ZeroAddress.selector);
         vm.prank(LIQUIDATOR);
-        perp.backstopTaker(takerPos1Id, BACKSTOP_MARGIN, address(0));
+        perp.backstopTaker(takerPos1Id, BACKSTOP_MARGIN, address(0), EXPIRE_AFTER);
     }
 
     function test_backstopTaker_Reverts_MarginTooHigh() public {
         vm.expectRevert(MarginTooHigh.selector);
-        perp.backstopTaker(takerPos1Id, uint128(type(int128).max) + 1, BACKSTOP_RECIPIENT);
+        perp.backstopTaker(takerPos1Id, uint128(type(int128).max) + 1, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
     }
 
     function test_backstopTaker_Reverts_NotLiquidatable() public {
         vm.expectRevert(NotLiquidatable.selector);
         vm.prank(LIQUIDATOR);
-        perp.backstopTaker(takerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT);
+        perp.backstopTaker(takerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
     }
 
     function test_backstopTaker_Reverts_MarginRatioTooLow() public {
@@ -198,7 +214,7 @@ contract BackstopTakerTest is Base {
         vm.startPrank(LIQUIDATOR);
         USDC.safeApprove(address(perp), insufficentMargin);
         vm.expectRevert(MarginRatioTooLow.selector);
-        perp.backstopTaker(takerPos1Id, insufficentMargin, BACKSTOP_RECIPIENT);
+        perp.backstopTaker(takerPos1Id, insufficentMargin, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
         vm.stopPrank();
     }
 

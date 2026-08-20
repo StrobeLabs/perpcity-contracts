@@ -39,7 +39,8 @@ contract OpenMakerFuzzTest is BaseFuzz {
                 tickUpper: tickUpper,
                 liquidity: liquidity,
                 maxAmt0In: MAX_AMT0_IN,
-                maxAmt1In: MAX_AMT1_IN
+                maxAmt1In: MAX_AMT1_IN,
+                deadline: EXPIRE_AFTER
             })
         ) returns (
             uint256 posId
@@ -79,7 +80,8 @@ contract OpenMakerFuzzTest is BaseFuzz {
                 tickUpper: TICK_UPPER,
                 liquidity: LIQUIDITY,
                 maxAmt0In: MAX_AMT0_IN,
-                maxAmt1In: MAX_AMT1_IN
+                maxAmt1In: MAX_AMT1_IN,
+                deadline: EXPIRE_AFTER
             })
         );
         vm.stopPrank();

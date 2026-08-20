@@ -31,7 +31,8 @@ contract AdjustRoundtripFuzzTest is BaseFuzz {
                 holder: TAKER_HOLDER,
                 margin: takerMargin,
                 perpDelta: perpDelta,
-                amt1Limit: perpDelta > 0 ? MAX_AMT1_IN : 1
+                amt1Limit: perpDelta > 0 ? MAX_AMT1_IN : 1,
+                deadline: EXPIRE_AFTER
             })
         ) returns (
             uint256 id
@@ -44,7 +45,12 @@ contract AdjustRoundtripFuzzTest is BaseFuzz {
 
         try perp.adjustTaker(
             AdjustTakerParams({
-                posId: posId, marginDelta: 0, perpDelta: -perpDelta, amt1Limit: perpDelta > 0 ? 0 : MAX_AMT1_IN
+                posId: posId,
+                marginDelta: 0,
+                perpDelta: -perpDelta,
+                amt1Limit: perpDelta > 0 ? 0 : MAX_AMT1_IN,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
             })
         ) {}
         catch {
@@ -79,7 +85,8 @@ contract AdjustRoundtripFuzzTest is BaseFuzz {
                 tickUpper: TICK_UPPER,
                 liquidity: liq,
                 maxAmt0In: MAX_AMT0_IN,
-                maxAmt1In: MAX_AMT1_IN
+                maxAmt1In: MAX_AMT1_IN,
+                deadline: EXPIRE_AFTER
             })
         ) returns (
             uint256 id
@@ -99,7 +106,8 @@ contract AdjustRoundtripFuzzTest is BaseFuzz {
                 marginDelta: 0,
                 liquidityDelta: -int128(liq),
                 amt0Limit: MAX_AMT0_IN,
-                amt1Limit: MAX_AMT1_IN
+                amt1Limit: MAX_AMT1_IN,
+                deadline: EXPIRE_AFTER
             })
         ) {
             Maker memory m = makerDetails(perp, posId);

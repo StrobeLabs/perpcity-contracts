@@ -312,6 +312,7 @@ struct OpenMakerParams {
     uint128 liquidity;
     uint256 maxAmt0In;
     uint256 maxAmt1In;
+    uint64 deadline;
 }
 
 /// @dev Adjusts maker margin and liquidity. For removals, amt*Limit are min or max amounts of underlying accounting
@@ -322,6 +323,7 @@ struct AdjustMakerParams {
     int128 liquidityDelta;
     uint256 amt0Limit;
     uint256 amt1Limit;
+    uint64 deadline;
 }
 
 /// @dev Opens taker exposure. amt1Limit is max or min USD to pay or receive for buys or sells. margin is stored as
@@ -331,12 +333,16 @@ struct OpenTakerParams {
     uint128 margin;
     int256 perpDelta;
     uint256 amt1Limit;
+    uint64 deadline;
 }
 
 /// @dev Adjusts taker margin and exposure. amt1Limit is max or min USD to pay or receive for buys or sells.
+/// reduceOnly is evaluated on stored amount0 + perpDelta before accrue.
 struct AdjustTakerParams {
     uint256 posId;
     int128 marginDelta;
     int256 perpDelta;
     uint256 amt1Limit;
+    bool reduceOnly;
+    uint64 deadline;
 }

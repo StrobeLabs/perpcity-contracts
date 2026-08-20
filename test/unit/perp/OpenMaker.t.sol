@@ -83,6 +83,14 @@ contract OpenMakerTest is Base {
         assertEq(perp.positions(posId).margin, maxMargin);
     }
 
+    function test_openMaker_Reverts_DeadlineExpired() public {
+        maker1Params.deadline = 0;
+        vm.expectRevert(DeadlineExpired.selector);
+        vm.prank(MAKER_1_OPENER);
+        perp.openMaker(maker1Params);
+        assertEq(perp.nextPosId(), 1);
+    }
+
     function test_openMaker_Reverts_MarginTooHigh() public {
         maker1Params.margin = uint128(type(int128).max) + 1;
 

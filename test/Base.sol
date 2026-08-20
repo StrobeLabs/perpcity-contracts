@@ -35,8 +35,9 @@ import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {Constants} from "./utils/Constants.sol";
 
-abstract contract Base is WithdrawalGovernance {
+abstract contract Base is WithdrawalGovernance, Constants {
     using FixedPointMathLib for *;
 
     uint256 public constant INITIAL_INDEX = 50 * Q96;
@@ -229,7 +230,8 @@ abstract contract Base is WithdrawalGovernance {
                 tickUpper: tickUpper,
                 liquidity: liquidity,
                 maxAmt0In: MAX_AMT0_IN,
-                maxAmt1In: MAX_AMT1_IN
+                maxAmt1In: MAX_AMT1_IN,
+                deadline: EXPIRE_AFTER
             })
         );
         vm.stopPrank();
@@ -244,7 +246,11 @@ abstract contract Base is WithdrawalGovernance {
         SafeTransferLib.safeApprove(USDC, address(perp), margin);
         posId = perp.openTaker(
             OpenTakerParams({
-                holder: holder, margin: margin, perpDelta: perpDelta, amt1Limit: perpDelta > 0 ? MAX_AMT1_IN : 1
+                holder: holder,
+                margin: margin,
+                perpDelta: perpDelta,
+                amt1Limit: perpDelta > 0 ? MAX_AMT1_IN : 1,
+                deadline: EXPIRE_AFTER
             })
         );
         vm.stopPrank();

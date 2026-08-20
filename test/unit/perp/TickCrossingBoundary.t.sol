@@ -123,7 +123,8 @@ contract TickCrossingBoundaryTest is Base {
                 tickUpper: tu,
                 liquidity: liq,
                 maxAmt0In: MAX_AMT0_IN,
-                maxAmt1In: MAX_AMT1_IN
+                maxAmt1In: MAX_AMT1_IN,
+                deadline: EXPIRE_AFTER
             })
         );
         vm.stopPrank();
@@ -138,7 +139,8 @@ contract TickCrossingBoundaryTest is Base {
                 holder: TAKER_1_HOLDER,
                 margin: TAKER_1_MARGIN,
                 perpDelta: perpDelta,
-                amt1Limit: perpDelta < 0 ? 0 : MAX_AMT1_IN
+                amt1Limit: perpDelta < 0 ? 0 : MAX_AMT1_IN,
+                deadline: EXPIRE_AFTER
             })
         );
         vm.stopPrank();
@@ -147,7 +149,9 @@ contract TickCrossingBoundaryTest is Base {
     function _settleMaker(uint256 posId, address holder) internal {
         vm.prank(holder);
         perp.adjustMaker(
-            AdjustMakerParams({posId: posId, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0})
+            AdjustMakerParams({
+                posId: posId, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0, deadline: EXPIRE_AFTER
+            })
         );
     }
 

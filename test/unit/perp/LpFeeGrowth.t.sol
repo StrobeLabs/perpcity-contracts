@@ -70,7 +70,8 @@ contract LpFeeGrowthTest is Base {
                 tickUpper: tickUpper,
                 liquidity: liquidity,
                 maxAmt0In: MAX_AMT0_IN,
-                maxAmt1In: MAX_AMT1_IN
+                maxAmt1In: MAX_AMT1_IN,
+                deadline: EXPIRE_AFTER
             })
         );
         vm.stopPrank();
@@ -81,7 +82,13 @@ contract LpFeeGrowthTest is Base {
         vm.startPrank(opener);
         USDC.safeApprove(address(perp), TAKER_1_MARGIN);
         posId = perp.openTaker(
-            OpenTakerParams({holder: holder, margin: TAKER_1_MARGIN, perpDelta: perpDelta, amt1Limit: MAX_AMT1_IN})
+            OpenTakerParams({
+                holder: holder,
+                margin: TAKER_1_MARGIN,
+                perpDelta: perpDelta,
+                amt1Limit: MAX_AMT1_IN,
+                deadline: EXPIRE_AFTER
+            })
         );
         vm.stopPrank();
     }
@@ -89,7 +96,9 @@ contract LpFeeGrowthTest is Base {
     function collectMakerFees(uint256 posId, address holder) internal {
         vm.prank(holder);
         perp.adjustMaker(
-            AdjustMakerParams({posId: posId, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0})
+            AdjustMakerParams({
+                posId: posId, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0, deadline: EXPIRE_AFTER
+            })
         );
     }
 

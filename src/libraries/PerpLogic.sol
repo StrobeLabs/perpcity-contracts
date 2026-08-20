@@ -544,18 +544,13 @@ library PerpLogic {
         }
     }
 
+    /// @dev Partial-liq improvement is an exact signed equity/value ratio, not a 1e6-bucket compare.
     function healthImproved(int256 equityBefore, uint256 valBefore, int256 equityAfter, uint256 valAfter)
         internal
         pure
         returns (bool)
     {
-        unchecked {
-            uint256 healthBefore =
-                equityBefore <= 0 ? 0 : equityBefore.toUint256().fullMulDiv(E6, valBefore == 0 ? 1 : valBefore);
-            uint256 healthAfter =
-                equityAfter <= 0 ? 0 : equityAfter.toUint256().fullMulDiv(E6, valAfter == 0 ? 1 : valAfter);
-            return healthAfter > healthBefore;
-        }
+        return SignedFixedPointMathLib.healthRatioImproved(equityAfter, valAfter, equityBefore, valBefore, true);
     }
 
     function calcCapacity(uint160 sqrtAmmPrice, uint160 sqrtPriceLower, uint160 sqrtPriceUpper, uint128 liquidity)

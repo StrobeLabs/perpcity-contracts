@@ -170,7 +170,8 @@ interface IPerp {
     /// @param posId The position to backstop.
     /// @param marginIn The margin injected, capped at type(int128).max.
     /// @param positionRecipient The address the position is reassigned to.
-    function backstopMaker(uint256 posId, uint128 marginIn, address positionRecipient) external;
+    /// @param deadline Timestamp after which the transaction reverts.
+    function backstopMaker(uint256 posId, uint128 marginIn, address positionRecipient, uint64 deadline) external;
 
     /// @notice Opens a taker position.
     /// @param params The taker's exposure and margin.
@@ -192,7 +193,8 @@ interface IPerp {
     /// @param posId The position to backstop.
     /// @param marginIn The margin injected, capped at type(int128).max.
     /// @param positionRecipient The address the position is reassigned to.
-    function backstopTaker(uint256 posId, uint128 marginIn, address positionRecipient) external;
+    /// @param deadline Timestamp after which the transaction reverts.
+    function backstopTaker(uint256 posId, uint128 marginIn, address positionRecipient, uint64 deadline) external;
 
     /// @notice Opens or closes donations to addresses other than the market owner. Owner only.
     /// @param enabled True to let anyone donate.

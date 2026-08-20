@@ -377,15 +377,17 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
 
     /// @inheritdoc IPerp
     function openMaker(OpenMakerParams calldata params) external returns (uint256 posId) {
+        _checkDeadline(params.deadline);
         _validateMarginInput(params.margin);
-        posId = s.nextPosId++;
         if (params.holder == address(0)) revert ZeroAddress();
+        posId = s.nextPosId++;
         _updatePositionOwner(posId, address(0), params.holder);
         PerpLogic.openMaker(s, env(), posId, params);
     }
 
     /// @inheritdoc IPerp
     function adjustMaker(AdjustMakerParams calldata params) external {
+        _checkDeadline(params.deadline);
         address posOwner = _positionOwner(params.posId);
         if (msg.sender != posOwner) revert UnauthorizedCaller();
         if (s.makers[params.posId].liquidity == 0) revert NonMakerPosition();
@@ -408,7 +410,8 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     /// Backstopping is the only operation that may reassign an active position without the current owner's
     /// authorization; ownership is reassigned only after the backstop accounting succeeds, and is left untouched
     /// when the recipient is already the owner.
-    function backstopMaker(uint256 posId, uint128 marginIn, address positionRecipient) external {
+    function backstopMaker(uint256 posId, uint128 marginIn, address positionRecipient, uint64 deadline) external {
+        _checkDeadline(deadline);
         _validateMarginInput(marginIn);
         address posOwner = _positionOwner(posId);
         if (positionRecipient == address(0)) revert ZeroAddress();
@@ -419,18 +422,21 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
 
     /// @inheritdoc IPerp
     function openTaker(OpenTakerParams calldata params) external returns (uint256 posId) {
+        _checkDeadline(params.deadline);
         _validateMarginInput(params.margin);
-        posId = s.nextPosId++;
         if (params.holder == address(0)) revert ZeroAddress();
+        posId = s.nextPosId++;
         _updatePositionOwner(posId, address(0), params.holder);
         PerpLogic.openTaker(s, env(), posId, params);
     }
 
     /// @inheritdoc IPerp
     function adjustTaker(AdjustTakerParams calldata params) external {
+        _checkDeadline(params.deadline);
         address posOwner = _positionOwner(params.posId);
         if (msg.sender != posOwner) revert UnauthorizedCaller();
         if (s.makers[params.posId].liquidity != 0) revert NonTakerPosition();
+        if (params.reduceOnly) _checkReduceOnly(s.positions[params.posId].delta.amount0(), params.perpDelta);
         bool closed = PerpLogic.adjustTaker(s, env(), params, posOwner);
         if (closed) _updatePositionOwner(params.posId, posOwner, address(0));
     }
@@ -450,13 +456,31 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     /// Backstopping is the only operation that may reassign an active position without the current owner's
     /// authorization; ownership is reassigned only after the backstop accounting succeeds, and is left untouched
     /// when the recipient is already the owner.
-    function backstopTaker(uint256 posId, uint128 marginIn, address positionRecipient) external {
+    function backstopTaker(uint256 posId, uint128 marginIn, address positionRecipient, uint64 deadline) external {
+        _checkDeadline(deadline);
         _validateMarginInput(marginIn);
         address posOwner = _positionOwner(posId);
         if (positionRecipient == address(0)) revert ZeroAddress();
         if (s.makers[posId].liquidity != 0) revert NonTakerPosition();
         PerpLiquidationLogic.backstopTaker(s, env(), posId, marginIn, positionRecipient);
         if (positionRecipient != posOwner) _updatePositionOwner(posId, posOwner, positionRecipient);
+    }
+
+    function _checkDeadline(uint64 deadline) internal view {
+        if (block.timestamp > deadline) revert DeadlineExpired();
+    }
+
+    /// @dev Checks if delta reduces the perp position.
+    function _checkReduceOnly(int128 positionPreDelta, int256 delta) internal pure {
+        int256 positionPostDelta = int256(positionPreDelta) + delta;
+
+        // Revert if delta increases the perp position.
+        if (FixedPointMathLib.abs(positionPostDelta) > FixedPointMathLib.abs(int256(positionPreDelta))) {
+            revert ReduceOnlyViolated();
+        }
+
+        // Revert if delta changes the sign of the perp position.
+        if (positionPostDelta != 0 && (positionPostDelta > 0) != (positionPreDelta > 0)) revert ReduceOnlyViolated();
     }
 
     function _validateMarginInput(uint128 margin) internal pure {

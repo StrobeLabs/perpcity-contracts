@@ -63,7 +63,12 @@ contract AdjustMakerTest is Base {
         int128 marginDelta = 50e6; // add $50 of margin
 
         AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
-            posId: maker1PosId, marginDelta: marginDelta, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0
+            posId: maker1PosId,
+            marginDelta: marginDelta,
+            liquidityDelta: 0,
+            amt0Limit: 0,
+            amt1Limit: 0,
+            deadline: EXPIRE_AFTER
         });
 
         deal(USDC, MAKER_1_HOLDER, uint128(marginDelta));
@@ -86,7 +91,12 @@ contract AdjustMakerTest is Base {
         int128 marginDelta = -1e6; // remove $1 of margin
 
         AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
-            posId: maker1PosId, marginDelta: marginDelta, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0
+            posId: maker1PosId,
+            marginDelta: marginDelta,
+            liquidityDelta: 0,
+            amt0Limit: 0,
+            amt1Limit: 0,
+            deadline: EXPIRE_AFTER
         });
 
         uint256 maker1HolderBalanceBefore = USDC.balanceOf(MAKER_1_HOLDER);
@@ -103,8 +113,9 @@ contract AdjustMakerTest is Base {
     }
 
     function test_adjustMaker_Reverts_MarginRatioTooLow_WhenRemovingMarginBelowInitial() public {
-        AdjustMakerParams memory adjustMaker1Params =
-            AdjustMakerParams({posId: maker1PosId, marginDelta: -5e6, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0});
+        AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
+            posId: maker1PosId, marginDelta: -5e6, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0, deadline: EXPIRE_AFTER
+        });
 
         vm.expectRevert(MarginRatioTooLow.selector);
         vm.prank(MAKER_1_HOLDER);
@@ -119,7 +130,8 @@ contract AdjustMakerTest is Base {
             marginDelta: 0,
             liquidityDelta: liquidityDelta,
             amt0Limit: MAX_AMT0_IN,
-            amt1Limit: MAX_AMT1_IN
+            amt1Limit: MAX_AMT1_IN,
+            deadline: EXPIRE_AFTER
         });
 
         vm.prank(MAKER_1_HOLDER);
@@ -144,7 +156,12 @@ contract AdjustMakerTest is Base {
     function test_adjustMaker_Reverts_ZeroCapacity() public {
         // dust liquidity addition whose capacity increment floors to zero on both sides
         AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
-            posId: maker1PosId, marginDelta: 0, liquidityDelta: 300, amt0Limit: MAX_AMT0_IN, amt1Limit: MAX_AMT1_IN
+            posId: maker1PosId,
+            marginDelta: 0,
+            liquidityDelta: 300,
+            amt0Limit: MAX_AMT0_IN,
+            amt1Limit: MAX_AMT1_IN,
+            deadline: EXPIRE_AFTER
         });
 
         vm.expectRevert(ZeroCapacity.selector);
@@ -155,7 +172,12 @@ contract AdjustMakerTest is Base {
     function test_adjustMaker_AddLiquidity_MinimalCapacity() public {
         // smallest addition whose capacity increment rounds to 1 on both sides
         AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
-            posId: maker1PosId, marginDelta: 0, liquidityDelta: 400, amt0Limit: MAX_AMT0_IN, amt1Limit: MAX_AMT1_IN
+            posId: maker1PosId,
+            marginDelta: 0,
+            liquidityDelta: 400,
+            amt0Limit: MAX_AMT0_IN,
+            amt1Limit: MAX_AMT1_IN,
+            deadline: EXPIRE_AFTER
         });
 
         vm.prank(MAKER_1_HOLDER);
@@ -187,7 +209,8 @@ contract AdjustMakerTest is Base {
                     marginDelta: 0,
                     liquidityDelta: -1000,
                     amt0Limit: MIN_AMT0_OUT,
-                    amt1Limit: MIN_AMT1_OUT
+                    amt1Limit: MIN_AMT1_OUT,
+                    deadline: EXPIRE_AFTER
                 })
             );
             perp.adjustMaker(
@@ -196,7 +219,8 @@ contract AdjustMakerTest is Base {
                     marginDelta: 0,
                     liquidityDelta: 1000,
                     amt0Limit: MAX_AMT0_IN,
-                    amt1Limit: MAX_AMT1_IN
+                    amt1Limit: MAX_AMT1_IN,
+                    deadline: EXPIRE_AFTER
                 })
             );
             vm.stopPrank();
@@ -223,7 +247,8 @@ contract AdjustMakerTest is Base {
                     marginDelta: 0,
                     liquidityDelta: -1000,
                     amt0Limit: MIN_AMT0_OUT,
-                    amt1Limit: MIN_AMT1_OUT
+                    amt1Limit: MIN_AMT1_OUT,
+                    deadline: EXPIRE_AFTER
                 })
             );
         }
@@ -238,7 +263,8 @@ contract AdjustMakerTest is Base {
                 marginDelta: 0,
                 liquidityDelta: -10000,
                 amt0Limit: MIN_AMT0_OUT,
-                amt1Limit: MIN_AMT1_OUT
+                amt1Limit: MIN_AMT1_OUT,
+                deadline: EXPIRE_AFTER
             })
         );
         Maker memory single = makerDetails(perp, maker2PosId);
@@ -260,7 +286,8 @@ contract AdjustMakerTest is Base {
             marginDelta: 0,
             liquidityDelta: liquidityDelta,
             amt0Limit: MIN_AMT0_OUT,
-            amt1Limit: MIN_AMT1_OUT
+            amt1Limit: MIN_AMT1_OUT,
+            deadline: EXPIRE_AFTER
         });
 
         vm.prank(MAKER_1_HOLDER);
@@ -299,7 +326,12 @@ contract AdjustMakerTest is Base {
         USDC.safeApprove(address(perp), addedMargin.toUint256());
 
         AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
-            posId: maker1PosId, marginDelta: addedMargin, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0
+            posId: maker1PosId,
+            marginDelta: addedMargin,
+            liquidityDelta: 0,
+            amt0Limit: 0,
+            amt1Limit: 0,
+            deadline: EXPIRE_AFTER
         });
 
         vm.prank(MAKER_1_HOLDER);
@@ -310,7 +342,12 @@ contract AdjustMakerTest is Base {
         USDC.safeApprove(address(perp), addedMargin.toUint256());
 
         AdjustMakerParams memory adjustMaker2Params = AdjustMakerParams({
-            posId: maker2PosId, marginDelta: addedMargin, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0
+            posId: maker2PosId,
+            marginDelta: addedMargin,
+            liquidityDelta: 0,
+            amt0Limit: 0,
+            amt1Limit: 0,
+            deadline: EXPIRE_AFTER
         });
 
         vm.prank(MAKER_2_HOLDER);
@@ -366,7 +403,8 @@ contract AdjustMakerTest is Base {
             marginDelta: 0,
             liquidityDelta: -3000000,
             amt0Limit: MIN_AMT0_OUT,
-            amt1Limit: MIN_AMT1_OUT
+            amt1Limit: MIN_AMT1_OUT,
+            deadline: EXPIRE_AFTER
         });
 
         vm.expectRevert(MarginTooLow.selector);
@@ -389,7 +427,8 @@ contract AdjustMakerTest is Base {
                 marginDelta: topUp,
                 liquidityDelta: -3000000,
                 amt0Limit: MIN_AMT0_OUT,
-                amt1Limit: MIN_AMT1_OUT
+                amt1Limit: MIN_AMT1_OUT,
+                deadline: EXPIRE_AFTER
             })
         );
         vm.stopPrank();
@@ -418,7 +457,8 @@ contract AdjustMakerTest is Base {
             marginDelta: 0,
             liquidityDelta: -MAKER_1_LIQUIDITY.toInt128(),
             amt0Limit: MIN_AMT0_OUT,
-            amt1Limit: MIN_AMT1_OUT
+            amt1Limit: MIN_AMT1_OUT,
+            deadline: EXPIRE_AFTER
         });
 
         vm.prank(MAKER_1_HOLDER);
@@ -465,7 +505,9 @@ contract AdjustMakerTest is Base {
         vm.startPrank(TAKER_1_OPENER);
         USDC.safeApprove(address(perp), 30e6);
         perp.openTaker(
-            OpenTakerParams({holder: TAKER_1_HOLDER, margin: 30e6, perpDelta: -2.2e6, amt1Limit: MIN_AMT1_OUT})
+            OpenTakerParams({
+                holder: TAKER_1_HOLDER, margin: 30e6, perpDelta: -2.2e6, amt1Limit: MIN_AMT1_OUT, deadline: EXPIRE_AFTER
+            })
         );
         vm.stopPrank();
 
@@ -475,7 +517,8 @@ contract AdjustMakerTest is Base {
             marginDelta: -85e6,
             liquidityDelta: -MAKER_1_LIQUIDITY.toInt128(),
             amt0Limit: MIN_AMT0_OUT,
-            amt1Limit: MIN_AMT1_OUT
+            amt1Limit: MIN_AMT1_OUT,
+            deadline: EXPIRE_AFTER
         });
         vm.prank(MAKER_1_HOLDER);
         perp.adjustMaker(exitParams);
@@ -522,7 +565,8 @@ contract AdjustMakerTest is Base {
             marginDelta: 0,
             liquidityDelta: -MAKER_1_LIQUIDITY.toInt128(),
             amt0Limit: MIN_AMT0_OUT,
-            amt1Limit: MIN_AMT1_OUT
+            amt1Limit: MIN_AMT1_OUT,
+            deadline: EXPIRE_AFTER
         });
 
         vm.expectRevert(MarginRatioTooLow.selector);
@@ -549,7 +593,8 @@ contract AdjustMakerTest is Base {
             marginDelta: 0,
             liquidityDelta: -MAKER_1_LIQUIDITY.toInt128(),
             amt0Limit: MIN_AMT0_OUT,
-            amt1Limit: MIN_AMT1_OUT
+            amt1Limit: MIN_AMT1_OUT,
+            deadline: EXPIRE_AFTER
         });
 
         vm.prank(MAKER_1_HOLDER);
@@ -557,9 +602,20 @@ contract AdjustMakerTest is Base {
         perp.adjustMaker(adjustMaker1Params);
     }
 
+    function test_adjustMaker_Reverts_DeadlineExpired() public {
+        AdjustMakerParams memory params = AdjustMakerParams({
+            posId: maker1PosId, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0, deadline: 0
+        });
+        vm.expectRevert(DeadlineExpired.selector);
+        vm.prank(MAKER_1_HOLDER);
+        perp.adjustMaker(params);
+        assertEq(perp.positionOwner(maker1PosId), MAKER_1_HOLDER);
+    }
+
     function test_adjustMaker_Reverts_UnauthorizedCaller() public {
-        AdjustMakerParams memory adjustMaker1Params =
-            AdjustMakerParams({posId: maker1PosId, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0});
+        AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
+            posId: maker1PosId, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0, deadline: EXPIRE_AFTER
+        });
 
         vm.expectRevert(UnauthorizedCaller.selector);
         perp.adjustMaker(adjustMaker1Params);
@@ -572,8 +628,9 @@ contract AdjustMakerTest is Base {
         uint256 takerPosId = perp.openTaker(taker1Params);
         vm.stopPrank();
 
-        AdjustMakerParams memory adjustMakerParams =
-            AdjustMakerParams({posId: takerPosId, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0});
+        AdjustMakerParams memory adjustMakerParams = AdjustMakerParams({
+            posId: takerPosId, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0, deadline: EXPIRE_AFTER
+        });
 
         vm.expectRevert(NonMakerPosition.selector);
         vm.prank(TAKER_1_HOLDER);
@@ -581,8 +638,9 @@ contract AdjustMakerTest is Base {
     }
 
     function test_adjustMaker_Reverts_MaxAmtExceeded() public {
-        AdjustMakerParams memory adjustMaker1Params =
-            AdjustMakerParams({posId: maker1PosId, marginDelta: 0, liquidityDelta: 1, amt0Limit: 0, amt1Limit: 0});
+        AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
+            posId: maker1PosId, marginDelta: 0, liquidityDelta: 1, amt0Limit: 0, amt1Limit: 0, deadline: EXPIRE_AFTER
+        });
 
         vm.expectRevert(MaxAmtExceeded.selector);
         vm.prank(MAKER_1_HOLDER);
@@ -595,7 +653,8 @@ contract AdjustMakerTest is Base {
             marginDelta: 0,
             liquidityDelta: -1,
             amt0Limit: type(uint256).max,
-            amt1Limit: type(uint256).max
+            amt1Limit: type(uint256).max,
+            deadline: EXPIRE_AFTER
         });
 
         vm.expectRevert(MinAmtUnmet.selector);
@@ -609,7 +668,8 @@ contract AdjustMakerTest is Base {
             marginDelta: MIN_OPENING_MARGIN.toInt128() - MAKER_1_MARGIN.toInt128() - 1,
             liquidityDelta: 0,
             amt0Limit: 0,
-            amt1Limit: 0
+            amt1Limit: 0,
+            deadline: EXPIRE_AFTER
         });
 
         vm.expectRevert(MarginTooLow.selector);
@@ -623,7 +683,8 @@ contract AdjustMakerTest is Base {
             marginDelta: 0,
             liquidityDelta: MAKER_1_LIQUIDITY.toInt128(),
             amt0Limit: MAX_AMT0_IN,
-            amt1Limit: MAX_AMT1_IN
+            amt1Limit: MAX_AMT1_IN,
+            deadline: EXPIRE_AFTER
         });
 
         vm.expectRevert(MarginRatioTooLow.selector);
@@ -643,7 +704,8 @@ contract AdjustMakerTest is Base {
             marginDelta: -94e6,
             liquidityDelta: -MAKER_1_LIQUIDITY.toInt128() + 1,
             amt0Limit: MIN_AMT0_OUT,
-            amt1Limit: MIN_AMT1_OUT
+            amt1Limit: MIN_AMT1_OUT,
+            deadline: EXPIRE_AFTER
         });
 
         vm.expectRevert(MarginRatioTooLow.selector);
@@ -672,7 +734,8 @@ contract AdjustMakerTest is Base {
             marginDelta: addedMargin,
             liquidityDelta: -MAKER_1_LIQUIDITY.toInt128() + 1,
             amt0Limit: MIN_AMT0_OUT,
-            amt1Limit: MIN_AMT1_OUT
+            amt1Limit: MIN_AMT1_OUT,
+            deadline: EXPIRE_AFTER
         });
 
         vm.expectRevert(LongUtilizationExceeded.selector);
@@ -701,7 +764,8 @@ contract AdjustMakerTest is Base {
             marginDelta: addedMargin,
             liquidityDelta: -MAKER_1_LIQUIDITY.toInt128() + 1,
             amt0Limit: MIN_AMT0_OUT,
-            amt1Limit: MIN_AMT1_OUT
+            amt1Limit: MIN_AMT1_OUT,
+            deadline: EXPIRE_AFTER
         });
 
         vm.expectRevert(ShortUtilizationExceeded.selector);

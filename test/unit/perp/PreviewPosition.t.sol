@@ -72,7 +72,16 @@ contract PreviewPositionTest is Base {
         assertGt(pv.pendingUtil, 0, "utilization accrued over the idle window");
 
         vm.prank(TAKER_1_HOLDER);
-        perp.adjustTaker(AdjustTakerParams({posId: taker1PosId, marginDelta: 0, perpDelta: 0, amt1Limit: 0}));
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: taker1PosId,
+                marginDelta: 0,
+                perpDelta: 0,
+                amt1Limit: 0,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
+        );
 
         Position memory pos = position(perp, taker1PosId);
         assertGe(pv.settledMargin, 0);
@@ -89,7 +98,14 @@ contract PreviewPositionTest is Base {
 
         vm.prank(MAKER_1_HOLDER);
         perp.adjustMaker(
-            AdjustMakerParams({posId: makerPos1Id, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0})
+            AdjustMakerParams({
+                posId: makerPos1Id,
+                marginDelta: 0,
+                liquidityDelta: 0,
+                amt0Limit: 0,
+                amt1Limit: 0,
+                deadline: EXPIRE_AFTER
+            })
         );
 
         Position memory pos = position(perp, makerPos1Id);

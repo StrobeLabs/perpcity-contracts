@@ -55,7 +55,8 @@ contract TerminalTickTest is Base {
                 tickUpper: MAX_TICK,
                 liquidity: TOP_RANGE_LIQUIDITY,
                 maxAmt0In: MAX_AMT0_IN,
-                maxAmt1In: MAX_AMT1_IN
+                maxAmt1In: MAX_AMT1_IN,
+                deadline: EXPIRE_AFTER
             })
         );
         vm.stopPrank();
@@ -87,7 +88,11 @@ contract TerminalTickTest is Base {
         // limit one price-wei below the boundary, keeping the top range active
         uint256 posId = perp.openTaker(
             OpenTakerParams({
-                holder: TAKER_1_HOLDER, margin: takerMargin, perpDelta: int256(amt0Above), amt1Limit: MAX_AMT1_IN
+                holder: TAKER_1_HOLDER,
+                margin: takerMargin,
+                perpDelta: int256(amt0Above),
+                amt1Limit: MAX_AMT1_IN,
+                deadline: EXPIRE_AFTER
             })
         );
         vm.stopPrank();
@@ -102,20 +107,40 @@ contract TerminalTickTest is Base {
         USDC.safeApprove(address(perp), 100e6);
         vm.expectRevert();
         perp.openTaker(
-            OpenTakerParams({holder: TAKER_2_HOLDER, margin: 100e6, perpDelta: int256(1000), amt1Limit: MAX_AMT1_IN})
+            OpenTakerParams({
+                holder: TAKER_2_HOLDER,
+                margin: 100e6,
+                perpDelta: int256(1000),
+                amt1Limit: MAX_AMT1_IN,
+                deadline: EXPIRE_AFTER
+            })
         );
         vm.stopPrank();
 
         // the market stays live: a sell (partial close) fills, re-entering the range...
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(
-            AdjustTakerParams({posId: posId, marginDelta: 0, perpDelta: -int256(amt0Above / 10), amt1Limit: 0})
+            AdjustTakerParams({
+                posId: posId,
+                marginDelta: 0,
+                perpDelta: -int256(amt0Above / 10),
+                amt1Limit: 0,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
         );
 
         // ...and buys work again afterwards
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(
-            AdjustTakerParams({posId: posId, marginDelta: 0, perpDelta: int256(amt0Above / 20), amt1Limit: MAX_AMT1_IN})
+            AdjustTakerParams({
+                posId: posId,
+                marginDelta: 0,
+                perpDelta: int256(amt0Above / 20),
+                amt1Limit: MAX_AMT1_IN,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
         );
     }
 }

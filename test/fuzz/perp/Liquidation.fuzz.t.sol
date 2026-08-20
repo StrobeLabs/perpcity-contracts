@@ -28,7 +28,8 @@ contract LiquidationFuzzTest is BaseFuzz {
                 holder: TAKER_HOLDER,
                 margin: takerMargin,
                 perpDelta: perpDelta,
-                amt1Limit: perpDelta > 0 ? MAX_AMT1_IN : 1
+                amt1Limit: perpDelta > 0 ? MAX_AMT1_IN : 1,
+                deadline: EXPIRE_AFTER
             })
         ) returns (
             uint256 id
@@ -82,7 +83,8 @@ contract LiquidationFuzzTest is BaseFuzz {
                 holder: TAKER_HOLDER,
                 margin: takerMargin,
                 perpDelta: perpDelta,
-                amt1Limit: perpDelta > 0 ? MAX_AMT1_IN : 1
+                amt1Limit: perpDelta > 0 ? MAX_AMT1_IN : 1,
+                deadline: EXPIRE_AFTER
             })
         ) returns (
             uint256 id
@@ -99,7 +101,7 @@ contract LiquidationFuzzTest is BaseFuzz {
         vm.startPrank(backstopper);
         SafeTransferLib.safeApprove(USDC, address(perp), 5e6);
         vm.expectRevert(NotLiquidatable.selector);
-        perp.backstopTaker(posId, 5e6, backstopper);
+        perp.backstopTaker(posId, 5e6, backstopper, EXPIRE_AFTER);
         vm.stopPrank();
     }
 }
