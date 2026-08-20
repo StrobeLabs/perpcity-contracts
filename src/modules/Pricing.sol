@@ -16,12 +16,7 @@ import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 contract Pricing is IPricing, Ownable {
     using FixedPointMathLib for uint256;
 
-    /// @notice Thrown when the configured maximum premium ratio is not strictly below 100%.
-    error MaxPremiumRatioTooHigh();
-
-    event MaxPremiumRatioSet(uint256 maxPremiumRatio);
-
-    /// @notice Maximum premium the mark may carry over the index, WAD-scaled. Zero pins the mark to the index.
+    /// @inheritdoc IPricing
     uint256 public maxPremiumRatio;
 
     /// @param owner The initial owner allowed to update the maximum premium ratio.

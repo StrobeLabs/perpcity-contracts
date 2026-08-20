@@ -16,6 +16,22 @@ import "../../libraries/Structs.sol";
 /// rate should be positive. If the perp price is less than the index, it should be negative.
 
 interface IFunding {
+    /// @notice Thrown when the configured maximum funding rate is greater than 100%.
+    error MaxFundingPerDayPercentTooHigh();
+    /// @notice Thrown when the funding rate multiplier is too large to safely apply.
+    error FundingRateMultiplierTooHigh();
+
+    /// @notice Emitted when the maximum funding paid per day is set.
+    event MaxFundingPerDayPercentSet(uint256 maxFundingPerDayPercent);
+    /// @notice Emitted when the funding rate multiplier is set.
+    event FundingRateMultiplierSet(uint256 fundingRateMultiplier);
+
+    /// @notice Returns the maximum absolute funding paid per day, as a WAD-scaled percentage of the mark price.
+    function maxFundingPerDayPercent() external view returns (uint256);
+
+    /// @notice Returns the WAD-scaled multiplier applied to the EMA mark-index spread before capping.
+    function fundingRateMultiplier() external view returns (uint256);
+
     /// @notice Returns the funding paid per day per unit of exposure in USD, scaled by 1e18.
     /// @param spots The current spot amm price and index value scaled by 2^96.
     /// @param emas The current amm price EMA and index value EMA scaled by 2^96.

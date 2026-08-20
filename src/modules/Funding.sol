@@ -16,20 +16,12 @@ contract Funding is IFunding, Ownable {
     using FixedPointMathLib for uint256;
     using SignedFixedPointMathLib for int256;
 
-    /// @notice Thrown when the configured maximum funding rate is greater than 100%.
-    error MaxFundingPerDayPercentTooHigh();
-    /// @notice Thrown when the funding rate multiplier is too large to safely apply.
-    error FundingRateMultiplierTooHigh();
-
-    event MaxFundingPerDayPercentSet(uint256 maxFundingPerDayPercent);
-    event FundingRateMultiplierSet(uint256 fundingRateMultiplier);
-
     uint256 internal constant MAX_FUNDING_RATE_MULTIPLIER = type(uint128).max;
     uint256 internal constant MAX_FUNDING = uint256(uint88(type(int88).max));
 
-    /// @notice Maximum absolute funding paid per day as a WAD-scaled percentage of the current mark price.
+    /// @inheritdoc IFunding
     uint256 public maxFundingPerDayPercent;
-    /// @notice WAD-scaled multiplier applied to the EMA mark-index spread before capping.
+    /// @inheritdoc IFunding
     uint256 public fundingRateMultiplier;
 
     /// @param owner The initial owner allowed to update funding parameters.

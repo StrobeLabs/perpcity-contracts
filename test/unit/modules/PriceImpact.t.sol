@@ -4,6 +4,7 @@ pragma solidity 0.8.30;
 import {Test} from "forge-std/Test.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {PriceImpact} from "../../../src/modules/PriceImpact.sol";
+import {IPriceImpact} from "../../../src/interfaces/modules/IPriceImpact.sol";
 import {Q96, WAD} from "../../../src/libraries/Constants.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 
@@ -25,7 +26,7 @@ contract PriceImpactTest is Test {
     }
 
     function test_constructor_Reverts_PriceImpactBoundTooHigh() public {
-        vm.expectRevert(PriceImpact.PriceImpactBoundTooHigh.selector);
+        vm.expectRevert(IPriceImpact.PriceImpactBoundTooHigh.selector);
         new PriceImpact(owner, WAD + 1);
     }
 
@@ -45,7 +46,7 @@ contract PriceImpactTest is Test {
     }
 
     function test_setPriceImpactBound_Reverts_PriceImpactBoundTooHigh() public {
-        vm.expectRevert(PriceImpact.PriceImpactBoundTooHigh.selector);
+        vm.expectRevert(IPriceImpact.PriceImpactBoundTooHigh.selector);
         vm.prank(owner);
         priceImpact.setPriceImpactBound(WAD + 1);
     }

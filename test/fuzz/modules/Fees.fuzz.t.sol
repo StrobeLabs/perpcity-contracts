@@ -4,6 +4,7 @@ pragma solidity 0.8.30;
 import {Test} from "forge-std/Test.sol";
 import {Fees} from "../../mocks/Fees.sol";
 import {Fees as DynamicFees} from "../../../src/modules/Fees.sol";
+import {IFees} from "../../../src/interfaces/modules/IFees.sol";
 import {PricePair} from "../../../src/libraries/Structs.sol";
 import {E6, WAD, MAX_PROTOCOL_FEE} from "../../../src/libraries/Constants.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
@@ -18,8 +19,8 @@ contract FeesFuzzTest is Test {
 
     function testFuzz_fees_returnsConstants(uint128 liquidity, uint128 spot, uint128 ema) public view {
         (uint24 cFee, uint24 insFee, uint24 lpFee) = fees.fees(liquidity, PricePair(spot, 0), PricePair(ema, 0));
-        assertEq(cFee, fees.CREATOR_FEE());
-        assertEq(insFee, fees.INSURANCE_FEE());
+        assertEq(cFee, fees.cFee());
+        assertEq(insFee, fees.insFee());
         assertEq(lpFee, fees.LP_FEE());
     }
 
@@ -31,15 +32,15 @@ contract FeesFuzzTest is Test {
 
     function testFuzz_liqFee_constant(uint8 _seed) public view {
         _seed;
-        assertEq(fees.liqFee(), fees.LIQ_FEE());
+        assertEq(fees.liqFee(), 0.01e6);
     }
 
     function testFuzz_fees_documentedValues(uint8 _seed) public view {
         _seed;
-        assertEq(fees.CREATOR_FEE(), 0.0001e6, "creator fee drift");
-        assertEq(fees.INSURANCE_FEE(), 0.001e6, "insurance fee drift");
+        assertEq(fees.cFee(), 0.0001e6, "creator fee drift");
+        assertEq(fees.insFee(), 0.001e6, "insurance fee drift");
         assertEq(fees.LP_FEE(), 0.01e6, "lp fee drift");
-        assertEq(fees.LIQ_FEE(), 0.01e6, "liq fee drift");
+        assertEq(fees.liqFee(), 0.01e6, "liq fee drift");
         assertEq(fees.UTIL_FEE_PER_DAY(), 0.01e18, "util fee drift");
     }
 }
@@ -74,7 +75,7 @@ contract DynamicFeesFuzzTest is Test {
             address(this),
             C_FEE,
             INS_FEE,
-            DynamicFees.LpFeeConfig(START_FEE, TARGET_FEE, LIQUIDITY_DECAY, VOLATILITY_SCALER, MAX_FEE_MULTIPLIER),
+            IFees.LpFeeConfig(START_FEE, TARGET_FEE, LIQUIDITY_DECAY, VOLATILITY_SCALER, MAX_FEE_MULTIPLIER),
             TARGET_UTILIZATION,
             SLOPE_BEFORE_TARGET,
             SLOPE_AFTER_TARGET,
@@ -159,7 +160,7 @@ contract DynamicFeesFuzzTest is Test {
         cFee = uint24(bound(cFee, 0, maxModuleFee));
         insFee = uint24(bound(insFee, maxModuleFee - maxLpFee < cFee ? 0 : maxModuleFee - maxLpFee - cFee + 1, E6));
 
-        vm.expectRevert(DynamicFees.SwapFeesTooHigh.selector);
+        vm.expectRevert(IFees.SwapFeesTooHigh.selector);
         fees.setSwapFees(cFee, insFee);
     }
 
@@ -168,7 +169,7 @@ contract DynamicFeesFuzzTest is Test {
             address(this),
             0,
             0,
-            DynamicFees.LpFeeConfig(uint24(E6 - MAX_PROTOCOL_FEE), uint24(E6 - MAX_PROTOCOL_FEE), 1, 0, E6),
+            IFees.LpFeeConfig(uint24(E6 - MAX_PROTOCOL_FEE), uint24(E6 - MAX_PROTOCOL_FEE), 1, 0, E6),
             TARGET_UTILIZATION,
             SLOPE_BEFORE_TARGET,
             SLOPE_AFTER_TARGET,
@@ -180,12 +181,12 @@ contract DynamicFeesFuzzTest is Test {
     }
 
     function test_constructor_revertsWhenModuleFeesExceed99Percent() public {
-        vm.expectRevert(DynamicFees.SwapFeesTooHigh.selector);
+        vm.expectRevert(IFees.SwapFeesTooHigh.selector);
         new DynamicFees(
             address(this),
             0,
             0,
-            DynamicFees.LpFeeConfig(uint24(E6 - MAX_PROTOCOL_FEE + 1), uint24(E6 - MAX_PROTOCOL_FEE + 1), 1, 0, E6),
+            IFees.LpFeeConfig(uint24(E6 - MAX_PROTOCOL_FEE + 1), uint24(E6 - MAX_PROTOCOL_FEE + 1), 1, 0, E6),
             TARGET_UTILIZATION,
             SLOPE_BEFORE_TARGET,
             SLOPE_AFTER_TARGET,
@@ -211,8 +212,8 @@ contract DynamicFeesFuzzTest is Test {
     }
 
     function test_setLpFeeConfig_UpdatesAndEmitsOnlyLpConfiguration() public {
-        DynamicFees.LpFeeConfig memory newConfig =
-            DynamicFees.LpFeeConfig(START_FEE, TARGET_FEE, LIQUIDITY_DECAY + 1, VOLATILITY_SCALER, MAX_FEE_MULTIPLIER);
+        IFees.LpFeeConfig memory newConfig =
+            IFees.LpFeeConfig(START_FEE, TARGET_FEE, LIQUIDITY_DECAY + 1, VOLATILITY_SCALER, MAX_FEE_MULTIPLIER);
         uint24 cFeeBefore = fees.cFee();
         uint24 insFeeBefore = fees.insFee();
 
@@ -240,17 +241,17 @@ contract DynamicFeesFuzzTest is Test {
     }
 
     function test_setLpFeeConfig_PreservesStructuralAndCombinedValidation() public {
-        vm.expectRevert(DynamicFees.TargetFeeAboveStartFee.selector);
-        fees.setLpFeeConfig(DynamicFees.LpFeeConfig(1, 2, 1, 0, E6));
+        vm.expectRevert(IFees.TargetFeeAboveStartFee.selector);
+        fees.setLpFeeConfig(IFees.LpFeeConfig(1, 2, 1, 0, E6));
 
-        vm.expectRevert(DynamicFees.LiquidityDecayZero.selector);
-        fees.setLpFeeConfig(DynamicFees.LpFeeConfig(1, 1, 0, 0, E6));
+        vm.expectRevert(IFees.LiquidityDecayZero.selector);
+        fees.setLpFeeConfig(IFees.LpFeeConfig(1, 1, 0, 0, E6));
 
-        vm.expectRevert(DynamicFees.MaxFeeMultiplierTooLow.selector);
-        fees.setLpFeeConfig(DynamicFees.LpFeeConfig(1, 1, 1, 0, E6 - 1));
+        vm.expectRevert(IFees.MaxFeeMultiplierTooLow.selector);
+        fees.setLpFeeConfig(IFees.LpFeeConfig(1, 1, 1, 0, E6 - 1));
 
-        vm.expectRevert(DynamicFees.SwapFeesTooHigh.selector);
-        fees.setLpFeeConfig(DynamicFees.LpFeeConfig(E6, E6, 1, 0, E6));
+        vm.expectRevert(IFees.SwapFeesTooHigh.selector);
+        fees.setLpFeeConfig(IFees.LpFeeConfig(E6, E6, 1, 0, E6));
     }
 
     function test_utilFee_exactValues() public view {
@@ -308,7 +309,7 @@ contract DynamicFeesFuzzTest is Test {
         uint256 newSlopeAfter = 0.2e18;
 
         vm.expectEmit(true, true, true, true);
-        emit DynamicFees.UtilFeeCurveSet(newTarget, newSlopeBefore, newSlopeAfter);
+        emit IFees.UtilFeeCurveSet(newTarget, newSlopeBefore, newSlopeAfter);
         fees.setUtilFeeCurve(newTarget, newSlopeBefore, newSlopeAfter);
 
         assertEq(fees.targetUtilization(), newTarget, "target not updated");
@@ -327,20 +328,20 @@ contract DynamicFeesFuzzTest is Test {
     }
 
     function test_setUtilFeeCurve_revertsForInvalidTarget() public {
-        vm.expectRevert(DynamicFees.InvalidTargetUtilization.selector);
+        vm.expectRevert(IFees.InvalidTargetUtilization.selector);
         fees.setUtilFeeCurve(0, SLOPE_BEFORE_TARGET, SLOPE_AFTER_TARGET);
 
-        vm.expectRevert(DynamicFees.InvalidTargetUtilization.selector);
+        vm.expectRevert(IFees.InvalidTargetUtilization.selector);
         fees.setUtilFeeCurve(WAD, SLOPE_BEFORE_TARGET, SLOPE_AFTER_TARGET);
     }
 
     function test_setUtilFeeCurve_revertsWhenPostTargetSlopeIsLower() public {
-        vm.expectRevert(DynamicFees.PostTargetSlopeTooLow.selector);
+        vm.expectRevert(IFees.PostTargetSlopeTooLow.selector);
         fees.setUtilFeeCurve(TARGET_UTILIZATION, SLOPE_AFTER_TARGET, SLOPE_BEFORE_TARGET);
     }
 
     function test_setUtilFeeCurve_revertsWhenMaximumFeeIsTooHighAndPreservesConfig() public {
-        vm.expectRevert(DynamicFees.MaxUtilFeeTooHigh.selector);
+        vm.expectRevert(IFees.MaxUtilFeeTooHigh.selector);
         fees.setUtilFeeCurve(TARGET_UTILIZATION, 0, 6e18);
 
         assertEq(fees.targetUtilization(), TARGET_UTILIZATION, "target changed after revert");

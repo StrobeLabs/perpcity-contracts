@@ -13,6 +13,7 @@ import {TimelockController} from "@openzeppelin/contracts/governance/TimelockCon
 import {Pricing} from "../src/modules/Pricing.sol";
 import {Funding} from "../src/modules/Funding.sol";
 import {Fees} from "../src/modules/Fees.sol";
+import {IFees} from "../src/interfaces/modules/IFees.sol";
 import {MarginRatios} from "../src/modules/MarginRatios.sol";
 import {PriceImpact} from "../src/modules/PriceImpact.sol";
 import {console2} from "forge-std/console2.sol";
@@ -67,7 +68,7 @@ contract Deploy is Script {
             OWNER,
             CREATOR_FEE,
             INSURANCE_FEE,
-            Fees.LpFeeConfig({
+            IFees.LpFeeConfig({
                 startFee: LP_START_FEE,
                 targetFee: LP_TARGET_FEE,
                 liquidityDecay: LP_LIQUIDITY_DECAY,

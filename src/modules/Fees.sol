@@ -49,61 +49,24 @@ contract Fees is IFees, Ownable {
     using FixedPointMathLib for uint256;
     using SafeCastLib for uint256;
 
-    /// @notice Thrown when the module's swap fees exceed the 99% available after reserving the protocol fee cap.
-    error SwapFeesTooHigh();
-    /// @notice Thrown when the target LP fee is greater than the start LP fee.
-    error TargetFeeAboveStartFee();
-    /// @notice Thrown when the liquidity decay is zero.
-    error LiquidityDecayZero();
-    /// @notice Thrown when the max fee multiplier is less than 100%.
-    error MaxFeeMultiplierTooLow();
-    /// @notice Thrown when the target utilization is not strictly between 0% and 100%.
-    error InvalidTargetUtilization();
-    /// @notice Thrown when the slope after the target is lower than the slope before it.
-    error PostTargetSlopeTooLow();
-    /// @notice Thrown when the utilization fee curve exceeds 100% per day at full utilization.
-    error MaxUtilFeeTooHigh();
-    /// @notice Thrown when the liquidation fee is greater than 100%.
-    error LiqFeeTooHigh();
-
-    event SwapFeesSet(uint24 cFee, uint24 insFee);
-    event LpFeeConfigSet(LpFeeConfig config);
-    event UtilFeeCurveSet(uint256 targetUtilization, uint256 slopeBeforeTarget, uint256 slopeAfterTarget);
-    event LiqFeeSet(uint24 liqFee);
-
-    /// @notice Parameters of the dynamic LP fee curve documented at the top of this contract.
-    /// @param startFee The LP fee at zero liquidity and zero volatility, scaled by 1e6.
-    /// @param targetFee The LP fee approached as liquidity grows, at zero volatility, scaled by 1e6.
-    /// @param liquidityDecay The liquidity at which the base fee has decayed halfway from startFee to targetFee.
-    /// @param volatilityScaler The multiplier on volatility's contribution to the fee, scaled by 1e6.
-    /// @param maxFeeMultiplier The cap on the fee as a multiple of the base fee, scaled by 1e6. Example: 2e6 caps the
-    /// fee at 200% of the base fee.
-    struct LpFeeConfig {
-        uint24 startFee;
-        uint24 targetFee;
-        uint128 liquidityDecay;
-        uint24 volatilityScaler;
-        uint24 maxFeeMultiplier;
-    }
-
-    /// @notice The fee on taker volume reserved for the market creator, scaled by 1e6.
+    /// @inheritdoc IFees
     uint24 public cFee;
-    /// @notice The fee on taker volume sent to the insurance fund, scaled by 1e6.
+    /// @inheritdoc IFees
     uint24 public insFee;
-    /// @notice The dynamic LP fee curve parameters.
+    /// @inheritdoc IFees
     LpFeeConfig public lpFeeConfig;
 
     /// @notice Converts E6 utilization buckets to WAD scaling without adding precision.
     uint256 internal constant E6_TO_WAD = WAD / E6;
 
-    /// @notice The utilization at which the utilization fee curve changes slope, scaled by 1e18.
+    /// @inheritdoc IFees
     uint256 public targetUtilization;
-    /// @notice The utilization fee growth per unit of utilization below the target, scaled by 1e18.
+    /// @inheritdoc IFees
     uint256 public slopeBeforeTarget;
-    /// @notice The utilization fee growth per unit of utilization above the target, scaled by 1e18.
+    /// @inheritdoc IFees
     uint256 public slopeAfterTarget;
 
-    /// @notice The fee charged to positions on liquidation, scaled by 1e6.
+    /// @inheritdoc IFees
     uint24 public liqFee;
 
     /// @param owner The initial owner allowed to update fee parameters.

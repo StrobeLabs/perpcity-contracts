@@ -4,6 +4,7 @@ pragma solidity 0.8.30;
 import {Test} from "forge-std/Test.sol";
 import {MarginRatios} from "../../mocks/MarginRatios.sol";
 import {MarginRatios as MarginRatiosModule} from "../../../src/modules/MarginRatios.sol";
+import {IMarginRatios} from "../../../src/interfaces/modules/IMarginRatios.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 
 contract MarginRatiosFuzzTest is Test {
@@ -87,7 +88,7 @@ contract MarginRatiosModuleFuzzTest is Test {
         (uint24 init, uint24 liq, uint24 backstop) = _ordered(a, b, c);
 
         vm.expectEmit(address(mr));
-        emit MarginRatiosModule.MakerMarginRatiosSet(init, liq, backstop);
+        emit IMarginRatios.MakerMarginRatiosSet(init, liq, backstop);
         mr.setMakerMarginRatios(init, liq, backstop);
 
         (uint24 newInit, uint24 newLiq, uint24 newBackstop) = mr.makerMarginRatios();
@@ -100,7 +101,7 @@ contract MarginRatiosModuleFuzzTest is Test {
         (uint24 init, uint24 liq, uint24 backstop) = _ordered(a, b, c);
 
         vm.expectEmit(address(mr));
-        emit MarginRatiosModule.TakerMarginRatiosSet(init, liq, backstop);
+        emit IMarginRatios.TakerMarginRatiosSet(init, liq, backstop);
         mr.setTakerMarginRatios(init, liq, backstop);
 
         (uint24 newInit, uint24 newLiq, uint24 newBackstop) = mr.takerMarginRatios();
@@ -112,20 +113,20 @@ contract MarginRatiosModuleFuzzTest is Test {
     function testFuzz_setMarginRatios_revertsWhenUnordered(uint24 init, uint24 liq, uint24 backstop) public {
         vm.assume(init <= liq || liq <= backstop);
 
-        vm.expectRevert(MarginRatiosModule.InvalidMarginRatios.selector);
+        vm.expectRevert(IMarginRatios.InvalidMarginRatios.selector);
         mr.setMakerMarginRatios(init, liq, backstop);
 
-        vm.expectRevert(MarginRatiosModule.InvalidMarginRatios.selector);
+        vm.expectRevert(IMarginRatios.InvalidMarginRatios.selector);
         mr.setTakerMarginRatios(init, liq, backstop);
     }
 
     function testFuzz_constructor_revertsWhenUnordered(uint24 init, uint24 liq, uint24 backstop) public {
         vm.assume(init <= liq || liq <= backstop);
 
-        vm.expectRevert(MarginRatiosModule.InvalidMarginRatios.selector);
+        vm.expectRevert(IMarginRatios.InvalidMarginRatios.selector);
         new MarginRatiosModule(address(this), init, liq, backstop, 0.1e6, 0.05e6, 0.02e6);
 
-        vm.expectRevert(MarginRatiosModule.InvalidMarginRatios.selector);
+        vm.expectRevert(IMarginRatios.InvalidMarginRatios.selector);
         new MarginRatiosModule(address(this), 1e6, 0.9e6, 0.8e6, init, liq, backstop);
     }
 

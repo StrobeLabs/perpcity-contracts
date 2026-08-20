@@ -4,6 +4,7 @@ pragma solidity 0.8.30;
 import {Test} from "forge-std/Test.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {Pricing} from "../../../src/modules/Pricing.sol";
+import {IPricing} from "../../../src/interfaces/modules/IPricing.sol";
 import {Q96, WAD} from "../../../src/libraries/Constants.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 
@@ -42,7 +43,7 @@ contract PricingTest is Test {
     }
 
     function test_constructor_Reverts_MaxPremiumRatioTooHigh() public {
-        vm.expectRevert(Pricing.MaxPremiumRatioTooHigh.selector);
+        vm.expectRevert(IPricing.MaxPremiumRatioTooHigh.selector);
         new Pricing(owner, WAD);
     }
 
@@ -69,7 +70,7 @@ contract PricingTest is Test {
     }
 
     function test_setMaxPremiumRatio_Reverts_MaxPremiumRatioTooHigh() public {
-        vm.expectRevert(Pricing.MaxPremiumRatioTooHigh.selector);
+        vm.expectRevert(IPricing.MaxPremiumRatioTooHigh.selector);
         vm.prank(owner);
         pricingModule.setMaxPremiumRatio(WAD);
     }

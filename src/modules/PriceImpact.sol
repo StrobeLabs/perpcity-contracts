@@ -11,15 +11,11 @@ import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 contract PriceImpact is IPriceImpact, Ownable {
     using FixedPointMathLib for uint256;
 
-    /// @notice Maximum accepted price impact bound, equal to 100%.
+    /// @inheritdoc IPriceImpact
     uint256 public constant MAX_PRICE_IMPACT_BOUND = WAD;
 
-    /// @notice The symmetric price impact bound, WAD-scaled.
+    /// @inheritdoc IPriceImpact
     uint256 public priceImpactBound;
-
-    event PriceImpactBoundSet(uint256 priceImpactBound);
-
-    error PriceImpactBoundTooHigh();
 
     constructor(address owner, uint256 initialPriceImpactBound) {
         _initializeOwner(owner);

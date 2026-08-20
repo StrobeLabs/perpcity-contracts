@@ -4,6 +4,7 @@ pragma solidity 0.8.30;
 import {Test} from "forge-std/Test.sol";
 import {Pricing} from "../../mocks/Pricing.sol";
 import {Pricing as PricingModule} from "../../../src/modules/Pricing.sol";
+import {IPricing} from "../../../src/interfaces/modules/IPricing.sol";
 import {WAD} from "../../../src/libraries/Constants.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -205,11 +206,11 @@ contract PricingModuleFuzzTest is Test {
     function testFuzz_setMaxPremiumRatio_revertsAtOrAboveWad(uint256 ratio) public {
         ratio = bound(ratio, WAD, type(uint256).max);
 
-        vm.expectRevert(PricingModule.MaxPremiumRatioTooHigh.selector);
+        vm.expectRevert(IPricing.MaxPremiumRatioTooHigh.selector);
         vm.prank(owner);
         pricing.setMaxPremiumRatio(ratio);
 
-        vm.expectRevert(PricingModule.MaxPremiumRatioTooHigh.selector);
+        vm.expectRevert(IPricing.MaxPremiumRatioTooHigh.selector);
         new PricingModule(owner, ratio);
     }
 

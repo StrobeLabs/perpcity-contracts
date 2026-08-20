@@ -12,24 +12,18 @@ import {Ownable} from "@solady/src/auth/Ownable.sol";
 /// Perp snapshots these ratios when a position's risk profile is created, so updates only apply to positions opened
 /// or converted afterwards (see IMarginRatios).
 contract MarginRatios is IMarginRatios, Ownable {
-    /// @notice Thrown when a side's ratios do not satisfy init > liq > backstop.
-    error InvalidMarginRatios();
-
-    event MakerMarginRatiosSet(uint24 init, uint24 liq, uint24 backstop);
-    event TakerMarginRatiosSet(uint24 init, uint24 liq, uint24 backstop);
-
-    /// @notice The minimum initial margin ratio for maker positions, scaled by 1e6.
+    /// @inheritdoc IMarginRatios
     uint24 public makerInitRatio;
-    /// @notice The margin ratio at which maker positions are liquidatable, scaled by 1e6.
+    /// @inheritdoc IMarginRatios
     uint24 public makerLiqRatio;
-    /// @notice The margin ratio below which maker positions can be backstopped, scaled by 1e6.
+    /// @inheritdoc IMarginRatios
     uint24 public makerBackstopRatio;
 
-    /// @notice The minimum initial margin ratio for taker positions, scaled by 1e6.
+    /// @inheritdoc IMarginRatios
     uint24 public takerInitRatio;
-    /// @notice The margin ratio at which taker positions are liquidatable, scaled by 1e6.
+    /// @inheritdoc IMarginRatios
     uint24 public takerLiqRatio;
-    /// @notice The margin ratio below which taker positions can be backstopped, scaled by 1e6.
+    /// @inheritdoc IMarginRatios
     uint24 public takerBackstopRatio;
 
     /// @param owner The initial owner allowed to update the margin ratios.

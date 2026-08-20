@@ -6,6 +6,16 @@ pragma solidity 0.8.30;
 /// mark price for estimating unrealized PnL, position value, and liquidation eligibility.
 
 interface IPricing {
+    /// @notice Thrown when the configured maximum premium ratio is not strictly below 100%.
+    error MaxPremiumRatioTooHigh();
+
+    /// @notice Emitted when the maximum premium ratio is set.
+    event MaxPremiumRatioSet(uint256 maxPremiumRatio);
+
+    /// @notice Returns the maximum premium the mark price may carry over the index, WAD-scaled.
+    /// @dev Bounds how far the fair price may diverge from the index. Zero pins the mark to the index.
+    function maxPremiumRatio() external view returns (uint256);
+
     /// @notice Returns the fair price of a perp.
     /// @dev All input values are scaled by 2^96. The output price must also be a valid nonzero price scaled by 2^96.
     /// @param ammPrice The current amm price.

@@ -11,10 +11,36 @@ import {Fees} from "../../../src/modules/Fees.sol";
 import {E6, Q96} from "../../../src/libraries/Constants.sol";
 
 contract EchoUtilizationFees is IFees {
+    /// @inheritdoc IFees
+    uint24 public constant cFee = 0;
+    /// @inheritdoc IFees
+    uint24 public constant insFee = 0;
+    /// @inheritdoc IFees
+    uint24 public constant liqFee = 0;
+
+    /// @inheritdoc IFees
+    /// @dev Unused: this double does not evaluate a utilization fee curve.
+    uint256 public constant targetUtilization = 0;
+    /// @inheritdoc IFees
+    /// @dev Unused: see targetUtilization.
+    uint256 public constant slopeBeforeTarget = 0;
+    /// @inheritdoc IFees
+    /// @dev Unused: see targetUtilization.
+    uint256 public constant slopeAfterTarget = 0;
+
+    /// @inheritdoc IFees
+    /// @dev Solidity has no struct constants, so this stays a function. Unused: this double does not evaluate an
+    ///      LP fee curve.
+    function lpFeeConfig() external pure returns (uint24, uint24, uint128, uint24, uint24) {
+        return (0, 0, 1, 0, E6);
+    }
+
+    /// @inheritdoc IFees
     function fees(uint128, PricePair memory, PricePair memory) external pure returns (uint24, uint24, uint24) {
         return (0, 0, 0);
     }
 
+    /// @inheritdoc IFees
     function utilFees(uint256 longUtilization, uint256 shortUtilization)
         external
         pure
@@ -22,19 +48,28 @@ contract EchoUtilizationFees is IFees {
     {
         return (uint64(longUtilization), uint64(shortUtilization));
     }
-
-    function liqFee() external pure returns (uint24) {
-        return 0;
-    }
 }
 
 contract ZeroFunding is IFunding {
+    /// @inheritdoc IFunding
+    /// @dev Unused: this double returns a rate directly rather than capping a spread.
+    uint256 public constant maxFundingPerDayPercent = 0;
+    /// @inheritdoc IFunding
+    /// @dev Unused: see maxFundingPerDayPercent.
+    uint256 public constant fundingRateMultiplier = 0;
+
+    /// @inheritdoc IFunding
     function funding(PricePair memory, PricePair memory, uint256) external pure returns (int88) {
         return 0;
     }
 }
 
 contract FixedPricing is IPricing {
+    /// @inheritdoc IPricing
+    /// @dev Unused: this double echoes the amm price and applies no bound.
+    uint256 public constant maxPremiumRatio = 0;
+
+    /// @inheritdoc IPricing
     function fairPrice(uint256 ammPrice, uint256, uint256, uint256) external pure returns (uint256) {
         return ammPrice;
     }
@@ -87,7 +122,9 @@ contract UtilizationPrecisionTest is Test {
             address(this),
             0,
             0,
-            Fees.LpFeeConfig({startFee: 0, targetFee: 0, liquidityDecay: 1, volatilityScaler: 0, maxFeeMultiplier: E6}),
+            IFees.LpFeeConfig({
+                startFee: 0, targetFee: 0, liquidityDecay: 1, volatilityScaler: 0, maxFeeMultiplier: E6
+            }),
             TARGET_UTILIZATION,
             SLOPE_BEFORE_TARGET,
             SLOPE_AFTER_TARGET,

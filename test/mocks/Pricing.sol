@@ -10,6 +10,10 @@ contract Pricing is IPricing {
     using FixedPointMathLib for *;
 
     /// @inheritdoc IPricing
+    /// @dev Unused: this mock averages the amm price with the premium-adjusted index and applies no bound.
+    uint256 public constant maxPremiumRatio = 0;
+
+    /// @inheritdoc IPricing
     function fairPrice(uint256 ammPrice, uint256 index, uint256 emaAmmPrice, uint256 emaIndex)
         external
         pure

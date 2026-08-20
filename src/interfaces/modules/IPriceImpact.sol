@@ -11,6 +11,18 @@ pragma solidity 0.8.30;
 /// that price movements are slowed down. Returned bounds should satisfy sqrtMin <= sqrtMax.
 
 interface IPriceImpact {
+    /// @notice Thrown when the configured price impact bound exceeds MAX_PRICE_IMPACT_BOUND.
+    error PriceImpactBoundTooHigh();
+
+    /// @notice Emitted when the price impact bound is set.
+    event PriceImpactBoundSet(uint256 priceImpactBound);
+
+    /// @notice Returns the maximum accepted price impact bound, equal to 100%.
+    function MAX_PRICE_IMPACT_BOUND() external view returns (uint256);
+
+    /// @notice Returns the symmetric price impact bound, WAD-scaled.
+    function priceImpactBound() external view returns (uint256);
+
     /// @notice Returns the minimum and maximum sqrt price bounds for a perp.
     /// @dev All prices are scaled by 2^96.
     /// @param ammPrice The current amm price.

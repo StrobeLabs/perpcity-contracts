@@ -5,14 +5,21 @@ import {IMarginRatios} from "../../src/interfaces/modules/IMarginRatios.sol";
 import {IPriceImpact} from "../../src/interfaces/modules/IPriceImpact.sol";
 import {IFees} from "../../src/interfaces/modules/IFees.sol";
 import {PricePair} from "../../src/libraries/Structs.sol";
+import {E6, WAD} from "../../src/libraries/Constants.sol";
 
 contract FlatMarginRatios is IMarginRatios {
-    uint24 internal immutable _makerInit;
-    uint24 internal immutable _makerLiq;
-    uint24 internal immutable _makerBackstop;
-    uint24 internal immutable _takerInit;
-    uint24 internal immutable _takerLiq;
-    uint24 internal immutable _takerBackstop;
+    /// @inheritdoc IMarginRatios
+    uint24 public immutable makerInitRatio;
+    /// @inheritdoc IMarginRatios
+    uint24 public immutable makerLiqRatio;
+    /// @inheritdoc IMarginRatios
+    uint24 public immutable makerBackstopRatio;
+    /// @inheritdoc IMarginRatios
+    uint24 public immutable takerInitRatio;
+    /// @inheritdoc IMarginRatios
+    uint24 public immutable takerLiqRatio;
+    /// @inheritdoc IMarginRatios
+    uint24 public immutable takerBackstopRatio;
 
     constructor(
         uint24 makerInit_,
@@ -22,24 +29,33 @@ contract FlatMarginRatios is IMarginRatios {
         uint24 takerLiq_,
         uint24 takerBackstop_
     ) {
-        _makerInit = makerInit_;
-        _makerLiq = makerLiq_;
-        _makerBackstop = makerBackstop_;
-        _takerInit = takerInit_;
-        _takerLiq = takerLiq_;
-        _takerBackstop = takerBackstop_;
+        makerInitRatio = makerInit_;
+        makerLiqRatio = makerLiq_;
+        makerBackstopRatio = makerBackstop_;
+        takerInitRatio = takerInit_;
+        takerLiqRatio = takerLiq_;
+        takerBackstopRatio = takerBackstop_;
     }
 
+    /// @inheritdoc IMarginRatios
     function makerMarginRatios() external view returns (uint24 init, uint24 liq, uint24 backstop) {
-        return (_makerInit, _makerLiq, _makerBackstop);
+        return (makerInitRatio, makerLiqRatio, makerBackstopRatio);
     }
 
+    /// @inheritdoc IMarginRatios
     function takerMarginRatios() external view returns (uint24 init, uint24 liq, uint24 backstop) {
-        return (_takerInit, _takerLiq, _takerBackstop);
+        return (takerInitRatio, takerLiqRatio, takerBackstopRatio);
     }
 }
 
 contract WidePriceImpact is IPriceImpact {
+    /// @inheritdoc IPriceImpact
+    uint256 public constant MAX_PRICE_IMPACT_BOUND = WAD;
+    /// @inheritdoc IPriceImpact
+    /// @dev Effectively unbounded: any amm movement is accepted.
+    uint256 public constant priceImpactBound = WAD;
+
+    /// @inheritdoc IPriceImpact
     function sqrtPriceBounds(uint256, uint256, uint256, uint256)
         external
         pure
@@ -50,6 +66,13 @@ contract WidePriceImpact is IPriceImpact {
 }
 
 contract RejectingPriceImpact is IPriceImpact {
+    /// @inheritdoc IPriceImpact
+    uint256 public constant MAX_PRICE_IMPACT_BOUND = WAD;
+    /// @inheritdoc IPriceImpact
+    /// @dev Zero: this double rejects every swap.
+    uint256 public constant priceImpactBound = 0;
+
+    /// @inheritdoc IPriceImpact
     function sqrtPriceBounds(uint256, uint256, uint256, uint256)
         external
         pure
@@ -60,12 +83,26 @@ contract RejectingPriceImpact is IPriceImpact {
 }
 
 contract FlatFees is IFees {
-    uint24 internal immutable _creatorFee;
-    uint24 internal immutable _insuranceFee;
+    /// @inheritdoc IFees
+    uint24 public immutable cFee;
+    /// @inheritdoc IFees
+    uint24 public immutable insFee;
+    /// @inheritdoc IFees
+    uint24 public immutable liqFee;
+
+    /// @inheritdoc IFees
+    /// @dev Unused: this double charges flat utilization fees rather than evaluating a curve.
+    uint256 public constant targetUtilization = 0;
+    /// @inheritdoc IFees
+    /// @dev Unused: see targetUtilization.
+    uint256 public constant slopeBeforeTarget = 0;
+    /// @inheritdoc IFees
+    /// @dev Unused: see targetUtilization.
+    uint256 public constant slopeAfterTarget = 0;
+
     uint24 internal immutable _lpFee;
     uint64 internal immutable _longUtilFee;
     uint64 internal immutable _shortUtilFee;
-    uint24 internal immutable _liqFee;
 
     constructor(
         uint24 creatorFee_,
@@ -75,27 +112,28 @@ contract FlatFees is IFees {
         uint64 shortUtilFee_,
         uint24 liqFee_
     ) {
-        _creatorFee = creatorFee_;
-        _insuranceFee = insuranceFee_;
+        cFee = creatorFee_;
+        insFee = insuranceFee_;
         _lpFee = lpFee_;
         _longUtilFee = longUtilFee_;
         _shortUtilFee = shortUtilFee_;
-        _liqFee = liqFee_;
+        liqFee = liqFee_;
     }
 
-    function fees(uint128, PricePair memory, PricePair memory)
-        external
-        view
-        returns (uint24 cFee, uint24 insFee, uint24 lpFee)
-    {
-        return (_creatorFee, _insuranceFee, _lpFee);
+    /// @inheritdoc IFees
+    /// @dev Solidity has no struct constants, so this stays a function. Flat LP fee: start equals target, with no
+    ///      volatility scaling.
+    function lpFeeConfig() external view returns (uint24, uint24, uint128, uint24, uint24) {
+        return (_lpFee, _lpFee, 1, 0, E6);
     }
 
+    /// @inheritdoc IFees
+    function fees(uint128, PricePair memory, PricePair memory) external view returns (uint24, uint24, uint24) {
+        return (cFee, insFee, _lpFee);
+    }
+
+    /// @inheritdoc IFees
     function utilFees(uint256, uint256) external view returns (uint64 longFee, uint64 shortFee) {
         return (_longUtilFee, _shortUtilFee);
-    }
-
-    function liqFee() external view returns (uint24 fee) {
-        return _liqFee;
     }
 }

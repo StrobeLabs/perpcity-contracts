@@ -21,6 +21,13 @@ contract NarrowPriceImpact is IPriceImpact {
     uint256 public constant MIN_FACTOR = 0.99e18;
     uint256 public constant MAX_FACTOR = 1.01e18;
 
+    /// @inheritdoc IPriceImpact
+    uint256 public constant MAX_PRICE_IMPACT_BOUND = WAD;
+    /// @inheritdoc IPriceImpact
+    /// @dev The symmetric equivalent of the 0.99/1.01 factors above.
+    uint256 public constant priceImpactBound = 0.01e18;
+
+    /// @inheritdoc IPriceImpact
     function sqrtPriceBounds(uint256 ammPrice, uint256, uint256, uint256)
         external
         pure
@@ -32,12 +39,22 @@ contract NarrowPriceImpact is IPriceImpact {
 }
 
 contract SpotIndexPricing is IPricing {
+    /// @inheritdoc IPricing
+    /// @dev Unused: this double averages the amm price with the index and applies no bound.
+    uint256 public constant maxPremiumRatio = 0;
+
+    /// @inheritdoc IPricing
     function fairPrice(uint256 ammPrice, uint256 index, uint256, uint256) external pure returns (uint256) {
         return FixedPointMathLib.avg(ammPrice, index);
     }
 }
 
 contract AmmPricing is IPricing {
+    /// @inheritdoc IPricing
+    /// @dev Unused: this double echoes the amm price and applies no bound.
+    uint256 public constant maxPremiumRatio = 0;
+
+    /// @inheritdoc IPricing
     function fairPrice(uint256 ammPrice, uint256, uint256, uint256) external pure returns (uint256) {
         return ammPrice;
     }

@@ -30,6 +30,32 @@ pragma solidity 0.8.30;
 /// boundary liquidations realize bad debt.
 
 interface IMarginRatios {
+    /// @notice Thrown when a side's ratios do not satisfy init > liq > backstop.
+    error InvalidMarginRatios();
+
+    /// @notice Emitted when the maker margin ratios are set.
+    event MakerMarginRatiosSet(uint24 init, uint24 liq, uint24 backstop);
+    /// @notice Emitted when the taker margin ratios are set.
+    event TakerMarginRatiosSet(uint24 init, uint24 liq, uint24 backstop);
+
+    /// @notice Returns the minimum initial margin ratio for maker positions, scaled by 1e6.
+    function makerInitRatio() external view returns (uint24);
+
+    /// @notice Returns the margin ratio at which maker positions are liquidatable, scaled by 1e6.
+    function makerLiqRatio() external view returns (uint24);
+
+    /// @notice Returns the margin ratio below which maker positions can be backstopped, scaled by 1e6.
+    function makerBackstopRatio() external view returns (uint24);
+
+    /// @notice Returns the minimum initial margin ratio for taker positions, scaled by 1e6.
+    function takerInitRatio() external view returns (uint24);
+
+    /// @notice Returns the margin ratio at which taker positions are liquidatable, scaled by 1e6.
+    function takerLiqRatio() external view returns (uint24);
+
+    /// @notice Returns the margin ratio below which taker positions can be backstopped, scaled by 1e6.
+    function takerBackstopRatio() external view returns (uint24);
+
     /// @notice Returns the margin ratios maker positions are checked against.
     /// @dev All margin ratios are scaled by 1e6.
     /// @return init The minimum initial margin ratio.

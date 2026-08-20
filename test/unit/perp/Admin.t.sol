@@ -20,6 +20,14 @@ contract FixedFunding is IFunding {
         fundingRate = _fundingRate;
     }
 
+    /// @inheritdoc IFunding
+    /// @dev Unused: this double returns a rate directly rather than capping a spread.
+    uint256 public constant maxFundingPerDayPercent = 0;
+    /// @inheritdoc IFunding
+    /// @dev Unused: see maxFundingPerDayPercent.
+    uint256 public constant fundingRateMultiplier = 0;
+
+    /// @inheritdoc IFunding
     function funding(PricePair memory, PricePair memory, uint256) external view returns (int88) {
         return fundingRate;
     }
@@ -28,6 +36,14 @@ contract FixedFunding is IFunding {
 contract IndexAndEmaFunding is IFunding {
     using SafeCastLib for *;
 
+    /// @inheritdoc IFunding
+    /// @dev Unused: this double returns a rate directly rather than capping a spread.
+    uint256 public constant maxFundingPerDayPercent = 0;
+    /// @inheritdoc IFunding
+    /// @dev Unused: see maxFundingPerDayPercent.
+    uint256 public constant fundingRateMultiplier = 0;
+
+    /// @inheritdoc IFunding
     function funding(PricePair memory spots, PricePair memory emas, uint256) external pure returns (int88) {
         uint256 encoded = uint256(spots.index) / Q96 * 1e12 + uint256(emas.index) / Q96;
         return encoded.toInt256().toInt88();
@@ -37,6 +53,14 @@ contract IndexAndEmaFunding is IFunding {
 contract MarkFunding is IFunding {
     using SafeCastLib for *;
 
+    /// @inheritdoc IFunding
+    /// @dev Unused: this double returns a rate directly rather than capping a spread.
+    uint256 public constant maxFundingPerDayPercent = 0;
+    /// @inheritdoc IFunding
+    /// @dev Unused: see maxFundingPerDayPercent.
+    uint256 public constant fundingRateMultiplier = 0;
+
+    /// @inheritdoc IFunding
     function funding(PricePair memory, PricePair memory, uint256 markPrice) external pure returns (int88) {
         return (markPrice / Q96).toInt256().toInt88();
     }
@@ -51,16 +75,38 @@ contract FixedFees is IFees {
         shortFee = _shortFee;
     }
 
+    /// @inheritdoc IFees
+    uint24 public constant cFee = 0;
+    /// @inheritdoc IFees
+    uint24 public constant insFee = 0;
+    /// @inheritdoc IFees
+    uint24 public constant liqFee = 0;
+
+    /// @inheritdoc IFees
+    /// @dev Unused: this double does not evaluate a utilization fee curve.
+    uint256 public constant targetUtilization = 0;
+    /// @inheritdoc IFees
+    /// @dev Unused: see targetUtilization.
+    uint256 public constant slopeBeforeTarget = 0;
+    /// @inheritdoc IFees
+    /// @dev Unused: see targetUtilization.
+    uint256 public constant slopeAfterTarget = 0;
+
+    /// @inheritdoc IFees
+    /// @dev Solidity has no struct constants, so this stays a function. Unused: this double does not evaluate an
+    ///      LP fee curve.
+    function lpFeeConfig() external pure returns (uint24, uint24, uint128, uint24, uint24) {
+        return (0, 0, 1, 0, E6);
+    }
+
+    /// @inheritdoc IFees
     function fees(uint128, PricePair memory, PricePair memory) external pure returns (uint24, uint24, uint24) {
         return (0, 0, 0);
     }
 
+    /// @inheritdoc IFees
     function utilFees(uint256, uint256) external view returns (uint64, uint64) {
         return (longFee, shortFee);
-    }
-
-    function liqFee() external pure returns (uint24) {
-        return 0;
     }
 }
 

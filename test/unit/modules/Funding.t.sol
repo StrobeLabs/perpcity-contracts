@@ -3,6 +3,7 @@ pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
 import {Funding} from "../../../src/modules/Funding.sol";
+import {IFunding} from "../../../src/interfaces/modules/IFunding.sol";
 import {PricePair} from "../../../src/libraries/Structs.sol";
 import {Q96, WAD} from "../../../src/libraries/Constants.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
@@ -29,18 +30,18 @@ contract FundingTest is Test {
     }
 
     function test_constructor_revertsWhenMaxFundingPerDayPercentTooHigh() public {
-        vm.expectRevert(Funding.MaxFundingPerDayPercentTooHigh.selector);
+        vm.expectRevert(IFunding.MaxFundingPerDayPercentTooHigh.selector);
         new Funding(OWNER, WAD + 1, FUNDING_RATE_MULTIPLIER);
     }
 
     function test_constructor_revertsWhenFundingRateMultiplierTooHigh() public {
-        vm.expectRevert(Funding.FundingRateMultiplierTooHigh.selector);
+        vm.expectRevert(IFunding.FundingRateMultiplierTooHigh.selector);
         new Funding(OWNER, MAX_FUNDING_PER_DAY_PERCENT, uint256(type(uint128).max) + 1);
     }
 
     function test_setMaxFundingPerDayPercent_updatesValue() public {
         vm.expectEmit(address(fundingModule));
-        emit Funding.MaxFundingPerDayPercentSet(0.1e18);
+        emit IFunding.MaxFundingPerDayPercentSet(0.1e18);
 
         vm.prank(OWNER);
         fundingModule.setMaxFundingPerDayPercent(0.1e18);
@@ -55,13 +56,13 @@ contract FundingTest is Test {
 
     function test_setMaxFundingPerDayPercent_revertsWhenTooHigh() public {
         vm.prank(OWNER);
-        vm.expectRevert(Funding.MaxFundingPerDayPercentTooHigh.selector);
+        vm.expectRevert(IFunding.MaxFundingPerDayPercentTooHigh.selector);
         fundingModule.setMaxFundingPerDayPercent(WAD + 1);
     }
 
     function test_setFundingRateMultiplier_updatesValue() public {
         vm.expectEmit(address(fundingModule));
-        emit Funding.FundingRateMultiplierSet(2e18);
+        emit IFunding.FundingRateMultiplierSet(2e18);
 
         vm.prank(OWNER);
         fundingModule.setFundingRateMultiplier(2e18);
@@ -76,7 +77,7 @@ contract FundingTest is Test {
 
     function test_setFundingRateMultiplier_revertsWhenTooHigh() public {
         vm.prank(OWNER);
-        vm.expectRevert(Funding.FundingRateMultiplierTooHigh.selector);
+        vm.expectRevert(IFunding.FundingRateMultiplierTooHigh.selector);
         fundingModule.setFundingRateMultiplier(uint256(type(uint128).max) + 1);
     }
 
