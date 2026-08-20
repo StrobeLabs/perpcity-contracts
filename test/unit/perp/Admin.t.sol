@@ -4,11 +4,14 @@ pragma solidity 0.8.30;
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "../../../src/Perp.sol";
 import {Pricing} from "../../mocks/Pricing.sol";
+import {FixedBeacon, RevertingBeacon, ToggleBeacon} from "../../mocks/Beacon.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "../../../src/libraries/Constants.sol";
 import "../../../src/libraries/Errors.sol";
+import "../../../src/libraries/Events.sol";
 import "../../../src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
@@ -64,22 +67,16 @@ contract FixedFees is IFees {
     }
 }
 
-contract FixedBeacon is IBeacon {
-    uint256 internal immutable _index;
+contract MutableFunding is IFunding {
+    int88 public rate;
 
-    constructor(uint256 index_) {
-        _index = index_;
+    function setRate(int88 rate_) external {
+        rate = rate_;
     }
 
-    function index() external view returns (uint256) {
-        return _index;
+    function funding(PricePair memory, PricePair memory, uint256) external view returns (int88) {
+        return rate;
     }
-
-    function twAvg(uint32) external view returns (uint256) {
-        return _index;
-    }
-
-    function increaseCardinalityCap(uint16) external pure {}
 }
 
 contract AdminTest is Base {
@@ -264,5 +261,207 @@ contract AdminTest is Base {
         executeViaGovernor(address(perp), abi.encodeCall(Perp.setBeacon, newBeacon));
         (IBeacon beacon,,,,,) = perp.modules();
         assertEq(address(beacon), address(newBeacon));
+    }
+
+    function test_touch_setRate_touch_SettlesElapsedAtOldRate() public {
+        int88 oldRate = 0.01e18;
+        int88 newRate = 0.03e18;
+        MutableFunding funding = _installMutableFunding(oldRate);
+
+        skip(1 days);
+        int256 fundingBefore = perp.cumulatives().fundingX96;
+
+        perp.touch();
+        funding.setRate(newRate);
+        perp.touch();
+
+        assertEq(perp.cumulatives().fundingX96, fundingBefore + _fundingAccrued(oldRate, 1 days));
+        assertEq(perp.rates().fundingPerDay, newRate);
+        assertEq(perp.rates().lastTouch, block.timestamp);
+    }
+
+    function test_secondSameBlockTouch_CachesNewRateWithZeroElapsedAccrual() public {
+        int88 oldRate = 0.01e18;
+        int88 newRate = 0.03e18;
+        MutableFunding funding = _installMutableFunding(oldRate);
+
+        skip(1 days);
+        perp.touch();
+        funding.setRate(newRate);
+        perp.touch();
+
+        int256 fundingAfterBatch = perp.cumulatives().fundingX96;
+        assertEq(perp.rates().fundingPerDay, newRate);
+
+        skip(1 days);
+        perp.touch();
+        assertEq(perp.cumulatives().fundingX96, fundingAfterBatch + _fundingAccrued(newRate, 1 days));
+        assertEq(perp.rates().fundingPerDay, newRate);
+    }
+
+    function test_setBeacon_Reverts_ZeroAddress() public {
+        vm.prank(address(marketGovernor));
+        vm.expectRevert(ZeroAddress.selector);
+        perp.setBeacon(IBeacon(address(0)));
+    }
+
+    function test_setBeacon_Reverts_NewBeaconReverting() public {
+        (IBeacon before,,,,,) = perp.modules();
+        IBeacon newBeacon = new RevertingBeacon();
+        vm.prank(address(marketGovernor));
+        vm.expectRevert();
+        perp.setBeacon(newBeacon);
+        (IBeacon afterBeacon,,,,,) = perp.modules();
+        assertEq(address(afterBeacon), address(before));
+    }
+
+    function test_setBeacon_Reverts_NewIndexOverflow() public {
+        (IBeacon before,,,,,) = perp.modules();
+        IBeacon newBeacon = new FixedBeacon(type(uint256).max);
+        vm.prank(address(marketGovernor));
+        vm.expectRevert(SafeCastLib.Overflow.selector);
+        perp.setBeacon(newBeacon);
+        (IBeacon afterBeacon,,,,,) = perp.modules();
+        assertEq(address(afterBeacon), address(before));
+    }
+
+    function test_setBeacon_Reverts_NewInvalidWhenCurrentUnreadable() public {
+        ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
+        oldBeacon.setFail(true);
+
+        (IBeacon before,,,,,) = perp.modules();
+        IBeacon newBeacon = new RevertingBeacon();
+        vm.prank(address(marketGovernor));
+        vm.expectRevert();
+        perp.setBeacon(newBeacon);
+        (IBeacon afterBeacon,,,,,) = perp.modules();
+        assertEq(address(afterBeacon), address(before));
+    }
+
+    function test_setBeacon_WhenCurrentReverts() public {
+        ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
+        oldBeacon.setFail(true);
+
+        IBeacon newBeacon = new FixedBeacon(75 * Q96);
+        vm.prank(address(marketGovernor));
+        perp.setBeacon(newBeacon);
+
+        (IBeacon beacon,,,,,) = perp.modules();
+        assertEq(address(beacon), address(newBeacon));
+    }
+
+    function test_setBeacon_EmitsBeaconUnreadable() public {
+        ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
+        oldBeacon.setFail(true);
+        IBeacon newBeacon = new FixedBeacon(75 * Q96);
+
+        vm.recordLogs();
+        vm.prank(address(marketGovernor));
+        perp.setBeacon(newBeacon);
+
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        assertTrue(_hasTopic(logs, BeaconUnreadable.selector));
+        assertTrue(_hasTopic(logs, SetBeacon.selector));
+        (IBeacon beacon,,,,,) = perp.modules();
+        assertEq(address(beacon), address(newBeacon));
+    }
+
+    function test_touch_Reverts_WhenCurrentBeaconUnreadable() public {
+        ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
+        oldBeacon.setFail(true);
+
+        vm.expectRevert();
+        perp.touch();
+
+        IBeacon newBeacon = new FixedBeacon(75 * Q96);
+        vm.prank(address(marketGovernor));
+        perp.setBeacon(newBeacon);
+        perp.touch();
+    }
+
+    function test_setBeacon_DoesNotEmitBeaconUnreadable() public {
+        IBeacon newBeacon = new FixedBeacon(60 * Q96);
+
+        vm.recordLogs();
+        vm.prank(address(marketGovernor));
+        perp.setBeacon(newBeacon);
+
+        assertFalse(_hasTopic(vm.getRecordedLogs(), BeaconUnreadable.selector));
+        (IBeacon beacon,,,,,) = perp.modules();
+        assertEq(address(beacon), address(newBeacon));
+    }
+
+    function test_setBeacon_WhenCurrentIndexOverflows() public {
+        ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
+        oldBeacon.setRaw(type(uint256).max);
+
+        IBeacon newBeacon = new FixedBeacon(75 * Q96);
+        vm.recordLogs();
+        vm.prank(address(marketGovernor));
+        perp.setBeacon(newBeacon);
+
+        assertTrue(_hasTopic(vm.getRecordedLogs(), BeaconUnreadable.selector));
+        (IBeacon beacon,,,,,) = perp.modules();
+        assertEq(address(beacon), address(newBeacon));
+    }
+
+    function test_setBeacon_UnreadableCurrent_AccruesStoredRatesOnce() public {
+        int88 oldRate = 0.01e18;
+        _installMutableFunding(oldRate);
+        ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
+        oldBeacon.setFail(true);
+
+        skip(1 days);
+        int256 fundingBefore = perp.cumulatives().fundingX96;
+
+        IBeacon newBeacon = new FixedBeacon(75 * Q96);
+        vm.prank(address(marketGovernor));
+        perp.setBeacon(newBeacon);
+
+        assertEq(perp.cumulatives().fundingX96, fundingBefore + _fundingAccrued(oldRate, 1 days));
+        int256 fundingAfter = perp.cumulatives().fundingX96;
+        perp.touch();
+        assertEq(perp.cumulatives().fundingX96, fundingAfter);
+    }
+
+    function test_setBeacon_UnreadableCurrent_KeepsStoredEmas() public {
+        IFunding funding = new IndexAndEmaFunding();
+        vm.prank(address(marketGovernor));
+        perp.setFundingModule(funding);
+
+        ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
+        oldBeacon.setFail(true);
+
+        IBeacon newBeacon = new FixedBeacon(75 * Q96);
+        vm.prank(address(marketGovernor));
+        perp.setBeacon(newBeacon);
+
+        assertEq(perp.rates().fundingPerDay, int88(75 * 1e12 + 50));
+        assertEq(perp.rates().lastTouch, block.timestamp);
+    }
+
+    function _installMutableFunding(int88 rate) internal returns (MutableFunding funding) {
+        funding = new MutableFunding();
+        funding.setRate(rate);
+        vm.prank(address(marketGovernor));
+        perp.setFundingModule(funding);
+    }
+
+    function _installToggleBeacon(uint256 index) internal returns (ToggleBeacon beacon) {
+        beacon = new ToggleBeacon(index);
+        vm.prank(address(marketGovernor));
+        perp.setBeacon(beacon);
+    }
+
+    function _fundingAccrued(int88 rate, uint256 dt) internal pure returns (int256) {
+        uint256 dtDays = dt * Q96 / ONE_DAY;
+        return int256(rate) * int256(dtDays) / int256(WAD);
+    }
+
+    function _hasTopic(Vm.Log[] memory logs, bytes32 topic) internal pure returns (bool) {
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] == topic) return true;
+        }
+        return false;
     }
 }

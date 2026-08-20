@@ -428,6 +428,14 @@ library PerpLogic {
         emit CumulativesAccrued(cumls);
     }
 
+    /// @dev Like accrue, but does not read the beacon or update EMAs.
+    function accrueWithoutIndex(PerpStorage storage s, Env memory env) public returns (Snapshot memory snap) {
+        Cumulatives memory cumls;
+        (snap, cumls) = previewAccrue(s, env, 0, false);
+        s.cumls = cumls;
+        emit CumulativesAccrued(cumls);
+    }
+
     /// @dev View core of accrue: computes the snapshot and the cumulatives accrued to the current block in memory,
     /// without touching storage. accrue applies the result; previewPosition reads it to settle pending fees, so
     /// previews and write-path settlement share the same lazy-accrual math by construction.
@@ -436,8 +444,16 @@ library PerpLogic {
         view
         returns (Snapshot memory snap, Cumulatives memory cumls)
     {
+        (snap, cumls) = previewAccrue(s, env, env.modules.beacon.index().toUint128(), true);
+    }
+
+    function previewAccrue(PerpStorage storage s, Env memory env, uint128 index, bool updateEmas)
+        private
+        view
+        returns (Snapshot memory snap, Cumulatives memory cumls)
+    {
         (snap.tick, snap.sqrtAmmPrice, snap.spots.ammPrice) = PerpAmmLogic.poolState(env.poolId);
-        snap.spots.index = env.modules.beacon.index().toUint128();
+        snap.spots.index = index;
 
         Rates memory lastRates = s.rates;
         uint256 dt;
@@ -446,7 +462,7 @@ library PerpLogic {
         }
         uint256 dtDays = dt.fullMulDiv(Q96, ONE_DAY);
 
-        snap.emas = calcEmas(s.emas, snap.spots, env.emaWindow, dt);
+        snap.emas = updateEmas ? calcEmas(s.emas, snap.spots, env.emaWindow, dt) : s.emas;
         snap.markPrice = markPrice(env.modules.pricing, snap.spots, snap.emas);
 
         cumls = s.cumls;

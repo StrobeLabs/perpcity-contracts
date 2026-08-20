@@ -148,6 +148,7 @@ contract Fees is IFees, Ownable {
     }
 
     /// @notice Sets the shared utilization fee curve applied independently to the long and short sides.
+    /// @dev Batch as `perp.touch()`, this setter, `perp.touch()` in one transaction.
     function setUtilFeeCurve(uint256 newTargetUtilization, uint256 newSlopeBeforeTarget, uint256 newSlopeAfterTarget)
         external
         onlyOwner

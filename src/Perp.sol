@@ -48,9 +48,12 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// setBeacon switches the index oracle without reseeding EMA state: the index EMA deliberately
 /// carries the old beacon's history and converges to the new beacon's index over ~EMA_WINDOW, so
 /// EMA-derived pricing and funding transition smoothly rather than jumping at the switch. The
-/// admin is responsible (consistent with the module trust model) for only migrating between
-/// beacons with compatible scales and price levels, and for avoiding migrations during stressed
-/// markets, since an index jump distorts mark, funding, and health checks until the EMA converges.
+/// new beacon is read first. If the current beacon reverts or overflows uint128,
+/// funding and utilization still accrue, stored EMAs are kept, and BeaconUnreadable is emitted.
+/// The admin is responsible (consistent with the module trust model) for only migrating
+/// between beacons with compatible scales and price levels, and for avoiding migrations during
+/// stressed markets, since an index jump distorts mark, funding, and health checks until the EMA
+/// converges.
 ///
 /// @dev GOVERNED ADMIN
 /// Module addresses are changed by the market's governor - an external timelock (OpenZeppelin
@@ -287,23 +290,40 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     }
 
     /// @inheritdoc IPerp
-    /// @dev Migrates the market to a new beacon. Accrual runs against the old beacon first, so all
-    /// funding and utilization up to the switch settles on old-beacon state; rates are then
-    /// refreshed from the new beacon's spot index combined with the pre-switch index EMA.
+    /// @dev Accrual runs against the current beacon first when it can be read, so funding and
+    /// utilization up to the switch settle on old-beacon state. Rates are then refreshed from the
+    /// new beacon's spot index combined with the pre-switch index EMA.
     ///
     /// The EMA carryover is intentional: the index EMA encodes historical oracle state and blends
     /// toward the new beacon's index over ~EMA_WINDOW, so EMA-derived pricing and funding
     /// transition smoothly instead of jumping discontinuously at the switch.
     ///
-    /// Operational constraints: only migrate to a beacon whose index uses the same scale/units and
-    /// whose price level is economically compatible with the old beacon's. A large index jump
-    /// produces transient mark/funding distortion — and correspondingly distorted health checks —
-    /// until the EMA converges, so beacon switches should not be performed during stressed or
-    /// highly skewed markets.
+    /// The new beacon is read first (`index().toUint128()`), so a bad successor reverts the
+    /// whole call. If the current beacon reverts or overflows uint128, stored funding and
+    /// utilization still accrue, EMAs are left unchanged, and BeaconUnreadable is emitted so the
+    /// switch is not blocked by an unreadable oracle.
     function setBeacon(IBeacon newBeacon) external onlyGovernor notAbdicated {
-        Snapshot memory snap = PerpLogic.accrue(s, env());
+        if (address(newBeacon) == address(0)) revert ZeroAddress();
+
+        uint128 newIndex = newBeacon.index().toUint128();
+        IBeacon oldBeacon = modules.beacon;
+
+        Snapshot memory snap;
+        bool currentReadable;
+
+        // Since it can only be sent by the governor, try catch is safe to use here.
+        try oldBeacon.index() returns (uint256 val) {
+            currentReadable = val <= type(uint128).max;
+        } catch {}
+        if (currentReadable) {
+            snap = PerpLogic.accrue(s, env());
+        } else {
+            snap = PerpLogic.accrueWithoutIndex(s, env());
+            emit BeaconUnreadable(address(oldBeacon), address(newBeacon));
+        }
+
         modules.beacon = newBeacon;
-        snap.spots.index = newBeacon.index().toUint128();
+        snap.spots.index = newIndex;
         PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
         emit SetBeacon(address(newBeacon));
     }
