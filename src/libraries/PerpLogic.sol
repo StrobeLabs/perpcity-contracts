@@ -118,7 +118,8 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 ///
 /// Risk checks also enforce utilization bounds and price-impact bounds. Trades or liquidity removals revert if they
 /// would leave taker open interest above available capacity. Swaps revert if the post-swap AMM price is outside the
-/// sqrt-price bounds returned by the PriceImpact module.
+/// sqrt-price bounds returned by the PriceImpact module, relaxed on whichever side excludes the pre-swap price so
+/// that an AMM stranded outside the band can still converge on the mark (see IPriceImpact).
 ///
 /// @dev TRUST ASSUMPTIONS
 /// Modules are trusted market configuration. A malicious or misconfigured module can affect mark price, funding,

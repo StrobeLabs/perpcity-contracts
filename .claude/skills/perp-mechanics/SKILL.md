@@ -135,8 +135,34 @@ The live AMM price is deliberately **not** an input. It remains the execution pr
 impact, LP accounting, and capacity, but weighting it into the mark would let a single swap move PnL, margin
 health, and liquidation eligibility inside one transaction. Do not reintroduce `ammPrice` into the mark.
 
-`IPriceImpact.sqrtPriceBounds` bounds post-swap AMM movement (production module: symmetric around the AMM EMA);
-swaps outside the returned bounds revert `PriceImpactTooHigh`.
+### Price-impact band
+
+`IPriceImpact.sqrtPriceBounds` bounds post-swap AMM movement; swaps outside the accepted range revert
+`PriceImpactTooHigh`. The production module returns a band symmetric around the **mark**, not the AMM or its EMA:
+
+```
+lower = mark * (1 - priceImpactBound)      upper = mark * (1 + priceImpactBound)
+```
+
+Anchoring to anything that follows the AMM is a ratchet — push the price to the edge, wait for the anchor to
+follow, repeat. Anchoring to the mark caps total divergence, because the mark is itself bounded relative to the
+index: the AMM can sit at most `(1 + m) * (1 + δ)` above the index and `(1 - m) * (1 - δ)` below it, where `m` is
+`Pricing.maxPremiumRatio` and `δ` is `PriceImpact.priceImpactBound`. The two modules are therefore tightly coupled;
+choose `m` and `δ` together against margin ratios, maximum position size, and directional liquidity. Both are
+required to be strictly below `WAD`.
+
+`PerpAmmLogic.swap` then relaxes whichever side of the band excludes the **pre-swap** price, using the exact
+`snap.sqrtAmmPrice`:
+
+```
+accepted = [min(sqrtMin, sqrtPreSwap), max(sqrtMax, sqrtPreSwap)]
+```
+
+Inside the band that is a no-op. Outside it — after a mark move, a tightened `δ`, or a market created away from the
+index — it keeps the corrective direction open: the AMM may travel toward the mark, as far as the opposite bound
+(so a corrective swap may overshoot past the mark), but never farther away. Two consequences: a module cannot block
+a corrective swap or halt the market, and an index jump large enough to relocate the band past the AMM lets a single
+trade carry the AMM the whole way, which can make a wave of positions liquidatable at once.
 
 ## Withdrawal controller and TVL cap
 

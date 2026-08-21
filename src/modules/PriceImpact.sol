@@ -7,46 +7,53 @@ import {Q96, WAD} from "../libraries/Constants.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 
 /// @title PriceImpact
-/// @notice Bounds AMM movement symmetrically around the AMM EMA reference price.
+/// @notice Bounds AMM movement symmetrically around the mark price: [mark * (1 - bound), mark * (1 + bound)].
+/// @dev See IPriceImpact for why the band is anchored to the mark, how PerpAmmLogic relaxes it toward the mark, and
+///      how this bound composes with the pricing module's premium bound.
+/// @dev The relaxation carries a cost specific to this band: an index jump that relocates the band past the AMM lets
+///      a single trade carry the AMM the whole way to the new mark, which can make a wave of positions liquidatable
+///      at once.
 contract PriceImpact is IPriceImpact, Ownable {
     using FixedPointMathLib for uint256;
 
-    /// @notice Maximum accepted price impact bound, equal to 100%.
-    uint256 public constant MAX_PRICE_IMPACT_BOUND = WAD;
-
-    /// @notice The symmetric price impact bound, WAD-scaled.
+    /// @notice The symmetric price impact bound, WAD-scaled. Zero pins the AMM to the mark.
     uint256 public priceImpactBound;
 
     event PriceImpactBoundSet(uint256 priceImpactBound);
 
+    /// @notice Thrown when the configured price impact bound is not strictly below 100%.
     error PriceImpactBoundTooHigh();
 
+    /// @param owner The initial owner allowed to update the price impact bound.
+    /// @param initialPriceImpactBound WAD-scaled bound, strictly below WAD. Example: 0.1e18 is 10%.
     constructor(address owner, uint256 initialPriceImpactBound) {
         _initializeOwner(owner);
         _setPriceImpactBound(initialPriceImpactBound);
     }
 
     /// @notice Updates the symmetric price impact bound.
-    /// @param newPriceImpactBound The new bound, WAD-scaled.
+    /// @dev Applies from the next swap. Tightening below the current AMM/mark divergence does not strand the market,
+    ///      because the convergence relaxation still admits swaps toward the mark.
+    /// @param newPriceImpactBound The new bound, WAD-scaled, strictly below WAD.
     function setPriceImpactBound(uint256 newPriceImpactBound) external onlyOwner {
         _setPriceImpactBound(newPriceImpactBound);
     }
 
     /// @inheritdoc IPriceImpact
-    function sqrtPriceBounds(uint256, uint256, uint256 emaAmmPrice, uint256)
+    /// @dev A bound below WAD keeps the floor positive for a nonzero mark, so no swap can reach zero. The mark is
+    ///      fixed within a block unless the beacon reports a new index, so the band cannot move mid-transaction.
+    function sqrtPriceBounds(uint256, uint256, uint256, uint256, uint256 markPrice)
         external
         view
         override
         returns (uint256 sqrtMin, uint256 sqrtMax)
     {
-        uint256 bound = priceImpactBound;
-
-        sqrtMin = emaAmmPrice.mulWad(WAD - bound).mulSqrt(Q96);
-        sqrtMax = emaAmmPrice.mulWad(WAD + bound).mulSqrt(Q96);
+        sqrtMin = markPrice.mulWad(WAD - priceImpactBound).mulSqrt(Q96);
+        sqrtMax = markPrice.mulWad(WAD + priceImpactBound).mulSqrt(Q96);
     }
 
     function _setPriceImpactBound(uint256 newPriceImpactBound) internal {
-        require(newPriceImpactBound <= MAX_PRICE_IMPACT_BOUND, PriceImpactBoundTooHigh());
+        require(newPriceImpactBound < WAD, PriceImpactBoundTooHigh());
         priceImpactBound = newPriceImpactBound;
         emit PriceImpactBoundSet(newPriceImpactBound);
     }
