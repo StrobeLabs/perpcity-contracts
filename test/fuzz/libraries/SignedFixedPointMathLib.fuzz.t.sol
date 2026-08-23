@@ -17,16 +17,6 @@ contract SignedFixedPointMathLibHarness {
     function fullMulGte(uint256 a, uint256 b, uint256 x, uint256 y) external pure returns (bool) {
         return SignedFixedPointMathLib.fullMulGte(a, b, x, y);
     }
-
-    function healthRatioImproved(
-        int256 equityAfter,
-        uint256 valAfter,
-        int256 equityBefore,
-        uint256 valBefore,
-        bool strict
-    ) external pure returns (bool) {
-        return SignedFixedPointMathLib.healthRatioImproved(equityAfter, valAfter, equityBefore, valBefore, strict);
-    }
 }
 
 contract SignedFixedPointMathLibFuzzTest is Test {
@@ -147,35 +137,5 @@ contract SignedFixedPointMathLibFuzzTest is Test {
         int256 cmp = _cmpProducts(a, b, x, y);
         assertEq(h.fullMulGt(a, b, x, y), cmp > 0, "fullMulGt");
         assertEq(h.fullMulGte(a, b, x, y), cmp >= 0, "fullMulGte");
-    }
-
-    function testFuzz_healthRatioImproved_matchesOracle(
-        int256 equityAfter,
-        uint256 valAfter,
-        int256 equityBefore,
-        uint256 valBefore,
-        bool strict
-    ) public view {
-        bool improved;
-        if (equityBefore < 0 && equityAfter >= 0) {
-            improved = true;
-        } else if (equityBefore >= 0 && equityAfter < 0) {
-            improved = false;
-        } else {
-            uint256 afterDen = valAfter == 0 ? 1 : valAfter;
-            uint256 beforeDen = valBefore == 0 ? 1 : valBefore;
-            int256 cmp;
-            if (equityAfter >= 0) {
-                cmp = _cmpProducts(uint256(equityAfter), beforeDen, uint256(equityBefore), afterDen);
-            } else {
-                cmp = _cmpProducts(
-                    FixedPointMathLib.abs(equityAfter), beforeDen, FixedPointMathLib.abs(equityBefore), afterDen
-                );
-                cmp = -cmp;
-            }
-            improved = strict ? cmp > 0 : cmp >= 0;
-        }
-
-        assertEq(h.healthRatioImproved(equityAfter, valAfter, equityBefore, valBefore, strict), improved);
     }
 }

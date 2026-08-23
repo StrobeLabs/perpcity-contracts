@@ -48,27 +48,6 @@ library SignedFixedPointMathLib {
         return _fullMulCmp(a, b, x, y, true);
     }
 
-    /// @dev Signed equity/value health-ratio compare. Zero value is treated as denominator 1.
-    function healthRatioImproved(
-        int256 equityAfter,
-        uint256 valAfter,
-        int256 equityBefore,
-        uint256 valBefore,
-        bool strict
-    ) internal pure returns (bool) {
-        if (equityBefore < 0 && equityAfter >= 0) return true;
-        if (equityBefore >= 0 && equityAfter < 0) return false;
-
-        uint256 afterDen = valAfter == 0 ? 1 : valAfter;
-        uint256 beforeDen = valBefore == 0 ? 1 : valBefore;
-        uint256 afterMag = FixedPointMathLib.abs(equityAfter);
-        uint256 beforeMag = FixedPointMathLib.abs(equityBefore);
-
-        return equityAfter >= 0
-            ? _fullMulCmp(afterMag, beforeDen, beforeMag, afterDen, !strict)
-            : _fullMulCmp(beforeMag, afterDen, afterMag, beforeDen, !strict);
-    }
-
     function _fullMulCmp(uint256 a, uint256 b, uint256 x, uint256 y, bool orEqual) private pure returns (bool) {
         (uint256 aHi, uint256 aLo) = _mul512(a, b);
         (uint256 xHi, uint256 xLo) = _mul512(x, y);

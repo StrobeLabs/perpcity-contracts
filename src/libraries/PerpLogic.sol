@@ -101,6 +101,9 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 /// ratio is the buffer that must absorb these closing costs: modules must set it comfortably above the liquidation-fee
 /// rate plus the total swap-fee rate plus a slippage allowance, or boundary liquidations can realize bad debt.
 ///
+/// Partial taker liquidation compares pre and post-health using the same snap.markPrice. The liquidation swap may
+/// refresh AMM rate but does not evaluate the remaining exposure using the latest price.
+///
 /// Margin ratios are snapshots, not live values: init/liq/backstop thresholds are read from the MarginRatios module
 /// only when a position's risk profile is created — maker open, taker open, or maker-to-taker conversion — and are
 /// stored on the position. Margin and exposure adjustments (including adjustTaker exposure increases) re-check health
@@ -550,7 +553,17 @@ library PerpLogic {
         pure
         returns (bool)
     {
-        return SignedFixedPointMathLib.healthRatioImproved(equityAfter, valAfter, equityBefore, valBefore, true);
+        if (equityBefore < 0 && equityAfter >= 0) return true;
+        if (equityBefore >= 0 && equityAfter < 0) return false;
+
+        uint256 afterDen = valAfter == 0 ? 1 : valAfter;
+        uint256 beforeDen = valBefore == 0 ? 1 : valBefore;
+        uint256 afterMag = equityAfter.abs();
+        uint256 beforeMag = equityBefore.abs();
+
+        return equityAfter >= 0
+            ? afterMag.fullMulGt(beforeDen, beforeMag, afterDen)
+            : beforeMag.fullMulGt(afterDen, afterMag, beforeDen);
     }
 
     function calcCapacity(uint160 sqrtAmmPrice, uint160 sqrtPriceLower, uint160 sqrtPriceUpper, uint128 liquidity)

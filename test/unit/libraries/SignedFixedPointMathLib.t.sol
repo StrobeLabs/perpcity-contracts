@@ -19,7 +19,7 @@ contract SignedFixedPointMathLibTest is Test {
         assertEq(int256(3).sFullMulDiv(1, 2, true), 2);
     }
 
-    function testFuzz_fullMulGt_noOverflow() public pure {
+    function test_fullMulGt_noOverflow() public pure {
         assertTrue(SignedFixedPointMathLib.fullMulGt(3, 4, 2, 5));
         assertFalse(SignedFixedPointMathLib.fullMulGt(2, 5, 3, 4));
         assertFalse(SignedFixedPointMathLib.fullMulGt(6, 7, 14, 3));
