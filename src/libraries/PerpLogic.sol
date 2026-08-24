@@ -422,16 +422,13 @@ library PerpLogic {
     }
 
     function accrue(PerpStorage storage s, Env memory env) public returns (Snapshot memory snap) {
-        Cumulatives memory cumls;
-        (snap, cumls) = previewAccrue(s, env);
-        s.cumls = cumls;
-        emit CumulativesAccrued(cumls);
+        return accrue(s, env, env.modules.beacon.index().toUint128());
     }
 
-    /// @dev Like accrue, but does not read the beacon or update EMAs.
-    function accrueWithoutIndex(PerpStorage storage s, Env memory env) public returns (Snapshot memory snap) {
+    /// @dev Like accrue, but uses `index` as the spot observation and does not read the beacon.
+    function accrue(PerpStorage storage s, Env memory env, uint128 index) public returns (Snapshot memory snap) {
         Cumulatives memory cumls;
-        (snap, cumls) = previewAccrue(s, env, 0, false);
+        (snap, cumls) = previewAccrue(s, env, index);
         s.cumls = cumls;
         emit CumulativesAccrued(cumls);
     }
@@ -444,10 +441,10 @@ library PerpLogic {
         view
         returns (Snapshot memory snap, Cumulatives memory cumls)
     {
-        (snap, cumls) = previewAccrue(s, env, env.modules.beacon.index().toUint128(), true);
+        (snap, cumls) = previewAccrue(s, env, env.modules.beacon.index().toUint128());
     }
 
-    function previewAccrue(PerpStorage storage s, Env memory env, uint128 index, bool updateEmas)
+    function previewAccrue(PerpStorage storage s, Env memory env, uint128 index)
         private
         view
         returns (Snapshot memory snap, Cumulatives memory cumls)
@@ -462,7 +459,7 @@ library PerpLogic {
         }
         uint256 dtDays = dt.fullMulDiv(Q96, ONE_DAY);
 
-        snap.emas = updateEmas ? calcEmas(s.emas, snap.spots, env.emaWindow, dt) : s.emas;
+        snap.emas = calcEmas(s.emas, snap.spots, env.emaWindow, dt);
         snap.markPrice = markPrice(env.modules.pricing, snap.spots, snap.emas);
 
         cumls = s.cumls;

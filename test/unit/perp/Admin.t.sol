@@ -424,7 +424,7 @@ contract AdminTest is Base {
         assertEq(perp.cumulatives().fundingX96, fundingAfter);
     }
 
-    function test_setBeacon_UnreadableCurrent_KeepsStoredEmas() public {
+    function test_setBeacon_UnreadableCurrent_SameBlockKeepsEmas() public {
         IFunding funding = new IndexAndEmaFunding();
         vm.prank(address(marketGovernor));
         perp.setFundingModule(funding);
@@ -438,6 +438,90 @@ contract AdminTest is Base {
 
         assertEq(perp.rates().fundingPerDay, int88(75 * 1e12 + 50));
         assertEq(perp.rates().lastTouch, block.timestamp);
+    }
+
+    function test_setBeacon_OutgoingBeaconUnreadable_AdvancesIndexEmaTowardIncoming() public {
+        IFunding funding = new IndexAndEmaFunding();
+        vm.prank(address(marketGovernor));
+        perp.setFundingModule(funding);
+
+        ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
+        oldBeacon.setFail(true);
+
+        skip(EMA_WINDOW);
+
+        IBeacon newBeacon = new FixedBeacon(75 * Q96);
+        vm.prank(address(marketGovernor));
+        perp.setBeacon(newBeacon);
+
+        // 50 + 25 * (1 - 1/e) ≈ 65.8 → 65 whole dollars
+        assertEq(perp.rates().fundingPerDay, int88(75 * 1e12 + 65));
+    }
+
+    function test_setBeacon_OutgoingBeaconReadable_IdleIntervalBlendsTowardOutgoing() public {
+        IFunding funding = new IndexAndEmaFunding();
+        vm.prank(address(marketGovernor));
+        perp.setFundingModule(funding);
+
+        skip(EMA_WINDOW);
+
+        IBeacon newBeacon = new FixedBeacon(75 * Q96);
+        vm.prank(address(marketGovernor));
+        perp.setBeacon(newBeacon);
+
+        assertEq(perp.rates().fundingPerDay, int88(75 * 1e12 + 50));
+    }
+
+    function test_setBeacon_OutgoingBeaconReadable_DoesNotRereadOutgoingBeacon() public {
+        ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
+        IBeacon newBeacon = new FixedBeacon(75 * Q96);
+
+        vm.expectCall(address(oldBeacon), abi.encodeCall(IBeacon.index, ()), 1);
+        vm.prank(address(marketGovernor));
+        perp.setBeacon(newBeacon);
+    }
+
+    function test_setBeacon_OutgoingBeaconUnreadable_DoesNotRereadOutgoingBeacon() public {
+        ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
+        oldBeacon.setFail(true);
+        IBeacon newBeacon = new FixedBeacon(75 * Q96);
+
+        vm.expectCall(address(oldBeacon), abi.encodeCall(IBeacon.index, ()), 1);
+        vm.prank(address(marketGovernor));
+        perp.setBeacon(newBeacon);
+    }
+
+    function test_setBeacon_OutgoingBeaconUnreadable_AdvancesAmmEmaFromPool() public {
+        ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
+
+        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.startPrank(MAKER_1_OPENER);
+        USDC.safeApprove(address(perp), MAKER_1_MARGIN);
+        perp.openMaker(maker1Params);
+        vm.stopPrank();
+
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        perp.openTaker(taker1Params);
+        vm.stopPrank();
+
+        (,, uint256 ammPrice,) = perp.poolState();
+        assertGt(ammPrice, INITIAL_INDEX);
+
+        oldBeacon.setFail(true);
+        skip(EMA_WINDOW);
+
+        vm.recordLogs();
+        IBeacon newBeacon = new FixedBeacon(75 * Q96);
+        vm.prank(address(marketGovernor));
+        perp.setBeacon(newBeacon);
+
+        PricePair memory emas = _lastEmas(vm.getRecordedLogs());
+        assertGt(emas.ammPrice, INITIAL_INDEX, "emaAmm must blend toward live AMM");
+        assertLt(emas.ammPrice, ammPrice);
+        assertGt(emas.index, INITIAL_INDEX, "emaIndex must blend toward incoming");
+        assertLt(emas.index, 75 * Q96);
     }
 
     function _installMutableFunding(int88 rate) internal returns (MutableFunding funding) {
@@ -463,5 +547,15 @@ contract AdminTest is Base {
             if (logs[i].topics[0] == topic) return true;
         }
         return false;
+    }
+
+    function _lastEmas(Vm.Log[] memory logs) internal pure returns (PricePair memory emas) {
+        for (uint256 i = logs.length; i > 0; --i) {
+            if (logs[i - 1].topics[0] == RatesAndEmasRefreshed.selector) {
+                (, emas) = abi.decode(logs[i - 1].data, (Rates, PricePair));
+                return emas;
+            }
+        }
+        revert("RatesAndEmasRefreshed not found");
     }
 }

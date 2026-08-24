@@ -45,15 +45,15 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// margin requirements, liquidation eligibility, and whether trades are accepted.
 ///
 /// @dev BEACON MIGRATION
-/// setBeacon switches the index oracle without reseeding EMA state: the index EMA deliberately
-/// carries the old beacon's history and converges to the new beacon's index over ~EMA_WINDOW, so
-/// EMA-derived pricing and funding transition smoothly rather than jumping at the switch. The
-/// new beacon is read first. If the current beacon reverts or overflows uint128,
-/// funding and utilization still accrue, stored EMAs are kept, and BeaconUnreadable is emitted.
-/// The admin is responsible (consistent with the module trust model) for only migrating
-/// between beacons with compatible scales and price levels, and for avoiding migrations during
-/// stressed markets, since an index jump distorts mark, funding, and health checks until the EMA
-/// converges.
+/// setBeacon switches the index oracle. The new beacon is read first. If the current
+/// beacon is readable, funding and utilization accrue on old-beacon state and the index
+/// EMA carries that history, converging to the new beacon over ~EMA_WINDOW. If the
+/// current beacon reverts or overflows uint128, funding and utilization still accrue,
+/// both EMAs advance using the validated incoming index as the spot observation, and
+/// BeaconUnreadable is emitted. The admin is responsible (consistent with the module
+/// trust model) for only migrating between beacons with compatible scales and price
+/// levels, and for avoiding migrations during stressed markets, since an index jump
+/// distorts mark, funding, and health checks until the EMA converges.
 ///
 /// @dev GOVERNED ADMIN
 /// Module addresses are changed by the market's governor - an external timelock (OpenZeppelin
@@ -291,39 +291,36 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
 
     /// @inheritdoc IPerp
     /// @dev Accrual runs against the current beacon first when it can be read, so funding and
-    /// utilization up to the switch settle on old-beacon state. Rates are then refreshed from the
-    /// new beacon's spot index combined with the pre-switch index EMA.
-    ///
-    /// The EMA carryover is intentional: the index EMA encodes historical oracle state and blends
-    /// toward the new beacon's index over ~EMA_WINDOW, so EMA-derived pricing and funding
-    /// transition smoothly instead of jumping discontinuously at the switch.
-    ///
-    /// The new beacon is read first (`index().toUint128()`), so a bad successor reverts the
-    /// whole call. If the current beacon reverts or overflows uint128, stored funding and
-    /// utilization still accrue, EMAs are left unchanged, and BeaconUnreadable is emitted so the
-    /// switch is not blocked by an unreadable oracle.
+    /// utilization up to the switch settle on old-beacon state. The outgoing beacon is
+    /// read once and passed into accrue. If that read reverts or overflows, accrue uses the incoming
+    /// index.
     function setBeacon(IBeacon newBeacon) external onlyGovernor notAbdicated {
         if (address(newBeacon) == address(0)) revert ZeroAddress();
 
-        uint128 newIndex = newBeacon.index().toUint128();
-        IBeacon oldBeacon = modules.beacon;
+        uint128 incomingIndex = newBeacon.index().toUint128();
+        IBeacon outgoingBeacon = modules.beacon;
 
         Snapshot memory snap;
-        bool currentReadable;
+        uint128 outgoingIndex;
+        bool isOutgoingBeaconReadable;
 
         // Since it can only be sent by the governor, try catch is safe to use here.
-        try oldBeacon.index() returns (uint256 val) {
-            currentReadable = val <= type(uint128).max;
+        try outgoingBeacon.index() returns (uint256 outgoingBeaconValue) {
+            if (outgoingBeaconValue <= type(uint128).max) {
+                isOutgoingBeaconReadable = true;
+                outgoingIndex = outgoingBeaconValue.toUint128();
+            }
         } catch {}
-        if (currentReadable) {
-            snap = PerpLogic.accrue(s, env());
+
+        if (isOutgoingBeaconReadable) {
+            snap = PerpLogic.accrue(s, env(), outgoingIndex);
         } else {
-            snap = PerpLogic.accrueWithoutIndex(s, env());
-            emit BeaconUnreadable(address(oldBeacon), address(newBeacon));
+            snap = PerpLogic.accrue(s, env(), incomingIndex);
+            emit BeaconUnreadable(address(outgoingBeacon), address(newBeacon));
         }
 
         modules.beacon = newBeacon;
-        snap.spots.index = newIndex;
+        snap.spots.index = incomingIndex;
         PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
         emit SetBeacon(address(newBeacon));
     }
