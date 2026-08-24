@@ -6,6 +6,7 @@ import "./libraries/Events.sol";
 import "./libraries/Constants.sol";
 import "./libraries/Structs.sol";
 import {PerpLogic} from "./libraries/PerpLogic.sol";
+import {SafeBeaconIndex} from "./libraries/SafeBeaconIndex.sol";
 import {PerpPreviewLogic} from "./libraries/PerpPreviewLogic.sol";
 import {PerpLiquidationLogic} from "./libraries/PerpLiquidationLogic.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
@@ -45,15 +46,13 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// margin requirements, liquidation eligibility, and whether trades are accepted.
 ///
 /// @dev BEACON MIGRATION
-/// setBeacon switches the index oracle. The new beacon is read first. If the current
-/// beacon is readable, funding and utilization accrue on old-beacon state and the index
-/// EMA carries that history, converging to the new beacon over ~EMA_WINDOW. If the
-/// current beacon reverts or overflows uint128, funding and utilization still accrue,
-/// both EMAs advance using the validated incoming index as the spot observation, and
-/// BeaconUnreadable is emitted. The admin is responsible (consistent with the module
-/// trust model) for only migrating between beacons with compatible scales and price
-/// levels, and for avoiding migrations during stressed markets, since an index jump
-/// distorts mark, funding, and health checks until the EMA converges.
+/// setBeacon switches the index oracle. The new beacon is validated first. If the current beacon is readable,
+/// funding and utilization accrue on old-beacon state and the index EMA carries that history, converging to
+/// the new beacon over ~EMA_WINDOW. If the current beacon cannot be read, funding and utilization still
+/// accrue using the incoming index as the spot observation, and BeaconRecoveryUsed is emitted. The admin is
+/// responsible (consistent with the module trust model) for only migrating between beacons with compatible
+/// scales and price levels, and for avoiding migrations during stressed markets, since an index jump distorts
+/// mark, funding, and health checks until the EMA converges.
 ///
 /// @dev GOVERNED ADMIN
 /// Module addresses are changed by the market's governor - an external timelock (OpenZeppelin
@@ -86,7 +85,7 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// creator - can rotate the controller and loosen its protections; the market owner (the controller's
 /// guardian) can only restrict. See WithdrawalController for the full trust model.
 contract Perp is IPerp, IUnlockCallback, Ownable {
-    using SafeCastLib for *;
+    using SafeCastLib for uint256;
 
     IProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER;
     uint256 public immutable EMA_WINDOW;
@@ -297,26 +296,25 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     function setBeacon(IBeacon newBeacon) external onlyGovernor notAbdicated {
         if (address(newBeacon) == address(0)) revert ZeroAddress();
 
-        uint128 incomingIndex = newBeacon.index().toUint128();
+        uint128 incomingIndex = SafeBeaconIndex.read(newBeacon);
         IBeacon outgoingBeacon = modules.beacon;
 
         Snapshot memory snap;
         uint128 outgoingIndex;
         bool isOutgoingBeaconReadable;
 
-        // Since it can only be sent by the governor, try catch is safe to use here.
-        try outgoingBeacon.index() returns (uint256 outgoingBeaconValue) {
-            if (outgoingBeaconValue <= type(uint128).max) {
-                isOutgoingBeaconReadable = true;
-                outgoingIndex = outgoingBeaconValue.toUint128();
-            }
+        // Since beacon can only be set by the governor, its safe to use try catch.
+        try outgoingBeacon.indexWithTimestamp() returns (uint256 rawIndex, uint256 updatedAt) {
+            isOutgoingBeaconReadable = updatedAt <= block.timestamp && block.timestamp - updatedAt <= LATENCY
+                && rawIndex >= MIN_INDEX_X96 && rawIndex <= MAX_INDEX_X96;
+            if (isOutgoingBeaconReadable) outgoingIndex = rawIndex.toUint128();
         } catch {}
 
         if (isOutgoingBeaconReadable) {
             snap = PerpLogic.accrue(s, env(), outgoingIndex);
         } else {
             snap = PerpLogic.accrue(s, env(), incomingIndex);
-            emit BeaconUnreadable(address(outgoingBeacon), address(newBeacon));
+            emit BeaconRecoveryUsed(address(outgoingBeacon), address(newBeacon));
         }
 
         modules.beacon = newBeacon;

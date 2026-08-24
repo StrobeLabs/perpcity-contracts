@@ -14,6 +14,7 @@ import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SignedFixedPointMathLib} from "./SignedFixedPointMathLib.sol";
+import {SafeBeaconIndex} from "./SafeBeaconIndex.sol";
 import {BalanceDelta as Delta, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
@@ -423,10 +424,9 @@ library PerpLogic {
     }
 
     function accrue(PerpStorage storage s, Env memory env) public returns (Snapshot memory snap) {
-        return accrue(s, env, env.modules.beacon.index().toUint128());
+        return accrue(s, env, SafeBeaconIndex.read(env.modules.beacon));
     }
 
-    /// @dev Like accrue, but uses `index` as the spot observation and does not read the beacon.
     function accrue(PerpStorage storage s, Env memory env, uint128 index) public returns (Snapshot memory snap) {
         Cumulatives memory cumls;
         (snap, cumls) = previewAccrue(s, env, index);
@@ -442,7 +442,7 @@ library PerpLogic {
         view
         returns (Snapshot memory snap, Cumulatives memory cumls)
     {
-        (snap, cumls) = previewAccrue(s, env, env.modules.beacon.index().toUint128());
+        (snap, cumls) = previewAccrue(s, env, SafeBeaconIndex.read(env.modules.beacon));
     }
 
     function previewAccrue(PerpStorage storage s, Env memory env, uint128 index)

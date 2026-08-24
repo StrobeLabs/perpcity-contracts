@@ -2,6 +2,7 @@
 pragma solidity 0.8.30;
 
 error Abdicated();
+error BeaconMissesIndexWithTimestamp();
 error DeadlineExpired();
 error ZeroDelta();
 error ZeroAddress();
@@ -16,6 +17,7 @@ error MaxAmtExceeded();
 error NegativeEquity();
 error NegativeMargin();
 error NotPoolManager();
+error PriceOutsideRange();
 error InvalidCallbackAction();
 error NotLiquidatable();
 error NonMakerPosition();
@@ -32,6 +34,7 @@ error LongUtilizationExceeded();
 error ShortUtilizationExceeded();
 error InsufficientLiquidityToFill();
 error ReduceOnlyViolated();
+error StaleBeaconIndex();
 
 /* WITHDRAWAL CONTROLLER */
 

@@ -22,8 +22,8 @@ Run `forge fmt --check` and the affected partition before committing. CI (`FOUND
 `sizes`, `unit`, `fuzz`, `invariant`, plus `lint`/`build`/`test` aggregate jobs that exist only to satisfy the
 branch ruleset — do not delete them or make them conditional; a skipped required check counts as passing.
 
-`optimizer_runs = 1` is deliberate: `PerpFactory` (20.4 KB), `PerpLogic` (19.5 KB), and `PerpLiquidationLogic`
-(17.8 KB) are within a few KB of the 24,576-byte limit. Re-run the `--sizes` command after adding code to any
+`optimizer_runs = 1` is deliberate: `PerpFactory` (21.0 KB), `PerpLogic` (19.5 KB), and `PerpLiquidationLogic`
+(17.6 KB) are within a few KB of the 24,576-byte limit. Re-run the `--sizes` command after adding code to any
 of them or to `Perp`.
 
 ## Layout
@@ -98,10 +98,11 @@ Naming a new contract accordingly is what puts it in the right job.
 - `test/unit/**` inherits `Base` from `test/UnitBase.sol`; `test/fuzz/**` and `test/invariant/**` inherit a
   *different* `Base` from `test/Base.sol`. Check the import before reusing a constant or helper name.
 - Both bases `vm.etch` a real V4 PoolManager (`utils/PoolManagerBytecode.sol`), deploy `TestnetUSDC` to the
-  `USDC` constant address, wire an `IdentityBeacon` + `ECDSAVerifier`, and stand up an OZ timelock as governor.
-  `UnitBase` exposes `updateBeacon(index)` and ready-made maker/taker param structs; `test/Base.sol` instead
-  exposes `deployAndRegisterBeacon()` / `deployBeaconAndPerp(...)` overloads. Verifier nonces are strictly
-  sequential, so beacon updates must be pushed in order.
+  `USDC` constant address, wire a `TimestampedBeacon` as the market index, and stand up an OZ timelock as governor.
+  `UnitBase` exposes `updateBeacon(index)` (a live mock write) and ready-made maker/taker param structs;
+  `test/Base.sol` instead exposes `deployAndRegisterBeacon()` / `deployBeaconAndPerp(...)` overloads. Default
+  harness beacons report `block.timestamp` so time-warp tests stay fresh; IdentityBeacon uses constructor/`update`
+  time and is covered by `test_setBeacon_IdentityBeaconStale_Recovers`.
 - Heavy fuzz tests carry per-test `/// forge-config: default.fuzz.runs` / `ci.fuzz.runs` annotations. The `ci`
   profile's global 800k default is sized for cheap pure/view tests only — annotate anything expensive.
 - When fixing a bug, add a test that fails against the reintroduced bug. Verify by temporarily reverting the fix.

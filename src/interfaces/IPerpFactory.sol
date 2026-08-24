@@ -31,10 +31,6 @@ interface IPerpFactory {
 
     /// @notice Thrown when callback is attempted by any caller other than the PoolManager contract.
     error NotPoolManager();
-    /// @notice Thrown when the starting square root price is less than MIN_SQRT_PRICE_X96.
-    error StartingPriceTooLow();
-    /// @notice Thrown when the starting square root price is greater than MAX_SQRT_PRICE_X96.
-    error StartingPriceTooHigh();
     /// @notice Thrown when the EMA window is 0.
     error EmaWindowTooLow();
     /// @notice Thrown when the withdrawal-controller implementation has no runtime code.
