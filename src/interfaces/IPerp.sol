@@ -110,7 +110,8 @@ interface IPerp {
     /// @param selector The selector to disable.
     function abdicate(bytes4 selector) external;
 
-    /// @notice Migrates the market to a new index beacon. Governor only.
+    /// @notice Migrates the market to a new index beacon. Governor only. A reverting or
+    /// overflowing outgoing beacon does not block the transfer.
     /// @param newBeacon The successor beacon.
     function setBeacon(IBeacon newBeacon) external;
 

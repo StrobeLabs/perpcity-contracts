@@ -422,8 +422,13 @@ library PerpLogic {
     }
 
     function accrue(PerpStorage storage s, Env memory env) public returns (Snapshot memory snap) {
+        return accrue(s, env, env.modules.beacon.index().toUint128());
+    }
+
+    /// @dev Like accrue, but uses `index` as the spot observation and does not read the beacon.
+    function accrue(PerpStorage storage s, Env memory env, uint128 index) public returns (Snapshot memory snap) {
         Cumulatives memory cumls;
-        (snap, cumls) = previewAccrue(s, env);
+        (snap, cumls) = previewAccrue(s, env, index);
         s.cumls = cumls;
         emit CumulativesAccrued(cumls);
     }
@@ -436,8 +441,16 @@ library PerpLogic {
         view
         returns (Snapshot memory snap, Cumulatives memory cumls)
     {
+        (snap, cumls) = previewAccrue(s, env, env.modules.beacon.index().toUint128());
+    }
+
+    function previewAccrue(PerpStorage storage s, Env memory env, uint128 index)
+        private
+        view
+        returns (Snapshot memory snap, Cumulatives memory cumls)
+    {
         (snap.tick, snap.sqrtAmmPrice, snap.spots.ammPrice) = PerpAmmLogic.poolState(env.poolId);
-        snap.spots.index = env.modules.beacon.index().toUint128();
+        snap.spots.index = index;
 
         Rates memory lastRates = s.rates;
         uint256 dt;
