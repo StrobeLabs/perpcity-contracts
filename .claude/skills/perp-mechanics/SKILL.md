@@ -1,0 +1,164 @@
+---
+name: perp-mechanics
+description: Deep reference for PerpCity market accounting — storage layout, lazy accrual, funding and utilization, maker capacity, swap fees and bad-debt socialization, margin-ratio snapshots, liquidation and backstop gates, mark pricing, and the withdrawal controller. TRIGGER when editing or reviewing src/libraries/Perp*Logic.sol, src/modules/**, src/WithdrawalController.sol, Structs.sol, or when reasoning about solvency, position health, or invariant failures in perpcity-contracts.
+---
+
+# PerpCity market mechanics
+
+Read `AGENTS.md` first for layout, roles, and commands. This file is the economic model only.
+
+`src/libraries/PerpLogic.sol` carries an authoritative doc header — treat it as the source of truth and update
+it alongside any change here.
+
+## Storage
+
+`PerpStorage` lives once in `Perp`; libraries mutate it through a storage pointer plus an `Env memory`
+(`{modules, poolId, emaWindow}`). Per-position state is split across three mappings keyed by the same `posId`:
+
+- `positions[id]` — `Position`: signed `delta` (perp/USD inventory or debt), `margin`, the three snapshotted
+  margin ratios, and `lastCumlFundingX96`.
+- `makers[id]` — `Maker`: tick range, `liquidity`, LP-fee and utilization-earning checkpoints, per-maker
+  `Capacity`, X64 capacity rounding remainders, and `MakerFunding` checkpoints.
+- `takers[id]` — `Taker`: utilization-payment checkpoints.
+
+**Position type is derived, not stored:** `makers[id].liquidity != 0` means maker, otherwise taker. `Perp` guards
+entry points with `NonMakerPosition` / `NonTakerPosition` on exactly that test. Existence is `positionOwner[id]
+!= address(0)` and nothing else — valid positions can transiently hold zero-valued economic fields, and
+conversion changes which detail struct is populated.
+
+Aggregates: `oi` (long/short taker OI), `cap` (maker-supplied capacity), `emas` + `cumls` + `rates` (price and
+rate accounting), `feeFund` (`insurance`/`creatorFees`/`protocolFees`, all `uint80`), `solvencyState`
+(`badDebt` + `totalMargin`, one slot), `ticks[tick]` (per-tick funding and LP-fee outside-growth).
+
+`totalMargin` is withdrawable active collateral: settled margin, unclaimed position profits, and insurance
+already consumed to cover realized losses. `accountedTvl()` = `totalMargin` + all three fee buckets.
+
+## Accrual
+
+Every position-changing action starts with `PerpLogic.accrue`, which advances `cumls` using the *previous*
+`rates` over elapsed time and returns a `Snapshot` (tick, sqrt AMM price, spots, EMAs, mark). After anything
+that moves spots, OI, or capacity, `refreshRatesAndEmas` re-reads the modules for new rates.
+
+Accrual is **lazy and does not subdivide across beacon updates**. If the index moves while the market is idle,
+the next `touch()` or action accrues the whole idle interval at the stale rate and mark. Keepers reduce this
+path-dependence by touching on beacon updates. Any change to accrual ordering must preserve this contract or the
+invariant suite's ghost accounting breaks.
+
+`PerpPreviewLogic.previewAccrue` mirrors this in memory for `previewPosition`, so preview and write-path
+settlement share the same math by construction. Keep them in lockstep.
+
+## Funding and utilization
+
+- Funding is per-day per unit of USD exposure, `1e18`-scaled, from the `IFunding` module. Positive means longs
+  pay shorts. Settled against margin on adjust / liquidate / backstop / close / convert: positive funding is
+  subtracted, negative credits.
+- Taker funding checkpoints off `cumls.fundingX96`. Maker funding is range-dependent and reconstructed from
+  `TickInfo` outside-growth at the range bounds (`makerCumlFunding` → `MakerFunding{below, within,
+  divSqrtPriceWithin}`), which is why `PerpTickLogic.crossTicksAndAccrueLpFees` must replay every tick crossing
+  a swap performs.
+- Utilization fees flow takers → makers over time, tracked by the paired
+  `long/shortUtilPaymentsX96` (takers owe) and `long/shortUtilEarningsX96` (makers earn) cumulatives.
+- `Perp` supplies utilization to `IFees.utilFees` as an **E6 bucket floored** from `openInterest / capacity`.
+  Positive utilization under one ppm arrives as zero. Modules must evaluate the bucket as given and must not
+  assume hidden precision.
+
+## Capacity and open interest
+
+Maker liquidity supplies long and short taker capacity; `checkUtilization` reverts
+(`Long/ShortUtilizationExceeded`) if a trade or liquidity removal would leave OI above capacity.
+
+Capacity is credited in X64 with per-maker remainders (`capacityLongRemX64` / `capacityShortRemX64`). Additions
+floor and prorated removals round the other way, so without carried remainders each remove/add round trip leaks
+up to one capacity atom per side. Preserve the remainder carry in any capacity math change — the
+`capacity >= oi` invariant depends on it.
+
+## Fees and solvency
+
+The backing V4 pool is created with a **zero LP fee**: nothing is charged or donated through Uniswap. Taker
+swaps pay fees in USDC out of margin on absolute USD volume, split into LP / creator / insurance / protocol.
+LP fees are credited to in-range makers through the market's own `cumls.lpFeeGrowthGlobalX128`. The protocol fee
+is the value cached in `PerpStorage`, refreshed only by `syncProtocolFee()`.
+
+`validateSwapFeeRates` enforces `protocol + creator + insurance + lp <= 1e6`. `Constants.MAX_PROTOCOL_FEE` is a
+system-wide `0.01e6` (1%) constant, so fee modules must keep their own three fees within the remaining 99%.
+
+Bad-debt path: a closed or liquidated position with negative equity draws on insurance first
+(`creditInsurance` / `accountBadDebt`); the remainder becomes `solvencyState.badDebt`. While bad debt exists,
+outgoing margin and fee payouts are haircut by `socializeLoss`, and new insurance inflows repay bad debt before
+rebuilding the insurance balance. `donate()` repays bad debt first, then credits insurance.
+
+## Margin ratios, liquidation, backstop
+
+`IMarginRatios` returns `(init, liq, backstop)` per side, requiring `init > liq > backstop`. **They are sampled
+once** — at maker open, taker open, and maker-to-taker conversion — and stored on the `Position`. Every later
+health, liquidation, and backstop check reads the stored snapshot, including exposure-increasing adjustments.
+Changing the module or its outputs only affects positions opened or converted afterwards.
+
+Gates that differ in subtle, deliberate ways:
+
+- Liquidation eligibility subtracts the prospective liquidation fee from equity, then compares against
+  `liqMarginRatio`. The forced close *additionally* charges swap fees on closed volume and realizes slippage,
+  all from margin. Taker `liq` must therefore sit comfortably above liquidation-fee rate + total swap-fee rate +
+  a slippage allowance, or boundary liquidations mint bad debt.
+- The backstop restoration gate checks **full** equity against `liqMarginRatio` without subtracting the fee. It
+  is a floor, not a safety guarantee — a minimum-accepted backstop can be liquidatable in the next transaction.
+- Partial liquidation additionally requires `healthImproved`.
+
+Both `liquidateMaker(posId, feeRecipient, liquidityAmount)` and `liquidateTaker(posId, feeRecipient, perpAmount)`
+take a partial amount. A full liquidation that pays residual equity out may revert if the owner cannot receive
+USDC; such positions stay backstoppable once below the backstop threshold.
+
+Maker close with residual perp exposure **converts** the position to a taker (`MakerConverted`) with freshly
+sampled taker ratios rather than closing it. If the conversion's net margin is negative, the shortfall folds
+into the quote leg and margin is set to zero — no bad debt is booked there, because cash-only equity ignores the
+perp leg. Position ownership survives conversion.
+
+## Mark price
+
+`IPricing.fairPrice` produces the mark used for PnL, position value, and liquidation eligibility. The production
+`Pricing` module **anchors the mark to the index** and adds the EMA AMM premium, clamped to
+`±index * maxPremiumRatio`:
+
+```
+fairPrice = index + clamp(emaAmmPrice - emaIndex, -index*maxPremiumRatio, +index*maxPremiumRatio)
+```
+
+The live AMM price is deliberately **not** an input. It remains the execution price for swaps, slippage, price
+impact, LP accounting, and capacity, but weighting it into the mark would let a single swap move PnL, margin
+health, and liquidation eligibility inside one transaction. Do not reintroduce `ammPrice` into the mark.
+
+`IPriceImpact.sqrtPriceBounds` bounds post-swap AMM movement (production module: symmetric around the AMM EMA);
+swaps outside the returned bounds revert `PriceImpactTooHigh`.
+
+## Withdrawal controller and TVL cap
+
+One `WithdrawalController` clone per market, permanently bound at `initialize`. `PerpLogic.releasePayout` sends
+every external USDC payout through it; a zero controller address means payouts wire directly.
+
+- **Instant path:** amount fits the `ExitRateLimit` token bucket (`capacity`, `refillPerSecond`, saturating) and
+  releases aren't paused → USDC wires straight to the recipient.
+- **Queued path:** otherwise the full amount escrows as a `Claim` behind the market's `challengeWindow`.
+  Readiness derives from the **current** window, so guardian increases apply retroactively to pending claims.
+  Position state always completes in the `Perp`; only USDC release is limited, so actions never revert for
+  bucket-capacity reasons.
+
+Guardian (= market `owner`) may only **restrict**, immediately: `pauseReleases`, `pauseClaim`, `reduceClaim`
+(paused claims only; the removed amount goes to the market owner for manual redistribution, never socialized),
+`lowerRateLimit`, `increaseChallengeWindow`. Every loosening action is `onlyGovernor`. Both roles resolve live
+from the bound `Perp`. Rotating the controller leaves pending claims releasable under the old one — there is no
+claim migration.
+
+The security bound is `capacity + refillPerSecond * guardianResponseTime`. Detection is intentionally off-chain
+(index `InstantPayout` / `ClaimCreated`, alert, then `pauseReleases`) — do not add on-chain anomaly heuristics.
+
+`tvlCap` bounds `accountedTvl()`; fresh USDC ingress above it reverts `TvlCapExceeded`. Escrowed claims count as
+already exited. Owner may only lower (`lowerTvlCap`), governor may set freely (`setTvlCap`). A cap already
+exceeded blocks ingress only — it never forces exits.
+
+## Invariants
+
+`test/invariant/PerpInvariant.t.sol` asserts, among others: solvency, `accountedTvl <= tvlCap`,
+`capacity >= oi`, margin-ratio ordering, active positions have owners / closed positions do not, active positions
+have positive margin, bucket `available <= capacity`, claim book matches `totalReserved`, controller balance
+covers `totalReserved`, and tick-range validity. Adding a handler selector changes the reachable state space —
+re-check the CI invariant budget in `foundry.toml` (`[profile.ci.invariant]`, 128 runs × 500 depth) if you do.

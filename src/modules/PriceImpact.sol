@@ -36,6 +36,7 @@ contract PriceImpact is IPriceImpact, Ownable {
     function sqrtPriceBounds(uint256, uint256, uint256 emaAmmPrice, uint256)
         external
         view
+        override
         returns (uint256 sqrtMin, uint256 sqrtMax)
     {
         uint256 bound = priceImpactBound;

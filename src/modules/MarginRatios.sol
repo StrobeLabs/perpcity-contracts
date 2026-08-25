@@ -66,12 +66,12 @@ contract MarginRatios is IMarginRatios, Ownable {
     }
 
     /// @inheritdoc IMarginRatios
-    function makerMarginRatios() external view returns (uint24 init, uint24 liq, uint24 backstop) {
+    function makerMarginRatios() external view override returns (uint24 init, uint24 liq, uint24 backstop) {
         return (makerInitRatio, makerLiqRatio, makerBackstopRatio);
     }
 
     /// @inheritdoc IMarginRatios
-    function takerMarginRatios() external view returns (uint24 init, uint24 liq, uint24 backstop) {
+    function takerMarginRatios() external view override returns (uint24 init, uint24 liq, uint24 backstop) {
         return (takerInitRatio, takerLiqRatio, takerBackstopRatio);
     }
 

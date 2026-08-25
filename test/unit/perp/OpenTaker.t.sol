@@ -140,6 +140,22 @@ contract OpenTakerTest is Base {
         assertApproxEqRel(ammPriceX96_2, INITIAL_INDEX, 1); // 1 / (1e16) % delta
     }
 
+    function test_openTaker_Reverts_DeadlineExpired() public {
+        taker1Params.deadline = 0;
+        vm.expectRevert(DeadlineExpired.selector);
+        vm.prank(TAKER_1_OPENER);
+        perp.openTaker(taker1Params);
+        assertEq(perp.nextPosId(), 2);
+    }
+
+    function test_openTaker_DeadlineEqualsBlockTimestamp() public {
+        taker1Params.deadline = uint64(block.timestamp);
+        vm.prank(TAKER_1_OPENER);
+        uint256 posId = perp.openTaker(taker1Params);
+        assertEq(perp.positionOwner(posId), TAKER_1_HOLDER);
+        assertEq(perp.nextPosId(), 3);
+    }
+
     function test_openTaker_Reverts_MarginTooHigh() public {
         taker1Params.margin = uint128(type(int128).max) + 1;
 
@@ -152,6 +168,7 @@ contract OpenTakerTest is Base {
         (,, uint256 ammPriceBefore,) = perp.poolState();
 
         vm.warp(block.timestamp + 30 days);
+        taker1Params.deadline = uint64(block.timestamp + EXPIRE_AFTER);
         vm.recordLogs();
 
         vm.prank(TAKER_1_OPENER);

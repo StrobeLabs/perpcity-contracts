@@ -134,7 +134,14 @@ contract PositionOwnershipTest is Base {
         int256 closeDelta = -position(perp, takerPosId).delta.amount0();
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(
-            AdjustTakerParams({posId: takerPosId, marginDelta: 0, perpDelta: closeDelta, amt1Limit: MIN_AMT1_OUT})
+            AdjustTakerParams({
+                posId: takerPosId,
+                marginDelta: 0,
+                perpDelta: closeDelta,
+                amt1Limit: MIN_AMT1_OUT,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
         );
         assertEq(perp.positionOwner(takerPosId), address(0), "closed position retains no owner");
 
@@ -155,7 +162,12 @@ contract PositionOwnershipTest is Base {
         USDC.safeApprove(address(perp), uint128(marginDelta));
         perp.adjustMaker(
             AdjustMakerParams({
-                posId: makerPosId, marginDelta: marginDelta, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0
+                posId: makerPosId,
+                marginDelta: marginDelta,
+                liquidityDelta: 0,
+                amt0Limit: 0,
+                amt1Limit: 0,
+                deadline: EXPIRE_AFTER
             })
         );
         vm.stopPrank();
@@ -171,7 +183,16 @@ contract PositionOwnershipTest is Base {
         deal(USDC, TAKER_1_HOLDER, uint128(marginDelta));
         vm.startPrank(TAKER_1_HOLDER);
         USDC.safeApprove(address(perp), uint128(marginDelta));
-        perp.adjustTaker(AdjustTakerParams({posId: takerPosId, marginDelta: marginDelta, perpDelta: 0, amt1Limit: 0}));
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: takerPosId,
+                marginDelta: marginDelta,
+                perpDelta: 0,
+                amt1Limit: 0,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
+        );
         vm.stopPrank();
 
         assertEq(perp.positionOwner(takerPosId), TAKER_1_HOLDER);
@@ -186,7 +207,14 @@ contract PositionOwnershipTest is Base {
         emit PositionOwnerUpdated(takerPosId, TAKER_1_HOLDER, address(0));
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(
-            AdjustTakerParams({posId: takerPosId, marginDelta: 0, perpDelta: closeDelta, amt1Limit: MIN_AMT1_OUT})
+            AdjustTakerParams({
+                posId: takerPosId,
+                marginDelta: 0,
+                perpDelta: closeDelta,
+                amt1Limit: MIN_AMT1_OUT,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
         );
 
         assertEq(perp.positionOwner(takerPosId), address(0));
@@ -205,7 +233,8 @@ contract PositionOwnershipTest is Base {
                 marginDelta: 0,
                 liquidityDelta: -MAKER_1_LIQUIDITY.toInt128(),
                 amt0Limit: MIN_AMT0_OUT,
-                amt1Limit: MIN_AMT1_OUT
+                amt1Limit: MIN_AMT1_OUT,
+                deadline: EXPIRE_AFTER
             })
         );
 
@@ -280,7 +309,9 @@ contract PositionOwnershipTest is Base {
         vm.prank(MAKER_1_OPENER); // the opener funded the position but is not its owner
         vm.expectRevert(UnauthorizedCaller.selector);
         perp.adjustMaker(
-            AdjustMakerParams({posId: makerPosId, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0})
+            AdjustMakerParams({
+                posId: makerPosId, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0, deadline: EXPIRE_AFTER
+            })
         );
         assertEq(perp.positionOwner(makerPosId), MAKER_1_HOLDER, "failed adjustment leaves ownership unchanged");
     }
@@ -291,13 +322,21 @@ contract PositionOwnershipTest is Base {
 
         vm.prank(TAKER_1_OPENER);
         vm.expectRevert(UnauthorizedCaller.selector);
-        perp.adjustTaker(AdjustTakerParams({posId: takerPosId, marginDelta: 0, perpDelta: 0, amt1Limit: 0}));
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: takerPosId, marginDelta: 0, perpDelta: 0, amt1Limit: 0, reduceOnly: false, deadline: EXPIRE_AFTER
+            })
+        );
         assertEq(perp.positionOwner(takerPosId), TAKER_1_HOLDER, "failed adjustment leaves ownership unchanged");
     }
 
     function test_adjustMaker_Reverts_PositionDoesNotExist() public {
         vm.expectRevert(PositionDoesNotExist.selector);
-        perp.adjustMaker(AdjustMakerParams({posId: 999, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0}));
+        perp.adjustMaker(
+            AdjustMakerParams({
+                posId: 999, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0, deadline: EXPIRE_AFTER
+            })
+        );
     }
 
     function test_adjustTaker_Reverts_PositionDoesNotExist() public {
@@ -308,12 +347,23 @@ contract PositionOwnershipTest is Base {
         int256 closeDelta = -position(perp, takerPosId).delta.amount0();
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(
-            AdjustTakerParams({posId: takerPosId, marginDelta: 0, perpDelta: closeDelta, amt1Limit: MIN_AMT1_OUT})
+            AdjustTakerParams({
+                posId: takerPosId,
+                marginDelta: 0,
+                perpDelta: closeDelta,
+                amt1Limit: MIN_AMT1_OUT,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
         );
 
         vm.prank(TAKER_1_HOLDER);
         vm.expectRevert(PositionDoesNotExist.selector);
-        perp.adjustTaker(AdjustTakerParams({posId: takerPosId, marginDelta: 0, perpDelta: 0, amt1Limit: 0}));
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: takerPosId, marginDelta: 0, perpDelta: 0, amt1Limit: 0, reduceOnly: false, deadline: EXPIRE_AFTER
+            })
+        );
     }
 
     function test_backstopTaker_Reassignment_MovesAdjustAuthority() public {
@@ -326,20 +376,33 @@ contract PositionOwnershipTest is Base {
         USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
         vm.expectEmit(address(perp));
         emit PositionOwnerUpdated(takerPosId, TAKER_1_HOLDER, BACKSTOP_RECIPIENT);
-        perp.backstopTaker(takerPosId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT);
+        perp.backstopTaker(takerPosId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
         vm.stopPrank();
 
         // the former owner has no residual authority
         vm.prank(TAKER_1_HOLDER);
         vm.expectRevert(UnauthorizedCaller.selector);
-        perp.adjustTaker(AdjustTakerParams({posId: takerPosId, marginDelta: 0, perpDelta: 0, amt1Limit: 0}));
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: takerPosId, marginDelta: 0, perpDelta: 0, amt1Limit: 0, reduceOnly: false, deadline: EXPIRE_AFTER
+            })
+        );
 
         // the recipient is the new adjust authority
         int128 marginDelta = 1e6;
         deal(USDC, BACKSTOP_RECIPIENT, uint128(marginDelta));
         vm.startPrank(BACKSTOP_RECIPIENT);
         USDC.safeApprove(address(perp), uint128(marginDelta));
-        perp.adjustTaker(AdjustTakerParams({posId: takerPosId, marginDelta: marginDelta, perpDelta: 0, amt1Limit: 0}));
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: takerPosId,
+                marginDelta: marginDelta,
+                perpDelta: 0,
+                amt1Limit: 0,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
+        );
         vm.stopPrank();
 
         assertEq(perp.positionOwner(takerPosId), BACKSTOP_RECIPIENT);
@@ -353,7 +416,7 @@ contract PositionOwnershipTest is Base {
         vm.startPrank(LIQUIDATOR);
         USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
         vm.expectRevert(NotLiquidatable.selector);
-        perp.backstopTaker(takerPosId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT);
+        perp.backstopTaker(takerPosId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
         vm.stopPrank();
 
         assertEq(perp.positionOwner(takerPosId), TAKER_1_HOLDER, "failed backstop leaves ownership unchanged");
