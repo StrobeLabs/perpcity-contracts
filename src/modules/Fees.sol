@@ -104,7 +104,7 @@ contract Fees is IFees, Ownable {
     uint256 public slopeAfterTarget;
 
     /// @notice The fee charged to positions on liquidation, scaled by 1e6.
-    uint24 public liqFee;
+    uint24 public override liqFee;
 
     /// @param owner The initial owner allowed to update fee parameters.
     /// @param _cFee The creator fee, scaled by 1e6.
@@ -164,6 +164,7 @@ contract Fees is IFees, Ownable {
     function fees(uint128 liquidity, PricePair memory spots, PricePair memory emas)
         external
         view
+        override
         returns (uint24, uint24, uint24)
     {
         return (cFee, insFee, _lpFee(liquidity, spots.ammPrice, emas.ammPrice));
@@ -173,6 +174,7 @@ contract Fees is IFees, Ownable {
     function utilFees(uint256 longUtilization, uint256 shortUtilization)
         external
         view
+        override
         returns (uint64 longFee, uint64 shortFee)
     {
         longFee = _utilFee(longUtilization);

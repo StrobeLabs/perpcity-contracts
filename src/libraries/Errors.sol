@@ -2,6 +2,7 @@
 pragma solidity 0.8.30;
 
 error Abdicated();
+error DeadlineExpired();
 error ZeroDelta();
 error ZeroAddress();
 error ZeroAmount();
@@ -30,6 +31,7 @@ error PositionDoesNotExist();
 error LongUtilizationExceeded();
 error ShortUtilizationExceeded();
 error InsufficientLiquidityToFill();
+error ReduceOnlyViolated();
 
 /* WITHDRAWAL CONTROLLER */
 

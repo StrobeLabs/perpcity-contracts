@@ -11,7 +11,7 @@ import {MAX_PROTOCOL_FEE} from "./libraries/Constants.sol";
 
 contract ProtocolFeeManager is IProtocolFeeManager, Ownable {
     /// @inheritdoc IProtocolFeeManager
-    uint256 public protocolFee;
+    uint256 public override protocolFee;
 
     constructor(address owner) {
         _initializeOwner(owner);
@@ -19,14 +19,14 @@ contract ProtocolFeeManager is IProtocolFeeManager, Ownable {
     }
 
     /// @inheritdoc IProtocolFeeManager
-    function setProtocolFee(uint256 newProtocolFee) external onlyOwner {
+    function setProtocolFee(uint256 newProtocolFee) external override onlyOwner {
         require(newProtocolFee <= MAX_PROTOCOL_FEE, ProtocolFeeTooHigh());
         protocolFee = newProtocolFee;
         emit ProtocolFeeSet(newProtocolFee);
     }
 
     /// @inheritdoc IProtocolFeeManager
-    function canCollectProtocolFees(address caller) external view returns (bool) {
+    function canCollectProtocolFees(address caller) external view override returns (bool) {
         return caller == owner();
     }
 }

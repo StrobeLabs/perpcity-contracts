@@ -44,7 +44,7 @@ contract PerpGuardHook is IPerpGuardHook {
         );
     }
 
-    function registerPerp(PoolKey calldata key, address perp) external {
+    function registerPerp(PoolKey calldata key, address perp) external override {
         if (msg.sender != PERP_FACTORY) revert UnauthorizedPoolAction();
 
         PoolId poolId = key.toId();

@@ -230,7 +230,7 @@ library PerpLiquidationLogic {
 
         Delta netDelta = pos.delta + sr.delta;
 
-        PricePair memory newSpots = PerpLogic.applyTakerSwapState(s, env, snap, oldPerpDelta, netDelta.amount0(), sr);
+        PerpLogic.applyTakerSwapState(s, env, snap, oldPerpDelta, netDelta.amount0(), sr);
         int256 netMargin;
         unchecked {
             netMargin = settledMargin - sr.totalFeeAmt - liqFeeAmt;
@@ -242,8 +242,7 @@ library PerpLiquidationLogic {
             pos.delta = netDelta;
             pos.margin = netMargin.toUint256().toUint128();
             pos.lastCumlFundingX96 = s.cumls.fundingX96;
-            (uint256 valAfter, int256 pnlAfter) =
-                PerpLogic.valPnl(netDelta, PerpLogic.markPrice(env.modules.pricing, newSpots, s.emas));
+            (uint256 valAfter, int256 pnlAfter) = PerpLogic.valPnl(netDelta, snap.markPrice);
             if (!PerpLogic.healthImproved(equityBefore, valBefore, netMargin + pnlAfter, valAfter)) {
                 revert HealthNotImproved();
             }

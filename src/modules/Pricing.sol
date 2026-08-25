@@ -19,6 +19,7 @@ contract Pricing is IPricing {
     function fairPrice(uint256 ammPrice, uint256 index, uint256 emaAmmPrice, uint256 emaIndex)
         external
         pure
+        override
         returns (uint256)
     {
         // fair = (index + emaAmmPrice - emaIndex + ammPrice) / 2

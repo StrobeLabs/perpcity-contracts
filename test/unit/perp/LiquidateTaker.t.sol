@@ -161,7 +161,12 @@ contract LiquidateTakerTest is Base {
         vm.prank(TAKER_2_HOLDER);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: taker2PosId, marginDelta: 0, perpDelta: int256(uint256(closeAmount)), amt1Limit: MAX_AMT1_IN
+                posId: taker2PosId,
+                marginDelta: 0,
+                perpDelta: int256(uint256(closeAmount)),
+                amt1Limit: MAX_AMT1_IN,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
             })
         );
 
@@ -205,7 +210,14 @@ contract LiquidateTakerTest is Base {
         uint128 withdrawal = 1e6;
         vm.prank(TAKER_2_HOLDER);
         perp.adjustTaker(
-            AdjustTakerParams({posId: taker2PosId, marginDelta: -int128(withdrawal), perpDelta: 0, amt1Limit: 0})
+            AdjustTakerParams({
+                posId: taker2PosId,
+                marginDelta: -int128(withdrawal),
+                perpDelta: 0,
+                amt1Limit: 0,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
         );
 
         SolvencyState memory solvencyAfter = perp.solvencyState();
@@ -218,7 +230,9 @@ contract LiquidateTakerTest is Base {
         );
     }
 
-    function test_liquidateTaker_Reverts_PartialHealthNotImproved() public {
+    /// @dev 10% close of an underwater long: health improves at the frozen accrue-time mark even
+    /// though the close moves AMM against remaining exposure.
+    function test_liquidateTaker_PartialImprovesAtFrozenMark() public {
         updateBeacon(INITIAL_INDEX * 11 / 20);
         perp.touch();
 
@@ -229,24 +243,18 @@ contract LiquidateTakerTest is Base {
         perp.touch();
 
         Position memory taker1PosBefore = position(perp, taker1PosId);
-        OpenInterest memory oiBefore = perp.openInterest();
-        uint256 liquidationFeeRecipientBalanceBefore = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT);
         uint128 perpAmount = fullTakerAmount(taker1PosId) / 10;
 
-        vm.expectRevert(HealthNotImproved.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
 
         Position memory taker1PosAfter = position(perp, taker1PosId);
-        OpenInterest memory oiAfter = perp.openInterest();
-        assertEq(taker1PosAfter.delta.amount0(), taker1PosBefore.delta.amount0());
-        assertEq(taker1PosAfter.margin, taker1PosBefore.margin);
-        assertEq(oiAfter.long, oiBefore.long);
-        assertEq(oiAfter.short, oiBefore.short);
-        assertEq(USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT), liquidationFeeRecipientBalanceBefore);
+        assertEq(taker1PosAfter.delta.amount0(), taker1PosBefore.delta.amount0() - int128(perpAmount));
+        assertEq(perp.positionOwner(taker1PosId), TAKER_1_HOLDER);
+        assertGt(USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT), 0);
     }
 
-    function test_liquidateTaker_Reverts_PartialHealthNotImprovedWhenFullCloseExceedsPriceImpact() public {
+    function test_liquidateTaker_PartialSucceedsWhenFullCloseExceedsPriceImpact() public {
         IPriceImpact narrowPriceImpact = new NarrowPriceImpact();
         vm.prank(address(marketGovernor));
         perp.setPriceImpactModule(narrowPriceImpact);
@@ -266,12 +274,65 @@ contract LiquidateTakerTest is Base {
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, fullAmount);
 
         uint128 partialAmount = fullAmount / 10;
-        vm.expectRevert(HealthNotImproved.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, partialAmount);
 
         Position memory taker1PosAfter = position(perp, taker1PosId);
-        assertEq(taker1PosAfter.delta.amount0(), int128(fullAmount));
+        assertEq(taker1PosAfter.delta.amount0(), int128(fullAmount - partialAmount));
+    }
+
+    /// @dev A 1-unit close is fee-dominated, so partial health reverts; full close skips that gate.
+    function test_skipHealthCheckWhen_FullClose() public {
+        updateBeacon(INITIAL_INDEX * 11 / 20);
+        perp.touch();
+
+        skip(1 hours);
+        perp.touch();
+
+        skip(1 days);
+        perp.touch();
+
+        uint128 fullAmount = fullTakerAmount(taker1PosId);
+
+        vm.expectRevert(HealthNotImproved.selector);
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, 1);
+
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, fullAmount);
+
+        Position memory taker1PosAfter = position(perp, taker1PosId);
+        assertEq(taker1PosAfter.delta.amount0(), 0);
+        assertEq(taker1PosAfter.delta.amount1(), 0);
+        assertEq(taker1PosAfter.margin, 0);
+        assertEq(perp.positionOwner(taker1PosId), address(0));
+    }
+
+    function test_liquidateTaker_Reverts_PartialHealthNotImprovedWhenFeeDominated() public {
+        updateBeacon(INITIAL_INDEX * 11 / 20);
+        perp.touch();
+
+        skip(1 hours);
+        perp.touch();
+
+        skip(1 days);
+        perp.touch();
+
+        Position memory taker1PosBefore = position(perp, taker1PosId);
+        OpenInterest memory oiBefore = perp.openInterest();
+        uint256 liquidationFeeRecipientBalanceBefore = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT);
+
+        vm.expectRevert(HealthNotImproved.selector);
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, 1);
+
+        Position memory taker1PosAfter = position(perp, taker1PosId);
+        OpenInterest memory oiAfter = perp.openInterest();
+        assertEq(taker1PosAfter.delta.amount0(), taker1PosBefore.delta.amount0());
+        assertEq(taker1PosAfter.margin, taker1PosBefore.margin);
+        assertEq(oiAfter.long, oiBefore.long);
+        assertEq(oiAfter.short, oiBefore.short);
+        assertEq(USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT), liquidationFeeRecipientBalanceBefore);
     }
 
     function test_liquidateTaker_LiquidationFeeUsesPreActionMarkPrice() public {

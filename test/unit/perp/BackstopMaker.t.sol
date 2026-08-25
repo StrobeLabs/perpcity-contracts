@@ -58,7 +58,7 @@ contract BackstopMakerTest is Base {
         USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
         vm.expectEmit(address(perp));
         emit PositionOwnerUpdated(makerPos1Id, MAKER_1_HOLDER, BACKSTOP_RECIPIENT);
-        perp.backstopMaker(makerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT);
+        perp.backstopMaker(makerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
         vm.stopPrank();
 
         assertEq(USDC.balanceOf(LIQUIDATOR), liquidatorBalanceBefore - BACKSTOP_MARGIN);
@@ -83,7 +83,7 @@ contract BackstopMakerTest is Base {
         vm.recordLogs();
         vm.startPrank(LIQUIDATOR);
         USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
-        perp.backstopMaker(makerPos1Id, BACKSTOP_MARGIN, MAKER_1_HOLDER);
+        perp.backstopMaker(makerPos1Id, BACKSTOP_MARGIN, MAKER_1_HOLDER, EXPIRE_AFTER);
         vm.stopPrank();
         Vm.Log[] memory logs = vm.getRecordedLogs();
 
@@ -97,10 +97,45 @@ contract BackstopMakerTest is Base {
         USDC.safeApprove(address(perp), uint128(marginDelta));
         perp.adjustMaker(
             AdjustMakerParams({
-                posId: makerPos1Id, marginDelta: marginDelta, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0
+                posId: makerPos1Id,
+                marginDelta: marginDelta,
+                liquidityDelta: 0,
+                amt0Limit: 0,
+                amt1Limit: 0,
+                deadline: EXPIRE_AFTER
             })
         );
         vm.stopPrank();
+    }
+
+    function test_backstopMaker_Reverts_DeadlineExpired() public {
+        vm.expectRevert(DeadlineExpired.selector);
+        vm.prank(LIQUIDATOR);
+        perp.backstopMaker(makerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, 0);
+        assertEq(perp.positionOwner(makerPos1Id), MAKER_1_HOLDER);
+    }
+
+    function test_backstopMaker_DeadlineEqualsBlockTimestamp() public {
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        perp.openTaker(taker1Params);
+        vm.stopPrank();
+
+        updateBeacon(INITIAL_INDEX * 3 / 2);
+        perp.touch();
+        skip(1 hours);
+        perp.touch();
+        skip(1 weeks);
+        perp.touch();
+
+        deal(USDC, LIQUIDATOR, BACKSTOP_MARGIN);
+        vm.startPrank(LIQUIDATOR);
+        USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
+        perp.backstopMaker(makerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, uint64(block.timestamp));
+        vm.stopPrank();
+
+        assertEq(perp.positionOwner(makerPos1Id), BACKSTOP_RECIPIENT);
     }
 
     function test_backstopMaker_Reverts_NonMakerPosition() public {
@@ -112,24 +147,24 @@ contract BackstopMakerTest is Base {
 
         vm.expectRevert(NonMakerPosition.selector);
         vm.prank(LIQUIDATOR);
-        perp.backstopMaker(taker1PosId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT);
+        perp.backstopMaker(taker1PosId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
     }
 
     function test_backstopMaker_Reverts_ZeroAddress() public {
         vm.expectRevert(ZeroAddress.selector);
         vm.prank(LIQUIDATOR);
-        perp.backstopMaker(makerPos1Id, BACKSTOP_MARGIN, address(0));
+        perp.backstopMaker(makerPos1Id, BACKSTOP_MARGIN, address(0), EXPIRE_AFTER);
     }
 
     function test_backstopMaker_Reverts_MarginTooHigh() public {
         vm.expectRevert(MarginTooHigh.selector);
-        perp.backstopMaker(makerPos1Id, uint128(type(int128).max) + 1, BACKSTOP_RECIPIENT);
+        perp.backstopMaker(makerPos1Id, uint128(type(int128).max) + 1, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
     }
 
     function test_backstopMaker_Reverts_NotLiquidatable() public {
         vm.expectRevert(NotLiquidatable.selector);
         vm.prank(LIQUIDATOR);
-        perp.backstopMaker(makerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT);
+        perp.backstopMaker(makerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
     }
 
     function test_backstopMaker_Reverts_MarginRatioTooLow() public {
@@ -154,7 +189,7 @@ contract BackstopMakerTest is Base {
         vm.startPrank(LIQUIDATOR);
         USDC.safeApprove(address(perp), insufficentMargin);
         vm.expectRevert(MarginRatioTooLow.selector);
-        perp.backstopMaker(makerPos1Id, insufficentMargin, BACKSTOP_RECIPIENT);
+        perp.backstopMaker(makerPos1Id, insufficentMargin, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
         vm.stopPrank();
     }
 

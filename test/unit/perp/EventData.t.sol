@@ -47,7 +47,11 @@ contract EventDataTest is Base {
         USDC.safeApprove(address(perp), TAKER_1_MARGIN);
         uint256 posId = perp.openTaker(
             OpenTakerParams({
-                holder: TAKER_1_HOLDER, margin: TAKER_1_MARGIN, perpDelta: TAKER_1_PERP_DELTA, amt1Limit: MAX_AMT1_IN
+                holder: TAKER_1_HOLDER,
+                margin: TAKER_1_MARGIN,
+                perpDelta: TAKER_1_PERP_DELTA,
+                amt1Limit: MAX_AMT1_IN,
+                deadline: EXPIRE_AFTER
             })
         );
         vm.stopPrank();
@@ -70,7 +74,14 @@ contract EventDataTest is Base {
         vm.startPrank(MAKER_1_HOLDER);
         USDC.safeApprove(address(perp), uint128(marginDelta));
         perp.adjustMaker(
-            AdjustMakerParams({posId: posId, marginDelta: marginDelta, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0})
+            AdjustMakerParams({
+                posId: posId,
+                marginDelta: marginDelta,
+                liquidityDelta: 0,
+                amt0Limit: 0,
+                amt1Limit: 0,
+                deadline: EXPIRE_AFTER
+            })
         );
         vm.stopPrank();
 
@@ -91,7 +102,11 @@ contract EventDataTest is Base {
         USDC.safeApprove(address(perp), TAKER_1_MARGIN);
         uint256 posId = perp.openTaker(
             OpenTakerParams({
-                holder: TAKER_1_HOLDER, margin: TAKER_1_MARGIN, perpDelta: TAKER_1_PERP_DELTA, amt1Limit: MAX_AMT1_IN
+                holder: TAKER_1_HOLDER,
+                margin: TAKER_1_MARGIN,
+                perpDelta: TAKER_1_PERP_DELTA,
+                amt1Limit: MAX_AMT1_IN,
+                deadline: EXPIRE_AFTER
             })
         );
         vm.stopPrank();
@@ -103,7 +118,14 @@ contract EventDataTest is Base {
         vm.startPrank(TAKER_1_HOLDER);
         USDC.safeApprove(address(perp), uint128(marginDelta));
         perp.adjustTaker(
-            AdjustTakerParams({posId: posId, marginDelta: marginDelta, perpDelta: 0, amt1Limit: MAX_AMT1_IN})
+            AdjustTakerParams({
+                posId: posId,
+                marginDelta: marginDelta,
+                perpDelta: 0,
+                amt1Limit: MAX_AMT1_IN,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
         );
         vm.stopPrank();
 
@@ -127,7 +149,11 @@ contract EventDataTest is Base {
         USDC.safeApprove(address(perp), TAKER_1_MARGIN);
         perp.openTaker(
             OpenTakerParams({
-                holder: TAKER_1_HOLDER, margin: TAKER_1_MARGIN, perpDelta: TAKER_1_PERP_DELTA, amt1Limit: MAX_AMT1_IN
+                holder: TAKER_1_HOLDER,
+                margin: TAKER_1_MARGIN,
+                perpDelta: TAKER_1_PERP_DELTA,
+                amt1Limit: MAX_AMT1_IN,
+                deadline: EXPIRE_AFTER
             })
         );
         vm.stopPrank();
@@ -159,14 +185,22 @@ contract EventDataTest is Base {
         USDC.safeApprove(address(perp), TAKER_1_MARGIN);
         uint256 posId = perp.openTaker(
             OpenTakerParams({
-                holder: TAKER_1_HOLDER, margin: TAKER_1_MARGIN, perpDelta: TAKER_1_PERP_DELTA, amt1Limit: MAX_AMT1_IN
+                holder: TAKER_1_HOLDER,
+                margin: TAKER_1_MARGIN,
+                perpDelta: TAKER_1_PERP_DELTA,
+                amt1Limit: MAX_AMT1_IN,
+                deadline: EXPIRE_AFTER
             })
         );
         vm.stopPrank();
 
         vm.recordLogs();
         vm.prank(TAKER_1_HOLDER);
-        perp.adjustTaker(AdjustTakerParams({posId: posId, marginDelta: -1e6, perpDelta: 0, amt1Limit: 0}));
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: posId, marginDelta: -1e6, perpDelta: 0, amt1Limit: 0, reduceOnly: false, deadline: EXPIRE_AFTER
+            })
+        );
 
         Vm.Log[] memory logs = vm.getRecordedLogs();
         (, bool ok) = _logBySig(logs, SwapFeesRemovedFromMargin.selector);
@@ -187,7 +221,11 @@ contract EventDataTest is Base {
         USDC.safeApprove(address(perp), TAKER_1_MARGIN);
         uint256 posId = perp.openTaker(
             OpenTakerParams({
-                holder: TAKER_1_HOLDER, margin: TAKER_1_MARGIN, perpDelta: TAKER_1_PERP_DELTA, amt1Limit: MAX_AMT1_IN
+                holder: TAKER_1_HOLDER,
+                margin: TAKER_1_MARGIN,
+                perpDelta: TAKER_1_PERP_DELTA,
+                amt1Limit: MAX_AMT1_IN,
+                deadline: EXPIRE_AFTER
             })
         );
         vm.stopPrank();
@@ -195,7 +233,14 @@ contract EventDataTest is Base {
         vm.recordLogs();
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(
-            AdjustTakerParams({posId: posId, marginDelta: 0, perpDelta: TAKER_1_PERP_DELTA / 4, amt1Limit: MAX_AMT1_IN})
+            AdjustTakerParams({
+                posId: posId,
+                marginDelta: 0,
+                perpDelta: TAKER_1_PERP_DELTA / 4,
+                amt1Limit: MAX_AMT1_IN,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
         );
 
         Vm.Log[] memory logs = vm.getRecordedLogs();
@@ -234,7 +279,8 @@ contract EventDataTest is Base {
                 tickUpper: tickUpper,
                 liquidity: MAKER_1_LIQUIDITY,
                 maxAmt0In: MAX_AMT0_IN,
-                maxAmt1In: MAX_AMT1_IN
+                maxAmt1In: MAX_AMT1_IN,
+                deadline: EXPIRE_AFTER
             })
         );
         vm.stopPrank();

@@ -15,8 +15,9 @@ import {WithdrawalController} from "../../../src/WithdrawalController.sol";
 import {ClaimStatus} from "../../../src/libraries/Structs.sol";
 import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import "../../../src/libraries/Structs.sol";
+import {Constants} from "../../utils/Constants.sol";
 
-contract PerpHandler is CommonBase, StdCheats, StdUtils {
+contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
     Perp public immutable perp;
     GhostState public immutable ghosts;
     ActorManager public immutable actors;
@@ -75,7 +76,8 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils {
                 tickUpper: DEFAULT_TICK_UPPER,
                 liquidity: liquidity,
                 maxAmt0In: type(uint128).max,
-                maxAmt1In: type(uint128).max
+                maxAmt1In: type(uint128).max,
+                deadline: EXPIRE_AFTER
             })
         ) returns (
             uint256 posId
@@ -103,7 +105,11 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils {
         SafeTransferLib.safeApprove(USDC, address(perp), margin);
         try perp.openTaker(
             OpenTakerParams({
-                holder: actor, margin: margin, perpDelta: perpDelta, amt1Limit: perpDelta > 0 ? type(uint128).max : 1
+                holder: actor,
+                margin: margin,
+                perpDelta: perpDelta,
+                amt1Limit: perpDelta > 0 ? type(uint128).max : 1,
+                deadline: EXPIRE_AFTER
             })
         ) returns (
             uint256 posId
@@ -173,7 +179,12 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils {
         if (perp.makerDetails(posId).liquidity != 0) {
             try perp.adjustMaker(
                 AdjustMakerParams({
-                    posId: posId, marginDelta: int128(amount), liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0
+                    posId: posId,
+                    marginDelta: int128(amount),
+                    liquidityDelta: 0,
+                    amt0Limit: 0,
+                    amt1Limit: 0,
+                    deadline: EXPIRE_AFTER
                 })
             ) {
                 ghosts.recordMarginIn(amount);
@@ -182,7 +193,14 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils {
             }
         } else {
             try perp.adjustTaker(
-                AdjustTakerParams({posId: posId, marginDelta: int128(amount), perpDelta: 0, amt1Limit: 0})
+                AdjustTakerParams({
+                    posId: posId,
+                    marginDelta: int128(amount),
+                    perpDelta: 0,
+                    amt1Limit: 0,
+                    reduceOnly: false,
+                    deadline: EXPIRE_AFTER
+                })
             ) {
                 ghosts.recordMarginIn(amount);
             } catch {
@@ -202,7 +220,12 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils {
         if (liquidity != 0) {
             try perp.adjustMaker(
                 AdjustMakerParams({
-                    posId: posId, marginDelta: 0, liquidityDelta: -int128(liquidity), amt0Limit: 0, amt1Limit: 0
+                    posId: posId,
+                    marginDelta: 0,
+                    liquidityDelta: -int128(liquidity),
+                    amt0Limit: 0,
+                    amt1Limit: 0,
+                    deadline: EXPIRE_AFTER
                 })
             ) {
                 _syncAfterExit(posId);
@@ -217,7 +240,9 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils {
                     posId: posId,
                     marginDelta: 0,
                     perpDelta: closeDelta,
-                    amt1Limit: closeDelta > 0 ? type(uint128).max : 1
+                    amt1Limit: closeDelta > 0 ? type(uint128).max : 1,
+                    reduceOnly: true,
+                    deadline: EXPIRE_AFTER
                 })
             ) {
                 _syncAfterExit(posId);
@@ -267,13 +292,13 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils {
         vm.startPrank(caller);
         SafeTransferLib.safeApprove(USDC, address(perp), marginIn);
         if (perp.makerDetails(posId).liquidity != 0) {
-            try perp.backstopMaker(posId, marginIn, recipient) {
+            try perp.backstopMaker(posId, marginIn, recipient, EXPIRE_AFTER) {
                 ghosts.setExpectedOwner(posId, recipient);
             } catch {
                 ghosts.bumpRevert();
             }
         } else {
-            try perp.backstopTaker(posId, marginIn, recipient) {
+            try perp.backstopTaker(posId, marginIn, recipient, EXPIRE_AFTER) {
                 ghosts.setExpectedOwner(posId, recipient);
             } catch {
                 ghosts.bumpRevert();

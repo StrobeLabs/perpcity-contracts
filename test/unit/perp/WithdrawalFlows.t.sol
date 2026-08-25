@@ -63,7 +63,16 @@ contract WithdrawalFlowsTest is Base {
 
     function withdrawTakerMargin(int128 marginDelta) internal {
         vm.prank(TAKER_1_HOLDER);
-        perp.adjustTaker(AdjustTakerParams({posId: takerPosId, marginDelta: marginDelta, perpDelta: 0, amt1Limit: 0}));
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: takerPosId,
+                marginDelta: marginDelta,
+                perpDelta: 0,
+                amt1Limit: 0,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
+        );
     }
 
     /* INSTANT PATH */
@@ -94,7 +103,9 @@ contract WithdrawalFlowsTest is Base {
         uint256 balanceBefore = USDC.balanceOf(MAKER_1_HOLDER);
         vm.prank(MAKER_1_HOLDER);
         openPerp.adjustMaker(
-            AdjustMakerParams({posId: posId, marginDelta: -1e6, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0})
+            AdjustMakerParams({
+                posId: posId, marginDelta: -1e6, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0, deadline: EXPIRE_AFTER
+            })
         );
         assertEq(USDC.balanceOf(MAKER_1_HOLDER), balanceBefore + 1e6, "unlimited bucket pays out instantly");
     }
@@ -125,7 +136,14 @@ contract WithdrawalFlowsTest is Base {
         int256 closeDelta = -position(perp, takerPosId).delta.amount0();
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(
-            AdjustTakerParams({posId: takerPosId, marginDelta: 0, perpDelta: closeDelta, amt1Limit: MIN_AMT1_OUT})
+            AdjustTakerParams({
+                posId: takerPosId,
+                marginDelta: 0,
+                perpDelta: closeDelta,
+                amt1Limit: MIN_AMT1_OUT,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
         );
 
         assertEq(perp.positionOwner(takerPosId), address(0), "close completed despite empty bucket");
@@ -301,7 +319,9 @@ contract WithdrawalFlowsTest is Base {
         uint256 balanceBefore = USDC.balanceOf(MAKER_1_HOLDER);
         vm.prank(MAKER_1_HOLDER);
         perpB.adjustMaker(
-            AdjustMakerParams({posId: posB, marginDelta: -1e6, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0})
+            AdjustMakerParams({
+                posId: posB, marginDelta: -1e6, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0, deadline: EXPIRE_AFTER
+            })
         );
         assertEq(USDC.balanceOf(MAKER_1_HOLDER), balanceBefore + 1e6, "market B unaffected by market A's state");
         assertEq(controllerB.nextClaimId(), 1, "no claims created in market B");

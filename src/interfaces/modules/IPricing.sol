@@ -15,6 +15,6 @@ interface IPricing {
     /// @return fairPrice The fair price of the perp.
     function fairPrice(uint256 ammPrice, uint256 index, uint256 emaAmmPrice, uint256 emaIndex)
         external
-        view
+        pure
         returns (uint256);
 }

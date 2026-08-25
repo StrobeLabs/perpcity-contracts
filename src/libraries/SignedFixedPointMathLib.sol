@@ -37,4 +37,29 @@ library SignedFixedPointMathLib {
             result += SafeCastLib.toInt256(hasRemainder ? 1 : 0);
         }
     }
+
+    /// @dev Returns `a * b > x * y` with 512-bit products.
+    function fullMulGt(uint256 a, uint256 b, uint256 x, uint256 y) internal pure returns (bool) {
+        return _fullMulCmp(a, b, x, y, false);
+    }
+
+    /// @dev Returns `a * b >= x * y` with 512-bit products.
+    function fullMulGte(uint256 a, uint256 b, uint256 x, uint256 y) internal pure returns (bool) {
+        return _fullMulCmp(a, b, x, y, true);
+    }
+
+    function _fullMulCmp(uint256 a, uint256 b, uint256 x, uint256 y, bool orEqual) private pure returns (bool) {
+        (uint256 aHi, uint256 aLo) = _mul512(a, b);
+        (uint256 xHi, uint256 xLo) = _mul512(x, y);
+        return aHi > xHi || (aHi == xHi && (orEqual ? aLo >= xLo : aLo > xLo));
+    }
+
+    function _mul512(uint256 a, uint256 b) private pure returns (uint256 hi, uint256 lo) {
+        unchecked {
+            lo = a * b;
+            uint256 mm = mulmod(a, b, type(uint256).max);
+            hi = mm - lo;
+            if (mm < lo) hi -= 1;
+        }
+    }
 }
