@@ -43,7 +43,12 @@ contract Pricing is IPricing, Ownable {
     /// @dev maxPremiumRatio < WAD keeps maxPremium below a nonzero index, so the discount branch can neither
     ///      underflow nor return zero. Only a zero index reaches the floor of 1, which exists because the mark
     ///      must be nonzero and a reverting pricing module would freeze every market action.
-    function fairPrice(uint256, uint256 index, uint256 emaAmmPrice, uint256 emaIndex) external view returns (uint256) {
+    function fairPrice(uint256, uint256 index, uint256 emaAmmPrice, uint256 emaIndex)
+        external
+        view
+        override
+        returns (uint256)
+    {
         uint256 maxPremium = index.mulWad(maxPremiumRatio);
 
         uint256 fair = emaAmmPrice >= emaIndex
