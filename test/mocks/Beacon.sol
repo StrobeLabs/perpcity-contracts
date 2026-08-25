@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
+
+contract FixedBeacon is IBeacon {
+    uint256 internal immutable _index;
+
+    constructor(uint256 index_) {
+        _index = index_;
+    }
+
+    function index() external view returns (uint256) {
+        return _index;
+    }
+
+    function twAvg(uint32) external view returns (uint256) {
+        return _index;
+    }
+
+    function increaseCardinalityCap(uint16) external pure {}
+}
+
+contract RevertingBeacon is IBeacon {
+    function index() external pure returns (uint256) {
+        revert();
+    }
+
+    function twAvg(uint32) external pure returns (uint256) {
+        revert();
+    }
+
+    function increaseCardinalityCap(uint16) external pure {}
+}
+
+contract ToggleBeacon is IBeacon {
+    uint256 public raw;
+    bool public fail;
+
+    constructor(uint256 index_) {
+        raw = index_;
+    }
+
+    function setRaw(uint256 index_) external {
+        raw = index_;
+    }
+
+    function setFail(bool fail_) external {
+        fail = fail_;
+    }
+
+    function index() external view returns (uint256) {
+        if (fail) revert();
+        return raw;
+    }
+
+    function twAvg(uint32) external view returns (uint256) {
+        return raw;
+    }
+
+    function increaseCardinalityCap(uint16) external pure {}
+}
