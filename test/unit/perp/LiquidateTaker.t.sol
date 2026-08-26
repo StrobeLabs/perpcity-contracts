@@ -351,7 +351,8 @@ contract LiquidateTakerTest is Base {
 
         uint128 perpAmount = fullTakerAmount(taker1PosId);
         (,, uint256 preAmmPrice,) = perp.poolState();
-        uint256 preActionMark = spotIndexPricing.fairPrice(preAmmPrice, modules.beacon.index(), 0, 0);
+        (uint256 index,) = modules.beacon.index();
+        uint256 preActionMark = spotIndexPricing.fairPrice(preAmmPrice, index, 0, 0);
         uint256 expectedLiqFee =
             uint256(perpAmount).fullMulDiv(preActionMark, Q96).fullMulDiv(modules.fees.liqFee(), E6);
 

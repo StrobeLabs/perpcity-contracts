@@ -10,16 +10,12 @@ library SafeBeaconIndex {
     using SafeCastLib for uint256;
 
     function read(IBeacon beacon) internal view returns (uint128 index) {
-        try beacon.indexWithTimestamp() returns (uint256 rawIndex, uint256 updatedAt) {
-            // Check: beacon is not outdated.
+        try beacon.index() returns (uint256 rawIndex, uint256 updatedAt) {
             if (updatedAt > block.timestamp || block.timestamp - updatedAt > LATENCY) revert StaleBeaconIndex();
-
-            // Check: index is within the range.
             if (rawIndex < MIN_INDEX_X96 || rawIndex > MAX_INDEX_X96) revert PriceOutsideRange();
-
             return rawIndex.toUint128();
         } catch {
-            revert BeaconMissesIndexWithTimestamp();
+            revert BeaconIndexUnreadable();
         }
     }
 }

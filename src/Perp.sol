@@ -291,7 +291,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     /// @inheritdoc IPerp
     /// @dev Accrual runs against the current beacon first when it can be read, so funding and
     /// utilization up to the switch settle on old-beacon state. The outgoing beacon is
-    /// read once and passed into accrue. If that read reverts or overflows, accrue uses the incoming
+    /// read once and passed into accrue. If that read fails, accrue uses the incoming
     /// index.
     function setBeacon(IBeacon newBeacon) external onlyGovernor notAbdicated {
         if (address(newBeacon) == address(0)) revert ZeroAddress();
@@ -303,8 +303,8 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         uint128 outgoingIndex;
         bool isOutgoingBeaconReadable;
 
-        // Since beacon can only be set by the governor, its safe to use try catch.
-        try outgoingBeacon.indexWithTimestamp() returns (uint256 rawIndex, uint256 updatedAt) {
+        // Since it can only be sent by the governor, try catch is safe to use here.
+        try outgoingBeacon.index() returns (uint256 rawIndex, uint256 updatedAt) {
             isOutgoingBeaconReadable = updatedAt <= block.timestamp && block.timestamp - updatedAt <= LATENCY
                 && rawIndex >= MIN_INDEX_X96 && rawIndex <= MAX_INDEX_X96;
             if (isOutgoingBeaconReadable) outgoingIndex = rawIndex.toUint128();

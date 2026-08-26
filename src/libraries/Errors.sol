@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 error Abdicated();
-error BeaconMissesIndexWithTimestamp();
+error BeaconIndexUnreadable();
 error DeadlineExpired();
 error ZeroDelta();
 error ZeroAddress();

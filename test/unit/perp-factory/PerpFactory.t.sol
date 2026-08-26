@@ -5,7 +5,13 @@ import {Base} from "../../UnitBase.sol";
 import {Perp} from "../../../src/Perp.sol";
 import {PerpFactory} from "../../../src/PerpFactory.sol";
 import {WithdrawalController} from "../../../src/WithdrawalController.sol";
-import {ZeroAddress} from "../../../src/libraries/Errors.sol";
+import {
+    BeaconIndexUnreadable,
+    PriceOutsideRange,
+    StaleBeaconIndex,
+    ZeroAddress
+} from "../../../src/libraries/Errors.sol";
+import {ConfigurableBeacon, NoIndexBeacon} from "../../mocks/Beacon.sol";
 import {PerpGuardHook} from "../../../src/PerpGuardHook.sol";
 import {Modules} from "../../../src/libraries/Structs.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
@@ -32,7 +38,8 @@ import {
     MIN_SQRT_PRICE_X96,
     MAX_SQRT_PRICE_X96,
     TICK_SPACING,
-    USDC
+    USDC,
+    LATENCY
 } from "../../../src/libraries/Constants.sol";
 import {console2} from "forge-std/console2.sol";
 
@@ -120,7 +127,7 @@ contract CreatePerpTest is Base {
         IBeacon beacon = new IdentityBeacon(ecdsaVerifier, indexX96);
         modules.beacon = beacon;
 
-        vm.expectRevert(IPerpFactory.StartingPriceTooLow.selector);
+        vm.expectRevert(PriceOutsideRange.selector);
         PERP_FACTORY.createPerp(
             PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
         );
@@ -131,7 +138,24 @@ contract CreatePerpTest is Base {
         IBeacon beacon = new IdentityBeacon(ecdsaVerifier, indexX96);
         modules.beacon = beacon;
 
-        vm.expectRevert(IPerpFactory.StartingPriceTooHigh.selector);
+        vm.expectRevert(PriceOutsideRange.selector);
+        PERP_FACTORY.createPerp(
+            PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+        );
+    }
+
+    function test_createPerp_Reverts_BeaconMissingIndexAbi() public {
+        modules.beacon = IBeacon(address(new NoIndexBeacon()));
+        vm.expectRevert(BeaconIndexUnreadable.selector);
+        PERP_FACTORY.createPerp(
+            PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+        );
+    }
+
+    function test_createPerp_Reverts_StaleBeacon() public {
+        vm.warp(LATENCY + 1 days);
+        modules.beacon = new ConfigurableBeacon(INITIAL_INDEX, block.timestamp - LATENCY - 1);
+        vm.expectRevert(StaleBeaconIndex.selector);
         PERP_FACTORY.createPerp(
             PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
         );
