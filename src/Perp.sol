@@ -232,6 +232,13 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     }
 
     /// @inheritdoc IPerp
+    function physicalCloseCapacity() external view returns (uint128 longClose, uint128 shortClose) {
+        PhysicalCapacity memory phys = s.physicalCap;
+        longClose = uint128(FixedPointMathLib.min(phys.longCloseX64 >> 64, type(uint128).max));
+        shortClose = uint128(FixedPointMathLib.min(phys.shortCloseX64 >> 64, type(uint128).max));
+    }
+
+    /// @inheritdoc IPerp
     function accountedTvl() external view returns (uint256 tvl) {
         FeeFund memory fees = s.feeFund;
         tvl = uint256(s.solvencyState.totalMargin) + uint256(fees.insurance) + uint256(fees.creatorFees)

@@ -92,6 +92,13 @@ interface IPerp {
     /// @notice The market's maker capacity accounting.
     function capacity() external view returns (Capacity memory);
 
+    /// @notice The perp amounts the pool can physically execute in each closing direction, floored to whole
+    /// atoms and saturating at uint128. Each side's open interest must stay within it after every pool
+    /// mutation; unlike the add-time capacity(), it tracks live liquidity.
+    /// @return longClose The perp long-closing sells can execute into ranges at or below the AMM price.
+    /// @return shortClose The perp short-closing buys can execute from ranges above the AMM price.
+    function physicalCloseCapacity() external view returns (uint128 longClose, uint128 shortClose);
+
     /// @notice The market's accounted USDC custody: totalMargin plus the insurance/creator/protocol fee
     /// buckets. Fresh ingress is admitted only while this stays within the market's TVL hard cap. Escrowed
     /// claims are treated as already exited, and raw USDC transfers are never counted.

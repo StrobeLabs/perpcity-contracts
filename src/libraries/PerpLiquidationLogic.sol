@@ -60,6 +60,12 @@ library PerpLiquidationLogic {
 
         PerpLogic.updateCapacity(s, PerpLogic.prorateCapacityX64(maker, liquidityAmount, oldLiquidity), false);
 
+        // A liquidation may not strand outstanding OI: if the removal breaks close coverage it reverts,
+        // leaving the position backstoppable in place.
+        (uint256 longX64, uint256 shortX64) =
+            PerpLogic.calcCapacityX64(snap.sqrtAmmPrice, sqrtPl, sqrtPu, liquidityAmount);
+        PerpLogic.updatePhysicalCapacity(s, longX64, shortX64, false);
+
         int256 liqFeeAmt =
             valBefore.fullMulDiv(liquidityAmount, oldLiquidity).fullMulDiv(s.modules.fees.liqFee(), E6).toInt256();
         int256 equityBefore;

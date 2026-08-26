@@ -73,6 +73,7 @@ event PositionOwnerUpdated(uint256 indexed posId, address indexed oldOwner, addr
 
 event TickDeleted(int24 tick);
 event CapacityUpdated(Capacity cap);
+event PhysicalCapacityUpdated(PhysicalCapacity physicalCap);
 event SetGovernor(address indexed governor);
 event SetWithdrawalController(address indexed controller);
 event Abdicate(bytes4 indexed selector);
