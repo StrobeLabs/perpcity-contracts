@@ -12,6 +12,7 @@ import "../../../src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {FlatFees} from "../../utils/PerpTestModules.sol";
 
 contract OpenTakerTest is Base {
     using SafeTransferLib for address;
@@ -348,5 +349,187 @@ contract OpenTakerTest is Base {
         vm.expectRevert(MarginRatioTooLow.selector);
         vm.prank(TAKER_2_OPENER);
         perp.openTaker(taker2Params);
+    }
+
+    /// @dev Deposit is pulled before swap/limit/health, so those reverts must restore USDC and solvency.
+    function test_openTaker_FailedOpen_LeavesBalancesAndSolvencyUnchanged() public {
+        vm.prank(MAKER_2_OPENER);
+        perp.openMaker(maker2Params);
+
+        uint256 openerUsdcBefore = USDC.balanceOf(TAKER_1_OPENER);
+        uint256 perpUsdcBefore = USDC.balanceOf(address(perp));
+        SolvencyState memory solvencyBefore = perp.solvencyState();
+        FeeFund memory feeFundBefore = perp.feeFund();
+
+        // price impact
+        OpenTakerParams memory swapFail = taker1Params;
+        swapFail.perpDelta = 1.75e6;
+        vm.expectRevert(PriceImpactTooHigh.selector);
+        vm.prank(TAKER_1_OPENER);
+        perp.openTaker(swapFail);
+        _assertOpenTakerStateUnchanged(openerUsdcBefore, perpUsdcBefore, solvencyBefore, feeFundBefore);
+
+        // amount limit
+        OpenTakerParams memory limitFail = taker1Params;
+        limitFail.amt1Limit = 0;
+        vm.expectRevert(MaxAmtExceeded.selector);
+        vm.prank(TAKER_1_OPENER);
+        perp.openTaker(limitFail);
+        _assertOpenTakerStateUnchanged(openerUsdcBefore, perpUsdcBefore, solvencyBefore, feeFundBefore);
+
+        // health check
+        OpenTakerParams memory healthFail = taker1Params;
+        healthFail.margin = MIN_OPENING_MARGIN + 1e6;
+        healthFail.perpDelta = 1.25e6;
+        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.prank(TAKER_1_OPENER);
+        perp.openTaker(healthFail);
+        _assertOpenTakerStateUnchanged(openerUsdcBefore, perpUsdcBefore, solvencyBefore, feeFundBefore);
+
+        vm.prank(TAKER_1_OPENER);
+        perp.openTaker(taker1Params);
+
+        SolvencyState memory solvencyAfter = perp.solvencyState();
+        FeeFund memory feeFundAfter = perp.feeFund();
+        uint256 feeFundFeeAmt = uint256(feeFundAfter.insurance - feeFundBefore.insurance)
+            + uint256(feeFundAfter.creatorFees - feeFundBefore.creatorFees)
+            + uint256(feeFundAfter.protocolFees - feeFundBefore.protocolFees);
+        assertGt(feeFundFeeAmt, 0);
+        assertEq(solvencyAfter.totalMargin, solvencyBefore.totalMargin + TAKER_1_MARGIN - feeFundFeeAmt);
+        assertEq(solvencyAfter.badDebt, solvencyBefore.badDebt);
+        assertEq(USDC.balanceOf(TAKER_1_OPENER), openerUsdcBefore - TAKER_1_MARGIN);
+    }
+
+    /// @dev Opening margin is credited before the swap so creator/protocol socialization uses
+    /// `totalMargin + openingMargin + badDebt` as the claim base.
+    function test_openTaker_WithBadDebt_SocializesAgainstOpeningMargin() public {
+        Modules memory highFeeModules = modules;
+        highFeeModules.fees = new FlatFees(0.05e6, 0.001e6, 0.01e6, 0.01e18, 0.01e18, 0.01e6);
+        Perp highFeePerp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER,
+                address(marketGovernor),
+                highFeeModules,
+                EMA_WINDOW,
+                bytes32("open-margin-base"),
+                openWithdrawalConfig()
+            )
+        );
+
+        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.startPrank(MAKER_1_OPENER);
+        USDC.safeApprove(address(highFeePerp), MAKER_1_MARGIN);
+        highFeePerp.openMaker(maker1Params);
+        vm.stopPrank();
+
+        deal(USDC, MAKER_2_OPENER, MAKER_2_MARGIN);
+        vm.startPrank(MAKER_2_OPENER);
+        USDC.safeApprove(address(highFeePerp), MAKER_2_MARGIN);
+        highFeePerp.openMaker(maker2Params);
+        vm.stopPrank();
+
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(highFeePerp), TAKER_1_MARGIN);
+        uint256 longPosId = highFeePerp.openTaker(taker1Params);
+        vm.stopPrank();
+
+        deal(USDC, TAKER_2_OPENER, TAKER_2_MARGIN);
+        vm.startPrank(TAKER_2_OPENER);
+        USDC.safeApprove(address(highFeePerp), TAKER_2_MARGIN);
+        highFeePerp.openTaker(taker2Params);
+        vm.stopPrank();
+
+        updateBeacon(INITIAL_INDEX * 1 / 2);
+        highFeePerp.touch();
+        skip(1 hours);
+        highFeePerp.touch();
+        skip(1 days);
+        highFeePerp.touch();
+
+        uint128 longAmount = int256(position(highFeePerp, longPosId).delta.amount0()).abs().toUint128();
+        vm.prank(LIQUIDATOR);
+        highFeePerp.liquidateTaker(longPosId, LIQUIDATION_FEE_RECIPIENT, longAmount);
+
+        SolvencyState memory solvencyBefore = highFeePerp.solvencyState();
+        FeeFund memory feeFundBefore = highFeePerp.feeFund();
+        assertGt(solvencyBefore.badDebt, 0);
+
+        address opener = makeAddr("TAKER_3_OPENER");
+        address holder = makeAddr("TAKER_3_HOLDER");
+        uint128 openingMargin = 100e6;
+        deal(USDC, opener, openingMargin);
+        uint256 openerUsdcBefore = USDC.balanceOf(opener);
+        vm.startPrank(opener);
+        USDC.safeApprove(address(highFeePerp), openingMargin);
+
+        OpenTakerParams memory openParams = OpenTakerParams({
+            holder: holder,
+            margin: openingMargin,
+            perpDelta: TAKER_1_PERP_DELTA,
+            amt1Limit: MAX_AMT1_IN,
+            deadline: uint64(block.timestamp + EXPIRE_AFTER)
+        });
+
+        vm.recordLogs();
+        highFeePerp.openTaker(openParams);
+        vm.stopPrank();
+
+        SwapResult memory sr;
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] == TakerOpened.selector) {
+                (,, sr) = abi.decode(logs[i].data, (uint256, uint128, SwapResult));
+                break;
+            }
+        }
+
+        uint256 nonInsurance = sr.protocolFeeAmt + sr.creatorFeeAmt;
+        assertGt(nonInsurance, 0);
+
+        uint256 oldClaimBase = uint256(solvencyBefore.totalMargin) + uint256(solvencyBefore.badDebt);
+        uint256 claimBase = oldClaimBase + openingMargin;
+        uint256 oldHaircut = nonInsurance.fullMulDivUp(solvencyBefore.badDebt, oldClaimBase);
+        uint256 haircut = nonInsurance.fullMulDivUp(solvencyBefore.badDebt, claimBase);
+        if (oldHaircut > solvencyBefore.badDebt) oldHaircut = solvencyBefore.badDebt;
+        if (haircut > solvencyBefore.badDebt) haircut = solvencyBefore.badDebt;
+        assertNotEq(oldHaircut, haircut);
+
+        uint256 remaining = nonInsurance - haircut;
+        uint256 protocolCredit = remaining.fullMulDiv(sr.protocolFeeAmt, nonInsurance);
+        uint256 creatorCredit = remaining - protocolCredit;
+
+        uint256 debtAfterHaircut = uint256(solvencyBefore.badDebt) - haircut;
+        uint256 insuranceRepay = sr.insuranceFeeAmt > debtAfterHaircut ? debtAfterHaircut : sr.insuranceFeeAmt;
+        uint256 remainingInsurance = sr.insuranceFeeAmt - insuranceRepay;
+
+        SolvencyState memory solvencyAfter = highFeePerp.solvencyState();
+        FeeFund memory feeFundAfter = highFeePerp.feeFund();
+
+        assertEq(feeFundAfter.protocolFees - feeFundBefore.protocolFees, protocolCredit);
+        assertEq(feeFundAfter.creatorFees - feeFundBefore.creatorFees, creatorCredit);
+        assertEq(solvencyBefore.badDebt - solvencyAfter.badDebt, haircut + insuranceRepay);
+        assertEq(uint256(solvencyBefore.totalMargin) + openingMargin - solvencyAfter.totalMargin, sr.feeFundFeeAmt);
+        assertEq(sr.feeFundFeeAmt, remaining + remainingInsurance);
+        assertEq(openerUsdcBefore - USDC.balanceOf(opener), openingMargin);
+    }
+
+    function _assertOpenTakerStateUnchanged(
+        uint256 openerUsdcBefore,
+        uint256 perpUsdcBefore,
+        SolvencyState memory solvencyBefore,
+        FeeFund memory feeFundBefore
+    ) internal view {
+        assertEq(USDC.balanceOf(TAKER_1_OPENER), openerUsdcBefore);
+        assertEq(USDC.balanceOf(address(perp)), perpUsdcBefore);
+
+        SolvencyState memory solvency = perp.solvencyState();
+        assertEq(solvency.totalMargin, solvencyBefore.totalMargin);
+        assertEq(solvency.badDebt, solvencyBefore.badDebt);
+
+        FeeFund memory feeFund = perp.feeFund();
+        assertEq(feeFund.insurance, feeFundBefore.insurance);
+        assertEq(feeFund.creatorFees, feeFundBefore.creatorFees);
+        assertEq(feeFund.protocolFees, feeFundBefore.protocolFees);
     }
 }

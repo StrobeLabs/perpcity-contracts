@@ -79,7 +79,9 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 ///
 /// If a closed or liquidated position has negative equity, insurance covers the loss first and any remainder becomes
 /// bad debt. While bad debt exists, outgoing margin and fee payouts are socialized by charging a recapitalization
-/// amount against payouts. New insurance inflows repay bad debt before increasing the insurance balance.
+/// amount against payouts. An opening taker's deposit is credited to totalMargin before that same transaction's
+/// creator and protocol swap fees are socialized, so the claim base includes the incoming collateral. New insurance
+/// inflows repay bad debt before increasing the insurance balance.
 ///
 /// @dev MARGIN RATIOS, LIQUIDATIONS & BACKSTOPS
 /// Opened or converted positions must satisfy initial margin requirements, and live positions store liquidation and
@@ -314,6 +316,9 @@ library PerpLogic {
 
         Snapshot memory snap = accrue(s, env);
 
+        // Transfer margin to this protocol.
+        transferMargin(s, p.margin.toInt128(), address(this));
+
         SwapResult memory sr = PerpAmmLogic.swap(s, env, p.perpDelta, snap);
         checkTakerAmountLimits(sr.delta, p.amt1Limit);
 
@@ -334,11 +339,7 @@ library PerpLogic {
         (uint256 val, int256 pnl) = valPnl(sr.delta, markPrice(env.modules.pricing, newSpots, s.emas));
         if (!isHealthy(netMargin + pnl, val, initMr)) revert MarginRatioTooLow();
 
-        // Fee reclassification precedes the deposit (matching adjustTaker) so the TVL cap check inside
-        // transferMargin sees the fee buckets and the margin pool consistently: the check admits a deposit
-        // that fits exactly instead of overcounting this open's own swap fees.
         removeSwapFeesFromMargin(s, sr);
-        transferMargin(s, p.margin.toInt128(), address(this));
         emit TakerOpened(posId, p.holder, p.margin, sr);
     }
 
@@ -706,8 +707,8 @@ library PerpLogic {
         uint256 feeAmt = sr.feeFundFeeAmt;
         if (feeAmt == 0) return;
         s.solvencyState.totalMargin -= feeAmt.toUint128();
-        // Every taker flow removes fees before its MarginTransferred, so the last totalMargin-bearing
-        // event of a transaction is the final total.
+        // Together with MarginTransferred, the last totalMargin-bearing event of a transaction is
+        // the final total.
         emit SwapFeesRemovedFromMargin(feeAmt, s.solvencyState.totalMargin);
     }
 

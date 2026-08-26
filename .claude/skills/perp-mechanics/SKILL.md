@@ -85,7 +85,9 @@ system-wide `0.01e6` (1%) constant, so fee modules must keep their own three fee
 Bad-debt path: a closed or liquidated position with negative equity draws on insurance first
 (`creditInsurance` / `accountBadDebt`); the remainder becomes `solvencyState.badDebt`. While bad debt exists,
 outgoing margin and fee payouts are haircut by `socializeLoss`, and new insurance inflows repay bad debt before
-rebuilding the insurance balance. `donate()` repays bad debt first, then credits insurance.
+rebuilding the insurance balance. `openTaker` credits the opening deposit to `totalMargin` before that
+transaction's creator/protocol swap fees are socialized, so the claim base includes the incoming collateral.
+`donate()` repays bad debt first, then credits insurance.
 
 ## Margin ratios, liquidation, backstop
 
