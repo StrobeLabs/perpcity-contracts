@@ -79,7 +79,7 @@ contract BoundedMarkPriceTest is Base {
     function test_markPrice_CapsPremiumAtTheIndexRelativeBound() public {
         _settleIndexAt(HEALTHY_LONG_NUM);
 
-        uint256 index = modules.beacon.index();
+        (uint256 index,) = modules.beacon.index();
         uint256 mark = perp.previewPosition(longPosId).markPrice;
         (,, uint256 ammPrice,) = perp.poolState();
 
@@ -166,7 +166,7 @@ contract BoundedMarkPriceTest is Base {
         skip(1 days);
         perp.touch();
 
-        uint256 index = modules.beacon.index();
+        (uint256 index,) = modules.beacon.index();
         uint256 markBefore = perp.previewPosition(longPosId).markPrice;
         // the opening trades leave a few wei of EMA premium behind, so the start only rounds to the index
         assertApproxEqRel(markBefore, index, 0.0001e18, "mark should start at the index with the amm at parity");
@@ -189,7 +189,7 @@ contract BoundedMarkPriceTest is Base {
     function test_maxPremiumRatioUpdate_ImmediatelyMovesHealthAndEligibility() public {
         _settleIndexAt(HEALTHY_LONG_NUM);
 
-        uint256 index = modules.beacon.index();
+        (uint256 index,) = modules.beacon.index();
         PositionPreview memory before = perp.previewPosition(longPosId);
         assertEq(before.markPrice, index + index.mulWad(MAX_PREMIUM_RATIO), "mark must start on the +10% bound");
         assertFalse(before.liquidatable, "long must start healthy under the 10% bound");
