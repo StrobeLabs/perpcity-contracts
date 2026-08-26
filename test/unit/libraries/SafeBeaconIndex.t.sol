@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Test} from "forge-std/Test.sol";
+import {Base} from "../../UnitBase.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {SafeBeaconIndex} from "../../../src/libraries/SafeBeaconIndex.sol";
 import {ConfigurableBeacon, NoIndexBeacon} from "../../mocks/Beacon.sol";
@@ -16,13 +16,14 @@ contract SafeBeaconIndexHarness {
     }
 }
 
-contract SafeBeaconIndexTest is Test {
+contract SafeBeaconIndexTest is Base {
     uint256 internal constant VALID_INDEX = 50 * Q96;
 
     SafeBeaconIndexHarness internal harness;
     ConfigurableBeacon internal beacon;
 
-    function setUp() public {
+    function setUp() public override {
+        super.setUp();
         // LATENCY is 24h; warp past it so `block.timestamp - LATENCY` cannot underflow.
         vm.warp(LATENCY + 1 days);
         harness = new SafeBeaconIndexHarness();
