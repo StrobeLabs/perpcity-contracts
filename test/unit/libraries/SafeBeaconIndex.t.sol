@@ -54,6 +54,18 @@ contract SafeBeaconIndexTest is Base {
         _read();
     }
 
+    function test_read_RevertsWhenUpdatedAtIsInTheFuture() public {
+        beacon.set(VALID_INDEX, block.timestamp + 1);
+        vm.expectRevert(StaleBeaconIndex.selector);
+        _read();
+    }
+
+    function test_read_RevertsWhenUpdatedAtIsUint256Max() public {
+        beacon.set(VALID_INDEX, type(uint256).max);
+        vm.expectRevert(StaleBeaconIndex.selector);
+        _read();
+    }
+
     function test_read_RevertsWhenAgeExceedsCustomLatency() public {
         uint256 custom = 1 hours;
         beacon.set(VALID_INDEX, block.timestamp - custom - 1);

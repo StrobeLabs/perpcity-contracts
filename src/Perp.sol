@@ -310,8 +310,8 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
 
         // Since it can only be sent by the governor, try catch is safe to use here.
         try outgoingBeacon.index() returns (uint256 rawIndex, uint256 updatedAt) {
-            isOutgoingBeaconReadable =
-                block.timestamp - updatedAt <= LATENCY && rawIndex >= MIN_INDEX_X96 && rawIndex <= MAX_INDEX_X96;
+            isOutgoingBeaconReadable = updatedAt <= block.timestamp && block.timestamp - updatedAt <= LATENCY
+                && rawIndex >= MIN_INDEX_X96 && rawIndex <= MAX_INDEX_X96;
             if (isOutgoingBeaconReadable) outgoingIndex = rawIndex.toUint128();
         } catch {}
 

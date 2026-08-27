@@ -49,6 +49,11 @@ contract BeaconIndexTest is Base {
         _assertWritePathsRevert(StaleBeaconIndex.selector);
     }
 
+    function test_futureIndex_RevertsOnMarketCallers() public {
+        beacon.set(INITIAL_INDEX, block.timestamp + 1);
+        _assertWritePathsRevert(StaleBeaconIndex.selector);
+    }
+
     function test_unreadableIndex_RevertsOnMarketCallers() public {
         beacon.setFail(true);
         _assertWritePathsRevert(BeaconIndexUnreadable.selector);
@@ -62,6 +67,18 @@ contract BeaconIndexTest is Base {
     function test_setBeacon_Reverts_IncomingStale() public {
         (IBeacon before,,,,,) = perp.modules();
         ConfigurableBeacon incoming = new ConfigurableBeacon(INITIAL_INDEX, block.timestamp - LATENCY - 1);
+
+        vm.prank(address(marketGovernor));
+        vm.expectRevert(StaleBeaconIndex.selector);
+        perp.setBeacon(incoming);
+
+        (IBeacon afterBeacon,,,,,) = perp.modules();
+        assertEq(address(afterBeacon), address(before));
+    }
+
+    function test_setBeacon_Reverts_IncomingFutureTimestamp() public {
+        (IBeacon before,,,,,) = perp.modules();
+        ConfigurableBeacon incoming = new ConfigurableBeacon(INITIAL_INDEX, block.timestamp + 1);
 
         vm.prank(address(marketGovernor));
         vm.expectRevert(StaleBeaconIndex.selector);
@@ -85,6 +102,19 @@ contract BeaconIndexTest is Base {
 
     function test_setBeacon_OutgoingStale_UsesRecovery() public {
         beacon.set(INITIAL_INDEX, block.timestamp - LATENCY - 1);
+        IBeacon incoming = new FixedBeacon(75 * Q96);
+
+        vm.expectEmit(true, true, false, false, address(perp));
+        emit BeaconRecoveryUsed(address(beacon), address(incoming));
+        vm.prank(address(marketGovernor));
+        perp.setBeacon(incoming);
+
+        (IBeacon afterBeacon,,,,,) = perp.modules();
+        assertEq(address(afterBeacon), address(incoming));
+    }
+
+    function test_setBeacon_OutgoingFutureTimestamp_UsesRecovery() public {
+        beacon.set(INITIAL_INDEX, block.timestamp + 1);
         IBeacon incoming = new FixedBeacon(75 * Q96);
 
         vm.expectEmit(true, true, false, false, address(perp));

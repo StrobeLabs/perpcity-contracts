@@ -18,7 +18,7 @@ library SafeBeaconIndex {
         (uint256 rawIndex, uint256 updatedAt) = abi.decode(data, (uint256, uint256));
 
         // Check: the index value is updated within acceptable period.
-        if (block.timestamp - updatedAt > latency) revert StaleBeaconIndex();
+        if (updatedAt > block.timestamp || block.timestamp - updatedAt > latency) revert StaleBeaconIndex();
 
         if (rawIndex < MIN_INDEX_X96 || rawIndex > MAX_INDEX_X96) revert PriceOutsideRange();
 

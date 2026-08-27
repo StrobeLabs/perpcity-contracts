@@ -161,6 +161,14 @@ contract CreatePerpTest is Base {
         );
     }
 
+    function test_createPerp_Reverts_FutureBeaconTimestamp() public {
+        modules.beacon = new ConfigurableBeacon(INITIAL_INDEX, block.timestamp + 1);
+        vm.expectRevert(StaleBeaconIndex.selector);
+        PERP_FACTORY.createPerp(
+            PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
+        );
+    }
+
     function test_createPerp_DirectPoolInitializeRevertsAndDoesNotBlockFactory() public {
         bytes32 baseSalt = keccak256(abi.encode(address(this), PERP_SALT));
         address currency0 = LibClone.predictDeterministicAddress(

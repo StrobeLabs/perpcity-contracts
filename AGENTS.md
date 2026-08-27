@@ -130,9 +130,10 @@ the factory address; both are asserted, so reordering deployments in `run()` bre
   Verify against `lib/beacons/src`. `ECDSAVerifier` is `CallerBound`: tests pass `BINDER`
   (`makeAddr("binder")`) and `bind()` the beacon.
 - Accrual and market creation read the index through `SafeBeaconIndex.read`. Observations older than the
-  market's `LATENCY` revert `StaleBeaconIndex`; values outside `MIN/MAX_INDEX_X96` revert
-  `PriceOutsideRange`; a missing, reverting, or short `index()` return reverts `BeaconIndexUnreadable`. A
-  failing observation never enters EMA or risk state. Everything else on a beacon is test scaffolding.
+  market's `LATENCY` or with `updatedAt` after `block.timestamp` revert `StaleBeaconIndex`; values outside
+  `MIN/MAX_INDEX_X96` revert `PriceOutsideRange`; a missing, reverting, or short `index()` return reverts
+  `BeaconIndexUnreadable`. A failing observation never enters EMA or risk state. Everything else on a
+  beacon is test scaffolding.
 - Price bounds are `sqrt(1e-6)`..`sqrt(1e6)` (`MIN/MAX_SQRT_PRICE_X96`), `MIN_TICK = -138180`, `MAX_TICK = 138180`,
   `TICK_SPACING = 30`. Swaps clamp just inside the top (`MAX_SWAP_SQRT_PRICE`) so the pool never rests at
   `MAX_TICK`, where every allowed maker range would be inactive.
