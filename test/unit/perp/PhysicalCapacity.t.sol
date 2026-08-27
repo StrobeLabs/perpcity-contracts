@@ -3,10 +3,13 @@ pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "../../../src/Perp.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "../../../src/libraries/Constants.sol";
 import "../../../src/libraries/Errors.sol";
+import "../../../src/libraries/Events.sol";
 import "../../../src/libraries/Structs.sol";
+import {IPriceImpact} from "../../../src/interfaces/modules/IPriceImpact.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
@@ -103,6 +106,37 @@ contract PhysicalCapacityTest is Base {
     {
         uint256 intermediate = (uint256(liquidity) << 96).fullMulDiv(sqrtPriceBX96 - sqrtPriceAX96, sqrtPriceBX96);
         return intermediate.fullMulDiv(1 << 64, sqrtPriceAX96);
+    }
+
+    function openMakerOn(Perp p, address opener, OpenMakerParams memory params) internal returns (uint256 posId) {
+        deal(USDC, opener, params.margin);
+        vm.startPrank(opener);
+        USDC.safeApprove(address(p), params.margin);
+        posId = p.openMaker(params);
+        vm.stopPrank();
+    }
+
+    function openTakerOn(Perp p, address opener, OpenTakerParams memory params) internal returns (uint256 posId) {
+        deal(USDC, opener, params.margin);
+        vm.startPrank(opener);
+        USDC.safeApprove(address(p), params.margin);
+        posId = p.openTaker(params);
+        vm.stopPrank();
+    }
+
+    /// @dev All PhysicalCapacityUpdated payloads emitted by the perp, in order, at full X64 precision.
+    function physCapEvents(Vm.Log[] memory logs) internal view returns (PhysicalCapacity[] memory caps) {
+        uint256 n;
+        PhysicalCapacity[] memory tmp = new PhysicalCapacity[](logs.length);
+        for (uint256 i = 0; i < logs.length; i++) {
+            if (logs[i].emitter == address(perp) && logs[i].topics[0] == PhysicalCapacityUpdated.selector) {
+                tmp[n++] = abi.decode(logs[i].data, (PhysicalCapacity));
+            }
+        }
+        caps = new PhysicalCapacity[](n);
+        for (uint256 i = 0; i < n; i++) {
+            caps[i] = tmp[i];
+        }
     }
 
     /* CLASSIFICATION */
@@ -350,5 +384,257 @@ contract PhysicalCapacityTest is Base {
         vm.prank(LIQUIDATOR);
         vm.expectRevert(LongCloseCapacityExceeded.selector);
         perp.liquidateMaker(maker1PosId, LIQUIDATION_FEE_RECIPIENT, fullLiquidity);
+    }
+
+    /* MAKER LIQUIDATION LIVENESS */
+
+    function test_liquidateMaker_Succeeds_WithSurplusCloseDepth() public {
+        openTaker1Long();
+
+        // maker2 straddles the AMM price and supplies real long-close depth, unlike the above-range
+        // replacement in the stranding test — the same drain then liquidates instead of reverting
+        openMakerOn(perp, MAKER_2_OPENER, maker2Params);
+
+        updateBeacon(INITIAL_INDEX * 3 / 2);
+        perp.touch();
+        skip(1 hours);
+        perp.touch();
+        skip(1 weeks);
+        perp.touch();
+
+        uint128 fullLiquidity = makerDetails(perp, maker1PosId).liquidity;
+        vm.prank(LIQUIDATOR);
+        perp.liquidateMaker(maker1PosId, LIQUIDATION_FEE_RECIPIENT, fullLiquidity);
+
+        assertEq(makerDetails(perp, maker1PosId).liquidity, 0);
+        (uint128 longClose,) = perp.physicalCloseCapacity();
+        assertGe(longClose, perp.openInterest().long);
+    }
+
+    function test_backstopMaker_InPlace_WhenLiquidationWouldStrand() public {
+        openTaker1Long();
+        openMakerAt(MAKER_2_HOLDER, ABOVE_TICK_LOWER, ABOVE_TICK_UPPER, ABOVE_LIQUIDITY);
+
+        updateBeacon(INITIAL_INDEX * 3 / 2);
+        perp.touch();
+        skip(1 hours);
+        perp.touch();
+        skip(1 weeks);
+        perp.touch();
+
+        uint128 fullLiquidity = makerDetails(perp, maker1PosId).liquidity;
+        vm.prank(LIQUIDATOR);
+        vm.expectRevert(LongCloseCapacityExceeded.selector);
+        perp.liquidateMaker(maker1PosId, LIQUIDATION_FEE_RECIPIENT, fullLiquidity);
+
+        // the in-place route stays open on the same state: the backstop restores health without
+        // touching pool liquidity or either close-capacity direction
+        (uint128 longCloseBefore, uint128 shortCloseBefore) = perp.physicalCloseCapacity();
+        deal(USDC, LIQUIDATOR, BACKSTOP_MARGIN);
+        vm.startPrank(LIQUIDATOR);
+        USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
+        perp.backstopMaker(maker1PosId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
+        vm.stopPrank();
+
+        assertEq(makerDetails(perp, maker1PosId).liquidity, fullLiquidity);
+        (uint128 longCloseAfter, uint128 shortCloseAfter) = perp.physicalCloseCapacity();
+        assertEq(longCloseAfter, longCloseBefore);
+        assertEq(shortCloseAfter, shortCloseBefore);
+        assertEq(perp.positionOwner(maker1PosId), BACKSTOP_RECIPIENT);
+    }
+
+    /* FORCED SWAP ROTATION */
+
+    function test_liquidateTaker_RotatesExactFilledAmount() public {
+        uint256 takerPosId = openTaker1Long();
+
+        updateBeacon(INITIAL_INDEX / 2);
+        perp.touch();
+        skip(1 hours);
+        perp.touch();
+        skip(1 days);
+        perp.touch();
+
+        (uint128 longCloseBefore, uint128 shortCloseBefore) = perp.physicalCloseCapacity();
+        uint128 filled = TAKER_1_PERP_DELTA.abs().toUint128();
+
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(takerPosId, LIQUIDATION_FEE_RECIPIENT, filled);
+
+        // the forced close's sell rotates exactly like a voluntary one
+        (uint128 longCloseAfter, uint128 shortCloseAfter) = perp.physicalCloseCapacity();
+        assertEq(longCloseAfter, longCloseBefore - filled);
+        assertEq(shortCloseAfter, shortCloseBefore + filled);
+        assertEq(perp.openInterest().long, 0);
+    }
+
+    /* LEDGER ACCOUNTING */
+
+    function test_swapRotation_PreservesCapacitySumExactly() public {
+        vm.recordLogs();
+        uint256 takerPosId = openTaker1Long();
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: takerPosId,
+                marginDelta: 0,
+                perpDelta: -TAKER_1_PERP_DELTA,
+                amt1Limit: 0,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
+        );
+
+        PhysicalCapacity[] memory caps = physCapEvents(vm.getRecordedLogs());
+        assertEq(caps.length, 2);
+        // rotation moves amounts between directions without creating or destroying capacity
+        assertEq(
+            caps[0].longCloseX64 + caps[0].shortCloseX64,
+            caps[1].longCloseX64 + caps[1].shortCloseX64,
+            "swap rotation changed the capacity sum"
+        );
+        // the emitted payload floors to exactly what the view reports
+        (uint128 longClose, uint128 shortClose) = perp.physicalCloseCapacity();
+        assertEq(caps[1].longCloseX64 >> 64, longClose);
+        assertEq(caps[1].shortCloseX64 >> 64, shortClose);
+    }
+
+    function test_adjustMaker_AddRemoveRoundTrip_RestoresPhysicalCapacityExactly() public {
+        // move the AMM off maker1's add price first so the round trip runs at a lived-in state
+        vm.recordLogs();
+        openTaker1Long();
+
+        uint128 liquidityDelta = MAKER_1_LIQUIDITY / 10;
+        int128 marginDelta = 50e6;
+        deal(USDC, MAKER_1_HOLDER, uint128(marginDelta));
+        vm.startPrank(MAKER_1_HOLDER);
+        USDC.safeApprove(address(perp), uint128(marginDelta));
+        perp.adjustMaker(
+            AdjustMakerParams({
+                posId: maker1PosId,
+                marginDelta: marginDelta,
+                liquidityDelta: liquidityDelta.toInt128(),
+                amt0Limit: MAX_AMT0_IN,
+                amt1Limit: MAX_AMT1_IN,
+                deadline: EXPIRE_AFTER
+            })
+        );
+        perp.adjustMaker(
+            AdjustMakerParams({
+                posId: maker1PosId,
+                marginDelta: 0,
+                liquidityDelta: -liquidityDelta.toInt128(),
+                amt0Limit: MIN_AMT0_OUT,
+                amt1Limit: MIN_AMT1_OUT,
+                deadline: EXPIRE_AFTER
+            })
+        );
+        vm.stopPrank();
+
+        // at an unchanged price the removal debits the exact values the addition credited, down to the
+        // X64 remainders: the ledger returns to its pre-add state with no leak in either direction
+        PhysicalCapacity[] memory caps = physCapEvents(vm.getRecordedLogs());
+        assertEq(caps.length, 3);
+        assertEq(caps[2].longCloseX64, caps[0].longCloseX64, "long-close X64 leaked across the round trip");
+        assertEq(caps[2].shortCloseX64, caps[0].shortCloseX64, "short-close X64 leaked across the round trip");
+    }
+
+    /* MARK INDEPENDENCE */
+
+    function test_markAndIndexUpdates_DoNotChangePhysicalCapacity() public {
+        openTaker1Long();
+        (uint128 longCloseBefore, uint128 shortCloseBefore) = perp.physicalCloseCapacity();
+
+        updateBeacon(INITIAL_INDEX * 3 / 2);
+        perp.touch();
+        skip(1 days);
+        perp.touch();
+        updateBeacon(INITIAL_INDEX / 2);
+        perp.touch();
+
+        (uint128 longCloseAfter, uint128 shortCloseAfter) = perp.physicalCloseCapacity();
+        assertEq(longCloseAfter, longCloseBefore);
+        assertEq(shortCloseAfter, shortCloseBefore);
+    }
+
+    /* END-TO-END CLOSEABILITY */
+
+    /// @dev The ledger's promise made physical: with the price-impact band disabled, every outstanding
+    /// position can close in full after maker churn and a mark move, with no InsufficientLiquidityToFill.
+    function test_closeAllOi_PriceImpactDisabled_NeverInsufficientLiquidity() public {
+        Modules memory wideModules = modules;
+        wideModules.priceImpact = IPriceImpact(address(new WidePriceImpact()));
+        Perp widePerp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER,
+                address(marketGovernor),
+                wideModules,
+                EMA_WINDOW,
+                LATENCY,
+                bytes32("wide"),
+                openWithdrawalConfig()
+            )
+        );
+
+        uint256 makerPosId = openMakerOn(widePerp, MAKER_1_OPENER, maker1Params);
+        openMakerOn(widePerp, MAKER_2_OPENER, maker2Params);
+        uint256 longPosId = openTakerOn(widePerp, TAKER_1_OPENER, taker1Params);
+        uint256 shortPosId = openTakerOn(widePerp, TAKER_2_OPENER, taker2Params);
+
+        // maker churn the coverage check admits, then a mark move that shifts nothing in the ledger
+        vm.prank(MAKER_1_HOLDER);
+        widePerp.adjustMaker(
+            AdjustMakerParams({
+                posId: makerPosId,
+                marginDelta: 0,
+                liquidityDelta: -(MAKER_1_LIQUIDITY / 2).toInt128(),
+                amt0Limit: MIN_AMT0_OUT,
+                amt1Limit: MIN_AMT1_OUT,
+                deadline: EXPIRE_AFTER
+            })
+        );
+        updateBeacon(INITIAL_INDEX * 11 / 10);
+        widePerp.touch();
+
+        vm.prank(TAKER_1_HOLDER);
+        widePerp.adjustTaker(
+            AdjustTakerParams({
+                posId: longPosId,
+                marginDelta: 0,
+                perpDelta: -TAKER_1_PERP_DELTA,
+                amt1Limit: 0,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
+        );
+        vm.prank(TAKER_2_HOLDER);
+        widePerp.adjustTaker(
+            AdjustTakerParams({
+                posId: shortPosId,
+                marginDelta: 0,
+                perpDelta: -TAKER_2_PERP_DELTA,
+                amt1Limit: MAX_AMT1_IN,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
+        );
+
+        OpenInterest memory oi = widePerp.openInterest();
+        assertEq(oi.long, 0);
+        assertEq(oi.short, 0);
+        assertEq(widePerp.positionOwner(longPosId), address(0));
+        assertEq(widePerp.positionOwner(shortPosId), address(0));
+    }
+}
+
+/// @dev Unbounded price-impact module: isolates the close-capacity guarantee from the band, so a close
+/// that fails could only fail on pool liquidity itself.
+contract WidePriceImpact is IPriceImpact {
+    function sqrtPriceBounds(uint256, uint256, uint256, uint256, uint256)
+        external
+        pure
+        returns (uint256 sqrtMin, uint256 sqrtMax)
+    {
+        return (0, type(uint256).max);
     }
 }

@@ -58,12 +58,25 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
         governor = _governor;
     }
 
-    function openMaker(uint256 actorSeed, uint128 marginRaw, uint128 liquidityRaw) external {
+    /// @dev Range menu keyed on rangeSeed so the physical-capacity reconciliation sees straddling,
+    /// one-sided, shared-tick, and wide ranges instead of a single shape. All ticks are
+    /// TICK_SPACING-aligned and inside the allowed band around the genesis price (~tick 39120).
+    function _pickRange(uint256 rangeSeed) internal pure returns (int24 tickLower, int24 tickUpper) {
+        uint256 choice = rangeSeed % 5;
+        if (choice == 0) return (DEFAULT_TICK_LOWER, DEFAULT_TICK_UPPER); // straddle (~$40-$60)
+        if (choice == 1) return (38700, 39540); // narrow straddle at the genesis price
+        if (choice == 2) return (33000, DEFAULT_TICK_LOWER); // below the genesis band
+        if (choice == 3) return (DEFAULT_TICK_UPPER, 44700); // above the genesis band
+        return (33000, 44700); // wide straddle
+    }
+
+    function openMaker(uint256 actorSeed, uint128 marginRaw, uint128 liquidityRaw, uint256 rangeSeed) external {
         address actor = actors.pick(actorSeed);
         if (actor == address(0)) return;
 
         uint128 margin = uint128(bound(uint256(marginRaw), 200e6, 50_000e6));
         uint128 liquidity = uint128(bound(uint256(liquidityRaw), 1e7, 5e8));
+        (int24 tickLower, int24 tickUpper) = _pickRange(rangeSeed);
 
         deal(USDC, actor, uint256(margin));
         vm.startPrank(actor);
@@ -72,8 +85,8 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
             OpenMakerParams({
                 holder: actor,
                 margin: margin,
-                tickLower: DEFAULT_TICK_LOWER,
-                tickUpper: DEFAULT_TICK_UPPER,
+                tickLower: tickLower,
+                tickUpper: tickUpper,
                 liquidity: liquidity,
                 maxAmt0In: type(uint128).max,
                 maxAmt1In: type(uint128).max,
@@ -118,6 +131,7 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
             ghosts.setExpectedOwner(posId, actor);
             ghosts.recordMarginIn(margin);
             ghosts.bumpOpen();
+            ghosts.bumpSwap();
         } catch {
             ghosts.bumpRevert();
         }
@@ -247,6 +261,7 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
             ) {
                 _syncAfterExit(posId);
                 ghosts.bumpClose();
+                ghosts.bumpSwap();
             } catch {
                 ghosts.bumpRevert();
             }
@@ -274,6 +289,7 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
             try perp.liquidateTaker(posId, feeRecipient, perpAmount) {
                 _syncAfterExit(posId);
                 ghosts.bumpLiquidate();
+                ghosts.bumpSwap();
             } catch {
                 ghosts.bumpRevert();
             }

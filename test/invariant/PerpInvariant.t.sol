@@ -12,6 +12,8 @@ import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.s
 import {WithdrawalController} from "../../src/WithdrawalController.sol";
 import {ClaimStatus, WithdrawalConfig} from "../../src/libraries/Structs.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import "../../src/libraries/Structs.sol";
 
 contract PerpInvariantTest is Base {
@@ -132,8 +134,77 @@ contract PerpInvariantTest is Base {
         assertLe(oi.short, cap.short, "short OI exceeds capacity");
     }
 
-    /// @dev Margin ratio ordering: ratios are read live from the module on every gate, so the module's
-    /// active tuples (the values every position is judged against) must stay ordered init >= liq >= backstop.
+    /// @dev Close-liquidity bound: each side's open interest never exceeds the perp the pool can
+    /// physically execute in that side's closing direction (mirror of the on-chain checkPhysicalCapacity).
+    function invariant_physicalCapacity_geq_oi() public view {
+        OpenInterest memory oi = perp.openInterest();
+        (uint128 longClose, uint128 shortClose) = perp.physicalCloseCapacity();
+        assertLe(oi.long, longClose, "long OI exceeds physical close capacity");
+        assertLe(oi.short, shortClose, "short OI exceeds physical close capacity");
+    }
+
+    /// @dev Tolerance for the physical-ledger reconciliation, in whole perp atoms. The base term absorbs
+    /// the flooring of the two compared values plus sub-atom split dust from maker adds/removals. The
+    /// per-swap term bounds pool-favoring swap rounding: each swap's filled amount can differ from the
+    /// geometric amount implied by the price move by up to ~1 atom per initialized tick crossed (the range
+    /// menu initializes at most a handful of ticks), and the rotation tracks the filled amount while the
+    /// reference re-derives the geometric one. Drift beyond this scale is a real accounting bug, not dust.
+    uint256 internal constant PHYS_RECON_BASE_TOLERANCE = 2;
+    uint256 internal constant PHYS_RECON_PER_SWAP_TOLERANCE = 16;
+
+    /// @dev Reconciliation: the maintained physical close-capacity ledger must match a slow reference
+    /// re-derivation over the actual maker-liquidity set at the current AMM price (every unit of pool
+    /// liquidity is attributable to an active maker position, since all liquidity enters through
+    /// openMaker/adjustMaker). Catches missed credits/debits, wrong crosswise classification, and
+    /// unbounded rounding drift in either direction after arbitrary action sequences.
+    function invariant_physicalLedgerMatchesLiveReference() public view {
+        (, uint160 sqrtPrice,,) = perp.poolState();
+
+        uint256 refLongCloseX64;
+        uint256 refShortCloseX64;
+        uint256[] memory active = ghosts.activePositions();
+        for (uint256 i = 0; i < active.length; i++) {
+            Maker memory maker = perp.makerDetails(active[i]);
+            if (maker.liquidity == 0) continue;
+            uint160 sqrtPl = TickMath.getSqrtPriceAtTick(maker.tickLower);
+            uint160 sqrtPu = TickMath.getSqrtPriceAtTick(maker.tickUpper);
+            // crosswise: perp room below the price backs long closes, perp held above backs short closes
+            if (sqrtPrice <= sqrtPl) {
+                refShortCloseX64 += _amount0X64(sqrtPl, sqrtPu, maker.liquidity);
+            } else if (sqrtPrice < sqrtPu) {
+                refShortCloseX64 += _amount0X64(sqrtPrice, sqrtPu, maker.liquidity);
+                refLongCloseX64 += _amount0X64(sqrtPl, sqrtPrice, maker.liquidity);
+            } else {
+                refLongCloseX64 += _amount0X64(sqrtPl, sqrtPu, maker.liquidity);
+            }
+        }
+
+        (uint128 longClose, uint128 shortClose) = perp.physicalCloseCapacity();
+        uint256 tolerance = PHYS_RECON_BASE_TOLERANCE + PHYS_RECON_PER_SWAP_TOLERANCE * ghosts.swapCount();
+        _assertReconciles(longClose, refLongCloseX64 >> 64, tolerance, "longClose");
+        _assertReconciles(shortClose, refShortCloseX64 >> 64, tolerance, "shortClose");
+    }
+
+    function _assertReconciles(uint256 ledger, uint256 derived, uint256 tolerance, string memory side) internal pure {
+        if (ledger > derived) {
+            assertLe(ledger - derived, tolerance, string.concat(side, ": ledger over-reports close depth"));
+        } else {
+            assertLe(derived - ledger, tolerance, string.concat(side, ": ledger under-reports close depth"));
+        }
+    }
+
+    /// @dev Mirror of PerpLogic.getAmount0X64 so the reference is derived independently of the ledger.
+    function _amount0X64(uint160 sqrtPriceAX96, uint160 sqrtPriceBX96, uint128 liquidity)
+        internal
+        pure
+        returns (uint256)
+    {
+        uint256 intermediate =
+            FixedPointMathLib.fullMulDiv(uint256(liquidity) << 96, sqrtPriceBX96 - sqrtPriceAX96, sqrtPriceBX96);
+        return FixedPointMathLib.fullMulDiv(intermediate, 1 << 64, sqrtPriceAX96);
+    }
+
+    /// @dev Margin ratio ordering: initMr >= liqMr >= backstopMr for every active position.
     function invariant_marginRatio_ordering() public view {
         (uint24 makerInit, uint24 makerLiq, uint24 makerBackstop) = marginRatios.makerMarginRatios();
         assertGe(makerInit, makerLiq, "maker init margin ratio below liq ratio");

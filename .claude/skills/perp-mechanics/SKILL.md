@@ -233,7 +233,10 @@ exceeded blocks ingress only — it never forces exits.
 ## Invariants
 
 `test/invariant/PerpInvariant.t.sol` asserts, among others: solvency, `accountedTvl <= tvlCap`,
-`capacity >= oi`, margin-ratio ordering, active positions have owners / closed positions do not, active positions
-have positive margin, bucket `available <= capacity`, claim book matches `totalReserved`, controller balance
-covers `totalReserved`, and tick-range validity. Adding a handler selector changes the reachable state space —
-re-check the CI invariant budget in `foundry.toml` (`[profile.ci.invariant]`, 128 runs × 500 depth) if you do.
+`capacity >= oi`, physical close capacity `>= oi` on both sides, the physical ledger reconciling against an
+independent re-derivation over all active maker ranges at the current AMM price (tolerance scaled by the
+ghost swap count, since each swap can leave bounded pool-rounding dust), margin-ratio ordering, active
+positions have owners / closed positions do not, active positions have positive margin, bucket
+`available <= capacity`, claim book matches `totalReserved`, controller balance covers `totalReserved`, and
+tick-range validity. Adding a handler selector changes the reachable state space — re-check the CI invariant
+budget in `foundry.toml` (`[profile.ci.invariant]`, 128 runs × 500 depth) if you do.
