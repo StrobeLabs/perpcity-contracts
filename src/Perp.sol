@@ -14,7 +14,6 @@ import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
-import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {IPerp} from "./interfaces/IPerp.sol";
 import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
 import {IWithdrawalController} from "./interfaces/IWithdrawalController.sol";
@@ -85,8 +84,6 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// creator - can rotate the controller and loosen its protections; the market owner (the controller's
 /// guardian) can only restrict. See WithdrawalController for the full trust model.
 contract Perp is IPerp, IUnlockCallback, Ownable {
-    using SafeCastLib for uint256;
-
     IProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER;
     uint256 public immutable EMA_WINDOW;
     PoolId public immutable POOL_ID;
@@ -304,23 +301,14 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         uint128 incomingIndex = SafeBeaconIndex.read(newBeacon, LATENCY);
         IBeacon outgoingBeacon = modules.beacon;
 
-        Snapshot memory snap;
-        uint128 outgoingIndex;
-        bool isOutgoingBeaconReadable;
+        // Use low level call to read index.
+        (bool ok, bytes memory data) = address(this).staticcall(abi.encodeCall(this.readIndex, (outgoingBeacon)));
 
-        // Since it can only be sent by the governor, try catch is safe to use here.
-        try outgoingBeacon.index() returns (uint256 rawIndex, uint256 updatedAt) {
-            isOutgoingBeaconReadable = updatedAt <= block.timestamp && block.timestamp - updatedAt <= LATENCY
-                && rawIndex >= MIN_INDEX_X96 && rawIndex <= MAX_INDEX_X96;
-            if (isOutgoingBeaconReadable) outgoingIndex = rawIndex.toUint128();
-        } catch {}
+        // If the low level call succeeds, use the returned index. Otherwise, use the incoming index.
+        uint128 indexToUse = ok ? abi.decode(data, (uint128)) : incomingIndex;
+        if (!ok) emit BeaconRecoveryUsed(address(outgoingBeacon), address(newBeacon));
 
-        if (isOutgoingBeaconReadable) {
-            snap = PerpLogic.accrue(s, env(), outgoingIndex);
-        } else {
-            snap = PerpLogic.accrue(s, env(), incomingIndex);
-            emit BeaconRecoveryUsed(address(outgoingBeacon), address(newBeacon));
-        }
+        Snapshot memory snap = PerpLogic.accrue(s, env(), indexToUse);
 
         modules.beacon = newBeacon;
         snap.spots.index = incomingIndex;
