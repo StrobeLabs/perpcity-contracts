@@ -35,6 +35,7 @@ error ShortUtilizationExceeded();
 error InsufficientLiquidityToFill();
 error ReduceOnlyViolated();
 error StaleBeaconIndex();
+error EmaWindowTooLow();
 
 /* WITHDRAWAL CONTROLLER */
 

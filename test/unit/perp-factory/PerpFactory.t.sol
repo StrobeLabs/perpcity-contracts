@@ -62,8 +62,8 @@ contract CreatePerpTest is Base {
 
         // params initialized
         assertEq(perp.owner(), PERP_OWNER);
-        assertEq(perp.EMA_WINDOW(), EMA_WINDOW);
-        assertEq(perp.LATENCY(), LATENCY);
+        assertEq(perp.emaWindow(), EMA_WINDOW);
+        assertEq(perp.latency(), LATENCY);
 
         // module params initialized
         (

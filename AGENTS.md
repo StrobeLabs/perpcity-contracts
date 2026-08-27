@@ -71,7 +71,7 @@ halmos/                     # LEGACY, unmaintained: still targets the pre-split 
 
 | Role | Who | Can do |
 | --- | --- | --- |
-| `owner` (market) | market creator's address | collect creator fees, toggle permissionless donations, `lowerTvlCap`; is the controller's **guardian** — restrict-only actions |
+| `owner` (market) | market creator's address | collect creator fees, toggle permissionless donations, `lowerTvlCap`, `setEmaWindow`/`setLatency`; is the controller's **guardian** — restrict-only actions |
 | `governor` | per-market delayed authority (OZ `TimelockController` for PerpCity markets) | swap modules/beacon, rotate controller, `setTvlCap`, `setGovernor`, `abdicate`; all loosening actions on the controller |
 | anyone | — | `openMaker`/`openTaker` (for any `holder`), liquidate, backstop, `touch`, `syncProtocolFee` |
 | position owner | `positionOwner[posId]` | `adjustMaker`/`adjustTaker` only |
@@ -141,9 +141,12 @@ the factory address; both are asserted, so reordering deployments in `run()` bre
   maker-to-taker conversion, then stored on the `Position`. Adjustments, liquidations, and backstops use the
   stored values. Dynamic/skew-aware ratio modules cannot enforce live tiers and are unsupported.
 - `ModuleRegistry` is informational. `createPerp` accepts unregistered modules.
-- `EMA_WINDOW` is a per-market `createPerp` argument with no protocol default (only `0` is rejected).
+- `EMA_WINDOW` is a per-market `createPerp` argument with no protocol default (only `0` is rejected). The
+  market **owner** can change it later via `setEmaWindow`, which settles the elapsed interval under the old
+  window first.
 - `LATENCY` is a per-market `createPerp` argument with no protocol default. It is the max beacon-observation
-  age in seconds; `0` is allowed and accepts only a same-timestamp update.
+  age in seconds; `0` is allowed and accepts only a same-timestamp update. The market **owner** can change it
+  later via `setLatency`, which deliberately does not accrue so it stays callable while the beacon is stale.
 - `halmos/` predates the library split and does not compile against current sources. It is not in CI.
 
 For the accounting, funding, capacity, liquidation, and withdrawal-controller model, load the `perp-mechanics`

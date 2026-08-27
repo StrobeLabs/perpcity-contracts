@@ -47,7 +47,7 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// @dev BEACON MIGRATION
 /// setBeacon switches the index oracle. The new beacon is validated first. If the current beacon is readable,
 /// funding and utilization accrue on old-beacon state and the index EMA carries that history, converging to
-/// the new beacon over ~EMA_WINDOW. If the current beacon cannot be read, funding and utilization still
+/// the new beacon over ~one EMA window. If the current beacon cannot be read, funding and utilization still
 /// accrue using the incoming index as the spot observation, and BeaconRecoveryUsed is emitted. The admin is
 /// responsible (consistent with the module trust model) for only migrating between beacons with compatible
 /// scales and price levels, and for avoiding migrations during stressed markets, since an index jump distorts
@@ -57,7 +57,8 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// Module addresses are changed by the market's governor - an external timelock (OpenZeppelin
 /// TimelockController for PerpCity markets), so scheduling, delay, and cancellation live there rather than
 /// in this contract. A selector may also be abdicated, permanently and irreversibly disabling that function
-/// for this market; that guarantee has no timelock equivalent, so it stays here.
+/// for this market; that guarantee has no timelock equivalent, so it stays here. The EMA window and the
+/// beacon-staleness latency are instead owner-set (setEmaWindow / setLatency), immediate and untimelocked.
 ///
 /// @dev FEES
 /// Creator and protocol fees accrue in this contract. Creator fees are governed by the fee module. The protocol fee is
@@ -85,14 +86,10 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// guardian) can only restrict. See WithdrawalController for the full trust model.
 contract Perp is IPerp, IUnlockCallback, Ownable {
     IProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER;
-    uint256 public immutable EMA_WINDOW;
     PoolId public immutable POOL_ID;
     Currency public immutable CURRENCY_0;
     Currency public immutable CURRENCY_1;
     IHooks public immutable HOOKS;
-
-    /// @dev Timestamp to determine beacon staleness.
-    uint256 public immutable LATENCY;
 
     /// @dev Canonical active-position ownership; the zero address means no active position exists for that ID.
     mapping(uint256 => address) public positionOwner;
@@ -121,8 +118,8 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         address _withdrawalController,
         Modules memory _modules,
         PoolKey memory _poolKey,
-        uint24 emaWindow,
-        uint32 latency,
+        uint24 _emaWindow,
+        uint32 _latency,
         uint128 index
     ) {
         if (_governor == address(0)) revert ZeroAddress();
@@ -137,8 +134,8 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         (CURRENCY_0, CURRENCY_1) = (_poolKey.currency0, _poolKey.currency1);
         HOOKS = _poolKey.hooks;
 
-        EMA_WINDOW = emaWindow;
-        LATENCY = latency;
+        s.emaWindow = _emaWindow;
+        s.latency = _latency;
         s.emas = PricePair({ammPrice: index, index: index});
         s.rates.lastTouch = uint40(block.timestamp);
         s.rates.lastMark = PerpLogic.markPrice(modules.pricing, s.emas, s.emas);
@@ -168,6 +165,16 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     /// @inheritdoc IPerp
     function permissionlessDonationsEnabled() external view returns (bool) {
         return s.permissionlessDonationsEnabled;
+    }
+
+    /// @inheritdoc IPerp
+    function emaWindow() external view returns (uint24) {
+        return s.emaWindow;
+    }
+
+    /// @inheritdoc IPerp
+    function latency() external view returns (uint32) {
+        return s.latency;
     }
 
     /* POOL STATE VIEW */
@@ -249,11 +256,11 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
 
     /// @inheritdoc IPerp
     function readBeaconIndex(IBeacon beacon) external view returns (uint128) {
-        return SafeBeaconIndex.read(beacon, LATENCY);
+        return SafeBeaconIndex.read(beacon, s.latency);
     }
 
     function env() internal view returns (Env memory) {
-        return Env({modules: modules, poolId: POOL_ID, emaWindow: EMA_WINDOW, latency: LATENCY});
+        return Env({modules: modules, poolId: POOL_ID});
     }
 
     /* POSITION OWNERSHIP */
@@ -303,7 +310,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     function setBeacon(IBeacon newBeacon) external onlyGovernor notAbdicated {
         if (address(newBeacon) == address(0)) revert ZeroAddress();
 
-        uint128 incomingIndex = SafeBeaconIndex.read(newBeacon, LATENCY);
+        uint128 incomingIndex = SafeBeaconIndex.read(newBeacon, s.latency);
         IBeacon outgoingBeacon = modules.beacon;
 
         // Use low level call to read index.
@@ -539,6 +546,24 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         if (newGovernor == address(0)) revert ZeroAddress();
         s.governor = newGovernor;
         emit SetGovernor(newGovernor);
+    }
+
+    /// @inheritdoc IPerp
+    function setEmaWindow(uint24 newEmaWindow) external onlyOwner {
+        if (newEmaWindow == 0) revert EmaWindowTooLow();
+        Snapshot memory snap = PerpLogic.accrue(s, env());
+        s.emaWindow = newEmaWindow;
+        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
+        emit SetEmaWindow(newEmaWindow);
+    }
+
+    /// @inheritdoc IPerp
+    /// @dev Deliberately does not accrue: accrual reads the beacon, and that read reverts while the current
+    /// observation is stale - raising latency must remain callable exactly then. Lazy accrual never subdivides
+    /// idle intervals, so the skipped settlement is consistent with every other idle period.
+    function setLatency(uint32 newLatency) external onlyOwner {
+        s.latency = newLatency;
+        emit SetLatency(newLatency);
     }
 
     /// @inheritdoc IPerp

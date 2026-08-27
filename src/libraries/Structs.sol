@@ -82,12 +82,10 @@ struct WithdrawalConfig {
     uint48 challengeWindow;
 }
 
-/// @dev Module set plus immutable and cached market context passed into PerpLogic.
+/// @dev Module set and pool id passed into PerpLogic.
 struct Env {
     Modules modules;
     PoolId poolId;
-    uint256 emaWindow;
-    uint256 latency;
 }
 
 /* ROOT STORAGE */
@@ -113,11 +111,15 @@ struct PerpStorage {
     uint256 nextPosId;
     /// @dev The protocol fee synced from the ProtocolFeeManager.
     uint256 protocolFee;
-    /// @dev When false (the default), only the market owner may donate; when true, anyone may.
-    bool permissionlessDonationsEnabled;
     /// @dev Hard cap on the market's accounted TVL; fresh USDC ingress above it reverts. Escrowed claims are
     /// treated as already exited, so they do not count toward the cap.
     uint256 tvlCap;
+    /// @dev When false (the default), only the market owner may donate; when true, anyone may.
+    bool permissionlessDonationsEnabled;
+    /// @dev The EMA window in seconds: the decay timescale for the index and AMM-price EMAs.
+    uint24 emaWindow;
+    /// @dev The max beacon-observation age in seconds accepted by accrual beacon reads.
+    uint32 latency;
 }
 
 /* POSITION STATE */

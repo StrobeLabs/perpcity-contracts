@@ -13,7 +13,7 @@ it alongside any change here.
 ## Storage
 
 `PerpStorage` lives once in `Perp`; libraries mutate it through a storage pointer plus an `Env memory`
-(`{modules, poolId, emaWindow, latency}`). Per-position state is split across three mappings keyed by the same `posId`:
+(`{modules, poolId}`). Per-position state is split across three mappings keyed by the same `posId`:
 
 - `positions[id]` — `Position`: signed `delta` (perp/USD inventory or debt), `margin`, the three snapshotted
   margin ratios, and `lastCumlFundingX96`.
@@ -45,6 +45,12 @@ Accrual is **lazy and does not subdivide across beacon updates**. If the index m
 the next `touch()` or action accrues the whole idle interval at the stale rate and mark. Keepers reduce this
 path-dependence by touching on beacon updates. Any change to accrual ordering must preserve this contract or the
 invariant suite's ghost accounting breaks.
+
+`emaWindow` (EMA decay timescale) and `latency` (max beacon-observation age) live in `PerpStorage` — libraries
+read them through the `s` pointer, not `Env` — and are **owner-mutable**. `setEmaWindow` follows the module-setter pattern — accrue under the old window, set, refresh
+— so the new window only shapes decay going forward. `setLatency` deliberately does not accrue: accrual reads
+the beacon, and raising latency must stay callable while the current observation is stale (it is the recovery
+path for a market frozen on a slow beacon).
 
 `PerpPreviewLogic.previewAccrue` mirrors this in memory for `previewPosition`, so preview and write-path
 settlement share the same math by construction. Keep them in lockstep.
