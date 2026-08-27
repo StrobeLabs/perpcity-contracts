@@ -5,6 +5,7 @@ import {Base} from "../../UnitBase.sol";
 import {Perp} from "../../../src/Perp.sol";
 import {Pricing} from "../../../src/modules/Pricing.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {WidePriceImpact} from "../../utils/PerpTestModules.sol";
 import "../../../src/libraries/Constants.sol";
 import "../../../src/libraries/Errors.sol";
 import "../../../src/libraries/Structs.sol";
@@ -13,6 +14,9 @@ import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 
 /// @dev End-to-end coverage for the default Pricing module in a live market. The rest of the suite runs against
 /// the mock module, which still averages in the live amm price, so these cases deploy the real one.
+///
+/// The band is opened up here: anchored to the mark, it refuses exactly the amm pushes these cases rely on once the
+/// index has moved. Removing that gate keeps each case a statement about the mark alone.
 contract BoundedMarkPriceTest is Base {
     using SafeTransferLib for address;
     using SafeCastLib for *;
@@ -40,6 +44,7 @@ contract BoundedMarkPriceTest is Base {
         pricingModule = new Pricing(pricingOwner, MAX_PREMIUM_RATIO);
         Modules memory boundedModules = modules;
         boundedModules.pricing = pricingModule;
+        boundedModules.priceImpact = new WidePriceImpact();
 
         perp = Perp(
             PERP_FACTORY.createPerp(

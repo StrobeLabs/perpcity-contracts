@@ -43,7 +43,13 @@ library PerpAmmLogic {
         (tick, sqrtAmmPrice, sr.ammPrice) = poolStateInternal(env.poolId);
 
         (uint256 sqrtMin, uint256 sqrtMax) = env.modules.priceImpact
-            .sqrtPriceBounds(snap.spots.ammPrice, snap.spots.index, snap.emas.ammPrice, snap.emas.index);
+            .sqrtPriceBounds(snap.spots.ammPrice, snap.spots.index, snap.emas.ammPrice, snap.emas.index, snap.markPrice);
+        // Relax whichever side excludes the pre-swap price. A mark move, a tightened bound, or a market created
+        // away from the index can strand the amm outside the band, and only movement toward the mark stays open;
+        // inside the band this is a no-op. snap.sqrtAmmPrice is the pool's exact pre-swap value, where the truncated
+        // snap.spots.ammPrice would round a wei low and reject swaps that do not move the price.
+        if (sqrtMin > snap.sqrtAmmPrice) sqrtMin = snap.sqrtAmmPrice;
+        if (sqrtMax < snap.sqrtAmmPrice) sqrtMax = snap.sqrtAmmPrice;
         if (sqrtAmmPrice < sqrtMin || sqrtAmmPrice > sqrtMax) revert PriceImpactTooHigh();
 
         (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) =

@@ -40,7 +40,7 @@ contract FlatMarginRatios is IMarginRatios {
 }
 
 contract WidePriceImpact is IPriceImpact {
-    function sqrtPriceBounds(uint256, uint256, uint256, uint256)
+    function sqrtPriceBounds(uint256, uint256, uint256, uint256, uint256)
         external
         pure
         returns (uint256 sqrtMin, uint256 sqrtMax)
@@ -49,8 +49,10 @@ contract WidePriceImpact is IPriceImpact {
     }
 }
 
+/// @dev Rejects any swap that lowers the price. Core relaxes the excluded side out to the pre-swap price, so no
+/// module can reject both directions.
 contract RejectingPriceImpact is IPriceImpact {
-    function sqrtPriceBounds(uint256, uint256, uint256, uint256)
+    function sqrtPriceBounds(uint256, uint256, uint256, uint256, uint256)
         external
         pure
         returns (uint256 sqrtMin, uint256 sqrtMax)

@@ -21,7 +21,7 @@ contract NarrowPriceImpact is IPriceImpact {
     uint256 public constant MIN_FACTOR = 0.99e18;
     uint256 public constant MAX_FACTOR = 1.01e18;
 
-    function sqrtPriceBounds(uint256 ammPrice, uint256, uint256, uint256)
+    function sqrtPriceBounds(uint256 ammPrice, uint256, uint256, uint256, uint256)
         external
         pure
         returns (uint256 sqrtMin, uint256 sqrtMax)
