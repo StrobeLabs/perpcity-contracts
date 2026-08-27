@@ -247,6 +247,11 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         liquidity = StateLibrary.getLiquidity(POOL_MANAGER, POOL_ID);
     }
 
+    /// @inheritdoc IPerp
+    function readBeaconIndex(IBeacon beacon) external view returns (uint128) {
+        return SafeBeaconIndex.read(beacon, LATENCY);
+    }
+
     function env() internal view returns (Env memory) {
         return Env({modules: modules, poolId: POOL_ID, emaWindow: EMA_WINDOW, latency: LATENCY});
     }
@@ -302,7 +307,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         IBeacon outgoingBeacon = modules.beacon;
 
         // Use low level call to read index.
-        (bool ok, bytes memory data) = address(this).staticcall(abi.encodeCall(this.readIndex, (outgoingBeacon)));
+        (bool ok, bytes memory data) = address(this).staticcall(abi.encodeCall(this.readBeaconIndex, (outgoingBeacon)));
 
         // If the low level call succeeds, use the returned index. Otherwise, use the incoming index.
         uint128 indexToUse = ok ? abi.decode(data, (uint128)) : incomingIndex;
