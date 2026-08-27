@@ -5,7 +5,13 @@ import {Base} from "../../UnitBase.sol";
 import {Perp} from "../../../src/Perp.sol";
 import {PerpFactory} from "../../../src/PerpFactory.sol";
 import {WithdrawalController} from "../../../src/WithdrawalController.sol";
-import {ZeroAddress} from "../../../src/libraries/Errors.sol";
+import {
+    BeaconIndexUnreadable,
+    PriceOutsideRange,
+    StaleBeaconIndex,
+    ZeroAddress
+} from "../../../src/libraries/Errors.sol";
+import {ConfigurableBeacon, NoIndexBeacon} from "../../mocks/Beacon.sol";
 import {PerpGuardHook} from "../../../src/PerpGuardHook.sol";
 import {Modules} from "../../../src/libraries/Structs.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
@@ -44,7 +50,7 @@ contract CreatePerpTest is Base {
 
         Perp perp = Perp(
             PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
             )
         );
 
@@ -57,6 +63,7 @@ contract CreatePerpTest is Base {
         // params initialized
         assertEq(perp.owner(), PERP_OWNER);
         assertEq(perp.EMA_WINDOW(), EMA_WINDOW);
+        assertEq(perp.LATENCY(), LATENCY);
 
         // module params initialized
         (
@@ -111,7 +118,7 @@ contract CreatePerpTest is Base {
         uint24 emaWindow = 0;
         vm.expectRevert(IPerpFactory.EmaWindowTooLow.selector);
         PERP_FACTORY.createPerp(
-            PERP_OWNER, address(marketGovernor), modules, emaWindow, PERP_SALT, openWithdrawalConfig()
+            PERP_OWNER, address(marketGovernor), modules, emaWindow, LATENCY, PERP_SALT, openWithdrawalConfig()
         );
     }
 
@@ -120,9 +127,9 @@ contract CreatePerpTest is Base {
         IBeacon beacon = new IdentityBeacon(ecdsaVerifier, indexX96);
         modules.beacon = beacon;
 
-        vm.expectRevert(IPerpFactory.StartingPriceTooLow.selector);
+        vm.expectRevert(PriceOutsideRange.selector);
         PERP_FACTORY.createPerp(
-            PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+            PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
         );
     }
 
@@ -131,9 +138,34 @@ contract CreatePerpTest is Base {
         IBeacon beacon = new IdentityBeacon(ecdsaVerifier, indexX96);
         modules.beacon = beacon;
 
-        vm.expectRevert(IPerpFactory.StartingPriceTooHigh.selector);
+        vm.expectRevert(PriceOutsideRange.selector);
         PERP_FACTORY.createPerp(
-            PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+            PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
+        );
+    }
+
+    function test_createPerp_Reverts_BeaconMissingIndexAbi() public {
+        modules.beacon = IBeacon(address(new NoIndexBeacon()));
+        vm.expectRevert(BeaconIndexUnreadable.selector);
+        PERP_FACTORY.createPerp(
+            PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
+        );
+    }
+
+    function test_createPerp_Reverts_StaleBeacon() public {
+        vm.warp(LATENCY + 1 days);
+        modules.beacon = new ConfigurableBeacon(INITIAL_INDEX, block.timestamp - LATENCY - 1);
+        vm.expectRevert(StaleBeaconIndex.selector);
+        PERP_FACTORY.createPerp(
+            PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
+        );
+    }
+
+    function test_createPerp_Reverts_FutureBeaconTimestamp() public {
+        modules.beacon = new ConfigurableBeacon(INITIAL_INDEX, block.timestamp + 1);
+        vm.expectRevert(StaleBeaconIndex.selector);
+        PERP_FACTORY.createPerp(
+            PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
         );
     }
 
@@ -161,7 +193,7 @@ contract CreatePerpTest is Base {
 
         Perp perp = Perp(
             PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
             )
         );
 
@@ -177,7 +209,7 @@ contract CreatePerpTest is Base {
     function test_createPerp_DirectPoolManagerActionsRevert() public {
         Perp perp = Perp(
             PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
             )
         );
 
@@ -221,7 +253,7 @@ contract CreatePerpTest is Base {
 
     function test_createPerp_Reverts_ZeroGovernor() public {
         vm.expectRevert(ZeroAddress.selector);
-        PERP_FACTORY.createPerp(PERP_OWNER, address(0), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig());
+        PERP_FACTORY.createPerp(PERP_OWNER, address(0), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig());
     }
 }
 

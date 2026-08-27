@@ -57,7 +57,7 @@ contract LiquidateTakerTest is Base {
         super.setUp();
         perp = Perp(
             PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
             )
         );
 
@@ -351,7 +351,8 @@ contract LiquidateTakerTest is Base {
 
         uint128 perpAmount = fullTakerAmount(taker1PosId);
         (,, uint256 preAmmPrice,) = perp.poolState();
-        uint256 preActionMark = spotIndexPricing.fairPrice(preAmmPrice, modules.beacon.index(), 0, 0);
+        (uint256 index,) = modules.beacon.index();
+        uint256 preActionMark = spotIndexPricing.fairPrice(preAmmPrice, index, 0, 0);
         uint256 expectedLiqFee =
             uint256(perpAmount).fullMulDiv(preActionMark, Q96).fullMulDiv(modules.fees.liqFee(), E6);
 
@@ -461,6 +462,7 @@ contract LiquidateTakerTest is Base {
                 address(marketGovernor),
                 thinModules,
                 EMA_WINDOW,
+                LATENCY,
                 bytes32("thin-liq-ratio"),
                 openWithdrawalConfig()
             )
@@ -533,6 +535,7 @@ contract LiquidateTakerTest is Base {
                 address(marketGovernor),
                 targetModules,
                 EMA_WINDOW,
+                LATENCY,
                 keccak256(bytes(salt)),
                 openWithdrawalConfig()
             )

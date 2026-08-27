@@ -77,7 +77,7 @@ event SetGovernor(address indexed governor);
 event SetWithdrawalController(address indexed controller);
 event Abdicate(bytes4 indexed selector);
 event SetBeacon(address indexed beacon);
-event BeaconUnreadable(address indexed oldBeacon, address indexed newBeacon);
+event BeaconRecoveryUsed(address indexed oldBeacon, address indexed newBeacon);
 event SetFeesModule(address indexed fees);
 event OpenInterestUpdated(OpenInterest oi);
 event CumulativesAccrued(Cumulatives cumls);

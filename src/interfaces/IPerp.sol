@@ -103,6 +103,11 @@ interface IPerp {
     /// @return liquidity The pool's current in-range liquidity.
     function poolState() external view returns (int24 tick, uint160 sqrtPrice, uint256 ammPrice, uint128 liquidity);
 
+    /// @notice Returns Beacon's index value.
+    /// @param beacon The address of beacon to read.
+    /// @return The index, scaled by 2^96.
+    function readBeaconIndex(IBeacon beacon) external view returns (uint128);
+
     /* GOVERNED FUNCTIONALITY */
 
     /// @notice Permanently disables a governed function for this market. Irreversible - including for

@@ -35,7 +35,7 @@ contract TvlCapTest is Base {
         // Unlimited instant bucket so payouts stay instant and cap effects are isolated from exit limiting.
         perp = Perp(
             PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
             )
         );
         controller = WithdrawalController(perp.withdrawalController());
@@ -432,7 +432,13 @@ contract TvlCapTest is Base {
     function test_createPerp_StartsUncapped_OwnerLowersImmediately() public {
         Perp seeded = Perp(
             PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, bytes32("seeded"), openWithdrawalConfig()
+                PERP_OWNER,
+                address(marketGovernor),
+                modules,
+                EMA_WINDOW,
+                LATENCY,
+                bytes32("seeded"),
+                openWithdrawalConfig()
             )
         );
         assertEq(seeded.tvlCap(), type(uint256).max, "markets start uncapped");
@@ -447,7 +453,13 @@ contract TvlCapTest is Base {
     function test_uncappedMarket_BehavesAsBefore() public {
         Perp openPerp = Perp(
             PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, bytes32("open-market"), openWithdrawalConfig()
+                PERP_OWNER,
+                address(marketGovernor),
+                modules,
+                EMA_WINDOW,
+                LATENCY,
+                bytes32("open-market"),
+                openWithdrawalConfig()
             )
         );
 
@@ -476,7 +488,13 @@ contract TvlCapTest is Base {
     function test_marketIsolation_IndependentCaps() public {
         Perp perpB = Perp(
             PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, bytes32("market-b"), openWithdrawalConfig()
+                PERP_OWNER,
+                address(marketGovernor),
+                modules,
+                EMA_WINDOW,
+                LATENCY,
+                bytes32("market-b"),
+                openWithdrawalConfig()
             )
         );
         vm.prank(PERP_OWNER);

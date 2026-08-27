@@ -30,6 +30,7 @@ contract TerminalTickTest is Base {
                 address(marketGovernor),
                 modules,
                 EMA_WINDOW,
+                LATENCY,
                 bytes32("terminal-tick"),
                 openWithdrawalConfig()
             )

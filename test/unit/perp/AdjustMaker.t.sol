@@ -33,7 +33,7 @@ contract AdjustMakerTest is Base {
         super.setUp();
         perp = Perp(
             PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
             )
         );
 
@@ -537,7 +537,13 @@ contract AdjustMakerTest is Base {
         modules.marginRatios = new FlatMarginRatios(1e6, 0.9e6, 0.8e6, 10e6, 0.05e6, 0.02e6);
         Perp conversionPerp = Perp(
             PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, bytes32("conversion"), openWithdrawalConfig()
+                PERP_OWNER,
+                address(marketGovernor),
+                modules,
+                EMA_WINDOW,
+                LATENCY,
+                bytes32("conversion"),
+                openWithdrawalConfig()
             )
         );
 

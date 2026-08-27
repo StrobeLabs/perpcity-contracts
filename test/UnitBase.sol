@@ -23,6 +23,7 @@ import {BeaconRegistry} from "@strobe/beacons/src/BeaconRegistry.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import {FixedBeacon} from "./mocks/Beacon.sol";
 import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
 import {ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE} from "./utils/PoolManagerBytecode.sol";
@@ -118,8 +119,6 @@ abstract contract Base is WithdrawalGovernance, Constants {
     ECDSAVerifier public ecdsaVerifier;
     IdentityBeacon public identityBeacon;
     address public beaconSigner;
-    uint256 public beaconSignerPk;
-    uint256 public beaconNonce = 1;
 
     // modules in struct form used for perp creation parameters
     Modules public modules = Modules({
@@ -194,24 +193,17 @@ abstract contract Base is WithdrawalGovernance, Constants {
         PROTOCOL_FEE_MANAGER.setProtocolFee(PROTOCOL_FEE);
 
         // deploy beacon
-        (beaconSigner, beaconSignerPk) = makeAddrAndKey("beaconSigner");
-        ecdsaVerifier = new ECDSAVerifier(beaconSigner);
+        (beaconSigner,) = makeAddrAndKey("beaconSigner");
+        ecdsaVerifier = new ECDSAVerifier(beaconSigner, BINDER);
         identityBeacon = new IdentityBeacon(ecdsaVerifier, INITIAL_INDEX);
-        modules.beacon = identityBeacon;
+
+        vm.prank(BINDER);
+        ecdsaVerifier.bind(address(identityBeacon));
+        modules.beacon = new FixedBeacon(INITIAL_INDEX);
     }
 
     function updateBeacon(uint256 index) public {
-        uint256[] memory measurement = new uint256[](1);
-        measurement[0] = index;
-
-        uint256 nonce = beaconNonce++;
-        bytes memory inputs = abi.encode(measurement, nonce);
-
-        bytes32 digest = ecdsaVerifier.digest(measurement, nonce);
-        (uint8 v, bytes32 r, bytes32 s) = vm.sign(beaconSignerPk, digest);
-
-        bytes memory proof = abi.encodePacked(r, s, v);
-        identityBeacon.update(proof, inputs);
+        FixedBeacon(address(modules.beacon)).setIndex(index);
     }
 
     function position(Perp perp, uint256 posId) public view returns (Position memory) {

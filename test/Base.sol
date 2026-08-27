@@ -136,26 +136,26 @@ abstract contract Base is WithdrawalGovernance, Constants {
     }
 
     function deployAndRegisterBeacon() public returns (IBeacon beacon) {
-        ECDSAVerifier verifier = new ECDSAVerifier(owner);
-        ecdsaVerifier = verifier;
-        beacon = new IdentityBeacon(verifier, INITIAL_INDEX);
-
-        vm.prank(owner);
-        beaconRegistry.registerBeacon(beacon);
+        return deployAndRegisterBeacon(INITIAL_INDEX);
     }
 
     function deployUnregisteredBeacon() public returns (IBeacon beacon) {
-        ECDSAVerifier verifier = new ECDSAVerifier(owner);
-        beacon = new IdentityBeacon(verifier, INITIAL_INDEX);
+        (beacon,) = _deployBeacon(INITIAL_INDEX);
     }
 
     function deployAndRegisterBeacon(uint256 initialIndex) public returns (IBeacon beacon) {
-        ECDSAVerifier verifier = new ECDSAVerifier(owner);
+        ECDSAVerifier verifier;
+        (beacon, verifier) = _deployBeacon(initialIndex);
         ecdsaVerifier = verifier;
-        beacon = new IdentityBeacon(verifier, initialIndex);
-
         vm.prank(owner);
         beaconRegistry.registerBeacon(beacon);
+    }
+
+    function _deployBeacon(uint256 initialIndex) internal returns (IBeacon beacon, ECDSAVerifier verifier) {
+        verifier = new ECDSAVerifier(owner, BINDER);
+        beacon = new IdentityBeacon(verifier, initialIndex);
+        vm.prank(BINDER);
+        verifier.bind(address(beacon));
     }
 
     function deployBeaconAndPerp() public returns (IBeacon beacon, Perp perp, PoolId poolId) {
@@ -199,6 +199,7 @@ abstract contract Base is WithdrawalGovernance, Constants {
                 address(marketGovernor),
                 modules_,
                 EMA_WINDOW,
+                LATENCY,
                 keccak256(abi.encode(address(this), block.timestamp, gasleft())),
                 withdrawalConfig
             )

@@ -33,6 +33,10 @@ int24 constant MAX_TICK = 138180; // slightly more than TickMath.getTickAtSqrtPr
 uint160 constant MAX_SWAP_SQRT_PRICE = 79299443975792720780679863727830; // getSqrtPriceAtTick(MAX_TICK) - 1
 uint160 constant MIN_SWAP_SQRT_PRICE = 79156945126914824732836954; // getSqrtPriceAtTick(MIN_TICK)
 
+/// @dev Matches the Uniswap pool band.
+uint256 constant MAX_INDEX_X96 = Q96 * 1e6;
+uint256 constant MIN_INDEX_X96 = Q96 / 1e6;
+
 /* POOL ACTION NUMBERS */
 
 uint8 constant MODIFY_LIQUIDITY = 0x00;

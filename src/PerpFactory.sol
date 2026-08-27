@@ -14,7 +14,8 @@ import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IAccountingToken} from "./interfaces/IAccountingToken.sol";
 import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
-import {Q96, MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96, TICK_SPACING, POOL_MANAGER} from "./libraries/Constants.sol";
+import {Q96, TICK_SPACING, POOL_MANAGER} from "./libraries/Constants.sol";
+import {SafeBeaconIndex} from "./libraries/SafeBeaconIndex.sol";
 
 /// @dev OVERVIEW
 /// This contract is the factory for perp markets. It creates new markets and records which markets were created by the
@@ -58,15 +59,14 @@ contract PerpFactory is IPerpFactory {
         address governor,
         Modules memory modules,
         uint24 emaWindow,
+        uint32 latency,
         bytes32 salt,
         WithdrawalConfig memory withdrawalConfig
     ) external override returns (address perp) {
         require(emaWindow != 0, EmaWindowTooLow());
 
-        uint256 indexX96 = modules.beacon.index();
-        uint160 sqrtIndexX96 = indexX96.mulSqrt(Q96).toUint160();
-        require(sqrtIndexX96 >= MIN_SQRT_PRICE_X96, StartingPriceTooLow());
-        require(sqrtIndexX96 <= MAX_SQRT_PRICE_X96, StartingPriceTooHigh());
+        uint128 indexX96 = SafeBeaconIndex.read(modules.beacon, latency);
+        uint160 sqrtIndexX96 = uint256(indexX96).mulSqrt(Q96).toUint160();
 
         bytes32 baseSalt = keccak256(abi.encode(msg.sender, salt));
         address currency0 = LibClone.cloneDeterministic(ACCOUNTING_TOKEN_IMPL, keccak256(abi.encode(baseSalt, 0)));
@@ -95,7 +95,8 @@ contract PerpFactory is IPerpFactory {
                 modules,
                 poolKey,
                 emaWindow,
-                indexX96.toUint128()
+                latency,
+                indexX96
             )
         );
         // The Perp constructor above calls the (creator-supplied) pricing module before this initialize runs.
@@ -109,7 +110,7 @@ contract PerpFactory is IPerpFactory {
 
         perps[perp] = true;
 
-        emit PerpCreated(perp, poolId, modules, indexX96, emaWindow, protocolFee, sqrtIndexX96, tick, owner);
+        emit PerpCreated(perp, poolId, modules, indexX96, emaWindow, latency, protocolFee, sqrtIndexX96, tick, owner);
     }
 
     function unlockCallback(bytes calldata data) external returns (bytes memory) {

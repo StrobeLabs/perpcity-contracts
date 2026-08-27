@@ -28,7 +28,7 @@ contract OpenTakerTest is Base {
         super.setUp();
         perp = Perp(
             PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
             )
         );
 
@@ -411,6 +411,7 @@ contract OpenTakerTest is Base {
                 address(marketGovernor),
                 highFeeModules,
                 EMA_WINDOW,
+                LATENCY,
                 bytes32("open-margin-base"),
                 openWithdrawalConfig()
             )

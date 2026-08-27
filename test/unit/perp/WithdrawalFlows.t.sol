@@ -37,6 +37,7 @@ contract WithdrawalFlowsTest is Base {
                 address(marketGovernor),
                 modules,
                 EMA_WINDOW,
+                LATENCY,
                 PERP_SALT,
                 WithdrawalConfig({capacity: CAPACITY, refillPerSecond: 0, challengeWindow: WINDOW})
             )
@@ -90,7 +91,13 @@ contract WithdrawalFlowsTest is Base {
         // a market created without tightened defaults has an effectively unlimited instant path
         Perp openPerp = Perp(
             PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, bytes32("open-market"), openWithdrawalConfig()
+                PERP_OWNER,
+                address(marketGovernor),
+                modules,
+                EMA_WINDOW,
+                LATENCY,
+                bytes32("open-market"),
+                openWithdrawalConfig()
             )
         );
 
@@ -300,7 +307,13 @@ contract WithdrawalFlowsTest is Base {
     function test_marketIsolation_IndependentBucketsAndClaims() public {
         Perp perpB = Perp(
             PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, bytes32("market-b"), openWithdrawalConfig()
+                PERP_OWNER,
+                address(marketGovernor),
+                modules,
+                EMA_WINDOW,
+                LATENCY,
+                bytes32("market-b"),
+                openWithdrawalConfig()
             )
         );
         WithdrawalController controllerB = WithdrawalController(perpB.withdrawalController());

@@ -88,7 +88,7 @@ contract AdminTest is Base {
         super.setUp();
         perp = Perp(
             PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
             )
         );
     }
@@ -309,17 +309,17 @@ contract AdminTest is Base {
         (IBeacon before,,,,,) = perp.modules();
         IBeacon newBeacon = new RevertingBeacon();
         vm.prank(address(marketGovernor));
-        vm.expectRevert();
+        vm.expectRevert(BeaconIndexUnreadable.selector);
         perp.setBeacon(newBeacon);
         (IBeacon afterBeacon,,,,,) = perp.modules();
         assertEq(address(afterBeacon), address(before));
     }
 
-    function test_setBeacon_Reverts_NewIndexOverflow() public {
+    function test_setBeacon_Reverts_NewIndexOutOfRange() public {
         (IBeacon before,,,,,) = perp.modules();
         IBeacon newBeacon = new FixedBeacon(type(uint256).max);
         vm.prank(address(marketGovernor));
-        vm.expectRevert(SafeCastLib.Overflow.selector);
+        vm.expectRevert(PriceOutsideRange.selector);
         perp.setBeacon(newBeacon);
         (IBeacon afterBeacon,,,,,) = perp.modules();
         assertEq(address(afterBeacon), address(before));
@@ -332,7 +332,7 @@ contract AdminTest is Base {
         (IBeacon before,,,,,) = perp.modules();
         IBeacon newBeacon = new RevertingBeacon();
         vm.prank(address(marketGovernor));
-        vm.expectRevert();
+        vm.expectRevert(BeaconIndexUnreadable.selector);
         perp.setBeacon(newBeacon);
         (IBeacon afterBeacon,,,,,) = perp.modules();
         assertEq(address(afterBeacon), address(before));
@@ -350,7 +350,7 @@ contract AdminTest is Base {
         assertEq(address(beacon), address(newBeacon));
     }
 
-    function test_setBeacon_EmitsBeaconUnreadable() public {
+    function test_setBeacon_EmitsBeaconRecoveryUsed() public {
         ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
         oldBeacon.setFail(true);
         IBeacon newBeacon = new FixedBeacon(75 * Q96);
@@ -360,7 +360,7 @@ contract AdminTest is Base {
         perp.setBeacon(newBeacon);
 
         Vm.Log[] memory logs = vm.getRecordedLogs();
-        assertTrue(_hasTopic(logs, BeaconUnreadable.selector));
+        assertTrue(_hasTopic(logs, BeaconRecoveryUsed.selector));
         assertTrue(_hasTopic(logs, SetBeacon.selector));
         (IBeacon beacon,,,,,) = perp.modules();
         assertEq(address(beacon), address(newBeacon));
@@ -370,7 +370,7 @@ contract AdminTest is Base {
         ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
         oldBeacon.setFail(true);
 
-        vm.expectRevert();
+        vm.expectRevert(BeaconIndexUnreadable.selector);
         perp.touch();
 
         IBeacon newBeacon = new FixedBeacon(75 * Q96);
@@ -379,19 +379,19 @@ contract AdminTest is Base {
         perp.touch();
     }
 
-    function test_setBeacon_DoesNotEmitBeaconUnreadable() public {
+    function test_setBeacon_DoesNotEmitBeaconRecoveryUsed() public {
         IBeacon newBeacon = new FixedBeacon(60 * Q96);
 
         vm.recordLogs();
         vm.prank(address(marketGovernor));
         perp.setBeacon(newBeacon);
 
-        assertFalse(_hasTopic(vm.getRecordedLogs(), BeaconUnreadable.selector));
+        assertFalse(_hasTopic(vm.getRecordedLogs(), BeaconRecoveryUsed.selector));
         (IBeacon beacon,,,,,) = perp.modules();
         assertEq(address(beacon), address(newBeacon));
     }
 
-    function test_setBeacon_WhenCurrentIndexOverflows() public {
+    function test_setBeacon_WhenCurrentIndexOutOfRange() public {
         ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
         oldBeacon.setRaw(type(uint256).max);
 
@@ -400,7 +400,7 @@ contract AdminTest is Base {
         vm.prank(address(marketGovernor));
         perp.setBeacon(newBeacon);
 
-        assertTrue(_hasTopic(vm.getRecordedLogs(), BeaconUnreadable.selector));
+        assertTrue(_hasTopic(vm.getRecordedLogs(), BeaconRecoveryUsed.selector));
         (IBeacon beacon,,,,,) = perp.modules();
         assertEq(address(beacon), address(newBeacon));
     }
