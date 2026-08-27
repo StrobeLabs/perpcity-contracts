@@ -411,6 +411,7 @@ contract OpenTakerTest is Base {
                 address(marketGovernor),
                 highFeeModules,
                 EMA_WINDOW,
+                LATENCY,
                 bytes32("open-margin-base"),
                 openWithdrawalConfig()
             )
