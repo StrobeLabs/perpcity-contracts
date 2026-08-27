@@ -199,6 +199,7 @@ abstract contract Base is WithdrawalGovernance, Constants {
                 address(marketGovernor),
                 modules_,
                 EMA_WINDOW,
+                LATENCY,
                 keccak256(abi.encode(address(this), block.timestamp, gasleft())),
                 withdrawalConfig
             )

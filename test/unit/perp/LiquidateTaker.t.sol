@@ -57,7 +57,7 @@ contract LiquidateTakerTest is Base {
         super.setUp();
         perp = Perp(
             PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
             )
         );
 
@@ -462,6 +462,7 @@ contract LiquidateTakerTest is Base {
                 address(marketGovernor),
                 thinModules,
                 EMA_WINDOW,
+                LATENCY,
                 bytes32("thin-liq-ratio"),
                 openWithdrawalConfig()
             )
@@ -534,6 +535,7 @@ contract LiquidateTakerTest is Base {
                 address(marketGovernor),
                 targetModules,
                 EMA_WINDOW,
+                LATENCY,
                 keccak256(bytes(salt)),
                 openWithdrawalConfig()
             )

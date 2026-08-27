@@ -94,6 +94,9 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     Currency public immutable CURRENCY_1;
     IHooks public immutable HOOKS;
 
+    /// @dev Timestamp to determine beacon staleness.
+    uint256 public immutable LATENCY;
+
     /// @dev Canonical active-position ownership; the zero address means no active position exists for that ID.
     mapping(uint256 => address) public positionOwner;
 
@@ -122,6 +125,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         Modules memory _modules,
         PoolKey memory _poolKey,
         uint24 emaWindow,
+        uint32 latency,
         uint128 index
     ) {
         if (_governor == address(0)) revert ZeroAddress();
@@ -137,6 +141,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         HOOKS = _poolKey.hooks;
 
         EMA_WINDOW = emaWindow;
+        LATENCY = latency;
         s.emas = PricePair({ammPrice: index, index: index});
         s.rates.lastTouch = uint40(block.timestamp);
         s.rates.lastMark = PerpLogic.markPrice(modules.pricing, s.emas, s.emas);
@@ -246,7 +251,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     }
 
     function env() internal view returns (Env memory) {
-        return Env({modules: modules, poolId: POOL_ID, emaWindow: EMA_WINDOW});
+        return Env({modules: modules, poolId: POOL_ID, emaWindow: EMA_WINDOW, latency: LATENCY});
     }
 
     /* POSITION OWNERSHIP */
@@ -296,7 +301,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     function setBeacon(IBeacon newBeacon) external onlyGovernor notAbdicated {
         if (address(newBeacon) == address(0)) revert ZeroAddress();
 
-        uint128 incomingIndex = SafeBeaconIndex.read(newBeacon);
+        uint128 incomingIndex = SafeBeaconIndex.read(newBeacon, LATENCY);
         IBeacon outgoingBeacon = modules.beacon;
 
         Snapshot memory snap;
@@ -305,8 +310,8 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
 
         // Since it can only be sent by the governor, try catch is safe to use here.
         try outgoingBeacon.index() returns (uint256 rawIndex, uint256 updatedAt) {
-            isOutgoingBeaconReadable = updatedAt <= block.timestamp && block.timestamp - updatedAt <= LATENCY
-                && rawIndex >= MIN_INDEX_X96 && rawIndex <= MAX_INDEX_X96;
+            isOutgoingBeaconReadable =
+                block.timestamp - updatedAt <= LATENCY && rawIndex >= MIN_INDEX_X96 && rawIndex <= MAX_INDEX_X96;
             if (isOutgoingBeaconReadable) outgoingIndex = rawIndex.toUint128();
         } catch {}
 

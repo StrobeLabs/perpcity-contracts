@@ -16,7 +16,7 @@ contract AccountingTokenTest is Base {
 
         Perp perp = Perp(
             PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
             )
         );
         currency0 = AccountingToken(Currency.unwrap(perp.CURRENCY_0()));

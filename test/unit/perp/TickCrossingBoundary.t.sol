@@ -40,7 +40,7 @@ contract TickCrossingBoundaryTest is Base {
         m.beacon = beacon;
         perp = Perp(
             PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), m, EMA_WINDOW, "tickcross", openWithdrawalConfig()
+                PERP_OWNER, address(marketGovernor), m, EMA_WINDOW, LATENCY, "tickcross", openWithdrawalConfig()
             )
         );
 

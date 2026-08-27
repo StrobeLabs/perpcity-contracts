@@ -102,7 +102,7 @@ Naming a new contract accordingly is what puts it in the right job.
   `FixedBeacon` and exposes `updateBeacon(index)` as `setIndex`; it also deploys an `IdentityBeacon` +
   `ECDSAVerifier` bound through `BINDER`. Fuzz/invariant `Base` deploys `IdentityBeacon`s via `_deployBeacon`
   (`ECDSAVerifier(owner, BINDER)` then `bind`). Mock `index()` returns `(value, block.timestamp)` so skips
-  stay inside `LATENCY`; `IdentityBeacon` timestamps at constructor/`update`.
+  stay inside the market's `LATENCY`; `IdentityBeacon` timestamps at constructor/`update`.
 - Heavy fuzz tests carry per-test `/// forge-config: default.fuzz.runs` / `ci.fuzz.runs` annotations. The `ci`
   profile's global 800k default is sized for cheap pure/view tests only — annotate anything expensive.
 - When fixing a bug, add a test that fails against the reintroduced bug. Verify by temporarily reverting the fix.
@@ -129,10 +129,10 @@ the factory address; both are asserted, so reordering deployments in `run()` bre
 - **`lib/beacons` is a git submodule** on beacons `main`. `IBeacon.index()` returns `(index, updatedAt)`.
   Verify against `lib/beacons/src`. `ECDSAVerifier` is `CallerBound`: tests pass `BINDER`
   (`makeAddr("binder")`) and `bind()` the beacon.
-- Accrual and market creation read the index through `SafeBeaconIndex.read`. Stale or future observations
-  (`LATENCY` = 24 hours) revert `StaleBeaconIndex`; values outside `MIN/MAX_INDEX_X96` revert
-  `PriceOutsideRange`; a missing/reverting `index()` reverts `BeaconIndexUnreadable`. A failing observation
-  never enters EMA or risk state. Everything else on a beacon is test scaffolding.
+- Accrual and market creation read the index through `SafeBeaconIndex.read`. Observations older than the
+  market's `LATENCY` revert `StaleBeaconIndex`; values outside `MIN/MAX_INDEX_X96` revert
+  `PriceOutsideRange`; a missing, reverting, or short `index()` return reverts `BeaconIndexUnreadable`. A
+  failing observation never enters EMA or risk state. Everything else on a beacon is test scaffolding.
 - Price bounds are `sqrt(1e-6)`..`sqrt(1e6)` (`MIN/MAX_SQRT_PRICE_X96`), `MIN_TICK = -138180`, `MAX_TICK = 138180`,
   `TICK_SPACING = 30`. Swaps clamp just inside the top (`MAX_SWAP_SQRT_PRICE`) so the pool never rests at
   `MAX_TICK`, where every allowed maker range would be inactive.
@@ -141,6 +141,8 @@ the factory address; both are asserted, so reordering deployments in `run()` bre
   stored values. Dynamic/skew-aware ratio modules cannot enforce live tiers and are unsupported.
 - `ModuleRegistry` is informational. `createPerp` accepts unregistered modules.
 - `EMA_WINDOW` is a per-market `createPerp` argument with no protocol default (only `0` is rejected).
+- `LATENCY` is a per-market `createPerp` argument with no protocol default. It is the max beacon-observation
+  age in seconds; `0` is allowed and accepts only a same-timestamp update.
 - `halmos/` predates the library split and does not compile against current sources. It is not in CI.
 
 For the accounting, funding, capacity, liquidation, and withdrawal-controller model, load the `perp-mechanics`

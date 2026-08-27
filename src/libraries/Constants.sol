@@ -37,9 +37,6 @@ uint160 constant MIN_SWAP_SQRT_PRICE = 79156945126914824732836954; // getSqrtPri
 uint256 constant MAX_INDEX_X96 = Q96 * 1e6;
 uint256 constant MIN_INDEX_X96 = Q96 / 1e6;
 
-/// @dev Beacon observations older than this, or timestamped in the future, are rejected.
-uint256 constant LATENCY = 24 hours;
-
 /* POOL ACTION NUMBERS */
 
 uint8 constant MODIFY_LIQUIDITY = 0x00;

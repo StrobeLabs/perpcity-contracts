@@ -43,7 +43,13 @@ contract BoundedMarkPriceTest is Base {
 
         perp = Perp(
             PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), boundedModules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+                PERP_OWNER,
+                address(marketGovernor),
+                boundedModules,
+                EMA_WINDOW,
+                LATENCY,
+                PERP_SALT,
+                openWithdrawalConfig()
             )
         );
 

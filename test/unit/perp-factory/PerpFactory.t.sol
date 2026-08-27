@@ -38,8 +38,7 @@ import {
     MIN_SQRT_PRICE_X96,
     MAX_SQRT_PRICE_X96,
     TICK_SPACING,
-    USDC,
-    LATENCY
+    USDC
 } from "../../../src/libraries/Constants.sol";
 import {console2} from "forge-std/console2.sol";
 
@@ -51,7 +50,7 @@ contract CreatePerpTest is Base {
 
         Perp perp = Perp(
             PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
             )
         );
 
@@ -64,6 +63,7 @@ contract CreatePerpTest is Base {
         // params initialized
         assertEq(perp.owner(), PERP_OWNER);
         assertEq(perp.EMA_WINDOW(), EMA_WINDOW);
+        assertEq(perp.LATENCY(), LATENCY);
 
         // module params initialized
         (
@@ -118,7 +118,7 @@ contract CreatePerpTest is Base {
         uint24 emaWindow = 0;
         vm.expectRevert(IPerpFactory.EmaWindowTooLow.selector);
         PERP_FACTORY.createPerp(
-            PERP_OWNER, address(marketGovernor), modules, emaWindow, PERP_SALT, openWithdrawalConfig()
+            PERP_OWNER, address(marketGovernor), modules, emaWindow, LATENCY, PERP_SALT, openWithdrawalConfig()
         );
     }
 
@@ -129,7 +129,7 @@ contract CreatePerpTest is Base {
 
         vm.expectRevert(PriceOutsideRange.selector);
         PERP_FACTORY.createPerp(
-            PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+            PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
         );
     }
 
@@ -140,7 +140,7 @@ contract CreatePerpTest is Base {
 
         vm.expectRevert(PriceOutsideRange.selector);
         PERP_FACTORY.createPerp(
-            PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+            PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
         );
     }
 
@@ -148,7 +148,7 @@ contract CreatePerpTest is Base {
         modules.beacon = IBeacon(address(new NoIndexBeacon()));
         vm.expectRevert(BeaconIndexUnreadable.selector);
         PERP_FACTORY.createPerp(
-            PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+            PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
         );
     }
 
@@ -157,7 +157,7 @@ contract CreatePerpTest is Base {
         modules.beacon = new ConfigurableBeacon(INITIAL_INDEX, block.timestamp - LATENCY - 1);
         vm.expectRevert(StaleBeaconIndex.selector);
         PERP_FACTORY.createPerp(
-            PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+            PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
         );
     }
 
@@ -185,7 +185,7 @@ contract CreatePerpTest is Base {
 
         Perp perp = Perp(
             PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
             )
         );
 
@@ -201,7 +201,7 @@ contract CreatePerpTest is Base {
     function test_createPerp_DirectPoolManagerActionsRevert() public {
         Perp perp = Perp(
             PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
             )
         );
 
@@ -245,7 +245,7 @@ contract CreatePerpTest is Base {
 
     function test_createPerp_Reverts_ZeroGovernor() public {
         vm.expectRevert(ZeroAddress.selector);
-        PERP_FACTORY.createPerp(PERP_OWNER, address(0), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig());
+        PERP_FACTORY.createPerp(PERP_OWNER, address(0), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig());
     }
 }
 

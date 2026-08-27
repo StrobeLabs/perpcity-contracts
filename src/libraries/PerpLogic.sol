@@ -424,7 +424,7 @@ library PerpLogic {
     }
 
     function accrue(PerpStorage storage s, Env memory env) public returns (Snapshot memory snap) {
-        return accrue(s, env, SafeBeaconIndex.read(env.modules.beacon));
+        return accrue(s, env, SafeBeaconIndex.read(env.modules.beacon, env.latency));
     }
 
     function accrue(PerpStorage storage s, Env memory env, uint128 index) public returns (Snapshot memory snap) {
@@ -442,7 +442,7 @@ library PerpLogic {
         view
         returns (Snapshot memory snap, Cumulatives memory cumls)
     {
-        (snap, cumls) = previewAccrue(s, env, SafeBeaconIndex.read(env.modules.beacon));
+        (snap, cumls) = previewAccrue(s, env, SafeBeaconIndex.read(env.modules.beacon, env.latency));
     }
 
     function previewAccrue(PerpStorage storage s, Env memory env, uint128 index)

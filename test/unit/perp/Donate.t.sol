@@ -28,7 +28,7 @@ contract DonateTest is Base {
         super.setUp();
         perp = Perp(
             PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
             )
         );
 
@@ -165,7 +165,13 @@ contract DonateTest is Base {
     function test_setPermissionlessDonationsEnabled_IsPerMarket() public {
         Perp perp2 = Perp(
             PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, bytes32("salt2"), openWithdrawalConfig()
+                PERP_OWNER,
+                address(marketGovernor),
+                modules,
+                EMA_WINDOW,
+                LATENCY,
+                bytes32("salt2"),
+                openWithdrawalConfig()
             )
         );
 

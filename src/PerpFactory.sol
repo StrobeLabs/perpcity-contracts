@@ -59,12 +59,13 @@ contract PerpFactory is IPerpFactory {
         address governor,
         Modules memory modules,
         uint24 emaWindow,
+        uint32 latency,
         bytes32 salt,
         WithdrawalConfig memory withdrawalConfig
     ) external override returns (address perp) {
         require(emaWindow != 0, EmaWindowTooLow());
 
-        uint128 indexX96 = SafeBeaconIndex.read(modules.beacon);
+        uint128 indexX96 = SafeBeaconIndex.read(modules.beacon, latency);
         uint160 sqrtIndexX96 = uint256(indexX96).mulSqrt(Q96).toUint160();
 
         bytes32 baseSalt = keccak256(abi.encode(msg.sender, salt));
@@ -86,7 +87,16 @@ contract PerpFactory is IPerpFactory {
 
         perp = address(
             new Perp(
-                PROTOCOL_FEE_MANAGER, protocolFee, owner, governor, controller, modules, poolKey, emaWindow, indexX96
+                PROTOCOL_FEE_MANAGER,
+                protocolFee,
+                owner,
+                governor,
+                controller,
+                modules,
+                poolKey,
+                emaWindow,
+                latency,
+                indexX96
             )
         );
         // The Perp constructor above calls the (creator-supplied) pricing module before this initialize runs.
@@ -100,7 +110,7 @@ contract PerpFactory is IPerpFactory {
 
         perps[perp] = true;
 
-        emit PerpCreated(perp, poolId, modules, indexX96, emaWindow, protocolFee, sqrtIndexX96, tick, owner);
+        emit PerpCreated(perp, poolId, modules, indexX96, emaWindow, latency, protocolFee, sqrtIndexX96, tick, owner);
     }
 
     function unlockCallback(bytes calldata data) external returns (bytes memory) {

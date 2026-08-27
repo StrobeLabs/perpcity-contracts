@@ -21,12 +21,12 @@ contract BeaconIndexTest is Base {
 
     function setUp() public override {
         super.setUp();
-        // LATENCY is 24h; warp past it so `block.timestamp - LATENCY` cannot underflow.
+        // Fixture LATENCY is 24h; warp past it so `block.timestamp - LATENCY` cannot underflow.
         vm.warp(LATENCY + 1 days);
 
         perp = Perp(
             PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
             )
         );
         beacon = _installConfigurableBeacon(INITIAL_INDEX, block.timestamp);

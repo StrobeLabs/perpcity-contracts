@@ -13,7 +13,7 @@ it alongside any change here.
 ## Storage
 
 `PerpStorage` lives once in `Perp`; libraries mutate it through a storage pointer plus an `Env memory`
-(`{modules, poolId, emaWindow}`). Per-position state is split across three mappings keyed by the same `posId`:
+(`{modules, poolId, emaWindow, latency}`). Per-position state is split across three mappings keyed by the same `posId`:
 
 - `positions[id]` — `Position`: signed `delta` (perp/USD inventory or debt), `margin`, the three snapshotted
   margin ratios, and `lastCumlFundingX96`.
@@ -37,8 +37,8 @@ already consumed to cover realized losses. `accountedTvl()` = `totalMargin` + al
 
 Every position-changing action starts with `PerpLogic.accrue`, which advances `cumls` using the *previous*
 `rates` over elapsed time and returns a `Snapshot` (tick, sqrt AMM price, spots, EMAs, mark). The no-argument
-`accrue` / `previewAccrue` overloads read the index through `SafeBeaconIndex.read`: a stale, future, or
-out-of-domain observation reverts and never enters EMA or risk state. After anything that moves spots, OI, or
+`accrue` / `previewAccrue` overloads read the index through `SafeBeaconIndex.read`: a stale, out-of-domain,
+or unreadable observation reverts and never enters EMA or risk state. After anything that moves spots, OI, or
 capacity, `refreshRatesAndEmas` re-reads the modules for new rates.
 
 Accrual is **lazy and does not subdivide across beacon updates**. If the index moves while the market is idle,

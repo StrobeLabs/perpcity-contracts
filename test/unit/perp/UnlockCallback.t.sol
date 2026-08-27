@@ -11,7 +11,7 @@ contract UnlockCallbackTest is Base {
     function test_unlockCallback_reverts_NotPoolManager() public {
         Perp perp = Perp(
             PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
             )
         );
 
@@ -22,7 +22,7 @@ contract UnlockCallbackTest is Base {
     function test_unlockCallback_reverts_InvalidCallbackAction() public {
         Perp perp = Perp(
             PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, PERP_SALT, openWithdrawalConfig()
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
             )
         );
 
