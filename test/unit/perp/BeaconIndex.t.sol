@@ -65,38 +65,38 @@ contract BeaconIndexTest is Base {
     }
 
     function test_setBeacon_Reverts_IncomingStale() public {
-        (IBeacon before,,,,,) = perp.modules();
+        IBeacon before = perp.modules().beacon;
         ConfigurableBeacon incoming = new ConfigurableBeacon(INITIAL_INDEX, block.timestamp - LATENCY - 1);
 
         vm.prank(address(marketGovernor));
         vm.expectRevert(StaleBeaconIndex.selector);
         perp.setBeacon(incoming);
 
-        (IBeacon afterBeacon,,,,,) = perp.modules();
+        IBeacon afterBeacon = perp.modules().beacon;
         assertEq(address(afterBeacon), address(before));
     }
 
     function test_setBeacon_Reverts_IncomingFutureTimestamp() public {
-        (IBeacon before,,,,,) = perp.modules();
+        IBeacon before = perp.modules().beacon;
         ConfigurableBeacon incoming = new ConfigurableBeacon(INITIAL_INDEX, block.timestamp + 1);
 
         vm.prank(address(marketGovernor));
         vm.expectRevert(StaleBeaconIndex.selector);
         perp.setBeacon(incoming);
 
-        (IBeacon afterBeacon,,,,,) = perp.modules();
+        IBeacon afterBeacon = perp.modules().beacon;
         assertEq(address(afterBeacon), address(before));
     }
 
     function test_setBeacon_Reverts_IncomingNoIndexAbi() public {
-        (IBeacon before,,,,,) = perp.modules();
+        IBeacon before = perp.modules().beacon;
         IBeacon incoming = IBeacon(address(new NoIndexBeacon()));
 
         vm.prank(address(marketGovernor));
         vm.expectRevert(BeaconIndexUnreadable.selector);
         perp.setBeacon(incoming);
 
-        (IBeacon afterBeacon,,,,,) = perp.modules();
+        IBeacon afterBeacon = perp.modules().beacon;
         assertEq(address(afterBeacon), address(before));
     }
 
@@ -109,7 +109,7 @@ contract BeaconIndexTest is Base {
         vm.prank(address(marketGovernor));
         perp.setBeacon(incoming);
 
-        (IBeacon afterBeacon,,,,,) = perp.modules();
+        IBeacon afterBeacon = perp.modules().beacon;
         assertEq(address(afterBeacon), address(incoming));
     }
 
@@ -122,7 +122,7 @@ contract BeaconIndexTest is Base {
         vm.prank(address(marketGovernor));
         perp.setBeacon(incoming);
 
-        (IBeacon afterBeacon,,,,,) = perp.modules();
+        IBeacon afterBeacon = perp.modules().beacon;
         assertEq(address(afterBeacon), address(incoming));
     }
 

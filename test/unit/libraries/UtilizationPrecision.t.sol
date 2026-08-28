@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
 import {PerpLogic} from "../../../src/libraries/PerpLogic.sol";
-import {Env, PerpStorage, PricePair, Rates} from "../../../src/libraries/Structs.sol";
+import {PerpStorage, PricePair, Rates} from "../../../src/libraries/Structs.sol";
 import {IFees} from "../../../src/interfaces/modules/IFees.sol";
 import {IFunding} from "../../../src/interfaces/modules/IFunding.sol";
 import {IPricing} from "../../../src/interfaces/modules/IPricing.sol";
@@ -61,13 +61,12 @@ contract UtilizationPrecisionHarness {
         s.cap.long = longCap;
         s.cap.short = shortCap;
 
-        Env memory env;
-        env.modules.fees = feesModule;
-        env.modules.funding = fundingModule;
-        env.modules.pricing = pricingModule;
+        s.modules.fees = feesModule;
+        s.modules.funding = fundingModule;
+        s.modules.pricing = pricingModule;
 
         PricePair memory prices = PricePair(uint128(Q96), uint128(Q96));
-        PerpLogic.refreshRatesAndEmas(s, env, prices, prices);
+        PerpLogic.refreshRatesAndEmas(s, prices, prices);
         return s.rates;
     }
 }

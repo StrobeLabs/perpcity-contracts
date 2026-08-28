@@ -66,20 +66,13 @@ contract CreatePerpTest is Base {
         assertEq(perp.latency(), LATENCY);
 
         // module params initialized
-        (
-            IBeacon storedBeacon,
-            IFees storedFees,
-            IFunding storedFunding,
-            IMarginRatios storedMarginRatios,
-            IPriceImpact storedPriceImpact,
-            IPricing storedPricing
-        ) = perp.modules();
-        assertEq(address(storedBeacon), address(modules.beacon));
-        assertEq(address(storedFees), address(modules.fees));
-        assertEq(address(storedFunding), address(modules.funding));
-        assertEq(address(storedMarginRatios), address(modules.marginRatios));
-        assertEq(address(storedPriceImpact), address(modules.priceImpact));
-        assertEq(address(storedPricing), address(modules.pricing));
+        Modules memory stored = perp.modules();
+        assertEq(address(stored.beacon), address(modules.beacon));
+        assertEq(address(stored.fees), address(modules.fees));
+        assertEq(address(stored.funding), address(modules.funding));
+        assertEq(address(stored.marginRatios), address(modules.marginRatios));
+        assertEq(address(stored.priceImpact), address(modules.priceImpact));
+        assertEq(address(stored.pricing), address(modules.pricing));
 
         // misc perp state
         assertEq(address(perp.PROTOCOL_FEE_MANAGER()), address(PROTOCOL_FEE_MANAGER));

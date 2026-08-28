@@ -15,6 +15,7 @@ import {
     Cumulatives,
     FeeFund,
     Maker,
+    Modules,
     OpenInterest,
     OpenMakerParams,
     OpenTakerParams,
@@ -52,6 +53,9 @@ interface IPerp {
 
     /// @notice The max beacon-observation age in seconds; older observations make accrual revert as stale.
     function latency() external view returns (uint32);
+
+    /// @notice The trusted module set parameterizing this market.
+    function modules() external view returns (Modules memory);
 
     /* POOL STATE VIEW */
 

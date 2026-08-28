@@ -8,6 +8,7 @@ import {IPerpFactory} from "./interfaces/IPerpFactory.sol";
 import {IWithdrawalController} from "./interfaces/IWithdrawalController.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {IPerpGuardHook} from "./interfaces/IPerpGuardHook.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";

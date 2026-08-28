@@ -97,7 +97,7 @@ contract AdminTest is Base {
         IBeacon newBeacon = new FixedBeacon(60 * Q96);
         vm.prank(address(marketGovernor));
         perp.setBeacon(newBeacon);
-        (IBeacon beacon,,,,,) = perp.modules();
+        IBeacon beacon = perp.modules().beacon;
         assertEq(address(beacon), address(newBeacon));
     }
 
@@ -161,7 +161,7 @@ contract AdminTest is Base {
         IPricing newPricing = new Pricing();
         vm.prank(address(marketGovernor));
         perp.setPricingModule(newPricing);
-        (,,,,, IPricing pricing) = perp.modules();
+        IPricing pricing = perp.modules().pricing;
         assertEq(address(pricing), address(newPricing));
     }
 
@@ -170,7 +170,7 @@ contract AdminTest is Base {
         IFunding newFunding = new FixedFunding(newFundingRate);
         vm.prank(address(marketGovernor));
         perp.setFundingModule(newFunding);
-        (,, IFunding funding,,,) = perp.modules();
+        IFunding funding = perp.modules().funding;
         Rates memory rates = perp.rates();
         assertEq(address(funding), address(newFunding));
         assertEq(rates.fundingPerDay, newFundingRate);
@@ -183,7 +183,7 @@ contract AdminTest is Base {
         IFees newFees = new FixedFees(newLongFee, newShortFee);
         vm.prank(address(marketGovernor));
         perp.setFeesModule(newFees);
-        (, IFees fees,,,,) = perp.modules();
+        IFees fees = perp.modules().fees;
         Rates memory rates = perp.rates();
         assertEq(address(fees), address(newFees));
         assertEq(rates.longUtilFeePerDay, newLongFee);
@@ -195,7 +195,7 @@ contract AdminTest is Base {
         IMarginRatios newMarginRatios = IMarginRatios(makeAddr("newMarginRatios"));
         vm.prank(address(marketGovernor));
         perp.setMarginRatiosModule(newMarginRatios);
-        (,,, IMarginRatios marginRatios,,) = perp.modules();
+        IMarginRatios marginRatios = perp.modules().marginRatios;
         assertEq(address(marginRatios), address(newMarginRatios));
     }
 
@@ -203,7 +203,7 @@ contract AdminTest is Base {
         IPriceImpact newPriceImpact = IPriceImpact(makeAddr("newPriceImpact"));
         vm.prank(address(marketGovernor));
         perp.setPriceImpactModule(newPriceImpact);
-        (,,,, IPriceImpact priceImpact,) = perp.modules();
+        IPriceImpact priceImpact = perp.modules().priceImpact;
         assertEq(address(priceImpact), address(newPriceImpact));
     }
 
@@ -259,7 +259,7 @@ contract AdminTest is Base {
     function test_setBeacon_ThroughRealTimelock() public {
         IBeacon newBeacon = new FixedBeacon(60 * Q96);
         executeViaGovernor(address(perp), abi.encodeCall(Perp.setBeacon, newBeacon));
-        (IBeacon beacon,,,,,) = perp.modules();
+        IBeacon beacon = perp.modules().beacon;
         assertEq(address(beacon), address(newBeacon));
     }
 
@@ -306,22 +306,22 @@ contract AdminTest is Base {
     }
 
     function test_setBeacon_Reverts_NewBeaconReverting() public {
-        (IBeacon before,,,,,) = perp.modules();
+        IBeacon before = perp.modules().beacon;
         IBeacon newBeacon = new RevertingBeacon();
         vm.prank(address(marketGovernor));
         vm.expectRevert(BeaconIndexUnreadable.selector);
         perp.setBeacon(newBeacon);
-        (IBeacon afterBeacon,,,,,) = perp.modules();
+        IBeacon afterBeacon = perp.modules().beacon;
         assertEq(address(afterBeacon), address(before));
     }
 
     function test_setBeacon_Reverts_NewIndexOutOfRange() public {
-        (IBeacon before,,,,,) = perp.modules();
+        IBeacon before = perp.modules().beacon;
         IBeacon newBeacon = new FixedBeacon(type(uint256).max);
         vm.prank(address(marketGovernor));
         vm.expectRevert(PriceOutsideRange.selector);
         perp.setBeacon(newBeacon);
-        (IBeacon afterBeacon,,,,,) = perp.modules();
+        IBeacon afterBeacon = perp.modules().beacon;
         assertEq(address(afterBeacon), address(before));
     }
 
@@ -329,12 +329,12 @@ contract AdminTest is Base {
         ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
         oldBeacon.setFail(true);
 
-        (IBeacon before,,,,,) = perp.modules();
+        IBeacon before = perp.modules().beacon;
         IBeacon newBeacon = new RevertingBeacon();
         vm.prank(address(marketGovernor));
         vm.expectRevert(BeaconIndexUnreadable.selector);
         perp.setBeacon(newBeacon);
-        (IBeacon afterBeacon,,,,,) = perp.modules();
+        IBeacon afterBeacon = perp.modules().beacon;
         assertEq(address(afterBeacon), address(before));
     }
 
@@ -346,7 +346,7 @@ contract AdminTest is Base {
         vm.prank(address(marketGovernor));
         perp.setBeacon(newBeacon);
 
-        (IBeacon beacon,,,,,) = perp.modules();
+        IBeacon beacon = perp.modules().beacon;
         assertEq(address(beacon), address(newBeacon));
     }
 
@@ -362,7 +362,7 @@ contract AdminTest is Base {
         Vm.Log[] memory logs = vm.getRecordedLogs();
         assertTrue(_hasTopic(logs, BeaconRecoveryUsed.selector));
         assertTrue(_hasTopic(logs, SetBeacon.selector));
-        (IBeacon beacon,,,,,) = perp.modules();
+        IBeacon beacon = perp.modules().beacon;
         assertEq(address(beacon), address(newBeacon));
     }
 
@@ -387,7 +387,7 @@ contract AdminTest is Base {
         perp.setBeacon(newBeacon);
 
         assertFalse(_hasTopic(vm.getRecordedLogs(), BeaconRecoveryUsed.selector));
-        (IBeacon beacon,,,,,) = perp.modules();
+        IBeacon beacon = perp.modules().beacon;
         assertEq(address(beacon), address(newBeacon));
     }
 
@@ -401,7 +401,7 @@ contract AdminTest is Base {
         perp.setBeacon(newBeacon);
 
         assertTrue(_hasTopic(vm.getRecordedLogs(), BeaconRecoveryUsed.selector));
-        (IBeacon beacon,,,,,) = perp.modules();
+        IBeacon beacon = perp.modules().beacon;
         assertEq(address(beacon), address(newBeacon));
     }
 

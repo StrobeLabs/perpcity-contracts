@@ -56,9 +56,10 @@ halmos/                     # LEGACY, unmaintained: still targets the pre-split 
   address means no active position. No transfers, approvals, or operators. Ids are monotonic and never reused.
   Route every ownership transition through `_updatePositionOwner` so `PositionOwnerUpdated` always fires.
 - Keep business logic out of `Perp.sol`. It owns storage, ownership records, admin, and `unlockCallback`;
-  everything else belongs in the libraries, which are stateless and mutate a `PerpStorage storage` pointer with
-  an `Env memory` for module/market context. `PerpLiquidationLogic` and `PerpPreviewLogic` were split out purely
-  to keep `PerpLogic` under the size limit — put new code where it fits, not where it reads best.
+  everything else belongs in the libraries, which are stateless and mutate a `PerpStorage storage` pointer (modules
+  included); the pool id is passed in because a delegatecalled library cannot read `Perp`'s immutables.
+  `PerpLiquidationLogic` and `PerpPreviewLogic` were split out purely to keep `PerpLogic` under the size limit —
+  put new code where it fits, not where it reads best.
 - Modules (`beacon`, `fees`, `funding`, `marginRatios`, `priceImpact`, `pricing`) are **trusted market
   configuration**. Do not add defensive validation against a hostile module beyond the bounds already enforced
   (aggregate swap fees, sqrt-price bounds); assume they can move mark price, funding, fees, and liquidation

@@ -4,7 +4,6 @@ pragma solidity 0.8.30;
 import {IFees} from "../interfaces/modules/IFees.sol";
 import {IFunding} from "../interfaces/modules/IFunding.sol";
 import {IPricing} from "../interfaces/modules/IPricing.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {IPriceImpact} from "../interfaces/modules/IPriceImpact.sol";
 import {IMarginRatios} from "../interfaces/modules/IMarginRatios.sol";
@@ -82,16 +81,12 @@ struct WithdrawalConfig {
     uint48 challengeWindow;
 }
 
-/// @dev Module set and pool id passed into PerpLogic.
-struct Env {
-    Modules modules;
-    PoolId poolId;
-}
-
 /* ROOT STORAGE */
 
 /// @dev Persistent state for one perp market. Stored once in Perp and passed by storage pointer into PerpLogic.
 struct PerpStorage {
+    /// @dev Trusted module set; swapped only by the governor.
+    Modules modules;
     mapping(uint256 => Position) positions;
     mapping(uint256 => Maker) makers;
     mapping(uint256 => Taker) takers;
