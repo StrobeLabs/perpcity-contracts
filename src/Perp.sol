@@ -47,7 +47,7 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// @dev BEACON MIGRATION
 /// setBeacon switches the index oracle. The new beacon is validated first. If the current beacon is readable,
 /// funding and utilization accrue on old-beacon state and the index EMA carries that history, converging to
-/// the new beacon over ~one EMA window. If the current beacon cannot be read, funding and utilization still
+/// the new beacon over ~EMA window. If the current beacon cannot be read, funding and utilization still
 /// accrue using the incoming index as the spot observation, and BeaconRecoveryUsed is emitted. The admin is
 /// responsible (consistent with the module trust model) for only migrating between beacons with compatible
 /// scales and price levels, and for avoiding migrations during stressed markets, since an index jump distorts

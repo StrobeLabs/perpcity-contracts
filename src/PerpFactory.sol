@@ -16,6 +16,7 @@ import {IAccountingToken} from "./interfaces/IAccountingToken.sol";
 import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {Q96, TICK_SPACING, POOL_MANAGER} from "./libraries/Constants.sol";
+import {EmaWindowTooLow} from "./libraries/Errors.sol";
 import {SafeBeaconIndex} from "./libraries/SafeBeaconIndex.sol";
 
 /// @dev OVERVIEW

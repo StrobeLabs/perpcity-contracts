@@ -7,6 +7,7 @@ import {PerpFactory} from "../../../src/PerpFactory.sol";
 import {WithdrawalController} from "../../../src/WithdrawalController.sol";
 import {
     BeaconIndexUnreadable,
+    EmaWindowTooLow,
     PriceOutsideRange,
     StaleBeaconIndex,
     ZeroAddress
@@ -109,7 +110,7 @@ contract CreatePerpTest is Base {
 
     function test_createPerp_Reverts_EmaWindowTooLow() public {
         uint24 emaWindow = 0;
-        vm.expectRevert(IPerpFactory.EmaWindowTooLow.selector);
+        vm.expectRevert(EmaWindowTooLow.selector);
         PERP_FACTORY.createPerp(
             PERP_OWNER, address(marketGovernor), modules, emaWindow, LATENCY, PERP_SALT, openWithdrawalConfig()
         );
