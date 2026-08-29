@@ -67,10 +67,6 @@ library PerpLiquidationLogic {
             equityBefore = marginBeforeLiqFee + pnlBefore;
         }
         if (PerpLogic.isHealthy(equityBefore - liqFeeAmt, valBefore, pos.liqMarginRatio)) revert NotLiquidatable();
-        int256 netMargin;
-        unchecked {
-            netMargin = marginBeforeLiqFee - liqFeeAmt;
-        }
 
         unchecked {
             maker.liquidity = oldLiquidity - liquidityAmount;
@@ -80,61 +76,64 @@ library PerpLiquidationLogic {
         maker.lastLongUtilEarningsX96 = s.cumls.longUtilEarningsX96;
         maker.lastShortUtilEarningsX96 = s.cumls.shortUtilEarningsX96;
 
+        uint256 valAfter;
+        int256 pnlAfter;
+        if (maker.liquidity != 0) {
+            (valAfter, pnlAfter) =
+                PerpLogic.valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
+        } else {
+            PerpLogic.deleteTicks(s, poolId, maker.tickLower, maker.tickUpper);
+            // Leftover inventory is marked as a taker (both legs).
+            (, pnlAfter) = PerpLogic.valPnl(pos.delta, snap.markPrice);
+        }
+        int256 netMargin;
+        unchecked {
+            liqFeeAmt = PerpLogic.capLiqFee(liqFeeAmt.toUint256(), marginBeforeLiqFee + pnlAfter).toInt256();
+            netMargin = marginBeforeLiqFee - liqFeeAmt;
+        }
+
         if (maker.liquidity != 0) {
             if (netMargin < 0) revert NegativeMargin();
             pos.margin = netMargin.toUint256().toUint128();
-            (uint256 valAfter, int256 pnlAfter) =
-                PerpLogic.valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
             if (!PerpLogic.healthImproved(equityBefore, valBefore, netMargin + pnlAfter, valAfter)) {
                 revert HealthNotImproved();
             }
             s.positions[posId] = pos;
             s.makers[posId] = maker;
             emit MakerAdjusted(posId, owner, 0, 0, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
-            emit MakerLiquidated(posId, liquidityAmount, liqFeeAmt.toUint256());
-        } else {
-            PerpLogic.deleteTicks(s, poolId, maker.tickLower, maker.tickUpper);
-
-            if (pos.delta.amount0() != 0) {
-                // The quote leg stays in the taker delta. No bad debt is recognized here: cash-only
-                // equity ignores the perp leg's value, so booking it would socialize debt the perp
-                // leg may cover (and forgive quote debt the owner could later reclaim by closing).
-                // Any fee shortfall folds into the quote leg so margin stays unsigned; a totally
-                // insolvent conversion is immediately liquidatable, and liquidateTaker's full close
-                // realizes the perp leg and settles true equity through accountBadDebt.
-                if (netMargin < 0) {
-                    pos.delta = toBalanceDelta(pos.delta.amount0(), (pos.delta.amount1() + netMargin).toInt128());
-                    pos.margin = 0;
-                } else {
-                    pos.margin = netMargin.toUint256().toUint128();
-                }
-                (pos.initMarginRatio, pos.liqMarginRatio, pos.backstopMarginRatio) =
-                    s.modules.marginRatios.takerMarginRatios();
-                s.positions[posId] = pos;
-                Taker memory taker = PerpLogic.currentTaker(s);
-                s.takers[posId] = taker;
-                PerpLogic.updateOpenInterest(s, 0, pos.delta.amount0());
-                emit MakerConverted(posId, owner, 0, 0, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
-                emit MakerLiquidated(posId, liquidityAmount, liqFeeAmt.toUint256());
+        } else if (pos.delta.amount0() != 0) {
+            // The quote leg stays in the taker delta. No bad debt is recognized here: cash-only
+            // equity ignores the perp leg's value, so booking it would socialize debt the perp
+            // leg may cover (and forgive quote debt the owner could later reclaim by closing).
+            // Negative cash after the capped fee folds into the quote leg so margin stays
+            // unsigned; a totally insolvent conversion is immediately liquidatable, and
+            // liquidateTaker's full close realizes the perp leg and settles true equity through
+            // accountBadDebt.
+            if (netMargin < 0) {
+                pos.delta = toBalanceDelta(pos.delta.amount0(), (pos.delta.amount1() + netMargin).toInt128());
+                pos.margin = 0;
             } else {
-                int256 equity;
-                unchecked {
-                    equity = netMargin + pos.delta.amount1();
-                }
-                uint256 remainingEquity = PerpLogic.accountBadDebt(s, equity);
-                pos.margin = remainingEquity.toUint128();
-                PerpLogic.transferMargin(s, -pos.margin.toInt128(), owner);
-                burn = true;
-                emit MakerClosed(posId, owner, 0, 0, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
-                emit MakerLiquidated(posId, liquidityAmount, liqFeeAmt.toUint256());
-                delete s.positions[posId];
+                pos.margin = netMargin.toUint256().toUint128();
             }
-
-            delete s.makers[posId];
+            (pos.initMarginRatio, pos.liqMarginRatio, pos.backstopMarginRatio) =
+                s.modules.marginRatios.takerMarginRatios();
+            s.positions[posId] = pos;
+            s.takers[posId] = PerpLogic.currentTaker(s);
+            PerpLogic.updateOpenInterest(s, 0, pos.delta.amount0());
+            emit MakerConverted(posId, owner, 0, 0, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
+        } else {
+            uint256 remainingEquity = PerpLogic.accountBadDebt(s, netMargin + pos.delta.amount1());
+            pos.margin = remainingEquity.toUint128();
+            PerpLogic.transferMargin(s, -pos.margin.toInt128(), owner);
+            burn = true;
+            emit MakerClosed(posId, owner, 0, 0, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
+            delete s.positions[posId];
         }
+        if (maker.liquidity == 0) delete s.makers[posId];
 
+        emit MakerLiquidated(posId, liquidityAmount, liqFeeAmt.toUint256());
         PerpLogic.refreshRatesAndEmas(s, snap.spots, snap.emas);
-        // Liquidation fees are outgoing margin transfers, so insolvency socialization can haircut them.
+        // Outgoing margin transfer: existing insolvency socialization can still haircut the fee.
         PerpLogic.transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
     }
 
@@ -232,38 +231,40 @@ library PerpLiquidationLogic {
         Delta netDelta = pos.delta + sr.delta;
 
         PerpLogic.applyTakerSwapState(s, snap, oldPerpDelta, netDelta.amount0(), sr);
-        int256 netMargin;
+        int256 marginAfterClose;
         unchecked {
-            netMargin = settledMargin - sr.totalFeeAmt - liqFeeAmt;
+            marginAfterClose = settledMargin - sr.totalFeeAmt;
         }
         PerpLogic.removeSwapFeesFromMargin(s, sr);
+
+        (uint256 valAfter, int256 pnlAfter) = PerpLogic.valPnl(netDelta, snap.markPrice);
+        int256 netMargin;
+        unchecked {
+            liqFeeAmt = PerpLogic.capLiqFee(liqFeeAmt.toUint256(), marginAfterClose + pnlAfter).toInt256();
+            netMargin = marginAfterClose - liqFeeAmt;
+        }
 
         if (netDelta.amount0() != 0) {
             if (netMargin < 0) revert NegativeMargin();
             pos.delta = netDelta;
             pos.margin = netMargin.toUint256().toUint128();
             pos.lastCumlFundingX96 = s.cumls.fundingX96;
-            (uint256 valAfter, int256 pnlAfter) = PerpLogic.valPnl(netDelta, snap.markPrice);
             if (!PerpLogic.healthImproved(equityBefore, valBefore, netMargin + pnlAfter, valAfter)) {
                 revert HealthNotImproved();
             }
             s.positions[posId] = pos;
             s.takers[posId] = PerpLogic.currentTaker(s);
             emit TakerAdjusted(posId, owner, 0, sr, funding, util);
-            emit TakerLiquidated(posId, perpAmount, liqFeeAmt.toUint256());
         } else {
-            int256 equity;
-            unchecked {
-                equity = netMargin + netDelta.amount1();
-            }
-            uint256 remainingEquity = PerpLogic.accountBadDebt(s, equity);
+            uint256 remainingEquity = PerpLogic.accountBadDebt(s, netMargin + netDelta.amount1());
             PerpLogic.closeTaker(s, owner, posId, remainingEquity);
             burn = true;
             emit TakerClosed(posId, owner, 0, sr, funding, util);
-            emit TakerLiquidated(posId, perpAmount, liqFeeAmt.toUint256());
         }
 
-        // Liquidation fees are outgoing margin transfers, so insolvency socialization can haircut them.
+        emit TakerLiquidated(posId, perpAmount, liqFeeAmt.toUint256());
+
+        // Outgoing margin transfer: existing insolvency socialization can still haircut the fee.
         PerpLogic.transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
     }
 

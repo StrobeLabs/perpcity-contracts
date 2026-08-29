@@ -99,11 +99,12 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 /// safety guarantee: a minimum-accepted backstop can be liquidatable in the very next transaction, and backstoppers
 /// are responsible for sizing the added margin above liqMarginRatio plus the liquidation fee if they intend to hold.
 ///
-/// Taker liquidation eligibility subtracts only the explicit liquidation fee from equity; the forced close then also
-/// charges swap fees on the closed volume and realizes slippage, all from position margin. Eligibility therefore lags
-/// a fee-inclusive health measure by up to the swap-fee rate times position value, and the taker liquidation margin
-/// ratio is the buffer that must absorb these closing costs: modules must set it comfortably above the liquidation-fee
-/// rate plus the total swap-fee rate plus a slippage allowance, or boundary liquidations can realize bad debt.
+/// Taker liquidation eligibility subtracts only the explicit (nominal) liquidation fee from equity; the forced close
+/// then also charges swap fees on the closed volume and realizes slippage, all from position margin. The fee actually
+/// paid is min(nominal, max(post-action equity, 0)) and cannot itself consume insurance or mint bad debt. Eligibility
+/// therefore lags a fee-inclusive health measure by up to the swap-fee rate times position value, and the taker
+/// liquidation margin ratio is the buffer that must absorb these closing costs: modules must set it comfortably above
+/// the total swap-fee rate plus a slippage allowance, or boundary liquidations can realize bad debt.
 ///
 /// Partial taker liquidation compares pre and post-health using the same snap.markPrice. The liquidation swap may
 /// refresh AMM rate but does not evaluate the remaining exposure using the latest price.
@@ -533,6 +534,14 @@ library PerpLogic {
             currEmas.ammPrice = ((prevEmas.ammPrice * alpha + spotObs.ammPrice * (WAD - alpha)) / WAD).toUint128();
             currEmas.index = ((prevEmas.index * alpha + spotObs.index * (WAD - alpha)) / WAD).toUint128();
         }
+    }
+
+    /// @dev Caps the liquidation fee at remaining positive equity.
+    function capLiqFee(uint256 nominalReward, int256 equityBeforeReward) internal pure returns (uint256 paid) {
+        if (equityBeforeReward <= 0) return 0;
+
+        uint256 availableEquity = equityBeforeReward.toUint256();
+        return nominalReward < availableEquity ? nominalReward : availableEquity;
     }
 
     function checkMakerAmountLimits(int128 liqDelta, Delta delta, uint256 amt0Limit, uint256 amt1Limit) internal pure {

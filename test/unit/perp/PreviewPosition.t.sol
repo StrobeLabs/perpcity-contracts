@@ -174,4 +174,23 @@ contract PreviewPositionTest is Base {
         vm.expectRevert(PositionDoesNotExist.selector);
         perp.previewPosition(taker2PosId + 1);
     }
+
+    function test_previewPosition_PayableLiqFeeIsCappedAtEquity() public {
+        PositionPreview memory healthy = perp.previewPosition(taker1PosId);
+        assertGt(healthy.nominalLiqFee, 0);
+        assertEq(healthy.payableLiqFee, healthy.nominalLiqFee, "healthy: payable == nominal");
+        assertFalse(healthy.liquidatable);
+
+        updateBeacon(INITIAL_INDEX * 1 / 2);
+        perp.touch();
+        skip(1 hours);
+        perp.touch();
+        skip(1 days);
+
+        PositionPreview memory underwater = perp.previewPosition(taker1PosId);
+        assertTrue(underwater.liquidatable);
+        assertLt(underwater.equity, 0);
+        assertGt(underwater.nominalLiqFee, 0);
+        assertEq(underwater.payableLiqFee, 0, "underwater: payable is 0");
+    }
 }

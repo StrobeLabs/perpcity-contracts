@@ -24,10 +24,11 @@ pragma solidity 0.8.30;
 /// than taker ratios.
 ///
 /// The taker liq ratio must budget for the costs a forced close realizes from position margin: liquidation eligibility
-/// subtracts only the explicit liquidation fee, while the close itself additionally charges swap fees (LP + protocol +
-/// creator + insurance) on the closed volume and realizes slippage. Set taker liq comfortably above the liquidation-fee
-/// rate plus the market's total swap-fee rate plus a slippage allowance; a ratio at or below those closing costs lets
-/// boundary liquidations realize bad debt.
+/// subtracts only the explicit (nominal) liquidation fee, while the close itself additionally charges swap fees (LP +
+/// protocol + creator + insurance) on the closed volume and realizes slippage. The paid liquidation fee is
+/// min(nominal, max(post-action equity, 0)) and cannot itself consume insurance or mint bad debt. Set taker liq
+/// comfortably above the market's total swap-fee rate plus a slippage allowance; a ratio at or below those closing
+/// costs still lets boundary liquidations realize bad debt.
 
 interface IMarginRatios {
     /// @notice Returns the margin ratios maker positions are checked against.

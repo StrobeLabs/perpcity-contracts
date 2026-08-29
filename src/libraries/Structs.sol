@@ -283,11 +283,15 @@ struct PositionPreview {
     int256 equity;
     /// @dev Whether equity satisfies the stored initial margin ratio.
     bool meetsInitialMargin;
-    /// @dev Whether a full-size liquidation is currently eligible (includes the liquidation fee, mirroring
-    /// liquidateMaker/liquidateTaker). Actual liquidation can still revert for other reasons (e.g. utilization).
+    /// @dev Whether a full-size liquidation is currently eligible. The gate subtracts the nominal fee; the
+    /// action can still revert for other reasons (e.g. utilization).
     bool liquidatable;
     /// @dev Whether the position is below its backstop threshold.
     bool backstoppable;
+    /// @dev Notional fee for a full-size liquidation.
+    uint256 nominalLiqFee;
+    /// @dev Nominal fee capped at remaining positive equity.
+    uint256 payableLiqFee;
 }
 
 /// @dev Settled maker time fees. Positive total is subtracted from margin; negative total credits margin.
