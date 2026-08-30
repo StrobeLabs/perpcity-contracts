@@ -405,6 +405,34 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
         perp.setTvlCap(newCap);
     }
 
+    /// @dev Partial maker liquidity removal (10%..90%) so the physical ledger's live-price debit and the
+    /// stored ledger's prorated add-time debit diverge on makers that stay in the pool; full exits stay in
+    /// closePosition. Coverage and health rejections are expected.
+    function reduceLiquidity(uint256 posSeed, uint256 fractionSeed) external {
+        (uint256 posId, bool ok) = ghosts.pickPosition(posSeed);
+        if (!ok) return;
+        uint128 liquidity = perp.makerDetails(posId).liquidity;
+        if (liquidity == 0) return;
+        uint128 removed = uint128(uint256(liquidity) * (1 + fractionSeed % 9) / 10);
+        if (removed == 0) return;
+
+        vm.startPrank(ghosts.expectedOwner(posId));
+        try perp.adjustMaker(
+            AdjustMakerParams({
+                posId: posId,
+                marginDelta: 0,
+                liquidityDelta: -int128(removed),
+                amt0Limit: 0,
+                amt1Limit: 0,
+                deadline: EXPIRE_AFTER
+            })
+        ) {}
+        catch {
+            ghosts.bumpRevert();
+        }
+        vm.stopPrank();
+    }
+
     /// @dev Releases a random matured escrow claim; reverts (not ready, paused, completed) are expected.
     function releaseClaim(uint256 claimSeed) external {
         uint256 next = controller.nextClaimId();

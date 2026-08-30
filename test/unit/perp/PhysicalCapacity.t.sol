@@ -13,6 +13,12 @@ import {IPriceImpact} from "../../../src/interfaces/modules/IPriceImpact.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {FixedBeacon} from "../../mocks/Beacon.sol";
+import {Pricing} from "../../mocks/Pricing.sol";
+import {Funding} from "../../mocks/Funding.sol";
+import {Fees} from "../../mocks/Fees.sol";
+import {MarginRatios} from "../../mocks/MarginRatios.sol";
+import {PriceImpact} from "../../mocks/PriceImpact.sol";
 
 /// @dev Tests for the physical close-capacity ledger: crosswise classification of maker liquidity at the
 /// current AMM price, exact swap rotation, live-contribution debits on removal, and the both-sided close
@@ -624,6 +630,286 @@ contract PhysicalCapacityTest is Base {
         assertEq(oi.short, 0);
         assertEq(widePerp.positionOwner(longPosId), address(0));
         assertEq(widePerp.positionOwner(shortPosId), address(0));
+    }
+
+    /* SHORT-SIDE COVERAGE */
+
+    /// @dev Mirror of the long-side gap: a short moves the price down, a same-range maker reinforces, and
+    /// removing most of maker1 debits its live above-price contribution (grown by the taker's sell) while
+    /// its stored long capacity debits at the add-time classification, so physical short-close headroom
+    /// ends tighter than the stored long bound.
+    function openShortCloseGap() internal returns (uint256 physicalBound, uint256 storedBound) {
+        deal(USDC, TAKER_2_OPENER, TAKER_2_MARGIN);
+        vm.startPrank(TAKER_2_OPENER);
+        USDC.safeApprove(address(perp), TAKER_2_MARGIN);
+        perp.openTaker(taker2Params);
+        vm.stopPrank();
+
+        openMakerAt(MAKER_2_HOLDER, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, 3 * MAKER_1_LIQUIDITY / 4);
+        vm.prank(MAKER_1_HOLDER);
+        perp.adjustMaker(
+            AdjustMakerParams({
+                posId: maker1PosId,
+                marginDelta: 0,
+                liquidityDelta: -(9 * MAKER_1_LIQUIDITY / 10).toInt128(),
+                amt0Limit: MIN_AMT0_OUT,
+                amt1Limit: MIN_AMT1_OUT,
+                deadline: EXPIRE_AFTER
+            })
+        );
+
+        (, uint128 shortClose) = perp.physicalCloseCapacity();
+        OpenInterest memory oi = perp.openInterest();
+        Capacity memory cap = perp.capacity();
+        physicalBound = shortClose - oi.short;
+        storedBound = cap.long - oi.long;
+        assertGt(storedBound, physicalBound);
+    }
+
+    function test_openTaker_Reverts_WhenLongConsumesShortCloseDepth() public {
+        (uint256 physicalBound, uint256 storedBound) = openShortCloseGap();
+
+        // a long sized between the two bounds passes the stored utilization check but would consume
+        // short-close depth reserved for the outstanding short
+        uint128 longAmount = (physicalBound + (storedBound - physicalBound) / 4).toUint128();
+        OpenTakerParams memory params = OpenTakerParams({
+            holder: TAKER_1_HOLDER,
+            margin: 30e6,
+            perpDelta: longAmount.toInt256(),
+            amt1Limit: MAX_AMT1_IN,
+            deadline: EXPIRE_AFTER
+        });
+        deal(USDC, TAKER_1_OPENER, params.margin);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), params.margin);
+        vm.expectRevert(ShortCloseCapacityExceeded.selector);
+        perp.openTaker(params);
+        vm.stopPrank();
+    }
+
+    function test_adjustTaker_Reverts_WhenIncreaseConsumesShortCloseDepth() public {
+        openShortCloseGap();
+        uint256 takerPosId = openTaker1Long();
+
+        (, uint128 shortClose) = perp.physicalCloseCapacity();
+        OpenInterest memory oi = perp.openInterest();
+        Capacity memory cap = perp.capacity();
+        uint256 physicalBound = shortClose - oi.short;
+        uint256 storedBound = cap.long - oi.long;
+        assertGt(storedBound, physicalBound);
+
+        int256 increase = (physicalBound + (storedBound - physicalBound) / 4).toInt256();
+        vm.prank(TAKER_1_HOLDER);
+        vm.expectRevert(ShortCloseCapacityExceeded.selector);
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: takerPosId,
+                marginDelta: 0,
+                perpDelta: increase,
+                amt1Limit: MAX_AMT1_IN,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
+        );
+    }
+
+    /// @dev A maker converting into a taker re-enters the OI book on the converted side, which must be
+    /// covered by the remaining depth in that side's closing direction — the stored check alone would admit
+    /// the conversion against an above-range maker's long capacity that no long-closing sell can reach.
+    function test_adjustMaker_ConvertToTaker_Reverts_WhenConvertedSideLacksCloseDepth() public {
+        uint256 takerPosId = openTaker1Long();
+        uint256 maker2PosId =
+            openMakerAt(MAKER_2_HOLDER, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, 3 * MAKER_1_LIQUIDITY / 4);
+        openMakerAt(MAKER_2_HOLDER, ABOVE_TICK_LOWER, ABOVE_TICK_UPPER, ABOVE_LIQUIDITY);
+
+        // leave only a sliver of maker1's below-price depth in the pool
+        vm.prank(MAKER_1_HOLDER);
+        perp.adjustMaker(
+            AdjustMakerParams({
+                posId: maker1PosId,
+                marginDelta: 0,
+                liquidityDelta: -(9 * MAKER_1_LIQUIDITY / 10).toInt128(),
+                amt0Limit: MIN_AMT0_OUT,
+                amt1Limit: MIN_AMT1_OUT,
+                deadline: EXPIRE_AFTER
+            })
+        );
+
+        // the long closes: its sell is absorbed mostly by maker2, which now holds perp it must return as
+        // a long taker if it withdraws
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: takerPosId,
+                marginDelta: 0,
+                perpDelta: -TAKER_1_PERP_DELTA,
+                amt1Limit: 0,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
+        );
+
+        // stored long capacity net of maker2's own would cover any residual (bounded by the closed size)
+        Capacity memory cap = perp.capacity();
+        Maker memory maker2 = makerDetails(perp, maker2PosId);
+        assertGe(cap.long - maker2.capacity.long, TAKER_1_PERP_DELTA.abs());
+        OpenInterest memory oi = perp.openInterest();
+        assertEq(oi.long, 0);
+        assertEq(oi.short, 0);
+
+        vm.prank(MAKER_2_HOLDER);
+        vm.expectRevert(LongCloseCapacityExceeded.selector);
+        perp.adjustMaker(
+            AdjustMakerParams({
+                posId: maker2PosId,
+                marginDelta: 0,
+                liquidityDelta: -maker2.liquidity.toInt128(),
+                amt0Limit: MIN_AMT0_OUT,
+                amt1Limit: MIN_AMT1_OUT,
+                deadline: EXPIRE_AFTER
+            })
+        );
+    }
+
+    /* REMAINING SWAP PATHS */
+
+    function test_adjustTaker_Increase_RotatesExactFilledAmount() public {
+        uint256 takerPosId = openTaker1Long();
+        (uint128 longCloseBefore, uint128 shortCloseBefore) = perp.physicalCloseCapacity();
+
+        int256 increase = TAKER_1_PERP_DELTA / 2;
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: takerPosId,
+                marginDelta: 0,
+                perpDelta: increase,
+                amt1Limit: MAX_AMT1_IN,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
+        );
+
+        uint128 filled = increase.abs().toUint128();
+        (uint128 longCloseAfter, uint128 shortCloseAfter) = perp.physicalCloseCapacity();
+        assertEq(longCloseAfter, longCloseBefore + filled);
+        assertEq(shortCloseAfter, shortCloseBefore - filled);
+    }
+
+    function test_liquidateTaker_Partial_RotatesExactFilledAmount() public {
+        // the LiquidateMaker/LiquidateTaker fixture: a second maker and an offsetting short keep the
+        // drained long's equity small but positive, so a partial close improves its health
+        openMakerOn(perp, MAKER_2_OPENER, maker2Params);
+        uint256 takerPosId = openTaker1Long();
+        openTakerOn(perp, TAKER_2_OPENER, taker2Params);
+
+        updateBeacon(INITIAL_INDEX * 11 / 20);
+        perp.touch();
+        skip(1 hours);
+        perp.touch();
+        skip(1 days);
+        perp.touch();
+
+        (uint128 longCloseBefore, uint128 shortCloseBefore) = perp.physicalCloseCapacity();
+        uint128 filled = TAKER_1_PERP_DELTA.abs().toUint128() / 10;
+
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(takerPosId, LIQUIDATION_FEE_RECIPIENT, filled);
+
+        (uint128 longCloseAfter, uint128 shortCloseAfter) = perp.physicalCloseCapacity();
+        assertEq(longCloseAfter, longCloseBefore - filled);
+        assertEq(shortCloseAfter, shortCloseBefore + filled);
+        assertEq(perp.openInterest().long, TAKER_1_PERP_DELTA.abs() - filled);
+    }
+
+    /* FULL REMOVAL */
+
+    function test_adjustMaker_RemoveAllLiquidity_DebitsLiveContribution() public {
+        // move the AMM off maker1's add price, and let maker2 supply the depth the removal must leave behind
+        openTaker1Long();
+        deal(USDC, MAKER_2_OPENER, MAKER_2_MARGIN);
+        vm.startPrank(MAKER_2_OPENER);
+        USDC.safeApprove(address(perp), MAKER_2_MARGIN);
+        perp.openMaker(maker2Params);
+        vm.stopPrank();
+
+        (uint128 longCloseBefore, uint128 shortCloseBefore) = perp.physicalCloseCapacity();
+        (, uint160 sqrtPrice,,) = perp.poolState();
+        uint160 sqrtPl = TickMath.getSqrtPriceAtTick(MAKER_1_TICK_LOWER);
+        uint160 sqrtPu = TickMath.getSqrtPriceAtTick(MAKER_1_TICK_UPPER);
+        uint256 aboveX64 = getAmount0X64(sqrtPrice, sqrtPu, MAKER_1_LIQUIDITY);
+        uint256 belowX64 = getAmount0X64(sqrtPl, sqrtPrice, MAKER_1_LIQUIDITY);
+        Maker memory maker1 = makerDetails(perp, maker1PosId);
+        // the live below-price contribution has grown past the stored add-time value by the taker's buy
+        assertGt(belowX64 >> 64, maker1.capacity.short);
+
+        fullyRemoveMaker1();
+
+        (uint128 longCloseAfter, uint128 shortCloseAfter) = perp.physicalCloseCapacity();
+        assertApproxEqAbs(longCloseBefore - longCloseAfter, belowX64 >> 64, 1);
+        assertApproxEqAbs(shortCloseBefore - shortCloseAfter, aboveX64 >> 64, 1);
+    }
+
+    /* CAPACITY SUM */
+
+    function test_physicalCapacitySum_EqualsFullRangeAmount0OfMakerSet() public {
+        uint256 belowPosId = openMakerAt(MAKER_2_HOLDER, BELOW_TICK_LOWER, BELOW_TICK_UPPER, BELOW_LIQUIDITY);
+        uint256 abovePosId = openMakerAt(MAKER_2_HOLDER, ABOVE_TICK_LOWER, ABOVE_TICK_UPPER, ABOVE_LIQUIDITY);
+
+        uint256 fullRangeX64;
+        uint256[3] memory posIds = [maker1PosId, belowPosId, abovePosId];
+        for (uint256 i = 0; i < posIds.length; i++) {
+            Maker memory maker = makerDetails(perp, posIds[i]);
+            fullRangeX64 += getAmount0X64(
+                TickMath.getSqrtPriceAtTick(maker.tickLower),
+                TickMath.getSqrtPriceAtTick(maker.tickUpper),
+                maker.liquidity
+            );
+        }
+
+        // each range's two sides telescope to its full-range perp amount regardless of the price
+        (uint128 longClose, uint128 shortClose) = perp.physicalCloseCapacity();
+        assertApproxEqAbs(uint256(longClose) + shortClose, fullRangeX64 >> 64, 1);
+
+        // swaps only move amounts between the sides
+        uint256 takerPosId = openTaker1Long();
+        (uint128 longCloseOpen, uint128 shortCloseOpen) = perp.physicalCloseCapacity();
+        assertEq(uint256(longCloseOpen) + shortCloseOpen, uint256(longClose) + shortClose);
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: takerPosId,
+                marginDelta: 0,
+                perpDelta: -TAKER_1_PERP_DELTA,
+                amt1Limit: 0,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
+        );
+        (uint128 longCloseClosed, uint128 shortCloseClosed) = perp.physicalCloseCapacity();
+        assertEq(uint256(longCloseClosed) + shortCloseClosed, uint256(longClose) + shortClose);
+    }
+
+    /* CONFIGURATION INDEPENDENCE */
+
+    function test_moduleSwaps_DoNotChangePhysicalCapacity() public {
+        openTaker1Long();
+        (uint128 longCloseBefore, uint128 shortCloseBefore) = perp.physicalCloseCapacity();
+
+        vm.startPrank(address(marketGovernor));
+        perp.setBeacon(new FixedBeacon(INITIAL_INDEX * 12 / 10));
+        perp.setPricingModule(new Pricing());
+        perp.setFundingModule(new Funding());
+        perp.setFeesModule(new Fees());
+        perp.setMarginRatiosModule(new MarginRatios());
+        perp.setPriceImpactModule(new PriceImpact());
+        vm.stopPrank();
+        skip(1 hours);
+        perp.touch();
+
+        (uint128 longCloseAfter, uint128 shortCloseAfter) = perp.physicalCloseCapacity();
+        assertEq(longCloseAfter, longCloseBefore);
+        assertEq(shortCloseAfter, shortCloseBefore);
     }
 }
 
