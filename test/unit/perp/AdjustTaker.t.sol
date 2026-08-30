@@ -4,12 +4,15 @@ pragma solidity 0.8.30;
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "../../../src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {Vm} from "forge-std/Vm.sol";
 import "../../../src/libraries/Constants.sol";
 import "../../../src/libraries/Errors.sol";
+import "../../../src/libraries/Events.sol";
 import "../../../src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {FlatFees} from "../../utils/PerpTestModules.sol";
 
 contract AdjustTakerTest is Base {
     using SafeTransferLib for address;
@@ -636,5 +639,282 @@ contract AdjustTakerTest is Base {
         vm.expectRevert();
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(adjustTaker1Params);
+    }
+
+    /// @dev Added margin is credited before the swap so creator/protocol socialization uses
+    /// `totalMargin + marginDelta + badDebt` as the claim base.
+    function test_adjustTaker_WithBadDebt_SocializesAgainstAddedMargin() public {
+        (Perp highFeePerp, uint256 shortPosId) = _highFeeMarketWithBadDebtAndShort();
+
+        SolvencyState memory solvencyBefore = highFeePerp.solvencyState();
+        FeeFund memory feeFundBefore = highFeePerp.feeFund();
+        assertGt(solvencyBefore.badDebt, 0);
+
+        int128 marginDelta = 100e6;
+        int256 perpDelta = TAKER_2_PERP_DELTA;
+        deal(USDC, TAKER_2_HOLDER, uint128(marginDelta));
+        uint256 holderUsdcBefore = USDC.balanceOf(TAKER_2_HOLDER);
+
+        vm.startPrank(TAKER_2_HOLDER);
+        USDC.safeApprove(address(highFeePerp), uint128(marginDelta));
+        vm.recordLogs();
+        highFeePerp.adjustTaker(
+            AdjustTakerParams({
+                posId: shortPosId,
+                marginDelta: marginDelta,
+                perpDelta: perpDelta,
+                amt1Limit: MIN_AMT1_OUT,
+                reduceOnly: false,
+                deadline: uint64(block.timestamp + EXPIRE_AFTER)
+            })
+        );
+        vm.stopPrank();
+
+        SwapResult memory sr = _swapResultFromTakerAdjusted(vm.getRecordedLogs());
+
+        uint256 nonInsurance = sr.protocolFeeAmt + sr.creatorFeeAmt;
+        assertGt(nonInsurance, 0);
+
+        uint256 oldClaimBase = uint256(solvencyBefore.totalMargin) + uint256(solvencyBefore.badDebt);
+        uint256 claimBase = oldClaimBase + uint256(uint128(marginDelta));
+        uint256 oldHaircut = nonInsurance.fullMulDivUp(solvencyBefore.badDebt, oldClaimBase);
+        uint256 haircut = nonInsurance.fullMulDivUp(solvencyBefore.badDebt, claimBase);
+        if (oldHaircut > solvencyBefore.badDebt) oldHaircut = solvencyBefore.badDebt;
+        if (haircut > solvencyBefore.badDebt) haircut = solvencyBefore.badDebt;
+        assertNotEq(oldHaircut, haircut);
+
+        uint256 remaining = nonInsurance - haircut;
+        uint256 protocolCredit = remaining.fullMulDiv(sr.protocolFeeAmt, nonInsurance);
+        uint256 creatorCredit = remaining - protocolCredit;
+
+        uint256 debtAfterHaircut = uint256(solvencyBefore.badDebt) - haircut;
+        uint256 insuranceRepay = sr.insuranceFeeAmt > debtAfterHaircut ? debtAfterHaircut : sr.insuranceFeeAmt;
+        uint256 remainingInsurance = sr.insuranceFeeAmt - insuranceRepay;
+
+        SolvencyState memory solvencyAfter = highFeePerp.solvencyState();
+        FeeFund memory feeFundAfter = highFeePerp.feeFund();
+
+        assertEq(feeFundAfter.protocolFees - feeFundBefore.protocolFees, protocolCredit);
+        assertEq(feeFundAfter.creatorFees - feeFundBefore.creatorFees, creatorCredit);
+        assertEq(solvencyBefore.badDebt - solvencyAfter.badDebt, haircut + insuranceRepay);
+        assertEq(
+            uint256(solvencyBefore.totalMargin) + uint256(uint128(marginDelta)) - solvencyAfter.totalMargin,
+            sr.feeFundFeeAmt
+        );
+        assertEq(sr.feeFundFeeAmt, remaining + remainingInsurance);
+        assertEq(holderUsdcBefore - USDC.balanceOf(TAKER_2_HOLDER), uint256(uint128(marginDelta)));
+    }
+
+    /// @dev Withdrawals stay after fee socialization so they do not shrink this transaction's claim base.
+    function test_adjustTaker_WithBadDebt_WithdrawalDoesNotShrinkClaimBase() public {
+        (Perp highFeePerp, uint256 shortPosId) = _highFeeMarketWithBadDebtAndShort();
+
+        SolvencyState memory solvencyBefore = highFeePerp.solvencyState();
+        FeeFund memory feeFundBefore = highFeePerp.feeFund();
+        assertGt(solvencyBefore.badDebt, 0);
+
+        int128 marginDelta = -1e6;
+        int256 perpDelta = TAKER_2_PERP_DELTA;
+
+        vm.prank(TAKER_2_HOLDER);
+        vm.recordLogs();
+        highFeePerp.adjustTaker(
+            AdjustTakerParams({
+                posId: shortPosId,
+                marginDelta: marginDelta,
+                perpDelta: perpDelta,
+                amt1Limit: MIN_AMT1_OUT,
+                reduceOnly: false,
+                deadline: uint64(block.timestamp + EXPIRE_AFTER)
+            })
+        );
+
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        SwapResult memory sr = _swapResultFromTakerAdjusted(logs);
+        uint256 nonInsurance = sr.protocolFeeAmt + sr.creatorFeeAmt;
+        assertGt(nonInsurance, 0);
+
+        uint256 claimBase = uint256(solvencyBefore.totalMargin) + uint256(solvencyBefore.badDebt);
+        uint256 shrunkBase = claimBase - uint256(uint128(-marginDelta));
+        uint256 haircut = nonInsurance.fullMulDivUp(solvencyBefore.badDebt, claimBase);
+        uint256 shrunkHaircut = nonInsurance.fullMulDivUp(solvencyBefore.badDebt, shrunkBase);
+        if (haircut > solvencyBefore.badDebt) haircut = solvencyBefore.badDebt;
+        if (shrunkHaircut > solvencyBefore.badDebt) shrunkHaircut = solvencyBefore.badDebt;
+        assertNotEq(haircut, shrunkHaircut);
+
+        uint256 remaining = nonInsurance - haircut;
+        uint256 protocolCredit = remaining.fullMulDiv(sr.protocolFeeAmt, nonInsurance);
+        uint256 creatorCredit = remaining - protocolCredit;
+
+        uint256 swapHaircut = _swapLossHaircut(logs, nonInsurance);
+        assertEq(swapHaircut, haircut);
+        assertNotEq(swapHaircut, shrunkHaircut);
+
+        FeeFund memory feeFundAfter = highFeePerp.feeFund();
+        assertEq(feeFundAfter.protocolFees - feeFundBefore.protocolFees, protocolCredit);
+        assertEq(feeFundAfter.creatorFees - feeFundBefore.creatorFees, creatorCredit);
+    }
+
+    /// @dev Deposit is pulled before swap/limit checks, so those reverts must restore USDC and solvency.
+    function test_adjustTaker_FailedAdjust_LeavesBalancesAndSolvencyUnchanged() public {
+        OpenMakerParams memory bigMaker2 = maker2Params;
+        bigMaker2.liquidity = 300000000;
+        bigMaker2.margin = 500e6;
+        deal(USDC, MAKER_2_OPENER, bigMaker2.margin);
+        vm.startPrank(MAKER_2_OPENER);
+        USDC.safeApprove(address(perp), bigMaker2.margin);
+        perp.openMaker(bigMaker2);
+        vm.stopPrank();
+
+        int128 marginDelta = 5e6;
+        deal(USDC, TAKER_1_HOLDER, uint128(marginDelta));
+        vm.prank(TAKER_1_HOLDER);
+        USDC.safeApprove(address(perp), uint128(marginDelta));
+
+        uint256 holderUsdcBefore = USDC.balanceOf(TAKER_1_HOLDER);
+        uint256 perpUsdcBefore = USDC.balanceOf(address(perp));
+        SolvencyState memory solvencyBefore = perp.solvencyState();
+        FeeFund memory feeFundBefore = perp.feeFund();
+
+        AdjustTakerParams memory swapFail = AdjustTakerParams({
+            posId: taker1PosId,
+            marginDelta: marginDelta,
+            perpDelta: 3e6,
+            amt1Limit: MAX_AMT1_IN,
+            reduceOnly: false,
+            deadline: EXPIRE_AFTER
+        });
+        vm.expectRevert(PriceImpactTooHigh.selector);
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(swapFail);
+        _assertAdjustTakerStateUnchanged(holderUsdcBefore, perpUsdcBefore, solvencyBefore, feeFundBefore);
+
+        AdjustTakerParams memory limitFail = AdjustTakerParams({
+            posId: taker1PosId,
+            marginDelta: marginDelta,
+            perpDelta: 0.01e6,
+            amt1Limit: 0,
+            reduceOnly: false,
+            deadline: EXPIRE_AFTER
+        });
+        vm.expectRevert(MaxAmtExceeded.selector);
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(limitFail);
+        _assertAdjustTakerStateUnchanged(holderUsdcBefore, perpUsdcBefore, solvencyBefore, feeFundBefore);
+    }
+
+    function test_adjustTaker_AddMarginAndBuyPerps() public {
+        int128 marginDelta = 5e6;
+        int128 perpDelta = 0.01e6;
+        deal(USDC, TAKER_1_HOLDER, uint128(marginDelta));
+        uint256 holderUsdcBefore = USDC.balanceOf(TAKER_1_HOLDER);
+
+        vm.startPrank(TAKER_1_HOLDER);
+        USDC.safeApprove(address(perp), uint128(marginDelta));
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: taker1PosId,
+                marginDelta: marginDelta,
+                perpDelta: perpDelta,
+                amt1Limit: MAX_AMT1_IN,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
+        );
+        vm.stopPrank();
+
+        Position memory taker1After = position(perp, taker1PosId);
+        assertEq(taker1After.delta.amount0(), taker1PosBefore.delta.amount0() + perpDelta);
+        assertGt(taker1After.margin, taker1PosBefore.margin);
+        assertEq(USDC.balanceOf(TAKER_1_HOLDER), holderUsdcBefore - uint128(marginDelta));
+    }
+
+    function _highFeeMarketWithBadDebtAndShort() internal returns (Perp highFeePerp, uint256 shortPosId) {
+        Modules memory highFeeModules = modules;
+        highFeeModules.fees = new FlatFees(0.05e6, 0.001e6, 0.01e6, 0.01e18, 0.01e18, 0.01e6);
+        highFeePerp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER,
+                address(marketGovernor),
+                highFeeModules,
+                EMA_WINDOW,
+                LATENCY,
+                bytes32("adjust-margin-base"),
+                openWithdrawalConfig()
+            )
+        );
+
+        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.startPrank(MAKER_1_OPENER);
+        USDC.safeApprove(address(highFeePerp), MAKER_1_MARGIN);
+        highFeePerp.openMaker(maker1Params);
+        vm.stopPrank();
+
+        deal(USDC, MAKER_2_OPENER, MAKER_2_MARGIN);
+        vm.startPrank(MAKER_2_OPENER);
+        USDC.safeApprove(address(highFeePerp), MAKER_2_MARGIN);
+        highFeePerp.openMaker(maker2Params);
+        vm.stopPrank();
+
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(highFeePerp), TAKER_1_MARGIN);
+        uint256 longPosId = highFeePerp.openTaker(taker1Params);
+        vm.stopPrank();
+
+        deal(USDC, TAKER_2_OPENER, TAKER_2_MARGIN);
+        vm.startPrank(TAKER_2_OPENER);
+        USDC.safeApprove(address(highFeePerp), TAKER_2_MARGIN);
+        shortPosId = highFeePerp.openTaker(taker2Params);
+        vm.stopPrank();
+
+        updateBeacon(INITIAL_INDEX * 1 / 2);
+        highFeePerp.touch();
+        skip(1 hours);
+        highFeePerp.touch();
+        skip(1 days);
+        highFeePerp.touch();
+
+        uint128 longAmount = int256(position(highFeePerp, longPosId).delta.amount0()).abs().toUint128();
+        vm.prank(LIQUIDATOR);
+        highFeePerp.liquidateTaker(longPosId, LIQUIDATION_FEE_RECIPIENT, longAmount);
+    }
+
+    function _swapResultFromTakerAdjusted(Vm.Log[] memory logs) internal pure returns (SwapResult memory sr) {
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] == TakerAdjusted.selector) {
+                (,, sr,,) = abi.decode(logs[i].data, (uint256, int128, SwapResult, int256, uint256));
+                return sr;
+            }
+        }
+        revert("TakerAdjusted not found");
+    }
+
+    function _swapLossHaircut(Vm.Log[] memory logs, uint256 nonInsurance) internal pure returns (uint256 feeCharged) {
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] != LossSocialized.selector) continue;
+            (uint256 originalAmt, uint256 charged,) = abi.decode(logs[i].data, (uint256, uint256, uint128));
+            if (originalAmt == nonInsurance) return charged;
+        }
+        revert("swap LossSocialized not found");
+    }
+
+    function _assertAdjustTakerStateUnchanged(
+        uint256 holderUsdcBefore,
+        uint256 perpUsdcBefore,
+        SolvencyState memory solvencyBefore,
+        FeeFund memory feeFundBefore
+    ) internal view {
+        assertEq(USDC.balanceOf(TAKER_1_HOLDER), holderUsdcBefore);
+        assertEq(USDC.balanceOf(address(perp)), perpUsdcBefore);
+
+        SolvencyState memory solvency = perp.solvencyState();
+        assertEq(solvency.totalMargin, solvencyBefore.totalMargin);
+        assertEq(solvency.badDebt, solvencyBefore.badDebt);
+
+        FeeFund memory feeFund = perp.feeFund();
+        assertEq(feeFund.insurance, feeFundBefore.insurance);
+        assertEq(feeFund.creatorFees, feeFundBefore.creatorFees);
+        assertEq(feeFund.protocolFees, feeFundBefore.protocolFees);
     }
 }

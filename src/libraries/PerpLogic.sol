@@ -80,9 +80,9 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 ///
 /// If a closed or liquidated position has negative equity, insurance covers the loss first and any remainder becomes
 /// bad debt. While bad debt exists, outgoing margin and fee payouts are socialized by charging a recapitalization
-/// amount against payouts. An opening taker's deposit is credited to totalMargin before that same transaction's
-/// creator and protocol swap fees are socialized, so the claim base includes the incoming collateral. New insurance
-/// inflows repay bad debt before increasing the insurance balance.
+/// amount against payouts. An opening taker's deposit and a positive adjustTaker marginDelta are credited to
+/// totalMargin before that same transaction's creator and protocol swap fees are socialized, so the claim base
+/// includes the incoming collateral. New insurance inflows repay bad debt before increasing the insurance balance.
 ///
 /// @dev MARGIN RATIOS, LIQUIDATIONS & BACKSTOPS
 /// Opened or converted positions must satisfy initial margin requirements, and live positions store liquidation and
@@ -360,6 +360,8 @@ library PerpLogic {
 
         Snapshot memory snap = accrue(s, env);
 
+        if (p.marginDelta > 0) transferMargin(s, p.marginDelta, msg.sender);
+
         SwapResult memory sr = PerpAmmLogic.swap(s, env, p.perpDelta, snap);
         checkTakerAmountLimits(sr.delta, p.amt1Limit);
 
@@ -378,7 +380,7 @@ library PerpLogic {
         taker = currentTaker(s);
 
         if (p.marginDelta < 0 && netMargin < INT_MIN_OPENING_MARGIN) revert MarginTooLow();
-        transferMargin(s, p.marginDelta, msg.sender);
+        if (p.marginDelta <= 0) transferMargin(s, p.marginDelta, msg.sender);
 
         if (pos.delta.amount0() != 0) {
             if (netMargin < 0) revert NegativeMargin();
