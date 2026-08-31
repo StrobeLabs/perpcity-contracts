@@ -238,8 +238,9 @@ independent re-derivations at the current AMM price — one over the Perp's acti
 the pool's own tick bitmap and `liquidityNet` (tolerance scaled by the ghost swap count, since each swap can
 leave bounded pool-rounding dust) — plus the rounding *direction*: V4 rounds the post-swap sqrt price in the
 pool's favour on both buys and sells, so the ledger may only under-report long-close and over-report
-short-close depth. That over-report is real: at exact `oi.short == shortClose` the last short close can be
-filled one atom short (`test/fuzz/perp/PhysicalCapacity.fuzz.t.sol` pins a counterexample). Also margin-ratio
+short-close depth. That over-report is real: at exact `oi.short == shortClose` the last short close's
+all-or-nothing fill can come up atoms short (`test/fuzz/perp/PhysicalCapacity.fuzz.t.sol` pins the
+counterexample and the recovery: a dust-capped above-price liquidity add restores the fill). Also margin-ratio
 ordering, active positions have owners / closed positions do not, active positions have positive margin,
 bucket `available <= capacity`, claim book matches `totalReserved`, controller balance covers
 `totalReserved`, and tick-range validity. Handlers include partial maker removals (`reduceLiquidity`). Adding
