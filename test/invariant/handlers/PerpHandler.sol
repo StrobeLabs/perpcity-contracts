@@ -9,10 +9,8 @@ import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {USDC, MIN_OPENING_MARGIN} from "../../../src/libraries/Constants.sol";
 import {GhostState} from "../ghosts/GhostState.sol";
 import {ActorManager} from "./ActorManager.sol";
-import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
 import {WithdrawalController} from "../../../src/WithdrawalController.sol";
-import {ClaimStatus} from "../../../src/libraries/Structs.sol";
 import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import "../../../src/libraries/Structs.sol";
 import {Constants} from "../../utils/Constants.sol";
@@ -84,11 +82,9 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
         ) {
             ghosts.addPosition(posId);
             ghosts.setExpectedOwner(posId, actor);
-            ghosts.recordMarginIn(margin);
+            ghosts.recordUsdcIn(margin);
             ghosts.bumpOpen();
-        } catch {
-            ghosts.bumpRevert();
-        }
+        } catch {}
         vm.stopPrank();
     }
 
@@ -116,11 +112,9 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
         ) {
             ghosts.addPosition(posId);
             ghosts.setExpectedOwner(posId, actor);
-            ghosts.recordMarginIn(margin);
+            ghosts.recordUsdcIn(margin);
             ghosts.bumpOpen();
-        } catch {
-            ghosts.bumpRevert();
-        }
+        } catch {}
         vm.stopPrank();
     }
 
@@ -132,10 +126,9 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
         deal(USDC, actor, amount);
         vm.startPrank(actor);
         SafeTransferLib.safeApprove(USDC, address(perp), amount);
-        try perp.donate(amount) {}
-        catch {
-            ghosts.bumpRevert();
-        }
+        try perp.donate(amount) {
+            ghosts.recordUsdcIn(amount);
+        } catch {}
         vm.stopPrank();
     }
 
@@ -145,10 +138,7 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
     }
 
     function touch() external {
-        try perp.touch() {}
-        catch {
-            ghosts.bumpRevert();
-        }
+        try perp.touch() {} catch {}
     }
 
     /// @dev Signs and submits a bounded beacon move so positions can actually drift into liquidatable and
@@ -160,11 +150,11 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
         uint256 nonce = ++beaconNonce;
         bytes32 digest = verifier.digest(measurement, nonce);
         (uint8 v, bytes32 r, bytes32 sig_s) = vm.sign(signerPk, digest);
-        beacon.update(abi.encodePacked(r, sig_s, v), abi.encode(measurement, nonce));
-        try perp.touch() {}
+        try beacon.update(abi.encodePacked(r, sig_s, v), abi.encode(measurement, nonce)) {}
         catch {
-            ghosts.bumpRevert();
+            return;
         }
+        try perp.touch() {} catch {}
     }
 
     function adjustMargin(uint256 posSeed, uint128 amountRaw) external {
@@ -187,10 +177,8 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
                     deadline: EXPIRE_AFTER
                 })
             ) {
-                ghosts.recordMarginIn(amount);
-            } catch {
-                ghosts.bumpRevert();
-            }
+                ghosts.recordUsdcIn(amount);
+            } catch {}
         } else {
             try perp.adjustTaker(
                 AdjustTakerParams({
@@ -202,10 +190,8 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
                     deadline: EXPIRE_AFTER
                 })
             ) {
-                ghosts.recordMarginIn(amount);
-            } catch {
-                ghosts.bumpRevert();
-            }
+                ghosts.recordUsdcIn(amount);
+            } catch {}
         }
         vm.stopPrank();
     }
@@ -230,9 +216,7 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
             ) {
                 _syncAfterExit(posId);
                 ghosts.bumpClose();
-            } catch {
-                ghosts.bumpRevert();
-            }
+            } catch {}
         } else {
             int256 closeDelta = -perp.positions(posId).delta.amount0();
             try perp.adjustTaker(
@@ -247,9 +231,7 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
             ) {
                 _syncAfterExit(posId);
                 ghosts.bumpClose();
-            } catch {
-                ghosts.bumpRevert();
-            }
+            } catch {}
         }
         vm.stopPrank();
     }
@@ -265,18 +247,14 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
             try perp.liquidateMaker(posId, feeRecipient, liquidity) {
                 _syncAfterExit(posId);
                 ghosts.bumpLiquidate();
-            } catch {
-                ghosts.bumpRevert();
-            }
+            } catch {}
         } else {
             int256 amt0 = perp.positions(posId).delta.amount0();
             uint128 perpAmount = uint128(uint256(amt0 < 0 ? -amt0 : amt0));
             try perp.liquidateTaker(posId, feeRecipient, perpAmount) {
                 _syncAfterExit(posId);
                 ghosts.bumpLiquidate();
-            } catch {
-                ghosts.bumpRevert();
-            }
+            } catch {}
         }
     }
 
@@ -284,7 +262,7 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
         (uint256 posId, bool ok) = ghosts.pickPosition(posSeed);
         if (!ok) return;
         address recipient = actors.pick(recipientSeed);
-        address caller = actors.pick(posSeed + 1);
+        address caller = actors.pick(recipientSeed ^ posSeed);
         if (recipient == address(0) || caller == address(0)) return;
         uint128 marginIn = uint128(bound(uint256(marginRaw), 10e6, 500e6));
 
@@ -294,15 +272,13 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
         if (perp.makerDetails(posId).liquidity != 0) {
             try perp.backstopMaker(posId, marginIn, recipient, EXPIRE_AFTER) {
                 ghosts.setExpectedOwner(posId, recipient);
-            } catch {
-                ghosts.bumpRevert();
-            }
+                ghosts.recordUsdcIn(marginIn);
+            } catch {}
         } else {
             try perp.backstopTaker(posId, marginIn, recipient, EXPIRE_AFTER) {
                 ghosts.setExpectedOwner(posId, recipient);
-            } catch {
-                ghosts.bumpRevert();
-            }
+                ghosts.recordUsdcIn(marginIn);
+            } catch {}
         }
         vm.stopPrank();
     }
@@ -313,13 +289,10 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
             // Reopening is governed by the market governor; the real schedule/execute flow is covered in the
             // unit suites, so here we exercise the post-execution effect directly.
             vm.prank(governor);
-            try controller.unpauseReleases() {}
-            catch {
-                ghosts.bumpRevert();
-            }
+            try controller.unpauseReleases() {} catch {}
         } else {
             vm.prank(guardian);
-            controller.pauseReleases();
+            try controller.pauseReleases() {} catch {}
         }
     }
 
@@ -334,12 +307,14 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
 
         uint128 newAmount = uint128(bound(amountSeed, 0, uint256(currentAmount) - 1));
         vm.startPrank(guardian);
-        controller.pauseClaim(claimId);
+        try controller.pauseClaim(claimId) {}
+        catch {
+            vm.stopPrank();
+            return;
+        }
         try controller.reduceClaim(claimId, newAmount, bytes32(claimSeed)) {
             ghosts.bumpReduce();
-        } catch {
-            ghosts.bumpRevert();
-        }
+        } catch {}
         vm.stopPrank();
     }
 
@@ -349,20 +324,12 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
         vm.startPrank(guardian);
         if (seed % 3 == 0) {
             uint48 window = controller.challengeWindow();
-            if (window < 4 hours) {
-                try controller.increaseChallengeWindow(window + 1 hours) {}
-                catch {
-                    ghosts.bumpRevert();
-                }
-            }
+            if (window < 4 hours) try controller.increaseChallengeWindow(window + 1 hours) {} catch {}
         } else {
             (uint128 capacity,,,) = controller.rateLimit();
             if (capacity > 0) {
                 uint128 newCap = uint128(bound(uint256(capSeed), 0, uint256(capacity) - 1));
-                try controller.lowerRateLimit(newCap, 0) {}
-                catch {
-                    ghosts.bumpRevert();
-                }
+                try controller.lowerRateLimit(newCap, 0) {} catch {}
             }
         }
         vm.stopPrank();
@@ -376,7 +343,7 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
         if (tvlCap == 0 || accounted > tvlCap - 1) return;
         uint256 newCap = bound(capSeed, accounted, tvlCap - 1);
         vm.prank(guardian);
-        perp.lowerTvlCap(newCap);
+        try perp.lowerTvlCap(newCap) {} catch {}
     }
 
     /// @dev Raises the cap through governance, restoring headroom after guardian pinches. The scheduling
@@ -386,7 +353,7 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
         if (tvlCap > type(uint256).max - 250_000e6) return;
         uint256 newCap = bound(capSeed, tvlCap, tvlCap + 250_000e6);
         vm.prank(governor);
-        perp.setTvlCap(newCap);
+        try perp.setTvlCap(newCap) {} catch {}
     }
 
     /// @dev Releases a random matured escrow claim; reverts (not ready, paused, completed) are expected.
@@ -396,9 +363,7 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
         uint256 claimId = 1 + (claimSeed % (next - 1));
         try controller.release(claimId) {
             ghosts.bumpRelease();
-        } catch {
-            ghosts.bumpRevert();
-        }
+        } catch {}
     }
 
     /// @dev A full exit either closes the position outright or (for makers with residual exposure) converts it

@@ -10,23 +10,24 @@ import {ActorManager} from "./handlers/ActorManager.sol";
 import {GhostState} from "./ghosts/GhostState.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
 import {WithdrawalController} from "../../src/WithdrawalController.sol";
-import {ClaimStatus, WithdrawalConfig} from "../../src/libraries/Structs.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {WithdrawalConfig} from "../../src/libraries/Structs.sol";
 import "../../src/libraries/Structs.sol";
 
 contract PerpInvariantTest is Base {
     Perp internal perp;
-    PerpHandler internal handler;
-    ActorManager internal actorMgr;
     GhostState internal ghosts;
 
     WithdrawalController internal controller;
 
+    /// @dev Post-setUp baselines for the afterInvariant reconciliations; every fuzzed sequence starts from
+    /// this snapshot.
+    uint256 internal initialNextPosId;
+    uint256 internal initialPerpUsdc;
+
     function setUp() public override {
         super.setUp();
 
-        // Tightened so both payout paths (instant and escrowed) are exercised, with a finite TVL cap so
-        // ingress admission is exercised; the cap handlers pinch and raise it live.
+        // Tightened so both payout paths (instant and escrowed) are exercised.
         (IBeacon beacon, Perp deployed,) =
             deployBeaconAndPerp(WithdrawalConfig({capacity: 20_000e6, refillPerSecond: 50e6, challengeWindow: 1 hours}));
         perp = deployed;
@@ -47,9 +48,9 @@ contract PerpInvariantTest is Base {
         initialActors[2] = makeAddr("carol");
         initialActors[3] = makeAddr("dave");
 
-        actorMgr = new ActorManager(initialActors);
+        ActorManager actorMgr = new ActorManager(initialActors);
         ghosts = new GhostState();
-        handler = new PerpHandler(
+        PerpHandler handler = new PerpHandler(
             perp,
             ghosts,
             actorMgr,
@@ -62,26 +63,45 @@ contract PerpInvariantTest is Base {
             address(marketGovernor)
         );
 
-        bytes4[] memory selectors = new bytes4[](16);
-        selectors[0] = PerpHandler.openMaker.selector;
-        selectors[1] = PerpHandler.openTaker.selector;
-        selectors[2] = PerpHandler.donate.selector;
-        selectors[3] = PerpHandler.advanceTime.selector;
-        selectors[4] = PerpHandler.touch.selector;
-        selectors[5] = PerpHandler.moveIndex.selector;
-        selectors[6] = PerpHandler.adjustMargin.selector;
-        selectors[7] = PerpHandler.closePosition.selector;
-        selectors[8] = PerpHandler.liquidatePosition.selector;
-        selectors[9] = PerpHandler.backstopPosition.selector;
-        selectors[10] = PerpHandler.releaseClaim.selector;
-        selectors[11] = PerpHandler.guardianPauseCycle.selector;
-        selectors[12] = PerpHandler.guardianReduceClaim.selector;
-        selectors[13] = PerpHandler.guardianTighten.selector;
-        selectors[14] = PerpHandler.guardianLowerTvlCap.selector;
-        selectors[15] = PerpHandler.adminRaiseTvlCap.selector;
-
         targetContract(address(handler));
-        targetSelector(FuzzSelector({addr: address(handler), selectors: selectors}));
+
+        initialNextPosId = perp.nextPosId();
+        initialPerpUsdc = SafeTransferLib.balanceOf(USDC, address(perp));
+    }
+
+    /// @dev Runs after each fuzzed sequence. See https://www.getfoundry.sh/guides/invariant-testing#after-invariant-hook..
+    function afterInvariant() public view {
+        // Position ids are minted only by openMaker/openTaker, so every id minted during the sequence must
+        // correspond to exactly one recorded successful open.
+        assertEq(ghosts.openCallCount(), perp.nextPosId() - initialNextPosId, "ghost opens diverged from minted posIds");
+
+        // The closed set only grows inside successful close/liquidate handler calls.
+        assertLe(
+            ghosts.closedPositions().length,
+            ghosts.closeCallCount() + ghosts.liquidateCallCount(),
+            "ghost closed set exceeds successful exit calls"
+        );
+
+        // A release completes the claim, so each claim can be released at most once.
+        assertLe(ghosts.releaseCallCount(), controller.nextClaimId() - 1, "more releases than claims ever created");
+
+        // Only reduceClaim shrinks a claim, and each successful reduction shrinks one claim by at least one
+        // unit -- so total shrinkage bounds the recorded reduction count (zero shrinkage forces zero records).
+        uint256 shrunk = 0;
+        uint256 nextClaim = controller.nextClaimId();
+        for (uint256 id = 1; id < nextClaim; id++) {
+            (uint128 originalAmount, uint128 currentAmount,,,,) = controller.claims(id);
+            shrunk += originalAmount - currentAmount;
+        }
+        assertLe(ghosts.reduceCallCount(), shrunk, "recorded reductions exceed actual claim shrinkage");
+
+        // Handlers are the only source of USDC entering the perp, and every successful ingress is recorded;
+        // egress only ever lowers the balance.
+        assertLe(
+            SafeTransferLib.balanceOf(USDC, address(perp)),
+            initialPerpUsdc + ghosts.totalUsdcIn(),
+            "perp USDC balance exceeds recorded ingress"
+        );
     }
 
     uint256 internal constant SOLVENCY_ROUNDING_TOLERANCE = 1024;

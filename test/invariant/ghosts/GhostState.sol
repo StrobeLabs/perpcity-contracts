@@ -7,22 +7,17 @@ contract GhostState {
     mapping(uint256 => bool) internal _isActive;
 
     uint256[] internal _closedPositions;
-    mapping(uint256 => bool) public isClosed;
     /// @dev Handler-intended owner per active position: the requested holder at open, the recipient after a
     /// successful backstop. Cleared when the position fully exits.
     mapping(uint256 => address) public expectedOwner;
 
-    uint256 public totalMarginIn;
-    uint256 public totalMarginOut;
+    /// @dev Total USDC the handlers successfully pushed into the perp.
+    uint256 public totalUsdcIn;
     uint256 public openCallCount;
     uint256 public closeCallCount;
     uint256 public liquidateCallCount;
     uint256 public releaseCallCount;
     uint256 public reduceCallCount;
-    uint256 public revertCount;
-
-    int256 public lastFundingX96;
-    bool public fundingHasBeenObserved;
 
     function addPosition(uint256 posId) external {
         if (_isActive[posId]) return;
@@ -31,17 +26,12 @@ contract GhostState {
         _isActive[posId] = true;
     }
 
-    function removePosition(uint256 posId) external {
-        _remove(posId);
-    }
-
     /// @dev Records a full exit: the position leaves the active set, joins the closed set, and its expected
     /// owner is cleared.
     function closePosition(uint256 posId) external {
         if (!_isActive[posId]) return;
         _remove(posId);
         _closedPositions.push(posId);
-        isClosed[posId] = true;
         expectedOwner[posId] = address(0);
     }
 
@@ -68,25 +58,13 @@ contract GhostState {
         return _activePositions;
     }
 
-    function activeCount() external view returns (uint256) {
-        return _activePositions.length;
-    }
-
-    function isActive(uint256 posId) external view returns (bool) {
-        return _isActive[posId];
-    }
-
     function pickPosition(uint256 seed) external view returns (uint256, bool) {
         if (_activePositions.length == 0) return (0, false);
         return (_activePositions[seed % _activePositions.length], true);
     }
 
-    function recordMarginIn(uint256 amount) external {
-        totalMarginIn += amount;
-    }
-
-    function recordMarginOut(uint256 amount) external {
-        totalMarginOut += amount;
+    function recordUsdcIn(uint256 amount) external {
+        totalUsdcIn += amount;
     }
 
     function bumpOpen() external {
@@ -107,14 +85,5 @@ contract GhostState {
 
     function bumpReduce() external {
         reduceCallCount++;
-    }
-
-    function bumpRevert() external {
-        revertCount++;
-    }
-
-    function recordFunding(int256 cumlFundingX96) external {
-        lastFundingX96 = cumlFundingX96;
-        fundingHasBeenObserved = true;
     }
 }

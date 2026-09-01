@@ -30,7 +30,7 @@
 [profile.default.invariant]
   runs = 64
   depth = 100
-  fail_on_revert = false
+  fail_on_revert = true
   call_override = false
   shrink_run_limit = 5000
 
@@ -51,7 +51,7 @@
   # scaled down. Re-evaluate if invariants gain new handler selectors or assertions.
   runs = 128
   depth = 500
-  fail_on_revert = false
+  fail_on_revert = true
   call_override = false
   shrink_run_limit = 5000
 
