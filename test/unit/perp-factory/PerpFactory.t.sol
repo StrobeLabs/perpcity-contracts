@@ -7,6 +7,7 @@ import {PerpFactory} from "../../../src/PerpFactory.sol";
 import {WithdrawalController} from "../../../src/WithdrawalController.sol";
 import {
     BeaconIndexUnreadable,
+    EmaWindowTooLow,
     PriceOutsideRange,
     StaleBeaconIndex,
     ZeroAddress
@@ -62,24 +63,17 @@ contract CreatePerpTest is Base {
 
         // params initialized
         assertEq(perp.owner(), PERP_OWNER);
-        assertEq(perp.EMA_WINDOW(), EMA_WINDOW);
-        assertEq(perp.LATENCY(), LATENCY);
+        assertEq(perp.emaWindow(), EMA_WINDOW);
+        assertEq(perp.latency(), LATENCY);
 
         // module params initialized
-        (
-            IBeacon storedBeacon,
-            IFees storedFees,
-            IFunding storedFunding,
-            IMarginRatios storedMarginRatios,
-            IPriceImpact storedPriceImpact,
-            IPricing storedPricing
-        ) = perp.modules();
-        assertEq(address(storedBeacon), address(modules.beacon));
-        assertEq(address(storedFees), address(modules.fees));
-        assertEq(address(storedFunding), address(modules.funding));
-        assertEq(address(storedMarginRatios), address(modules.marginRatios));
-        assertEq(address(storedPriceImpact), address(modules.priceImpact));
-        assertEq(address(storedPricing), address(modules.pricing));
+        Modules memory stored = perp.modules();
+        assertEq(address(stored.beacon), address(modules.beacon));
+        assertEq(address(stored.fees), address(modules.fees));
+        assertEq(address(stored.funding), address(modules.funding));
+        assertEq(address(stored.marginRatios), address(modules.marginRatios));
+        assertEq(address(stored.priceImpact), address(modules.priceImpact));
+        assertEq(address(stored.pricing), address(modules.pricing));
 
         // misc perp state
         assertEq(address(perp.PROTOCOL_FEE_MANAGER()), address(PROTOCOL_FEE_MANAGER));
@@ -116,7 +110,7 @@ contract CreatePerpTest is Base {
 
     function test_createPerp_Reverts_EmaWindowTooLow() public {
         uint24 emaWindow = 0;
-        vm.expectRevert(IPerpFactory.EmaWindowTooLow.selector);
+        vm.expectRevert(EmaWindowTooLow.selector);
         PERP_FACTORY.createPerp(
             PERP_OWNER, address(marketGovernor), modules, emaWindow, LATENCY, PERP_SALT, openWithdrawalConfig()
         );

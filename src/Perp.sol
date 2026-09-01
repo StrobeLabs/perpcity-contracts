@@ -47,7 +47,7 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// @dev BEACON MIGRATION
 /// setBeacon switches the index oracle. The new beacon is validated first. If the current beacon is readable,
 /// funding and utilization accrue on old-beacon state and the index EMA carries that history, converging to
-/// the new beacon over ~EMA_WINDOW. If the current beacon cannot be read, funding and utilization still
+/// the new beacon over ~EMA window. If the current beacon cannot be read, funding and utilization still
 /// accrue using the incoming index as the spot observation, and BeaconRecoveryUsed is emitted. The admin is
 /// responsible (consistent with the module trust model) for only migrating between beacons with compatible
 /// scales and price levels, and for avoiding migrations during stressed markets, since an index jump distorts
@@ -57,7 +57,8 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// Module addresses are changed by the market's governor - an external timelock (OpenZeppelin
 /// TimelockController for PerpCity markets), so scheduling, delay, and cancellation live there rather than
 /// in this contract. A selector may also be abdicated, permanently and irreversibly disabling that function
-/// for this market; that guarantee has no timelock equivalent, so it stays here.
+/// for this market; that guarantee has no timelock equivalent, so it stays here. The EMA window and the
+/// beacon-staleness latency are instead owner-set (setEmaWindow / setLatency), immediate and untimelocked.
 ///
 /// @dev FEES
 /// Creator and protocol fees accrue in this contract. Creator fees are governed by the fee module. The protocol fee is
@@ -85,20 +86,15 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// guardian) can only restrict. See WithdrawalController for the full trust model.
 contract Perp is IPerp, IUnlockCallback, Ownable {
     IProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER;
-    uint256 public immutable EMA_WINDOW;
     PoolId public immutable POOL_ID;
     Currency public immutable CURRENCY_0;
     Currency public immutable CURRENCY_1;
     IHooks public immutable HOOKS;
 
-    /// @dev Timestamp to determine beacon staleness.
-    uint256 public immutable LATENCY;
-
     /// @dev Canonical active-position ownership; the zero address means no active position exists for that ID.
     mapping(uint256 => address) public positionOwner;
 
     PerpStorage internal s;
-    Modules public modules;
 
     /// @dev Governed functions permanently disabled for this market; see abdicate().
     mapping(bytes4 => bool) public abdicated;
@@ -121,28 +117,30 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         address _withdrawalController,
         Modules memory _modules,
         PoolKey memory _poolKey,
-        uint24 emaWindow,
-        uint32 latency,
+        uint24 _emaWindow,
+        uint32 _latency,
         uint128 index
     ) {
         if (_governor == address(0)) revert ZeroAddress();
-        PROTOCOL_FEE_MANAGER = protocolFeeManager;
-        s.governor = _governor;
-        s.withdrawalController = _withdrawalController;
-        s.tvlCap = type(uint256).max;
-        s.protocolFee = _protocolFee;
-        _initializeOwner(_owner);
-        modules = _modules;
-        POOL_ID = _poolKey.toId();
+
         (CURRENCY_0, CURRENCY_1) = (_poolKey.currency0, _poolKey.currency1);
         HOOKS = _poolKey.hooks;
+        POOL_ID = _poolKey.toId();
+        PROTOCOL_FEE_MANAGER = protocolFeeManager;
 
-        EMA_WINDOW = emaWindow;
-        LATENCY = latency;
         s.emas = PricePair({ammPrice: index, index: index});
-        s.rates.lastTouch = uint40(block.timestamp);
-        s.rates.lastMark = PerpLogic.markPrice(modules.pricing, s.emas, s.emas);
+        s.emaWindow = _emaWindow;
+        s.governor = _governor;
+        s.latency = _latency;
+        s.modules = _modules;
         s.nextPosId = 1;
+        s.protocolFee = _protocolFee;
+        s.rates.lastMark = _modules.pricing.fairPrice(index, index, index, index);
+        s.rates.lastTouch = uint40(block.timestamp);
+        s.tvlCap = type(uint256).max;
+        s.withdrawalController = _withdrawalController;
+
+        _initializeOwner(_owner);
     }
 
     /// @inheritdoc IPerp
@@ -170,6 +168,21 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         return s.permissionlessDonationsEnabled;
     }
 
+    /// @inheritdoc IPerp
+    function emaWindow() external view returns (uint24) {
+        return s.emaWindow;
+    }
+
+    /// @inheritdoc IPerp
+    function latency() external view returns (uint32) {
+        return s.latency;
+    }
+
+    /// @inheritdoc IPerp
+    function modules() external view returns (Modules memory) {
+        return s.modules;
+    }
+
     /* POOL STATE VIEW */
 
     /// @inheritdoc IPerp
@@ -195,7 +208,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     /// @inheritdoc IPerp
     function previewPosition(uint256 posId) external view returns (PositionPreview memory) {
         if (!_positionExists(posId)) revert PositionDoesNotExist();
-        return PerpPreviewLogic.previewPosition(s, env(), posId);
+        return PerpPreviewLogic.previewPosition(s, POOL_ID, posId);
     }
 
     /// @inheritdoc IPerp
@@ -249,11 +262,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
 
     /// @inheritdoc IPerp
     function readBeaconIndex(IBeacon beacon) external view returns (uint128) {
-        return SafeBeaconIndex.read(beacon, LATENCY);
-    }
-
-    function env() internal view returns (Env memory) {
-        return Env({modules: modules, poolId: POOL_ID, emaWindow: EMA_WINDOW, latency: LATENCY});
+        return SafeBeaconIndex.read(beacon, s.latency);
     }
 
     /* POSITION OWNERSHIP */
@@ -303,8 +312,8 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     function setBeacon(IBeacon newBeacon) external onlyGovernor notAbdicated {
         if (address(newBeacon) == address(0)) revert ZeroAddress();
 
-        uint128 incomingIndex = SafeBeaconIndex.read(newBeacon, LATENCY);
-        IBeacon outgoingBeacon = modules.beacon;
+        uint128 incomingIndex = SafeBeaconIndex.read(newBeacon, s.latency);
+        IBeacon outgoingBeacon = s.modules.beacon;
 
         // Use low level call to read index.
         (bool ok, bytes memory data) = address(this).staticcall(abi.encodeCall(this.readBeaconIndex, (outgoingBeacon)));
@@ -313,51 +322,51 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         uint128 indexToUse = ok ? abi.decode(data, (uint128)) : incomingIndex;
         if (!ok) emit BeaconRecoveryUsed(address(outgoingBeacon), address(newBeacon));
 
-        Snapshot memory snap = PerpLogic.accrue(s, env(), indexToUse);
+        Snapshot memory snap = PerpLogic.accrue(s, POOL_ID, indexToUse);
 
-        modules.beacon = newBeacon;
+        s.modules.beacon = newBeacon;
         snap.spots.index = incomingIndex;
-        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
+        PerpLogic.refreshRatesAndEmas(s, snap.spots, snap.emas);
         emit SetBeacon(address(newBeacon));
     }
 
     /// @inheritdoc IPerp
     function setPricingModule(IPricing newPricing) external onlyGovernor notAbdicated {
-        Snapshot memory snap = PerpLogic.accrue(s, env());
-        modules.pricing = newPricing;
-        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
+        Snapshot memory snap = PerpLogic.accrue(s, POOL_ID);
+        s.modules.pricing = newPricing;
+        PerpLogic.refreshRatesAndEmas(s, snap.spots, snap.emas);
         emit SetPricingModule(address(newPricing));
     }
 
     /// @inheritdoc IPerp
     function setFundingModule(IFunding newFunding) external onlyGovernor notAbdicated {
-        Snapshot memory snap = PerpLogic.accrue(s, env());
-        modules.funding = newFunding;
-        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
+        Snapshot memory snap = PerpLogic.accrue(s, POOL_ID);
+        s.modules.funding = newFunding;
+        PerpLogic.refreshRatesAndEmas(s, snap.spots, snap.emas);
         emit SetFundingModule(address(newFunding));
     }
 
     /// @inheritdoc IPerp
     function setFeesModule(IFees newFees) external onlyGovernor notAbdicated {
-        Snapshot memory snap = PerpLogic.accrue(s, env());
-        modules.fees = newFees;
-        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
+        Snapshot memory snap = PerpLogic.accrue(s, POOL_ID);
+        s.modules.fees = newFees;
+        PerpLogic.refreshRatesAndEmas(s, snap.spots, snap.emas);
         emit SetFeesModule(address(newFees));
     }
 
     /// @inheritdoc IPerp
     function setMarginRatiosModule(IMarginRatios newMarginRatios) external onlyGovernor notAbdicated {
-        Snapshot memory snap = PerpLogic.accrue(s, env());
-        modules.marginRatios = newMarginRatios;
-        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
+        Snapshot memory snap = PerpLogic.accrue(s, POOL_ID);
+        s.modules.marginRatios = newMarginRatios;
+        PerpLogic.refreshRatesAndEmas(s, snap.spots, snap.emas);
         emit SetMarginRatiosModule(address(newMarginRatios));
     }
 
     /// @inheritdoc IPerp
     function setPriceImpactModule(IPriceImpact newPriceImpact) external onlyGovernor notAbdicated {
-        Snapshot memory snap = PerpLogic.accrue(s, env());
-        modules.priceImpact = newPriceImpact;
-        PerpLogic.refreshRatesAndEmas(s, env(), snap.spots, snap.emas);
+        Snapshot memory snap = PerpLogic.accrue(s, POOL_ID);
+        s.modules.priceImpact = newPriceImpact;
+        PerpLogic.refreshRatesAndEmas(s, snap.spots, snap.emas);
         emit SetPriceImpactModule(address(newPriceImpact));
     }
 
@@ -393,9 +402,8 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         _checkDeadline(params.deadline);
         _validateMarginInput(params.margin);
         if (params.holder == address(0)) revert ZeroAddress();
-        posId = s.nextPosId++;
+        posId = PerpLogic.openMaker(s, POOL_ID, params);
         _updatePositionOwner(posId, address(0), params.holder);
-        PerpLogic.openMaker(s, env(), posId, params);
     }
 
     /// @inheritdoc IPerp
@@ -404,7 +412,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         address posOwner = _positionOwner(params.posId);
         if (msg.sender != posOwner) revert UnauthorizedCaller();
         if (s.makers[params.posId].liquidity == 0) revert NonMakerPosition();
-        bool closed = PerpLogic.adjustMaker(s, env(), params, posOwner);
+        bool closed = PerpLogic.adjustMaker(s, POOL_ID, params, posOwner);
         if (closed) _updatePositionOwner(params.posId, posOwner, address(0));
     }
 
@@ -414,7 +422,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         address posOwner = _positionOwner(posId);
         if (s.makers[posId].liquidity == 0) revert NonMakerPosition();
         bool closed =
-            PerpLiquidationLogic.liquidateMaker(s, env(), posId, posOwner, liquidationFeeRecipient, liquidityAmount);
+            PerpLiquidationLogic.liquidateMaker(s, POOL_ID, posId, posOwner, liquidationFeeRecipient, liquidityAmount);
         if (closed) _updatePositionOwner(posId, posOwner, address(0));
     }
 
@@ -429,7 +437,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         address posOwner = _positionOwner(posId);
         if (positionRecipient == address(0)) revert ZeroAddress();
         if (s.makers[posId].liquidity == 0) revert NonMakerPosition();
-        PerpLiquidationLogic.backstopMaker(s, env(), posId, marginIn, positionRecipient);
+        PerpLiquidationLogic.backstopMaker(s, POOL_ID, posId, marginIn, positionRecipient);
         if (positionRecipient != posOwner) _updatePositionOwner(posId, posOwner, positionRecipient);
     }
 
@@ -438,9 +446,8 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         _checkDeadline(params.deadline);
         _validateMarginInput(params.margin);
         if (params.holder == address(0)) revert ZeroAddress();
-        posId = s.nextPosId++;
+        posId = PerpLogic.openTaker(s, POOL_ID, params);
         _updatePositionOwner(posId, address(0), params.holder);
-        PerpLogic.openTaker(s, env(), posId, params);
     }
 
     /// @inheritdoc IPerp
@@ -450,7 +457,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         if (msg.sender != posOwner) revert UnauthorizedCaller();
         if (s.makers[params.posId].liquidity != 0) revert NonTakerPosition();
         if (params.reduceOnly) _checkReduceOnly(s.positions[params.posId].delta.amount0(), params.perpDelta);
-        bool closed = PerpLogic.adjustTaker(s, env(), params, posOwner);
+        bool closed = PerpLogic.adjustTaker(s, POOL_ID, params, posOwner);
         if (closed) _updatePositionOwner(params.posId, posOwner, address(0));
     }
 
@@ -460,7 +467,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         address posOwner = _positionOwner(posId);
         if (s.makers[posId].liquidity != 0) revert NonTakerPosition();
         bool closed =
-            PerpLiquidationLogic.liquidateTaker(s, env(), posId, posOwner, liquidationFeeRecipient, perpAmount);
+            PerpLiquidationLogic.liquidateTaker(s, POOL_ID, posId, posOwner, liquidationFeeRecipient, perpAmount);
         if (closed) _updatePositionOwner(posId, posOwner, address(0));
     }
 
@@ -475,7 +482,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         address posOwner = _positionOwner(posId);
         if (positionRecipient == address(0)) revert ZeroAddress();
         if (s.makers[posId].liquidity != 0) revert NonTakerPosition();
-        PerpLiquidationLogic.backstopTaker(s, env(), posId, marginIn, positionRecipient);
+        PerpLiquidationLogic.backstopTaker(s, POOL_ID, posId, marginIn, positionRecipient);
         if (positionRecipient != posOwner) _updatePositionOwner(posId, posOwner, positionRecipient);
     }
 
@@ -542,8 +549,26 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     }
 
     /// @inheritdoc IPerp
+    function setEmaWindow(uint24 newEmaWindow) external onlyOwner {
+        if (newEmaWindow == 0) revert EmaWindowTooLow();
+        Snapshot memory snap = PerpLogic.accrue(s, POOL_ID);
+        s.emaWindow = newEmaWindow;
+        PerpLogic.refreshRatesAndEmas(s, snap.spots, snap.emas);
+        emit SetEmaWindow(newEmaWindow);
+    }
+
+    /// @inheritdoc IPerp
+    /// @dev Deliberately does not accrue: accrual reads the beacon, and that read reverts while the current
+    /// observation is stale - raising latency must remain callable exactly then. Lazy accrual never subdivides
+    /// idle intervals, so the skipped settlement is consistent with every other idle period.
+    function setLatency(uint32 newLatency) external onlyOwner {
+        s.latency = newLatency;
+        emit SetLatency(newLatency);
+    }
+
+    /// @inheritdoc IPerp
     function touch() external {
-        PerpLogic.touch(s, env());
+        PerpLogic.touch(s, POOL_ID);
     }
 
     /* UNISWAP V4 UNLOCK CALLBACK */

@@ -19,14 +19,14 @@ library PerpAmmLogic {
     using SignedFixedPointMathLib for *;
     using SafeCastLib for *;
 
-    function swap(PerpStorage storage s, Env memory env, int256 perpDelta, Snapshot memory snap)
+    function swap(PerpStorage storage s, PoolId poolId, int256 perpDelta, Snapshot memory snap)
         external
         returns (SwapResult memory sr)
     {
         if (perpDelta == 0) return SwapResult(Delta.wrap(0), snap.spots.ammPrice, 0, 0, 0, 0, 0, 0);
 
         bool zfo = perpDelta < 0;
-        uint128 startingLiquidity = StateLibrary.getLiquidity(POOL_MANAGER, env.poolId);
+        uint128 startingLiquidity = StateLibrary.getLiquidity(POOL_MANAGER, poolId);
         // Price limits are clamped to the allowed maker tick band so the pool can never rest where
         // every allowed range is inactive (currentTick == MAX_TICK strands buys until a sell
         // re-enters the band). Swaps needing liquidity beyond the band stop at the limit and fail
@@ -40,9 +40,9 @@ library PerpAmmLogic {
 
         int24 tick;
         uint160 sqrtAmmPrice;
-        (tick, sqrtAmmPrice, sr.ammPrice) = poolStateInternal(env.poolId);
+        (tick, sqrtAmmPrice, sr.ammPrice) = poolStateInternal(poolId);
 
-        (uint256 sqrtMin, uint256 sqrtMax) = env.modules.priceImpact
+        (uint256 sqrtMin, uint256 sqrtMax) = s.modules.priceImpact
             .sqrtPriceBounds(snap.spots.ammPrice, snap.spots.index, snap.emas.ammPrice, snap.emas.index, snap.markPrice);
         // Relax whichever side excludes the pre-swap price. A mark move, a tightened bound, or a market created
         // away from the index can strand the amm outside the band, and only movement toward the mark stays open;
@@ -53,11 +53,10 @@ library PerpAmmLogic {
         if (sqrtAmmPrice < sqrtMin || sqrtAmmPrice > sqrtMax) revert PriceImpactTooHigh();
 
         (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) =
-            env.modules.fees.fees(startingLiquidity, snap.spots, snap.emas);
+            s.modules.fees.fees(startingLiquidity, snap.spots, snap.emas);
         validateSwapFeeRates(s.protocolFee, creatorFee, insuranceFee, lpFee);
-        sr.lpFeeAmt = PerpTickLogic.crossTicksAndAccrueLpFees(
-            s, env.poolId, snap, tick, sqrtAmmPrice, zfo, lpFee, startingLiquidity
-        );
+        sr.lpFeeAmt =
+            PerpTickLogic.crossTicksAndAccrueLpFees(s, poolId, snap, tick, sqrtAmmPrice, zfo, lpFee, startingLiquidity);
         (sr.protocolFeeAmt, sr.creatorFeeAmt, sr.insuranceFeeAmt, sr.feeFundFeeAmt) =
             accrueSwapFees(s, sr.delta.amount1().abs(), s.protocolFee, creatorFee, insuranceFee);
 

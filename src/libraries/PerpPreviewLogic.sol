@@ -4,6 +4,7 @@ pragma solidity 0.8.30;
 import "./Constants.sol";
 import "./Structs.sol";
 import {PerpLogic} from "./PerpLogic.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -23,12 +24,12 @@ library PerpPreviewLogic {
     /// raw getters. Read-only: no state is modified. The liquidatable/backstoppable flags mirror the eligibility
     /// gates of liquidateMaker/liquidateTaker/backstop* at full size; an eligible action can still revert for
     /// unrelated reasons (utilization bounds, price impact, USDC transfer failures).
-    function previewPosition(PerpStorage storage s, Env memory env, uint256 posId)
+    function previewPosition(PerpStorage storage s, PoolId poolId, uint256 posId)
         external
         view
         returns (PositionPreview memory pv)
     {
-        (Snapshot memory snap, Cumulatives memory cumls) = PerpLogic.previewAccrue(s, env);
+        (Snapshot memory snap, Cumulatives memory cumls) = PerpLogic.previewAccrue(s, poolId);
         Position memory pos = s.positions[posId];
         Maker memory maker = s.makers[posId];
         pv.markPrice = snap.markPrice;
@@ -70,8 +71,8 @@ library PerpPreviewLogic {
 
         // full-size liquidation fee, mirroring the eligibility math in liquidateMaker/liquidateTaker
         int256 liqFeeAmt = pv.isMaker
-            ? val.fullMulDiv(env.modules.fees.liqFee(), E6).toInt256()
-            : pos.delta.amount0().abs().fullMulDiv(snap.markPrice, Q96).fullMulDiv(env.modules.fees.liqFee(), E6)
+            ? val.fullMulDiv(s.modules.fees.liqFee(), E6).toInt256()
+            : pos.delta.amount0().abs().fullMulDiv(snap.markPrice, Q96).fullMulDiv(s.modules.fees.liqFee(), E6)
                 .toInt256();
         pv.meetsInitialMargin = PerpLogic.isHealthy(pv.equity, val, pos.initMarginRatio);
         pv.liquidatable = !PerpLogic.isHealthy(pv.equity - liqFeeAmt, val, pos.liqMarginRatio);

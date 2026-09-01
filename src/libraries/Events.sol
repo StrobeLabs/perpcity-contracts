@@ -84,6 +84,8 @@ event CumulativesAccrued(Cumulatives cumls);
 event ProtocolFeeSynced(uint256 protocolFee);
 event SetFundingModule(address indexed funding);
 event SetPricingModule(address indexed pricing);
+event SetEmaWindow(uint24 emaWindow);
+event SetLatency(uint32 latency);
 event SetPriceImpactModule(address indexed priceImpact);
 event PermissionlessDonationsEnabledSet(bool enabled);
 event RatesAndEmasRefreshed(Rates rates, PricePair emas);

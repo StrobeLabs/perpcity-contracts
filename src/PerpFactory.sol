@@ -8,6 +8,7 @@ import {IPerpFactory} from "./interfaces/IPerpFactory.sol";
 import {IWithdrawalController} from "./interfaces/IWithdrawalController.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {IPerpGuardHook} from "./interfaces/IPerpGuardHook.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
@@ -15,6 +16,7 @@ import {IAccountingToken} from "./interfaces/IAccountingToken.sol";
 import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {Q96, TICK_SPACING, POOL_MANAGER} from "./libraries/Constants.sol";
+import {EmaWindowTooLow} from "./libraries/Errors.sol";
 import {SafeBeaconIndex} from "./libraries/SafeBeaconIndex.sol";
 
 /// @dev OVERVIEW

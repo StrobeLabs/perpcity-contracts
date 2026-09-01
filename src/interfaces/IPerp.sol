@@ -15,6 +15,7 @@ import {
     Cumulatives,
     FeeFund,
     Maker,
+    Modules,
     OpenInterest,
     OpenMakerParams,
     OpenTakerParams,
@@ -46,6 +47,15 @@ interface IPerp {
 
     /// @notice When false (the default), only the market owner may donate; when true, anyone may.
     function permissionlessDonationsEnabled() external view returns (bool);
+
+    /// @notice The EMA window in seconds: the decay timescale for the index and AMM-price EMAs.
+    function emaWindow() external view returns (uint24);
+
+    /// @notice The max beacon-observation age in seconds; older observations make accrual revert as stale.
+    function latency() external view returns (uint32);
+
+    /// @notice The trusted module set parameterizing this market.
+    function modules() external view returns (Modules memory);
 
     /* POOL STATE VIEW */
 
@@ -232,6 +242,17 @@ interface IPerp {
     /// @notice Hands this market's delayed authority to a successor governor.
     /// @param newGovernor The successor governor; may not be the zero address.
     function setGovernor(address newGovernor) external;
+
+    /// @notice Sets the market's EMA window. Owner only, immediate. Settles the elapsed interval under the
+    /// outgoing window first, so the new window only shapes EMA decay from now on.
+    /// @param newEmaWindow The new EMA window in seconds; must be nonzero.
+    function setEmaWindow(uint24 newEmaWindow) external;
+
+    /// @notice Sets the market's max accepted beacon-observation age. Owner only, immediate. Does not
+    /// accrue, so it stays callable while the current observation is stale - raising latency is the
+    /// recovery path for a market frozen on a slow beacon.
+    /// @param newLatency The new max age in seconds; 0 accepts only a same-timestamp observation.
+    function setLatency(uint32 newLatency) external;
 
     /// @notice Settles funding, utilization, and EMAs up to now. Permissionless.
     function touch() external;

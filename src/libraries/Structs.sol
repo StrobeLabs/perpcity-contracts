@@ -4,7 +4,6 @@ pragma solidity 0.8.30;
 import {IFees} from "../interfaces/modules/IFees.sol";
 import {IFunding} from "../interfaces/modules/IFunding.sol";
 import {IPricing} from "../interfaces/modules/IPricing.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {IPriceImpact} from "../interfaces/modules/IPriceImpact.sol";
 import {IMarginRatios} from "../interfaces/modules/IMarginRatios.sol";
@@ -82,18 +81,12 @@ struct WithdrawalConfig {
     uint48 challengeWindow;
 }
 
-/// @dev Module set plus immutable and cached market context passed into PerpLogic.
-struct Env {
-    Modules modules;
-    PoolId poolId;
-    uint256 emaWindow;
-    uint256 latency;
-}
-
 /* ROOT STORAGE */
 
 /// @dev Persistent state for one perp market. Stored once in Perp and passed by storage pointer into PerpLogic.
 struct PerpStorage {
+    /// @dev Trusted module set; swapped only by the governor.
+    Modules modules;
     mapping(uint256 => Position) positions;
     mapping(uint256 => Maker) makers;
     mapping(uint256 => Taker) takers;
@@ -113,11 +106,15 @@ struct PerpStorage {
     uint256 nextPosId;
     /// @dev The protocol fee synced from the ProtocolFeeManager.
     uint256 protocolFee;
-    /// @dev When false (the default), only the market owner may donate; when true, anyone may.
-    bool permissionlessDonationsEnabled;
     /// @dev Hard cap on the market's accounted TVL; fresh USDC ingress above it reverts. Escrowed claims are
     /// treated as already exited, so they do not count toward the cap.
     uint256 tvlCap;
+    /// @dev When false (the default), only the market owner may donate; when true, anyone may.
+    bool permissionlessDonationsEnabled;
+    /// @dev The EMA window in seconds: the decay timescale for the index and AMM-price EMAs.
+    uint24 emaWindow;
+    /// @dev The max beacon-observation age in seconds accepted by accrual beacon reads.
+    uint32 latency;
 }
 
 /* POSITION STATE */

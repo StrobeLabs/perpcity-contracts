@@ -33,8 +33,6 @@ interface IPerpFactory {
 
     /// @notice Thrown when callback is attempted by any caller other than the PoolManager contract.
     error NotPoolManager();
-    /// @notice Thrown when the EMA window is 0.
-    error EmaWindowTooLow();
     /// @notice Thrown when the withdrawal-controller implementation has no runtime code.
     error NotAContract();
 

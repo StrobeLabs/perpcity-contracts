@@ -7,6 +7,7 @@ import "./Constants.sol";
 import "./Structs.sol";
 import {PerpLogic} from "./PerpLogic.sol";
 import {PerpAmmLogic} from "./PerpAmmLogic.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -24,7 +25,7 @@ library PerpLiquidationLogic {
 
     function liquidateMaker(
         PerpStorage storage s,
-        Env memory env,
+        PoolId poolId,
         uint256 posId,
         address owner,
         address liquidationFeeRecipient,
@@ -36,7 +37,7 @@ library PerpLiquidationLogic {
         if (liquidityAmount == 0) revert ZeroLiquidity();
         if (liquidityAmount > oldLiquidity) revert MaxAmtExceeded();
 
-        Snapshot memory snap = PerpLogic.accrue(s, env);
+        Snapshot memory snap = PerpLogic.accrue(s, poolId);
 
         uint160 sqrtPl = TickMath.getSqrtPriceAtTick(maker.tickLower);
         uint160 sqrtPu = TickMath.getSqrtPriceAtTick(maker.tickUpper);
@@ -60,7 +61,7 @@ library PerpLiquidationLogic {
         PerpLogic.updateCapacity(s, PerpLogic.prorateCapacityX64(maker, liquidityAmount, oldLiquidity), false);
 
         int256 liqFeeAmt =
-            valBefore.fullMulDiv(liquidityAmount, oldLiquidity).fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
+            valBefore.fullMulDiv(liquidityAmount, oldLiquidity).fullMulDiv(s.modules.fees.liqFee(), E6).toInt256();
         int256 equityBefore;
         unchecked {
             equityBefore = marginBeforeLiqFee + pnlBefore;
@@ -92,7 +93,7 @@ library PerpLiquidationLogic {
             emit MakerAdjusted(posId, owner, 0, 0, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
             emit MakerLiquidated(posId, liquidityAmount, liqFeeAmt.toUint256());
         } else {
-            PerpLogic.deleteTicks(s, env.poolId, maker.tickLower, maker.tickUpper);
+            PerpLogic.deleteTicks(s, poolId, maker.tickLower, maker.tickUpper);
 
             if (pos.delta.amount0() != 0) {
                 // The quote leg stays in the taker delta. No bad debt is recognized here: cash-only
@@ -108,7 +109,7 @@ library PerpLiquidationLogic {
                     pos.margin = netMargin.toUint256().toUint128();
                 }
                 (pos.initMarginRatio, pos.liqMarginRatio, pos.backstopMarginRatio) =
-                    env.modules.marginRatios.takerMarginRatios();
+                    s.modules.marginRatios.takerMarginRatios();
                 s.positions[posId] = pos;
                 Taker memory taker = PerpLogic.currentTaker(s);
                 s.takers[posId] = taker;
@@ -132,7 +133,7 @@ library PerpLiquidationLogic {
             delete s.makers[posId];
         }
 
-        PerpLogic.refreshRatesAndEmas(s, env, snap.spots, snap.emas);
+        PerpLogic.refreshRatesAndEmas(s, snap.spots, snap.emas);
         // Liquidation fees are outgoing margin transfers, so insolvency socialization can haircut them.
         PerpLogic.transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
     }
@@ -143,13 +144,13 @@ library PerpLiquidationLogic {
     /// liquidatable in the next transaction. Backstoppers who intend to keep the position should
     /// size marginIn to clear liqMarginRatio plus the full-size liquidation fee (or restore to the
     /// initial margin ratio); the gate here is a floor, not a safety guarantee.
-    function backstopMaker(PerpStorage storage s, Env memory env, uint256 posId, uint128 marginIn, address posRecipient)
+    function backstopMaker(PerpStorage storage s, PoolId poolId, uint256 posId, uint128 marginIn, address posRecipient)
         external
     {
         Position memory pos = s.positions[posId];
         Maker memory maker = s.makers[posId];
 
-        Snapshot memory snap = PerpLogic.accrue(s, env);
+        Snapshot memory snap = PerpLogic.accrue(s, poolId);
 
         uint160 sqrtPl = TickMath.getSqrtPriceAtTick(maker.tickLower);
         uint160 sqrtPu = TickMath.getSqrtPriceAtTick(maker.tickUpper);
@@ -171,7 +172,7 @@ library PerpLiquidationLogic {
         maker.lastLongUtilEarningsX96 = s.cumls.longUtilEarningsX96;
         maker.lastShortUtilEarningsX96 = s.cumls.shortUtilEarningsX96;
 
-        uint256 mark = PerpLogic.markPrice(env.modules.pricing, snap.spots, snap.emas);
+        uint256 mark = PerpLogic.markPrice(s.modules.pricing, snap.spots, snap.emas);
         (uint256 val, int256 pnl) =
             PerpLogic.valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, mark);
 
@@ -181,7 +182,7 @@ library PerpLiquidationLogic {
         s.positions[posId] = pos;
         s.makers[posId] = maker;
 
-        PerpLogic.refreshRatesAndEmas(s, env, snap.spots, snap.emas);
+        PerpLogic.refreshRatesAndEmas(s, snap.spots, snap.emas);
         PerpLogic.transferMargin(s, marginIn.toInt128(), address(this));
         emit MakerBackstopped(
             posId, marginIn, posRecipient, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees
@@ -196,7 +197,7 @@ library PerpLiquidationLogic {
     /// buffer that must absorb all closing costs (see MARGIN RATIOS docs above and IMarginRatios).
     function liquidateTaker(
         PerpStorage storage s,
-        Env memory env,
+        PoolId poolId,
         uint256 posId,
         address owner,
         address liquidationFeeRecipient,
@@ -209,7 +210,7 @@ library PerpLiquidationLogic {
         if (perpAmount == 0) revert ZeroDelta();
         if (perpAmount > fullPerpAmount) revert MaxAmtExceeded();
 
-        Snapshot memory snap = PerpLogic.accrue(s, env);
+        Snapshot memory snap = PerpLogic.accrue(s, poolId);
 
         (uint256 valBefore, int256 pnlBefore) = PerpLogic.valPnl(pos.delta, snap.markPrice);
         (int256 accruedFees, int256 funding, uint256 util) = PerpLogic.takerFeesAccrued(s, taker, pos);
@@ -218,7 +219,7 @@ library PerpLiquidationLogic {
             settledMargin = pos.margin.toInt256() - accruedFees;
         }
         int256 liqFeeAmt =
-            uint256(perpAmount).fullMulDiv(snap.markPrice, Q96).fullMulDiv(env.modules.fees.liqFee(), E6).toInt256();
+            uint256(perpAmount).fullMulDiv(snap.markPrice, Q96).fullMulDiv(s.modules.fees.liqFee(), E6).toInt256();
         int256 equityBefore;
         unchecked {
             equityBefore = settledMargin + pnlBefore;
@@ -226,11 +227,11 @@ library PerpLiquidationLogic {
         if (PerpLogic.isHealthy(equityBefore - liqFeeAmt, valBefore, pos.liqMarginRatio)) revert NotLiquidatable();
 
         int256 perpDelta = oldPerpDelta > 0 ? -perpAmount.toInt256() : perpAmount.toInt256();
-        SwapResult memory sr = PerpAmmLogic.swap(s, env, perpDelta, snap);
+        SwapResult memory sr = PerpAmmLogic.swap(s, poolId, perpDelta, snap);
 
         Delta netDelta = pos.delta + sr.delta;
 
-        PerpLogic.applyTakerSwapState(s, env, snap, oldPerpDelta, netDelta.amount0(), sr);
+        PerpLogic.applyTakerSwapState(s, snap, oldPerpDelta, netDelta.amount0(), sr);
         int256 netMargin;
         unchecked {
             netMargin = settledMargin - sr.totalFeeAmt - liqFeeAmt;
@@ -272,13 +273,13 @@ library PerpLiquidationLogic {
     /// liquidatable in the next transaction. Backstoppers who intend to keep the position should
     /// size marginIn to clear liqMarginRatio plus the full-size liquidation fee (or restore to the
     /// initial margin ratio); the gate here is a floor, not a safety guarantee.
-    function backstopTaker(PerpStorage storage s, Env memory env, uint256 posId, uint128 marginIn, address posRecipient)
+    function backstopTaker(PerpStorage storage s, PoolId poolId, uint256 posId, uint128 marginIn, address posRecipient)
         external
     {
         Position memory pos = s.positions[posId];
         Taker memory taker = s.takers[posId];
 
-        Snapshot memory snap = PerpLogic.accrue(s, env);
+        Snapshot memory snap = PerpLogic.accrue(s, poolId);
 
         (int256 accruedFees, int256 funding, uint256 util) = PerpLogic.takerFeesAccrued(s, taker, pos);
         int256 netMargin;
@@ -289,7 +290,7 @@ library PerpLiquidationLogic {
         taker = PerpLogic.currentTaker(s);
 
         (uint256 val, int256 pnl) =
-            PerpLogic.valPnl(pos.delta, PerpLogic.markPrice(env.modules.pricing, snap.spots, snap.emas));
+            PerpLogic.valPnl(pos.delta, PerpLogic.markPrice(s.modules.pricing, snap.spots, snap.emas));
 
         if (PerpLogic.isHealthy(netMargin + pnl, val, pos.backstopMarginRatio)) revert NotLiquidatable();
         unchecked {
@@ -300,7 +301,7 @@ library PerpLiquidationLogic {
         s.positions[posId] = pos;
         s.takers[posId] = taker;
 
-        PerpLogic.refreshRatesAndEmas(s, env, snap.spots, snap.emas);
+        PerpLogic.refreshRatesAndEmas(s, snap.spots, snap.emas);
         PerpLogic.transferMargin(s, marginIn.toInt128(), address(this));
         emit TakerBackstopped(posId, marginIn, posRecipient, funding, util);
     }

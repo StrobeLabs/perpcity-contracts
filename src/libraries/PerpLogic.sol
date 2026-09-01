@@ -22,7 +22,8 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 /// @dev OVERVIEW
 /// This library contains the core accounting, AMM, and risk logic for a single perp market. It is stateless: Perp owns
 /// persistent storage, position ownership records, admin controls, and the Uniswap V4 unlock callback, while this
-/// library mutates PerpStorage through a storage pointer and uses Env for module and market context.
+/// library mutates PerpStorage through a storage pointer; the pool id is passed in because a delegatecalled library
+/// cannot read Perp's immutables.
 ///
 /// @dev UNITS AND SIGN CONVENTIONS
 /// Shared units and BalanceDelta sign conventions are defined in Structs.sol. In short, amount0 is the signed perp
@@ -131,15 +132,19 @@ library PerpLogic {
     using SafeCastLib for *;
     using SafeTransferLib for address;
 
-    function openMaker(PerpStorage storage s, Env memory env, uint256 posId, OpenMakerParams calldata p) external {
+    function openMaker(PerpStorage storage s, PoolId poolId, OpenMakerParams calldata p)
+        external
+        returns (uint256 posId)
+    {
         if (p.margin < MIN_OPENING_MARGIN) revert MarginTooLow();
         if (p.tickLower < MIN_TICK || p.tickUpper > MAX_TICK) revert TicksOutOfBounds();
         if (p.liquidity == 0) revert ZeroLiquidity();
+        posId = s.nextPosId++;
 
-        Snapshot memory snap = accrue(s, env);
+        Snapshot memory snap = accrue(s, poolId);
 
-        if (!isTickInitialized(env.poolId, p.tickLower)) initTick(s, p.tickLower, snap.tick);
-        if (!isTickInitialized(env.poolId, p.tickUpper)) initTick(s, p.tickUpper, snap.tick);
+        if (!isTickInitialized(poolId, p.tickLower)) initTick(s, p.tickLower, snap.tick);
+        if (!isTickInitialized(poolId, p.tickUpper)) initTick(s, p.tickUpper, snap.tick);
 
         Delta delta = modifyLiq(posId, p.tickLower, p.tickUpper, p.liquidity.toInt128());
         checkMakerAmountLimits(p.liquidity.toInt128(), delta, p.maxAmt0In, p.maxAmt1In);
@@ -152,7 +157,7 @@ library PerpLogic {
         checkCapacityIncrement(cap);
         updateCapacity(s, cap, true);
 
-        (uint24 initMr, uint24 liqMr, uint24 backstopMr) = env.modules.marginRatios.makerMarginRatios();
+        (uint24 initMr, uint24 liqMr, uint24 backstopMr) = s.modules.marginRatios.makerMarginRatios();
         s.positions[posId] = Position(delta, p.margin, initMr, liqMr, backstopMr, s.cumls.fundingX96);
 
         s.makers[posId] = Maker({
@@ -171,19 +176,19 @@ library PerpLogic {
         (uint256 val, int256 pnl) = valPnl(delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity, snap.markPrice);
         if (!isHealthy(p.margin.toInt256() + pnl, val, initMr)) revert MarginRatioTooLow();
 
-        refreshRatesAndEmas(s, env, snap.spots, snap.emas);
+        refreshRatesAndEmas(s, snap.spots, snap.emas);
         transferMargin(s, p.margin.toInt128(), address(this));
         emit MakerOpened(posId, p.holder);
     }
 
-    function adjustMaker(PerpStorage storage s, Env memory env, AdjustMakerParams calldata p, address owner)
+    function adjustMaker(PerpStorage storage s, PoolId poolId, AdjustMakerParams calldata p, address owner)
         external
         returns (bool burn)
     {
         Position memory pos = s.positions[p.posId];
         Maker memory maker = s.makers[p.posId];
 
-        Snapshot memory snap = accrue(s, env);
+        Snapshot memory snap = accrue(s, poolId);
         uint128 oldLiquidity = maker.liquidity;
 
         uint256 lpFeeGrowthInsideX128 = lpFeeGrowthInside(s, maker.tickLower, maker.tickUpper, snap.tick);
@@ -246,7 +251,7 @@ library PerpLogic {
                 lpFees
             );
         } else {
-            deleteTicks(s, env.poolId, maker.tickLower, maker.tickUpper);
+            deleteTicks(s, poolId, maker.tickLower, maker.tickUpper);
 
             if (pos.delta.amount0() != 0) {
                 // Conversions re-enter the taker book, so settled margin must meet the same opening
@@ -258,7 +263,7 @@ library PerpLogic {
                 // values the full residual position; folding it into margin demanded quote
                 // prepayment even when the perp leg left the position solvent.
                 (uint256 val, int256 pnl) = valPnl(pos.delta, snap.markPrice);
-                (uint24 initMr, uint24 liqMr, uint24 backstopMr) = env.modules.marginRatios.takerMarginRatios();
+                (uint24 initMr, uint24 liqMr, uint24 backstopMr) = s.modules.marginRatios.takerMarginRatios();
                 pos.initMarginRatio = initMr;
                 pos.liqMarginRatio = liqMr;
                 pos.backstopMarginRatio = backstopMr;
@@ -303,12 +308,16 @@ library PerpLogic {
             delete s.makers[p.posId];
         }
 
-        refreshRatesAndEmas(s, env, snap.spots, snap.emas);
+        refreshRatesAndEmas(s, snap.spots, snap.emas);
     }
 
-    function openTaker(PerpStorage storage s, Env memory env, uint256 posId, OpenTakerParams calldata p) external {
+    function openTaker(PerpStorage storage s, PoolId poolId, OpenTakerParams calldata p)
+        external
+        returns (uint256 posId)
+    {
         if (p.margin < MIN_OPENING_MARGIN) revert MarginTooLow();
         if (p.perpDelta == 0) revert ZeroDelta();
+        posId = s.nextPosId++;
 
         // The post-open OI is fully determined by p.perpDelta, so capacity-exceeding opens are
         // rejected before paying for the swap. Exact: nothing before updateOpenInterest changes
@@ -316,36 +325,36 @@ library PerpLogic {
         // updateOpenInterest remains the authoritative state update.
         checkUtilization(nextOpenInterest(s.oi, 0, p.perpDelta), s.cap);
 
-        Snapshot memory snap = accrue(s, env);
+        Snapshot memory snap = accrue(s, poolId);
 
         // Transfer margin to this protocol.
         transferMargin(s, p.margin.toInt128(), address(this));
 
-        SwapResult memory sr = PerpAmmLogic.swap(s, env, p.perpDelta, snap);
+        SwapResult memory sr = PerpAmmLogic.swap(s, poolId, p.perpDelta, snap);
         checkTakerAmountLimits(sr.delta, p.amt1Limit);
 
-        PricePair memory newSpots = applyTakerSwapState(s, env, snap, 0, sr.delta.amount0(), sr);
+        PricePair memory newSpots = applyTakerSwapState(s, snap, 0, sr.delta.amount0(), sr);
 
         int256 netMargin;
         unchecked {
             netMargin = p.margin.toInt256() - sr.totalFeeAmt;
         }
         if (netMargin < INT_MIN_OPENING_MARGIN) revert MarginTooLow();
-        (uint24 initMr, uint24 liquidationMr, uint24 backstopMr) = env.modules.marginRatios.takerMarginRatios();
+        (uint24 initMr, uint24 liquidationMr, uint24 backstopMr) = s.modules.marginRatios.takerMarginRatios();
 
         s.positions[posId] = Position(
             sr.delta, netMargin.toUint256().toUint128(), initMr, liquidationMr, backstopMr, s.cumls.fundingX96
         );
         s.takers[posId] = currentTaker(s);
 
-        (uint256 val, int256 pnl) = valPnl(sr.delta, markPrice(env.modules.pricing, newSpots, s.emas));
+        (uint256 val, int256 pnl) = valPnl(sr.delta, markPrice(s.modules.pricing, newSpots, s.emas));
         if (!isHealthy(netMargin + pnl, val, initMr)) revert MarginRatioTooLow();
 
         removeSwapFeesFromMargin(s, sr);
         emit TakerOpened(posId, p.holder, p.margin, sr);
     }
 
-    function adjustTaker(PerpStorage storage s, Env memory env, AdjustTakerParams calldata p, address owner)
+    function adjustTaker(PerpStorage storage s, PoolId poolId, AdjustTakerParams calldata p, address owner)
         external
         returns (bool burn)
     {
@@ -358,15 +367,15 @@ library PerpLogic {
             checkUtilization(nextOpenInterest(s.oi, pos.delta.amount0(), pos.delta.amount0() + p.perpDelta), s.cap);
         }
 
-        Snapshot memory snap = accrue(s, env);
+        Snapshot memory snap = accrue(s, poolId);
 
         if (p.marginDelta > 0) transferMargin(s, p.marginDelta, msg.sender);
 
-        SwapResult memory sr = PerpAmmLogic.swap(s, env, p.perpDelta, snap);
+        SwapResult memory sr = PerpAmmLogic.swap(s, poolId, p.perpDelta, snap);
         checkTakerAmountLimits(sr.delta, p.amt1Limit);
 
         Delta netDelta = pos.delta + sr.delta;
-        PricePair memory newSpots = applyTakerSwapState(s, env, snap, pos.delta.amount0(), netDelta.amount0(), sr);
+        PricePair memory newSpots = applyTakerSwapState(s, snap, pos.delta.amount0(), netDelta.amount0(), sr);
 
         (int256 accruedFees, int256 funding, uint256 util) = takerFeesAccrued(s, taker, pos);
         int256 netMargin;
@@ -386,7 +395,7 @@ library PerpLogic {
             if (netMargin < 0) revert NegativeMargin();
             pos.margin = netMargin.toUint256().toUint128();
 
-            (uint256 val, int256 pnl) = valPnl(netDelta, markPrice(env.modules.pricing, newSpots, s.emas));
+            (uint256 val, int256 pnl) = valPnl(netDelta, markPrice(s.modules.pricing, newSpots, s.emas));
             uint24 refMr = p.marginDelta < 0 ? pos.initMarginRatio : pos.liqMarginRatio;
             if (!isHealthy(netMargin + pnl, val, refMr)) revert MarginRatioTooLow();
 
@@ -405,9 +414,9 @@ library PerpLogic {
         }
     }
 
-    function touch(PerpStorage storage s, Env memory env) external {
-        Snapshot memory snap = accrue(s, env);
-        refreshRatesAndEmas(s, env, snap.spots, snap.emas);
+    function touch(PerpStorage storage s, PoolId poolId) external {
+        Snapshot memory snap = accrue(s, poolId);
+        refreshRatesAndEmas(s, snap.spots, snap.emas);
     }
 
     function donate(PerpStorage storage s, uint128 amount) external {
@@ -426,13 +435,13 @@ library PerpLogic {
         emit Donated(msg.sender, amount, s.solvencyState.badDebt, s.feeFund.insurance);
     }
 
-    function accrue(PerpStorage storage s, Env memory env) public returns (Snapshot memory snap) {
-        return accrue(s, env, SafeBeaconIndex.read(env.modules.beacon, env.latency));
+    function accrue(PerpStorage storage s, PoolId poolId) public returns (Snapshot memory snap) {
+        return accrue(s, poolId, SafeBeaconIndex.read(s.modules.beacon, s.latency));
     }
 
-    function accrue(PerpStorage storage s, Env memory env, uint128 index) public returns (Snapshot memory snap) {
+    function accrue(PerpStorage storage s, PoolId poolId, uint128 index) public returns (Snapshot memory snap) {
         Cumulatives memory cumls;
-        (snap, cumls) = previewAccrue(s, env, index);
+        (snap, cumls) = previewAccrue(s, poolId, index);
         s.cumls = cumls;
         emit CumulativesAccrued(cumls);
     }
@@ -440,20 +449,20 @@ library PerpLogic {
     /// @dev View core of accrue: computes the snapshot and the cumulatives accrued to the current block in memory,
     /// without touching storage. accrue applies the result; previewPosition reads it to settle pending fees, so
     /// previews and write-path settlement share the same lazy-accrual math by construction.
-    function previewAccrue(PerpStorage storage s, Env memory env)
+    function previewAccrue(PerpStorage storage s, PoolId poolId)
         internal
         view
         returns (Snapshot memory snap, Cumulatives memory cumls)
     {
-        (snap, cumls) = previewAccrue(s, env, SafeBeaconIndex.read(env.modules.beacon, env.latency));
+        (snap, cumls) = previewAccrue(s, poolId, SafeBeaconIndex.read(s.modules.beacon, s.latency));
     }
 
-    function previewAccrue(PerpStorage storage s, Env memory env, uint128 index)
+    function previewAccrue(PerpStorage storage s, PoolId poolId, uint128 index)
         private
         view
         returns (Snapshot memory snap, Cumulatives memory cumls)
     {
-        (snap.tick, snap.sqrtAmmPrice, snap.spots.ammPrice) = PerpAmmLogic.poolState(env.poolId);
+        (snap.tick, snap.sqrtAmmPrice, snap.spots.ammPrice) = PerpAmmLogic.poolState(poolId);
         snap.spots.index = index;
 
         Rates memory lastRates = s.rates;
@@ -463,8 +472,8 @@ library PerpLogic {
         }
         uint256 dtDays = dt.fullMulDiv(Q96, ONE_DAY);
 
-        snap.emas = calcEmas(s.emas, snap.spots, env.emaWindow, dt);
-        snap.markPrice = markPrice(env.modules.pricing, snap.spots, snap.emas);
+        snap.emas = calcEmas(s.emas, snap.spots, s.emaWindow, dt);
+        snap.markPrice = markPrice(s.modules.pricing, snap.spots, snap.emas);
 
         cumls = s.cumls;
 
@@ -493,25 +502,20 @@ library PerpLogic {
         }
     }
 
-    function refreshRatesAndEmas(
-        PerpStorage storage s,
-        Env memory env,
-        PricePair memory newSpots,
-        PricePair memory newEmas
-    ) public {
+    function refreshRatesAndEmas(PerpStorage storage s, PricePair memory newSpots, PricePair memory newEmas) public {
         Rates memory newRates;
 
         newRates.lastTouch = uint40(block.timestamp);
         s.emas = newEmas;
-        newRates.lastMark = markPrice(env.modules.pricing, newSpots, s.emas);
+        newRates.lastMark = markPrice(s.modules.pricing, newSpots, s.emas);
 
         // Utilization is intentionally floored to E6 precision before it reaches the fees module. The discarded
         // fraction is strictly less than one ppm, and positive utilization below one ppm is represented as zero.
         uint256 longUtil = s.cap.long == 0 ? type(uint24).max : s.oi.long.fullMulDiv(E6, s.cap.long);
         uint256 shortUtil = s.cap.short == 0 ? type(uint24).max : s.oi.short.fullMulDiv(E6, s.cap.short);
 
-        (newRates.longUtilFeePerDay, newRates.shortUtilFeePerDay) = env.modules.fees.utilFees(longUtil, shortUtil);
-        newRates.fundingPerDay = env.modules.funding.funding(newSpots, s.emas, newRates.lastMark);
+        (newRates.longUtilFeePerDay, newRates.shortUtilFeePerDay) = s.modules.fees.utilFees(longUtil, shortUtil);
+        newRates.fundingPerDay = s.modules.funding.funding(newSpots, s.emas, newRates.lastMark);
 
         s.rates = newRates;
         emit RatesAndEmasRefreshed(newRates, s.emas);
@@ -692,7 +696,6 @@ library PerpLogic {
 
     function applyTakerSwapState(
         PerpStorage storage s,
-        Env memory env,
         Snapshot memory snap,
         int128 oldPerpDelta,
         int128 newPerpDelta,
@@ -700,7 +703,7 @@ library PerpLogic {
     ) internal returns (PricePair memory newSpots) {
         updateOpenInterest(s, oldPerpDelta, newPerpDelta);
         newSpots = PricePair(uint128(sr.ammPrice), snap.spots.index);
-        refreshRatesAndEmas(s, env, newSpots, snap.emas);
+        refreshRatesAndEmas(s, newSpots, snap.emas);
     }
 
     function removeSwapFeesFromMargin(PerpStorage storage s, SwapResult memory sr) internal {
