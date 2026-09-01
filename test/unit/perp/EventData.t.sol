@@ -252,6 +252,67 @@ contract EventDataTest is Base {
         assertEq(lastTotalMargin, perp.solvencyState().totalMargin, "final totalMargin matches storage");
     }
 
+    /// @dev Positive marginDelta is credited before the swap so fee socialization sees it.
+    /// SwapFeesRemovedFromMargin is then the last totalMargin-bearing event.
+    function test_AdjustTaker_DepositThenSwap_CreditsBeforeFeeRemoval() public {
+        _openMaker(MAKER_1_OPENER, MAKER_1_HOLDER, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER);
+
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        uint256 posId = perp.openTaker(
+            OpenTakerParams({
+                holder: TAKER_1_HOLDER,
+                margin: TAKER_1_MARGIN,
+                perpDelta: TAKER_1_PERP_DELTA,
+                amt1Limit: MAX_AMT1_IN,
+                deadline: EXPIRE_AFTER
+            })
+        );
+        vm.stopPrank();
+
+        int128 marginDelta = 5e6;
+        deal(USDC, TAKER_1_HOLDER, uint128(marginDelta));
+        uint128 totalMarginBefore = perp.solvencyState().totalMargin;
+
+        vm.recordLogs();
+        vm.startPrank(TAKER_1_HOLDER);
+        USDC.safeApprove(address(perp), uint128(marginDelta));
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: posId,
+                marginDelta: marginDelta,
+                perpDelta: TAKER_1_PERP_DELTA / 4,
+                amt1Limit: MAX_AMT1_IN,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
+        );
+        vm.stopPrank();
+
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+
+        (uint256 marginIdx, Vm.Log memory marginLog, bool marginOk) = _logBySig(logs, MarginTransferred.selector);
+        assertTrue(marginOk, "MarginTransferred emitted");
+        (int128 loggedDelta, uint128 depositTotalMargin) = abi.decode(marginLog.data, (int128, uint128));
+        assertEq(loggedDelta, marginDelta, "deposit delta");
+        assertEq(depositTotalMargin, totalMarginBefore + uint128(marginDelta), "deposit credited before fee removal");
+
+        (uint256 feeIdx, Vm.Log memory feeLog, bool feeOk) = _logBySig(logs, SwapFeesRemovedFromMargin.selector);
+        assertTrue(feeOk, "SwapFeesRemovedFromMargin emitted");
+        (uint256 feeAmount, uint128 feeTotalMargin) = abi.decode(feeLog.data, (uint256, uint128));
+        assertGt(feeIdx, marginIdx, "deposit precedes fee removal");
+
+        (, Vm.Log memory adjLog,) = _logBySig(logs, TakerAdjusted.selector);
+        (,, SwapResult memory sr,,) = abi.decode(adjLog.data, (uint256, int128, SwapResult, int256, uint256));
+        assertEq(feeAmount, sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt, "non-LP fee sum");
+        assertEq(feeTotalMargin, perp.solvencyState().totalMargin, "fee removal is the final totalMargin");
+
+        (uint128 lastTotalMargin, bool found) = _lastTotalMargin(logs);
+        assertTrue(found, "a totalMargin-bearing event was emitted");
+        assertEq(lastTotalMargin, perp.solvencyState().totalMargin, "last totalMargin event matches storage");
+    }
+
     // ---- helpers ----
 
     function _lastTotalMargin(Vm.Log[] memory logs) internal view returns (uint128 totalMargin, bool found) {
