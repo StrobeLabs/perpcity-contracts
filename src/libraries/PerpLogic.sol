@@ -156,7 +156,7 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 /// executable short-close (buy) depth can sit a few atoms below shortCloseX64 (a gap that grows with swap count),
 /// while the long-close (sell) side is only ever understated. A full short close or liquidation at exact
 /// oi.short == floor(shortCloseX64) can then fail its all-or-nothing fill; closing a few atoms less, or adding
-/// a sliver of above-price liquidity, restores it (test/fuzz/perp/PhysicalCapacity.fuzz.t.sol pins both).
+/// a sliver of above-price liquidity, restores it.
 ///
 /// @dev TRUST ASSUMPTIONS
 /// Modules are trusted market configuration. A malicious or misconfigured module can affect mark price, funding,
