@@ -18,9 +18,12 @@ forge fmt --check                                          # CI gate
 forge build --sizes --skip 'test/**' --skip 'script/**'    # CI gate (EIP-170/3860)
 ```
 
-Run `forge fmt --check` and the affected partition before committing. CI (`FOUNDRY_PROFILE=ci`) runs `fmt`,
-`sizes`, `unit`, `fuzz`, `invariant`, plus `lint`/`build`/`test` aggregate jobs that exist only to satisfy the
-branch ruleset — do not delete them or make them conditional; a skipped required check counts as passing.
+Run `forge fmt --check` and the affected partition before committing. The Foundry workflow
+(`FOUNDRY_PROFILE=ci`) runs `fmt`, `sizes`, `unit`, `fuzz`, plus `lint`/`build`/`test` aggregate jobs that
+exist only to satisfy the branch ruleset — do not delete them or make them conditional; a skipped required
+check counts as passing. Invariants run in a separate Echidna workflow (`just invariant-ci`);
+`Echidna / invariant` is a required check of its own. When that check name changes, retarget the ruleset in
+the same change window: add the new name and remove `Foundry / invariant` if it is still required.
 
 `optimizer_runs = 1` is deliberate: `PerpFactory` (21.0 KB), `PerpLogic` (19.5 KB), and `PerpLiquidationLogic`
 (17.6 KB) are within a few KB of the 24,576-byte limit. Re-run the `--sizes` command after adding code to any
@@ -95,7 +98,7 @@ including on `abdicate` itself.
 ## Testing
 
 Partition by contract-name suffix, matching CI: `*FuzzTest` is excluded from the unit run.
-The `invariant` CI job runs Echidna (`just invariant-ci`), not Foundry. Naming a new fuzz
+The Echidna workflow's `invariant` job runs `just invariant-ci`, not Foundry. Naming a new fuzz
 contract `*FuzzTest` is what puts it in the fuzz job.
 
 - `test/unit/**` inherits `Base` from `test/UnitBase.sol`; `test/fuzz/**` inherits a
