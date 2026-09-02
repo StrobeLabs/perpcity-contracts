@@ -40,7 +40,6 @@ abstract contract Setup is Hevm {
     address internal owner;
     address internal FEE_RECIPIENT;
     address internal binder;
-    address internal guardian;
     address internal governor;
 
     TimelockController internal marketGovernor;
@@ -100,7 +99,6 @@ abstract contract Setup is Hevm {
             )
         );
         controller = WithdrawalController(perp.withdrawalController());
-        guardian = FEE_RECIPIENT;
         governor = address(marketGovernor);
 
         hevm.prank(FEE_RECIPIENT);

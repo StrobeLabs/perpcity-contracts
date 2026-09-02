@@ -3,7 +3,6 @@ pragma solidity 0.8.30;
 
 address constant HEVM = address(uint160(uint256(keccak256("hevm cheat code"))));
 
-/// @dev Foundry cheatcode interface for Echidna.
 interface IHevm {
     function etch(address who, bytes calldata code) external;
     function prank(address sender) external;
