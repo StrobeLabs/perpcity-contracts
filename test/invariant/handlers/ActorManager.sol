@@ -14,8 +14,4 @@ contract ActorManager {
         if (_actors.length == 0) return address(0);
         return _actors[seed % _actors.length];
     }
-
-    function count() external view returns (uint256) {
-        return _actors.length;
-    }
 }

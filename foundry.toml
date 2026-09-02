@@ -30,7 +30,7 @@
 [profile.default.invariant]
   runs = 64
   depth = 100
-  fail_on_revert = false
+  fail_on_revert = true
   call_override = false
   shrink_run_limit = 5000
 
@@ -51,9 +51,21 @@
   # scaled down. Re-evaluate if invariants gain new handler selectors or assertions.
   runs = 128
   depth = 500
-  fail_on_revert = false
+  fail_on_revert = true
   call_override = false
   shrink_run_limit = 5000
+
+# Compilation profile for the echidna_custom campaign (`just invariant`).
+[profile.echidna]
+  src = "src"
+  test = "test/invariant"
+  solc_version = "0.8.30"
+  evm_version = "prague"
+  via_ir = true
+  optimizer = true
+  optimizer_runs = 1
+  bytecode_hash = "none"
+  cbor_metadata = false
 
 [rpc_endpoints]
   arbitrum = "${ARBITRUM_RPC_URL}"

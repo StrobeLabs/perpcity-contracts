@@ -4,6 +4,8 @@ coverage
 node_modules
 out
 /halmos/out
+# crytic-compile export written by echidna (corpus/coverage live under cache/)
+crytic-export
 
 # files
 *.env

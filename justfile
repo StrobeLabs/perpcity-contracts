@@ -104,3 +104,42 @@ deploy contract-name chain *args:
     fi
 
     "${cmd[@]}"
+
+# Commit hash for custom echidna from https://github.com/GuardianAudits/echidna_custom.
+ECHIDNA_PIN := "43ad62a8cb9b818129526b715094435562cf4d28"
+
+_echidna_bin:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    bin="${ECHIDNA_BIN:-}"
+    if [ -z "$bin" ]; then
+      bin="$(command -v echidna || true)"
+    fi
+    if [ -z "$bin" ]; then
+      echo "echidna_custom not on PATH. Install the fork (stock brew echidna is the wrong binary):" >&2
+      echo "  nix profile install github:GuardianAudits/echidna_custom/{{ ECHIDNA_PIN }}#echidna-redistributable" >&2
+      echo "Or: ECHIDNA_BIN=/path/to/fork/echidna just invariant" >&2
+      exit 1
+    fi
+    if ! "$bin" --help 2>&1 | grep -q -- '--mcp'; then
+      echo "Refusing $bin: not GuardianAudits/echidna_custom (no --mcp flag; stock Echidna lacks vm.getCode)." >&2
+      echo "  nix profile install github:GuardianAudits/echidna_custom/{{ ECHIDNA_PIN }}#echidna-redistributable" >&2
+      echo "  ECHIDNA_BIN=/path/to/fork/echidna just invariant" >&2
+      exit 1
+    fi
+    echo "$bin"
+
+_echidna_run config:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    bin="$(just _echidna_bin)"
+    export HEVM_ARTIFACTS_ROOT="${HEVM_ARTIFACTS_ROOT:-$PWD/out}"
+    export ECHIDNA_ARTIFACTS_ROOT="${ECHIDNA_ARTIFACTS_ROOT:-$PWD/out}"
+    export HEVM_SOLC_VERSION="${HEVM_SOLC_VERSION:-0.8.30}"
+    FOUNDRY_PROFILE=echidna "$bin" . --contract EchidnaTester --config "{{ config }}"
+
+invariant:
+    just _echidna_run echidna.yaml
+
+invariant-ci:
+    just _echidna_run echidna.ci.yaml
