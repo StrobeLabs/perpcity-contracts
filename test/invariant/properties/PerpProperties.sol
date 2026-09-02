@@ -123,7 +123,7 @@ abstract contract PerpProperties is PerpHandler {
     }
 
     function property_opensMatchNextPosId() internal view returns (bool) {
-        return store.openCallCount() == perp.nextPosId() - initialNextPosId - 100;
+        return store.openCallCount() == perp.nextPosId() - initialNextPosId;
     }
 
     function property_closedSetBounded() internal view returns (bool) {

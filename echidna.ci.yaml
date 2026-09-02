@@ -54,7 +54,7 @@ deployContracts:
   - ["0x1003", "PerpPreviewLogic"]
   - ["0x1004", "PerpLiquidationLogic"]
 
-stopOnFail: false
+stopOnFail: true
 format: "text"
 mcp:
   enabled: false

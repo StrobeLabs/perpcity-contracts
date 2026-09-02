@@ -29,7 +29,7 @@ import {Store} from "./Store/Store.sol";
 import {ActorManager} from "./handlers/ActorManager.sol";
 import {Modules, WithdrawalConfig} from "../../src/libraries/Structs.sol";
 
-/// @dev Test-framework-free market deployment for Foundry and Echidna invariant harnesses.
+/// @dev Test-framework-free market deployment for the Echidna invariant harness.
 abstract contract Setup is Hevm {
     uint256 internal constant INITIAL_INDEX = 50 * Q96;
     address internal constant TEST_PERP_GUARD_HOOK = address(0x0000000000000000000000000000000000002AA0);
