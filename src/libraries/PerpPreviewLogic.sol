@@ -69,13 +69,13 @@ library PerpPreviewLogic {
             pv.equity = pv.settledMargin + pnl;
         }
 
-        // full-size liquidation fee, mirroring the eligibility math in liquidateMaker/liquidateTaker
-        int256 liqFeeAmt = pv.isMaker
-            ? val.fullMulDiv(s.modules.fees.liqFee(), E6).toInt256()
-            : pos.delta.amount0().abs().fullMulDiv(snap.markPrice, Q96).fullMulDiv(s.modules.fees.liqFee(), E6)
-                .toInt256();
+        uint256 nominalLiqFee = pv.isMaker
+            ? val.fullMulDiv(s.modules.fees.liqFee(), E6)
+            : pos.delta.amount0().abs().fullMulDiv(snap.markPrice, Q96).fullMulDiv(s.modules.fees.liqFee(), E6);
+        pv.nominalLiqFee = nominalLiqFee;
+        pv.payableLiqFee = PerpLogic.capLiqFee(nominalLiqFee, pv.equity);
         pv.meetsInitialMargin = PerpLogic.isHealthy(pv.equity, val, pos.initMarginRatio);
-        pv.liquidatable = !PerpLogic.isHealthy(pv.equity - liqFeeAmt, val, pos.liqMarginRatio);
+        pv.liquidatable = !PerpLogic.isHealthy(pv.equity - nominalLiqFee.toInt256(), val, pos.liqMarginRatio);
         pv.backstoppable = !PerpLogic.isHealthy(pv.equity, val, pos.backstopMarginRatio);
     }
 }

@@ -3,9 +3,11 @@ pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "../../../src/Perp.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "../../../src/libraries/Constants.sol";
 import "../../../src/libraries/Errors.sol";
+import "../../../src/libraries/Events.sol";
 import "../../../src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -138,7 +140,9 @@ contract LiquidateMakerTest is Base {
         assertLt(maker1PosAfter.margin, maker1PosBefore.margin);
         assertLt(capAfter.long, capBefore.long);
         assertLt(capAfter.short, capBefore.short);
-        assertGt(USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT), liquidationFeeRecipientBalanceBefore);
+        uint256 paid = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT) - liquidationFeeRecipientBalanceBefore;
+        assertGt(paid, 0);
+        assertEq(perp.positionOwner(makerPos1Id), MAKER_1_HOLDER);
     }
 
     function test_liquidateMaker_PartialSucceedsWhenFullCloseExceedsCapacity() public {
@@ -215,13 +219,8 @@ contract LiquidateMakerTest is Base {
         );
     }
 
-    /// @dev H-06 follow-up: a fee-insolvent full maker liquidation still converts (no NegativeMargin
-    /// revert), but bad debt is no longer recognized on cash-only equity at conversion — booking it
-    /// there ignores the perp leg's value, over-socializing debt the leg may cover while forgiving
-    /// quote debt the owner could reclaim by closing. Instead the shortfall folds into the preserved
-    /// quote leg, and the follow-up taker liquidation realizes the perp leg and settles true equity.
-    function test_liquidateMaker_FullConversionDefersBadDebtToTakerLiquidation() public {
-        Perp highLiqFeePerp = deployPerpWithLiqFee(2e6, "maker-full-insolvent");
+    function test_liquidateMaker_Conversion_CapsFeeAtMarkedEquity() public {
+        Perp highLiqFeePerp = deployPerpWithLiqFee(1e6, "maker-conv-cap");
 
         deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
         vm.startPrank(MAKER_1_OPENER);
@@ -235,30 +234,83 @@ contract LiquidateMakerTest is Base {
         highLiqFeePerp.openMaker(maker2Params);
         vm.stopPrank();
 
-        uint128 badDebtBefore = highLiqFeePerp.solvencyState().badDebt;
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(highLiqFeePerp), TAKER_1_MARGIN);
+        highLiqFeePerp.openTaker(taker1Params);
+        vm.stopPrank();
 
+        PositionPreview memory before = highLiqFeePerp.previewPosition(highLiqFeeMakerPosId);
+        assertGt(before.nominalLiqFee, 0);
+        assertEq(before.nominalLiqFee, before.value, "100% fee: nominal equals maker value");
+
+        uint128 badDebtBefore = highLiqFeePerp.solvencyState().badDebt;
+        uint80 insuranceBefore = highLiqFeePerp.feeFund().insurance;
+        uint256 recipientBefore = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT);
+
+        vm.recordLogs();
         vm.prank(LIQUIDATOR);
         highLiqFeePerp.liquidateMaker(
             highLiqFeeMakerPosId, LIQUIDATION_FEE_RECIPIENT, fullMakerLiquidity(highLiqFeePerp, highLiqFeeMakerPosId)
         );
+        uint256 eventFee = _liqFeeFromLogs(address(highLiqFeePerp), vm.getRecordedLogs(), MakerLiquidated.selector);
 
         Position memory convertedPos = position(highLiqFeePerp, highLiqFeeMakerPosId);
         Maker memory makerAfter = makerDetails(highLiqFeePerp, highLiqFeeMakerPosId);
-
         assertEq(makerAfter.liquidity, 0);
-        assertTrue(convertedPos.delta.amount0() != 0);
-        assertTrue(convertedPos.delta.amount1() != 0); // fee shortfall folded into the preserved quote leg
-        assertEq(convertedPos.margin, 0);
-        (uint24 takerInit,,) = MARGIN_RATIOS.takerMarginRatios();
-        assertEq(convertedPos.initMarginRatio, takerInit);
+        assertTrue(convertedPos.delta.amount0() != 0, "converted, not true-closed");
         assertEq(highLiqFeePerp.solvencyState().badDebt, badDebtBefore, "no bad debt booked at conversion");
+        assertEq(highLiqFeePerp.feeFund().insurance, insuranceBefore, "reward did not consume insurance");
 
+        uint256 paid = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT) - recipientBefore;
+        assertEq(eventFee, paid);
+        assertLt(paid, before.nominalLiqFee, "paid less than notional-based nominal");
+        assertGt(paid, 0);
+
+        PositionPreview memory afterPv = highLiqFeePerp.previewPosition(highLiqFeeMakerPosId);
+        assertEq(afterPv.equity, 0, "cap exhausts leftover marked equity of both legs");
+
+        assertTrue(afterPv.liquidatable, "zero-equity convert is taker-liquidatable");
         vm.prank(LIQUIDATOR);
         highLiqFeePerp.liquidateTaker(
             highLiqFeeMakerPosId, LIQUIDATION_FEE_RECIPIENT, int256(convertedPos.delta.amount0()).abs().toUint128()
         );
+        assertEq(highLiqFeePerp.positionOwner(highLiqFeeMakerPosId), address(0));
+    }
 
-        assertGt(highLiqFeePerp.solvencyState().badDebt, badDebtBefore, "full close settles realized bad debt");
+    function test_liquidateMaker_TrueClose_CapsFeeAtCashEquity() public {
+        Perp highLiqFeePerp = deployPerpWithLiqFee(2e6, "maker-true-close");
+
+        OpenMakerParams memory belowRange = maker1Params;
+        belowRange.tickLower = 36000;
+        belowRange.tickUpper = 36990;
+        belowRange.liquidity = 220_000_000;
+
+        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.startPrank(MAKER_1_OPENER);
+        USDC.safeApprove(address(highLiqFeePerp), MAKER_1_MARGIN);
+        uint256 posId = highLiqFeePerp.openMaker(belowRange);
+        vm.stopPrank();
+
+        PositionPreview memory before = highLiqFeePerp.previewPosition(posId);
+        assertTrue(before.liquidatable);
+        uint256 recipientBefore = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT);
+        uint256 ownerBefore = USDC.balanceOf(MAKER_1_HOLDER);
+        uint128 badDebtBefore = highLiqFeePerp.solvencyState().badDebt;
+
+        vm.recordLogs();
+        vm.prank(LIQUIDATOR);
+        highLiqFeePerp.liquidateMaker(posId, LIQUIDATION_FEE_RECIPIENT, fullMakerLiquidity(highLiqFeePerp, posId));
+        uint256 eventFee = _liqFeeFromLogs(address(highLiqFeePerp), vm.getRecordedLogs(), MakerLiquidated.selector);
+
+        uint256 paid = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT) - recipientBefore;
+        uint256 ownerPaid = USDC.balanceOf(MAKER_1_HOLDER) - ownerBefore;
+        assertEq(eventFee, paid);
+        assertEq(highLiqFeePerp.positionOwner(posId), address(0), "true close burns the position");
+        assertEq(highLiqFeePerp.solvencyState().badDebt, badDebtBefore);
+        assertLt(paid, before.nominalLiqFee);
+        assertGt(paid, 0);
+        assertEq(ownerPaid, 0, "cap takes remaining cash");
     }
 
     function test_liquidateMaker_Reverts_ZeroLiquidityAmount() public {
@@ -373,5 +425,15 @@ contract LiquidateMakerTest is Base {
                 openWithdrawalConfig()
             )
         );
+    }
+
+    function _liqFeeFromLogs(address market, Vm.Log[] memory logs, bytes32 sig) internal pure returns (uint256 fee) {
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].emitter == market && logs[i].topics[0] == sig) {
+                (, fee) = abi.decode(logs[i].data, (uint128, uint256));
+                return fee;
+            }
+        }
+        revert("missing liquidation event");
     }
 }

@@ -5,6 +5,7 @@ import {Base} from "../../UnitBase.sol";
 import {Perp} from "../../../src/Perp.sol";
 import {IPriceImpact} from "../../../src/interfaces/modules/IPriceImpact.sol";
 import {IPricing} from "../../../src/interfaces/modules/IPricing.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "../../../src/libraries/Constants.sol";
 import "../../../src/libraries/Errors.sol";
@@ -13,7 +14,7 @@ import "../../../src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {FlatFees, FlatMarginRatios} from "../../utils/PerpTestModules.sol";
+import {FlatFees, FlatMarginRatios, WidePriceImpact} from "../../utils/PerpTestModules.sol";
 
 contract NarrowPriceImpact is IPriceImpact {
     using FixedPointMathLib for *;
@@ -99,9 +100,14 @@ contract LiquidateTakerTest is Base {
         perp.touch();
 
         uint128 perpAmount = fullTakerAmount(taker1PosId);
+        PositionPreview memory before = perp.previewPosition(taker1PosId);
+        uint256 expectedLiqFee =
+            uint256(perpAmount).fullMulDiv(before.markPrice, Q96).fullMulDiv(modules.fees.liqFee(), E6);
 
+        vm.recordLogs();
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
+        uint256 eventFee = _liqFeeFromLogs(address(perp), vm.getRecordedLogs(), TakerLiquidated.selector);
 
         Position memory taker1PosAfter = position(perp, taker1PosId);
         Taker memory taker1After = takerDetails(perp, taker1PosId);
@@ -110,7 +116,9 @@ contract LiquidateTakerTest is Base {
         assertEq(taker1PosAfter.delta.amount1(), 0);
         assertEq(taker1After.lastLongUtilPaymentsX96, 0);
         assertEq(taker1After.lastShortUtilPaymentsX96, 0);
-        assertGt(USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT), liquidationFeeRecipientBalanceBefore);
+        uint256 paid = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT) - liquidationFeeRecipientBalanceBefore;
+        assertEq(paid, expectedLiqFee, "sufficient leftover equity pays the nominal fee");
+        assertEq(eventFee, paid);
         uint128 badDebtAfter = perp.solvencyState().badDebt;
         assertEq(badDebtAfter, 0);
     }
@@ -126,12 +134,14 @@ contract LiquidateTakerTest is Base {
         perp.touch();
 
         uint128 perpAmount = fullTakerAmount(taker1PosId);
+        uint256 recipientBefore = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT);
 
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
 
-        uint128 badDebtAfter = perp.solvencyState().badDebt;
-        assertGt(badDebtAfter, 0);
+        assertGt(perp.solvencyState().badDebt, 0);
+        assertEq(USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT), recipientBefore, "underwater close pays no reward");
+        assertEq(perp.positionOwner(taker1PosId), address(0));
     }
 
     /// @dev M-05 regression: while bad debt exists, a surviving taker's swap fees are partly
@@ -244,14 +254,23 @@ contract LiquidateTakerTest is Base {
 
         Position memory taker1PosBefore = position(perp, taker1PosId);
         uint128 perpAmount = fullTakerAmount(taker1PosId) / 10;
+        uint256 recipientBefore = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT);
+        PositionPreview memory before = perp.previewPosition(taker1PosId);
+        uint256 expectedNominal =
+            uint256(perpAmount).fullMulDiv(before.markPrice, Q96).fullMulDiv(modules.fees.liqFee(), E6);
 
+        vm.recordLogs();
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
+        uint256 eventFee = _liqFeeFromLogs(address(perp), vm.getRecordedLogs(), TakerLiquidated.selector);
 
         Position memory taker1PosAfter = position(perp, taker1PosId);
         assertEq(taker1PosAfter.delta.amount0(), taker1PosBefore.delta.amount0() - int128(perpAmount));
         assertEq(perp.positionOwner(taker1PosId), TAKER_1_HOLDER);
-        assertGt(USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT), 0);
+        uint256 paid = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT) - recipientBefore;
+        assertEq(eventFee, paid);
+        assertLe(paid, expectedNominal);
+        assertGt(paid, 0);
     }
 
     function test_liquidateTaker_PartialSucceedsWhenFullCloseExceedsPriceImpact() public {
@@ -356,14 +375,17 @@ contract LiquidateTakerTest is Base {
         uint256 expectedLiqFee =
             uint256(perpAmount).fullMulDiv(preActionMark, Q96).fullMulDiv(modules.fees.liqFee(), E6);
 
-        vm.expectEmit(true, false, false, true, address(perp));
-        emit TakerLiquidated(taker1PosId, perpAmount, expectedLiqFee);
-
+        uint256 recipientBefore = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT);
+        vm.recordLogs();
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
+        uint256 eventFee = _liqFeeFromLogs(address(perp), vm.getRecordedLogs(), TakerLiquidated.selector);
 
         (,, uint256 postAmmPrice,) = perp.poolState();
         assertLt(postAmmPrice, preAmmPrice);
+        uint256 paid = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT) - recipientBefore;
+        assertEq(paid, expectedLiqFee, "sufficient leftover equity pays the pre-action-mark nominal");
+        assertEq(eventFee, paid);
     }
 
     function test_liquidateTaker_Reverts_PositionDoesNotExist() public {
@@ -406,10 +428,92 @@ contract LiquidateTakerTest is Base {
         uint256 highLiqFeeTakerPosId = highLiqFeePerp.openTaker(taker1Params);
         vm.stopPrank();
 
+        PositionPreview memory before = highLiqFeePerp.previewPosition(highLiqFeeTakerPosId);
+        assertTrue(before.liquidatable);
+        assertGt(before.equity, 0);
+        assertLt(before.payableLiqFee, before.nominalLiqFee, "pre-action equity is below nominal");
+
+        uint256 recipientBefore = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT);
+        uint256 ownerBefore = USDC.balanceOf(TAKER_1_HOLDER);
+        uint128 badDebtBefore = highLiqFeePerp.solvencyState().badDebt;
+        uint80 insuranceBefore = highLiqFeePerp.feeFund().insurance;
+
+        vm.recordLogs();
         vm.prank(LIQUIDATOR);
         highLiqFeePerp.liquidateTaker(
             highLiqFeeTakerPosId, LIQUIDATION_FEE_RECIPIENT, fullTakerAmount(highLiqFeePerp, highLiqFeeTakerPosId)
         );
+        uint256 eventFee = _liqFeeFromLogs(address(highLiqFeePerp), vm.getRecordedLogs(), TakerLiquidated.selector);
+
+        uint256 paid = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT) - recipientBefore;
+        assertEq(eventFee, paid);
+        assertGt(paid, 0);
+        assertLt(paid, before.payableLiqFee, "swap/execution losses are deducted before the cap");
+        assertEq(USDC.balanceOf(TAKER_1_HOLDER), ownerBefore, "leftover equity went to the fee, not the owner");
+        assertEq(highLiqFeePerp.solvencyState().badDebt, badDebtBefore, "reward did not mint bad debt");
+        assertGe(highLiqFeePerp.feeFund().insurance, insuranceBefore, "reward did not consume insurance");
+        assertEq(highLiqFeePerp.positionOwner(highLiqFeeTakerPosId), address(0));
+    }
+
+    function test_liquidateTaker_SelfLiquidationCannotExtractMoreThanEquity() public {
+        Perp highLiqFeePerp = deployPerpWithLiqFee(1e6, "taker-self-liq");
+        _seedBook(highLiqFeePerp);
+        uint256 posId = _openTaker(highLiqFeePerp, TAKER_1_OPENER, taker1Params);
+
+        PositionPreview memory before = highLiqFeePerp.previewPosition(posId);
+        uint256 holderBefore = USDC.balanceOf(TAKER_1_HOLDER);
+
+        vm.prank(TAKER_1_HOLDER);
+        highLiqFeePerp.liquidateTaker(posId, TAKER_1_HOLDER, fullTakerAmount(highLiqFeePerp, posId));
+
+        uint256 extracted = USDC.balanceOf(TAKER_1_HOLDER) - holderBefore;
+        assertLt(extracted, before.nominalLiqFee, "cannot extract the uncapped notional fee");
+        assertLe(extracted, before.payableLiqFee);
+        assertEq(highLiqFeePerp.positionOwner(posId), address(0));
+    }
+
+    function test_liquidateTaker_ExistingBadDebtHaircutsFundedReward() public {
+        Perp highLiqFeePerp = deployPerpWithLiqFee(1e6, "taker-baddebt-haircut");
+        _seedBook(highLiqFeePerp);
+
+        uint256 thinId = _openTaker(highLiqFeePerp, TAKER_1_OPENER, taker1Params);
+
+        updateBeacon(INITIAL_INDEX * 1 / 2);
+        highLiqFeePerp.touch();
+        skip(1 hours);
+        highLiqFeePerp.touch();
+        skip(1 days);
+        highLiqFeePerp.touch();
+
+        vm.prank(LIQUIDATOR);
+        highLiqFeePerp.liquidateTaker(thinId, LIQUIDATION_FEE_RECIPIENT, fullTakerAmount(highLiqFeePerp, thinId));
+        uint128 badDebt = highLiqFeePerp.solvencyState().badDebt;
+        assertGt(badDebt, 0, "seed bad debt");
+
+        updateBeacon(INITIAL_INDEX);
+        highLiqFeePerp.touch();
+
+        WidePriceImpact wide = new WidePriceImpact();
+        vm.prank(address(marketGovernor));
+        highLiqFeePerp.setPriceImpactModule(wide);
+
+        OpenTakerParams memory solvent = taker1Params;
+        solvent.holder = TAKER_2_HOLDER;
+        uint256 solventId = _openTaker(highLiqFeePerp, TAKER_2_OPENER, solvent);
+        PositionPreview memory before = highLiqFeePerp.previewPosition(solventId);
+        assertTrue(before.liquidatable);
+        assertGt(before.payableLiqFee, 0);
+
+        uint256 recipientBefore = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT);
+        vm.recordLogs();
+        vm.prank(LIQUIDATOR);
+        highLiqFeePerp.liquidateTaker(solventId, LIQUIDATION_FEE_RECIPIENT, fullTakerAmount(highLiqFeePerp, solventId));
+        uint256 eventFee = _liqFeeFromLogs(address(highLiqFeePerp), vm.getRecordedLogs(), TakerLiquidated.selector);
+
+        uint256 received = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT) - recipientBefore;
+        assertGt(eventFee, 0, "solvent close pays a funded reward");
+        assertLt(received, eventFee, "existing bad debt haircuts the funded reward");
+        assertLt(highLiqFeePerp.solvencyState().badDebt, badDebt, "haircut extinguishes bad debt");
     }
 
     function test_liquidateTaker_Reverts_ZeroAmount() public {
@@ -540,5 +644,40 @@ contract LiquidateTakerTest is Base {
                 openWithdrawalConfig()
             )
         );
+    }
+
+    function _seedBook(Perp targetPerp) internal {
+        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.startPrank(MAKER_1_OPENER);
+        USDC.safeApprove(address(targetPerp), MAKER_1_MARGIN);
+        targetPerp.openMaker(maker1Params);
+        vm.stopPrank();
+
+        deal(USDC, MAKER_2_OPENER, MAKER_2_MARGIN);
+        vm.startPrank(MAKER_2_OPENER);
+        USDC.safeApprove(address(targetPerp), MAKER_2_MARGIN);
+        targetPerp.openMaker(maker2Params);
+        vm.stopPrank();
+    }
+
+    function _openTaker(Perp targetPerp, address opener, OpenTakerParams memory params)
+        internal
+        returns (uint256 posId)
+    {
+        deal(USDC, opener, params.margin);
+        vm.startPrank(opener);
+        USDC.safeApprove(address(targetPerp), params.margin);
+        posId = targetPerp.openTaker(params);
+        vm.stopPrank();
+    }
+
+    function _liqFeeFromLogs(address market, Vm.Log[] memory logs, bytes32 sig) internal pure returns (uint256 fee) {
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].emitter == market && logs[i].topics[0] == sig) {
+                (, fee) = abi.decode(logs[i].data, (uint128, uint256));
+                return fee;
+            }
+        }
+        revert("missing liquidation event");
     }
 }

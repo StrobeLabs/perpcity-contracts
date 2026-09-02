@@ -109,10 +109,11 @@ Changing the module or its outputs only affects positions opened or converted af
 
 Gates that differ in subtle, deliberate ways:
 
-- Liquidation eligibility subtracts the prospective liquidation fee from equity, then compares against
-  `liqMarginRatio`. The forced close *additionally* charges swap fees on closed volume and realizes slippage,
-  all from margin. Taker `liq` must therefore sit comfortably above liquidation-fee rate + total swap-fee rate +
-  a slippage allowance, or boundary liquidations mint bad debt.
+- Liquidation eligibility subtracts the prospective (nominal) liquidation fee from equity, then compares against
+  `liqMarginRatio`. The paid fee is `min(nominal, max(post-action equity, 0))` and cannot itself consume insurance
+  or mint bad debt. The forced close *additionally* charges swap fees on closed volume and realizes slippage,
+  all from margin. Taker `liq` must therefore sit comfortably above total swap-fee rate + a slippage allowance,
+  or boundary liquidations mint bad debt.
 - The backstop restoration gate checks **full** equity against `liqMarginRatio` without subtracting the fee. It
   is a floor, not a safety guarantee — a minimum-accepted backstop can be liquidatable in the next transaction.
 - Partial liquidation additionally requires `healthImproved`.
