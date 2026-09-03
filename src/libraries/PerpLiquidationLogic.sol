@@ -66,7 +66,8 @@ library PerpLiquidationLogic {
         unchecked {
             equityBefore = marginBeforeLiqFee + pnlBefore;
         }
-        if (PerpLogic.isHealthy(equityBefore - liqFeeAmt, valBefore, pos.liqMarginRatio)) revert NotLiquidatable();
+        (, uint24 liqMr,) = s.modules.marginRatios.makerMarginRatios();
+        require(!PerpLogic.isHealthy(equityBefore - liqFeeAmt, valBefore, liqMr), NotLiquidatable());
 
         unchecked {
             maker.liquidity = oldLiquidity - liquidityAmount;
@@ -115,8 +116,6 @@ library PerpLiquidationLogic {
             } else {
                 pos.margin = netMargin.toUint256().toUint128();
             }
-            (pos.initMarginRatio, pos.liqMarginRatio, pos.backstopMarginRatio) =
-                s.modules.marginRatios.takerMarginRatios();
             s.positions[posId] = pos;
             s.takers[posId] = PerpLogic.currentTaker(s);
             PerpLogic.updateOpenInterest(s, 0, pos.delta.amount0());
@@ -141,8 +140,8 @@ library PerpLiquidationLogic {
     /// while liquidation eligibility subtracts the prospective liquidation fee from equity first.
     /// A backstop near the accepted minimum can therefore leave the received position immediately
     /// liquidatable in the next transaction. Backstoppers who intend to keep the position should
-    /// size marginIn to clear liqMarginRatio plus the full-size liquidation fee (or restore to the
-    /// initial margin ratio); the gate here is a floor, not a safety guarantee.
+    /// size marginIn to clear the liquidation margin ratio plus the full-size liquidation fee (or
+    /// restore to the initial margin ratio); the gate here is a floor, not a safety guarantee.
     function backstopMaker(PerpStorage storage s, PoolId poolId, uint256 posId, uint128 marginIn, address posRecipient)
         external
     {
@@ -171,12 +170,12 @@ library PerpLiquidationLogic {
         maker.lastLongUtilEarningsX96 = s.cumls.longUtilEarningsX96;
         maker.lastShortUtilEarningsX96 = s.cumls.shortUtilEarningsX96;
 
-        uint256 mark = PerpLogic.markPrice(s.modules.pricing, snap.spots, snap.emas);
         (uint256 val, int256 pnl) =
-            PerpLogic.valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, mark);
+            PerpLogic.valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
 
-        if (PerpLogic.isHealthy(marginBefore + pnl, val, pos.backstopMarginRatio)) revert NotLiquidatable();
-        if (!PerpLogic.isHealthy(pos.margin.toInt256() + pnl, val, pos.liqMarginRatio)) revert MarginRatioTooLow();
+        (, uint24 liqMr, uint24 backstopMr) = s.modules.marginRatios.makerMarginRatios();
+        require(!PerpLogic.isHealthy(marginBefore + pnl, val, backstopMr), NotLiquidatable());
+        require(PerpLogic.isHealthy(pos.margin.toInt256() + pnl, val, liqMr), MarginRatioTooLow());
 
         s.positions[posId] = pos;
         s.makers[posId] = maker;
@@ -223,7 +222,8 @@ library PerpLiquidationLogic {
         unchecked {
             equityBefore = settledMargin + pnlBefore;
         }
-        if (PerpLogic.isHealthy(equityBefore - liqFeeAmt, valBefore, pos.liqMarginRatio)) revert NotLiquidatable();
+        (, uint24 liqMr,) = s.modules.marginRatios.takerMarginRatios();
+        require(!PerpLogic.isHealthy(equityBefore - liqFeeAmt, valBefore, liqMr), NotLiquidatable());
 
         int256 perpDelta = oldPerpDelta > 0 ? -perpAmount.toInt256() : perpAmount.toInt256();
         SwapResult memory sr = PerpAmmLogic.swap(s, poolId, perpDelta, snap);
@@ -272,8 +272,8 @@ library PerpLiquidationLogic {
     /// while liquidation eligibility subtracts the prospective liquidation fee from equity first.
     /// A backstop near the accepted minimum can therefore leave the received position immediately
     /// liquidatable in the next transaction. Backstoppers who intend to keep the position should
-    /// size marginIn to clear liqMarginRatio plus the full-size liquidation fee (or restore to the
-    /// initial margin ratio); the gate here is a floor, not a safety guarantee.
+    /// size marginIn to clear the liquidation margin ratio plus the full-size liquidation fee (or
+    /// restore to the initial margin ratio); the gate here is a floor, not a safety guarantee.
     function backstopTaker(PerpStorage storage s, PoolId poolId, uint256 posId, uint128 marginIn, address posRecipient)
         external
     {
@@ -290,14 +290,14 @@ library PerpLiquidationLogic {
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
         taker = PerpLogic.currentTaker(s);
 
-        (uint256 val, int256 pnl) =
-            PerpLogic.valPnl(pos.delta, PerpLogic.markPrice(s.modules.pricing, snap.spots, snap.emas));
+        (uint256 val, int256 pnl) = PerpLogic.valPnl(pos.delta, snap.markPrice);
 
-        if (PerpLogic.isHealthy(netMargin + pnl, val, pos.backstopMarginRatio)) revert NotLiquidatable();
+        (, uint24 liqMr, uint24 backstopMr) = s.modules.marginRatios.takerMarginRatios();
+        require(!PerpLogic.isHealthy(netMargin + pnl, val, backstopMr), NotLiquidatable());
         unchecked {
             pos.margin = (netMargin + marginIn.toInt256()).toUint256().toUint128();
         }
-        if (!PerpLogic.isHealthy(pos.margin.toInt256() + pnl, val, pos.liqMarginRatio)) revert MarginRatioTooLow();
+        require(PerpLogic.isHealthy(pos.margin.toInt256() + pnl, val, liqMr), MarginRatioTooLow());
 
         s.positions[posId] = pos;
         s.takers[posId] = taker;

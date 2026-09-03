@@ -86,18 +86,35 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 /// includes the incoming collateral. New insurance inflows repay bad debt before increasing the insurance balance.
 ///
 /// @dev MARGIN RATIOS, LIQUIDATIONS & BACKSTOPS
-/// Opened or converted positions must satisfy initial margin requirements, and live positions store liquidation and
-/// backstop thresholds from the MarginRatios module. Liquidation is permissionless once a position falls below its
-/// liquidation threshold and pays the liquidator a fee from position margin. Backstopping is permissionless once a
-/// position falls below its backstop threshold; the backstopper adds margin, must restore the position above its
-/// liquidation threshold, and has the position reassigned to them by Perp. A full liquidation that pays residual
-/// equity to a position owner may revert if that owner cannot receive USDC; such positions can still become eligible
-/// for backstopping once they fall below the backstop threshold.
+/// Margin ratios are live values, never persisted on positions: every gate — open, adjustment, conversion,
+/// liquidation and backstop eligibility, previews — reads the applicable maker or taker tuple from the MarginRatios
+/// module at the start of the action and uses that same tuple throughout. Ratio updates therefore apply immediately
+/// to all outstanding positions, which is why the module must timelock its updates and the market governor must be a
+/// delayed authority (see IMarginRatios LIVE SEMANTICS).
+///
+/// Voluntary opens and adjustments pass one exposure-aware gate (checkActionHealth) after all fees and funding are
+/// settled, with pre- and post-action health measured at the same frozen snapshot mark so the comparison isolates
+/// the requested action from price movement. An action is allowed when post-action health meets the live initial
+/// margin ratio, or — as a repair — when it creates no new exposure, does not withdraw margin without reducing
+/// exposure, and leaves health no worse. New exposure means opening from zero, flipping taker side, growing the
+/// absolute taker perp balance, or adding maker liquidity. The repair comparison uses ordinary settled equity,
+/// preserves its sign, and compares exact cross-multiplied ratios rather than E6-rounded values. The initial-margin
+/// branch instead excludes favorable mark-versus-execution PnL created by the action itself, so a dislocated AMM
+/// cannot mint opening collateral; adverse basis and pre-existing PnL always count. Full closes settle normally,
+/// outside the gate.
+///
+/// Liquidation is permissionless once a position falls below the liquidation threshold and pays the liquidator a fee
+/// from position margin. Backstopping is permissionless once a position falls below the backstop threshold; the
+/// backstopper adds margin, must restore the position above the liquidation threshold, and has the position
+/// reassigned to them by Perp. A full liquidation that pays residual equity to a position owner may revert if that
+/// owner cannot receive USDC; such positions can still become eligible for backstopping once they fall below the
+/// backstop threshold.
 ///
 /// The backstop restoration gate checks full equity against the liquidation margin ratio, whereas liquidation
 /// eligibility subtracts the prospective liquidation fee from equity first. The gate is therefore a floor, not a
 /// safety guarantee: a minimum-accepted backstop can be liquidatable in the very next transaction, and backstoppers
-/// are responsible for sizing the added margin above liqMarginRatio plus the liquidation fee if they intend to hold.
+/// are responsible for sizing the added margin above the liquidation margin ratio plus the liquidation fee if they
+/// intend to hold.
 ///
 /// Taker liquidation eligibility subtracts only the explicit (nominal) liquidation fee from equity; the forced close
 /// then also charges swap fees on the closed volume and realizes slippage, all from position margin. The fee actually
@@ -108,15 +125,6 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 ///
 /// Partial taker liquidation compares pre and post-health using the same snap.markPrice. The liquidation swap may
 /// refresh AMM rate but does not evaluate the remaining exposure using the latest price.
-///
-/// Margin ratios are snapshots, not live values: init/liq/backstop thresholds are read from the MarginRatios module
-/// only when a position's risk profile is created — maker open, taker open, or maker-to-taker conversion — and are
-/// stored on the position. Margin and exposure adjustments (including adjustTaker exposure increases) re-check health
-/// against the stored thresholds without resampling, and liquidation and backstop eligibility use the stored values.
-/// A module output change, or swapping the module itself, therefore only governs positions opened or converted
-/// afterwards; existing positions are grandfathered at their recorded tiers even when they enlarge exposure. Dynamic
-/// or skew-aware margin modules that expect live tier enforcement on outstanding positions are unsupported by these
-/// semantics and must not be used expecting otherwise (see IMarginRatios SNAPSHOT SEMANTICS).
 ///
 /// Risk checks also enforce utilization bounds and price-impact bounds. Trades or liquidity removals revert if they
 /// would leave taker open interest above available capacity. Swaps revert if the post-swap AMM price is outside the
@@ -158,8 +166,7 @@ library PerpLogic {
         checkCapacityIncrement(cap);
         updateCapacity(s, cap, true);
 
-        (uint24 initMr, uint24 liqMr, uint24 backstopMr) = s.modules.marginRatios.makerMarginRatios();
-        s.positions[posId] = Position(delta, p.margin, initMr, liqMr, backstopMr, s.cumls.fundingX96);
+        s.positions[posId] = Position(delta, p.margin, s.cumls.fundingX96);
 
         s.makers[posId] = Maker({
             tickLower: p.tickLower,
@@ -175,7 +182,9 @@ library PerpLogic {
         });
 
         (uint256 val, int256 pnl) = valPnl(delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity, snap.markPrice);
-        if (!isHealthy(p.margin.toInt256() + pnl, val, initMr)) revert MarginRatioTooLow();
+        (uint24 initMr,,) = s.modules.marginRatios.makerMarginRatios();
+        // An open's entire PnL is action-created basis, and there is no prior position to repair.
+        checkActionHealth(initMr, false, 0, 0, p.margin.toInt256() + pnl, val, pnl);
 
         refreshRatesAndEmas(s, snap.spots, snap.emas);
         transferMargin(s, p.margin.toInt128(), address(this));
@@ -204,11 +213,16 @@ library PerpLogic {
         MakerFunding memory makerFunding = makerCumlFunding(s, maker.tickLower, maker.tickUpper, snap.tick);
         MakerTimeFees memory timeFees = makerFeesAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
 
+        int256 preSettledMargin;
         unchecked {
-            pos.margin =
-                (pos.margin.toInt256() + p.marginDelta + lpFees.toInt256() - timeFees.total).toUint256().toUint128();
+            preSettledMargin = pos.margin.toInt256() + lpFees.toInt256() - timeFees.total;
         }
-        pos.delta = pos.delta + delta;
+        Delta oldDelta = pos.delta;
+
+        unchecked {
+            pos.margin = (preSettledMargin + p.marginDelta).toUint256().toUint128();
+        }
+        pos.delta = oldDelta + delta;
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
 
         unchecked {
@@ -234,10 +248,23 @@ library PerpLogic {
         transferMargin(s, p.marginDelta, msg.sender);
 
         if (maker.liquidity != 0) {
+            (uint256 preVal, int256 prePnl) =
+                valPnl(oldDelta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, oldLiquidity, snap.markPrice);
             (uint256 val, int256 pnl) =
                 valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
-            uint24 refMr = p.marginDelta < 0 ? pos.initMarginRatio : pos.liqMarginRatio;
-            if (!isHealthy(pos.margin.toInt256() + pnl, val, refMr)) revert MarginRatioTooLow();
+            (uint24 initMr,,) = s.modules.marginRatios.makerMarginRatios();
+            // Adding liquidity creates new maker exposure, and a withdrawal without a liquidity reduction is
+            // not a repair; both must meet the live initial ratio outright.
+            bool repairEligible = p.liquidityDelta < 0 || (p.liquidityDelta == 0 && p.marginDelta >= 0);
+            checkActionHealth(
+                initMr,
+                repairEligible,
+                preSettledMargin + prePnl,
+                preVal,
+                pos.margin.toInt256() + pnl,
+                val,
+                pnl - prePnl
+            );
 
             s.positions[p.posId] = pos;
             s.makers[p.posId] = maker;
@@ -264,11 +291,8 @@ library PerpLogic {
                 // values the full residual position; folding it into margin demanded quote
                 // prepayment even when the perp leg left the position solvent.
                 (uint256 val, int256 pnl) = valPnl(pos.delta, snap.markPrice);
-                (uint24 initMr, uint24 liqMr, uint24 backstopMr) = s.modules.marginRatios.takerMarginRatios();
-                pos.initMarginRatio = initMr;
-                pos.liqMarginRatio = liqMr;
-                pos.backstopMarginRatio = backstopMr;
-                if (!isHealthy(pos.margin.toInt256() + pnl, val, initMr)) revert MarginRatioTooLow();
+                (uint24 takerInitMr,,) = s.modules.marginRatios.takerMarginRatios();
+                require(isHealthy(pos.margin.toInt256() + pnl, val, takerInitMr), MarginRatioTooLow());
 
                 Taker memory taker = currentTaker(s);
 
@@ -334,22 +358,21 @@ library PerpLogic {
         SwapResult memory sr = PerpAmmLogic.swap(s, poolId, p.perpDelta, snap);
         checkTakerAmountLimits(sr.delta, p.amt1Limit);
 
-        PricePair memory newSpots = applyTakerSwapState(s, snap, 0, sr.delta.amount0(), sr);
+        applyTakerSwapState(s, snap, 0, sr.delta.amount0(), sr);
 
         int256 netMargin;
         unchecked {
             netMargin = p.margin.toInt256() - sr.totalFeeAmt;
         }
         if (netMargin < INT_MIN_OPENING_MARGIN) revert MarginTooLow();
-        (uint24 initMr, uint24 liquidationMr, uint24 backstopMr) = s.modules.marginRatios.takerMarginRatios();
 
-        s.positions[posId] = Position(
-            sr.delta, netMargin.toUint256().toUint128(), initMr, liquidationMr, backstopMr, s.cumls.fundingX96
-        );
+        s.positions[posId] = Position(sr.delta, netMargin.toUint256().toUint128(), s.cumls.fundingX96);
         s.takers[posId] = currentTaker(s);
 
-        (uint256 val, int256 pnl) = valPnl(sr.delta, markPrice(s.modules.pricing, newSpots, s.emas));
-        if (!isHealthy(netMargin + pnl, val, initMr)) revert MarginRatioTooLow();
+        (uint256 val, int256 pnl) = valPnl(sr.delta, snap.markPrice);
+        (uint24 initMr,,) = s.modules.marginRatios.takerMarginRatios();
+        // An open's entire PnL is action-created basis, and there is no prior position to repair.
+        checkActionHealth(initMr, false, 0, 0, netMargin + pnl, val, pnl);
 
         removeSwapFeesFromMargin(s, sr);
         emit TakerOpened(posId, p.holder, p.margin, sr);
@@ -375,15 +398,20 @@ library PerpLogic {
         SwapResult memory sr = PerpAmmLogic.swap(s, poolId, p.perpDelta, snap);
         checkTakerAmountLimits(sr.delta, p.amt1Limit);
 
+        int128 oldPerpBalance = pos.delta.amount0();
         Delta netDelta = pos.delta + sr.delta;
-        PricePair memory newSpots = applyTakerSwapState(s, snap, pos.delta.amount0(), netDelta.amount0(), sr);
+        applyTakerSwapState(s, snap, oldPerpBalance, netDelta.amount0(), sr);
 
         (int256 accruedFees, int256 funding, uint256 util) = takerFeesAccrued(s, taker, pos);
+        int256 preSettledMargin;
         int256 netMargin;
         unchecked {
-            netMargin = pos.margin.toInt128() + p.marginDelta - accruedFees - sr.totalFeeAmt;
+            preSettledMargin = pos.margin.toInt256() - accruedFees;
+            netMargin = preSettledMargin + p.marginDelta - sr.totalFeeAmt;
         }
         removeSwapFeesFromMargin(s, sr);
+
+        (uint256 preVal, int256 prePnl) = valPnl(pos.delta, snap.markPrice);
 
         pos.delta = netDelta;
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
@@ -396,9 +424,14 @@ library PerpLogic {
             if (netMargin < 0) revert NegativeMargin();
             pos.margin = netMargin.toUint256().toUint128();
 
-            (uint256 val, int256 pnl) = valPnl(netDelta, markPrice(s.modules.pricing, newSpots, s.emas));
-            uint24 refMr = p.marginDelta < 0 ? pos.initMarginRatio : pos.liqMarginRatio;
-            if (!isHealthy(netMargin + pnl, val, refMr)) revert MarginRatioTooLow();
+            (uint256 val, int256 pnl) = valPnl(netDelta, snap.markPrice);
+            (, int256 tradePnl) = valPnl(sr.delta, snap.markPrice);
+            (uint24 initMr,,) = s.modules.marginRatios.takerMarginRatios();
+            // Any new exposure requires the live initial ratio, and so does a withdrawal that does not
+            // shrink the perp balance; only genuine repairs may ride the health-non-worsening branch.
+            bool repairEligible = !createsNewExposure(oldPerpBalance, netDelta.amount0())
+                && (p.marginDelta >= 0 || netDelta.amount0().abs() < oldPerpBalance.abs());
+            checkActionHealth(initMr, repairEligible, preSettledMargin + prePnl, preVal, netMargin + pnl, val, tradePnl);
 
             s.positions[p.posId] = pos;
             s.takers[p.posId] = taker;
@@ -596,6 +629,61 @@ library PerpLogic {
             : beforeMag.fullMulGt(afterDen, afterMag, beforeDen);
     }
 
+    /// @dev Whether a voluntary taker adjustment creates new exposure: opening from flat, flipping side, or
+    /// increasing the absolute perp balance. A side flip always counts, even when the new balance is smaller,
+    /// because it is a new position on the opposite side.
+    function createsNewExposure(int256 oldPerpBalance, int256 newPerpBalance) internal pure returns (bool) {
+        if (newPerpBalance == 0) return false;
+        if (oldPerpBalance == 0 || (oldPerpBalance < 0) != (newPerpBalance < 0)) return true;
+        return newPerpBalance.abs() > oldPerpBalance.abs();
+    }
+
+    /// @dev The exposure-aware health gate for every voluntary open and adjustment (see MARGIN RATIOS docs). All
+    /// inputs are measured at the action's frozen snapshot mark. actionPnl is the mark-versus-execution PnL created
+    /// by the action itself (the swap's basis for takers, the inventory-valuation increment for makers, an open's
+    /// entire PnL): its favorable part is excluded from the initial-margin equity so an action cannot fund its own
+    /// margin, while the repair branch compares ordinary settled equity. Opens pass repairEligible = false — there
+    /// is no prior position to repair — which makes the pre-action inputs irrelevant.
+    function checkActionHealth(
+        uint24 initMr,
+        bool repairEligible,
+        int256 preEquity,
+        uint256 preVal,
+        int256 postEquity,
+        uint256 postVal,
+        int256 actionPnl
+    ) internal pure {
+        int256 favorableActionPnl = actionPnl > 0 ? actionPnl : int256(0);
+        if (isHealthy(postEquity - favorableActionPnl, postVal, initMr)) return;
+        if (repairEligible && healthNotWorse(preEquity, preVal, postEquity, postVal)) return;
+        revert MarginRatioTooLow();
+    }
+
+    /// @dev Exact signed comparison equityAfter / valAfter >= equityBefore / valBefore, cross-multiplied through
+    /// fullMulDiv's 512-bit intermediate: flooring the quotient is harmless against an integer threshold
+    /// (floor(a * b / d) >= c if a * b >= c * d), so E6 rounding cannot mask a health decrease, and non-positive
+    /// equity keeps its ordering instead of being floored to zero. A zero value falls back to 1 — the same
+    /// convention as isHealthy and healthImproved, defining a valueless position's health as its bare equity — so a
+    /// zero denominator cannot vacuously satisfy the comparison. fullMulDiv reverts if the quotient itself exceeds
+    /// uint256, which requires magnitudes far beyond any real market; that failure is a revert, never a wrong
+    /// comparison.
+    function healthNotWorse(int256 equityBefore, uint256 valBefore, int256 equityAfter, uint256 valAfter)
+        internal
+        pure
+        returns (bool)
+    {
+        if (valBefore == 0) valBefore = 1;
+        if (valAfter == 0) valAfter = 1;
+        if (equityBefore < 0 && equityAfter >= 0) return true;
+        if (equityAfter < 0 && equityBefore >= 0) return false;
+        if (equityAfter >= 0) {
+            // both non-negative: equityAfter * valBefore >= equityBefore * valAfter
+            return equityAfter.toUint256().fullMulDiv(valBefore, valAfter) >= equityBefore.toUint256();
+        }
+        // both negative: -|after| / valAfter >= -|before| / valBefore <=> |before| * valAfter >= |after| * valBefore
+        return equityBefore.abs().fullMulDiv(valAfter, valBefore) >= equityAfter.abs();
+    }
+
     function calcCapacity(uint160 sqrtAmmPrice, uint160 sqrtPriceLower, uint160 sqrtPriceUpper, uint128 liquidity)
         internal
         pure
@@ -709,9 +797,9 @@ library PerpLogic {
         int128 oldPerpDelta,
         int128 newPerpDelta,
         SwapResult memory sr
-    ) internal returns (PricePair memory newSpots) {
+    ) internal {
         updateOpenInterest(s, oldPerpDelta, newPerpDelta);
-        newSpots = PricePair(uint128(sr.ammPrice), snap.spots.index);
+        PricePair memory newSpots = PricePair(uint128(sr.ammPrice), snap.spots.index);
         refreshRatesAndEmas(s, newSpots, snap.emas);
     }
 

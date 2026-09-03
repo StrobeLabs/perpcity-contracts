@@ -119,21 +119,14 @@ struct PerpStorage {
 
 /* POSITION STATE */
 
-/// @dev Base position state shared by makers and takers.
+/// @dev Base position state shared by makers and takers. Risk thresholds are not stored: every health,
+/// liquidation, and backstop check reads the live MarginRatios module for the position's current side
+/// (see IMarginRatios LIVE SEMANTICS).
 struct Position {
     /// @dev Signed perp and USD inventory or debt.
     BalanceDelta delta;
     /// @dev Settled collateral backing the position.
     uint128 margin;
-    /// @dev Risk thresholds below are scaled by 1e6 and sampled from the MarginRatios module once, at open or
-    /// maker-to-taker conversion; adjustments, liquidations, and backstops check the stored values without
-    /// resampling (see IMarginRatios SNAPSHOT SEMANTICS).
-    /// @dev Initial margin threshold.
-    uint24 initMarginRatio;
-    /// @dev Liquidation threshold.
-    uint24 liqMarginRatio;
-    /// @dev Backstop threshold.
-    uint24 backstopMarginRatio;
     /// @dev Funding checkpoint for base perp exposure.
     int256 lastCumlFundingX96;
 }
@@ -281,7 +274,7 @@ struct PositionPreview {
     int256 unrealizedPnl;
     /// @dev settledMargin + unrealizedPnl.
     int256 equity;
-    /// @dev Whether equity satisfies the stored initial margin ratio.
+    /// @dev Whether equity satisfies the live initial margin ratio for the position's current side.
     bool meetsInitialMargin;
     /// @dev Whether a full-size liquidation is currently eligible. The gate subtracts the nominal fee; the
     /// action can still revert for other reasons (e.g. utilization).

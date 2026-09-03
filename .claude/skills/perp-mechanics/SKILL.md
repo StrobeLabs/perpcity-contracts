@@ -1,6 +1,6 @@
 ---
 name: perp-mechanics
-description: Deep reference for PerpCity market accounting — storage layout, lazy accrual, funding and utilization, maker capacity, swap fees and bad-debt socialization, margin-ratio snapshots, liquidation and backstop gates, mark pricing, and the withdrawal controller. TRIGGER when editing or reviewing src/libraries/Perp*Logic.sol, src/modules/**, src/WithdrawalController.sol, Structs.sol, or when reasoning about solvency, position health, or invariant failures in perpcity-contracts.
+description: Deep reference for PerpCity market accounting — storage layout, lazy accrual, funding and utilization, maker capacity, swap fees and bad-debt socialization, live timelocked margin ratios, the exposure-aware adjustment gate, liquidation and backstop gates, mark pricing, and the withdrawal controller. TRIGGER when editing or reviewing src/libraries/Perp*Logic.sol, src/modules/**, src/WithdrawalController.sol, Structs.sol, or when reasoning about solvency, position health, or invariant failures in perpcity-contracts.
 ---
 
 # PerpCity market mechanics
@@ -16,8 +16,8 @@ it alongside any change here.
 module set; the pool id is passed in as a bare argument (immutables are unreadable under delegatecall).
 Per-position state is split across three mappings keyed by the same `posId`:
 
-- `positions[id]` — `Position`: signed `delta` (perp/USD inventory or debt), `margin`, the three snapshotted
-  margin ratios, and `lastCumlFundingX96`.
+- `positions[id]` — `Position`: signed `delta` (perp/USD inventory or debt), `margin`, and
+  `lastCumlFundingX96`. Margin ratios are never stored on positions.
 - `makers[id]` — `Maker`: tick range, `liquidity`, LP-fee and utilization-earning checkpoints, per-maker
   `Capacity`, X64 capacity rounding remainders, and `MakerFunding` checkpoints.
 - `takers[id]` — `Taker`: utilization-payment checkpoints.
@@ -102,10 +102,24 @@ insurance.
 
 ## Margin ratios, liquidation, backstop
 
-`IMarginRatios` returns `(init, liq, backstop)` per side, requiring `init > liq > backstop`. **They are sampled
-once** — at maker open, taker open, and maker-to-taker conversion — and stored on the `Position`. Every later
-health, liquidation, and backstop check reads the stored snapshot, including exposure-increasing adjustments.
-Changing the module or its outputs only affects positions opened or converted afterwards.
+`IMarginRatios` returns `(init, liq, backstop)` per side, requiring `init > liq > backstop`. **They are read
+live** at the start of every gate — opens, adjustments, conversions, liquidation and backstop eligibility,
+previews — and the same tuple is used throughout that action; nothing is stored on the `Position`, so ratio
+changes apply to all outstanding positions. Because a raised `liq`/`backstop` instantly changes eligibility, the
+production module timelocks every tuple change (`scheduleMaker/TakerMarginRatios` → `UPDATE_DELAY` →
+`executeMaker/TakerMarginRatios`, cancellable by the owner, executable by anyone; one pending update per side).
+The market governor's own delay must be ≥ the module's `UPDATE_DELAY`, or swapping the module outruns the
+in-module timelock — `Perp` cannot enforce this on-chain.
+
+Voluntary opens and adjustments pass **one exposure-aware gate** (`checkActionHealth`; opens with
+`repairEligible = false`), with pre- and post-action health measured at the same frozen `snap.markPrice` after
+settling funding, utilization, LP fees, and swap fees. The action passes if post-health ≥ live `init`, or — the
+repair exception — if it creates no new exposure, doesn't withdraw margin without reducing exposure, and leaves
+health no worse (`healthNotWorse`: signed equity, exact 512-bit cross-multiplied comparison). New exposure =
+opening from flat, flipping taker side, growing `|perp|`, or adding maker liquidity. The `init` branch uses a
+conservative equity that excludes the favorable part of the PnL created by the action itself (swap execution
+basis for takers, `postPnl - prePnl` for makers; the whole PnL at open) so a dislocated AMM cannot mint opening
+collateral; adverse basis and pre-existing PnL always count. Full closes settle normally, outside the gate.
 
 Gates that differ in subtle, deliberate ways:
 
@@ -122,8 +136,9 @@ Both `liquidateMaker(posId, feeRecipient, liquidityAmount)` and `liquidateTaker(
 take a partial amount. A full liquidation that pays residual equity out may revert if the owner cannot receive
 USDC; such positions stay backstoppable once below the backstop threshold.
 
-Maker close with residual perp exposure **converts** the position to a taker (`MakerConverted`) with freshly
-sampled taker ratios rather than closing it. If the conversion's net margin is negative, the shortfall folds
+Maker close with residual perp exposure **converts** the position to a taker (`MakerConverted`) rather than
+closing it; a voluntary conversion must meet the live taker `init` ratio, a forced (liquidation) conversion is
+not gated. If the conversion's net margin is negative, the shortfall folds
 into the quote leg and margin is set to zero — no bad debt is booked there, because cash-only equity ignores the
 perp leg. Position ownership survives conversion.
 

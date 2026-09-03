@@ -448,7 +448,6 @@ contract AdjustMakerTest is Base {
         vm.stopPrank();
 
         OpenInterest memory oiBefore = perp.openInterest();
-        (uint24 initMrBefore, uint24 liqMrBefore, uint24 backstopMrBefore) = MARGIN_RATIOS.takerMarginRatios();
 
         skip(1 minutes); // ensure cumulatives are non-zero
 
@@ -468,9 +467,6 @@ contract AdjustMakerTest is Base {
         Maker memory convertedMakerDetailsAfter = makerDetails(perp, maker1PosId);
         Taker memory convertedTakerDetailsAfter = takerDetails(perp, maker1PosId);
 
-        assertEq(convertedPosAfter.initMarginRatio, initMrBefore);
-        assertEq(convertedPosAfter.liqMarginRatio, liqMrBefore);
-        assertEq(convertedPosAfter.backstopMarginRatio, backstopMrBefore);
         assertNotEq(convertedPosAfter.delta.amount1(), 0);
         assertEq(convertedMakerDetailsAfter.liquidity, 0);
         assertNotEq(convertedTakerDetailsAfter.lastLongUtilPaymentsX96, 0);
@@ -528,8 +524,6 @@ contract AdjustMakerTest is Base {
         assertLt(converted.delta.amount1(), 0, "quote leg preserved in the taker delta");
         // cash-only equity is negative: the pre-fix fold-and-gate reverted NegativeMargin here
         assertLt(int256(uint256(converted.margin)) + converted.delta.amount1(), 0);
-        (uint24 initMr,,) = MARGIN_RATIOS.takerMarginRatios();
-        assertEq(converted.initMarginRatio, initMr);
         assertEq(makerDetails(perp, maker1PosId).liquidity, 0);
     }
 

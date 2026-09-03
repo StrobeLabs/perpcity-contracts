@@ -11,24 +11,30 @@ pragma solidity 0.8.30;
 /// * liq: The margin ratio at which the position is liquidatable.
 /// * backstop: The margin ratio at which the position can be backstopped.
 ///
-/// @dev SNAPSHOT SEMANTICS
-/// Perp reads these ratios only when a position's risk profile is created: maker open, taker open, and maker-to-taker
-/// conversion. The returned values are stored on the position, and every later health, liquidation, and backstop check
-/// uses the stored snapshot — exposure-changing adjustments do not resample the module. Ratio changes (including
-/// swapping the module) therefore apply only to positions opened or converted afterwards; outstanding positions keep
-/// their recorded tiers even when they enlarge exposure. Modules that vary ratios dynamically (e.g. by OI skew or
-/// utilization tiers) cannot enforce live tiers on outstanding positions and must be designed for these semantics.
+/// @dev LIVE SEMANTICS
+/// Perp does not persist margin ratios on positions. Every gate — open, adjustment, maker-to-taker conversion,
+/// liquidation eligibility, backstop eligibility and restoration, and previews — reads the applicable maker or taker
+/// tuple from this module at the start of the action and uses that same tuple throughout. Ratio changes therefore
+/// apply immediately to all outstanding positions in the market, not just to positions opened afterwards.
+///
+/// Because raising the liquidation or backstop threshold can make existing positions instantly eligible for
+/// liquidation or seizure, implementations must not change their returned tuples immediately: updates must be
+/// scheduled and only activate atomically after a nonzero delay, giving position holders time to add margin, reduce
+/// exposure, or close (see MarginRatios for the reference schedule/execute/cancel flow). For the same reason,
+/// swapping the module itself on a Perp must not bypass that delay: the market's governor must be a delayed
+/// authority (a timelock) with a delay at least as long as the module's ratio-update delay before the market accepts
+/// user positions. Perp cannot enforce this on-chain; it is an operational requirement on market governance.
 ///
 /// @dev GUIDELINES
 /// For both makers and takers, backstop < liq < init. It is recommended that maker ratios are set more conservatively
 /// than taker ratios.
 ///
-/// The taker liq ratio must budget for the costs a forced close realizes from position margin: liquidation eligibility
-/// subtracts only the explicit (nominal) liquidation fee, while the close itself additionally charges swap fees (LP +
-/// protocol + creator + insurance) on the closed volume and realizes slippage. The paid liquidation fee is
-/// min(nominal, max(post-action equity, 0)) and cannot itself consume insurance or mint bad debt. Set taker liq
-/// comfortably above the market's total swap-fee rate plus a slippage allowance; a ratio at or below those closing
-/// costs still lets boundary liquidations realize bad debt.
+/// The taker liquidation ratio must budget for the costs a forced close realizes from position margin: liquidation
+/// eligibility subtracts only the explicit (nominal) liquidation fee, while the close itself additionally charges swap
+/// fees (LP + protocol + creator + insurance) on the closed volume and realizes slippage. The paid liquidation fee is
+/// min(nominal, max(post-action equity, 0)) and cannot itself consume insurance or mint bad debt. Set it comfortably
+/// above the market's total swap-fee rate plus a slippage allowance; a ratio at or below those closing costs still
+/// lets boundary liquidations realize bad debt.
 
 interface IMarginRatios {
     /// @notice Returns the margin ratios maker positions are checked against.
