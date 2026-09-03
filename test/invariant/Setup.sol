@@ -16,11 +16,6 @@ import {Funding} from "../mocks/Funding.sol";
 import {Fees} from "../mocks/Fees.sol";
 import {MarginRatios} from "../mocks/MarginRatios.sol";
 import {PriceImpact} from "../mocks/PriceImpact.sol";
-import {IPricing} from "../../src/interfaces/modules/IPricing.sol";
-import {IFunding} from "../../src/interfaces/modules/IFunding.sol";
-import {IFees} from "../../src/interfaces/modules/IFees.sol";
-import {IMarginRatios} from "../../src/interfaces/modules/IMarginRatios.sol";
-import {IPriceImpact} from "../../src/interfaces/modules/IPriceImpact.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
 import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
@@ -69,7 +64,7 @@ abstract contract Setup is Hevm {
         binder = _deriveAddr("binder");
 
         hevm.etch(address(POOL_MANAGER), ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE);
-        _etchWithConstructor("TestnetUSDC.sol", abi.encode(owner), USDC);
+        _etchWithConstructor(type(TestnetUSDC).creationCode, abi.encode(owner), USDC);
 
         AccountingToken accountingTokenImplementation = new AccountingToken();
         protocolFeeManager = new ProtocolFeeManager(owner);
@@ -80,13 +75,7 @@ abstract contract Setup is Hevm {
             TEST_PERP_GUARD_HOOK,
             address(new WithdrawalController())
         );
-        _etchWithConstructor("PerpGuardHook.sol", abi.encode(address(perpFactory)), TEST_PERP_GUARD_HOOK);
-
-        Pricing pricing = new Pricing();
-        Funding funding = new Funding();
-        Fees fees = new Fees();
-        MarginRatios marginRatios = new MarginRatios();
-        PriceImpact priceImpact = new PriceImpact();
+        _etchWithConstructor(type(PerpGuardHook).creationCode, abi.encode(address(perpFactory)), TEST_PERP_GUARD_HOOK);
 
         hevm.prank(owner);
         protocolFeeManager.setProtocolFee(PROTOCOL_FEE);
@@ -95,11 +84,11 @@ abstract contract Setup is Hevm {
 
         Modules memory modules = Modules({
             beacon: beacon,
-            fees: IFees(address(fees)),
-            funding: IFunding(address(funding)),
-            marginRatios: IMarginRatios(address(marginRatios)),
-            priceImpact: IPriceImpact(address(priceImpact)),
-            pricing: IPricing(address(pricing))
+            fees: new Fees(),
+            funding: new Funding(),
+            marginRatios: new MarginRatios(),
+            priceImpact: new PriceImpact(),
+            pricing: new Pricing()
         });
         WithdrawalConfig memory withdrawalConfig =
             WithdrawalConfig({capacity: 20_000e6, refillPerSecond: 50e6, challengeWindow: 1 hours});
@@ -135,8 +124,7 @@ abstract contract Setup is Hevm {
         hevm.label(derived, name);
     }
 
-    function _etchWithConstructor(string memory what, bytes memory args, address where) internal {
-        bytes memory creationCode = hevm.getCode(what);
+    function _etchWithConstructor(bytes memory creationCode, bytes memory args, address where) internal {
         hevm.etch(where, abi.encodePacked(creationCode, args));
         (bool success, bytes memory runtimeBytecode) = where.call("");
         require(success, "Setup: constructor of etched artifact failed");
@@ -156,5 +144,9 @@ abstract contract Setup is Hevm {
         beacon_ = new IdentityBeacon(verifier_, initialIndex);
         hevm.prank(binder);
         verifier_.bind(address(beacon_));
+    }
+
+    function _deadline() internal view returns (uint64) {
+        return uint64(block.timestamp + EXPIRE_AFTER);
     }
 }

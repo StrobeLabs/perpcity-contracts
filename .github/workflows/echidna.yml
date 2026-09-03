@@ -38,7 +38,7 @@ jobs:
         uses: DeterminateSystems/magic-nix-cache-action@908b263ff629f4cc17666315b7fd3ec127c6244d # v14
 
       - name: Install echidna_custom
-        # Pin must match justfile ECHIDNA_PIN. Stock Homebrew Echidna lacks hevm.getCode.
+        # Pin must match justfile ECHIDNA_PIN. Stock Homebrew Echidna lacks the Foundry cheatcodes this harness uses.
         run: |
           nix profile install github:GuardianAudits/echidna_custom/43ad62a8cb9b818129526b715094435562cf4d28#echidna-redistributable
           echo "$HOME/.nix-profile/bin" >> "$GITHUB_PATH"
@@ -64,7 +64,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install crytic-compile
-        run: pip install crytic-compile
+        run: pip install crytic-compile==0.4.1
 
       - name: Run invariant tests
         run: |

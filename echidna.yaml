@@ -1,4 +1,3 @@
-# echidna_custom campaign -- local/nightly (`just invariant`).
 testMode: "property"
 prefix: "echidna_"
 

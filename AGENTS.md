@@ -105,7 +105,7 @@ contract `*FuzzTest` is what puts it in the fuzz job.
   *different* `Base` from `test/Base.sol`. Check the import before reusing a constant or helper name.
   Invariant tests under `test/invariant/**` do not use either Base: `Setup.sol` deploys the market
   through `hevm` cheatcodes so the same harness runs under Echidna (`EchidnaTester.sol` +
-  `properties/PerpProperties.sol`). Stock Homebrew Echidna cannot run it (`hevm.getCode`); see
+  `properties/PerpProperties.sol`). Stock Homebrew Echidna cannot run it; see
   `test/invariant/README.md`.
 - Both bases `vm.etch` a real V4 PoolManager (`utils/PoolManagerBytecode.sol`), deploy `TestnetUSDC` to the
   `USDC` constant address, and stand up an OZ timelock as governor. `UnitBase` sets `modules.beacon` to a

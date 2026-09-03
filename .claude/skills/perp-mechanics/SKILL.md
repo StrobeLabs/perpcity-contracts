@@ -241,9 +241,9 @@ exceeded blocks ingress only — it never forces exits.
 
 `test/invariant/properties/PerpProperties.sol` (via `EchidnaTester.sol`) asserts, among others: solvency,
 `accountedTvl <= tvlCap`, `capacity >= oi`, physical close capacity `>= oi` on both sides, the physical ledger
-reconciling against two independent re-derivations at the current AMM price -- one over the Perp's active maker
+reconciling against two independent re-derivations at the current AMM price — one over the Perp's active maker
 records, one walking the pool's own tick bitmap and `liquidityNet` (tolerance scaled by the store's swap count,
-since each swap can leave bounded pool-rounding dust) -- plus the rounding *direction*: V4 rounds the post-swap
+since each swap can leave bounded pool-rounding dust) — plus the rounding *direction*: V4 rounds the post-swap
 sqrt price in the pool's favour on both buys and sells, so the ledger may only under-report long-close and
 over-report short-close depth. That over-report is real: at exact `oi.short == shortClose` the last short
 close's all-or-nothing fill can come up atoms short (`test/fuzz/perp/PhysicalCapacity.fuzz.t.sol` pins the
@@ -251,5 +251,5 @@ counterexample and the recovery: a dust-capped above-price liquidity add restore
 ordering, active positions have owners / closed positions do not, active positions have positive margin, bucket
 `available <= capacity`, claim book matches `totalReserved`, controller balance covers `totalReserved`, and
 tick-range validity. Handlers include partial maker removals (`reduceLiquidity`). Adding a handler changes the
-reachable state space -- re-check the CI invariant budget in `echidna.ci.yaml` (`testLimit`, `timeout: 480`) if
-you do.
+reachable state space — re-check the CI invariant budget in `justfile` (`invariant-ci`: `--test-limit 64000`,
+`--timeout 480`) if you do.

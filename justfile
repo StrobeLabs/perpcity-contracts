@@ -122,24 +122,24 @@ _echidna_bin:
       exit 1
     fi
     if ! "$bin" --help 2>&1 | grep -q -- '--mcp'; then
-      echo "Refusing $bin: not GuardianAudits/echidna_custom (no --mcp flag; stock Echidna lacks vm.getCode)." >&2
+      echo "Refusing $bin: not GuardianAudits/echidna_custom (no --mcp flag; stock Echidna lacks Foundry cheatcodes)." >&2
       echo "  nix profile install github:GuardianAudits/echidna_custom/{{ ECHIDNA_PIN }}#echidna-redistributable" >&2
       echo "  ECHIDNA_BIN=/path/to/fork/echidna just invariant" >&2
       exit 1
     fi
     echo "$bin"
 
-_echidna_run config:
+_echidna_run *args:
     #!/usr/bin/env bash
     set -euo pipefail
     bin="$(just _echidna_bin)"
     export HEVM_ARTIFACTS_ROOT="${HEVM_ARTIFACTS_ROOT:-$PWD/out}"
     export ECHIDNA_ARTIFACTS_ROOT="${ECHIDNA_ARTIFACTS_ROOT:-$PWD/out}"
     export HEVM_SOLC_VERSION="${HEVM_SOLC_VERSION:-0.8.30}"
-    FOUNDRY_PROFILE=echidna "$bin" . --contract EchidnaTester --config "{{ config }}"
+    FOUNDRY_PROFILE=echidna "$bin" . --contract EchidnaTester --config echidna.yaml {{ args }}
 
 invariant:
-    just _echidna_run echidna.yaml
+    just _echidna_run
 
 invariant-ci:
-    just _echidna_run echidna.ci.yaml
+    just _echidna_run --test-limit 64000 --timeout 480 --disable-slither
