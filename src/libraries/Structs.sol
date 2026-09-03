@@ -274,7 +274,8 @@ struct PositionPreview {
     int256 unrealizedPnl;
     /// @dev settledMargin + unrealizedPnl.
     int256 equity;
-    /// @dev Whether equity satisfies the live initial margin ratio for the position's current side.
+    /// @dev Whether cash-backed equity (settledMargin plus unrealizedPnl only when negative) meets the live initial
+    /// margin ratio for the position's current side.
     bool meetsInitialMargin;
     /// @dev Whether a full-size liquidation is currently eligible. The gate subtracts the nominal fee; the
     /// action can still revert for other reasons (e.g. utilization).

@@ -116,10 +116,14 @@ Voluntary opens and adjustments pass **one exposure-aware gate** (`checkActionHe
 settling funding, utilization, LP fees, and swap fees. The action passes if post-health ≥ live `init`, or — the
 repair exception — if it creates no new exposure, doesn't withdraw margin without reducing exposure, and leaves
 health no worse (`healthNotWorse`: signed equity, exact 512-bit cross-multiplied comparison). New exposure =
-opening from flat, flipping taker side, growing `|perp|`, or adding maker liquidity. The `init` branch uses a
-conservative equity that excludes the favorable part of the PnL created by the action itself (swap execution
-basis for takers, `postPnl - prePnl` for makers; the whole PnL at open) so a dislocated AMM cannot mint opening
-collateral; adverse basis and pre-existing PnL always count. Full closes settle normally, outside the gate.
+opening from flat, flipping taker side, growing `|perp|`, or adding maker liquidity. The `init` branch uses
+**cash-backed admission equity** (`admissionEquity` = settled margin + `min(postPnl, 0)`): unrealized profit,
+including mark-versus-execution basis, is never initial-margin collateral, no matter which action or how many calls
+ago created it. This is path independent, so a dislocated AMM cannot mint opening collateral and splitting an open
+across calls cannot launder the first call's basis into the next; losses always count. Voluntary maker-to-taker
+conversion applies the same admission equity against taker `init`, and `previewPosition.meetsInitialMargin`
+reports it. Trade-off: unrealized profit cannot fund more leverage or a withdrawal until it is realized by closing.
+Full closes settle normally, outside the gate.
 
 Gates that differ in subtle, deliberate ways:
 

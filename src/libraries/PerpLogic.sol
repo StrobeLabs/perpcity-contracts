@@ -99,9 +99,11 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 /// exposure, and leaves health no worse. New exposure means opening from zero, flipping taker side, growing the
 /// absolute taker perp balance, or adding maker liquidity. The repair comparison uses ordinary settled equity,
 /// preserves its sign, and compares exact cross-multiplied ratios rather than E6-rounded values. The initial-margin
-/// branch instead excludes favorable mark-versus-execution PnL created by the action itself, so a dislocated AMM
-/// cannot mint opening collateral; adverse basis and pre-existing PnL always count. Full closes settle normally,
-/// outside the gate.
+/// branch instead uses cash-backed admission equity (admissionEquity): settled margin plus only the negative part of
+/// the post-action unrealized PnL. Unrealized profit is never initial-margin collateral, whichever action created it
+/// and however many calls ago, so a dislocated AMM cannot mint opening collateral and splitting an open across calls
+/// cannot launder the first call's basis into the next; losses always count. Voluntary maker-to-taker conversion
+/// applies the same admission equity against the taker initial ratio. Full closes settle normally, outside the gate.
 ///
 /// Liquidation is permissionless once a position falls below the liquidation threshold and pays the liquidator a fee
 /// from position margin. Backstopping is permissionless once a position falls below the backstop threshold; the
@@ -183,8 +185,16 @@ library PerpLogic {
 
         (uint256 val, int256 pnl) = valPnl(delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity, snap.markPrice);
         (uint24 initMr,,) = s.modules.marginRatios.makerMarginRatios();
-        // An open's entire PnL is action-created basis, and there is no prior position to repair.
-        checkActionHealth(initMr, false, 0, 0, p.margin.toInt256() + pnl, val, pnl);
+        // There is no prior position to repair, so only the admission branch applies.
+        checkActionHealth({
+            initMr: initMr,
+            repairEligible: false,
+            preEquity: 0,
+            preVal: 0,
+            postMargin: p.margin.toInt256(),
+            postPnl: pnl,
+            postVal: val
+        });
 
         refreshRatesAndEmas(s, snap.spots, snap.emas);
         transferMargin(s, p.margin.toInt128(), address(this));
@@ -256,15 +266,15 @@ library PerpLogic {
             // Adding liquidity creates new maker exposure, and a withdrawal without a liquidity reduction is
             // not a repair; both must meet the live initial ratio outright.
             bool repairEligible = p.liquidityDelta < 0 || (p.liquidityDelta == 0 && p.marginDelta >= 0);
-            checkActionHealth(
-                initMr,
-                repairEligible,
-                preSettledMargin + prePnl,
-                preVal,
-                pos.margin.toInt256() + pnl,
-                val,
-                pnl - prePnl
-            );
+            checkActionHealth({
+                initMr: initMr,
+                repairEligible: repairEligible,
+                preEquity: preSettledMargin + prePnl,
+                preVal: preVal,
+                postMargin: pos.margin.toInt256(),
+                postPnl: pnl,
+                postVal: val
+            });
 
             s.positions[p.posId] = pos;
             s.makers[p.posId] = maker;
@@ -289,10 +299,13 @@ library PerpLogic {
                 if (pos.margin < MIN_OPENING_MARGIN) revert MarginTooLow();
                 // The quote leg stays in the taker delta (as for any taker) so the health gate
                 // values the full residual position; folding it into margin demanded quote
-                // prepayment even when the perp leg left the position solvent.
+                // prepayment even when the perp leg left the position solvent. A conversion admits
+                // a new taker position, so it is held to the same cash-backed admission equity as
+                // a taker open: the residual inventory's unrealized profit cannot be its collateral.
                 (uint256 val, int256 pnl) = valPnl(pos.delta, snap.markPrice);
+                int256 takerAdmissionEquity = admissionEquity(pos.margin.toInt256(), pnl);
                 (uint24 takerInitMr,,) = s.modules.marginRatios.takerMarginRatios();
-                require(isHealthy(pos.margin.toInt256() + pnl, val, takerInitMr), MarginRatioTooLow());
+                require(isHealthy(takerAdmissionEquity, val, takerInitMr), MarginRatioTooLow());
 
                 Taker memory taker = currentTaker(s);
 
@@ -371,8 +384,16 @@ library PerpLogic {
 
         (uint256 val, int256 pnl) = valPnl(sr.delta, snap.markPrice);
         (uint24 initMr,,) = s.modules.marginRatios.takerMarginRatios();
-        // An open's entire PnL is action-created basis, and there is no prior position to repair.
-        checkActionHealth(initMr, false, 0, 0, netMargin + pnl, val, pnl);
+        // There is no prior position to repair, so only the admission branch applies.
+        checkActionHealth({
+            initMr: initMr,
+            repairEligible: false,
+            preEquity: 0,
+            preVal: 0,
+            postMargin: netMargin,
+            postPnl: pnl,
+            postVal: val
+        });
 
         removeSwapFeesFromMargin(s, sr);
         emit TakerOpened(posId, p.holder, p.margin, sr);
@@ -425,13 +446,20 @@ library PerpLogic {
             pos.margin = netMargin.toUint256().toUint128();
 
             (uint256 val, int256 pnl) = valPnl(netDelta, snap.markPrice);
-            (, int256 tradePnl) = valPnl(sr.delta, snap.markPrice);
             (uint24 initMr,,) = s.modules.marginRatios.takerMarginRatios();
             // Any new exposure requires the live initial ratio, and so does a withdrawal that does not
             // shrink the perp balance; only genuine repairs may ride the health-non-worsening branch.
             bool repairEligible = !createsNewExposure(oldPerpBalance, netDelta.amount0())
                 && (p.marginDelta >= 0 || netDelta.amount0().abs() < oldPerpBalance.abs());
-            checkActionHealth(initMr, repairEligible, preSettledMargin + prePnl, preVal, netMargin + pnl, val, tradePnl);
+            checkActionHealth({
+                initMr: initMr,
+                repairEligible: repairEligible,
+                preEquity: preSettledMargin + prePnl,
+                preVal: preVal,
+                postMargin: netMargin,
+                postPnl: pnl,
+                postVal: val
+            });
 
             s.positions[p.posId] = pos;
             s.takers[p.posId] = taker;
@@ -638,24 +666,32 @@ library PerpLogic {
         return newPerpBalance.abs() > oldPerpBalance.abs();
     }
 
+    /// @dev Cash-backed equity for initial-margin admission: settled margin plus only the negative part of the
+    /// unrealized PnL. Unrealized profit — mark-versus-execution basis included — is never initial-margin
+    /// collateral, so admission is path independent: it depends only on the resulting position, never on how many
+    /// calls built it. Liquidation, backstop, and repair gates keep using full economic equity (margin + PnL).
+    function admissionEquity(int256 settledMargin, int256 pnl) internal pure returns (int256) {
+        unchecked {
+            return pnl < 0 ? settledMargin + pnl : settledMargin;
+        }
+    }
+
     /// @dev The exposure-aware health gate for every voluntary open and adjustment (see MARGIN RATIOS docs). All
-    /// inputs are measured at the action's frozen snapshot mark. actionPnl is the mark-versus-execution PnL created
-    /// by the action itself (the swap's basis for takers, the inventory-valuation increment for makers, an open's
-    /// entire PnL): its favorable part is excluded from the initial-margin equity so an action cannot fund its own
-    /// margin, while the repair branch compares ordinary settled equity. Opens pass repairEligible = false — there
-    /// is no prior position to repair — which makes the pre-action inputs irrelevant.
+    /// inputs are measured at the action's frozen snapshot mark. postMargin and postPnl are the settled margin and
+    /// unrealized PnL of the resulting position: the initial-margin branch admits on admissionEquity(postMargin,
+    /// postPnl), while the repair branch compares ordinary economic equity. Opens pass repairEligible = false —
+    /// there is no prior position to repair — which makes the pre-action inputs irrelevant.
     function checkActionHealth(
         uint24 initMr,
         bool repairEligible,
         int256 preEquity,
         uint256 preVal,
-        int256 postEquity,
-        uint256 postVal,
-        int256 actionPnl
+        int256 postMargin,
+        int256 postPnl,
+        uint256 postVal
     ) internal pure {
-        int256 favorableActionPnl = actionPnl > 0 ? actionPnl : int256(0);
-        if (isHealthy(postEquity - favorableActionPnl, postVal, initMr)) return;
-        if (repairEligible && healthNotWorse(preEquity, preVal, postEquity, postVal)) return;
+        if (isHealthy(admissionEquity(postMargin, postPnl), postVal, initMr)) return;
+        if (repairEligible && healthNotWorse(preEquity, preVal, postMargin + postPnl, postVal)) return;
         revert MarginRatioTooLow();
     }
 

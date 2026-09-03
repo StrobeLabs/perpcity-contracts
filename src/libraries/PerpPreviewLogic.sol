@@ -77,7 +77,9 @@ library PerpPreviewLogic {
         // Live ratios for the position's current side, mirroring what the write paths read (see IMarginRatios).
         (uint24 initMr, uint24 liqMr, uint24 backstopMr) =
             pv.isMaker ? s.modules.marginRatios.makerMarginRatios() : s.modules.marginRatios.takerMarginRatios();
-        pv.meetsInitialMargin = PerpLogic.isHealthy(pv.equity, val, initMr);
+        // Admission uses cash-backed equity: unrealized profit never counts toward initial margin.
+        int256 admissionEquity = PerpLogic.admissionEquity(pv.settledMargin, pnl);
+        pv.meetsInitialMargin = PerpLogic.isHealthy(admissionEquity, val, initMr);
         pv.liquidatable = !PerpLogic.isHealthy(pv.equity - nominalLiqFee.toInt256(), val, liqMr);
         pv.backstoppable = !PerpLogic.isHealthy(pv.equity, val, backstopMr);
     }

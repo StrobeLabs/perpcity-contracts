@@ -10,11 +10,12 @@ import "../../../src/libraries/Structs.sol";
 import {SettableMarginRatios} from "../../utils/PerpTestModules.sol";
 
 /// @dev The exposure-aware adjustment gate and live margin-ratio semantics: any new exposure or a
-/// withdrawal without an exposure reduction must meet the live initial ratio, genuine repairs may
-/// proceed below it as long as health does not worsen, favorable mark-versus-execution basis grants
-/// no opening collateral, and eligibility everywhere tracks the module's current tuple rather than
-/// values stored at open. Ratios are mutated mid-test through SettableMarginRatios to separate the
-/// gate's behavior from the market state that produced it.
+/// withdrawal without an exposure reduction must meet the live initial ratio on cash-backed
+/// admission equity (unrealized profit is never opening collateral, however many calls ago it
+/// appeared), genuine repairs may proceed below it as long as health does not worsen, and
+/// eligibility everywhere tracks the module's current tuple rather than values stored at open.
+/// Ratios are mutated mid-test through SettableMarginRatios to separate the gate's behavior from
+/// the market state that produced it.
 contract AdjustmentGateTest is Base {
     using SafeTransferLib for address;
 
@@ -54,6 +55,12 @@ contract AdjustmentGateTest is Base {
     /// position sits below initial margin without any market move.
     function _raiseTakerInitAboveHealth() internal {
         settableRatios.setTakerMarginRatios(0.6e6, 0.05e6, 0.02e6);
+    }
+
+    /// @dev Mirrors PerpLogic.isHealthy for readable threshold assertions.
+    function isHealthy(int256 equity, uint256 value, uint24 ratio) internal pure returns (bool) {
+        if (equity <= 0) return ratio == 0;
+        return uint256(equity) * E6 / value >= ratio;
     }
 
     /* TAKER GATE */
@@ -199,7 +206,7 @@ contract AdjustmentGateTest is Base {
         assertFalse(perp.previewPosition(posId).meetsInitialMargin);
     }
 
-    /* EXECUTION-BASIS EXCLUSION */
+    /* CASH-BACKED ADMISSION */
 
     function test_openTaker_Reverts_MarginRatioTooLow_WhenExecutionBasisFinancesMargin() public {
         // the index doubles before the AMM moves, so the frozen mark (avg of AMM 50 and index 100
@@ -242,6 +249,110 @@ contract AdjustmentGateTest is Base {
         vm.expectRevert(MarginRatioTooLow.selector);
         perp.openTaker(params);
         vm.stopPrank();
+    }
+
+    function test_adjustTaker_Reverts_MarginRatioTooLow_WhenSplitOpenReusesEarlierBasis() public {
+        // same dislocation as the one-call open above; excluding only the basis created by the
+        // current call would let the first call's ~10 USDC of basis become "existing PnL" and
+        // fund the second half, admitting on 6 USDC what a single 0.8-perp open rejects
+        updateBeacon(INITIAL_INDEX * 2);
+
+        OpenTakerParams memory params = OpenTakerParams({
+            holder: TAKER_1_HOLDER, margin: 6e6, perpDelta: 0.4e6, amt1Limit: MAX_AMT1_IN, deadline: EXPIRE_AFTER
+        });
+        deal(USDC, TAKER_1_OPENER, 6e6);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), 6e6);
+        uint256 posId = perp.openTaker(params);
+        vm.stopPrank();
+
+        PositionPreview memory pv = perp.previewPosition(posId);
+        assertGt(pv.unrealizedPnl, 0, "first call carries favorable basis");
+        assertTrue(pv.meetsInitialMargin, "cash alone covers the half-size position");
+
+        AdjustTakerParams memory increase = AdjustTakerParams({
+            posId: posId,
+            marginDelta: 0,
+            perpDelta: 0.4e6,
+            amt1Limit: MAX_AMT1_IN,
+            reduceOnly: false,
+            deadline: EXPIRE_AFTER
+        });
+        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(increase);
+
+        // the same increase passes once real collateral covers the full-size requirement
+        increase.marginDelta = 1e6;
+        deal(USDC, TAKER_1_HOLDER, 1e6);
+        vm.startPrank(TAKER_1_HOLDER);
+        USDC.safeApprove(address(perp), 1e6);
+        perp.adjustTaker(increase);
+        vm.stopPrank();
+        assertEq(position(perp, posId).delta.amount0(), 0.8e6);
+    }
+
+    function test_adjustTaker_Reverts_MarginRatioTooLow_WhenUnrealizedProfitBacksAdmission() public {
+        uint256 posId = _openTaker1();
+
+        // the index doubles and the mark follows: ~10 USDC of unrealized profit lifts economic
+        // health to ~66% while cash alone covers ~32% of value; a live initial ratio of 50% sits
+        // between them, so only a profit-crediting gate would admit these actions
+        updateBeacon(INITIAL_INDEX * 2);
+        settableRatios.setTakerMarginRatios(0.5e6, 0.05e6, 0.02e6);
+        PositionPreview memory pv = perp.previewPosition(posId);
+        assertGt(pv.unrealizedPnl, 0);
+        assertTrue(isHealthy(pv.equity, pv.value, 0.5e6), "economic health clears the live initial ratio");
+        assertFalse(isHealthy(pv.settledMargin, pv.value, 0.5e6), "cash alone does not");
+        assertFalse(pv.meetsInitialMargin, "preview reports the cash-backed admission test");
+
+        // a withdrawal without an exposure reduction is admission-only: rejected
+        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: posId, marginDelta: -1e6, perpDelta: 0, amt1Limit: 0, reduceOnly: false, deadline: EXPIRE_AFTER
+            })
+        );
+
+        // so is a same-side increase with no new cash, however small (a buy converges on the
+        // raised mark, so price impact does not interfere)
+        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: posId,
+                marginDelta: 0,
+                perpDelta: 0.01e6,
+                amt1Limit: MAX_AMT1_IN,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
+        );
+    }
+
+    function test_adjustTaker_UnrealizedLossCountsAgainstAdmission() public {
+        uint256 posId = _openTaker1();
+
+        // the index drops 20%: cash alone is ~54% of value but cash plus the ~2 USDC loss is
+        // ~43%; a live initial ratio of 48% sits between them, so losses must be what rejects
+        updateBeacon(INITIAL_INDEX * 8 / 10);
+        settableRatios.setTakerMarginRatios(0.48e6, 0.05e6, 0.02e6);
+        PositionPreview memory pv = perp.previewPosition(posId);
+        assertLt(pv.unrealizedPnl, 0);
+        assertTrue(isHealthy(pv.settledMargin, pv.value, 0.48e6), "cash alone clears the live initial ratio");
+        assertFalse(pv.meetsInitialMargin, "the loss pulls admission equity below it");
+
+        // a withdrawal is the swap-free admission path (an increase here would move the AMM away
+        // from the lowered mark and trip price impact first); cash after it still clears 48%,
+        // cash plus the loss does not
+        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: posId, marginDelta: -0.5e6, perpDelta: 0, amt1Limit: 0, reduceOnly: false, deadline: EXPIRE_AFTER
+            })
+        );
     }
 
     /* MAKER GATE */
