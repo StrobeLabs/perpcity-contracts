@@ -33,6 +33,8 @@
 11. Every handler revert carries a selector on that handler's allowlist (V4 `WrappedError` payloads are
     unwrapped before the check)
 
+12. Conservation of aggregated trading PnL
+
 ### New Invariants (not yet implemented)
 
 1. One of the following must be true:

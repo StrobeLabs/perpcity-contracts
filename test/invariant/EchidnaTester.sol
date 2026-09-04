@@ -84,6 +84,10 @@ contract EchidnaTester is PerpProperties {
         return property_perpUsdcBoundedByIngress();
     }
 
+    function echidna_tradingInventoryConserved() public view returns (bool) {
+        return property_tradingInventoryConserved();
+    }
+
     function echidna_noUnexpectedRevert() public view returns (bool) {
         return property_noUnexpectedRevert();
     }
