@@ -2,22 +2,22 @@
 pragma solidity 0.8.30;
 
 import {Setup} from "../Setup.sol";
+import {StdUtils} from "forge-std/StdUtils.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {USDC, MIN_TICK, MAX_TICK, TICK_SPACING} from "../../../src/libraries/Constants.sol";
 import {TestnetUSDC} from "../../utils/TestnetUSDC.sol";
 import {Position} from "../../../src/libraries/Structs.sol";
 
-abstract contract HandlerBase is Setup {
+abstract contract HandlerBase is Setup, StdUtils {
     /// @dev Set when a handler revert's selector is not on that call's allowlist.
     bool internal unexpectedRevert;
 
-    uint256 private constant INT256_MIN_ABS = uint256(type(int256).max) + 1;
+    /// @dev Impersonated sender for the in-flight handler call. Preconditions assign it; `_call` pranks it.
+    address internal caller;
+
     uint256 internal constant TICK_INDEX_MAX = uint256(int256((MAX_TICK - MIN_TICK) / TICK_SPACING));
 
-    function _call(address caller, address target, bytes memory data)
-        internal
-        returns (bool success, bytes memory returnData)
-    {
+    function _call(address target, bytes memory data) internal returns (bool success, bytes memory returnData) {
         hevm.startPrank(caller);
         (success, returnData) = target.call(data);
         hevm.stopPrank();
@@ -49,7 +49,7 @@ abstract contract HandlerBase is Setup {
     }
 
     function _boundTick(int24 raw) internal pure returns (int24) {
-        uint256 idx = _hbound(uint256(uint24(raw)), 0, TICK_INDEX_MAX);
+        uint256 idx = _bound(uint256(uint24(raw)), 0, TICK_INDEX_MAX);
         return MIN_TICK + int24(uint24(idx * uint256(uint24(TICK_SPACING))));
     }
 
@@ -67,39 +67,5 @@ abstract contract HandlerBase is Setup {
         uint256 next = controller.nextClaimId();
         if (next <= 1) return seed;
         return 1 + (seed % (next - 1));
-    }
-
-    function _hbound(uint256 x, uint256 min, uint256 max) internal pure returns (uint256 result) {
-        require(min <= max, "HandlerBase _hbound: max is less than min");
-        if (x >= min && x <= max) return x;
-
-        uint256 size = max - min + 1;
-
-        if (x <= 3 && size > x) return min + x;
-        if (x >= type(uint256).max - 3 && size > type(uint256).max - x) return max - (type(uint256).max - x);
-
-        if (x > max) {
-            uint256 diff = x - max;
-            uint256 rem = diff % size;
-            if (rem == 0) return max;
-            result = min + rem - 1;
-        } else if (x < min) {
-            uint256 diff = min - x;
-            uint256 rem = diff % size;
-            if (rem == 0) return min;
-            result = max - rem + 1;
-        }
-    }
-
-    function _hboundInt(int256 x, int256 min, int256 max) internal pure returns (int256 result) {
-        require(min <= max, "HandlerBase _hboundInt: max is less than min");
-
-        uint256 _x = x < 0 ? (INT256_MIN_ABS - ~uint256(x) - 1) : (uint256(x) + INT256_MIN_ABS);
-        uint256 _min = min < 0 ? (INT256_MIN_ABS - ~uint256(min) - 1) : (uint256(min) + INT256_MIN_ABS);
-        uint256 _max = max < 0 ? (INT256_MIN_ABS - ~uint256(max) - 1) : (uint256(max) + INT256_MIN_ABS);
-
-        uint256 y = _hbound(_x, _min, _max);
-
-        result = y < INT256_MIN_ABS ? int256(~(INT256_MIN_ABS - y) + 1) : int256(y - INT256_MIN_ABS);
     }
 }

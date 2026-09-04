@@ -4,6 +4,12 @@ pragma solidity 0.8.30;
 import "./preconditions/PreconditionsPerp.sol";
 import {PostconditionsPerp} from "./postconditions/PostconditionsPerp.sol";
 import {Perp} from "../../../src/Perp.sol";
+import {
+    AdjustMakerParams,
+    AdjustTakerParams,
+    OpenMakerParams,
+    OpenTakerParams
+} from "../../../src/libraries/Structs.sol";
 
 abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
     function openMaker(
@@ -12,206 +18,189 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         uint128 liquidityRaw,
         int24 tickLowerRaw,
         int24 tickUpperRaw
-    ) external {
-        OpenMakerHandlerParams memory p =
+    ) public {
+        OpenMakerParams memory p =
             _openMakerPreconditions(actorSeed, marginRaw, liquidityRaw, tickLowerRaw, tickUpperRaw);
-        if (p.caller == address(0)) return;
-        (bool success, bytes memory rd) = _call(p.caller, address(perp), abi.encodeCall(Perp.openMaker, (p.params)));
+        if (caller == address(0)) return;
+        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.openMaker, (p)));
         _openMakerPostconditions(success, rd, p);
     }
 
-    function adjustMaker(uint256 posSeed, int128 marginDeltaRaw, int128 liquidityDeltaRaw) external {
-        AdjustMakerHandlerParams memory p = _adjustMakerPreconditions(posSeed, marginDeltaRaw, liquidityDeltaRaw);
-        if (p.caller == address(0)) return;
-        (bool success, bytes memory rd) = _call(p.caller, address(perp), abi.encodeCall(Perp.adjustMaker, (p.params)));
+    function adjustMaker(uint256 posSeed, int128 marginDeltaRaw, int128 liquidityDeltaRaw) public {
+        AdjustMakerParams memory p = _adjustMakerPreconditions(posSeed, marginDeltaRaw, liquidityDeltaRaw);
+        if (caller == address(0)) return;
+        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.adjustMaker, (p)));
         _adjustMakerPostconditions(success, rd, p);
     }
 
-    function liquidateMaker(uint256 posSeed, uint256 recipientSeed, uint128 liquidityAmountRaw) external {
-        LiquidateMakerHandlerParams memory p = _liquidateMakerPreconditions(posSeed, recipientSeed, liquidityAmountRaw);
-        if (p.caller == address(0)) return;
-        (bool success, bytes memory rd) = _call(
-            p.caller,
-            address(perp),
-            abi.encodeCall(Perp.liquidateMaker, (p.posId, p.liquidationFeeRecipient, p.liquidityAmount))
-        );
-        _liquidateMakerPostconditions(success, rd, p);
+    function liquidateMaker(uint256 posSeed, uint256 recipientSeed, uint128 liquidityAmountRaw) public {
+        (uint256 posId, address feeRecipient, uint128 amount) =
+            _liquidateMakerPreconditions(posSeed, recipientSeed, liquidityAmountRaw);
+        if (caller == address(0)) return;
+        (bool success, bytes memory rd) =
+            _call(address(perp), abi.encodeCall(Perp.liquidateMaker, (posId, feeRecipient, amount)));
+        _liquidateMakerPostconditions(success, rd, posId);
     }
 
-    function backstopMaker(uint256 posSeed, uint256 recipientSeed, uint128 marginRaw) external {
-        BackstopMakerHandlerParams memory p = _backstopMakerPreconditions(posSeed, recipientSeed, marginRaw);
-        if (p.caller == address(0)) return;
-        (bool success, bytes memory rd) = _call(
-            p.caller,
-            address(perp),
-            abi.encodeCall(Perp.backstopMaker, (p.posId, p.marginIn, p.positionRecipient, _deadline()))
-        );
-        _backstopMakerPostconditions(success, rd, p);
+    function backstopMaker(uint256 posSeed, uint256 recipientSeed, uint128 marginRaw) public {
+        (uint256 posId, uint128 marginIn, address positionRecipient) =
+            _backstopMakerPreconditions(posSeed, recipientSeed, marginRaw);
+        if (caller == address(0)) return;
+        (bool success, bytes memory rd) =
+            _call(address(perp), abi.encodeCall(Perp.backstopMaker, (posId, marginIn, positionRecipient, _deadline())));
+        _backstopMakerPostconditions(success, rd, posId, marginIn, positionRecipient);
     }
 
-    function openTaker(uint256 actorSeed, uint128 marginRaw, int256 perpDeltaRaw) external {
-        OpenTakerHandlerParams memory p = _openTakerPreconditions(actorSeed, marginRaw, perpDeltaRaw);
-        if (p.caller == address(0)) return;
-        (bool success, bytes memory rd) = _call(p.caller, address(perp), abi.encodeCall(Perp.openTaker, (p.params)));
+    function openTaker(uint256 actorSeed, uint128 marginRaw, int256 perpDeltaRaw) public {
+        OpenTakerParams memory p = _openTakerPreconditions(actorSeed, marginRaw, perpDeltaRaw);
+        if (caller == address(0)) return;
+        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.openTaker, (p)));
         _openTakerPostconditions(success, rd, p);
     }
 
-    function adjustTaker(uint256 posSeed, int128 marginDeltaRaw, int256 perpDeltaRaw, bool reduceOnly) external {
-        AdjustTakerHandlerParams memory p = _adjustTakerPreconditions(posSeed, marginDeltaRaw, perpDeltaRaw, reduceOnly);
-        if (p.caller == address(0)) return;
-        (bool success, bytes memory rd) = _call(p.caller, address(perp), abi.encodeCall(Perp.adjustTaker, (p.params)));
+    function adjustTaker(uint256 posSeed, int128 marginDeltaRaw, int256 perpDeltaRaw, bool reduceOnly) public {
+        AdjustTakerParams memory p = _adjustTakerPreconditions(posSeed, marginDeltaRaw, perpDeltaRaw, reduceOnly);
+        if (caller == address(0)) return;
+        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.adjustTaker, (p)));
         _adjustTakerPostconditions(success, rd, p);
     }
 
-    function liquidateTaker(uint256 posSeed, uint256 recipientSeed, uint128 perpAmountRaw) external {
-        LiquidateTakerHandlerParams memory p = _liquidateTakerPreconditions(posSeed, recipientSeed, perpAmountRaw);
-        if (p.caller == address(0)) return;
-        (bool success, bytes memory rd) = _call(
-            p.caller,
-            address(perp),
-            abi.encodeCall(Perp.liquidateTaker, (p.posId, p.liquidationFeeRecipient, p.perpAmount))
-        );
-        _liquidateTakerPostconditions(success, rd, p);
+    function liquidateTaker(uint256 posSeed, uint256 recipientSeed, uint128 perpAmountRaw) public {
+        (uint256 posId, address feeRecipient, uint128 amount) =
+            _liquidateTakerPreconditions(posSeed, recipientSeed, perpAmountRaw);
+        if (caller == address(0)) return;
+        (bool success, bytes memory rd) =
+            _call(address(perp), abi.encodeCall(Perp.liquidateTaker, (posId, feeRecipient, amount)));
+        _liquidateTakerPostconditions(success, rd, posId);
     }
 
-    function backstopTaker(uint256 posSeed, uint256 recipientSeed, uint128 marginRaw) external {
-        BackstopTakerHandlerParams memory p = _backstopTakerPreconditions(posSeed, recipientSeed, marginRaw);
-        if (p.caller == address(0)) return;
-        (bool success, bytes memory rd) = _call(
-            p.caller,
-            address(perp),
-            abi.encodeCall(Perp.backstopTaker, (p.posId, p.marginIn, p.positionRecipient, _deadline()))
-        );
-        _backstopTakerPostconditions(success, rd, p);
+    function backstopTaker(uint256 posSeed, uint256 recipientSeed, uint128 marginRaw) public {
+        (uint256 posId, uint128 marginIn, address positionRecipient) =
+            _backstopTakerPreconditions(posSeed, recipientSeed, marginRaw);
+        if (caller == address(0)) return;
+        (bool success, bytes memory rd) =
+            _call(address(perp), abi.encodeCall(Perp.backstopTaker, (posId, marginIn, positionRecipient, _deadline())));
+        _backstopTakerPostconditions(success, rd, posId, marginIn, positionRecipient);
     }
 
-    function donate(uint128 amountRaw) external {
-        DonateHandlerParams memory p = _donatePreconditions(amountRaw);
-        if (p.caller == address(0)) return;
-        (bool success, bytes memory rd) = _call(p.caller, address(perp), abi.encodeCall(Perp.donate, (p.amount)));
-        _donatePostconditions(success, rd, p);
+    function donate(uint128 amountRaw) public {
+        uint128 amount = _donatePreconditions(amountRaw);
+        if (caller == address(0)) return;
+        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.donate, (amount)));
+        _donatePostconditions(success, rd, amount);
     }
 
-    function touch() external {
-        (bool success, bytes memory rd) = _call(actors.pick(0), address(perp), abi.encodeCall(Perp.touch, ()));
+    function touch() public {
+        caller = actors.pick(0);
+        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.touch, ()));
         _touchPostconditions(success, rd);
     }
 
-    function syncProtocolFee() external {
-        (bool success, bytes memory rd) = _call(actors.pick(0), address(perp), abi.encodeCall(Perp.syncProtocolFee, ()));
+    function syncProtocolFee() public {
+        caller = actors.pick(0);
+        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.syncProtocolFee, ()));
         _syncProtocolFeePostconditions(success, rd);
     }
 
-    function collectCreatorFees(uint256 recipientSeed) external {
-        CollectFeesHandlerParams memory p = _collectFeesPreconditions(FEE_RECIPIENT, recipientSeed);
-        if (p.caller == address(0)) return;
-        (bool success, bytes memory rd) =
-            _call(p.caller, address(perp), abi.encodeCall(Perp.collectCreatorFees, (p.recipient)));
+    function collectCreatorFees(uint256 recipientSeed) public {
+        address recipient = _collectFeesPreconditions(FEE_RECIPIENT, recipientSeed);
+        if (caller == address(0)) return;
+        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.collectCreatorFees, (recipient)));
         _collectFeesPostconditions(success, rd);
     }
 
-    function collectProtocolFees(uint256 recipientSeed) external {
-        CollectFeesHandlerParams memory p = _collectFeesPreconditions(owner, recipientSeed);
-        if (p.caller == address(0)) return;
-        (bool success, bytes memory rd) =
-            _call(p.caller, address(perp), abi.encodeCall(Perp.collectProtocolFees, (p.recipient)));
+    function collectProtocolFees(uint256 recipientSeed) public {
+        address recipient = _collectFeesPreconditions(owner, recipientSeed);
+        if (caller == address(0)) return;
+        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.collectProtocolFees, (recipient)));
         _collectFeesPostconditions(success, rd);
     }
 
-    function setPermissionlessDonationsEnabled(bool enabled) external {
+    function setPermissionlessDonationsEnabled(bool enabled) public {
+        caller = FEE_RECIPIENT;
         (bool success, bytes memory rd) =
-            _call(FEE_RECIPIENT, address(perp), abi.encodeCall(Perp.setPermissionlessDonationsEnabled, (enabled)));
+            _call(address(perp), abi.encodeCall(Perp.setPermissionlessDonationsEnabled, (enabled)));
         _setDonationsPostconditions(success, rd);
     }
 
-    function lowerTvlCap(uint256 capSeed) external {
-        TvlCapHandlerParams memory p = _lowerTvlCapPreconditions(capSeed);
-        if (p.caller == address(0)) return;
-        (bool success, bytes memory rd) =
-            _call(p.caller, address(perp), abi.encodeCall(Perp.lowerTvlCap, (p.newTvlCap)));
+    function lowerTvlCap(uint256 capSeed) public {
+        uint256 newTvlCap = _lowerTvlCapPreconditions(capSeed);
+        if (caller == address(0)) return;
+        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.lowerTvlCap, (newTvlCap)));
         _tvlCapPostconditions(success, rd);
     }
 
-    function setTvlCap(uint256 capSeed) external {
-        TvlCapHandlerParams memory p = _setTvlCapPreconditions(capSeed);
-        if (p.caller == address(0)) return;
-        (bool success, bytes memory rd) = _call(p.caller, address(perp), abi.encodeCall(Perp.setTvlCap, (p.newTvlCap)));
+    function setTvlCap(uint256 capSeed) public {
+        uint256 newTvlCap = _setTvlCapPreconditions(capSeed);
+        if (caller == address(0)) return;
+        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.setTvlCap, (newTvlCap)));
         _tvlCapPostconditions(success, rd);
     }
 
     /// @dev Open two in-band makers and a long taker, move the index against the maker, then fully liquidate one.
-    function createBadDebtScenario(uint256 actorSeed, uint256 recipientSeed) external {
-        BadDebtScenarioHandlerParams memory p = _createBadDebtScenarioPreconditions(actorSeed, recipientSeed);
-        if (p.maker.caller == address(0)) return;
+    function createBadDebtScenario(uint256 actorSeed, uint256 recipientSeed) public {
+        (
+            OpenMakerParams memory maker,
+            OpenMakerParams memory maker2,
+            OpenTakerParams memory taker,
+            address liquidationFeeRecipient
+        ) = _createBadDebtScenarioPreconditions(actorSeed, recipientSeed);
+        if (maker.holder == address(0)) return;
 
-        (uint256 posId,, bool bookOk) = _openBadDebtBook(p.maker, p.maker2, p.taker);
+        (uint256 posId,, bool bookOk) = _openBadDebtBook(maker, maker2, taker);
         if (!bookOk) return;
 
         _moveIndexAndAccrue(INITIAL_INDEX * 3 / 2, 7 days);
 
         uint128 liquidity = perp.makerDetails(posId).liquidity;
-        (bool liqOk, bytes memory liqRd) = _call(
-            p.taker.caller,
-            address(perp),
-            abi.encodeCall(Perp.liquidateMaker, (posId, p.liquidationFeeRecipient, liquidity))
-        );
-        _liquidateMakerPostconditions(
-            liqOk,
-            liqRd,
-            LiquidateMakerHandlerParams({
-                caller: p.taker.caller,
-                posId: posId,
-                liquidationFeeRecipient: p.liquidationFeeRecipient,
-                liquidityAmount: liquidity
-            })
-        );
+        caller = taker.holder;
+        (bool liqOk, bytes memory liqRd) =
+            _call(address(perp), abi.encodeCall(Perp.liquidateMaker, (posId, liquidationFeeRecipient, liquidity)));
+        _liquidateMakerPostconditions(liqOk, liqRd, posId);
     }
 
     /// @dev Open two makers for capacity and a long taker, crash the index, then backstop with sized margin.
-    function createBadDebtViaBackstop(uint256 actorSeed, uint256 backstopperSeed, uint256 recipientSeed) external {
-        BadDebtViaBackstopHandlerParams memory p =
-            _createBadDebtViaBackstopPreconditions(actorSeed, backstopperSeed, recipientSeed);
-        if (p.maker.caller == address(0)) return;
+    function createBadDebtViaBackstop(uint256 actorSeed, uint256 backstopperSeed, uint256 recipientSeed) public {
+        (
+            OpenMakerParams memory maker,
+            OpenMakerParams memory maker2,
+            OpenTakerParams memory taker,
+            address backstopper,
+            address positionRecipient,
+            uint128 marginIn
+        ) = _createBadDebtViaBackstopPreconditions(actorSeed, backstopperSeed, recipientSeed);
+        if (maker.holder == address(0)) return;
 
-        (, uint256 posId, bool bookOk) = _openBadDebtBook(p.maker, p.maker2, p.taker);
+        (, uint256 posId, bool bookOk) = _openBadDebtBook(maker, maker2, taker);
         if (!bookOk) return;
         _moveIndexAndAccrue(INITIAL_INDEX / 2, 1 days);
 
-        _fundAndApprove(p.backstopper, address(perp), p.marginIn);
-        (bool backstopOk, bytes memory backstopRd) = _call(
-            p.backstopper,
-            address(perp),
-            abi.encodeCall(Perp.backstopTaker, (posId, p.marginIn, p.positionRecipient, _deadline()))
-        );
-        _backstopTakerPostconditions(
-            backstopOk,
-            backstopRd,
-            BackstopTakerHandlerParams({
-                caller: p.backstopper, posId: posId, marginIn: p.marginIn, positionRecipient: p.positionRecipient
-            })
-        );
+        caller = backstopper;
+        _fundAndApprove(caller, address(perp), marginIn);
+        (bool backstopOk, bytes memory backstopRd) =
+            _call(address(perp), abi.encodeCall(Perp.backstopTaker, (posId, marginIn, positionRecipient, _deadline())));
+        _backstopTakerPostconditions(backstopOk, backstopRd, posId, marginIn, positionRecipient);
     }
 
-    function _openBadDebtBook(
-        OpenMakerHandlerParams memory maker,
-        OpenMakerHandlerParams memory maker2,
-        OpenTakerHandlerParams memory taker
-    ) private returns (uint256 makerId, uint256 takerId, bool ok) {
-        _fundAndApprove(maker.caller, address(perp), maker.params.margin);
-        (bool makerOk, bytes memory makerRd) =
-            _call(maker.caller, address(perp), abi.encodeCall(Perp.openMaker, (maker.params)));
+    function _openBadDebtBook(OpenMakerParams memory maker, OpenMakerParams memory maker2, OpenTakerParams memory taker)
+        private
+        returns (uint256 makerId, uint256 takerId, bool ok)
+    {
+        caller = maker.holder;
+        _fundAndApprove(caller, address(perp), maker.margin);
+        (bool makerOk, bytes memory makerRd) = _call(address(perp), abi.encodeCall(Perp.openMaker, (maker)));
         _openMakerPostconditions(makerOk, makerRd, maker);
         if (!makerOk) return (0, 0, false);
 
-        _fundAndApprove(maker2.caller, address(perp), maker2.params.margin);
-        (bool maker2Ok, bytes memory maker2Rd) =
-            _call(maker2.caller, address(perp), abi.encodeCall(Perp.openMaker, (maker2.params)));
+        caller = maker2.holder;
+        _fundAndApprove(caller, address(perp), maker2.margin);
+        (bool maker2Ok, bytes memory maker2Rd) = _call(address(perp), abi.encodeCall(Perp.openMaker, (maker2)));
         _openMakerPostconditions(maker2Ok, maker2Rd, maker2);
         if (!maker2Ok) return (0, 0, false);
 
-        _fundAndApprove(taker.caller, address(perp), taker.params.margin);
-        (bool takerOk, bytes memory takerRd) =
-            _call(taker.caller, address(perp), abi.encodeCall(Perp.openTaker, (taker.params)));
+        caller = taker.holder;
+        _fundAndApprove(caller, address(perp), taker.margin);
+        (bool takerOk, bytes memory takerRd) = _call(address(perp), abi.encodeCall(Perp.openTaker, (taker)));
         _openTakerPostconditions(takerOk, takerRd, taker);
         if (!takerOk) return (0, 0, false);
 

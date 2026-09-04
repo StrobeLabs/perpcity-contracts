@@ -40,24 +40,12 @@ abstract contract PostconditionsBase is HandlerBase {
     }
 
     function _wrappedReason(bytes memory wrapped) internal pure returns (bytes memory reason) {
-        // ABI layout after the 4-byte selector: target, selector, reason offset, details offset, ...
-        if (wrapped.length < 4 + 0xa0) return reason;
-        uint256 reasonOffset;
-        assembly ("memory-safe") {
-            reasonOffset := mload(add(wrapped, 100))
+        if (wrapped.length < 4) return reason;
+        bytes memory payload = new bytes(wrapped.length - 4);
+        for (uint256 i; i < payload.length; ++i) {
+            payload[i] = wrapped[i + 4];
         }
-        uint256 lengthIndex = 4 + reasonOffset;
-        if (wrapped.length < lengthIndex + 32) return reason;
-        uint256 reasonLen;
-        assembly ("memory-safe") {
-            reasonLen := mload(add(wrapped, add(36, reasonOffset)))
-        }
-        uint256 dataIndex = lengthIndex + 32;
-        if (wrapped.length < dataIndex + reasonLen) return reason;
-        reason = new bytes(reasonLen);
-        for (uint256 i = 0; i < reasonLen; i++) {
-            reason[i] = wrapped[dataIndex + i];
-        }
+        (,, reason,) = abi.decode(payload, (address, bytes4, bytes, bytes));
     }
 
     function _perpWriteErrors() internal pure returns (bytes4[] memory e) {
@@ -112,7 +100,8 @@ abstract contract PostconditionsBase is HandlerBase {
         catch {
             return;
         }
-        (bool success, bytes memory returnData) = _call(actors.pick(0), address(perp), abi.encodeCall(Perp.touch, ()));
+        caller = actors.pick(0);
+        (bool success, bytes memory returnData) = _call(address(perp), abi.encodeCall(Perp.touch, ()));
         _checkAllowedError(success, returnData, _perpWriteErrors());
     }
 

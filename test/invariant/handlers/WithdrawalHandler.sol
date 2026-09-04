@@ -6,82 +6,77 @@ import {PostconditionsWithdrawal} from "./postconditions/PostconditionsWithdrawa
 import {WithdrawalController} from "../../../src/WithdrawalController.sol";
 
 abstract contract WithdrawalHandler is PreconditionsWithdrawal, PostconditionsWithdrawal {
-    function release(uint256 claimSeed) external {
-        ClaimHandlerParams memory p = _releasePreconditions(claimSeed);
+    function release(uint256 claimSeed) public {
+        uint256 claimId = _releasePreconditions(claimSeed);
         (bool success, bytes memory rd) =
-            _call(p.caller, address(controller), abi.encodeCall(WithdrawalController.release, (p.claimId)));
+            _call(address(controller), abi.encodeCall(WithdrawalController.release, (claimId)));
         _releasePostconditions(success, rd);
     }
 
-    function pauseReleases() external {
+    function pauseReleases() public {
+        caller = FEE_RECIPIENT;
         (bool success, bytes memory rd) =
-            _call(FEE_RECIPIENT, address(controller), abi.encodeCall(WithdrawalController.pauseReleases, ()));
+            _call(address(controller), abi.encodeCall(WithdrawalController.pauseReleases, ()));
         _pauseReleasesPostconditions(success, rd);
     }
 
-    function unpauseReleases() external {
+    function unpauseReleases() public {
+        caller = governor;
         (bool success, bytes memory rd) =
-            _call(governor, address(controller), abi.encodeCall(WithdrawalController.unpauseReleases, ()));
+            _call(address(controller), abi.encodeCall(WithdrawalController.unpauseReleases, ()));
         _unpauseReleasesPostconditions(success, rd);
     }
 
-    function pauseClaim(uint256 claimSeed) external {
-        ClaimHandlerParams memory p = _pauseClaimPreconditions(claimSeed);
+    function pauseClaim(uint256 claimSeed) public {
+        uint256 claimId = _pauseClaimPreconditions(claimSeed);
         (bool success, bytes memory rd) =
-            _call(p.caller, address(controller), abi.encodeCall(WithdrawalController.pauseClaim, (p.claimId)));
+            _call(address(controller), abi.encodeCall(WithdrawalController.pauseClaim, (claimId)));
         _pauseClaimPostconditions(success, rd);
     }
 
-    function unpauseClaim(uint256 claimSeed) external {
-        ClaimHandlerParams memory p = _unpauseClaimPreconditions(claimSeed);
+    function unpauseClaim(uint256 claimSeed) public {
+        uint256 claimId = _unpauseClaimPreconditions(claimSeed);
         (bool success, bytes memory rd) =
-            _call(p.caller, address(controller), abi.encodeCall(WithdrawalController.unpauseClaim, (p.claimId)));
+            _call(address(controller), abi.encodeCall(WithdrawalController.unpauseClaim, (claimId)));
         _unpauseClaimPostconditions(success, rd);
     }
 
-    function reduceClaim(uint256 claimSeed, uint256 amountSeed) external {
-        ReduceClaimHandlerParams memory p = _reduceClaimPreconditions(claimSeed, amountSeed);
+    function reduceClaim(uint256 claimSeed, uint256 amountSeed) public {
+        (uint256 claimId, uint128 newAmount, bytes32 evidenceHash) = _reduceClaimPreconditions(claimSeed, amountSeed);
         (bool success, bytes memory rd) = _call(
-            p.caller,
-            address(controller),
-            abi.encodeCall(WithdrawalController.reduceClaim, (p.claimId, p.newAmount, p.evidenceHash))
+            address(controller), abi.encodeCall(WithdrawalController.reduceClaim, (claimId, newAmount, evidenceHash))
         );
         _reduceClaimPostconditions(success, rd);
     }
 
-    function lowerRateLimit(uint128 capSeed, uint128 refillSeed) external {
-        RateLimitHandlerParams memory p = _lowerRateLimitPreconditions(capSeed, refillSeed);
+    function lowerRateLimit(uint128 capSeed, uint128 refillSeed) public {
+        (uint128 newCapacity, uint128 newRefillPerSecond) = _lowerRateLimitPreconditions(capSeed, refillSeed);
         (bool success, bytes memory rd) = _call(
-            p.caller,
-            address(controller),
-            abi.encodeCall(WithdrawalController.lowerRateLimit, (p.newCapacity, p.newRefillPerSecond))
+            address(controller), abi.encodeCall(WithdrawalController.lowerRateLimit, (newCapacity, newRefillPerSecond))
         );
         _rateLimitPostconditions(success, rd);
     }
 
-    function increaseChallengeWindow(uint48 windowSeed) external {
-        ChallengeWindowHandlerParams memory p = _increaseChallengeWindowPreconditions(windowSeed);
-        if (p.caller == address(0)) return;
-        (bool success, bytes memory rd) = _call(
-            p.caller, address(controller), abi.encodeCall(WithdrawalController.increaseChallengeWindow, (p.newWindow))
-        );
+    function increaseChallengeWindow(uint48 windowSeed) public {
+        uint48 newWindow = _increaseChallengeWindowPreconditions(windowSeed);
+        if (caller == address(0)) return;
+        (bool success, bytes memory rd) =
+            _call(address(controller), abi.encodeCall(WithdrawalController.increaseChallengeWindow, (newWindow)));
         _challengeWindowPostconditions(success, rd);
     }
 
-    function setRateLimit(uint128 capSeed, uint128 refillSeed) external {
-        RateLimitHandlerParams memory p = _setRateLimitPreconditions(capSeed, refillSeed);
+    function setRateLimit(uint128 capSeed, uint128 refillSeed) public {
+        (uint128 newCapacity, uint128 newRefillPerSecond) = _setRateLimitPreconditions(capSeed, refillSeed);
         (bool success, bytes memory rd) = _call(
-            p.caller,
-            address(controller),
-            abi.encodeCall(WithdrawalController.setRateLimit, (p.newCapacity, p.newRefillPerSecond))
+            address(controller), abi.encodeCall(WithdrawalController.setRateLimit, (newCapacity, newRefillPerSecond))
         );
         _rateLimitPostconditions(success, rd);
     }
 
-    function setChallengeWindow(uint48 windowSeed) external {
-        ChallengeWindowHandlerParams memory p = _setChallengeWindowPreconditions(windowSeed);
+    function setChallengeWindow(uint48 windowSeed) public {
+        uint48 newWindow = _setChallengeWindowPreconditions(windowSeed);
         (bool success, bytes memory rd) =
-            _call(p.caller, address(controller), abi.encodeCall(WithdrawalController.setChallengeWindow, (p.newWindow)));
+            _call(address(controller), abi.encodeCall(WithdrawalController.setChallengeWindow, (newWindow)));
         _challengeWindowPostconditions(success, rd);
     }
 }

@@ -2,22 +2,23 @@
 pragma solidity 0.8.30;
 
 import {EchidnaTester} from "../../invariant/EchidnaTester.sol";
+import {StdAssertions} from "forge-std/StdAssertions.sol";
 
-contract BadDebtHelpersTest is EchidnaTester {
+contract BadDebtHelpersTest is EchidnaTester, StdAssertions {
     function test_createBadDebtScenario_liquidatesMaker() public {
         uint256 makerId = perp.nextPosId();
-        this.createBadDebtScenario(0, 1);
-        assert(perp.nextPosId() == makerId + 3);
-        assert(perp.makerDetails(makerId).liquidity == 0);
-        assert(!unexpectedRevert);
+        createBadDebtScenario(0, 1);
+        assertEq(perp.nextPosId(), makerId + 3);
+        assertEq(perp.makerDetails(makerId).liquidity, 0);
+        assertFalse(unexpectedRevert);
     }
 
     function test_createBadDebtViaBackstop_transfersOwner() public {
         uint256 makerId = perp.nextPosId();
-        this.createBadDebtViaBackstop(0, 2, 3);
+        createBadDebtViaBackstop(0, 2, 3);
         uint256 takerId = makerId + 2;
-        assert(perp.nextPosId() == makerId + 3);
-        assert(perp.positionOwner(takerId) == actors.pick(3));
-        assert(!unexpectedRevert);
+        assertEq(perp.nextPosId(), makerId + 3);
+        assertEq(perp.positionOwner(takerId), actors.pick(3));
+        assertFalse(unexpectedRevert);
     }
 }

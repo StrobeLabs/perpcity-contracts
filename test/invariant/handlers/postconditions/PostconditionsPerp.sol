@@ -10,37 +10,30 @@ import {
     AmountNotDecreased
 } from "../../../../src/libraries/Errors.sol";
 import {
-    AdjustMakerHandlerParams,
-    AdjustTakerHandlerParams,
-    BackstopMakerHandlerParams,
-    BackstopTakerHandlerParams,
-    DonateHandlerParams,
-    LiquidateMakerHandlerParams,
-    LiquidateTakerHandlerParams,
-    OpenMakerHandlerParams,
-    OpenTakerHandlerParams
-} from "../preconditions/PreconditionsPerp.sol";
+    AdjustMakerParams,
+    AdjustTakerParams,
+    OpenMakerParams,
+    OpenTakerParams
+} from "../../../../src/libraries/Structs.sol";
 
 abstract contract PostconditionsPerp is PostconditionsBase {
-    function _openMakerPostconditions(bool success, bytes memory returnData, OpenMakerHandlerParams memory p) internal {
+    function _openMakerPostconditions(bool success, bytes memory returnData, OpenMakerParams memory p) internal {
         if (success) {
             uint256 posId = abi.decode(returnData, (uint256));
             store.addPosition(posId);
-            store.setExpectedOwner(posId, p.params.holder);
-            store.recordUsdcIn(p.params.margin);
+            store.setExpectedOwner(posId, p.holder);
+            store.recordUsdcIn(p.margin);
             store.bumpOpen();
         } else {
             _checkAllowedError(success, returnData, _perpWriteErrors());
         }
     }
 
-    function _adjustMakerPostconditions(bool success, bytes memory returnData, AdjustMakerHandlerParams memory p)
-        internal
-    {
+    function _adjustMakerPostconditions(bool success, bytes memory returnData, AdjustMakerParams memory p) internal {
         if (success) {
-            if (p.params.marginDelta > 0) store.recordUsdcIn(uint256(uint128(p.params.marginDelta)));
-            if (_isEconomicallyClosed(p.params.posId)) {
-                store.closePosition(p.params.posId);
+            if (p.marginDelta > 0) store.recordUsdcIn(uint256(uint128(p.marginDelta)));
+            if (_isEconomicallyClosed(p.posId)) {
+                store.closePosition(p.posId);
                 store.bumpClose();
             }
         } else {
@@ -48,11 +41,9 @@ abstract contract PostconditionsPerp is PostconditionsBase {
         }
     }
 
-    function _liquidateMakerPostconditions(bool success, bytes memory returnData, LiquidateMakerHandlerParams memory p)
-        internal
-    {
+    function _liquidateMakerPostconditions(bool success, bytes memory returnData, uint256 posId) internal {
         if (success) {
-            _syncAfterExit(p.posId);
+            _syncAfterExit(posId);
             store.bumpLiquidate();
         } else {
             _checkAllowedError(
@@ -63,36 +54,38 @@ abstract contract PostconditionsPerp is PostconditionsBase {
         }
     }
 
-    function _backstopMakerPostconditions(bool success, bytes memory returnData, BackstopMakerHandlerParams memory p)
-        internal
-    {
+    function _backstopMakerPostconditions(
+        bool success,
+        bytes memory returnData,
+        uint256 posId,
+        uint128 marginIn,
+        address positionRecipient
+    ) internal {
         if (success) {
-            store.setExpectedOwner(p.posId, p.positionRecipient);
-            store.recordUsdcIn(p.marginIn);
+            store.setExpectedOwner(posId, positionRecipient);
+            store.recordUsdcIn(marginIn);
         } else {
             _checkAllowedError(success, returnData, _withExtra(_perpWriteErrors(), NotLiquidatable.selector));
         }
     }
 
-    function _openTakerPostconditions(bool success, bytes memory returnData, OpenTakerHandlerParams memory p) internal {
+    function _openTakerPostconditions(bool success, bytes memory returnData, OpenTakerParams memory p) internal {
         if (success) {
             uint256 posId = abi.decode(returnData, (uint256));
             store.addPosition(posId);
-            store.setExpectedOwner(posId, p.params.holder);
-            store.recordUsdcIn(p.params.margin);
+            store.setExpectedOwner(posId, p.holder);
+            store.recordUsdcIn(p.margin);
             store.bumpOpen();
         } else {
             _checkAllowedError(success, returnData, _perpWriteErrors());
         }
     }
 
-    function _adjustTakerPostconditions(bool success, bytes memory returnData, AdjustTakerHandlerParams memory p)
-        internal
-    {
+    function _adjustTakerPostconditions(bool success, bytes memory returnData, AdjustTakerParams memory p) internal {
         if (success) {
-            if (p.params.marginDelta > 0) store.recordUsdcIn(uint256(uint128(p.params.marginDelta)));
-            if (_isEconomicallyClosed(p.params.posId)) {
-                store.closePosition(p.params.posId);
+            if (p.marginDelta > 0) store.recordUsdcIn(uint256(uint128(p.marginDelta)));
+            if (_isEconomicallyClosed(p.posId)) {
+                store.closePosition(p.posId);
                 store.bumpClose();
             }
         } else {
@@ -100,11 +93,9 @@ abstract contract PostconditionsPerp is PostconditionsBase {
         }
     }
 
-    function _liquidateTakerPostconditions(bool success, bytes memory returnData, LiquidateTakerHandlerParams memory p)
-        internal
-    {
+    function _liquidateTakerPostconditions(bool success, bytes memory returnData, uint256 posId) internal {
         if (success) {
-            _syncAfterExit(p.posId);
+            _syncAfterExit(posId);
             store.bumpLiquidate();
         } else {
             _checkAllowedError(
@@ -115,19 +106,23 @@ abstract contract PostconditionsPerp is PostconditionsBase {
         }
     }
 
-    function _backstopTakerPostconditions(bool success, bytes memory returnData, BackstopTakerHandlerParams memory p)
-        internal
-    {
+    function _backstopTakerPostconditions(
+        bool success,
+        bytes memory returnData,
+        uint256 posId,
+        uint128 marginIn,
+        address positionRecipient
+    ) internal {
         if (success) {
-            store.setExpectedOwner(p.posId, p.positionRecipient);
-            store.recordUsdcIn(p.marginIn);
+            store.setExpectedOwner(posId, positionRecipient);
+            store.recordUsdcIn(marginIn);
         } else {
             _checkAllowedError(success, returnData, _withExtra(_perpWriteErrors(), NotLiquidatable.selector));
         }
     }
 
-    function _donatePostconditions(bool success, bytes memory returnData, DonateHandlerParams memory p) internal {
-        if (success) store.recordUsdcIn(p.amount);
+    function _donatePostconditions(bool success, bytes memory returnData, uint128 amount) internal {
+        if (success) store.recordUsdcIn(amount);
         else _checkAllowedError(success, returnData, _withExtra(_perpWriteErrors(), DonationsRestricted.selector));
     }
 
