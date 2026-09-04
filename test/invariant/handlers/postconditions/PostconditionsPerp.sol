@@ -25,7 +25,7 @@ abstract contract PostconditionsPerp is PostconditionsBase {
             store.recordUsdcIn(p.margin);
             store.bumpOpen();
         } else {
-            _checkAllowedError(success, returnData, _perpWriteErrors());
+            _perpWritePostconditions(success, returnData);
         }
     }
 
@@ -37,7 +37,7 @@ abstract contract PostconditionsPerp is PostconditionsBase {
                 store.bumpClose();
             }
         } else {
-            _checkAllowedError(success, returnData, _perpWriteErrors());
+            _perpWritePostconditions(success, returnData);
         }
     }
 
@@ -77,7 +77,7 @@ abstract contract PostconditionsPerp is PostconditionsBase {
             store.recordUsdcIn(p.margin);
             store.bumpOpen();
         } else {
-            _checkAllowedError(success, returnData, _perpWriteErrors());
+            _perpWritePostconditions(success, returnData);
         }
     }
 
@@ -127,19 +127,19 @@ abstract contract PostconditionsPerp is PostconditionsBase {
     }
 
     function _touchPostconditions(bool success, bytes memory returnData) internal {
-        _checkAllowedError(success, returnData, _perpWriteErrors());
+        _perpWritePostconditions(success, returnData);
     }
 
     function _syncProtocolFeePostconditions(bool success, bytes memory returnData) internal {
-        _checkAllowedError(success, returnData, _perpWriteErrors());
+        _perpWritePostconditions(success, returnData);
     }
 
     function _collectFeesPostconditions(bool success, bytes memory returnData) internal {
-        _checkAllowedError(success, returnData, _perpWriteErrors());
+        _perpWritePostconditions(success, returnData);
     }
 
     function _setDonationsPostconditions(bool success, bytes memory returnData) internal {
-        _checkAllowedError(success, returnData, _perpWriteErrors());
+        _perpWritePostconditions(success, returnData);
     }
 
     function _tvlCapPostconditions(bool success, bytes memory returnData) internal {

@@ -30,37 +30,41 @@ abstract contract PostconditionsWithdrawal is PostconditionsBase {
         e[9] = NotGovernor.selector;
     }
 
+    function _wcPostconditions(bool success, bytes memory returnData) internal {
+        _checkAllowedError(success, returnData, _wcErrors());
+    }
+
     function _releasePostconditions(bool success, bytes memory returnData) internal {
         if (success) store.bumpRelease();
-        else _checkAllowedError(success, returnData, _wcErrors());
+        else _wcPostconditions(success, returnData);
     }
 
     function _pauseReleasesPostconditions(bool success, bytes memory returnData) internal {
-        _checkAllowedError(success, returnData, _wcErrors());
+        _wcPostconditions(success, returnData);
     }
 
     function _unpauseReleasesPostconditions(bool success, bytes memory returnData) internal {
-        _checkAllowedError(success, returnData, _wcErrors());
+        _wcPostconditions(success, returnData);
     }
 
     function _pauseClaimPostconditions(bool success, bytes memory returnData) internal {
-        _checkAllowedError(success, returnData, _wcErrors());
+        _wcPostconditions(success, returnData);
     }
 
     function _unpauseClaimPostconditions(bool success, bytes memory returnData) internal {
-        _checkAllowedError(success, returnData, _wcErrors());
+        _wcPostconditions(success, returnData);
     }
 
     function _reduceClaimPostconditions(bool success, bytes memory returnData) internal {
         if (success) store.bumpReduce();
-        else _checkAllowedError(success, returnData, _wcErrors());
+        else _wcPostconditions(success, returnData);
     }
 
     function _rateLimitPostconditions(bool success, bytes memory returnData) internal {
-        _checkAllowedError(success, returnData, _wcErrors());
+        _wcPostconditions(success, returnData);
     }
 
     function _challengeWindowPostconditions(bool success, bytes memory returnData) internal {
-        _checkAllowedError(success, returnData, _wcErrors());
+        _wcPostconditions(success, returnData);
     }
 }

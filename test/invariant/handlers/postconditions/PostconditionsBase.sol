@@ -33,19 +33,14 @@ abstract contract PostconditionsBase is HandlerBase {
         inner = returnData;
         for (uint256 depth = 0; depth < MAX_WRAP_DEPTH; depth++) {
             if (inner.length < 4 || bytes4(inner) != CustomRevert.WrappedError.selector) return inner;
-            bytes memory reason = _wrappedReason(inner);
+            bytes memory payload = new bytes(inner.length - 4);
+            for (uint256 i; i < payload.length; ++i) {
+                payload[i] = inner[i + 4];
+            }
+            (,, bytes memory reason,) = abi.decode(payload, (address, bytes4, bytes, bytes));
             if (reason.length == 0) return inner;
             inner = reason;
         }
-    }
-
-    function _wrappedReason(bytes memory wrapped) internal pure returns (bytes memory reason) {
-        if (wrapped.length < 4) return reason;
-        bytes memory payload = new bytes(wrapped.length - 4);
-        for (uint256 i; i < payload.length; ++i) {
-            payload[i] = wrapped[i + 4];
-        }
-        (,, reason,) = abi.decode(payload, (address, bytes4, bytes, bytes));
     }
 
     function _perpWriteErrors() internal pure returns (bytes4[] memory e) {
@@ -102,7 +97,7 @@ abstract contract PostconditionsBase is HandlerBase {
         }
         caller = actors.pick(0);
         (bool success, bytes memory returnData) = _call(address(perp), abi.encodeCall(Perp.touch, ()));
-        _checkAllowedError(success, returnData, _perpWriteErrors());
+        _perpWritePostconditions(success, returnData);
     }
 
     /// @dev Push `newIndex`, wait for the EMA window to reprice funding, then wait `wait` so that
@@ -114,6 +109,10 @@ abstract contract PostconditionsBase is HandlerBase {
         if (wait == 0) return;
         hevm.warp(block.timestamp + wait);
         _pushIndex(newIndex);
+    }
+
+    function _perpWritePostconditions(bool success, bytes memory returnData) internal {
+        _checkAllowedError(success, returnData, _perpWriteErrors());
     }
 
     function _withExtra(bytes4[] memory base, bytes4 extra) internal pure returns (bytes4[] memory e) {

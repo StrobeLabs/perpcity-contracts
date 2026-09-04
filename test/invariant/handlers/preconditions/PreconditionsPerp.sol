@@ -58,10 +58,8 @@ abstract contract PreconditionsPerp is HandlerBase {
         internal
         returns (AdjustMakerParams memory p)
     {
-        caller = address(0);
-        (uint256 posId, bool ok) = store.pickPosition(posSeed);
-        if (!ok) return p;
-        address posOwner = store.expectedOwner(posId);
+        (uint256 posId, address posOwner) = _requirePosition(posSeed);
+        if (posOwner == address(0)) return p;
 
         uint128 liquidity = perp.makerDetails(posId).liquidity;
         int128 liquidityDelta;
@@ -87,41 +85,18 @@ abstract contract PreconditionsPerp is HandlerBase {
 
     function _liquidateMakerPreconditions(uint256 posSeed, uint256 recipientSeed, uint128 liquidityAmountRaw)
         internal
-        returns (uint256 posId, address liquidationFeeRecipient, uint128 liquidityAmount)
+        returns (uint256 posId, address feeRecipient, uint128 amount)
     {
-        caller = address(0);
-        (uint256 id, bool ok) = store.pickPosition(posSeed);
-        if (!ok) return (posId, liquidationFeeRecipient, liquidityAmount);
-        liquidationFeeRecipient = actors.pick(recipientSeed);
-        if (liquidationFeeRecipient == address(0)) return (posId, liquidationFeeRecipient, liquidityAmount);
-
-        uint128 liquidity = perp.makerDetails(id).liquidity;
-        liquidityAmount = liquidity == 0
-            ? uint128(_bound(uint256(liquidityAmountRaw), 1, 1e8))
-            : uint128(_bound(uint256(liquidityAmountRaw), 1, liquidity));
-
-        caller = actors.pick(posSeed ^ recipientSeed);
-        posId = id;
+        (uint256 id, bool ok) = _requirePosId(posSeed);
+        if (!ok) return (posId, feeRecipient, amount);
+        return _liquidatePreconditions(posSeed, recipientSeed, liquidityAmountRaw, id, perp.makerDetails(id).liquidity);
     }
 
     function _backstopMakerPreconditions(uint256 posSeed, uint256 recipientSeed, uint128 marginRaw)
         internal
         returns (uint256 posId, uint128 marginIn, address positionRecipient)
     {
-        caller = address(0);
-        (uint256 id, bool ok) = store.pickPosition(posSeed);
-        if (!ok) return (posId, marginIn, positionRecipient);
-        positionRecipient = actors.pick(recipientSeed);
-        address backstopper = actors.pick(recipientSeed ^ posSeed);
-        if (positionRecipient == address(0) || backstopper == address(0)) {
-            return (posId, marginIn, positionRecipient);
-        }
-
-        marginIn = uint128(_bound(uint256(marginRaw), 10e6, 500e6));
-        _fundAndApprove(backstopper, address(perp), marginIn);
-
-        caller = backstopper;
-        posId = id;
+        return _backstopPreconditions(posSeed, recipientSeed, marginRaw);
     }
 
     function _openTakerPreconditions(uint256 actorSeed, uint128 marginRaw, int256 perpDeltaRaw)
@@ -142,7 +117,7 @@ abstract contract PreconditionsPerp is HandlerBase {
             holder: actor,
             margin: margin,
             perpDelta: perpDelta,
-            amt1Limit: perpDelta > 0 ? type(uint256).max : 1,
+            amt1Limit: _takerAmt1Limit(perpDelta),
             deadline: _deadline()
         });
     }
@@ -151,10 +126,8 @@ abstract contract PreconditionsPerp is HandlerBase {
         internal
         returns (AdjustTakerParams memory p)
     {
-        caller = address(0);
-        (uint256 posId, bool ok) = store.pickPosition(posSeed);
-        if (!ok) return p;
-        address posOwner = store.expectedOwner(posId);
+        (uint256 posId, address posOwner) = _requirePosition(posSeed);
+        if (posOwner == address(0)) return p;
 
         int256 perpDelta;
         bool reduce = reduceOnly;
@@ -173,7 +146,7 @@ abstract contract PreconditionsPerp is HandlerBase {
             posId: posId,
             marginDelta: marginDelta,
             perpDelta: perpDelta,
-            amt1Limit: perpDelta > 0 ? type(uint256).max : 1,
+            amt1Limit: _takerAmt1Limit(perpDelta),
             reduceOnly: reduce,
             deadline: _deadline()
         });
@@ -181,42 +154,20 @@ abstract contract PreconditionsPerp is HandlerBase {
 
     function _liquidateTakerPreconditions(uint256 posSeed, uint256 recipientSeed, uint128 perpAmountRaw)
         internal
-        returns (uint256 posId, address liquidationFeeRecipient, uint128 perpAmount)
+        returns (uint256 posId, address feeRecipient, uint128 amount)
     {
-        caller = address(0);
-        (uint256 id, bool ok) = store.pickPosition(posSeed);
-        if (!ok) return (posId, liquidationFeeRecipient, perpAmount);
-        liquidationFeeRecipient = actors.pick(recipientSeed);
-        if (liquidationFeeRecipient == address(0)) return (posId, liquidationFeeRecipient, perpAmount);
-
+        (uint256 id, bool ok) = _requirePosId(posSeed);
+        if (!ok) return (posId, feeRecipient, amount);
         int256 amt0 = perp.positions(id).delta.amount0();
         uint128 full = uint128(uint256(amt0 < 0 ? -amt0 : amt0));
-        perpAmount = full == 0
-            ? uint128(_bound(uint256(perpAmountRaw), 1, 1e8))
-            : uint128(_bound(uint256(perpAmountRaw), 1, full));
-
-        caller = actors.pick(posSeed ^ recipientSeed);
-        posId = id;
+        return _liquidatePreconditions(posSeed, recipientSeed, perpAmountRaw, id, full);
     }
 
     function _backstopTakerPreconditions(uint256 posSeed, uint256 recipientSeed, uint128 marginRaw)
         internal
         returns (uint256 posId, uint128 marginIn, address positionRecipient)
     {
-        caller = address(0);
-        (uint256 id, bool ok) = store.pickPosition(posSeed);
-        if (!ok) return (posId, marginIn, positionRecipient);
-        positionRecipient = actors.pick(recipientSeed);
-        address backstopper = actors.pick(recipientSeed ^ posSeed);
-        if (positionRecipient == address(0) || backstopper == address(0)) {
-            return (posId, marginIn, positionRecipient);
-        }
-
-        marginIn = uint128(_bound(uint256(marginRaw), 10e6, 500e6));
-        _fundAndApprove(backstopper, address(perp), marginIn);
-
-        caller = backstopper;
-        posId = id;
+        return _backstopPreconditions(posSeed, recipientSeed, marginRaw);
     }
 
     function _donatePreconditions(uint128 amountRaw) internal returns (uint128 amount) {
@@ -267,18 +218,10 @@ abstract contract PreconditionsPerp is HandlerBase {
             address liquidationFeeRecipient
         )
     {
-        address makerOpener = actors.pick(actorSeed);
-        address maker2Opener = actors.pick(actorSeed + 2);
-        address takerOpener = actors.pick(actorSeed + 1);
+        (address makerOpener, address maker2Opener, address takerOpener, bool ok) = _badDebtOpeners(actorSeed);
         liquidationFeeRecipient = actors.pick(recipientSeed);
-        if (
-            makerOpener == address(0) || maker2Opener == address(0) || takerOpener == address(0)
-                || liquidationFeeRecipient == address(0)
-        ) return (maker, maker2, taker, liquidationFeeRecipient);
-
-        maker = _badDebtMaker(makerOpener);
-        maker2 = _badDebtMaker(maker2Opener);
-        taker = _badDebtTaker(takerOpener);
+        if (!ok || liquidationFeeRecipient == address(0)) return (maker, maker2, taker, liquidationFeeRecipient);
+        (maker, maker2, taker) = _badDebtBook(makerOpener, maker2Opener, takerOpener);
     }
 
     /// @dev Two makers for capacity, then a 0.4e6 long. Backstop margin is sized to clear 5% liq MR
@@ -295,20 +238,79 @@ abstract contract PreconditionsPerp is HandlerBase {
             uint128 marginIn
         )
     {
-        address makerOpener = actors.pick(actorSeed);
-        address maker2Opener = actors.pick(actorSeed + 2);
-        address takerOpener = actors.pick(actorSeed + 1);
+        (address makerOpener, address maker2Opener, address takerOpener, bool ok) = _badDebtOpeners(actorSeed);
         backstopper = actors.pick(backstopperSeed);
         positionRecipient = actors.pick(recipientSeed);
-        if (
-            makerOpener == address(0) || maker2Opener == address(0) || takerOpener == address(0)
-                || backstopper == address(0) || positionRecipient == address(0)
-        ) return (maker, maker2, taker, backstopper, positionRecipient, marginIn);
+        if (!ok || backstopper == address(0) || positionRecipient == address(0)) {
+            return (maker, maker2, taker, backstopper, positionRecipient, marginIn);
+        }
+        (maker, maker2, taker) = _badDebtBook(makerOpener, maker2Opener, takerOpener);
+        marginIn = BAD_DEBT_BACKSTOP_MARGIN;
+    }
 
+    function _requirePosId(uint256 posSeed) private returns (uint256 posId, bool ok) {
+        caller = address(0);
+        (posId, ok) = store.pickPosition(posSeed);
+    }
+
+    function _requirePosition(uint256 posSeed) private returns (uint256 posId, address posOwner) {
+        bool ok;
+        (posId, ok) = _requirePosId(posSeed);
+        if (!ok) return (posId, posOwner);
+        posOwner = store.expectedOwner(posId);
+    }
+
+    function _liquidatePreconditions(
+        uint256 posSeed,
+        uint256 recipientSeed,
+        uint128 amountRaw,
+        uint256 id,
+        uint128 full
+    ) private returns (uint256 posId, address feeRecipient, uint128 amount) {
+        feeRecipient = actors.pick(recipientSeed);
+        if (feeRecipient == address(0)) return (posId, feeRecipient, amount);
+        amount = full == 0 ? uint128(_bound(uint256(amountRaw), 1, 1e8)) : uint128(_bound(uint256(amountRaw), 1, full));
+        caller = actors.pick(posSeed ^ recipientSeed);
+        posId = id;
+    }
+
+    function _backstopPreconditions(uint256 posSeed, uint256 recipientSeed, uint128 marginRaw)
+        private
+        returns (uint256 posId, uint128 marginIn, address positionRecipient)
+    {
+        (uint256 id, bool ok) = _requirePosId(posSeed);
+        if (!ok) return (posId, marginIn, positionRecipient);
+        positionRecipient = actors.pick(recipientSeed);
+        address backstopper = actors.pick(recipientSeed ^ posSeed);
+        if (positionRecipient == address(0) || backstopper == address(0)) {
+            return (posId, marginIn, positionRecipient);
+        }
+
+        marginIn = uint128(_bound(uint256(marginRaw), 10e6, 500e6));
+        _fundAndApprove(backstopper, address(perp), marginIn);
+        caller = backstopper;
+        posId = id;
+    }
+
+    function _badDebtOpeners(uint256 actorSeed)
+        private
+        view
+        returns (address makerOpener, address maker2Opener, address takerOpener, bool ok)
+    {
+        makerOpener = actors.pick(actorSeed);
+        maker2Opener = actors.pick(actorSeed + 2);
+        takerOpener = actors.pick(actorSeed + 1);
+        ok = makerOpener != address(0) && maker2Opener != address(0) && takerOpener != address(0);
+    }
+
+    function _badDebtBook(address makerOpener, address maker2Opener, address takerOpener)
+        private
+        view
+        returns (OpenMakerParams memory maker, OpenMakerParams memory maker2, OpenTakerParams memory taker)
+    {
         maker = _badDebtMaker(makerOpener);
         maker2 = _badDebtMaker(maker2Opener);
         taker = _badDebtTaker(takerOpener);
-        marginIn = BAD_DEBT_BACKSTOP_MARGIN;
     }
 
     function _badDebtMaker(address opener) private view returns (OpenMakerParams memory p) {
@@ -332,6 +334,10 @@ abstract contract PreconditionsPerp is HandlerBase {
             amt1Limit: type(uint256).max,
             deadline: _deadline()
         });
+    }
+
+    function _takerAmt1Limit(int256 perpDelta) private pure returns (uint256) {
+        return perpDelta > 0 ? type(uint256).max : 1;
     }
 
     function _boundMarginDelta(uint256 posId, int128 marginDeltaRaw) internal view returns (int128) {

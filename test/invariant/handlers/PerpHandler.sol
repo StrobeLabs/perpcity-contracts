@@ -186,16 +186,9 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         private
         returns (uint256 makerId, uint256 takerId, bool ok)
     {
-        caller = maker.holder;
-        _fundAndApprove(caller, address(perp), maker.margin);
-        (bool makerOk, bytes memory makerRd) = _call(address(perp), abi.encodeCall(Perp.openMaker, (maker)));
-        _openMakerPostconditions(makerOk, makerRd, maker);
+        (bool makerOk, bytes memory makerRd) = _execOpenMaker(maker);
         if (!makerOk) return (0, 0, false);
-
-        caller = maker2.holder;
-        _fundAndApprove(caller, address(perp), maker2.margin);
-        (bool maker2Ok, bytes memory maker2Rd) = _call(address(perp), abi.encodeCall(Perp.openMaker, (maker2)));
-        _openMakerPostconditions(maker2Ok, maker2Rd, maker2);
+        (bool maker2Ok,) = _execOpenMaker(maker2);
         if (!maker2Ok) return (0, 0, false);
 
         caller = taker.holder;
@@ -207,5 +200,12 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         makerId = abi.decode(makerRd, (uint256));
         takerId = abi.decode(takerRd, (uint256));
         ok = true;
+    }
+
+    function _execOpenMaker(OpenMakerParams memory p) private returns (bool ok, bytes memory rd) {
+        caller = p.holder;
+        _fundAndApprove(caller, address(perp), p.margin);
+        (ok, rd) = _call(address(perp), abi.encodeCall(Perp.openMaker, (p)));
+        _openMakerPostconditions(ok, rd, p);
     }
 }

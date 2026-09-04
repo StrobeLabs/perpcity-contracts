@@ -23,15 +23,12 @@ abstract contract HandlerBase is Setup, StdUtils {
         hevm.stopPrank();
     }
 
-    function _fundUsdc(address to, uint256 amount) internal {
-        uint256 bal = SafeTransferLib.balanceOf(USDC, to);
-        if (bal >= amount) return;
-        hevm.prank(owner);
-        TestnetUSDC(USDC).mint(to, amount - bal);
-    }
-
     function _fundAndApprove(address actor, address spender, uint256 amount) internal {
-        _fundUsdc(actor, amount);
+        uint256 bal = SafeTransferLib.balanceOf(USDC, actor);
+        if (bal < amount) {
+            hevm.prank(owner);
+            TestnetUSDC(USDC).mint(actor, amount - bal);
+        }
         hevm.startPrank(actor);
         SafeTransferLib.safeApprove(USDC, spender, amount);
         hevm.stopPrank();
