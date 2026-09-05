@@ -340,6 +340,12 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         return true;
     }
 
+    /// @dev Realized deficits = insurance consumed + outstanding badDebt + cumulative repayments.
+    function property_realizedDeficitsReconcile() internal view returns (bool) {
+        return store.cumRealizedDeficits()
+            == store.cumInsuranceConsumed() + perp.solvencyState().badDebt + store.cumBadDebtRepaid();
+    }
+
     /// @dev Handler reverts must use an allowlisted selector for that call.
     function property_noUnexpectedRevert() internal view returns (bool) {
         return !unexpectedRevert;

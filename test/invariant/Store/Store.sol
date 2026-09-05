@@ -27,6 +27,10 @@ contract Store {
     /// liquidation makes on conversion. Subtracted so fee debt is never counted as trading PnL.
     int256 public nonPoolQuote;
 
+    uint256 public cumRealizedDeficits;
+    uint256 public cumInsuranceConsumed;
+    uint256 public cumBadDebtRepaid;
+
     function addPosition(uint256 posId) external {
         if (_isActive[posId]) return;
         _activeIndex[posId] = _activePositions.length;
@@ -64,6 +68,15 @@ contract Store {
 
     function activePositions() external view returns (uint256[] memory) {
         return _activePositions;
+    }
+
+    function recordRealization(uint256 realized, uint256 consumed) external {
+        cumRealizedDeficits += realized;
+        cumInsuranceConsumed += consumed;
+    }
+
+    function addRepaid(uint256 repaid) external {
+        cumBadDebtRepaid += repaid;
     }
 
     function pickPosition(uint256 seed) external view returns (uint256, bool) {

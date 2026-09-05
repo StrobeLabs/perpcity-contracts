@@ -88,6 +88,10 @@ contract EchidnaTester is PerpProperties {
         return property_tradingInventoryConserved();
     }
 
+    function echidna_realizedDeficitsReconcile() public view returns (bool) {
+        return property_realizedDeficitsReconcile();
+    }
+
     function echidna_noUnexpectedRevert() public view returns (bool) {
         return property_noUnexpectedRevert();
     }
