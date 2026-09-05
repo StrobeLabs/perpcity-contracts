@@ -159,6 +159,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
 
         int256 amt0 = perp.positions(takerId).delta.amount0();
         uint128 amount = uint128(uint256(amt0 < 0 ? -amt0 : amt0));
+        _snapshotPendingFunding(takerId);
         caller = taker.holder;
         _snapshotQuote(takerId);
         _armBandCheck();

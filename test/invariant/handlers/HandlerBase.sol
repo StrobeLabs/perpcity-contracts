@@ -29,6 +29,8 @@ abstract contract HandlerBase is Setup, StdUtils {
     /// @dev Quote leg and pool claim balance snapshotted before a handler call targets a position; see _settleQuote.
     int256 internal preQuote;
     uint256 internal preClaim1;
+    /// @dev Funding the in-flight handler call will settle on its target position, previewed before the call.
+    int256 internal pendingFundingBefore;
 
     /// @dev The price-impact band a same-block swap is held to: captured by `_armBandCheck` before a swap-capable
     /// call and scored against the pool's exact post-call sqrt price by `_settleBandCheck`.
@@ -56,6 +58,7 @@ abstract contract HandlerBase is Setup, StdUtils {
         hevm.startPrank(caller);
         (success, returnData) = target.call(data);
         hevm.stopPrank();
+        store.recordFundingIndex(perp.cumulatives().fundingX96);
         IHevm.Log[] memory logs = hevm.getRecordedLogs();
         if (success) {
             _recordBadDebtFlows(logs);
@@ -115,6 +118,16 @@ abstract contract HandlerBase is Setup, StdUtils {
         hevm.startPrank(actor);
         SafeTransferLib.safeApprove(USDC, spender, amount);
         hevm.stopPrank();
+    }
+
+    /// @dev Snapshots the funding a write path settles on `posId` before it resets the position's checkpoint.
+    /// The preview accrues with the same beacon read as the write path, so if it reverts the call reverts too.
+    function _snapshotPendingFunding(uint256 posId) internal {
+        try perp.previewPosition(posId) returns (PositionPreview memory pv) {
+            pendingFundingBefore = pv.pendingFunding;
+        } catch {
+            pendingFundingBefore = 0;
+        }
     }
 
     /// @dev Closure is inferred from economic fields, not `positionOwner`.

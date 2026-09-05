@@ -34,6 +34,7 @@
     unwrapped before the check)
 
 12. Conservation of aggregated trading PnL
+13. Conservation of funding: settled funding + $`\sum`$ active positions' pending funding = 0
 
 13. Cumulative realized deficits = insurance consumed + outstanding bad debt + cumulative bad debt repaid
 

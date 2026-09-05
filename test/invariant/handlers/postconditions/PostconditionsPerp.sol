@@ -32,6 +32,7 @@ abstract contract PostconditionsPerp is PostconditionsBase {
     function _adjustMakerPostconditions(bool success, bytes memory returnData, AdjustMakerParams memory p) internal {
         if (success) {
             _settleQuote(p.posId);
+            store.recordSettledFunding(pendingFundingBefore);
             if (p.marginDelta > 0) store.recordUsdcIn(uint256(uint128(p.marginDelta)));
             if (p.liquidityDelta != 0) store.bumpSwap();
             if (_isEconomicallyClosed(p.posId)) store.closePosition(p.posId);
@@ -43,6 +44,7 @@ abstract contract PostconditionsPerp is PostconditionsBase {
     function _liquidateMakerPostconditions(bool success, bytes memory returnData, uint256 posId) internal {
         if (success) {
             _settleQuote(posId);
+            store.recordSettledFunding(pendingFundingBefore);
             _syncAfterExit(posId);
         } else {
             _checkAllowedError(
@@ -61,6 +63,7 @@ abstract contract PostconditionsPerp is PostconditionsBase {
         address positionRecipient
     ) internal {
         if (success) {
+            store.recordSettledFunding(pendingFundingBefore);
             store.setExpectedOwner(posId, positionRecipient);
             store.recordUsdcIn(marginIn);
         } else {
@@ -86,6 +89,7 @@ abstract contract PostconditionsPerp is PostconditionsBase {
         _settleBandCheck(success);
         if (success) {
             _settleQuote(p.posId);
+            store.recordSettledFunding(pendingFundingBefore);
             if (p.marginDelta > 0) store.recordUsdcIn(uint256(uint128(p.marginDelta)));
             if (p.perpDelta != 0) store.bumpSwap();
             if (_isEconomicallyClosed(p.posId)) store.closePosition(p.posId);
@@ -98,6 +102,7 @@ abstract contract PostconditionsPerp is PostconditionsBase {
         _settleBandCheck(success);
         if (success) {
             _settleQuote(posId);
+            store.recordSettledFunding(pendingFundingBefore);
             _syncAfterExit(posId);
             store.bumpSwap();
         } else {
@@ -117,6 +122,7 @@ abstract contract PostconditionsPerp is PostconditionsBase {
         address positionRecipient
     ) internal {
         if (success) {
+            store.recordSettledFunding(pendingFundingBefore);
             store.setExpectedOwner(posId, positionRecipient);
             store.recordUsdcIn(marginIn);
         } else {
