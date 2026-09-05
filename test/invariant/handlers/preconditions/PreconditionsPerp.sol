@@ -249,6 +249,7 @@ abstract contract PreconditionsPerp is HandlerBase {
     function _requirePosId(uint256 posSeed) private returns (uint256 posId, bool ok) {
         caller = address(0);
         (posId, ok) = store.pickPosition(posSeed);
+        if (ok) _snapshotPendingFunding(posId);
     }
 
     function _requirePosition(uint256 posSeed) private returns (uint256 posId, address posOwner) {

@@ -20,6 +20,13 @@ contract Store {
     /// @dev Successful pool swaps (taker opens, closes, liquidations); scales the physical-capacity
     /// reconciliation tolerance, since each swap can leave bounded pool-rounding dust in the ledger.
     uint256 public swapCount;
+    /// @dev Funding the write paths settled into position margin, summed over every settlement. Positive is
+    /// charged to a position, negative is credited.
+    int256 public settledFunding;
+    uint256 public fundingSettlementCount;
+    /// @dev Total variation of the market's funding accumulator observed after each handler call.
+    uint256 public fundingIndexTravelX96;
+    int256 internal _lastFundingX96;
 
     function addPosition(uint256 posId) external {
         if (_isActive[posId]) return;
@@ -91,5 +98,16 @@ contract Store {
 
     function bumpSwap() external {
         swapCount++;
+    }
+
+    function recordSettledFunding(int256 amount) external {
+        settledFunding += amount;
+        fundingSettlementCount++;
+    }
+
+    function recordFundingIndex(int256 fundingX96) external {
+        int256 moved = fundingX96 - _lastFundingX96;
+        fundingIndexTravelX96 += moved < 0 ? uint256(-moved) : uint256(moved);
+        _lastFundingX96 = fundingX96;
     }
 }

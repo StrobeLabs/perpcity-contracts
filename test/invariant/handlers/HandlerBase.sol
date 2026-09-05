@@ -6,7 +6,7 @@ import {StdUtils} from "forge-std/StdUtils.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {USDC, MIN_TICK, MAX_TICK, TICK_SPACING} from "../../../src/libraries/Constants.sol";
 import {TestnetUSDC} from "../../utils/TestnetUSDC.sol";
-import {Position} from "../../../src/libraries/Structs.sol";
+import {Position, PositionPreview} from "../../../src/libraries/Structs.sol";
 
 abstract contract HandlerBase is Setup, StdUtils {
     /// @dev Set when a handler revert's selector is not on that call's allowlist.
@@ -15,12 +15,16 @@ abstract contract HandlerBase is Setup, StdUtils {
     /// @dev Impersonated sender for the in-flight handler call. Preconditions assign it; `_call` pranks it.
     address internal caller;
 
+    /// @dev Funding the in-flight handler call will settle on its target position, previewed before the call.
+    int256 internal pendingFundingBefore;
+
     uint256 internal constant TICK_INDEX_MAX = uint256(int256((MAX_TICK - MIN_TICK) / TICK_SPACING));
 
     function _call(address target, bytes memory data) internal returns (bool success, bytes memory returnData) {
         hevm.startPrank(caller);
         (success, returnData) = target.call(data);
         hevm.stopPrank();
+        store.recordFundingIndex(perp.cumulatives().fundingX96);
     }
 
     function _fundAndApprove(address actor, address spender, uint256 amount) internal {
@@ -32,6 +36,16 @@ abstract contract HandlerBase is Setup, StdUtils {
         hevm.startPrank(actor);
         SafeTransferLib.safeApprove(USDC, spender, amount);
         hevm.stopPrank();
+    }
+
+    /// @dev Snapshots the funding a write path settles on `posId` before it resets the position's checkpoint.
+    /// The preview accrues with the same beacon read as the write path, so if it reverts the call reverts too.
+    function _snapshotPendingFunding(uint256 posId) internal {
+        try perp.previewPosition(posId) returns (PositionPreview memory pv) {
+            pendingFundingBefore = pv.pendingFunding;
+        } catch {
+            pendingFundingBefore = 0;
+        }
     }
 
     /// @dev Closure is inferred from economic fields, not `positionOwner`.
