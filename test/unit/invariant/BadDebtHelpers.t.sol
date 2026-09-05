@@ -5,20 +5,13 @@ import {EchidnaTester} from "../../invariant/EchidnaTester.sol";
 import {StdAssertions} from "forge-std/StdAssertions.sol";
 
 contract BadDebtHelpersTest is EchidnaTester, StdAssertions {
-    function test_createBadDebtScenario_liquidatesMaker() public {
+    function test_createBadDebtScenario_booksBadDebt() public {
         uint256 makerId = perp.nextPosId();
         createBadDebtScenario(0, 1);
-        assertEq(perp.nextPosId(), makerId + 3);
-        assertEq(perp.makerDetails(makerId).liquidity, 0);
-        assertFalse(unexpectedRevert);
-    }
-
-    function test_createBadDebtViaBackstop_transfersOwner() public {
-        uint256 makerId = perp.nextPosId();
-        createBadDebtViaBackstop(0, 2, 3);
         uint256 takerId = makerId + 2;
         assertEq(perp.nextPosId(), makerId + 3);
-        assertEq(perp.positionOwner(takerId), actors.pick(3));
+        assertEq(perp.positionOwner(takerId), address(0));
+        assertGt(perp.solvencyState().badDebt, 0);
         assertFalse(unexpectedRevert);
     }
 }

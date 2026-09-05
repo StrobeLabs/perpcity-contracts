@@ -13,17 +13,12 @@ import {
 abstract contract PreconditionsPerp is HandlerBase {
     uint256 private constant CLOSE_MOD = 8;
 
-    /// @dev Tight in-band range around the $50 start tick. 100e6 margin at 100% maker init MR
-    /// covers ~1x notional of 335e6 liquidity.
     int24 private constant BAD_DEBT_TICK_LOWER = 38700;
     int24 private constant BAD_DEBT_TICK_UPPER = 39540;
     uint128 private constant BAD_DEBT_MAKER_LIQUIDITY = 335000000;
     uint128 private constant BAD_DEBT_MAKER_MARGIN = 100e6;
-    /// @dev 0.4e6 long at index 50 is ~20e6 notional; 10e6 margin clears 10% taker init MR after fees.
     uint128 private constant BAD_DEBT_TAKER_MARGIN = 10e6;
     int256 private constant BAD_DEBT_TAKER_PERP = 0.4e6;
-    /// @dev Restores a post-crash long (~-10e6 mark PnL on 0.4e6) to the 5% liq MR floor.
-    uint128 private constant BAD_DEBT_BACKSTOP_MARGIN = 100e6;
 
     function _openMakerPreconditions(
         uint256 actorSeed,
@@ -206,8 +201,6 @@ abstract contract PreconditionsPerp is HandlerBase {
         newTvlCap = _bound(capSeed, lo, tvlCap + 250_000e6);
     }
 
-    /// @dev Two in-band makers (so full-liq of one does not drop capacity below OI) plus a long taker.
-    /// Funding is deferred to the handler so aliased actors are topped up after each open.
     function _createBadDebtScenarioPreconditions(uint256 actorSeed, uint256 recipientSeed)
         internal
         view
@@ -218,34 +211,17 @@ abstract contract PreconditionsPerp is HandlerBase {
             address liquidationFeeRecipient
         )
     {
-        (address makerOpener, address maker2Opener, address takerOpener, bool ok) = _badDebtOpeners(actorSeed);
+        address makerOpener = actors.pick(actorSeed);
+        address maker2Opener = actors.pick(actorSeed + 2);
+        address takerOpener = actors.pick(actorSeed + 1);
         liquidationFeeRecipient = actors.pick(recipientSeed);
-        if (!ok || liquidationFeeRecipient == address(0)) return (maker, maker2, taker, liquidationFeeRecipient);
-        (maker, maker2, taker) = _badDebtBook(makerOpener, maker2Opener, takerOpener);
-    }
-
-    /// @dev Two makers for capacity, then a 0.4e6 long. Backstop margin is sized to clear 5% liq MR
-    /// after an index-halving mark PnL; the handler funds the backstopper after the open.
-    function _createBadDebtViaBackstopPreconditions(uint256 actorSeed, uint256 backstopperSeed, uint256 recipientSeed)
-        internal
-        view
-        returns (
-            OpenMakerParams memory maker,
-            OpenMakerParams memory maker2,
-            OpenTakerParams memory taker,
-            address backstopper,
-            address positionRecipient,
-            uint128 marginIn
-        )
-    {
-        (address makerOpener, address maker2Opener, address takerOpener, bool ok) = _badDebtOpeners(actorSeed);
-        backstopper = actors.pick(backstopperSeed);
-        positionRecipient = actors.pick(recipientSeed);
-        if (!ok || backstopper == address(0) || positionRecipient == address(0)) {
-            return (maker, maker2, taker, backstopper, positionRecipient, marginIn);
-        }
-        (maker, maker2, taker) = _badDebtBook(makerOpener, maker2Opener, takerOpener);
-        marginIn = BAD_DEBT_BACKSTOP_MARGIN;
+        if (
+            makerOpener == address(0) || maker2Opener == address(0) || takerOpener == address(0)
+                || liquidationFeeRecipient == address(0)
+        ) return (maker, maker2, taker, liquidationFeeRecipient);
+        maker = _badDebtMaker(makerOpener);
+        maker2 = _badDebtMaker(maker2Opener);
+        taker = _badDebtTaker(takerOpener);
     }
 
     function _requirePosId(uint256 posSeed) private returns (uint256 posId, bool ok) {
@@ -290,27 +266,6 @@ abstract contract PreconditionsPerp is HandlerBase {
         _fundAndApprove(backstopper, address(perp), marginIn);
         caller = backstopper;
         posId = id;
-    }
-
-    function _badDebtOpeners(uint256 actorSeed)
-        private
-        view
-        returns (address makerOpener, address maker2Opener, address takerOpener, bool ok)
-    {
-        makerOpener = actors.pick(actorSeed);
-        maker2Opener = actors.pick(actorSeed + 2);
-        takerOpener = actors.pick(actorSeed + 1);
-        ok = makerOpener != address(0) && maker2Opener != address(0) && takerOpener != address(0);
-    }
-
-    function _badDebtBook(address makerOpener, address maker2Opener, address takerOpener)
-        private
-        view
-        returns (OpenMakerParams memory maker, OpenMakerParams memory maker2, OpenTakerParams memory taker)
-    {
-        maker = _badDebtMaker(makerOpener);
-        maker2 = _badDebtMaker(maker2Opener);
-        taker = _badDebtTaker(takerOpener);
     }
 
     function _badDebtMaker(address opener) private view returns (OpenMakerParams memory p) {

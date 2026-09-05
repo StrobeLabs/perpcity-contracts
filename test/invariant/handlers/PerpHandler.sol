@@ -137,7 +137,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         _tvlCapPostconditions(success, rd);
     }
 
-    /// @dev Open two in-band makers and a long taker, move the index against the maker, then fully liquidate one.
+    /// @dev Two in-band makers + thin long, crash the index, fully liquidate the taker so accountBadDebt runs.
     function createBadDebtScenario(uint256 actorSeed, uint256 recipientSeed) public {
         (
             OpenMakerParams memory maker,
@@ -147,39 +147,17 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         ) = _createBadDebtScenarioPreconditions(actorSeed, recipientSeed);
         if (maker.holder == address(0)) return;
 
-        (uint256 posId,, bool bookOk) = _openBadDebtBook(maker, maker2, taker);
+        (, uint256 takerId, bool bookOk) = _openBadDebtBook(maker, maker2, taker);
         if (!bookOk) return;
 
-        _moveIndexAndAccrue(INITIAL_INDEX * 3 / 2, 7 days);
-
-        uint128 liquidity = perp.makerDetails(posId).liquidity;
-        caller = taker.holder;
-        (bool liqOk, bytes memory liqRd) =
-            _call(address(perp), abi.encodeCall(Perp.liquidateMaker, (posId, liquidationFeeRecipient, liquidity)));
-        _liquidateMakerPostconditions(liqOk, liqRd, posId);
-    }
-
-    /// @dev Open two makers for capacity and a long taker, crash the index, then backstop with sized margin.
-    function createBadDebtViaBackstop(uint256 actorSeed, uint256 backstopperSeed, uint256 recipientSeed) public {
-        (
-            OpenMakerParams memory maker,
-            OpenMakerParams memory maker2,
-            OpenTakerParams memory taker,
-            address backstopper,
-            address positionRecipient,
-            uint128 marginIn
-        ) = _createBadDebtViaBackstopPreconditions(actorSeed, backstopperSeed, recipientSeed);
-        if (maker.holder == address(0)) return;
-
-        (, uint256 posId, bool bookOk) = _openBadDebtBook(maker, maker2, taker);
-        if (!bookOk) return;
         _moveIndexAndAccrue(INITIAL_INDEX / 2, 1 days);
 
-        caller = backstopper;
-        _fundAndApprove(caller, address(perp), marginIn);
-        (bool backstopOk, bytes memory backstopRd) =
-            _call(address(perp), abi.encodeCall(Perp.backstopTaker, (posId, marginIn, positionRecipient, _deadline())));
-        _backstopTakerPostconditions(backstopOk, backstopRd, posId, marginIn, positionRecipient);
+        int256 amt0 = perp.positions(takerId).delta.amount0();
+        uint128 amount = uint128(uint256(amt0 < 0 ? -amt0 : amt0));
+        caller = taker.holder;
+        (bool liqOk, bytes memory liqRd) =
+            _call(address(perp), abi.encodeCall(Perp.liquidateTaker, (takerId, liquidationFeeRecipient, amount)));
+        _liquidateTakerPostconditions(liqOk, liqRd, takerId);
     }
 
     function _openBadDebtBook(OpenMakerParams memory maker, OpenMakerParams memory maker2, OpenTakerParams memory taker)

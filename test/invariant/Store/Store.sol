@@ -11,7 +11,6 @@ contract Store {
     /// successful backstop. Cleared when the position fully exits.
     mapping(uint256 => address) public expectedOwner;
 
-    /// @dev Total USDC the handlers successfully pushed into the perp.
     uint256 public totalUsdcIn;
     uint256 public openCallCount;
     uint256 public closeCallCount;

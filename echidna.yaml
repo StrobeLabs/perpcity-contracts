@@ -24,7 +24,6 @@ filterFunctions:
   - "EchidnaTester.lowerTvlCap(uint256)"
   - "EchidnaTester.setTvlCap(uint256)"
   - "EchidnaTester.createBadDebtScenario(uint256,uint256)"
-  - "EchidnaTester.createBadDebtViaBackstop(uint256,uint256,uint256)"
   - "EchidnaTester.advanceTime(uint256)"
   - "EchidnaTester.moveIndex(uint256)"
   - "EchidnaTester.release(uint256)"
