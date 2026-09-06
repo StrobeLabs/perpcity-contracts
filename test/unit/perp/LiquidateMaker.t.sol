@@ -240,9 +240,14 @@ contract LiquidateMakerTest is Base {
         highLiqFeePerp.openTaker(taker1Params);
         vm.stopPrank();
 
+        // a healthy maker's value never exceeds its equity, so the 100% fee only outruns what the position can
+        // pay once a mark move against its uncovered short has marked its equity below its value
+        updateBeacon(INITIAL_INDEX * 3 / 2);
+
         PositionPreview memory before = highLiqFeePerp.previewPosition(highLiqFeeMakerPosId);
         assertGt(before.nominalLiqFee, 0);
         assertEq(before.nominalLiqFee, before.value, "100% fee: nominal equals maker value");
+        assertLt(before.equity, before.value.toInt256(), "marked equity must sit below value for the cap to bind");
 
         uint128 badDebtBefore = highLiqFeePerp.solvencyState().badDebt;
         uint80 insuranceBefore = highLiqFeePerp.feeFund().insurance;

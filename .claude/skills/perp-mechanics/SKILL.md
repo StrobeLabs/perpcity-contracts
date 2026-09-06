@@ -137,6 +137,13 @@ conversion applies the same admission equity against taker `init`, and `previewP
 reports it. Trade-off: unrealized profit cannot fund more leverage or a withdrawal until it is realized by closing.
 Full closes settle normally, outside the gate.
 
+Maker position value (the health denominator, `PerpLogic.valPnl`) is the range's live inventory at mark. The
+perps a range has sold are already represented by the USD in that inventory, so they are never added on top:
+doing so counted every sale twice and let a same-block walk (frozen mark) push a healthy maker through its
+liquidation and backstop thresholds. The uncovered short (`|amount0| - perps`, at mark) only becomes the size
+once it exceeds the inventory, i.e. when the range is dust; a long residual (`amount0 > 0`) is held outside the
+range and adds to it.
+
 Gates that differ in subtle, deliberate ways:
 
 - Liquidation eligibility subtracts the prospective (nominal) liquidation fee from equity, then compares against

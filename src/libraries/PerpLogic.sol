@@ -931,6 +931,8 @@ library PerpLogic {
         delete s.takers[posId];
     }
 
+    /// @dev Maker posVal is the range's inventory at mark; sold perps are already in it as USD, so they are never
+    /// added again. The uncovered short only becomes the size once it exceeds that inventory (dust range).
     function valPnl(Delta delta, uint160 sqrtAmmP, uint160 sqrtPriceL, uint160 sqrtPriceU, uint128 liq, uint256 markP)
         internal
         pure
@@ -944,10 +946,12 @@ library PerpLogic {
         unchecked {
             liquidityVal = perps.fullMulDivN(markP, Q96_RES) + usd;
             residualVal = delta.amount0().sFullMulDiv(markP.toInt256(), Q96, false) + delta.amount1();
-            // Count directional perp balance not covered by the remaining liquidity in the health denominator.
+            // Directional perp balance not covered by the remaining liquidity.
             residualPerps = delta.amount0() < 0 ? delta.amount0().abs().zeroFloorSub(perps) : delta.amount0().abs();
         }
-        posVal = liquidityVal + residualPerps.fullMulDiv(markP, Q96);
+        uint256 uncoveredVal = residualPerps.fullMulDiv(markP, Q96);
+        if (delta.amount0() < 0) posVal = liquidityVal > uncoveredVal ? liquidityVal : uncoveredVal;
+        else posVal = liquidityVal + uncoveredVal;
         unchecked {
             unrealizedPnl = liquidityVal.toInt256() + residualVal;
         }
