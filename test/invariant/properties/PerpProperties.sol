@@ -1,0 +1,290 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {PerpHandler} from "../handlers/PerpHandler.sol";
+import {USDC, POOL_MANAGER, MIN_TICK, MAX_TICK, TICK_SPACING} from "../../../src/libraries/Constants.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import "../../../src/libraries/Structs.sol";
+
+/// @dev Shared invariant predicates.
+abstract contract PerpProperties is PerpHandler {
+    uint256 internal constant SOLVENCY_ROUNDING_TOLERANCE = 1024;
+
+    /// @dev Tolerance for the physical-ledger reconciliation, in whole perp atoms. The base term absorbs
+    /// the flooring of the two compared values plus sub-atom split dust from maker adds/removals. The
+    /// per-swap term bounds pool-favoring swap rounding: each swap's filled amount can differ from the
+    /// geometric amount implied by the price move by up to ~1 atom per initialized tick crossed (the range
+    /// menu initializes at most a handful of ticks), and the rotation tracks the filled amount while the
+    /// reference re-derives the geometric one. Drift beyond this scale is a real accounting bug, not dust.
+    uint256 internal constant PHYS_RECON_BASE_TOLERANCE = 2;
+    uint256 internal constant PHYS_RECON_PER_SWAP_TOLERANCE = 16;
+
+    /// @dev Solvency: the actual USDC balance must cover the explicit accounting buckets -- totalMargin (the
+    /// active collateral pool) plus the fee fund (insurance + creator + protocol fees). A small absolute
+    /// tolerance is permitted because fee credits use round-up while protocol fees use round-down, which can
+    /// leave tracked obligations a few wei above the literal USDC balance for micro-volume swaps. Any drift
+    /// beyond this tolerance is treated as a real bug.
+    ///
+    /// Note this deliberately compares against totalMargin rather than the sum of stored per-position margins:
+    /// stored margins are lazy settlement snapshots, so once handlers settle positions one-sidedly (e.g. a
+    /// maker converting after funding/utilization accrued against an unsettled taker) the same accrued flow is
+    /// transiently reflected in one position's stored margin but not yet removed from the counterparty's,
+    /// making stored-margin sums incomparable to totalMargin or to the USDC balance.
+    function property_solvency() internal view returns (bool) {
+        uint256 perpUsdc = SafeTransferLib.balanceOf(USDC, address(perp));
+        SolvencyState memory solvency = perp.solvencyState();
+        FeeFund memory feeFund = perp.feeFund();
+
+        uint256 accounted = uint256(solvency.totalMargin) + uint256(feeFund.insurance) + uint256(feeFund.creatorFees)
+            + uint256(feeFund.protocolFees);
+        if (accounted <= perpUsdc) return true;
+        return accounted - perpUsdc <= SOLVENCY_ROUNDING_TOLERANCE;
+    }
+
+    /// @dev The TVL hard cap: accounted custody (perp buckets plus controller escrow) never exceeds the
+    /// cap. Ingress reverts above it, everything else moves value between buckets or out of the market,
+    /// and the suite's guardian handler never lowers the cap below current TVL -- so the bound holds
+    /// globally. The solvency rounding tolerance absorbs micro-volume fee rounding dust.
+    function property_accountedTvlWithinCap() internal view returns (bool) {
+        return perp.accountedTvl() <= perp.tvlCap() + SOLVENCY_ROUNDING_TOLERANCE;
+    }
+
+    /// @dev Capacity bound: open interest never exceeds available capacity.
+    function property_capacityGeqOi() internal view returns (bool) {
+        OpenInterest memory oi = perp.openInterest();
+        Capacity memory cap = perp.capacity();
+        return oi.long <= cap.long && oi.short <= cap.short;
+    }
+
+    /// @dev Close-liquidity bound: each side's open interest never exceeds the perp the pool can
+    /// physically execute in that side's closing direction (mirror of the on-chain checkPhysicalCapacity).
+    function property_physicalCapacityGeqOi() internal view returns (bool) {
+        OpenInterest memory oi = perp.openInterest();
+        (uint128 longClose, uint128 shortClose) = perp.physicalCloseCapacity();
+        return oi.long <= longClose && oi.short <= shortClose;
+    }
+
+    /// @dev Reconciliation: the maintained physical close-capacity ledger must match a slow reference
+    /// re-derivation over the actual maker-liquidity set at the current AMM price (every unit of pool
+    /// liquidity is attributable to an active maker position, since all liquidity enters through
+    /// openMaker/adjustMaker). Catches missed credits/debits, wrong crosswise classification, and
+    /// unbounded rounding drift in either direction after arbitrary action sequences.
+    function property_physicalLedgerMatchesLiveReference() internal view returns (bool) {
+        (, uint160 sqrtPrice,,) = perp.poolState();
+
+        uint256 refLongCloseX64;
+        uint256 refShortCloseX64;
+        uint256[] memory active = store.activePositions();
+        for (uint256 i = 0; i < active.length; i++) {
+            Maker memory maker = perp.makerDetails(active[i]);
+            if (maker.liquidity == 0) continue;
+            uint160 sqrtPl = TickMath.getSqrtPriceAtTick(maker.tickLower);
+            uint160 sqrtPu = TickMath.getSqrtPriceAtTick(maker.tickUpper);
+            // crosswise: perp room below the price backs long closes, perp held above backs short closes
+            if (sqrtPrice <= sqrtPl) {
+                refShortCloseX64 += _amount0X64(sqrtPl, sqrtPu, maker.liquidity);
+            } else if (sqrtPrice < sqrtPu) {
+                refShortCloseX64 += _amount0X64(sqrtPrice, sqrtPu, maker.liquidity);
+                refLongCloseX64 += _amount0X64(sqrtPl, sqrtPrice, maker.liquidity);
+            } else {
+                refLongCloseX64 += _amount0X64(sqrtPl, sqrtPu, maker.liquidity);
+            }
+        }
+
+        (uint128 longClose, uint128 shortClose) = perp.physicalCloseCapacity();
+        uint256 tolerance = PHYS_RECON_BASE_TOLERANCE + PHYS_RECON_PER_SWAP_TOLERANCE * store.swapCount();
+        return _reconciles(longClose, refLongCloseX64 >> 64, tolerance)
+            && _reconciles(shortClose, refShortCloseX64 >> 64, tolerance);
+    }
+
+    /// @dev Second reconciliation, derived from the pool's own tick state instead of the Perp's maker
+    /// records: walk every initialized tick through the tick bitmap, fold liquidityNet into the active
+    /// liquidity of each tick interval, and price each interval's amount0 on its side of the current price.
+    /// Independent of PerpStorage entirely, so a modifyLiq/record mismatch cannot hide behind matching
+    /// bookkeeping. Also pins the rounding direction: V4 rounds the post-swap sqrt price in the pool's favour
+    /// on both buys and sells, which only ever leaves the ledger *under*-reporting long-close depth and
+    /// *over*-reporting short-close depth, so beyond flooring dust the opposite sign is an accounting bug.
+    function property_physicalLedgerMatchesPoolTraversal() internal view returns (bool) {
+        (, uint160 sqrtPrice,,) = perp.poolState();
+        (uint256 refLongCloseX64, uint256 refShortCloseX64, bool netsToZero) = _traversePool(perp.POOL_ID(), sqrtPrice);
+        if (!netsToZero) return false;
+        uint256 refLong = refLongCloseX64 >> 64;
+        uint256 refShort = refShortCloseX64 >> 64;
+
+        (uint128 longClose, uint128 shortClose) = perp.physicalCloseCapacity();
+        uint256 tolerance = PHYS_RECON_BASE_TOLERANCE + PHYS_RECON_PER_SWAP_TOLERANCE * store.swapCount();
+        if (!_reconciles(longClose, refLong, tolerance)) return false;
+        if (!_reconciles(shortClose, refShort, tolerance)) return false;
+        // Directional bound: the ledger may only under-report long-close and over-report short-close depth.
+        if (longClose > refLong + PHYS_RECON_BASE_TOLERANCE) return false;
+        return uint256(shortClose) + PHYS_RECON_BASE_TOLERANCE >= refShort;
+    }
+
+    /// @dev Margin ratio ordering: ratios are read live from the module on every gate, so the module's
+    /// active tuples (the values every position is judged against) must stay ordered init >= liq >= backstop.
+    function property_marginRatioOrdering() internal view returns (bool) {
+        (uint24 makerInit, uint24 makerLiq, uint24 makerBackstop) = marginRatios.makerMarginRatios();
+        if (makerInit < makerLiq || makerLiq < makerBackstop) return false;
+        (uint24 takerInit, uint24 takerLiq, uint24 takerBackstop) = marginRatios.takerMarginRatios();
+        return takerInit >= takerLiq && takerLiq >= takerBackstop;
+    }
+
+    /// @dev Active positions must carry exactly the handler-intended owner: the requested holder at open,
+    /// or the recipient after a successful backstop. Nothing else may move ownership.
+    function property_activePositionsHaveOwners() internal view returns (bool) {
+        uint256[] memory active = store.activePositions();
+        for (uint256 i = 0; i < active.length; i++) {
+            address expected = store.expectedOwner(active[i]);
+            if (expected == address(0)) return false;
+            if (perp.positionOwner(active[i]) != expected) return false;
+        }
+        return true;
+    }
+
+    /// @dev Active positions must carry positive margin.
+    function property_activePositionsHavePositiveMargin() internal view returns (bool) {
+        uint256[] memory active = store.activePositions();
+        for (uint256 i = 0; i < active.length; i++) {
+            if (perp.positions(active[i]).margin == 0) return false;
+        }
+        return true;
+    }
+
+    /// @dev Tick range validity for active positions that are makers.
+    function property_tickRangeValid() internal view returns (bool) {
+        uint256[] memory active = store.activePositions();
+        for (uint256 i = 0; i < active.length; i++) {
+            Maker memory maker = perp.makerDetails(active[i]);
+            if (maker.liquidity > 0 && maker.tickLower >= maker.tickUpper) return false;
+        }
+        return true;
+    }
+
+    /// @dev Fully exited positions (economically empty at exit time) must have no recorded owner, and their
+    /// IDs must never be revived by later operations.
+    function property_closedPositionsHaveNoOwner() internal view returns (bool) {
+        uint256[] memory closed = store.closedPositions();
+        for (uint256 i = 0; i < closed.length; i++) {
+            if (perp.positionOwner(closed[i]) != address(0)) return false;
+        }
+        return true;
+    }
+
+    /// @dev The instant bucket's availability never exceeds its capacity.
+    function property_bucketAvailableLeqCapacity() internal view returns (bool) {
+        (uint128 capacity, uint128 available,,) = controller.rateLimit();
+        return available <= capacity;
+    }
+
+    /// @dev The claim book always reconciles: the sum of pending claims' current amounts equals the
+    /// reserved-liability counter, through creations, reductions, cancellations, and releases.
+    function property_claimBookMatchesReserved() internal view returns (bool) {
+        uint256 next = controller.nextClaimId();
+        uint256 sumPending = 0;
+        for (uint256 id = 1; id < next; id++) {
+            (, uint128 currentAmount,,, ClaimStatus status,) = controller.claims(id);
+            if (status == ClaimStatus.Pending) sumPending += currentAmount;
+        }
+        return sumPending == controller.totalReserved();
+    }
+
+    /// @dev The controller's USDC balance always covers the total reserved for pending claims.
+    function property_controllerCoversReserved() internal view returns (bool) {
+        return SafeTransferLib.balanceOf(USDC, address(controller)) >= controller.totalReserved();
+    }
+
+    function property_opensMatchNextPosId() internal view returns (bool) {
+        return store.openCallCount() == perp.nextPosId() - initialNextPosId;
+    }
+
+    function property_closedSetBounded() internal view returns (bool) {
+        return store.closedPositions().length <= store.closeCallCount() + store.liquidateCallCount();
+    }
+
+    function property_releasesBounded() internal view returns (bool) {
+        return store.releaseCallCount() <= controller.nextClaimId() - 1;
+    }
+
+    function property_reducesBounded() internal view returns (bool) {
+        uint256 shrunk = 0;
+        uint256 nextClaim = controller.nextClaimId();
+        for (uint256 id = 1; id < nextClaim; id++) {
+            (uint128 originalAmount, uint128 currentAmount,,,,) = controller.claims(id);
+            shrunk += originalAmount - currentAmount;
+        }
+        return store.reduceCallCount() <= shrunk;
+    }
+
+    function property_perpUsdcBoundedByIngress() internal view returns (bool) {
+        return SafeTransferLib.balanceOf(USDC, address(perp)) <= initialPerpUsdc + store.totalUsdcIn();
+    }
+
+    function _reconciles(uint256 ledger, uint256 derived, uint256 tolerance) internal pure returns (bool) {
+        return ledger > derived ? ledger - derived <= tolerance : derived - ledger <= tolerance;
+    }
+
+    /// @dev Mirror of PerpLogic.getAmount0X64 so the reference is derived independently of the ledger.
+    function _amount0X64(uint160 sqrtPriceAX96, uint160 sqrtPriceBX96, uint128 liquidity)
+        internal
+        pure
+        returns (uint256)
+    {
+        uint256 intermediate =
+            FixedPointMathLib.fullMulDiv(uint256(liquidity) << 96, sqrtPriceBX96 - sqrtPriceAX96, sqrtPriceBX96);
+        return FixedPointMathLib.fullMulDiv(intermediate, 1 << 64, sqrtPriceAX96);
+    }
+
+    /// @dev Walks the pool's initialized ticks, folding liquidityNet into the active liquidity of each
+    /// interval. Returns false in netsToZero if liquidityNet does not sum to zero across all of them.
+    function _traversePool(PoolId poolId, uint160 sqrtPrice)
+        internal
+        view
+        returns (uint256 longCloseX64, uint256 shortCloseX64, bool netsToZero)
+    {
+        int16 minWord = int16((MIN_TICK / TICK_SPACING) >> 8);
+        int16 maxWord = int16((MAX_TICK / TICK_SPACING) >> 8);
+        int128 liquidity; // active liquidity between the previous initialized tick and the next one
+        int24 prevTick;
+        bool started;
+        for (int16 word = minWord; word <= maxWord; word++) {
+            uint256 bitmap = StateLibrary.getTickBitmap(POOL_MANAGER, poolId, word);
+            if (bitmap == 0) continue;
+            for (uint256 bit = 0; bit < 256; bit++) {
+                if (bitmap & (1 << bit) == 0) continue;
+                int24 tick = (int24(word) * 256 + int24(int256(bit))) * TICK_SPACING;
+                if (started && liquidity > 0) {
+                    (uint256 l, uint256 sh) = _intervalCloseX64(prevTick, tick, uint128(liquidity), sqrtPrice);
+                    longCloseX64 += l;
+                    shortCloseX64 += sh;
+                }
+                (, int128 liquidityNet) = StateLibrary.getTickLiquidity(POOL_MANAGER, poolId, tick);
+                liquidity += liquidityNet;
+                prevTick = tick;
+                started = true;
+            }
+        }
+        netsToZero = liquidity == 0;
+    }
+
+    /// @dev Crosswise split of one tick interval's amount0 at the current price (see the per-maker reference).
+    function _intervalCloseX64(int24 tickA, int24 tickB, uint128 liquidity, uint160 sqrtPrice)
+        internal
+        pure
+        returns (uint256 longCloseX64, uint256 shortCloseX64)
+    {
+        uint160 sqrtA = TickMath.getSqrtPriceAtTick(tickA);
+        uint160 sqrtB = TickMath.getSqrtPriceAtTick(tickB);
+        if (sqrtPrice <= sqrtA) {
+            shortCloseX64 = _amount0X64(sqrtA, sqrtB, liquidity);
+        } else if (sqrtPrice < sqrtB) {
+            shortCloseX64 = _amount0X64(sqrtPrice, sqrtB, liquidity);
+            longCloseX64 = _amount0X64(sqrtA, sqrtPrice, liquidity);
+        } else {
+            longCloseX64 = _amount0X64(sqrtA, sqrtB, liquidity);
+        }
+    }
+}

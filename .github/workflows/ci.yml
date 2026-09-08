@@ -89,7 +89,7 @@ jobs:
             forge-unit-${{ runner.os }}-
 
       - name: Run unit tests
-        run: forge test -vvv --no-match-contract '(Fuzz|Invariant)Test$'
+        run: forge test -vvv --no-match-contract 'FuzzTest$'
 
   fuzz:
     runs-on:
@@ -145,66 +145,12 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-  invariant:
-    runs-on:
-      group: Anvil Runners
-    steps:
-      - name: Setup SSH for private submodules
-        uses: webfactory/ssh-agent@dc588b651fe13675774614f8e6a936a468676387 # v0.9.0
-        with:
-          ssh-private-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
-
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.0
-
-      - name: Checkout submodules
-        run: git submodule update --init --recursive
-
-      - uses: foundry-rs/foundry-toolchain@v1.9.1
-        with:
-          version: v1.7.0
-
-      - name: Cache forge build
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            out
-            cache
-          key: forge-invariant-${{ runner.os }}-${{ hashFiles('foundry.toml', 'lib/**/*.sol', 'src/**/*.sol') }}
-          restore-keys: |
-            forge-invariant-${{ runner.os }}-
-
-      - name: Run invariant tests
-        run: |
-          set -o pipefail
-          forge test -vvv --threads "${FORGE_THREADS}" --match-contract 'InvariantTest$' 2>&1 | tee invariant-output.txt
-
-      - name: Surface invariant seeds for reproduction
-        if: always()
-        run: |
-          {
-            echo "## Invariant seeds"
-            echo
-            echo 'Reproduce a failure locally with:'
-            echo '```'
-            echo 'FOUNDRY_FUZZ_SEED=<seed> forge test --match-test <name>'
-            echo '```'
-            echo
-            echo '### Captured seeds'
-            echo '```'
-            if [ -f invariant-output.txt ]; then
-              grep -E -i 'fuzz seed:|counterexample|invariant.*seed' invariant-output.txt || echo 'No seeds captured.'
-            else
-              echo 'invariant step did not run.'
-            fi
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
   # Aggregate gate required by the main branch ruleset. Without `always()` plus the
   # explicit result check, a failed dependency would skip this job, and GitHub counts
   # a skipped required check as passing.
   test:
     if: always()
-    needs: [unit, fuzz, invariant]
+    needs: [unit, fuzz]
     runs-on:
       group: Anvil Runners
     steps:

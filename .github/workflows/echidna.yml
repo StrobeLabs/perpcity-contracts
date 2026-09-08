@@ -1,0 +1,92 @@
+name: Echidna
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  invariant:
+    runs-on:
+      group: Anvil Runners
+    steps:
+      - name: Setup SSH for private submodules
+        uses: webfactory/ssh-agent@dc588b651fe13675774614f8e6a936a468676387 # v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.BEACONS_SUBMODULE_SSH_KEY }}
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.0
+
+      - name: Checkout submodules
+        run: git submodule update --init --recursive
+
+      - uses: foundry-rs/foundry-toolchain@v1.9.1
+        with:
+          version: v1.7.0
+
+      - uses: extractions/setup-just@f8a3cce218d9f83db3a2ecd90e41ac3de6cdfd9b # v3.1.0
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@ef8a148080ab6020fd15196c2084a2eea5ff2d25 # v22
+
+      - name: Cache Nix store
+        uses: DeterminateSystems/magic-nix-cache-action@908b263ff629f4cc17666315b7fd3ec127c6244d # v14
+
+      - name: Install echidna_custom
+        # Pin must match justfile ECHIDNA_PIN. Stock Homebrew Echidna lacks the Foundry cheatcodes this harness uses.
+        run: |
+          nix profile install github:GuardianAudits/echidna_custom/43ad62a8cb9b818129526b715094435562cf4d28#echidna-redistributable
+          echo "$HOME/.nix-profile/bin" >> "$GITHUB_PATH"
+
+      - name: Cache forge build
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: out
+          key: forge-echidna-${{ runner.os }}-${{ hashFiles('foundry.toml', 'lib/**/*.sol', 'src/**/*.sol', 'test/invariant/**/*.sol') }}
+          restore-keys: |
+            forge-echidna-${{ runner.os }}-
+
+      - name: Cache echidna corpus
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: cache/echidna/corpus
+          key: echidna-corpus-${{ runner.os }}-${{ hashFiles('test/invariant/**/*.sol', 'src/**/*.sol') }}
+          restore-keys: |
+            echidna-corpus-${{ runner.os }}-
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Install crytic-compile
+        run: pip install crytic-compile==0.4.1
+
+      - name: Run invariant tests
+        run: |
+          set -o pipefail
+          just invariant-ci 2>&1 | tee echidna-output.txt
+
+      - name: Surface invariant counterexamples
+        if: always()
+        run: |
+          {
+            echo "## Invariant counterexamples"
+            echo
+            echo 'Echidna is the invariant runner. Reproduce a failure locally with `just invariant-ci`'
+            echo '(requires echidna_custom; see test/invariant/README.md). Corpus sequences live under'
+            echo '`cache/echidna/corpus/`; shrunk call sequences are in the job log.'
+            echo
+            echo '### Captured failures / seed'
+            echo '```'
+            if [ -f echidna-output.txt ]; then
+              grep -E -i 'failed|call sequence|seed:|reason:' echidna-output.txt || echo 'No counterexamples captured.'
+            else
+              echo 'invariant step did not run.'
+            fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

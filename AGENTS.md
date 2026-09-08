@@ -11,16 +11,19 @@ Dependencies are git submodules; `lib/beacons` is **private** (CI needs `BEACONS
 ```sh
 just                                                       # install foundry + forge install
 forge build
-forge test --no-match-contract '(Fuzz|Invariant)Test$'     # unit (fast)
+forge test --no-match-contract 'FuzzTest$'                 # unit (fast)
 forge test --match-contract 'FuzzTest$'                    # fuzz
-forge test --match-contract 'InvariantTest$'               # invariant
+just invariant                                             # invariant (local/nightly Echidna)
 forge fmt --check                                          # CI gate
 forge build --sizes --skip 'test/**' --skip 'script/**'    # CI gate (EIP-170/3860)
 ```
 
-Run `forge fmt --check` and the affected partition before committing. CI (`FOUNDRY_PROFILE=ci`) runs `fmt`,
-`sizes`, `unit`, `fuzz`, `invariant`, plus `lint`/`build`/`test` aggregate jobs that exist only to satisfy the
-branch ruleset — do not delete them or make them conditional; a skipped required check counts as passing.
+Run `forge fmt --check` and the affected partition before committing. The Foundry workflow
+(`FOUNDRY_PROFILE=ci`) runs `fmt`, `sizes`, `unit`, `fuzz`, plus `lint`/`build`/`test` aggregate jobs that
+exist only to satisfy the branch ruleset — do not delete them or make them conditional; a skipped required
+check counts as passing. Invariants run in a separate Echidna workflow (`just invariant-ci`);
+`Echidna / invariant` is a required check of its own. When that check name changes, retarget the ruleset in
+the same change window: add the new name and remove `Foundry / invariant` if it is still required.
 
 `optimizer_runs = 1` is deliberate: `PerpFactory` (21.0 KB), `PerpLogic` (19.5 KB), and `PerpLiquidationLogic`
 (17.6 KB) are within a few KB of the 24,576-byte limit. Re-run the `--sizes` command after adding code to any
@@ -43,7 +46,8 @@ src/
   config/ExternalAddresses.sol   # local/test PoolManager + USDC; overridden at deploy time
 test/
   UnitBase.sol              # `abstract contract Base` for test/unit/**
-  Base.sol                  # a DIFFERENT `abstract contract Base` for test/fuzz/** + test/invariant/**
+  Base.sol                  # a DIFFERENT `abstract contract Base` for test/fuzz/**
+  invariant/                # Echidna harness: Setup, EchidnaTester, PerpProperties, handlers
   mocks/                    # minimal module impls + MockPerp used by tests
   utils/                    # PoolManagerBytecode, TestnetUSDC, PerpTestModules, WithdrawalGovernance
 script/Deploy.s.sol
@@ -93,17 +97,23 @@ including on `abdicate` itself.
 
 ## Testing
 
-Partition by contract-name suffix, matching CI: `*FuzzTest` and `*InvariantTest` are excluded from the unit run.
-Naming a new contract accordingly is what puts it in the right job.
+Partition by contract-name suffix, matching CI: `*FuzzTest` is excluded from the unit run.
+The Echidna workflow's `invariant` job runs `just invariant-ci`, not Foundry. Naming a new fuzz
+contract `*FuzzTest` is what puts it in the fuzz job.
 
-- `test/unit/**` inherits `Base` from `test/UnitBase.sol`; `test/fuzz/**` and `test/invariant/**` inherit a
+- `test/unit/**` inherits `Base` from `test/UnitBase.sol`; `test/fuzz/**` inherits a
   *different* `Base` from `test/Base.sol`. Check the import before reusing a constant or helper name.
+  Invariant tests under `test/invariant/**` do not use either Base: `Setup.sol` deploys the market
+  through `hevm` cheatcodes so the same harness runs under Echidna (`EchidnaTester.sol` +
+  `properties/PerpProperties.sol`). Stock Homebrew Echidna cannot run it; see
+  `test/invariant/README.md`.
 - Both bases `vm.etch` a real V4 PoolManager (`utils/PoolManagerBytecode.sol`), deploy `TestnetUSDC` to the
   `USDC` constant address, and stand up an OZ timelock as governor. `UnitBase` sets `modules.beacon` to a
   `FixedBeacon` and exposes `updateBeacon(index)` as `setIndex`; it also deploys an `IdentityBeacon` +
-  `ECDSAVerifier` bound through `BINDER`. Fuzz/invariant `Base` deploys `IdentityBeacon`s via `_deployBeacon`
+  `ECDSAVerifier` bound through `BINDER`. Fuzz `Base` deploys `IdentityBeacon`s via `_deployBeacon`
   (`ECDSAVerifier(owner, BINDER)` then `bind`). Mock `index()` returns `(value, block.timestamp)` so skips
-  stay inside the market's `LATENCY`; `IdentityBeacon` timestamps at constructor/`update`.
+  stay inside the market's `LATENCY`; `IdentityBeacon` timestamps at constructor/`update`. The Echidna
+  `Setup.sol` path uses the same beacon construction via `hevm`.
 - Heavy fuzz tests carry per-test `/// forge-config: default.fuzz.runs` / `ci.fuzz.runs` annotations. The `ci`
   profile's global 800k default is sized for cheap pure/view tests only — annotate anything expensive.
 - When fixing a bug, add a test that fails against the reintroduced bug. Verify by temporarily reverting the fix.
