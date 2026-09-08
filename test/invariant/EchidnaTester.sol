@@ -21,6 +21,18 @@ contract EchidnaTester is PerpProperties {
         return property_capacityGeqOi();
     }
 
+    function echidna_physicalCapacityGeqOi() public view returns (bool) {
+        return property_physicalCapacityGeqOi();
+    }
+
+    function echidna_physicalLedgerMatchesLiveReference() public view returns (bool) {
+        return property_physicalLedgerMatchesLiveReference();
+    }
+
+    function echidna_physicalLedgerMatchesPoolTraversal() public view returns (bool) {
+        return property_physicalLedgerMatchesPoolTraversal();
+    }
+
     function echidna_marginRatioOrdering() public view returns (bool) {
         return property_marginRatioOrdering();
     }

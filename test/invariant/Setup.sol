@@ -50,6 +50,7 @@ abstract contract Setup is Hevm {
     WithdrawalController internal controller;
     IdentityBeacon internal beacon;
     ECDSAVerifier internal verifier;
+    MarginRatios internal marginRatios;
 
     Store internal store;
     ActorManager internal actors;
@@ -82,11 +83,12 @@ abstract contract Setup is Hevm {
 
         (beacon, verifier) = _deployBeacon(INITIAL_INDEX);
 
+        marginRatios = new MarginRatios();
         Modules memory modules = Modules({
             beacon: beacon,
             fees: new Fees(),
             funding: new Funding(),
-            marginRatios: new MarginRatios(),
+            marginRatios: marginRatios,
             priceImpact: new PriceImpact(),
             pricing: new Pricing()
         });

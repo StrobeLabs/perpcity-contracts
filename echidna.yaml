@@ -7,7 +7,7 @@ sender: ["0x10000"]
 allContracts: false
 filterBlacklist: false
 filterFunctions:
-  - "EchidnaTester.openMaker(uint256,uint128,uint128)"
+  - "EchidnaTester.openMaker(uint256,uint128,uint128,uint256)"
   - "EchidnaTester.openTaker(uint256,uint128,int256)"
   - "EchidnaTester.donate(uint128)"
   - "EchidnaTester.advanceTime(uint256)"
@@ -22,6 +22,7 @@ filterFunctions:
   - "EchidnaTester.guardianTighten(uint256,uint128)"
   - "EchidnaTester.guardianLowerTvlCap(uint256)"
   - "EchidnaTester.adminRaiseTvlCap(uint256)"
+  - "EchidnaTester.reduceLiquidity(uint256,uint256)"
   - "EchidnaTester.releaseClaim(uint256)"
 
 codeSize: 0xffffffff

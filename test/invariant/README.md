@@ -6,19 +6,29 @@
 
 3. Open interest: oi.long $`\le`$ cap.long, oi.short $`\le`$ cap.short
 
-4. For an active position:
-   - initMarginRatio $`\ge`$ liqMarginRatio $`\ge`$ backstopMarginRatio
+4. Physical close capacity: oi.long $`\le`$ physicalCloseCapacity.long,
+   oi.short $`\le`$ physicalCloseCapacity.short
+
+5. The physical close-capacity ledger reconciles with two independent re-derivations at the current AMM price:
+   - one over the Perp's active maker records
+   - one walking the pool's tick bitmap and `liquidityNet`; also pins the rounding direction, i.e.
+     longClose $`\le`$ derived, shortClose $`\ge`$ derived
+
+6. Margin ratios are read live from the module, so its active tuples stay ordered
+   init $`\ge`$ liq $`\ge`$ backstop on both sides
+
+7. For an active position:
    - margin > 0
    - positionOwner = handler-intended owner (holder at open, recipient after backstop)
 
-5. For an active maker: tickLower < tickUpper
+8. For an active maker: tickLower < tickUpper
 
-6. For a closed position: positionOwner = 0, never revived
+9. For a closed position: positionOwner = 0, never revived
 
-7. Withdrawal controller:
-   - bucket available $`\le`$ bucket capacity
-   - $`\sum`$ pending claims' currentAmount = totalReserved
-   - usdc.balanceOf(controller) $`\ge`$ totalReserved
+10. Withdrawal controller:
+    - bucket available $`\le`$ bucket capacity
+    - $`\sum`$ pending claims' currentAmount = totalReserved
+    - usdc.balanceOf(controller) $`\ge`$ totalReserved
 
 ### New Invariants (not yet implemented)
 

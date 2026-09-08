@@ -18,6 +18,9 @@ contract Store {
     uint256 public liquidateCallCount;
     uint256 public releaseCallCount;
     uint256 public reduceCallCount;
+    /// @dev Successful pool swaps (taker opens, closes, liquidations); scales the physical-capacity
+    /// reconciliation tolerance, since each swap can leave bounded pool-rounding dust in the ledger.
+    uint256 public swapCount;
 
     function addPosition(uint256 posId) external {
         if (_isActive[posId]) return;
@@ -85,5 +88,9 @@ contract Store {
 
     function bumpReduce() external {
         reduceCallCount++;
+    }
+
+    function bumpSwap() external {
+        swapCount++;
     }
 }

@@ -15,13 +15,26 @@ abstract contract PerpHandler is Setup, StdUtils {
     int24 internal constant DEFAULT_TICK_LOWER = 36870;
     int24 internal constant DEFAULT_TICK_UPPER = 40950;
 
-    function openMaker(uint256 actorSeed, uint128 marginRaw, uint128 liquidityRaw) external {
+    /// @dev Range menu keyed on rangeSeed so the physical-capacity reconciliation sees straddling,
+    /// one-sided, shared-tick, and wide ranges instead of a single shape. All ticks are
+    /// TICK_SPACING-aligned and inside the allowed band around the genesis price (~tick 39120).
+    function _pickRange(uint256 rangeSeed) internal pure returns (int24 tickLower, int24 tickUpper) {
+        uint256 choice = rangeSeed % 5;
+        if (choice == 0) return (DEFAULT_TICK_LOWER, DEFAULT_TICK_UPPER); // straddle (~$40-$60)
+        if (choice == 1) return (38700, 39540); // narrow straddle at the genesis price
+        if (choice == 2) return (33000, DEFAULT_TICK_LOWER); // below the genesis band
+        if (choice == 3) return (DEFAULT_TICK_UPPER, 44700); // above the genesis band
+        return (33000, 44700); // wide straddle
+    }
+
+    function openMaker(uint256 actorSeed, uint128 marginRaw, uint128 liquidityRaw, uint256 rangeSeed) external {
         if (!_beaconFresh()) return;
         address actor = actors.pick(actorSeed);
         if (actor == address(0)) return;
 
         uint128 margin = uint128(_bound(uint256(marginRaw), 200e6, 50_000e6));
         uint128 liquidity = uint128(_bound(uint256(liquidityRaw), 1e7, 5e8));
+        (int24 tickLower, int24 tickUpper) = _pickRange(rangeSeed);
         if (!_hasTvlHeadroom(margin)) return;
 
         _fundUsdc(actor, uint256(margin));
@@ -31,8 +44,8 @@ abstract contract PerpHandler is Setup, StdUtils {
             OpenMakerParams({
                 holder: actor,
                 margin: margin,
-                tickLower: DEFAULT_TICK_LOWER,
-                tickUpper: DEFAULT_TICK_UPPER,
+                tickLower: tickLower,
+                tickUpper: tickUpper,
                 liquidity: liquidity,
                 maxAmt0In: type(uint128).max,
                 maxAmt1In: type(uint128).max,
@@ -74,6 +87,7 @@ abstract contract PerpHandler is Setup, StdUtils {
         store.setExpectedOwner(posId, actor);
         store.recordUsdcIn(margin);
         store.bumpOpen();
+        store.bumpSwap();
     }
 
     function donate(uint128 amountRaw) external {
@@ -121,8 +135,7 @@ abstract contract PerpHandler is Setup, StdUtils {
         if (!_hasTvlHeadroom(amount)) return;
 
         PositionPreview memory pv = perp.previewPosition(posId);
-        Position memory pos = perp.positions(posId);
-        if (!_meetsRatio(pv.equity + int256(uint256(amount)), pv.value, pos.liqMarginRatio)) return;
+        if (!_meetsRatio(pv.equity + int256(uint256(amount)), pv.value, _liqRatio(posId))) return;
 
         _fundUsdc(posOwner, amount);
         hevm.startPrank(posOwner);
@@ -193,6 +206,7 @@ abstract contract PerpHandler is Setup, StdUtils {
         hevm.stopPrank();
         _syncAfterExit(posId);
         store.bumpClose();
+        store.bumpSwap();
     }
 
     function liquidatePosition(uint256 posSeed) external {
@@ -212,6 +226,7 @@ abstract contract PerpHandler is Setup, StdUtils {
             uint128 perpAmount = uint128(uint256(amt0 < 0 ? -amt0 : amt0));
             if (perpAmount == 0) return;
             perp.liquidateTaker(posId, feeRecipient, perpAmount);
+            store.bumpSwap();
         }
         _syncAfterExit(posId);
         store.bumpLiquidate();
@@ -229,8 +244,7 @@ abstract contract PerpHandler is Setup, StdUtils {
 
         PositionPreview memory pv = perp.previewPosition(posId);
         if (!pv.backstoppable) return;
-        Position memory pos = perp.positions(posId);
-        if (!_meetsRatio(pv.equity + int256(uint256(marginIn)), pv.value, pos.liqMarginRatio)) return;
+        if (!_meetsRatio(pv.equity + int256(uint256(marginIn)), pv.value, _liqRatio(posId))) return;
 
         _fundUsdc(caller, uint256(marginIn));
         hevm.startPrank(caller);
@@ -311,6 +325,33 @@ abstract contract PerpHandler is Setup, StdUtils {
         perp.setTvlCap(newCap);
     }
 
+    /// @dev Partial maker liquidity removal (10%..90%) so the physical ledger's live-price debit and the
+    /// stored ledger's prorated add-time debit diverge on makers that stay in the pool; full exits stay in
+    /// closePosition.
+    function reduceLiquidity(uint256 posSeed, uint256 fractionSeed) external {
+        if (!_beaconFresh()) return;
+        (uint256 posId, bool ok) = store.pickPosition(posSeed);
+        if (!ok) return;
+        uint128 liquidity = perp.makerDetails(posId).liquidity;
+        if (liquidity == 0) return;
+        uint128 removed = uint128(uint256(liquidity) * (1 + fractionSeed % 9) / 10);
+        if (removed == 0) return;
+        if (!_makerRemovalFits(posId)) return;
+        if (perp.previewPosition(posId).equity < 0) return;
+
+        hevm.prank(store.expectedOwner(posId));
+        perp.adjustMaker(
+            AdjustMakerParams({
+                posId: posId,
+                marginDelta: 0,
+                liquidityDelta: -int128(removed),
+                amt0Limit: 0,
+                amt1Limit: 0,
+                deadline: _deadline()
+            })
+        );
+    }
+
     /// @dev Releases a random matured escrow claim.
     function releaseClaim(uint256 claimSeed) external {
         uint256 next = controller.nextClaimId();
@@ -366,6 +407,13 @@ abstract contract PerpHandler is Setup, StdUtils {
         OpenInterest memory oi = perp.openInterest();
         Capacity memory cap = perp.capacity();
         return cap.long - maker.capacity.long >= oi.long && cap.short - maker.capacity.short >= oi.short;
+    }
+
+    /// @dev The live liquidation ratio for the side the position currently sits on. Ratios are no longer
+    /// snapshotted onto the Position, so the handler must read the module the same way the gates do.
+    function _liqRatio(uint256 posId) internal view returns (uint24 liq) {
+        if (perp.makerDetails(posId).liquidity != 0) (, liq,) = marginRatios.makerMarginRatios();
+        else (, liq,) = marginRatios.takerMarginRatios();
     }
 
     function _meetsRatio(int256 equity, uint256 val, uint24 mr) internal pure returns (bool) {
