@@ -11,6 +11,8 @@ import "../../../src/libraries/Errors.sol";
 import "../../../src/libraries/Structs.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 
 /// @dev End-to-end coverage for the default Pricing module in a live market. The rest of the suite runs against
 /// the mock module, which still averages in the live amm price, so these cases deploy the real one.
@@ -134,25 +136,27 @@ contract BoundedMarkPriceTest is Base {
         // which is real exposure rather than a mark artifact
     }
 
-    /// @dev An adversarial swap right before a liquidation cannot make a healthy position eligible.
-    /// `PositionPreview.liquidatable` mirrors the gate inside liquidateMaker/liquidateTaker; the taker path is
-    /// also exercised against the real call.
-    function test_liquidation_SameBlockAmmMoveCannotCreateEligibility() public {
+    /// @dev An adversarial swap right before a liquidation cannot make a healthy position eligible, in either
+    /// direction. `PositionPreview.liquidatable` and `backstoppable` mirror the gates inside liquidate* and
+    /// backstop*, and the long and maker paths are also exercised against the real calls. The up-push is the case
+    /// that matters for the maker: it walks the range, which sells perps for USD, and that inventory swap must not
+    /// inflate the maker's value at the frozen mark.
+    function test_liquidation_SameBlockAmmMoveDownCannotCreateEligibility() public {
         _settleIndexAt(HEALTHY_LONG_NUM);
-        assertFalse(perp.previewPosition(longPosId).liquidatable, "long must start healthy");
-        assertFalse(perp.previewPosition(makerPosId).liquidatable, "maker must start healthy");
+        _assertNothingEligible("positions must start healthy");
 
         _pushAmmDown();
 
-        assertFalse(perp.previewPosition(longPosId).liquidatable, "amm move made the long liquidatable");
-        assertFalse(perp.previewPosition(shortPosId).liquidatable, "amm move made the short liquidatable");
-        assertFalse(perp.previewPosition(makerPosId).liquidatable, "amm move made the maker liquidatable");
+        _assertNothingEligible("amm move down created eligibility");
+    }
 
-        uint128 takerAmount = _fullTakerAmount(longPosId);
+    function test_liquidation_SameBlockAmmMoveUpCannotCreateEligibility() public {
+        _settleIndexAt(HEALTHY_LONG_NUM);
+        _assertNothingEligible("positions must start healthy");
 
-        vm.expectRevert(NotLiquidatable.selector);
-        vm.prank(LIQUIDATOR);
-        perp.liquidateTaker(longPosId, LIQUIDATION_FEE_RECIPIENT, takerAmount);
+        _pushAmmUp();
+
+        _assertNothingEligible("amm move up created eligibility");
     }
 
     /// @dev The converse: a same-block amm move cannot rescue an already-eligible position.
@@ -300,5 +304,53 @@ contract BoundedMarkPriceTest is Base {
 
     function _fullTakerAmount(uint256 posId) internal view returns (uint128) {
         return int256(position(perp, posId).delta.amount0()).abs().toUint128();
+    }
+
+    /// @dev Every position's preview reports neither eligibility, the maker is sized by its live inventory at the
+    /// mark, and the real gates agree: liquidation and backstop revert for the long and the maker. The maker
+    /// liquidation is partial so utilization never binds.
+    function _assertNothingEligible(string memory reason) internal {
+        uint256[3] memory posIds = [longPosId, shortPosId, makerPosId];
+        for (uint256 i; i < posIds.length; ++i) {
+            PositionPreview memory pv = perp.previewPosition(posIds[i]);
+            assertFalse(pv.liquidatable, string.concat(reason, ": liquidatable"));
+            assertFalse(pv.backstoppable, string.concat(reason, ": backstoppable"));
+        }
+
+        PositionPreview memory maker = perp.previewPosition(makerPosId);
+        assertEq(maker.value, _makerInventoryAtMark(maker.markPrice), string.concat(reason, ": maker value"));
+
+        uint128 takerAmount = _fullTakerAmount(longPosId);
+        vm.expectRevert(NotLiquidatable.selector);
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(longPosId, LIQUIDATION_FEE_RECIPIENT, takerAmount);
+
+        uint128 liquidityAmount = makerDetails(perp, makerPosId).liquidity / 10;
+        vm.expectRevert(NotLiquidatable.selector);
+        vm.prank(LIQUIDATOR);
+        perp.liquidateMaker(makerPosId, LIQUIDATION_FEE_RECIPIENT, liquidityAmount);
+
+        deal(USDC, LIQUIDATOR, BACKSTOP_MARGIN * 2);
+        vm.startPrank(LIQUIDATOR);
+        USDC.safeApprove(address(perp), BACKSTOP_MARGIN * 2);
+        vm.expectRevert(NotLiquidatable.selector);
+        perp.backstopTaker(longPosId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
+        vm.expectRevert(NotLiquidatable.selector);
+        perp.backstopMaker(makerPosId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
+        vm.stopPrank();
+    }
+
+    /// @dev The maker range's live inventory valued at mark, recomputed from pool state. A same-block walk swaps
+    /// perps for USD inside the range; the perps it sold must never be added on top of their proceeds.
+    function _makerInventoryAtMark(uint256 mark) internal view returns (uint256) {
+        Maker memory maker = makerDetails(perp, makerPosId);
+        (, uint160 sqrtAmmPrice,,) = perp.poolState();
+        (uint256 perps, uint256 usd) = LiqAmts.getAmountsForLiquidity(
+            sqrtAmmPrice,
+            TickMath.getSqrtPriceAtTick(maker.tickLower),
+            TickMath.getSqrtPriceAtTick(maker.tickUpper),
+            maker.liquidity
+        );
+        return perps.fullMulDiv(mark, Q96) + usd;
     }
 }
