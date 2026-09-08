@@ -58,12 +58,25 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
         governor = _governor;
     }
 
-    function openMaker(uint256 actorSeed, uint128 marginRaw, uint128 liquidityRaw) external {
+    /// @dev Range menu keyed on rangeSeed so the physical-capacity reconciliation sees straddling,
+    /// one-sided, shared-tick, and wide ranges instead of a single shape. All ticks are
+    /// TICK_SPACING-aligned and inside the allowed band around the genesis price (~tick 39120).
+    function _pickRange(uint256 rangeSeed) internal pure returns (int24 tickLower, int24 tickUpper) {
+        uint256 choice = rangeSeed % 5;
+        if (choice == 0) return (DEFAULT_TICK_LOWER, DEFAULT_TICK_UPPER); // straddle (~$40-$60)
+        if (choice == 1) return (38700, 39540); // narrow straddle at the genesis price
+        if (choice == 2) return (33000, DEFAULT_TICK_LOWER); // below the genesis band
+        if (choice == 3) return (DEFAULT_TICK_UPPER, 44700); // above the genesis band
+        return (33000, 44700); // wide straddle
+    }
+
+    function openMaker(uint256 actorSeed, uint128 marginRaw, uint128 liquidityRaw, uint256 rangeSeed) external {
         address actor = actors.pick(actorSeed);
         if (actor == address(0)) return;
 
         uint128 margin = uint128(bound(uint256(marginRaw), 200e6, 50_000e6));
         uint128 liquidity = uint128(bound(uint256(liquidityRaw), 1e7, 5e8));
+        (int24 tickLower, int24 tickUpper) = _pickRange(rangeSeed);
 
         deal(USDC, actor, uint256(margin));
         vm.startPrank(actor);
@@ -72,8 +85,8 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
             OpenMakerParams({
                 holder: actor,
                 margin: margin,
-                tickLower: DEFAULT_TICK_LOWER,
-                tickUpper: DEFAULT_TICK_UPPER,
+                tickLower: tickLower,
+                tickUpper: tickUpper,
                 liquidity: liquidity,
                 maxAmt0In: type(uint128).max,
                 maxAmt1In: type(uint128).max,
@@ -118,6 +131,7 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
             ghosts.setExpectedOwner(posId, actor);
             ghosts.recordMarginIn(margin);
             ghosts.bumpOpen();
+            ghosts.bumpSwap();
         } catch {
             ghosts.bumpRevert();
         }
@@ -247,6 +261,7 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
             ) {
                 _syncAfterExit(posId);
                 ghosts.bumpClose();
+                ghosts.bumpSwap();
             } catch {
                 ghosts.bumpRevert();
             }
@@ -274,6 +289,7 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
             try perp.liquidateTaker(posId, feeRecipient, perpAmount) {
                 _syncAfterExit(posId);
                 ghosts.bumpLiquidate();
+                ghosts.bumpSwap();
             } catch {
                 ghosts.bumpRevert();
             }
@@ -387,6 +403,34 @@ contract PerpHandler is CommonBase, StdCheats, StdUtils, Constants {
         uint256 newCap = bound(capSeed, tvlCap, tvlCap + 250_000e6);
         vm.prank(governor);
         perp.setTvlCap(newCap);
+    }
+
+    /// @dev Partial maker liquidity removal (10%..90%) so the physical ledger's live-price debit and the
+    /// stored ledger's prorated add-time debit diverge on makers that stay in the pool; full exits stay in
+    /// closePosition. Coverage and health rejections are expected.
+    function reduceLiquidity(uint256 posSeed, uint256 fractionSeed) external {
+        (uint256 posId, bool ok) = ghosts.pickPosition(posSeed);
+        if (!ok) return;
+        uint128 liquidity = perp.makerDetails(posId).liquidity;
+        if (liquidity == 0) return;
+        uint128 removed = uint128(uint256(liquidity) * (1 + fractionSeed % 9) / 10);
+        if (removed == 0) return;
+
+        vm.startPrank(ghosts.expectedOwner(posId));
+        try perp.adjustMaker(
+            AdjustMakerParams({
+                posId: posId,
+                marginDelta: 0,
+                liquidityDelta: -int128(removed),
+                amt0Limit: 0,
+                amt1Limit: 0,
+                deadline: EXPIRE_AFTER
+            })
+        ) {}
+        catch {
+            ghosts.bumpRevert();
+        }
+        vm.stopPrank();
     }
 
     /// @dev Releases a random matured escrow claim; reverts (not ready, paused, completed) are expected.

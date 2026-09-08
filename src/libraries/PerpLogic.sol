@@ -128,10 +128,26 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 /// Partial taker liquidation compares pre and post-health using the same snap.markPrice. The liquidation swap may
 /// refresh AMM rate but does not evaluate the remaining exposure using the latest price.
 ///
-/// Risk checks also enforce utilization bounds and price-impact bounds. Trades or liquidity removals revert if they
-/// would leave taker open interest above available capacity. Swaps revert if the post-swap AMM price is outside the
-/// sqrt-price bounds returned by the PriceImpact module, relaxed on whichever side excludes the pre-swap price so
-/// that an AMM stranded outside the band can still converge on the mark (see IPriceImpact).
+/// Risk checks also enforce utilization bounds, physical close-capacity bounds, and price-impact bounds. Trades or
+/// liquidity removals revert if they would leave taker open interest above available capacity. Swaps revert if the
+/// post-swap AMM price is outside the sqrt-price bounds returned by the PriceImpact module, relaxed on whichever side
+/// excludes the pre-swap price so that an AMM stranded outside the band can still converge on the mark (see
+/// IPriceImpact).
+///
+/// @dev PHYSICAL CLOSE CAPACITY
+/// Stored capacity keeps each range's add-time classification, so after the AMM moves, fresh wrong-direction
+/// liquidity could replace the stored number of a range that physically backs an existing close. A separate X64
+/// ledger therefore tracks the perp the pool can actually execute in each closing direction: maker liquidity changes
+/// credit or debit their contribution classified at the current AMM price, and every taker swap rotates its filled
+/// amount between the two directions. After every pool mutation and OI change, both sides of open interest must stay
+/// within the ledger (checkPhysicalCapacity) or the action reverts. Stored capacity remains the utilization-economics
+/// limit, and closes always pass on their own side because the rotation credits exactly what they consume in OI.
+///
+/// That guarantee covers the checks, not the fill: V4 rounds each swap segment in the pool's favour, so
+/// executable short-close (buy) depth can sit a few atoms below shortCloseX64 (a gap that grows with swap count),
+/// while the long-close (sell) side is only ever understated. A full short close or liquidation at exact
+/// oi.short == floor(shortCloseX64) can then fail its all-or-nothing fill; closing a few atoms less, or adding
+/// a sliver of above-price liquidity, restores it.
 ///
 /// @dev TRUST ASSUMPTIONS
 /// Modules are trusted market configuration. A malicious or misconfigured module can affect mark price, funding,
@@ -167,6 +183,7 @@ library PerpLogic {
         Capacity memory cap = Capacity((longX64 >> 64).toUint128(), (shortX64 >> 64).toUint128());
         checkCapacityIncrement(cap);
         updateCapacity(s, cap, true);
+        updatePhysicalCapacity(s, longX64, shortX64, true);
 
         s.positions[posId] = Position(delta, p.margin, s.cumls.fundingX96);
 
@@ -249,9 +266,12 @@ library PerpLogic {
             // reject on the increment's own whole-atom part so dust additions cannot ride remainder carry
             checkCapacityIncrement(Capacity((longX64 >> 64).toUint128(), (shortX64 >> 64).toUint128()));
             updateCapacity(s, creditCapacityX64(maker, longX64, shortX64), true);
+            updatePhysicalCapacity(s, longX64, shortX64, true);
         } else if (p.liquidityDelta < 0) {
             uint128 removedLiquidity = p.liquidityDelta.abs().toUint128();
             updateCapacity(s, prorateCapacityX64(maker, removedLiquidity, oldLiquidity), false);
+            (uint256 longX64, uint256 shortX64) = calcCapacityX64(snap.sqrtAmmPrice, sqrtPl, sqrtPu, removedLiquidity);
+            updatePhysicalCapacity(s, longX64, shortX64, false);
         }
 
         if (p.marginDelta < 0 && pos.margin.toInt256() < INT_MIN_OPENING_MARGIN) revert MarginTooLow();
@@ -855,6 +875,7 @@ library PerpLogic {
         OpenInterest memory openInterest = nextOpenInterest(s.oi, oldPerpDelta, newPerpDelta);
 
         checkUtilization(openInterest, s.cap);
+        checkPhysicalCapacity(openInterest, s.physicalCap);
         s.oi = openInterest;
         emit OpenInterestUpdated(openInterest);
     }
@@ -1144,6 +1165,37 @@ library PerpLogic {
 
         checkUtilization(s.oi, nextCapacity);
         emit CapacityUpdated(nextCapacity);
+    }
+
+    /// @dev Applies a maker liquidity change to the physical ledger and enforces close coverage on the
+    /// result. longX64/shortX64 are the calcCapacityX64 components at the current AMM price — for removals
+    /// too, never a stored add-time value — and map crosswise: perp above the price (longX64) backs short
+    /// closes, room below it (shortX64) backs long closes.
+    ///
+    /// Removals clamp at zero instead of using checked subtraction: pool-favoring sqrt-price rounding lets
+    /// a live re-evaluation exceed the rotation-tracked ledger by sub-atom dust, and a strict subtraction
+    /// would let that dust block final removals. Clamping under-reports, the conservative direction.
+    function updatePhysicalCapacity(PerpStorage storage s, uint256 longX64, uint256 shortX64, bool add) internal {
+        PhysicalCapacity memory phys = s.physicalCap;
+        if (add) {
+            phys.longCloseX64 += shortX64;
+            phys.shortCloseX64 += longX64;
+        } else {
+            phys.longCloseX64 -= shortX64.min(phys.longCloseX64);
+            phys.shortCloseX64 -= longX64.min(phys.shortCloseX64);
+        }
+        s.physicalCap = phys;
+
+        checkPhysicalCapacity(s.oi, phys);
+        emit PhysicalCapacityUpdated(phys);
+    }
+
+    /// @dev Each side's open interest must stay within the perp the pool can physically execute in its
+    /// closing direction. Checked on both sides after every pool mutation and OI change, because an action
+    /// on one side can consume the depth the other needs to close.
+    function checkPhysicalCapacity(OpenInterest memory oi, PhysicalCapacity memory phys) internal pure {
+        require(oi.long <= phys.longCloseX64 >> 64, LongCloseCapacityExceeded());
+        require(oi.short <= phys.shortCloseX64 >> 64, ShortCloseCapacityExceeded());
     }
 
     function transferMargin(PerpStorage storage s, int128 marginDelta, address to) internal {

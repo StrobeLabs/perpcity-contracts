@@ -20,6 +20,9 @@ contract GhostState {
     uint256 public releaseCallCount;
     uint256 public reduceCallCount;
     uint256 public revertCount;
+    /// @dev Successful pool swaps (taker opens, closes, liquidations); scales the physical-capacity
+    /// reconciliation tolerance, since each swap can leave bounded pool-rounding dust in the ledger.
+    uint256 public swapCount;
 
     int256 public lastFundingX96;
     bool public fundingHasBeenObserved;
@@ -111,6 +114,10 @@ contract GhostState {
 
     function bumpRevert() external {
         revertCount++;
+    }
+
+    function bumpSwap() external {
+        swapCount++;
     }
 
     function recordFunding(int256 cumlFundingX96) external {

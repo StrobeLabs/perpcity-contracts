@@ -95,6 +95,7 @@ struct PerpStorage {
     SolvencyState solvencyState;
     OpenInterest oi;
     Capacity cap;
+    PhysicalCapacity physicalCap;
     PricePair emas;
     Cumulatives cumls;
     Rates rates;
@@ -168,6 +169,15 @@ struct OpenInterest {
 struct Capacity {
     uint128 long;
     uint128 short;
+}
+
+/// @dev Perp amounts the pool can physically execute in each closing direction, at X64 sub-atom precision:
+/// longCloseX64 for long-closing sells into ranges at or below the AMM price, shortCloseX64 for short-closing
+/// buys from ranges above it. Maker changes credit or debit at the current AMM price and swaps rotate the
+/// filled amount between directions, so the pair tracks live liquidity — unlike the add-time Capacity ledger.
+struct PhysicalCapacity {
+    uint256 longCloseX64;
+    uint256 shortCloseX64;
 }
 
 /// @dev Accrued protocol-owned and market-owned fee balances. Insurance is a reserve bucket separate from

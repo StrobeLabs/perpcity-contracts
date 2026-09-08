@@ -73,13 +73,25 @@ settlement share the same math by construction. Keep them in lockstep.
 
 ## Capacity and open interest
 
-Maker liquidity supplies long and short taker capacity; `checkUtilization` reverts
-(`Long/ShortUtilizationExceeded`) if a trade or liquidity removal would leave OI above capacity.
+Two ledgers gate OI. The **stored** ledger (`s.cap` plus per-maker `Maker.capacity`) keeps each maker's
+add-time classification and drives utilization economics; `checkUtilization` reverts
+(`Long/ShortUtilizationExceeded`) if a trade or liquidity removal would leave OI above stored capacity.
+The **physical** ledger (`s.physicalCap`, uint256 X64 per closing direction) tracks what the pool can
+actually execute: maker liquidity changes credit or debit their `calcCapacityX64` contribution classified
+at the *current* AMM price — removals never debit the stored add-time value — mapped crosswise
+(below-price room backs long closes, above-price inventory backs short closes), and every swap rotates
+its filled amount0 between the two directions (`PerpAmmLogic.rotatePhysicalCapacity`).
+`checkPhysicalCapacity` (`Long/ShortCloseCapacityExceeded`) runs on both sides after every pool mutation
+and OI change — taker swaps, maker changes, conversions, maker liquidations — so wrong-direction liquidity
+cannot replace depth backing existing OI, and a maker liquidation that would strand taker OI reverts
+(backstopping remains the in-place route). Physical removal debits clamp at the ledger floor: the pool's
+self-favoring sqrt-price rounding lets live re-evaluations exceed the rotation-tracked ledger by sub-atom
+dust, and a strict subtraction would let that dust block final removals.
 
-Capacity is credited in X64 with per-maker remainders (`capacityLongRemX64` / `capacityShortRemX64`). Additions
-floor and prorated removals round the other way, so without carried remainders each remove/add round trip leaks
-up to one capacity atom per side. Preserve the remainder carry in any capacity math change — the
-`capacity >= oi` invariant depends on it.
+Stored capacity is credited in X64 with per-maker remainders (`capacityLongRemX64` / `capacityShortRemX64`).
+Additions floor and prorated removals round the other way, so without carried remainders each remove/add
+round trip leaks up to one capacity atom per side. Preserve the remainder carry in any capacity math change —
+the `capacity >= oi` invariant depends on it.
 
 ## Fees and solvency
 
@@ -221,7 +233,16 @@ exceeded blocks ingress only — it never forces exits.
 ## Invariants
 
 `test/invariant/PerpInvariant.t.sol` asserts, among others: solvency, `accountedTvl <= tvlCap`,
-`capacity >= oi`, margin-ratio ordering, active positions have owners / closed positions do not, active positions
-have positive margin, bucket `available <= capacity`, claim book matches `totalReserved`, controller balance
-covers `totalReserved`, and tick-range validity. Adding a handler selector changes the reachable state space —
-re-check the CI invariant budget in `foundry.toml` (`[profile.ci.invariant]`, 128 runs × 500 depth) if you do.
+`capacity >= oi`, physical close capacity `>= oi` on both sides, the physical ledger reconciling against two
+independent re-derivations at the current AMM price — one over the Perp's active maker records, one walking
+the pool's own tick bitmap and `liquidityNet` (tolerance scaled by the ghost swap count, since each swap can
+leave bounded pool-rounding dust) — plus the rounding *direction*: V4 rounds the post-swap sqrt price in the
+pool's favour on both buys and sells, so the ledger may only under-report long-close and over-report
+short-close depth. That over-report is real: at exact `oi.short == shortClose` the last short close's
+all-or-nothing fill can come up atoms short (`test/fuzz/perp/PhysicalCapacity.fuzz.t.sol` pins the
+counterexample and the recovery: a dust-capped above-price liquidity add restores the fill). Also margin-ratio
+ordering, active positions have owners / closed positions do not, active positions have positive margin,
+bucket `available <= capacity`, claim book matches `totalReserved`, controller balance covers
+`totalReserved`, and tick-range validity. Handlers include partial maker removals (`reduceLiquidity`). Adding
+a handler selector changes the reachable state space — re-check the CI invariant budget in `foundry.toml`
+(`[profile.ci.invariant]`, 128 runs × 500 depth) if you do.

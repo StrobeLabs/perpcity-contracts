@@ -32,6 +32,8 @@ error DonationsRestricted();
 error PositionDoesNotExist();
 error LongUtilizationExceeded();
 error ShortUtilizationExceeded();
+error LongCloseCapacityExceeded();
+error ShortCloseCapacityExceeded();
 error InsufficientLiquidityToFill();
 error ReduceOnlyViolated();
 error StaleBeaconIndex();

@@ -37,6 +37,7 @@ library PerpAmmLogic {
         sr.delta = abi.decode(encodedDelta, (Delta));
 
         if (sr.delta.amount0() != perpDelta) revert InsufficientLiquidityToFill();
+        rotatePhysicalCapacity(s, perpDelta);
 
         int24 tick;
         uint160 sqrtAmmPrice;
@@ -63,6 +64,26 @@ library PerpAmmLogic {
         unchecked {
             sr.totalFeeAmt = (sr.lpFeeAmt + sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt).toInt256();
         }
+    }
+
+    /// @dev Rotates the swap's exact filled amount between the two close-capacity directions: a buy consumes
+    /// short-close depth and creates the same long-close room below the new price; a sell does the opposite,
+    /// so a taker round trip restores both directions. Draining a direction below zero reverts with the
+    /// coverage errors — the post-OI check would fail on the same state.
+    function rotatePhysicalCapacity(PerpStorage storage s, int256 filledPerpDelta) internal {
+        PhysicalCapacity memory phys = s.physicalCap;
+        uint256 filledX64 = filledPerpDelta.abs() << 64;
+        if (filledPerpDelta > 0) {
+            require(filledX64 <= phys.shortCloseX64, ShortCloseCapacityExceeded());
+            phys.shortCloseX64 -= filledX64;
+            phys.longCloseX64 += filledX64;
+        } else {
+            require(filledX64 <= phys.longCloseX64, LongCloseCapacityExceeded());
+            phys.longCloseX64 -= filledX64;
+            phys.shortCloseX64 += filledX64;
+        }
+        s.physicalCap = phys;
+        emit PhysicalCapacityUpdated(phys);
     }
 
     function validateSwapFeeRates(uint256 protocolFee, uint24 creatorFee, uint24 insuranceFee, uint24 lpFee)
