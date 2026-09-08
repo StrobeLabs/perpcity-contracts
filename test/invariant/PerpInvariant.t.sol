@@ -132,14 +132,15 @@ contract PerpInvariantTest is Base {
         assertLe(oi.short, cap.short, "short OI exceeds capacity");
     }
 
-    /// @dev Margin ratio ordering: initMr >= liqMr >= backstopMr for every active position.
+    /// @dev Margin ratio ordering: ratios are read live from the module on every gate, so the module's
+    /// active tuples (the values every position is judged against) must stay ordered init >= liq >= backstop.
     function invariant_marginRatio_ordering() public view {
-        uint256[] memory active = ghosts.activePositions();
-        for (uint256 i = 0; i < active.length; i++) {
-            Position memory pos = perp.positions(active[i]);
-            assertGe(pos.initMarginRatio, pos.liqMarginRatio, "init margin ratio below liq ratio");
-            assertGe(pos.liqMarginRatio, pos.backstopMarginRatio, "liq margin ratio below backstop ratio");
-        }
+        (uint24 makerInit, uint24 makerLiq, uint24 makerBackstop) = marginRatios.makerMarginRatios();
+        assertGe(makerInit, makerLiq, "maker init margin ratio below liq ratio");
+        assertGe(makerLiq, makerBackstop, "maker liq margin ratio below backstop ratio");
+        (uint24 takerInit, uint24 takerLiq, uint24 takerBackstop) = marginRatios.takerMarginRatios();
+        assertGe(takerInit, takerLiq, "taker init margin ratio below liq ratio");
+        assertGe(takerLiq, takerBackstop, "taker liq margin ratio below backstop ratio");
     }
 
     /// @dev Active positions must carry exactly the handler-intended owner: the requested holder at open,

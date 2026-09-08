@@ -138,9 +138,11 @@ the factory address; both are asserted, so reordering deployments in `run()` bre
 - Price bounds are `sqrt(1e-6)`..`sqrt(1e6)` (`MIN/MAX_SQRT_PRICE_X96`), `MIN_TICK = -138180`, `MAX_TICK = 138180`,
   `TICK_SPACING = 30`. Swaps clamp just inside the top (`MAX_SWAP_SQRT_PRICE`) so the pool never rests at
   `MAX_TICK`, where every allowed maker range would be inactive.
-- Margin ratios are **snapshots**, read from the `MarginRatios` module only at maker open, taker open, and
-  maker-to-taker conversion, then stored on the `Position`. Adjustments, liquidations, and backstops use the
-  stored values. Dynamic/skew-aware ratio modules cannot enforce live tiers and are unsupported.
+- Margin ratios are **live**, never stored on the `Position`: every gate (opens, adjustments, conversions,
+  liquidations, backstops, previews) reads the applicable side's tuple from the `MarginRatios` module at the
+  start of the action, so ratio updates apply to all outstanding positions. The production module timelocks
+  every tuple change (`schedule*`/`execute*`/`cancel*`, anyone may execute after the delay); the market
+  governor's own delay must be at least as long, which `Perp` cannot enforce on-chain.
 - `ModuleRegistry` is informational. `createPerp` accepts unregistered modules.
 - `EMA_WINDOW` is a per-market `createPerp` argument with no protocol default (only `0` is rejected). The
   market **owner** can change it later via `setEmaWindow`, which settles the elapsed interval under the old

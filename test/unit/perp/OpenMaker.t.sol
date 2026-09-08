@@ -28,7 +28,6 @@ contract OpenMakerTest is Base {
     }
 
     function test_openMaker() public {
-        (uint24 initMrBefore, uint24 liqMrBefore, uint24 backstopMrBefore) = MARGIN_RATIOS.makerMarginRatios();
         Cumulatives memory cumlsBefore = cumulatives(perp);
 
         uint256 gasBefore = gasleft();
@@ -46,9 +45,6 @@ contract OpenMakerTest is Base {
         assertLt(pos.delta.amount0(), 0);
         assertLt(pos.delta.amount1(), 0);
         assertGe(pos.lastCumlFundingX96, cumlsBefore.fundingX96);
-        assertEq(pos.initMarginRatio, initMrBefore);
-        assertEq(pos.liqMarginRatio, liqMrBefore);
-        assertEq(pos.backstopMarginRatio, backstopMrBefore);
 
         // maker details
         Maker memory details = makerDetails(perp, posId);

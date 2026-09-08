@@ -8,82 +8,166 @@ import {Ownable} from "@solady/src/auth/Ownable.sol";
 /// @notice Margin ratios module with owner-configurable risk parameters, kept separately for makers and takers.
 /// @dev For each side, the ratios must satisfy init > liq > backstop: a position must be opened healthier than the
 /// point where it becomes liquidatable, and backstopping is reserved for positions that have deteriorated past
-/// liquidation. Each side's ratios are updated atomically so the invariant can never break transiently. Note that
-/// Perp snapshots these ratios when a position's risk profile is created, so updates only apply to positions opened
-/// or converted afterwards (see IMarginRatios).
+/// liquidation. Each side's ratios are updated atomically so the invariant can never break transiently.
+///
+/// Perp reads these ratios live on every gate (see IMarginRatios LIVE SEMANTICS), so raising the liquidation or
+/// backstop threshold can make outstanding positions immediately eligible for liquidation or seizure. Every change is
+/// therefore timelocked: the owner schedules a complete side tuple, the active tuple stays unchanged for UPDATE_DELAY,
+/// and after maturity anyone may execute the pending tuple atomically. The whole tuple is delayed — including
+/// decreases and changes to the initial ratio alone — to keep a single update path and preserve init > liq > backstop
+/// at both schedule and execution time. The delay is the window position holders have to add margin, reduce exposure,
+/// or close before stricter thresholds activate.
 contract MarginRatios is IMarginRatios, Ownable {
     /// @notice Thrown when a side's ratios do not satisfy init > liq > backstop.
     error InvalidMarginRatios();
+    /// @notice Thrown when the update delay is configured as zero.
+    error ZeroDelay();
+    /// @notice Thrown when scheduling while the side already has a pending update.
+    error UpdateAlreadyPending();
+    /// @notice Thrown when executing or cancelling a side with no pending update.
+    error NoPendingUpdate();
+    /// @notice Thrown when executing a pending update before its activation time.
+    error UpdateNotReady();
 
-    event MakerMarginRatiosSet(uint24 init, uint24 liq, uint24 backstop);
-    event TakerMarginRatiosSet(uint24 init, uint24 liq, uint24 backstop);
+    event MakerMarginRatiosSet(Ratios ratios);
+    event TakerMarginRatiosSet(Ratios ratios);
+    event MakerMarginRatiosScheduled(Ratios ratios, uint48 executableAt);
+    event TakerMarginRatiosScheduled(Ratios ratios, uint48 executableAt);
+    event MakerMarginRatiosCancelled(Ratios ratios, uint48 executableAt);
+    event TakerMarginRatiosCancelled(Ratios ratios, uint48 executableAt);
+    event MakerMarginRatiosExecuted(Ratios ratios, uint48 executableAt);
+    event TakerMarginRatiosExecuted(Ratios ratios, uint48 executableAt);
 
-    /// @notice The minimum initial margin ratio for maker positions, scaled by 1e6.
-    uint24 public makerInitRatio;
-    /// @notice The margin ratio at which maker positions are liquidatable, scaled by 1e6.
-    uint24 public makerLiqRatio;
-    /// @notice The margin ratio below which maker positions can be backstopped, scaled by 1e6.
-    uint24 public makerBackstopRatio;
+    /// @notice A complete margin-ratio tuple for one side, satisfying init > liq > backstop.
+    /// @param init The minimum initial margin ratio, scaled by 1e6.
+    /// @param liq The margin ratio at which positions are liquidatable, scaled by 1e6.
+    /// @param backstop The margin ratio below which positions can be backstopped, scaled by 1e6.
+    struct Ratios {
+        uint24 init;
+        uint24 liq;
+        uint24 backstop;
+    }
 
-    /// @notice The minimum initial margin ratio for taker positions, scaled by 1e6.
-    uint24 public takerInitRatio;
-    /// @notice The margin ratio at which taker positions are liquidatable, scaled by 1e6.
-    uint24 public takerLiqRatio;
-    /// @notice The margin ratio below which taker positions can be backstopped, scaled by 1e6.
-    uint24 public takerBackstopRatio;
+    /// @notice A complete side tuple waiting out the update delay. executableAt == 0 means no pending update.
+    struct PendingRatios {
+        Ratios ratios;
+        uint48 executableAt;
+    }
 
-    /// @param owner The initial owner allowed to update the margin ratios.
-    /// @param makerInit The maker initial margin ratio, scaled by 1e6. Example: 1e6 is 100%, or 1x leverage.
-    /// @param makerLiq The maker liquidation margin ratio, scaled by 1e6.
-    /// @param makerBackstop The maker backstop margin ratio, scaled by 1e6.
-    /// @param takerInit The taker initial margin ratio, scaled by 1e6. Example: 0.1e6 is 10%, or 10x leverage.
-    /// @param takerLiq The taker liquidation margin ratio, scaled by 1e6.
-    /// @param takerBackstop The taker backstop margin ratio, scaled by 1e6.
-    constructor(
-        address owner,
-        uint24 makerInit,
-        uint24 makerLiq,
-        uint24 makerBackstop,
-        uint24 takerInit,
-        uint24 takerLiq,
-        uint24 takerBackstop
-    ) {
+    /// @notice Delay between scheduling a side tuple and the earliest time it can activate.
+    uint48 public immutable UPDATE_DELAY;
+
+    /// @notice The active ratios maker positions are checked against.
+    Ratios public makerRatios;
+    /// @notice The active ratios taker positions are checked against.
+    Ratios public takerRatios;
+
+    /// @notice The maker tuple scheduled to activate after the delay, if any.
+    PendingRatios public pendingMakerRatios;
+    /// @notice The taker tuple scheduled to activate after the delay, if any.
+    PendingRatios public pendingTakerRatios;
+
+    /// @param owner The initial owner allowed to schedule and cancel margin-ratio updates.
+    /// @param updateDelay Nonzero delay each scheduled tuple waits before it can be executed.
+    /// @param _makerRatios The maker margin ratios. Example init: 1e6 is 100%, or 1x leverage.
+    /// @param _takerRatios The taker margin ratios. Example init: 0.1e6 is 10%, or 10x leverage.
+    constructor(address owner, uint48 updateDelay, Ratios memory _makerRatios, Ratios memory _takerRatios) {
+        require(updateDelay != 0, ZeroDelay());
+        UPDATE_DELAY = updateDelay;
         _initializeOwner(owner);
-        _setMakerMarginRatios(makerInit, makerLiq, makerBackstop);
-        _setTakerMarginRatios(takerInit, takerLiq, takerBackstop);
+        _setMakerMarginRatios(_makerRatios);
+        _setTakerMarginRatios(_takerRatios);
     }
 
-    /// @notice Sets the margin ratios maker positions are checked against.
-    /// @dev The ratios must satisfy init > liq > backstop.
-    function setMakerMarginRatios(uint24 newInit, uint24 newLiq, uint24 newBackstop) external onlyOwner {
-        _setMakerMarginRatios(newInit, newLiq, newBackstop);
+    /// @notice Schedules a complete maker tuple to activate after the update delay.
+    /// @dev The ratios must satisfy init > liq > backstop. Reverts while another maker update is pending.
+    function scheduleMakerMarginRatios(Ratios calldata newRatios) external onlyOwner {
+        uint48 executableAt = _schedule(pendingMakerRatios, newRatios);
+        emit MakerMarginRatiosScheduled(newRatios, executableAt);
     }
 
-    /// @notice Sets the margin ratios taker positions are checked against.
-    /// @dev The ratios must satisfy init > liq > backstop.
-    function setTakerMarginRatios(uint24 newInit, uint24 newLiq, uint24 newBackstop) external onlyOwner {
-        _setTakerMarginRatios(newInit, newLiq, newBackstop);
+    /// @notice Schedules a complete taker tuple to activate after the update delay.
+    /// @dev The ratios must satisfy init > liq > backstop. Reverts while another taker update is pending.
+    function scheduleTakerMarginRatios(Ratios calldata newRatios) external onlyOwner {
+        uint48 executableAt = _schedule(pendingTakerRatios, newRatios);
+        emit TakerMarginRatiosScheduled(newRatios, executableAt);
+    }
+
+    /// @notice Cancels the pending maker update without changing the active tuple.
+    function cancelMakerMarginRatios() external onlyOwner {
+        PendingRatios memory pending = pendingMakerRatios;
+        require(pending.executableAt != 0, NoPendingUpdate());
+        delete pendingMakerRatios;
+        emit MakerMarginRatiosCancelled(pending.ratios, pending.executableAt);
+    }
+
+    /// @notice Cancels the pending taker update without changing the active tuple.
+    function cancelTakerMarginRatios() external onlyOwner {
+        PendingRatios memory pending = pendingTakerRatios;
+        require(pending.executableAt != 0, NoPendingUpdate());
+        delete pendingTakerRatios;
+        emit TakerMarginRatiosCancelled(pending.ratios, pending.executableAt);
+    }
+
+    /// @notice Activates the matured pending maker tuple atomically. Callable by anyone so activation does not
+    /// depend on owner availability.
+    function executeMakerMarginRatios() external {
+        PendingRatios memory pending = pendingMakerRatios;
+        _checkExecutable(pending);
+        delete pendingMakerRatios;
+        _setMakerMarginRatios(pending.ratios);
+        emit MakerMarginRatiosExecuted(pending.ratios, pending.executableAt);
+    }
+
+    /// @notice Activates the matured pending taker tuple atomically. Callable by anyone so activation does not
+    /// depend on owner availability.
+    function executeTakerMarginRatios() external {
+        PendingRatios memory pending = pendingTakerRatios;
+        _checkExecutable(pending);
+        delete pendingTakerRatios;
+        _setTakerMarginRatios(pending.ratios);
+        emit TakerMarginRatiosExecuted(pending.ratios, pending.executableAt);
     }
 
     /// @inheritdoc IMarginRatios
     function makerMarginRatios() external view override returns (uint24 init, uint24 liq, uint24 backstop) {
-        return (makerInitRatio, makerLiqRatio, makerBackstopRatio);
+        return (makerRatios.init, makerRatios.liq, makerRatios.backstop);
     }
 
     /// @inheritdoc IMarginRatios
     function takerMarginRatios() external view override returns (uint24 init, uint24 liq, uint24 backstop) {
-        return (takerInitRatio, takerLiqRatio, takerBackstopRatio);
+        return (takerRatios.init, takerRatios.liq, takerRatios.backstop);
     }
 
-    function _setMakerMarginRatios(uint24 newInit, uint24 newLiq, uint24 newBackstop) internal {
-        require(newInit > newLiq && newLiq > newBackstop, InvalidMarginRatios());
-        (makerInitRatio, makerLiqRatio, makerBackstopRatio) = (newInit, newLiq, newBackstop);
-        emit MakerMarginRatiosSet(newInit, newLiq, newBackstop);
+    function _schedule(PendingRatios storage pending, Ratios calldata newRatios)
+        internal
+        returns (uint48 executableAt)
+    {
+        _checkOrdering(newRatios);
+        require(pending.executableAt == 0, UpdateAlreadyPending());
+        executableAt = uint48(block.timestamp) + UPDATE_DELAY;
+        pending.ratios = newRatios;
+        pending.executableAt = executableAt;
     }
 
-    function _setTakerMarginRatios(uint24 newInit, uint24 newLiq, uint24 newBackstop) internal {
-        require(newInit > newLiq && newLiq > newBackstop, InvalidMarginRatios());
-        (takerInitRatio, takerLiqRatio, takerBackstopRatio) = (newInit, newLiq, newBackstop);
-        emit TakerMarginRatiosSet(newInit, newLiq, newBackstop);
+    function _checkExecutable(PendingRatios memory pending) internal view {
+        require(pending.executableAt != 0, NoPendingUpdate());
+        require(block.timestamp >= pending.executableAt, UpdateNotReady());
+    }
+
+    function _setMakerMarginRatios(Ratios memory newRatios) internal {
+        _checkOrdering(newRatios);
+        makerRatios = newRatios;
+        emit MakerMarginRatiosSet(newRatios);
+    }
+
+    function _setTakerMarginRatios(Ratios memory newRatios) internal {
+        _checkOrdering(newRatios);
+        takerRatios = newRatios;
+        emit TakerMarginRatiosSet(newRatios);
+    }
+
+    function _checkOrdering(Ratios memory ratios) internal pure {
+        require(ratios.init > ratios.liq && ratios.liq > ratios.backstop, InvalidMarginRatios());
     }
 }

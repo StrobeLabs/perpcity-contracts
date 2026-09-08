@@ -74,8 +74,13 @@ library PerpPreviewLogic {
             : pos.delta.amount0().abs().fullMulDiv(snap.markPrice, Q96).fullMulDiv(s.modules.fees.liqFee(), E6);
         pv.nominalLiqFee = nominalLiqFee;
         pv.payableLiqFee = PerpLogic.capLiqFee(nominalLiqFee, pv.equity);
-        pv.meetsInitialMargin = PerpLogic.isHealthy(pv.equity, val, pos.initMarginRatio);
-        pv.liquidatable = !PerpLogic.isHealthy(pv.equity - nominalLiqFee.toInt256(), val, pos.liqMarginRatio);
-        pv.backstoppable = !PerpLogic.isHealthy(pv.equity, val, pos.backstopMarginRatio);
+        // Live ratios for the position's current side, mirroring what the write paths read (see IMarginRatios).
+        (uint24 initMr, uint24 liqMr, uint24 backstopMr) =
+            pv.isMaker ? s.modules.marginRatios.makerMarginRatios() : s.modules.marginRatios.takerMarginRatios();
+        // Admission uses cash-backed equity: unrealized profit never counts toward initial margin.
+        int256 admissionEquity = PerpLogic.admissionEquity(pv.settledMargin, pnl);
+        pv.meetsInitialMargin = PerpLogic.isHealthy(admissionEquity, val, initMr);
+        pv.liquidatable = !PerpLogic.isHealthy(pv.equity - nominalLiqFee.toInt256(), val, liqMr);
+        pv.backstoppable = !PerpLogic.isHealthy(pv.equity, val, backstopMr);
     }
 }

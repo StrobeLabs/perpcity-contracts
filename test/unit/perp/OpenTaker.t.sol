@@ -53,7 +53,6 @@ contract OpenTakerTest is Base {
     }
 
     function test_openTaker() public {
-        (uint24 initMrBefore, uint24 liqMrBefore, uint24 backstopMrBefore) = MARGIN_RATIOS.takerMarginRatios();
         Cumulatives memory cumlsBefore1 = cumulatives(perp);
         (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = FEES.fees(0, PricePair(0, 0), PricePair(0, 0));
 
@@ -72,9 +71,6 @@ contract OpenTakerTest is Base {
         assertEq(taker1.delta.amount0(), TAKER_1_PERP_DELTA);
         assertLt(taker1.delta.amount1(), 0);
         assertGe(taker1.lastCumlFundingX96, cumlsBefore1.fundingX96);
-        assertEq(taker1.initMarginRatio, initMrBefore);
-        assertEq(taker1.liqMarginRatio, liqMrBefore);
-        assertEq(taker1.backstopMarginRatio, backstopMrBefore);
 
         // taker details (taker 1)
         Taker memory taker1Details = takerDetails(perp, posId1);
@@ -113,9 +109,6 @@ contract OpenTakerTest is Base {
         assertEq(taker2.delta.amount0(), TAKER_2_PERP_DELTA);
         assertGt(taker2.delta.amount1(), 0);
         assertGe(taker2.lastCumlFundingX96, cumlsBefore2.fundingX96);
-        assertEq(taker2.initMarginRatio, initMrBefore);
-        assertEq(taker2.liqMarginRatio, liqMrBefore);
-        assertEq(taker2.backstopMarginRatio, backstopMrBefore);
 
         // taker details (taker 2)
         Taker memory taker2Details = takerDetails(perp, posId2);

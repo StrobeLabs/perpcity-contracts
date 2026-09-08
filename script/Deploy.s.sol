@@ -39,7 +39,9 @@ contract Deploy is Script {
     uint256 internal constant SLOPE_AFTER_TARGET = 0.45e18;
     uint24 internal constant LIQ_FEE = 10000;
 
-    // Margin ratios, E6-scaled.
+    // Margin ratios, E6-scaled. The update delay must not exceed the governor timelock delay so swapping the
+    // module cannot activate new ratios faster than an in-module update (see IMarginRatios LIVE SEMANTICS).
+    uint48 internal constant MARGIN_RATIO_UPDATE_DELAY = 2 days;
     uint24 internal constant MAKER_INIT_RATIO = 1000000;
     uint24 internal constant MAKER_LIQ_RATIO = 900000;
     uint24 internal constant MAKER_BACKSTOP_RATIO = 800000;
@@ -81,12 +83,9 @@ contract Deploy is Script {
         );
         MarginRatios marginRatios = new MarginRatios(
             OWNER,
-            MAKER_INIT_RATIO,
-            MAKER_LIQ_RATIO,
-            MAKER_BACKSTOP_RATIO,
-            TAKER_INIT_RATIO,
-            TAKER_LIQ_RATIO,
-            TAKER_BACKSTOP_RATIO
+            MARGIN_RATIO_UPDATE_DELAY,
+            MarginRatios.Ratios({init: MAKER_INIT_RATIO, liq: MAKER_LIQ_RATIO, backstop: MAKER_BACKSTOP_RATIO}),
+            MarginRatios.Ratios({init: TAKER_INIT_RATIO, liq: TAKER_LIQ_RATIO, backstop: TAKER_BACKSTOP_RATIO})
         );
         PriceImpact priceImpact = new PriceImpact(OWNER, PRICE_IMPACT_BOUND);
 
