@@ -275,7 +275,8 @@ contract PerpInvariantTest is Base {
         }
     }
 
-    /// @dev Margin ratio ordering: initMr >= liqMr >= backstopMr for every active position.
+    /// @dev Margin ratio ordering: ratios are read live from the module on every gate, so the module's
+    /// active tuples (the values every position is judged against) must stay ordered init >= liq >= backstop.
     function invariant_marginRatio_ordering() public view {
         (uint24 makerInit, uint24 makerLiq, uint24 makerBackstop) = marginRatios.makerMarginRatios();
         assertGe(makerInit, makerLiq, "maker init margin ratio below liq ratio");

@@ -114,7 +114,7 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 ///
 /// The backstop restoration gate checks full equity against the liquidation margin ratio, whereas liquidation
 /// eligibility subtracts the prospective liquidation fee from equity first. The gate is therefore a floor, not a
-/// safety guarantee: a minimum-accepted backstop can be liquidatabl/e in the very next transaction, and backstoppers
+/// safety guarantee: a minimum-accepted backstop can be liquidatable in the very next transaction, and backstoppers
 /// are responsible for sizing the added margin above the liquidation margin ratio plus the liquidation fee if they
 /// intend to hold.
 ///
@@ -127,15 +127,6 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 ///
 /// Partial taker liquidation compares pre and post-health using the same snap.markPrice. The liquidation swap may
 /// refresh AMM rate but does not evaluate the remaining exposure using the latest price.
-///
-/// Margin ratios are snapshots, not live values: initliq/backstop thresholds are read from the MarginRatios module
-/// only when a position's risk profile is created — maker open, taker open, or maker-to-taker conversion — and are
-/// stored on the position. Margin and exposure adjustments (including adjustTaker exposure increases) re-check health
-/// against the stored thresholds without resampling, and liquidation and backstop eligibility use the stored values.
-/// A module output change, or swapping the module itself, therefore only governs positions opened or converted
-/// afterwards; existing positions are grandfathered at their recorded tiers even when they enlarge exposure. Dynamic
-/// or skew-aware margin modules that expect live tier enforcement on outstanding positions are unsupported by these
-/// semantics and must not be used expecting otherwise (see IMarginRatios SNAPSHOT SEMANTICS).
 ///
 /// Risk checks also enforce utilization bounds, physical close-capacity bounds, and price-impact bounds. Trades or
 /// liquidity removals revert if they would leave taker open interest above available capacity. Swaps revert if the
