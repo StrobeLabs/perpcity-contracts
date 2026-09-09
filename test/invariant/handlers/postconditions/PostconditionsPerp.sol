@@ -32,6 +32,7 @@ abstract contract PostconditionsPerp is PostconditionsBase {
     function _adjustMakerPostconditions(bool success, bytes memory returnData, AdjustMakerParams memory p) internal {
         if (success) {
             if (p.marginDelta > 0) store.recordUsdcIn(uint256(uint128(p.marginDelta)));
+            if (p.liquidityDelta != 0) store.bumpSwap();
             if (_isEconomicallyClosed(p.posId)) {
                 store.closePosition(p.posId);
                 store.bumpClose();
@@ -76,6 +77,7 @@ abstract contract PostconditionsPerp is PostconditionsBase {
             store.setExpectedOwner(posId, p.holder);
             store.recordUsdcIn(p.margin);
             store.bumpOpen();
+            store.bumpSwap();
         } else {
             _perpWritePostconditions(success, returnData);
         }
@@ -84,6 +86,7 @@ abstract contract PostconditionsPerp is PostconditionsBase {
     function _adjustTakerPostconditions(bool success, bytes memory returnData, AdjustTakerParams memory p) internal {
         if (success) {
             if (p.marginDelta > 0) store.recordUsdcIn(uint256(uint128(p.marginDelta)));
+            if (p.perpDelta != 0) store.bumpSwap();
             if (_isEconomicallyClosed(p.posId)) {
                 store.closePosition(p.posId);
                 store.bumpClose();
@@ -97,6 +100,7 @@ abstract contract PostconditionsPerp is PostconditionsBase {
         if (success) {
             _syncAfterExit(posId);
             store.bumpLiquidate();
+            store.bumpSwap();
         } else {
             _checkAllowedError(
                 success,

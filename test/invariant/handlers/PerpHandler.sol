@@ -17,10 +17,12 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         uint128 marginRaw,
         uint128 liquidityRaw,
         int24 tickLowerRaw,
-        int24 tickUpperRaw
+        int24 tickUpperRaw,
+        uint256 rangeSeed
     ) public {
-        OpenMakerParams memory p =
-            _openMakerPreconditions(actorSeed, marginRaw, liquidityRaw, tickLowerRaw, tickUpperRaw);
+        OpenMakerParams memory p = _openMakerPreconditions(
+            actorSeed, marginRaw, liquidityRaw, tickLowerRaw, tickUpperRaw, rangeSeed
+        );
         if (caller == address(0)) return;
         (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.openMaker, (p)));
         _openMakerPostconditions(success, rd, p);

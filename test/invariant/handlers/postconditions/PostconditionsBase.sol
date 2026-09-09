@@ -44,7 +44,7 @@ abstract contract PostconditionsBase is HandlerBase {
     }
 
     function _perpWriteErrors() internal pure returns (bytes4[] memory e) {
-        e = new bytes4[](36);
+        e = new bytes4[](38);
         e[0] = StaleBeaconIndex.selector;
         e[1] = BeaconIndexUnreadable.selector;
         e[2] = PriceOutsideRange.selector;
@@ -81,6 +81,8 @@ abstract contract PostconditionsBase is HandlerBase {
         e[33] = Pool.TickUpperOutOfBounds.selector;
         e[34] = AggregateSwapFeesTooHigh.selector;
         e[35] = NoSystemFunds.selector;
+        e[36] = LongCloseCapacityExceeded.selector;
+        e[37] = ShortCloseCapacityExceeded.selector;
     }
 
     /// @dev Signs a beacon update and touches the market so a subsequent time warp does not stale the index.

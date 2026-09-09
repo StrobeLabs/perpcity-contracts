@@ -13,6 +13,9 @@ import {
 abstract contract PreconditionsPerp is HandlerBase {
     uint256 private constant CLOSE_MOD = 8;
 
+    int24 private constant DEFAULT_TICK_LOWER = 36870;
+    int24 private constant DEFAULT_TICK_UPPER = 40950;
+
     int24 private constant BAD_DEBT_TICK_LOWER = 38700;
     int24 private constant BAD_DEBT_TICK_UPPER = 39540;
     uint128 private constant BAD_DEBT_MAKER_LIQUIDITY = 335000000;
@@ -20,18 +23,37 @@ abstract contract PreconditionsPerp is HandlerBase {
     uint128 private constant BAD_DEBT_TAKER_MARGIN = 10e6;
     int256 private constant BAD_DEBT_TAKER_PERP = 0.4e6;
 
+    /// @dev Range menu keyed on rangeSeed so the physical-capacity reconciliation sees straddling,
+    /// one-sided, shared-tick, and wide ranges instead of a single shape. All ticks are
+    /// TICK_SPACING-aligned and inside the allowed band around the genesis price (~tick 39120).
+    /// The last slot falls through to the raw fuzzed ticks, which roam the whole legal band.
+    function _pickRange(uint256 rangeSeed, int24 tickLowerRaw, int24 tickUpperRaw)
+        internal
+        pure
+        returns (int24 tickLower, int24 tickUpper)
+    {
+        uint256 choice = rangeSeed % 6;
+        if (choice == 0) return (DEFAULT_TICK_LOWER, DEFAULT_TICK_UPPER); // straddle (~$40-$60)
+        if (choice == 1) return (38700, 39540); // narrow straddle at the genesis price
+        if (choice == 2) return (33000, DEFAULT_TICK_LOWER); // below the genesis band
+        if (choice == 3) return (DEFAULT_TICK_UPPER, 44700); // above the genesis band
+        if (choice == 4) return (33000, 44700); // wide straddle
+        return _orderedTicks(tickLowerRaw, tickUpperRaw);
+    }
+
     function _openMakerPreconditions(
         uint256 actorSeed,
         uint128 marginRaw,
         uint128 liquidityRaw,
         int24 tickLowerRaw,
-        int24 tickUpperRaw
+        int24 tickUpperRaw,
+        uint256 rangeSeed
     ) internal returns (OpenMakerParams memory p) {
         caller = address(0);
         address actor = actors.pick(actorSeed);
         if (actor == address(0)) return p;
 
-        (int24 tickLower, int24 tickUpper) = _orderedTicks(tickLowerRaw, tickUpperRaw);
+        (int24 tickLower, int24 tickUpper) = _pickRange(rangeSeed, tickLowerRaw, tickUpperRaw);
         uint128 margin = uint128(_bound(uint256(marginRaw), 200e6, 50_000e6));
         uint128 liquidity = uint128(_bound(uint256(liquidityRaw), 1e7, 5e8));
         _fundAndApprove(actor, address(perp), margin);
