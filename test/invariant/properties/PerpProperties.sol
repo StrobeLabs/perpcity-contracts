@@ -2,6 +2,8 @@
 pragma solidity 0.8.30;
 
 import {PerpHandler} from "../handlers/PerpHandler.sol";
+import {WithdrawalHandler} from "../handlers/WithdrawalHandler.sol";
+import {EnvironmentHandler} from "../handlers/EnvironmentHandler.sol";
 import {USDC, POOL_MANAGER, MIN_TICK, MAX_TICK, TICK_SPACING} from "../../../src/libraries/Constants.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -10,8 +12,7 @@ import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import "../../../src/libraries/Structs.sol";
 
-/// @dev Shared invariant predicates.
-abstract contract PerpProperties is PerpHandler {
+abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentHandler {
     uint256 internal constant SOLVENCY_ROUNDING_TOLERANCE = 1024;
 
     /// @dev Tolerance for the physical-ledger reconciliation, in whole perp atoms. The base term absorbs
@@ -47,8 +48,8 @@ abstract contract PerpProperties is PerpHandler {
 
     /// @dev The TVL hard cap: accounted custody (perp buckets plus controller escrow) never exceeds the
     /// cap. Ingress reverts above it, everything else moves value between buckets or out of the market,
-    /// and the suite's guardian handler never lowers the cap below current TVL -- so the bound holds
-    /// globally. The solvency rounding tolerance absorbs micro-volume fee rounding dust.
+    /// and the suite's `lowerTvlCap` / `setTvlCap` handlers never set the cap below current TVL -- so the
+    /// bound holds globally. The solvency rounding tolerance absorbs micro-volume fee rounding dust.
     function property_accountedTvlWithinCap() internal view returns (bool) {
         return perp.accountedTvl() <= perp.tvlCap() + SOLVENCY_ROUNDING_TOLERANCE;
     }
@@ -145,11 +146,13 @@ abstract contract PerpProperties is PerpHandler {
         return true;
     }
 
-    /// @dev Active positions must carry positive margin.
+    /// @dev Store-active positions may have zero margin (full maker liquidation that converts, or a
+    /// remaining-size liquidation that leaves `netMargin == 0`). They must still have residual delta
+    /// or liquidity; an economically empty ID should have been closed out of the active set.
     function property_activePositionsHavePositiveMargin() internal view returns (bool) {
         uint256[] memory active = store.activePositions();
         for (uint256 i = 0; i < active.length; i++) {
-            if (perp.positions(active[i]).margin == 0) return false;
+            if (_isEconomicallyClosed(active[i])) return false;
         }
         return true;
     }
@@ -286,5 +289,10 @@ abstract contract PerpProperties is PerpHandler {
         } else {
             longCloseX64 = _amount0X64(sqrtA, sqrtB, liquidity);
         }
+    }
+
+    /// @dev Handler reverts must use an allowlisted selector for that call.
+    function property_noUnexpectedRevert() internal view returns (bool) {
+        return !unexpectedRevert;
     }
 }

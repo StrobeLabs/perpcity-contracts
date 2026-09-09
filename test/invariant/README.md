@@ -18,7 +18,7 @@
    init $`\ge`$ liq $`\ge`$ backstop on both sides
 
 7. For an active position:
-   - margin > 0
+   - residual economic state (margin may be 0 when delta/liquidity remains)
    - positionOwner = handler-intended owner (holder at open, recipient after backstop)
 
 8. For an active maker: tickLower < tickUpper
@@ -29,6 +29,9 @@
     - bucket available $`\le`$ bucket capacity
     - $`\sum`$ pending claims' currentAmount = totalReserved
     - usdc.balanceOf(controller) $`\ge`$ totalReserved
+
+11. Every handler revert carries a selector on that handler's allowlist (V4 `WrappedError` payloads are
+    unwrapped before the check)
 
 ### New Invariants (not yet implemented)
 

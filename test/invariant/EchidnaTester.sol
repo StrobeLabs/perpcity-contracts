@@ -3,7 +3,6 @@ pragma solidity 0.8.30;
 
 import {PerpProperties} from "./properties/PerpProperties.sol";
 
-/// @dev Echidna entry point.
 contract EchidnaTester is PerpProperties {
     constructor() {
         setup();
@@ -83,5 +82,9 @@ contract EchidnaTester is PerpProperties {
 
     function echidna_perpUsdcBoundedByIngress() public view returns (bool) {
         return property_perpUsdcBoundedByIngress();
+    }
+
+    function echidna_noUnexpectedRevert() public view returns (bool) {
+        return property_noUnexpectedRevert();
     }
 }
