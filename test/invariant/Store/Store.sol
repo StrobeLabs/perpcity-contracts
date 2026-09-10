@@ -31,12 +31,12 @@ contract Store {
     /// means an accepted swap left the amm outside the mark band or moved it away from the mark.
     uint256 public bandChecks;
     uint256 public bandViolations;
-    /// @dev Funding the write paths settled into position margin, summed over every settlement. Positive is
-    /// charged to a position, negative is credited.
+    /// @dev Funding the write paths settled into position margin, summed over every settlement; positive is
+    /// charged to a position, negative credited. The count scales the rounding allowance.
     int256 public settledFunding;
     uint256 public fundingSettlementCount;
-    /// @dev Total variation of the market's funding accumulator observed after each handler call.
-    uint256 public fundingIndexTravelX96;
+    /// @dev Total variation of the market's funding accumulator, observed after every handler call.
+    uint256 public fundingTravelX96;
     int256 internal _lastFundingX96;
 
     /// @dev Bad-debt conservation ghosts, booked from the Perp's own events: deficits full liquidations realized and
@@ -146,9 +146,9 @@ contract Store {
         fundingSettlementCount++;
     }
 
-    function recordFundingIndex(int256 fundingX96) external {
+    function observeFunding(int256 fundingX96) external {
         int256 moved = fundingX96 - _lastFundingX96;
-        fundingIndexTravelX96 += moved < 0 ? uint256(-moved) : uint256(moved);
+        fundingTravelX96 += moved < 0 ? uint256(-moved) : uint256(moved);
         _lastFundingX96 = fundingX96;
     }
 }

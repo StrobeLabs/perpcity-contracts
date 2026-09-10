@@ -27,12 +27,11 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import "../../../src/libraries/Structs.sol";
 
 abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentHandler {
-    using FixedPointMathLib for uint256;
-    using FixedPointMathLib for int256;
+    using FixedPointMathLib for *;
 
     uint256 internal constant SOLVENCY_ROUNDING_TOLERANCE = 1024;
-    /// @dev Funding dust allowed per settlement and per active position (see property_fundingConserved).
-    uint256 internal constant FUNDING_ROUNDING_PER_SETTLEMENT = 4;
+    /// @dev Funding dust allowed per settled or pending term (see property_fundingConserved).
+    uint256 internal constant FUNDING_ROUNDING_PER_TERM = 4;
 
     /// @dev Tolerance for the physical-ledger reconciliation, in whole perp atoms. The base term absorbs
     /// the flooring of the two compared values plus sub-atom split dust from maker adds/removals. The
@@ -484,41 +483,35 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         return store.cumlRealizedDeficits() == consumed + perp.solvencyState().badDebt + repaid;
     }
 
-    /// @dev Conservation of funding: what the write paths settled into position margin plus what active
-    /// positions still carry as pending funding nets to zero. Makers are previewed over their range so the
-    /// exposure held while the AMM crossed ticks is included, not just their current inventory.
-    ///
-    /// Two dust sources keep the sum from being exact. Every settled and pending term rounds toward positive
-    /// infinity on its own. And makers are funded on their exact liquidity-math inventory while takers are
-    /// funded on what the pool actually moved, so the pool's rounding surplus (a few perp atoms, only ever
-    /// growing) is funded by nobody: its funding is bounded by that surplus times the distance the funding
-    /// accumulator has travelled.
-    ///
-    /// Vacuous while the beacon is stale: previews and write paths accrue through the same beacon read, so no
-    /// funding can be observed or settled until the next index update.
+    /// @dev Conservation of funding: what the write paths settled into margin plus what active positions still
+    /// carry as pending nets to zero. Two dust sources keep it from being exact: every term rounds toward positive
+    /// infinity on its own, and makers are funded on exact liquidity math while takers are funded on what the pool
+    /// actually moved, so the pool's perp rounding surplus is funded by nobody (bounded by that surplus times the
+    /// distance the funding accumulator travelled). Vacuous while the beacon read fails, since nothing can accrue.
     function property_fundingConserved() internal view returns (bool) {
-        (, uint256 updatedAt) = beacon.index();
-        if (updatedAt > block.timestamp || block.timestamp - updatedAt > perp.latency()) return true;
+        try perp.readBeaconIndex(beacon) {}
+        catch {
+            return true;
+        }
 
         uint256[] memory active = store.activePositions();
         int256 total = store.settledFunding();
         for (uint256 i = 0; i < active.length; i++) {
             total += perp.previewPosition(active[i]).pendingFunding;
         }
-        uint256 tolerance = FUNDING_ROUNDING_PER_SETTLEMENT * (store.fundingSettlementCount() + active.length)
-            + FixedPointMathLib.fullMulDivUp(_unfundedPerpDust(active), _fundingIndexTravelX96(), Q96);
-        return (total < 0 ? uint256(-total) : uint256(total)) <= tolerance;
+        uint256 tolerance = FUNDING_ROUNDING_PER_TERM * (store.fundingSettlementCount() + active.length)
+            + _unfundedPerp(active).fullMulDivUp(_fundingTravelX96(), Q96);
+        return total.abs() <= tolerance;
     }
 
-    /// @dev Perp atoms the pool holds that no position is funded on: the magnitude of the summed funded
-    /// exposures, plus one atom per position for the inventory rounding of this estimate itself.
-    function _unfundedPerpDust(uint256[] memory active) private view returns (uint256) {
+    /// @dev Perp atoms the pool holds that no position is funded on: the net funded exposure of the active set,
+    /// zero but for pool rounding, plus one atom per position for this estimate's own inventory flooring.
+    function _unfundedPerp(uint256[] memory active) private view returns (uint256) {
         (, uint160 sqrtP,,) = perp.poolState();
         int256 exposure;
         for (uint256 i = 0; i < active.length; i++) {
-            Position memory pos = perp.positions(active[i]);
+            exposure += perp.positions(active[i]).delta.amount0();
             Maker memory maker = perp.makerDetails(active[i]);
-            exposure += pos.delta.amount0();
             if (maker.liquidity == 0) continue;
             (uint256 inventory,) = LiqAmts.getAmountsForLiquidity(
                 sqrtP,
@@ -528,17 +521,15 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
             );
             exposure += int256(inventory);
         }
-        return (exposure < 0 ? uint256(-exposure) : uint256(exposure)) + active.length;
+        return exposure.abs() + active.length;
     }
 
-    /// @dev Distance the funding accumulator travelled: what handlers observed, plus the interval since the
-    /// last touch that a preview accrues at the cached rate (mirrors PerpLogic.previewAccrue).
-    function _fundingIndexTravelX96() private view returns (uint256) {
+    /// @dev Distance the funding accumulator travelled: what handlers observed after each call, plus what a preview
+    /// accrues for the interval since the last touch at the cached rate (mirrors PerpLogic.previewAccrue).
+    function _fundingTravelX96() private view returns (uint256) {
         Rates memory rates = perp.rates();
         uint256 dtDays = (block.timestamp - rates.lastTouch).fullMulDiv(Q96, ONE_DAY);
-        uint256 ratePerDay =
-            rates.fundingPerDay < 0 ? uint256(-int256(rates.fundingPerDay)) : uint256(int256(rates.fundingPerDay));
-        return store.fundingIndexTravelX96() + ratePerDay.fullMulDivUp(dtDays, WAD);
+        return store.fundingTravelX96() + int256(rates.fundingPerDay).abs().fullMulDivUp(dtDays, WAD);
     }
 
     /// @dev Handler reverts must use an allowlisted selector for that call.
