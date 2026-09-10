@@ -157,6 +157,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         int256 amt0 = perp.positions(takerId).delta.amount0();
         uint128 amount = uint128(uint256(amt0 < 0 ? -amt0 : amt0));
         caller = taker.holder;
+        _snapshotQuote(takerId);
         (bool liqOk, bytes memory liqRd) =
             _call(address(perp), abi.encodeCall(Perp.liquidateTaker, (takerId, liquidationFeeRecipient, amount)));
         _liquidateTakerPostconditions(liqOk, liqRd, takerId);

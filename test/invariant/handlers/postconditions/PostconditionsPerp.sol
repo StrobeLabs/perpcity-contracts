@@ -31,6 +31,7 @@ abstract contract PostconditionsPerp is PostconditionsBase {
 
     function _adjustMakerPostconditions(bool success, bytes memory returnData, AdjustMakerParams memory p) internal {
         if (success) {
+            _settleQuote(p.posId);
             if (p.marginDelta > 0) store.recordUsdcIn(uint256(uint128(p.marginDelta)));
             if (p.liquidityDelta != 0) store.bumpSwap();
             if (_isEconomicallyClosed(p.posId)) {
@@ -44,6 +45,7 @@ abstract contract PostconditionsPerp is PostconditionsBase {
 
     function _liquidateMakerPostconditions(bool success, bytes memory returnData, uint256 posId) internal {
         if (success) {
+            _settleQuote(posId);
             _syncAfterExit(posId);
             store.bumpLiquidate();
         } else {
@@ -85,6 +87,7 @@ abstract contract PostconditionsPerp is PostconditionsBase {
 
     function _adjustTakerPostconditions(bool success, bytes memory returnData, AdjustTakerParams memory p) internal {
         if (success) {
+            _settleQuote(p.posId);
             if (p.marginDelta > 0) store.recordUsdcIn(uint256(uint128(p.marginDelta)));
             if (p.perpDelta != 0) store.bumpSwap();
             if (_isEconomicallyClosed(p.posId)) {
@@ -98,6 +101,7 @@ abstract contract PostconditionsPerp is PostconditionsBase {
 
     function _liquidateTakerPostconditions(bool success, bytes memory returnData, uint256 posId) internal {
         if (success) {
+            _settleQuote(posId);
             _syncAfterExit(posId);
             store.bumpLiquidate();
             store.bumpSwap();

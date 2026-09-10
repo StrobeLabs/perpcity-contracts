@@ -5,11 +5,14 @@ import {PerpHandler} from "../handlers/PerpHandler.sol";
 import {WithdrawalHandler} from "../handlers/WithdrawalHandler.sol";
 import {EnvironmentHandler} from "../handlers/EnvironmentHandler.sol";
 import {USDC, POOL_MANAGER, MIN_TICK, MAX_TICK, TICK_SPACING} from "../../../src/libraries/Constants.sol";
+import {AccountingToken} from "../../../src/AccountingToken.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import "../../../src/libraries/Structs.sol";
 
 abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentHandler {
@@ -291,8 +294,59 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         }
     }
 
+    /// @dev Conservation of aggregated trading PnL.
+    function property_tradingInventoryConserved() internal view returns (bool) {
+        (, uint160 sqrtP,,) = perp.poolState();
+        int256 base;
+        int256 quote;
+        uint256 lp0;
+        uint256 lp1;
+        uint256[] memory positions = store.activePositions();
+        for (uint256 i = 0; i < positions.length; i++) {
+            Position memory pos = perp.positions(positions[i]);
+            Maker memory maker = perp.makerDetails(positions[i]);
+            if (maker.liquidity == 0) {
+                // A taker's exposure is its stored perp and quote balances.
+                base += pos.delta.amount0();
+                quote += pos.delta.amount1();
+            } else {
+                // A maker's exposure is those balances plus the inventory currently in its AMM liquidity.
+                (uint256 a0, uint256 a1) = LiqAmts.getAmountsForLiquidity(
+                    sqrtP,
+                    TickMath.getSqrtPriceAtTick(maker.tickLower),
+                    TickMath.getSqrtPriceAtTick(maker.tickUpper),
+                    maker.liquidity
+                );
+                base += pos.delta.amount0() + int256(a0);
+                quote += pos.delta.amount1();
+                lp0 += a0;
+                lp1 += a1;
+            }
+        }
+
+        // Aggregate active base exposure is zero.
+        if ((base < 0 ? uint256(-base) : uint256(base)) > SOLVENCY_ROUNDING_TOLERANCE) return false;
+
+        uint256 supply = AccountingToken(Currency.unwrap(perp.CURRENCY_0())).ACCOUNTING_TOKEN_SUPPLY();
+        uint256 c0 = POOL_MANAGER.balanceOf(address(perp), perp.CURRENCY_0().toId());
+        uint256 c1 = POOL_MANAGER.balanceOf(address(perp), perp.CURRENCY_1().toId());
+        // Aggregate active quote exposure plus aggregate realized trading PnL is zero: the stored quote legs, plus
+        // the legs closed positions settled into margin, minus the one non-pool fold, equal the USD the pool
+        // netted from the Perp. Exact, since every term is an integer the pool returned.
+        if (quote + store.realizedQuote() - store.nonPoolQuote() != int256(c1) - int256(supply)) return false;
+        // Quote is conserved using the pool inventory that actually exists after the latest trade.
+        if (!_near(c0 + lp0, supply)) return false;
+        if (!_near(c1 + lp1, supply)) return false;
+        return true;
+    }
+
     /// @dev Handler reverts must use an allowlisted selector for that call.
     function property_noUnexpectedRevert() internal view returns (bool) {
         return !unexpectedRevert;
+    }
+
+    /// @dev Return true if a and b are within rounding tolerance from each other.
+    function _near(uint256 a, uint256 b) private pure returns (bool) {
+        return a >= b ? a - b <= SOLVENCY_ROUNDING_TOLERANCE : b - a <= SOLVENCY_ROUNDING_TOLERANCE;
     }
 }

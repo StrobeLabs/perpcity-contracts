@@ -20,6 +20,12 @@ contract Store {
     /// @dev Successful pool swaps (taker opens, closes, liquidations); scales the physical-capacity
     /// reconciliation tolerance, since each swap can leave bounded pool-rounding dust in the ledger.
     uint256 public swapCount;
+    /// @dev Sum of the final quote legs of fully closed positions: the trading result each close settled into
+    /// margin. Closes delete the position, so nothing else remembers it.
+    int256 public realizedQuote;
+    /// @dev Sum of quote-leg changes with no pool delta behind them: the negative-margin fold a maker
+    /// liquidation makes on conversion. Subtracted so fee debt is never counted as trading PnL.
+    int256 public nonPoolQuote;
 
     function addPosition(uint256 posId) external {
         if (_isActive[posId]) return;
@@ -91,5 +97,13 @@ contract Store {
 
     function bumpSwap() external {
         swapCount++;
+    }
+
+    function addRealizedQuote(int256 amount) external {
+        realizedQuote += amount;
+    }
+
+    function addNonPoolQuote(int256 amount) external {
+        nonPoolQuote += amount;
     }
 }
