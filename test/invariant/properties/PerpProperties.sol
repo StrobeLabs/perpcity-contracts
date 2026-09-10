@@ -298,6 +298,7 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
     function property_tradingInventoryConserved() internal view returns (bool) {
         (, uint160 sqrtP,,) = perp.poolState();
         int256 base;
+        int256 quote;
         uint256 lp0;
         uint256 lp1;
         uint256[] memory positions = store.activePositions();
@@ -307,6 +308,7 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
             if (maker.liquidity == 0) {
                 // A taker's exposure is its stored perp and quote balances.
                 base += pos.delta.amount0();
+                quote += pos.delta.amount1();
             } else {
                 // A maker's exposure is those balances plus the inventory currently in its AMM liquidity.
                 (uint256 a0, uint256 a1) = LiqAmts.getAmountsForLiquidity(
@@ -316,6 +318,7 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
                     maker.liquidity
                 );
                 base += pos.delta.amount0() + int256(a0);
+                quote += pos.delta.amount1();
                 lp0 += a0;
                 lp1 += a1;
             }
@@ -327,6 +330,10 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         uint256 supply = AccountingToken(Currency.unwrap(perp.CURRENCY_0())).ACCOUNTING_TOKEN_SUPPLY();
         uint256 c0 = POOL_MANAGER.balanceOf(address(perp), perp.CURRENCY_0().toId());
         uint256 c1 = POOL_MANAGER.balanceOf(address(perp), perp.CURRENCY_1().toId());
+        // Aggregate active quote exposure plus aggregate realized trading PnL is zero: the stored quote legs, plus
+        // the legs closed positions settled into margin, minus the one non-pool fold, equal the USD the pool
+        // netted from the Perp. Exact, since every term is an integer the pool returned.
+        if (quote + store.realizedQuote() - store.nonPoolQuote() != int256(c1) - int256(supply)) return false;
         // Quote is conserved using the pool inventory that actually exists after the latest trade.
         if (!_near(c0 + lp0, supply)) return false;
         if (!_near(c1 + lp1, supply)) return false;

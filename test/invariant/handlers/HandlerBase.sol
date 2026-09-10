@@ -4,7 +4,7 @@ pragma solidity 0.8.30;
 import {Setup} from "../Setup.sol";
 import {StdUtils} from "forge-std/StdUtils.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import {USDC, MIN_TICK, MAX_TICK, TICK_SPACING} from "../../../src/libraries/Constants.sol";
+import {USDC, POOL_MANAGER, MIN_TICK, MAX_TICK, TICK_SPACING} from "../../../src/libraries/Constants.sol";
 import {TestnetUSDC} from "../../utils/TestnetUSDC.sol";
 import {Position} from "../../../src/libraries/Structs.sol";
 
@@ -14,6 +14,10 @@ abstract contract HandlerBase is Setup, StdUtils {
 
     /// @dev Impersonated sender for the in-flight handler call. Preconditions assign it; `_call` pranks it.
     address internal caller;
+
+    /// @dev Quote leg and pool claim balance snapshotted before a handler call targets a position; see _settleQuote.
+    int256 internal preQuote;
+    uint256 internal preClaim1;
 
     uint256 internal constant TICK_INDEX_MAX = uint256(int256((MAX_TICK - MIN_TICK) / TICK_SPACING));
 
@@ -43,6 +47,31 @@ abstract contract HandlerBase is Setup, StdUtils {
         Position memory pos = perp.positions(posId);
         return pos.margin == 0 && pos.delta.amount0() == 0 && pos.delta.amount1() == 0
             && perp.makerDetails(posId).liquidity == 0;
+    }
+
+    function _snapshotQuote(uint256 posId) internal {
+        preQuote = perp.positions(posId).delta.amount1();
+        preClaim1 = _claim1();
+    }
+
+    /// @dev Books the quote a successful pool-touching call moved without a pool delta behind it, on the two paths
+    /// the protocol sanctions only: a full close realizes the position's final leg, and a forced maker conversion
+    /// folds negative net margin into the leg, zeroing margin as it does. Any other leftover stays unbooked so it
+    /// fails property_tradingInventoryConserved instead of being absorbed into the ghost.
+    function _settleQuote(uint256 posId) internal {
+        int256 dClaim1 = int256(_claim1()) - int256(preClaim1);
+        if (_isEconomicallyClosed(posId)) {
+            store.addRealizedQuote(preQuote + dClaim1);
+            return;
+        }
+        Position memory pos = perp.positions(posId);
+        bool folded = pos.margin == 0 && pos.delta.amount0() != 0 && perp.makerDetails(posId).liquidity == 0;
+        if (folded) store.addNonPoolQuote(pos.delta.amount1() - preQuote - dClaim1);
+    }
+
+    /// @dev The Perp's currency1 claim balance; unlockCallback settles every pool delta against it.
+    function _claim1() internal view returns (uint256) {
+        return POOL_MANAGER.balanceOf(address(perp), perp.CURRENCY_1().toId());
     }
 
     function _boundTick(int24 raw) internal pure returns (int24) {
