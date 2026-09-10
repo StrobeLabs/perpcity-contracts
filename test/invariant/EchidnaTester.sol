@@ -95,4 +95,8 @@ contract EchidnaTester is PerpProperties {
     function echidna_noUnexpectedRevert() public view returns (bool) {
         return property_noUnexpectedRevert();
     }
+
+    function echidna_priceImpactBandRespected() public view returns (bool) {
+        return property_priceImpactBandRespected();
+    }
 }

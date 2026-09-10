@@ -26,6 +26,10 @@ contract Store {
     /// @dev Sum of quote-leg changes with no pool delta behind them: the negative-margin fold a maker
     /// liquidation makes on conversion. Subtracted so fee debt is never counted as trading PnL.
     int256 public nonPoolQuote;
+    /// @dev Price-impact band checks scored on accepted taker swaps (see HandlerBase._settleBandCheck). A violation
+    /// means an accepted swap left the amm outside the mark band or moved it away from the mark.
+    uint256 public bandChecks;
+    uint256 public bandViolations;
 
     /// @dev Bad-debt conservation ghosts, booked from the Perp's own events: deficits full liquidations realized and
     /// the insurance they consumed (BadDebtAccounted), bad debt repaid by payout haircuts (LossSocialized), and gross
@@ -126,5 +130,10 @@ contract Store {
 
     function addNonPoolQuote(int256 amount) external {
         nonPoolQuote += amount;
+    }
+
+    function recordBandCheck(bool respected) external {
+        bandChecks++;
+        if (!respected) bandViolations++;
     }
 }
