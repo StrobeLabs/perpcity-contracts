@@ -7,7 +7,7 @@ import {StdUtils} from "forge-std/StdUtils.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {USDC, POOL_MANAGER, MIN_TICK, MAX_TICK, TICK_SPACING} from "../../../src/libraries/Constants.sol";
 import {TestnetUSDC} from "../../utils/TestnetUSDC.sol";
-import {Position, SwapResult} from "../../../src/libraries/Structs.sol";
+import {Position, PositionPreview, SwapResult} from "../../../src/libraries/Structs.sol";
 import {
     BadDebtAccounted,
     LossSocialized,
@@ -26,6 +26,17 @@ abstract contract HandlerBase is Setup, StdUtils {
     /// @dev Quote leg and pool claim balance snapshotted before a handler call targets a position; see _settleQuote.
     int256 internal preQuote;
     uint256 internal preClaim1;
+
+    /// @dev The price-impact band a same-block swap is held to: captured by `_armBandCheck` before a swap-capable
+    /// call and scored against the pool's exact post-call sqrt price by `_settleBandCheck`.
+    struct BandCheck {
+        bool armed;
+        uint160 preSqrt;
+        uint256 sqrtMin;
+        uint256 sqrtMax;
+    }
+
+    BandCheck internal pendingBand;
 
     uint256 internal constant TICK_INDEX_MAX = uint256(int256((MAX_TICK - MIN_TICK) / TICK_SPACING));
 
@@ -104,6 +115,49 @@ abstract contract HandlerBase is Setup, StdUtils {
         Position memory pos = perp.positions(posId);
         bool folded = pos.margin == 0 && pos.delta.amount0() != 0 && perp.makerDetails(posId).liquidity == 0;
         if (folded) store.addNonPoolQuote(pos.delta.amount1() - preQuote - dClaim1);
+    }
+
+    /// @dev Captures the band the next same-block swap is held to. previewPosition settles the market in memory
+    /// through the same accrual the write paths use, so its mark is exactly the one the call's accrue produces.
+    /// The market's mark-anchored module reads only that mark; the EMAs it ignores are not exposed by the perp and
+    /// are passed as zero. With no position to preview, or a beacon too stale to accrue, no swap can succeed
+    /// either, so the check stays disarmed.
+    function _armBandCheck() internal {
+        delete pendingBand;
+        (uint256 posId, bool ok) = store.pickPosition(0);
+        if (!ok) return;
+
+        uint256 mark;
+        try perp.previewPosition(posId) returns (PositionPreview memory preview) {
+            mark = preview.markPrice;
+        } catch {
+            return;
+        }
+
+        uint256 ammPrice;
+        (, pendingBand.preSqrt, ammPrice,) = perp.poolState();
+        (uint256 index,) = beacon.index();
+        (pendingBand.sqrtMin, pendingBand.sqrtMax) =
+            perp.modules().priceImpact.sqrtPriceBounds(ammPrice, index, 0, 0, mark);
+        pendingBand.armed = true;
+    }
+
+    /// @dev Scores an armed call's band outcome into the store and disarms. A failed call leaves the pool untouched,
+    /// so only successes are scored.
+    function _settleBandCheck(bool success) internal {
+        BandCheck memory band = pendingBand;
+        delete pendingBand;
+        if (!band.armed || !success) return;
+        (, uint160 postSqrt,,) = perp.poolState();
+        store.recordBandCheck(_bandRespected(band, postSqrt));
+    }
+
+    /// @dev The band property on the pool's exact sqrt price: a swap that starts inside the band ends inside it;
+    /// one that starts outside may only move toward the mark, and never past the far bound.
+    function _bandRespected(BandCheck memory band, uint160 postSqrt) internal pure returns (bool) {
+        if (band.preSqrt < band.sqrtMin) return postSqrt >= band.preSqrt && postSqrt <= band.sqrtMax;
+        if (band.preSqrt > band.sqrtMax) return postSqrt <= band.preSqrt && postSqrt >= band.sqrtMin;
+        return postSqrt >= band.sqrtMin && postSqrt <= band.sqrtMax;
     }
 
     /// @dev The Perp's currency1 claim balance; unlockCallback settles every pool delta against it.

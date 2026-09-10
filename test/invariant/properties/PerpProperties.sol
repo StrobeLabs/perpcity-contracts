@@ -357,6 +357,12 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         return !unexpectedRevert;
     }
 
+    /// @dev Price-impact band, scored per accepted taker swap (see HandlerBase._settleBandCheck): an amm inside the
+    /// mark band stays inside; an amm outside only moves toward the mark, never past the far bound.
+    function property_priceImpactBandRespected() internal view returns (bool) {
+        return store.bandViolations() == 0;
+    }
+
     /// @dev Return true if a and b are within rounding tolerance from each other.
     function _near(uint256 a, uint256 b) private pure returns (bool) {
         return a >= b ? a - b <= SOLVENCY_ROUNDING_TOLERANCE : b - a <= SOLVENCY_ROUNDING_TOLERANCE;

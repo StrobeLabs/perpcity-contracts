@@ -56,6 +56,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
     function openTaker(uint256 actorSeed, uint128 marginRaw, int256 perpDeltaRaw) public {
         OpenTakerParams memory p = _openTakerPreconditions(actorSeed, marginRaw, perpDeltaRaw);
         if (caller == address(0)) return;
+        _armBandCheck();
         (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.openTaker, (p)));
         _openTakerPostconditions(success, rd, p);
     }
@@ -63,6 +64,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
     function adjustTaker(uint256 posSeed, int128 marginDeltaRaw, int256 perpDeltaRaw, bool reduceOnly) public {
         AdjustTakerParams memory p = _adjustTakerPreconditions(posSeed, marginDeltaRaw, perpDeltaRaw, reduceOnly);
         if (caller == address(0)) return;
+        if (p.perpDelta != 0) _armBandCheck();
         (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.adjustTaker, (p)));
         _adjustTakerPostconditions(success, rd, p);
     }
@@ -71,6 +73,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         (uint256 posId, address feeRecipient, uint128 amount) =
             _liquidateTakerPreconditions(posSeed, recipientSeed, perpAmountRaw);
         if (caller == address(0)) return;
+        _armBandCheck();
         (bool success, bytes memory rd) =
             _call(address(perp), abi.encodeCall(Perp.liquidateTaker, (posId, feeRecipient, amount)));
         _liquidateTakerPostconditions(success, rd, posId);
@@ -158,6 +161,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         uint128 amount = uint128(uint256(amt0 < 0 ? -amt0 : amt0));
         caller = taker.holder;
         _snapshotQuote(takerId);
+        _armBandCheck();
         (bool liqOk, bytes memory liqRd) =
             _call(address(perp), abi.encodeCall(Perp.liquidateTaker, (takerId, liquidationFeeRecipient, amount)));
         _liquidateTakerPostconditions(liqOk, liqRd, takerId);
@@ -174,6 +178,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
 
         caller = taker.holder;
         _fundAndApprove(caller, address(perp), taker.margin);
+        _armBandCheck();
         (bool takerOk, bytes memory takerRd) = _call(address(perp), abi.encodeCall(Perp.openTaker, (taker)));
         _openTakerPostconditions(takerOk, takerRd, taker);
         if (!takerOk) return (0, 0, false);
