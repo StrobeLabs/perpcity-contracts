@@ -7,8 +7,14 @@ import {StdUtils} from "forge-std/StdUtils.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {USDC, POOL_MANAGER, MIN_TICK, MAX_TICK, TICK_SPACING} from "../../../src/libraries/Constants.sol";
 import {TestnetUSDC} from "../../utils/TestnetUSDC.sol";
-import {Position} from "../../../src/libraries/Structs.sol";
-import {BadDebtAccounted} from "../../../src/libraries/Events.sol";
+import {Position, SwapResult} from "../../../src/libraries/Structs.sol";
+import {
+    BadDebtAccounted,
+    LossSocialized,
+    TakerAdjusted,
+    TakerClosed,
+    TakerOpened
+} from "../../../src/libraries/Events.sol";
 
 abstract contract HandlerBase is Setup, StdUtils {
     /// @dev Set when a handler revert's selector is not on that call's allowlist.
@@ -25,32 +31,37 @@ abstract contract HandlerBase is Setup, StdUtils {
 
     function _call(address target, bytes memory data) internal returns (bool success, bytes memory returnData) {
         bool trackPerp = target == address(perp);
-        uint256 debtBefore;
-        if (trackPerp) {
-            debtBefore = perp.solvencyState().badDebt;
-            hevm.recordLogs();
-        }
+        if (trackPerp) hevm.recordLogs();
         hevm.startPrank(caller);
         (success, returnData) = target.call(data);
         hevm.stopPrank();
         if (!trackPerp) return (success, returnData);
         IHevm.Log[] memory logs = hevm.getRecordedLogs();
-        if (!success) return (success, returnData);
+        if (success) _recordBadDebtFlows(logs);
+    }
 
-        uint256 realized;
-        uint256 consumed;
+    /// @dev Records the bad-debt flows a successful Perp call reported (see Store): the deficit and consumed insurance
+    /// of each BadDebtAccounted, the haircut of each LossSocialized, and the swap insurance fee in each Taker* event's
+    /// SwapResult.
+    function _recordBadDebtFlows(IHevm.Log[] memory logs) internal {
         for (uint256 i; i < logs.length; i++) {
             if (logs[i].emitter != address(perp) || logs[i].topics.length == 0) continue;
-            if (logs[i].topics[0] != BadDebtAccounted.selector) continue;
-            (uint256 booked, uint256 insuranceConsumed,,) =
-                abi.decode(logs[i].data, (uint256, uint256, uint256, uint128));
-            realized += booked;
-            consumed += insuranceConsumed;
+            bytes32 sig = logs[i].topics[0];
+            bytes memory data = logs[i].data;
+            if (sig == BadDebtAccounted.selector) {
+                (uint256 booked, uint256 insuranceConsumed,,) = abi.decode(data, (uint256, uint256, uint256, uint128));
+                store.recordRealization(booked, insuranceConsumed);
+            } else if (sig == LossSocialized.selector) {
+                (, uint256 feeCharged,) = abi.decode(data, (uint256, uint256, uint128));
+                store.addRepaid(feeCharged);
+            } else if (sig == TakerOpened.selector) {
+                (,, SwapResult memory sr) = abi.decode(data, (uint256, uint128, SwapResult));
+                store.addInsuranceIn(sr.insuranceFeeAmt);
+            } else if (sig == TakerAdjusted.selector || sig == TakerClosed.selector) {
+                (,, SwapResult memory sr,,) = abi.decode(data, (uint256, int128, SwapResult, int256, uint256));
+                store.addInsuranceIn(sr.insuranceFeeAmt);
+            }
         }
-        if (realized != 0) store.recordRealization(realized, consumed);
-        uint256 expected = debtBefore + realized - consumed;
-        uint256 debtAfter = perp.solvencyState().badDebt;
-        if (expected > debtAfter) store.addRepaid(expected - debtAfter);
     }
 
     function _fundAndApprove(address actor, address spender, uint256 amount) internal {
