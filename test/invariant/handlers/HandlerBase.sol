@@ -7,9 +7,12 @@ import {StdUtils} from "forge-std/StdUtils.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {USDC, POOL_MANAGER, MIN_TICK, MAX_TICK, TICK_SPACING} from "../../../src/libraries/Constants.sol";
 import {TestnetUSDC} from "../../utils/TestnetUSDC.sol";
-import {Position, PositionPreview, SwapResult} from "../../../src/libraries/Structs.sol";
+import {Cumulatives, Position, PositionPreview, SwapResult} from "../../../src/libraries/Structs.sol";
 import {
     BadDebtAccounted,
+    ClaimReduced,
+    ClaimReleased,
+    InstantPayout,
     LossSocialized,
     TakerAdjusted,
     TakerClosed,
@@ -38,17 +41,26 @@ abstract contract HandlerBase is Setup, StdUtils {
 
     BandCheck internal pendingBand;
 
+    /// @dev Perp counters snapshotted before every handler call; the never-decrease properties compare against them.
+    uint256 internal preNextPosId;
+    uint40 internal preLastTouch;
+    Cumulatives internal preCumls;
+
     uint256 internal constant TICK_INDEX_MAX = uint256(int256((MAX_TICK - MIN_TICK) / TICK_SPACING));
 
     function _call(address target, bytes memory data) internal returns (bool success, bytes memory returnData) {
-        bool trackPerp = target == address(perp);
-        if (trackPerp) hevm.recordLogs();
+        preNextPosId = perp.nextPosId();
+        preLastTouch = perp.rates().lastTouch;
+        preCumls = perp.cumulatives();
+        hevm.recordLogs();
         hevm.startPrank(caller);
         (success, returnData) = target.call(data);
         hevm.stopPrank();
-        if (!trackPerp) return (success, returnData);
         IHevm.Log[] memory logs = hevm.getRecordedLogs();
-        if (success) _recordBadDebtFlows(logs);
+        if (success) {
+            _recordBadDebtFlows(logs);
+            _recordPayouts(logs);
+        }
     }
 
     /// @dev Records the bad-debt flows a successful Perp call reported (see Store): the deficit and consumed insurance
@@ -71,6 +83,25 @@ abstract contract HandlerBase is Setup, StdUtils {
             } else if (sig == TakerAdjusted.selector || sig == TakerClosed.selector) {
                 (,, SwapResult memory sr,,) = abi.decode(data, (uint256, int128, SwapResult, int256, uint256));
                 store.addInsuranceIn(sr.insuranceFeeAmt);
+            }
+        }
+    }
+
+    /// @dev Books every accounted USDC exit a successful call reported through the controller: instant payouts,
+    /// claim releases, and the refunded part of claim reductions.
+    function _recordPayouts(IHevm.Log[] memory logs) internal {
+        for (uint256 i; i < logs.length; i++) {
+            if (logs[i].emitter != address(controller) || logs[i].topics.length == 0) continue;
+            bytes32 sig = logs[i].topics[0];
+            bytes memory data = logs[i].data;
+            if (sig == InstantPayout.selector) {
+                (uint128 amount,) = abi.decode(data, (uint128, uint128));
+                store.recordUsdcOut(amount);
+            } else if (sig == ClaimReleased.selector) {
+                store.recordUsdcOut(abi.decode(data, (uint128)));
+            } else if (sig == ClaimReduced.selector) {
+                (uint128 oldAmount, uint128 newAmount,,) = abi.decode(data, (uint128, uint128, bytes32, address));
+                store.recordUsdcOut(oldAmount - newAmount);
             }
         }
     }

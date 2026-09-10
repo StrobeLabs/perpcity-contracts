@@ -12,9 +12,10 @@ contract Store {
     mapping(uint256 => address) public expectedOwner;
 
     uint256 public totalUsdcIn;
+    /// @dev USDC that left the market through an accounted payout -- instant payouts, claim releases, and claim
+    /// reduction refunds -- booked from the controller's events.
+    uint256 public totalUsdcOut;
     uint256 public openCallCount;
-    uint256 public closeCallCount;
-    uint256 public liquidateCallCount;
     uint256 public releaseCallCount;
     uint256 public reduceCallCount;
     /// @dev Successful pool swaps (taker opens, closes, liquidations); scales the physical-capacity
@@ -100,16 +101,12 @@ contract Store {
         totalUsdcIn += amount;
     }
 
+    function recordUsdcOut(uint256 amount) external {
+        totalUsdcOut += amount;
+    }
+
     function bumpOpen() external {
         openCallCount++;
-    }
-
-    function bumpClose() external {
-        closeCallCount++;
-    }
-
-    function bumpLiquidate() external {
-        liquidateCallCount++;
     }
 
     function bumpRelease() external {
