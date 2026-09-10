@@ -249,7 +249,11 @@ over-report short-close depth. That over-report is real: at exact `oi.short == s
 close's all-or-nothing fill can come up atoms short (`test/fuzz/perp/PhysicalCapacity.fuzz.t.sol` pins the
 counterexample and the recovery: a dust-capped above-price liquidity add restores the fill). Also margin-ratio
 ordering, active positions have owners / closed positions do not, active positions have positive margin, bucket
-`available <= capacity`, claim book matches `totalReserved`, controller balance covers `totalReserved`, and
-tick-range validity. Handlers include partial maker removals (`reduceLiquidity`). Adding a handler changes the
+`available <= capacity`, claim book matches `totalReserved`, controller balance covers `totalReserved`,
+tick-range validity, and conservation of insolvent losses: realized deficits equal consumed insurance +
+outstanding bad debt + repayments, where deficits/consumed insurance come from `BadDebtAccounted` logs, haircut
+repayments from `LossSocialized`, and the silent `creditInsurance` share is derived through the insurance bucket
+(`HandlerBase._call` books them via `recordLogs`/`getRecordedLogs`). Handlers include partial maker removals
+(`reduceLiquidity`). Adding a handler changes the
 reachable state space — re-check the CI invariant budget in `justfile` (`invariant-ci`: `--test-limit 64000`,
 `--timeout 480`) if you do.

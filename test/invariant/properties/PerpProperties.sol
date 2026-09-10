@@ -340,6 +340,18 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         return true;
     }
 
+    /// @dev Realized deficits = insurance consumed + outstanding badDebt + cumulative repayments. Deficits and consumed
+    /// insurance come from BadDebtAccounted and haircut repayments from LossSocialized. creditInsurance repays
+    /// silently, so its share is what entered the insurance bucket (donations plus swap insurance fees) but neither
+    /// sits there now nor was consumed by a deficit.
+    function property_realizedDeficitsReconcile() internal view returns (bool) {
+        uint256 consumed = store.cumlInsuranceConsumed();
+        uint256 insurance = perp.feeFund().insurance;
+        if (store.cumlInsuranceIn() < consumed + insurance) return false;
+        uint256 repaid = store.cumlBadDebtRepaid() + (store.cumlInsuranceIn() - consumed - insurance);
+        return store.cumlRealizedDeficits() == consumed + perp.solvencyState().badDebt + repaid;
+    }
+
     /// @dev Handler reverts must use an allowlisted selector for that call.
     function property_noUnexpectedRevert() internal view returns (bool) {
         return !unexpectedRevert;

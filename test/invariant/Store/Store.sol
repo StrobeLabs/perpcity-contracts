@@ -27,6 +27,14 @@ contract Store {
     /// liquidation makes on conversion. Subtracted so fee debt is never counted as trading PnL.
     int256 public nonPoolQuote;
 
+    /// @dev Bad-debt conservation ghosts, booked from the Perp's own events: deficits full liquidations realized and
+    /// the insurance they consumed (BadDebtAccounted), bad debt repaid by payout haircuts (LossSocialized), and gross
+    /// insurance inflows -- donations plus swap insurance fees -- which repay bad debt silently.
+    uint256 public cumlRealizedDeficits;
+    uint256 public cumlInsuranceConsumed;
+    uint256 public cumlBadDebtRepaid;
+    uint256 public cumlInsuranceIn;
+
     function addPosition(uint256 posId) external {
         if (_isActive[posId]) return;
         _activeIndex[posId] = _activePositions.length;
@@ -64,6 +72,19 @@ contract Store {
 
     function activePositions() external view returns (uint256[] memory) {
         return _activePositions;
+    }
+
+    function recordRealization(uint256 realized, uint256 consumed) external {
+        cumlRealizedDeficits += realized;
+        cumlInsuranceConsumed += consumed;
+    }
+
+    function addRepaid(uint256 repaid) external {
+        cumlBadDebtRepaid += repaid;
+    }
+
+    function addInsuranceIn(uint256 amount) external {
+        cumlInsuranceIn += amount;
     }
 
     function pickPosition(uint256 seed) external view returns (uint256, bool) {

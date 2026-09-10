@@ -35,6 +35,8 @@
 
 12. Conservation of aggregated trading PnL
 
+13. Cumulative realized deficits = insurance consumed + outstanding bad debt + cumulative bad debt repaid
+
 ### New Invariants (not yet implemented)
 
 1. One of the following must be true:

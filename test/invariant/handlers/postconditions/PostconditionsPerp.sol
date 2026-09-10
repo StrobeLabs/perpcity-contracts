@@ -130,8 +130,12 @@ abstract contract PostconditionsPerp is PostconditionsBase {
     }
 
     function _donatePostconditions(bool success, bytes memory returnData, uint128 amount) internal {
-        if (success) store.recordUsdcIn(amount);
-        else _checkAllowedError(success, returnData, _withExtra(_perpWriteErrors(), DonationsRestricted.selector));
+        if (success) {
+            store.recordUsdcIn(amount);
+            store.addInsuranceIn(amount);
+        } else {
+            _checkAllowedError(success, returnData, _withExtra(_perpWriteErrors(), DonationsRestricted.selector));
+        }
     }
 
     function _touchPostconditions(bool success, bytes memory returnData) internal {
