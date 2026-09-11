@@ -106,11 +106,13 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 /// applies the same admission equity against the taker initial ratio. Full closes settle normally, outside the gate.
 ///
 /// Liquidation is permissionless once a position falls below the liquidation threshold and pays the liquidator a fee
-/// from position margin. Backstopping is permissionless once a position falls below the backstop threshold; the
-/// backstopper adds margin, must restore the position above the liquidation threshold, and has the position
-/// reassigned to them by Perp. A full liquidation that pays residual equity to a position owner may revert if that
-/// owner cannot receive USDC; such positions can still become eligible for backstopping once they fall below the
-/// backstop threshold.
+/// from position margin. A maker liquidation fee is charged on the value removed (value before minus value after,
+/// a converting residual marked as a taker), never on a pro-rata share of the whole value: residual exposure pays
+/// its fee when liquidated as a taker, and split removals pay what one removal pays. Backstopping is permissionless
+/// once a position falls below the backstop threshold; the backstopper adds margin, must restore the position above
+/// the liquidation threshold, and has the position reassigned to them by Perp. A full liquidation that pays residual
+/// equity to a position owner may revert if that owner cannot receive USDC; such positions can still become eligible
+/// for backstopping once they fall below the backstop threshold.
 ///
 /// The backstop restoration gate checks full equity against the liquidation margin ratio, whereas liquidation
 /// eligibility subtracts the prospective liquidation fee from equity first. The gate is therefore a floor, not a

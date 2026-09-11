@@ -292,7 +292,8 @@ struct PositionPreview {
     bool liquidatable;
     /// @dev Whether the position is below its backstop threshold.
     bool backstoppable;
-    /// @dev Notional fee for a full-size liquidation.
+    /// @dev Notional fee for a full-size liquidation; for makers, on the value removed net of the residual's
+    /// taker-marked value.
     uint256 nominalLiqFee;
     /// @dev Nominal fee capped at remaining positive equity.
     uint256 payableLiqFee;

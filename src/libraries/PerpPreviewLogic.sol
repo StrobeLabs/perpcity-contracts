@@ -9,6 +9,8 @@ import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SignedFixedPointMathLib} from "./SignedFixedPointMathLib.sol";
+import {toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 
 /// @dev Read-only preview logic, split into its own linked library so it does not contribute to PerpLogic's
 /// deployed code size. It reuses PerpLogic's internal accrual and settlement helpers (inlined here), so previews
@@ -36,6 +38,7 @@ library PerpPreviewLogic {
 
         uint256 val;
         int256 pnl;
+        uint256 fullLiqVal;
         if (maker.liquidity != 0) {
             pv.isMaker = true;
             uint160 sqrtPl = TickMath.getSqrtPriceAtTick(maker.tickLower);
@@ -53,6 +56,9 @@ library PerpPreviewLogic {
                 pv.settledMargin = pos.margin.toInt256() + pv.pendingLpFees.toInt256() - timeFees.total;
             }
             (val, pnl) = PerpLogic.valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
+            // Fee base of a full liquidation: value removed, with the residual marked as a taker.
+            (uint256 perps,) = LiqAmts.getAmountsForLiquidity(snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity);
+            (fullLiqVal,) = PerpLogic.valPnl(pos.delta + toBalanceDelta(perps.toInt128(), 0), snap.markPrice);
         } else {
             (int256 total, int256 funding, uint256 util) = PerpLogic.takerFeesAccrued(cumls, s.takers[posId], pos);
             pv.pendingFunding = funding;
@@ -70,7 +76,7 @@ library PerpPreviewLogic {
         }
 
         uint256 nominalLiqFee = pv.isMaker
-            ? val.fullMulDiv(s.modules.fees.liqFee(), E6)
+            ? val.zeroFloorSub(fullLiqVal).fullMulDiv(s.modules.fees.liqFee(), E6)
             : pos.delta.amount0().abs().fullMulDiv(snap.markPrice, Q96).fullMulDiv(s.modules.fees.liqFee(), E6);
         pv.nominalLiqFee = nominalLiqFee;
         pv.payableLiqFee = PerpLogic.capLiqFee(nominalLiqFee, pv.equity);

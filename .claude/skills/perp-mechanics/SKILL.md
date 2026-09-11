@@ -154,6 +154,10 @@ Gates that differ in subtle, deliberate ways:
 - The backstop restoration gate checks **full** equity against `liqMarginRatio` without subtracting the fee. It
   is a floor, not a safety guarantee — a minimum-accepted backstop can be liquidatable in the next transaction.
 - Partial liquidation additionally requires `healthImproved`.
+- The maker liquidation fee base is the value removed (`valBefore - valAfter`, floored at zero, a converting
+  residual marked as a taker), never a pro-rata share of the whole value: split removals pay what one removal
+  pays, and residual exposure is charged when liquidated as a taker. `previewPosition.nominalLiqFee` mirrors
+  the full-size base. The old `valBefore * liquidityAmount / oldLiquidity` proration double-charged residuals.
 
 Both `liquidateMaker(posId, feeRecipient, liquidityAmount)` and `liquidateTaker(posId, feeRecipient, perpAmount)`
 take a partial amount. A full liquidation that pays residual equity out may revert if the owner cannot receive

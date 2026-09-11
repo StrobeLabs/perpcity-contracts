@@ -35,6 +35,11 @@ pragma solidity 0.8.30;
 /// min(nominal, max(post-action equity, 0)) and cannot itself consume insurance or mint bad debt. Set it comfortably
 /// above the market's total swap-fee rate plus a slippage allowance; a ratio at or below those closing costs still
 /// lets boundary liquidations realize bad debt.
+///
+/// The maker liquidation fee is charged only on the value a removal takes out of the range; a residual that converts
+/// to a taker pays its fee at taker liquidation. A maker whose uncovered short dominates its range inventory therefore
+/// converts for little or no fee, and the residual is liquidatable only once it also breaches the taker ratio. Keep the
+/// gap between maker and taker liq ratios in mind when sizing liquidator incentives.
 
 interface IMarginRatios {
     /// @notice Returns the margin ratios maker positions are checked against.
