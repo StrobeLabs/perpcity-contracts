@@ -258,7 +258,9 @@ taker swap (inside stays inside; outside only converges, never past the far boun
 captures the band via `previewPosition` before the call and `_settleBandCheck` scores it into `Store`). It also pins
 USDC custody (ingress = Perp + controller balances + payouts booked from the controller's
 `InstantPayout`/`ClaimReleased`/`ClaimReduced` events), OI and capacity as exact sums over active positions,
-insurance/bad-debt exclusivity, the swap-band price bounds, the claim lifecycle, and — against a pre-call snapshot
+the health denominator bracketed by each position's own balance sheet at the mark (net perp exposure ≤ value ≤
+max(assets, liabilities), sold perps counted once), insurance/bad-debt exclusivity, the swap-band price bounds,
+the claim lifecycle, and — against a pre-call snapshot
 `HandlerBase._call` takes — that `nextPosId`, the LP-fee/utilization cumulatives, and `rates.lastTouch` never
 decrease. Handlers include partial maker removals (`reduceLiquidity`). Adding a handler changes the
 reachable state space — re-check the CI invariant budget in `justfile` (`invariant-ci`: `--test-limit 64000`,
