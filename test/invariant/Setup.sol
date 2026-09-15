@@ -15,7 +15,7 @@ import {Pricing} from "../mocks/Pricing.sol";
 import {Funding} from "../mocks/Funding.sol";
 import {Fees} from "../mocks/Fees.sol";
 import {MarginRatios} from "../mocks/MarginRatios.sol";
-import {PriceImpact} from "../mocks/PriceImpact.sol";
+import {PriceImpact} from "../../src/modules/PriceImpact.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
 import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
@@ -36,6 +36,7 @@ abstract contract Setup is Hevm {
     uint256 internal constant OWNER_PK = uint256(keccak256(abi.encodePacked("owner")));
     bytes32 internal constant PERP_SALT = bytes32(uint256(1));
     uint256 internal constant INITIAL_TVL_CAP = 500_000e6;
+    uint256 internal constant PRICE_IMPACT_BOUND = 0.1e18;
 
     address internal owner;
     address internal FEE_RECIPIENT;
@@ -88,7 +89,7 @@ abstract contract Setup is Hevm {
             fees: new Fees(),
             funding: new Funding(),
             marginRatios: marginRatios,
-            priceImpact: new PriceImpact(),
+            priceImpact: new PriceImpact(owner, PRICE_IMPACT_BOUND),
             pricing: new Pricing()
         });
         WithdrawalConfig memory withdrawalConfig =

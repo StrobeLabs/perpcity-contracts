@@ -37,6 +37,10 @@
 
 13. Cumulative realized deficits = insurance consumed + outstanding bad debt + cumulative bad debt repaid
 
+14. Price-impact band, per accepted taker swap:
+    - amm inside [mark(1 - δ), mark(1 + δ)] stays inside
+    - amm outside only moves toward the mark, never past the far bound
+
 ### New Invariants (not yet implemented)
 
 1. One of the following must be true:
