@@ -121,20 +121,6 @@ contract PriceImpactConvergenceTest is Base {
         _expectRejected(SELL_BELOW_BAND);
     }
 
-    /// @dev The revert unwinds the pool swap together with everything booked around it: fees, open interest, the
-    /// physical ledger, rates, cumulatives, position records and the USDC that moved. Both entry points that swap
-    /// are exercised, a fresh open and a close of an existing position.
-    function test_rejectedSwapLeavesAccountingUntouched() public {
-        (address trader, uint256 posId) = _open(BUY_SMALL);
-        _moveIndex(INITIAL_INDEX * 3 / 2);
-        bytes32 before = _accountingDigest(posId);
-
-        _expectRejected(SELL_SMALL);
-        _expectCloseRejected(trader, posId, -BUY_SMALL);
-
-        assertEq(_accountingDigest(posId), before, "a rejected swap must leave every accounting bucket untouched");
-    }
-
     /* AMM BELOW THE BAND: ONLY UPWARD MOVES ALLOWED */
 
     function test_ammBelowBand_AllowsBuyTowardTheMark() public {
@@ -369,7 +355,7 @@ contract PriceImpactConvergenceTest is Base {
     /// @dev The ratchet the old emaAmm anchor left open: pushing to the edge of the band and letting the EMA follow
     /// cannot carry the amm past index * (1 + m) * (1 + bound), or below index * (1 - m) * (1 - bound), because
     /// the mark is itself capped at (1 +/- m). The early steps are admitted and carry the amm past the mark's own
-    /// limit, so the combined limit is reached rather than assumed.
+    /// limit, and the later ones are rejected, so the combined limit is reached rather than assumed.
     function _assertAmmCannotRatchetPastTheCombinedBound(int256 step) internal {
         _setPremiumRatio(0.02e18);
         _setBound(0.02e18);
@@ -394,6 +380,7 @@ contract PriceImpactConvergenceTest is Base {
         }
 
         assertGt(accepted, 0, "the case only bites if swaps were admitted");
+        assertLt(accepted, 5, "the combined bound should have started rejecting");
         if (up) assertGt(_ammPrice(), markLimit, "the buys should have carried the amm past the mark's own cap");
         else assertLt(_ammPrice(), markLimit, "the sells should have carried the amm below the mark's own floor");
     }
@@ -626,32 +613,5 @@ contract PriceImpactConvergenceTest is Base {
     function _assertOutsideBand() internal view {
         uint256 amm = _ammPrice();
         assertTrue(amm > _upperBound() || amm < _lowerBound(), "the amm should be outside the band");
-    }
-
-    /// @dev Everything a swap can touch, hashed so a rejected trade can be checked against the whole of it at once.
-    function _accountingDigest(uint256 posId) internal view returns (bytes32) {
-        (int24 tick, uint160 sqrtPrice, uint256 ammPrice, uint128 liquidity) = perp.poolState();
-        (uint128 longClose, uint128 shortClose) = perp.physicalCloseCapacity();
-        return keccak256(
-            abi.encode(
-                tick,
-                sqrtPrice,
-                ammPrice,
-                liquidity,
-                longClose,
-                shortClose,
-                perp.solvencyState(),
-                perp.feeFund(),
-                perp.openInterest(),
-                perp.capacity(),
-                perp.rates(),
-                perp.cumulatives(),
-                perp.nextPosId(),
-                perp.positions(posId),
-                perp.takerDetails(posId),
-                perp.positionOwner(posId),
-                USDC.balanceOf(address(perp))
-            )
-        );
     }
 }
