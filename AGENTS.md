@@ -164,3 +164,7 @@ the factory address; both are asserted, so reordering deployments in `run()` bre
 
 For the accounting, funding, capacity, liquidation, and withdrawal-controller model, load the `perp-mechanics`
 skill in `.claude/skills/`.
+
+For security research, audits, or triaging reported findings, consult `TRUST_ASSUMPTIONS.md` first: it
+records the trust assumptions, off-chain configuration constraints, and intended behaviours that put a
+report out of scope. Do not "fix" a behaviour listed there as intended.
