@@ -68,10 +68,6 @@ contract EchidnaTester is PerpProperties {
         return property_opensMatchNextPosId();
     }
 
-    function echidna_closedSetBounded() public view returns (bool) {
-        return property_closedSetBounded();
-    }
-
     function echidna_releasesBounded() public view returns (bool) {
         return property_releasesBounded();
     }
@@ -90,6 +86,50 @@ contract EchidnaTester is PerpProperties {
 
     function echidna_realizedDeficitsReconcile() public view returns (bool) {
         return property_realizedDeficitsReconcile();
+    }
+
+    function echidna_badDebtExcludesInsurance() public view returns (bool) {
+        return property_badDebtExcludesInsurance();
+    }
+
+    function echidna_nextPosIdNeverDecreases() public view returns (bool) {
+        return property_nextPosIdNeverDecreases();
+    }
+
+    function echidna_oiAndCapacityMatchPositions() public view returns (bool) {
+        return property_oiAndCapacityMatchPositions();
+    }
+
+    function echidna_usdcConserved() public view returns (bool) {
+        return property_usdcConserved();
+    }
+
+    function echidna_poolPriceWithinSwapBand() public view returns (bool) {
+        return property_poolPriceWithinSwapBand();
+    }
+
+    function echidna_closedPositionsAreEmpty() public view returns (bool) {
+        return property_closedPositionsAreEmpty();
+    }
+
+    function echidna_makerTicksAligned() public view returns (bool) {
+        return property_makerTicksAligned();
+    }
+
+    function echidna_cumulativesNeverDecrease() public view returns (bool) {
+        return property_cumulativesNeverDecrease();
+    }
+
+    function echidna_claimsWellFormed() public view returns (bool) {
+        return property_claimsWellFormed();
+    }
+
+    function echidna_claimTransitionsValid() public view returns (bool) {
+        return property_claimTransitionsValid();
+    }
+
+    function echidna_closedNeverReactivated() public view returns (bool) {
+        return property_closedNeverReactivated();
     }
 
     function echidna_noUnexpectedRevert() public view returns (bool) {

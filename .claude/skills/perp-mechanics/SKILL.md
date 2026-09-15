@@ -255,7 +255,11 @@ debt + repayments, where deficits/consumed insurance come from `BadDebtAccounted
 `LossSocialized`, and the silent `creditInsurance` share is derived through the insurance bucket;
 `HandlerBase._call` books them via `recordLogs`/`getRecordedLogs`), and the price-impact band around every accepted
 taker swap (inside stays inside; outside only converges, never past the far bound — `HandlerBase._armBandCheck`
-captures the band via `previewPosition` before the call and `_settleBandCheck` scores it into `Store`). Handlers
-include partial maker removals (`reduceLiquidity`). Adding a handler changes the
+captures the band via `previewPosition` before the call and `_settleBandCheck` scores it into `Store`). It also pins
+USDC custody (ingress = Perp + controller balances + payouts booked from the controller's
+`InstantPayout`/`ClaimReleased`/`ClaimReduced` events), OI and capacity as exact sums over active positions,
+insurance/bad-debt exclusivity, the swap-band price bounds, the claim lifecycle, and — against a pre-call snapshot
+`HandlerBase._call` takes — that `nextPosId`, the LP-fee/utilization cumulatives, and `rates.lastTouch` never
+decrease. Handlers include partial maker removals (`reduceLiquidity`). Adding a handler changes the
 reachable state space — re-check the CI invariant budget in `justfile` (`invariant-ci`: `--test-limit 64000`,
 `--timeout 480`) if you do.

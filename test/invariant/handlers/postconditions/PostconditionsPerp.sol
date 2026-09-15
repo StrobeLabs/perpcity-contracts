@@ -34,10 +34,7 @@ abstract contract PostconditionsPerp is PostconditionsBase {
             _settleQuote(p.posId);
             if (p.marginDelta > 0) store.recordUsdcIn(uint256(uint128(p.marginDelta)));
             if (p.liquidityDelta != 0) store.bumpSwap();
-            if (_isEconomicallyClosed(p.posId)) {
-                store.closePosition(p.posId);
-                store.bumpClose();
-            }
+            if (_isEconomicallyClosed(p.posId)) store.closePosition(p.posId);
         } else {
             _perpWritePostconditions(success, returnData);
         }
@@ -47,7 +44,6 @@ abstract contract PostconditionsPerp is PostconditionsBase {
         if (success) {
             _settleQuote(posId);
             _syncAfterExit(posId);
-            store.bumpLiquidate();
         } else {
             _checkAllowedError(
                 success,
@@ -92,10 +88,7 @@ abstract contract PostconditionsPerp is PostconditionsBase {
             _settleQuote(p.posId);
             if (p.marginDelta > 0) store.recordUsdcIn(uint256(uint128(p.marginDelta)));
             if (p.perpDelta != 0) store.bumpSwap();
-            if (_isEconomicallyClosed(p.posId)) {
-                store.closePosition(p.posId);
-                store.bumpClose();
-            }
+            if (_isEconomicallyClosed(p.posId)) store.closePosition(p.posId);
         } else {
             _checkAllowedError(success, returnData, _withExtra(_perpWriteErrors(), ReduceOnlyViolated.selector));
         }
@@ -106,7 +99,6 @@ abstract contract PostconditionsPerp is PostconditionsBase {
         if (success) {
             _settleQuote(posId);
             _syncAfterExit(posId);
-            store.bumpLiquidate();
             store.bumpSwap();
         } else {
             _checkAllowedError(

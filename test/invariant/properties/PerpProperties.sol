@@ -4,7 +4,15 @@ pragma solidity 0.8.30;
 import {PerpHandler} from "../handlers/PerpHandler.sol";
 import {WithdrawalHandler} from "../handlers/WithdrawalHandler.sol";
 import {EnvironmentHandler} from "../handlers/EnvironmentHandler.sol";
-import {USDC, POOL_MANAGER, MIN_TICK, MAX_TICK, TICK_SPACING} from "../../../src/libraries/Constants.sol";
+import {
+    USDC,
+    POOL_MANAGER,
+    MIN_TICK,
+    MAX_TICK,
+    TICK_SPACING,
+    MIN_SWAP_SQRT_PRICE,
+    MAX_SWAP_SQRT_PRICE
+} from "../../../src/libraries/Constants.sol";
 import {AccountingToken} from "../../../src/AccountingToken.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -207,10 +215,6 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         return store.openCallCount() == perp.nextPosId() - initialNextPosId;
     }
 
-    function property_closedSetBounded() internal view returns (bool) {
-        return store.closedPositions().length <= store.closeCallCount() + store.liquidateCallCount();
-    }
-
     function property_releasesBounded() internal view returns (bool) {
         return store.releaseCallCount() <= controller.nextClaimId() - 1;
     }
@@ -227,6 +231,127 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
 
     function property_perpUsdcBoundedByIngress() internal view returns (bool) {
         return SafeTransferLib.balanceOf(USDC, address(perp)) <= initialPerpUsdc + store.totalUsdcIn();
+    }
+
+    /// @dev Insurance and bad debt never coexist: a loss consumes insurance before any bad debt is booked, and
+    /// every insurance inflow repays bad debt before rebuilding the fund.
+    function property_badDebtExcludesInsurance() internal view returns (bool) {
+        return perp.solvencyState().badDebt == 0 || perp.feeFund().insurance == 0;
+    }
+
+    /// @dev Position ids are minted monotonically: nextPosId never moves backwards across a call.
+    function property_nextPosIdNeverDecreases() internal view returns (bool) {
+        return perp.nextPosId() >= preNextPosId;
+    }
+
+    /// @dev The aggregate ledgers are exact sums over the active set: taker perp balances by side make up open
+    /// interest, and the per-maker capacity records make up capacity (both ledgers move by the same whole atoms).
+    function property_oiAndCapacityMatchPositions() internal view returns (bool) {
+        OpenInterest memory oi;
+        Capacity memory cap;
+        uint256[] memory active = store.activePositions();
+        for (uint256 i = 0; i < active.length; i++) {
+            Maker memory maker = perp.makerDetails(active[i]);
+            if (maker.liquidity != 0) {
+                cap.long += maker.capacity.long;
+                cap.short += maker.capacity.short;
+                continue;
+            }
+            int128 perpBalance = perp.positions(active[i]).delta.amount0();
+            if (perpBalance > 0) oi.long += uint128(perpBalance);
+            else oi.short += uint128(-perpBalance);
+        }
+        OpenInterest memory ledgerOi = perp.openInterest();
+        Capacity memory ledgerCap = perp.capacity();
+        return oi.long == ledgerOi.long && oi.short == ledgerOi.short && cap.long == ledgerCap.long
+            && cap.short == ledgerCap.short;
+    }
+
+    /// @dev USDC custody: every unit that entered the market is still held by the Perp or the controller, or left
+    /// through an accounted payout (instant payout, claim release, or claim reduction refund).
+    function property_usdcConserved() internal view returns (bool) {
+        uint256 held =
+            SafeTransferLib.balanceOf(USDC, address(perp)) + SafeTransferLib.balanceOf(USDC, address(controller));
+        return initialPerpUsdc + store.totalUsdcIn() == held + store.totalUsdcOut();
+    }
+
+    /// @dev The pool never rests outside the swap band: sells stop at MIN_TICK's price (inclusive) and buys one
+    /// below MAX_TICK's, so the tick stays strictly under MAX_TICK, where every allowed maker range is inactive.
+    function property_poolPriceWithinSwapBand() internal view returns (bool) {
+        (int24 tick, uint160 sqrtPrice,,) = perp.poolState();
+        return
+            sqrtPrice >= MIN_SWAP_SQRT_PRICE && sqrtPrice <= MAX_SWAP_SQRT_PRICE && tick >= MIN_TICK && tick < MAX_TICK;
+    }
+
+    /// @dev Fully exited positions stay economically empty: no margin, no perp or USD leg, no liquidity.
+    function property_closedPositionsAreEmpty() internal view returns (bool) {
+        uint256[] memory closed = store.closedPositions();
+        for (uint256 i = 0; i < closed.length; i++) {
+            if (!_isEconomicallyClosed(closed[i])) return false;
+        }
+        return true;
+    }
+
+    /// @dev Maker ranges sit on the tick grid inside the allowed band.
+    function property_makerTicksAligned() internal view returns (bool) {
+        uint256[] memory active = store.activePositions();
+        for (uint256 i = 0; i < active.length; i++) {
+            Maker memory maker = perp.makerDetails(active[i]);
+            if (maker.liquidity == 0) continue;
+            if (maker.tickLower < MIN_TICK || maker.tickUpper > MAX_TICK) return false;
+            if (maker.tickLower % TICK_SPACING != 0 || maker.tickUpper % TICK_SPACING != 0) return false;
+        }
+        return true;
+    }
+
+    /// @dev The LP-fee and utilization cumulatives only ever accrue, and lastTouch only ever moves forward.
+    function property_cumulativesNeverDecrease() internal view returns (bool) {
+        Cumulatives memory cumls = perp.cumulatives();
+        return cumls.lpFeeGrowthGlobalX128 >= preCumls.lpFeeGrowthGlobalX128
+            && cumls.longUtilPaymentsX96 >= preCumls.longUtilPaymentsX96
+            && cumls.shortUtilPaymentsX96 >= preCumls.shortUtilPaymentsX96
+            && cumls.longUtilEarningsX96 >= preCumls.longUtilEarningsX96
+            && cumls.shortUtilEarningsX96 >= preCumls.shortUtilEarningsX96 && perp.rates().lastTouch >= preLastTouch;
+    }
+
+    /// @dev Claims are well formed: the releasable amount never exceeds what was escrowed, and the recipient is set.
+    function property_claimsWellFormed() internal view returns (bool) {
+        uint256 next = controller.nextClaimId();
+        for (uint256 id = 1; id < next; id++) {
+            (uint128 originalAmount, uint128 currentAmount, address recipient,,,) = controller.claims(id);
+            if (currentAmount > originalAmount || recipient == address(0)) return false;
+        }
+        return true;
+    }
+
+    /// @dev Claim lifecycle None -> Pending -> {Completed, Cancelled}, pinned without a pre-state: the next id is
+    /// still None and no minted id ever is; Cancelled is exactly "reduced to zero", its only entry, and terminal
+    /// because Pending and Completed keep a positive amount; and Completed claims are exactly the released ones,
+    /// since release is the only entry and nothing leaves the status.
+    function property_claimTransitionsValid() internal view returns (bool) {
+        uint256 next = controller.nextClaimId();
+        (,,,, ClaimStatus unminted,) = controller.claims(next);
+        if (unminted != ClaimStatus.None) return false;
+        uint256 completed;
+        for (uint256 id = 1; id < next; id++) {
+            (, uint128 currentAmount,,, ClaimStatus status,) = controller.claims(id);
+            if (status == ClaimStatus.None) return false;
+            if ((status == ClaimStatus.Cancelled) != (currentAmount == 0)) return false;
+            if (status == ClaimStatus.Completed) completed++;
+        }
+        return completed == store.releaseCallCount();
+    }
+
+    /// @dev Closed never becomes active again: the ids that carry an owner on-chain are exactly the store's active
+    /// set. property_activePositionsHaveOwners pins every store-active id to an owner, so an equal count leaves no
+    /// room for any other id -- in particular none the store closed -- to hold one.
+    function property_closedNeverReactivated() internal view returns (bool) {
+        uint256 owned;
+        uint256 next = perp.nextPosId();
+        for (uint256 id = initialNextPosId; id < next; id++) {
+            if (perp.positionOwner(id) != address(0)) owned++;
+        }
+        return owned == store.activePositions().length;
     }
 
     function _reconciles(uint256 ledger, uint256 derived, uint256 tolerance) internal pure returns (bool) {

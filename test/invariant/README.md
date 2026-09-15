@@ -41,32 +41,27 @@
     - amm inside [mark(1 - δ), mark(1 + δ)] stays inside
     - amm outside only moves toward the mark, never past the far bound
 
-### New Invariants (not yet implemented)
+15. badDebt > 0 $`\implies`$ insurance = 0 (equivalently insurance > 0 $`\implies`$ badDebt = 0)
 
-1. One of the following must be true:
-   - badDebt > 0 $`\implies`$ insurance = 0
-   - insurance > 0 $`\implies`$ badDebt = 0
+16. nextPosId never decreases
 
-2. nextPosId never decreases
+17. $`\sum`$ taker delta.amount0 by side = oi; $`\sum`$ maker capacity by side = cap
 
-3. $`\sum`$ taker delta.amount0 by side = oi; $`\sum`$ maker capacity by side = cap
+18. USDC in = usdc.balanceOf(perp) + usdc.balanceOf(controller) + payouts out, where payouts out are the
+    controller's `InstantPayout` / `ClaimReleased` amounts and `ClaimReduced` refunds
 
-4. USDC in = usdc.balanceOf(perp) + usdc.balanceOf(controller) + payouts out
+19. sqrtPriceX96 $`\in`$ [MIN_SWAP_SQRT_PRICE, MAX_SWAP_SQRT_PRICE]; MIN_TICK $`\le`$ tick < MAX_TICK
+    (the sell limit sits at MIN_TICK's price, slightly below MIN_SQRT_PRICE_X96, which the code never uses)
 
-5. activeCount + closedCount = openCallCount
+20. Closed position: margin = 0, delta = 0, liquidity = 0
 
-6. sqrtPriceX96 $`\in`$ [MIN_SQRT_PRICE_X96, MAX_SWAP_SQRT_PRICE]; tick < MAX_TICK
+21. Maker ticks: multiples of TICK_SPACING, within [MIN_TICK, MAX_TICK]
 
-7. fairPrice $`\in`$ index $`\pm`$ maxPremiumRatio
+22. cumls (LP fee + utilization) and rates.lastTouch never decrease (against the pre-call snapshot)
 
-8. Closed position: margin = 0, delta = 0, liquidity = 0
+23. Claim: currentAmount $`\le`$ originalAmount; recipient $`\ne`$ 0
 
-9. Maker ticks: multiples of TICK_SPACING, within [MIN_TICK, MAX_TICK]
+24. Claim transitions: None $`\to`$ Pending $`\to`$ { Completed, Cancelled }, pinned statelessly: no minted
+    claim is None, Cancelled $`\iff`$ currentAmount = 0, and #Completed = successful releases
 
-10. cumls (LP fee + utilization) and rates.lastTouch never decrease
-
-11. Claim: currentAmount $`\le`$ originalAmount; recipient $`\ne`$ 0
-
-12. Claim transitions: None $`\to`$ Pending $`\to`$ { Completed, Cancelled }
-
-13. Position transitions: closed $`\not\to`$ active
+25. Position transitions: closed $`\not\to`$ active, as on-chain owned ids = the store's active set
