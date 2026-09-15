@@ -1,0 +1,244 @@
+# Trust Assumptions and Intended Behaviours
+
+PerpCity is a set of independent markets. `createPerp` takes an `owner` and a `governor` chosen by the
+creator; the governor is expected to be a delayed authority (an OZ `TimelockController` for PerpCity
+markets). Each market is configured by the trusted modules it installs. This document records what PerpCity
+assumes about those actors and about off-chain operations, and which contract behaviours are deliberate
+design choices. Security research should treat a report as out of scope when it depends on breaking one of
+the assumptions below or "fixes" one of the intended behaviours.
+
+## 1. Actors and trust
+
+| Actor | Trusted for |
+| --- | --- |
+| Market owner | `collectCreatorFees`, `lowerTvlCap`, `setEmaWindow`, `setLatency`, donation toggle; controller guardian (restrict-only) |
+| Market governor | module and beacon rotation, `setWithdrawalController`, `setTvlCap`, `setGovernor`, `abdicate`; every loosening controller action |
+| Module owners | in-module parameters: `Fees`, `Funding`, `Pricing`, `PriceImpact` setters are `onlyOwner` and immediate; `MarginRatios` changes wait `UPDATE_DELAY` |
+| Beacon | the index and its `updatedAt` |
+| Keeper | periodic `touch()` (section 3.1) |
+
+- **Third-party markets are not PerpCity's responsibility.** `createPerp` is permissionless and
+  `ModuleRegistry` is informational. PerpCity maintains, monitors, and configures only the markets it
+  operates; a misconfigured or malicious third-party market is not a protocol vulnerability.
+- **Modules and the beacon are trusted.** They can move mark price, funding, fees, and liquidation
+  eligibility. `Perp` enforces only: `validateSwapFeeRates` (creator + insurance + LP fee ≤ 1e6, protocol
+  fee within the remainder), swap clamping to `MIN_SWAP_SQRT_PRICE`..`MAX_SWAP_SQRT_PRICE`, and
+  `SafeBeaconIndex.read` (stale, future-dated, out-of-domain, or unreadable index reverts). The production
+  modules add their own bounds (`priceImpactBound < WAD`, `maxPremiumRatio < WAD`, `init > liq > backstop`).
+  Assume a hostile module can do anything those checks do not prevent.
+- **Rotation targets are verified off-chain.** `setWithdrawalController` stores the address unchecked (the
+  zero address disables routing); module setters only accrue and refresh rates; `setBeacon` checks only that
+  the new beacon is readable. Rotating to a broken contract is an operator error.
+- **The governor's delay must be at least `MarginRatios.UPDATE_DELAY`**, otherwise swapping the module
+  outruns the in-module timelock. `Perp` cannot enforce this.
+
+## 2. Parameter constraints
+
+These relationships are **not enforced on-chain**. Re-validate them on every deployment and every governed
+parameter change.
+
+### 2.1 Taker liquidation ratio vs. price-impact band
+
+`liquidateTaker` decides eligibility on mark-based equity minus the nominal liquidation fee
+(`fees.liqFee()` × closed value), then closes through `PerpAmmLogic.swap` inside the `sqrtPriceBounds`
+band (mark ± δ, relaxed only toward the mark). Swap fees and slippage come out of margin; the paid
+liquidation fee is capped at post-close equity, so it cannot itself mint bad debt, but any remaining
+shortfall goes to `accountBadDebt`. The liquidation ratio must therefore absorb the worst permitted close.
+
+```text
+Mark price           $100
+Price-impact bound δ 10%
+Liquidation ratio    5%
+Position value       $100,000
+
+Equity just above liquidation:   $5,100
+Worst bounded close loss:      −$10,000
+Result:                         −$4,900 bad debt
+```
+
+Required relationship, as a conservative upper bound (swap fees are charged on executed quote volume):
+
+```text
+liquidationRatio >= δ
+                  + maxSwapFee × (1 + δ)
+                  + liquidationFee
+                  + safetyBuffer
+```
+
+Example: `5.0% slippage + 0.5% swap fees + 1.0% liquidation fee + 1.5% buffer` requires a liquidation ratio
+of at least 8%. A market that wants a 5% liquidation ratio needs a band around 2%.
+
+Re-run the check whenever δ increases, the liquidation ratio decreases, the swap-fee maximum increases, or
+the liquidation fee increases. A wider band requires earlier liquidation; a lower ratio requires a narrower
+band.
+
+### 2.2 Backstop ratio
+
+`backstopMaker` / `backstopTaker` require full equity below the backstop ratio before and at or above the
+liquidation ratio after `marginIn`; no swap or liquidity removal is involved. The ordering
+`init > liq > backstop` is enforced by the production `MarginRatios` module. What is not enforced is the
+gap: backstop must become available while enough equity remains to make takeover economical.
+
+```text
+backstop equity buffer > worst expected close costs
+                       + adverse-move buffer
+                       + keeper risk premium
+```
+
+The post-backstop gate is a floor, not a safety guarantee: a minimum-accepted backstop can be liquidatable
+in the next transaction. Backstoppers who intend to hold should restore to initial margin or another
+explicit recovery ratio.
+
+### 2.3 Expected index range vs. the AMM price domain
+
+The AMM's hard price domain is `1e-6`..`1e6` (`MIN_SQRT_PRICE_X96`..`MAX_SQRT_PRICE_X96`). PerpCity
+assumes each market's expected index range, including its maximum EMA premium and price-impact
+configuration, stays materially inside that domain. If the full mark-relative band crosses a hard boundary
+while the pool rests there:
+
+- movement toward the mark is physically impossible;
+- movement away from the mark is rejected by the asymmetric price-impact rule;
+- taker reductions and liquidations may be blocked; and
+- backstopping can transfer or recapitalise the position but cannot unwind the blocked exposure.
+
+Validate for every deployment and parameter update:
+
+```text
+expectedMaxIndex × (1 + maxPremiumRatio) × (1 − priceImpactBound) < maximum AMM price
+expectedMinIndex × (1 − maxPremiumRatio) × (1 + priceImpactBound) > minimum AMM price
+```
+
+PerpCity will not deploy markets whose expected range approaches these boundaries without additional
+market-specific index limits. A breach is a configuration and operational risk, not a contract defect.
+
+## 3. Operational requirements
+
+### 3.1 Periodic `touch()`
+
+`touch()` runs `accrue` then `refreshRatesAndEmas`, and reverts while the beacon observation is older than
+`latency`. Accrual is lazy: an idle interval settles at the previously cached rates and mark, however many
+beacon updates it spans. PerpCity runs an independent keeper that:
+
+- calls each active market at a configured maximum interval even with no trading activity;
+- uses multiple independent executors where practical;
+- monitors `rates.lastTouch` and alerts before the interval is breached;
+- alerts separately when beacon reads or rate refreshes revert; and
+- publishes the configured cadence as a market trust assumption.
+
+Touching bounds the unobserved period; it cannot pin the timestamp at which an external beacon report
+changed, and a report submitted just before `touch()` is still observed across the whole elapsed interval.
+Oracle freshness, deviation checks, bounded mark pricing, and same-block protections remain required.
+
+### 3.2 Checkpoint in-module parameter changes atomically
+
+Swapping a module address goes through `Perp`, which accrues under the old module and refreshes under the
+new one. The in-module setters on `Fees`, `Funding`, `Pricing`, and `PriceImpact` are immediate and never
+call into `Perp`, so the cached `rates` keep the old parameter until the next accrual, and the elapsed
+interval then settles at the old rate. Rate-affecting parameter updates must be batched into one
+governance transaction:
+
+```text
+Perp.touch()            // settle the elapsed interval under the old parameter
+module.setParameter()   // change the configuration
+Perp.touch()            // refresh the cached rate under the new parameter, no elapsed time accrued
+```
+
+`MarginRatios` needs no sandwich: ratios are read live at every gate, which is why that module is timelocked
+instead.
+
+### 3.3 TVL cap is a blast-radius control
+
+`checkTvlCap` runs on every fresh USDC ingress: `totalMargin + insurance + creatorFees + protocolFees +
+amount ≤ tvlCap`. Escrowed withdrawal claims count as already exited, and an exceeded cap never forces
+exits. The on-chain cap is not the cap normal users face: the product flow enforces tighter per-user and
+per-market admission limits off-chain, and the contract cap bounds accounted TVL if the UI is bypassed,
+leaving headroom for direct deposits and rescue actions. Off-chain monitoring tracks usage to avoid
+denial-of-service against the cap. Details:
+[issue #241](https://github.com/StrobeLabs/perpcity-contracts/issues/241).
+
+## 4. Intended behaviours
+
+Each item below is a deliberate design choice. Reports that describe it as a bug are out of scope.
+
+### 4.1 Liquidations can be blocked
+
+- **Maker liquidations** revert with `LongCloseCapacityExceeded` / `ShortCloseCapacityExceeded` when
+  removing the liquidity would leave taker open interest without physical close capacity.
+- **Taker liquidations** revert with `PriceImpactTooHigh` when the forced close would leave the band.
+
+PerpCity accepts this because a backstop resolves the position in place, with no swap and no liquidity
+removal, so an unhealthy position never requires an unbounded forced swap. Normal liquidation is the
+first-stage resolution; backstop is the second stage and must be reachable while enough equity remains to
+incentivise it (section 2.2).
+
+### 4.2 Backstop forfeits the owner's rights
+
+Once full equity falls below the mark-based backstop ratio, the owner forfeits the position. Anyone may
+call `backstopMaker` / `backstopTaker` with `marginIn` and a `positionRecipient`; ownership is reassigned
+after the accounting succeeds. There is no cooldown: the recipient may close immediately and keep all
+residual value, including value arising from mark/AMM divergence.
+
+### 4.3 Bad debt and settlement ordering
+
+- **Position health uses nominal equity.** Every gate calls `isHealthy(margin + pnl, value, ratio)` with no
+  haircut. Bad debt is a market-level claim impairment, not a position-specific loss, and haircutting health
+  would trigger liquidations without changing the market's aggregate deficit. The haircut is applied once,
+  in `transferMargin`, when a payout leaves: `socializeLoss` withholds `badDebt / (totalMargin + badDebt)`
+  of the amount and retires that much debt.
+- **Settlement ordering is a known, bounded risk.** Liquidity is pooled and bad debt is recognised lazily,
+  in `accountBadDebt`, when an insolvent position is closed or liquidated. A profitable position may settle
+  before the corresponding loss is recorded, so earlier payouts take priority over later claims.
+  `totalMargin` bounds payouts to accounted collateral but does not remove this ordering risk. Once
+  recorded, the loss is socialised consistently across all subsequent payouts. Maker margin requirements,
+  capacity and price-impact limits, permissionless liquidation and backstop, and the withdrawal rate limiter
+  reduce the probability and bound the outflow.
+- **UI restrictions during bad debt are policy, not a contract requirement.** PerpCity may block new or
+  risk-increasing actions in the UI and display the current haircut. Direct callers who enter while bad debt
+  exists knowingly accept the impaired payout claim.
+
+### 4.4 Fee accounting under bad debt
+
+- **Fees are socialised once, at accrual.** `accrueSwapFees` haircuts the creator and protocol portions of
+  every swap fee against the bad debt outstanding at that moment and credits only the remainder to
+  `feeFund`; `removeSwapFeesFromMargin` removes exactly that remainder from `totalMargin`, making it a
+  finalised claim. `collectCreatorFees` / `collectProtocolFees` zero the bucket and pay it through
+  `releasePayout` with no second haircut. Bad debt created later does not retroactively impair the claim,
+  so its value does not depend on collection timing.
+- **Fees are not first-loss insurance.** Creator, protocol, and LP swap fees are mandatory execution costs
+  charged before a position's final equity is determined. `accountBadDebt` receives equity already net of
+  those fees and records the full shortfall. Clawing back finalised fees on an insolvent forced close would
+  make fee recipients act as first-loss insurance; that role belongs to the insurance reserve, with any
+  uncovered remainder socialised as bad debt.
+- **Insurance repays bad debt after fee socialisation.** Within the same `accrueSwapFees` call, the
+  insurance portion goes through `creditInsurance`, which repays outstanding debt dollar-for-dollar before
+  rebuilding the reserve. This ordering is conservative for market solvency and preserves fee conservation.
+  Insurance-first ordering would be an alternative economic allocation, not a security fix.
+
+### 4.5 Positive PnL and risk
+
+The initial-margin branch of `checkActionHealth` uses `admissionEquity = settledMargin + min(pnl, 0)`, so
+unrealised profit can never fund new exposure or a withdrawal. The repair branch uses full signed equity, so
+positive PnL may continue backing residual risk during a proportional reduction, including dust short
+backing after a maker-to-taker conversion. Related discussion:
+[issue #303](https://github.com/StrobeLabs/perpcity-contracts/issues/303).
+
+### 4.6 Beacon semantics
+
+- **`updatedAt` is the on-chain processing time.** `StandaloneBeacon` and `MemberBeacon` stamp
+  `block.timestamp` when an update is processed, not when the price was signed; `CompositeBeacon` reports
+  the oldest constituent. This is a conscious choice, and `latency` is measured against it.
+- **A malicious outgoing beacon can grief `setBeacon`.** The new beacon is validated with
+  `SafeBeaconIndex.read`. The outgoing beacon is read through a `staticcall` to `readBeaconIndex`; any
+  failure, including short or malformed return data, falls back to the incoming index and emits
+  `BeaconRecoveryUsed`. The outgoing beacon still receives almost all forwarded gas and can burn it, leaving
+  only the EIP-150 reserve for accrual and migration. Because that requires a malicious beacon installed by
+  the market's own governor, it is out of scope.
+
+### 4.7 Withdrawal bucket can be exhausted by recycling collateral
+
+`requestPayout` debits `rateLimit.available` on every instant payout, and the bucket refills linearly at
+`refillPerSecond` up to `capacity`. Deposits go through `transferMargin` and never touch the controller, so
+a healthy position owner can repeatedly deposit, withdraw the same margin, and reuse the returned USDC to
+drain availability. This cannot take other users' funds; it can cheaply force unrelated withdrawals into
+the delayed claim path and continuously consume refill capacity. Accepted as a liveness cost of the rate
+limiter.
