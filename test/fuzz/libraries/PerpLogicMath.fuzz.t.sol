@@ -4,10 +4,22 @@ pragma solidity 0.8.30;
 import {Test} from "forge-std/Test.sol";
 import {PerpLogicHarness} from "./PerpLogicHarness.sol";
 import {Capacity} from "../../../src/libraries/Structs.sol";
-import {Q96, E6, MIN_TICK, MAX_TICK} from "../../../src/libraries/Constants.sol";
+import {
+    Q96,
+    E6,
+    MIN_TICK,
+    MAX_TICK,
+    MIN_INDEX_X96,
+    MAX_INDEX_X96,
+    TICK_SPACING
+} from "../../../src/libraries/Constants.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 
 contract PerpLogicMathFuzzTest is Test {
+    using FixedPointMathLib for uint256;
+
     PerpLogicHarness internal h;
 
     function setUp() public {
@@ -142,5 +154,74 @@ contract PerpLogicMathFuzzTest is Test {
         Capacity memory cap = h.calcCapacity(sqrtAmm, sqrtL, sqrtU, liquidity);
         assertGt(cap.long, 0, "in-range should produce positive long capacity");
         assertGt(cap.short, 0, "in-range should produce positive short capacity");
+    }
+
+    /// @dev Splitting a removal at fixed prices cannot increase its fee beyond per-call fee flooring.
+    /// forge-config: default.fuzz.runs = 256
+    /// forge-config: ci.fuzz.runs = 30000
+    function testFuzz_makerSplitFeeDoesNotExceedOneShot(
+        uint256 markRaw,
+        uint8 widthRaw,
+        uint128 liquidityRaw,
+        uint128 totalRaw,
+        uint128 firstRaw,
+        uint128 residualRaw
+    ) public view {
+        uint256 markPrice = bound(markRaw, MIN_INDEX_X96, MAX_INDEX_X96);
+        int24 halfWidth = int24(uint24(bound(uint256(widthRaw), 1, 128))) * TICK_SPACING;
+        uint128 liquidity = uint128(bound(uint256(liquidityRaw), 2, 1_000_000_000_000));
+        uint128 total = uint128(bound(uint256(totalRaw), 2, liquidity));
+        uint128 first = uint128(bound(uint256(firstRaw), 1, total - 1));
+        int128 residual = int128(uint128(bound(uint256(residualRaw), 1, 1_000_000_000_000)));
+
+        uint160 sqrtAmmPrice = TickMath.getSqrtPriceAtTick(39120);
+        uint160 sqrtPriceLower = TickMath.getSqrtPriceAtTick(39120 - halfWidth);
+        uint160 sqrtPriceUpper = TickMath.getSqrtPriceAtTick(39120 + halfWidth);
+        (uint256 valBefore, int256 pnlBefore) =
+            h.makerValPnl(residual, 0, sqrtAmmPrice, sqrtPriceLower, sqrtPriceUpper, liquidity, markPrice);
+
+        (uint256 firstPerps, uint256 firstUsd) =
+            LiqAmts.getAmountsForLiquidity(sqrtAmmPrice, sqrtPriceLower, sqrtPriceUpper, first);
+        (uint256 valMid, int256 pnlMid) = h.makerValPnl(
+            residual + int128(uint128(firstPerps)),
+            int128(uint128(firstUsd)),
+            sqrtAmmPrice,
+            sqrtPriceLower,
+            sqrtPriceUpper,
+            liquidity - first,
+            markPrice
+        );
+
+        uint128 second = total - first;
+        (uint256 secondPerps, uint256 secondUsd) =
+            LiqAmts.getAmountsForLiquidity(sqrtAmmPrice, sqrtPriceLower, sqrtPriceUpper, second);
+        (uint256 valAfterSplit, int256 pnlAfterSplit) = h.makerValPnl(
+            residual + int128(uint128(firstPerps + secondPerps)),
+            int128(uint128(firstUsd + secondUsd)),
+            sqrtAmmPrice,
+            sqrtPriceLower,
+            sqrtPriceUpper,
+            liquidity - total,
+            markPrice
+        );
+
+        uint256 splitFee = h.makerLiqFeeBase(valBefore, pnlBefore, valMid, pnlMid).fullMulDiv(0.01e6, E6);
+        splitFee += h.makerLiqFeeBase(valMid, pnlMid, valAfterSplit, pnlAfterSplit).fullMulDiv(0.01e6, E6);
+
+        (uint256 totalPerps, uint256 totalUsd) =
+            LiqAmts.getAmountsForLiquidity(sqrtAmmPrice, sqrtPriceLower, sqrtPriceUpper, total);
+        (uint256 valAfterOneShot, int256 pnlAfterOneShot) = h.makerValPnl(
+            residual + int128(uint128(totalPerps)),
+            int128(uint128(totalUsd)),
+            sqrtAmmPrice,
+            sqrtPriceLower,
+            sqrtPriceUpper,
+            liquidity - total,
+            markPrice
+        );
+        uint256 oneShotFee =
+            h.makerLiqFeeBase(valBefore, pnlBefore, valAfterOneShot, pnlAfterOneShot).fullMulDiv(0.01e6, E6);
+
+        assertLe(splitFee, oneShotFee + 2, "split fee exceeds one-shot fee");
     }
 }

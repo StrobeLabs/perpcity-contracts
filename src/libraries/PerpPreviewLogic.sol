@@ -39,6 +39,7 @@ library PerpPreviewLogic {
         uint256 val;
         int256 pnl;
         uint256 fullLiqVal;
+        int256 fullLiqPnl;
         if (maker.liquidity != 0) {
             pv.isMaker = true;
             uint160 sqrtPl = TickMath.getSqrtPriceAtTick(maker.tickLower);
@@ -56,9 +57,11 @@ library PerpPreviewLogic {
                 pv.settledMargin = pos.margin.toInt256() + pv.pendingLpFees.toInt256() - timeFees.total;
             }
             (val, pnl) = PerpLogic.valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
-            // Fee base of a full liquidation: value removed, with the residual marked as a taker.
-            (uint256 perps,) = LiqAmts.getAmountsForLiquidity(snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity);
-            (fullLiqVal,) = PerpLogic.valPnl(pos.delta + toBalanceDelta(perps.toInt128(), 0), snap.markPrice);
+            // Include both principal legs so preview matches the write path's PnL adjustment.
+            (uint256 perps, uint256 usd) =
+                LiqAmts.getAmountsForLiquidity(snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity);
+            (fullLiqVal, fullLiqPnl) =
+                PerpLogic.valPnl(pos.delta + toBalanceDelta(perps.toInt128(), usd.toInt128()), snap.markPrice);
         } else {
             (int256 total, int256 funding, uint256 util) = PerpLogic.takerFeesAccrued(cumls, s.takers[posId], pos);
             pv.pendingFunding = funding;
@@ -76,7 +79,7 @@ library PerpPreviewLogic {
         }
 
         uint256 nominalLiqFee = pv.isMaker
-            ? val.zeroFloorSub(fullLiqVal).fullMulDiv(s.modules.fees.liqFee(), E6)
+            ? PerpLogic.makerLiqFeeBase(val, pnl, fullLiqVal, fullLiqPnl).fullMulDiv(s.modules.fees.liqFee(), E6)
             : pos.delta.amount0().abs().fullMulDiv(snap.markPrice, Q96).fullMulDiv(s.modules.fees.liqFee(), E6);
         pv.nominalLiqFee = nominalLiqFee;
         pv.payableLiqFee = PerpLogic.capLiqFee(nominalLiqFee, pv.equity);
