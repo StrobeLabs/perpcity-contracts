@@ -18,8 +18,8 @@ the assumptions below or "fixes" one of the intended behaviours.
 | Keeper | periodic `touch()` (section 3.1) |
 
 - **Third-party markets are not PerpCity's responsibility.** `createPerp` is permissionless and
-  `ModuleRegistry` is informational. PerpCity maintains, monitors, and configures only the markets it
-  operates; a misconfigured or malicious third-party market is not a protocol vulnerability.
+  `ModuleRegistry` is informational. PerpCity does not maintain, monitor, or configure markets created by
+  third parties; their configuration and upkeep are out of scope.
 - **Modules and the beacon are trusted.** They can move mark price, funding, fees, and liquidation
   eligibility. `Perp` enforces only: `validateSwapFeeRates` (creator + insurance + LP fee ≤ 1e6, protocol
   fee within the remainder), swap clamping to `MIN_SWAP_SQRT_PRICE`..`MAX_SWAP_SQRT_PRICE`, and
@@ -37,13 +37,16 @@ the assumptions below or "fixes" one of the intended behaviours.
 These relationships are **not enforced on-chain**. Re-validate them on every deployment and every governed
 parameter change.
 
-### 2.1 Taker liquidation ratio vs. price-impact band
+### 2.1 Liquidation ratio vs. price-impact band
 
-`liquidateTaker` decides eligibility on mark-based equity minus the nominal liquidation fee
-(`fees.liqFee()` × closed value), then closes through `PerpAmmLogic.swap` inside the `sqrtPriceBounds`
-band (mark ± δ, relaxed only toward the mark). Swap fees and slippage come out of margin; the paid
-liquidation fee is capped at post-close equity, so it cannot itself mint bad debt, but any remaining
-shortfall goes to `accountBadDebt`. The liquidation ratio must therefore absorb the worst permitted close.
+Liquidation eligibility is deliberately decided on the manipulation-resistant mark, never on the AMM price.
+`liquidateTaker` subtracts the nominal liquidation fee (`fees.liqFee()` × closed value) from mark-based
+equity, then closes through `PerpAmmLogic.swap` inside the `sqrtPriceBounds` band (mark ± δ, relaxed only
+toward the mark). Swap fees and slippage come out of margin; the paid liquidation fee is capped at
+post-close equity, so it cannot itself mint bad debt, but any remaining shortfall goes to
+`accountBadDebt`. A liquidated maker with residual exposure converts to a taker and closes through the same
+path later, so this constraint applies to both sides' ratios. The liquidation ratio must leave enough
+equity that, once liquidation starts, the permitted execution loss does not create bad debt.
 
 ```text
 Mark price           $100
@@ -85,9 +88,11 @@ backstop equity buffer > worst expected close costs
                        + keeper risk premium
 ```
 
-The post-backstop gate is a floor, not a safety guarantee: a minimum-accepted backstop can be liquidatable
-in the next transaction. Backstoppers who intend to hold should restore to initial margin or another
-explicit recovery ratio.
+The backstop ratio does not need to cover closing costs the way the liquidation ratio does, because a
+backstop adds collateral instead of closing through the AMM. After a backstop, however, the position should
+be restored sufficiently above the liquidation threshold, ideally to initial margin or another explicit
+recovery ratio. The on-chain gate enforces only the liquidation ratio and is a floor, not a safety
+guarantee: a minimum-accepted backstop can be liquidatable in the next transaction.
 
 ### 2.3 Expected index range vs. the AMM price domain
 
@@ -109,7 +114,8 @@ expectedMinIndex × (1 − maxPremiumRatio) × (1 + priceImpactBound) > minimum 
 ```
 
 PerpCity will not deploy markets whose expected range approaches these boundaries without additional
-market-specific index limits. A breach is a configuration and operational risk, not a contract defect.
+market-specific index limits. Breaching this assumption is a configuration and operational risk; the
+validation is not a protection against a hostile trusted module.
 
 ## 3. Operational requirements
 
@@ -117,7 +123,7 @@ market-specific index limits. A breach is a configuration and operational risk, 
 
 `touch()` runs `accrue` then `refreshRatesAndEmas`, and reverts while the beacon observation is older than
 `latency`. Accrual is lazy: an idle interval settles at the previously cached rates and mark, however many
-beacon updates it spans. PerpCity runs an independent keeper that:
+beacon updates it spans. PerpCity must operate an independent keeper or cron job that:
 
 - calls each active market at a configured maximum interval even with no trading activity;
 - uses multiple independent executors where practical;
@@ -135,7 +141,7 @@ Swapping a module address goes through `Perp`, which accrues under the old modul
 new one. The in-module setters on `Fees`, `Funding`, `Pricing`, and `PriceImpact` are immediate and never
 call into `Perp`, so the cached `rates` keep the old parameter until the next accrual, and the elapsed
 interval then settles at the old rate. Rate-affecting parameter updates must be batched into one
-governance transaction:
+governance transaction or multisig batch:
 
 ```text
 Perp.touch()            // settle the elapsed interval under the old parameter
@@ -217,7 +223,8 @@ residual value, including value arising from mark/AMM divergence.
 ### 4.5 Positive PnL and risk
 
 The initial-margin branch of `checkActionHealth` uses `admissionEquity = settledMargin + min(pnl, 0)`, so
-unrealised profit can never fund new exposure or a withdrawal. The repair branch uses full signed equity, so
+unrealised profit can never fund new exposure, nor a withdrawal that does not reduce exposure. The repair
+branch uses full signed equity, so
 positive PnL may continue backing residual risk during a proportional reduction, including dust short
 backing after a maker-to-taker conversion. Related discussion:
 [issue #303](https://github.com/StrobeLabs/perpcity-contracts/issues/303).
