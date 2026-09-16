@@ -16,6 +16,7 @@ the assumptions below or "fixes" one of the intended behaviours.
 | Module owners | in-module parameters: `Fees`, `Funding`, `Pricing`, `PriceImpact` setters are `onlyOwner` and immediate; `MarginRatios` changes wait `UPDATE_DELAY` |
 | Beacon | the index and its `updatedAt` |
 | Keeper | periodic `touch()` (section 3.1) |
+| Uniswap V4 protocol-fee controller | Native protocol fees remain zero for every PerpCity pool |
 
 - **Third-party markets are not PerpCity's responsibility.** `createPerp` is permissionless and
   `ModuleRegistry` is informational. PerpCity does not maintain, monitor, or configure markets created by
@@ -29,6 +30,7 @@ the assumptions below or "fixes" one of the intended behaviours.
 - **Rotation targets are verified off-chain.** `setWithdrawalController` stores the address unchecked (the
   zero address disables routing); module setters only accrue and refresh rates; `setBeacon` checks only that
   the new beacon is readable. Rotating to a broken contract is an operator error.
+- **Uniswap V4 native protocol fees must remain zero.** `PoolKey.fee = 0` disables only the native LP fee; the external Uniswap controller can later enable directional protocol fees, in which case the contract accounting can deviate from the pool liquidity. It is assumed that in such cases, enough time will be provided by the Uniswap team to us so that the liquidity can be migrated to a new contract that handles Uniswap fees.
 - **The governor's delay must be at least `MarginRatios.UPDATE_DELAY`**, otherwise swapping the module
   outruns the in-module timelock. `Perp` cannot enforce this.
 
