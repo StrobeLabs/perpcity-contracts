@@ -139,4 +139,8 @@ contract EchidnaTester is PerpProperties {
     function echidna_priceImpactBandRespected() public view returns (bool) {
         return property_priceImpactBandRespected();
     }
+
+    function echidna_valueWithinBalanceSheet() public view returns (bool) {
+        return property_valueWithinBalanceSheet();
+    }
 }

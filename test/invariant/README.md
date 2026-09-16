@@ -65,3 +65,9 @@
     claim is None, Cancelled $`\iff`$ currentAmount = 0, and #Completed = successful releases
 
 25. Position transitions: closed $`\not\to`$ active, as on-chain owned ids = the store's active set
+
+26. Position value, per active position: netExposure $`\le`$ value $`\le`$ max(assets, liabilities), with
+    (a0, a1) = delta and (perps, usd) = the range inventory at the pool price (0 for takers):
+    - netExposure = |a0 + perps| $`\cdot`$ mark
+    - assets = perps $`\cdot`$ mark + usd + max(a0, 0) $`\cdot`$ mark + max(a1, 0)
+    - liabilities = max(-a0, 0) $`\cdot`$ mark + max(-a1, 0)

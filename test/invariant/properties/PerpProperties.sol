@@ -11,7 +11,8 @@ import {
     MAX_TICK,
     TICK_SPACING,
     MIN_SWAP_SQRT_PRICE,
-    MAX_SWAP_SQRT_PRICE
+    MAX_SWAP_SQRT_PRICE,
+    Q96
 } from "../../../src/libraries/Constants.sol";
 import {AccountingToken} from "../../../src/AccountingToken.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
@@ -24,6 +25,9 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import "../../../src/libraries/Structs.sol";
 
 abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentHandler {
+    using FixedPointMathLib for uint256;
+    using FixedPointMathLib for int256;
+
     uint256 internal constant SOLVENCY_ROUNDING_TOLERANCE = 1024;
 
     /// @dev Tolerance for the physical-ledger reconciliation, in whole perp atoms. The base term absorbs
@@ -364,9 +368,8 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         pure
         returns (uint256)
     {
-        uint256 intermediate =
-            FixedPointMathLib.fullMulDiv(uint256(liquidity) << 96, sqrtPriceBX96 - sqrtPriceAX96, sqrtPriceBX96);
-        return FixedPointMathLib.fullMulDiv(intermediate, 1 << 64, sqrtPriceAX96);
+        uint256 intermediate = (uint256(liquidity) << 96).fullMulDiv(sqrtPriceBX96 - sqrtPriceAX96, sqrtPriceBX96);
+        return intermediate.fullMulDiv(1 << 64, sqrtPriceAX96);
     }
 
     /// @dev Walks the pool's initialized ticks, folding liquidityNet into the active liquidity of each
@@ -486,6 +489,50 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
     /// mark band stays inside; an amm outside only moves toward the mark, never past the far bound.
     function property_priceImpactBandRespected() internal view returns (bool) {
         return store.bandViolations() == 0;
+    }
+
+    /// @dev The health denominator is bracketed by the position's own balance sheet at the mark: never below its net
+    /// perp exposure, never above the larger of its assets (range inventory plus positive residual legs) and its
+    /// liabilities (negative residual legs), each priced once. A range that sold perps holds the proceeds as USD, so
+    /// counting the sold perps again double counts them. A stale beacon makes previewPosition revert; no action can
+    /// run then either, so those positions are skipped.
+    function property_valueWithinBalanceSheet() internal view returns (bool) {
+        (, uint160 sqrtPrice,,) = perp.poolState();
+        uint256[] memory active = store.activePositions();
+        for (uint256 i = 0; i < active.length; i++) {
+            PositionPreview memory pv;
+            try perp.previewPosition(active[i]) returns (PositionPreview memory preview) {
+                pv = preview;
+            } catch {
+                continue;
+            }
+            Maker memory maker = perp.makerDetails(active[i]);
+            uint256 perps;
+            uint256 usd;
+            if (maker.liquidity != 0) {
+                (perps, usd) = LiqAmts.getAmountsForLiquidity(
+                    sqrtPrice,
+                    TickMath.getSqrtPriceAtTick(maker.tickLower),
+                    TickMath.getSqrtPriceAtTick(maker.tickUpper),
+                    maker.liquidity
+                );
+            }
+            Position memory pos = perp.positions(active[i]);
+            int256 a0 = pos.delta.amount0();
+            int256 a1 = pos.delta.amount1();
+
+            // Balance sheet at the mark, each leg priced once: the range inventory and any positive residual leg
+            // are assets, negative residual legs are debts.
+            uint256 perpLeg = a0.abs().fullMulDiv(pv.markPrice, Q96);
+            uint256 usdLeg = a1.abs();
+            uint256 assets = perps.fullMulDiv(pv.markPrice, Q96) + usd + (a0 > 0 ? perpLeg : 0) + (a1 > 0 ? usdLeg : 0);
+            uint256 liabilities = (a0 < 0 ? perpLeg : 0) + (a1 < 0 ? usdLeg : 0);
+            uint256 netExposure = (a0 + int256(perps)).abs().fullMulDiv(pv.markPrice, Q96);
+
+            if (pv.value > assets.max(liabilities)) return false;
+            if (pv.value + 1 < netExposure) return false;
+        }
+        return true;
     }
 
     /// @dev Return true if a and b are within rounding tolerance from each other.
