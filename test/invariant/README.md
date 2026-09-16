@@ -1,8 +1,9 @@
 ### List of Invariants Implemented in [PerpProperties](./properties/PerpProperties.sol)
 
-1. Solvency: usdc.balanceOf(perp) $`\ge`$ totalMargin + insurance + creatorFees + protocolFees
+1. Solvency: usdc.balanceOf(perp) $`\ge`$ totalMargin + insurance + creatorFees + protocolFees, up to fee
+   rounding dust
 
-2. accountedTvl $`\le`$ tvlCap
+2. accountedTvl $`\le`$ tvlCap, up to the same fee rounding dust
 
 3. Open interest: oi.long $`\le`$ cap.long, oi.short $`\le`$ cap.short
 
@@ -35,7 +36,10 @@
 
 12. Conservation of aggregated trading PnL
 
-13. Cumulative realized deficits = insurance consumed + outstanding bad debt + cumulative bad debt repaid
+13. Conservation of funding: settled funding + $`\sum`$ active positions' pending funding $`\approx`$ 0,
+    up to settlement rounding and the pool's unfunded perp dust
+
+14. Cumulative realized deficits = insurance consumed + outstanding bad debt + cumulative bad debt repaid
 
 14. Price-impact band, per accepted taker swap:
     - amm inside [mark(1 - δ), mark(1 + δ)] stays inside

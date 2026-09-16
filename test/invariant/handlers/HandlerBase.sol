@@ -29,6 +29,8 @@ abstract contract HandlerBase is Setup, StdUtils {
     /// @dev Quote leg and pool claim balance snapshotted before a handler call targets a position; see _settleQuote.
     int256 internal preQuote;
     uint256 internal preClaim1;
+    /// @dev Funding the in-flight handler call will settle on its target position; see _settleFunding.
+    int256 internal preFunding;
 
     /// @dev The price-impact band a same-block swap is held to: captured by `_armBandCheck` before a swap-capable
     /// call and scored against the pool's exact post-call sqrt price by `_settleBandCheck`.
@@ -56,6 +58,7 @@ abstract contract HandlerBase is Setup, StdUtils {
         hevm.startPrank(caller);
         (success, returnData) = target.call(data);
         hevm.stopPrank();
+        store.observeFunding(perp.cumulatives().fundingX96);
         IHevm.Log[] memory logs = hevm.getRecordedLogs();
         if (success) {
             _recordBadDebtFlows(logs);
@@ -189,6 +192,21 @@ abstract contract HandlerBase is Setup, StdUtils {
         if (band.preSqrt < band.sqrtMin) return postSqrt >= band.preSqrt && postSqrt <= band.sqrtMax;
         if (band.preSqrt > band.sqrtMax) return postSqrt <= band.preSqrt && postSqrt >= band.sqrtMin;
         return postSqrt >= band.sqrtMin && postSqrt <= band.sqrtMax;
+    }
+
+    /// @dev The preview shares the write path's beacon read: when it reverts, the call reverts and settles nothing.
+    function _snapshotFunding(uint256 posId) internal {
+        try perp.previewPosition(posId) returns (PositionPreview memory pv) {
+            preFunding = pv.pendingFunding;
+        } catch {
+            preFunding = 0;
+        }
+    }
+
+    /// @dev Books the funding a successful call settled into its target position's margin. The write path resets
+    /// the position's checkpoint, so the pre-call preview is the only record of it.
+    function _settleFunding() internal {
+        store.recordSettledFunding(preFunding);
     }
 
     /// @dev The Perp's currency1 claim balance; unlockCallback settles every pool delta against it.

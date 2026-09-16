@@ -132,6 +132,10 @@ contract EchidnaTester is PerpProperties {
         return property_closedNeverReactivated();
     }
 
+    function echidna_fundingConserved() public view returns (bool) {
+        return property_fundingConserved();
+    }
+
     function echidna_noUnexpectedRevert() public view returns (bool) {
         return property_noUnexpectedRevert();
     }

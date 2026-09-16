@@ -12,7 +12,9 @@ import {
     TICK_SPACING,
     MIN_SWAP_SQRT_PRICE,
     MAX_SWAP_SQRT_PRICE,
-    Q96
+    Q96,
+    WAD,
+    ONE_DAY
 } from "../../../src/libraries/Constants.sol";
 import {AccountingToken} from "../../../src/AccountingToken.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
@@ -25,10 +27,11 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import "../../../src/libraries/Structs.sol";
 
 abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentHandler {
-    using FixedPointMathLib for uint256;
-    using FixedPointMathLib for int256;
+    using FixedPointMathLib for *;
 
     uint256 internal constant SOLVENCY_ROUNDING_TOLERANCE = 1024;
+    /// @dev Funding dust allowed per settled or pending term (see property_fundingConserved).
+    uint256 internal constant FUNDING_ROUNDING_PER_TERM = 4;
 
     /// @dev Tolerance for the physical-ledger reconciliation, in whole perp atoms. The base term absorbs
     /// the flooring of the two compared values plus sub-atom split dust from maker adds/removals. The
@@ -478,6 +481,55 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         if (store.cumlInsuranceIn() < consumed + insurance) return false;
         uint256 repaid = store.cumlBadDebtRepaid() + (store.cumlInsuranceIn() - consumed - insurance);
         return store.cumlRealizedDeficits() == consumed + perp.solvencyState().badDebt + repaid;
+    }
+
+    /// @dev Conservation of funding: what the write paths settled into margin plus what active positions still
+    /// carry as pending nets to zero. Two dust sources keep it from being exact: every term rounds toward positive
+    /// infinity on its own, and makers are funded on exact liquidity math while takers are funded on what the pool
+    /// actually moved, so the pool's perp rounding surplus is funded by nobody (bounded by that surplus times the
+    /// distance the funding accumulator travelled). Vacuous while the beacon read fails, since nothing can accrue.
+    function property_fundingConserved() internal view returns (bool) {
+        try perp.readBeaconIndex(beacon) {}
+        catch {
+            return true;
+        }
+
+        uint256[] memory active = store.activePositions();
+        int256 total = store.settledFunding();
+        for (uint256 i = 0; i < active.length; i++) {
+            total += perp.previewPosition(active[i]).pendingFunding;
+        }
+        uint256 tolerance = FUNDING_ROUNDING_PER_TERM * (store.fundingSettlementCount() + active.length)
+            + _unfundedPerp(active).fullMulDivUp(_fundingTravelX96(), Q96);
+        return total.abs() <= tolerance;
+    }
+
+    /// @dev Perp atoms the pool holds that no position is funded on: the net funded exposure of the active set,
+    /// zero but for pool rounding, plus one atom per position for this estimate's own inventory flooring.
+    function _unfundedPerp(uint256[] memory active) private view returns (uint256) {
+        (, uint160 sqrtP,,) = perp.poolState();
+        int256 exposure;
+        for (uint256 i = 0; i < active.length; i++) {
+            exposure += perp.positions(active[i]).delta.amount0();
+            Maker memory maker = perp.makerDetails(active[i]);
+            if (maker.liquidity == 0) continue;
+            (uint256 inventory,) = LiqAmts.getAmountsForLiquidity(
+                sqrtP,
+                TickMath.getSqrtPriceAtTick(maker.tickLower),
+                TickMath.getSqrtPriceAtTick(maker.tickUpper),
+                maker.liquidity
+            );
+            exposure += int256(inventory);
+        }
+        return exposure.abs() + active.length;
+    }
+
+    /// @dev Distance the funding accumulator travelled: what handlers observed after each call, plus what a preview
+    /// accrues for the interval since the last touch at the cached rate (mirrors PerpLogic.previewAccrue).
+    function _fundingTravelX96() private view returns (uint256) {
+        Rates memory rates = perp.rates();
+        uint256 dtDays = (block.timestamp - rates.lastTouch).fullMulDiv(Q96, ONE_DAY);
+        return store.fundingTravelX96() + int256(rates.fundingPerDay).abs().fullMulDivUp(dtDays, WAD);
     }
 
     /// @dev Handler reverts must use an allowlisted selector for that call.
