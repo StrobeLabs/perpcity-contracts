@@ -106,11 +106,12 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 /// applies the same admission equity against the taker initial ratio. Full closes settle normally, outside the gate.
 ///
 /// Liquidation is permissionless once a position falls below the liquidation threshold and pays the liquidator a fee
-/// from position margin. Backstopping is permissionless once a position falls below the backstop threshold; the
-/// backstopper adds margin, must restore the position above the liquidation threshold, and has the position
-/// reassigned to them by Perp. A full liquidation that pays residual equity to a position owner may revert if that
-/// owner cannot receive USDC; such positions can still become eligible for backstopping once they fall below the
-/// backstop threshold.
+/// from position margin. Maker fees apply to value removed, excluding PnL lost to V4 withdrawal rounding; residual
+/// exposure is charged only if later liquidated as a taker. Backstopping is permissionless once a position falls below
+/// the backstop threshold; the backstopper adds margin, must restore the position above the liquidation threshold,
+/// and has the position reassigned to them by Perp. A full liquidation that pays residual equity to a position owner
+/// may revert if that owner cannot receive USDC; such positions can still become eligible for backstopping once they
+/// fall below the backstop threshold.
 ///
 /// The backstop restoration gate checks full equity against the liquidation margin ratio, whereas liquidation
 /// eligibility subtracts the prospective liquidation fee from equity first. The gate is therefore a floor, not a
@@ -623,6 +624,20 @@ library PerpLogic {
 
         uint256 availableEquity = equityBeforeReward.toUint256();
         return nominalReward < availableEquity ? nominalReward : availableEquity;
+    }
+
+    /// @dev Maker value removed, excluding PnL lost solely because V4 floors each principal withdrawal.
+    function makerLiqFeeBase(uint256 valBefore, int256 pnlBefore, uint256 valAfter, int256 pnlAfter)
+        internal
+        pure
+        returns (uint256 feeBase)
+    {
+        feeBase = valBefore.zeroFloorSub(valAfter);
+        if (pnlBefore > pnlAfter) {
+            unchecked {
+                feeBase = feeBase.zeroFloorSub((pnlBefore - pnlAfter).toUint256());
+            }
+        }
     }
 
     function checkMakerAmountLimits(int128 liqDelta, Delta delta, uint256 amt0Limit, uint256 amt1Limit) internal pure {

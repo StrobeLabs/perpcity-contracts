@@ -7,6 +7,7 @@ import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {Q96, Q96_RES, E6} from "../../../src/libraries/Constants.sol";
+import {PerpLogic} from "../../../src/libraries/PerpLogic.sol";
 
 contract PerpLogicHarness {
     using FixedPointMathLib for *;
@@ -38,5 +39,27 @@ contract PerpLogicHarness {
         } else {
             cap.short = LiqAmts.getAmount0ForLiquidity(sqrtPriceLower, sqrtPriceUpper, liquidity).toUint128();
         }
+    }
+
+    function makerValPnl(
+        int128 amt0,
+        int128 amt1,
+        uint160 sqrtAmmPrice,
+        uint160 sqrtPriceLower,
+        uint160 sqrtPriceUpper,
+        uint128 liquidity,
+        uint256 markPrice
+    ) external pure returns (uint256 value, int256 pnl) {
+        return PerpLogic.valPnl(
+            toBalanceDelta(amt0, amt1), sqrtAmmPrice, sqrtPriceLower, sqrtPriceUpper, liquidity, markPrice
+        );
+    }
+
+    function makerLiqFeeBase(uint256 valBefore, int256 pnlBefore, uint256 valAfter, int256 pnlAfter)
+        external
+        pure
+        returns (uint256)
+    {
+        return PerpLogic.makerLiqFeeBase(valBefore, pnlBefore, valAfter, pnlAfter);
     }
 }

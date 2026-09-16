@@ -12,7 +12,9 @@ import "../../../src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {FlatFees} from "../../utils/PerpTestModules.sol";
+import {FlatFees, FlatMarginRatios} from "../../utils/PerpTestModules.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 
 contract LiquidateMakerTest is Base {
     using SafeTransferLib for address;
@@ -242,12 +244,14 @@ contract LiquidateMakerTest is Base {
 
         // a healthy maker's value never exceeds its equity, so the 100% fee only outruns what the position can
         // pay once a mark move against its uncovered short has marked its equity below its value
-        updateBeacon(INITIAL_INDEX * 3 / 2);
+        updateBeacon(INITIAL_INDEX * 5 / 2);
 
         PositionPreview memory before = highLiqFeePerp.previewPosition(highLiqFeeMakerPosId);
         assertGt(before.nominalLiqFee, 0);
-        assertEq(before.nominalLiqFee, before.value, "100% fee: nominal equals maker value");
-        assertLt(before.equity, before.value.toInt256(), "marked equity must sit below value for the cap to bind");
+        assertLt(before.nominalLiqFee, before.value, "nominal excludes the residual taker value");
+        assertLt(
+            before.equity, before.nominalLiqFee.toInt256(), "marked equity must sit below nominal for the cap to bind"
+        );
 
         uint128 badDebtBefore = highLiqFeePerp.solvencyState().badDebt;
         uint80 insuranceBefore = highLiqFeePerp.feeFund().insurance;
@@ -406,6 +410,274 @@ contract LiquidateMakerTest is Base {
         vm.expectRevert(ShortUtilizationExceeded.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, liquidityAmount);
+    }
+
+    function test_liquidateMaker_SplitFeesTelescope_LongResidual() public {
+        _openLongResidualLiquidatableMaker();
+
+        _assertSplitFeesTelescope(makerPos1Id, _shares([10, 10, 0, 0]));
+        _assertSplitFeesTelescope(makerPos1Id, _shares([5, 5, 5, 5]));
+        // ends in a conversion
+        _assertSplitFeesTelescope(makerPos1Id, _shares([30, 70, 0, 0]));
+    }
+
+    function test_liquidateMaker_SplitFeesTelescope_ShortResidual() public {
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        perp.openTaker(taker1Params);
+        vm.stopPrank();
+
+        // the long taker leaves the maker an uncovered short residual; funding erodes it to liquidatable
+        updateBeacon(INITIAL_INDEX * 3 / 2);
+        perp.touch();
+
+        uint128 liquidity = fullMakerLiquidity(makerPos1Id);
+        vm.prank(MAKER_1_HOLDER);
+        perp.adjustMaker(
+            AdjustMakerParams({
+                posId: makerPos1Id,
+                marginDelta: 0,
+                liquidityDelta: -int128(liquidity * 7 / 10),
+                amt0Limit: 0,
+                amt1Limit: 0,
+                deadline: EXPIRE_AFTER
+            })
+        );
+
+        _erodeUntilHealthBelow(makerPos1Id, 0.4e6, 1 hours);
+
+        Position memory shortPos = position(perp, makerPos1Id);
+        Maker memory shortMaker = makerDetails(perp, makerPos1Id);
+        (, uint160 sqrtAmmPrice,,) = perp.poolState();
+        (uint256 rangePerps, uint256 rangeUsd) = LiqAmts.getAmountsForLiquidity(
+            sqrtAmmPrice,
+            TickMath.getSqrtPriceAtTick(shortMaker.tickLower),
+            TickMath.getSqrtPriceAtTick(shortMaker.tickUpper),
+            shortMaker.liquidity
+        );
+        assertGt(shortPos.delta.amount0().abs(), rangePerps, "short residual must be uncovered");
+        uint256 markPrice = perp.previewPosition(makerPos1Id).markPrice;
+        uint256 rangeValue = rangePerps.fullMulDiv(markPrice, Q96) + rangeUsd;
+        uint256 uncoveredValue = shortPos.delta.amount0().abs().zeroFloorSub(rangePerps).fullMulDiv(markPrice, Q96);
+        assertLt(uncoveredValue, rangeValue, "range inventory must initially determine maker value");
+        assertGt(uncoveredValue * 2, rangeValue, "uncovered short must dominate after the first half-removal");
+
+        _assertSplitFeesTelescope(makerPos1Id, _shares([50, 50, 0, 0]));
+        _assertSplitFeesTelescope(makerPos1Id, _shares([30, 30, 40, 0]));
+    }
+
+    function test_liquidateMaker_SplitFeesTelescope_CapacityConstrained() public {
+        _openLongResidualLiquidatableMaker();
+
+        // Maker 2 withdraws enough liquidity that only partial maker 1 removals fit.
+        Maker memory maker1 = makerDetails(perp, makerPos1Id);
+        Maker memory maker2 = makerDetails(perp, makerPos2Id);
+        uint128 headroom = perp.capacity().short - perp.openInterest().short;
+        uint128 targetHeadroom = maker1.capacity.short / 2;
+        uint128 maker2Removal =
+            uint128(uint256(maker2.liquidity) * (headroom - targetHeadroom) / maker2.capacity.short) + 1;
+        vm.prank(MAKER_2_HOLDER);
+        perp.adjustMaker(
+            AdjustMakerParams({
+                posId: makerPos2Id,
+                marginDelta: 0,
+                liquidityDelta: -int128(maker2Removal),
+                amt0Limit: 0,
+                amt1Limit: 0,
+                deadline: EXPIRE_AFTER
+            })
+        );
+
+        uint128 fullAmount = fullMakerLiquidity(makerPos1Id);
+        vm.expectRevert(ShortUtilizationExceeded.selector);
+        vm.prank(LIQUIDATOR);
+        perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, fullAmount);
+
+        _assertSplitFeesTelescope(makerPos1Id, _shares([10, 10, 0, 0]));
+        _assertSplitFeesTelescope(makerPos1Id, _shares([5, 5, 5, 5]));
+    }
+
+    function test_liquidateMaker_SplitFeesDoNotChargeAmount0RoundingLoss() public {
+        _openLongResidualLiquidatableMaker();
+
+        FlatMarginRatios highMakerLiq = new FlatMarginRatios(1e6, 0.999999e6, 0.8e6, 0.1e6, 0.05e6, 0.02e6);
+        vm.prank(address(marketGovernor));
+        perp.setMarginRatiosModule(highMakerLiq);
+        updateBeacon(MAX_INDEX_X96);
+        assertTrue(perp.previewPosition(makerPos1Id).liquidatable, "high-mark maker must be liquidatable");
+
+        Maker memory maker = makerDetails(perp, makerPos1Id);
+        (, uint160 sqrtAmmPrice,,) = perp.poolState();
+        uint160 sqrtPl = TickMath.getSqrtPriceAtTick(maker.tickLower);
+        uint160 sqrtPu = TickMath.getSqrtPriceAtTick(maker.tickUpper);
+        uint128 splitLiquidity;
+        uint256 splitPerps;
+        uint256 oneShotPerps;
+        for (uint128 candidate = 10_000_000; candidate < 10_001_000; ++candidate) {
+            (splitPerps,) = LiqAmts.getAmountsForLiquidity(sqrtAmmPrice, sqrtPl, sqrtPu, candidate);
+            (oneShotPerps,) = LiqAmts.getAmountsForLiquidity(sqrtAmmPrice, sqrtPl, sqrtPu, candidate * 2);
+            if (oneShotPerps == splitPerps * 2 + 1) {
+                splitLiquidity = candidate;
+                break;
+            }
+        }
+        assertGt(splitLiquidity, 0, "no amount0-rounding counterexample found");
+        assertEq(oneShotPerps, splitPerps * 2 + 1, "setup must lose one perp atom only when split");
+
+        uint256 snapshot = vm.snapshotState();
+        uint256 splitFee = _liquidateMakerFee(makerPos1Id, splitLiquidity);
+        splitFee += _liquidateMakerFee(makerPos1Id, splitLiquidity);
+        vm.revertToState(snapshot);
+
+        uint256 oneShotFee = _liquidateMakerFee(makerPos1Id, splitLiquidity * 2);
+        vm.revertToState(snapshot);
+
+        assertLe(splitFee, oneShotFee + FEE_ROUNDING_TOLERANCE_PER_CALL * 2, "split fee charged pool-rounding PnL loss");
+    }
+
+    /// @dev Maker fee plus the converted residual's taker fee charges the whole value once.
+    function test_liquidateMaker_ResidualFeeChargedOnceAcrossConversion() public {
+        // deep liquidity keeps the residual's forced close cheap enough to pay its full fee
+        OpenMakerParams memory deepParams = maker2Params;
+        deepParams.liquidity = 700_000_000;
+        deepParams.margin = 1000e6;
+        deal(USDC, MAKER_2_OPENER, deepParams.margin);
+        vm.startPrank(MAKER_2_OPENER);
+        USDC.safeApprove(address(perp), deepParams.margin);
+        perp.openMaker(deepParams);
+        vm.stopPrank();
+
+        taker1Params.perpDelta = 2e6;
+        taker1Params.margin = 30e6;
+        deal(USDC, TAKER_1_OPENER, taker1Params.margin);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), taker1Params.margin);
+        perp.openTaker(taker1Params);
+        vm.stopPrank();
+
+        // low enough that the converted residual is liquidatable, high enough that it can pay its fee
+        updateBeacon(INITIAL_INDEX * 3 / 2);
+        perp.touch();
+        _erodeUntilEquityBelow(makerPos1Id, 2.2e6, 10 minutes);
+
+        PositionPreview memory makerBefore = perp.previewPosition(makerPos1Id);
+        uint256 makerFee = _liquidateMakerFee(makerPos1Id, fullMakerLiquidity(makerPos1Id));
+        assertEq(makerFee, makerBefore.nominalLiqFee, "maker fee is the preview's uncapped nominal");
+
+        PositionPreview memory takerBefore = perp.previewPosition(makerPos1Id);
+        assertFalse(takerBefore.isMaker, "converted");
+        assertTrue(takerBefore.liquidatable, "residual is liquidatable as a taker");
+        Position memory converted = position(perp, makerPos1Id);
+        vm.recordLogs();
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, int256(converted.delta.amount0()).abs().toUint128());
+        uint256 takerFee = _liqFeeFromLogs(address(perp), vm.getRecordedLogs(), TakerLiquidated.selector);
+        assertEq(takerFee, takerBefore.nominalLiqFee, "taker fee is the preview's uncapped nominal");
+        assertEq(perp.positionOwner(makerPos1Id), address(0));
+
+        assertApproxEqAbs(
+            makerFee + takerFee,
+            makerBefore.value.fullMulDiv(FEES.LIQ_FEE(), E6),
+            FEE_ROUNDING_TOLERANCE_PER_CALL * 2,
+            "residual value is charged exactly once"
+        );
+    }
+
+    /// @dev Each fee multiplication floors independently, allowing at most one fee atom of drift per call.
+    uint256 internal constant FEE_ROUNDING_TOLERANCE_PER_CALL = 1;
+
+    /// @dev Compares split and one-shot removal from the same snapshot.
+    function _assertSplitFeesTelescope(uint256 posId, uint256[] memory sharesPct) internal {
+        uint128 liquidity = fullMakerLiquidity(posId);
+        uint256 snapshot = vm.snapshotState();
+
+        uint256 splitTotal;
+        uint128 liquidityRemoved;
+        for (uint256 i; i < sharesPct.length; ++i) {
+            uint128 amount = uint128(uint256(liquidity) * sharesPct[i] / 100);
+            liquidityRemoved += amount;
+            splitTotal += _liquidateMakerFee(posId, amount);
+        }
+        vm.revertToState(snapshot);
+
+        uint256 oneShot = _liquidateMakerFee(posId, liquidityRemoved);
+        vm.revertToState(snapshot);
+
+        assertLe(
+            splitTotal, oneShot + sharesPct.length * FEE_ROUNDING_TOLERANCE_PER_CALL, "split fees exceed one-shot fee"
+        );
+    }
+
+    function _liquidateMakerFee(uint256 posId, uint128 liquidityAmount) internal returns (uint256 fee) {
+        vm.recordLogs();
+        vm.prank(LIQUIDATOR);
+        perp.liquidateMaker(posId, LIQUIDATION_FEE_RECIPIENT, liquidityAmount);
+        return _liqFeeFromLogs(address(perp), vm.getRecordedLogs(), MakerLiquidated.selector);
+    }
+
+    /// @dev Creates a liquidatable maker with a long residual and remaining USD inventory.
+    function _openLongResidualLiquidatableMaker() internal {
+        taker2Params.perpDelta = -1e6;
+        deal(USDC, TAKER_2_OPENER, TAKER_2_MARGIN);
+        vm.startPrank(TAKER_2_OPENER);
+        USDC.safeApprove(address(perp), TAKER_2_MARGIN);
+        perp.openTaker(taker2Params);
+        vm.stopPrank();
+
+        uint128 liquidity = fullMakerLiquidity(makerPos1Id);
+        vm.prank(MAKER_1_HOLDER);
+        perp.adjustMaker(
+            AdjustMakerParams({
+                posId: makerPos1Id,
+                marginDelta: 0,
+                liquidityDelta: -int128(liquidity * 85 / 100),
+                amt0Limit: 0,
+                amt1Limit: 0,
+                deadline: EXPIRE_AFTER
+            })
+        );
+        assertGt(position(perp, makerPos1Id).delta.amount0(), 0, "long residual");
+
+        // past the threshold so every partial in a split stays eligible
+        updateBeacon(INITIAL_INDEX / 2);
+        perp.touch();
+        _erodeUntilHealthBelow(makerPos1Id, 0.85e6, 1 hours);
+    }
+
+    function _erodeUntilHealthBelow(uint256 posId, uint256 healthRatio, uint256 step) internal {
+        for (uint256 i; i < 120 days / step; ++i) {
+            if (_healthBelow(posId, healthRatio)) break;
+            skip(step);
+            perp.touch();
+        }
+        assertTrue(_healthBelow(posId, healthRatio), "health never eroded to target");
+        assertTrue(perp.previewPosition(posId).liquidatable, "position not liquidatable");
+    }
+
+    function _healthBelow(uint256 posId, uint256 healthRatio) internal view returns (bool) {
+        PositionPreview memory pv = perp.previewPosition(posId);
+        return pv.equity < pv.value.fullMulDiv(healthRatio, E6).toInt256();
+    }
+
+    function _erodeUntilEquityBelow(uint256 posId, int256 targetEquity, uint256 step) internal {
+        for (uint256 i; i < 120 days / step; ++i) {
+            if (perp.previewPosition(posId).equity < targetEquity) break;
+            skip(step);
+            perp.touch();
+        }
+        PositionPreview memory pv = perp.previewPosition(posId);
+        assertLt(pv.equity, targetEquity, "equity never eroded to target");
+        assertTrue(pv.liquidatable, "position not liquidatable");
+    }
+
+    function _shares(uint8[4] memory pcts) internal pure returns (uint256[] memory shares) {
+        uint256 count;
+        while (count < 4 && pcts[count] != 0) ++count;
+        shares = new uint256[](count);
+        for (uint256 i; i < count; ++i) {
+            shares[i] = pcts[i];
+        }
     }
 
     function fullMakerLiquidity(uint256 posId) internal view returns (uint128) {

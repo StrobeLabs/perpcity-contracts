@@ -66,15 +66,6 @@ library PerpLiquidationLogic {
             PerpLogic.calcCapacityX64(snap.sqrtAmmPrice, sqrtPl, sqrtPu, liquidityAmount);
         PerpLogic.updatePhysicalCapacity(s, longX64, shortX64, false);
 
-        int256 liqFeeAmt =
-            valBefore.fullMulDiv(liquidityAmount, oldLiquidity).fullMulDiv(s.modules.fees.liqFee(), E6).toInt256();
-        int256 equityBefore;
-        unchecked {
-            equityBefore = marginBeforeLiqFee + pnlBefore;
-        }
-        (, uint24 liqMr,) = s.modules.marginRatios.makerMarginRatios();
-        require(!PerpLogic.isHealthy(equityBefore - liqFeeAmt, valBefore, liqMr), NotLiquidatable());
-
         unchecked {
             maker.liquidity = oldLiquidity - liquidityAmount;
         }
@@ -91,8 +82,18 @@ library PerpLiquidationLogic {
         } else {
             PerpLogic.deleteTicks(s, poolId, maker.tickLower, maker.tickUpper);
             // Leftover inventory is marked as a taker (both legs).
-            (, pnlAfter) = PerpLogic.valPnl(pos.delta, snap.markPrice);
+            (valAfter, pnlAfter) = PerpLogic.valPnl(pos.delta, snap.markPrice);
         }
+
+        int256 liqFeeAmt = PerpLogic.makerLiqFeeBase(valBefore, pnlBefore, valAfter, pnlAfter)
+            .fullMulDiv(s.modules.fees.liqFee(), E6).toInt256();
+        int256 equityBefore;
+        unchecked {
+            equityBefore = marginBeforeLiqFee + pnlBefore;
+        }
+        (, uint24 liqMr,) = s.modules.marginRatios.makerMarginRatios();
+        require(!PerpLogic.isHealthy(equityBefore - liqFeeAmt, valBefore, liqMr), NotLiquidatable());
+
         int256 netMargin;
         unchecked {
             liqFeeAmt = PerpLogic.capLiqFee(liqFeeAmt.toUint256(), marginBeforeLiqFee + pnlAfter).toInt256();

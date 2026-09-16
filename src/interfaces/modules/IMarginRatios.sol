@@ -35,6 +35,9 @@ pragma solidity 0.8.30;
 /// min(nominal, max(post-action equity, 0)) and cannot itself consume insurance or mint bad debt. Set it comfortably
 /// above the market's total swap-fee rate plus a slippage allowance; a ratio at or below those closing costs still
 /// lets boundary liquidations realize bad debt.
+///
+/// Maker removals can pay little or no fee when residual exposure dominates. Size maker and taker liquidation ratios
+/// so the converted residual remains economical to liquidate.
 
 interface IMarginRatios {
     /// @notice Returns the margin ratios maker positions are checked against.
