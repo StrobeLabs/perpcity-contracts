@@ -3,9 +3,11 @@ pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "../../../src/Perp.sol";
+import {FlatFees} from "../../utils/PerpTestModules.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import "../../../src/libraries/Constants.sol";
 import "../../../src/libraries/Structs.sol";
 
@@ -13,6 +15,13 @@ contract LpFeeGrowthTest is Base {
     using SafeTransferLib for address;
     using FixedPointMathLib for *;
     using SafeCastLib for *;
+
+    /// @dev Initialized maker boundary a few tick spacings above the default index tick (39122).
+    int24 internal constant BOUNDARY_TICK = 39300;
+    /// @dev A tick-bitmap word spans 256 * TICK_SPACING = 7680 ticks. 38400 is the word boundary just below the
+    /// default index tick; no maker in these tests initializes it.
+    int24 internal constant WORD_BOUNDARY_TICK = 38400;
+    uint128 internal constant FULL_FEE_TAKER_MARGIN = 100e6;
 
     Perp public perp;
 
@@ -26,18 +35,18 @@ contract LpFeeGrowthTest is Base {
     }
 
     function test_lpFeesAccrueToLiquidityUsedBeforeFinalTick() public {
-        int24 boundaryTick = 39300;
         uint256 makerAPosId =
-            openMaker(MAKER_1_OPENER, MAKER_1_HOLDER, 400e6, MAKER_1_TICK_LOWER, boundaryTick, MAKER_1_LIQUIDITY);
+            openMaker(MAKER_1_OPENER, MAKER_1_HOLDER, 400e6, MAKER_1_TICK_LOWER, BOUNDARY_TICK, MAKER_1_LIQUIDITY);
         uint256 makerBPosId =
-            openMaker(MAKER_2_OPENER, MAKER_2_HOLDER, 400e6, boundaryTick, MAKER_2_TICK_UPPER, MAKER_1_LIQUIDITY);
+            openMaker(MAKER_2_OPENER, MAKER_2_HOLDER, 400e6, BOUNDARY_TICK, MAKER_2_TICK_UPPER, MAKER_1_LIQUIDITY);
 
         Position memory makerABefore = position(perp, makerAPosId);
         Position memory makerBBefore = position(perp, makerBPosId);
 
-        uint256 takerPosId = openTaker(TAKER_1_OPENER, TAKER_1_HOLDER, 0.8e6);
+        uint256 takerPosId = openTaker(TAKER_1_OPENER, TAKER_1_HOLDER, TAKER_1_MARGIN, 0.8e6);
         Position memory taker = position(perp, takerPosId);
-        uint256 lpFeeCharged = lpFeeChargedToTaker(taker);
+        // Two replayed segments: the swap crosses BOUNDARY_TICK once and no bitmap-word boundary.
+        uint256 lpFeeCharged = lpFeeChargedToTaker(taker, 2);
 
         collectMakerFees(makerAPosId, MAKER_1_HOLDER);
         collectMakerFees(makerBPosId, MAKER_2_HOLDER);
@@ -49,6 +58,79 @@ contract LpFeeGrowthTest is Base {
         assertGt(makerBFee, 0);
         assertLt(makerBFee, lpFeeCharged);
         assertLe(makerAFee + makerBFee, lpFeeCharged);
+    }
+
+    /// @dev With a 100% LP fee the fee charged is the replayed quote-volume base itself, so it must equal the
+    /// token1 the pool actually moved. V4 rounds a one-for-zero swap's token1 input up on every step; flooring
+    /// the replayed segments instead undercharged the taker (and under-credited makers) by up to an atom per
+    /// segment. The zero-for-one leg guards the polarity: token1 output is rounded down, as before.
+    function test_lpFeeBaseMatchesPoolQuoteVolume() public {
+        createFullLpFeeMarket("fullLpFee");
+        openMaker(MAKER_1_OPENER, MAKER_1_HOLDER, 400e6, MAKER_1_TICK_LOWER, BOUNDARY_TICK, MAKER_1_LIQUIDITY);
+        openMaker(MAKER_2_OPENER, MAKER_2_HOLDER, 400e6, BOUNDARY_TICK, MAKER_2_TICK_UPPER, MAKER_1_LIQUIDITY);
+
+        int24 tick = openTakerAssertingLpFeeBase(TAKER_1_OPENER, TAKER_1_HOLDER, 0.8e6, "one-for-zero LP fee base");
+        assertGt(tick, BOUNDARY_TICK, "long must cross the initialized boundary");
+
+        tick = openTakerAssertingLpFeeBase(TAKER_2_OPENER, TAKER_2_HOLDER, -0.8e6, "zero-for-one LP fee base");
+        assertLt(tick, BOUNDARY_TICK, "short must cross back below the initialized boundary");
+    }
+
+    /// @dev A swap that stays inside one range replays as a single segment: one rounded delta per direction.
+    function test_lpFeeBaseMatchesPoolQuoteVolume_singleRange() public {
+        createFullLpFeeMarket("fullLpFeeSingleRange");
+        openMaker(MAKER_1_OPENER, MAKER_1_HOLDER, 400e6, MAKER_1_TICK_LOWER, BOUNDARY_TICK, MAKER_1_LIQUIDITY);
+        openMaker(MAKER_2_OPENER, MAKER_2_HOLDER, 400e6, BOUNDARY_TICK, MAKER_2_TICK_UPPER, MAKER_1_LIQUIDITY);
+
+        int24 tick = openTakerAssertingLpFeeBase(TAKER_1_OPENER, TAKER_1_HOLDER, 0.2e6, "one-for-zero, single range");
+        assertLt(tick, BOUNDARY_TICK, "long must stay inside the first range");
+
+        tick = openTakerAssertingLpFeeBase(TAKER_2_OPENER, TAKER_2_HOLDER, -0.2e6, "zero-for-one, single range");
+        assertGt(tick, MAKER_1_TICK_LOWER, "short must stay inside the first range");
+    }
+
+    /// @dev V4 also splits a swap at every tick-bitmap word boundary, initialized or not, and rounds each piece on
+    /// its own; the replay must split there too, or a buy crossing a word comes up an atom short. The market is
+    /// created just above the word boundary so a small short crosses it and a small long crosses back.
+    function test_lpFeeBaseMatchesPoolQuoteVolume_crossesWordBoundary() public {
+        uint256 sqrtPrice = TickMath.getSqrtPriceAtTick(WORD_BOUNDARY_TICK + 75);
+        updateBeacon(sqrtPrice.fullMulDiv(sqrtPrice, Q96));
+        createFullLpFeeMarket("fullLpFeeWordBoundary");
+        openMaker(
+            MAKER_1_OPENER, MAKER_1_HOLDER, 400e6, WORD_BOUNDARY_TICK - 300, WORD_BOUNDARY_TICK + 300, MAKER_1_LIQUIDITY
+        );
+        (int24 tick,,,) = perp.poolState();
+        assertGt(tick, WORD_BOUNDARY_TICK, "market must start above the word boundary");
+
+        tick = openTakerAssertingLpFeeBase(TAKER_1_OPENER, TAKER_1_HOLDER, -0.3e6, "zero-for-one across a word");
+        assertLt(tick, WORD_BOUNDARY_TICK, "short must cross the word boundary");
+        assertGt(tick, WORD_BOUNDARY_TICK - 300, "short must stay inside the maker range");
+
+        tick = openTakerAssertingLpFeeBase(TAKER_2_OPENER, TAKER_2_HOLDER, 0.3e6, "one-for-zero across a word");
+        assertGt(tick, WORD_BOUNDARY_TICK, "long must cross back over the word boundary");
+    }
+
+    function createFullLpFeeMarket(bytes32 salt) internal {
+        vm.prank(CORE_OWNER);
+        PROTOCOL_FEE_MANAGER.setProtocolFee(0);
+        Modules memory m = modules;
+        m.fees = new FlatFees(0, 0, E6, 0, 0, 0);
+        perp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER, address(marketGovernor), m, EMA_WINDOW, LATENCY, salt, openWithdrawalConfig()
+            )
+        );
+    }
+
+    /// @dev Opens a taker on the 100% LP-fee market and asserts the fee taken from its margin equals the token1 the
+    /// pool moved, i.e. the replayed segment bases sum to |amount1|. Returns the post-swap pool tick.
+    function openTakerAssertingLpFeeBase(address opener, address holder, int256 perpDelta, string memory label)
+        internal
+        returns (int24 tick)
+    {
+        Position memory taker = position(perp, openTaker(opener, holder, FULL_FEE_TAKER_MARGIN, perpDelta));
+        assertEq(FULL_FEE_TAKER_MARGIN - taker.margin, taker.delta.amount1().abs(), label);
+        (tick,,,) = perp.poolState();
     }
 
     function openMaker(
@@ -77,16 +159,19 @@ contract LpFeeGrowthTest is Base {
         vm.stopPrank();
     }
 
-    function openTaker(address opener, address holder, int256 perpDelta) internal returns (uint256 posId) {
-        deal(USDC, opener, TAKER_1_MARGIN);
+    function openTaker(address opener, address holder, uint128 margin, int256 perpDelta)
+        internal
+        returns (uint256 posId)
+    {
+        deal(USDC, opener, margin);
         vm.startPrank(opener);
-        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        USDC.safeApprove(address(perp), margin);
         posId = perp.openTaker(
             OpenTakerParams({
                 holder: holder,
-                margin: TAKER_1_MARGIN,
+                margin: margin,
                 perpDelta: perpDelta,
-                amt1Limit: MAX_AMT1_IN,
+                amt1Limit: perpDelta > 0 ? MAX_AMT1_IN : MIN_AMT1_OUT,
                 deadline: EXPIRE_AFTER
             })
         );
@@ -102,15 +187,18 @@ contract LpFeeGrowthTest is Base {
         );
     }
 
-    function lpFeeChargedToTaker(Position memory taker) internal view returns (uint256) {
+    /// @dev The LP fee is rounded up per replayed segment and the segment bases sum to the swap volume, so it is at
+    /// least the fee on the whole volume and exceeds it by at most one atom per additional segment.
+    function lpFeeChargedToTaker(Position memory taker, uint256 segments) internal view returns (uint256) {
         uint256 volume = taker.delta.amount1().abs();
         (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = FEES.fees(0, PricePair(0, 0), PricePair(0, 0));
         uint256 nonLpFees = volume.fullMulDivUp(creatorFee, E6) + volume.fullMulDivUp(insuranceFee, E6)
             + volume.fullMulDivUp(PROTOCOL_FEE, E6);
-        uint256 maxLpFee = volume.fullMulDivUp(lpFee, E6);
-        uint256 totalFees = TAKER_1_MARGIN - taker.margin;
+        uint256 lpFeeOnVolume = volume.fullMulDivUp(lpFee, E6);
+        uint256 lpFeeCharged = TAKER_1_MARGIN - taker.margin - nonLpFees;
 
-        assertLe(totalFees - nonLpFees, maxLpFee);
-        return totalFees - nonLpFees;
+        assertGe(lpFeeCharged, lpFeeOnVolume);
+        assertLe(lpFeeCharged, lpFeeOnVolume + segments - 1);
+        return lpFeeCharged;
     }
 }

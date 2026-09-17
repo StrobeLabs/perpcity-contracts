@@ -11,7 +11,7 @@ import {TickBitmap} from "@uniswap/v4-core/src/libraries/TickBitmap.sol";
 import {LiquidityMath} from "@uniswap/v4-core/src/libraries/LiquidityMath.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
-import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
+import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 
 library PerpTickLogic {
     using FixedPointMathLib for *;
@@ -41,12 +41,12 @@ library PerpTickLogic {
             // for one-for-zero: include the upper boundary, exclude the lower. Zero-for-one therefore stops
             // at (not past) endingTick, mirroring V4's post-swap tick and avoiding an over-cross.
             if (zeroForOne ? nextTick <= endingTick : nextTick > endingTick) {
-                lpFeeAmt += accrueLpFeeGrowth(s, sqrtPrice, endingSqrtPrice, liquidity, lpFee);
+                lpFeeAmt += accrueLpFeeGrowth(s, sqrtPrice, endingSqrtPrice, liquidity, lpFee, zeroForOne);
                 break;
             }
 
             uint160 nextSqrtPrice = TickMath.getSqrtPriceAtTick(nextTick);
-            lpFeeAmt += accrueLpFeeGrowth(s, sqrtPrice, nextSqrtPrice, liquidity, lpFee);
+            lpFeeAmt += accrueLpFeeGrowth(s, sqrtPrice, nextSqrtPrice, liquidity, lpFee, zeroForOne);
 
             isInitialized = nextInitialized;
             tick = nextTick;
@@ -72,16 +72,20 @@ library PerpTickLogic {
         if (snap.tick != endingTick) emit TicksCrossed(snap.tick, endingTick, zeroForOne);
     }
 
+    /// @dev Charges the LP fee on the segment's quote volume, rounded the way V4 rounds each swap step's token1:
+    /// up for the input a one-for-zero swap pays, down for the output a zero-for-one swap receives. The segment
+    /// bases therefore sum to the swap's |amount1|, the same volume the other swap fees are charged on.
     function accrueLpFeeGrowth(
         PerpStorage storage s,
         uint160 sqrtPriceA,
         uint160 sqrtPriceB,
         uint128 liquidity,
-        uint24 lpFee
+        uint24 lpFee,
+        bool zeroForOne
     ) internal returns (uint256 feeAmt) {
         if (sqrtPriceA == sqrtPriceB || liquidity == 0 || lpFee == 0) return 0;
 
-        uint256 volume = LiqAmts.getAmount1ForLiquidity(sqrtPriceA, sqrtPriceB, liquidity);
+        uint256 volume = SqrtPriceMath.getAmount1Delta(sqrtPriceA, sqrtPriceB, liquidity, !zeroForOne);
         feeAmt = volume.fullMulDivUp(lpFee, E6);
         if (feeAmt != 0) {
             unchecked {
