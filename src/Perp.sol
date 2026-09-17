@@ -222,6 +222,11 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     }
 
     /// @inheritdoc IPerp
+    function fundingState() external view returns (FundingState memory) {
+        return s.fundingState;
+    }
+
+    /// @inheritdoc IPerp
     function openInterest() external view returns (OpenInterest memory) {
         return s.oi;
     }

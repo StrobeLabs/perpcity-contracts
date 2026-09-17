@@ -13,6 +13,7 @@ import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 ///
 /// Units:
 /// - Prices are scaled by 2^96.
+/// - Fractional funding base and maker inventory are base atoms scaled by 2^96.
 /// - Margin, USD deltas, and fees use USDC decimals.
 /// - Fee and margin-ratio parameters are scaled by 1e6.
 /// - Funding and utilization rates are scaled by 1e18 per day.
@@ -116,6 +117,8 @@ struct PerpStorage {
     uint24 emaWindow;
     /// @dev The max beacon-observation age in seconds accepted by accrual beacon reads.
     uint32 latency;
+    /// @dev Exact sums of the funding ledger, maintained without iterating positions.
+    FundingState fundingState;
 }
 
 /* POSITION STATE */
@@ -130,6 +133,9 @@ struct Position {
     uint128 margin;
     /// @dev Funding checkpoint for base perp exposure.
     int256 lastCumlFundingX96;
+    /// @dev Fractional base balance used only for funding, in base atoms times 2^96. It survives maker
+    /// conversion; delta remains the raw pool balance used for PnL, margin, capacity, and execution.
+    int256 fundingBaseX96;
 }
 
 /// @dev Maker-specific state for an active liquidity range.
@@ -149,6 +155,8 @@ struct Maker {
     uint64 capacityShortRemX64;
     /// @dev Funding checkpoints for range-based maker exposure.
     MakerFunding lastCumlFunding;
+    /// @dev Global funding reconciliation checkpoint while this position supplies liquidity.
+    int256 lastFundingCorrectionX128;
 }
 
 /// @dev Taker-specific checkpoints for utilization fees.
@@ -158,6 +166,14 @@ struct Taker {
 }
 
 /* AGGREGATE MARKET STATE */
+
+/// @dev Maintained sums of all active positions' fundingBaseX96 and makers' fractional inventory and
+/// liquidity. Inventory is linear in liquidity using one quantized inverse-sqrt-price basis per price.
+struct FundingState {
+    int256 baseX96;
+    int256 inventoryX96;
+    uint256 makerLiquidity;
+}
 
 /// @dev Current taker open interest by side.
 struct OpenInterest {
@@ -216,18 +232,21 @@ struct Rates {
 /// @dev Global cumulative values used to settle funding and utilization fees.
 struct Cumulatives {
     int256 fundingX96;
-    int256 fundingDivSqrtPX96;
+    /// @dev Integral of fundingX96 times the Q96 inverse-sqrt-price basis, without intermediate division.
+    int256 fundingDivSqrtPX192;
     uint256 lpFeeGrowthGlobalX128;
     uint256 longUtilPaymentsX96;
     uint256 shortUtilPaymentsX96;
     uint256 longUtilEarningsX96;
     uint256 shortUtilEarningsX96;
+    /// @dev Signed quote-atom correction per unit of total maker liquidity, scaled by 2^128.
+    int256 fundingCorrectionX128;
 }
 
 /// @dev Per-tick growth state used to calculate maker fees inside a liquidity range.
 struct TickInfo {
     int256 cumlFundingOppX96;
-    int256 cumlFundingDivSqrtPOppX96;
+    int256 cumlFundingDivSqrtPOppX192;
     uint256 lpFeeGrowthOutsideX128;
 }
 
@@ -235,7 +254,7 @@ struct TickInfo {
 struct MakerFunding {
     int256 belowX96;
     int256 withinX96;
-    int256 divSqrtPriceWithinX96;
+    int256 divSqrtPriceWithinX192;
 }
 
 /* TEMPORARY EXECUTION DATA */

@@ -7,6 +7,7 @@ import "./Constants.sol";
 import "./Structs.sol";
 import {PerpLogic} from "./PerpLogic.sol";
 import {PerpAmmLogic} from "./PerpAmmLogic.sol";
+import {PerpFundingLogic} from "./PerpFundingLogic.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
@@ -57,6 +58,9 @@ library PerpLiquidationLogic {
         }
         pos.delta = pos.delta + delta;
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
+        pos.fundingBaseX96 += PerpFundingLogic.changeLiquidity(
+            s.fundingState, snap.sqrtAmmPrice, sqrtPl, sqrtPu, -liquidityAmount.toInt128()
+        );
 
         PerpLogic.updateCapacity(s, PerpLogic.prorateCapacityX64(maker, liquidityAmount, oldLiquidity), false);
 
@@ -70,6 +74,7 @@ library PerpLiquidationLogic {
             maker.liquidity = oldLiquidity - liquidityAmount;
         }
         maker.lastCumlFunding = makerFunding;
+        maker.lastFundingCorrectionX128 = s.cumls.fundingCorrectionX128;
         maker.lastLpFeeGrowthInsideX128 = lpFeeGrowthInsideX128;
         maker.lastLongUtilEarningsX96 = s.cumls.longUtilEarningsX96;
         maker.lastShortUtilEarningsX96 = s.cumls.shortUtilEarningsX96;
@@ -133,6 +138,7 @@ library PerpLiquidationLogic {
             PerpLogic.transferMargin(s, -pos.margin.toInt128(), owner);
             burn = true;
             emit MakerClosed(posId, owner, 0, 0, timeFees.funding, timeFees.longUtil, timeFees.shortUtil, lpFees);
+            PerpFundingLogic.clearBase(s.fundingState, pos);
             delete s.positions[posId];
         }
         if (maker.liquidity == 0) delete s.makers[posId];
@@ -173,6 +179,7 @@ library PerpLiquidationLogic {
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
 
         maker.lastCumlFunding = makerFunding;
+        maker.lastFundingCorrectionX128 = s.cumls.fundingCorrectionX128;
         maker.lastLpFeeGrowthInsideX128 = lpFeeGrowthInsideX128;
         maker.lastLongUtilEarningsX96 = s.cumls.longUtilEarningsX96;
         maker.lastShortUtilEarningsX96 = s.cumls.shortUtilEarningsX96;
@@ -236,6 +243,7 @@ library PerpLiquidationLogic {
         SwapResult memory sr = PerpAmmLogic.swap(s, poolId, perpDelta, snap);
 
         Delta netDelta = pos.delta + sr.delta;
+        PerpFundingLogic.changeBase(s.fundingState, pos, int256(sr.delta.amount0()) * INT_Q96);
 
         PerpLogic.applyTakerSwapState(s, snap, oldPerpDelta, netDelta.amount0(), sr);
         int256 marginAfterClose;
@@ -264,7 +272,8 @@ library PerpLiquidationLogic {
             emit TakerAdjusted(posId, owner, 0, sr, funding, util);
         } else {
             uint256 remainingEquity = PerpLogic.accountBadDebt(s, netMargin + netDelta.amount1());
-            PerpLogic.closeTaker(s, owner, posId, remainingEquity);
+            pos.delta = netDelta;
+            PerpLogic.closeTaker(s, pos, owner, posId, remainingEquity);
             burn = true;
             emit TakerClosed(posId, owner, 0, sr, funding, util);
         }

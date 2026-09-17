@@ -4,6 +4,7 @@ pragma solidity 0.8.30;
 import "./Events.sol";
 import "./Constants.sol";
 import "./Structs.sol";
+import {PerpFundingLogic} from "./PerpFundingLogic.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {BitMath} from "@uniswap/v4-core/src/libraries/BitMath.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
@@ -41,11 +42,14 @@ library PerpTickLogic {
             // for one-for-zero: include the upper boundary, exclude the lower. Zero-for-one therefore stops
             // at (not past) endingTick, mirroring V4's post-swap tick and avoiding an over-cross.
             if (zeroForOne ? nextTick <= endingTick : nextTick > endingTick) {
+                s.fundingState
+                .inventoryX96 += PerpFundingLogic.inventoryChangeX96(sqrtPrice, endingSqrtPrice, liquidity);
                 lpFeeAmt += accrueLpFeeGrowth(s, sqrtPrice, endingSqrtPrice, liquidity, lpFee);
                 break;
             }
 
             uint160 nextSqrtPrice = TickMath.getSqrtPriceAtTick(nextTick);
+            s.fundingState.inventoryX96 += PerpFundingLogic.inventoryChangeX96(sqrtPrice, nextSqrtPrice, liquidity);
             lpFeeAmt += accrueLpFeeGrowth(s, sqrtPrice, nextSqrtPrice, liquidity, lpFee);
 
             isInitialized = nextInitialized;
@@ -54,7 +58,8 @@ library PerpTickLogic {
                 TickInfo storage tickInfo = s.ticks[tick];
                 unchecked {
                     tickInfo.cumlFundingOppX96 = s.cumls.fundingX96 - tickInfo.cumlFundingOppX96;
-                    tickInfo.cumlFundingDivSqrtPOppX96 = s.cumls.fundingDivSqrtPX96 - tickInfo.cumlFundingDivSqrtPOppX96;
+                    tickInfo.cumlFundingDivSqrtPOppX192 =
+                        s.cumls.fundingDivSqrtPX192 - tickInfo.cumlFundingDivSqrtPOppX192;
                     tickInfo.lpFeeGrowthOutsideX128 = s.cumls.lpFeeGrowthGlobalX128 - tickInfo.lpFeeGrowthOutsideX128;
                 }
 

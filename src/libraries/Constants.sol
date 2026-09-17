@@ -10,6 +10,7 @@ import {POOL_MANAGER, USDC} from "deploy-config/ExternalAddresses.sol";
 uint256 constant Q96 = 0x1000000000000000000000000; // 2^96
 int256 constant INT_Q96 = 0x1000000000000000000000000; // 2^96
 uint256 constant Q128 = 0x100000000000000000000000000000000; // 2^128
+uint256 constant Q192 = 1 << 192;
 uint8 constant Q96_RES = 96;
 uint24 constant E6 = 1e6;
 uint256 constant WAD = 1e18;
