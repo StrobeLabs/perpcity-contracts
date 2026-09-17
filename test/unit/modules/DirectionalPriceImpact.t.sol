@@ -54,8 +54,19 @@ contract DirectionalPriceImpactTest is Test {
         new DirectionalPriceImpact(owner, 0, WAD);
     }
 
+    function test_selectorMatchesLiveV01Interface() public pure {
+        assertEq(
+            DirectionalPriceImpact.sqrtPriceBounds.selector,
+            bytes4(keccak256("sqrtPriceBounds(uint256,uint256,uint256,uint256)"))
+        );
+        assertTrue(
+            DirectionalPriceImpact.sqrtPriceBounds.selector
+                != bytes4(keccak256("sqrtPriceBounds(uint256,uint256,uint256,uint256,uint256)"))
+        );
+    }
+
     function _bounds(uint256 mark, uint256 index) internal view returns (uint256, uint256) {
-        return module.sqrtPriceBounds(_q96(1e18), _q96(index), _q96(1e18), _q96(1e18), _q96(mark));
+        return module.sqrtPriceBounds(_q96(1e18), _q96(index), _q96(mark), _q96(index));
     }
 
     function _q96(uint256 price) internal pure returns (uint256) {

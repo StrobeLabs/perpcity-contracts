@@ -2,9 +2,11 @@
 pragma solidity 0.8.30;
 
 import {Ownable} from "@solady/src/auth/Ownable.sol";
-import {IPriceImpact} from "../interfaces/modules/IPriceImpact.sol";
 import {Q96, WAD} from "../libraries/Constants.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+
+/// @dev ABI used by the live v0.1.0 markets. Do not replace this with HEAD's
+/// five-argument IPriceImpact signature until those markets are redeployed.
 
 /// @title DirectionalPriceImpact
 /// @notice Keeps adverse moves tightly bounded while allowing a bounded move
@@ -12,7 +14,7 @@ import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 /// @dev The returned band never crosses the index. This lets a keeper move a
 ///      stale mark toward the index without granting the opposite direction
 ///      the same widened allowance. Both bounds are WAD-scaled price ratios.
-contract DirectionalPriceImpact is IPriceImpact, Ownable {
+contract DirectionalPriceImpact is Ownable {
     using FixedPointMathLib for uint256;
 
     uint256 public constant MAX_BOUND = WAD - 1;
@@ -40,12 +42,15 @@ contract DirectionalPriceImpact is IPriceImpact, Ownable {
         _setBounds(adverseBound_, convergenceBound_);
     }
 
-    /// @inheritdoc IPriceImpact
-    function sqrtPriceBounds(uint256, uint256 index, uint256, uint256, uint256 markPrice)
+    /// @notice Returns bounds for the deployed four-argument price-impact ABI.
+    /// @dev The deployed markets anchor their mark to the AMM EMA, so the EMA
+    ///      pair is the convergence reference here.
+    function sqrtPriceBounds(uint256, uint256 index, uint256 emaAmmPrice, uint256)
         external
         view
         returns (uint256 sqrtMin, uint256 sqrtMax)
     {
+        uint256 markPrice = emaAmmPrice;
         uint256 markDown = markPrice.mulWad(WAD - adverseBound);
         uint256 markUp = markPrice.mulWad(WAD + adverseBound);
 
