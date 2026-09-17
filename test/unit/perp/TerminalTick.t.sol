@@ -23,7 +23,7 @@ contract TerminalTickTest is Base {
     function setUp() public override {
         super.setUp();
         // initialize at the market's price ceiling (index 1e6, the inclusive factory bound)
-        updateBeacon(1e6 * Q96);
+        updateBeacon(MAX_INDEX_X96);
         perp = Perp(
             PERP_FACTORY.createPerp(
                 PERP_OWNER,
@@ -93,6 +93,7 @@ contract TerminalTickTest is Base {
                 margin: takerMargin,
                 perpDelta: int256(amt0Above),
                 amt1Limit: MAX_AMT1_IN,
+                maxTotalFee: boundUSwapFeeAtIndex(int256(amt0Above), MAX_INDEX_X96),
                 deadline: EXPIRE_AFTER
             })
         );
@@ -113,6 +114,7 @@ contract TerminalTickTest is Base {
                 margin: 100e6,
                 perpDelta: int256(1000),
                 amt1Limit: MAX_AMT1_IN,
+                maxTotalFee: boundUSwapFeeAtIndex(1000, MAX_INDEX_X96),
                 deadline: EXPIRE_AFTER
             })
         );
@@ -126,6 +128,7 @@ contract TerminalTickTest is Base {
                 marginDelta: 0,
                 perpDelta: -int256(amt0Above / 10),
                 amt1Limit: 0,
+                maxTotalFee: boundUSwapFeeAtIndex(-int256(amt0Above / 10), MAX_INDEX_X96),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -139,6 +142,7 @@ contract TerminalTickTest is Base {
                 marginDelta: 0,
                 perpDelta: int256(amt0Above / 20),
                 amt1Limit: MAX_AMT1_IN,
+                maxTotalFee: boundUSwapFeeAtIndex(int256(amt0Above / 20), MAX_INDEX_X96),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })

@@ -155,6 +155,7 @@ contract FundingFragmentationTest is Base {
                 margin: TAKER_1_MARGIN,
                 perpDelta: TAKER_1_PERP_DELTA,
                 amt1Limit: MAX_AMT1_IN,
+                maxTotalFee: boundUSwapFee(TAKER_1_PERP_DELTA),
                 deadline: EXPIRE_AFTER
             })
         );

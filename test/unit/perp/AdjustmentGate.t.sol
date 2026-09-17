@@ -79,6 +79,7 @@ contract AdjustmentGateTest is Base {
                 marginDelta: 0,
                 perpDelta: 0.01e6,
                 amt1Limit: MAX_AMT1_IN,
+                maxTotalFee: boundUSwapFee(0.01e6),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -99,6 +100,7 @@ contract AdjustmentGateTest is Base {
                 marginDelta: 0,
                 perpDelta: -0.8e6,
                 amt1Limit: MIN_AMT1_OUT,
+                maxTotalFee: boundUSwapFee(-0.8e6),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -115,7 +117,13 @@ contract AdjustmentGateTest is Base {
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: posId, marginDelta: -0.5e6, perpDelta: 0, amt1Limit: 0, reduceOnly: false, deadline: EXPIRE_AFTER
+                posId: posId,
+                marginDelta: -0.5e6,
+                perpDelta: 0,
+                amt1Limit: 0,
+                maxTotalFee: 0,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
             })
         );
     }
@@ -135,6 +143,7 @@ contract AdjustmentGateTest is Base {
                 marginDelta: 0,
                 perpDelta: -0.02e6,
                 amt1Limit: MIN_AMT1_OUT,
+                maxTotalFee: boundUSwapFee(-0.02e6),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -157,6 +166,7 @@ contract AdjustmentGateTest is Base {
                 marginDelta: -2e6,
                 perpDelta: -0.1e6,
                 amt1Limit: MIN_AMT1_OUT,
+                maxTotalFee: boundUSwapFee(-0.1e6),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -180,6 +190,7 @@ contract AdjustmentGateTest is Base {
                 marginDelta: -3.5e6,
                 perpDelta: -0.1e6,
                 amt1Limit: MIN_AMT1_OUT,
+                maxTotalFee: boundUSwapFee(-0.1e6),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -197,7 +208,13 @@ contract AdjustmentGateTest is Base {
         USDC.safeApprove(address(perp), 1e6);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: posId, marginDelta: 1e6, perpDelta: 0, amt1Limit: 0, reduceOnly: false, deadline: EXPIRE_AFTER
+                posId: posId,
+                marginDelta: 1e6,
+                perpDelta: 0,
+                amt1Limit: 0,
+                maxTotalFee: 0,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
             })
         );
         vm.stopPrank();
@@ -215,7 +232,12 @@ contract AdjustmentGateTest is Base {
         updateBeacon(INITIAL_INDEX * 2);
 
         OpenTakerParams memory params = OpenTakerParams({
-            holder: TAKER_1_HOLDER, margin: 6e6, perpDelta: 0.8e6, amt1Limit: MAX_AMT1_IN, deadline: EXPIRE_AFTER
+            holder: TAKER_1_HOLDER,
+            margin: 6e6,
+            perpDelta: 0.8e6,
+            amt1Limit: MAX_AMT1_IN,
+            maxTotalFee: boundUSwapFee(0.8e6),
+            deadline: EXPIRE_AFTER
         });
         deal(USDC, TAKER_1_OPENER, 6e6);
         vm.startPrank(TAKER_1_OPENER);
@@ -241,7 +263,12 @@ contract AdjustmentGateTest is Base {
         updateBeacon(INITIAL_INDEX * 21 / 20);
 
         OpenTakerParams memory params = OpenTakerParams({
-            holder: TAKER_2_HOLDER, margin: 6e6, perpDelta: -0.8e6, amt1Limit: MIN_AMT1_OUT, deadline: EXPIRE_AFTER
+            holder: TAKER_2_HOLDER,
+            margin: 6e6,
+            perpDelta: -0.8e6,
+            amt1Limit: MIN_AMT1_OUT,
+            maxTotalFee: boundUSwapFee(-0.8e6),
+            deadline: EXPIRE_AFTER
         });
         deal(USDC, TAKER_2_OPENER, 6e6);
         vm.startPrank(TAKER_2_OPENER);
@@ -258,7 +285,12 @@ contract AdjustmentGateTest is Base {
         updateBeacon(INITIAL_INDEX * 2);
 
         OpenTakerParams memory params = OpenTakerParams({
-            holder: TAKER_1_HOLDER, margin: 6e6, perpDelta: 0.4e6, amt1Limit: MAX_AMT1_IN, deadline: EXPIRE_AFTER
+            holder: TAKER_1_HOLDER,
+            margin: 6e6,
+            perpDelta: 0.4e6,
+            amt1Limit: MAX_AMT1_IN,
+            maxTotalFee: boundUSwapFee(0.4e6),
+            deadline: EXPIRE_AFTER
         });
         deal(USDC, TAKER_1_OPENER, 6e6);
         vm.startPrank(TAKER_1_OPENER);
@@ -275,6 +307,7 @@ contract AdjustmentGateTest is Base {
             marginDelta: 0,
             perpDelta: 0.4e6,
             amt1Limit: MAX_AMT1_IN,
+            maxTotalFee: boundUSwapFee(0.4e6),
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
@@ -311,7 +344,13 @@ contract AdjustmentGateTest is Base {
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: posId, marginDelta: -1e6, perpDelta: 0, amt1Limit: 0, reduceOnly: false, deadline: EXPIRE_AFTER
+                posId: posId,
+                marginDelta: -1e6,
+                perpDelta: 0,
+                amt1Limit: 0,
+                maxTotalFee: 0,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
             })
         );
 
@@ -325,6 +364,7 @@ contract AdjustmentGateTest is Base {
                 marginDelta: 0,
                 perpDelta: 0.01e6,
                 amt1Limit: MAX_AMT1_IN,
+                maxTotalFee: boundUSwapFee(0.01e6),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -350,7 +390,13 @@ contract AdjustmentGateTest is Base {
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: posId, marginDelta: -0.5e6, perpDelta: 0, amt1Limit: 0, reduceOnly: false, deadline: EXPIRE_AFTER
+                posId: posId,
+                marginDelta: -0.5e6,
+                perpDelta: 0,
+                amt1Limit: 0,
+                maxTotalFee: 0,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
             })
         );
     }

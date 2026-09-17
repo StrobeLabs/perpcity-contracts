@@ -78,6 +78,7 @@ contract PreviewPositionTest is Base {
                 marginDelta: 0,
                 perpDelta: 0,
                 amt1Limit: 0,
+                maxTotalFee: 0,
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })

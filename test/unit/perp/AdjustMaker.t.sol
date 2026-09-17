@@ -502,7 +502,12 @@ contract AdjustMakerTest is Base {
         USDC.safeApprove(address(perp), 30e6);
         perp.openTaker(
             OpenTakerParams({
-                holder: TAKER_1_HOLDER, margin: 30e6, perpDelta: -2.2e6, amt1Limit: MIN_AMT1_OUT, deadline: EXPIRE_AFTER
+                holder: TAKER_1_HOLDER,
+                margin: 30e6,
+                perpDelta: -2.2e6,
+                amt1Limit: MIN_AMT1_OUT,
+                maxTotalFee: boundUSwapFee(-2.2e6),
+                deadline: EXPIRE_AFTER
             })
         );
         vm.stopPrank();

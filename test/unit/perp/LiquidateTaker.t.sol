@@ -168,13 +168,15 @@ contract LiquidateTakerTest is Base {
         // taker2 is short and in profit after the crash; partially closing swaps fees
         // through accrueSwapFees while bad debt is outstanding
         uint128 closeAmount = fullTakerAmount(taker2PosId) / 2;
+        int256 perpDelta = int256(uint256(closeAmount));
         vm.prank(TAKER_2_HOLDER);
         perp.adjustTaker(
             AdjustTakerParams({
                 posId: taker2PosId,
                 marginDelta: 0,
-                perpDelta: int256(uint256(closeAmount)),
+                perpDelta: perpDelta,
                 amt1Limit: MAX_AMT1_IN,
+                maxTotalFee: boundUSwapFee(perpDelta),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -225,6 +227,7 @@ contract LiquidateTakerTest is Base {
                 marginDelta: -int128(withdrawal),
                 perpDelta: 0,
                 amt1Limit: 0,
+                maxTotalFee: 0,
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })

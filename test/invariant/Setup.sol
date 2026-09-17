@@ -23,9 +23,10 @@ import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {Store} from "./Store/Store.sol";
 import {ActorManager} from "./handlers/ActorManager.sol";
 import {Modules, WithdrawalConfig} from "../../src/libraries/Structs.sol";
+import {SwapFeeUtils} from "../utils/SwapFeeUtils.sol";
 
 /// @dev Test-framework-free market deployment for the Echidna invariant harness.
-abstract contract Setup is Hevm {
+abstract contract Setup is Hevm, SwapFeeUtils {
     uint256 internal constant INITIAL_INDEX = 50 * Q96;
     address internal constant TEST_PERP_GUARD_HOOK = address(0x0000000000000000000000000000000000002AA0);
     uint24 internal constant EMA_WINDOW = 15 minutes;

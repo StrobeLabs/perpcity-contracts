@@ -53,7 +53,7 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 /// @dev TAKER POSITIONS
 /// Takers use AMM swaps to buy or sell perp exposure. Positive perp delta is long exposure; negative perp delta is
 /// short exposure. Taker open interest is updated from the position's signed perp balance and must remain within maker
-/// supplied capacity. Amount limits bound the USD paid on buys or received on sells.
+/// supplied capacity. Amount limits bound the USD paid on buys or received on sells, and maxTotalFee bounds swap fees.
 ///
 /// Taker swaps are all-or-nothing: if the AMM does not fill the requested perp delta exactly, the trade reverts. Closing
 /// a taker position requires reducing perp exposure to zero; remaining USD equity is paid out or bad debt is accounted.
@@ -410,6 +410,7 @@ library PerpLogic {
 
         SwapResult memory sr = PerpAmmLogic.swap(s, poolId, p.perpDelta, snap);
         checkTakerAmountLimits(sr.delta, p.amt1Limit);
+        if (sr.totalFeeAmt.toUint256() > p.maxTotalFee) revert MaxTotalFeeExceeded();
 
         applyTakerSwapState(s, snap, 0, sr.delta.amount0(), sr);
 
@@ -465,6 +466,7 @@ library PerpLogic {
 
         SwapResult memory sr = PerpAmmLogic.swap(s, poolId, p.perpDelta, snap);
         checkTakerAmountLimits(sr.delta, p.amt1Limit);
+        if (sr.totalFeeAmt.toUint256() > p.maxTotalFee) revert MaxTotalFeeExceeded();
 
         int128 oldPerpBalance = pos.delta.amount0();
         Delta netDelta = pos.delta + sr.delta;

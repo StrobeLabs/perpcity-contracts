@@ -205,6 +205,7 @@ contract PhysicalCapacityTest is Base {
                 marginDelta: 0,
                 perpDelta: -TAKER_1_PERP_DELTA,
                 amt1Limit: 0,
+                maxTotalFee: boundUSwapFee(-TAKER_1_PERP_DELTA),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -236,6 +237,7 @@ contract PhysicalCapacityTest is Base {
                 marginDelta: 0,
                 perpDelta: -TAKER_2_PERP_DELTA,
                 amt1Limit: MAX_AMT1_IN,
+                maxTotalFee: boundUSwapFee(-TAKER_2_PERP_DELTA),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -319,6 +321,7 @@ contract PhysicalCapacityTest is Base {
                 marginDelta: 0,
                 perpDelta: -TAKER_1_PERP_DELTA,
                 amt1Limit: 0,
+                maxTotalFee: boundUSwapFee(-TAKER_1_PERP_DELTA),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -361,6 +364,7 @@ contract PhysicalCapacityTest is Base {
             margin: 30e6,
             perpDelta: -shortAmount.toInt256(),
             amt1Limit: 0,
+            maxTotalFee: boundUSwapFee(-shortAmount.toInt256()),
             deadline: EXPIRE_AFTER
         });
         deal(USDC, TAKER_2_OPENER, params.margin);
@@ -486,6 +490,7 @@ contract PhysicalCapacityTest is Base {
                 marginDelta: 0,
                 perpDelta: -TAKER_1_PERP_DELTA,
                 amt1Limit: 0,
+                maxTotalFee: boundUSwapFee(-TAKER_1_PERP_DELTA),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -609,6 +614,7 @@ contract PhysicalCapacityTest is Base {
                 marginDelta: 0,
                 perpDelta: -TAKER_1_PERP_DELTA,
                 amt1Limit: 0,
+                maxTotalFee: boundUSwapFee(-TAKER_1_PERP_DELTA),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -620,6 +626,7 @@ contract PhysicalCapacityTest is Base {
                 marginDelta: 0,
                 perpDelta: -TAKER_2_PERP_DELTA,
                 amt1Limit: MAX_AMT1_IN,
+                maxTotalFee: boundUSwapFee(-TAKER_2_PERP_DELTA),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -677,6 +684,7 @@ contract PhysicalCapacityTest is Base {
             margin: 30e6,
             perpDelta: longAmount.toInt256(),
             amt1Limit: MAX_AMT1_IN,
+            maxTotalFee: boundUSwapFee(longAmount.toInt256()),
             deadline: EXPIRE_AFTER
         });
         deal(USDC, TAKER_1_OPENER, params.margin);
@@ -707,6 +715,7 @@ contract PhysicalCapacityTest is Base {
                 marginDelta: 0,
                 perpDelta: increase,
                 amt1Limit: MAX_AMT1_IN,
+                maxTotalFee: boundUSwapFee(increase),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -744,6 +753,7 @@ contract PhysicalCapacityTest is Base {
                 marginDelta: 0,
                 perpDelta: -TAKER_1_PERP_DELTA,
                 amt1Limit: 0,
+                maxTotalFee: boundUSwapFee(-TAKER_1_PERP_DELTA),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -785,6 +795,7 @@ contract PhysicalCapacityTest is Base {
                 marginDelta: 0,
                 perpDelta: increase,
                 amt1Limit: MAX_AMT1_IN,
+                maxTotalFee: boundUSwapFee(increase),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -882,6 +893,7 @@ contract PhysicalCapacityTest is Base {
                 marginDelta: 0,
                 perpDelta: -TAKER_1_PERP_DELTA,
                 amt1Limit: 0,
+                maxTotalFee: boundUSwapFee(-TAKER_1_PERP_DELTA),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })

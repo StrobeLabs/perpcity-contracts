@@ -96,6 +96,7 @@ contract BackstopTakerTest is Base {
                 marginDelta: marginDelta,
                 perpDelta: 0,
                 amt1Limit: 0,
+                maxTotalFee: 0,
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })

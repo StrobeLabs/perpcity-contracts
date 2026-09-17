@@ -496,6 +496,7 @@ contract PriceImpactConvergenceTest is Base {
             margin: margin,
             perpDelta: perpDelta,
             amt1Limit: perpDelta > 0 ? MAX_AMT1_IN : MIN_AMT1_OUT,
+            maxTotalFee: boundUSwapFee(perpDelta),
             deadline: EXPIRE_AFTER
         });
     }
@@ -543,6 +544,7 @@ contract PriceImpactConvergenceTest is Base {
                 marginDelta: 0,
                 perpDelta: perpDelta,
                 amt1Limit: perpDelta > 0 ? MAX_AMT1_IN : MIN_AMT1_OUT,
+                maxTotalFee: boundUSwapFee(perpDelta),
                 reduceOnly: true,
                 deadline: EXPIRE_AFTER
             })

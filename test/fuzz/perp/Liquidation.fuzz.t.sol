@@ -13,8 +13,7 @@ contract LiquidationFuzzTest is BaseFuzz {
     /// forge-config: ci.fuzz.runs = 30000
     function testFuzz_taker_notLiquidatable_at_open(uint128 marginRaw, int256 perpDeltaRaw) public {
         uint128 takerMargin = uint128(_bound(uint256(marginRaw), uint256(MIN_TAKER_MARGIN) * 2, 50e6));
-        int256 perpDelta = _bound(perpDeltaRaw, -0.3e6, 0.3e6);
-        if (perpDelta == 0) perpDelta = 1;
+        int256 perpDelta = _boundPerpDelta(perpDeltaRaw, 0.3e6);
 
         (, Perp perp,) = deployBeaconAndPerp();
         openMaker(perp, OPEN_MAKER_CALLER, MAKER_HOLDER, MAKER_MARGIN, LIQUIDITY, TICK_LOWER, TICK_UPPER);
@@ -29,6 +28,7 @@ contract LiquidationFuzzTest is BaseFuzz {
                 margin: takerMargin,
                 perpDelta: perpDelta,
                 amt1Limit: perpDelta > 0 ? MAX_AMT1_IN : 1,
+                maxTotalFee: boundUSwapFee(perpDelta),
                 deadline: EXPIRE_AFTER
             })
         ) returns (
@@ -68,8 +68,7 @@ contract LiquidationFuzzTest is BaseFuzz {
     /// forge-config: ci.fuzz.runs = 30000
     function testFuzz_backstop_healthyPositionReverts(uint128 marginRaw, int256 perpDeltaRaw) public {
         uint128 takerMargin = uint128(_bound(uint256(marginRaw), uint256(MIN_TAKER_MARGIN) * 5, 50e6));
-        int256 perpDelta = _bound(perpDeltaRaw, -0.2e6, 0.2e6);
-        if (perpDelta == 0) perpDelta = 1;
+        int256 perpDelta = _boundPerpDelta(perpDeltaRaw, 0.2e6);
 
         (, Perp perp,) = deployBeaconAndPerp();
         openMaker(perp, OPEN_MAKER_CALLER, MAKER_HOLDER, MAKER_MARGIN, LIQUIDITY, TICK_LOWER, TICK_UPPER);
@@ -84,6 +83,7 @@ contract LiquidationFuzzTest is BaseFuzz {
                 margin: takerMargin,
                 perpDelta: perpDelta,
                 amt1Limit: perpDelta > 0 ? MAX_AMT1_IN : 1,
+                maxTotalFee: boundUSwapFee(perpDelta),
                 deadline: EXPIRE_AFTER
             })
         ) returns (

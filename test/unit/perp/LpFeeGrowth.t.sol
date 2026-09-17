@@ -172,6 +172,7 @@ contract LpFeeGrowthTest is Base {
                 margin: margin,
                 perpDelta: perpDelta,
                 amt1Limit: perpDelta > 0 ? MAX_AMT1_IN : MIN_AMT1_OUT,
+                maxTotalFee: boundUSwapFeeAtIndex(perpDelta, MAX_DEFAULT_SWAP_INDEX, E6),
                 deadline: EXPIRE_AFTER
             })
         );

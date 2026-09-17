@@ -245,6 +245,7 @@ contract BoundedMarkPriceTest is Base {
                 marginDelta: 0,
                 perpDelta: -size,
                 amt1Limit: MIN_AMT1_OUT,
+                maxTotalFee: boundUSwapFee(-size),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -296,6 +297,7 @@ contract BoundedMarkPriceTest is Base {
                 margin: margin,
                 perpDelta: perpDelta,
                 amt1Limit: perpDelta > 0 ? MAX_AMT1_IN : MIN_AMT1_OUT,
+                maxTotalFee: boundUSwapFee(perpDelta),
                 deadline: EXPIRE_AFTER
             })
         );

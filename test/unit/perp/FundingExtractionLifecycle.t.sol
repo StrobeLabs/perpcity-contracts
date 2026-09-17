@@ -34,6 +34,7 @@ contract FundingExtractionLifecycleTest is Base {
     uint128 internal constant HONEST_LIQUIDITY = 10_000_000;
     uint128 internal constant TAKER_MARGIN = 100e6;
     int256 internal constant TAKER_PERP_DELTA = 50;
+    uint256 internal constant INDEX = 100_000 * Q96;
     int24 internal constant TICK_LOWER = 113_340;
     int24 internal constant TICK_UPPER = 116_940;
 
@@ -49,7 +50,7 @@ contract FundingExtractionLifecycleTest is Base {
         super.setUp();
 
         Modules memory productionModules = Modules({
-            beacon: new FixedBeacon(100_000 * Q96),
+            beacon: new FixedBeacon(INDEX),
             fees: new ProductionFees(
                 address(this),
                 100,
@@ -107,6 +108,7 @@ contract FundingExtractionLifecycleTest is Base {
                 margin: TAKER_MARGIN,
                 perpDelta: TAKER_PERP_DELTA,
                 amt1Limit: type(uint256).max,
+                maxTotalFee: boundUSwapFeeAtIndex(TAKER_PERP_DELTA, INDEX),
                 deadline: uint64(block.timestamp)
             })
         );
@@ -164,6 +166,7 @@ contract FundingExtractionLifecycleTest is Base {
                 marginDelta: 0,
                 perpDelta: perpDelta,
                 amt1Limit: perpDelta > 0 ? type(uint256).max : 0,
+                maxTotalFee: boundUSwapFeeAtIndex(perpDelta, INDEX),
                 reduceOnly: true,
                 deadline: uint64(block.timestamp)
             })
