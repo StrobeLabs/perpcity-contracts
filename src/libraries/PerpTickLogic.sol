@@ -41,12 +41,12 @@ library PerpTickLogic {
             // for one-for-zero: include the upper boundary, exclude the lower. Zero-for-one therefore stops
             // at (not past) endingTick, mirroring V4's post-swap tick and avoiding an over-cross.
             if (zeroForOne ? nextTick <= endingTick : nextTick > endingTick) {
-                lpFeeAmt += accrueLpFeeGrowth(s, sqrtPrice, endingSqrtPrice, liquidity, lpFee, zeroForOne);
+                lpFeeAmt += accrueLpFeeGrowth(s, sqrtPrice, endingSqrtPrice, liquidity, lpFee);
                 break;
             }
 
             uint160 nextSqrtPrice = TickMath.getSqrtPriceAtTick(nextTick);
-            lpFeeAmt += accrueLpFeeGrowth(s, sqrtPrice, nextSqrtPrice, liquidity, lpFee, zeroForOne);
+            lpFeeAmt += accrueLpFeeGrowth(s, sqrtPrice, nextSqrtPrice, liquidity, lpFee);
 
             isInitialized = nextInitialized;
             tick = nextTick;
@@ -80,12 +80,12 @@ library PerpTickLogic {
         uint160 sqrtPriceA,
         uint160 sqrtPriceB,
         uint128 liquidity,
-        uint24 lpFee,
-        bool zeroForOne
+        uint24 lpFee
     ) internal returns (uint256 feeAmt) {
         if (sqrtPriceA == sqrtPriceB || liquidity == 0 || lpFee == 0) return 0;
 
-        uint256 volume = SqrtPriceMath.getAmount1Delta(sqrtPriceA, sqrtPriceB, liquidity, !zeroForOne);
+        bool roundUp = sqrtPriceB > sqrtPriceA;
+        uint256 volume = SqrtPriceMath.getAmount1Delta(sqrtPriceA, sqrtPriceB, liquidity, roundUp);
         feeAmt = volume.fullMulDivUp(lpFee, E6);
         if (feeAmt != 0) {
             unchecked {
