@@ -14,6 +14,7 @@ import {
     Capacity,
     Cumulatives,
     FeeFund,
+    FundingState,
     Maker,
     Modules,
     OpenInterest,
@@ -85,6 +86,9 @@ interface IPerp {
 
     /// @notice The market's aggregate margin and bad-debt accounting.
     function solvencyState() external view returns (SolvencyState memory);
+
+    /// @notice The aggregate fractional funding base, live maker inventory, and maker liquidity ledgers.
+    function fundingState() external view returns (FundingState memory);
 
     /// @notice The market's open interest.
     function openInterest() external view returns (OpenInterest memory);

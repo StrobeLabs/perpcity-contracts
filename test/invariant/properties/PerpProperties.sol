@@ -13,6 +13,7 @@ import {
     MIN_SWAP_SQRT_PRICE,
     MAX_SWAP_SQRT_PRICE,
     Q96,
+    Q192,
     WAD,
     ONE_DAY
 } from "../../../src/libraries/Constants.sol";
@@ -30,6 +31,7 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
     using FixedPointMathLib for *;
 
     uint256 internal constant SOLVENCY_ROUNDING_TOLERANCE = 1024;
+    int256 internal constant CLAIM_ROUNDING_TOLERANCE = 1;
     /// @dev Funding dust allowed per settled or pending term (see property_fundingConserved).
     uint256 internal constant FUNDING_ROUNDING_PER_TERM = 4;
 
@@ -251,8 +253,7 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         return perp.nextPosId() >= preNextPosId;
     }
 
-    /// @dev The aggregate ledgers are exact sums over the active set: taker perp balances by side make up open
-    /// interest, and the per-maker capacity records make up capacity (both ledgers move by the same whole atoms).
+    /// @dev Open interest and capacity equal their active-position sums.
     function property_oiAndCapacityMatchPositions() internal view returns (bool) {
         OpenInterest memory oi;
         Capacity memory cap;
@@ -375,6 +376,17 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         return intermediate.fullMulDiv(1 << 64, sqrtPriceAX96);
     }
 
+    /// @dev Test-side mirror of the funding inventory basis.
+    function _inventoryPerLiquidityX96(uint160 sqrtPrice, uint160 sqrtLower, uint160 sqrtUpper)
+        private
+        pure
+        returns (int256)
+    {
+        if (sqrtPrice >= sqrtUpper) return 0;
+        uint160 effectiveLower = sqrtPrice < sqrtLower ? sqrtLower : sqrtPrice;
+        return int256(Q192 / effectiveLower - Q192 / sqrtUpper);
+    }
+
     /// @dev Walks the pool's initialized ticks, folding liquidityNet into the active liquidity of each
     /// interval. Returns false in netsToZero if liquidityNet does not sum to zero across all of them.
     function _traversePool(PoolId poolId, uint160 sqrtPrice)
@@ -483,11 +495,7 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         return store.cumlRealizedDeficits() == consumed + perp.solvencyState().badDebt + repaid;
     }
 
-    /// @dev Conservation of funding: what the write paths settled into margin plus what active positions still
-    /// carry as pending nets to zero. Two dust sources keep it from being exact: every term rounds toward positive
-    /// infinity on its own, and makers are funded on exact liquidity math while takers are funded on what the pool
-    /// actually moved, so the pool's perp rounding surplus is funded by nobody (bounded by that surplus times the
-    /// distance the funding accumulator travelled). Vacuous while the beacon read fails, since nothing can accrue.
+    /// @dev Funding cannot create claims; protocol surplus remains within the legacy rounding tolerance.
     function property_fundingConserved() internal view returns (bool) {
         try perp.readBeaconIndex(beacon) {}
         catch {
@@ -495,17 +503,59 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         }
 
         uint256[] memory active = store.activePositions();
-        int256 total = store.settledFunding();
+        int256 netFunding = store.settledFunding();
         for (uint256 i = 0; i < active.length; i++) {
-            total += perp.previewPosition(active[i]).pendingFunding;
+            netFunding += perp.previewPosition(active[i]).pendingFunding;
         }
+        if (netFunding < -CLAIM_ROUNDING_TOLERANCE) return false;
+        if (netFunding <= 0) return true;
+
         uint256 tolerance = FUNDING_ROUNDING_PER_TERM * (store.fundingSettlementCount() + active.length)
             + _unfundedPerp(active).fullMulDivUp(_fundingTravelX96(), Q96);
-        return total.abs() <= tolerance;
+        return uint256(netFunding) <= tolerance;
     }
 
-    /// @dev Perp atoms the pool holds that no position is funded on: the net funded exposure of the active set,
-    /// zero but for pool rounding, plus one atom per position for this estimate's own inventory flooring.
+    /// @dev FundingState equals its active-position sums.
+    function property_fundingStateMatchesPositions() internal view returns (bool) {
+        (, uint160 sqrtPrice,,) = perp.poolState();
+        FundingState memory expected;
+        uint256[] memory active = store.activePositions();
+        for (uint256 i; i < active.length; ++i) {
+            expected.baseX96 += perp.positions(active[i]).fundingBaseX96;
+
+            Maker memory maker = perp.makerDetails(active[i]);
+            if (maker.liquidity == 0) continue;
+            expected.makerLiquidity += maker.liquidity;
+            expected.inventoryX96 += int256(uint256(maker.liquidity))
+            * _inventoryPerLiquidityX96(
+                sqrtPrice, TickMath.getSqrtPriceAtTick(maker.tickLower), TickMath.getSqrtPriceAtTick(maker.tickUpper)
+            );
+        }
+
+        FundingState memory actual = perp.fundingState();
+        return expected.baseX96 == actual.baseX96 && expected.inventoryX96 == actual.inventoryX96
+            && expected.makerLiquidity == actual.makerLiquidity;
+    }
+
+    /// @dev Active position equity cannot exceed margin plus recognised bad debt.
+    function property_activeEquityCovered() internal view returns (bool) {
+        try perp.readBeaconIndex(beacon) {}
+        catch {
+            return true;
+        }
+
+        int256 totalEquity;
+        uint256[] memory active = store.activePositions();
+        for (uint256 i; i < active.length; i++) {
+            totalEquity += perp.previewPosition(active[i]).equity;
+        }
+        SolvencyState memory solvency = perp.solvencyState();
+        int256 backing = int256(uint256(solvency.totalMargin) + uint256(solvency.badDebt));
+        return totalEquity <= backing + CLAIM_ROUNDING_TOLERANCE;
+    }
+
+    /// @dev Legacy estimate retained only for property_fundingConserved's historical tolerance. The production
+    /// funding ledger uses fractional base and inventory plus the global correction instead of this raw estimate.
     function _unfundedPerp(uint256[] memory active) private view returns (uint256) {
         (, uint160 sqrtP,,) = perp.poolState();
         int256 exposure;

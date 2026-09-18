@@ -16,10 +16,12 @@ it alongside any change here.
 module set; the pool id is passed in as a bare argument (immutables are unreadable under delegatecall).
 Per-position state is split across three mappings keyed by the same `posId`:
 
-- `positions[id]` — `Position`: signed `delta` (perp/USD inventory or debt), `margin`, and
-  `lastCumlFundingX96`. Margin ratios are never stored on positions.
+- `positions[id]` — `Position`: signed `delta` (perp/USD inventory or debt), `margin`,
+  `lastCumlFundingX96`, and the X96 fractional `fundingBaseX96` ledger. `delta` remains the raw V4 balance used
+  for execution, PnL, and capacity; margin ratios are never stored on positions.
 - `makers[id]` — `Maker`: tick range, `liquidity`, LP-fee and utilization-earning checkpoints, per-maker
-  `Capacity`, X64 capacity rounding remainders, and `MakerFunding` checkpoints.
+  `Capacity`, X64 capacity rounding remainders, `MakerFunding` checkpoints, and the global
+  `lastFundingCorrectionX128` checkpoint.
 - `takers[id]` — `Taker`: utilization-payment checkpoints.
 
 **Position type is derived, not stored:** `makers[id].liquidity != 0` means maker, otherwise taker. `Perp` guards
@@ -29,7 +31,8 @@ conversion changes which detail struct is populated.
 
 Aggregates: `oi` (long/short taker OI), `cap` (maker-supplied capacity), `emas` + `cumls` + `rates` (price and
 rate accounting), `feeFund` (`insurance`/`creatorFees`/`protocolFees`, all `uint80`), `solvencyState`
-(`badDebt` + `totalMargin`, one slot), `ticks[tick]` (per-tick funding and LP-fee outside-growth).
+(`badDebt` + `totalMargin`, one slot), `ticks[tick]` (per-tick funding and LP-fee outside-growth), and
+`fundingState` (exact active sums of funded base, fractional maker inventory, and maker liquidity).
 
 `totalMargin` is withdrawable active collateral: settled margin, unclaimed position profits, and insurance
 already consumed to cover realized losses. `accountedTvl()` = `totalMargin` + all three fee buckets.
@@ -61,10 +64,18 @@ settlement share the same math by construction. Keep them in lockstep.
 - Funding is per-day per unit of USD exposure, `1e18`-scaled, from the `IFunding` module. Positive means longs
   pay shorts. Settled against margin on adjust / liquidate / backstop / close / convert: positive funding is
   subtracted, negative credits.
-- Taker funding checkpoints off `cumls.fundingX96`. Maker funding is range-dependent and reconstructed from
-  `TickInfo` outside-growth at the range bounds (`makerCumlFunding` → `MakerFunding{below, within,
-  divSqrtPriceWithin}`), which is why `PerpTickLogic.crossTicksAndAccrueLpFees` must replay every tick crossing
-  a swap performs.
+- `PerpFundingLogic` keeps funding separate from raw V4 principal. Each position carries fractional
+  `fundingBaseX96`; maker inventory uses one quantized `Q192 / sqrtPriceX96` basis that is exactly additive
+  across liquidity fragments. Liquidity changes add equal-and-opposite base and inventory terms, swaps update
+  aggregate inventory on that same basis, and conversion preserves the position's fractional base.
+- Taker/base funding checkpoints off `cumls.fundingX96`. Maker inventory funding is range-dependent and
+  reconstructed from `TickInfo` outside-growth at the range bounds (`makerCumlFunding` →
+  `MakerFunding{below, within, divSqrtPriceWithin}`), which is why
+  `PerpTickLogic.crossTicksAndAccrueLpFees` must replay every tick crossing a swap performs.
+- Any aggregate base-plus-inventory discrepancy is assessed through `fundingCorrectionX128`, distributed over
+  active maker liquidity. Both divisions round toward positive assessments, so settlement order and maker
+  fragmentation cannot turn principal rounding into an unbacked funding claim. A final close settles first,
+  then clears the position's residual fractional base.
 - Utilization fees flow takers → makers over time, tracked by the paired
   `long/shortUtilPaymentsX96` (takers owe) and `long/shortUtilEarningsX96` (makers earn) cumulatives.
 - `Perp` supplies utilization to `IFees.utilFees` as an **E6 bucket floored** from `openInterest / capacity`.
@@ -265,7 +276,8 @@ USDC custody (ingress = Perp + controller balances + payouts booked from the con
 `InstantPayout`/`ClaimReleased`/`ClaimReduced` events), OI and capacity as exact sums over active positions,
 the health denominator bracketed by each position's own balance sheet at the mark (net perp exposure ≤ value ≤
 max(assets, liabilities), sold perps counted once), insurance/bad-debt exclusivity, the swap-band price bounds,
-the claim lifecycle, and — against a pre-call snapshot
+the claim lifecycle, nonnegative aggregate settled-plus-pending funding, `fundingState` matching sums over active
+positions, active equity not exceeding `totalMargin + badDebt`, and — against a pre-call snapshot
 `HandlerBase._call` takes — that `nextPosId`, the LP-fee/utilization cumulatives, and `rates.lastTouch` never
 decrease. Handlers include partial maker removals (`reduceLiquidity`). Adding a handler changes the
 reachable state space — re-check the CI invariant budget in `justfile` (`invariant-ci`: `--test-limit 64000`,

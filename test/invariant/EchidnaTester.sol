@@ -136,6 +136,14 @@ contract EchidnaTester is PerpProperties {
         return property_fundingConserved();
     }
 
+    function echidna_fundingStateMatchesPositions() public view returns (bool) {
+        return property_fundingStateMatchesPositions();
+    }
+
+    function echidna_activeEquityCovered() public view returns (bool) {
+        return property_activeEquityCovered();
+    }
+
     function echidna_noUnexpectedRevert() public view returns (bool) {
         return property_noUnexpectedRevert();
     }

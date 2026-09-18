@@ -36,8 +36,8 @@
 
 12. Conservation of aggregated trading PnL
 
-13. Conservation of funding: settled funding + $`\sum`$ active positions' pending funding $`\approx`$ 0,
-    up to settlement rounding and the pool's unfunded perp dust
+13. Funding cannot create claims: settled + pending funding $`\ge -1`$ USDC atom. Protocol surplus remains
+    within the existing rounding tolerance.
 
 14. Cumulative realized deficits = insurance consumed + outstanding bad debt + cumulative bad debt repaid
 
@@ -75,3 +75,7 @@
     - netExposure = |a0 + perps| $`\cdot`$ mark
     - assets = perps $`\cdot`$ mark + usd + max(a0, 0) $`\cdot`$ mark + max(a1, 0)
     - liabilities = max(-a0, 0) $`\cdot`$ mark + max(-a1, 0)
+
+27. $`\sum`$ active positions' preview equity $`\le`$ totalMargin + badDebt + 1 USDC atom.
+
+28. FundingState equals the sum of active positions' funding bases, maker inventory, and maker liquidity.
