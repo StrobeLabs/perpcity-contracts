@@ -2,10 +2,10 @@
 pragma solidity 0.8.30;
 
 import {Test, stdError} from "forge-std/Test.sol";
-import {PerpAmmLogic} from "../../../src/libraries/PerpAmmLogic.sol";
-import {PerpLogic} from "../../../src/libraries/PerpLogic.sol";
-import {PerpStorage, SolvencyState, FeeFund, SwapResult} from "../../../src/libraries/Structs.sol";
-import "../../../src/libraries/Errors.sol";
+import {PerpAmmLogic} from "src/libraries/PerpAmmLogic.sol";
+import {PerpLogic} from "src/libraries/PerpLogic.sol";
+import {PerpStorage, SolvencyState, FeeFund, SwapResult} from "src/libraries/Structs.sol";
+import "src/libraries/Errors.sol";
 
 /// @dev Minimal harness exposing the internal `PerpAmmLogic.accrueSwapFees` and
 /// `PerpLogic.removeSwapFeesFromMargin` over a controllable `PerpStorage`, so the swap-fee

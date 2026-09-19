@@ -2,11 +2,11 @@
 pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
-import {WithdrawalController} from "../../../src/WithdrawalController.sol";
+import {WithdrawalController} from "src/WithdrawalController.sol";
 import {MockPerp} from "../../mocks/Perp.sol";
-import {Claim, ClaimStatus, ExitRateLimit, WithdrawalConfig} from "../../../src/libraries/Structs.sol";
-import {USDC} from "../../../src/libraries/Constants.sol";
-import "../../../src/libraries/Errors.sol";
+import {Claim, ClaimStatus, ExitRateLimit, WithdrawalConfig} from "src/libraries/Structs.sol";
+import {USDC} from "src/libraries/Constants.sol";
+import "src/libraries/Errors.sol";
 import {
     ClaimCreated,
     ClaimReduced,
@@ -14,7 +14,7 @@ import {
     InstantPayout,
     RateLimitSet,
     ChallengeWindowSet
-} from "../../../src/libraries/Events.sol";
+} from "src/libraries/Events.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 
 /// @dev Exercises the controller in isolation: the "perp" is a mock whose address we prank, and USDC is

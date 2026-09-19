@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IPricing} from "../../src/interfaces/modules/IPricing.sol";
+import {IPricing} from "src/interfaces/modules/IPricing.sol";
 import {FixedPointMathLib} from "solady/utils/FixedPointMathLib.sol";
 
 /// @title Pricing

@@ -3,8 +3,8 @@ pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
 import {Pricing} from "../../mocks/Pricing.sol";
-import {Pricing as PricingModule} from "../../../src/modules/Pricing.sol";
-import {WAD} from "../../../src/libraries/Constants.sol";
+import {Pricing as PricingModule} from "src/modules/Pricing.sol";
+import {WAD} from "src/libraries/Constants.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 

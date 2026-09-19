@@ -4,7 +4,7 @@ pragma solidity 0.8.30;
 import {Test} from "forge-std/Test.sol";
 import {CustomRevert} from "@uniswap/v4-core/src/libraries/CustomRevert.sol";
 import {PostconditionsBase} from "../../invariant/handlers/postconditions/PostconditionsBase.sol";
-import {MarginRatioTooLow, NotLiquidatable} from "../../../src/libraries/Errors.sol";
+import {MarginRatioTooLow, NotLiquidatable} from "src/libraries/Errors.sol";
 
 contract UnwrapHarness is PostconditionsBase {
     function unwrapPublic(bytes memory data) external pure returns (bytes memory) {

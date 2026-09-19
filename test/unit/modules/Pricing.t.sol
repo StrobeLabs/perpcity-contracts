@@ -3,8 +3,8 @@ pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
-import {Pricing} from "../../../src/modules/Pricing.sol";
-import {Q96, WAD} from "../../../src/libraries/Constants.sol";
+import {Pricing} from "src/modules/Pricing.sol";
+import {Q96, WAD} from "src/libraries/Constants.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 
 contract PricingTest is Test {

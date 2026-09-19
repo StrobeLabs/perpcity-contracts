@@ -3,8 +3,8 @@ pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
-import {IProtocolFeeManager} from "../../../src/interfaces/IProtocolFeeManager.sol";
-import {MAX_PROTOCOL_FEE} from "../../../src/libraries/Constants.sol";
+import {IProtocolFeeManager} from "src/interfaces/IProtocolFeeManager.sol";
+import {MAX_PROTOCOL_FEE} from "src/libraries/Constants.sol";
 
 contract ProtocolFeeManagerTest is Base {
     uint256 public constant VALID_NEW_PROTOCOL_FEE = MAX_PROTOCOL_FEE - 1;

@@ -1,24 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Perp} from "../src/Perp.sol";
-import "../src/libraries/Constants.sol";
+import {Perp} from "src/Perp.sol";
+import "src/libraries/Constants.sol";
 import {Test} from "forge-std/Test.sol";
 import {WithdrawalGovernance} from "./utils/WithdrawalGovernance.sol";
-import "../src/libraries/Structs.sol";
+import "src/libraries/Structs.sol";
 import {Fees} from "./mocks/Fees.sol";
 import {Funding} from "./mocks/Funding.sol";
-import {PerpFactory} from "../src/PerpFactory.sol";
-import {WithdrawalController} from "../src/WithdrawalController.sol";
+import {PerpFactory} from "src/PerpFactory.sol";
+import {WithdrawalController} from "src/WithdrawalController.sol";
 import {Pricing} from "./mocks/Pricing.sol";
 import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
-import {ModuleRegistry} from "../src/ModuleRegistry.sol";
-import {AccountingToken} from "../src/AccountingToken.sol";
-import {Modules} from "../src/libraries/Structs.sol";
+import {ModuleRegistry} from "src/ModuleRegistry.sol";
+import {AccountingToken} from "src/AccountingToken.sol";
+import {Modules} from "src/libraries/Structs.sol";
 import {PriceImpact} from "./mocks/PriceImpact.sol";
 import {MarginRatios} from "./mocks/MarginRatios.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {ProtocolFeeManager} from "../src/ProtocolFeeManager.sol";
+import {ProtocolFeeManager} from "src/ProtocolFeeManager.sol";
 import {BeaconRegistry} from "@strobe/beacons/src/BeaconRegistry.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";

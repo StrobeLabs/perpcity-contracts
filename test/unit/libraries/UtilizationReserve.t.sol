@@ -2,10 +2,10 @@
 pragma solidity 0.8.30;
 
 import {Test, Vm} from "forge-std/Test.sol";
-import {PerpLogic} from "../../../src/libraries/PerpLogic.sol";
-import {PerpStorage, Position, SolvencyState, Taker} from "../../../src/libraries/Structs.sol";
-import {Q96} from "../../../src/libraries/Constants.sol";
-import {UtilizationReserveRealized} from "../../../src/libraries/Events.sol";
+import {PerpLogic} from "src/libraries/PerpLogic.sol";
+import {PerpStorage, Position, SolvencyState, Taker} from "src/libraries/Structs.sol";
+import {Q96} from "src/libraries/Constants.sol";
+import {UtilizationReserveRealized} from "src/libraries/Events.sol";
 import {toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 
 contract UtilizationReserveHarness {

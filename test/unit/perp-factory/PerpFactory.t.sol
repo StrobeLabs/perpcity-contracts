@@ -2,25 +2,25 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
-import {Perp} from "../../../src/Perp.sol";
-import {PerpFactory} from "../../../src/PerpFactory.sol";
-import {WithdrawalController} from "../../../src/WithdrawalController.sol";
+import {Perp} from "src/Perp.sol";
+import {PerpFactory} from "src/PerpFactory.sol";
+import {WithdrawalController} from "src/WithdrawalController.sol";
 import {
     BeaconIndexUnreadable,
     EmaWindowTooLow,
     PriceOutsideRange,
     StaleBeaconIndex,
     ZeroAddress
-} from "../../../src/libraries/Errors.sol";
+} from "src/libraries/Errors.sol";
 import {ConfigurableBeacon, NoIndexBeacon} from "../../mocks/Beacon.sol";
-import {PerpGuardHook} from "../../../src/PerpGuardHook.sol";
-import {Modules} from "../../../src/libraries/Structs.sol";
+import {PerpGuardHook} from "src/PerpGuardHook.sol";
+import {Modules} from "src/libraries/Structs.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
-import {IFees} from "../../../src/interfaces/modules/IFees.sol";
-import {IFunding} from "../../../src/interfaces/modules/IFunding.sol";
-import {IMarginRatios} from "../../../src/interfaces/modules/IMarginRatios.sol";
-import {IPriceImpact} from "../../../src/interfaces/modules/IPriceImpact.sol";
-import {IPricing} from "../../../src/interfaces/modules/IPricing.sol";
+import {IFees} from "src/interfaces/modules/IFees.sol";
+import {IFunding} from "src/interfaces/modules/IFunding.sol";
+import {IMarginRatios} from "src/interfaces/modules/IMarginRatios.sol";
+import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
+import {IPricing} from "src/interfaces/modules/IPricing.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
@@ -30,7 +30,7 @@ import {IUnlockCallback} from "@uniswap/v4-core/src/interfaces/callback/IUnlockC
 import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import {IPerpFactory} from "../../../src/interfaces/IPerpFactory.sol";
+import {IPerpFactory} from "src/interfaces/IPerpFactory.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
 import {LibClone} from "@solady/src/utils/LibClone.sol";
 import {
@@ -40,7 +40,7 @@ import {
     MAX_SQRT_PRICE_X96,
     TICK_SPACING,
     USDC
-} from "../../../src/libraries/Constants.sol";
+} from "src/libraries/Constants.sol";
 import {console2} from "forge-std/console2.sol";
 
 contract CreatePerpTest is Base {

@@ -2,14 +2,14 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
-import {Perp} from "../../../src/Perp.sol";
+import {Perp} from "src/Perp.sol";
 import {FlatFees} from "../../utils/PerpTestModules.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import "../../../src/libraries/Constants.sol";
-import "../../../src/libraries/Structs.sol";
+import "src/libraries/Constants.sol";
+import "src/libraries/Structs.sol";
 
 contract LpFeeGrowthTest is Base {
     using SafeTransferLib for address;

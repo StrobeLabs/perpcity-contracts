@@ -13,7 +13,7 @@ import {
     ReleasesArePaused,
     WindowNotIncreased,
     ZeroWindow
-} from "../../../../src/libraries/Errors.sol";
+} from "src/libraries/Errors.sol";
 
 abstract contract PostconditionsWithdrawal is PostconditionsBase {
     function _wcErrors() internal pure returns (bytes4[] memory e) {

@@ -3,13 +3,8 @@ pragma solidity 0.8.30;
 
 import "./preconditions/PreconditionsPerp.sol";
 import {PostconditionsPerp} from "./postconditions/PostconditionsPerp.sol";
-import {Perp} from "../../../src/Perp.sol";
-import {
-    AdjustMakerParams,
-    AdjustTakerParams,
-    OpenMakerParams,
-    OpenTakerParams
-} from "../../../src/libraries/Structs.sol";
+import {Perp} from "src/Perp.sol";
+import {AdjustMakerParams, AdjustTakerParams, OpenMakerParams, OpenTakerParams} from "src/libraries/Structs.sol";
 
 abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
     function openMaker(

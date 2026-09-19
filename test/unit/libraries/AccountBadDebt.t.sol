@@ -2,9 +2,9 @@
 pragma solidity 0.8.30;
 
 import {Test, stdError, Vm} from "forge-std/Test.sol";
-import {PerpLogic} from "../../../src/libraries/PerpLogic.sol";
-import {PerpStorage} from "../../../src/libraries/Structs.sol";
-import {BadDebtAccounted} from "../../../src/libraries/Events.sol";
+import {PerpLogic} from "src/libraries/PerpLogic.sol";
+import {PerpStorage} from "src/libraries/Structs.sol";
+import {BadDebtAccounted} from "src/libraries/Events.sol";
 
 /// @dev Minimal harness exposing the internal `PerpLogic.accountBadDebt` over a controllable `PerpStorage`,
 /// so the bad-debt accumulator can be seeded near its `uint128` ceiling without standing up a full market.

@@ -2,10 +2,10 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
-import "../../../src/libraries/Errors.sol";
-import "../../../src/libraries/Structs.sol";
-import {Perp} from "../../../src/Perp.sol";
-import {POOL_MANAGER} from "../../../src/libraries/Constants.sol";
+import "src/libraries/Errors.sol";
+import "src/libraries/Structs.sol";
+import {Perp} from "src/Perp.sol";
+import {POOL_MANAGER} from "src/libraries/Constants.sol";
 
 contract UnlockCallbackTest is Base {
     function test_unlockCallback_reverts_NotPoolManager() public {

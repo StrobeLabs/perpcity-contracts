@@ -2,14 +2,14 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
-import {Perp} from "../../../src/Perp.sol";
+import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import "../../../src/libraries/Constants.sol";
-import "../../../src/libraries/Errors.sol";
-import "../../../src/libraries/Structs.sol";
+import "src/libraries/Constants.sol";
+import "src/libraries/Errors.sol";
+import "src/libraries/Structs.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
-import {SignedFixedPointMathLib} from "../../../src/libraries/SignedFixedPointMathLib.sol";
+import {SignedFixedPointMathLib} from "src/libraries/SignedFixedPointMathLib.sol";
 
 contract PreviewPositionTest is Base {
     using SafeTransferLib for address;

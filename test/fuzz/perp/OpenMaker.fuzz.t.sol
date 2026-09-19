@@ -2,11 +2,11 @@
 pragma solidity 0.8.30;
 
 import {BaseFuzz} from "../BaseFuzz.sol";
-import {Perp} from "../../../src/Perp.sol";
+import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import {USDC} from "../../../src/libraries/Constants.sol";
-import "../../../src/libraries/Errors.sol";
-import "../../../src/libraries/Structs.sol";
+import {USDC} from "src/libraries/Constants.sol";
+import "src/libraries/Errors.sol";
+import "src/libraries/Structs.sol";
 
 contract OpenMakerFuzzTest is BaseFuzz {
     /// forge-config: default.fuzz.runs = 64

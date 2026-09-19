@@ -7,8 +7,8 @@ import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {CustomRevert} from "@uniswap/v4-core/src/libraries/CustomRevert.sol";
 import {Pool} from "@uniswap/v4-core/src/libraries/Pool.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {Perp} from "../../../../src/Perp.sol";
-import "../../../../src/libraries/Errors.sol";
+import {Perp} from "src/Perp.sol";
+import "src/libraries/Errors.sol";
 
 abstract contract PostconditionsBase is HandlerBase {
     uint256 private constant MAX_WRAP_DEPTH = 4;

@@ -2,9 +2,9 @@
 pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
-import {PerpAmmLogic} from "../../../src/libraries/PerpAmmLogic.sol";
-import {SolvencyState} from "../../../src/libraries/Structs.sol";
-import "../../../src/libraries/Errors.sol";
+import {PerpAmmLogic} from "src/libraries/PerpAmmLogic.sol";
+import {SolvencyState} from "src/libraries/Structs.sol";
+import "src/libraries/Errors.sol";
 
 contract SocializeLossHarness {
     SolvencyState internal s;

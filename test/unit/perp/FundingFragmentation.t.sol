@@ -2,10 +2,10 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
-import {Perp} from "../../../src/Perp.sol";
-import {IFunding} from "../../../src/interfaces/modules/IFunding.sol";
-import {PricePair, OpenMakerParams, OpenTakerParams} from "../../../src/libraries/Structs.sol";
-import "../../../src/libraries/Constants.sol";
+import {Perp} from "src/Perp.sol";
+import {IFunding} from "src/interfaces/modules/IFunding.sol";
+import {PricePair, OpenMakerParams, OpenTakerParams} from "src/libraries/Structs.sol";
+import "src/libraries/Constants.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 
 contract FixedFragmentationFunding is IFunding {

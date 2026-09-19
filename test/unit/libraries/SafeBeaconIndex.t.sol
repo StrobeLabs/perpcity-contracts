@@ -3,10 +3,10 @@ pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
-import {SafeBeaconIndex} from "../../../src/libraries/SafeBeaconIndex.sol";
+import {SafeBeaconIndex} from "src/libraries/SafeBeaconIndex.sol";
 import {ConfigurableBeacon, NoIndexBeacon} from "../../mocks/Beacon.sol";
-import {MAX_INDEX_X96, MIN_INDEX_X96, Q96} from "../../../src/libraries/Constants.sol";
-import {BeaconIndexUnreadable, PriceOutsideRange, StaleBeaconIndex} from "../../../src/libraries/Errors.sol";
+import {MAX_INDEX_X96, MIN_INDEX_X96, Q96} from "src/libraries/Constants.sol";
+import {BeaconIndexUnreadable, PriceOutsideRange, StaleBeaconIndex} from "src/libraries/Errors.sol";
 
 /// @dev Exposes `SafeBeaconIndex.read` so missing, stale, and out-of-range observations can be
 /// exercised without standing up a market.

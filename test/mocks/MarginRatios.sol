@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IMarginRatios} from "../../src/interfaces/modules/IMarginRatios.sol";
+import {IMarginRatios} from "src/interfaces/modules/IMarginRatios.sol";
 
 /// @title MarginRatios
 /// @notice A basic implementation of a margin ratios module.

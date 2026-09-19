@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
-import {MarginRatios} from "../../../src/modules/MarginRatios.sol";
+import {MarginRatios} from "src/modules/MarginRatios.sol";
 
 contract MarginRatiosTest is Test {
     uint48 internal constant UPDATE_DELAY = 2 days;

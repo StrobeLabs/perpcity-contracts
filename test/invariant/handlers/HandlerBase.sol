@@ -5,9 +5,9 @@ import {Setup} from "../Setup.sol";
 import {IHevm} from "../Hevm.sol";
 import {StdUtils} from "forge-std/StdUtils.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import {USDC, POOL_MANAGER, MIN_TICK, MAX_TICK, TICK_SPACING} from "../../../src/libraries/Constants.sol";
+import {USDC, POOL_MANAGER, MIN_TICK, MAX_TICK, TICK_SPACING} from "src/libraries/Constants.sol";
 import {TestnetUSDC} from "../../utils/TestnetUSDC.sol";
-import {Cumulatives, Position, PositionPreview, SwapResult} from "../../../src/libraries/Structs.sol";
+import {Cumulatives, Position, PositionPreview, SwapResult} from "src/libraries/Structs.sol";
 import {
     BadDebtAccounted,
     ClaimReduced,
@@ -20,7 +20,7 @@ import {
     TakerBackstopped,
     UtilizationAccrued,
     UtilizationReserveRealized
-} from "../../../src/libraries/Events.sol";
+} from "src/libraries/Events.sol";
 
 abstract contract HandlerBase is Setup, StdUtils {
     /// @dev Set when a handler revert's selector is not on that call's allowlist.

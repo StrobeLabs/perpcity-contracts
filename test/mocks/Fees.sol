@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IFees} from "../../src/interfaces/modules/IFees.sol";
-import {PricePair} from "../../src/libraries/Structs.sol";
+import {IFees} from "src/interfaces/modules/IFees.sol";
+import {PricePair} from "src/libraries/Structs.sol";
 
 /// @title Fees
 /// @notice A basic implementation of a fees module.

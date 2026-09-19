@@ -8,13 +8,8 @@ import {
     HealthNotImproved,
     ReduceOnlyViolated,
     AmountNotDecreased
-} from "../../../../src/libraries/Errors.sol";
-import {
-    AdjustMakerParams,
-    AdjustTakerParams,
-    OpenMakerParams,
-    OpenTakerParams
-} from "../../../../src/libraries/Structs.sol";
+} from "src/libraries/Errors.sol";
+import {AdjustMakerParams, AdjustTakerParams, OpenMakerParams, OpenTakerParams} from "src/libraries/Structs.sol";
 
 abstract contract PostconditionsPerp is PostconditionsBase {
     function _openMakerPostconditions(bool success, bytes memory returnData, OpenMakerParams memory p) internal {

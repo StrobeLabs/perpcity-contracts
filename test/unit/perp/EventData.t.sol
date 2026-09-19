@@ -2,12 +2,12 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
-import {Perp} from "../../../src/Perp.sol";
+import {Perp} from "src/Perp.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import "../../../src/libraries/Constants.sol";
-import "../../../src/libraries/Events.sol";
-import "../../../src/libraries/Structs.sol";
+import "src/libraries/Constants.sol";
+import "src/libraries/Events.sol";
+import "src/libraries/Structs.sol";
 
 /// @dev Verifies the lifecycle events carry the position owner and the action amount deltas, so the
 /// indexer can attribute trades from logs alone (no tx-calldata decode). On opens the owner must be

@@ -2,17 +2,17 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
-import {Perp} from "../../../src/Perp.sol";
-import "../../../src/libraries/Structs.sol";
-import "../../../src/libraries/Constants.sol";
-import {PerpUtilizationLogic} from "../../../src/libraries/PerpUtilizationLogic.sol";
+import {Perp} from "src/Perp.sol";
+import "src/libraries/Structs.sol";
+import "src/libraries/Constants.sol";
+import {PerpUtilizationLogic} from "src/libraries/PerpUtilizationLogic.sol";
 import {FlatFees} from "../../utils/PerpTestModules.sol";
 import {UtilizationReference} from "../../utils/UtilizationReference.sol";
-import {PriceImpact} from "../../../src/modules/PriceImpact.sol";
-import {Fees as RealFees} from "../../../src/modules/Fees.sol";
-import {Pricing as RealPricing} from "../../../src/modules/Pricing.sol";
+import {PriceImpact} from "src/modules/PriceImpact.sol";
+import {Fees as RealFees} from "src/modules/Fees.sol";
+import {Pricing as RealPricing} from "src/modules/Pricing.sol";
 import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
-import "../../../src/libraries/Errors.sol";
+import "src/libraries/Errors.sol";
 import {UtilizationBandMock, UtilizationZeroFunding, UtilizationIndexPricing} from "../../mocks/Utilization.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";

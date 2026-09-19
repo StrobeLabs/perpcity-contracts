@@ -2,9 +2,9 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
-import {AlreadyInitialized} from "../../../src/libraries/Errors.sol";
-import {AccountingToken} from "../../../src/AccountingToken.sol";
-import {Perp} from "../../../src/Perp.sol";
+import {AlreadyInitialized} from "src/libraries/Errors.sol";
+import {AccountingToken} from "src/AccountingToken.sol";
+import {Perp} from "src/Perp.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 
 contract AccountingTokenTest is Base {

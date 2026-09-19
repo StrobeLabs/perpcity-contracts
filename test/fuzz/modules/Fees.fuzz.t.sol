@@ -3,9 +3,9 @@ pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
 import {Fees} from "../../mocks/Fees.sol";
-import {Fees as DynamicFees} from "../../../src/modules/Fees.sol";
-import {PricePair} from "../../../src/libraries/Structs.sol";
-import {E6, WAD, MAX_PROTOCOL_FEE} from "../../../src/libraries/Constants.sol";
+import {Fees as DynamicFees} from "src/modules/Fees.sol";
+import {PricePair} from "src/libraries/Structs.sol";
+import {E6, WAD, MAX_PROTOCOL_FEE} from "src/libraries/Constants.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {Vm} from "forge-std/Vm.sol";
 
