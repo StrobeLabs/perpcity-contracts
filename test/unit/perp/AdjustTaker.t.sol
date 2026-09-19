@@ -72,6 +72,7 @@ contract AdjustTakerTest is Base {
             marginDelta: marginDelta,
             perpDelta: 0,
             amt1Limit: 0,
+            maxTotalFee: 0,
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
@@ -86,6 +87,7 @@ contract AdjustTakerTest is Base {
             marginDelta: marginDelta,
             perpDelta: 0,
             amt1Limit: 0,
+            maxTotalFee: 0,
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
@@ -114,6 +116,7 @@ contract AdjustTakerTest is Base {
             marginDelta: marginDelta,
             perpDelta: 0,
             amt1Limit: 0,
+            maxTotalFee: 0,
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
@@ -126,6 +129,7 @@ contract AdjustTakerTest is Base {
             marginDelta: marginDelta,
             perpDelta: 0,
             amt1Limit: 0,
+            maxTotalFee: 0,
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
@@ -157,7 +161,13 @@ contract AdjustTakerTest is Base {
         vm.stopPrank();
 
         AdjustTakerParams memory adjustTakerParams = AdjustTakerParams({
-            posId: posId, marginDelta: -9e6, perpDelta: 0, amt1Limit: 0, reduceOnly: false, deadline: EXPIRE_AFTER
+            posId: posId,
+            marginDelta: -9e6,
+            perpDelta: 0,
+            amt1Limit: 0,
+            maxTotalFee: 0,
+            reduceOnly: false,
+            deadline: EXPIRE_AFTER
         });
 
         vm.expectRevert(MarginRatioTooLow.selector);
@@ -176,6 +186,7 @@ contract AdjustTakerTest is Base {
             marginDelta: 0,
             perpDelta: perpDelta,
             amt1Limit: MAX_AMT1_IN,
+            maxTotalFee: boundUSwapFee(perpDelta),
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
@@ -192,6 +203,7 @@ contract AdjustTakerTest is Base {
             marginDelta: 0,
             perpDelta: perpDelta,
             amt1Limit: MAX_AMT1_IN,
+            maxTotalFee: boundUSwapFee(perpDelta),
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
@@ -225,6 +237,7 @@ contract AdjustTakerTest is Base {
             marginDelta: 0,
             perpDelta: perpDelta,
             amt1Limit: MIN_AMT1_OUT,
+            maxTotalFee: boundUSwapFee(perpDelta),
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
@@ -241,6 +254,7 @@ contract AdjustTakerTest is Base {
             marginDelta: 0,
             perpDelta: perpDelta,
             amt1Limit: MIN_AMT1_OUT,
+            maxTotalFee: boundUSwapFee(perpDelta),
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
@@ -269,6 +283,7 @@ contract AdjustTakerTest is Base {
             marginDelta: 0,
             perpDelta: -taker1PosBefore.delta.amount0(),
             amt1Limit: MIN_AMT1_OUT,
+            maxTotalFee: boundUSwapFee(-taker1PosBefore.delta.amount0()),
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
@@ -280,6 +295,7 @@ contract AdjustTakerTest is Base {
             marginDelta: 0,
             perpDelta: -taker2PosBefore.delta.amount0(),
             amt1Limit: MAX_AMT1_IN,
+            maxTotalFee: boundUSwapFee(-taker2PosBefore.delta.amount0()),
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
@@ -310,7 +326,13 @@ contract AdjustTakerTest is Base {
 
     function test_adjustTaker_Reverts_DeadlineExpired() public {
         AdjustTakerParams memory params = AdjustTakerParams({
-            posId: taker1PosId, marginDelta: 0, perpDelta: 0, amt1Limit: 0, reduceOnly: false, deadline: 0
+            posId: taker1PosId,
+            marginDelta: 0,
+            perpDelta: 0,
+            amt1Limit: 0,
+            maxTotalFee: 0,
+            reduceOnly: false,
+            deadline: 0
         });
         vm.expectRevert(DeadlineExpired.selector);
         vm.prank(TAKER_1_HOLDER);
@@ -324,6 +346,7 @@ contract AdjustTakerTest is Base {
             marginDelta: 0,
             perpDelta: 0,
             amt1Limit: 0,
+            maxTotalFee: 0,
             reduceOnly: false,
             deadline: uint64(block.timestamp)
         });
@@ -334,7 +357,13 @@ contract AdjustTakerTest is Base {
 
     function test_adjustTaker_Reverts_UnauthorizedCaller() public {
         AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
-            posId: taker1PosId, marginDelta: 0, perpDelta: 0, amt1Limit: 0, reduceOnly: false, deadline: EXPIRE_AFTER
+            posId: taker1PosId,
+            marginDelta: 0,
+            perpDelta: 0,
+            amt1Limit: 0,
+            maxTotalFee: 0,
+            reduceOnly: false,
+            deadline: EXPIRE_AFTER
         });
         vm.expectRevert(UnauthorizedCaller.selector);
         perp.adjustTaker(adjustTaker1Params);
@@ -342,7 +371,13 @@ contract AdjustTakerTest is Base {
 
     function test_adjustTaker_Reverts_NonTakerPosition() public {
         AdjustTakerParams memory adjustTakerParams = AdjustTakerParams({
-            posId: maker1PosId, marginDelta: 0, perpDelta: 0, amt1Limit: 0, reduceOnly: false, deadline: EXPIRE_AFTER
+            posId: maker1PosId,
+            marginDelta: 0,
+            perpDelta: 0,
+            amt1Limit: 0,
+            maxTotalFee: 0,
+            reduceOnly: false,
+            deadline: EXPIRE_AFTER
         });
         vm.expectRevert(NonTakerPosition.selector);
         vm.prank(MAKER_1_HOLDER);
@@ -351,7 +386,13 @@ contract AdjustTakerTest is Base {
 
     function test_adjustTaker_Reverts_MaxAmtExceeded() public {
         AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
-            posId: taker1PosId, marginDelta: 0, perpDelta: 1, amt1Limit: 0, reduceOnly: false, deadline: EXPIRE_AFTER
+            posId: taker1PosId,
+            marginDelta: 0,
+            perpDelta: 1,
+            amt1Limit: 0,
+            maxTotalFee: boundUSwapFee(1),
+            reduceOnly: false,
+            deadline: EXPIRE_AFTER
         });
         vm.expectRevert(MaxAmtExceeded.selector);
         vm.prank(TAKER_1_HOLDER);
@@ -364,6 +405,7 @@ contract AdjustTakerTest is Base {
             marginDelta: 0,
             perpDelta: -1,
             amt1Limit: type(uint256).max,
+            maxTotalFee: boundUSwapFee(-1),
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
@@ -381,6 +423,7 @@ contract AdjustTakerTest is Base {
             marginDelta: 0,
             perpDelta: remainingLongCap.toInt256() + 1,
             amt1Limit: MAX_AMT1_IN,
+            maxTotalFee: boundUSwapFee(remainingLongCap.toInt256() + 1),
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
@@ -398,6 +441,7 @@ contract AdjustTakerTest is Base {
             marginDelta: 0,
             perpDelta: -remainingShortCap.toInt256() - 1,
             amt1Limit: MIN_AMT1_OUT,
+            maxTotalFee: boundUSwapFee(-remainingShortCap.toInt256() - 1),
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
@@ -417,6 +461,7 @@ contract AdjustTakerTest is Base {
                 marginDelta: 0,
                 perpDelta: -0.1e6,
                 amt1Limit: MIN_AMT1_OUT,
+                maxTotalFee: boundUSwapFee(-0.1e6),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -429,6 +474,7 @@ contract AdjustTakerTest is Base {
             marginDelta: 0,
             perpDelta: -remainingShortCap.toInt256() - 1,
             amt1Limit: MIN_AMT1_OUT,
+            maxTotalFee: boundUSwapFee(-remainingShortCap.toInt256() - 1),
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
@@ -450,6 +496,7 @@ contract AdjustTakerTest is Base {
             marginDelta: MIN_OPENING_MARGIN.toInt128() - taker1PosBefore.margin.toInt128() - 1,
             perpDelta: 0,
             amt1Limit: 0,
+            maxTotalFee: 0,
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
@@ -482,6 +529,7 @@ contract AdjustTakerTest is Base {
                 marginDelta: 0,
                 perpDelta: -0.8e6,
                 amt1Limit: MIN_AMT1_OUT,
+                maxTotalFee: boundUSwapFee(-0.8e6),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -509,6 +557,7 @@ contract AdjustTakerTest is Base {
                 marginDelta: 0,
                 perpDelta: 0.6e6,
                 amt1Limit: MAX_AMT1_IN,
+                maxTotalFee: boundUSwapFee(0.6e6),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -522,6 +571,7 @@ contract AdjustTakerTest is Base {
                 marginDelta: 0,
                 perpDelta: 0.6e6,
                 amt1Limit: MAX_AMT1_IN,
+                maxTotalFee: boundUSwapFee(0.6e6),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -531,11 +581,13 @@ contract AdjustTakerTest is Base {
 
         // within capacity headroom (pre-swap check passes) but beyond fillable liquidity
         uint128 headroom = perp.capacity().long - perp.openInterest().long;
+        int256 perpDelta = int256(uint256(headroom));
         AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
             posId: taker1PosId,
             marginDelta: 0,
-            perpDelta: int256(uint256(headroom)),
+            perpDelta: perpDelta,
             amt1Limit: MAX_AMT1_IN,
+            maxTotalFee: boundUSwapFee(perpDelta),
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
@@ -561,6 +613,7 @@ contract AdjustTakerTest is Base {
             marginDelta: 0,
             perpDelta: 3e6,
             amt1Limit: MAX_AMT1_IN,
+            maxTotalFee: boundUSwapFee(3e6),
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
@@ -584,6 +637,7 @@ contract AdjustTakerTest is Base {
             marginDelta: 0,
             perpDelta: 0.01e6,
             amt1Limit: MAX_AMT1_IN,
+            maxTotalFee: boundUSwapFee(0.01e6),
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
@@ -608,6 +662,7 @@ contract AdjustTakerTest is Base {
             marginDelta: 0,
             perpDelta: 0.01e6,
             amt1Limit: MAX_AMT1_IN,
+            maxTotalFee: boundUSwapFee(0.01e6),
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
@@ -632,6 +687,7 @@ contract AdjustTakerTest is Base {
             marginDelta: 0,
             perpDelta: -taker1PosBefore.delta.amount0(),
             amt1Limit: MIN_AMT1_OUT,
+            maxTotalFee: boundUSwapFee(-taker1PosBefore.delta.amount0()),
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
@@ -644,7 +700,7 @@ contract AdjustTakerTest is Base {
     /// @dev Added margin is credited before the swap so creator/protocol socialization uses
     /// `totalMargin + marginDelta + badDebt` as the claim base.
     function test_adjustTaker_WithBadDebt_SocializesAgainstAddedMargin() public {
-        (Perp highFeePerp, uint256 shortPosId) = _highFeeMarketWithBadDebtAndShort();
+        (Perp highFeePerp, uint256 shortPosId, uint24 totalSwapFee) = _highFeeMarketWithBadDebtAndShort();
 
         SolvencyState memory solvencyBefore = highFeePerp.solvencyState();
         FeeFund memory feeFundBefore = highFeePerp.feeFund();
@@ -664,6 +720,7 @@ contract AdjustTakerTest is Base {
                 marginDelta: marginDelta,
                 perpDelta: perpDelta,
                 amt1Limit: MIN_AMT1_OUT,
+                maxTotalFee: boundUSwapFeeAtIndex(perpDelta, MAX_DEFAULT_SWAP_INDEX, totalSwapFee),
                 reduceOnly: false,
                 deadline: uint64(block.timestamp + EXPIRE_AFTER)
             })
@@ -707,7 +764,7 @@ contract AdjustTakerTest is Base {
 
     /// @dev Withdrawals stay after fee socialization so they do not shrink this transaction's claim base.
     function test_adjustTaker_WithBadDebt_WithdrawalDoesNotShrinkClaimBase() public {
-        (Perp highFeePerp, uint256 shortPosId) = _highFeeMarketWithBadDebtAndShort();
+        (Perp highFeePerp, uint256 shortPosId, uint24 totalSwapFee) = _highFeeMarketWithBadDebtAndShort();
 
         SolvencyState memory solvencyBefore = highFeePerp.solvencyState();
         FeeFund memory feeFundBefore = highFeePerp.feeFund();
@@ -724,6 +781,7 @@ contract AdjustTakerTest is Base {
                 marginDelta: marginDelta,
                 perpDelta: perpDelta,
                 amt1Limit: MIN_AMT1_OUT,
+                maxTotalFee: boundUSwapFeeAtIndex(perpDelta, MAX_DEFAULT_SWAP_INDEX, totalSwapFee),
                 reduceOnly: false,
                 deadline: uint64(block.timestamp + EXPIRE_AFTER)
             })
@@ -758,7 +816,7 @@ contract AdjustTakerTest is Base {
     /// @dev A full close may deposit margin and trade in the same call. The deposit must enter the swap-fee
     /// claim base, while the resulting close payout must still bear the remaining bad-debt haircut.
     function test_adjustTaker_WithBadDebt_DepositAndFullCloseSocializesBothFeesAndPayout() public {
-        (Perp highFeePerp, uint256 shortPosId) = _highFeeMarketWithBadDebtAndShort();
+        (Perp highFeePerp, uint256 shortPosId, uint24 totalSwapFee) = _highFeeMarketWithBadDebtAndShort();
 
         SolvencyState memory solvencyBefore = highFeePerp.solvencyState();
         assertGt(solvencyBefore.badDebt, 0);
@@ -778,6 +836,9 @@ contract AdjustTakerTest is Base {
                 marginDelta: marginDelta,
                 perpDelta: -int256(shortBefore.delta.amount0()),
                 amt1Limit: MAX_AMT1_IN,
+                maxTotalFee: boundUSwapFeeAtIndex(
+                    -int256(shortBefore.delta.amount0()), MAX_DEFAULT_SWAP_INDEX, totalSwapFee
+                ),
                 reduceOnly: false,
                 deadline: uint64(block.timestamp + EXPIRE_AFTER)
             })
@@ -840,6 +901,7 @@ contract AdjustTakerTest is Base {
             marginDelta: marginDelta,
             perpDelta: 3e6,
             amt1Limit: MAX_AMT1_IN,
+            maxTotalFee: boundUSwapFee(3e6),
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
@@ -853,6 +915,7 @@ contract AdjustTakerTest is Base {
             marginDelta: marginDelta,
             perpDelta: 0.01e6,
             amt1Limit: 0,
+            maxTotalFee: boundUSwapFee(0.01e6),
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
@@ -893,6 +956,7 @@ contract AdjustTakerTest is Base {
                 marginDelta: marginDelta,
                 perpDelta: 0.01e6,
                 amt1Limit: MAX_AMT1_IN,
+                maxTotalFee: boundUSwapFee(0.01e6),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -935,6 +999,7 @@ contract AdjustTakerTest is Base {
                 marginDelta: marginDelta,
                 perpDelta: perpDelta,
                 amt1Limit: MAX_AMT1_IN,
+                maxTotalFee: boundUSwapFee(perpDelta),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -947,9 +1012,15 @@ contract AdjustTakerTest is Base {
         assertEq(USDC.balanceOf(TAKER_1_HOLDER), holderUsdcBefore - uint128(marginDelta));
     }
 
-    function _highFeeMarketWithBadDebtAndShort() internal returns (Perp highFeePerp, uint256 shortPosId) {
+    function _highFeeMarketWithBadDebtAndShort()
+        internal
+        returns (Perp highFeePerp, uint256 shortPosId, uint24 totalSwapFee)
+    {
+        totalSwapFee = 0.05e6 + 0.001e6 + 0.01e6 + PROTOCOL_FEE;
         Modules memory highFeeModules = modules;
         highFeeModules.fees = new FlatFees(0.05e6, 0.001e6, 0.01e6, 0.01e18, 0.01e18, 0.01e6);
+        taker1Params.maxTotalFee = boundUSwapFeeAtIndex(taker1Params.perpDelta, MAX_DEFAULT_SWAP_INDEX, totalSwapFee);
+        taker2Params.maxTotalFee = boundUSwapFeeAtIndex(taker2Params.perpDelta, MAX_DEFAULT_SWAP_INDEX, totalSwapFee);
         highFeePerp = Perp(
             PERP_FACTORY.createPerp(
                 PERP_OWNER,

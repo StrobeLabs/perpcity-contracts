@@ -550,6 +550,7 @@ contract LiquidateMakerTest is Base {
 
         taker1Params.perpDelta = 2e6;
         taker1Params.margin = 30e6;
+        taker1Params.maxTotalFee = boundUSwapFee(taker1Params.perpDelta);
         deal(USDC, TAKER_1_OPENER, taker1Params.margin);
         vm.startPrank(TAKER_1_OPENER);
         USDC.safeApprove(address(perp), taker1Params.margin);

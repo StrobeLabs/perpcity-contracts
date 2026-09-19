@@ -14,6 +14,7 @@ error ZeroCapacity();
 error NoSystemFunds();
 error ZeroLiquidity();
 error MaxAmtExceeded();
+error MaxTotalFeeExceeded();
 error NegativeEquity();
 error NegativeMargin();
 error NotPoolManager();

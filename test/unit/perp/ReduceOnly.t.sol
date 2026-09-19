@@ -59,6 +59,7 @@ contract ReduceOnlyTest is Base {
             marginDelta: marginDelta,
             perpDelta: perpDelta,
             amt1Limit: amt1Limit,
+            maxTotalFee: boundUSwapFee(perpDelta),
             reduceOnly: reduceOnly,
             deadline: EXPIRE_AFTER
         });

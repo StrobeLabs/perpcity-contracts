@@ -139,6 +139,7 @@ contract PositionOwnershipTest is Base {
                 marginDelta: 0,
                 perpDelta: closeDelta,
                 amt1Limit: MIN_AMT1_OUT,
+                maxTotalFee: boundUSwapFee(closeDelta),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -189,6 +190,7 @@ contract PositionOwnershipTest is Base {
                 marginDelta: marginDelta,
                 perpDelta: 0,
                 amt1Limit: 0,
+                maxTotalFee: 0,
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -212,6 +214,7 @@ contract PositionOwnershipTest is Base {
                 marginDelta: 0,
                 perpDelta: closeDelta,
                 amt1Limit: MIN_AMT1_OUT,
+                maxTotalFee: boundUSwapFee(closeDelta),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -324,7 +327,13 @@ contract PositionOwnershipTest is Base {
         vm.expectRevert(UnauthorizedCaller.selector);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: takerPosId, marginDelta: 0, perpDelta: 0, amt1Limit: 0, reduceOnly: false, deadline: EXPIRE_AFTER
+                posId: takerPosId,
+                marginDelta: 0,
+                perpDelta: 0,
+                amt1Limit: 0,
+                maxTotalFee: 0,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
             })
         );
         assertEq(perp.positionOwner(takerPosId), TAKER_1_HOLDER, "failed adjustment leaves ownership unchanged");
@@ -352,6 +361,7 @@ contract PositionOwnershipTest is Base {
                 marginDelta: 0,
                 perpDelta: closeDelta,
                 amt1Limit: MIN_AMT1_OUT,
+                maxTotalFee: boundUSwapFee(closeDelta),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -361,7 +371,13 @@ contract PositionOwnershipTest is Base {
         vm.expectRevert(PositionDoesNotExist.selector);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: takerPosId, marginDelta: 0, perpDelta: 0, amt1Limit: 0, reduceOnly: false, deadline: EXPIRE_AFTER
+                posId: takerPosId,
+                marginDelta: 0,
+                perpDelta: 0,
+                amt1Limit: 0,
+                maxTotalFee: 0,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
             })
         );
     }
@@ -384,7 +400,13 @@ contract PositionOwnershipTest is Base {
         vm.expectRevert(UnauthorizedCaller.selector);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: takerPosId, marginDelta: 0, perpDelta: 0, amt1Limit: 0, reduceOnly: false, deadline: EXPIRE_AFTER
+                posId: takerPosId,
+                marginDelta: 0,
+                perpDelta: 0,
+                amt1Limit: 0,
+                maxTotalFee: 0,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
             })
         );
 
@@ -399,6 +421,7 @@ contract PositionOwnershipTest is Base {
                 marginDelta: marginDelta,
                 perpDelta: 0,
                 amt1Limit: 0,
+                maxTotalFee: 0,
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })

@@ -351,23 +351,26 @@ struct AdjustMakerParams {
     uint64 deadline;
 }
 
-/// @dev Opens taker exposure. amt1Limit is max or min USD to pay or receive for buys or sells. margin is stored as
-/// uint128 but must not exceed type(int128).max because collateral transfers use signed deltas.
+/// @dev Opens taker exposure. amt1Limit is max or min USD to pay or receive for buys or sells. maxTotalFee bounds the
+/// total swap fee. margin is stored as uint128 but must not exceed type(int128).max because collateral transfers use
+/// signed deltas.
 struct OpenTakerParams {
     address holder;
     uint128 margin;
     int256 perpDelta;
     uint256 amt1Limit;
+    uint256 maxTotalFee;
     uint64 deadline;
 }
 
 /// @dev Adjusts taker margin and exposure. amt1Limit is max or min USD to pay or receive for buys or sells.
-/// reduceOnly is evaluated on stored amount0 + perpDelta before accrue.
+/// maxTotalFee bounds the total swap fee. reduceOnly is evaluated on stored amount0 + perpDelta before accrue.
 struct AdjustTakerParams {
     uint256 posId;
     int128 marginDelta;
     int256 perpDelta;
     uint256 amt1Limit;
+    uint256 maxTotalFee;
     bool reduceOnly;
     uint64 deadline;
 }

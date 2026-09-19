@@ -140,6 +140,7 @@ contract TickCrossingBoundaryTest is Base {
                 margin: TAKER_1_MARGIN,
                 perpDelta: perpDelta,
                 amt1Limit: perpDelta < 0 ? 0 : MAX_AMT1_IN,
+                maxTotalFee: boundUSwapFee(perpDelta),
                 deadline: EXPIRE_AFTER
             })
         );

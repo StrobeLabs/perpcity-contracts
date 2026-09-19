@@ -28,8 +28,9 @@ import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.s
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
 import {ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE} from "./utils/PoolManagerBytecode.sol";
 import {Constants} from "./utils/Constants.sol";
+import {SwapFeeUtils} from "./utils/SwapFeeUtils.sol";
 
-abstract contract Base is WithdrawalGovernance, Constants {
+abstract contract Base is WithdrawalGovernance, Constants, SwapFeeUtils {
     using SafeCastLib for *;
     using FixedPointMathLib for *;
 
@@ -67,7 +68,6 @@ abstract contract Base is WithdrawalGovernance, Constants {
     // taker position 1 parameters
     uint128 public constant TAKER_1_MARGIN = 10e6; // 10 USDC
     int256 public constant TAKER_1_PERP_DELTA = 0.4e6; // 0.4 perps (long)
-
     // taker position 2 parameters
     uint128 public constant TAKER_2_MARGIN = 10e6; // 10 USDC
     int256 public constant TAKER_2_PERP_DELTA = -0.4e6; // -0.4 perps (short)
@@ -160,6 +160,7 @@ abstract contract Base is WithdrawalGovernance, Constants {
         margin: TAKER_1_MARGIN,
         perpDelta: TAKER_1_PERP_DELTA,
         amt1Limit: MAX_AMT1_IN,
+        maxTotalFee: boundUSwapFee(TAKER_1_PERP_DELTA),
         deadline: EXPIRE_AFTER
     });
 
@@ -169,6 +170,7 @@ abstract contract Base is WithdrawalGovernance, Constants {
         margin: TAKER_2_MARGIN,
         perpDelta: TAKER_2_PERP_DELTA,
         amt1Limit: MIN_AMT1_OUT,
+        maxTotalFee: boundUSwapFee(TAKER_2_PERP_DELTA),
         deadline: EXPIRE_AFTER
     });
 

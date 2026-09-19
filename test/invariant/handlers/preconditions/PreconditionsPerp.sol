@@ -135,6 +135,7 @@ abstract contract PreconditionsPerp is HandlerBase {
             margin: margin,
             perpDelta: perpDelta,
             amt1Limit: _takerAmt1Limit(perpDelta),
+            maxTotalFee: boundUSwapFee(perpDelta),
             deadline: _deadline()
         });
     }
@@ -164,6 +165,7 @@ abstract contract PreconditionsPerp is HandlerBase {
             marginDelta: marginDelta,
             perpDelta: perpDelta,
             amt1Limit: _takerAmt1Limit(perpDelta),
+            maxTotalFee: boundUSwapFee(perpDelta),
             reduceOnly: reduce,
             deadline: _deadline()
         });
@@ -313,6 +315,7 @@ abstract contract PreconditionsPerp is HandlerBase {
             margin: BAD_DEBT_TAKER_MARGIN,
             perpDelta: BAD_DEBT_TAKER_PERP,
             amt1Limit: type(uint256).max,
+            maxTotalFee: boundUSwapFee(BAD_DEBT_TAKER_PERP),
             deadline: _deadline()
         });
     }

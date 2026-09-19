@@ -33,13 +33,11 @@ import "../src/libraries/Errors.sol";
 import "../src/libraries/Structs.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {Constants} from "./utils/Constants.sol";
+import {SwapFeeUtils} from "./utils/SwapFeeUtils.sol";
 
-abstract contract Base is WithdrawalGovernance, Constants {
-    using FixedPointMathLib for *;
-
+abstract contract Base is WithdrawalGovernance, Constants, SwapFeeUtils {
     uint256 public constant INITIAL_INDEX = 50 * Q96;
     address public constant TEST_PERP_GUARD_HOOK = address(0x0000000000000000000000000000000000002AA0);
     address public immutable FEE_RECIPIENT = makeAddr("feeRecipient");
@@ -57,7 +55,7 @@ abstract contract Base is WithdrawalGovernance, Constants {
     address public immutable TAKER_HOLDER = makeAddr("takerHolder");
     uint128 public immutable TAKER_MARGIN = 10e6;
     uint128 public immutable MIN_TAKER_MARGIN = 5e6;
-    int256 public immutable TAKER_LONG_PERP_DELTA = 0.4e6;
+    int256 public constant TAKER_LONG_PERP_DELTA = 0.4e6;
     int256 public immutable TAKER_SHORT_PERP_DELTA = -0.4e6;
     int256 public immutable MEDIUM_LONG_PERP_DELTA = 0.8e6;
     int256 public immutable MEDIUM_SHORT_PERP_DELTA = -0.8e6;
@@ -70,7 +68,6 @@ abstract contract Base is WithdrawalGovernance, Constants {
     uint128 public immutable MAX_AMT1_IN = type(uint128).max;
 
     uint256 public immutable PROTOCOL_FEE = 0.0001e6; // 0.01%
-
     address public owner = makeAddr("owner");
     /// @dev forge-std derives makeAddr("owner") from this key; the invariant handler signs beacon updates with it.
     uint256 public constant OWNER_PK = uint256(keccak256(abi.encodePacked("owner")));
@@ -251,6 +248,7 @@ abstract contract Base is WithdrawalGovernance, Constants {
                 margin: margin,
                 perpDelta: perpDelta,
                 amt1Limit: perpDelta > 0 ? MAX_AMT1_IN : 1,
+                maxTotalFee: boundUSwapFee(perpDelta),
                 deadline: EXPIRE_AFTER
             })
         );

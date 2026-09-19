@@ -73,6 +73,7 @@ contract TvlCapTest is Base {
                 marginDelta: marginDelta,
                 perpDelta: 0,
                 amt1Limit: 0,
+                maxTotalFee: 0,
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -207,6 +208,7 @@ contract TvlCapTest is Base {
                 marginDelta: 2e6,
                 perpDelta: 0,
                 amt1Limit: 0,
+                maxTotalFee: 0,
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -278,6 +280,7 @@ contract TvlCapTest is Base {
                 marginDelta: 0,
                 perpDelta: closeDelta,
                 amt1Limit: MIN_AMT1_OUT,
+                maxTotalFee: boundUSwapFee(closeDelta),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -338,6 +341,7 @@ contract TvlCapTest is Base {
                 marginDelta: 2e6,
                 perpDelta: 0,
                 amt1Limit: 0,
+                maxTotalFee: 0,
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -413,6 +417,7 @@ contract TvlCapTest is Base {
                 marginDelta: 1e6,
                 perpDelta: 0,
                 amt1Limit: 0,
+                maxTotalFee: 0,
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -523,6 +528,7 @@ contract TvlCapTest is Base {
                 marginDelta: 1e6,
                 perpDelta: 0,
                 amt1Limit: 0,
+                maxTotalFee: 0,
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })

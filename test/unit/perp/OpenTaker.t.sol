@@ -396,8 +396,11 @@ contract OpenTakerTest is Base {
     /// @dev Opening margin is credited before the swap so creator/protocol socialization uses
     /// `totalMargin + openingMargin + badDebt` as the claim base.
     function test_openTaker_WithBadDebt_SocializesAgainstOpeningMargin() public {
+        uint24 totalSwapFee = 0.05e6 + 0.001e6 + 0.01e6 + PROTOCOL_FEE;
         Modules memory highFeeModules = modules;
         highFeeModules.fees = new FlatFees(0.05e6, 0.001e6, 0.01e6, 0.01e18, 0.01e18, 0.01e6);
+        taker1Params.maxTotalFee = boundUSwapFeeAtIndex(taker1Params.perpDelta, MAX_DEFAULT_SWAP_INDEX, totalSwapFee);
+        taker2Params.maxTotalFee = boundUSwapFeeAtIndex(taker2Params.perpDelta, MAX_DEFAULT_SWAP_INDEX, totalSwapFee);
         Perp highFeePerp = Perp(
             PERP_FACTORY.createPerp(
                 PERP_OWNER,
@@ -462,6 +465,7 @@ contract OpenTakerTest is Base {
             margin: openingMargin,
             perpDelta: TAKER_1_PERP_DELTA,
             amt1Limit: MAX_AMT1_IN,
+            maxTotalFee: boundUSwapFeeAtIndex(TAKER_1_PERP_DELTA, MAX_DEFAULT_SWAP_INDEX, totalSwapFee),
             deadline: uint64(block.timestamp + EXPIRE_AFTER)
         });
 

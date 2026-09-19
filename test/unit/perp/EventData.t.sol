@@ -51,6 +51,7 @@ contract EventDataTest is Base {
                 margin: TAKER_1_MARGIN,
                 perpDelta: TAKER_1_PERP_DELTA,
                 amt1Limit: MAX_AMT1_IN,
+                maxTotalFee: boundUSwapFee(TAKER_1_PERP_DELTA),
                 deadline: EXPIRE_AFTER
             })
         );
@@ -106,6 +107,7 @@ contract EventDataTest is Base {
                 margin: TAKER_1_MARGIN,
                 perpDelta: TAKER_1_PERP_DELTA,
                 amt1Limit: MAX_AMT1_IN,
+                maxTotalFee: boundUSwapFee(TAKER_1_PERP_DELTA),
                 deadline: EXPIRE_AFTER
             })
         );
@@ -123,6 +125,7 @@ contract EventDataTest is Base {
                 marginDelta: marginDelta,
                 perpDelta: 0,
                 amt1Limit: MAX_AMT1_IN,
+                maxTotalFee: 0,
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -153,6 +156,7 @@ contract EventDataTest is Base {
                 margin: TAKER_1_MARGIN,
                 perpDelta: TAKER_1_PERP_DELTA,
                 amt1Limit: MAX_AMT1_IN,
+                maxTotalFee: boundUSwapFee(TAKER_1_PERP_DELTA),
                 deadline: EXPIRE_AFTER
             })
         );
@@ -192,6 +196,7 @@ contract EventDataTest is Base {
                 margin: TAKER_1_MARGIN,
                 perpDelta: TAKER_1_PERP_DELTA,
                 amt1Limit: MAX_AMT1_IN,
+                maxTotalFee: boundUSwapFee(TAKER_1_PERP_DELTA),
                 deadline: EXPIRE_AFTER
             })
         );
@@ -201,7 +206,13 @@ contract EventDataTest is Base {
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: posId, marginDelta: -1e6, perpDelta: 0, amt1Limit: 0, reduceOnly: false, deadline: EXPIRE_AFTER
+                posId: posId,
+                marginDelta: -1e6,
+                perpDelta: 0,
+                amt1Limit: 0,
+                maxTotalFee: 0,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
             })
         );
 
@@ -228,6 +239,7 @@ contract EventDataTest is Base {
                 margin: TAKER_1_MARGIN,
                 perpDelta: TAKER_1_PERP_DELTA,
                 amt1Limit: MAX_AMT1_IN,
+                maxTotalFee: boundUSwapFee(TAKER_1_PERP_DELTA),
                 deadline: EXPIRE_AFTER
             })
         );
@@ -241,6 +253,7 @@ contract EventDataTest is Base {
                 marginDelta: 0,
                 perpDelta: TAKER_1_PERP_DELTA / 4,
                 amt1Limit: MAX_AMT1_IN,
+                maxTotalFee: boundUSwapFee(TAKER_1_PERP_DELTA / 4),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })
@@ -266,6 +279,7 @@ contract EventDataTest is Base {
                 margin: TAKER_1_MARGIN,
                 perpDelta: TAKER_1_PERP_DELTA,
                 amt1Limit: MAX_AMT1_IN,
+                maxTotalFee: boundUSwapFee(TAKER_1_PERP_DELTA),
                 deadline: EXPIRE_AFTER
             })
         );
@@ -284,6 +298,7 @@ contract EventDataTest is Base {
                 marginDelta: marginDelta,
                 perpDelta: TAKER_1_PERP_DELTA / 4,
                 amt1Limit: MAX_AMT1_IN,
+                maxTotalFee: boundUSwapFee(TAKER_1_PERP_DELTA / 4),
                 reduceOnly: false,
                 deadline: EXPIRE_AFTER
             })

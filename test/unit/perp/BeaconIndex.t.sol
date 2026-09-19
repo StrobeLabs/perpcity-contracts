@@ -157,7 +157,13 @@ contract BeaconIndexTest is Base {
         vm.expectRevert(err);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: takerPosId, marginDelta: 0, perpDelta: 0, amt1Limit: 0, reduceOnly: false, deadline: EXPIRE_AFTER
+                posId: takerPosId,
+                marginDelta: 0,
+                perpDelta: 0,
+                amt1Limit: 0,
+                maxTotalFee: 0,
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
             })
         );
 

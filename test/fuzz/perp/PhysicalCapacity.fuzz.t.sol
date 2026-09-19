@@ -94,8 +94,7 @@ contract PhysicalCapacityFuzzTest is BaseFuzz {
         address[] memory takerHolders = new address[](4);
         uint256 takerCount;
         for (uint256 j = 0; j < 4; j++) {
-            int256 perpDelta = _bound(int256(_sub(seed, "taker", j) % (1.6e6 + 1)) - 0.8e6, -0.8e6, 0.8e6);
-            if (perpDelta == 0) perpDelta = 1;
+            int256 perpDelta = _boundPerpDelta(int256(_sub(seed, "taker", j) % (1.6e6 + 1)) - 0.8e6, 0.8e6);
             address holder = makeAddr(string.concat("fuzzTaker", vm.toString(j)));
             deal(USDC, holder, FUZZ_TAKER_MARGIN);
             vm.startPrank(holder);
@@ -106,6 +105,7 @@ contract PhysicalCapacityFuzzTest is BaseFuzz {
                     margin: FUZZ_TAKER_MARGIN,
                     perpDelta: perpDelta,
                     amt1Limit: perpDelta > 0 ? MAX_AMT1_IN : 1,
+                    maxTotalFee: boundUSwapFee(perpDelta),
                     deadline: EXPIRE_AFTER
                 })
             ) returns (
@@ -181,6 +181,7 @@ contract PhysicalCapacityFuzzTest is BaseFuzz {
                 marginDelta: 0,
                 perpDelta: closeDelta,
                 amt1Limit: closeDelta > 0 ? MAX_AMT1_IN : 0,
+                maxTotalFee: boundUSwapFee(closeDelta),
                 reduceOnly: true,
                 deadline: EXPIRE_AFTER
             })

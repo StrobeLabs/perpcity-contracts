@@ -26,9 +26,9 @@ abstract contract BaseFuzz is Base {
         return int128(_bound(int256(raw), -int256(uint256(MAX_FUZZ_LIQUIDITY)), int256(uint256(MAX_FUZZ_LIQUIDITY))));
     }
 
-    function _boundPerpDelta(int256 raw) internal pure returns (int256 delta) {
-        delta = _bound(raw, MIN_FUZZ_PERP_DELTA, MAX_FUZZ_PERP_DELTA);
-        if (delta == 0) delta = 1;
+    function _boundPerpDelta(int256 raw, int256 maxAbs) internal pure returns (int256 delta) {
+        delta = _bound(raw, -maxAbs, maxAbs);
+        if (delta > -2 && delta < 2) delta = delta < 0 ? int256(-2) : int256(2);
     }
 
     function _alignTick(int24 raw) internal pure returns (int24) {
