@@ -105,10 +105,9 @@ library PerpLiquidationLogic {
         (, uint24 liqMr,) = s.modules.marginRatios.makerMarginRatios();
         require(!PerpLogic.isHealthy(equityBefore - liqFeeAmt, valBefore, liqMr), NotLiquidatable());
 
-        // Reserve the residual's taker liquidation buffer, rounded up, before capping the fee, so the reward never
-        // takes what its close needs.
+        // Cap the fee at the full-removal equity less the residual's taker liquidation buffer (rounded up).
         (, uint24 takerLiqMr,) = s.modules.marginRatios.takerMarginRatios();
-        int256 feeCapEquity = marginBeforeLiqFee + pnlAfter - residualVal.fullMulDivUp(takerLiqMr, E6).toInt256();
+        int256 feeCapEquity = marginBeforeLiqFee + residualPnl - residualVal.fullMulDivUp(takerLiqMr, E6).toInt256();
         int256 netMargin;
         unchecked {
             liqFeeAmt = PerpLogic.capLiqFee(liqFeeAmt.toUint256(), feeCapEquity).toInt256();
