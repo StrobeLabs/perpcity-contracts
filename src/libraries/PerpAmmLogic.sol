@@ -10,14 +10,25 @@ import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
-import {SignedFixedPointMathLib} from "./SignedFixedPointMathLib.sol";
 import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {ModifyLiquidityParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 
 library PerpAmmLogic {
     using FixedPointMathLib for *;
-    using SignedFixedPointMathLib for *;
     using SafeCastLib for *;
+
+    function modifyLiquidity(uint256 posId, int24 tickLower, int24 tickUpper, int128 liquidityDelta)
+        internal
+        returns (Delta)
+    {
+        ModifyLiquidityParams memory params =
+            ModifyLiquidityParams(tickLower, tickUpper, liquidityDelta, bytes32(posId));
+        bytes memory encodedDelta = POOL_MANAGER.unlock(abi.encode(MODIFY_LIQUIDITY, abi.encode(params)));
+        (Delta totalDelta, Delta feeDelta) = abi.decode(encodedDelta, (Delta, Delta));
+
+        return totalDelta - feeDelta;
+    }
 
     function swap(PerpStorage storage s, PoolId poolId, int256 perpDelta, Snapshot memory snap)
         external

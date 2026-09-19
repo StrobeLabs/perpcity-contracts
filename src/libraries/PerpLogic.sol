@@ -19,8 +19,7 @@ import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SignedFixedPointMathLib} from "./SignedFixedPointMathLib.sol";
 import {SafeBeaconIndex} from "./SafeBeaconIndex.sol";
 import {BalanceDelta as Delta, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
-import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 
 /// @dev OVERVIEW
 /// This library contains the core accounting, AMM, and risk logic for a single perp market. It is stateless: Perp owns
@@ -187,7 +186,7 @@ library PerpLogic {
         if (!isTickInitialized(poolId, p.tickLower)) initTick(s, p.tickLower, snap.tick);
         if (!isTickInitialized(poolId, p.tickUpper)) initTick(s, p.tickUpper, snap.tick);
 
-        Delta delta = modifyLiq(posId, p.tickLower, p.tickUpper, p.liquidity.toInt128());
+        Delta delta = PerpAmmLogic.modifyLiquidity(posId, p.tickLower, p.tickUpper, p.liquidity.toInt128());
         checkMakerAmountLimits(p.liquidity.toInt128(), delta, p.maxAmt0In, p.maxAmt1In);
 
         uint160 sqrtPl = TickMath.getSqrtPriceAtTick(p.tickLower);
@@ -245,7 +244,7 @@ library PerpLogic {
         uint256 lpFeeGrowthInsideX128 = lpFeeGrowthInside(s, maker.tickLower, maker.tickUpper, snap.tick);
         uint256 lpFees = makerLpFeesAccrued(maker, lpFeeGrowthInsideX128);
 
-        Delta delta = modifyLiq(p.posId, maker.tickLower, maker.tickUpper, p.liquidityDelta);
+        Delta delta = PerpAmmLogic.modifyLiquidity(p.posId, maker.tickLower, maker.tickUpper, p.liquidityDelta);
         checkMakerAmountLimits(p.liquidityDelta, delta, p.amt0Limit, p.amt1Limit);
 
         uint160 sqrtPl = TickMath.getSqrtPriceAtTick(maker.tickLower);
@@ -653,17 +652,6 @@ library PerpLogic {
         if (delta.amount0() < 0) if (delta.amount1().abs() < amt1Limit) revert MinAmtUnmet();
     }
 
-    function modifyLiq(uint256 posId, int24 tickLower, int24 tickUpper, int128 liquidityDelta)
-        internal
-        returns (Delta)
-    {
-        LiqParams memory params = LiqParams(tickLower, tickUpper, liquidityDelta, bytes32(posId));
-        bytes memory encodedDelta = POOL_MANAGER.unlock(abi.encode(MODIFY_LIQUIDITY, abi.encode(params)));
-        (Delta totalDelta, Delta feeDelta) = abi.decode(encodedDelta, (Delta, Delta));
-
-        return totalDelta - feeDelta;
-    }
-
     function isHealthy(int256 equity, uint256 posVal, uint24 refMr) internal pure returns (bool) {
         unchecked {
             return (equity <= 0 ? 0 : equity.toUint256().fullMulDiv(E6, posVal == 0 ? 1 : posVal)) >= refMr;
@@ -750,16 +738,6 @@ library PerpLogic {
         }
         // both negative: -|after| / valAfter >= -|before| / valBefore <=> |before| * valAfter >= |after| * valBefore
         return equityBefore.abs().fullMulDiv(valAfter, valBefore) >= equityAfter.abs();
-    }
-
-    function calcCapacity(uint160 sqrtAmmPrice, uint160 sqrtPriceLower, uint160 sqrtPriceUpper, uint128 liquidity)
-        internal
-        pure
-        returns (Capacity memory cap)
-    {
-        (uint256 longX64, uint256 shortX64) = calcCapacityX64(sqrtAmmPrice, sqrtPriceLower, sqrtPriceUpper, liquidity);
-        cap.long = (longX64 >> 64).toUint128();
-        cap.short = (shortX64 >> 64).toUint128();
     }
 
     /// @dev Full-range token0 amounts at X64 precision: above-price first, below-price second.
@@ -899,7 +877,7 @@ library PerpLogic {
         pure
         returns (uint256 posVal, int256 unrealizedPnl)
     {
-        (uint256 perps, uint256 usd) = LiqAmts.getAmountsForLiquidity(sqrtAmmP, sqrtPriceL, sqrtPriceU, liq);
+        (uint256 perps, uint256 usd) = LiquidityAmounts.getAmountsForLiquidity(sqrtAmmP, sqrtPriceL, sqrtPriceU, liq);
 
         uint256 liquidityVal;
         uint256 residualPerps;

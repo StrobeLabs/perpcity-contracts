@@ -12,7 +12,6 @@ import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
-import {SignedFixedPointMathLib} from "./SignedFixedPointMathLib.sol";
 import {BalanceDelta as Delta, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 
@@ -22,7 +21,6 @@ import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/Liquidity
 /// math by construction. Calls to PerpLogic.accrue (public) delegatecall into the PerpLogic library.
 library PerpLiquidationLogic {
     using FixedPointMathLib for *;
-    using SignedFixedPointMathLib for *;
     using SafeCastLib for *;
 
     function liquidateMaker(
@@ -51,7 +49,7 @@ library PerpLiquidationLogic {
         uint256 lpFeeGrowthInsideX128 = PerpLogic.lpFeeGrowthInside(s, maker.tickLower, maker.tickUpper, snap.tick);
         uint256 lpFees = PerpLogic.makerLpFeesAccrued(maker, lpFeeGrowthInsideX128);
 
-        Delta delta = PerpLogic.modifyLiq(posId, maker.tickLower, maker.tickUpper, -liquidityAmount.toInt128());
+        Delta delta = PerpAmmLogic.modifyLiquidity(posId, maker.tickLower, maker.tickUpper, -liquidityAmount.toInt128());
 
         int256 marginBeforeLiqFee;
         unchecked {

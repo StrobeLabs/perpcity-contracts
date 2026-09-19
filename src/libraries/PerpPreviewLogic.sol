@@ -9,7 +9,6 @@ import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
-import {SignedFixedPointMathLib} from "./SignedFixedPointMathLib.sol";
 import {toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 
@@ -18,7 +17,6 @@ import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/Liquidity
 /// and write-path settlement share the same math by construction.
 library PerpPreviewLogic {
     using FixedPointMathLib for *;
-    using SignedFixedPointMathLib for *;
     using SafeCastLib for *;
 
     /// @dev Canonical settled preview of a position's current economic state. Accrues cumulatives to the current
