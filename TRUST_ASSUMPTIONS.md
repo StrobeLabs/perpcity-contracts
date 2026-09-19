@@ -9,14 +9,15 @@ the assumptions below or "fixes" one of the intended behaviours.
 
 ## 1. Actors and trust
 
-| Actor | Trusted for |
-| --- | --- |
-| Market owner | `collectCreatorFees`, `lowerTvlCap`, `setEmaWindow`, `setLatency`, donation toggle; controller guardian (restrict-only) |
-| Market governor | module and beacon rotation, `setWithdrawalController`, `setTvlCap`, `setGovernor`, `abdicate`; every loosening controller action |
-| Module owners | in-module parameters: `Fees`, `Funding`, `Pricing`, `PriceImpact` setters are `onlyOwner` and immediate; `MarginRatios` changes wait `UPDATE_DELAY` |
-| Beacon | the index and its `updatedAt` |
-| Keeper | periodic `touch()` (section 3.1) |
-| Uniswap V4 protocol-fee controller | Native protocol fees remain zero for every PerpCity pool |
+| Actor                              | Trusted for                                                                                                                                         |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Market owner                       | `collectCreatorFees`, `lowerTvlCap`, `setEmaWindow`, `setLatency`, donation toggle; controller guardian (restrict-only)                             |
+| Market governor                    | module and beacon rotation, `setWithdrawalController`, `setTvlCap`, `setGovernor`, `abdicate`; every loosening controller action                    |
+| Module owners                      | in-module parameters: `Fees`, `Funding`, `Pricing`, `PriceImpact` setters are `onlyOwner` and immediate; `MarginRatios` changes wait `UPDATE_DELAY` |
+| Beacon                             | the index and its `updatedAt`                                                                                                                       |
+| Keeper                             | periodic `touch()` (section 3.1)                                                                                                                    |
+| Liquidators and backstoppers       | timely intervention before fee-debit insolvency (section 3.4)                                                                                       |
+| Uniswap V4 protocol-fee controller | Native protocol fees remain zero for every PerpCity pool                                                                                            |
 
 - **Third-party markets are not PerpCity's responsibility.** `createPerp` is permissionless and
   `ModuleRegistry` is informational. PerpCity does not maintain, monitor, or configure markets created by
@@ -163,8 +164,36 @@ amount ≤ tvlCap`. Escrowed withdrawal claims count as already exited, and an e
 exits. The on-chain cap is not the cap normal users face: the product flow enforces tighter per-user and
 per-market admission limits off-chain, and the contract cap bounds accounted TVL if the UI is bypassed,
 leaving headroom for direct deposits and rescue actions. Off-chain monitoring tracks usage to avoid
-denial-of-service against the cap. Details:
-[issue #241](https://github.com/StrobeLabs/perpcity-contracts/issues/241).
+denial-of-service against the cap.
+
+### 3.4 Timely intervention before fee-debit insolvency
+
+Funding, utilization payments, LP fees, and trading PnL settle lazily. Profitable counterparties may withdraw
+gains before the losing position closes and its deficit reaches `accountBadDebt` (section 4.3).
+
+A taker liquidation executes its closing swap, credits the applicable fees to `feeFund`, then calls
+`removeSwapFeesFromMargin` before `accountBadDebt`. If earlier settlements leave `totalMargin` below the
+closing swap's `feeFundFeeAmt`, the checked subtraction reverts the entire transaction before insurance
+can cover the deficit, even when the insurance balance would be sufficient.
+
+PerpCity accepts this delayed-intervention risk. Supported markets require:
+
+- independent liquidators continuously monitoring positions and submitting liquidation as soon as eligible;
+- liquidation ratios covering maximum swap fees, permitted price impact, liquidation fees, and a safety
+  buffer (section 2.1);
+- a backstop threshold that leaves takeover economical after closing costs and keeper compensation
+  (section 2.2);
+- independent backstoppers adding collateral before counterparties' settlements leave too little
+  `totalMargin` for the forced-close fee debit; and
+- keeper availability and transaction inclusion allowing at least one liquidation or backstop before
+  `totalMargin` becomes insufficient for the forced-close fee debit.
+
+Withdrawal controls delay payouts to recipients, but queued funds leave `totalMargin` immediately. They
+do not extend the window before closing-fee accounting can fail.
+
+`backstopTaker` adds fresh margin without a closing swap or swap-fee debit. A successful backstop restores
+the position to at least the liquidation ratio and transfers ownership; the recipient can then attempt a
+normal close. Insurance alone does not guarantee liquidation liveness.
 
 ## 4. Intended behaviours
 
@@ -230,8 +259,7 @@ The initial-margin branch of `checkActionHealth` uses `admissionEquity = settled
 unrealised profit can never fund new exposure, nor a withdrawal that does not reduce exposure. The repair
 branch uses full signed equity, so
 positive PnL may continue backing residual risk during a proportional reduction, including dust short
-backing after a maker-to-taker conversion. Related discussion:
-[issue #303](https://github.com/StrobeLabs/perpcity-contracts/issues/303).
+backing after a maker-to-taker conversion.
 
 ### 4.6 Beacon semantics
 
@@ -253,3 +281,38 @@ a healthy position owner can repeatedly deposit, withdraw the same margin, and r
 drain availability. This cannot take other users' funds; it can cheaply force unrelated withdrawals into
 the delayed claim path and continuously consume refill capacity. Accepted as a liveness cost of the rate
 limiter.
+
+### 4.8 Accumulated V4 rounding dust can block the last maker's exit
+
+Every V4 liquidity change can round token0 against the maker: additions round the amount paid up and removals
+round the amount returned down. Repeated partial removals, additions, or liquidations can therefore accumulate
+a residual perp balance even when the maker did not deliberately take that exposure. The residue is bounded per
+liquidity change, but not by one fixed atom across the lifetime of a position.
+
+After all maker liquidity is removed, a nonzero residual converts to a taker and remains subject to the normal
+utilization-capacity check. Because the exiting maker's capacity is removed first, the last maker on that side
+may revert with `LongUtilizationExceeded` / `ShortUtilizationExceeded`; the same can happen during a full maker
+liquidation. PerpCity accepts this liveness edge case rather than adding a separate rounding ledger or forgiving
+a fixed amount that cannot cover an arbitrary number of liquidity changes.
+
+Operations may supply replacement maker liquidity, including from a PerpCity-controlled position, to provide
+sufficient utilization capacity and physical closing depth. This does not guarantee an exit: voluntary
+conversion must still meet taker admission requirements, and the subsequent close must pass normal execution
+checks. In the rounding-only case described here, the residual exposure consists of accumulated rounding dust.
+
+### 4.9 Residual exposure stays on the maker accounting path while liquidity remains
+
+A maker may retain directional perp exposure large relative to its remaining liquidity. There is no
+minimum remaining liquidity or maximum residual-exposure ratio. While `maker.liquidity != 0`, that
+exposure is excluded from taker open interest and pays no taker utilization fees. Maker funding,
+valuation, margin-health, and capacity rules still apply.
+
+Removing the final liquidity unit converts any nonzero residual exposure into a taker position. It then
+enters taker open interest and utilization accounting, subject to utilization and physical-capacity checks;
+voluntary conversion must also satisfy taker admission requirements. Conversion can revert if the
+remaining market cannot support the exposure.
+
+Retaining negligible liquidity to remain a maker, avoiding taker utilization fees on that residual, and
+conversion rejected by these capacity checks are accepted consequences of this classification. Broken
+accounting conservation, unauthorized value extraction, or bad debt outside an explicitly accepted
+capacity or liquidation-liveness constraint remain in scope.
