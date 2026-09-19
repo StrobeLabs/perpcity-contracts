@@ -24,12 +24,20 @@ contract Pricing is IPricing, Ownable {
     /// @notice Maximum premium the mark may carry over the index, WAD-scaled. Zero pins the mark to the index.
     uint256 public maxPremiumRatio;
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                    CONSTRUCTOR
+    //////////////////////////////////////////////////////////////////////////*/
+
     /// @param owner The initial owner allowed to update the maximum premium ratio.
     /// @param initialMaxPremiumRatio WAD-scaled premium fraction, strictly below WAD. Example: 0.1e18 is 10%.
     constructor(address owner, uint256 initialMaxPremiumRatio) {
         _initializeOwner(owner);
         _setMaxPremiumRatio(initialMaxPremiumRatio);
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                       OWNER
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @notice Sets the maximum premium the mark may carry over the index.
     /// @dev Applies from the next mark calculation, so it also reprices health and liquidation eligibility for
@@ -38,6 +46,10 @@ contract Pricing is IPricing, Ownable {
     function setMaxPremiumRatio(uint256 newMaxPremiumRatio) external onlyOwner {
         _setMaxPremiumRatio(newMaxPremiumRatio);
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                  MODULE INTERFACE
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @inheritdoc IPricing
     /// @dev maxPremiumRatio < WAD keeps maxPremium below a nonzero index, so the discount branch can neither
@@ -57,6 +69,10 @@ contract Pricing is IPricing, Ownable {
 
         return fair == 0 ? 1 : fair;
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                      INTERNAL
+    //////////////////////////////////////////////////////////////////////////*/
 
     function _setMaxPremiumRatio(uint256 newMaxPremiumRatio) internal {
         require(newMaxPremiumRatio < WAD, MaxPremiumRatioTooHigh());

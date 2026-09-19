@@ -32,6 +32,10 @@ import {
 /// @notice A single perp market: its roles, its read surface, its governed configuration, and the maker and
 /// taker entry points.
 interface IPerp {
+    /*//////////////////////////////////////////////////////////////////////////
+                                 MARKET STATE VIEW
+    //////////////////////////////////////////////////////////////////////////*/
+
     /// @notice The market owner - the withdrawal controller's guardian and the recipient of reduced claims.
     function owner() external view returns (address);
 
@@ -58,8 +62,6 @@ interface IPerp {
 
     /// @notice The trusted module set parameterizing this market.
     function modules() external view returns (Modules memory);
-
-    /* POOL STATE VIEW */
 
     /// @notice The key of the Uniswap V4 pool backing this market.
     function poolKey() external view returns (PoolKey memory);
@@ -137,7 +139,115 @@ interface IPerp {
     /// @return The index, scaled by 2^96.
     function readBeaconIndex(IBeacon beacon) external view returns (uint128);
 
-    /* GOVERNED FUNCTIONALITY */
+    /*//////////////////////////////////////////////////////////////////////////
+                                   MAKER ACTIONS
+    //////////////////////////////////////////////////////////////////////////*/
+
+    /// @notice Opens a maker position.
+    /// @param params The maker's range, liquidity, and margin.
+    /// @return posId The id of the newly minted position.
+    function openMaker(OpenMakerParams calldata params) external returns (uint256 posId);
+
+    /// @notice Adjusts an existing maker position's liquidity or margin. Position owner only.
+    /// @param params The adjustment to apply.
+    function adjustMaker(AdjustMakerParams calldata params) external;
+
+    /// @notice Liquidates part or all of an unhealthy maker position. Permissionless.
+    /// @param posId The position to liquidate.
+    /// @param liquidationFeeRecipient The recipient of the liquidation fee.
+    /// @param liquidityAmount The amount of maker liquidity to remove.
+    function liquidateMaker(uint256 posId, address liquidationFeeRecipient, uint128 liquidityAmount) external;
+
+    /// @notice Takes over a maker position that has fallen below the backstop threshold by injecting margin.
+    /// Permissionless.
+    /// @param posId The position to backstop.
+    /// @param marginIn The margin injected, capped at type(int128).max.
+    /// @param positionRecipient The address the position is reassigned to.
+    /// @param deadline Timestamp after which the transaction reverts.
+    function backstopMaker(uint256 posId, uint128 marginIn, address positionRecipient, uint64 deadline) external;
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                   TAKER ACTIONS
+    //////////////////////////////////////////////////////////////////////////*/
+
+    /// @notice Opens a taker position.
+    /// @param params The taker's exposure and margin.
+    /// @return posId The id of the newly minted position.
+    function openTaker(OpenTakerParams calldata params) external returns (uint256 posId);
+
+    /// @notice Adjusts an existing taker position's exposure or margin. Position owner only.
+    /// @param params The adjustment to apply.
+    function adjustTaker(AdjustTakerParams calldata params) external;
+
+    /// @notice Liquidates part or all of an unhealthy taker position. Permissionless.
+    /// @param posId The position to liquidate.
+    /// @param liquidationFeeRecipient The recipient of the liquidation fee.
+    /// @param perpAmount The amount of taker exposure to close.
+    function liquidateTaker(uint256 posId, address liquidationFeeRecipient, uint128 perpAmount) external;
+
+    /// @notice Takes over a taker position that has fallen below the backstop threshold by injecting margin.
+    /// Permissionless.
+    /// @param posId The position to backstop.
+    /// @param marginIn The margin injected, capped at type(int128).max.
+    /// @param positionRecipient The address the position is reassigned to.
+    /// @param deadline Timestamp after which the transaction reverts.
+    function backstopTaker(uint256 posId, uint128 marginIn, address positionRecipient, uint64 deadline) external;
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                   PERMISSIONLESS
+    //////////////////////////////////////////////////////////////////////////*/
+
+    /// @notice Settles funding, utilization, and EMAs up to now. Permissionless.
+    function touch() external;
+
+    /// @notice Permanently contributes USDC to the market: bad debt is repaid first and any excess is
+    /// credited to insurance.
+    /// @param amount The donated amount.
+    function donate(uint128 amount) external;
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                   PROTOCOL FEES
+    //////////////////////////////////////////////////////////////////////////*/
+
+    /// @notice Sweeps the accrued protocol fees. Callable only by an address the ProtocolFeeManager
+    /// authorizes.
+    /// @param recipient The payout recipient.
+    function collectProtocolFees(address recipient) external;
+
+    /// @notice Refreshes the cached protocol fee from the ProtocolFeeManager. Permissionless.
+    function syncProtocolFee() external;
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                       OWNER
+    //////////////////////////////////////////////////////////////////////////*/
+
+    /// @notice Sweeps the accrued creator fees. Owner only.
+    /// @param recipient The payout recipient.
+    function collectCreatorFees(address recipient) external;
+
+    /// @notice Opens or closes donations to addresses other than the market owner. Owner only.
+    /// @param enabled True to let anyone donate.
+    function setPermissionlessDonationsEnabled(bool enabled) external;
+
+    /// @notice Lowers the market's TVL hard cap. Owner only, immediate: capping exposure is a restriction.
+    /// TVL already above the new cap only blocks fresh ingress; it never forces exits or affects payouts.
+    /// @param newTvlCap The new cap; must be strictly lower than the current one.
+    function lowerTvlCap(uint256 newTvlCap) external;
+
+    /// @notice Sets the market's EMA window. Owner only, immediate. Settles the elapsed interval under the
+    /// outgoing window first, so the new window only shapes EMA decay from now on.
+    /// @param newEmaWindow The new EMA window in seconds; must be nonzero.
+    function setEmaWindow(uint24 newEmaWindow) external;
+
+    /// @notice Sets the market's max accepted beacon-observation age. Owner only, immediate. Does not
+    /// accrue, so it stays callable while the current observation is stale - raising latency is the
+    /// recovery path for a market frozen on a slow beacon.
+    /// @param newLatency The new max age in seconds; 0 accepts only a same-timestamp observation.
+    function setLatency(uint32 newLatency) external;
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                      GOVERNOR
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @notice Permanently disables a governed function for this market. Irreversible - including for
     /// abdicate itself, which freezes the abdication set forever.
@@ -169,89 +279,11 @@ interface IPerp {
     /// @param newPriceImpact The successor price-impact module.
     function setPriceImpactModule(IPriceImpact newPriceImpact) external;
 
-    /* FEES */
-
-    /// @notice Sweeps the accrued creator fees. Owner only.
-    /// @param recipient The payout recipient.
-    function collectCreatorFees(address recipient) external;
-
-    /// @notice Sweeps the accrued protocol fees. Callable only by an address the ProtocolFeeManager
-    /// authorizes.
-    /// @param recipient The payout recipient.
-    function collectProtocolFees(address recipient) external;
-
-    /// @notice Refreshes the cached protocol fee from the ProtocolFeeManager. Permissionless.
-    function syncProtocolFee() external;
-
-    /* MARKET ENTRY POINTS */
-
-    /// @notice Opens a maker position.
-    /// @param params The maker's range, liquidity, and margin.
-    /// @return posId The id of the newly minted position.
-    function openMaker(OpenMakerParams calldata params) external returns (uint256 posId);
-
-    /// @notice Adjusts an existing maker position's liquidity or margin. Position owner only.
-    /// @param params The adjustment to apply.
-    function adjustMaker(AdjustMakerParams calldata params) external;
-
-    /// @notice Liquidates part or all of an unhealthy maker position. Permissionless.
-    /// @param posId The position to liquidate.
-    /// @param liquidationFeeRecipient The recipient of the liquidation fee.
-    /// @param liquidityAmount The amount of maker liquidity to remove.
-    function liquidateMaker(uint256 posId, address liquidationFeeRecipient, uint128 liquidityAmount) external;
-
-    /// @notice Takes over a maker position that has fallen below the backstop threshold by injecting margin.
-    /// Permissionless.
-    /// @param posId The position to backstop.
-    /// @param marginIn The margin injected, capped at type(int128).max.
-    /// @param positionRecipient The address the position is reassigned to.
-    /// @param deadline Timestamp after which the transaction reverts.
-    function backstopMaker(uint256 posId, uint128 marginIn, address positionRecipient, uint64 deadline) external;
-
-    /// @notice Opens a taker position.
-    /// @param params The taker's exposure and margin.
-    /// @return posId The id of the newly minted position.
-    function openTaker(OpenTakerParams calldata params) external returns (uint256 posId);
-
-    /// @notice Adjusts an existing taker position's exposure or margin. Position owner only.
-    /// @param params The adjustment to apply.
-    function adjustTaker(AdjustTakerParams calldata params) external;
-
-    /// @notice Liquidates part or all of an unhealthy taker position. Permissionless.
-    /// @param posId The position to liquidate.
-    /// @param liquidationFeeRecipient The recipient of the liquidation fee.
-    /// @param perpAmount The amount of taker exposure to close.
-    function liquidateTaker(uint256 posId, address liquidationFeeRecipient, uint128 perpAmount) external;
-
-    /// @notice Takes over a taker position that has fallen below the backstop threshold by injecting margin.
-    /// Permissionless.
-    /// @param posId The position to backstop.
-    /// @param marginIn The margin injected, capped at type(int128).max.
-    /// @param positionRecipient The address the position is reassigned to.
-    /// @param deadline Timestamp after which the transaction reverts.
-    function backstopTaker(uint256 posId, uint128 marginIn, address positionRecipient, uint64 deadline) external;
-
-    /// @notice Opens or closes donations to addresses other than the market owner. Owner only.
-    /// @param enabled True to let anyone donate.
-    function setPermissionlessDonationsEnabled(bool enabled) external;
-
-    /// @notice Permanently contributes USDC to the market: bad debt is repaid first and any excess is
-    /// credited to insurance.
-    /// @param amount The donated amount.
-    function donate(uint128 amount) external;
-
-    /* GOVERNANCE */
-
     /// @notice Rotates the market's withdrawal controller. New payouts route through the new controller;
     /// the old one keeps custody of its pending claims, which stay releasable there under its own guardian
     /// and governor, so no claim migration is required.
     /// @param newController The successor controller; the zero address disables payout routing.
     function setWithdrawalController(address newController) external;
-
-    /// @notice Lowers the market's TVL hard cap. Owner only, immediate: capping exposure is a restriction.
-    /// TVL already above the new cap only blocks fresh ingress; it never forces exits or affects payouts.
-    /// @param newTvlCap The new cap; must be strictly lower than the current one.
-    function lowerTvlCap(uint256 newTvlCap) external;
 
     /// @notice Sets the market's TVL hard cap. Raises only happen through the governor; the owner lowers
     /// immediately via lowerTvlCap.
@@ -261,18 +293,4 @@ interface IPerp {
     /// @notice Hands this market's delayed authority to a successor governor.
     /// @param newGovernor The successor governor; may not be the zero address.
     function setGovernor(address newGovernor) external;
-
-    /// @notice Sets the market's EMA window. Owner only, immediate. Settles the elapsed interval under the
-    /// outgoing window first, so the new window only shapes EMA decay from now on.
-    /// @param newEmaWindow The new EMA window in seconds; must be nonzero.
-    function setEmaWindow(uint24 newEmaWindow) external;
-
-    /// @notice Sets the market's max accepted beacon-observation age. Owner only, immediate. Does not
-    /// accrue, so it stays callable while the current observation is stale - raising latency is the
-    /// recovery path for a market frozen on a slow beacon.
-    /// @param newLatency The new max age in seconds; 0 accepts only a same-timestamp observation.
-    function setLatency(uint32 newLatency) external;
-
-    /// @notice Settles funding, utilization, and EMAs up to now. Permissionless.
-    function touch() external;
 }

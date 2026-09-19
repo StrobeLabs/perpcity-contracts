@@ -67,6 +67,10 @@ contract MarginRatios is IMarginRatios, Ownable {
     /// @notice The taker tuple scheduled to activate after the delay, if any.
     PendingRatios public pendingTakerRatios;
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                    CONSTRUCTOR
+    //////////////////////////////////////////////////////////////////////////*/
+
     /// @param owner The initial owner allowed to schedule and cancel margin-ratio updates.
     /// @param updateDelay Nonzero delay each scheduled tuple waits before it can be executed.
     /// @param _makerRatios The maker margin ratios. Example init: 1e6 is 100%, or 1x leverage.
@@ -78,6 +82,10 @@ contract MarginRatios is IMarginRatios, Ownable {
         _setMakerMarginRatios(_makerRatios);
         _setTakerMarginRatios(_takerRatios);
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                       OWNER
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @notice Schedules a complete maker tuple to activate after the update delay.
     /// @dev The ratios must satisfy init > liq > backstop. Reverts while another maker update is pending.
@@ -109,6 +117,10 @@ contract MarginRatios is IMarginRatios, Ownable {
         emit TakerMarginRatiosCancelled(pending.ratios, pending.executableAt);
     }
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                   PERMISSIONLESS
+    //////////////////////////////////////////////////////////////////////////*/
+
     /// @notice Activates the matured pending maker tuple atomically. Callable by anyone so activation does not
     /// depend on owner availability.
     function executeMakerMarginRatios() external {
@@ -129,6 +141,10 @@ contract MarginRatios is IMarginRatios, Ownable {
         emit TakerMarginRatiosExecuted(pending.ratios, pending.executableAt);
     }
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                  MODULE INTERFACE
+    //////////////////////////////////////////////////////////////////////////*/
+
     /// @inheritdoc IMarginRatios
     function makerMarginRatios() external view override returns (uint24 init, uint24 liq, uint24 backstop) {
         return (makerRatios.init, makerRatios.liq, makerRatios.backstop);
@@ -138,6 +154,10 @@ contract MarginRatios is IMarginRatios, Ownable {
     function takerMarginRatios() external view override returns (uint24 init, uint24 liq, uint24 backstop) {
         return (takerRatios.init, takerRatios.liq, takerRatios.backstop);
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                      INTERNAL
+    //////////////////////////////////////////////////////////////////////////*/
 
     function _schedule(PendingRatios storage pending, Ratios calldata newRatios)
         internal

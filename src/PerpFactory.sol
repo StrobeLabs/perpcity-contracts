@@ -39,6 +39,10 @@ contract PerpFactory is IPerpFactory {
 
     mapping(address => bool) public perps;
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                    CONSTRUCTOR
+    //////////////////////////////////////////////////////////////////////////*/
+
     constructor(
         address accountingTokenImpl,
         IProtocolFeeManager protocolFeeManager,
@@ -55,6 +59,10 @@ contract PerpFactory is IPerpFactory {
         PROTOCOL_FEE_MANAGER = protocolFeeManager;
         WITHDRAWAL_CONTROLLER_IMPL = withdrawalControllerImpl;
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                  MARKET CREATION
+    //////////////////////////////////////////////////////////////////////////*/
 
     function createPerp(
         address owner,
@@ -114,6 +122,10 @@ contract PerpFactory is IPerpFactory {
 
         emit PerpCreated(perp, poolId, modules, indexX96, emaWindow, latency, protocolFee, sqrtIndexX96, tick, owner);
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                             UNISWAP V4 UNLOCK CALLBACK
+    //////////////////////////////////////////////////////////////////////////*/
 
     function unlockCallback(bytes calldata data) external returns (bytes memory) {
         require(msg.sender == address(POOL_MANAGER), NotPoolManager());

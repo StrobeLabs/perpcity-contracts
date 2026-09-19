@@ -32,6 +32,10 @@ library PerpUtilizationLogic {
         bool crossed;
     }
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                   BAND REFRESH
+    //////////////////////////////////////////////////////////////////////////*/
+
     /// @notice Caches the strict band and current closing capacity for the next fee period.
     function refresh(PerpStorage storage s, PoolId poolId, uint256 mark, PricePair memory spots, PricePair memory emas)
         external
@@ -50,6 +54,10 @@ library PerpUtilizationLogic {
         s.cap = cap;
         emit CapacityUpdated(cap);
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                  FEE ALLOCATION
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Reserve accrual rounds up per perp; maker allocations and reserve realization round down.
     function split(uint256 feePerPerpX96, uint128 oi, uint128 capacity)
@@ -101,6 +109,10 @@ library PerpUtilizationLogic {
         }
     }
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                      RESERVE
+    //////////////////////////////////////////////////////////////////////////*/
+
     function reserveAccrued(Cumulatives memory cumls, Taker memory taker, int128 perpDelta)
         internal
         pure
@@ -116,6 +128,10 @@ library PerpUtilizationLogic {
         }
         return 0;
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                      PRIVATE
+    //////////////////////////////////////////////////////////////////////////*/
 
     function _inside(uint160 price, UtilizationBand memory band) private pure returns (bool) {
         return band.lower < band.upper && price >= band.lower && price <= band.upper;

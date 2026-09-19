@@ -24,7 +24,9 @@ import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 /// - Positive values are assets held by the position.
 /// - Negative values are debts owed by the position.
 
-/* CONFIGURATION AND CONTEXT */
+/*//////////////////////////////////////////////////////////////////////////
+                         CONFIGURATION AND CONTEXT
+//////////////////////////////////////////////////////////////////////////*/
 
 /// @dev Trusted module set that parameterizes market behavior.
 struct Modules {
@@ -82,7 +84,9 @@ struct WithdrawalConfig {
     uint48 challengeWindow;
 }
 
-/* ROOT STORAGE */
+/*//////////////////////////////////////////////////////////////////////////
+                                ROOT STORAGE
+//////////////////////////////////////////////////////////////////////////*/
 
 /// @dev Persistent state for one perp market. Stored once in Perp and passed by storage pointer into PerpLogic.
 struct PerpStorage {
@@ -123,7 +127,9 @@ struct PerpStorage {
     UtilizationBand utilizationBand;
 }
 
-/* POSITION STATE */
+/*//////////////////////////////////////////////////////////////////////////
+                               POSITION STATE
+//////////////////////////////////////////////////////////////////////////*/
 
 /// @dev Base position state shared by makers and takers. Risk thresholds are not stored: every health,
 /// liquidation, and backstop check reads the live MarginRatios module for the position's current side
@@ -160,7 +166,9 @@ struct Taker {
     uint256 lastShortReserveUtilPaymentsX96;
 }
 
-/* AGGREGATE MARKET STATE */
+/*//////////////////////////////////////////////////////////////////////////
+                           AGGREGATE MARKET STATE
+//////////////////////////////////////////////////////////////////////////*/
 
 /// @dev Maintained sums of all active positions' fundingBaseX96 and makers' fractional inventory and
 /// liquidity. Inventory is linear in liquidity using one quantized inverse-sqrt-price basis per price.
@@ -258,7 +266,9 @@ struct MakerFunding {
     int256 divSqrtPriceWithinX192;
 }
 
-/* TEMPORARY EXECUTION DATA */
+/*//////////////////////////////////////////////////////////////////////////
+                          TEMPORARY EXECUTION DATA
+//////////////////////////////////////////////////////////////////////////*/
 
 /// @dev Accrued market snapshot reused during one state transition.
 struct Snapshot {
@@ -320,7 +330,9 @@ struct PositionPreview {
     uint256 payableLiqFee;
 }
 
-/* EXTERNAL ACTION PARAMETERS */
+/*//////////////////////////////////////////////////////////////////////////
+                         EXTERNAL ACTION PARAMETERS
+//////////////////////////////////////////////////////////////////////////*/
 
 /// @dev Opens maker liquidity. maxAmt* are maximum amounts of underlying accounting tokens to deposit or borrow.
 /// margin is stored as uint128 but must not exceed type(int128).max because collateral transfers use signed deltas.

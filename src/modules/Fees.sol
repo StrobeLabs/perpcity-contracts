@@ -86,15 +86,15 @@ contract Fees is IFees, Ownable {
         uint24 maxFeeMultiplier;
     }
 
+    /// @notice Converts E6 utilization buckets to WAD scaling without adding precision.
+    uint256 internal constant _E6_TO_WAD = WAD / E6;
+
     /// @notice The fee on taker volume reserved for the market creator, scaled by 1e6.
     uint24 public cFee;
     /// @notice The fee on taker volume sent to the insurance fund, scaled by 1e6.
     uint24 public insFee;
     /// @notice The dynamic LP fee curve parameters.
     LpFeeConfig public lpFeeConfig;
-
-    /// @notice Converts E6 utilization buckets to WAD scaling without adding precision.
-    uint256 internal constant E6_TO_WAD = WAD / E6;
 
     /// @notice The utilization at which the utilization fee curve changes slope, scaled by 1e18.
     uint256 public targetUtilization;
@@ -105,6 +105,10 @@ contract Fees is IFees, Ownable {
 
     /// @notice The fee charged to positions on liquidation, scaled by 1e6.
     uint24 public override liqFee;
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                    CONSTRUCTOR
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @param owner The initial owner allowed to update fee parameters.
     /// @param _cFee The creator fee, scaled by 1e6.
@@ -132,6 +136,10 @@ contract Fees is IFees, Ownable {
         _setUtilFeeCurve(_targetUtilization, _slopeBeforeTarget, _slopeAfterTarget);
         _setLiqFee(_liqFee);
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                       OWNER
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @notice Sets the creator and insurance fees charged on taker volume.
     function setSwapFees(uint24 newCFee, uint24 newInsFee) external onlyOwner {
@@ -161,6 +169,10 @@ contract Fees is IFees, Ownable {
         _setLiqFee(newLiqFee);
     }
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                  MODULE INTERFACE
+    //////////////////////////////////////////////////////////////////////////*/
+
     /// @inheritdoc IFees
     function fees(uint128 liquidity, PricePair memory spots, PricePair memory emas)
         external
@@ -181,6 +193,10 @@ contract Fees is IFees, Ownable {
         longFee = _utilFee(longUtilization);
         shortFee = _utilFee(shortUtilization);
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                      INTERNAL
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Evaluates the LP fee formula documented at the top of this contract. The result fits in a uint24 because
     /// it is capped by startFee * maxFeeMultiplier, which _validateSwapFeeConfiguration bounds by E6.
@@ -206,7 +222,7 @@ contract Fees is IFees, Ownable {
     /// conversion avoids overflow for arbitrary external inputs and handles the zero-capacity sentinel used by
     /// PerpLogic. Multiplication by E6_TO_WAD changes only the scale, not the precision of the supplied bucket.
     function _utilFee(uint256 utilization) internal view returns (uint64) {
-        utilization = FixedPointMathLib.min(utilization, E6) * E6_TO_WAD;
+        utilization = FixedPointMathLib.min(utilization, E6) * _E6_TO_WAD;
 
         uint256 target = targetUtilization;
         uint256 fee;

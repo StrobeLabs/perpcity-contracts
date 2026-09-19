@@ -7,6 +7,10 @@ import {SafeCastLib} from "solady/utils/SafeCastLib.sol";
 /// @title SignedFixedPointMathLib
 /// @notice Arithmetic library with signed operations for fixed-point numbers built on solady's FixedPointMathLib.
 library SignedFixedPointMathLib {
+    /*//////////////////////////////////////////////////////////////////////////
+                                      INTERNAL
+    //////////////////////////////////////////////////////////////////////////*/
+
     /// @notice Returns `a * b / denominator` using signed rounding semantics.
     /// @dev Computes the unsigned absolute result with FixedPointMathLib.fullMulDiv (which truncates the
     /// magnitude toward zero), then reapplies the sign. Rounding is therefore symmetric around zero, NOT
@@ -42,6 +46,10 @@ library SignedFixedPointMathLib {
     function fullMulGt(uint256 a, uint256 b, uint256 x, uint256 y) internal pure returns (bool) {
         return _fullMulCmp(a, b, x, y, false);
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                      PRIVATE
+    //////////////////////////////////////////////////////////////////////////*/
 
     function _fullMulCmp(uint256 a, uint256 b, uint256 x, uint256 y, bool orEqual) private pure returns (bool) {
         (uint256 aHi, uint256 aLo) = _mul512(a, b);

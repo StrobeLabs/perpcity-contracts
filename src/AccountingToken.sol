@@ -34,6 +34,10 @@ contract AccountingToken is ERC20, IAccountingToken {
     /// @notice Thrown when trying to transfer the token.
     error TransferNotAllowed();
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                    INITIALIZER
+    //////////////////////////////////////////////////////////////////////////*/
+
     /// @notice Mints accounting tokens to PoolManager to increase the perp's ERC-6909 balance.
     /// @dev This is called on each perp creation for a perp accounting token and USD accounting token. This can only be
     /// called once for each accounting token's lifetime.
@@ -49,6 +53,10 @@ contract AccountingToken is ERC20, IAccountingToken {
         POOL_MANAGER.settle();
     }
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                   ERC20 METADATA
+    //////////////////////////////////////////////////////////////////////////*/
+
     /// @inheritdoc ERC20
     function name() public pure override returns (string memory) {
         return "Perp City Accounting Token";
@@ -63,6 +71,10 @@ contract AccountingToken is ERC20, IAccountingToken {
     function decimals() public pure override returns (uint8) {
         return 6;
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                      INTERNAL
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @inheritdoc ERC20
     function _beforeTokenTransfer(address from, address, uint256) internal pure override {

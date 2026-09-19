@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+/*//////////////////////////////////////////////////////////////////////////
+                                    PERP
+//////////////////////////////////////////////////////////////////////////*/
+
 error Abdicated();
 error BeaconIndexUnreadable();
 error DeadlineExpired();
@@ -38,7 +42,9 @@ error ReduceOnlyViolated();
 error StaleBeaconIndex();
 error EmaWindowTooLow();
 
-/* WITHDRAWAL CONTROLLER */
+/*//////////////////////////////////////////////////////////////////////////
+                           WITHDRAWAL CONTROLLER
+//////////////////////////////////////////////////////////////////////////*/
 
 error NotPerp();
 error NotGuardian();

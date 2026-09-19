@@ -14,6 +14,10 @@ library PerpFundingLogic {
     using SafeCastLib for *;
     using SignedFixedPointMathLib for int256;
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                   PRICE HELPERS
+    //////////////////////////////////////////////////////////////////////////*/
+
     function inverseSqrtPriceX96(uint160 sqrtPriceX96) internal pure returns (int256) {
         return (Q192 / sqrtPriceX96).toInt256();
     }
@@ -26,6 +30,10 @@ library PerpFundingLogic {
         if (sqrtPrice >= sqrtUpper) return 0;
         return inverseSqrtPriceX96(sqrtPrice < sqrtLower ? sqrtLower : sqrtPrice) - inverseSqrtPriceX96(sqrtUpper);
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                     INVENTORY
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Settle the old position before calling. Returns the funded-base change paired with the
     /// aggregate inventory change. Repeated liquidity changes therefore cannot generate funded exposure.
@@ -65,6 +73,10 @@ library PerpFundingLogic {
     {
         return int256(uint256(liquidity)) * (inverseSqrtPriceX96(sqrtAfter) - inverseSqrtPriceX96(sqrtBefore));
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                      ACCRUAL
+    //////////////////////////////////////////////////////////////////////////*/
 
     function accrue(FundingState memory state, Cumulatives memory cumls, int256 fundingAccruedX96, uint160 sqrtPrice)
         internal

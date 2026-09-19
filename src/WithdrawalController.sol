@@ -52,6 +52,10 @@ contract WithdrawalController is IWithdrawalController {
     /// @notice Total USDC reserved for pending claims; the controller's balance must always cover it.
     uint256 public totalReserved;
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                     MODIFIERS
+    //////////////////////////////////////////////////////////////////////////*/
+
     modifier onlyPerp() {
         if (msg.sender != perp) revert NotPerp();
         _;
@@ -68,6 +72,10 @@ contract WithdrawalController is IWithdrawalController {
         if (msg.sender != IPerp(perp).governor()) revert NotGovernor();
         _;
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                    INITIALIZER
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @inheritdoc IWithdrawalController
     function initialize(address perp_, WithdrawalConfig memory config) external override {
@@ -86,7 +94,9 @@ contract WithdrawalController is IWithdrawalController {
         emit ControllerInitialized(perp_, config.capacity, config.refillPerSecond, config.challengeWindow);
     }
 
-    /* PERP-FACING */
+    /*//////////////////////////////////////////////////////////////////////////
+                                    PERP-FACING
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @inheritdoc IWithdrawalController
     function requestPayout(address recipient, uint128 amount) external override onlyPerp returns (bool instant) {
@@ -114,7 +124,9 @@ contract WithdrawalController is IWithdrawalController {
         return false;
     }
 
-    /* RELEASE */
+    /*//////////////////////////////////////////////////////////////////////////
+                                      RELEASE
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @inheritdoc IWithdrawalController
     function release(uint256 claimId) external override {
@@ -130,7 +142,9 @@ contract WithdrawalController is IWithdrawalController {
         emit ClaimReleased(claimId, claim.recipient, claim.currentAmount);
     }
 
-    /* GUARDIAN */
+    /*//////////////////////////////////////////////////////////////////////////
+                                      GUARDIAN
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @inheritdoc IWithdrawalController
     function pauseReleases() external onlyGuardian {
@@ -180,7 +194,9 @@ contract WithdrawalController is IWithdrawalController {
         emit ChallengeWindowSet(newWindow);
     }
 
-    /* GOVERNOR */
+    /*//////////////////////////////////////////////////////////////////////////
+                                      GOVERNOR
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @inheritdoc IWithdrawalController
     function unpauseReleases() external onlyGovernor {
@@ -208,7 +224,9 @@ contract WithdrawalController is IWithdrawalController {
         emit ChallengeWindowSet(newWindow);
     }
 
-    /* PRIVATE */
+    /*//////////////////////////////////////////////////////////////////////////
+                                      PRIVATE
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Claim readiness derives from the market's CURRENT window, so guardian increases apply
     /// retroactively to pending claims.

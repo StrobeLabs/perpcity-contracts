@@ -3,7 +3,9 @@ pragma solidity 0.8.30;
 
 import "./Structs.sol";
 
-/* MAKER */
+/*//////////////////////////////////////////////////////////////////////////
+                                   MAKER
+//////////////////////////////////////////////////////////////////////////*/
 
 // `owner` is the recorded position owner (positionOwner[posId]); on liquidation `marginDelta`/`liquidityDelta` are 0
 // since the liquidatee made no margin/liquidity request -- the forced amounts are in MakerLiquidated.
@@ -49,7 +51,9 @@ event MakerBackstopped(
     uint256 lpFees
 );
 
-/* TAKER */
+/*//////////////////////////////////////////////////////////////////////////
+                                   TAKER
+//////////////////////////////////////////////////////////////////////////*/
 
 // `owner` is the recorded position owner (positionOwner[posId]); on liquidation `marginDelta` is 0 since the
 // liquidatee made no margin request -- the forced perp amount is in TakerLiquidated.
@@ -63,13 +67,17 @@ event TakerClosed(
 event TakerLiquidated(uint256 indexed posId, uint128 perpAmount, uint256 liqFee);
 event TakerBackstopped(uint256 posId, uint128 marginIn, address posRecipient, int256 funding, uint256 utilFees);
 
-/* POSITION OWNERSHIP */
+/*//////////////////////////////////////////////////////////////////////////
+                             POSITION OWNERSHIP
+//////////////////////////////////////////////////////////////////////////*/
 
 // Canonical ownership-indexing event, emitted on every ownership transition: open (zero -> holder),
 // full close and full liquidation (owner -> zero), and backstop reassignment (owner -> recipient).
 event PositionOwnerUpdated(uint256 indexed posId, address indexed oldOwner, address indexed newOwner);
 
-/* OTHER */
+/*//////////////////////////////////////////////////////////////////////////
+                                   OTHER
+//////////////////////////////////////////////////////////////////////////*/
 
 event TickDeleted(int24 tick);
 event CapacityUpdated(Capacity cap);
@@ -118,7 +126,9 @@ event BadDebtAccounted(uint256 badDebt, uint256 insuranceConsumed, uint256 insur
 event LossSocialized(uint256 originalAmount, uint256 feeCharged, uint128 badDebtAfter);
 event TickInitialized(int24 tick, int256 cumlFundingOppX96, int256 cumlFundingDivSqrtPOppX192);
 
-/* WITHDRAWAL CONTROLLER */
+/*//////////////////////////////////////////////////////////////////////////
+                           WITHDRAWAL CONTROLLER
+//////////////////////////////////////////////////////////////////////////*/
 
 event ReleasesPaused();
 event ReleasesUnpaused();

@@ -18,6 +18,10 @@ library PerpAmmLogic {
     using FixedPointMathLib for *;
     using SafeCastLib for *;
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                LIQUIDITY AND SWAPS
+    //////////////////////////////////////////////////////////////////////////*/
+
     function modifyLiquidity(uint256 posId, int24 tickLower, int24 tickUpper, int128 liquidityDelta)
         internal
         returns (Delta)
@@ -52,7 +56,7 @@ library PerpAmmLogic {
 
         int24 tick;
         uint160 sqrtAmmPrice;
-        (tick, sqrtAmmPrice, sr.ammPrice) = poolStateInternal(poolId);
+        (tick, sqrtAmmPrice, sr.ammPrice) = _poolState(poolId);
 
         (uint256 sqrtMin, uint256 sqrtMax) = s.modules.priceImpact
             .sqrtPriceBounds(snap.spots.ammPrice, snap.spots.index, snap.emas.ammPrice, snap.emas.index, snap.markPrice);
@@ -77,6 +81,10 @@ library PerpAmmLogic {
         }
     }
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                 PHYSICAL CAPACITY
+    //////////////////////////////////////////////////////////////////////////*/
+
     /// @dev Rotates the swap's exact filled amount between the two close-capacity directions: a buy consumes
     /// short-close depth and creates the same long-close room below the new price; a sell does the opposite,
     /// so a taker round trip restores both directions. Draining a direction below zero reverts with the
@@ -96,6 +104,10 @@ library PerpAmmLogic {
         s.physicalCap = phys;
         emit PhysicalCapacityUpdated(phys);
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                     SWAP FEES
+    //////////////////////////////////////////////////////////////////////////*/
 
     function validateSwapFeeRates(uint256 protocolFee, uint24 creatorFee, uint24 insuranceFee, uint24 lpFee)
         internal
@@ -120,7 +132,7 @@ library PerpAmmLogic {
         unchecked {
             nonInsuranceFeeAmt = protocolFeeAmt + creatorFeeAmt;
         }
-        uint256 remainingNonInsuranceFees = socializeLossInternal(s.solvencyState, nonInsuranceFeeAmt);
+        uint256 remainingNonInsuranceFees = _socializeLoss(s.solvencyState, nonInsuranceFeeAmt);
         if (nonInsuranceFeeAmt != 0) {
             uint256 protocolFees = remainingNonInsuranceFees.fullMulDiv(protocolFeeAmt, nonInsuranceFeeAmt);
             unchecked {
@@ -128,7 +140,7 @@ library PerpAmmLogic {
                 feeFund.creatorFees += (remainingNonInsuranceFees - protocolFees).toUint80();
             }
         }
-        uint256 remainingInsuranceFees = creditInsuranceInternal(s.solvencyState, insuranceFeeAmt);
+        uint256 remainingInsuranceFees = _creditInsurance(s.solvencyState, insuranceFeeAmt);
         unchecked {
             feeFund.insurance += remainingInsuranceFees.toUint80();
             feeFundFeeAmt = remainingNonInsuranceFees + remainingInsuranceFees;
@@ -136,35 +148,43 @@ library PerpAmmLogic {
         s.feeFund = feeFund;
     }
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                      SOLVENCY
+    //////////////////////////////////////////////////////////////////////////*/
+
     function creditInsurance(SolvencyState storage solvency, uint256 originalAmt)
         external
         returns (uint256 remainingAmt)
     {
-        return creditInsuranceInternal(solvency, originalAmt);
+        return _creditInsurance(solvency, originalAmt);
     }
 
     function socializeLoss(SolvencyState storage solvency, uint256 originalAmt)
         external
         returns (uint256 remainingAmt)
     {
-        return socializeLossInternal(solvency, originalAmt);
+        return _socializeLoss(solvency, originalAmt);
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                     POOL STATE
+    //////////////////////////////////////////////////////////////////////////*/
 
     function poolState(PoolId poolId) external view returns (int24 tick, uint160 sqrtAmmPriceX96, uint128 ammPriceX96) {
-        return poolStateInternal(poolId);
+        return _poolState(poolId);
     }
 
-    function poolStateInternal(PoolId poolId)
-        internal
-        view
-        returns (int24 tick, uint160 sqrtAmmPriceX96, uint128 ammPriceX96)
-    {
+    /*//////////////////////////////////////////////////////////////////////////
+                                      PRIVATE
+    //////////////////////////////////////////////////////////////////////////*/
+
+    function _poolState(PoolId poolId) private view returns (int24 tick, uint160 sqrtAmmPriceX96, uint128 ammPriceX96) {
         (sqrtAmmPriceX96, tick,,) = StateLibrary.getSlot0(POOL_MANAGER, poolId);
         ammPriceX96 = uint128(sqrtAmmPriceX96.fullMulDivN(sqrtAmmPriceX96, Q96_RES));
     }
 
-    function creditInsuranceInternal(SolvencyState storage solvency, uint256 originalAmt)
-        internal
+    function _creditInsurance(SolvencyState storage solvency, uint256 originalAmt)
+        private
         returns (uint256 remainingAmt)
     {
         if (originalAmt == 0) return 0;
@@ -180,8 +200,8 @@ library PerpAmmLogic {
         }
     }
 
-    function socializeLossInternal(SolvencyState storage solvency, uint256 originalAmt)
-        internal
+    function _socializeLoss(SolvencyState storage solvency, uint256 originalAmt)
+        private
         returns (uint256 remainingAmt)
     {
         if (originalAmt == 0) return 0;

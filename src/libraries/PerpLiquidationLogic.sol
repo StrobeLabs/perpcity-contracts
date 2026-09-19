@@ -23,6 +23,10 @@ library PerpLiquidationLogic {
     using FixedPointMathLib for *;
     using SafeCastLib for *;
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                       MAKER
+    //////////////////////////////////////////////////////////////////////////*/
+
     function liquidateMaker(
         PerpStorage storage s,
         PoolId poolId,
@@ -199,6 +203,10 @@ library PerpLiquidationLogic {
         PerpLogic.transferMargin(s, marginIn.toInt128(), address(this));
         emit MakerBackstopped(posId, marginIn, posRecipient, funding, 0, 0, lpFees);
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                       TAKER
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Eligibility deliberately subtracts only the deterministic liquidation fee from equity.
     /// The forced close additionally charges swap fees on the closed volume and realizes slippage —

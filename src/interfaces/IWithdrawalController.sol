@@ -6,11 +6,19 @@ import {WithdrawalConfig} from "../libraries/Structs.sol";
 /// @title IWithdrawalController
 /// @notice Per-market escrow and rate limiter that every external USDC payout routes through.
 interface IWithdrawalController {
+    /*//////////////////////////////////////////////////////////////////////////
+                                    INITIALIZER
+    //////////////////////////////////////////////////////////////////////////*/
+
     /// @notice Binds the controller to its market and seeds configuration. One-shot.
     /// @param perp The Perp this controller is permanently bound to; its owner is the guardian.
     /// @param config The market's instant-withdrawal bucket and challenge window. There are no factory
     /// defaults; a zero challenge window is rejected, and a zero bucket queues every payout.
     function initialize(address perp, WithdrawalConfig memory config) external;
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                    PERP-FACING
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @notice Requests an external payout. Instant when the full amount fits available capacity and releases
     /// are not paused; otherwise records an escrowed claim for the full amount.
@@ -21,9 +29,17 @@ interface IWithdrawalController {
     /// @return instant True when the payout may be wired directly; false when it was escrowed as a claim.
     function requestPayout(address recipient, uint128 amount) external returns (bool instant);
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                      RELEASE
+    //////////////////////////////////////////////////////////////////////////*/
+
     /// @notice Releases a matured, unpaused claim in full. Permissionless.
     /// @param claimId The claim to release.
     function release(uint256 claimId) external;
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                      GUARDIAN
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @notice Blocks all claim releases and forces every new payout to queue. Guardian only, immediate.
     function pauseReleases() external;
@@ -47,6 +63,10 @@ interface IWithdrawalController {
     /// @notice Extends the challenge window; applies immediately to every pending, unreleased claim.
     /// Guardian only.
     function increaseChallengeWindow(uint48 newWindow) external;
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                      GOVERNOR
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @notice Unblocks claim releases. Governor only.
     function unpauseReleases() external;

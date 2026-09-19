@@ -13,10 +13,18 @@ contract ProtocolFeeManager is IProtocolFeeManager, Ownable {
     /// @inheritdoc IProtocolFeeManager
     uint256 public override protocolFee;
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                    CONSTRUCTOR
+    //////////////////////////////////////////////////////////////////////////*/
+
     constructor(address owner) {
         _initializeOwner(owner);
         emit ProtocolFeeSet(0);
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                    PROTOCOL FEE
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @inheritdoc IProtocolFeeManager
     function setProtocolFee(uint256 newProtocolFee) external override onlyOwner {
