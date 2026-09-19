@@ -257,21 +257,14 @@ library PerpLogic {
         MakerFunding memory makerFunding = makerCumlFunding(s, maker.tickLower, maker.tickUpper, snap.tick);
         int256 funding = makerFundingAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
 
-        int256 preSettledMargin;
-        unchecked {
-            preSettledMargin = pos.margin.toInt256() + lpFees.toInt256() - funding;
-        }
+        int256 preSettledMargin = pos.margin.toInt256() + lpFees.toInt256() - funding;
         Delta oldDelta = pos.delta;
 
-        unchecked {
-            pos.margin = (preSettledMargin + p.marginDelta).toUint256().toUint128();
-        }
+        pos.margin = (preSettledMargin + p.marginDelta).toUint256().toUint128();
         pos.delta = oldDelta + delta;
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
 
-        unchecked {
-            maker.liquidity = (oldLiquidity.toInt128() + p.liquidityDelta).toUint256().toUint128();
-        }
+        maker.liquidity = (oldLiquidity.toInt128() + p.liquidityDelta).toUint256().toUint128();
         maker.lastCumlFunding = makerFunding;
         maker.lastFundingCorrectionX128 = s.cumls.fundingCorrectionX128;
         maker.lastLpFeeGrowthInsideX128 = lpFeeGrowthInsideX128;
@@ -342,10 +335,7 @@ library PerpLogic {
                 updateOpenInterest(s, 0, pos.delta.amount0());
                 emit MakerConverted(p.posId, owner, p.marginDelta, p.liquidityDelta, funding, 0, 0, lpFees);
             } else {
-                int256 equity;
-                unchecked {
-                    equity = pos.margin.toInt256() + pos.delta.amount1();
-                }
+                int256 equity = pos.margin.toInt256() + pos.delta.amount1();
                 if (equity < 0) revert NegativeMargin();
                 transferMargin(s, -equity.toInt128(), msg.sender);
                 burn = true;
@@ -383,10 +373,7 @@ library PerpLogic {
 
         applyTakerSwapState(s, poolId, snap, 0, sr.delta.amount0(), sr);
 
-        int256 netMargin;
-        unchecked {
-            netMargin = p.margin.toInt256() - sr.totalFeeAmt;
-        }
+        int256 netMargin = p.margin.toInt256() - sr.totalFeeAmt;
         if (netMargin < INT_MIN_OPENING_MARGIN) revert MarginTooLow();
 
         Position memory pos = Position({
@@ -437,12 +424,8 @@ library PerpLogic {
 
         (int256 accruedFees, int256 funding, uint256 util) = takerFeesAccrued(s, taker, pos);
         uint256 reserveCredit = realizeReserve(s, p.posId, taker, pos.delta.amount0());
-        int256 preSettledMargin;
-        int256 netMargin;
-        unchecked {
-            preSettledMargin = pos.margin.toInt256() - accruedFees;
-            netMargin = preSettledMargin + p.marginDelta - sr.totalFeeAmt;
-        }
+        int256 preSettledMargin = pos.margin.toInt256() - accruedFees;
+        int256 netMargin = preSettledMargin + p.marginDelta - sr.totalFeeAmt;
         removeSwapFeesFromMargin(s, sr);
         removeReserveFromMargin(s, reserveCredit);
 
@@ -480,10 +463,7 @@ library PerpLogic {
             s.takers[p.posId] = taker;
             emit TakerAdjusted(p.posId, owner, p.marginDelta, sr, funding, util);
         } else {
-            int256 equity;
-            unchecked {
-                equity = netMargin + netDelta.amount1();
-            }
+            int256 equity = netMargin + netDelta.amount1();
             if (equity < 0) revert NegativeEquity();
             closeTaker(s, pos, msg.sender, p.posId, equity.toUint256());
             burn = true;
@@ -503,12 +483,9 @@ library PerpLogic {
     function donate(PerpStorage storage s, uint128 amount) external {
         _checkTvlCap(s, amount);
         uint256 insuranceCredit = PerpAmmLogic.creditInsurance(s.solvencyState, amount);
-        uint256 debtPayment;
-        unchecked {
-            // creditInsurance returns the portion left after bad-debt repayment, so this subtraction is bounded.
-            debtPayment = amount - insuranceCredit;
-            s.feeFund.insurance += insuranceCredit.toUint80();
-        }
+        // creditInsurance returns the portion left after bad-debt repayment, so this subtraction is bounded.
+        uint256 debtPayment = amount - insuranceCredit;
+        s.feeFund.insurance += insuranceCredit.toUint80();
         // Unlike swap fees, donations are fresh collateral that is not already represented in totalMargin.
         // The portion replacing bad debt therefore becomes active collateral backing restored claims.
         s.solvencyState.totalMargin += debtPayment.toUint128();
@@ -554,10 +531,7 @@ library PerpLogic {
         snap.spots.index = index;
 
         Rates memory lastRates = s.rates;
-        uint256 dt;
-        unchecked {
-            dt = block.timestamp - lastRates.lastTouch;
-        }
+        uint256 dt = block.timestamp - lastRates.lastTouch;
         uint256 dtDays = dt.fullMulDiv(Q96, ONE_DAY);
 
         snap.emas = _calcEmas(s.emas, snap.spots, s.emaWindow, dt);
@@ -575,10 +549,8 @@ library PerpLogic {
         uint256 longUtilFeesAccrued = lastRates.longUtilFeePerDay.mulWad(dtDaysMultMark);
         uint256 shortUtilFeesAccrued = lastRates.shortUtilFeePerDay.mulWad(dtDaysMultMark);
 
-        unchecked {
-            cumls.longUtilPaymentsX96 += longUtilFeesAccrued;
-            cumls.shortUtilPaymentsX96 += shortUtilFeesAccrued;
-        }
+        cumls.longUtilPaymentsX96 += longUtilFeesAccrued;
+        cumls.shortUtilPaymentsX96 += shortUtilFeesAccrued;
 
         (, uint256 longReserveX96) = PerpUtilizationLogic.split(longUtilFeesAccrued, s.oi.long, s.cap.long);
         (, uint256 shortReserveX96) = PerpUtilizationLogic.split(shortUtilFeesAccrued, s.oi.short, s.cap.short);
@@ -624,10 +596,8 @@ library PerpLogic {
         if (dt == 0) return prevEmas;
 
         uint256 alpha = (-dt.divWad(emaWindow).toInt256()).expWad().toUint256();
-        unchecked {
-            currEmas.ammPrice = ((prevEmas.ammPrice * alpha + spotObs.ammPrice * (WAD - alpha)) / WAD).toUint128();
-            currEmas.index = ((prevEmas.index * alpha + spotObs.index * (WAD - alpha)) / WAD).toUint128();
-        }
+        currEmas.ammPrice = ((prevEmas.ammPrice * alpha + spotObs.ammPrice * (WAD - alpha)) / WAD).toUint128();
+        currEmas.index = ((prevEmas.index * alpha + spotObs.index * (WAD - alpha)) / WAD).toUint128();
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -649,11 +619,7 @@ library PerpLogic {
         returns (uint256 feeBase)
     {
         feeBase = valBefore.zeroFloorSub(valAfter);
-        if (pnlBefore > pnlAfter) {
-            unchecked {
-                feeBase = feeBase.zeroFloorSub((pnlBefore - pnlAfter).toUint256());
-            }
-        }
+        if (pnlBefore > pnlAfter) feeBase = feeBase.zeroFloorSub((pnlBefore - pnlAfter).toUint256());
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -677,9 +643,7 @@ library PerpLogic {
     }
 
     function isHealthy(int256 equity, uint256 posVal, uint24 refMr) internal pure returns (bool) {
-        unchecked {
-            return (equity <= 0 ? 0 : equity.toUint256().fullMulDiv(E6, posVal == 0 ? 1 : posVal)) >= refMr;
-        }
+        return (equity <= 0 ? 0 : equity.toUint256().fullMulDiv(E6, posVal == 0 ? 1 : posVal)) >= refMr;
     }
 
     /// @dev Partial-liq improvement is an exact signed equity/value ratio, not a 1e6-bucket compare.
@@ -715,9 +679,7 @@ library PerpLogic {
     /// collateral, so admission is path independent: it depends only on the resulting position, never on how many
     /// calls built it. Liquidation, backstop, and repair gates keep using full economic equity (margin + PnL).
     function admissionEquity(int256 settledMargin, int256 pnl) internal pure returns (int256) {
-        unchecked {
-            return pnl < 0 ? settledMargin + pnl : settledMargin;
-        }
+        return pnl < 0 ? settledMargin + pnl : settledMargin;
     }
 
     /// @dev The exposure-aware health gate for every voluntary open and adjustment (see MARGIN RATIOS docs). All
@@ -849,13 +811,11 @@ library PerpLogic {
         pure
         returns (OpenInterest memory)
     {
-        unchecked {
-            if (oldPerpDelta > 0) oi.long -= oldPerpDelta.abs().toUint128();
-            else if (oldPerpDelta < 0) oi.short -= oldPerpDelta.abs().toUint128();
+        if (oldPerpDelta > 0) oi.long -= oldPerpDelta.abs().toUint128();
+        else if (oldPerpDelta < 0) oi.short -= oldPerpDelta.abs().toUint128();
 
-            if (newPerpDelta > 0) oi.long += newPerpDelta.abs().toUint128();
-            else if (newPerpDelta < 0) oi.short += newPerpDelta.abs().toUint128();
-        }
+        if (newPerpDelta > 0) oi.long += newPerpDelta.abs().toUint128();
+        else if (newPerpDelta < 0) oi.short += newPerpDelta.abs().toUint128();
         return oi;
     }
 
@@ -877,11 +837,8 @@ library PerpLogic {
             return 0;
         }
 
-        uint256 uncovered;
-        unchecked {
-            // `badDebt > insurance` is guaranteed by the early return above, so this cannot underflow.
-            uncovered = badDebt - insurance;
-        }
+        // `badDebt > insurance` is guaranteed by the early return above, so this cannot underflow.
+        uint256 uncovered = badDebt - insurance;
         // Accumulate with checked arithmetic so the running total can never silently wrap a uint128 (L-01):
         // `toUint128()` caps a single event and the checked `+=` caps the cumulative total. A revert at the
         // uint128 ceiling is strictly safer than a wrap, which would under-haircut later withdrawals.
@@ -915,29 +872,20 @@ library PerpLogic {
     {
         (uint256 perps, uint256 usd) = LiquidityAmounts.getAmountsForLiquidity(sqrtAmmP, sqrtPriceL, sqrtPriceU, liq);
 
-        uint256 liquidityVal;
-        uint256 residualPerps;
-        int256 residualVal;
-        unchecked {
-            liquidityVal = perps.fullMulDivN(markP, Q96_RES) + usd;
-            residualVal = delta.amount0().sFullMulDiv(markP.toInt256(), Q96, false) + delta.amount1();
-            // Directional perp balance not covered by the remaining liquidity.
-            residualPerps = delta.amount0() < 0 ? delta.amount0().abs().zeroFloorSub(perps) : delta.amount0().abs();
-        }
+        uint256 liquidityVal = perps.fullMulDivN(markP, Q96_RES) + usd;
+        int256 residualVal = delta.amount0().sFullMulDiv(markP.toInt256(), Q96, false) + delta.amount1();
+        // Directional perp balance not covered by the remaining liquidity.
+        uint256 residualPerps = delta.amount0() < 0 ? delta.amount0().abs().zeroFloorSub(perps) : delta.amount0().abs();
         uint256 uncoveredVal = residualPerps.fullMulDiv(markP, Q96);
         if (delta.amount0() < 0) posVal = liquidityVal > uncoveredVal ? liquidityVal : uncoveredVal;
         else posVal = liquidityVal + uncoveredVal;
-        unchecked {
-            unrealizedPnl = liquidityVal.toInt256() + residualVal;
-        }
+        unrealizedPnl = liquidityVal.toInt256() + residualVal;
     }
 
     function valPnl(Delta delta, uint256 markP) internal pure returns (uint256 posVal, int256 unrealizedPnl) {
         int256 perpVal = delta.amount0().sFullMulDiv(markP.toInt256(), Q96, false);
         posVal = perpVal.abs();
-        unchecked {
-            unrealizedPnl = perpVal + delta.amount1();
-        }
+        unrealizedPnl = perpVal + delta.amount1();
     }
 
     function makerFundingAccrued(
@@ -978,9 +926,7 @@ library PerpLogic {
         int256 fundingCorrection = maker.liquidity.toInt256()
             .sFullMulDiv(cumls.fundingCorrectionX128 - maker.lastFundingCorrectionX128, Q128, true);
 
-        unchecked {
-            funding = baseFunding + fundingBelow + fundingWithin + fundingCorrection;
-        }
+        funding = baseFunding + fundingBelow + fundingWithin + fundingCorrection;
     }
 
     function takerFeesAccrued(PerpStorage storage s, Taker memory taker, Position memory pos)
@@ -1005,15 +951,11 @@ library PerpLogic {
             util = perpDelta.abs().fullMulDivUp(cumls.shortUtilPaymentsX96 - taker.lastShortUtilPaymentsX96, Q96);
         }
 
-        unchecked {
-            total = funding + util.toInt256();
-        }
+        total = funding + util.toInt256();
     }
 
     function makerLpFeesAccrued(Maker memory maker, uint256 lpFeeGrowthInsideX128) internal pure returns (uint256) {
-        unchecked {
-            return (lpFeeGrowthInsideX128 - maker.lastLpFeeGrowthInsideX128).fullMulDiv(maker.liquidity, Q128);
-        }
+        return (lpFeeGrowthInsideX128 - maker.lastLpFeeGrowthInsideX128).fullMulDiv(maker.liquidity, Q128);
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -1056,14 +998,12 @@ library PerpLogic {
         uint256 lowerFeeGrowthOutsideX128 = s.ticks[lowerTick].lpFeeGrowthOutsideX128;
         uint256 upperFeeGrowthOutsideX128 = s.ticks[upperTick].lpFeeGrowthOutsideX128;
 
-        unchecked {
-            uint256 feeGrowthBelowX128 =
-                currentTick >= lowerTick ? lowerFeeGrowthOutsideX128 : feeGrowthGlobalX128 - lowerFeeGrowthOutsideX128;
-            uint256 feeGrowthAboveX128 =
-                currentTick < upperTick ? upperFeeGrowthOutsideX128 : feeGrowthGlobalX128 - upperFeeGrowthOutsideX128;
+        uint256 feeGrowthBelowX128 =
+            currentTick >= lowerTick ? lowerFeeGrowthOutsideX128 : feeGrowthGlobalX128 - lowerFeeGrowthOutsideX128;
+        uint256 feeGrowthAboveX128 =
+            currentTick < upperTick ? upperFeeGrowthOutsideX128 : feeGrowthGlobalX128 - upperFeeGrowthOutsideX128;
 
-            feeGrowthInsideX128 = feeGrowthGlobalX128 - feeGrowthBelowX128 - feeGrowthAboveX128;
-        }
+        feeGrowthInsideX128 = feeGrowthGlobalX128 - feeGrowthBelowX128 - feeGrowthAboveX128;
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -1098,26 +1038,20 @@ library PerpLogic {
             makerFunding.belowX96 = tickLower.cumlFundingOppX96;
             cumlFundingDivSqrtPBelowLowerX192 = tickLower.cumlFundingDivSqrtPOppX192;
         } else {
-            unchecked {
-                makerFunding.belowX96 = cumls.fundingX96 - tickLower.cumlFundingOppX96;
-                cumlFundingDivSqrtPBelowLowerX192 = cumls.fundingDivSqrtPX192 - tickLower.cumlFundingDivSqrtPOppX192;
-            }
+            makerFunding.belowX96 = cumls.fundingX96 - tickLower.cumlFundingOppX96;
+            cumlFundingDivSqrtPBelowLowerX192 = cumls.fundingDivSqrtPX192 - tickLower.cumlFundingDivSqrtPOppX192;
         }
 
         if (currentTick >= upperTick) {
             cumlFundingBelowUpperX96 = tickUpper.cumlFundingOppX96;
             cumlFundingDivSqrtPBelowUpperX192 = tickUpper.cumlFundingDivSqrtPOppX192;
         } else {
-            unchecked {
-                cumlFundingBelowUpperX96 = cumls.fundingX96 - tickUpper.cumlFundingOppX96;
-                cumlFundingDivSqrtPBelowUpperX192 = cumls.fundingDivSqrtPX192 - tickUpper.cumlFundingDivSqrtPOppX192;
-            }
+            cumlFundingBelowUpperX96 = cumls.fundingX96 - tickUpper.cumlFundingOppX96;
+            cumlFundingDivSqrtPBelowUpperX192 = cumls.fundingDivSqrtPX192 - tickUpper.cumlFundingDivSqrtPOppX192;
         }
 
-        unchecked {
-            makerFunding.withinX96 = cumlFundingBelowUpperX96 - makerFunding.belowX96;
-            makerFunding.divSqrtPriceWithinX192 = cumlFundingDivSqrtPBelowUpperX192 - cumlFundingDivSqrtPBelowLowerX192;
-        }
+        makerFunding.withinX96 = cumlFundingBelowUpperX96 - makerFunding.belowX96;
+        makerFunding.divSqrtPriceWithinX192 = cumlFundingDivSqrtPBelowUpperX192 - cumlFundingDivSqrtPBelowLowerX192;
     }
 
     /*//////////////////////////////////////////////////////////////////////////

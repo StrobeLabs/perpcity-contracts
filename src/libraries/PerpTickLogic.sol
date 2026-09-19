@@ -70,17 +70,12 @@ library PerpTickLogic {
             tick = nextTick;
             if (isInitialized) {
                 TickInfo storage tickInfo = s.ticks[tick];
-                unchecked {
-                    tickInfo.cumlFundingOppX96 = s.cumls.fundingX96 - tickInfo.cumlFundingOppX96;
-                    tickInfo.cumlFundingDivSqrtPOppX192 =
-                        s.cumls.fundingDivSqrtPX192 - tickInfo.cumlFundingDivSqrtPOppX192;
-                    tickInfo.lpFeeGrowthOutsideX128 = s.cumls.lpFeeGrowthGlobalX128 - tickInfo.lpFeeGrowthOutsideX128;
-                }
+                tickInfo.cumlFundingOppX96 = s.cumls.fundingX96 - tickInfo.cumlFundingOppX96;
+                tickInfo.cumlFundingDivSqrtPOppX192 = s.cumls.fundingDivSqrtPX192 - tickInfo.cumlFundingDivSqrtPOppX192;
+                tickInfo.lpFeeGrowthOutsideX128 = s.cumls.lpFeeGrowthGlobalX128 - tickInfo.lpFeeGrowthOutsideX128;
 
                 (, int128 liquidityNet) = StateLibrary.getTickLiquidity(POOL_MANAGER, poolId, tick);
-                unchecked {
-                    if (zeroForOne) liquidityNet = -liquidityNet;
-                }
+                if (zeroForOne) liquidityNet = -liquidityNet;
                 liquidity = LiquidityMath.addDelta(liquidity, liquidityNet);
             }
 
@@ -100,28 +95,26 @@ library PerpTickLogic {
         view
         returns (int24 next, bool initialized)
     {
-        unchecked {
-            int24 compressed = TickBitmap.compress(tick, TICK_SPACING);
+        int24 compressed = TickBitmap.compress(tick, TICK_SPACING);
 
-            if (lte) {
-                (int16 wordPos, uint8 bitPos) = TickBitmap.position(compressed);
-                uint256 mask = type(uint256).max >> (uint256(type(uint8).max) - bitPos);
-                uint256 masked = StateLibrary.getTickBitmap(POOL_MANAGER, poolId, wordPos) & mask;
+        if (lte) {
+            (int16 wordPos, uint8 bitPos) = TickBitmap.position(compressed);
+            uint256 mask = type(uint256).max >> (uint256(type(uint8).max) - bitPos);
+            uint256 masked = StateLibrary.getTickBitmap(POOL_MANAGER, poolId, wordPos) & mask;
 
-                initialized = masked != 0;
-                next = initialized
-                    ? (compressed - int24(uint24(bitPos - BitMath.mostSignificantBit(masked)))) * TICK_SPACING
-                    : (compressed - int24(uint24(bitPos))) * TICK_SPACING;
-            } else {
-                (int16 wordPos, uint8 bitPos) = TickBitmap.position(++compressed);
-                uint256 mask = ~((uint256(1) << bitPos) - 1);
-                uint256 masked = StateLibrary.getTickBitmap(POOL_MANAGER, poolId, wordPos) & mask;
+            initialized = masked != 0;
+            next = initialized
+                ? (compressed - int24(uint24(bitPos - BitMath.mostSignificantBit(masked)))) * TICK_SPACING
+                : (compressed - int24(uint24(bitPos))) * TICK_SPACING;
+        } else {
+            (int16 wordPos, uint8 bitPos) = TickBitmap.position(++compressed);
+            uint256 mask = ~((uint256(1) << bitPos) - 1);
+            uint256 masked = StateLibrary.getTickBitmap(POOL_MANAGER, poolId, wordPos) & mask;
 
-                initialized = masked != 0;
-                next = initialized
-                    ? (compressed + int24(uint24(BitMath.leastSignificantBit(masked) - bitPos))) * TICK_SPACING
-                    : (compressed + int24(uint24(type(uint8).max - bitPos))) * TICK_SPACING;
-            }
+            initialized = masked != 0;
+            next = initialized
+                ? (compressed + int24(uint24(BitMath.leastSignificantBit(masked) - bitPos))) * TICK_SPACING
+                : (compressed + int24(uint24(type(uint8).max - bitPos))) * TICK_SPACING;
         }
     }
 
@@ -144,10 +137,6 @@ library PerpTickLogic {
         bool roundUp = sqrtPriceB > sqrtPriceA;
         uint256 volume = SqrtPriceMath.getAmount1Delta(sqrtPriceA, sqrtPriceB, liquidity, roundUp);
         feeAmt = volume.fullMulDivUp(lpFee, E6);
-        if (feeAmt != 0) {
-            unchecked {
-                s.cumls.lpFeeGrowthGlobalX128 += feeAmt.fullMulDiv(Q128, liquidity);
-            }
-        }
+        if (feeAmt != 0) s.cumls.lpFeeGrowthGlobalX128 += feeAmt.fullMulDiv(Q128, liquidity);
     }
 }

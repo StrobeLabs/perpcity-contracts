@@ -55,10 +55,7 @@ library PerpLiquidationLogic {
 
         Delta delta = PerpAmmLogic.modifyLiquidity(posId, maker.tickLower, maker.tickUpper, -liquidityAmount.toInt128());
 
-        int256 marginBeforeLiqFee;
-        unchecked {
-            marginBeforeLiqFee = pos.margin.toInt256() + lpFees.toInt256() - funding;
-        }
+        int256 marginBeforeLiqFee = pos.margin.toInt256() + lpFees.toInt256() - funding;
         pos.delta = pos.delta + delta;
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
         pos.fundingBaseX96 += PerpFundingLogic.changeLiquidity(
@@ -71,9 +68,7 @@ library PerpLiquidationLogic {
             PerpLogic.calcCapacityX64(snap.sqrtAmmPrice, sqrtPl, sqrtPu, liquidityAmount);
         PerpLogic.updatePhysicalCapacity(s, longX64, shortX64, false);
 
-        unchecked {
-            maker.liquidity = oldLiquidity - liquidityAmount;
-        }
+        maker.liquidity = oldLiquidity - liquidityAmount;
         maker.lastCumlFunding = makerFunding;
         maker.lastFundingCorrectionX128 = s.cumls.fundingCorrectionX128;
         maker.lastLpFeeGrowthInsideX128 = lpFeeGrowthInsideX128;
@@ -96,21 +91,15 @@ library PerpLiquidationLogic {
 
         int256 liqFeeAmt = PerpLogic.makerLiqFeeBase(valBefore, pnlBefore, valAfter, pnlAfter)
             .fullMulDiv(s.modules.fees.liqFee(), E6).toInt256();
-        int256 equityBefore;
-        unchecked {
-            equityBefore = marginBeforeLiqFee + pnlBefore;
-        }
+        int256 equityBefore = marginBeforeLiqFee + pnlBefore;
         (, uint24 liqMr,) = s.modules.marginRatios.makerMarginRatios();
         require(!PerpLogic.isHealthy(equityBefore - liqFeeAmt, valBefore, liqMr), NotLiquidatable());
 
         // Cap the fee at the full-removal equity less the residual's taker liquidation buffer (rounded up).
         (, uint24 takerLiqMr,) = s.modules.marginRatios.takerMarginRatios();
         int256 feeCapEquity = marginBeforeLiqFee + residualPnl - residualVal.fullMulDivUp(takerLiqMr, E6).toInt256();
-        int256 netMargin;
-        unchecked {
-            liqFeeAmt = PerpLogic.capLiqFee(liqFeeAmt.toUint256(), feeCapEquity).toInt256();
-            netMargin = marginBeforeLiqFee - liqFeeAmt;
-        }
+        liqFeeAmt = PerpLogic.capLiqFee(liqFeeAmt.toUint256(), feeCapEquity).toInt256();
+        int256 netMargin = marginBeforeLiqFee - liqFeeAmt;
 
         if (maker.liquidity != 0) {
             if (netMargin < 0) revert NegativeMargin();
@@ -178,11 +167,8 @@ library PerpLiquidationLogic {
         uint256 lpFeeGrowthInsideX128 = PerpLogic.lpFeeGrowthInside(s, maker.tickLower, maker.tickUpper, snap.tick);
         uint256 lpFees = PerpLogic.makerLpFeesAccrued(maker, lpFeeGrowthInsideX128);
 
-        int256 marginBefore;
-        unchecked {
-            marginBefore = pos.margin.toInt256() + lpFees.toInt256() - funding;
-            pos.margin = (marginBefore + marginIn.toInt256()).toUint256().toUint128();
-        }
+        int256 marginBefore = pos.margin.toInt256() + lpFees.toInt256() - funding;
+        pos.margin = (marginBefore + marginIn.toInt256()).toUint256().toUint128();
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
 
         maker.lastCumlFunding = makerFunding;
@@ -233,16 +219,10 @@ library PerpLiquidationLogic {
 
         (uint256 valBefore, int256 pnlBefore) = PerpLogic.valPnl(pos.delta, snap.markPrice);
         (int256 accruedFees, int256 funding, uint256 util) = PerpLogic.takerFeesAccrued(s, taker, pos);
-        int256 settledMargin;
-        unchecked {
-            settledMargin = pos.margin.toInt256() - accruedFees;
-        }
+        int256 settledMargin = pos.margin.toInt256() - accruedFees;
         int256 liqFeeAmt =
             uint256(perpAmount).fullMulDiv(snap.markPrice, Q96).fullMulDiv(s.modules.fees.liqFee(), E6).toInt256();
-        int256 equityBefore;
-        unchecked {
-            equityBefore = settledMargin + pnlBefore;
-        }
+        int256 equityBefore = settledMargin + pnlBefore;
         (, uint24 liqMr,) = s.modules.marginRatios.takerMarginRatios();
         require(!PerpLogic.isHealthy(equityBefore - liqFeeAmt, valBefore, liqMr), NotLiquidatable());
 
@@ -253,18 +233,12 @@ library PerpLiquidationLogic {
         PerpFundingLogic.changeBase(s.fundingState, pos, int256(sr.delta.amount0()) * INT_Q96);
 
         PerpLogic.applyTakerSwapState(s, poolId, snap, oldPerpDelta, netDelta.amount0(), sr);
-        int256 marginAfterClose;
-        unchecked {
-            marginAfterClose = settledMargin - sr.totalFeeAmt;
-        }
+        int256 marginAfterClose = settledMargin - sr.totalFeeAmt;
         uint256 reserveCredit = PerpLogic.realizeReserve(s, posId, taker, oldPerpDelta);
 
         (uint256 valAfter, int256 pnlAfter) = PerpLogic.valPnl(netDelta, snap.markPrice);
-        int256 netMargin;
-        unchecked {
-            liqFeeAmt = PerpLogic.capLiqFee(liqFeeAmt.toUint256(), marginAfterClose + pnlAfter).toInt256();
-            netMargin = marginAfterClose - liqFeeAmt;
-        }
+        liqFeeAmt = PerpLogic.capLiqFee(liqFeeAmt.toUint256(), marginAfterClose + pnlAfter).toInt256();
+        int256 netMargin = marginAfterClose - liqFeeAmt;
 
         if (netDelta.amount0() != 0) {
             if (netMargin < 0) revert NegativeMargin();
@@ -310,19 +284,14 @@ library PerpLiquidationLogic {
         Snapshot memory snap = PerpLogic.accrue(s, poolId);
 
         (int256 accruedFees, int256 funding, uint256 util) = PerpLogic.takerFeesAccrued(s, taker, pos);
-        int256 netMargin;
-        unchecked {
-            netMargin = pos.margin.toInt256() - accruedFees;
-        }
+        int256 netMargin = pos.margin.toInt256() - accruedFees;
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
 
         (uint256 val, int256 pnl) = PerpLogic.valPnl(pos.delta, snap.markPrice);
 
         (, uint24 liqMr, uint24 backstopMr) = s.modules.marginRatios.takerMarginRatios();
         require(!PerpLogic.isHealthy(netMargin + pnl, val, backstopMr), NotLiquidatable());
-        unchecked {
-            pos.margin = (netMargin + marginIn.toInt256()).toUint256().toUint128();
-        }
+        pos.margin = (netMargin + marginIn.toInt256()).toUint256().toUint128();
         require(PerpLogic.isHealthy(pos.margin.toInt256() + pnl, val, liqMr), MarginRatioTooLow());
 
         PerpLogic.transferMargin(s, marginIn.toInt128(), address(this));

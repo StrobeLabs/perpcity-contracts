@@ -76,9 +76,7 @@ library PerpAmmLogic {
         (sr.protocolFeeAmt, sr.creatorFeeAmt, sr.insuranceFeeAmt, sr.feeFundFeeAmt) =
             accrueSwapFees(s, sr.delta.amount1().abs(), s.protocolFee, creatorFee, insuranceFee);
 
-        unchecked {
-            sr.totalFeeAmt = (sr.lpFeeAmt + sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt).toInt256();
-        }
+        sr.totalFeeAmt = (sr.lpFeeAmt + sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt).toInt256();
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -128,23 +126,16 @@ library PerpAmmLogic {
         creatorFeeAmt = volume.fullMulDivUp(creatorFee, E6);
         insuranceFeeAmt = volume.fullMulDivUp(insuranceFee, E6);
         FeeFund memory feeFund = s.feeFund;
-        uint256 nonInsuranceFeeAmt;
-        unchecked {
-            nonInsuranceFeeAmt = protocolFeeAmt + creatorFeeAmt;
-        }
+        uint256 nonInsuranceFeeAmt = protocolFeeAmt + creatorFeeAmt;
         uint256 remainingNonInsuranceFees = _socializeLoss(s.solvencyState, nonInsuranceFeeAmt);
         if (nonInsuranceFeeAmt != 0) {
             uint256 protocolFees = remainingNonInsuranceFees.fullMulDiv(protocolFeeAmt, nonInsuranceFeeAmt);
-            unchecked {
-                feeFund.protocolFees += protocolFees.toUint80();
-                feeFund.creatorFees += (remainingNonInsuranceFees - protocolFees).toUint80();
-            }
+            feeFund.protocolFees += protocolFees.toUint80();
+            feeFund.creatorFees += (remainingNonInsuranceFees - protocolFees).toUint80();
         }
         uint256 remainingInsuranceFees = _creditInsurance(s.solvencyState, insuranceFeeAmt);
-        unchecked {
-            feeFund.insurance += remainingInsuranceFees.toUint80();
-            feeFundFeeAmt = remainingNonInsuranceFees + remainingInsuranceFees;
-        }
+        feeFund.insurance += remainingInsuranceFees.toUint80();
+        feeFundFeeAmt = remainingNonInsuranceFees + remainingInsuranceFees;
         s.feeFund = feeFund;
     }
 
@@ -193,11 +184,9 @@ library PerpAmmLogic {
         if (debt == 0) return originalAmt;
 
         uint256 debtPayment = originalAmt > debt ? debt : originalAmt;
-        unchecked {
-            solvency.badDebt = (debt - debtPayment).toUint128();
+        solvency.badDebt = (debt - debtPayment).toUint128();
 
-            remainingAmt = originalAmt - debtPayment;
-        }
+        remainingAmt = originalAmt - debtPayment;
     }
 
     function _socializeLoss(SolvencyState storage solvency, uint256 originalAmt)
@@ -212,20 +201,14 @@ library PerpAmmLogic {
         if (debt == 0) return originalAmt;
         if (margin == 0) revert NoSystemFunds();
 
-        uint256 claimBase;
-        unchecked {
-            claimBase = margin + debt;
-        }
+        uint256 claimBase = margin + debt;
+
         uint256 fee = originalAmt.fullMulDivUp(debt, claimBase);
         if (fee > debt) fee = debt;
 
-        unchecked {
-            solvency.badDebt -= fee.toUint128();
-        }
+        solvency.badDebt -= fee.toUint128();
 
         emit LossSocialized(originalAmt, fee, solvency.badDebt);
-        unchecked {
-            return originalAmt - fee;
-        }
+        return originalAmt - fee;
     }
 }

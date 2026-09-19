@@ -59,9 +59,7 @@ library PerpPreviewLogic {
             }
             pv.pendingLpFees = PerpLogic.makerLpFeesAccrued(maker, growth);
             pv.pendingFunding = funding;
-            unchecked {
-                pv.settledMargin = pos.margin.toInt256() + pv.pendingLpFees.toInt256() - funding;
-            }
+            pv.settledMargin = pos.margin.toInt256() + pv.pendingLpFees.toInt256() - funding;
             (val, pnl) = PerpLogic.valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
             // Include both principal legs so preview matches the write path's PnL adjustment.
             (uint256 perps, uint256 usd) =
@@ -73,17 +71,13 @@ library PerpPreviewLogic {
             pv.pendingFunding = funding;
             pv.pendingUtil = util;
             pv.pendingReserveUtil = PerpUtilizationLogic.reserveAccrued(cumls, s.takers[posId], pos.delta.amount0());
-            unchecked {
-                pv.settledMargin = pos.margin.toInt256() - total;
-            }
+            pv.settledMargin = pos.margin.toInt256() - total;
             (val, pnl) = PerpLogic.valPnl(pos.delta, snap.markPrice);
         }
 
         pv.value = val;
         pv.unrealizedPnl = pnl;
-        unchecked {
-            pv.equity = pv.settledMargin + pnl;
-        }
+        pv.equity = pv.settledMargin + pnl;
 
         uint256 nominalLiqFee = pv.isMaker
             ? PerpLogic.makerLiqFeeBase(val, pnl, fullLiqVal, fullLiqPnl).fullMulDiv(s.modules.fees.liqFee(), E6)
