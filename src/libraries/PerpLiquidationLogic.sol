@@ -14,6 +14,7 @@ import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SignedFixedPointMathLib} from "./SignedFixedPointMathLib.sol";
 import {BalanceDelta as Delta, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 
 /// @dev Liquidation and backstop logic, split into its own linked library so it does not contribute to
 /// PerpLogic's deployed code size. Function bodies are moved verbatim from PerpLogic and reuse PerpLogic's
@@ -79,6 +80,12 @@ library PerpLiquidationLogic {
         maker.lastLongUtilEarningsX96 = s.cumls.longUtilEarningsX96;
         maker.lastShortUtilEarningsX96 = s.cumls.shortUtilEarningsX96;
 
+        // The residual a full removal would leave, marked as a taker (both legs); partial removals at this price
+        // leave it unchanged.
+        (uint256 perps, uint256 usd) =
+            LiqAmts.getAmountsForLiquidity(snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity);
+        (uint256 residualVal, int256 residualPnl) =
+            PerpLogic.valPnl(pos.delta + toBalanceDelta(perps.toInt128(), usd.toInt128()), snap.markPrice);
         uint256 valAfter;
         int256 pnlAfter;
         if (maker.liquidity != 0) {
@@ -86,8 +93,7 @@ library PerpLiquidationLogic {
                 PerpLogic.valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
         } else {
             PerpLogic.deleteTicks(s, poolId, maker.tickLower, maker.tickUpper);
-            // Leftover inventory is marked as a taker (both legs).
-            (valAfter, pnlAfter) = PerpLogic.valPnl(pos.delta, snap.markPrice);
+            (valAfter, pnlAfter) = (residualVal, residualPnl);
         }
 
         int256 liqFeeAmt = PerpLogic.makerLiqFeeBase(valBefore, pnlBefore, valAfter, pnlAfter)
@@ -99,9 +105,12 @@ library PerpLiquidationLogic {
         (, uint24 liqMr,) = s.modules.marginRatios.makerMarginRatios();
         require(!PerpLogic.isHealthy(equityBefore - liqFeeAmt, valBefore, liqMr), NotLiquidatable());
 
+        // Cap the fee at the full-removal equity less the residual's taker liquidation buffer (rounded up).
+        (, uint24 takerLiqMr,) = s.modules.marginRatios.takerMarginRatios();
+        int256 feeCapEquity = marginBeforeLiqFee + residualPnl - residualVal.fullMulDivUp(takerLiqMr, E6).toInt256();
         int256 netMargin;
         unchecked {
-            liqFeeAmt = PerpLogic.capLiqFee(liqFeeAmt.toUint256(), marginBeforeLiqFee + pnlAfter).toInt256();
+            liqFeeAmt = PerpLogic.capLiqFee(liqFeeAmt.toUint256(), feeCapEquity).toInt256();
             netMargin = marginBeforeLiqFee - liqFeeAmt;
         }
 

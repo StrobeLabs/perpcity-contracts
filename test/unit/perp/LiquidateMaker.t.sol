@@ -221,7 +221,7 @@ contract LiquidateMakerTest is Base {
         );
     }
 
-    function test_liquidateMaker_Conversion_CapsFeeAtMarkedEquity() public {
+    function test_liquidateMaker_Conversion_CapsFeeAboveResidualBuffer() public {
         Perp highLiqFeePerp = deployPerpWithLiqFee(1e6, "maker-conv-cap");
 
         deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
@@ -252,6 +252,8 @@ contract LiquidateMakerTest is Base {
         assertLt(
             before.equity, before.nominalLiqFee.toInt256(), "marked equity must sit below nominal for the cap to bind"
         );
+        (, uint256 reserve) = _residualAfterFullRemoval(highLiqFeePerp, highLiqFeeMakerPosId, before.markPrice);
+        assertGt(before.equity, reserve.toInt256(), "equity above the residual's buffer, so part of it is payable");
 
         uint128 badDebtBefore = highLiqFeePerp.solvencyState().badDebt;
         uint80 insuranceBefore = highLiqFeePerp.feeFund().insurance;
@@ -273,18 +275,114 @@ contract LiquidateMakerTest is Base {
 
         uint256 paid = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT) - recipientBefore;
         assertEq(eventFee, paid);
+        assertEq(paid, before.payableLiqFee, "preview mirrors the reserved cap");
+        assertEq(paid, (before.equity - reserve.toInt256()).toUint256(), "fee takes only the equity above the buffer");
         assertLt(paid, before.nominalLiqFee, "paid less than notional-based nominal");
         assertGt(paid, 0);
 
         PositionPreview memory afterPv = highLiqFeePerp.previewPosition(highLiqFeeMakerPosId);
-        assertEq(afterPv.equity, 0, "cap exhausts leftover marked equity of both legs");
+        (, uint24 takerLiqMr,) = MARGIN_RATIOS.takerMarginRatios();
+        assertEq(
+            afterPv.equity,
+            afterPv.value.fullMulDivUp(takerLiqMr, E6).toInt256(),
+            "the residual keeps exactly its taker liquidation buffer"
+        );
 
-        assertTrue(afterPv.liquidatable, "zero-equity convert is taker-liquidatable");
+        assertTrue(afterPv.liquidatable, "a buffer-only convert is still taker-liquidatable");
         vm.prank(LIQUIDATOR);
         highLiqFeePerp.liquidateTaker(
             highLiqFeeMakerPosId, LIQUIDATION_FEE_RECIPIENT, int256(convertedPos.delta.amount0()).abs().toUint128()
         );
         assertEq(highLiqFeePerp.positionOwner(highLiqFeeMakerPosId), address(0));
+    }
+
+    /// @dev Inside the residual's taker liquidation buffer the conversion fee is zero, so the residual's forced close
+    /// is paid from equity, not insurance or bad debt.
+    function test_liquidateMaker_Conversion_FeeNeverTakesResidualBuffer() public {
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        perp.openTaker(taker1Params);
+        vm.stopPrank();
+
+        // mark moves against maker 1's uncovered short; once the EMAs settle, funding erodes equity to just below
+        // the nominal fee (minute steps keep it above the residual's closing costs)
+        updateBeacon(INITIAL_INDEX * 3 / 2);
+        perp.touch();
+        skip(1 days);
+        perp.touch();
+        int256 nominal = perp.previewPosition(makerPos1Id).nominalLiqFee.toInt256();
+        _erodeUntilEquityBelow(makerPos1Id, nominal + 5e6, 1 hours);
+        _erodeUntilEquityBelow(makerPos1Id, nominal, 1 minutes);
+
+        PositionPreview memory before = perp.previewPosition(makerPos1Id);
+        (, uint256 reserve) = _residualAfterFullRemoval(perp, makerPos1Id, before.markPrice);
+        assertGt(before.equity, 0, "equity is still positive");
+        assertLt(before.equity, before.nominalLiqFee.toInt256(), "equity sits below the nominal fee");
+        assertLt(before.equity, reserve.toInt256(), "equity sits inside the residual's buffer");
+        assertEq(before.payableLiqFee, 0, "preview reports no payable fee");
+
+        uint80 insuranceBefore = perp.feeFund().insurance;
+        uint128 badDebtBefore = perp.solvencyState().badDebt;
+        uint256 recipientBefore = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT);
+
+        uint256 makerFee = _liquidateMakerFee(makerPos1Id, fullMakerLiquidity(makerPos1Id));
+        assertEq(makerFee, 0, "fee cannot take equity inside the buffer");
+        assertEq(USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT), recipientBefore);
+
+        PositionPreview memory converted = perp.previewPosition(makerPos1Id);
+        assertFalse(converted.isMaker, "converted");
+        assertEq(converted.equity, before.equity, "converted equity is untouched");
+        assertTrue(converted.liquidatable, "residual is liquidatable as a taker");
+
+        Position memory pos = position(perp, makerPos1Id);
+        vm.recordLogs();
+        // the residual's close realizes no deficit
+        vm.expectEmit(false, false, false, false, address(perp), 0);
+        emit BadDebtAccounted(0, 0, 0, 0);
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, int256(pos.delta.amount0()).abs().toUint128());
+        uint256 takerFee = _liqFeeFromLogs(address(perp), vm.getRecordedLogs(), TakerLiquidated.selector);
+
+        assertEq(perp.positionOwner(makerPos1Id), address(0), "residual closed");
+        assertGt(takerFee, 0, "the retained equity pays the residual's own liquidator");
+        // the close's own insurance fee share is credited, so the bucket can only have grown
+        assertGe(perp.feeFund().insurance, insuranceBefore, "insurance not consumed");
+        assertEq(perp.solvencyState().badDebt, badDebtBefore, "no bad debt");
+    }
+
+    /// @dev Partials reserve the same buffer, so partial + partial + convert extracts no more than one shot and leaves
+    /// the residual the same buffer (up to V4 removal-rounding dust per step).
+    function test_liquidateMaker_SplitLiquidationCannotDrainResidualBuffer() public {
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        perp.openTaker(taker1Params);
+        vm.stopPrank();
+
+        updateBeacon(INITIAL_INDEX * 3 / 2);
+        perp.touch();
+        skip(1 days);
+        perp.touch();
+        PositionPreview memory before = perp.previewPosition(makerPos1Id);
+        (, uint256 reserve) = _residualAfterFullRemoval(perp, makerPos1Id, before.markPrice);
+        // just below reserve + nominal, where the one-shot cap binds, yet above liqFee x value so partials still
+        // improve health
+        _erodeUntilEquityBelow(makerPos1Id, (reserve + before.nominalLiqFee).toInt256() - 0.2e6, 10 minutes);
+        uint256 snapshot = vm.snapshotState();
+
+        uint256 oneShotFee = _liquidateMakerFee(makerPos1Id, fullMakerLiquidity(makerPos1Id));
+        int256 oneShotEquity = perp.previewPosition(makerPos1Id).equity;
+        assertEq(oneShotEquity, reserve.toInt256(), "one shot leaves exactly the buffer");
+        vm.revertToState(snapshot);
+
+        uint256 splitFee = _liquidateMakerFee(makerPos1Id, fullMakerLiquidity(makerPos1Id) / 2);
+        splitFee += _liquidateMakerFee(makerPos1Id, fullMakerLiquidity(makerPos1Id) / 2);
+        splitFee += _liquidateMakerFee(makerPos1Id, fullMakerLiquidity(makerPos1Id));
+        PositionPreview memory split = perp.previewPosition(makerPos1Id);
+        assertFalse(split.isMaker, "converted");
+        assertLe(splitFee, oneShotFee + SPLIT_DUST_TOLERANCE, "split cannot extract more than one shot");
+        assertGe(split.equity, reserve.toInt256() - SPLIT_DUST_TOLERANCE.toInt256(), "split keeps the buffer");
     }
 
     function test_liquidateMaker_TrueClose_CapsFeeAtCashEquity() public {
@@ -557,12 +655,21 @@ contract LiquidateMakerTest is Base {
         perp.openTaker(taker1Params);
         vm.stopPrank();
 
-        // low enough that the converted residual is liquidatable, high enough that it can pay its fee
+        // neither cap binds: the maker fee clears the reserved buffer and the residual still pays its own fee
         updateBeacon(INITIAL_INDEX * 3 / 2);
         perp.touch();
-        _erodeUntilEquityBelow(makerPos1Id, 2.2e6, 10 minutes);
-
+        skip(1 days);
+        perp.touch();
         PositionPreview memory makerBefore = perp.previewPosition(makerPos1Id);
+        (uint256 residualVal, uint256 reserve) = _residualAfterFullRemoval(perp, makerPos1Id, makerBefore.markPrice);
+        // below maker nominal + taker nominal + reserve, so the converted residual is liquidatable
+        _erodeUntilEquityBelow(
+            makerPos1Id,
+            (makerBefore.nominalLiqFee + residualVal.fullMulDiv(FEES.LIQ_FEE(), E6) + reserve).toInt256(),
+            5 minutes
+        );
+        makerBefore = perp.previewPosition(makerPos1Id);
+        assertGe(makerBefore.equity - reserve.toInt256(), makerBefore.nominalLiqFee.toInt256(), "reserve does not bind");
         uint256 makerFee = _liquidateMakerFee(makerPos1Id, fullMakerLiquidity(makerPos1Id));
         assertEq(makerFee, makerBefore.nominalLiqFee, "maker fee is the preview's uncapped nominal");
 
@@ -659,6 +766,29 @@ contract LiquidateMakerTest is Base {
     function _healthBelow(uint256 posId, uint256 healthRatio) internal view returns (bool) {
         PositionPreview memory pv = perp.previewPosition(posId);
         return pv.equity < pv.value.fullMulDiv(healthRatio, E6).toInt256();
+    }
+
+    /// @dev V4 floors each removal's amounts, so residual, reserve and fee bases drift a few atoms per step.
+    uint256 internal constant SPLIT_DUST_TOLERANCE = 16;
+
+    /// @dev The residual a full removal would leave, valued at mark, and its taker liquidation buffer.
+    function _residualAfterFullRemoval(Perp targetPerp, uint256 posId, uint256 markPrice)
+        internal
+        view
+        returns (uint256 residualVal, uint256 reserve)
+    {
+        Maker memory maker = makerDetails(targetPerp, posId);
+        (, uint160 sqrtPrice,,) = targetPerp.poolState();
+        (uint256 perps,) = LiqAmts.getAmountsForLiquidity(
+            sqrtPrice,
+            TickMath.getSqrtPriceAtTick(maker.tickLower),
+            TickMath.getSqrtPriceAtTick(maker.tickUpper),
+            maker.liquidity
+        );
+        uint256 residual = (int256(position(targetPerp, posId).delta.amount0()) + perps.toInt256()).abs();
+        residualVal = residual.fullMulDiv(markPrice, Q96);
+        (, uint24 takerLiqMr,) = MARGIN_RATIOS.takerMarginRatios();
+        reserve = residualVal.fullMulDivUp(takerLiqMr, E6);
     }
 
     function _erodeUntilEquityBelow(uint256 posId, int256 targetEquity, uint256 step) internal {

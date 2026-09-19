@@ -37,7 +37,9 @@ pragma solidity 0.8.30;
 /// lets boundary liquidations realize bad debt.
 ///
 /// Maker removals can pay little or no fee when residual exposure dominates. Size maker and taker liquidation ratios
-/// so the converted residual remains economical to liquidate.
+/// so the converted residual stays economical to liquidate: every maker liquidation step caps its fee at the equity
+/// above the residual's taker liquidation buffer (taker liq times its value at mark) and pays nothing inside it. A
+/// maker liquidation ratio at or above the taker one keeps that cap from binding at the maker threshold.
 
 interface IMarginRatios {
     /// @notice Returns the margin ratios maker positions are checked against.
