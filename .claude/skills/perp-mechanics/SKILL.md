@@ -161,9 +161,11 @@ Gates that differ in subtle, deliberate ways:
 
 - Liquidation eligibility subtracts the prospective (nominal) liquidation fee from equity, then compares against
   `liqMarginRatio`. The paid fee is `min(nominal, max(post-action equity, 0))` and cannot itself consume insurance
-  or mint bad debt. The forced close *additionally* charges swap fees on closed volume and realizes slippage,
-  all from margin. Taker `liq` must therefore sit comfortably above total swap-fee rate + a slippage allowance,
-  or boundary liquidations mint bad debt.
+  or mint bad debt. Every maker liquidation step, partial or full, first reserves the residual's taker liquidation
+  buffer (`takerLiq × value at mark` of the residual a full removal would leave, which partial removals at one price
+  keep), so the reward never takes what that residual's close needs; inside the buffer the fee is zero. The forced
+  close *additionally* charges swap fees on closed volume and realizes slippage, all from margin. Taker `liq` must
+  therefore sit comfortably above total swap-fee rate + a slippage allowance, or boundary liquidations mint bad debt.
 - The backstop restoration gate checks **full** equity against `liqMarginRatio` without subtracting the fee. It
   is a floor, not a safety guarantee — a minimum-accepted backstop can be liquidatable in the next transaction.
 - Partial liquidation additionally requires `healthImproved`.
@@ -177,9 +179,9 @@ USDC; such positions stay backstoppable once below the backstop threshold.
 
 Maker close with residual perp exposure **converts** the position to a taker (`MakerConverted`) rather than
 closing it; a voluntary conversion must meet the live taker `init` ratio, a forced (liquidation) conversion is
-not gated. If the conversion's net margin is negative, the shortfall folds
-into the quote leg and margin is set to zero — no bad debt is booked there, because cash-only equity ignores the
-perp leg. Position ownership survives conversion.
+not gated, only fee-capped above the residual's taker liquidation buffer. If the conversion's net margin is
+negative, the shortfall folds into the quote leg and margin is set to zero — no bad debt is booked there, because
+cash-only equity ignores the perp leg. Position ownership survives conversion.
 
 ## Mark price
 

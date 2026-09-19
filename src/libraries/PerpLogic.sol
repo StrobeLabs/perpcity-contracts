@@ -133,6 +133,11 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 /// liquidation margin ratio is the buffer that must absorb these closing costs: modules must set it comfortably above
 /// the total swap-fee rate plus a slippage allowance, or boundary liquidations can realize bad debt.
 ///
+/// A maker liquidation that leaves residual exposure converts the position into a taker whose forced close still
+/// pays swap fees and slippage from margin. Every maker liquidation step, partial or full, therefore caps its fee at
+/// the equity above the residual's taker liquidation buffer (live taker liquidation ratio times the residual's value
+/// at mark); inside that buffer the fee is zero, so neither a conversion nor a chain of partials can consume it.
+///
 /// Partial taker liquidation compares pre and post-health using the same snap.markPrice. The liquidation swap may
 /// refresh AMM rate but does not evaluate the remaining exposure using the latest price.
 ///

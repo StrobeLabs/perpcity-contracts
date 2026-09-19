@@ -313,7 +313,7 @@ struct PositionPreview {
     bool backstoppable;
     /// @dev Full-size nominal fee; maker previews exclude residual taker value and V4 rounding loss.
     uint256 nominalLiqFee;
-    /// @dev Nominal fee capped at remaining positive equity.
+    /// @dev Nominal fee capped at positive equity, less the residual's taker liquidation buffer for makers.
     uint256 payableLiqFee;
 }
 

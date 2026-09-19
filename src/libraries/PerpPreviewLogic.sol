@@ -82,7 +82,11 @@ library PerpPreviewLogic {
             ? PerpLogic.makerLiqFeeBase(val, pnl, fullLiqVal, fullLiqPnl).fullMulDiv(s.modules.fees.liqFee(), E6)
             : pos.delta.amount0().abs().fullMulDiv(snap.markPrice, Q96).fullMulDiv(s.modules.fees.liqFee(), E6);
         pv.nominalLiqFee = nominalLiqFee;
-        pv.payableLiqFee = PerpLogic.capLiqFee(nominalLiqFee, pv.equity);
+        // Mirrors liquidateMaker: the residual's taker liquidation buffer is reserved first (fullLiqVal is zero for
+        // takers).
+        (, uint24 takerLiqMr,) = s.modules.marginRatios.takerMarginRatios();
+        pv.payableLiqFee =
+            PerpLogic.capLiqFee(nominalLiqFee, pv.equity - fullLiqVal.fullMulDivUp(takerLiqMr, E6).toInt256());
         // Live ratios for the position's current side, mirroring what the write paths read (see IMarginRatios).
         (uint24 initMr, uint24 liqMr, uint24 backstopMr) =
             pv.isMaker ? s.modules.marginRatios.makerMarginRatios() : s.modules.marginRatios.takerMarginRatios();
