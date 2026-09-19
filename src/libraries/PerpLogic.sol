@@ -180,9 +180,9 @@ library PerpLogic {
         external
         returns (uint256 posId)
     {
-        if (p.margin < MIN_OPENING_MARGIN) revert MarginTooLow();
-        if (p.tickLower < MIN_TICK || p.tickUpper > MAX_TICK) revert TicksOutOfBounds();
-        if (p.liquidity == 0) revert ZeroLiquidity();
+        require(p.margin >= MIN_OPENING_MARGIN, MarginTooLow());
+        require(p.tickLower >= MIN_TICK && p.tickUpper <= MAX_TICK, TicksOutOfBounds());
+        require(p.liquidity != 0, ZeroLiquidity());
         posId = s.nextPosId++;
 
         Snapshot memory snap = accrue(s, poolId);
@@ -284,7 +284,7 @@ library PerpLogic {
             updatePhysicalCapacity(s, longX64, shortX64, false);
         }
 
-        if (p.marginDelta < 0 && pos.margin.toInt256() < INT_MIN_OPENING_MARGIN) revert MarginTooLow();
+        require(p.marginDelta >= 0 || pos.margin.toInt256() >= INT_MIN_OPENING_MARGIN, MarginTooLow());
         transferMargin(s, p.marginDelta, msg.sender);
 
         if (maker.liquidity != 0) {
@@ -317,7 +317,7 @@ library PerpLogic {
                 // floor as openTaker; otherwise fee-eroded makers could mint sub-floor taker dust
                 // that consumes OI capacity but is uneconomic to liquidate or backstop. The maker
                 // can top up past the floor with a positive marginDelta in this same call.
-                if (pos.margin < MIN_OPENING_MARGIN) revert MarginTooLow();
+                require(pos.margin >= MIN_OPENING_MARGIN, MarginTooLow());
                 // The quote leg stays in the taker delta (as for any taker) so the health gate
                 // values the full residual position; folding it into margin demanded quote
                 // prepayment even when the perp leg left the position solvent. A conversion admits
@@ -336,7 +336,7 @@ library PerpLogic {
                 emit MakerConverted(p.posId, owner, p.marginDelta, p.liquidityDelta, funding, 0, 0, lpFees);
             } else {
                 int256 equity = pos.margin.toInt256() + pos.delta.amount1();
-                if (equity < 0) revert NegativeMargin();
+                require(equity >= 0, NegativeMargin());
                 transferMargin(s, -equity.toInt128(), msg.sender);
                 burn = true;
                 emit MakerClosed(p.posId, owner, p.marginDelta, p.liquidityDelta, funding, 0, 0, lpFees);
@@ -358,8 +358,8 @@ library PerpLogic {
         external
         returns (uint256 posId)
     {
-        if (p.margin < MIN_OPENING_MARGIN) revert MarginTooLow();
-        if (p.perpDelta == 0) revert ZeroDelta();
+        require(p.margin >= MIN_OPENING_MARGIN, MarginTooLow());
+        require(p.perpDelta != 0, ZeroDelta());
         posId = s.nextPosId++;
 
         Snapshot memory snap = accrue(s, poolId);
@@ -369,12 +369,12 @@ library PerpLogic {
 
         SwapResult memory sr = PerpAmmLogic.swap(s, poolId, p.perpDelta, snap);
         _checkTakerAmountLimits(sr.delta, p.amt1Limit);
-        if (sr.totalFeeAmt.toUint256() > p.maxTotalFee) revert MaxTotalFeeExceeded();
+        require(sr.totalFeeAmt.toUint256() <= p.maxTotalFee, MaxTotalFeeExceeded());
 
         applyTakerSwapState(s, poolId, snap, 0, sr.delta.amount0(), sr);
 
         int256 netMargin = p.margin.toInt256() - sr.totalFeeAmt;
-        if (netMargin < INT_MIN_OPENING_MARGIN) revert MarginTooLow();
+        require(netMargin >= INT_MIN_OPENING_MARGIN, MarginTooLow());
 
         Position memory pos = Position({
             delta: sr.delta,
@@ -416,7 +416,7 @@ library PerpLogic {
 
         SwapResult memory sr = PerpAmmLogic.swap(s, poolId, p.perpDelta, snap);
         _checkTakerAmountLimits(sr.delta, p.amt1Limit);
-        if (sr.totalFeeAmt.toUint256() > p.maxTotalFee) revert MaxTotalFeeExceeded();
+        require(sr.totalFeeAmt.toUint256() <= p.maxTotalFee, MaxTotalFeeExceeded());
 
         int128 oldPerpBalance = pos.delta.amount0();
         Delta netDelta = pos.delta + sr.delta;
@@ -436,11 +436,11 @@ library PerpLogic {
         PerpFundingLogic.changeBase(s.fundingState, pos, int256(sr.delta.amount0()) * INT_Q96);
         taker = currentTaker(s);
 
-        if (p.marginDelta < 0 && netMargin < INT_MIN_OPENING_MARGIN) revert MarginTooLow();
+        require(p.marginDelta >= 0 || netMargin >= INT_MIN_OPENING_MARGIN, MarginTooLow());
         if (p.marginDelta <= 0) transferMargin(s, p.marginDelta, msg.sender);
 
         if (pos.delta.amount0() != 0) {
-            if (netMargin < 0) revert NegativeMargin();
+            require(netMargin >= 0, NegativeMargin());
             pos.margin = netMargin.toUint256().toUint128();
 
             (uint256 val, int256 pnl) = valPnl(netDelta, snap.markPrice);
@@ -464,7 +464,7 @@ library PerpLogic {
             emit TakerAdjusted(p.posId, owner, p.marginDelta, sr, funding, util);
         } else {
             int256 equity = netMargin + netDelta.amount1();
-            if (equity < 0) revert NegativeEquity();
+            require(equity >= 0, NegativeEquity());
             closeTaker(s, pos, msg.sender, p.posId, equity.toUint256());
             burn = true;
             emit TakerClosed(p.posId, owner, p.marginDelta, sr, funding, util);
@@ -628,18 +628,18 @@ library PerpLogic {
 
     function _checkMakerAmountLimits(int128 liqDelta, Delta delta, uint256 amt0Limit, uint256 amt1Limit) private pure {
         if (liqDelta > 0) {
-            if (delta.amount1().abs() > amt1Limit || delta.amount0().abs() > amt0Limit) revert MaxAmtExceeded();
+            require(delta.amount1().abs() <= amt1Limit && delta.amount0().abs() <= amt0Limit, MaxAmtExceeded());
         } else if (liqDelta < 0) {
-            if (delta.amount1().abs() < amt1Limit || delta.amount0().abs() < amt0Limit) revert MinAmtUnmet();
+            require(delta.amount1().abs() >= amt1Limit && delta.amount0().abs() >= amt0Limit, MinAmtUnmet());
         }
     }
 
     function _checkTakerAmountLimits(Delta delta, uint256 amt1Limit) private pure {
         if (delta.amount0() > 0) {
-            if (delta.amount1().abs() > amt1Limit) revert MaxAmtExceeded();
+            require(delta.amount1().abs() <= amt1Limit, MaxAmtExceeded());
             return;
         }
-        if (delta.amount0() < 0) if (delta.amount1().abs() < amt1Limit) revert MinAmtUnmet();
+        if (delta.amount0() < 0) require(delta.amount1().abs() >= amt1Limit, MinAmtUnmet());
     }
 
     function isHealthy(int256 equity, uint256 posVal, uint24 refMr) internal pure returns (bool) {
@@ -696,9 +696,11 @@ library PerpLogic {
         int256 postPnl,
         uint256 postVal
     ) private pure {
-        if (isHealthy(admissionEquity(postMargin, postPnl), postVal, initMr)) return;
-        if (repairEligible && _healthNotWorse(preEquity, preVal, postMargin + postPnl, postVal)) return;
-        revert MarginRatioTooLow();
+        require(
+            isHealthy(admissionEquity(postMargin, postPnl), postVal, initMr)
+                || (repairEligible && _healthNotWorse(preEquity, preVal, postMargin + postPnl, postVal)),
+            MarginRatioTooLow()
+        );
     }
 
     /// @dev Exact signed comparison equityAfter / valAfter >= equityBefore / valBefore, cross-multiplied through
@@ -748,7 +750,7 @@ library PerpLogic {
 
     /// @dev Preserve the minimum whole-perp contribution required for liquidity additions.
     function _checkCapacityIncrement(Capacity memory cap) private pure {
-        if (cap.long == 0 && cap.short == 0) revert ZeroCapacity();
+        require(cap.long != 0 || cap.short != 0, ZeroCapacity());
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -1139,7 +1141,7 @@ library PerpLogic {
         FeeFund memory feeFund = s.feeFund;
         uint256 accountedTvl = uint256(s.solvencyState.totalMargin) + uint256(feeFund.insurance)
             + uint256(feeFund.creatorFees) + uint256(feeFund.protocolFees);
-        if (accountedTvl + amount > s.tvlCap) revert TvlCapExceeded();
+        require(accountedTvl + amount <= s.tvlCap, TvlCapExceeded());
     }
 
     /// @dev Routes an external payout through the market's withdrawal controller when one is configured:

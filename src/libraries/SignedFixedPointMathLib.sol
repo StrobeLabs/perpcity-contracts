@@ -58,9 +58,12 @@ library SignedFixedPointMathLib {
     }
 
     function _mul512(uint256 a, uint256 b) private pure returns (uint256 hi, uint256 lo) {
-        lo = a * b;
-        uint256 mm = mulmod(a, b, type(uint256).max);
-        hi = mm - lo;
-        if (mm < lo) hi -= 1;
+        // 512-bit multiplication: the low word wraps by construction and the high word is recovered from mulmod.
+        unchecked {
+            lo = a * b;
+            uint256 mm = mulmod(a, b, type(uint256).max);
+            hi = mm - lo;
+            if (mm < lo) hi -= 1;
+        }
     }
 }

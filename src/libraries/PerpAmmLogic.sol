@@ -51,7 +51,7 @@ library PerpAmmLogic {
         bytes memory encodedDelta = POOL_MANAGER.unlock(abi.encode(SWAP, abi.encode(params)));
         sr.delta = abi.decode(encodedDelta, (Delta));
 
-        if (sr.delta.amount0() != perpDelta) revert InsufficientLiquidityToFill();
+        require(sr.delta.amount0() == perpDelta, InsufficientLiquidityToFill());
         rotatePhysicalCapacity(s, perpDelta);
 
         int24 tick;
@@ -66,7 +66,7 @@ library PerpAmmLogic {
         // snap.spots.ammPrice would round a wei low and reject swaps that do not move the price.
         if (sqrtMin > snap.sqrtAmmPrice) sqrtMin = snap.sqrtAmmPrice;
         if (sqrtMax < snap.sqrtAmmPrice) sqrtMax = snap.sqrtAmmPrice;
-        if (sqrtAmmPrice < sqrtMin || sqrtAmmPrice > sqrtMax) revert PriceImpactTooHigh();
+        require(sqrtAmmPrice >= sqrtMin && sqrtAmmPrice <= sqrtMax, PriceImpactTooHigh());
 
         (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) =
             s.modules.fees.fees(startingLiquidity, snap.spots, snap.emas);
@@ -112,7 +112,7 @@ library PerpAmmLogic {
         pure
     {
         uint256 moduleFee = uint256(creatorFee) + insuranceFee + lpFee;
-        if (moduleFee > E6 || protocolFee > E6 - moduleFee) revert AggregateSwapFeesTooHigh();
+        require(moduleFee <= E6 && protocolFee <= E6 - moduleFee, AggregateSwapFeesTooHigh());
     }
 
     function accrueSwapFees(
@@ -199,7 +199,7 @@ library PerpAmmLogic {
         uint256 margin = solvency.totalMargin;
 
         if (debt == 0) return originalAmt;
-        if (margin == 0) revert NoSystemFunds();
+        require(margin != 0, NoSystemFunds());
 
         uint256 claimBase = margin + debt;
 

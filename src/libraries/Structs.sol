@@ -108,6 +108,12 @@ struct PerpStorage {
     address withdrawalController;
     /// @dev The market's delayed authority: loosens withdrawal protections and rotates the controller.
     address governor;
+    /// @dev When false (the default), only the market owner may donate; when true, anyone may.
+    bool permissionlessDonationsEnabled;
+    /// @dev The EMA window in seconds: the decay timescale for the index and AMM-price EMAs.
+    uint24 emaWindow;
+    /// @dev The max beacon-observation age in seconds accepted by accrual beacon reads.
+    uint32 latency;
     /// @dev The next position id to be minted.
     uint256 nextPosId;
     /// @dev The protocol fee synced from the ProtocolFeeManager.
@@ -115,12 +121,6 @@ struct PerpStorage {
     /// @dev Hard cap on the market's accounted TVL; fresh USDC ingress above it reverts. Escrowed claims are
     /// treated as already exited, so they do not count toward the cap.
     uint256 tvlCap;
-    /// @dev When false (the default), only the market owner may donate; when true, anyone may.
-    bool permissionlessDonationsEnabled;
-    /// @dev The EMA window in seconds: the decay timescale for the index and AMM-price EMAs.
-    uint24 emaWindow;
-    /// @dev The max beacon-observation age in seconds accepted by accrual beacon reads.
-    uint32 latency;
     /// @dev Exact sums of the funding ledger, maintained without iterating positions.
     FundingState fundingState;
     /// @dev Strict bounds used to allocate the elapsed utilization interval.

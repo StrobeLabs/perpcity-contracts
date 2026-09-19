@@ -42,11 +42,11 @@ contract Funding is IFunding, Ownable {
     constructor(address owner, uint256 _maxFundingPerDayPercent, uint256 _fundingRateMultiplier) {
         _initializeOwner(owner);
 
-        if (_maxFundingPerDayPercent > WAD) revert MaxFundingPerDayPercentTooHigh();
+        require(_maxFundingPerDayPercent <= WAD, MaxFundingPerDayPercentTooHigh());
         maxFundingPerDayPercent = _maxFundingPerDayPercent;
         emit MaxFundingPerDayPercentSet(_maxFundingPerDayPercent);
 
-        if (_fundingRateMultiplier > _MAX_FUNDING_RATE_MULTIPLIER) revert FundingRateMultiplierTooHigh();
+        require(_fundingRateMultiplier <= _MAX_FUNDING_RATE_MULTIPLIER, FundingRateMultiplierTooHigh());
         fundingRateMultiplier = _fundingRateMultiplier;
         emit FundingRateMultiplierSet(_fundingRateMultiplier);
     }
@@ -59,7 +59,7 @@ contract Funding is IFunding, Ownable {
     /// @dev Batch as `perp.touch()`, this setter, `perp.touch()` in one transaction.
     /// @param newMaxFundingPerDayPercent WAD-scaled max daily funding percentage. Example: 0.05e18 is 5%.
     function setMaxFundingPerDayPercent(uint256 newMaxFundingPerDayPercent) external onlyOwner {
-        if (newMaxFundingPerDayPercent > WAD) revert MaxFundingPerDayPercentTooHigh();
+        require(newMaxFundingPerDayPercent <= WAD, MaxFundingPerDayPercentTooHigh());
         maxFundingPerDayPercent = newMaxFundingPerDayPercent;
         emit MaxFundingPerDayPercentSet(newMaxFundingPerDayPercent);
     }
@@ -67,7 +67,7 @@ contract Funding is IFunding, Ownable {
     /// @notice Sets the WAD-scaled multiplier applied to the EMA mark-index spread before capping.
     /// @dev Batch as `perp.touch()`, this setter, `perp.touch()` in one transaction.
     function setFundingRateMultiplier(uint256 newFundingRateMultiplier) external onlyOwner {
-        if (newFundingRateMultiplier > _MAX_FUNDING_RATE_MULTIPLIER) revert FundingRateMultiplierTooHigh();
+        require(newFundingRateMultiplier <= _MAX_FUNDING_RATE_MULTIPLIER, FundingRateMultiplierTooHigh());
         fundingRateMultiplier = newFundingRateMultiplier;
         emit FundingRateMultiplierSet(newFundingRateMultiplier);
     }

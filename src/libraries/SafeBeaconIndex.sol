@@ -13,14 +13,14 @@ library SafeBeaconIndex {
         (bool success, bytes memory data) = address(beacon).staticcall(abi.encodeCall(IBeacon.index, ()));
 
         // Check: the call succeeds with valid return data.
-        if (!success || data.length < 64) revert BeaconIndexUnreadable();
+        require(success && data.length >= 64, BeaconIndexUnreadable());
 
         (uint256 rawIndex, uint256 updatedAt) = abi.decode(data, (uint256, uint256));
 
         // Check: the index value is updated within acceptable period.
-        if (updatedAt > block.timestamp || block.timestamp - updatedAt > latency) revert StaleBeaconIndex();
+        require(updatedAt <= block.timestamp && block.timestamp - updatedAt <= latency, StaleBeaconIndex());
 
-        if (rawIndex < MIN_INDEX_X96 || rawIndex > MAX_INDEX_X96) revert PriceOutsideRange();
+        require(rawIndex >= MIN_INDEX_X96 && rawIndex <= MAX_INDEX_X96, PriceOutsideRange());
 
         return rawIndex.toUint128();
     }

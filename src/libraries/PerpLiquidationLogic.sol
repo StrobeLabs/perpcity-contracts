@@ -38,8 +38,8 @@ library PerpLiquidationLogic {
         Position memory pos = s.positions[posId];
         Maker memory maker = s.makers[posId];
         uint128 oldLiquidity = maker.liquidity;
-        if (liquidityAmount == 0) revert ZeroLiquidity();
-        if (liquidityAmount > oldLiquidity) revert MaxAmtExceeded();
+        require(liquidityAmount != 0, ZeroLiquidity());
+        require(liquidityAmount <= oldLiquidity, MaxAmtExceeded());
 
         Snapshot memory snap = PerpLogic.accrue(s, poolId);
 
@@ -102,11 +102,11 @@ library PerpLiquidationLogic {
         int256 netMargin = marginBeforeLiqFee - liqFeeAmt;
 
         if (maker.liquidity != 0) {
-            if (netMargin < 0) revert NegativeMargin();
+            require(netMargin >= 0, NegativeMargin());
             pos.margin = netMargin.toUint256().toUint128();
-            if (!PerpLogic.healthImproved(equityBefore, valBefore, netMargin + pnlAfter, valAfter)) {
-                revert HealthNotImproved();
-            }
+            require(
+                PerpLogic.healthImproved(equityBefore, valBefore, netMargin + pnlAfter, valAfter), HealthNotImproved()
+            );
             s.positions[posId] = pos;
             s.makers[posId] = maker;
             emit MakerAdjusted(posId, owner, 0, 0, funding, 0, 0, lpFees);
@@ -212,8 +212,8 @@ library PerpLiquidationLogic {
         Taker memory taker = s.takers[posId];
         int128 oldPerpDelta = pos.delta.amount0();
         uint128 fullPerpAmount = oldPerpDelta.abs().toUint128();
-        if (perpAmount == 0) revert ZeroDelta();
-        if (perpAmount > fullPerpAmount) revert MaxAmtExceeded();
+        require(perpAmount != 0, ZeroDelta());
+        require(perpAmount <= fullPerpAmount, MaxAmtExceeded());
 
         Snapshot memory snap = PerpLogic.accrue(s, poolId);
 
@@ -241,13 +241,13 @@ library PerpLiquidationLogic {
         int256 netMargin = marginAfterClose - liqFeeAmt;
 
         if (netDelta.amount0() != 0) {
-            if (netMargin < 0) revert NegativeMargin();
+            require(netMargin >= 0, NegativeMargin());
             pos.delta = netDelta;
             pos.margin = netMargin.toUint256().toUint128();
             pos.lastCumlFundingX96 = s.cumls.fundingX96;
-            if (!PerpLogic.healthImproved(equityBefore, valBefore, netMargin + pnlAfter, valAfter)) {
-                revert HealthNotImproved();
-            }
+            require(
+                PerpLogic.healthImproved(equityBefore, valBefore, netMargin + pnlAfter, valAfter), HealthNotImproved()
+            );
             s.positions[posId] = pos;
             s.takers[posId] = PerpLogic.currentTaker(s);
             PerpLogic.removeSwapFeesFromMargin(s, sr);

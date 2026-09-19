@@ -53,11 +53,11 @@ contract PerpGuardHook is IPerpGuardHook {
     //////////////////////////////////////////////////////////////////////////*/
 
     function registerPerp(PoolKey calldata key, address perp) external override {
-        if (msg.sender != PERP_FACTORY) revert UnauthorizedPoolAction();
+        require(msg.sender == PERP_FACTORY, UnauthorizedPoolAction());
 
         PoolId poolId = key.toId();
-        if (perps[poolId] != address(0)) revert UnauthorizedPoolAction();
-        if (perp == address(0)) revert UnauthorizedPoolAction();
+        require(perps[poolId] == address(0), UnauthorizedPoolAction());
+        require(perp != address(0), UnauthorizedPoolAction());
 
         perps[poolId] = perp;
     }
@@ -67,7 +67,7 @@ contract PerpGuardHook is IPerpGuardHook {
     //////////////////////////////////////////////////////////////////////////*/
 
     function beforeInitialize(address sender, PoolKey calldata, uint160) external view returns (bytes4) {
-        if (sender != PERP_FACTORY) revert UnauthorizedPoolAction();
+        require(sender == PERP_FACTORY, UnauthorizedPoolAction());
         return IHooks.beforeInitialize.selector;
     }
 
@@ -112,6 +112,6 @@ contract PerpGuardHook is IPerpGuardHook {
     //////////////////////////////////////////////////////////////////////////*/
 
     function _checkAuthorized(address sender, PoolKey calldata key) internal view {
-        if (sender != perps[key.toId()]) revert UnauthorizedPoolAction();
+        require(sender == perps[key.toId()], UnauthorizedPoolAction());
     }
 }

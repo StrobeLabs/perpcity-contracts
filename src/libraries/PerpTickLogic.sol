@@ -72,7 +72,10 @@ library PerpTickLogic {
                 TickInfo storage tickInfo = s.ticks[tick];
                 tickInfo.cumlFundingOppX96 = s.cumls.fundingX96 - tickInfo.cumlFundingOppX96;
                 tickInfo.cumlFundingDivSqrtPOppX192 = s.cumls.fundingDivSqrtPX192 - tickInfo.cumlFundingDivSqrtPOppX192;
-                tickInfo.lpFeeGrowthOutsideX128 = s.cumls.lpFeeGrowthGlobalX128 - tickInfo.lpFeeGrowthOutsideX128;
+                // LP fee growth wraps by design, as in Uniswap; only deltas are meaningful.
+                unchecked {
+                    tickInfo.lpFeeGrowthOutsideX128 = s.cumls.lpFeeGrowthGlobalX128 - tickInfo.lpFeeGrowthOutsideX128;
+                }
 
                 (, int128 liquidityNet) = StateLibrary.getTickLiquidity(POOL_MANAGER, poolId, tick);
                 if (zeroForOne) liquidityNet = -liquidityNet;
@@ -137,6 +140,9 @@ library PerpTickLogic {
         bool roundUp = sqrtPriceB > sqrtPriceA;
         uint256 volume = SqrtPriceMath.getAmount1Delta(sqrtPriceA, sqrtPriceB, liquidity, roundUp);
         feeAmt = volume.fullMulDivUp(lpFee, E6);
-        if (feeAmt != 0) s.cumls.lpFeeGrowthGlobalX128 += feeAmt.fullMulDiv(Q128, liquidity);
+        // LP fee growth wraps by design, as in Uniswap; only deltas are meaningful.
+        unchecked {
+            if (feeAmt != 0) s.cumls.lpFeeGrowthGlobalX128 += feeAmt.fullMulDiv(Q128, liquidity);
+        }
     }
 }

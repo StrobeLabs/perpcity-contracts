@@ -106,7 +106,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     //////////////////////////////////////////////////////////////////////////*/
 
     modifier onlyGovernor() {
-        if (msg.sender != _s.governor) revert NotGovernor();
+        require(msg.sender == _s.governor, NotGovernor());
         _;
     }
 
@@ -114,7 +114,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     /// express, since revoking a proposer role is global and reversible. Kept so a market can irreversibly
     /// renounce a configuration power.
     modifier notAbdicated() {
-        if (abdicated[msg.sig]) revert Abdicated();
+        require(!abdicated[msg.sig], Abdicated());
         _;
     }
 
@@ -134,7 +134,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         uint32 _latency,
         uint128 index
     ) {
-        if (_governor == address(0)) revert ZeroAddress();
+        require(_governor != address(0), ZeroAddress());
 
         (CURRENCY_0, CURRENCY_1) = (_poolKey.currency0, _poolKey.currency1);
         HOOKS = _poolKey.hooks;
@@ -227,7 +227,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
 
     /// @inheritdoc IPerp
     function previewPosition(uint256 posId) external view returns (PositionPreview memory) {
-        if (!_positionExists(posId)) revert PositionDoesNotExist();
+        require(_positionExists(posId), PositionDoesNotExist());
         return PerpPreviewLogic.previewPosition(_s, POOL_ID, posId);
     }
 
@@ -309,7 +309,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     function openMaker(OpenMakerParams calldata params) external returns (uint256 posId) {
         _checkDeadline(params.deadline);
         _validateMarginInput(params.margin);
-        if (params.holder == address(0)) revert ZeroAddress();
+        require(params.holder != address(0), ZeroAddress());
         posId = PerpLogic.openMaker(_s, POOL_ID, params);
         _updatePositionOwner(posId, address(0), params.holder);
     }
@@ -318,8 +318,8 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     function adjustMaker(AdjustMakerParams calldata params) external {
         _checkDeadline(params.deadline);
         address posOwner = _positionOwner(params.posId);
-        if (msg.sender != posOwner) revert UnauthorizedCaller();
-        if (_s.makers[params.posId].liquidity == 0) revert NonMakerPosition();
+        require(msg.sender == posOwner, UnauthorizedCaller());
+        require(_s.makers[params.posId].liquidity != 0, NonMakerPosition());
         bool closed = PerpLogic.adjustMaker(_s, POOL_ID, params, posOwner);
         if (closed) _updatePositionOwner(params.posId, posOwner, address(0));
     }
@@ -328,7 +328,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     function liquidateMaker(uint256 posId, address liquidationFeeRecipient, uint128 liquidityAmount) external {
         // May revert if a full liquidation closes the position and the owner cannot receive USDC.
         address posOwner = _positionOwner(posId);
-        if (_s.makers[posId].liquidity == 0) revert NonMakerPosition();
+        require(_s.makers[posId].liquidity != 0, NonMakerPosition());
         bool closed =
             PerpLiquidationLogic.liquidateMaker(_s, POOL_ID, posId, posOwner, liquidationFeeRecipient, liquidityAmount);
         if (closed) _updatePositionOwner(posId, posOwner, address(0));
@@ -343,8 +343,8 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         _checkDeadline(deadline);
         _validateMarginInput(marginIn);
         address posOwner = _positionOwner(posId);
-        if (positionRecipient == address(0)) revert ZeroAddress();
-        if (_s.makers[posId].liquidity == 0) revert NonMakerPosition();
+        require(positionRecipient != address(0), ZeroAddress());
+        require(_s.makers[posId].liquidity != 0, NonMakerPosition());
         PerpLiquidationLogic.backstopMaker(_s, POOL_ID, posId, marginIn, positionRecipient);
         if (positionRecipient != posOwner) _updatePositionOwner(posId, posOwner, positionRecipient);
     }
@@ -357,7 +357,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     function openTaker(OpenTakerParams calldata params) external returns (uint256 posId) {
         _checkDeadline(params.deadline);
         _validateMarginInput(params.margin);
-        if (params.holder == address(0)) revert ZeroAddress();
+        require(params.holder != address(0), ZeroAddress());
         posId = PerpLogic.openTaker(_s, POOL_ID, params);
         _updatePositionOwner(posId, address(0), params.holder);
     }
@@ -366,8 +366,8 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     function adjustTaker(AdjustTakerParams calldata params) external {
         _checkDeadline(params.deadline);
         address posOwner = _positionOwner(params.posId);
-        if (msg.sender != posOwner) revert UnauthorizedCaller();
-        if (_s.makers[params.posId].liquidity != 0) revert NonTakerPosition();
+        require(msg.sender == posOwner, UnauthorizedCaller());
+        require(_s.makers[params.posId].liquidity == 0, NonTakerPosition());
         if (params.reduceOnly) _checkReduceOnly(_s.positions[params.posId].delta.amount0(), params.perpDelta);
         bool closed = PerpLogic.adjustTaker(_s, POOL_ID, params, posOwner);
         if (closed) _updatePositionOwner(params.posId, posOwner, address(0));
@@ -377,7 +377,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     function liquidateTaker(uint256 posId, address liquidationFeeRecipient, uint128 perpAmount) external {
         // May revert if a full liquidation closes the position and the owner cannot receive USDC.
         address posOwner = _positionOwner(posId);
-        if (_s.makers[posId].liquidity != 0) revert NonTakerPosition();
+        require(_s.makers[posId].liquidity == 0, NonTakerPosition());
         bool closed =
             PerpLiquidationLogic.liquidateTaker(_s, POOL_ID, posId, posOwner, liquidationFeeRecipient, perpAmount);
         if (closed) _updatePositionOwner(posId, posOwner, address(0));
@@ -392,8 +392,8 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         _checkDeadline(deadline);
         _validateMarginInput(marginIn);
         address posOwner = _positionOwner(posId);
-        if (positionRecipient == address(0)) revert ZeroAddress();
-        if (_s.makers[posId].liquidity != 0) revert NonTakerPosition();
+        require(positionRecipient != address(0), ZeroAddress());
+        require(_s.makers[posId].liquidity == 0, NonTakerPosition());
         PerpLiquidationLogic.backstopTaker(_s, POOL_ID, posId, marginIn, positionRecipient);
         if (positionRecipient != posOwner) _updatePositionOwner(posId, posOwner, positionRecipient);
     }
@@ -409,8 +409,8 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
 
     /// @inheritdoc IPerp
     function donate(uint128 amount) external {
-        if (!_s.permissionlessDonationsEnabled && msg.sender != owner()) revert DonationsRestricted();
-        if (amount == 0) revert ZeroAmount();
+        require(_s.permissionlessDonationsEnabled || msg.sender == owner(), DonationsRestricted());
+        require(amount != 0, ZeroAmount());
         PerpLogic.donate(_s, amount);
     }
 
@@ -420,7 +420,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
 
     /// @inheritdoc IPerp
     function collectProtocolFees(address recipient) external {
-        if (!PROTOCOL_FEE_MANAGER.canCollectProtocolFees(msg.sender)) revert UnauthorizedCaller();
+        require(PROTOCOL_FEE_MANAGER.canCollectProtocolFees(msg.sender), UnauthorizedCaller());
         uint80 protocolFees = _s.feeFund.protocolFees;
         _s.feeFund.protocolFees = 0;
         PerpLogic.releasePayout(_s.withdrawalController, recipient, protocolFees);
@@ -453,14 +453,14 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
 
     /// @inheritdoc IPerp
     function lowerTvlCap(uint256 newTvlCap) external onlyOwner {
-        if (newTvlCap >= _s.tvlCap) revert AmountNotDecreased();
+        require(newTvlCap < _s.tvlCap, AmountNotDecreased());
         _s.tvlCap = newTvlCap;
         emit SetTvlCap(newTvlCap);
     }
 
     /// @inheritdoc IPerp
     function setEmaWindow(uint24 newEmaWindow) external onlyOwner {
-        if (newEmaWindow == 0) revert EmaWindowTooLow();
+        require(newEmaWindow != 0, EmaWindowTooLow());
         Snapshot memory snap = PerpLogic.accrue(_s, POOL_ID);
         _s.emaWindow = newEmaWindow;
         PerpLogic.refreshRatesAndEmas(_s, POOL_ID, snap.spots, snap.emas);
@@ -492,7 +492,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     /// read once and passed into accrue. If that read fails, accrue uses the incoming
     /// index.
     function setBeacon(IBeacon newBeacon) external onlyGovernor notAbdicated {
-        if (address(newBeacon) == address(0)) revert ZeroAddress();
+        require(address(newBeacon) != address(0), ZeroAddress());
 
         uint128 incomingIndex = SafeBeaconIndex.read(newBeacon, _s.latency);
         IBeacon outgoingBeacon = _s.modules.beacon;
@@ -566,7 +566,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
 
     /// @inheritdoc IPerp
     function setGovernor(address newGovernor) external onlyGovernor notAbdicated {
-        if (newGovernor == address(0)) revert ZeroAddress();
+        require(newGovernor != address(0), ZeroAddress());
         _s.governor = newGovernor;
         emit SetGovernor(newGovernor);
     }
@@ -576,7 +576,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     //////////////////////////////////////////////////////////////////////////*/
 
     function unlockCallback(bytes calldata data) external override returns (bytes memory encodedDelta) {
-        if (msg.sender != address(POOL_MANAGER)) revert NotPoolManager();
+        require(msg.sender == address(POOL_MANAGER), NotPoolManager());
 
         (uint8 action, bytes memory encodedParams) = abi.decode(data, (uint8, bytes));
 
@@ -619,7 +619,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     /// reports PositionDoesNotExist consistently before any authorization or position-type check.
     function _positionOwner(uint256 posId) private view returns (address posOwner) {
         posOwner = positionOwner[posId];
-        if (posOwner == address(0)) revert PositionDoesNotExist();
+        require(posOwner != address(0), PositionDoesNotExist());
     }
 
     /// @dev Single write path for every ownership transition (open, full close, full liquidation, backstop
@@ -634,7 +634,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     //////////////////////////////////////////////////////////////////////////*/
 
     function _checkDeadline(uint64 deadline) private view {
-        if (block.timestamp > deadline) revert DeadlineExpired();
+        require(block.timestamp <= deadline, DeadlineExpired());
     }
 
     /// @dev Checks if delta reduces the perp position.
@@ -642,15 +642,16 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         int256 positionPostDelta = int256(positionPreDelta) + delta;
 
         // Revert if delta increases the perp position.
-        if (FixedPointMathLib.abs(positionPostDelta) > FixedPointMathLib.abs(int256(positionPreDelta))) {
-            revert ReduceOnlyViolated();
-        }
+        require(
+            FixedPointMathLib.abs(positionPostDelta) <= FixedPointMathLib.abs(int256(positionPreDelta)),
+            ReduceOnlyViolated()
+        );
 
         // Revert if delta changes the sign of the perp position.
-        if (positionPostDelta != 0 && (positionPostDelta > 0) != (positionPreDelta > 0)) revert ReduceOnlyViolated();
+        require(positionPostDelta == 0 || (positionPostDelta > 0) == (positionPreDelta > 0), ReduceOnlyViolated());
     }
 
     function _validateMarginInput(uint128 margin) private pure {
-        if (margin > uint128(type(int128).max)) revert MarginTooHigh();
+        require(margin <= uint128(type(int128).max), MarginTooHigh());
     }
 }

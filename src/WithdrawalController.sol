@@ -57,19 +57,19 @@ contract WithdrawalController is IWithdrawalController {
     //////////////////////////////////////////////////////////////////////////*/
 
     modifier onlyPerp() {
-        if (msg.sender != perp) revert NotPerp();
+        require(msg.sender == perp, NotPerp());
         _;
     }
 
     /// @dev Resolved live from the Perp, so guardianship follows market ownership transfers.
     modifier onlyGuardian() {
-        if (msg.sender != IPerp(perp).owner()) revert NotGuardian();
+        require(msg.sender == IPerp(perp).owner(), NotGuardian());
         _;
     }
 
     /// @dev Resolved live from the Perp, so a governor handoff applies immediately.
     modifier onlyGovernor() {
-        if (msg.sender != IPerp(perp).governor()) revert NotGovernor();
+        require(msg.sender == IPerp(perp).governor(), NotGovernor());
         _;
     }
 
@@ -79,9 +79,9 @@ contract WithdrawalController is IWithdrawalController {
 
     /// @inheritdoc IWithdrawalController
     function initialize(address perp_, WithdrawalConfig memory config) external override {
-        if (perp != address(0)) revert AlreadyInitialized();
-        if (perp_ == address(0)) revert ZeroAddress();
-        if (config.challengeWindow == 0) revert ZeroWindow();
+        require(perp == address(0), AlreadyInitialized());
+        require(perp_ != address(0), ZeroAddress());
+        require(config.challengeWindow != 0, ZeroWindow());
         perp = perp_;
         challengeWindow = config.challengeWindow;
         rateLimit = ExitRateLimit({
@@ -102,7 +102,7 @@ contract WithdrawalController is IWithdrawalController {
     function requestPayout(address recipient, uint128 amount) external override onlyPerp returns (bool instant) {
         // A zero recipient reverts on transfer anyway; rejecting it here stops the queued path from minting
         // a claim that can never be released.
-        if (recipient == address(0)) revert ZeroAddress();
+        require(recipient != address(0), ZeroAddress());
         _refresh();
         if (!releasesPaused && amount <= rateLimit.available) {
             rateLimit.available -= amount;
@@ -131,10 +131,10 @@ contract WithdrawalController is IWithdrawalController {
     /// @inheritdoc IWithdrawalController
     function release(uint256 claimId) external override {
         Claim memory claim = claims[claimId];
-        if (claim.status != ClaimStatus.Pending) revert ClaimNotPending();
-        if (releasesPaused) revert ReleasesArePaused();
-        if (claim.paused) revert ClaimIsPaused();
-        if (!_matured(claim.createdAt)) revert ClaimNotReady();
+        require(claim.status == ClaimStatus.Pending, ClaimNotPending());
+        require(!releasesPaused, ReleasesArePaused());
+        require(!claim.paused, ClaimIsPaused());
+        require(_matured(claim.createdAt), ClaimNotReady());
 
         claims[claimId].status = ClaimStatus.Completed;
         totalReserved -= claim.currentAmount;
@@ -154,7 +154,7 @@ contract WithdrawalController is IWithdrawalController {
 
     /// @inheritdoc IWithdrawalController
     function pauseClaim(uint256 claimId) external onlyGuardian {
-        if (claims[claimId].status != ClaimStatus.Pending) revert ClaimNotPending();
+        require(claims[claimId].status == ClaimStatus.Pending, ClaimNotPending());
         claims[claimId].paused = true;
         emit ClaimPaused(claimId);
     }
@@ -162,9 +162,9 @@ contract WithdrawalController is IWithdrawalController {
     /// @inheritdoc IWithdrawalController
     function reduceClaim(uint256 claimId, uint128 newAmount, bytes32 evidenceHash) external onlyGuardian {
         Claim memory claim = claims[claimId];
-        if (claim.status != ClaimStatus.Pending) revert ClaimNotPending();
-        if (!claim.paused) revert ClaimNotPaused();
-        if (newAmount >= claim.currentAmount) revert AmountNotDecreased();
+        require(claim.status == ClaimStatus.Pending, ClaimNotPending());
+        require(claim.paused, ClaimNotPaused());
+        require(newAmount < claim.currentAmount, AmountNotDecreased());
 
         uint128 delta = claim.currentAmount - newAmount;
         claims[claimId].currentAmount = newAmount;
@@ -181,15 +181,15 @@ contract WithdrawalController is IWithdrawalController {
     /// @inheritdoc IWithdrawalController
     function lowerRateLimit(uint128 newCapacity, uint128 newRefillPerSecond) external onlyGuardian {
         _refresh();
-        if (newCapacity > rateLimit.capacity || newRefillPerSecond > rateLimit.refillPerSecond) {
-            revert AmountNotDecreased();
-        }
+        require(
+            newCapacity <= rateLimit.capacity && newRefillPerSecond <= rateLimit.refillPerSecond, AmountNotDecreased()
+        );
         _setRateLimit(newCapacity, newRefillPerSecond);
     }
 
     /// @inheritdoc IWithdrawalController
     function increaseChallengeWindow(uint48 newWindow) external onlyGuardian {
-        if (newWindow <= challengeWindow) revert WindowNotIncreased();
+        require(newWindow > challengeWindow, WindowNotIncreased());
         challengeWindow = newWindow;
         emit ChallengeWindowSet(newWindow);
     }
@@ -206,7 +206,7 @@ contract WithdrawalController is IWithdrawalController {
 
     /// @inheritdoc IWithdrawalController
     function unpauseClaim(uint256 claimId) external onlyGovernor {
-        if (claims[claimId].status != ClaimStatus.Pending) revert ClaimNotPending();
+        require(claims[claimId].status == ClaimStatus.Pending, ClaimNotPending());
         claims[claimId].paused = false;
         emit ClaimUnpaused(claimId);
     }
@@ -219,7 +219,7 @@ contract WithdrawalController is IWithdrawalController {
 
     /// @inheritdoc IWithdrawalController
     function setChallengeWindow(uint48 newWindow) external onlyGovernor {
-        if (newWindow == 0) revert ZeroWindow();
+        require(newWindow != 0, ZeroWindow());
         challengeWindow = newWindow;
         emit ChallengeWindowSet(newWindow);
     }

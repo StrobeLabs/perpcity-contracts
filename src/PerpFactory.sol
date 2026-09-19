@@ -51,8 +51,8 @@ contract PerpFactory is IPerpFactory {
     ) {
         // A codeless implementation would make clone initialization succeed silently (delegatecall to empty
         // code returns empty) while later calls revert decoding empty returndata.
-        if (accountingTokenImpl.code.length == 0) revert NotAContract();
-        if (withdrawalControllerImpl.code.length == 0) revert NotAContract();
+        require(accountingTokenImpl.code.length != 0, NotAContract());
+        require(withdrawalControllerImpl.code.length != 0, NotAContract());
 
         ACCOUNTING_TOKEN_IMPL = accountingTokenImpl;
         PERP_GUARD_HOOK = perpGuardHook;
