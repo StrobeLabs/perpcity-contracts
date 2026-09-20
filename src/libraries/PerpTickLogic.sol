@@ -17,6 +17,12 @@ import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 library PerpTickLogic {
     using FixedPointMathLib for *;
 
+    /// @dev Token0 capacity at X64 precision; shifting by 64 gives V4's floored whole-atom amount.
+    function getAmount0X64(uint160 lower, uint160 upper, uint128 liquidity) internal pure returns (uint256) {
+        uint256 numerator = (uint256(liquidity) << 96).fullMulDiv(upper - lower, upper);
+        return numerator.fullMulDiv(1 << 64, lower);
+    }
+
     function crossTicksAndAccrueLpFees(
         PerpStorage storage s,
         PoolId poolId,

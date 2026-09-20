@@ -29,10 +29,24 @@ import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.s
 import {ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE} from "./utils/PoolManagerBytecode.sol";
 import {Constants} from "./utils/Constants.sol";
 import {SwapFeeUtils} from "./utils/SwapFeeUtils.sol";
+import {UtilizationReference} from "./utils/UtilizationReference.sol";
 
 abstract contract Base is WithdrawalGovernance, Constants, SwapFeeUtils {
     using SafeCastLib for *;
     using FixedPointMathLib for *;
+
+    function makerCapacity(Perp perp, Maker memory maker) internal view returns (Capacity memory) {
+        (, uint160 price,,) = perp.poolState();
+        (uint256 longX64, uint256 shortX64) = UtilizationReference.capacityX64(maker, price, perp.utilizationBand());
+        return Capacity(uint128(longX64 >> 64), uint128(shortX64 >> 64));
+    }
+
+    function rawCapacity(Perp perp, Maker memory maker) internal view returns (Capacity memory) {
+        (, uint160 price,,) = perp.poolState();
+        (uint256 longX64, uint256 shortX64) =
+            UtilizationReference.capacityX64(maker, price, UtilizationBand(MIN_SWAP_SQRT_PRICE, MAX_SQRT_PRICE_X96));
+        return Capacity(uint128(shortX64 >> 64), uint128(longX64 >> 64));
+    }
 
     struct FeeAmts {
         uint256 creatorFee;

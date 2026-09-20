@@ -414,82 +414,6 @@ contract AdjustTakerTest is Base {
         perp.adjustTaker(adjustTaker1Params);
     }
 
-    function test_adjustTaker_Reverts_LongUtilizationExceeded() public {
-        uint128 longCap = perp.capacity().long;
-        uint256 remainingLongCap = longCap - oiBefore.long;
-
-        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
-            posId: taker1PosId,
-            marginDelta: 0,
-            perpDelta: remainingLongCap.toInt256() + 1,
-            amt1Limit: MAX_AMT1_IN,
-            maxTotalFee: boundUSwapFee(remainingLongCap.toInt256() + 1),
-            reduceOnly: false,
-            deadline: EXPIRE_AFTER
-        });
-        vm.expectRevert(LongUtilizationExceeded.selector);
-        vm.prank(TAKER_1_HOLDER);
-        perp.adjustTaker(adjustTaker1Params);
-    }
-
-    function test_adjustTaker_Reverts_ShortUtilizationExceeded() public {
-        uint128 shortCap = perp.capacity().short;
-        uint256 remainingShortCap = shortCap - oiBefore.short;
-
-        AdjustTakerParams memory adjustTaker2Params = AdjustTakerParams({
-            posId: taker2PosId,
-            marginDelta: 0,
-            perpDelta: -remainingShortCap.toInt256() - 1,
-            amt1Limit: MIN_AMT1_OUT,
-            maxTotalFee: boundUSwapFee(-remainingShortCap.toInt256() - 1),
-            reduceOnly: false,
-            deadline: EXPIRE_AFTER
-        });
-        vm.expectRevert(ShortUtilizationExceeded.selector);
-        vm.prank(TAKER_2_HOLDER);
-        perp.adjustTaker(adjustTaker2Params);
-    }
-
-    /// @dev Gas-griefing regression (mirrors the openTaker test): capacity-exceeding adjusts are
-    /// rejected before the swap runs. The bound sits halfway between measured post/pre-fix costs.
-    function test_adjustTaker_UtilizationRevertSkipsSwapGas() public {
-        // a successful adjust first, so the revert below runs against realistic warm state
-        vm.startPrank(TAKER_2_HOLDER);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: taker2PosId,
-                marginDelta: 0,
-                perpDelta: -0.1e6,
-                amt1Limit: MIN_AMT1_OUT,
-                maxTotalFee: boundUSwapFee(-0.1e6),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
-
-        // capacity-exceeding adjust on the same position
-        uint256 remainingShortCap = perp.capacity().short - perp.openInterest().short;
-        AdjustTakerParams memory params = AdjustTakerParams({
-            posId: taker2PosId,
-            marginDelta: 0,
-            perpDelta: -remainingShortCap.toInt256() - 1,
-            amt1Limit: MIN_AMT1_OUT,
-            maxTotalFee: boundUSwapFee(-remainingShortCap.toInt256() - 1),
-            reduceOnly: false,
-            deadline: EXPIRE_AFTER
-        });
-        uint256 gasBefore = gasleft();
-        try perp.adjustTaker(params) {
-            revert("should have reverted");
-        } catch {}
-        uint256 revertGas = gasBefore - gasleft();
-        vm.stopPrank();
-
-        // measured: ~8k post-fix (warm-slot pre-accrue exit) vs ~73k pre-fix (full swap path);
-        // 35k sits between with ~2x headroom on both sides
-        assertLt(revertGas, 35_000, "utilization revert skips the swap path");
-    }
-
     function test_adjustTaker_Reverts_MarginTooLow() public {
         AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
             posId: taker1PosId,
@@ -701,6 +625,7 @@ contract AdjustTakerTest is Base {
     /// `totalMargin + marginDelta + badDebt` as the claim base.
     function test_adjustTaker_WithBadDebt_SocializesAgainstAddedMargin() public {
         (Perp highFeePerp, uint256 shortPosId, uint24 totalSwapFee) = _highFeeMarketWithBadDebtAndShort();
+        uint256 reserve = highFeePerp.previewPosition(shortPosId).pendingReserveUtil;
 
         SolvencyState memory solvencyBefore = highFeePerp.solvencyState();
         FeeFund memory feeFundBefore = highFeePerp.feeFund();
@@ -753,10 +678,11 @@ contract AdjustTakerTest is Base {
 
         assertEq(feeFundAfter.protocolFees - feeFundBefore.protocolFees, protocolCredit);
         assertEq(feeFundAfter.creatorFees - feeFundBefore.creatorFees, creatorCredit);
-        assertEq(solvencyBefore.badDebt - solvencyAfter.badDebt, haircut + insuranceRepay);
+        uint256 reserveRepay = reserve.min(debtAfterHaircut - insuranceRepay);
+        assertEq(solvencyBefore.badDebt - solvencyAfter.badDebt, haircut + insuranceRepay + reserveRepay);
         assertEq(
             uint256(solvencyBefore.totalMargin) + uint256(uint128(marginDelta)) - solvencyAfter.totalMargin,
-            sr.feeFundFeeAmt
+            sr.feeFundFeeAmt + reserve - reserveRepay
         );
         assertEq(sr.feeFundFeeAmt, remaining + remainingInsurance);
         assertEq(holderUsdcBefore - USDC.balanceOf(TAKER_2_HOLDER), uint256(uint128(marginDelta)));

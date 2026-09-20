@@ -149,8 +149,8 @@ contract AdjustMakerTest is Base {
         uint128 shortCapAfter = capAfter.short;
         assertGt(longCapAfter, longCapBefore);
         assertGt(shortCapAfter, shortCapBefore);
-        assertGt(maker1DetailsAfter.capacity.long, maker1DetailsBefore.capacity.long);
-        assertGt(maker1DetailsAfter.capacity.short, maker1DetailsBefore.capacity.short);
+        assertGt(makerCapacity(perp, maker1DetailsAfter).long, makerCapacity(perp, maker1DetailsBefore).long);
+        assertGt(makerCapacity(perp, maker1DetailsAfter).short, makerCapacity(perp, maker1DetailsBefore).short);
     }
 
     function test_adjustMaker_Reverts_ZeroCapacity() public {
@@ -184,19 +184,14 @@ contract AdjustMakerTest is Base {
         perp.adjustMaker(adjustMaker1Params);
 
         Maker memory maker1DetailsAfter = makerDetails(perp, maker1PosId);
-        assertGt(maker1DetailsAfter.capacity.long, maker1DetailsBefore.capacity.long);
-        assertGt(maker1DetailsAfter.capacity.short, maker1DetailsBefore.capacity.short);
+        assertGt(makerCapacity(perp, maker1DetailsAfter).long, makerCapacity(perp, maker1DetailsBefore).long);
+        assertGt(makerCapacity(perp, maker1DetailsAfter).short, makerCapacity(perp, maker1DetailsBefore).short);
 
         Capacity memory capAfter = perp.capacity();
         assertGt(capAfter.long, longCapBefore);
         assertGt(capAfter.short, shortCapBefore);
     }
 
-    /// @dev Rounding-drift regression: capacity adds floored per delta while prorated removals
-    /// rounded up, so each remove/add round trip leaked one capacity atom per side from the
-    /// maker's stored capacity and global cap despite unchanged liquidity, making utilization
-    /// checks reject trades a few atoms early. Sub-atom remainders now carry across operations,
-    /// so round trips conserve capacity exactly.
     function test_adjustMaker_CapacityRoundTripConserved() public {
         Capacity memory capBefore = perp.capacity();
         Maker memory makerBefore = makerDetails(perp, maker1PosId);
@@ -229,8 +224,14 @@ contract AdjustMakerTest is Base {
         Capacity memory capAfter = perp.capacity();
         Maker memory makerAfter = makerDetails(perp, maker1PosId);
         assertEq(makerAfter.liquidity, makerBefore.liquidity);
-        assertEq(makerAfter.capacity.long, makerBefore.capacity.long, "maker long capacity conserved");
-        assertEq(makerAfter.capacity.short, makerBefore.capacity.short, "maker short capacity conserved");
+        assertEq(
+            makerCapacity(perp, makerAfter).long, makerCapacity(perp, makerBefore).long, "maker long capacity conserved"
+        );
+        assertEq(
+            makerCapacity(perp, makerAfter).short,
+            makerCapacity(perp, makerBefore).short,
+            "maker short capacity conserved"
+        );
         assertEq(capAfter.long, capBefore.long, "global long capacity conserved");
         assertEq(capAfter.short, capBefore.short, "global short capacity conserved");
     }
@@ -272,10 +273,11 @@ contract AdjustMakerTest is Base {
         // both makers lost the same liquidity fraction of their own capacity within one atom:
         // sliced maker keeps at least the floor of its prorated share, same as the single removal
         uint256 slicedExpected =
-            uint256(maker1DetailsBefore.capacity.long) * sliced.liquidity / maker1DetailsBefore.liquidity;
-        assertApproxEqAbs(sliced.capacity.long, slicedExpected, 1, "sliced removals track exact proration");
-        uint256 singleExpected = uint256(maker2Before.capacity.long) * single.liquidity / maker2Before.liquidity;
-        assertApproxEqAbs(single.capacity.long, singleExpected, 1, "single removal tracks exact proration");
+            uint256(makerCapacity(perp, maker1DetailsBefore).long) * sliced.liquidity / maker1DetailsBefore.liquidity;
+        assertApproxEqAbs(makerCapacity(perp, sliced).long, slicedExpected, 1, "sliced removals track exact proration");
+        uint256 singleExpected =
+            uint256(makerCapacity(perp, maker2Before).long) * single.liquidity / maker2Before.liquidity;
+        assertApproxEqAbs(makerCapacity(perp, single).long, singleExpected, 1, "single removal tracks exact proration");
     }
 
     function test_adjustMaker_RemoveLiquidity() public {
@@ -305,8 +307,8 @@ contract AdjustMakerTest is Base {
         uint128 shortCapAfter = capAfter.short;
         assertLt(longCapAfter, longCapBefore);
         assertLt(shortCapAfter, shortCapBefore);
-        assertLt(maker1DetailsAfter.capacity.long, maker1DetailsBefore.capacity.long);
-        assertLt(maker1DetailsAfter.capacity.short, maker1DetailsBefore.capacity.short);
+        assertLt(makerCapacity(perp, maker1DetailsAfter).long, makerCapacity(perp, maker1DetailsBefore).long);
+        assertLt(makerCapacity(perp, maker1DetailsAfter).short, makerCapacity(perp, maker1DetailsBefore).short);
     }
 
     function test_adjustMaker_CollectLpFees() public {
@@ -732,7 +734,7 @@ contract AdjustMakerTest is Base {
         perp.adjustMaker(adjustMaker1Params);
     }
 
-    function test_adjustMaker_Reverts_LongUtilizationExceeded() public {
+    function test_adjustMaker_RemoveWithinPhysicalCapacity_Long() public {
         uint128 longCap = perp.capacity().long;
         taker1Params.perpDelta = longCap.toInt256() * 3 / 5;
 
@@ -757,12 +759,15 @@ contract AdjustMakerTest is Base {
             deadline: EXPIRE_AFTER
         });
 
-        vm.expectRevert(LongUtilizationExceeded.selector);
         vm.prank(MAKER_1_HOLDER);
         perp.adjustMaker(adjustMaker1Params);
+        assertEq(perp.makerDetails(maker1PosId).liquidity, 1);
+        (uint128 longClose, uint128 shortClose) = perp.physicalCloseCapacity();
+        assertGe(longClose, perp.openInterest().long);
+        assertGe(shortClose, perp.openInterest().short);
     }
 
-    function test_adjustMaker_Reverts_ShortUtilizationExceeded() public {
+    function test_adjustMaker_RemoveWithinPhysicalCapacity_Short() public {
         uint128 shortCap = perp.capacity().short;
         taker2Params.perpDelta = -shortCap.toInt256() * 3 / 5;
 
@@ -787,8 +792,11 @@ contract AdjustMakerTest is Base {
             deadline: EXPIRE_AFTER
         });
 
-        vm.expectRevert(ShortUtilizationExceeded.selector);
         vm.prank(MAKER_1_HOLDER);
         perp.adjustMaker(adjustMaker1Params);
+        assertEq(perp.makerDetails(maker1PosId).liquidity, 1);
+        (uint128 longClose, uint128 shortClose) = perp.physicalCloseCapacity();
+        assertGe(longClose, perp.openInterest().long);
+        assertGe(shortClose, perp.openInterest().short);
     }
 }

@@ -216,6 +216,7 @@ contract LiquidateTakerTest is Base {
         SolvencyState memory solvencyBefore = perp.solvencyState();
         assertGt(solvencyBefore.badDebt, 0);
         uint256 holderBalanceBefore = USDC.balanceOf(TAKER_2_HOLDER);
+        uint256 reserve = perp.previewPosition(taker2PosId).pendingReserveUtil;
 
         // taker2 is short and in profit after the crash; withdrawing margin routes a
         // socialized payout through transferMargin while bad debt is outstanding
@@ -237,9 +238,16 @@ contract LiquidateTakerTest is Base {
         uint256 received = USDC.balanceOf(TAKER_2_HOLDER) - holderBalanceBefore;
 
         assertLt(received, withdrawal, "withdrawal was haircut");
-        assertEq(solvencyBefore.badDebt - solvencyAfter.badDebt, withdrawal - received, "haircut extinguished bad debt");
+        uint256 reserveRepay = reserve.min(solvencyBefore.badDebt);
         assertEq(
-            solvencyBefore.totalMargin - solvencyAfter.totalMargin, received, "margin debited only by the paid amount"
+            solvencyBefore.badDebt - solvencyAfter.badDebt,
+            withdrawal - received + reserveRepay,
+            "reserve settlement and haircut extinguished bad debt"
+        );
+        assertEq(
+            solvencyBefore.totalMargin - solvencyAfter.totalMargin,
+            received + reserve - reserveRepay,
+            "margin debited only by payouts and finalized reserve"
         );
     }
 

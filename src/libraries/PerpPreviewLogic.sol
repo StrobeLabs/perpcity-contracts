@@ -4,6 +4,7 @@ pragma solidity 0.8.30;
 import "./Constants.sol";
 import "./Structs.sol";
 import {PerpLogic} from "./PerpLogic.sol";
+import {PerpUtilizationLogic} from "./PerpUtilizationLogic.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
@@ -25,7 +26,7 @@ library PerpPreviewLogic {
     /// integrators (UIs, indexers, liquidators, monitors) do not need to reconstruct lazy settlement off-chain from
     /// raw getters. Read-only: no state is modified. The liquidatable/backstoppable flags mirror the eligibility
     /// gates of liquidateMaker/liquidateTaker/backstop* at full size; an eligible action can still revert for
-    /// unrelated reasons (utilization bounds, price impact, USDC transfer failures).
+    /// unrelated reasons (physical capacity, price impact, USDC transfer failures).
     function previewPosition(PerpStorage storage s, PoolId poolId, uint256 posId)
         external
         view
@@ -47,14 +48,21 @@ library PerpPreviewLogic {
 
             MakerFunding memory makerFunding =
                 PerpLogic.makerCumlFunding(s, cumls, maker.tickLower, maker.tickUpper, snap.tick);
-            MakerTimeFees memory timeFees = PerpLogic.makerFeesAccrued(cumls, pos, maker, makerFunding, sqrtPl, sqrtPu);
-            pv.pendingLpFees = PerpLogic.makerLpFeesAccrued(
-                maker, PerpLogic.lpFeeGrowthInside(s, maker.tickLower, maker.tickUpper, snap.tick)
-            );
-            pv.pendingFunding = timeFees.funding;
-            pv.pendingUtil = timeFees.longUtil + timeFees.shortUtil;
+            int256 funding = PerpLogic.makerFundingAccrued(cumls, pos, maker, makerFunding, sqrtPl, sqrtPu);
+            uint256 growth = PerpLogic.lpFeeGrowthInside(s, maker.tickLower, maker.tickUpper, snap.tick);
             unchecked {
-                pv.settledMargin = pos.margin.toInt256() + pv.pendingLpFees.toInt256() - timeFees.total;
+                growth += PerpUtilizationLogic.previewGrowth(
+                    s,
+                    poolId,
+                    maker,
+                    cumls.longUtilPaymentsX96 - s.cumls.longUtilPaymentsX96,
+                    cumls.shortUtilPaymentsX96 - s.cumls.shortUtilPaymentsX96
+                );
+            }
+            pv.pendingLpFees = PerpLogic.makerLpFeesAccrued(maker, growth);
+            pv.pendingFunding = funding;
+            unchecked {
+                pv.settledMargin = pos.margin.toInt256() + pv.pendingLpFees.toInt256() - funding;
             }
             (val, pnl) = PerpLogic.valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
             // Include both principal legs so preview matches the write path's PnL adjustment.
@@ -66,6 +74,7 @@ library PerpPreviewLogic {
             (int256 total, int256 funding, uint256 util) = PerpLogic.takerFeesAccrued(cumls, s.takers[posId], pos);
             pv.pendingFunding = funding;
             pv.pendingUtil = util;
+            pv.pendingReserveUtil = PerpUtilizationLogic.reserveAccrued(cumls, s.takers[posId], pos.delta.amount0());
             unchecked {
                 pv.settledMargin = pos.margin.toInt256() - total;
             }

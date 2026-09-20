@@ -19,19 +19,18 @@ Per-position state is split across three mappings keyed by the same `posId`:
 - `positions[id]` — `Position`: signed `delta` (perp/USD inventory or debt), `margin`,
   `lastCumlFundingX96`, and the X96 fractional `fundingBaseX96` ledger. `delta` remains the raw V4 balance used
   for execution, PnL, and capacity; margin ratios are never stored on positions.
-- `makers[id]` — `Maker`: tick range, `liquidity`, LP-fee and utilization-earning checkpoints, per-maker
-  `Capacity`, X64 capacity rounding remainders, `MakerFunding` checkpoints, and the global
-  `lastFundingCorrectionX128` checkpoint.
-- `takers[id]` — `Taker`: utilization-payment checkpoints.
+- `makers[id]` — `Maker`: tick range, `liquidity`, combined LP/utilization fee-growth checkpoint,
+  `MakerFunding` checkpoints, and the global `lastFundingCorrectionX128` checkpoint.
+- `takers[id]` — `Taker`: total-utilization and reserve-utilization payment checkpoints per side.
 
 **Position type is derived, not stored:** `makers[id].liquidity != 0` means maker, otherwise taker. `Perp` guards
 entry points with `NonMakerPosition` / `NonTakerPosition` on exactly that test. Existence is `positionOwner[id]
 != address(0)` and nothing else — valid positions can transiently hold zero-valued economic fields, and
 conversion changes which detail struct is populated.
 
-Aggregates: `oi` (long/short taker OI), `cap` (maker-supplied capacity), `emas` + `cumls` + `rates` (price and
-rate accounting), `feeFund` (`insurance`/`creatorFees`/`protocolFees`, all `uint80`), `solvencyState`
-(`badDebt` + `totalMargin`, one slot), `ticks[tick]` (per-tick funding and LP-fee outside-growth), and
+Aggregates: `oi` (long/short taker OI), `cap` (strict-band closing capacity), `utilizationBand` (cached bounds),
+`emas` + `cumls` + `rates` (price and rate accounting), `feeFund` (`insurance`/`creatorFees`/`protocolFees`, all
+`uint80`), `solvencyState` (`badDebt` + `totalMargin`, one slot), `ticks[tick]` (per-tick funding and LP-fee outside-growth), and
 `fundingState` (exact active sums of funded base, fractional maker inventory, and maker liquidity).
 
 `totalMargin` is withdrawable active collateral: settled margin, unclaimed position profits, and insurance
@@ -76,17 +75,22 @@ settlement share the same math by construction. Keep them in lockstep.
   active maker liquidity. Both divisions round toward positive assessments, so settlement order and maker
   fragmentation cannot turn principal rounding into an unbacked funding claim. A final close settles first,
   then clears the position's residual fractional base.
-- Utilization fees flow takers → makers over time, tracked by the paired
-  `long/shortUtilPaymentsX96` (takers owe) and `long/shortUtilEarningsX96` (makers earn) cumulatives.
+- Takers accrue total utilization payments and a reserve-directed subset. Eligible closing liquidity earns
+  the share backed by `min(OI, cap)`. Fee-only virtual tick traversal allocates this share through LP-fee
+  growth without changing pool, physical-capacity, or funding state. Long rewards go below the price, short
+  rewards above it. `pendingLpFees` includes both maker fee sources; maker `pendingUtil` is zero.
 - `Perp` supplies utilization to `IFees.utilFees` as an **E6 bucket floored** from `openInterest / capacity`.
-  Positive utilization under one ppm arrives as zero. Modules must evaluate the bucket as given and must not
-  assume hidden precision.
+  The bucket is capped at E6, including zero capacity. Positive utilization under one ppm arrives as zero.
+  Modules must evaluate the bucket as given and must not assume hidden precision.
 
 ## Capacity and open interest
 
-Two ledgers gate OI. The **stored** ledger (`s.cap` plus per-maker `Maker.capacity`) keeps each maker's
-add-time classification and drives utilization economics; `checkUtilization` reverts
-(`Long/ShortUtilizationExceeded`) if a trade or liquidity removal would leave OI above stored capacity.
+Only the **physical** ledger gates OI. Economic capacity is recomputed from current pool liquidity inside
+cached strict module bounds, clamped to global bounds. Outside the band, both economic sides are zero.
+Accrual allocates the elapsed interval using its old band before a pool or configuration change; refresh
+then caches the new band, capacity and rates. Deposit history carries no fee weight. Convergence-relaxed
+swap bounds never expand fee eligibility.
+
 The **physical** ledger (`s.physicalCap`, uint256 X64 per closing direction) tracks what the pool can
 actually execute: maker liquidity changes credit or debit their `calcCapacityX64` contribution classified
 at the *current* AMM price — removals never debit the stored add-time value — mapped crosswise
@@ -99,10 +103,8 @@ cannot replace depth backing existing OI, and a maker liquidation that would str
 self-favoring sqrt-price rounding lets live re-evaluations exceed the rotation-tracked ledger by sub-atom
 dust, and a strict subtraction would let that dust block final removals.
 
-Stored capacity is credited in X64 with per-maker remainders (`capacityLongRemX64` / `capacityShortRemX64`).
-Additions floor and prorated removals round the other way, so without carried remainders each remove/add
-round trip leaks up to one capacity atom per side. Preserve the remainder carry in any capacity math change —
-the `capacity >= oi` invariant depends on it.
+Reserve allocation rounds up per perp; maker allocations and realized reserve round down. Each virtual
+segment floors its quote allocation and fee growth, leaving bounded dust in active collateral.
 
 ## Fees and solvency
 
@@ -123,7 +125,10 @@ rebuilding the insurance balance. `openTaker` and a positive `adjustTaker` `marg
 deposit to `totalMargin` before that transaction's creator/protocol swap fees are socialized, so the claim
 base includes the incoming collateral. A negative `adjustTaker` `marginDelta` transfers after fee
 removal so a withdrawal cannot shrink the same claim base. `donate()` repays bad debt first, then credits
-insurance.
+insurance. Utilization reserve remains a receivable until taker adjust/close/liquidate/backstop, then
+repays bad debt first and credits insurance with the remainder. Only that finalized remainder leaves
+`totalMargin`. Rescue deposits and terminal loss coverage precede the debit; outgoing payouts follow it.
+`pendingReserveUtil` is part of `pendingUtil`, never an additional charge.
 
 ## Margin ratios, liquidation, backstop
 
@@ -258,8 +263,9 @@ exceeded blocks ingress only — it never forces exits.
 ## Invariants
 
 `test/invariant/properties/PerpProperties.sol` (via `EchidnaTester.sol`) asserts, among others: solvency,
-`accountedTvl <= tvlCap`, `capacity >= oi`, physical close capacity `>= oi` on both sides, the physical ledger
-reconciling against two independent re-derivations at the current AMM price — one over the Perp's active maker
+`accountedTvl <= tvlCap`, economic capacity matching a live strict-band reference, physical close capacity
+`>= oi` on both sides, the physical ledger reconciling against two independent re-derivations at the current
+AMM price — one over the Perp's active maker
 records, one walking the pool's own tick bitmap and `liquidityNet` (tolerance scaled by the store's swap count,
 since each swap can leave bounded pool-rounding dust) — plus the rounding *direction*: V4 rounds the post-swap
 sqrt price in the pool's favour on both buys and sells, so the ledger may only under-report long-close and
@@ -275,7 +281,8 @@ debt + repayments, where deficits/consumed insurance come from `BadDebtAccounted
 taker swap (inside stays inside; outside only converges, never past the far bound — `HandlerBase._armBandCheck`
 captures the band via `previewPosition` before the call and `_settleBandCheck` scores it into `Store`). It also pins
 USDC custody (ingress = Perp + controller balances + payouts booked from the controller's
-`InstantPayout`/`ClaimReleased`/`ClaimReduced` events), OI and capacity as exact sums over active positions,
+`InstantPayout`/`ClaimReleased`/`ClaimReduced` events), OI as an exact sum over active takers,
+utilization charges covering maker allocations plus realized and pending reserve (bounded rounding dust),
 the health denominator bracketed by each position's own balance sheet at the mark (net perp exposure ≤ value ≤
 max(assets, liabilities), sold perps counted once), insurance/bad-debt exclusivity, the swap-band price bounds,
 the claim lifecycle, nonnegative aggregate settled-plus-pending funding, `fundingState` matching sums over active
