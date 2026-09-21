@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
-import {Pricing} from "../../mocks/Pricing.sol";
+import {Pricing} from "src/modules/Pricing.sol";
 import {ConfigurableBeacon, FixedBeacon, RevertingBeacon, ToggleBeacon} from "../../mocks/Beacon.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
@@ -124,9 +124,9 @@ contract AdminTest is Base {
         perp.setBeacon(newBeacon);
         vm.stopPrank();
 
-        // The pricing module averages the $50 AMM with the $75 premium-adjusted index, producing a $62.50 mark.
-        // MarkFunding floors that Q96 price to whole dollars so it fits in the int88 funding-rate return type.
-        assertEq(perp.rates().fundingPerDay, int88(62));
+        // The mark is anchored to the new $75 index; the AMM and index EMAs are still both $50, so the premium is
+        // zero. MarkFunding floors that Q96 price to whole dollars so it fits in the int88 funding-rate return type.
+        assertEq(perp.rates().fundingPerDay, int88(75));
     }
 
     /// @dev Characterizes the intended beacon-migration semantics: the index EMA deliberately
@@ -158,7 +158,7 @@ contract AdminTest is Base {
     }
 
     function test_setPricingModule() public {
-        IPricing newPricing = new Pricing();
+        IPricing newPricing = new Pricing(CORE_OWNER, 0.1e18);
         vm.prank(address(marketGovernor));
         perp.setPricingModule(newPricing);
         IPricing pricing = perp.modules().pricing;

@@ -667,7 +667,7 @@ contract LiquidateMakerTest is Base {
         // below maker nominal + taker nominal + reserve, so the converted residual is liquidatable
         _erodeUntilEquityBelow(
             makerPos1Id,
-            (makerBefore.nominalLiqFee + residualVal.fullMulDiv(FEES.LIQ_FEE(), E6) + reserve).toInt256(),
+            (makerBefore.nominalLiqFee + residualVal.fullMulDiv(FEES.liqFee(), E6) + reserve).toInt256(),
             5 minutes
         );
         makerBefore = perp.previewPosition(makerPos1Id);
@@ -688,7 +688,7 @@ contract LiquidateMakerTest is Base {
 
         assertApproxEqAbs(
             makerFee + takerFee,
-            makerBefore.value.fullMulDiv(FEES.LIQ_FEE(), E6),
+            makerBefore.value.fullMulDiv(FEES.liqFee(), E6),
             FEE_ROUNDING_TOLERANCE_PER_CALL * 2,
             "residual value is charged exactly once"
         );

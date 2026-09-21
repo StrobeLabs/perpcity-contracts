@@ -137,17 +137,17 @@ contract BackstopTakerTest is Base {
         uint256 takerPosId = highLiqFeePerp.openTaker(taker1Params);
         vm.stopPrank();
 
-        updateBeacon(INITIAL_INDEX * 1 / 2);
+        updateBeacon(INITIAL_INDEX * 17 / 20);
         highLiqFeePerp.touch();
 
         skip(1 hours);
         highLiqFeePerp.touch();
 
-        skip(1 days);
+        skip(4 days); // funding drains the long below the backstop ratio
         highLiqFeePerp.touch();
 
         // the backstop passes both gates (below backstop ratio before, above liq ratio after)...
-        uint128 marginIn = 6e6;
+        uint128 marginIn = 10e6;
         deal(USDC, LIQUIDATOR, marginIn);
         vm.startPrank(LIQUIDATOR);
         USDC.safeApprove(address(highLiqFeePerp), marginIn);

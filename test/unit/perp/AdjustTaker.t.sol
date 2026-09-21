@@ -547,14 +547,14 @@ contract AdjustTakerTest is Base {
     }
 
     function test_adjustTaker_Reverts_MarginRatioTooLow() public {
-        updateBeacon(INITIAL_INDEX * 1 / 2);
+        updateBeacon(INITIAL_INDEX * 17 / 20);
         perp.touch();
 
         // Allow EMAs to update
         skip(1 hours);
         perp.touch();
 
-        skip(22 hours); // taker pays funding over time
+        skip(3 days); // taker pays funding over time
 
         AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
             posId: taker1PosId,
@@ -572,7 +572,7 @@ contract AdjustTakerTest is Base {
     }
 
     function test_adjustTaker_Reverts_NegativeMargin() public {
-        updateBeacon(INITIAL_INDEX * 1 / 2);
+        updateBeacon(INITIAL_INDEX * 17 / 20);
         perp.touch();
 
         // Allow EMAs to update
@@ -854,11 +854,11 @@ contract AdjustTakerTest is Base {
     /// @dev Positive margin is transferred before the swap, but a later health-gate revert must roll back the
     /// transfer together with the AMM, position, OI, fee-fund, and solvency writes.
     function test_adjustTaker_PositiveDepositThenHealthRevert_RollsBackAllState() public {
-        updateBeacon(INITIAL_INDEX * 1 / 2);
+        updateBeacon(INITIAL_INDEX * 17 / 20);
         perp.touch();
         skip(1 hours);
         perp.touch();
-        skip(22 hours);
+        skip(3 days);
 
         int128 marginDelta = 1;
         deal(USDC, TAKER_1_HOLDER, uint128(marginDelta));
@@ -983,11 +983,11 @@ contract AdjustTakerTest is Base {
         shortPosId = highFeePerp.openTaker(taker2Params);
         vm.stopPrank();
 
-        updateBeacon(INITIAL_INDEX * 1 / 2);
+        updateBeacon(INITIAL_INDEX * 17 / 20);
         highFeePerp.touch();
         skip(1 hours);
         highFeePerp.touch();
-        skip(1 days);
+        skip(4 days); // funding drains the long into bad debt
         highFeePerp.touch();
 
         uint128 longAmount = int256(position(highFeePerp, longPosId).delta.amount0()).abs().toUint128();

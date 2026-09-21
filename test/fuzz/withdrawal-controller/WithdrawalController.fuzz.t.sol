@@ -1,30 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Test} from "forge-std/Test.sol";
-import {MockPerp} from "../../mocks/Perp.sol";
+import {Base} from "../../Base.sol";
+import {Perp} from "src/Perp.sol";
 import {WithdrawalConfig} from "src/libraries/Structs.sol";
 import {WithdrawalController} from "src/WithdrawalController.sol";
 import {USDC} from "src/libraries/Constants.sol";
 import "src/libraries/Errors.sol";
 
-contract WithdrawalControllerFuzzTest is Test {
-    address internal constant GUARDIAN = address(0xA11CE);
+contract WithdrawalControllerFuzzTest is Base {
     WithdrawalController internal controller;
+    /// @dev A real market; every controller under test is a fresh one bound to it, pranked as the market.
     address internal perp;
 
-    function setUp() public {
+    function setUp() public override {
         vm.warp(1_700_000_000);
-        deployCodeTo("TestnetUSDC.sol", abi.encode(address(this)), USDC);
+        super.setUp();
+        (, Perp market,) = deployBeaconAndPerp();
+        perp = address(market);
     }
 
     function newController(uint128 capacity, uint128 refill, uint48 window) internal returns (WithdrawalController c) {
         c = new WithdrawalController();
-        c.initialize(
-            address(new MockPerp(GUARDIAN, GUARDIAN)),
-            WithdrawalConfig({capacity: capacity, refillPerSecond: refill, challengeWindow: window})
-        );
-        perp = c.perp();
+        c.initialize(perp, WithdrawalConfig({capacity: capacity, refillPerSecond: refill, challengeWindow: window}));
     }
 
     /// @dev available never exceeds capacity, for any consume/idle/consume schedule.

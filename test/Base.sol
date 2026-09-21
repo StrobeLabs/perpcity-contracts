@@ -7,7 +7,7 @@ import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {ERC20} from "@solady/src/tokens/ERC20.sol";
 import {ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE} from "./utils/PoolManagerBytecode.sol";
-import {USDC, Q96, POOL_MANAGER} from "src/libraries/Constants.sol";
+import {USDC, Q96, WAD, POOL_MANAGER} from "src/libraries/Constants.sol";
 import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
 import {Perp} from "src/Perp.sol";
 import {AccountingToken} from "src/AccountingToken.sol";
@@ -15,11 +15,11 @@ import {PerpFactory} from "src/PerpFactory.sol";
 import {WithdrawalController} from "src/WithdrawalController.sol";
 import {ModuleRegistry} from "src/ModuleRegistry.sol";
 import {ProtocolFeeManager} from "src/ProtocolFeeManager.sol";
-import {Pricing} from "./mocks/Pricing.sol";
-import {Funding} from "./mocks/Funding.sol";
-import {Fees} from "./mocks/Fees.sol";
-import {MarginRatios} from "./mocks/MarginRatios.sol";
-import {PriceImpact} from "./mocks/PriceImpact.sol";
+import {Pricing} from "src/modules/Pricing.sol";
+import {Funding} from "src/modules/Funding.sol";
+import {Fees} from "src/modules/Fees.sol";
+import {MarginRatios} from "src/modules/MarginRatios.sol";
+import {PriceImpact} from "src/modules/PriceImpact.sol";
 import {IPricing} from "src/interfaces/modules/IPricing.sol";
 import {IFunding} from "src/interfaces/modules/IFunding.sol";
 import {IFees} from "src/interfaces/modules/IFees.sol";
@@ -110,11 +110,18 @@ abstract contract Base is WithdrawalGovernance, Constants, SwapFeeUtils {
         deployCodeTo("PerpGuardHook.sol", abi.encode(address(perpFactory)), TEST_PERP_GUARD_HOOK);
 
         // deploy modules
-        pricing = new Pricing();
-        funding = new Funding();
-        fees = new Fees();
-        marginRatios = new MarginRatios();
-        priceImpact = new PriceImpact();
+        pricing = new Pricing(owner, 0.1e18);
+        funding = new Funding(owner, WAD, WAD);
+        fees = new Fees(
+            owner, 0.0001e6, 0.001e6, Fees.LpFeeConfig(0.01e6, 0.01e6, 1, 0, 1e6), 0.8e18, 0.0125e18, 0.45e18, 0.01e6
+        );
+        marginRatios = new MarginRatios(
+            owner,
+            uint48(TIMELOCK_DELAY),
+            MarginRatios.Ratios(1e6, 0.9e6, 0.8e6),
+            MarginRatios.Ratios(0.1e6, 0.05e6, 0.02e6)
+        );
+        priceImpact = new PriceImpact(owner, 0.1e18);
 
         vm.prank(owner);
         protocolFeeManager.setProtocolFee(PROTOCOL_FEE);

@@ -200,10 +200,12 @@ contract OpenTakerTest is Base {
         uint256 dtDays = uint256(1 hours).fullMulDiv(Q96, ONE_DAY);
         uint256 expectedLongUtilAccrued =
             ratesBefore.longUtilFeePerDay.mulWad(dtDays.fullMulDiv(ratesBefore.lastMark, Q96));
+        uint256 expectedShortUtilAccrued =
+            ratesBefore.shortUtilFeePerDay.mulWad(dtDays.fullMulDiv(ratesBefore.lastMark, Q96));
         uint256 currentMarkAccrued = ratesBefore.longUtilFeePerDay.mulWad(dtDays.fullMulDiv(ratesAfter.lastMark, Q96));
 
         assertEq(cumlsAfter.longUtilPaymentsX96 - cumlsBefore.longUtilPaymentsX96, expectedLongUtilAccrued);
-        assertEq(cumlsAfter.shortUtilPaymentsX96 - cumlsBefore.shortUtilPaymentsX96, expectedLongUtilAccrued);
+        assertEq(cumlsAfter.shortUtilPaymentsX96 - cumlsBefore.shortUtilPaymentsX96, expectedShortUtilAccrued);
         assertGt(ratesAfter.lastMark, ratesBefore.lastMark);
         assertGt(currentMarkAccrued, expectedLongUtilAccrued);
     }
@@ -383,11 +385,11 @@ contract OpenTakerTest is Base {
         highFeePerp.openTaker(taker2Params);
         vm.stopPrank();
 
-        updateBeacon(INITIAL_INDEX * 1 / 2);
+        updateBeacon(INITIAL_INDEX * 17 / 20);
         highFeePerp.touch();
         skip(1 hours);
         highFeePerp.touch();
-        skip(1 days);
+        skip(4 days); // funding drains the long into bad debt
         highFeePerp.touch();
 
         uint128 longAmount = int256(position(highFeePerp, longPosId).delta.amount0()).abs().toUint128();

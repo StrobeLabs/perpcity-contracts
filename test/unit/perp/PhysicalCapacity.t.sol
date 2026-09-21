@@ -14,11 +14,11 @@ import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {FixedBeacon} from "../../mocks/Beacon.sol";
-import {Pricing} from "../../mocks/Pricing.sol";
-import {Funding} from "../../mocks/Funding.sol";
-import {Fees} from "../../mocks/Fees.sol";
-import {MarginRatios} from "../../mocks/MarginRatios.sol";
-import {PriceImpact} from "../../mocks/PriceImpact.sol";
+import {Pricing} from "src/modules/Pricing.sol";
+import {Funding} from "src/modules/Funding.sol";
+import {Fees} from "src/modules/Fees.sol";
+import {MarginRatios} from "src/modules/MarginRatios.sol";
+import {PriceImpact} from "src/modules/PriceImpact.sol";
 
 /// @dev Tests for the physical close-capacity ledger: crosswise classification of maker liquidity at the
 /// current AMM price, exact swap rotation, live-contribution debits on removal, and the both-sided close
@@ -888,11 +888,29 @@ contract PhysicalCapacityTest is Base {
 
         vm.startPrank(address(marketGovernor));
         perp.setBeacon(new FixedBeacon(INITIAL_INDEX * 12 / 10));
-        perp.setPricingModule(new Pricing());
-        perp.setFundingModule(new Funding());
-        perp.setFeesModule(new Fees());
-        perp.setMarginRatiosModule(new MarginRatios());
-        perp.setPriceImpactModule(new PriceImpact());
+        perp.setPricingModule(new Pricing(CORE_OWNER, 0.1e18));
+        perp.setFundingModule(new Funding(CORE_OWNER, WAD, WAD));
+        perp.setFeesModule(
+            new Fees(
+                CORE_OWNER,
+                0.0001e6,
+                0.001e6,
+                Fees.LpFeeConfig(0.01e6, 0.01e6, 1, 0, 1e6),
+                0.8e18,
+                0.0125e18,
+                0.45e18,
+                0.01e6
+            )
+        );
+        perp.setMarginRatiosModule(
+            new MarginRatios(
+                CORE_OWNER,
+                uint48(TIMELOCK_DELAY),
+                MarginRatios.Ratios(1e6, 0.9e6, 0.8e6),
+                MarginRatios.Ratios(0.1e6, 0.05e6, 0.02e6)
+            )
+        );
+        perp.setPriceImpactModule(new PriceImpact(CORE_OWNER, 0.1e18));
         vm.stopPrank();
         skip(1 hours);
         perp.touch();

@@ -149,13 +149,13 @@ contract LiquidateTakerTest is Base {
     /// became live fee-fund claims. Pre-fix, the full nominal fee was subtracted unchecked,
     /// draining (and in an impaired market wrapping) the loss-socialization denominator.
     function test_liquidateTaker_M05_SwapFeesWithBadDebtDebitOnlyLiveClaims() public {
-        updateBeacon(INITIAL_INDEX * 1 / 2);
+        updateBeacon(INITIAL_INDEX * 17 / 20);
         perp.touch();
 
         skip(1 hours);
         perp.touch();
 
-        skip(1 days);
+        skip(4 days); // funding drains the long into bad debt
         perp.touch();
 
         vm.prank(LIQUIDATOR);
@@ -260,7 +260,7 @@ contract LiquidateTakerTest is Base {
         skip(1 hours);
         perp.touch();
 
-        skip(1 days);
+        skip(4 hours); // liquidatable, but still with positive equity to pay the fee from
         perp.touch();
 
         Position memory taker1PosBefore = position(perp, taker1PosId);

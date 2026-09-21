@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Test} from "forge-std/Test.sol";
+import {Base} from "../../UnitBase.sol";
+import {Perp} from "src/Perp.sol";
 import {WithdrawalController} from "src/WithdrawalController.sol";
-import {MockPerp} from "../../mocks/Perp.sol";
 import {Claim, ClaimStatus, ExitRateLimit, WithdrawalConfig} from "src/libraries/Structs.sol";
 import {USDC} from "src/libraries/Constants.sol";
 import "src/libraries/Errors.sol";
@@ -17,26 +17,33 @@ import {
 } from "src/libraries/Events.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 
-/// @dev Exercises the controller in isolation: the "perp" is a mock whose address we prank, and USDC is
-/// dealt directly to mirror the escrow pushes the real Perp performs on the queued path.
-contract WithdrawalControllerTest is Test {
+/// @dev Exercises the controller in isolation: a fresh controller is bound to a real market whose address we
+/// prank (the market's own controller stays untouched), and USDC is dealt directly to mirror the escrow pushes
+/// the real Perp performs on the queued path.
+contract WithdrawalControllerTest is Base {
     using SafeTransferLib for address;
 
     uint128 internal constant CAPACITY = 100e6;
     uint128 internal constant REFILL = 1e6; // per second
     uint48 internal constant WINDOW = 1 days;
-    address internal GOVERNOR = makeAddr("GOVERNOR");
+    address internal GOVERNOR;
 
     WithdrawalController internal controller;
-    MockPerp internal perp;
+    Perp internal perp;
 
-    address internal GUARDIAN = makeAddr("GUARDIAN"); // the market owner
+    address internal GUARDIAN; // the market owner
     address internal RECIPIENT = makeAddr("RECIPIENT");
 
-    function setUp() public {
+    function setUp() public override {
         vm.warp(1_700_000_000);
-        deployCodeTo("TestnetUSDC.sol", abi.encode(GUARDIAN), USDC);
-        perp = new MockPerp(GUARDIAN, GOVERNOR);
+        super.setUp();
+        perp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
+            )
+        );
+        GUARDIAN = PERP_OWNER;
+        GOVERNOR = address(marketGovernor);
         controller = new WithdrawalController();
         controller.initialize(
             address(perp), WithdrawalConfig({capacity: CAPACITY, refillPerSecond: REFILL, challengeWindow: WINDOW})
@@ -437,7 +444,8 @@ contract WithdrawalControllerTest is Test {
     /// @dev Guardianship is resolved live from the Perp, so a market ownership transfer moves it.
     function test_guardian_FollowsMarketOwner() public {
         address newOwner = makeAddr("NEW_OWNER");
-        vm.store(address(perp), bytes32(uint256(0)), bytes32(uint256(uint160(newOwner))));
+        vm.prank(GUARDIAN);
+        perp.transferOwnership(newOwner);
 
         vm.prank(GUARDIAN);
         vm.expectRevert(NotGuardian.selector);

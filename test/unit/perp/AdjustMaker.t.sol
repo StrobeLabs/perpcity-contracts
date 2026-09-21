@@ -471,8 +471,10 @@ contract AdjustMakerTest is Base {
 
         assertNotEq(convertedPosAfter.delta.amount1(), 0);
         assertEq(convertedMakerDetailsAfter.liquidity, 0);
-        assertNotEq(convertedTakerDetailsAfter.lastLongUtilPaymentsX96, 0);
-        assertNotEq(convertedTakerDetailsAfter.lastShortUtilPaymentsX96, 0);
+        Cumulatives memory cumls = cumulatives(perp);
+        assertNotEq(cumls.longUtilPaymentsX96, 0);
+        assertEq(convertedTakerDetailsAfter.lastLongUtilPaymentsX96, cumls.longUtilPaymentsX96);
+        assertEq(convertedTakerDetailsAfter.lastShortUtilPaymentsX96, cumls.shortUtilPaymentsX96);
 
         OpenInterest memory oiAfter = perp.openInterest();
         Capacity memory capAfter = perp.capacity();

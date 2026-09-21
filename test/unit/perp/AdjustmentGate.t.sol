@@ -226,9 +226,9 @@ contract AdjustmentGateTest is Base {
     /* CASH-BACKED ADMISSION */
 
     function test_openTaker_Reverts_MarginRatioTooLow_WhenExecutionBasisFinancesMargin() public {
-        // the index doubles before the AMM moves, so the frozen mark (avg of AMM 50 and index 100
-        // under the mock pricing) sits at ~75 while the long executes near 51: ~19 USDC of
-        // favorable basis appears on a 0.8-perp open whose initial margin requirement is 6 USDC
+        // the index doubles before the AMM moves, so the frozen index-anchored mark sits at 100 while
+        // the long executes near 51: ~39 USDC of favorable basis appears on a 0.8-perp open whose
+        // initial margin requirement is 8 USDC
         updateBeacon(INITIAL_INDEX * 2);
 
         OpenTakerParams memory params = OpenTakerParams({
@@ -242,17 +242,17 @@ contract AdjustmentGateTest is Base {
         deal(USDC, TAKER_1_OPENER, 6e6);
         vm.startPrank(TAKER_1_OPENER);
         USDC.safeApprove(address(perp), 6e6);
-        // net margin (~5.5 after swap fees) is below the 6 USDC requirement once the favorable
-        // basis is excluded; counting the basis would have let ~5.5 of margin carry a 60 USDC value
+        // net margin (~5.5 after swap fees) is below the 8 USDC requirement once the favorable
+        // basis is excluded; counting the basis would have let ~5.5 of margin carry an 80 USDC value
         vm.expectRevert(MarginRatioTooLow.selector);
         perp.openTaker(params);
         vm.stopPrank();
 
         // the same open with real collateral covering the requirement passes
-        params.margin = 7e6;
-        deal(USDC, TAKER_1_OPENER, 7e6);
+        params.margin = 9e6;
+        deal(USDC, TAKER_1_OPENER, 9e6);
         vm.startPrank(TAKER_1_OPENER);
-        USDC.safeApprove(address(perp), 7e6);
+        USDC.safeApprove(address(perp), 9e6);
         perp.openTaker(params);
         vm.stopPrank();
     }
@@ -280,7 +280,7 @@ contract AdjustmentGateTest is Base {
 
     function test_adjustTaker_Reverts_MarginRatioTooLow_WhenSplitOpenReusesEarlierBasis() public {
         // same dislocation as the one-call open above; excluding only the basis created by the
-        // current call would let the first call's ~10 USDC of basis become "existing PnL" and
+        // current call would let the first call's ~20 USDC of basis become "existing PnL" and
         // fund the second half, admitting on 6 USDC what a single 0.8-perp open rejects
         updateBeacon(INITIAL_INDEX * 2);
 
@@ -316,10 +316,10 @@ contract AdjustmentGateTest is Base {
         perp.adjustTaker(increase);
 
         // the same increase passes once real collateral covers the full-size requirement
-        increase.marginDelta = 1e6;
-        deal(USDC, TAKER_1_HOLDER, 1e6);
+        increase.marginDelta = 3e6;
+        deal(USDC, TAKER_1_HOLDER, 3e6);
         vm.startPrank(TAKER_1_HOLDER);
-        USDC.safeApprove(address(perp), 1e6);
+        USDC.safeApprove(address(perp), 3e6);
         perp.adjustTaker(increase);
         vm.stopPrank();
         assertEq(position(perp, posId).delta.amount0(), 0.8e6);
