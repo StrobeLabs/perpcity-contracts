@@ -156,9 +156,9 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
     /// @dev Margin ratio ordering: ratios are read live from the module on every gate, so the module's
     /// active tuples (the values every position is judged against) must stay ordered init >= liq >= backstop.
     function property_marginRatioOrdering() internal view returns (bool) {
-        (uint24 makerInit, uint24 makerLiq, uint24 makerBackstop) = marginRatios.makerMarginRatios();
+        (uint24 makerInit, uint24 makerLiq, uint24 makerBackstop) = perp.modules().marginRatios.makerMarginRatios();
         if (makerInit < makerLiq || makerLiq < makerBackstop) return false;
-        (uint24 takerInit, uint24 takerLiq, uint24 takerBackstop) = marginRatios.takerMarginRatios();
+        (uint24 takerInit, uint24 takerLiq, uint24 takerBackstop) = perp.modules().marginRatios.takerMarginRatios();
         return takerInit >= takerLiq && takerLiq >= takerBackstop;
     }
 

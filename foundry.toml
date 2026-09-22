@@ -58,8 +58,9 @@
   via_ir = true
   optimizer = true
   optimizer_runs = 1
-  bytecode_hash = "none"
-  cbor_metadata = false
+  # Lets Echidna associate cloned and linked runtime bytecode with its source map.
+  bytecode_hash = "ipfs"
+  cbor_metadata = true
 
 [rpc_endpoints]
   arbitrum = "${ARBITRUM_RPC_URL}"

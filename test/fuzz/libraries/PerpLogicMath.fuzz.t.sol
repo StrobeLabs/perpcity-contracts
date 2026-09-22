@@ -83,8 +83,7 @@ contract PerpLogicMathFuzzTest is Test {
 
     function testFuzz_valPnlSimple_posValIsAbsPerpValue(int128 amt0, int128 amt1, uint256 markP) public view {
         markP = bound(markP, 0, MAX_UINT128);
-        (uint256 posVal, int256 pnl) = h.valPnlSimple(amt0, amt1, markP);
-        pnl;
+        (uint256 posVal,) = h.valPnlSimple(amt0, amt1, markP);
         uint256 absA0 = uint256(amt0 < 0 ? -int256(amt0) : int256(amt0));
         uint256 expected = (absA0 * markP) / Q96;
         assertEq(posVal, expected, "posVal must equal |amt0| * markP / Q96");

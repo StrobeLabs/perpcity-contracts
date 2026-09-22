@@ -6,7 +6,7 @@ import {Capacity} from "src/libraries/Structs.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
-import {Q96, Q96_RES, E6} from "src/libraries/Constants.sol";
+import {Q96, E6} from "src/libraries/Constants.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
 
 contract PerpLogicHarness {

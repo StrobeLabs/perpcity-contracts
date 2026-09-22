@@ -8,15 +8,10 @@ import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
-import {console2} from "forge-std/console2.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {Vm} from "forge-std/Vm.sol";
 
 contract BackstopMakerTest is Base {
     using SafeTransferLib for address;
-    using SafeCastLib for *;
-
     Perp public perp;
     uint256 public makerPos1Id;
 

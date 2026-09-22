@@ -51,7 +51,6 @@ abstract contract Setup is Hevm, SwapFeeUtils {
     WithdrawalController internal controller;
     IdentityBeacon internal beacon;
     ECDSAVerifier internal verifier;
-    MarginRatios internal marginRatios;
 
     Store internal store;
     ActorManager internal actors;
@@ -84,12 +83,6 @@ abstract contract Setup is Hevm, SwapFeeUtils {
 
         (beacon, verifier) = _deployBeacon(INITIAL_INDEX);
 
-        marginRatios = new MarginRatios(
-            owner,
-            uint48(TIMELOCK_DELAY),
-            MarginRatios.Ratios(1e6, 0.9e6, 0.8e6),
-            MarginRatios.Ratios(0.1e6, 0.05e6, 0.02e6)
-        );
         Modules memory modules = Modules({
             beacon: beacon,
             fees: new Fees(
@@ -103,7 +96,12 @@ abstract contract Setup is Hevm, SwapFeeUtils {
                 0.01e6
             ),
             funding: new Funding(owner, WAD, WAD),
-            marginRatios: marginRatios,
+            marginRatios: new MarginRatios(
+                owner,
+                uint48(TIMELOCK_DELAY),
+                MarginRatios.Ratios(1e6, 0.9e6, 0.8e6),
+                MarginRatios.Ratios(0.1e6, 0.05e6, 0.02e6)
+            ),
             priceImpact: new PriceImpact(owner, PRICE_IMPACT_BOUND),
             pricing: new Pricing(owner, 0.1e18)
         });

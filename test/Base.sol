@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Test} from "forge-std/Test.sol";
 import {WithdrawalGovernance} from "./utils/WithdrawalGovernance.sol";
-import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
-import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
-import {ERC20} from "@solady/src/tokens/ERC20.sol";
 import {ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE} from "./utils/PoolManagerBytecode.sol";
 import {USDC, Q96, WAD, POOL_MANAGER} from "src/libraries/Constants.sol";
 import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
@@ -13,7 +9,6 @@ import {Perp} from "src/Perp.sol";
 import {AccountingToken} from "src/AccountingToken.sol";
 import {PerpFactory} from "src/PerpFactory.sol";
 import {WithdrawalController} from "src/WithdrawalController.sol";
-import {ModuleRegistry} from "src/ModuleRegistry.sol";
 import {ProtocolFeeManager} from "src/ProtocolFeeManager.sol";
 import {Pricing} from "src/modules/Pricing.sol";
 import {Funding} from "src/modules/Funding.sol";
@@ -32,7 +27,6 @@ import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import "src/libraries/Structs.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {Constants} from "./utils/Constants.sol";
 import {SwapFeeUtils} from "./utils/SwapFeeUtils.sol";
 
@@ -46,7 +40,6 @@ abstract contract Base is WithdrawalGovernance, Constants, SwapFeeUtils {
     address public immutable MAKER_HOLDER = makeAddr("makerHolder");
     uint128 public immutable MAKER_MARGIN = 200e6;
     uint128 public immutable LIQUIDITY = 1e8;
-    uint128 public immutable EXTRA_LIQUIDITY = 5e8;
     int24 public immutable TICK_LOWER = 36870; // ~40
     int24 public immutable TICK_UPPER = 40950; // ~60
 
@@ -55,31 +48,13 @@ abstract contract Base is WithdrawalGovernance, Constants, SwapFeeUtils {
     uint128 public immutable TAKER_MARGIN = 10e6;
     uint128 public immutable MIN_TAKER_MARGIN = 5e6;
     int256 public constant TAKER_LONG_PERP_DELTA = 0.4e6;
-    int256 public immutable TAKER_SHORT_PERP_DELTA = -0.4e6;
-    int256 public immutable MEDIUM_LONG_PERP_DELTA = 0.8e6;
-    int256 public immutable MEDIUM_SHORT_PERP_DELTA = -0.8e6;
-    int256 public immutable LARGE_LONG_PERP_DELTA = 1.2e6;
-    int256 public immutable LARGE_SHORT_PERP_DELTA = -1.2e6;
-
-    uint128 public immutable MAX_AMT0_OUT = type(uint128).max;
-    uint128 public immutable MIN_AMT1_OUT = type(uint128).max;
     uint128 public immutable MAX_AMT0_IN = type(uint128).max;
     uint128 public immutable MAX_AMT1_IN = type(uint128).max;
 
     uint256 public immutable PROTOCOL_FEE = 0.0001e6; // 0.01%
     address public owner = makeAddr("owner");
-    /// @dev forge-std derives makeAddr("owner") from this key; the invariant handler signs beacon updates with it.
-    uint256 public constant OWNER_PK = uint256(keccak256(abi.encodePacked("owner")));
-
-    /// @dev The verifier of the most recently deployed registered beacon; used to sign invariant-handler updates.
-    ECDSAVerifier public ecdsaVerifier;
-
-    IPoolManager public poolManager = IPoolManager(address(POOL_MANAGER));
-    ERC20 public usdc = ERC20(USDC);
-
     BeaconRegistry public beaconRegistry;
     PerpFactory public perpFactory;
-    ModuleRegistry public moduleRegistry;
     ProtocolFeeManager public protocolFeeManager;
     AccountingToken public accountingTokenImplementation;
 
@@ -96,7 +71,6 @@ abstract contract Base is WithdrawalGovernance, Constants, SwapFeeUtils {
 
         // deploy beacon registry & perp factory
         beaconRegistry = new BeaconRegistry(owner);
-        moduleRegistry = new ModuleRegistry(owner);
         accountingTokenImplementation = new AccountingToken();
         protocolFeeManager = new ProtocolFeeManager(owner);
         marketGovernor = deployControllerTimelock(owner);
@@ -134,22 +108,13 @@ abstract contract Base is WithdrawalGovernance, Constants, SwapFeeUtils {
         return perp.makerDetails(posId);
     }
 
-    function takerDetails(Perp perp, uint256 posId) public view returns (Taker memory) {
-        return perp.takerDetails(posId);
-    }
-
     function deployAndRegisterBeacon() public returns (IBeacon beacon) {
         return deployAndRegisterBeacon(INITIAL_INDEX);
-    }
-
-    function deployUnregisteredBeacon() public returns (IBeacon beacon) {
-        (beacon,) = _deployBeacon(INITIAL_INDEX);
     }
 
     function deployAndRegisterBeacon(uint256 initialIndex) public returns (IBeacon beacon) {
         ECDSAVerifier verifier;
         (beacon, verifier) = _deployBeacon(initialIndex);
-        ecdsaVerifier = verifier;
         vm.prank(owner);
         beaconRegistry.registerBeacon(beacon);
     }
@@ -210,10 +175,6 @@ abstract contract Base is WithdrawalGovernance, Constants, SwapFeeUtils {
         poolId = perp.POOL_ID();
     }
 
-    function openMaker(Perp perp) public returns (uint256 posId) {
-        posId = openMaker(perp, OPEN_MAKER_CALLER, MAKER_HOLDER, MAKER_MARGIN, LIQUIDITY, TICK_LOWER, TICK_UPPER);
-    }
-
     function openMaker(
         Perp perp,
         address caller,
@@ -259,9 +220,5 @@ abstract contract Base is WithdrawalGovernance, Constants, SwapFeeUtils {
             })
         );
         vm.stopPrank();
-    }
-
-    function rates(Perp perp) public view returns (Rates memory) {
-        return perp.rates();
     }
 }

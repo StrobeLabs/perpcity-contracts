@@ -77,18 +77,6 @@ contract WidePriceImpact is IPriceImpact {
     }
 }
 
-/// @dev Rejects any swap that lowers the price. Core relaxes the excluded side out to the pre-swap price, so no
-/// module can reject both directions.
-contract RejectingPriceImpact is IPriceImpact {
-    function sqrtPriceBounds(uint256, uint256, uint256, uint256, uint256)
-        external
-        pure
-        returns (uint256 sqrtMin, uint256 sqrtMax)
-    {
-        return (type(uint160).max, type(uint160).max);
-    }
-}
-
 contract FlatFees is IFees {
     uint24 internal immutable _creatorFee;
     uint24 internal immutable _insuranceFee;

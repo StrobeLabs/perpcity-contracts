@@ -51,8 +51,8 @@
 
 17. $`\sum`$ taker delta.amount0 by side = oi
 
-18. USDC in = usdc.balanceOf(perp) + usdc.balanceOf(controller) + payouts out, where payouts out are the
-    controller's `InstantPayout` / `ClaimReleased` amounts and `ClaimReduced` refunds
+18. USDC in = usdc.balanceOf(perp) + usdc.balanceOf(controller) + payouts out, where payouts out are measured
+    from recipient balance increases net of nominal ingress
 
 19. sqrtPriceX96 $`\in`$ [MIN_SWAP_SQRT_PRICE, MAX_SWAP_SQRT_PRICE]; MIN_TICK $`\le`$ tick < MAX_TICK
     (the sell limit sits at MIN_TICK's price, slightly below MIN_SQRT_PRICE_X96, which the code never uses)

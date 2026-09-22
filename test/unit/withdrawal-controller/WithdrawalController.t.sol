@@ -50,14 +50,6 @@ contract WithdrawalControllerTest is Base {
         if (!instant) deal(USDC, address(controller), USDC.balanceOf(address(controller)) + amount);
     }
 
-    /// @dev Loosening actions are callable only by the governance timelock; the schedule/execute flow itself
-    /// is OpenZeppelin's and is covered end to end in WithdrawalFlows.
-    function executeTimelocked(bytes memory data) internal {
-        vm.prank(GOVERNOR);
-        (bool ok,) = address(controller).call(data);
-        require(ok, "timelocked call failed");
-    }
-
     function rateLimit() internal view returns (ExitRateLimit memory l) {
         (l.capacity, l.available, l.refillPerSecond, l.lastUpdated) = controller.rateLimit();
     }

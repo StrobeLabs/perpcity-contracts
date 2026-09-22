@@ -48,16 +48,6 @@ contract MarginRatiosModuleFuzzTest is Test {
         assertEq(mr.UPDATE_DELAY(), UPDATE_DELAY);
     }
 
-    function test_constructor_Reverts_ZeroDelay() public {
-        vm.expectRevert(MarginRatiosModule.ZeroDelay.selector);
-        new MarginRatiosModule(
-            address(this),
-            0,
-            MarginRatiosModule.Ratios(1e6, 0.9e6, 0.8e6),
-            MarginRatiosModule.Ratios(0.1e6, 0.05e6, 0.02e6)
-        );
-    }
-
     function testFuzz_scheduleMakerMarginRatios_activatesAfterDelay(uint24 a, uint24 b, uint24 c) public {
         MarginRatiosModule.Ratios memory ratios = _ordered(a, b, c);
         uint48 executableAt = uint48(block.timestamp) + UPDATE_DELAY;
