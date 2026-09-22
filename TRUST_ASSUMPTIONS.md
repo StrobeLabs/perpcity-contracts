@@ -346,7 +346,25 @@ Accepted consequences:
   Physical close capacity counts liquidity at any price (section 4.1), so out-of-band liquidity lets in-band
   makers withdraw while takers are open. Below the price this is cheap: a range near `MIN_TICK` holding
   5 USDC adds millions of perps of long close capacity.
+- An index move can also carry the band away from the pool price. The band is centred on the mark, which
+  follows the index at once, while the pool price moves only with trades. When the pool price is outside the
+  band, both sides have zero capacity, and every taker, long and short, pays the maximum rate until a trade
+  brings the price back inside. A narrower price-impact band (section 2.1) makes this more frequent: with a
+  2% band, a 2.5% index move is enough.
 - The reserve receives the fees; no maker or keeper profits from the gap.
 
-Operations should alert when a side's in-band capacity reaches zero while that side has open interest, and
-may supply in-band liquidity, including from a PerpCity-controlled position (section 4.8).
+Operations should alert when a side's in-band capacity reaches zero while that side has open interest, or
+when the pool price leaves the band, and may supply in-band liquidity or trade the price back, including from
+a PerpCity-controlled position (section 4.8).
+
+### 4.11 Utilization upkeep gas grows with the ticks in the band
+
+Every action recomputes capacity by walking the initialized ticks between the pool price and each edge of
+the band. The first action in a block after time has passed also distributes utilization rewards along the
+same walk, writing each crossed tick twice. Gas therefore grows with the number of initialized ticks in the
+band, and anyone can add ticks with minimum-margin ranges, recovering that margin when they close.
+
+The band's width bounds the cost. With 64 narrow ranges in a 10% band, the first action in a block uses
+about 2.2M gas and later actions in the same block about 0.6M, against about 0.2M and 0.1M with none: a few
+cents per action on Arbitrum at its usual gas price, and well below the block gas limit, so liquidations
+stay executable. A narrower band admits fewer ticks and costs proportionally less.

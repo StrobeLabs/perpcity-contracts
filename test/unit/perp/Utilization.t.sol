@@ -9,6 +9,10 @@ import {PerpUtilizationLogic} from "../../../src/libraries/PerpUtilizationLogic.
 import {FlatFees} from "../../utils/PerpTestModules.sol";
 import {UtilizationReference} from "../../utils/UtilizationReference.sol";
 import {PriceImpact} from "../../../src/modules/PriceImpact.sol";
+import {Fees as RealFees} from "../../../src/modules/Fees.sol";
+import {Pricing as RealPricing} from "../../../src/modules/Pricing.sol";
+import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
+import "../../../src/libraries/Errors.sol";
 import {UtilizationBandMock, UtilizationZeroFunding, UtilizationIndexPricing} from "../../mocks/Utilization.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -533,5 +537,297 @@ contract UtilizationTest is Base {
         assertEq(perp.solvencyState().badDebt, 0);
         assertLe(perp.feeFund().insurance, 10e6);
         assertEq(perp.accountedTvl(), USDC.balanceOf(address(perp)));
+    }
+
+    uint256 internal fundedNonce;
+    uint256 internal constant DEPLOY_MAX_UTIL_FEE = 0.1e18;
+
+    function test_rewards_ConserveTakerPaymentsAndMatchPreview() public {
+        perp = _createMarket(_defaultModules(), "rewardConservation");
+        uint256[4] memory makers = [
+            _openFundedMaker(38700, 39540, 335e6, 400e6),
+            _openFundedMaker(36870, 38700, 200e6, 400e6),
+            _openFundedMaker(39540, 40950, 200e6, 400e6),
+            _openFundedMaker(45000, 45600, 50e6, 400e6)
+        ];
+        uint256[2] memory takers = [_openFundedTaker(50e6, 0.3e6), _openFundedTaker(50e6, -0.2e6)];
+
+        uint256 timestamp = block.timestamp;
+        uint256 credited;
+        uint256 paid;
+        uint256 reserved;
+        for (uint256 step; step < 4; ++step) {
+            uint256[4] memory before;
+            for (uint256 i; i < 4; ++i) {
+                before[i] = perp.previewPosition(makers[i]).pendingLpFees;
+            }
+            (uint256 paidBefore, uint256 reservedBefore) = _takerUtil(takers);
+            timestamp += 3 hours;
+            vm.warp(timestamp);
+            uint256[4] memory previewed;
+            for (uint256 i; i < 4; ++i) {
+                previewed[i] = perp.previewPosition(makers[i]).pendingLpFees;
+            }
+            perp.touch();
+            for (uint256 i; i < 4; ++i) {
+                uint256 accrued = perp.previewPosition(makers[i]).pendingLpFees;
+                assertEq(accrued, previewed[i], "preview must equal accrued");
+                credited += accrued - before[i];
+            }
+            (uint256 paidAfter, uint256 reservedAfter) = _takerUtil(takers);
+            paid += paidAfter - paidBefore;
+            reserved += reservedAfter - reservedBefore;
+        }
+        assertEq(perp.previewPosition(makers[3]).pendingLpFees, 0, "out-of-band range earns nothing");
+        assertGt(credited, 0);
+        assertLe(credited, paid - reserved, "makers credited more than takers paid");
+        assertLe(paid - reserved - credited, 50, "reward leakage beyond rounding");
+    }
+
+    function test_rewards_PreviewMatchesAccrualAcrossSwapsAndSettlement() public {
+        perp = _createMarket(_defaultModules(), "rewardParity");
+        uint256[3] memory makers = [
+            _openFundedMaker(38700, 39540, 335e6, 400e6),
+            _openFundedMaker(36870, 38700, 200e6, 400e6),
+            _openFundedMaker(39540, 40950, 200e6, 400e6)
+        ];
+        _openFundedTaker(50e6, 0.3e6);
+        _openFundedTaker(50e6, -0.2e6);
+
+        uint256 timestamp = block.timestamp;
+        for (uint256 step; step < 6; ++step) {
+            timestamp += 2 hours;
+            vm.warp(timestamp);
+            if (step % 2 == 1) {
+                _openFundedTaker(50e6, step == 3 ? int256(-0.25e6) : int256(0.15e6));
+                timestamp += 1 hours;
+                vm.warp(timestamp);
+            }
+            uint256[3] memory previewed;
+            for (uint256 i; i < 3; ++i) {
+                previewed[i] = perp.previewPosition(makers[i]).pendingLpFees;
+            }
+            perp.touch();
+            for (uint256 i; i < 3; ++i) {
+                assertEq(perp.previewPosition(makers[i]).pendingLpFees, previewed[i], "preview must equal accrued");
+            }
+        }
+        for (uint256 i; i < 3; ++i) {
+            PositionPreview memory preview = perp.previewPosition(makers[i]);
+            assertGt(preview.pendingLpFees, 0, "in-band maker earned");
+            vm.prank(perp.positionOwner(makers[i]));
+            perp.adjustMaker(AdjustMakerParams(makers[i], 0, 0, 0, 0, EXPIRE_AFTER));
+            assertEq(int256(uint256(perp.positions(makers[i]).margin)), preview.settledMargin, "settles the preview");
+        }
+    }
+
+    function test_refresh_IndexMoveBeyondBandZeroesBothSides() public {
+        Modules memory m = _defaultModules();
+        m.pricing = new RealPricing(address(this), 0.1e18);
+        m.priceImpact = new PriceImpact(address(this), 0.02e18);
+        m.fees = _deployFees();
+        perp = _createMarket(m, "indexLeavesBand");
+        _openFundedMaker(38700, 39540, 3_350e6, 4_000e6);
+        uint256[2] memory takers = [_openFundedTaker(50e6, 0.3e6), _openFundedTaker(50e6, -0.3e6)];
+
+        uint256 snapshot = vm.snapshotState();
+        updateBeacon(INITIAL_INDEX * 1015 / 1000);
+        perp.touch();
+        assertGt(perp.capacity().long, 0);
+        assertGt(perp.capacity().short, 0);
+        assertLt(perp.rates().longUtilFeePerDay, DEPLOY_MAX_UTIL_FEE);
+        uint256 paidInside = _utilOverOneHour(takers);
+        vm.revertToState(snapshot);
+
+        uint256[2] memory moves = [uint256(1025), 1050];
+        for (uint256 i; i < 2; ++i) {
+            snapshot = vm.snapshotState();
+            updateBeacon(INITIAL_INDEX * moves[i] / 1000);
+            perp.touch();
+            assertEq(perp.capacity().long, 0);
+            assertEq(perp.capacity().short, 0);
+            assertEq(perp.rates().longUtilFeePerDay, DEPLOY_MAX_UTIL_FEE);
+            assertEq(perp.rates().shortUtilFeePerDay, DEPLOY_MAX_UTIL_FEE);
+            assertGt(_utilOverOneHour(takers), 20 * paidInside, "both sides pay the maximum rate");
+            vm.revertToState(snapshot);
+        }
+    }
+
+    function test_capacity_IgnoresCheapFarBelowRange() public {
+        Modules memory m = _defaultModules();
+        m.fees = _deployFees();
+        perp = _createMarket(m, "cheapFarRange");
+        uint256 near = _openFundedMaker(38700, 39540, 335e6, 400e6);
+        uint256 taker = _openFundedTaker(50e6, -0.7e6);
+        uint128 capacityBefore = perp.capacity().short;
+        uint64 feeBefore = perp.rates().shortUtilFeePerDay;
+        (uint128 longCloseBefore,) = perp.physicalCloseCapacity();
+
+        uint256 attacker = _openFarBelowRange();
+        assertEq(perp.capacity().short, capacityBefore);
+        assertEq(perp.rates().shortUtilFeePerDay, feeBefore);
+        (uint128 longCloseAfter,) = perp.physicalCloseCapacity();
+        assertGt(longCloseAfter - longCloseBefore, 1e12, "physical close capacity still counts it");
+
+        uint256 nearBefore = perp.previewPosition(near).pendingLpFees;
+        vm.warp(block.timestamp + 1 days);
+        perp.touch();
+        assertApproxEqAbs(
+            perp.previewPosition(near).pendingLpFees - nearBefore, perp.previewPosition(taker).pendingUtil, 1
+        );
+        assertEq(perp.previewPosition(attacker).pendingLpFees, 0);
+    }
+
+    function test_physicalCapacity_OutOfBandLiquidityLetsInBandMakerWithdraw() public {
+        Modules memory m = _defaultModules();
+        m.fees = _deployFees();
+        perp = _createMarket(m, "strandedLong");
+        uint256 below = _openFundedMaker(38700, 39540, 335e6, 400e6);
+        _openFundedMaker(39540, 40080, 335e6, 400e6);
+        uint256 longTaker = _openFundedTaker(50e6, 0.3e6);
+
+        uint256 snapshot = vm.snapshotState();
+        vm.prank(perp.positionOwner(below));
+        vm.expectRevert(LongCloseCapacityExceeded.selector);
+        perp.adjustMaker(AdjustMakerParams(below, 0, -int128(335e6), 0, 0, EXPIRE_AFTER));
+        vm.revertToState(snapshot);
+
+        _openFarBelowRange();
+        vm.prank(perp.positionOwner(below));
+        perp.adjustMaker(AdjustMakerParams(below, 0, -int128(335e6), 0, 0, EXPIRE_AFTER));
+        assertEq(perp.capacity().long, 0);
+        assertEq(perp.rates().longUtilFeePerDay, DEPLOY_MAX_UTIL_FEE);
+
+        vm.prank(perp.positionOwner(longTaker));
+        vm.expectRevert(PriceImpactTooHigh.selector);
+        perp.adjustTaker(AdjustTakerParams(longTaker, 0, -0.3e6, 0, type(uint256).max, true, EXPIRE_AFTER));
+
+        PositionPreview memory before = perp.previewPosition(longTaker);
+        vm.warp(block.timestamp + 1 days);
+        perp.touch();
+        PositionPreview memory afterDay = perp.previewPosition(longTaker);
+        uint256 paid = afterDay.pendingUtil - before.pendingUtil;
+        assertApproxEqRel(paid, afterDay.value / 10, 0.01e18, "10% of notional per day");
+        assertApproxEqAbs(afterDay.pendingReserveUtil - before.pendingReserveUtil, paid, 1, "all to the reserve");
+    }
+
+    function test_touchGas_BoundedByTicksInBand() public {
+        Modules memory m = _defaultModules();
+        m.priceImpact = new PriceImpact(address(this), 0.1e18);
+        perp = _createMarket(m, "touchGas");
+        _openFundedMaker(36870, 40950, 2_000e6, 4_000e6);
+        _openFundedTaker(50e6, 0.3e6);
+        _openFundedTaker(50e6, -0.3e6);
+        for (uint256 i; i < 64; ++i) {
+            int24 tickLower = int24(38100) + int24(int256(i)) * 30;
+            if (tickLower >= 39090 && tickLower < 39150) continue;
+            _openFundedMaker(tickLower, tickLower + 30, 1e6, 5e6);
+        }
+        vm.warp(block.timestamp + 1 hours);
+        uint256 first = _coldTouchGas();
+        uint256 sameBlock = _coldTouchGas();
+        assertLt(sameBlock, first, "same-block touch skips reward distribution");
+        assertLt(first, 3_000_000);
+        assertLt(sameBlock, 1_000_000);
+    }
+
+    function _defaultModules() internal view returns (Modules memory) {
+        return Modules({
+            beacon: modules.beacon,
+            fees: FEES,
+            funding: FUNDING,
+            marginRatios: MARGIN_RATIOS,
+            priceImpact: PRICE_IMPACT,
+            pricing: PRICING
+        });
+    }
+
+    function _deployFees() internal returns (RealFees) {
+        return new RealFees(
+            address(this),
+            100,
+            1000,
+            RealFees.LpFeeConfig({
+                startFee: 5000,
+                targetFee: 100,
+                liquidityDecay: 15000000,
+                volatilityScaler: 200000,
+                maxFeeMultiplier: 1500000
+            }),
+            0.8e18,
+            0.0125e18,
+            0.45e18,
+            5000
+        );
+    }
+
+    function _createMarket(Modules memory m, bytes32 salt) internal returns (Perp) {
+        return Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER, address(marketGovernor), m, EMA_WINDOW, LATENCY, salt, openWithdrawalConfig()
+            )
+        );
+    }
+
+    function _openFarBelowRange() internal returns (uint256) {
+        uint160 sqrtLower = TickMath.getSqrtPriceAtTick(MIN_TICK);
+        uint160 sqrtUpper = TickMath.getSqrtPriceAtTick(MIN_TICK + TICK_SPACING);
+        return _openFundedMaker(
+            MIN_TICK,
+            MIN_TICK + TICK_SPACING,
+            LiquidityAmounts.getLiquidityForAmount1(sqrtLower, sqrtUpper, 5e6),
+            uint128(MIN_OPENING_MARGIN)
+        );
+    }
+
+    function _takerUtil(uint256[2] memory takers) internal view returns (uint256 paid, uint256 reserved) {
+        for (uint256 i; i < 2; ++i) {
+            PositionPreview memory preview = perp.previewPosition(takers[i]);
+            paid += preview.pendingUtil;
+            reserved += preview.pendingReserveUtil;
+        }
+    }
+
+    function _utilOverOneHour(uint256[2] memory takers) internal returns (uint256) {
+        (uint256 paidBefore,) = _takerUtil(takers);
+        vm.warp(block.timestamp + 1 hours);
+        perp.touch();
+        (uint256 paidAfter,) = _takerUtil(takers);
+        return paidAfter - paidBefore;
+    }
+
+    function _coldTouchGas() internal returns (uint256 used) {
+        vm.cool(address(perp));
+        vm.cool(address(POOL_MANAGER));
+        uint256 start = gasleft();
+        perp.touch();
+        used = start - gasleft();
+    }
+
+    function _openFundedMaker(int24 tickLower, int24 tickUpper, uint128 liquidity, uint128 margin)
+        internal
+        returns (uint256 posId)
+    {
+        address holder = address(uint160(0xA0A0000 + ++fundedNonce));
+        deal(USDC, holder, margin);
+        vm.startPrank(holder);
+        USDC.safeApprove(address(perp), margin);
+        posId = perp.openMaker(
+            OpenMakerParams(holder, margin, tickLower, tickUpper, liquidity, MAX_AMT0_IN, MAX_AMT1_IN, EXPIRE_AFTER)
+        );
+        vm.stopPrank();
+    }
+
+    function _openFundedTaker(uint128 margin, int256 perpDelta) internal returns (uint256 posId) {
+        address holder = address(uint160(0xB0B0000 + ++fundedNonce));
+        deal(USDC, holder, margin);
+        vm.startPrank(holder);
+        USDC.safeApprove(address(perp), margin);
+        posId = perp.openTaker(
+            OpenTakerParams(
+                holder, margin, perpDelta, perpDelta > 0 ? type(uint256).max : 0, type(uint256).max, EXPIRE_AFTER
+            )
+        );
+        vm.stopPrank();
     }
 }

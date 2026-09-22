@@ -799,4 +799,27 @@ contract AdjustMakerTest is Base {
         assertGe(longClose, perp.openInterest().long);
         assertGe(shortClose, perp.openInterest().short);
     }
+
+    function test_adjustMaker_RevertWhen_SoleMakerFullExitLeavesRoundingDust() public {
+        perp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER,
+                address(marketGovernor),
+                modules,
+                EMA_WINDOW,
+                LATENCY,
+                "soleMakerDust",
+                openWithdrawalConfig()
+            )
+        );
+        address holder = makeAddr("soleMaker");
+        deal(USDC, holder, 400e6);
+        vm.startPrank(holder);
+        USDC.safeApprove(address(perp), 400e6);
+        uint256 posId =
+            perp.openMaker(OpenMakerParams(holder, 400e6, 38700, 39540, 335e6, MAX_AMT0_IN, MAX_AMT1_IN, EXPIRE_AFTER));
+        vm.expectRevert(ShortCloseCapacityExceeded.selector);
+        perp.adjustMaker(AdjustMakerParams(posId, 0, -int128(335e6), 0, 0, EXPIRE_AFTER));
+        vm.stopPrank();
+    }
 }
