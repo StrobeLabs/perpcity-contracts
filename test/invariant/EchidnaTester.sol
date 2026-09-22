@@ -2,6 +2,7 @@
 pragma solidity 0.8.30;
 
 import {PerpProperties} from "./properties/PerpProperties.sol";
+import {Test} from "forge-std/Test.sol";
 
 contract EchidnaTester is PerpProperties {
     constructor() {
@@ -154,5 +155,93 @@ contract EchidnaTester is PerpProperties {
 
     function echidna_valueWithinBalanceSheet() public view returns (bool) {
         return property_valueWithinBalanceSheet();
+    }
+
+    function unexpectedSelector() public view returns (bytes4) {
+        return unexpectedRevertSelector;
+    }
+}
+
+contract InvariantForgeRunner is Test {
+    EchidnaTester internal tester;
+
+    function setUp() public {
+        tester = new EchidnaTester();
+        bytes4[] memory selectors = new bytes4[](29);
+        selectors[0] = bytes4(keccak256("openMaker(uint256,uint128,uint128,int24,int24,uint256)"));
+        selectors[1] = bytes4(keccak256("adjustMaker(uint256,int128,int128)"));
+        selectors[2] = bytes4(keccak256("liquidateMaker(uint256,uint256,uint128)"));
+        selectors[3] = bytes4(keccak256("backstopMaker(uint256,uint256,uint128)"));
+        selectors[4] = bytes4(keccak256("openTaker(uint256,uint128,int256)"));
+        selectors[5] = bytes4(keccak256("adjustTaker(uint256,int128,int256,bool)"));
+        selectors[6] = bytes4(keccak256("liquidateTaker(uint256,uint256,uint128)"));
+        selectors[7] = bytes4(keccak256("backstopTaker(uint256,uint256,uint128)"));
+        selectors[8] = bytes4(keccak256("donate(uint128)"));
+        selectors[9] = bytes4(keccak256("touch()"));
+        selectors[10] = bytes4(keccak256("syncProtocolFee()"));
+        selectors[11] = bytes4(keccak256("collectCreatorFees(uint256)"));
+        selectors[12] = bytes4(keccak256("collectProtocolFees(uint256)"));
+        selectors[13] = bytes4(keccak256("setPermissionlessDonationsEnabled(bool)"));
+        selectors[14] = bytes4(keccak256("lowerTvlCap(uint256)"));
+        selectors[15] = bytes4(keccak256("setTvlCap(uint256)"));
+        selectors[16] = bytes4(keccak256("createBadDebtScenario(uint256,uint256)"));
+        selectors[17] = bytes4(keccak256("advanceTime(uint256)"));
+        selectors[18] = bytes4(keccak256("moveIndex(uint256)"));
+        selectors[19] = bytes4(keccak256("release(uint256)"));
+        selectors[20] = bytes4(keccak256("pauseReleases()"));
+        selectors[21] = bytes4(keccak256("unpauseReleases()"));
+        selectors[22] = bytes4(keccak256("pauseClaim(uint256)"));
+        selectors[23] = bytes4(keccak256("unpauseClaim(uint256)"));
+        selectors[24] = bytes4(keccak256("reduceClaim(uint256,uint256)"));
+        selectors[25] = bytes4(keccak256("lowerRateLimit(uint128,uint128)"));
+        selectors[26] = bytes4(keccak256("increaseChallengeWindow(uint48)"));
+        selectors[27] = bytes4(keccak256("setRateLimit(uint128,uint128)"));
+        selectors[28] = bytes4(keccak256("setChallengeWindow(uint48)"));
+        targetContract(address(tester));
+        targetSelector(FuzzSelector({addr: address(tester), selectors: selectors}));
+    }
+
+    /// forge-config: default.invariant.runs = 32
+    /// forge-config: default.invariant.depth = 100
+    /// forge-config: default.invariant.fail-on-revert = false
+    function invariant_echidnaProperties() public view {
+        assertEq(tester.unexpectedSelector(), bytes4(0), "unexpected revert selector");
+        assertTrue(tester.echidna_noUnexpectedRevert(), "noUnexpectedRevert");
+        assertTrue(tester.echidna_solvency(), "solvency");
+        assertTrue(tester.echidna_accountedTvlWithinCap(), "accountedTvlWithinCap");
+        assertTrue(tester.echidna_capacityGeqOi(), "capacityGeqOi");
+        assertTrue(tester.echidna_physicalCapacityGeqOi(), "physicalCapacityGeqOi");
+        assertTrue(tester.echidna_physicalLedgerMatchesLiveReference(), "physicalLedgerMatchesLiveReference");
+        assertTrue(tester.echidna_physicalLedgerMatchesPoolTraversal(), "physicalLedgerMatchesPoolTraversal");
+        assertTrue(tester.echidna_marginRatioOrdering(), "marginRatioOrdering");
+        assertTrue(tester.echidna_activePositionsHaveOwners(), "activePositionsHaveOwners");
+        assertTrue(tester.echidna_activePositionsHavePositiveMargin(), "activePositionsHavePositiveMargin");
+        assertTrue(tester.echidna_tickRangeValid(), "tickRangeValid");
+        assertTrue(tester.echidna_closedPositionsHaveNoOwner(), "closedPositionsHaveNoOwner");
+        assertTrue(tester.echidna_bucketAvailableLeqCapacity(), "bucketAvailableLeqCapacity");
+        assertTrue(tester.echidna_claimBookMatchesReserved(), "claimBookMatchesReserved");
+        assertTrue(tester.echidna_controllerCoversReserved(), "controllerCoversReserved");
+        assertTrue(tester.echidna_opensMatchNextPosId(), "opensMatchNextPosId");
+        assertTrue(tester.echidna_releasesBounded(), "releasesBounded");
+        assertTrue(tester.echidna_reducesBounded(), "reducesBounded");
+        assertTrue(tester.echidna_perpUsdcBoundedByIngress(), "perpUsdcBoundedByIngress");
+        assertTrue(tester.echidna_tradingInventoryConserved(), "tradingInventoryConserved");
+        assertTrue(tester.echidna_realizedDeficitsReconcile(), "realizedDeficitsReconcile");
+        assertTrue(tester.echidna_badDebtExcludesInsurance(), "badDebtExcludesInsurance");
+        assertTrue(tester.echidna_nextPosIdNeverDecreases(), "nextPosIdNeverDecreases");
+        assertTrue(tester.echidna_oiAndCapacityMatchPositions(), "oiAndCapacityMatchPositions");
+        assertTrue(tester.echidna_usdcConserved(), "usdcConserved");
+        assertTrue(tester.echidna_poolPriceWithinSwapBand(), "poolPriceWithinSwapBand");
+        assertTrue(tester.echidna_closedPositionsAreEmpty(), "closedPositionsAreEmpty");
+        assertTrue(tester.echidna_makerTicksAligned(), "makerTicksAligned");
+        assertTrue(tester.echidna_cumulativesNeverDecrease(), "cumulativesNeverDecrease");
+        assertTrue(tester.echidna_claimsWellFormed(), "claimsWellFormed");
+        assertTrue(tester.echidna_claimTransitionsValid(), "claimTransitionsValid");
+        assertTrue(tester.echidna_closedNeverReactivated(), "closedNeverReactivated");
+        assertTrue(tester.echidna_fundingConserved(), "fundingConserved");
+        assertTrue(tester.echidna_fundingStateMatchesPositions(), "fundingStateMatchesPositions");
+        assertTrue(tester.echidna_activeEquityCovered(), "activeEquityCovered");
+        assertTrue(tester.echidna_priceImpactBandRespected(), "priceImpactBandRespected");
+        assertTrue(tester.echidna_valueWithinBalanceSheet(), "valueWithinBalanceSheet");
     }
 }

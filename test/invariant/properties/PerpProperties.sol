@@ -59,17 +59,11 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         uint256 perpUsdc = SafeTransferLib.balanceOf(USDC, address(perp));
         SolvencyState memory solvency = perp.solvencyState();
         FeeFund memory feeFund = perp.feeFund();
-
         uint256 accounted = uint256(solvency.totalMargin) + uint256(feeFund.insurance) + uint256(feeFund.creatorFees)
             + uint256(feeFund.protocolFees);
-        if (accounted <= perpUsdc) return true;
-        return accounted - perpUsdc <= SOLVENCY_ROUNDING_TOLERANCE;
+        return perpUsdc == accounted + initialPerpUsdc;
     }
 
-    /// @dev The TVL hard cap: accounted custody (perp buckets plus controller escrow) never exceeds the
-    /// cap. Ingress reverts above it, everything else moves value between buckets or out of the market,
-    /// and the suite's `lowerTvlCap` / `setTvlCap` handlers never set the cap below current TVL -- so the
-    /// bound holds globally. The solvency rounding tolerance absorbs micro-volume fee rounding dust.
     function property_accountedTvlWithinCap() internal view returns (bool) {
         return perp.accountedTvl() <= perp.tvlCap() + SOLVENCY_ROUNDING_TOLERANCE;
     }

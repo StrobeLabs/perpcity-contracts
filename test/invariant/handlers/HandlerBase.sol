@@ -22,6 +22,7 @@ import {
 abstract contract HandlerBase is Setup, StdUtils {
     /// @dev Set when a handler revert's selector is not on that call's allowlist.
     bool internal unexpectedRevert;
+    bytes4 internal unexpectedRevertSelector;
 
     /// @dev Impersonated sender for the in-flight handler call. Preconditions assign it; `_call` pranks it.
     address internal caller;

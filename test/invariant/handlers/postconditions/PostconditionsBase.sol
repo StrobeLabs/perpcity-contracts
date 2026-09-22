@@ -2,7 +2,6 @@
 pragma solidity 0.8.30;
 
 import {HandlerBase} from "../HandlerBase.sol";
-import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {CustomRevert} from "@uniswap/v4-core/src/libraries/CustomRevert.sol";
 import {Pool} from "@uniswap/v4-core/src/libraries/Pool.sol";
@@ -25,6 +24,7 @@ abstract contract PostconditionsBase is HandlerBase {
             if (sel == allowed[i]) return;
         }
         unexpectedRevert = true;
+        unexpectedRevertSelector = sel;
     }
 
     /// @dev PoolManager wraps unlock-callback failures as `WrappedError(target, selector, reason, details)`.
@@ -44,7 +44,7 @@ abstract contract PostconditionsBase is HandlerBase {
     }
 
     function _perpWriteErrors() internal pure returns (bytes4[] memory e) {
-        e = new bytes4[](39);
+        e = new bytes4[](36);
         e[0] = StaleBeaconIndex.selector;
         e[1] = BeaconIndexUnreadable.selector;
         e[2] = PriceOutsideRange.selector;
@@ -71,19 +71,16 @@ abstract contract PostconditionsBase is HandlerBase {
         e[23] = PositionDoesNotExist.selector;
         e[24] = NonMakerPosition.selector;
         e[25] = NonTakerPosition.selector;
-        e[26] = SafeCastLib.Overflow.selector;
-        e[27] = SafeTransferLib.TransferFailed.selector;
-        e[28] = SafeTransferLib.TransferFromFailed.selector;
-        e[29] = Pool.TickLiquidityOverflow.selector;
-        e[30] = TickMath.InvalidTick.selector;
-        e[31] = Pool.TicksMisordered.selector;
-        e[32] = Pool.TickLowerOutOfBounds.selector;
-        e[33] = Pool.TickUpperOutOfBounds.selector;
-        e[34] = AggregateSwapFeesTooHigh.selector;
-        e[35] = NoSystemFunds.selector;
-        e[36] = LongCloseCapacityExceeded.selector;
-        e[37] = ShortCloseCapacityExceeded.selector;
-        e[38] = MaxTotalFeeExceeded.selector;
+        e[26] = SafeTransferLib.TransferFromFailed.selector;
+        e[27] = Pool.TickLiquidityOverflow.selector;
+        e[28] = TickMath.InvalidTick.selector;
+        e[29] = Pool.TicksMisordered.selector;
+        e[30] = Pool.TickLowerOutOfBounds.selector;
+        e[31] = Pool.TickUpperOutOfBounds.selector;
+        e[32] = AggregateSwapFeesTooHigh.selector;
+        e[33] = LongCloseCapacityExceeded.selector;
+        e[34] = ShortCloseCapacityExceeded.selector;
+        e[35] = MaxTotalFeeExceeded.selector;
     }
 
     /// @dev Signs a beacon update and touches the market so a subsequent time warp does not stale the index.
