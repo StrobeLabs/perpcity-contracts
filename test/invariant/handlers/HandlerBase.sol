@@ -1,17 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {IWithdrawalController} from "src/interfaces/IWithdrawalController.sol";
-import {Setup} from "../Setup.sol";
-import {IHevm} from "../Hevm.sol";
+import {FlowAccounting} from "./FlowAccounting.sol";
 import {StdUtils} from "forge-std/StdUtils.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {USDC, POOL_MANAGER, MIN_TICK, MAX_TICK, TICK_SPACING} from "src/libraries/Constants.sol";
 import {TestnetUSDC} from "../../utils/TestnetUSDC.sol";
-import {Cumulatives, Position, PositionPreview, SwapResult} from "src/libraries/Structs.sol";
+import {Perp} from "src/Perp.sol";
+import {PerpUtilizationLogic} from "src/libraries/PerpUtilizationLogic.sol";
+import {Capacity, Cumulatives, OpenInterest, Position, PositionPreview} from "src/libraries/Structs.sol";
 
-abstract contract HandlerBase is Setup, StdUtils {
+abstract contract HandlerBase is FlowAccounting, StdUtils {
     /// @dev Set when a handler revert's selector is not on that call's allowlist.
     bool internal unexpectedRevert;
     bytes4 internal unexpectedRevertSelector;
@@ -40,6 +39,8 @@ abstract contract HandlerBase is Setup, StdUtils {
     uint256 internal preNextPosId;
     uint40 internal preLastTouch;
     Cumulatives internal preCumls;
+    OpenInterest private preOi;
+    Capacity private preCap;
 
     uint256 internal constant TICK_INDEX_MAX = uint256(int256((MAX_TICK - MIN_TICK) / TICK_SPACING));
 
@@ -47,70 +48,47 @@ abstract contract HandlerBase is Setup, StdUtils {
         preNextPosId = perp.nextPosId();
         preLastTouch = perp.rates().lastTouch;
         preCumls = perp.cumulatives();
-        hevm.recordLogs();
+        preOi = perp.openInterest();
+        preCap = perp.capacity();
+        Flow memory flow = _beforeFlow(target, data);
         hevm.startPrank(caller);
         (success, returnData) = target.call(data);
         hevm.stopPrank();
         store.observeFunding(perp.cumulatives().fundingX96);
-        IHevm.Log[] memory logs = hevm.getRecordedLogs();
         if (success) {
-            _recordBadDebtFlows(logs);
-            _recordPayouts(logs);
-        }
-    }
-
-    /// @dev Records the bad-debt flows a successful Perp call reported (see Store): the deficit and consumed insurance
-    /// of each BadDebtAccounted, the haircut of each LossSocialized, and the swap insurance fee in each Taker* event's
-    /// SwapResult.
-    function _recordBadDebtFlows(IHevm.Log[] memory logs) internal {
-        for (uint256 i; i < logs.length; i++) {
-            if (logs[i].emitter != address(perp) || logs[i].topics.length == 0) continue;
-            bytes32 sig = logs[i].topics[0];
-            bytes memory data = logs[i].data;
-            if (sig == IPerp.BadDebtAccounted.selector) {
-                (uint256 booked, uint256 insuranceConsumed,,) = abi.decode(data, (uint256, uint256, uint256, uint128));
-                store.recordRealization(booked, insuranceConsumed);
-            } else if (sig == IPerp.LossSocialized.selector) {
-                (, uint256 feeCharged,) = abi.decode(data, (uint256, uint256, uint128));
-                store.addRepaid(feeCharged);
-            } else if (sig == IPerp.TakerOpened.selector) {
-                (,, SwapResult memory sr) = abi.decode(data, (uint256, uint128, SwapResult));
-                store.addInsuranceIn(sr.insuranceFeeAmt);
-            } else if (sig == IPerp.TakerAdjusted.selector || sig == IPerp.TakerClosed.selector) {
-                (,, SwapResult memory sr,, uint256 util) =
-                    abi.decode(data, (uint256, int128, SwapResult, int256, uint256));
-                store.addInsuranceIn(sr.insuranceFeeAmt);
-                store.recordTakerUtilization(util);
-            } else if (sig == IPerp.TakerBackstopped.selector) {
-                (,,,, uint256 util) = abi.decode(data, (uint256, uint128, address, int256, uint256));
-                store.recordTakerUtilization(util);
-            } else if (sig == IPerp.UtilizationReserveRealized.selector) {
-                (uint256 amount,,) = abi.decode(data, (uint256, uint256, uint256));
-                store.addInsuranceIn(amount);
-                store.recordReserveUtilization(amount);
-            } else if (sig == IPerp.UtilizationAccrued.selector) {
-                (,,,, uint256 longReward, uint256 shortReward,,) =
-                    abi.decode(data, (uint128, uint128, uint128, uint128, uint256, uint256, uint256, uint256));
-                store.recordUtilizationAccrual(longReward + shortReward);
+            _recordUtilizationFlows(flow);
+            if (address(this).code.length == 0) {
+                // Constructor startup probe: runtime code is not deployed yet.
+                _afterFlow(flow);
+            } else {
+                try this.checkFlow(flow) {}
+                catch {
+                    flowMismatch = true;
+                }
             }
         }
     }
 
-    /// @dev Books every accounted USDC exit a successful call reported through the controller: instant payouts,
-    /// claim releases, and the refunded part of claim reductions.
-    function _recordPayouts(IHevm.Log[] memory logs) internal {
-        for (uint256 i; i < logs.length; i++) {
-            if (logs[i].emitter != address(controller) || logs[i].topics.length == 0) continue;
-            bytes32 sig = logs[i].topics[0];
-            bytes memory data = logs[i].data;
-            if (sig == IWithdrawalController.InstantPayout.selector) {
-                (uint128 amount,) = abi.decode(data, (uint128, uint128));
-                store.recordUsdcOut(amount);
-            } else if (sig == IWithdrawalController.ClaimReleased.selector) {
-                store.recordUsdcOut(abi.decode(data, (uint128)));
-            } else if (sig == IWithdrawalController.ClaimReduced.selector) {
-                (uint128 oldAmount, uint128 newAmount,,) = abi.decode(data, (uint128, uint128, bytes32, address));
-                store.recordUsdcOut(oldAmount - newAmount);
+    /// @dev Reconstructs utilization allocation and settlement from pre/post state. Accrual uses the pre-action
+    /// OI/capacity snapshot, exactly as PerpUtilizationLogic does before the action mutates either ledger.
+    function _recordUtilizationFlows(Flow memory flow) private {
+        Cumulatives memory postCumls = perp.cumulatives();
+        uint256 longFeeX96 = postCumls.longUtilPaymentsX96 - preCumls.longUtilPaymentsX96;
+        uint256 shortFeeX96 = postCumls.shortUtilPaymentsX96 - preCumls.shortUtilPaymentsX96;
+        if (longFeeX96 != 0 || shortFeeX96 != 0) {
+            (uint256 longReward,) = PerpUtilizationLogic.split(longFeeX96, preOi.long, preCap.long);
+            (uint256 shortReward,) = PerpUtilizationLogic.split(shortFeeX96, preOi.short, preCap.short);
+            store.recordUtilizationAccrual(longReward + shortReward);
+        }
+
+        bytes4 selector = flow.selector;
+        bool settles = selector == Perp.adjustTaker.selector || selector == Perp.liquidateTaker.selector
+            || selector == Perp.backstopTaker.selector;
+        if (settles) {
+            store.recordTakerUtilization(flow.preview.pendingUtil);
+            if (flow.preview.pendingReserveUtil != 0) {
+                store.addInsuranceIn(flow.preview.pendingReserveUtil);
+                store.recordReserveUtilization(flow.preview.pendingReserveUtil);
             }
         }
     }

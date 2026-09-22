@@ -4,6 +4,8 @@ pragma solidity 0.8.30;
 import "./preconditions/PreconditionsPerp.sol";
 import {PostconditionsPerp} from "./postconditions/PostconditionsPerp.sol";
 import {Perp} from "src/Perp.sol";
+import {MIN_TICK, MAX_TICK, TICK_SPACING} from "src/libraries/Constants.sol";
+import {FlatMarginRatios} from "../../utils/PerpTestModules.sol";
 import {AdjustMakerParams, AdjustTakerParams, OpenMakerParams, OpenTakerParams} from "src/libraries/Structs.sol";
 
 abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
@@ -161,6 +163,112 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         (bool liqOk, bytes memory liqRd) =
             _call(address(perp), abi.encodeCall(Perp.liquidateTaker, (takerId, liquidationFeeRecipient, amount)));
         _liquidateTakerPostconditions(liqOk, liqRd, takerId);
+    }
+
+    /// @dev Seeds a two-spacing range around the live tick so later taker actions cross initialized ticks
+    /// instead of almost always remaining inside broad ranges.
+    function openNarrowMaker(uint256 actorSeed) public {
+        OpenMakerParams memory p = _openMakerPreconditions(actorSeed, 1000e6, 1e7, 0, 0, 1);
+        if (p.holder == address(0)) return;
+
+        (int24 tick,,,) = perp.poolState();
+        int24 aligned = tick - (tick % TICK_SPACING);
+        if (aligned <= MIN_TICK || aligned >= MAX_TICK) return;
+        p.tickLower = aligned - TICK_SPACING;
+        p.tickUpper = aligned + TICK_SPACING;
+        _execOpenMaker(p);
+    }
+
+    /// @dev Deterministically seeds otherwise rare risk states, then applies one transition. The choices cover
+    /// partial/full maker liquidation, taker partial liquidation/backstop, maker backstop, a cash-only maker
+    /// close, and conversion after adverse accrual. Existing global properties judge every result.
+    function exerciseLiquidationPaths(uint256 choice) public {
+        choice %= 7;
+
+        uint256 makerId;
+        uint256 takerId;
+        if (choice == 4) {
+            OpenMakerParams memory cashMaker = _openMakerPreconditions(choice, 200e6, 5e8, 0, 0, 2);
+            if (cashMaker.holder == address(0)) return;
+            (bool openOk, bytes memory openRd) = _execOpenMaker(cashMaker);
+            if (!openOk) return;
+            makerId = abi.decode(openRd, (uint256));
+        } else {
+            (OpenMakerParams memory maker, OpenMakerParams memory maker2, OpenTakerParams memory taker,) =
+                _createBadDebtScenarioPreconditions(choice, choice + 1);
+            if (maker.holder == address(0)) return;
+            bool bookOk;
+            (makerId, takerId, bookOk) = _openBadDebtBook(maker, maker2, taker);
+            if (!bookOk) return;
+        }
+
+        if (choice == 6) _moveIndexAndAccrue(INITIAL_INDEX * 3 / 2, 1 days);
+        if (!_installRiskRatios()) return;
+
+        address feeRecipient = actors.pick(choice + 1);
+        address actor = actors.pick(choice + 2);
+        if (feeRecipient == address(0) || actor == address(0)) return;
+
+        if (choice == 0) {
+            _scenarioLiquidateMaker(makerId, perp.makerDetails(makerId).liquidity / 10, actor, feeRecipient);
+        } else if (choice == 1 || choice == 4 || choice == 6) {
+            _scenarioLiquidateMaker(makerId, perp.makerDetails(makerId).liquidity, actor, feeRecipient);
+        } else if (choice == 2) {
+            _scenarioBackstopTaker(takerId, actor, actors.pick(3));
+        } else if (choice == 3) {
+            int256 amount0 = perp.positions(takerId).delta.amount0();
+            uint128 amount = uint128(uint256(amount0 < 0 ? -amount0 : amount0) / 2);
+            _scenarioLiquidateTaker(takerId, amount, actor, feeRecipient);
+        } else {
+            _scenarioBackstopMaker(makerId, actor, actors.pick(3));
+        }
+    }
+
+    function _installRiskRatios() private returns (bool ok) {
+        FlatMarginRatios riskRatios = new FlatMarginRatios(4e6, 3e6, 2e6, 4e6, 3e6, 2e6);
+        caller = governor;
+        bytes memory rd;
+        (ok, rd) = _call(address(perp), abi.encodeCall(Perp.setMarginRatiosModule, (riskRatios)));
+        _perpWritePostconditions(ok, rd);
+    }
+
+    function _scenarioLiquidateMaker(uint256 posId, uint128 amount, address actor, address feeRecipient) private {
+        _snapshotQuote(posId);
+        _snapshotFunding(posId);
+        caller = actor;
+        (bool ok, bytes memory rd) =
+            _call(address(perp), abi.encodeCall(Perp.liquidateMaker, (posId, feeRecipient, amount)));
+        _liquidateMakerPostconditions(ok, rd, posId);
+    }
+
+    function _scenarioLiquidateTaker(uint256 posId, uint128 amount, address actor, address feeRecipient) private {
+        _snapshotQuote(posId);
+        _snapshotFunding(posId);
+        caller = actor;
+        _armBandCheck();
+        (bool ok, bytes memory rd) =
+            _call(address(perp), abi.encodeCall(Perp.liquidateTaker, (posId, feeRecipient, amount)));
+        _liquidateTakerPostconditions(ok, rd, posId);
+    }
+
+    function _scenarioBackstopMaker(uint256 posId, address actor, address recipient) private {
+        uint128 marginIn = 500e6;
+        _snapshotFunding(posId);
+        _fundAndApprove(actor, address(perp), marginIn);
+        caller = actor;
+        (bool ok, bytes memory rd) =
+            _call(address(perp), abi.encodeCall(Perp.backstopMaker, (posId, marginIn, recipient, _deadline())));
+        _backstopMakerPostconditions(ok, rd, posId, marginIn, recipient);
+    }
+
+    function _scenarioBackstopTaker(uint256 posId, address actor, address recipient) private {
+        uint128 marginIn = 500e6;
+        _snapshotFunding(posId);
+        _fundAndApprove(actor, address(perp), marginIn);
+        caller = actor;
+        (bool ok, bytes memory rd) =
+            _call(address(perp), abi.encodeCall(Perp.backstopTaker, (posId, marginIn, recipient, _deadline())));
+        _backstopTakerPostconditions(ok, rd, posId, marginIn, recipient);
     }
 
     function _openBadDebtBook(OpenMakerParams memory maker, OpenMakerParams memory maker2, OpenTakerParams memory taker)

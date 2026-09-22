@@ -7,7 +7,6 @@ import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
-import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {FlatMarginRatios, SettableMarginRatios, WidePriceImpact} from "../../utils/PerpTestModules.sol";
@@ -23,7 +22,6 @@ contract AdjustMakerTest is Base {
     Position public maker1PosBefore;
     Position public maker2PosBefore;
     Maker public maker1DetailsBefore;
-    Maker public maker2DetailsBefore;
 
     uint128 public totalMarginBefore;
     uint128 public longCapBefore;
@@ -51,8 +49,6 @@ contract AdjustMakerTest is Base {
         maker2PosId = perp.openMaker(maker2Params);
         vm.stopPrank();
         maker2PosBefore = position(perp, maker2PosId);
-        maker2DetailsBefore = makerDetails(perp, maker2PosId);
-
         totalMarginBefore = perp.solvencyState().totalMargin;
         Capacity memory capBefore = perp.capacity();
         longCapBefore = capBefore.long;

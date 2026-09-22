@@ -2,28 +2,18 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../Base.sol";
-import {MIN_OPENING_MARGIN, MIN_TICK, MAX_TICK, TICK_SPACING, Q96} from "src/libraries/Constants.sol";
+import {MIN_OPENING_MARGIN, MIN_TICK, MAX_TICK, TICK_SPACING} from "src/libraries/Constants.sol";
 
 abstract contract BaseFuzz is Base {
     uint128 internal constant MAX_FUZZ_MARGIN = 1_000_000e6;
     uint128 internal constant MAX_FUZZ_LIQUIDITY = 1e12;
-    int256 internal constant MAX_FUZZ_PERP_DELTA = 100e6;
-    int256 internal constant MIN_FUZZ_PERP_DELTA = -100e6;
 
     function _boundMargin(uint128 raw) internal pure returns (uint128) {
         return uint128(_bound(uint256(raw), MIN_OPENING_MARGIN, MAX_FUZZ_MARGIN));
     }
 
-    function _boundExtraMargin(int128 raw) internal pure returns (int128) {
-        return int128(_bound(int256(raw), -int256(uint256(MAX_FUZZ_MARGIN)), int256(uint256(MAX_FUZZ_MARGIN))));
-    }
-
     function _boundLiquidity(uint128 raw) internal pure returns (uint128) {
         return uint128(_bound(uint256(raw), 1, MAX_FUZZ_LIQUIDITY));
-    }
-
-    function _boundLiquidityDelta(int128 raw) internal pure returns (int128) {
-        return int128(_bound(int256(raw), -int256(uint256(MAX_FUZZ_LIQUIDITY)), int256(uint256(MAX_FUZZ_LIQUIDITY))));
     }
 
     function _boundPerpDelta(int256 raw, int256 maxAbs) internal pure returns (int256 delta) {
@@ -52,13 +42,5 @@ abstract contract BaseFuzz is Base {
                 upper = int24(next);
             }
         }
-    }
-
-    function _boundIndex(uint256 raw) internal pure returns (uint256) {
-        return _bound(raw, Q96, 1_000 * Q96);
-    }
-
-    function _boundDt(uint256 raw) internal pure returns (uint256) {
-        return _bound(raw, 1, 30 days);
     }
 }

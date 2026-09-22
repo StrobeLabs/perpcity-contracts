@@ -3,7 +3,6 @@ pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
-import {PerpFactory} from "src/PerpFactory.sol";
 import {WithdrawalController} from "src/WithdrawalController.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
@@ -25,7 +24,6 @@ contract WithdrawalFlowsTest is Base {
 
     Perp public perp;
     WithdrawalController public controller;
-    uint256 public makerPosId;
     uint256 public takerPosId;
 
     function setUp() public override {
@@ -47,7 +45,7 @@ contract WithdrawalFlowsTest is Base {
         deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
         vm.startPrank(MAKER_1_OPENER);
         USDC.safeApprove(address(perp), MAKER_1_MARGIN);
-        makerPosId = perp.openMaker(maker1Params);
+        perp.openMaker(maker1Params);
         vm.stopPrank();
 
         deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);

@@ -21,14 +21,6 @@ contract PerpFundingLogicHarness {
         return state;
     }
 
-    function inventoryPerLiquidityX96(uint160 sqrtPrice, uint160 sqrtLower, uint160 sqrtUpper)
-        external
-        pure
-        returns (int256)
-    {
-        return PerpFundingLogic.inventoryPerLiquidityX96(sqrtPrice, sqrtLower, sqrtUpper);
-    }
-
     function inventoryChangeX96(uint160 sqrtBefore, uint160 sqrtAfter, uint128 liquidity)
         external
         pure

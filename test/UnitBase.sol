@@ -3,7 +3,6 @@ pragma solidity 0.8.30;
 
 import {Perp} from "src/Perp.sol";
 import "src/libraries/Constants.sol";
-import {Test} from "forge-std/Test.sol";
 import {WithdrawalGovernance} from "./utils/WithdrawalGovernance.sol";
 import "src/libraries/Structs.sol";
 import {Fees} from "src/modules/Fees.sol";
@@ -19,10 +18,7 @@ import {PriceImpact} from "src/modules/PriceImpact.sol";
 import {MarginRatios} from "src/modules/MarginRatios.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {ProtocolFeeManager} from "src/ProtocolFeeManager.sol";
-import {BeaconRegistry} from "@strobe/beacons/src/BeaconRegistry.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
-import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
-import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {FixedBeacon} from "./mocks/Beacon.sol";
 import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
@@ -116,7 +112,6 @@ abstract contract Base is WithdrawalGovernance, Constants, SwapFeeUtils {
     address public immutable DONOR = makeAddr("DONOR");
 
     // core contracts
-    BeaconRegistry public immutable BEACON_REGISTRY = new BeaconRegistry(CORE_OWNER);
     ModuleRegistry public immutable MODULE_REGISTRY = new ModuleRegistry(CORE_OWNER);
     AccountingToken public immutable ACCOUNTING_TOKEN_IMPL = new AccountingToken();
     ProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER = new ProtocolFeeManager(CORE_OWNER);
