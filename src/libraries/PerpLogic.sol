@@ -952,7 +952,10 @@ library PerpLogic {
     }
 
     function makerLpFeesAccrued(Maker memory maker, uint256 lpFeeGrowthInsideX128) internal pure returns (uint256) {
-        return (lpFeeGrowthInsideX128 - maker.lastLpFeeGrowthInsideX128).fullMulDiv(maker.liquidity, Q128);
+        // LP fee growth wraps by design, as in Uniswap; only deltas are meaningful.
+        unchecked {
+            return (lpFeeGrowthInsideX128 - maker.lastLpFeeGrowthInsideX128).fullMulDiv(maker.liquidity, Q128);
+        }
     }
 
     function takerFeesAccrued(PerpStorage storage s, Taker memory taker, Position memory pos)
@@ -1030,12 +1033,16 @@ library PerpLogic {
         uint256 lowerFeeGrowthOutsideX128 = s.ticks[lowerTick].lpFeeGrowthOutsideX128;
         uint256 upperFeeGrowthOutsideX128 = s.ticks[upperTick].lpFeeGrowthOutsideX128;
 
-        uint256 feeGrowthBelowX128 =
-            currentTick >= lowerTick ? lowerFeeGrowthOutsideX128 : feeGrowthGlobalX128 - lowerFeeGrowthOutsideX128;
-        uint256 feeGrowthAboveX128 =
-            currentTick < upperTick ? upperFeeGrowthOutsideX128 : feeGrowthGlobalX128 - upperFeeGrowthOutsideX128;
+        // LP fee growth wraps by design, as in Uniswap; only deltas are meaningful. The inside value can underflow
+        // even without a global wrap, because a tick's outside value depends on when it was initialized.
+        unchecked {
+            uint256 feeGrowthBelowX128 =
+                currentTick >= lowerTick ? lowerFeeGrowthOutsideX128 : feeGrowthGlobalX128 - lowerFeeGrowthOutsideX128;
+            uint256 feeGrowthAboveX128 =
+                currentTick < upperTick ? upperFeeGrowthOutsideX128 : feeGrowthGlobalX128 - upperFeeGrowthOutsideX128;
 
-        feeGrowthInsideX128 = feeGrowthGlobalX128 - feeGrowthBelowX128 - feeGrowthAboveX128;
+            feeGrowthInsideX128 = feeGrowthGlobalX128 - feeGrowthBelowX128 - feeGrowthAboveX128;
+        }
     }
 
     function _initTick(PerpStorage storage s, int24 tick, int24 currentTick) private {

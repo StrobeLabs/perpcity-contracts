@@ -48,6 +48,7 @@ library PerpPreviewLogic {
                 PerpLogic.makerCumlFunding(s, cumls, maker.tickLower, maker.tickUpper, snap.tick);
             int256 funding = PerpLogic.makerFundingAccrued(cumls, pos, maker, makerFunding, sqrtPl, sqrtPu);
             uint256 growth = PerpLogic.lpFeeGrowthInside(s, maker.tickLower, maker.tickUpper, snap.tick);
+            // LP fee growth wraps by design, as in Uniswap; only deltas are meaningful.
             unchecked {
                 growth += PerpUtilizationLogic.previewGrowth(
                     s,

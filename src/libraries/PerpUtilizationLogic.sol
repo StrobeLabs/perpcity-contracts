@@ -91,6 +91,7 @@ library PerpUtilizationLogic {
         (uint256 shortReward,) = split(shortFeeX96, s.oi.short, s.cap.short);
         uint160 lower = TickMath.getSqrtPriceAtTick(maker.tickLower);
         uint160 upper = TickMath.getSqrtPriceAtTick(maker.tickUpper);
+        // LP fee growth wraps by design, as in Uniswap; only deltas are meaningful.
         unchecked {
             growth = _preview(poolId, s.utilizationBand.lower, true, longReward, lower, upper)
                 + _preview(poolId, s.utilizationBand.upper, false, shortReward, lower, upper);
@@ -168,6 +169,7 @@ library PerpUtilizationLogic {
     }
 
     function _cross(PerpStorage storage s, int24 tick) private {
+        // LP fee growth wraps by design, as in Uniswap; only deltas are meaningful.
         unchecked {
             s.ticks[tick].lpFeeGrowthOutsideX128 = s.cumls.lpFeeGrowthGlobalX128 - s.ticks[tick].lpFeeGrowthOutsideX128;
         }
@@ -188,6 +190,7 @@ library PerpUtilizationLogic {
         count = 0;
         while (down ? cursor.price > bound : cursor.price < bound) {
             Segment memory segment = _advance(poolId, cursor, bound, down);
+            // LP fee growth wraps by design, as in Uniswap; only deltas are meaningful.
             unchecked {
                 s.cumls.lpFeeGrowthGlobalX128 += _growth(segment, reward, totalX64);
             }
@@ -220,6 +223,7 @@ library PerpUtilizationLogic {
         while (down ? cursor.price > bound : cursor.price < bound) {
             Segment memory segment = _advance(poolId, cursor, bound, down);
             if (segment.lower >= lower && segment.upper <= upper) {
+                // LP fee growth wraps by design, as in Uniswap; only deltas are meaningful.
                 unchecked {
                     growth += _growth(segment, reward, totalX64);
                 }
