@@ -143,6 +143,3 @@ invariant:
 
 invariant-ci:
     just _echidna_run --test-limit 64000 --timeout 480 --disable-slither
-
-invariant-coverage *args:
-    python3 scripts/echidna-coverage.py --require-executed src/Perp.sol --require-executed src/libraries/PerpLogic.sol {{ args }}

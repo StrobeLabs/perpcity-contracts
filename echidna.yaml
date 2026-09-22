@@ -43,7 +43,7 @@ codeSize: 0xffffffff
 allowFFI: true
 
 coverage: true
-coverageExcludes: ["lib/**/*.sol", "test/mocks/**/*"]
+coverageExcludes: ["lib/**/*", "test/**/*", "script/**/*"]
 corpusDir: "cache/echidna/corpus"
 coverageDir: "cache/echidna/coverage"
 
