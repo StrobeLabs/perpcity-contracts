@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {AlreadyInitialized} from "./libraries/Errors.sol";
+import {Errors} from "./libraries/Errors.sol";
 import {ERC20} from "@solady/src/tokens/ERC20.sol";
 import {POOL_MANAGER} from "./libraries/Constants.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
@@ -42,7 +42,7 @@ contract AccountingToken is ERC20, IAccountingToken {
     /// @dev This is called on each perp creation for a perp accounting token and USD accounting token. This can only be
     /// called once for each accounting token's lifetime.
     function initialize(address perp) external override {
-        require(!isInitialized, AlreadyInitialized());
+        require(!isInitialized, Errors.AlreadyInitialized());
         isInitialized = true;
 
         Currency currency = Currency.wrap(address(this));

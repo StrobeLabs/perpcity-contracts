@@ -6,7 +6,7 @@ import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {Vm} from "forge-std/Vm.sol";
 import "src/libraries/Constants.sol";
-import "src/libraries/Errors.sol";
+import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Events.sol";
 import "src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
@@ -136,7 +136,7 @@ contract OpenTakerTest is Base {
 
     function test_openTaker_Reverts_DeadlineExpired() public {
         taker1Params.deadline = 0;
-        vm.expectRevert(DeadlineExpired.selector);
+        vm.expectRevert(Errors.DeadlineExpired.selector);
         vm.prank(TAKER_1_OPENER);
         perp.openTaker(taker1Params);
         assertEq(perp.nextPosId(), 2);
@@ -153,7 +153,7 @@ contract OpenTakerTest is Base {
     function test_openTaker_Reverts_MarginTooHigh() public {
         taker1Params.margin = uint128(type(int128).max) + 1;
 
-        vm.expectRevert(MarginTooHigh.selector);
+        vm.expectRevert(Errors.MarginTooHigh.selector);
         vm.prank(TAKER_1_OPENER);
         perp.openTaker(taker1Params);
     }
@@ -213,13 +213,13 @@ contract OpenTakerTest is Base {
     function test_openTaker_Reverts_MarginTooLow() public {
         taker1Params.margin = MIN_OPENING_MARGIN - 1;
 
-        vm.expectRevert(MarginTooLow.selector);
+        vm.expectRevert(Errors.MarginTooLow.selector);
         vm.prank(TAKER_1_OPENER);
         perp.openTaker(taker1Params);
 
         taker2Params.margin = MIN_OPENING_MARGIN - 1;
 
-        vm.expectRevert(MarginTooLow.selector);
+        vm.expectRevert(Errors.MarginTooLow.selector);
         vm.prank(TAKER_2_OPENER);
         perp.openTaker(taker2Params);
     }
@@ -227,7 +227,7 @@ contract OpenTakerTest is Base {
     function test_openTaker_Reverts_NetMarginTooLowAfterFees() public {
         taker1Params.margin = MIN_OPENING_MARGIN;
 
-        vm.expectRevert(MarginTooLow.selector);
+        vm.expectRevert(Errors.MarginTooLow.selector);
         vm.prank(TAKER_1_OPENER);
         perp.openTaker(taker1Params);
     }
@@ -235,7 +235,7 @@ contract OpenTakerTest is Base {
     function test_openTaker_Reverts_ZeroDelta() public {
         taker1Params.perpDelta = 0;
 
-        vm.expectRevert(ZeroDelta.selector);
+        vm.expectRevert(Errors.ZeroDelta.selector);
         vm.prank(TAKER_1_OPENER);
         perp.openTaker(taker1Params);
     }
@@ -243,7 +243,7 @@ contract OpenTakerTest is Base {
     function test_openTaker_Reverts_MaxAmtExceeded() public {
         taker1Params.amt1Limit = 0;
 
-        vm.expectRevert(MaxAmtExceeded.selector);
+        vm.expectRevert(Errors.MaxAmtExceeded.selector);
         vm.prank(TAKER_1_OPENER);
         perp.openTaker(taker1Params);
     }
@@ -251,7 +251,7 @@ contract OpenTakerTest is Base {
     function test_openTaker_Reverts_MinAmtUnmet() public {
         taker2Params.amt1Limit = type(uint256).max;
 
-        vm.expectRevert(MinAmtUnmet.selector);
+        vm.expectRevert(Errors.MinAmtUnmet.selector);
         vm.prank(TAKER_2_OPENER);
         perp.openTaker(taker2Params);
     }
@@ -262,13 +262,13 @@ contract OpenTakerTest is Base {
 
         taker1Params.perpDelta = 1.75e6; // 1.75 perps
 
-        vm.expectRevert(PriceImpactTooHigh.selector);
+        vm.expectRevert(Errors.PriceImpactTooHigh.selector);
         vm.prank(TAKER_1_OPENER);
         perp.openTaker(taker1Params);
 
         taker2Params.perpDelta = -1.75e6; // -1.75 perps
 
-        vm.expectRevert(PriceImpactTooHigh.selector);
+        vm.expectRevert(Errors.PriceImpactTooHigh.selector);
         vm.prank(TAKER_2_OPENER);
         perp.openTaker(taker2Params);
     }
@@ -280,14 +280,14 @@ contract OpenTakerTest is Base {
         taker1Params.margin = MIN_OPENING_MARGIN + 1e6;
         taker1Params.perpDelta = 1.25e6; // 1.25 perps
 
-        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(TAKER_1_OPENER);
         perp.openTaker(taker1Params);
 
         taker2Params.margin = MIN_OPENING_MARGIN + 1e6;
         taker2Params.perpDelta = -1.25e6; // -1.25 perps
 
-        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(TAKER_2_OPENER);
         perp.openTaker(taker2Params);
     }
@@ -305,7 +305,7 @@ contract OpenTakerTest is Base {
         // price impact
         OpenTakerParams memory swapFail = taker1Params;
         swapFail.perpDelta = 1.75e6;
-        vm.expectRevert(PriceImpactTooHigh.selector);
+        vm.expectRevert(Errors.PriceImpactTooHigh.selector);
         vm.prank(TAKER_1_OPENER);
         perp.openTaker(swapFail);
         _assertOpenTakerStateUnchanged(openerUsdcBefore, perpUsdcBefore, solvencyBefore, feeFundBefore);
@@ -313,7 +313,7 @@ contract OpenTakerTest is Base {
         // amount limit
         OpenTakerParams memory limitFail = taker1Params;
         limitFail.amt1Limit = 0;
-        vm.expectRevert(MaxAmtExceeded.selector);
+        vm.expectRevert(Errors.MaxAmtExceeded.selector);
         vm.prank(TAKER_1_OPENER);
         perp.openTaker(limitFail);
         _assertOpenTakerStateUnchanged(openerUsdcBefore, perpUsdcBefore, solvencyBefore, feeFundBefore);
@@ -322,7 +322,7 @@ contract OpenTakerTest is Base {
         OpenTakerParams memory healthFail = taker1Params;
         healthFail.margin = MIN_OPENING_MARGIN + 1e6;
         healthFail.perpDelta = 1.25e6;
-        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(TAKER_1_OPENER);
         perp.openTaker(healthFail);
         _assertOpenTakerStateUnchanged(openerUsdcBefore, perpUsdcBefore, solvencyBefore, feeFundBefore);

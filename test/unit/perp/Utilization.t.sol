@@ -12,7 +12,7 @@ import {PriceImpact} from "src/modules/PriceImpact.sol";
 import {Fees as RealFees} from "src/modules/Fees.sol";
 import {Pricing as RealPricing} from "src/modules/Pricing.sol";
 import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
-import "src/libraries/Errors.sol";
+import {Errors} from "src/libraries/Errors.sol";
 import {UtilizationBandMock, UtilizationZeroFunding, UtilizationIndexPricing} from "../../mocks/Utilization.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -688,7 +688,7 @@ contract UtilizationTest is Base {
 
         uint256 snapshot = vm.snapshotState();
         vm.prank(perp.positionOwner(below));
-        vm.expectRevert(LongCloseCapacityExceeded.selector);
+        vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
         perp.adjustMaker(AdjustMakerParams(below, 0, -int128(335e6), 0, 0, EXPIRE_AFTER));
         vm.revertToState(snapshot);
 
@@ -699,7 +699,7 @@ contract UtilizationTest is Base {
         assertEq(perp.rates().longUtilFeePerDay, DEPLOY_MAX_UTIL_FEE);
 
         vm.prank(perp.positionOwner(longTaker));
-        vm.expectRevert(PriceImpactTooHigh.selector);
+        vm.expectRevert(Errors.PriceImpactTooHigh.selector);
         perp.adjustTaker(AdjustTakerParams(longTaker, 0, -0.3e6, 0, type(uint256).max, true, EXPIRE_AFTER));
 
         PositionPreview memory before = perp.previewPosition(longTaker);

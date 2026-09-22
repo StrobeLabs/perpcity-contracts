@@ -7,7 +7,7 @@ import {Pricing} from "src/modules/Pricing.sol";
 import {PriceImpact} from "src/modules/PriceImpact.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
-import "src/libraries/Errors.sol";
+import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 
@@ -313,7 +313,7 @@ contract PriceImpactConvergenceTest is Base {
         assertTrue(perp.previewPosition(posId).liquidatable, "the long should be liquidatable");
 
         uint128 full = _fullTakerAmount(posId);
-        vm.expectRevert(PriceImpactTooHigh.selector);
+        vm.expectRevert(Errors.PriceImpactTooHigh.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(posId, LIQUIDATION_FEE_RECIPIENT, full);
 
@@ -527,7 +527,7 @@ contract PriceImpactConvergenceTest is Base {
 
     function _expectRejectedOn(Perp market, int256 perpDelta) internal {
         (address trader, OpenTakerParams memory params) = _fund(market, perpDelta, DEEP_MARGIN);
-        vm.expectRevert(PriceImpactTooHigh.selector);
+        vm.expectRevert(Errors.PriceImpactTooHigh.selector);
         vm.prank(trader);
         market.openTaker(params);
     }
@@ -552,7 +552,7 @@ contract PriceImpactConvergenceTest is Base {
     }
 
     function _expectCloseRejected(address trader, uint256 posId, int256 perpDelta) internal {
-        vm.expectRevert(PriceImpactTooHigh.selector);
+        vm.expectRevert(Errors.PriceImpactTooHigh.selector);
         _close(trader, posId, perpDelta);
     }
 

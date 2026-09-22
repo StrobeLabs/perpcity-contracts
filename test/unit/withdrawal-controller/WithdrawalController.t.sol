@@ -6,7 +6,7 @@ import {Perp} from "src/Perp.sol";
 import {WithdrawalController} from "src/WithdrawalController.sol";
 import {Claim, ClaimStatus, ExitRateLimit, WithdrawalConfig} from "src/libraries/Structs.sol";
 import {USDC} from "src/libraries/Constants.sol";
-import "src/libraries/Errors.sol";
+import {Errors} from "src/libraries/Errors.sol";
 import {
     ClaimCreated,
     ClaimReduced,
@@ -76,7 +76,7 @@ contract WithdrawalControllerTest is Base {
     /* INITIALIZATION */
 
     function test_initialize_Reverts_AlreadyInitialized() public {
-        vm.expectRevert(AlreadyInitialized.selector);
+        vm.expectRevert(Errors.AlreadyInitialized.selector);
         controller.initialize(
             address(perp), WithdrawalConfig({capacity: CAPACITY, refillPerSecond: REFILL, challengeWindow: WINDOW})
         );
@@ -84,7 +84,7 @@ contract WithdrawalControllerTest is Base {
 
     function test_initialize_Reverts_ZeroAddress() public {
         WithdrawalController fresh = new WithdrawalController();
-        vm.expectRevert(ZeroAddress.selector);
+        vm.expectRevert(Errors.ZeroAddress.selector);
         fresh.initialize(
             address(0), WithdrawalConfig({capacity: CAPACITY, refillPerSecond: REFILL, challengeWindow: WINDOW})
         );
@@ -101,12 +101,12 @@ contract WithdrawalControllerTest is Base {
 
     function test_requestPayout_Reverts_ZeroRecipient() public {
         vm.prank(address(perp));
-        vm.expectRevert(ZeroAddress.selector);
+        vm.expectRevert(Errors.ZeroAddress.selector);
         controller.requestPayout(address(0), 1e6);
     }
 
     function test_requestPayout_Reverts_NotPerp() public {
-        vm.expectRevert(NotPerp.selector);
+        vm.expectRevert(Errors.NotPerp.selector);
         controller.requestPayout(RECIPIENT, 1e6);
     }
 
@@ -162,11 +162,11 @@ contract WithdrawalControllerTest is Base {
     /// @dev Tightening may hold either value steady, but never raise one - that is the timelocked path.
     function test_lowerRateLimit_Reverts_WhenEitherValueIncreases() public {
         vm.prank(GUARDIAN);
-        vm.expectRevert(AmountNotDecreased.selector);
+        vm.expectRevert(Errors.AmountNotDecreased.selector);
         controller.lowerRateLimit(CAPACITY + 1, REFILL);
 
         vm.prank(GUARDIAN);
-        vm.expectRevert(AmountNotDecreased.selector);
+        vm.expectRevert(Errors.AmountNotDecreased.selector);
         controller.lowerRateLimit(CAPACITY, REFILL + 1);
 
         vm.prank(GUARDIAN);
@@ -174,7 +174,7 @@ contract WithdrawalControllerTest is Base {
     }
 
     function test_setRateLimit_Reverts_NotGovernor() public {
-        vm.expectRevert(NotGovernor.selector);
+        vm.expectRevert(Errors.NotGovernor.selector);
         controller.setRateLimit(200e6, REFILL);
     }
 
@@ -215,7 +215,7 @@ contract WithdrawalControllerTest is Base {
         requestAsPerp(RECIPIENT, 50e6);
 
         skip(WINDOW - 1);
-        vm.expectRevert(ClaimNotReady.selector);
+        vm.expectRevert(Errors.ClaimNotReady.selector);
         controller.release(1);
     }
 
@@ -226,7 +226,7 @@ contract WithdrawalControllerTest is Base {
         skip(WINDOW);
         controller.release(1);
 
-        vm.expectRevert(ClaimNotPending.selector);
+        vm.expectRevert(Errors.ClaimNotPending.selector);
         controller.release(1);
     }
 
@@ -250,7 +250,7 @@ contract WithdrawalControllerTest is Base {
 
         vm.prank(GUARDIAN);
         controller.pauseReleases();
-        vm.expectRevert(ReleasesArePaused.selector);
+        vm.expectRevert(Errors.ReleasesArePaused.selector);
         controller.release(1);
 
         vm.prank(GOVERNOR);
@@ -266,7 +266,7 @@ contract WithdrawalControllerTest is Base {
 
         vm.prank(GUARDIAN);
         controller.pauseClaim(1);
-        vm.expectRevert(ClaimIsPaused.selector);
+        vm.expectRevert(Errors.ClaimIsPaused.selector);
         controller.release(1);
     }
 
@@ -308,7 +308,7 @@ contract WithdrawalControllerTest is Base {
 
         assertEq(uint8(claim(1).status), uint8(ClaimStatus.Cancelled));
         skip(WINDOW);
-        vm.expectRevert(ClaimNotPending.selector);
+        vm.expectRevert(Errors.ClaimNotPending.selector);
         controller.release(1);
     }
 
@@ -318,7 +318,7 @@ contract WithdrawalControllerTest is Base {
         requestAsPerp(RECIPIENT, 50e6);
 
         vm.prank(GUARDIAN);
-        vm.expectRevert(ClaimNotPaused.selector);
+        vm.expectRevert(Errors.ClaimNotPaused.selector);
         controller.reduceClaim(1, 20e6, bytes32(0));
     }
 
@@ -330,7 +330,7 @@ contract WithdrawalControllerTest is Base {
         controller.pauseClaim(1);
 
         vm.prank(RECIPIENT); // a non-owner cannot adjust claims
-        vm.expectRevert(NotGuardian.selector);
+        vm.expectRevert(Errors.NotGuardian.selector);
         controller.reduceClaim(1, 20e6, bytes32(0));
     }
 
@@ -342,7 +342,7 @@ contract WithdrawalControllerTest is Base {
         controller.pauseClaim(1);
 
         vm.prank(GUARDIAN);
-        vm.expectRevert(AmountNotDecreased.selector);
+        vm.expectRevert(Errors.AmountNotDecreased.selector);
         controller.reduceClaim(1, 50e6, bytes32(0)); // equal is not a decrease
     }
 
@@ -358,7 +358,7 @@ contract WithdrawalControllerTest is Base {
         controller.increaseChallengeWindow(WINDOW + 7 days);
 
         skip(2 hours); // would have matured under the old window
-        vm.expectRevert(ClaimNotReady.selector);
+        vm.expectRevert(Errors.ClaimNotReady.selector);
         controller.release(1);
 
         skip(7 days);
@@ -366,11 +366,11 @@ contract WithdrawalControllerTest is Base {
     }
 
     function test_setChallengeWindow_ReductionRequiresTimelock() public {
-        vm.expectRevert(NotGovernor.selector);
+        vm.expectRevert(Errors.NotGovernor.selector);
         controller.setChallengeWindow(1 hours);
 
         vm.prank(GUARDIAN); // the guardian may restrict, never loosen
-        vm.expectRevert(NotGovernor.selector);
+        vm.expectRevert(Errors.NotGovernor.selector);
         controller.setChallengeWindow(1 hours);
 
         vm.prank(GOVERNOR);
@@ -380,13 +380,13 @@ contract WithdrawalControllerTest is Base {
 
     function test_increaseChallengeWindow_Reverts_WindowNotIncreased() public {
         vm.prank(GUARDIAN);
-        vm.expectRevert(WindowNotIncreased.selector);
+        vm.expectRevert(Errors.WindowNotIncreased.selector);
         controller.increaseChallengeWindow(WINDOW);
     }
 
     function test_initialize_Reverts_ZeroWindow() public {
         WithdrawalController fresh = new WithdrawalController();
-        vm.expectRevert(ZeroWindow.selector);
+        vm.expectRevert(Errors.ZeroWindow.selector);
         fresh.initialize(
             address(perp), WithdrawalConfig({capacity: CAPACITY, refillPerSecond: REFILL, challengeWindow: 0})
         );
@@ -394,18 +394,18 @@ contract WithdrawalControllerTest is Base {
 
     function test_setChallengeWindow_Reverts_ZeroWindow() public {
         vm.prank(GOVERNOR);
-        vm.expectRevert(ZeroWindow.selector);
+        vm.expectRevert(Errors.ZeroWindow.selector);
         controller.setChallengeWindow(0);
     }
 
     /* ROLES & TIMELOCK */
 
     function test_guardianFunctions_Revert_NotGuardian() public {
-        vm.expectRevert(NotGuardian.selector);
+        vm.expectRevert(Errors.NotGuardian.selector);
         controller.pauseReleases();
-        vm.expectRevert(NotGuardian.selector);
+        vm.expectRevert(Errors.NotGuardian.selector);
         controller.lowerRateLimit(0, 0);
-        vm.expectRevert(NotGuardian.selector);
+        vm.expectRevert(Errors.NotGuardian.selector);
         controller.increaseChallengeWindow(WINDOW + 1);
     }
 
@@ -416,7 +416,7 @@ contract WithdrawalControllerTest is Base {
         controller.pauseReleases();
 
         vm.prank(GUARDIAN);
-        vm.expectRevert(NotGovernor.selector);
+        vm.expectRevert(Errors.NotGovernor.selector);
         controller.unpauseReleases();
 
         vm.prank(GOVERNOR);
@@ -432,7 +432,7 @@ contract WithdrawalControllerTest is Base {
         controller.pauseClaim(1);
 
         vm.prank(GUARDIAN);
-        vm.expectRevert(NotGovernor.selector);
+        vm.expectRevert(Errors.NotGovernor.selector);
         controller.unpauseClaim(1);
 
         vm.prank(GOVERNOR);
@@ -448,7 +448,7 @@ contract WithdrawalControllerTest is Base {
         perp.transferOwnership(newOwner);
 
         vm.prank(GUARDIAN);
-        vm.expectRevert(NotGuardian.selector);
+        vm.expectRevert(Errors.NotGuardian.selector);
         controller.pauseReleases();
 
         vm.prank(newOwner);

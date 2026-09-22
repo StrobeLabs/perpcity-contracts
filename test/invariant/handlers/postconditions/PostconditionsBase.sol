@@ -8,7 +8,7 @@ import {CustomRevert} from "@uniswap/v4-core/src/libraries/CustomRevert.sol";
 import {Pool} from "@uniswap/v4-core/src/libraries/Pool.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {Perp} from "src/Perp.sol";
-import "src/libraries/Errors.sol";
+import {Errors} from "src/libraries/Errors.sol";
 
 abstract contract PostconditionsBase is HandlerBase {
     uint256 private constant MAX_WRAP_DEPTH = 4;
@@ -45,30 +45,30 @@ abstract contract PostconditionsBase is HandlerBase {
 
     function _perpWriteErrors() internal pure returns (bytes4[] memory e) {
         e = new bytes4[](37);
-        e[0] = StaleBeaconIndex.selector;
-        e[1] = BeaconIndexUnreadable.selector;
-        e[2] = PriceOutsideRange.selector;
-        e[3] = TvlCapExceeded.selector;
-        e[4] = MarginRatioTooLow.selector;
-        e[5] = MarginTooLow.selector;
-        e[6] = MarginTooHigh.selector;
-        e[7] = ZeroCapacity.selector;
-        e[8] = ZeroLiquidity.selector;
-        e[9] = ZeroDelta.selector;
-        e[10] = ZeroAmount.selector;
-        e[11] = ZeroAddress.selector;
-        e[12] = NegativeEquity.selector;
-        e[13] = NegativeMargin.selector;
-        e[14] = MaxAmtExceeded.selector;
-        e[15] = MinAmtUnmet.selector;
-        e[16] = InsufficientLiquidityToFill.selector;
-        e[17] = PriceImpactTooHigh.selector;
-        e[18] = TicksOutOfBounds.selector;
-        e[19] = DeadlineExpired.selector;
-        e[20] = UnauthorizedCaller.selector;
-        e[21] = PositionDoesNotExist.selector;
-        e[22] = NonMakerPosition.selector;
-        e[23] = NonTakerPosition.selector;
+        e[0] = Errors.StaleBeaconIndex.selector;
+        e[1] = Errors.BeaconIndexUnreadable.selector;
+        e[2] = Errors.PriceOutsideRange.selector;
+        e[3] = Errors.TvlCapExceeded.selector;
+        e[4] = Errors.MarginRatioTooLow.selector;
+        e[5] = Errors.MarginTooLow.selector;
+        e[6] = Errors.MarginTooHigh.selector;
+        e[7] = Errors.ZeroCapacity.selector;
+        e[8] = Errors.ZeroLiquidity.selector;
+        e[9] = Errors.ZeroDelta.selector;
+        e[10] = Errors.ZeroAmount.selector;
+        e[11] = Errors.ZeroAddress.selector;
+        e[12] = Errors.NegativeEquity.selector;
+        e[13] = Errors.NegativeMargin.selector;
+        e[14] = Errors.MaxAmtExceeded.selector;
+        e[15] = Errors.MinAmtUnmet.selector;
+        e[16] = Errors.InsufficientLiquidityToFill.selector;
+        e[17] = Errors.PriceImpactTooHigh.selector;
+        e[18] = Errors.TicksOutOfBounds.selector;
+        e[19] = Errors.DeadlineExpired.selector;
+        e[20] = Errors.UnauthorizedCaller.selector;
+        e[21] = Errors.PositionDoesNotExist.selector;
+        e[22] = Errors.NonMakerPosition.selector;
+        e[23] = Errors.NonTakerPosition.selector;
         e[24] = SafeCastLib.Overflow.selector;
         e[25] = SafeTransferLib.TransferFailed.selector;
         e[26] = SafeTransferLib.TransferFromFailed.selector;
@@ -77,11 +77,11 @@ abstract contract PostconditionsBase is HandlerBase {
         e[29] = Pool.TicksMisordered.selector;
         e[30] = Pool.TickLowerOutOfBounds.selector;
         e[31] = Pool.TickUpperOutOfBounds.selector;
-        e[32] = AggregateSwapFeesTooHigh.selector;
-        e[33] = NoSystemFunds.selector;
-        e[34] = LongCloseCapacityExceeded.selector;
-        e[35] = ShortCloseCapacityExceeded.selector;
-        e[36] = MaxTotalFeeExceeded.selector;
+        e[32] = Errors.AggregateSwapFeesTooHigh.selector;
+        e[33] = Errors.NoSystemFunds.selector;
+        e[34] = Errors.LongCloseCapacityExceeded.selector;
+        e[35] = Errors.ShortCloseCapacityExceeded.selector;
+        e[36] = Errors.MaxTotalFeeExceeded.selector;
     }
 
     /// @dev Signs a beacon update and touches the market so a subsequent time warp does not stale the index.

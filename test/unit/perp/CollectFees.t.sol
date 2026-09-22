@@ -5,7 +5,7 @@ import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
-import "src/libraries/Errors.sol";
+import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -72,7 +72,7 @@ contract CollectFeesTest is Base {
     }
 
     function test_collectProtocolFees_Reverts_UnauthorizedCaller() public {
-        vm.expectRevert(UnauthorizedCaller.selector);
+        vm.expectRevert(Errors.UnauthorizedCaller.selector);
         perp.collectProtocolFees(FEE_RECIPIENT);
     }
 }

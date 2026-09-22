@@ -5,7 +5,7 @@ import {BaseFuzz} from "../BaseFuzz.sol";
 import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {USDC} from "src/libraries/Constants.sol";
-import "src/libraries/Errors.sol";
+import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
 
 contract LiquidationFuzzTest is BaseFuzz {
@@ -43,7 +43,7 @@ contract LiquidationFuzzTest is BaseFuzz {
 
         address liquidator = makeAddr("liq");
         vm.prank(liquidator);
-        vm.expectRevert(NotLiquidatable.selector);
+        vm.expectRevert(Errors.NotLiquidatable.selector);
         perp.liquidateTaker(posId, liquidator, 1);
     }
 
@@ -56,11 +56,11 @@ contract LiquidationFuzzTest is BaseFuzz {
         address liquidator = makeAddr("liq");
 
         vm.prank(liquidator);
-        vm.expectRevert(PositionDoesNotExist.selector);
+        vm.expectRevert(Errors.PositionDoesNotExist.selector);
         perp.liquidateTaker(posId, liquidator, 1);
 
         vm.prank(liquidator);
-        vm.expectRevert(PositionDoesNotExist.selector);
+        vm.expectRevert(Errors.PositionDoesNotExist.selector);
         perp.liquidateMaker(posId, liquidator, 1);
     }
 
@@ -100,7 +100,7 @@ contract LiquidationFuzzTest is BaseFuzz {
         deal(USDC, backstopper, 5e6);
         vm.startPrank(backstopper);
         SafeTransferLib.safeApprove(USDC, address(perp), 5e6);
-        vm.expectRevert(NotLiquidatable.selector);
+        vm.expectRevert(Errors.NotLiquidatable.selector);
         perp.backstopTaker(posId, 5e6, backstopper, EXPIRE_AFTER);
         vm.stopPrank();
     }

@@ -6,8 +6,7 @@ import {PerpLogic} from "src/libraries/PerpLogic.sol";
 import {PerpAmmLogic} from "src/libraries/PerpAmmLogic.sol";
 import {PerpStorage, PhysicalCapacity} from "src/libraries/Structs.sol";
 import {PhysicalCapacityUpdated} from "src/libraries/Events.sol";
-import {LongCloseCapacityExceeded, ShortCloseCapacityExceeded} from "src/libraries/Errors.sol";
-
+import {Errors} from "src/libraries/Errors.sol";
 /// @dev Minimal harness exposing the internal physical-ledger mutators over a controllable `PerpStorage`, so
 /// the rotation underflow guards, the removal clamp, checked-add overflow, and the whole-atom coverage check
 /// can be driven at their numeric boundaries without standing up a market (a live pool cannot fill a swap
@@ -47,13 +46,13 @@ contract PhysicalCapacityLedgerTest is Test {
 
     function test_rotate_Buy_Reverts_ShortCloseCapacityExceeded() public {
         harness.seed(0, 5 * ONE, 0, 0);
-        vm.expectRevert(ShortCloseCapacityExceeded.selector);
+        vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
         harness.rotate(6);
     }
 
     function test_rotate_Sell_Reverts_LongCloseCapacityExceeded() public {
         harness.seed(5 * ONE, 0, 0, 0);
-        vm.expectRevert(LongCloseCapacityExceeded.selector);
+        vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
         harness.rotate(-6);
     }
 
@@ -114,13 +113,13 @@ contract PhysicalCapacityLedgerTest is Test {
 
     function test_update_Remove_ClampStillEnforcesLongCoverage() public {
         harness.seed(3 * ONE, 7 * ONE, 1, 0);
-        vm.expectRevert(LongCloseCapacityExceeded.selector);
+        vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
         harness.update(0, 10 * ONE, false);
     }
 
     function test_update_Remove_ClampStillEnforcesShortCoverage() public {
         harness.seed(3 * ONE, 7 * ONE, 0, 1);
-        vm.expectRevert(ShortCloseCapacityExceeded.selector);
+        vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
         harness.update(10 * ONE, 0, false);
     }
 
@@ -132,11 +131,11 @@ contract PhysicalCapacityLedgerTest is Test {
         harness.update(0, 0, true);
 
         harness.seed(4 * ONE + (ONE - 1), 4 * ONE + (ONE - 1), 5, 4);
-        vm.expectRevert(LongCloseCapacityExceeded.selector);
+        vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
         harness.update(0, 0, true);
 
         harness.seed(4 * ONE + (ONE - 1), 4 * ONE + (ONE - 1), 4, 5);
-        vm.expectRevert(ShortCloseCapacityExceeded.selector);
+        vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
         harness.update(0, 0, true);
     }
 }

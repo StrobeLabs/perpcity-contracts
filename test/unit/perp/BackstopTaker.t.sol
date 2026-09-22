@@ -5,7 +5,7 @@ import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
-import "src/libraries/Errors.sol";
+import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -165,7 +165,7 @@ contract BackstopTakerTest is Base {
     }
 
     function test_backstopTaker_Reverts_DeadlineExpired() public {
-        vm.expectRevert(DeadlineExpired.selector);
+        vm.expectRevert(Errors.DeadlineExpired.selector);
         vm.prank(LIQUIDATOR);
         perp.backstopTaker(takerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, 0);
         assertEq(perp.positionOwner(takerPos1Id), TAKER_1_HOLDER);
@@ -189,30 +189,30 @@ contract BackstopTakerTest is Base {
     }
 
     function test_backstopTaker_Reverts_NonTakerPosition() public {
-        vm.expectRevert(NonTakerPosition.selector);
+        vm.expectRevert(Errors.NonTakerPosition.selector);
         vm.prank(LIQUIDATOR);
         perp.backstopTaker(makerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
     }
 
     function test_backstopTaker_Reverts_PositionDoesNotExist() public {
-        vm.expectRevert(PositionDoesNotExist.selector);
+        vm.expectRevert(Errors.PositionDoesNotExist.selector);
         vm.prank(LIQUIDATOR);
         perp.backstopTaker(takerPos1Id + 1, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
     }
 
     function test_backstopTaker_Reverts_ZeroAddress() public {
-        vm.expectRevert(ZeroAddress.selector);
+        vm.expectRevert(Errors.ZeroAddress.selector);
         vm.prank(LIQUIDATOR);
         perp.backstopTaker(takerPos1Id, BACKSTOP_MARGIN, address(0), EXPIRE_AFTER);
     }
 
     function test_backstopTaker_Reverts_MarginTooHigh() public {
-        vm.expectRevert(MarginTooHigh.selector);
+        vm.expectRevert(Errors.MarginTooHigh.selector);
         perp.backstopTaker(takerPos1Id, uint128(type(int128).max) + 1, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
     }
 
     function test_backstopTaker_Reverts_NotLiquidatable() public {
-        vm.expectRevert(NotLiquidatable.selector);
+        vm.expectRevert(Errors.NotLiquidatable.selector);
         vm.prank(LIQUIDATOR);
         perp.backstopTaker(takerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
     }
@@ -232,7 +232,7 @@ contract BackstopTakerTest is Base {
 
         vm.startPrank(LIQUIDATOR);
         USDC.safeApprove(address(perp), insufficentMargin);
-        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         perp.backstopTaker(takerPos1Id, insufficentMargin, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
         vm.stopPrank();
     }

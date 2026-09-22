@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import "./libraries/Errors.sol";
+import {Errors} from "./libraries/Errors.sol";
 import "./libraries/Events.sol";
 import {USDC} from "./libraries/Constants.sol";
 import {IPerp} from "./interfaces/IPerp.sol";
@@ -58,18 +58,18 @@ contract WithdrawalController is IWithdrawalController {
 
     /// @dev Resolved live from the Perp, so a governor handoff applies immediately.
     modifier onlyGovernor() {
-        require(msg.sender == IPerp(perp).governor(), NotGovernor());
+        require(msg.sender == IPerp(perp).governor(), Errors.NotGovernor());
         _;
     }
 
     /// @dev Resolved live from the Perp, so guardianship follows market ownership transfers.
     modifier onlyGuardian() {
-        require(msg.sender == IPerp(perp).owner(), NotGuardian());
+        require(msg.sender == IPerp(perp).owner(), Errors.NotGuardian());
         _;
     }
 
     modifier onlyPerp() {
-        require(msg.sender == perp, NotPerp());
+        require(msg.sender == perp, Errors.NotPerp());
         _;
     }
 
@@ -79,9 +79,9 @@ contract WithdrawalController is IWithdrawalController {
 
     /// @inheritdoc IWithdrawalController
     function initialize(address perp_, WithdrawalConfig memory config) external override {
-        require(perp == address(0), AlreadyInitialized());
-        require(perp_ != address(0), ZeroAddress());
-        require(config.challengeWindow != 0, ZeroWindow());
+        require(perp == address(0), Errors.AlreadyInitialized());
+        require(perp_ != address(0), Errors.ZeroAddress());
+        require(config.challengeWindow != 0, Errors.ZeroWindow());
         perp = perp_;
         challengeWindow = config.challengeWindow;
         rateLimit = ExitRateLimit({
@@ -102,7 +102,7 @@ contract WithdrawalController is IWithdrawalController {
     function requestPayout(address recipient, uint128 amount) external override onlyPerp returns (bool instant) {
         // A zero recipient reverts on transfer anyway; rejecting it here stops the queued path from minting
         // a claim that can never be released.
-        require(recipient != address(0), ZeroAddress());
+        require(recipient != address(0), Errors.ZeroAddress());
         _refresh();
         if (!releasesPaused && amount <= rateLimit.available) {
             rateLimit.available -= amount;
@@ -131,10 +131,10 @@ contract WithdrawalController is IWithdrawalController {
     /// @inheritdoc IWithdrawalController
     function release(uint256 claimId) external override {
         Claim memory claim = claims[claimId];
-        require(claim.status == ClaimStatus.Pending, ClaimNotPending());
-        require(!releasesPaused, ReleasesArePaused());
-        require(!claim.paused, ClaimIsPaused());
-        require(_matured(claim.createdAt), ClaimNotReady());
+        require(claim.status == ClaimStatus.Pending, Errors.ClaimNotPending());
+        require(!releasesPaused, Errors.ReleasesArePaused());
+        require(!claim.paused, Errors.ClaimIsPaused());
+        require(_matured(claim.createdAt), Errors.ClaimNotReady());
 
         claims[claimId].status = ClaimStatus.Completed;
         totalReserved -= claim.currentAmount;
@@ -148,7 +148,7 @@ contract WithdrawalController is IWithdrawalController {
 
     /// @inheritdoc IWithdrawalController
     function increaseChallengeWindow(uint48 newWindow) external onlyGuardian {
-        require(newWindow > challengeWindow, WindowNotIncreased());
+        require(newWindow > challengeWindow, Errors.WindowNotIncreased());
         challengeWindow = newWindow;
         emit ChallengeWindowSet(newWindow);
     }
@@ -157,14 +157,14 @@ contract WithdrawalController is IWithdrawalController {
     function lowerRateLimit(uint128 newCapacity, uint128 newRefillPerSecond) external onlyGuardian {
         _refresh();
         require(
-            newCapacity <= rateLimit.capacity && newRefillPerSecond <= rateLimit.refillPerSecond, AmountNotDecreased()
+            newCapacity <= rateLimit.capacity && newRefillPerSecond <= rateLimit.refillPerSecond, Errors.AmountNotDecreased()
         );
         _setRateLimit(newCapacity, newRefillPerSecond);
     }
 
     /// @inheritdoc IWithdrawalController
     function pauseClaim(uint256 claimId) external onlyGuardian {
-        require(claims[claimId].status == ClaimStatus.Pending, ClaimNotPending());
+        require(claims[claimId].status == ClaimStatus.Pending, Errors.ClaimNotPending());
         claims[claimId].paused = true;
         emit ClaimPaused(claimId);
     }
@@ -178,9 +178,9 @@ contract WithdrawalController is IWithdrawalController {
     /// @inheritdoc IWithdrawalController
     function reduceClaim(uint256 claimId, uint128 newAmount, bytes32 evidenceHash) external onlyGuardian {
         Claim memory claim = claims[claimId];
-        require(claim.status == ClaimStatus.Pending, ClaimNotPending());
-        require(claim.paused, ClaimNotPaused());
-        require(newAmount < claim.currentAmount, AmountNotDecreased());
+        require(claim.status == ClaimStatus.Pending, Errors.ClaimNotPending());
+        require(claim.paused, Errors.ClaimNotPaused());
+        require(newAmount < claim.currentAmount, Errors.AmountNotDecreased());
 
         uint128 delta = claim.currentAmount - newAmount;
         claims[claimId].currentAmount = newAmount;
@@ -200,7 +200,7 @@ contract WithdrawalController is IWithdrawalController {
 
     /// @inheritdoc IWithdrawalController
     function setChallengeWindow(uint48 newWindow) external onlyGovernor {
-        require(newWindow != 0, ZeroWindow());
+        require(newWindow != 0, Errors.ZeroWindow());
         challengeWindow = newWindow;
         emit ChallengeWindowSet(newWindow);
     }
@@ -213,7 +213,7 @@ contract WithdrawalController is IWithdrawalController {
 
     /// @inheritdoc IWithdrawalController
     function unpauseClaim(uint256 claimId) external onlyGovernor {
-        require(claims[claimId].status == ClaimStatus.Pending, ClaimNotPending());
+        require(claims[claimId].status == ClaimStatus.Pending, Errors.ClaimNotPending());
         claims[claimId].paused = false;
         emit ClaimUnpaused(claimId);
     }

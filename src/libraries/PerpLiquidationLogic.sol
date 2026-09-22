@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import "./Errors.sol";
+import {Errors} from "./Errors.sol";
 import "./Events.sol";
 import "./Constants.sol";
 import "./Structs.sol";
@@ -38,8 +38,8 @@ library PerpLiquidationLogic {
         Position memory pos = s.positions[posId];
         Maker memory maker = s.makers[posId];
         uint128 oldLiquidity = maker.liquidity;
-        require(liquidityAmount != 0, ZeroLiquidity());
-        require(liquidityAmount <= oldLiquidity, MaxAmtExceeded());
+        require(liquidityAmount != 0, Errors.ZeroLiquidity());
+        require(liquidityAmount <= oldLiquidity, Errors.MaxAmtExceeded());
 
         Snapshot memory snap = PerpLogic.accrue(s, poolId);
 
@@ -93,7 +93,7 @@ library PerpLiquidationLogic {
             .fullMulDiv(s.modules.fees.liqFee(), E6).toInt256();
         int256 equityBefore = marginBeforeLiqFee + pnlBefore;
         (, uint24 liqMr,) = s.modules.marginRatios.makerMarginRatios();
-        require(!PerpLogic.isHealthy(equityBefore - liqFeeAmt, valBefore, liqMr), NotLiquidatable());
+        require(!PerpLogic.isHealthy(equityBefore - liqFeeAmt, valBefore, liqMr), Errors.NotLiquidatable());
 
         // Cap the fee at the full-removal equity less the residual's taker liquidation buffer (rounded up).
         (, uint24 takerLiqMr,) = s.modules.marginRatios.takerMarginRatios();
@@ -102,10 +102,10 @@ library PerpLiquidationLogic {
         int256 netMargin = marginBeforeLiqFee - liqFeeAmt;
 
         if (maker.liquidity != 0) {
-            require(netMargin >= 0, NegativeMargin());
+            require(netMargin >= 0, Errors.NegativeMargin());
             pos.margin = netMargin.toUint256().toUint128();
             require(
-                PerpLogic.healthImproved(equityBefore, valBefore, netMargin + pnlAfter, valAfter), HealthNotImproved()
+                PerpLogic.healthImproved(equityBefore, valBefore, netMargin + pnlAfter, valAfter), Errors.HealthNotImproved()
             );
             s.positions[posId] = pos;
             s.makers[posId] = maker;
@@ -179,8 +179,8 @@ library PerpLiquidationLogic {
             PerpLogic.valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
 
         (, uint24 liqMr, uint24 backstopMr) = s.modules.marginRatios.makerMarginRatios();
-        require(!PerpLogic.isHealthy(marginBefore + pnl, val, backstopMr), NotLiquidatable());
-        require(PerpLogic.isHealthy(pos.margin.toInt256() + pnl, val, liqMr), MarginRatioTooLow());
+        require(!PerpLogic.isHealthy(marginBefore + pnl, val, backstopMr), Errors.NotLiquidatable());
+        require(PerpLogic.isHealthy(pos.margin.toInt256() + pnl, val, liqMr), Errors.MarginRatioTooLow());
 
         s.positions[posId] = pos;
         s.makers[posId] = maker;
@@ -212,8 +212,8 @@ library PerpLiquidationLogic {
         Taker memory taker = s.takers[posId];
         int128 oldPerpDelta = pos.delta.amount0();
         uint128 fullPerpAmount = oldPerpDelta.abs().toUint128();
-        require(perpAmount != 0, ZeroDelta());
-        require(perpAmount <= fullPerpAmount, MaxAmtExceeded());
+        require(perpAmount != 0, Errors.ZeroDelta());
+        require(perpAmount <= fullPerpAmount, Errors.MaxAmtExceeded());
 
         Snapshot memory snap = PerpLogic.accrue(s, poolId);
 
@@ -224,7 +224,7 @@ library PerpLiquidationLogic {
             uint256(perpAmount).fullMulDiv(snap.markPrice, Q96).fullMulDiv(s.modules.fees.liqFee(), E6).toInt256();
         int256 equityBefore = settledMargin + pnlBefore;
         (, uint24 liqMr,) = s.modules.marginRatios.takerMarginRatios();
-        require(!PerpLogic.isHealthy(equityBefore - liqFeeAmt, valBefore, liqMr), NotLiquidatable());
+        require(!PerpLogic.isHealthy(equityBefore - liqFeeAmt, valBefore, liqMr), Errors.NotLiquidatable());
 
         int256 perpDelta = oldPerpDelta > 0 ? -perpAmount.toInt256() : perpAmount.toInt256();
         SwapResult memory sr = PerpAmmLogic.swap(s, poolId, perpDelta, snap);
@@ -241,12 +241,12 @@ library PerpLiquidationLogic {
         int256 netMargin = marginAfterClose - liqFeeAmt;
 
         if (netDelta.amount0() != 0) {
-            require(netMargin >= 0, NegativeMargin());
+            require(netMargin >= 0, Errors.NegativeMargin());
             pos.delta = netDelta;
             pos.margin = netMargin.toUint256().toUint128();
             pos.lastCumlFundingX96 = s.cumls.fundingX96;
             require(
-                PerpLogic.healthImproved(equityBefore, valBefore, netMargin + pnlAfter, valAfter), HealthNotImproved()
+                PerpLogic.healthImproved(equityBefore, valBefore, netMargin + pnlAfter, valAfter), Errors.HealthNotImproved()
             );
             s.positions[posId] = pos;
             s.takers[posId] = PerpLogic.currentTaker(s);
@@ -290,9 +290,9 @@ library PerpLiquidationLogic {
         (uint256 val, int256 pnl) = PerpLogic.valPnl(pos.delta, snap.markPrice);
 
         (, uint24 liqMr, uint24 backstopMr) = s.modules.marginRatios.takerMarginRatios();
-        require(!PerpLogic.isHealthy(netMargin + pnl, val, backstopMr), NotLiquidatable());
+        require(!PerpLogic.isHealthy(netMargin + pnl, val, backstopMr), Errors.NotLiquidatable());
         pos.margin = (netMargin + marginIn.toInt256()).toUint256().toUint128();
-        require(PerpLogic.isHealthy(pos.margin.toInt256() + pnl, val, liqMr), MarginRatioTooLow());
+        require(PerpLogic.isHealthy(pos.margin.toInt256() + pnl, val, liqMr), Errors.MarginRatioTooLow());
 
         PerpLogic.transferMargin(s, marginIn.toInt128(), address(this));
         uint256 reserveCredit = PerpLogic.realizeReserve(s, posId, taker, pos.delta.amount0());

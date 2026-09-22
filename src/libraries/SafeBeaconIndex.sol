@@ -4,7 +4,7 @@ pragma solidity 0.8.30;
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import "./Constants.sol";
-import "./Errors.sol";
+import {Errors} from "./Errors.sol";
 
 library SafeBeaconIndex {
     using SafeCastLib for uint256;
@@ -13,14 +13,14 @@ library SafeBeaconIndex {
         (bool success, bytes memory data) = address(beacon).staticcall(abi.encodeCall(IBeacon.index, ()));
 
         // Check: the call succeeds with valid return data.
-        require(success && data.length >= 64, BeaconIndexUnreadable());
+        require(success && data.length >= 64, Errors.BeaconIndexUnreadable());
 
         (uint256 rawIndex, uint256 updatedAt) = abi.decode(data, (uint256, uint256));
 
         // Check: the index value is updated within acceptable period.
-        require(updatedAt <= block.timestamp && block.timestamp - updatedAt <= latency, StaleBeaconIndex());
+        require(updatedAt <= block.timestamp && block.timestamp - updatedAt <= latency, Errors.StaleBeaconIndex());
 
-        require(rawIndex >= MIN_INDEX_X96 && rawIndex <= MAX_INDEX_X96, PriceOutsideRange());
+        require(rawIndex >= MIN_INDEX_X96 && rawIndex <= MAX_INDEX_X96, Errors.PriceOutsideRange());
 
         return rawIndex.toUint128();
     }

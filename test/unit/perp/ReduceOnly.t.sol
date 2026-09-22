@@ -5,7 +5,7 @@ import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
-import "src/libraries/Errors.sol";
+import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
 import {FlatMarginRatios} from "../../utils/PerpTestModules.sol";
 
@@ -97,7 +97,7 @@ contract ReduceOnlyTest is Base {
 
     function test_reduceOnly_LongIncreaseReverts() public {
         int256 pre = position(perp, longPosId).delta.amount0();
-        vm.expectRevert(ReduceOnlyViolated.selector);
+        vm.expectRevert(Errors.ReduceOnlyViolated.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(_adjust(longPosId, 0, 0.1e6, true, MAX_AMT1_IN));
         assertEq(position(perp, longPosId).delta.amount0(), pre);
@@ -105,7 +105,7 @@ contract ReduceOnlyTest is Base {
 
     function test_reduceOnly_ShortIncreaseReverts() public {
         int256 pre = position(perp, shortPosId).delta.amount0();
-        vm.expectRevert(ReduceOnlyViolated.selector);
+        vm.expectRevert(Errors.ReduceOnlyViolated.selector);
         vm.prank(TAKER_2_HOLDER);
         perp.adjustTaker(_adjust(shortPosId, 0, -0.1e6, true, MIN_AMT1_OUT));
         assertEq(position(perp, shortPosId).delta.amount0(), pre);
@@ -113,7 +113,7 @@ contract ReduceOnlyTest is Base {
 
     function test_reduceOnly_LongToShortReverts() public {
         int256 pre = position(perp, longPosId).delta.amount0();
-        vm.expectRevert(ReduceOnlyViolated.selector);
+        vm.expectRevert(Errors.ReduceOnlyViolated.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(_adjust(longPosId, 0, -(pre * 2), true, MIN_AMT1_OUT));
         assertEq(position(perp, longPosId).delta.amount0(), pre);
@@ -121,7 +121,7 @@ contract ReduceOnlyTest is Base {
 
     function test_reduceOnly_ShortToLongReverts() public {
         int256 pre = position(perp, shortPosId).delta.amount0();
-        vm.expectRevert(ReduceOnlyViolated.selector);
+        vm.expectRevert(Errors.ReduceOnlyViolated.selector);
         vm.prank(TAKER_2_HOLDER);
         perp.adjustTaker(_adjust(shortPosId, 0, -(pre * 2), true, MAX_AMT1_IN));
         assertEq(position(perp, shortPosId).delta.amount0(), pre);
@@ -200,7 +200,7 @@ contract ReduceOnlyTest is Base {
         uint256 usdcPerp = USDC.balanceOf(address(perp));
         uint256 usdcLiq = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT);
 
-        vm.expectRevert(ReduceOnlyViolated.selector);
+        vm.expectRevert(Errors.ReduceOnlyViolated.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(_adjust(posId, 0, -size, true, MIN_AMT1_OUT));
 

@@ -5,7 +5,7 @@ import {Test, stdError} from "forge-std/Test.sol";
 import {PerpAmmLogic} from "src/libraries/PerpAmmLogic.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
 import {PerpStorage, SolvencyState, FeeFund, SwapResult} from "src/libraries/Structs.sol";
-import "src/libraries/Errors.sol";
+import {Errors} from "src/libraries/Errors.sol";
 
 /// @dev Minimal harness exposing the internal `PerpAmmLogic.accrueSwapFees` and
 /// `PerpLogic.removeSwapFeesFromMargin` over a controllable `PerpStorage`, so the swap-fee
@@ -79,12 +79,12 @@ contract SwapFeeSolvencyTest is Test {
     }
 
     function test_validateSwapFeeRates_RevertsWhenAggregateExceeds100Percent() public {
-        vm.expectRevert(AggregateSwapFeesTooHigh.selector);
+        vm.expectRevert(Errors.AggregateSwapFeesTooHigh.selector);
         harness.validateSwapFeeRates(0.01e6, 0.49e6, 0.25e6, 0.25e6 + 1);
     }
 
     function test_validateSwapFeeRates_RevertsWithoutOverflowForArbitraryProtocolFee() public {
-        vm.expectRevert(AggregateSwapFeesTooHigh.selector);
+        vm.expectRevert(Errors.AggregateSwapFeesTooHigh.selector);
         harness.validateSwapFeeRates(type(uint256).max, 0, 0, 0);
     }
 

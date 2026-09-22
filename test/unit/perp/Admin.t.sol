@@ -7,7 +7,7 @@ import {Pricing} from "src/modules/Pricing.sol";
 import {ConfigurableBeacon, FixedBeacon, RevertingBeacon, ToggleBeacon} from "../../mocks/Beacon.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
-import "src/libraries/Errors.sol";
+import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Events.sol";
 import "src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
@@ -221,11 +221,11 @@ contract AdminTest is Base {
 
     function test_setBeacon_Reverts_NotGovernor() public {
         IBeacon newBeacon = IBeacon(makeAddr("newBeacon"));
-        vm.expectRevert(NotGovernor.selector);
+        vm.expectRevert(Errors.NotGovernor.selector);
         perp.setBeacon(newBeacon);
 
         vm.prank(PERP_OWNER); // the market owner is not the governor
-        vm.expectRevert(NotGovernor.selector);
+        vm.expectRevert(Errors.NotGovernor.selector);
         perp.setBeacon(newBeacon);
     }
 
@@ -234,7 +234,7 @@ contract AdminTest is Base {
         IBeacon newBeacon = IBeacon(makeAddr("newBeacon"));
         vm.startPrank(address(marketGovernor));
         perp.abdicate(perp.setBeacon.selector);
-        vm.expectRevert(Abdicated.selector);
+        vm.expectRevert(Errors.Abdicated.selector);
         perp.setBeacon(newBeacon);
         vm.stopPrank();
     }
@@ -243,19 +243,19 @@ contract AdminTest is Base {
     function test_abdicate_CoversGovernanceSelectors() public {
         vm.startPrank(address(marketGovernor));
         perp.abdicate(perp.setGovernor.selector);
-        vm.expectRevert(Abdicated.selector);
+        vm.expectRevert(Errors.Abdicated.selector);
         perp.setGovernor(makeAddr("NEW_GOVERNOR"));
 
         perp.abdicate(perp.setWithdrawalController.selector);
-        vm.expectRevert(Abdicated.selector);
+        vm.expectRevert(Errors.Abdicated.selector);
         perp.setWithdrawalController(address(1));
 
         perp.abdicate(perp.setTvlCap.selector);
-        vm.expectRevert(Abdicated.selector);
+        vm.expectRevert(Errors.Abdicated.selector);
         perp.setTvlCap(1e6);
 
         perp.abdicate(perp.abdicate.selector);
-        vm.expectRevert(Abdicated.selector);
+        vm.expectRevert(Errors.Abdicated.selector);
         perp.abdicate(perp.setBeacon.selector);
         vm.stopPrank();
     }
@@ -306,7 +306,7 @@ contract AdminTest is Base {
 
     function test_setBeacon_Reverts_ZeroAddress() public {
         vm.prank(address(marketGovernor));
-        vm.expectRevert(ZeroAddress.selector);
+        vm.expectRevert(Errors.ZeroAddress.selector);
         perp.setBeacon(IBeacon(address(0)));
     }
 
@@ -314,7 +314,7 @@ contract AdminTest is Base {
         IBeacon before = perp.modules().beacon;
         IBeacon newBeacon = new RevertingBeacon();
         vm.prank(address(marketGovernor));
-        vm.expectRevert(BeaconIndexUnreadable.selector);
+        vm.expectRevert(Errors.BeaconIndexUnreadable.selector);
         perp.setBeacon(newBeacon);
         IBeacon afterBeacon = perp.modules().beacon;
         assertEq(address(afterBeacon), address(before));
@@ -324,7 +324,7 @@ contract AdminTest is Base {
         IBeacon before = perp.modules().beacon;
         IBeacon newBeacon = new FixedBeacon(type(uint256).max);
         vm.prank(address(marketGovernor));
-        vm.expectRevert(PriceOutsideRange.selector);
+        vm.expectRevert(Errors.PriceOutsideRange.selector);
         perp.setBeacon(newBeacon);
         IBeacon afterBeacon = perp.modules().beacon;
         assertEq(address(afterBeacon), address(before));
@@ -337,7 +337,7 @@ contract AdminTest is Base {
         IBeacon before = perp.modules().beacon;
         IBeacon newBeacon = new RevertingBeacon();
         vm.prank(address(marketGovernor));
-        vm.expectRevert(BeaconIndexUnreadable.selector);
+        vm.expectRevert(Errors.BeaconIndexUnreadable.selector);
         perp.setBeacon(newBeacon);
         IBeacon afterBeacon = perp.modules().beacon;
         assertEq(address(afterBeacon), address(before));
@@ -375,7 +375,7 @@ contract AdminTest is Base {
         ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
         oldBeacon.setFail(true);
 
-        vm.expectRevert(BeaconIndexUnreadable.selector);
+        vm.expectRevert(Errors.BeaconIndexUnreadable.selector);
         perp.touch();
 
         IBeacon newBeacon = new FixedBeacon(75 * Q96);
@@ -548,7 +548,7 @@ contract AdminTest is Base {
 
     function test_setEmaWindow_Reverts_EmaWindowTooLow() public {
         vm.prank(PERP_OWNER);
-        vm.expectRevert(EmaWindowTooLow.selector);
+        vm.expectRevert(Errors.EmaWindowTooLow.selector);
         perp.setEmaWindow(0);
     }
 
@@ -580,7 +580,7 @@ contract AdminTest is Base {
         beacon.setFail(true);
 
         vm.prank(PERP_OWNER);
-        vm.expectRevert(BeaconIndexUnreadable.selector);
+        vm.expectRevert(Errors.BeaconIndexUnreadable.selector);
         perp.setEmaWindow(20 minutes);
     }
 
@@ -609,7 +609,7 @@ contract AdminTest is Base {
         perp.setBeacon(beacon);
 
         skip(uint256(LATENCY) + 1);
-        vm.expectRevert(StaleBeaconIndex.selector);
+        vm.expectRevert(Errors.StaleBeaconIndex.selector);
         perp.touch();
 
         vm.prank(PERP_OWNER);
@@ -627,7 +627,7 @@ contract AdminTest is Base {
 
         vm.prank(PERP_OWNER);
         perp.setLatency(30 minutes);
-        vm.expectRevert(StaleBeaconIndex.selector);
+        vm.expectRevert(Errors.StaleBeaconIndex.selector);
         perp.touch();
     }
 

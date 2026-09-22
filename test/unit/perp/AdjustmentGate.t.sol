@@ -5,7 +5,7 @@ import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
-import "src/libraries/Errors.sol";
+import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
 import {SettableMarginRatios} from "../../utils/PerpTestModules.sol";
 
@@ -71,7 +71,7 @@ contract AdjustmentGateTest is Base {
 
         // health (~46%) is below the live initial ratio (60%): a same-side increase with
         // marginDelta == 0 must be held to the initial ratio, not the liquidation ratio
-        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(
             AdjustTakerParams({
@@ -92,7 +92,7 @@ contract AdjustmentGateTest is Base {
 
         // a long-to-short flip is a new position on the opposite side even at equal size, so it
         // requires the live initial ratio
-        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(
             AdjustTakerParams({
@@ -113,7 +113,7 @@ contract AdjustmentGateTest is Base {
 
         // withdrawing margin without reducing exposure is not a repair: it must meet the live
         // initial ratio, which this position no longer does
-        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(
             AdjustTakerParams({
@@ -182,7 +182,7 @@ contract AdjustmentGateTest is Base {
 
         // same reduction, but the withdrawal takes more than the closed fraction of equity, so
         // health worsens while still below the initial ratio
-        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(
             AdjustTakerParams({
@@ -244,7 +244,7 @@ contract AdjustmentGateTest is Base {
         USDC.safeApprove(address(perp), 6e6);
         // net margin (~5.5 after swap fees) is below the 8 USDC requirement once the favorable
         // basis is excluded; counting the basis would have let ~5.5 of margin carry an 80 USDC value
-        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         perp.openTaker(params);
         vm.stopPrank();
 
@@ -273,7 +273,7 @@ contract AdjustmentGateTest is Base {
         deal(USDC, TAKER_2_OPENER, 6e6);
         vm.startPrank(TAKER_2_OPENER);
         USDC.safeApprove(address(perp), 6e6);
-        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         perp.openTaker(params);
         vm.stopPrank();
     }
@@ -311,7 +311,7 @@ contract AdjustmentGateTest is Base {
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
-        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(increase);
 
@@ -340,7 +340,7 @@ contract AdjustmentGateTest is Base {
         assertFalse(pv.meetsInitialMargin, "preview reports the cash-backed admission test");
 
         // a withdrawal without an exposure reduction is admission-only: rejected
-        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(
             AdjustTakerParams({
@@ -356,7 +356,7 @@ contract AdjustmentGateTest is Base {
 
         // so is a same-side increase with no new cash, however small (a buy converges on the
         // raised mark, so price impact does not interfere)
-        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(
             AdjustTakerParams({
@@ -386,7 +386,7 @@ contract AdjustmentGateTest is Base {
         // a withdrawal is the swap-free admission path (an increase here would move the AMM away
         // from the lowered mark and trip price impact first); cash after it still clears 48%,
         // cash plus the loss does not
-        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(
             AdjustTakerParams({
@@ -408,7 +408,7 @@ contract AdjustmentGateTest is Base {
         // liquidity addition (new exposure) fail the initial-ratio branch
         settableRatios.setMakerMarginRatios(2e6, 0.9e6, 0.8e6);
 
-        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(MAKER_1_HOLDER);
         perp.adjustMaker(
             AdjustMakerParams({
@@ -469,7 +469,7 @@ contract AdjustmentGateTest is Base {
 
         // under the stored-snapshot semantics this withdrawal was judged against the open-time
         // initial ratio (100%) and passed; the live raised ratio must govern instead
-        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(MAKER_1_HOLDER);
         perp.adjustMaker(
             AdjustMakerParams({
@@ -511,7 +511,7 @@ contract AdjustmentGateTest is Base {
 
         // healthy against the open-time tuple: not liquidatable
         assertFalse(perp.previewPosition(posId).liquidatable);
-        vm.expectRevert(NotLiquidatable.selector);
+        vm.expectRevert(Errors.NotLiquidatable.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(posId, LIQUIDATION_FEE_RECIPIENT, uint128(uint256(TAKER_1_PERP_DELTA)));
 
@@ -531,7 +531,7 @@ contract AdjustmentGateTest is Base {
         assertFalse(perp.previewPosition(posId).backstoppable);
         deal(USDC, address(this), BACKSTOP_MARGIN);
         USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
-        vm.expectRevert(NotLiquidatable.selector);
+        vm.expectRevert(Errors.NotLiquidatable.selector);
         perp.backstopTaker(posId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
 
         // raising the live backstop threshold above the position's health exposes it to seizure;

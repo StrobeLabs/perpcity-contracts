@@ -6,7 +6,7 @@ import {Perp} from "src/Perp.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
-import "src/libraries/Errors.sol";
+import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Events.sol";
 import "src/libraries/Structs.sol";
 import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
@@ -288,7 +288,7 @@ contract PhysicalCapacityTest is Base {
         Maker memory maker1 = makerDetails(perp, maker1PosId);
         assertGt(rawCapacity(perp, maker1).short, 0);
 
-        vm.expectRevert(LongCloseCapacityExceeded.selector);
+        vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
         fullyRemoveMaker1();
     }
 
@@ -361,7 +361,7 @@ contract PhysicalCapacityTest is Base {
         deal(USDC, TAKER_2_OPENER, params.margin);
         vm.startPrank(TAKER_2_OPENER);
         USDC.safeApprove(address(perp), params.margin);
-        vm.expectRevert(LongCloseCapacityExceeded.selector);
+        vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
         perp.openTaker(params);
         vm.stopPrank();
     }
@@ -381,7 +381,7 @@ contract PhysicalCapacityTest is Base {
         // Above-price liquidity cannot back the outstanding long's close. Backstop remains available.
         uint128 fullLiquidity = makerDetails(perp, maker1PosId).liquidity;
         vm.prank(LIQUIDATOR);
-        vm.expectRevert(LongCloseCapacityExceeded.selector);
+        vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
         perp.liquidateMaker(maker1PosId, LIQUIDATION_FEE_RECIPIENT, fullLiquidity);
     }
 
@@ -423,7 +423,7 @@ contract PhysicalCapacityTest is Base {
 
         uint128 fullLiquidity = makerDetails(perp, maker1PosId).liquidity;
         vm.prank(LIQUIDATOR);
-        vm.expectRevert(LongCloseCapacityExceeded.selector);
+        vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
         perp.liquidateMaker(maker1PosId, LIQUIDATION_FEE_RECIPIENT, fullLiquidity);
 
         // the in-place route stays open on the same state: the backstop restores health without
@@ -560,7 +560,7 @@ contract PhysicalCapacityTest is Base {
     /* END-TO-END CLOSEABILITY */
 
     /// @dev The ledger's promise made physical: with the price-impact band disabled, every outstanding
-    /// position can close in full after maker churn and a mark move, with no InsufficientLiquidityToFill.
+    /// position can close in full after maker churn and a mark move, with no Errors.InsufficientLiquidityToFill.
     function test_closeAllOi_PriceImpactDisabled_NeverInsufficientLiquidity() public {
         Modules memory wideModules = modules;
         wideModules.priceImpact = IPriceImpact(address(new WidePriceImpact()));
@@ -674,7 +674,7 @@ contract PhysicalCapacityTest is Base {
         deal(USDC, TAKER_1_OPENER, params.margin);
         vm.startPrank(TAKER_1_OPENER);
         USDC.safeApprove(address(perp), params.margin);
-        vm.expectRevert(ShortCloseCapacityExceeded.selector);
+        vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
         perp.openTaker(params);
         vm.stopPrank();
     }
@@ -691,7 +691,7 @@ contract PhysicalCapacityTest is Base {
 
         int256 increase = (physicalBound + (executionBound - physicalBound) / 4).toInt256();
         vm.prank(TAKER_1_HOLDER);
-        vm.expectRevert(ShortCloseCapacityExceeded.selector);
+        vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
         perp.adjustTaker(
             AdjustTakerParams({
                 posId: takerPosId,
@@ -747,7 +747,7 @@ contract PhysicalCapacityTest is Base {
         assertEq(oi.short, 0);
 
         vm.prank(MAKER_2_HOLDER);
-        vm.expectRevert(LongCloseCapacityExceeded.selector);
+        vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
         perp.adjustMaker(
             AdjustMakerParams({
                 posId: maker2PosId,

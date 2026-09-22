@@ -6,7 +6,7 @@ import {Perp} from "src/Perp.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
-import "src/libraries/Errors.sol";
+import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Events.sol";
 import "src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
@@ -167,7 +167,7 @@ contract LiquidateMakerTest is Base {
         perp.touch();
 
         uint128 fullAmount = fullMakerLiquidity(makerPos1Id);
-        vm.expectRevert(ShortCloseCapacityExceeded.selector);
+        vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, fullAmount);
 
@@ -180,7 +180,7 @@ contract LiquidateMakerTest is Base {
     }
 
     function test_liquidateMaker_Reverts_PositionDoesNotExist() public {
-        vm.expectRevert(PositionDoesNotExist.selector);
+        vm.expectRevert(Errors.PositionDoesNotExist.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateMaker(makerPos2Id + 1, LIQUIDATION_FEE_RECIPIENT, 1);
     }
@@ -192,14 +192,14 @@ contract LiquidateMakerTest is Base {
         uint256 taker1PosId = perp.openTaker(taker1Params);
         vm.stopPrank();
 
-        vm.expectRevert(NonMakerPosition.selector);
+        vm.expectRevert(Errors.NonMakerPosition.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateMaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, 1);
     }
 
     function test_liquidateMaker_Reverts_NotLiquidatable() public {
         uint128 liquidityAmount = fullMakerLiquidity(makerPos1Id);
-        vm.expectRevert(NotLiquidatable.selector);
+        vm.expectRevert(Errors.NotLiquidatable.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, liquidityAmount);
     }
@@ -421,14 +421,14 @@ contract LiquidateMakerTest is Base {
     }
 
     function test_liquidateMaker_Reverts_ZeroLiquidityAmount() public {
-        vm.expectRevert(ZeroLiquidity.selector);
+        vm.expectRevert(Errors.ZeroLiquidity.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, 0);
     }
 
     function test_liquidateMaker_Reverts_AmountTooLarge() public {
         uint128 liquidityAmount = fullMakerLiquidity(makerPos1Id) + 1;
-        vm.expectRevert(MaxAmtExceeded.selector);
+        vm.expectRevert(Errors.MaxAmtExceeded.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, liquidityAmount);
     }
@@ -453,7 +453,7 @@ contract LiquidateMakerTest is Base {
         perp.touch();
 
         uint128 liquidityAmount = fullMakerLiquidity(makerPos1Id) / 100;
-        vm.expectRevert(NegativeMargin.selector);
+        vm.expectRevert(Errors.NegativeMargin.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, liquidityAmount);
     }
@@ -479,7 +479,7 @@ contract LiquidateMakerTest is Base {
 
         uint128 liquidityAmount = fullMakerLiquidity(makerPos1Id);
 
-        vm.expectRevert(ShortCloseCapacityExceeded.selector);
+        vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, liquidityAmount);
     }
@@ -590,7 +590,7 @@ contract LiquidateMakerTest is Base {
         );
 
         uint128 fullAmount = fullMakerLiquidity(makerPos1Id);
-        vm.expectRevert(ShortCloseCapacityExceeded.selector);
+        vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, fullAmount);
 

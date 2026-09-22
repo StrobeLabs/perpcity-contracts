@@ -6,7 +6,7 @@ import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {SafeBeaconIndex} from "src/libraries/SafeBeaconIndex.sol";
 import {ConfigurableBeacon, NoIndexBeacon} from "../../mocks/Beacon.sol";
 import {MAX_INDEX_X96, MIN_INDEX_X96, Q96} from "src/libraries/Constants.sol";
-import {BeaconIndexUnreadable, PriceOutsideRange, StaleBeaconIndex} from "src/libraries/Errors.sol";
+import {Errors} from "src/libraries/Errors.sol";
 
 /// @dev Exposes `SafeBeaconIndex.read` so missing, stale, and out-of-range observations can be
 /// exercised without standing up a market.
@@ -32,68 +32,68 @@ contract SafeBeaconIndexTest is Base {
 
     function test_read_RevertsWhenIndexFunctionMissing() public {
         NoIndexBeacon missing = new NoIndexBeacon();
-        vm.expectRevert(BeaconIndexUnreadable.selector);
+        vm.expectRevert(Errors.BeaconIndexUnreadable.selector);
         harness.read(IBeacon(address(missing)), LATENCY);
     }
 
     function test_read_RevertsWhenIndexReverts() public {
         beacon.setFail(true);
-        vm.expectRevert(BeaconIndexUnreadable.selector);
+        vm.expectRevert(Errors.BeaconIndexUnreadable.selector);
         _read();
     }
 
     function test_read_RevertsWhenAgeIsLatencyPlusOne() public {
         beacon.set(VALID_INDEX, block.timestamp - LATENCY - 1);
-        vm.expectRevert(StaleBeaconIndex.selector);
+        vm.expectRevert(Errors.StaleBeaconIndex.selector);
         _read();
     }
 
     function test_read_RevertsWhenUpdatedAtIsZero() public {
         beacon.set(VALID_INDEX, 0);
-        vm.expectRevert(StaleBeaconIndex.selector);
+        vm.expectRevert(Errors.StaleBeaconIndex.selector);
         _read();
     }
 
     function test_read_RevertsWhenUpdatedAtIsInTheFuture() public {
         beacon.set(VALID_INDEX, block.timestamp + 1);
-        vm.expectRevert(StaleBeaconIndex.selector);
+        vm.expectRevert(Errors.StaleBeaconIndex.selector);
         _read();
     }
 
     function test_read_RevertsWhenUpdatedAtIsUint256Max() public {
         beacon.set(VALID_INDEX, type(uint256).max);
-        vm.expectRevert(StaleBeaconIndex.selector);
+        vm.expectRevert(Errors.StaleBeaconIndex.selector);
         _read();
     }
 
     function test_read_RevertsWhenAgeExceedsCustomLatency() public {
         uint256 custom = 1 hours;
         beacon.set(VALID_INDEX, block.timestamp - custom - 1);
-        vm.expectRevert(StaleBeaconIndex.selector);
+        vm.expectRevert(Errors.StaleBeaconIndex.selector);
         harness.read(IBeacon(address(beacon)), custom);
     }
 
     function test_read_RevertsWhenIndexIsOneBelowMin() public {
         beacon.set(MIN_INDEX_X96 - 1, block.timestamp);
-        vm.expectRevert(PriceOutsideRange.selector);
+        vm.expectRevert(Errors.PriceOutsideRange.selector);
         _read();
     }
 
     function test_read_RevertsWhenIndexIsZero() public {
         beacon.set(0, block.timestamp);
-        vm.expectRevert(PriceOutsideRange.selector);
+        vm.expectRevert(Errors.PriceOutsideRange.selector);
         _read();
     }
 
     function test_read_RevertsWhenIndexIsOneAboveMax() public {
         beacon.set(MAX_INDEX_X96 + 1, block.timestamp);
-        vm.expectRevert(PriceOutsideRange.selector);
+        vm.expectRevert(Errors.PriceOutsideRange.selector);
         _read();
     }
 
     function test_read_RevertsWhenIndexIsUint256Max() public {
         beacon.set(type(uint256).max, block.timestamp);
-        vm.expectRevert(PriceOutsideRange.selector);
+        vm.expectRevert(Errors.PriceOutsideRange.selector);
         _read();
     }
 

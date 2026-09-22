@@ -5,7 +5,7 @@ import {BaseFuzz} from "../BaseFuzz.sol";
 import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {USDC, E6} from "src/libraries/Constants.sol";
-import "src/libraries/Errors.sol";
+import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
 import {FlatFees} from "../../utils/PerpTestModules.sol";
 
@@ -34,7 +34,7 @@ contract OpenTakerFuzzTest is BaseFuzz {
             deadline: EXPIRE_AFTER
         });
 
-        vm.expectRevert(MaxTotalFeeExceeded.selector);
+        vm.expectRevert(Errors.MaxTotalFeeExceeded.selector);
         vm.prank(OPEN_TAKER_CALLER);
         perp.openTaker(params);
     }
@@ -132,9 +132,9 @@ contract OpenTakerFuzzTest is BaseFuzz {
     }
 
     function _isExpectedOpenTakerRevert(bytes4 sel) internal pure returns (bool) {
-        return sel == MarginTooLow.selector || sel == ZeroDelta.selector || sel == MarginRatioTooLow.selector
-            || sel == MinAmtUnmet.selector || sel == PriceImpactTooHigh.selector
-            || sel == InsufficientLiquidityToFill.selector;
+        return sel == Errors.MarginTooLow.selector || sel == Errors.ZeroDelta.selector
+            || sel == Errors.MarginRatioTooLow.selector || sel == Errors.MinAmtUnmet.selector
+            || sel == Errors.PriceImpactTooHigh.selector || sel == Errors.InsufficientLiquidityToFill.selector;
     }
 
     function _selectorMessage(bytes4 sel) internal pure returns (string memory) {

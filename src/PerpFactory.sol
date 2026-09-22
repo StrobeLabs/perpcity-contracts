@@ -16,7 +16,7 @@ import {IAccountingToken} from "./interfaces/IAccountingToken.sol";
 import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {Q96, TICK_SPACING, POOL_MANAGER} from "./libraries/Constants.sol";
-import {EmaWindowTooLow} from "./libraries/Errors.sol";
+import {Errors} from "./libraries/Errors.sol";
 import {SafeBeaconIndex} from "./libraries/SafeBeaconIndex.sol";
 
 /// @dev OVERVIEW
@@ -73,7 +73,7 @@ contract PerpFactory is IPerpFactory {
         bytes32 salt,
         WithdrawalConfig memory withdrawalConfig
     ) external override returns (address perp) {
-        require(emaWindow != 0, EmaWindowTooLow());
+        require(emaWindow != 0, Errors.EmaWindowTooLow());
 
         uint128 indexX96 = SafeBeaconIndex.read(modules.beacon, latency);
         uint160 sqrtIndexX96 = uint256(indexX96).mulSqrt(Q96).toUint160();

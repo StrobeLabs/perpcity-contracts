@@ -8,7 +8,7 @@ import {IPricing} from "src/interfaces/modules/IPricing.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
-import "src/libraries/Errors.sol";
+import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Events.sol";
 import "src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
@@ -299,7 +299,7 @@ contract LiquidateTakerTest is Base {
         perp.touch();
 
         uint128 fullAmount = fullTakerAmount(taker1PosId);
-        vm.expectRevert(PriceImpactTooHigh.selector);
+        vm.expectRevert(Errors.PriceImpactTooHigh.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, fullAmount);
 
@@ -324,7 +324,7 @@ contract LiquidateTakerTest is Base {
 
         uint128 fullAmount = fullTakerAmount(taker1PosId);
 
-        vm.expectRevert(HealthNotImproved.selector);
+        vm.expectRevert(Errors.HealthNotImproved.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, 1);
 
@@ -352,7 +352,7 @@ contract LiquidateTakerTest is Base {
         OpenInterest memory oiBefore = perp.openInterest();
         uint256 liquidationFeeRecipientBalanceBefore = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT);
 
-        vm.expectRevert(HealthNotImproved.selector);
+        vm.expectRevert(Errors.HealthNotImproved.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, 1);
 
@@ -400,20 +400,20 @@ contract LiquidateTakerTest is Base {
     }
 
     function test_liquidateTaker_Reverts_PositionDoesNotExist() public {
-        vm.expectRevert(PositionDoesNotExist.selector);
+        vm.expectRevert(Errors.PositionDoesNotExist.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker2PosId + 1, LIQUIDATION_FEE_RECIPIENT, 1);
     }
 
     function test_liquidateTaker_Reverts_NonTakerPosition() public {
-        vm.expectRevert(NonTakerPosition.selector);
+        vm.expectRevert(Errors.NonTakerPosition.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, 1);
     }
 
     function test_liquidateTaker_Reverts_NotLiquidatable() public {
         uint128 perpAmount = fullTakerAmount(taker1PosId);
-        vm.expectRevert(NotLiquidatable.selector);
+        vm.expectRevert(Errors.NotLiquidatable.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
     }
@@ -528,14 +528,14 @@ contract LiquidateTakerTest is Base {
     }
 
     function test_liquidateTaker_Reverts_ZeroAmount() public {
-        vm.expectRevert(ZeroDelta.selector);
+        vm.expectRevert(Errors.ZeroDelta.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, 0);
     }
 
     function test_liquidateTaker_Reverts_AmountTooLarge() public {
         uint128 perpAmount = fullTakerAmount(taker1PosId) + 1;
-        vm.expectRevert(MaxAmtExceeded.selector);
+        vm.expectRevert(Errors.MaxAmtExceeded.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
     }
@@ -552,7 +552,7 @@ contract LiquidateTakerTest is Base {
 
         uint128 perpAmount = fullTakerAmount(taker1PosId) / 10;
 
-        vm.expectRevert(NegativeMargin.selector);
+        vm.expectRevert(Errors.NegativeMargin.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
     }

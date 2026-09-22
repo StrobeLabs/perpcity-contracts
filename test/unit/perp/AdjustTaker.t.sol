@@ -6,7 +6,7 @@ import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {Vm} from "forge-std/Vm.sol";
 import "src/libraries/Constants.sol";
-import "src/libraries/Errors.sol";
+import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Events.sol";
 import "src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
@@ -170,7 +170,7 @@ contract AdjustTakerTest is Base {
             deadline: EXPIRE_AFTER
         });
 
-        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(adjustTakerParams);
     }
@@ -334,7 +334,7 @@ contract AdjustTakerTest is Base {
             reduceOnly: false,
             deadline: 0
         });
-        vm.expectRevert(DeadlineExpired.selector);
+        vm.expectRevert(Errors.DeadlineExpired.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(params);
         assertEq(perp.positionOwner(taker1PosId), TAKER_1_HOLDER);
@@ -365,7 +365,7 @@ contract AdjustTakerTest is Base {
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
-        vm.expectRevert(UnauthorizedCaller.selector);
+        vm.expectRevert(Errors.UnauthorizedCaller.selector);
         perp.adjustTaker(adjustTaker1Params);
     }
 
@@ -379,7 +379,7 @@ contract AdjustTakerTest is Base {
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
-        vm.expectRevert(NonTakerPosition.selector);
+        vm.expectRevert(Errors.NonTakerPosition.selector);
         vm.prank(MAKER_1_HOLDER);
         perp.adjustTaker(adjustTakerParams);
     }
@@ -394,7 +394,7 @@ contract AdjustTakerTest is Base {
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
-        vm.expectRevert(MaxAmtExceeded.selector);
+        vm.expectRevert(Errors.MaxAmtExceeded.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(adjustTaker1Params);
     }
@@ -409,7 +409,7 @@ contract AdjustTakerTest is Base {
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
-        vm.expectRevert(MinAmtUnmet.selector);
+        vm.expectRevert(Errors.MinAmtUnmet.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(adjustTaker1Params);
     }
@@ -424,7 +424,7 @@ contract AdjustTakerTest is Base {
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
-        vm.expectRevert(MarginTooLow.selector);
+        vm.expectRevert(Errors.MarginTooLow.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(adjustTaker1Params);
     }
@@ -515,7 +515,7 @@ contract AdjustTakerTest is Base {
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
-        vm.expectRevert(InsufficientLiquidityToFill.selector);
+        vm.expectRevert(Errors.InsufficientLiquidityToFill.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(adjustTaker1Params);
     }
@@ -541,7 +541,7 @@ contract AdjustTakerTest is Base {
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
-        vm.expectRevert(PriceImpactTooHigh.selector);
+        vm.expectRevert(Errors.PriceImpactTooHigh.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(adjustTaker1Params);
     }
@@ -566,7 +566,7 @@ contract AdjustTakerTest is Base {
             deadline: EXPIRE_AFTER
         });
 
-        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(adjustTaker1Params);
     }
@@ -591,7 +591,7 @@ contract AdjustTakerTest is Base {
             deadline: EXPIRE_AFTER
         });
 
-        vm.expectRevert(NegativeMargin.selector);
+        vm.expectRevert(Errors.NegativeMargin.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(adjustTaker1Params);
     }
@@ -831,7 +831,7 @@ contract AdjustTakerTest is Base {
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
-        vm.expectRevert(PriceImpactTooHigh.selector);
+        vm.expectRevert(Errors.PriceImpactTooHigh.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(swapFail);
         _assertAdjustTakerStateUnchanged(holderUsdcBefore, perpUsdcBefore, solvencyBefore, feeFundBefore);
@@ -845,7 +845,7 @@ contract AdjustTakerTest is Base {
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
-        vm.expectRevert(MaxAmtExceeded.selector);
+        vm.expectRevert(Errors.MaxAmtExceeded.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(limitFail);
         _assertAdjustTakerStateUnchanged(holderUsdcBefore, perpUsdcBefore, solvencyBefore, feeFundBefore);
@@ -874,7 +874,7 @@ contract AdjustTakerTest is Base {
         OpenInterest memory openInterestBefore = perp.openInterest();
         (int24 tickBefore, uint160 sqrtPriceBefore, uint256 ammPriceBefore, uint128 liquidityBefore) = perp.poolState();
 
-        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(
             AdjustTakerParams({

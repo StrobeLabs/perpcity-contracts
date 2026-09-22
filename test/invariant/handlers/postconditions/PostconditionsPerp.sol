@@ -2,13 +2,7 @@
 pragma solidity 0.8.30;
 
 import {PostconditionsBase} from "./PostconditionsBase.sol";
-import {
-    DonationsRestricted,
-    NotLiquidatable,
-    HealthNotImproved,
-    ReduceOnlyViolated,
-    AmountNotDecreased
-} from "src/libraries/Errors.sol";
+import {Errors} from "src/libraries/Errors.sol";
 import {AdjustMakerParams, AdjustTakerParams, OpenMakerParams, OpenTakerParams} from "src/libraries/Structs.sol";
 
 abstract contract PostconditionsPerp is PostconditionsBase {
@@ -45,7 +39,7 @@ abstract contract PostconditionsPerp is PostconditionsBase {
             _checkAllowedError(
                 success,
                 returnData,
-                _withExtras(_perpWriteErrors(), NotLiquidatable.selector, HealthNotImproved.selector)
+                _withExtras(_perpWriteErrors(), Errors.NotLiquidatable.selector, Errors.HealthNotImproved.selector)
             );
         }
     }
@@ -62,7 +56,7 @@ abstract contract PostconditionsPerp is PostconditionsBase {
             store.setExpectedOwner(posId, positionRecipient);
             store.recordUsdcIn(marginIn);
         } else {
-            _checkAllowedError(success, returnData, _withExtra(_perpWriteErrors(), NotLiquidatable.selector));
+            _checkAllowedError(success, returnData, _withExtra(_perpWriteErrors(), Errors.NotLiquidatable.selector));
         }
     }
 
@@ -89,7 +83,7 @@ abstract contract PostconditionsPerp is PostconditionsBase {
             if (p.perpDelta != 0) store.bumpSwap();
             if (_isEconomicallyClosed(p.posId)) store.closePosition(p.posId);
         } else {
-            _checkAllowedError(success, returnData, _withExtra(_perpWriteErrors(), ReduceOnlyViolated.selector));
+            _checkAllowedError(success, returnData, _withExtra(_perpWriteErrors(), Errors.ReduceOnlyViolated.selector));
         }
     }
 
@@ -104,7 +98,7 @@ abstract contract PostconditionsPerp is PostconditionsBase {
             _checkAllowedError(
                 success,
                 returnData,
-                _withExtras(_perpWriteErrors(), NotLiquidatable.selector, HealthNotImproved.selector)
+                _withExtras(_perpWriteErrors(), Errors.NotLiquidatable.selector, Errors.HealthNotImproved.selector)
             );
         }
     }
@@ -121,7 +115,7 @@ abstract contract PostconditionsPerp is PostconditionsBase {
             store.setExpectedOwner(posId, positionRecipient);
             store.recordUsdcIn(marginIn);
         } else {
-            _checkAllowedError(success, returnData, _withExtra(_perpWriteErrors(), NotLiquidatable.selector));
+            _checkAllowedError(success, returnData, _withExtra(_perpWriteErrors(), Errors.NotLiquidatable.selector));
         }
     }
 
@@ -130,7 +124,7 @@ abstract contract PostconditionsPerp is PostconditionsBase {
             store.recordUsdcIn(amount);
             store.addInsuranceIn(amount);
         } else {
-            _checkAllowedError(success, returnData, _withExtra(_perpWriteErrors(), DonationsRestricted.selector));
+            _checkAllowedError(success, returnData, _withExtra(_perpWriteErrors(), Errors.DonationsRestricted.selector));
         }
     }
 
@@ -151,6 +145,6 @@ abstract contract PostconditionsPerp is PostconditionsBase {
     }
 
     function _tvlCapPostconditions(bool success, bytes memory returnData) internal {
-        _checkAllowedError(success, returnData, _withExtra(_perpWriteErrors(), AmountNotDecreased.selector));
+        _checkAllowedError(success, returnData, _withExtra(_perpWriteErrors(), Errors.AmountNotDecreased.selector));
     }
 }

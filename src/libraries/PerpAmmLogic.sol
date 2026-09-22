@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import "./Errors.sol";
+import {Errors} from "./Errors.sol";
 import "./Events.sol";
 import "./Constants.sol";
 import "./Structs.sol";
@@ -51,7 +51,7 @@ library PerpAmmLogic {
         bytes memory encodedDelta = POOL_MANAGER.unlock(abi.encode(SWAP, abi.encode(params)));
         sr.delta = abi.decode(encodedDelta, (Delta));
 
-        require(sr.delta.amount0() == perpDelta, InsufficientLiquidityToFill());
+        require(sr.delta.amount0() == perpDelta, Errors.InsufficientLiquidityToFill());
         rotatePhysicalCapacity(s, perpDelta);
 
         int24 tick;
@@ -66,7 +66,7 @@ library PerpAmmLogic {
         // snap.spots.ammPrice would round a wei low and reject swaps that do not move the price.
         if (sqrtMin > snap.sqrtAmmPrice) sqrtMin = snap.sqrtAmmPrice;
         if (sqrtMax < snap.sqrtAmmPrice) sqrtMax = snap.sqrtAmmPrice;
-        require(sqrtAmmPrice >= sqrtMin && sqrtAmmPrice <= sqrtMax, PriceImpactTooHigh());
+        require(sqrtAmmPrice >= sqrtMin && sqrtAmmPrice <= sqrtMax, Errors.PriceImpactTooHigh());
 
         (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) =
             s.modules.fees.fees(startingLiquidity, snap.spots, snap.emas);
@@ -91,11 +91,11 @@ library PerpAmmLogic {
         PhysicalCapacity memory phys = s.physicalCap;
         uint256 filledX64 = filledPerpDelta.abs() << 64;
         if (filledPerpDelta > 0) {
-            require(filledX64 <= phys.shortCloseX64, ShortCloseCapacityExceeded());
+            require(filledX64 <= phys.shortCloseX64, Errors.ShortCloseCapacityExceeded());
             phys.shortCloseX64 -= filledX64;
             phys.longCloseX64 += filledX64;
         } else {
-            require(filledX64 <= phys.longCloseX64, LongCloseCapacityExceeded());
+            require(filledX64 <= phys.longCloseX64, Errors.LongCloseCapacityExceeded());
             phys.longCloseX64 -= filledX64;
             phys.shortCloseX64 += filledX64;
         }
@@ -136,7 +136,7 @@ library PerpAmmLogic {
         pure
     {
         uint256 moduleFee = uint256(creatorFee) + insuranceFee + lpFee;
-        require(moduleFee <= E6 && protocolFee <= E6 - moduleFee, AggregateSwapFeesTooHigh());
+        require(moduleFee <= E6 && protocolFee <= E6 - moduleFee, Errors.AggregateSwapFeesTooHigh());
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -199,7 +199,7 @@ library PerpAmmLogic {
         uint256 margin = solvency.totalMargin;
 
         if (debt == 0) return originalAmt;
-        require(margin != 0, NoSystemFunds());
+        require(margin != 0, Errors.NoSystemFunds());
 
         uint256 claimBase = margin + debt;
 

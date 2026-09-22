@@ -7,7 +7,7 @@ import {Pricing} from "src/modules/Pricing.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {WidePriceImpact} from "../../utils/PerpTestModules.sol";
 import "src/libraries/Constants.sol";
-import "src/libraries/Errors.sol";
+import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
@@ -323,21 +323,21 @@ contract BoundedMarkPriceTest is Base {
         assertEq(maker.value, _makerInventoryAtMark(maker.markPrice), string.concat(reason, ": maker value"));
 
         uint128 takerAmount = _fullTakerAmount(longPosId);
-        vm.expectRevert(NotLiquidatable.selector);
+        vm.expectRevert(Errors.NotLiquidatable.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(longPosId, LIQUIDATION_FEE_RECIPIENT, takerAmount);
 
         uint128 liquidityAmount = makerDetails(perp, makerPosId).liquidity / 10;
-        vm.expectRevert(NotLiquidatable.selector);
+        vm.expectRevert(Errors.NotLiquidatable.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateMaker(makerPosId, LIQUIDATION_FEE_RECIPIENT, liquidityAmount);
 
         deal(USDC, LIQUIDATOR, BACKSTOP_MARGIN * 2);
         vm.startPrank(LIQUIDATOR);
         USDC.safeApprove(address(perp), BACKSTOP_MARGIN * 2);
-        vm.expectRevert(NotLiquidatable.selector);
+        vm.expectRevert(Errors.NotLiquidatable.selector);
         perp.backstopTaker(longPosId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
-        vm.expectRevert(NotLiquidatable.selector);
+        vm.expectRevert(Errors.NotLiquidatable.selector);
         perp.backstopMaker(makerPosId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
         vm.stopPrank();
     }

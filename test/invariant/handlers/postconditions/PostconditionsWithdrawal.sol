@@ -2,32 +2,21 @@
 pragma solidity 0.8.30;
 
 import {PostconditionsBase} from "./PostconditionsBase.sol";
-import {
-    AmountNotDecreased,
-    ClaimIsPaused,
-    ClaimNotPaused,
-    ClaimNotPending,
-    ClaimNotReady,
-    NotGovernor,
-    NotGuardian,
-    ReleasesArePaused,
-    WindowNotIncreased,
-    ZeroWindow
-} from "src/libraries/Errors.sol";
+import {Errors} from "src/libraries/Errors.sol";
 
 abstract contract PostconditionsWithdrawal is PostconditionsBase {
     function _wcErrors() internal pure returns (bytes4[] memory e) {
         e = new bytes4[](10);
-        e[0] = ClaimNotPending.selector;
-        e[1] = ClaimNotReady.selector;
-        e[2] = ClaimIsPaused.selector;
-        e[3] = ClaimNotPaused.selector;
-        e[4] = ReleasesArePaused.selector;
-        e[5] = AmountNotDecreased.selector;
-        e[6] = WindowNotIncreased.selector;
-        e[7] = ZeroWindow.selector;
-        e[8] = NotGuardian.selector;
-        e[9] = NotGovernor.selector;
+        e[0] = Errors.ClaimNotPending.selector;
+        e[1] = Errors.ClaimNotReady.selector;
+        e[2] = Errors.ClaimIsPaused.selector;
+        e[3] = Errors.ClaimNotPaused.selector;
+        e[4] = Errors.ReleasesArePaused.selector;
+        e[5] = Errors.AmountNotDecreased.selector;
+        e[6] = Errors.WindowNotIncreased.selector;
+        e[7] = Errors.ZeroWindow.selector;
+        e[8] = Errors.NotGuardian.selector;
+        e[9] = Errors.NotGovernor.selector;
     }
 
     function _wcPostconditions(bool success, bytes memory returnData) internal {
