@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+// re-exported: consumers import POOL_MANAGER and USDC from this file
+// forge-lint: disable-next-line(unused-import)
 import {POOL_MANAGER, USDC} from "deploy-config/ExternalAddresses.sol";
 
 /*//////////////////////////////////////////////////////////////////////////
@@ -46,10 +48,6 @@ uint256 constant MIN_INDEX_X96 = Q96 / 1e6;
 
 uint8 constant MODIFY_LIQUIDITY = 0x00;
 uint8 constant SWAP = 0x01;
-
-/*//////////////////////////////////////////////////////////////////////////
-                                    MISC
-//////////////////////////////////////////////////////////////////////////*/
 
 /*//////////////////////////////////////////////////////////////////////////
                              POSITIONING VALUES

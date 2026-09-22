@@ -160,94 +160,10 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @inheritdoc IPerp
-    function owner() public view override(IPerp, Ownable) returns (address) {
-        return super.owner();
-    }
-
-    /// @inheritdoc IPerp
-    function withdrawalController() external view returns (address) {
-        return _s.withdrawalController;
-    }
-
-    /// @inheritdoc IPerp
-    function governor() external view returns (address) {
-        return _s.governor;
-    }
-
-    /// @inheritdoc IPerp
-    function nextPosId() external view returns (uint256) {
-        return _s.nextPosId;
-    }
-
-    /// @inheritdoc IPerp
-    function protocolFee() external view returns (uint256) {
-        return _s.protocolFee;
-    }
-
-    /// @inheritdoc IPerp
-    function permissionlessDonationsEnabled() external view returns (bool) {
-        return _s.permissionlessDonationsEnabled;
-    }
-
-    /// @inheritdoc IPerp
-    function emaWindow() external view returns (uint24) {
-        return _s.emaWindow;
-    }
-
-    /// @inheritdoc IPerp
-    function latency() external view returns (uint32) {
-        return _s.latency;
-    }
-
-    /// @inheritdoc IPerp
-    function modules() external view returns (Modules memory) {
-        return _s.modules;
-    }
-
-    /// @inheritdoc IPerp
-    function poolKey() public view returns (PoolKey memory) {
-        return PoolKey(CURRENCY_0, CURRENCY_1, 0, TICK_SPACING, HOOKS);
-    }
-
-    /// @inheritdoc IPerp
-    function positions(uint256 posId) external view returns (Position memory) {
-        return _s.positions[posId];
-    }
-
-    /// @inheritdoc IPerp
-    function makerDetails(uint256 posId) external view returns (Maker memory) {
-        return _s.makers[posId];
-    }
-
-    /// @inheritdoc IPerp
-    function takerDetails(uint256 posId) external view returns (Taker memory) {
-        return _s.takers[posId];
-    }
-
-    /// @inheritdoc IPerp
-    function previewPosition(uint256 posId) external view returns (PositionPreview memory) {
-        require(_positionExists(posId), Errors.PositionDoesNotExist());
-        return PerpPreviewLogic.previewPosition(_s, POOL_ID, posId);
-    }
-
-    /// @inheritdoc IPerp
-    function feeFund() external view returns (FeeFund memory) {
-        return _s.feeFund;
-    }
-
-    /// @inheritdoc IPerp
-    function solvencyState() external view returns (SolvencyState memory) {
-        return _s.solvencyState;
-    }
-
-    /// @inheritdoc IPerp
-    function fundingState() external view returns (FundingState memory) {
-        return _s.fundingState;
-    }
-
-    /// @inheritdoc IPerp
-    function openInterest() external view returns (OpenInterest memory) {
-        return _s.oi;
+    function accountedTvl() external view returns (uint256 tvl) {
+        FeeFund memory fees = _s.feeFund;
+        tvl = uint256(_s.solvencyState.totalMargin) + uint256(fees.insurance) + uint256(fees.creatorFees)
+            + uint256(fees.protocolFees);
     }
 
     /// @inheritdoc IPerp
@@ -256,23 +172,63 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     }
 
     /// @inheritdoc IPerp
-    function utilizationBand() external view returns (UtilizationBand memory) {
-        return _s.utilizationBand;
-    }
-
-    /// @inheritdoc IPerp
-    function tvlCap() external view returns (uint256) {
-        return _s.tvlCap;
-    }
-
-    /// @inheritdoc IPerp
-    function rates() external view returns (Rates memory) {
-        return _s.rates;
-    }
-
-    /// @inheritdoc IPerp
     function cumulatives() external view returns (Cumulatives memory) {
         return _s.cumls;
+    }
+
+    /// @inheritdoc IPerp
+    function emaWindow() external view returns (uint24) {
+        return _s.emaWindow;
+    }
+
+    /// @inheritdoc IPerp
+    function feeFund() external view returns (FeeFund memory) {
+        return _s.feeFund;
+    }
+
+    /// @inheritdoc IPerp
+    function fundingState() external view returns (FundingState memory) {
+        return _s.fundingState;
+    }
+
+    /// @inheritdoc IPerp
+    function governor() external view returns (address) {
+        return _s.governor;
+    }
+
+    /// @inheritdoc IPerp
+    function latency() external view returns (uint32) {
+        return _s.latency;
+    }
+
+    /// @inheritdoc IPerp
+    function makerDetails(uint256 posId) external view returns (Maker memory) {
+        return _s.makers[posId];
+    }
+
+    /// @inheritdoc IPerp
+    function modules() external view returns (Modules memory) {
+        return _s.modules;
+    }
+
+    /// @inheritdoc IPerp
+    function nextPosId() external view returns (uint256) {
+        return _s.nextPosId;
+    }
+
+    /// @inheritdoc IPerp
+    function openInterest() external view returns (OpenInterest memory) {
+        return _s.oi;
+    }
+
+    /// @inheritdoc IPerp
+    function owner() public view override(IPerp, Ownable) returns (address) {
+        return super.owner();
+    }
+
+    /// @inheritdoc IPerp
+    function permissionlessDonationsEnabled() external view returns (bool) {
+        return _s.permissionlessDonationsEnabled;
     }
 
     /// @inheritdoc IPerp
@@ -283,10 +239,8 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     }
 
     /// @inheritdoc IPerp
-    function accountedTvl() external view returns (uint256 tvl) {
-        FeeFund memory fees = _s.feeFund;
-        tvl = uint256(_s.solvencyState.totalMargin) + uint256(fees.insurance) + uint256(fees.creatorFees)
-            + uint256(fees.protocolFees);
+    function poolKey() public view returns (PoolKey memory) {
+        return PoolKey(CURRENCY_0, CURRENCY_1, 0, TICK_SPACING, HOOKS);
     }
 
     /// @inheritdoc IPerp
@@ -296,8 +250,54 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     }
 
     /// @inheritdoc IPerp
+    function positions(uint256 posId) external view returns (Position memory) {
+        return _s.positions[posId];
+    }
+
+    /// @inheritdoc IPerp
+    function previewPosition(uint256 posId) external view returns (PositionPreview memory) {
+        require(_positionExists(posId), Errors.PositionDoesNotExist());
+        return PerpPreviewLogic.previewPosition(_s, POOL_ID, posId);
+    }
+
+    /// @inheritdoc IPerp
+    function protocolFee() external view returns (uint256) {
+        return _s.protocolFee;
+    }
+
+    /// @inheritdoc IPerp
+    function rates() external view returns (Rates memory) {
+        return _s.rates;
+    }
+
+    /// @inheritdoc IPerp
     function readBeaconIndex(IBeacon beacon) external view returns (uint128) {
         return SafeBeaconIndex.read(beacon, _s.latency);
+    }
+
+    /// @inheritdoc IPerp
+    function solvencyState() external view returns (SolvencyState memory) {
+        return _s.solvencyState;
+    }
+
+    /// @inheritdoc IPerp
+    function takerDetails(uint256 posId) external view returns (Taker memory) {
+        return _s.takers[posId];
+    }
+
+    /// @inheritdoc IPerp
+    function tvlCap() external view returns (uint256) {
+        return _s.tvlCap;
+    }
+
+    /// @inheritdoc IPerp
+    function utilizationBand() external view returns (UtilizationBand memory) {
+        return _s.utilizationBand;
+    }
+
+    /// @inheritdoc IPerp
+    function withdrawalController() external view returns (address) {
+        return _s.withdrawalController;
     }
 
     /*//////////////////////////////////////////////////////////////////////////

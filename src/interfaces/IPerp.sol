@@ -191,71 +191,50 @@ interface IPerp {
                                  MARKET STATE VIEW
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @notice The market owner - the withdrawal controller's guardian and the recipient of reduced claims.
-    function owner() external view returns (address);
+    /// @notice The market's accounted USDC custody: totalMargin plus the insurance/creator/protocol fee
+    /// buckets. Fresh ingress is admitted only while this stays within the market's TVL hard cap. Escrowed
+    /// claims are treated as already exited, and raw USDC transfers are never counted.
+    function accountedTvl() external view returns (uint256 tvl);
 
-    /// @notice The market's delayed authority: loosens withdrawal protections and rotates the controller.
-    function governor() external view returns (address);
+    /// @notice Current strict-band closing capacity for utilization fees; not an open-interest limit.
+    function capacity() external view returns (Capacity memory);
 
-    /// @notice Routes every external USDC payout; the zero address disables routing (payouts wire directly).
-    function withdrawalController() external view returns (address);
-
-    /// @notice The next position id to be minted.
-    function nextPosId() external view returns (uint256);
-
-    /// @notice The protocol fee cached from the ProtocolFeeManager.
-    function protocolFee() external view returns (uint256);
-
-    /// @notice When false (the default), only the market owner may donate; when true, anyone may.
-    function permissionlessDonationsEnabled() external view returns (bool);
+    /// @notice The market's cumulative funding and utilization accumulators.
+    function cumulatives() external view returns (Cumulatives memory);
 
     /// @notice The EMA window in seconds: the decay timescale for the index and AMM-price EMAs.
     function emaWindow() external view returns (uint24);
 
+    /// @notice The market's insurance, creator-fee, and protocol-fee buckets.
+    function feeFund() external view returns (FeeFund memory);
+
+    /// @notice The aggregate fractional funding base, live maker inventory, and maker liquidity ledgers.
+    function fundingState() external view returns (FundingState memory);
+
+    /// @notice The market's delayed authority: loosens withdrawal protections and rotates the controller.
+    function governor() external view returns (address);
+
     /// @notice The max beacon-observation age in seconds; older observations make accrual revert as stale.
     function latency() external view returns (uint32);
-
-    /// @notice The trusted module set parameterizing this market.
-    function modules() external view returns (Modules memory);
-
-    /// @notice The key of the Uniswap V4 pool backing this market.
-    function poolKey() external view returns (PoolKey memory);
-
-    /// @notice The stored (unsettled) base state of a position.
-    /// @param posId The position to read.
-    function positions(uint256 posId) external view returns (Position memory);
 
     /// @notice The stored (unsettled) maker state of a position; zero-valued for taker positions.
     /// @param posId The position to read.
     function makerDetails(uint256 posId) external view returns (Maker memory);
 
-    /// @notice The stored (unsettled) taker state of a position; zero-valued for maker positions.
-    /// @param posId The position to read.
-    function takerDetails(uint256 posId) external view returns (Taker memory);
+    /// @notice The trusted module set parameterizing this market.
+    function modules() external view returns (Modules memory);
 
-    /// @notice Read-only settled preview of a position's current economic state: margin with pending LP fees,
-    /// funding, and utilization settled to now, plus value, PnL, equity, and health flags. Uses the same lazy-accrual
-    /// math the write paths settle with; raw getters above return stored (unsettled) state.
-    /// @param posId The position to preview.
-    function previewPosition(uint256 posId) external view returns (PositionPreview memory);
-
-    /// @notice The market's insurance, creator-fee, and protocol-fee buckets.
-    function feeFund() external view returns (FeeFund memory);
-
-    /// @notice The market's aggregate margin and bad-debt accounting.
-    function solvencyState() external view returns (SolvencyState memory);
-
-    /// @notice The aggregate fractional funding base, live maker inventory, and maker liquidity ledgers.
-    function fundingState() external view returns (FundingState memory);
+    /// @notice The next position id to be minted.
+    function nextPosId() external view returns (uint256);
 
     /// @notice The market's open interest.
     function openInterest() external view returns (OpenInterest memory);
 
-    /// @notice Current strict-band closing capacity for utilization fees; not an open-interest limit.
-    function capacity() external view returns (Capacity memory);
+    /// @notice The market owner - the withdrawal controller's guardian and the recipient of reduced claims.
+    function owner() external view returns (address);
 
-    /// @notice Returns the strict price band cached for the current utilization-fee period.
-    function utilizationBand() external view returns (UtilizationBand memory);
+    /// @notice When false (the default), only the market owner may donate; when true, anyone may.
+    function permissionlessDonationsEnabled() external view returns (bool);
 
     /// @notice The perp amounts the pool can physically execute in each closing direction, floored to whole
     /// atoms and saturating at uint128. Each side's open interest must stay within it after every pool
@@ -268,19 +247,8 @@ interface IPerp {
     /// @return shortClose The perp short-closing buys can execute from ranges above the AMM price.
     function physicalCloseCapacity() external view returns (uint128 longClose, uint128 shortClose);
 
-    /// @notice The market's accounted USDC custody: totalMargin plus the insurance/creator/protocol fee
-    /// buckets. Fresh ingress is admitted only while this stays within the market's TVL hard cap. Escrowed
-    /// claims are treated as already exited, and raw USDC transfers are never counted.
-    function accountedTvl() external view returns (uint256 tvl);
-
-    /// @notice Hard cap on the market's accounted TVL; fresh USDC ingress above it reverts.
-    function tvlCap() external view returns (uint256);
-
-    /// @notice The market's funding and utilization rate state.
-    function rates() external view returns (Rates memory);
-
-    /// @notice The market's cumulative funding and utilization accumulators.
-    function cumulatives() external view returns (Cumulatives memory);
+    /// @notice The key of the Uniswap V4 pool backing this market.
+    function poolKey() external view returns (PoolKey memory);
 
     /// @notice Live state of the backing Uniswap V4 pool.
     /// @return tick The pool's current tick.
@@ -289,10 +257,42 @@ interface IPerp {
     /// @return liquidity The pool's current in-range liquidity.
     function poolState() external view returns (int24 tick, uint160 sqrtPrice, uint256 ammPrice, uint128 liquidity);
 
+    /// @notice The stored (unsettled) base state of a position.
+    /// @param posId The position to read.
+    function positions(uint256 posId) external view returns (Position memory);
+
+    /// @notice Read-only settled preview of a position's current economic state: margin with pending LP fees,
+    /// funding, and utilization settled to now, plus value, PnL, equity, and health flags. Uses the same lazy-accrual
+    /// math the write paths settle with; raw getters above return stored (unsettled) state.
+    /// @param posId The position to preview.
+    function previewPosition(uint256 posId) external view returns (PositionPreview memory);
+
+    /// @notice The protocol fee cached from the ProtocolFeeManager.
+    function protocolFee() external view returns (uint256);
+
+    /// @notice The market's funding and utilization rate state.
+    function rates() external view returns (Rates memory);
+
     /// @notice Returns Beacon's index value.
     /// @param beacon The address of beacon to read.
     /// @return The index, scaled by 2^96.
     function readBeaconIndex(IBeacon beacon) external view returns (uint128);
+
+    /// @notice The market's aggregate margin and bad-debt accounting.
+    function solvencyState() external view returns (SolvencyState memory);
+
+    /// @notice The stored (unsettled) taker state of a position; zero-valued for maker positions.
+    /// @param posId The position to read.
+    function takerDetails(uint256 posId) external view returns (Taker memory);
+
+    /// @notice Hard cap on the market's accounted TVL; fresh USDC ingress above it reverts.
+    function tvlCap() external view returns (uint256);
+
+    /// @notice Returns the strict price band cached for the current utilization-fee period.
+    function utilizationBand() external view returns (UtilizationBand memory);
+
+    /// @notice Routes every external USDC payout; the zero address disables routing (payouts wire directly).
+    function withdrawalController() external view returns (address);
 
     /*//////////////////////////////////////////////////////////////////////////
                                    MAKER ACTIONS
