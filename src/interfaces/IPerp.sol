@@ -273,9 +273,8 @@ interface IPerp {
     /// @notice The market's funding and utilization rate state.
     function rates() external view returns (Rates memory);
 
-    /// @notice Returns Beacon's index value.
+    /// @notice Returns the beacon's index value, scaled by 2^96.
     /// @param beacon The address of beacon to read.
-    /// @return The index, scaled by 2^96.
     function readBeaconIndex(IBeacon beacon) external view returns (uint128);
 
     /// @notice The market's aggregate margin and bad-debt accounting.

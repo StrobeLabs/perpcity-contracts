@@ -12,12 +12,9 @@ interface IProtocolFeeManager {
 
     /// @notice Returns whether the caller is authorized to collect protocol fees.
     /// @param caller The caller to check.
-    /// @return canCollect Whether the caller is authorized to collect protocol fees.
     function canCollectProtocolFees(address caller) external view returns (bool);
 
-    /// @notice Returns the current protocol fee.
-    /// @dev The protocol fee is expressed in hundredths of a bip.
-    /// @return protocolFee The protocol fee.
+    /// @notice Returns the current protocol fee, in hundredths of a bip.
     function protocolFee() external view returns (uint256);
 
     /// @notice Sets the protocol fee.
