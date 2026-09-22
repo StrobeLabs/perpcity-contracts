@@ -446,12 +446,6 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     }
 
     /// @inheritdoc IPerp
-    function setPermissionlessDonationsEnabled(bool enabled) external onlyOwner {
-        _s.permissionlessDonationsEnabled = enabled;
-        emit PermissionlessDonationsEnabledSet(enabled);
-    }
-
-    /// @inheritdoc IPerp
     function lowerTvlCap(uint256 newTvlCap) external onlyOwner {
         require(newTvlCap < _s.tvlCap, AmountNotDecreased());
         _s.tvlCap = newTvlCap;
@@ -474,6 +468,12 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     function setLatency(uint32 newLatency) external onlyOwner {
         _s.latency = newLatency;
         emit SetLatency(newLatency);
+    }
+
+    /// @inheritdoc IPerp
+    function setPermissionlessDonationsEnabled(bool enabled) external onlyOwner {
+        _s.permissionlessDonationsEnabled = enabled;
+        emit PermissionlessDonationsEnabledSet(enabled);
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -513,11 +513,11 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     }
 
     /// @inheritdoc IPerp
-    function setPricingModule(IPricing newPricing) external onlyGovernor notAbdicated {
+    function setFeesModule(IFees newFees) external onlyGovernor notAbdicated {
         Snapshot memory snap = PerpLogic.accrue(_s, POOL_ID);
-        _s.modules.pricing = newPricing;
+        _s.modules.fees = newFees;
         PerpLogic.refreshRatesAndEmas(_s, POOL_ID, snap.spots, snap.emas);
-        emit SetPricingModule(address(newPricing));
+        emit SetFeesModule(address(newFees));
     }
 
     /// @inheritdoc IPerp
@@ -529,11 +529,10 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     }
 
     /// @inheritdoc IPerp
-    function setFeesModule(IFees newFees) external onlyGovernor notAbdicated {
-        Snapshot memory snap = PerpLogic.accrue(_s, POOL_ID);
-        _s.modules.fees = newFees;
-        PerpLogic.refreshRatesAndEmas(_s, POOL_ID, snap.spots, snap.emas);
-        emit SetFeesModule(address(newFees));
+    function setGovernor(address newGovernor) external onlyGovernor notAbdicated {
+        require(newGovernor != address(0), ZeroAddress());
+        _s.governor = newGovernor;
+        emit SetGovernor(newGovernor);
     }
 
     /// @inheritdoc IPerp
@@ -553,9 +552,11 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     }
 
     /// @inheritdoc IPerp
-    function setWithdrawalController(address newController) external onlyGovernor notAbdicated {
-        _s.withdrawalController = newController;
-        emit SetWithdrawalController(newController);
+    function setPricingModule(IPricing newPricing) external onlyGovernor notAbdicated {
+        Snapshot memory snap = PerpLogic.accrue(_s, POOL_ID);
+        _s.modules.pricing = newPricing;
+        PerpLogic.refreshRatesAndEmas(_s, POOL_ID, snap.spots, snap.emas);
+        emit SetPricingModule(address(newPricing));
     }
 
     /// @inheritdoc IPerp
@@ -565,10 +566,9 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     }
 
     /// @inheritdoc IPerp
-    function setGovernor(address newGovernor) external onlyGovernor notAbdicated {
-        require(newGovernor != address(0), ZeroAddress());
-        _s.governor = newGovernor;
-        emit SetGovernor(newGovernor);
+    function setWithdrawalController(address newController) external onlyGovernor notAbdicated {
+        _s.withdrawalController = newController;
+        emit SetWithdrawalController(newController);
     }
 
     /*//////////////////////////////////////////////////////////////////////////

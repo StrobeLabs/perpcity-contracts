@@ -59,18 +59,6 @@ library PerpUtilizationLogic {
                                   FEE ALLOCATION
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @dev Reserve accrual rounds up per perp; maker allocations and reserve realization round down.
-    function split(uint256 feePerPerpX96, uint128 oi, uint128 capacity)
-        internal
-        pure
-        returns (uint256 makerReward, uint256 reservePerPerpX96)
-    {
-        if (oi == 0) return (0, 0);
-        uint256 eligible = uint256(oi).min(capacity);
-        reservePerPerpX96 = feePerPerpX96.fullMulDivUp(oi - eligible, oi);
-        makerReward = (feePerPerpX96 - reservePerPerpX96).fullMulDiv(oi, Q96);
-    }
-
     /// @notice Allocates the elapsed period's maker rewards without changing pool or funding state.
     function accrue(PerpStorage storage s, PoolId poolId, uint256 longFeeX96, uint256 shortFeeX96) external {
         (uint256 longReward, uint256 longReserveX96) = split(longFeeX96, s.oi.long, s.cap.long);
@@ -109,6 +97,18 @@ library PerpUtilizationLogic {
         }
     }
 
+    /// @dev Reserve accrual rounds up per perp; maker allocations and reserve realization round down.
+    function split(uint256 feePerPerpX96, uint128 oi, uint128 capacity)
+        internal
+        pure
+        returns (uint256 makerReward, uint256 reservePerPerpX96)
+    {
+        if (oi == 0) return (0, 0);
+        uint256 eligible = uint256(oi).min(capacity);
+        reservePerPerpX96 = feePerPerpX96.fullMulDivUp(oi - eligible, oi);
+        makerReward = (feePerPerpX96 - reservePerPerpX96).fullMulDiv(oi, Q96);
+    }
+
     /*//////////////////////////////////////////////////////////////////////////
                                       RESERVE
     //////////////////////////////////////////////////////////////////////////*/
@@ -132,23 +132,6 @@ library PerpUtilizationLogic {
     /*//////////////////////////////////////////////////////////////////////////
                                       PRIVATE
     //////////////////////////////////////////////////////////////////////////*/
-
-    function _inside(uint160 price, UtilizationBand memory band) private pure returns (bool) {
-        return band.lower < band.upper && price >= band.lower && price <= band.upper;
-    }
-
-    function _cursor(PoolId poolId) private view returns (Cursor memory cursor) {
-        (cursor.price, cursor.tick,,) = StateLibrary.getSlot0(POOL_MANAGER, poolId);
-        cursor.liquidity = StateLibrary.getLiquidity(POOL_MANAGER, poolId);
-    }
-
-    function _capacity(PoolId poolId, uint160 bound, bool down) private view returns (uint256 totalX64) {
-        Cursor memory cursor = _cursor(poolId);
-        while (down ? cursor.price > bound : cursor.price < bound) {
-            Segment memory segment = _advance(poolId, cursor, bound, down);
-            totalX64 += segment.capacityX64;
-        }
-    }
 
     function _advance(PoolId poolId, Cursor memory cursor, uint160 bound, bool down)
         private
@@ -176,9 +159,23 @@ library PerpUtilizationLogic {
         cursor.price = end;
     }
 
-    function _growth(Segment memory segment, uint256 reward, uint256 totalX64) private pure returns (uint256) {
-        if (segment.liquidity == 0 || segment.capacityX64 == 0) return 0;
-        return reward.fullMulDiv(segment.capacityX64, totalX64).fullMulDiv(Q128, segment.liquidity);
+    function _capacity(PoolId poolId, uint160 bound, bool down) private view returns (uint256 totalX64) {
+        Cursor memory cursor = _cursor(poolId);
+        while (down ? cursor.price > bound : cursor.price < bound) {
+            Segment memory segment = _advance(poolId, cursor, bound, down);
+            totalX64 += segment.capacityX64;
+        }
+    }
+
+    function _cross(PerpStorage storage s, int24 tick) private {
+        unchecked {
+            s.ticks[tick].lpFeeGrowthOutsideX128 = s.cumls.lpFeeGrowthGlobalX128 - s.ticks[tick].lpFeeGrowthOutsideX128;
+        }
+    }
+
+    function _cursor(PoolId poolId) private view returns (Cursor memory cursor) {
+        (cursor.price, cursor.tick,,) = StateLibrary.getSlot0(POOL_MANAGER, poolId);
+        cursor.liquidity = StateLibrary.getLiquidity(POOL_MANAGER, poolId);
     }
 
     function _distribute(PerpStorage storage s, PoolId poolId, uint160 bound, bool down, uint256 reward) private {
@@ -202,10 +199,13 @@ library PerpUtilizationLogic {
         while (count != 0) _cross(s, crossed[--count]);
     }
 
-    function _cross(PerpStorage storage s, int24 tick) private {
-        unchecked {
-            s.ticks[tick].lpFeeGrowthOutsideX128 = s.cumls.lpFeeGrowthGlobalX128 - s.ticks[tick].lpFeeGrowthOutsideX128;
-        }
+    function _growth(Segment memory segment, uint256 reward, uint256 totalX64) private pure returns (uint256) {
+        if (segment.liquidity == 0 || segment.capacityX64 == 0) return 0;
+        return reward.fullMulDiv(segment.capacityX64, totalX64).fullMulDiv(Q128, segment.liquidity);
+    }
+
+    function _inside(uint160 price, UtilizationBand memory band) private pure returns (bool) {
+        return band.lower < band.upper && price >= band.lower && price <= band.upper;
     }
 
     function _preview(PoolId poolId, uint160 bound, bool down, uint256 reward, uint160 lower, uint160 upper)

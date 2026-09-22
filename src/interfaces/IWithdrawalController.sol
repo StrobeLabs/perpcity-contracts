@@ -41,11 +41,20 @@ interface IWithdrawalController {
                                       GUARDIAN
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @notice Blocks all claim releases and forces every new payout to queue. Guardian only, immediate.
-    function pauseReleases() external;
+    /// @notice Extends the challenge window; applies immediately to every pending, unreleased claim.
+    /// Guardian only.
+    function increaseChallengeWindow(uint48 newWindow) external;
+
+    /// @notice Tightens the bucket: neither value may increase, and availability is clamped to the new
+    /// capacity. Guardian only, immediate. Passing (0, 0) atomically disables the instant path, so new
+    /// payouts queue; matured escrow claims are unaffected, use pauseReleases to block those.
+    function lowerRateLimit(uint128 newCapacity, uint128 newRefillPerSecond) external;
 
     /// @notice Pauses a specific pending claim. Guardian only, immediate.
     function pauseClaim(uint256 claimId) external;
+
+    /// @notice Blocks all claim releases and forces every new payout to queue. Guardian only, immediate.
+    function pauseReleases() external;
 
     /// @notice Reduces (possibly to zero) a paused pending claim. Guardian only, immediate. The removed
     /// amount is sent to the current market owner - this controller's guardian - who is expected to route it
@@ -55,30 +64,21 @@ interface IWithdrawalController {
     /// @param evidenceHash Hash of the off-chain evidence justifying the reduction.
     function reduceClaim(uint256 claimId, uint128 newAmount, bytes32 evidenceHash) external;
 
-    /// @notice Tightens the bucket: neither value may increase, and availability is clamped to the new
-    /// capacity. Guardian only, immediate. Passing (0, 0) atomically disables the instant path, so new
-    /// payouts queue; matured escrow claims are unaffected, use pauseReleases to block those.
-    function lowerRateLimit(uint128 newCapacity, uint128 newRefillPerSecond) external;
-
-    /// @notice Extends the challenge window; applies immediately to every pending, unreleased claim.
-    /// Guardian only.
-    function increaseChallengeWindow(uint48 newWindow) external;
-
     /*//////////////////////////////////////////////////////////////////////////
                                       GOVERNOR
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @notice Unblocks claim releases. Governor only.
-    function unpauseReleases() external;
-
-    /// @notice Unpauses a specific pending claim. Governor only.
-    function unpauseClaim(uint256 claimId) external;
+    /// @notice Sets the challenge window; reductions only happen through this governor path. Zero is
+    /// unrepresentable - it would make the escrow a same-transaction pass-through.
+    function setChallengeWindow(uint48 newWindow) external;
 
     /// @notice Sets bucket capacity and refill rate, clamping availability to the new capacity. Governor
     /// only.
     function setRateLimit(uint128 newCapacity, uint128 newRefillPerSecond) external;
 
-    /// @notice Sets the challenge window; reductions only happen through this governor path. Zero is
-    /// unrepresentable - it would make the escrow a same-transaction pass-through.
-    function setChallengeWindow(uint48 newWindow) external;
+    /// @notice Unpauses a specific pending claim. Governor only.
+    function unpauseClaim(uint256 claimId) external;
+
+    /// @notice Unblocks claim releases. Governor only.
+    function unpauseReleases() external;
 }

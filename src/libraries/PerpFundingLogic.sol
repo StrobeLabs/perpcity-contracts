@@ -18,10 +18,6 @@ library PerpFundingLogic {
                                    PRICE HELPERS
     //////////////////////////////////////////////////////////////////////////*/
 
-    function inverseSqrtPriceX96(uint160 sqrtPriceX96) internal pure returns (int256) {
-        return (Q192 / sqrtPriceX96).toInt256();
-    }
-
     function inventoryPerLiquidityX96(uint160 sqrtPrice, uint160 sqrtLower, uint160 sqrtUpper)
         internal
         pure
@@ -31,9 +27,19 @@ library PerpFundingLogic {
         return inverseSqrtPriceX96(sqrtPrice < sqrtLower ? sqrtLower : sqrtPrice) - inverseSqrtPriceX96(sqrtUpper);
     }
 
+    function inverseSqrtPriceX96(uint160 sqrtPriceX96) internal pure returns (int256) {
+        return (Q192 / sqrtPriceX96).toInt256();
+    }
+
     /*//////////////////////////////////////////////////////////////////////////
                                      INVENTORY
     //////////////////////////////////////////////////////////////////////////*/
+
+    /// @dev Adds an exact funded-base change to both the position and aggregate ledgers.
+    function changeBase(FundingState storage state, Position memory pos, int256 baseDeltaX96) internal {
+        pos.fundingBaseX96 += baseDeltaX96;
+        state.baseX96 += baseDeltaX96;
+    }
 
     /// @dev Settle the old position before calling. Returns the funded-base change paired with the
     /// aggregate inventory change. Repeated liquidity changes therefore cannot generate funded exposure.
@@ -51,12 +57,6 @@ library PerpFundingLogic {
         state.inventoryX96 += inventoryDelta;
         if (liquidityDelta > 0) state.makerLiquidity += int256(liquidityDelta).toUint256();
         else state.makerLiquidity -= (-int256(liquidityDelta)).toUint256();
-    }
-
-    /// @dev Adds an exact funded-base change to both the position and aggregate ledgers.
-    function changeBase(FundingState storage state, Position memory pos, int256 baseDeltaX96) internal {
-        pos.fundingBaseX96 += baseDeltaX96;
-        state.baseX96 += baseDeltaX96;
     }
 
     /// @dev Removes a closing position's residual fractional base after its final funding settlement.

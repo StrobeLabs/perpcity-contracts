@@ -87,20 +87,6 @@ contract MarginRatios is IMarginRatios, Ownable {
                                        OWNER
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @notice Schedules a complete maker tuple to activate after the update delay.
-    /// @dev The ratios must satisfy init > liq > backstop. Reverts while another maker update is pending.
-    function scheduleMakerMarginRatios(Ratios calldata newRatios) external onlyOwner {
-        uint48 executableAt = _schedule(pendingMakerRatios, newRatios);
-        emit MakerMarginRatiosScheduled(newRatios, executableAt);
-    }
-
-    /// @notice Schedules a complete taker tuple to activate after the update delay.
-    /// @dev The ratios must satisfy init > liq > backstop. Reverts while another taker update is pending.
-    function scheduleTakerMarginRatios(Ratios calldata newRatios) external onlyOwner {
-        uint48 executableAt = _schedule(pendingTakerRatios, newRatios);
-        emit TakerMarginRatiosScheduled(newRatios, executableAt);
-    }
-
     /// @notice Cancels the pending maker update without changing the active tuple.
     function cancelMakerMarginRatios() external onlyOwner {
         PendingRatios memory pending = pendingMakerRatios;
@@ -115,6 +101,20 @@ contract MarginRatios is IMarginRatios, Ownable {
         require(pending.executableAt != 0, NoPendingUpdate());
         delete pendingTakerRatios;
         emit TakerMarginRatiosCancelled(pending.ratios, pending.executableAt);
+    }
+
+    /// @notice Schedules a complete maker tuple to activate after the update delay.
+    /// @dev The ratios must satisfy init > liq > backstop. Reverts while another maker update is pending.
+    function scheduleMakerMarginRatios(Ratios calldata newRatios) external onlyOwner {
+        uint48 executableAt = _schedule(pendingMakerRatios, newRatios);
+        emit MakerMarginRatiosScheduled(newRatios, executableAt);
+    }
+
+    /// @notice Schedules a complete taker tuple to activate after the update delay.
+    /// @dev The ratios must satisfy init > liq > backstop. Reverts while another taker update is pending.
+    function scheduleTakerMarginRatios(Ratios calldata newRatios) external onlyOwner {
+        uint48 executableAt = _schedule(pendingTakerRatios, newRatios);
+        emit TakerMarginRatiosScheduled(newRatios, executableAt);
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -159,6 +159,15 @@ contract MarginRatios is IMarginRatios, Ownable {
                                       INTERNAL
     //////////////////////////////////////////////////////////////////////////*/
 
+    function _checkExecutable(PendingRatios memory pending) internal view {
+        require(pending.executableAt != 0, NoPendingUpdate());
+        require(block.timestamp >= pending.executableAt, UpdateNotReady());
+    }
+
+    function _checkOrdering(Ratios memory ratios) internal pure {
+        require(ratios.init > ratios.liq && ratios.liq > ratios.backstop, InvalidMarginRatios());
+    }
+
     function _schedule(PendingRatios storage pending, Ratios calldata newRatios)
         internal
         returns (uint48 executableAt)
@@ -168,11 +177,6 @@ contract MarginRatios is IMarginRatios, Ownable {
         executableAt = uint48(block.timestamp) + UPDATE_DELAY;
         pending.ratios = newRatios;
         pending.executableAt = executableAt;
-    }
-
-    function _checkExecutable(PendingRatios memory pending) internal view {
-        require(pending.executableAt != 0, NoPendingUpdate());
-        require(block.timestamp >= pending.executableAt, UpdateNotReady());
     }
 
     function _setMakerMarginRatios(Ratios memory newRatios) internal {
@@ -185,9 +189,5 @@ contract MarginRatios is IMarginRatios, Ownable {
         _checkOrdering(newRatios);
         takerRatios = newRatios;
         emit TakerMarginRatiosSet(newRatios);
-    }
-
-    function _checkOrdering(Ratios memory ratios) internal pure {
-        require(ratios.init > ratios.liq && ratios.liq > ratios.backstop, InvalidMarginRatios());
     }
 }

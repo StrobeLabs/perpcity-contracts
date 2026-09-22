@@ -225,10 +225,6 @@ interface IPerp {
     /// @param recipient The payout recipient.
     function collectCreatorFees(address recipient) external;
 
-    /// @notice Opens or closes donations to addresses other than the market owner. Owner only.
-    /// @param enabled True to let anyone donate.
-    function setPermissionlessDonationsEnabled(bool enabled) external;
-
     /// @notice Lowers the market's TVL hard cap. Owner only, immediate: capping exposure is a restriction.
     /// TVL already above the new cap only blocks fresh ingress; it never forces exits or affects payouts.
     /// @param newTvlCap The new cap; must be strictly lower than the current one.
@@ -245,6 +241,10 @@ interface IPerp {
     /// @param newLatency The new max age in seconds; 0 accepts only a same-timestamp observation.
     function setLatency(uint32 newLatency) external;
 
+    /// @notice Opens or closes donations to addresses other than the market owner. Owner only.
+    /// @param enabled True to let anyone donate.
+    function setPermissionlessDonationsEnabled(bool enabled) external;
+
     /*//////////////////////////////////////////////////////////////////////////
                                       GOVERNOR
     //////////////////////////////////////////////////////////////////////////*/
@@ -259,17 +259,17 @@ interface IPerp {
     /// @param newBeacon The successor beacon.
     function setBeacon(IBeacon newBeacon) external;
 
-    /// @notice Sets the market's pricing module. Governor only.
-    /// @param newPricing The successor pricing module.
-    function setPricingModule(IPricing newPricing) external;
+    /// @notice Sets the market's fees module. Governor only.
+    /// @param newFees The successor fees module.
+    function setFeesModule(IFees newFees) external;
 
     /// @notice Sets the market's funding module. Governor only.
     /// @param newFunding The successor funding module.
     function setFundingModule(IFunding newFunding) external;
 
-    /// @notice Sets the market's fees module. Governor only.
-    /// @param newFees The successor fees module.
-    function setFeesModule(IFees newFees) external;
+    /// @notice Hands this market's delayed authority to a successor governor.
+    /// @param newGovernor The successor governor; may not be the zero address.
+    function setGovernor(address newGovernor) external;
 
     /// @notice Sets the market's margin-ratios module. Governor only.
     /// @param newMarginRatios The successor margin-ratios module.
@@ -279,18 +279,18 @@ interface IPerp {
     /// @param newPriceImpact The successor price-impact module.
     function setPriceImpactModule(IPriceImpact newPriceImpact) external;
 
-    /// @notice Rotates the market's withdrawal controller. New payouts route through the new controller;
-    /// the old one keeps custody of its pending claims, which stay releasable there under its own guardian
-    /// and governor, so no claim migration is required.
-    /// @param newController The successor controller; the zero address disables payout routing.
-    function setWithdrawalController(address newController) external;
+    /// @notice Sets the market's pricing module. Governor only.
+    /// @param newPricing The successor pricing module.
+    function setPricingModule(IPricing newPricing) external;
 
     /// @notice Sets the market's TVL hard cap. Raises only happen through the governor; the owner lowers
     /// immediately via lowerTvlCap.
     /// @param newTvlCap The new cap.
     function setTvlCap(uint256 newTvlCap) external;
 
-    /// @notice Hands this market's delayed authority to a successor governor.
-    /// @param newGovernor The successor governor; may not be the zero address.
-    function setGovernor(address newGovernor) external;
+    /// @notice Rotates the market's withdrawal controller. New payouts route through the new controller;
+    /// the old one keeps custody of its pending claims, which stay releasable there under its own guardian
+    /// and governor, so no claim migration is required.
+    /// @param newController The successor controller; the zero address disables payout routing.
+    function setWithdrawalController(address newController) external;
 }

@@ -56,8 +56,9 @@ contract WithdrawalController is IWithdrawalController {
                                      MODIFIERS
     //////////////////////////////////////////////////////////////////////////*/
 
-    modifier onlyPerp() {
-        require(msg.sender == perp, NotPerp());
+    /// @dev Resolved live from the Perp, so a governor handoff applies immediately.
+    modifier onlyGovernor() {
+        require(msg.sender == IPerp(perp).governor(), NotGovernor());
         _;
     }
 
@@ -67,9 +68,8 @@ contract WithdrawalController is IWithdrawalController {
         _;
     }
 
-    /// @dev Resolved live from the Perp, so a governor handoff applies immediately.
-    modifier onlyGovernor() {
-        require(msg.sender == IPerp(perp).governor(), NotGovernor());
+    modifier onlyPerp() {
+        require(msg.sender == perp, NotPerp());
         _;
     }
 
@@ -147,9 +147,19 @@ contract WithdrawalController is IWithdrawalController {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @inheritdoc IWithdrawalController
-    function pauseReleases() external onlyGuardian {
-        releasesPaused = true;
-        emit ReleasesPaused();
+    function increaseChallengeWindow(uint48 newWindow) external onlyGuardian {
+        require(newWindow > challengeWindow, WindowNotIncreased());
+        challengeWindow = newWindow;
+        emit ChallengeWindowSet(newWindow);
+    }
+
+    /// @inheritdoc IWithdrawalController
+    function lowerRateLimit(uint128 newCapacity, uint128 newRefillPerSecond) external onlyGuardian {
+        _refresh();
+        require(
+            newCapacity <= rateLimit.capacity && newRefillPerSecond <= rateLimit.refillPerSecond, AmountNotDecreased()
+        );
+        _setRateLimit(newCapacity, newRefillPerSecond);
     }
 
     /// @inheritdoc IWithdrawalController
@@ -157,6 +167,12 @@ contract WithdrawalController is IWithdrawalController {
         require(claims[claimId].status == ClaimStatus.Pending, ClaimNotPending());
         claims[claimId].paused = true;
         emit ClaimPaused(claimId);
+    }
+
+    /// @inheritdoc IWithdrawalController
+    function pauseReleases() external onlyGuardian {
+        releasesPaused = true;
+        emit ReleasesPaused();
     }
 
     /// @inheritdoc IWithdrawalController
@@ -178,30 +194,21 @@ contract WithdrawalController is IWithdrawalController {
         emit ClaimReduced(claimId, claim.currentAmount, newAmount, evidenceHash, msg.sender);
     }
 
-    /// @inheritdoc IWithdrawalController
-    function lowerRateLimit(uint128 newCapacity, uint128 newRefillPerSecond) external onlyGuardian {
-        _refresh();
-        require(
-            newCapacity <= rateLimit.capacity && newRefillPerSecond <= rateLimit.refillPerSecond, AmountNotDecreased()
-        );
-        _setRateLimit(newCapacity, newRefillPerSecond);
-    }
-
-    /// @inheritdoc IWithdrawalController
-    function increaseChallengeWindow(uint48 newWindow) external onlyGuardian {
-        require(newWindow > challengeWindow, WindowNotIncreased());
-        challengeWindow = newWindow;
-        emit ChallengeWindowSet(newWindow);
-    }
-
     /*//////////////////////////////////////////////////////////////////////////
                                       GOVERNOR
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @inheritdoc IWithdrawalController
-    function unpauseReleases() external onlyGovernor {
-        releasesPaused = false;
-        emit ReleasesUnpaused();
+    function setChallengeWindow(uint48 newWindow) external onlyGovernor {
+        require(newWindow != 0, ZeroWindow());
+        challengeWindow = newWindow;
+        emit ChallengeWindowSet(newWindow);
+    }
+
+    /// @inheritdoc IWithdrawalController
+    function setRateLimit(uint128 newCapacity, uint128 newRefillPerSecond) external onlyGovernor {
+        _refresh();
+        _setRateLimit(newCapacity, newRefillPerSecond);
     }
 
     /// @inheritdoc IWithdrawalController
@@ -212,16 +219,9 @@ contract WithdrawalController is IWithdrawalController {
     }
 
     /// @inheritdoc IWithdrawalController
-    function setRateLimit(uint128 newCapacity, uint128 newRefillPerSecond) external onlyGovernor {
-        _refresh();
-        _setRateLimit(newCapacity, newRefillPerSecond);
-    }
-
-    /// @inheritdoc IWithdrawalController
-    function setChallengeWindow(uint48 newWindow) external onlyGovernor {
-        require(newWindow != 0, ZeroWindow());
-        challengeWindow = newWindow;
-        emit ChallengeWindowSet(newWindow);
+    function unpauseReleases() external onlyGovernor {
+        releasesPaused = false;
+        emit ReleasesUnpaused();
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -234,6 +234,14 @@ contract WithdrawalController is IWithdrawalController {
         return block.timestamp >= uint256(createdAt) + uint256(challengeWindow);
     }
 
+    /// @dev Accrues refill up to now, saturating at capacity. Unused refill never accumulates beyond it.
+    function _refresh() private {
+        uint256 refilled = uint256(rateLimit.available) + (block.timestamp - uint256(rateLimit.lastUpdated))
+            * uint256(rateLimit.refillPerSecond);
+        rateLimit.available = uint128(FixedPointMathLib.min(refilled, uint256(rateLimit.capacity)));
+        rateLimit.lastUpdated = uint48(block.timestamp);
+    }
+
     /// @dev Callers must _refresh() first so accrual runs under the old configuration; availability is then
     /// clamped so it never exceeds the new capacity.
     function _setRateLimit(uint128 newCapacity, uint128 newRefillPerSecond) private {
@@ -241,13 +249,5 @@ contract WithdrawalController is IWithdrawalController {
         rateLimit.refillPerSecond = newRefillPerSecond;
         if (rateLimit.available > newCapacity) rateLimit.available = newCapacity;
         emit RateLimitSet(newCapacity, newRefillPerSecond);
-    }
-
-    /// @dev Accrues refill up to now, saturating at capacity. Unused refill never accumulates beyond it.
-    function _refresh() private {
-        uint256 refilled = uint256(rateLimit.available) + (block.timestamp - uint256(rateLimit.lastUpdated))
-            * uint256(rateLimit.refillPerSecond);
-        rateLimit.available = uint128(FixedPointMathLib.min(refilled, uint256(rateLimit.capacity)));
-        rateLimit.lastUpdated = uint48(block.timestamp);
     }
 }

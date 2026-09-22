@@ -11,6 +11,11 @@ library SignedFixedPointMathLib {
                                       INTERNAL
     //////////////////////////////////////////////////////////////////////////*/
 
+    /// @dev Returns `a * b > x * y` with 512-bit products.
+    function fullMulGt(uint256 a, uint256 b, uint256 x, uint256 y) internal pure returns (bool) {
+        return _fullMulCmp(a, b, x, y, false);
+    }
+
     /// @notice Returns `a * b / denominator` using signed rounding semantics.
     /// @dev Computes the unsigned absolute result with FixedPointMathLib.fullMulDiv (which truncates the
     /// magnitude toward zero), then reapplies the sign. Rounding is therefore symmetric around zero, NOT
@@ -40,11 +45,6 @@ library SignedFixedPointMathLib {
             bool hasRemainder = mulmod(unsignedA, unsignedB, denominator) != 0;
             result += SafeCastLib.toInt256(hasRemainder ? 1 : 0);
         }
-    }
-
-    /// @dev Returns `a * b > x * y` with 512-bit products.
-    function fullMulGt(uint256 a, uint256 b, uint256 x, uint256 y) internal pure returns (bool) {
-        return _fullMulCmp(a, b, x, y, false);
     }
 
     /*//////////////////////////////////////////////////////////////////////////

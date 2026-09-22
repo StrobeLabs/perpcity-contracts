@@ -107,14 +107,6 @@ library PerpAmmLogic {
                                      SWAP FEES
     //////////////////////////////////////////////////////////////////////////*/
 
-    function validateSwapFeeRates(uint256 protocolFee, uint24 creatorFee, uint24 insuranceFee, uint24 lpFee)
-        internal
-        pure
-    {
-        uint256 moduleFee = uint256(creatorFee) + insuranceFee + lpFee;
-        require(moduleFee <= E6 && protocolFee <= E6 - moduleFee, AggregateSwapFeesTooHigh());
-    }
-
     function accrueSwapFees(
         PerpStorage storage s,
         uint256 volume,
@@ -137,6 +129,14 @@ library PerpAmmLogic {
         feeFund.insurance += remainingInsuranceFees.toUint80();
         feeFundFeeAmt = remainingNonInsuranceFees + remainingInsuranceFees;
         s.feeFund = feeFund;
+    }
+
+    function validateSwapFeeRates(uint256 protocolFee, uint24 creatorFee, uint24 insuranceFee, uint24 lpFee)
+        internal
+        pure
+    {
+        uint256 moduleFee = uint256(creatorFee) + insuranceFee + lpFee;
+        require(moduleFee <= E6 && protocolFee <= E6 - moduleFee, AggregateSwapFeesTooHigh());
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -169,11 +169,6 @@ library PerpAmmLogic {
                                       PRIVATE
     //////////////////////////////////////////////////////////////////////////*/
 
-    function _poolState(PoolId poolId) private view returns (int24 tick, uint160 sqrtAmmPriceX96, uint128 ammPriceX96) {
-        (sqrtAmmPriceX96, tick,,) = StateLibrary.getSlot0(POOL_MANAGER, poolId);
-        ammPriceX96 = uint128(sqrtAmmPriceX96.fullMulDivN(sqrtAmmPriceX96, Q96_RES));
-    }
-
     function _creditInsurance(SolvencyState storage solvency, uint256 originalAmt)
         private
         returns (uint256 remainingAmt)
@@ -187,6 +182,11 @@ library PerpAmmLogic {
         solvency.badDebt = (debt - debtPayment).toUint128();
 
         remainingAmt = originalAmt - debtPayment;
+    }
+
+    function _poolState(PoolId poolId) private view returns (int24 tick, uint160 sqrtAmmPriceX96, uint128 ammPriceX96) {
+        (sqrtAmmPriceX96, tick,,) = StateLibrary.getSlot0(POOL_MANAGER, poolId);
+        ammPriceX96 = uint128(sqrtAmmPriceX96.fullMulDivN(sqrtAmmPriceX96, Q96_RES));
     }
 
     function _socializeLoss(SolvencyState storage solvency, uint256 originalAmt)

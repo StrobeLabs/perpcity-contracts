@@ -471,14 +471,22 @@ library PerpLogic {
         }
     }
 
+    function closeTaker(
+        PerpStorage storage s,
+        Position memory pos,
+        address equityRecipient,
+        uint256 posId,
+        uint256 equity
+    ) internal {
+        transferMargin(s, -equity.toInt128(), equityRecipient);
+        PerpFundingLogic.clearBase(s.fundingState, pos);
+        delete s.positions[posId];
+        delete s.takers[posId];
+    }
+
     /*//////////////////////////////////////////////////////////////////////////
                                PERMISSIONLESS ACTIONS
     //////////////////////////////////////////////////////////////////////////*/
-
-    function touch(PerpStorage storage s, PoolId poolId) external {
-        Snapshot memory snap = accrue(s, poolId);
-        refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
-    }
 
     function donate(PerpStorage storage s, uint128 amount) external {
         _checkTvlCap(s, amount);
@@ -491,6 +499,11 @@ library PerpLogic {
         s.solvencyState.totalMargin += debtPayment.toUint128();
         USDC.safeTransferFrom(msg.sender, address(this), amount);
         emit Donated(msg.sender, amount, s.solvencyState.badDebt, s.feeFund.insurance);
+    }
+
+    function touch(PerpStorage storage s, PoolId poolId) external {
+        Snapshot memory snap = accrue(s, poolId);
+        refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -520,42 +533,6 @@ library PerpLogic {
         returns (Snapshot memory snap, Cumulatives memory cumls)
     {
         (snap, cumls) = _previewAccrue(s, poolId, SafeBeaconIndex.read(s.modules.beacon, s.latency));
-    }
-
-    function _previewAccrue(PerpStorage storage s, PoolId poolId, uint128 index)
-        private
-        view
-        returns (Snapshot memory snap, Cumulatives memory cumls)
-    {
-        (snap.tick, snap.sqrtAmmPrice, snap.spots.ammPrice) = PerpAmmLogic.poolState(poolId);
-        snap.spots.index = index;
-
-        Rates memory lastRates = s.rates;
-        uint256 dt = block.timestamp - lastRates.lastTouch;
-        uint256 dtDays = dt.fullMulDiv(Q96, ONE_DAY);
-
-        snap.emas = _calcEmas(s.emas, snap.spots, s.emaWindow, dt);
-        snap.markPrice = _markPrice(s.modules.pricing, snap.spots, snap.emas);
-
-        cumls = s.cumls;
-
-        // Lazy accrual applies the previously cached rates to the full elapsed interval. Newly observed beacon/index
-        // values affect EMAs, mark price, and the next cached funding rate, but do not split funding for this interval.
-        int256 fundingAccrued = lastRates.fundingPerDay.sFullMulDiv(dtDays.toInt256(), WAD, false);
-        FundingState memory fundingState = s.fundingState;
-        PerpFundingLogic.accrue(fundingState, cumls, fundingAccrued, snap.sqrtAmmPrice);
-
-        uint256 dtDaysMultMark = dtDays.fullMulDiv(lastRates.lastMark, Q96);
-        uint256 longUtilFeesAccrued = lastRates.longUtilFeePerDay.mulWad(dtDaysMultMark);
-        uint256 shortUtilFeesAccrued = lastRates.shortUtilFeePerDay.mulWad(dtDaysMultMark);
-
-        cumls.longUtilPaymentsX96 += longUtilFeesAccrued;
-        cumls.shortUtilPaymentsX96 += shortUtilFeesAccrued;
-
-        (, uint256 longReserveX96) = PerpUtilizationLogic.split(longUtilFeesAccrued, s.oi.long, s.cap.long);
-        (, uint256 shortReserveX96) = PerpUtilizationLogic.split(shortUtilFeesAccrued, s.oi.short, s.cap.short);
-        cumls.longReserveUtilPaymentsX96 += longReserveX96;
-        cumls.shortReserveUtilPaymentsX96 += shortReserveX96;
     }
 
     function refreshRatesAndEmas(
@@ -600,6 +577,50 @@ library PerpLogic {
         currEmas.index = ((prevEmas.index * alpha + spotObs.index * (WAD - alpha)) / WAD).toUint128();
     }
 
+    function _markPrice(IPricing pricing, PricePair memory spots, PricePair memory emas)
+        private
+        view
+        returns (uint256)
+    {
+        return pricing.fairPrice(spots.ammPrice, spots.index, emas.ammPrice, emas.index);
+    }
+
+    function _previewAccrue(PerpStorage storage s, PoolId poolId, uint128 index)
+        private
+        view
+        returns (Snapshot memory snap, Cumulatives memory cumls)
+    {
+        (snap.tick, snap.sqrtAmmPrice, snap.spots.ammPrice) = PerpAmmLogic.poolState(poolId);
+        snap.spots.index = index;
+
+        Rates memory lastRates = s.rates;
+        uint256 dt = block.timestamp - lastRates.lastTouch;
+        uint256 dtDays = dt.fullMulDiv(Q96, ONE_DAY);
+
+        snap.emas = _calcEmas(s.emas, snap.spots, s.emaWindow, dt);
+        snap.markPrice = _markPrice(s.modules.pricing, snap.spots, snap.emas);
+
+        cumls = s.cumls;
+
+        // Lazy accrual applies the previously cached rates to the full elapsed interval. Newly observed beacon/index
+        // values affect EMAs, mark price, and the next cached funding rate, but do not split funding for this interval.
+        int256 fundingAccrued = lastRates.fundingPerDay.sFullMulDiv(dtDays.toInt256(), WAD, false);
+        FundingState memory fundingState = s.fundingState;
+        PerpFundingLogic.accrue(fundingState, cumls, fundingAccrued, snap.sqrtAmmPrice);
+
+        uint256 dtDaysMultMark = dtDays.fullMulDiv(lastRates.lastMark, Q96);
+        uint256 longUtilFeesAccrued = lastRates.longUtilFeePerDay.mulWad(dtDaysMultMark);
+        uint256 shortUtilFeesAccrued = lastRates.shortUtilFeePerDay.mulWad(dtDaysMultMark);
+
+        cumls.longUtilPaymentsX96 += longUtilFeesAccrued;
+        cumls.shortUtilPaymentsX96 += shortUtilFeesAccrued;
+
+        (, uint256 longReserveX96) = PerpUtilizationLogic.split(longUtilFeesAccrued, s.oi.long, s.cap.long);
+        (, uint256 shortReserveX96) = PerpUtilizationLogic.split(shortUtilFeesAccrued, s.oi.short, s.cap.short);
+        cumls.longReserveUtilPaymentsX96 += longReserveX96;
+        cumls.shortReserveUtilPaymentsX96 += shortReserveX96;
+    }
+
     /*//////////////////////////////////////////////////////////////////////////
                                   LIQUIDATION FEES
     //////////////////////////////////////////////////////////////////////////*/
@@ -626,24 +647,12 @@ library PerpLogic {
                                    HEALTH CHECKS
     //////////////////////////////////////////////////////////////////////////*/
 
-    function _checkMakerAmountLimits(int128 liqDelta, Delta delta, uint256 amt0Limit, uint256 amt1Limit) private pure {
-        if (liqDelta > 0) {
-            require(delta.amount1().abs() <= amt1Limit && delta.amount0().abs() <= amt0Limit, MaxAmtExceeded());
-        } else if (liqDelta < 0) {
-            require(delta.amount1().abs() >= amt1Limit && delta.amount0().abs() >= amt0Limit, MinAmtUnmet());
-        }
-    }
-
-    function _checkTakerAmountLimits(Delta delta, uint256 amt1Limit) private pure {
-        if (delta.amount0() > 0) {
-            require(delta.amount1().abs() <= amt1Limit, MaxAmtExceeded());
-            return;
-        }
-        if (delta.amount0() < 0) require(delta.amount1().abs() >= amt1Limit, MinAmtUnmet());
-    }
-
-    function isHealthy(int256 equity, uint256 posVal, uint24 refMr) internal pure returns (bool) {
-        return (equity <= 0 ? 0 : equity.toUint256().fullMulDiv(E6, posVal == 0 ? 1 : posVal)) >= refMr;
+    /// @dev Cash-backed equity for initial-margin admission: settled margin plus only the negative part of the
+    /// unrealized PnL. Unrealized profit — mark-versus-execution basis included — is never initial-margin
+    /// collateral, so admission is path independent: it depends only on the resulting position, never on how many
+    /// calls built it. Liquidation, backstop, and repair gates keep using full economic equity (margin + PnL).
+    function admissionEquity(int256 settledMargin, int256 pnl) internal pure returns (int256) {
+        return pnl < 0 ? settledMargin + pnl : settledMargin;
     }
 
     /// @dev Partial-liq improvement is an exact signed equity/value ratio, not a 1e6-bucket compare.
@@ -665,21 +674,8 @@ library PerpLogic {
             : beforeMag.fullMulGt(afterDen, afterMag, beforeDen);
     }
 
-    /// @dev Whether a voluntary taker adjustment creates new exposure: opening from flat, flipping side, or
-    /// increasing the absolute perp balance. A side flip always counts, even when the new balance is smaller,
-    /// because it is a new position on the opposite side.
-    function _createsNewExposure(int256 oldPerpBalance, int256 newPerpBalance) private pure returns (bool) {
-        if (newPerpBalance == 0) return false;
-        if (oldPerpBalance == 0 || (oldPerpBalance < 0) != (newPerpBalance < 0)) return true;
-        return newPerpBalance.abs() > oldPerpBalance.abs();
-    }
-
-    /// @dev Cash-backed equity for initial-margin admission: settled margin plus only the negative part of the
-    /// unrealized PnL. Unrealized profit — mark-versus-execution basis included — is never initial-margin
-    /// collateral, so admission is path independent: it depends only on the resulting position, never on how many
-    /// calls built it. Liquidation, backstop, and repair gates keep using full economic equity (margin + PnL).
-    function admissionEquity(int256 settledMargin, int256 pnl) internal pure returns (int256) {
-        return pnl < 0 ? settledMargin + pnl : settledMargin;
+    function isHealthy(int256 equity, uint256 posVal, uint24 refMr) internal pure returns (bool) {
+        return (equity <= 0 ? 0 : equity.toUint256().fullMulDiv(E6, posVal == 0 ? 1 : posVal)) >= refMr;
     }
 
     /// @dev The exposure-aware health gate for every voluntary open and adjustment (see MARGIN RATIOS docs). All
@@ -701,6 +697,31 @@ library PerpLogic {
                 || (repairEligible && _healthNotWorse(preEquity, preVal, postMargin + postPnl, postVal)),
             MarginRatioTooLow()
         );
+    }
+
+    function _checkMakerAmountLimits(int128 liqDelta, Delta delta, uint256 amt0Limit, uint256 amt1Limit) private pure {
+        if (liqDelta > 0) {
+            require(delta.amount1().abs() <= amt1Limit && delta.amount0().abs() <= amt0Limit, MaxAmtExceeded());
+        } else if (liqDelta < 0) {
+            require(delta.amount1().abs() >= amt1Limit && delta.amount0().abs() >= amt0Limit, MinAmtUnmet());
+        }
+    }
+
+    function _checkTakerAmountLimits(Delta delta, uint256 amt1Limit) private pure {
+        if (delta.amount0() > 0) {
+            require(delta.amount1().abs() <= amt1Limit, MaxAmtExceeded());
+            return;
+        }
+        if (delta.amount0() < 0) require(delta.amount1().abs() >= amt1Limit, MinAmtUnmet());
+    }
+
+    /// @dev Whether a voluntary taker adjustment creates new exposure: opening from flat, flipping side, or
+    /// increasing the absolute perp balance. A side flip always counts, even when the new balance is smaller,
+    /// because it is a new position on the opposite side.
+    function _createsNewExposure(int256 oldPerpBalance, int256 newPerpBalance) private pure returns (bool) {
+        if (newPerpBalance == 0) return false;
+        if (oldPerpBalance == 0 || (oldPerpBalance < 0) != (newPerpBalance < 0)) return true;
+        return newPerpBalance.abs() > oldPerpBalance.abs();
     }
 
     /// @dev Exact signed comparison equityAfter / valAfter >= equityBefore / valBefore, cross-multiplied through
@@ -757,70 +778,6 @@ library PerpLogic {
                              OPEN INTEREST AND SOLVENCY
     //////////////////////////////////////////////////////////////////////////*/
 
-    function applyTakerSwapState(
-        PerpStorage storage s,
-        PoolId poolId,
-        Snapshot memory snap,
-        int128 oldPerpDelta,
-        int128 newPerpDelta,
-        SwapResult memory sr
-    ) internal {
-        updateOpenInterest(s, oldPerpDelta, newPerpDelta);
-        PricePair memory newSpots = PricePair(uint128(sr.ammPrice), snap.spots.index);
-        refreshRatesAndEmas(s, poolId, newSpots, snap.emas);
-    }
-
-    function removeSwapFeesFromMargin(PerpStorage storage s, SwapResult memory sr) internal {
-        // Only fees that became live fee-fund claims leave the margin-backing pool; the portion
-        // that repaid bad debt stays in the system. Checked so an accounting gap reverts
-        // instead of wrapping totalMargin, which is the loss-socialization denominator.
-        uint256 feeAmt = sr.feeFundFeeAmt;
-        if (feeAmt == 0) return;
-        s.solvencyState.totalMargin -= feeAmt.toUint128();
-        // Together with MarginTransferred, the last totalMargin-bearing event of a transaction is
-        // the final total.
-        emit SwapFeesRemovedFromMargin(feeAmt, s.solvencyState.totalMargin);
-    }
-
-    function realizeReserve(PerpStorage storage s, uint256 posId, Taker memory taker, int128 perpDelta)
-        internal
-        returns (uint256 insuranceCredit)
-    {
-        uint256 amount = PerpUtilizationLogic.reserveAccrued(s.cumls, taker, perpDelta);
-        if (amount == 0) return 0;
-        insuranceCredit = PerpAmmLogic.creditInsurance(s.solvencyState, amount);
-        s.feeFund.insurance += insuranceCredit.toUint80();
-        emit UtilizationReserveRealized(posId, amount, amount - insuranceCredit, insuranceCredit);
-    }
-
-    /// @dev Finalize after rescue deposits or terminal loss coverage, before any payout.
-    function removeReserveFromMargin(PerpStorage storage s, uint256 insuranceCredit) internal {
-        if (insuranceCredit == 0) return;
-        s.solvencyState.totalMargin -= insuranceCredit.toUint128();
-        emit UtilizationReserveRemovedFromMargin(insuranceCredit, s.solvencyState.totalMargin);
-    }
-
-    function updateOpenInterest(PerpStorage storage s, int128 oldPerpDelta, int128 newPerpDelta) internal {
-        OpenInterest memory openInterest = _nextOpenInterest(s.oi, oldPerpDelta, newPerpDelta);
-
-        _checkPhysicalCapacity(openInterest, s.physicalCap);
-        s.oi = openInterest;
-        emit OpenInterestUpdated(openInterest);
-    }
-
-    function _nextOpenInterest(OpenInterest memory oi, int256 oldPerpDelta, int256 newPerpDelta)
-        private
-        pure
-        returns (OpenInterest memory)
-    {
-        if (oldPerpDelta > 0) oi.long -= oldPerpDelta.abs().toUint128();
-        else if (oldPerpDelta < 0) oi.short -= oldPerpDelta.abs().toUint128();
-
-        if (newPerpDelta > 0) oi.long += newPerpDelta.abs().toUint128();
-        else if (newPerpDelta < 0) oi.short += newPerpDelta.abs().toUint128();
-        return oi;
-    }
-
     function accountBadDebt(PerpStorage storage s, int256 equity) internal returns (uint256 remainingEquity) {
         if (equity >= 0) return equity.toUint256();
         remainingEquity = 0;
@@ -848,47 +805,73 @@ library PerpLogic {
         emit BadDebtAccounted(badDebt, insurance, 0, s.solvencyState.badDebt);
     }
 
-    function closeTaker(
+    function applyTakerSwapState(
         PerpStorage storage s,
-        Position memory pos,
-        address equityRecipient,
-        uint256 posId,
-        uint256 equity
+        PoolId poolId,
+        Snapshot memory snap,
+        int128 oldPerpDelta,
+        int128 newPerpDelta,
+        SwapResult memory sr
     ) internal {
-        transferMargin(s, -equity.toInt128(), equityRecipient);
-        PerpFundingLogic.clearBase(s.fundingState, pos);
-        delete s.positions[posId];
-        delete s.takers[posId];
+        updateOpenInterest(s, oldPerpDelta, newPerpDelta);
+        PricePair memory newSpots = PricePair(uint128(sr.ammPrice), snap.spots.index);
+        refreshRatesAndEmas(s, poolId, newSpots, snap.emas);
+    }
+
+    function realizeReserve(PerpStorage storage s, uint256 posId, Taker memory taker, int128 perpDelta)
+        internal
+        returns (uint256 insuranceCredit)
+    {
+        uint256 amount = PerpUtilizationLogic.reserveAccrued(s.cumls, taker, perpDelta);
+        if (amount == 0) return 0;
+        insuranceCredit = PerpAmmLogic.creditInsurance(s.solvencyState, amount);
+        s.feeFund.insurance += insuranceCredit.toUint80();
+        emit UtilizationReserveRealized(posId, amount, amount - insuranceCredit, insuranceCredit);
+    }
+
+    /// @dev Finalize after rescue deposits or terminal loss coverage, before any payout.
+    function removeReserveFromMargin(PerpStorage storage s, uint256 insuranceCredit) internal {
+        if (insuranceCredit == 0) return;
+        s.solvencyState.totalMargin -= insuranceCredit.toUint128();
+        emit UtilizationReserveRemovedFromMargin(insuranceCredit, s.solvencyState.totalMargin);
+    }
+
+    function removeSwapFeesFromMargin(PerpStorage storage s, SwapResult memory sr) internal {
+        // Only fees that became live fee-fund claims leave the margin-backing pool; the portion
+        // that repaid bad debt stays in the system. Checked so an accounting gap reverts
+        // instead of wrapping totalMargin, which is the loss-socialization denominator.
+        uint256 feeAmt = sr.feeFundFeeAmt;
+        if (feeAmt == 0) return;
+        s.solvencyState.totalMargin -= feeAmt.toUint128();
+        // Together with MarginTransferred, the last totalMargin-bearing event of a transaction is
+        // the final total.
+        emit SwapFeesRemovedFromMargin(feeAmt, s.solvencyState.totalMargin);
+    }
+
+    function updateOpenInterest(PerpStorage storage s, int128 oldPerpDelta, int128 newPerpDelta) internal {
+        OpenInterest memory openInterest = _nextOpenInterest(s.oi, oldPerpDelta, newPerpDelta);
+
+        _checkPhysicalCapacity(openInterest, s.physicalCap);
+        s.oi = openInterest;
+        emit OpenInterestUpdated(openInterest);
+    }
+
+    function _nextOpenInterest(OpenInterest memory oi, int256 oldPerpDelta, int256 newPerpDelta)
+        private
+        pure
+        returns (OpenInterest memory)
+    {
+        if (oldPerpDelta > 0) oi.long -= oldPerpDelta.abs().toUint128();
+        else if (oldPerpDelta < 0) oi.short -= oldPerpDelta.abs().toUint128();
+
+        if (newPerpDelta > 0) oi.long += newPerpDelta.abs().toUint128();
+        else if (newPerpDelta < 0) oi.short += newPerpDelta.abs().toUint128();
+        return oi;
     }
 
     /*//////////////////////////////////////////////////////////////////////////
                                  VALUATION AND FEES
     //////////////////////////////////////////////////////////////////////////*/
-
-    /// @dev Maker posVal is the range's inventory at mark; sold perps are already in it as USD, so they are never
-    /// added again. The uncovered short only becomes the size once it exceeds that inventory (dust range).
-    function valPnl(Delta delta, uint160 sqrtAmmP, uint160 sqrtPriceL, uint160 sqrtPriceU, uint128 liq, uint256 markP)
-        internal
-        pure
-        returns (uint256 posVal, int256 unrealizedPnl)
-    {
-        (uint256 perps, uint256 usd) = LiquidityAmounts.getAmountsForLiquidity(sqrtAmmP, sqrtPriceL, sqrtPriceU, liq);
-
-        uint256 liquidityVal = perps.fullMulDivN(markP, Q96_RES) + usd;
-        int256 residualVal = delta.amount0().sFullMulDiv(markP.toInt256(), Q96, false) + delta.amount1();
-        // Directional perp balance not covered by the remaining liquidity.
-        uint256 residualPerps = delta.amount0() < 0 ? delta.amount0().abs().zeroFloorSub(perps) : delta.amount0().abs();
-        uint256 uncoveredVal = residualPerps.fullMulDiv(markP, Q96);
-        if (delta.amount0() < 0) posVal = liquidityVal > uncoveredVal ? liquidityVal : uncoveredVal;
-        else posVal = liquidityVal + uncoveredVal;
-        unrealizedPnl = liquidityVal.toInt256() + residualVal;
-    }
-
-    function valPnl(Delta delta, uint256 markP) internal pure returns (uint256 posVal, int256 unrealizedPnl) {
-        int256 perpVal = delta.amount0().sFullMulDiv(markP.toInt256(), Q96, false);
-        posVal = perpVal.abs();
-        unrealizedPnl = perpVal + delta.amount1();
-    }
 
     function makerFundingAccrued(
         PerpStorage storage s,
@@ -931,6 +914,10 @@ library PerpLogic {
         funding = baseFunding + fundingBelow + fundingWithin + fundingCorrection;
     }
 
+    function makerLpFeesAccrued(Maker memory maker, uint256 lpFeeGrowthInsideX128) internal pure returns (uint256) {
+        return (lpFeeGrowthInsideX128 - maker.lastLpFeeGrowthInsideX128).fullMulDiv(maker.liquidity, Q128);
+    }
+
     function takerFeesAccrued(PerpStorage storage s, Taker memory taker, Position memory pos)
         internal
         view
@@ -956,28 +943,34 @@ library PerpLogic {
         total = funding + util.toInt256();
     }
 
-    function makerLpFeesAccrued(Maker memory maker, uint256 lpFeeGrowthInsideX128) internal pure returns (uint256) {
-        return (lpFeeGrowthInsideX128 - maker.lastLpFeeGrowthInsideX128).fullMulDiv(maker.liquidity, Q128);
+    /// @dev Maker posVal is the range's inventory at mark; sold perps are already in it as USD, so they are never
+    /// added again. The uncovered short only becomes the size once it exceeds that inventory (dust range).
+    function valPnl(Delta delta, uint160 sqrtAmmP, uint160 sqrtPriceL, uint160 sqrtPriceU, uint128 liq, uint256 markP)
+        internal
+        pure
+        returns (uint256 posVal, int256 unrealizedPnl)
+    {
+        (uint256 perps, uint256 usd) = LiquidityAmounts.getAmountsForLiquidity(sqrtAmmP, sqrtPriceL, sqrtPriceU, liq);
+
+        uint256 liquidityVal = perps.fullMulDivN(markP, Q96_RES) + usd;
+        int256 residualVal = delta.amount0().sFullMulDiv(markP.toInt256(), Q96, false) + delta.amount1();
+        // Directional perp balance not covered by the remaining liquidity.
+        uint256 residualPerps = delta.amount0() < 0 ? delta.amount0().abs().zeroFloorSub(perps) : delta.amount0().abs();
+        uint256 uncoveredVal = residualPerps.fullMulDiv(markP, Q96);
+        if (delta.amount0() < 0) posVal = liquidityVal > uncoveredVal ? liquidityVal : uncoveredVal;
+        else posVal = liquidityVal + uncoveredVal;
+        unrealizedPnl = liquidityVal.toInt256() + residualVal;
+    }
+
+    function valPnl(Delta delta, uint256 markP) internal pure returns (uint256 posVal, int256 unrealizedPnl) {
+        int256 perpVal = delta.amount0().sFullMulDiv(markP.toInt256(), Q96, false);
+        posVal = perpVal.abs();
+        unrealizedPnl = perpVal + delta.amount1();
     }
 
     /*//////////////////////////////////////////////////////////////////////////
                                        TICKS
     //////////////////////////////////////////////////////////////////////////*/
-
-    function _isTickInitialized(PoolId poolId, int24 tick) private view returns (bool) {
-        (uint128 tickLowerLiquidityGrossBefore,,,) = StateLibrary.getTickInfo(POOL_MANAGER, poolId, tick);
-        return tickLowerLiquidityGrossBefore > 0;
-    }
-
-    function _initTick(PerpStorage storage s, int24 tick, int24 currentTick) private {
-        if (tick <= currentTick) {
-            s.ticks[tick].cumlFundingOppX96 = s.cumls.fundingX96;
-            s.ticks[tick].cumlFundingDivSqrtPOppX192 = s.cumls.fundingDivSqrtPX192;
-            s.ticks[tick].lpFeeGrowthOutsideX128 = s.cumls.lpFeeGrowthGlobalX128;
-        }
-
-        emit TickInitialized(tick, s.ticks[tick].cumlFundingOppX96, s.ticks[tick].cumlFundingDivSqrtPOppX192);
-    }
 
     function deleteTicks(PerpStorage storage s, PoolId poolId, int24 tickA, int24 tickB) internal {
         if (!_isTickInitialized(poolId, tickA)) {
@@ -1006,6 +999,21 @@ library PerpLogic {
             currentTick < upperTick ? upperFeeGrowthOutsideX128 : feeGrowthGlobalX128 - upperFeeGrowthOutsideX128;
 
         feeGrowthInsideX128 = feeGrowthGlobalX128 - feeGrowthBelowX128 - feeGrowthAboveX128;
+    }
+
+    function _initTick(PerpStorage storage s, int24 tick, int24 currentTick) private {
+        if (tick <= currentTick) {
+            s.ticks[tick].cumlFundingOppX96 = s.cumls.fundingX96;
+            s.ticks[tick].cumlFundingDivSqrtPOppX192 = s.cumls.fundingDivSqrtPX192;
+            s.ticks[tick].lpFeeGrowthOutsideX128 = s.cumls.lpFeeGrowthGlobalX128;
+        }
+
+        emit TickInitialized(tick, s.ticks[tick].cumlFundingOppX96, s.ticks[tick].cumlFundingDivSqrtPOppX192);
+    }
+
+    function _isTickInitialized(PoolId poolId, int24 tick) private view returns (bool) {
+        (uint128 tickLowerLiquidityGrossBefore,,,) = StateLibrary.getTickInfo(POOL_MANAGER, poolId, tick);
+        return tickLowerLiquidityGrossBefore > 0;
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -1069,14 +1077,6 @@ library PerpLogic {
         );
     }
 
-    function _markPrice(IPricing pricing, PricePair memory spots, PricePair memory emas)
-        private
-        view
-        returns (uint256)
-    {
-        return pricing.fairPrice(spots.ammPrice, spots.index, emas.ammPrice, emas.index);
-    }
-
     /*//////////////////////////////////////////////////////////////////////////
                                   CAPACITY LEDGER
     //////////////////////////////////////////////////////////////////////////*/
@@ -1116,6 +1116,19 @@ library PerpLogic {
                                  MARGIN AND PAYOUTS
     //////////////////////////////////////////////////////////////////////////*/
 
+    /// @dev Routes an external payout through the market's withdrawal controller when one is configured:
+    /// instant payouts wire straight to the recipient after consuming bucket capacity, and payouts that do
+    /// not fit are escrowed in full in the controller behind the market's challenge window. Escrowed funds
+    /// have already left totalMargin, so the position action itself never reverts for capacity reasons.
+    function releasePayout(address withdrawalController, address to, uint256 payout) internal {
+        if (payout == 0) return;
+        if (
+            withdrawalController == address(0)
+                || IWithdrawalController(withdrawalController).requestPayout(to, payout.toUint128())
+        ) USDC.safeTransfer(to, payout);
+        else USDC.safeTransfer(withdrawalController, payout);
+    }
+
     function transferMargin(PerpStorage storage s, int128 marginDelta, address to) internal {
         if (marginDelta > 0) {
             _checkTvlCap(s, marginDelta.abs());
@@ -1142,18 +1155,5 @@ library PerpLogic {
         uint256 accountedTvl = uint256(s.solvencyState.totalMargin) + uint256(feeFund.insurance)
             + uint256(feeFund.creatorFees) + uint256(feeFund.protocolFees);
         require(accountedTvl + amount <= s.tvlCap, TvlCapExceeded());
-    }
-
-    /// @dev Routes an external payout through the market's withdrawal controller when one is configured:
-    /// instant payouts wire straight to the recipient after consuming bucket capacity, and payouts that do
-    /// not fit are escrowed in full in the controller behind the market's challenge window. Escrowed funds
-    /// have already left totalMargin, so the position action itself never reverts for capacity reasons.
-    function releasePayout(address withdrawalController, address to, uint256 payout) internal {
-        if (payout == 0) return;
-        if (
-            withdrawalController == address(0)
-                || IWithdrawalController(withdrawalController).requestPayout(to, payout.toUint128())
-        ) USDC.safeTransfer(to, payout);
-        else USDC.safeTransfer(withdrawalController, payout);
     }
 }
