@@ -17,6 +17,10 @@ import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {FlatFees, FlatMarginRatios, SettableMarginRatios, WidePriceImpact} from "../../utils/PerpTestModules.sol";
 import {IMarginRatios} from "../../../src/interfaces/modules/IMarginRatios.sol";
 import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import {Fees as ProductionFees} from "../../../src/modules/Fees.sol";
+import {Funding as ProductionFunding} from "../../../src/modules/Funding.sol";
+import {Pricing as ProductionPricing} from "../../../src/modules/Pricing.sol";
+import {PriceImpact as ProductionPriceImpact} from "../../../src/modules/PriceImpact.sol";
 
 contract NarrowPriceImpact is IPriceImpact {
     using FixedPointMathLib for *;
@@ -903,6 +907,122 @@ contract LiquidateTakerTest is Base {
                 maxTotalFee: type(uint256).max,
                 deadline: EXPIRE_AFTER
             })
+        );
+        vm.stopPrank();
+    }
+
+    address internal markDragger = makeAddr("markDragger");
+
+    function test_liquidateTaker_MarkDragLiquidatesMaxLeverageShortWithoutArbitrage_WideBand() public {
+        (uint256 minutesToLiquidatable, int256 draggerPnl) = dragMarkUntilLiquidatable(0.1e18, 0.09e18, "markDragWide");
+        assertLe(minutesToLiquidatable, 5);
+        assertGt(draggerPnl, 0, "dragging the mark pays without arbitrage");
+    }
+
+    function test_liquidateTaker_MarkDragLiquidatesMaxLeverageShortWithoutArbitrage_NarrowBand() public {
+        (uint256 minutesToLiquidatable, int256 draggerPnl) =
+            dragMarkUntilLiquidatable(0.02e18, 0.012e18, "markDragNarrow");
+        assertGt(minutesToLiquidatable, 5, "a narrow band slows the drag");
+        assertLe(minutesToLiquidatable, 30);
+        assertGt(draggerPnl, 0, "dragging the mark pays without arbitrage");
+    }
+
+    function dragMarkUntilLiquidatable(uint256 priceImpactBound, uint256 pushAboveMark, bytes32 salt)
+        internal
+        returns (uint256 minutesToLiquidatable, int256 draggerPnl)
+    {
+        SettableMarginRatios ratios = new SettableMarginRatios();
+        ratios.setTakerMarginRatios(0.1e6, 0.07e6, 0.04e6);
+        Modules memory m = modules;
+        m.marginRatios = ratios;
+        m.pricing = new ProductionPricing(address(this), 0.1e18);
+        m.priceImpact = new ProductionPriceImpact(address(this), priceImpactBound);
+        m.funding = new ProductionFunding(address(this), 0.05e18, 1e18);
+        m.fees = new ProductionFees(
+            address(this),
+            100,
+            1000,
+            ProductionFees.LpFeeConfig({
+                startFee: 5000,
+                targetFee: 100,
+                liquidityDecay: 15000000,
+                volatilityScaler: 200000,
+                maxFeeMultiplier: 1500000
+            }),
+            0.8e18,
+            0.0125e18,
+            0.45e18,
+            5000
+        );
+        perp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER, address(marketGovernor), m, EMA_WINDOW, LATENCY, salt, openWithdrawalConfig()
+            )
+        );
+        openThinBookMaker(1_000_000e6, 33000, 45000, 30e9);
+        uint256 victim = openThinBookTaker(55e6, -10e6);
+
+        deal(USDC, markDragger, 1_000_000e6);
+        uint256 startBalance = USDC.balanceOf(markDragger);
+        uint256[] memory pushes = new uint256[](60);
+        uint256 pushCount;
+        uint256 timestamp = block.timestamp;
+        for (uint256 i; i < 60; ++i) {
+            if (perp.previewPosition(victim).liquidatable) {
+                minutesToLiquidatable = i;
+                break;
+            }
+            uint256 mark = perp.previewPosition(victim).markPrice;
+            (, uint160 sqrtPrice,, uint128 liquidity) = perp.poolState();
+            uint160 target = uint160(mark.mulWad(1e18 + pushAboveMark).mulSqrt(Q96));
+            if (target > sqrtPrice) {
+                uint256 perps = SqrtPriceMath.getAmount0Delta(sqrtPrice, target, liquidity, false);
+                if (perps > 2) {
+                    pushes[pushCount++] = openDraggerTaker(int256(perps), perps.fullMulDiv(mark, Q96) / 5 + 10e6);
+                }
+            }
+            timestamp += 1 minutes;
+            vm.warp(timestamp);
+            perp.touch();
+        }
+        assertGt(minutesToLiquidatable, 0, "victim became liquidatable");
+
+        vm.prank(markDragger);
+        perp.liquidateTaker(victim, markDragger, 10e6);
+        assertEq(perp.positionOwner(victim), address(0), "victim fully liquidated");
+
+        bool unwound;
+        for (uint256 step; step < 60 && !unwound; ++step) {
+            unwound = true;
+            for (uint256 i; i < pushCount; ++i) {
+                if (perp.positionOwner(pushes[i]) == address(0)) continue;
+                int256 size = int256(perp.positions(pushes[i]).delta.amount0());
+                vm.startPrank(markDragger);
+                try perp.adjustTaker(
+                    AdjustTakerParams(pushes[i], 0, -size, 0, type(uint256).max, true, EXPIRE_AFTER)
+                ) {}
+                catch {
+                    try perp.adjustTaker(
+                        AdjustTakerParams(pushes[i], 0, -size / 4, 0, type(uint256).max, true, EXPIRE_AFTER)
+                    ) {}
+                        catch {}
+                }
+                vm.stopPrank();
+                if (perp.positionOwner(pushes[i]) != address(0)) unwound = false;
+            }
+            timestamp += 1 minutes;
+            vm.warp(timestamp);
+            perp.touch();
+        }
+        assertTrue(unwound, "dragger fully unwinds");
+        draggerPnl = int256(USDC.balanceOf(markDragger)) - int256(startBalance);
+    }
+
+    function openDraggerTaker(int256 perpDelta, uint256 margin) internal returns (uint256 posId) {
+        vm.startPrank(markDragger);
+        USDC.safeApprove(address(perp), margin);
+        posId = perp.openTaker(
+            OpenTakerParams(markDragger, uint128(margin), perpDelta, type(uint256).max, type(uint256).max, EXPIRE_AFTER)
         );
         vm.stopPrank();
     }

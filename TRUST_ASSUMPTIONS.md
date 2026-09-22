@@ -17,6 +17,7 @@ the assumptions below or "fixes" one of the intended behaviours.
 | Beacon                             | the index and its `updatedAt`                                                                                                                       |
 | Keeper                             | periodic `touch()` (section 3.1)                                                                                                                    |
 | Liquidators and backstoppers       | timely intervention before fee-debit insolvency (section 3.4)                                                                                       |
+| Arbitrageurs                       | trading the pool back toward the mark (section 2.5)                                                                                                 |
 | Uniswap V4 protocol-fee controller | Native protocol fees remain zero for every PerpCity pool                                                                                            |
 
 - **Third-party markets are not PerpCity's responsibility.** `createPerp` is permissionless and
@@ -42,7 +43,8 @@ parameter change.
 
 ### 2.1 Liquidation ratio vs. price-impact band
 
-Liquidation eligibility is deliberately decided on the manipulation-resistant mark, never on the AMM price.
+Liquidation eligibility is deliberately decided on the mark, never on the AMM price. The mark resists
+manipulation only as long as arbitrage keeps the pool near it (section 2.5).
 `liquidateTaker` subtracts the nominal liquidation fee (`fees.liqFee()` × closed value) from mark-based
 equity, then closes through `PerpAmmLogic.swap` inside the `sqrtPriceBounds` band (mark ± δ, relaxed only
 toward the mark). Swap fees and slippage come out of margin; the paid liquidation fee is capped at
@@ -206,6 +208,37 @@ Backstop     >= 1.86 + 0.50 + 0.3 shortfall + 1.0 premium        ≈ 3.7%   → 
 Liquidation  >= 2 + 1.86 × 1.02 + 0.50 + 1.5 buffer              ≈ 5.9%   → 7%
 Initial                                                                   → 10%
 ```
+
+### 2.5 Mark manipulation and the EMA window
+
+The mark is the index plus the EMA premium of the pool price over the index, clamped to `maxPremiumRatio` of
+the index. Each swap's price-impact band is centred on the mark, so a trader who keeps buying to the top of the
+band, or selling to the bottom, drags the pool EMA, and with it the mark and the band, by roughly the band's
+width per EMA window:
+
+```text
+time to move the mark by x  ≈  emaWindow × ln(1 + x) / priceImpactBound
+```
+
+PerpCity assumes arbitrageurs trade the pool back toward the mark whenever it moves away; that is what keeps
+the mark manipulation-resistant. Without them, dragging the mark pays: the manipulator liquidates positions
+first and sells into their forced closes. In a test with a 10-minute EMA window and no arbitrage, a 10x short
+became liquidatable after 4 minutes with a 10% band and after 26 minutes with a 2% band, and the manipulator
+ended with a profit of 5.5% and 2.3% of the liquidated notional.
+
+Size each market so a manipulation outlasts the arbitrage response:
+
+```text
+emaWindow × ln(1 + liquidationBuffer) / priceImpactBound  >>  arbitrage response time
+
+liquidationBuffer = takerInitialRatio − takerLiquidationRatio − liquidationFee
+```
+
+- With a 2% band and a 2.5% buffer, an hour of resistance needs an EMA window of about 50 minutes.
+- `maxPremiumRatio` bounds how far the mark can leave the index when arbitrage fails. At or below the
+  liquidation buffer, moving the pool alone cannot make a newly opened maximum-leverage position liquidatable;
+  the index has to move too. A larger clamp lets the pool, rather than the index, decide liquidations.
+- The owner changes the window through `setEmaWindow` without a delay; shortening it weakens this bound at once.
 
 ## 3. Operational requirements
 
