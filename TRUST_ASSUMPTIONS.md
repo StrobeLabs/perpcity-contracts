@@ -11,7 +11,7 @@ the assumptions below or "fixes" one of the intended behaviours.
 
 | Actor                              | Trusted for                                                                                                                                         |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Market owner                       | `collectCreatorFees`, `lowerTvlCap`, `setEmaWindow`, `setLatency`, donation toggle; controller guardian (restrict-only)                             |
+| Market owner                       | `collectCreatorFees`, `lowerTvlCap`, `setEmaWindow`, `setLatency`, donation toggle; controller guardian, trusted with escrowed payouts (4.10)       |
 | Market governor                    | module and beacon rotation, `setWithdrawalController`, `setTvlCap`, `setGovernor`, `abdicate`; every loosening controller action                    |
 | Module owners                      | in-module parameters: `Fees`, `Funding`, `Pricing`, `PriceImpact` setters are `onlyOwner` and immediate; `MarginRatios` changes wait `UPDATE_DELAY` |
 | Beacon                             | the index and its `updatedAt`                                                                                                                       |
@@ -280,6 +280,25 @@ do not extend the window before closing-fee accounting can fail.
 the position to at least the liquidation ratio and transfers ownership; the recipient can then attempt a
 normal close. Insurance alone does not guarantee liquidation liveness.
 
+### 3.5 Size the withdrawal controller as the loss bound
+
+Every USDC payout from `Perp` goes through `releasePayout` and the market's `WithdrawalController`, so if the
+contract accounting is ever wrong, the controller is what bounds the outflow. A payout within the bucket
+leaves immediately; a larger one is escrowed in full as a claim and released after `challengeWindow` unless
+the guardian pauses it. `createPerp` accepts any `WithdrawalConfig`, and a large capacity or short window
+provides no protection. For every market:
+
+```text
+capacity + refillPerSecond × challengeWindow  <=  loss the market accepts before the guardian acts
+challengeWindow                                >=  guardian's worst-case detection and response time
+```
+
+- Alert on `ClaimCreated` above a size threshold and on sustained instant payouts near the refill rate.
+- Keep the guardian (the market owner) on an operational key or multisig; never renounce ownership, which
+  removes the guardian.
+- Once a market is set up, consider `abdicate(setWithdrawalController.selector)` so the controller cannot be
+  replaced or set to the zero address, which disables routing.
+
 ## 4. Intended behaviours
 
 Each item below is a deliberate design choice. Reports that describe it as a bug are out of scope.
@@ -412,3 +431,16 @@ Retaining negligible liquidity to remain a maker, avoiding taker utilization fee
 conversion rejected by these capacity checks are accepted consequences of this classification. Broken
 accounting conservation, unauthorized value extraction, or bad debt outside an explicitly accepted
 capacity or liquidation-liveness constraint remain in scope.
+
+### 4.10 The guardian is trusted with escrowed payouts
+
+The market owner is the withdrawal controller's guardian. Without any delay it can pause releases or lower
+the rate limit to zero, which escrows every new payout as a claim; pause a claim; and reduce a paused claim,
+with `reduceClaim` paying the removed amount to the owner. The guardian can therefore redirect any payout
+made while it is escrowing them, and a compromised owner key has the same power. The governor can unpause
+claims and releases but cannot recover a reduced amount.
+
+Escrow also moves USDC out of `Perp` when the claim is created, not when it is released. A claim created
+through an exploit can empty the market's USDC, after which every payout, including those within the bucket,
+reverts until funds return. Reducing that claim pays the owner, not the market; the owner restores liquidity
+by transferring the recovered USDC back to `Perp`. The owner is the market's recovery agent.

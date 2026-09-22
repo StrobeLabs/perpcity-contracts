@@ -347,4 +347,84 @@ contract WithdrawalFlowsTest is Base {
         vm.expectRevert(NotPerp.selector);
         controllerB.requestPayout(TAKER_1_HOLDER, 1);
     }
+
+    function test_guardian_CanRedirectAnyPayoutToMarketOwner() public {
+        vm.prank(PERP_OWNER);
+        controller.pauseReleases();
+        uint256 ownerBefore = USDC.balanceOf(PERP_OWNER);
+        uint256 claimId = controller.nextClaimId();
+
+        withdrawTakerMargin(-2e6);
+        assertEq(USDC.balanceOf(TAKER_1_HOLDER), 0, "honest withdrawal is escrowed");
+
+        vm.startPrank(PERP_OWNER);
+        controller.pauseClaim(claimId);
+        controller.reduceClaim(claimId, 0, bytes32(0));
+        vm.stopPrank();
+
+        assertEq(USDC.balanceOf(PERP_OWNER) - ownerBefore, 2e6, "owner receives the user's withdrawal");
+        (,,,, ClaimStatus status,) = controller.claims(claimId);
+        assertEq(uint8(status), uint8(ClaimStatus.Cancelled));
+    }
+
+    function test_bogusClaim_EscrowsPerpLiquidityAndReductionPaysOwner() public {
+        deal(USDC, TAKER_2_OPENER, TAKER_2_MARGIN);
+        vm.startPrank(TAKER_2_OPENER);
+        USDC.safeApprove(address(perp), TAKER_2_MARGIN);
+        uint256 honestPosId = perp.openTaker(taker2Params);
+        vm.stopPrank();
+
+        uint128 stolen = uint128(USDC.balanceOf(address(perp)));
+        simulateMarginCreditBug(takerPosId, stolen);
+        withdrawTakerMargin(-int128(stolen));
+        assertEq(USDC.balanceOf(TAKER_1_HOLDER), 0, "above capacity: nothing paid instantly");
+        assertEq(USDC.balanceOf(address(controller)), stolen, "bogus claim escrowed");
+        assertEq(USDC.balanceOf(address(perp)), 0, "perp liquidity moved into escrow");
+
+        vm.prank(TAKER_2_HOLDER);
+        vm.expectRevert();
+        perp.adjustTaker(honestWithdrawal(honestPosId));
+
+        uint256 claimId = controller.nextClaimId() - 1;
+        vm.startPrank(PERP_OWNER);
+        controller.pauseClaim(claimId);
+        controller.reduceClaim(claimId, 0, bytes32("exploit"));
+        vm.stopPrank();
+        assertEq(USDC.balanceOf(PERP_OWNER), stolen, "recovered funds go to the owner");
+        assertEq(USDC.balanceOf(address(perp)), 0, "nothing returns to the perp");
+
+        vm.prank(TAKER_2_HOLDER);
+        vm.expectRevert();
+        perp.adjustTaker(honestWithdrawal(honestPosId));
+
+        vm.prank(PERP_OWNER);
+        USDC.safeTransfer(address(perp), stolen);
+        vm.prank(TAKER_2_HOLDER);
+        perp.adjustTaker(honestWithdrawal(honestPosId));
+        assertEq(USDC.balanceOf(TAKER_2_HOLDER), 1e6, "honest withdrawal works once the owner returns funds by hand");
+    }
+
+    function honestWithdrawal(uint256 posId) internal pure returns (AdjustTakerParams memory) {
+        return AdjustTakerParams({
+            posId: posId,
+            marginDelta: -1e6,
+            perpDelta: 0,
+            amt1Limit: 0,
+            maxTotalFee: 0,
+            reduceOnly: false,
+            deadline: EXPIRE_AFTER
+        });
+    }
+
+    function simulateMarginCreditBug(uint256 posId, uint128 amount) internal {
+        bytes32 marginSlot = bytes32(uint256(keccak256(abi.encode(posId, uint256(7)))) + 1);
+        uint128 margin = uint128(uint256(vm.load(address(perp), marginSlot)));
+        vm.store(address(perp), marginSlot, bytes32(uint256(margin + amount)));
+        bytes32 solvencySlot = bytes32(uint256(12));
+        uint256 solvency = uint256(vm.load(address(perp), solvencySlot));
+        uint128 totalMargin = uint128(solvency >> 128);
+        vm.store(address(perp), solvencySlot, bytes32((uint256(totalMargin + amount) << 128) | uint128(solvency)));
+        assertEq(perp.positions(posId).margin, margin + amount);
+        assertEq(perp.solvencyState().totalMargin, totalMargin + amount);
+    }
 }
