@@ -3,8 +3,8 @@ pragma solidity 0.8.30;
 
 import {IPerp} from "../interfaces/IPerp.sol";
 import {Errors} from "./Errors.sol";
-import "./Constants.sol";
-import "./Structs.sol";
+import {E6, INT_Q96, Q96} from "./Constants.sol";
+import {Maker, MakerFunding, PerpStorage, Position, Snapshot, SwapResult, Taker} from "./Structs.sol";
 import {PerpLogic} from "./PerpLogic.sol";
 import {PerpAmmLogic} from "./PerpAmmLogic.sol";
 import {PerpFundingLogic} from "./PerpFundingLogic.sol";

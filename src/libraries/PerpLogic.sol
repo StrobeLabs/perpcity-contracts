@@ -3,8 +3,45 @@ pragma solidity 0.8.30;
 
 import {IPerp} from "../interfaces/IPerp.sol";
 import {Errors} from "./Errors.sol";
-import "./Constants.sol";
-import "./Structs.sol";
+import {
+    E6,
+    INT_MIN_OPENING_MARGIN,
+    INT_Q96,
+    MAX_TICK,
+    MIN_OPENING_MARGIN,
+    MIN_TICK,
+    ONE_DAY,
+    POOL_MANAGER,
+    Q128,
+    Q192,
+    Q96,
+    Q96_RES,
+    USDC,
+    WAD
+} from "./Constants.sol";
+import {
+    AdjustMakerParams,
+    AdjustTakerParams,
+    Capacity,
+    Cumulatives,
+    FeeFund,
+    FundingState,
+    Maker,
+    MakerFunding,
+    OpenInterest,
+    OpenMakerParams,
+    OpenTakerParams,
+    PerpStorage,
+    PhysicalCapacity,
+    Position,
+    PricePair,
+    Rates,
+    Snapshot,
+    SwapResult,
+    Taker,
+    TickInfo
+} from "./Structs.sol";
+import {IPricing} from "../interfaces/modules/IPricing.sol";
 import {PerpAmmLogic} from "./PerpAmmLogic.sol";
 import {PerpUtilizationLogic} from "./PerpUtilizationLogic.sol";
 import {PerpTickLogic} from "./PerpTickLogic.sol";
@@ -18,7 +55,7 @@ import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SignedFixedPointMathLib} from "./SignedFixedPointMathLib.sol";
 import {SafeBeaconIndex} from "./SafeBeaconIndex.sol";
-import {BalanceDelta as Delta, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 
 /// @dev OVERVIEW
@@ -197,7 +234,7 @@ library PerpLogic {
         uint160 sqrtPu = TickMath.getSqrtPriceAtTick(p.tickUpper);
 
         (uint256 longX64, uint256 shortX64) = calcCapacityX64(snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity);
-        Capacity memory cap = Capacity((longX64 >> 64).toUint128(), (shortX64 >> 64).toUint128());
+        Capacity memory cap = Capacity({long: (longX64 >> 64).toUint128(), short: (shortX64 >> 64).toUint128()});
         _checkCapacityIncrement(cap);
         updatePhysicalCapacity(s, longX64, shortX64, true);
 
@@ -276,7 +313,7 @@ library PerpLogic {
         if (p.liquidityDelta > 0) {
             (uint256 longX64, uint256 shortX64) =
                 calcCapacityX64(snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidityDelta.abs().toUint128());
-            _checkCapacityIncrement(Capacity((longX64 >> 64).toUint128(), (shortX64 >> 64).toUint128()));
+            _checkCapacityIncrement(Capacity({long: (longX64 >> 64).toUint128(), short: (shortX64 >> 64).toUint128()}));
             updatePhysicalCapacity(s, longX64, shortX64, true);
         } else if (p.liquidityDelta < 0) {
             uint128 removedLiquidity = p.liquidityDelta.abs().toUint128();
@@ -814,7 +851,7 @@ library PerpLogic {
         SwapResult memory sr
     ) internal {
         updateOpenInterest(s, oldPerpDelta, newPerpDelta);
-        PricePair memory newSpots = PricePair(uint128(sr.ammPrice), snap.spots.index);
+        PricePair memory newSpots = PricePair({ammPrice: uint128(sr.ammPrice), index: snap.spots.index});
         refreshRatesAndEmas(s, poolId, newSpots, snap.emas);
     }
 
@@ -1069,12 +1106,12 @@ library PerpLogic {
     //////////////////////////////////////////////////////////////////////////*/
 
     function currentTaker(PerpStorage storage s) internal view returns (Taker memory) {
-        return Taker(
-            s.cumls.longUtilPaymentsX96,
-            s.cumls.shortUtilPaymentsX96,
-            s.cumls.longReserveUtilPaymentsX96,
-            s.cumls.shortReserveUtilPaymentsX96
-        );
+        return Taker({
+            lastLongUtilPaymentsX96: s.cumls.longUtilPaymentsX96,
+            lastShortUtilPaymentsX96: s.cumls.shortUtilPaymentsX96,
+            lastLongReserveUtilPaymentsX96: s.cumls.longReserveUtilPaymentsX96,
+            lastShortReserveUtilPaymentsX96: s.cumls.shortReserveUtilPaymentsX96
+        });
     }
 
     /*//////////////////////////////////////////////////////////////////////////

@@ -2,8 +2,8 @@
 pragma solidity 0.8.30;
 
 import {IPerp} from "../interfaces/IPerp.sol";
-import "./Constants.sol";
-import "./Structs.sol";
+import {MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, POOL_MANAGER, Q128, Q96, TICK_SPACING} from "./Constants.sol";
+import {Capacity, Cumulatives, Maker, PerpStorage, PricePair, Taker, UtilizationBand} from "./Structs.sol";
 import {PerpTickLogic} from "./PerpTickLogic.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
@@ -44,7 +44,7 @@ library PerpUtilizationLogic {
             s.modules.priceImpact.sqrtPriceBounds(spots.ammPrice, spots.index, emas.ammPrice, emas.index, mark);
         lower = lower.max(MIN_SQRT_PRICE_X96).min(MAX_SQRT_PRICE_X96);
         upper = upper.max(MIN_SQRT_PRICE_X96).min(MAX_SQRT_PRICE_X96);
-        s.utilizationBand = UtilizationBand(uint160(lower), uint160(upper));
+        s.utilizationBand = UtilizationBand({lower: uint160(lower), upper: uint160(upper)});
         (uint160 price,,,) = StateLibrary.getSlot0(POOL_MANAGER, poolId);
         Capacity memory cap;
         if (_inside(price, s.utilizationBand)) {

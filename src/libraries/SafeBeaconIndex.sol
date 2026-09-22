@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import "./Constants.sol";
+import {MAX_INDEX_X96, MIN_INDEX_X96} from "./Constants.sol";
 import {Errors} from "./Errors.sol";
 
 library SafeBeaconIndex {

@@ -2,8 +2,36 @@
 pragma solidity 0.8.30;
 
 import {Errors} from "./libraries/Errors.sol";
-import "./libraries/Constants.sol";
-import "./libraries/Structs.sol";
+import {MODIFY_LIQUIDITY, POOL_MANAGER, SWAP, TICK_SPACING} from "./libraries/Constants.sol";
+import {
+    AdjustMakerParams,
+    AdjustTakerParams,
+    Capacity,
+    Cumulatives,
+    FeeFund,
+    FundingState,
+    Maker,
+    Modules,
+    OpenInterest,
+    OpenMakerParams,
+    OpenTakerParams,
+    PerpStorage,
+    PhysicalCapacity,
+    Position,
+    PositionPreview,
+    PricePair,
+    Rates,
+    Snapshot,
+    SolvencyState,
+    Taker,
+    UtilizationBand
+} from "./libraries/Structs.sol";
+import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
+import {IFees} from "./interfaces/modules/IFees.sol";
+import {IFunding} from "./interfaces/modules/IFunding.sol";
+import {IMarginRatios} from "./interfaces/modules/IMarginRatios.sol";
+import {IPriceImpact} from "./interfaces/modules/IPriceImpact.sol";
+import {IPricing} from "./interfaces/modules/IPricing.sol";
 import {PerpLogic} from "./libraries/PerpLogic.sol";
 import {SafeBeaconIndex} from "./libraries/SafeBeaconIndex.sol";
 import {PerpPreviewLogic} from "./libraries/PerpPreviewLogic.sol";
@@ -16,7 +44,6 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPerp} from "./interfaces/IPerp.sol";
 import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
-import {IWithdrawalController} from "./interfaces/IWithdrawalController.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
@@ -240,7 +267,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
 
     /// @inheritdoc IPerp
     function poolKey() public view returns (PoolKey memory) {
-        return PoolKey(CURRENCY_0, CURRENCY_1, 0, TICK_SPACING, HOOKS);
+        return PoolKey({currency0: CURRENCY_0, currency1: CURRENCY_1, fee: 0, tickSpacing: TICK_SPACING, hooks: HOOKS});
     }
 
     /// @inheritdoc IPerp

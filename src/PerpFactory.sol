@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {Perp} from "./Perp.sol";
-import "./libraries/Structs.sol";
+import {Modules, WithdrawalConfig} from "./libraries/Structs.sol";
 import {LibClone} from "@solady/src/utils/LibClone.sol";
 import {IPerpFactory} from "./interfaces/IPerpFactory.sol";
 import {IWithdrawalController} from "./interfaces/IWithdrawalController.sol";

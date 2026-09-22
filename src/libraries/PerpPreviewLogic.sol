@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import "./Constants.sol";
-import "./Structs.sol";
+import {E6, Q96} from "./Constants.sol";
+import {Cumulatives, Maker, MakerFunding, PerpStorage, Position, PositionPreview, Snapshot} from "./Structs.sol";
 import {PerpLogic} from "./PerpLogic.sol";
 import {PerpUtilizationLogic} from "./PerpUtilizationLogic.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";

@@ -3,8 +3,16 @@ pragma solidity 0.8.30;
 
 import {IPerp} from "../interfaces/IPerp.sol";
 import {Errors} from "./Errors.sol";
-import "./Constants.sol";
-import "./Structs.sol";
+import {
+    E6,
+    MAX_SWAP_SQRT_PRICE,
+    MIN_SWAP_SQRT_PRICE,
+    MODIFY_LIQUIDITY,
+    POOL_MANAGER,
+    Q96_RES,
+    SWAP
+} from "./Constants.sol";
+import {FeeFund, PerpStorage, PhysicalCapacity, Snapshot, SolvencyState, SwapResult} from "./Structs.sol";
 import {PerpTickLogic} from "./PerpTickLogic.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
@@ -26,8 +34,9 @@ library PerpAmmLogic {
         internal
         returns (Delta)
     {
-        ModifyLiquidityParams memory params =
-            ModifyLiquidityParams(tickLower, tickUpper, liquidityDelta, bytes32(posId));
+        ModifyLiquidityParams memory params = ModifyLiquidityParams({
+            tickLower: tickLower, tickUpper: tickUpper, liquidityDelta: liquidityDelta, salt: bytes32(posId)
+        });
         bytes memory encodedDelta = POOL_MANAGER.unlock(abi.encode(MODIFY_LIQUIDITY, abi.encode(params)));
         (Delta totalDelta, Delta feeDelta) = abi.decode(encodedDelta, (Delta, Delta));
 
@@ -38,7 +47,18 @@ library PerpAmmLogic {
         external
         returns (SwapResult memory sr)
     {
-        if (perpDelta == 0) return SwapResult(Delta.wrap(0), snap.spots.ammPrice, 0, 0, 0, 0, 0, 0);
+        if (perpDelta == 0) {
+            return SwapResult({
+                delta: Delta.wrap(0),
+                ammPrice: snap.spots.ammPrice,
+                totalFeeAmt: 0,
+                lpFeeAmt: 0,
+                protocolFeeAmt: 0,
+                creatorFeeAmt: 0,
+                insuranceFeeAmt: 0,
+                feeFundFeeAmt: 0
+            });
+        }
 
         bool zfo = perpDelta < 0;
         uint128 startingLiquidity = StateLibrary.getLiquidity(POOL_MANAGER, poolId);
@@ -47,7 +67,11 @@ library PerpAmmLogic {
         // re-enters the band). Swaps needing liquidity beyond the band stop at the limit and fail
         // the all-or-nothing fill check below; a swap starting exactly at a limit is rejected by
         // the pool's own price-limit validation instead.
-        SwapParams memory params = SwapParams(zfo, perpDelta, zfo ? MIN_SWAP_SQRT_PRICE : MAX_SWAP_SQRT_PRICE);
+        SwapParams memory params = SwapParams({
+            zeroForOne: zfo,
+            amountSpecified: perpDelta,
+            sqrtPriceLimitX96: zfo ? MIN_SWAP_SQRT_PRICE : MAX_SWAP_SQRT_PRICE
+        });
         bytes memory encodedDelta = POOL_MANAGER.unlock(abi.encode(SWAP, abi.encode(params)));
         sr.delta = abi.decode(encodedDelta, (Delta));
 

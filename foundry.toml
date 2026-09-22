@@ -20,6 +20,9 @@
 [fmt]
   single_line_statement_blocks = "single"
 
+[lint]
+  lint_on_build = false
+
 [profile.default.fuzz]
   runs = 256
   max_test_rejects = 65536

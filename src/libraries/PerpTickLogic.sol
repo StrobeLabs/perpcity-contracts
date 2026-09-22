@@ -2,8 +2,8 @@
 pragma solidity 0.8.30;
 
 import {IPerp} from "../interfaces/IPerp.sol";
-import "./Constants.sol";
-import "./Structs.sol";
+import {E6, POOL_MANAGER, Q128, TICK_SPACING} from "./Constants.sol";
+import {PerpStorage, Snapshot, TickInfo} from "./Structs.sol";
 import {PerpFundingLogic} from "./PerpFundingLogic.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {BitMath} from "@uniswap/v4-core/src/libraries/BitMath.sol";
