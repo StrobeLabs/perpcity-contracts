@@ -202,7 +202,9 @@ Each item below is a deliberate design choice. Reports that describe it as a bug
 ### 4.1 Liquidations can be blocked
 
 - **Maker liquidations** revert with `LongCloseCapacityExceeded` / `ShortCloseCapacityExceeded` when
-  removing the liquidity would leave taker open interest without physical close capacity.
+  removing the liquidity would leave taker open interest without physical close capacity. Physical close
+  capacity counts each range's liquidity at any price, so it guarantees that open interest can be filled
+  somewhere in the pool, not that a close fits inside the band.
 - **Taker liquidations** revert with `PriceImpactTooHigh` when the forced close would leave the band.
 
 PerpCity accepts this because a backstop resolves the position in place, with no swap and no liquidity
@@ -290,13 +292,13 @@ a residual perp balance even when the maker did not deliberately take that expos
 liquidity change, but not by one fixed atom across the lifetime of a position.
 
 After all maker liquidity is removed, a nonzero residual converts to a taker and remains subject to the normal
-utilization-capacity check. Because the exiting maker's capacity is removed first, the last maker on that side
-may revert with `LongUtilizationExceeded` / `ShortUtilizationExceeded`; the same can happen during a full maker
-liquidation. PerpCity accepts this liveness edge case rather than adding a separate rounding ledger or forgiving
+physical close-capacity check. Because the exiting maker's close capacity is removed first, the last maker on
+that side may revert with `LongCloseCapacityExceeded` / `ShortCloseCapacityExceeded`; the same can happen during a
+full maker liquidation. PerpCity accepts this liveness edge case rather than adding a separate rounding ledger or forgiving
 a fixed amount that cannot cover an arbitrary number of liquidity changes.
 
 Operations may supply replacement maker liquidity, including from a PerpCity-controlled position, to provide
-sufficient utilization capacity and physical closing depth. This does not guarantee an exit: voluntary
+sufficient physical closing depth. This does not guarantee an exit: voluntary
 conversion must still meet taker admission requirements, and the subsequent close must pass normal execution
 checks. In the rounding-only case described here, the residual exposure consists of accumulated rounding dust.
 
@@ -308,7 +310,7 @@ exposure is excluded from taker open interest and pays no taker utilization fees
 valuation, margin-health, and capacity rules still apply.
 
 Removing the final liquidity unit converts any nonzero residual exposure into a taker position. It then
-enters taker open interest and utilization accounting, subject to utilization and physical-capacity checks;
+enters taker open interest and utilization accounting, subject to physical close-capacity checks;
 voluntary conversion must also satisfy taker admission requirements. Conversion can revert if the
 remaining market cannot support the exposure.
 
@@ -316,3 +318,29 @@ Retaining negligible liquidity to remain a maker, avoiding taker utilization fee
 conversion rejected by these capacity checks are accepted consequences of this classification. Broken
 accounting conservation, unauthorized value extraction, or bad debt outside an explicitly accepted
 capacity or liquidation-liveness constraint remain in scope.
+
+### 4.10 A side with no in-band depth pays the maximum utilization fee
+
+Utilization capacity is recomputed at every rate refresh from pool liquidity inside the price-impact band:
+long capacity is the perp depth between the price and the band's lower edge, short capacity the depth up to
+its upper edge. Only that liquidity earns utilization fees. Fees on open interest above it accrue to the
+utilization reserve, which is credited to insurance, after repaying bad debt, when the taker's position
+settles.
+
+When a side has no in-band depth, its utilization is 100%, and takers on that side pay the fee curve's
+maximum rate, all of it to the reserve. This is deliberate: the maximum rate is the signal that brings
+closing liquidity back, and the first maker to add in-band depth on that side receives the fees from then on.
+
+Accepted consequences:
+
+- Takers on a side without in-band depth pay the maximum rate even when they cannot reduce, because every
+  close would leave the band (section 4.1). `Fees` caps the curve at 100% of notional per day; the deployment
+  script's curve reaches 10% per day, enough to consume a 10x position's margin in about a day.
+- In-band depth can disappear because makers withdraw or because the price moves away from their ranges.
+  Physical close capacity counts liquidity at any price (section 4.1), so out-of-band liquidity lets in-band
+  makers withdraw while takers are open. Below the price this is cheap: a range near `MIN_TICK` holding
+  5 USDC adds millions of perps of long close capacity.
+- The reserve receives the fees; no maker or keeper profits from the gap.
+
+Operations should alert when a side's in-band capacity reaches zero while that side has open interest, and
+may supply in-band liquidity, including from a PerpCity-controlled position (section 4.8).
