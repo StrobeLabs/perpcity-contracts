@@ -54,8 +54,9 @@ contract Deploy is Script {
     // Price impact bound, WAD-scaled. Section 2.1 ties it to TAKER_LIQ_RATIO.
     uint256 internal constant PRICE_IMPACT_BOUND = 0.02e18;
 
-    // Maximum mark premium over the index, WAD-scaled. Must stay strictly below 1e18.
-    uint256 internal constant MAX_PREMIUM_RATIO = 0.1e18;
+    // Maximum mark premium over the index, WAD-scaled. Must stay strictly below 1e18. Kept at or below the taker
+    // liquidation buffer (initial - liquidation - liquidation fee = 2.5%), TRUST_ASSUMPTIONS.md section 2.5.
+    uint256 internal constant MAX_PREMIUM_RATIO = 0.02e18;
 
     uint160 internal constant REQUIRED_HOOK_FLAGS = 0x2AA0;
     uint160 internal constant ALL_HOOK_MASK = (1 << 14) - 1;
