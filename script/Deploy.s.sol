@@ -26,18 +26,19 @@ contract Deploy is Script {
     uint256 internal constant FUNDING_MAX_PER_DAY_PERCENT = 0.05e18;
     uint256 internal constant FUNDING_RATE_MULTIPLIER = 1e18;
 
-    // Swap and liquidation fees, E6-scaled unless noted.
+    // Swap and liquidation fees, E6-scaled unless noted. With the protocol fee budgeted at MAX_PROTOCOL_FEE, the
+    // worst-case swap fee is 1.86% (TRUST_ASSUMPTIONS.md section 2.4).
     uint24 internal constant CREATOR_FEE = 100;
     uint24 internal constant INSURANCE_FEE = 1000;
-    uint24 internal constant LP_START_FEE = 10000;
+    uint24 internal constant LP_START_FEE = 5000;
     uint24 internal constant LP_TARGET_FEE = 100;
     uint128 internal constant LP_LIQUIDITY_DECAY = 15000000;
     uint24 internal constant LP_VOLATILITY_SCALER = 200000;
-    uint24 internal constant LP_MAX_FEE_MULTIPLIER = 2000000;
+    uint24 internal constant LP_MAX_FEE_MULTIPLIER = 1500000;
     uint256 internal constant TARGET_UTILIZATION = 0.8e18;
     uint256 internal constant SLOPE_BEFORE_TARGET = 0.0125e18;
     uint256 internal constant SLOPE_AFTER_TARGET = 0.45e18;
-    uint24 internal constant LIQ_FEE = 10000;
+    uint24 internal constant LIQ_FEE = 5000;
 
     // Margin ratios, E6-scaled. The update delay must not exceed the governor timelock delay so swapping the
     // module cannot activate new ratios faster than an in-module update (see IMarginRatios LIVE SEMANTICS).
@@ -45,12 +46,13 @@ contract Deploy is Script {
     uint24 internal constant MAKER_INIT_RATIO = 1000000;
     uint24 internal constant MAKER_LIQ_RATIO = 900000;
     uint24 internal constant MAKER_BACKSTOP_RATIO = 800000;
+    // Taker ratios satisfy TRUST_ASSUMPTIONS.md sections 2.1 and 2.2 for the fees above and PRICE_IMPACT_BOUND.
     uint24 internal constant TAKER_INIT_RATIO = 100000;
-    uint24 internal constant TAKER_LIQ_RATIO = 50000;
-    uint24 internal constant TAKER_BACKSTOP_RATIO = 20000;
+    uint24 internal constant TAKER_LIQ_RATIO = 70000;
+    uint24 internal constant TAKER_BACKSTOP_RATIO = 40000;
 
-    // Price impact bound, WAD-scaled.
-    uint256 internal constant PRICE_IMPACT_BOUND = 0.1e18;
+    // Price impact bound, WAD-scaled. Section 2.1 ties it to TAKER_LIQ_RATIO.
+    uint256 internal constant PRICE_IMPACT_BOUND = 0.02e18;
 
     // Maximum mark premium over the index, WAD-scaled. Must stay strictly below 1e18.
     uint256 internal constant MAX_PREMIUM_RATIO = 0.1e18;

@@ -12,7 +12,7 @@ import "../../../src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {FlatFees, FlatMarginRatios} from "../../utils/PerpTestModules.sol";
+import {FlatFees, FlatMarginRatios, SettableMarginRatios, WidePriceImpact} from "../../utils/PerpTestModules.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 
@@ -843,5 +843,80 @@ contract LiquidateMakerTest is Base {
             }
         }
         revert("missing liquidation event");
+    }
+
+    uint256 internal utilizationNonce;
+
+    function test_liquidateMaker_RevertWhen_RemovalWouldExceedUtilizationCapacity() public {
+        SettableMarginRatios ratios = new SettableMarginRatios();
+        Modules memory m = modules;
+        m.marginRatios = ratios;
+        m.priceImpact = new WidePriceImpact();
+        perp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER,
+                address(marketGovernor),
+                m,
+                EMA_WINDOW,
+                LATENCY,
+                "utilizationBlocksLiq",
+                openWithdrawalConfig()
+            )
+        );
+        uint256 posId = openUtilizationMaker();
+        openUtilizationMaker();
+
+        uint128 longSize = perp.capacity().long * 90 / 100;
+        address taker = address(uint160(0xB0B0000 + ++utilizationNonce));
+        deal(USDC, taker, 2_000e6);
+        vm.startPrank(taker);
+        USDC.safeApprove(address(perp), 2_000e6);
+        perp.openTaker(
+            OpenTakerParams({
+                holder: taker,
+                margin: 2_000e6,
+                perpDelta: int256(uint256(longSize)),
+                amt1Limit: type(uint256).max,
+                maxTotalFee: type(uint256).max,
+                deadline: EXPIRE_AFTER
+            })
+        );
+        vm.stopPrank();
+
+        PositionPreview memory preview = perp.previewPosition(posId);
+        uint256 health = uint256(preview.equity).fullMulDiv(E6, preview.value);
+        ratios.setMakerMarginRatios(uint24(health * 3), uint24(health * 2), 1);
+        preview = perp.previewPosition(posId);
+        assertTrue(preview.liquidatable);
+        assertFalse(preview.backstoppable);
+
+        uint128 liquidity = perp.makerDetails(posId).liquidity;
+        vm.expectRevert(LongUtilizationExceeded.selector);
+        perp.liquidateMaker(posId, LIQUIDATION_FEE_RECIPIENT, liquidity);
+        vm.expectRevert(LongUtilizationExceeded.selector);
+        perp.liquidateMaker(posId, LIQUIDATION_FEE_RECIPIENT, liquidity / 2);
+
+        perp.liquidateMaker(posId, LIQUIDATION_FEE_RECIPIENT, liquidity / 5);
+        assertEq(perp.makerDetails(posId).liquidity, liquidity - liquidity / 5);
+    }
+
+    function openUtilizationMaker() internal returns (uint256 posId) {
+        address maker = address(uint160(0xA0A0000 + ++utilizationNonce));
+        deal(USDC, maker, 400e6);
+        vm.startPrank(maker);
+        USDC.safeApprove(address(perp), 400e6);
+        posId = perp.openMaker(
+            OpenMakerParams({
+                holder: maker,
+                margin: 400e6,
+                tickLower: 38700,
+                tickUpper: 39540,
+                liquidity: 335e6,
+                maxAmt0In: MAX_AMT0_IN,
+                maxAmt1In: MAX_AMT1_IN,
+                deadline: EXPIRE_AFTER
+            })
+        );
+        vm.stopPrank();
     }
 }
