@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {IPerp} from "src/interfaces/IPerp.sol";
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
-import "src/libraries/Events.sol";
 import "src/libraries/Structs.sol";
 import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
@@ -134,7 +134,7 @@ contract PhysicalCapacityTest is Base {
         uint256 n;
         PhysicalCapacity[] memory tmp = new PhysicalCapacity[](logs.length);
         for (uint256 i = 0; i < logs.length; i++) {
-            if (logs[i].emitter == address(perp) && logs[i].topics[0] == PhysicalCapacityUpdated.selector) {
+            if (logs[i].emitter == address(perp) && logs[i].topics[0] == IPerp.PhysicalCapacityUpdated.selector) {
                 tmp[n++] = abi.decode(logs[i].data, (PhysicalCapacity));
             }
         }

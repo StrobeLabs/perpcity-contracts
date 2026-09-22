@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {IPerp} from "src/interfaces/IPerp.sol";
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
-import {PositionOwnerUpdated} from "src/libraries/Events.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 
@@ -76,7 +76,7 @@ contract PositionOwnershipTest is Base {
         vm.startPrank(MAKER_1_OPENER);
         USDC.safeApprove(address(perp), MAKER_1_MARGIN);
         vm.expectEmit(address(perp));
-        emit PositionOwnerUpdated(expectedPosId, address(0), MAKER_1_HOLDER);
+        emit IPerp.PositionOwnerUpdated(expectedPosId, address(0), MAKER_1_HOLDER);
         uint256 posId = perp.openMaker(maker1Params);
         vm.stopPrank();
 
@@ -92,7 +92,7 @@ contract PositionOwnershipTest is Base {
         vm.startPrank(TAKER_1_OPENER);
         USDC.safeApprove(address(perp), TAKER_1_MARGIN);
         vm.expectEmit(address(perp));
-        emit PositionOwnerUpdated(expectedPosId, address(0), TAKER_1_HOLDER);
+        emit IPerp.PositionOwnerUpdated(expectedPosId, address(0), TAKER_1_HOLDER);
         uint256 posId = perp.openTaker(taker1Params);
         vm.stopPrank();
 
@@ -206,7 +206,7 @@ contract PositionOwnershipTest is Base {
 
         int256 closeDelta = -position(perp, takerPosId).delta.amount0();
         vm.expectEmit(address(perp));
-        emit PositionOwnerUpdated(takerPosId, TAKER_1_HOLDER, address(0));
+        emit IPerp.PositionOwnerUpdated(takerPosId, TAKER_1_HOLDER, address(0));
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(
             AdjustTakerParams({
@@ -297,7 +297,7 @@ contract PositionOwnershipTest is Base {
 
         uint128 perpAmount = int256(position(perp, takerPosId).delta.amount0()).abs().toUint128();
         vm.expectEmit(address(perp));
-        emit PositionOwnerUpdated(takerPosId, TAKER_1_HOLDER, address(0));
+        emit IPerp.PositionOwnerUpdated(takerPosId, TAKER_1_HOLDER, address(0));
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(takerPosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
 
@@ -391,7 +391,7 @@ contract PositionOwnershipTest is Base {
         vm.startPrank(LIQUIDATOR);
         USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
         vm.expectEmit(address(perp));
-        emit PositionOwnerUpdated(takerPosId, TAKER_1_HOLDER, BACKSTOP_RECIPIENT);
+        emit IPerp.PositionOwnerUpdated(takerPosId, TAKER_1_HOLDER, BACKSTOP_RECIPIENT);
         perp.backstopTaker(takerPosId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
         vm.stopPrank();
 

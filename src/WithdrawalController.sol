@@ -2,7 +2,6 @@
 pragma solidity 0.8.30;
 
 import {Errors} from "./libraries/Errors.sol";
-import "./libraries/Events.sol";
 import {USDC} from "./libraries/Constants.sol";
 import {IPerp} from "./interfaces/IPerp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
@@ -157,7 +156,8 @@ contract WithdrawalController is IWithdrawalController {
     function lowerRateLimit(uint128 newCapacity, uint128 newRefillPerSecond) external onlyGuardian {
         _refresh();
         require(
-            newCapacity <= rateLimit.capacity && newRefillPerSecond <= rateLimit.refillPerSecond, Errors.AmountNotDecreased()
+            newCapacity <= rateLimit.capacity && newRefillPerSecond <= rateLimit.refillPerSecond,
+            Errors.AmountNotDecreased()
         );
         _setRateLimit(newCapacity, newRefillPerSecond);
     }

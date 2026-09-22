@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {IPerp} from "src/interfaces/IPerp.sol";
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
 import {Pricing} from "src/modules/Pricing.sol";
@@ -8,7 +9,6 @@ import {ConfigurableBeacon, FixedBeacon, RevertingBeacon, ToggleBeacon} from "..
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
-import "src/libraries/Events.sol";
 import "src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {Vm} from "forge-std/Vm.sol";
@@ -365,8 +365,8 @@ contract AdminTest is Base {
         perp.setBeacon(newBeacon);
 
         Vm.Log[] memory logs = vm.getRecordedLogs();
-        assertTrue(_hasTopic(logs, BeaconRecoveryUsed.selector));
-        assertTrue(_hasTopic(logs, SetBeacon.selector));
+        assertTrue(_hasTopic(logs, IPerp.BeaconRecoveryUsed.selector));
+        assertTrue(_hasTopic(logs, IPerp.SetBeacon.selector));
         IBeacon beacon = perp.modules().beacon;
         assertEq(address(beacon), address(newBeacon));
     }
@@ -391,7 +391,7 @@ contract AdminTest is Base {
         vm.prank(address(marketGovernor));
         perp.setBeacon(newBeacon);
 
-        assertFalse(_hasTopic(vm.getRecordedLogs(), BeaconRecoveryUsed.selector));
+        assertFalse(_hasTopic(vm.getRecordedLogs(), IPerp.BeaconRecoveryUsed.selector));
         IBeacon beacon = perp.modules().beacon;
         assertEq(address(beacon), address(newBeacon));
     }
@@ -405,7 +405,7 @@ contract AdminTest is Base {
         vm.prank(address(marketGovernor));
         perp.setBeacon(newBeacon);
 
-        assertTrue(_hasTopic(vm.getRecordedLogs(), BeaconRecoveryUsed.selector));
+        assertTrue(_hasTopic(vm.getRecordedLogs(), IPerp.BeaconRecoveryUsed.selector));
         IBeacon beacon = perp.modules().beacon;
         assertEq(address(beacon), address(newBeacon));
     }
@@ -531,7 +531,7 @@ contract AdminTest is Base {
 
     function test_setEmaWindow() public {
         vm.expectEmit(address(perp));
-        emit SetEmaWindow(20 minutes);
+        emit IPerp.SetEmaWindow(20 minutes);
         vm.prank(PERP_OWNER);
         perp.setEmaWindow(20 minutes);
         assertEq(perp.emaWindow(), 20 minutes);
@@ -586,7 +586,7 @@ contract AdminTest is Base {
 
     function test_setLatency() public {
         vm.expectEmit(address(perp));
-        emit SetLatency(48 hours);
+        emit IPerp.SetLatency(48 hours);
         vm.prank(PERP_OWNER);
         perp.setLatency(48 hours);
         assertEq(perp.latency(), 48 hours);
@@ -658,7 +658,7 @@ contract AdminTest is Base {
 
     function _lastEmas(Vm.Log[] memory logs) internal pure returns (PricePair memory emas) {
         for (uint256 i = logs.length; i > 0; --i) {
-            if (logs[i - 1].topics[0] == RatesAndEmasRefreshed.selector) {
+            if (logs[i - 1].topics[0] == IPerp.RatesAndEmasRefreshed.selector) {
                 (, emas) = abi.decode(logs[i - 1].data, (Rates, PricePair));
                 return emas;
             }

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {IPerp} from "src/interfaces/IPerp.sol";
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {Vm} from "forge-std/Vm.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
-import "src/libraries/Events.sol";
 import "src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -997,7 +997,7 @@ contract AdjustTakerTest is Base {
 
     function _swapResultFromTakerAdjusted(Vm.Log[] memory logs) internal pure returns (SwapResult memory sr) {
         for (uint256 i; i < logs.length; ++i) {
-            if (logs[i].topics[0] == TakerAdjusted.selector) {
+            if (logs[i].topics[0] == IPerp.TakerAdjusted.selector) {
                 (,, sr,,) = abi.decode(logs[i].data, (uint256, int128, SwapResult, int256, uint256));
                 return sr;
             }
@@ -1007,7 +1007,7 @@ contract AdjustTakerTest is Base {
 
     function _swapResultFromTakerClosed(Vm.Log[] memory logs) internal pure returns (SwapResult memory sr) {
         for (uint256 i; i < logs.length; ++i) {
-            if (logs[i].topics[0] == TakerClosed.selector) {
+            if (logs[i].topics[0] == IPerp.TakerClosed.selector) {
                 (,, sr,,) = abi.decode(logs[i].data, (uint256, int128, SwapResult, int256, uint256));
                 return sr;
             }
@@ -1017,7 +1017,7 @@ contract AdjustTakerTest is Base {
 
     function _swapLossHaircut(Vm.Log[] memory logs, uint256 nonInsurance) internal pure returns (uint256 feeCharged) {
         for (uint256 i; i < logs.length; ++i) {
-            if (logs[i].topics[0] != LossSocialized.selector) continue;
+            if (logs[i].topics[0] != IPerp.LossSocialized.selector) continue;
             (uint256 originalAmt, uint256 charged,) = abi.decode(logs[i].data, (uint256, uint256, uint128));
             if (originalAmt == nonInsurance) return charged;
         }
@@ -1030,7 +1030,7 @@ contract AdjustTakerTest is Base {
         returns (uint256 originalAmount, uint256 feeCharged, uint128 badDebtAfter)
     {
         for (uint256 i = logs.length; i > 0; --i) {
-            if (logs[i - 1].topics[0] == LossSocialized.selector) {
+            if (logs[i - 1].topics[0] == IPerp.LossSocialized.selector) {
                 return abi.decode(logs[i - 1].data, (uint256, uint256, uint128));
             }
         }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {IPerp} from "src/interfaces/IPerp.sol";
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
 import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
@@ -9,7 +10,6 @@ import {Vm} from "forge-std/Vm.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
-import "src/libraries/Events.sol";
 import "src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -107,7 +107,7 @@ contract LiquidateTakerTest is Base {
         vm.recordLogs();
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
-        uint256 eventFee = _liqFeeFromLogs(address(perp), vm.getRecordedLogs(), TakerLiquidated.selector);
+        uint256 eventFee = _liqFeeFromLogs(address(perp), vm.getRecordedLogs(), IPerp.TakerLiquidated.selector);
 
         Position memory taker1PosAfter = position(perp, taker1PosId);
         Taker memory taker1After = takerDetails(perp, taker1PosId);
@@ -273,7 +273,7 @@ contract LiquidateTakerTest is Base {
         vm.recordLogs();
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
-        uint256 eventFee = _liqFeeFromLogs(address(perp), vm.getRecordedLogs(), TakerLiquidated.selector);
+        uint256 eventFee = _liqFeeFromLogs(address(perp), vm.getRecordedLogs(), IPerp.TakerLiquidated.selector);
 
         Position memory taker1PosAfter = position(perp, taker1PosId);
         assertEq(taker1PosAfter.delta.amount0(), taker1PosBefore.delta.amount0() - int128(perpAmount));
@@ -390,7 +390,7 @@ contract LiquidateTakerTest is Base {
         vm.recordLogs();
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
-        uint256 eventFee = _liqFeeFromLogs(address(perp), vm.getRecordedLogs(), TakerLiquidated.selector);
+        uint256 eventFee = _liqFeeFromLogs(address(perp), vm.getRecordedLogs(), IPerp.TakerLiquidated.selector);
 
         (,, uint256 postAmmPrice,) = perp.poolState();
         assertLt(postAmmPrice, preAmmPrice);
@@ -454,7 +454,8 @@ contract LiquidateTakerTest is Base {
         highLiqFeePerp.liquidateTaker(
             highLiqFeeTakerPosId, LIQUIDATION_FEE_RECIPIENT, fullTakerAmount(highLiqFeePerp, highLiqFeeTakerPosId)
         );
-        uint256 eventFee = _liqFeeFromLogs(address(highLiqFeePerp), vm.getRecordedLogs(), TakerLiquidated.selector);
+        uint256 eventFee =
+            _liqFeeFromLogs(address(highLiqFeePerp), vm.getRecordedLogs(), IPerp.TakerLiquidated.selector);
 
         uint256 paid = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT) - recipientBefore;
         assertEq(eventFee, paid);
@@ -519,7 +520,8 @@ contract LiquidateTakerTest is Base {
         vm.recordLogs();
         vm.prank(LIQUIDATOR);
         highLiqFeePerp.liquidateTaker(solventId, LIQUIDATION_FEE_RECIPIENT, fullTakerAmount(highLiqFeePerp, solventId));
-        uint256 eventFee = _liqFeeFromLogs(address(highLiqFeePerp), vm.getRecordedLogs(), TakerLiquidated.selector);
+        uint256 eventFee =
+            _liqFeeFromLogs(address(highLiqFeePerp), vm.getRecordedLogs(), IPerp.TakerLiquidated.selector);
 
         uint256 received = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT) - recipientBefore;
         assertGt(eventFee, 0, "solvent close pays a funded reward");

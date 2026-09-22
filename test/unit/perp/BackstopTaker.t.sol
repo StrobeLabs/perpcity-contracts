@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {IPerp} from "src/interfaces/IPerp.sol";
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
@@ -11,7 +12,6 @@ import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {FlatFees} from "../../utils/PerpTestModules.sol";
-import {PositionOwnerUpdated} from "src/libraries/Events.sol";
 import {Vm} from "forge-std/Vm.sol";
 
 contract BackstopTakerTest is Base {
@@ -239,7 +239,9 @@ contract BackstopTakerTest is Base {
 
     function _hasOwnerUpdate(Vm.Log[] memory logs) internal view returns (bool) {
         for (uint256 i; i < logs.length; ++i) {
-            if (logs[i].emitter == address(perp) && logs[i].topics[0] == PositionOwnerUpdated.selector) return true;
+            if (logs[i].emitter == address(perp) && logs[i].topics[0] == IPerp.PositionOwnerUpdated.selector) {
+                return true;
+            }
         }
         return false;
     }

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {IPerp} from "src/interfaces/IPerp.sol";
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
 import {ConfigurableBeacon, FixedBeacon, NoIndexBeacon} from "../../mocks/Beacon.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
-import "src/libraries/Events.sol";
 import "src/libraries/Structs.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 
@@ -105,7 +105,7 @@ contract BeaconIndexTest is Base {
         IBeacon incoming = new FixedBeacon(75 * Q96);
 
         vm.expectEmit(true, true, false, false, address(perp));
-        emit BeaconRecoveryUsed(address(beacon), address(incoming));
+        emit IPerp.BeaconRecoveryUsed(address(beacon), address(incoming));
         vm.prank(address(marketGovernor));
         perp.setBeacon(incoming);
 
@@ -118,7 +118,7 @@ contract BeaconIndexTest is Base {
         IBeacon incoming = new FixedBeacon(75 * Q96);
 
         vm.expectEmit(true, true, false, false, address(perp));
-        emit BeaconRecoveryUsed(address(beacon), address(incoming));
+        emit IPerp.BeaconRecoveryUsed(address(beacon), address(incoming));
         vm.prank(address(marketGovernor));
         perp.setBeacon(incoming);
 

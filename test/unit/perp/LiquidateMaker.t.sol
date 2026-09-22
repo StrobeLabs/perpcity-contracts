@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {IPerp} from "src/interfaces/IPerp.sol";
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
-import "src/libraries/Events.sol";
 import "src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -264,7 +264,8 @@ contract LiquidateMakerTest is Base {
         highLiqFeePerp.liquidateMaker(
             highLiqFeeMakerPosId, LIQUIDATION_FEE_RECIPIENT, fullMakerLiquidity(highLiqFeePerp, highLiqFeeMakerPosId)
         );
-        uint256 eventFee = _liqFeeFromLogs(address(highLiqFeePerp), vm.getRecordedLogs(), MakerLiquidated.selector);
+        uint256 eventFee =
+            _liqFeeFromLogs(address(highLiqFeePerp), vm.getRecordedLogs(), IPerp.MakerLiquidated.selector);
 
         Position memory convertedPos = position(highLiqFeePerp, highLiqFeeMakerPosId);
         Maker memory makerAfter = makerDetails(highLiqFeePerp, highLiqFeeMakerPosId);
@@ -339,10 +340,10 @@ contract LiquidateMakerTest is Base {
         vm.recordLogs();
         // the residual's close realizes no deficit
         vm.expectEmit(false, false, false, false, address(perp), 0);
-        emit BadDebtAccounted(0, 0, 0, 0);
+        emit IPerp.BadDebtAccounted(0, 0, 0, 0);
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, int256(pos.delta.amount0()).abs().toUint128());
-        uint256 takerFee = _liqFeeFromLogs(address(perp), vm.getRecordedLogs(), TakerLiquidated.selector);
+        uint256 takerFee = _liqFeeFromLogs(address(perp), vm.getRecordedLogs(), IPerp.TakerLiquidated.selector);
 
         assertEq(perp.positionOwner(makerPos1Id), address(0), "residual closed");
         assertGt(takerFee, 0, "the retained equity pays the residual's own liquidator");
@@ -408,7 +409,8 @@ contract LiquidateMakerTest is Base {
         vm.recordLogs();
         vm.prank(LIQUIDATOR);
         highLiqFeePerp.liquidateMaker(posId, LIQUIDATION_FEE_RECIPIENT, fullMakerLiquidity(highLiqFeePerp, posId));
-        uint256 eventFee = _liqFeeFromLogs(address(highLiqFeePerp), vm.getRecordedLogs(), MakerLiquidated.selector);
+        uint256 eventFee =
+            _liqFeeFromLogs(address(highLiqFeePerp), vm.getRecordedLogs(), IPerp.MakerLiquidated.selector);
 
         uint256 paid = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT) - recipientBefore;
         uint256 ownerPaid = USDC.balanceOf(MAKER_1_HOLDER) - ownerBefore;
@@ -682,7 +684,7 @@ contract LiquidateMakerTest is Base {
         vm.recordLogs();
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, int256(converted.delta.amount0()).abs().toUint128());
-        uint256 takerFee = _liqFeeFromLogs(address(perp), vm.getRecordedLogs(), TakerLiquidated.selector);
+        uint256 takerFee = _liqFeeFromLogs(address(perp), vm.getRecordedLogs(), IPerp.TakerLiquidated.selector);
         assertEq(takerFee, takerBefore.nominalLiqFee, "taker fee is the preview's uncapped nominal");
         assertEq(perp.positionOwner(makerPos1Id), address(0));
 
@@ -723,7 +725,7 @@ contract LiquidateMakerTest is Base {
         vm.recordLogs();
         vm.prank(LIQUIDATOR);
         perp.liquidateMaker(posId, LIQUIDATION_FEE_RECIPIENT, liquidityAmount);
-        return _liqFeeFromLogs(address(perp), vm.getRecordedLogs(), MakerLiquidated.selector);
+        return _liqFeeFromLogs(address(perp), vm.getRecordedLogs(), IPerp.MakerLiquidated.selector);
     }
 
     /// @dev Creates a liquidatable maker with a long residual and remaining USD inventory.

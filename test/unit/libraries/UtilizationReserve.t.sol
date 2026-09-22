@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {IPerp} from "src/interfaces/IPerp.sol";
 import {Test, Vm} from "forge-std/Test.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
 import {PerpStorage, Position, SolvencyState, Taker} from "src/libraries/Structs.sol";
 import {Q96} from "src/libraries/Constants.sol";
-import {UtilizationReserveRealized} from "src/libraries/Events.sol";
 import {toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 
 contract UtilizationReserveHarness {
@@ -67,7 +67,7 @@ contract UtilizationReserveTest is Test {
         assertEq(harness.pendingUtil(1e6), 7e6);
 
         vm.expectEmit(address(harness));
-        emit UtilizationReserveRealized(1, 5e6, 5e6, 0);
+        emit IPerp.UtilizationReserveRealized(1, 5e6, 5e6, 0);
         assertEq(harness.settle(1e6), 0);
 
         _assertState(2e6, 100e6, 0);
@@ -77,7 +77,7 @@ contract UtilizationReserveTest is Test {
         harness.seed(3e6, 100e6);
 
         vm.expectEmit(address(harness));
-        emit UtilizationReserveRealized(1, 5e6, 3e6, 2e6);
+        emit IPerp.UtilizationReserveRealized(1, 5e6, 3e6, 2e6);
         assertEq(harness.settle(1e6), 2e6);
 
         _assertState(0, 98e6, 2e6);
@@ -100,7 +100,7 @@ contract UtilizationReserveTest is Test {
         assertEq(harness.pendingUtil(-1e6), 13e6);
 
         vm.expectEmit(address(harness));
-        emit UtilizationReserveRealized(1, 11e6, 7e6, 4e6);
+        emit IPerp.UtilizationReserveRealized(1, 11e6, 7e6, 4e6);
         assertEq(harness.settle(-1e6), 4e6);
 
         _assertState(0, 96e6, 4e6);
@@ -139,7 +139,7 @@ contract UtilizationReserveTest is Test {
         harness.seed(7e6, 100e6);
 
         vm.expectEmit(address(harness));
-        emit UtilizationReserveRealized(1, 5e6, 5e6, 0);
+        emit IPerp.UtilizationReserveRealized(1, 5e6, 5e6, 0);
         assertEq(harness.close(1e6, -9e6), 0);
 
         _assertState(11e6, 100e6, 0);
@@ -149,7 +149,7 @@ contract UtilizationReserveTest is Test {
         harness.seed(3e6, 1e6);
 
         vm.expectEmit(address(harness));
-        emit UtilizationReserveRealized(1, 5e6, 3e6, 2e6);
+        emit IPerp.UtilizationReserveRealized(1, 5e6, 3e6, 2e6);
         assertEq(harness.close(1e6, -4e6), 0);
 
         _assertState(2e6, 1e6, 0);

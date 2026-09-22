@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {IPerp} from "../interfaces/IPerp.sol";
 import {Errors} from "./Errors.sol";
-import "./Events.sol";
 import "./Constants.sol";
 import "./Structs.sol";
 import {PerpTickLogic} from "./PerpTickLogic.sol";
@@ -100,7 +100,7 @@ library PerpAmmLogic {
             phys.shortCloseX64 += filledX64;
         }
         s.physicalCap = phys;
-        emit PhysicalCapacityUpdated(phys);
+        emit IPerp.PhysicalCapacityUpdated(phys);
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -208,7 +208,7 @@ library PerpAmmLogic {
 
         solvency.badDebt -= fee.toUint128();
 
-        emit LossSocialized(originalAmt, fee, solvency.badDebt);
+        emit IPerp.LossSocialized(originalAmt, fee, solvency.badDebt);
         return originalAmt - fee;
     }
 }

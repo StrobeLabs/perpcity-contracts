@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {IPerp} from "../interfaces/IPerp.sol";
 import "./Constants.sol";
 import "./Structs.sol";
-import "./Events.sol";
 import {PerpTickLogic} from "./PerpTickLogic.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
@@ -52,7 +52,7 @@ library PerpUtilizationLogic {
             cap.short = (_capacity(poolId, uint160(upper), false) >> 64).toUint128();
         }
         s.cap = cap;
-        emit CapacityUpdated(cap);
+        emit IPerp.CapacityUpdated(cap);
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -66,7 +66,7 @@ library PerpUtilizationLogic {
         if (longReward != 0) _distribute(s, poolId, s.utilizationBand.lower, true, longReward);
         if (shortReward != 0) _distribute(s, poolId, s.utilizationBand.upper, false, shortReward);
         if (longFeeX96 != 0 || shortFeeX96 != 0) {
-            emit UtilizationAccrued(
+            emit IPerp.UtilizationAccrued(
                 s.oi.long,
                 s.oi.short,
                 s.cap.long,

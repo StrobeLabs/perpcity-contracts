@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {IPerp} from "../interfaces/IPerp.sol";
 import {Errors} from "./Errors.sol";
-import "./Events.sol";
 import "./Constants.sol";
 import "./Structs.sol";
 import {PerpAmmLogic} from "./PerpAmmLogic.sol";
@@ -232,7 +232,7 @@ library PerpLogic {
 
         refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
         transferMargin(s, p.margin.toInt128(), address(this));
-        emit MakerOpened(posId, p.holder);
+        emit IPerp.MakerOpened(posId, p.holder);
     }
 
     function adjustMaker(PerpStorage storage s, PoolId poolId, AdjustMakerParams calldata p, address owner)
@@ -308,7 +308,7 @@ library PerpLogic {
 
             s.positions[p.posId] = pos;
             s.makers[p.posId] = maker;
-            emit MakerAdjusted(p.posId, owner, p.marginDelta, p.liquidityDelta, funding, 0, 0, lpFees);
+            emit IPerp.MakerAdjusted(p.posId, owner, p.marginDelta, p.liquidityDelta, funding, 0, 0, lpFees);
         } else {
             deleteTicks(s, poolId, maker.tickLower, maker.tickUpper);
 
@@ -333,13 +333,13 @@ library PerpLogic {
                 s.positions[p.posId] = pos;
                 s.takers[p.posId] = taker;
                 updateOpenInterest(s, 0, pos.delta.amount0());
-                emit MakerConverted(p.posId, owner, p.marginDelta, p.liquidityDelta, funding, 0, 0, lpFees);
+                emit IPerp.MakerConverted(p.posId, owner, p.marginDelta, p.liquidityDelta, funding, 0, 0, lpFees);
             } else {
                 int256 equity = pos.margin.toInt256() + pos.delta.amount1();
                 require(equity >= 0, Errors.NegativeMargin());
                 transferMargin(s, -equity.toInt128(), msg.sender);
                 burn = true;
-                emit MakerClosed(p.posId, owner, p.marginDelta, p.liquidityDelta, funding, 0, 0, lpFees);
+                emit IPerp.MakerClosed(p.posId, owner, p.marginDelta, p.liquidityDelta, funding, 0, 0, lpFees);
                 PerpFundingLogic.clearBase(s.fundingState, pos);
                 delete s.positions[p.posId];
             }
@@ -400,7 +400,7 @@ library PerpLogic {
         });
 
         removeSwapFeesFromMargin(s, sr);
-        emit TakerOpened(posId, p.holder, p.margin, sr);
+        emit IPerp.TakerOpened(posId, p.holder, p.margin, sr);
     }
 
     function adjustTaker(PerpStorage storage s, PoolId poolId, AdjustTakerParams calldata p, address owner)
@@ -461,13 +461,13 @@ library PerpLogic {
 
             s.positions[p.posId] = pos;
             s.takers[p.posId] = taker;
-            emit TakerAdjusted(p.posId, owner, p.marginDelta, sr, funding, util);
+            emit IPerp.TakerAdjusted(p.posId, owner, p.marginDelta, sr, funding, util);
         } else {
             int256 equity = netMargin + netDelta.amount1();
             require(equity >= 0, Errors.NegativeEquity());
             closeTaker(s, pos, msg.sender, p.posId, equity.toUint256());
             burn = true;
-            emit TakerClosed(p.posId, owner, p.marginDelta, sr, funding, util);
+            emit IPerp.TakerClosed(p.posId, owner, p.marginDelta, sr, funding, util);
         }
     }
 
@@ -498,7 +498,7 @@ library PerpLogic {
         // The portion replacing bad debt therefore becomes active collateral backing restored claims.
         s.solvencyState.totalMargin += debtPayment.toUint128();
         USDC.safeTransferFrom(msg.sender, address(this), amount);
-        emit Donated(msg.sender, amount, s.solvencyState.badDebt, s.feeFund.insurance);
+        emit IPerp.Donated(msg.sender, amount, s.solvencyState.badDebt, s.feeFund.insurance);
     }
 
     function touch(PerpStorage storage s, PoolId poolId) external {
@@ -521,7 +521,7 @@ library PerpLogic {
         uint256 shortFeeX96 = cumls.shortUtilPaymentsX96 - s.cumls.shortUtilPaymentsX96;
         s.cumls = cumls;
         PerpUtilizationLogic.accrue(s, poolId, longFeeX96, shortFeeX96);
-        emit CumulativesAccrued(s.cumls);
+        emit IPerp.CumulativesAccrued(s.cumls);
     }
 
     /// @dev View core of accrue: computes the snapshot and the cumulatives accrued to the current block in memory,
@@ -558,7 +558,7 @@ library PerpLogic {
         newRates.fundingPerDay = s.modules.funding.funding(newSpots, s.emas, newRates.lastMark);
 
         s.rates = newRates;
-        emit RatesAndEmasRefreshed(newRates, s.emas);
+        emit IPerp.RatesAndEmasRefreshed(newRates, s.emas);
     }
 
     function utilization(uint128 oi, uint128 capacity) internal pure returns (uint256) {
@@ -792,7 +792,7 @@ library PerpLogic {
         }
         if (badDebt <= insurance) {
             // fully insured losses still consume insurance, so event-only monitors need this
-            emit BadDebtAccounted(badDebt, badDebt, s.feeFund.insurance, s.solvencyState.badDebt);
+            emit IPerp.BadDebtAccounted(badDebt, badDebt, s.feeFund.insurance, s.solvencyState.badDebt);
             return 0;
         }
 
@@ -802,7 +802,7 @@ library PerpLogic {
         // `toUint128()` caps a single event and the checked `+=` caps the cumulative total. A revert at the
         // uint128 ceiling is strictly safer than a wrap, which would under-haircut later withdrawals.
         s.solvencyState.badDebt += uncovered.toUint128();
-        emit BadDebtAccounted(badDebt, insurance, 0, s.solvencyState.badDebt);
+        emit IPerp.BadDebtAccounted(badDebt, insurance, 0, s.solvencyState.badDebt);
     }
 
     function applyTakerSwapState(
@@ -826,14 +826,14 @@ library PerpLogic {
         if (amount == 0) return 0;
         insuranceCredit = PerpAmmLogic.creditInsurance(s.solvencyState, amount);
         s.feeFund.insurance += insuranceCredit.toUint80();
-        emit UtilizationReserveRealized(posId, amount, amount - insuranceCredit, insuranceCredit);
+        emit IPerp.UtilizationReserveRealized(posId, amount, amount - insuranceCredit, insuranceCredit);
     }
 
     /// @dev Finalize after rescue deposits or terminal loss coverage, before any payout.
     function removeReserveFromMargin(PerpStorage storage s, uint256 insuranceCredit) internal {
         if (insuranceCredit == 0) return;
         s.solvencyState.totalMargin -= insuranceCredit.toUint128();
-        emit UtilizationReserveRemovedFromMargin(insuranceCredit, s.solvencyState.totalMargin);
+        emit IPerp.UtilizationReserveRemovedFromMargin(insuranceCredit, s.solvencyState.totalMargin);
     }
 
     function removeSwapFeesFromMargin(PerpStorage storage s, SwapResult memory sr) internal {
@@ -845,7 +845,7 @@ library PerpLogic {
         s.solvencyState.totalMargin -= feeAmt.toUint128();
         // Together with MarginTransferred, the last totalMargin-bearing event of a transaction is
         // the final total.
-        emit SwapFeesRemovedFromMargin(feeAmt, s.solvencyState.totalMargin);
+        emit IPerp.SwapFeesRemovedFromMargin(feeAmt, s.solvencyState.totalMargin);
     }
 
     function updateOpenInterest(PerpStorage storage s, int128 oldPerpDelta, int128 newPerpDelta) internal {
@@ -853,7 +853,7 @@ library PerpLogic {
 
         _checkPhysicalCapacity(openInterest, s.physicalCap);
         s.oi = openInterest;
-        emit OpenInterestUpdated(openInterest);
+        emit IPerp.OpenInterestUpdated(openInterest);
     }
 
     function _nextOpenInterest(OpenInterest memory oi, int256 oldPerpDelta, int256 newPerpDelta)
@@ -975,12 +975,12 @@ library PerpLogic {
     function deleteTicks(PerpStorage storage s, PoolId poolId, int24 tickA, int24 tickB) internal {
         if (!_isTickInitialized(poolId, tickA)) {
             delete s.ticks[tickA];
-            emit TickDeleted(tickA);
+            emit IPerp.TickDeleted(tickA);
         }
 
         if (!_isTickInitialized(poolId, tickB)) {
             delete s.ticks[tickB];
-            emit TickDeleted(tickB);
+            emit IPerp.TickDeleted(tickB);
         }
     }
 
@@ -1008,7 +1008,7 @@ library PerpLogic {
             s.ticks[tick].lpFeeGrowthOutsideX128 = s.cumls.lpFeeGrowthGlobalX128;
         }
 
-        emit TickInitialized(tick, s.ticks[tick].cumlFundingOppX96, s.ticks[tick].cumlFundingDivSqrtPOppX192);
+        emit IPerp.TickInitialized(tick, s.ticks[tick].cumlFundingOppX96, s.ticks[tick].cumlFundingDivSqrtPOppX192);
     }
 
     function _isTickInitialized(PoolId poolId, int24 tick) private view returns (bool) {
@@ -1101,7 +1101,7 @@ library PerpLogic {
         s.physicalCap = phys;
 
         _checkPhysicalCapacity(s.oi, phys);
-        emit PhysicalCapacityUpdated(phys);
+        emit IPerp.PhysicalCapacityUpdated(phys);
     }
 
     /// @dev Each side's open interest must stay within the perp the pool can physically execute in its
@@ -1142,7 +1142,7 @@ library PerpLogic {
             s.solvencyState.totalMargin -= payout.toUint128();
             releasePayout(s.withdrawalController, to, payout);
         }
-        emit MarginTransferred(marginDelta, s.solvencyState.totalMargin);
+        emit IPerp.MarginTransferred(marginDelta, s.solvencyState.totalMargin);
     }
 
     /// @dev Enforces the market's hard cap on accounted TVL before a fresh USDC ingress. The Perp-side sum is

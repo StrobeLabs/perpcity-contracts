@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import "./Events.sol";
+import {IPerp} from "../interfaces/IPerp.sol";
 import "./Constants.sol";
 import "./Structs.sol";
 import {PerpFundingLogic} from "./PerpFundingLogic.sol";
@@ -86,7 +86,7 @@ library PerpTickLogic {
             if (zeroForOne) tick--;
         }
 
-        if (snap.tick != endingTick) emit TicksCrossed(snap.tick, endingTick, zeroForOne);
+        if (snap.tick != endingTick) emit IPerp.TicksCrossed(snap.tick, endingTick, zeroForOne);
     }
 
     /*//////////////////////////////////////////////////////////////////////////

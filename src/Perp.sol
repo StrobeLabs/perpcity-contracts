@@ -2,7 +2,6 @@
 pragma solidity 0.8.30;
 
 import {Errors} from "./libraries/Errors.sol";
-import "./libraries/Events.sol";
 import "./libraries/Constants.sol";
 import "./libraries/Structs.sol";
 import {PerpLogic} from "./libraries/PerpLogic.sol";
@@ -648,7 +647,9 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         );
 
         // Revert if delta changes the sign of the perp position.
-        require(positionPostDelta == 0 || (positionPostDelta > 0) == (positionPreDelta > 0), Errors.ReduceOnlyViolated());
+        require(
+            positionPostDelta == 0 || (positionPostDelta > 0) == (positionPreDelta > 0), Errors.ReduceOnlyViolated()
+        );
     }
 
     function _validateMarginInput(uint128 margin) private pure {

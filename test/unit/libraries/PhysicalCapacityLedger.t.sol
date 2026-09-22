@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {IPerp} from "src/interfaces/IPerp.sol";
 import {Test, stdError} from "forge-std/Test.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
 import {PerpAmmLogic} from "src/libraries/PerpAmmLogic.sol";
 import {PerpStorage, PhysicalCapacity} from "src/libraries/Structs.sol";
-import {PhysicalCapacityUpdated} from "src/libraries/Events.sol";
 import {Errors} from "src/libraries/Errors.sol";
+
 /// @dev Minimal harness exposing the internal physical-ledger mutators over a controllable `PerpStorage`, so
 /// the rotation underflow guards, the removal clamp, checked-add overflow, and the whole-atom coverage check
 /// can be driven at their numeric boundaries without standing up a market (a live pool cannot fill a swap
@@ -59,7 +60,7 @@ contract PhysicalCapacityLedgerTest is Test {
     function test_rotate_ExactBoundary_DrainsSideToZero() public {
         harness.seed(ONE, 5 * ONE, 0, 0);
         vm.expectEmit(address(harness));
-        emit PhysicalCapacityUpdated(PhysicalCapacity(6 * ONE, 0));
+        emit IPerp.PhysicalCapacityUpdated(PhysicalCapacity(6 * ONE, 0));
         harness.rotate(5);
 
         PhysicalCapacity memory phys = harness.physicalCap();

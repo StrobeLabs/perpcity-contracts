@@ -1,20 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {IWithdrawalController} from "src/interfaces/IWithdrawalController.sol";
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
 import {WithdrawalController} from "src/WithdrawalController.sol";
 import {Claim, ClaimStatus, ExitRateLimit, WithdrawalConfig} from "src/libraries/Structs.sol";
 import {USDC} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
-import {
-    ClaimCreated,
-    ClaimReduced,
-    ClaimReleased,
-    InstantPayout,
-    RateLimitSet,
-    ChallengeWindowSet
-} from "src/libraries/Events.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 
 /// @dev Exercises the controller in isolation: a fresh controller is bound to a real market whose address we
@@ -94,7 +87,7 @@ contract WithdrawalControllerTest is Base {
 
     function test_requestPayout_InstantConsumesCapacity() public {
         vm.expectEmit(address(controller));
-        emit InstantPayout(RECIPIENT, 30e6, CAPACITY - 30e6);
+        emit IWithdrawalController.InstantPayout(RECIPIENT, 30e6, CAPACITY - 30e6);
         assertTrue(requestAsPerp(RECIPIENT, 30e6));
         assertEq(rateLimit().available, CAPACITY - 30e6);
     }
@@ -115,7 +108,7 @@ contract WithdrawalControllerTest is Base {
         uint128 availableBefore = rateLimit().available;
 
         vm.expectEmit(address(controller));
-        emit ClaimCreated(1, RECIPIENT, 20e6);
+        emit IWithdrawalController.ClaimCreated(1, RECIPIENT, 20e6);
         assertFalse(requestAsPerp(RECIPIENT, 20e6));
 
         assertEq(rateLimit().available, availableBefore, "queued payout must not consume partial capacity");
@@ -201,7 +194,7 @@ contract WithdrawalControllerTest is Base {
 
         skip(WINDOW);
         vm.expectEmit(address(controller));
-        emit ClaimReleased(1, RECIPIENT, 50e6);
+        emit IWithdrawalController.ClaimReleased(1, RECIPIENT, 50e6);
         controller.release(1);
 
         assertEq(USDC.balanceOf(RECIPIENT), 50e6);
@@ -281,7 +274,7 @@ contract WithdrawalControllerTest is Base {
         controller.pauseClaim(1);
         vm.prank(GUARDIAN);
         vm.expectEmit(address(controller));
-        emit ClaimReduced(1, 50e6, 20e6, bytes32("evidence"), GUARDIAN);
+        emit IWithdrawalController.ClaimReduced(1, 50e6, 20e6, bytes32("evidence"), GUARDIAN);
         controller.reduceClaim(1, 20e6, bytes32("evidence"));
 
         assertEq(claim(1).currentAmount, 20e6);
