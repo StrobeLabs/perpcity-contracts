@@ -86,15 +86,15 @@ contract Fees is IFees, Ownable {
         uint24 maxFeeMultiplier;
     }
 
+    /// @notice Converts E6 utilization buckets to WAD scaling without adding precision.
+    uint256 internal constant _E6_TO_WAD = WAD / E6;
+
     /// @notice The fee on taker volume reserved for the market creator, scaled by 1e6.
     uint24 public cFee;
     /// @notice The fee on taker volume sent to the insurance fund, scaled by 1e6.
     uint24 public insFee;
     /// @notice The dynamic LP fee curve parameters.
     LpFeeConfig public lpFeeConfig;
-
-    /// @notice Converts E6 utilization buckets to WAD scaling without adding precision.
-    uint256 internal constant E6_TO_WAD = WAD / E6;
 
     /// @notice The utilization at which the utilization fee curve changes slope, scaled by 1e18.
     uint256 public targetUtilization;
@@ -105,6 +105,10 @@ contract Fees is IFees, Ownable {
 
     /// @notice The fee charged to positions on liquidation, scaled by 1e6.
     uint24 public override liqFee;
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                    CONSTRUCTOR
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @param owner The initial owner allowed to update fee parameters.
     /// @param _cFee The creator fee, scaled by 1e6.
@@ -133,11 +137,13 @@ contract Fees is IFees, Ownable {
         _setLiqFee(_liqFee);
     }
 
-    /// @notice Sets the creator and insurance fees charged on taker volume.
-    function setSwapFees(uint24 newCFee, uint24 newInsFee) external onlyOwner {
-        _validateSwapFeeConfiguration(newCFee, newInsFee, lpFeeConfig);
-        (cFee, insFee) = (newCFee, newInsFee);
-        emit SwapFeesSet(newCFee, newInsFee);
+    /*//////////////////////////////////////////////////////////////////////////
+                                       OWNER
+    //////////////////////////////////////////////////////////////////////////*/
+
+    /// @notice Sets the fee charged to positions on liquidation.
+    function setLiqFee(uint24 newLiqFee) external onlyOwner {
+        _setLiqFee(newLiqFee);
     }
 
     /// @notice Sets the dynamic LP fee curve parameters.
@@ -145,6 +151,13 @@ contract Fees is IFees, Ownable {
         _validateSwapFeeConfiguration(cFee, insFee, newLpFeeConfig);
         lpFeeConfig = newLpFeeConfig;
         emit LpFeeConfigSet(newLpFeeConfig);
+    }
+
+    /// @notice Sets the creator and insurance fees charged on taker volume.
+    function setSwapFees(uint24 newCFee, uint24 newInsFee) external onlyOwner {
+        _validateSwapFeeConfiguration(newCFee, newInsFee, lpFeeConfig);
+        (cFee, insFee) = (newCFee, newInsFee);
+        emit SwapFeesSet(newCFee, newInsFee);
     }
 
     /// @notice Sets the shared utilization fee curve applied independently to the long and short sides.
@@ -156,10 +169,9 @@ contract Fees is IFees, Ownable {
         _setUtilFeeCurve(newTargetUtilization, newSlopeBeforeTarget, newSlopeAfterTarget);
     }
 
-    /// @notice Sets the fee charged to positions on liquidation.
-    function setLiqFee(uint24 newLiqFee) external onlyOwner {
-        _setLiqFee(newLiqFee);
-    }
+    /*//////////////////////////////////////////////////////////////////////////
+                                  MODULE INTERFACE
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @inheritdoc IFees
     function fees(uint128 liquidity, PricePair memory spots, PricePair memory emas)
@@ -182,6 +194,10 @@ contract Fees is IFees, Ownable {
         shortFee = _utilFee(shortUtilization);
     }
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                      INTERNAL
+    //////////////////////////////////////////////////////////////////////////*/
+
     /// @dev Evaluates the LP fee formula documented at the top of this contract. The result fits in a uint24 because
     /// it is capped by startFee * maxFeeMultiplier, which _validateSwapFeeConfiguration bounds by E6.
     function _lpFee(uint128 liquidity, uint256 spot, uint256 ema) internal view returns (uint24) {
@@ -202,11 +218,32 @@ contract Fees is IFees, Ownable {
         return FixedPointMathLib.min(baseFee + volatilityFee, maxFee).toUint24();
     }
 
+    function _setLiqFee(uint24 newLiqFee) internal {
+        require(newLiqFee <= E6, LiqFeeTooHigh());
+        liqFee = newLiqFee;
+        emit LiqFeeSet(newLiqFee);
+    }
+
+    function _setUtilFeeCurve(uint256 newTargetUtilization, uint256 newSlopeBeforeTarget, uint256 newSlopeAfterTarget)
+        internal
+    {
+        require(newTargetUtilization != 0 && newTargetUtilization < WAD, InvalidTargetUtilization());
+        require(newSlopeAfterTarget >= newSlopeBeforeTarget, PostTargetSlopeTooLow());
+
+        uint256 maxFee = newTargetUtilization.mulWad(newSlopeBeforeTarget)
+            + (WAD - newTargetUtilization).mulWad(newSlopeAfterTarget);
+        require(maxFee <= WAD, MaxUtilFeeTooHigh());
+
+        (targetUtilization, slopeBeforeTarget, slopeAfterTarget) =
+        (newTargetUtilization, newSlopeBeforeTarget, newSlopeAfterTarget);
+        emit UtilFeeCurveSet(newTargetUtilization, newSlopeBeforeTarget, newSlopeAfterTarget);
+    }
+
     /// @dev Evaluates the utilization fee curve for an already-floored E6 utilization bucket. Clamping before
     /// conversion avoids overflow for arbitrary external inputs and handles the zero-capacity sentinel used by
     /// PerpLogic. Multiplication by E6_TO_WAD changes only the scale, not the precision of the supplied bucket.
     function _utilFee(uint256 utilization) internal view returns (uint64) {
-        utilization = FixedPointMathLib.min(utilization, E6) * E6_TO_WAD;
+        utilization = FixedPointMathLib.min(utilization, E6) * _E6_TO_WAD;
 
         uint256 target = targetUtilization;
         uint256 fee;
@@ -227,26 +264,5 @@ contract Fees is IFees, Ownable {
 
         uint256 maxLpFee = uint256(newLpFeeConfig.startFee).fullMulDivUp(newLpFeeConfig.maxFeeMultiplier, E6);
         require(uint256(newCFee) + newInsFee + maxLpFee <= E6 - MAX_PROTOCOL_FEE, SwapFeesTooHigh());
-    }
-
-    function _setUtilFeeCurve(uint256 newTargetUtilization, uint256 newSlopeBeforeTarget, uint256 newSlopeAfterTarget)
-        internal
-    {
-        require(newTargetUtilization != 0 && newTargetUtilization < WAD, InvalidTargetUtilization());
-        require(newSlopeAfterTarget >= newSlopeBeforeTarget, PostTargetSlopeTooLow());
-
-        uint256 maxFee = newTargetUtilization.mulWad(newSlopeBeforeTarget)
-            + (WAD - newTargetUtilization).mulWad(newSlopeAfterTarget);
-        require(maxFee <= WAD, MaxUtilFeeTooHigh());
-
-        (targetUtilization, slopeBeforeTarget, slopeAfterTarget) =
-        (newTargetUtilization, newSlopeBeforeTarget, newSlopeAfterTarget);
-        emit UtilFeeCurveSet(newTargetUtilization, newSlopeBeforeTarget, newSlopeAfterTarget);
-    }
-
-    function _setLiqFee(uint24 newLiqFee) internal {
-        require(newLiqFee <= E6, LiqFeeTooHigh());
-        liqFee = newLiqFee;
-        emit LiqFeeSet(newLiqFee);
     }
 }

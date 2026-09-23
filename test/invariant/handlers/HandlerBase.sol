@@ -1,23 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {IPerp} from "src/interfaces/IPerp.sol";
+import {IWithdrawalController} from "src/interfaces/IWithdrawalController.sol";
 import {Setup} from "../Setup.sol";
 import {IHevm} from "../Hevm.sol";
 import {StdUtils} from "forge-std/StdUtils.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import {USDC, POOL_MANAGER, MIN_TICK, MAX_TICK, TICK_SPACING} from "../../../src/libraries/Constants.sol";
+import {USDC, POOL_MANAGER, MIN_TICK, MAX_TICK, TICK_SPACING} from "src/libraries/Constants.sol";
 import {TestnetUSDC} from "../../utils/TestnetUSDC.sol";
-import {Cumulatives, Position, PositionPreview, SwapResult} from "../../../src/libraries/Structs.sol";
-import {
-    BadDebtAccounted,
-    ClaimReduced,
-    ClaimReleased,
-    InstantPayout,
-    LossSocialized,
-    TakerAdjusted,
-    TakerClosed,
-    TakerOpened
-} from "../../../src/libraries/Events.sol";
+import {Cumulatives, Position, PositionPreview, SwapResult} from "src/libraries/Structs.sol";
 
 abstract contract HandlerBase is Setup, StdUtils {
     /// @dev Set when a handler revert's selector is not on that call's allowlist.
@@ -75,18 +67,31 @@ abstract contract HandlerBase is Setup, StdUtils {
             if (logs[i].emitter != address(perp) || logs[i].topics.length == 0) continue;
             bytes32 sig = logs[i].topics[0];
             bytes memory data = logs[i].data;
-            if (sig == BadDebtAccounted.selector) {
+            if (sig == IPerp.BadDebtAccounted.selector) {
                 (uint256 booked, uint256 insuranceConsumed,,) = abi.decode(data, (uint256, uint256, uint256, uint128));
                 store.recordRealization(booked, insuranceConsumed);
-            } else if (sig == LossSocialized.selector) {
+            } else if (sig == IPerp.LossSocialized.selector) {
                 (, uint256 feeCharged,) = abi.decode(data, (uint256, uint256, uint128));
                 store.addRepaid(feeCharged);
-            } else if (sig == TakerOpened.selector) {
+            } else if (sig == IPerp.TakerOpened.selector) {
                 (,, SwapResult memory sr) = abi.decode(data, (uint256, uint128, SwapResult));
                 store.addInsuranceIn(sr.insuranceFeeAmt);
-            } else if (sig == TakerAdjusted.selector || sig == TakerClosed.selector) {
-                (,, SwapResult memory sr,,) = abi.decode(data, (uint256, int128, SwapResult, int256, uint256));
+            } else if (sig == IPerp.TakerAdjusted.selector || sig == IPerp.TakerClosed.selector) {
+                (,, SwapResult memory sr,, uint256 util) =
+                    abi.decode(data, (uint256, int128, SwapResult, int256, uint256));
                 store.addInsuranceIn(sr.insuranceFeeAmt);
+                store.recordTakerUtilization(util);
+            } else if (sig == IPerp.TakerBackstopped.selector) {
+                (,,,, uint256 util) = abi.decode(data, (uint256, uint128, address, int256, uint256));
+                store.recordTakerUtilization(util);
+            } else if (sig == IPerp.UtilizationReserveRealized.selector) {
+                (uint256 amount,,) = abi.decode(data, (uint256, uint256, uint256));
+                store.addInsuranceIn(amount);
+                store.recordReserveUtilization(amount);
+            } else if (sig == IPerp.UtilizationAccrued.selector) {
+                (,,,, uint256 longReward, uint256 shortReward,,) =
+                    abi.decode(data, (uint128, uint128, uint128, uint128, uint256, uint256, uint256, uint256));
+                store.recordUtilizationAccrual(longReward + shortReward);
             }
         }
     }
@@ -98,12 +103,12 @@ abstract contract HandlerBase is Setup, StdUtils {
             if (logs[i].emitter != address(controller) || logs[i].topics.length == 0) continue;
             bytes32 sig = logs[i].topics[0];
             bytes memory data = logs[i].data;
-            if (sig == InstantPayout.selector) {
+            if (sig == IWithdrawalController.InstantPayout.selector) {
                 (uint128 amount,) = abi.decode(data, (uint128, uint128));
                 store.recordUsdcOut(amount);
-            } else if (sig == ClaimReleased.selector) {
+            } else if (sig == IWithdrawalController.ClaimReleased.selector) {
                 store.recordUsdcOut(abi.decode(data, (uint128)));
-            } else if (sig == ClaimReduced.selector) {
+            } else if (sig == IWithdrawalController.ClaimReduced.selector) {
                 (uint128 oldAmount, uint128 newAmount,,) = abi.decode(data, (uint128, uint128, bytes32, address));
                 store.recordUsdcOut(oldAmount - newAmount);
             }

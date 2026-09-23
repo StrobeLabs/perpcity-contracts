@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {Perp} from "./Perp.sol";
-import "./libraries/Structs.sol";
+import {Modules, WithdrawalConfig} from "./libraries/Structs.sol";
 import {LibClone} from "@solady/src/utils/LibClone.sol";
 import {IPerpFactory} from "./interfaces/IPerpFactory.sol";
 import {IWithdrawalController} from "./interfaces/IWithdrawalController.sol";
@@ -16,7 +16,7 @@ import {IAccountingToken} from "./interfaces/IAccountingToken.sol";
 import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {Q96, TICK_SPACING, POOL_MANAGER} from "./libraries/Constants.sol";
-import {EmaWindowTooLow} from "./libraries/Errors.sol";
+import {Errors} from "./libraries/Errors.sol";
 import {SafeBeaconIndex} from "./libraries/SafeBeaconIndex.sol";
 
 /// @dev OVERVIEW
@@ -39,6 +39,10 @@ contract PerpFactory is IPerpFactory {
 
     mapping(address => bool) public perps;
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                    CONSTRUCTOR
+    //////////////////////////////////////////////////////////////////////////*/
+
     constructor(
         address accountingTokenImpl,
         IProtocolFeeManager protocolFeeManager,
@@ -47,14 +51,18 @@ contract PerpFactory is IPerpFactory {
     ) {
         // A codeless implementation would make clone initialization succeed silently (delegatecall to empty
         // code returns empty) while later calls revert decoding empty returndata.
-        if (accountingTokenImpl.code.length == 0) revert NotAContract();
-        if (withdrawalControllerImpl.code.length == 0) revert NotAContract();
+        require(accountingTokenImpl.code.length != 0, NotAContract());
+        require(withdrawalControllerImpl.code.length != 0, NotAContract());
 
         ACCOUNTING_TOKEN_IMPL = accountingTokenImpl;
         PERP_GUARD_HOOK = perpGuardHook;
         PROTOCOL_FEE_MANAGER = protocolFeeManager;
         WITHDRAWAL_CONTROLLER_IMPL = withdrawalControllerImpl;
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                  MARKET CREATION
+    //////////////////////////////////////////////////////////////////////////*/
 
     function createPerp(
         address owner,
@@ -65,7 +73,7 @@ contract PerpFactory is IPerpFactory {
         bytes32 salt,
         WithdrawalConfig memory withdrawalConfig
     ) external override returns (address perp) {
-        require(emaWindow != 0, EmaWindowTooLow());
+        require(emaWindow != 0, Errors.EmaWindowTooLow());
 
         uint128 indexX96 = SafeBeaconIndex.read(modules.beacon, latency);
         uint160 sqrtIndexX96 = uint256(indexX96).mulSqrt(Q96).toUint160();
@@ -114,6 +122,10 @@ contract PerpFactory is IPerpFactory {
 
         emit PerpCreated(perp, poolId, modules, indexX96, emaWindow, latency, protocolFee, sqrtIndexX96, tick, owner);
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                             UNISWAP V4 UNLOCK CALLBACK
+    //////////////////////////////////////////////////////////////////////////*/
 
     function unlockCallback(bytes calldata data) external returns (bytes memory) {
         require(msg.sender == address(POOL_MANAGER), NotPoolManager());

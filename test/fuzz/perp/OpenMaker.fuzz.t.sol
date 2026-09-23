@@ -2,11 +2,11 @@
 pragma solidity 0.8.30;
 
 import {BaseFuzz} from "../BaseFuzz.sol";
-import {Perp} from "../../../src/Perp.sol";
+import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import {USDC} from "../../../src/libraries/Constants.sol";
-import "../../../src/libraries/Errors.sol";
-import "../../../src/libraries/Structs.sol";
+import {USDC} from "src/libraries/Constants.sol";
+import {Errors} from "src/libraries/Errors.sol";
+import "src/libraries/Structs.sol";
 
 contract OpenMakerFuzzTest is BaseFuzz {
     /// forge-config: default.fuzz.runs = 64
@@ -99,10 +99,9 @@ contract OpenMakerFuzzTest is BaseFuzz {
     }
 
     function _isExpectedOpenMakerRevert(bytes4 sel) internal pure returns (bool) {
-        return sel == MarginTooLow.selector || sel == TicksOutOfBounds.selector || sel == ZeroLiquidity.selector
-            || sel == MarginRatioTooLow.selector || sel == MaxAmtExceeded.selector
-            || sel == ShortUtilizationExceeded.selector || sel == LongUtilizationExceeded.selector
-            || sel == ZeroCapacity.selector;
+        return sel == Errors.MarginTooLow.selector || sel == Errors.TicksOutOfBounds.selector
+            || sel == Errors.ZeroLiquidity.selector || sel == Errors.MarginRatioTooLow.selector
+            || sel == Errors.MaxAmtExceeded.selector || sel == Errors.ZeroCapacity.selector;
     }
 
     function _selectorMessage(bytes4 sel) internal pure returns (string memory) {

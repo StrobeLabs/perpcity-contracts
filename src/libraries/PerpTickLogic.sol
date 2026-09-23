@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import "./Events.sol";
-import "./Constants.sol";
-import "./Structs.sol";
+import {IPerp} from "../interfaces/IPerp.sol";
+import {E6, POOL_MANAGER, Q128, TICK_SPACING} from "./Constants.sol";
+import {PerpStorage, Snapshot, TickInfo} from "./Structs.sol";
 import {PerpFundingLogic} from "./PerpFundingLogic.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {BitMath} from "@uniswap/v4-core/src/libraries/BitMath.sol";
@@ -16,6 +16,20 @@ import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 
 library PerpTickLogic {
     using FixedPointMathLib for *;
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                 LIQUIDITY AMOUNTS
+    //////////////////////////////////////////////////////////////////////////*/
+
+    /// @dev Token0 capacity at X64 precision; shifting by 64 gives V4's floored whole-atom amount.
+    function getAmount0X64(uint160 lower, uint160 upper, uint128 liquidity) internal pure returns (uint256) {
+        uint256 numerator = (uint256(liquidity) << 96).fullMulDiv(upper - lower, upper);
+        return numerator.fullMulDiv(1 << 64, lower);
+    }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                   TICK CROSSING
+    //////////////////////////////////////////////////////////////////////////*/
 
     function crossTicksAndAccrueLpFees(
         PerpStorage storage s,
@@ -44,29 +58,27 @@ library PerpTickLogic {
             if (zeroForOne ? nextTick <= endingTick : nextTick > endingTick) {
                 s.fundingState
                 .inventoryX96 += PerpFundingLogic.inventoryChangeX96(sqrtPrice, endingSqrtPrice, liquidity);
-                lpFeeAmt += accrueLpFeeGrowth(s, sqrtPrice, endingSqrtPrice, liquidity, lpFee);
+                lpFeeAmt += _accrueLpFeeGrowth(s, sqrtPrice, endingSqrtPrice, liquidity, lpFee);
                 break;
             }
 
             uint160 nextSqrtPrice = TickMath.getSqrtPriceAtTick(nextTick);
             s.fundingState.inventoryX96 += PerpFundingLogic.inventoryChangeX96(sqrtPrice, nextSqrtPrice, liquidity);
-            lpFeeAmt += accrueLpFeeGrowth(s, sqrtPrice, nextSqrtPrice, liquidity, lpFee);
+            lpFeeAmt += _accrueLpFeeGrowth(s, sqrtPrice, nextSqrtPrice, liquidity, lpFee);
 
             isInitialized = nextInitialized;
             tick = nextTick;
             if (isInitialized) {
                 TickInfo storage tickInfo = s.ticks[tick];
+                tickInfo.cumlFundingOppX96 = s.cumls.fundingX96 - tickInfo.cumlFundingOppX96;
+                tickInfo.cumlFundingDivSqrtPOppX192 = s.cumls.fundingDivSqrtPX192 - tickInfo.cumlFundingDivSqrtPOppX192;
+                // LP fee growth wraps by design, as in Uniswap; only deltas are meaningful.
                 unchecked {
-                    tickInfo.cumlFundingOppX96 = s.cumls.fundingX96 - tickInfo.cumlFundingOppX96;
-                    tickInfo.cumlFundingDivSqrtPOppX192 =
-                        s.cumls.fundingDivSqrtPX192 - tickInfo.cumlFundingDivSqrtPOppX192;
                     tickInfo.lpFeeGrowthOutsideX128 = s.cumls.lpFeeGrowthGlobalX128 - tickInfo.lpFeeGrowthOutsideX128;
                 }
 
                 (, int128 liquidityNet) = StateLibrary.getTickLiquidity(POOL_MANAGER, poolId, tick);
-                unchecked {
-                    if (zeroForOne) liquidityNet = -liquidityNet;
-                }
+                if (zeroForOne) liquidityNet = -liquidityNet;
                 liquidity = LiquidityMath.addDelta(liquidity, liquidityNet);
             }
 
@@ -74,58 +86,63 @@ library PerpTickLogic {
             if (zeroForOne) tick--;
         }
 
-        if (snap.tick != endingTick) emit TicksCrossed(snap.tick, endingTick, zeroForOne);
+        if (snap.tick != endingTick) emit IPerp.TicksCrossed(snap.tick, endingTick, zeroForOne);
     }
 
-    /// @dev Charges the LP fee on the segment's quote volume, rounded the way V4 rounds each swap step's token1:
-    /// up for the input a one-for-zero swap pays, down for the output a zero-for-one swap receives. The segment
-    /// bases therefore sum to the swap's |amount1|, the same volume the other swap fees are charged on.
-    function accrueLpFeeGrowth(
-        PerpStorage storage s,
-        uint160 sqrtPriceA,
-        uint160 sqrtPriceB,
-        uint128 liquidity,
-        uint24 lpFee
-    ) internal returns (uint256 feeAmt) {
-        if (sqrtPriceA == sqrtPriceB || liquidity == 0 || lpFee == 0) return 0;
-
-        bool roundUp = sqrtPriceB > sqrtPriceA;
-        uint256 volume = SqrtPriceMath.getAmount1Delta(sqrtPriceA, sqrtPriceB, liquidity, roundUp);
-        feeAmt = volume.fullMulDivUp(lpFee, E6);
-        if (feeAmt != 0) {
-            unchecked {
-                s.cumls.lpFeeGrowthGlobalX128 += feeAmt.fullMulDiv(Q128, liquidity);
-            }
-        }
-    }
+    /*//////////////////////////////////////////////////////////////////////////
+                                    TICK BITMAP
+    //////////////////////////////////////////////////////////////////////////*/
 
     function nextInitializedTickWithinOneWord(PoolId poolId, int24 tick, bool lte)
         internal
         view
         returns (int24 next, bool initialized)
     {
+        int24 compressed = TickBitmap.compress(tick, TICK_SPACING);
+
+        if (lte) {
+            (int16 wordPos, uint8 bitPos) = TickBitmap.position(compressed);
+            uint256 mask = type(uint256).max >> (uint256(type(uint8).max) - bitPos);
+            uint256 masked = StateLibrary.getTickBitmap(POOL_MANAGER, poolId, wordPos) & mask;
+
+            initialized = masked != 0;
+            next = initialized
+                ? (compressed - int24(uint24(bitPos - BitMath.mostSignificantBit(masked)))) * TICK_SPACING
+                : (compressed - int24(uint24(bitPos))) * TICK_SPACING;
+        } else {
+            (int16 wordPos, uint8 bitPos) = TickBitmap.position(++compressed);
+            uint256 mask = ~((uint256(1) << bitPos) - 1);
+            uint256 masked = StateLibrary.getTickBitmap(POOL_MANAGER, poolId, wordPos) & mask;
+
+            initialized = masked != 0;
+            next = initialized
+                ? (compressed + int24(uint24(BitMath.leastSignificantBit(masked) - bitPos))) * TICK_SPACING
+                : (compressed + int24(uint24(type(uint8).max - bitPos))) * TICK_SPACING;
+        }
+    }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                      PRIVATE
+    //////////////////////////////////////////////////////////////////////////*/
+
+    /// @dev Charges the LP fee on the segment's quote volume, rounded the way V4 rounds each swap step's token1:
+    /// up for the input a one-for-zero swap pays, down for the output a zero-for-one swap receives. The segment
+    /// bases therefore sum to the swap's |amount1|, the same volume the other swap fees are charged on.
+    function _accrueLpFeeGrowth(
+        PerpStorage storage s,
+        uint160 sqrtPriceA,
+        uint160 sqrtPriceB,
+        uint128 liquidity,
+        uint24 lpFee
+    ) private returns (uint256 feeAmt) {
+        if (sqrtPriceA == sqrtPriceB || liquidity == 0 || lpFee == 0) return 0;
+
+        bool roundUp = sqrtPriceB > sqrtPriceA;
+        uint256 volume = SqrtPriceMath.getAmount1Delta(sqrtPriceA, sqrtPriceB, liquidity, roundUp);
+        feeAmt = volume.fullMulDivUp(lpFee, E6);
+        // LP fee growth wraps by design, as in Uniswap; only deltas are meaningful.
         unchecked {
-            int24 compressed = TickBitmap.compress(tick, TICK_SPACING);
-
-            if (lte) {
-                (int16 wordPos, uint8 bitPos) = TickBitmap.position(compressed);
-                uint256 mask = type(uint256).max >> (uint256(type(uint8).max) - bitPos);
-                uint256 masked = StateLibrary.getTickBitmap(POOL_MANAGER, poolId, wordPos) & mask;
-
-                initialized = masked != 0;
-                next = initialized
-                    ? (compressed - int24(uint24(bitPos - BitMath.mostSignificantBit(masked)))) * TICK_SPACING
-                    : (compressed - int24(uint24(bitPos))) * TICK_SPACING;
-            } else {
-                (int16 wordPos, uint8 bitPos) = TickBitmap.position(++compressed);
-                uint256 mask = ~((uint256(1) << bitPos) - 1);
-                uint256 masked = StateLibrary.getTickBitmap(POOL_MANAGER, poolId, wordPos) & mask;
-
-                initialized = masked != 0;
-                next = initialized
-                    ? (compressed + int24(uint24(BitMath.leastSignificantBit(masked) - bitPos))) * TICK_SPACING
-                    : (compressed + int24(uint24(type(uint8).max - bitPos))) * TICK_SPACING;
-            }
+            if (feeAmt != 0) s.cumls.lpFeeGrowthGlobalX128 += feeAmt.fullMulDiv(Q128, liquidity);
         }
     }
 }

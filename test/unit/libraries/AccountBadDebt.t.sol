@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {IPerp} from "src/interfaces/IPerp.sol";
 import {Test, stdError, Vm} from "forge-std/Test.sol";
-import {PerpLogic} from "../../../src/libraries/PerpLogic.sol";
-import {PerpStorage} from "../../../src/libraries/Structs.sol";
-import {BadDebtAccounted} from "../../../src/libraries/Events.sol";
+import {PerpLogic} from "src/libraries/PerpLogic.sol";
+import {PerpStorage} from "src/libraries/Structs.sol";
 
 /// @dev Minimal harness exposing the internal `PerpLogic.accountBadDebt` over a controllable `PerpStorage`,
 /// so the bad-debt accumulator can be seeded near its `uint128` ceiling without standing up a full market.
@@ -99,7 +99,7 @@ contract AccountBadDebtTest is Test {
     function test_accountBadDebt_FullyInsured_EmitsConsumption() public {
         harness.seed(100, 1000);
         vm.expectEmit(address(harness));
-        emit BadDebtAccounted(400, 400, 600, 100);
+        emit IPerp.BadDebtAccounted(400, 400, 600, 100);
         harness.accountBadDebt(-400);
     }
 
@@ -108,7 +108,7 @@ contract AccountBadDebtTest is Test {
     function test_accountBadDebt_Underinsured_EmitsExplicitConsumption() public {
         harness.seed(100, 50);
         vm.expectEmit(address(harness));
-        emit BadDebtAccounted(200, 50, 0, 250);
+        emit IPerp.BadDebtAccounted(200, 50, 0, 250);
         harness.accountBadDebt(-200);
     }
 

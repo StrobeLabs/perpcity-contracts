@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
-import {PerpLogic} from "../../../src/libraries/PerpLogic.sol";
+import {PerpLogic} from "src/libraries/PerpLogic.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 
 contract HealthRatioHarness {

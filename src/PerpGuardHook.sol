@@ -21,6 +21,10 @@ contract PerpGuardHook is IPerpGuardHook {
     address public immutable PERP_FACTORY;
     mapping(PoolId poolId => address perp) public perps;
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                    CONSTRUCTOR
+    //////////////////////////////////////////////////////////////////////////*/
+
     constructor(address factory) {
         PERP_FACTORY = factory;
         Hooks.validateHookPermissions(
@@ -44,18 +48,26 @@ contract PerpGuardHook is IPerpGuardHook {
         );
     }
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                    REGISTRATION
+    //////////////////////////////////////////////////////////////////////////*/
+
     function registerPerp(PoolKey calldata key, address perp) external override {
-        if (msg.sender != PERP_FACTORY) revert UnauthorizedPoolAction();
+        require(msg.sender == PERP_FACTORY, UnauthorizedPoolAction());
 
         PoolId poolId = key.toId();
-        if (perps[poolId] != address(0)) revert UnauthorizedPoolAction();
-        if (perp == address(0)) revert UnauthorizedPoolAction();
+        require(perps[poolId] == address(0), UnauthorizedPoolAction());
+        require(perp != address(0), UnauthorizedPoolAction());
 
         perps[poolId] = perp;
     }
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                  UNISWAP V4 HOOKS
+    //////////////////////////////////////////////////////////////////////////*/
+
     function beforeInitialize(address sender, PoolKey calldata, uint160) external view returns (bytes4) {
-        if (sender != PERP_FACTORY) revert UnauthorizedPoolAction();
+        require(sender == PERP_FACTORY, UnauthorizedPoolAction());
         return IHooks.beforeInitialize.selector;
     }
 
@@ -95,7 +107,11 @@ contract PerpGuardHook is IPerpGuardHook {
         return IHooks.beforeDonate.selector;
     }
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                      INTERNAL
+    //////////////////////////////////////////////////////////////////////////*/
+
     function _checkAuthorized(address sender, PoolKey calldata key) internal view {
-        if (sender != perps[key.toId()]) revert UnauthorizedPoolAction();
+        require(sender == perps[key.toId()], UnauthorizedPoolAction());
     }
 }

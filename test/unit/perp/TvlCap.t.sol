@@ -2,12 +2,12 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
-import {Perp} from "../../../src/Perp.sol";
-import {WithdrawalController} from "../../../src/WithdrawalController.sol";
+import {Perp} from "src/Perp.sol";
+import {WithdrawalController} from "src/WithdrawalController.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import "../../../src/libraries/Constants.sol";
-import "../../../src/libraries/Errors.sol";
-import "../../../src/libraries/Structs.sol";
+import "src/libraries/Constants.sol";
+import {Errors} from "src/libraries/Errors.sol";
+import "src/libraries/Structs.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
@@ -142,7 +142,7 @@ contract TvlCapTest is Base {
         deal(USDC, MAKER_2_OPENER, MAKER_2_MARGIN);
         vm.startPrank(MAKER_2_OPENER);
         USDC.safeApprove(address(perp), MAKER_2_MARGIN);
-        vm.expectRevert(TvlCapExceeded.selector);
+        vm.expectRevert(Errors.TvlCapExceeded.selector);
         perp.openMaker(maker2Params);
         vm.stopPrank();
     }
@@ -153,7 +153,7 @@ contract TvlCapTest is Base {
         deal(USDC, TAKER_2_OPENER, TAKER_2_MARGIN);
         vm.startPrank(TAKER_2_OPENER);
         USDC.safeApprove(address(perp), TAKER_2_MARGIN);
-        vm.expectRevert(TvlCapExceeded.selector);
+        vm.expectRevert(Errors.TvlCapExceeded.selector);
         perp.openTaker(taker2Params);
         vm.stopPrank();
     }
@@ -179,7 +179,7 @@ contract TvlCapTest is Base {
         deal(USDC, MAKER_1_HOLDER, over);
         vm.startPrank(MAKER_1_HOLDER);
         USDC.safeApprove(address(perp), over);
-        vm.expectRevert(TvlCapExceeded.selector);
+        vm.expectRevert(Errors.TvlCapExceeded.selector);
         perp.adjustMaker(
             AdjustMakerParams({
                 posId: makerPosId,
@@ -201,7 +201,7 @@ contract TvlCapTest is Base {
         deal(USDC, TAKER_1_HOLDER, 2e6);
         vm.startPrank(TAKER_1_HOLDER);
         USDC.safeApprove(address(perp), 2e6);
-        vm.expectRevert(TvlCapExceeded.selector);
+        vm.expectRevert(Errors.TvlCapExceeded.selector);
         perp.adjustTaker(
             AdjustTakerParams({
                 posId: takerPosId,
@@ -225,7 +225,7 @@ contract TvlCapTest is Base {
         deal(USDC, LIQUIDATOR, BACKSTOP_MARGIN);
         vm.startPrank(LIQUIDATOR);
         USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
-        vm.expectRevert(TvlCapExceeded.selector);
+        vm.expectRevert(Errors.TvlCapExceeded.selector);
         perp.backstopTaker(takerPosId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
         vm.stopPrank();
     }
@@ -243,7 +243,7 @@ contract TvlCapTest is Base {
         deal(USDC, LIQUIDATOR, BACKSTOP_MARGIN);
         vm.startPrank(LIQUIDATOR);
         USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
-        vm.expectRevert(TvlCapExceeded.selector);
+        vm.expectRevert(Errors.TvlCapExceeded.selector);
         perp.backstopMaker(makerPosId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
         vm.stopPrank();
     }
@@ -254,7 +254,7 @@ contract TvlCapTest is Base {
         deal(USDC, PERP_OWNER, 11e6);
         vm.startPrank(PERP_OWNER);
         USDC.safeApprove(address(perp), 11e6);
-        vm.expectRevert(TvlCapExceeded.selector);
+        vm.expectRevert(Errors.TvlCapExceeded.selector);
         perp.donate(6e6);
         perp.donate(5e6); // the exact remaining headroom still fits
         vm.stopPrank();
@@ -400,7 +400,7 @@ contract TvlCapTest is Base {
         assertEq(perp.tvlCap(), 120e6);
 
         vm.prank(PERP_OWNER);
-        vm.expectRevert(AmountNotDecreased.selector);
+        vm.expectRevert(Errors.AmountNotDecreased.selector);
         perp.lowerTvlCap(120e6);
     }
 
@@ -410,7 +410,7 @@ contract TvlCapTest is Base {
         deal(USDC, TAKER_1_HOLDER, 1e6);
         vm.startPrank(TAKER_1_HOLDER);
         USDC.safeApprove(address(perp), 1e6);
-        vm.expectRevert(TvlCapExceeded.selector);
+        vm.expectRevert(Errors.TvlCapExceeded.selector);
         perp.adjustTaker(
             AdjustTakerParams({
                 posId: takerPosId,
@@ -425,7 +425,7 @@ contract TvlCapTest is Base {
         vm.stopPrank();
 
         uint256 raisedCap = perp.accountedTvl() + 50e6;
-        vm.expectRevert(NotGovernor.selector);
+        vm.expectRevert(Errors.NotGovernor.selector);
         perp.setTvlCap(raisedCap);
 
         executeViaGovernor(address(perp), abi.encodeCall(Perp.setTvlCap, (raisedCap)));
@@ -521,7 +521,7 @@ contract TvlCapTest is Base {
         deal(USDC, TAKER_1_HOLDER, 1e6);
         vm.startPrank(TAKER_1_HOLDER);
         USDC.safeApprove(address(perp), 1e6);
-        vm.expectRevert(TvlCapExceeded.selector);
+        vm.expectRevert(Errors.TvlCapExceeded.selector);
         perp.adjustTaker(
             AdjustTakerParams({
                 posId: takerPosId,

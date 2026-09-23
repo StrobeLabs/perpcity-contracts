@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {E6, Q96} from "../../src/libraries/Constants.sol";
+import {E6, Q96} from "src/libraries/Constants.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 
 abstract contract SwapFeeUtils {

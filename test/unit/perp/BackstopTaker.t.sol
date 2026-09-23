@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {IPerp} from "src/interfaces/IPerp.sol";
 import {Base} from "../../UnitBase.sol";
-import {Perp} from "../../../src/Perp.sol";
+import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import "../../../src/libraries/Constants.sol";
-import "../../../src/libraries/Errors.sol";
-import "../../../src/libraries/Structs.sol";
+import "src/libraries/Constants.sol";
+import {Errors} from "src/libraries/Errors.sol";
+import "src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {FlatFees} from "../../utils/PerpTestModules.sol";
-import {PositionOwnerUpdated} from "../../../src/libraries/Events.sol";
+import {FlatFees, SettableMarginRatios, WidePriceImpact} from "../../utils/PerpTestModules.sol";
 import {Vm} from "forge-std/Vm.sol";
 
 contract BackstopTakerTest is Base {
@@ -137,17 +137,17 @@ contract BackstopTakerTest is Base {
         uint256 takerPosId = highLiqFeePerp.openTaker(taker1Params);
         vm.stopPrank();
 
-        updateBeacon(INITIAL_INDEX * 1 / 2);
+        updateBeacon(INITIAL_INDEX * 17 / 20);
         highLiqFeePerp.touch();
 
         skip(1 hours);
         highLiqFeePerp.touch();
 
-        skip(1 days);
+        skip(4 days); // funding drains the long below the backstop ratio
         highLiqFeePerp.touch();
 
         // the backstop passes both gates (below backstop ratio before, above liq ratio after)...
-        uint128 marginIn = 6e6;
+        uint128 marginIn = 10e6;
         deal(USDC, LIQUIDATOR, marginIn);
         vm.startPrank(LIQUIDATOR);
         USDC.safeApprove(address(highLiqFeePerp), marginIn);
@@ -165,7 +165,7 @@ contract BackstopTakerTest is Base {
     }
 
     function test_backstopTaker_Reverts_DeadlineExpired() public {
-        vm.expectRevert(DeadlineExpired.selector);
+        vm.expectRevert(Errors.DeadlineExpired.selector);
         vm.prank(LIQUIDATOR);
         perp.backstopTaker(takerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, 0);
         assertEq(perp.positionOwner(takerPos1Id), TAKER_1_HOLDER);
@@ -189,30 +189,30 @@ contract BackstopTakerTest is Base {
     }
 
     function test_backstopTaker_Reverts_NonTakerPosition() public {
-        vm.expectRevert(NonTakerPosition.selector);
+        vm.expectRevert(Errors.NonTakerPosition.selector);
         vm.prank(LIQUIDATOR);
         perp.backstopTaker(makerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
     }
 
     function test_backstopTaker_Reverts_PositionDoesNotExist() public {
-        vm.expectRevert(PositionDoesNotExist.selector);
+        vm.expectRevert(Errors.PositionDoesNotExist.selector);
         vm.prank(LIQUIDATOR);
         perp.backstopTaker(takerPos1Id + 1, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
     }
 
     function test_backstopTaker_Reverts_ZeroAddress() public {
-        vm.expectRevert(ZeroAddress.selector);
+        vm.expectRevert(Errors.ZeroAddress.selector);
         vm.prank(LIQUIDATOR);
         perp.backstopTaker(takerPos1Id, BACKSTOP_MARGIN, address(0), EXPIRE_AFTER);
     }
 
     function test_backstopTaker_Reverts_MarginTooHigh() public {
-        vm.expectRevert(MarginTooHigh.selector);
+        vm.expectRevert(Errors.MarginTooHigh.selector);
         perp.backstopTaker(takerPos1Id, uint128(type(int128).max) + 1, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
     }
 
     function test_backstopTaker_Reverts_NotLiquidatable() public {
-        vm.expectRevert(NotLiquidatable.selector);
+        vm.expectRevert(Errors.NotLiquidatable.selector);
         vm.prank(LIQUIDATOR);
         perp.backstopTaker(takerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
     }
@@ -232,15 +232,83 @@ contract BackstopTakerTest is Base {
 
         vm.startPrank(LIQUIDATOR);
         USDC.safeApprove(address(perp), insufficentMargin);
-        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         perp.backstopTaker(takerPos1Id, insufficentMargin, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
         vm.stopPrank();
     }
 
     function _hasOwnerUpdate(Vm.Log[] memory logs) internal view returns (bool) {
         for (uint256 i; i < logs.length; ++i) {
-            if (logs[i].emitter == address(perp) && logs[i].topics[0] == PositionOwnerUpdated.selector) return true;
+            if (logs[i].emitter == address(perp) && logs[i].topics[0] == IPerp.PositionOwnerUpdated.selector) {
+                return true;
+            }
         }
         return false;
+    }
+
+    function test_backstopTaker_RecipientCanCloseImmediatelyForNoMoreThanEquity() public {
+        SettableMarginRatios ratios = new SettableMarginRatios();
+        Modules memory m = modules;
+        m.marginRatios = ratios;
+        m.priceImpact = new WidePriceImpact();
+        Perp market = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER, address(marketGovernor), m, EMA_WINDOW, LATENCY, "backstopThenClose", openWithdrawalConfig()
+            )
+        );
+        openBackstopBookMaker(market, 36870, 40950, 2e9, 100_000e6);
+        address owner = makeAddr("backstoppedOwner");
+        uint256 posId = openBackstopBookTaker(market, owner, 20e6, 2e6);
+        ratios.setTakerMarginRatios(0.9e6, 0.8e6, 0.7e6);
+        assertTrue(market.previewPosition(posId).backstoppable);
+
+        address backstopper = makeAddr("backstopper");
+        uint128 marginIn = 100e6;
+        deal(USDC, backstopper, marginIn);
+        vm.startPrank(backstopper);
+        USDC.safeApprove(address(market), marginIn);
+        market.backstopTaker(posId, marginIn, backstopper, EXPIRE_AFTER);
+        vm.stopPrank();
+
+        AdjustTakerParams memory close = AdjustTakerParams(posId, 0, -2e6, 0, type(uint256).max, true, EXPIRE_AFTER);
+        vm.prank(owner);
+        vm.expectRevert(Errors.UnauthorizedCaller.selector);
+        market.adjustTaker(close);
+
+        int256 equityAtMark = market.previewPosition(posId).equity;
+        vm.prank(backstopper);
+        market.adjustTaker(close);
+        uint256 paid = USDC.balanceOf(backstopper);
+        assertEq(market.positionOwner(posId), address(0));
+        assertLe(int256(paid), equityAtMark, "close pays no more than equity at mark");
+        assertGt(paid, marginIn, "the recipient keeps the previous owner's residual equity (section 4.2)");
+    }
+
+    function openBackstopBookMaker(Perp market, int24 tickLower, int24 tickUpper, uint128 liquidity, uint128 margin)
+        internal
+    {
+        address holder = makeAddr("backstopBookMaker");
+        deal(USDC, holder, margin);
+        vm.startPrank(holder);
+        USDC.safeApprove(address(market), margin);
+        market.openMaker(
+            OpenMakerParams(holder, margin, tickLower, tickUpper, liquidity, MAX_AMT0_IN, MAX_AMT1_IN, EXPIRE_AFTER)
+        );
+        vm.stopPrank();
+    }
+
+    function openBackstopBookTaker(Perp market, address holder, uint128 margin, int256 perpDelta)
+        internal
+        returns (uint256 posId)
+    {
+        deal(USDC, holder, margin);
+        vm.startPrank(holder);
+        USDC.safeApprove(address(market), margin);
+        posId = market.openTaker(
+            OpenTakerParams(
+                holder, margin, perpDelta, perpDelta > 0 ? type(uint256).max : 0, type(uint256).max, EXPIRE_AFTER
+            )
+        );
+        vm.stopPrank();
     }
 }

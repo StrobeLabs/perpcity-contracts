@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
-import {WithdrawalConfig} from "../../src/libraries/Structs.sol";
+import {WithdrawalConfig} from "src/libraries/Structs.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 
 /// @dev Shared market-governance scaffolding: one OpenZeppelin TimelockController acting as the market

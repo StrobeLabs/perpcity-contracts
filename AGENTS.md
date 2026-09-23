@@ -42,13 +42,13 @@ src/
   ProtocolFeeManager.sol    # global protocol fee, capped by Constants.MAX_PROTOCOL_FEE
   modules/                  # production module impls: Fees, Funding, MarginRatios, PriceImpact, Pricing
   interfaces/               # IPerp, IPerpFactory, IWithdrawalController, ..., interfaces/modules/*
-  libraries/                # Constants, Errors, Events, Structs, SafeBeaconIndex + the Perp*Logic libraries
+  libraries/                # Constants, Errors, Structs, SafeBeaconIndex + the Perp*Logic libraries
   config/ExternalAddresses.sol   # local/test PoolManager + USDC; overridden at deploy time
 test/
   UnitBase.sol              # `abstract contract Base` for test/unit/**
   Base.sol                  # a DIFFERENT `abstract contract Base` for test/fuzz/**
   invariant/                # Echidna harness: Setup, EchidnaTester, PerpProperties, handlers
-  mocks/                    # minimal module impls + MockPerp used by tests
+  mocks/                    # beacon test doubles; tests use the production modules
   utils/                    # PoolManagerBytecode, TestnetUSDC, PerpTestModules, WithdrawalGovernance
 script/Deploy.s.sol
 halmos/                     # LEGACY, unmaintained: still targets the pre-split `PerpManager`. Ignore it.
@@ -74,12 +74,12 @@ halmos/                     # LEGACY, unmaintained: still targets the pre-split 
 
 ## Roles
 
-| Role | Who | Can do |
-| --- | --- | --- |
-| `owner` (market) | market creator's address | collect creator fees, toggle permissionless donations, `lowerTvlCap`, `setEmaWindow`/`setLatency`; is the controller's **guardian** — restrict-only actions |
-| `governor` | per-market delayed authority (OZ `TimelockController` for PerpCity markets) | swap modules/beacon, rotate controller, `setTvlCap`, `setGovernor`, `abdicate`; all loosening actions on the controller |
-| anyone | — | `openMaker`/`openTaker` (for any `holder`), liquidate, backstop, `touch`, `syncProtocolFee` |
-| position owner | `positionOwner[posId]` | `adjustMaker`/`adjustTaker` only |
+| Role             | Who                                                                         | Can do                                                                                                                                                      |
+| ---------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `owner` (market) | market creator's address                                                    | collect creator fees, toggle permissionless donations, `lowerTvlCap`, `setEmaWindow`/`setLatency`; is the controller's **guardian** — restrict-only actions |
+| `governor`       | per-market delayed authority (OZ `TimelockController` for PerpCity markets) | swap modules/beacon, rotate controller, `setTvlCap`, `setGovernor`, `abdicate`; all loosening actions on the controller                                     |
+| anyone           | —                                                                           | `openMaker`/`openTaker` (for any `holder`), liquidate, backstop, `touch`, `syncProtocolFee`                                                                 |
+| position owner   | `positionOwner[posId]`                                                      | `adjustMaker`/`adjustTaker` only                                                                                                                            |
 
 Governed setters carry `onlyGovernor notAbdicated`. `abdicate(selector)` is permanent and irreversible,
 including on `abdicate` itself.
@@ -102,7 +102,7 @@ The Echidna workflow's `invariant` job runs `just invariant-ci`, not Foundry. Na
 contract `*FuzzTest` is what puts it in the fuzz job.
 
 - `test/unit/**` inherits `Base` from `test/UnitBase.sol`; `test/fuzz/**` inherits a
-  *different* `Base` from `test/Base.sol`. Check the import before reusing a constant or helper name.
+  _different_ `Base` from `test/Base.sol`. Check the import before reusing a constant or helper name.
   Invariant tests under `test/invariant/**` do not use either Base: `Setup.sol` deploys the market
   through `hevm` cheatcodes so the same harness runs under Echidna (`EchidnaTester.sol` +
   `properties/PerpProperties.sol`). Stock Homebrew Echidna cannot run it; see

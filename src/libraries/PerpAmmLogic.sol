@@ -1,29 +1,64 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import "./Errors.sol";
-import "./Events.sol";
-import "./Constants.sol";
-import "./Structs.sol";
+import {IPerp} from "../interfaces/IPerp.sol";
+import {Errors} from "./Errors.sol";
+import {
+    E6,
+    MAX_SWAP_SQRT_PRICE,
+    MIN_SWAP_SQRT_PRICE,
+    MODIFY_LIQUIDITY,
+    POOL_MANAGER,
+    Q96_RES,
+    SWAP
+} from "./Constants.sol";
+import {FeeFund, PerpStorage, PhysicalCapacity, Snapshot, SolvencyState, SwapResult} from "./Structs.sol";
 import {PerpTickLogic} from "./PerpTickLogic.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
-import {SignedFixedPointMathLib} from "./SignedFixedPointMathLib.sol";
 import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {ModifyLiquidityParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 
 library PerpAmmLogic {
     using FixedPointMathLib for *;
-    using SignedFixedPointMathLib for *;
     using SafeCastLib for *;
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                LIQUIDITY AND SWAPS
+    //////////////////////////////////////////////////////////////////////////*/
+
+    function modifyLiquidity(uint256 posId, int24 tickLower, int24 tickUpper, int128 liquidityDelta)
+        internal
+        returns (Delta)
+    {
+        ModifyLiquidityParams memory params = ModifyLiquidityParams({
+            tickLower: tickLower, tickUpper: tickUpper, liquidityDelta: liquidityDelta, salt: bytes32(posId)
+        });
+        bytes memory encodedDelta = POOL_MANAGER.unlock(abi.encode(MODIFY_LIQUIDITY, abi.encode(params)));
+        (Delta totalDelta, Delta feeDelta) = abi.decode(encodedDelta, (Delta, Delta));
+
+        return totalDelta - feeDelta;
+    }
 
     function swap(PerpStorage storage s, PoolId poolId, int256 perpDelta, Snapshot memory snap)
         external
         returns (SwapResult memory sr)
     {
-        if (perpDelta == 0) return SwapResult(Delta.wrap(0), snap.spots.ammPrice, 0, 0, 0, 0, 0, 0);
+        if (perpDelta == 0) {
+            return SwapResult({
+                delta: Delta.wrap(0),
+                ammPrice: snap.spots.ammPrice,
+                totalFeeAmt: 0,
+                lpFeeAmt: 0,
+                protocolFeeAmt: 0,
+                creatorFeeAmt: 0,
+                insuranceFeeAmt: 0,
+                feeFundFeeAmt: 0
+            });
+        }
 
         bool zfo = perpDelta < 0;
         uint128 startingLiquidity = StateLibrary.getLiquidity(POOL_MANAGER, poolId);
@@ -32,16 +67,20 @@ library PerpAmmLogic {
         // re-enters the band). Swaps needing liquidity beyond the band stop at the limit and fail
         // the all-or-nothing fill check below; a swap starting exactly at a limit is rejected by
         // the pool's own price-limit validation instead.
-        SwapParams memory params = SwapParams(zfo, perpDelta, zfo ? MIN_SWAP_SQRT_PRICE : MAX_SWAP_SQRT_PRICE);
+        SwapParams memory params = SwapParams({
+            zeroForOne: zfo,
+            amountSpecified: perpDelta,
+            sqrtPriceLimitX96: zfo ? MIN_SWAP_SQRT_PRICE : MAX_SWAP_SQRT_PRICE
+        });
         bytes memory encodedDelta = POOL_MANAGER.unlock(abi.encode(SWAP, abi.encode(params)));
         sr.delta = abi.decode(encodedDelta, (Delta));
 
-        if (sr.delta.amount0() != perpDelta) revert InsufficientLiquidityToFill();
+        require(sr.delta.amount0() == perpDelta, Errors.InsufficientLiquidityToFill());
         rotatePhysicalCapacity(s, perpDelta);
 
         int24 tick;
         uint160 sqrtAmmPrice;
-        (tick, sqrtAmmPrice, sr.ammPrice) = poolStateInternal(poolId);
+        (tick, sqrtAmmPrice, sr.ammPrice) = _poolState(poolId);
 
         (uint256 sqrtMin, uint256 sqrtMax) = s.modules.priceImpact
             .sqrtPriceBounds(snap.spots.ammPrice, snap.spots.index, snap.emas.ammPrice, snap.emas.index, snap.markPrice);
@@ -51,7 +90,7 @@ library PerpAmmLogic {
         // snap.spots.ammPrice would round a wei low and reject swaps that do not move the price.
         if (sqrtMin > snap.sqrtAmmPrice) sqrtMin = snap.sqrtAmmPrice;
         if (sqrtMax < snap.sqrtAmmPrice) sqrtMax = snap.sqrtAmmPrice;
-        if (sqrtAmmPrice < sqrtMin || sqrtAmmPrice > sqrtMax) revert PriceImpactTooHigh();
+        require(sqrtAmmPrice >= sqrtMin && sqrtAmmPrice <= sqrtMax, Errors.PriceImpactTooHigh());
 
         (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) =
             s.modules.fees.fees(startingLiquidity, snap.spots, snap.emas);
@@ -61,10 +100,12 @@ library PerpAmmLogic {
         (sr.protocolFeeAmt, sr.creatorFeeAmt, sr.insuranceFeeAmt, sr.feeFundFeeAmt) =
             accrueSwapFees(s, sr.delta.amount1().abs(), s.protocolFee, creatorFee, insuranceFee);
 
-        unchecked {
-            sr.totalFeeAmt = (sr.lpFeeAmt + sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt).toInt256();
-        }
+        sr.totalFeeAmt = (sr.lpFeeAmt + sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt).toInt256();
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                 PHYSICAL CAPACITY
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Rotates the swap's exact filled amount between the two close-capacity directions: a buy consumes
     /// short-close depth and creates the same long-close room below the new price; a sell does the opposite,
@@ -74,25 +115,21 @@ library PerpAmmLogic {
         PhysicalCapacity memory phys = s.physicalCap;
         uint256 filledX64 = filledPerpDelta.abs() << 64;
         if (filledPerpDelta > 0) {
-            require(filledX64 <= phys.shortCloseX64, ShortCloseCapacityExceeded());
+            require(filledX64 <= phys.shortCloseX64, Errors.ShortCloseCapacityExceeded());
             phys.shortCloseX64 -= filledX64;
             phys.longCloseX64 += filledX64;
         } else {
-            require(filledX64 <= phys.longCloseX64, LongCloseCapacityExceeded());
+            require(filledX64 <= phys.longCloseX64, Errors.LongCloseCapacityExceeded());
             phys.longCloseX64 -= filledX64;
             phys.shortCloseX64 += filledX64;
         }
         s.physicalCap = phys;
-        emit PhysicalCapacityUpdated(phys);
+        emit IPerp.PhysicalCapacityUpdated(phys);
     }
 
-    function validateSwapFeeRates(uint256 protocolFee, uint24 creatorFee, uint24 insuranceFee, uint24 lpFee)
-        internal
-        pure
-    {
-        uint256 moduleFee = uint256(creatorFee) + insuranceFee + lpFee;
-        if (moduleFee > E6 || protocolFee > E6 - moduleFee) revert AggregateSwapFeesTooHigh();
-    }
+    /*//////////////////////////////////////////////////////////////////////////
+                                     SWAP FEES
+    //////////////////////////////////////////////////////////////////////////*/
 
     function accrueSwapFees(
         PerpStorage storage s,
@@ -105,55 +142,59 @@ library PerpAmmLogic {
         creatorFeeAmt = volume.fullMulDivUp(creatorFee, E6);
         insuranceFeeAmt = volume.fullMulDivUp(insuranceFee, E6);
         FeeFund memory feeFund = s.feeFund;
-        uint256 nonInsuranceFeeAmt;
-        unchecked {
-            nonInsuranceFeeAmt = protocolFeeAmt + creatorFeeAmt;
-        }
-        uint256 remainingNonInsuranceFees = socializeLossInternal(s.solvencyState, nonInsuranceFeeAmt);
+        uint256 nonInsuranceFeeAmt = protocolFeeAmt + creatorFeeAmt;
+        uint256 remainingNonInsuranceFees = _socializeLoss(s.solvencyState, nonInsuranceFeeAmt);
         if (nonInsuranceFeeAmt != 0) {
             uint256 protocolFees = remainingNonInsuranceFees.fullMulDiv(protocolFeeAmt, nonInsuranceFeeAmt);
-            unchecked {
-                feeFund.protocolFees += protocolFees.toUint80();
-                feeFund.creatorFees += (remainingNonInsuranceFees - protocolFees).toUint80();
-            }
+            feeFund.protocolFees += protocolFees.toUint80();
+            feeFund.creatorFees += (remainingNonInsuranceFees - protocolFees).toUint80();
         }
-        uint256 remainingInsuranceFees = creditInsuranceInternal(s.solvencyState, insuranceFeeAmt);
-        unchecked {
-            feeFund.insurance += remainingInsuranceFees.toUint80();
-            feeFundFeeAmt = remainingNonInsuranceFees + remainingInsuranceFees;
-        }
+        uint256 remainingInsuranceFees = _creditInsurance(s.solvencyState, insuranceFeeAmt);
+        feeFund.insurance += remainingInsuranceFees.toUint80();
+        feeFundFeeAmt = remainingNonInsuranceFees + remainingInsuranceFees;
         s.feeFund = feeFund;
     }
+
+    function validateSwapFeeRates(uint256 protocolFee, uint24 creatorFee, uint24 insuranceFee, uint24 lpFee)
+        internal
+        pure
+    {
+        uint256 moduleFee = uint256(creatorFee) + insuranceFee + lpFee;
+        require(moduleFee <= E6 && protocolFee <= E6 - moduleFee, Errors.AggregateSwapFeesTooHigh());
+    }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                      SOLVENCY
+    //////////////////////////////////////////////////////////////////////////*/
 
     function creditInsurance(SolvencyState storage solvency, uint256 originalAmt)
         external
         returns (uint256 remainingAmt)
     {
-        return creditInsuranceInternal(solvency, originalAmt);
+        return _creditInsurance(solvency, originalAmt);
     }
 
     function socializeLoss(SolvencyState storage solvency, uint256 originalAmt)
         external
         returns (uint256 remainingAmt)
     {
-        return socializeLossInternal(solvency, originalAmt);
+        return _socializeLoss(solvency, originalAmt);
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                     POOL STATE
+    //////////////////////////////////////////////////////////////////////////*/
 
     function poolState(PoolId poolId) external view returns (int24 tick, uint160 sqrtAmmPriceX96, uint128 ammPriceX96) {
-        return poolStateInternal(poolId);
+        return _poolState(poolId);
     }
 
-    function poolStateInternal(PoolId poolId)
-        internal
-        view
-        returns (int24 tick, uint160 sqrtAmmPriceX96, uint128 ammPriceX96)
-    {
-        (sqrtAmmPriceX96, tick,,) = StateLibrary.getSlot0(POOL_MANAGER, poolId);
-        ammPriceX96 = uint128(sqrtAmmPriceX96.fullMulDivN(sqrtAmmPriceX96, Q96_RES));
-    }
+    /*//////////////////////////////////////////////////////////////////////////
+                                      PRIVATE
+    //////////////////////////////////////////////////////////////////////////*/
 
-    function creditInsuranceInternal(SolvencyState storage solvency, uint256 originalAmt)
-        internal
+    function _creditInsurance(SolvencyState storage solvency, uint256 originalAmt)
+        private
         returns (uint256 remainingAmt)
     {
         if (originalAmt == 0) return 0;
@@ -162,15 +203,18 @@ library PerpAmmLogic {
         if (debt == 0) return originalAmt;
 
         uint256 debtPayment = originalAmt > debt ? debt : originalAmt;
-        unchecked {
-            solvency.badDebt = (debt - debtPayment).toUint128();
+        solvency.badDebt = (debt - debtPayment).toUint128();
 
-            remainingAmt = originalAmt - debtPayment;
-        }
+        remainingAmt = originalAmt - debtPayment;
     }
 
-    function socializeLossInternal(SolvencyState storage solvency, uint256 originalAmt)
-        internal
+    function _poolState(PoolId poolId) private view returns (int24 tick, uint160 sqrtAmmPriceX96, uint128 ammPriceX96) {
+        (sqrtAmmPriceX96, tick,,) = StateLibrary.getSlot0(POOL_MANAGER, poolId);
+        ammPriceX96 = uint128(sqrtAmmPriceX96.fullMulDivN(sqrtAmmPriceX96, Q96_RES));
+    }
+
+    function _socializeLoss(SolvencyState storage solvency, uint256 originalAmt)
+        private
         returns (uint256 remainingAmt)
     {
         if (originalAmt == 0) return 0;
@@ -179,22 +223,16 @@ library PerpAmmLogic {
         uint256 margin = solvency.totalMargin;
 
         if (debt == 0) return originalAmt;
-        if (margin == 0) revert NoSystemFunds();
+        require(margin != 0, Errors.NoSystemFunds());
 
-        uint256 claimBase;
-        unchecked {
-            claimBase = margin + debt;
-        }
+        uint256 claimBase = margin + debt;
+
         uint256 fee = originalAmt.fullMulDivUp(debt, claimBase);
         if (fee > debt) fee = debt;
 
-        unchecked {
-            solvency.badDebt -= fee.toUint128();
-        }
+        solvency.badDebt -= fee.toUint128();
 
-        emit LossSocialized(originalAmt, fee, solvency.badDebt);
-        unchecked {
-            return originalAmt - fee;
-        }
+        emit IPerp.LossSocialized(originalAmt, fee, solvency.badDebt);
+        return originalAmt - fee;
     }
 }

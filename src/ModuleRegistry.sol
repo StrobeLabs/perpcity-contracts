@@ -11,9 +11,17 @@ import {IModuleRegistry} from "./interfaces/IModuleRegistry.sol";
 contract ModuleRegistry is IModuleRegistry, Ownable {
     mapping(Module => mapping(address => bool)) public override modules;
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                    CONSTRUCTOR
+    //////////////////////////////////////////////////////////////////////////*/
+
     constructor(address owner) {
         _initializeOwner(owner);
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                    REGISTRATION
+    //////////////////////////////////////////////////////////////////////////*/
 
     function registerModule(Module moduleType, address module) external override onlyOwner {
         modules[moduleType][module] = true;

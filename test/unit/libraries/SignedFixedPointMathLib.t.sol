@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
-import {SignedFixedPointMathLib} from "../../../src/libraries/SignedFixedPointMathLib.sol";
+import {SignedFixedPointMathLib} from "src/libraries/SignedFixedPointMathLib.sol";
 
 contract SignedFixedPointMathLibTest is Test {
     using SignedFixedPointMathLib for int256;

@@ -2,9 +2,9 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
-import {Perp} from "../../../src/Perp.sol";
-import {IPerpGuardHook} from "../../../src/interfaces/IPerpGuardHook.sol";
-import {POOL_MANAGER, TICK_SPACING, MIN_SWAP_SQRT_PRICE} from "../../../src/libraries/Constants.sol";
+import {Perp} from "src/Perp.sol";
+import {IPerpGuardHook} from "src/interfaces/IPerpGuardHook.sol";
+import {POOL_MANAGER, TICK_SPACING, MIN_SWAP_SQRT_PRICE} from "src/libraries/Constants.sol";
 import {Hooks} from "@uniswap/v4-core/src/libraries/Hooks.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {CustomRevert} from "@uniswap/v4-core/src/libraries/CustomRevert.sol";

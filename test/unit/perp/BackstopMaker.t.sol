@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {IPerp} from "src/interfaces/IPerp.sol";
 import {Base} from "../../UnitBase.sol";
-import {Perp} from "../../../src/Perp.sol";
+import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import "../../../src/libraries/Constants.sol";
-import "../../../src/libraries/Errors.sol";
-import "../../../src/libraries/Structs.sol";
+import "src/libraries/Constants.sol";
+import {Errors} from "src/libraries/Errors.sol";
+import "src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {PositionOwnerUpdated} from "../../../src/libraries/Events.sol";
 import {Vm} from "forge-std/Vm.sol";
 
 contract BackstopMakerTest is Base {
@@ -57,7 +57,7 @@ contract BackstopMakerTest is Base {
         vm.startPrank(LIQUIDATOR);
         USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
         vm.expectEmit(address(perp));
-        emit PositionOwnerUpdated(makerPos1Id, MAKER_1_HOLDER, BACKSTOP_RECIPIENT);
+        emit IPerp.PositionOwnerUpdated(makerPos1Id, MAKER_1_HOLDER, BACKSTOP_RECIPIENT);
         perp.backstopMaker(makerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
         vm.stopPrank();
 
@@ -109,7 +109,7 @@ contract BackstopMakerTest is Base {
     }
 
     function test_backstopMaker_Reverts_DeadlineExpired() public {
-        vm.expectRevert(DeadlineExpired.selector);
+        vm.expectRevert(Errors.DeadlineExpired.selector);
         vm.prank(LIQUIDATOR);
         perp.backstopMaker(makerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, 0);
         assertEq(perp.positionOwner(makerPos1Id), MAKER_1_HOLDER);
@@ -145,24 +145,24 @@ contract BackstopMakerTest is Base {
         uint256 taker1PosId = perp.openTaker(taker1Params);
         vm.stopPrank();
 
-        vm.expectRevert(NonMakerPosition.selector);
+        vm.expectRevert(Errors.NonMakerPosition.selector);
         vm.prank(LIQUIDATOR);
         perp.backstopMaker(taker1PosId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
     }
 
     function test_backstopMaker_Reverts_ZeroAddress() public {
-        vm.expectRevert(ZeroAddress.selector);
+        vm.expectRevert(Errors.ZeroAddress.selector);
         vm.prank(LIQUIDATOR);
         perp.backstopMaker(makerPos1Id, BACKSTOP_MARGIN, address(0), EXPIRE_AFTER);
     }
 
     function test_backstopMaker_Reverts_MarginTooHigh() public {
-        vm.expectRevert(MarginTooHigh.selector);
+        vm.expectRevert(Errors.MarginTooHigh.selector);
         perp.backstopMaker(makerPos1Id, uint128(type(int128).max) + 1, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
     }
 
     function test_backstopMaker_Reverts_NotLiquidatable() public {
-        vm.expectRevert(NotLiquidatable.selector);
+        vm.expectRevert(Errors.NotLiquidatable.selector);
         vm.prank(LIQUIDATOR);
         perp.backstopMaker(makerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
     }
@@ -188,14 +188,16 @@ contract BackstopMakerTest is Base {
 
         vm.startPrank(LIQUIDATOR);
         USDC.safeApprove(address(perp), insufficentMargin);
-        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         perp.backstopMaker(makerPos1Id, insufficentMargin, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
         vm.stopPrank();
     }
 
     function _hasOwnerUpdate(Vm.Log[] memory logs) internal view returns (bool) {
         for (uint256 i; i < logs.length; ++i) {
-            if (logs[i].emitter == address(perp) && logs[i].topics[0] == PositionOwnerUpdated.selector) return true;
+            if (logs[i].emitter == address(perp) && logs[i].topics[0] == IPerp.PositionOwnerUpdated.selector) {
+                return true;
+            }
         }
         return false;
     }

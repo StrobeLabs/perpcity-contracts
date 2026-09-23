@@ -17,8 +17,8 @@ contract EchidnaTester is PerpProperties {
         return property_accountedTvlWithinCap();
     }
 
-    function echidna_capacityGeqOi() public view returns (bool) {
-        return property_capacityGeqOi();
+    function echidna_economicCapacityMatchesPositions() public view returns (bool) {
+        return property_economicCapacityMatchesPositions();
     }
 
     function echidna_physicalCapacityGeqOi() public view returns (bool) {
@@ -97,8 +97,12 @@ contract EchidnaTester is PerpProperties {
         return property_nextPosIdNeverDecreases();
     }
 
-    function echidna_oiAndCapacityMatchPositions() public view returns (bool) {
-        return property_oiAndCapacityMatchPositions();
+    function echidna_oiMatchesPositions() public view returns (bool) {
+        return property_oiMatchesPositions();
+    }
+
+    function echidna_utilizationConserved() public view returns (bool) {
+        return property_utilizationConserved();
     }
 
     function echidna_usdcConserved() public view returns (bool) {
@@ -206,10 +210,9 @@ contract InvariantForgeRunner is Test {
     /// forge-config: default.invariant.fail-on-revert = false
     function invariant_echidnaProperties() public view {
         assertEq(tester.unexpectedSelector(), bytes4(0), "unexpected revert selector");
-        assertTrue(tester.echidna_noUnexpectedRevert(), "noUnexpectedRevert");
         assertTrue(tester.echidna_solvency(), "solvency");
         assertTrue(tester.echidna_accountedTvlWithinCap(), "accountedTvlWithinCap");
-        assertTrue(tester.echidna_capacityGeqOi(), "capacityGeqOi");
+        assertTrue(tester.echidna_economicCapacityMatchesPositions(), "economicCapacityMatchesPositions");
         assertTrue(tester.echidna_physicalCapacityGeqOi(), "physicalCapacityGeqOi");
         assertTrue(tester.echidna_physicalLedgerMatchesLiveReference(), "physicalLedgerMatchesLiveReference");
         assertTrue(tester.echidna_physicalLedgerMatchesPoolTraversal(), "physicalLedgerMatchesPoolTraversal");
@@ -229,7 +232,8 @@ contract InvariantForgeRunner is Test {
         assertTrue(tester.echidna_realizedDeficitsReconcile(), "realizedDeficitsReconcile");
         assertTrue(tester.echidna_badDebtExcludesInsurance(), "badDebtExcludesInsurance");
         assertTrue(tester.echidna_nextPosIdNeverDecreases(), "nextPosIdNeverDecreases");
-        assertTrue(tester.echidna_oiAndCapacityMatchPositions(), "oiAndCapacityMatchPositions");
+        assertTrue(tester.echidna_oiMatchesPositions(), "oiMatchesPositions");
+        assertTrue(tester.echidna_utilizationConserved(), "utilizationConserved");
         assertTrue(tester.echidna_usdcConserved(), "usdcConserved");
         assertTrue(tester.echidna_poolPriceWithinSwapBand(), "poolPriceWithinSwapBand");
         assertTrue(tester.echidna_closedPositionsAreEmpty(), "closedPositionsAreEmpty");
@@ -241,6 +245,7 @@ contract InvariantForgeRunner is Test {
         assertTrue(tester.echidna_fundingConserved(), "fundingConserved");
         assertTrue(tester.echidna_fundingStateMatchesPositions(), "fundingStateMatchesPositions");
         assertTrue(tester.echidna_activeEquityCovered(), "activeEquityCovered");
+        assertTrue(tester.echidna_noUnexpectedRevert(), "noUnexpectedRevert");
         assertTrue(tester.echidna_priceImpactBandRespected(), "priceImpactBandRespected");
         assertTrue(tester.echidna_valueWithinBalanceSheet(), "valueWithinBalanceSheet");
     }

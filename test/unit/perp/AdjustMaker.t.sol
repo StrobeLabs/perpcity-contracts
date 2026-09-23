@@ -2,11 +2,11 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
-import {Perp} from "../../../src/Perp.sol";
+import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import "../../../src/libraries/Constants.sol";
-import "../../../src/libraries/Errors.sol";
-import "../../../src/libraries/Structs.sol";
+import "src/libraries/Constants.sol";
+import {Errors} from "src/libraries/Errors.sol";
+import "src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
@@ -117,7 +117,7 @@ contract AdjustMakerTest is Base {
             posId: maker1PosId, marginDelta: -5e6, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0, deadline: EXPIRE_AFTER
         });
 
-        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(MAKER_1_HOLDER);
         perp.adjustMaker(adjustMaker1Params);
     }
@@ -149,8 +149,8 @@ contract AdjustMakerTest is Base {
         uint128 shortCapAfter = capAfter.short;
         assertGt(longCapAfter, longCapBefore);
         assertGt(shortCapAfter, shortCapBefore);
-        assertGt(maker1DetailsAfter.capacity.long, maker1DetailsBefore.capacity.long);
-        assertGt(maker1DetailsAfter.capacity.short, maker1DetailsBefore.capacity.short);
+        assertGt(makerCapacity(perp, maker1DetailsAfter).long, makerCapacity(perp, maker1DetailsBefore).long);
+        assertGt(makerCapacity(perp, maker1DetailsAfter).short, makerCapacity(perp, maker1DetailsBefore).short);
     }
 
     function test_adjustMaker_Reverts_ZeroCapacity() public {
@@ -164,7 +164,7 @@ contract AdjustMakerTest is Base {
             deadline: EXPIRE_AFTER
         });
 
-        vm.expectRevert(ZeroCapacity.selector);
+        vm.expectRevert(Errors.ZeroCapacity.selector);
         vm.prank(MAKER_1_HOLDER);
         perp.adjustMaker(adjustMaker1Params);
     }
@@ -184,19 +184,14 @@ contract AdjustMakerTest is Base {
         perp.adjustMaker(adjustMaker1Params);
 
         Maker memory maker1DetailsAfter = makerDetails(perp, maker1PosId);
-        assertGt(maker1DetailsAfter.capacity.long, maker1DetailsBefore.capacity.long);
-        assertGt(maker1DetailsAfter.capacity.short, maker1DetailsBefore.capacity.short);
+        assertGt(makerCapacity(perp, maker1DetailsAfter).long, makerCapacity(perp, maker1DetailsBefore).long);
+        assertGt(makerCapacity(perp, maker1DetailsAfter).short, makerCapacity(perp, maker1DetailsBefore).short);
 
         Capacity memory capAfter = perp.capacity();
         assertGt(capAfter.long, longCapBefore);
         assertGt(capAfter.short, shortCapBefore);
     }
 
-    /// @dev Rounding-drift regression: capacity adds floored per delta while prorated removals
-    /// rounded up, so each remove/add round trip leaked one capacity atom per side from the
-    /// maker's stored capacity and global cap despite unchanged liquidity, making utilization
-    /// checks reject trades a few atoms early. Sub-atom remainders now carry across operations,
-    /// so round trips conserve capacity exactly.
     function test_adjustMaker_CapacityRoundTripConserved() public {
         Capacity memory capBefore = perp.capacity();
         Maker memory makerBefore = makerDetails(perp, maker1PosId);
@@ -229,8 +224,14 @@ contract AdjustMakerTest is Base {
         Capacity memory capAfter = perp.capacity();
         Maker memory makerAfter = makerDetails(perp, maker1PosId);
         assertEq(makerAfter.liquidity, makerBefore.liquidity);
-        assertEq(makerAfter.capacity.long, makerBefore.capacity.long, "maker long capacity conserved");
-        assertEq(makerAfter.capacity.short, makerBefore.capacity.short, "maker short capacity conserved");
+        assertEq(
+            makerCapacity(perp, makerAfter).long, makerCapacity(perp, makerBefore).long, "maker long capacity conserved"
+        );
+        assertEq(
+            makerCapacity(perp, makerAfter).short,
+            makerCapacity(perp, makerBefore).short,
+            "maker short capacity conserved"
+        );
         assertEq(capAfter.long, capBefore.long, "global long capacity conserved");
         assertEq(capAfter.short, capBefore.short, "global short capacity conserved");
     }
@@ -272,10 +273,11 @@ contract AdjustMakerTest is Base {
         // both makers lost the same liquidity fraction of their own capacity within one atom:
         // sliced maker keeps at least the floor of its prorated share, same as the single removal
         uint256 slicedExpected =
-            uint256(maker1DetailsBefore.capacity.long) * sliced.liquidity / maker1DetailsBefore.liquidity;
-        assertApproxEqAbs(sliced.capacity.long, slicedExpected, 1, "sliced removals track exact proration");
-        uint256 singleExpected = uint256(maker2Before.capacity.long) * single.liquidity / maker2Before.liquidity;
-        assertApproxEqAbs(single.capacity.long, singleExpected, 1, "single removal tracks exact proration");
+            uint256(makerCapacity(perp, maker1DetailsBefore).long) * sliced.liquidity / maker1DetailsBefore.liquidity;
+        assertApproxEqAbs(makerCapacity(perp, sliced).long, slicedExpected, 1, "sliced removals track exact proration");
+        uint256 singleExpected =
+            uint256(makerCapacity(perp, maker2Before).long) * single.liquidity / maker2Before.liquidity;
+        assertApproxEqAbs(makerCapacity(perp, single).long, singleExpected, 1, "single removal tracks exact proration");
     }
 
     function test_adjustMaker_RemoveLiquidity() public {
@@ -305,8 +307,8 @@ contract AdjustMakerTest is Base {
         uint128 shortCapAfter = capAfter.short;
         assertLt(longCapAfter, longCapBefore);
         assertLt(shortCapAfter, shortCapBefore);
-        assertLt(maker1DetailsAfter.capacity.long, maker1DetailsBefore.capacity.long);
-        assertLt(maker1DetailsAfter.capacity.short, maker1DetailsBefore.capacity.short);
+        assertLt(makerCapacity(perp, maker1DetailsAfter).long, makerCapacity(perp, maker1DetailsBefore).long);
+        assertLt(makerCapacity(perp, maker1DetailsAfter).short, makerCapacity(perp, maker1DetailsBefore).short);
     }
 
     function test_adjustMaker_CollectLpFees() public {
@@ -407,7 +409,7 @@ contract AdjustMakerTest is Base {
             deadline: EXPIRE_AFTER
         });
 
-        vm.expectRevert(MarginTooLow.selector);
+        vm.expectRevert(Errors.MarginTooLow.selector);
         vm.prank(MAKER_2_HOLDER);
         perp.adjustMaker(exitParams);
     }
@@ -469,8 +471,10 @@ contract AdjustMakerTest is Base {
 
         assertNotEq(convertedPosAfter.delta.amount1(), 0);
         assertEq(convertedMakerDetailsAfter.liquidity, 0);
-        assertNotEq(convertedTakerDetailsAfter.lastLongUtilPaymentsX96, 0);
-        assertNotEq(convertedTakerDetailsAfter.lastShortUtilPaymentsX96, 0);
+        Cumulatives memory cumls = cumulatives(perp);
+        assertNotEq(cumls.longUtilPaymentsX96, 0);
+        assertEq(convertedTakerDetailsAfter.lastLongUtilPaymentsX96, cumls.longUtilPaymentsX96);
+        assertEq(convertedTakerDetailsAfter.lastShortUtilPaymentsX96, cumls.shortUtilPaymentsX96);
 
         OpenInterest memory oiAfter = perp.openInterest();
         Capacity memory capAfter = perp.capacity();
@@ -574,7 +578,7 @@ contract AdjustMakerTest is Base {
             deadline: EXPIRE_AFTER
         });
 
-        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(MAKER_1_HOLDER);
         conversionPerp.adjustMaker(adjustMaker1Params);
     }
@@ -611,7 +615,7 @@ contract AdjustMakerTest is Base {
         AdjustMakerParams memory params = AdjustMakerParams({
             posId: maker1PosId, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0, deadline: 0
         });
-        vm.expectRevert(DeadlineExpired.selector);
+        vm.expectRevert(Errors.DeadlineExpired.selector);
         vm.prank(MAKER_1_HOLDER);
         perp.adjustMaker(params);
         assertEq(perp.positionOwner(maker1PosId), MAKER_1_HOLDER);
@@ -636,7 +640,7 @@ contract AdjustMakerTest is Base {
             posId: maker1PosId, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0, deadline: EXPIRE_AFTER
         });
 
-        vm.expectRevert(UnauthorizedCaller.selector);
+        vm.expectRevert(Errors.UnauthorizedCaller.selector);
         perp.adjustMaker(adjustMaker1Params);
     }
 
@@ -651,7 +655,7 @@ contract AdjustMakerTest is Base {
             posId: takerPosId, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0, deadline: EXPIRE_AFTER
         });
 
-        vm.expectRevert(NonMakerPosition.selector);
+        vm.expectRevert(Errors.NonMakerPosition.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustMaker(adjustMakerParams);
     }
@@ -661,7 +665,7 @@ contract AdjustMakerTest is Base {
             posId: maker1PosId, marginDelta: 0, liquidityDelta: 1, amt0Limit: 0, amt1Limit: 0, deadline: EXPIRE_AFTER
         });
 
-        vm.expectRevert(MaxAmtExceeded.selector);
+        vm.expectRevert(Errors.MaxAmtExceeded.selector);
         vm.prank(MAKER_1_HOLDER);
         perp.adjustMaker(adjustMaker1Params);
     }
@@ -676,7 +680,7 @@ contract AdjustMakerTest is Base {
             deadline: EXPIRE_AFTER
         });
 
-        vm.expectRevert(MinAmtUnmet.selector);
+        vm.expectRevert(Errors.MinAmtUnmet.selector);
         vm.prank(MAKER_1_HOLDER);
         perp.adjustMaker(adjustMaker1Params);
     }
@@ -691,7 +695,7 @@ contract AdjustMakerTest is Base {
             deadline: EXPIRE_AFTER
         });
 
-        vm.expectRevert(MarginTooLow.selector);
+        vm.expectRevert(Errors.MarginTooLow.selector);
         vm.prank(MAKER_1_HOLDER);
         perp.adjustMaker(adjustMaker1Params);
     }
@@ -706,7 +710,7 @@ contract AdjustMakerTest is Base {
             deadline: EXPIRE_AFTER
         });
 
-        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(MAKER_1_HOLDER);
         perp.adjustMaker(adjustMaker1Params);
     }
@@ -727,12 +731,12 @@ contract AdjustMakerTest is Base {
             deadline: EXPIRE_AFTER
         });
 
-        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(MAKER_1_HOLDER);
         perp.adjustMaker(adjustMaker1Params);
     }
 
-    function test_adjustMaker_Reverts_LongUtilizationExceeded() public {
+    function test_adjustMaker_RemoveWithinPhysicalCapacity_Long() public {
         uint128 longCap = perp.capacity().long;
         taker1Params.perpDelta = longCap.toInt256() * 3 / 5;
 
@@ -757,12 +761,15 @@ contract AdjustMakerTest is Base {
             deadline: EXPIRE_AFTER
         });
 
-        vm.expectRevert(LongUtilizationExceeded.selector);
         vm.prank(MAKER_1_HOLDER);
         perp.adjustMaker(adjustMaker1Params);
+        assertEq(perp.makerDetails(maker1PosId).liquidity, 1);
+        (uint128 longClose, uint128 shortClose) = perp.physicalCloseCapacity();
+        assertGe(longClose, perp.openInterest().long);
+        assertGe(shortClose, perp.openInterest().short);
     }
 
-    function test_adjustMaker_Reverts_ShortUtilizationExceeded() public {
+    function test_adjustMaker_RemoveWithinPhysicalCapacity_Short() public {
         uint128 shortCap = perp.capacity().short;
         taker2Params.perpDelta = -shortCap.toInt256() * 3 / 5;
 
@@ -787,21 +794,38 @@ contract AdjustMakerTest is Base {
             deadline: EXPIRE_AFTER
         });
 
-        vm.expectRevert(ShortUtilizationExceeded.selector);
         vm.prank(MAKER_1_HOLDER);
         perp.adjustMaker(adjustMaker1Params);
+        assertEq(perp.makerDetails(maker1PosId).liquidity, 1);
+        (uint128 longClose, uint128 shortClose) = perp.physicalCloseCapacity();
+        assertGe(longClose, perp.openInterest().long);
+        assertGe(shortClose, perp.openInterest().short);
+    }
+
+    function test_adjustMaker_RevertWhen_SoleMakerFullExitLeavesRoundingDust() public {
+        perp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER,
+                address(marketGovernor),
+                modules,
+                EMA_WINDOW,
+                LATENCY,
+                "soleMakerDust",
+                openWithdrawalConfig()
+            )
+        );
+        address holder = makeAddr("soleMaker");
+        deal(USDC, holder, 400e6);
+        vm.startPrank(holder);
+        USDC.safeApprove(address(perp), 400e6);
+        uint256 posId =
+            perp.openMaker(OpenMakerParams(holder, 400e6, 38700, 39540, 335e6, MAX_AMT0_IN, MAX_AMT1_IN, EXPIRE_AFTER));
+        vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
+        perp.adjustMaker(AdjustMakerParams(posId, 0, -int128(335e6), 0, 0, EXPIRE_AFTER));
+        vm.stopPrank();
     }
 
     uint256 internal dustNonce;
-
-    function test_adjustMaker_RevertWhen_SoleMakerFullExitLeavesRoundingDust() public {
-        createDustMarket("soleMakerDust");
-        (uint256 posId, address holder) = openDustMaker(400e6, 38700, 39540, 335e6);
-
-        vm.prank(holder);
-        vm.expectRevert(ShortUtilizationExceeded.selector);
-        perp.adjustMaker(fullExitParams(posId, 335e6, 0));
-    }
 
     function test_adjustMaker_FullExitConvertsRoundingDustToTaker() public {
         createDustMarket("dustConversion");
@@ -827,7 +851,7 @@ contract AdjustMakerTest is Base {
         (uint256 posId, address holder) = openDustMaker(400e6, 38700, 39540, 335e6);
 
         vm.prank(holder);
-        vm.expectRevert(MarginTooLow.selector);
+        vm.expectRevert(Errors.MarginTooLow.selector);
         perp.adjustMaker(fullExitParams(posId, 335e6, -400e6));
 
         vm.prank(holder);

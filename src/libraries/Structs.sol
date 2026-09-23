@@ -24,7 +24,9 @@ import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 /// - Positive values are assets held by the position.
 /// - Negative values are debts owed by the position.
 
-/* CONFIGURATION AND CONTEXT */
+/*//////////////////////////////////////////////////////////////////////////
+                         CONFIGURATION AND CONTEXT
+//////////////////////////////////////////////////////////////////////////*/
 
 /// @dev Trusted module set that parameterizes market behavior.
 struct Modules {
@@ -82,7 +84,9 @@ struct WithdrawalConfig {
     uint48 challengeWindow;
 }
 
-/* ROOT STORAGE */
+/*//////////////////////////////////////////////////////////////////////////
+                                ROOT STORAGE
+//////////////////////////////////////////////////////////////////////////*/
 
 /// @dev Persistent state for one perp market. Stored once in Perp and passed by storage pointer into PerpLogic.
 struct PerpStorage {
@@ -104,6 +108,12 @@ struct PerpStorage {
     address withdrawalController;
     /// @dev The market's delayed authority: loosens withdrawal protections and rotates the controller.
     address governor;
+    /// @dev When false (the default), only the market owner may donate; when true, anyone may.
+    bool permissionlessDonationsEnabled;
+    /// @dev The EMA window in seconds: the decay timescale for the index and AMM-price EMAs.
+    uint24 emaWindow;
+    /// @dev The max beacon-observation age in seconds accepted by accrual beacon reads.
+    uint32 latency;
     /// @dev The next position id to be minted.
     uint256 nextPosId;
     /// @dev The protocol fee synced from the ProtocolFeeManager.
@@ -111,17 +121,15 @@ struct PerpStorage {
     /// @dev Hard cap on the market's accounted TVL; fresh USDC ingress above it reverts. Escrowed claims are
     /// treated as already exited, so they do not count toward the cap.
     uint256 tvlCap;
-    /// @dev When false (the default), only the market owner may donate; when true, anyone may.
-    bool permissionlessDonationsEnabled;
-    /// @dev The EMA window in seconds: the decay timescale for the index and AMM-price EMAs.
-    uint24 emaWindow;
-    /// @dev The max beacon-observation age in seconds accepted by accrual beacon reads.
-    uint32 latency;
     /// @dev Exact sums of the funding ledger, maintained without iterating positions.
     FundingState fundingState;
+    /// @dev Strict bounds used to allocate the elapsed utilization interval.
+    UtilizationBand utilizationBand;
 }
 
-/* POSITION STATE */
+/*//////////////////////////////////////////////////////////////////////////
+                               POSITION STATE
+//////////////////////////////////////////////////////////////////////////*/
 
 /// @dev Base position state shared by makers and takers. Risk thresholds are not stored: every health,
 /// liquidation, and backstop check reads the live MarginRatios module for the position's current side
@@ -144,15 +152,6 @@ struct Maker {
     int24 tickUpper;
     uint128 liquidity;
     uint256 lastLpFeeGrowthInsideX128;
-    uint256 lastLongUtilEarningsX96;
-    uint256 lastShortUtilEarningsX96;
-    /// @dev Long and short taker open interest this maker can support.
-    Capacity capacity;
-    /// @dev Sub-atom (X64) capacity rounding remainders. Capacity adds floor per delta and prorated
-    /// removals round the other way, so without a carried remainder each remove/add round trip leaks
-    /// up to one capacity atom per side; these keep round trips conserving.
-    uint64 capacityLongRemX64;
-    uint64 capacityShortRemX64;
     /// @dev Funding checkpoints for range-based maker exposure.
     MakerFunding lastCumlFunding;
     /// @dev Global funding reconciliation checkpoint while this position supplies liquidity.
@@ -163,9 +162,13 @@ struct Maker {
 struct Taker {
     uint256 lastLongUtilPaymentsX96;
     uint256 lastShortUtilPaymentsX96;
+    uint256 lastLongReserveUtilPaymentsX96;
+    uint256 lastShortReserveUtilPaymentsX96;
 }
 
-/* AGGREGATE MARKET STATE */
+/*//////////////////////////////////////////////////////////////////////////
+                           AGGREGATE MARKET STATE
+//////////////////////////////////////////////////////////////////////////*/
 
 /// @dev Maintained sums of all active positions' fundingBaseX96 and makers' fractional inventory and
 /// liquidity. Inventory is linear in liquidity using one quantized inverse-sqrt-price basis per price.
@@ -181,16 +184,22 @@ struct OpenInterest {
     uint128 short;
 }
 
-/// @dev Available long and short taker open-interest capacity supplied by makers.
+/// @dev Current strict-band closing capacity, used only for utilization economics.
 struct Capacity {
     uint128 long;
     uint128 short;
 }
 
+/// @dev Cached strict price-impact band for prospective utilization allocation.
+struct UtilizationBand {
+    uint160 lower;
+    uint160 upper;
+}
+
 /// @dev Perp amounts the pool can physically execute in each closing direction, at X64 sub-atom precision:
 /// longCloseX64 for long-closing sells into ranges at or below the AMM price, shortCloseX64 for short-closing
 /// buys from ranges above it. Maker changes credit or debit at the current AMM price and swaps rotate the
-/// filled amount between directions, so the pair tracks live liquidity — unlike the add-time Capacity ledger.
+/// filled amount between directions. This ledger is independent of the strict utilization band.
 struct PhysicalCapacity {
     uint256 longCloseX64;
     uint256 shortCloseX64;
@@ -237,8 +246,8 @@ struct Cumulatives {
     uint256 lpFeeGrowthGlobalX128;
     uint256 longUtilPaymentsX96;
     uint256 shortUtilPaymentsX96;
-    uint256 longUtilEarningsX96;
-    uint256 shortUtilEarningsX96;
+    uint256 longReserveUtilPaymentsX96;
+    uint256 shortReserveUtilPaymentsX96;
     /// @dev Signed quote-atom correction per unit of total maker liquidity, scaled by 2^128.
     int256 fundingCorrectionX128;
 }
@@ -257,7 +266,9 @@ struct MakerFunding {
     int256 divSqrtPriceWithinX192;
 }
 
-/* TEMPORARY EXECUTION DATA */
+/*//////////////////////////////////////////////////////////////////////////
+                          TEMPORARY EXECUTION DATA
+//////////////////////////////////////////////////////////////////////////*/
 
 /// @dev Accrued market snapshot reused during one state transition.
 struct Snapshot {
@@ -289,15 +300,17 @@ struct PositionPreview {
     bool isMaker;
     /// @dev Mark price the preview was evaluated at, scaled by 2^96.
     uint256 markPrice;
-    /// @dev Stored margin plus pending LP fees and utilization earnings minus pending funding (maker), or minus
+    /// @dev Stored margin plus combined LP/utilization earnings minus pending funding (maker), or minus
     /// pending funding and utilization payments (taker).
     int256 settledMargin;
-    /// @dev Pending LP fees credited on settlement. Always 0 for takers.
+    /// @dev Combined LP and utilization earnings credited on settlement. Always 0 for takers.
     uint256 pendingLpFees;
     /// @dev Pending funding since the position's checkpoint; positive is owed by the position.
     int256 pendingFunding;
-    /// @dev Pending utilization fees: earnings credited to makers (long + short), payments owed by takers.
+    /// @dev Total utilization payments owed by takers. Maker earnings are included in pendingLpFees.
     uint256 pendingUtil;
+    /// @dev Reserve-directed portion of pendingUtil; not an additional charge.
+    uint256 pendingReserveUtil;
     /// @dev Position value at markPrice.
     uint256 value;
     int256 unrealizedPnl;
@@ -307,7 +320,7 @@ struct PositionPreview {
     /// margin ratio for the position's current side.
     bool meetsInitialMargin;
     /// @dev Whether a full-size liquidation is currently eligible. The gate subtracts the nominal fee; the
-    /// action can still revert for other reasons (e.g. utilization).
+    /// action can still revert for other reasons (e.g. physical capacity or price impact).
     bool liquidatable;
     /// @dev Whether the position is below its backstop threshold.
     bool backstoppable;
@@ -317,15 +330,26 @@ struct PositionPreview {
     uint256 payableLiqFee;
 }
 
-/// @dev Settled maker time fees. Positive total is subtracted from margin; negative total credits margin.
-struct MakerTimeFees {
-    int256 total;
-    int256 funding;
-    uint256 longUtil;
-    uint256 shortUtil;
+/// @dev Walk position for a virtual, fee-only traversal of the pool's initialized ticks.
+struct Cursor {
+    uint160 price;
+    int24 tick;
+    uint128 liquidity;
 }
 
-/* EXTERNAL ACTION PARAMETERS */
+/// @dev One constant-liquidity step of a virtual tick traversal. crossed marks a step that ends on an initialized tick.
+struct Segment {
+    uint160 lower;
+    uint160 upper;
+    uint128 liquidity;
+    uint256 capacityX64;
+    int24 tick;
+    bool crossed;
+}
+
+/*//////////////////////////////////////////////////////////////////////////
+                         EXTERNAL ACTION PARAMETERS
+//////////////////////////////////////////////////////////////////////////*/
 
 /// @dev Opens maker liquidity. maxAmt* are maximum amounts of underlying accounting tokens to deposit or borrow.
 /// margin is stored as uint128 but must not exceed type(int128).max because collateral transfers use signed deltas.

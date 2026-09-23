@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
-import {PerpLogic} from "../../../src/libraries/PerpLogic.sol";
+import {PerpLogic} from "src/libraries/PerpLogic.sol";
 
 contract CapLiqFeeHarness {
     function capLiqFee(uint256 nominal, int256 equityBeforeReward) external pure returns (uint256) {

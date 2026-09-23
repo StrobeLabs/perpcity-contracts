@@ -2,14 +2,14 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
-import {Perp} from "../../../src/Perp.sol";
+import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import "../../../src/libraries/Constants.sol";
-import "../../../src/libraries/Errors.sol";
-import "../../../src/libraries/Structs.sol";
+import "src/libraries/Constants.sol";
+import {Errors} from "src/libraries/Errors.sol";
+import "src/libraries/Structs.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
-import {SignedFixedPointMathLib} from "../../../src/libraries/SignedFixedPointMathLib.sol";
+import {SignedFixedPointMathLib} from "src/libraries/SignedFixedPointMathLib.sol";
 import {WidePriceImpact} from "../../utils/PerpTestModules.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
@@ -128,7 +128,7 @@ contract PreviewPositionTest is Base {
         PositionPreview memory pv = perp.previewPosition(taker1PosId);
         assertFalse(pv.liquidatable);
         uint128 perpAmount = fullTakerAmount(taker1PosId);
-        vm.expectRevert(NotLiquidatable.selector);
+        vm.expectRevert(Errors.NotLiquidatable.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
 
@@ -175,7 +175,7 @@ contract PreviewPositionTest is Base {
     }
 
     function test_previewPosition_Reverts_PositionDoesNotExist() public {
-        vm.expectRevert(PositionDoesNotExist.selector);
+        vm.expectRevert(Errors.PositionDoesNotExist.selector);
         perp.previewPosition(taker2PosId + 1);
     }
 
@@ -230,6 +230,8 @@ contract PreviewPositionTest is Base {
         for (uint256 i; i < 6; ++i) {
             tryValuationTaker(3e6);
         }
+        vm.warp(block.timestamp + 2 hours);
+        perp.touch();
         (int24 tick,,,) = perp.poolState();
         assertGe(tick, 39600, "price passed through the range");
         (uint256 netNotional, uint256 liquidityValue) = assertValuationBounds(posId);

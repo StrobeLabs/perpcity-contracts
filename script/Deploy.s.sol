@@ -16,7 +16,6 @@ import {Fees} from "../src/modules/Fees.sol";
 import {MarginRatios} from "../src/modules/MarginRatios.sol";
 import {PriceImpact} from "../src/modules/PriceImpact.sol";
 import {console2} from "forge-std/console2.sol";
-import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 
 contract Deploy is Script {
     address public immutable OWNER = vm.envAddress("OWNER");

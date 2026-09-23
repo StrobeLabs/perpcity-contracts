@@ -2,13 +2,8 @@
 pragma solidity 0.8.30;
 
 import {HandlerBase} from "../HandlerBase.sol";
-import {MIN_OPENING_MARGIN} from "../../../../src/libraries/Constants.sol";
-import {
-    AdjustMakerParams,
-    AdjustTakerParams,
-    OpenMakerParams,
-    OpenTakerParams
-} from "../../../../src/libraries/Structs.sol";
+import {MIN_OPENING_MARGIN} from "src/libraries/Constants.sol";
+import {AdjustMakerParams, AdjustTakerParams, OpenMakerParams, OpenTakerParams} from "src/libraries/Structs.sol";
 
 abstract contract PreconditionsPerp is HandlerBase {
     uint256 private constant CLOSE_MOD = 8;

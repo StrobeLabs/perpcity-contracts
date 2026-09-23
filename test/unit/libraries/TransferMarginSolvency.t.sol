@@ -2,9 +2,9 @@
 pragma solidity 0.8.30;
 
 import {Test, stdError} from "forge-std/Test.sol";
-import {PerpLogic} from "../../../src/libraries/PerpLogic.sol";
-import {PerpStorage, SolvencyState} from "../../../src/libraries/Structs.sol";
-import {USDC} from "../../../src/libraries/Constants.sol";
+import {PerpLogic} from "src/libraries/PerpLogic.sol";
+import {PerpStorage, SolvencyState} from "src/libraries/Structs.sol";
+import {USDC} from "src/libraries/Constants.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 
 /// @dev Minimal harness exposing the internal `PerpLogic.transferMargin` over a controllable

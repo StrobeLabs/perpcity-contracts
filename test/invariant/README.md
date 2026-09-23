@@ -5,7 +5,7 @@
 
 2. accountedTvl $`\le`$ tvlCap, up to the same fee rounding dust
 
-3. Open interest: oi.long $`\le`$ cap.long, oi.short $`\le`$ cap.short
+3. Economic capacity matches current maker liquidity clipped to the cached strict band; it is not an OI limit.
 
 4. Physical close capacity: oi.long $`\le`$ physicalCloseCapacity.long,
    oi.short $`\le`$ physicalCloseCapacity.short
@@ -49,7 +49,7 @@
 
 16. nextPosId never decreases
 
-17. $`\sum`$ taker delta.amount0 by side = oi; $`\sum`$ maker capacity by side = cap
+17. $`\sum`$ taker delta.amount0 by side = oi
 
 18. USDC in = usdc.balanceOf(perp) + usdc.balanceOf(controller) + payouts out, where payouts out are the
     controller's `InstantPayout` / `ClaimReleased` amounts and `ClaimReduced` refunds
@@ -79,3 +79,6 @@
 27. $`\sum`$ active positions' preview equity $`\le`$ totalMargin + badDebt + 1 USDC atom.
 
 28. FundingState equals the sum of active positions' funding bases, maker inventory, and maker liquidity.
+
+29. Settled + pending utilization charges cover allocated maker rewards + realized + pending reserve,
+    with bounded rounding dust. Pending here uses stored cumulatives, matching recorded allocation events.

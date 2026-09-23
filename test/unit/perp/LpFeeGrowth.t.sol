@@ -2,16 +2,16 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
-import {Perp} from "../../../src/Perp.sol";
+import {Perp} from "src/Perp.sol";
 import {FlatFees} from "../../utils/PerpTestModules.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import "src/libraries/Constants.sol";
+import "src/libraries/Structs.sol";
 import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
-import {PerpFundingLogic} from "../../../src/libraries/PerpFundingLogic.sol";
-import "../../../src/libraries/Constants.sol";
-import "../../../src/libraries/Structs.sol";
+import {PerpFundingLogic} from "src/libraries/PerpFundingLogic.sol";
 
 contract LpFeeGrowthTest is Base {
     using SafeTransferLib for address;
@@ -110,6 +110,22 @@ contract LpFeeGrowthTest is Base {
 
         tick = openTakerAssertingLpFeeBase(TAKER_2_OPENER, TAKER_2_HOLDER, 0.3e6, "one-for-zero across a word");
         assertGt(tick, WORD_BOUNDARY_TICK, "long must cross back over the word boundary");
+    }
+
+    /// @dev A tick's outside value depends on when it was initialized, so fee growth inside a range can underflow
+    /// without the global counter ever wrapping. Here the shared upper tick is initialized before any fees and the new
+    /// lower tick after, both below the price, so the new range's inside value is negative mod 2^256.
+    function test_lpFeeGrowthInsideUnderflowsBelowPrice() public {
+        openMaker(MAKER_1_OPENER, MAKER_1_HOLDER, 400e6, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, MAKER_1_LIQUIDITY);
+        openMaker(MAKER_2_OPENER, MAKER_2_HOLDER, 400e6, 36600, 37500, MAKER_2_LIQUIDITY);
+
+        openTaker(TAKER_1_OPENER, TAKER_1_HOLDER, TAKER_1_MARGIN, 0.2e6);
+        assertGt(cumulatives(perp).lpFeeGrowthGlobalX128, 0, "swap must accrue LP fees");
+
+        uint256 posId = openMaker(MAKER_2_OPENER, MAKER_2_HOLDER, 400e6, 37200, 37500, MAKER_2_LIQUIDITY);
+        uint256 marginBefore = position(perp, posId).margin;
+        collectMakerFees(posId, MAKER_2_HOLDER);
+        assertEq(position(perp, posId).margin, marginBefore, "out-of-range maker must earn no LP fees");
     }
 
     function createFullLpFeeMarket(bytes32 salt) internal {

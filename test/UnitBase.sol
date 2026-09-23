@@ -1,24 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Perp} from "../src/Perp.sol";
-import "../src/libraries/Constants.sol";
+import {Perp} from "src/Perp.sol";
+import "src/libraries/Constants.sol";
 import {Test} from "forge-std/Test.sol";
 import {WithdrawalGovernance} from "./utils/WithdrawalGovernance.sol";
-import "../src/libraries/Structs.sol";
-import {Fees} from "./mocks/Fees.sol";
-import {Funding} from "./mocks/Funding.sol";
-import {PerpFactory} from "../src/PerpFactory.sol";
-import {WithdrawalController} from "../src/WithdrawalController.sol";
-import {Pricing} from "./mocks/Pricing.sol";
+import "src/libraries/Structs.sol";
+import {Fees} from "src/modules/Fees.sol";
+import {Funding} from "src/modules/Funding.sol";
+import {PerpFactory} from "src/PerpFactory.sol";
+import {WithdrawalController} from "src/WithdrawalController.sol";
+import {Pricing} from "src/modules/Pricing.sol";
 import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
-import {ModuleRegistry} from "../src/ModuleRegistry.sol";
-import {AccountingToken} from "../src/AccountingToken.sol";
-import {Modules} from "../src/libraries/Structs.sol";
-import {PriceImpact} from "./mocks/PriceImpact.sol";
-import {MarginRatios} from "./mocks/MarginRatios.sol";
+import {ModuleRegistry} from "src/ModuleRegistry.sol";
+import {AccountingToken} from "src/AccountingToken.sol";
+import {Modules} from "src/libraries/Structs.sol";
+import {PriceImpact} from "src/modules/PriceImpact.sol";
+import {MarginRatios} from "src/modules/MarginRatios.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {ProtocolFeeManager} from "../src/ProtocolFeeManager.sol";
+import {ProtocolFeeManager} from "src/ProtocolFeeManager.sol";
 import {BeaconRegistry} from "@strobe/beacons/src/BeaconRegistry.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
@@ -29,10 +29,24 @@ import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.s
 import {ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE} from "./utils/PoolManagerBytecode.sol";
 import {Constants} from "./utils/Constants.sol";
 import {SwapFeeUtils} from "./utils/SwapFeeUtils.sol";
+import {UtilizationReference} from "./utils/UtilizationReference.sol";
 
 abstract contract Base is WithdrawalGovernance, Constants, SwapFeeUtils {
     using SafeCastLib for *;
     using FixedPointMathLib for *;
+
+    function makerCapacity(Perp perp, Maker memory maker) internal view returns (Capacity memory) {
+        (, uint160 price,,) = perp.poolState();
+        (uint256 longX64, uint256 shortX64) = UtilizationReference.capacityX64(maker, price, perp.utilizationBand());
+        return Capacity(uint128(longX64 >> 64), uint128(shortX64 >> 64));
+    }
+
+    function rawCapacity(Perp perp, Maker memory maker) internal view returns (Capacity memory) {
+        (, uint160 price,,) = perp.poolState();
+        (uint256 longX64, uint256 shortX64) =
+            UtilizationReference.capacityX64(maker, price, UtilizationBand(MIN_SWAP_SQRT_PRICE, MAX_SQRT_PRICE_X96));
+        return Capacity(uint128(shortX64 >> 64), uint128(longX64 >> 64));
+    }
 
     struct FeeAmts {
         uint256 creatorFee;
@@ -109,11 +123,18 @@ abstract contract Base is WithdrawalGovernance, Constants, SwapFeeUtils {
     PerpFactory public PERP_FACTORY;
 
     // module contract implementations
-    Pricing public immutable PRICING = new Pricing();
-    Funding public immutable FUNDING = new Funding();
-    Fees public immutable FEES = new Fees();
-    MarginRatios public immutable MARGIN_RATIOS = new MarginRatios();
-    PriceImpact public immutable PRICE_IMPACT = new PriceImpact();
+    Pricing public immutable PRICING = new Pricing(CORE_OWNER, 0.1e18);
+    Funding public immutable FUNDING = new Funding(CORE_OWNER, WAD, WAD);
+    Fees public immutable FEES = new Fees(
+        CORE_OWNER, 0.0001e6, 0.001e6, Fees.LpFeeConfig(0.01e6, 0.01e6, 1, 0, 1e6), 0.8e18, 0.01e18, 0.01e18, 0.01e6
+    );
+    MarginRatios public immutable MARGIN_RATIOS = new MarginRatios(
+        CORE_OWNER,
+        uint48(TIMELOCK_DELAY),
+        MarginRatios.Ratios(1e6, 0.9e6, 0.8e6),
+        MarginRatios.Ratios(0.1e6, 0.05e6, 0.02e6)
+    );
+    PriceImpact public immutable PRICE_IMPACT = new PriceImpact(CORE_OWNER, 0.1e18);
 
     // beacon and related
     ECDSAVerifier public ecdsaVerifier;

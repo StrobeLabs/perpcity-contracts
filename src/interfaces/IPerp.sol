@@ -9,6 +9,7 @@ import {IPricing} from "./modules/IPricing.sol";
 import {IPriceImpact} from "./modules/IPriceImpact.sol";
 import {IMarginRatios} from "./modules/IMarginRatios.sol";
 import {
+    UtilizationBand,
     AdjustMakerParams,
     AdjustTakerParams,
     Capacity,
@@ -20,10 +21,13 @@ import {
     OpenInterest,
     OpenMakerParams,
     OpenTakerParams,
+    PhysicalCapacity,
     Position,
     PositionPreview,
+    PricePair,
     Rates,
     SolvencyState,
+    SwapResult,
     Taker
 } from "../libraries/Structs.sol";
 
@@ -31,74 +35,210 @@ import {
 /// @notice A single perp market: its roles, its read surface, its governed configuration, and the maker and
 /// taker entry points.
 interface IPerp {
-    /// @notice The market owner - the withdrawal controller's guardian and the recipient of reduced claims.
-    function owner() external view returns (address);
+    /*//////////////////////////////////////////////////////////////////////////
+                                      EVENTS
+    //////////////////////////////////////////////////////////////////////////*/
+    event Abdicate(bytes4 indexed selector);
 
-    /// @notice The market's delayed authority: loosens withdrawal protections and rotates the controller.
-    function governor() external view returns (address);
+    event BadDebtAccounted(uint256 badDebt, uint256 insuranceConsumed, uint256 insuranceAfter, uint128 badDebtAfter);
 
-    /// @notice Routes every external USDC payout; the zero address disables routing (payouts wire directly).
-    function withdrawalController() external view returns (address);
+    event BeaconRecoveryUsed(address indexed oldBeacon, address indexed newBeacon);
 
-    /// @notice The next position id to be minted.
-    function nextPosId() external view returns (uint256);
+    event CapacityUpdated(Capacity cap);
 
-    /// @notice The protocol fee cached from the ProtocolFeeManager.
-    function protocolFee() external view returns (uint256);
+    event CreatorFeesCollected(uint256 amount, address recipient);
 
-    /// @notice When false (the default), only the market owner may donate; when true, anyone may.
-    function permissionlessDonationsEnabled() external view returns (bool);
+    event CumulativesAccrued(Cumulatives cumls);
+
+    event Donated(address donor, uint128 amount, uint128 badDebt, uint80 insurance);
+
+    event LossSocialized(uint256 originalAmount, uint256 feeCharged, uint128 badDebtAfter);
+
+    event MakerAdjusted(
+        uint256 posId,
+        address indexed owner,
+        int128 marginDelta,
+        int128 liquidityDelta,
+        int256 funding,
+        uint256 longUtilFees,
+        uint256 shortUtilFees,
+        uint256 lpFees
+    );
+
+    event MakerBackstopped(
+        uint256 posId,
+        uint128 marginIn,
+        address posRecipient,
+        int256 funding,
+        uint256 longUtilFees,
+        uint256 shortUtilFees,
+        uint256 lpFees
+    );
+
+    event MakerClosed(
+        uint256 posId,
+        address indexed owner,
+        int128 marginDelta,
+        int128 liquidityDelta,
+        int256 funding,
+        uint256 longUtilFees,
+        uint256 shortUtilFees,
+        uint256 lpFees
+    );
+
+    event MakerConverted(
+        uint256 posId,
+        address indexed owner,
+        int128 marginDelta,
+        int128 liquidityDelta,
+        int256 funding,
+        uint256 longUtilFees,
+        uint256 shortUtilFees,
+        uint256 lpFees
+    );
+
+    event MakerLiquidated(uint256 indexed posId, uint128 liquidityAmount, uint256 liqFee);
+
+    // `owner` is the recorded position owner (positionOwner[posId]); on liquidation `marginDelta`/`liquidityDelta` are 0
+    // since the liquidatee made no margin/liquidity request -- the forced amounts are in MakerLiquidated.
+    event MakerOpened(uint256 posId, address indexed owner);
+
+    event MarginTransferred(int128 marginDelta, uint128 totalMargin);
+
+    event OpenInterestUpdated(OpenInterest oi);
+
+    event PermissionlessDonationsEnabledSet(bool enabled);
+
+    event PhysicalCapacityUpdated(PhysicalCapacity physicalCap);
+
+    // Canonical ownership-indexing event, emitted on every ownership transition: open (zero -> holder),
+    // full close and full liquidation (owner -> zero), and backstop reassignment (owner -> recipient).
+    event PositionOwnerUpdated(uint256 indexed posId, address indexed oldOwner, address indexed newOwner);
+
+    event ProtocolFeesCollected(uint256 amount, address recipient);
+
+    event ProtocolFeeSynced(uint256 protocolFee);
+
+    event RatesAndEmasRefreshed(Rates rates, PricePair emas);
+
+    event SetBeacon(address indexed beacon);
+
+    event SetEmaWindow(uint24 emaWindow);
+
+    event SetFeesModule(address indexed fees);
+
+    event SetFundingModule(address indexed funding);
+
+    event SetGovernor(address indexed governor);
+
+    event SetLatency(uint32 latency);
+
+    event SetMarginRatiosModule(address indexed marginRatios);
+
+    event SetPriceImpactModule(address indexed priceImpact);
+
+    event SetPricingModule(address indexed pricing);
+
+    event SetTvlCap(uint256 tvlCap);
+
+    event SetWithdrawalController(address indexed controller);
+
+    /// @dev Emitted when taker swap fees are reclassified out of the margin pool. Together with
+    /// MarginTransferred, the last totalMargin-bearing event in a transaction is the final total.
+    event SwapFeesRemovedFromMargin(uint256 feeAmount, uint128 totalMargin);
+
+    event TakerAdjusted(
+        uint256 posId, address indexed owner, int128 marginDelta, SwapResult sr, int256 funding, uint256 utilFees
+    );
+
+    event TakerBackstopped(uint256 posId, uint128 marginIn, address posRecipient, int256 funding, uint256 utilFees);
+
+    event TakerClosed(
+        uint256 posId, address indexed owner, int128 marginDelta, SwapResult sr, int256 funding, uint256 utilFees
+    );
+
+    event TakerLiquidated(uint256 indexed posId, uint128 perpAmount, uint256 liqFee);
+
+    // `owner` is the recorded position owner (positionOwner[posId]); on liquidation `marginDelta` is 0 since the
+    // liquidatee made no margin request -- the forced perp amount is in TakerLiquidated.
+    event TakerOpened(uint256 posId, address indexed owner, uint128 margin, SwapResult sr);
+
+    event TickDeleted(int24 tick);
+
+    event TickInitialized(int24 tick, int256 cumlFundingOppX96, int256 cumlFundingDivSqrtPOppX192);
+
+    event TicksCrossed(int24 startingTick, int24 endingTick, bool zeroForOne);
+
+    /// @dev Maker amounts are allocation budgets before per-segment fee-growth rounding.
+    event UtilizationAccrued(
+        uint128 longOi,
+        uint128 shortOi,
+        uint128 longCapacity,
+        uint128 shortCapacity,
+        uint256 longMakerReward,
+        uint256 shortMakerReward,
+        uint256 longReserveFee,
+        uint256 shortReserveFee
+    );
+
+    event UtilizationReserveRealized(
+        uint256 indexed posId, uint256 amount, uint256 badDebtRepaid, uint256 insuranceCredited
+    );
+
+    event UtilizationReserveRemovedFromMargin(uint256 amount, uint128 totalMargin);
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                 MARKET STATE VIEW
+    //////////////////////////////////////////////////////////////////////////*/
+
+    /// @notice The market's accounted USDC custody: totalMargin plus the insurance/creator/protocol fee
+    /// buckets. Fresh ingress is admitted only while this stays within the market's TVL hard cap. Escrowed
+    /// claims are treated as already exited, and raw USDC transfers are never counted.
+    function accountedTvl() external view returns (uint256 tvl);
+
+    /// @notice Current strict-band closing capacity for utilization fees; not an open-interest limit.
+    function capacity() external view returns (Capacity memory);
+
+    /// @notice The market's cumulative funding and utilization accumulators.
+    function cumulatives() external view returns (Cumulatives memory);
 
     /// @notice The EMA window in seconds: the decay timescale for the index and AMM-price EMAs.
     function emaWindow() external view returns (uint24);
 
+    /// @notice The market's insurance, creator-fee, and protocol-fee buckets.
+    function feeFund() external view returns (FeeFund memory);
+
+    /// @notice The aggregate fractional funding base, live maker inventory, and maker liquidity ledgers.
+    function fundingState() external view returns (FundingState memory);
+
+    /// @notice The market's delayed authority: loosens withdrawal protections and rotates the controller.
+    function governor() external view returns (address);
+
     /// @notice The max beacon-observation age in seconds; older observations make accrual revert as stale.
     function latency() external view returns (uint32);
-
-    /// @notice The trusted module set parameterizing this market.
-    function modules() external view returns (Modules memory);
-
-    /* POOL STATE VIEW */
-
-    /// @notice The key of the Uniswap V4 pool backing this market.
-    function poolKey() external view returns (PoolKey memory);
-
-    /// @notice The stored (unsettled) base state of a position.
-    /// @param posId The position to read.
-    function positions(uint256 posId) external view returns (Position memory);
 
     /// @notice The stored (unsettled) maker state of a position; zero-valued for taker positions.
     /// @param posId The position to read.
     function makerDetails(uint256 posId) external view returns (Maker memory);
 
-    /// @notice The stored (unsettled) taker state of a position; zero-valued for maker positions.
-    /// @param posId The position to read.
-    function takerDetails(uint256 posId) external view returns (Taker memory);
+    /// @notice The trusted module set parameterizing this market.
+    function modules() external view returns (Modules memory);
 
-    /// @notice Read-only settled preview of a position's current economic state: margin with pending LP fees,
-    /// funding, and utilization settled to now, plus value, PnL, equity, and health flags. Uses the same lazy-accrual
-    /// math the write paths settle with; raw getters above return stored (unsettled) state.
-    /// @param posId The position to preview.
-    function previewPosition(uint256 posId) external view returns (PositionPreview memory);
-
-    /// @notice The market's insurance, creator-fee, and protocol-fee buckets.
-    function feeFund() external view returns (FeeFund memory);
-
-    /// @notice The market's aggregate margin and bad-debt accounting.
-    function solvencyState() external view returns (SolvencyState memory);
-
-    /// @notice The aggregate fractional funding base, live maker inventory, and maker liquidity ledgers.
-    function fundingState() external view returns (FundingState memory);
+    /// @notice The next position id to be minted.
+    function nextPosId() external view returns (uint256);
 
     /// @notice The market's open interest.
     function openInterest() external view returns (OpenInterest memory);
 
-    /// @notice The market's maker capacity accounting.
-    function capacity() external view returns (Capacity memory);
+    /// @notice The market owner - the withdrawal controller's guardian and the recipient of reduced claims.
+    function owner() external view returns (address);
+
+    /// @notice When false (the default), only the market owner may donate; when true, anyone may.
+    function permissionlessDonationsEnabled() external view returns (bool);
 
     /// @notice The perp amounts the pool can physically execute in each closing direction, floored to whole
     /// atoms and saturating at uint128. Each side's open interest must stay within it after every pool
-    /// mutation; unlike the add-time capacity(), it tracks live liquidity.
+    /// mutation, independently of utilization-fee eligibility.
     /// @dev V4 rounds each swap segment in the pool's favour: shortClose can exceed fillable buy depth by a
     /// few atoms (growing with swap count); longClose only understates. A full close or liquidation at exact
     /// oi.short == shortClose can then revert InsufficientLiquidityToFill; retry a few atoms smaller or add
@@ -107,19 +247,8 @@ interface IPerp {
     /// @return shortClose The perp short-closing buys can execute from ranges above the AMM price.
     function physicalCloseCapacity() external view returns (uint128 longClose, uint128 shortClose);
 
-    /// @notice The market's accounted USDC custody: totalMargin plus the insurance/creator/protocol fee
-    /// buckets. Fresh ingress is admitted only while this stays within the market's TVL hard cap. Escrowed
-    /// claims are treated as already exited, and raw USDC transfers are never counted.
-    function accountedTvl() external view returns (uint256 tvl);
-
-    /// @notice Hard cap on the market's accounted TVL; fresh USDC ingress above it reverts.
-    function tvlCap() external view returns (uint256);
-
-    /// @notice The market's funding and utilization rate state.
-    function rates() external view returns (Rates memory);
-
-    /// @notice The market's cumulative funding and utilization accumulators.
-    function cumulatives() external view returns (Cumulatives memory);
+    /// @notice The key of the Uniswap V4 pool backing this market.
+    function poolKey() external view returns (PoolKey memory);
 
     /// @notice Live state of the backing Uniswap V4 pool.
     /// @return tick The pool's current tick.
@@ -128,58 +257,45 @@ interface IPerp {
     /// @return liquidity The pool's current in-range liquidity.
     function poolState() external view returns (int24 tick, uint160 sqrtPrice, uint256 ammPrice, uint128 liquidity);
 
-    /// @notice Returns Beacon's index value.
+    /// @notice The stored (unsettled) base state of a position.
+    /// @param posId The position to read.
+    function positions(uint256 posId) external view returns (Position memory);
+
+    /// @notice Read-only settled preview of a position's current economic state: margin with pending LP fees,
+    /// funding, and utilization settled to now, plus value, PnL, equity, and health flags. Uses the same lazy-accrual
+    /// math the write paths settle with; raw getters above return stored (unsettled) state.
+    /// @param posId The position to preview.
+    function previewPosition(uint256 posId) external view returns (PositionPreview memory);
+
+    /// @notice The protocol fee cached from the ProtocolFeeManager.
+    function protocolFee() external view returns (uint256);
+
+    /// @notice The market's funding and utilization rate state.
+    function rates() external view returns (Rates memory);
+
+    /// @notice Returns the beacon's index value, scaled by 2^96.
     /// @param beacon The address of beacon to read.
-    /// @return The index, scaled by 2^96.
     function readBeaconIndex(IBeacon beacon) external view returns (uint128);
 
-    /* GOVERNED FUNCTIONALITY */
+    /// @notice The market's aggregate margin and bad-debt accounting.
+    function solvencyState() external view returns (SolvencyState memory);
 
-    /// @notice Permanently disables a governed function for this market. Irreversible - including for
-    /// abdicate itself, which freezes the abdication set forever.
-    /// @param selector The selector to disable.
-    function abdicate(bytes4 selector) external;
+    /// @notice The stored (unsettled) taker state of a position; zero-valued for maker positions.
+    /// @param posId The position to read.
+    function takerDetails(uint256 posId) external view returns (Taker memory);
 
-    /// @notice Migrates the market to a new index beacon. Governor only. A reverting or
-    /// overflowing outgoing beacon does not block the transfer.
-    /// @param newBeacon The successor beacon.
-    function setBeacon(IBeacon newBeacon) external;
+    /// @notice Hard cap on the market's accounted TVL; fresh USDC ingress above it reverts.
+    function tvlCap() external view returns (uint256);
 
-    /// @notice Sets the market's pricing module. Governor only.
-    /// @param newPricing The successor pricing module.
-    function setPricingModule(IPricing newPricing) external;
+    /// @notice Returns the strict price band cached for the current utilization-fee period.
+    function utilizationBand() external view returns (UtilizationBand memory);
 
-    /// @notice Sets the market's funding module. Governor only.
-    /// @param newFunding The successor funding module.
-    function setFundingModule(IFunding newFunding) external;
+    /// @notice Routes every external USDC payout; the zero address disables routing (payouts wire directly).
+    function withdrawalController() external view returns (address);
 
-    /// @notice Sets the market's fees module. Governor only.
-    /// @param newFees The successor fees module.
-    function setFeesModule(IFees newFees) external;
-
-    /// @notice Sets the market's margin-ratios module. Governor only.
-    /// @param newMarginRatios The successor margin-ratios module.
-    function setMarginRatiosModule(IMarginRatios newMarginRatios) external;
-
-    /// @notice Sets the market's price-impact module. Governor only.
-    /// @param newPriceImpact The successor price-impact module.
-    function setPriceImpactModule(IPriceImpact newPriceImpact) external;
-
-    /* FEES */
-
-    /// @notice Sweeps the accrued creator fees. Owner only.
-    /// @param recipient The payout recipient.
-    function collectCreatorFees(address recipient) external;
-
-    /// @notice Sweeps the accrued protocol fees. Callable only by an address the ProtocolFeeManager
-    /// authorizes.
-    /// @param recipient The payout recipient.
-    function collectProtocolFees(address recipient) external;
-
-    /// @notice Refreshes the cached protocol fee from the ProtocolFeeManager. Permissionless.
-    function syncProtocolFee() external;
-
-    /* MARKET ENTRY POINTS */
+    /*//////////////////////////////////////////////////////////////////////////
+                                   MAKER ACTIONS
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @notice Opens a maker position.
     /// @param params The maker's range, liquidity, and margin.
@@ -204,6 +320,10 @@ interface IPerp {
     /// @param deadline Timestamp after which the transaction reverts.
     function backstopMaker(uint256 posId, uint128 marginIn, address positionRecipient, uint64 deadline) external;
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                   TAKER ACTIONS
+    //////////////////////////////////////////////////////////////////////////*/
+
     /// @notice Opens a taker position.
     /// @param params The taker's exposure and margin.
     /// @return posId The id of the newly minted position.
@@ -227,36 +347,42 @@ interface IPerp {
     /// @param deadline Timestamp after which the transaction reverts.
     function backstopTaker(uint256 posId, uint128 marginIn, address positionRecipient, uint64 deadline) external;
 
-    /// @notice Opens or closes donations to addresses other than the market owner. Owner only.
-    /// @param enabled True to let anyone donate.
-    function setPermissionlessDonationsEnabled(bool enabled) external;
+    /*//////////////////////////////////////////////////////////////////////////
+                                   PERMISSIONLESS
+    //////////////////////////////////////////////////////////////////////////*/
+
+    /// @notice Settles funding, utilization, and EMAs up to now. Permissionless.
+    function touch() external;
 
     /// @notice Permanently contributes USDC to the market: bad debt is repaid first and any excess is
     /// credited to insurance.
     /// @param amount The donated amount.
     function donate(uint128 amount) external;
 
-    /* GOVERNANCE */
+    /*//////////////////////////////////////////////////////////////////////////
+                                   PROTOCOL FEES
+    //////////////////////////////////////////////////////////////////////////*/
 
-    /// @notice Rotates the market's withdrawal controller. New payouts route through the new controller;
-    /// the old one keeps custody of its pending claims, which stay releasable there under its own guardian
-    /// and governor, so no claim migration is required.
-    /// @param newController The successor controller; the zero address disables payout routing.
-    function setWithdrawalController(address newController) external;
+    /// @notice Sweeps the accrued protocol fees. Callable only by an address the ProtocolFeeManager
+    /// authorizes.
+    /// @param recipient The payout recipient.
+    function collectProtocolFees(address recipient) external;
+
+    /// @notice Refreshes the cached protocol fee from the ProtocolFeeManager. Permissionless.
+    function syncProtocolFee() external;
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                       OWNER
+    //////////////////////////////////////////////////////////////////////////*/
+
+    /// @notice Sweeps the accrued creator fees. Owner only.
+    /// @param recipient The payout recipient.
+    function collectCreatorFees(address recipient) external;
 
     /// @notice Lowers the market's TVL hard cap. Owner only, immediate: capping exposure is a restriction.
     /// TVL already above the new cap only blocks fresh ingress; it never forces exits or affects payouts.
     /// @param newTvlCap The new cap; must be strictly lower than the current one.
     function lowerTvlCap(uint256 newTvlCap) external;
-
-    /// @notice Sets the market's TVL hard cap. Raises only happen through the governor; the owner lowers
-    /// immediately via lowerTvlCap.
-    /// @param newTvlCap The new cap.
-    function setTvlCap(uint256 newTvlCap) external;
-
-    /// @notice Hands this market's delayed authority to a successor governor.
-    /// @param newGovernor The successor governor; may not be the zero address.
-    function setGovernor(address newGovernor) external;
 
     /// @notice Sets the market's EMA window. Owner only, immediate. Settles the elapsed interval under the
     /// outgoing window first, so the new window only shapes EMA decay from now on.
@@ -269,6 +395,56 @@ interface IPerp {
     /// @param newLatency The new max age in seconds; 0 accepts only a same-timestamp observation.
     function setLatency(uint32 newLatency) external;
 
-    /// @notice Settles funding, utilization, and EMAs up to now. Permissionless.
-    function touch() external;
+    /// @notice Opens or closes donations to addresses other than the market owner. Owner only.
+    /// @param enabled True to let anyone donate.
+    function setPermissionlessDonationsEnabled(bool enabled) external;
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                      GOVERNOR
+    //////////////////////////////////////////////////////////////////////////*/
+
+    /// @notice Permanently disables a governed function for this market. Irreversible - including for
+    /// abdicate itself, which freezes the abdication set forever.
+    /// @param selector The selector to disable.
+    function abdicate(bytes4 selector) external;
+
+    /// @notice Migrates the market to a new index beacon. Governor only. A reverting or
+    /// overflowing outgoing beacon does not block the transfer.
+    /// @param newBeacon The successor beacon.
+    function setBeacon(IBeacon newBeacon) external;
+
+    /// @notice Sets the market's fees module. Governor only.
+    /// @param newFees The successor fees module.
+    function setFeesModule(IFees newFees) external;
+
+    /// @notice Sets the market's funding module. Governor only.
+    /// @param newFunding The successor funding module.
+    function setFundingModule(IFunding newFunding) external;
+
+    /// @notice Hands this market's delayed authority to a successor governor.
+    /// @param newGovernor The successor governor; may not be the zero address.
+    function setGovernor(address newGovernor) external;
+
+    /// @notice Sets the market's margin-ratios module. Governor only.
+    /// @param newMarginRatios The successor margin-ratios module.
+    function setMarginRatiosModule(IMarginRatios newMarginRatios) external;
+
+    /// @notice Sets the market's price-impact module. Governor only.
+    /// @param newPriceImpact The successor price-impact module.
+    function setPriceImpactModule(IPriceImpact newPriceImpact) external;
+
+    /// @notice Sets the market's pricing module. Governor only.
+    /// @param newPricing The successor pricing module.
+    function setPricingModule(IPricing newPricing) external;
+
+    /// @notice Sets the market's TVL hard cap. Raises only happen through the governor; the owner lowers
+    /// immediately via lowerTvlCap.
+    /// @param newTvlCap The new cap.
+    function setTvlCap(uint256 newTvlCap) external;
+
+    /// @notice Rotates the market's withdrawal controller. New payouts route through the new controller;
+    /// the old one keeps custody of its pending claims, which stay releasable there under its own guardian
+    /// and governor, so no claim migration is required.
+    /// @param newController The successor controller; the zero address disables payout routing.
+    function setWithdrawalController(address newController) external;
 }

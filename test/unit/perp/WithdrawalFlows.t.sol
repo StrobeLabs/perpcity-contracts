@@ -2,13 +2,13 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
-import {Perp} from "../../../src/Perp.sol";
-import {PerpFactory} from "../../../src/PerpFactory.sol";
-import {WithdrawalController} from "../../../src/WithdrawalController.sol";
+import {Perp} from "src/Perp.sol";
+import {PerpFactory} from "src/PerpFactory.sol";
+import {WithdrawalController} from "src/WithdrawalController.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import "../../../src/libraries/Constants.sol";
-import "../../../src/libraries/Errors.sol";
-import "../../../src/libraries/Structs.sol";
+import "src/libraries/Constants.sol";
+import {Errors} from "src/libraries/Errors.sol";
+import "src/libraries/Structs.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 
@@ -284,7 +284,7 @@ contract WithdrawalFlowsTest is Base {
 
     function test_setWithdrawalController_Reverts_NotGovernor() public {
         vm.prank(PERP_OWNER); // the owner restricts, the governor rotates
-        vm.expectRevert(NotGovernor.selector);
+        vm.expectRevert(Errors.NotGovernor.selector);
         perp.setWithdrawalController(address(1));
     }
 
@@ -294,7 +294,7 @@ contract WithdrawalFlowsTest is Base {
         perp.setGovernor(newGovernor);
 
         vm.prank(address(marketGovernor));
-        vm.expectRevert(NotGovernor.selector);
+        vm.expectRevert(Errors.NotGovernor.selector);
         controller.unpauseReleases();
 
         vm.prank(PERP_OWNER);
@@ -344,7 +344,7 @@ contract WithdrawalFlowsTest is Base {
 
         // market A's perp cannot use market B's controller
         vm.prank(address(perp));
-        vm.expectRevert(NotPerp.selector);
+        vm.expectRevert(Errors.NotPerp.selector);
         controllerB.requestPayout(TAKER_1_HOLDER, 1);
     }
 
@@ -417,10 +417,10 @@ contract WithdrawalFlowsTest is Base {
     }
 
     function simulateMarginCreditBug(uint256 posId, uint128 amount) internal {
-        bytes32 marginSlot = bytes32(uint256(keccak256(abi.encode(posId, uint256(7)))) + 1);
+        bytes32 marginSlot = bytes32(uint256(keccak256(abi.encode(posId, uint256(6)))) + 1);
         uint128 margin = uint128(uint256(vm.load(address(perp), marginSlot)));
         vm.store(address(perp), marginSlot, bytes32(uint256(margin + amount)));
-        bytes32 solvencySlot = bytes32(uint256(12));
+        bytes32 solvencySlot = bytes32(uint256(11));
         uint256 solvency = uint256(vm.load(address(perp), solvencySlot));
         uint128 totalMargin = uint128(solvency >> 128);
         vm.store(address(perp), solvencySlot, bytes32((uint256(totalMargin + amount) << 128) | uint128(solvency)));

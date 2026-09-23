@@ -3,8 +3,8 @@ pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
-import {PriceImpact} from "../../../src/modules/PriceImpact.sol";
-import {Q96, WAD} from "../../../src/libraries/Constants.sol";
+import {PriceImpact} from "src/modules/PriceImpact.sol";
+import {Q96, WAD} from "src/libraries/Constants.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 
 contract PriceImpactTest is Test {
