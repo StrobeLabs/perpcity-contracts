@@ -199,7 +199,9 @@ abstract contract FlowAccounting is Setup {
             : PerpLogic.makerLiqFeeBase(f.preview.value, f.preview.unrealizedPnl, value, pnl);
         uint256 nominalFee = feeBase.fullMulDiv(perp.modules().fees.liqFee(), E6);
         int256 equity = f.preview.settledMargin - int256(swapFees) + pnl;
-        uint256 fee = equity <= 0 ? 0 : nominalFee.min(uint256(equity));
+        uint256 fee = f.maker.liquidity == 0
+            ? (equity <= 0 ? 0 : nominalFee.min(uint256(equity)))
+            : nominalFee.min(f.preview.payableLiqFee);
         if (remainingLiquidity == 0 && a0 == 0) {
             if (equity < 0) {
                 uint256 deficit = uint256(-equity);
