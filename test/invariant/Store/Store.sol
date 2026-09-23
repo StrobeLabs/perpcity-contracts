@@ -43,12 +43,11 @@ contract Store {
     uint256 public cumlInsuranceConsumed;
     uint256 public cumlBadDebtRepaid;
     uint256 public cumlInsuranceIn;
-    /// @dev Utilization rewards observed through makers' actual pending-claim deltas. Checkpoints are refreshed
-    /// after successful market calls so ordinary swap fees and already-earned utilization are excluded from the
-    /// next accrual interval.
+    /// @dev Maker pending-claim checkpoints isolate utilization from other LP fees.
     mapping(uint256 => uint256) public makerUtilClaimCheckpoint;
     uint256 public makerUtilClaimed;
-    uint256 public makerUtilRoundingAllowance;
+    uint256 public makerUtilFloorAllowance;
+    uint256 public makerUtilCarryAllowance;
     uint256 public makerUtilAllocationViolations;
     uint256 public longUtilExclusionChecks;
     uint256 public shortUtilExclusionChecks;
@@ -66,7 +65,7 @@ contract Store {
 
     function recordMakerUtilization(
         uint256 claim,
-        uint256 roundingAllowance,
+        uint256 floorAllowance,
         bool checkLongExclusion,
         bool longExclusionViolated,
         bool checkShortExclusion,
@@ -74,7 +73,8 @@ contract Store {
         bool allocationViolated
     ) external {
         makerUtilClaimed += claim;
-        makerUtilRoundingAllowance += roundingAllowance;
+        makerUtilFloorAllowance += floorAllowance;
+        if (floorAllowance != 0) makerUtilCarryAllowance++;
         if (allocationViolated) makerUtilAllocationViolations++;
         if (checkLongExclusion) {
             longUtilExclusionChecks++;

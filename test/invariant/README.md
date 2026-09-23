@@ -80,17 +80,17 @@
 
 28. FundingState equals the sum of active positions' funding bases, maker inventory, and maker liquidity.
 
-29. Settled + pending utilization charges reconcile with makers' actual settled-plus-pending utilization claim
-    deltas + realized and pending reserve claims. Each elapsed interval is committed with a dedicated `touch()`
-    before the requested market action; post-touch pending-fee checkpoints isolate write-path utilization from
-    historical earnings and ordinary swap fees. Only explicit per-segment/final-claim rounding dust is allowed.
+29. Settled + pending utilization charges reconcile with maker claim deltas and realized + pending reserve claims.
+    A dedicated `touch()` and post-touch checkpoints isolate utilization from historical earnings and swap fees.
+    Flooring may only leave charges above claims; claims may exceed charges only by one checkpoint-carry atom per
+    observed maker interval.
 
 30. Utilization reward routing:
     - a maker whose band-clipped X64 contribution is zero earns exactly zero from that side; the
       `probeUtilizationRouting` handler commits long-only and short-only intervals against unchanged maker geometry,
       so simultaneous market accrual cannot borrow the opposite side's tolerance; zero-contribution checks have no
       tolerance
-    - every positive-contribution maker's actual claim delta matches its X64 capacity-weighted share within
-      `4 * activeMakerCount + 3` atoms per contributing side, covering both floors in each of at most
-      `2 * activeMakerCount + 1` virtual constant-liquidity segments plus the final maker-claim floor
+    - a positive contributor may fall below its X64 capacity-weighted share by at most
+      `4 * activeMakerCount + 3` atoms per side from segment and final-claim floors, but may exceed it by only the
+      one-atom checkpoint carry
     - comparing each maker independently detects misrouting between eligible makers even when total rewards conserve

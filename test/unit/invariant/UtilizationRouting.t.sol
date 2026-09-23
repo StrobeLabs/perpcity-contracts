@@ -8,6 +8,25 @@ import {OpenTakerParams} from "src/libraries/Structs.sol";
 
 /// @dev Pins committed-claim observation and both asymmetric utilization probes in the stateful harness.
 contract UtilizationRoutingHarnessTest is EchidnaTester, StdAssertions {
+    function test_allocationBounds_rejectConservedMisrouting() public pure {
+        uint256 expected = 100;
+        uint256 floorAllowance = 11;
+        uint256 overpaid = 111;
+        uint256 underpaid = 89;
+
+        assertEq(overpaid + underpaid, 2 * expected);
+        assertFalse(_withinUtilizationBounds(overpaid, expected, floorAllowance));
+        assertTrue(_withinUtilizationBounds(underpaid, expected, floorAllowance));
+        assertTrue(_withinUtilizationBounds(expected + 1, expected, floorAllowance));
+    }
+
+    function test_conservationBounds_areDirectional() public pure {
+        assertTrue(_utilizationReconciles(200, 178, 22, 2));
+        assertFalse(_utilizationReconciles(200, 177, 22, 2));
+        assertTrue(_utilizationReconciles(200, 202, 22, 2));
+        assertFalse(_utilizationReconciles(200, 203, 22, 2));
+    }
+
     function test_failedMarketAction_stillCommitsAndObservesElapsedUtilization() public {
         openMaker(0, 1000e6, 1e8, 0, 0, 0);
         openTaker(1, 20e6, 0.01e6);
