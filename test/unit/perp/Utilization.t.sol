@@ -6,14 +6,13 @@ import {Perp} from "src/Perp.sol";
 import "src/libraries/Structs.sol";
 import "src/libraries/Constants.sol";
 import {PerpUtilizationLogic} from "src/libraries/PerpUtilizationLogic.sol";
-import {FlatFees} from "../../utils/PerpTestModules.sol";
 import {UtilizationReference} from "../../utils/UtilizationReference.sol";
 import {PriceImpact} from "src/modules/PriceImpact.sol";
 import {Fees as RealFees} from "src/modules/Fees.sol";
 import {Pricing as RealPricing} from "src/modules/Pricing.sol";
+import {Funding} from "src/modules/Funding.sol";
 import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {Errors} from "src/libraries/Errors.sol";
-import {UtilizationBandMock, UtilizationZeroFunding, UtilizationIndexPricing} from "../../mocks/Utilization.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
@@ -23,16 +22,18 @@ contract UtilizationTest is Base {
     using FixedPointMathLib for uint256;
 
     Perp internal perp;
-    UtilizationBandMock internal band;
+    PriceImpact internal band;
     uint256 internal makerId;
 
     function setUp() public override {
         super.setUp();
-        band = new UtilizationBandMock();
+        band = new PriceImpact(address(this), WIDE_BAND);
         modules.priceImpact = band;
-        modules.funding = new UtilizationZeroFunding();
-        modules.pricing = new UtilizationIndexPricing();
-        modules.fees = new FlatFees(0, 0, 0, uint64(WAD), uint64(WAD), 0);
+        // Zero funding, mark pinned to the index, no swap or liquidation fees, and a utilization fee of
+        // utilization x 100% per day.
+        modules.funding = new Funding(address(this), 0, WAD);
+        modules.pricing = new RealPricing(address(this), 0);
+        modules.fees = new RealFees(address(this), 0, 0, RealFees.LpFeeConfig(0, 0, 1, 0, 1e6), 0.8e18, WAD, WAD, 0);
         vm.prank(CORE_OWNER);
         PROTOCOL_FEE_MANAGER.setProtocolFee(0);
         perp = Perp(
@@ -78,9 +79,31 @@ contract UtilizationTest is Base {
         );
     }
 
-    function _outsideBand() internal {
-        band.set((45 * Q192).sqrt(), (49 * Q192).sqrt());
+    uint256 internal constant WIDE_BAND = 0.99e18;
+
+    /// @dev Production PriceImpact bounds the band symmetrically around the mark, and the pricing module pins the mark
+    /// to the index, so the band [lower, upper] (prices, X96) is set by moving the index to its midpoint and the bound
+    /// to its relative half-width.
+    function _setBand(uint256 lower, uint256 upper) internal {
+        updateBeacon((lower + upper) / 2);
+        band.setPriceImpactBound((upper - lower).fullMulDiv(WAD, lower + upper));
         perp.touch();
+    }
+
+    /// @dev About $0.5 to $99.5 around the initial $50 mark.
+    function _wideBand() internal {
+        updateBeacon(INITIAL_INDEX);
+        band.setPriceImpactBound(WIDE_BAND);
+        perp.touch();
+    }
+
+    function _price(int24 tick) internal pure returns (uint256) {
+        uint256 sqrtPrice = TickMath.getSqrtPriceAtTick(tick);
+        return sqrtPrice.fullMulDiv(sqrtPrice, Q96);
+    }
+
+    function _outsideBand() internal {
+        _setBand(45 * Q96, 49 * Q96);
         assertEq(perp.capacity().long, 0);
         assertEq(perp.capacity().short, 0);
     }
@@ -98,18 +121,19 @@ contract UtilizationTest is Base {
     }
 
     function test_capacity_UsesStrictBandAndClosingDirection() public {
-        (, uint160 price,,) = perp.poolState();
-        band.set(TickMath.getSqrtPriceAtTick(39000), price);
-        perp.touch();
+        // A symmetric band cannot end exactly at the AMM price, so each band reaches a hair past it.
+        (,, uint256 amm,) = perp.poolState();
+        _setBand(_price(39000), amm + amm / 1e6);
         Capacity memory expected = makerCapacity(perp, perp.makerDetails(makerId));
-        assertEq(perp.capacity().long, expected.long);
-        assertGt(expected.long, 0);
-        assertEq(perp.capacity().short, 0);
+        assertApproxEqAbs(perp.capacity().long, expected.long, 1);
+        assertApproxEqAbs(perp.capacity().short, expected.short, 1);
+        assertGt(perp.capacity().long, 1000 * perp.capacity().short);
 
-        band.set(price, TickMath.getSqrtPriceAtTick(39240));
-        perp.touch();
-        assertEq(perp.capacity().long, 0);
-        assertGt(perp.capacity().short, 0);
+        _setBand(amm - amm / 1e6, _price(39240));
+        expected = makerCapacity(perp, perp.makerDetails(makerId));
+        assertApproxEqAbs(perp.capacity().long, expected.long, 1);
+        assertApproxEqAbs(perp.capacity().short, expected.short, 1);
+        assertGt(perp.capacity().short, 1000 * perp.capacity().long);
     }
 
     function test_accrual_RewardsLongClosingLiquidityOnly() public {
@@ -205,8 +229,7 @@ contract UtilizationTest is Base {
     }
 
     function test_zeroCapacity_AllowsLongOpenAndIncreaseTowardBand() public {
-        band.set((51 * Q192).sqrt(), (55 * Q192).sqrt());
-        perp.touch();
+        _setBand(51 * Q96, 55 * Q96);
         uint256 taker = _taker(100_000);
         assertEq(perp.capacity().long, 0);
         _settle(taker, 0, 100_000);
@@ -217,8 +240,9 @@ contract UtilizationTest is Base {
 
     function test_virtualTraversal_HandlesEmptyGapAndInitializedBandBoundary() public {
         uint256 remote = _maker(36780, 36930, 10_000_000);
-        band.set(TickMath.getSqrtPriceAtTick(36780), MAX_SQRT_PRICE_X96);
-        perp.touch();
+        // The band's lower edge sits a hair below the remote range's initialized lower tick.
+        uint256 lower = _price(36780) - _price(36780) / 1e9;
+        _setBand(lower, 2 * INITIAL_INDEX - lower);
         _taker(100_000);
         skip(1 hours);
         assertGt(perp.previewPosition(remote).pendingLpFees, 0);
@@ -226,16 +250,18 @@ contract UtilizationTest is Base {
     }
 
     function test_band_ClampsBoundsAndHandlesEmptyIntervals() public {
-        band.set(0, type(uint256).max);
+        band.setPriceImpactBound(0.5e18);
+        updateBeacon(MAX_INDEX_X96);
+        perp.touch();
+        assertEq(perp.utilizationBand().upper, MAX_SQRT_PRICE_X96);
+        updateBeacon(MIN_INDEX_X96);
         perp.touch();
         assertEq(perp.utilizationBand().lower, MIN_SQRT_PRICE_X96);
-        assertEq(perp.utilizationBand().upper, MAX_SQRT_PRICE_X96);
-        (, uint160 price,,) = perp.poolState();
-        band.set(price, price);
+
+        updateBeacon(INITIAL_INDEX);
+        band.setPriceImpactBound(0);
         perp.touch();
-        assertEq(abi.encode(perp.capacity()), abi.encode(Capacity(0, 0)));
-        band.set(price + 1, price - 1);
-        perp.touch();
+        assertEq(perp.utilizationBand().lower, perp.utilizationBand().upper);
         assertEq(abi.encode(perp.capacity()), abi.encode(Capacity(0, 0)));
     }
 
@@ -245,8 +271,7 @@ contract UtilizationTest is Base {
         skip(1 hours);
         uint256 earned = perp.previewPosition(remote).pendingLpFees;
         assertGt(earned, 0);
-        band.set(TickMath.getSqrtPriceAtTick(39000), TickMath.getSqrtPriceAtTick(39300));
-        perp.touch();
+        _setBand(494 * Q96 / 10, 506 * Q96 / 10);
         skip(1 hours);
         assertEq(perp.previewPosition(remote).pendingLpFees, earned);
         _assertPreviewAndVirtualState(remote);
@@ -318,9 +343,8 @@ contract UtilizationTest is Base {
     function test_overutilization_BothSidesConserveActualEarnings() public {
         uint256 long = _taker(400_000);
         uint256 short = _taker(-400_000);
-        (, uint160 price,,) = perp.poolState();
-        band.set(uint256(price) * 9999 / 10000, uint256(price) * 10001 / 10000);
-        perp.touch();
+        (,, uint256 amm,) = perp.poolState();
+        _setBand(amm * 9998 / 10000, amm * 10002 / 10000);
         uint256 extra = _taker(1000);
         _settle(extra, 0, 1000);
         Capacity memory cap = perp.capacity();
@@ -366,9 +390,12 @@ contract UtilizationTest is Base {
         OpenInterest memory oi = perp.openInterest();
         assertApproxEqAbs(cap.long, totalLong >> 64, 1, "long capacity matches maker ranges");
         assertApproxEqAbs(cap.short, totalShort >> 64, 1, "short capacity matches maker ranges");
-        // This fixture charges 100% per day at $50: one hour costs 50 / 24 per perp.
-        uint256 longReward = (totalLong >> 64).min(oi.long) * 50 / 24;
-        uint256 shortReward = (totalShort >> 64).min(oi.short) * 50 / 24;
+        // One hour costs 1 / 24 of the cached daily rate on each eligible perp, valued at the cached mark.
+        Rates memory rates = perp.rates();
+        uint256 longReward =
+            (totalLong >> 64).min(oi.long).fullMulDiv(rates.lastMark, Q96) * rates.longUtilFeePerDay / WAD / 24;
+        uint256 shortReward =
+            (totalShort >> 64).min(oi.short).fullMulDiv(rates.lastMark, Q96) * rates.shortUtilFeePerDay / WAD / 24;
         uint256 dust = 4 * ids.length + 4;
         for (uint256 i; i < ids.length; i++) {
             uint256 expected;
@@ -388,8 +415,7 @@ contract UtilizationTest is Base {
         uint256 reserve = perp.previewPosition(taker).pendingReserveUtil;
         uint256 dustMaker = _maker(39000, 39090, 100_000);
         assertEq(perp.previewPosition(dustMaker).pendingLpFees, 0);
-        band.set(MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96);
-        perp.touch();
+        _wideBand();
         assertGt(perp.capacity().long, perp.openInterest().long);
         assertEq(perp.previewPosition(makerId).pendingLpFees, 0);
         assertEq(perp.previewPosition(dustMaker).pendingLpFees, 0);
@@ -410,8 +436,7 @@ contract UtilizationTest is Base {
         uint256 existing = _maker(39000, 39090, 10_000_000);
         skip(1 hours);
         assertGt(perp.previewPosition(old).pendingLpFees, 0);
-        band.set(TickMath.getSqrtPriceAtTick(39000), TickMath.getSqrtPriceAtTick(39450));
-        perp.touch();
+        _setBand(494 * Q96 / 10, 506 * Q96 / 10);
         _adjustMaker(old, -10_000_000);
         assertEq(perp.positionOwner(old), address(0));
         uint256 reentered = _maker(39000, 39090, 10_000_000);
@@ -457,8 +482,7 @@ contract UtilizationTest is Base {
         uint256 short = _taker(-600_000);
         (int24 lowerTick,,,) = perp.poolState();
         assertLt(lowerTick, 39060);
-        band.set(TickMath.getSqrtPriceAtTick(38985), TickMath.getSqrtPriceAtTick(39225));
-        perp.touch();
+        _setBand(_price(38985), _price(39225));
         skip(1 hours);
         uint256 rewards = _assertOneHourRewards(ids);
         uint256 charges = perp.previewPosition(long).pendingUtil + perp.previewPosition(short).pendingUtil;
@@ -471,8 +495,7 @@ contract UtilizationTest is Base {
             earned[i] = perp.previewPosition(ids[i]).pendingLpFees;
         }
 
-        band.set(MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96);
-        perp.touch();
+        _wideBand();
         _settle(short, 0, 600_000);
         _settle(long, 0, -400_000);
         for (uint256 i; i < ids.length; i++) {
@@ -528,8 +551,7 @@ contract UtilizationTest is Base {
 
     function test_zeroCapacity_ShortLiquidationCoversLossBeforeDebit() public {
         uint256 taker = _taker(-400_000);
-        band.set((51 * Q192).sqrt(), (55 * Q192).sqrt());
-        perp.touch();
+        _setBand(51 * Q96, 55 * Q96);
         skip(100 days);
         assertGt(perp.previewPosition(taker).pendingReserveUtil, perp.solvencyState().totalMargin);
         perp.liquidateTaker(taker, address(this), 400_000);

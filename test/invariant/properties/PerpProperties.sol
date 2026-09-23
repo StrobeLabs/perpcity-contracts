@@ -96,7 +96,7 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
     }
 
     /// @dev Close-liquidity bound: each side's open interest never exceeds the perp the pool can
-    /// physically execute in that side's closing direction (mirror of the on-chain checkPhysicalCapacity).
+    /// physically execute in that side's closing direction (mirror of the on-chain _checkPhysicalCapacity).
     function property_physicalCapacityGeqOi() internal view returns (bool) {
         OpenInterest memory oi = perp.openInterest();
         (uint128 longClose, uint128 shortClose) = perp.physicalCloseCapacity();
@@ -139,7 +139,7 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
     /// @dev Second reconciliation, derived from the pool's own tick state instead of the Perp's maker
     /// records: walk every initialized tick through the tick bitmap, fold liquidityNet into the active
     /// liquidity of each tick interval, and price each interval's amount0 on its side of the current price.
-    /// Independent of PerpStorage entirely, so a modifyLiq/record mismatch cannot hide behind matching
+    /// Independent of PerpStorage entirely, so a modifyLiquidity/record mismatch cannot hide behind matching
     /// bookkeeping. Also pins the rounding direction: V4 rounds the post-swap sqrt price in the pool's favour
     /// on both buys and sells, which only ever leaves the ledger *under*-reporting long-close depth and
     /// *over*-reporting short-close depth, so beyond flooring dust the opposite sign is an accounting bug.
