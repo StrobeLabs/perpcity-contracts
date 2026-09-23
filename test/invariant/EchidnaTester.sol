@@ -16,8 +16,8 @@ contract EchidnaTester is PerpProperties {
         return property_accountedTvlWithinCap();
     }
 
-    function echidna_capacityGeqOi() public view returns (bool) {
-        return property_capacityGeqOi();
+    function echidna_economicCapacityMatchesPositions() public view returns (bool) {
+        return property_economicCapacityMatchesPositions();
     }
 
     function echidna_physicalCapacityGeqOi() public view returns (bool) {
@@ -96,8 +96,12 @@ contract EchidnaTester is PerpProperties {
         return property_nextPosIdNeverDecreases();
     }
 
-    function echidna_oiAndCapacityMatchPositions() public view returns (bool) {
-        return property_oiAndCapacityMatchPositions();
+    function echidna_oiMatchesPositions() public view returns (bool) {
+        return property_oiMatchesPositions();
+    }
+
+    function echidna_utilizationConserved() public view returns (bool) {
+        return property_utilizationConserved();
     }
 
     function echidna_usdcConserved() public view returns (bool) {

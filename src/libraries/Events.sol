@@ -73,6 +73,21 @@ event PositionOwnerUpdated(uint256 indexed posId, address indexed oldOwner, addr
 
 event TickDeleted(int24 tick);
 event CapacityUpdated(Capacity cap);
+/// @dev Maker amounts are allocation budgets before per-segment fee-growth rounding.
+event UtilizationAccrued(
+    uint128 longOi,
+    uint128 shortOi,
+    uint128 longCapacity,
+    uint128 shortCapacity,
+    uint256 longMakerReward,
+    uint256 shortMakerReward,
+    uint256 longReserveFee,
+    uint256 shortReserveFee
+);
+event UtilizationReserveRealized(
+    uint256 indexed posId, uint256 amount, uint256 badDebtRepaid, uint256 insuranceCredited
+);
+event UtilizationReserveRemovedFromMargin(uint256 amount, uint128 totalMargin);
 event PhysicalCapacityUpdated(PhysicalCapacity physicalCap);
 event SetGovernor(address indexed governor);
 event SetWithdrawalController(address indexed controller);

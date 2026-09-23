@@ -140,8 +140,8 @@ contract LiquidateMakerTest is Base {
         Capacity memory capAfter = perp.capacity();
         assertEq(maker1After.liquidity, maker1Before.liquidity - liquidityAmount);
         assertLt(maker1PosAfter.margin, maker1PosBefore.margin);
-        assertLt(capAfter.long, capBefore.long);
-        assertLt(capAfter.short, capBefore.short);
+        assertLe(capAfter.long, capBefore.long);
+        assertLe(capAfter.short, capBefore.short);
         uint256 paid = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT) - liquidationFeeRecipientBalanceBefore;
         assertGt(paid, 0);
         assertEq(perp.positionOwner(makerPos1Id), MAKER_1_HOLDER);
@@ -167,7 +167,7 @@ contract LiquidateMakerTest is Base {
         perp.touch();
 
         uint128 fullAmount = fullMakerLiquidity(makerPos1Id);
-        vm.expectRevert(LongUtilizationExceeded.selector);
+        vm.expectRevert(ShortCloseCapacityExceeded.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, fullAmount);
 
@@ -458,7 +458,7 @@ contract LiquidateMakerTest is Base {
         perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, liquidityAmount);
     }
 
-    function test_liquidateMaker_Reverts_LongUtilizationExceeded() public {
+    function test_liquidateMaker_Reverts_ConversionExceedsShortCloseCapacity() public {
         uint128 longCap = perp.capacity().long;
         taker1Params.perpDelta = longCap.toInt256() * 3 / 5;
 
@@ -479,12 +479,12 @@ contract LiquidateMakerTest is Base {
 
         uint128 liquidityAmount = fullMakerLiquidity(makerPos1Id);
 
-        vm.expectRevert(LongUtilizationExceeded.selector);
+        vm.expectRevert(ShortCloseCapacityExceeded.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, liquidityAmount);
     }
 
-    function test_liquidateMaker_Reverts_ShortUtilizationExceeded() public {
+    function test_liquidateMaker_AllowedAboveEconomicCapacity() public {
         uint128 shortCap = perp.capacity().short;
         taker2Params.perpDelta = -shortCap.toInt256() * 3 / 5;
 
@@ -505,9 +505,10 @@ contract LiquidateMakerTest is Base {
 
         uint128 liquidityAmount = fullMakerLiquidity(makerPos1Id);
 
-        vm.expectRevert(ShortUtilizationExceeded.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, liquidityAmount);
+        assertEq(perp.makerDetails(makerPos1Id).liquidity, 0);
+        assertGt(perp.openInterest().short, perp.capacity().short);
     }
 
     function test_liquidateMaker_SplitFeesTelescope_LongResidual() public {
@@ -571,10 +572,11 @@ contract LiquidateMakerTest is Base {
         // Maker 2 withdraws enough liquidity that only partial maker 1 removals fit.
         Maker memory maker1 = makerDetails(perp, makerPos1Id);
         Maker memory maker2 = makerDetails(perp, makerPos2Id);
-        uint128 headroom = perp.capacity().short - perp.openInterest().short;
-        uint128 targetHeadroom = maker1.capacity.short / 2;
+        (, uint128 shortClose) = perp.physicalCloseCapacity();
+        uint128 headroom = shortClose - perp.openInterest().short;
+        uint128 targetHeadroom = rawCapacity(perp, maker1).long / 2;
         uint128 maker2Removal =
-            uint128(uint256(maker2.liquidity) * (headroom - targetHeadroom) / maker2.capacity.short) + 1;
+            uint128(uint256(maker2.liquidity) * (headroom - targetHeadroom) / rawCapacity(perp, maker2).long) + 1;
         vm.prank(MAKER_2_HOLDER);
         perp.adjustMaker(
             AdjustMakerParams({
@@ -588,7 +590,7 @@ contract LiquidateMakerTest is Base {
         );
 
         uint128 fullAmount = fullMakerLiquidity(makerPos1Id);
-        vm.expectRevert(ShortUtilizationExceeded.selector);
+        vm.expectRevert(ShortCloseCapacityExceeded.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, fullAmount);
 

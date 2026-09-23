@@ -201,6 +201,11 @@ contract AdminTest is Base {
 
     function test_setPriceImpactModule() public {
         IPriceImpact newPriceImpact = IPriceImpact(makeAddr("newPriceImpact"));
+        vm.mockCall(
+            address(newPriceImpact),
+            abi.encodeWithSelector(IPriceImpact.sqrtPriceBounds.selector),
+            abi.encode(MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96)
+        );
         vm.prank(address(marketGovernor));
         perp.setPriceImpactModule(newPriceImpact);
         IPriceImpact priceImpact = perp.modules().priceImpact;

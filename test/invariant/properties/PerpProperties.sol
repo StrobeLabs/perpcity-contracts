@@ -17,6 +17,8 @@ import {
     WAD,
     ONE_DAY
 } from "../../../src/libraries/Constants.sol";
+import {UtilizationReference} from "../../utils/UtilizationReference.sol";
+import {PerpUtilizationLogic} from "../../../src/libraries/PerpUtilizationLogic.sol";
 import {AccountingToken} from "../../../src/AccountingToken.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -74,11 +76,23 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         return perp.accountedTvl() <= perp.tvlCap() + SOLVENCY_ROUNDING_TOLERANCE;
     }
 
-    /// @dev Capacity bound: open interest never exceeds available capacity.
-    function property_capacityGeqOi() internal view returns (bool) {
-        OpenInterest memory oi = perp.openInterest();
+    /// @dev Economic capacity depends only on current liquidity and the cached strict band.
+    function property_economicCapacityMatchesPositions() internal view returns (bool) {
+        (, uint160 price,,) = perp.poolState();
+        UtilizationBand memory band = perp.utilizationBand();
+        uint256 longX64;
+        uint256 shortX64;
+        uint256[] memory active = store.activePositions();
+        for (uint256 i; i < active.length; i++) {
+            Maker memory maker = perp.makerDetails(active[i]);
+            if (maker.liquidity == 0) continue;
+            (uint256 longPart, uint256 shortPart) = UtilizationReference.capacityX64(maker, price, band);
+            longX64 += longPart;
+            shortX64 += shortPart;
+        }
         Capacity memory cap = perp.capacity();
-        return oi.long <= cap.long && oi.short <= cap.short;
+        return _reconciles(cap.long, longX64 >> 64, active.length + 1)
+            && _reconciles(cap.short, shortX64 >> 64, active.length + 1);
     }
 
     /// @dev Close-liquidity bound: each side's open interest never exceeds the perp the pool can
@@ -253,26 +267,43 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         return perp.nextPosId() >= preNextPosId;
     }
 
-    /// @dev Open interest and capacity equal their active-position sums.
-    function property_oiAndCapacityMatchPositions() internal view returns (bool) {
+    /// @dev Open interest equals the sum of active taker balances.
+    function property_oiMatchesPositions() internal view returns (bool) {
         OpenInterest memory oi;
-        Capacity memory cap;
         uint256[] memory active = store.activePositions();
         for (uint256 i = 0; i < active.length; i++) {
             Maker memory maker = perp.makerDetails(active[i]);
-            if (maker.liquidity != 0) {
-                cap.long += maker.capacity.long;
-                cap.short += maker.capacity.short;
-                continue;
-            }
+            if (maker.liquidity != 0) continue;
             int128 perpBalance = perp.positions(active[i]).delta.amount0();
             if (perpBalance > 0) oi.long += uint128(perpBalance);
             else oi.short += uint128(-perpBalance);
         }
         OpenInterest memory ledgerOi = perp.openInterest();
-        Capacity memory ledgerCap = perp.capacity();
-        return oi.long == ledgerOi.long && oi.short == ledgerOi.short && cap.long == ledgerCap.long
-            && cap.short == ledgerCap.short;
+        return oi.long == ledgerOi.long && oi.short == ledgerOi.short;
+    }
+
+    /// @dev Accrued taker charges fund maker allocations and both realized and still-unsettled reserve claims.
+    function property_utilizationConserved() internal view returns (bool) {
+        Cumulatives memory cumls = perp.cumulatives();
+        uint256 charges = store.takerUtilSettled();
+        uint256 claims = store.makerUtilAllocated() + store.reserveUtilRealized();
+        uint256[] memory active = store.activePositions();
+        for (uint256 i; i < active.length; i++) {
+            if (perp.makerDetails(active[i]).liquidity != 0) continue;
+            Position memory pos = perp.positions(active[i]);
+            Taker memory taker = perp.takerDetails(active[i]);
+            int128 amount = pos.delta.amount0();
+            if (amount > 0) {
+                charges += uint256(uint128(amount))
+                    .fullMulDivUp(cumls.longUtilPaymentsX96 - taker.lastLongUtilPaymentsX96, Q96);
+            } else if (amount < 0) {
+                charges += uint256(-int256(amount))
+                    .fullMulDivUp(cumls.shortUtilPaymentsX96 - taker.lastShortUtilPaymentsX96, Q96);
+            }
+            claims += PerpUtilizationLogic.reserveAccrued(cumls, taker, amount);
+        }
+        uint256 dust = 2 * (store.utilizationAccrualCount() + store.utilizationSettlementCount() + active.length);
+        return charges >= claims && charges - claims <= dust;
     }
 
     /// @dev USDC custody: every unit that entered the market is still held by the Perp or the controller, or left
@@ -318,8 +349,9 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         return cumls.lpFeeGrowthGlobalX128 >= preCumls.lpFeeGrowthGlobalX128
             && cumls.longUtilPaymentsX96 >= preCumls.longUtilPaymentsX96
             && cumls.shortUtilPaymentsX96 >= preCumls.shortUtilPaymentsX96
-            && cumls.longUtilEarningsX96 >= preCumls.longUtilEarningsX96
-            && cumls.shortUtilEarningsX96 >= preCumls.shortUtilEarningsX96 && perp.rates().lastTouch >= preLastTouch;
+            && cumls.longReserveUtilPaymentsX96 >= preCumls.longReserveUtilPaymentsX96
+            && cumls.shortReserveUtilPaymentsX96 >= preCumls.shortReserveUtilPaymentsX96
+            && perp.rates().lastTouch >= preLastTouch;
     }
 
     /// @dev Claims are well formed: the releasable amount never exceeds what was escrowed, and the recipient is set.
@@ -366,7 +398,7 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         return ledger > derived ? ledger - derived <= tolerance : derived - ledger <= tolerance;
     }
 
-    /// @dev Mirror of PerpLogic.getAmount0X64 so the reference is derived independently of the ledger.
+    /// @dev Independent calculation of a range's live contribution.
     function _amount0X64(uint160 sqrtPriceAX96, uint160 sqrtPriceBX96, uint128 liquidity)
         internal
         pure

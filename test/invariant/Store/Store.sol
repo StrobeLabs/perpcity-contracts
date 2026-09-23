@@ -46,6 +46,25 @@ contract Store {
     uint256 public cumlInsuranceConsumed;
     uint256 public cumlBadDebtRepaid;
     uint256 public cumlInsuranceIn;
+    uint256 public makerUtilAllocated;
+    uint256 public reserveUtilRealized;
+    uint256 public takerUtilSettled;
+    uint256 public utilizationAccrualCount;
+    uint256 public utilizationSettlementCount;
+
+    function recordUtilizationAccrual(uint256 makerReward) external {
+        makerUtilAllocated += makerReward;
+        utilizationAccrualCount++;
+    }
+
+    function recordReserveUtilization(uint256 amount) external {
+        reserveUtilRealized += amount;
+    }
+
+    function recordTakerUtilization(uint256 amount) external {
+        takerUtilSettled += amount;
+        utilizationSettlementCount++;
+    }
 
     function addPosition(uint256 posId) external {
         if (_isActive[posId]) return;

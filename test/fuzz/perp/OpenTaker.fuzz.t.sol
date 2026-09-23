@@ -133,8 +133,7 @@ contract OpenTakerFuzzTest is BaseFuzz {
 
     function _isExpectedOpenTakerRevert(bytes4 sel) internal pure returns (bool) {
         return sel == MarginTooLow.selector || sel == ZeroDelta.selector || sel == MarginRatioTooLow.selector
-            || sel == MinAmtUnmet.selector || sel == LongUtilizationExceeded.selector
-            || sel == ShortUtilizationExceeded.selector || sel == PriceImpactTooHigh.selector
+            || sel == MinAmtUnmet.selector || sel == PriceImpactTooHigh.selector
             || sel == InsufficientLiquidityToFill.selector;
     }
 

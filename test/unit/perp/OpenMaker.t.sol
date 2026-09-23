@@ -51,18 +51,16 @@ contract OpenMakerTest is Base {
         assertEq(details.tickLower, MAKER_1_TICK_LOWER);
         assertEq(details.tickUpper, MAKER_1_TICK_UPPER);
         assertEq(details.liquidity, MAKER_1_LIQUIDITY);
-        assertGe(details.lastLongUtilEarningsX96, cumlsBefore.longUtilEarningsX96);
-        assertGe(details.lastShortUtilEarningsX96, cumlsBefore.shortUtilEarningsX96);
-        assertGt(details.capacity.long, 0);
-        assertGt(details.capacity.short, 0);
+        assertGt(makerCapacity(perp, details).long, 0);
+        assertGt(makerCapacity(perp, details).short, 0);
 
         // perp last touch timestamp
         assertEq(perp.rates().lastTouch, block.timestamp);
 
         // perp state
         Capacity memory cap = perp.capacity();
-        assertEq(cap.long, details.capacity.long);
-        assertEq(cap.short, details.capacity.short);
+        assertEq(cap.long, makerCapacity(perp, details).long);
+        assertEq(cap.short, makerCapacity(perp, details).short);
         assertEq(perp.solvencyState().totalMargin, MAKER_1_MARGIN);
     }
 
@@ -155,12 +153,12 @@ contract OpenMakerTest is Base {
         uint256 posId = perp.openMaker(maker1Params);
 
         Maker memory details = makerDetails(perp, posId);
-        assertGt(details.capacity.long, 0);
-        assertGt(details.capacity.short, 0);
+        assertGt(makerCapacity(perp, details).long, 0);
+        assertGt(makerCapacity(perp, details).short, 0);
     }
 
     function test_openMaker_SingleSidedCapacity() public {
-        // range fully below the current tick: long capacity is legitimately zero, short capacity is not
+        // Below-price liquidity supports long closes only.
         maker1Params.tickLower = MAKER_2_TICK_LOWER;
         maker1Params.tickUpper = MAKER_1_TICK_LOWER;
         maker1Params.liquidity = 100000000;
@@ -169,8 +167,8 @@ contract OpenMakerTest is Base {
         uint256 posId = perp.openMaker(maker1Params);
 
         Maker memory details = makerDetails(perp, posId);
-        assertEq(details.capacity.long, 0);
-        assertGt(details.capacity.short, 0);
+        assertGt(makerCapacity(perp, details).long, 0);
+        assertEq(makerCapacity(perp, details).short, 0);
     }
 
     function test_openMaker_Reverts_MaxAmtExceeded() public {

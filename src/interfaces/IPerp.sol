@@ -9,6 +9,7 @@ import {IPricing} from "./modules/IPricing.sol";
 import {IPriceImpact} from "./modules/IPriceImpact.sol";
 import {IMarginRatios} from "./modules/IMarginRatios.sol";
 import {
+    UtilizationBand,
     AdjustMakerParams,
     AdjustTakerParams,
     Capacity,
@@ -93,12 +94,15 @@ interface IPerp {
     /// @notice The market's open interest.
     function openInterest() external view returns (OpenInterest memory);
 
-    /// @notice The market's maker capacity accounting.
+    /// @notice Current strict-band closing capacity for utilization fees; not an open-interest limit.
     function capacity() external view returns (Capacity memory);
+
+    /// @notice Returns the strict price band cached for the current utilization-fee period.
+    function utilizationBand() external view returns (UtilizationBand memory);
 
     /// @notice The perp amounts the pool can physically execute in each closing direction, floored to whole
     /// atoms and saturating at uint128. Each side's open interest must stay within it after every pool
-    /// mutation; unlike the add-time capacity(), it tracks live liquidity.
+    /// mutation, independently of utilization-fee eligibility.
     /// @dev V4 rounds each swap segment in the pool's favour: shortClose can exceed fillable buy depth by a
     /// few atoms (growing with swap count); longClose only understates. A full close or liquidation at exact
     /// oi.short == shortClose can then revert InsufficientLiquidityToFill; retry a few atoms smaller or add

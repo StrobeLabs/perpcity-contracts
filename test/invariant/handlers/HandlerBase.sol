@@ -16,7 +16,10 @@ import {
     LossSocialized,
     TakerAdjusted,
     TakerClosed,
-    TakerOpened
+    TakerOpened,
+    TakerBackstopped,
+    UtilizationAccrued,
+    UtilizationReserveRealized
 } from "../../../src/libraries/Events.sol";
 
 abstract contract HandlerBase is Setup, StdUtils {
@@ -84,8 +87,21 @@ abstract contract HandlerBase is Setup, StdUtils {
                 (,, SwapResult memory sr) = abi.decode(data, (uint256, uint128, SwapResult));
                 store.addInsuranceIn(sr.insuranceFeeAmt);
             } else if (sig == TakerAdjusted.selector || sig == TakerClosed.selector) {
-                (,, SwapResult memory sr,,) = abi.decode(data, (uint256, int128, SwapResult, int256, uint256));
+                (,, SwapResult memory sr,, uint256 util) =
+                    abi.decode(data, (uint256, int128, SwapResult, int256, uint256));
                 store.addInsuranceIn(sr.insuranceFeeAmt);
+                store.recordTakerUtilization(util);
+            } else if (sig == TakerBackstopped.selector) {
+                (,,,, uint256 util) = abi.decode(data, (uint256, uint128, address, int256, uint256));
+                store.recordTakerUtilization(util);
+            } else if (sig == UtilizationReserveRealized.selector) {
+                (uint256 amount,,) = abi.decode(data, (uint256, uint256, uint256));
+                store.addInsuranceIn(amount);
+                store.recordReserveUtilization(amount);
+            } else if (sig == UtilizationAccrued.selector) {
+                (,,,, uint256 longReward, uint256 shortReward,,) =
+                    abi.decode(data, (uint128, uint128, uint128, uint128, uint256, uint256, uint256, uint256));
+                store.recordUtilizationAccrual(longReward + shortReward);
             }
         }
     }

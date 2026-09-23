@@ -6,6 +6,8 @@ import "./Events.sol";
 import "./Constants.sol";
 import "./Structs.sol";
 import {PerpAmmLogic} from "./PerpAmmLogic.sol";
+import {PerpUtilizationLogic} from "./PerpUtilizationLogic.sol";
+import {PerpTickLogic} from "./PerpTickLogic.sol";
 import {PerpFundingLogic} from "./PerpFundingLogic.sol";
 import {IWithdrawalController} from "../interfaces/IWithdrawalController.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -41,9 +43,8 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 ///
 /// @dev MAKER POSITIONS
 /// Makers provide passive Uniswap V4 liquidity over a tick range. The resulting accounting-token deltas are recorded as
-/// the maker's position inventory or debt, and the position's liquidity contributes long and short capacity that taker
-/// open interest can consume. Makers earn LP fees from in-range taker volume and utilization earnings from capacity
-/// consumed by takers.
+/// the maker's position inventory or debt. Makers earn swap fees and utilization rewards through the same LP-fee
+/// growth accumulator; utilization rewards reflect closing liquidity inside the cached strict price-impact band.
 ///
 /// Maker funding is tracked with cumulative values at initialized ticks. As swaps cross ticks, PerpLogic updates tick
 /// funding state so maker range exposure can be settled later. When a maker removes all liquidity, any remaining USD
@@ -52,8 +53,8 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 ///
 /// @dev TAKER POSITIONS
 /// Takers use AMM swaps to buy or sell perp exposure. Positive perp delta is long exposure; negative perp delta is
-/// short exposure. Taker open interest is updated from the position's signed perp balance and must remain within maker
-/// supplied capacity. Amount limits bound the USD paid on buys or received on sells, and maxTotalFee bounds swap fees.
+/// short exposure. Taker open interest must remain within physical closing capacity. Economic capacity only sets fees.
+/// Amount limits bound the USD paid on buys or received on sells, and maxTotalFee bounds swap fees.
 ///
 /// Taker swaps are all-or-nothing: if the AMM does not fill the requested perp delta exactly, the trade reverts. Closing
 /// a taker position requires reducing perp exposure to zero; remaining USD equity is paid out or bad debt is accounted.
@@ -71,7 +72,9 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 ///
 /// Funding is settled against position margin when a position is adjusted, liquidated, backstopped, closed, or
 /// converted. Positive settled funding is subtracted from margin; negative settled funding credits margin. Utilization
-/// payments are charged to takers over time and credited to makers that supplied consumed capacity.
+/// payments reward eligible closing liquidity up to min(OI, economic capacity). The remainder accrues as a reserve
+/// receivable, realized only when the taker settles: bad debt first, then insurance. Zero capacity uses the full
+/// utilization bucket and directs all payments to reserve. Bands and allocations refresh prospectively after accrual.
 /// Funding uses a separate Q96 base ledger so V4's integer principal rounding cannot turn fragmented maker liquidity
 /// into unfunded claims. Aggregate maker inventory is tracked through swaps and any residual is lazily reconciled over
 /// active maker liquidity; settlement rounds toward positive assessments, so quote-atom dust remains protocol-side.
@@ -141,20 +144,18 @@ import {ModifyLiquidityParams as LiqParams} from "@uniswap/v4-core/src/types/Poo
 /// Partial taker liquidation compares pre and post-health using the same snap.markPrice. The liquidation swap may
 /// refresh AMM rate but does not evaluate the remaining exposure using the latest price.
 ///
-/// Risk checks also enforce utilization bounds, physical close-capacity bounds, and price-impact bounds. Trades or
-/// liquidity removals revert if they would leave taker open interest above available capacity. Swaps revert if the
-/// post-swap AMM price is outside the sqrt-price bounds returned by the PriceImpact module, relaxed on whichever side
+/// Risk checks enforce physical close-capacity and price-impact bounds. Trades or liquidity removals revert if they
+/// would leave taker open interest above physical closing capacity. Swaps revert if the post-swap AMM price is outside
+/// the sqrt-price bounds returned by the PriceImpact module, relaxed on whichever side
 /// excludes the pre-swap price so that an AMM stranded outside the band can still converge on the mark (see
 /// IPriceImpact).
 ///
 /// @dev PHYSICAL CLOSE CAPACITY
-/// Stored capacity keeps each range's add-time classification, so after the AMM moves, fresh wrong-direction
-/// liquidity could replace the stored number of a range that physically backs an existing close. A separate X64
-/// ledger therefore tracks the perp the pool can actually execute in each closing direction: maker liquidity changes
-/// credit or debit their contribution classified at the current AMM price, and every taker swap rotates its filled
+/// An X64 ledger tracks the perp the pool can execute in each closing direction, independently of fee eligibility.
+/// Maker changes credit or debit their contribution at the current AMM price, and every taker swap rotates its filled
 /// amount between the two directions. After every pool mutation and OI change, both sides of open interest must stay
-/// within the ledger (checkPhysicalCapacity) or the action reverts. Stored capacity remains the utilization-economics
-/// limit, and closes always pass on their own side because the rotation credits exactly what they consume in OI.
+/// within the ledger (checkPhysicalCapacity) or the action reverts. Closes pass on their own side because rotation
+/// credits exactly what they consume in OI.
 ///
 /// That guarantee covers the checks, not the fill: V4 rounds each swap segment in the pool's favour, so
 /// executable short-close (buy) depth can sit a few atoms below shortCloseX64 (a gap that grows with swap count),
@@ -195,7 +196,6 @@ library PerpLogic {
         (uint256 longX64, uint256 shortX64) = calcCapacityX64(snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity);
         Capacity memory cap = Capacity((longX64 >> 64).toUint128(), (shortX64 >> 64).toUint128());
         checkCapacityIncrement(cap);
-        updateCapacity(s, cap, true);
         updatePhysicalCapacity(s, longX64, shortX64, true);
 
         Position memory pos =
@@ -210,11 +210,6 @@ library PerpLogic {
             tickUpper: p.tickUpper,
             liquidity: p.liquidity,
             lastLpFeeGrowthInsideX128: lpFeeGrowthInside(s, p.tickLower, p.tickUpper, snap.tick),
-            lastLongUtilEarningsX96: s.cumls.longUtilEarningsX96,
-            lastShortUtilEarningsX96: s.cumls.shortUtilEarningsX96,
-            capacity: cap,
-            capacityLongRemX64: uint64(longX64),
-            capacityShortRemX64: uint64(shortX64),
             lastCumlFunding: makerCumlFunding(s, p.tickLower, p.tickUpper, snap.tick),
             lastFundingCorrectionX128: s.cumls.fundingCorrectionX128
         });
@@ -232,7 +227,7 @@ library PerpLogic {
             postVal: val
         });
 
-        refreshRatesAndEmas(s, snap.spots, snap.emas);
+        refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
         transferMargin(s, p.margin.toInt128(), address(this));
         emit MakerOpened(posId, p.holder);
     }
@@ -257,11 +252,11 @@ library PerpLogic {
         uint160 sqrtPu = TickMath.getSqrtPriceAtTick(maker.tickUpper);
 
         MakerFunding memory makerFunding = makerCumlFunding(s, maker.tickLower, maker.tickUpper, snap.tick);
-        MakerTimeFees memory timeFees = makerFeesAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
+        int256 funding = makerFundingAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
 
         int256 preSettledMargin;
         unchecked {
-            preSettledMargin = pos.margin.toInt256() + lpFees.toInt256() - timeFees.total;
+            preSettledMargin = pos.margin.toInt256() + lpFees.toInt256() - funding;
         }
         Delta oldDelta = pos.delta;
 
@@ -274,8 +269,6 @@ library PerpLogic {
         unchecked {
             maker.liquidity = (oldLiquidity.toInt128() + p.liquidityDelta).toUint256().toUint128();
         }
-        maker.lastLongUtilEarningsX96 = s.cumls.longUtilEarningsX96;
-        maker.lastShortUtilEarningsX96 = s.cumls.shortUtilEarningsX96;
         maker.lastCumlFunding = makerFunding;
         maker.lastFundingCorrectionX128 = s.cumls.fundingCorrectionX128;
         maker.lastLpFeeGrowthInsideX128 = lpFeeGrowthInsideX128;
@@ -287,13 +280,10 @@ library PerpLogic {
         if (p.liquidityDelta > 0) {
             (uint256 longX64, uint256 shortX64) =
                 calcCapacityX64(snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidityDelta.abs().toUint128());
-            // reject on the increment's own whole-atom part so dust additions cannot ride remainder carry
             checkCapacityIncrement(Capacity((longX64 >> 64).toUint128(), (shortX64 >> 64).toUint128()));
-            updateCapacity(s, creditCapacityX64(maker, longX64, shortX64), true);
             updatePhysicalCapacity(s, longX64, shortX64, true);
         } else if (p.liquidityDelta < 0) {
             uint128 removedLiquidity = p.liquidityDelta.abs().toUint128();
-            updateCapacity(s, prorateCapacityX64(maker, removedLiquidity, oldLiquidity), false);
             (uint256 longX64, uint256 shortX64) = calcCapacityX64(snap.sqrtAmmPrice, sqrtPl, sqrtPu, removedLiquidity);
             updatePhysicalCapacity(s, longX64, shortX64, false);
         }
@@ -322,16 +312,7 @@ library PerpLogic {
 
             s.positions[p.posId] = pos;
             s.makers[p.posId] = maker;
-            emit MakerAdjusted(
-                p.posId,
-                owner,
-                p.marginDelta,
-                p.liquidityDelta,
-                timeFees.funding,
-                timeFees.longUtil,
-                timeFees.shortUtil,
-                lpFees
-            );
+            emit MakerAdjusted(p.posId, owner, p.marginDelta, p.liquidityDelta, funding, 0, 0, lpFees);
         } else {
             deleteTicks(s, poolId, maker.tickLower, maker.tickUpper);
 
@@ -356,16 +337,7 @@ library PerpLogic {
                 s.positions[p.posId] = pos;
                 s.takers[p.posId] = taker;
                 updateOpenInterest(s, 0, pos.delta.amount0());
-                emit MakerConverted(
-                    p.posId,
-                    owner,
-                    p.marginDelta,
-                    p.liquidityDelta,
-                    timeFees.funding,
-                    timeFees.longUtil,
-                    timeFees.shortUtil,
-                    lpFees
-                );
+                emit MakerConverted(p.posId, owner, p.marginDelta, p.liquidityDelta, funding, 0, 0, lpFees);
             } else {
                 int256 equity;
                 unchecked {
@@ -374,16 +346,7 @@ library PerpLogic {
                 if (equity < 0) revert NegativeMargin();
                 transferMargin(s, -equity.toInt128(), msg.sender);
                 burn = true;
-                emit MakerClosed(
-                    p.posId,
-                    owner,
-                    p.marginDelta,
-                    p.liquidityDelta,
-                    timeFees.funding,
-                    timeFees.longUtil,
-                    timeFees.shortUtil,
-                    lpFees
-                );
+                emit MakerClosed(p.posId, owner, p.marginDelta, p.liquidityDelta, funding, 0, 0, lpFees);
                 PerpFundingLogic.clearBase(s.fundingState, pos);
                 delete s.positions[p.posId];
             }
@@ -391,7 +354,7 @@ library PerpLogic {
             delete s.makers[p.posId];
         }
 
-        refreshRatesAndEmas(s, snap.spots, snap.emas);
+        refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
     }
 
     function openTaker(PerpStorage storage s, PoolId poolId, OpenTakerParams calldata p)
@@ -402,12 +365,6 @@ library PerpLogic {
         if (p.perpDelta == 0) revert ZeroDelta();
         posId = s.nextPosId++;
 
-        // The post-open OI is fully determined by p.perpDelta, so capacity-exceeding opens are
-        // rejected before paying for the swap. Exact: nothing before updateOpenInterest changes
-        // oi or cap, and the swap fills perpDelta all-or-nothing. The post-swap check in
-        // updateOpenInterest remains the authoritative state update.
-        checkUtilization(nextOpenInterest(s.oi, 0, p.perpDelta), s.cap);
-
         Snapshot memory snap = accrue(s, poolId);
 
         // Transfer margin to this protocol.
@@ -417,7 +374,7 @@ library PerpLogic {
         checkTakerAmountLimits(sr.delta, p.amt1Limit);
         if (sr.totalFeeAmt.toUint256() > p.maxTotalFee) revert MaxTotalFeeExceeded();
 
-        applyTakerSwapState(s, snap, 0, sr.delta.amount0(), sr);
+        applyTakerSwapState(s, poolId, snap, 0, sr.delta.amount0(), sr);
 
         int256 netMargin;
         unchecked {
@@ -459,12 +416,6 @@ library PerpLogic {
         Position memory pos = s.positions[p.posId];
         Taker memory taker = s.takers[p.posId];
 
-        // Same pre-swap rejection as openTaker: the post-adjust OI is fully determined by the
-        // current delta and p.perpDelta before the swap runs.
-        if (p.perpDelta != 0) {
-            checkUtilization(nextOpenInterest(s.oi, pos.delta.amount0(), pos.delta.amount0() + p.perpDelta), s.cap);
-        }
-
         Snapshot memory snap = accrue(s, poolId);
 
         if (p.marginDelta > 0) transferMargin(s, p.marginDelta, msg.sender);
@@ -475,9 +426,10 @@ library PerpLogic {
 
         int128 oldPerpBalance = pos.delta.amount0();
         Delta netDelta = pos.delta + sr.delta;
-        applyTakerSwapState(s, snap, oldPerpBalance, netDelta.amount0(), sr);
+        applyTakerSwapState(s, poolId, snap, oldPerpBalance, netDelta.amount0(), sr);
 
         (int256 accruedFees, int256 funding, uint256 util) = takerFeesAccrued(s, taker, pos);
+        uint256 reserveCredit = realizeReserve(s, p.posId, taker, pos.delta.amount0());
         int256 preSettledMargin;
         int256 netMargin;
         unchecked {
@@ -485,6 +437,7 @@ library PerpLogic {
             netMargin = preSettledMargin + p.marginDelta - sr.totalFeeAmt;
         }
         removeSwapFeesFromMargin(s, sr);
+        removeReserveFromMargin(s, reserveCredit);
 
         (uint256 preVal, int256 prePnl) = valPnl(pos.delta, snap.markPrice);
 
@@ -533,7 +486,7 @@ library PerpLogic {
 
     function touch(PerpStorage storage s, PoolId poolId) external {
         Snapshot memory snap = accrue(s, poolId);
-        refreshRatesAndEmas(s, snap.spots, snap.emas);
+        refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
     }
 
     function donate(PerpStorage storage s, uint128 amount) external {
@@ -559,8 +512,11 @@ library PerpLogic {
     function accrue(PerpStorage storage s, PoolId poolId, uint128 index) public returns (Snapshot memory snap) {
         Cumulatives memory cumls;
         (snap, cumls) = previewAccrue(s, poolId, index);
+        uint256 longFeeX96 = cumls.longUtilPaymentsX96 - s.cumls.longUtilPaymentsX96;
+        uint256 shortFeeX96 = cumls.shortUtilPaymentsX96 - s.cumls.shortUtilPaymentsX96;
         s.cumls = cumls;
-        emit CumulativesAccrued(cumls);
+        PerpUtilizationLogic.accrue(s, poolId, longFeeX96, shortFeeX96);
+        emit CumulativesAccrued(s.cumls);
     }
 
     /// @dev View core of accrue: computes the snapshot and the cumulatives accrued to the current block in memory,
@@ -609,31 +565,40 @@ library PerpLogic {
             cumls.shortUtilPaymentsX96 += shortUtilFeesAccrued;
         }
 
-        unchecked {
-            if (s.cap.long != 0) cumls.longUtilEarningsX96 += longUtilFeesAccrued.fullMulDiv(s.oi.long, s.cap.long);
-            if (s.cap.short != 0) {
-                cumls.shortUtilEarningsX96 += shortUtilFeesAccrued.fullMulDiv(s.oi.short, s.cap.short);
-            }
-        }
+        (, uint256 longReserveX96) = PerpUtilizationLogic.split(longUtilFeesAccrued, s.oi.long, s.cap.long);
+        (, uint256 shortReserveX96) = PerpUtilizationLogic.split(shortUtilFeesAccrued, s.oi.short, s.cap.short);
+        cumls.longReserveUtilPaymentsX96 += longReserveX96;
+        cumls.shortReserveUtilPaymentsX96 += shortReserveX96;
     }
 
-    function refreshRatesAndEmas(PerpStorage storage s, PricePair memory newSpots, PricePair memory newEmas) public {
+    function refreshRatesAndEmas(
+        PerpStorage storage s,
+        PoolId poolId,
+        PricePair memory newSpots,
+        PricePair memory newEmas
+    ) public {
         Rates memory newRates;
 
         newRates.lastTouch = uint40(block.timestamp);
         s.emas = newEmas;
         newRates.lastMark = markPrice(s.modules.pricing, newSpots, s.emas);
 
+        PerpUtilizationLogic.refresh(s, poolId, newRates.lastMark, newSpots, newEmas);
+
         // Utilization is intentionally floored to E6 precision before it reaches the fees module. The discarded
         // fraction is strictly less than one ppm, and positive utilization below one ppm is represented as zero.
-        uint256 longUtil = s.cap.long == 0 ? type(uint24).max : s.oi.long.fullMulDiv(E6, s.cap.long);
-        uint256 shortUtil = s.cap.short == 0 ? type(uint24).max : s.oi.short.fullMulDiv(E6, s.cap.short);
+        uint256 longUtil = utilization(s.oi.long, s.cap.long);
+        uint256 shortUtil = utilization(s.oi.short, s.cap.short);
 
         (newRates.longUtilFeePerDay, newRates.shortUtilFeePerDay) = s.modules.fees.utilFees(longUtil, shortUtil);
         newRates.fundingPerDay = s.modules.funding.funding(newSpots, s.emas, newRates.lastMark);
 
         s.rates = newRates;
         emit RatesAndEmasRefreshed(newRates, s.emas);
+    }
+
+    function utilization(uint128 oi, uint128 capacity) internal pure returns (uint256) {
+        return capacity == 0 ? E6 : uint256(oi).fullMulDiv(E6, capacity).min(E6);
     }
 
     function calcEmas(PricePair memory prevEmas, PricePair memory spotObs, uint256 emaWindow, uint256 dt)
@@ -797,105 +762,30 @@ library PerpLogic {
         cap.short = (shortX64 >> 64).toUint128();
     }
 
-    /// @dev calcCapacity at X64 sub-atom precision. The whole-atom part (>> 64) matches the floored
-    /// uint128 capacity exactly; the fraction is carried in the maker's capacity remainders so
-    /// liquidity round trips conserve capacity.
+    /// @dev Full-range token0 amounts at X64 precision: above-price first, below-price second.
     function calcCapacityX64(uint160 sqrtAmmPrice, uint160 sqrtPriceLower, uint160 sqrtPriceUpper, uint128 liquidity)
         internal
         pure
         returns (uint256 longX64, uint256 shortX64)
     {
         if (sqrtAmmPrice <= sqrtPriceLower) {
-            longX64 = getAmount0X64(sqrtPriceLower, sqrtPriceUpper, liquidity);
+            longX64 = PerpTickLogic.getAmount0X64(sqrtPriceLower, sqrtPriceUpper, liquidity);
         } else if (sqrtAmmPrice < sqrtPriceUpper) {
-            longX64 = getAmount0X64(sqrtAmmPrice, sqrtPriceUpper, liquidity);
-            shortX64 = getAmount0X64(sqrtPriceLower, sqrtAmmPrice, liquidity);
+            longX64 = PerpTickLogic.getAmount0X64(sqrtAmmPrice, sqrtPriceUpper, liquidity);
+            shortX64 = PerpTickLogic.getAmount0X64(sqrtPriceLower, sqrtAmmPrice, liquidity);
         } else {
-            shortX64 = getAmount0X64(sqrtPriceLower, sqrtPriceUpper, liquidity);
+            shortX64 = PerpTickLogic.getAmount0X64(sqrtPriceLower, sqrtPriceUpper, liquidity);
         }
     }
 
-    /// @dev LiquidityAmounts.getAmount0ForLiquidity at X64 precision. Mirrors the v4 formula
-    /// (mulDiv(liquidity << 96, sqrtB - sqrtA, sqrtB) / sqrtA) with the final division carried out
-    /// at X64, so (result >> 64) equals the v4 floored amount exactly.
-    function getAmount0X64(uint160 sqrtPriceAX96, uint160 sqrtPriceBX96, uint128 liquidity)
-        internal
-        pure
-        returns (uint256)
-    {
-        uint256 intermediate = (uint256(liquidity) << 96).fullMulDiv(sqrtPriceBX96 - sqrtPriceAX96, sqrtPriceBX96);
-        return intermediate.fullMulDiv(1 << 64, sqrtPriceAX96);
-    }
-
-    /// @dev Credits an X64 capacity increment to the maker, carrying sub-atom remainders, and
-    /// returns the whole-atom capacity added (including remainder carry) for the global update.
-    function creditCapacityX64(Maker memory maker, uint256 longX64, uint256 shortX64)
-        internal
-        pure
-        returns (Capacity memory added)
-    {
-        unchecked {
-            uint256 longTotal = longX64 + maker.capacityLongRemX64;
-            uint256 shortTotal = shortX64 + maker.capacityShortRemX64;
-            added.long = (longTotal >> 64).toUint128();
-            added.short = (shortTotal >> 64).toUint128();
-            maker.capacityLongRemX64 = uint64(longTotal);
-            maker.capacityShortRemX64 = uint64(shortTotal);
-            maker.capacity.long += added.long;
-            maker.capacity.short += added.short;
-        }
-    }
-
-    /// @dev Prorates the maker's capacity (including sub-atom remainders) for a liquidity removal
-    /// and returns the whole-atom capacity removed for the global update. The remaining capacity is
-    /// floored at X64 granularity, so the removed side keeps the conservative rounding direction
-    /// while remove/add round trips conserve whole-atom capacity.
-    function prorateCapacityX64(Maker memory maker, uint128 removedLiquidity, uint128 oldLiquidity)
-        internal
-        pure
-        returns (Capacity memory removed)
-    {
-        if (removedLiquidity == oldLiquidity) {
-            removed = maker.capacity;
-            maker.capacity = Capacity(0, 0);
-            maker.capacityLongRemX64 = 0;
-            maker.capacityShortRemX64 = 0;
-            return removed;
-        }
-
-        uint128 remainingLiquidity;
-        unchecked {
-            remainingLiquidity = oldLiquidity - removedLiquidity;
-        }
-        uint256 longRemaining = ((uint256(maker.capacity.long) << 64) | maker.capacityLongRemX64)
-        .fullMulDiv(remainingLiquidity, oldLiquidity);
-        uint256 shortRemaining = ((uint256(maker.capacity.short) << 64) | maker.capacityShortRemX64)
-        .fullMulDiv(remainingLiquidity, oldLiquidity);
-
-        unchecked {
-            removed.long = maker.capacity.long - uint128(longRemaining >> 64);
-            removed.short = maker.capacity.short - uint128(shortRemaining >> 64);
-            maker.capacity.long = uint128(longRemaining >> 64);
-            maker.capacity.short = uint128(shortRemaining >> 64);
-            maker.capacityLongRemX64 = uint64(longRemaining);
-            maker.capacityShortRemX64 = uint64(shortRemaining);
-        }
-    }
-
-    /// @dev Rejects liquidity additions whose recorded capacity increment floors to zero on both sides. Such
-    /// "shadow" liquidity would earn LP fees from taker volume while being invisible to utilization accounting.
-    /// Out-of-range or near-bound positions legitimately have one zero side, so only both-zero is rejected.
+    /// @dev Preserve the minimum whole-perp contribution required for liquidity additions.
     function checkCapacityIncrement(Capacity memory cap) internal pure {
         if (cap.long == 0 && cap.short == 0) revert ZeroCapacity();
     }
 
-    function checkUtilization(OpenInterest memory oi, Capacity memory cap) internal pure {
-        if (oi.long > cap.long) revert LongUtilizationExceeded();
-        if (oi.short > cap.short) revert ShortUtilizationExceeded();
-    }
-
     function applyTakerSwapState(
         PerpStorage storage s,
+        PoolId poolId,
         Snapshot memory snap,
         int128 oldPerpDelta,
         int128 newPerpDelta,
@@ -903,7 +793,7 @@ library PerpLogic {
     ) internal {
         updateOpenInterest(s, oldPerpDelta, newPerpDelta);
         PricePair memory newSpots = PricePair(uint128(sr.ammPrice), snap.spots.index);
-        refreshRatesAndEmas(s, newSpots, snap.emas);
+        refreshRatesAndEmas(s, poolId, newSpots, snap.emas);
     }
 
     function removeSwapFeesFromMargin(PerpStorage storage s, SwapResult memory sr) internal {
@@ -918,10 +808,27 @@ library PerpLogic {
         emit SwapFeesRemovedFromMargin(feeAmt, s.solvencyState.totalMargin);
     }
 
+    function realizeReserve(PerpStorage storage s, uint256 posId, Taker memory taker, int128 perpDelta)
+        internal
+        returns (uint256 insuranceCredit)
+    {
+        uint256 amount = PerpUtilizationLogic.reserveAccrued(s.cumls, taker, perpDelta);
+        if (amount == 0) return 0;
+        insuranceCredit = PerpAmmLogic.creditInsurance(s.solvencyState, amount);
+        s.feeFund.insurance += insuranceCredit.toUint80();
+        emit UtilizationReserveRealized(posId, amount, amount - insuranceCredit, insuranceCredit);
+    }
+
+    /// @dev Finalize after rescue deposits or terminal loss coverage, before any payout.
+    function removeReserveFromMargin(PerpStorage storage s, uint256 insuranceCredit) internal {
+        if (insuranceCredit == 0) return;
+        s.solvencyState.totalMargin -= insuranceCredit.toUint128();
+        emit UtilizationReserveRemovedFromMargin(insuranceCredit, s.solvencyState.totalMargin);
+    }
+
     function updateOpenInterest(PerpStorage storage s, int128 oldPerpDelta, int128 newPerpDelta) internal {
         OpenInterest memory openInterest = nextOpenInterest(s.oi, oldPerpDelta, newPerpDelta);
 
-        checkUtilization(openInterest, s.cap);
         checkPhysicalCapacity(openInterest, s.physicalCap);
         s.oi = openInterest;
         emit OpenInterestUpdated(openInterest);
@@ -1019,27 +926,27 @@ library PerpLogic {
         }
     }
 
-    function makerFeesAccrued(
+    function makerFundingAccrued(
         PerpStorage storage s,
         Position memory pos,
         Maker memory maker,
         MakerFunding memory makerFunding,
         uint160 sqrtPriceL,
         uint160 sqrtPriceU
-    ) internal view returns (MakerTimeFees memory timeFees) {
-        return makerFeesAccrued(s.cumls, pos, maker, makerFunding, sqrtPriceL, sqrtPriceU);
+    ) internal view returns (int256 funding) {
+        return makerFundingAccrued(s.cumls, pos, maker, makerFunding, sqrtPriceL, sqrtPriceU);
     }
 
     /// @dev Memory-cumulatives variant shared with previewPosition, which settles against cumulatives accrued in
     /// memory by previewAccrue rather than storage.
-    function makerFeesAccrued(
+    function makerFundingAccrued(
         Cumulatives memory cumls,
         Position memory pos,
         Maker memory maker,
         MakerFunding memory makerFunding,
         uint160 sqrtPriceL,
         uint160 sqrtPriceU
-    ) internal pure returns (MakerTimeFees memory timeFees) {
+    ) internal pure returns (int256 funding) {
         int256 baseFunding = pos.fundingBaseX96.sFullMulDiv(cumls.fundingX96 - pos.lastCumlFundingX96, Q192, true);
 
         int256 perpAmtBelowX96 = maker.liquidity.toInt256()
@@ -1058,16 +965,7 @@ library PerpLogic {
             .sFullMulDiv(cumls.fundingCorrectionX128 - maker.lastFundingCorrectionX128, Q128, true);
 
         unchecked {
-            timeFees.funding = baseFunding + fundingBelow + fundingWithin + fundingCorrection;
-        }
-
-        timeFees.longUtil =
-            maker.capacity.long.fullMulDiv(cumls.longUtilEarningsX96 - maker.lastLongUtilEarningsX96, Q96);
-        timeFees.shortUtil =
-            maker.capacity.short.fullMulDiv(cumls.shortUtilEarningsX96 - maker.lastShortUtilEarningsX96, Q96);
-
-        unchecked {
-            timeFees.total = timeFees.funding - (timeFees.longUtil + timeFees.shortUtil).toInt256();
+            funding = baseFunding + fundingBelow + fundingWithin + fundingCorrection;
         }
     }
 
@@ -1079,7 +977,7 @@ library PerpLogic {
         return takerFeesAccrued(s.cumls, taker, pos);
     }
 
-    /// @dev Memory-cumulatives variant shared with previewPosition (see makerFeesAccrued).
+    /// @dev Memory-cumulatives variant shared with previewPosition (see makerFundingAccrued).
     function takerFeesAccrued(Cumulatives memory cumls, Taker memory taker, Position memory pos)
         internal
         pure
@@ -1158,7 +1056,7 @@ library PerpLogic {
         return makerCumlFunding(s, s.cumls, lowerTick, upperTick, currentTick);
     }
 
-    /// @dev Memory-cumulatives variant shared with previewPosition (see makerFeesAccrued). Tick checkpoints are
+    /// @dev Memory-cumulatives variant shared with previewPosition (see makerFundingAccrued). Tick checkpoints are
     /// unaffected by lazy accrual, so they are always read from storage.
     function makerCumlFunding(
         PerpStorage storage s,
@@ -1201,7 +1099,12 @@ library PerpLogic {
     }
 
     function currentTaker(PerpStorage storage s) internal view returns (Taker memory) {
-        return Taker(s.cumls.longUtilPaymentsX96, s.cumls.shortUtilPaymentsX96);
+        return Taker(
+            s.cumls.longUtilPaymentsX96,
+            s.cumls.shortUtilPaymentsX96,
+            s.cumls.longReserveUtilPaymentsX96,
+            s.cumls.shortReserveUtilPaymentsX96
+        );
     }
 
     function markPrice(IPricing pricing, PricePair memory spots, PricePair memory emas)
@@ -1210,23 +1113,6 @@ library PerpLogic {
         returns (uint256)
     {
         return pricing.fairPrice(spots.ammPrice, spots.index, emas.ammPrice, emas.index);
-    }
-
-    function updateCapacity(PerpStorage storage s, Capacity memory cap, bool add) internal {
-        Capacity memory nextCapacity = s.cap;
-        unchecked {
-            if (add) {
-                nextCapacity.long += cap.long;
-                nextCapacity.short += cap.short;
-            } else {
-                nextCapacity.long -= cap.long;
-                nextCapacity.short -= cap.short;
-            }
-        }
-        s.cap = nextCapacity;
-
-        checkUtilization(s.oi, nextCapacity);
-        emit CapacityUpdated(nextCapacity);
     }
 
     /// @dev Applies a maker liquidity change to the physical ledger and enforces close coverage on the
