@@ -63,6 +63,11 @@ contract BackstopTakerTest is Base {
 
         assertEq(USDC.balanceOf(LIQUIDATOR), liquidatorBalanceBefore - BACKSTOP_MARGIN);
         assertEq(perp.positionOwner(takerPos1Id), BACKSTOP_RECIPIENT);
+        assertEq(
+            perp.positions(takerPos1Id).lastCumlFundingX96,
+            perp.cumulatives().fundingX96,
+            "funding checkpoint must advance"
+        );
     }
 
     function test_backstopTaker_SelfRecipientPreservesOwnership() public {

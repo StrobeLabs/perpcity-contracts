@@ -252,11 +252,11 @@ contract UtilizationTest is Base {
     function test_virtualTraversal_HandlesEmptyGapAndMultipleInitializedRanges() public {
         _taker(100_000);
         (int24 currentTick,,,) = perp.poolState();
-        int24 anchor = currentTick / TICK_SPACING * TICK_SPACING;
-        uint256 first = _maker(anchor - 150, anchor - 120, 10_000_000);
-        uint256 second = _maker(anchor - 90, anchor - 60, 10_000_000);
+        int24 boundTick = currentTick / 2 / TICK_SPACING * TICK_SPACING;
+        uint256 first = _maker(boundTick + 60, boundTick + 90, 10_000_000);
+        uint256 second = _maker(boundTick + 150, boundTick + 180, 10_000_000);
 
-        uint256 lower = _price(currentTick - 210);
+        uint256 lower = _price(boundTick);
         _setBand(lower, 2 * INITIAL_INDEX - lower);
         skip(1 hours);
 

@@ -122,6 +122,31 @@ contract WithdrawalControllerTest is Base {
         assertEq(rateLimit().available, 30e6);
     }
 
+    function test_refill_UsesElapsedTimePastTwiceLastUpdate() public {
+        executeViaGovernor(address(controller), abi.encodeCall(controller.setRateLimit, (10_000e6, 1)));
+        assertTrue(requestAsPerp(RECIPIENT, 90e6)); // available: 10e6
+        uint256 lastUpdated = rateLimit().lastUpdated;
+
+        vm.warp(2 * lastUpdated + 20);
+        assertTrue(requestAsPerp(RECIPIENT, 0));
+
+        assertEq(rateLimit().available, 10e6 + (block.timestamp - lastUpdated));
+    }
+
+    function test_refill_CheckpointsEachRefresh() public {
+        assertTrue(requestAsPerp(RECIPIENT, 90e6)); // available: 10e6
+
+        skip(10);
+        assertTrue(requestAsPerp(RECIPIENT, 0));
+        assertEq(rateLimit().available, 20e6);
+        assertEq(rateLimit().lastUpdated, block.timestamp);
+
+        skip(10);
+        assertTrue(requestAsPerp(RECIPIENT, 0));
+        assertEq(rateLimit().available, 30e6, "second refill starts from the latest checkpoint");
+        assertEq(rateLimit().lastUpdated, block.timestamp);
+    }
+
     function test_splitPayouts_CannotExceedCapacity() public {
         assertTrue(requestAsPerp(RECIPIENT, 30e6)); // 70 left
         assertTrue(requestAsPerp(RECIPIENT, 60e6)); // 10 left

@@ -309,6 +309,15 @@ contract DynamicFeesFuzzTest is Test {
         fees.setUtilFeeCurve(TARGET_UTILIZATION, SLOPE_BEFORE_TARGET, SLOPE_AFTER_TARGET);
     }
 
+    function test_setLiqFee_AcceptsMaximumAndRejectsAboveMaximum() public {
+        fees.setLiqFee(uint24(E6));
+        assertEq(fees.liqFee(), E6);
+
+        vm.expectRevert(DynamicFees.LiqFeeTooHigh.selector);
+        fees.setLiqFee(uint24(E6 + 1));
+        assertEq(fees.liqFee(), E6, "reverting update changed liquidation fee");
+    }
+
     function test_setUtilFeeCurve_revertsForInvalidTarget() public {
         vm.expectRevert(DynamicFees.InvalidTargetUtilization.selector);
         fees.setUtilFeeCurve(0, SLOPE_BEFORE_TARGET, SLOPE_AFTER_TARGET);
