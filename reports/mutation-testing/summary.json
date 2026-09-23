@@ -1,17 +1,27 @@
 {
   "status": "complete",
   "branch": "add-tests-after-mutation-testing",
-  "commit": "41446114932bb33f492b972ad05cddbe68cad191",
+  "commit": "c0118b4e4386dcf1eb788d37c5eac2570da20a5a",
   "completedFiles": 22,
   "totalFiles": 22,
   "generated": 520,
   "tested": 520,
   "counts": {
-    "killed": 195,
-    "invalid": 325
+    "killed": 215,
+    "invalid": 305
   },
-  "validMutants": 195,
+  "validMutants": 215,
   "mutationScorePercent": 100.0,
+  "cleanCompileFallbacks": 1,
+  "cleanCompileFallbackResults": [
+    {
+      "file": "src/PerpFactory.sol",
+      "line": 54,
+      "mutantId": 1,
+      "primaryClassification": "survived",
+      "classification": "killed"
+    }
+  ],
   "byFile": [
     {
       "file": "src/AccountingToken.sol",
@@ -38,8 +48,8 @@
       "generated": 25,
       "tested": 25,
       "counts": {
-        "invalid": 19,
-        "killed": 6
+        "invalid": 18,
+        "killed": 7
       }
     },
     {
@@ -48,8 +58,8 @@
       "generated": 25,
       "tested": 25,
       "counts": {
-        "invalid": 19,
-        "killed": 6
+        "killed": 4,
+        "invalid": 21
       }
     },
     {
@@ -58,8 +68,8 @@
       "generated": 25,
       "tested": 25,
       "counts": {
-        "invalid": 24,
-        "killed": 1
+        "invalid": 16,
+        "killed": 9
       }
     },
     {
@@ -78,8 +88,8 @@
       "generated": 25,
       "tested": 25,
       "counts": {
-        "invalid": 18,
-        "killed": 7
+        "killed": 9,
+        "invalid": 16
       }
     },
     {
@@ -98,8 +108,8 @@
       "generated": 25,
       "tested": 25,
       "counts": {
-        "invalid": 15,
-        "killed": 10
+        "invalid": 18,
+        "killed": 7
       }
     },
     {
@@ -108,8 +118,8 @@
       "generated": 25,
       "tested": 25,
       "counts": {
-        "invalid": 14,
-        "killed": 11
+        "killed": 14,
+        "invalid": 11
       }
     },
     {
@@ -118,8 +128,8 @@
       "generated": 25,
       "tested": 25,
       "counts": {
-        "invalid": 15,
-        "killed": 10
+        "invalid": 12,
+        "killed": 13
       }
     },
     {
@@ -128,8 +138,8 @@
       "generated": 25,
       "tested": 25,
       "counts": {
-        "invalid": 14,
-        "killed": 11
+        "invalid": 16,
+        "killed": 9
       }
     },
     {
@@ -148,8 +158,8 @@
       "generated": 25,
       "tested": 25,
       "counts": {
-        "invalid": 12,
-        "killed": 13
+        "invalid": 14,
+        "killed": 11
       }
     },
     {
@@ -158,8 +168,8 @@
       "generated": 25,
       "tested": 25,
       "counts": {
-        "killed": 6,
-        "invalid": 19
+        "killed": 9,
+        "invalid": 16
       }
     },
     {
@@ -168,8 +178,8 @@
       "generated": 25,
       "tested": 25,
       "counts": {
-        "invalid": 20,
-        "killed": 5
+        "invalid": 17,
+        "killed": 8
       }
     },
     {
@@ -188,8 +198,8 @@
       "generated": 25,
       "tested": 25,
       "counts": {
-        "killed": 11,
-        "invalid": 14
+        "killed": 14,
+        "invalid": 11
       }
     },
     {
@@ -198,8 +208,8 @@
       "generated": 25,
       "tested": 25,
       "counts": {
-        "invalid": 13,
-        "killed": 12
+        "killed": 15,
+        "invalid": 10
       }
     },
     {
@@ -234,5 +244,128 @@
     }
   ],
   "survivingMutants": [],
-  "survivorTriageCounts": {}
+  "survivorTriageCounts": {},
+  "campaign": {
+    "snapshotKind": "clean committed branch snapshot",
+    "mutantsPerFile": 25,
+    "mutationSeed": 0,
+    "forgeProfile": "default",
+    "forgeFuzzSeed": "0x0000000000000000000000000000000000000000000000000000000000000001",
+    "baseline": {
+      "testsPassed": 780,
+      "testSuites": 73,
+      "failed": 0,
+      "skipped": 0,
+      "compileSeconds": 291.69
+    },
+    "dynamicBaseline": {
+      "testsPassed": 780,
+      "testSuites": 73,
+      "failed": 0,
+      "skipped": 0,
+      "compileSeconds": 275.14
+    },
+    "productionBytecodeMatchesStandardBuild": {
+      "src/AccountingToken.sol": {
+        "bytecode": true,
+        "deployedBytecode": true
+      },
+      "src/ModuleRegistry.sol": {
+        "bytecode": true,
+        "deployedBytecode": true
+      },
+      "src/Perp.sol": {
+        "bytecode": true,
+        "deployedBytecode": true
+      },
+      "src/PerpFactory.sol": {
+        "bytecode": true,
+        "deployedBytecode": true
+      },
+      "src/PerpGuardHook.sol": {
+        "bytecode": true,
+        "deployedBytecode": true
+      },
+      "src/ProtocolFeeManager.sol": {
+        "bytecode": true,
+        "deployedBytecode": true
+      },
+      "src/WithdrawalController.sol": {
+        "bytecode": true,
+        "deployedBytecode": true
+      },
+      "src/libraries/PerpAmmLogic.sol": {
+        "bytecode": true,
+        "deployedBytecode": true
+      },
+      "src/libraries/PerpFundingLogic.sol": {
+        "bytecode": true,
+        "deployedBytecode": true
+      },
+      "src/libraries/PerpLiquidationLogic.sol": {
+        "bytecode": true,
+        "deployedBytecode": true
+      },
+      "src/libraries/PerpLogic.sol": {
+        "bytecode": true,
+        "deployedBytecode": true
+      },
+      "src/libraries/PerpPreviewLogic.sol": {
+        "bytecode": true,
+        "deployedBytecode": true
+      },
+      "src/libraries/PerpTickLogic.sol": {
+        "bytecode": true,
+        "deployedBytecode": true
+      },
+      "src/libraries/PerpUtilizationLogic.sol": {
+        "bytecode": true,
+        "deployedBytecode": true
+      },
+      "src/libraries/SafeBeaconIndex.sol": {
+        "bytecode": true,
+        "deployedBytecode": true
+      },
+      "src/libraries/SignedFixedPointMathLib.sol": {
+        "bytecode": true,
+        "deployedBytecode": true
+      },
+      "src/modules/Fees.sol": {
+        "bytecode": true,
+        "deployedBytecode": true
+      },
+      "src/modules/Funding.sol": {
+        "bytecode": true,
+        "deployedBytecode": true
+      },
+      "src/modules/MarginRatios.sol": {
+        "bytecode": true,
+        "deployedBytecode": true
+      },
+      "src/modules/PriceImpact.sol": {
+        "bytecode": true,
+        "deployedBytecode": true
+      },
+      "src/modules/Pricing.sol": {
+        "bytecode": true,
+        "deployedBytecode": true
+      }
+    },
+    "toolVersions": {
+      "mutationService": "3.1.0",
+      "gambit": "0.2.1",
+      "forge": "forge Version: 1.7.1\nCommit SHA: 4072e48705af9d93e3c0f6e29e93b5e9a40caed8\nBuild Timestamp: 2026-05-08T07:54:31.470926000Z (1778226871)\nBuild Profile: dist",
+      "node": "v22.23.1",
+      "solc": "solc, the solidity compiler commandline interface\nVersion: 0.8.30+commit.73712a01.Darwin.appleclang"
+    },
+    "mutationServiceCommit": "1ae06b6cafd7e999423028afe47ae344641568d0",
+    "gambitCommit": "072ff4c6d747397f859e0a15a20fe1ff05672332",
+    "sourceSnapshotSha256": "b347dea28ddf6c7227455b7d246de5f992172c9e744d3c644bd04e5d5698cda3",
+    "runnerAdapter": {
+      "timeoutSeconds": 900,
+      "parallelWorkers": 8,
+      "upstreamSourceModified": false,
+      "reason": "Preserve diagnostics and checkpoints; correctly parse CSV; separate invalid/compiler errors from actual test kills."
+    }
+  }
 }
