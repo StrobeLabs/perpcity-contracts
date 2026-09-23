@@ -43,15 +43,55 @@ contract Store {
     uint256 public cumlInsuranceConsumed;
     uint256 public cumlBadDebtRepaid;
     uint256 public cumlInsuranceIn;
-    uint256 public makerUtilAllocated;
+    /// @dev Utilization rewards observed through makers' actual pending-claim deltas. Checkpoints are refreshed
+    /// after successful market calls so ordinary swap fees and already-earned utilization are excluded from the
+    /// next accrual interval.
+    mapping(uint256 => uint256) public makerUtilClaimCheckpoint;
+    uint256 public makerUtilClaimed;
+    uint256 public makerUtilRoundingAllowance;
+    uint256 public makerUtilAllocationViolations;
+    uint256 public longUtilExclusionChecks;
+    uint256 public shortUtilExclusionChecks;
+    uint256 public longUtilExclusionViolations;
+    uint256 public shortUtilExclusionViolations;
+    uint256 public utilizationObservationFailures;
     uint256 public reserveUtilRealized;
     uint256 public takerUtilSettled;
     uint256 public utilizationAccrualCount;
     uint256 public utilizationSettlementCount;
 
-    function recordUtilizationAccrual(uint256 makerReward) external {
-        makerUtilAllocated += makerReward;
+    function recordUtilizationAccrual() external {
         utilizationAccrualCount++;
+    }
+
+    function recordMakerUtilization(
+        uint256 claim,
+        uint256 roundingAllowance,
+        bool checkLongExclusion,
+        bool longExclusionViolated,
+        bool checkShortExclusion,
+        bool shortExclusionViolated,
+        bool allocationViolated
+    ) external {
+        makerUtilClaimed += claim;
+        makerUtilRoundingAllowance += roundingAllowance;
+        if (allocationViolated) makerUtilAllocationViolations++;
+        if (checkLongExclusion) {
+            longUtilExclusionChecks++;
+            if (longExclusionViolated) longUtilExclusionViolations++;
+        }
+        if (checkShortExclusion) {
+            shortUtilExclusionChecks++;
+            if (shortExclusionViolated) shortUtilExclusionViolations++;
+        }
+    }
+
+    function setMakerUtilClaimCheckpoint(uint256 posId, uint256 claim) external {
+        makerUtilClaimCheckpoint[posId] = claim;
+    }
+
+    function recordUtilizationObservationFailure() external {
+        utilizationObservationFailures++;
     }
 
     function recordReserveUtilization(uint256 amount) external {

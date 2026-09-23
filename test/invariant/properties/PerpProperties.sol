@@ -276,11 +276,13 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         return oi.long == ledgerOi.long && oi.short == ledgerOi.short;
     }
 
-    /// @dev Accrued taker charges fund maker allocations and both realized and still-unsettled reserve claims.
+    /// @dev Accrued taker charges fund makers' actual settled-plus-pending claim deltas and both realized and
+    /// still-unsettled reserve claims. The explicit allowance covers only per-segment and final-claim flooring,
+    /// including a one-atom source-classification carry when combined LP/utilization fee growth is checkpointed.
     function property_utilizationConserved() internal view returns (bool) {
         Cumulatives memory cumls = perp.cumulatives();
         uint256 charges = store.takerUtilSettled();
-        uint256 claims = store.makerUtilAllocated() + store.reserveUtilRealized();
+        uint256 claims = store.makerUtilClaimed() + store.reserveUtilRealized();
         uint256[] memory active = store.activePositions();
         for (uint256 i; i < active.length; i++) {
             if (perp.makerDetails(active[i]).liquidity != 0) continue;
@@ -296,8 +298,24 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
             }
             claims += PerpUtilizationLogic.reserveAccrued(cumls, taker, amount);
         }
-        uint256 dust = 2 * (store.utilizationAccrualCount() + store.utilizationSettlementCount() + active.length);
-        return charges >= claims && charges - claims <= dust;
+        uint256 dust = 2 * (store.utilizationAccrualCount() + store.utilizationSettlementCount() + active.length)
+            + store.makerUtilRoundingAllowance();
+        return _reconciles(charges, claims, dust);
+    }
+
+    /// @dev A maker with zero X64 contribution to the isolated utilization side earns exactly zero from that side.
+    /// When both sides accrue, exact exclusion is scored for a maker only if its opposite-side contribution is also
+    /// zero; combined LP/utilization fee growth cannot otherwise expose the two claims independently.
+    function property_zeroCapacityMakersExcludedFromUtilization() internal view returns (bool) {
+        return store.longUtilExclusionViolations() == 0 && store.shortUtilExclusionViolations() == 0
+            && store.utilizationObservationFailures() == 0;
+    }
+
+    /// @dev Every positive-contribution maker's actual claim delta matches its X64 capacity-weighted share within
+    /// the explicit per-segment flooring bound. This catches reward swaps between eligible makers even if aggregate
+    /// utilization remains conserved.
+    function property_makerUtilizationMatchesCapacityShare() internal view returns (bool) {
+        return store.makerUtilAllocationViolations() == 0 && store.utilizationObservationFailures() == 0;
     }
 
     /// @dev USDC custody: every unit that entered the market is still held by the Perp or the controller, or left

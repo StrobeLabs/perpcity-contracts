@@ -80,5 +80,17 @@
 
 28. FundingState equals the sum of active positions' funding bases, maker inventory, and maker liquidity.
 
-29. Settled + pending utilization charges cover allocated maker rewards + realized + pending reserve,
-    with bounded rounding dust. Pending here uses stored cumulatives, matching recorded allocation events.
+29. Settled + pending utilization charges reconcile with makers' actual settled-plus-pending utilization claim
+    deltas + realized and pending reserve claims. Each elapsed interval is committed with a dedicated `touch()`
+    before the requested market action; post-touch pending-fee checkpoints isolate write-path utilization from
+    historical earnings and ordinary swap fees. Only explicit per-segment/final-claim rounding dust is allowed.
+
+30. Utilization reward routing:
+    - a maker whose band-clipped X64 contribution is zero earns exactly zero from that side; the
+      `probeUtilizationRouting` handler commits long-only and short-only intervals against unchanged maker geometry,
+      so simultaneous market accrual cannot borrow the opposite side's tolerance; zero-contribution checks have no
+      tolerance
+    - every positive-contribution maker's actual claim delta matches its X64 capacity-weighted share within
+      `4 * activeMakerCount + 3` atoms per contributing side, covering both floors in each of at most
+      `2 * activeMakerCount + 1` virtual constant-liquidity segments plus the final maker-claim floor
+    - comparing each maker independently detects misrouting between eligible makers even when total rewards conserve

@@ -17,6 +17,7 @@ filterFunctions:
   - "EchidnaTester.backstopTaker(uint256,uint256,uint128)"
   - "EchidnaTester.donate(uint128)"
   - "EchidnaTester.touch()"
+  - "EchidnaTester.probeUtilizationRouting()"
   - "EchidnaTester.syncProtocolFee()"
   - "EchidnaTester.collectCreatorFees(uint256)"
   - "EchidnaTester.collectProtocolFees(uint256)"
