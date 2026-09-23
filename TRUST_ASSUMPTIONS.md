@@ -501,6 +501,11 @@ Accepted consequences:
   2% band, a 2.5% index move is enough.
 - The reserve receives the fees; no maker or keeper profits from the gap.
 
+Known issue, under discussion: capacity is split at the pool price, which trades can move. A trader can buy
+through thin depth on one side until its own range is that side's only in-band depth, raising that side's
+rate to the maximum and collecting the fees as its maker. See
+[#358](https://github.com/StrobeLabs/perpcity-contracts/issues/358).
+
 Operations should alert when a side's in-band capacity reaches zero while that side has open interest, or
 when the pool price leaves the band, and may supply in-band liquidity or trade the price back, including from
 a PerpCity-controlled position (section 4.8).
