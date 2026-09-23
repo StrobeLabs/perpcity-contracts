@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {IPerp} from "src/interfaces/IPerp.sol";
 import {Base} from "../../UnitBase.sol";
-import {Perp} from "../../../src/Perp.sol";
+import {Perp} from "src/Perp.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import "../../../src/libraries/Constants.sol";
-import "../../../src/libraries/Events.sol";
-import "../../../src/libraries/Structs.sol";
+import "src/libraries/Constants.sol";
+import "src/libraries/Structs.sol";
 
 /// @dev Verifies the lifecycle events carry the position owner and the action amount deltas, so the
 /// indexer can attribute trades from logs alone (no tx-calldata decode). On opens the owner must be
@@ -32,7 +32,7 @@ contract EventDataTest is Base {
         vm.recordLogs();
         uint256 posId = _openMaker(MAKER_1_OPENER, MAKER_1_HOLDER, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER);
 
-        (, Vm.Log memory log, bool ok) = _logBySig(vm.getRecordedLogs(), MakerOpened.selector);
+        (, Vm.Log memory log, bool ok) = _logBySig(vm.getRecordedLogs(), IPerp.MakerOpened.selector);
         assertTrue(ok, "MakerOpened emitted");
         assertEq(_owner(log), MAKER_1_HOLDER, "owner == holder");
         assertEq(abi.decode(log.data, (uint256)), posId, "posId in data");
@@ -57,7 +57,7 @@ contract EventDataTest is Base {
         );
         vm.stopPrank();
 
-        (, Vm.Log memory log, bool ok) = _logBySig(vm.getRecordedLogs(), TakerOpened.selector);
+        (, Vm.Log memory log, bool ok) = _logBySig(vm.getRecordedLogs(), IPerp.TakerOpened.selector);
         assertTrue(ok, "TakerOpened emitted");
         assertEq(_owner(log), TAKER_1_HOLDER, "owner == holder");
         (uint256 ePosId, uint128 eMargin,) = abi.decode(log.data, (uint256, uint128, SwapResult));
@@ -86,7 +86,7 @@ contract EventDataTest is Base {
         );
         vm.stopPrank();
 
-        (, Vm.Log memory log, bool ok) = _logBySig(vm.getRecordedLogs(), MakerAdjusted.selector);
+        (, Vm.Log memory log, bool ok) = _logBySig(vm.getRecordedLogs(), IPerp.MakerAdjusted.selector);
         assertTrue(ok, "MakerAdjusted emitted");
         assertEq(_owner(log), MAKER_1_HOLDER, "owner == holder");
         (uint256 ePosId, int128 eMarginDelta, int128 eLiquidityDelta) = abi.decode(log.data, (uint256, int128, int128));
@@ -132,7 +132,7 @@ contract EventDataTest is Base {
         );
         vm.stopPrank();
 
-        (, Vm.Log memory log, bool ok) = _logBySig(vm.getRecordedLogs(), TakerAdjusted.selector);
+        (, Vm.Log memory log, bool ok) = _logBySig(vm.getRecordedLogs(), IPerp.TakerAdjusted.selector);
         assertTrue(ok, "TakerAdjusted emitted");
         assertEq(_owner(log), TAKER_1_HOLDER, "owner == holder");
         (uint256 ePosId, int128 eMarginDelta,,,) = abi.decode(log.data, (uint256, int128, SwapResult, int256, uint256));
@@ -164,17 +164,17 @@ contract EventDataTest is Base {
 
         Vm.Log[] memory logs = vm.getRecordedLogs();
 
-        (uint256 marginIdx, Vm.Log memory marginLog, bool marginOk) = _logBySig(logs, MarginTransferred.selector);
+        (uint256 marginIdx, Vm.Log memory marginLog, bool marginOk) = _logBySig(logs, IPerp.MarginTransferred.selector);
         assertTrue(marginOk, "MarginTransferred emitted");
         (, uint128 depositTotalMargin) = abi.decode(marginLog.data, (int128, uint128));
         assertEq(depositTotalMargin, totalMarginBefore + TAKER_1_MARGIN, "deposit credited before fee removal");
 
-        (uint256 feeIdx, Vm.Log memory feeLog, bool feeOk) = _logBySig(logs, SwapFeesRemovedFromMargin.selector);
+        (uint256 feeIdx, Vm.Log memory feeLog, bool feeOk) = _logBySig(logs, IPerp.SwapFeesRemovedFromMargin.selector);
         assertTrue(feeOk, "SwapFeesRemovedFromMargin emitted");
         (uint256 feeAmount, uint128 feeTotalMargin) = abi.decode(feeLog.data, (uint256, uint128));
         assertGt(feeIdx, marginIdx, "deposit precedes fee removal");
 
-        (, Vm.Log memory openLog,) = _logBySig(logs, TakerOpened.selector);
+        (, Vm.Log memory openLog,) = _logBySig(logs, IPerp.TakerOpened.selector);
         (,, SwapResult memory sr) = abi.decode(openLog.data, (uint256, uint128, SwapResult));
         assertEq(feeAmount, sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt, "non-LP fee sum");
         assertEq(feeTotalMargin, perp.solvencyState().totalMargin, "fee removal is the final totalMargin");
@@ -217,10 +217,10 @@ contract EventDataTest is Base {
         );
 
         Vm.Log[] memory logs = vm.getRecordedLogs();
-        (,, bool ok) = _logBySig(logs, SwapFeesRemovedFromMargin.selector);
+        (,, bool ok) = _logBySig(logs, IPerp.SwapFeesRemovedFromMargin.selector);
         assertFalse(ok, "no fee-removal event without a swap");
-        // the margin-only path still ends with an accurate MarginTransferred
-        (, Vm.Log memory marginLog,) = _logBySig(logs, MarginTransferred.selector);
+        // the margin-only path still ends with an accurate IPerp.MarginTransferred
+        (, Vm.Log memory marginLog,) = _logBySig(logs, IPerp.MarginTransferred.selector);
         (, uint128 totalMargin) = abi.decode(marginLog.data, (int128, uint128));
         assertEq(totalMargin, perp.solvencyState().totalMargin, "final totalMargin matches storage");
     }
@@ -307,18 +307,18 @@ contract EventDataTest is Base {
 
         Vm.Log[] memory logs = vm.getRecordedLogs();
 
-        (uint256 marginIdx, Vm.Log memory marginLog, bool marginOk) = _logBySig(logs, MarginTransferred.selector);
+        (uint256 marginIdx, Vm.Log memory marginLog, bool marginOk) = _logBySig(logs, IPerp.MarginTransferred.selector);
         assertTrue(marginOk, "MarginTransferred emitted");
         (int128 loggedDelta, uint128 depositTotalMargin) = abi.decode(marginLog.data, (int128, uint128));
         assertEq(loggedDelta, marginDelta, "deposit delta");
         assertEq(depositTotalMargin, totalMarginBefore + uint128(marginDelta), "deposit credited before fee removal");
 
-        (uint256 feeIdx, Vm.Log memory feeLog, bool feeOk) = _logBySig(logs, SwapFeesRemovedFromMargin.selector);
+        (uint256 feeIdx, Vm.Log memory feeLog, bool feeOk) = _logBySig(logs, IPerp.SwapFeesRemovedFromMargin.selector);
         assertTrue(feeOk, "SwapFeesRemovedFromMargin emitted");
         (uint256 feeAmount, uint128 feeTotalMargin) = abi.decode(feeLog.data, (uint256, uint128));
         assertGt(feeIdx, marginIdx, "deposit precedes fee removal");
 
-        (, Vm.Log memory adjLog,) = _logBySig(logs, TakerAdjusted.selector);
+        (, Vm.Log memory adjLog,) = _logBySig(logs, IPerp.TakerAdjusted.selector);
         (,, SwapResult memory sr,,) = abi.decode(adjLog.data, (uint256, int128, SwapResult, int256, uint256));
         assertEq(feeAmount, sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt, "non-LP fee sum");
         assertEq(feeTotalMargin, perp.solvencyState().totalMargin, "fee removal is the final totalMargin");
@@ -333,10 +333,10 @@ contract EventDataTest is Base {
     function _lastTotalMargin(Vm.Log[] memory logs) internal view returns (uint128 totalMargin, bool found) {
         for (uint256 i = 0; i < logs.length; i++) {
             if (logs[i].emitter != address(perp)) continue;
-            if (logs[i].topics[0] == MarginTransferred.selector) {
+            if (logs[i].topics[0] == IPerp.MarginTransferred.selector) {
                 (, totalMargin) = abi.decode(logs[i].data, (int128, uint128));
                 found = true;
-            } else if (logs[i].topics[0] == SwapFeesRemovedFromMargin.selector) {
+            } else if (logs[i].topics[0] == IPerp.SwapFeesRemovedFromMargin.selector) {
                 (, totalMargin) = abi.decode(logs[i].data, (uint256, uint128));
                 found = true;
             }

@@ -2,12 +2,12 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
-import {Perp} from "../../../src/Perp.sol";
-import {Funding as ProductionFunding} from "../../../src/modules/Funding.sol";
-import {Fees as ProductionFees} from "../../../src/modules/Fees.sol";
-import {MarginRatios as ProductionMarginRatios} from "../../../src/modules/MarginRatios.sol";
-import {PriceImpact as ProductionPriceImpact} from "../../../src/modules/PriceImpact.sol";
-import {Pricing as ProductionPricing} from "../../../src/modules/Pricing.sol";
+import {Perp} from "src/Perp.sol";
+import {Funding as ProductionFunding} from "src/modules/Funding.sol";
+import {Fees as ProductionFees} from "src/modules/Fees.sol";
+import {MarginRatios as ProductionMarginRatios} from "src/modules/MarginRatios.sol";
+import {PriceImpact as ProductionPriceImpact} from "src/modules/PriceImpact.sol";
+import {Pricing as ProductionPricing} from "src/modules/Pricing.sol";
 import {
     AdjustMakerParams,
     AdjustTakerParams,
@@ -17,8 +17,8 @@ import {
     OpenTakerParams,
     PositionPreview,
     SolvencyState
-} from "../../../src/libraries/Structs.sol";
-import {Q96, USDC} from "../../../src/libraries/Constants.sol";
+} from "src/libraries/Structs.sol";
+import {Q96, USDC} from "src/libraries/Constants.sol";
 import {FixedBeacon} from "../../mocks/Beacon.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 

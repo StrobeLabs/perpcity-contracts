@@ -2,11 +2,11 @@
 pragma solidity 0.8.30;
 
 import {BaseFuzz} from "../BaseFuzz.sol";
-import {Perp} from "../../../src/Perp.sol";
+import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import {USDC, E6} from "../../../src/libraries/Constants.sol";
-import "../../../src/libraries/Errors.sol";
-import "../../../src/libraries/Structs.sol";
+import {USDC, E6} from "src/libraries/Constants.sol";
+import {Errors} from "src/libraries/Errors.sol";
+import "src/libraries/Structs.sol";
 import {FlatFees, WidePriceImpact} from "../../utils/PerpTestModules.sol";
 
 contract AdjustRoundtripFuzzTest is BaseFuzz {
@@ -24,7 +24,7 @@ contract AdjustRoundtripFuzzTest is BaseFuzz {
         vm.prank(perp.governor());
         perp.setFeesModule(highFees);
 
-        vm.expectRevert(MaxTotalFeeExceeded.selector);
+        vm.expectRevert(Errors.MaxTotalFeeExceeded.selector);
         vm.prank(TAKER_HOLDER);
         perp.adjustTaker(
             AdjustTakerParams({

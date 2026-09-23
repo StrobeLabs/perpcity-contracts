@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IPriceImpact} from "../../src/interfaces/modules/IPriceImpact.sol";
-import {IFunding} from "../../src/interfaces/modules/IFunding.sol";
-import {IPricing} from "../../src/interfaces/modules/IPricing.sol";
-import {PricePair} from "../../src/libraries/Structs.sol";
-import {MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96} from "../../src/libraries/Constants.sol";
+import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
+import {IFunding} from "src/interfaces/modules/IFunding.sol";
+import {IPricing} from "src/interfaces/modules/IPricing.sol";
+import {PricePair} from "src/libraries/Structs.sol";
+import {MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96} from "src/libraries/Constants.sol";
 
 contract UtilizationBandMock is IPriceImpact {
     uint256 public lower = MIN_SQRT_PRICE_X96;

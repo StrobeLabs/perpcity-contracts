@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {IPerp} from "src/interfaces/IPerp.sol";
 import {Base} from "../../UnitBase.sol";
-import {Perp} from "../../../src/Perp.sol";
+import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import "../../../src/libraries/Constants.sol";
-import "../../../src/libraries/Errors.sol";
-import "../../../src/libraries/Structs.sol";
-import {PermissionlessDonationsEnabledSet} from "../../../src/libraries/Events.sol";
+import "src/libraries/Constants.sol";
+import {Errors} from "src/libraries/Errors.sol";
+import "src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
@@ -64,7 +64,7 @@ contract DonateTest is Base {
         deal(USDC, donor, DONATION_AMOUNT);
         vm.startPrank(donor);
         USDC.safeApprove(address(perp_), DONATION_AMOUNT);
-        vm.expectRevert(DonationsRestricted.selector);
+        vm.expectRevert(Errors.DonationsRestricted.selector);
         perp_.donate(DONATION_AMOUNT);
         vm.stopPrank();
     }
@@ -106,7 +106,7 @@ contract DonateTest is Base {
 
     function test_donate_Reverts_ZeroAmount() public {
         vm.prank(PERP_OWNER);
-        vm.expectRevert(ZeroAmount.selector);
+        vm.expectRevert(Errors.ZeroAmount.selector);
         perp.donate(0);
     }
 
@@ -128,7 +128,7 @@ contract DonateTest is Base {
 
     function test_donate_Reverts_DonationsRestricted_BeforeZeroAmount() public {
         vm.prank(DONOR);
-        vm.expectRevert(DonationsRestricted.selector);
+        vm.expectRevert(Errors.DonationsRestricted.selector);
         perp.donate(0);
     }
 
@@ -153,7 +153,7 @@ contract DonateTest is Base {
     function test_setPermissionlessDonationsEnabled_EmitsEvent() public {
         vm.prank(PERP_OWNER);
         vm.expectEmit(address(perp));
-        emit PermissionlessDonationsEnabledSet(true);
+        emit IPerp.PermissionlessDonationsEnabledSet(true);
         perp.setPermissionlessDonationsEnabled(true);
     }
 

@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {IPerp} from "src/interfaces/IPerp.sol";
 import {Base} from "../../UnitBase.sol";
-import {Perp} from "../../../src/Perp.sol";
-import {Pricing} from "../../mocks/Pricing.sol";
+import {Perp} from "src/Perp.sol";
+import {Pricing} from "src/modules/Pricing.sol";
 import {ConfigurableBeacon, FixedBeacon, RevertingBeacon, ToggleBeacon} from "../../mocks/Beacon.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import "../../../src/libraries/Constants.sol";
-import "../../../src/libraries/Errors.sol";
-import "../../../src/libraries/Events.sol";
-import "../../../src/libraries/Structs.sol";
+import "src/libraries/Constants.sol";
+import {Errors} from "src/libraries/Errors.sol";
+import "src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -124,9 +124,9 @@ contract AdminTest is Base {
         perp.setBeacon(newBeacon);
         vm.stopPrank();
 
-        // The pricing module averages the $50 AMM with the $75 premium-adjusted index, producing a $62.50 mark.
-        // MarkFunding floors that Q96 price to whole dollars so it fits in the int88 funding-rate return type.
-        assertEq(perp.rates().fundingPerDay, int88(62));
+        // The mark is anchored to the new $75 index; the AMM and index EMAs are still both $50, so the premium is
+        // zero. MarkFunding floors that Q96 price to whole dollars so it fits in the int88 funding-rate return type.
+        assertEq(perp.rates().fundingPerDay, int88(75));
     }
 
     /// @dev Characterizes the intended beacon-migration semantics: the index EMA deliberately
@@ -158,7 +158,7 @@ contract AdminTest is Base {
     }
 
     function test_setPricingModule() public {
-        IPricing newPricing = new Pricing();
+        IPricing newPricing = new Pricing(CORE_OWNER, 0.1e18);
         vm.prank(address(marketGovernor));
         perp.setPricingModule(newPricing);
         IPricing pricing = perp.modules().pricing;
@@ -221,11 +221,11 @@ contract AdminTest is Base {
 
     function test_setBeacon_Reverts_NotGovernor() public {
         IBeacon newBeacon = IBeacon(makeAddr("newBeacon"));
-        vm.expectRevert(NotGovernor.selector);
+        vm.expectRevert(Errors.NotGovernor.selector);
         perp.setBeacon(newBeacon);
 
         vm.prank(PERP_OWNER); // the market owner is not the governor
-        vm.expectRevert(NotGovernor.selector);
+        vm.expectRevert(Errors.NotGovernor.selector);
         perp.setBeacon(newBeacon);
     }
 
@@ -234,7 +234,7 @@ contract AdminTest is Base {
         IBeacon newBeacon = IBeacon(makeAddr("newBeacon"));
         vm.startPrank(address(marketGovernor));
         perp.abdicate(perp.setBeacon.selector);
-        vm.expectRevert(Abdicated.selector);
+        vm.expectRevert(Errors.Abdicated.selector);
         perp.setBeacon(newBeacon);
         vm.stopPrank();
     }
@@ -243,19 +243,19 @@ contract AdminTest is Base {
     function test_abdicate_CoversGovernanceSelectors() public {
         vm.startPrank(address(marketGovernor));
         perp.abdicate(perp.setGovernor.selector);
-        vm.expectRevert(Abdicated.selector);
+        vm.expectRevert(Errors.Abdicated.selector);
         perp.setGovernor(makeAddr("NEW_GOVERNOR"));
 
         perp.abdicate(perp.setWithdrawalController.selector);
-        vm.expectRevert(Abdicated.selector);
+        vm.expectRevert(Errors.Abdicated.selector);
         perp.setWithdrawalController(address(1));
 
         perp.abdicate(perp.setTvlCap.selector);
-        vm.expectRevert(Abdicated.selector);
+        vm.expectRevert(Errors.Abdicated.selector);
         perp.setTvlCap(1e6);
 
         perp.abdicate(perp.abdicate.selector);
-        vm.expectRevert(Abdicated.selector);
+        vm.expectRevert(Errors.Abdicated.selector);
         perp.abdicate(perp.setBeacon.selector);
         vm.stopPrank();
     }
@@ -306,7 +306,7 @@ contract AdminTest is Base {
 
     function test_setBeacon_Reverts_ZeroAddress() public {
         vm.prank(address(marketGovernor));
-        vm.expectRevert(ZeroAddress.selector);
+        vm.expectRevert(Errors.ZeroAddress.selector);
         perp.setBeacon(IBeacon(address(0)));
     }
 
@@ -314,7 +314,7 @@ contract AdminTest is Base {
         IBeacon before = perp.modules().beacon;
         IBeacon newBeacon = new RevertingBeacon();
         vm.prank(address(marketGovernor));
-        vm.expectRevert(BeaconIndexUnreadable.selector);
+        vm.expectRevert(Errors.BeaconIndexUnreadable.selector);
         perp.setBeacon(newBeacon);
         IBeacon afterBeacon = perp.modules().beacon;
         assertEq(address(afterBeacon), address(before));
@@ -324,7 +324,7 @@ contract AdminTest is Base {
         IBeacon before = perp.modules().beacon;
         IBeacon newBeacon = new FixedBeacon(type(uint256).max);
         vm.prank(address(marketGovernor));
-        vm.expectRevert(PriceOutsideRange.selector);
+        vm.expectRevert(Errors.PriceOutsideRange.selector);
         perp.setBeacon(newBeacon);
         IBeacon afterBeacon = perp.modules().beacon;
         assertEq(address(afterBeacon), address(before));
@@ -337,7 +337,7 @@ contract AdminTest is Base {
         IBeacon before = perp.modules().beacon;
         IBeacon newBeacon = new RevertingBeacon();
         vm.prank(address(marketGovernor));
-        vm.expectRevert(BeaconIndexUnreadable.selector);
+        vm.expectRevert(Errors.BeaconIndexUnreadable.selector);
         perp.setBeacon(newBeacon);
         IBeacon afterBeacon = perp.modules().beacon;
         assertEq(address(afterBeacon), address(before));
@@ -365,8 +365,8 @@ contract AdminTest is Base {
         perp.setBeacon(newBeacon);
 
         Vm.Log[] memory logs = vm.getRecordedLogs();
-        assertTrue(_hasTopic(logs, BeaconRecoveryUsed.selector));
-        assertTrue(_hasTopic(logs, SetBeacon.selector));
+        assertTrue(_hasTopic(logs, IPerp.BeaconRecoveryUsed.selector));
+        assertTrue(_hasTopic(logs, IPerp.SetBeacon.selector));
         IBeacon beacon = perp.modules().beacon;
         assertEq(address(beacon), address(newBeacon));
     }
@@ -375,7 +375,7 @@ contract AdminTest is Base {
         ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
         oldBeacon.setFail(true);
 
-        vm.expectRevert(BeaconIndexUnreadable.selector);
+        vm.expectRevert(Errors.BeaconIndexUnreadable.selector);
         perp.touch();
 
         IBeacon newBeacon = new FixedBeacon(75 * Q96);
@@ -391,7 +391,7 @@ contract AdminTest is Base {
         vm.prank(address(marketGovernor));
         perp.setBeacon(newBeacon);
 
-        assertFalse(_hasTopic(vm.getRecordedLogs(), BeaconRecoveryUsed.selector));
+        assertFalse(_hasTopic(vm.getRecordedLogs(), IPerp.BeaconRecoveryUsed.selector));
         IBeacon beacon = perp.modules().beacon;
         assertEq(address(beacon), address(newBeacon));
     }
@@ -405,7 +405,7 @@ contract AdminTest is Base {
         vm.prank(address(marketGovernor));
         perp.setBeacon(newBeacon);
 
-        assertTrue(_hasTopic(vm.getRecordedLogs(), BeaconRecoveryUsed.selector));
+        assertTrue(_hasTopic(vm.getRecordedLogs(), IPerp.BeaconRecoveryUsed.selector));
         IBeacon beacon = perp.modules().beacon;
         assertEq(address(beacon), address(newBeacon));
     }
@@ -531,7 +531,7 @@ contract AdminTest is Base {
 
     function test_setEmaWindow() public {
         vm.expectEmit(address(perp));
-        emit SetEmaWindow(20 minutes);
+        emit IPerp.SetEmaWindow(20 minutes);
         vm.prank(PERP_OWNER);
         perp.setEmaWindow(20 minutes);
         assertEq(perp.emaWindow(), 20 minutes);
@@ -548,7 +548,7 @@ contract AdminTest is Base {
 
     function test_setEmaWindow_Reverts_EmaWindowTooLow() public {
         vm.prank(PERP_OWNER);
-        vm.expectRevert(EmaWindowTooLow.selector);
+        vm.expectRevert(Errors.EmaWindowTooLow.selector);
         perp.setEmaWindow(0);
     }
 
@@ -580,13 +580,13 @@ contract AdminTest is Base {
         beacon.setFail(true);
 
         vm.prank(PERP_OWNER);
-        vm.expectRevert(BeaconIndexUnreadable.selector);
+        vm.expectRevert(Errors.BeaconIndexUnreadable.selector);
         perp.setEmaWindow(20 minutes);
     }
 
     function test_setLatency() public {
         vm.expectEmit(address(perp));
-        emit SetLatency(48 hours);
+        emit IPerp.SetLatency(48 hours);
         vm.prank(PERP_OWNER);
         perp.setLatency(48 hours);
         assertEq(perp.latency(), 48 hours);
@@ -609,7 +609,7 @@ contract AdminTest is Base {
         perp.setBeacon(beacon);
 
         skip(uint256(LATENCY) + 1);
-        vm.expectRevert(StaleBeaconIndex.selector);
+        vm.expectRevert(Errors.StaleBeaconIndex.selector);
         perp.touch();
 
         vm.prank(PERP_OWNER);
@@ -627,7 +627,7 @@ contract AdminTest is Base {
 
         vm.prank(PERP_OWNER);
         perp.setLatency(30 minutes);
-        vm.expectRevert(StaleBeaconIndex.selector);
+        vm.expectRevert(Errors.StaleBeaconIndex.selector);
         perp.touch();
     }
 
@@ -658,7 +658,7 @@ contract AdminTest is Base {
 
     function _lastEmas(Vm.Log[] memory logs) internal pure returns (PricePair memory emas) {
         for (uint256 i = logs.length; i > 0; --i) {
-            if (logs[i - 1].topics[0] == RatesAndEmasRefreshed.selector) {
+            if (logs[i - 1].topics[0] == IPerp.RatesAndEmasRefreshed.selector) {
                 (, emas) = abi.decode(logs[i - 1].data, (Rates, PricePair));
                 return emas;
             }

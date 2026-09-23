@@ -2,11 +2,11 @@
 pragma solidity 0.8.30;
 
 import {BaseFuzz} from "../BaseFuzz.sol";
-import {Perp} from "../../../src/Perp.sol";
+import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import {USDC, TICK_SPACING} from "../../../src/libraries/Constants.sol";
-import "../../../src/libraries/Errors.sol";
-import "../../../src/libraries/Structs.sol";
+import {USDC, TICK_SPACING} from "src/libraries/Constants.sol";
+import {Errors} from "src/libraries/Errors.sol";
+import "src/libraries/Structs.sol";
 import {WidePriceImpact} from "../../utils/PerpTestModules.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
@@ -143,18 +143,20 @@ contract PhysicalCapacityFuzzTest is BaseFuzz {
             int256 closeDelta = -perp.positions(takerIds[k]).delta.amount0();
             bytes4 reason = _closeFull(perp, takerIds[k], takerHolders[k], closeDelta);
 
-            if (reason == InsufficientLiquidityToFill.selector) {
+            if (reason == Errors.InsufficientLiquidityToFill.selector) {
                 assertGt(closeDelta, 0, "long close could not be filled");
                 _repairShortCloseDust(perp);
                 repairs++;
                 reason = _closeFull(perp, takerIds[k], takerHolders[k], closeDelta);
-                assertNotEq(bytes32(reason), bytes32(InsufficientLiquidityToFill.selector), "shortfall exceeds dust");
+                assertNotEq(
+                    bytes32(reason), bytes32(Errors.InsufficientLiquidityToFill.selector), "shortfall exceeds dust"
+                );
             }
 
-            if (reason == NegativeEquity.selector) {
+            if (reason == Errors.NegativeEquity.selector) {
                 // an underwater taker cannot close voluntarily; its forced full close swaps the same amount
                 reason = _liquidateFull(perp, takerIds[k], closeDelta);
-                if (reason == InsufficientLiquidityToFill.selector) {
+                if (reason == Errors.InsufficientLiquidityToFill.selector) {
                     assertGt(closeDelta, 0, "long liquidation could not be filled");
                     _repairShortCloseDust(perp);
                     repairs++;

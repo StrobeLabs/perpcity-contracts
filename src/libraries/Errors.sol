@@ -1,55 +1,65 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-error Abdicated();
-error BeaconIndexUnreadable();
-error DeadlineExpired();
-error ZeroDelta();
-error ZeroAddress();
-error ZeroAmount();
-error MinAmtUnmet();
-error MarginTooLow();
-error MarginTooHigh();
-error ZeroCapacity();
-error NoSystemFunds();
-error ZeroLiquidity();
-error MaxAmtExceeded();
-error MaxTotalFeeExceeded();
-error NegativeEquity();
-error NegativeMargin();
-error NotPoolManager();
-error PriceOutsideRange();
-error InvalidCallbackAction();
-error NotLiquidatable();
-error NonMakerPosition();
-error NonTakerPosition();
-error TicksOutOfBounds();
-error HealthNotImproved();
-error MarginRatioTooLow();
-error PriceImpactTooHigh();
-error AggregateSwapFeesTooHigh();
-error UnauthorizedCaller();
-error DonationsRestricted();
-error PositionDoesNotExist();
-error LongCloseCapacityExceeded();
-error ShortCloseCapacityExceeded();
-error InsufficientLiquidityToFill();
-error ReduceOnlyViolated();
-error StaleBeaconIndex();
-error EmaWindowTooLow();
+/// @title Errors
+/// @notice Custom errors shared across the protocol.
+library Errors {
+    /*//////////////////////////////////////////////////////////////////////////
+                                        PERP
+    //////////////////////////////////////////////////////////////////////////*/
 
-/* WITHDRAWAL CONTROLLER */
+    error Abdicated();
+    error AggregateSwapFeesTooHigh();
+    error BeaconIndexUnreadable();
+    error DeadlineExpired();
+    error DonationsRestricted();
+    error EmaWindowTooLow();
+    error HealthNotImproved();
+    error InsufficientLiquidityToFill();
+    error InvalidCallbackAction();
+    error LongCloseCapacityExceeded();
+    error MarginRatioTooLow();
+    error MarginTooHigh();
+    error MarginTooLow();
+    error MaxAmtExceeded();
+    error MaxTotalFeeExceeded();
+    error MinAmtUnmet();
+    error NegativeEquity();
+    error NegativeMargin();
+    error NonMakerPosition();
+    error NonTakerPosition();
+    error NoSystemFunds();
+    error NotLiquidatable();
+    error NotPoolManager();
+    error PositionDoesNotExist();
+    error PriceImpactTooHigh();
+    error PriceOutsideRange();
+    error ReduceOnlyViolated();
+    error ShortCloseCapacityExceeded();
+    error StaleBeaconIndex();
+    error TicksOutOfBounds();
+    error UnauthorizedCaller();
+    error ZeroAddress();
+    error ZeroAmount();
+    error ZeroCapacity();
+    error ZeroDelta();
+    error ZeroLiquidity();
 
-error NotPerp();
-error NotGuardian();
-error ClaimNotReady();
-error ClaimIsPaused();
-error ClaimNotPaused();
-error ClaimNotPending();
-error ReleasesArePaused();
-error WindowNotIncreased();
-error AmountNotDecreased();
-error AlreadyInitialized();
-error ZeroWindow();
-error NotGovernor();
-error TvlCapExceeded();
+    /*//////////////////////////////////////////////////////////////////////////
+                               WITHDRAWAL CONTROLLER
+    //////////////////////////////////////////////////////////////////////////*/
+
+    error AlreadyInitialized();
+    error AmountNotDecreased();
+    error ClaimIsPaused();
+    error ClaimNotPaused();
+    error ClaimNotPending();
+    error ClaimNotReady();
+    error NotGovernor();
+    error NotGuardian();
+    error NotPerp();
+    error ReleasesArePaused();
+    error TvlCapExceeded();
+    error WindowNotIncreased();
+    error ZeroWindow();
+}

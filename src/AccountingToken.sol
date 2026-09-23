@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {AlreadyInitialized} from "./libraries/Errors.sol";
+import {Errors} from "./libraries/Errors.sol";
 import {ERC20} from "@solady/src/tokens/ERC20.sol";
 import {POOL_MANAGER} from "./libraries/Constants.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
@@ -34,11 +34,15 @@ contract AccountingToken is ERC20, IAccountingToken {
     /// @notice Thrown when trying to transfer the token.
     error TransferNotAllowed();
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                    INITIALIZER
+    //////////////////////////////////////////////////////////////////////////*/
+
     /// @notice Mints accounting tokens to PoolManager to increase the perp's ERC-6909 balance.
     /// @dev This is called on each perp creation for a perp accounting token and USD accounting token. This can only be
     /// called once for each accounting token's lifetime.
     function initialize(address perp) external override {
-        require(!isInitialized, AlreadyInitialized());
+        require(!isInitialized, Errors.AlreadyInitialized());
         isInitialized = true;
 
         Currency currency = Currency.wrap(address(this));
@@ -48,6 +52,10 @@ contract AccountingToken is ERC20, IAccountingToken {
         POOL_MANAGER.mint(perp, currency.toId(), ACCOUNTING_TOKEN_SUPPLY); // mint ERC-6909 tokens to Perp
         POOL_MANAGER.settle();
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                   ERC20 METADATA
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @inheritdoc ERC20
     function name() public pure override returns (string memory) {
@@ -63,6 +71,10 @@ contract AccountingToken is ERC20, IAccountingToken {
     function decimals() public pure override returns (uint8) {
         return 6;
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                      INTERNAL
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @inheritdoc ERC20
     function _beforeTokenTransfer(address from, address, uint256) internal pure override {

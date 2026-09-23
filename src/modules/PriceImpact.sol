@@ -24,12 +24,20 @@ contract PriceImpact is IPriceImpact, Ownable {
     /// @notice Thrown when the configured price impact bound is not strictly below 100%.
     error PriceImpactBoundTooHigh();
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                    CONSTRUCTOR
+    //////////////////////////////////////////////////////////////////////////*/
+
     /// @param owner The initial owner allowed to update the price impact bound.
     /// @param initialPriceImpactBound WAD-scaled bound, strictly below WAD. Example: 0.1e18 is 10%.
     constructor(address owner, uint256 initialPriceImpactBound) {
         _initializeOwner(owner);
         _setPriceImpactBound(initialPriceImpactBound);
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                       OWNER
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @notice Updates the symmetric price impact bound.
     /// @dev Applies from the next swap. Tightening below the current AMM/mark divergence does not strand the market,
@@ -38,6 +46,10 @@ contract PriceImpact is IPriceImpact, Ownable {
     function setPriceImpactBound(uint256 newPriceImpactBound) external onlyOwner {
         _setPriceImpactBound(newPriceImpactBound);
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                  MODULE INTERFACE
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @inheritdoc IPriceImpact
     /// @dev A bound below WAD keeps the floor positive for a nonzero mark, so no swap can reach zero. The mark is
@@ -51,6 +63,10 @@ contract PriceImpact is IPriceImpact, Ownable {
         sqrtMin = markPrice.mulWad(WAD - priceImpactBound).mulSqrt(Q96);
         sqrtMax = markPrice.mulWad(WAD + priceImpactBound).mulSqrt(Q96);
     }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                      INTERNAL
+    //////////////////////////////////////////////////////////////////////////*/
 
     function _setPriceImpactBound(uint256 newPriceImpactBound) internal {
         require(newPriceImpactBound < WAD, PriceImpactBoundTooHigh());

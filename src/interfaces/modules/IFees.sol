@@ -43,6 +43,9 @@ interface IFees {
         view
         returns (uint24 cFee, uint24 insFee, uint24 lpFee);
 
+    /// @notice Returns the fee to charge positions on liquidation, scaled by 1e6.
+    function liqFee() external view returns (uint24);
+
     /// @notice Returns the utilization fees charged to takers per day.
     /// @dev Inputs are utilization buckets floored to 1e6 precision; outputs are scaled by 1e18.
     /// @param longUtilization Floored long-side utilization, scaled by 1e6.
@@ -53,9 +56,4 @@ interface IFees {
         external
         view
         returns (uint64 longFee, uint64 shortFee);
-
-    /// @notice Returns the fee to charge positions on liquidation.
-    /// @dev The fee is scaled by 1e6.
-    /// @return fee The liquidation fee.
-    function liqFee() external view returns (uint24);
 }

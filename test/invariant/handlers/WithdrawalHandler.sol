@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import "./preconditions/PreconditionsWithdrawal.sol";
 import {PostconditionsWithdrawal} from "./postconditions/PostconditionsWithdrawal.sol";
-import {WithdrawalController} from "../../../src/WithdrawalController.sol";
+import {WithdrawalController} from "src/WithdrawalController.sol";
 
 abstract contract WithdrawalHandler is PreconditionsWithdrawal, PostconditionsWithdrawal {
     function release(uint256 claimSeed) public {

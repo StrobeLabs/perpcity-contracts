@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../Base.sol";
-import {MIN_OPENING_MARGIN, MIN_TICK, MAX_TICK, TICK_SPACING, Q96} from "../../src/libraries/Constants.sol";
+import {MIN_OPENING_MARGIN, MIN_TICK, MAX_TICK, TICK_SPACING, Q96} from "src/libraries/Constants.sol";
 
 abstract contract BaseFuzz is Base {
     uint128 internal constant MAX_FUZZ_MARGIN = 1_000_000e6;

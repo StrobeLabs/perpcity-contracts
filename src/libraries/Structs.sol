@@ -24,7 +24,9 @@ import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 /// - Positive values are assets held by the position.
 /// - Negative values are debts owed by the position.
 
-/* CONFIGURATION AND CONTEXT */
+/*//////////////////////////////////////////////////////////////////////////
+                         CONFIGURATION AND CONTEXT
+//////////////////////////////////////////////////////////////////////////*/
 
 /// @dev Trusted module set that parameterizes market behavior.
 struct Modules {
@@ -82,7 +84,9 @@ struct WithdrawalConfig {
     uint48 challengeWindow;
 }
 
-/* ROOT STORAGE */
+/*//////////////////////////////////////////////////////////////////////////
+                                ROOT STORAGE
+//////////////////////////////////////////////////////////////////////////*/
 
 /// @dev Persistent state for one perp market. Stored once in Perp and passed by storage pointer into PerpLogic.
 struct PerpStorage {
@@ -104,6 +108,12 @@ struct PerpStorage {
     address withdrawalController;
     /// @dev The market's delayed authority: loosens withdrawal protections and rotates the controller.
     address governor;
+    /// @dev When false (the default), only the market owner may donate; when true, anyone may.
+    bool permissionlessDonationsEnabled;
+    /// @dev The EMA window in seconds: the decay timescale for the index and AMM-price EMAs.
+    uint24 emaWindow;
+    /// @dev The max beacon-observation age in seconds accepted by accrual beacon reads.
+    uint32 latency;
     /// @dev The next position id to be minted.
     uint256 nextPosId;
     /// @dev The protocol fee synced from the ProtocolFeeManager.
@@ -111,19 +121,15 @@ struct PerpStorage {
     /// @dev Hard cap on the market's accounted TVL; fresh USDC ingress above it reverts. Escrowed claims are
     /// treated as already exited, so they do not count toward the cap.
     uint256 tvlCap;
-    /// @dev When false (the default), only the market owner may donate; when true, anyone may.
-    bool permissionlessDonationsEnabled;
-    /// @dev The EMA window in seconds: the decay timescale for the index and AMM-price EMAs.
-    uint24 emaWindow;
-    /// @dev The max beacon-observation age in seconds accepted by accrual beacon reads.
-    uint32 latency;
     /// @dev Exact sums of the funding ledger, maintained without iterating positions.
     FundingState fundingState;
     /// @dev Strict bounds used to allocate the elapsed utilization interval.
     UtilizationBand utilizationBand;
 }
 
-/* POSITION STATE */
+/*//////////////////////////////////////////////////////////////////////////
+                               POSITION STATE
+//////////////////////////////////////////////////////////////////////////*/
 
 /// @dev Base position state shared by makers and takers. Risk thresholds are not stored: every health,
 /// liquidation, and backstop check reads the live MarginRatios module for the position's current side
@@ -160,7 +166,9 @@ struct Taker {
     uint256 lastShortReserveUtilPaymentsX96;
 }
 
-/* AGGREGATE MARKET STATE */
+/*//////////////////////////////////////////////////////////////////////////
+                           AGGREGATE MARKET STATE
+//////////////////////////////////////////////////////////////////////////*/
 
 /// @dev Maintained sums of all active positions' fundingBaseX96 and makers' fractional inventory and
 /// liquidity. Inventory is linear in liquidity using one quantized inverse-sqrt-price basis per price.
@@ -258,7 +266,9 @@ struct MakerFunding {
     int256 divSqrtPriceWithinX192;
 }
 
-/* TEMPORARY EXECUTION DATA */
+/*//////////////////////////////////////////////////////////////////////////
+                          TEMPORARY EXECUTION DATA
+//////////////////////////////////////////////////////////////////////////*/
 
 /// @dev Accrued market snapshot reused during one state transition.
 struct Snapshot {
@@ -320,7 +330,26 @@ struct PositionPreview {
     uint256 payableLiqFee;
 }
 
-/* EXTERNAL ACTION PARAMETERS */
+/// @dev Walk position for a virtual, fee-only traversal of the pool's initialized ticks.
+struct Cursor {
+    uint160 price;
+    int24 tick;
+    uint128 liquidity;
+}
+
+/// @dev One constant-liquidity step of a virtual tick traversal. crossed marks a step that ends on an initialized tick.
+struct Segment {
+    uint160 lower;
+    uint160 upper;
+    uint128 liquidity;
+    uint256 capacityX64;
+    int24 tick;
+    bool crossed;
+}
+
+/*//////////////////////////////////////////////////////////////////////////
+                         EXTERNAL ACTION PARAMETERS
+//////////////////////////////////////////////////////////////////////////*/
 
 /// @dev Opens maker liquidity. maxAmt* are maximum amounts of underlying accounting tokens to deposit or borrow.
 /// margin is stored as uint128 but must not exceed type(int128).max because collateral transfers use signed deltas.

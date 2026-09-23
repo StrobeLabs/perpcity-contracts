@@ -2,9 +2,9 @@
 pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
-import {Funding} from "../../../src/modules/Funding.sol";
-import {PricePair} from "../../../src/libraries/Structs.sol";
-import {Q96, WAD} from "../../../src/libraries/Constants.sol";
+import {Funding} from "src/modules/Funding.sol";
+import {PricePair} from "src/libraries/Structs.sol";
+import {Q96, WAD} from "src/libraries/Constants.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 

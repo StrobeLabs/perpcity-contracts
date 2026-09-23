@@ -2,9 +2,9 @@
 pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
-import {PerpLogic} from "../../../src/libraries/PerpLogic.sol";
-import {Fees} from "../../../src/modules/Fees.sol";
-import {E6} from "../../../src/libraries/Constants.sol";
+import {PerpLogic} from "src/libraries/PerpLogic.sol";
+import {Fees} from "src/modules/Fees.sol";
+import {E6} from "src/libraries/Constants.sol";
 
 contract UtilizationPrecisionTest is Test {
     uint256 internal constant TARGET_UTILIZATION = 0.8e18;

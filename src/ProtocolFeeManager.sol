@@ -13,9 +13,22 @@ contract ProtocolFeeManager is IProtocolFeeManager, Ownable {
     /// @inheritdoc IProtocolFeeManager
     uint256 public override protocolFee;
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                    CONSTRUCTOR
+    //////////////////////////////////////////////////////////////////////////*/
+
     constructor(address owner) {
         _initializeOwner(owner);
         emit ProtocolFeeSet(0);
+    }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                    PROTOCOL FEE
+    //////////////////////////////////////////////////////////////////////////*/
+
+    /// @inheritdoc IProtocolFeeManager
+    function canCollectProtocolFees(address caller) external view override returns (bool) {
+        return caller == owner();
     }
 
     /// @inheritdoc IProtocolFeeManager
@@ -23,10 +36,5 @@ contract ProtocolFeeManager is IProtocolFeeManager, Ownable {
         require(newProtocolFee <= MAX_PROTOCOL_FEE, ProtocolFeeTooHigh());
         protocolFee = newProtocolFee;
         emit ProtocolFeeSet(newProtocolFee);
-    }
-
-    /// @inheritdoc IProtocolFeeManager
-    function canCollectProtocolFees(address caller) external view override returns (bool) {
-        return caller == owner();
     }
 }

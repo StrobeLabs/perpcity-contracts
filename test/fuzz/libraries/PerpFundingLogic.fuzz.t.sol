@@ -2,10 +2,10 @@
 pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
-import {PerpFundingLogic} from "../../../src/libraries/PerpFundingLogic.sol";
-import {SignedFixedPointMathLib} from "../../../src/libraries/SignedFixedPointMathLib.sol";
-import {Cumulatives, FundingState} from "../../../src/libraries/Structs.sol";
-import {MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, Q96, Q128, Q192} from "../../../src/libraries/Constants.sol";
+import {PerpFundingLogic} from "src/libraries/PerpFundingLogic.sol";
+import {SignedFixedPointMathLib} from "src/libraries/SignedFixedPointMathLib.sol";
+import {Cumulatives, FundingState} from "src/libraries/Structs.sol";
+import {MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, Q96, Q128, Q192} from "src/libraries/Constants.sol";
 
 contract PerpFundingLogicHarness {
     FundingState internal state;

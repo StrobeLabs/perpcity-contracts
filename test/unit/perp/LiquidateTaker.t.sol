@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {IPerp} from "src/interfaces/IPerp.sol";
 import {Base} from "../../UnitBase.sol";
-import {Perp} from "../../../src/Perp.sol";
-import {IPriceImpact} from "../../../src/interfaces/modules/IPriceImpact.sol";
-import {IPricing} from "../../../src/interfaces/modules/IPricing.sol";
+import {Perp} from "src/Perp.sol";
+import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
+import {IPricing} from "src/interfaces/modules/IPricing.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import "../../../src/libraries/Constants.sol";
-import "../../../src/libraries/Errors.sol";
-import "../../../src/libraries/Events.sol";
-import "../../../src/libraries/Structs.sol";
+import "src/libraries/Constants.sol";
+import {Errors} from "src/libraries/Errors.sol";
+import "src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
@@ -107,7 +107,7 @@ contract LiquidateTakerTest is Base {
         vm.recordLogs();
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
-        uint256 eventFee = _liqFeeFromLogs(address(perp), vm.getRecordedLogs(), TakerLiquidated.selector);
+        uint256 eventFee = _liqFeeFromLogs(address(perp), vm.getRecordedLogs(), IPerp.TakerLiquidated.selector);
 
         Position memory taker1PosAfter = position(perp, taker1PosId);
         Taker memory taker1After = takerDetails(perp, taker1PosId);
@@ -149,13 +149,13 @@ contract LiquidateTakerTest is Base {
     /// became live fee-fund claims. Pre-fix, the full nominal fee was subtracted unchecked,
     /// draining (and in an impaired market wrapping) the loss-socialization denominator.
     function test_liquidateTaker_M05_SwapFeesWithBadDebtDebitOnlyLiveClaims() public {
-        updateBeacon(INITIAL_INDEX * 1 / 2);
+        updateBeacon(INITIAL_INDEX * 17 / 20);
         perp.touch();
 
         skip(1 hours);
         perp.touch();
 
-        skip(1 days);
+        skip(4 days); // funding drains the long into bad debt
         perp.touch();
 
         vm.prank(LIQUIDATOR);
@@ -260,7 +260,7 @@ contract LiquidateTakerTest is Base {
         skip(1 hours);
         perp.touch();
 
-        skip(1 days);
+        skip(4 hours); // liquidatable, but still with positive equity to pay the fee from
         perp.touch();
 
         Position memory taker1PosBefore = position(perp, taker1PosId);
@@ -273,7 +273,7 @@ contract LiquidateTakerTest is Base {
         vm.recordLogs();
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
-        uint256 eventFee = _liqFeeFromLogs(address(perp), vm.getRecordedLogs(), TakerLiquidated.selector);
+        uint256 eventFee = _liqFeeFromLogs(address(perp), vm.getRecordedLogs(), IPerp.TakerLiquidated.selector);
 
         Position memory taker1PosAfter = position(perp, taker1PosId);
         assertEq(taker1PosAfter.delta.amount0(), taker1PosBefore.delta.amount0() - int128(perpAmount));
@@ -299,7 +299,7 @@ contract LiquidateTakerTest is Base {
         perp.touch();
 
         uint128 fullAmount = fullTakerAmount(taker1PosId);
-        vm.expectRevert(PriceImpactTooHigh.selector);
+        vm.expectRevert(Errors.PriceImpactTooHigh.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, fullAmount);
 
@@ -324,7 +324,7 @@ contract LiquidateTakerTest is Base {
 
         uint128 fullAmount = fullTakerAmount(taker1PosId);
 
-        vm.expectRevert(HealthNotImproved.selector);
+        vm.expectRevert(Errors.HealthNotImproved.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, 1);
 
@@ -352,7 +352,7 @@ contract LiquidateTakerTest is Base {
         OpenInterest memory oiBefore = perp.openInterest();
         uint256 liquidationFeeRecipientBalanceBefore = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT);
 
-        vm.expectRevert(HealthNotImproved.selector);
+        vm.expectRevert(Errors.HealthNotImproved.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, 1);
 
@@ -390,7 +390,7 @@ contract LiquidateTakerTest is Base {
         vm.recordLogs();
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
-        uint256 eventFee = _liqFeeFromLogs(address(perp), vm.getRecordedLogs(), TakerLiquidated.selector);
+        uint256 eventFee = _liqFeeFromLogs(address(perp), vm.getRecordedLogs(), IPerp.TakerLiquidated.selector);
 
         (,, uint256 postAmmPrice,) = perp.poolState();
         assertLt(postAmmPrice, preAmmPrice);
@@ -400,20 +400,20 @@ contract LiquidateTakerTest is Base {
     }
 
     function test_liquidateTaker_Reverts_PositionDoesNotExist() public {
-        vm.expectRevert(PositionDoesNotExist.selector);
+        vm.expectRevert(Errors.PositionDoesNotExist.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker2PosId + 1, LIQUIDATION_FEE_RECIPIENT, 1);
     }
 
     function test_liquidateTaker_Reverts_NonTakerPosition() public {
-        vm.expectRevert(NonTakerPosition.selector);
+        vm.expectRevert(Errors.NonTakerPosition.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, 1);
     }
 
     function test_liquidateTaker_Reverts_NotLiquidatable() public {
         uint128 perpAmount = fullTakerAmount(taker1PosId);
-        vm.expectRevert(NotLiquidatable.selector);
+        vm.expectRevert(Errors.NotLiquidatable.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
     }
@@ -454,7 +454,8 @@ contract LiquidateTakerTest is Base {
         highLiqFeePerp.liquidateTaker(
             highLiqFeeTakerPosId, LIQUIDATION_FEE_RECIPIENT, fullTakerAmount(highLiqFeePerp, highLiqFeeTakerPosId)
         );
-        uint256 eventFee = _liqFeeFromLogs(address(highLiqFeePerp), vm.getRecordedLogs(), TakerLiquidated.selector);
+        uint256 eventFee =
+            _liqFeeFromLogs(address(highLiqFeePerp), vm.getRecordedLogs(), IPerp.TakerLiquidated.selector);
 
         uint256 paid = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT) - recipientBefore;
         assertEq(eventFee, paid);
@@ -519,7 +520,8 @@ contract LiquidateTakerTest is Base {
         vm.recordLogs();
         vm.prank(LIQUIDATOR);
         highLiqFeePerp.liquidateTaker(solventId, LIQUIDATION_FEE_RECIPIENT, fullTakerAmount(highLiqFeePerp, solventId));
-        uint256 eventFee = _liqFeeFromLogs(address(highLiqFeePerp), vm.getRecordedLogs(), TakerLiquidated.selector);
+        uint256 eventFee =
+            _liqFeeFromLogs(address(highLiqFeePerp), vm.getRecordedLogs(), IPerp.TakerLiquidated.selector);
 
         uint256 received = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT) - recipientBefore;
         assertGt(eventFee, 0, "solvent close pays a funded reward");
@@ -528,14 +530,14 @@ contract LiquidateTakerTest is Base {
     }
 
     function test_liquidateTaker_Reverts_ZeroAmount() public {
-        vm.expectRevert(ZeroDelta.selector);
+        vm.expectRevert(Errors.ZeroDelta.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, 0);
     }
 
     function test_liquidateTaker_Reverts_AmountTooLarge() public {
         uint128 perpAmount = fullTakerAmount(taker1PosId) + 1;
-        vm.expectRevert(MaxAmtExceeded.selector);
+        vm.expectRevert(Errors.MaxAmtExceeded.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
     }
@@ -552,7 +554,7 @@ contract LiquidateTakerTest is Base {
 
         uint128 perpAmount = fullTakerAmount(taker1PosId) / 10;
 
-        vm.expectRevert(NegativeMargin.selector);
+        vm.expectRevert(Errors.NegativeMargin.selector);
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
     }

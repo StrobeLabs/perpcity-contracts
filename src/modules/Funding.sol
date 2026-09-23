@@ -24,13 +24,17 @@ contract Funding is IFunding, Ownable {
     event MaxFundingPerDayPercentSet(uint256 maxFundingPerDayPercent);
     event FundingRateMultiplierSet(uint256 fundingRateMultiplier);
 
-    uint256 internal constant MAX_FUNDING_RATE_MULTIPLIER = type(uint128).max;
-    uint256 internal constant MAX_FUNDING = uint256(uint88(type(int88).max));
+    uint256 internal constant _MAX_FUNDING_RATE_MULTIPLIER = type(uint128).max;
+    uint256 internal constant _MAX_FUNDING = uint256(uint88(type(int88).max));
 
     /// @notice Maximum absolute funding paid per day as a WAD-scaled percentage of the current mark price.
     uint256 public maxFundingPerDayPercent;
     /// @notice WAD-scaled multiplier applied to the EMA mark-index spread before capping.
     uint256 public fundingRateMultiplier;
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                    CONSTRUCTOR
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @param owner The initial owner allowed to update funding parameters.
     /// @param _maxFundingPerDayPercent WAD-scaled max daily funding percentage. Example: 0.05e18 is 5%.
@@ -38,31 +42,39 @@ contract Funding is IFunding, Ownable {
     constructor(address owner, uint256 _maxFundingPerDayPercent, uint256 _fundingRateMultiplier) {
         _initializeOwner(owner);
 
-        if (_maxFundingPerDayPercent > WAD) revert MaxFundingPerDayPercentTooHigh();
+        require(_maxFundingPerDayPercent <= WAD, MaxFundingPerDayPercentTooHigh());
         maxFundingPerDayPercent = _maxFundingPerDayPercent;
         emit MaxFundingPerDayPercentSet(_maxFundingPerDayPercent);
 
-        if (_fundingRateMultiplier > MAX_FUNDING_RATE_MULTIPLIER) revert FundingRateMultiplierTooHigh();
+        require(_fundingRateMultiplier <= _MAX_FUNDING_RATE_MULTIPLIER, FundingRateMultiplierTooHigh());
         fundingRateMultiplier = _fundingRateMultiplier;
         emit FundingRateMultiplierSet(_fundingRateMultiplier);
+    }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                       OWNER
+    //////////////////////////////////////////////////////////////////////////*/
+
+    /// @notice Sets the WAD-scaled multiplier applied to the EMA mark-index spread before capping.
+    /// @dev Batch as `perp.touch()`, this setter, `perp.touch()` in one transaction.
+    function setFundingRateMultiplier(uint256 newFundingRateMultiplier) external onlyOwner {
+        require(newFundingRateMultiplier <= _MAX_FUNDING_RATE_MULTIPLIER, FundingRateMultiplierTooHigh());
+        fundingRateMultiplier = newFundingRateMultiplier;
+        emit FundingRateMultiplierSet(newFundingRateMultiplier);
     }
 
     /// @notice Sets the maximum absolute funding paid per day.
     /// @dev Batch as `perp.touch()`, this setter, `perp.touch()` in one transaction.
     /// @param newMaxFundingPerDayPercent WAD-scaled max daily funding percentage. Example: 0.05e18 is 5%.
     function setMaxFundingPerDayPercent(uint256 newMaxFundingPerDayPercent) external onlyOwner {
-        if (newMaxFundingPerDayPercent > WAD) revert MaxFundingPerDayPercentTooHigh();
+        require(newMaxFundingPerDayPercent <= WAD, MaxFundingPerDayPercentTooHigh());
         maxFundingPerDayPercent = newMaxFundingPerDayPercent;
         emit MaxFundingPerDayPercentSet(newMaxFundingPerDayPercent);
     }
 
-    /// @notice Sets the WAD-scaled multiplier applied to the EMA mark-index spread before capping.
-    /// @dev Batch as `perp.touch()`, this setter, `perp.touch()` in one transaction.
-    function setFundingRateMultiplier(uint256 newFundingRateMultiplier) external onlyOwner {
-        if (newFundingRateMultiplier > MAX_FUNDING_RATE_MULTIPLIER) revert FundingRateMultiplierTooHigh();
-        fundingRateMultiplier = newFundingRateMultiplier;
-        emit FundingRateMultiplierSet(newFundingRateMultiplier);
-    }
+    /*//////////////////////////////////////////////////////////////////////////
+                                  MODULE INTERFACE
+    //////////////////////////////////////////////////////////////////////////*/
 
     /// @inheritdoc IFunding
     function funding(PricePair memory, PricePair memory emas, uint256 markPrice)
@@ -74,7 +86,7 @@ contract Funding is IFunding, Ownable {
         int256 emaSpread = emas.ammPrice.toInt256() - emas.index.toInt256();
         int256 uncapped = emaSpread.sFullMulDiv(fundingRateMultiplier.toInt256(), Q96, false);
         int256 maxFunding =
-            FixedPointMathLib.min(markPrice.fullMulDiv(maxFundingPerDayPercent, Q96), MAX_FUNDING).toInt256();
+            FixedPointMathLib.min(markPrice.fullMulDiv(maxFundingPerDayPercent, Q96), _MAX_FUNDING).toInt256();
 
         return FixedPointMathLib.clamp(uncapped, -maxFunding, maxFunding).toInt88();
     }

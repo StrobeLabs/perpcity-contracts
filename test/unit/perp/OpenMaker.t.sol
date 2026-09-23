@@ -2,12 +2,12 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
-import {Perp} from "../../../src/Perp.sol";
+import {Perp} from "src/Perp.sol";
 import {console2} from "forge-std/console2.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import "../../../src/libraries/Constants.sol";
-import "../../../src/libraries/Structs.sol";
-import "../../../src/libraries/Errors.sol";
+import "src/libraries/Constants.sol";
+import "src/libraries/Structs.sol";
+import {Errors} from "src/libraries/Errors.sol";
 
 contract OpenMakerTest is Base {
     using SafeTransferLib for address;
@@ -79,7 +79,7 @@ contract OpenMakerTest is Base {
 
     function test_openMaker_Reverts_DeadlineExpired() public {
         maker1Params.deadline = 0;
-        vm.expectRevert(DeadlineExpired.selector);
+        vm.expectRevert(Errors.DeadlineExpired.selector);
         vm.prank(MAKER_1_OPENER);
         perp.openMaker(maker1Params);
         assertEq(perp.nextPosId(), 1);
@@ -96,7 +96,7 @@ contract OpenMakerTest is Base {
     function test_openMaker_Reverts_MarginTooHigh() public {
         maker1Params.margin = uint128(type(int128).max) + 1;
 
-        vm.expectRevert(MarginTooHigh.selector);
+        vm.expectRevert(Errors.MarginTooHigh.selector);
         vm.prank(MAKER_1_OPENER);
         perp.openMaker(maker1Params);
     }
@@ -104,7 +104,7 @@ contract OpenMakerTest is Base {
     function test_openMaker_Reverts_MarginTooLow() public {
         maker1Params.margin = MIN_OPENING_MARGIN - 1;
 
-        vm.expectRevert(MarginTooLow.selector);
+        vm.expectRevert(Errors.MarginTooLow.selector);
         vm.prank(MAKER_1_OPENER);
         perp.openMaker(maker1Params);
     }
@@ -112,14 +112,14 @@ contract OpenMakerTest is Base {
     function test_openMaker_Reverts_TicksOutOfBounds() public {
         maker1Params.tickLower = MIN_TICK - TICK_SPACING;
 
-        vm.expectRevert(TicksOutOfBounds.selector);
+        vm.expectRevert(Errors.TicksOutOfBounds.selector);
         vm.prank(MAKER_1_OPENER);
         perp.openMaker(maker1Params);
 
         maker1Params.tickLower = MAKER_1_TICK_LOWER;
         maker1Params.tickUpper = MAX_TICK + TICK_SPACING;
 
-        vm.expectRevert(TicksOutOfBounds.selector);
+        vm.expectRevert(Errors.TicksOutOfBounds.selector);
         vm.prank(MAKER_1_OPENER);
         perp.openMaker(maker1Params);
     }
@@ -127,7 +127,7 @@ contract OpenMakerTest is Base {
     function test_openMaker_Reverts_ZeroLiquidity() public {
         maker1Params.liquidity = 0;
 
-        vm.expectRevert(ZeroLiquidity.selector);
+        vm.expectRevert(Errors.ZeroLiquidity.selector);
         vm.prank(MAKER_1_OPENER);
         perp.openMaker(maker1Params);
     }
@@ -138,7 +138,7 @@ contract OpenMakerTest is Base {
         maker1Params.tickUpper = 39150;
         maker1Params.liquidity = 1000;
 
-        vm.expectRevert(ZeroCapacity.selector);
+        vm.expectRevert(Errors.ZeroCapacity.selector);
         vm.prank(MAKER_1_OPENER);
         perp.openMaker(maker1Params);
     }
@@ -175,7 +175,7 @@ contract OpenMakerTest is Base {
         maker1Params.maxAmt0In = 0;
         maker1Params.maxAmt1In = 0;
 
-        vm.expectRevert(MaxAmtExceeded.selector);
+        vm.expectRevert(Errors.MaxAmtExceeded.selector);
         vm.prank(MAKER_1_OPENER);
         perp.openMaker(maker1Params);
     }
@@ -183,7 +183,7 @@ contract OpenMakerTest is Base {
     function test_openMaker_Reverts_MarginRatioTooLow() public {
         maker1Params.liquidity += 100000000;
 
-        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(MAKER_1_OPENER);
         perp.openMaker(maker1Params);
     }

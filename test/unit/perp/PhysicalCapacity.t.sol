@@ -1,24 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {IPerp} from "src/interfaces/IPerp.sol";
 import {Base} from "../../UnitBase.sol";
-import {Perp} from "../../../src/Perp.sol";
+import {Perp} from "src/Perp.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import "../../../src/libraries/Constants.sol";
-import "../../../src/libraries/Errors.sol";
-import "../../../src/libraries/Events.sol";
-import "../../../src/libraries/Structs.sol";
-import {IPriceImpact} from "../../../src/interfaces/modules/IPriceImpact.sol";
+import "src/libraries/Constants.sol";
+import {Errors} from "src/libraries/Errors.sol";
+import "src/libraries/Structs.sol";
+import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {FixedBeacon} from "../../mocks/Beacon.sol";
-import {Pricing} from "../../mocks/Pricing.sol";
-import {Funding} from "../../mocks/Funding.sol";
-import {Fees} from "../../mocks/Fees.sol";
-import {MarginRatios} from "../../mocks/MarginRatios.sol";
-import {PriceImpact} from "../../mocks/PriceImpact.sol";
+import {Pricing} from "src/modules/Pricing.sol";
+import {Funding} from "src/modules/Funding.sol";
+import {Fees} from "src/modules/Fees.sol";
+import {MarginRatios} from "src/modules/MarginRatios.sol";
+import {PriceImpact} from "src/modules/PriceImpact.sol";
 
 /// @dev Tests for the physical close-capacity ledger: crosswise classification of maker liquidity at the
 /// current AMM price, exact swap rotation, live-contribution debits on removal, and the both-sided close
@@ -134,7 +134,7 @@ contract PhysicalCapacityTest is Base {
         uint256 n;
         PhysicalCapacity[] memory tmp = new PhysicalCapacity[](logs.length);
         for (uint256 i = 0; i < logs.length; i++) {
-            if (logs[i].emitter == address(perp) && logs[i].topics[0] == PhysicalCapacityUpdated.selector) {
+            if (logs[i].emitter == address(perp) && logs[i].topics[0] == IPerp.PhysicalCapacityUpdated.selector) {
                 tmp[n++] = abi.decode(logs[i].data, (PhysicalCapacity));
             }
         }
@@ -288,7 +288,7 @@ contract PhysicalCapacityTest is Base {
         Maker memory maker1 = makerDetails(perp, maker1PosId);
         assertGt(rawCapacity(perp, maker1).short, 0);
 
-        vm.expectRevert(LongCloseCapacityExceeded.selector);
+        vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
         fullyRemoveMaker1();
     }
 
@@ -361,7 +361,7 @@ contract PhysicalCapacityTest is Base {
         deal(USDC, TAKER_2_OPENER, params.margin);
         vm.startPrank(TAKER_2_OPENER);
         USDC.safeApprove(address(perp), params.margin);
-        vm.expectRevert(LongCloseCapacityExceeded.selector);
+        vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
         perp.openTaker(params);
         vm.stopPrank();
     }
@@ -381,7 +381,7 @@ contract PhysicalCapacityTest is Base {
         // Above-price liquidity cannot back the outstanding long's close. Backstop remains available.
         uint128 fullLiquidity = makerDetails(perp, maker1PosId).liquidity;
         vm.prank(LIQUIDATOR);
-        vm.expectRevert(LongCloseCapacityExceeded.selector);
+        vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
         perp.liquidateMaker(maker1PosId, LIQUIDATION_FEE_RECIPIENT, fullLiquidity);
     }
 
@@ -423,7 +423,7 @@ contract PhysicalCapacityTest is Base {
 
         uint128 fullLiquidity = makerDetails(perp, maker1PosId).liquidity;
         vm.prank(LIQUIDATOR);
-        vm.expectRevert(LongCloseCapacityExceeded.selector);
+        vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
         perp.liquidateMaker(maker1PosId, LIQUIDATION_FEE_RECIPIENT, fullLiquidity);
 
         // the in-place route stays open on the same state: the backstop restores health without
@@ -560,7 +560,7 @@ contract PhysicalCapacityTest is Base {
     /* END-TO-END CLOSEABILITY */
 
     /// @dev The ledger's promise made physical: with the price-impact band disabled, every outstanding
-    /// position can close in full after maker churn and a mark move, with no InsufficientLiquidityToFill.
+    /// position can close in full after maker churn and a mark move, with no Errors.InsufficientLiquidityToFill.
     function test_closeAllOi_PriceImpactDisabled_NeverInsufficientLiquidity() public {
         Modules memory wideModules = modules;
         wideModules.priceImpact = IPriceImpact(address(new WidePriceImpact()));
@@ -674,7 +674,7 @@ contract PhysicalCapacityTest is Base {
         deal(USDC, TAKER_1_OPENER, params.margin);
         vm.startPrank(TAKER_1_OPENER);
         USDC.safeApprove(address(perp), params.margin);
-        vm.expectRevert(ShortCloseCapacityExceeded.selector);
+        vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
         perp.openTaker(params);
         vm.stopPrank();
     }
@@ -691,7 +691,7 @@ contract PhysicalCapacityTest is Base {
 
         int256 increase = (physicalBound + (executionBound - physicalBound) / 4).toInt256();
         vm.prank(TAKER_1_HOLDER);
-        vm.expectRevert(ShortCloseCapacityExceeded.selector);
+        vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
         perp.adjustTaker(
             AdjustTakerParams({
                 posId: takerPosId,
@@ -747,7 +747,7 @@ contract PhysicalCapacityTest is Base {
         assertEq(oi.short, 0);
 
         vm.prank(MAKER_2_HOLDER);
-        vm.expectRevert(LongCloseCapacityExceeded.selector);
+        vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
         perp.adjustMaker(
             AdjustMakerParams({
                 posId: maker2PosId,
@@ -888,11 +888,29 @@ contract PhysicalCapacityTest is Base {
 
         vm.startPrank(address(marketGovernor));
         perp.setBeacon(new FixedBeacon(INITIAL_INDEX * 12 / 10));
-        perp.setPricingModule(new Pricing());
-        perp.setFundingModule(new Funding());
-        perp.setFeesModule(new Fees());
-        perp.setMarginRatiosModule(new MarginRatios());
-        perp.setPriceImpactModule(new PriceImpact());
+        perp.setPricingModule(new Pricing(CORE_OWNER, 0.1e18));
+        perp.setFundingModule(new Funding(CORE_OWNER, WAD, WAD));
+        perp.setFeesModule(
+            new Fees(
+                CORE_OWNER,
+                0.0001e6,
+                0.001e6,
+                Fees.LpFeeConfig(0.01e6, 0.01e6, 1, 0, 1e6),
+                0.8e18,
+                0.0125e18,
+                0.45e18,
+                0.01e6
+            )
+        );
+        perp.setMarginRatiosModule(
+            new MarginRatios(
+                CORE_OWNER,
+                uint48(TIMELOCK_DELAY),
+                MarginRatios.Ratios(1e6, 0.9e6, 0.8e6),
+                MarginRatios.Ratios(0.1e6, 0.05e6, 0.02e6)
+            )
+        );
+        perp.setPriceImpactModule(new PriceImpact(CORE_OWNER, 0.1e18));
         vm.stopPrank();
         skip(1 hours);
         perp.touch();

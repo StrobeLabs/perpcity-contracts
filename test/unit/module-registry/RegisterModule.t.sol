@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
-import {IModuleRegistry} from "../../../src/interfaces/IModuleRegistry.sol";
+import {IModuleRegistry} from "src/interfaces/IModuleRegistry.sol";
 
 contract RegisterModuleTest is Base {
     function test_registerModule() public {

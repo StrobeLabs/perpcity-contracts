@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {IPerp} from "src/interfaces/IPerp.sol";
 import {Base} from "../../UnitBase.sol";
-import {Perp} from "../../../src/Perp.sol";
+import {Perp} from "src/Perp.sol";
 import {ConfigurableBeacon, FixedBeacon, NoIndexBeacon} from "../../mocks/Beacon.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import "../../../src/libraries/Constants.sol";
-import "../../../src/libraries/Errors.sol";
-import "../../../src/libraries/Events.sol";
-import "../../../src/libraries/Structs.sol";
+import "src/libraries/Constants.sol";
+import {Errors} from "src/libraries/Errors.sol";
+import "src/libraries/Structs.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 
 contract BeaconIndexTest is Base {
@@ -46,22 +46,22 @@ contract BeaconIndexTest is Base {
 
     function test_staleIndex_RevertsOnMarketCallers() public {
         beacon.set(INITIAL_INDEX, block.timestamp - LATENCY - 1);
-        _assertWritePathsRevert(StaleBeaconIndex.selector);
+        _assertWritePathsRevert(Errors.StaleBeaconIndex.selector);
     }
 
     function test_futureIndex_RevertsOnMarketCallers() public {
         beacon.set(INITIAL_INDEX, block.timestamp + 1);
-        _assertWritePathsRevert(StaleBeaconIndex.selector);
+        _assertWritePathsRevert(Errors.StaleBeaconIndex.selector);
     }
 
     function test_unreadableIndex_RevertsOnMarketCallers() public {
         beacon.setFail(true);
-        _assertWritePathsRevert(BeaconIndexUnreadable.selector);
+        _assertWritePathsRevert(Errors.BeaconIndexUnreadable.selector);
     }
 
     function test_outOfRangeIndex_RevertsOnMarketCallers() public {
         beacon.set(MIN_INDEX_X96 - 1, block.timestamp);
-        _assertWritePathsRevert(PriceOutsideRange.selector);
+        _assertWritePathsRevert(Errors.PriceOutsideRange.selector);
     }
 
     function test_setBeacon_Reverts_IncomingStale() public {
@@ -69,7 +69,7 @@ contract BeaconIndexTest is Base {
         ConfigurableBeacon incoming = new ConfigurableBeacon(INITIAL_INDEX, block.timestamp - LATENCY - 1);
 
         vm.prank(address(marketGovernor));
-        vm.expectRevert(StaleBeaconIndex.selector);
+        vm.expectRevert(Errors.StaleBeaconIndex.selector);
         perp.setBeacon(incoming);
 
         IBeacon afterBeacon = perp.modules().beacon;
@@ -81,7 +81,7 @@ contract BeaconIndexTest is Base {
         ConfigurableBeacon incoming = new ConfigurableBeacon(INITIAL_INDEX, block.timestamp + 1);
 
         vm.prank(address(marketGovernor));
-        vm.expectRevert(StaleBeaconIndex.selector);
+        vm.expectRevert(Errors.StaleBeaconIndex.selector);
         perp.setBeacon(incoming);
 
         IBeacon afterBeacon = perp.modules().beacon;
@@ -93,7 +93,7 @@ contract BeaconIndexTest is Base {
         IBeacon incoming = IBeacon(address(new NoIndexBeacon()));
 
         vm.prank(address(marketGovernor));
-        vm.expectRevert(BeaconIndexUnreadable.selector);
+        vm.expectRevert(Errors.BeaconIndexUnreadable.selector);
         perp.setBeacon(incoming);
 
         IBeacon afterBeacon = perp.modules().beacon;
@@ -105,7 +105,7 @@ contract BeaconIndexTest is Base {
         IBeacon incoming = new FixedBeacon(75 * Q96);
 
         vm.expectEmit(true, true, false, false, address(perp));
-        emit BeaconRecoveryUsed(address(beacon), address(incoming));
+        emit IPerp.BeaconRecoveryUsed(address(beacon), address(incoming));
         vm.prank(address(marketGovernor));
         perp.setBeacon(incoming);
 
@@ -118,7 +118,7 @@ contract BeaconIndexTest is Base {
         IBeacon incoming = new FixedBeacon(75 * Q96);
 
         vm.expectEmit(true, true, false, false, address(perp));
-        emit BeaconRecoveryUsed(address(beacon), address(incoming));
+        emit IPerp.BeaconRecoveryUsed(address(beacon), address(incoming));
         vm.prank(address(marketGovernor));
         perp.setBeacon(incoming);
 

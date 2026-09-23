@@ -2,9 +2,9 @@
 pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
-import {PerpLogic} from "../../../src/libraries/PerpLogic.sol";
-import {PerpUtilizationLogic} from "../../../src/libraries/PerpUtilizationLogic.sol";
-import {Q96, E6} from "../../../src/libraries/Constants.sol";
+import {PerpLogic} from "src/libraries/PerpLogic.sol";
+import {PerpUtilizationLogic} from "src/libraries/PerpUtilizationLogic.sol";
+import {Q96, E6} from "src/libraries/Constants.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 
 contract UtilizationFuzzTest is Test {

@@ -16,10 +16,10 @@ import {
     Q192,
     WAD,
     ONE_DAY
-} from "../../../src/libraries/Constants.sol";
+} from "src/libraries/Constants.sol";
 import {UtilizationReference} from "../../utils/UtilizationReference.sol";
-import {PerpUtilizationLogic} from "../../../src/libraries/PerpUtilizationLogic.sol";
-import {AccountingToken} from "../../../src/AccountingToken.sol";
+import {PerpUtilizationLogic} from "src/libraries/PerpUtilizationLogic.sol";
+import {AccountingToken} from "src/AccountingToken.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -27,7 +27,7 @@ import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
-import "../../../src/libraries/Structs.sol";
+import "src/libraries/Structs.sol";
 
 abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentHandler {
     using FixedPointMathLib for *;

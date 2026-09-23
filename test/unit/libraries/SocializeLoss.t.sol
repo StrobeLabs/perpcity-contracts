@@ -2,9 +2,9 @@
 pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
-import {PerpAmmLogic} from "../../../src/libraries/PerpAmmLogic.sol";
-import {SolvencyState} from "../../../src/libraries/Structs.sol";
-import "../../../src/libraries/Errors.sol";
+import {PerpAmmLogic} from "src/libraries/PerpAmmLogic.sol";
+import {SolvencyState} from "src/libraries/Structs.sol";
+import {Errors} from "src/libraries/Errors.sol";
 
 contract SocializeLossHarness {
     SolvencyState internal s;
@@ -51,7 +51,7 @@ contract SocializeLossTest is Test {
     function test_socializeLoss_RevertsWhenNoSystemFunds() public {
         harness.seed(10, 0);
 
-        vm.expectRevert(NoSystemFunds.selector);
+        vm.expectRevert(Errors.NoSystemFunds.selector);
         harness.socializeLoss(1);
     }
 

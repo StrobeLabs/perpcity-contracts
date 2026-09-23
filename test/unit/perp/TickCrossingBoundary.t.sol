@@ -2,14 +2,14 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
-import {Perp} from "../../../src/Perp.sol";
+import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
-import {Modules} from "../../../src/libraries/Structs.sol";
-import "../../../src/libraries/Constants.sol";
-import "../../../src/libraries/Structs.sol";
+import {Modules} from "src/libraries/Structs.sol";
+import "src/libraries/Constants.sol";
+import "src/libraries/Structs.sol";
 
 /// @dev Regression coverage for the zero-for-one tick-crossing replay when the pre-swap tick sits
 /// exactly on an initialized maker boundary. The replay previously started its search at

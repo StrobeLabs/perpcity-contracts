@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import "../../libraries/Structs.sol";
+import {PricePair} from "../../libraries/Structs.sol";
 
 /// @dev OVERVIEW
 /// This is the interface that Funding modules must implement.
@@ -20,6 +20,5 @@ interface IFunding {
     /// @param spots The current spot amm price and index value scaled by 2^96.
     /// @param emas The current amm price EMA and index value EMA scaled by 2^96.
     /// @param markPrice The current mark price produced by the pricing module, scaled by 2^96.
-    /// @return funding The funding paid per day per unit of exposure in USD.
     function funding(PricePair memory spots, PricePair memory emas, uint256 markPrice) external view returns (int88);
 }

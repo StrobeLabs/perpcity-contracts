@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+// re-exported: consumers import POOL_MANAGER and USDC from this file
+// forge-lint: disable-next-line(unused-import)
 import {POOL_MANAGER, USDC} from "deploy-config/ExternalAddresses.sol";
 
-/* EXTERNAL CONTRACT ADDRESSES */
-
-/* SCALING FACTORS */
+/*//////////////////////////////////////////////////////////////////////////
+                              SCALING FACTORS
+//////////////////////////////////////////////////////////////////////////*/
 
 uint256 constant Q96 = 0x1000000000000000000000000; // 2^96
 int256 constant INT_Q96 = 0x1000000000000000000000000; // 2^96
@@ -19,7 +21,9 @@ uint256 constant WAD = 1e18;
 /// insurance, and maximum LP fees cannot exceed the remaining 99%.
 uint24 constant MAX_PROTOCOL_FEE = 0.01e6;
 
-/* AMM-RELATED VALUES */
+/*//////////////////////////////////////////////////////////////////////////
+                             AMM-RELATED VALUES
+//////////////////////////////////////////////////////////////////////////*/
 
 int24 constant TICK_SPACING = 30;
 uint160 constant MIN_SQRT_PRICE_X96 = 79228162514264337593543951; // sqrt(1e-6) * 2^96
@@ -38,14 +42,16 @@ uint160 constant MIN_SWAP_SQRT_PRICE = 79156945126914824732836954; // getSqrtPri
 uint256 constant MAX_INDEX_X96 = Q96 * 1e6;
 uint256 constant MIN_INDEX_X96 = Q96 / 1e6;
 
-/* POOL ACTION NUMBERS */
+/*//////////////////////////////////////////////////////////////////////////
+                            POOL ACTION NUMBERS
+//////////////////////////////////////////////////////////////////////////*/
 
 uint8 constant MODIFY_LIQUIDITY = 0x00;
 uint8 constant SWAP = 0x01;
 
-/* MISC */
-
-/* POSITIONING VALUES */
+/*//////////////////////////////////////////////////////////////////////////
+                             POSITIONING VALUES
+//////////////////////////////////////////////////////////////////////////*/
 
 uint128 constant MIN_OPENING_MARGIN = 5e6;
 int256 constant INT_MIN_OPENING_MARGIN = 5e6;

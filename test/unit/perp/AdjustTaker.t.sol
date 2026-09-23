@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {IPerp} from "src/interfaces/IPerp.sol";
 import {Base} from "../../UnitBase.sol";
-import {Perp} from "../../../src/Perp.sol";
+import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {Vm} from "forge-std/Vm.sol";
-import "../../../src/libraries/Constants.sol";
-import "../../../src/libraries/Errors.sol";
-import "../../../src/libraries/Events.sol";
-import "../../../src/libraries/Structs.sol";
+import "src/libraries/Constants.sol";
+import {Errors} from "src/libraries/Errors.sol";
+import "src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
@@ -170,7 +170,7 @@ contract AdjustTakerTest is Base {
             deadline: EXPIRE_AFTER
         });
 
-        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(adjustTakerParams);
     }
@@ -334,7 +334,7 @@ contract AdjustTakerTest is Base {
             reduceOnly: false,
             deadline: 0
         });
-        vm.expectRevert(DeadlineExpired.selector);
+        vm.expectRevert(Errors.DeadlineExpired.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(params);
         assertEq(perp.positionOwner(taker1PosId), TAKER_1_HOLDER);
@@ -365,7 +365,7 @@ contract AdjustTakerTest is Base {
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
-        vm.expectRevert(UnauthorizedCaller.selector);
+        vm.expectRevert(Errors.UnauthorizedCaller.selector);
         perp.adjustTaker(adjustTaker1Params);
     }
 
@@ -379,7 +379,7 @@ contract AdjustTakerTest is Base {
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
-        vm.expectRevert(NonTakerPosition.selector);
+        vm.expectRevert(Errors.NonTakerPosition.selector);
         vm.prank(MAKER_1_HOLDER);
         perp.adjustTaker(adjustTakerParams);
     }
@@ -394,7 +394,7 @@ contract AdjustTakerTest is Base {
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
-        vm.expectRevert(MaxAmtExceeded.selector);
+        vm.expectRevert(Errors.MaxAmtExceeded.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(adjustTaker1Params);
     }
@@ -409,7 +409,7 @@ contract AdjustTakerTest is Base {
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
-        vm.expectRevert(MinAmtUnmet.selector);
+        vm.expectRevert(Errors.MinAmtUnmet.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(adjustTaker1Params);
     }
@@ -424,7 +424,7 @@ contract AdjustTakerTest is Base {
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
-        vm.expectRevert(MarginTooLow.selector);
+        vm.expectRevert(Errors.MarginTooLow.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(adjustTaker1Params);
     }
@@ -515,7 +515,7 @@ contract AdjustTakerTest is Base {
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
-        vm.expectRevert(InsufficientLiquidityToFill.selector);
+        vm.expectRevert(Errors.InsufficientLiquidityToFill.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(adjustTaker1Params);
     }
@@ -541,20 +541,20 @@ contract AdjustTakerTest is Base {
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
-        vm.expectRevert(PriceImpactTooHigh.selector);
+        vm.expectRevert(Errors.PriceImpactTooHigh.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(adjustTaker1Params);
     }
 
     function test_adjustTaker_Reverts_MarginRatioTooLow() public {
-        updateBeacon(INITIAL_INDEX * 1 / 2);
+        updateBeacon(INITIAL_INDEX * 17 / 20);
         perp.touch();
 
         // Allow EMAs to update
         skip(1 hours);
         perp.touch();
 
-        skip(22 hours); // taker pays funding over time
+        skip(3 days); // taker pays funding over time
 
         AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
             posId: taker1PosId,
@@ -566,13 +566,13 @@ contract AdjustTakerTest is Base {
             deadline: EXPIRE_AFTER
         });
 
-        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(adjustTaker1Params);
     }
 
     function test_adjustTaker_Reverts_NegativeMargin() public {
-        updateBeacon(INITIAL_INDEX * 1 / 2);
+        updateBeacon(INITIAL_INDEX * 17 / 20);
         perp.touch();
 
         // Allow EMAs to update
@@ -591,7 +591,7 @@ contract AdjustTakerTest is Base {
             deadline: EXPIRE_AFTER
         });
 
-        vm.expectRevert(NegativeMargin.selector);
+        vm.expectRevert(Errors.NegativeMargin.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(adjustTaker1Params);
     }
@@ -831,7 +831,7 @@ contract AdjustTakerTest is Base {
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
-        vm.expectRevert(PriceImpactTooHigh.selector);
+        vm.expectRevert(Errors.PriceImpactTooHigh.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(swapFail);
         _assertAdjustTakerStateUnchanged(holderUsdcBefore, perpUsdcBefore, solvencyBefore, feeFundBefore);
@@ -845,7 +845,7 @@ contract AdjustTakerTest is Base {
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
-        vm.expectRevert(MaxAmtExceeded.selector);
+        vm.expectRevert(Errors.MaxAmtExceeded.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(limitFail);
         _assertAdjustTakerStateUnchanged(holderUsdcBefore, perpUsdcBefore, solvencyBefore, feeFundBefore);
@@ -854,11 +854,11 @@ contract AdjustTakerTest is Base {
     /// @dev Positive margin is transferred before the swap, but a later health-gate revert must roll back the
     /// transfer together with the AMM, position, OI, fee-fund, and solvency writes.
     function test_adjustTaker_PositiveDepositThenHealthRevert_RollsBackAllState() public {
-        updateBeacon(INITIAL_INDEX * 1 / 2);
+        updateBeacon(INITIAL_INDEX * 17 / 20);
         perp.touch();
         skip(1 hours);
         perp.touch();
-        skip(22 hours);
+        skip(3 days);
 
         int128 marginDelta = 1;
         deal(USDC, TAKER_1_HOLDER, uint128(marginDelta));
@@ -874,7 +874,7 @@ contract AdjustTakerTest is Base {
         OpenInterest memory openInterestBefore = perp.openInterest();
         (int24 tickBefore, uint160 sqrtPriceBefore, uint256 ammPriceBefore, uint128 liquidityBefore) = perp.poolState();
 
-        vm.expectRevert(MarginRatioTooLow.selector);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(
             AdjustTakerParams({
@@ -983,11 +983,11 @@ contract AdjustTakerTest is Base {
         shortPosId = highFeePerp.openTaker(taker2Params);
         vm.stopPrank();
 
-        updateBeacon(INITIAL_INDEX * 1 / 2);
+        updateBeacon(INITIAL_INDEX * 17 / 20);
         highFeePerp.touch();
         skip(1 hours);
         highFeePerp.touch();
-        skip(1 days);
+        skip(4 days); // funding drains the long into bad debt
         highFeePerp.touch();
 
         uint128 longAmount = int256(position(highFeePerp, longPosId).delta.amount0()).abs().toUint128();
@@ -997,7 +997,7 @@ contract AdjustTakerTest is Base {
 
     function _swapResultFromTakerAdjusted(Vm.Log[] memory logs) internal pure returns (SwapResult memory sr) {
         for (uint256 i; i < logs.length; ++i) {
-            if (logs[i].topics[0] == TakerAdjusted.selector) {
+            if (logs[i].topics[0] == IPerp.TakerAdjusted.selector) {
                 (,, sr,,) = abi.decode(logs[i].data, (uint256, int128, SwapResult, int256, uint256));
                 return sr;
             }
@@ -1007,7 +1007,7 @@ contract AdjustTakerTest is Base {
 
     function _swapResultFromTakerClosed(Vm.Log[] memory logs) internal pure returns (SwapResult memory sr) {
         for (uint256 i; i < logs.length; ++i) {
-            if (logs[i].topics[0] == TakerClosed.selector) {
+            if (logs[i].topics[0] == IPerp.TakerClosed.selector) {
                 (,, sr,,) = abi.decode(logs[i].data, (uint256, int128, SwapResult, int256, uint256));
                 return sr;
             }
@@ -1017,7 +1017,7 @@ contract AdjustTakerTest is Base {
 
     function _swapLossHaircut(Vm.Log[] memory logs, uint256 nonInsurance) internal pure returns (uint256 feeCharged) {
         for (uint256 i; i < logs.length; ++i) {
-            if (logs[i].topics[0] != LossSocialized.selector) continue;
+            if (logs[i].topics[0] != IPerp.LossSocialized.selector) continue;
             (uint256 originalAmt, uint256 charged,) = abi.decode(logs[i].data, (uint256, uint256, uint128));
             if (originalAmt == nonInsurance) return charged;
         }
@@ -1030,7 +1030,7 @@ contract AdjustTakerTest is Base {
         returns (uint256 originalAmount, uint256 feeCharged, uint128 badDebtAfter)
     {
         for (uint256 i = logs.length; i > 0; --i) {
-            if (logs[i - 1].topics[0] == LossSocialized.selector) {
+            if (logs[i - 1].topics[0] == IPerp.LossSocialized.selector) {
                 return abi.decode(logs[i - 1].data, (uint256, uint256, uint128));
             }
         }

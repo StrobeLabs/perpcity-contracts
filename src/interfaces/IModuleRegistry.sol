@@ -26,7 +26,6 @@ interface IModuleRegistry {
     /// @notice Returns whether a module is registered.
     /// @param moduleType The type of module.
     /// @param module The address of the module.
-    /// @return isRegistered Whether the module is registered.
     function modules(Module moduleType, address module) external view returns (bool);
 
     /// @notice Registers a module.

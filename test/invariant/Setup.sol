@@ -4,25 +4,25 @@ pragma solidity 0.8.30;
 import {Hevm} from "./Hevm.sol";
 import {ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE} from "../utils/PoolManagerBytecode.sol";
 import {TestnetUSDC} from "../utils/TestnetUSDC.sol";
-import {USDC, Q96, POOL_MANAGER} from "../../src/libraries/Constants.sol";
-import {Perp} from "../../src/Perp.sol";
-import {AccountingToken} from "../../src/AccountingToken.sol";
-import {PerpFactory} from "../../src/PerpFactory.sol";
-import {PerpGuardHook} from "../../src/PerpGuardHook.sol";
-import {WithdrawalController} from "../../src/WithdrawalController.sol";
-import {ProtocolFeeManager} from "../../src/ProtocolFeeManager.sol";
-import {Pricing} from "../mocks/Pricing.sol";
-import {Funding} from "../mocks/Funding.sol";
-import {Fees} from "../mocks/Fees.sol";
-import {MarginRatios} from "../mocks/MarginRatios.sol";
-import {PriceImpact} from "../../src/modules/PriceImpact.sol";
+import {USDC, Q96, WAD, POOL_MANAGER} from "src/libraries/Constants.sol";
+import {Perp} from "src/Perp.sol";
+import {AccountingToken} from "src/AccountingToken.sol";
+import {PerpFactory} from "src/PerpFactory.sol";
+import {PerpGuardHook} from "src/PerpGuardHook.sol";
+import {WithdrawalController} from "src/WithdrawalController.sol";
+import {ProtocolFeeManager} from "src/ProtocolFeeManager.sol";
+import {Pricing} from "src/modules/Pricing.sol";
+import {Funding} from "src/modules/Funding.sol";
+import {Fees} from "src/modules/Fees.sol";
+import {MarginRatios} from "src/modules/MarginRatios.sol";
+import {PriceImpact} from "src/modules/PriceImpact.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
 import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {Store} from "./Store/Store.sol";
 import {ActorManager} from "./handlers/ActorManager.sol";
-import {Modules, WithdrawalConfig} from "../../src/libraries/Structs.sol";
+import {Modules, WithdrawalConfig} from "src/libraries/Structs.sol";
 import {SwapFeeUtils} from "../utils/SwapFeeUtils.sol";
 
 /// @dev Test-framework-free market deployment for the Echidna invariant harness.
@@ -84,14 +84,28 @@ abstract contract Setup is Hevm, SwapFeeUtils {
 
         (beacon, verifier) = _deployBeacon(INITIAL_INDEX);
 
-        marginRatios = new MarginRatios();
+        marginRatios = new MarginRatios(
+            owner,
+            uint48(TIMELOCK_DELAY),
+            MarginRatios.Ratios(1e6, 0.9e6, 0.8e6),
+            MarginRatios.Ratios(0.1e6, 0.05e6, 0.02e6)
+        );
         Modules memory modules = Modules({
             beacon: beacon,
-            fees: new Fees(),
-            funding: new Funding(),
+            fees: new Fees(
+                owner,
+                0.0001e6,
+                0.001e6,
+                Fees.LpFeeConfig(0.01e6, 0.01e6, 1, 0, 1e6),
+                0.8e18,
+                0.0125e18,
+                0.45e18,
+                0.01e6
+            ),
+            funding: new Funding(owner, WAD, WAD),
             marginRatios: marginRatios,
             priceImpact: new PriceImpact(owner, PRICE_IMPACT_BOUND),
-            pricing: new Pricing()
+            pricing: new Pricing(owner, 0.1e18)
         });
         WithdrawalConfig memory withdrawalConfig =
             WithdrawalConfig({capacity: 20_000e6, refillPerSecond: 50e6, challengeWindow: 1 hours});

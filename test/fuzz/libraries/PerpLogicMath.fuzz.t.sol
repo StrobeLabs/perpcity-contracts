@@ -3,16 +3,8 @@ pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
 import {PerpLogicHarness} from "./PerpLogicHarness.sol";
-import {Capacity} from "../../../src/libraries/Structs.sol";
-import {
-    Q96,
-    E6,
-    MIN_TICK,
-    MAX_TICK,
-    MIN_INDEX_X96,
-    MAX_INDEX_X96,
-    TICK_SPACING
-} from "../../../src/libraries/Constants.sol";
+import {Capacity} from "src/libraries/Structs.sol";
+import {Q96, E6, MIN_TICK, MAX_TICK, MIN_INDEX_X96, MAX_INDEX_X96, TICK_SPACING} from "src/libraries/Constants.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";

@@ -2,17 +2,17 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
-import {Perp} from "../../../src/Perp.sol";
-import "../../../src/libraries/Structs.sol";
-import "../../../src/libraries/Constants.sol";
-import {PerpUtilizationLogic} from "../../../src/libraries/PerpUtilizationLogic.sol";
+import {Perp} from "src/Perp.sol";
+import "src/libraries/Structs.sol";
+import "src/libraries/Constants.sol";
+import {PerpUtilizationLogic} from "src/libraries/PerpUtilizationLogic.sol";
 import {FlatFees} from "../../utils/PerpTestModules.sol";
 import {UtilizationReference} from "../../utils/UtilizationReference.sol";
-import {PriceImpact} from "../../../src/modules/PriceImpact.sol";
-import {Fees as RealFees} from "../../../src/modules/Fees.sol";
-import {Pricing as RealPricing} from "../../../src/modules/Pricing.sol";
+import {PriceImpact} from "src/modules/PriceImpact.sol";
+import {Fees as RealFees} from "src/modules/Fees.sol";
+import {Pricing as RealPricing} from "src/modules/Pricing.sol";
 import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
-import "../../../src/libraries/Errors.sol";
+import {Errors} from "src/libraries/Errors.sol";
 import {UtilizationBandMock, UtilizationZeroFunding, UtilizationIndexPricing} from "../../mocks/Utilization.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -688,7 +688,7 @@ contract UtilizationTest is Base {
 
         uint256 snapshot = vm.snapshotState();
         vm.prank(perp.positionOwner(below));
-        vm.expectRevert(LongCloseCapacityExceeded.selector);
+        vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
         perp.adjustMaker(AdjustMakerParams(below, 0, -int128(335e6), 0, 0, EXPIRE_AFTER));
         vm.revertToState(snapshot);
 
@@ -699,7 +699,7 @@ contract UtilizationTest is Base {
         assertEq(perp.rates().longUtilFeePerDay, DEPLOY_MAX_UTIL_FEE);
 
         vm.prank(perp.positionOwner(longTaker));
-        vm.expectRevert(PriceImpactTooHigh.selector);
+        vm.expectRevert(Errors.PriceImpactTooHigh.selector);
         perp.adjustTaker(AdjustTakerParams(longTaker, 0, -0.3e6, 0, type(uint256).max, true, EXPIRE_AFTER));
 
         PositionPreview memory before = perp.previewPosition(longTaker);
@@ -707,7 +707,8 @@ contract UtilizationTest is Base {
         perp.touch();
         PositionPreview memory afterDay = perp.previewPosition(longTaker);
         uint256 paid = afterDay.pendingUtil - before.pendingUtil;
-        assertApproxEqRel(paid, afterDay.value / 10, 0.01e18, "10% of notional per day");
+        // The fee accrues at the interval's opening mark; production pricing moves the mark during the day.
+        assertApproxEqRel(paid, before.value / 10, 0.01e18, "10% of notional per day");
         assertApproxEqAbs(afterDay.pendingReserveUtil - before.pendingReserveUtil, paid, 1, "all to the reserve");
     }
 

@@ -2,17 +2,20 @@
 pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
-import {Funding} from "../../mocks/Funding.sol";
-import {PricePair} from "../../../src/libraries/Structs.sol";
-import {WAD, INT_Q96} from "../../../src/libraries/Constants.sol";
+import {Funding} from "src/modules/Funding.sol";
+import {PricePair} from "src/libraries/Structs.sol";
+import {WAD, INT_Q96} from "src/libraries/Constants.sol";
 
 contract FundingFuzzTest is Test {
     Funding internal fundingModule;
 
     uint128 internal constant MAX_PRICE = uint128(uint256(2 ** 95) - 1);
+    /// @dev With a 100%/day cap and mark == MAX_PRICE, |emaAmm - emaIndex| <= mark keeps the clamp inactive, so
+    /// the module reduces to the raw WAD-scaled spread.
+    uint256 internal constant MARK = MAX_PRICE;
 
     function setUp() public {
-        fundingModule = new Funding();
+        fundingModule = new Funding(address(this), WAD, WAD);
     }
 
     function _spot() internal pure returns (PricePair memory) {
@@ -21,7 +24,7 @@ contract FundingFuzzTest is Test {
 
     function testFuzz_funding_zeroAtParity(uint128 ema) public view {
         ema = uint128(bound(uint256(ema), 0, MAX_PRICE));
-        int88 result = fundingModule.funding(_spot(), PricePair({ammPrice: ema, index: ema}), 0);
+        int88 result = fundingModule.funding(_spot(), PricePair({ammPrice: ema, index: ema}), MARK);
         assertEq(result, int88(0), "funding non-zero at parity");
     }
 
@@ -29,7 +32,7 @@ contract FundingFuzzTest is Test {
         emaAmm = uint128(bound(uint256(emaAmm), 0, MAX_PRICE));
         emaIndex = uint128(bound(uint256(emaIndex), 0, MAX_PRICE));
 
-        int88 result = fundingModule.funding(_spot(), PricePair({ammPrice: emaAmm, index: emaIndex}), 0);
+        int88 result = fundingModule.funding(_spot(), PricePair({ammPrice: emaAmm, index: emaIndex}), MARK);
 
         if (emaAmm > emaIndex) assertGe(result, int88(0), "expected non-negative funding when amm > index");
         else if (emaAmm < emaIndex) assertLe(result, int88(0), "expected non-positive funding when amm < index");
@@ -40,7 +43,7 @@ contract FundingFuzzTest is Test {
         emaAmm = uint128(bound(uint256(emaAmm), 0, MAX_PRICE));
         emaIndex = uint128(bound(uint256(emaIndex), 0, MAX_PRICE));
 
-        int88 result = fundingModule.funding(_spot(), PricePair({ammPrice: emaAmm, index: emaIndex}), 0);
+        int88 result = fundingModule.funding(_spot(), PricePair({ammPrice: emaAmm, index: emaIndex}), MARK);
 
         int256 diff = int256(uint256(emaAmm)) - int256(uint256(emaIndex));
         int256 expected = (diff * int256(WAD)) / INT_Q96;
@@ -54,8 +57,8 @@ contract FundingFuzzTest is Test {
 
         uint128 emaAmmHi = emaAmmLo + bump;
 
-        int88 lo = fundingModule.funding(_spot(), PricePair({ammPrice: emaAmmLo, index: emaIndex}), 0);
-        int88 hi = fundingModule.funding(_spot(), PricePair({ammPrice: emaAmmHi, index: emaIndex}), 0);
+        int88 lo = fundingModule.funding(_spot(), PricePair({ammPrice: emaAmmLo, index: emaIndex}), MARK);
+        int88 hi = fundingModule.funding(_spot(), PricePair({ammPrice: emaAmmHi, index: emaIndex}), MARK);
 
         assertGe(hi, lo, "funding not monotone in emaAmmPrice");
     }

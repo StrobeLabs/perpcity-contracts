@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
-import {SignedFixedPointMathLib} from "../../../src/libraries/SignedFixedPointMathLib.sol";
+import {SignedFixedPointMathLib} from "src/libraries/SignedFixedPointMathLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 
 contract SignedFixedPointMathLibHarness {
@@ -12,10 +12,6 @@ contract SignedFixedPointMathLibHarness {
 
     function fullMulGt(uint256 a, uint256 b, uint256 x, uint256 y) external pure returns (bool) {
         return SignedFixedPointMathLib.fullMulGt(a, b, x, y);
-    }
-
-    function fullMulGte(uint256 a, uint256 b, uint256 x, uint256 y) external pure returns (bool) {
-        return SignedFixedPointMathLib.fullMulGte(a, b, x, y);
     }
 }
 
@@ -136,6 +132,5 @@ contract SignedFixedPointMathLibFuzzTest is Test {
     function testFuzz_fullMulGt_matchesOracle(uint256 a, uint256 b, uint256 x, uint256 y) public view {
         int256 cmp = _cmpProducts(a, b, x, y);
         assertEq(h.fullMulGt(a, b, x, y), cmp > 0, "fullMulGt");
-        assertEq(h.fullMulGte(a, b, x, y), cmp >= 0, "fullMulGte");
     }
 }
