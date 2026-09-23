@@ -327,9 +327,11 @@ capacity or liquidation-liveness constraint remain in scope.
 
 ### 4.10 A side with no in-band depth pays the maximum utilization fee
 
-Utilization capacity is recomputed at every rate refresh from pool liquidity inside the price-impact band:
-long capacity is the perp depth between the price and the band's lower edge, short capacity the depth up to
-its upper edge. Only that liquidity earns utilization fees. Fees on open interest above it accrue to the
+Utilization capacity is recomputed at every rate refresh from pool liquidity inside the price-impact band,
+split at the index clamped into the band: long capacity is the perp depth between the band's lower edge and
+the index, short capacity the depth between the index and the band's upper edge. Because the split is at the
+index rather than the pool price, a trade cannot move depth from one side's capacity to the other, so no trader
+can set the other side's rate. Only that liquidity earns utilization fees. Fees on open interest above it accrue to the
 utilization reserve, which is credited to insurance, after repaying bad debt, when the taker's position
 settles.
 
@@ -342,7 +344,7 @@ Accepted consequences:
 - Takers on a side without in-band depth pay the maximum rate even when they cannot reduce, because every
   close would leave the band (section 4.1). `Fees` caps the curve at 100% of notional per day; the deployment
   script's curve reaches 10% per day, enough to consume a 10x position's margin in about a day.
-- In-band depth can disappear because makers withdraw or because the price moves away from their ranges.
+- In-band depth can disappear because makers withdraw or because the index moves away from their ranges.
   Physical close capacity counts liquidity at any price (section 4.1), so out-of-band liquidity lets in-band
   makers withdraw while takers are open. Below the price this is cheap: a range near `MIN_TICK` holding
   5 USDC adds millions of perps of long close capacity.
@@ -359,8 +361,9 @@ a PerpCity-controlled position (section 4.8).
 
 ### 4.11 Utilization upkeep gas grows with the ticks in the band
 
-Every action recomputes capacity by walking the initialized ticks between the pool price and each edge of
-the band. The first action in a block after time has passed also distributes utilization rewards along the
+Every action recomputes capacity by walking the initialized ticks from the pool price through the index to
+each edge of the band. The walk runs only while the pool price is inside the band, so it never leaves the band,
+however far the pool and the band separate during a dislocation. The first action in a block after time has passed also distributes utilization rewards along the
 same walk, writing each crossed tick twice. Gas therefore grows with the number of initialized ticks in the
 band, and anyone can add ticks with minimum-margin ranges, recovering that margin when they close.
 

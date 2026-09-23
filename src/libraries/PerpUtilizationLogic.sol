@@ -39,12 +39,15 @@ library PerpUtilizationLogic {
             s.modules.priceImpact.sqrtPriceBounds(spots.ammPrice, spots.index, emas.ammPrice, emas.index, mark);
         lower = lower.max(MIN_SQRT_PRICE_X96).min(MAX_SQRT_PRICE_X96);
         upper = upper.max(MIN_SQRT_PRICE_X96).min(MAX_SQRT_PRICE_X96);
-        s.utilizationBand = UtilizationBand({lower: uint160(lower), upper: uint160(upper)});
+        // Capacity is split at the index, which trades cannot move, rather than at the pool price.
+        uint160 anchor = uint160(uint256(spots.index).mulSqrt(Q96).max(lower).min(upper));
+        s.utilizationBand = UtilizationBand({lower: uint160(lower), upper: uint160(upper), anchor: anchor});
         (uint160 price,,,) = StateLibrary.getSlot0(POOL_MANAGER, poolId);
         Capacity memory cap;
+        // Walking only while the pool price is inside the band keeps the walk within the band's width.
         if (_inside(price, s.utilizationBand)) {
-            cap.long = (_capacity(poolId, uint160(lower), true) >> 64).toUint128();
-            cap.short = (_capacity(poolId, uint160(upper), false) >> 64).toUint128();
+            cap.long = (_capacity(poolId, anchor, uint160(lower), true) >> 64).toUint128();
+            cap.short = (_capacity(poolId, anchor, uint160(upper), false) >> 64).toUint128();
         }
         s.cap = cap;
         emit IPerp.CapacityUpdated(cap);
@@ -58,8 +61,9 @@ library PerpUtilizationLogic {
     function accrue(PerpStorage storage s, PoolId poolId, uint256 longFeeX96, uint256 shortFeeX96) external {
         (uint256 longReward, uint256 longReserveX96) = split(longFeeX96, s.oi.long, s.cap.long);
         (uint256 shortReward, uint256 shortReserveX96) = split(shortFeeX96, s.oi.short, s.cap.short);
-        if (longReward != 0) _distribute(s, poolId, s.utilizationBand.lower, true, longReward);
-        if (shortReward != 0) _distribute(s, poolId, s.utilizationBand.upper, false, shortReward);
+        UtilizationBand memory band = s.utilizationBand;
+        if (longReward != 0) _distribute(s, poolId, band.anchor, band.lower, true, longReward);
+        if (shortReward != 0) _distribute(s, poolId, band.anchor, band.upper, false, shortReward);
         if (longFeeX96 != 0 || shortFeeX96 != 0) {
             emit IPerp.UtilizationAccrued(
                 s.oi.long,
@@ -88,8 +92,8 @@ library PerpUtilizationLogic {
         uint160 upper = TickMath.getSqrtPriceAtTick(maker.tickUpper);
         // LP fee growth wraps by design, as in Uniswap; only deltas are meaningful.
         unchecked {
-            growth = _preview(poolId, s.utilizationBand.lower, true, longReward, lower, upper)
-                + _preview(poolId, s.utilizationBand.upper, false, shortReward, lower, upper);
+            growth = _preview(poolId, s.utilizationBand.anchor, s.utilizationBand.lower, true, longReward, lower, upper)
+                + _preview(poolId, s.utilizationBand.anchor, s.utilizationBand.upper, false, shortReward, lower, upper);
         }
     }
 
@@ -155,8 +159,13 @@ library PerpUtilizationLogic {
         cursor.price = end;
     }
 
-    function _capacity(PoolId poolId, uint160 bound, bool down) private view returns (uint256 totalX64) {
+    function _capacity(PoolId poolId, uint160 anchor, uint160 bound, bool down)
+        private
+        view
+        returns (uint256 totalX64)
+    {
         Cursor memory cursor = _cursor(poolId);
+        _toAnchor(poolId, cursor, anchor);
         while (down ? cursor.price > bound : cursor.price < bound) {
             Segment memory segment = _advance(poolId, cursor, bound, down);
             totalX64 += segment.capacityX64;
@@ -175,14 +184,29 @@ library PerpUtilizationLogic {
         cursor.liquidity = StateLibrary.getLiquidity(POOL_MANAGER, poolId);
     }
 
-    function _distribute(PerpStorage storage s, PoolId poolId, uint160 bound, bool down, uint256 reward) private {
-        uint256 totalX64 = _capacity(poolId, bound, down);
+    function _distribute(PerpStorage storage s, PoolId poolId, uint160 anchor, uint160 bound, bool down, uint256 reward)
+        private
+    {
+        uint256 totalX64 = _capacity(poolId, anchor, bound, down);
         if (totalX64 == 0) return;
         Cursor memory cursor = _cursor(poolId);
-        int256 distance = int256(cursor.tick) - TickMath.getTickAtSqrtPrice(bound);
-        uint256 count = uint256(distance < 0 ? -distance : distance) / uint24(TICK_SPACING) + 3;
+        int24 anchorTick = TickMath.getTickAtSqrtPrice(anchor);
+        int256 toAnchor = int256(cursor.tick) - anchorTick;
+        int256 toBound = int256(anchorTick) - TickMath.getTickAtSqrtPrice(bound);
+        uint256 count = (uint256(toAnchor < 0 ? -toAnchor : toAnchor) + uint256(toBound < 0 ? -toBound : toBound))
+            / uint24(TICK_SPACING) + 6;
         int24[] memory crossed = new int24[](count);
         count = 0;
+        // Cross from the pool price to the anchor without growth; the final unwind reverts every flip, so each
+        // crossed tick keeps only the growth added beyond it.
+        bool toAnchorDown = anchor < cursor.price;
+        while (toAnchorDown ? cursor.price > anchor : cursor.price < anchor) {
+            Segment memory segment = _advance(poolId, cursor, anchor, toAnchorDown);
+            if (segment.crossed) {
+                _cross(s, segment.tick);
+                crossed[count++] = segment.tick;
+            }
+        }
         while (down ? cursor.price > bound : cursor.price < bound) {
             Segment memory segment = _advance(poolId, cursor, bound, down);
             // LP fee growth wraps by design, as in Uniswap; only deltas are meaningful.
@@ -206,15 +230,20 @@ library PerpUtilizationLogic {
         return band.lower < band.upper && price >= band.lower && price <= band.upper;
     }
 
-    function _preview(PoolId poolId, uint160 bound, bool down, uint256 reward, uint160 lower, uint160 upper)
-        private
-        view
-        returns (uint256 growth)
-    {
+    function _preview(
+        PoolId poolId,
+        uint160 anchor,
+        uint160 bound,
+        bool down,
+        uint256 reward,
+        uint160 lower,
+        uint160 upper
+    ) private view returns (uint256 growth) {
         if (reward == 0) return 0;
-        uint256 totalX64 = _capacity(poolId, bound, down);
+        uint256 totalX64 = _capacity(poolId, anchor, bound, down);
         if (totalX64 == 0) return 0;
         Cursor memory cursor = _cursor(poolId);
+        _toAnchor(poolId, cursor, anchor);
         while (down ? cursor.price > bound : cursor.price < bound) {
             Segment memory segment = _advance(poolId, cursor, bound, down);
             if (segment.lower >= lower && segment.upper <= upper) {
@@ -224,5 +253,10 @@ library PerpUtilizationLogic {
                 }
             }
         }
+    }
+
+    function _toAnchor(PoolId poolId, Cursor memory cursor, uint160 anchor) private view {
+        bool down = anchor < cursor.price;
+        while (down ? cursor.price > anchor : cursor.price < anchor) _advance(poolId, cursor, anchor, down);
     }
 }

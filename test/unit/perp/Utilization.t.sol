@@ -12,6 +12,7 @@ import {Fees as RealFees} from "src/modules/Fees.sol";
 import {Pricing as RealPricing} from "src/modules/Pricing.sol";
 import {Funding} from "src/modules/Funding.sol";
 import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
+import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -120,20 +121,21 @@ contract UtilizationTest is Base {
         assertEq(reserveX96, 0);
     }
 
-    function test_capacity_UsesStrictBandAndClosingDirection() public {
-        // A symmetric band cannot end exactly at the AMM price, so each band reaches a hair past it.
-        (,, uint256 amm,) = perp.poolState();
-        _setBand(_price(39000), amm + amm / 1e6);
+    function test_capacity_SplitsStrictBandAtIndexRegardlessOfPoolPrice() public {
+        _setBand(_price(39000), _price(39240));
         Capacity memory expected = makerCapacity(perp, perp.makerDetails(makerId));
-        assertApproxEqAbs(perp.capacity().long, expected.long, 1);
-        assertApproxEqAbs(perp.capacity().short, expected.short, 1);
-        assertGt(perp.capacity().long, 1000 * perp.capacity().short);
+        Capacity memory before = perp.capacity();
+        assertApproxEqAbs(before.long, expected.long, 1);
+        assertApproxEqAbs(before.short, expected.short, 1);
+        assertGt(before.long, 0);
+        assertGt(before.short, 0);
 
-        _setBand(amm - amm / 1e6, _price(39240));
-        expected = makerCapacity(perp, perp.makerDetails(makerId));
-        assertApproxEqAbs(perp.capacity().long, expected.long, 1);
-        assertApproxEqAbs(perp.capacity().short, expected.short, 1);
-        assertGt(perp.capacity().short, 1000 * perp.capacity().long);
+        (, uint160 sqrtBefore,,) = perp.poolState();
+        _taker(0.1e6);
+        (, uint160 sqrtAfter,,) = perp.poolState();
+        assertGt(sqrtAfter, sqrtBefore, "the trade moved the pool price");
+        assertApproxEqAbs(perp.capacity().long, before.long, 1, "long capacity unchanged by the trade");
+        assertApproxEqAbs(perp.capacity().short, before.short, 1, "short capacity unchanged by the trade");
     }
 
     function test_accrual_RewardsLongClosingLiquidityOnly() public {
@@ -852,5 +854,117 @@ contract UtilizationTest is Base {
             )
         );
         vm.stopPrank();
+    }
+
+    int24 internal constant HONEST_UPPER_TICK = 39240;
+    int24 internal constant CAPTURE_UPPER_TICK = 39300;
+
+    function test_capacity_PushCannotHandShortRateToAttacker() public {
+        (int256 attackerPnl,, uint64 feeBefore, uint64 feeAfter) = _captureAttempt("captureSymmetric", false);
+        assertLe(feeAfter, feeBefore, "buying through honest depth must not raise the short rate");
+        assertLt(attackerPnl, 0, "the push is pure cost");
+    }
+
+    function test_capacity_ScarceShortDepthRewardsAddedLiquidityNotThePush() public {
+        (, uint256 shortPaid, uint64 feeBefore, uint64 feeAfter) = _captureAttempt("captureSkewed", true);
+        assertEq(feeBefore, DEPLOY_MAX_UTIL_FEE, "short depth near the index was already scarce");
+        assertLt(feeAfter, feeBefore, "the added range lowers the short rate");
+        assertLt(shortPaid, 10_113_555, "shorts pay less than at the maximum rate");
+    }
+
+    function test_refresh_SkipsWalkWhilePoolIsOutsideBand() public {
+        Modules memory m = _defaultModules();
+        m.pricing = new RealPricing(address(this), 0.02e18);
+        m.priceImpact = new PriceImpact(address(this), 0.02e18);
+        perp = _createMarket(m, "dislocationGas");
+        _openFundedMaker(36870, 40950, 2e9, 100_000e6);
+        _openFundedTaker(50e6, 0.3e6);
+        updateBeacon(INITIAL_INDEX * 13 / 10);
+        perp.touch();
+        uint256 timestamp = block.timestamp + 1 minutes;
+        vm.warp(timestamp);
+        uint256 empty = _coldTouchGas();
+        for (uint256 i; i < 80; ++i) {
+            int24 tickLower = int24(39300) + int24(int256(i)) * 60;
+            _openFundedMaker(tickLower, tickLower + 30, 1e6, 5e6);
+        }
+        vm.warp(timestamp + 1 minutes);
+        assertLe(_coldTouchGas(), empty + 50_000, "ticks stuffed between the pool and the band cost nothing");
+    }
+
+    function _captureAttempt(bytes32 salt, bool skewed)
+        internal
+        returns (int256 attackerPnl, uint256 shortPaid, uint64 feeBefore, uint64 feeAfter)
+    {
+        Modules memory m = _defaultModules();
+        m.fees = _deployFees();
+        m.funding = new Funding(address(this), 0.05e18, 1e18);
+        m.priceImpact = new PriceImpact(address(this), 0.02e18);
+        m.pricing = new RealPricing(address(this), 0.02e18);
+        perp = _createMarket(m, salt);
+        if (skewed) {
+            _openFundedMaker(38700, 39120, 5e9, 1_000_000e6);
+            _openFundedMaker(39120, HONEST_UPPER_TICK, 2e8, 1_000_000e6);
+        } else {
+            _openFundedMaker(38910, HONEST_UPPER_TICK, 5e9, 1_000_000e6);
+        }
+        uint256 shortTaker = _openFundedTaker(200e6, -2e6);
+        feeBefore = perp.rates().shortUtilFeePerDay;
+
+        address attacker = makeAddr("captureAttacker");
+        deal(USDC, attacker, 1_000_000e6);
+        uint256 start = USDC.balanceOf(attacker);
+        uint160 sqrtLower = TickMath.getSqrtPriceAtTick(HONEST_UPPER_TICK);
+        uint160 sqrtUpper = TickMath.getSqrtPriceAtTick(CAPTURE_UPPER_TICK);
+        vm.startPrank(attacker);
+        USDC.safeApprove(address(perp), type(uint256).max);
+        uint256 range = perp.openMaker(
+            OpenMakerParams(
+                attacker,
+                200_000e6,
+                HONEST_UPPER_TICK,
+                CAPTURE_UPPER_TICK,
+                LiquidityAmounts.getLiquidityForAmount0(sqrtLower, sqrtUpper, perp.openInterest().short),
+                MAX_AMT0_IN,
+                MAX_AMT1_IN,
+                EXPIRE_AFTER
+            )
+        );
+        (, uint160 sqrtPrice,, uint128 liquidity) = perp.poolState();
+        uint160 split = TickMath.getSqrtPriceAtTick(39120);
+        uint256 push = skewed && sqrtPrice < split
+            ? SqrtPriceMath.getAmount0Delta(sqrtPrice, split, liquidity, false)
+                + SqrtPriceMath.getAmount0Delta(split, sqrtLower, 2e8, false)
+            : SqrtPriceMath.getAmount0Delta(sqrtPrice, sqrtLower, liquidity, false);
+        uint256 long = perp.openTaker(
+            OpenTakerParams(attacker, 200_000e6, int256(push), type(uint256).max, type(uint256).max, EXPIRE_AFTER)
+        );
+        vm.stopPrank();
+        (int24 tick,,,) = perp.poolState();
+        assertEq(tick, HONEST_UPPER_TICK, "push lands on the attacker range");
+        feeAfter = perp.rates().shortUtilFeePerDay;
+
+        uint256 paidBefore = perp.previewPosition(shortTaker).pendingUtil;
+        uint256 timestamp = block.timestamp;
+        for (uint256 h; h < 24; ++h) {
+            timestamp += 1 hours;
+            vm.warp(timestamp);
+            perp.touch();
+        }
+        shortPaid = perp.previewPosition(shortTaker).pendingUtil - paidBefore;
+
+        vm.startPrank(attacker);
+        perp.adjustTaker(AdjustTakerParams(long, 0, -int256(push), 0, type(uint256).max, true, EXPIRE_AFTER));
+        perp.adjustMaker(AdjustMakerParams(range, 0, -int128(perp.makerDetails(range).liquidity), 0, 0, EXPIRE_AFTER));
+        if (perp.positionOwner(range) != address(0)) {
+            int128 dust = perp.positions(range).delta.amount0();
+            perp.adjustTaker(
+                AdjustTakerParams(
+                    range, 0, -int256(dust), dust < 0 ? type(uint256).max : 0, type(uint256).max, true, EXPIRE_AFTER
+                )
+            );
+        }
+        vm.stopPrank();
+        attackerPnl = int256(USDC.balanceOf(attacker)) - int256(start);
     }
 }

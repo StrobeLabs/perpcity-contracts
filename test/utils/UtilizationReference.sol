@@ -17,8 +17,8 @@ library UtilizationReference {
         uint256 lower = uint256(TickMath.getSqrtPriceAtTick(maker.tickLower)).max(band.lower);
         uint256 upper = uint256(TickMath.getSqrtPriceAtTick(maker.tickUpper)).min(band.upper);
         if (lower >= upper) return (0, 0);
-        if (lower < price) longX64 = amount0X64(lower, upper.min(price), maker.liquidity);
-        if (upper > price) shortX64 = amount0X64(lower.max(price), upper, maker.liquidity);
+        if (lower < band.anchor) longX64 = amount0X64(lower, upper.min(band.anchor), maker.liquidity);
+        if (upper > band.anchor) shortX64 = amount0X64(lower.max(band.anchor), upper, maker.liquidity);
     }
 
     function amount0X64(uint256 lower, uint256 upper, uint128 liquidity) internal pure returns (uint256) {

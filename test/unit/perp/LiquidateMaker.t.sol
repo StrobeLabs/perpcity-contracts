@@ -496,7 +496,7 @@ contract LiquidateMakerTest is Base {
         perp.openTaker(taker2Params);
         vm.stopPrank();
 
-        updateBeacon(INITIAL_INDEX * 1 / 2);
+        updateBeacon(INITIAL_INDEX * 9 / 10);
         perp.touch();
 
         skip(1 hours);

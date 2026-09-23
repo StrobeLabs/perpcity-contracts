@@ -44,7 +44,7 @@ abstract contract Base is WithdrawalGovernance, Constants, SwapFeeUtils {
     function rawCapacity(Perp perp, Maker memory maker) internal view returns (Capacity memory) {
         (, uint160 price,,) = perp.poolState();
         (uint256 longX64, uint256 shortX64) =
-            UtilizationReference.capacityX64(maker, price, UtilizationBand(MIN_SWAP_SQRT_PRICE, MAX_SQRT_PRICE_X96));
+            UtilizationReference.capacityX64(maker, price, UtilizationBand(MIN_SWAP_SQRT_PRICE, MAX_SQRT_PRICE_X96, price));
         return Capacity(uint128(shortX64 >> 64), uint128(longX64 >> 64));
     }
 

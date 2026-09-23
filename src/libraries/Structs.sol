@@ -194,6 +194,7 @@ struct Capacity {
 struct UtilizationBand {
     uint160 lower;
     uint160 upper;
+    uint160 anchor;
 }
 
 /// @dev Perp amounts the pool can physically execute in each closing direction, at X64 sub-atom precision:
