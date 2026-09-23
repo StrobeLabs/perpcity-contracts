@@ -8,6 +8,7 @@ import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {USDC, POOL_MANAGER, MIN_TICK, MAX_TICK, TICK_SPACING} from "src/libraries/Constants.sol";
 import {TestnetUSDC} from "../../utils/TestnetUSDC.sol";
+import {BandCheck, UtilizationInterval} from "../../utils/Types.sol";
 import {UtilizationReference} from "../../utils/UtilizationReference.sol";
 import {Perp} from "src/Perp.sol";
 import {PerpUtilizationLogic} from "src/libraries/PerpUtilizationLogic.sol";
@@ -39,29 +40,12 @@ abstract contract HandlerBase is FlowAccounting, StdUtils {
 
     /// @dev The price-impact band a same-block swap is held to: captured by `_armBandCheck` before a swap-capable
     /// call and scored against the pool's exact post-call sqrt price by `_settleBandCheck`.
-    struct BandCheck {
-        bool armed;
-        uint160 preSqrt;
-        uint256 sqrtMin;
-        uint256 sqrtMax;
-    }
-
     BandCheck internal pendingBand;
 
     /// @dev Perp counters snapshotted before every handler call; the never-decrease properties compare against them.
     uint256 internal preNextPosId;
     uint40 internal preLastTouch;
     Cumulatives internal preCumls;
-
-    /// @dev Maker X64 contributions for one elapsed interval.
-    struct UtilizationInterval {
-        uint256 makerCount;
-        uint256 totalLongX64;
-        uint256 totalShortX64;
-        uint256[] posIds;
-        uint256[] longX64;
-        uint256[] shortX64;
-    }
 
     uint256 internal constant TICK_INDEX_MAX = uint256(int256((MAX_TICK - MIN_TICK) / TICK_SPACING));
 
