@@ -48,7 +48,7 @@ test/
   UnitBase.sol              # `abstract contract Base` for test/unit/**
   Base.sol                  # a DIFFERENT `abstract contract Base` for test/fuzz/**
   invariant/                # Echidna harness: Setup, EchidnaTester, PerpProperties, handlers
-  mocks/                    # minimal module impls + MockPerp used by tests
+  mocks/                    # beacon test doubles; tests use the production modules
   utils/                    # PoolManagerBytecode, TestnetUSDC, PerpTestModules, WithdrawalGovernance
 script/Deploy.s.sol
 halmos/                     # LEGACY, unmaintained: still targets the pre-split `PerpManager`. Ignore it.

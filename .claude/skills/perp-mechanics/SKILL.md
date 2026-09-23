@@ -96,7 +96,7 @@ actually execute: maker liquidity changes credit or debit their `calcCapacityX64
 at the *current* AMM price — removals never debit the stored add-time value — mapped crosswise
 (below-price room backs long closes, above-price inventory backs short closes), and every swap rotates
 its filled amount0 between the two directions (`PerpAmmLogic.rotatePhysicalCapacity`).
-`checkPhysicalCapacity` (`Long/ShortCloseCapacityExceeded`) runs on both sides after every pool mutation
+`_checkPhysicalCapacity` (`Long/ShortCloseCapacityExceeded`) runs on both sides after every pool mutation
 and OI change — taker swaps, maker changes, conversions, maker liquidations — so wrong-direction liquidity
 cannot replace depth backing existing OI, and a maker liquidation that would strand taker OI reverts
 (backstopping remains the in-place route). Physical removal debits clamp at the ledger floor: the pool's
@@ -111,7 +111,7 @@ segment floors its quote allocation and fee growth, leaving bounded dust in acti
 The backing V4 pool is created with a **zero LP fee**: nothing is charged or donated through Uniswap. Taker
 swaps pay fees in USDC out of margin on absolute USD volume, split into LP / creator / insurance / protocol.
 LP fees are credited to in-range makers through the market's own `cumls.lpFeeGrowthGlobalX128`; the fee base is
-replayed per swap segment (`PerpTickLogic.accrueLpFeeGrowth`) with V4's own token1 rounding — up for the input a
+replayed per swap segment (`PerpTickLogic._accrueLpFeeGrowth`) with V4's own token1 rounding — up for the input a
 buy pays, down for the output a sell receives — so the segment bases sum to the swap's `|amount1|`. The protocol
 fee is the value cached in `PerpStorage`, refreshed only by `syncProtocolFee()`.
 
@@ -141,11 +141,11 @@ production module timelocks every tuple change (`scheduleMaker/TakerMarginRatios
 The market governor's own delay must be ≥ the module's `UPDATE_DELAY`, or swapping the module outruns the
 in-module timelock — `Perp` cannot enforce this on-chain.
 
-Voluntary opens and adjustments pass **one exposure-aware gate** (`checkActionHealth`; opens with
+Voluntary opens and adjustments pass **one exposure-aware gate** (`_checkActionHealth`; opens with
 `repairEligible = false`), with pre- and post-action health measured at the same frozen `snap.markPrice` after
 settling funding, utilization, LP fees, and swap fees. The action passes if post-health ≥ live `init`, or — the
 repair exception — if it creates no new exposure, doesn't withdraw margin without reducing exposure, and leaves
-health no worse (`healthNotWorse`: signed equity, exact 512-bit cross-multiplied comparison). New exposure =
+health no worse (`_healthNotWorse`: signed equity, exact 512-bit cross-multiplied comparison). New exposure =
 opening from flat, flipping taker side, growing `|perp|`, or adding maker liquidity. The `init` branch uses
 **cash-backed admission equity** (`admissionEquity` = settled margin + `min(postPnl, 0)`): unrealized profit,
 including mark-versus-execution basis, is never initial-margin collateral, no matter which action or how many calls

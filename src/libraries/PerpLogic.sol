@@ -119,7 +119,7 @@ import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol
 /// Taker swaps pay fees on absolute USD volume. The backing pool is created with a zero LP fee, so no fee is charged
 /// or donated through Uniswap: LP fees are taken in USDC out of taker margin and credited to in-range makers through
 /// the market's own cumls.lpFeeGrowthGlobalX128 accumulator. The LP-fee base is replayed per swap segment
-/// (PerpTickLogic.accrueLpFeeGrowth) with V4's own token1 rounding, up for the input a buy pays and down for the
+/// (PerpTickLogic._accrueLpFeeGrowth) with V4's own token1 rounding, up for the input a buy pays and down for the
 /// output a sell receives, so the segment bases sum to the swap's |amount1|, the volume the other fees are charged
 /// on. Creator and protocol fees accrue in FeeFund, while insurance fees first repay outstanding bad debt before
 /// rebuilding insurance. The protocol fee used for a swap is the value cached in PerpStorage, synced by Perp from

@@ -159,7 +159,7 @@ instead.
 
 ### 3.3 TVL cap is a blast-radius control
 
-`checkTvlCap` runs on every fresh USDC ingress: `totalMargin + insurance + creatorFees + protocolFees +
+`_checkTvlCap` runs on every fresh USDC ingress: `totalMargin + insurance + creatorFees + protocolFees +
 amount ≤ tvlCap`. Escrowed withdrawal claims count as already exited, and an exceeded cap never forces
 exits. The on-chain cap is not the cap normal users face: the product flow enforces tighter per-user and
 per-market admission limits off-chain, and the contract cap bounds accounted TVL if the UI is bypassed,
@@ -257,7 +257,7 @@ residual value, including value arising from mark/AMM divergence.
 
 ### 4.5 Positive PnL and risk
 
-The initial-margin branch of `checkActionHealth` uses `admissionEquity = settledMargin + min(pnl, 0)`, so
+The initial-margin branch of `_checkActionHealth` uses `admissionEquity = settledMargin + min(pnl, 0)`, so
 unrealised profit can never fund new exposure, nor a withdrawal that does not reduce exposure. The repair
 branch uses full signed equity, so
 positive PnL may continue backing residual risk during a proportional reduction, including dust short
