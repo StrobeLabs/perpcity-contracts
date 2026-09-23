@@ -1,0 +1,238 @@
+{
+  "status": "complete",
+  "branch": "add-tests-after-mutation-testing",
+  "commit": "41446114932bb33f492b972ad05cddbe68cad191",
+  "completedFiles": 22,
+  "totalFiles": 22,
+  "generated": 520,
+  "tested": 520,
+  "counts": {
+    "killed": 195,
+    "invalid": 325
+  },
+  "validMutants": 195,
+  "mutationScorePercent": 100.0,
+  "byFile": [
+    {
+      "file": "src/AccountingToken.sol",
+      "status": "complete",
+      "generated": 21,
+      "tested": 21,
+      "counts": {
+        "killed": 12,
+        "invalid": 9
+      }
+    },
+    {
+      "file": "src/ModuleRegistry.sol",
+      "status": "complete",
+      "generated": 5,
+      "tested": 5,
+      "counts": {
+        "killed": 5
+      }
+    },
+    {
+      "file": "src/Perp.sol",
+      "status": "complete",
+      "generated": 25,
+      "tested": 25,
+      "counts": {
+        "invalid": 19,
+        "killed": 6
+      }
+    },
+    {
+      "file": "src/PerpFactory.sol",
+      "status": "complete",
+      "generated": 25,
+      "tested": 25,
+      "counts": {
+        "invalid": 19,
+        "killed": 6
+      }
+    },
+    {
+      "file": "src/PerpGuardHook.sol",
+      "status": "complete",
+      "generated": 25,
+      "tested": 25,
+      "counts": {
+        "invalid": 24,
+        "killed": 1
+      }
+    },
+    {
+      "file": "src/ProtocolFeeManager.sol",
+      "status": "complete",
+      "generated": 23,
+      "tested": 23,
+      "counts": {
+        "killed": 8,
+        "invalid": 15
+      }
+    },
+    {
+      "file": "src/WithdrawalController.sol",
+      "status": "complete",
+      "generated": 25,
+      "tested": 25,
+      "counts": {
+        "invalid": 18,
+        "killed": 7
+      }
+    },
+    {
+      "file": "src/libraries/Constants.sol",
+      "status": "complete",
+      "generated": 21,
+      "tested": 21,
+      "counts": {
+        "invalid": 16,
+        "killed": 5
+      }
+    },
+    {
+      "file": "src/libraries/PerpAmmLogic.sol",
+      "status": "complete",
+      "generated": 25,
+      "tested": 25,
+      "counts": {
+        "invalid": 15,
+        "killed": 10
+      }
+    },
+    {
+      "file": "src/libraries/PerpFundingLogic.sol",
+      "status": "complete",
+      "generated": 25,
+      "tested": 25,
+      "counts": {
+        "invalid": 14,
+        "killed": 11
+      }
+    },
+    {
+      "file": "src/libraries/PerpLiquidationLogic.sol",
+      "status": "complete",
+      "generated": 25,
+      "tested": 25,
+      "counts": {
+        "invalid": 15,
+        "killed": 10
+      }
+    },
+    {
+      "file": "src/libraries/PerpLogic.sol",
+      "status": "complete",
+      "generated": 25,
+      "tested": 25,
+      "counts": {
+        "invalid": 14,
+        "killed": 11
+      }
+    },
+    {
+      "file": "src/libraries/PerpPreviewLogic.sol",
+      "status": "complete",
+      "generated": 25,
+      "tested": 25,
+      "counts": {
+        "invalid": 15,
+        "killed": 10
+      }
+    },
+    {
+      "file": "src/libraries/PerpTickLogic.sol",
+      "status": "complete",
+      "generated": 25,
+      "tested": 25,
+      "counts": {
+        "invalid": 12,
+        "killed": 13
+      }
+    },
+    {
+      "file": "src/libraries/PerpUtilizationLogic.sol",
+      "status": "complete",
+      "generated": 25,
+      "tested": 25,
+      "counts": {
+        "killed": 6,
+        "invalid": 19
+      }
+    },
+    {
+      "file": "src/libraries/SafeBeaconIndex.sol",
+      "status": "complete",
+      "generated": 25,
+      "tested": 25,
+      "counts": {
+        "invalid": 20,
+        "killed": 5
+      }
+    },
+    {
+      "file": "src/libraries/SignedFixedPointMathLib.sol",
+      "status": "complete",
+      "generated": 25,
+      "tested": 25,
+      "counts": {
+        "invalid": 21,
+        "killed": 4
+      }
+    },
+    {
+      "file": "src/modules/Fees.sol",
+      "status": "complete",
+      "generated": 25,
+      "tested": 25,
+      "counts": {
+        "killed": 11,
+        "invalid": 14
+      }
+    },
+    {
+      "file": "src/modules/Funding.sol",
+      "status": "complete",
+      "generated": 25,
+      "tested": 25,
+      "counts": {
+        "invalid": 13,
+        "killed": 12
+      }
+    },
+    {
+      "file": "src/modules/MarginRatios.sol",
+      "status": "complete",
+      "generated": 25,
+      "tested": 25,
+      "counts": {
+        "killed": 13,
+        "invalid": 12
+      }
+    },
+    {
+      "file": "src/modules/PriceImpact.sol",
+      "status": "complete",
+      "generated": 25,
+      "tested": 25,
+      "counts": {
+        "killed": 14,
+        "invalid": 11
+      }
+    },
+    {
+      "file": "src/modules/Pricing.sol",
+      "status": "complete",
+      "generated": 25,
+      "tested": 25,
+      "counts": {
+        "killed": 15,
+        "invalid": 10
+      }
+    }
+  ],
+  "survivingMutants": [],
+  "survivorTriageCounts": {}
+}
