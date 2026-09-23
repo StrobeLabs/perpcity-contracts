@@ -707,7 +707,8 @@ contract UtilizationTest is Base {
         perp.touch();
         PositionPreview memory afterDay = perp.previewPosition(longTaker);
         uint256 paid = afterDay.pendingUtil - before.pendingUtil;
-        assertApproxEqRel(paid, afterDay.value / 10, 0.01e18, "10% of notional per day");
+        // The fee accrues at the interval's opening mark; production pricing moves the mark during the day.
+        assertApproxEqRel(paid, before.value / 10, 0.01e18, "10% of notional per day");
         assertApproxEqAbs(afterDay.pendingReserveUtil - before.pendingReserveUtil, paid, 1, "all to the reserve");
     }
 

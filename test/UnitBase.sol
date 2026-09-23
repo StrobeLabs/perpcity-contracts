@@ -126,7 +126,7 @@ abstract contract Base is WithdrawalGovernance, Constants, SwapFeeUtils {
     Pricing public immutable PRICING = new Pricing(CORE_OWNER, 0.1e18);
     Funding public immutable FUNDING = new Funding(CORE_OWNER, WAD, WAD);
     Fees public immutable FEES = new Fees(
-        CORE_OWNER, 0.0001e6, 0.001e6, Fees.LpFeeConfig(0.01e6, 0.01e6, 1, 0, 1e6), 0.8e18, 0.0125e18, 0.45e18, 0.01e6
+        CORE_OWNER, 0.0001e6, 0.001e6, Fees.LpFeeConfig(0.01e6, 0.01e6, 1, 0, 1e6), 0.8e18, 0.01e18, 0.01e18, 0.01e6
     );
     MarginRatios public immutable MARGIN_RATIOS = new MarginRatios(
         CORE_OWNER,
