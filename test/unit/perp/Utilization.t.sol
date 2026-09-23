@@ -249,6 +249,26 @@ contract UtilizationTest is Base {
         _assertPreviewAndVirtualState(remote);
     }
 
+    function test_virtualTraversal_HandlesEmptyGapAndMultipleInitializedRanges() public {
+        _taker(100_000);
+        (int24 currentTick,,,) = perp.poolState();
+        int24 anchor = currentTick / TICK_SPACING * TICK_SPACING;
+        uint256 first = _maker(anchor - 150, anchor - 120, 10_000_000);
+        uint256 second = _maker(anchor - 90, anchor - 60, 10_000_000);
+
+        uint256 lower = _price(currentTick - 210);
+        _setBand(lower, 2 * INITIAL_INDEX - lower);
+        skip(1 hours);
+
+        uint256 firstEarned = perp.previewPosition(first).pendingLpFees;
+        uint256 secondEarned = perp.previewPosition(second).pendingLpFees;
+        assertGt(firstEarned, 0, "first downward range earned");
+        assertGt(secondEarned, 0, "second downward range earned");
+        perp.touch();
+        assertEq(perp.previewPosition(first).pendingLpFees, firstEarned, "first preview matches settlement");
+        assertEq(perp.previewPosition(second).pendingLpFees, secondEarned, "second preview matches settlement");
+    }
+
     function test_band_ClampsBoundsAndHandlesEmptyIntervals() public {
         band.setPriceImpactBound(0.5e18);
         updateBeacon(MAX_INDEX_X96);
