@@ -10,7 +10,7 @@ import "src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {FlatMarginRatios} from "../../utils/PerpTestModules.sol";
+import {FlatMarginRatios, SettableMarginRatios, WidePriceImpact} from "../../utils/PerpTestModules.sol";
 
 contract AdjustMakerTest is Base {
     using SafeTransferLib for address;
@@ -823,5 +823,106 @@ contract AdjustMakerTest is Base {
         vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
         perp.adjustMaker(AdjustMakerParams(posId, 0, -int128(335e6), 0, 0, EXPIRE_AFTER));
         vm.stopPrank();
+    }
+
+    uint256 internal dustNonce;
+
+    function test_adjustMaker_FullExitConvertsRoundingDustToTaker() public {
+        createDustMarket("dustConversion");
+        openDustMaker(400e6, 36870, 40950, 70e6);
+        (uint256 posId, address holder) = openDustMaker(400e6, 38700, 39540, 335e6);
+
+        vm.prank(holder);
+        perp.adjustMaker(fullExitParams(posId, 335e6, 0));
+
+        Position memory pos = position(perp, posId);
+        assertEq(perp.positionOwner(posId), holder, "position survives the full exit");
+        assertEq(makerDetails(perp, posId).liquidity, 0);
+        assertEq(pos.delta.amount0(), -1, "rounding dust left as a short");
+        assertEq(pos.delta.amount1(), -1);
+        assertEq(pos.margin, 400e6, "margin stays in the converted taker");
+        assertEq(perp.openInterest().short, 1);
+        assertEq(perp.openInterest().long, 0);
+    }
+
+    function test_adjustMaker_FullExitReleasesMarginInTwoSteps() public {
+        createDustMarket("twoStepExit");
+        openDustMaker(400e6, 36870, 40950, 70e6);
+        (uint256 posId, address holder) = openDustMaker(400e6, 38700, 39540, 335e6);
+
+        vm.prank(holder);
+        vm.expectRevert(Errors.MarginTooLow.selector);
+        perp.adjustMaker(fullExitParams(posId, 335e6, -400e6));
+
+        vm.prank(holder);
+        perp.adjustMaker(fullExitParams(posId, 335e6, -395e6));
+        assertEq(USDC.balanceOf(holder), 395e6);
+        assertEq(position(perp, posId).margin, MIN_OPENING_MARGIN);
+
+        int128 dust = position(perp, posId).delta.amount0();
+        vm.prank(holder);
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: posId,
+                marginDelta: 0,
+                perpDelta: -int256(dust),
+                amt1Limit: type(uint256).max,
+                maxTotalFee: type(uint256).max,
+                reduceOnly: true,
+                deadline: EXPIRE_AFTER
+            })
+        );
+        assertEq(perp.positionOwner(posId), address(0), "dust close deletes the position");
+        assertLt(USDC.balanceOf(holder), 400e6);
+        assertGe(USDC.balanceOf(holder), 400e6 - 100, "dust costs only rounding");
+    }
+
+    function createDustMarket(bytes32 salt) internal {
+        Modules memory m = modules;
+        m.marginRatios = new SettableMarginRatios();
+        m.priceImpact = new WidePriceImpact();
+        perp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER, address(marketGovernor), m, EMA_WINDOW, LATENCY, salt, openWithdrawalConfig()
+            )
+        );
+    }
+
+    function openDustMaker(uint128 margin, int24 tickLower, int24 tickUpper, uint128 liquidity)
+        internal
+        returns (uint256 posId, address holder)
+    {
+        holder = address(uint160(0xA0A0000 + ++dustNonce));
+        deal(USDC, holder, margin);
+        vm.startPrank(holder);
+        USDC.safeApprove(address(perp), margin);
+        posId = perp.openMaker(
+            OpenMakerParams({
+                holder: holder,
+                margin: margin,
+                tickLower: tickLower,
+                tickUpper: tickUpper,
+                liquidity: liquidity,
+                maxAmt0In: MAX_AMT0_IN,
+                maxAmt1In: MAX_AMT1_IN,
+                deadline: EXPIRE_AFTER
+            })
+        );
+        vm.stopPrank();
+    }
+
+    function fullExitParams(uint256 posId, uint128 liquidity, int128 marginDelta)
+        internal
+        pure
+        returns (AdjustMakerParams memory)
+    {
+        return AdjustMakerParams({
+            posId: posId,
+            marginDelta: marginDelta,
+            liquidityDelta: -int128(liquidity),
+            amt0Limit: 0,
+            amt1Limit: 0,
+            deadline: EXPIRE_AFTER
+        });
     }
 }

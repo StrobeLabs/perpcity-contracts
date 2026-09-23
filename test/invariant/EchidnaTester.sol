@@ -2,6 +2,7 @@
 pragma solidity 0.8.30;
 
 import {PerpProperties} from "./properties/PerpProperties.sol";
+import {Test} from "forge-std/Test.sol";
 
 contract EchidnaTester is PerpProperties {
     constructor() {
@@ -158,5 +159,94 @@ contract EchidnaTester is PerpProperties {
 
     function echidna_valueWithinBalanceSheet() public view returns (bool) {
         return property_valueWithinBalanceSheet();
+    }
+
+    function unexpectedSelector() public view returns (bytes4) {
+        return unexpectedRevertSelector;
+    }
+}
+
+contract InvariantForgeRunner is Test {
+    EchidnaTester internal tester;
+
+    function setUp() public {
+        tester = new EchidnaTester();
+        bytes4[] memory selectors = new bytes4[](29);
+        selectors[0] = tester.openMaker.selector;
+        selectors[1] = tester.adjustMaker.selector;
+        selectors[2] = tester.liquidateMaker.selector;
+        selectors[3] = tester.backstopMaker.selector;
+        selectors[4] = tester.openTaker.selector;
+        selectors[5] = tester.adjustTaker.selector;
+        selectors[6] = tester.liquidateTaker.selector;
+        selectors[7] = tester.backstopTaker.selector;
+        selectors[8] = tester.donate.selector;
+        selectors[9] = tester.touch.selector;
+        selectors[10] = tester.syncProtocolFee.selector;
+        selectors[11] = tester.collectCreatorFees.selector;
+        selectors[12] = tester.collectProtocolFees.selector;
+        selectors[13] = tester.setPermissionlessDonationsEnabled.selector;
+        selectors[14] = tester.lowerTvlCap.selector;
+        selectors[15] = tester.setTvlCap.selector;
+        selectors[16] = tester.createBadDebtScenario.selector;
+        selectors[17] = tester.advanceTime.selector;
+        selectors[18] = tester.moveIndex.selector;
+        selectors[19] = tester.release.selector;
+        selectors[20] = tester.pauseReleases.selector;
+        selectors[21] = tester.unpauseReleases.selector;
+        selectors[22] = tester.pauseClaim.selector;
+        selectors[23] = tester.unpauseClaim.selector;
+        selectors[24] = tester.reduceClaim.selector;
+        selectors[25] = tester.lowerRateLimit.selector;
+        selectors[26] = tester.increaseChallengeWindow.selector;
+        selectors[27] = tester.setRateLimit.selector;
+        selectors[28] = tester.setChallengeWindow.selector;
+        targetContract(address(tester));
+        targetSelector(FuzzSelector({addr: address(tester), selectors: selectors}));
+    }
+
+    /// forge-config: default.invariant.runs = 32
+    /// forge-config: default.invariant.depth = 100
+    /// forge-config: default.invariant.fail-on-revert = false
+    function invariant_echidnaProperties() public view {
+        assertEq(tester.unexpectedSelector(), bytes4(0), "unexpected revert selector");
+        assertTrue(tester.echidna_solvency(), "solvency");
+        assertTrue(tester.echidna_accountedTvlWithinCap(), "accountedTvlWithinCap");
+        assertTrue(tester.echidna_economicCapacityMatchesPositions(), "economicCapacityMatchesPositions");
+        assertTrue(tester.echidna_physicalCapacityGeqOi(), "physicalCapacityGeqOi");
+        assertTrue(tester.echidna_physicalLedgerMatchesLiveReference(), "physicalLedgerMatchesLiveReference");
+        assertTrue(tester.echidna_physicalLedgerMatchesPoolTraversal(), "physicalLedgerMatchesPoolTraversal");
+        assertTrue(tester.echidna_marginRatioOrdering(), "marginRatioOrdering");
+        assertTrue(tester.echidna_activePositionsHaveOwners(), "activePositionsHaveOwners");
+        assertTrue(tester.echidna_activePositionsHavePositiveMargin(), "activePositionsHavePositiveMargin");
+        assertTrue(tester.echidna_tickRangeValid(), "tickRangeValid");
+        assertTrue(tester.echidna_closedPositionsHaveNoOwner(), "closedPositionsHaveNoOwner");
+        assertTrue(tester.echidna_bucketAvailableLeqCapacity(), "bucketAvailableLeqCapacity");
+        assertTrue(tester.echidna_claimBookMatchesReserved(), "claimBookMatchesReserved");
+        assertTrue(tester.echidna_controllerCoversReserved(), "controllerCoversReserved");
+        assertTrue(tester.echidna_opensMatchNextPosId(), "opensMatchNextPosId");
+        assertTrue(tester.echidna_releasesBounded(), "releasesBounded");
+        assertTrue(tester.echidna_reducesBounded(), "reducesBounded");
+        assertTrue(tester.echidna_perpUsdcBoundedByIngress(), "perpUsdcBoundedByIngress");
+        assertTrue(tester.echidna_tradingInventoryConserved(), "tradingInventoryConserved");
+        assertTrue(tester.echidna_realizedDeficitsReconcile(), "realizedDeficitsReconcile");
+        assertTrue(tester.echidna_badDebtExcludesInsurance(), "badDebtExcludesInsurance");
+        assertTrue(tester.echidna_nextPosIdNeverDecreases(), "nextPosIdNeverDecreases");
+        assertTrue(tester.echidna_oiMatchesPositions(), "oiMatchesPositions");
+        assertTrue(tester.echidna_utilizationConserved(), "utilizationConserved");
+        assertTrue(tester.echidna_usdcConserved(), "usdcConserved");
+        assertTrue(tester.echidna_poolPriceWithinSwapBand(), "poolPriceWithinSwapBand");
+        assertTrue(tester.echidna_closedPositionsAreEmpty(), "closedPositionsAreEmpty");
+        assertTrue(tester.echidna_makerTicksAligned(), "makerTicksAligned");
+        assertTrue(tester.echidna_cumulativesNeverDecrease(), "cumulativesNeverDecrease");
+        assertTrue(tester.echidna_claimsWellFormed(), "claimsWellFormed");
+        assertTrue(tester.echidna_claimTransitionsValid(), "claimTransitionsValid");
+        assertTrue(tester.echidna_closedNeverReactivated(), "closedNeverReactivated");
+        assertTrue(tester.echidna_fundingConserved(), "fundingConserved");
+        assertTrue(tester.echidna_fundingStateMatchesPositions(), "fundingStateMatchesPositions");
+        assertTrue(tester.echidna_activeEquityCovered(), "activeEquityCovered");
+        assertTrue(tester.echidna_noUnexpectedRevert(), "noUnexpectedRevert");
+        assertTrue(tester.echidna_priceImpactBandRespected(), "priceImpactBandRespected");
+        assertTrue(tester.echidna_valueWithinBalanceSheet(), "valueWithinBalanceSheet");
     }
 }

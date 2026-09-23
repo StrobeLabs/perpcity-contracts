@@ -14,7 +14,13 @@ import "src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {FlatFees, FlatMarginRatios, WidePriceImpact} from "../../utils/PerpTestModules.sol";
+import {FlatFees, FlatMarginRatios, SettableMarginRatios, WidePriceImpact} from "../../utils/PerpTestModules.sol";
+import {IMarginRatios} from "../../../src/interfaces/modules/IMarginRatios.sol";
+import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import {Fees as ProductionFees} from "../../../src/modules/Fees.sol";
+import {Funding as ProductionFunding} from "../../../src/modules/Funding.sol";
+import {Pricing as ProductionPricing} from "../../../src/modules/Pricing.sol";
+import {PriceImpact as ProductionPriceImpact} from "../../../src/modules/PriceImpact.sol";
 
 contract NarrowPriceImpact is IPriceImpact {
     using FixedPointMathLib for *;
@@ -692,5 +698,343 @@ contract LiquidateTakerTest is Base {
             }
         }
         revert("missing liquidation event");
+    }
+
+    uint8 internal constant LIQ_OK = 0;
+    uint8 internal constant LIQ_NOT_LIQUIDATABLE = 1;
+    uint8 internal constant LIQ_HEALTH_NOT_IMPROVED = 2;
+    uint8 internal constant LIQ_PRICE_IMPACT = 3;
+    uint256 internal thinBookNonce;
+
+    function test_liquidateTaker_RevertWhen_PartialOnNegativeEquity() public {
+        Modules memory m = modules;
+        m.marginRatios = new SettableMarginRatios();
+        m.priceImpact = new WidePriceImpact();
+        perp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER,
+                address(marketGovernor),
+                m,
+                EMA_WINDOW,
+                LATENCY,
+                "negativeEquityPartial",
+                openWithdrawalConfig()
+            )
+        );
+        openThinBookMaker(10_000e6, 36870, 40950, 1_500e6);
+        uint256 victim = openThinBookTaker(6e6, 0.9e6);
+        openThinBookTaker(2_000e6, -15e6);
+        updateBeacon(INITIAL_INDEX * 87 / 100);
+        vm.warp(block.timestamp + 2 hours);
+        perp.touch();
+
+        PositionPreview memory preview = perp.previewPosition(victim);
+        assertLt(preview.equity, 0);
+        assertTrue(preview.liquidatable);
+
+        vm.expectRevert(Errors.HealthNotImproved.selector);
+        perp.liquidateTaker(victim, LIQUIDATION_FEE_RECIPIENT, 0.45e6);
+
+        perp.liquidateTaker(victim, LIQUIDATION_FEE_RECIPIENT, 0.9e6);
+        assertEq(perp.positionOwner(victim), address(0));
+    }
+
+    function test_liquidateTaker_NoActionBetweenBackstopRatioAndClosingCost() public {
+        (uint256 victim, uint256 size) = openThinBookVictim(25_000, "noActionBand", modules.marginRatios);
+        PositionPreview memory preview = perp.previewPosition(victim);
+        assertGt(preview.equity, 0);
+        assertTrue(preview.liquidatable);
+        assertFalse(preview.backstoppable);
+
+        uint256[7] memory pcts = [uint256(100), 90, 50, 25, 10, 5, 1];
+        uint8[7] memory expected = [
+            LIQ_PRICE_IMPACT,
+            LIQ_PRICE_IMPACT,
+            LIQ_PRICE_IMPACT,
+            LIQ_HEALTH_NOT_IMPROVED,
+            LIQ_HEALTH_NOT_IMPROVED,
+            LIQ_HEALTH_NOT_IMPROVED,
+            LIQ_HEALTH_NOT_IMPROVED
+        ];
+        for (uint256 i; i < 7; ++i) {
+            assertEq(liquidationOutcome(victim, size * pcts[i] / 100), expected[i], vm.toString(pcts[i]));
+        }
+        assertEq(backstopOutcome(victim), LIQ_NOT_LIQUIDATABLE, "backstop");
+    }
+
+    function test_liquidateTaker_PartialAvailabilityByHealthAndSize() public {
+        uint256[6] memory healths = [uint256(55_000), 45_000, 35_000, 32_000, 30_000, 25_000];
+        uint8[5][6] memory expected = [
+            [uint8(1), 1, 1, 1, 3],
+            [uint8(0), 0, 0, 2, 3],
+            [uint8(0), 2, 2, 2, 3],
+            [uint8(2), 2, 2, 2, 3],
+            [uint8(2), 2, 2, 2, 3],
+            [uint8(2), 2, 2, 2, 3]
+        ];
+        for (uint256 h; h < 6; ++h) {
+            uint256 snapshot = vm.snapshotState();
+            (uint256 victim, uint256 size) = openThinBookVictim(healths[h], bytes32(h + 100), modules.marginRatios);
+            assertLiquidationRow(victim, size, expected[h], healths[h]);
+            vm.revertToState(snapshot);
+        }
+    }
+
+    function test_liquidateTaker_BackstopAboveClosingCostLeavesNoGap() public {
+        SettableMarginRatios ratios = new SettableMarginRatios();
+        ratios.setTakerMarginRatios(0.1e6, 0.06e6, 0.04e6);
+        uint256[7] memory healths = [uint256(65_000), 55_000, 45_000, 35_000, 32_000, 30_000, 25_000];
+        uint8[5][7] memory expected = [
+            [uint8(1), 1, 1, 1, 3],
+            [uint8(0), 0, 0, 2, 3],
+            [uint8(0), 0, 0, 2, 3],
+            [uint8(0), 2, 2, 2, 3],
+            [uint8(2), 2, 2, 2, 3],
+            [uint8(2), 2, 2, 2, 3],
+            [uint8(2), 2, 2, 2, 3]
+        ];
+        uint8[7] memory expectedBackstop = [uint8(1), 1, 1, 0, 0, 0, 0];
+        for (uint256 h; h < 7; ++h) {
+            uint256 snapshot = vm.snapshotState();
+            (uint256 victim, uint256 size) = openThinBookVictim(healths[h], bytes32(h + 200), ratios);
+            assertLiquidationRow(victim, size, expected[h], healths[h]);
+            assertEq(backstopOutcome(victim), expectedBackstop[h], string.concat("backstop ", vm.toString(healths[h])));
+            vm.revertToState(snapshot);
+        }
+    }
+
+    function assertLiquidationRow(uint256 victim, uint256 size, uint8[5] memory expected, uint256 health) internal {
+        uint256[5] memory pcts = [uint256(1), 5, 10, 25, 50];
+        for (uint256 i; i < 5; ++i) {
+            assertEq(
+                liquidationOutcome(victim, size * pcts[i] / 100),
+                expected[i],
+                string.concat("health ", vm.toString(health), " pct ", vm.toString(pcts[i]))
+            );
+        }
+    }
+
+    function liquidationOutcome(uint256 victim, uint256 amount) internal returns (uint8 outcome) {
+        uint256 snapshot = vm.snapshotState();
+        try perp.liquidateTaker(victim, LIQUIDATION_FEE_RECIPIENT, uint128(amount)) {}
+        catch (bytes memory err) {
+            outcome = outcomeCode(err);
+        }
+        vm.revertToState(snapshot);
+    }
+
+    function backstopOutcome(uint256 victim) internal returns (uint8 outcome) {
+        uint256 snapshot = vm.snapshotState();
+        deal(USDC, address(this), 100e6);
+        USDC.safeApprove(address(perp), 100e6);
+        try perp.backstopTaker(victim, 100e6, address(this), EXPIRE_AFTER) {}
+        catch (bytes memory err) {
+            outcome = outcomeCode(err);
+        }
+        vm.revertToState(snapshot);
+    }
+
+    function outcomeCode(bytes memory err) internal pure returns (uint8) {
+        bytes4 selector = bytes4(err);
+        if (selector == Errors.NotLiquidatable.selector) return LIQ_NOT_LIQUIDATABLE;
+        if (selector == Errors.HealthNotImproved.selector) return LIQ_HEALTH_NOT_IMPROVED;
+        if (selector == Errors.PriceImpactTooHigh.selector) return LIQ_PRICE_IMPACT;
+        return type(uint8).max;
+    }
+
+    function openThinBookVictim(uint256 healthE6, bytes32 salt, IMarginRatios ratios)
+        internal
+        returns (uint256 victim, uint256 size)
+    {
+        Modules memory m = modules;
+        m.marginRatios = ratios;
+        m.fees = new FlatFees(100, 1000, 20000, 0, 0, 10000);
+        perp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER, address(marketGovernor), m, EMA_WINDOW, LATENCY, salt, openWithdrawalConfig()
+            )
+        );
+        openThinBookMaker(1_000e6, 33000, 45000, 5e7);
+        (uint256 deep, address deepHolder) = openThinBookMaker(3_000e6, 38700, 39540, 5e9);
+        victim = openThinBookTaker(6.5e6, 1e6);
+
+        vm.prank(deepHolder);
+        perp.adjustMaker(
+            AdjustMakerParams({
+                posId: deep,
+                marginDelta: 0,
+                liquidityDelta: -int128(5e9),
+                amt0Limit: 0,
+                amt1Limit: 0,
+                deadline: EXPIRE_AFTER
+            })
+        );
+
+        Position memory pos = perp.positions(victim);
+        size = uint256(int256(pos.delta.amount0()));
+        int256 cash = int256(uint256(pos.margin)) + pos.delta.amount1();
+        uint256 targetMark = uint256(-cash).fullMulDiv(Q96 * E6, size * (E6 - healthE6));
+        (, uint160 sqrtPrice,, uint128 liquidity) = perp.poolState();
+        uint160 sqrtTarget = uint160(targetMark.mulSqrt(Q96));
+        openThinBookTaker(100e6, -int256(SqrtPriceMath.getAmount0Delta(sqrtTarget, sqrtPrice, liquidity, true)));
+        (,, uint256 ammPrice,) = perp.poolState();
+        updateBeacon(ammPrice);
+    }
+
+    function openThinBookMaker(uint128 margin, int24 tickLower, int24 tickUpper, uint128 liquidity)
+        internal
+        returns (uint256 posId, address holder)
+    {
+        holder = address(uint160(0xA0A0000 + ++thinBookNonce));
+        deal(USDC, holder, margin);
+        vm.startPrank(holder);
+        USDC.safeApprove(address(perp), margin);
+        posId = perp.openMaker(
+            OpenMakerParams({
+                holder: holder,
+                margin: margin,
+                tickLower: tickLower,
+                tickUpper: tickUpper,
+                liquidity: liquidity,
+                maxAmt0In: MAX_AMT0_IN,
+                maxAmt1In: MAX_AMT1_IN,
+                deadline: EXPIRE_AFTER
+            })
+        );
+        vm.stopPrank();
+    }
+
+    function openThinBookTaker(uint128 margin, int256 perpDelta) internal returns (uint256 posId) {
+        address holder = address(uint160(0xB0B0000 + ++thinBookNonce));
+        deal(USDC, holder, margin);
+        vm.startPrank(holder);
+        USDC.safeApprove(address(perp), margin);
+        posId = perp.openTaker(
+            OpenTakerParams({
+                holder: holder,
+                margin: margin,
+                perpDelta: perpDelta,
+                amt1Limit: perpDelta > 0 ? type(uint256).max : 0,
+                maxTotalFee: type(uint256).max,
+                deadline: EXPIRE_AFTER
+            })
+        );
+        vm.stopPrank();
+    }
+
+    address internal markDragger = makeAddr("markDragger");
+
+    function test_liquidateTaker_MarkDragLiquidatesMaxLeverageShortWithoutArbitrage_WideBand() public {
+        (uint256 minutesToLiquidatable, int256 draggerPnl) = dragMarkUntilLiquidatable(0.1e18, 0.09e18, "markDragWide");
+        assertLe(minutesToLiquidatable, 5);
+        assertGt(draggerPnl, 0, "dragging the mark pays without arbitrage");
+    }
+
+    function test_liquidateTaker_MarkDragLiquidatesMaxLeverageShortWithoutArbitrage_NarrowBand() public {
+        (uint256 minutesToLiquidatable, int256 draggerPnl) =
+            dragMarkUntilLiquidatable(0.02e18, 0.012e18, "markDragNarrow");
+        assertGt(minutesToLiquidatable, 5, "a narrow band slows the drag");
+        assertLe(minutesToLiquidatable, 30);
+        assertGt(draggerPnl, 0, "dragging the mark pays without arbitrage");
+    }
+
+    function dragMarkUntilLiquidatable(uint256 priceImpactBound, uint256 pushAboveMark, bytes32 salt)
+        internal
+        returns (uint256 minutesToLiquidatable, int256 draggerPnl)
+    {
+        SettableMarginRatios ratios = new SettableMarginRatios();
+        ratios.setTakerMarginRatios(0.1e6, 0.07e6, 0.04e6);
+        Modules memory m = modules;
+        m.marginRatios = ratios;
+        m.pricing = new ProductionPricing(address(this), 0.1e18);
+        m.priceImpact = new ProductionPriceImpact(address(this), priceImpactBound);
+        m.funding = new ProductionFunding(address(this), 0.05e18, 1e18);
+        m.fees = new ProductionFees(
+            address(this),
+            100,
+            1000,
+            ProductionFees.LpFeeConfig({
+                startFee: 5000,
+                targetFee: 100,
+                liquidityDecay: 15000000,
+                volatilityScaler: 200000,
+                maxFeeMultiplier: 1500000
+            }),
+            0.8e18,
+            0.0125e18,
+            0.45e18,
+            5000
+        );
+        perp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER, address(marketGovernor), m, EMA_WINDOW, LATENCY, salt, openWithdrawalConfig()
+            )
+        );
+        openThinBookMaker(1_000_000e6, 33000, 45000, 30e9);
+        uint256 victim = openThinBookTaker(55e6, -10e6);
+
+        deal(USDC, markDragger, 1_000_000e6);
+        uint256 startBalance = USDC.balanceOf(markDragger);
+        uint256[] memory pushes = new uint256[](60);
+        uint256 pushCount;
+        uint256 timestamp = block.timestamp;
+        for (uint256 i; i < 60; ++i) {
+            if (perp.previewPosition(victim).liquidatable) {
+                minutesToLiquidatable = i;
+                break;
+            }
+            uint256 mark = perp.previewPosition(victim).markPrice;
+            (, uint160 sqrtPrice,, uint128 liquidity) = perp.poolState();
+            uint160 target = uint160(mark.mulWad(1e18 + pushAboveMark).mulSqrt(Q96));
+            if (target > sqrtPrice) {
+                uint256 perps = SqrtPriceMath.getAmount0Delta(sqrtPrice, target, liquidity, false);
+                if (perps > 2) {
+                    pushes[pushCount++] = openDraggerTaker(int256(perps), perps.fullMulDiv(mark, Q96) / 5 + 10e6);
+                }
+            }
+            timestamp += 1 minutes;
+            vm.warp(timestamp);
+            perp.touch();
+        }
+        assertGt(minutesToLiquidatable, 0, "victim became liquidatable");
+
+        vm.prank(markDragger);
+        perp.liquidateTaker(victim, markDragger, 10e6);
+        assertEq(perp.positionOwner(victim), address(0), "victim fully liquidated");
+
+        bool unwound;
+        for (uint256 step; step < 60 && !unwound; ++step) {
+            unwound = true;
+            for (uint256 i; i < pushCount; ++i) {
+                if (perp.positionOwner(pushes[i]) == address(0)) continue;
+                int256 size = int256(perp.positions(pushes[i]).delta.amount0());
+                vm.startPrank(markDragger);
+                try perp.adjustTaker(
+                    AdjustTakerParams(pushes[i], 0, -size, 0, type(uint256).max, true, EXPIRE_AFTER)
+                ) {}
+                catch {
+                    try perp.adjustTaker(
+                        AdjustTakerParams(pushes[i], 0, -size / 4, 0, type(uint256).max, true, EXPIRE_AFTER)
+                    ) {}
+                        catch {}
+                }
+                vm.stopPrank();
+                if (perp.positionOwner(pushes[i]) != address(0)) unwound = false;
+            }
+            timestamp += 1 minutes;
+            vm.warp(timestamp);
+            perp.touch();
+        }
+        assertTrue(unwound, "dragger fully unwinds");
+        draggerPnl = int256(USDC.balanceOf(markDragger)) - int256(startBalance);
+    }
+
+    function openDraggerTaker(int256 perpDelta, uint256 margin) internal returns (uint256 posId) {
+        vm.startPrank(markDragger);
+        USDC.safeApprove(address(perp), margin);
+        posId = perp.openTaker(
+            OpenTakerParams(markDragger, uint128(margin), perpDelta, type(uint256).max, type(uint256).max, EXPIRE_AFTER)
+        );
+        vm.stopPrank();
     }
 }

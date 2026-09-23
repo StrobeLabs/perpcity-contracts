@@ -12,7 +12,7 @@ import "src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {FlatFees} from "../../utils/PerpTestModules.sol";
+import {FlatFees, WidePriceImpact} from "../../utils/PerpTestModules.sol";
 
 contract AdjustTakerTest is Base {
     using SafeTransferLib for address;
@@ -1054,5 +1054,61 @@ contract AdjustTakerTest is Base {
         assertEq(feeFund.insurance, feeFundBefore.insurance);
         assertEq(feeFund.creatorFees, feeFundBefore.creatorFees);
         assertEq(feeFund.protocolFees, feeFundBefore.protocolFees);
+    }
+
+    function test_adjustTaker_Reverts_MarginTooLow_WhenClosingAlsoWithdrawsBelowMinimum() public {
+        Modules memory m = modules;
+        m.priceImpact = new WidePriceImpact();
+        Perp market = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER,
+                address(marketGovernor),
+                m,
+                EMA_WINDOW,
+                LATENCY,
+                "closeWithWithdrawal",
+                openWithdrawalConfig()
+            )
+        );
+        openCloseQuirkMaker(market, 36870, 40950, 2e9, 100_000e6);
+        address owner = makeAddr("closeQuirkOwner");
+        uint256 posId = openCloseQuirkTaker(market, owner, 6e6, 0.2e6);
+
+        vm.prank(owner);
+        vm.expectRevert(Errors.MarginTooLow.selector);
+        market.adjustTaker(AdjustTakerParams(posId, -2e6, -0.2e6, 0, type(uint256).max, true, EXPIRE_AFTER));
+
+        vm.prank(owner);
+        market.adjustTaker(AdjustTakerParams(posId, 0, -0.2e6, 0, type(uint256).max, true, EXPIRE_AFTER));
+        assertEq(market.positionOwner(posId), address(0));
+        assertGt(USDC.balanceOf(owner), MIN_OPENING_MARGIN, "closing with marginDelta 0 pays out everything");
+    }
+
+    function openCloseQuirkMaker(Perp market, int24 tickLower, int24 tickUpper, uint128 liquidity, uint128 margin)
+        internal
+    {
+        address holder = makeAddr("closeQuirkMaker");
+        deal(USDC, holder, margin);
+        vm.startPrank(holder);
+        USDC.safeApprove(address(market), margin);
+        market.openMaker(
+            OpenMakerParams(holder, margin, tickLower, tickUpper, liquidity, MAX_AMT0_IN, MAX_AMT1_IN, EXPIRE_AFTER)
+        );
+        vm.stopPrank();
+    }
+
+    function openCloseQuirkTaker(Perp market, address holder, uint128 margin, int256 perpDelta)
+        internal
+        returns (uint256 posId)
+    {
+        deal(USDC, holder, margin);
+        vm.startPrank(holder);
+        USDC.safeApprove(address(market), margin);
+        posId = market.openTaker(
+            OpenTakerParams(
+                holder, margin, perpDelta, perpDelta > 0 ? type(uint256).max : 0, type(uint256).max, EXPIRE_AFTER
+            )
+        );
+        vm.stopPrank();
     }
 }

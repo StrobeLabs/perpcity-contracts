@@ -11,12 +11,13 @@ the assumptions below or "fixes" one of the intended behaviours.
 
 | Actor                              | Trusted for                                                                                                                                         |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Market owner                       | `collectCreatorFees`, `lowerTvlCap`, `setEmaWindow`, `setLatency`, donation toggle; controller guardian (restrict-only)                             |
+| Market owner                       | `collectCreatorFees`, `lowerTvlCap`, `setEmaWindow`, `setLatency`, donation toggle; controller guardian, trusted with escrowed payouts (4.12)       |
 | Market governor                    | module and beacon rotation, `setWithdrawalController`, `setTvlCap`, `setGovernor`, `abdicate`; every loosening controller action                    |
 | Module owners                      | in-module parameters: `Fees`, `Funding`, `Pricing`, `PriceImpact` setters are `onlyOwner` and immediate; `MarginRatios` changes wait `UPDATE_DELAY` |
 | Beacon                             | the index and its `updatedAt`                                                                                                                       |
 | Keeper                             | periodic `touch()` (section 3.1)                                                                                                                    |
 | Liquidators and backstoppers       | timely intervention before fee-debit insolvency (section 3.4)                                                                                       |
+| Arbitrageurs                       | trading the pool back toward the mark (section 2.5)                                                                                                 |
 | Uniswap V4 protocol-fee controller | Native protocol fees remain zero for every PerpCity pool                                                                                            |
 
 - **Third-party markets are not PerpCity's responsibility.** `createPerp` is permissionless and
@@ -42,7 +43,8 @@ parameter change.
 
 ### 2.1 Liquidation ratio vs. price-impact band
 
-Liquidation eligibility is deliberately decided on the manipulation-resistant mark, never on the AMM price.
+Liquidation eligibility is deliberately decided on the mark, never on the AMM price. The mark resists
+manipulation only as long as arbitrage keeps the pool near it (section 2.5).
 `liquidateTaker` subtracts the nominal liquidation fee (`fees.liqFee()` × closed value) from mark-based
 equity, then closes through `PerpAmmLogic.swap` inside the `sqrtPriceBounds` band (mark ± δ, relaxed only
 toward the mark). Swap fees and slippage come out of margin; the paid liquidation fee is capped at
@@ -64,7 +66,8 @@ Worst bounded close loss:      −$10,000
 Result:                         −$4,900 bad debt
 ```
 
-Required relationship, as a conservative upper bound (swap fees are charged on executed quote volume):
+Required relationship, as a conservative upper bound (swap fees are charged on executed quote volume;
+`maxSwapFee` is the worst-case rate from section 2.4):
 
 ```text
 liquidationRatio >= δ
@@ -99,6 +102,54 @@ be restored sufficiently above the liquidation threshold, ideally to initial mar
 recovery ratio. The on-chain gate enforces only the liquidation ratio and is a floor, not a safety
 guarantee: a minimum-accepted backstop can be liquidatable in the next transaction.
 
+The backstop ratio also has a continuity lower bound, separate from the takeover buffer above. A partial
+taker liquidation must improve health (`healthImproved`, measured at the pre-liquidation mark). Closing a
+fraction `x` of a position with health `h` costs `c(x)` per unit of value closed: swap fees, the liquidation
+fee, and the execution shortfall against the mark (negative when the AMM is on the favourable side). The
+remaining health is `(h − c(x)·x) / (1 − x)`, which exceeds `h` only when `h > c(x)`. The size drops out of
+the condition: once health falls below the charged swap-fee rate plus the liquidation fee (at most
+`maxSwapFee + liquidationFee`), every partial liquidation reverts with `HealthNotImproved`, whatever its size.
+
+If the backstop ratio sits below that cost and the full close is outside the price-impact band (section
+4.1), no action is available in between:
+
+```text
+backstopRatio  <  health  <  maxSwapFee + liquidationFee + execution shortfall
+
+full close    → PriceImpactTooHigh
+any partial   → HealthNotImproved
+backstop      → NotLiquidatable
+```
+
+The position then waits on the price. A recovery restores it; a further decline carries it into the backstop
+range with less equity; a gap carries it into negative equity, where backstopping is uneconomic. Validate:
+
+```text
+backstopRatio >= maxSwapFee
+               + liquidationFee
+               + smallSliceShortfall
+               + keeperRiskPremium
+```
+
+`smallSliceShortfall` is the execution loss against the mark of the smallest liquidation keepers will submit,
+in the thinnest book the market is expected to run with. The premium keeps takeover profitable where the two
+ranges overlap: a backstopper who then closes keeps roughly `health − closing cost` of the position's value.
+Section 2.1 already puts the liquidation ratio above `maxSwapFee + liquidationFee`, so partial liquidations
+remain available just below it.
+
+```text
+Thin book, swap fee 2.12%, liquidation fee 1%:
+
+liq 5%, backstop 2%   health 2.5%–3.2%   no action (full close, partials, and backstop all revert)
+                      health 3.5%        only 1% slices pass
+
+liq 6%, backstop 4%   health 2.5%–3.5%   backstop available
+                      health 3.5%–5.5%   partial liquidation available
+```
+
+Re-run this check whenever the backstop ratio decreases or any input to `maxSwapFee` or the liquidation fee
+increases.
+
 ### 2.3 Expected index range vs. the AMM price domain
 
 The AMM's hard price domain is `1e-6`..`1e6` (`MIN_SQRT_PRICE_X96`..`MAX_SQRT_PRICE_X96`). PerpCity
@@ -121,6 +172,73 @@ expectedMinIndex × (1 − maxPremiumRatio) × (1 + priceImpactBound) > minimum 
 PerpCity will not deploy markets whose expected range approaches these boundaries without additional
 market-specific index limits. Breaching this assumption is a configuration and operational risk; the
 validation is not a protection against a hostile trusted module.
+
+### 2.4 Worst-case swap fee
+
+Sections 2.1 and 2.2 budget for the largest total swap-fee rate the market can charge, not the typical rate.
+The LP fee peaks when the market is volatile, which is when positions reach the liquidation and backstop
+ranges.
+
+```text
+maxSwapFee = creatorFee
+           + insuranceFee
+           + lpStartFee × lpMaxFeeMultiplier / 1e6
+           + MAX_PROTOCOL_FEE (1%)
+```
+
+- The protocol fee is set by the `ProtocolFeeManager` owner, not the market, and anyone can apply a new
+  value with `syncProtocolFee`. Budget `MAX_PROTOCOL_FEE` unless the protocol fee is committed lower.
+- `Fees` setters take effect immediately; `MarginRatios` changes wait `UPDATE_DELAY`. Raising any fee input
+  breaks sections 2.1 and 2.2 until the ratios catch up. Schedule the ratio increase first and raise the fee
+  only after it executes; lower ratios only after a fee reduction is in place.
+- `Fees` accepts module fees up to `1e6 − MAX_PROTOCOL_FEE` in total, so its validation does not keep a
+  configuration inside these bounds.
+
+A configuration that satisfies sections 2.1, 2.2, and 2.4:
+
+```text
+Price-impact bound δ        2%
+LP start fee                0.50%, multiplier 1.5 → 0.75% max
+Creator + insurance fee     0.11%
+Protocol fee (budgeted)     1.00%
+maxSwapFee                  1.86%
+Liquidation fee             0.50%
+
+Backstop     >= 1.86 + 0.50 + 0.3 shortfall + 1.0 premium        ≈ 3.7%   → 4%
+Liquidation  >= 2 + 1.86 × 1.02 + 0.50 + 1.5 buffer              ≈ 5.9%   → 7%
+Initial                                                                   → 10%
+```
+
+### 2.5 Mark manipulation and the EMA window
+
+The mark is the index plus the EMA premium of the pool price over the index, clamped to `maxPremiumRatio` of
+the index. Each swap's price-impact band is centred on the mark, so a trader who keeps buying to the top of the
+band, or selling to the bottom, drags the pool EMA, and with it the mark and the band, by roughly the band's
+width per EMA window:
+
+```text
+time to move the mark by x  ≈  emaWindow × ln(1 + x) / priceImpactBound
+```
+
+PerpCity assumes arbitrageurs trade the pool back toward the mark whenever it moves away; that is what keeps
+the mark manipulation-resistant. Without them, dragging the mark pays: the manipulator liquidates positions
+first and sells into their forced closes. In a test with a 10-minute EMA window and no arbitrage, a 10x short
+became liquidatable after 4 minutes with a 10% band and after 26 minutes with a 2% band, and the manipulator
+ended with a profit of 5.5% and 2.3% of the liquidated notional.
+
+Size each market so a manipulation outlasts the arbitrage response:
+
+```text
+emaWindow × ln(1 + liquidationBuffer) / priceImpactBound  >>  arbitrage response time
+
+liquidationBuffer = takerInitialRatio − takerLiquidationRatio − liquidationFee
+```
+
+- With a 2% band and a 2.5% buffer, an hour of resistance needs an EMA window of about 50 minutes.
+- `maxPremiumRatio` bounds how far the mark can leave the index when arbitrage fails. At or below the
+  liquidation buffer, moving the pool alone cannot make a newly opened maximum-leverage position liquidatable;
+  the index has to move too. A larger clamp lets the pool, rather than the index, decide liquidations.
+- The owner changes the window through `setEmaWindow` without a delay; shortening it weakens this bound at once.
 
 ## 3. Operational requirements
 
@@ -181,8 +299,8 @@ PerpCity accepts this delayed-intervention risk. Supported markets require:
 - independent liquidators continuously monitoring positions and submitting liquidation as soon as eligible;
 - liquidation ratios covering maximum swap fees, permitted price impact, liquidation fees, and a safety
   buffer (section 2.1);
-- a backstop threshold that leaves takeover economical after closing costs and keeper compensation
-  (section 2.2);
+- a backstop threshold that leaves takeover economical after closing costs and keeper compensation,
+  and that sits above the partial-liquidation cost (section 2.2);
 - independent backstoppers adding collateral before counterparties' settlements leave too little
   `totalMargin` for the forced-close fee debit; and
 - keeper availability and transaction inclusion allowing at least one liquidation or backstop before
@@ -195,6 +313,25 @@ do not extend the window before closing-fee accounting can fail.
 the position to at least the liquidation ratio and transfers ownership; the recipient can then attempt a
 normal close. Insurance alone does not guarantee liquidation liveness.
 
+### 3.5 Size the withdrawal controller as the loss bound
+
+Every USDC payout from `Perp` goes through `releasePayout` and the market's `WithdrawalController`, so if the
+contract accounting is ever wrong, the controller is what bounds the outflow. A payout within the bucket
+leaves immediately; a larger one is escrowed in full as a claim and released after `challengeWindow` unless
+the guardian pauses it. `createPerp` accepts any `WithdrawalConfig`, and a large capacity or short window
+provides no protection. For every market:
+
+```text
+capacity + refillPerSecond × challengeWindow  <=  loss the market accepts before the guardian acts
+challengeWindow                                >=  guardian's worst-case detection and response time
+```
+
+- Alert on `ClaimCreated` above a size threshold and on sustained instant payouts near the refill rate.
+- Keep the guardian (the market owner) on an operational key or multisig; never renounce ownership, which
+  removes the guardian.
+- Once a market is set up, consider `abdicate(setWithdrawalController.selector)` so the controller cannot be
+  replaced or set to the zero address, which disables routing.
+
 ## 4. Intended behaviours
 
 Each item below is a deliberate design choice. Reports that describe it as a bug are out of scope.
@@ -206,11 +343,22 @@ Each item below is a deliberate design choice. Reports that describe it as a bug
   capacity counts each range's liquidity at any price, so it guarantees that open interest can be filled
   somewhere in the pool, not that a close fits inside the band.
 - **Taker liquidations** revert with `PriceImpactTooHigh` when the forced close would leave the band.
+- **Partial taker liquidations** revert with `HealthNotImproved` when health is below the closing cost of the
+  requested slice. Smaller slices carry less execution shortfall, but once health is below the charged
+  swap-fee rate plus the liquidation fee no size passes (section 2.2).
+- **Taker liquidation eligibility depends on the requested size.** `liquidateTaker` subtracts the fee for
+  the requested amount before comparing with the liquidation ratio, while `previewPosition.liquidatable`
+  uses the full-size fee. Between `liquidationRatio` and `liquidationRatio + liquidationFee`, only sizes
+  whose fee takes health below the ratio are eligible; if all of them would leave the band, the position
+  waits until health falls below the liquidation ratio. While section 2.1 holds, this delays liquidation
+  and does not trap the position.
 
 PerpCity accepts this because a backstop resolves the position in place, with no swap and no liquidity
 removal, so an unhealthy position never requires an unbounded forced swap. Normal liquidation is the
 first-stage resolution; backstop is the second stage and must be reachable while enough equity remains to
-incentivise it (section 2.2).
+incentivise it (section 2.2). The two stages overlap only if the backstop ratio clears the
+partial-liquidation cost; a market that breaches the section 2.2 continuity bound has a health range with
+no available action, which is a configuration error, not accepted behaviour.
 
 ### 4.2 Backstop forfeits the owner's rights
 
@@ -353,6 +501,11 @@ Accepted consequences:
   2% band, a 2.5% index move is enough.
 - The reserve receives the fees; no maker or keeper profits from the gap.
 
+Known issue, under discussion: capacity is split at the pool price, which trades can move. A trader can buy
+through thin depth on one side until its own range is that side's only in-band depth, raising that side's
+rate to the maximum and collecting the fees as its maker. See
+[#358](https://github.com/StrobeLabs/perpcity-contracts/issues/358).
+
 Operations should alert when a side's in-band capacity reaches zero while that side has open interest, or
 when the pool price leaves the band, and may supply in-band liquidity or trade the price back, including from
 a PerpCity-controlled position (section 4.8).
@@ -368,3 +521,24 @@ The band's width bounds the cost. With 64 narrow ranges in a 10% band, the first
 about 2.2M gas and later actions in the same block about 0.6M, against about 0.2M and 0.1M with none: a few
 cents per action on Arbitrum at its usual gas price, and well below the block gas limit, so liquidations
 stay executable. A narrower band admits fewer ticks and costs proportionally less.
+
+### 4.12 The guardian is trusted with escrowed payouts
+
+The market owner is the withdrawal controller's guardian. Without any delay it can pause releases or lower
+the rate limit to zero, which escrows every new payout as a claim; pause a claim; and reduce a paused claim,
+with `reduceClaim` paying the removed amount to the owner. The guardian can therefore redirect any payout
+made while it is escrowing them, and a compromised owner key has the same power. The governor can unpause
+claims and releases but cannot recover a reduced amount.
+
+Escrow also moves USDC out of `Perp` when the claim is created, not when it is released. A claim created
+through an exploit can empty the market's USDC, after which every payout, including those within the bucket,
+reverts until funds return. Reducing that claim pays the owner, not the market; the owner restores liquidity
+by transferring the recovered USDC back to `Perp`. The owner is the market's recovery agent.
+
+### 4.13 A full close cannot also withdraw margin below the minimum
+
+`adjustTaker` and `adjustMaker` require the remaining margin to stay at or above `MIN_OPENING_MARGIN` whenever
+`marginDelta` is negative, and they check this before they know whether the call closes the position. A call that
+closes the position and also withdraws margin therefore reverts with `MarginTooLow` when less than
+`MIN_OPENING_MARGIN` would remain, even though the close pays out all remaining equity. Integrators should close
+with `marginDelta = 0`; the close pays out everything.

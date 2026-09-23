@@ -10,6 +10,8 @@ import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import "src/libraries/Constants.sol";
 import "src/libraries/Structs.sol";
+import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import {PerpFundingLogic} from "src/libraries/PerpFundingLogic.sol";
 
 contract LpFeeGrowthTest is Base {
     using SafeTransferLib for address;
@@ -217,5 +219,141 @@ contract LpFeeGrowthTest is Base {
         assertGe(lpFeeCharged, lpFeeOnVolume);
         assertLe(lpFeeCharged, lpFeeOnVolume + segments - 1);
         return lpFeeCharged;
+    }
+
+    uint128 internal constant REPLAY_TAKER_MARGIN = 200e6;
+    int24 internal constant REPLAY_SHARED_TICK = 39300;
+    int24[3] internal replayLowers = [int24(38700), 39300, 36870];
+    int24[3] internal replayUppers = [int24(39300), 39540, 40950];
+    uint128[3] internal replayLiquidities = [uint128(335e6), 335e6, 70e6];
+    int24[5] internal replayTicks = [int24(36870), 38700, 39300, 39540, 40950];
+    uint256[3] internal replayMakers;
+    uint256 internal replayCharged;
+    uint256 internal replaySwaps;
+
+    function test_lpFeeReplay_ExactLandingOnSharedTickThenReverse() public {
+        setUpReplayMarket("replayLanding");
+
+        (int24 tick, uint160 sqrtPrice,, uint128 liquidity) = perp.poolState();
+        assertLt(tick, REPLAY_SHARED_TICK);
+        uint160 sharedSqrtPrice = TickMath.getSqrtPriceAtTick(REPLAY_SHARED_TICK);
+        assertTrue(replaySwap(int256(SqrtPriceMath.getAmount0Delta(sqrtPrice, sharedSqrtPrice, liquidity, false))));
+        (tick, sqrtPrice,,) = perp.poolState();
+        assertEq(tick, REPLAY_SHARED_TICK, "one-for-zero lands on the tick");
+        assertEq(sqrtPrice, sharedSqrtPrice, "one-for-zero lands on the tick price");
+        assertReplayInventory();
+
+        assertTrue(replaySwap(-0.1e6));
+        assertReplayInventory();
+        assertTrue(replaySwap(0.3e6));
+        assertReplayInventory();
+
+        (, sqrtPrice,, liquidity) = perp.poolState();
+        assertTrue(replaySwap(-int256(SqrtPriceMath.getAmount0Delta(sharedSqrtPrice, sqrtPrice, liquidity, true))));
+        (tick, sqrtPrice,,) = perp.poolState();
+        assertEq(tick, REPLAY_SHARED_TICK - 1, "zero-for-one landing sets tick - 1");
+        assertEq(sqrtPrice, sharedSqrtPrice, "zero-for-one lands on the tick price");
+        assertReplayInventory();
+
+        assertTrue(replaySwap(0.05e6));
+        assertReplayInventory();
+        assertTrue(replaySwap(-0.2e6));
+        assertReplayInventory();
+
+        assertReplayFeesConserved();
+    }
+
+    function testFuzz_lpFeeReplay_MatchesPoolAndConservesFees(
+        int256[8] memory deltas,
+        bool[8] memory landOnTick,
+        uint32[8] memory elapsed
+    ) public {
+        setUpReplayMarket("replayFuzz");
+        uint256 timestamp = block.timestamp;
+        for (uint256 i; i < 8; ++i) {
+            timestamp += bound(elapsed[i], 0, 6 hours);
+            vm.warp(timestamp);
+            int256 perpDelta = landOnTick[i] ? replayLandingDelta(deltas[i] >= 0) : bound(deltas[i], -1e6, 1e6);
+            if (perpDelta == 0) continue;
+            replaySwap(perpDelta);
+            assertReplayInventory();
+        }
+        assertReplayFeesConserved();
+    }
+
+    function setUpReplayMarket(bytes32 salt) internal {
+        createFullLpFeeMarket(salt);
+        for (uint256 i; i < 3; ++i) {
+            address maker = address(uint160(0xA0A0000 + i + 1));
+            replayMakers[i] = openMaker(maker, maker, 400e6, replayLowers[i], replayUppers[i], replayLiquidities[i]);
+        }
+    }
+
+    function replayLandingDelta(bool up) internal view returns (int256) {
+        (int24 tick, uint160 sqrtPrice,, uint128 liquidity) = perp.poolState();
+        if (TickMath.getSqrtPriceAtTick(TickMath.getTickAtSqrtPrice(sqrtPrice)) == sqrtPrice) return 0;
+        if (up) {
+            for (uint256 i; i < 5; ++i) {
+                if (replayTicks[i] > tick) {
+                    uint160 target = TickMath.getSqrtPriceAtTick(replayTicks[i]);
+                    return int256(SqrtPriceMath.getAmount0Delta(sqrtPrice, target, liquidity, false));
+                }
+            }
+        } else {
+            for (uint256 i = 5; i > 0; --i) {
+                uint160 target = TickMath.getSqrtPriceAtTick(replayTicks[i - 1]);
+                if (target < sqrtPrice) {
+                    return -int256(SqrtPriceMath.getAmount0Delta(target, sqrtPrice, liquidity, true));
+                }
+            }
+        }
+        return 0;
+    }
+
+    function replaySwap(int256 perpDelta) internal returns (bool filled) {
+        address opener = address(uint160(0xB0B0000 + ++replaySwaps));
+        deal(USDC, opener, REPLAY_TAKER_MARGIN);
+        vm.startPrank(opener);
+        USDC.safeApprove(address(perp), REPLAY_TAKER_MARGIN);
+        try perp.openTaker(
+            OpenTakerParams({
+                holder: opener,
+                margin: REPLAY_TAKER_MARGIN,
+                perpDelta: perpDelta,
+                amt1Limit: perpDelta > 0 ? type(uint256).max : 0,
+                maxTotalFee: type(uint256).max,
+                deadline: EXPIRE_AFTER
+            })
+        ) returns (
+            uint256 posId
+        ) {
+            Position memory taker = position(perp, posId);
+            uint256 charged = REPLAY_TAKER_MARGIN - taker.margin;
+            assertEq(charged, taker.delta.amount1().abs(), "LP fee base must equal pool quote volume");
+            replayCharged += charged;
+            filled = true;
+        } catch {}
+        vm.stopPrank();
+    }
+
+    function assertReplayInventory() internal view {
+        (, uint160 sqrtPrice,,) = perp.poolState();
+        int256 expected;
+        for (uint256 i; i < 3; ++i) {
+            expected += int256(uint256(replayLiquidities[i]))
+            * PerpFundingLogic.inventoryPerLiquidityX96(
+                sqrtPrice, TickMath.getSqrtPriceAtTick(replayLowers[i]), TickMath.getSqrtPriceAtTick(replayUppers[i])
+            );
+        }
+        assertEq(perp.fundingState().inventoryX96, expected, "global inventory must equal the sum of maker inventories");
+    }
+
+    function assertReplayFeesConserved() internal view {
+        uint256 owed;
+        for (uint256 i; i < 3; ++i) {
+            owed += perp.previewPosition(replayMakers[i]).pendingLpFees;
+        }
+        assertLe(owed, replayCharged, "makers are owed more LP fees than takers paid");
+        assertLe(replayCharged - owed, 12 * (replaySwaps + 3), "LP fee leakage beyond rounding dust");
     }
 }

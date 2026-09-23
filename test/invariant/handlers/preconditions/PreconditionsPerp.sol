@@ -231,8 +231,12 @@ abstract contract PreconditionsPerp is HandlerBase {
         )
     {
         address makerOpener = actors.pick(actorSeed);
-        address maker2Opener = actors.pick(actorSeed + 2);
-        address takerOpener = actors.pick(actorSeed + 1);
+        address maker2Opener;
+        address takerOpener;
+        unchecked {
+            maker2Opener = actors.pick(actorSeed + 2);
+            takerOpener = actors.pick(actorSeed + 1);
+        }
         liquidationFeeRecipient = actors.pick(recipientSeed);
         if (
             makerOpener == address(0) || maker2Opener == address(0) || takerOpener == address(0)
