@@ -330,6 +330,23 @@ struct PositionPreview {
     uint256 payableLiqFee;
 }
 
+/// @dev Walk position for a virtual, fee-only traversal of the pool's initialized ticks.
+struct Cursor {
+    uint160 price;
+    int24 tick;
+    uint128 liquidity;
+}
+
+/// @dev One constant-liquidity step of a virtual tick traversal. crossed marks a step that ends on an initialized tick.
+struct Segment {
+    uint160 lower;
+    uint160 upper;
+    uint128 liquidity;
+    uint256 capacityX64;
+    int24 tick;
+    bool crossed;
+}
+
 /*//////////////////////////////////////////////////////////////////////////
                          EXTERNAL ACTION PARAMETERS
 //////////////////////////////////////////////////////////////////////////*/

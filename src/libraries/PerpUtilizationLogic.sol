@@ -3,7 +3,17 @@ pragma solidity 0.8.30;
 
 import {IPerp} from "../interfaces/IPerp.sol";
 import {MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, POOL_MANAGER, Q128, Q96, TICK_SPACING} from "./Constants.sol";
-import {Capacity, Cumulatives, Maker, PerpStorage, PricePair, Taker, UtilizationBand} from "./Structs.sol";
+import {
+    Capacity,
+    Cumulatives,
+    Cursor,
+    Maker,
+    PerpStorage,
+    PricePair,
+    Segment,
+    Taker,
+    UtilizationBand
+} from "./Structs.sol";
 import {PerpTickLogic} from "./PerpTickLogic.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
@@ -16,21 +26,6 @@ import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 library PerpUtilizationLogic {
     using FixedPointMathLib for uint256;
     using SafeCastLib for uint256;
-
-    struct Cursor {
-        uint160 price;
-        int24 tick;
-        uint128 liquidity;
-    }
-
-    struct Segment {
-        uint160 lower;
-        uint160 upper;
-        uint128 liquidity;
-        uint256 capacityX64;
-        int24 tick;
-        bool crossed;
-    }
 
     /*//////////////////////////////////////////////////////////////////////////
                                    BAND REFRESH
