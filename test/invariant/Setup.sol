@@ -85,6 +85,8 @@ abstract contract Setup is Hevm, SwapFeeUtils {
 
         Modules memory modules = Modules({
             beacon: beacon,
+            // FlowAccounting reads swap fee rates with zero price pairs and pre-swap liquidity. That matches the
+            // live swap only while the LP fee is flat: keep startFee == targetFee and volatilityScaler == 0.
             fees: new Fees(
                 owner,
                 0.0001e6,
