@@ -13,6 +13,12 @@ import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {FlatFees, WidePriceImpact} from "../../utils/PerpTestModules.sol";
+import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import {Fees as ProductionFees} from "../../../src/modules/Fees.sol";
+import {Funding as ProductionFunding} from "../../../src/modules/Funding.sol";
+import {MarginRatios as ProductionMarginRatios} from "../../../src/modules/MarginRatios.sol";
+import {Pricing as ProductionPricing} from "../../../src/modules/Pricing.sol";
+import {PriceImpact as ProductionPriceImpact} from "../../../src/modules/PriceImpact.sol";
 
 contract AdjustTakerTest is Base {
     using SafeTransferLib for address;
@@ -1105,6 +1111,130 @@ contract AdjustTakerTest is Base {
         vm.startPrank(holder);
         USDC.safeApprove(address(market), margin);
         posId = market.openTaker(
+            OpenTakerParams(
+                holder, margin, perpDelta, perpDelta > 0 ? type(uint256).max : 0, type(uint256).max, EXPIRE_AFTER
+            )
+        );
+        vm.stopPrank();
+    }
+
+    address internal flipTrader = makeAddr("flipTrader");
+    uint256 internal flipNonce;
+
+    /// PoC (CAI-M): admission on a flip or increase applies `min(0, pnl)` to the combined PnL, so the old leg's
+    /// realized execution loss is netted against the new leg's favourable fill relative to the mark, a gain only
+    /// realizable once the pool converges. Closing and reopening separately requires the trader to add margin; the
+    /// same exposure change as one `adjustTaker` lets the trader withdraw instead.
+    function test_adjustTaker_PoC_FlipNetsRealizedLossAgainstNewLegFillGain() public {
+        uint256 shortId = openFlipMarketAndShort();
+        uint256 snapshot = vm.snapshotState();
+
+        // Flip: buy 20 perps in one call (close the 10-perp short, open a 10-perp long) and withdraw margin.
+        uint256 flipWithdrawn;
+        for (uint256 w = 40e6; w >= 1e6 && flipWithdrawn == 0; w -= 1e6) {
+            uint256 before = USDC.balanceOf(flipTrader);
+            vm.prank(flipTrader);
+            try perp.adjustTaker(
+                AdjustTakerParams(
+                    shortId, -int128(int256(w)), 20e6, type(uint256).max, type(uint256).max, false, EXPIRE_AFTER
+                )
+            ) {
+                flipWithdrawn = USDC.balanceOf(flipTrader) - before;
+            } catch {}
+        }
+        assertGt(flipWithdrawn, 0, "the flip lets the trader withdraw");
+        assertGt(perp.positions(shortId).delta.amount0(), 0, "the position is now a 10-perp long");
+
+        // Control: close the short, then open the same 10-perp long as a fresh position.
+        vm.revertToState(snapshot);
+        uint256 balanceBefore = USDC.balanceOf(flipTrader);
+        vm.prank(flipTrader);
+        perp.adjustTaker(AdjustTakerParams(shortId, 0, 10e6, type(uint256).max, type(uint256).max, true, EXPIRE_AFTER));
+        uint256 refund = USDC.balanceOf(flipTrader) - balanceBefore;
+        uint128 required = minimumFlipMargin(10e6);
+
+        console2.log("flip: trader withdraws", flipWithdrawn);
+        console2.log("control: closing the short refunds", refund);
+        console2.log("control: a fresh 10-perp long requires", required);
+        assertGt(required, refund, "the control must add margin to hold the same long");
+    }
+
+    /// Deploy configuration (2% band and clamp, deploy fees, 10/7/4% taker ratios). A 10-perp short is opened near
+    /// 50, the index then rises 8%, and a partial arbitrage lifts the pool about 4%: closing the short now realizes a
+    /// real loss while buying is still below the mark.
+    function openFlipMarketAndShort() internal returns (uint256 shortId) {
+        Modules memory m = modules;
+        m.marginRatios = new ProductionMarginRatios(
+            address(this),
+            1 days,
+            ProductionMarginRatios.Ratios(1e6, 0.9e6, 0.8e6),
+            ProductionMarginRatios.Ratios(0.1e6, 0.07e6, 0.04e6)
+        );
+        m.pricing = new ProductionPricing(address(this), 0.02e18);
+        m.priceImpact = new ProductionPriceImpact(address(this), 0.02e18);
+        m.funding = new ProductionFunding(address(this), 0.05e18, 1e18);
+        m.fees = new ProductionFees(
+            address(this),
+            100,
+            1000,
+            ProductionFees.LpFeeConfig({
+                startFee: 5000,
+                targetFee: 100,
+                liquidityDecay: 15000000,
+                volatilityScaler: 200000,
+                maxFeeMultiplier: 1500000
+            }),
+            0.8e18,
+            0.0125e18,
+            0.45e18,
+            5000
+        );
+        perp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER, address(marketGovernor), m, EMA_WINDOW, LATENCY, "flipAdmission", openWithdrawalConfig()
+            )
+        );
+        address maker = address(uint160(0xF1F0000 + ++flipNonce));
+        deal(USDC, maker, 10_000_000e6);
+        vm.startPrank(maker);
+        USDC.safeApprove(address(perp), type(uint256).max);
+        perp.openMaker(
+            OpenMakerParams(maker, 10_000_000e6, 36870, 40950, 2e10, type(uint256).max, type(uint256).max, EXPIRE_AFTER)
+        );
+        vm.stopPrank();
+        shortId = openFlipTaker(flipTrader, 60e6, -10e6);
+
+        updateBeacon(INITIAL_INDEX * 108 / 100);
+        (, uint160 sqrtPrice,, uint128 liquidity) = perp.poolState();
+        uint160 target = uint160(uint256(sqrtPrice) * 10198 / 10000);
+        openFlipTaker(
+            address(uint160(0xF1F0000 + ++flipNonce)),
+            100_000e6,
+            int256(SqrtPriceMath.getAmount0Delta(sqrtPrice, target, liquidity, false))
+        );
+    }
+
+    /// The smallest whole-USDC margin with which `flipTrader` can open a fresh long of `size` perps.
+    function minimumFlipMargin(int256 size) internal returns (uint128 required) {
+        for (uint128 margin = 5e6; margin <= 200e6 && required == 0; margin += 1e6) {
+            uint256 snapshot = vm.snapshotState();
+            deal(USDC, flipTrader, margin);
+            vm.startPrank(flipTrader);
+            try perp.openTaker(
+                OpenTakerParams(flipTrader, margin, size, type(uint256).max, type(uint256).max, EXPIRE_AFTER)
+            ) {
+                required = margin;
+            } catch {}
+            vm.stopPrank();
+            vm.revertToState(snapshot);
+        }
+    }
+
+    function openFlipTaker(address holder, uint128 margin, int256 perpDelta) internal returns (uint256 posId) {
+        deal(USDC, holder, USDC.balanceOf(holder) + margin);
+        vm.startPrank(holder);
+        USDC.safeApprove(address(perp), type(uint256).max);
+        posId = perp.openTaker(
             OpenTakerParams(
                 holder, margin, perpDelta, perpDelta > 0 ? type(uint256).max : 0, type(uint256).max, EXPIRE_AFTER
             )
