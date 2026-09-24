@@ -20,7 +20,6 @@ import {IFunding} from "src/interfaces/modules/IFunding.sol";
 import {IFees} from "src/interfaces/modules/IFees.sol";
 import {IMarginRatios} from "src/interfaces/modules/IMarginRatios.sol";
 import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
-import {BeaconRegistry} from "@strobe/beacons/src/BeaconRegistry.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
 import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
@@ -53,7 +52,6 @@ abstract contract Base is WithdrawalGovernance, Constants, SwapFeeUtils {
 
     uint256 public immutable PROTOCOL_FEE = 0.0001e6; // 0.01%
     address public owner = makeAddr("owner");
-    BeaconRegistry public beaconRegistry;
     PerpFactory public perpFactory;
     ProtocolFeeManager public protocolFeeManager;
     AccountingToken public accountingTokenImplementation;
@@ -69,8 +67,7 @@ abstract contract Base is WithdrawalGovernance, Constants, SwapFeeUtils {
         vm.etch(address(POOL_MANAGER), ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE);
         deployCodeTo("TestnetUSDC.sol", abi.encode(owner), USDC);
 
-        // deploy beacon registry & perp factory
-        beaconRegistry = new BeaconRegistry(owner);
+        // deploy perp factory
         accountingTokenImplementation = new AccountingToken();
         protocolFeeManager = new ProtocolFeeManager(owner);
         marketGovernor = deployControllerTimelock(owner);
@@ -108,19 +105,8 @@ abstract contract Base is WithdrawalGovernance, Constants, SwapFeeUtils {
         return perp.makerDetails(posId);
     }
 
-    function deployAndRegisterBeacon() public returns (IBeacon beacon) {
-        return deployAndRegisterBeacon(INITIAL_INDEX);
-    }
-
-    function deployAndRegisterBeacon(uint256 initialIndex) public returns (IBeacon beacon) {
-        ECDSAVerifier verifier;
-        (beacon, verifier) = _deployBeacon(initialIndex);
-        vm.prank(owner);
-        beaconRegistry.registerBeacon(beacon);
-    }
-
-    function _deployBeacon(uint256 initialIndex) internal returns (IBeacon beacon, ECDSAVerifier verifier) {
-        verifier = new ECDSAVerifier(owner, BINDER);
+    function _deployBeacon(uint256 initialIndex) internal returns (IBeacon beacon) {
+        ECDSAVerifier verifier = new ECDSAVerifier(owner, BINDER);
         beacon = new IdentityBeacon(verifier, initialIndex);
         vm.prank(BINDER);
         verifier.bind(address(beacon));
@@ -152,7 +138,7 @@ abstract contract Base is WithdrawalGovernance, Constants, SwapFeeUtils {
         IMarginRatios marginRatios_,
         IPriceImpact priceImpact_
     ) public returns (IBeacon beacon, Perp perp, PoolId poolId) {
-        beacon = deployAndRegisterBeacon();
+        beacon = _deployBeacon(INITIAL_INDEX);
         Modules memory modules_ = Modules({
             beacon: beacon,
             fees: fees_,

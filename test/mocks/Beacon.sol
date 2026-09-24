@@ -69,9 +69,7 @@ contract ConfigurableBeacon is IBeacon {
     function increaseCardinalityCap(uint16) external pure {}
 }
 
-contract NoIndexBeacon {
-    function somethingElse() external pure {}
-}
+contract NoIndexBeacon {}
 
 contract ToggleBeacon is IBeacon {
     uint256 public raw;
