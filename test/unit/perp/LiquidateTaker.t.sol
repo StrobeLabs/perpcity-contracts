@@ -1037,4 +1037,109 @@ contract LiquidateTakerTest is Base {
         );
         vm.stopPrank();
     }
+
+    address internal slicer = makeAddr("slicer");
+
+    /// PoC (CAI-M): a partial taker liquidation caps its reward at the remaining position's equity at the mark,
+    /// with no allowance for what closing the rest will cost. When the full close is insolvent, a one-shot
+    /// liquidation pays no reward, but slicing pays a reward on every qualifying slice and the terminal close
+    /// books those rewards as extra deficit for insurance or bad debt.
+    function test_liquidateTaker_PoC_SplitLiquidationRewardsBecomeSystemDebt() public {
+        uint256 victimId = openExecutionInsolventVictim();
+        PositionPreview memory pv = perp.previewPosition(victimId);
+        assertTrue(pv.liquidatable, "victim is liquidatable");
+        assertGt(pv.equity, 0, "victim is solvent at the mark");
+        uint256 size = uint256(uint128(perp.positions(victimId).delta.amount0()));
+        uint256 snapshot = vm.snapshotState();
+
+        (uint256 oneShotReward, int256 oneShotLoss) = sliceLiquidation(victimId, size, size);
+
+        vm.revertToState(snapshot);
+        (uint256 splitReward, int256 splitLoss) = sliceLiquidation(victimId, size, size / 20);
+
+        console2.log("one-shot: liquidator reward", oneShotReward);
+        console2.log("one-shot: net insurance minus bad debt lost");
+        console2.logInt(oneShotLoss);
+        console2.log("sliced:   liquidator reward", splitReward);
+        console2.log("sliced:   net insurance minus bad debt lost");
+        console2.logInt(splitLoss);
+        assertEq(oneShotReward, 0, "one-shot close of an execution-insolvent position pays no reward");
+        assertGt(splitReward, 0, "slicing pays a reward");
+        assertApproxEqAbs(
+            splitLoss - oneShotLoss, int256(splitReward), 100, "the whole reward is booked as extra system loss"
+        );
+    }
+
+    /// Liquidates in slices of `slice` perps while partial liquidation is accepted, then closes the rest. Returns
+    /// the liquidator's reward and the drop in insurance minus bad debt (net of insurance fees the slices pay).
+    function sliceLiquidation(uint256 victimId, uint256 size, uint256 slice)
+        internal
+        returns (uint256 reward, int256 systemLoss)
+    {
+        int256 netBefore =
+            int256(uint256(perp.feeFund().insurance)) - int256(uint256(perp.solvencyState().badDebt));
+        uint256 balanceBefore = USDC.balanceOf(slicer);
+        uint256 remaining = size;
+        while (slice < remaining) {
+            vm.prank(slicer);
+            try perp.liquidateTaker(victimId, slicer, uint128(slice)) {
+                remaining -= slice;
+            } catch {
+                break;
+            }
+        }
+        vm.prank(slicer);
+        perp.liquidateTaker(victimId, slicer, uint128(remaining));
+        assertEq(perp.positionOwner(victimId), address(0), "victim fully liquidated");
+        reward = USDC.balanceOf(slicer) - balanceBefore;
+        systemLoss =
+            netBefore - (int256(uint256(perp.feeFund().insurance)) - int256(uint256(perp.solvencyState().badDebt)));
+    }
+
+    /// Deploy configuration (2% band and clamp, deploy fees, 10/7/4% taker ratios). A 24-perp long is marked down
+    /// until its health at the mark is about 0.85%: above the per-slice closing cost, so small partial
+    /// liquidations improve health, but below the cost of closing the whole position through the pool.
+    function openExecutionInsolventVictim() internal returns (uint256 victimId) {
+        SettableMarginRatios ratios = new SettableMarginRatios();
+        ratios.setTakerMarginRatios(0.1e6, 0.07e6, 0.04e6);
+        Modules memory m = modules;
+        m.marginRatios = ratios;
+        m.pricing = new ProductionPricing(address(this), 0.02e18);
+        m.priceImpact = new ProductionPriceImpact(address(this), 0.02e18);
+        m.funding = new ProductionFunding(address(this), 0.05e18, 1e18);
+        m.fees = new ProductionFees(
+            address(this),
+            100,
+            1000,
+            ProductionFees.LpFeeConfig({
+                startFee: 5000,
+                targetFee: 100,
+                liquidityDecay: 15000000,
+                volatilityScaler: 200000,
+                maxFeeMultiplier: 1500000
+            }),
+            0.8e18,
+            0.0125e18,
+            0.45e18,
+            5000
+        );
+        perp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER, address(marketGovernor), m, EMA_WINDOW, LATENCY, "splitLiq", openWithdrawalConfig()
+            )
+        );
+        openThinBookMaker(10_000_000e6, 36870, 40950, 2e10);
+        victimId = openThinBookTaker(150e6, 24e6);
+
+        // Mark the long down so equity / value at the mark is about 0.85%.
+        Position memory pos = perp.positions(victimId);
+        uint256 entryCost = uint256(uint128(-pos.delta.amount1()));
+        uint256 size = uint256(uint128(pos.delta.amount0()));
+        uint256 markUsd = (entryCost - pos.margin) * 1e6 / (size * 9915 / 10000);
+        updateBeacon(markUsd * Q96 / 1e6);
+
+        (, uint160 sqrtPrice,, uint128 liquidity) = perp.poolState();
+        uint160 sqrtMark = uint160(perp.previewPosition(victimId).markPrice.mulSqrt(Q96));
+        openThinBookTaker(100_000e6, -int256(SqrtPriceMath.getAmount0Delta(sqrtMark, sqrtPrice, liquidity, false)));
+    }
 }
