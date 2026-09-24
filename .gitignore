@@ -3,6 +3,7 @@ cache
 coverage
 node_modules
 out
+out-lite
 /halmos/out
 # crytic-compile export written by echidna (corpus/coverage live under cache/)
 crytic-export

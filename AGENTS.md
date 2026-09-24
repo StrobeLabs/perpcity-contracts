@@ -12,6 +12,7 @@ Dependencies are git submodules; `lib/beacons` is **private** (CI needs `BEACONS
 just                                                       # install foundry + forge install
 forge build
 forge test --no-match-contract 'FuzzTest$'                 # unit (fast)
+just test-lite                                             # local loop: no optimizer, ~3x faster compile
 forge test --match-contract 'FuzzTest$'                    # fuzz
 just invariant                                             # invariant (local/nightly Echidna)
 forge fmt --check                                          # CI gate

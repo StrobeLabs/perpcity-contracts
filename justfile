@@ -138,6 +138,10 @@ _echidna_run *args:
     export HEVM_SOLC_VERSION="${HEVM_SOLC_VERSION:-0.8.30}"
     FOUNDRY_PROFILE=echidna "$bin" . --contract EchidnaTester --config echidna.yaml {{ args }}
 
+# Fast local loop: unoptimized via-IR build; skips the gas-budget test that only holds for optimized bytecode
+test-lite *args:
+    FOUNDRY_PROFILE=lite forge test --no-match-test test_touchGas_BoundedByTicksInBand {{ args }}
+
 invariant:
     just _echidna_run
 

@@ -41,6 +41,14 @@
   include_storage = true
   include_push_bytes = true
 
+# Local dev loop only (`just test-lite`): via-IR without the optimizer compiles ~3x faster.
+# Bytecode is larger and gas is higher, so gas assertions (e.g. test_touchGas_BoundedByTicksInBand) fail and
+# size checks are meaningless here; CI and the --sizes gate use the default profile.
+[profile.lite]
+  optimizer = false
+  out = "out-lite"
+  cache_path = "cache/lite"
+
 # Compilation profile for the echidna_custom campaign (`just invariant`).
 [profile.echidna]
   src = "src"
