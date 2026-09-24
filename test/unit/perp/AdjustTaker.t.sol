@@ -12,7 +12,12 @@ import "src/libraries/Structs.sol";
 import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {FlatFees, WidePriceImpact} from "../../utils/PerpTestModules.sol";
+import {FlatFees, SettableMarginRatios, WidePriceImpact} from "../../utils/PerpTestModules.sol";
+import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import {Fees as ProductionFees} from "../../../src/modules/Fees.sol";
+import {Funding as ProductionFunding} from "../../../src/modules/Funding.sol";
+import {Pricing as ProductionPricing} from "../../../src/modules/Pricing.sol";
+import {PriceImpact as ProductionPriceImpact} from "../../../src/modules/PriceImpact.sol";
 
 contract AdjustTakerTest is Base {
     using SafeTransferLib for address;
@@ -1105,6 +1110,131 @@ contract AdjustTakerTest is Base {
         vm.startPrank(holder);
         USDC.safeApprove(address(market), margin);
         posId = market.openTaker(
+            OpenTakerParams(
+                holder, margin, perpDelta, perpDelta > 0 ? type(uint256).max : 0, type(uint256).max, EXPIRE_AFTER
+            )
+        );
+        vm.stopPrank();
+    }
+
+    address internal repairOwner = makeAddr("repairOwner");
+    uint256 internal repairNonce;
+
+    /// PoC (CAI-M): the repair branch of `adjustTaker` accepts a withdrawal combined with an exposure reduction
+    /// when health at the mark does not get worse. It reserves nothing for the cost of closing the remaining
+    /// exposure through the pool, so the owner of a position that is solvent at the mark but insolvent once
+    /// fully closed can withdraw margin that would have covered that close. The withdrawal becomes insurance loss
+    /// or bad debt.
+    function test_adjustTaker_PoC_RepairWithdrawalFromExecutionInsolventPosition() public {
+        uint256 victimId = openRepairVictim();
+        uint256 size = uint256(uint128(perp.positions(victimId).delta.amount0()));
+        PositionPreview memory pv = perp.previewPosition(victimId);
+        assertTrue(pv.liquidatable, "victim is liquidatable");
+        assertGt(pv.equity, 0, "victim is solvent at the mark");
+        uint256 snapshot = vm.snapshotState();
+
+        int256 immediateLoss = repairLiquidationLoss(victimId, size);
+
+        vm.revertToState(snapshot);
+        int256 trim = -int256(size / 10);
+        uint256 withdrawn;
+        uint256 balanceBefore = USDC.balanceOf(repairOwner);
+        for (uint256 attempt = uint256(pv.equity) / 10; attempt > 1000 && withdrawn == 0; attempt = attempt * 9 / 10) {
+            vm.prank(repairOwner);
+            try perp.adjustTaker(
+                AdjustTakerParams(victimId, -int128(int256(attempt)), trim, 0, type(uint256).max, true, EXPIRE_AFTER)
+            ) {
+                withdrawn = USDC.balanceOf(repairOwner) - balanceBefore;
+            } catch {}
+        }
+        assertGt(withdrawn, 0, "the repair branch accepts a withdrawal");
+
+        int256 remaining = int256(perp.positions(victimId).delta.amount0());
+        vm.prank(repairOwner);
+        vm.expectRevert(Errors.NegativeEquity.selector);
+        perp.adjustTaker(AdjustTakerParams(victimId, 0, -remaining, 0, type(uint256).max, true, EXPIRE_AFTER));
+
+        int256 repairedLoss = repairLiquidationLoss(victimId, uint256(remaining));
+        console2.log("owner withdrew", withdrawn);
+        console2.log("system loss, immediate liquidation");
+        console2.logInt(immediateLoss);
+        console2.log("system loss, trim + withdraw, then liquidation");
+        console2.logInt(repairedLoss);
+        // The extra loss is the withdrawal plus the trim's non-insurance swap fees, which also came out of margin
+        // that would otherwise have absorbed the deficit.
+        assertGe(repairedLoss - immediateLoss, int256(withdrawn), "the withdrawal is booked as extra system loss");
+    }
+
+    /// Fully liquidates `amount` perps of the victim and returns the drop in insurance minus bad debt.
+    function repairLiquidationLoss(uint256 victimId, uint256 amount) internal returns (int256 loss) {
+        int256 netBefore = int256(uint256(perp.feeFund().insurance)) - int256(uint256(perp.solvencyState().badDebt));
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(victimId, LIQUIDATION_FEE_RECIPIENT, uint128(amount));
+        assertEq(perp.positionOwner(victimId), address(0), "victim fully liquidated");
+        loss = netBefore - (int256(uint256(perp.feeFund().insurance)) - int256(uint256(perp.solvencyState().badDebt)));
+    }
+
+    /// Deploy configuration (2% band and clamp, deploy fees, 10/7/4% taker ratios). A 24-perp long owned by
+    /// `repairOwner` is marked down to about 0.85% health at the mark: solvent at the mark, but below the cost of
+    /// closing the whole position through the pool.
+    function openRepairVictim() internal returns (uint256 victimId) {
+        SettableMarginRatios ratios = new SettableMarginRatios();
+        ratios.setTakerMarginRatios(0.1e6, 0.07e6, 0.04e6);
+        Modules memory m = modules;
+        m.marginRatios = ratios;
+        m.pricing = new ProductionPricing(address(this), 0.02e18);
+        m.priceImpact = new ProductionPriceImpact(address(this), 0.02e18);
+        m.funding = new ProductionFunding(address(this), 0.05e18, 1e18);
+        m.fees = new ProductionFees(
+            address(this),
+            100,
+            1000,
+            ProductionFees.LpFeeConfig({
+                startFee: 5000,
+                targetFee: 100,
+                liquidityDecay: 15000000,
+                volatilityScaler: 200000,
+                maxFeeMultiplier: 1500000
+            }),
+            0.8e18,
+            0.0125e18,
+            0.45e18,
+            5000
+        );
+        perp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER, address(marketGovernor), m, EMA_WINDOW, LATENCY, "repairWithdraw", openWithdrawalConfig()
+            )
+        );
+        address maker = address(uint160(0xAE0000 + ++repairNonce));
+        deal(USDC, maker, 10_000_000e6);
+        vm.startPrank(maker);
+        USDC.safeApprove(address(perp), type(uint256).max);
+        perp.openMaker(
+            OpenMakerParams(maker, 10_000_000e6, 36870, 40950, 2e10, type(uint256).max, type(uint256).max, EXPIRE_AFTER)
+        );
+        vm.stopPrank();
+        victimId = openRepairTaker(repairOwner, 150e6, 24e6);
+
+        Position memory pos = perp.positions(victimId);
+        uint256 entryCost = uint256(uint128(-pos.delta.amount1()));
+        uint256 size = uint256(uint128(pos.delta.amount0()));
+        updateBeacon((entryCost - pos.margin) * Q96 / (size * 9915 / 10000));
+
+        (, uint160 sqrtPrice,, uint128 liquidity) = perp.poolState();
+        uint160 sqrtMark = uint160(perp.previewPosition(victimId).markPrice.mulSqrt(Q96));
+        openRepairTaker(
+            address(uint160(0xAE0000 + ++repairNonce)),
+            100_000e6,
+            -int256(SqrtPriceMath.getAmount0Delta(sqrtMark, sqrtPrice, liquidity, false))
+        );
+    }
+
+    function openRepairTaker(address holder, uint128 margin, int256 perpDelta) internal returns (uint256 posId) {
+        deal(USDC, holder, margin);
+        vm.startPrank(holder);
+        USDC.safeApprove(address(perp), margin);
+        posId = perp.openTaker(
             OpenTakerParams(
                 holder, margin, perpDelta, perpDelta > 0 ? type(uint256).max : 0, type(uint256).max, EXPIRE_AFTER
             )
