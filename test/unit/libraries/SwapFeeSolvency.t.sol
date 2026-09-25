@@ -3,6 +3,7 @@ pragma solidity 0.8.30;
 
 import {Test, stdError} from "forge-std/Test.sol";
 import {PerpAmmLogic} from "src/libraries/PerpAmmLogic.sol";
+import {PerpTickLogic} from "src/libraries/PerpTickLogic.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
 import {PerpStorage, SolvencyState, FeeFund, SwapResult} from "src/libraries/Structs.sol";
 import {Errors} from "src/libraries/Errors.sol";
@@ -31,8 +32,9 @@ contract SwapFeeSolvencyHarness {
         external
         returns (SwapResult memory sr)
     {
+        s.protocolFee = protocolFee;
         (sr.protocolFeeAmt, sr.creatorFeeAmt, sr.insuranceFeeAmt, sr.feeFundFeeAmt) =
-            PerpAmmLogic.accrueSwapFees(s, volume, protocolFee, creatorFee, insuranceFee);
+            PerpAmmLogic.accrueSwapFees(s, volume, volume * creatorFee, volume * insuranceFee);
         PerpLogic.removeSwapFeesFromMargin(s, sr);
     }
 
@@ -44,7 +46,7 @@ contract SwapFeeSolvencyHarness {
         external
         pure
     {
-        PerpAmmLogic.validateSwapFeeRates(protocolFee, creatorFee, insuranceFee, lpFee);
+        PerpTickLogic.validateSwapFeeRates(protocolFee, creatorFee, insuranceFee, lpFee);
     }
 }
 

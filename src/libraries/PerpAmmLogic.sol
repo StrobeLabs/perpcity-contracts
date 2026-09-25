@@ -92,13 +92,11 @@ library PerpAmmLogic {
         if (sqrtMax < snap.sqrtAmmPrice) sqrtMax = snap.sqrtAmmPrice;
         require(sqrtAmmPrice >= sqrtMin && sqrtAmmPrice <= sqrtMax, Errors.PriceImpactTooHigh());
 
-        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) =
-            s.modules.fees.fees(startingLiquidity, snap.spots, snap.emas);
-        validateSwapFeeRates(s.protocolFee, creatorFee, insuranceFee, lpFee);
-        sr.lpFeeAmt =
-            PerpTickLogic.crossTicksAndAccrueLpFees(s, poolId, snap, tick, sqrtAmmPrice, zfo, lpFee, startingLiquidity);
+        PerpTickLogic.SwapFeeTotals memory feeTotals =
+            PerpTickLogic.crossTicksAndAccrueLpFees(s, poolId, snap, tick, sqrtAmmPrice, zfo, startingLiquidity);
+        sr.lpFeeAmt = feeTotals.lpFeeAmt;
         (sr.protocolFeeAmt, sr.creatorFeeAmt, sr.insuranceFeeAmt, sr.feeFundFeeAmt) =
-            accrueSwapFees(s, sr.delta.amount1().abs(), s.protocolFee, creatorFee, insuranceFee);
+            accrueSwapFees(s, sr.delta.amount1().abs(), feeTotals.creatorFeeNumerator, feeTotals.insuranceFeeNumerator);
 
         sr.totalFeeAmt = (sr.lpFeeAmt + sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt).toInt256();
     }
@@ -134,13 +132,12 @@ library PerpAmmLogic {
     function accrueSwapFees(
         PerpStorage storage s,
         uint256 volume,
-        uint256 protocolFee,
-        uint24 creatorFee,
-        uint24 insuranceFee
+        uint256 creatorFeeNumerator,
+        uint256 insuranceFeeNumerator
     ) internal returns (uint256 protocolFeeAmt, uint256 creatorFeeAmt, uint256 insuranceFeeAmt, uint256 feeFundFeeAmt) {
-        protocolFeeAmt = volume.fullMulDivUp(protocolFee, E6);
-        creatorFeeAmt = volume.fullMulDivUp(creatorFee, E6);
-        insuranceFeeAmt = volume.fullMulDivUp(insuranceFee, E6);
+        protocolFeeAmt = volume.fullMulDivUp(s.protocolFee, E6);
+        creatorFeeAmt = (creatorFeeNumerator + E6 - 1) / E6;
+        insuranceFeeAmt = (insuranceFeeNumerator + E6 - 1) / E6;
         FeeFund memory feeFund = s.feeFund;
         uint256 nonInsuranceFeeAmt = protocolFeeAmt + creatorFeeAmt;
         uint256 remainingNonInsuranceFees = _socializeLoss(s.solvencyState, nonInsuranceFeeAmt);
@@ -153,14 +150,6 @@ library PerpAmmLogic {
         feeFund.insurance += remainingInsuranceFees.toUint80();
         feeFundFeeAmt = remainingNonInsuranceFees + remainingInsuranceFees;
         s.feeFund = feeFund;
-    }
-
-    function validateSwapFeeRates(uint256 protocolFee, uint24 creatorFee, uint24 insuranceFee, uint24 lpFee)
-        internal
-        pure
-    {
-        uint256 moduleFee = uint256(creatorFee) + insuranceFee + lpFee;
-        require(moduleFee <= E6 && protocolFee <= E6 - moduleFee, Errors.AggregateSwapFeesTooHigh());
     }
 
     /*//////////////////////////////////////////////////////////////////////////

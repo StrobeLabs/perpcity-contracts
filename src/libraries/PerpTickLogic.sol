@@ -3,6 +3,7 @@ pragma solidity 0.8.30;
 
 import {IPerp} from "../interfaces/IPerp.sol";
 import {E6, POOL_MANAGER, Q128, TICK_SPACING} from "./Constants.sol";
+import {Errors} from "./Errors.sol";
 import {PerpStorage, Snapshot, TickInfo} from "./Structs.sol";
 import {PerpFundingLogic} from "./PerpFundingLogic.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -16,6 +17,19 @@ import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 
 library PerpTickLogic {
     using FixedPointMathLib for *;
+
+    struct SwapFeeTotals {
+        uint256 lpFeeAmt;
+        uint256 creatorFeeNumerator;
+        uint256 insuranceFeeNumerator;
+    }
+
+    struct FeeQuote {
+        uint128 liquidity;
+        uint24 creatorFee;
+        uint24 insuranceFee;
+        uint24 lpFee;
+    }
 
     /*//////////////////////////////////////////////////////////////////////////
                                  LIQUIDITY AMOUNTS
@@ -38,9 +52,8 @@ library PerpTickLogic {
         int24 endingTick,
         uint160 endingSqrtPrice,
         bool zeroForOne,
-        uint24 lpFee,
         uint128 liquidity
-    ) external returns (uint256 lpFeeAmt) {
+    ) external returns (SwapFeeTotals memory feeTotals) {
         // Search inclusively from the pre-swap tick in both directions. A zero-for-one swap can cross
         // `snap.tick` itself when it is an initialized boundary the price descends through; starting at
         // `snap.tick - 1` skipped it and left that tick's funding/LP outside-growth stale. The lte search
@@ -49,6 +62,7 @@ library PerpTickLogic {
         int24 tick = snap.tick;
         uint160 sqrtPrice = snap.sqrtAmmPrice;
         bool isInitialized;
+        FeeQuote memory quote;
 
         while (true) {
             (int24 nextTick, bool nextInitialized) = nextInitializedTickWithinOneWord(poolId, tick, zeroForOne);
@@ -58,13 +72,13 @@ library PerpTickLogic {
             if (zeroForOne ? nextTick <= endingTick : nextTick > endingTick) {
                 s.fundingState
                 .inventoryX96 += PerpFundingLogic.inventoryChangeX96(sqrtPrice, endingSqrtPrice, liquidity);
-                lpFeeAmt += _accrueLpFeeGrowth(s, sqrtPrice, endingSqrtPrice, liquidity, lpFee);
+                _accrueSwapSegmentFees(s, snap, sqrtPrice, endingSqrtPrice, liquidity, quote, feeTotals);
                 break;
             }
 
             uint160 nextSqrtPrice = TickMath.getSqrtPriceAtTick(nextTick);
             s.fundingState.inventoryX96 += PerpFundingLogic.inventoryChangeX96(sqrtPrice, nextSqrtPrice, liquidity);
-            lpFeeAmt += _accrueLpFeeGrowth(s, sqrtPrice, nextSqrtPrice, liquidity, lpFee);
+            _accrueSwapSegmentFees(s, snap, sqrtPrice, nextSqrtPrice, liquidity, quote, feeTotals);
 
             isInitialized = nextInitialized;
             tick = nextTick;
@@ -121,28 +135,48 @@ library PerpTickLogic {
         }
     }
 
+    function validateSwapFeeRates(uint256 protocolFee, uint24 creatorFee, uint24 insuranceFee, uint24 lpFee)
+        internal
+        pure
+    {
+        uint256 moduleFee = uint256(creatorFee) + insuranceFee + lpFee;
+        require(moduleFee <= E6 && protocolFee <= E6 - moduleFee, Errors.AggregateSwapFeesTooHigh());
+    }
+
     /*//////////////////////////////////////////////////////////////////////////
                                       PRIVATE
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @dev Charges the LP fee on the segment's quote volume, rounded the way V4 rounds each swap step's token1:
-    /// up for the input a one-for-zero swap pays, down for the output a zero-for-one swap receives. The segment
-    /// bases therefore sum to the swap's |amount1|, the same volume the other swap fees are charged on.
-    function _accrueLpFeeGrowth(
+    /// @dev Quotes against the liquidity that filled this segment. V4 rounds each step's token1 up for a buy's
+    /// input and down for a sell's output, so the segment volumes sum to the pool's |amount1|. LP fees round up
+    /// per segment for attribution; creator and insurance numerators are rounded once after the full replay.
+    function _accrueSwapSegmentFees(
         PerpStorage storage s,
+        Snapshot memory snap,
         uint160 sqrtPriceA,
         uint160 sqrtPriceB,
         uint128 liquidity,
-        uint24 lpFee
-    ) private returns (uint256 feeAmt) {
-        if (sqrtPriceA == sqrtPriceB || liquidity == 0 || lpFee == 0) return 0;
+        FeeQuote memory quote,
+        SwapFeeTotals memory feeTotals
+    ) private {
+        if (sqrtPriceA == sqrtPriceB || liquidity == 0) return;
+
+        // The module interface requires a stable quote for fixed liquidity and the frozen pre-swap prices.
+        if (quote.liquidity != liquidity) {
+            (quote.creatorFee, quote.insuranceFee, quote.lpFee) = s.modules.fees.fees(liquidity, snap.spots, snap.emas);
+            validateSwapFeeRates(s.protocolFee, quote.creatorFee, quote.insuranceFee, quote.lpFee);
+            quote.liquidity = liquidity;
+        }
 
         bool roundUp = sqrtPriceB > sqrtPriceA;
         uint256 volume = SqrtPriceMath.getAmount1Delta(sqrtPriceA, sqrtPriceB, liquidity, roundUp);
-        feeAmt = volume.fullMulDivUp(lpFee, E6);
+        feeTotals.creatorFeeNumerator += volume * quote.creatorFee;
+        feeTotals.insuranceFeeNumerator += volume * quote.insuranceFee;
+        uint256 lpFeeAmt = volume.fullMulDivUp(quote.lpFee, E6);
+        feeTotals.lpFeeAmt += lpFeeAmt;
         // LP fee growth wraps by design, as in Uniswap; only deltas are meaningful.
         unchecked {
-            if (feeAmt != 0) s.cumls.lpFeeGrowthGlobalX128 += feeAmt.fullMulDiv(Q128, liquidity);
+            if (lpFeeAmt != 0) s.cumls.lpFeeGrowthGlobalX128 += lpFeeAmt.fullMulDiv(Q128, liquidity);
         }
     }
 }

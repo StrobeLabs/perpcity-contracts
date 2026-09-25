@@ -8,9 +8,10 @@ import {PricePair} from "../../libraries/Structs.sol";
 ///
 /// @dev SWAP FEES
 /// These fees are charged to takers on any swap as a percentage of the swapped value. Together with the independently
-/// configured protocol fee, their sum must be less than or equal to 1e6 (100%). The module receives the pool's active
-/// liquidity and current spot/EMA prices, so any of these fees may be dynamic (e.g. decaying as liquidity grows or
-/// rising with volatility). Core swap execution enforces the aggregate bound for every implementation.
+/// configured protocol fee, their sum must be less than or equal to 1e6 (100%). The module receives the active
+/// liquidity for each filled swap segment and the pre-swap spot/EMA prices, so any of these fees may be dynamic
+/// (e.g. decaying as liquidity grows or rising with volatility). Core swap execution enforces the aggregate bound
+/// on each quoted segment. For fixed inputs, the fee tuple must remain stable throughout one swap.
 /// * cFee: The fee reserved for the market creator to collect.
 /// * insFee: The fee sent into the insurance fund.
 /// * lpFee: The fee paid to liquidity providers.
@@ -32,9 +33,9 @@ import {PricePair} from "../../libraries/Structs.sol";
 interface IFees {
     /// @notice Returns the fees charged on taker volume.
     /// @dev All fees are scaled by 1e6.
-    /// @param liquidity The pool's active liquidity before the swap.
-    /// @param spots The current spot amm price and index value, scaled by 2^96.
-    /// @param emas The current EMA amm price and index value, scaled by 2^96.
+    /// @param liquidity The pool's active liquidity for the segment being charged.
+    /// @param spots The pre-swap spot amm price and index value, scaled by 2^96.
+    /// @param emas The pre-swap EMA amm price and index value, scaled by 2^96.
     /// @return cFee The creator fee.
     /// @return insFee The insurance fee.
     /// @return lpFee The liquidity provider fee.
