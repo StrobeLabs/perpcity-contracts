@@ -135,7 +135,7 @@ library PerpLiquidationLogic {
             PerpLogic.transferMargin(s, -pos.margin.toInt128(), owner);
             burn = true;
             emit IPerp.MakerClosed(posId, owner, 0, 0, funding, 0, 0, lpFees);
-            PerpFundingLogic.clearBase(s.fundingState, pos);
+            PerpFundingLogic.clearBase(s.fundingState, pos.fundingBaseX96);
             delete s.positions[posId];
         }
         if (maker.liquidity == 0) delete s.makers[posId];

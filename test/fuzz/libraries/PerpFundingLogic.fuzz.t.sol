@@ -23,9 +23,7 @@ contract PerpFundingLogicHarness {
 
     function clearBase(int256 aggregateBaseX96, int256 positionBaseX96) external returns (int256 aggregateAfterX96) {
         state.baseX96 = aggregateBaseX96;
-        Position memory pos;
-        pos.fundingBaseX96 = positionBaseX96;
-        PerpFundingLogic.clearBase(state, pos);
+        PerpFundingLogic.clearBase(state, positionBaseX96);
         return state.baseX96;
     }
 

@@ -60,8 +60,8 @@ library PerpFundingLogic {
     }
 
     /// @dev Removes a closing position's residual fractional base after its final funding settlement.
-    function clearBase(FundingState storage state, Position memory pos) internal {
-        state.baseX96 -= pos.fundingBaseX96;
+    function clearBase(FundingState storage state, int256 fundingBaseX96) internal {
+        state.baseX96 -= fundingBaseX96;
     }
 
     /// @dev Exact change in the quantized inventory basis over a swap segment with constant liquidity.
