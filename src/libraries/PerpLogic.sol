@@ -983,8 +983,9 @@ library PerpLogic {
         total = funding + util.toInt256();
     }
 
-    /// @dev Maker posVal is the range's inventory at mark; sold perps are already in it as USD, so they are never
-    /// added again. The uncovered short only becomes the size once it exceeds that inventory (dust range).
+    /// @dev Maker posVal is the larger of the range's inventory and its perp debt, both at mark. Sold perps sit in the
+    /// inventory as USD and are never added on top. The debt is the short left once the range has sold all its perps,
+    /// so no pool move raises it and an add raises it by the perps deposited. A long residual adds to the inventory.
     function valPnl(Delta delta, uint160 sqrtAmmP, uint160 sqrtPriceL, uint160 sqrtPriceU, uint128 liq, uint256 markP)
         internal
         pure
@@ -994,11 +995,9 @@ library PerpLogic {
 
         uint256 liquidityVal = perps.fullMulDivN(markP, Q96_RES) + usd;
         int256 residualVal = delta.amount0().sFullMulDiv(markP.toInt256(), Q96, false) + delta.amount1();
-        // Directional perp balance not covered by the remaining liquidity.
-        uint256 residualPerps = delta.amount0() < 0 ? delta.amount0().abs().zeroFloorSub(perps) : delta.amount0().abs();
-        uint256 uncoveredVal = residualPerps.fullMulDiv(markP, Q96);
-        if (delta.amount0() < 0) posVal = liquidityVal > uncoveredVal ? liquidityVal : uncoveredVal;
-        else posVal = liquidityVal + uncoveredVal;
+        uint256 perpVal = delta.amount0().abs().fullMulDiv(markP, Q96);
+        if (delta.amount0() < 0) posVal = liquidityVal > perpVal ? liquidityVal : perpVal;
+        else posVal = liquidityVal + perpVal;
         unrealizedPnl = liquidityVal.toInt256() + residualVal;
     }
 
