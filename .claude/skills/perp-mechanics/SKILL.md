@@ -157,12 +157,17 @@ conversion applies the same admission equity against taker `init`, and `previewP
 reports it. Trade-off: unrealized profit cannot fund more leverage or a withdrawal until it is realized by closing.
 Full closes settle normally, outside the gate.
 
-Maker position value (the health denominator, `PerpLogic.valPnl`) is the range's live inventory at mark. The
-perps a range has sold are already represented by the USD in that inventory, so they are never added on top:
-doing so counted every sale twice and let a same-block walk (frozen mark) push a healthy maker through its
-liquidation and backstop thresholds. The uncovered short (`|amount0| - perps`, at mark) only becomes the size
-once it exceeds the inventory, i.e. when the range is dust; a long residual (`amount0 > 0`) is held outside the
-range and adds to it.
+Maker position value (the health denominator, `PerpLogic.valPnl`) is the larger of the range's live inventory and
+the position's perp debt (`|amount0|` when `amount0 < 0`), both at mark; a long residual (`amount0 > 0`) is held
+outside the range and adds to the inventory. The perps a range has sold are already represented by the USD in that
+inventory, so they are never added on top: doing so counted every sale twice and let a same-block walk (frozen
+mark) push a healthy maker through its liquidation and backstop thresholds. The debt is the short left once the
+range sells every perp it holds, so it already counts the inventory still to be sold. Counting only the uncovered
+short (`|amount0| - perps`) read the pool price at first order and understated ranges with crossing history
+(liquidity taken off above the range, price back below): a push could seize a healthy maker, and such ranges could
+free margin or add liquidity without margin. At a fixed mark a pool move raises the value by at most what it raises
+PnL, so no trade can lower a maker health at or below 100%, and a short maker's add raises the value by at least
+the perps it deposits, at mark (both fuzzed in `PerpLogicMath.fuzz.t.sol`).
 
 Gates that differ in subtle, deliberate ways:
 

@@ -44,7 +44,10 @@ parameter change.
 ### 2.1 Liquidation ratio vs. price-impact band
 
 Liquidation eligibility is deliberately decided on the mark, never on the AMM price. The mark resists
-manipulation only as long as arbitrage keeps the pool near it (section 2.5).
+manipulation only as long as arbitrage keeps the pool near it (section 2.5). A maker's equity still values its
+range's inventory at the pool's composition, which is worth least with the pool at the mark, and a pool move never
+raises the maker's value by more than it raises that equity. No trade can therefore take a maker's health below its
+level with the pool at the mark while that level is at most 100%.
 `liquidateTaker` subtracts the nominal liquidation fee (`fees.liqFee()` × closed value) from mark-based
 equity, then closes through `PerpAmmLogic.swap` inside the `sqrtPriceBounds` band (mark ± δ, relaxed only
 toward the mark). Swap fees and slippage come out of margin; the paid liquidation fee is capped at
