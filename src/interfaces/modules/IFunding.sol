@@ -14,11 +14,14 @@ import {PricePair} from "../../libraries/Structs.sol";
 /// The absolute funding rate must be less than or equal to 1e18 (100%). It should also incentivize trades which bring
 /// the perp price toward the index price. For example, if the perp price is greater than the index price, the funding
 /// rate should be positive. If the perp price is less than the index, it should be negative.
+/// @dev ACCRUAL
+/// Accrual passes an interval's time-averaged EMAs and mark, so a rate affine in them integrates exactly regardless of
+/// touch cadence. Caps are exact only if they bind for all or none of an interval.
 
 interface IFunding {
     /// @notice Returns the funding paid per day per unit of exposure in USD, scaled by 1e18.
     /// @param spots The current spot amm price and index value scaled by 2^96.
-    /// @param emas The current amm price EMA and index value EMA scaled by 2^96.
-    /// @param markPrice The current mark price produced by the pricing module, scaled by 2^96.
+    /// @param emas The amm price and index EMAs scaled by 2^96: current, or an accrued interval's average.
+    /// @param markPrice The pricing module's mark for `spots` and `emas`, scaled by 2^96.
     function funding(PricePair memory spots, PricePair memory emas, uint256 markPrice) external view returns (int88);
 }

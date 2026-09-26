@@ -96,15 +96,15 @@ import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol
 /// a taker position requires reducing perp exposure to zero; remaining USD equity is paid out or bad debt is accounted.
 ///
 /// @dev ACCRUAL, FUNDING, AND UTILIZATION
-/// Before position-changing actions, PerpLogic accrues global funding and utilization cumulatives using the previous
-/// rates and elapsed time. It also snapshots the current AMM price, index, EMAs, and mark price for use throughout the
-/// action. After actions that change spots, open interest, or capacity, PerpLogic refreshes EMAs and asks modules for
-/// new funding and utilization rates.
+/// Before position-changing actions, PerpLogic accrues global funding and utilization cumulatives over the elapsed
+/// time. It also snapshots the current AMM price, index, EMAs, and mark price for use throughout the action. After
+/// actions that change spots, open interest, or capacity, PerpLogic refreshes EMAs and asks modules for new funding and
+/// utilization rates.
 ///
-/// Accrual is lazy and does not split elapsed time across external beacon updates. If the beacon index changes while a
-/// market is idle, the next touch or market action accrues the full idle interval at the previously cached funding rate
-/// and mark price; the funding and mark prices implied by the new index only apply after rates are refreshed. Keepers
-/// can reduce this path-dependence by touching markets when beacon updates occur.
+/// Accrual is lazy: the spots read at accrual stand for the whole elapsed interval, across any beacon updates. Funding
+/// uses the module's rate at the interval's time-averaged EMAs and mark, the exact integral for a rate affine in them,
+/// so extra touches cannot change it. Utilization uses the cached rates and mark. Keepers should touch on beacon
+/// updates.
 ///
 /// Funding is settled against position margin when a position is adjusted, liquidated, backstopped, closed, or
 /// converted. Positive settled funding is subtracted from margin; negative settled funding credits margin. Utilization
@@ -602,16 +602,27 @@ library PerpLogic {
         return capacity == 0 ? E6 : uint256(oi).fullMulDiv(E6, capacity).min(E6);
     }
 
+    /// @dev End-of-interval EMAs and their exact time average under constant spots, which weights prevEmas by
+    /// emaWindow * (1 - alpha) / dt (capped for expWad rounding). The weights telescope, so splitting dt is neutral.
     function _calcEmas(PricePair memory prevEmas, PricePair memory spotObs, uint256 emaWindow, uint256 dt)
         private
         pure
-        returns (PricePair memory currEmas)
+        returns (PricePair memory currEmas, PricePair memory avgEmas)
     {
-        if (dt == 0) return prevEmas;
+        if (dt == 0) return (prevEmas, prevEmas);
 
         uint256 alpha = (-dt.divWad(emaWindow).toInt256()).expWad().toUint256();
-        currEmas.ammPrice = ((prevEmas.ammPrice * alpha + spotObs.ammPrice * (WAD - alpha)) / WAD).toUint128();
-        currEmas.index = ((prevEmas.index * alpha + spotObs.index * (WAD - alpha)) / WAD).toUint128();
+        currEmas = _blend(prevEmas, spotObs, alpha);
+        avgEmas = _blend(prevEmas, spotObs, (WAD - alpha).fullMulDiv(emaWindow, dt).min(WAD));
+    }
+
+    function _blend(PricePair memory prev, PricePair memory spot, uint256 prevWeight)
+        private
+        pure
+        returns (PricePair memory blended)
+    {
+        blended.ammPrice = ((prev.ammPrice * prevWeight + spot.ammPrice * (WAD - prevWeight)) / WAD).toUint128();
+        blended.index = ((prev.index * prevWeight + spot.index * (WAD - prevWeight)) / WAD).toUint128();
     }
 
     function _markPrice(IPricing pricing, PricePair memory spots, PricePair memory emas)
@@ -634,14 +645,19 @@ library PerpLogic {
         uint256 dt = block.timestamp - lastRates.lastTouch;
         uint256 dtDays = dt.fullMulDiv(Q96, ONE_DAY);
 
-        snap.emas = _calcEmas(s.emas, snap.spots, s.emaWindow, dt);
+        PricePair memory avgEmas;
+        (snap.emas, avgEmas) = _calcEmas(s.emas, snap.spots, s.emaWindow, dt);
         snap.markPrice = _markPrice(s.modules.pricing, snap.spots, snap.emas);
 
         cumls = s.cumls;
 
-        // Lazy accrual applies the previously cached rates to the full elapsed interval. Newly observed beacon/index
-        // values affect EMAs, mark price, and the next cached funding rate, but do not split funding for this interval.
-        int256 fundingAccrued = lastRates.fundingPerDay.sFullMulDiv(dtDays.toInt256(), WAD, false);
+        // Rate at the interval's average EMAs and mark: exact for an affine rate, so independent of touch cadence.
+        int256 fundingAccrued;
+        if (dt != 0) {
+            int256 fundingPerDay =
+                s.modules.funding.funding(snap.spots, avgEmas, _markPrice(s.modules.pricing, snap.spots, avgEmas));
+            fundingAccrued = fundingPerDay.sFullMulDiv(dtDays.toInt256(), WAD, false);
+        }
         FundingState memory fundingState = s.fundingState;
         PerpFundingLogic.accrue(fundingState, cumls, fundingAccrued, snap.sqrtAmmPrice);
 

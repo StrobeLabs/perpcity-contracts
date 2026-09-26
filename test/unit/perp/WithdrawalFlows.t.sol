@@ -165,7 +165,7 @@ contract WithdrawalFlowsTest is Base {
         perp.touch();
         skip(1 hours);
         perp.touch();
-        skip(1 days);
+        skip(23 hours);
         perp.touch();
 
         uint128 perpAmount = int256(position(perp, takerPosId).delta.amount0()).abs().toUint128();

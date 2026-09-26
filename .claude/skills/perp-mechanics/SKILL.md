@@ -38,16 +38,22 @@ already consumed to cover realized losses. `accountedTvl()` = `totalMargin` + al
 
 ## Accrual
 
-Every position-changing action starts with `PerpLogic.accrue`, which advances `cumls` using the *previous*
-`rates` over elapsed time and returns a `Snapshot` (tick, sqrt AMM price, spots, EMAs, mark). The no-argument
+Every position-changing action starts with `PerpLogic.accrue`, which advances `cumls` over elapsed time and
+returns a `Snapshot` (tick, sqrt AMM price, spots, EMAs, mark). Utilization accrues at the *previous* `rates`.
+Funding accrues at the funding module's rate for the interval's **time-averaged** EMAs and mark: only checkpoints
+move the AMM, so the EMAs relax along a fixed exponential path whose average weights the old EMAs by
+`emaWindow * (1 - alpha) / dt`. Those weights telescope, so for a rate affine in EMAs and mark the charge is the
+exact integral and extra `touch()` calls cannot move it; a cap is exact only while it binds for all or none of an
+interval. `rates.fundingPerDay` is the rate at `lastTouch`, display only. The no-argument
 `accrue` / `previewAccrue` overloads read the index through `SafeBeaconIndex.read`: a stale, future-dated,
 out-of-domain, or unreadable observation reverts and never enters EMA or risk state. After anything that moves spots, OI, or
 capacity, `refreshRatesAndEmas` re-reads the modules for new rates.
 
 Accrual is **lazy and does not subdivide across beacon updates**. If the index moves while the market is idle,
-the next `touch()` or action accrues the whole idle interval at the stale rate and mark. Keepers reduce this
-path-dependence by touching on beacon updates. Any change to accrual ordering must preserve this contract or the
-invariant suite's ghost accounting breaks.
+the next `touch()` or action attributes the new index to the whole idle interval (EMAs, funding average) and
+accrues utilization at the stale rate and mark. Keepers reduce this path-dependence by touching on beacon
+updates. Any change to accrual ordering must preserve this contract or the invariant suite's ghost accounting
+breaks.
 
 `emaWindow` (EMA decay timescale) and `latency` (max beacon-observation age) live in `PerpStorage` — libraries
 read them through the `s` pointer — and are **owner-mutable**. `setEmaWindow` follows the module-setter pattern — accrue under the old window, set, refresh
@@ -191,8 +197,8 @@ cash-only equity ignores the perp leg. Position ownership survives conversion.
 ## Mark price
 
 The index observation that feeds the mark is the `uint128` returned by `SafeBeaconIndex.read`. A failing outgoing
-beacon is replaced via `setBeacon` recovery, which accrues cached rates once using a captured or incoming index
-and does not re-read the broken beacon.
+beacon is replaced via `setBeacon` recovery, which accrues the elapsed interval once using a captured or incoming
+index and does not re-read the broken beacon.
 
 `IPricing.fairPrice` produces the mark used for PnL, position value, and liquidation eligibility. The production
 `Pricing` module **anchors the mark to the index** and adds the EMA AMM premium, clamped to

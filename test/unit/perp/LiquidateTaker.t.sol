@@ -101,7 +101,7 @@ contract LiquidateTakerTest is Base {
         skip(1 hours);
         perp.touch();
 
-        skip(1 days);
+        skip(23 hours);
         perp.touch();
 
         uint128 perpAmount = fullTakerAmount(taker1PosId);
@@ -300,7 +300,7 @@ contract LiquidateTakerTest is Base {
         skip(1 hours);
         perp.touch();
 
-        skip(1 days);
+        skip(23 hours);
         perp.touch();
 
         uint128 fullAmount = fullTakerAmount(taker1PosId);
@@ -381,7 +381,7 @@ contract LiquidateTakerTest is Base {
         skip(1 hours);
         perp.touch();
 
-        skip(1 days);
+        skip(23 hours);
         perp.touch();
 
         uint128 perpAmount = fullTakerAmount(taker1PosId);

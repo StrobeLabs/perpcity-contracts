@@ -245,8 +245,11 @@ liquidationBuffer = takerInitialRatio − takerLiquidationRatio − liquidationF
 ### 3.1 Periodic `touch()`
 
 `touch()` runs `accrue` then `refreshRatesAndEmas`, and reverts while the beacon observation is older than
-`latency`. Accrual is lazy: an idle interval settles at the previously cached rates and mark, however many
-beacon updates it spans. PerpCity must operate an independent keeper or cron job that:
+`latency`. Accrual is lazy: an idle interval settles against the spots read when it ends, however many beacon
+updates it spans. Utilization settles at the previously cached rates and mark. Funding settles at the funding
+module's rate for the interval's time-averaged EMAs and mark, which is the exact integral of a rate affine in
+them, so extra touches cannot move it; the production module's cap is exact only while it binds for all or none
+of an interval. PerpCity must operate an independent keeper or cron job that:
 
 - calls each active market at a configured maximum interval even with no trading activity;
 - uses multiple independent executors where practical;
@@ -262,9 +265,10 @@ Oracle freshness, deviation checks, bounded mark pricing, and same-block protect
 
 Swapping a module address goes through `Perp`, which accrues under the old module and refreshes under the
 new one. The in-module setters on `Fees`, `Funding`, `Pricing`, and `PriceImpact` are immediate and never
-call into `Perp`, so the cached `rates` keep the old parameter until the next accrual, and the elapsed
-interval then settles at the old rate. Rate-affecting parameter updates must be batched into one
-governance transaction or multisig batch:
+call into `Perp`. The cached utilization rates keep an old `Fees` parameter until the next refresh, while
+accrual reads `Funding` and `Pricing` live, so a new parameter there reprices the whole elapsed interval
+since the last checkpoint. Rate-affecting parameter updates must be batched into one governance transaction
+or multisig batch:
 
 ```text
 Perp.touch()            // settle the elapsed interval under the old parameter
