@@ -156,9 +156,9 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
     /// @dev Margin ratio ordering: ratios are read live from the module on every gate, so the module's
     /// active tuples (the values every position is judged against) must stay ordered init >= liq >= backstop.
     function property_marginRatioOrdering() internal view returns (bool) {
-        (uint24 makerInit, uint24 makerLiq, uint24 makerBackstop) = marginRatios.makerMarginRatios();
+        (uint24 makerInit, uint24 makerLiq, uint24 makerBackstop) = perp.modules().marginRatios.makerMarginRatios();
         if (makerInit < makerLiq || makerLiq < makerBackstop) return false;
-        (uint24 takerInit, uint24 takerLiq, uint24 takerBackstop) = marginRatios.takerMarginRatios();
+        (uint24 takerInit, uint24 takerLiq, uint24 takerBackstop) = perp.modules().marginRatios.takerMarginRatios();
         return takerInit >= takerLiq && takerLiq >= takerBackstop;
     }
 
@@ -301,7 +301,7 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
     }
 
     /// @dev USDC custody: every unit that entered the market is still held by the Perp or the controller, or left
-    /// through an accounted payout (instant payout, claim release, or claim reduction refund).
+    /// through an accounted payout (measured by FlowAccounting from recipient wallet balances).
     function property_usdcConserved() internal view returns (bool) {
         uint256 held =
             SafeTransferLib.balanceOf(USDC, address(perp)) + SafeTransferLib.balanceOf(USDC, address(controller));
@@ -509,10 +509,10 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         return true;
     }
 
-    /// @dev Realized deficits = insurance consumed + outstanding badDebt + cumulative repayments. Deficits and consumed
-    /// insurance come from BadDebtAccounted and haircut repayments from LossSocialized. creditInsurance repays
-    /// silently, so its share is what entered the insurance bucket (donations plus swap insurance fees) but neither
-    /// sits there now nor was consumed by a deficit.
+    /// @dev Realized deficits = insurance consumed + outstanding badDebt + cumulative repayments. Deficits, consumed
+    /// insurance, and haircut repayments are predicted by FlowAccounting. creditInsurance repays silently, so its
+    /// share is what entered the insurance bucket (donations plus swap insurance fees) but neither sits there now
+    /// nor was consumed by a deficit.
     function property_realizedDeficitsReconcile() internal view returns (bool) {
         uint256 consumed = store.cumlInsuranceConsumed();
         uint256 insurance = perp.feeFund().insurance;

@@ -6,7 +6,6 @@ import {Perp} from "src/Perp.sol";
 import {FlatFees} from "../../utils/PerpTestModules.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import "src/libraries/Constants.sol";
 import "src/libraries/Structs.sol";
@@ -16,7 +15,6 @@ import {PerpFundingLogic} from "src/libraries/PerpFundingLogic.sol";
 contract LpFeeGrowthTest is Base {
     using SafeTransferLib for address;
     using FixedPointMathLib for *;
-    using SafeCastLib for *;
 
     /// @dev Initialized maker boundary a few tick spacings above the default index tick (39122).
     int24 internal constant BOUNDARY_TICK = 39300;

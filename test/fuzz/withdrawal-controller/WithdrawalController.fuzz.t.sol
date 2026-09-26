@@ -5,7 +5,6 @@ import {Base} from "../../Base.sol";
 import {Perp} from "src/Perp.sol";
 import {WithdrawalConfig} from "src/libraries/Structs.sol";
 import {WithdrawalController} from "src/WithdrawalController.sol";
-import {USDC} from "src/libraries/Constants.sol";
 
 contract WithdrawalControllerFuzzTest is Base {
     WithdrawalController internal controller;

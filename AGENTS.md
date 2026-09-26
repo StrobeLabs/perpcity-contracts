@@ -110,8 +110,8 @@ contract `*FuzzTest` is what puts it in the fuzz job.
   `test/invariant/README.md`.
 - Both bases `vm.etch` a real V4 PoolManager (`utils/PoolManagerBytecode.sol`), deploy `TestnetUSDC` to the
   `USDC` constant address, and stand up an OZ timelock as governor. `UnitBase` sets `modules.beacon` to a
-  `FixedBeacon` and exposes `updateBeacon(index)` as `setIndex`; it also deploys an `IdentityBeacon` +
-  `ECDSAVerifier` bound through `BINDER`. Fuzz `Base` deploys `IdentityBeacon`s via `_deployBeacon`
+  `FixedBeacon` and exposes `updateBeacon(index)` as `setIndex`; its `ecdsaVerifier` is only a verifier
+  for tests that construct their own `IdentityBeacon`. Fuzz `Base` deploys `IdentityBeacon`s via `_deployBeacon`
   (`ECDSAVerifier(owner, BINDER)` then `bind`). Mock `index()` returns `(value, block.timestamp)` so skips
   stay inside the market's `LATENCY`; `IdentityBeacon` timestamps at constructor/`update`. The Echidna
   `Setup.sol` path uses the same beacon construction via `hevm`.

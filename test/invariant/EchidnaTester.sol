@@ -7,6 +7,14 @@ import {Test} from "forge-std/Test.sol";
 contract EchidnaTester is PerpProperties {
     constructor() {
         setup();
+        // Abort deployment if the VM cannot execute the same path used by every action handler.
+        donate(1);
+        require(store.totalUsdcIn() == 1 && perp.feeFund().insurance == 1, "handler startup probe failed");
+    }
+
+    /// @notice Independent flow predictions agree with the market accounting buckets.
+    function echidna_accountingFlowsMatch() public view returns (bool) {
+        return !flowMismatch;
     }
 
     function echidna_solvency() public view returns (bool) {

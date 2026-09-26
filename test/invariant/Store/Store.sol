@@ -12,8 +12,7 @@ contract Store {
     mapping(uint256 => address) public expectedOwner;
 
     uint256 public totalUsdcIn;
-    /// @dev USDC that left the market through an accounted payout -- instant payouts, claim releases, and claim
-    /// reduction refunds -- booked from the controller's events.
+    /// @dev USDC that left the market through an accounted payout, measured from recipient wallet balances.
     uint256 public totalUsdcOut;
     uint256 public openCallCount;
     uint256 public releaseCallCount;
@@ -39,9 +38,7 @@ contract Store {
     uint256 public fundingTravelX96;
     int256 internal _lastFundingX96;
 
-    /// @dev Bad-debt conservation ghosts, booked from the Perp's own events: deficits full liquidations realized and
-    /// the insurance they consumed (BadDebtAccounted), bad debt repaid by payout haircuts (LossSocialized), and gross
-    /// insurance inflows -- donations plus swap insurance fees -- which repay bad debt silently.
+    /// @dev Bad-debt conservation ghosts derived from nominal actions and pre/post market state.
     uint256 public cumlRealizedDeficits;
     uint256 public cumlInsuranceConsumed;
     uint256 public cumlBadDebtRepaid;

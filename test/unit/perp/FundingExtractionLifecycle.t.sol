@@ -15,7 +15,6 @@ import {
     Modules,
     OpenMakerParams,
     OpenTakerParams,
-    PositionPreview,
     SolvencyState
 } from "src/libraries/Structs.sol";
 import {Q96, USDC} from "src/libraries/Constants.sol";

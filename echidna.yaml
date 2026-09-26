@@ -24,6 +24,8 @@ filterFunctions:
   - "EchidnaTester.lowerTvlCap(uint256)"
   - "EchidnaTester.setTvlCap(uint256)"
   - "EchidnaTester.createBadDebtScenario(uint256,uint256)"
+  - "EchidnaTester.openNarrowMaker(uint256)"
+  - "EchidnaTester.exerciseLiquidationPaths(uint256)"
   - "EchidnaTester.advanceTime(uint256)"
   - "EchidnaTester.moveIndex(uint256)"
   - "EchidnaTester.release(uint256)"
@@ -41,7 +43,7 @@ codeSize: 0xffffffff
 allowFFI: true
 
 coverage: true
-coverageExcludes: ["lib/**/*.sol", "test/mocks/**/*"]
+coverageExcludes: ["lib/**/*", "test/**/*", "script/**/*"]
 corpusDir: "cache/echidna/corpus"
 coverageDir: "cache/echidna/coverage"
 

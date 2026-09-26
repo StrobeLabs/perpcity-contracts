@@ -20,8 +20,6 @@ contract PoolIntruder is IUnlockCallback {
     uint8 public constant ADD_LIQUIDITY = 0;
     uint8 public constant REMOVE_LIQUIDITY = 1;
     uint8 public constant SWAP = 2;
-    uint8 public constant DONATE = 3;
-
     PoolKey internal key;
 
     constructor(PoolKey memory key_) {

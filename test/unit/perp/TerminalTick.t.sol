@@ -17,7 +17,6 @@ contract TerminalTickTest is Base {
     uint128 internal constant TOP_RANGE_LIQUIDITY = 1e12;
 
     Perp public perp;
-    uint256 public makerPosId;
 
     function setUp() public override {
         super.setUp();
@@ -47,7 +46,7 @@ contract TerminalTickTest is Base {
         deal(USDC, MAKER_1_OPENER, makerMargin);
         vm.startPrank(MAKER_1_OPENER);
         USDC.safeApprove(address(perp), makerMargin);
-        makerPosId = perp.openMaker(
+        perp.openMaker(
             OpenMakerParams({
                 holder: MAKER_1_HOLDER,
                 margin: makerMargin,

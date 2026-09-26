@@ -18,7 +18,6 @@ contract PreviewPositionTest is Base {
     using SafeTransferLib for address;
     using SafeCastLib for *;
     using FixedPointMathLib for *;
-    using SignedFixedPointMathLib for *;
 
     Perp public perp;
     uint256 public makerPos1Id;
