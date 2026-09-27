@@ -94,11 +94,13 @@ library PerpAmmLogic {
 
         (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) =
             s.modules.fees.fees(startingLiquidity, snap.spots, snap.emas);
-        validateSwapFeeRates(s.protocolFee, creatorFee, insuranceFee, lpFee);
+        // `crossTicksAndAccrueLpFees` writes other storage, so this read is not reusable afterwards.
+        uint256 protocolFee = s.protocolFee;
+        validateSwapFeeRates(protocolFee, creatorFee, insuranceFee, lpFee);
         sr.lpFeeAmt =
             PerpTickLogic.crossTicksAndAccrueLpFees(s, poolId, snap, tick, sqrtAmmPrice, zfo, lpFee, startingLiquidity);
         (sr.protocolFeeAmt, sr.creatorFeeAmt, sr.insuranceFeeAmt, sr.feeFundFeeAmt) =
-            accrueSwapFees(s, sr.delta.amount1().abs(), s.protocolFee, creatorFee, insuranceFee);
+            accrueSwapFees(s, sr.delta.amount1().abs(), protocolFee, creatorFee, insuranceFee);
 
         sr.totalFeeAmt = (sr.lpFeeAmt + sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt).toInt256();
     }

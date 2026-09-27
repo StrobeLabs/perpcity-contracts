@@ -101,7 +101,7 @@ contract FlatFees is IFees {
         _liqFee = liqFee_;
     }
 
-    function fees(uint128, PricePair memory, PricePair memory)
+    function fees(uint128, PricePair calldata, PricePair calldata)
         external
         view
         returns (uint24 cFee, uint24 insFee, uint24 lpFee)

@@ -114,10 +114,10 @@ struct PerpStorage {
     uint24 emaWindow;
     /// @dev The max beacon-observation age in seconds accepted by accrual beacon reads.
     uint32 latency;
-    /// @dev The next position id to be minted.
-    uint256 nextPosId;
-    /// @dev The protocol fee synced from the ProtocolFeeManager.
-    uint256 protocolFee;
+    /// @dev The next position id to be minted. Shares its slot with `protocolFee`.
+    uint64 nextPosId;
+    /// @dev The protocol fee synced from the ProtocolFeeManager. Bounded by `MAX_PROTOCOL_FEE`.
+    uint24 protocolFee;
     /// @dev Hard cap on the market's accounted TVL; fresh USDC ingress above it reverts. Escrowed claims are
     /// treated as already exited, so they do not count toward the cap.
     uint256 tvlCap;

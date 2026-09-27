@@ -45,6 +45,7 @@ import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {IPerp} from "./interfaces/IPerp.sol";
 import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {IUnlockCallback} from "@uniswap/v4-core/src/interfaces/callback/IUnlockCallback.sol";
@@ -173,7 +174,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         _s.latency = _latency;
         _s.modules = _modules;
         _s.nextPosId = 1;
-        _s.protocolFee = _protocolFee;
+        _s.protocolFee = SafeCastLib.toUint24(_protocolFee);
         _s.rates.lastMark = _modules.pricing.fairPrice(index, index, index, index);
         _s.rates.lastTouch = uint40(block.timestamp);
         _s.tvlCap = type(uint256).max;
@@ -455,7 +456,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
 
     /// @inheritdoc IPerp
     function syncProtocolFee() external {
-        _s.protocolFee = PROTOCOL_FEE_MANAGER.protocolFee();
+        _s.protocolFee = SafeCastLib.toUint24(PROTOCOL_FEE_MANAGER.protocolFee());
         emit ProtocolFeeSynced(_s.protocolFee);
     }
 
