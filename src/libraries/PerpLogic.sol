@@ -377,7 +377,7 @@ library PerpLogic {
                 transferMargin(s, -equity.toInt128(), msg.sender);
                 burn = true;
                 emit IPerp.MakerClosed(p.posId, owner, p.marginDelta, p.liquidityDelta, funding, 0, 0, lpFees);
-                PerpFundingLogic.clearBase(s.fundingState, pos);
+                PerpFundingLogic.clearBase(s.fundingState, pos.fundingBaseX96);
                 delete s.positions[p.posId];
             }
 
@@ -516,7 +516,7 @@ library PerpLogic {
         uint256 equity
     ) internal {
         transferMargin(s, -equity.toInt128(), equityRecipient);
-        PerpFundingLogic.clearBase(s.fundingState, pos);
+        PerpFundingLogic.clearBase(s.fundingState, pos.fundingBaseX96);
         delete s.positions[posId];
         delete s.takers[posId];
     }

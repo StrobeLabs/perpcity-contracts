@@ -4,7 +4,7 @@ pragma solidity 0.8.30;
 import {Test} from "forge-std/Test.sol";
 import {PerpFundingLogic} from "src/libraries/PerpFundingLogic.sol";
 import {SignedFixedPointMathLib} from "src/libraries/SignedFixedPointMathLib.sol";
-import {Cumulatives, FundingState} from "src/libraries/Structs.sol";
+import {Cumulatives, FundingState, Position} from "src/libraries/Structs.sol";
 import {MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, Q96, Q128, Q192} from "src/libraries/Constants.sol";
 
 contract PerpFundingLogicHarness {
@@ -19,6 +19,20 @@ contract PerpFundingLogicHarness {
 
     function fundingState() external view returns (FundingState memory) {
         return state;
+    }
+
+    function clearBase(int256 aggregateBaseX96, int256 positionBaseX96) external returns (int256 aggregateAfterX96) {
+        state.baseX96 = aggregateBaseX96;
+        PerpFundingLogic.clearBase(state, positionBaseX96);
+        return state.baseX96;
+    }
+
+    function inventoryPerLiquidityX96(uint160 sqrtPrice, uint160 sqrtLower, uint160 sqrtUpper)
+        external
+        pure
+        returns (int256)
+    {
+        return PerpFundingLogic.inventoryPerLiquidityX96(sqrtPrice, sqrtLower, sqrtUpper);
     }
 
     function inventoryChangeX96(uint160 sqrtBefore, uint160 sqrtAfter, uint128 liquidity)
@@ -49,6 +63,11 @@ contract PerpFundingLogicFuzzTest is Test {
     function setUp() public {
         fragmented = new PerpFundingLogicHarness();
         consolidated = new PerpFundingLogicHarness();
+    }
+
+    function test_clearBase_RemovesPositionBaseFromAggregate() public {
+        int256 unit = int256(Q96);
+        assertEq(fragmented.clearBase(10 * unit, 3 * unit), 7 * unit, "residual removed from aggregate");
     }
 
     /// forge-config: default.fuzz.runs = 256

@@ -4,7 +4,7 @@ pragma solidity 0.8.30;
 import {Test} from "forge-std/Test.sol";
 import {Fees as DynamicFees} from "src/modules/Fees.sol";
 import {PricePair} from "src/libraries/Structs.sol";
-import {E6, WAD, MAX_PROTOCOL_FEE} from "src/libraries/Constants.sol";
+import {E6, Q96, WAD, MAX_PROTOCOL_FEE} from "src/libraries/Constants.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {Vm} from "forge-std/Vm.sol";
 
@@ -105,6 +105,25 @@ contract DynamicFeesFuzzTest is Test {
         spot = uint128(bound(spot, MIN_PRICE, MAX_PRICE));
         ema = uint128(bound(ema, MIN_PRICE, MAX_PRICE));
         assertGe(_lpFee(liquidity, spot, ema), _lpFee(liquidity, ema, ema), "volatility lowered the fee");
+    }
+
+    function test_lpFee_UsesExactDownsideVolatilityAtHalf() public {
+        uint24 baseFee = 1_000;
+        uint24 volatilityScaler = 1_000;
+        DynamicFees exactFees = new DynamicFees(
+            address(this),
+            0,
+            0,
+            DynamicFees.LpFeeConfig(baseFee, baseFee, 1, volatilityScaler, 10e6),
+            TARGET_UTILIZATION,
+            SLOPE_BEFORE_TARGET,
+            SLOPE_AFTER_TARGET,
+            0
+        );
+
+        uint128 ema = uint128(100 * Q96 - 1);
+        (,, uint24 halfDown) = exactFees.fees(0, PricePair(uint128(50 * Q96), 0), PricePair(ema, 0));
+        assertEq(halfDown, 1_250, "50% downside deviation");
     }
 
     function testFuzz_lpFee_neverExceedsCap(uint128 liquidity, uint128 spot, uint128 ema) public view {
@@ -288,6 +307,15 @@ contract DynamicFeesFuzzTest is Test {
         vm.prank(address(1));
         vm.expectRevert(Ownable.Unauthorized.selector);
         fees.setUtilFeeCurve(TARGET_UTILIZATION, SLOPE_BEFORE_TARGET, SLOPE_AFTER_TARGET);
+    }
+
+    function test_setLiqFee_AcceptsMaximumAndRejectsAboveMaximum() public {
+        fees.setLiqFee(uint24(E6));
+        assertEq(fees.liqFee(), E6);
+
+        vm.expectRevert(DynamicFees.LiqFeeTooHigh.selector);
+        fees.setLiqFee(uint24(E6 + 1));
+        assertEq(fees.liqFee(), E6, "reverting update changed liquidation fee");
     }
 
     function test_setUtilFeeCurve_revertsForInvalidTarget() public {

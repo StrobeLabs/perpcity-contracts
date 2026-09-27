@@ -421,6 +421,35 @@ contract LiquidateMakerTest is Base {
         assertEq(ownerPaid, 0, "cap takes remaining cash");
     }
 
+    function test_liquidateMaker_TrueClose_PaysResidualEquityToOwner() public {
+        Perp targetPerp = deployPerpWithLiqFee(0.9e6, "maker-true-close-payout");
+
+        OpenMakerParams memory belowRange = maker1Params;
+        belowRange.tickLower = 36000;
+        belowRange.tickUpper = 36990;
+        belowRange.liquidity = 220_000_000;
+
+        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
+        vm.startPrank(MAKER_1_OPENER);
+        USDC.safeApprove(address(targetPerp), MAKER_1_MARGIN);
+        uint256 posId = targetPerp.openMaker(belowRange);
+        vm.stopPrank();
+
+        PositionPreview memory before = targetPerp.previewPosition(posId);
+        assertTrue(before.liquidatable);
+        uint256 ownerBefore = USDC.balanceOf(MAKER_1_HOLDER);
+        uint256 recipientBefore = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT);
+
+        vm.prank(LIQUIDATOR);
+        targetPerp.liquidateMaker(posId, LIQUIDATION_FEE_RECIPIENT, fullMakerLiquidity(targetPerp, posId));
+
+        uint256 feePaid = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT) - recipientBefore;
+        uint256 ownerPaid = USDC.balanceOf(MAKER_1_HOLDER) - ownerBefore;
+        assertGt(ownerPaid, 0, "owner receives residual equity");
+        assertEq(ownerPaid + feePaid, uint256(before.equity), "all cash equity is released");
+        assertEq(targetPerp.positionOwner(posId), address(0), "true close burns the position");
+    }
+
     function test_liquidateMaker_Reverts_ZeroLiquidityAmount() public {
         vm.expectRevert(Errors.ZeroLiquidity.selector);
         vm.prank(LIQUIDATOR);

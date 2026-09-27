@@ -91,6 +91,17 @@ contract AdminTest is Base {
         );
     }
 
+    function test_syncProtocolFee_RefreshesNonzeroRate() public {
+        uint256 newProtocolFee = MAX_PROTOCOL_FEE;
+        vm.prank(CORE_OWNER);
+        PROTOCOL_FEE_MANAGER.setProtocolFee(newProtocolFee);
+
+        vm.expectEmit(address(perp));
+        emit IPerp.ProtocolFeeSynced(newProtocolFee);
+        perp.syncProtocolFee();
+        assertEq(perp.protocolFee(), newProtocolFee, "cached protocol fee");
+    }
+
     function test_setBeacon() public {
         IBeacon newBeacon = new FixedBeacon(60 * Q96);
         vm.prank(address(marketGovernor));
