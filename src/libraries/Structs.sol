@@ -28,28 +28,6 @@ import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
                          CONFIGURATION AND CONTEXT
 //////////////////////////////////////////////////////////////////////////*/
 
-/// @dev Trusted module set that parameterizes market behavior.
-struct Modules {
-    IBeacon beacon;
-    IFees fees;
-    IFunding funding;
-    IMarginRatios marginRatios;
-    IPriceImpact priceImpact;
-    IPricing pricing;
-}
-
-/// @notice Token-bucket configuration bounding a market's instant USDC egress.
-struct ExitRateLimit {
-    /// @dev Maximum accumulated instant-withdrawal capacity.
-    uint128 capacity;
-    /// @dev Currently available instant-withdrawal capacity; never exceeds capacity.
-    uint128 available;
-    /// @dev Capacity restored per second, saturating at capacity.
-    uint128 refillPerSecond;
-    /// @dev Timestamp of the last refill accrual.
-    uint48 lastUpdated;
-}
-
 /// @notice Lifecycle status of an escrowed claim.
 enum ClaimStatus {
     None,
@@ -72,6 +50,28 @@ struct Claim {
     ClaimStatus status;
     /// @dev Whether the guardian has paused this specific claim.
     bool paused;
+}
+
+/// @notice Token-bucket configuration bounding a market's instant USDC egress.
+struct ExitRateLimit {
+    /// @dev Maximum accumulated instant-withdrawal capacity.
+    uint128 capacity;
+    /// @dev Currently available instant-withdrawal capacity; never exceeds capacity.
+    uint128 available;
+    /// @dev Capacity restored per second, saturating at capacity.
+    uint128 refillPerSecond;
+    /// @dev Timestamp of the last refill accrual.
+    uint48 lastUpdated;
+}
+
+/// @dev Trusted module set that parameterizes market behavior.
+struct Modules {
+    IBeacon beacon;
+    IFees fees;
+    IFunding funding;
+    IMarginRatios marginRatios;
+    IPriceImpact priceImpact;
+    IPricing pricing;
 }
 
 /// @dev Per-market withdrawal-controller configuration, supplied by the market creator at creation.
@@ -131,6 +131,18 @@ struct PerpStorage {
                                POSITION STATE
 //////////////////////////////////////////////////////////////////////////*/
 
+/// @dev Maker-specific state for an active liquidity range.
+struct Maker {
+    int24 tickLower;
+    int24 tickUpper;
+    uint128 liquidity;
+    uint256 lastLpFeeGrowthInsideX128;
+    /// @dev Funding checkpoints for range-based maker exposure.
+    MakerFunding lastCumlFunding;
+    /// @dev Global funding reconciliation checkpoint while this position supplies liquidity.
+    int256 lastFundingCorrectionX128;
+}
+
 /// @dev Base position state shared by makers and takers. Risk thresholds are not stored: every health,
 /// liquidation, and backstop check reads the live MarginRatios module for the position's current side
 /// (see IMarginRatios LIVE SEMANTICS).
@@ -146,18 +158,6 @@ struct Position {
     int256 fundingBaseX96;
 }
 
-/// @dev Maker-specific state for an active liquidity range.
-struct Maker {
-    int24 tickLower;
-    int24 tickUpper;
-    uint128 liquidity;
-    uint256 lastLpFeeGrowthInsideX128;
-    /// @dev Funding checkpoints for range-based maker exposure.
-    MakerFunding lastCumlFunding;
-    /// @dev Global funding reconciliation checkpoint while this position supplies liquidity.
-    int256 lastFundingCorrectionX128;
-}
-
 /// @dev Taker-specific checkpoints for utilization fees.
 struct Taker {
     uint256 lastLongUtilPaymentsX96;
@@ -169,6 +169,20 @@ struct Taker {
 /*//////////////////////////////////////////////////////////////////////////
                            AGGREGATE MARKET STATE
 //////////////////////////////////////////////////////////////////////////*/
+
+/// @dev Current strict-band closing capacity, used only for utilization economics.
+struct Capacity {
+    uint128 long;
+    uint128 short;
+}
+
+/// @dev Accrued protocol-owned and market-owned fee balances. Insurance is a reserve bucket separate from
+/// withdrawable active collateral until it absorbs losses, at which point covered loss is credited into totalMargin.
+struct FeeFund {
+    uint80 insurance;
+    uint80 creatorFees;
+    uint80 protocolFees;
+}
 
 /// @dev Maintained sums of all active positions' fundingBaseX96 and makers' fractional inventory and
 /// liquidity. Inventory is linear in liquidity using one quantized inverse-sqrt-price basis per price.
@@ -184,18 +198,6 @@ struct OpenInterest {
     uint128 short;
 }
 
-/// @dev Current strict-band closing capacity, used only for utilization economics.
-struct Capacity {
-    uint128 long;
-    uint128 short;
-}
-
-/// @dev Cached strict price-impact band for prospective utilization allocation.
-struct UtilizationBand {
-    uint160 lower;
-    uint160 upper;
-}
-
 /// @dev Perp amounts the pool can physically execute in each closing direction, at X64 sub-atom precision:
 /// longCloseX64 for long-closing sells into ranges at or below the AMM price, shortCloseX64 for short-closing
 /// buys from ranges above it. Maker changes credit or debit at the current AMM price and swaps rotate the
@@ -205,14 +207,6 @@ struct PhysicalCapacity {
     uint256 shortCloseX64;
 }
 
-/// @dev Accrued protocol-owned and market-owned fee balances. Insurance is a reserve bucket separate from
-/// withdrawable active collateral until it absorbs losses, at which point covered loss is credited into totalMargin.
-struct FeeFund {
-    uint80 insurance;
-    uint80 creatorFees;
-    uint80 protocolFees;
-}
-
 /// @dev Market-level solvency state used for bad debt socialization. totalMargin tracks withdrawable active collateral,
 /// including settled margin, unclaimed position profits, and insurance reserves consumed to cover realized losses.
 struct SolvencyState {
@@ -220,7 +214,34 @@ struct SolvencyState {
     uint128 totalMargin;
 }
 
+/// @dev Cached strict price-impact band for prospective utilization allocation.
+struct UtilizationBand {
+    uint160 lower;
+    uint160 upper;
+}
+
 /* ORACLE, RATE, AND CUMULATIVE ACCOUNTING */
+
+/// @dev Global cumulative values used to settle funding and utilization fees.
+struct Cumulatives {
+    int256 fundingX96;
+    /// @dev Integral of fundingX96 times the Q96 inverse-sqrt-price basis, without intermediate division.
+    int256 fundingDivSqrtPX192;
+    uint256 lpFeeGrowthGlobalX128;
+    uint256 longUtilPaymentsX96;
+    uint256 shortUtilPaymentsX96;
+    uint256 longReserveUtilPaymentsX96;
+    uint256 shortReserveUtilPaymentsX96;
+    /// @dev Signed quote-atom correction per unit of total maker liquidity, scaled by 2^128.
+    int256 fundingCorrectionX128;
+}
+
+/// @dev Cumulative funding values needed to settle maker range exposure.
+struct MakerFunding {
+    int256 belowX96;
+    int256 withinX96;
+    int256 divSqrtPriceWithinX192;
+}
 
 /// @dev AMM and index price pair, scaled by 2^96.
 struct PricePair {
@@ -238,20 +259,6 @@ struct Rates {
     uint256 lastMark;
 }
 
-/// @dev Global cumulative values used to settle funding and utilization fees.
-struct Cumulatives {
-    int256 fundingX96;
-    /// @dev Integral of fundingX96 times the Q96 inverse-sqrt-price basis, without intermediate division.
-    int256 fundingDivSqrtPX192;
-    uint256 lpFeeGrowthGlobalX128;
-    uint256 longUtilPaymentsX96;
-    uint256 shortUtilPaymentsX96;
-    uint256 longReserveUtilPaymentsX96;
-    uint256 shortReserveUtilPaymentsX96;
-    /// @dev Signed quote-atom correction per unit of total maker liquidity, scaled by 2^128.
-    int256 fundingCorrectionX128;
-}
-
 /// @dev Per-tick growth state used to calculate maker fees inside a liquidity range.
 struct TickInfo {
     int256 cumlFundingOppX96;
@@ -259,44 +266,15 @@ struct TickInfo {
     uint256 lpFeeGrowthOutsideX128;
 }
 
-/// @dev Cumulative funding values needed to settle maker range exposure.
-struct MakerFunding {
-    int256 belowX96;
-    int256 withinX96;
-    int256 divSqrtPriceWithinX192;
-}
-
 /*//////////////////////////////////////////////////////////////////////////
                           TEMPORARY EXECUTION DATA
 //////////////////////////////////////////////////////////////////////////*/
 
-/// @dev Accrued market snapshot reused during one state transition.
-struct Snapshot {
+/// @dev Walk position for a virtual, fee-only traversal of the pool's initialized ticks.
+struct Cursor {
+    uint160 price;
     int24 tick;
-    uint160 sqrtAmmPrice;
-    PricePair spots;
-    PricePair emas;
-    uint256 markPrice;
-}
-
-/// @dev Result of a taker swap plus fees charged on the swap's USD volume.
-struct SwapResult {
-    BalanceDelta delta;
-    uint256 ammPrice;
-    int256 totalFeeAmt;
-    uint256 lpFeeAmt;
-    uint256 protocolFeeAmt;
-    uint256 creatorFeeAmt;
-    uint256 insuranceFeeAmt;
-    // portion of protocol+creator+insurance fees credited to the fee fund after bad-debt repayment
-    uint256 feeFundFeeAmt;
-}
-
-/// @dev Swap fees accumulated across the filled liquidity segments before final rounding.
-struct SwapFeeTotals {
-    uint256 lpFeeAmt;
-    uint256 creatorFeeNumerator;
-    uint256 insuranceFeeNumerator;
+    uint128 liquidity;
 }
 
 /// @dev Fee-module rates cached for a constant-liquidity swap segment.
@@ -345,13 +323,6 @@ struct PositionPreview {
     uint256 payableLiqFee;
 }
 
-/// @dev Walk position for a virtual, fee-only traversal of the pool's initialized ticks.
-struct Cursor {
-    uint160 price;
-    int24 tick;
-    uint128 liquidity;
-}
-
 /// @dev One constant-liquidity step of a virtual tick traversal. crossed marks a step that ends on an initialized tick.
 struct Segment {
     uint160 lower;
@@ -362,9 +333,61 @@ struct Segment {
     bool crossed;
 }
 
+/// @dev Accrued market snapshot reused during one state transition.
+struct Snapshot {
+    int24 tick;
+    uint160 sqrtAmmPrice;
+    PricePair spots;
+    PricePair emas;
+    uint256 markPrice;
+}
+
+/// @dev Swap fees accumulated across the filled liquidity segments before final rounding.
+struct SwapFeeTotals {
+    uint256 lpFeeAmt;
+    uint256 creatorFeeNumerator;
+    uint256 insuranceFeeNumerator;
+}
+
+/// @dev Result of a taker swap plus fees charged on the swap's USD volume.
+struct SwapResult {
+    BalanceDelta delta;
+    uint256 ammPrice;
+    int256 totalFeeAmt;
+    uint256 lpFeeAmt;
+    uint256 protocolFeeAmt;
+    uint256 creatorFeeAmt;
+    uint256 insuranceFeeAmt;
+    // portion of protocol+creator+insurance fees credited to the fee fund after bad-debt repayment
+    uint256 feeFundFeeAmt;
+}
+
 /*//////////////////////////////////////////////////////////////////////////
                          EXTERNAL ACTION PARAMETERS
 //////////////////////////////////////////////////////////////////////////*/
+
+/// @dev Adjusts maker margin and liquidity. For removals, amt*Limit are min or max amounts of underlying accounting
+/// tokens to receive or pay.
+struct AdjustMakerParams {
+    uint256 posId;
+    int128 marginDelta;
+    int128 liquidityDelta;
+    uint256 amt0Limit;
+    uint256 amt1Limit;
+    uint64 deadline;
+}
+
+/// @dev Adjusts taker margin and exposure. amt1Limit is max or min USD to pay or receive for buys or sells.
+/// maxTotalFee bounds the total swap fee. reduceOnly is evaluated on stored amount0 + perpDelta before accrue.
+struct AdjustTakerParams {
+    uint256 posId;
+    int128 marginDelta;
+    int256 perpDelta;
+    uint256 amt1Limit;
+    uint256 maxTotalFee;
+    bool reduceOnly;
+    uint64 deadline;
+}
 
 /// @dev Opens maker liquidity. maxAmt* are maximum amounts of underlying accounting tokens to deposit or borrow.
 /// margin is stored as uint128 but must not exceed type(int128).max because collateral transfers use signed deltas.
@@ -379,17 +402,6 @@ struct OpenMakerParams {
     uint64 deadline;
 }
 
-/// @dev Adjusts maker margin and liquidity. For removals, amt*Limit are min or max amounts of underlying accounting
-/// tokens to receive or pay.
-struct AdjustMakerParams {
-    uint256 posId;
-    int128 marginDelta;
-    int128 liquidityDelta;
-    uint256 amt0Limit;
-    uint256 amt1Limit;
-    uint64 deadline;
-}
-
 /// @dev Opens taker exposure. amt1Limit is max or min USD to pay or receive for buys or sells. maxTotalFee bounds the
 /// total swap fee. margin is stored as uint128 but must not exceed type(int128).max because collateral transfers use
 /// signed deltas.
@@ -399,17 +411,5 @@ struct OpenTakerParams {
     int256 perpDelta;
     uint256 amt1Limit;
     uint256 maxTotalFee;
-    uint64 deadline;
-}
-
-/// @dev Adjusts taker margin and exposure. amt1Limit is max or min USD to pay or receive for buys or sells.
-/// maxTotalFee bounds the total swap fee. reduceOnly is evaluated on stored amount0 + perpDelta before accrue.
-struct AdjustTakerParams {
-    uint256 posId;
-    int128 marginDelta;
-    int256 perpDelta;
-    uint256 amt1Limit;
-    uint256 maxTotalFee;
-    bool reduceOnly;
     uint64 deadline;
 }
