@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {IPerp} from "../interfaces/IPerp.sol";
 import {E6, POOL_MANAGER, Q128, TICK_SPACING} from "./Constants.sol";
-import {PerpStorage, Snapshot, TickInfo} from "./Structs.sol";
+import {BitmapCache, PerpStorage, Snapshot, TickInfo} from "./Structs.sol";
 import {PerpFundingLogic} from "./PerpFundingLogic.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {BitMath} from "@uniswap/v4-core/src/libraries/BitMath.sol";
@@ -16,12 +16,6 @@ import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 
 library PerpTickLogic {
     using FixedPointMathLib for *;
-
-    /// @dev One bitmap word cached only for a single pool traversal, during which liquidity cannot change.
-    struct BitmapCache {
-        uint256 key;
-        uint256 word;
-    }
 
     /*//////////////////////////////////////////////////////////////////////////
                                  LIQUIDITY AMOUNTS

@@ -4,6 +4,7 @@ pragma solidity 0.8.30;
 import {IPerp} from "../interfaces/IPerp.sol";
 import {MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, POOL_MANAGER, Q128, Q96} from "./Constants.sol";
 import {
+    BitmapCache,
     Capacity,
     Cumulatives,
     Cursor,
@@ -11,6 +12,7 @@ import {
     PerpStorage,
     PricePair,
     Segment,
+    Step,
     Taker,
     UtilizationBand
 } from "./Structs.sol";
@@ -26,13 +28,6 @@ import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 library PerpUtilizationLogic {
     using FixedPointMathLib for uint256;
     using SafeCastLib for uint256;
-
-    /// @dev Memory-only linked list of visited segments. Allocates only for steps actually visited,
-    /// including bitmap-word boundaries, rather than for every possible tick in a wide sparse band.
-    struct Step {
-        Segment segment;
-        uint256 previous;
-    }
 
     /*//////////////////////////////////////////////////////////////////////////
                                    BAND REFRESH
@@ -52,7 +47,7 @@ library PerpUtilizationLogic {
         Capacity memory cap;
         if (_inside(price, band)) {
             uint128 liquidity = StateLibrary.getLiquidity(POOL_MANAGER, poolId);
-            PerpTickLogic.BitmapCache memory bitmap;
+            BitmapCache memory bitmap;
             cap.long =
                 (_capacity(poolId, uint160(lower), true, Cursor(price, tick, liquidity), bitmap) >> 64).toUint128();
             cap.short =
@@ -141,13 +136,11 @@ library PerpUtilizationLogic {
                                       PRIVATE
     //////////////////////////////////////////////////////////////////////////*/
 
-    function _advance(
-        PoolId poolId,
-        Cursor memory cursor,
-        uint160 bound,
-        bool down,
-        PerpTickLogic.BitmapCache memory bitmap
-    ) private view returns (Segment memory segment) {
+    function _advance(PoolId poolId, Cursor memory cursor, uint160 bound, bool down, BitmapCache memory bitmap)
+        private
+        view
+        returns (Segment memory segment)
+    {
         (int24 nextTick, bool initialized) =
             PerpTickLogic.nextInitializedTickWithinOneWord(poolId, cursor.tick, down, bitmap);
         uint160 nextPrice = TickMath.getSqrtPriceAtTick(nextTick);
@@ -170,13 +163,11 @@ library PerpUtilizationLogic {
         cursor.price = end;
     }
 
-    function _capacity(
-        PoolId poolId,
-        uint160 bound,
-        bool down,
-        Cursor memory cursor,
-        PerpTickLogic.BitmapCache memory bitmap
-    ) private view returns (uint256 totalX64) {
+    function _capacity(PoolId poolId, uint160 bound, bool down, Cursor memory cursor, BitmapCache memory bitmap)
+        private
+        view
+        returns (uint256 totalX64)
+    {
         // Capacity only needs the sum. Keep this walk scalar: fee allocation also needs the
         // individual Segment records, but constructing them here adds memory work at every tick.
         uint160 price = cursor.price;
@@ -205,7 +196,7 @@ library PerpUtilizationLogic {
     /// @dev Collects capacity and segments together, preserving the original per-segment rounding.
     function _walk(PoolId poolId, uint160 bound, bool down) private view returns (uint256 head, uint256 totalX64) {
         Cursor memory cursor = _cursor(poolId);
-        PerpTickLogic.BitmapCache memory bitmap;
+        BitmapCache memory bitmap;
         while (down ? cursor.price > bound : cursor.price < bound) {
             Segment memory segment = _advance(poolId, cursor, bound, down, bitmap);
             totalX64 += segment.capacityX64;

@@ -347,6 +347,18 @@ struct Segment {
     bool crossed;
 }
 
+/// @dev One bitmap word cached only for a single pool traversal, during which liquidity cannot change.
+struct BitmapCache {
+    uint256 key;
+    uint256 word;
+}
+
+/// @dev Memory-only linked-list node for a visited utilization segment.
+struct Step {
+    Segment segment;
+    uint256 previous;
+}
+
 /*//////////////////////////////////////////////////////////////////////////
                          EXTERNAL ACTION PARAMETERS
 //////////////////////////////////////////////////////////////////////////*/
