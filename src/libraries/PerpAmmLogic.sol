@@ -12,7 +12,15 @@ import {
     Q96_RES,
     SWAP
 } from "./Constants.sol";
-import {FeeFund, PerpStorage, PhysicalCapacity, Snapshot, SolvencyState, SwapResult} from "./Structs.sol";
+import {
+    FeeFund,
+    PerpStorage,
+    PhysicalCapacity,
+    Snapshot,
+    SolvencyState,
+    SwapFeeTotals,
+    SwapResult
+} from "./Structs.sol";
 import {PerpTickLogic} from "./PerpTickLogic.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
@@ -92,7 +100,7 @@ library PerpAmmLogic {
         if (sqrtMax < snap.sqrtAmmPrice) sqrtMax = snap.sqrtAmmPrice;
         require(sqrtAmmPrice >= sqrtMin && sqrtAmmPrice <= sqrtMax, Errors.PriceImpactTooHigh());
 
-        PerpTickLogic.SwapFeeTotals memory feeTotals =
+        SwapFeeTotals memory feeTotals =
             PerpTickLogic.crossTicksAndAccrueLpFees(s, poolId, snap, tick, sqrtAmmPrice, zfo, startingLiquidity);
         sr.lpFeeAmt = feeTotals.lpFeeAmt;
         (sr.protocolFeeAmt, sr.creatorFeeAmt, sr.insuranceFeeAmt, sr.feeFundFeeAmt) =

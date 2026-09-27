@@ -292,6 +292,21 @@ struct SwapResult {
     uint256 feeFundFeeAmt;
 }
 
+/// @dev Swap fees accumulated across the filled liquidity segments before final rounding.
+struct SwapFeeTotals {
+    uint256 lpFeeAmt;
+    uint256 creatorFeeNumerator;
+    uint256 insuranceFeeNumerator;
+}
+
+/// @dev Fee-module rates cached for a constant-liquidity swap segment.
+struct FeeQuote {
+    uint128 liquidity;
+    uint24 creatorFee;
+    uint24 insuranceFee;
+    uint24 lpFee;
+}
+
 /// @dev Read-only settled preview of a position's current economic state, returned by Perp.previewPosition.
 /// Pending values are accrued to the current block without mutating state, using the same lazy-accrual math the
 /// write paths settle with. settledMargin and equity are signed: a preview can report a deficit that the write
