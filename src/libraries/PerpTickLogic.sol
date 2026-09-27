@@ -17,6 +17,12 @@ import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 library PerpTickLogic {
     using FixedPointMathLib for *;
 
+    /// @dev One bitmap word cached only for a single pool traversal, during which liquidity cannot change.
+    struct BitmapCache {
+        uint256 key;
+        uint256 word;
+    }
+
     /*//////////////////////////////////////////////////////////////////////////
                                  LIQUIDITY AMOUNTS
     //////////////////////////////////////////////////////////////////////////*/
@@ -40,7 +46,7 @@ library PerpTickLogic {
         bool zeroForOne,
         uint24 lpFee,
         uint128 liquidity
-    ) external returns (uint256 lpFeeAmt) {
+    ) internal returns (uint256 lpFeeAmt) {
         // Search inclusively from the pre-swap tick in both directions. A zero-for-one swap can cross
         // `snap.tick` itself when it is an initialized boundary the price descends through; starting at
         // `snap.tick - 1` skipped it and left that tick's funding/LP outside-growth stale. The lte search
@@ -49,9 +55,10 @@ library PerpTickLogic {
         int24 tick = snap.tick;
         uint160 sqrtPrice = snap.sqrtAmmPrice;
         bool isInitialized;
+        BitmapCache memory bitmap;
 
         while (true) {
-            (int24 nextTick, bool nextInitialized) = nextInitializedTickWithinOneWord(poolId, tick, zeroForOne);
+            (int24 nextTick, bool nextInitialized) = nextInitializedTickWithinOneWord(poolId, tick, zeroForOne, bitmap);
             // Cross initialized ticks in (endingTick, snap.tick] for zero-for-one and (snap.tick, endingTick]
             // for one-for-zero: include the upper boundary, exclude the lower. Zero-for-one therefore stops
             // at (not past) endingTick, mirroring V4's post-swap tick and avoiding an over-cross.
@@ -98,26 +105,39 @@ library PerpTickLogic {
         view
         returns (int24 next, bool initialized)
     {
-        int24 compressed = TickBitmap.compress(tick, TICK_SPACING);
+        BitmapCache memory bitmap;
+        return nextInitializedTickWithinOneWord(poolId, tick, lte, bitmap);
+    }
 
-        if (lte) {
-            (int16 wordPos, uint8 bitPos) = TickBitmap.position(compressed);
-            uint256 mask = type(uint256).max >> (uint256(type(uint8).max) - bitPos);
-            uint256 masked = StateLibrary.getTickBitmap(POOL_MANAGER, poolId, wordPos) & mask;
+    function nextInitializedTickWithinOneWord(PoolId poolId, int24 tick, bool lte, BitmapCache memory bitmap)
+        internal
+        view
+        returns (int24 next, bool initialized)
+    {
+        // Like V4's bitmap search, the arithmetic is bounded by the pool tick domain. With
+        // spacing 30, a word-edge result is at most 7,680 ticks away and still fits in int24.
+        unchecked {
+            int24 compressed = TickBitmap.compress(tick, TICK_SPACING);
 
-            initialized = masked != 0;
-            next = initialized
-                ? (compressed - int24(uint24(bitPos - BitMath.mostSignificantBit(masked)))) * TICK_SPACING
-                : (compressed - int24(uint24(bitPos))) * TICK_SPACING;
-        } else {
-            (int16 wordPos, uint8 bitPos) = TickBitmap.position(++compressed);
-            uint256 mask = ~((uint256(1) << bitPos) - 1);
-            uint256 masked = StateLibrary.getTickBitmap(POOL_MANAGER, poolId, wordPos) & mask;
+            if (lte) {
+                (int16 wordPos, uint8 bitPos) = TickBitmap.position(compressed);
+                uint256 mask = type(uint256).max >> (uint256(type(uint8).max) - bitPos);
+                uint256 masked = _bitmapWord(poolId, wordPos, bitmap) & mask;
 
-            initialized = masked != 0;
-            next = initialized
-                ? (compressed + int24(uint24(BitMath.leastSignificantBit(masked) - bitPos))) * TICK_SPACING
-                : (compressed + int24(uint24(type(uint8).max - bitPos))) * TICK_SPACING;
+                initialized = masked != 0;
+                next = initialized
+                    ? (compressed - int24(uint24(bitPos - BitMath.mostSignificantBit(masked)))) * TICK_SPACING
+                    : (compressed - int24(uint24(bitPos))) * TICK_SPACING;
+            } else {
+                (int16 wordPos, uint8 bitPos) = TickBitmap.position(++compressed);
+                uint256 mask = ~((uint256(1) << bitPos) - 1);
+                uint256 masked = _bitmapWord(poolId, wordPos, bitmap) & mask;
+
+                initialized = masked != 0;
+                next = initialized
+                    ? (compressed + int24(uint24(BitMath.leastSignificantBit(masked) - bitPos))) * TICK_SPACING
+                    : (compressed + int24(uint24(type(uint8).max - bitPos))) * TICK_SPACING;
+            }
         }
     }
 
@@ -144,5 +164,15 @@ library PerpTickLogic {
         unchecked {
             if (feeAmt != 0) s.cumls.lpFeeGrowthGlobalX128 += feeAmt.fullMulDiv(Q128, liquidity);
         }
+    }
+
+    function _bitmapWord(PoolId poolId, int16 wordPos, BitmapCache memory bitmap) private view returns (uint256) {
+        // Offset the unsigned word position so zero always denotes an empty cache, including for word zero.
+        uint256 key = uint256(uint16(wordPos)) + 1;
+        if (bitmap.key != key) {
+            bitmap.key = key;
+            bitmap.word = StateLibrary.getTickBitmap(POOL_MANAGER, poolId, wordPos);
+        }
+        return bitmap.word;
     }
 }

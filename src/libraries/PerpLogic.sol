@@ -554,10 +554,14 @@ library PerpLogic {
     function accrue(PerpStorage storage s, PoolId poolId, uint128 index) public returns (Snapshot memory snap) {
         Cumulatives memory cumls;
         (snap, cumls) = _previewAccrue(s, poolId, index);
-        uint256 longFeeX96 = cumls.longUtilPaymentsX96 - s.cumls.longUtilPaymentsX96;
-        uint256 shortFeeX96 = cumls.shortUtilPaymentsX96 - s.cumls.shortUtilPaymentsX96;
-        s.cumls = cumls;
-        PerpUtilizationLogic.accrue(s, poolId, longFeeX96, shortFeeX96);
+        if (block.timestamp != s.rates.lastTouch) {
+            uint256 longFeeX96 = cumls.longUtilPaymentsX96 - s.cumls.longUtilPaymentsX96;
+            uint256 shortFeeX96 = cumls.shortUtilPaymentsX96 - s.cumls.shortUtilPaymentsX96;
+            s.cumls = cumls;
+            if (longFeeX96 != 0 || shortFeeX96 != 0) {
+                PerpUtilizationLogic.accrue(s, poolId, longFeeX96, shortFeeX96);
+            }
+        }
         emit IPerp.CumulativesAccrued(s.cumls);
     }
 
@@ -630,14 +634,16 @@ library PerpLogic {
         (snap.tick, snap.sqrtAmmPrice, snap.spots.ammPrice) = PerpAmmLogic.poolState(poolId);
         snap.spots.index = index;
 
-        Rates memory lastRates = s.rates;
-        uint256 dt = block.timestamp - lastRates.lastTouch;
-        uint256 dtDays = dt.fullMulDiv(Q96, ONE_DAY);
+        uint256 dt = block.timestamp - s.rates.lastTouch;
 
         snap.emas = _calcEmas(s.emas, snap.spots, s.emaWindow, dt);
         snap.markPrice = _markPrice(s.modules.pricing, snap.spots, snap.emas);
 
         cumls = s.cumls;
+        if (dt == 0) return (snap, cumls);
+
+        Rates memory lastRates = s.rates;
+        uint256 dtDays = dt.fullMulDiv(Q96, ONE_DAY);
 
         // Lazy accrual applies the previously cached rates to the full elapsed interval. Newly observed beacon/index
         // values affect EMAs, mark price, and the next cached funding rate, but do not split funding for this interval.
@@ -1056,7 +1062,7 @@ library PerpLogic {
     }
 
     function _isTickInitialized(PoolId poolId, int24 tick) private view returns (bool) {
-        (uint128 tickLowerLiquidityGrossBefore,,,) = StateLibrary.getTickInfo(POOL_MANAGER, poolId, tick);
+        (uint128 tickLowerLiquidityGrossBefore,) = StateLibrary.getTickLiquidity(POOL_MANAGER, poolId, tick);
         return tickLowerLiquidityGrossBefore > 0;
     }
 

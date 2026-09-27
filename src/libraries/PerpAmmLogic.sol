@@ -168,14 +168,14 @@ library PerpAmmLogic {
     //////////////////////////////////////////////////////////////////////////*/
 
     function creditInsurance(SolvencyState storage solvency, uint256 originalAmt)
-        external
+        internal
         returns (uint256 remainingAmt)
     {
         return _creditInsurance(solvency, originalAmt);
     }
 
     function socializeLoss(SolvencyState storage solvency, uint256 originalAmt)
-        external
+        internal
         returns (uint256 remainingAmt)
     {
         return _socializeLoss(solvency, originalAmt);
@@ -185,7 +185,7 @@ library PerpAmmLogic {
                                      POOL STATE
     //////////////////////////////////////////////////////////////////////////*/
 
-    function poolState(PoolId poolId) external view returns (int24 tick, uint160 sqrtAmmPriceX96, uint128 ammPriceX96) {
+    function poolState(PoolId poolId) internal view returns (int24 tick, uint160 sqrtAmmPriceX96, uint128 ammPriceX96) {
         return _poolState(poolId);
     }
 
