@@ -91,6 +91,6 @@
       so simultaneous market accrual cannot borrow the opposite side's tolerance; zero-contribution checks have no
       tolerance
     - a positive contributor may fall below its X64 capacity-weighted share by at most
-      `4 * activeMakerCount + 3` atoms per side from segment and final-claim floors, but may exceed it by only the
-      one-atom checkpoint carry
+      `4 * activeMakerCount + 3` atoms per side from segment and final-claim floors; it may exceed the sum of
+      separately floored side shares by at most one atom per contributing side, including checkpoint carry
     - comparing each maker independently detects misrouting between eligible makers even when total rewards conserve

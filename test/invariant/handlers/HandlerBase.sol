@@ -152,19 +152,23 @@ abstract contract HandlerBase is FlowAccounting, StdUtils {
             }
             uint256 expected;
             uint256 floorAllowance;
+            // Separate side floors and the checkpoint fraction can combine into one claim.
+            uint256 upperAllowance;
 
             if (longReward != 0 && interval.longX64[i] != 0 && interval.totalLongX64 != 0) {
                 expected += longReward.fullMulDiv(interval.longX64[i], interval.totalLongX64);
                 floorAllowance += perSideFloorAllowance;
+                upperAllowance++;
             }
             if (shortReward != 0 && interval.shortX64[i] != 0 && interval.totalShortX64 != 0) {
                 expected += shortReward.fullMulDiv(interval.shortX64[i], interval.totalShortX64);
                 floorAllowance += perSideFloorAllowance;
+                upperAllowance++;
             }
 
             bool checkLong = interval.longX64[i] == 0 && (shortFeeX96 == 0 || interval.shortX64[i] == 0);
             bool checkShort = interval.shortX64[i] == 0 && (longFeeX96 == 0 || interval.longX64[i] == 0);
-            bool allocationViolated = !_withinUtilizationBounds(actual, expected, floorAllowance);
+            bool allocationViolated = !_withinUtilizationBounds(actual, expected, floorAllowance, upperAllowance);
             store.recordMakerUtilization(
                 actual,
                 floorAllowance,
@@ -192,12 +196,12 @@ abstract contract HandlerBase is FlowAccounting, StdUtils {
         }
     }
 
-    function _withinUtilizationBounds(uint256 actual, uint256 expected, uint256 floorAllowance)
+    function _withinUtilizationBounds(uint256 actual, uint256 expected, uint256 floorAllowance, uint256 upperAllowance)
         internal
         pure
         returns (bool)
     {
-        return actual > expected ? actual - expected <= 1 : expected - actual <= floorAllowance;
+        return actual > expected ? actual - expected <= upperAllowance : expected - actual <= floorAllowance;
     }
 
     function _fundAndApprove(address actor, address spender, uint256 amount) internal {
