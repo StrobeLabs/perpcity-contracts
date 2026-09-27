@@ -484,7 +484,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         require(newEmaWindow != 0, Errors.EmaWindowTooLow());
         Snapshot memory snap = PerpLogic.accrue(_s, POOL_ID);
         _s.emaWindow = newEmaWindow;
-        PerpLogic.refreshRatesAndEmas(_s, POOL_ID, snap.spots, snap.emas);
+        PerpLogic.refreshRatesAndEmas(_s, POOL_ID, snap.spots, snap.emas, snap.markPrice, false);
         emit SetEmaWindow(newEmaWindow);
     }
 
@@ -535,7 +535,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
 
         _s.modules.beacon = newBeacon;
         snap.spots.index = incomingIndex;
-        PerpLogic.refreshRatesAndEmas(_s, POOL_ID, snap.spots, snap.emas);
+        PerpLogic.refreshRatesAndEmas(_s, POOL_ID, snap.spots, snap.emas, false);
         emit SetBeacon(address(newBeacon));
     }
 
@@ -543,7 +543,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     function setFeesModule(IFees newFees) external onlyGovernor notAbdicated {
         Snapshot memory snap = PerpLogic.accrue(_s, POOL_ID);
         _s.modules.fees = newFees;
-        PerpLogic.refreshRatesAndEmas(_s, POOL_ID, snap.spots, snap.emas);
+        PerpLogic.refreshRatesAndEmas(_s, POOL_ID, snap.spots, snap.emas, snap.markPrice, false);
         emit SetFeesModule(address(newFees));
     }
 
@@ -551,7 +551,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     function setFundingModule(IFunding newFunding) external onlyGovernor notAbdicated {
         Snapshot memory snap = PerpLogic.accrue(_s, POOL_ID);
         _s.modules.funding = newFunding;
-        PerpLogic.refreshRatesAndEmas(_s, POOL_ID, snap.spots, snap.emas);
+        PerpLogic.refreshRatesAndEmas(_s, POOL_ID, snap.spots, snap.emas, snap.markPrice, false);
         emit SetFundingModule(address(newFunding));
     }
 
@@ -566,7 +566,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     function setMarginRatiosModule(IMarginRatios newMarginRatios) external onlyGovernor notAbdicated {
         Snapshot memory snap = PerpLogic.accrue(_s, POOL_ID);
         _s.modules.marginRatios = newMarginRatios;
-        PerpLogic.refreshRatesAndEmas(_s, POOL_ID, snap.spots, snap.emas);
+        PerpLogic.refreshRatesAndEmas(_s, POOL_ID, snap.spots, snap.emas, snap.markPrice, false);
         emit SetMarginRatiosModule(address(newMarginRatios));
     }
 
@@ -574,7 +574,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     function setPriceImpactModule(IPriceImpact newPriceImpact) external onlyGovernor notAbdicated {
         Snapshot memory snap = PerpLogic.accrue(_s, POOL_ID);
         _s.modules.priceImpact = newPriceImpact;
-        PerpLogic.refreshRatesAndEmas(_s, POOL_ID, snap.spots, snap.emas);
+        PerpLogic.refreshRatesAndEmas(_s, POOL_ID, snap.spots, snap.emas, snap.markPrice, false);
         emit SetPriceImpactModule(address(newPriceImpact));
     }
 
@@ -582,7 +582,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     function setPricingModule(IPricing newPricing) external onlyGovernor notAbdicated {
         Snapshot memory snap = PerpLogic.accrue(_s, POOL_ID);
         _s.modules.pricing = newPricing;
-        PerpLogic.refreshRatesAndEmas(_s, POOL_ID, snap.spots, snap.emas);
+        PerpLogic.refreshRatesAndEmas(_s, POOL_ID, snap.spots, snap.emas, false);
         emit SetPricingModule(address(newPricing));
     }
 

@@ -141,7 +141,7 @@ library PerpLiquidationLogic {
         if (maker.liquidity == 0) delete s.makers[posId];
 
         emit IPerp.MakerLiquidated(posId, liquidityAmount, liqFeeAmt.toUint256());
-        PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
+        PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, true);
         // Outgoing margin transfer: existing insolvency socialization can still haircut the fee.
         PerpLogic.transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
     }
@@ -186,7 +186,7 @@ library PerpLiquidationLogic {
         s.positions[posId] = pos;
         s.makers[posId] = maker;
 
-        PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
+        PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, false);
         PerpLogic.transferMargin(s, marginIn.toInt128(), address(this));
         emit IPerp.MakerBackstopped(posId, marginIn, posRecipient, funding, 0, 0, lpFees);
     }
@@ -233,7 +233,7 @@ library PerpLiquidationLogic {
         Delta netDelta = pos.delta + sr.delta;
         PerpFundingLogic.changeBase(s.fundingState, pos, int256(sr.delta.amount0()) * INT_Q96);
 
-        PerpLogic.applyTakerSwapState(s, poolId, snap, oldPerpDelta, netDelta.amount0(), sr);
+        PerpLogic.applyTakerSwapState(s, poolId, snap, oldPerpDelta, netDelta.amount0(), sr, true);
         int256 marginAfterClose = settledMargin - sr.totalFeeAmt;
         uint256 reserveCredit = PerpLogic.realizeReserve(s, posId, taker, oldPerpDelta);
 
@@ -302,7 +302,7 @@ library PerpLiquidationLogic {
         s.positions[posId] = pos;
         s.takers[posId] = PerpLogic.currentTaker(s);
 
-        PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
+        PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, false);
         emit IPerp.TakerBackstopped(posId, marginIn, posRecipient, funding, util);
     }
 }

@@ -48,6 +48,16 @@ library PerpTickLogic {
         // it, so this is a no-op for one-for-zero.
         int24 tick = snap.tick;
         uint160 sqrtPrice = snap.sqrtAmmPrice;
+        // A swap that finishes in the tick it started in cannot have crossed an initialized tick.
+        // The bitmap read exists only to find those ticks, so settle the one segment directly.
+        if (tick == endingTick) {
+            if (sqrtPrice != endingSqrtPrice && liquidity != 0) {
+                s.fundingState
+                .inventoryX96 += PerpFundingLogic.inventoryChangeX96(sqrtPrice, endingSqrtPrice, liquidity);
+            }
+            return _accrueLpFeeGrowth(s, sqrtPrice, endingSqrtPrice, liquidity, lpFee);
+        }
+
         bool isInitialized;
         BitmapCache memory bitmap;
 
@@ -78,9 +88,9 @@ library PerpTickLogic {
                     tickInfo.lpFeeGrowthOutsideX128 = s.cumls.lpFeeGrowthGlobalX128 - tickInfo.lpFeeGrowthOutsideX128;
                 }
 
-                (, int128 liquidityNet) = StateLibrary.getTickLiquidity(POOL_MANAGER, poolId, tick);
-                if (zeroForOne) liquidityNet = -liquidityNet;
-                liquidity = LiquidityMath.addDelta(liquidity, liquidityNet);
+                (, int128 net) = StateLibrary.getTickLiquidity(POOL_MANAGER, poolId, tick);
+                if (zeroForOne) net = -net;
+                liquidity = LiquidityMath.addDelta(liquidity, net);
             }
 
             sqrtPrice = nextSqrtPrice;

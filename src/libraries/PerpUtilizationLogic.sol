@@ -34,14 +34,28 @@ library PerpUtilizationLogic {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @notice Caches the strict band and current closing capacity for the next fee period.
-    function refresh(PerpStorage storage s, PoolId poolId, uint256 mark, PricePair memory spots, PricePair memory emas)
-        external
-    {
-        (uint256 lower, uint256 upper) =
-            s.modules.priceImpact.sqrtPriceBounds(spots.ammPrice, spots.index, emas.ammPrice, emas.index, mark);
+    /// @dev When the pool has not changed and the strict band is unchanged, the cached capacity is already
+    /// the value a fresh walk would store.
+    function refresh(
+        PerpStorage storage s,
+        PoolId poolId,
+        uint256 mark,
+        PricePair memory spots,
+        PricePair memory emas,
+        bool poolMutated
+    ) external {
+        (uint256 lower, uint256 upper) = s.modules.priceImpact
+            .sqrtPriceBounds(spots.ammPrice, spots.index, emas.ammPrice, emas.index, mark);
         lower = lower.max(MIN_SQRT_PRICE_X96).min(MAX_SQRT_PRICE_X96);
         upper = upper.max(MIN_SQRT_PRICE_X96).min(MAX_SQRT_PRICE_X96);
         UtilizationBand memory band = UtilizationBand({lower: uint160(lower), upper: uint160(upper)});
+        if (!poolMutated) {
+            UtilizationBand memory cached = s.utilizationBand;
+            if (band.lower == cached.lower && band.upper == cached.upper) {
+                emit IPerp.CapacityUpdated(s.cap);
+                return;
+            }
+        }
         s.utilizationBand = band;
         (uint160 price, int24 tick,,) = StateLibrary.getSlot0(POOL_MANAGER, poolId);
         Capacity memory cap;

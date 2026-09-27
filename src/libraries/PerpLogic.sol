@@ -267,7 +267,7 @@ library PerpLogic {
             postVal: val
         });
 
-        refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
+        refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, true);
         transferMargin(s, p.margin.toInt128(), address(this));
         emit IPerp.MakerOpened(posId, p.holder);
     }
@@ -384,7 +384,7 @@ library PerpLogic {
             delete s.makers[p.posId];
         }
 
-        refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
+        refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, p.liquidityDelta != 0);
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -408,7 +408,7 @@ library PerpLogic {
         _checkTakerAmountLimits(sr.delta, p.amt1Limit);
         require(sr.totalFeeAmt.toUint256() <= p.maxTotalFee, Errors.MaxTotalFeeExceeded());
 
-        applyTakerSwapState(s, poolId, snap, 0, sr.delta.amount0(), sr);
+        applyTakerSwapState(s, poolId, snap, 0, sr.delta.amount0(), sr, true);
 
         int256 netMargin = p.margin.toInt256() - sr.totalFeeAmt;
         require(netMargin >= INT_MIN_OPENING_MARGIN, Errors.MarginTooLow());
@@ -457,7 +457,7 @@ library PerpLogic {
 
         int128 oldPerpBalance = pos.delta.amount0();
         Delta netDelta = pos.delta + sr.delta;
-        applyTakerSwapState(s, poolId, snap, oldPerpBalance, netDelta.amount0(), sr);
+        applyTakerSwapState(s, poolId, snap, oldPerpBalance, netDelta.amount0(), sr, p.perpDelta != 0);
 
         (int256 accruedFees, int256 funding, uint256 util) = takerFeesAccrued(s, taker, pos);
         uint256 reserveCredit = realizeReserve(s, p.posId, taker, pos.delta.amount0());
@@ -540,7 +540,7 @@ library PerpLogic {
 
     function touch(PerpStorage storage s, PoolId poolId) external {
         Snapshot memory snap = accrue(s, poolId);
-        refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
+        refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, false);
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -576,19 +576,34 @@ library PerpLogic {
         (snap, cumls) = _previewAccrue(s, poolId, SafeBeaconIndex.read(s.modules.beacon, s.latency));
     }
 
+    /// @dev Re-reads the pricing module. Use this when `newSpots` or the module changed after `snap.markPrice`.
     function refreshRatesAndEmas(
         PerpStorage storage s,
         PoolId poolId,
         PricePair memory newSpots,
-        PricePair memory newEmas
+        PricePair memory newEmas,
+        bool poolMutated
+    ) public {
+        refreshRatesAndEmas(s, poolId, newSpots, newEmas, _markPrice(s.modules.pricing, newSpots, newEmas), poolMutated);
+    }
+
+    /// @dev `markPrice` must be the pricing module's fair price for `newSpots` and `newEmas`. `poolMutated` is
+    /// false only when this transaction has not changed pool liquidity or price since capacity was last cached.
+    function refreshRatesAndEmas(
+        PerpStorage storage s,
+        PoolId poolId,
+        PricePair memory newSpots,
+        PricePair memory newEmas,
+        uint256 markPrice,
+        bool poolMutated
     ) public {
         Rates memory newRates;
 
         newRates.lastTouch = uint40(block.timestamp);
         s.emas = newEmas;
-        newRates.lastMark = _markPrice(s.modules.pricing, newSpots, s.emas);
+        newRates.lastMark = markPrice;
 
-        PerpUtilizationLogic.refresh(s, poolId, newRates.lastMark, newSpots, newEmas);
+        PerpUtilizationLogic.refresh(s, poolId, markPrice, newSpots, newEmas, poolMutated);
 
         // Utilization is intentionally floored to E6 precision before it reaches the fees module. The discarded
         // fraction is strictly less than one ppm, and positive utilization below one ppm is represented as zero.
@@ -854,11 +869,15 @@ library PerpLogic {
         Snapshot memory snap,
         int128 oldPerpDelta,
         int128 newPerpDelta,
-        SwapResult memory sr
+        SwapResult memory sr,
+        bool poolMutated
     ) internal {
         updateOpenInterest(s, oldPerpDelta, newPerpDelta);
         PricePair memory newSpots = PricePair({ammPrice: uint128(sr.ammPrice), index: snap.spots.index});
-        refreshRatesAndEmas(s, poolId, newSpots, snap.emas);
+        // A swap can move the amm price, which a pricing module may fold into the mark. A zero swap leaves
+        // the snapshot mark valid.
+        if (poolMutated) refreshRatesAndEmas(s, poolId, newSpots, snap.emas, true);
+        else refreshRatesAndEmas(s, poolId, newSpots, snap.emas, snap.markPrice, false);
     }
 
     function realizeReserve(PerpStorage storage s, uint256 posId, Taker memory taker, int128 perpDelta)
