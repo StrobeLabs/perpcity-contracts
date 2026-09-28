@@ -16,6 +16,7 @@ just test-lite                                             # local loop: no opti
 forge test --match-contract 'FuzzTest$'                    # fuzz
 just invariant                                             # invariant (local/nightly Echidna)
 just benchmark                                             # gas tables -> benchmark/results/*.md (not in CI)
+just benchmark-compare                                     # rerun; per-function avg gas vs the current tables
 forge fmt --check                                          # CI gate
 forge build --sizes --skip 'test/**' --skip 'script/**'    # CI gate (EIP-170/3860)
 ```
@@ -125,7 +126,9 @@ contract `*FuzzTest` is what puts it in the fuzz job.
   (see `test/unit/perp/EventData.t.sol`).
 - `benchmark/` builds on `test/UnitBase.sol` (with a production `IdentityBeacon`). Each row measures a call and
   an identical repeat, and scenarios `require` what their labels claim (conversion, close, ticks crossed,
-  solvency), so a behaviour change fails `just benchmark` instead of mislabelling a row. Repo-wide
+  solvency), so a behaviour change fails `just benchmark` instead of mislabelling a row. Tables are stamped
+  with the commit they ran on (`-dirty` if gas-affecting files are uncommitted); `just benchmark-compare`
+  writes `<before>-vs-<after>.md` to the git-ignored `benchmark/scripts/comparisons/`. Repo-wide
   `forge fmt --check` skips `benchmark/`; run `forge fmt benchmark/` after editing it.
 
 ## Deployment
