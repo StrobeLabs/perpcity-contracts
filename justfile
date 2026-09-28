@@ -142,9 +142,20 @@ _echidna_run *args:
 test-lite *args:
     FOUNDRY_PROFILE=lite forge test --no-match-test test_touchGas_BoundedByTicksInBand {{ args }}
 
-# Gas benchmarks: rewrites the Markdown tables in benchmark/results/
+# Gas benchmarks: rewrites the Markdown tables in benchmark/results/, stamped with the commit they ran on
 benchmark *args:
-    FOUNDRY_PROFILE=benchmark forge test {{ args }}
+    #!/usr/bin/env bash
+    set -euo pipefail
+    commit="$(git rev-parse --short HEAD)"
+    # Uncommitted changes to anything that affects gas mark the stamp dirty.
+    if [ -n "$(git status --porcelain -- src test lib benchmark foundry.toml ':!benchmark/results' ':!benchmark/scripts')" ]; then
+        commit="$commit-dirty"
+    fi
+    BENCHMARK_COMMIT="$commit" FOUNDRY_PROFILE=benchmark forge test {{ args }}
+
+# Reruns the benchmarks and compares per-function average gas against the current tables
+benchmark-compare:
+    node benchmark/scripts/compare.js
 
 invariant:
     just _echidna_run

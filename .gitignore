@@ -5,6 +5,7 @@ node_modules
 out
 out-lite
 out-benchmark
+benchmark/scripts/comparisons
 /halmos/out
 # crytic-compile export written by echidna (corpus/coverage live under cache/)
 crytic-export
