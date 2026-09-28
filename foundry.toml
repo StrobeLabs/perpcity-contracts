@@ -49,6 +49,16 @@
   out = "out-lite"
   cache_path = "cache/lite"
 
+# Gas benchmarks only (`just benchmark`): rewrites the Markdown tables in benchmark/results/. Compiler settings
+# match the default profile, so gas reflects deployed bytecode. `isolate` runs every top-level call as its own
+# transaction, so measured gas includes cold storage, intrinsic and calldata gas, and refunds.
+[profile.benchmark]
+  test = "benchmark"
+  out = "out-benchmark"
+  cache_path = "cache/benchmark"
+  isolate = true
+  fs_permissions = [{ access = "read-write", path = "./benchmark/results" }]
+
 # Compilation profile for the echidna_custom campaign (`just invariant`).
 [profile.echidna]
   src = "src"
