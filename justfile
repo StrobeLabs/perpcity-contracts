@@ -142,6 +142,10 @@ _echidna_run *args:
 test-lite *args:
     FOUNDRY_PROFILE=lite forge test --no-match-test test_touchGas_BoundedByTicksInBand {{ args }}
 
+# Gas benchmarks: rewrites the Markdown tables in benchmark/results/
+benchmark *args:
+    FOUNDRY_PROFILE=benchmark forge test {{ args }}
+
 invariant:
     just _echidna_run
 

@@ -15,6 +15,7 @@ forge test --no-match-contract 'FuzzTest$'                 # unit (fast)
 just test-lite                                             # local loop: no optimizer, ~3x faster compile
 forge test --match-contract 'FuzzTest$'                    # fuzz
 just invariant                                             # invariant (local/nightly Echidna)
+just benchmark                                             # gas tables -> benchmark/results/*.md (not in CI)
 forge fmt --check                                          # CI gate
 forge build --sizes --skip 'test/**' --skip 'script/**'    # CI gate (EIP-170/3860)
 ```
@@ -52,6 +53,7 @@ test/
   mocks/                    # beacon test doubles; tests use the production modules
   utils/                    # PoolManagerBytecode, TestnetUSDC, PerpTestModules, WithdrawalGovernance
 script/Deploy.s.sol
+benchmark/                  # gas benchmarks (`benchmark` profile, isolate mode); results/*.md are generated
 halmos/                     # LEGACY, unmaintained: still targets the pre-split `PerpManager`. Ignore it.
 ```
 
@@ -121,6 +123,10 @@ contract `*FuzzTest` is what puts it in the fuzz job.
   Library-internal logic can be exercised through a small harness holding a `PerpStorage` (see
   `test/unit/libraries/AccountBadDebt.t.sol`); assert event payloads with `vm.recordLogs()` + `abi.decode`
   (see `test/unit/perp/EventData.t.sol`).
+- `benchmark/` builds on `test/UnitBase.sol` (with a production `IdentityBeacon`). Each row measures a call and
+  an identical repeat, and scenarios `require` what their labels claim (conversion, close, ticks crossed,
+  solvency), so a behaviour change fails `just benchmark` instead of mislabelling a row. Repo-wide
+  `forge fmt --check` skips `benchmark/`; run `forge fmt benchmark/` after editing it.
 
 ## Deployment
 
