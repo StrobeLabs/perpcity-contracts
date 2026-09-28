@@ -561,10 +561,11 @@ arbitrage (section 2.5).
 A gap can leave health below the liquidation ratio before a liquidator acts. The position may already be
 insolvent at a mark fill. The adverse fill costs about `δ` of the closed notional more than that mark fill,
 and section 2.1 no longer guarantees that equity covers it. On a full close, `accountBadDebt` spends
-insurance first and socialises only the uncovered deficit (section 4.3). A partial close reverts with
-`NegativeMargin` instead of recording bad debt. PerpCity accepts the extra shortfall. A market reduces it
-by narrowing `priceImpactBound` and re-running section 2.1. Direct callers are not bound by off-chain
-admission limits (section 3.3).
+insurance first and socialises only the uncovered deficit (section 4.3). A partial close with
+negative net margin reverts with `NegativeMargin` instead of recording bad debt; if net margin stays
+nonnegative but the partial close does not improve health, it reverts with `HealthNotImproved`.
+PerpCity accepts the extra shortfall. A market reduces it by narrowing `priceImpactBound` and
+re-running section 2.1. Direct callers are not bound by off-chain admission limits (section 3.3).
 
 Maker liquidation removes liquidity and does not take this swap. Residual taker exposure is closed later by
 `liquidateTaker`.
