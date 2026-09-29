@@ -75,6 +75,10 @@ library PerpTickLogic {
                 // LP fee growth wraps by design, as in Uniswap; only deltas are meaningful.
                 unchecked {
                     tickInfo.lpFeeGrowthOutsideX128 = s.cumls.lpFeeGrowthGlobalX128 - tickInfo.lpFeeGrowthOutsideX128;
+                    tickInfo.longUtilFeeGrowthOutsideX128 =
+                        s.cumls.longUtilFeeGrowthGlobalX128 - tickInfo.longUtilFeeGrowthOutsideX128;
+                    tickInfo.shortUtilFeeGrowthOutsideX128 =
+                        s.cumls.shortUtilFeeGrowthGlobalX128 - tickInfo.shortUtilFeeGrowthOutsideX128;
                 }
 
                 (, int128 liquidityNet) = StateLibrary.getTickLiquidity(POOL_MANAGER, poolId, tick);

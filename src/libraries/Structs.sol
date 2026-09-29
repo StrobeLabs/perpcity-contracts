@@ -152,6 +152,9 @@ struct Maker {
     int24 tickUpper;
     uint128 liquidity;
     uint256 lastLpFeeGrowthInsideX128;
+    /// @dev Utilization-only growth checkpoints for event breakdown (not used for margin).
+    uint256 lastLongUtilFeeGrowthInsideX128;
+    uint256 lastShortUtilFeeGrowthInsideX128;
     /// @dev Funding checkpoints for range-based maker exposure.
     MakerFunding lastCumlFunding;
     /// @dev Global funding reconciliation checkpoint while this position supplies liquidity.
@@ -244,6 +247,12 @@ struct Cumulatives {
     /// @dev Integral of fundingX96 times the Q96 inverse-sqrt-price basis, without intermediate division.
     int256 fundingDivSqrtPX192;
     uint256 lpFeeGrowthGlobalX128;
+    /// @dev Parallel to lpFeeGrowthGlobalX128, tracking only long-side utilization rewards distributed
+    /// through LP-fee growth. Used to split maker event util fields; margin still settles from the
+    /// combined lpFeeGrowth accumulator alone.
+    uint256 longUtilFeeGrowthGlobalX128;
+    /// @dev Same as longUtilFeeGrowthGlobalX128 for short-side utilization rewards.
+    uint256 shortUtilFeeGrowthGlobalX128;
     uint256 longUtilPaymentsX96;
     uint256 shortUtilPaymentsX96;
     uint256 longReserveUtilPaymentsX96;
@@ -257,6 +266,8 @@ struct TickInfo {
     int256 cumlFundingOppX96;
     int256 cumlFundingDivSqrtPOppX192;
     uint256 lpFeeGrowthOutsideX128;
+    uint256 longUtilFeeGrowthOutsideX128;
+    uint256 shortUtilFeeGrowthOutsideX128;
 }
 
 /// @dev Cumulative funding values needed to settle maker range exposure.

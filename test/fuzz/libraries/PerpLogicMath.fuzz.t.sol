@@ -55,8 +55,8 @@ contract PerpLogicFundingMathFuzzTest is Test {
         Cumulatives memory cumls;
         cumls.fundingX96 = 11 * q96;
         cumls.fundingDivSqrtPX192 = 17 * q192;
-        s.ticks[lowerTick] = TickInfo(2 * q96, 3 * q192, 0);
-        s.ticks[upperTick] = TickInfo(5 * q96, 7 * q192, 0);
+        s.ticks[lowerTick] = TickInfo(2 * q96, 3 * q192, 0, 0, 0);
+        s.ticks[upperTick] = TickInfo(5 * q96, 7 * q192, 0, 0, 0);
 
         _assertMakerFunding(
             PerpLogic.makerCumlFunding(s, cumls, lowerTick, upperTick, lowerTick - 1),

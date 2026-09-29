@@ -1,0 +1,235 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {IPerp} from "src/interfaces/IPerp.sol";
+import {Base} from "../../UnitBase.sol";
+import {Perp} from "src/Perp.sol";
+import {Vm} from "forge-std/Vm.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {PriceImpact} from "src/modules/PriceImpact.sol";
+import {Fees as RealFees} from "src/modules/Fees.sol";
+import {Pricing as RealPricing} from "src/modules/Pricing.sol";
+import {Funding} from "src/modules/Funding.sol";
+import "src/libraries/Constants.sol";
+import "src/libraries/Structs.sol";
+
+/// @dev Pins MakerAdjusted / MakerConverted / MakerBackstopped longUtilFees and shortUtilFees to the
+/// utilization actually credited into that settlement's lpFees. Fails if those fields are hardcoded to 0.
+contract MakerUtilEventFeesTest is Base {
+    using SafeTransferLib for address;
+
+    Perp internal perp;
+    PriceImpact internal band;
+    uint256 internal midMakerId;
+    uint256 internal supportMakerId;
+
+    uint256 internal constant WIDE_BAND = 0.99e18;
+
+    function setUp() public override {
+        super.setUp();
+        band = new PriceImpact(address(this), WIDE_BAND);
+        modules.priceImpact = band;
+        // Zero funding/swap/liq fees; utilization = utilization x 100% per day.
+        modules.funding = new Funding(address(this), 0, WAD);
+        modules.pricing = new RealPricing(address(this), 0);
+        modules.fees = new RealFees(address(this), 0, 0, RealFees.LpFeeConfig(0, 0, 1, 0, 1e6), 0.8e18, WAD, WAD, 0);
+        vm.prank(CORE_OWNER);
+        PROTOCOL_FEE_MANAGER.setProtocolFee(0);
+        perp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
+            )
+        );
+        deal(USDC, address(this), 1_000_000e6);
+        USDC.safeApprove(address(perp), type(uint256).max);
+        midMakerId = _maker(MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, MAKER_1_LIQUIDITY);
+        // Second maker keeps physical close capacity when the first is fully liquidated.
+        supportMakerId = _maker(MAKER_2_TICK_LOWER, MAKER_2_TICK_UPPER, MAKER_2_LIQUIDITY);
+    }
+
+    function test_MakerAdjusted_ReportsLongUtilFeesOnly() public {
+        uint256 below = _maker(38820, 38970, 10_000_000);
+        _taker(100_000);
+        skip(1 hours);
+
+        uint256 pending = perp.previewPosition(below).pendingLpFees;
+        assertGt(pending, 0, "expected long-side util earnings");
+
+        vm.recordLogs();
+        _adjustMaker(below, 0);
+        (uint256 longUtilFees, uint256 shortUtilFees, uint256 lpFees) = _decodeMakerAdjusted(vm.getRecordedLogs());
+
+        assertGt(longUtilFees, 0, "longUtilFees must reflect long-side util");
+        assertEq(shortUtilFees, 0, "below-price maker earns no short util");
+        assertEq(lpFees, pending, "lpFees is the combined credit used for margin");
+        assertLe(longUtilFees + shortUtilFees, lpFees, "util fields are a breakdown inside lpFees");
+    }
+
+    function test_MakerAdjusted_ReportsShortUtilFeesOnly() public {
+        uint256 above = _maker(39300, 39450, 10_000_000);
+        _taker(-100_000);
+        skip(1 hours);
+
+        uint256 pending = perp.previewPosition(above).pendingLpFees;
+        assertGt(pending, 0, "expected short-side util earnings");
+
+        vm.recordLogs();
+        _adjustMaker(above, 0);
+        (uint256 longUtilFees, uint256 shortUtilFees, uint256 lpFees) = _decodeMakerAdjusted(vm.getRecordedLogs());
+
+        assertEq(longUtilFees, 0, "above-price maker earns no long util");
+        assertGt(shortUtilFees, 0, "shortUtilFees must reflect short-side util");
+        assertEq(lpFees, pending, "lpFees is the combined credit used for margin");
+        assertLe(longUtilFees + shortUtilFees, lpFees, "util fields are a breakdown inside lpFees");
+    }
+
+    function test_MakerBackstopped_ReportsUtilFees() public {
+        _taker(TAKER_1_PERP_DELTA);
+        skip(1 hours);
+
+        uint256 pending = perp.previewPosition(midMakerId).pendingLpFees;
+        assertGt(pending, 0, "expected util before mark move");
+
+        // Larger dislocation than liquidation: backstop threshold sits below liq.
+        updateBeacon(INITIAL_INDEX * 2);
+        perp.touch();
+
+        pending = perp.previewPosition(midMakerId).pendingLpFees;
+        assertGt(pending, 0, "util still pending at backstop");
+
+        deal(USDC, address(this), BACKSTOP_MARGIN);
+        vm.recordLogs();
+        perp.backstopMaker(midMakerId, BACKSTOP_MARGIN, address(this), EXPIRE_AFTER);
+
+        (uint256 longUtilFees, uint256 shortUtilFees, uint256 lpFees) = _decodeMakerBackstopped(vm.getRecordedLogs());
+        assertTrue(longUtilFees > 0 || shortUtilFees > 0, "backstop must report util earned this settlement");
+        assertEq(lpFees, pending, "lpFees is the combined credit");
+        assertLe(longUtilFees + shortUtilFees, lpFees);
+        assertTrue(supportMakerId != 0);
+    }
+
+    function test_MakerConverted_OnLiquidation_ReportsUtilFees() public {
+        _taker(TAKER_1_PERP_DELTA);
+        skip(1 hours);
+
+        uint256 pending = perp.previewPosition(midMakerId).pendingLpFees;
+        assertGt(pending, 0, "expected util before mark move");
+
+        updateBeacon(INITIAL_INDEX * 3 / 2);
+        perp.touch();
+
+        pending = perp.previewPosition(midMakerId).pendingLpFees;
+        assertGt(pending, 0, "util still pending at liquidation");
+
+        vm.recordLogs();
+        perp.liquidateMaker(midMakerId, address(this), fullMakerLiquidity(midMakerId));
+
+        (bool converted, uint256 longUtilFees, uint256 shortUtilFees, uint256 lpFees) =
+            _decodeMakerConverted(vm.getRecordedLogs());
+        if (!converted) (longUtilFees, shortUtilFees, lpFees) = _decodeMakerClosed(vm.getRecordedLogs());
+        assertTrue(longUtilFees > 0 || shortUtilFees > 0, "liquidation must report util fees");
+        assertEq(lpFees, pending, "lpFees is the combined credit");
+        assertLe(longUtilFees + shortUtilFees, lpFees);
+    }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                      HELPERS
+    //////////////////////////////////////////////////////////////////////////*/
+
+    function _maker(int24 lower, int24 upper, uint128 liquidity) internal returns (uint256) {
+        return perp.openMaker(
+            OpenMakerParams(
+                address(this),
+                MAKER_1_MARGIN,
+                lower,
+                upper,
+                liquidity,
+                type(uint256).max,
+                type(uint256).max,
+                EXPIRE_AFTER
+            )
+        );
+    }
+
+    function _taker(int256 amount) internal returns (uint256) {
+        return perp.openTaker(
+            OpenTakerParams(address(this), TAKER_1_MARGIN, amount, amount > 0 ? type(uint256).max : 0, 0, EXPIRE_AFTER)
+        );
+    }
+
+    function _adjustMaker(uint256 id, int128 liquidity) internal {
+        perp.adjustMaker(
+            AdjustMakerParams(
+                id,
+                0,
+                liquidity,
+                liquidity > 0 ? type(uint256).max : 0,
+                liquidity > 0 ? type(uint256).max : 0,
+                EXPIRE_AFTER
+            )
+        );
+    }
+
+    function fullMakerLiquidity(uint256 posId) internal view returns (uint128) {
+        return perp.makerDetails(posId).liquidity;
+    }
+
+    function _decodeMakerAdjusted(Vm.Log[] memory logs)
+        internal
+        view
+        returns (uint256 longUtilFees, uint256 shortUtilFees, uint256 lpFees)
+    {
+        (, Vm.Log memory log, bool ok) = _logBySig(logs, IPerp.MakerAdjusted.selector);
+        assertTrue(ok, "MakerAdjusted emitted");
+        (,,,, uint256 longU, uint256 shortU, uint256 lp) =
+            abi.decode(log.data, (uint256, int128, int128, int256, uint256, uint256, uint256));
+        return (longU, shortU, lp);
+    }
+
+    function _decodeMakerBackstopped(Vm.Log[] memory logs)
+        internal
+        view
+        returns (uint256 longUtilFees, uint256 shortUtilFees, uint256 lpFees)
+    {
+        (, Vm.Log memory log, bool ok) = _logBySig(logs, IPerp.MakerBackstopped.selector);
+        assertTrue(ok, "MakerBackstopped emitted");
+        (,,, int256 funding, uint256 longU, uint256 shortU, uint256 lp) =
+            abi.decode(log.data, (uint256, uint128, address, int256, uint256, uint256, uint256));
+        funding;
+        return (longU, shortU, lp);
+    }
+
+    function _decodeMakerConverted(Vm.Log[] memory logs)
+        internal
+        view
+        returns (bool found, uint256 longUtilFees, uint256 shortUtilFees, uint256 lpFees)
+    {
+        (, Vm.Log memory log, bool ok) = _logBySig(logs, IPerp.MakerConverted.selector);
+        if (!ok) return (false, 0, 0, 0);
+        (,,,, uint256 longU, uint256 shortU, uint256 lp) =
+            abi.decode(log.data, (uint256, int128, int128, int256, uint256, uint256, uint256));
+        return (true, longU, shortU, lp);
+    }
+
+    function _decodeMakerClosed(Vm.Log[] memory logs)
+        internal
+        view
+        returns (uint256 longUtilFees, uint256 shortUtilFees, uint256 lpFees)
+    {
+        (, Vm.Log memory log, bool ok) = _logBySig(logs, IPerp.MakerClosed.selector);
+        assertTrue(ok, "MakerClosed emitted");
+        (,,,, uint256 longU, uint256 shortU, uint256 lp) =
+            abi.decode(log.data, (uint256, int128, int128, int256, uint256, uint256, uint256));
+        return (longU, shortU, lp);
+    }
+
+    function _logBySig(Vm.Log[] memory logs, bytes32 sig)
+        internal
+        view
+        returns (uint256 idx, Vm.Log memory found, bool ok)
+    {
+        for (uint256 i = 0; i < logs.length; i++) {
+            if (logs[i].emitter == address(perp) && logs[i].topics[0] == sig) return (i, logs[i], true);
+        }
+    }
+}

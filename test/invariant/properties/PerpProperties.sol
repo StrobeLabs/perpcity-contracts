@@ -341,6 +341,8 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
     function property_cumulativesNeverDecrease() internal view returns (bool) {
         Cumulatives memory cumls = perp.cumulatives();
         return cumls.lpFeeGrowthGlobalX128 >= preCumls.lpFeeGrowthGlobalX128
+            && cumls.longUtilFeeGrowthGlobalX128 >= preCumls.longUtilFeeGrowthGlobalX128
+            && cumls.shortUtilFeeGrowthGlobalX128 >= preCumls.shortUtilFeeGrowthGlobalX128
             && cumls.longUtilPaymentsX96 >= preCumls.longUtilPaymentsX96
             && cumls.shortUtilPaymentsX96 >= preCumls.shortUtilPaymentsX96
             && cumls.longReserveUtilPaymentsX96 >= preCumls.longReserveUtilPaymentsX96

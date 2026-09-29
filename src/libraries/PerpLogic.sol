@@ -81,6 +81,9 @@ import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol
 /// Makers provide passive Uniswap V4 liquidity over a tick range. The resulting accounting-token deltas are recorded as
 /// the maker's position inventory or debt. Makers earn swap fees and utilization rewards through the same LP-fee
 /// growth accumulator; utilization rewards reflect closing liquidity inside the cached strict price-impact band.
+/// Parallel long/short utilization growth accumulators track the utilization portion only so maker settlement events
+/// can report longUtilFees and shortUtilFees as a breakdown inside the combined lpFees credit (do not add them on
+/// top of lpFees for margin).
 ///
 /// Maker funding is tracked with cumulative values at initialized ticks. As swaps cross ticks, PerpLogic updates tick
 /// funding state so maker range exposure can be settled later. When a maker removes all liquidity, any remaining USD
@@ -227,6 +230,9 @@ library PerpLogic {
         if (!_isTickInitialized(poolId, p.tickLower)) _initTick(s, p.tickLower, snap.tick);
         if (!_isTickInitialized(poolId, p.tickUpper)) _initTick(s, p.tickUpper, snap.tick);
 
+        (uint256 longUtilInsideX128, uint256 shortUtilInsideX128) =
+            PerpUtilizationLogic.utilFeeGrowthInside(s, p.tickLower, p.tickUpper, snap.tick);
+
         Delta delta = PerpAmmLogic.modifyLiquidity(posId, p.tickLower, p.tickUpper, p.liquidity.toInt128());
         _checkMakerAmountLimits(p.liquidity.toInt128(), delta, p.maxAmt0In, p.maxAmt1In);
 
@@ -250,6 +256,8 @@ library PerpLogic {
             tickUpper: p.tickUpper,
             liquidity: p.liquidity,
             lastLpFeeGrowthInsideX128: lpFeeGrowthInside(s, p.tickLower, p.tickUpper, snap.tick),
+            lastLongUtilFeeGrowthInsideX128: longUtilInsideX128,
+            lastShortUtilFeeGrowthInsideX128: shortUtilInsideX128,
             lastCumlFunding: makerCumlFunding(s, p.tickLower, p.tickUpper, snap.tick),
             lastFundingCorrectionX128: s.cumls.fundingCorrectionX128
         });
@@ -284,6 +292,7 @@ library PerpLogic {
 
         uint256 lpFeeGrowthInsideX128 = lpFeeGrowthInside(s, maker.tickLower, maker.tickUpper, snap.tick);
         uint256 lpFees = makerLpFeesAccrued(maker, lpFeeGrowthInsideX128);
+        (uint256 longUtilFees, uint256 shortUtilFees) = PerpUtilizationLogic.utilFeesAccrued(s, maker, snap.tick);
 
         Delta delta = PerpAmmLogic.modifyLiquidity(p.posId, maker.tickLower, maker.tickUpper, p.liquidityDelta);
         _checkMakerAmountLimits(p.liquidityDelta, delta, p.amt0Limit, p.amt1Limit);
@@ -305,6 +314,8 @@ library PerpLogic {
         maker.lastCumlFunding = makerFunding;
         maker.lastFundingCorrectionX128 = s.cumls.fundingCorrectionX128;
         maker.lastLpFeeGrowthInsideX128 = lpFeeGrowthInsideX128;
+        (maker.lastLongUtilFeeGrowthInsideX128, maker.lastShortUtilFeeGrowthInsideX128) =
+            PerpUtilizationLogic.utilFeeGrowthInside(s, maker.tickLower, maker.tickUpper, snap.tick);
 
         pos.fundingBaseX96 += PerpFundingLogic.changeLiquidity(
             s.fundingState, snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidityDelta
@@ -345,7 +356,9 @@ library PerpLogic {
 
             s.positions[p.posId] = pos;
             s.makers[p.posId] = maker;
-            emit IPerp.MakerAdjusted(p.posId, owner, p.marginDelta, p.liquidityDelta, funding, 0, 0, lpFees);
+            emit IPerp.MakerAdjusted(
+                p.posId, owner, p.marginDelta, p.liquidityDelta, funding, longUtilFees, shortUtilFees, lpFees
+            );
         } else {
             deleteTicks(s, poolId, maker.tickLower, maker.tickUpper);
 
@@ -370,13 +383,17 @@ library PerpLogic {
                 s.positions[p.posId] = pos;
                 s.takers[p.posId] = taker;
                 updateOpenInterest(s, 0, pos.delta.amount0());
-                emit IPerp.MakerConverted(p.posId, owner, p.marginDelta, p.liquidityDelta, funding, 0, 0, lpFees);
+                emit IPerp.MakerConverted(
+                    p.posId, owner, p.marginDelta, p.liquidityDelta, funding, longUtilFees, shortUtilFees, lpFees
+                );
             } else {
                 int256 equity = pos.margin.toInt256() + pos.delta.amount1();
                 require(equity >= 0, Errors.NegativeMargin());
                 transferMargin(s, -equity.toInt128(), msg.sender);
                 burn = true;
-                emit IPerp.MakerClosed(p.posId, owner, p.marginDelta, p.liquidityDelta, funding, 0, 0, lpFees);
+                emit IPerp.MakerClosed(
+                    p.posId, owner, p.marginDelta, p.liquidityDelta, funding, longUtilFees, shortUtilFees, lpFees
+                );
                 PerpFundingLogic.clearBase(s.fundingState, pos.fundingBaseX96);
                 delete s.positions[p.posId];
             }
@@ -1050,6 +1067,8 @@ library PerpLogic {
             s.ticks[tick].cumlFundingOppX96 = s.cumls.fundingX96;
             s.ticks[tick].cumlFundingDivSqrtPOppX192 = s.cumls.fundingDivSqrtPX192;
             s.ticks[tick].lpFeeGrowthOutsideX128 = s.cumls.lpFeeGrowthGlobalX128;
+            s.ticks[tick].longUtilFeeGrowthOutsideX128 = s.cumls.longUtilFeeGrowthGlobalX128;
+            s.ticks[tick].shortUtilFeeGrowthOutsideX128 = s.cumls.shortUtilFeeGrowthGlobalX128;
         }
 
         emit IPerp.TickInitialized(tick, s.ticks[tick].cumlFundingOppX96, s.ticks[tick].cumlFundingDivSqrtPOppX192);
