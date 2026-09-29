@@ -15,9 +15,7 @@ import {
     Snapshot
 } from "./Structs.sol";
 import {PerpLogic} from "./PerpLogic.sol";
-import {PerpAmmLogic} from "./PerpAmmLogic.sol";
 import {PerpUtilizationLogic} from "./PerpUtilizationLogic.sol";
-import {SafeBeaconIndex} from "./SafeBeaconIndex.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
@@ -113,17 +111,21 @@ library PerpPreviewLogic {
         pv.backstoppable = !PerpLogic.isHealthy(pv.equity, val, backstopMr);
     }
 
-    /// @dev Bundled live module reads for off-chain callers. Write paths must not cache these across mutate
-    /// boundaries; settlement still calls each module at today's sites.
+    /// @dev Bundled live module reads for off-chain callers. Spots, EMAs, and markPrice come from the same
+    /// previewAccrue snapshot as previewPosition, so idle-interval EMA advancement cannot diverge the two views.
+    /// Write paths must not cache these across mutate boundaries; settlement still calls each module at today's sites.
     function moduleReads(PerpStorage storage s, PoolId poolId) external view returns (ModuleReads memory reads) {
         Modules memory m = s.modules;
-        reads.beaconIndex = SafeBeaconIndex.read(m.beacon, s.latency);
-        (, reads.beaconUpdatedAt) = m.beacon.index();
+        // updatedAt is not on the accrual snapshot; index() supplies the beacon metadata fields only.
+        // Spots for fees/funding/impact use snap.spots.index from previewAccrue (SafeBeaconIndex-validated).
+        (uint256 beaconIndex, uint256 beaconUpdatedAt) = m.beacon.index();
+        reads.beaconIndex = beaconIndex.toUint128();
+        reads.beaconUpdatedAt = beaconUpdatedAt;
 
-        (,, uint256 ammPrice) = PerpAmmLogic.poolState(poolId);
-        PricePair memory spots = PricePair({ammPrice: ammPrice.toUint128(), index: reads.beaconIndex});
-        PricePair memory emas = s.emas;
-        reads.markPrice = m.pricing.fairPrice(spots.ammPrice, spots.index, emas.ammPrice, emas.index);
+        (Snapshot memory snap,) = PerpLogic.previewAccrue(s, poolId);
+        PricePair memory spots = snap.spots;
+        PricePair memory emas = snap.emas;
+        reads.markPrice = snap.markPrice;
 
         uint128 liquidity = StateLibrary.getLiquidity(POOL_MANAGER, poolId);
         (reads.creatorFee, reads.insuranceFee, reads.lpFee) = m.fees.fees(liquidity, spots, emas);
