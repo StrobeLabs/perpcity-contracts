@@ -101,7 +101,7 @@ library PerpAmmLogic {
         require(sqrtAmmPrice >= sqrtMin && sqrtAmmPrice <= sqrtMax, Errors.PriceImpactTooHigh());
 
         SwapFeeTotals memory feeTotals =
-            PerpTickLogic.crossTicksAndAccrueLpFees(s, poolId, snap, tick, sqrtAmmPrice, zfo, startingLiquidity);
+            PerpTickLogic.crossTicksAndAccrueSwapFees(s, poolId, snap, tick, sqrtAmmPrice, zfo, startingLiquidity);
         sr.lpFeeAmt = feeTotals.lpFeeAmt;
         (sr.protocolFeeAmt, sr.creatorFeeAmt, sr.insuranceFeeAmt, sr.feeFundFeeAmt) =
             accrueSwapFees(s, sr.delta.amount1().abs(), feeTotals.creatorFeeNumerator, feeTotals.insuranceFeeNumerator);
@@ -144,8 +144,8 @@ library PerpAmmLogic {
         uint256 insuranceFeeNumerator
     ) internal returns (uint256 protocolFeeAmt, uint256 creatorFeeAmt, uint256 insuranceFeeAmt, uint256 feeFundFeeAmt) {
         protocolFeeAmt = volume.fullMulDivUp(s.protocolFee, E6);
-        creatorFeeAmt = (creatorFeeNumerator + E6 - 1) / E6;
-        insuranceFeeAmt = (insuranceFeeNumerator + E6 - 1) / E6;
+        creatorFeeAmt = creatorFeeNumerator.divUp(E6);
+        insuranceFeeAmt = insuranceFeeNumerator.divUp(E6);
         FeeFund memory feeFund = s.feeFund;
         uint256 nonInsuranceFeeAmt = protocolFeeAmt + creatorFeeAmt;
         uint256 remainingNonInsuranceFees = _socializeLoss(s.solvencyState, nonInsuranceFeeAmt);

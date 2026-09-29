@@ -32,7 +32,7 @@ library PerpTickLogic {
                                    TICK CROSSING
     //////////////////////////////////////////////////////////////////////////*/
 
-    function crossTicksAndAccrueLpFees(
+    function crossTicksAndAccrueSwapFees(
         PerpStorage storage s,
         PoolId poolId,
         Snapshot memory snap,
@@ -122,17 +122,17 @@ library PerpTickLogic {
         }
     }
 
+    /*//////////////////////////////////////////////////////////////////////////
+                                      PRIVATE
+    //////////////////////////////////////////////////////////////////////////*/
+
     function validateSwapFeeRates(uint256 protocolFee, uint24 creatorFee, uint24 insuranceFee, uint24 lpFee)
-        internal
+        private
         pure
     {
         uint256 moduleFee = uint256(creatorFee) + insuranceFee + lpFee;
         require(moduleFee <= E6 && protocolFee <= E6 - moduleFee, Errors.AggregateSwapFeesTooHigh());
     }
-
-    /*//////////////////////////////////////////////////////////////////////////
-                                      PRIVATE
-    //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Quotes against the liquidity that filled this segment. V4 rounds each step's token1 up for a buy's
     /// input and down for a sell's output, so the segment volumes sum to the pool's |amount1|. LP fees round up

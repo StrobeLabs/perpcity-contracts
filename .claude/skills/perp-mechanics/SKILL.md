@@ -70,7 +70,7 @@ settlement share the same math by construction. Keep them in lockstep.
 - Taker/base funding checkpoints off `cumls.fundingX96`. Maker inventory funding is range-dependent and
   reconstructed from `TickInfo` outside-growth at the range bounds (`makerCumlFunding` →
   `MakerFunding{below, within, divSqrtPriceWithin}`), which is why
-  `PerpTickLogic.crossTicksAndAccrueLpFees` must replay every tick crossing a swap performs.
+  `PerpTickLogic.crossTicksAndAccrueSwapFees` must replay every tick crossing a swap performs.
 - Any aggregate base-plus-inventory discrepancy is assessed through `fundingCorrectionX128`, distributed over
   active maker liquidity. Both divisions round toward positive assessments, so settlement order and maker
   fragmentation cannot turn principal rounding into an unbacked funding claim. A final close settles first,
