@@ -17,7 +17,9 @@ import {
     FeeFund,
     FundingState,
     Maker,
+    ModuleReads,
     Modules,
+    MoveMakerParams,
     OpenInterest,
     OpenMakerParams,
     OpenTakerParams,
@@ -98,6 +100,21 @@ interface IPerp {
     );
 
     event MakerLiquidated(uint256 indexed posId, uint128 liquidityAmount, uint256 liqFee);
+
+    /// @dev Atomic range rewrite on an existing maker; same posId, no mint.
+    event MakerMoved(
+        uint256 posId,
+        address indexed owner,
+        int24 oldTickLower,
+        int24 oldTickUpper,
+        int24 newTickLower,
+        int24 newTickUpper,
+        uint128 oldLiquidity,
+        uint128 newLiquidity,
+        int128 marginDelta,
+        int256 funding,
+        uint256 lpFees
+    );
 
     // `owner` is the recorded position owner (positionOwner[posId]); on liquidation `marginDelta`/`liquidityDelta` are 0
     // since the liquidatee made no margin/liquidity request -- the forced amounts are in MakerLiquidated.
@@ -261,6 +278,13 @@ interface IPerp {
     /// @param posId The position to read.
     function positions(uint256 posId) external view returns (Position memory);
 
+    /// @notice Recorded owner of `posId`; the zero address means no active position.
+    /// @dev Derived from the packed `Position.owner` field.
+    function positionOwner(uint256 posId) external view returns (address);
+
+    /// @notice Bundled live module reads for off-chain / preview callers. Does not change settlement call sites.
+    function moduleReads() external view returns (ModuleReads memory);
+
     /// @notice Read-only settled preview of a position's current economic state: margin with pending LP fees,
     /// funding, and utilization settled to now, plus value, PnL, equity, and health flags. Uses the same lazy-accrual
     /// math the write paths settle with; raw getters above return stored (unsettled) state.
@@ -305,6 +329,10 @@ interface IPerp {
     /// @notice Adjusts an existing maker position's liquidity or margin. Position owner only.
     /// @param params The adjustment to apply.
     function adjustMaker(AdjustMakerParams calldata params) external;
+
+    /// @notice Atomically rewrites an existing maker's tick range on the same posId. Position owner only.
+    /// @param params The new range, liquidity, and optional margin delta.
+    function moveMaker(MoveMakerParams calldata params) external;
 
     /// @notice Liquidates part or all of an unhealthy maker position. Permissionless.
     /// @param posId The position to liquidate.

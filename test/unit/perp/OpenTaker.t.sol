@@ -151,7 +151,7 @@ contract OpenTakerTest is Base {
     }
 
     function test_openTaker_Reverts_MarginTooHigh() public {
-        taker1Params.margin = uint128(type(int128).max) + 1;
+        taker1Params.margin = uint128(type(uint96).max) + 1;
 
         vm.expectRevert(Errors.MarginTooHigh.selector);
         vm.prank(TAKER_1_OPENER);

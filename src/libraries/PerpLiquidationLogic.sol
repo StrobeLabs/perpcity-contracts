@@ -103,7 +103,7 @@ library PerpLiquidationLogic {
 
         if (maker.liquidity != 0) {
             require(netMargin >= 0, Errors.NegativeMargin());
-            pos.margin = netMargin.toUint256().toUint128();
+            pos.margin = netMargin.toUint256().toUint96();
             require(
                 PerpLogic.healthImproved(equityBefore, valBefore, netMargin + pnlAfter, valAfter),
                 Errors.HealthNotImproved()
@@ -123,7 +123,7 @@ library PerpLiquidationLogic {
                 pos.delta = toBalanceDelta(pos.delta.amount0(), (pos.delta.amount1() + netMargin).toInt128());
                 pos.margin = 0;
             } else {
-                pos.margin = netMargin.toUint256().toUint128();
+                pos.margin = netMargin.toUint256().toUint96();
             }
             s.positions[posId] = pos;
             s.takers[posId] = PerpLogic.currentTaker(s);
@@ -131,7 +131,7 @@ library PerpLiquidationLogic {
             emit IPerp.MakerConverted(posId, owner, 0, 0, funding, 0, 0, lpFees);
         } else {
             uint256 remainingEquity = PerpLogic.accountBadDebt(s, netMargin + pos.delta.amount1());
-            pos.margin = remainingEquity.toUint128();
+            pos.margin = remainingEquity.toUint96();
             PerpLogic.transferMargin(s, -pos.margin.toInt128(), owner);
             burn = true;
             emit IPerp.MakerClosed(posId, owner, 0, 0, funding, 0, 0, lpFees);
@@ -169,7 +169,7 @@ library PerpLiquidationLogic {
         uint256 lpFees = PerpLogic.makerLpFeesAccrued(maker, lpFeeGrowthInsideX128);
 
         int256 marginBefore = pos.margin.toInt256() + lpFees.toInt256() - funding;
-        pos.margin = (marginBefore + marginIn.toInt256()).toUint256().toUint128();
+        pos.margin = (marginBefore + marginIn.toInt256()).toUint256().toUint96();
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
 
         maker.lastCumlFunding = makerFunding;
@@ -244,7 +244,7 @@ library PerpLiquidationLogic {
         if (netDelta.amount0() != 0) {
             require(netMargin >= 0, Errors.NegativeMargin());
             pos.delta = netDelta;
-            pos.margin = netMargin.toUint256().toUint128();
+            pos.margin = netMargin.toUint256().toUint96();
             pos.lastCumlFundingX96 = s.cumls.fundingX96;
             require(
                 PerpLogic.healthImproved(equityBefore, valBefore, netMargin + pnlAfter, valAfter),
@@ -293,7 +293,7 @@ library PerpLiquidationLogic {
 
         (, uint24 liqMr, uint24 backstopMr) = s.modules.marginRatios.takerMarginRatios();
         require(!PerpLogic.isHealthy(netMargin + pnl, val, backstopMr), Errors.NotLiquidatable());
-        pos.margin = (netMargin + marginIn.toInt256()).toUint256().toUint128();
+        pos.margin = (netMargin + marginIn.toInt256()).toUint256().toUint96();
         require(PerpLogic.isHealthy(pos.margin.toInt256() + pnl, val, liqMr), Errors.MarginRatioTooLow());
 
         PerpLogic.transferMargin(s, marginIn.toInt128(), address(this));

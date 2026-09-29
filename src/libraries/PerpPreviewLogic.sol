@@ -1,16 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {E6, Q96} from "./Constants.sol";
-import {Cumulatives, Maker, MakerFunding, PerpStorage, Position, PositionPreview, Snapshot} from "./Structs.sol";
+import {E6, POOL_MANAGER, Q96} from "./Constants.sol";
+import {
+    Cumulatives,
+    Maker,
+    MakerFunding,
+    ModuleReads,
+    Modules,
+    PerpStorage,
+    Position,
+    PositionPreview,
+    PricePair,
+    Snapshot
+} from "./Structs.sol";
 import {PerpLogic} from "./PerpLogic.sol";
+import {PerpAmmLogic} from "./PerpAmmLogic.sol";
 import {PerpUtilizationLogic} from "./PerpUtilizationLogic.sol";
+import {SafeBeaconIndex} from "./SafeBeaconIndex.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 
 /// @dev Read-only preview logic, split into its own linked library so it does not contribute to PerpLogic's
 /// deployed code size. It reuses PerpLogic's internal accrual and settlement helpers (inlined here), so previews
@@ -97,5 +111,28 @@ library PerpPreviewLogic {
         pv.meetsInitialMargin = PerpLogic.isHealthy(admissionEquity, val, initMr);
         pv.liquidatable = !PerpLogic.isHealthy(pv.equity - nominalLiqFee.toInt256(), val, liqMr);
         pv.backstoppable = !PerpLogic.isHealthy(pv.equity, val, backstopMr);
+    }
+
+    /// @dev Bundled live module reads for off-chain callers. Write paths must not cache these across mutate
+    /// boundaries; settlement still calls each module at today's sites.
+    function moduleReads(PerpStorage storage s, PoolId poolId) external view returns (ModuleReads memory reads) {
+        Modules memory m = s.modules;
+        reads.beaconIndex = SafeBeaconIndex.read(m.beacon, s.latency);
+        (, reads.beaconUpdatedAt) = m.beacon.index();
+
+        (,, uint256 ammPrice) = PerpAmmLogic.poolState(poolId);
+        PricePair memory spots = PricePair({ammPrice: ammPrice.toUint128(), index: reads.beaconIndex});
+        PricePair memory emas = s.emas;
+        reads.markPrice = m.pricing.fairPrice(spots.ammPrice, spots.index, emas.ammPrice, emas.index);
+
+        uint128 liquidity = StateLibrary.getLiquidity(POOL_MANAGER, poolId);
+        (reads.creatorFee, reads.insuranceFee, reads.lpFee) = m.fees.fees(liquidity, spots, emas);
+        (reads.longUtilFeePerDay, reads.shortUtilFeePerDay) = m.fees
+            .utilFees(PerpLogic.utilization(s.oi.long, s.cap.long), PerpLogic.utilization(s.oi.short, s.cap.short));
+        reads.fundingPerDay = m.funding.funding(spots, emas, reads.markPrice);
+        (reads.makerInitMr, reads.makerLiqMr, reads.makerBackstopMr) = m.marginRatios.makerMarginRatios();
+        (reads.takerInitMr, reads.takerLiqMr, reads.takerBackstopMr) = m.marginRatios.takerMarginRatios();
+        (reads.impactLower, reads.impactUpper) =
+            m.priceImpact.sqrtPriceBounds(spots.ammPrice, spots.index, emas.ammPrice, emas.index, reads.markPrice);
     }
 }

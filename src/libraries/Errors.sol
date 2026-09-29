@@ -15,6 +15,7 @@ library Errors {
     error DonationsRestricted();
     error EmaWindowTooLow();
     error HealthNotImproved();
+    error IdenticalTicks();
     error InsufficientLiquidityToFill();
     error InvalidCallbackAction();
     error LongCloseCapacityExceeded();

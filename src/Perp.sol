@@ -11,7 +11,9 @@ import {
     FeeFund,
     FundingState,
     Maker,
+    ModuleReads,
     Modules,
+    MoveMakerParams,
     OpenInterest,
     OpenMakerParams,
     OpenTakerParams,
@@ -36,6 +38,7 @@ import {PerpLogic} from "./libraries/PerpLogic.sol";
 import {SafeBeaconIndex} from "./libraries/SafeBeaconIndex.sol";
 import {PerpPreviewLogic} from "./libraries/PerpPreviewLogic.sol";
 import {PerpLiquidationLogic} from "./libraries/PerpLiquidationLogic.sol";
+import {PerpMakerMoveLogic} from "./libraries/PerpMakerMoveLogic.sol";
 import {PerpAmmLogic} from "./libraries/PerpAmmLogic.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -98,7 +101,8 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 ///
 /// @dev POSITION OWNERSHIP
 /// Positions are plain protocol records, not ERC-721 tokens. Each active position has exactly one owner recorded in
-/// positionOwner; the zero address means no active position exists for that ID, and IDs are monotonically increasing
+/// the packed Position.owner field (exposed via positionOwner); the zero address means no active position exists for
+/// that ID, and IDs are monotonically increasing
 /// and never reused. Only the exact recorded owner may adjust a position; there are no transfers, approvals, or
 /// operators. Ownership is set at open, cleared on full close or full liquidation, and reassigned only by a
 /// successful backstop. The recorded owner is also the payout authority: withdrawals and liquidation proceeds are
@@ -121,9 +125,6 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
 
     /// @dev Storage for the Perp market.
     PerpStorage internal _s;
-
-    /// @dev Canonical active-position ownership; the zero address means no active position exists for that ID.
-    mapping(uint256 => address) public positionOwner;
 
     /// @dev Governed functions permanently disabled for this market; see abdicate().
     mapping(bytes4 => bool) public abdicated;
@@ -283,6 +284,16 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     }
 
     /// @inheritdoc IPerp
+    function positionOwner(uint256 posId) external view returns (address) {
+        return _s.positions[posId].owner;
+    }
+
+    /// @inheritdoc IPerp
+    function moduleReads() external view returns (ModuleReads memory) {
+        return PerpPreviewLogic.moduleReads(_s, POOL_ID);
+    }
+
+    /// @inheritdoc IPerp
     function previewPosition(uint256 posId) external view returns (PositionPreview memory) {
         require(_positionExists(posId), Errors.PositionDoesNotExist());
         return PerpPreviewLogic.previewPosition(_s, POOL_ID, posId);
@@ -349,6 +360,15 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         require(_s.makers[params.posId].liquidity != 0, Errors.NonMakerPosition());
         bool closed = PerpLogic.adjustMaker(_s, POOL_ID, params, posOwner);
         if (closed) _updatePositionOwner(params.posId, posOwner, address(0));
+    }
+
+    /// @inheritdoc IPerp
+    function moveMaker(MoveMakerParams calldata params) external {
+        _checkDeadline(params.deadline);
+        address posOwner = _positionOwner(params.posId);
+        require(msg.sender == posOwner, Errors.UnauthorizedCaller());
+        require(_s.makers[params.posId].liquidity != 0, Errors.NonMakerPosition());
+        PerpMakerMoveLogic.moveMaker(_s, POOL_ID, params, posOwner);
     }
 
     /// @inheritdoc IPerp
@@ -635,24 +655,24 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
                                  POSITION OWNERSHIP
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @dev The ownership mapping is the canonical active-position existence check. Existence is never inferred
-    /// from maker liquidity, taker exposure, margin, or other economic fields: valid positions can temporarily
-    /// hold zero-valued fields, and conversion changes which detail structure is populated.
+    /// @dev The ownership field on Position is the canonical active-position existence check. Existence is never
+    /// inferred from maker liquidity, taker exposure, margin, or other economic fields: valid positions can
+    /// temporarily hold zero-valued fields, and conversion changes which detail structure is populated.
     function _positionExists(uint256 posId) private view returns (bool) {
-        return positionOwner[posId] != address(0);
+        return _s.positions[posId].owner != address(0);
     }
 
     /// @dev Loads a position's recorded owner, reverting for nonexistent positions so every entry point
     /// reports PositionDoesNotExist consistently before any authorization or position-type check.
     function _positionOwner(uint256 posId) private view returns (address posOwner) {
-        posOwner = positionOwner[posId];
+        posOwner = _s.positions[posId].owner;
         require(posOwner != address(0), Errors.PositionDoesNotExist());
     }
 
     /// @dev Single write path for every ownership transition (open, full close, full liquidation, backstop
     /// reassignment) so each one emits the canonical ownership-indexing event.
     function _updatePositionOwner(uint256 posId, address oldOwner, address newOwner) private {
-        positionOwner[posId] = newOwner;
+        _s.positions[posId].owner = newOwner;
         emit PositionOwnerUpdated(posId, oldOwner, newOwner);
     }
 
@@ -680,7 +700,8 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         );
     }
 
+    /// @dev Margin is packed as uint96 next to owner; reject anything above that width (also ≤ int128.max).
     function _validateMarginInput(uint128 margin) private pure {
-        require(margin <= uint128(type(int128).max), Errors.MarginTooHigh());
+        require(margin <= type(uint96).max, Errors.MarginTooHigh());
     }
 }
