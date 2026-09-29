@@ -426,6 +426,11 @@ backing after a maker-to-taker conversion.
   `BeaconRecoveryUsed`. The outgoing beacon still receives almost all forwarded gas and can burn it, leaving
   only the EIP-150 reserve for accrual and migration. Because that requires a malicious beacon installed by
   the market's own governor, it is out of scope.
+- **Beacon migration timing can move the mark.** `setBeacon` accrues the idle interval at the outgoing index
+  while that beacon is fresh and at the incoming index once it is stale, leaving different index EMAs. Anyone
+  can execute the matured timelock operation, so the executor picks the second, and with it the mark and
+  liquidation eligibility. The market creator is trusted to rotate beacons responsibly, for example by
+  batching `touch()` before `setBeacon` so no interval is left to accrue.
 
 ### 4.7 Withdrawal bucket can be exhausted by recycling collateral
 
