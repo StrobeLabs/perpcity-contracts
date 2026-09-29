@@ -126,14 +126,6 @@ library PerpTickLogic {
                                       PRIVATE
     //////////////////////////////////////////////////////////////////////////*/
 
-    function validateSwapFeeRates(uint256 protocolFee, uint24 creatorFee, uint24 insuranceFee, uint24 lpFee)
-        private
-        pure
-    {
-        uint256 moduleFee = uint256(creatorFee) + insuranceFee + lpFee;
-        require(moduleFee <= E6 && protocolFee <= E6 - moduleFee, Errors.AggregateSwapFeesTooHigh());
-    }
-
     /// @dev Quotes against the liquidity that filled this segment. V4 rounds each step's token1 up for a buy's
     /// input and down for a sell's output, so the segment volumes sum to the pool's |amount1|. LP fees round up
     /// per segment for attribution; creator and insurance numerators are rounded once after the full replay.
@@ -151,7 +143,7 @@ library PerpTickLogic {
         // The module interface requires a stable quote for fixed liquidity and the frozen pre-swap prices.
         if (quote.liquidity != liquidity) {
             (quote.creatorFee, quote.insuranceFee, quote.lpFee) = s.modules.fees.fees(liquidity, snap.spots, snap.emas);
-            validateSwapFeeRates(s.protocolFee, quote.creatorFee, quote.insuranceFee, quote.lpFee);
+            _validateSwapFeeRates(s.protocolFee, quote.creatorFee, quote.insuranceFee, quote.lpFee);
             quote.liquidity = liquidity;
         }
 
@@ -165,5 +157,13 @@ library PerpTickLogic {
         unchecked {
             if (lpFeeAmt != 0) s.cumls.lpFeeGrowthGlobalX128 += lpFeeAmt.fullMulDiv(Q128, liquidity);
         }
+    }
+
+    function _validateSwapFeeRates(uint256 protocolFee, uint24 creatorFee, uint24 insuranceFee, uint24 lpFee)
+        private
+        pure
+    {
+        uint256 moduleFee = uint256(creatorFee) + insuranceFee + lpFee;
+        require(moduleFee <= E6 && protocolFee <= E6 - moduleFee, Errors.AggregateSwapFeesTooHigh());
     }
 }

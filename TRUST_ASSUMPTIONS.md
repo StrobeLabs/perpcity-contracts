@@ -24,7 +24,7 @@ the assumptions below or "fixes" one of the intended behaviours.
   `ModuleRegistry` is informational. PerpCity does not maintain, monitor, or configure markets created by
   third parties; their configuration and upkeep are out of scope.
 - **Modules and the beacon are trusted.** They can move mark price, funding, fees, and liquidation
-  eligibility. `Perp` enforces only: `validateSwapFeeRates` (creator + insurance + LP fee ≤ 1e6, protocol
+  eligibility. `Perp` enforces only: `_validateSwapFeeRates` (creator + insurance + LP fee ≤ 1e6, protocol
   fee within the remainder), swap clamping to `MIN_SWAP_SQRT_PRICE`..`MAX_SWAP_SQRT_PRICE`, and
   `SafeBeaconIndex.read` (stale, future-dated, out-of-domain, or unreadable index reverts). The production
   modules add their own bounds (`priceImpactBound < WAD`, `maxPremiumRatio < WAD`, `init > liq > backstop`).

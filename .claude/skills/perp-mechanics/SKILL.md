@@ -117,7 +117,7 @@ identical-liquidity segments reuse a quote. V4's token1 rounding — up for a bu
 creator and insurance rate products sum across segments and round up once each per swap. The protocol fee applies
 to total volume at the value cached in `PerpStorage`, refreshed only by `syncProtocolFee()`.
 
-`validateSwapFeeRates` enforces `protocol + creator + insurance + lp <= 1e6`. `Constants.MAX_PROTOCOL_FEE` is a
+`_validateSwapFeeRates` enforces `protocol + creator + insurance + lp <= 1e6`. `Constants.MAX_PROTOCOL_FEE` is a
 system-wide `0.01e6` (1%) constant, so fee modules must keep their own three fees within the remaining 99%.
 
 Bad-debt path: a closed or liquidated position with negative equity draws on insurance first
