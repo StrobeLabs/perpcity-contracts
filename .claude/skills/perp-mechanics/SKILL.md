@@ -164,8 +164,9 @@ range sells every perp it holds, so it already counts the inventory still to be 
 short (`|amount0| - perps`) read the pool price at first order and understated ranges with crossing history
 (liquidity taken off above the range, price back below): a push could seize a healthy maker, and such ranges could
 free margin or add liquidity without margin. At a fixed mark a pool move raises the value by at most what it raises
-PnL, so no trade can lower a maker health at or below 100%, and a short maker's add raises the value by at least
-the perps it deposits, at mark (both fuzzed in `PerpLogicMath.fuzz.t.sol`).
+PnL, and a short maker's add raises the value by at least the perps it deposits, at mark (both fuzzed in
+`PerpLogicMath.fuzz.t.sol`). PnL is lowest with the pool at the mark, so no trade can push a maker's health below its
+at-mark level while that level is at most 100%.
 
 Gates that differ in subtle, deliberate ways:
 
@@ -288,10 +289,10 @@ captures the band via `previewPosition` before the call and `_settleBandCheck` s
 USDC custody (ingress = Perp + controller balances + payouts booked from the controller's
 `InstantPayout`/`ClaimReleased`/`ClaimReduced` events), OI as an exact sum over active takers,
 utilization charges covering maker allocations plus realized and pending reserve (bounded rounding dust),
-the health denominator bracketed by each position's own balance sheet at the mark (net perp exposure ≤ value ≤
-max(assets, liabilities), sold perps counted once), insurance/bad-debt exclusivity, the swap-band price bounds,
-the claim lifecycle, nonnegative aggregate settled-plus-pending funding, `fundingState` matching sums over active
-positions, active equity not exceeding `totalMargin + badDebt`, and — against a pre-call snapshot
+the health denominator bracketed by each position's own balance sheet at the mark (net perp exposure and perp
+debt ≤ value ≤ max(assets, liabilities), sold perps counted once), insurance/bad-debt exclusivity, the swap-band
+price bounds, the claim lifecycle, nonnegative aggregate settled-plus-pending funding, `fundingState` matching sums
+over active positions, active equity not exceeding `totalMargin + badDebt`, and — against a pre-call snapshot
 `HandlerBase._call` takes — that `nextPosId`, the LP-fee/utilization cumulatives, and `rates.lastTouch` never
 decrease. Handlers include partial maker removals (`reduceLiquidity`). Adding a handler changes the
 reachable state space — re-check the CI invariant budget in `justfile` (`invariant-ci`: `--test-limit 64000`,
