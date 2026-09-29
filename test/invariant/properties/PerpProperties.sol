@@ -620,10 +620,11 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
     }
 
     /// @dev The health denominator is bracketed by the position's own balance sheet at the mark: never below its net
-    /// perp exposure, never above the larger of its assets (range inventory plus positive residual legs) and its
-    /// liabilities (negative residual legs), each priced once. A range that sold perps holds the proceeds as USD, so
-    /// counting the sold perps again double counts them. A stale beacon makes previewPosition revert; no action can
-    /// run then either, so those positions are skipped.
+    /// perp exposure or its perp debt, never above the larger of its assets (range inventory plus positive residual
+    /// legs) and its liabilities (negative residual legs), each priced once. A range that sold perps holds the proceeds
+    /// as USD, so counting the sold perps again double counts them. The debt is a floor because a rally sells every
+    /// perp the range still holds. A stale beacon makes previewPosition revert; no action can run then either, so
+    /// those positions are skipped.
     function property_valueWithinBalanceSheet() internal view returns (bool) {
         (, uint160 sqrtPrice,,) = perp.poolState();
         uint256[] memory active = store.activePositions();
@@ -659,6 +660,7 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
 
             if (pv.value > assets.max(liabilities)) return false;
             if (pv.value + 1 < netExposure) return false;
+            if (a0 < 0 && pv.value + 1 < perpLeg) return false;
         }
         return true;
     }
