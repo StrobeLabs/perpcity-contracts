@@ -557,7 +557,7 @@ contract LiquidateMakerTest is Base {
         perp.openTaker(taker1Params);
         vm.stopPrank();
 
-        // the long taker leaves the maker an uncovered short residual; funding erodes it to liquidatable
+        // the long taker leaves the maker net short; funding erodes it to liquidatable
         updateBeacon(INITIAL_INDEX * 3 / 2);
         perp.touch();
 
@@ -567,7 +567,7 @@ contract LiquidateMakerTest is Base {
             AdjustMakerParams({
                 posId: makerPos1Id,
                 marginDelta: 0,
-                liquidityDelta: -int128(liquidity * 7 / 10),
+                liquidityDelta: -int128(liquidity / 2),
                 amt0Limit: 0,
                 amt1Limit: 0,
                 deadline: EXPIRE_AFTER
@@ -585,12 +585,17 @@ contract LiquidateMakerTest is Base {
             TickMath.getSqrtPriceAtTick(shortMaker.tickUpper),
             shortMaker.liquidity
         );
-        assertGt(shortPos.delta.amount0().abs(), rangePerps, "short residual must be uncovered");
+        uint256 debtPerps = shortPos.delta.amount0().abs();
+        assertGt(debtPerps, rangePerps, "maker must be net short");
         uint256 markPrice = perp.previewPosition(makerPos1Id).markPrice;
         uint256 rangeValue = rangePerps.fullMulDiv(markPrice, Q96) + rangeUsd;
-        uint256 uncoveredValue = shortPos.delta.amount0().abs().zeroFloorSub(rangePerps).fullMulDiv(markPrice, Q96);
-        assertLt(uncoveredValue, rangeValue, "range inventory must initially determine maker value");
-        assertGt(uncoveredValue * 2, rangeValue, "uncovered short must dominate after the first half-removal");
+        // value = max(inventory, debt); removals shrink the inventory faster, so the splits cross over to the debt
+        assertLt(debtPerps.fullMulDiv(markPrice, Q96), rangeValue, "inventory must set the value initially");
+        assertGt(
+            (debtPerps - rangePerps / 2).fullMulDiv(markPrice, Q96) * 2,
+            rangeValue,
+            "debt must set the value after the first half"
+        );
 
         _assertSplitFeesTelescope(makerPos1Id, _shares([50, 50, 0, 0]));
         _assertSplitFeesTelescope(makerPos1Id, _shares([30, 30, 40, 0]));

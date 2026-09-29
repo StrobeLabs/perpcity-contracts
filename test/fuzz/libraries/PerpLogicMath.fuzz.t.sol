@@ -323,9 +323,9 @@ contract PerpLogicMathFuzzTest is Test {
         assertLe(splitFee, oneShotFee + 2, "split fee exceeds one-shot fee");
     }
 
-    /// @dev At a fixed mark a pool move raises a maker's value by at most what it raises the maker's PnL, so no trade
-    /// can lower a maker health at or below 100%. Valuing only the short the live inventory leaves uncovered broke
-    /// this: a buy through the range raised that short at first order and the PnL only at second.
+    /// @dev At a fixed mark a pool move raises a maker's value by at most what it raises its PnL. PnL is lowest with
+    /// the pool at the mark, so no trade can push health below its at-mark level while that level is at most 100%.
+    /// Valuing only the uncovered short broke this: a buy through the range raised it at first order, PnL at second.
     function testFuzz_makerValPnl_PoolMoveRaisesValueNoMoreThanPnl(
         int128 amt0Raw,
         int128 amt1Raw,
