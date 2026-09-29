@@ -448,6 +448,10 @@ round the amount returned down. Repeated partial removals, additions, or liquida
 a residual perp balance even when the maker did not deliberately take that exposure. The residue is bounded per
 liquidity change, but not by one fixed atom across the lifetime of a position.
 
+The fractional funding base excludes this residue. Funding still charges the residue what it owes, as a maker or
+after conversion, but never credits it: its counterpart is pool dust no position holds, so a credit would be billed
+to other makers.
+
 The same dust affects every full exit, not only the last maker's. An `adjustMaker` call that removes all
 liquidity usually converts the position into a taker holding a few wei of perps and the remaining margin.
 Conversion requires at least `MIN_OPENING_MARGIN`, so the call cannot also withdraw the whole margin; a

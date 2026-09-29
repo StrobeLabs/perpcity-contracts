@@ -112,8 +112,10 @@ import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol
 /// receivable, realized only when the taker settles: bad debt first, then insurance. Zero capacity uses the full
 /// utilization bucket and directs all payments to reserve. Bands and allocations refresh prospectively after accrual.
 /// Funding uses a separate Q96 base ledger so V4's integer principal rounding cannot turn fragmented maker liquidity
-/// into unfunded claims. Aggregate maker inventory is tracked through swaps and any residual is lazily reconciled over
-/// active maker liquidity; settlement rounds toward positive assessments, so quote-atom dust remains protocol-side.
+/// into unfunded claims. The residue between a position's raw perp balance and that base still pays the funding it
+/// owes but is never credited, so it cannot hedge funded exposure either. Aggregate maker inventory is tracked through
+/// swaps and any residual is lazily reconciled over active maker liquidity; settlement rounds toward positive
+/// assessments, so quote-atom dust remains protocol-side.
 ///
 /// @dev FEES AND SOLVENCY
 /// Taker swaps pay fees on absolute USD volume. The backing pool is created with a zero LP fee, so no fee is charged
@@ -932,7 +934,7 @@ library PerpLogic {
         uint160 sqrtPriceL,
         uint160 sqrtPriceU
     ) internal pure returns (int256 funding) {
-        int256 baseFunding = pos.fundingBaseX96.sFullMulDiv(cumls.fundingX96 - pos.lastCumlFundingX96, Q192, true);
+        int256 baseFunding = _baseFunding(pos, cumls.fundingX96 - pos.lastCumlFundingX96);
 
         int256 perpAmtBelowX96 = maker.liquidity.toInt256()
             * (PerpFundingLogic.inverseSqrtPriceX96(sqrtPriceL) - PerpFundingLogic.inverseSqrtPriceX96(sqrtPriceU));
@@ -974,7 +976,7 @@ library PerpLogic {
         returns (int256 total, int256 funding, uint256 util)
     {
         int256 perpDelta = pos.delta.amount0();
-        funding = pos.fundingBaseX96.sFullMulDiv(cumls.fundingX96 - pos.lastCumlFundingX96, Q192, true);
+        funding = _baseFunding(pos, cumls.fundingX96 - pos.lastCumlFundingX96);
         if (perpDelta > 0) {
             util = perpDelta.abs().fullMulDivUp(cumls.longUtilPaymentsX96 - taker.lastLongUtilPaymentsX96, Q96);
         } else if (perpDelta < 0) {
@@ -982,6 +984,16 @@ library PerpLogic {
         }
 
         total = funding + util.toInt256();
+    }
+
+    /// @dev Funding on the fractional base since the checkpoint, plus what the V4 rounding residue between the raw
+    /// perp balance and that base owes. The residue is charged but never credited, so rounding can neither mint a
+    /// claim nor hedge funded exposure.
+    function _baseFunding(Position memory pos, int256 cumlFundingDeltaX96) private pure returns (int256 funding) {
+        funding = pos.fundingBaseX96.sFullMulDiv(cumlFundingDeltaX96, Q192, true);
+        int256 residueX96 = int256(pos.delta.amount0()) * INT_Q96 - pos.fundingBaseX96;
+        int256 residueFunding = residueX96.sFullMulDiv(cumlFundingDeltaX96, Q192, false);
+        if (residueFunding > 0) funding += residueFunding;
     }
 
     /// @dev Maker posVal is the range's inventory at mark; sold perps are already in it as USD, so they are never

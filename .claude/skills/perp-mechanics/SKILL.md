@@ -67,6 +67,11 @@ settlement share the same math by construction. Keep them in lockstep.
   `fundingBaseX96`; maker inventory uses one quantized `Q192 / sqrtPriceX96` basis that is exactly additive
   across liquidity fragments. Liquidity changes add equal-and-opposite base and inventory terms, swaps update
   aggregate inventory on that same basis, and conversion preserves the position's fractional base.
+- V4 rounds every liquidity change against the maker, so `delta.amount0 × Q96 − fundingBaseX96` accumulates a
+  short residue whose counterpart is pool dust no position owns. `PerpLogic._baseFunding` charges the
+  funding that residue owes and never credits it, for makers and converted takers alike: crediting it would bill
+  other makers through the correction, ignoring it would let churn hedge a funded position. Swap-opened takers
+  have no residue. The charge has no receiver, so it stays in `totalMargin` as protocol-side surplus.
 - Taker/base funding checkpoints off `cumls.fundingX96`. Maker inventory funding is range-dependent and
   reconstructed from `TickInfo` outside-growth at the range bounds (`makerCumlFunding` →
   `MakerFunding{below, within, divSqrtPriceWithin}`), which is why
@@ -288,7 +293,8 @@ utilization charges covering maker allocations plus realized and pending reserve
 the health denominator bracketed by each position's own balance sheet at the mark (net perp exposure ≤ value ≤
 max(assets, liabilities), sold perps counted once), insurance/bad-debt exclusivity, the swap-band price bounds,
 the claim lifecycle, nonnegative aggregate settled-plus-pending funding, `fundingState` matching sums over active
-positions, active equity not exceeding `totalMargin + badDebt`, and — against a pre-call snapshot
+positions, no active taker paying less funding than its raw perp balance owes (the charged-never-credited
+residue), active equity not exceeding `totalMargin + badDebt`, and — against a pre-call snapshot
 `HandlerBase._call` takes — that `nextPosId`, the LP-fee/utilization cumulatives, and `rates.lastTouch` never
 decrease. Handlers include partial maker removals (`reduceLiquidity`). Adding a handler changes the
 reachable state space — re-check the CI invariant budget in `justfile` (`invariant-ci`: `--test-limit 64000`,
