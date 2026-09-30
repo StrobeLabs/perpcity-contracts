@@ -93,6 +93,11 @@ contract EchidnaTester is PerpProperties {
         return property_tradingInventoryConserved();
     }
 
+    /// @dev Ghost quote ledgers for Foundry replays. Not an Echidna entrypoint.
+    function quoteGhosts() external view returns (int256 realized, int256 nonPool) {
+        return (store.realizedQuote(), store.nonPoolQuote());
+    }
+
     function echidna_realizedDeficitsReconcile() public view returns (bool) {
         return property_realizedDeficitsReconcile();
     }
@@ -256,5 +261,30 @@ contract InvariantForgeRunner is Test {
         assertTrue(tester.echidna_noUnexpectedRevert(), "noUnexpectedRevert");
         assertTrue(tester.echidna_priceImpactBandRespected(), "priceImpactBandRespected");
         assertTrue(tester.echidna_valueWithinBalanceSheet(), "valueWithinBalanceSheet");
+    }
+
+    /// @dev Shrunk counterexample from the Foundry invariant run: a taker side flip realizes the closed leg
+    /// into margin while the position stays open. The ghost must book that leg or trading inventory breaks.
+    function test_tradingInventoryConserved_takerFlipRealizesClosedQuote() public {
+        tester.createBadDebtScenario(0, 55289653018872461616883905681767734086895616006940);
+        tester.adjustMaker(3000, -2200000, 2256);
+        tester.moveIndex(998307108);
+        (int256 realizedBefore,) = tester.quoteGhosts();
+        tester.adjustTaker(604, -1750000, -4000000, false);
+        (int256 realizedAfter,) = tester.quoteGhosts();
+        assertTrue(tester.echidna_tradingInventoryConserved(), "tradingInventoryConserved");
+        assertTrue(realizedAfter != realizedBefore, "flip did not realize closed quote");
+        assertTrue(tester.echidna_accountingFlowsMatch(), "accountingFlowsMatch");
+        assertTrue(tester.echidna_realizedDeficitsReconcile(), "realizedDeficitsReconcile");
+        assertTrue(tester.echidna_badDebtExcludesInsurance(), "badDebtExcludesInsurance");
+        assertTrue(tester.echidna_oiMatchesPositions(), "oiMatchesPositions");
+        assertTrue(tester.echidna_utilizationConserved(), "utilizationConserved");
+        assertTrue(tester.echidna_usdcConserved(), "usdcConserved");
+        assertTrue(tester.echidna_fundingConserved(), "fundingConserved");
+        assertTrue(tester.echidna_fundingStateMatchesPositions(), "fundingStateMatchesPositions");
+        assertTrue(tester.echidna_activeEquityCovered(), "activeEquityCovered");
+        assertTrue(tester.echidna_priceImpactBandRespected(), "priceImpactBandRespected");
+        assertTrue(tester.echidna_valueWithinBalanceSheet(), "valueWithinBalanceSheet");
+        assertTrue(tester.echidna_noUnexpectedRevert(), "noUnexpectedRevert");
     }
 }
