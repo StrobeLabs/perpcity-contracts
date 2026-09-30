@@ -83,27 +83,9 @@ contract PerpLogicFundingMathFuzzTest is Test {
 
     /// forge-config: default.fuzz.runs = 256
     /// forge-config: ci.fuzz.runs = 100000
-    function testFuzz_takerFundingChargesResidueWithoutCreditingIt(
-        int128 perpBalance,
-        int256 fundingBaseX96,
-        int256 cumlFundingDeltaX96
-    ) public view {
-        fundingBaseX96 = bound(fundingBaseX96, -(int256(1) << 223), int256(1) << 223);
-        cumlFundingDeltaX96 = bound(cumlFundingDeltaX96, -(int256(1) << 140), int256(1) << 140);
-
-        int256 funding = _takerFunding(perpBalance, fundingBaseX96, cumlFundingDeltaX96);
-        int256 ledger = fundingBaseX96.sFullMulDiv(cumlFundingDeltaX96, Q192, true);
-        int256 owed = (int256(perpBalance) * INT_Q96).sFullMulDiv(cumlFundingDeltaX96, Q192, false);
-
-        assertGe(funding, ledger, "residue credited");
-        assertGe(funding, owed - 1, "raw balance underpaid");
-    }
-
-    /// forge-config: default.fuzz.runs = 256
-    /// forge-config: ci.fuzz.runs = 100000
-    function testFuzz_takerFundingMatchesLedgerWithoutResidue(int128 perpBalance, int256 cumlFundingDeltaX96)
+    function testFuzz_takerFundingMatchesLedgerWhenBaseMatchesRawPerp(int128 perpBalance, int256 cumlFundingDeltaX96)
         public
-        view
+        pure
     {
         cumlFundingDeltaX96 = bound(cumlFundingDeltaX96, -(int256(1) << 140), int256(1) << 140);
         int256 fundingBaseX96 = int256(perpBalance) * INT_Q96;

@@ -544,27 +544,13 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         return uint256(netFunding) <= tolerance;
     }
 
-    /// @dev A taker never pays less funding than its raw perp balance owes: the rounding residue a converted maker
-    /// carries is charged, never credited, so it cannot hedge a funded position.
-    function property_takerFundingCoversRawBalance() internal view returns (bool) {
-        try perp.readBeaconIndex(beacon) {}
-        catch {
-            return true;
-        }
-
-        // Mirrors PerpLogic.previewAccrue: the interval since the last touch accrues at the cached rate.
-        Rates memory rates = perp.rates();
-        uint256 dtDays = (block.timestamp - rates.lastTouch).fullMulDiv(Q96, ONE_DAY);
-        int256 fundingX96 =
-            perp.cumulatives().fundingX96 + int256(rates.fundingPerDay).sFullMulDiv(int256(dtDays), WAD, false);
-
+    /// @dev Every active position's funding base equals its raw perp balance. Liquidity changes rebase V4's
+    /// rounding residue onto the base, and taker swaps already write `amount0 × 2^96`.
+    function property_fundingBaseMatchesRawPerp() internal view returns (bool) {
         uint256[] memory active = store.activePositions();
         for (uint256 i; i < active.length; i++) {
-            if (perp.makerDetails(active[i]).liquidity != 0) continue;
             Position memory pos = perp.positions(active[i]);
-            int256 owed =
-                (int256(pos.delta.amount0()) * INT_Q96).sFullMulDiv(fundingX96 - pos.lastCumlFundingX96, Q192, false);
-            if (perp.previewPosition(active[i]).pendingFunding < owed - 1) return false;
+            if (pos.fundingBaseX96 != int256(pos.delta.amount0()) * INT_Q96) return false;
         }
         return true;
     }
@@ -610,7 +596,6 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
 
     /// @dev Legacy estimate retained only for property_fundingConserved's historical tolerance. The production
     /// funding ledger uses fractional base and inventory plus the global correction instead of this raw estimate.
-    /// It also bounds the surplus from the one-sided rounding-residue charge, whose counterpart is this pool dust.
     function _unfundedPerp(uint256[] memory active) private view returns (uint256) {
         (, uint160 sqrtP,,) = perp.poolState();
         int256 exposure;

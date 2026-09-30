@@ -83,5 +83,5 @@
 29. Settled + pending utilization charges cover allocated maker rewards + realized + pending reserve,
     with bounded rounding dust. Pending here uses stored cumulatives, matching recorded allocation events.
 
-30. Every active taker's pending funding $`\ge`$ the funding its raw perp balance owes $`- 1`$ USDC atom: a
-    converted maker's rounding residue is charged, never credited.
+30. Every active position's funding base equals its raw perp balance times $2^{96}$. Liquidity changes rebase
+    V4's rounding residue onto that base.

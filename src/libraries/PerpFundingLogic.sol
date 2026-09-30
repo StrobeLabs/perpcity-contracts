@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Q192} from "./Constants.sol";
+import {INT_Q96, Q192} from "./Constants.sol";
 import {FundingState, Position, Cumulatives} from "./Structs.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {SignedFixedPointMathLib} from "./SignedFixedPointMathLib.sol";
@@ -39,6 +39,15 @@ library PerpFundingLogic {
     function changeBase(FundingState storage state, Position memory pos, int256 baseDeltaX96) internal {
         pos.fundingBaseX96 += baseDeltaX96;
         state.baseX96 += baseDeltaX96;
+    }
+
+    /// @dev Folds V4's rounding gap into the funding base so `fundingBaseX96 == delta.amount0 × 2^96`.
+    /// Call after this action's delta and liquidity base are both updated, and after funding for the elapsed
+    /// interval has been settled on the pre-update base. The residue is pool dust; the funding correction
+    /// socializes it across makers, so it pays and receives with the rest of the position.
+    function rebaseToPerpBalance(FundingState storage state, Position memory pos) internal {
+        int256 residueX96 = int256(pos.delta.amount0()) * INT_Q96 - pos.fundingBaseX96;
+        if (residueX96 != 0) changeBase(state, pos, residueX96);
     }
 
     /// @dev Settle the old position before calling. Returns the funded-base change paired with the

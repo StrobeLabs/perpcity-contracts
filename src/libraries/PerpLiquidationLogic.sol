@@ -61,6 +61,7 @@ library PerpLiquidationLogic {
         pos.fundingBaseX96 += PerpFundingLogic.changeLiquidity(
             s.fundingState, snap.sqrtAmmPrice, sqrtPl, sqrtPu, -liquidityAmount.toInt128()
         );
+        PerpFundingLogic.rebaseToPerpBalance(s.fundingState, pos);
 
         // A liquidation may not strand outstanding OI: if the removal breaks close coverage it reverts,
         // leaving the position backstoppable in place.

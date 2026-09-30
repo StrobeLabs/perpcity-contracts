@@ -28,8 +28,8 @@ check counts as passing. Invariants run in a separate Echidna workflow (`just in
 `Echidna / invariant` is a required check of its own. When that check name changes, retarget the ruleset in
 the same change window: add the new name and remove `Foundry / invariant` if it is still required.
 
-`optimizer_runs = 1` is deliberate: `PerpFactory` (22.2 KB), `PerpLogic` (21.6 KB), and `PerpLiquidationLogic`
-(19.7 KB) are within a few KB of the 24,576-byte limit. Re-run the `--sizes` command after adding code to any
+`optimizer_runs = 1` is deliberate: `PerpFactory` (22.2 KB), `PerpLogic` (21.5 KB), and `PerpLiquidationLogic`
+(19.6 KB) are within a few KB of the 24,576-byte limit. Re-run the `--sizes` command after adding code to any
 of them or to `Perp`.
 
 ## Layout

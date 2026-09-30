@@ -66,12 +66,13 @@ settlement share the same math by construction. Keep them in lockstep.
 - `PerpFundingLogic` keeps funding separate from raw V4 principal. Each position carries fractional
   `fundingBaseX96`; maker inventory uses one quantized `Q192 / sqrtPriceX96` basis that is exactly additive
   across liquidity fragments. Liquidity changes add equal-and-opposite base and inventory terms, swaps update
-  aggregate inventory on that same basis, and conversion preserves the position's fractional base.
-- V4 rounds every liquidity change against the maker, so `delta.amount0 × Q96 − fundingBaseX96` accumulates a
-  short residue whose counterpart is pool dust no position owns. `PerpLogic._baseFunding` charges the
-  funding that residue owes and never credits it, for makers and converted takers alike: crediting it would bill
-  other makers through the correction, ignoring it would let churn hedge a funded position. Swap-opened takers
-  have no residue. The charge has no receiver, so it stays in `totalMargin` as protocol-side surplus.
+  aggregate inventory on that same basis, and each liquidity change rebases the position base onto its raw perp
+  balance.
+- V4 rounds every liquidity change against the maker, leaving a short residue of pool dust in `delta.amount0`
+  that the fractional liquidity base does not record. `PerpFundingLogic.rebaseToPerpBalance` sets
+  `fundingBaseX96` to `delta.amount0 × Q96` after the liquidity update, for opens, partial adjusts, and both
+  conversion paths. The residue then pays and receives funding; the correction socializes that unmatched dust
+  across makers. Swap-opened takers are already exact.
 - Taker/base funding checkpoints off `cumls.fundingX96`. Maker inventory funding is range-dependent and
   reconstructed from `TickInfo` outside-growth at the range bounds (`makerCumlFunding` →
   `MakerFunding{below, within, divSqrtPriceWithin}`), which is why
@@ -293,7 +294,7 @@ utilization charges covering maker allocations plus realized and pending reserve
 the health denominator bracketed by each position's own balance sheet at the mark (net perp exposure ≤ value ≤
 max(assets, liabilities), sold perps counted once), insurance/bad-debt exclusivity, the swap-band price bounds,
 the claim lifecycle, nonnegative aggregate settled-plus-pending funding, `fundingState` matching sums over active
-positions, no active taker paying less funding than its raw perp balance owes (the charged-never-credited
+positions, every active position's funding base equaling its raw perp balance (the rebased rounding
 residue), active equity not exceeding `totalMargin + badDebt`, and — against a pre-call snapshot
 `HandlerBase._call` takes — that `nextPosId`, the LP-fee/utilization cumulatives, and `rates.lastTouch` never
 decrease. Handlers include partial maker removals (`reduceLiquidity`). Adding a handler changes the

@@ -153,9 +153,9 @@ struct Position {
     uint128 margin;
     /// @dev Funding checkpoint for base perp exposure.
     int256 lastCumlFundingX96;
-    /// @dev Fractional base balance used only for funding, in base atoms times 2^96. It survives maker
-    /// conversion; delta remains the raw pool balance used for PnL, margin, capacity, and execution. The
-    /// rounding residue between the two is charged funding but never credited (PerpLogic._baseFunding).
+    /// @dev Fractional base balance used only for funding, in base atoms times 2^96. Liquidity changes rebase
+    /// it onto the raw perp balance, so V4 rounding residue is funded with the rest of the position. Delta
+    /// remains the raw pool balance used for PnL, margin, capacity, and execution.
     int256 fundingBaseX96;
 }
 

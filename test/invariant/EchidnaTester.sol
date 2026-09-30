@@ -153,8 +153,8 @@ contract EchidnaTester is PerpProperties {
         return property_fundingStateMatchesPositions();
     }
 
-    function echidna_takerFundingCoversRawBalance() public view returns (bool) {
-        return property_takerFundingCoversRawBalance();
+    function echidna_fundingBaseMatchesRawPerp() public view returns (bool) {
+        return property_fundingBaseMatchesRawPerp();
     }
 
     function echidna_activeEquityCovered() public view returns (bool) {
@@ -256,7 +256,7 @@ contract InvariantForgeRunner is Test {
         assertTrue(tester.echidna_closedNeverReactivated(), "closedNeverReactivated");
         assertTrue(tester.echidna_fundingConserved(), "fundingConserved");
         assertTrue(tester.echidna_fundingStateMatchesPositions(), "fundingStateMatchesPositions");
-        assertTrue(tester.echidna_takerFundingCoversRawBalance(), "takerFundingCoversRawBalance");
+        assertTrue(tester.echidna_fundingBaseMatchesRawPerp(), "fundingBaseMatchesRawPerp");
         assertTrue(tester.echidna_activeEquityCovered(), "activeEquityCovered");
         assertTrue(tester.echidna_noUnexpectedRevert(), "noUnexpectedRevert");
         assertTrue(tester.echidna_priceImpactBandRespected(), "priceImpactBandRespected");
