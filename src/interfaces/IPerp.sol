@@ -2,6 +2,7 @@
 pragma solidity 0.8.30;
 
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {IFees} from "./modules/IFees.sol";
 import {IFunding} from "./modules/IFunding.sol";
@@ -38,9 +39,14 @@ interface IPerp {
     /*//////////////////////////////////////////////////////////////////////////
                                       EVENTS
     //////////////////////////////////////////////////////////////////////////*/
+    /// @dev Trade-log emit order (USDC transfer order is independent): CumulativesAccrued (only if time
+    /// elapsed) → RatesAndEmasRefreshed (every touch) → OpenInterestUpdated and CapacityUpdated →
+    /// position event → *Liquidated if any.
     event Abdicate(bytes4 indexed selector);
 
-    event BadDebtAccounted(uint256 badDebt, uint256 insuranceConsumed, uint256 insuranceAfter, uint128 badDebtAfter);
+    event BadDebtAccounted(
+        uint256 indexed posId, uint256 badDebt, uint256 insuranceConsumed, uint256 insuranceAfter, uint128 badDebtAfter
+    );
 
     event BeaconRecoveryUsed(address indexed oldBeacon, address indexed newBeacon);
 
@@ -54,54 +60,78 @@ interface IPerp {
 
     event LossSocialized(uint256 originalAmount, uint256 feeCharged, uint128 badDebtAfter);
 
+    /// @dev `swapLpFees`, `longUtilFees`, and `shortUtilFees` are disjoint parts of the settlement credit:
+    /// `swapLpFees = lpFees - longUtilFees - shortUtilFees` (checked), so swap LP plus flooring dust sit in
+    /// `swapLpFees`. Do not add the util fields on top of a combined lpFees field.
     event MakerAdjusted(
-        uint256 posId,
+        uint256 indexed posId,
         address indexed owner,
         int128 marginDelta,
         int128 liquidityDelta,
         int256 funding,
+        uint256 swapLpFees,
         uint256 longUtilFees,
         uint256 shortUtilFees,
-        uint256 lpFees
+        BalanceDelta delta,
+        int256 pnl,
+        uint128 margin
     );
 
+    /// @dev Fee fields are disjoint; see MakerAdjusted. `margin` is post-backstop `pos.margin`.
     event MakerBackstopped(
-        uint256 posId,
+        uint256 indexed posId,
         uint128 marginIn,
         address posRecipient,
         int256 funding,
+        uint256 swapLpFees,
         uint256 longUtilFees,
         uint256 shortUtilFees,
-        uint256 lpFees
+        uint128 margin
     );
 
+    /// @dev Fee fields are disjoint; see MakerAdjusted. Full close always emits `margin = 0` (post-payout).
     event MakerClosed(
-        uint256 posId,
+        uint256 indexed posId,
         address indexed owner,
         int128 marginDelta,
         int128 liquidityDelta,
         int256 funding,
+        uint256 swapLpFees,
         uint256 longUtilFees,
         uint256 shortUtilFees,
-        uint256 lpFees
+        BalanceDelta delta,
+        int256 pnl,
+        uint128 margin
     );
 
+    /// @dev Fee fields are disjoint; see MakerAdjusted. `margin` is the live post-convert margin.
     event MakerConverted(
-        uint256 posId,
+        uint256 indexed posId,
         address indexed owner,
         int128 marginDelta,
         int128 liquidityDelta,
         int256 funding,
+        uint256 swapLpFees,
         uint256 longUtilFees,
         uint256 shortUtilFees,
-        uint256 lpFees
+        BalanceDelta delta,
+        int256 pnl,
+        uint128 margin
     );
 
-    event MakerLiquidated(uint256 indexed posId, uint128 liquidityAmount, uint256 liqFee);
+    event MakerLiquidated(uint256 indexed posId, address indexed feeRecipient, uint128 liquidityAmount, uint256 liqFee);
 
-    // `owner` is the recorded position owner (positionOwner[posId]); on liquidation `marginDelta`/`liquidityDelta` are 0
-    // since the liquidatee made no margin/liquidity request -- the forced amounts are in MakerLiquidated.
-    event MakerOpened(uint256 posId, address indexed owner);
+    /// @dev `owner` is the recorded position owner (`positionOwner[posId]`). `margin` is the posted margin;
+    /// `markPrice` is `snap.markPrice` at the open.
+    event MakerOpened(
+        uint256 indexed posId,
+        address indexed owner,
+        uint128 margin,
+        int24 tickLower,
+        int24 tickUpper,
+        uint128 liquidity,
+        uint256 markPrice
+    );
 
     event MarginTransferred(int128 marginDelta, uint128 totalMargin);
 
@@ -119,7 +149,8 @@ interface IPerp {
 
     event ProtocolFeeSynced(uint256 protocolFee);
 
-    event RatesAndEmasRefreshed(Rates rates, PricePair emas);
+    /// @dev `spots` is the `newSpots` pair the touch used; `lastMark` stays on `rates`.
+    event RatesAndEmasRefreshed(Rates rates, PricePair spots, PricePair emas);
 
     event SetBeacon(address indexed beacon);
 
@@ -148,20 +179,43 @@ interface IPerp {
     event SwapFeesRemovedFromMargin(uint256 feeAmount, uint128 totalMargin);
 
     event TakerAdjusted(
-        uint256 posId, address indexed owner, int128 marginDelta, SwapResult sr, int256 funding, uint256 utilFees
+        uint256 indexed posId,
+        address indexed owner,
+        int128 marginDelta,
+        SwapResult sr,
+        int256 funding,
+        uint256 utilFees,
+        BalanceDelta delta,
+        uint128 margin
     );
 
-    event TakerBackstopped(uint256 posId, uint128 marginIn, address posRecipient, int256 funding, uint256 utilFees);
+    event TakerBackstopped(
+        uint256 indexed posId,
+        uint128 marginIn,
+        address posRecipient,
+        int256 funding,
+        uint256 utilFees,
+        BalanceDelta delta,
+        uint128 margin
+    );
 
+    /// @dev Full close always emits `margin = 0` (post-payout).
     event TakerClosed(
-        uint256 posId, address indexed owner, int128 marginDelta, SwapResult sr, int256 funding, uint256 utilFees
+        uint256 indexed posId,
+        address indexed owner,
+        int128 marginDelta,
+        SwapResult sr,
+        int256 funding,
+        uint256 utilFees,
+        BalanceDelta delta,
+        uint128 margin
     );
 
-    event TakerLiquidated(uint256 indexed posId, uint128 perpAmount, uint256 liqFee);
+    event TakerLiquidated(uint256 indexed posId, address indexed feeRecipient, uint128 perpAmount, uint256 liqFee);
 
-    // `owner` is the recorded position owner (positionOwner[posId]); on liquidation `marginDelta` is 0 since the
-    // liquidatee made no margin request -- the forced perp amount is in TakerLiquidated.
-    event TakerOpened(uint256 posId, address indexed owner, uint128 margin, SwapResult sr);
+    /// @dev `owner` is the recorded position owner (`positionOwner[posId]`). `margin` is post-fee net margin,
+    /// not the raw deposit.
+    event TakerOpened(uint256 indexed posId, address indexed owner, uint128 margin, SwapResult sr);
 
     event TickDeleted(int24 tick);
 

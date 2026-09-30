@@ -47,7 +47,6 @@ library PerpUtilizationLogic {
             cap.short = (_capacity(poolId, uint160(upper), false) >> 64).toUint128();
         }
         s.cap = cap;
-        emit IPerp.CapacityUpdated(cap);
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -93,7 +92,8 @@ library PerpUtilizationLogic {
         }
     }
 
-    /// @notice Returns unsettled long/short utilization fees for `maker` (already included in combined `lpFees`).
+    /// @notice Returns unsettled long/short utilization fees for `maker`. These are disjoint from
+    /// swap-LP earnings: `swapLpFees = combinedLpFees - longUtilFees - shortUtilFees`.
     function utilFeesAccrued(PerpStorage storage s, Maker memory maker, int24 currentTick)
         external
         view

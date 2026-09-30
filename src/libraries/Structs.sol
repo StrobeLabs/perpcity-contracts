@@ -301,6 +301,8 @@ struct SwapResult {
     uint256 insuranceFeeAmt;
     // portion of protocol+creator+insurance fees credited to the fee fund after bad-debt repayment
     uint256 feeFundFeeAmt;
+    // protocolFeeAmt + creatorFeeAmt + insuranceFeeAmt - feeFundFeeAmt; never subtracted from totalMargin
+    uint256 badDebtRepaid;
 }
 
 /// @dev Read-only settled preview of a position's current economic state, returned by Perp.previewPosition.

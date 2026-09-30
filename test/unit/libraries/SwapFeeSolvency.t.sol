@@ -33,6 +33,7 @@ contract SwapFeeSolvencyHarness {
     {
         (sr.protocolFeeAmt, sr.creatorFeeAmt, sr.insuranceFeeAmt, sr.feeFundFeeAmt) =
             PerpAmmLogic.accrueSwapFees(s, volume, protocolFee, creatorFee, insuranceFee);
+        sr.badDebtRepaid = sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt - sr.feeFundFeeAmt;
         PerpLogic.removeSwapFeesFromMargin(s, sr);
     }
 
@@ -67,6 +68,7 @@ contract SwapFeeSolvencyTest is Test {
         SwapResult memory sr = harness.accrueAndRemove(VOLUME, PROTOCOL_FEE, CREATOR_FEE, INSURANCE_FEE);
 
         assertEq(sr.feeFundFeeAmt, NOMINAL_FEES, "net equals nominal when no bad debt");
+        assertEq(sr.badDebtRepaid, 0, "no bad debt repaid");
         assertEq(harness.solvencyState().totalMargin, 1000e6 - NOMINAL_FEES);
         FeeFund memory feeFund = harness.feeFund();
         assertEq(feeFund.protocolFees, 1e5);
@@ -95,6 +97,7 @@ contract SwapFeeSolvencyTest is Test {
         // protocol+creator (3e5): a third socialized to debt, remainder credited pro rata;
         // insurance (3e5): fully consumed by debt repayment
         assertEq(sr.feeFundFeeAmt, 2e5, "only the post-repayment portion is a live claim");
+        assertEq(sr.badDebtRepaid, 4e5, "badDebtRepaid is nominal minus live claims");
         FeeFund memory feeFund = harness.feeFund();
         assertEq(feeFund.protocolFees, 66666); // floor(2e5 * 1e5 / 3e5)
         assertEq(feeFund.creatorFees, 133334);
@@ -105,7 +108,7 @@ contract SwapFeeSolvencyTest is Test {
         assertEq(solvency.totalMargin, 100e6 - 2e5, "margin debited by live claims only");
 
         // conservation: nominal fees = live claims + bad debt repaid
-        assertEq(sr.feeFundFeeAmt + 4e5, NOMINAL_FEES);
+        assertEq(sr.feeFundFeeAmt + sr.badDebtRepaid, NOMINAL_FEES);
     }
 
     /// @dev M-05 regression: with `totalMargin` below the nominal fee amount and all fees consumed
@@ -117,6 +120,7 @@ contract SwapFeeSolvencyTest is Test {
         SwapResult memory sr = harness.accrueAndRemove(VOLUME, PROTOCOL_FEE, CREATOR_FEE, INSURANCE_FEE);
 
         assertEq(sr.feeFundFeeAmt, 0, "all fees diverted to bad debt");
+        assertEq(sr.badDebtRepaid, NOMINAL_FEES, "entire nominal fee repaid bad debt");
         SolvencyState memory solvency = harness.solvencyState();
         assertEq(solvency.totalMargin, 1000, "margin untouched, not wrapped");
         assertEq(solvency.badDebt, 1e12 - NOMINAL_FEES);

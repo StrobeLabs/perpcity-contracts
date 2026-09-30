@@ -339,7 +339,7 @@ contract LiquidateMakerTest is Base {
         vm.recordLogs();
         // the residual's close realizes no deficit
         vm.expectEmit(false, false, false, false, address(perp), 0);
-        emit IPerp.BadDebtAccounted(0, 0, 0, 0);
+        emit IPerp.BadDebtAccounted(0, 0, 0, 0, 0);
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, int256(pos.delta.amount0()).abs().toUint128());
         uint256 takerFee = _liqFeeFromLogs(address(perp), vm.getRecordedLogs(), IPerp.TakerLiquidated.selector);

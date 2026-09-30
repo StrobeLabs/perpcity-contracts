@@ -6,6 +6,7 @@ import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {PriceImpact} from "src/modules/PriceImpact.sol";
 import {Fees as RealFees} from "src/modules/Fees.sol";
 import {Pricing as RealPricing} from "src/modules/Pricing.sol";
@@ -13,8 +14,8 @@ import {Funding} from "src/modules/Funding.sol";
 import "src/libraries/Constants.sol";
 import "src/libraries/Structs.sol";
 
-/// @dev Pins MakerAdjusted / MakerConverted / MakerBackstopped longUtilFees and shortUtilFees to the
-/// utilization actually credited into that settlement's lpFees. Fails if those fields are hardcoded to 0.
+/// @dev Pins MakerAdjusted / MakerConverted / MakerBackstopped fee fields: swapLpFees, longUtilFees, and
+/// shortUtilFees are disjoint parts of the settlement credit (`swapLpFees + long + short == combined`).
 contract MakerUtilEventFeesTest is Base {
     using SafeTransferLib for address;
 
@@ -57,12 +58,11 @@ contract MakerUtilEventFeesTest is Base {
 
         vm.recordLogs();
         _adjustMaker(below, 0);
-        (uint256 longUtilFees, uint256 shortUtilFees, uint256 lpFees) = _decodeMakerAdjusted(vm.getRecordedLogs());
+        (uint256 swapLpFees, uint256 longUtilFees, uint256 shortUtilFees) = _decodeMakerAdjusted(vm.getRecordedLogs());
 
         assertGt(longUtilFees, 0, "longUtilFees must reflect long-side util");
         assertEq(shortUtilFees, 0, "below-price maker earns no short util");
-        assertEq(lpFees, pending, "lpFees is the combined credit used for margin");
-        assertLe(longUtilFees + shortUtilFees, lpFees, "util fields are a breakdown inside lpFees");
+        assertEq(swapLpFees + longUtilFees + shortUtilFees, pending, "disjoint parts sum to combined credit");
     }
 
     function test_MakerAdjusted_ReportsShortUtilFeesOnly() public {
@@ -75,12 +75,11 @@ contract MakerUtilEventFeesTest is Base {
 
         vm.recordLogs();
         _adjustMaker(above, 0);
-        (uint256 longUtilFees, uint256 shortUtilFees, uint256 lpFees) = _decodeMakerAdjusted(vm.getRecordedLogs());
+        (uint256 swapLpFees, uint256 longUtilFees, uint256 shortUtilFees) = _decodeMakerAdjusted(vm.getRecordedLogs());
 
         assertEq(longUtilFees, 0, "above-price maker earns no long util");
         assertGt(shortUtilFees, 0, "shortUtilFees must reflect short-side util");
-        assertEq(lpFees, pending, "lpFees is the combined credit used for margin");
-        assertLe(longUtilFees + shortUtilFees, lpFees, "util fields are a breakdown inside lpFees");
+        assertEq(swapLpFees + longUtilFees + shortUtilFees, pending, "disjoint parts sum to combined credit");
     }
 
     function test_MakerBackstopped_ReportsUtilFees() public {
@@ -101,10 +100,10 @@ contract MakerUtilEventFeesTest is Base {
         vm.recordLogs();
         perp.backstopMaker(midMakerId, BACKSTOP_MARGIN, address(this), EXPIRE_AFTER);
 
-        (uint256 longUtilFees, uint256 shortUtilFees, uint256 lpFees) = _decodeMakerBackstopped(vm.getRecordedLogs());
+        (uint256 swapLpFees, uint256 longUtilFees, uint256 shortUtilFees) =
+            _decodeMakerBackstopped(vm.getRecordedLogs());
         assertTrue(longUtilFees > 0 || shortUtilFees > 0, "backstop must report util earned this settlement");
-        assertEq(lpFees, pending, "lpFees is the combined credit");
-        assertLe(longUtilFees + shortUtilFees, lpFees);
+        assertEq(swapLpFees + longUtilFees + shortUtilFees, pending, "disjoint parts sum to combined credit");
         assertTrue(supportMakerId != 0);
     }
 
@@ -124,12 +123,15 @@ contract MakerUtilEventFeesTest is Base {
         vm.recordLogs();
         perp.liquidateMaker(midMakerId, address(this), fullMakerLiquidity(midMakerId));
 
-        (bool converted, uint256 longUtilFees, uint256 shortUtilFees, uint256 lpFees) =
-            _decodeMakerConverted(vm.getRecordedLogs());
-        if (!converted) (longUtilFees, shortUtilFees, lpFees) = _decodeMakerClosed(vm.getRecordedLogs());
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        (bool converted, uint256 swapLpFees, uint256 longUtilFees, uint256 shortUtilFees) = _decodeMakerConverted(logs);
+        uint128 closedMargin;
+        if (!converted) {
+            (swapLpFees, longUtilFees, shortUtilFees, closedMargin) = _decodeMakerClosed(logs);
+            assertEq(closedMargin, 0, "full close margin is post-payout 0");
+        }
         assertTrue(longUtilFees > 0 || shortUtilFees > 0, "liquidation must report util fees");
-        assertEq(lpFees, pending, "lpFees is the combined credit");
-        assertLe(longUtilFees + shortUtilFees, lpFees);
+        assertEq(swapLpFees + longUtilFees + shortUtilFees, pending, "disjoint parts sum to combined credit");
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -177,50 +179,50 @@ contract MakerUtilEventFeesTest is Base {
     function _decodeMakerAdjusted(Vm.Log[] memory logs)
         internal
         view
-        returns (uint256 longUtilFees, uint256 shortUtilFees, uint256 lpFees)
+        returns (uint256 swapLpFees, uint256 longUtilFees, uint256 shortUtilFees)
     {
         (, Vm.Log memory log, bool ok) = _logBySig(logs, IPerp.MakerAdjusted.selector);
         assertTrue(ok, "MakerAdjusted emitted");
-        (,,,, uint256 longU, uint256 shortU, uint256 lp) =
-            abi.decode(log.data, (uint256, int128, int128, int256, uint256, uint256, uint256));
-        return (longU, shortU, lp);
+        (,,, uint256 swapLp, uint256 longU, uint256 shortU,,,) =
+            abi.decode(log.data, (int128, int128, int256, uint256, uint256, uint256, BalanceDelta, int256, uint128));
+        return (swapLp, longU, shortU);
     }
 
     function _decodeMakerBackstopped(Vm.Log[] memory logs)
         internal
         view
-        returns (uint256 longUtilFees, uint256 shortUtilFees, uint256 lpFees)
+        returns (uint256 swapLpFees, uint256 longUtilFees, uint256 shortUtilFees)
     {
         (, Vm.Log memory log, bool ok) = _logBySig(logs, IPerp.MakerBackstopped.selector);
         assertTrue(ok, "MakerBackstopped emitted");
-        (,,, int256 funding, uint256 longU, uint256 shortU, uint256 lp) =
-            abi.decode(log.data, (uint256, uint128, address, int256, uint256, uint256, uint256));
+        (,, int256 funding, uint256 swapLp, uint256 longU, uint256 shortU,) =
+            abi.decode(log.data, (uint128, address, int256, uint256, uint256, uint256, uint128));
         funding;
-        return (longU, shortU, lp);
+        return (swapLp, longU, shortU);
     }
 
     function _decodeMakerConverted(Vm.Log[] memory logs)
         internal
         view
-        returns (bool found, uint256 longUtilFees, uint256 shortUtilFees, uint256 lpFees)
+        returns (bool found, uint256 swapLpFees, uint256 longUtilFees, uint256 shortUtilFees)
     {
         (, Vm.Log memory log, bool ok) = _logBySig(logs, IPerp.MakerConverted.selector);
         if (!ok) return (false, 0, 0, 0);
-        (,,,, uint256 longU, uint256 shortU, uint256 lp) =
-            abi.decode(log.data, (uint256, int128, int128, int256, uint256, uint256, uint256));
-        return (true, longU, shortU, lp);
+        (,,, uint256 swapLp, uint256 longU, uint256 shortU,,,) =
+            abi.decode(log.data, (int128, int128, int256, uint256, uint256, uint256, BalanceDelta, int256, uint128));
+        return (true, swapLp, longU, shortU);
     }
 
     function _decodeMakerClosed(Vm.Log[] memory logs)
         internal
         view
-        returns (uint256 longUtilFees, uint256 shortUtilFees, uint256 lpFees)
+        returns (uint256 swapLpFees, uint256 longUtilFees, uint256 shortUtilFees, uint128 margin)
     {
         (, Vm.Log memory log, bool ok) = _logBySig(logs, IPerp.MakerClosed.selector);
         assertTrue(ok, "MakerClosed emitted");
-        (,,,, uint256 longU, uint256 shortU, uint256 lp) =
-            abi.decode(log.data, (uint256, int128, int128, int256, uint256, uint256, uint256));
-        return (longU, shortU, lp);
+        (,,, uint256 swapLp, uint256 longU, uint256 shortU,,, uint128 m) =
+            abi.decode(log.data, (int128, int128, int256, uint256, uint256, uint256, BalanceDelta, int256, uint128));
+        return (swapLp, longU, shortU, m);
     }
 
     function _logBySig(Vm.Log[] memory logs, bytes32 sig)
