@@ -249,6 +249,57 @@ contract MakerValuationTest is Base {
     }
 
     /*//////////////////////////////////////////////////////////////////////////
+                           MARK-BASED MAKER LIQUIDATION FEE
+    //////////////////////////////////////////////////////////////////////////*/
+
+    /// @dev A sell that fills the range with perps must not inflate the nominal maker liquidation fee. Fee inventory
+    /// is taken at the mark clamped into the range; live equity and live value stay on the pool. Crossing history puts
+    /// the victim on the debt floor so a full mark-based removal returns no perps (range entirely below the mark) and
+    /// the fee is zero. Init is lowered only long enough to withdraw to the 90.25% cushion, then restored — the
+    /// position is allowed to sit between liq and init until the next voluntary action.
+    function test_makerLiqFee_PoolPushCannotInflateFeeOrCreateEligibility() public {
+        uint256 victim = _openVictim(2 * VICTIM_UNIT);
+        _crossWithPartialExit(victim, VICTIM_UNIT);
+
+        updateBeacon(INITIAL_INDEX * 10059 / 10000);
+        uint256 mark = perp.previewPosition(victim).markPrice;
+        _moveTo(uint160(mark.mulSqrt(Q96)), trader);
+        (int24 tickAbove,,,) = perp.poolState();
+        assertGt(tickAbove, VICTIM_UPPER, "pool must sit above the victim range");
+
+        // Admit a withdraw to the issue's 90.25% cushion, then restore init above liq.
+        ratios.setMakerMarginRatios(0.9025e6, 0.9e6, 0.8e6);
+        _withdrawToHealth(victim, 0.9025e6);
+        ratios.setMakerMarginRatios(1e6, 0.9e6, 0.8e6);
+
+        PositionPreview memory atMark = perp.previewPosition(victim);
+        assertEq(atMark.nominalLiqFee, 0, "mark-based full close fee must be 0 above the range");
+        assertFalse(atMark.liquidatable, "cushion above liq must not be liquidatable at the mark");
+        uint256 healthAtMark = _health(atMark);
+
+        _moveTo(TickMath.getSqrtPriceAtTick(VICTIM_LOWER - 30), attacker);
+
+        PositionPreview memory pushed = perp.previewPosition(victim);
+        assertEq(pushed.markPrice, atMark.markPrice, "the mark is fixed");
+        assertEq(pushed.value, atMark.value, "debt floor keeps value fixed");
+        assertGe(_health(pushed), healthAtMark, "raw health must not fall on the push");
+        assertEq(pushed.nominalLiqFee, 0, "push must not inflate the mark-based fee");
+        assertFalse(pushed.liquidatable, "push must not create liquidation eligibility");
+
+        uint128 liquidity = perp.makerDetails(victim).liquidity;
+        vm.expectRevert(Errors.NotLiquidatable.selector);
+        vm.prank(LIQUIDATOR);
+        perp.liquidateMaker(victim, LIQUIDATION_FEE_RECIPIENT, liquidity);
+
+        assertFalse(perp.previewPosition(victim).liquidatable, "preview must match the reverted liquidate");
+        assertEq(
+            perp.previewPosition(victim).nominalLiqFee,
+            atMark.nominalLiqFee,
+            "preview nominal fee is the mark-based full-close fee"
+        );
+    }
+
+    /*//////////////////////////////////////////////////////////////////////////
                                       HELPERS
     //////////////////////////////////////////////////////////////////////////*/
 
@@ -289,6 +340,17 @@ contract MakerValuationTest is Base {
         vm.prank(perp.positionOwner(victim));
         perp.adjustMaker(AdjustMakerParams(victim, 0, -int128(removed), 0, 0, EXPIRE_AFTER));
         _moveTo(uint160(openingMark.mulSqrt(Q96)), trader);
+    }
+
+    /// @dev Withdraws toward a target cash-backed health (= admission / value), less 1 USDC. The live init ratio
+    /// must already admit that level — lower it first if the target sits between liq and the configured init.
+    function _withdrawToHealth(uint256 posId, uint256 health) internal {
+        PositionPreview memory pv = perp.previewPosition(posId);
+        int256 admission = pv.unrealizedPnl < 0 ? pv.settledMargin + pv.unrealizedPnl : pv.settledMargin;
+        int256 excess = admission - pv.value.fullMulDiv(health, E6).toInt256() - 1e6;
+        if (excess <= 0) return;
+        vm.prank(perp.positionOwner(posId));
+        perp.adjustMaker(AdjustMakerParams(posId, -excess.toInt128(), 0, 0, 0, EXPIRE_AFTER));
     }
 
     /// @dev Withdraws all margin the initial-margin gate admits, less 1 USDC.

@@ -55,7 +55,7 @@ import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SignedFixedPointMathLib} from "./SignedFixedPointMathLib.sol";
 import {SafeBeaconIndex} from "./SafeBeaconIndex.sol";
-import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {BalanceDelta as Delta, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 
 /// @dev OVERVIEW
@@ -678,6 +678,29 @@ library PerpLogic {
     {
         feeBase = valBefore.zeroFloorSub(valAfter);
         if (pnlBefore > pnlAfter) feeBase = feeBase.zeroFloorSub((pnlBefore - pnlAfter).toUint256());
+    }
+
+    /// @dev Nominal maker liquidation fee base for removing `liquidityAmount`. Inventory is taken at the mark
+    /// clamped into the range, not at the live pool price. Settlement still uses real modifyLiquidity amounts;
+    /// only the fee uses this hypothetical so a same-block pool push cannot inflate the reward.
+    function makerMarkLiqFeeBase(
+        Delta delta,
+        uint160 sqrtPriceL,
+        uint160 sqrtPriceU,
+        uint128 liquidity,
+        uint128 liquidityAmount,
+        uint256 markP
+    ) internal pure returns (uint256 feeBase) {
+        uint160 sqrtMark = uint160(markP.mulSqrt(Q96).clamp(sqrtPriceL, sqrtPriceU));
+        (uint256 valBefore, int256 pnlBefore) = valPnl(delta, sqrtMark, sqrtPriceL, sqrtPriceU, liquidity, markP);
+        (uint256 perps, uint256 usd) =
+            LiquidityAmounts.getAmountsForLiquidity(sqrtMark, sqrtPriceL, sqrtPriceU, liquidityAmount);
+        Delta afterDelta = delta + toBalanceDelta(perps.toInt128(), usd.toInt128());
+        uint128 liqAfter = liquidity - liquidityAmount;
+        (uint256 valAfter, int256 pnlAfter) = liqAfter == 0
+            ? valPnl(afterDelta, markP)
+            : valPnl(afterDelta, sqrtMark, sqrtPriceL, sqrtPriceU, liqAfter, markP);
+        feeBase = makerLiqFeeBase(valBefore, pnlBefore, valAfter, pnlAfter);
     }
 
     /*//////////////////////////////////////////////////////////////////////////

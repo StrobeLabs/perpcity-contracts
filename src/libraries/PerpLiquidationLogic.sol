@@ -48,6 +48,10 @@ library PerpLiquidationLogic {
 
         (uint256 valBefore, int256 pnlBefore) =
             PerpLogic.valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
+        // Fee base is mark-clamped inventory for this removal size; live valPnl stays for equity and the health
+        // denominator so a pool push cannot inflate the nominal fee.
+        uint256 markFeeBase =
+            PerpLogic.makerMarkLiqFeeBase(pos.delta, sqrtPl, sqrtPu, oldLiquidity, liquidityAmount, snap.markPrice);
         MakerFunding memory makerFunding = PerpLogic.makerCumlFunding(s, maker.tickLower, maker.tickUpper, snap.tick);
         int256 funding = PerpLogic.makerFundingAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
         uint256 lpFeeGrowthInsideX128 = PerpLogic.lpFeeGrowthInside(s, maker.tickLower, maker.tickUpper, snap.tick);
@@ -89,8 +93,7 @@ library PerpLiquidationLogic {
             (valAfter, pnlAfter) = (residualVal, residualPnl);
         }
 
-        int256 liqFeeAmt = PerpLogic.makerLiqFeeBase(valBefore, pnlBefore, valAfter, pnlAfter)
-            .fullMulDiv(s.modules.fees.liqFee(), E6).toInt256();
+        int256 liqFeeAmt = markFeeBase.fullMulDiv(s.modules.fees.liqFee(), E6).toInt256();
         int256 equityBefore = marginBeforeLiqFee + pnlBefore;
         (, uint24 liqMr,) = s.modules.marginRatios.makerMarginRatios();
         require(!PerpLogic.isHealthy(equityBefore - liqFeeAmt, valBefore, liqMr), Errors.NotLiquidatable());

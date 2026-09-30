@@ -196,7 +196,14 @@ abstract contract FlowAccounting is Setup {
         );
         uint256 feeBase = f.maker.liquidity == 0
             ? f.amount.fullMulDiv(f.preview.markPrice, Q96)
-            : PerpLogic.makerLiqFeeBase(f.preview.value, f.preview.unrealizedPnl, value, pnl);
+            : PerpLogic.makerMarkLiqFeeBase(
+                f.position.delta,
+                TickMath.getSqrtPriceAtTick(f.maker.tickLower),
+                TickMath.getSqrtPriceAtTick(f.maker.tickUpper),
+                f.maker.liquidity,
+                uint128(f.amount),
+                f.preview.markPrice
+            );
         uint256 nominalFee = feeBase.fullMulDiv(perp.modules().fees.liqFee(), E6);
         int256 equity = f.preview.settledMargin - int256(swapFees) + pnl;
         uint256 fee = f.maker.liquidity == 0

@@ -38,7 +38,7 @@ library PerpPreviewLogic {
         uint256 val;
         int256 pnl;
         uint256 fullLiqVal;
-        int256 fullLiqPnl;
+        uint256 markFeeBase;
         if (maker.liquidity != 0) {
             pv.isMaker = true;
             uint160 sqrtPl = TickMath.getSqrtPriceAtTick(maker.tickLower);
@@ -62,11 +62,14 @@ library PerpPreviewLogic {
             pv.pendingFunding = funding;
             pv.settledMargin = pos.margin.toInt256() + pv.pendingLpFees.toInt256() - funding;
             (val, pnl) = PerpLogic.valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
-            // Include both principal legs so preview matches the write path's PnL adjustment.
+            // Live residual for the payable-fee cap; the nominal fee uses mark-clamped inventory below.
             (uint256 perps, uint256 usd) =
                 LiqAmts.getAmountsForLiquidity(snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity);
-            (fullLiqVal, fullLiqPnl) =
+            (fullLiqVal,) =
                 PerpLogic.valPnl(pos.delta + toBalanceDelta(perps.toInt128(), usd.toInt128()), snap.markPrice);
+            markFeeBase = PerpLogic.makerMarkLiqFeeBase(
+                pos.delta, sqrtPl, sqrtPu, maker.liquidity, maker.liquidity, snap.markPrice
+            );
         } else {
             (int256 total, int256 funding, uint256 util) = PerpLogic.takerFeesAccrued(cumls, s.takers[posId], pos);
             pv.pendingFunding = funding;
@@ -81,7 +84,7 @@ library PerpPreviewLogic {
         pv.equity = pv.settledMargin + pnl;
 
         uint256 nominalLiqFee = pv.isMaker
-            ? PerpLogic.makerLiqFeeBase(val, pnl, fullLiqVal, fullLiqPnl).fullMulDiv(s.modules.fees.liqFee(), E6)
+            ? markFeeBase.fullMulDiv(s.modules.fees.liqFee(), E6)
             : pos.delta.amount0().abs().fullMulDiv(snap.markPrice, Q96).fullMulDiv(s.modules.fees.liqFee(), E6);
         pv.nominalLiqFee = nominalLiqFee;
         // Mirrors liquidateMaker: the residual's taker liquidation buffer is reserved first (fullLiqVal is zero for
