@@ -224,7 +224,9 @@ abstract contract FlowAccounting is Setup {
         uint256 fee = f.maker.liquidity == 0
             ? (equity <= 0 ? 0 : nominalFee.min(uint256(equity)))
             : nominalFee.min(f.preview.payableLiqFee);
-        bool fullClose = remainingLiquidity == 0 && a0 == 0;
+        // A full taker liquidation closes even if it writes off an unfilled remainder (valued in pnl).
+        bool fullClose =
+            f.maker.liquidity == 0 ? f.amount == _abs(f.position.delta.amount0()) : remainingLiquidity == 0 && a0 == 0;
         if (fullClose && equity < 0) {
             uint256 deficit = uint256(-equity);
             uint256 consumed = deficit.min(f.insurance);

@@ -122,6 +122,26 @@ library PerpTickLogic {
         }
     }
 
+    /// @dev Highest price at or below `sqrtCap` up to which a buy still takes liquidity (`sqrtPrice` if none).
+    function topOfBook(PoolId poolId, int24 tick, uint160 sqrtPrice, uint128 liquidity, uint160 sqrtCap)
+        internal
+        view
+        returns (uint160 top)
+    {
+        top = sqrtPrice;
+        while (true) {
+            (int24 nextTick, bool initialized) = nextInitializedTickWithinOneWord(poolId, tick, false);
+            uint160 nextSqrtPrice = TickMath.getSqrtPriceAtTick(nextTick);
+            if (nextSqrtPrice >= sqrtCap) return liquidity == 0 ? top : sqrtCap;
+            if (initialized) {
+                (, int128 liquidityNet) = StateLibrary.getTickLiquidity(POOL_MANAGER, poolId, nextTick);
+                liquidity = LiquidityMath.addDelta(liquidity, liquidityNet);
+                if (liquidity == 0) top = nextSqrtPrice;
+            }
+            tick = nextTick;
+        }
+    }
+
     /*//////////////////////////////////////////////////////////////////////////
                                       PRIVATE
     //////////////////////////////////////////////////////////////////////////*/

@@ -195,9 +195,10 @@ import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol
 ///
 /// That guarantee covers the checks, not the fill: V4 rounds each swap segment in the pool's favour, so
 /// executable short-close (buy) depth can sit a few atoms below shortCloseX64 (a gap that grows with swap count),
-/// while the long-close (sell) side is only ever understated. A full short close or liquidation at exact
+/// while the long-close (sell) side is only ever understated. A full short close at exact
 /// oi.short == floor(shortCloseX64) can then fail its all-or-nothing fill; closing a few atoms less, or adding
-/// a sliver of above-price liquidity, restores it.
+/// a sliver of above-price liquidity, restores it. A full short liquidation instead writes the unfilled atoms off
+/// at mark, as long as the ledger still covers the pool's real inventory (fundingState.inventoryX96).
 ///
 /// @dev TRUST ASSUMPTIONS
 /// Modules are trusted market configuration. A malicious or misconfigured module can affect mark price, funding,
@@ -401,7 +402,7 @@ library PerpLogic {
         // Transfer margin to this protocol.
         transferMargin(s, p.margin.toInt128(), address(this));
 
-        SwapResult memory sr = PerpAmmLogic.swap(s, poolId, p.perpDelta, snap);
+        SwapResult memory sr = PerpAmmLogic.swap(s, poolId, p.perpDelta, snap, false);
         _checkTakerAmountLimits(sr.delta, p.amt1Limit);
         require(sr.totalFeeAmt.toUint256() <= p.maxTotalFee, Errors.MaxTotalFeeExceeded());
 
@@ -445,7 +446,7 @@ library PerpLogic {
 
         if (p.marginDelta > 0) transferMargin(s, p.marginDelta, msg.sender);
 
-        SwapResult memory sr = PerpAmmLogic.swap(s, poolId, p.perpDelta, snap);
+        SwapResult memory sr = PerpAmmLogic.swap(s, poolId, p.perpDelta, snap, false);
         _checkTakerAmountLimits(sr.delta, p.amt1Limit);
         require(sr.totalFeeAmt.toUint256() <= p.maxTotalFee, Errors.MaxTotalFeeExceeded());
 

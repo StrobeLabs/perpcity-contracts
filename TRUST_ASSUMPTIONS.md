@@ -586,3 +586,10 @@ re-running section 2.1. Direct callers are not bound by off-chain admission limi
 
 Maker liquidation removes liquidity and does not take this swap. Residual taker exposure is closed later by
 `liquidateTaker`.
+
+### 4.15 A full short liquidation writes off what the book cannot fill
+
+V4 rounds each swap segment in the pool's favour, so the physical ledger's short-close depth can exceed what the
+book fills. A full short liquidation therefore stops at the top of the in-band book and closes the unfilled
+remainder at mark through `accountBadDebt`, but only while the ledger still covers the pool's real above-price
+inventory; otherwise it reverts `PriceImpactTooHigh` (section 4.1). Voluntary closes stay all-or-nothing.
