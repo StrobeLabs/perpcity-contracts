@@ -147,8 +147,16 @@ interface IPerp {
     /// MarginTransferred, the last totalMargin-bearing event in a transaction is the final total.
     event SwapFeesRemovedFromMargin(uint256 feeAmount, uint128 totalMargin);
 
+    /// @dev `foldedQuote` is the close-hop inventory folded into margin on a side flip
+    /// (`oldQuote + closeAmount1`); every other emit, including liquidations, passes 0.
     event TakerAdjusted(
-        uint256 posId, address indexed owner, int128 marginDelta, SwapResult sr, int256 funding, uint256 utilFees
+        uint256 posId,
+        address indexed owner,
+        int128 marginDelta,
+        SwapResult sr,
+        int256 funding,
+        uint256 utilFees,
+        int256 foldedQuote
     );
 
     event TakerBackstopped(uint256 posId, uint128 marginIn, address posRecipient, int256 funding, uint256 utilFees);

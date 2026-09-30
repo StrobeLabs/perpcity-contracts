@@ -131,6 +131,12 @@ struct PerpStorage {
                                POSITION STATE
 //////////////////////////////////////////////////////////////////////////*/
 
+/// @dev One cash-backed inventory fragment for taker admission. Empty when amount0 == 0.
+struct AdmissionLeg {
+    int128 amount0;
+    int128 amount1;
+}
+
 /// @dev Maker-specific state for an active liquidity range.
 struct Maker {
     int24 tickLower;
@@ -156,6 +162,20 @@ struct Position {
     /// @dev Fractional base balance used only for funding, in base atoms times 2^96. It survives maker
     /// conversion; delta remains the raw pool balance used for PnL, margin, capacity, and execution.
     int256 fundingBaseX96;
+    /// @dev Taker admission inventory fragments. Makers leave both empty. Sum of amount0 equals
+    /// delta.amount0; amount1 may lag delta.amount1 by a non-negative admissionGap.
+    AdmissionLeg leg0;
+    AdmissionLeg leg1;
+}
+
+/// @dev Pre-trade inputs for PriceImpact.sqrtPriceBounds. Frozen for the whole action so a flip's open
+/// hop can rebuild snap's tick cursor without changing the impact band.
+struct ImpactInputs {
+    uint256 ammPrice;
+    uint256 index;
+    uint256 emaAmmPrice;
+    uint256 emaIndex;
+    uint256 markPrice;
 }
 
 /// @dev Taker-specific checkpoints for utilization fees.

@@ -278,7 +278,16 @@ contract LiquidateTakerTest is Base {
         vm.recordLogs();
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
-        uint256 eventFee = _liqFeeFromLogs(address(perp), vm.getRecordedLogs(), IPerp.TakerLiquidated.selector);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        uint256 eventFee = _liqFeeFromLogs(address(perp), logs, IPerp.TakerLiquidated.selector);
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] == IPerp.TakerAdjusted.selector) {
+                (,,,,, int256 foldedQuote) =
+                    abi.decode(logs[i].data, (uint256, int128, SwapResult, int256, uint256, int256));
+                assertEq(foldedQuote, 0, "liquidateTaker foldedQuote");
+                break;
+            }
+        }
 
         Position memory taker1PosAfter = position(perp, taker1PosId);
         assertEq(taker1PosAfter.delta.amount0(), taker1PosBefore.delta.amount0() - int128(perpAmount));

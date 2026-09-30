@@ -138,19 +138,48 @@ abstract contract FlowAccounting is Setup {
         // removeReserve.
         uint256 swapFees;
         uint256 feeMarginDebit;
+        bool flipFeesSettled;
         if (swap && d0 != 0) {
+            // Single-hop volume is |d1|. A flip (close then reopen) charges fees on each hop's quote, so
+            // |closeQuote| + |openQuote| — net |d1| cancels when the hops oppose. Increases stay one hop.
             uint256 volume = _abs(d1);
-            uint256 protocol = volume.fullMulDivUp(perp.protocolFee(), E6);
-            uint256 creator = volume.fullMulDivUp(f.cFeeRate, E6);
-            uint256 insurance = volume.fullMulDivUp(f.insFeeRate, E6);
-            swapFees = protocol + creator + insurance + _lpFee(f);
-            uint256 liveFees = _haircut(f, protocol + creator);
-            uint256 liveProtocol = protocol + creator == 0 ? 0 : liveFees.fullMulDiv(protocol, protocol + creator);
-            f.protocolFees += liveProtocol;
-            f.creatorFees += liveFees - liveProtocol;
-            uint256 liveInsurance = _insuranceIn(f, insurance);
-            store.addInsuranceIn(insurance);
-            feeMarginDebit = liveFees + liveInsurance;
+            if (f.selector == Perp.adjustTaker.selector) {
+                int256 oldPerp = int256(f.position.delta.amount0());
+                int256 newPerp = oldPerp + d0;
+                if (oldPerp != 0 && newPerp != 0 && (oldPerp < 0) != (newPerp < 0)) {
+                    int256 openQuote = int256(perp.positions(f.posId).delta.amount1());
+                    uint256 closeVolume = _abs(d1 - openQuote);
+                    uint256 openVolume = _abs(openQuote);
+                    // Close-hop fees, reserve realization, margin withdrawal, then open-hop fees.
+                    // Those hops debit margin immediately; a single-hop swap defers its debit below.
+                    swapFees = _predictSwapFees(f, closeVolume);
+                    if (f.preview.pendingReserveUtil != 0) {
+                        uint256 insuranceCredit = _insuranceIn(f, f.preview.pendingReserveUtil);
+                        f.margin -= insuranceCredit;
+                        f.preview.pendingReserveUtil = 0;
+                    }
+                    if (f.marginDelta < 0) {
+                        _payout(f, uint256(-int256(f.marginDelta)));
+                        f.marginDelta = 0;
+                    }
+                    swapFees += _predictSwapFees(f, openVolume);
+                    swapFees += _lpFee(f);
+                    flipFeesSettled = true;
+                }
+            }
+            if (!flipFeesSettled) {
+                uint256 protocol = volume.fullMulDivUp(perp.protocolFee(), E6);
+                uint256 creator = volume.fullMulDivUp(f.cFeeRate, E6);
+                uint256 insurance = volume.fullMulDivUp(f.insFeeRate, E6);
+                swapFees = protocol + creator + insurance + _lpFee(f);
+                uint256 liveFees = _haircut(f, protocol + creator);
+                uint256 liveProtocol = protocol + creator == 0 ? 0 : liveFees.fullMulDiv(protocol, protocol + creator);
+                f.protocolFees += liveProtocol;
+                f.creatorFees += liveFees - liveProtocol;
+                uint256 liveInsurance = _insuranceIn(f, insurance);
+                store.addInsuranceIn(insurance);
+                feeMarginDebit = liveFees + liveInsurance;
+            }
         }
 
         uint256 reserveMarginDebit;
@@ -230,6 +259,21 @@ abstract contract FlowAccounting is Setup {
         f.margin -= reserveMarginDebit;
         if (fullClose && equity >= 0) _payout(f, uint256(equity) - fee);
         _payout(f, fee);
+    }
+
+    /// @dev Predicts protocol/creator/insurance fees and their debt/insurance side effects for one hop's quote volume.
+    function _predictSwapFees(Flow memory f, uint256 volume) private returns (uint256) {
+        uint256 protocol = volume.fullMulDivUp(perp.protocolFee(), E6);
+        uint256 creator = volume.fullMulDivUp(f.cFeeRate, E6);
+        uint256 insurance = volume.fullMulDivUp(f.insFeeRate, E6);
+        uint256 liveFees = _haircut(f, protocol + creator);
+        uint256 liveProtocol = protocol + creator == 0 ? 0 : liveFees.fullMulDiv(protocol, protocol + creator);
+        f.protocolFees += liveProtocol;
+        f.creatorFees += liveFees - liveProtocol;
+        uint256 liveInsurance = _insuranceIn(f, insurance);
+        store.addInsuranceIn(insurance);
+        f.margin -= liveFees + liveInsurance;
+        return protocol + creator + insurance;
     }
 
     function _haircut(Flow memory f, uint256 amount) private returns (uint256) {

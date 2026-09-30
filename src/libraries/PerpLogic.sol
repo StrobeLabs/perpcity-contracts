@@ -22,10 +22,12 @@ import {
 import {
     AdjustMakerParams,
     AdjustTakerParams,
+    AdmissionLeg,
     Capacity,
     Cumulatives,
     FeeFund,
     FundingState,
+    ImpactInputs,
     Maker,
     MakerFunding,
     OpenInterest,
@@ -43,6 +45,7 @@ import {
 } from "./Structs.sol";
 import {IPricing} from "../interfaces/modules/IPricing.sol";
 import {PerpAmmLogic} from "./PerpAmmLogic.sol";
+import {PerpAdmissionLogic} from "./PerpAdmissionLogic.sol";
 import {PerpUtilizationLogic} from "./PerpUtilizationLogic.sol";
 import {PerpTickLogic} from "./PerpTickLogic.sol";
 import {PerpFundingLogic} from "./PerpFundingLogic.sol";
@@ -55,7 +58,7 @@ import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SignedFixedPointMathLib} from "./SignedFixedPointMathLib.sol";
 import {SafeBeaconIndex} from "./SafeBeaconIndex.sol";
-import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {BalanceDelta as Delta, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 
 /// @dev OVERVIEW
@@ -149,8 +152,11 @@ import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol
 /// branch instead uses cash-backed admission equity (admissionEquity): settled margin plus only the negative part of
 /// the post-action unrealized PnL. Unrealized profit is never initial-margin collateral, whichever action created it
 /// and however many calls ago, so a dislocated AMM cannot mint opening collateral and splitting an open across calls
-/// cannot launder the first call's basis into the next; losses always count. Voluntary maker-to-taker conversion
-/// applies the same admission equity against the taker initial ratio. Full closes settle normally, outside the gate.
+/// cannot launder the first call's basis into the next; losses always count. Taker positions keep up to two admission
+/// legs so a same-side increase's favourable fill cannot cancel a prior loss; a side flip closes into margin then
+/// opens the target on the same posId and admits on the new leg alone. Repair still compares ordinary economic equity.
+/// Voluntary maker-to-taker conversion applies the same admission equity against the taker initial ratio. Full closes
+/// settle normally, outside the gate.
 ///
 /// Liquidation is permissionless once a position falls below the liquidation threshold and pays the liquidator a fee
 /// from position margin. Maker fees apply to value removed, excluding PnL lost to V4 withdrawal rounding; residual
@@ -239,8 +245,14 @@ library PerpLogic {
         _checkCapacityIncrement(cap);
         updatePhysicalCapacity(s, longX64, shortX64, true);
 
-        Position memory pos =
-            Position({delta: delta, margin: p.margin, lastCumlFundingX96: s.cumls.fundingX96, fundingBaseX96: 0});
+        Position memory pos = Position({
+            delta: delta,
+            margin: p.margin,
+            lastCumlFundingX96: s.cumls.fundingX96,
+            fundingBaseX96: 0,
+            leg0: AdmissionLeg({amount0: 0, amount1: 0}),
+            leg1: AdmissionLeg({amount0: 0, amount1: 0})
+        });
         pos.fundingBaseX96 += PerpFundingLogic.changeLiquidity(
             s.fundingState, snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity.toInt128()
         );
@@ -264,7 +276,8 @@ library PerpLogic {
             preEquity: 0,
             preVal: 0,
             postMargin: p.margin.toInt256(),
-            postPnl: pnl,
+            admissionPnl: pnl,
+            realPnl: pnl,
             postVal: val
         });
 
@@ -340,7 +353,8 @@ library PerpLogic {
                 preEquity: preSettledMargin + prePnl,
                 preVal: preVal,
                 postMargin: pos.margin.toInt256(),
-                postPnl: pnl,
+                admissionPnl: pnl,
+                realPnl: pnl,
                 postVal: val
             });
 
@@ -367,6 +381,7 @@ library PerpLogic {
                 require(isHealthy(takerAdmissionEquity, val, takerInitMr), Errors.MarginRatioTooLow());
 
                 Taker memory taker = currentTaker(s);
+                pos = PerpAdmissionLogic.setSingleLeg(pos);
 
                 s.positions[p.posId] = pos;
                 s.takers[p.posId] = taker;
@@ -405,7 +420,14 @@ library PerpLogic {
         // Transfer margin to this protocol.
         transferMargin(s, p.margin.toInt128(), address(this));
 
-        SwapResult memory sr = PerpAmmLogic.swap(s, poolId, p.perpDelta, snap);
+        ImpactInputs memory impactInputs = ImpactInputs({
+            ammPrice: snap.spots.ammPrice,
+            index: snap.spots.index,
+            emaAmmPrice: snap.emas.ammPrice,
+            emaIndex: snap.emas.index,
+            markPrice: snap.markPrice
+        });
+        SwapResult memory sr = PerpAmmLogic.swap(s, poolId, p.perpDelta, snap, true, snap.sqrtAmmPrice, impactInputs);
         _checkTakerAmountLimits(sr.delta, p.amt1Limit);
         require(sr.totalFeeAmt.toUint256() <= p.maxTotalFee, Errors.MaxTotalFeeExceeded());
 
@@ -418,9 +440,12 @@ library PerpLogic {
             delta: sr.delta,
             margin: netMargin.toUint256().toUint128(),
             lastCumlFundingX96: s.cumls.fundingX96,
-            fundingBaseX96: 0
+            fundingBaseX96: 0,
+            leg0: AdmissionLeg({amount0: 0, amount1: 0}),
+            leg1: AdmissionLeg({amount0: 0, amount1: 0})
         });
         PerpFundingLogic.changeBase(s.fundingState, pos, int256(sr.delta.amount0()) * INT_Q96);
+        pos = PerpAdmissionLogic.setSingleLeg(pos);
         s.positions[posId] = pos;
         s.takers[posId] = currentTaker(s);
 
@@ -433,80 +458,13 @@ library PerpLogic {
             preEquity: 0,
             preVal: 0,
             postMargin: netMargin,
-            postPnl: pnl,
+            admissionPnl: pnl,
+            realPnl: pnl,
             postVal: val
         });
 
         removeSwapFeesFromMargin(s, sr);
         emit IPerp.TakerOpened(posId, p.holder, p.margin, sr);
-    }
-
-    function adjustTaker(PerpStorage storage s, PoolId poolId, AdjustTakerParams calldata p, address owner)
-        external
-        returns (bool burn)
-    {
-        Position memory pos = s.positions[p.posId];
-        Taker memory taker = s.takers[p.posId];
-
-        Snapshot memory snap = accrue(s, poolId);
-
-        if (p.marginDelta > 0) transferMargin(s, p.marginDelta, msg.sender);
-
-        SwapResult memory sr = PerpAmmLogic.swap(s, poolId, p.perpDelta, snap);
-        _checkTakerAmountLimits(sr.delta, p.amt1Limit);
-        require(sr.totalFeeAmt.toUint256() <= p.maxTotalFee, Errors.MaxTotalFeeExceeded());
-
-        int128 oldPerpBalance = pos.delta.amount0();
-        Delta netDelta = pos.delta + sr.delta;
-        applyTakerSwapState(s, poolId, snap, oldPerpBalance, netDelta.amount0(), sr);
-
-        (int256 accruedFees, int256 funding, uint256 util) = takerFeesAccrued(s, taker, pos);
-        uint256 reserveCredit = realizeReserve(s, p.posId, taker, pos.delta.amount0());
-        int256 preSettledMargin = pos.margin.toInt256() - accruedFees;
-        int256 netMargin = preSettledMargin + p.marginDelta - sr.totalFeeAmt;
-        removeSwapFeesFromMargin(s, sr);
-        removeReserveFromMargin(s, reserveCredit);
-
-        (uint256 preVal, int256 prePnl) = valPnl(pos.delta, snap.markPrice);
-
-        pos.delta = netDelta;
-        pos.lastCumlFundingX96 = s.cumls.fundingX96;
-        PerpFundingLogic.changeBase(s.fundingState, pos, int256(sr.delta.amount0()) * INT_Q96);
-        taker = currentTaker(s);
-
-        require(p.marginDelta >= 0 || netMargin >= INT_MIN_OPENING_MARGIN, Errors.MarginTooLow());
-        if (p.marginDelta <= 0) transferMargin(s, p.marginDelta, msg.sender);
-
-        if (pos.delta.amount0() != 0) {
-            require(netMargin >= 0, Errors.NegativeMargin());
-            pos.margin = netMargin.toUint256().toUint128();
-
-            (uint256 val, int256 pnl) = valPnl(netDelta, snap.markPrice);
-            (uint24 initMr,,) = s.modules.marginRatios.takerMarginRatios();
-            // Any new exposure requires the live initial ratio, and so does a withdrawal that does not
-            // shrink the perp balance; only genuine repairs may ride the health-non-worsening branch.
-            bool repairEligible = !_createsNewExposure(oldPerpBalance, netDelta.amount0())
-                && (p.marginDelta >= 0 || netDelta.amount0().abs() < oldPerpBalance.abs());
-            _checkActionHealth({
-                initMr: initMr,
-                repairEligible: repairEligible,
-                preEquity: preSettledMargin + prePnl,
-                preVal: preVal,
-                postMargin: netMargin,
-                postPnl: pnl,
-                postVal: val
-            });
-
-            s.positions[p.posId] = pos;
-            s.takers[p.posId] = taker;
-            emit IPerp.TakerAdjusted(p.posId, owner, p.marginDelta, sr, funding, util);
-        } else {
-            int256 equity = netMargin + netDelta.amount1();
-            require(equity >= 0, Errors.NegativeEquity());
-            closeTaker(s, pos, msg.sender, p.posId, equity.toUint256());
-            burn = true;
-            emit IPerp.TakerClosed(p.posId, owner, p.marginDelta, sr, funding, util);
-        }
     }
 
     function closeTaker(
@@ -717,22 +675,22 @@ library PerpLogic {
     }
 
     /// @dev The exposure-aware health gate for every voluntary open and adjustment (see MARGIN RATIOS docs). All
-    /// inputs are measured at the action's frozen snapshot mark. postMargin and postPnl are the settled margin and
-    /// unrealized PnL of the resulting position: the initial-margin branch admits on admissionEquity(postMargin,
-    /// postPnl), while the repair branch compares ordinary economic equity. Opens pass repairEligible = false —
-    /// there is no prior position to repair — which makes the pre-action inputs irrelevant.
+    /// inputs are measured at the action's frozen snapshot mark. postMargin is settled margin after the action;
+    /// admissionPnl feeds cash-backed initial-margin admission, while realPnl feeds the repair comparison.
+    /// Opens and flips/increases pass repairEligible = false.
     function _checkActionHealth(
         uint24 initMr,
         bool repairEligible,
         int256 preEquity,
         uint256 preVal,
         int256 postMargin,
-        int256 postPnl,
+        int256 admissionPnl,
+        int256 realPnl,
         uint256 postVal
-    ) private pure {
+    ) internal pure {
         require(
-            isHealthy(admissionEquity(postMargin, postPnl), postVal, initMr)
-                || (repairEligible && _healthNotWorse(preEquity, preVal, postMargin + postPnl, postVal)),
+            isHealthy(admissionEquity(postMargin, admissionPnl), postVal, initMr)
+                || (repairEligible && _healthNotWorse(preEquity, preVal, postMargin + realPnl, postVal)),
             Errors.MarginRatioTooLow()
         );
     }
@@ -745,7 +703,7 @@ library PerpLogic {
         }
     }
 
-    function _checkTakerAmountLimits(Delta delta, uint256 amt1Limit) private pure {
+    function _checkTakerAmountLimits(Delta delta, uint256 amt1Limit) internal pure {
         if (delta.amount0() > 0) {
             require(delta.amount1().abs() <= amt1Limit, Errors.MaxAmtExceeded());
             return;
@@ -756,7 +714,7 @@ library PerpLogic {
     /// @dev Whether a voluntary taker adjustment creates new exposure: opening from flat, flipping side, or
     /// increasing the absolute perp balance. A side flip always counts, even when the new balance is smaller,
     /// because it is a new position on the opposite side.
-    function _createsNewExposure(int256 oldPerpBalance, int256 newPerpBalance) private pure returns (bool) {
+    function _createsNewExposure(int256 oldPerpBalance, int256 newPerpBalance) internal pure returns (bool) {
         if (newPerpBalance == 0) return false;
         if (oldPerpBalance == 0 || (oldPerpBalance < 0) != (newPerpBalance < 0)) return true;
         return newPerpBalance.abs() > oldPerpBalance.abs();

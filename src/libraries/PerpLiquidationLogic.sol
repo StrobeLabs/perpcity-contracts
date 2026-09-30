@@ -4,9 +4,10 @@ pragma solidity 0.8.30;
 import {IPerp} from "../interfaces/IPerp.sol";
 import {Errors} from "./Errors.sol";
 import {E6, INT_Q96, Q96} from "./Constants.sol";
-import {Maker, MakerFunding, PerpStorage, Position, Snapshot, SwapResult, Taker} from "./Structs.sol";
+import {ImpactInputs, Maker, MakerFunding, PerpStorage, Position, Snapshot, SwapResult, Taker} from "./Structs.sol";
 import {PerpLogic} from "./PerpLogic.sol";
 import {PerpAmmLogic} from "./PerpAmmLogic.sol";
+import {PerpAdmissionLogic} from "./PerpAdmissionLogic.sol";
 import {PerpFundingLogic} from "./PerpFundingLogic.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
@@ -125,6 +126,7 @@ library PerpLiquidationLogic {
             } else {
                 pos.margin = netMargin.toUint256().toUint128();
             }
+            pos = PerpAdmissionLogic.setSingleLeg(pos);
             s.positions[posId] = pos;
             s.takers[posId] = PerpLogic.currentTaker(s);
             PerpLogic.updateOpenInterest(s, 0, pos.delta.amount0());
@@ -228,7 +230,14 @@ library PerpLiquidationLogic {
         require(!PerpLogic.isHealthy(equityBefore - liqFeeAmt, valBefore, liqMr), Errors.NotLiquidatable());
 
         int256 perpDelta = oldPerpDelta > 0 ? -perpAmount.toInt256() : perpAmount.toInt256();
-        SwapResult memory sr = PerpAmmLogic.swap(s, poolId, perpDelta, snap);
+        ImpactInputs memory impactInputs = ImpactInputs({
+            ammPrice: snap.spots.ammPrice,
+            index: snap.spots.index,
+            emaAmmPrice: snap.emas.ammPrice,
+            emaIndex: snap.emas.index,
+            markPrice: snap.markPrice
+        });
+        SwapResult memory sr = PerpAmmLogic.swap(s, poolId, perpDelta, snap, true, snap.sqrtAmmPrice, impactInputs);
 
         Delta netDelta = pos.delta + sr.delta;
         PerpFundingLogic.changeBase(s.fundingState, pos, int256(sr.delta.amount0()) * INT_Q96);
@@ -246,6 +255,7 @@ library PerpLiquidationLogic {
             pos.delta = netDelta;
             pos.margin = netMargin.toUint256().toUint128();
             pos.lastCumlFundingX96 = s.cumls.fundingX96;
+            pos = PerpAdmissionLogic.scaleTowardTarget(pos, oldPerpDelta, netDelta.amount0(), snap.markPrice);
             require(
                 PerpLogic.healthImproved(equityBefore, valBefore, netMargin + pnlAfter, valAfter),
                 Errors.HealthNotImproved()
@@ -254,8 +264,9 @@ library PerpLiquidationLogic {
             s.takers[posId] = PerpLogic.currentTaker(s);
             PerpLogic.removeSwapFeesFromMargin(s, sr);
             PerpLogic.removeReserveFromMargin(s, reserveCredit);
-            emit IPerp.TakerAdjusted(posId, owner, 0, sr, funding, util);
+            emit IPerp.TakerAdjusted(posId, owner, 0, sr, funding, util, 0);
         } else {
+            pos = PerpAdmissionLogic.clearLegs(pos);
             uint256 remainingEquity = PerpLogic.accountBadDebt(s, netMargin + netDelta.amount1());
             PerpLogic.removeSwapFeesFromMargin(s, sr);
             PerpLogic.removeReserveFromMargin(s, reserveCredit);
