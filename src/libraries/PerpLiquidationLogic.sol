@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {IPerp} from "../interfaces/IPerp.sol";
 import {Errors} from "./Errors.sol";
-import {E6, INT_Q96, Q96} from "./Constants.sol";
+import {E6, INT_Q96, MAX_DUST_PERPS, Q96} from "./Constants.sol";
 import {Maker, MakerFunding, PerpStorage, Position, Snapshot, SwapResult, Taker} from "./Structs.sol";
 import {PerpLogic} from "./PerpLogic.sol";
 import {PerpAmmLogic} from "./PerpAmmLogic.sol";
@@ -111,7 +111,7 @@ library PerpLiquidationLogic {
             s.positions[posId] = pos;
             s.makers[posId] = maker;
             emit IPerp.MakerAdjusted(posId, owner, 0, 0, funding, 0, 0, lpFees);
-        } else if (pos.delta.amount0() != 0) {
+        } else if (pos.delta.amount0().abs() > MAX_DUST_PERPS) {
             // The quote leg stays in the taker delta. No bad debt is recognized here: cash-only
             // equity ignores the perp leg's value, so booking it would socialize debt the perp
             // leg may cover (and forgive quote debt the owner could later reclaim by closing).
@@ -130,7 +130,8 @@ library PerpLiquidationLogic {
             PerpLogic.updateOpenInterest(s, 0, pos.delta.amount0());
             emit IPerp.MakerConverted(posId, owner, 0, 0, funding, 0, 0, lpFees);
         } else {
-            uint256 remainingEquity = PerpLogic.accountBadDebt(s, netMargin + pos.delta.amount1());
+            // Dust closes here at mark: as a taker it could hold its deficit back from accountBadDebt.
+            uint256 remainingEquity = PerpLogic.accountBadDebt(s, netMargin + residualPnl);
             pos.margin = remainingEquity.toUint128();
             PerpLogic.transferMargin(s, -pos.margin.toInt128(), owner);
             burn = true;
@@ -228,12 +229,13 @@ library PerpLiquidationLogic {
         require(!PerpLogic.isHealthy(equityBefore - liqFeeAmt, valBefore, liqMr), Errors.NotLiquidatable());
 
         int256 perpDelta = oldPerpDelta > 0 ? -perpAmount.toInt256() : perpAmount.toInt256();
-        SwapResult memory sr = PerpAmmLogic.swap(s, poolId, perpDelta, snap);
+        bool terminal = perpAmount == fullPerpAmount;
+        SwapResult memory sr = PerpAmmLogic.swap(s, poolId, perpDelta, snap, terminal);
 
         Delta netDelta = pos.delta + sr.delta;
         PerpFundingLogic.changeBase(s.fundingState, pos, int256(sr.delta.amount0()) * INT_Q96);
 
-        PerpLogic.applyTakerSwapState(s, poolId, snap, oldPerpDelta, netDelta.amount0(), sr);
+        PerpLogic.applyTakerSwapState(s, poolId, snap, oldPerpDelta, terminal ? int128(0) : netDelta.amount0(), sr);
         int256 marginAfterClose = settledMargin - sr.totalFeeAmt;
         uint256 reserveCredit = PerpLogic.realizeReserve(s, posId, taker, oldPerpDelta);
 
@@ -241,7 +243,7 @@ library PerpLiquidationLogic {
         liqFeeAmt = PerpLogic.capLiqFee(liqFeeAmt.toUint256(), marginAfterClose + pnlAfter).toInt256();
         int256 netMargin = marginAfterClose - liqFeeAmt;
 
-        if (netDelta.amount0() != 0) {
+        if (!terminal) {
             require(netMargin >= 0, Errors.NegativeMargin());
             pos.delta = netDelta;
             pos.margin = netMargin.toUint256().toUint128();
@@ -256,7 +258,8 @@ library PerpLiquidationLogic {
             PerpLogic.removeReserveFromMargin(s, reserveCredit);
             emit IPerp.TakerAdjusted(posId, owner, 0, sr, funding, util);
         } else {
-            uint256 remainingEquity = PerpLogic.accountBadDebt(s, netMargin + netDelta.amount1());
+            // pnlAfter charges any written-off remainder at mark.
+            uint256 remainingEquity = PerpLogic.accountBadDebt(s, netMargin + pnlAfter);
             PerpLogic.removeSwapFeesFromMargin(s, sr);
             PerpLogic.removeReserveFromMargin(s, reserveCredit);
             pos.delta = netDelta;

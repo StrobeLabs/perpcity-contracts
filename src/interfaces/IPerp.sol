@@ -208,7 +208,7 @@ interface IPerp {
     /// @notice The market's insurance, creator-fee, and protocol-fee buckets.
     function feeFund() external view returns (FeeFund memory);
 
-    /// @notice The aggregate fractional funding base, live maker inventory, and maker liquidity ledgers.
+    /// @notice The aggregate fractional funding base, live and maximum maker inventory, and maker liquidity ledgers.
     function fundingState() external view returns (FundingState memory);
 
     /// @notice The market's delayed authority: loosens withdrawal protections and rotates the controller.
@@ -240,9 +240,9 @@ interface IPerp {
     /// atoms and saturating at uint128. Each side's open interest must stay within it after every pool
     /// mutation, independently of utilization-fee eligibility.
     /// @dev V4 rounds each swap segment in the pool's favour: shortClose can exceed fillable buy depth by a
-    /// few atoms (growing with swap count); longClose only understates. A full close or liquidation at exact
+    /// few atoms (growing with swap count); longClose only understates. A full close at exact
     /// oi.short == shortClose can then revert InsufficientLiquidityToFill; retry a few atoms smaller or add
-    /// a sliver of above-price liquidity.
+    /// a sliver of above-price liquidity. A full liquidation writes those atoms off instead.
     /// @return longClose The perp long-closing sells can execute into ranges at or below the AMM price.
     /// @return shortClose The perp short-closing buys can execute from ranges above the AMM price.
     function physicalCloseCapacity() external view returns (uint128 longClose, uint128 shortClose);
@@ -307,6 +307,7 @@ interface IPerp {
     function adjustMaker(AdjustMakerParams calldata params) external;
 
     /// @notice Liquidates part or all of an unhealthy maker position. Permissionless.
+    /// @dev A full liquidation closes a residual of at most MAX_DUST_PERPS perp atoms at mark instead of converting it.
     /// @param posId The position to liquidate.
     /// @param liquidationFeeRecipient The recipient of the liquidation fee.
     /// @param liquidityAmount The amount of maker liquidity to remove.
@@ -334,6 +335,7 @@ interface IPerp {
     function adjustTaker(AdjustTakerParams calldata params) external;
 
     /// @notice Liquidates part or all of an unhealthy taker position. Permissionless.
+    /// @dev A full short liquidation closes at mark the atoms the pool cannot fill (see physicalCloseCapacity).
     /// @param posId The position to liquidate.
     /// @param liquidationFeeRecipient The recipient of the liquidation fee.
     /// @param perpAmount The amount of taker exposure to close.

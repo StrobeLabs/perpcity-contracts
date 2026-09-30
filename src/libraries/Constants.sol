@@ -56,3 +56,5 @@ uint8 constant SWAP = 0x01;
 uint128 constant MIN_OPENING_MARGIN = 5e6;
 int256 constant INT_MIN_OPENING_MARGIN = 5e6;
 uint256 constant ONE_DAY = 1 days;
+/// @dev A full maker liquidation closes a residual of at most this many perp atoms at mark instead of converting it.
+uint256 constant MAX_DUST_PERPS = 16;

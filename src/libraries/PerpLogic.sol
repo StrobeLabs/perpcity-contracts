@@ -85,7 +85,8 @@ import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol
 /// Maker funding is tracked with cumulative values at initialized ticks. As swaps cross ticks, PerpLogic updates tick
 /// funding state so maker range exposure can be settled later. When a maker removes all liquidity, any remaining USD
 /// balance is settled into margin. If residual perp exposure remains, the position record is kept and converts into a
-/// taker position with taker margin ratios; otherwise the position closes and Perp clears its ownership record.
+/// taker position with taker margin ratios; otherwise the position closes and Perp clears its ownership record. A full
+/// liquidation closes a residual of at most MAX_DUST_PERPS atoms at mark instead of converting it.
 ///
 /// @dev TAKER POSITIONS
 /// Takers use AMM swaps to buy or sell perp exposure. Positive perp delta is long exposure; negative perp delta is
@@ -195,9 +196,11 @@ import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol
 ///
 /// That guarantee covers the checks, not the fill: V4 rounds each swap segment in the pool's favour, so
 /// executable short-close (buy) depth can sit a few atoms below shortCloseX64 (a gap that grows with swap count),
-/// while the long-close (sell) side is only ever understated. A full short close or liquidation at exact
+/// while the long-close (sell) side is only ever understated (a maker removal floors it at the exact room left below the
+/// price, so the understatement cannot erase surviving makers' depth). A full short close at exact
 /// oi.short == floor(shortCloseX64) can then fail its all-or-nothing fill; closing a few atoms less, or adding
-/// a sliver of above-price liquidity, restores it.
+/// a sliver of above-price liquidity, restores it. A full short liquidation instead writes the unfilled atoms off
+/// at mark, as long as the ledger still covers the pool's real inventory (fundingState.inventoryX96).
 ///
 /// @dev TRUST ASSUMPTIONS
 /// Modules are trusted market configuration. A malicious or misconfigured module can affect mark price, funding,
@@ -404,7 +407,7 @@ library PerpLogic {
         // Transfer margin to this protocol.
         transferMargin(s, p.margin.toInt128(), address(this));
 
-        SwapResult memory sr = PerpAmmLogic.swap(s, poolId, p.perpDelta, snap);
+        SwapResult memory sr = PerpAmmLogic.swap(s, poolId, p.perpDelta, snap, false);
         _checkTakerAmountLimits(sr.delta, p.amt1Limit);
         require(sr.totalFeeAmt.toUint256() <= p.maxTotalFee, Errors.MaxTotalFeeExceeded());
 
@@ -451,7 +454,7 @@ library PerpLogic {
 
         if (p.marginDelta > 0) transferMargin(s, p.marginDelta, msg.sender);
 
-        SwapResult memory sr = PerpAmmLogic.swap(s, poolId, p.perpDelta, snap);
+        SwapResult memory sr = PerpAmmLogic.swap(s, poolId, p.perpDelta, snap, false);
         _checkTakerAmountLimits(sr.delta, p.amt1Limit);
         require(sr.totalFeeAmt.toUint256() <= p.maxTotalFee, Errors.MaxTotalFeeExceeded());
 
@@ -642,7 +645,10 @@ library PerpLogic {
         // Lazy accrual applies the previously cached rates to the full elapsed interval. Newly observed beacon/index
         // values affect EMAs, mark price, and the next cached funding rate, but do not split funding for this interval.
         int256 fundingAccrued = lastRates.fundingPerDay.sFullMulDiv(dtDays.toInt256(), WAD, false);
-        FundingState memory fundingState = s.fundingState;
+        // Copies only the fields accrual reads, skipping maxInventoryX96's cold slot on every action.
+        FundingState storage funding = s.fundingState;
+        FundingState memory fundingState =
+            FundingState(funding.baseX96, funding.inventoryX96, funding.makerLiquidity, 0);
         PerpFundingLogic.accrue(fundingState, cumls, fundingAccrued, snap.sqrtAmmPrice);
 
         uint256 dtDaysMultMark = dtDays.fullMulDiv(lastRates.lastMark, Q96);
@@ -1132,14 +1138,18 @@ library PerpLogic {
     ///
     /// Removals clamp at zero instead of using checked subtraction: pool-favoring sqrt-price rounding lets
     /// a live re-evaluation exceed the rotation-tracked ledger by sub-atom dust, and a strict subtraction
-    /// would let that dust block final removals. Clamping under-reports, the conservative direction.
+    /// would let that dust block final removals. Clamping under-reports, the conservative direction. The long side
+    /// under-reports the pool's room too, so a removal floors it at the exact room left below the price (net of
+    /// quantization), or the clamp could erase surviving makers' depth.
     function updatePhysicalCapacity(PerpStorage storage s, uint256 longX64, uint256 shortX64, bool add) internal {
         PhysicalCapacity memory phys = s.physicalCap;
         if (add) {
             phys.longCloseX64 += shortX64;
             phys.shortCloseX64 += longX64;
         } else {
-            phys.longCloseX64 -= shortX64.min(phys.longCloseX64);
+            FundingState storage f = s.fundingState;
+            uint256 roomX64 = (f.maxInventoryX96 - f.inventoryX96).toUint256().zeroFloorSub(f.makerLiquidity) >> 32;
+            phys.longCloseX64 = phys.longCloseX64.zeroFloorSub(shortX64).max(roomX64);
             phys.shortCloseX64 -= longX64.min(phys.shortCloseX64);
         }
         s.physicalCap = phys;

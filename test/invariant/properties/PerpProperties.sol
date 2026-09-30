@@ -552,15 +552,17 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
             Maker memory maker = perp.makerDetails(active[i]);
             if (maker.liquidity == 0) continue;
             expected.makerLiquidity += maker.liquidity;
+            uint160 sqrtLower = TickMath.getSqrtPriceAtTick(maker.tickLower);
+            uint160 sqrtUpper = TickMath.getSqrtPriceAtTick(maker.tickUpper);
             expected.inventoryX96 += int256(uint256(maker.liquidity))
-            * _inventoryPerLiquidityX96(
-                sqrtPrice, TickMath.getSqrtPriceAtTick(maker.tickLower), TickMath.getSqrtPriceAtTick(maker.tickUpper)
-            );
+            * _inventoryPerLiquidityX96(sqrtPrice, sqrtLower, sqrtUpper);
+            expected.maxInventoryX96 += int256(uint256(maker.liquidity))
+            * _inventoryPerLiquidityX96(sqrtLower, sqrtLower, sqrtUpper);
         }
 
         FundingState memory actual = perp.fundingState();
         return expected.baseX96 == actual.baseX96 && expected.inventoryX96 == actual.inventoryX96
-            && expected.makerLiquidity == actual.makerLiquidity;
+            && expected.makerLiquidity == actual.makerLiquidity && expected.maxInventoryX96 == actual.maxInventoryX96;
     }
 
     /// @dev Active position equity cannot exceed margin plus recognised bad debt.

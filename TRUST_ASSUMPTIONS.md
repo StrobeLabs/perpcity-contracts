@@ -452,8 +452,9 @@ close converted dust positions automatically.
 After all maker liquidity is removed, a nonzero residual converts to a taker and remains subject to the normal
 physical close-capacity check. Because the exiting maker's close capacity is removed first, the last maker on
 that side may revert with `LongCloseCapacityExceeded` / `ShortCloseCapacityExceeded`; the same can happen during a
-full maker liquidation. PerpCity accepts this liveness edge case rather than adding a separate rounding ledger or forgiving
-a fixed amount that cannot cover an arbitrary number of liquidity changes.
+full maker liquidation whose residual exceeds `MAX_DUST_PERPS` (smaller ones close at mark). PerpCity accepts this
+liveness edge case rather than adding a separate rounding ledger or forgiving a fixed amount that cannot cover an
+arbitrary number of liquidity changes.
 
 Operations may supply replacement maker liquidity, including from a PerpCity-controlled position, to provide
 sufficient physical closing depth. This does not guarantee an exit: voluntary
@@ -467,7 +468,8 @@ minimum remaining liquidity or maximum residual-exposure ratio. While `maker.liq
 exposure is excluded from taker open interest and pays no taker utilization fees. Maker funding,
 valuation, margin-health, and capacity rules still apply.
 
-Removing the final liquidity unit converts any nonzero residual exposure into a taker position. It then
+Removing the final liquidity unit converts any nonzero residual exposure into a taker position (a full liquidation
+closes one of at most `MAX_DUST_PERPS` atoms at mark instead). It then
 enters taker open interest and utilization accounting, subject to physical close-capacity checks;
 voluntary conversion must also satisfy taker admission requirements. Conversion can revert if the
 remaining market cannot support the exposure.
@@ -569,3 +571,10 @@ re-running section 2.1. Direct callers are not bound by off-chain admission limi
 
 Maker liquidation removes liquidity and does not take this swap. Residual taker exposure is closed later by
 `liquidateTaker`.
+
+### 4.15 A full short liquidation writes off what the book cannot fill
+
+V4 rounds each swap segment in the pool's favour, so the physical ledger's short-close depth can exceed what the
+book fills. A full short liquidation therefore stops at the top of the in-band book and closes the unfilled
+remainder at mark through `accountBadDebt`, but only while the ledger still covers the pool's real above-price
+inventory; otherwise it reverts `PriceImpactTooHigh` (section 4.1). Voluntary closes stay all-or-nothing.

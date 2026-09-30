@@ -55,6 +55,7 @@ library PerpFundingLogic {
         baseDeltaX96 = -inventoryDelta;
         state.baseX96 += baseDeltaX96;
         state.inventoryX96 += inventoryDelta;
+        state.maxInventoryX96 += int256(liquidityDelta) * inventoryPerLiquidityX96(sqrtLower, sqrtLower, sqrtUpper);
         if (liquidityDelta > 0) state.makerLiquidity += int256(liquidityDelta).toUint256();
         else state.makerLiquidity -= (-int256(liquidityDelta)).toUint256();
     }

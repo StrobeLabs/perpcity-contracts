@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {Setup} from "../Setup.sol";
 import {Perp} from "src/Perp.sol";
-import {USDC, POOL_MANAGER, E6, Q96} from "src/libraries/Constants.sol";
+import {USDC, POOL_MANAGER, E6, MAX_DUST_PERPS, Q96} from "src/libraries/Constants.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
 import {PerpTickLogic} from "src/libraries/PerpTickLogic.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
@@ -202,7 +202,12 @@ abstract contract FlowAccounting is Setup {
         uint256 fee = f.maker.liquidity == 0
             ? (equity <= 0 ? 0 : nominalFee.min(uint256(equity)))
             : nominalFee.min(f.preview.payableLiqFee);
-        if (remainingLiquidity == 0 && a0 == 0) {
+        // a full taker liquidation closes even if it writes off an unfilled remainder, a full maker one even if it leaves
+        // dust (both valued in pnl)
+        bool closes = f.maker.liquidity == 0
+            ? f.amount == _abs(f.position.delta.amount0())
+            : remainingLiquidity == 0 && _abs(a0) <= MAX_DUST_PERPS;
+        if (closes) {
             if (equity < 0) {
                 uint256 deficit = uint256(-equity);
                 uint256 consumed = deficit.min(f.insurance);

@@ -78,7 +78,8 @@
 
 27. $`\sum`$ active positions' preview equity $`\le`$ totalMargin + badDebt + 1 USDC atom.
 
-28. FundingState equals the sum of active positions' funding bases, maker inventory, and maker liquidity.
+28. FundingState equals the sum of active positions' funding bases, maker inventory, maximum inventory, and maker
+    liquidity.
 
 29. Settled + pending utilization charges cover allocated maker rewards + realized + pending reserve,
     with bounded rounding dust. Pending here uses stored cumulatives, matching recorded allocation events.

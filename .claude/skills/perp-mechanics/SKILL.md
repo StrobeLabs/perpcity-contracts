@@ -31,7 +31,7 @@ conversion changes which detail struct is populated.
 Aggregates: `oi` (long/short taker OI), `cap` (strict-band closing capacity), `utilizationBand` (cached bounds),
 `emas` + `cumls` + `rates` (price and rate accounting), `feeFund` (`insurance`/`creatorFees`/`protocolFees`, all
 `uint80`), `solvencyState` (`badDebt` + `totalMargin`, one slot), `ticks[tick]` (per-tick funding and LP-fee outside-growth), and
-`fundingState` (exact active sums of funded base, fractional maker inventory, and maker liquidity).
+`fundingState` (exact active sums of funded base, fractional and maximum maker inventory, and maker liquidity).
 
 `totalMargin` is withdrawable active collateral: settled margin, unclaimed position profits, and insurance
 already consumed to cover realized losses. `accountedTvl()` = `totalMargin` + all three fee buckets.
@@ -101,7 +101,9 @@ and OI change — taker swaps, maker changes, conversions, maker liquidations �
 cannot replace depth backing existing OI, and a maker liquidation that would strand taker OI reverts
 (backstopping remains the in-place route). Physical removal debits clamp at the ledger floor: the pool's
 self-favoring sqrt-price rounding lets live re-evaluations exceed the rotation-tracked ledger by sub-atom
-dust, and a strict subtraction would let that dust block final removals.
+dust, and a strict subtraction would let that dust block final removals. The long side is also floored at the
+exact room left below the price (`maxInventoryX96 - inventoryX96`), so the clamp cannot erase surviving makers'
+depth.
 
 Reserve allocation rounds up per perp; maker allocations and realized reserve round down. Each virtual
 segment floors its quote allocation and fee growth, leaving bounded dust in active collateral.
@@ -182,11 +184,17 @@ Both `liquidateMaker(posId, feeRecipient, liquidityAmount)` and `liquidateTaker(
 take a partial amount. A full liquidation that pays residual equity out may revert if the owner cannot receive
 USDC; such positions stay backstoppable once below the backstop threshold.
 
+A full short liquidation is the one taker swap allowed to fill short: it buys up to the top of the in-band book
+(`PerpTickLogic.topOfBook`) and closes the unfilled remainder at mark (`pnlAfter` → `accountBadDebt`). The
+short-close ledger is debited the full size, and the write-off must leave it covering the pool's real above-price
+inventory (`fundingState.inventoryX96`), else `PriceImpactTooHigh`. So only ledger-only rounding depth is written off.
+
 Maker close with residual perp exposure **converts** the position to a taker (`MakerConverted`) rather than
 closing it; a voluntary conversion must meet the live taker `init` ratio, a forced (liquidation) conversion is
 not gated, only fee-capped above the residual's taker liquidation buffer. If the conversion's net margin is
 negative, the shortfall folds into the quote leg and margin is set to zero — no bad debt is booked there, because
-cash-only equity ignores the perp leg. Position ownership survives conversion.
+cash-only equity ignores the perp leg. Position ownership survives conversion. A full liquidation closes a residual
+of at most `MAX_DUST_PERPS` atoms at mark instead, booking any deficit through `accountBadDebt` at once.
 
 ## Mark price
 
@@ -271,7 +279,8 @@ since each swap can leave bounded pool-rounding dust) — plus the rounding *dir
 sqrt price in the pool's favour on both buys and sells, so the ledger may only under-report long-close and
 over-report short-close depth. That over-report is real: at exact `oi.short == shortClose` the last short
 close's all-or-nothing fill can come up atoms short (`test/fuzz/perp/PhysicalCapacity.fuzz.t.sol` pins the
-counterexample and the recovery: a dust-capped above-price liquidity add restores the fill). Also margin-ratio
+counterexample and the recovery: a dust-capped above-price liquidity add restores the fill; a full liquidation writes
+the shortfall off instead). Also margin-ratio
 ordering, active positions have owners / closed positions do not, active positions have positive margin, bucket
 `available <= capacity`, claim book matches `totalReserved`, controller balance covers `totalReserved`,
 tick-range validity, conservation of insolvent losses (realized deficits equal consumed insurance + outstanding bad

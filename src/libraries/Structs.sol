@@ -172,10 +172,12 @@ struct Taker {
 
 /// @dev Maintained sums of all active positions' fundingBaseX96 and makers' fractional inventory and
 /// liquidity. Inventory is linear in liquidity using one quantized inverse-sqrt-price basis per price.
+/// maxInventoryX96 is the inventory with the price below every range; its excess over inventoryX96 is the room below.
 struct FundingState {
     int256 baseX96;
     int256 inventoryX96;
     uint256 makerLiquidity;
+    int256 maxInventoryX96;
 }
 
 /// @dev Current taker open interest by side.

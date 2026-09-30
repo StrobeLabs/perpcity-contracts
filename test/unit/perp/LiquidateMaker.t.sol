@@ -450,6 +450,49 @@ contract LiquidateMakerTest is Base {
         assertEq(targetPerp.positionOwner(posId), address(0), "true close burns the position");
     }
 
+    /// @dev Funding drains maker 1 while the long holds its perps; the long's round trip then leaves only rounding
+    /// dust. The full liquidation closes that dust at mark and books the deficit now, rather than parking it in a taker
+    /// too small to liquidate.
+    function test_liquidateMaker_DustResidual_ClosesAndBooksDeficit() public {
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        uint256 longId = perp.openTaker(taker1Params);
+        vm.stopPrank();
+
+        updateBeacon(INITIAL_INDEX * 3 / 2);
+        perp.touch();
+        skip(1 hours);
+        perp.touch();
+        skip(17 days);
+        perp.touch();
+        // back at the genesis index the long can sell inside the band
+        updateBeacon(INITIAL_INDEX);
+        perp.touch();
+        skip(1 hours);
+        perp.touch();
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: longId,
+                marginDelta: 0,
+                perpDelta: -TAKER_1_PERP_DELTA,
+                amt1Limit: 0,
+                maxTotalFee: type(uint256).max,
+                reduceOnly: true,
+                deadline: EXPIRE_AFTER
+            })
+        );
+        assertLt(perp.previewPosition(makerPos1Id).settledMargin, 0, "funding drained the margin");
+
+        vm.prank(LIQUIDATOR);
+        perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, fullMakerLiquidity(makerPos1Id));
+
+        assertEq(perp.positionOwner(makerPos1Id), address(0), "dust closed, not converted");
+        assertEq(perp.openInterest().short, 0);
+        assertGt(perp.solvencyState().badDebt, 0, "deficit booked");
+    }
+
     function test_liquidateMaker_Reverts_ZeroLiquidityAmount() public {
         vm.expectRevert(Errors.ZeroLiquidity.selector);
         vm.prank(LIQUIDATOR);

@@ -128,6 +128,7 @@ contract PerpFundingLogicFuzzTest is Test {
         assertEq(state.baseX96, 0);
         assertEq(state.inventoryX96, 0);
         assertEq(state.makerLiquidity, 0);
+        assertEq(state.maxInventoryX96, 0);
     }
 
     /// forge-config: default.fuzz.runs = 256
@@ -144,7 +145,8 @@ contract PerpFundingLogicFuzzTest is Test {
         FundingState memory state = FundingState({
             baseX96: int256(baseAtoms) * int256(Q96),
             inventoryX96: int256(inventoryAtoms) * int256(Q96),
-            makerLiquidity: makerLiquidity
+            makerLiquidity: makerLiquidity,
+            maxInventoryX96: 0
         });
 
         Cumulatives memory cumulatives = fragmented.accrue(state, fundingAccruedX96, sqrtPrice);
@@ -171,5 +173,6 @@ contract PerpFundingLogicFuzzTest is Test {
         assertEq(a.baseX96, b.baseX96);
         assertEq(a.inventoryX96, b.inventoryX96);
         assertEq(a.makerLiquidity, b.makerLiquidity);
+        assertEq(a.maxInventoryX96, b.maxInventoryX96);
     }
 }
