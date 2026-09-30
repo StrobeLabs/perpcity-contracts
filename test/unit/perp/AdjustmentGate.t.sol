@@ -9,10 +9,10 @@ import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
 import {SettableMarginRatios} from "../../utils/PerpTestModules.sol";
 
-/// @dev The exposure-aware adjustment gate and live margin-ratio semantics: any new exposure or a
-/// withdrawal without an exposure reduction must meet the live initial ratio on cash-backed
-/// admission equity (unrealized profit is never opening collateral, however many calls ago it
-/// appeared), genuine repairs may proceed below it as long as health does not worsen, and
+/// @dev The exposure-aware adjustment gate and live margin-ratio semantics: any new exposure or any
+/// withdrawal must meet the live initial ratio on cash-backed admission equity (unrealized profit is
+/// never opening collateral, however many calls ago it appeared), genuine repairs — a reduction or a
+/// deposit, with no withdrawal — may proceed below it as long as health does not worsen, and
 /// eligibility everywhere tracks the module's current tuple rather than values stored at open.
 /// Ratios are mutated mid-test through SettableMarginRatios to separate the gate's behavior from
 /// the market state that produced it.
@@ -153,12 +153,13 @@ contract AdjustmentGateTest is Base {
         assertFalse(perp.previewPosition(posId).meetsInitialMargin, "repair does not require reaching initial");
     }
 
-    function test_adjustTaker_PartialCloseWithWithdrawalBelowInitial() public {
+    function test_adjustTaker_Reverts_MarginRatioTooLow_WhenPartialCloseWithdrawsBelowInitial() public {
         uint256 posId = _openTaker1();
         _raiseTakerInitAboveHealth();
 
-        // closing 25% while withdrawing well under 25% of equity leaves health no worse, so the
-        // combined action is a repair despite the withdrawal
+        // closing 25% while withdrawing is not a repair: the withdrawal must meet the live initial
+        // ratio, which this position does not
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(
             AdjustTakerParams({
@@ -171,17 +172,40 @@ contract AdjustmentGateTest is Base {
                 deadline: EXPIRE_AFTER
             })
         );
+    }
 
-        assertEq(position(perp, posId).delta.amount0(), 0.3e6);
-        assertFalse(perp.previewPosition(posId).meetsInitialMargin);
+    function test_adjustTaker_PartialCloseWithWithdrawalAboveInitial() public {
+        uint256 posId = _openTaker1();
+        assertTrue(perp.previewPosition(posId).meetsInitialMargin, "open position meets the live initial ratio");
+        int128 perpBefore = position(perp, posId).delta.amount0();
+        uint256 balanceBefore = USDC.balanceOf(TAKER_1_HOLDER);
+
+        // the same style of reduction plus a small withdrawal, without raising the initial ratio:
+        // the end state still meets initial margin, so the admission branch admits it
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: posId,
+                marginDelta: -0.1e6,
+                perpDelta: -0.1e6,
+                amt1Limit: MIN_AMT1_OUT,
+                maxTotalFee: boundUSwapFee(-0.1e6),
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
+        );
+
+        assertEq(position(perp, posId).delta.amount0(), perpBefore - 0.1e6);
+        assertEq(USDC.balanceOf(TAKER_1_HOLDER), balanceBefore + 0.1e6);
+        assertTrue(perp.previewPosition(posId).meetsInitialMargin, "withdrawal left the position above initial");
     }
 
     function test_adjustTaker_Reverts_MarginRatioTooLow_WhenWithdrawalWorsensHealthBelowInitial() public {
         uint256 posId = _openTaker1();
         _raiseTakerInitAboveHealth();
 
-        // same reduction, but the withdrawal takes more than the closed fraction of equity, so
-        // health worsens while still below the initial ratio
+        // a larger withdrawal on the same reduction is also rejected: any withdrawal below the
+        // initial ratio fails the admission check
         vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(
@@ -483,11 +507,12 @@ contract AdjustmentGateTest is Base {
         );
     }
 
-    function test_adjustMaker_WithdrawWithLiquidityReduction_PreservingHealth() public {
+    function test_adjustMaker_Reverts_MarginRatioTooLow_WhenWithdrawingWithLiquidityReductionBelowInitial() public {
         settableRatios.setMakerMarginRatios(2e6, 0.9e6, 0.8e6);
 
-        // halving the liquidity halves position value, so withdrawing well under half the margin
-        // still improves health: allowed below the initial ratio as a repair
+        // halving the liquidity while withdrawing is not a repair once the position is below the
+        // live initial ratio
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(MAKER_1_HOLDER);
         perp.adjustMaker(
             AdjustMakerParams({
@@ -499,9 +524,29 @@ contract AdjustmentGateTest is Base {
                 deadline: EXPIRE_AFTER
             })
         );
+    }
 
-        assertEq(position(perp, maker1PosId).margin, MAKER_1_MARGIN - 20e6);
+    function test_adjustMaker_WithdrawWithLiquidityReduction_AboveInitial() public {
+        assertTrue(perp.previewPosition(maker1PosId).meetsInitialMargin, "open maker meets the live initial ratio");
+        uint256 balanceBefore = USDC.balanceOf(MAKER_1_HOLDER);
+
+        // the same style of liquidity reduction plus a small withdrawal, at the open-time ratio:
+        // shrinking the range leaves enough margin that the end state still meets initial margin
+        vm.prank(MAKER_1_HOLDER);
+        perp.adjustMaker(
+            AdjustMakerParams({
+                posId: maker1PosId,
+                marginDelta: -1e6,
+                liquidityDelta: -int128(MAKER_1_LIQUIDITY / 2),
+                amt0Limit: MIN_AMT0_OUT,
+                amt1Limit: MIN_AMT1_OUT,
+                deadline: EXPIRE_AFTER
+            })
+        );
+
+        assertEq(USDC.balanceOf(MAKER_1_HOLDER), balanceBefore + 1e6);
         assertEq(makerDetails(perp, maker1PosId).liquidity, MAKER_1_LIQUIDITY - MAKER_1_LIQUIDITY / 2);
+        assertTrue(perp.previewPosition(maker1PosId).meetsInitialMargin, "withdrawal left the maker above initial");
     }
 
     /* LIVE RATIOS IN LIQUIDATION, BACKSTOP, AND PREVIEW */
