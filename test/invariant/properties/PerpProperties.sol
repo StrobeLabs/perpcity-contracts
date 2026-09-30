@@ -500,8 +500,8 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         uint256 c0 = POOL_MANAGER.balanceOf(address(perp), perp.CURRENCY_0().toId());
         uint256 c1 = POOL_MANAGER.balanceOf(address(perp), perp.CURRENCY_1().toId());
         // Aggregate active quote exposure plus aggregate realized trading PnL is zero: the stored quote legs, plus
-        // the legs closed positions settled into margin, minus the one non-pool fold, equal the USD the pool
-        // netted from the Perp. Exact, since every term is an integer the pool returned.
+        // quote settled into margin by full closes and taker side flips, minus the one non-pool fold, equal the
+        // USD the pool netted from the Perp. Exact, since every term is an integer the pool returned.
         if (quote + store.realizedQuote() - store.nonPoolQuote() != int256(c1) - int256(supply)) return false;
         // Quote is conserved using the pool inventory that actually exists after the latest trade.
         if (!_near(c0 + lp0, supply)) return false;
