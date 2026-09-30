@@ -61,7 +61,7 @@ cryticArgs:
   - "--compile-force-framework"
   - "foundry"
   - "--foundry-compile-all"
-  - "--compile-libraries=(PerpTickLogic,0x1000),(PerpAmmLogic,0x1001),(PerpLogic,0x1002),(PerpPreviewLogic,0x1003),(PerpLiquidationLogic,0x1004),(PerpUtilizationLogic,0x1005)"
+  - "--compile-libraries=(PerpTickLogic,0x1000),(PerpAmmLogic,0x1001),(PerpLogic,0x1002),(PerpPreviewLogic,0x1003),(PerpLiquidationLogic,0x1004),(PerpUtilizationLogic,0x1005),(PerpAdmissionLogic,0x1006),(PerpTakerAdjustLogic,0x1007)"
 deployContracts:
   - ["0x1000", "PerpTickLogic"]
   - ["0x1001", "PerpAmmLogic"]
@@ -69,6 +69,8 @@ deployContracts:
   - ["0x1003", "PerpPreviewLogic"]
   - ["0x1004", "PerpLiquidationLogic"]
   - ["0x1005", "PerpUtilizationLogic"]
+  - ["0x1006", "PerpAdmissionLogic"]
+  - ["0x1007", "PerpTakerAdjustLogic"]
 
 stopOnFail: false
 format: "text"
