@@ -283,7 +283,7 @@ library PerpLogic {
 
         refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, true);
         transferMargin(s, p.margin.toInt128(), address(this));
-        emit IPerp.MakerOpened(posId, p.holder);
+        emit IPerp.MakerOpened(posId, p.holder, p.margin, p.tickLower, p.tickUpper, p.liquidity, snap.markPrice);
     }
 
     function adjustMaker(PerpStorage storage s, PoolId poolId, AdjustMakerParams calldata p, address owner)
@@ -359,7 +359,10 @@ library PerpLogic {
 
             s.positions[p.posId] = pos;
             s.makers[p.posId] = maker;
-            emit IPerp.MakerAdjusted(p.posId, owner, p.marginDelta, p.liquidityDelta, funding, 0, 0, lpFees);
+            refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, p.liquidityDelta != 0);
+            emit IPerp.MakerAdjusted(
+                p.posId, owner, p.marginDelta, p.liquidityDelta, funding, lpFees, pos.delta, pos.margin
+            );
         } else {
             deleteTicks(s, poolId, maker.tickLower, maker.tickUpper);
 
@@ -382,20 +385,23 @@ library PerpLogic {
                 s.positions[p.posId] = pos;
                 s.takers[p.posId] = currentTaker(s, pos.delta.amount0());
                 updateOpenInterest(s, 0, pos.delta.amount0());
-                emit IPerp.MakerConverted(p.posId, owner, p.marginDelta, p.liquidityDelta, funding, 0, 0, lpFees);
+                refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, p.liquidityDelta != 0);
+                emit IPerp.OpenInterestUpdated(s.oi);
+                emit IPerp.MakerConverted(
+                    p.posId, owner, p.marginDelta, p.liquidityDelta, funding, lpFees, pos.delta, pos.margin
+                );
             } else {
                 int256 equity = pos.margin.toInt256() + pos.delta.amount1();
                 require(equity >= 0, Errors.NegativeMargin());
                 transferMargin(s, -equity.toInt128(), msg.sender);
                 burn = true;
-                emit IPerp.MakerClosed(p.posId, owner, p.marginDelta, p.liquidityDelta, funding, 0, 0, lpFees);
+                refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, p.liquidityDelta != 0);
+                emit IPerp.MakerClosed(p.posId, owner, p.marginDelta, p.liquidityDelta, funding, lpFees, pos.delta, 0);
                 delete s.positions[p.posId];
             }
 
             delete s.makers[p.posId];
         }
-
-        refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, p.liquidityDelta != 0);
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -445,7 +451,7 @@ library PerpLogic {
         });
 
         removeSwapFeesFromMargin(s, sr);
-        emit IPerp.TakerOpened(posId, p.holder, p.margin, sr);
+        emit IPerp.TakerOpened(posId, p.holder, netMargin.toUint256().toUint128(), sr);
     }
 
     function adjustTaker(PerpStorage storage s, PoolId poolId, AdjustTakerParams calldata p, address owner)
@@ -527,13 +533,13 @@ library PerpLogic {
 
             s.positions[p.posId] = pos;
             s.takers[p.posId] = currentTaker(s, pos.delta.amount0());
-            emit IPerp.TakerAdjusted(p.posId, owner, p.marginDelta, sr, funding, util);
+            emit IPerp.TakerAdjusted(p.posId, owner, p.marginDelta, sr, funding, util, pos.delta, pos.margin);
         } else {
             int256 equity = netMargin + netDelta.amount1();
             require(equity >= 0, Errors.NegativeEquity());
             closeTaker(s, msg.sender, p.posId, equity.toUint256());
             burn = true;
-            emit IPerp.TakerClosed(p.posId, owner, p.marginDelta, sr, funding, util);
+            emit IPerp.TakerClosed(p.posId, owner, p.marginDelta, sr, funding, util, netDelta, 0);
         }
     }
 
@@ -635,7 +641,10 @@ library PerpLogic {
         newRates.fundingPerDay = s.modules.funding.funding(newSpots, s.emas, newRates.lastMark);
 
         s.rates = newRates;
-        emit IPerp.RatesAndEmasRefreshed(newRates, s.emas);
+        emit IPerp.RatesAndEmasRefreshed(newRates, newSpots, s.emas);
+        // Capacity storage is written inside PerpUtilizationLogic.refresh; emit after rates so log order
+        // matches Cumulatives → Rates → Capacity → position.
+        emit IPerp.CapacityUpdated(s.cap);
     }
 
     function _utilization(uint128 oi, uint128 capacity) private pure returns (uint256) {
@@ -925,6 +934,7 @@ library PerpLogic {
         // the snapshot mark valid.
         if (poolMutated) refreshRatesAndEmas(s, poolId, newSpots, snap.emas);
         else refreshRatesAndEmas(s, poolId, newSpots, snap.emas, snap.markPrice, false);
+        emit IPerp.OpenInterestUpdated(s.oi);
     }
 
     function realizeReserve(PerpStorage storage s, uint256 posId, Taker memory taker, int128 perpDelta)
@@ -962,7 +972,6 @@ library PerpLogic {
 
         checkPhysicalCapacity(openInterest, s.physicalCap);
         s.oi = openInterest;
-        emit IPerp.OpenInterestUpdated(openInterest);
     }
 
     function _nextOpenInterest(OpenInterest memory oi, int256 oldPerpDelta, int256 newPerpDelta)

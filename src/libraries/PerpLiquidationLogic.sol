@@ -113,7 +113,8 @@ library PerpLiquidationLogic {
             require(healthImproved(equityBefore, valBefore, netMargin + pnlAfter, valAfter), Errors.HealthNotImproved());
             s.positions[posId] = pos;
             s.makers[posId] = maker;
-            emit IPerp.MakerAdjusted(posId, owner, 0, 0, funding, 0, 0, lpFees);
+            PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
+            emit IPerp.MakerAdjusted(posId, owner, 0, 0, funding, lpFees, pos.delta, pos.margin);
         } else if (pos.delta.amount0() != 0) {
             // The quote leg stays in the taker delta. No bad debt is recognized here: cash-only
             // equity ignores the perp leg's value, so booking it would socialize debt the perp
@@ -131,19 +132,21 @@ library PerpLiquidationLogic {
             s.positions[posId] = pos;
             s.takers[posId] = PerpLogic.currentTaker(s, pos.delta.amount0());
             PerpLogic.updateOpenInterest(s, 0, pos.delta.amount0());
-            emit IPerp.MakerConverted(posId, owner, 0, 0, funding, 0, 0, lpFees);
+            PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
+            emit IPerp.OpenInterestUpdated(s.oi);
+            emit IPerp.MakerConverted(posId, owner, 0, 0, funding, lpFees, pos.delta, pos.margin);
         } else {
             uint256 remainingEquity = accountBadDebt(s, netMargin + pos.delta.amount1());
             pos.margin = remainingEquity.toUint128();
             PerpLogic.transferMargin(s, -pos.margin.toInt128(), owner);
             burn = true;
-            emit IPerp.MakerClosed(posId, owner, 0, 0, funding, 0, 0, lpFees);
+            PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
+            emit IPerp.MakerClosed(posId, owner, 0, 0, funding, lpFees, pos.delta, 0);
             delete s.positions[posId];
         }
         if (maker.liquidity == 0) delete s.makers[posId];
 
-        emit IPerp.MakerLiquidated(posId, liquidityAmount, liqFeeAmt.toUint256());
-        PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
+        emit IPerp.MakerLiquidated(posId, liquidationFeeRecipient, liquidityAmount, liqFeeAmt.toUint256());
         // Outgoing margin transfer: existing insolvency socialization can still haircut the fee.
         PerpLogic.transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
     }
@@ -191,7 +194,7 @@ library PerpLiquidationLogic {
 
         PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
         PerpLogic.transferMargin(s, marginIn.toInt128(), address(this));
-        emit IPerp.MakerBackstopped(posId, marginIn, posRecipient, funding, 0, 0, lpFees);
+        emit IPerp.MakerBackstopped(posId, marginIn, posRecipient, funding, lpFees, pos.margin);
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -247,6 +250,7 @@ library PerpLiquidationLogic {
         PerpLogic.refreshRatesAndEmas(
             s, poolId, PricePair({ammPrice: uint128(sr.ammPrice), index: snap.spots.index}), snap.emas
         );
+        emit IPerp.OpenInterestUpdated(s.oi);
         int256 marginAfterClose = settledMargin - sr.totalFeeAmt;
         uint256 reserveCredit = PerpLogic.realizeReserve(s, posId, taker, oldPerpDelta);
 
@@ -283,7 +287,7 @@ library PerpLiquidationLogic {
             s.takers[posId] = PerpLogic.currentTaker(s, pos.delta.amount0());
             PerpLogic.removeSwapFeesFromMargin(s, sr);
             PerpLogic.removeReserveFromMargin(s, reserveCredit);
-            emit IPerp.TakerAdjusted(posId, owner, 0, sr, funding, util);
+            emit IPerp.TakerAdjusted(posId, owner, 0, sr, funding, util, pos.delta, pos.margin);
         } else {
             // The written-off perp remainder no longer belongs to an active position.
             PerpFundingLogic.changeBase(s.fundingState, -netDelta.amount0());
@@ -293,10 +297,10 @@ library PerpLiquidationLogic {
             PerpLogic.removeReserveFromMargin(s, reserveCredit);
             PerpLogic.closeTaker(s, owner, posId, remainingEquity);
             burn = true;
-            emit IPerp.TakerClosed(posId, owner, 0, sr, funding, util);
+            emit IPerp.TakerClosed(posId, owner, 0, sr, funding, util, netDelta, 0);
         }
 
-        emit IPerp.TakerLiquidated(posId, perpAmount, liqFeeAmt.toUint256());
+        emit IPerp.TakerLiquidated(posId, liquidationFeeRecipient, perpAmount, liqFeeAmt.toUint256());
 
         // Outgoing margin transfer: existing insolvency socialization can still haircut the fee.
         PerpLogic.transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
@@ -357,7 +361,7 @@ library PerpLiquidationLogic {
         s.takers[posId] = PerpLogic.currentTaker(s, pos.delta.amount0());
 
         PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
-        emit IPerp.TakerBackstopped(posId, marginIn, posRecipient, funding, util);
+        emit IPerp.TakerBackstopped(posId, marginIn, posRecipient, funding, util, pos.delta, pos.margin);
     }
 
     /*//////////////////////////////////////////////////////////////////////////

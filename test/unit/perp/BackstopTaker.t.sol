@@ -2,6 +2,7 @@
 pragma solidity 0.8.30;
 
 import {IPerp} from "src/interfaces/IPerp.sol";
+import {PublishedPositionState} from "../../utils/PublishedPositionState.sol";
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
@@ -56,9 +57,13 @@ contract BackstopTakerTest is Base {
         skip(1 days);
         perp.touch();
 
+        PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, takerPos1Id);
+        vm.recordLogs();
         vm.startPrank(LIQUIDATOR);
         USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
         perp.backstopTaker(takerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
+        Vm.Log[] memory publishedLogs = vm.getRecordedLogs();
+        PublishedPositionState.check(perp, takerPos1Id, publishedBefore, publishedLogs);
         vm.stopPrank();
 
         assertEq(USDC.balanceOf(LIQUIDATOR), liquidatorBalanceBefore - BACKSTOP_MARGIN);

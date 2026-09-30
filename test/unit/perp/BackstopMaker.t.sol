@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {PublishedPositionState} from "../../utils/PublishedPositionState.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
@@ -49,12 +50,15 @@ contract BackstopMakerTest is Base {
         skip(1 weeks);
         perp.touch();
 
+        PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, makerPos1Id);
+        vm.recordLogs();
         vm.startPrank(LIQUIDATOR);
         USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
         vm.expectEmit(address(perp));
         emit IPerp.PositionOwnerUpdated(makerPos1Id, MAKER_1_HOLDER, BACKSTOP_RECIPIENT);
         perp.backstopMaker(makerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
         vm.stopPrank();
+        PublishedPositionState.check(perp, makerPos1Id, publishedBefore, vm.getRecordedLogs());
 
         assertEq(USDC.balanceOf(LIQUIDATOR), liquidatorBalanceBefore - BACKSTOP_MARGIN);
         assertEq(perp.positionOwner(makerPos1Id), BACKSTOP_RECIPIENT);

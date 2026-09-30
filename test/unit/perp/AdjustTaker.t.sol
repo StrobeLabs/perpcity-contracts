@@ -6,6 +6,7 @@ import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {Vm} from "forge-std/Vm.sol";
+import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
@@ -997,7 +998,7 @@ contract AdjustTakerTest is Base {
     function _swapResultFromTakerAdjusted(Vm.Log[] memory logs) internal pure returns (SwapResult memory sr) {
         for (uint256 i; i < logs.length; ++i) {
             if (logs[i].topics[0] == IPerp.TakerAdjusted.selector) {
-                (,, sr,,) = abi.decode(logs[i].data, (uint256, int128, SwapResult, int256, uint256));
+                (, sr,,,,) = abi.decode(logs[i].data, (int128, SwapResult, int256, uint256, BalanceDelta, uint128));
                 return sr;
             }
         }
@@ -1007,7 +1008,7 @@ contract AdjustTakerTest is Base {
     function _swapResultFromTakerClosed(Vm.Log[] memory logs) internal pure returns (SwapResult memory sr) {
         for (uint256 i; i < logs.length; ++i) {
             if (logs[i].topics[0] == IPerp.TakerClosed.selector) {
-                (,, sr,,) = abi.decode(logs[i].data, (uint256, int128, SwapResult, int256, uint256));
+                (, sr,,,,) = abi.decode(logs[i].data, (int128, SwapResult, int256, uint256, BalanceDelta, uint128));
                 return sr;
             }
         }

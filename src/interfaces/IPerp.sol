@@ -2,6 +2,7 @@
 pragma solidity 0.8.30;
 
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {IFees} from "./modules/IFees.sol";
 import {IFunding} from "./modules/IFunding.sol";
@@ -17,6 +18,7 @@ import {
     FeeFund,
     FundingState,
     Maker,
+    MakerFunding,
     Modules,
     MoveMakerParams,
     OpenInterest,
@@ -39,6 +41,11 @@ interface IPerp {
     /*//////////////////////////////////////////////////////////////////////////
                                       EVENTS
     //////////////////////////////////////////////////////////////////////////*/
+    /// @dev Position actions emit touch/risk logs before lifecycle logs, then *Liquidated if applicable.
+    /// MarginTransferred, SwapFeesRemovedFromMargin and UtilizationReserveRemovedFromMargin occur at their
+    /// accounting step: deposits precede swaps, withdrawals follow fee removal, and liquidation-fee payouts
+    /// follow *Liquidated. The last totalMargin-bearing log carries the position action's final totalMargin.
+    /// Taker utilization and maker funding-correction checkpoints reset to current market cumulatives.
     event Abdicate(bytes4 indexed selector);
 
     event BadDebtAccounted(uint256 badDebt, uint256 insuranceConsumed, uint256 insuranceAfter, uint128 badDebtAfter);
@@ -55,50 +62,51 @@ interface IPerp {
 
     event LossSocialized(uint256 originalAmount, uint256 feeCharged, uint128 badDebtAfter);
 
+    /// @dev lpFees is the combined swap-LP and utilization credit settled into margin. Inventory, margin, liquidity
+    /// and funding checkpoints are post-action levels.
     event MakerAdjusted(
-        uint256 posId,
+        uint256 indexed posId,
         address indexed owner,
         int128 marginDelta,
         int128 liquidityDelta,
         int256 funding,
-        uint256 longUtilFees,
-        uint256 shortUtilFees,
-        uint256 lpFees
+        uint256 lpFees,
+        BalanceDelta delta,
+        uint128 margin
     );
 
+    /// @dev lpFees and post-action levels follow MakerAdjusted; delta is the preserved inventory.
     event MakerBackstopped(
-        uint256 posId,
-        uint128 marginIn,
-        address posRecipient,
-        int256 funding,
-        uint256 longUtilFees,
-        uint256 shortUtilFees,
-        uint256 lpFees
+        uint256 indexed posId, uint128 marginIn, address posRecipient, int256 funding, uint256 lpFees, uint128 margin
     );
 
+    /// @dev Zero margin, liquidity and checkpoints after deletion; delta retains closing inventory.
+    /// lpFees follows MakerAdjusted.
     event MakerClosed(
-        uint256 posId,
+        uint256 indexed posId,
         address indexed owner,
         int128 marginDelta,
         int128 liquidityDelta,
         int256 funding,
-        uint256 longUtilFees,
-        uint256 shortUtilFees,
-        uint256 lpFees
+        uint256 lpFees,
+        BalanceDelta delta,
+        uint128 margin
     );
 
+    /// @dev Post-convert position levels; liquidity and maker funding checkpoints are zero.
+    /// lpFees follows MakerAdjusted.
     event MakerConverted(
-        uint256 posId,
+        uint256 indexed posId,
         address indexed owner,
         int128 marginDelta,
         int128 liquidityDelta,
         int256 funding,
-        uint256 longUtilFees,
-        uint256 shortUtilFees,
-        uint256 lpFees
+        uint256 lpFees,
+        BalanceDelta delta,
+        uint128 margin
     );
 
-    event MakerLiquidated(uint256 indexed posId, uint128 liquidityAmount, uint256 liqFee);
+    event MakerLiquidated(uint256 indexed posId, address indexed feeRecipient, uint128 liquidityAmount, uint256 liqFee);
 
     /// @dev Atomic range rewrite on an existing maker; same posId, no mint.
     event MakerMoved(
@@ -115,9 +123,17 @@ interface IPerp {
         uint256 lpFees
     );
 
-    // `owner` is the recorded position owner (positionOwner[posId]); on liquidation `marginDelta`/`liquidityDelta` are 0
-    // since the liquidatee made no margin/liquidity request -- the forced amounts are in MakerLiquidated.
-    event MakerOpened(uint256 posId, address indexed owner);
+    /// @dev owner is the recorded holder. Inventory and funding checkpoints are post-open levels. The posted margin
+    /// and admission mark are in the same call's MarginTransferred and RatesAndEmasRefreshed.
+    event MakerOpened(
+        uint256 indexed posId,
+        address indexed owner,
+        uint128 margin,
+        int24 tickLower,
+        int24 tickUpper,
+        uint128 liquidity,
+        uint256 markPrice
+    );
 
     event MarginTransferred(int128 marginDelta, uint128 totalMargin);
 
@@ -135,7 +151,9 @@ interface IPerp {
 
     event ProtocolFeeSynced(uint256 protocolFee);
 
-    event RatesAndEmasRefreshed(Rates rates, PricePair emas);
+    /// @dev `index` is the beacon index the touch used, which composite beacons compose live; `lastMark` stays on
+    /// `rates`.
+    event RatesAndEmasRefreshed(Rates rates, PricePair spots, PricePair emas);
 
     event SetBeacon(address indexed beacon);
 
@@ -161,8 +179,7 @@ interface IPerp {
 
     event SurplusRecovered(address indexed recipient, uint256 amount);
 
-    /// @dev Emitted when taker swap fees are reclassified out of the margin pool. Together with
-    /// MarginTransferred, the last totalMargin-bearing event in a transaction is the final total.
+    /// @dev Publishes totalMargin after swap-fee removal; see the position-action emit order above.
     event SwapFeesRemovedFromMargin(uint256 feeAmount, uint128 totalMargin);
 
     /// @dev Emitted when a taker adjustment or partial liquidation moves quote from the position's delta into its
@@ -171,21 +188,47 @@ interface IPerp {
     /// flip whose closed leg realized a gain. Equity is unchanged.
     event QuoteFolded(uint256 posId, int256 amount);
 
+    /// @dev sr.delta is the swap change; delta, margin and funding checkpoint are post-action position levels.
     event TakerAdjusted(
-        uint256 posId, address indexed owner, int128 marginDelta, SwapResult sr, int256 funding, uint256 utilFees
+        uint256 indexed posId,
+        address indexed owner,
+        int128 marginDelta,
+        SwapResult sr,
+        int256 funding,
+        uint256 utilFees,
+        BalanceDelta delta,
+        uint128 margin
     );
 
-    event TakerBackstopped(uint256 posId, uint128 marginIn, address posRecipient, int256 funding, uint256 utilFees);
+    /// @dev Inventory, margin and funding checkpoint are post-backstop levels.
+    event TakerBackstopped(
+        uint256 indexed posId,
+        uint128 marginIn,
+        address posRecipient,
+        int256 funding,
+        uint256 utilFees,
+        BalanceDelta delta,
+        uint128 margin
+    );
 
+    /// @dev sr.delta is the swap change; delta retains closing inventory, including written-off liquidation dust.
+    /// Margin and funding checkpoint are zero after deletion.
     event TakerClosed(
-        uint256 posId, address indexed owner, int128 marginDelta, SwapResult sr, int256 funding, uint256 utilFees
+        uint256 indexed posId,
+        address indexed owner,
+        int128 marginDelta,
+        SwapResult sr,
+        int256 funding,
+        uint256 utilFees,
+        BalanceDelta delta,
+        uint128 margin
     );
 
-    event TakerLiquidated(uint256 indexed posId, uint128 perpAmount, uint256 liqFee);
+    event TakerLiquidated(uint256 indexed posId, address indexed feeRecipient, uint128 perpAmount, uint256 liqFee);
 
-    // `owner` is the recorded position owner (positionOwner[posId]); on liquidation `marginDelta` is 0 since the
-    // liquidatee made no margin request -- the forced perp amount is in TakerLiquidated.
-    event TakerOpened(uint256 posId, address indexed owner, uint128 margin, SwapResult sr);
+    /// @dev owner is the recorded holder; margin is the posted collateral, stored net of sr.totalFeeAmt. sr.delta
+    /// is the new inventory, and the funding checkpoint is the post-open level.
+    event TakerOpened(uint256 indexed posId, address indexed owner, uint128 margin, SwapResult sr);
 
     event TickDeleted(int24 tick);
 
@@ -209,6 +252,7 @@ interface IPerp {
         uint256 indexed posId, uint256 amount, uint256 badDebtRepaid, uint256 insuranceCredited
     );
 
+    /// @dev Publishes totalMargin after finalized reserve credit; see the position-action emit order above.
     event UtilizationReserveRemovedFromMargin(uint256 amount, uint128 totalMargin);
 
     /*//////////////////////////////////////////////////////////////////////////

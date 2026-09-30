@@ -2,6 +2,7 @@
 pragma solidity 0.8.30;
 
 import {IPerp} from "src/interfaces/IPerp.sol";
+import {PublishedPositionState} from "../../utils/PublishedPositionState.sol";
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
 import {Vm} from "forge-std/Vm.sol";
@@ -63,8 +64,12 @@ contract LiquidateMakerTest is Base {
         skip(1 weeks);
         perp.touch();
 
+        PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, makerPos1Id);
+        vm.recordLogs();
         vm.prank(LIQUIDATOR);
         perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, fullMakerLiquidity(makerPos1Id));
+        Vm.Log[] memory publishedLogs = vm.getRecordedLogs();
+        PublishedPositionState.check(perp, makerPos1Id, publishedBefore, publishedLogs);
 
         Position memory maker1PosAfter = position(perp, makerPos1Id);
         Maker memory maker1After = makerDetails(perp, makerPos1Id);
@@ -135,8 +140,12 @@ contract LiquidateMakerTest is Base {
         Capacity memory capBefore = perp.capacity();
         uint128 liquidityAmount = maker1Before.liquidity / 10;
 
+        PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, makerPos1Id);
+        vm.recordLogs();
         vm.prank(LIQUIDATOR);
         perp.liquidateMaker(makerPos1Id, LIQUIDATION_FEE_RECIPIENT, liquidityAmount);
+        Vm.Log[] memory publishedLogs = vm.getRecordedLogs();
+        PublishedPositionState.check(perp, makerPos1Id, publishedBefore, publishedLogs);
 
         Position memory maker1PosAfter = position(perp, makerPos1Id);
         Maker memory maker1After = makerDetails(perp, makerPos1Id);
@@ -482,8 +491,11 @@ contract LiquidateMakerTest is Base {
         uint256 ownerBefore = USDC.balanceOf(MAKER_1_HOLDER);
         uint256 recipientBefore = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT);
 
+        PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(targetPerp, posId);
+        vm.recordLogs();
         vm.prank(LIQUIDATOR);
         targetPerp.liquidateMaker(posId, LIQUIDATION_FEE_RECIPIENT, fullMakerLiquidity(targetPerp, posId));
+        PublishedPositionState.check(targetPerp, posId, publishedBefore, vm.getRecordedLogs());
 
         uint256 feePaid = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT) - recipientBefore;
         uint256 ownerPaid = USDC.balanceOf(MAKER_1_HOLDER) - ownerBefore;
