@@ -410,10 +410,10 @@ residual value, including value arising from mark/AMM divergence.
 ### 4.5 Positive PnL and risk
 
 The initial-margin branch of `_checkActionHealth` uses `admissionEquity = settledMargin + min(pnl, 0)`, so
-unrealised profit can never fund new exposure, nor a withdrawal that does not reduce exposure. The repair
-branch uses full signed equity, so
-positive PnL may continue backing residual risk during a proportional reduction, including dust short
-backing after a maker-to-taker conversion.
+unrealised profit can never fund new exposure or any withdrawal. A withdrawal must meet the live initial-margin
+check and cannot use the repair branch. The repair branch (no new exposure and no withdrawal) uses full signed
+equity, so positive PnL may continue backing residual risk during a pure reduction or deposit, including dust
+short backing after a maker-to-taker conversion.
 
 ### 4.6 Beacon semantics
 

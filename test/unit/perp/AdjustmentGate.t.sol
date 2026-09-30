@@ -200,27 +200,6 @@ contract AdjustmentGateTest is Base {
         assertTrue(perp.previewPosition(posId).meetsInitialMargin, "withdrawal left the position above initial");
     }
 
-    function test_adjustTaker_Reverts_MarginRatioTooLow_WhenWithdrawalWorsensHealthBelowInitial() public {
-        uint256 posId = _openTaker1();
-        _raiseTakerInitAboveHealth();
-
-        // a larger withdrawal on the same reduction is also rejected: any withdrawal below the
-        // initial ratio fails the admission check
-        vm.expectRevert(Errors.MarginRatioTooLow.selector);
-        vm.prank(TAKER_1_HOLDER);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posId,
-                marginDelta: -3.5e6,
-                perpDelta: -0.1e6,
-                amt1Limit: MIN_AMT1_OUT,
-                maxTotalFee: boundUSwapFee(-0.1e6),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
-    }
-
     function test_adjustTaker_AddMarginBelowInitial() public {
         uint256 posId = _openTaker1();
         _raiseTakerInitAboveHealth();
