@@ -4,6 +4,7 @@ pragma solidity 0.8.30;
 import {E6, Q96} from "./Constants.sol";
 import {Cumulatives, Maker, MakerFunding, PerpStorage, Position, PositionPreview, Snapshot} from "./Structs.sol";
 import {PerpLogic} from "./PerpLogic.sol";
+import {PerpAdmissionLogic} from "./PerpAdmissionLogic.sol";
 import {PerpUtilizationLogic} from "./PerpUtilizationLogic.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
@@ -92,9 +93,11 @@ library PerpPreviewLogic {
         // Live ratios for the position's current side, mirroring what the write paths read (see IMarginRatios).
         (uint24 initMr, uint24 liqMr, uint24 backstopMr) =
             pv.isMaker ? s.modules.marginRatios.makerMarginRatios() : s.modules.marginRatios.takerMarginRatios();
-        // Admission uses cash-backed equity: unrealized profit never counts toward initial margin.
-        int256 admissionEquity = PerpLogic.admissionEquity(pv.settledMargin, pnl);
-        pv.meetsInitialMargin = PerpLogic.isHealthy(admissionEquity, val, initMr);
+        // Admission uses cash-backed equity from admission legs (takers) or ordinary pnl (makers).
+        // Equity and liquidation / backstop flags stay on real valPnl.
+        int256 admPnl = pv.isMaker ? pnl : PerpAdmissionLogic.admissionPnl(pos, snap.markPrice);
+        int256 admissionEquity_ = PerpLogic.admissionEquity(pv.settledMargin, admPnl);
+        pv.meetsInitialMargin = PerpLogic.isHealthy(admissionEquity_, val, initMr);
         pv.liquidatable = !PerpLogic.isHealthy(pv.equity - nominalLiqFee.toInt256(), val, liqMr);
         pv.backstoppable = !PerpLogic.isHealthy(pv.equity, val, backstopMr);
     }

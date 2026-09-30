@@ -12,7 +12,7 @@ import {
     Q96_RES,
     SWAP
 } from "./Constants.sol";
-import {FeeFund, PerpStorage, PhysicalCapacity, Snapshot, SolvencyState, SwapResult} from "./Structs.sol";
+import {FeeFund, ImpactInputs, PerpStorage, PhysicalCapacity, Snapshot, SolvencyState, SwapResult} from "./Structs.sol";
 import {PerpTickLogic} from "./PerpTickLogic.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
@@ -43,10 +43,22 @@ library PerpAmmLogic {
         return totalDelta - feeDelta;
     }
 
-    function swap(PerpStorage storage s, PoolId poolId, int256 perpDelta, Snapshot memory snap)
-        external
-        returns (SwapResult memory sr)
-    {
+    /// @notice Executes a taker swap against the market's V4 pool and accrues swap fees.
+    /// @param snap Fee rates and the tick-walk cursor. A flip open hop may rebuild tick / sqrt / amm spot
+    /// from the post-close pool while leaving index, EMAs, and mark frozen.
+    /// @param checkPriceImpact When true, requires the post-swap AMM sqrt price inside the PriceImpact band
+    /// relaxed about `impactAnchorSqrt`. When false, skips that require (flip close hop).
+    /// @param impactAnchorSqrt Pre-trade pool sqrt used only for band relaxation.
+    /// @param impactInputs Pre-trade spots / EMAs / mark for `sqrtPriceBounds`. Never the rebuilt snap spots.
+    function swap(
+        PerpStorage storage s,
+        PoolId poolId,
+        int256 perpDelta,
+        Snapshot memory snap,
+        bool checkPriceImpact,
+        uint160 impactAnchorSqrt,
+        ImpactInputs memory impactInputs
+    ) external returns (SwapResult memory sr) {
         if (perpDelta == 0) {
             return SwapResult({
                 delta: Delta.wrap(0),
@@ -82,15 +94,24 @@ library PerpAmmLogic {
         uint160 sqrtAmmPrice;
         (tick, sqrtAmmPrice, sr.ammPrice) = _poolState(poolId);
 
-        (uint256 sqrtMin, uint256 sqrtMax) = s.modules.priceImpact
-            .sqrtPriceBounds(snap.spots.ammPrice, snap.spots.index, snap.emas.ammPrice, snap.emas.index, snap.markPrice);
-        // Relax whichever side excludes the pre-swap price. A mark move, a tightened bound, or a market created
-        // away from the index can strand the amm outside the band, and only movement toward the mark stays open;
-        // inside the band this is a no-op. snap.sqrtAmmPrice is the pool's exact pre-swap value, where the truncated
-        // snap.spots.ammPrice would round a wei low and reject swaps that do not move the price.
-        if (sqrtMin > snap.sqrtAmmPrice) sqrtMin = snap.sqrtAmmPrice;
-        if (sqrtMax < snap.sqrtAmmPrice) sqrtMax = snap.sqrtAmmPrice;
-        require(sqrtAmmPrice >= sqrtMin && sqrtAmmPrice <= sqrtMax, Errors.PriceImpactTooHigh());
+        if (checkPriceImpact) {
+            (uint256 sqrtMin, uint256 sqrtMax) = s.modules.priceImpact
+                .sqrtPriceBounds(
+                    impactInputs.ammPrice,
+                    impactInputs.index,
+                    impactInputs.emaAmmPrice,
+                    impactInputs.emaIndex,
+                    impactInputs.markPrice
+                );
+            // Relax whichever side excludes the action's pre-trade price. A mark move, a tightened bound, or a
+            // market created away from the index can strand the amm outside the band, and only movement toward
+            // the mark stays open; inside the band this is a no-op. impactAnchorSqrt is the pool's exact
+            // pre-trade value, where the truncated spots.ammPrice would round a wei low and reject swaps
+            // that do not move the price.
+            if (sqrtMin > impactAnchorSqrt) sqrtMin = impactAnchorSqrt;
+            if (sqrtMax < impactAnchorSqrt) sqrtMax = impactAnchorSqrt;
+            require(sqrtAmmPrice >= sqrtMin && sqrtAmmPrice <= sqrtMax, Errors.PriceImpactTooHigh());
+        }
 
         (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) =
             s.modules.fees.fees(startingLiquidity, snap.spots, snap.emas);

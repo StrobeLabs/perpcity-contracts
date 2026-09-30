@@ -135,7 +135,8 @@ contract EventDataTest is Base {
         (, Vm.Log memory log, bool ok) = _logBySig(vm.getRecordedLogs(), IPerp.TakerAdjusted.selector);
         assertTrue(ok, "TakerAdjusted emitted");
         assertEq(_owner(log), TAKER_1_HOLDER, "owner == holder");
-        (uint256 ePosId, int128 eMarginDelta,,,) = abi.decode(log.data, (uint256, int128, SwapResult, int256, uint256));
+        (uint256 ePosId, int128 eMarginDelta,,,,) =
+            abi.decode(log.data, (uint256, int128, SwapResult, int256, uint256, int256));
         assertEq(ePosId, posId, "posId");
         assertEq(eMarginDelta, marginDelta, "marginDelta");
     }
@@ -319,7 +320,7 @@ contract EventDataTest is Base {
         assertGt(feeIdx, marginIdx, "deposit precedes fee removal");
 
         (, Vm.Log memory adjLog,) = _logBySig(logs, IPerp.TakerAdjusted.selector);
-        (,, SwapResult memory sr,,) = abi.decode(adjLog.data, (uint256, int128, SwapResult, int256, uint256));
+        (,, SwapResult memory sr,,,) = abi.decode(adjLog.data, (uint256, int128, SwapResult, int256, uint256, int256));
         assertEq(feeAmount, sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt, "non-LP fee sum");
         assertEq(feeTotalMargin, perp.solvencyState().totalMargin, "fee removal is the final totalMargin");
 

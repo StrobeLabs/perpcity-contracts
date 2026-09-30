@@ -36,6 +36,7 @@ import {PerpLogic} from "./libraries/PerpLogic.sol";
 import {SafeBeaconIndex} from "./libraries/SafeBeaconIndex.sol";
 import {PerpPreviewLogic} from "./libraries/PerpPreviewLogic.sol";
 import {PerpLiquidationLogic} from "./libraries/PerpLiquidationLogic.sol";
+import {PerpTakerAdjustLogic} from "./libraries/PerpTakerAdjustLogic.sol";
 import {PerpAmmLogic} from "./libraries/PerpAmmLogic.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -395,7 +396,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         require(msg.sender == posOwner, Errors.UnauthorizedCaller());
         require(_s.makers[params.posId].liquidity == 0, Errors.NonTakerPosition());
         if (params.reduceOnly) _checkReduceOnly(_s.positions[params.posId].delta.amount0(), params.perpDelta);
-        bool closed = PerpLogic.adjustTaker(_s, POOL_ID, params, posOwner);
+        bool closed = PerpTakerAdjustLogic.adjustTaker(_s, POOL_ID, params, posOwner);
         if (closed) _updatePositionOwner(params.posId, posOwner, address(0));
     }
 

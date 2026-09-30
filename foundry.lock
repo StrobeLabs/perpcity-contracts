@@ -1,6 +1,12 @@
 {
+  "lib/beacons": {
+    "rev": "c2a66b6ea907cfdf92e0fd20049001ec3641914b"
+  },
   "lib/forge-std": {
     "rev": "0c71116a218268ee8c0157be8efcb13af0f7beaf"
+  },
+  "lib/openzeppelin-contracts": {
+    "rev": "50f6660bfa17845ff7c35ba5ef8c3ef04f089710"
   },
   "lib/solady": {
     "rev": "834bbc4fd366ca8bce8c532a0e3b34eca6be709c"

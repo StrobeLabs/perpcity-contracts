@@ -997,7 +997,7 @@ contract AdjustTakerTest is Base {
     function _swapResultFromTakerAdjusted(Vm.Log[] memory logs) internal pure returns (SwapResult memory sr) {
         for (uint256 i; i < logs.length; ++i) {
             if (logs[i].topics[0] == IPerp.TakerAdjusted.selector) {
-                (,, sr,,) = abi.decode(logs[i].data, (uint256, int128, SwapResult, int256, uint256));
+                (,, sr,,,) = abi.decode(logs[i].data, (uint256, int128, SwapResult, int256, uint256, int256));
                 return sr;
             }
         }
