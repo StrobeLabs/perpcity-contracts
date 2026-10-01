@@ -156,9 +156,6 @@ struct Position {
     uint128 margin;
     /// @dev Funding checkpoint for base perp exposure.
     int256 lastCumlFundingX96;
-    /// @dev Fractional base balance used only for funding, in base atoms times 2^96. It survives maker
-    /// conversion; delta remains the raw pool balance used for PnL, margin, capacity, and execution.
-    int256 fundingBaseX96;
 }
 
 /// @dev Taker-specific checkpoints for utilization fees.
@@ -187,8 +184,8 @@ struct FeeFund {
     uint80 protocolFees;
 }
 
-/// @dev Maintained sums of all active positions' fundingBaseX96 and makers' fractional inventory and
-/// liquidity. Inventory is linear in liquidity using one quantized inverse-sqrt-price basis per price.
+/// @dev Maintained sums of all active positions' raw perp balances (times 2^96) and makers' fractional inventory
+/// and liquidity. Inventory is linear in liquidity using one quantized inverse-sqrt-price basis per price.
 struct FundingState {
     int256 baseX96;
     int256 inventoryX96;

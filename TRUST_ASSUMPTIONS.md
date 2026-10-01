@@ -410,10 +410,10 @@ residual value, including value arising from mark/AMM divergence.
 ### 4.5 Positive PnL and risk
 
 The initial-margin branch of `_checkActionHealth` uses `admissionEquity = settledMargin + min(pnl, 0)`, so
-unrealised profit can never fund new exposure, nor a withdrawal that does not reduce exposure. The repair
-branch uses full signed equity, so
-positive PnL may continue backing residual risk during a proportional reduction, including dust short
-backing after a maker-to-taker conversion.
+unrealised profit can never fund new exposure or any withdrawal. A withdrawal must meet the live initial-margin
+check and cannot use the repair branch. The repair branch (no new exposure and no withdrawal) uses full signed
+equity, so positive PnL may continue backing residual risk during a pure reduction or deposit, including dust
+short backing after a maker-to-taker conversion.
 
 ### 4.6 Beacon semantics
 
@@ -447,6 +447,9 @@ Every V4 liquidity change can round token0 against the maker: additions round th
 round the amount returned down. Repeated partial removals, additions, or liquidations can therefore accumulate
 a residual perp balance even when the maker did not deliberately take that exposure. The residue is bounded per
 liquidity change, but not by one fixed atom across the lifetime of a position.
+
+Funding reads the raw perp balance, so this residue pays and receives funding with the rest of the position. Its
+counterpart is pool dust, and the funding correction socializes that unmatched exposure across makers.
 
 The same dust affects every full exit, not only the last maker's. An `adjustMaker` call that removes all
 liquidity usually converts the position into a taker holding a few wei of perps and the remaining margin.

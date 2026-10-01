@@ -10,21 +10,12 @@ import {MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, Q96, Q128, Q192} from "src/libra
 contract PerpFundingLogicHarness {
     FundingState internal state;
 
-    function changeLiquidity(uint160 sqrtPrice, uint160 sqrtLower, uint160 sqrtUpper, int128 liquidityDelta)
-        external
-        returns (int256)
-    {
-        return PerpFundingLogic.changeLiquidity(state, sqrtPrice, sqrtLower, sqrtUpper, liquidityDelta);
+    function changeLiquidity(uint160 sqrtPrice, uint160 sqrtLower, uint160 sqrtUpper, int128 liquidityDelta) external {
+        PerpFundingLogic.changeLiquidity(state, sqrtPrice, sqrtLower, sqrtUpper, liquidityDelta, 0);
     }
 
     function fundingState() external view returns (FundingState memory) {
         return state;
-    }
-
-    function clearBase(int256 aggregateBaseX96, int256 positionBaseX96) external returns (int256 aggregateAfterX96) {
-        state.baseX96 = aggregateBaseX96;
-        PerpFundingLogic.clearBase(state, positionBaseX96);
-        return state.baseX96;
     }
 
     function inventoryPerLiquidityX96(uint160 sqrtPrice, uint160 sqrtLower, uint160 sqrtUpper)
@@ -65,11 +56,6 @@ contract PerpFundingLogicFuzzTest is Test {
         consolidated = new PerpFundingLogicHarness();
     }
 
-    function test_clearBase_RemovesPositionBaseFromAggregate() public {
-        int256 unit = int256(Q96);
-        assertEq(fragmented.clearBase(10 * unit, 3 * unit), 7 * unit, "residual removed from aggregate");
-    }
-
     /// forge-config: default.fuzz.runs = 256
     /// forge-config: ci.fuzz.runs = 100000
     function testFuzz_inventoryChangesTelescope(uint160 sqrtA, uint160 sqrtB, uint160 sqrtC, uint128 liquidity)
@@ -102,11 +88,10 @@ contract PerpFundingLogicFuzzTest is Test {
         int128 deltaB = int128(uint128(liquidityB));
         int128 totalDelta = int128(uint128(liquidityA) + uint128(liquidityB));
 
-        int256 fragmentedBase = fragmented.changeLiquidity(sqrtPrice, sqrtLower, sqrtUpper, deltaA)
-            + fragmented.changeLiquidity(sqrtPrice, sqrtLower, sqrtUpper, deltaB);
-        int256 consolidatedBase = consolidated.changeLiquidity(sqrtPrice, sqrtLower, sqrtUpper, totalDelta);
+        fragmented.changeLiquidity(sqrtPrice, sqrtLower, sqrtUpper, deltaA);
+        fragmented.changeLiquidity(sqrtPrice, sqrtLower, sqrtUpper, deltaB);
+        consolidated.changeLiquidity(sqrtPrice, sqrtLower, sqrtUpper, totalDelta);
 
-        assertEq(fragmentedBase, consolidatedBase);
         _assertFundingStateEq(fragmented.fundingState(), consolidated.fundingState());
     }
 

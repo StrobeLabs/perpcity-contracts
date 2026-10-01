@@ -6,7 +6,6 @@ import {Errors} from "./Errors.sol";
 import {
     E6,
     INT_MIN_OPENING_MARGIN,
-    INT_Q96,
     MAX_TICK,
     MIN_OPENING_MARGIN,
     MIN_TICK,
@@ -114,9 +113,9 @@ import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol
 /// payments reward eligible closing liquidity up to min(OI, economic capacity). The remainder accrues as a reserve
 /// receivable, realized only when the taker settles: bad debt first, then insurance. Zero capacity uses the full
 /// utilization bucket and directs all payments to reserve. Bands and allocations refresh prospectively after accrual.
-/// Funding uses a separate Q96 base ledger so V4's integer principal rounding cannot turn fragmented maker liquidity
-/// into unfunded claims. Aggregate maker inventory is tracked through swaps and any residual is lazily reconciled over
-/// active maker liquidity; settlement rounds toward positive assessments, so quote-atom dust remains protocol-side.
+/// Positions fund on their raw perp balance; maker range inventory is tracked exactly through swaps. The gap between
+/// the two aggregates (V4 rounding dust) is lazily reconciled over active maker liquidity; settlement rounds toward
+/// positive assessments, so quote-atom dust remains protocol-side.
 ///
 /// @dev FEES AND SOLVENCY
 /// Taker swaps pay fees on absolute USD volume. The backing pool is created with a zero LP fee, so no fee is charged
@@ -145,8 +144,8 @@ import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol
 /// Voluntary opens and adjustments pass one exposure-aware gate (_checkActionHealth) after all fees and funding are
 /// settled, with pre- and post-action health measured at the same frozen snapshot mark so the comparison isolates
 /// the requested action from price movement. An action is allowed when post-action health meets the live initial
-/// margin ratio, or — as a repair — when it creates no new exposure, does not withdraw margin without reducing
-/// exposure, and leaves health no worse. New exposure means opening from zero, flipping taker side, growing the
+/// margin ratio, or — as a repair — when it creates no new exposure, does not withdraw margin, and leaves health
+/// no worse. New exposure means opening from zero, flipping taker side, growing the
 /// absolute taker perp balance, or adding maker liquidity. The repair comparison uses ordinary settled equity,
 /// preserves its sign, and compares exact cross-multiplied ratios rather than E6-rounded values. The initial-margin
 /// branch instead uses cash-backed admission equity (admissionEquity): settled margin plus only the negative part of
@@ -245,12 +244,10 @@ library PerpLogic {
         _checkCapacityIncrement(cap);
         updatePhysicalCapacity(s, longX64, shortX64, true);
 
-        Position memory pos =
-            Position({delta: delta, margin: p.margin, lastCumlFundingX96: s.cumls.fundingX96, fundingBaseX96: 0});
-        pos.fundingBaseX96 += PerpFundingLogic.changeLiquidity(
-            s.fundingState, snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity.toInt128()
+        s.positions[posId] = Position({delta: delta, margin: p.margin, lastCumlFundingX96: s.cumls.fundingX96});
+        PerpFundingLogic.changeLiquidity(
+            s.fundingState, snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity.toInt128(), delta.amount0()
         );
-        s.positions[posId] = pos;
 
         s.makers[posId] = Maker({
             tickLower: p.tickLower,
@@ -318,8 +315,8 @@ library PerpLogic {
         (maker.lastLongUtilFeeGrowthInsideX128, maker.lastShortUtilFeeGrowthInsideX128) =
             PerpUtilizationLogic.utilFeeGrowthInside(s, maker.tickLower, maker.tickUpper, snap.tick);
 
-        pos.fundingBaseX96 += PerpFundingLogic.changeLiquidity(
-            s.fundingState, snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidityDelta
+        PerpFundingLogic.changeLiquidity(
+            s.fundingState, snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidityDelta, delta.amount0()
         );
 
         if (p.liquidityDelta > 0) {
@@ -345,9 +342,9 @@ library PerpLogic {
             (uint256 val, int256 pnl) =
                 valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
             (uint24 initMr,,) = s.modules.marginRatios.makerMarginRatios();
-            // Adding liquidity creates new maker exposure, and a withdrawal without a liquidity reduction is
-            // not a repair; both must meet the live initial ratio outright.
-            bool repairEligible = p.liquidityDelta < 0 || (p.liquidityDelta == 0 && p.marginDelta >= 0);
+            // A withdrawal is never a repair, and neither is adding liquidity. Both must meet the live
+            // initial ratio. A liquidity reduction or a deposit with no withdrawal may repair.
+            bool repairEligible = p.marginDelta >= 0 && p.liquidityDelta <= 0;
             _checkActionHealth({
                 initMr: initMr,
                 repairEligible: repairEligible,
@@ -433,7 +430,6 @@ library PerpLogic {
                     pnl,
                     0
                 );
-                PerpFundingLogic.clearBase(s.fundingState, pos.fundingBaseX96);
                 delete s.positions[p.posId];
             }
 
@@ -468,12 +464,9 @@ library PerpLogic {
         require(netMargin >= INT_MIN_OPENING_MARGIN, Errors.MarginTooLow());
 
         Position memory pos = Position({
-            delta: sr.delta,
-            margin: netMargin.toUint256().toUint128(),
-            lastCumlFundingX96: s.cumls.fundingX96,
-            fundingBaseX96: 0
+            delta: sr.delta, margin: netMargin.toUint256().toUint128(), lastCumlFundingX96: s.cumls.fundingX96
         });
-        PerpFundingLogic.changeBase(s.fundingState, pos, int256(sr.delta.amount0()) * INT_Q96);
+        PerpFundingLogic.changeBase(s.fundingState, sr.delta.amount0());
         s.positions[posId] = pos;
         s.takers[posId] = currentTaker(s);
 
@@ -524,7 +517,7 @@ library PerpLogic {
 
         pos.delta = netDelta;
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
-        PerpFundingLogic.changeBase(s.fundingState, pos, int256(sr.delta.amount0()) * INT_Q96);
+        PerpFundingLogic.changeBase(s.fundingState, sr.delta.amount0());
         taker = currentTaker(s);
 
         require(p.marginDelta >= 0 || netMargin >= INT_MIN_OPENING_MARGIN, Errors.MarginTooLow());
@@ -536,10 +529,9 @@ library PerpLogic {
 
             (uint256 val, int256 pnl) = valPnl(netDelta, snap.markPrice);
             (uint24 initMr,,) = s.modules.marginRatios.takerMarginRatios();
-            // Any new exposure requires the live initial ratio, and so does a withdrawal that does not
-            // shrink the perp balance; only genuine repairs may ride the health-non-worsening branch.
-            bool repairEligible = !_createsNewExposure(oldPerpBalance, netDelta.amount0())
-                && (p.marginDelta >= 0 || netDelta.amount0().abs() < oldPerpBalance.abs());
+            // Any new exposure requires the live initial ratio, and so does any withdrawal. Only a
+            // non-increasing exposure change with no withdrawal may use the health-non-worsening branch.
+            bool repairEligible = p.marginDelta >= 0 && !_createsNewExposure(oldPerpBalance, netDelta.amount0());
             _checkActionHealth({
                 initMr: initMr,
                 repairEligible: repairEligible,
@@ -556,21 +548,14 @@ library PerpLogic {
         } else {
             int256 equity = netMargin + netDelta.amount1();
             require(equity >= 0, Errors.NegativeEquity());
-            closeTaker(s, pos, msg.sender, p.posId, equity.toUint256());
+            closeTaker(s, msg.sender, p.posId, equity.toUint256());
             burn = true;
             emit IPerp.TakerClosed(p.posId, owner, p.marginDelta, sr, funding, util, netDelta, 0);
         }
     }
 
-    function closeTaker(
-        PerpStorage storage s,
-        Position memory pos,
-        address equityRecipient,
-        uint256 posId,
-        uint256 equity
-    ) internal {
+    function closeTaker(PerpStorage storage s, address equityRecipient, uint256 posId, uint256 equity) internal {
         transferMargin(s, -equity.toInt128(), equityRecipient);
-        PerpFundingLogic.clearBase(s.fundingState, pos.fundingBaseX96);
         delete s.positions[posId];
         delete s.takers[posId];
     }
@@ -994,7 +979,8 @@ library PerpLogic {
         uint160 sqrtPriceL,
         uint160 sqrtPriceU
     ) internal pure returns (int256 funding) {
-        int256 baseFunding = pos.fundingBaseX96.sFullMulDiv(cumls.fundingX96 - pos.lastCumlFundingX96, Q192, true);
+        int256 baseFunding = int256(pos.delta.amount0())
+            .sFullMulDiv(cumls.fundingX96 - pos.lastCumlFundingX96, Q96, true);
 
         int256 perpAmtBelowX96 = maker.liquidity.toInt256()
             * (PerpFundingLogic.inverseSqrtPriceX96(sqrtPriceL) - PerpFundingLogic.inverseSqrtPriceX96(sqrtPriceU));
@@ -1036,7 +1022,7 @@ library PerpLogic {
         returns (int256 total, int256 funding, uint256 util)
     {
         int256 perpDelta = pos.delta.amount0();
-        funding = pos.fundingBaseX96.sFullMulDiv(cumls.fundingX96 - pos.lastCumlFundingX96, Q192, true);
+        funding = perpDelta.sFullMulDiv(cumls.fundingX96 - pos.lastCumlFundingX96, Q96, true);
         if (perpDelta > 0) {
             util = perpDelta.abs().fullMulDivUp(cumls.longUtilPaymentsX96 - taker.lastLongUtilPaymentsX96, Q96);
         } else if (perpDelta < 0) {

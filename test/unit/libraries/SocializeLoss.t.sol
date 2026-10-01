@@ -48,11 +48,29 @@ contract SocializeLossTest is Test {
         assertEq(harness.badDebt(), 0, "bad debt fully socialized");
     }
 
-    function test_socializeLoss_RevertsWhenNoSystemFunds() public {
+    function test_socializeLoss_ZeroMarginAbsorbsClaimWithinBadDebt() public {
+        harness.seed(10, 0);
+
+        uint256 remaining = harness.socializeLoss(4);
+
+        assertEq(remaining, 0, "fully impaired claim pays nothing");
+        assertEq(harness.badDebt(), 6, "claim retires bad debt one for one");
+    }
+
+    function test_socializeLoss_ZeroMarginAbsorbsClaimEqualToBadDebt() public {
+        harness.seed(10, 0);
+
+        uint256 remaining = harness.socializeLoss(10);
+
+        assertEq(remaining, 0, "claim that clears bad debt pays nothing");
+        assertEq(harness.badDebt(), 0, "bad debt fully retired");
+    }
+
+    function test_socializeLoss_RevertsWhenClaimExceedsBadDebtAtZeroMargin() public {
         harness.seed(10, 0);
 
         vm.expectRevert(Errors.NoSystemFunds.selector);
-        harness.socializeLoss(1);
+        harness.socializeLoss(11);
     }
 
     function test_socializeLoss_NoBadDebtReturnsOriginalAmount() public {
