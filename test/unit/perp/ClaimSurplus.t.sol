@@ -7,7 +7,7 @@ import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
 import "src/libraries/Structs.sol";
 
-contract CollectSurplusTest is Base {
+contract ClaimSurplusTest is Base {
     using SafeTransferLib for address;
 
     Perp public perp;
@@ -21,7 +21,7 @@ contract CollectSurplusTest is Base {
         );
     }
 
-    function test_collectSurplus_transfersOnlySurplus() public {
+    function test_claimSurplus_transfersOnlySurplus() public {
         uint256 balanceBefore = USDC.balanceOf(address(perp));
         uint256 accountedBefore = perp.accountedTvl();
         SolvencyState memory solvencyBefore = perp.solvencyState();
@@ -33,7 +33,7 @@ contract CollectSurplusTest is Base {
 
         address recipient = makeAddr("recipient");
         vm.prank(address(marketGovernor));
-        uint256 amount = perp.collectSurplus(recipient);
+        uint256 amount = perp.claimSurplus(recipient);
 
         assertEq(amount, cap);
         assertLe(amount, cap);
@@ -47,6 +47,6 @@ contract CollectSurplusTest is Base {
         assertEq(feesAfter.protocolFees, feesBefore.protocolFees);
 
         vm.prank(address(marketGovernor));
-        assertEq(perp.collectSurplus(recipient), 0);
+        assertEq(perp.claimSurplus(recipient), 0);
     }
 }

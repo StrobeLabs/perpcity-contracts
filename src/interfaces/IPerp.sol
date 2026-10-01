@@ -453,5 +453,5 @@ interface IPerp {
     /// @notice Sends the market's unaccounted USDC to `recipient`.
     /// @dev Amount is `max(0, USDC.balanceOf(this) - accountedTvl())`. Position margin, bad debt, and fee
     /// buckets are unchanged. `0` when there is no surplus.
-    function collectSurplus(address recipient) external returns (uint256 amount);
+    function claimSurplus(address recipient) external returns (uint256 amount);
 }

@@ -598,8 +598,8 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     }
 
     /// @inheritdoc IPerp
-    function collectSurplus(address recipient) external onlyGovernor notAbdicated returns (uint256 amount) {
-        amount = PerpLogic.collectSurplus(_s, recipient);
+    function claimSurplus(address recipient) external onlyGovernor notAbdicated returns (uint256 amount) {
+        amount = PerpLogic.claimSurplus(_s, recipient);
     }
 
     /*//////////////////////////////////////////////////////////////////////////
