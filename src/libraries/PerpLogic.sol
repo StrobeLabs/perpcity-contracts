@@ -656,19 +656,10 @@ library PerpLogic {
         return nominalReward < availableEquity ? nominalReward : availableEquity;
     }
 
-    /// @dev Maker value removed, excluding PnL lost solely because V4 floors each principal withdrawal.
-    function makerLiqFeeBase(uint256 valBefore, int256 pnlBefore, uint256 valAfter, int256 pnlAfter)
-        internal
-        pure
-        returns (uint256 feeBase)
-    {
-        feeBase = valBefore.zeroFloorSub(valAfter);
-        if (pnlBefore > pnlAfter) feeBase = feeBase.zeroFloorSub((pnlBefore - pnlAfter).toUint256());
-    }
-
-    /// @dev Nominal maker liquidation fee base for removing `liquidityAmount`. Inventory is taken at the mark
-    /// clamped into the range, not at the live pool price. Settlement still uses real modifyLiquidity amounts;
-    /// only the fee uses this hypothetical so a same-block pool push cannot inflate the reward.
+    /// @dev Nominal maker liquidation fee base for removing `liquidityAmount`: the maker value removed, excluding PnL
+    /// lost solely because V4 floors each principal withdrawal. Inventory is taken at the mark clamped into the range,
+    /// not at the live pool price. Settlement still uses real modifyLiquidity amounts; only the fee uses this
+    /// hypothetical so a same-block pool push cannot inflate the reward.
     function makerMarkLiqFeeBase(
         Delta delta,
         uint160 sqrtPriceL,
@@ -686,7 +677,8 @@ library PerpLogic {
         (uint256 valAfter, int256 pnlAfter) = liqAfter == 0
             ? valPnl(afterDelta, markP)
             : valPnl(afterDelta, sqrtMark, sqrtPriceL, sqrtPriceU, liqAfter, markP);
-        feeBase = makerLiqFeeBase(valBefore, pnlBefore, valAfter, pnlAfter);
+        feeBase = valBefore.zeroFloorSub(valAfter);
+        if (pnlBefore > pnlAfter) feeBase = feeBase.zeroFloorSub((pnlBefore - pnlAfter).toUint256());
     }
 
     /*//////////////////////////////////////////////////////////////////////////
