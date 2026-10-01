@@ -35,6 +35,11 @@ contract FlipAdmissionTest is Base {
 
     Perp internal perp;
 
+    /// @dev Keep forge-std's balance-slot probing out of the optimizer's inlined margin-search loops.
+    function fundUsdc(address holder, uint256 amount) external {
+        deal(USDC, holder, amount);
+    }
+
     function setUp() public override {
         super.setUp();
         vm.prank(CORE_OWNER);
@@ -441,7 +446,7 @@ contract FlipAdmissionTest is Base {
     }
 
     function _seedMaker(Perp market) internal {
-        deal(USDC, MAKER_1_OPENER, 1000e6);
+        this.fundUsdc(MAKER_1_OPENER, 1000e6);
         vm.startPrank(MAKER_1_OPENER);
         USDC.safeApprove(address(market), 1000e6);
         market.openMaker(
@@ -464,7 +469,7 @@ contract FlipAdmissionTest is Base {
     }
 
     function _openTakerOn(Perp market, int256 perpDelta, uint128 margin) internal returns (uint256 posId) {
-        deal(USDC, TAKER_1_OPENER, margin);
+        this.fundUsdc(TAKER_1_OPENER, margin);
         vm.startPrank(TAKER_1_OPENER);
         USDC.safeApprove(address(market), margin);
         posId = market.openTaker(
@@ -502,7 +507,7 @@ contract FlipAdmissionTest is Base {
 
     function _applyAdjustOn(Perp market, uint256 posId, int128 marginDelta, int256 perpDelta) internal {
         if (marginDelta > 0) {
-            deal(USDC, TAKER_1_HOLDER, uint128(marginDelta));
+            this.fundUsdc(TAKER_1_HOLDER, uint128(marginDelta));
             vm.startPrank(TAKER_1_HOLDER);
             USDC.safeApprove(address(market), uint128(marginDelta));
         } else {
@@ -524,7 +529,7 @@ contract FlipAdmissionTest is Base {
             uint256 snap = vm.snapshotState();
             bool ok = true;
             if (mid > 0) {
-                deal(USDC, TAKER_1_HOLDER, uint128(uint256(mid)));
+                this.fundUsdc(TAKER_1_HOLDER, uint128(uint256(mid)));
                 vm.startPrank(TAKER_1_HOLDER);
                 USDC.safeApprove(address(market), uint128(uint256(mid)));
             } else {
@@ -558,7 +563,7 @@ contract FlipAdmissionTest is Base {
         for (uint256 i; i < 20; ++i) {
             uint256 mid = (lo + hi) / 2;
             uint256 snap = vm.snapshotState();
-            deal(USDC, TAKER_1_HOLDER, mid);
+            this.fundUsdc(TAKER_1_HOLDER, mid);
             vm.startPrank(TAKER_1_HOLDER);
             USDC.safeApprove(address(market), mid);
             bool ok = true;
@@ -580,7 +585,7 @@ contract FlipAdmissionTest is Base {
             if (ok) hi = mid;
             else lo = mid + 1;
         }
-        deal(USDC, TAKER_1_HOLDER, hi);
+        this.fundUsdc(TAKER_1_HOLDER, hi);
         vm.startPrank(TAKER_1_HOLDER);
         USDC.safeApprove(address(market), hi);
         newId = market.openTaker(
@@ -620,7 +625,7 @@ contract FlipAdmissionTest is Base {
 
     function _liftPoolOn(Perp market, uint256 targetIndex) internal {
         while (_ammPrice(market) < targetIndex) {
-            deal(USDC, TAKER_2_OPENER, ARB_MARGIN);
+            this.fundUsdc(TAKER_2_OPENER, ARB_MARGIN);
             vm.startPrank(TAKER_2_OPENER);
             USDC.safeApprove(address(market), ARB_MARGIN);
             try market.openTaker(
@@ -647,7 +652,7 @@ contract FlipAdmissionTest is Base {
 
     function _dropPoolOn(Perp market, uint256 targetIndex) internal {
         while (_ammPrice(market) > targetIndex) {
-            deal(USDC, TAKER_2_OPENER, ARB_MARGIN);
+            this.fundUsdc(TAKER_2_OPENER, ARB_MARGIN);
             vm.startPrank(TAKER_2_OPENER);
             USDC.safeApprove(address(market), ARB_MARGIN);
             try market.openTaker(
@@ -700,7 +705,7 @@ contract FlipAdmissionTest is Base {
             uint256 amm = _ammPrice(perp);
             if (up ? amm >= target : amm <= target) return;
             int256 perpDelta = up ? clip : -clip;
-            deal(USDC, TAKER_2_OPENER, margin);
+            this.fundUsdc(TAKER_2_OPENER, margin);
             vm.startPrank(TAKER_2_OPENER);
             USDC.safeApprove(address(perp), margin);
             try perp.openTaker(
@@ -836,7 +841,7 @@ contract FlipAdmissionTest is Base {
         while (lo < hi) {
             uint256 mid = lo + (hi - lo) / 2;
             uint256 snap = vm.snapshotState();
-            deal(USDC, TAKER_1_HOLDER, mid);
+            this.fundUsdc(TAKER_1_HOLDER, mid);
             vm.startPrank(TAKER_1_HOLDER);
             USDC.safeApprove(address(market), mid);
             bool ok = true;
@@ -878,7 +883,7 @@ contract FlipAdmissionTest is Base {
     {
         uint256 snap = vm.snapshotState();
         if (marginDelta > 0) {
-            deal(USDC, TAKER_1_HOLDER, uint256(marginDelta));
+            this.fundUsdc(TAKER_1_HOLDER, uint256(marginDelta));
             vm.startPrank(TAKER_1_HOLDER);
             USDC.safeApprove(address(market), uint256(marginDelta));
         } else {
@@ -940,7 +945,7 @@ contract FlipAdmissionTest is Base {
         closeFee = closeSr.totalFeeAmt;
 
         uint128 margin = 400e6;
-        deal(USDC, TAKER_1_HOLDER, margin);
+        this.fundUsdc(TAKER_1_HOLDER, margin);
         vm.startPrank(TAKER_1_HOLDER);
         USDC.safeApprove(address(market), margin);
         vm.recordLogs();
@@ -963,7 +968,7 @@ contract FlipAdmissionTest is Base {
     /// so the expectation has to sit on `adjustTaker` itself, not on the approval in front of it.
     function _expectFlipRevert(Perp market, uint256 posId, uint256 maxFee, bytes4 revertSelector) internal {
         int128 marginDelta = 100e6;
-        deal(USDC, TAKER_1_HOLDER, uint128(marginDelta));
+        this.fundUsdc(TAKER_1_HOLDER, uint128(marginDelta));
         vm.startPrank(TAKER_1_HOLDER);
         USDC.safeApprove(address(market), uint128(marginDelta));
         AdjustTakerParams memory p = _adjust(posId, marginDelta, 2 * int256(SIZE));
