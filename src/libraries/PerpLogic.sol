@@ -141,8 +141,8 @@ import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol
 /// Voluntary opens and adjustments pass one exposure-aware gate (_checkActionHealth) after all fees and funding are
 /// settled, with pre- and post-action health measured at the same frozen snapshot mark so the comparison isolates
 /// the requested action from price movement. An action is allowed when post-action health meets the live initial
-/// margin ratio, or — as a repair — when it creates no new exposure, does not withdraw margin without reducing
-/// exposure, and leaves health no worse. New exposure means opening from zero, flipping taker side, growing the
+/// margin ratio, or — as a repair — when it creates no new exposure, does not withdraw margin, and leaves health
+/// no worse. New exposure means opening from zero, flipping taker side, growing the
 /// absolute taker perp balance, or adding maker liquidity. The repair comparison uses ordinary settled equity,
 /// preserves its sign, and compares exact cross-multiplied ratios rather than E6-rounded values. The initial-margin
 /// branch instead uses cash-backed admission equity (admissionEquity): settled margin plus only the negative part of
@@ -328,9 +328,9 @@ library PerpLogic {
             (uint256 val, int256 pnl) =
                 valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
             (uint24 initMr,,) = s.modules.marginRatios.makerMarginRatios();
-            // Adding liquidity creates new maker exposure, and a withdrawal without a liquidity reduction is
-            // not a repair; both must meet the live initial ratio outright.
-            bool repairEligible = p.liquidityDelta < 0 || (p.liquidityDelta == 0 && p.marginDelta >= 0);
+            // A withdrawal is never a repair, and neither is adding liquidity. Both must meet the live
+            // initial ratio. A liquidity reduction or a deposit with no withdrawal may repair.
+            bool repairEligible = p.marginDelta >= 0 && p.liquidityDelta <= 0;
             _checkActionHealth({
                 initMr: initMr,
                 repairEligible: repairEligible,
@@ -476,10 +476,9 @@ library PerpLogic {
 
             (uint256 val, int256 pnl) = valPnl(netDelta, snap.markPrice);
             (uint24 initMr,,) = s.modules.marginRatios.takerMarginRatios();
-            // Any new exposure requires the live initial ratio, and so does a withdrawal that does not
-            // shrink the perp balance; only genuine repairs may ride the health-non-worsening branch.
-            bool repairEligible = !_createsNewExposure(oldPerpBalance, netDelta.amount0())
-                && (p.marginDelta >= 0 || netDelta.amount0().abs() < oldPerpBalance.abs());
+            // Any new exposure requires the live initial ratio, and so does any withdrawal. Only a
+            // non-increasing exposure change with no withdrawal may use the health-non-worsening branch.
+            bool repairEligible = p.marginDelta >= 0 && !_createsNewExposure(oldPerpBalance, netDelta.amount0());
             _checkActionHealth({
                 initMr: initMr,
                 repairEligible: repairEligible,
