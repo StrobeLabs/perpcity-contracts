@@ -70,7 +70,7 @@ settlement share the same math by construction. Keep them in lockstep.
 - Taker/base funding checkpoints off `cumls.fundingX96`. Maker inventory funding is range-dependent and
   reconstructed from `TickInfo` outside-growth at the range bounds (`makerCumlFunding` →
   `MakerFunding{below, within, divSqrtPriceWithin}`), which is why
-  `PerpTickLogic.crossTicksAndAccrueLpFees` must replay every tick crossing a swap performs.
+  `PerpTickLogic.crossTicksAndAccrueSwapFees` must replay every tick crossing a swap performs.
 - Any aggregate base-plus-inventory discrepancy is assessed through `fundingCorrectionX128`, distributed over
   active maker liquidity. Both divisions round toward positive assessments, so settlement order and maker
   fragmentation cannot turn principal rounding into an unbacked funding claim. A final close settles first,
@@ -110,12 +110,14 @@ segment floors its quote allocation and fee growth, leaving bounded dust in acti
 
 The backing V4 pool is created with a **zero LP fee**: nothing is charged or donated through Uniswap. Taker
 swaps pay fees in USDC out of margin on absolute USD volume, split into LP / creator / insurance / protocol.
-LP fees are credited to in-range makers through the market's own `cumls.lpFeeGrowthGlobalX128`; the fee base is
-replayed per swap segment (`PerpTickLogic._accrueLpFeeGrowth`) with V4's own token1 rounding — up for the input a
-buy pays, down for the output a sell receives — so the segment bases sum to the swap's `|amount1|`. The protocol
-fee is the value cached in `PerpStorage`, refreshed only by `syncProtocolFee()`.
+LP fees are credited to in-range makers through the market's own `cumls.lpFeeGrowthGlobalX128`. The tick replay
+quotes all module swap-fee rates at each segment's active liquidity, using one fixed pre-swap spot/EMA snapshot;
+identical-liquidity segments reuse a quote. V4's token1 rounding — up for a buy's input, down for a sell's output
+— makes the segment volumes sum to the swap's `|amount1|`. LP fees round up and accrue to makers per segment;
+creator and insurance rate products sum across segments and round up once each per swap. The protocol fee applies
+to total volume at the value cached in `PerpStorage`, refreshed only by `syncProtocolFee()`.
 
-`validateSwapFeeRates` enforces `protocol + creator + insurance + lp <= 1e6`. `Constants.MAX_PROTOCOL_FEE` is a
+`_validateSwapFeeRates` enforces `protocol + creator + insurance + lp <= 1e6`. `Constants.MAX_PROTOCOL_FEE` is a
 system-wide `0.01e6` (1%) constant, so fee modules must keep their own three fees within the remaining 99%.
 
 Bad-debt path: a closed or liquidated position with negative equity draws on insurance first

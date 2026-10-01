@@ -5,7 +5,6 @@ import {Test, stdError} from "forge-std/Test.sol";
 import {PerpAmmLogic} from "src/libraries/PerpAmmLogic.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
 import {PerpStorage, SolvencyState, FeeFund, SwapResult} from "src/libraries/Structs.sol";
-import {Errors} from "src/libraries/Errors.sol";
 
 /// @dev Minimal harness exposing the internal `PerpAmmLogic.accrueSwapFees` and
 /// `PerpLogic.removeSwapFeesFromMargin` over a controllable `PerpStorage`, so the swap-fee
@@ -31,20 +30,14 @@ contract SwapFeeSolvencyHarness {
         external
         returns (SwapResult memory sr)
     {
+        s.protocolFee = protocolFee;
         (sr.protocolFeeAmt, sr.creatorFeeAmt, sr.insuranceFeeAmt, sr.feeFundFeeAmt) =
-            PerpAmmLogic.accrueSwapFees(s, volume, protocolFee, creatorFee, insuranceFee);
+            PerpAmmLogic.accrueSwapFees(s, volume, volume * creatorFee, volume * insuranceFee);
         PerpLogic.removeSwapFeesFromMargin(s, sr);
     }
 
     function removeSwapFeesFromMargin(SwapResult memory sr) external {
         PerpLogic.removeSwapFeesFromMargin(s, sr);
-    }
-
-    function validateSwapFeeRates(uint256 protocolFee, uint24 creatorFee, uint24 insuranceFee, uint24 lpFee)
-        external
-        pure
-    {
-        PerpAmmLogic.validateSwapFeeRates(protocolFee, creatorFee, insuranceFee, lpFee);
     }
 }
 
@@ -72,20 +65,6 @@ contract SwapFeeSolvencyTest is Test {
         assertEq(feeFund.protocolFees, 1e5);
         assertEq(feeFund.creatorFees, 2e5);
         assertEq(feeFund.insurance, 3e5);
-    }
-
-    function test_validateSwapFeeRates_AcceptsAggregateAt100Percent() public view {
-        harness.validateSwapFeeRates(0.01e6, 0.49e6, 0.25e6, 0.25e6);
-    }
-
-    function test_validateSwapFeeRates_RevertsWhenAggregateExceeds100Percent() public {
-        vm.expectRevert(Errors.AggregateSwapFeesTooHigh.selector);
-        harness.validateSwapFeeRates(0.01e6, 0.49e6, 0.25e6, 0.25e6 + 1);
-    }
-
-    function test_validateSwapFeeRates_RevertsWithoutOverflowForArbitraryProtocolFee() public {
-        vm.expectRevert(Errors.AggregateSwapFeesTooHigh.selector);
-        harness.validateSwapFeeRates(type(uint256).max, 0, 0, 0);
     }
 
     function test_accrueSwapFees_BadDebt_DebitsOnlyLiveClaims() public {

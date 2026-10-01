@@ -62,7 +62,6 @@ abstract contract FlowAccounting is Setup {
         uint256 protocolFees;
         uint24 cFeeRate;
         uint24 insFeeRate;
-        uint24 lpFeeRate;
     }
 
     function _wallets() internal view returns (uint256 sum) {
@@ -107,8 +106,7 @@ abstract contract FlowAccounting is Setup {
             } catch {} // The corresponding write cannot succeed with an unreadable observation.
         }
         (f.tick, f.sqrtPrice,, f.liquidity) = perp.poolState();
-        (f.cFeeRate, f.insFeeRate, f.lpFeeRate) =
-            perp.modules().fees.fees(f.liquidity, PricePair(0, 0), PricePair(0, 0));
+        (f.cFeeRate, f.insFeeRate,) = perp.modules().fees.fees(f.liquidity, PricePair(0, 0), PricePair(0, 0));
         f.claim0 = POOL_MANAGER.balanceOf(address(perp), perp.CURRENCY_0().toId());
         f.claim1 = POOL_MANAGER.balanceOf(address(perp), perp.CURRENCY_1().toId());
         SolvencyState memory s = perp.solvencyState();
@@ -237,17 +235,18 @@ abstract contract FlowAccounting is Setup {
     }
 
     /// @dev Replay V4's quote segments, including empty bitmap-word boundaries, for the LP fee budget.
+    /// Each segment quotes its own LP rate from the liquidity active before any tick-cross update.
     function _lpFee(Flow memory f) private view returns (uint256 fee) {
         (int24 endTick, uint160 endSqrt,,) = perp.poolState();
         int24 tick = f.tick;
         uint160 startSqrt = f.sqrtPrice;
         uint128 liquidity = f.liquidity;
         bool sell = endSqrt < startSqrt;
-        uint256 rate = f.lpFeeRate;
         while (true) {
             (int24 next, bool initialized) = PerpTickLogic.nextInitializedTickWithinOneWord(perp.POOL_ID(), tick, sell);
             bool last = sell ? next <= endTick : next > endTick;
             uint160 sqrt = last ? endSqrt : TickMath.getSqrtPriceAtTick(next);
+            (,, uint24 rate) = perp.modules().fees.fees(liquidity, PricePair(0, 0), PricePair(0, 0));
             fee += SqrtPriceMath.getAmount1Delta(startSqrt, sqrt, liquidity, !sell).fullMulDivUp(rate, E6);
             if (last) break;
             if (initialized) {

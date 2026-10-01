@@ -13,7 +13,8 @@ import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 ///
 /// @dev LP FEE FORMULA
 /// As liquidity grows, the LP fee decays from startFee, approaching targetFee asymptotically. At any point, high
-/// volatility increases the fee, up to maxFeeMultiplier * baseFee. With L the pool's active liquidity:
+/// volatility increases the fee, up to maxFeeMultiplier * baseFee. With L the liquidity active in an executed
+/// swap segment:
 ///
 ///     baseFee(L) = targetFee + (startFee - targetFee) * liquidityDecay / (L + liquidityDecay)
 ///
