@@ -88,6 +88,10 @@ Re-run the check whenever δ increases, the liquidation ratio decreases, the swa
 the liquidation fee increases. A wider band requires earlier liquidation; a lower ratio requires a narrower
 band.
 
+The `δ` term is the adverse edge a caller can choose in the same transaction (section 4.14). A ratio sized
+for a fill at the mark does not meet the inequality above. A gap that skips the liquidation ratio is outside
+this sizing.
+
 ### 2.2 Backstop ratio
 
 `backstopMaker` / `backstopTaker` require full equity below the backstop ratio before and at or above the
@@ -427,6 +431,11 @@ backing after a maker-to-taker conversion.
   `BeaconRecoveryUsed`. The outgoing beacon still receives almost all forwarded gas and can burn it, leaving
   only the EIP-150 reserve for accrual and migration. Because that requires a malicious beacon installed by
   the market's own governor, it is out of scope.
+- **Beacon migration timing can move the mark.** `setBeacon` accrues the idle interval at the outgoing index
+  while that beacon is fresh and at the incoming index once it is stale, leaving different index EMAs. Anyone
+  can execute the matured timelock operation, so the executor picks the second, and with it the mark and
+  liquidation eligibility. The market creator is trusted to rotate beacons responsibly, for example by
+  batching `touch()` before `setBeacon` so no interval is left to accrue.
 
 ### 4.7 Withdrawal bucket can be exhausted by recycling collateral
 
@@ -547,3 +556,26 @@ by transferring the recovered USDC back to `Perp`. The owner is the market's rec
 closes the position and also withdraws margin therefore reverts with `MarginTooLow` when less than
 `MIN_OPENING_MARGIN` would remain, even though the close pays out all remaining equity. Integrators should close
 with `marginDelta = 0`; the close pays out everything.
+
+### 4.14 A taker liquidation may fill at the adverse edge of the band
+
+`liquidateTaker` takes no caller price limit. In the same transaction the caller can sell into a long, or
+buy into a short, up to the adverse edge, liquidate, and trade back, as long as the forced close finishes
+inside the band. Partial closes use the same swap. The toward-mark relaxation does not apply while the pool
+is already inside the band, so it does not stop this fill.
+
+While section 2.1 holds and liquidation starts at the liquidation ratio, the loss comes out of the
+position's equity. Trading a stale favourable price back to the mark before liquidating is ordinary
+arbitrage (section 2.5).
+
+A gap can leave health below the liquidation ratio before a liquidator acts. The position may already be
+insolvent at a mark fill. The adverse fill costs about `δ` of the closed notional more than that mark fill,
+and section 2.1 no longer guarantees that equity covers it. On a full close, `accountBadDebt` spends
+insurance first and socialises only the uncovered deficit (section 4.3). A partial close with
+negative net margin reverts with `NegativeMargin` instead of recording bad debt; if net margin stays
+nonnegative but the partial close does not improve health, it reverts with `HealthNotImproved`.
+PerpCity accepts the extra shortfall. A market reduces it by narrowing `priceImpactBound` and
+re-running section 2.1. Direct callers are not bound by off-chain admission limits (section 3.3).
+
+Maker liquidation removes liquidity and does not take this swap. Residual taker exposure is closed later by
+`liquidateTaker`.
