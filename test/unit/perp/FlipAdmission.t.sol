@@ -105,6 +105,85 @@ contract FlipAdmissionTest is Base {
         assertEq(wide.solvencyState().badDebt, 0, "expected zero bad debt");
     }
 
+    /// @dev Net USDC a flip must post is at least the close-then-open net, and the gap is at most the
+    /// pro-rata over-exclusion of the new leg's fill (the new leg prints later, at a worse price).
+    function test_adjustTaker_Flip_MarginWithinCloseOpenAndProRata() public {
+        uint256 shortId = _openTaker(-int256(SIZE), SHORT_MARGIN);
+        updateBeacon(INITIAL_INDEX * 108 / 100);
+        _liftPool(INITIAL_INDEX * 104 / 100);
+
+        uint256 snap = vm.snapshotState();
+        int256 closeOpenCash = _closeOpenNetCash(perp, shortId, int256(SIZE));
+        vm.revertToState(snap);
+
+        uint256 slack = _proRataSlack(perp, shortId, 2 * int256(SIZE));
+        int256 flipCash = _minMarginDeltaExact(perp, shortId, 2 * int256(SIZE));
+        assertGe(flipCash, closeOpenCash, "flip needs less margin than close-then-open");
+        assertLe(flipCash - closeOpenCash, int256(slack) + 1, "flip exceeds the pro-rata conservatism");
+    }
+
+    /// @dev An increase must cover the same mark loss a close-then-open charges. The round trip also pays pool
+    /// slippage the increase never trades, so that extra realized-versus-mark loss is taken back out before comparing.
+    /// The pro-rata slack is zero here: the new leg is the whole swap.
+    function test_adjustTaker_Increase_MarginWithinCloseOpenAndProRata() public {
+        uint256 posId = _openTaker(int256(SIZE), 55e6);
+        updateBeacon(INITIAL_INDEX * 92 / 100);
+        _dropPool(INITIAL_INDEX * 905 / 1000);
+
+        PositionPreview memory before = perp.previewPosition(posId);
+        int256 posted = int256(uint256(position(perp, posId).margin));
+        int256 markLoss = before.unrealizedPnl < 0 ? -before.unrealizedPnl : int256(0);
+
+        uint256 snap = vm.snapshotState();
+        int256 size = position(perp, posId).delta.amount0();
+        uint256 balBefore = USDC.balanceOf(TAKER_1_HOLDER);
+        vm.prank(TAKER_1_HOLDER);
+        perp.adjustTaker(_adjust(posId, 0, -size));
+        uint256 refund = USDC.balanceOf(TAKER_1_HOLDER) - balBefore;
+        uint256 deposit = _minOpenMargin(perp, 2 * int256(SIZE));
+        vm.revertToState(snap);
+
+        int256 closeOpenCash = int256(deposit) - int256(refund);
+        int256 roundTripSlippage = posted - int256(refund) - markLoss;
+        if (roundTripSlippage < 0) roundTripSlippage = 0;
+        int256 comparable = closeOpenCash - roundTripSlippage;
+
+        uint256 slack = _proRataSlack(perp, posId, int256(SIZE));
+        int256 increaseCash = _minMarginDeltaExact(perp, posId, int256(SIZE));
+        assertGe(increaseCash, comparable, "increase covers less than the mark loss");
+        assertLe(increaseCash - comparable, int256(slack) + 1, "increase exceeds the pro-rata conservatism");
+    }
+
+    /// @dev A cap above either hop and below their sum must revert. Checking only one hop would let it through.
+    function test_adjustTaker_Flip_RevertsWhenMaxFeeSitsBetweenHopFees() public {
+        Perp taxed = _perpWith(new FlatFees(0, 0, 0.02e6, 0, 0, 0), new PriceImpact(CORE_OWNER, 0.5e18));
+        uint256 posId = _openTakerOn(taxed, -int256(SIZE), 400e6);
+        (int256 closeFee, int256 openFee) = _flipHopFees(taxed, posId, int256(SIZE));
+        assertGt(closeFee, 0, "close hop charged no fee");
+        assertGt(openFee, 0, "open hop charged no fee");
+
+        uint256 cap = uint256(closeFee + openFee - 1);
+        assertGt(cap, uint256(closeFee), "cap must exceed the close hop");
+        assertGt(cap, uint256(openFee), "cap must exceed the open hop");
+
+        _expectFlipRevert(taxed, posId, cap, Errors.MaxTotalFeeExceeded.selector);
+        _expectFlipRevert(taxed, posId, uint256(closeFee + openFee), bytes4(0));
+        assertGt(position(taxed, posId).delta.amount0(), 0, "sum of the hop fees must admit the flip");
+    }
+
+    /// @dev The close hop skips the band. The open hop still rejects a final price outside the pre-trade band.
+    function test_adjustTaker_Flip_RevertsWhenFinalPriceLeavesBand() public {
+        PriceImpact tight = new PriceImpact(CORE_OWNER, 0.5e18);
+        Perp market = _perpWith(new FlatFees(0, 0, 0, 0, 0, 0), tight);
+        uint256 posId = _openTakerOn(market, -int256(SIZE), 400e6);
+        // Pin the band to the mark after the short has already moved the pool, so the buy back through
+        // the mark and out the other side is the direction the band forbids.
+        vm.prank(CORE_OWNER);
+        tight.setPriceImpactBound(0);
+
+        _expectFlipRevert(market, posId, type(uint256).max, Errors.PriceImpactTooHigh.selector);
+    }
+
     function test_adjustTaker_IncreaseThenWithdraw_KeepsTwoLegsAndAdmission() public {
         uint256 posId = _openTaker(int256(SIZE), 55e6);
         updateBeacon(INITIAL_INDEX * 92 / 100);
@@ -720,6 +799,188 @@ contract FlipAdmissionTest is Base {
         if (quote == 0 || num == 0) return 0;
         if (quote > 0) return int128(int256(uint256(uint128(quote)).fullMulDiv(num, den)));
         return -int128(int256(uint256(uint128(-quote)).fullMulDiv(num, den)));
+    }
+
+    function _perpWith(FlatFees fees, PriceImpact impact) internal returns (Perp market) {
+        Modules memory m = modules;
+        m.fees = fees;
+        m.priceImpact = impact;
+        market = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER,
+                address(marketGovernor),
+                m,
+                EMA_WINDOW,
+                LATENCY,
+                keccak256(abi.encode(address(fees), address(impact))),
+                openWithdrawalConfig()
+            )
+        );
+        _seedMaker(market);
+    }
+
+    /// @dev Minimum net USDC the trader must add. Negative means the path pays them.
+    function _closeOpenNetCash(Perp market, uint256 posId, int256 reopenPerp) internal returns (int256) {
+        int256 size = position(market, posId).delta.amount0();
+        uint256 before = USDC.balanceOf(TAKER_1_HOLDER);
+        vm.prank(TAKER_1_HOLDER);
+        market.adjustTaker(_adjust(posId, 0, -size));
+        uint256 refund = USDC.balanceOf(TAKER_1_HOLDER) - before;
+        uint256 deposit = _minOpenMargin(market, reopenPerp);
+        return int256(deposit) - int256(refund);
+    }
+
+    function _minOpenMargin(Perp market, int256 perpDelta) internal returns (uint256) {
+        uint256 lo = MIN_OPENING_MARGIN;
+        uint256 hi = 500_000e6;
+        while (lo < hi) {
+            uint256 mid = lo + (hi - lo) / 2;
+            uint256 snap = vm.snapshotState();
+            deal(USDC, TAKER_1_HOLDER, mid);
+            vm.startPrank(TAKER_1_HOLDER);
+            USDC.safeApprove(address(market), mid);
+            bool ok = true;
+            try market.openTaker(
+                OpenTakerParams({
+                    holder: TAKER_1_HOLDER,
+                    margin: uint128(mid),
+                    perpDelta: perpDelta,
+                    amt1Limit: perpDelta > 0 ? MAX_AMT1_IN : MIN_AMT1_OUT,
+                    maxTotalFee: type(uint256).max,
+                    deadline: EXPIRE_AFTER
+                })
+            ) {}
+            catch {
+                ok = false;
+            }
+            vm.stopPrank();
+            vm.revertToState(snap);
+            if (ok) hi = mid;
+            else lo = mid + 1;
+        }
+        return hi;
+    }
+
+    function _minMarginDeltaExact(Perp market, uint256 posId, int256 perpDelta) internal returns (int256) {
+        int256 lo = -int256(uint256(position(market, posId).margin));
+        int256 hi = 500_000e6;
+        while (lo < hi) {
+            int256 mid = lo + (hi - lo) / 2;
+            if (_adjustSucceeds(market, posId, mid, perpDelta)) hi = mid;
+            else lo = mid + 1;
+        }
+        return hi;
+    }
+
+    function _adjustSucceeds(Perp market, uint256 posId, int256 marginDelta, int256 perpDelta)
+        internal
+        returns (bool ok)
+    {
+        uint256 snap = vm.snapshotState();
+        if (marginDelta > 0) {
+            deal(USDC, TAKER_1_HOLDER, uint256(marginDelta));
+            vm.startPrank(TAKER_1_HOLDER);
+            USDC.safeApprove(address(market), uint256(marginDelta));
+        } else {
+            vm.startPrank(TAKER_1_HOLDER);
+        }
+        try market.adjustTaker(_adjust(posId, int128(marginDelta), perpDelta)) {
+            ok = true;
+        } catch {
+            ok = false;
+        }
+        vm.stopPrank();
+        vm.revertToState(snap);
+    }
+
+    /// @dev How much extra fill the pro-rata split would exclude versus the new leg's own mark value.
+    /// An increase's new leg is the whole swap, so this is zero. A flip's new leg prints later than the average.
+    function _proRataSlack(Perp market, uint256 posId, int256 perpDelta) internal returns (uint256) {
+        uint256 snap = vm.snapshotState();
+        Position memory start = position(market, posId);
+        uint256 mark = market.previewPosition(posId).markPrice;
+        vm.recordLogs();
+        _applyAdjustOn(market, posId, 200_000e6, perpDelta);
+        int256 folded = _foldedQuoteFromTakerAdjusted(vm.getRecordedLogs());
+        Position memory end = position(market, posId);
+        vm.revertToState(snap);
+
+        int128 startPerp = start.delta.amount0();
+        int128 endPerp = end.delta.amount0();
+        bool flipped = startPerp != 0 && endPerp != 0 && (startPerp < 0) != (endPerp < 0);
+        int256 netAmount0 = int256(endPerp) - int256(startPerp);
+        int256 netAmount1 = flipped
+            ? folded - int256(start.delta.amount1()) + int256(end.delta.amount1())
+            : int256(end.delta.amount1()) - int256(start.delta.amount1());
+        uint256 newExposure = flipped ? endPerp.abs() : netAmount0.abs();
+        uint256 swapAbs = netAmount0.abs();
+
+        int256 swapValue = netAmount0.sFullMulDiv(int256(mark), Q96, false) + netAmount1;
+        int256 proRata = swapValue.sFullMulDiv(int256(newExposure), swapAbs, false);
+        int256 exact = flipped
+            ? _quotePnl(endPerp, end.delta.amount1(), mark)
+            : netAmount0.sFullMulDiv(int256(mark), Q96, false) + netAmount1;
+        int256 proRataGain = proRata > 0 ? proRata : int256(0);
+        int256 exactGain = exact > 0 ? exact : int256(0);
+        if (proRataGain <= exactGain) return 0;
+        return uint256(proRataGain - exactGain);
+    }
+
+    /// @dev Close fee, then the fee to open `reopenPerp` from that post-close pool. Restores state.
+    function _flipHopFees(Perp market, uint256 posId, int256 reopenPerp)
+        internal
+        returns (int256 closeFee, int256 openFee)
+    {
+        uint256 snap = vm.snapshotState();
+        int256 size = position(market, posId).delta.amount0();
+        vm.recordLogs();
+        vm.prank(TAKER_1_HOLDER);
+        market.adjustTaker(_adjust(posId, 0, -size));
+        (SwapResult memory closeSr,,) = _closePartsFromTakerClosed(vm.getRecordedLogs());
+        closeFee = closeSr.totalFeeAmt;
+
+        uint128 margin = 400e6;
+        deal(USDC, TAKER_1_HOLDER, margin);
+        vm.startPrank(TAKER_1_HOLDER);
+        USDC.safeApprove(address(market), margin);
+        vm.recordLogs();
+        market.openTaker(
+            OpenTakerParams({
+                holder: TAKER_1_HOLDER,
+                margin: margin,
+                perpDelta: reopenPerp,
+                amt1Limit: reopenPerp > 0 ? MAX_AMT1_IN : MIN_AMT1_OUT,
+                maxTotalFee: type(uint256).max,
+                deadline: EXPIRE_AFTER
+            })
+        );
+        vm.stopPrank();
+        openFee = _openFeeFromTakerOpened(vm.getRecordedLogs());
+        vm.revertToState(snap);
+    }
+
+    /// @dev `expectImpactOrFee` selects the revert the two flip guards use. Fee caps are checked after both hops,
+    /// so the expectation has to sit on `adjustTaker` itself, not on the approval in front of it.
+    function _expectFlipRevert(Perp market, uint256 posId, uint256 maxFee, bytes4 revertSelector) internal {
+        int128 marginDelta = 100e6;
+        deal(USDC, TAKER_1_HOLDER, uint128(marginDelta));
+        vm.startPrank(TAKER_1_HOLDER);
+        USDC.safeApprove(address(market), uint128(marginDelta));
+        AdjustTakerParams memory p = _adjust(posId, marginDelta, 2 * int256(SIZE));
+        p.maxTotalFee = maxFee;
+        if (revertSelector != bytes4(0)) vm.expectRevert(revertSelector);
+        market.adjustTaker(p);
+        vm.stopPrank();
+    }
+
+    function _openFeeFromTakerOpened(Vm.Log[] memory logs) internal pure returns (int256 fee) {
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] == IPerp.TakerOpened.selector) {
+                (,, SwapResult memory sr) = abi.decode(logs[i].data, (uint256, uint128, SwapResult));
+                return sr.totalFeeAmt;
+            }
+        }
+        revert("TakerOpened not found");
     }
 
     function _foldedQuoteFromTakerAdjusted(Vm.Log[] memory logs) internal pure returns (int256 foldedQuote) {
