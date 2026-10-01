@@ -1180,7 +1180,7 @@ library PerpLogic {
 
     /// @dev Pulls USDC that sits in the market outside accounted TVL. Books are unchanged: the surplus is
     /// `max(0, balance - totalMargin - fee buckets)`, and only that amount leaves through `releasePayout`.
-    function recover(PerpStorage storage s, address recipient) internal returns (uint256 amount) {
+    function collectSurplus(PerpStorage storage s, address recipient) internal returns (uint256 amount) {
         require(recipient != address(0), Errors.ZeroAddress());
         FeeFund memory fees = s.feeFund;
         uint256 accounted = uint256(s.solvencyState.totalMargin) + uint256(fees.insurance) + uint256(fees.creatorFees)

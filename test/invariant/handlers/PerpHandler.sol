@@ -141,7 +141,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         _tvlCapPostconditions(success, rd);
     }
 
-    /// @dev Gifts raw USDC onto the market, then pulls it back through `recover`. Not routed through `_call`:
+    /// @dev Gifts raw USDC onto the market, then pulls it back through `collectSurplus`. Not routed through `_call`:
     /// the gift is not a flow-accounted ingress, and a revert must not flag the surplus ghost.
     function recoverSurplus(uint256 raw) public {
         uint256 gift = raw % 1_000_000e6;
@@ -160,7 +160,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         uint256 controllerBefore = SafeTransferLib.balanceOf(USDC, address(controller));
 
         hevm.prank(governor);
-        (bool ok, bytes memory rd) = address(perp).call(abi.encodeCall(Perp.recover, (FEE_RECIPIENT)));
+        (bool ok, bytes memory rd) = address(perp).call(abi.encodeCall(Perp.collectSurplus, (FEE_RECIPIENT)));
         if (!ok) return;
 
         uint256 amount = abi.decode(rd, (uint256));

@@ -311,7 +311,7 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         return initialPerpUsdc + store.totalUsdcIn() == held + store.totalUsdcOut();
     }
 
-    /// @dev `recover` never returns, or removes from the Perp, more USDC than the pre-call surplus.
+    /// @dev `collectSurplus` never returns, or removes from the Perp, more USDC than the pre-call surplus.
     function property_recoverNeverExceedsSurplus() internal view returns (bool) {
         return !store.recoverExceeded();
     }
