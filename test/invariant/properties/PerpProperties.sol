@@ -12,6 +12,7 @@ import {
     TICK_SPACING,
     MIN_SWAP_SQRT_PRICE,
     MAX_SWAP_SQRT_PRICE,
+    INT_Q96,
     Q96,
     Q192,
     WAD,
@@ -19,6 +20,7 @@ import {
 } from "src/libraries/Constants.sol";
 import {UtilizationReference} from "../../utils/UtilizationReference.sol";
 import {PerpUtilizationLogic} from "src/libraries/PerpUtilizationLogic.sol";
+import {SignedFixedPointMathLib} from "src/libraries/SignedFixedPointMathLib.sol";
 import {AccountingToken} from "src/AccountingToken.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -31,6 +33,7 @@ import "src/libraries/Structs.sol";
 
 abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentHandler {
     using FixedPointMathLib for *;
+    using SignedFixedPointMathLib for int256;
 
     uint256 internal constant SOLVENCY_ROUNDING_TOLERANCE = 1024;
     int256 internal constant CLAIM_ROUNDING_TOLERANCE = 1;
@@ -547,7 +550,7 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         FundingState memory expected;
         uint256[] memory active = store.activePositions();
         for (uint256 i; i < active.length; ++i) {
-            expected.baseX96 += perp.positions(active[i]).fundingBaseX96;
+            expected.baseX96 += int256(perp.positions(active[i]).delta.amount0()) * INT_Q96;
 
             Maker memory maker = perp.makerDetails(active[i]);
             if (maker.liquidity == 0) continue;

@@ -3,10 +3,20 @@ pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
 import {PerpLogicHarness} from "./PerpLogicHarness.sol";
-import {Capacity, Cumulatives, Maker, MakerFunding, PerpStorage, Position, TickInfo} from "src/libraries/Structs.sol";
+import {
+    Capacity,
+    Cumulatives,
+    Maker,
+    MakerFunding,
+    PerpStorage,
+    Position,
+    Taker,
+    TickInfo
+} from "src/libraries/Structs.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
 import {SignedFixedPointMathLib} from "src/libraries/SignedFixedPointMathLib.sol";
 import {
+    INT_Q96,
     Q96,
     Q192,
     E6,
@@ -17,6 +27,7 @@ import {
     TICK_SPACING
 } from "src/libraries/Constants.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 
@@ -70,6 +81,17 @@ contract PerpLogicFundingMathFuzzTest is Test {
         );
     }
 
+    /// forge-config: default.fuzz.runs = 256
+    /// forge-config: ci.fuzz.runs = 100000
+    function testFuzz_takerFundingMatchesQ96BaseLedger(int128 perpBalance, int256 cumlFundingDeltaX96) public pure {
+        cumlFundingDeltaX96 = bound(cumlFundingDeltaX96, -(int256(1) << 140), int256(1) << 140);
+        int256 fundingBaseX96 = int256(perpBalance) * INT_Q96;
+
+        assertEq(
+            _takerFunding(perpBalance, cumlFundingDeltaX96), fundingBaseX96.sFullMulDiv(cumlFundingDeltaX96, Q192, true)
+        );
+    }
+
     function _assertMakerFunding(MakerFunding memory actual, MakerFunding memory expected, string memory context)
         internal
         pure
@@ -81,6 +103,16 @@ contract PerpLogicFundingMathFuzzTest is Test {
             expected.divSqrtPriceWithinX192,
             string.concat(context, ": div sqrt price within")
         );
+    }
+
+    /// @dev Funding a taker settles with a zero checkpoint and no utilization accrued.
+    function _takerFunding(int128 perpBalance, int256 cumlFundingDeltaX96) internal pure returns (int256 funding) {
+        Cumulatives memory cumls;
+        cumls.fundingX96 = cumlFundingDeltaX96;
+        Taker memory taker;
+        Position memory pos;
+        pos.delta = toBalanceDelta(perpBalance, 0);
+        (, funding,) = PerpLogic.takerFeesAccrued(cumls, taker, pos);
     }
 }
 

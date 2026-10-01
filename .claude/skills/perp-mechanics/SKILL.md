@@ -16,9 +16,9 @@ it alongside any change here.
 module set; the pool id is passed in as a bare argument (immutables are unreadable under delegatecall).
 Per-position state is split across three mappings keyed by the same `posId`:
 
-- `positions[id]` — `Position`: signed `delta` (perp/USD inventory or debt), `margin`,
-  `lastCumlFundingX96`, and the X96 fractional `fundingBaseX96` ledger. `delta` remains the raw V4 balance used
-  for execution, PnL, and capacity; margin ratios are never stored on positions.
+- `positions[id]` — `Position`: signed `delta` (perp/USD inventory or debt), `margin`, and
+  `lastCumlFundingX96`. `delta` is the raw V4 balance used for execution, PnL, capacity, and funding; margin
+  ratios are never stored on positions.
 - `makers[id]` — `Maker`: tick range, `liquidity`, combined LP/utilization fee-growth checkpoint,
   `MakerFunding` checkpoints, and the global `lastFundingCorrectionX128` checkpoint.
 - `takers[id]` — `Taker`: total-utilization and reserve-utilization payment checkpoints per side.
@@ -63,18 +63,18 @@ settlement share the same math by construction. Keep them in lockstep.
 - Funding is per-day per unit of USD exposure, `1e18`-scaled, from the `IFunding` module. Positive means longs
   pay shorts. Settled against margin on adjust / liquidate / backstop / close / convert: positive funding is
   subtracted, negative credits.
-- `PerpFundingLogic` keeps funding separate from raw V4 principal. Each position carries fractional
-  `fundingBaseX96`; maker inventory uses one quantized `Q192 / sqrtPriceX96` basis that is exactly additive
-  across liquidity fragments. Liquidity changes add equal-and-opposite base and inventory terms, swaps update
-  aggregate inventory on that same basis, and conversion preserves the position's fractional base.
+- Positions fund on their raw `delta.amount0`; `fundingState.baseX96` is its aggregate (× 2^96). Maker inventory
+  uses one quantized `Q192 / sqrtPriceX96` basis, exactly additive across liquidity fragments and updated through
+  swaps. V4 rounds every liquidity change against the maker, so raw balances carry pool-dust residue the exact
+  inventory does not; it pays and receives funding like any balance, and the correction socializes its
+  counterpart across makers.
 - Taker/base funding checkpoints off `cumls.fundingX96`. Maker inventory funding is range-dependent and
   reconstructed from `TickInfo` outside-growth at the range bounds (`makerCumlFunding` →
   `MakerFunding{below, within, divSqrtPriceWithin}`), which is why
   `PerpTickLogic.crossTicksAndAccrueSwapFees` must replay every tick crossing a swap performs.
 - Any aggregate base-plus-inventory discrepancy is assessed through `fundingCorrectionX128`, distributed over
   active maker liquidity. Both divisions round toward positive assessments, so settlement order and maker
-  fragmentation cannot turn principal rounding into an unbacked funding claim. A final close settles first,
-  then clears the position's residual fractional base.
+  fragmentation cannot turn principal rounding into an unbacked funding claim.
 - Takers accrue total utilization payments and a reserve-directed subset. Eligible closing liquidity earns
   the share backed by `min(OI, cap)`. Fee-only virtual tick traversal allocates this share through LP-fee
   growth without changing pool, physical-capacity, or funding state. Long rewards go below the price, short
