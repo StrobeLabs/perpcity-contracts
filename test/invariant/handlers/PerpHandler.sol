@@ -4,7 +4,9 @@ pragma solidity 0.8.30;
 import "./preconditions/PreconditionsPerp.sol";
 import {PostconditionsPerp} from "./postconditions/PostconditionsPerp.sol";
 import {Perp} from "src/Perp.sol";
-import {MIN_TICK, MAX_TICK, TICK_SPACING} from "src/libraries/Constants.sol";
+import {MIN_TICK, MAX_TICK, TICK_SPACING, USDC} from "src/libraries/Constants.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {TestnetUSDC} from "../../utils/TestnetUSDC.sol";
 import {FlatMarginRatios} from "../../utils/PerpTestModules.sol";
 import {AdjustMakerParams, AdjustTakerParams, OpenMakerParams, OpenTakerParams} from "src/libraries/Structs.sol";
 
@@ -137,6 +139,37 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         if (caller == address(0)) return;
         (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.setTvlCap, (newTvlCap)));
         _tvlCapPostconditions(success, rd);
+    }
+
+    /// @dev Gifts raw USDC onto the market, then pulls it back through `recover`. Not routed through `_call`:
+    /// the gift is not a flow-accounted ingress, and a revert must not flag the surplus ghost.
+    function recoverSurplus(uint256 raw) public {
+        uint256 gift = raw % 1_000_000e6;
+        address actor = actors.pick(raw);
+        if (gift != 0 && actor != address(0)) {
+            hevm.prank(owner);
+            TestnetUSDC(USDC).mint(actor, gift);
+            hevm.prank(actor);
+            SafeTransferLib.safeTransfer(USDC, address(perp), gift);
+            store.recordUsdcIn(gift);
+        }
+
+        uint256 balanceBefore = SafeTransferLib.balanceOf(USDC, address(perp));
+        uint256 accounted = perp.accountedTvl();
+        uint256 cap = balanceBefore > accounted ? balanceBefore - accounted : 0;
+        uint256 controllerBefore = SafeTransferLib.balanceOf(USDC, address(controller));
+
+        hevm.prank(governor);
+        (bool ok, bytes memory rd) = address(perp).call(abi.encodeCall(Perp.recover, (FEE_RECIPIENT)));
+        if (!ok) return;
+
+        uint256 amount = abi.decode(rd, (uint256));
+        uint256 left = balanceBefore - SafeTransferLib.balanceOf(USDC, address(perp));
+        if (amount > cap || left > cap) store.markRecoverExceeded();
+
+        uint256 controllerAfter = SafeTransferLib.balanceOf(USDC, address(controller));
+        uint256 parked = controllerAfter > controllerBefore ? controllerAfter - controllerBefore : 0;
+        if (left > parked) store.recordUsdcOut(left - parked);
     }
 
     /// @dev Two in-band makers + thin long, crash the index, fully liquidate the taker so accountBadDebt runs.

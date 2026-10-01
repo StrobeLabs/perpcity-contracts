@@ -14,6 +14,8 @@ contract Store {
     uint256 public totalUsdcIn;
     /// @dev USDC that left the market through an accounted payout, measured from recipient wallet balances.
     uint256 public totalUsdcOut;
+    /// @dev Set when `recover` returns or removes more USDC than the pre-call surplus.
+    bool public recoverExceeded;
     uint256 public openCallCount;
     uint256 public releaseCallCount;
     uint256 public reduceCallCount;
@@ -126,6 +128,10 @@ contract Store {
 
     function recordUsdcOut(uint256 amount) external {
         totalUsdcOut += amount;
+    }
+
+    function markRecoverExceeded() external {
+        recoverExceeded = true;
     }
 
     function bumpOpen() external {

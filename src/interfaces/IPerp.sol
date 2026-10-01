@@ -143,6 +143,8 @@ interface IPerp {
 
     event SetWithdrawalController(address indexed controller);
 
+    event SurplusRecovered(address indexed recipient, uint256 amount);
+
     /// @dev Emitted when taker swap fees are reclassified out of the margin pool. Together with
     /// MarginTransferred, the last totalMargin-bearing event in a transaction is the final total.
     event SwapFeesRemovedFromMargin(uint256 feeAmount, uint128 totalMargin);
@@ -447,4 +449,9 @@ interface IPerp {
     /// and governor, so no claim migration is required.
     /// @param newController The successor controller; the zero address disables payout routing.
     function setWithdrawalController(address newController) external;
+
+    /// @notice Sends the market's unaccounted USDC to `recipient`.
+    /// @dev Amount is `max(0, USDC.balanceOf(this) - accountedTvl())`. Position margin, bad debt, and fee
+    /// buckets are unchanged. `0` when there is no surplus.
+    function recover(address recipient) external returns (uint256 amount);
 }

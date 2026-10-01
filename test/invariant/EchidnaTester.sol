@@ -117,6 +117,10 @@ contract EchidnaTester is PerpProperties {
         return property_usdcConserved();
     }
 
+    function echidna_recoverNeverExceedsSurplus() public view returns (bool) {
+        return property_recoverNeverExceedsSurplus();
+    }
+
     function echidna_poolPriceWithinSwapBand() public view returns (bool) {
         return property_poolPriceWithinSwapBand();
     }

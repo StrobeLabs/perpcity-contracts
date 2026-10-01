@@ -597,6 +597,11 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         emit SetWithdrawalController(newController);
     }
 
+    /// @inheritdoc IPerp
+    function recover(address recipient) external onlyGovernor notAbdicated returns (uint256 amount) {
+        amount = PerpLogic.recover(_s, recipient);
+    }
+
     /*//////////////////////////////////////////////////////////////////////////
                              UNISWAP V4 UNLOCK CALLBACK
     //////////////////////////////////////////////////////////////////////////*/

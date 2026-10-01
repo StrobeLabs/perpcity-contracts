@@ -311,6 +311,11 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         return initialPerpUsdc + store.totalUsdcIn() == held + store.totalUsdcOut();
     }
 
+    /// @dev `recover` never returns, or removes from the Perp, more USDC than the pre-call surplus.
+    function property_recoverNeverExceedsSurplus() internal view returns (bool) {
+        return !store.recoverExceeded();
+    }
+
     /// @dev The pool never rests outside the swap band: sells stop at MIN_TICK's price (inclusive) and buys one
     /// below MAX_TICK's, so the tick stays strictly under MAX_TICK, where every allowed maker range is inactive.
     function property_poolPriceWithinSwapBand() internal view returns (bool) {
