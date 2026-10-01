@@ -153,8 +153,10 @@ import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol
 /// the post-action unrealized PnL. Unrealized profit is never initial-margin collateral, whichever action created it
 /// and however many calls ago, so a dislocated AMM cannot mint opening collateral and splitting an open across calls
 /// cannot launder the first call's basis into the next; losses always count. Taker positions keep up to two admission
-/// legs so a same-side increase's favourable fill cannot cancel a prior loss; a side flip closes into margin then
-/// opens the target on the same posId and admits on the new leg alone. Repair still compares ordinary economic equity.
+/// legs so a same-side increase's favourable fill cannot cancel a prior loss. A negative admission gap is locked-in
+/// quote the legs do not hold: admission subtracts it in full, and real equity, liquidation, backstop, and close
+/// payout do not. A side flip closes into margin then opens the target on the same posId and admits on the new leg
+/// alone, so the gap returns to zero. Repair still compares ordinary economic equity.
 /// Voluntary maker-to-taker conversion applies the same admission equity against the taker initial ratio. Full closes
 /// settle normally, outside the gate.
 ///

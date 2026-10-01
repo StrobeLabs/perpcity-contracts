@@ -15,7 +15,10 @@ library PerpAdmissionLogic {
     using SafeCastLib for *;
     using SignedFixedPointMathLib for *;
 
-    /// @dev Cash-backed admission PnL: min(sum of per-leg min0(pnl), min0(valPnl(delta))).
+    /// @dev Cash-backed admission PnL. Sum the negative leg PnLs, then add a negative admission gap
+    /// (`delta.amount1` minus the legs' `amount1`) in full. Return the more negative of that sum and
+    /// min(0, valPnl(delta)): a split-rounding wei cannot admit easier than the real loss, and the gap is
+    /// not subtracted a second time when the real loss is already tighter.
     function admissionPnl(Position memory pos, uint256 markPrice) external pure returns (int256) {
         AdmissionLeg memory l0 = pos.leg0;
         AdmissionLeg memory l1 = pos.leg1;
@@ -32,6 +35,10 @@ library PerpAdmissionLogic {
             int256 p1 = _legPnl(l1, markPrice);
             if (p1 < 0) bucket += p1;
         }
+
+        // Locked-in quote the legs do not hold. A positive gap is favourable quote excluded from admission.
+        int256 gap = int256(pos.delta.amount1()) - int256(l0.amount1) - int256(l1.amount1);
+        if (gap < 0) bucket += gap;
 
         int256 combined = _deltaPnl(pos.delta.amount0(), pos.delta.amount1(), markPrice);
         if (combined > 0) combined = 0;
@@ -80,7 +87,9 @@ library PerpAdmissionLogic {
     }
 
     /// @dev Partial reduce / partial liquidation: scale legs toward zero, keep amount0 sum = targetPerp,
-    /// then assign residual quote per the gap rule. `pos.delta` must already be the post-action delta.
+    /// then add a positive residual quote only to a leg whose PnL is already non-negative. A negative
+    /// residual stays off both legs so the admission gap stays negative. `pos.delta` must already be the
+    /// post-action delta.
     function scaleTowardTarget(Position memory pos, int128 oldPerp, int128 targetPerp, uint256 markPrice)
         external
         pure
@@ -133,23 +142,14 @@ library PerpAdmissionLogic {
         }
 
         int256 residualQuote = int256(pos.delta.amount1()) - int256(l0.amount1) - int256(l1.amount1);
-        if (residualQuote != 0) {
+        // A negative residual is locked-in loss. Leave it in the gap; admissionPnl subtracts it once.
+        if (residualQuote > 0) {
             int256 p0 = l0.amount0 == 0 ? int256(0) : _legPnl(l0, markPrice);
             int256 p1 = l1.amount0 == 0 ? int256(0) : _legPnl(l1, markPrice);
 
-            if (residualQuote > 0) {
-                if (l0.amount0 != 0 && p0 >= 0 && (l1.amount0 == 0 || p1 < 0 || p0 >= p1)) {
-                    l0.amount1 = (int256(l0.amount1) + residualQuote).toInt128();
-                } else if (l1.amount0 != 0 && p1 >= 0) {
-                    l1.amount1 = (int256(l1.amount1) + residualQuote).toInt128();
-                }
-            } else if (l1.amount0 == 0) {
+            if (l0.amount0 != 0 && p0 >= 0 && (l1.amount0 == 0 || p1 < 0 || p0 >= p1)) {
                 l0.amount1 = (int256(l0.amount1) + residualQuote).toInt128();
-            } else if (l0.amount0 == 0) {
-                l1.amount1 = (int256(l1.amount1) + residualQuote).toInt128();
-            } else if (p0 >= p1) {
-                l0.amount1 = (int256(l0.amount1) + residualQuote).toInt128();
-            } else {
+            } else if (l1.amount0 != 0 && p1 >= 0) {
                 l1.amount1 = (int256(l1.amount1) + residualQuote).toInt128();
             }
         }

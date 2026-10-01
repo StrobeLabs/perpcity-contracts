@@ -6,6 +6,8 @@ import {Perp} from "src/Perp.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
 import {PriceImpact} from "src/modules/PriceImpact.sol";
 import {Errors} from "src/libraries/Errors.sol";
+import {PerpAdmissionLogic} from "src/libraries/PerpAdmissionLogic.sol";
+import {SignedFixedPointMathLib} from "src/libraries/SignedFixedPointMathLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
 import "src/libraries/Structs.sol";
@@ -18,9 +20,14 @@ import {Vm} from "forge-std/Vm.sol";
 contract FlipAdmissionTest is Base {
     using SafeTransferLib for address;
     using FixedPointMathLib for *;
+    using SignedFixedPointMathLib for int256;
 
     uint256 internal constant SIZE = 10e6;
     uint128 internal constant SHORT_MARGIN = 60e6;
+    uint256 internal constant HIGH_INDEX = INITIAL_INDEX * 120 / 100;
+    uint256 internal constant MID_INDEX = INITIAL_INDEX * 105 / 100;
+    /// @dev Just inside the 2% impact band under MID_INDEX, and below the blended entry of the two legs.
+    uint256 internal constant LOW_AMM = INITIAL_INDEX * 104 / 100;
     int24 internal constant TICK_LOWER = 30_000;
     int24 internal constant TICK_UPPER = 48_000;
     uint128 internal constant LIQUIDITY = 1e12;
@@ -144,7 +151,9 @@ contract FlipAdmissionTest is Base {
         assertEq(int256(position(perp, posId).delta.amount0()), 2 * int256(SIZE));
     }
 
-    function test_adjustTaker_PartialReduce_FavourableResidualDoesNotRaiseAdmission() public {
+    /// @dev Buying the dip and selling it back fills below the blended entry, so this gap is a locked-in loss.
+    /// The old assertion required every gap to be non-negative, which only held because the loss was parked on a leg.
+    function test_adjustTaker_PartialReduce_DippedLongLocksLossAndClosePaysQuote() public {
         uint256 posId = _openTaker(int256(SIZE), 55e6);
         updateBeacon(INITIAL_INDEX * 92 / 100);
         _dropPool(INITIAL_INDEX * 905 / 1000);
@@ -154,12 +163,36 @@ contract FlipAdmissionTest is Base {
         _applyAdjust(posId, 0, -int256(SIZE));
         Position memory pos = position(perp, posId);
         int256 gap = int256(pos.delta.amount1()) - int256(pos.leg0.amount1) - int256(pos.leg1.amount1);
-        assertGe(gap, 0, "admissionGap must be non-negative");
+        assertLt(gap, 0, "selling below the blended entry locks a quote loss");
 
         uint256 beforeBal = USDC.balanceOf(TAKER_1_HOLDER);
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(_adjust(posId, 0, -int256(pos.delta.amount0())));
         assertGt(USDC.balanceOf(TAKER_1_HOLDER), beforeBal, "full close must pay residual quote");
+    }
+
+    function test_adjustTaker_PartialReduce_FavourableResidualStaysOffLossLeg() public {
+        uint256 posId = _openTaker(int256(SIZE), 200e6);
+        updateBeacon(INITIAL_INDEX * 99 / 100);
+        // Above the entry and inside the 2% band over the lowered mark, so the reduce locks a gain.
+        _nudgeAmm(INITIAL_INDEX * 1008 / 1000);
+
+        Position memory before = position(perp, posId);
+        _applyAdjust(posId, 0, -int256(SIZE) / 5);
+        Position memory pos = position(perp, posId);
+        int256 gap = _admissionGap(pos);
+        assertGt(gap, 0, "selling above entry leaves a positive gap");
+        assertEq(pos.leg1.amount0, 0, "sole leg");
+
+        uint256 mark = perp.previewPosition(posId).markPrice;
+        int256 legPnl = _quotePnl(pos.leg0.amount0, pos.leg0.amount1, mark);
+        assertLt(legPnl, 0, "remaining leg is still a loss");
+        assertEq(
+            int256(pos.leg0.amount1),
+            int256(_scaleQuote(before.leg0.amount1, pos.delta.amount0().abs(), before.delta.amount0().abs())),
+            "favourable residual must stay off the loss leg"
+        );
+        assertEq(PerpAdmissionLogic.admissionPnl(pos, mark), legPnl, "positive gap must not raise admission");
     }
 
     function test_adjustTaker_Flip_EmitsFoldedQuote() public {
@@ -179,6 +212,153 @@ contract FlipAdmissionTest is Base {
             }
         }
         revert("TakerAdjusted not found");
+    }
+
+    /// @dev A partial reduce sells below the blended entry, so the quote shortfall is negative, while the
+    /// cheap leg's mark PnL still covers that shortfall. Parking the residual on the winner would hide it.
+    function test_adjustTaker_PartialReduce_LockedInLossLowersAdmissionByFullShortfall() public {
+        uint256 posId = _lockQuoteLoss(400e6, -int256(SIZE) / 5);
+        (Position memory pos, int256 gap) = _assertShortfallHiddenOnWinner(posId);
+        // The increase posted only the admission minimum at the high mark. Top up so the lowered mark
+        // still clears initial margin, and the gate then binds on the shortfall rather than on insolvency.
+        _applyAdjust(posId, 300e6, 0);
+        pos = position(perp, posId);
+
+        assertTrue(perp.previewPosition(posId).meetsInitialMargin, "healthy before withdrawing the shortfall");
+        int256 allowed = _minMarginDelta(posId, 0);
+        assertLt(allowed, 0, "admission still leaves margin to withdraw");
+        assertGt(allowed + gap, -int256(uint256(pos.margin)), "extra withdraw stays inside posted margin");
+
+        vm.startPrank(TAKER_1_HOLDER);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
+        perp.adjustTaker(_adjust(posId, int128(allowed + gap), 0));
+        vm.stopPrank();
+
+        _applyAdjust(posId, int128(allowed), 0);
+        assertTrue(perp.previewPosition(posId).meetsInitialMargin, "boundary withdraw still meets admission");
+    }
+
+    function test_adjustTaker_PartialReduce_LockedInLossSurvivesMarkMove() public {
+        uint256 posId = _lockQuoteLoss(400e6, -int256(SIZE) / 5);
+        int256 gap = _admissionGap(position(perp, posId));
+        int256 paper = perp.previewPosition(posId).unrealizedPnl;
+
+        updateBeacon(HIGH_INDEX);
+        Position memory pos = position(perp, posId);
+        PositionPreview memory pv = perp.previewPosition(posId);
+        assertEq(_admissionGap(pos), gap, "mark move must not shrink the quote gap");
+        assertTrue(pv.unrealizedPnl != paper, "mark move must change paper pnl");
+        assertEq(
+            PerpAdmissionLogic.admissionPnl(pos, pv.markPrice),
+            _admissionParkingGapOnWinner(pos, pv.markPrice) + gap,
+            "admission still subtracts the original shortfall"
+        );
+    }
+
+    function test_adjustTaker_IncreaseAfterLockedInLoss_PreservesGap() public {
+        uint256 posId = _lockQuoteLoss(400e6, -int256(SIZE) / 5);
+        int256 gap = _admissionGap(position(perp, posId));
+        int256 add = int256(SIZE) / 5;
+        int256 marginDelta = _minMarginDelta(posId, add);
+        _applyAdjust(posId, int128(marginDelta), add);
+        assertEq(_admissionGap(position(perp, posId)), gap, "same-side increase must preserve the gap");
+    }
+
+    function test_adjustTaker_PartialReduce_SecondReduceDoesNotDoubleCountShortfall() public {
+        uint256 posId = _lockQuoteLoss(400e6, -int256(SIZE) / 5);
+        Position memory before = position(perp, posId);
+        int256 gap1 = _admissionGap(before);
+        uint256 oldAbs = before.delta.amount0().abs();
+
+        _applyAdjust(posId, 0, -int256(SIZE) / 10);
+
+        Position memory pos = position(perp, posId);
+        int256 scaledQuotes = _scaledLegQuotes(before, oldAbs, pos.delta.amount0().abs());
+        assertEq(
+            int256(pos.leg0.amount1) + int256(pos.leg1.amount1),
+            scaledQuotes,
+            "second reduce must not park the shortfall on a leg"
+        );
+        int256 gap2 = _admissionGap(pos);
+        assertLe(gap2, gap1, "original shortfall must remain in the gap");
+
+        PositionPreview memory pv = perp.previewPosition(posId);
+        int256 bucket = _negLegBucket(pos, pv.markPrice);
+        int256 once = bucket + gap2;
+        int256 combined = pv.unrealizedPnl > 0 ? int256(0) : pv.unrealizedPnl;
+        int256 expected = once < combined ? once : combined;
+        int256 adm = PerpAdmissionLogic.admissionPnl(pos, pv.markPrice);
+        assertEq(adm, expected, "current gap is subtracted once");
+        assertGt(adm, bucket + gap2 + gap1, "original shortfall is not subtracted a second time");
+    }
+
+    function test_adjustTaker_FlipAfterLockedInLoss_DoesNotChargeShortfallTwice() public {
+        uint256 posId = _lockQuoteLoss(400e6, -int256(SIZE) / 5);
+        Position memory before = position(perp, posId);
+        int256 gap = _admissionGap(before);
+        int256 marginBefore = int256(uint256(before.margin));
+        int256 perpDelta = -int256(before.delta.amount0()) - int256(SIZE);
+        int256 marginDelta = _minMarginDelta(posId, perpDelta);
+
+        vm.recordLogs();
+        _applyAdjust(posId, int128(marginDelta), perpDelta);
+        int256 foldedQuote = _foldedQuoteFromTakerAdjusted(vm.getRecordedLogs());
+
+        Position memory flipped = position(perp, posId);
+        assertEq(_admissionGap(flipped), 0, "flip opens a fresh leg");
+        assertEq(flipped.leg0.amount0, flipped.delta.amount0(), "single leg equals delta");
+        assertEq(flipped.leg0.amount1, flipped.delta.amount1(), "gap 0 after flip");
+        assertEq(
+            int256(uint256(flipped.margin)),
+            marginBefore + marginDelta + foldedQuote,
+            "margin already contains the folded quote"
+        );
+
+        PositionPreview memory pv = perp.previewPosition(posId);
+        assertLt(gap, 0, "flip follows a locked-in loss");
+        int256 fresh = pv.unrealizedPnl < 0 ? pv.unrealizedPnl : int256(0);
+        assertEq(PerpAdmissionLogic.admissionPnl(flipped, pv.markPrice), fresh, "admission matches the fresh leg");
+    }
+
+    function test_adjustTaker_FullClose_PaysRealEquityWithoutGapHaircut() public {
+        uint256 posId = _lockQuoteLoss(400e6, -int256(SIZE) / 5);
+        Position memory pos = position(perp, posId);
+        int256 gap = _admissionGap(pos);
+        assertLt(gap, 0, "close must include a locked-in quote loss");
+
+        uint256 beforeBal = USDC.balanceOf(TAKER_1_HOLDER);
+        vm.recordLogs();
+        _applyAdjust(posId, 0, -int256(pos.delta.amount0()));
+        (SwapResult memory sr, int256 funding, uint256 util) = _closePartsFromTakerClosed(vm.getRecordedLogs());
+
+        int256 paid = int256(USDC.balanceOf(TAKER_1_HOLDER) - beforeBal);
+        int256 realEquity = int256(uint256(pos.margin)) - funding - int256(util) + int256(pos.delta.amount1())
+            + int256(sr.delta.amount1()) - sr.totalFeeAmt;
+        assertEq(paid, realEquity, "full close pays real quote equity");
+        // `realEquity` already includes the shortfall via delta.amount1. Subtracting `gap` again would pay less.
+        assertGt(paid, realEquity + gap, "close must not haircut the locked-in loss a second time");
+    }
+
+    function test_liquidateTaker_Partial_LockedInLossStaysInGap() public {
+        uint256 posId = _openSplitLong(80e6);
+        assertTrue(perp.previewPosition(posId).liquidatable, "mixed legs at the mid mark are liquidatable");
+
+        Position memory before = position(perp, posId);
+        uint256 oldAbs = before.delta.amount0().abs();
+        uint128 part = uint128(oldAbs / 5);
+        vm.prank(LIQUIDATOR);
+        perp.liquidateTaker(posId, LIQUIDATION_FEE_RECIPIENT, part);
+
+        Position memory pos = position(perp, posId);
+        int256 scaledQuotes = _scaledLegQuotes(before, oldAbs, pos.delta.amount0().abs());
+        assertEq(
+            int256(pos.leg0.amount1) + int256(pos.leg1.amount1),
+            scaledQuotes,
+            "partial liquidation must leave the shortfall in the gap"
+        );
+        (Position memory kept, int256 gap) = _assertShortfallHiddenOnWinner(posId);
+        assertLt(gap, 0, "liquidation shortfall is a negative gap");
+        assertTrue(kept.leg0.amount0 != 0, "partial liquidation keeps the position");
     }
 
     function _seedMaker(Perp market) internal {
@@ -417,5 +597,152 @@ contract FlipAdmissionTest is Base {
             }
         }
         revert("TakerAdjusted not found");
+    }
+
+    /// @dev Cheap leg at the initial index, expensive leg after the pool is lifted, then the mark is set between
+    /// them and the AMM is dropped below the blended entry so a reduce locks a quote loss.
+    function _openSplitLong(uint128 openMargin) internal returns (uint256 posId) {
+        posId = _openTaker(int256(SIZE), openMargin);
+        updateBeacon(HIGH_INDEX);
+        _nudgeAmm(HIGH_INDEX);
+        int256 increaseDelta = _minMarginDelta(posId, int256(SIZE));
+        _applyAdjust(posId, int128(increaseDelta), int256(SIZE));
+        updateBeacon(MID_INDEX);
+        _nudgeAmm(LOW_AMM);
+    }
+
+    /// @dev Moves the AMM to `target` with clips large enough to finish inside the test gas limit.
+    /// A clip that would leave the impact band is halved and retried.
+    function _nudgeAmm(uint256 target) internal {
+        int256 clip = int256(400e6);
+        uint128 margin = 40_000e6;
+        bool up = _ammPrice(perp) < target;
+        for (uint256 i; i < 80; ++i) {
+            uint256 amm = _ammPrice(perp);
+            if (up ? amm >= target : amm <= target) return;
+            int256 perpDelta = up ? clip : -clip;
+            deal(USDC, TAKER_2_OPENER, margin);
+            vm.startPrank(TAKER_2_OPENER);
+            USDC.safeApprove(address(perp), margin);
+            try perp.openTaker(
+                OpenTakerParams({
+                    holder: TAKER_2_HOLDER,
+                    margin: margin,
+                    perpDelta: perpDelta,
+                    amt1Limit: up ? MAX_AMT1_IN : MIN_AMT1_OUT,
+                    maxTotalFee: type(uint256).max,
+                    deadline: EXPIRE_AFTER
+                })
+            ) {
+                vm.stopPrank();
+            } catch {
+                vm.stopPrank();
+                clip /= 2;
+                if (clip == 0) return;
+            }
+        }
+    }
+
+    function _lockQuoteLoss(uint128 openMargin, int256 reduceBy) internal returns (uint256 posId) {
+        posId = _openSplitLong(openMargin);
+        Position memory before = position(perp, posId);
+        uint256 oldAbs = before.delta.amount0().abs();
+        _applyAdjust(posId, 0, reduceBy);
+        Position memory pos = position(perp, posId);
+        int256 scaledQuotes = _scaledLegQuotes(before, oldAbs, pos.delta.amount0().abs());
+        assertEq(
+            int256(pos.leg0.amount1) + int256(pos.leg1.amount1),
+            scaledQuotes,
+            "negative residual must stay off both legs"
+        );
+    }
+
+    function _assertShortfallHiddenOnWinner(uint256 posId) internal view returns (Position memory pos, int256 gap) {
+        pos = position(perp, posId);
+        gap = _admissionGap(pos);
+        assertLt(gap, -1e6, "shortfall must exceed the withdraw search grain");
+        uint256 mark = perp.previewPosition(posId).markPrice;
+        int256 p0 = pos.leg0.amount0 == 0 ? int256(0) : _quotePnl(pos.leg0.amount0, pos.leg0.amount1, mark);
+        int256 p1 = pos.leg1.amount0 == 0 ? int256(0) : _quotePnl(pos.leg1.amount0, pos.leg1.amount1, mark);
+        assertTrue((p0 >= 0 && p1 < 0) || (p1 >= 0 && p0 < 0), "one winning leg and one losing leg");
+        int256 winner = p0 >= p1 ? p0 : p1;
+        assertGe(winner + gap, 0, "parking the shortfall on the winner would hide it");
+        assertEq(
+            PerpAdmissionLogic.admissionPnl(pos, mark),
+            _admissionParkingGapOnWinner(pos, mark) + gap,
+            "admission is lower by the full shortfall"
+        );
+    }
+
+    function _admissionGap(Position memory pos) internal pure returns (int256) {
+        return int256(pos.delta.amount1()) - int256(pos.leg0.amount1) - int256(pos.leg1.amount1);
+    }
+
+    function _quotePnl(int128 amount0, int128 amount1, uint256 mark) internal pure returns (int256) {
+        return int256(amount0).sFullMulDiv(int256(mark), Q96, false) + int256(amount1);
+    }
+
+    function _negLegBucket(Position memory pos, uint256 mark) internal pure returns (int256 bucket) {
+        if (pos.leg0.amount0 != 0) {
+            int256 p0 = _quotePnl(pos.leg0.amount0, pos.leg0.amount1, mark);
+            if (p0 < 0) bucket += p0;
+        }
+        if (pos.leg1.amount0 != 0) {
+            int256 p1 = _quotePnl(pos.leg1.amount0, pos.leg1.amount1, mark);
+            if (p1 < 0) bucket += p1;
+        }
+    }
+
+    /// @dev What admission would be if the negative gap were copied onto the higher-PnL leg.
+    function _admissionParkingGapOnWinner(Position memory pos, uint256 mark) internal pure returns (int256) {
+        int256 gap = _admissionGap(pos);
+        int256 p0 = pos.leg0.amount0 == 0 ? int256(0) : _quotePnl(pos.leg0.amount0, pos.leg0.amount1, mark);
+        int256 p1 = pos.leg1.amount0 == 0 ? int256(0) : _quotePnl(pos.leg1.amount0, pos.leg1.amount1, mark);
+        Position memory parked = pos;
+        if (parked.leg1.amount0 == 0 || (parked.leg0.amount0 != 0 && p0 >= p1)) {
+            parked.leg0.amount1 = int128(int256(parked.leg0.amount1) + gap);
+        } else {
+            parked.leg1.amount1 = int128(int256(parked.leg1.amount1) + gap);
+        }
+        return PerpAdmissionLogic.admissionPnl(parked, mark);
+    }
+
+    function _scaledLegQuotes(Position memory before, uint256 oldAbs, uint256 targetAbs)
+        internal
+        pure
+        returns (int256)
+    {
+        return int256(_scaleQuote(before.leg0.amount1, targetAbs, oldAbs))
+            + int256(_scaleQuote(before.leg1.amount1, targetAbs, oldAbs));
+    }
+
+    function _scaleQuote(int128 quote, uint256 num, uint256 den) internal pure returns (int128) {
+        if (quote == 0 || num == 0) return 0;
+        if (quote > 0) return int128(int256(uint256(uint128(quote)).fullMulDiv(num, den)));
+        return -int128(int256(uint256(uint128(-quote)).fullMulDiv(num, den)));
+    }
+
+    function _foldedQuoteFromTakerAdjusted(Vm.Log[] memory logs) internal pure returns (int256 foldedQuote) {
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] == IPerp.TakerAdjusted.selector) {
+                (,,,,, foldedQuote) = abi.decode(logs[i].data, (uint256, int128, SwapResult, int256, uint256, int256));
+                return foldedQuote;
+            }
+        }
+        revert("TakerAdjusted not found");
+    }
+
+    function _closePartsFromTakerClosed(Vm.Log[] memory logs)
+        internal
+        pure
+        returns (SwapResult memory sr, int256 funding, uint256 util)
+    {
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] == IPerp.TakerClosed.selector) {
+                (,, sr, funding, util) = abi.decode(logs[i].data, (uint256, int128, SwapResult, int256, uint256));
+                return (sr, funding, util);
+            }
+        }
+        revert("TakerClosed not found");
     }
 }

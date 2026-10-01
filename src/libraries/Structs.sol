@@ -163,7 +163,9 @@ struct Position {
     /// conversion; delta remains the raw pool balance used for PnL, margin, capacity, and execution.
     int256 fundingBaseX96;
     /// @dev Taker admission inventory fragments. Makers leave both empty. Sum of amount0 equals
-    /// delta.amount0; amount1 may lag delta.amount1 by a non-negative admissionGap.
+    /// delta.amount0. The admission gap is delta.amount1 minus the legs' amount1. A positive gap is
+    /// favourable quote excluded from the legs. A negative gap is locked-in loss subtracted in full from
+    /// admission and not from real equity, liquidation, backstop, or close payout.
     AdmissionLeg leg0;
     AdmissionLeg leg1;
 }
