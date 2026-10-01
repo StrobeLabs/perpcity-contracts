@@ -247,7 +247,8 @@ trade carry the AMM the whole way, which can make a wave of positions liquidatab
 ## Withdrawal controller and TVL cap
 
 One `WithdrawalController` clone per market, permanently bound at `initialize`. `PerpLogic.releasePayout` sends
-every external USDC payout through it; a zero controller address means payouts wire directly.
+accounted USDC payouts through it; a zero controller address means payouts wire directly. Governor-only
+`claimSurplus` transfers unaccounted USDC directly, preserves the books, and reverts without surplus.
 
 - **Instant path:** amount fits the `ExitRateLimit` token bucket (`capacity`, `refillPerSecond`, saturating) and
   releases aren't paused → USDC wires straight to the recipient.

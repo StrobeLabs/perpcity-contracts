@@ -11,7 +11,7 @@ import {Claim, ClaimStatus, ExitRateLimit, WithdrawalConfig} from "./libraries/S
 
 /// @dev OVERVIEW
 /// One WithdrawalController is deployed per market as a minimal proxy and permanently bound to its Perp.
-/// While the Perp points at it, every external USDC payout from the market either passes through this
+/// While the Perp points at it, every accounted USDC payout from the market either passes through this
 /// controller's token bucket (instant path) or becomes a fixed escrowed claim held here behind the market's
 /// challenge window (queued path). Position state changes always complete in the Perp; only USDC release is
 /// limited. Markets share nothing: funds, claims, capacity, pauses, and configuration are all per-controller.

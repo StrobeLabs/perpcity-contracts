@@ -12,10 +12,10 @@ contract Store {
     mapping(uint256 => address) public expectedOwner;
 
     uint256 public totalUsdcIn;
-    /// @dev USDC that left the market through an accounted payout, measured from recipient wallet balances.
+    /// @dev USDC paid out, measured from recipient wallet balances.
     uint256 public totalUsdcOut;
-    /// @dev Set when `claimSurplus` returns or removes more USDC than the pre-call surplus.
-    bool public recoverExceeded;
+    /// @dev Set when a surplus claim violates its payout or accounting checks.
+    bool public claimSurplusMismatch;
     uint256 public openCallCount;
     uint256 public releaseCallCount;
     uint256 public reduceCallCount;
@@ -130,8 +130,8 @@ contract Store {
         totalUsdcOut += amount;
     }
 
-    function markRecoverExceeded() external {
-        recoverExceeded = true;
+    function markClaimSurplusMismatch() external {
+        claimSurplusMismatch = true;
     }
 
     function bumpOpen() external {

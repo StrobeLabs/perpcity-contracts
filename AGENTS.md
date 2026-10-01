@@ -74,7 +74,7 @@ halmos/                     # LEGACY, unmaintained: still targets the pre-split 
   eligibility.
 - Users never touch accounting tokens or ERC-6909 claims. All user-facing collateral is USDC margin tracked in
   `PerpStorage`; there is no vault contract.
-- Every external USDC payout goes through `PerpLogic.releasePayout`, never a bare `safeTransfer`.
+- Accounted USDC payouts go through `PerpLogic.releasePayout`; governor-only `claimSurplus` transfers unaccounted USDC directly.
 
 ## Roles
 

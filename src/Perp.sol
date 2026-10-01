@@ -107,7 +107,7 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// available for these positions once they fall below the backstop threshold.
 
 /// @dev WITHDRAWAL ROUTING AND GOVERNOR
-/// Every external USDC payout routes through the market's withdrawal controller (PerpLogic.releasePayout);
+/// Accounted USDC payouts route through the market's withdrawal controller (PerpLogic.releasePayout);
 /// the zero address disables routing. The governor - a per-market delayed authority supplied by the market
 /// creator - can rotate the controller and loosen its protections; the market owner (the controller's
 /// guardian) can only restrict. See WithdrawalController for the full trust model.

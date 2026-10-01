@@ -1178,17 +1178,16 @@ library PerpLogic {
         else USDC.safeTransfer(withdrawalController, payout);
     }
 
-    /// @dev Pulls USDC that sits in the market outside accounted TVL. Books are unchanged: the surplus is
-    /// `max(0, balance - totalMargin - fee buckets)`, and only that amount leaves through `releasePayout`.
+    /// @dev Transfers unaccounted USDC directly without changing the books.
     function claimSurplus(PerpStorage storage s, address recipient) internal returns (uint256 amount) {
         require(recipient != address(0), Errors.ZeroAddress());
         FeeFund memory fees = s.feeFund;
         uint256 accounted = uint256(s.solvencyState.totalMargin) + uint256(fees.insurance) + uint256(fees.creatorFees)
             + uint256(fees.protocolFees);
         uint256 balance = USDC.balanceOf(address(this));
-        if (balance <= accounted) return 0;
+        require(balance > accounted, Errors.NoSurplus());
         amount = balance - accounted;
-        releasePayout(s.withdrawalController, recipient, amount);
+        USDC.safeTransfer(recipient, amount);
         emit IPerp.SurplusRecovered(recipient, amount);
     }
 

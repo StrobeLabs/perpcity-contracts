@@ -292,7 +292,7 @@ interface IPerp {
     /// @notice Returns the strict price band cached for the current utilization-fee period.
     function utilizationBand() external view returns (UtilizationBand memory);
 
-    /// @notice Routes every external USDC payout; the zero address disables routing (payouts wire directly).
+    /// @notice Routes accounted USDC payouts; the zero address disables routing.
     function withdrawalController() external view returns (address);
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -450,8 +450,7 @@ interface IPerp {
     /// @param newController The successor controller; the zero address disables payout routing.
     function setWithdrawalController(address newController) external;
 
-    /// @notice Sends the market's unaccounted USDC to `recipient`.
-    /// @dev Amount is `max(0, USDC.balanceOf(this) - accountedTvl())`. Position margin, bad debt, and fee
-    /// buckets are unchanged. `0` when there is no surplus.
+    /// @notice Claims all unaccounted USDC for `recipient`, bypassing the withdrawal controller.
+    /// @dev Reverts with NoSurplus when balance <= accountedTvl. Accounting is unchanged.
     function claimSurplus(address recipient) external returns (uint256 amount);
 }
