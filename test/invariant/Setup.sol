@@ -85,13 +85,13 @@ abstract contract Setup is Hevm, SwapFeeUtils {
 
         Modules memory modules = Modules({
             beacon: beacon,
-            // FlowAccounting reads swap fee rates with zero price pairs and pre-swap liquidity. That matches the
-            // live swap only while the LP fee is flat: keep startFee == targetFee and volatilityScaler == 0.
+            // The LP curve is non-flat so per-segment liquidity changes the rate. volatilityScaler stays 0 because
+            // FlowAccounting quotes fees() with zero prices; maxFeeMultiplier == 1e6 preserves the 1% max.
             fees: new Fees(
                 owner,
                 0.0001e6,
                 0.001e6,
-                Fees.LpFeeConfig(0.01e6, 0.01e6, 1, 0, 1e6),
+                Fees.LpFeeConfig(0.01e6, 0.001e6, 2e8, 0, 1e6),
                 0.8e18,
                 0.0125e18,
                 0.45e18,

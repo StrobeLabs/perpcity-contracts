@@ -24,7 +24,7 @@ the assumptions below or "fixes" one of the intended behaviours.
   `ModuleRegistry` is informational. PerpCity does not maintain, monitor, or configure markets created by
   third parties; their configuration and upkeep are out of scope.
 - **Modules and the beacon are trusted.** They can move mark price, funding, fees, and liquidation
-  eligibility. `Perp` enforces only: `validateSwapFeeRates` (creator + insurance + LP fee ≤ 1e6, protocol
+  eligibility. `Perp` enforces only: `_validateSwapFeeRates` (creator + insurance + LP fee ≤ 1e6, protocol
   fee within the remainder), swap clamping to `MIN_SWAP_SQRT_PRICE`..`MAX_SWAP_SQRT_PRICE`, and
   `SafeBeaconIndex.read` (stale, future-dated, out-of-domain, or unreadable index reverts). The production
   modules add their own bounds (`priceImpactBound < WAD`, `maxPremiumRatio < WAD`, `init > liq > backstop`).
@@ -426,6 +426,11 @@ backing after a maker-to-taker conversion.
   `BeaconRecoveryUsed`. The outgoing beacon still receives almost all forwarded gas and can burn it, leaving
   only the EIP-150 reserve for accrual and migration. Because that requires a malicious beacon installed by
   the market's own governor, it is out of scope.
+- **Beacon migration timing can move the mark.** `setBeacon` accrues the idle interval at the outgoing index
+  while that beacon is fresh and at the incoming index once it is stale, leaving different index EMAs. Anyone
+  can execute the matured timelock operation, so the executor picks the second, and with it the mark and
+  liquidation eligibility. The market creator is trusted to rotate beacons responsibly, for example by
+  batching `touch()` before `setBeacon` so no interval is left to accrue.
 
 ### 4.7 Withdrawal bucket can be exhausted by recycling collateral
 
