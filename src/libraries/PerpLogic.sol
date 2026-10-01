@@ -979,13 +979,15 @@ library PerpLogic {
     function crossTicks(PerpStorage storage s, PoolId poolId, int24 startingTick, int24 endingTick, bool zeroForOne)
         internal
     {
-        int24 tick = zeroForOne ? startingTick - 1 : startingTick;
+        // Downward swaps can cross the initialized starting tick; upward searches already exclude it.
+        int24 tick = startingTick;
         bool isInitialized;
 
         while (true) {
             (tick, isInitialized) = nextInitializedTickWithinOneWord(poolId, tick, zeroForOne);
 
-            if (zeroForOne ? tick < endingTick : tick > endingTick) break;
+            // Include the upper boundary and exclude the lower, matching the pool's post-swap tick.
+            if (zeroForOne ? tick <= endingTick : tick > endingTick) break;
 
             if (isInitialized) {
                 TickInfo storage tickInfo = s.ticks[tick];
@@ -1113,5 +1115,18 @@ library PerpLogic {
             s.solvencyState.totalMargin = (s.solvencyState.totalMargin.toInt256() + marginDelta).toUint256().toUint128();
         }
         emit MarginTransferred(marginDelta, s.solvencyState.totalMargin);
+    }
+
+    /// @dev Transfers only USDC above recorded margin and all fee balances, leaving the books unchanged.
+    function claimSurplus(PerpStorage storage s, address recipient) internal returns (uint256 amount) {
+        if (recipient == address(0)) revert ZeroAddress();
+        FeeFund memory fees = s.feeFund;
+        uint256 accounted = uint256(s.solvencyState.totalMargin) + uint256(fees.insurance) + uint256(fees.creatorFees)
+            + uint256(fees.protocolFees);
+        uint256 balance = SafeTransferLib.balanceOf(USDC, address(this));
+        if (balance <= accounted) revert NoSurplus();
+        amount = balance - accounted;
+        SafeTransferLib.safeTransfer(USDC, recipient, amount);
+        emit SurplusRecovered(recipient, amount);
     }
 }

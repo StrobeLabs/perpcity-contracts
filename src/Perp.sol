@@ -285,6 +285,16 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         emit ProtocolFeeSynced(protocolFee);
     }
 
+    /// @notice Claims USDC above recorded margin and fee balances for `recipient`.
+    /// @dev Requires owner-submitted calldata to pass the existing timelock and selector abdication gate.
+    /// Does not accrue or change position balances, fee balances, or bad debt. Reverts when no surplus exists.
+    /// @param recipient The nonzero address receiving the surplus.
+    /// @return amount The unaccounted USDC transferred to the recipient.
+    function claimSurplus(address recipient) external returns (uint256 amount) {
+        _consumeTimelock();
+        amount = PerpLogic.claimSurplus(s, recipient);
+    }
+
     /* MARKET ENTRY POINTS */
 
     function openMaker(OpenMakerParams calldata params) external returns (uint256 posId) {

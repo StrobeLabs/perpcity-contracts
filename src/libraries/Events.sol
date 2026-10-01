@@ -58,3 +58,4 @@ event Donated(address donor, uint128 amount, uint128 badDebt, uint80 insurance);
 event BadDebtAccounted(uint256 badDebt, uint256 insuranceAfter, uint128 badDebtAfter);
 event LossSocialized(uint256 originalAmount, uint256 feeCharged, uint128 badDebtAfter);
 event TickInitialized(int24 tick, int256 cumlFundingOppX96, int256 cumlFundingDivSqrtPOppX96);
+event SurplusRecovered(address indexed recipient, uint256 amount);
