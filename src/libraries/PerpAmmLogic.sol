@@ -12,7 +12,15 @@ import {
     Q96_RES,
     SWAP
 } from "./Constants.sol";
-import {FeeFund, PerpStorage, PhysicalCapacity, Snapshot, SolvencyState, SwapResult} from "./Structs.sol";
+import {
+    FeeFund,
+    PerpStorage,
+    PhysicalCapacity,
+    Snapshot,
+    SolvencyState,
+    SwapFeeTotals,
+    SwapResult
+} from "./Structs.sol";
 import {PerpTickLogic} from "./PerpTickLogic.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
@@ -92,13 +100,11 @@ library PerpAmmLogic {
         if (sqrtMax < snap.sqrtAmmPrice) sqrtMax = snap.sqrtAmmPrice;
         require(sqrtAmmPrice >= sqrtMin && sqrtAmmPrice <= sqrtMax, Errors.PriceImpactTooHigh());
 
-        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) =
-            s.modules.fees.fees(startingLiquidity, snap.spots, snap.emas);
-        validateSwapFeeRates(s.protocolFee, creatorFee, insuranceFee, lpFee);
-        sr.lpFeeAmt =
-            PerpTickLogic.crossTicksAndAccrueLpFees(s, poolId, snap, tick, sqrtAmmPrice, zfo, lpFee, startingLiquidity);
+        SwapFeeTotals memory feeTotals =
+            PerpTickLogic.crossTicksAndAccrueSwapFees(s, poolId, snap, tick, sqrtAmmPrice, zfo, startingLiquidity);
+        sr.lpFeeAmt = feeTotals.lpFeeAmt;
         (sr.protocolFeeAmt, sr.creatorFeeAmt, sr.insuranceFeeAmt, sr.feeFundFeeAmt) =
-            accrueSwapFees(s, sr.delta.amount1().abs(), s.protocolFee, creatorFee, insuranceFee);
+            accrueSwapFees(s, sr.delta.amount1().abs(), feeTotals.creatorFeeNumerator, feeTotals.insuranceFeeNumerator);
 
         sr.totalFeeAmt = (sr.lpFeeAmt + sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt).toInt256();
     }
@@ -134,13 +140,12 @@ library PerpAmmLogic {
     function accrueSwapFees(
         PerpStorage storage s,
         uint256 volume,
-        uint256 protocolFee,
-        uint24 creatorFee,
-        uint24 insuranceFee
+        uint256 creatorFeeNumerator,
+        uint256 insuranceFeeNumerator
     ) internal returns (uint256 protocolFeeAmt, uint256 creatorFeeAmt, uint256 insuranceFeeAmt, uint256 feeFundFeeAmt) {
-        protocolFeeAmt = volume.fullMulDivUp(protocolFee, E6);
-        creatorFeeAmt = volume.fullMulDivUp(creatorFee, E6);
-        insuranceFeeAmt = volume.fullMulDivUp(insuranceFee, E6);
+        protocolFeeAmt = volume.fullMulDivUp(s.protocolFee, E6);
+        creatorFeeAmt = creatorFeeNumerator.divUp(E6);
+        insuranceFeeAmt = insuranceFeeNumerator.divUp(E6);
         FeeFund memory feeFund = s.feeFund;
         uint256 nonInsuranceFeeAmt = protocolFeeAmt + creatorFeeAmt;
         uint256 remainingNonInsuranceFees = _socializeLoss(s.solvencyState, nonInsuranceFeeAmt);
@@ -153,14 +158,6 @@ library PerpAmmLogic {
         feeFund.insurance += remainingInsuranceFees.toUint80();
         feeFundFeeAmt = remainingNonInsuranceFees + remainingInsuranceFees;
         s.feeFund = feeFund;
-    }
-
-    function validateSwapFeeRates(uint256 protocolFee, uint24 creatorFee, uint24 insuranceFee, uint24 lpFee)
-        internal
-        pure
-    {
-        uint256 moduleFee = uint256(creatorFee) + insuranceFee + lpFee;
-        require(moduleFee <= E6 && protocolFee <= E6 - moduleFee, Errors.AggregateSwapFeesTooHigh());
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -223,7 +220,15 @@ library PerpAmmLogic {
         uint256 margin = solvency.totalMargin;
 
         if (debt == 0) return originalAmt;
-        require(margin != 0, Errors.NoSystemFunds());
+
+        // At zero margin the pro-rata haircut is total, so a claim within outstanding bad debt pays
+        // nothing and retires that much debt. A larger claim is unfunded and still reverts.
+        if (margin == 0) {
+            require(originalAmt <= debt, Errors.NoSystemFunds());
+            solvency.badDebt -= originalAmt.toUint128();
+            emit IPerp.LossSocialized(originalAmt, originalAmt, solvency.badDebt);
+            return 0;
+        }
 
         uint256 claimBase = margin + debt;
 

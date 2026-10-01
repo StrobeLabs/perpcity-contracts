@@ -62,7 +62,6 @@ abstract contract FlowAccounting is Setup {
         uint256 protocolFees;
         uint24 cFeeRate;
         uint24 insFeeRate;
-        uint24 lpFeeRate;
     }
 
     function _wallets() internal view returns (uint256 sum) {
@@ -107,8 +106,7 @@ abstract contract FlowAccounting is Setup {
             } catch {} // The corresponding write cannot succeed with an unreadable observation.
         }
         (f.tick, f.sqrtPrice,, f.liquidity) = perp.poolState();
-        (f.cFeeRate, f.insFeeRate, f.lpFeeRate) =
-            perp.modules().fees.fees(f.liquidity, PricePair(0, 0), PricePair(0, 0));
+        (f.cFeeRate, f.insFeeRate,) = perp.modules().fees.fees(f.liquidity, PricePair(0, 0), PricePair(0, 0));
         f.claim0 = POOL_MANAGER.balanceOf(address(perp), perp.CURRENCY_0().toId());
         f.claim1 = POOL_MANAGER.balanceOf(address(perp), perp.CURRENCY_1().toId());
         SolvencyState memory s = perp.solvencyState();
@@ -134,7 +132,12 @@ abstract contract FlowAccounting is Setup {
             f.margin += f.ingress;
         }
 
+        // Fee-fund side effects of the swap/reserve run immediately (matching accrueSwapFees /
+        // realizeReserve), but totalMargin debits are deferred so liquidations can credit consumed
+        // insurance first — the same order as liquidateTaker's accountBadDebt → removeSwapFees →
+        // removeReserve.
         uint256 swapFees;
+        uint256 feeMarginDebit;
         if (swap && d0 != 0) {
             uint256 volume = _abs(d1);
             uint256 protocol = volume.fullMulDivUp(perp.protocolFee(), E6);
@@ -147,31 +150,36 @@ abstract contract FlowAccounting is Setup {
             f.creatorFees += liveFees - liveProtocol;
             uint256 liveInsurance = _insuranceIn(f, insurance);
             store.addInsuranceIn(insurance);
-            f.margin -= liveFees + liveInsurance;
+            feeMarginDebit = liveFees + liveInsurance;
         }
 
+        uint256 reserveMarginDebit;
         bool realizesReserve = f.selector == Perp.adjustTaker.selector || f.selector == Perp.liquidateTaker.selector
             || f.selector == Perp.backstopTaker.selector;
         if (realizesReserve && f.preview.pendingReserveUtil != 0) {
-            uint256 insuranceCredit = _insuranceIn(f, f.preview.pendingReserveUtil);
-            f.margin -= insuranceCredit;
+            reserveMarginDebit = _insuranceIn(f, f.preview.pendingReserveUtil);
         }
 
-        if (f.selector == Perp.adjustMaker.selector || f.selector == Perp.adjustTaker.selector) {
-            if (f.marginDelta < 0) _payout(f, uint256(-int256(f.marginDelta)));
-            bool removed = f.maker.liquidity == 0 || int256(uint256(f.maker.liquidity)) + f.liquidityDelta == 0;
-            if (removed && int256(f.position.delta.amount0()) + d0 == 0) {
-                int256 equity =
-                    f.preview.settledMargin + f.marginDelta - int256(swapFees) + f.position.delta.amount1() + d1;
-                if (equity < 0) flowMismatch = true;
-                else _payout(f, uint256(equity));
+        bool isLiq = f.selector == Perp.liquidateMaker.selector || f.selector == Perp.liquidateTaker.selector;
+        if (isLiq) {
+            _liquidationFlow(f, d0, d1, swapFees, feeMarginDebit, reserveMarginDebit);
+        } else {
+            f.margin -= feeMarginDebit;
+            f.margin -= reserveMarginDebit;
+            if (f.selector == Perp.adjustMaker.selector || f.selector == Perp.adjustTaker.selector) {
+                if (f.marginDelta < 0) _payout(f, uint256(-int256(f.marginDelta)));
+                bool removed = f.maker.liquidity == 0 || int256(uint256(f.maker.liquidity)) + f.liquidityDelta == 0;
+                if (removed && int256(f.position.delta.amount0()) + d0 == 0) {
+                    int256 equity =
+                        f.preview.settledMargin + f.marginDelta - int256(swapFees) + f.position.delta.amount1() + d1;
+                    if (equity < 0) flowMismatch = true;
+                    else _payout(f, uint256(equity));
+                }
+            } else if (f.selector == Perp.collectCreatorFees.selector) {
+                f.creatorFees = 0;
+            } else if (f.selector == Perp.collectProtocolFees.selector) {
+                f.protocolFees = 0;
             }
-        } else if (f.selector == Perp.liquidateMaker.selector || f.selector == Perp.liquidateTaker.selector) {
-            _liquidationFlow(f, d0, d1, swapFees);
-        } else if (f.selector == Perp.collectCreatorFees.selector) {
-            f.creatorFees = 0;
-        } else if (f.selector == Perp.collectProtocolFees.selector) {
-            f.protocolFees = 0;
         }
 
         SolvencyState memory actual = perp.solvencyState();
@@ -182,7 +190,14 @@ abstract contract FlowAccounting is Setup {
         ) flowMismatch = true;
     }
 
-    function _liquidationFlow(Flow memory f, int256 d0, int256 d1, uint256 swapFees) private {
+    function _liquidationFlow(
+        Flow memory f,
+        int256 d0,
+        int256 d1,
+        uint256 swapFees,
+        uint256 feeMarginDebit,
+        uint256 reserveMarginDebit
+    ) private {
         int256 a0 = int256(f.position.delta.amount0()) + d0;
         int256 a1 = int256(f.position.delta.amount1()) + d1;
         uint256 remainingLiquidity = f.maker.liquidity == 0 ? 0 : f.maker.liquidity - f.amount;
@@ -209,18 +224,18 @@ abstract contract FlowAccounting is Setup {
         uint256 fee = f.maker.liquidity == 0
             ? (equity <= 0 ? 0 : nominalFee.min(uint256(equity)))
             : nominalFee.min(f.preview.payableLiqFee);
-        if (remainingLiquidity == 0 && a0 == 0) {
-            if (equity < 0) {
-                uint256 deficit = uint256(-equity);
-                uint256 consumed = deficit.min(f.insurance);
-                store.recordRealization(deficit, consumed);
-                f.insurance -= consumed;
-                f.margin += consumed;
-                f.debt += deficit - consumed;
-            } else {
-                _payout(f, uint256(equity) - fee);
-            }
+        bool fullClose = remainingLiquidity == 0 && a0 == 0;
+        if (fullClose && equity < 0) {
+            uint256 deficit = uint256(-equity);
+            uint256 consumed = deficit.min(f.insurance);
+            store.recordRealization(deficit, consumed);
+            f.insurance -= consumed;
+            f.margin += consumed;
+            f.debt += deficit - consumed;
         }
+        f.margin -= feeMarginDebit;
+        f.margin -= reserveMarginDebit;
+        if (fullClose && equity >= 0) _payout(f, uint256(equity) - fee);
         _payout(f, fee);
     }
 
@@ -244,17 +259,18 @@ abstract contract FlowAccounting is Setup {
     }
 
     /// @dev Replay V4's quote segments, including empty bitmap-word boundaries, for the LP fee budget.
+    /// Each segment quotes its own LP rate from the liquidity active before any tick-cross update.
     function _lpFee(Flow memory f) private view returns (uint256 fee) {
         (int24 endTick, uint160 endSqrt,,) = perp.poolState();
         int24 tick = f.tick;
         uint160 startSqrt = f.sqrtPrice;
         uint128 liquidity = f.liquidity;
         bool sell = endSqrt < startSqrt;
-        uint256 rate = f.lpFeeRate;
         while (true) {
             (int24 next, bool initialized) = PerpTickLogic.nextInitializedTickWithinOneWord(perp.POOL_ID(), tick, sell);
             bool last = sell ? next <= endTick : next > endTick;
             uint160 sqrt = last ? endSqrt : TickMath.getSqrtPriceAtTick(next);
+            (,, uint24 rate) = perp.modules().fees.fees(liquidity, PricePair(0, 0), PricePair(0, 0));
             fee += SqrtPriceMath.getAmount1Delta(startSqrt, sqrt, liquidity, !sell).fullMulDivUp(rate, E6);
             if (last) break;
             if (initialized) {
