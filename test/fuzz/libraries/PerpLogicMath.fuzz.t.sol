@@ -83,16 +83,12 @@ contract PerpLogicFundingMathFuzzTest is Test {
 
     /// forge-config: default.fuzz.runs = 256
     /// forge-config: ci.fuzz.runs = 100000
-    function testFuzz_takerFundingMatchesLedgerWhenBaseMatchesRawPerp(int128 perpBalance, int256 cumlFundingDeltaX96)
-        public
-        pure
-    {
+    function testFuzz_takerFundingMatchesQ96BaseLedger(int128 perpBalance, int256 cumlFundingDeltaX96) public pure {
         cumlFundingDeltaX96 = bound(cumlFundingDeltaX96, -(int256(1) << 140), int256(1) << 140);
         int256 fundingBaseX96 = int256(perpBalance) * INT_Q96;
 
         assertEq(
-            _takerFunding(perpBalance, fundingBaseX96, cumlFundingDeltaX96),
-            fundingBaseX96.sFullMulDiv(cumlFundingDeltaX96, Q192, true)
+            _takerFunding(perpBalance, cumlFundingDeltaX96), fundingBaseX96.sFullMulDiv(cumlFundingDeltaX96, Q192, true)
         );
     }
 
@@ -110,17 +106,12 @@ contract PerpLogicFundingMathFuzzTest is Test {
     }
 
     /// @dev Funding a taker settles with a zero checkpoint and no utilization accrued.
-    function _takerFunding(int128 perpBalance, int256 fundingBaseX96, int256 cumlFundingDeltaX96)
-        internal
-        pure
-        returns (int256 funding)
-    {
+    function _takerFunding(int128 perpBalance, int256 cumlFundingDeltaX96) internal pure returns (int256 funding) {
         Cumulatives memory cumls;
         cumls.fundingX96 = cumlFundingDeltaX96;
         Taker memory taker;
         Position memory pos;
         pos.delta = toBalanceDelta(perpBalance, 0);
-        pos.fundingBaseX96 = fundingBaseX96;
         (, funding,) = PerpLogic.takerFeesAccrued(cumls, taker, pos);
     }
 }

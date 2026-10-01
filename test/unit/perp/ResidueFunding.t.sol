@@ -4,13 +4,13 @@ pragma solidity 0.8.30;
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
 import {INT_Q96, USDC} from "src/libraries/Constants.sol";
-import {AdjustMakerParams, Modules, OpenMakerParams, OpenTakerParams, Position} from "src/libraries/Structs.sol";
+import {AdjustMakerParams, Modules, OpenMakerParams, OpenTakerParams} from "src/libraries/Structs.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {SettableFunding, SettableMarginRatios} from "../../utils/PerpTestModules.sol";
 
-/// @dev Regression for issue #364. V4 rounds each liquidity change against the maker. The funding base is rebased
-/// onto the raw perp balance afterwards, so that short residue pays and receives funding and cannot hedge a funded
-/// long. The correction socializes the unmatched dust across makers.
+/// @dev Regression for issue #364. V4 rounds each liquidity change against the maker. Funding reads the raw perp
+/// balance, so that short residue pays and receives funding and cannot hedge a funded long. The correction socializes
+/// the unmatched dust across makers.
 contract ResidueFundingTest is Base {
     using SafeTransferLib for address;
 
@@ -70,15 +70,14 @@ contract ResidueFundingTest is Base {
         vm.stopPrank();
     }
 
-    function test_churnRebasesFundingBase() public view {
-        _assertBaseMatchesRaw(attackerId);
-        _assertBaseMatchesRaw(honestMakerId);
+    function test_churnKeepsResidueOnFundingBase() public view {
+        _assertBaseCarriesResidue();
     }
 
     function test_convertedResiduePaysFunding() public {
         vm.prank(ATTACKER);
         _adjustMaker(-int128(MAKER_1_LIQUIDITY));
-        _assertBaseMatchesRaw(attackerId);
+        _assertBaseCarriesResidue();
 
         (uint256 longId, uint128 residue) = _hedgeConvertedResidue();
         _accrueOneDay(-RATE);
@@ -100,7 +99,7 @@ contract ResidueFundingTest is Base {
         vm.prank(ATTACKER);
         _adjustMaker(-int128(MAKER_1_LIQUIDITY - SLIVER));
         assertEq(perp.makerDetails(attackerId).liquidity, SLIVER, "position must remain a maker");
-        _assertBaseMatchesRaw(attackerId);
+        _assertBaseCarriesResidue();
         assertLt(perp.positions(attackerId).delta.amount0(), 0, "churn left no short balance");
     }
 
@@ -108,7 +107,7 @@ contract ResidueFundingTest is Base {
     function test_positiveFundingCreditsResidueThroughMakers() public {
         vm.prank(ATTACKER);
         _adjustMaker(-int128(MAKER_1_LIQUIDITY));
-        _assertBaseMatchesRaw(attackerId);
+        _assertBaseCarriesResidue();
         _convertedResidue();
 
         _accrueOneDay(RATE);
@@ -120,16 +119,16 @@ contract ResidueFundingTest is Base {
         assertApproxEqAbs(residueFunding + makerFunding, 0, 1, "residue credit was not paid by makers");
     }
 
-    /// @dev Liquidation converts on the same rebase as a voluntary full removal. The liq ratio is raised above
+    /// @dev Liquidation converts on the same funding path as a voluntary full removal. The liq ratio is raised above
     /// the position's posted margin so the full removal is eligible without a price path.
-    function test_liquidationConversionRebasesFundingBase() public {
+    function test_liquidationConversionKeepsResidueOnFundingBase() public {
         marginRatios.setMakerMarginRatios(16e6, 12e6, 1e6);
 
         vm.prank(LIQUIDATOR);
         perp.liquidateMaker(attackerId, LIQUIDATION_FEE_RECIPIENT, MAKER_1_LIQUIDITY);
 
         assertEq(perp.makerDetails(attackerId).liquidity, 0, "liquidation did not convert");
-        _assertBaseMatchesRaw(attackerId);
+        _assertBaseCarriesResidue();
         assertLt(perp.positions(attackerId).delta.amount0(), 0, "liquidation left no short residue");
     }
 
@@ -148,11 +147,11 @@ contract ResidueFundingTest is Base {
         );
     }
 
-    function _assertBaseMatchesRaw(uint256 posId) internal view {
-        Position memory pos = perp.positions(posId);
-        assertEq(
-            pos.fundingBaseX96, int256(pos.delta.amount0()) * INT_Q96, "funding base left the rounding residue out"
-        );
+    /// @dev The aggregate funded base equals the two positions' raw perp balances, residue included.
+    function _assertBaseCarriesResidue() internal view {
+        int256 rawPerps =
+            int256(perp.positions(attackerId).delta.amount0()) + perp.positions(honestMakerId).delta.amount0();
+        assertEq(perp.fundingState().baseX96, rawPerps * INT_Q96, "funding base left the rounding residue out");
     }
 
     function _convertedResidue() internal view returns (uint128) {

@@ -544,24 +544,13 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         return uint256(netFunding) <= tolerance;
     }
 
-    /// @dev Every active position's funding base equals its raw perp balance. Liquidity changes rebase V4's
-    /// rounding residue onto the base, and taker swaps already write `amount0 × 2^96`.
-    function property_fundingBaseMatchesRawPerp() internal view returns (bool) {
-        uint256[] memory active = store.activePositions();
-        for (uint256 i; i < active.length; i++) {
-            Position memory pos = perp.positions(active[i]);
-            if (pos.fundingBaseX96 != int256(pos.delta.amount0()) * INT_Q96) return false;
-        }
-        return true;
-    }
-
     /// @dev FundingState equals its active-position sums.
     function property_fundingStateMatchesPositions() internal view returns (bool) {
         (, uint160 sqrtPrice,,) = perp.poolState();
         FundingState memory expected;
         uint256[] memory active = store.activePositions();
         for (uint256 i; i < active.length; ++i) {
-            expected.baseX96 += perp.positions(active[i]).fundingBaseX96;
+            expected.baseX96 += int256(perp.positions(active[i]).delta.amount0()) * INT_Q96;
 
             Maker memory maker = perp.makerDetails(active[i]);
             if (maker.liquidity == 0) continue;
