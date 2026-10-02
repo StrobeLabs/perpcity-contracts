@@ -54,7 +54,7 @@ import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SignedFixedPointMathLib} from "./SignedFixedPointMathLib.sol";
 import {SafeBeaconIndex} from "./SafeBeaconIndex.sol";
-import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {BalanceDelta as Delta, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 
 /// @dev OVERVIEW
@@ -656,12 +656,27 @@ library PerpLogic {
         return nominalReward < availableEquity ? nominalReward : availableEquity;
     }
 
-    /// @dev Maker value removed, excluding PnL lost solely because V4 floors each principal withdrawal.
-    function makerLiqFeeBase(uint256 valBefore, int256 pnlBefore, uint256 valAfter, int256 pnlAfter)
-        internal
-        pure
-        returns (uint256 feeBase)
-    {
+    /// @dev Nominal maker liquidation fee base for removing `liquidityAmount`: the maker value removed, excluding PnL
+    /// lost solely because V4 floors each principal withdrawal. Inventory is taken at the mark clamped into the range,
+    /// not at the live pool price. Settlement still uses real modifyLiquidity amounts; only the fee uses this
+    /// hypothetical so a same-block pool push cannot inflate the reward.
+    function makerMarkLiqFeeBase(
+        Delta delta,
+        uint160 sqrtPriceL,
+        uint160 sqrtPriceU,
+        uint128 liquidity,
+        uint128 liquidityAmount,
+        uint256 markP
+    ) internal pure returns (uint256 feeBase) {
+        uint160 sqrtMark = uint160(markP.mulSqrt(Q96).clamp(sqrtPriceL, sqrtPriceU));
+        (uint256 valBefore, int256 pnlBefore) = valPnl(delta, sqrtMark, sqrtPriceL, sqrtPriceU, liquidity, markP);
+        (uint256 perps, uint256 usd) =
+            LiquidityAmounts.getAmountsForLiquidity(sqrtMark, sqrtPriceL, sqrtPriceU, liquidityAmount);
+        Delta afterDelta = delta + toBalanceDelta(perps.toInt128(), usd.toInt128());
+        uint128 liqAfter = liquidity - liquidityAmount;
+        (uint256 valAfter, int256 pnlAfter) = liqAfter == 0
+            ? valPnl(afterDelta, markP)
+            : valPnl(afterDelta, sqrtMark, sqrtPriceL, sqrtPriceU, liqAfter, markP);
         feeBase = valBefore.zeroFloorSub(valAfter);
         if (pnlBefore > pnlAfter) feeBase = feeBase.zeroFloorSub((pnlBefore - pnlAfter).toUint256());
     }
@@ -970,8 +985,9 @@ library PerpLogic {
         total = funding + util.toInt256();
     }
 
-    /// @dev Maker posVal is the range's inventory at mark; sold perps are already in it as USD, so they are never
-    /// added again. The uncovered short only becomes the size once it exceeds that inventory (dust range).
+    /// @dev Maker posVal is the larger of the range's inventory and its perp debt, both at mark. Sold perps sit in the
+    /// inventory as USD and are never added on top. The debt is the short left once the range has sold all its perps,
+    /// so no pool move raises it and an add raises it by the perps deposited. A long residual adds to the inventory.
     function valPnl(Delta delta, uint160 sqrtAmmP, uint160 sqrtPriceL, uint160 sqrtPriceU, uint128 liq, uint256 markP)
         internal
         pure
@@ -981,11 +997,9 @@ library PerpLogic {
 
         uint256 liquidityVal = perps.fullMulDivN(markP, Q96_RES) + usd;
         int256 residualVal = delta.amount0().sFullMulDiv(markP.toInt256(), Q96, false) + delta.amount1();
-        // Directional perp balance not covered by the remaining liquidity.
-        uint256 residualPerps = delta.amount0() < 0 ? delta.amount0().abs().zeroFloorSub(perps) : delta.amount0().abs();
-        uint256 uncoveredVal = residualPerps.fullMulDiv(markP, Q96);
-        if (delta.amount0() < 0) posVal = liquidityVal > uncoveredVal ? liquidityVal : uncoveredVal;
-        else posVal = liquidityVal + uncoveredVal;
+        uint256 perpVal = delta.amount0().abs().fullMulDiv(markP, Q96);
+        if (delta.amount0() < 0) posVal = liquidityVal > perpVal ? liquidityVal : perpVal;
+        else posVal = liquidityVal + perpVal;
         unrealizedPnl = liquidityVal.toInt256() + residualVal;
     }
 

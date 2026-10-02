@@ -44,7 +44,12 @@ parameter change.
 ### 2.1 Liquidation ratio vs. price-impact band
 
 Liquidation eligibility is deliberately decided on the mark, never on the AMM price. The mark resists
-manipulation only as long as arbitrage keeps the pool near it (section 2.5).
+manipulation only as long as arbitrage keeps the pool near it (section 2.5). Maker value is the larger of live
+inventory and full perp debt, both at mark: a pool move cannot raise that value by more than it raises equity, so
+raw health cannot be pushed below its at-mark level while that level is at most 100%. The nominal maker
+liquidation fee subtracted in the eligibility check is computed from the range's inventory at the mark (clamped
+into the range), not from the live pool composition, so a trade cannot inflate that fee. Live equity and live
+value remain the health numerator and denominator; only the fee is mark-based.
 `liquidateTaker` subtracts the nominal liquidation fee (`fees.liqFee()` × closed value) from mark-based
 equity, then closes through `PerpAmmLogic.swap` inside the `sqrtPriceBounds` band (mark ± δ, relaxed only
 toward the mark). Swap fees and slippage come out of margin; the paid liquidation fee is capped at

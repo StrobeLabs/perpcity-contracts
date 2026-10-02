@@ -15,17 +15,7 @@ import {
 } from "src/libraries/Structs.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
 import {SignedFixedPointMathLib} from "src/libraries/SignedFixedPointMathLib.sol";
-import {
-    INT_Q96,
-    Q96,
-    Q192,
-    E6,
-    MIN_TICK,
-    MAX_TICK,
-    MIN_INDEX_X96,
-    MAX_INDEX_X96,
-    TICK_SPACING
-} from "src/libraries/Constants.sol";
+import {INT_Q96, Q96, Q192, E6, MIN_TICK, MAX_TICK, TICK_SPACING} from "src/libraries/Constants.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
@@ -254,7 +244,7 @@ contract PerpLogicMathFuzzTest is Test {
         assertGt(cap.short, 0, "in-range should produce positive short capacity");
     }
 
-    /// @dev Splitting a removal at fixed prices cannot increase its fee beyond per-call fee flooring.
+    /// @dev Splitting a removal at a fixed mark cannot increase its fee beyond per-call fee flooring.
     /// forge-config: default.fuzz.runs = 256
     /// forge-config: ci.fuzz.runs = 30000
     function testFuzz_makerSplitFeeDoesNotExceedOneShot(
@@ -265,61 +255,147 @@ contract PerpLogicMathFuzzTest is Test {
         uint128 firstRaw,
         uint128 residualRaw
     ) public view {
-        uint256 markPrice = bound(markRaw, MIN_INDEX_X96, MAX_INDEX_X96);
         int24 halfWidth = int24(uint24(bound(uint256(widthRaw), 1, 128))) * TICK_SPACING;
         uint128 liquidity = uint128(bound(uint256(liquidityRaw), 2, 1_000_000_000_000));
         uint128 total = uint128(bound(uint256(totalRaw), 2, liquidity));
         uint128 first = uint128(bound(uint256(firstRaw), 1, total - 1));
         int128 residual = int128(uint128(bound(uint256(residualRaw), 1, 1_000_000_000_000)));
 
-        uint160 sqrtAmmPrice = TickMath.getSqrtPriceAtTick(39120);
         uint160 sqrtPriceLower = TickMath.getSqrtPriceAtTick(39120 - halfWidth);
         uint160 sqrtPriceUpper = TickMath.getSqrtPriceAtTick(39120 + halfWidth);
-        (uint256 valBefore, int256 pnlBefore) =
-            h.makerValPnl(residual, 0, sqrtAmmPrice, sqrtPriceLower, sqrtPriceUpper, liquidity, markPrice);
+        uint256 markPrice = _fuzzMark(markRaw, sqrtPriceLower, sqrtPriceUpper);
 
+        // The first removal settles at the clamped mark, the same price the fee base values inventory at.
+        uint160 sqrtMark = uint160(markPrice.mulSqrt(Q96).clamp(sqrtPriceLower, sqrtPriceUpper));
         (uint256 firstPerps, uint256 firstUsd) =
-            LiqAmts.getAmountsForLiquidity(sqrtAmmPrice, sqrtPriceLower, sqrtPriceUpper, first);
-        (uint256 valMid, int256 pnlMid) = h.makerValPnl(
-            residual + int128(uint128(firstPerps)),
-            int128(uint128(firstUsd)),
-            sqrtAmmPrice,
-            sqrtPriceLower,
-            sqrtPriceUpper,
-            liquidity - first,
-            markPrice
-        );
+            LiqAmts.getAmountsForLiquidity(sqrtMark, sqrtPriceLower, sqrtPriceUpper, first);
 
-        uint128 second = total - first;
-        (uint256 secondPerps, uint256 secondUsd) =
-            LiqAmts.getAmountsForLiquidity(sqrtAmmPrice, sqrtPriceLower, sqrtPriceUpper, second);
-        (uint256 valAfterSplit, int256 pnlAfterSplit) = h.makerValPnl(
-            residual + int128(uint128(firstPerps + secondPerps)),
-            int128(uint128(firstUsd + secondUsd)),
-            sqrtAmmPrice,
-            sqrtPriceLower,
-            sqrtPriceUpper,
-            liquidity - total,
-            markPrice
-        );
+        uint256 splitFee = h.makerMarkLiqFeeBase(
+                residual, 0, sqrtPriceLower, sqrtPriceUpper, liquidity, first, markPrice
+            ).fullMulDiv(0.01e6, E6);
+        splitFee += h.makerMarkLiqFeeBase(
+                residual + int128(uint128(firstPerps)),
+                int128(uint128(firstUsd)),
+                sqrtPriceLower,
+                sqrtPriceUpper,
+                liquidity - first,
+                total - first,
+                markPrice
+            ).fullMulDiv(0.01e6, E6);
 
-        uint256 splitFee = h.makerLiqFeeBase(valBefore, pnlBefore, valMid, pnlMid).fullMulDiv(0.01e6, E6);
-        splitFee += h.makerLiqFeeBase(valMid, pnlMid, valAfterSplit, pnlAfterSplit).fullMulDiv(0.01e6, E6);
-
-        (uint256 totalPerps, uint256 totalUsd) =
-            LiqAmts.getAmountsForLiquidity(sqrtAmmPrice, sqrtPriceLower, sqrtPriceUpper, total);
-        (uint256 valAfterOneShot, int256 pnlAfterOneShot) = h.makerValPnl(
-            residual + int128(uint128(totalPerps)),
-            int128(uint128(totalUsd)),
-            sqrtAmmPrice,
-            sqrtPriceLower,
-            sqrtPriceUpper,
-            liquidity - total,
-            markPrice
-        );
-        uint256 oneShotFee =
-            h.makerLiqFeeBase(valBefore, pnlBefore, valAfterOneShot, pnlAfterOneShot).fullMulDiv(0.01e6, E6);
+        uint256 oneShotFee = h.makerMarkLiqFeeBase(
+                residual, 0, sqrtPriceLower, sqrtPriceUpper, liquidity, total, markPrice
+            ).fullMulDiv(0.01e6, E6);
 
         assertLe(splitFee, oneShotFee + 2, "split fee exceeds one-shot fee");
+    }
+
+    /// @dev At a fixed mark a pool move raises a maker's value by at most what it raises its PnL. PnL is lowest with
+    /// the pool at the mark, so no trade can push health below its at-mark level while that level is at most 100%.
+    /// Valuing only the uncovered short broke this: a buy through the range raised it at first order, PnL at second.
+    function testFuzz_makerValPnl_PoolMoveRaisesValueNoMoreThanPnl(
+        int128 amt0Raw,
+        int128 amt1Raw,
+        uint16 lowerRaw,
+        uint16 widthRaw,
+        uint128 liquidityRaw,
+        uint256 markRaw,
+        uint256 fromRaw,
+        uint256 toRaw
+    ) public view {
+        (uint160 sqrtL, uint160 sqrtU) = _fuzzRange(lowerRaw, widthRaw);
+        int128 amt0 = int128(bound(int256(amt0Raw), -1e24, 1e24));
+        int128 amt1 = int128(bound(int256(amt1Raw), -1e24, 1e24));
+        uint128 liquidity = uint128(bound(uint256(liquidityRaw), 1, 1e18));
+        uint256 markPrice = _fuzzMark(markRaw, sqrtL, sqrtU);
+        uint160 from = _nearRange(fromRaw, sqrtL, sqrtU);
+        uint160 to = _nearRange(toRaw, sqrtL, sqrtU);
+
+        (uint256 valFrom, int256 pnlFrom) = h.makerValPnl(amt0, amt1, from, sqrtL, sqrtU, liquidity, markPrice);
+        (uint256 valTo, int256 pnlTo) = h.makerValPnl(amt0, amt1, to, sqrtL, sqrtU, liquidity, markPrice);
+        uint256 pnlGain = pnlTo > pnlFrom ? uint256(pnlTo - pnlFrom) : 0;
+        assertLe(valTo, valFrom + pnlGain, "a pool move raised maker value beyond its pnl");
+    }
+
+    /// @dev Liquidity a short maker adds deposits perps it then owes, so its value rises by at least their notional at
+    /// mark: an add against earlier sales can never ride on the existing requirement.
+    function testFuzz_makerValPnl_ShortMakerAddRaisesValueByDepositedPerps(
+        uint128 debtRaw,
+        int128 amt1Raw,
+        uint16 lowerRaw,
+        uint16 widthRaw,
+        uint128 liquidityRaw,
+        uint128 addedRaw,
+        uint256 markRaw,
+        uint256 ammRaw
+    ) public view {
+        (uint160 sqrtL, uint160 sqrtU) = _fuzzRange(lowerRaw, widthRaw);
+        int128 amt0 = -int128(uint128(bound(uint256(debtRaw), 0, 1e24)));
+        int128 amt1 = int128(bound(int256(amt1Raw), -1e24, 1e24));
+        uint128 liquidity = uint128(bound(uint256(liquidityRaw), 1, 1e18));
+        uint128 added = uint128(bound(uint256(addedRaw), 1, 1e18));
+        uint256 markPrice = _fuzzMark(markRaw, sqrtL, sqrtU);
+        uint160 sqrtAmm = _nearRange(ammRaw, sqrtL, sqrtU);
+
+        (uint256 valBefore,) = h.makerValPnl(amt0, amt1, sqrtAmm, sqrtL, sqrtU, liquidity, markPrice);
+        (uint256 perps, uint256 usd) = LiqAmts.getAmountsForLiquidity(sqrtAmm, sqrtL, sqrtU, added);
+        (uint256 valAfter,) = h.makerValPnl(
+            amt0 - int128(uint128(perps)),
+            amt1 - int128(uint128(usd)),
+            sqrtAmm,
+            sqrtL,
+            sqrtU,
+            liquidity + added,
+            markPrice
+        );
+        assertGe(valAfter, valBefore + perps.fullMulDiv(markPrice, Q96), "the add did not raise value by its deposit");
+    }
+
+    /// @dev The health denominator stays inside the position's balance sheet at mark: a short maker counts at least its
+    /// perp debt, and no maker counts more than the larger of its assets and its liabilities. Valuing a range's future
+    /// perps at the current mark (a range below the price, still all USD) would break that cap.
+    function testFuzz_makerValPnl_ValueWithinBalanceSheet(
+        int128 amt0Raw,
+        int128 amt1Raw,
+        uint16 lowerRaw,
+        uint16 widthRaw,
+        uint128 liquidityRaw,
+        uint256 markRaw,
+        uint256 ammRaw
+    ) public view {
+        (uint160 sqrtL, uint160 sqrtU) = _fuzzRange(lowerRaw, widthRaw);
+        int128 amt0 = int128(bound(int256(amt0Raw), -1e24, 1e24));
+        int128 amt1 = int128(bound(int256(amt1Raw), -1e24, 1e24));
+        uint128 liquidity = uint128(bound(uint256(liquidityRaw), 1, 1e18));
+        uint256 markPrice = _fuzzMark(markRaw, sqrtL, sqrtU);
+        uint160 sqrtAmm = _nearRange(ammRaw, sqrtL, sqrtU);
+
+        (uint256 value,) = h.makerValPnl(amt0, amt1, sqrtAmm, sqrtL, sqrtU, liquidity, markPrice);
+        (uint256 perps, uint256 usd) = LiqAmts.getAmountsForLiquidity(sqrtAmm, sqrtL, sqrtU, liquidity);
+        uint256 inventory = perps.fullMulDiv(markPrice, Q96) + usd;
+        uint256 perpLeg = uint256(amt0 < 0 ? -int256(amt0) : int256(amt0)).fullMulDiv(markPrice, Q96);
+        uint256 usdLeg = uint256(amt1 < 0 ? -int256(amt1) : int256(amt1));
+        uint256 assets = inventory + (amt0 > 0 ? perpLeg : 0) + (amt1 > 0 ? usdLeg : 0);
+        uint256 liabilities = (amt0 < 0 ? perpLeg : 0) + (amt1 < 0 ? usdLeg : 0);
+
+        assertGe(value, inventory, "value below the range inventory");
+        if (amt0 < 0) assertGe(value, perpLeg, "value below the perp debt");
+        assertLe(value, assets.max(liabilities), "value above the balance sheet");
+    }
+
+    function _fuzzRange(uint16 lowerRaw, uint16 widthRaw) internal pure returns (uint160 sqrtL, uint160 sqrtU) {
+        int24 lower = int24(int256(bound(uint256(lowerRaw), 0, 2000))) * TICK_SPACING - 30000;
+        int24 upper = lower + int24(int256(bound(uint256(widthRaw), 1, 1000))) * TICK_SPACING;
+        (sqrtL, sqrtU) = (TickMath.getSqrtPriceAtTick(lower), TickMath.getSqrtPriceAtTick(upper));
+    }
+
+    /// @dev A sqrt price from half the range's lower bound to twice its upper bound: below, inside, or above it.
+    function _nearRange(uint256 raw, uint160 sqrtL, uint160 sqrtU) internal pure returns (uint160) {
+        return uint160(bound(raw, sqrtL / 2, uint256(sqrtU) * 2));
+    }
+
+    function _fuzzMark(uint256 raw, uint160 sqrtL, uint160 sqrtU) internal pure returns (uint256) {
+        uint256 sqrtMark = _nearRange(raw, sqrtL, sqrtU);
+        return sqrtMark.fullMulDiv(sqrtMark, Q96);
     }
 }

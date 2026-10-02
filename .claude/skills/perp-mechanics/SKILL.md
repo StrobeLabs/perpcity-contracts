@@ -157,12 +157,18 @@ conversion applies the same admission equity against taker `init`, and `previewP
 reports it. Trade-off: unrealized profit cannot fund more leverage or a withdrawal until it is realized by closing.
 Full closes settle normally, outside the gate.
 
-Maker position value (the health denominator, `PerpLogic.valPnl`) is the range's live inventory at mark. The
-perps a range has sold are already represented by the USD in that inventory, so they are never added on top:
-doing so counted every sale twice and let a same-block walk (frozen mark) push a healthy maker through its
-liquidation and backstop thresholds. The uncovered short (`|amount0| - perps`, at mark) only becomes the size
-once it exceeds the inventory, i.e. when the range is dust; a long residual (`amount0 > 0`) is held outside the
-range and adds to it.
+Maker position value (the health denominator, `PerpLogic.valPnl`) is the larger of the range's live inventory and
+the position's perp debt (`|amount0|` when `amount0 < 0`), both at mark; a long residual (`amount0 > 0`) is held
+outside the range and adds to the inventory. The perps a range has sold are already represented by the USD in that
+inventory, so they are never added on top: doing so counted every sale twice and let a same-block walk (frozen
+mark) push a healthy maker through its liquidation and backstop thresholds. The debt is the short left once the
+range sells every perp it holds, so it already counts the inventory still to be sold. Counting only the uncovered
+short (`|amount0| - perps`) read the pool price at first order and understated ranges with crossing history
+(liquidity taken off above the range, price back below): a push could seize a healthy maker, and such ranges could
+free margin or add liquidity without margin. At a fixed mark a pool move raises the value by at most what it raises
+PnL, and a short maker's add raises the value by at least the perps it deposits, at mark (both fuzzed in
+`PerpLogicMath.fuzz.t.sol`). PnL is lowest with the pool at the mark, so no trade can push a maker's health below its
+at-mark level while that level is at most 100%.
 
 Gates that differ in subtle, deliberate ways:
 
@@ -176,9 +182,10 @@ Gates that differ in subtle, deliberate ways:
 - The backstop restoration gate checks **full** equity against `liqMarginRatio` without subtracting the fee. It
   is a floor, not a safety guarantee — a minimum-accepted backstop can be liquidatable in the next transaction.
 - Partial liquidation additionally requires `healthImproved`.
-- The maker liquidation fee base is value removed, less PnL lost to V4 principal-withdrawal rounding. Residual
-  exposure is valued as a taker and charged only if later liquidated. `previewPosition.nominalLiqFee` mirrors the
-  full-size base; the old value-proration formula double-charged residuals.
+- The maker liquidation fee base is value removed, less PnL lost to V4 principal-withdrawal rounding, with the
+  removed inventory taken at the mark clamped into the range (not the live pool) so a push cannot inflate the fee.
+  Residual exposure is valued as a taker and charged only if later liquidated. `previewPosition.nominalLiqFee`
+  mirrors the full-size mark-based base; the old value-proration formula double-charged residuals.
 
 Both `liquidateMaker(posId, feeRecipient, liquidityAmount)` and `liquidateTaker(posId, feeRecipient, perpAmount)`
 take a partial amount. A full liquidation that pays residual equity out may revert if the owner cannot receive
@@ -285,10 +292,10 @@ captures the band via `previewPosition` before the call and `_settleBandCheck` s
 USDC custody (ingress = Perp + controller balances + payouts booked from the controller's
 `InstantPayout`/`ClaimReleased`/`ClaimReduced` events), OI as an exact sum over active takers,
 utilization charges covering maker allocations plus realized and pending reserve (bounded rounding dust),
-the health denominator bracketed by each position's own balance sheet at the mark (net perp exposure ≤ value ≤
-max(assets, liabilities), sold perps counted once), insurance/bad-debt exclusivity, the swap-band price bounds,
-the claim lifecycle, nonnegative aggregate settled-plus-pending funding, `fundingState` matching sums over active
-positions, active equity not exceeding `totalMargin + badDebt`, and — against a pre-call snapshot
+the health denominator bracketed by each position's own balance sheet at the mark (net perp exposure and perp
+debt ≤ value ≤ max(assets, liabilities), sold perps counted once), insurance/bad-debt exclusivity, the swap-band
+price bounds, the claim lifecycle, nonnegative aggregate settled-plus-pending funding, `fundingState` matching sums
+over active positions, active equity not exceeding `totalMargin + badDebt`, and — against a pre-call snapshot
 `HandlerBase._call` takes — that `nextPosId`, the LP-fee/utilization cumulatives, and `rates.lastTouch` never
 decrease. Handlers include partial maker removals (`reduceLiquidity`). Adding a handler changes the
 reachable state space — re-check the CI invariant budget in `justfile` (`invariant-ci`: `--test-limit 64000`,
