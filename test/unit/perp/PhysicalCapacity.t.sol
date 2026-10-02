@@ -103,6 +103,17 @@ contract PhysicalCapacityTest is Base {
         );
     }
 
+    /// @dev Model an accumulated rotation residue without coupling the test to a storage layout.
+    /// This isolates the final-exit guard; it does not reproduce the swaps that create the residue.
+    function addPhysicalResidue(Perp p, uint256 longX64, uint256 shortX64) internal {
+        vm.record();
+        p.physicalCloseCapacity();
+        (bytes32[] memory reads,) = vm.accesses(address(p));
+        assertEq(reads.length, 2);
+        vm.store(address(p), reads[0], bytes32(uint256(vm.load(address(p), reads[0])) + longX64));
+        vm.store(address(p), reads[1], bytes32(uint256(vm.load(address(p), reads[1])) + shortX64));
+    }
+
     /// @dev Independent calculation of a range's live contribution.
     function getAmount0X64(uint160 sqrtPriceAX96, uint160 sqrtPriceBX96, uint128 liquidity)
         internal
@@ -279,6 +290,93 @@ contract PhysicalCapacityTest is Base {
     }
 
     /* CLOSE COVERAGE */
+
+    function test_adjustMaker_LastRemovalRejectsExistingOiBackedOnlyByResidue() public {
+        for (uint256 i; i < 2; ++i) {
+            uint256 state = vm.snapshotState();
+            OpenTakerParams memory params = i == 0 ? taker1Params : taker2Params;
+            openTakerOn(perp, i == 0 ? TAKER_1_OPENER : TAKER_2_OPENER, params);
+            addPhysicalResidue(perp, uint256(1e6) << 64, uint256(1e6) << 64);
+
+            vm.expectRevert(
+                i == 0 ? Errors.LongCloseCapacityExceeded.selector : Errors.ShortCloseCapacityExceeded.selector
+            );
+            fullyRemoveMaker1();
+
+            assertEq(perp.fundingState().makerLiquidity, MAKER_1_LIQUIDITY);
+            perp.touch();
+            assertTrue(vm.revertToStateAndDelete(state));
+        }
+    }
+
+    function test_adjustMaker_LastRemovalRejectsConversionBackedOnlyByResidue() public {
+        addPhysicalResidue(perp, 0, 1 << 64);
+        FundingState memory beforeFunding = perp.fundingState();
+
+        vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
+        fullyRemoveMaker1();
+
+        assertEq(perp.fundingState().makerLiquidity, beforeFunding.makerLiquidity);
+        assertEq(makerDetails(perp, maker1PosId).liquidity, MAKER_1_LIQUIDITY);
+        perp.touch();
+        openMakerAt(MAKER_2_HOLDER, ABOVE_TICK_LOWER, ABOVE_TICK_UPPER, ABOVE_LIQUIDITY);
+    }
+
+    function test_liquidateMaker_LastRemovalRejectsConversionBackedOnlyByResidue() public {
+        addPhysicalResidue(perp, 0, 1 << 64);
+        updateBeacon(INITIAL_INDEX * 2);
+
+        vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
+        perp.liquidateMaker(maker1PosId, LIQUIDATION_FEE_RECIPIENT, MAKER_1_LIQUIDITY);
+
+        assertEq(perp.fundingState().makerLiquidity, MAKER_1_LIQUIDITY);
+        assertEq(makerDetails(perp, maker1PosId).liquidity, MAKER_1_LIQUIDITY);
+        perp.touch();
+    }
+
+    function test_adjustMaker_LastFlatRemovalClearsResidueAndAllowsRestart() public {
+        Perp emptyPerp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER,
+                address(marketGovernor),
+                modules,
+                EMA_WINDOW,
+                LATENCY,
+                bytes32("terminal"),
+                openWithdrawalConfig()
+            )
+        );
+        OpenMakerParams memory params = maker1Params;
+        params.tickLower = BELOW_TICK_LOWER;
+        params.tickUpper = BELOW_TICK_UPPER;
+        params.liquidity = BELOW_LIQUIDITY;
+        params.holder = MAKER_1_HOLDER;
+        uint256 posId = openMakerOn(emptyPerp, MAKER_1_OPENER, params);
+        addPhysicalResidue(emptyPerp, (1 << 64) + 7, (2 << 64) + 9);
+
+        vm.prank(MAKER_1_HOLDER);
+        emptyPerp.adjustMaker(
+            AdjustMakerParams({
+                posId: posId,
+                marginDelta: 0,
+                liquidityDelta: -BELOW_LIQUIDITY.toInt128(),
+                amt0Limit: 0,
+                amt1Limit: 0,
+                deadline: EXPIRE_AFTER
+            })
+        );
+
+        (uint128 longClose, uint128 shortClose) = emptyPerp.physicalCloseCapacity();
+        assertEq(longClose, 0);
+        assertEq(shortClose, 0);
+        assertEq(emptyPerp.positionOwner(posId), address(0));
+        FundingState memory funding = emptyPerp.fundingState();
+        assertEq(funding.makerLiquidity, 0);
+        assertEq(funding.baseX96 + funding.inventoryX96, 0);
+        emptyPerp.touch();
+        openMakerOn(emptyPerp, MAKER_1_OPENER, maker1Params);
+        assertEq(emptyPerp.fundingState().makerLiquidity, MAKER_1_LIQUIDITY);
+    }
 
     function test_adjustMaker_Reverts_WrongDirectionReplacement() public {
         openTaker1Long();
