@@ -159,9 +159,6 @@ struct Position {
     uint128 margin;
     /// @dev Funding checkpoint for base perp exposure.
     int256 lastCumlFundingX96;
-    /// @dev Fractional base balance used only for funding, in base atoms times 2^96. It survives maker
-    /// conversion; delta remains the raw pool balance used for PnL, margin, capacity, and execution.
-    int256 fundingBaseX96;
     /// @dev Taker admission inventory fragments. Makers leave both empty. Sum of amount0 equals
     /// delta.amount0. The admission gap is delta.amount1 minus the legs' amount1. A positive gap is
     /// favourable quote excluded from the legs. A negative gap is locked-in loss subtracted in full from
@@ -206,8 +203,8 @@ struct FeeFund {
     uint80 protocolFees;
 }
 
-/// @dev Maintained sums of all active positions' fundingBaseX96 and makers' fractional inventory and
-/// liquidity. Inventory is linear in liquidity using one quantized inverse-sqrt-price basis per price.
+/// @dev Maintained sums of all active positions' raw perp balances (times 2^96) and makers' fractional inventory
+/// and liquidity. Inventory is linear in liquidity using one quantized inverse-sqrt-price basis per price.
 struct FundingState {
     int256 baseX96;
     int256 inventoryX96;

@@ -56,6 +56,12 @@ contract FlipAdmissionTest is Base {
         assertEq(afterFlip.leg0.amount0, afterFlip.delta.amount0(), "single leg equals delta");
         assertEq(afterFlip.leg0.amount1, afterFlip.delta.amount1(), "gap 0 after flip");
 
+        int256 rawPerps;
+        for (uint256 posId = 1; posId < perp.nextPosId(); ++posId) {
+            rawPerps += perp.positions(posId).delta.amount0();
+        }
+        assertEq(perp.fundingState().baseX96, rawPerps * INT_Q96, "flip funding differs from live balances");
+
         int256 withdraw = _minMarginDelta(shortId, 0);
         if (withdraw < 0) _applyAdjust(shortId, int128(withdraw), 0);
         assertTrue(perp.previewPosition(shortId).meetsInitialMargin, "post-withdraw below admission");

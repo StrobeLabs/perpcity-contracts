@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {IPerp} from "../interfaces/IPerp.sol";
 import {Errors} from "./Errors.sol";
-import {E6, INT_Q96, Q96} from "./Constants.sol";
+import {E6, Q96} from "./Constants.sol";
 import {ImpactInputs, Maker, MakerFunding, PerpStorage, Position, Snapshot, SwapResult, Taker} from "./Structs.sol";
 import {PerpLogic} from "./PerpLogic.sol";
 import {PerpAmmLogic} from "./PerpAmmLogic.sol";
@@ -49,6 +49,10 @@ library PerpLiquidationLogic {
 
         (uint256 valBefore, int256 pnlBefore) =
             PerpLogic.valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
+        // Fee base is mark-clamped inventory for this removal size; live valPnl stays for equity and the health
+        // denominator so a pool push cannot inflate the nominal fee.
+        uint256 markFeeBase =
+            PerpLogic.makerMarkLiqFeeBase(pos.delta, sqrtPl, sqrtPu, oldLiquidity, liquidityAmount, snap.markPrice);
         MakerFunding memory makerFunding = PerpLogic.makerCumlFunding(s, maker.tickLower, maker.tickUpper, snap.tick);
         int256 funding = PerpLogic.makerFundingAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
         uint256 lpFeeGrowthInsideX128 = PerpLogic.lpFeeGrowthInside(s, maker.tickLower, maker.tickUpper, snap.tick);
@@ -59,8 +63,8 @@ library PerpLiquidationLogic {
         int256 marginBeforeLiqFee = pos.margin.toInt256() + lpFees.toInt256() - funding;
         pos.delta = pos.delta + delta;
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
-        pos.fundingBaseX96 += PerpFundingLogic.changeLiquidity(
-            s.fundingState, snap.sqrtAmmPrice, sqrtPl, sqrtPu, -liquidityAmount.toInt128()
+        PerpFundingLogic.changeLiquidity(
+            s.fundingState, snap.sqrtAmmPrice, sqrtPl, sqrtPu, -liquidityAmount.toInt128(), delta.amount0()
         );
 
         // A liquidation may not strand outstanding OI: if the removal breaks close coverage it reverts,
@@ -90,8 +94,7 @@ library PerpLiquidationLogic {
             (valAfter, pnlAfter) = (residualVal, residualPnl);
         }
 
-        int256 liqFeeAmt = PerpLogic.makerLiqFeeBase(valBefore, pnlBefore, valAfter, pnlAfter)
-            .fullMulDiv(s.modules.fees.liqFee(), E6).toInt256();
+        int256 liqFeeAmt = markFeeBase.fullMulDiv(s.modules.fees.liqFee(), E6).toInt256();
         int256 equityBefore = marginBeforeLiqFee + pnlBefore;
         (, uint24 liqMr,) = s.modules.marginRatios.makerMarginRatios();
         require(!PerpLogic.isHealthy(equityBefore - liqFeeAmt, valBefore, liqMr), Errors.NotLiquidatable());
@@ -137,7 +140,6 @@ library PerpLiquidationLogic {
             PerpLogic.transferMargin(s, -pos.margin.toInt128(), owner);
             burn = true;
             emit IPerp.MakerClosed(posId, owner, 0, 0, funding, 0, 0, lpFees);
-            PerpFundingLogic.clearBase(s.fundingState, pos.fundingBaseX96);
             delete s.positions[posId];
         }
         if (maker.liquidity == 0) delete s.makers[posId];
@@ -240,7 +242,7 @@ library PerpLiquidationLogic {
         SwapResult memory sr = PerpAmmLogic.swap(s, poolId, perpDelta, snap, true, snap.sqrtAmmPrice, impactInputs);
 
         Delta netDelta = pos.delta + sr.delta;
-        PerpFundingLogic.changeBase(s.fundingState, pos, int256(sr.delta.amount0()) * INT_Q96);
+        PerpFundingLogic.changeBase(s.fundingState, sr.delta.amount0());
 
         PerpLogic.applyTakerSwapState(s, poolId, snap, oldPerpDelta, netDelta.amount0(), sr);
         int256 marginAfterClose = settledMargin - sr.totalFeeAmt;
@@ -270,8 +272,7 @@ library PerpLiquidationLogic {
             uint256 remainingEquity = PerpLogic.accountBadDebt(s, netMargin + netDelta.amount1());
             PerpLogic.removeSwapFeesFromMargin(s, sr);
             PerpLogic.removeReserveFromMargin(s, reserveCredit);
-            pos.delta = netDelta;
-            PerpLogic.closeTaker(s, pos, owner, posId, remainingEquity);
+            PerpLogic.closeTaker(s, owner, posId, remainingEquity);
             burn = true;
             emit IPerp.TakerClosed(posId, owner, 0, sr, funding, util);
         }

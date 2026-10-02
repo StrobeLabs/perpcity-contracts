@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {IPerp} from "../interfaces/IPerp.sol";
 import {Errors} from "./Errors.sol";
-import {INT_MIN_OPENING_MARGIN, INT_Q96} from "./Constants.sol";
+import {INT_MIN_OPENING_MARGIN} from "./Constants.sol";
 import {
     AdjustTakerParams,
     AdmissionLeg,
@@ -77,8 +77,7 @@ library PerpTakerAdjustLogic {
             foldedQuote = int256(oldQuote) + int256(closeSr.delta.amount1());
             int256 settledClose = preSettledMargin + p.marginDelta + foldedQuote - closeSr.totalFeeAmt;
             pos.delta = toBalanceDelta(0, 0);
-            PerpFundingLogic.clearBase(s.fundingState, pos.fundingBaseX96);
-            pos.fundingBaseX96 = 0;
+            PerpFundingLogic.changeBase(s.fundingState, closeSr.delta.amount0());
 
             // Rebuild tick cursor from the post-close pool for the open hop's fee / tick walk only.
             (snap.tick, snap.sqrtAmmPrice, snap.spots.ammPrice) = PerpAmmLogic.poolState(poolId);
@@ -107,7 +106,7 @@ library PerpTakerAdjustLogic {
             pos.delta = openSr.delta;
             pos.margin = netMargin.toUint256().toUint128();
             pos.lastCumlFundingX96 = s.cumls.fundingX96;
-            PerpFundingLogic.changeBase(s.fundingState, pos, targetPerp * INT_Q96);
+            PerpFundingLogic.changeBase(s.fundingState, openSr.delta.amount0());
             pos = PerpAdmissionLogic.setSingleLeg(pos);
             taker = PerpLogic.currentTaker(s);
 
@@ -153,9 +152,7 @@ library PerpTakerAdjustLogic {
 
         pos.delta = netDelta;
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
-        if (p.perpDelta != 0) {
-            PerpFundingLogic.changeBase(s.fundingState, pos, int256(sr.delta.amount0()) * INT_Q96);
-        }
+        if (p.perpDelta != 0) PerpFundingLogic.changeBase(s.fundingState, sr.delta.amount0());
         taker = PerpLogic.currentTaker(s);
 
         require(p.marginDelta >= 0 || netMargin >= INT_MIN_OPENING_MARGIN, Errors.MarginTooLow());
@@ -180,8 +177,8 @@ library PerpTakerAdjustLogic {
             (uint256 val, int256 realPnl) = PerpLogic.valPnl(netDelta, snap.markPrice);
             int256 admPnl = PerpAdmissionLogic.admissionPnl(pos, snap.markPrice);
             (uint24 initMr,,) = s.modules.marginRatios.takerMarginRatios();
-            bool repairEligible = !isIncrease && !PerpLogic._createsNewExposure(oldPerp, netDelta.amount0())
-                && (p.marginDelta >= 0 || netDelta.amount0().abs() < oldPerp.abs());
+            bool repairEligible =
+                p.marginDelta >= 0 && !isIncrease && !PerpLogic._createsNewExposure(oldPerp, netDelta.amount0());
             PerpLogic._checkActionHealth({
                 initMr: initMr,
                 repairEligible: repairEligible,
@@ -200,7 +197,7 @@ library PerpTakerAdjustLogic {
             pos = PerpAdmissionLogic.clearLegs(pos);
             int256 equity = netMargin + netDelta.amount1();
             require(equity >= 0, Errors.NegativeEquity());
-            PerpLogic.closeTaker(s, pos, msg.sender, p.posId, equity.toUint256());
+            PerpLogic.closeTaker(s, msg.sender, p.posId, equity.toUint256());
             burn = true;
             emit IPerp.TakerClosed(p.posId, owner, p.marginDelta, sr, funding, util);
         }
