@@ -303,12 +303,16 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         return charges >= claims && charges - claims <= dust;
     }
 
-    /// @dev USDC custody: every unit that entered the market is still held by the Perp or the controller, or left
-    /// through an accounted payout (measured by FlowAccounting from recipient wallet balances).
+    /// @dev All USDC ingress remains in custody or was paid to a recipient.
     function property_usdcConserved() internal view returns (bool) {
         uint256 held =
             SafeTransferLib.balanceOf(USDC, address(perp)) + SafeTransferLib.balanceOf(USDC, address(controller));
         return initialPerpUsdc + store.totalUsdcIn() == held + store.totalUsdcOut();
+    }
+
+    /// @dev Surplus claims preserve accounting and pay the requested recipient directly.
+    function property_claimSurplusCorrect() internal view returns (bool) {
+        return !store.claimSurplusMismatch();
     }
 
     /// @dev The pool never rests outside the swap band: sells stop at MIN_TICK's price (inclusive) and buys one

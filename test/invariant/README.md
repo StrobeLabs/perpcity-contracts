@@ -84,3 +84,6 @@
 
 29. Settled + pending utilization charges cover allocated maker rewards + realized + pending reserve,
     with bounded rounding dust. Pending here uses stored cumulatives, matching recorded allocation events.
+
+30. `claimSurplus` transfers exactly the surplus to its recipient, preserves accounting and controller state,
+    and reverts with `NoSurplus` when none exists.

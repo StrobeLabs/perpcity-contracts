@@ -23,6 +23,7 @@ filterFunctions:
   - "EchidnaTester.setPermissionlessDonationsEnabled(bool)"
   - "EchidnaTester.lowerTvlCap(uint256)"
   - "EchidnaTester.setTvlCap(uint256)"
+  - "EchidnaTester.claimSurplus(uint256)"
   - "EchidnaTester.createBadDebtScenario(uint256,uint256)"
   - "EchidnaTester.openNarrowMaker(uint256)"
   - "EchidnaTester.exerciseLiquidationPaths(uint256)"

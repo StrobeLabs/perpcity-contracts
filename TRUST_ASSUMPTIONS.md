@@ -324,11 +324,15 @@ normal close. Insurance alone does not guarantee liquidation liveness.
 
 ### 3.5 Size the withdrawal controller as the loss bound
 
-Every USDC payout from `Perp` goes through `releasePayout` and the market's `WithdrawalController`, so if the
+Accounted USDC payouts from `Perp` go through `releasePayout` and the market's `WithdrawalController`, so if the
 contract accounting is ever wrong, the controller is what bounds the outflow. A payout within the bucket
 leaves immediately; a larger one is escrowed in full as a claim and released after `challengeWindow` unless
 the guardian pauses it. `createPerp` accepts any `WithdrawalConfig`, and a large capacity or short window
-provides no protection. For every market:
+provides no protection.
+
+Governor-only `claimSurplus` bypasses these controls for unaccounted USDC. Its safety depends on accurate
+accounted TVL; it leaves margin, bad debt, and fee buckets unchanged and reverts when there is no surplus.
+For every market:
 
 ```text
 capacity + refillPerSecond × challengeWindow  <=  loss the market accepts before the guardian acts

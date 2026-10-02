@@ -1178,6 +1178,19 @@ library PerpLogic {
         else USDC.safeTransfer(withdrawalController, payout);
     }
 
+    /// @dev Transfers unaccounted USDC directly without changing the books.
+    function claimSurplus(PerpStorage storage s, address recipient) internal returns (uint256 amount) {
+        require(recipient != address(0), Errors.ZeroAddress());
+        FeeFund memory fees = s.feeFund;
+        uint256 accounted = uint256(s.solvencyState.totalMargin) + uint256(fees.insurance) + uint256(fees.creatorFees)
+            + uint256(fees.protocolFees);
+        uint256 balance = USDC.balanceOf(address(this));
+        require(balance > accounted, Errors.NoSurplus());
+        amount = balance - accounted;
+        USDC.safeTransfer(recipient, amount);
+        emit IPerp.SurplusRecovered(recipient, amount);
+    }
+
     function transferMargin(PerpStorage storage s, int128 marginDelta, address to) internal {
         if (marginDelta > 0) {
             _checkTvlCap(s, marginDelta.abs());
