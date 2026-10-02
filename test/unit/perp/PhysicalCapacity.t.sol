@@ -141,11 +141,11 @@ contract PhysicalCapacityTest is Base {
     }
 
     /// @dev All PhysicalCapacityUpdated payloads emitted by the perp, in order, at full X64 precision.
-    function physCapEvents(Vm.Log[] memory logs) internal view returns (PhysicalCapacity[] memory caps) {
+    function physCapEvents(Perp p, Vm.Log[] memory logs) internal pure returns (PhysicalCapacity[] memory caps) {
         uint256 n;
         PhysicalCapacity[] memory tmp = new PhysicalCapacity[](logs.length);
         for (uint256 i = 0; i < logs.length; i++) {
-            if (logs[i].emitter == address(perp) && logs[i].topics[0] == IPerp.PhysicalCapacityUpdated.selector) {
+            if (logs[i].emitter == address(p) && logs[i].topics[0] == IPerp.PhysicalCapacityUpdated.selector) {
                 tmp[n++] = abi.decode(logs[i].data, (PhysicalCapacity));
             }
         }
@@ -354,6 +354,7 @@ contract PhysicalCapacityTest is Base {
         uint256 posId = openMakerOn(emptyPerp, MAKER_1_OPENER, params);
         addPhysicalResidue(emptyPerp, (1 << 64) + 7, (2 << 64) + 9);
 
+        vm.recordLogs();
         vm.prank(MAKER_1_HOLDER);
         emptyPerp.adjustMaker(
             AdjustMakerParams({
@@ -365,6 +366,11 @@ contract PhysicalCapacityTest is Base {
                 deadline: EXPIRE_AFTER
             })
         );
+
+        PhysicalCapacity[] memory caps = physCapEvents(emptyPerp, vm.getRecordedLogs());
+        assertEq(caps.length, 1);
+        assertEq(caps[0].longCloseX64, 0);
+        assertEq(caps[0].shortCloseX64, 0);
 
         (uint128 longClose, uint128 shortClose) = emptyPerp.physicalCloseCapacity();
         assertEq(longClose, 0);
@@ -583,7 +589,7 @@ contract PhysicalCapacityTest is Base {
             })
         );
 
-        PhysicalCapacity[] memory caps = physCapEvents(vm.getRecordedLogs());
+        PhysicalCapacity[] memory caps = physCapEvents(perp, vm.getRecordedLogs());
         assertEq(caps.length, 2);
         // rotation moves amounts between directions without creating or destroying capacity
         assertEq(
@@ -631,7 +637,7 @@ contract PhysicalCapacityTest is Base {
 
         // at an unchanged price the removal debits the exact values the addition credited, down to the
         // X64 remainders: the ledger returns to its pre-add state with no leak in either direction
-        PhysicalCapacity[] memory caps = physCapEvents(vm.getRecordedLogs());
+        PhysicalCapacity[] memory caps = physCapEvents(perp, vm.getRecordedLogs());
         assertEq(caps.length, 3);
         assertEq(caps[2].longCloseX64, caps[0].longCloseX64, "long-close X64 leaked across the round trip");
         assertEq(caps[2].shortCloseX64, caps[0].shortCloseX64, "short-close X64 leaked across the round trip");
