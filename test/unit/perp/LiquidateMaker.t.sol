@@ -67,7 +67,7 @@ contract LiquidateMakerTest is Base {
         assertEq(badDebtAfter, 0);
     }
 
-    function test_liquidateMaker_NetsResidualUsdBeforeBadDebt() public {
+    function test_liquidateMaker_PreservesSignedMarginWithoutPrematureDebt() public {
         deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
         vm.startPrank(TAKER_1_OPENER);
         USDC.safeApprove(address(perp), TAKER_1_MARGIN);
@@ -89,9 +89,9 @@ contract LiquidateMakerTest is Base {
         Position memory maker1PosAfter = position(perp, makerPos1Id);
         uint128 badDebtAfter = perp.solvencyState().badDebt;
         assertEq(badDebtAfter, 0);
-        assertGt(maker1PosAfter.margin, 0);
+        assertEq(maker1PosAfter.margin, 0, "negative settled margin is carried by quote debt");
         assertTrue(maker1PosAfter.delta.amount0() != 0);
-        assertEq(maker1PosAfter.delta.amount1(), 0);
+        assertTrue(maker1PosAfter.delta.amount1() != 0, "conversion preserves the signed quote leg");
     }
 
     function test_liquidateMaker_Partial() public {
