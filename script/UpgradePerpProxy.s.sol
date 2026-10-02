@@ -4,33 +4,31 @@ pragma solidity 0.8.30;
 import {Perp} from "../src/Perp.sol";
 import {PerpProxyHelpers} from "./PerpProxyHelpers.sol";
 
-/// @notice Deploys and schedules a UUPS upgrade, then executes it in a separate run after the market's timelock.
-/// @dev Phase 1: `forge script script/UpgradePerpProxy.s.sol --ffi --sig "deployAndSchedule(address,bytes)" <proxy> <data>`.
-/// Phase 2: `forge script script/UpgradePerpProxy.s.sol --sig "run(address,address,bytes)" <proxy> <implementation> <data>`.
-/// Use --rpc-url <chain> for both; simulate before adding --broadcast --verify. Phase 1 must be sent by the owner.
-/// Use the exact same implementation and migration calldata in phase 2. Migration access controls may require the owner.
-/// This creates a new implementation for proxies deployed by this branch; it cannot upgrade legacy direct Perp contracts.
+/// @notice Deploys a checked UUPS implementation and upgrades a market immediately as its owner.
+/// @dev Run `forge script script/UpgradePerpProxy.s.sol --ffi --sig "deployAndUpgrade(address,bytes)" <proxy> <data>
+/// --rpc-url <chain>`. For an implementation already deployed and checked, use --sig "run(address,address,bytes)"
+/// <proxy> <implementation> <data>. Simulate before adding --broadcast --verify. Both methods must be sent by the owner.
+/// No upgrade submission or delay is required. Legacy directly deployed Perp contracts cannot be upgraded in place.
 contract UpgradePerpProxy is PerpProxyHelpers {
-    /// @notice Checks storage compatibility, deploys the implementation, and submits the exact upgrade calldata.
+    /// @notice Checks storage compatibility, deploys the implementation, and immediately upgrades the market.
     /// @param proxy The market proxy to upgrade.
     /// @param data Optional migration calldata to execute atomically with the upgrade.
-    /// @return implementation The new implementation address to use when executing the scheduled upgrade.
-    function deployAndSchedule(address proxy, bytes calldata data) public returns (address implementation) {
+    /// @return implementation The newly deployed implementation address.
+    function deployAndUpgrade(address proxy, bytes calldata data) public returns (address implementation) {
         _checkStorageLayout();
         vm.startBroadcast();
         implementation = address(new Perp());
-        _schedule(proxy, implementation, data);
+        _upgrade(proxy, implementation, data);
         vm.stopBroadcast();
     }
 
-    /// @notice Executes an already submitted upgrade once its timelock expires.
+    /// @notice Immediately upgrades a market to an implementation already deployed and checked.
     /// @param proxy The market proxy to upgrade.
-    /// @param implementation The implementation deployed and checked when scheduling.
-    /// @param data The exact migration calldata submitted when scheduling.
+    /// @param implementation The implementation deployed and checked for this upgrade.
+    /// @param data Optional migration calldata to execute atomically with the upgrade.
     function run(address proxy, address implementation, bytes calldata data) public {
         vm.startBroadcast();
-        Perp(proxy).upgradeToAndCall(implementation, data);
+        _upgrade(proxy, implementation, data);
         vm.stopBroadcast();
-        require(_implementation(proxy) == implementation, "unexpected implementation");
     }
 }

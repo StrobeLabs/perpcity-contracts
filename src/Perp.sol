@@ -51,7 +51,8 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 ///
 /// @dev UUPS UPGRADES
 /// Markets are initialized ERC-1967 proxies. The implementation is locked against initialization and upgrades are
-/// authorized through the exact-calldata timelock. Abdicating upgradeToAndCall permanently disables future upgrades.
+/// authorized immediately by the current owner, without submission or a delay. Abdicating upgradeToAndCall permanently
+/// disables future upgrades.
 /// Future implementations must preserve this storage layout and the Solady ERC-721 and ownership storage namespaces.
 ///
 /// @dev FEES
@@ -95,7 +96,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable, Initializable, UUPSUpgradeabl
     /// @dev Callable once, only through an active ERC-1967 proxy. The factory validates the initial price and EMA window.
     /// @param protocolFeeManager The protocol fee manager used by this market.
     /// @param _protocolFee The initial cached protocol fee.
-    /// @param owner The initial market owner and timelock proposer.
+    /// @param owner The initial market owner, upgrade authority, and timelock proposer.
     /// @param _name The position token name.
     /// @param _symbol The position token symbol.
     /// @param _tokenUri The position token URI.
@@ -135,10 +136,9 @@ contract Perp is IUnlockCallback, ERC721, Ownable, Initializable, UUPSUpgradeabl
     }
 
     /// @inheritdoc UUPSUpgradeable
-    /// @dev Upgrades use the same exact-calldata timelock and permanent selector abdication as module changes.
-    /// The owner submits the operation; anyone may execute it once the delay expires.
-    function _authorizeUpgrade(address) internal override {
-        _consumeTimelock();
+    /// @dev Only the current owner may upgrade, without a timelock submission or delay. Upgrade abdication is permanent.
+    function _authorizeUpgrade(address) internal view override onlyOwner {
+        if (abdicated[msg.sig]) revert Abdicated();
     }
 
     /* POOL STATE VIEW */

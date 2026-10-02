@@ -3,7 +3,6 @@ pragma solidity 0.8.30;
 
 import {Script} from "forge-std/Script.sol";
 import {Perp} from "../src/Perp.sol";
-import {UUPSUpgradeable} from "@openzeppelin/contracts/proxy/utils/UUPSUpgradeable.sol";
 import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 
 /// @dev Upgrade scripts require --ffi and a reference layout for the currently deployed implementation.
@@ -19,11 +18,11 @@ abstract contract PerpProxyHelpers is Script {
         require(keccak256(vm.ffi(command)) == keccak256(hex"01"), "storage layout check failed");
     }
 
-    function _schedule(address proxy, address implementation, bytes memory data) internal {
+    function _upgrade(address proxy, address implementation, bytes memory data) internal {
         require(proxy.code.length != 0, "proxy not deployed");
         require(_implementation(proxy) != address(0), "not an ERC1967 proxy");
-        require(!Perp(proxy).abdicated(UUPSUpgradeable.upgradeToAndCall.selector), "upgrades abdicated");
-        Perp(proxy).submit(abi.encodeCall(UUPSUpgradeable.upgradeToAndCall, (implementation, data)));
+        Perp(proxy).upgradeToAndCall(implementation, data);
+        require(_implementation(proxy) == implementation, "unexpected implementation");
     }
 
     function _implementation(address proxy) internal view returns (address) {

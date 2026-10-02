@@ -26,7 +26,7 @@ contract PerpUUPSTest is Base {
     PoolKey internal marketPoolKey;
     Perp internal implementation;
     PerpV2 internal nextImplementation;
-    uint256 internal constant UPGRADE_DELAY = 1 days;
+    uint256 internal constant ADMIN_DELAY = 1 days;
 
     event Upgraded(address indexed implementation);
 
@@ -39,8 +39,8 @@ contract PerpUUPSTest is Base {
         marketPoolKey = perp.poolKey();
         nextImplementation = new PerpV2();
         vm.startPrank(PERP_OWNER);
-        perp.submit(abi.encodeCall(Perp.setTimelock, (UPGRADE_DELAY)));
-        perp.setTimelock(UPGRADE_DELAY);
+        perp.submit(abi.encodeCall(Perp.setTimelock, (ADMIN_DELAY)));
+        perp.setTimelock(ADMIN_DELAY);
         vm.stopPrank();
     }
 
@@ -84,54 +84,54 @@ contract PerpUUPSTest is Base {
         perp.proxiableUUID();
     }
 
-    function test_UpgradeRequiresSubmittedCalldata() public {
+    function test_OwnerUpgradesImmediatelyWithoutSubmission() public {
+        bytes memory operation = _upgradeData(address(nextImplementation), "");
+        assertEq(perp.timelock(), ADMIN_DELAY);
+        assertEq(perp.executableAt(operation), 0);
+        vm.expectEmit(true, false, false, true, address(perp));
+        emit Upgraded(address(nextImplementation));
         vm.prank(PERP_OWNER);
-        vm.expectRevert(DataNotTimelocked.selector);
+        perp.upgradeToAndCall(address(nextImplementation), "");
+        assertEq(_implementation(perp), address(nextImplementation));
+        assertEq(perp.executableAt(operation), 0);
+    }
+
+    function test_NonOwnerCannotUpgrade() public {
+        vm.expectRevert(Ownable.Unauthorized.selector);
         perp.upgradeToAndCall(address(nextImplementation), "");
         assertEq(_implementation(perp), address(implementation));
     }
 
-    function test_UpgradeRequiresExpiredTimelock() public {
-        bytes memory operation = _schedule(address(nextImplementation), "");
-        vm.expectRevert(TimelockNotExpired.selector);
-        perp.upgradeToAndCall(address(nextImplementation), "");
-        assertEq(perp.executableAt(operation), block.timestamp + UPGRADE_DELAY);
-    }
-
-    function test_UpgradeBindsImplementationAndMigrationCalldata() public {
-        _schedule(address(nextImplementation), "");
-        skip(UPGRADE_DELAY);
-        vm.expectRevert(DataNotTimelocked.selector);
-        perp.upgradeToAndCall(address(implementation), "");
-        vm.expectRevert(DataNotTimelocked.selector);
-        perp.upgradeToAndCall(address(nextImplementation), abi.encodeCall(PerpV2.initializeV2, (42)));
-    }
-
-    function test_RevokedUpgradeCannotExecute() public {
-        bytes memory operation = _schedule(address(nextImplementation), "");
+    function test_MatureSubmissionCannotAuthorizeFormerOwner() public {
+        bytes memory operation = _upgradeData(address(nextImplementation), "");
+        vm.startPrank(PERP_OWNER);
+        perp.submit(operation);
+        perp.transferOwnership(MAKER_1_HOLDER);
+        vm.stopPrank();
+        skip(ADMIN_DELAY);
         vm.prank(PERP_OWNER);
-        perp.revoke(operation);
-        skip(UPGRADE_DELAY);
-        vm.expectRevert(DataNotTimelocked.selector);
+        vm.expectRevert(Ownable.Unauthorized.selector);
         perp.upgradeToAndCall(address(nextImplementation), "");
+        assertEq(_implementation(perp), address(implementation));
+        vm.prank(MAKER_1_HOLDER);
+        perp.upgradeToAndCall(address(nextImplementation), "");
+        assertEq(_implementation(perp), address(nextImplementation));
     }
 
     function test_AbdicatedUpgradeCannotExecute() public {
-        bytes memory operation = _schedule(address(nextImplementation), "");
         vm.prank(PERP_OWNER);
         perp.submit(abi.encodeCall(Perp.abdicate, (UUPSUpgradeable.upgradeToAndCall.selector)));
-        skip(UPGRADE_DELAY);
+        skip(ADMIN_DELAY);
         perp.abdicate(UUPSUpgradeable.upgradeToAndCall.selector);
+        vm.prank(PERP_OWNER);
         vm.expectRevert(Abdicated.selector);
         perp.upgradeToAndCall(address(nextImplementation), "");
-        assertGt(perp.executableAt(operation), 0);
         assertEq(_implementation(perp), address(implementation));
     }
 
     function test_UpgradeRejectsNonUUPSImplementation() public {
         address incompatible = address(new AccountingToken());
-        _schedule(incompatible, "");
-        skip(UPGRADE_DELAY);
+        vm.prank(PERP_OWNER);
         vm.expectRevert(abi.encodeWithSelector(ERC1967Utils.ERC1967InvalidImplementation.selector, incompatible));
         perp.upgradeToAndCall(incompatible, "");
         assertEq(_implementation(perp), address(implementation));
@@ -139,8 +139,7 @@ contract PerpUUPSTest is Base {
 
     function test_UpgradeRejectsWrongUUID() public {
         address incompatible = address(new WrongUUIDImplementation());
-        _schedule(incompatible, "");
-        skip(UPGRADE_DELAY);
+        vm.prank(PERP_OWNER);
         vm.expectRevert(
             abi.encodeWithSelector(UUPSUpgradeable.UUPSUnsupportedProxiableUUID.selector, bytes32(uint256(1)))
         );
@@ -148,36 +147,20 @@ contract PerpUUPSTest is Base {
     }
 
     function test_UpgradeRejectsProxyAsImplementation() public {
-        _schedule(address(perp), "");
-        skip(UPGRADE_DELAY);
+        vm.prank(PERP_OWNER);
         vm.expectRevert(abi.encodeWithSelector(ERC1967Utils.ERC1967InvalidImplementation.selector, address(perp)));
         perp.upgradeToAndCall(address(perp), "");
     }
 
-    function test_MatureUpgradeCanBeExecutedByAnyoneAndCannotReplay() public {
-        bytes memory operation = _schedule(address(nextImplementation), "");
-        skip(UPGRADE_DELAY);
-        vm.expectEmit(true, false, false, true, address(perp));
-        emit Upgraded(address(nextImplementation));
-        perp.upgradeToAndCall(address(nextImplementation), "");
-        assertEq(_implementation(perp), address(nextImplementation));
-        assertEq(perp.executableAt(operation), 0);
-        vm.expectRevert(DataNotTimelocked.selector);
-        perp.upgradeToAndCall(address(nextImplementation), "");
-    }
-
-    function test_FailedMigrationRollsBackUpgradeAndTimelockConsumption() public {
-        bytes memory migration = abi.encodeCall(Perp.setName, ("upgraded"));
-        bytes memory operation = _schedule(address(nextImplementation), migration);
-        skip(UPGRADE_DELAY);
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        perp.upgradeToAndCall(address(nextImplementation), migration);
+    function test_FailedMigrationRollsBackUpgradeAndStorage() public {
+        vm.prank(PERP_OWNER);
+        vm.expectRevert(PerpV2.MigrationFailed.selector);
+        perp.upgradeToAndCall(address(nextImplementation), abi.encodeCall(PerpV2.initializeV2WithValidation, (0)));
         assertEq(_implementation(perp), address(implementation));
-        assertGt(perp.executableAt(operation), 0);
         assertEq(perp.name(), PERP_NAME);
         vm.prank(PERP_OWNER);
-        perp.upgradeToAndCall(address(nextImplementation), migration);
-        assertEq(perp.name(), "upgraded");
+        perp.upgradeToAndCall(address(nextImplementation), abi.encodeCall(PerpV2.initializeV2, (42)));
+        assertEq(PerpV2(address(perp)).migrationValue(), 42);
     }
 
     function test_UpgradePreservesLiveMarketAndTrading() public {
@@ -193,13 +176,12 @@ contract PerpUUPSTest is Base {
         vm.stopPrank();
 
         bytes memory migration = abi.encodeCall(PerpV2.initializeV2, (42));
-        _schedule(address(nextImplementation), migration);
         bytes memory pending = abi.encodeCall(Perp.setName, ("pending"));
         vm.startPrank(PERP_OWNER);
         perp.submit(pending);
         perp.submit(abi.encodeCall(Perp.abdicate, (Perp.setSymbol.selector)));
         vm.stopPrank();
-        skip(UPGRADE_DELAY);
+        skip(ADMIN_DELAY);
         perp.abdicate(Perp.setSymbol.selector);
         bytes32 beforeState = _marketState(makerId, takerId);
         uint256 balance = USDC.balanceOf(address(perp));
@@ -231,8 +213,7 @@ contract PerpUUPSTest is Base {
     function test_MarketsSharingImplementationHaveIndependentStateAndUpgrades() public {
         Perp second =
             Perp(PERP_FACTORY.createPerp(MAKER_1_HOLDER, "Second", "TWO", "two", modules, 300, bytes32("two")));
-        _schedule(address(nextImplementation), "");
-        skip(UPGRADE_DELAY);
+        vm.prank(PERP_OWNER);
         perp.upgradeToAndCall(address(nextImplementation), "");
         assertEq(_implementation(second), address(implementation));
         assertEq(second.owner(), MAKER_1_HOLDER);
@@ -255,12 +236,6 @@ contract PerpUUPSTest is Base {
             EMA_WINDOW,
             uint128(INITIAL_INDEX)
         );
-    }
-
-    function _schedule(address target, bytes memory migration) internal returns (bytes memory operation) {
-        operation = _upgradeData(target, migration);
-        vm.prank(PERP_OWNER);
-        perp.submit(operation);
     }
 
     function _upgradeData(address target, bytes memory migration) internal pure returns (bytes memory) {

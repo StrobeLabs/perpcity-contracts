@@ -11,9 +11,8 @@ import {DeployPerpProxy} from "../../../script/DeployPerpProxy.s.sol";
 import {UpgradePerpProxy} from "../../../script/UpgradePerpProxy.s.sol";
 import {UpgradeDeterministicPerpProxy} from "../../../script/UpgradeDeterministicPerpProxy.s.sol";
 import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
-import {UUPSUpgradeable} from "@openzeppelin/contracts/proxy/utils/UUPSUpgradeable.sol";
 import {PerpGuardHook} from "../../../src/PerpGuardHook.sol";
-import "../../../src/libraries/Errors.sol";
+import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
 
 contract PerpProxyScriptsTest is Base {
     Perp internal perp;
@@ -87,49 +86,35 @@ contract PerpProxyScriptsTest is Base {
         assertGt(sqrtPrice, 0);
     }
 
-    function test_UpgradeScriptHonorsDelayAndExecutesAtomicMigration() public {
+    function test_UpgradeScriptExecutesImmediatelyWithActiveAdminTimelock() public {
         vm.startPrank(tx.origin);
         perp.submit(abi.encodeCall(Perp.setTimelock, (1 days)));
         perp.setTimelock(1 days);
-        bytes memory data = abi.encodeCall(PerpV2.initializeV2, (99));
-        bytes memory operation = abi.encodeCall(UUPSUpgradeable.upgradeToAndCall, (address(nextImplementation), data));
-        perp.submit(operation);
         vm.stopPrank();
-        UpgradePerpProxy script = new UpgradePerpProxy();
-        vm.expectRevert(TimelockNotExpired.selector);
-        script.run(address(perp), address(nextImplementation), data);
-        // Reverted script calls do not roll back the broadcast cheatcode state.
-        vm.stopBroadcast();
-        assertEq(_implementation(address(perp)), PERP_FACTORY.PERP_IMPLEMENTATION());
-        skip(1 days);
-        script.run(address(perp), address(nextImplementation), data);
+        bytes memory data = abi.encodeCall(PerpV2.initializeV2, (99));
+        (new UpgradePerpProxy()).run(address(perp), address(nextImplementation), data);
         assertEq(_implementation(address(perp)), address(nextImplementation));
         assertEq(PerpV2(address(perp)).migrationValue(), 99);
-        assertEq(perp.executableAt(operation), 0);
+        assertEq(perp.timelock(), 1 days);
     }
 
-    function test_DeterministicUpgradeExecutionCanBeRepeatedWithoutReinitialization() public {
-        bytes memory data = abi.encodeCall(PerpV2.initializeV2, (99));
-        vm.prank(tx.origin);
-        perp.submit(abi.encodeCall(UUPSUpgradeable.upgradeToAndCall, (address(nextImplementation), data)));
+    function test_DeterministicUpgradeWithoutMigrationCanBeRepeated() public {
         UpgradeDeterministicPerpProxy script = new UpgradeDeterministicPerpProxy();
-        script.run(address(perp), address(nextImplementation), data);
-        script.run(address(perp), address(nextImplementation), data);
+        script.run(address(perp), address(nextImplementation), "");
+        script.run(address(perp), address(nextImplementation), "");
         assertEq(_implementation(address(perp)), address(nextImplementation));
-        assertEq(PerpV2(address(perp)).migrationValue(), 99);
     }
 
-    function test_DeterministicUpgradeExecutesNewMigrationOnCurrentImplementation() public {
-        vm.startPrank(tx.origin);
-        perp.submit(abi.encodeCall(UUPSUpgradeable.upgradeToAndCall, (address(nextImplementation), bytes(""))));
-        perp.upgradeToAndCall(address(nextImplementation), "");
+    function test_DeterministicUpgradeExecutesMigrationOnCurrentImplementation() public {
+        UpgradeDeterministicPerpProxy script = new UpgradeDeterministicPerpProxy();
+        script.run(address(perp), address(nextImplementation), "");
         bytes memory data = abi.encodeCall(PerpV2.initializeV2, (123));
-        bytes memory operation = abi.encodeCall(UUPSUpgradeable.upgradeToAndCall, (address(nextImplementation), data));
-        perp.submit(operation);
-        vm.stopPrank();
-        (new UpgradeDeterministicPerpProxy()).run(address(perp), address(nextImplementation), data);
+        script.run(address(perp), address(nextImplementation), data);
         assertEq(PerpV2(address(perp)).migrationValue(), 123);
-        assertEq(perp.executableAt(operation), 0);
+        vm.expectRevert(Initializable.InvalidInitialization.selector);
+        script.run(address(perp), address(nextImplementation), data);
+        vm.stopBroadcast();
+        assertEq(PerpV2(address(perp)).migrationValue(), 123);
     }
 
     function _implementation(address proxy) internal view returns (address) {
