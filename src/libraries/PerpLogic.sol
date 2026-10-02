@@ -1141,10 +1141,11 @@ library PerpLogic {
         if (add) {
             phys.longCloseX64 += shortX64;
             phys.shortCloseX64 += longX64;
+        } else if (s.fundingState.makerLiquidity == 0) {
+            phys = PhysicalCapacity(0, 0);
         } else {
             phys.longCloseX64 -= shortX64.min(phys.longCloseX64);
             phys.shortCloseX64 -= longX64.min(phys.shortCloseX64);
-            if (s.fundingState.makerLiquidity == 0) phys = PhysicalCapacity(0, 0);
         }
         s.physicalCap = phys;
 
