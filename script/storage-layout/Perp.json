@@ -1,0 +1,850 @@
+{
+  "storage": [
+    {
+      "astId": 10904,
+      "contract": "src/Perp.sol:Perp",
+      "label": "name_",
+      "offset": 0,
+      "slot": "0",
+      "type": "t_string_storage"
+    },
+    {
+      "astId": 10906,
+      "contract": "src/Perp.sol:Perp",
+      "label": "symbol_",
+      "offset": 0,
+      "slot": "1",
+      "type": "t_string_storage"
+    },
+    {
+      "astId": 10908,
+      "contract": "src/Perp.sol:Perp",
+      "label": "tokenUri_",
+      "offset": 0,
+      "slot": "2",
+      "type": "t_string_storage"
+    },
+    {
+      "astId": 10911,
+      "contract": "src/Perp.sol:Perp",
+      "label": "s",
+      "offset": 0,
+      "slot": "3",
+      "type": "t_struct(PerpStorage)18654_storage"
+    },
+    {
+      "astId": 10914,
+      "contract": "src/Perp.sol:Perp",
+      "label": "modules",
+      "offset": 0,
+      "slot": "19",
+      "type": "t_struct(Modules)18599_storage"
+    },
+    {
+      "astId": 10916,
+      "contract": "src/Perp.sol:Perp",
+      "label": "nextPosId",
+      "offset": 0,
+      "slot": "25",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 10918,
+      "contract": "src/Perp.sol:Perp",
+      "label": "protocolFee",
+      "offset": 0,
+      "slot": "26",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 10920,
+      "contract": "src/Perp.sol:Perp",
+      "label": "timelock",
+      "offset": 0,
+      "slot": "27",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 10924,
+      "contract": "src/Perp.sol:Perp",
+      "label": "executableAt",
+      "offset": 0,
+      "slot": "28",
+      "type": "t_mapping(t_bytes_memory_ptr,t_uint256)"
+    },
+    {
+      "astId": 10928,
+      "contract": "src/Perp.sol:Perp",
+      "label": "abdicated",
+      "offset": 0,
+      "slot": "29",
+      "type": "t_mapping(t_bytes4,t_bool)"
+    },
+    {
+      "astId": 10931,
+      "contract": "src/Perp.sol:Perp",
+      "label": "PROTOCOL_FEE_MANAGER",
+      "offset": 0,
+      "slot": "30",
+      "type": "t_contract(IProtocolFeeManager)12345"
+    },
+    {
+      "astId": 10933,
+      "contract": "src/Perp.sol:Perp",
+      "label": "EMA_WINDOW",
+      "offset": 0,
+      "slot": "31",
+      "type": "t_uint256"
+    },
+    {
+      "astId": 10936,
+      "contract": "src/Perp.sol:Perp",
+      "label": "POOL_ID",
+      "offset": 0,
+      "slot": "32",
+      "type": "t_userDefinedValueType(PoolId)10438"
+    },
+    {
+      "astId": 10939,
+      "contract": "src/Perp.sol:Perp",
+      "label": "CURRENCY_0",
+      "offset": 0,
+      "slot": "33",
+      "type": "t_userDefinedValueType(Currency)10138"
+    },
+    {
+      "astId": 10942,
+      "contract": "src/Perp.sol:Perp",
+      "label": "CURRENCY_1",
+      "offset": 0,
+      "slot": "34",
+      "type": "t_userDefinedValueType(Currency)10138"
+    },
+    {
+      "astId": 10945,
+      "contract": "src/Perp.sol:Perp",
+      "label": "HOOKS",
+      "offset": 0,
+      "slot": "35",
+      "type": "t_contract(IHooks)7232"
+    }
+  ],
+  "types": {
+    "t_bool": {
+      "encoding": "inplace",
+      "label": "bool",
+      "numberOfBytes": "1"
+    },
+    "t_bytes4": {
+      "encoding": "inplace",
+      "label": "bytes4",
+      "numberOfBytes": "4"
+    },
+    "t_bytes_memory_ptr": {
+      "encoding": "bytes",
+      "label": "bytes",
+      "numberOfBytes": "32"
+    },
+    "t_contract(IBeacon)18": {
+      "encoding": "inplace",
+      "label": "contract IBeacon",
+      "numberOfBytes": "20"
+    },
+    "t_contract(IFees)12377": {
+      "encoding": "inplace",
+      "label": "contract IFees",
+      "numberOfBytes": "20"
+    },
+    "t_contract(IFunding)12394": {
+      "encoding": "inplace",
+      "label": "contract IFunding",
+      "numberOfBytes": "20"
+    },
+    "t_contract(IHooks)7232": {
+      "encoding": "inplace",
+      "label": "contract IHooks",
+      "numberOfBytes": "20"
+    },
+    "t_contract(IMarginRatios)12418": {
+      "encoding": "inplace",
+      "label": "contract IMarginRatios",
+      "numberOfBytes": "20"
+    },
+    "t_contract(IPriceImpact)12438": {
+      "encoding": "inplace",
+      "label": "contract IPriceImpact",
+      "numberOfBytes": "20"
+    },
+    "t_contract(IPricing)12456": {
+      "encoding": "inplace",
+      "label": "contract IPricing",
+      "numberOfBytes": "20"
+    },
+    "t_contract(IProtocolFeeManager)12345": {
+      "encoding": "inplace",
+      "label": "contract IProtocolFeeManager",
+      "numberOfBytes": "20"
+    },
+    "t_int24": {
+      "encoding": "inplace",
+      "label": "int24",
+      "numberOfBytes": "3"
+    },
+    "t_int256": {
+      "encoding": "inplace",
+      "label": "int256",
+      "numberOfBytes": "32"
+    },
+    "t_int88": {
+      "encoding": "inplace",
+      "label": "int88",
+      "numberOfBytes": "11"
+    },
+    "t_mapping(t_bytes4,t_bool)": {
+      "encoding": "mapping",
+      "key": "t_bytes4",
+      "label": "mapping(bytes4 => bool)",
+      "numberOfBytes": "32",
+      "value": "t_bool"
+    },
+    "t_mapping(t_bytes_memory_ptr,t_uint256)": {
+      "encoding": "mapping",
+      "key": "t_bytes_memory_ptr",
+      "label": "mapping(bytes => uint256)",
+      "numberOfBytes": "32",
+      "value": "t_uint256"
+    },
+    "t_mapping(t_int24,t_struct(TickInfo)18760_storage)": {
+      "encoding": "mapping",
+      "key": "t_int24",
+      "label": "mapping(int24 => struct TickInfo)",
+      "numberOfBytes": "32",
+      "value": "t_struct(TickInfo)18760_storage"
+    },
+    "t_mapping(t_uint256,t_struct(Maker)18692_storage)": {
+      "encoding": "mapping",
+      "key": "t_uint256",
+      "label": "mapping(uint256 => struct Maker)",
+      "numberOfBytes": "32",
+      "value": "t_struct(Maker)18692_storage"
+    },
+    "t_mapping(t_uint256,t_struct(Position)18672_storage)": {
+      "encoding": "mapping",
+      "key": "t_uint256",
+      "label": "mapping(uint256 => struct Position)",
+      "numberOfBytes": "32",
+      "value": "t_struct(Position)18672_storage"
+    },
+    "t_mapping(t_uint256,t_struct(Taker)18698_storage)": {
+      "encoding": "mapping",
+      "key": "t_uint256",
+      "label": "mapping(uint256 => struct Taker)",
+      "numberOfBytes": "32",
+      "value": "t_struct(Taker)18698_storage"
+    },
+    "t_string_storage": {
+      "encoding": "bytes",
+      "label": "string",
+      "numberOfBytes": "32"
+    },
+    "t_struct(Capacity)18710_storage": {
+      "encoding": "inplace",
+      "label": "struct Capacity",
+      "numberOfBytes": "32",
+      "members": [
+        {
+          "astId": 18707,
+          "contract": "src/Perp.sol:Perp",
+          "label": "long",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_uint128"
+        },
+        {
+          "astId": 18709,
+          "contract": "src/Perp.sol:Perp",
+          "label": "short",
+          "offset": 16,
+          "slot": "0",
+          "type": "t_uint128"
+        }
+      ]
+    },
+    "t_struct(Cumulatives)18754_storage": {
+      "encoding": "inplace",
+      "label": "struct Cumulatives",
+      "numberOfBytes": "192",
+      "members": [
+        {
+          "astId": 18743,
+          "contract": "src/Perp.sol:Perp",
+          "label": "fundingX96",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_int256"
+        },
+        {
+          "astId": 18745,
+          "contract": "src/Perp.sol:Perp",
+          "label": "fundingDivSqrtPX96",
+          "offset": 0,
+          "slot": "1",
+          "type": "t_int256"
+        },
+        {
+          "astId": 18747,
+          "contract": "src/Perp.sol:Perp",
+          "label": "longUtilPaymentsX96",
+          "offset": 0,
+          "slot": "2",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 18749,
+          "contract": "src/Perp.sol:Perp",
+          "label": "shortUtilPaymentsX96",
+          "offset": 0,
+          "slot": "3",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 18751,
+          "contract": "src/Perp.sol:Perp",
+          "label": "longUtilEarningsX96",
+          "offset": 0,
+          "slot": "4",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 18753,
+          "contract": "src/Perp.sol:Perp",
+          "label": "shortUtilEarningsX96",
+          "offset": 0,
+          "slot": "5",
+          "type": "t_uint256"
+        }
+      ]
+    },
+    "t_struct(FeeFund)18718_storage": {
+      "encoding": "inplace",
+      "label": "struct FeeFund",
+      "numberOfBytes": "32",
+      "members": [
+        {
+          "astId": 18713,
+          "contract": "src/Perp.sol:Perp",
+          "label": "insurance",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_uint80"
+        },
+        {
+          "astId": 18715,
+          "contract": "src/Perp.sol:Perp",
+          "label": "creatorFees",
+          "offset": 10,
+          "slot": "0",
+          "type": "t_uint80"
+        },
+        {
+          "astId": 18717,
+          "contract": "src/Perp.sol:Perp",
+          "label": "protocolFees",
+          "offset": 20,
+          "slot": "0",
+          "type": "t_uint80"
+        }
+      ]
+    },
+    "t_struct(Maker)18692_storage": {
+      "encoding": "inplace",
+      "label": "struct Maker",
+      "numberOfBytes": "224",
+      "members": [
+        {
+          "astId": 18675,
+          "contract": "src/Perp.sol:Perp",
+          "label": "tickLower",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_int24"
+        },
+        {
+          "astId": 18677,
+          "contract": "src/Perp.sol:Perp",
+          "label": "tickUpper",
+          "offset": 3,
+          "slot": "0",
+          "type": "t_int24"
+        },
+        {
+          "astId": 18679,
+          "contract": "src/Perp.sol:Perp",
+          "label": "liquidity",
+          "offset": 6,
+          "slot": "0",
+          "type": "t_uint128"
+        },
+        {
+          "astId": 18681,
+          "contract": "src/Perp.sol:Perp",
+          "label": "lastLongUtilEarningsX96",
+          "offset": 0,
+          "slot": "1",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 18683,
+          "contract": "src/Perp.sol:Perp",
+          "label": "lastShortUtilEarningsX96",
+          "offset": 0,
+          "slot": "2",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 18687,
+          "contract": "src/Perp.sol:Perp",
+          "label": "capacity",
+          "offset": 0,
+          "slot": "3",
+          "type": "t_struct(Capacity)18710_storage"
+        },
+        {
+          "astId": 18691,
+          "contract": "src/Perp.sol:Perp",
+          "label": "lastCumlFunding",
+          "offset": 0,
+          "slot": "4",
+          "type": "t_struct(MakerFunding)18768_storage"
+        }
+      ]
+    },
+    "t_struct(MakerFunding)18768_storage": {
+      "encoding": "inplace",
+      "label": "struct MakerFunding",
+      "numberOfBytes": "96",
+      "members": [
+        {
+          "astId": 18763,
+          "contract": "src/Perp.sol:Perp",
+          "label": "belowX96",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_int256"
+        },
+        {
+          "astId": 18765,
+          "contract": "src/Perp.sol:Perp",
+          "label": "withinX96",
+          "offset": 0,
+          "slot": "1",
+          "type": "t_int256"
+        },
+        {
+          "astId": 18767,
+          "contract": "src/Perp.sol:Perp",
+          "label": "divSqrtPriceWithinX96",
+          "offset": 0,
+          "slot": "2",
+          "type": "t_int256"
+        }
+      ]
+    },
+    "t_struct(Modules)18599_storage": {
+      "encoding": "inplace",
+      "label": "struct Modules",
+      "numberOfBytes": "192",
+      "members": [
+        {
+          "astId": 18583,
+          "contract": "src/Perp.sol:Perp",
+          "label": "beacon",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_contract(IBeacon)18"
+        },
+        {
+          "astId": 18586,
+          "contract": "src/Perp.sol:Perp",
+          "label": "fees",
+          "offset": 0,
+          "slot": "1",
+          "type": "t_contract(IFees)12377"
+        },
+        {
+          "astId": 18589,
+          "contract": "src/Perp.sol:Perp",
+          "label": "funding",
+          "offset": 0,
+          "slot": "2",
+          "type": "t_contract(IFunding)12394"
+        },
+        {
+          "astId": 18592,
+          "contract": "src/Perp.sol:Perp",
+          "label": "marginRatios",
+          "offset": 0,
+          "slot": "3",
+          "type": "t_contract(IMarginRatios)12418"
+        },
+        {
+          "astId": 18595,
+          "contract": "src/Perp.sol:Perp",
+          "label": "priceImpact",
+          "offset": 0,
+          "slot": "4",
+          "type": "t_contract(IPriceImpact)12438"
+        },
+        {
+          "astId": 18598,
+          "contract": "src/Perp.sol:Perp",
+          "label": "pricing",
+          "offset": 0,
+          "slot": "5",
+          "type": "t_contract(IPricing)12456"
+        }
+      ]
+    },
+    "t_struct(OpenInterest)18704_storage": {
+      "encoding": "inplace",
+      "label": "struct OpenInterest",
+      "numberOfBytes": "32",
+      "members": [
+        {
+          "astId": 18701,
+          "contract": "src/Perp.sol:Perp",
+          "label": "long",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_uint128"
+        },
+        {
+          "astId": 18703,
+          "contract": "src/Perp.sol:Perp",
+          "label": "short",
+          "offset": 16,
+          "slot": "0",
+          "type": "t_uint128"
+        }
+      ]
+    },
+    "t_struct(PerpStorage)18654_storage": {
+      "encoding": "inplace",
+      "label": "struct PerpStorage",
+      "numberOfBytes": "512",
+      "members": [
+        {
+          "astId": 18617,
+          "contract": "src/Perp.sol:Perp",
+          "label": "positions",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_mapping(t_uint256,t_struct(Position)18672_storage)"
+        },
+        {
+          "astId": 18622,
+          "contract": "src/Perp.sol:Perp",
+          "label": "makers",
+          "offset": 0,
+          "slot": "1",
+          "type": "t_mapping(t_uint256,t_struct(Maker)18692_storage)"
+        },
+        {
+          "astId": 18627,
+          "contract": "src/Perp.sol:Perp",
+          "label": "takers",
+          "offset": 0,
+          "slot": "2",
+          "type": "t_mapping(t_uint256,t_struct(Taker)18698_storage)"
+        },
+        {
+          "astId": 18632,
+          "contract": "src/Perp.sol:Perp",
+          "label": "ticks",
+          "offset": 0,
+          "slot": "3",
+          "type": "t_mapping(t_int24,t_struct(TickInfo)18760_storage)"
+        },
+        {
+          "astId": 18635,
+          "contract": "src/Perp.sol:Perp",
+          "label": "feeFund",
+          "offset": 0,
+          "slot": "4",
+          "type": "t_struct(FeeFund)18718_storage"
+        },
+        {
+          "astId": 18638,
+          "contract": "src/Perp.sol:Perp",
+          "label": "solvencyState",
+          "offset": 0,
+          "slot": "5",
+          "type": "t_struct(SolvencyState)18724_storage"
+        },
+        {
+          "astId": 18641,
+          "contract": "src/Perp.sol:Perp",
+          "label": "oi",
+          "offset": 0,
+          "slot": "6",
+          "type": "t_struct(OpenInterest)18704_storage"
+        },
+        {
+          "astId": 18644,
+          "contract": "src/Perp.sol:Perp",
+          "label": "cap",
+          "offset": 0,
+          "slot": "7",
+          "type": "t_struct(Capacity)18710_storage"
+        },
+        {
+          "astId": 18647,
+          "contract": "src/Perp.sol:Perp",
+          "label": "emas",
+          "offset": 0,
+          "slot": "8",
+          "type": "t_struct(PricePair)18730_storage"
+        },
+        {
+          "astId": 18650,
+          "contract": "src/Perp.sol:Perp",
+          "label": "cumls",
+          "offset": 0,
+          "slot": "9",
+          "type": "t_struct(Cumulatives)18754_storage"
+        },
+        {
+          "astId": 18653,
+          "contract": "src/Perp.sol:Perp",
+          "label": "rates",
+          "offset": 0,
+          "slot": "15",
+          "type": "t_struct(Rates)18740_storage"
+        }
+      ]
+    },
+    "t_struct(Position)18672_storage": {
+      "encoding": "inplace",
+      "label": "struct Position",
+      "numberOfBytes": "96",
+      "members": [
+        {
+          "astId": 18659,
+          "contract": "src/Perp.sol:Perp",
+          "label": "delta",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_userDefinedValueType(BalanceDelta)9924"
+        },
+        {
+          "astId": 18662,
+          "contract": "src/Perp.sol:Perp",
+          "label": "margin",
+          "offset": 0,
+          "slot": "1",
+          "type": "t_uint128"
+        },
+        {
+          "astId": 18665,
+          "contract": "src/Perp.sol:Perp",
+          "label": "liqMarginRatio",
+          "offset": 16,
+          "slot": "1",
+          "type": "t_uint24"
+        },
+        {
+          "astId": 18668,
+          "contract": "src/Perp.sol:Perp",
+          "label": "backstopMarginRatio",
+          "offset": 19,
+          "slot": "1",
+          "type": "t_uint24"
+        },
+        {
+          "astId": 18671,
+          "contract": "src/Perp.sol:Perp",
+          "label": "lastCumlFundingX96",
+          "offset": 0,
+          "slot": "2",
+          "type": "t_int256"
+        }
+      ]
+    },
+    "t_struct(PricePair)18730_storage": {
+      "encoding": "inplace",
+      "label": "struct PricePair",
+      "numberOfBytes": "32",
+      "members": [
+        {
+          "astId": 18727,
+          "contract": "src/Perp.sol:Perp",
+          "label": "ammPrice",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_uint128"
+        },
+        {
+          "astId": 18729,
+          "contract": "src/Perp.sol:Perp",
+          "label": "index",
+          "offset": 16,
+          "slot": "0",
+          "type": "t_uint128"
+        }
+      ]
+    },
+    "t_struct(Rates)18740_storage": {
+      "encoding": "inplace",
+      "label": "struct Rates",
+      "numberOfBytes": "32",
+      "members": [
+        {
+          "astId": 18733,
+          "contract": "src/Perp.sol:Perp",
+          "label": "fundingPerDay",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_int88"
+        },
+        {
+          "astId": 18735,
+          "contract": "src/Perp.sol:Perp",
+          "label": "longUtilFeePerDay",
+          "offset": 11,
+          "slot": "0",
+          "type": "t_uint64"
+        },
+        {
+          "astId": 18737,
+          "contract": "src/Perp.sol:Perp",
+          "label": "shortUtilFeePerDay",
+          "offset": 19,
+          "slot": "0",
+          "type": "t_uint64"
+        },
+        {
+          "astId": 18739,
+          "contract": "src/Perp.sol:Perp",
+          "label": "lastTouch",
+          "offset": 27,
+          "slot": "0",
+          "type": "t_uint40"
+        }
+      ]
+    },
+    "t_struct(SolvencyState)18724_storage": {
+      "encoding": "inplace",
+      "label": "struct SolvencyState",
+      "numberOfBytes": "32",
+      "members": [
+        {
+          "astId": 18721,
+          "contract": "src/Perp.sol:Perp",
+          "label": "badDebt",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_uint128"
+        },
+        {
+          "astId": 18723,
+          "contract": "src/Perp.sol:Perp",
+          "label": "totalMargin",
+          "offset": 16,
+          "slot": "0",
+          "type": "t_uint128"
+        }
+      ]
+    },
+    "t_struct(Taker)18698_storage": {
+      "encoding": "inplace",
+      "label": "struct Taker",
+      "numberOfBytes": "64",
+      "members": [
+        {
+          "astId": 18695,
+          "contract": "src/Perp.sol:Perp",
+          "label": "lastLongUtilPaymentsX96",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_uint256"
+        },
+        {
+          "astId": 18697,
+          "contract": "src/Perp.sol:Perp",
+          "label": "lastShortUtilPaymentsX96",
+          "offset": 0,
+          "slot": "1",
+          "type": "t_uint256"
+        }
+      ]
+    },
+    "t_struct(TickInfo)18760_storage": {
+      "encoding": "inplace",
+      "label": "struct TickInfo",
+      "numberOfBytes": "64",
+      "members": [
+        {
+          "astId": 18757,
+          "contract": "src/Perp.sol:Perp",
+          "label": "cumlFundingOppX96",
+          "offset": 0,
+          "slot": "0",
+          "type": "t_int256"
+        },
+        {
+          "astId": 18759,
+          "contract": "src/Perp.sol:Perp",
+          "label": "cumlFundingDivSqrtPOppX96",
+          "offset": 0,
+          "slot": "1",
+          "type": "t_int256"
+        }
+      ]
+    },
+    "t_uint128": {
+      "encoding": "inplace",
+      "label": "uint128",
+      "numberOfBytes": "16"
+    },
+    "t_uint24": {
+      "encoding": "inplace",
+      "label": "uint24",
+      "numberOfBytes": "3"
+    },
+    "t_uint256": {
+      "encoding": "inplace",
+      "label": "uint256",
+      "numberOfBytes": "32"
+    },
+    "t_uint40": {
+      "encoding": "inplace",
+      "label": "uint40",
+      "numberOfBytes": "5"
+    },
+    "t_uint64": {
+      "encoding": "inplace",
+      "label": "uint64",
+      "numberOfBytes": "8"
+    },
+    "t_uint80": {
+      "encoding": "inplace",
+      "label": "uint80",
+      "numberOfBytes": "10"
+    },
+    "t_userDefinedValueType(BalanceDelta)9924": {
+      "encoding": "inplace",
+      "label": "BalanceDelta",
+      "numberOfBytes": "32"
+    },
+    "t_userDefinedValueType(Currency)10138": {
+      "encoding": "inplace",
+      "label": "Currency",
+      "numberOfBytes": "20"
+    },
+    "t_userDefinedValueType(PoolId)10438": {
+      "encoding": "inplace",
+      "label": "PoolId",
+      "numberOfBytes": "32"
+    }
+  }
+}

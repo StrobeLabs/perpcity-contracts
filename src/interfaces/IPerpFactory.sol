@@ -35,6 +35,9 @@ interface IPerpFactory {
         string tokenUri
     );
 
+    /// @notice Thrown when the supplied implementation uses an incompatible UUPS storage slot.
+    error InvalidPerpImplementation();
+
     /// @notice Thrown when callback is attempted by any caller other than the PoolManager contract.
     error NotPoolManager();
     /// @notice Thrown when the starting square root price is less than MIN_SQRT_PRICE_X96.

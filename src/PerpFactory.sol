@@ -2,6 +2,9 @@
 pragma solidity 0.8.30;
 
 import {Perp} from "./Perp.sol";
+import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {IERC1822Proxiable} from "@openzeppelin/contracts/interfaces/draft-IERC1822.sol";
+import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 import "./libraries/Structs.sol";
 import {LibClone} from "@solady/src/utils/LibClone.sol";
 import {IPerpFactory} from "./interfaces/IPerpFactory.sol";
@@ -17,10 +20,10 @@ import {Q96, MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96, TICK_SPACING, POOL_MANAGER}
 
 /// @dev OVERVIEW
 /// This contract is the factory for perp markets. It creates new markets and records which markets were created by the
-/// official Perp City factory.
+/// official Perp City factory. Each market is an initialized UUPS proxy with its own upgrade authority.
 ///
 /// @dev CREATION FLOW
-/// Creating a market deploys two accounting-token clones, sorts them as currency0 and currency1, deploys the Perp,
+/// Creating a market deploys two accounting-token clones, sorts them as currency0 and currency1, deploys and initializes the Perp proxy,
 /// initializes the Uniswap V4 pool, initializes accounting-token balances through the PoolManager unlock callback,
 /// registers the pool's Perp in the guard hook, and marks the Perp as factory-created.
 
@@ -32,14 +35,28 @@ contract PerpFactory is IPerpFactory {
     IProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER;
     address public immutable PERP_GUARD_HOOK;
 
+    /// @notice The initial UUPS implementation used for new markets. Existing markets upgrade independently.
+    address public immutable PERP_IMPLEMENTATION;
+
     mapping(address => bool) public perps;
 
-    constructor(address accountingTokenImpl, IProtocolFeeManager protocolFeeManager, address perpGuardHook) {
+    constructor(
+        address accountingTokenImpl,
+        IProtocolFeeManager protocolFeeManager,
+        address perpGuardHook,
+        address perpImplementation
+    ) {
+        require(
+            IERC1822Proxiable(perpImplementation).proxiableUUID() == ERC1967Utils.IMPLEMENTATION_SLOT,
+            InvalidPerpImplementation()
+        );
+        PERP_IMPLEMENTATION = perpImplementation;
         ACCOUNTING_TOKEN_IMPL = accountingTokenImpl;
         PROTOCOL_FEE_MANAGER = protocolFeeManager;
         PERP_GUARD_HOOK = perpGuardHook;
     }
 
+    /// @inheritdoc IPerpFactory
     function createPerp(
         address owner,
         string memory name,
@@ -73,17 +90,23 @@ contract PerpFactory is IPerpFactory {
         uint256 protocolFee = PROTOCOL_FEE_MANAGER.protocolFee();
 
         perp = address(
-            new Perp(
-                PROTOCOL_FEE_MANAGER,
-                protocolFee,
-                owner,
-                name,
-                symbol,
-                tokenUri,
-                modules,
-                poolKey,
-                emaWindow,
-                indexX96.toUint128()
+            new ERC1967Proxy(
+                PERP_IMPLEMENTATION,
+                abi.encodeCall(
+                    Perp.initialize,
+                    (
+                        PROTOCOL_FEE_MANAGER,
+                        protocolFee,
+                        owner,
+                        name,
+                        symbol,
+                        tokenUri,
+                        modules,
+                        poolKey,
+                        emaWindow,
+                        indexX96.toUint128()
+                    )
+                )
             )
         );
 

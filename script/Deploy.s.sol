@@ -4,6 +4,7 @@ pragma solidity 0.8.30;
 import {Script} from "forge-std/Script.sol";
 import {ModuleRegistry} from "../src/ModuleRegistry.sol";
 import {IModuleRegistry} from "../src/interfaces/IModuleRegistry.sol";
+import {Perp} from "../src/Perp.sol";
 import {PerpFactory} from "../src/PerpFactory.sol";
 import {PerpGuardHook} from "../src/PerpGuardHook.sol";
 import {ProtocolFeeManager} from "../src/ProtocolFeeManager.sol";
@@ -22,10 +23,15 @@ contract Deploy is Script {
     uint160 internal constant REQUIRED_HOOK_FLAGS = 0x0AA0;
     uint160 internal constant ALL_HOOK_MASK = (1 << 14) - 1;
 
-    function run() public {
+    /// @notice Deploys the protocol, shared UUPS implementation, factory, and guard hook.
+    /// @return perpFactory The factory used to create initialized market proxies.
+    /// @return perpGuardHook The hook bound to that factory.
+    /// @return perpImplementation The locked initial implementation for new markets.
+    function run() public returns (PerpFactory perpFactory, PerpGuardHook perpGuardHook, Perp perpImplementation) {
         vm.startBroadcast();
+        (, address broadcaster,) = vm.readCallers();
 
-        ModuleRegistry moduleRegistry = new ModuleRegistry(msg.sender);
+        ModuleRegistry moduleRegistry = new ModuleRegistry(broadcaster);
 
         Pricing pricing = new Pricing();
         Funding funding = new Funding();
@@ -44,14 +50,17 @@ contract Deploy is Script {
         AccountingToken accountingTokenImpl = new AccountingToken();
         ProtocolFeeManager protocolFeeManager = new ProtocolFeeManager(OWNER, MAX_PROTOCOL_FEE);
 
-        address predictedFactory = vm.computeCreateAddress(msg.sender, vm.getNonce(msg.sender));
+        perpImplementation = new Perp();
+
+        address predictedFactory = vm.computeCreateAddress(broadcaster, vm.getNonce(broadcaster));
         (address perpGuardHookAddress, bytes32 hookSalt) = _findHookSalt(predictedFactory);
 
-        PerpFactory perpFactory =
-            new PerpFactory(address(accountingTokenImpl), protocolFeeManager, perpGuardHookAddress);
+        perpFactory = new PerpFactory(
+            address(accountingTokenImpl), protocolFeeManager, perpGuardHookAddress, address(perpImplementation)
+        );
         require(address(perpFactory) == predictedFactory, "wrong predicted factory");
 
-        PerpGuardHook perpGuardHook = new PerpGuardHook{salt: hookSalt}(address(perpFactory));
+        perpGuardHook = new PerpGuardHook{salt: hookSalt}(address(perpFactory));
         require(address(perpGuardHook) == perpGuardHookAddress, "wrong guard hook address");
         require(perpGuardHook.PERP_FACTORY() == address(perpFactory), "wrong guard hook factory");
 
@@ -61,6 +70,7 @@ contract Deploy is Script {
         console2.log("fees", address(fees));
         console2.log("marginRatios", address(marginRatios));
         console2.log("priceImpact", address(priceImpact));
+        console2.log("perpImplementation", address(perpImplementation));
         console2.log("perpFactory", address(perpFactory));
         console2.log("perpGuardHook", address(perpGuardHook));
         console2.logBytes32(hookSalt);

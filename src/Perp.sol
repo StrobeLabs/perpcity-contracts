@@ -6,6 +6,8 @@ import "./libraries/Events.sol";
 import "./libraries/Constants.sol";
 import "./libraries/Structs.sol";
 import {PerpLogic} from "./libraries/PerpLogic.sol";
+import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
+import {UUPSUpgradeable} from "@openzeppelin/contracts/proxy/utils/UUPSUpgradeable.sol";
 import {ERC721} from "@solady/src/tokens/ERC721.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -47,6 +49,11 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// Submitted calldata is not validated until execution, so malformed calldata or calldata whose runtime conditions are
 /// no longer satisfied may still revert after the timelock has elapsed.
 ///
+/// @dev UUPS UPGRADES
+/// Markets are initialized ERC-1967 proxies. The implementation is locked against initialization and upgrades are
+/// authorized through the exact-calldata timelock. Abdicating upgradeToAndCall permanently disables future upgrades.
+/// Future implementations must preserve this storage layout and the Solady ERC-721 and ownership storage namespaces.
+///
 /// @dev FEES
 /// Creator and protocol fees accrue in this contract. Creator fees are governed by the fee module. The protocol fee is
 /// cached from the ProtocolFeeManager and can be refreshed with syncProtocolFee().
@@ -56,15 +63,7 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// and backstop entry points are permissionless and transfer or burn the NFT only when the underlying health checks
 /// in PerpLogic allow it.
 
-contract Perp is IUnlockCallback, ERC721, Ownable {
-    IProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER;
-
-    uint256 public immutable EMA_WINDOW;
-    PoolId public immutable POOL_ID;
-    Currency public immutable CURRENCY_0;
-    Currency public immutable CURRENCY_1;
-    IHooks public immutable HOOKS;
-
+contract Perp is IUnlockCallback, ERC721, Ownable, Initializable, UUPSUpgradeable {
     string internal name_;
     string internal symbol_;
     string internal tokenUri_;
@@ -78,7 +77,33 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
     mapping(bytes => uint256) public executableAt;
     mapping(bytes4 => bool) public abdicated;
 
-    constructor(
+    // Keep market configuration in proxy storage. Append new fields after the existing layout.
+    IProtocolFeeManager public PROTOCOL_FEE_MANAGER;
+    uint256 public EMA_WINDOW;
+    PoolId public POOL_ID;
+    Currency public CURRENCY_0;
+    Currency public CURRENCY_1;
+    IHooks public HOOKS;
+
+    /// @notice Locks the implementation; markets must be initialized through an ERC-1967 proxy.
+    /// @custom:oz-upgrades-unsafe-allow constructor
+    constructor() {
+        _disableInitializers();
+    }
+
+    /// @notice Initializes a new market atomically during proxy deployment.
+    /// @dev Callable once, only through an active ERC-1967 proxy. The factory validates the initial price and EMA window.
+    /// @param protocolFeeManager The protocol fee manager used by this market.
+    /// @param _protocolFee The initial cached protocol fee.
+    /// @param owner The initial market owner and timelock proposer.
+    /// @param _name The position token name.
+    /// @param _symbol The position token symbol.
+    /// @param _tokenUri The position token URI.
+    /// @param _modules The trusted market modules.
+    /// @param _poolKey The market's dedicated Uniswap V4 pool key.
+    /// @param emaWindow The EMA window in seconds.
+    /// @param index The initial index scaled by 2^96.
+    function initialize(
         IProtocolFeeManager protocolFeeManager,
         uint256 _protocolFee,
         address owner,
@@ -89,7 +114,7 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         PoolKey memory _poolKey,
         uint24 emaWindow,
         uint128 index
-    ) {
+    ) external initializer onlyProxy {
         PROTOCOL_FEE_MANAGER = protocolFeeManager;
         protocolFee = _protocolFee;
         _initializeOwner(owner);
@@ -107,6 +132,13 @@ contract Perp is IUnlockCallback, ERC721, Ownable {
         s.emas = PricePair({ammPrice: index, index: index});
         s.rates.lastTouch = uint40(block.timestamp);
         nextPosId = 1;
+    }
+
+    /// @inheritdoc UUPSUpgradeable
+    /// @dev Upgrades use the same exact-calldata timelock and permanent selector abdication as module changes.
+    /// The owner submits the operation; anyone may execute it once the delay expires.
+    function _authorizeUpgrade(address) internal override {
+        _consumeTimelock();
     }
 
     /* POOL STATE VIEW */
