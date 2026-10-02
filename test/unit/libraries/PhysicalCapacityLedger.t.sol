@@ -19,6 +19,8 @@ contract PhysicalCapacityLedgerHarness {
         s.physicalCap = PhysicalCapacity(longCloseX64, shortCloseX64);
         s.oi.long = oiLong;
         s.oi.short = oiShort;
+        // These numeric ledger tests model a pool that still has maker liquidity after a debit.
+        s.fundingState.makerLiquidity = 1;
     }
 
     function rotate(int256 filledPerpDelta) external {

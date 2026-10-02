@@ -12,6 +12,7 @@ import {
     TICK_SPACING,
     MIN_SWAP_SQRT_PRICE,
     MAX_SWAP_SQRT_PRICE,
+    INT_Q96,
     Q96,
     Q192,
     WAD,
@@ -19,6 +20,7 @@ import {
 } from "src/libraries/Constants.sol";
 import {UtilizationReference} from "../../utils/UtilizationReference.sol";
 import {PerpUtilizationLogic} from "src/libraries/PerpUtilizationLogic.sol";
+import {SignedFixedPointMathLib} from "src/libraries/SignedFixedPointMathLib.sol";
 import {AccountingToken} from "src/AccountingToken.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -31,6 +33,7 @@ import "src/libraries/Structs.sol";
 
 abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentHandler {
     using FixedPointMathLib for *;
+    using SignedFixedPointMathLib for int256;
 
     uint256 internal constant SOLVENCY_ROUNDING_TOLERANCE = 1024;
     int256 internal constant CLAIM_ROUNDING_TOLERANCE = 1;
@@ -317,12 +320,16 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         return store.makerUtilAllocationViolations() == 0 && store.utilizationObservationFailures() == 0;
     }
 
-    /// @dev USDC custody: every unit that entered the market is still held by the Perp or the controller, or left
-    /// through an accounted payout (measured by FlowAccounting from recipient wallet balances).
+    /// @dev All USDC ingress remains in custody or was paid to a recipient.
     function property_usdcConserved() internal view returns (bool) {
         uint256 held =
             SafeTransferLib.balanceOf(USDC, address(perp)) + SafeTransferLib.balanceOf(USDC, address(controller));
         return initialPerpUsdc + store.totalUsdcIn() == held + store.totalUsdcOut();
+    }
+
+    /// @dev Surplus claims preserve accounting and pay the requested recipient directly.
+    function property_claimSurplusCorrect() internal view returns (bool) {
+        return !store.claimSurplusMismatch();
     }
 
     /// @dev The pool never rests outside the swap band: sells stop at MIN_TICK's price (inclusive) and buys one
@@ -572,7 +579,7 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         FundingState memory expected;
         uint256[] memory active = store.activePositions();
         for (uint256 i; i < active.length; ++i) {
-            expected.baseX96 += perp.positions(active[i]).fundingBaseX96;
+            expected.baseX96 += int256(perp.positions(active[i]).delta.amount0()) * INT_Q96;
 
             Maker memory maker = perp.makerDetails(active[i]);
             if (maker.liquidity == 0) continue;
@@ -645,10 +652,11 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
     }
 
     /// @dev The health denominator is bracketed by the position's own balance sheet at the mark: never below its net
-    /// perp exposure, never above the larger of its assets (range inventory plus positive residual legs) and its
-    /// liabilities (negative residual legs), each priced once. A range that sold perps holds the proceeds as USD, so
-    /// counting the sold perps again double counts them. A stale beacon makes previewPosition revert; no action can
-    /// run then either, so those positions are skipped.
+    /// perp exposure or its perp debt, never above the larger of its assets (range inventory plus positive residual
+    /// legs) and its liabilities (negative residual legs), each priced once. A range that sold perps holds the proceeds
+    /// as USD, so counting the sold perps again double counts them. The debt is a floor because a rally sells every
+    /// perp the range still holds. A stale beacon makes previewPosition revert; no action can run then either, so
+    /// those positions are skipped.
     function property_valueWithinBalanceSheet() internal view returns (bool) {
         (, uint160 sqrtPrice,,) = perp.poolState();
         uint256[] memory active = store.activePositions();
@@ -684,6 +692,7 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
 
             if (pv.value > assets.max(liabilities)) return false;
             if (pv.value + 1 < netExposure) return false;
+            if (a0 < 0 && pv.value + 1 < perpLeg) return false;
         }
         return true;
     }

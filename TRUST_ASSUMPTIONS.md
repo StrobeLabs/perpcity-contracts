@@ -44,7 +44,12 @@ parameter change.
 ### 2.1 Liquidation ratio vs. price-impact band
 
 Liquidation eligibility is deliberately decided on the mark, never on the AMM price. The mark resists
-manipulation only as long as arbitrage keeps the pool near it (section 2.5).
+manipulation only as long as arbitrage keeps the pool near it (section 2.5). Maker value is the larger of live
+inventory and full perp debt, both at mark: a pool move cannot raise that value by more than it raises equity, so
+raw health cannot be pushed below its at-mark level while that level is at most 100%. The nominal maker
+liquidation fee subtracted in the eligibility check is computed from the range's inventory at the mark (clamped
+into the range), not from the live pool composition, so a trade cannot inflate that fee. Live equity and live
+value remain the health numerator and denominator; only the fee is mark-based.
 `liquidateTaker` subtracts the nominal liquidation fee (`fees.liqFee()` × closed value) from mark-based
 equity, then closes through `PerpAmmLogic.swap` inside the `sqrtPriceBounds` band (mark ± δ, relaxed only
 toward the mark). Swap fees and slippage come out of margin; the paid liquidation fee is capped at
@@ -319,11 +324,15 @@ normal close. Insurance alone does not guarantee liquidation liveness.
 
 ### 3.5 Size the withdrawal controller as the loss bound
 
-Every USDC payout from `Perp` goes through `releasePayout` and the market's `WithdrawalController`, so if the
+Accounted USDC payouts from `Perp` go through `releasePayout` and the market's `WithdrawalController`, so if the
 contract accounting is ever wrong, the controller is what bounds the outflow. A payout within the bucket
 leaves immediately; a larger one is escrowed in full as a claim and released after `challengeWindow` unless
 the guardian pauses it. `createPerp` accepts any `WithdrawalConfig`, and a large capacity or short window
-provides no protection. For every market:
+provides no protection.
+
+Governor-only `claimSurplus` bypasses these controls for unaccounted USDC. Its safety depends on accurate
+accounted TVL; it leaves margin, bad debt, and fee buckets unchanged and reverts when there is no surplus.
+For every market:
 
 ```text
 capacity + refillPerSecond × challengeWindow  <=  loss the market accepts before the guardian acts
@@ -410,10 +419,10 @@ residual value, including value arising from mark/AMM divergence.
 ### 4.5 Positive PnL and risk
 
 The initial-margin branch of `_checkActionHealth` uses `admissionEquity = settledMargin + min(pnl, 0)`, so
-unrealised profit can never fund new exposure, nor a withdrawal that does not reduce exposure. The repair
-branch uses full signed equity, so
-positive PnL may continue backing residual risk during a proportional reduction, including dust short
-backing after a maker-to-taker conversion.
+unrealised profit can never fund new exposure or any withdrawal. A withdrawal must meet the live initial-margin
+check and cannot use the repair branch. The repair branch (no new exposure and no withdrawal) uses full signed
+equity, so positive PnL may continue backing residual risk during a pure reduction or deposit, including dust
+short backing after a maker-to-taker conversion.
 
 ### 4.6 Beacon semantics
 
@@ -447,6 +456,9 @@ Every V4 liquidity change can round token0 against the maker: additions round th
 round the amount returned down. Repeated partial removals, additions, or liquidations can therefore accumulate
 a residual perp balance even when the maker did not deliberately take that exposure. The residue is bounded per
 liquidity change, but not by one fixed atom across the lifetime of a position.
+
+Funding reads the raw perp balance, so this residue pays and receives funding with the rest of the position. Its
+counterpart is pool dust, and the funding correction socializes that unmatched exposure across makers.
 
 The same dust affects every full exit, not only the last maker's. An `adjustMaker` call that removes all
 liquidity usually converts the position into a taker holding a few wei of perps and the remaining margin.

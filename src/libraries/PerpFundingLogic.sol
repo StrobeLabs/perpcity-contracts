@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Q192} from "./Constants.sol";
-import {FundingState, Position, Cumulatives} from "./Structs.sol";
+import {INT_Q96, Q192} from "./Constants.sol";
+import {FundingState, Cumulatives} from "./Structs.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {SignedFixedPointMathLib} from "./SignedFixedPointMathLib.sol";
 
-/// @dev Funding has its own fractional inventory ledger. Raw pool deltas continue to determine PnL and
-/// execution. A single inverse-price basis makes inventory exactly additive across liquidity fragments.
+/// @dev Positions fund on their raw perp balance. Maker range inventory has its own fractional ledger, and a single
+/// inverse-price basis makes it exactly additive across liquidity fragments.
 /// The aggregate exposure discrepancy is reconciled across all maker liquidity on every accrual, with
 /// rounding toward positive assessments. No position iteration or settlement-order-dependent pot is used.
 library PerpFundingLogic {
@@ -35,33 +35,26 @@ library PerpFundingLogic {
                                      INVENTORY
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @dev Adds an exact funded-base change to both the position and aggregate ledgers.
-    function changeBase(FundingState storage state, Position memory pos, int256 baseDeltaX96) internal {
-        pos.fundingBaseX96 += baseDeltaX96;
-        state.baseX96 += baseDeltaX96;
+    /// @dev Adds a raw perp-balance change to the aggregate funded base.
+    function changeBase(FundingState storage state, int128 perpDelta) internal {
+        state.baseX96 += int256(perpDelta) * INT_Q96;
     }
 
-    /// @dev Settle the old position before calling. Returns the funded-base change paired with the
-    /// aggregate inventory change. Repeated liquidity changes therefore cannot generate funded exposure.
+    /// @dev Settle the old position before calling. Books the raw perp delta V4 settled and the exact inventory the
+    /// liquidity moved; their rounding gap is dust the correction socializes across makers.
     function changeLiquidity(
         FundingState storage state,
         uint160 sqrtPrice,
         uint160 sqrtLower,
         uint160 sqrtUpper,
-        int128 liquidityDelta
-    ) internal returns (int256 baseDeltaX96) {
-        if (liquidityDelta == 0) return 0;
-        int256 inventoryDelta = int256(liquidityDelta) * inventoryPerLiquidityX96(sqrtPrice, sqrtLower, sqrtUpper);
-        baseDeltaX96 = -inventoryDelta;
-        state.baseX96 += baseDeltaX96;
-        state.inventoryX96 += inventoryDelta;
+        int128 liquidityDelta,
+        int128 perpDelta
+    ) internal {
+        changeBase(state, perpDelta);
+        if (liquidityDelta == 0) return;
+        state.inventoryX96 += int256(liquidityDelta) * inventoryPerLiquidityX96(sqrtPrice, sqrtLower, sqrtUpper);
         if (liquidityDelta > 0) state.makerLiquidity += int256(liquidityDelta).toUint256();
         else state.makerLiquidity -= (-int256(liquidityDelta)).toUint256();
-    }
-
-    /// @dev Removes a closing position's residual fractional base after its final funding settlement.
-    function clearBase(FundingState storage state, int256 fundingBaseX96) internal {
-        state.baseX96 -= fundingBaseX96;
     }
 
     /// @dev Exact change in the quantized inventory basis over a swap segment with constant liquidity.
@@ -87,7 +80,7 @@ library PerpFundingLogic {
 
         int256 exposureX96 = state.baseX96 + state.inventoryX96;
         if (state.makerLiquidity == 0) {
-            // Capacity rules prohibit nonzero taker OI without makers; the final close clears the ledger.
+            // Capacity rules prohibit nonzero taker OI without makers, so no position holds perps.
             assert(exposureX96 == 0);
             return;
         }

@@ -70,15 +70,17 @@
 
 25. Position transitions: closed $`\not\to`$ active, as on-chain owned ids = the store's active set
 
-26. Position value, per active position: netExposure $`\le`$ value $`\le`$ max(assets, liabilities), with
-    (a0, a1) = delta and (perps, usd) = the range inventory at the pool price (0 for takers):
+26. Position value, per active position: max(netExposure, perpDebt) $`\le`$ value $`\le`$ max(assets, liabilities),
+    with (a0, a1) = delta and (perps, usd) = the range inventory at the pool price (0 for takers):
     - netExposure = |a0 + perps| $`\cdot`$ mark
+    - perpDebt = max(-a0, 0) $`\cdot`$ mark
     - assets = perps $`\cdot`$ mark + usd + max(a0, 0) $`\cdot`$ mark + max(a1, 0)
     - liabilities = max(-a0, 0) $`\cdot`$ mark + max(-a1, 0)
 
 27. $`\sum`$ active positions' preview equity $`\le`$ totalMargin + badDebt + 1 USDC atom.
 
-28. FundingState equals the sum of active positions' funding bases, maker inventory, and maker liquidity.
+28. FundingState equals the sum of active positions' raw perp balances (times $2^{96}$), maker inventory, and
+    maker liquidity.
 
 29. Settled + pending utilization charges reconcile with maker claim deltas and realized + pending reserve claims.
     A dedicated `touch()` and post-touch checkpoints isolate utilization from historical earnings and swap fees.
@@ -94,3 +96,6 @@
       `4 * activeMakerCount + 3` atoms per side from segment and final-claim floors; it may exceed the sum of
       separately floored side shares by at most one atom per contributing side, including checkpoint carry
     - comparing each maker independently detects misrouting between eligible makers even when total rewards conserve
+
+31. `claimSurplus` transfers exactly the surplus to its recipient, preserves accounting and controller state,
+    and reverts with `NoSurplus` when none exists.
