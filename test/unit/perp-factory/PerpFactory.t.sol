@@ -23,9 +23,77 @@ import {IPerpFactory} from "../../../src/interfaces/IPerpFactory.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
 import {POOL_MANAGER, Q96, MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96} from "../../../src/libraries/Constants.sol";
 import {console2} from "forge-std/console2.sol";
+import {PerpV2, WrongUUIDImplementation} from "../../mocks/PerpV2.sol";
+import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 
 contract CreatePerpTest is Base {
     using SafeTransferLib for address;
+
+    event PerpImplementationSet(address indexed previousImplementation, address indexed implementation);
+
+    function test_setPerpImplementation_OnlyChangesNewMarkets() public {
+        address previousImplementation = PERP_FACTORY.PERP_IMPLEMENTATION();
+        Perp existing = Perp(
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT)
+        );
+        PerpV2 implementation = new PerpV2();
+        vm.expectEmit(true, true, false, true, address(PERP_FACTORY));
+        emit PerpImplementationSet(previousImplementation, address(implementation));
+        vm.prank(CORE_OWNER);
+        PERP_FACTORY.setPerpImplementation(address(implementation));
+
+        Perp created = Perp(
+            PERP_FACTORY.createPerp(
+                MAKER_1_HOLDER, "New Market", "NEW", PERP_TOKEN_URI, modules, EMA_WINDOW, bytes32("new-market")
+            )
+        );
+        assertEq(PERP_FACTORY.PERP_IMPLEMENTATION(), address(implementation));
+        assertEq(
+            address(uint160(uint256(vm.load(address(existing), ERC1967Utils.IMPLEMENTATION_SLOT)))),
+            previousImplementation
+        );
+        assertEq(
+            address(uint160(uint256(vm.load(address(created), ERC1967Utils.IMPLEMENTATION_SLOT)))),
+            address(implementation)
+        );
+        assertEq(created.owner(), MAKER_1_HOLDER);
+        assertEq(created.name(), "New Market");
+        assertTrue(PERP_FACTORY.perps(address(created)));
+        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(created.POOL_ID()), address(created));
+    }
+
+    function test_setPerpImplementation_FollowsProtocolOwnership() public {
+        address previousImplementation = PERP_FACTORY.PERP_IMPLEMENTATION();
+        PerpV2 implementation = new PerpV2();
+        vm.prank(PERP_OWNER);
+        vm.expectRevert(IPerpFactory.NotProtocolOwner.selector);
+        PERP_FACTORY.setPerpImplementation(address(implementation));
+        assertEq(PERP_FACTORY.PERP_IMPLEMENTATION(), previousImplementation);
+
+        vm.prank(CORE_OWNER);
+        PROTOCOL_FEE_MANAGER.transferOwnership(MAKER_1_HOLDER);
+        vm.prank(CORE_OWNER);
+        vm.expectRevert(IPerpFactory.NotProtocolOwner.selector);
+        PERP_FACTORY.setPerpImplementation(address(implementation));
+        assertEq(PERP_FACTORY.PERP_IMPLEMENTATION(), previousImplementation);
+        vm.prank(MAKER_1_HOLDER);
+        PERP_FACTORY.setPerpImplementation(address(implementation));
+        assertEq(PERP_FACTORY.PERP_IMPLEMENTATION(), address(implementation));
+    }
+
+    function test_setPerpImplementation_Reverts_InvalidImplementation() public {
+        address previousImplementation = PERP_FACTORY.PERP_IMPLEMENTATION();
+        address proxy =
+            PERP_FACTORY.createPerp(PERP_OWNER, PERP_NAME, PERP_SYMBOL, PERP_TOKEN_URI, modules, EMA_WINDOW, PERP_SALT);
+        address[5] memory invalid =
+            [address(0), PERP_OWNER, address(ACCOUNTING_TOKEN_IMPL), address(new WrongUUIDImplementation()), proxy];
+        for (uint256 i; i < invalid.length; ++i) {
+            vm.prank(CORE_OWNER);
+            vm.expectRevert(IPerpFactory.InvalidPerpImplementation.selector);
+            PERP_FACTORY.setPerpImplementation(invalid[i]);
+            assertEq(PERP_FACTORY.PERP_IMPLEMENTATION(), previousImplementation);
+        }
+    }
 
     function test_createPerp() public {
         uint256 gasBefore = gasleft();

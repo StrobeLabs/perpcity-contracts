@@ -13,7 +13,7 @@ import "../src/libraries/Structs.sol";
 contract DeployPerpProxy is Script {
     /// @notice Creates a complete market using the configured factory and market parameters.
     /// @return proxy The initialized market proxy.
-    /// @return implementation The factory's shared initial implementation.
+    /// @return implementation The implementation currently selected by the factory for new markets.
     function run() public returns (address proxy, address implementation) {
         PerpFactory factory = PerpFactory(vm.envAddress("PERP_FACTORY"));
         Modules memory modules = Modules({

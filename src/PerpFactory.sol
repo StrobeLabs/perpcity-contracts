@@ -17,6 +17,7 @@ import {IAccountingToken} from "./interfaces/IAccountingToken.sol";
 import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {Q96, MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96, TICK_SPACING, POOL_MANAGER} from "./libraries/Constants.sol";
+import {Ownable} from "@solady/src/auth/Ownable.sol";
 
 /// @dev OVERVIEW
 /// This contract is the factory for perp markets. It creates new markets and records which markets were created by the
@@ -35,8 +36,8 @@ contract PerpFactory is IPerpFactory {
     IProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER;
     address public immutable PERP_GUARD_HOOK;
 
-    /// @notice The initial UUPS implementation used for new markets. Existing markets upgrade independently.
-    address public immutable PERP_IMPLEMENTATION;
+    /// @notice The current UUPS implementation used for new markets. Existing markets upgrade independently.
+    address public PERP_IMPLEMENTATION;
 
     mapping(address => bool) public perps;
 
@@ -46,14 +47,28 @@ contract PerpFactory is IPerpFactory {
         address perpGuardHook,
         address perpImplementation
     ) {
-        require(
-            IERC1822Proxiable(perpImplementation).proxiableUUID() == ERC1967Utils.IMPLEMENTATION_SLOT,
-            InvalidPerpImplementation()
-        );
-        PERP_IMPLEMENTATION = perpImplementation;
+        _setPerpImplementation(perpImplementation);
         ACCOUNTING_TOKEN_IMPL = accountingTokenImpl;
         PROTOCOL_FEE_MANAGER = protocolFeeManager;
         PERP_GUARD_HOOK = perpGuardHook;
+    }
+
+    /// @inheritdoc IPerpFactory
+    function setPerpImplementation(address implementation) external {
+        require(msg.sender == Ownable(address(PROTOCOL_FEE_MANAGER)).owner(), NotProtocolOwner());
+        _setPerpImplementation(implementation);
+    }
+
+    function _setPerpImplementation(address implementation) internal {
+        require(implementation.code.length != 0, InvalidPerpImplementation());
+        try IERC1822Proxiable(implementation).proxiableUUID() returns (bytes32 slot) {
+            require(slot == ERC1967Utils.IMPLEMENTATION_SLOT, InvalidPerpImplementation());
+        } catch {
+            revert InvalidPerpImplementation();
+        }
+        address previousImplementation = PERP_IMPLEMENTATION;
+        PERP_IMPLEMENTATION = implementation;
+        emit PerpImplementationSet(previousImplementation, implementation);
     }
 
     /// @inheritdoc IPerpFactory
