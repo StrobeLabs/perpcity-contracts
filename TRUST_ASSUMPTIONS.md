@@ -429,6 +429,21 @@ check and cannot use the repair branch. The repair branch (no new exposure and n
 equity, so positive PnL may continue backing residual risk during a pure reduction or deposit, including dust
 short backing after a maker-to-taker conversion.
 
+Taker adjustments keep that rule honest by moving quote into margin before the gate (`PerpLogic._foldedQuote`,
+emitted as `QuoteFolded`): a flip folds the realized PnL of the closed leg, a partial reduce or partial
+liquidation folds the loss its closed slice locks in, and an increase whose fill and existing leg disagree in
+sign at the mark folds the losing side's mark PnL. Folds never change equity, liquidation eligibility, or close
+payouts. Three consequences are intended:
+
+- The increase fold treats a mark loss as realized. A later recovery does not reverse it, so admission can stay
+  stricter than a fresh position's until a full close resets the basis. It is never looser, and reductions and
+  deposits keep the repair branch.
+- The reduce fold is capped at margin so an underwater position can still reduce. The part above margin stays
+  in the quote leg; with the price-impact band below the taker liquidation ratio, that only happens to a
+  position that is already liquidatable.
+- Folds lower stored margin, so a later partial liquidation can revert with `NegativeMargin` in states where the
+  unfolded split would proceed. Full liquidation settles on equity and is unaffected.
+
 ### 4.6 Beacon semantics
 
 - **`updatedAt` is the on-chain processing time.** `StandaloneBeacon` and `MemberBeacon` stamp

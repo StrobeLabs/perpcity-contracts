@@ -165,6 +165,12 @@ interface IPerp {
     /// MarginTransferred, the last totalMargin-bearing event in a transaction is the final total.
     event SwapFeesRemovedFromMargin(uint256 feeAmount, uint128 totalMargin);
 
+    /// @dev Emitted when a taker adjustment or partial liquidation moves quote from the position's delta into its
+    /// margin so admission counts a loss that a favourable fill could otherwise net out (PerpLogic._foldedQuote).
+    /// `amount` is added to margin and subtracted from the quote leg: negative for a folded loss, positive for a
+    /// flip whose closed leg realized a gain. Equity is unchanged.
+    event QuoteFolded(uint256 posId, int256 amount);
+
     event TakerAdjusted(
         uint256 posId, address indexed owner, int128 marginDelta, SwapResult sr, int256 funding, uint256 utilFees
     );
