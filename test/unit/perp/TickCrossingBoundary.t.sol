@@ -11,6 +11,7 @@ import {IFunding} from "../../../src/interfaces/modules/IFunding.sol";
 import {FlatFees} from "../../utils/PerpTestModules.sol";
 import "../../../src/libraries/Constants.sol";
 import "../../../src/libraries/Structs.sol";
+import {Vm} from "forge-std/Vm.sol";
 
 contract TickCrossingBoundaryTest is Base {
     using SafeTransferLib for address;
@@ -69,6 +70,7 @@ contract TickCrossingBoundaryTest is Base {
         deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
         vm.startPrank(TAKER_1_OPENER);
         USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        vm.recordLogs();
         perp.openTaker(OpenTakerParams(TAKER_1_HOLDER, TAKER_1_MARGIN, amount, amount < 0 ? 0 : MAX_AMT1_IN));
         vm.stopPrank();
         (int24 endingTick,,,) = perp.poolState();
@@ -76,9 +78,26 @@ contract TickCrossingBoundaryTest is Base {
         else if (direction > 0) assertGt(endingTick, BOUNDARY, "swap moves upward from the starting boundary");
         else assertEq(endingTick, BOUNDARY, "small swap stays above the boundary");
 
+        _assertTicksCrossedEvent(endingTick, amount < 0);
         _settleMakers();
         assertEq(perp.positions(makerA).margin, expectedA, "below-boundary maker keeps its accrued funding");
         assertEq(perp.positions(makerB).margin, expectedB, "above-boundary maker keeps its accrued funding");
+    }
+
+    function _assertTicksCrossedEvent(int24 endingTick, bool zeroForOne) internal {
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        uint256 count;
+        for (uint256 i; i < logs.length; i++) {
+            if (logs[i].emitter != address(perp) || logs[i].topics[0] != keccak256("TicksCrossed(int24,int24,bool)")) {
+                continue;
+            }
+            (int24 start, int24 end, bool direction) = abi.decode(logs[i].data, (int24, int24, bool));
+            assertEq(start, BOUNDARY, "event reports the original starting tick");
+            assertEq(end, endingTick, "event reports the pool's ending tick");
+            assertEq(direction, zeroForOne, "event reports the swap direction");
+            count++;
+        }
+        assertEq(count, endingTick == BOUNDARY ? 0 : 1, "event fires only when the pool tick changes");
     }
 
     function _openMaker(address opener, address holder, int24 lower, int24 upper) internal returns (uint256 posId) {

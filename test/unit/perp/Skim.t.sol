@@ -11,7 +11,7 @@ import "../../../src/libraries/Structs.sol";
 import "../../../src/libraries/Errors.sol";
 import "../../../src/libraries/Events.sol";
 
-abstract contract ClaimSurplusBaseTest is Base {
+abstract contract SkimBaseTest is Base {
     using SafeTransferLib for address;
 
     Perp internal perp;
@@ -77,12 +77,12 @@ abstract contract ClaimSurplusBaseTest is Base {
         bytes32 booksBefore = _books();
         _gift(giftAmount);
         uint256 surplus = USDC.balanceOf(address(perp)) - accounted;
-        bytes memory data = abi.encodeCall(Perp.claimSurplus, (FEE_RECIPIENT));
+        bytes memory data = abi.encodeCall(Perp.skim, (FEE_RECIPIENT));
         _submit(data);
         skip(perp.timelock());
         vm.expectEmit(true, false, false, true, address(perp));
         emit SurplusRecovered(FEE_RECIPIENT, surplus);
-        assertEq(perp.claimSurplus(FEE_RECIPIENT), surplus);
+        assertEq(perp.skim(FEE_RECIPIENT), surplus);
         assertEq(USDC.balanceOf(FEE_RECIPIENT), recipientBefore + surplus);
         assertEq(USDC.balanceOf(address(perp)), accounted, "recorded collateral and fees stay in the market");
         assertEq(_books(), booksBefore, "recovery leaves all market accounting unchanged");
@@ -90,18 +90,18 @@ abstract contract ClaimSurplusBaseTest is Base {
     }
 }
 
-contract ClaimSurplusFuzzTest is ClaimSurplusBaseTest {
+contract SkimFuzzTest is SkimBaseTest {
     /// forge-config: default.fuzz.runs = 256
     /// forge-config: ci.fuzz.runs = 1024
-    function testFuzz_claimSurplus_LeavesAccountedFunds(uint256 amount) public {
+    function testFuzz_skim_LeavesAccountedFunds(uint256 amount) public {
         _assertRecovery(bound(amount, 1, 1_000_000e6));
     }
 }
 
-contract ClaimSurplusTest is ClaimSurplusBaseTest {
+contract SkimTest is SkimBaseTest {
     using SafeTransferLib for address;
 
-    function test_claimSurplus_ProtectsMarginAndEveryFeeBucket() public {
+    function test_skim_ProtectsMarginAndEveryFeeBucket() public {
         FeeFund memory fees = perp.feeFund();
         assertGt(perp.solvencyState().totalMargin, 0);
         assertGt(fees.insurance, 0);
@@ -111,79 +111,79 @@ contract ClaimSurplusTest is ClaimSurplusBaseTest {
         _assertRecovery(1_000e6);
     }
 
-    function test_claimSurplus_OneAtom() public {
+    function test_skim_OneAtom() public {
         _assertRecovery(1);
     }
 
-    function test_claimSurplus_AboveUint128Max() public {
+    function test_skim_AboveUint128Max() public {
         _assertRecovery(uint256(type(uint128).max) + 1);
     }
 
-    function test_claimSurplus_Reverts_WithoutSubmission() public {
+    function test_skim_Reverts_WithoutSubmission() public {
         _gift(1e6);
         vm.expectRevert(DataNotTimelocked.selector);
         vm.prank(PERP_OWNER);
-        perp.claimSurplus(FEE_RECIPIENT);
+        perp.skim(FEE_RECIPIENT);
         vm.expectRevert(Ownable.Unauthorized.selector);
-        perp.submit(abi.encodeCall(Perp.claimSurplus, (FEE_RECIPIENT)));
+        perp.submit(abi.encodeCall(Perp.skim, (FEE_RECIPIENT)));
     }
 
-    function test_claimSurplus_RequiresDelayAndExactRecipient() public {
+    function test_skim_RequiresDelayAndExactRecipient() public {
         _gift(1e6);
-        bytes memory data = abi.encodeCall(Perp.claimSurplus, (FEE_RECIPIENT));
+        bytes memory data = abi.encodeCall(Perp.skim, (FEE_RECIPIENT));
         _submit(data);
         vm.expectRevert(TimelockNotExpired.selector);
-        perp.claimSurplus(FEE_RECIPIENT);
+        perp.skim(FEE_RECIPIENT);
         skip(perp.timelock());
         vm.expectRevert(DataNotTimelocked.selector);
-        perp.claimSurplus(MAKER_1_HOLDER);
-        assertEq(perp.claimSurplus(FEE_RECIPIENT), 1e6);
+        perp.skim(MAKER_1_HOLDER);
+        assertEq(perp.skim(FEE_RECIPIENT), 1e6);
         vm.expectRevert(DataNotTimelocked.selector);
-        perp.claimSurplus(FEE_RECIPIENT);
+        perp.skim(FEE_RECIPIENT);
     }
 
-    function test_claimSurplus_Reverts_NoSurplus() public {
-        _submit(abi.encodeCall(Perp.claimSurplus, (FEE_RECIPIENT)));
+    function test_skim_Reverts_NoSurplus() public {
+        _submit(abi.encodeCall(Perp.skim, (FEE_RECIPIENT)));
         skip(perp.timelock());
         vm.expectRevert(NoSurplus.selector);
-        perp.claimSurplus(FEE_RECIPIENT);
+        perp.skim(FEE_RECIPIENT);
     }
 
-    function test_claimSurplus_Reverts_BalanceBelowAccounted() public {
+    function test_skim_Reverts_BalanceBelowAccounted() public {
         deal(USDC, address(perp), _accounted() - 1);
-        _submit(abi.encodeCall(Perp.claimSurplus, (FEE_RECIPIENT)));
+        _submit(abi.encodeCall(Perp.skim, (FEE_RECIPIENT)));
         skip(perp.timelock());
         vm.expectRevert(NoSurplus.selector);
-        perp.claimSurplus(FEE_RECIPIENT);
+        perp.skim(FEE_RECIPIENT);
     }
 
-    function test_claimSurplus_Reverts_ZeroRecipient() public {
+    function test_skim_Reverts_ZeroRecipient() public {
         _gift(1e6);
-        _submit(abi.encodeCall(Perp.claimSurplus, (address(0))));
+        _submit(abi.encodeCall(Perp.skim, (address(0))));
         skip(perp.timelock());
         vm.expectRevert(ZeroAddress.selector);
-        perp.claimSurplus(address(0));
+        perp.skim(address(0));
     }
 
-    function test_claimSurplus_Reverts_Abdicated() public {
+    function test_skim_Reverts_Abdicated() public {
         _gift(1e6);
-        _submit(abi.encodeCall(Perp.abdicate, (Perp.claimSurplus.selector)));
+        _submit(abi.encodeCall(Perp.abdicate, (Perp.skim.selector)));
         skip(perp.timelock());
-        perp.abdicate(Perp.claimSurplus.selector);
-        _submit(abi.encodeCall(Perp.claimSurplus, (FEE_RECIPIENT)));
+        perp.abdicate(Perp.skim.selector);
+        _submit(abi.encodeCall(Perp.skim, (FEE_RECIPIENT)));
         skip(perp.timelock());
         vm.expectRevert(Abdicated.selector);
-        perp.claimSurplus(FEE_RECIPIENT);
+        perp.skim(FEE_RECIPIENT);
     }
 
-    function test_claimSurplus_WhileBeaconUnreadable() public {
+    function test_skim_WhileBeaconUnreadable() public {
         vm.mockCallRevert(address(modules.beacon), abi.encodeWithSignature("index()"), abi.encode("unavailable"));
         _assertRecovery(1e6);
     }
 
-    function test_claimSurplus_RevertingTransferPreservesAccountingAndSubmission() public {
+    function test_skim_RevertingTransferPreservesAccountingAndSubmission() public {
         _gift(1e6);
-        bytes memory data = abi.encodeCall(Perp.claimSurplus, (FEE_RECIPIENT));
+        bytes memory data = abi.encodeCall(Perp.skim, (FEE_RECIPIENT));
         _submit(data);
         skip(perp.timelock());
         bytes32 booksBefore = _books();
@@ -191,14 +191,14 @@ contract ClaimSurplusTest is ClaimSurplusBaseTest {
         uint256 readyAt = perp.executableAt(data);
         vm.mockCall(USDC, abi.encodeWithSignature("transfer(address,uint256)", FEE_RECIPIENT, 1e6), abi.encode(false));
         vm.expectRevert(SafeTransferLib.TransferFailed.selector);
-        perp.claimSurplus(FEE_RECIPIENT);
+        perp.skim(FEE_RECIPIENT);
         assertEq(_books(), booksBefore);
         assertEq(USDC.balanceOf(address(perp)), balanceBefore);
         assertEq(USDC.balanceOf(FEE_RECIPIENT), 0);
         assertEq(perp.executableAt(data), readyAt);
     }
 
-    function test_claimSurplus_DoesNotUseBadDebtToDiscountAccountedFunds() public {
+    function test_skim_DoesNotUseBadDebtToDiscountAccountedFunds() public {
         vm.mockCall(address(FUNDING), abi.encodeWithSelector(IFunding.funding.selector), abi.encode(int88(1000e18)));
         vm.prank(MAKER_1_HOLDER);
         perp.adjustMaker(AdjustMakerParams(makerId, 0, 0, 0, 0));
