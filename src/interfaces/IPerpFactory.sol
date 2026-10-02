@@ -7,6 +7,11 @@ import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 /// @title IPerpFactory
 /// @notice Interface for the PerpFactory contract.
 interface IPerpFactory {
+    /// @notice Emitted when the implementation used for new markets is set.
+    /// @param previousImplementation The previous implementation, or zero during factory construction.
+    /// @param implementation The implementation used for subsequent market creation.
+    event PerpImplementationSet(address indexed previousImplementation, address indexed implementation);
+
     /// @notice Emitted when a new perp is created.
     /// @param perp The address of the new perp.
     /// @param poolId The Uniswap V4 pool ID of the new perp.
@@ -35,6 +40,12 @@ interface IPerpFactory {
         string tokenUri
     );
 
+    /// @notice Thrown when the supplied implementation is not UUPS-compatible.
+    error InvalidPerpImplementation();
+
+    /// @notice Thrown when the caller is not the current owner of the protocol fee manager.
+    error NotProtocolOwner();
+
     /// @notice Thrown when callback is attempted by any caller other than the PoolManager contract.
     error NotPoolManager();
     /// @notice Thrown when the starting square root price is less than MIN_SQRT_PRICE_X96.
@@ -43,6 +54,11 @@ interface IPerpFactory {
     error StartingPriceTooHigh();
     /// @notice Thrown when the EMA window is 0.
     error EmaWindowTooLow();
+
+    /// @notice Sets the implementation used to create new market proxies.
+    /// @dev Only the current ProtocolFeeManager owner may call this function. Existing markets are unaffected.
+    /// @param implementation A deployed UUPS implementation compatible with Perp initialization.
+    function setPerpImplementation(address implementation) external;
 
     /// @notice Creates a new perp.
     /// @param owner The initial owner of the perp.
