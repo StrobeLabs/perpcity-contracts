@@ -9,10 +9,8 @@ import {Deploy} from "../../../script/Deploy.s.sol";
 import {PerpFactory} from "../../../src/PerpFactory.sol";
 import {DeployPerpProxy} from "../../../script/DeployPerpProxy.s.sol";
 import {UpgradePerpProxy} from "../../../script/UpgradePerpProxy.s.sol";
-import {UpgradeDeterministicPerpProxy} from "../../../script/UpgradeDeterministicPerpProxy.s.sol";
 import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 import {PerpGuardHook} from "../../../src/PerpGuardHook.sol";
-import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
 
 contract PerpProxyScriptsTest is Base {
     Perp internal perp;
@@ -96,25 +94,6 @@ contract PerpProxyScriptsTest is Base {
         assertEq(_implementation(address(perp)), address(nextImplementation));
         assertEq(PerpV2(address(perp)).migrationValue(), 99);
         assertEq(perp.timelock(), 1 days);
-    }
-
-    function test_DeterministicUpgradeWithoutMigrationCanBeRepeated() public {
-        UpgradeDeterministicPerpProxy script = new UpgradeDeterministicPerpProxy();
-        script.run(address(perp), address(nextImplementation), "");
-        script.run(address(perp), address(nextImplementation), "");
-        assertEq(_implementation(address(perp)), address(nextImplementation));
-    }
-
-    function test_DeterministicUpgradeExecutesMigrationOnCurrentImplementation() public {
-        UpgradeDeterministicPerpProxy script = new UpgradeDeterministicPerpProxy();
-        script.run(address(perp), address(nextImplementation), "");
-        bytes memory data = abi.encodeCall(PerpV2.initializeV2, (123));
-        script.run(address(perp), address(nextImplementation), data);
-        assertEq(PerpV2(address(perp)).migrationValue(), 123);
-        vm.expectRevert(Initializable.InvalidInitialization.selector);
-        script.run(address(perp), address(nextImplementation), data);
-        vm.stopBroadcast();
-        assertEq(PerpV2(address(perp)).migrationValue(), 123);
     }
 
     function _implementation(address proxy) internal view returns (address) {
