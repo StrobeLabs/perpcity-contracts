@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {Vm} from "forge-std/Vm.sol";
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "../../../src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
@@ -213,6 +214,7 @@ contract AdjustMakerTest is Base {
             amt1Limit: MIN_AMT1_OUT
         });
 
+        vm.recordLogs();
         vm.prank(MAKER_1_HOLDER);
         perp.adjustMaker(adjustMaker1Params);
 
@@ -222,7 +224,24 @@ contract AdjustMakerTest is Base {
 
         assertEq(convertedPosAfter.liqMarginRatio, liqMrBefore);
         assertEq(convertedPosAfter.backstopMarginRatio, backstopMrBefore);
-        assertEq(convertedPosAfter.delta.amount1(), 0);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        bool foundConversion;
+        for (uint256 i; i < logs.length; ++i) {
+            if (
+                logs[i].emitter == address(perp)
+                    && logs[i].topics[0] == keccak256("MakerConverted(uint256,int256,uint256,uint256,uint256)")
+            ) {
+                foundConversion = true;
+                (, int256 funding, uint256 longUtil, uint256 shortUtil, uint256 lpFees) =
+                    abi.decode(logs[i].data, (uint256, int256, uint256, uint256, uint256));
+                assertEq(
+                    int256(uint256(convertedPosAfter.margin)),
+                    int256(uint256(maker1PosBefore.margin)) + int256(lpFees + longUtil + shortUtil) - funding
+                );
+            }
+        }
+        assertTrue(foundConversion, "conversion must emit its settlement details");
+        assertGt(convertedPosAfter.delta.amount1(), 0, "residual quote asset stays in delta");
         assertEq(convertedMakerDetailsAfter.liquidity, 0);
         assertNotEq(convertedTakerDetailsAfter.lastLongUtilPaymentsX96, 0);
         assertNotEq(convertedTakerDetailsAfter.lastShortUtilPaymentsX96, 0);

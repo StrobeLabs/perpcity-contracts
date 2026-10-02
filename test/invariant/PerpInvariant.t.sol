@@ -68,6 +68,14 @@ contract PerpInvariantTest is Base {
         assertLe(shortfall, SOLVENCY_ROUNDING_TOLERANCE, "perp USDC short of obligations beyond rounding tolerance");
     }
 
+    /// @dev Every USDC atom is represented by a cash bucket; this handler does not generate direct gifts.
+    function invariant_cashBucketsMatchBalance() public view {
+        FeeFund memory fund = perp.feeFund();
+        uint256 accounted =
+            uint256(perp.solvencyState().totalMargin) + fund.insurance + fund.creatorFees + fund.protocolFees;
+        assertEq(accounted, SafeTransferLib.balanceOf(USDC, address(perp)), "cash was orphaned or counted twice");
+    }
+
     /// @dev Capacity bound: open interest never exceeds available capacity.
     function invariant_capacity_geq_oi() public view {
         OpenInterest memory oi = perp.openInterest();
