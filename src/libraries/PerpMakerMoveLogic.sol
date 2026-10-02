@@ -51,11 +51,11 @@ library PerpMakerMoveLogic {
         require(p.marginDelta >= 0 || pos.margin.toInt256() >= INT_MIN_OPENING_MARGIN, Errors.MarginTooLow());
         PerpLogic.transferMargin(s, p.marginDelta, msg.sender);
 
-        // Debit funding geometry on the old bounds, then remove pool liquidity. Never enter convert here.
-        pos.fundingBaseX96 += PerpFundingLogic.changeLiquidity(
-            s.fundingState, snap.sqrtAmmPrice, oldSqrtPl, oldSqrtPu, -oldLiquidity.toInt128()
-        );
+        // Remove the old range, then book its raw pool delta and exact funding geometry. Never convert mid-move.
         Delta removeDelta = PerpAmmLogic.modifyLiquidity(p.posId, oldLower, oldUpper, -oldLiquidity.toInt128());
+        PerpFundingLogic.changeLiquidity(
+            s.fundingState, snap.sqrtAmmPrice, oldSqrtPl, oldSqrtPu, -oldLiquidity.toInt128(), removeDelta.amount0()
+        );
         PerpLogic.checkMakerAmountLimits(-oldLiquidity.toInt128(), removeDelta, p.removeAmt0Min, p.removeAmt1Min);
         PerpLogic.deleteTicks(s, poolId, oldLower, oldUpper);
 
@@ -67,8 +67,8 @@ library PerpMakerMoveLogic {
         Delta addDelta = PerpAmmLogic.modifyLiquidity(p.posId, p.tickLower, p.tickUpper, p.liquidity.toInt128());
         PerpLogic.checkMakerAmountLimits(p.liquidity.toInt128(), addDelta, p.addAmt0Max, p.addAmt1Max);
 
-        pos.fundingBaseX96 += PerpFundingLogic.changeLiquidity(
-            s.fundingState, snap.sqrtAmmPrice, newSqrtPl, newSqrtPu, p.liquidity.toInt128()
+        PerpFundingLogic.changeLiquidity(
+            s.fundingState, snap.sqrtAmmPrice, newSqrtPl, newSqrtPu, p.liquidity.toInt128(), addDelta.amount0()
         );
 
         (uint256 removeLongX64, uint256 removeShortX64) =

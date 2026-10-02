@@ -4,7 +4,21 @@ pragma solidity 0.8.30;
 import {IMarginRatios} from "src/interfaces/modules/IMarginRatios.sol";
 import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
 import {IFees} from "src/interfaces/modules/IFees.sol";
+import {IFunding} from "src/interfaces/modules/IFunding.sol";
 import {PricePair} from "src/libraries/Structs.sol";
+
+/// @dev Price-independent funding rate; call Perp.touch() after setRate so the market caches it.
+contract SettableFunding is IFunding {
+    int88 public rate;
+
+    function setRate(int88 rate_) external {
+        rate = rate_;
+    }
+
+    function funding(PricePair memory, PricePair memory, uint256) external view returns (int88) {
+        return rate;
+    }
+}
 
 contract FlatMarginRatios is IMarginRatios {
     uint24 internal immutable _makerInit;

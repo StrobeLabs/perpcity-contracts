@@ -16,9 +16,9 @@ it alongside any change here.
 module set; the pool id is passed in as a bare argument (immutables are unreadable under delegatecall).
 Per-position state is split across three mappings keyed by the same `posId`:
 
-- `positions[id]` — `Position`: signed `delta` (perp/USD inventory or debt), `margin`,
-  `lastCumlFundingX96`, and the X96 fractional `fundingBaseX96` ledger. `delta` remains the raw V4 balance used
-  for execution, PnL, and capacity; margin ratios are never stored on positions.
+- `positions[id]` — `Position`: signed `delta` (perp/USD inventory or debt), `margin`, and
+  `lastCumlFundingX96`. `delta` is the raw V4 balance used for execution, PnL, capacity, and funding; margin
+  ratios are never stored on positions.
 - `makers[id]` — `Maker`: tick range, `liquidity`, combined LP/utilization fee-growth checkpoint,
   `MakerFunding` checkpoints, and the global `lastFundingCorrectionX128` checkpoint.
 - `takers[id]` — `Taker`: total-utilization and reserve-utilization payment checkpoints per side.
@@ -63,18 +63,18 @@ settlement share the same math by construction. Keep them in lockstep.
 - Funding is per-day per unit of USD exposure, `1e18`-scaled, from the `IFunding` module. Positive means longs
   pay shorts. Settled against margin on adjust / liquidate / backstop / close / convert: positive funding is
   subtracted, negative credits.
-- `PerpFundingLogic` keeps funding separate from raw V4 principal. Each position carries fractional
-  `fundingBaseX96`; maker inventory uses one quantized `Q192 / sqrtPriceX96` basis that is exactly additive
-  across liquidity fragments. Liquidity changes add equal-and-opposite base and inventory terms, swaps update
-  aggregate inventory on that same basis, and conversion preserves the position's fractional base.
+- Positions fund on their raw `delta.amount0`; `fundingState.baseX96` is its aggregate (× 2^96). Maker inventory
+  uses one quantized `Q192 / sqrtPriceX96` basis, exactly additive across liquidity fragments and updated through
+  swaps. V4 rounds every liquidity change against the maker, so raw balances carry pool-dust residue the exact
+  inventory does not; it pays and receives funding like any balance, and the correction socializes its
+  counterpart across makers.
 - Taker/base funding checkpoints off `cumls.fundingX96`. Maker inventory funding is range-dependent and
   reconstructed from `TickInfo` outside-growth at the range bounds (`makerCumlFunding` →
   `MakerFunding{below, within, divSqrtPriceWithin}`), which is why
   `PerpTickLogic.crossTicksAndAccrueSwapFees` must replay every tick crossing a swap performs.
 - Any aggregate base-plus-inventory discrepancy is assessed through `fundingCorrectionX128`, distributed over
   active maker liquidity. Both divisions round toward positive assessments, so settlement order and maker
-  fragmentation cannot turn principal rounding into an unbacked funding claim. A final close settles first,
-  then clears the position's residual fractional base.
+  fragmentation cannot turn principal rounding into an unbacked funding claim.
 - Takers accrue total utilization payments and a reserve-directed subset. Eligible closing liquidity earns
   the share backed by `min(OI, cap)`. Fee-only virtual tick traversal allocates this share through LP-fee
   growth without changing pool, physical-capacity, or funding state. Long rewards go below the price, short
@@ -146,7 +146,7 @@ in-module timelock — `Perp` cannot enforce this on-chain.
 Voluntary opens and adjustments pass **one exposure-aware gate** (`_checkActionHealth`; opens with
 `repairEligible = false`), with pre- and post-action health measured at the same frozen `snap.markPrice` after
 settling funding, utilization, LP fees, and swap fees. The action passes if post-health ≥ live `init`, or — the
-repair exception — if it creates no new exposure, doesn't withdraw margin without reducing exposure, and leaves
+repair exception — if it creates no new exposure, does not withdraw margin, and leaves
 health no worse (`_healthNotWorse`: signed equity, exact 512-bit cross-multiplied comparison). New exposure =
 opening from flat, flipping taker side, growing `|perp|`, or adding maker liquidity. The `init` branch uses
 **cash-backed admission equity** (`admissionEquity` = settled margin + `min(postPnl, 0)`): unrealized profit,
@@ -157,12 +157,18 @@ conversion applies the same admission equity against taker `init`, and `previewP
 reports it. Trade-off: unrealized profit cannot fund more leverage or a withdrawal until it is realized by closing.
 Full closes settle normally, outside the gate.
 
-Maker position value (the health denominator, `PerpLogic.valPnl`) is the range's live inventory at mark. The
-perps a range has sold are already represented by the USD in that inventory, so they are never added on top:
-doing so counted every sale twice and let a same-block walk (frozen mark) push a healthy maker through its
-liquidation and backstop thresholds. The uncovered short (`|amount0| - perps`, at mark) only becomes the size
-once it exceeds the inventory, i.e. when the range is dust; a long residual (`amount0 > 0`) is held outside the
-range and adds to it.
+Maker position value (the health denominator, `PerpLogic.valPnl`) is the larger of the range's live inventory and
+the position's perp debt (`|amount0|` when `amount0 < 0`), both at mark; a long residual (`amount0 > 0`) is held
+outside the range and adds to the inventory. The perps a range has sold are already represented by the USD in that
+inventory, so they are never added on top: doing so counted every sale twice and let a same-block walk (frozen
+mark) push a healthy maker through its liquidation and backstop thresholds. The debt is the short left once the
+range sells every perp it holds, so it already counts the inventory still to be sold. Counting only the uncovered
+short (`|amount0| - perps`) read the pool price at first order and understated ranges with crossing history
+(liquidity taken off above the range, price back below): a push could seize a healthy maker, and such ranges could
+free margin or add liquidity without margin. At a fixed mark a pool move raises the value by at most what it raises
+PnL, and a short maker's add raises the value by at least the perps it deposits, at mark (both fuzzed in
+`PerpLogicMath.fuzz.t.sol`). PnL is lowest with the pool at the mark, so no trade can push a maker's health below its
+at-mark level while that level is at most 100%.
 
 Gates that differ in subtle, deliberate ways:
 
@@ -176,9 +182,10 @@ Gates that differ in subtle, deliberate ways:
 - The backstop restoration gate checks **full** equity against `liqMarginRatio` without subtracting the fee. It
   is a floor, not a safety guarantee — a minimum-accepted backstop can be liquidatable in the next transaction.
 - Partial liquidation additionally requires `healthImproved`.
-- The maker liquidation fee base is value removed, less PnL lost to V4 principal-withdrawal rounding. Residual
-  exposure is valued as a taker and charged only if later liquidated. `previewPosition.nominalLiqFee` mirrors the
-  full-size base; the old value-proration formula double-charged residuals.
+- The maker liquidation fee base is value removed, less PnL lost to V4 principal-withdrawal rounding, with the
+  removed inventory taken at the mark clamped into the range (not the live pool) so a push cannot inflate the fee.
+  Residual exposure is valued as a taker and charged only if later liquidated. `previewPosition.nominalLiqFee`
+  mirrors the full-size mark-based base; the old value-proration formula double-charged residuals.
 
 Both `liquidateMaker(posId, feeRecipient, liquidityAmount)` and `liquidateTaker(posId, feeRecipient, perpAmount)`
 take a partial amount. A full liquidation that pays residual equity out may revert if the owner cannot receive
@@ -285,10 +292,10 @@ captures the band via `previewPosition` before the call and `_settleBandCheck` s
 USDC custody (ingress = Perp + controller balances + payouts booked from the controller's
 `InstantPayout`/`ClaimReleased`/`ClaimReduced` events), OI as an exact sum over active takers,
 utilization charges covering maker allocations plus realized and pending reserve (bounded rounding dust),
-the health denominator bracketed by each position's own balance sheet at the mark (net perp exposure ≤ value ≤
-max(assets, liabilities), sold perps counted once), insurance/bad-debt exclusivity, the swap-band price bounds,
-the claim lifecycle, nonnegative aggregate settled-plus-pending funding, `fundingState` matching sums over active
-positions, active equity not exceeding `totalMargin + badDebt`, and — against a pre-call snapshot
+the health denominator bracketed by each position's own balance sheet at the mark (net perp exposure and perp
+debt ≤ value ≤ max(assets, liabilities), sold perps counted once), insurance/bad-debt exclusivity, the swap-band
+price bounds, the claim lifecycle, nonnegative aggregate settled-plus-pending funding, `fundingState` matching sums
+over active positions, active equity not exceeding `totalMargin + badDebt`, and — against a pre-call snapshot
 `HandlerBase._call` takes — that `nextPosId`, the LP-fee/utilization cumulatives, and `rates.lastTouch` never
 decrease. Handlers include partial maker removals (`reduceLiquidity`). Adding a handler changes the
 reachable state space — re-check the CI invariant budget in `justfile` (`invariant-ci`: `--test-limit 64000`,

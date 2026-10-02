@@ -220,7 +220,15 @@ library PerpAmmLogic {
         uint256 margin = solvency.totalMargin;
 
         if (debt == 0) return originalAmt;
-        require(margin != 0, Errors.NoSystemFunds());
+
+        // At zero margin the pro-rata haircut is total, so a claim within outstanding bad debt pays
+        // nothing and retires that much debt. A larger claim is unfunded and still reverts.
+        if (margin == 0) {
+            require(originalAmt <= debt, Errors.NoSystemFunds());
+            solvency.badDebt -= originalAmt.toUint128();
+            emit IPerp.LossSocialized(originalAmt, originalAmt, solvency.badDebt);
+            return 0;
+        }
 
         uint256 claimBase = margin + debt;
 

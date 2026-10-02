@@ -132,7 +132,12 @@ abstract contract FlowAccounting is Setup {
             f.margin += f.ingress;
         }
 
+        // Fee-fund side effects of the swap/reserve run immediately (matching accrueSwapFees /
+        // realizeReserve), but totalMargin debits are deferred so liquidations can credit consumed
+        // insurance first — the same order as liquidateTaker's accountBadDebt → removeSwapFees →
+        // removeReserve.
         uint256 swapFees;
+        uint256 feeMarginDebit;
         if (swap && d0 != 0) {
             uint256 volume = _abs(d1);
             uint256 protocol = volume.fullMulDivUp(perp.protocolFee(), E6);
@@ -145,31 +150,36 @@ abstract contract FlowAccounting is Setup {
             f.creatorFees += liveFees - liveProtocol;
             uint256 liveInsurance = _insuranceIn(f, insurance);
             store.addInsuranceIn(insurance);
-            f.margin -= liveFees + liveInsurance;
+            feeMarginDebit = liveFees + liveInsurance;
         }
 
+        uint256 reserveMarginDebit;
         bool realizesReserve = f.selector == Perp.adjustTaker.selector || f.selector == Perp.liquidateTaker.selector
             || f.selector == Perp.backstopTaker.selector;
         if (realizesReserve && f.preview.pendingReserveUtil != 0) {
-            uint256 insuranceCredit = _insuranceIn(f, f.preview.pendingReserveUtil);
-            f.margin -= insuranceCredit;
+            reserveMarginDebit = _insuranceIn(f, f.preview.pendingReserveUtil);
         }
 
-        if (f.selector == Perp.adjustMaker.selector || f.selector == Perp.adjustTaker.selector) {
-            if (f.marginDelta < 0) _payout(f, uint256(-int256(f.marginDelta)));
-            bool removed = f.maker.liquidity == 0 || int256(uint256(f.maker.liquidity)) + f.liquidityDelta == 0;
-            if (removed && int256(f.position.delta.amount0()) + d0 == 0) {
-                int256 equity =
-                    f.preview.settledMargin + f.marginDelta - int256(swapFees) + f.position.delta.amount1() + d1;
-                if (equity < 0) flowMismatch = true;
-                else _payout(f, uint256(equity));
+        bool isLiq = f.selector == Perp.liquidateMaker.selector || f.selector == Perp.liquidateTaker.selector;
+        if (isLiq) {
+            _liquidationFlow(f, d0, d1, swapFees, feeMarginDebit, reserveMarginDebit);
+        } else {
+            f.margin -= feeMarginDebit;
+            f.margin -= reserveMarginDebit;
+            if (f.selector == Perp.adjustMaker.selector || f.selector == Perp.adjustTaker.selector) {
+                if (f.marginDelta < 0) _payout(f, uint256(-int256(f.marginDelta)));
+                bool removed = f.maker.liquidity == 0 || int256(uint256(f.maker.liquidity)) + f.liquidityDelta == 0;
+                if (removed && int256(f.position.delta.amount0()) + d0 == 0) {
+                    int256 equity =
+                        f.preview.settledMargin + f.marginDelta - int256(swapFees) + f.position.delta.amount1() + d1;
+                    if (equity < 0) flowMismatch = true;
+                    else _payout(f, uint256(equity));
+                }
+            } else if (f.selector == Perp.collectCreatorFees.selector) {
+                f.creatorFees = 0;
+            } else if (f.selector == Perp.collectProtocolFees.selector) {
+                f.protocolFees = 0;
             }
-        } else if (f.selector == Perp.liquidateMaker.selector || f.selector == Perp.liquidateTaker.selector) {
-            _liquidationFlow(f, d0, d1, swapFees);
-        } else if (f.selector == Perp.collectCreatorFees.selector) {
-            f.creatorFees = 0;
-        } else if (f.selector == Perp.collectProtocolFees.selector) {
-            f.protocolFees = 0;
         }
 
         SolvencyState memory actual = perp.solvencyState();
@@ -180,7 +190,14 @@ abstract contract FlowAccounting is Setup {
         ) flowMismatch = true;
     }
 
-    function _liquidationFlow(Flow memory f, int256 d0, int256 d1, uint256 swapFees) private {
+    function _liquidationFlow(
+        Flow memory f,
+        int256 d0,
+        int256 d1,
+        uint256 swapFees,
+        uint256 feeMarginDebit,
+        uint256 reserveMarginDebit
+    ) private {
         int256 a0 = int256(f.position.delta.amount0()) + d0;
         int256 a1 = int256(f.position.delta.amount1()) + d1;
         uint256 remainingLiquidity = f.maker.liquidity == 0 ? 0 : f.maker.liquidity - f.amount;
@@ -194,24 +211,31 @@ abstract contract FlowAccounting is Setup {
         );
         uint256 feeBase = f.maker.liquidity == 0
             ? f.amount.fullMulDiv(f.preview.markPrice, Q96)
-            : PerpLogic.makerLiqFeeBase(f.preview.value, f.preview.unrealizedPnl, value, pnl);
+            : PerpLogic.makerMarkLiqFeeBase(
+                f.position.delta,
+                TickMath.getSqrtPriceAtTick(f.maker.tickLower),
+                TickMath.getSqrtPriceAtTick(f.maker.tickUpper),
+                f.maker.liquidity,
+                uint128(f.amount),
+                f.preview.markPrice
+            );
         uint256 nominalFee = feeBase.fullMulDiv(perp.modules().fees.liqFee(), E6);
         int256 equity = f.preview.settledMargin - int256(swapFees) + pnl;
         uint256 fee = f.maker.liquidity == 0
             ? (equity <= 0 ? 0 : nominalFee.min(uint256(equity)))
             : nominalFee.min(f.preview.payableLiqFee);
-        if (remainingLiquidity == 0 && a0 == 0) {
-            if (equity < 0) {
-                uint256 deficit = uint256(-equity);
-                uint256 consumed = deficit.min(f.insurance);
-                store.recordRealization(deficit, consumed);
-                f.insurance -= consumed;
-                f.margin += consumed;
-                f.debt += deficit - consumed;
-            } else {
-                _payout(f, uint256(equity) - fee);
-            }
+        bool fullClose = remainingLiquidity == 0 && a0 == 0;
+        if (fullClose && equity < 0) {
+            uint256 deficit = uint256(-equity);
+            uint256 consumed = deficit.min(f.insurance);
+            store.recordRealization(deficit, consumed);
+            f.insurance -= consumed;
+            f.margin += consumed;
+            f.debt += deficit - consumed;
         }
+        f.margin -= feeMarginDebit;
+        f.margin -= reserveMarginDebit;
+        if (fullClose && equity >= 0) _payout(f, uint256(equity) - fee);
         _payout(f, fee);
     }
 

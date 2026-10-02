@@ -223,7 +223,7 @@ contract PreviewPositionTest is Base {
         assertValuationBounds(posId);
     }
 
-    function test_previewPosition_ResidualShortValuedAtUncoveredNotional() public {
+    function test_previewPosition_ResidualShortValuedAtPerpDebt() public {
         createValuationMarket("valuationShort");
         uint256 posId = openValuationMaker(39300, 39600, 300e6, 50_000e6);
         for (uint256 i; i < 6; ++i) {
@@ -233,8 +233,9 @@ contract PreviewPositionTest is Base {
         perp.touch();
         (int24 tick,,,) = perp.poolState();
         assertGe(tick, 39600, "price passed through the range");
+        // Price above the range: the range holds only USD, so net exposure equals the perp debt.
         (uint256 netNotional, uint256 liquidityValue) = assertValuationBounds(posId);
-        assertGt(netNotional, liquidityValue, "uncovered short dominates the USD inventory");
+        assertGt(netNotional, liquidityValue, "perp debt dominates the USD inventory");
         assertEq(perp.previewPosition(posId).value, netNotional);
     }
 
