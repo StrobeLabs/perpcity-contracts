@@ -1134,11 +1134,15 @@ library PerpLogic {
     /// Removals clamp at zero instead of using checked subtraction: pool-favoring sqrt-price rounding lets
     /// a live re-evaluation exceed the rotation-tracked ledger by sub-atom dust, and a strict subtraction
     /// would let that dust block final removals. Clamping under-reports, the conservative direction.
+    /// With no maker liquidity left, both directions are zero regardless of any positive rotation residue.
+    /// This also prevents a subsequent maker conversion from admitting unbacked taker open interest.
     function updatePhysicalCapacity(PerpStorage storage s, uint256 longX64, uint256 shortX64, bool add) internal {
         PhysicalCapacity memory phys = s.physicalCap;
         if (add) {
             phys.longCloseX64 += shortX64;
             phys.shortCloseX64 += longX64;
+        } else if (s.fundingState.makerLiquidity == 0) {
+            phys = PhysicalCapacity(0, 0);
         } else {
             phys.longCloseX64 -= shortX64.min(phys.longCloseX64);
             phys.shortCloseX64 -= longX64.min(phys.shortCloseX64);
