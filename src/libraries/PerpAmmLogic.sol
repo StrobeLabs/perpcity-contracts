@@ -91,7 +91,12 @@ library PerpAmmLogic {
         bool mayFallShort = terminal && !zfo;
         if (mayFallShort) {
             sqrtPriceLimit = PerpTickLogic.topOfBook(
-                poolId, snap.tick, snap.sqrtAmmPrice, startingLiquidity, uint160(sqrtMax.min(sqrtPriceLimit))
+                poolId,
+                snap.tick,
+                snap.sqrtAmmPrice,
+                startingLiquidity,
+                uint160(sqrtMax.min(sqrtPriceLimit)),
+                uint256(perpDelta)
             );
         }
         if (!mayFallShort || sqrtPriceLimit > snap.sqrtAmmPrice) {
