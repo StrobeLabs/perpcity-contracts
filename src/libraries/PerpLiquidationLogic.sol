@@ -4,7 +4,7 @@ pragma solidity 0.8.30;
 import {IPerp} from "../interfaces/IPerp.sol";
 import {Errors} from "./Errors.sol";
 import {E6, Q96} from "./Constants.sol";
-import {Maker, MakerFunding, PerpStorage, Position, Snapshot, SwapResult, Taker} from "./Structs.sol";
+import {Maker, MakerFunding, PerpStorage, Position, PricePair, Snapshot, SwapResult, Taker} from "./Structs.sol";
 import {PerpLogic} from "./PerpLogic.sol";
 import {PerpAmmLogic} from "./PerpAmmLogic.sol";
 import {PerpFundingLogic} from "./PerpFundingLogic.sol";
@@ -106,7 +106,7 @@ library PerpLiquidationLogic {
 
         if (maker.liquidity != 0) {
             require(netMargin >= 0, Errors.NegativeMargin());
-            pos.margin = netMargin.toUint256().toUint96();
+            pos.margin = netMargin.toUint256().toUint128();
             require(
                 PerpLogic.healthImproved(equityBefore, valBefore, netMargin + pnlAfter, valAfter),
                 Errors.HealthNotImproved()
@@ -126,7 +126,7 @@ library PerpLiquidationLogic {
                 pos.delta = toBalanceDelta(pos.delta.amount0(), (pos.delta.amount1() + netMargin).toInt128());
                 pos.margin = 0;
             } else {
-                pos.margin = netMargin.toUint256().toUint96();
+                pos.margin = netMargin.toUint256().toUint128();
             }
             s.positions[posId] = pos;
             s.takers[posId] = PerpLogic.currentTaker(s);
@@ -134,7 +134,7 @@ library PerpLiquidationLogic {
             emit IPerp.MakerConverted(posId, owner, 0, 0, funding, 0, 0, lpFees);
         } else {
             uint256 remainingEquity = PerpLogic.accountBadDebt(s, netMargin + pos.delta.amount1());
-            pos.margin = remainingEquity.toUint96();
+            pos.margin = remainingEquity.toUint128();
             PerpLogic.transferMargin(s, -pos.margin.toInt128(), owner);
             burn = true;
             emit IPerp.MakerClosed(posId, owner, 0, 0, funding, 0, 0, lpFees);
@@ -143,7 +143,7 @@ library PerpLiquidationLogic {
         if (maker.liquidity == 0) delete s.makers[posId];
 
         emit IPerp.MakerLiquidated(posId, liquidityAmount, liqFeeAmt.toUint256());
-        PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, true);
+        PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
         // Outgoing margin transfer: existing insolvency socialization can still haircut the fee.
         PerpLogic.transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
     }
@@ -171,7 +171,7 @@ library PerpLiquidationLogic {
         uint256 lpFees = PerpLogic.makerLpFeesAccrued(maker, lpFeeGrowthInsideX128);
 
         int256 marginBefore = pos.margin.toInt256() + lpFees.toInt256() - funding;
-        pos.margin = (marginBefore + marginIn.toInt256()).toUint256().toUint96();
+        pos.margin = (marginBefore + marginIn.toInt256()).toUint256().toUint128();
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
 
         maker.lastCumlFunding = makerFunding;
@@ -188,7 +188,7 @@ library PerpLiquidationLogic {
         s.positions[posId] = pos;
         s.makers[posId] = maker;
 
-        PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, false);
+        PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
         PerpLogic.transferMargin(s, marginIn.toInt128(), address(this));
         emit IPerp.MakerBackstopped(posId, marginIn, posRecipient, funding, 0, 0, lpFees);
     }
@@ -235,7 +235,10 @@ library PerpLiquidationLogic {
         Delta netDelta = pos.delta + sr.delta;
         PerpFundingLogic.changeBase(s.fundingState, sr.delta.amount0());
 
-        PerpLogic.applyTakerSwapState(s, poolId, snap, oldPerpDelta, netDelta.amount0(), sr, true);
+        PerpLogic.updateOpenInterest(s, oldPerpDelta, netDelta.amount0());
+        PerpLogic.refreshRatesAndEmas(
+            s, poolId, PricePair({ammPrice: uint128(sr.ammPrice), index: snap.spots.index}), snap.emas
+        );
         int256 marginAfterClose = settledMargin - sr.totalFeeAmt;
         uint256 reserveCredit = PerpLogic.realizeReserve(s, posId, taker, oldPerpDelta);
 
@@ -246,7 +249,7 @@ library PerpLiquidationLogic {
         if (netDelta.amount0() != 0) {
             require(netMargin >= 0, Errors.NegativeMargin());
             pos.delta = netDelta;
-            pos.margin = netMargin.toUint256().toUint96();
+            pos.margin = netMargin.toUint256().toUint128();
             pos.lastCumlFundingX96 = s.cumls.fundingX96;
             require(
                 PerpLogic.healthImproved(equityBefore, valBefore, netMargin + pnlAfter, valAfter),
@@ -294,7 +297,7 @@ library PerpLiquidationLogic {
 
         (, uint24 liqMr, uint24 backstopMr) = s.modules.marginRatios.takerMarginRatios();
         require(!PerpLogic.isHealthy(netMargin + pnl, val, backstopMr), Errors.NotLiquidatable());
-        pos.margin = (netMargin + marginIn.toInt256()).toUint256().toUint96();
+        pos.margin = (netMargin + marginIn.toInt256()).toUint256().toUint128();
         require(PerpLogic.isHealthy(pos.margin.toInt256() + pnl, val, liqMr), Errors.MarginRatioTooLow());
 
         PerpLogic.transferMargin(s, marginIn.toInt128(), address(this));
@@ -303,7 +306,7 @@ library PerpLiquidationLogic {
         s.positions[posId] = pos;
         s.takers[posId] = PerpLogic.currentTaker(s);
 
-        PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, false);
+        PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
         emit IPerp.TakerBackstopped(posId, marginIn, posRecipient, funding, util);
     }
 }

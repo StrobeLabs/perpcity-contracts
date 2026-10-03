@@ -153,7 +153,7 @@ contract BackstopMakerTest is Base {
 
     function test_backstopMaker_Reverts_MarginTooHigh() public {
         vm.expectRevert(Errors.MarginTooHigh.selector);
-        perp.backstopMaker(makerPos1Id, uint128(type(uint96).max) + 1, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
+        perp.backstopMaker(makerPos1Id, uint128(type(int128).max) + 1, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
     }
 
     function test_backstopMaker_Reverts_NotLiquidatable() public {

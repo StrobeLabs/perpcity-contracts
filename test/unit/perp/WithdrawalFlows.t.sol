@@ -415,12 +415,9 @@ contract WithdrawalFlowsTest is Base {
     }
 
     function simulateMarginCreditBug(uint256 posId, uint128 amount) internal {
-        // Position slot 1 packs `owner` (low 160 bits) with `margin` (high 96 bits).
         bytes32 marginSlot = bytes32(uint256(keccak256(abi.encode(posId, uint256(6)))) + 1);
-        uint256 word = uint256(vm.load(address(perp), marginSlot));
-        uint96 margin = uint96(word >> 160);
-        address owner = address(uint160(word));
-        vm.store(address(perp), marginSlot, bytes32(uint256(uint160(owner)) | (uint256(margin + amount) << 160)));
+        uint128 margin = uint128(uint256(vm.load(address(perp), marginSlot)));
+        vm.store(address(perp), marginSlot, bytes32(uint256(margin + amount)));
         bytes32 solvencySlot = bytes32(uint256(11));
         uint256 solvency = uint256(vm.load(address(perp), solvencySlot));
         uint128 totalMargin = uint128(solvency >> 128);

@@ -327,7 +327,7 @@ abstract contract PreconditionsPerp is HandlerBase {
         int256 bounded = _bound(int256(marginDeltaRaw), -50e6, 50e6);
         if (bounded > 0) return int128(bounded);
         if (bounded == 0) return 0;
-        uint128 margin = uint128(perp.positions(posId).margin);
+        uint128 margin = perp.positions(posId).margin;
         if (margin <= MIN_OPENING_MARGIN) return 0;
         uint256 maxWithdraw = uint256(margin) - MIN_OPENING_MARGIN;
         uint256 mag = uint256(-bounded);

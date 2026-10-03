@@ -15,7 +15,6 @@ library Errors {
     error DonationsRestricted();
     error EmaWindowTooLow();
     error HealthNotImproved();
-    error IdenticalTicks();
     error InsufficientLiquidityToFill();
     error InvalidCallbackAction();
     error LongCloseCapacityExceeded();
@@ -29,6 +28,7 @@ library Errors {
     error NegativeMargin();
     error NonMakerPosition();
     error NonTakerPosition();
+    error NoSurplus();
     error NoSystemFunds();
     error NotLiquidatable();
     error NotPoolManager();

@@ -17,9 +17,7 @@ import {
     FeeFund,
     FundingState,
     Maker,
-    ModuleReads,
     Modules,
-    MoveMakerParams,
     OpenInterest,
     OpenMakerParams,
     OpenTakerParams,
@@ -101,21 +99,6 @@ interface IPerp {
 
     event MakerLiquidated(uint256 indexed posId, uint128 liquidityAmount, uint256 liqFee);
 
-    /// @dev Atomic range rewrite on an existing maker; same posId, no mint.
-    event MakerMoved(
-        uint256 posId,
-        address indexed owner,
-        int24 oldTickLower,
-        int24 oldTickUpper,
-        int24 newTickLower,
-        int24 newTickUpper,
-        uint128 oldLiquidity,
-        uint128 newLiquidity,
-        int128 marginDelta,
-        int256 funding,
-        uint256 lpFees
-    );
-
     // `owner` is the recorded position owner (positionOwner[posId]); on liquidation `marginDelta`/`liquidityDelta` are 0
     // since the liquidatee made no margin/liquidity request -- the forced amounts are in MakerLiquidated.
     event MakerOpened(uint256 posId, address indexed owner);
@@ -159,6 +142,8 @@ interface IPerp {
     event SetTvlCap(uint256 tvlCap);
 
     event SetWithdrawalController(address indexed controller);
+
+    event SurplusRecovered(address indexed recipient, uint256 amount);
 
     /// @dev Emitted when taker swap fees are reclassified out of the margin pool. Together with
     /// MarginTransferred, the last totalMargin-bearing event in a transaction is the final total.
@@ -278,13 +263,6 @@ interface IPerp {
     /// @param posId The position to read.
     function positions(uint256 posId) external view returns (Position memory);
 
-    /// @notice Recorded owner of `posId`; the zero address means no active position.
-    /// @dev Derived from the packed `Position.owner` field.
-    function positionOwner(uint256 posId) external view returns (address);
-
-    /// @notice Bundled live module reads for off-chain / preview callers. Does not change settlement call sites.
-    function moduleReads() external view returns (ModuleReads memory);
-
     /// @notice Read-only settled preview of a position's current economic state: margin with pending LP fees,
     /// funding, and utilization settled to now, plus value, PnL, equity, and health flags. Uses the same lazy-accrual
     /// math the write paths settle with; raw getters above return stored (unsettled) state.
@@ -314,7 +292,7 @@ interface IPerp {
     /// @notice Returns the strict price band cached for the current utilization-fee period.
     function utilizationBand() external view returns (UtilizationBand memory);
 
-    /// @notice Routes every external USDC payout; the zero address disables routing (payouts wire directly).
+    /// @notice Routes accounted USDC payouts; the zero address disables routing.
     function withdrawalController() external view returns (address);
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -329,10 +307,6 @@ interface IPerp {
     /// @notice Adjusts an existing maker position's liquidity or margin. Position owner only.
     /// @param params The adjustment to apply.
     function adjustMaker(AdjustMakerParams calldata params) external;
-
-    /// @notice Atomically rewrites an existing maker's tick range on the same posId. Position owner only.
-    /// @param params The new range, liquidity, and optional margin delta.
-    function moveMaker(MoveMakerParams calldata params) external;
 
     /// @notice Liquidates part or all of an unhealthy maker position. Permissionless.
     /// @param posId The position to liquidate.
@@ -475,4 +449,8 @@ interface IPerp {
     /// and governor, so no claim migration is required.
     /// @param newController The successor controller; the zero address disables payout routing.
     function setWithdrawalController(address newController) external;
+
+    /// @notice Claims all unaccounted USDC for `recipient`, bypassing the withdrawal controller.
+    /// @dev Reverts with NoSurplus when balance <= accountedTvl. Accounting is unchanged.
+    function claimSurplus(address recipient) external returns (uint256 amount);
 }

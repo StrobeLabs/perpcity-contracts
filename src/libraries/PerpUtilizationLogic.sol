@@ -267,21 +267,18 @@ library PerpUtilizationLogic {
         returns (uint256 growth)
     {
         if (reward == 0) return 0;
-        (uint256 head, uint256 totalX64) = _walk(poolId, bound, down);
+        BitmapCache memory bitmap;
+        uint256 totalX64 = _capacity(poolId, bound, down, _cursor(poolId), bitmap);
         if (totalX64 == 0) return 0;
-        while (head != 0) {
-            Step memory step;
-            assembly ("memory-safe") {
-                step := head
-            }
-            Segment memory segment = step.segment;
+        Cursor memory cursor = _cursor(poolId);
+        while (down ? cursor.price > bound : cursor.price < bound) {
+            Segment memory segment = _advance(poolId, cursor, bound, down, bitmap);
             if (segment.lower >= lower && segment.upper <= upper) {
                 // LP fee growth wraps by design, as in Uniswap; only deltas are meaningful.
                 unchecked {
                     growth += _growth(segment, reward, totalX64);
                 }
             }
-            head = step.previous;
         }
     }
 }

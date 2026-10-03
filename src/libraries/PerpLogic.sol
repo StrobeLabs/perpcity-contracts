@@ -224,23 +224,21 @@ library PerpLogic {
 
         Snapshot memory snap = accrue(s, poolId);
 
-        if (!isTickInitialized(poolId, p.tickLower)) initTick(s, p.tickLower, snap.tick);
-        if (!isTickInitialized(poolId, p.tickUpper)) initTick(s, p.tickUpper, snap.tick);
+        if (!_isTickInitialized(poolId, p.tickLower)) _initTick(s, p.tickLower, snap.tick);
+        if (!_isTickInitialized(poolId, p.tickUpper)) _initTick(s, p.tickUpper, snap.tick);
 
         Delta delta = PerpAmmLogic.modifyLiquidity(posId, p.tickLower, p.tickUpper, p.liquidity.toInt128());
-        checkMakerAmountLimits(p.liquidity.toInt128(), delta, p.maxAmt0In, p.maxAmt1In);
+        _checkMakerAmountLimits(p.liquidity.toInt128(), delta, p.maxAmt0In, p.maxAmt1In);
 
         uint160 sqrtPl = TickMath.getSqrtPriceAtTick(p.tickLower);
         uint160 sqrtPu = TickMath.getSqrtPriceAtTick(p.tickUpper);
 
         (uint256 longX64, uint256 shortX64) = calcCapacityX64(snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity);
         Capacity memory cap = Capacity({long: (longX64 >> 64).toUint128(), short: (shortX64 >> 64).toUint128()});
-        checkCapacityIncrement(cap);
+        _checkCapacityIncrement(cap);
         updatePhysicalCapacity(s, longX64, shortX64, true);
 
-        s.positions[posId] = Position({
-            delta: delta, owner: address(0), margin: uint96(p.margin), lastCumlFundingX96: s.cumls.fundingX96
-        });
+        s.positions[posId] = Position({delta: delta, margin: p.margin, lastCumlFundingX96: s.cumls.fundingX96});
         PerpFundingLogic.changeLiquidity(
             s.fundingState, snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity.toInt128(), delta.amount0()
         );
@@ -257,12 +255,12 @@ library PerpLogic {
         (uint256 val, int256 pnl) = valPnl(delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity, snap.markPrice);
         (uint24 initMr,,) = s.modules.marginRatios.makerMarginRatios();
         // There is no prior position to repair, so only the admission branch applies.
-        checkActionHealth({
+        _checkActionHealth({
             initMr: initMr,
             repairEligible: false,
             preEquity: 0,
             preVal: 0,
-            postMargin: int256(uint256(p.margin)),
+            postMargin: p.margin.toInt256(),
             postPnl: pnl,
             postVal: val
         });
@@ -286,7 +284,7 @@ library PerpLogic {
         uint256 lpFees = makerLpFeesAccrued(maker, lpFeeGrowthInsideX128);
 
         Delta delta = PerpAmmLogic.modifyLiquidity(p.posId, maker.tickLower, maker.tickUpper, p.liquidityDelta);
-        checkMakerAmountLimits(p.liquidityDelta, delta, p.amt0Limit, p.amt1Limit);
+        _checkMakerAmountLimits(p.liquidityDelta, delta, p.amt0Limit, p.amt1Limit);
 
         uint160 sqrtPl = TickMath.getSqrtPriceAtTick(maker.tickLower);
         uint160 sqrtPu = TickMath.getSqrtPriceAtTick(maker.tickUpper);
@@ -297,7 +295,7 @@ library PerpLogic {
         int256 preSettledMargin = pos.margin.toInt256() + lpFees.toInt256() - funding;
         Delta oldDelta = pos.delta;
 
-        pos.margin = (preSettledMargin + p.marginDelta).toUint256().toUint96();
+        pos.margin = (preSettledMargin + p.marginDelta).toUint256().toUint128();
         pos.delta = oldDelta + delta;
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
 
@@ -313,7 +311,7 @@ library PerpLogic {
         if (p.liquidityDelta > 0) {
             (uint256 longX64, uint256 shortX64) =
                 calcCapacityX64(snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidityDelta.abs().toUint128());
-            checkCapacityIncrement(Capacity({long: (longX64 >> 64).toUint128(), short: (shortX64 >> 64).toUint128()}));
+            _checkCapacityIncrement(Capacity({long: (longX64 >> 64).toUint128(), short: (shortX64 >> 64).toUint128()}));
             updatePhysicalCapacity(s, longX64, shortX64, true);
         } else if (p.liquidityDelta < 0) {
             uint128 removedLiquidity = p.liquidityDelta.abs().toUint128();
@@ -333,7 +331,7 @@ library PerpLogic {
             // A withdrawal is never a repair, and neither is adding liquidity. Both must meet the live
             // initial ratio. A liquidity reduction or a deposit with no withdrawal may repair.
             bool repairEligible = p.marginDelta >= 0 && p.liquidityDelta <= 0;
-            checkActionHealth({
+            _checkActionHealth({
                 initMr: initMr,
                 repairEligible: repairEligible,
                 preEquity: preSettledMargin + prePnl,
@@ -413,10 +411,7 @@ library PerpLogic {
         require(netMargin >= INT_MIN_OPENING_MARGIN, Errors.MarginTooLow());
 
         Position memory pos = Position({
-            delta: sr.delta,
-            owner: address(0),
-            margin: netMargin.toUint256().toUint96(),
-            lastCumlFundingX96: s.cumls.fundingX96
+            delta: sr.delta, margin: netMargin.toUint256().toUint128(), lastCumlFundingX96: s.cumls.fundingX96
         });
         PerpFundingLogic.changeBase(s.fundingState, sr.delta.amount0());
         s.positions[posId] = pos;
@@ -425,7 +420,7 @@ library PerpLogic {
         (uint256 val, int256 pnl) = valPnl(sr.delta, snap.markPrice);
         (uint24 initMr,,) = s.modules.marginRatios.takerMarginRatios();
         // There is no prior position to repair, so only the admission branch applies.
-        checkActionHealth({
+        _checkActionHealth({
             initMr: initMr,
             repairEligible: false,
             preEquity: 0,
@@ -477,14 +472,14 @@ library PerpLogic {
 
         if (pos.delta.amount0() != 0) {
             require(netMargin >= 0, Errors.NegativeMargin());
-            pos.margin = netMargin.toUint256().toUint96();
+            pos.margin = netMargin.toUint256().toUint128();
 
             (uint256 val, int256 pnl) = valPnl(netDelta, snap.markPrice);
             (uint24 initMr,,) = s.modules.marginRatios.takerMarginRatios();
             // Any new exposure requires the live initial ratio, and so does any withdrawal. Only a
             // non-increasing exposure change with no withdrawal may use the health-non-worsening branch.
             bool repairEligible = p.marginDelta >= 0 && !_createsNewExposure(oldPerpBalance, netDelta.amount0());
-            checkActionHealth({
+            _checkActionHealth({
                 initMr: initMr,
                 repairEligible: repairEligible,
                 preEquity: preSettledMargin + prePnl,
@@ -531,7 +526,7 @@ library PerpLogic {
 
     function touch(PerpStorage storage s, PoolId poolId) external {
         Snapshot memory snap = accrue(s, poolId);
-        refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, false);
+        refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -565,6 +560,16 @@ library PerpLogic {
         returns (Snapshot memory snap, Cumulatives memory cumls)
     {
         (snap, cumls) = _previewAccrue(s, poolId, SafeBeaconIndex.read(s.modules.beacon, s.latency));
+    }
+
+    /// @dev Conservative refresh for callers that do not supply an unchanged-pool guarantee.
+    function refreshRatesAndEmas(
+        PerpStorage storage s,
+        PoolId poolId,
+        PricePair memory newSpots,
+        PricePair memory newEmas
+    ) public {
+        refreshRatesAndEmas(s, poolId, newSpots, newEmas, true);
     }
 
     /// @dev Re-reads the pricing module. Use this when `newSpots` or the module changed after `snap.markPrice`.
@@ -747,7 +752,7 @@ library PerpLogic {
     /// unrealized PnL of the resulting position: the initial-margin branch admits on admissionEquity(postMargin,
     /// postPnl), while the repair branch compares ordinary economic equity. Opens pass repairEligible = false —
     /// there is no prior position to repair — which makes the pre-action inputs irrelevant.
-    function checkActionHealth(
+    function _checkActionHealth(
         uint24 initMr,
         bool repairEligible,
         int256 preEquity,
@@ -755,7 +760,7 @@ library PerpLogic {
         int256 postMargin,
         int256 postPnl,
         uint256 postVal
-    ) internal pure {
+    ) private pure {
         require(
             isHealthy(admissionEquity(postMargin, postPnl), postVal, initMr)
                 || (repairEligible && _healthNotWorse(preEquity, preVal, postMargin + postPnl, postVal)),
@@ -763,7 +768,7 @@ library PerpLogic {
         );
     }
 
-    function checkMakerAmountLimits(int128 liqDelta, Delta delta, uint256 amt0Limit, uint256 amt1Limit) internal pure {
+    function _checkMakerAmountLimits(int128 liqDelta, Delta delta, uint256 amt0Limit, uint256 amt1Limit) private pure {
         if (liqDelta > 0) {
             require(delta.amount1().abs() <= amt1Limit && delta.amount0().abs() <= amt0Limit, Errors.MaxAmtExceeded());
         } else if (liqDelta < 0) {
@@ -834,7 +839,7 @@ library PerpLogic {
     }
 
     /// @dev Preserve the minimum whole-perp contribution required for liquidity additions.
-    function checkCapacityIncrement(Capacity memory cap) internal pure {
+    function _checkCapacityIncrement(Capacity memory cap) private pure {
         require(cap.long != 0 || cap.short != 0, Errors.ZeroCapacity());
     }
 
@@ -1044,12 +1049,12 @@ library PerpLogic {
     //////////////////////////////////////////////////////////////////////////*/
 
     function deleteTicks(PerpStorage storage s, PoolId poolId, int24 tickA, int24 tickB) internal {
-        if (!isTickInitialized(poolId, tickA)) {
+        if (!_isTickInitialized(poolId, tickA)) {
             delete s.ticks[tickA];
             emit IPerp.TickDeleted(tickA);
         }
 
-        if (!isTickInitialized(poolId, tickB)) {
+        if (!_isTickInitialized(poolId, tickB)) {
             delete s.ticks[tickB];
             emit IPerp.TickDeleted(tickB);
         }
@@ -1076,7 +1081,7 @@ library PerpLogic {
         }
     }
 
-    function initTick(PerpStorage storage s, int24 tick, int24 currentTick) internal {
+    function _initTick(PerpStorage storage s, int24 tick, int24 currentTick) private {
         if (tick <= currentTick) {
             s.ticks[tick].cumlFundingOppX96 = s.cumls.fundingX96;
             s.ticks[tick].cumlFundingDivSqrtPOppX192 = s.cumls.fundingDivSqrtPX192;
@@ -1086,7 +1091,7 @@ library PerpLogic {
         emit IPerp.TickInitialized(tick, s.ticks[tick].cumlFundingOppX96, s.ticks[tick].cumlFundingDivSqrtPOppX192);
     }
 
-    function isTickInitialized(PoolId poolId, int24 tick) internal view returns (bool) {
+    function _isTickInitialized(PoolId poolId, int24 tick) private view returns (bool) {
         (uint128 tickLowerLiquidityGrossBefore,) = StateLibrary.getTickLiquidity(POOL_MANAGER, poolId, tick);
         return tickLowerLiquidityGrossBefore > 0;
     }
@@ -1164,35 +1169,19 @@ library PerpLogic {
     /// Removals clamp at zero instead of using checked subtraction: pool-favoring sqrt-price rounding lets
     /// a live re-evaluation exceed the rotation-tracked ledger by sub-atom dust, and a strict subtraction
     /// would let that dust block final removals. Clamping under-reports, the conservative direction.
+    /// With no maker liquidity left, both directions are zero regardless of any positive rotation residue.
+    /// This also prevents a subsequent maker conversion from admitting unbacked taker open interest.
     function updatePhysicalCapacity(PerpStorage storage s, uint256 longX64, uint256 shortX64, bool add) internal {
         PhysicalCapacity memory phys = s.physicalCap;
         if (add) {
             phys.longCloseX64 += shortX64;
             phys.shortCloseX64 += longX64;
+        } else if (s.fundingState.makerLiquidity == 0) {
+            phys = PhysicalCapacity(0, 0);
         } else {
             phys.longCloseX64 -= shortX64.min(phys.longCloseX64);
             phys.shortCloseX64 -= longX64.min(phys.shortCloseX64);
         }
-        s.physicalCap = phys;
-
-        _checkPhysicalCapacity(s.oi, phys);
-        emit IPerp.PhysicalCapacityUpdated(phys);
-    }
-
-    /// @dev Debits old maker geometry and credits new geometry, then checks OI coverage once. Used by
-    /// moveMaker so a remove-then-add does not false-revert mid-move when intermediate coverage dips.
-    function updatePhysicalCapacityNet(
-        PerpStorage storage s,
-        uint256 removeLongX64,
-        uint256 removeShortX64,
-        uint256 addLongX64,
-        uint256 addShortX64
-    ) internal {
-        PhysicalCapacity memory phys = s.physicalCap;
-        phys.longCloseX64 -= removeShortX64.min(phys.longCloseX64);
-        phys.shortCloseX64 -= removeLongX64.min(phys.shortCloseX64);
-        phys.longCloseX64 += addShortX64;
-        phys.shortCloseX64 += addLongX64;
         s.physicalCap = phys;
 
         _checkPhysicalCapacity(s.oi, phys);
@@ -1222,6 +1211,19 @@ library PerpLogic {
                 || IWithdrawalController(withdrawalController).requestPayout(to, payout.toUint128())
         ) USDC.safeTransfer(to, payout);
         else USDC.safeTransfer(withdrawalController, payout);
+    }
+
+    /// @dev Transfers unaccounted USDC directly without changing the books.
+    function claimSurplus(PerpStorage storage s, address recipient) internal returns (uint256 amount) {
+        require(recipient != address(0), Errors.ZeroAddress());
+        FeeFund memory fees = s.feeFund;
+        uint256 accounted = uint256(s.solvencyState.totalMargin) + uint256(fees.insurance) + uint256(fees.creatorFees)
+            + uint256(fees.protocolFees);
+        uint256 balance = USDC.balanceOf(address(this));
+        require(balance > accounted, Errors.NoSurplus());
+        amount = balance - accounted;
+        USDC.safeTransfer(recipient, amount);
+        emit IPerp.SurplusRecovered(recipient, amount);
     }
 
     function transferMargin(PerpStorage storage s, int128 marginDelta, address to) internal {

@@ -65,7 +65,7 @@ contract OpenMakerTest is Base {
     }
 
     function test_openMaker_MaxMarginAccepted() public {
-        uint128 maxMargin = uint128(type(uint96).max);
+        uint128 maxMargin = uint128(type(int128).max);
         maker1Params.margin = maxMargin;
         deal(USDC, MAKER_1_OPENER, maxMargin);
 
@@ -94,7 +94,7 @@ contract OpenMakerTest is Base {
     }
 
     function test_openMaker_Reverts_MarginTooHigh() public {
-        maker1Params.margin = uint128(type(uint96).max) + 1;
+        maker1Params.margin = uint128(type(int128).max) + 1;
 
         vm.expectRevert(Errors.MarginTooHigh.selector);
         vm.prank(MAKER_1_OPENER);

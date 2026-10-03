@@ -30,7 +30,7 @@ contract SwapFeeSolvencyHarness {
         external
         returns (SwapResult memory sr)
     {
-        s.protocolFee = uint24(protocolFee);
+        s.protocolFee = protocolFee;
         (sr.protocolFeeAmt, sr.creatorFeeAmt, sr.insuranceFeeAmt, sr.feeFundFeeAmt) =
             PerpAmmLogic.accrueSwapFees(s, volume, volume * creatorFee, volume * insuranceFee);
         PerpLogic.removeSwapFeesFromMargin(s, sr);

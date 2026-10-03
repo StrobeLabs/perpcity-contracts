@@ -21,7 +21,7 @@ contract FixedFunding is IFunding {
         fundingRate = _fundingRate;
     }
 
-    function funding(PricePair calldata, PricePair calldata, uint256) external view returns (int88) {
+    function funding(PricePair memory, PricePair memory, uint256) external view returns (int88) {
         return fundingRate;
     }
 }
@@ -29,7 +29,7 @@ contract FixedFunding is IFunding {
 contract IndexAndEmaFunding is IFunding {
     using SafeCastLib for *;
 
-    function funding(PricePair calldata spots, PricePair calldata emas, uint256) external pure returns (int88) {
+    function funding(PricePair memory spots, PricePair memory emas, uint256) external pure returns (int88) {
         uint256 encoded = uint256(spots.index) / Q96 * 1e12 + uint256(emas.index) / Q96;
         return encoded.toInt256().toInt88();
     }
@@ -38,7 +38,7 @@ contract IndexAndEmaFunding is IFunding {
 contract MarkFunding is IFunding {
     using SafeCastLib for *;
 
-    function funding(PricePair calldata, PricePair calldata, uint256 markPrice) external pure returns (int88) {
+    function funding(PricePair memory, PricePair memory, uint256 markPrice) external pure returns (int88) {
         return (markPrice / Q96).toInt256().toInt88();
     }
 }
@@ -52,7 +52,7 @@ contract FixedFees is IFees {
         shortFee = _shortFee;
     }
 
-    function fees(uint128, PricePair calldata, PricePair calldata) external pure returns (uint24, uint24, uint24) {
+    function fees(uint128, PricePair memory, PricePair memory) external pure returns (uint24, uint24, uint24) {
         return (0, 0, 0);
     }
 
@@ -72,7 +72,7 @@ contract MutableFunding is IFunding {
         rate = rate_;
     }
 
-    function funding(PricePair calldata, PricePair calldata, uint256) external view returns (int88) {
+    function funding(PricePair memory, PricePair memory, uint256) external view returns (int88) {
         return rate;
     }
 }

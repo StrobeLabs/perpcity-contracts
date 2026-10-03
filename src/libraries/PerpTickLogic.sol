@@ -49,6 +49,7 @@ library PerpTickLogic {
         int24 tick = snap.tick;
         uint160 sqrtPrice = snap.sqrtAmmPrice;
         FeeQuote memory quote;
+        quote.protocolFee = s.protocolFee;
         // A swap that finishes in the tick it started in cannot have crossed an initialized tick.
         // The bitmap read exists only to find those ticks, so settle the one segment directly.
         if (tick == endingTick) {
@@ -168,7 +169,7 @@ library PerpTickLogic {
         // The module interface requires a stable quote for fixed liquidity and the frozen pre-swap prices.
         if (quote.liquidity != liquidity) {
             (quote.creatorFee, quote.insuranceFee, quote.lpFee) = s.modules.fees.fees(liquidity, snap.spots, snap.emas);
-            _validateSwapFeeRates(s.protocolFee, quote.creatorFee, quote.insuranceFee, quote.lpFee);
+            _validateSwapFeeRates(quote.protocolFee, quote.creatorFee, quote.insuranceFee, quote.lpFee);
             quote.liquidity = liquidity;
         }
 

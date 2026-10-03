@@ -114,10 +114,10 @@ struct PerpStorage {
     uint24 emaWindow;
     /// @dev The max beacon-observation age in seconds accepted by accrual beacon reads.
     uint32 latency;
-    /// @dev The next position id to be minted. Shares its slot with `protocolFee`.
-    uint64 nextPosId;
-    /// @dev The protocol fee synced from the ProtocolFeeManager. Bounded by `MAX_PROTOCOL_FEE`.
-    uint24 protocolFee;
+    /// @dev The next position id to be minted.
+    uint256 nextPosId;
+    /// @dev The protocol fee synced from the ProtocolFeeManager.
+    uint256 protocolFee;
     /// @dev Hard cap on the market's accounted TVL; fresh USDC ingress above it reverts. Escrowed claims are
     /// treated as already exited, so they do not count toward the cap.
     uint256 tvlCap;
@@ -145,15 +145,12 @@ struct Maker {
 
 /// @dev Base position state shared by makers and takers. Risk thresholds are not stored: every health,
 /// liquidation, and backstop check reads the live MarginRatios module for the position's current side
-/// (see IMarginRatios LIVE SEMANTICS). Existence is `owner != address(0)`, never `margin != 0`.
-/// `owner` and `margin` pack into one slot (160 + 96 = 256).
+/// (see IMarginRatios LIVE SEMANTICS).
 struct Position {
     /// @dev Signed perp and USD inventory or debt.
     BalanceDelta delta;
-    /// @dev Recorded position owner; the zero address means no active position for this id.
-    address owner;
-    /// @dev Settled collateral backing the position. Capped at uint96 so it packs with `owner`.
-    uint96 margin;
+    /// @dev Settled collateral backing the position.
+    uint128 margin;
     /// @dev Funding checkpoint for base perp exposure.
     int256 lastCumlFundingX96;
 }
@@ -279,6 +276,7 @@ struct Cursor {
 
 /// @dev Fee-module rates cached for a constant-liquidity swap segment.
 struct FeeQuote {
+    uint256 protocolFee;
     uint128 liquidity;
     uint24 creatorFee;
     uint24 insuranceFee;
@@ -387,43 +385,6 @@ struct AdjustMakerParams {
     uint256 amt0Limit;
     uint256 amt1Limit;
     uint64 deadline;
-}
-
-/// @dev Atomically rewrites a maker's tick range on the same posId. removeAmt*Min bound the remove leg;
-/// addAmt*Max bound the add leg. marginDelta defaults to 0; payouts still route through transferMargin.
-struct MoveMakerParams {
-    uint256 posId;
-    int24 tickLower;
-    int24 tickUpper;
-    uint128 liquidity;
-    uint256 removeAmt0Min;
-    uint256 removeAmt1Min;
-    uint256 addAmt0Max;
-    uint256 addAmt1Max;
-    int128 marginDelta;
-    uint64 deadline;
-}
-
-/// @dev Bundled module reads for off-chain / preview callers. Write paths must not cache these across mutate
-/// boundaries; settlement still calls each module at today's sites.
-struct ModuleReads {
-    uint128 beaconIndex;
-    uint256 beaconUpdatedAt;
-    uint256 markPrice;
-    uint24 creatorFee;
-    uint24 insuranceFee;
-    uint24 lpFee;
-    uint64 longUtilFeePerDay;
-    uint64 shortUtilFeePerDay;
-    int88 fundingPerDay;
-    uint24 makerInitMr;
-    uint24 makerLiqMr;
-    uint24 makerBackstopMr;
-    uint24 takerInitMr;
-    uint24 takerLiqMr;
-    uint24 takerBackstopMr;
-    uint256 impactLower;
-    uint256 impactUpper;
 }
 
 /// @dev Adjusts taker margin and exposure. amt1Limit is max or min USD to pay or receive for buys or sells.
