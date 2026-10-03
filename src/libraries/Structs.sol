@@ -376,6 +376,21 @@ struct AdjustMakerParams {
     uint64 deadline;
 }
 
+/// @dev Atomically rewrites a maker's tick range on the same posId. removeAmt*Min bound the remove leg;
+/// addAmt*Max bound the add leg. marginDelta defaults to 0; payouts still route through transferMargin.
+struct MoveMakerParams {
+    uint256 posId;
+    int24 tickLower;
+    int24 tickUpper;
+    uint128 liquidity;
+    uint256 removeAmt0Min;
+    uint256 removeAmt1Min;
+    uint256 addAmt0Max;
+    uint256 addAmt1Max;
+    int128 marginDelta;
+    uint64 deadline;
+}
+
 /// @dev Adjusts taker margin and exposure. amt1Limit is max or min USD to pay or receive for buys or sells.
 /// maxTotalFee bounds the total swap fee. reduceOnly is evaluated on stored amount0 + perpDelta before accrue.
 struct AdjustTakerParams {

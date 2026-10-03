@@ -2,8 +2,15 @@
 pragma solidity 0.8.30;
 
 import {HandlerBase} from "../HandlerBase.sol";
-import {MIN_OPENING_MARGIN} from "src/libraries/Constants.sol";
-import {AdjustMakerParams, AdjustTakerParams, OpenMakerParams, OpenTakerParams} from "src/libraries/Structs.sol";
+import {MIN_OPENING_MARGIN, MAX_TICK, TICK_SPACING} from "src/libraries/Constants.sol";
+import {
+    AdjustMakerParams,
+    Maker,
+    MoveMakerParams,
+    AdjustTakerParams,
+    OpenMakerParams,
+    OpenTakerParams
+} from "src/libraries/Structs.sol";
 
 abstract contract PreconditionsPerp is HandlerBase {
     uint256 private constant CLOSE_MOD = 8;
@@ -93,6 +100,39 @@ abstract contract PreconditionsPerp is HandlerBase {
             amt1Limit: liquidityDelta < 0 ? 0 : type(uint256).max,
             deadline: _deadline()
         });
+    }
+
+    function _moveMakerPreconditions(
+        uint256 posSeed,
+        int24 lowerRaw,
+        int24 upperRaw,
+        uint128 liquidityRaw,
+        int128 marginRaw
+    ) internal returns (MoveMakerParams memory p) {
+        (uint256 posId, address posOwner) = _requirePosition(posSeed);
+        if (posOwner == address(0)) return p;
+        Maker memory maker = perp.makerDetails(posId);
+        if (maker.liquidity == 0) return p;
+        (int24 lower, int24 upper) = _pickRange(posSeed, lowerRaw, upperRaw);
+        if (lower == maker.tickLower && upper == maker.tickUpper) {
+            if (upper <= MAX_TICK - TICK_SPACING) upper += TICK_SPACING;
+            else lower -= TICK_SPACING;
+        }
+        int128 marginDelta = _boundMarginDelta(posId, marginRaw);
+        if (marginDelta > 0) _fundAndApprove(posOwner, address(perp), uint128(marginDelta));
+        caller = posOwner;
+        p = MoveMakerParams(
+            posId,
+            lower,
+            upper,
+            uint128(_bound(uint256(liquidityRaw), 1e7, 5e8)),
+            0,
+            0,
+            type(uint256).max,
+            type(uint256).max,
+            marginDelta,
+            _deadline()
+        );
     }
 
     function _liquidateMakerPreconditions(uint256 posSeed, uint256 recipientSeed, uint128 liquidityAmountRaw)
