@@ -96,15 +96,20 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         _donatePostconditions(success, rd, amount);
     }
 
-    function touch() public {
-        _touchProbe();
+    /// @notice Attempts a market touch and checks its postconditions.
+    /// @return success Whether the market touch succeeded.
+    function touch() public returns (bool success) {
+        caller = actors.pick(0);
+        bytes memory rd;
+        (success, rd) = _call(address(perp), abi.encodeCall(Perp.touch, ()));
+        _touchPostconditions(success, rd);
     }
 
     /// @notice Commits isolated long-only and short-only utilization intervals against unchanged maker geometry.
     function probeUtilizationRouting() public {
         if (!_setProbeFees(longUtilProbeFees)) return;
         hevm.warp(block.timestamp + 1);
-        if (!_touchProbe()) {
+        if (!touch()) {
             _setProbeFees(baseFees);
             return;
         }
@@ -114,7 +119,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
             return;
         }
         hevm.warp(block.timestamp + 1);
-        if (!_touchProbe()) {
+        if (!touch()) {
             _setProbeFees(baseFees);
             return;
         }
@@ -127,13 +132,6 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         bytes memory rd;
         (success, rd) = _call(address(perp), abi.encodeCall(Perp.setFeesModule, (fees)));
         _perpWritePostconditions(success, rd);
-    }
-
-    function _touchProbe() private returns (bool success) {
-        caller = actors.pick(0);
-        bytes memory rd;
-        (success, rd) = _call(address(perp), abi.encodeCall(Perp.touch, ()));
-        _touchPostconditions(success, rd);
     }
 
     function syncProtocolFee() public {
