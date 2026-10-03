@@ -155,7 +155,7 @@ abstract contract GasOptimizationEquivalenceFixture is Base {
     Perp internal perp;
     uint256[] internal makers;
 
-    function setUp() public override {
+    function setUp() public virtual override {
         super.setUp();
         modules.priceImpact = new FixedTickBand(BAND_LOWER, BAND_UPPER);
         modules.funding = new Funding(address(this), 0, WAD);

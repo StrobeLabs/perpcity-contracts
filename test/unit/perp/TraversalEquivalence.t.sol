@@ -7,6 +7,7 @@ import {LegacyUtilizationTraversal} from "../../utils/LegacyUtilizationTraversal
 import {PerpTickLogic} from "src/libraries/PerpTickLogic.sol";
 import {PerpUtilizationLogic} from "src/libraries/PerpUtilizationLogic.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
+import {Fees} from "src/modules/Fees.sol";
 import "src/libraries/Structs.sol";
 import "src/libraries/Constants.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -78,6 +79,10 @@ contract TraversalHarness {
         return keccak256(abi.encode(s.cumls, s.fundingState, s.cap, s.utilizationBand, states));
     }
 
+    function feeGrowth() external view returns (uint256) {
+        return s.cumls.lpFeeGrowthGlobalX128;
+    }
+
     function makerFees(Maker memory maker, int24 currentTick) external view returns (uint256) {
         uint256 lower = s.ticks[maker.tickLower].lpFeeGrowthOutsideX128;
         uint256 upper = s.ticks[maker.tickUpper].lpFeeGrowthOutsideX128;
@@ -93,6 +98,14 @@ contract TraversalHarness {
 }
 
 abstract contract TraversalFixture is GasOptimizationEquivalenceFixture {
+    function setUp() public virtual override {
+        super.setUp();
+        // Nonzero creator/insurance fees and a liquidity-dependent LP fee exercise segment quotes and rounding.
+        Fees fees = new Fees(address(this), 1000, 2000, Fees.LpFeeConfig(5000, 100, 20e6, 0, E6), 0.8e18, WAD, WAD, 0);
+        vm.prank(perp.governor());
+        perp.setFeesModule(fees);
+    }
+
     function _ticks() internal view returns (int24[] memory ticks) {
         ticks = new int24[](makers.length * 2);
         for (uint256 i; i < makers.length; ++i) {
@@ -154,24 +167,37 @@ abstract contract TraversalFixture is GasOptimizationEquivalenceFixture {
         }
     }
 
-    function _assertSwap(int24 start, int24 end, uint256 global, uint256 outside) internal {
-        bool down = end < start;
+    function _assertSwap(int24 start, int24 end, uint256 global, uint256 outside)
+        internal
+        returns (SwapFeeTotals memory actualFees, uint256 endGrowth)
+    {
+        return _assertSwap(start, end, global, outside, false);
+    }
+
+    function _assertSwap(int24 start, int24 end, uint256 global, uint256 outside, bool sameTickDown)
+        internal
+        returns (SwapFeeTotals memory actualFees, uint256 endGrowth)
+    {
+        bool down = end < start || (end == start && sameTickDown);
+        uint128 startLiquidity = _liquidityAt(start);
         uint160 startPrice = TickMath.getSqrtPriceAtTick(start);
         uint160 endPrice = TickMath.getSqrtPriceAtTick(end);
         // At an exact downward endpoint V4 records the tick immediately below the boundary.
         int24 endTick = down ? end - 1 : end;
         if (end == start) {
-            startPrice += 1;
-            endPrice += 2;
+            // At least one quote atom in either direction, including a sell's floored output.
+            uint160 step = startLiquidity == 0 ? 1 : uint160((Q96 + startLiquidity - 1) / startLiquidity);
+            startPrice += 2 * step;
+            endPrice += down ? step : 3 * step;
+            endTick = start;
         }
         (TraversalHarness actual, TraversalHarness old) = _pair(global, outside);
         Snapshot memory snap = _snapshot(start, startPrice);
         vm.recordLogs();
-        SwapFeeTotals memory actualFees =
-            actual.swap(perp.POOL_ID(), snap, endTick, endPrice, down, _liquidityAt(start));
+        actualFees = actual.swap(perp.POOL_ID(), snap, endTick, endPrice, down, startLiquidity);
         Vm.Log[] memory actualLogs = vm.getRecordedLogs();
         vm.recordLogs();
-        SwapFeeTotals memory oldFees = old.swap(perp.POOL_ID(), snap, endTick, endPrice, down, _liquidityAt(start));
+        SwapFeeTotals memory oldFees = old.swap(perp.POOL_ID(), snap, endTick, endPrice, down, startLiquidity);
         Vm.Log[] memory oldLogs = vm.getRecordedLogs();
         assertEq(abi.encode(actualFees), abi.encode(oldFees), "segment fee totals");
         assertEq(actual.digest(_ticks()), old.digest(_ticks()), "funding and tick growth");
@@ -180,6 +206,21 @@ abstract contract TraversalFixture is GasOptimizationEquivalenceFixture {
             Maker memory maker = perp.makerDetails(makers[i]);
             assertEq(actual.makerFees(maker, endTick), old.makerFees(maker, endTick), "maker entitlement");
         }
+        endGrowth = actual.feeGrowth();
+    }
+
+    function _assertPaid(SwapFeeTotals memory fees) internal pure {
+        assertGt(fees.lpFeeAmt, 0, "swap must charge LP fees");
+        assertGt(fees.creatorFeeNumerator, 0, "swap must charge creator fees");
+        assertGt(fees.insuranceFeeNumerator, 0, "swap must charge insurance fees");
+    }
+
+    function _assertPaidAndWrappedSwap(int24 start, int24 end, bool sameTickDown) internal {
+        uint256 global = type(uint256).max - 1;
+        (SwapFeeTotals memory fees, uint256 endGrowth) =
+            _assertSwap(start, end, global, type(uint256).max - 2, sameTickDown);
+        _assertPaid(fees);
+        assertLt(endGrowth, global, "swap fee growth must wrap");
     }
 
     function _assertUtilization(uint256 global, uint256 outside, uint256 longFee, uint256 shortFee) internal {
@@ -215,9 +256,14 @@ contract TraversalEquivalenceTest is TraversalFixture {
     }
 
     function test_swapReplay_SameTickAndSparseBothDirectionsWrap() public {
-        _assertSwap(39120, 39120, type(uint256).max - 1, type(uint256).max - 2);
-        _assertSwap(39120, MIN_TICK + TICK_SPACING, type(uint256).max - 1, type(uint256).max - 2);
-        _assertSwap(39120, MAX_TICK - TICK_SPACING, type(uint256).max - 1, type(uint256).max - 2);
+        Snapshot memory snap = _snapshot(39120, TickMath.getSqrtPriceAtTick(39120));
+        (,, uint24 startingFee) = perp.modules().fees.fees(_liquidityAt(39120), snap.spots, snap.emas);
+        (,, uint24 downstreamFee) = perp.modules().fees.fees(_liquidityAt(38550), snap.spots, snap.emas);
+        assertTrue(startingFee != downstreamFee, "crossing must change the LP fee quote");
+        _assertPaidAndWrappedSwap(39120, 39120, false);
+        _assertPaidAndWrappedSwap(39120, 39120, true);
+        _assertPaidAndWrappedSwap(39120, MIN_TICK + TICK_SPACING, false);
+        _assertPaidAndWrappedSwap(39120, MAX_TICK - TICK_SPACING, false);
     }
 
     function test_utilization_WrappingOutsideGrowthAndZeroRewards() public {
@@ -273,7 +319,16 @@ contract TraversalEquivalenceFuzzTest is TraversalFixture {
     ) public {
         int24 start = int24(bound(int256(startRaw), MIN_TICK + TICK_SPACING, MAX_TICK - TICK_SPACING));
         int24 end = int24(bound(int256(endRaw), MIN_TICK + TICK_SPACING, MAX_TICK - TICK_SPACING));
-        _assertSwap(start, end, global, outside);
+        // Preserve empty/boundary starts, then ensure every fuzz case also exercises paid segments.
+        if (start <= BAND_LOWER || start >= BAND_UPPER) {
+            _assertSwap(start, end, global, outside);
+            start = int24(bound(int256(startRaw), BAND_LOWER + 1, BAND_UPPER - 1));
+        }
+        bool wrap = (global & 1) == 0;
+        uint256 initialGrowth = wrap ? type(uint256).max - uint64(global) : global;
+        (SwapFeeTotals memory fees, uint256 endGrowth) = _assertSwap(start, end, initialGrowth, outside);
+        _assertPaid(fees);
+        if (wrap) assertLt(endGrowth, initialGrowth, "fuzzed swap fee growth must wrap");
     }
 
     /// forge-config: default.fuzz.runs = 64
