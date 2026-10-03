@@ -60,10 +60,7 @@ abstract contract HandlerBase is FlowAccounting, StdUtils {
             hevm.startPrank(caller);
             (bool accrued,) = address(perp).call(abi.encodeCall(IPerp.touch, ()));
             hevm.stopPrank();
-            if (accrued) {
-                _recordUtilizationClaims(interval, oi, cap);
-                _refreshMakerUtilizationCheckpoints();
-            }
+            if (accrued) _recordUtilizationClaims(interval, oi, cap);
         }
         Flow memory flow = _beforeFlow(target, data);
         hevm.startPrank(caller);
@@ -81,8 +78,8 @@ abstract contract HandlerBase is FlowAccounting, StdUtils {
                     flowMismatch = true;
                 }
             }
-            if (target == address(perp)) _refreshMakerUtilizationCheckpoints();
         }
+        if (target == address(perp)) _refreshMakerUtilizationCheckpoints();
     }
 
     /// @dev Records utilization settled by the requested action; the dedicated touch records maker allocation.

@@ -302,7 +302,7 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         uint256 floorAllowance = 2
             * (store.utilizationAccrualCount() + store.utilizationSettlementCount() + active.length)
             + store.makerUtilFloorAllowance();
-        return _utilizationReconciles(charges, claims, floorAllowance, store.makerUtilCarryAllowance());
+        return _withinUtilizationBounds(claims, charges, floorAllowance, store.makerUtilCarryAllowance());
     }
 
     /// @dev A maker with zero X64 contribution to the isolated utilization side earns exactly zero from that side.
@@ -414,14 +414,6 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
 
     function _reconciles(uint256 ledger, uint256 derived, uint256 tolerance) internal pure returns (bool) {
         return ledger > derived ? ledger - derived <= tolerance : derived - ledger <= tolerance;
-    }
-
-    function _utilizationReconciles(uint256 charges, uint256 claims, uint256 floorAllowance, uint256 carryAllowance)
-        internal
-        pure
-        returns (bool)
-    {
-        return charges >= claims ? charges - claims <= floorAllowance : claims - charges <= carryAllowance;
     }
 
     /// @dev Independent calculation of a range's live contribution.

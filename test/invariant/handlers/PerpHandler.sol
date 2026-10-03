@@ -97,9 +97,7 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
     }
 
     function touch() public {
-        caller = actors.pick(0);
-        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.touch, ()));
-        _touchPostconditions(success, rd);
+        _touchProbe();
     }
 
     /// @notice Commits isolated long-only and short-only utilization intervals against unchanged maker geometry.
