@@ -52,11 +52,16 @@ into the range), not from the live pool composition, so a trade cannot inflate t
 value remain the health numerator and denominator; only the fee is mark-based.
 `liquidateTaker` subtracts the nominal liquidation fee (`fees.liqFee()` × closed value) from mark-based
 equity, then closes through `PerpAmmLogic.swap` inside the `sqrtPriceBounds` band (mark ± δ, relaxed only
-toward the mark). Swap fees and slippage come out of margin; the paid liquidation fee is capped at
-post-close equity, so it cannot itself mint bad debt, but any remaining shortfall goes to
-`accountBadDebt`. A liquidated maker with residual exposure converts to a taker and closes through the same
+toward the mark). Swap fees and slippage come out of margin. A full close caps the paid liquidation fee at
+post-close equity. A partial also reserves the worst-case cost of closing the remainder at the adverse edge of
+the band, with the swap fee charged on that quote (`δ + maxSwapFee × (1 + δ)` for a short and
+`δ + maxSwapFee × (1 − δ)` for a long, using the module's maximum rate plus the 1% protocol-fee cap), so a
+sequence of partials cannot spend that reserve. The paid fee cannot itself mint bad debt, but any remaining
+shortfall goes to `accountBadDebt`. A liquidated maker with residual exposure converts to a taker and closes through the same
 path later, so this constraint applies to both sides' ratios; every maker liquidation step caps its fee at
-the equity above the residual's taker liquidation buffer, so the reward cannot consume it. The liquidation
+the equity above the residual's taker liquidation buffer (full-removal residual × `takerLiqMr`; a partial
+removal at the same price does not change that residual; a full liquidity removal that converts to a taker
+keeps a non-zero buffer), so the reward cannot consume it. The liquidation
 ratio must leave enough equity that, once liquidation starts, the permitted execution loss does not create
 bad debt.
 
@@ -324,11 +329,15 @@ normal close. Insurance alone does not guarantee liquidation liveness.
 
 ### 3.5 Size the withdrawal controller as the loss bound
 
-Every USDC payout from `Perp` goes through `releasePayout` and the market's `WithdrawalController`, so if the
+Accounted USDC payouts from `Perp` go through `releasePayout` and the market's `WithdrawalController`, so if the
 contract accounting is ever wrong, the controller is what bounds the outflow. A payout within the bucket
 leaves immediately; a larger one is escrowed in full as a claim and released after `challengeWindow` unless
 the guardian pauses it. `createPerp` accepts any `WithdrawalConfig`, and a large capacity or short window
-provides no protection. For every market:
+provides no protection.
+
+Governor-only `claimSurplus` bypasses these controls for unaccounted USDC. Its safety depends on accurate
+accounted TVL; it leaves margin, bad debt, and fee buckets unchanged and reverts when there is no surplus.
+For every market:
 
 ```text
 capacity + refillPerSecond × challengeWindow  <=  loss the market accepts before the guardian acts

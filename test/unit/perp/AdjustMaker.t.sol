@@ -10,6 +10,7 @@ import "src/libraries/Structs.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {FlatMarginRatios, SettableMarginRatios, WidePriceImpact} from "../../utils/PerpTestModules.sol";
+import {FeeAmts} from "../../utils/Types.sol";
 
 contract AdjustMakerTest is Base {
     using SafeTransferLib for address;

@@ -175,15 +175,23 @@ import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol
 ///
 /// Taker liquidation eligibility subtracts only the explicit (nominal) liquidation fee from equity; the forced close
 /// then also charges swap fees on the closed volume and realizes slippage, all from position margin. The fee actually
-/// paid is min(nominal, max(post-action equity, 0)) and cannot itself consume insurance or mint bad debt. Eligibility
-/// therefore lags a fee-inclusive health measure by up to the swap-fee rate times position value, and the taker
-/// liquidation margin ratio is the buffer that must absorb these closing costs: modules must set it comfortably above
-/// the total swap-fee rate plus a slippage allowance, or boundary liquidations can realize bad debt.
+/// paid on a partial is min(nominal, max(post-slice equity − worst-case remainder close, 0)). That close is the
+/// adverse edge of the price-impact band, and the fee rate is the module maximum plus `MAX_PROTOCOL_FEE`: a short
+/// pays `δ + maxSwapFee × (1 + δ)` of remaining mark value, a long pays `δ + maxSwapFee × (1 − δ)`. A full close has
+/// no remainder, so the reserve is zero and the cap is post-close equity. The paid fee cannot itself consume
+/// insurance or mint bad debt. Partial `healthImproved` scores the equity-capped nominal fee, so a reserve that
+/// zeros the payout cannot waive the freeze when post-slice equity still covers that fee. Negative equity scores
+/// a zero fee, so an underwater partial that improves the loss ratio can still reduce exposure. Eligibility therefore lags a
+/// fee-inclusive health measure by up to the swap-fee rate times position value, and the taker liquidation margin
+/// ratio is the buffer that must absorb these closing costs: modules must set it comfortably above the total
+/// swap-fee rate plus a slippage allowance, or boundary liquidations can realize bad debt.
 ///
 /// A maker liquidation that leaves residual exposure converts the position into a taker whose forced close still
 /// pays swap fees and slippage from margin. Every maker liquidation step, partial or full, therefore caps its fee at
-/// the equity above the residual's taker liquidation buffer (live taker liquidation ratio times the residual's value
-/// at mark); inside that buffer the fee is zero, so neither a conversion nor a chain of partials can consume it.
+/// the equity above the residual's taker liquidation buffer (live taker liquidation ratio times the residual a full
+/// removal would leave at mark; a partial removal at the same price does not change that residual; a full liquidity
+/// removal that converts to a taker keeps a non-zero buffer); inside that buffer the fee is zero, so neither a
+/// conversion nor a chain of partials can consume it.
 ///
 /// Partial taker liquidation compares pre and post-health using the same snap.markPrice. The liquidation swap may
 /// refresh AMM rate but does not evaluate the remaining exposure using the latest price.
@@ -612,7 +620,7 @@ library PerpLogic {
                                   LIQUIDATION FEES
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @dev Caps the liquidation fee at remaining positive equity.
+    /// @dev Caps the liquidation fee at the caller-supplied equity cap.
     function capLiqFee(uint256 nominalReward, int256 equityBeforeReward) internal pure returns (uint256 paid) {
         if (equityBeforeReward <= 0) return 0;
 
@@ -1098,11 +1106,15 @@ library PerpLogic {
     /// Removals clamp at zero instead of using checked subtraction: pool-favoring sqrt-price rounding lets
     /// a live re-evaluation exceed the rotation-tracked ledger by sub-atom dust, and a strict subtraction
     /// would let that dust block final removals. Clamping under-reports, the conservative direction.
+    /// With no maker liquidity left, both directions are zero regardless of any positive rotation residue.
+    /// This also prevents a subsequent maker conversion from admitting unbacked taker open interest.
     function updatePhysicalCapacity(PerpStorage storage s, uint256 longX64, uint256 shortX64, bool add) internal {
         PhysicalCapacity memory phys = s.physicalCap;
         if (add) {
             phys.longCloseX64 += shortX64;
             phys.shortCloseX64 += longX64;
+        } else if (s.fundingState.makerLiquidity == 0) {
+            phys = PhysicalCapacity(0, 0);
         } else {
             phys.longCloseX64 -= shortX64.min(phys.longCloseX64);
             phys.shortCloseX64 -= longX64.min(phys.shortCloseX64);
@@ -1136,6 +1148,19 @@ library PerpLogic {
                 || IWithdrawalController(withdrawalController).requestPayout(to, payout.toUint128())
         ) USDC.safeTransfer(to, payout);
         else USDC.safeTransfer(withdrawalController, payout);
+    }
+
+    /// @dev Transfers unaccounted USDC directly without changing the books.
+    function claimSurplus(PerpStorage storage s, address recipient) internal returns (uint256 amount) {
+        require(recipient != address(0), Errors.ZeroAddress());
+        FeeFund memory fees = s.feeFund;
+        uint256 accounted = uint256(s.solvencyState.totalMargin) + uint256(fees.insurance) + uint256(fees.creatorFees)
+            + uint256(fees.protocolFees);
+        uint256 balance = USDC.balanceOf(address(this));
+        require(balance > accounted, Errors.NoSurplus());
+        amount = balance - accounted;
+        USDC.safeTransfer(recipient, amount);
+        emit IPerp.SurplusRecovered(recipient, amount);
     }
 
     function transferMargin(PerpStorage storage s, int128 marginDelta, address to) internal {

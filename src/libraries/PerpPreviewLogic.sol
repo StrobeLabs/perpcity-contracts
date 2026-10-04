@@ -88,8 +88,9 @@ library PerpPreviewLogic {
             ? markFeeBase.fullMulDiv(s.modules.fees.liqFee(), E6)
             : pos.delta.amount0().abs().fullMulDiv(snap.markPrice, Q96).fullMulDiv(s.modules.fees.liqFee(), E6);
         pv.nominalLiqFee = nominalLiqFee;
-        // Mirrors liquidateMaker: the residual's taker liquidation buffer is reserved first (fullLiqVal is zero for
-        // takers).
+        // Makers reserve the full-removal residual's taker liquidation buffer. A full-size taker preview has no
+        // residual (`fullLiqVal` is zero), so this is the full-close cap. A partial taker call reserves the
+        // worst-case remainder close on top, which this full-size figure does not.
         (, uint24 takerLiqMr,) = s.modules.marginRatios.takerMarginRatios();
         pv.payableLiqFee =
             PerpLogic.capLiqFee(nominalLiqFee, pv.equity - fullLiqVal.fullMulDivUp(takerLiqMr, E6).toInt256());

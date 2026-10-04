@@ -28,6 +28,7 @@ library Errors {
     error NegativeMargin();
     error NonMakerPosition();
     error NonTakerPosition();
+    error NoSurplus();
     error NoSystemFunds();
     error NotLiquidatable();
     error NotPoolManager();

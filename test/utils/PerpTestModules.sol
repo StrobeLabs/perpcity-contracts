@@ -130,4 +130,8 @@ contract FlatFees is IFees {
     function liqFee() external view returns (uint24 fee) {
         return _liqFee;
     }
+
+    function maxSwapFee() external view returns (uint256 rateE6) {
+        return uint256(_creatorFee) + _insuranceFee + _lpFee;
+    }
 }
