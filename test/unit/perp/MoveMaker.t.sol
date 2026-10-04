@@ -15,6 +15,10 @@ import {Pool} from "@uniswap/v4-core/src/libraries/Pool.sol";
 import {TickBitmap} from "@uniswap/v4-core/src/libraries/TickBitmap.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {FlatMarginRatios} from "../../utils/PerpTestModules.sol";
+import {WidePriceImpact} from "../../utils/PerpTestModules.sol";
+import {PerpLogic} from "src/libraries/PerpLogic.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 
 /// @dev Regression coverage for moveMaker constraints: owner-only, no mid-move conversion, no checkpoint-jump
 /// fee mint, and net physical-capacity checks.
@@ -403,5 +407,88 @@ contract MoveMakerTest is Base {
         assertTrue(sawMove);
         assertEq(perp.previewPosition(makerPosId).pendingLpFees, 0);
         assertEq(perp.previewPosition(makerPosId).pendingFunding, 0);
+    }
+
+    /// @dev A sole-maker replacement must not carry old swap-rounding residue into its new capacity.
+    function test_moveMaker_Reverts_WhenSoleReplacementCannotBackShortOi() public {
+        WidePriceImpact wide = new WidePriceImpact();
+        vm.prank(address(marketGovernor));
+        perp.setPriceImpactModule(wide);
+
+        OpenMakerParams memory m = maker1Params;
+        m.margin = 1000e6;
+        m.tickLower = 33000;
+        m.tickUpper = 44700;
+        deal(USDC, MAKER_2_OPENER, m.margin);
+        vm.startPrank(MAKER_2_OPENER);
+        USDC.safeApprove(address(perp), m.margin);
+        uint256 remainingMakerId = perp.openMaker(m);
+        vm.stopPrank();
+
+        OpenTakerParams memory t = taker2Params;
+        t.margin = 1000e6;
+        t.perpDelta = -3e6;
+        t.maxTotalFee = type(uint256).max;
+        deal(USDC, TAKER_2_OPENER, t.margin);
+        vm.startPrank(TAKER_2_OPENER);
+        USDC.safeApprove(address(perp), t.margin);
+        perp.openTaker(t);
+        vm.stopPrank();
+
+        vm.prank(MAKER_1_HOLDER);
+        perp.adjustMaker(AdjustMakerParams(makerPosId, 0, -int128(MAKER_1_LIQUIDITY), 0, 0, EXPIRE_AFTER));
+        assertEq(perp.fundingState().makerLiquidity, m.liquidity, "one maker range remains");
+
+        (, uint160 sqrtPrice,,) = perp.poolState();
+        assertLt(sqrtPrice, TickMath.getSqrtPriceAtTick(MAKER_1_TICK_LOWER), "short crossed the narrow maker boundary");
+        MoveMakerParams memory p = _moveParams(remainingMakerId, m.liquidity);
+        p.tickLower = m.tickLower + TICK_SPACING;
+        p.tickUpper = m.tickUpper + TICK_SPACING;
+        uint160 lower = TickMath.getSqrtPriceAtTick(p.tickLower);
+        uint160 upper = TickMath.getSqrtPriceAtTick(p.tickUpper);
+        (uint256 fullShortX64,) = PerpLogic.calcCapacityX64(sqrtPrice, lower, upper, p.liquidity);
+        uint128 shortOi = perp.openInterest().short;
+        p.liquidity = uint128(uint256(p.liquidity) * (uint256(shortOi) << 64) / fullShortX64);
+
+        // Independent V4 principal calculation: the replacement lacks one atom needed by the short.
+        uint256 replacementShort = SqrtPriceMath.getAmount0Delta(sqrtPrice, upper, p.liquidity, false);
+        assertEq(shortOi, 3_000_000);
+        assertEq(replacementShort, 2_999_999);
+        assertGe(SqrtPriceMath.getAmount0Delta(lower, sqrtPrice, p.liquidity, false), perp.openInterest().long);
+
+        vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
+        vm.prank(MAKER_1_HOLDER);
+        perp.moveMaker(p);
+    }
+
+    function test_moveMaker_PreservesOtherMakerCapacity() public {
+        OpenMakerParams memory other = maker1Params;
+        other.holder = MAKER_2_HOLDER;
+        other.margin = 1000e6;
+        other.tickLower = 33000;
+        other.tickUpper = 44700;
+        deal(USDC, MAKER_2_OPENER, other.margin);
+        vm.startPrank(MAKER_2_OPENER);
+        USDC.safeApprove(address(perp), other.margin);
+        perp.openMaker(other);
+        vm.stopPrank();
+
+        MoveMakerParams memory p = _moveParams(makerPosId, MAKER_1_LIQUIDITY);
+        vm.prank(MAKER_1_HOLDER);
+        perp.moveMaker(p);
+
+        (, uint160 sqrtPrice,,) = perp.poolState();
+        uint256 expectedLong = SqrtPriceMath.getAmount0Delta(
+            TickMath.getSqrtPriceAtTick(p.tickLower), sqrtPrice, p.liquidity, false
+        )
+        + SqrtPriceMath.getAmount0Delta(TickMath.getSqrtPriceAtTick(other.tickLower), sqrtPrice, other.liquidity, false);
+        uint256 expectedShort = SqrtPriceMath.getAmount0Delta(
+            sqrtPrice, TickMath.getSqrtPriceAtTick(p.tickUpper), p.liquidity, false
+        )
+        + SqrtPriceMath.getAmount0Delta(sqrtPrice, TickMath.getSqrtPriceAtTick(other.tickUpper), other.liquidity, false);
+        (uint128 longClose, uint128 shortClose) = perp.physicalCloseCapacity();
+        // The ledger floors the sum; independently floored range amounts differ by at most one atom.
+        assertApproxEqAbs(longClose, expectedLong, 1);
+        assertApproxEqAbs(shortClose, expectedShort, 1);
     }
 }

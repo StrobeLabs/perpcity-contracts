@@ -1164,16 +1164,21 @@ library PerpLogic {
 
     /// @dev Debits old maker geometry and credits new geometry, then checks OI coverage once. Used by
     /// moveMaker so a remove-then-add does not false-revert mid-move when intermediate coverage dips.
+    /// Clear rotation residue if the removal emptied the maker book before replacement liquidity was added.
     function updatePhysicalCapacityNet(
         PerpStorage storage s,
         uint256 removeLongX64,
         uint256 removeShortX64,
         uint256 addLongX64,
-        uint256 addShortX64
+        uint256 addShortX64,
+        bool removedLastMaker
     ) internal {
-        PhysicalCapacity memory phys = s.physicalCap;
-        phys.longCloseX64 -= removeShortX64.min(phys.longCloseX64);
-        phys.shortCloseX64 -= removeLongX64.min(phys.shortCloseX64);
+        PhysicalCapacity memory phys;
+        if (!removedLastMaker) {
+            phys = s.physicalCap;
+            phys.longCloseX64 -= removeShortX64.min(phys.longCloseX64);
+            phys.shortCloseX64 -= removeLongX64.min(phys.shortCloseX64);
+        }
         phys.longCloseX64 += addShortX64;
         phys.shortCloseX64 += addLongX64;
         s.physicalCap = phys;

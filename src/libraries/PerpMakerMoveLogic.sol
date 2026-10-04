@@ -57,6 +57,7 @@ library PerpMakerMoveLogic {
         PerpFundingLogic.changeLiquidity(
             s.fundingState, snap.sqrtAmmPrice, oldSqrtPl, oldSqrtPu, -oldLiquidity.toInt128(), removeDelta.amount0()
         );
+        bool removedLastMaker = s.fundingState.makerLiquidity == 0;
         PerpLogic.checkMakerAmountLimits(-oldLiquidity.toInt128(), removeDelta, p.removeAmt0Min, p.removeAmt1Min);
         PerpLogic.deleteTicks(s, poolId, oldLower, oldUpper);
 
@@ -79,7 +80,7 @@ library PerpMakerMoveLogic {
         PerpLogic.checkCapacityIncrement(
             Capacity({long: (addLongX64 >> 64).toUint128(), short: (addShortX64 >> 64).toUint128()})
         );
-        PerpLogic.updatePhysicalCapacityNet(s, removeLongX64, removeShortX64, addLongX64, addShortX64);
+        PerpLogic.updatePhysicalCapacityNet(s, removeLongX64, removeShortX64, addLongX64, addShortX64, removedLastMaker);
 
         // Checkpoints are for the NEW range only — attaching old-range growth would mint unbacked margin.
         maker.tickLower = p.tickLower;
