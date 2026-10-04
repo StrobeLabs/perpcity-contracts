@@ -257,7 +257,7 @@ library PerpLogic {
             tickUpper: p.tickUpper,
             liquidity: p.liquidity,
             lastLpFeeGrowthInsideX128: lpFeeGrowthInside(s, p.tickLower, p.tickUpper, snap.tick),
-            lastCumlFunding: makerCumlFunding(s, p.tickLower, p.tickUpper, snap.tick),
+            lastCumlFunding: makerCumlFunding(s, p.tickLower, p.tickUpper, snap.tick, sqrtPu),
             lastFundingCorrectionX128: s.cumls.fundingCorrectionX128
         });
 
@@ -298,7 +298,7 @@ library PerpLogic {
         uint160 sqrtPl = TickMath.getSqrtPriceAtTick(maker.tickLower);
         uint160 sqrtPu = TickMath.getSqrtPriceAtTick(maker.tickUpper);
 
-        MakerFunding memory makerFunding = makerCumlFunding(s, maker.tickLower, maker.tickUpper, snap.tick);
+        MakerFunding memory makerFunding = makerCumlFunding(s, maker.tickLower, maker.tickUpper, snap.tick, sqrtPu);
         int256 funding = makerFundingAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
 
         int256 preSettledMargin = pos.margin.toInt256() + lpFees.toInt256() - funding;
@@ -372,10 +372,8 @@ library PerpLogic {
                 (uint24 takerInitMr,,) = s.modules.marginRatios.takerMarginRatios();
                 require(isHealthy(takerAdmissionEquity, val, takerInitMr), Errors.MarginRatioTooLow());
 
-                Taker memory taker = currentTaker(s);
-
                 s.positions[p.posId] = pos;
-                s.takers[p.posId] = taker;
+                s.takers[p.posId] = currentTaker(s, pos.delta.amount0());
                 updateOpenInterest(s, 0, pos.delta.amount0());
                 emit IPerp.MakerConverted(p.posId, owner, p.marginDelta, p.liquidityDelta, funding, 0, 0, lpFees);
             } else {
@@ -424,7 +422,7 @@ library PerpLogic {
         });
         PerpFundingLogic.changeBase(s.fundingState, sr.delta.amount0());
         s.positions[posId] = pos;
-        s.takers[posId] = currentTaker(s);
+        s.takers[posId] = currentTaker(s, sr.delta.amount0());
 
         (uint256 val, int256 pnl) = valPnl(sr.delta, snap.markPrice);
         (uint24 initMr,,) = s.modules.marginRatios.takerMarginRatios();
@@ -474,7 +472,6 @@ library PerpLogic {
         pos.delta = netDelta;
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
         PerpFundingLogic.changeBase(s.fundingState, sr.delta.amount0());
-        taker = currentTaker(s);
 
         require(p.marginDelta >= 0 || netMargin >= INT_MIN_OPENING_MARGIN, Errors.MarginTooLow());
         if (p.marginDelta <= 0) transferMargin(s, p.marginDelta, msg.sender);
@@ -499,7 +496,7 @@ library PerpLogic {
             });
 
             s.positions[p.posId] = pos;
-            s.takers[p.posId] = taker;
+            s.takers[p.posId] = currentTaker(s, pos.delta.amount0());
             emit IPerp.TakerAdjusted(p.posId, owner, p.marginDelta, sr, funding, util);
         } else {
             int256 equity = netMargin + netDelta.amount1();
@@ -927,13 +924,8 @@ library PerpLogic {
         int256 fundingBelow =
             perpAmtBelowX96.sFullMulDiv(makerFunding.belowX96 - maker.lastCumlFunding.belowX96, Q192, true);
 
-        int256 fundingDivSqrtAmmPriceX192 =
-            makerFunding.divSqrtPriceWithinX192 - maker.lastCumlFunding.divSqrtPriceWithinX192;
-        int256 deltaCumlFundingWithinX96 = makerFunding.withinX96 - maker.lastCumlFunding.withinX96;
-        int256 fundingDivSqrtUpperX192 =
-            deltaCumlFundingWithinX96.sFullMulDiv(PerpFundingLogic.inverseSqrtPriceX96(sqrtPriceU), 1, false);
-        int256 fundingWithin =
-            maker.liquidity.toInt256().sFullMulDiv(fundingDivSqrtAmmPriceX192 - fundingDivSqrtUpperX192, Q192, true);
+        int256 fundingWithin = maker.liquidity.toInt256()
+            .sFullMulDiv(makerFunding.withinInventoryX192 - maker.lastCumlFunding.withinInventoryX192, Q192, true);
         int256 fundingCorrection = maker.liquidity.toInt256()
             .sFullMulDiv(cumls.fundingCorrectionX128 - maker.lastFundingCorrectionX128, Q128, true);
 
@@ -964,9 +956,9 @@ library PerpLogic {
         int256 perpDelta = pos.delta.amount0();
         funding = perpDelta.sFullMulDiv(cumls.fundingX96 - pos.lastCumlFundingX96, Q96, true);
         if (perpDelta > 0) {
-            util = perpDelta.abs().fullMulDivUp(cumls.longUtilPaymentsX96 - taker.lastLongUtilPaymentsX96, Q96);
+            util = perpDelta.abs().fullMulDivUp(cumls.longUtilPaymentsX96 - taker.lastUtilPaymentsX96, Q96);
         } else if (perpDelta < 0) {
-            util = perpDelta.abs().fullMulDivUp(cumls.shortUtilPaymentsX96 - taker.lastShortUtilPaymentsX96, Q96);
+            util = perpDelta.abs().fullMulDivUp(cumls.shortUtilPaymentsX96 - taker.lastUtilPaymentsX96, Q96);
         }
 
         total = funding + util.toInt256();
@@ -1052,22 +1044,25 @@ library PerpLogic {
                                       FUNDING
     //////////////////////////////////////////////////////////////////////////*/
 
-    function makerCumlFunding(PerpStorage storage s, int24 lowerTick, int24 upperTick, int24 currentTick)
-        internal
-        view
-        returns (MakerFunding memory makerFunding)
-    {
-        return makerCumlFunding(s, s.cumls, lowerTick, upperTick, currentTick);
+    function makerCumlFunding(
+        PerpStorage storage s,
+        int24 lowerTick,
+        int24 upperTick,
+        int24 currentTick,
+        uint160 sqrtPriceU
+    ) internal view returns (MakerFunding memory makerFunding) {
+        return makerCumlFunding(s, s.cumls, lowerTick, upperTick, currentTick, sqrtPriceU);
     }
 
     /// @dev Memory-cumulatives variant shared with previewPosition (see makerFundingAccrued). Tick checkpoints are
-    /// unaffected by lazy accrual, so they are always read from storage.
+    /// unaffected by lazy accrual, so they are always read from storage. sqrtPriceU is the range's upper sqrt price.
     function makerCumlFunding(
         PerpStorage storage s,
         Cumulatives memory cumls,
         int24 lowerTick,
         int24 upperTick,
-        int24 currentTick
+        int24 currentTick,
+        uint160 sqrtPriceU
     ) internal view returns (MakerFunding memory makerFunding) {
         TickInfo storage tickLower = s.ticks[lowerTick];
         TickInfo storage tickUpper = s.ticks[upperTick];
@@ -1092,21 +1087,31 @@ library PerpLogic {
             cumlFundingDivSqrtPBelowUpperX192 = cumls.fundingDivSqrtPX192 - tickUpper.cumlFundingDivSqrtPOppX192;
         }
 
-        makerFunding.withinX96 = cumlFundingBelowUpperX96 - makerFunding.belowX96;
-        makerFunding.divSqrtPriceWithinX192 = cumlFundingDivSqrtPBelowUpperX192 - cumlFundingDivSqrtPBelowLowerX192;
+        int256 withinX96 = cumlFundingBelowUpperX96 - makerFunding.belowX96;
+        int256 divSqrtPriceWithinX192 = cumlFundingDivSqrtPBelowUpperX192 - cumlFundingDivSqrtPBelowLowerX192;
+        // An exact integer product: checked arithmetic reverts instead of wrapping. Its magnitude is bounded by the
+        // funding accumulator's total variation times 1/sqrt(MIN_SQRT_PRICE_X96), the same class as
+        // cumls.fundingDivSqrtPX192, which already has to fit int256.
+        makerFunding.withinInventoryX192 =
+            divSqrtPriceWithinX192 - withinX96 * PerpFundingLogic.inverseSqrtPriceX96(sqrtPriceU);
     }
 
     /*//////////////////////////////////////////////////////////////////////////
                                   SNAPSHOT HELPERS
     //////////////////////////////////////////////////////////////////////////*/
 
-    function currentTaker(PerpStorage storage s) internal view returns (Taker memory) {
-        return Taker({
-            lastLongUtilPaymentsX96: s.cumls.longUtilPaymentsX96,
-            lastShortUtilPaymentsX96: s.cumls.shortUtilPaymentsX96,
-            lastLongReserveUtilPaymentsX96: s.cumls.longReserveUtilPaymentsX96,
-            lastShortReserveUtilPaymentsX96: s.cumls.shortReserveUtilPaymentsX96
-        });
+    /// @dev Checkpoints the utilization cumulatives of the side perpDelta holds: the perp balance the position is
+    /// stored with, which is never zero because a flat taker is deleted rather than stored.
+    function currentTaker(PerpStorage storage s, int128 perpDelta) internal view returns (Taker memory) {
+        return perpDelta > 0
+            ? Taker({
+                lastUtilPaymentsX96: s.cumls.longUtilPaymentsX96,
+                lastReserveUtilPaymentsX96: s.cumls.longReserveUtilPaymentsX96
+            })
+            : Taker({
+                lastUtilPaymentsX96: s.cumls.shortUtilPaymentsX96,
+                lastReserveUtilPaymentsX96: s.cumls.shortReserveUtilPaymentsX96
+            });
     }
 
     /*//////////////////////////////////////////////////////////////////////////

@@ -54,7 +54,8 @@ library PerpLiquidationLogic {
         // denominator so a pool push cannot inflate the nominal fee.
         uint256 markFeeBase =
             PerpLogic.makerMarkLiqFeeBase(pos.delta, sqrtPl, sqrtPu, oldLiquidity, liquidityAmount, snap.markPrice);
-        MakerFunding memory makerFunding = PerpLogic.makerCumlFunding(s, maker.tickLower, maker.tickUpper, snap.tick);
+        MakerFunding memory makerFunding =
+            PerpLogic.makerCumlFunding(s, maker.tickLower, maker.tickUpper, snap.tick, sqrtPu);
         int256 funding = PerpLogic.makerFundingAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
         uint256 lpFeeGrowthInsideX128 = PerpLogic.lpFeeGrowthInside(s, maker.tickLower, maker.tickUpper, snap.tick);
         uint256 lpFees = PerpLogic.makerLpFeesAccrued(maker, lpFeeGrowthInsideX128);
@@ -128,7 +129,7 @@ library PerpLiquidationLogic {
                 pos.margin = netMargin.toUint256().toUint128();
             }
             s.positions[posId] = pos;
-            s.takers[posId] = PerpLogic.currentTaker(s);
+            s.takers[posId] = PerpLogic.currentTaker(s, pos.delta.amount0());
             PerpLogic.updateOpenInterest(s, 0, pos.delta.amount0());
             emit IPerp.MakerConverted(posId, owner, 0, 0, funding, 0, 0, lpFees);
         } else {
@@ -164,7 +165,8 @@ library PerpLiquidationLogic {
         uint160 sqrtPl = TickMath.getSqrtPriceAtTick(maker.tickLower);
         uint160 sqrtPu = TickMath.getSqrtPriceAtTick(maker.tickUpper);
 
-        MakerFunding memory makerFunding = PerpLogic.makerCumlFunding(s, maker.tickLower, maker.tickUpper, snap.tick);
+        MakerFunding memory makerFunding =
+            PerpLogic.makerCumlFunding(s, maker.tickLower, maker.tickUpper, snap.tick, sqrtPu);
         int256 funding = PerpLogic.makerFundingAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
         uint256 lpFeeGrowthInsideX128 = PerpLogic.lpFeeGrowthInside(s, maker.tickLower, maker.tickUpper, snap.tick);
         uint256 lpFees = PerpLogic.makerLpFeesAccrued(maker, lpFeeGrowthInsideX128);
@@ -273,7 +275,7 @@ library PerpLiquidationLogic {
             pos.lastCumlFundingX96 = s.cumls.fundingX96;
             require(healthImproved(equityBefore, valBefore, healthEquityAfter, valAfter), Errors.HealthNotImproved());
             s.positions[posId] = pos;
-            s.takers[posId] = PerpLogic.currentTaker(s);
+            s.takers[posId] = PerpLogic.currentTaker(s, pos.delta.amount0());
             PerpLogic.removeSwapFeesFromMargin(s, sr);
             PerpLogic.removeReserveFromMargin(s, reserveCredit);
             emit IPerp.TakerAdjusted(posId, owner, 0, sr, funding, util);
@@ -347,7 +349,7 @@ library PerpLiquidationLogic {
         uint256 reserveCredit = PerpLogic.realizeReserve(s, posId, taker, pos.delta.amount0());
         PerpLogic.removeReserveFromMargin(s, reserveCredit);
         s.positions[posId] = pos;
-        s.takers[posId] = PerpLogic.currentTaker(s);
+        s.takers[posId] = PerpLogic.currentTaker(s, pos.delta.amount0());
 
         PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
         emit IPerp.TakerBackstopped(posId, marginIn, posRecipient, funding, util);

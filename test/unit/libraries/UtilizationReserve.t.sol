@@ -23,21 +23,22 @@ contract UtilizationReserveHarness {
         s.cumls.shortReserveUtilPaymentsX96 = shortReserve;
     }
 
-    function checkpoint() external {
-        s.takers[1] = PerpLogic.currentTaker(s);
+    /// @dev Checkpoints the side `perpDelta` holds, as a write path does for the balance it stores.
+    function checkpoint(int128 perpDelta) external {
+        s.takers[1] = PerpLogic.currentTaker(s, perpDelta);
     }
 
     function settle(int128 perpDelta) external returns (uint256 insuranceCredit) {
         insuranceCredit = PerpLogic.realizeReserve(s, 1, s.takers[1], perpDelta);
         PerpLogic.removeReserveFromMargin(s, insuranceCredit);
-        s.takers[1] = PerpLogic.currentTaker(s);
+        s.takers[1] = PerpLogic.currentTaker(s, perpDelta);
     }
 
     function close(int128 perpDelta, int256 equity) external returns (uint256 remainingEquity) {
         uint256 insuranceCredit = PerpLogic.realizeReserve(s, 1, s.takers[1], perpDelta);
         remainingEquity = PerpLiquidationLogic.accountBadDebt(s, equity);
         PerpLogic.removeReserveFromMargin(s, insuranceCredit);
-        s.takers[1] = PerpLogic.currentTaker(s);
+        s.takers[1] = PerpLogic.currentTaker(s, perpDelta);
     }
 
     function pendingUtil(int128 perpDelta) external view returns (uint256 util) {
@@ -107,23 +108,26 @@ contract UtilizationReserveTest is Test {
         _assertState(0, 96e6, 4e6);
     }
 
-    function test_reserve_SideChangeStartsAtLatestCheckpoints() public {
+    function test_reserve_SideFlipCheckpointsTheNewSide() public {
         harness.seed(0, 100e6);
-        harness.checkpoint();
+        harness.checkpoint(1e6);
         harness.setPayments(14 * Q96, 24 * Q96, 10 * Q96, 20 * Q96);
         assertEq(harness.pendingUtil(1e6), 7e6);
         assertEq(harness.settle(1e6), 5e6);
 
         Taker memory taker = harness.taker();
-        assertEq(taker.lastLongUtilPaymentsX96, 14 * Q96);
-        assertEq(taker.lastShortUtilPaymentsX96, 24 * Q96);
-        assertEq(taker.lastLongReserveUtilPaymentsX96, 10 * Q96);
-        assertEq(taker.lastShortReserveUtilPaymentsX96, 20 * Q96);
+        assertEq(taker.lastUtilPaymentsX96, 14 * Q96);
+        assertEq(taker.lastReserveUtilPaymentsX96, 10 * Q96);
+
+        // A flip settles the old side (above) and checkpoints the new side at the flip's cumulatives.
+        harness.checkpoint(-2e6);
+        taker = harness.taker();
+        assertEq(taker.lastUtilPaymentsX96, 24 * Q96);
+        assertEq(taker.lastReserveUtilPaymentsX96, 20 * Q96);
 
         harness.setPayments(15 * Q96, 27 * Q96, 11 * Q96, 22 * Q96);
         assertEq(harness.pendingUtil(-2e6), 6e6);
         assertEq(harness.settle(-2e6), 4e6);
-        assertEq(harness.pendingUtil(1e6), 0);
         assertEq(harness.pendingUtil(-2e6), 0);
         _assertState(0, 91e6, 9e6);
     }

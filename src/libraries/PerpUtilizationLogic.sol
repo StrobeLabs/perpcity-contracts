@@ -48,7 +48,8 @@ library PerpUtilizationLogic {
             .sqrtPriceBounds(spots.ammPrice, spots.index, emas.ammPrice, emas.index, mark);
         lower = lower.max(MIN_SQRT_PRICE_X96).min(MAX_SQRT_PRICE_X96);
         upper = upper.max(MIN_SQRT_PRICE_X96).min(MAX_SQRT_PRICE_X96);
-        UtilizationBand memory band = UtilizationBand({lower: uint160(lower), upper: uint160(upper)});
+        // Clamped into [MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96] above, so the narrowing casts are lossless.
+        UtilizationBand memory band = UtilizationBand({lower: uint128(lower), upper: uint128(upper)});
         if (!poolMutated) {
             UtilizationBand memory cached = s.utilizationBand;
             if (band.lower == cached.lower && band.upper == cached.upper) {
@@ -137,11 +138,11 @@ library PerpUtilizationLogic {
     {
         if (perpDelta > 0) {
             return uint256(uint128(perpDelta))
-                .fullMulDiv(cumls.longReserveUtilPaymentsX96 - taker.lastLongReserveUtilPaymentsX96, Q96);
+                .fullMulDiv(cumls.longReserveUtilPaymentsX96 - taker.lastReserveUtilPaymentsX96, Q96);
         }
         if (perpDelta < 0) {
             return uint256(-int256(perpDelta))
-                .fullMulDiv(cumls.shortReserveUtilPaymentsX96 - taker.lastShortReserveUtilPaymentsX96, Q96);
+                .fullMulDiv(cumls.shortReserveUtilPaymentsX96 - taker.lastReserveUtilPaymentsX96, Q96);
         }
         return 0;
     }

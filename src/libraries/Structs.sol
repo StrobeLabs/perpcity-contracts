@@ -155,12 +155,12 @@ struct Position {
     int256 lastCumlFundingX96;
 }
 
-/// @dev Taker-specific checkpoints for utilization fees.
+/// @dev Taker-specific checkpoints for utilization fees, taken for the side the position holds (the sign of
+/// Position.delta.amount0()). A taker holds one side between checkpoints and every write re-checkpoints after
+/// settling, so the other side's cumulatives are never read and are not stored.
 struct Taker {
-    uint256 lastLongUtilPaymentsX96;
-    uint256 lastShortUtilPaymentsX96;
-    uint256 lastLongReserveUtilPaymentsX96;
-    uint256 lastShortReserveUtilPaymentsX96;
+    uint256 lastUtilPaymentsX96;
+    uint256 lastReserveUtilPaymentsX96;
 }
 
 /*//////////////////////////////////////////////////////////////////////////
@@ -211,10 +211,12 @@ struct SolvencyState {
     uint128 totalMargin;
 }
 
-/// @dev Cached strict price-impact band for prospective utilization allocation.
+/// @dev Cached strict price-impact band for prospective utilization allocation. Both bounds are clamped into
+/// [MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96] before they are cached, which is below 2^128, so uint128 is lossless
+/// and the band packs into one slot.
 struct UtilizationBand {
-    uint160 lower;
-    uint160 upper;
+    uint128 lower;
+    uint128 upper;
 }
 
 /* ORACLE, RATE, AND CUMULATIVE ACCOUNTING */
@@ -233,11 +235,13 @@ struct Cumulatives {
     int256 fundingCorrectionX128;
 }
 
-/// @dev Cumulative funding values needed to settle maker range exposure.
+/// @dev Cumulative funding values needed to settle maker range exposure. withinInventoryX192 is the within-range
+/// funding integrated against the range's perp inventory per unit of liquidity, 1/sqrt(P) - 1/sqrt(U), scaled by
+/// 2^192: the within-range integral of funding times 1/sqrt(P), minus the within-range funding times 1/sqrt(U).
+/// Settlement only ever uses that difference, so the two terms are stored combined.
 struct MakerFunding {
     int256 belowX96;
-    int256 withinX96;
-    int256 divSqrtPriceWithinX192;
+    int256 withinInventoryX192;
 }
 
 /// @dev AMM and index price pair, scaled by 2^96.

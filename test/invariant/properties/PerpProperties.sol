@@ -292,10 +292,10 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
             int128 amount = pos.delta.amount0();
             if (amount > 0) {
                 charges += uint256(uint128(amount))
-                    .fullMulDivUp(cumls.longUtilPaymentsX96 - taker.lastLongUtilPaymentsX96, Q96);
+                    .fullMulDivUp(cumls.longUtilPaymentsX96 - taker.lastUtilPaymentsX96, Q96);
             } else if (amount < 0) {
                 charges += uint256(-int256(amount))
-                    .fullMulDivUp(cumls.shortUtilPaymentsX96 - taker.lastShortUtilPaymentsX96, Q96);
+                    .fullMulDivUp(cumls.shortUtilPaymentsX96 - taker.lastUtilPaymentsX96, Q96);
             }
             claims += PerpUtilizationLogic.reserveAccrued(cumls, taker, amount);
         }

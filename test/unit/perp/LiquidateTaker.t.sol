@@ -130,8 +130,8 @@ contract LiquidateTakerTest is Base {
         assertEq(taker1PosAfter.margin, 0);
         assertEq(taker1PosAfter.delta.amount0(), 0);
         assertEq(taker1PosAfter.delta.amount1(), 0);
-        assertEq(taker1After.lastLongUtilPaymentsX96, 0);
-        assertEq(taker1After.lastShortUtilPaymentsX96, 0);
+        assertEq(taker1After.lastUtilPaymentsX96, 0);
+        assertEq(taker1After.lastReserveUtilPaymentsX96, 0);
         uint256 paid = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT) - liquidationFeeRecipientBalanceBefore;
         assertEq(paid, expectedLiqFee, "sufficient leftover equity pays the nominal fee");
         assertEq(eventFee, paid);
