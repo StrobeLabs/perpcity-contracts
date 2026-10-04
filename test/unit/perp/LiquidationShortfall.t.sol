@@ -40,6 +40,8 @@ contract LiquidationShortfallTest is Base {
     uint128 internal constant BELOW_LIQUIDITY = 100000000;
     int256 internal constant SHORT_SIZE = -0.2e6;
     uint128 internal constant SIZE = 0.2e6;
+    // first tick of the bitmap word holding BELOW_TICK_UPPER: 5 * 256 * TICK_SPACING
+    int24 internal constant WORD_BOUNDARY_TICK = 38400;
 
     /* HELPERS */
 
@@ -127,7 +129,10 @@ contract LiquidationShortfallTest is Base {
     /* WRITE-OFF */
 
     function test_liquidateTaker_FullShort_WritesOffUnfillableRemainder() public {
-        (Perp perp, uint256 shortId) = openBook(modules);
+        Perp perp = createPerp(modules);
+        openMakerAt(perp, BELOW_TICK_LOWER, BELOW_TICK_UPPER, BELOW_LIQUIDITY);
+        int256 baseBefore = perp.fundingState().baseX96;
+        uint256 shortId = openShort(perp);
         (, uint128 shortClose) = perp.physicalCloseCapacity();
         assertEq(shortClose, SIZE, "the ledger credits the whole sale");
 
@@ -166,6 +171,7 @@ contract LiquidationShortfallTest is Base {
         assertEq(shortClose, 0, "the ledger-only depth is gone");
         (, uint160 sqrtPrice,,) = perp.poolState();
         assertEq(sqrtPrice, TickMath.getSqrtPriceAtTick(BELOW_TICK_UPPER), "stops at the top of the book");
+        assertEq(perp.fundingState().baseX96, baseBefore, "the written-off remainder leaves the funding base");
     }
 
     /// @dev Adjacent narrow ranges: each crossed segment rounds separately, so more than one atom goes unfilled.
@@ -241,6 +247,80 @@ contract LiquidationShortfallTest is Base {
         assertEq(SIZE - uint256(int256(takerClosedSwap(perp, logs).delta.amount0())), 1);
         (, uint128 shortClose) = perp.physicalCloseCapacity();
         assertGe(shortClose, uint256(perp.fundingState().inventoryX96) >> 96, "the far range stays covered");
+    }
+
+    /* BOOK SHAPES THE TOP-OF-BOOK SEARCH MUST MATCH */
+
+    /// @dev Two ranges with an empty gap between them: the buy-back crosses the gap at no cost and the write-off
+    /// stops at the upper range's top, not at the first point where liquidity ran out.
+    function test_liquidateTaker_FullShort_WritesOff_AcrossGapBetweenRanges() public {
+        Perp perp = createPerp(modules);
+        openMakerAt(perp, BELOW_TICK_LOWER, BELOW_TICK_UPPER, BELOW_LIQUIDITY);
+        openMakerAt(perp, BELOW_TICK_UPPER + 2 * TICK_SPACING, 39000, BELOW_LIQUIDITY);
+        uint256 shortId = openShort(perp);
+        (int24 tick,,,) = perp.poolState();
+        assertLt(tick, BELOW_TICK_UPPER, "the sale reaches the lower range");
+        drain(perp);
+
+        PositionPreview memory pv = perp.previewPosition(shortId);
+        assertLt(pv.settledMargin, 0);
+        int256 quoteBefore = perp.positions(shortId).delta.amount1();
+        Vm.Log[] memory logs = liquidateFull(perp, shortId);
+
+        assertEq(perp.positionOwner(shortId), address(0));
+        (int256 equity, uint256 remainder) = closedEquity(pv, quoteBefore, takerClosedSwap(perp, logs), 0);
+        assertGt(remainder, 0);
+        assertEq(accountedDeficit(perp, logs), uint256(-equity));
+        (, uint160 sqrtPrice,,) = perp.poolState();
+        assertEq(sqrtPrice, TickMath.getSqrtPriceAtTick(39000), "stops at the top of the upper range");
+        (, uint128 shortClose) = perp.physicalCloseCapacity();
+        assertEq(shortClose, 0);
+    }
+
+    /// @dev A thinner range lets the sale push the price below a bitmap word boundary. V4 splits the buy-back
+    /// there even though no tick is initialized, so the search must floor that segment separately too.
+    function test_liquidateTaker_FullShort_WritesOff_AcrossBitmapWordBoundary() public {
+        Perp perp = createPerp(modules);
+        openMakerAt(perp, BELOW_TICK_LOWER, BELOW_TICK_UPPER, BELOW_LIQUIDITY / 2);
+        uint256 shortId = openShort(perp);
+        (int24 tick,,,) = perp.poolState();
+        assertLt(tick, WORD_BOUNDARY_TICK, "the sale crosses the word boundary");
+        assertGt(tick, BELOW_TICK_LOWER);
+        drain(perp);
+
+        PositionPreview memory pv = perp.previewPosition(shortId);
+        assertLt(pv.settledMargin, 0);
+        int256 quoteBefore = perp.positions(shortId).delta.amount1();
+        Vm.Log[] memory logs = liquidateFull(perp, shortId);
+
+        assertEq(perp.positionOwner(shortId), address(0));
+        (int256 equity, uint256 remainder) = closedEquity(pv, quoteBefore, takerClosedSwap(perp, logs), 0);
+        assertGt(remainder, 0);
+        assertEq(accountedDeficit(perp, logs), uint256(-equity));
+        (, uint160 sqrtPrice,,) = perp.poolState();
+        assertEq(sqrtPrice, TickMath.getSqrtPriceAtTick(BELOW_TICK_UPPER));
+    }
+
+    /// @dev The band edge sits exactly on the book's top tick: the search returns the cap, the pool crosses the tick,
+    /// and the remainder is still pure ledger dust.
+    function test_liquidateTaker_FullShort_WritesOff_WhenBandEndsOnBookTop() public {
+        SettableBand band = new SettableBand();
+        Modules memory mods = modules;
+        mods.priceImpact = IPriceImpact(address(band));
+        (Perp perp, uint256 shortId) = openBook(mods);
+        drain(perp);
+
+        band.setBand(0, TickMath.getSqrtPriceAtTick(BELOW_TICK_UPPER));
+        PositionPreview memory pv = perp.previewPosition(shortId);
+        int256 quoteBefore = perp.positions(shortId).delta.amount1();
+        Vm.Log[] memory logs = liquidateFull(perp, shortId);
+
+        assertEq(perp.positionOwner(shortId), address(0));
+        (int256 equity, uint256 remainder) = closedEquity(pv, quoteBefore, takerClosedSwap(perp, logs), 0);
+        assertEq(remainder, 1);
+        assertEq(accountedDeficit(perp, logs), uint256(-equity));
+        (, uint160 sqrtPrice,,) = perp.poolState();
+        assertEq(sqrtPrice, TickMath.getSqrtPriceAtTick(BELOW_TICK_UPPER));
     }
 
     /* THE BAND STILL BINDS */
