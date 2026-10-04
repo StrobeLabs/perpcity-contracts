@@ -10,6 +10,7 @@ import {ConfigurableBeacon, NoIndexBeacon} from "../../mocks/Beacon.sol";
 import {PerpGuardHook} from "src/PerpGuardHook.sol";
 import {Modules} from "src/libraries/Structs.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
+import {IFees} from "src/interfaces/modules/IFees.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
@@ -95,6 +96,14 @@ contract CreatePerpTest is Base {
         vm.expectRevert(Errors.EmaWindowTooLow.selector);
         PERP_FACTORY.createPerp(
             PERP_OWNER, address(marketGovernor), modules, emaWindow, LATENCY, PERP_SALT, openWithdrawalConfig()
+        );
+    }
+
+    function test_createPerp_Reverts_UnavailableMaxSwapFee() public {
+        vm.mockCallRevert(address(modules.fees), abi.encodeCall(IFees.maxSwapFee, ()), "");
+        vm.expectRevert();
+        PERP_FACTORY.createPerp(
+            PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
         );
     }
 

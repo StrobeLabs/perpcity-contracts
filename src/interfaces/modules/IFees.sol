@@ -47,6 +47,10 @@ interface IFees {
     /// @notice Returns the fee to charge positions on liquidation, scaled by 1e6.
     function liqFee() external view returns (uint24);
 
+    /// @notice The largest swap-fee rate this module can charge without a parameter change, scaled by 1e6.
+    /// @dev Excludes the protocol fee. Callers that budget a later close add `MAX_PROTOCOL_FEE`.
+    function maxSwapFee() external view returns (uint256 rateE6);
+
     /// @notice Returns the utilization fees charged to takers per day.
     /// @dev Inputs are utilization buckets floored to 1e6 precision; outputs are scaled by 1e18.
     /// @param longUtilization Floored long-side utilization, scaled by 1e6.
