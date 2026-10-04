@@ -2,15 +2,29 @@
 pragma solidity 0.8.30;
 
 import {FlowAccounting} from "./FlowAccounting.sol";
+import {IPerp} from "src/interfaces/IPerp.sol";
 import {StdUtils} from "forge-std/StdUtils.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {USDC, POOL_MANAGER, MIN_TICK, MAX_TICK, TICK_SPACING} from "src/libraries/Constants.sol";
 import {TestnetUSDC} from "../../utils/TestnetUSDC.sol";
+import {BandCheck, UtilizationInterval} from "../../utils/Types.sol";
+import {UtilizationReference} from "../../utils/UtilizationReference.sol";
 import {Perp} from "src/Perp.sol";
 import {PerpUtilizationLogic} from "src/libraries/PerpUtilizationLogic.sol";
-import {Capacity, Cumulatives, OpenInterest, Position, PositionPreview} from "src/libraries/Structs.sol";
+import {
+    Capacity,
+    Cumulatives,
+    Maker,
+    OpenInterest,
+    Position,
+    PositionPreview,
+    UtilizationBand
+} from "src/libraries/Structs.sol";
 
 abstract contract HandlerBase is FlowAccounting, StdUtils {
+    using FixedPointMathLib for uint256;
+
     /// @dev Set when a handler revert's selector is not on that call's allowlist.
     bool internal unexpectedRevert;
     bytes4 internal unexpectedRevertSelector;
@@ -26,21 +40,12 @@ abstract contract HandlerBase is FlowAccounting, StdUtils {
 
     /// @dev The price-impact band a same-block swap is held to: captured by `_armBandCheck` before a swap-capable
     /// call and scored against the pool's exact post-call sqrt price by `_settleBandCheck`.
-    struct BandCheck {
-        bool armed;
-        uint160 preSqrt;
-        uint256 sqrtMin;
-        uint256 sqrtMax;
-    }
-
     BandCheck internal pendingBand;
 
     /// @dev Perp counters snapshotted before every handler call; the never-decrease properties compare against them.
     uint256 internal preNextPosId;
     uint40 internal preLastTouch;
     Cumulatives internal preCumls;
-    OpenInterest private preOi;
-    Capacity private preCap;
 
     uint256 internal constant TICK_INDEX_MAX = uint256(int256((MAX_TICK - MIN_TICK) / TICK_SPACING));
 
@@ -48,8 +53,15 @@ abstract contract HandlerBase is FlowAccounting, StdUtils {
         preNextPosId = perp.nextPosId();
         preLastTouch = perp.rates().lastTouch;
         preCumls = perp.cumulatives();
-        preOi = perp.openInterest();
-        preCap = perp.capacity();
+        if (target == address(perp) && block.timestamp != preLastTouch) {
+            OpenInterest memory oi = perp.openInterest();
+            Capacity memory cap = perp.capacity();
+            UtilizationInterval memory interval = _snapshotUtilizationInterval();
+            hevm.startPrank(caller);
+            (bool accrued,) = address(perp).call(abi.encodeCall(IPerp.touch, ()));
+            hevm.stopPrank();
+            if (accrued) _recordUtilizationClaims(interval, oi, cap);
+        }
         Flow memory flow = _beforeFlow(target, data);
         hevm.startPrank(caller);
         (success, returnData) = target.call(data);
@@ -67,20 +79,11 @@ abstract contract HandlerBase is FlowAccounting, StdUtils {
                 }
             }
         }
+        if (target == address(perp)) _refreshMakerUtilizationCheckpoints();
     }
 
-    /// @dev Reconstructs utilization allocation and settlement from pre/post state. Accrual uses the pre-action
-    /// OI/capacity snapshot, exactly as PerpUtilizationLogic does before the action mutates either ledger.
+    /// @dev Records utilization settled by the requested action; the dedicated touch records maker allocation.
     function _recordUtilizationFlows(Flow memory flow) private {
-        Cumulatives memory postCumls = perp.cumulatives();
-        uint256 longFeeX96 = postCumls.longUtilPaymentsX96 - preCumls.longUtilPaymentsX96;
-        uint256 shortFeeX96 = postCumls.shortUtilPaymentsX96 - preCumls.shortUtilPaymentsX96;
-        if (longFeeX96 != 0 || shortFeeX96 != 0) {
-            (uint256 longReward,) = PerpUtilizationLogic.split(longFeeX96, preOi.long, preCap.long);
-            (uint256 shortReward,) = PerpUtilizationLogic.split(shortFeeX96, preOi.short, preCap.short);
-            store.recordUtilizationAccrual(longReward + shortReward);
-        }
-
         bytes4 selector = flow.selector;
         bool settles = selector == Perp.adjustTaker.selector || selector == Perp.liquidateTaker.selector
             || selector == Perp.backstopTaker.selector;
@@ -91,6 +94,111 @@ abstract contract HandlerBase is FlowAccounting, StdUtils {
                 store.recordReserveUtilization(flow.preview.pendingReserveUtil);
             }
         }
+    }
+
+    /// @dev Snapshots fractional maker contributions before the dedicated touch.
+    function _snapshotUtilizationInterval() private view returns (UtilizationInterval memory interval) {
+        uint256[] memory active = store.activePositions();
+        interval.posIds = new uint256[](active.length);
+        interval.longX64 = new uint256[](active.length);
+        interval.shortX64 = new uint256[](active.length);
+
+        (, uint160 price,,) = perp.poolState();
+        UtilizationBand memory band = perp.utilizationBand();
+        for (uint256 i; i < active.length; i++) {
+            uint256 posId = active[i];
+            Maker memory maker = perp.makerDetails(posId);
+            if (maker.liquidity == 0) continue;
+
+            uint256 n = interval.makerCount++;
+            interval.posIds[n] = posId;
+            (uint256 longPart, uint256 shortPart) = UtilizationReference.capacityX64(maker, price, band);
+            interval.longX64[n] = longPart;
+            interval.shortX64[n] = shortPart;
+            interval.totalLongX64 += longPart;
+            interval.totalShortX64 += shortPart;
+        }
+    }
+
+    /// @dev Compares committed claim deltas with X64 capacity shares; README documents the rounding bound.
+    function _recordUtilizationClaims(UtilizationInterval memory interval, OpenInterest memory oi, Capacity memory cap)
+        private
+    {
+        Cumulatives memory postCumls = perp.cumulatives();
+        uint256 longFeeX96 = postCumls.longUtilPaymentsX96 - preCumls.longUtilPaymentsX96;
+        uint256 shortFeeX96 = postCumls.shortUtilPaymentsX96 - preCumls.shortUtilPaymentsX96;
+        if (longFeeX96 == 0 && shortFeeX96 == 0) return;
+
+        store.recordUtilizationAccrual();
+        (uint256 longReward,) = PerpUtilizationLogic.split(longFeeX96, oi.long, cap.long);
+        (uint256 shortReward,) = PerpUtilizationLogic.split(shortFeeX96, oi.short, cap.short);
+        uint256 perSideFloorAllowance = 4 * interval.makerCount + 3;
+
+        for (uint256 i; i < interval.makerCount; i++) {
+            uint256 checkpoint = store.makerUtilClaimCheckpoint(interval.posIds[i]);
+            uint256 actual;
+            try perp.previewPosition(interval.posIds[i]) returns (PositionPreview memory preview) {
+                if (preview.pendingLpFees < checkpoint) {
+                    store.recordUtilizationObservationFailure();
+                    continue;
+                }
+                actual = preview.pendingLpFees - checkpoint;
+            } catch {
+                store.recordUtilizationObservationFailure();
+                continue;
+            }
+            uint256 expected;
+            uint256 floorAllowance;
+            // Separate side floors and the checkpoint fraction can combine into one claim.
+            uint256 upperAllowance;
+
+            if (longReward != 0 && interval.longX64[i] != 0 && interval.totalLongX64 != 0) {
+                expected += longReward.fullMulDiv(interval.longX64[i], interval.totalLongX64);
+                floorAllowance += perSideFloorAllowance;
+                upperAllowance++;
+            }
+            if (shortReward != 0 && interval.shortX64[i] != 0 && interval.totalShortX64 != 0) {
+                expected += shortReward.fullMulDiv(interval.shortX64[i], interval.totalShortX64);
+                floorAllowance += perSideFloorAllowance;
+                upperAllowance++;
+            }
+
+            bool checkLong = interval.longX64[i] == 0 && (shortFeeX96 == 0 || interval.shortX64[i] == 0);
+            bool checkShort = interval.shortX64[i] == 0 && (longFeeX96 == 0 || interval.longX64[i] == 0);
+            bool allocationViolated = !_withinUtilizationBounds(actual, expected, floorAllowance, upperAllowance);
+            store.recordMakerUtilization(
+                actual,
+                floorAllowance,
+                checkLong,
+                checkLong && actual != 0,
+                checkShort,
+                checkShort && actual != 0,
+                allocationViolated
+            );
+        }
+    }
+
+    /// @dev Absorbs same-call swap fees and settlement into the next interval's baseline.
+    function _refreshMakerUtilizationCheckpoints() private {
+        if (perp.rates().lastTouch != block.timestamp) return;
+        uint256[] memory active = store.activePositions();
+        for (uint256 i; i < active.length; i++) {
+            uint256 posId = active[i];
+            if (perp.makerDetails(posId).liquidity == 0) continue;
+            try perp.previewPosition(posId) returns (PositionPreview memory preview) {
+                store.setMakerUtilClaimCheckpoint(posId, preview.pendingLpFees);
+            } catch {
+                store.recordUtilizationObservationFailure();
+            }
+        }
+    }
+
+    function _withinUtilizationBounds(uint256 actual, uint256 expected, uint256 floorAllowance, uint256 upperAllowance)
+        internal
+        pure
+        returns (bool)
+    {
+        return actual > expected ? actual - expected <= upperAllowance : expected - actual <= floorAllowance;
     }
 
     function _fundAndApprove(address actor, address spender, uint256 amount) internal {
