@@ -78,6 +78,9 @@ contract PerpFactory is IPerpFactory {
         uint128 indexX96 = SafeBeaconIndex.read(modules.beacon, latency);
         uint160 sqrtIndexX96 = uint256(indexX96).mulSqrt(Q96).toUint160();
 
+        // Require the fee module's close-reserve interface before creating a market.
+        modules.fees.maxSwapFee();
+
         bytes32 baseSalt = keccak256(abi.encode(msg.sender, salt));
         address currency0 = LibClone.cloneDeterministic(ACCOUNTING_TOKEN_IMPL, keccak256(abi.encode(baseSalt, 0)));
         address currency1 = LibClone.cloneDeterministic(ACCOUNTING_TOKEN_IMPL, keccak256(abi.encode(baseSalt, 1)));

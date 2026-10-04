@@ -175,6 +175,11 @@ contract Fees is IFees, Ownable {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @inheritdoc IFees
+    function maxSwapFee() external view returns (uint256 rateE6) {
+        rateE6 = uint256(cFee) + insFee + _maxLpFee(lpFeeConfig);
+    }
+
+    /// @inheritdoc IFees
     function fees(uint128 liquidity, PricePair memory spots, PricePair memory emas)
         external
         view
@@ -263,7 +268,10 @@ contract Fees is IFees, Ownable {
         require(newLpFeeConfig.liquidityDecay != 0, LiquidityDecayZero());
         require(newLpFeeConfig.maxFeeMultiplier >= E6, MaxFeeMultiplierTooLow());
 
-        uint256 maxLpFee = uint256(newLpFeeConfig.startFee).fullMulDivUp(newLpFeeConfig.maxFeeMultiplier, E6);
-        require(uint256(newCFee) + newInsFee + maxLpFee <= E6 - MAX_PROTOCOL_FEE, SwapFeesTooHigh());
+        require(uint256(newCFee) + newInsFee + _maxLpFee(newLpFeeConfig) <= E6 - MAX_PROTOCOL_FEE, SwapFeesTooHigh());
+    }
+
+    function _maxLpFee(LpFeeConfig memory config) internal pure returns (uint256) {
+        return uint256(config.startFee).fullMulDivUp(config.maxFeeMultiplier, E6);
     }
 }
