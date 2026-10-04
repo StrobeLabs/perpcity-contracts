@@ -228,6 +228,7 @@ contract BackstopTakerTest is Base {
 
         skip(23 hours);
         perp.touch();
+        assertTrue(perp.previewPosition(takerPos1Id).backstoppable, "precondition: position is backstoppable");
 
         vm.startPrank(LIQUIDATOR);
         USDC.safeApprove(address(perp), insufficentMargin);

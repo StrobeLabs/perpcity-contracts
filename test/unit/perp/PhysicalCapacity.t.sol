@@ -799,6 +799,8 @@ contract PhysicalCapacityTest is Base {
         perp.touch();
         skip(23 hours);
         perp.touch();
+        PositionPreview memory preview = perp.previewPosition(takerPosId);
+        assertTrue(preview.liquidatable, "precondition: position is liquidatable");
 
         (uint128 longCloseBefore, uint128 shortCloseBefore) = perp.physicalCloseCapacity();
         uint128 filled = TAKER_1_PERP_DELTA.abs().toUint128() / 10;

@@ -15,13 +15,25 @@ import {PricePair} from "../../libraries/Structs.sol";
 /// the perp price toward the index price. For example, if the perp price is greater than the index price, the funding
 /// rate should be positive. If the perp price is less than the index, it should be negative.
 /// @dev ACCRUAL
-/// Accrual passes an interval's time-averaged EMAs and mark, so a rate affine in them integrates exactly regardless of
-/// touch cadence. Caps are exact only if they bind for all or none of an interval.
+/// The market settles an elapsed interval during which the spots were constant and the EMAs relaxed from `emasStart`
+/// toward the spots with decay e^(-t / emaWindow). The module returns the time average of its rate along that path and
+/// the market charges it times the elapsed time, so the result must be additive over any split of the interval.
+/// Returning the rate at a single point of the path lets callers choose checkpoints that favour them. `dt == 0`
+/// requests the instantaneous rate at `emasStart`.
 
 interface IFunding {
-    /// @notice Returns the funding paid per day per unit of exposure in USD, scaled by 1e18.
-    /// @param spots The current spot amm price and index value scaled by 2^96.
-    /// @param emas The amm price and index EMAs scaled by 2^96: current, or an accrued interval's average.
-    /// @param markPrice The pricing module's mark for `spots` and `emas`, scaled by 2^96.
-    function funding(PricePair memory spots, PricePair memory emas, uint256 markPrice) external view returns (int88);
+    /// @notice Returns the funding paid per day per unit of exposure in USD, scaled by 1e18, averaged over the elapsed
+    /// interval.
+    /// @param spots The spot amm price and index scaled by 2^96, constant over the interval.
+    /// @param emasStart The amm price and index EMAs at the start of the interval, scaled by 2^96.
+    /// @param markPrice The pricing module's mark at the end of the interval, scaled by 2^96.
+    /// @param emaWindow The EMA decay timescale in seconds.
+    /// @param dt The elapsed interval in seconds; zero returns the instantaneous rate at `emasStart`.
+    function funding(
+        PricePair memory spots,
+        PricePair memory emasStart,
+        uint256 markPrice,
+        uint256 emaWindow,
+        uint256 dt
+    ) external view returns (int88);
 }

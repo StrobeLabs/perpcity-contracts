@@ -40,11 +40,11 @@ already consumed to cover realized losses. `accountedTvl()` = `totalMargin` + al
 
 Every position-changing action starts with `PerpLogic.accrue`, which advances `cumls` over elapsed time and
 returns a `Snapshot` (tick, sqrt AMM price, spots, EMAs, mark). Utilization accrues at the *previous* `rates`.
-Funding accrues at the funding module's rate for the interval's **time-averaged** EMAs and mark: only checkpoints
-move the AMM, so the EMAs relax along a fixed exponential path whose average weights the old EMAs by
-`emaWindow * (1 - alpha) / dt`. Those weights telescope, so for a rate affine in EMAs and mark the charge is the
-exact integral and extra `touch()` calls cannot move it; a cap is exact only while it binds for all or none of an
-interval. `rates.fundingPerDay` is the rate at `lastTouch`, display only. The no-argument
+Funding accrues at the funding module's **time-averaged** rate over the interval: only checkpoints move the AMM,
+so the EMAs relax along a fixed exponential path from the stored EMAs toward the spots, and the module integrates
+its rate along that path (the production module splits the integral where the rate meets its cap). The integral
+is additive over sub-intervals, so extra `touch()` calls cannot move the charge. `rates.fundingPerDay` is the
+rate at `lastTouch`, display only. The no-argument
 `accrue` / `previewAccrue` overloads read the index through `SafeBeaconIndex.read`: a stale, future-dated,
 out-of-domain, or unreadable observation reverts and never enters EMA or risk state. After anything that moves spots, OI, or
 capacity, `refreshRatesAndEmas` re-reads the modules for new rates.

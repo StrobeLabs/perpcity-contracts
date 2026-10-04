@@ -167,6 +167,7 @@ contract WithdrawalFlowsTest is Base {
         perp.touch();
         skip(23 hours);
         perp.touch();
+        assertTrue(perp.previewPosition(takerPosId).liquidatable, "precondition: position is liquidatable");
 
         uint128 perpAmount = int256(position(perp, takerPosId).delta.amount0()).abs().toUint128();
         vm.prank(LIQUIDATOR);

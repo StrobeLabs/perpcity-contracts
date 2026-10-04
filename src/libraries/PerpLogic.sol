@@ -102,9 +102,9 @@ import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol
 /// utilization rates.
 ///
 /// Accrual is lazy: the spots read at accrual stand for the whole elapsed interval, across any beacon updates. Funding
-/// uses the module's rate at the interval's time-averaged EMAs and mark, the exact integral for a rate affine in them,
-/// so extra touches cannot change it. Utilization uses the cached rates and mark. Keepers should touch on beacon
-/// updates.
+/// charges the module's time-averaged rate over the EMA path from the stored EMAs toward those spots, which the module
+/// integrates itself, so extra touches cannot change it. Utilization uses the cached rates and mark. Keepers should
+/// touch on beacon updates.
 ///
 /// Funding is settled against position margin when a position is adjusted, liquidated, backstopped, closed, or
 /// converted. Positive settled funding is subtracted from margin; negative settled funding credits margin. Utilization
@@ -592,7 +592,7 @@ library PerpLogic {
         uint256 shortUtil = utilization(s.oi.short, s.cap.short);
 
         (newRates.longUtilFeePerDay, newRates.shortUtilFeePerDay) = s.modules.fees.utilFees(longUtil, shortUtil);
-        newRates.fundingPerDay = s.modules.funding.funding(newSpots, s.emas, newRates.lastMark);
+        newRates.fundingPerDay = s.modules.funding.funding(newSpots, newEmas, newRates.lastMark, s.emaWindow, 0);
 
         s.rates = newRates;
         emit IPerp.RatesAndEmasRefreshed(newRates, s.emas);
@@ -602,27 +602,16 @@ library PerpLogic {
         return capacity == 0 ? E6 : uint256(oi).fullMulDiv(E6, capacity).min(E6);
     }
 
-    /// @dev End-of-interval EMAs and their exact time average under constant spots, which weights prevEmas by
-    /// emaWindow * (1 - alpha) / dt (capped for expWad rounding). The weights telescope, so splitting dt is neutral.
     function _calcEmas(PricePair memory prevEmas, PricePair memory spotObs, uint256 emaWindow, uint256 dt)
         private
         pure
-        returns (PricePair memory currEmas, PricePair memory avgEmas)
+        returns (PricePair memory currEmas)
     {
-        if (dt == 0) return (prevEmas, prevEmas);
+        if (dt == 0) return prevEmas;
 
         uint256 alpha = (-dt.divWad(emaWindow).toInt256()).expWad().toUint256();
-        currEmas = _blend(prevEmas, spotObs, alpha);
-        avgEmas = _blend(prevEmas, spotObs, (WAD - alpha).fullMulDiv(emaWindow, dt).min(WAD));
-    }
-
-    function _blend(PricePair memory prev, PricePair memory spot, uint256 prevWeight)
-        private
-        pure
-        returns (PricePair memory blended)
-    {
-        blended.ammPrice = ((prev.ammPrice * prevWeight + spot.ammPrice * (WAD - prevWeight)) / WAD).toUint128();
-        blended.index = ((prev.index * prevWeight + spot.index * (WAD - prevWeight)) / WAD).toUint128();
+        currEmas.ammPrice = ((prevEmas.ammPrice * alpha + spotObs.ammPrice * (WAD - alpha)) / WAD).toUint128();
+        currEmas.index = ((prevEmas.index * alpha + spotObs.index * (WAD - alpha)) / WAD).toUint128();
     }
 
     function _markPrice(IPricing pricing, PricePair memory spots, PricePair memory emas)
@@ -645,17 +634,17 @@ library PerpLogic {
         uint256 dt = block.timestamp - lastRates.lastTouch;
         uint256 dtDays = dt.fullMulDiv(Q96, ONE_DAY);
 
-        PricePair memory avgEmas;
-        (snap.emas, avgEmas) = _calcEmas(s.emas, snap.spots, s.emaWindow, dt);
+        PricePair memory prevEmas = s.emas;
+        snap.emas = _calcEmas(prevEmas, snap.spots, s.emaWindow, dt);
         snap.markPrice = _markPrice(s.modules.pricing, snap.spots, snap.emas);
 
         cumls = s.cumls;
 
-        // Rate at the interval's average EMAs and mark: exact for an affine rate, so independent of touch cadence.
+        // The module averages its rate over the EMA path from prevEmas toward the spots, so the charge does not depend
+        // on how the interval is split into touches.
         int256 fundingAccrued;
         if (dt != 0) {
-            int256 fundingPerDay =
-                s.modules.funding.funding(snap.spots, avgEmas, _markPrice(s.modules.pricing, snap.spots, avgEmas));
+            int256 fundingPerDay = s.modules.funding.funding(snap.spots, prevEmas, snap.markPrice, s.emaWindow, dt);
             fundingAccrued = fundingPerDay.sFullMulDiv(dtDays.toInt256(), WAD, false);
         }
         FundingState memory fundingState = s.fundingState;

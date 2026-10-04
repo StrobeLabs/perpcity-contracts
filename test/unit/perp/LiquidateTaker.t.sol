@@ -106,6 +106,7 @@ contract LiquidateTakerTest is Base {
 
         uint128 perpAmount = fullTakerAmount(taker1PosId);
         PositionPreview memory before = perp.previewPosition(taker1PosId);
+        assertTrue(before.liquidatable, "precondition: position is liquidatable");
         uint256 expectedLiqFee =
             uint256(perpAmount).fullMulDiv(before.markPrice, Q96).fullMulDiv(modules.fees.liqFee(), E6);
 
@@ -302,6 +303,7 @@ contract LiquidateTakerTest is Base {
 
         skip(23 hours);
         perp.touch();
+        assertTrue(perp.previewPosition(taker1PosId).liquidatable, "precondition: position is liquidatable");
 
         uint128 fullAmount = fullTakerAmount(taker1PosId);
         vm.expectRevert(Errors.PriceImpactTooHigh.selector);
@@ -385,6 +387,8 @@ contract LiquidateTakerTest is Base {
         perp.touch();
 
         uint128 perpAmount = fullTakerAmount(taker1PosId);
+        PositionPreview memory before = perp.previewPosition(taker1PosId);
+        assertTrue(before.liquidatable, "precondition: position is liquidatable");
         (,, uint256 preAmmPrice,) = perp.poolState();
         (uint256 index,) = modules.beacon.index();
         uint256 preActionMark = spotIndexPricing.fairPrice(preAmmPrice, index, 0, 0);

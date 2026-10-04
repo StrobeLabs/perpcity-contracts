@@ -274,6 +274,8 @@ contract PositionOwnershipTest is Base {
         perp.touch();
         skip(23 hours);
         perp.touch();
+        PositionPreview memory preview = perp.previewPosition(takerPosId);
+        assertTrue(preview.liquidatable, "precondition: position is liquidatable");
 
         uint256 ownerBalanceBefore = USDC.balanceOf(TAKER_1_HOLDER);
         uint128 perpAmount = int256(position(perp, takerPosId).delta.amount0()).abs().toUint128();

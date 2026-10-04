@@ -30,8 +30,9 @@ the assumptions below or "fixes" one of the intended behaviours.
   modules add their own bounds (`priceImpactBound < WAD`, `maxPremiumRatio < WAD`, `init > liq > backstop`).
   Assume a hostile module can do anything those checks do not prevent.
 - **Rotation targets are verified off-chain.** `setWithdrawalController` stores the address unchecked (the
-  zero address disables routing); module setters only accrue and refresh rates; `setBeacon` checks only that
-  the new beacon is readable. Rotating to a broken contract is an operator error.
+  zero address disables routing); module setters only accrue and refresh rates, and accrual itself calls the
+  funding and pricing modules, so a module that reverts freezes every action including its own rotation;
+  `setBeacon` checks only that the new beacon is readable. Rotating to a broken contract is an operator error.
 - **Uniswap V4 native protocol fees must remain zero.** `PoolKey.fee = 0` disables only the native LP fee; the external Uniswap controller can later enable directional protocol fees, in which case the contract accounting can deviate from the pool liquidity. It is assumed that in such cases, enough time will be provided by the Uniswap team to us so that the liquidity can be migrated to a new contract that handles Uniswap fees.
 - **The governor's delay must be at least `MarginRatios.UPDATE_DELAY`**, otherwise swapping the module
   outruns the in-module timelock. `Perp` cannot enforce this.
@@ -247,9 +248,10 @@ liquidationBuffer = takerInitialRatio − takerLiquidationRatio − liquidationF
 `touch()` runs `accrue` then `refreshRatesAndEmas`, and reverts while the beacon observation is older than
 `latency`. Accrual is lazy: an idle interval settles against the spots read when it ends, however many beacon
 updates it spans. Utilization settles at the previously cached rates and mark. Funding settles at the funding
-module's rate for the interval's time-averaged EMAs and mark, which is the exact integral of a rate affine in
-them, so extra touches cannot move it; the production module's cap is exact only while it binds for all or none
-of an interval. PerpCity must operate an independent keeper or cron job that:
+module's time-averaged rate over the interval, which the module integrates along the EMA path from the stored
+EMAs toward those spots, so extra touches cannot move it. The production module holds its cap at the
+end-of-interval mark; the live cap inside a capped stretch differs from it by at most about `2 x maxPremiumRatio`,
+and only that stretch is affected. PerpCity must operate an independent keeper or cron job that:
 
 - calls each active market at a configured maximum interval even with no trading activity;
 - uses multiple independent executors where practical;

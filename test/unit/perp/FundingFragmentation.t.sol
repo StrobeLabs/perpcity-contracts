@@ -15,7 +15,7 @@ contract FixedFragmentationFunding is IFunding {
         rate = rate_;
     }
 
-    function funding(PricePair memory, PricePair memory, uint256) external view returns (int88) {
+    function funding(PricePair memory, PricePair memory, uint256, uint256, uint256) external view returns (int88) {
         return rate;
     }
 }
