@@ -20,6 +20,8 @@ import {Fees as ProductionFees} from "../../../src/modules/Fees.sol";
 import {Funding as ProductionFunding} from "../../../src/modules/Funding.sol";
 import {Pricing as ProductionPricing} from "../../../src/modules/Pricing.sol";
 import {PriceImpact as ProductionPriceImpact} from "../../../src/modules/PriceImpact.sol";
+import {PerpLiquidationLogic} from "src/libraries/PerpLiquidationLogic.sol";
+import {PerpLogic} from "src/libraries/PerpLogic.sol";
 
 contract NarrowPriceImpact is IPriceImpact {
     using FixedPointMathLib for *;
@@ -34,6 +36,16 @@ contract NarrowPriceImpact is IPriceImpact {
     {
         sqrtMin = ammPrice.mulWad(MIN_FACTOR).mulSqrt(Q96);
         sqrtMax = ammPrice.mulWad(MAX_FACTOR).mulSqrt(Q96);
+    }
+}
+
+contract Issue363HealthHarness {
+    function healthImproved(int256 equityBefore, uint256 valBefore, int256 equityAfter, uint256 valAfter)
+        external
+        pure
+        returns (bool)
+    {
+        return PerpLogic.healthImproved(equityBefore, valBefore, equityAfter, valAfter);
     }
 }
 
@@ -265,15 +277,12 @@ contract LiquidateTakerTest is Base {
         skip(1 hours);
         perp.touch();
 
-        skip(4 hours); // liquidatable, but still with positive equity to pay the fee from
+        skip(4 hours); // liquidatable. The 10% band exceeds the 5% liquidation ratio, so the close reserve pays 0.
         perp.touch();
 
         Position memory taker1PosBefore = position(perp, taker1PosId);
         uint128 perpAmount = fullTakerAmount(taker1PosId) / 10;
         uint256 recipientBefore = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT);
-        PositionPreview memory before = perp.previewPosition(taker1PosId);
-        uint256 expectedNominal =
-            uint256(perpAmount).fullMulDiv(before.markPrice, Q96).fullMulDiv(modules.fees.liqFee(), E6);
 
         vm.recordLogs();
         vm.prank(LIQUIDATOR);
@@ -285,8 +294,7 @@ contract LiquidateTakerTest is Base {
         assertEq(perp.positionOwner(taker1PosId), TAKER_1_HOLDER);
         uint256 paid = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT) - recipientBefore;
         assertEq(eventFee, paid);
-        assertLe(paid, expectedNominal);
-        assertGt(paid, 0);
+        assertEq(paid, 0);
     }
 
     function test_liquidateTaker_PartialSucceedsWhenFullCloseExceedsPriceImpact() public {
@@ -1035,5 +1043,404 @@ contract LiquidateTakerTest is Base {
             OpenTakerParams(markDragger, uint128(margin), perpDelta, type(uint256).max, type(uint256).max, EXPIRE_AFTER)
         );
         vm.stopPrank();
+    }
+
+    address internal issue363Slicer = makeAddr("issue363Slicer");
+    uint256 internal issue363Partials;
+
+    /// @dev Issue #363 regression: an execution-insolvent long pays no reward in one shot or in slices, and
+    /// the slices do not book extra insurance loss or bad debt. The cap is the worst-case remainder close.
+    function test_issue363_liquidateTaker_SplitLiquidationRewardsBecomeSystemDebt() public {
+        uint256 victimId = _issue363OpenExecutionInsolventVictim();
+        PositionPreview memory pv = perp.previewPosition(victimId);
+        assertTrue(pv.liquidatable, "victim is liquidatable");
+        assertGt(pv.equity, 0, "victim is solvent at the mark");
+        uint256 size = uint256(uint128(perp.positions(victimId).delta.amount0()));
+        uint256 snapshot = vm.snapshotState();
+
+        (uint256 oneShotReward, int256 oneShotLoss) = _issue363SliceLiquidation(victimId, size, size);
+
+        vm.revertToState(snapshot);
+        (uint256 splitReward, int256 splitLoss) = _issue363SliceLiquidation(victimId, size, size / 20);
+        assertEq(issue363Partials, 4, "four 5% slices succeed before the freeze");
+
+        vm.revertToState(snapshot);
+        int256 largeNetBefore =
+            int256(uint256(perp.feeFund().insurance)) - int256(uint256(perp.solvencyState().badDebt));
+        uint256 largeBalanceBefore = USDC.balanceOf(issue363Slicer);
+        // A 90% slice of this book reverts HealthNotImproved, so it cannot pay a reward. 20% is one
+        // partial as large as the four 5% slices that still improve health.
+        uint256 largeFirst = size / 5;
+        vm.prank(issue363Slicer);
+        perp.liquidateTaker(victimId, issue363Slicer, uint128(largeFirst));
+        uint128 largeRest = uint128(perp.positions(victimId).delta.amount0());
+        vm.prank(issue363Slicer);
+        perp.liquidateTaker(victimId, issue363Slicer, largeRest);
+        assertEq(perp.positionOwner(victimId), address(0), "large path fully liquidated");
+        uint256 largeReward = USDC.balanceOf(issue363Slicer) - largeBalanceBefore;
+        int256 largeLoss = largeNetBefore
+            - (int256(uint256(perp.feeFund().insurance)) - int256(uint256(perp.solvencyState().badDebt)));
+
+        assertEq(oneShotReward, 0, "one-shot close of an execution-insolvent position pays no reward");
+        assertEq(splitReward, 0, "close-cost reserve forbids intermediate slice rewards");
+        assertEq(largeReward, 0, "a 20% partial of an execution-insolvent position pays no reward");
+        assertApproxEqAbs(splitLoss, oneShotLoss, 100, "split path must not mint extra system loss vs one-shot");
+        assertApproxEqAbs(largeLoss, oneShotLoss, 100, "20% partial must not mint extra system loss vs one-shot");
+    }
+
+    /// @dev Health above the long close reserve and below the 7% liquidation ratio still pays the nominal slice fee.
+    function test_issue363_PartialAboveCloseReservePaysNominal() public {
+        uint256 victimId = _issue363OpenLongAtHealth(0.04e6, "issue363AboveReserve");
+        uint256 health = _healthE6(victimId);
+        assertGt(health, 0.038e6, "above the long close reserve");
+        assertLt(health, 0.07e6, "still liquidatable");
+
+        uint256 size = uint256(uint128(perp.positions(victimId).delta.amount0()));
+        uint128 slice = uint128(size / 10);
+        PositionPreview memory before = perp.previewPosition(victimId);
+        uint256 nominal = uint256(slice).fullMulDiv(before.markPrice, Q96).fullMulDiv(perp.modules().fees.liqFee(), E6);
+        uint256 recipientBefore = USDC.balanceOf(issue363Slicer);
+
+        vm.prank(issue363Slicer);
+        perp.liquidateTaker(victimId, issue363Slicer, slice);
+
+        uint256 paid = USDC.balanceOf(issue363Slicer) - recipientBefore;
+        assertEq(paid, nominal, "cap does not bind above the close reserve");
+
+        PositionPreview memory post = perp.previewPosition(victimId);
+        uint256 reserve = _issue363CloseReserve(
+            post.markPrice, uint256(uint128(perp.positions(victimId).delta.amount0())), post.value, true
+        );
+        assertGe(post.equity, reserve.toInt256(), "remainder still covers its close");
+    }
+
+    /// @dev Health below the close reserve pays the partial nothing. The later full close of that deep book still pays.
+    function test_issue363_PartialBelowCloseReservePaysNothing() public {
+        uint256 victimId = _issue363OpenLongAtHealth(0.03e6, "issue363BelowReserve");
+        uint256 health = _healthE6(victimId);
+        assertGt(health, 0.02e6, "above a deep fill's fee");
+        assertLt(health, 0.038e6, "below the long close reserve");
+
+        uint256 size = uint256(uint128(perp.positions(victimId).delta.amount0()));
+        uint128 slice = uint128(size / 10);
+        uint256 recipientBefore = USDC.balanceOf(issue363Slicer);
+        vm.prank(issue363Slicer);
+        perp.liquidateTaker(victimId, issue363Slicer, slice);
+        assertEq(USDC.balanceOf(issue363Slicer) - recipientBefore, 0, "partial reserves the adverse edge");
+
+        uint128 rest = uint128(perp.positions(victimId).delta.amount0());
+        recipientBefore = USDC.balanceOf(issue363Slicer);
+        vm.prank(issue363Slicer);
+        perp.liquidateTaker(victimId, issue363Slicer, rest);
+        assertGt(USDC.balanceOf(issue363Slicer) - recipientBefore, 0, "full close of the deep book still pays");
+        assertEq(perp.positionOwner(victimId), address(0));
+    }
+
+    /// @dev Short twin of the above-reserve partial: health above this side's close reserve still pays the nominal fee.
+    function test_issue363_ShortPartialAboveCloseReservePaysNominal() public {
+        uint256 victimId = _issue363OpenAtHealth(0.04e6, "issue363AboveReserveShort", false);
+        uint256 health = _healthE6(victimId);
+        PositionPreview memory before = perp.previewPosition(victimId);
+        assertTrue(before.liquidatable, "short is liquidatable");
+        assertLt(perp.positions(victimId).delta.amount0(), 0, "short");
+        uint256 size = uint256(uint128(-perp.positions(victimId).delta.amount0()));
+        uint256 reserveE6 =
+            _issue363CloseReserve(before.markPrice, size, before.value, false).fullMulDiv(E6, before.value);
+        assertGt(health, reserveE6, "above the short close reserve");
+        assertLt(health, 0.07e6, "still liquidatable");
+
+        uint128 slice = uint128(size / 10);
+        uint256 nominal = uint256(slice).fullMulDiv(before.markPrice, Q96).fullMulDiv(perp.modules().fees.liqFee(), E6);
+        uint256 recipientBefore = USDC.balanceOf(issue363Slicer);
+
+        vm.prank(issue363Slicer);
+        perp.liquidateTaker(victimId, issue363Slicer, slice);
+
+        uint256 paid = USDC.balanceOf(issue363Slicer) - recipientBefore;
+        assertEq(paid, nominal, "cap does not bind above the close reserve");
+
+        PositionPreview memory post = perp.previewPosition(victimId);
+        uint256 reserve = _issue363CloseReserve(
+            post.markPrice, uint256(uint128(-perp.positions(victimId).delta.amount0())), post.value, false
+        );
+        assertGe(post.equity, reserve.toInt256(), "remainder still covers its close");
+    }
+
+    /// @dev Short twin of the below-reserve partial: the slice pays nothing, and the later full close still pays.
+    function test_issue363_ShortPartialBelowCloseReservePaysNothing() public {
+        uint256 victimId = _issue363OpenAtHealth(0.03e6, "issue363BelowReserveShort", false);
+        uint256 health = _healthE6(victimId);
+        PositionPreview memory before = perp.previewPosition(victimId);
+        assertTrue(before.liquidatable, "short is liquidatable");
+        assertLt(perp.positions(victimId).delta.amount0(), 0, "short");
+        uint256 size = uint256(uint128(-perp.positions(victimId).delta.amount0()));
+        uint256 reserveE6 =
+            _issue363CloseReserve(before.markPrice, size, before.value, false).fullMulDiv(E6, before.value);
+        assertGt(health, 0.02e6, "above a deep fill's fee");
+        assertLt(health, reserveE6, "below the short close reserve");
+
+        uint128 slice = uint128(size / 10);
+        uint256 recipientBefore = USDC.balanceOf(issue363Slicer);
+        vm.prank(issue363Slicer);
+        perp.liquidateTaker(victimId, issue363Slicer, slice);
+        assertEq(USDC.balanceOf(issue363Slicer) - recipientBefore, 0, "partial reserves the adverse edge");
+
+        uint128 rest = uint128(-perp.positions(victimId).delta.amount0());
+        recipientBefore = USDC.balanceOf(issue363Slicer);
+        vm.prank(issue363Slicer);
+        perp.liquidateTaker(victimId, issue363Slicer, rest);
+        assertGt(USDC.balanceOf(issue363Slicer) - recipientBefore, 0, "full close of the deep book still pays");
+        assertEq(perp.positionOwner(victimId), address(0));
+    }
+
+    /// @dev A reserve that zeros the payout still scores the equity-capped nominal fee, so this slice stays frozen.
+    function test_issue363_NominalFeeKeepsDeadZone() public {
+        uint256 victimId = _issue363OpenLongAtHealth(0.002e6, "issue363DeadZone");
+        uint256 health = _healthE6(victimId);
+        assertGt(health, 0);
+        assertLt(health, 0.005e6, "below the 0.5% liquidation fee");
+
+        uint256 size = uint256(uint128(perp.positions(victimId).delta.amount0()));
+        vm.expectRevert(Errors.HealthNotImproved.selector);
+        vm.prank(issue363Slicer);
+        perp.liquidateTaker(victimId, issue363Slicer, uint128(size / 100));
+    }
+
+    /// @dev Closing the position so the swap ends on the adverse edge costs no more than the reserve.
+    function test_issue363_AdverseEdgeCloseCostsAtMostTheReserve() public {
+        uint256 victimId = _issue363OpenLongAtHealth(0.04e6, "issue363AdverseEdge");
+        uint256 size = uint256(uint128(perp.positions(victimId).delta.amount0()));
+        PositionPreview memory preview = perp.previewPosition(victimId);
+        (uint256 sqrtMin,) = perp.modules().priceImpact.sqrtPriceBounds(0, 0, 0, 0, preview.markPrice);
+        (, uint160 sqrtPrice,, uint128 liquidity) = perp.poolState();
+        uint160 sqrtStart = _sqrtStartForSell(uint160(sqrtMin), sqrtPrice, liquidity, size);
+        _issue363MovePoolToward(sqrtStart);
+
+        preview = perp.previewPosition(victimId);
+        uint256 reserve = _issue363CloseReserve(preview.markPrice, size, preview.value, true);
+        address owner = perp.positionOwner(victimId);
+        uint256 ownerBefore = USDC.balanceOf(owner);
+        uint256 liqBefore = USDC.balanceOf(issue363Slicer);
+        int256 equityBefore = preview.equity;
+        assertGt(equityBefore, 0, "close starts with mark equity");
+
+        vm.prank(issue363Slicer);
+        perp.liquidateTaker(victimId, issue363Slicer, uint128(size));
+
+        (, uint160 sqrtEnd,,) = perp.poolState();
+        assertLt(uint256(sqrtEnd), uint256(sqrtStart), "sell walked down");
+        if (sqrtEnd > uint160(sqrtMin)) {
+            assertLt((uint256(sqrtEnd) - sqrtMin) * 1e6 / sqrtMin, 1000, "finished near the adverse edge");
+        }
+        uint256 received = (USDC.balanceOf(owner) - ownerBefore) + (USDC.balanceOf(issue363Slicer) - liqBefore);
+        assertLt(received, uint256(equityBefore), "the close consumed equity");
+        uint256 cost = uint256(equityBefore) - received;
+        assertLe(cost, reserve, "adverse fill stays inside the close reserve");
+    }
+
+    /// @dev Negative mark equity scores a zero fee. A mildly favorable partial still reduces exposure.
+    /// Subtracting the raw nominal fee from that negative equity fails `healthImproved`.
+    function test_issue363_NegativeEquityPartialStillReducesExposure() public {
+        uint256 victimId = _issue363OpenLong("issue363NegEquity");
+        Position memory opened = perp.positions(victimId);
+        uint256 entryCost = uint256(uint128(-opened.delta.amount1()));
+        uint256 size = uint256(uint128(opened.delta.amount0()));
+        updateBeacon((entryCost - uint256(opened.margin) - 1e6).fullMulDiv(Q96, size));
+        _issue363MovePoolToMark(victimId);
+
+        PositionPreview memory atMark = perp.previewPosition(victimId);
+        assertLt(atMark.equity, 0, "underwater at the mark");
+        (, uint256 sqrtMax) = perp.modules().priceImpact.sqrtPriceBounds(0, 0, 0, 0, atMark.markPrice);
+        (, uint160 sqrtMark,,) = perp.poolState();
+        uint128 slice = uint128(size / 5);
+        uint256 nominal = uint256(slice).fullMulDiv(atMark.markPrice, Q96).fullMulDiv(perp.modules().fees.liqFee(), E6);
+        Issue363HealthHarness health = new Issue363HealthHarness();
+        uint256 snap = vm.snapshotState();
+        bool found;
+        for (uint256 i = 1; i <= 8; ++i) {
+            vm.revertToState(snap);
+            uint160 target = uint160(uint256(sqrtMark) + (sqrtMax - sqrtMark) * i / 8);
+            _issue363MovePoolToward(target);
+            PositionPreview memory before = perp.previewPosition(victimId);
+            if (before.equity >= 0) continue;
+            uint256 recipientBefore = USDC.balanceOf(issue363Slicer);
+            vm.prank(issue363Slicer);
+            try perp.liquidateTaker(victimId, issue363Slicer, slice) {
+                if (USDC.balanceOf(issue363Slicer) != recipientBefore) continue;
+                PositionPreview memory post = perp.previewPosition(victimId);
+                if (post.equity >= 0) continue;
+                bool cappedOk = health.healthImproved(before.equity, before.value, post.equity, post.value);
+                bool nominalOk =
+                    health.healthImproved(before.equity, before.value, post.equity - nominal.toInt256(), post.value);
+                if (cappedOk && !nominalOk) found = true;
+            } catch {}
+            if (found) break;
+        }
+        assertTrue(found, "equity-capped score allows a partial the raw nominal score rejects");
+        assertLt(perp.positions(victimId).delta.amount0(), opened.delta.amount0(), "exposure fell");
+    }
+
+    /// @dev Liquidates in `slice`-sized chunks until a partial is frozen, then closes the rest. A frozen slice
+    /// must be `HealthNotImproved` and must not be skipped as if it had succeeded. Returns the liquidator's USDC
+    /// reward and the drop in (insurance − badDebt).
+    function _issue363SliceLiquidation(uint256 victimId, uint256 size, uint256 slice)
+        internal
+        returns (uint256 reward, int256 systemLoss)
+    {
+        int256 netBefore =
+            int256(uint256(perp.feeFund().insurance)) - int256(uint256(perp.solvencyState().badDebt));
+        uint256 balanceBefore = USDC.balanceOf(issue363Slicer);
+        uint256 remaining = size;
+        uint256 partials;
+        while (slice < remaining) {
+            vm.prank(issue363Slicer);
+            try perp.liquidateTaker(victimId, issue363Slicer, uint128(slice)) {
+                remaining -= slice;
+                ++partials;
+            } catch (bytes memory err) {
+                assertEq(bytes4(err), Errors.HealthNotImproved.selector, "partial stopped for an unexpected reason");
+                break;
+            }
+        }
+        if (slice < size) assertGt(partials, 0, "split path must land at least one partial");
+        issue363Partials = partials;
+        vm.prank(issue363Slicer);
+        perp.liquidateTaker(victimId, issue363Slicer, uint128(remaining));
+        assertEq(perp.positionOwner(victimId), address(0), "victim fully liquidated");
+        reward = USDC.balanceOf(issue363Slicer) - balanceBefore;
+        systemLoss =
+            netBefore - (int256(uint256(perp.feeFund().insurance)) - int256(uint256(perp.solvencyState().badDebt)));
+    }
+
+    /// @dev Deploy-style config (2% band/clamp, deploy fees, 10/7/4% taker ratios). A 24-perp long marked to
+    /// ~0.85% health: partials improve health, full close through the pool is insolvent.
+    function _issue363OpenExecutionInsolventVictim() internal returns (uint256 victimId) {
+        victimId = _issue363OpenLong("issue363SplitLiq");
+        Position memory pos = perp.positions(victimId);
+        uint256 entryCost = uint256(uint128(-pos.delta.amount1()));
+        uint256 size = uint256(uint128(pos.delta.amount0()));
+        uint256 markUsd = (entryCost - pos.margin) * 1e6 / (size * 9915 / 10000);
+        updateBeacon(markUsd * Q96 / 1e6);
+        _issue363MovePoolToMark(victimId);
+    }
+
+    function _issue363OpenLongAtHealth(uint256 healthE6, bytes32 salt) internal returns (uint256 victimId) {
+        victimId = _issue363OpenAtHealth(healthE6, salt, true);
+    }
+
+    /// @dev Longs hit `healthE6` by lowering the mark; shorts by raising it. A short passes a negative perp delta
+    /// through the same thin-book open.
+    function _issue363OpenAtHealth(uint256 healthE6, bytes32 salt, bool long) internal returns (uint256 victimId) {
+        victimId = _issue363Open(salt, long);
+        Position memory pos = perp.positions(victimId);
+        int128 amt0 = pos.delta.amount0();
+        uint256 size = amt0 < 0 ? uint256(uint128(-amt0)) : uint256(uint128(amt0));
+        uint256 mark;
+        if (long) {
+            assertGt(amt0, 0, "long");
+            uint256 entryCost = uint256(uint128(-pos.delta.amount1()));
+            mark = (entryCost - pos.margin).fullMulDiv(Q96 * E6, size * (E6 - healthE6));
+        } else {
+            assertLt(amt0, 0, "short");
+            assertGt(pos.delta.amount1(), 0, "short quote");
+            uint256 proceeds = uint256(uint128(pos.delta.amount1()));
+            mark = (uint256(pos.margin) + proceeds).fullMulDiv(Q96 * E6, size * (E6 + healthE6));
+        }
+        updateBeacon(mark);
+        _issue363MovePoolToMark(victimId);
+    }
+
+    function _issue363OpenLong(bytes32 salt) internal returns (uint256 victimId) {
+        victimId = _issue363Open(salt, true);
+    }
+
+    function _issue363Open(bytes32 salt, bool long) internal returns (uint256 victimId) {
+        SettableMarginRatios ratios = new SettableMarginRatios();
+        ratios.setTakerMarginRatios(0.1e6, 0.07e6, 0.04e6);
+        Modules memory m = modules;
+        m.marginRatios = ratios;
+        m.pricing = new ProductionPricing(address(this), 0.02e18);
+        m.priceImpact = new ProductionPriceImpact(address(this), 0.02e18);
+        m.funding = new ProductionFunding(address(this), 0.05e18, 1e18);
+        m.fees = new ProductionFees(
+            address(this),
+            100,
+            1000,
+            ProductionFees.LpFeeConfig({
+                startFee: 5000,
+                targetFee: 100,
+                liquidityDecay: 15000000,
+                volatilityScaler: 200000,
+                maxFeeMultiplier: 1500000
+            }),
+            0.8e18,
+            0.0125e18,
+            0.45e18,
+            5000
+        );
+        perp = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER, address(marketGovernor), m, EMA_WINDOW, LATENCY, salt, openWithdrawalConfig()
+            )
+        );
+        openThinBookMaker(10_000_000e6, 36870, 40950, 2e10);
+        victimId = openThinBookTaker(150e6, long ? int256(24e6) : -int256(24e6));
+    }
+
+    function _issue363MovePoolToMark(uint256 victimId) internal {
+        (, uint160 sqrtPrice,, uint128 liquidity) = perp.poolState();
+        uint160 sqrtMark = uint160(perp.previewPosition(victimId).markPrice.mulSqrt(Q96));
+        if (sqrtMark == sqrtPrice || liquidity == 0) return;
+        // Selling moves the pool down; buying moves it up. The unsigned delta has no direction.
+        uint256 abs0 = SqrtPriceMath.getAmount0Delta(sqrtMark, sqrtPrice, liquidity, false);
+        int256 amt0 = sqrtMark < sqrtPrice ? -int256(abs0) : int256(abs0);
+        if (amt0 == 0) return;
+        openThinBookTaker(100_000e6, amt0);
+    }
+
+    function _healthE6(uint256 posId) internal view returns (uint256) {
+        PositionPreview memory pv = perp.previewPosition(posId);
+        if (pv.equity <= 0 || pv.value == 0) return 0;
+        return uint256(pv.equity).fullMulDiv(E6, pv.value);
+    }
+
+    function _issue363CloseReserve(uint256 markPrice, uint256 perps, uint256 valAtMark, bool long)
+        internal
+        view
+        returns (uint256)
+    {
+        if (perps == 0) return 0;
+        Modules memory modules = perp.modules();
+        (uint256 sqrtMin, uint256 sqrtMax) = modules.priceImpact.sqrtPriceBounds(0, 0, 0, 0, markPrice);
+        int128 amount0 = long ? int128(uint128(perps)) : -int128(uint128(perps));
+        return PerpLiquidationLogic.takerCloseReserve(
+            amount0, valAtMark, sqrtMin, sqrtMax, modules.fees.maxSwapFee() + MAX_PROTOCOL_FEE
+        );
+    }
+
+    /// @dev Smallest sqrt above `sqrtEnd` from which selling `size` into constant `liquidity` ends at `sqrtEnd`.
+    function _sqrtStartForSell(uint160 sqrtEnd, uint160 sqrtHi, uint128 liquidity, uint256 size)
+        internal
+        pure
+        returns (uint160)
+    {
+        if (SqrtPriceMath.getAmount0Delta(sqrtEnd, sqrtHi, liquidity, false) < size) return sqrtHi;
+        uint160 lo = sqrtEnd;
+        uint160 hi = sqrtHi;
+        for (uint256 i; i < 64; ++i) {
+            uint160 mid = uint160((uint256(lo) + uint256(hi)) / 2);
+            if (SqrtPriceMath.getAmount0Delta(sqrtEnd, mid, liquidity, false) >= size) hi = mid;
+            else lo = mid;
+        }
+        return hi;
+    }
+
+    function _issue363MovePoolToward(uint160 sqrtTarget) internal {
+        (, uint160 sqrtPrice,, uint128 liquidity) = perp.poolState();
+        if (sqrtTarget == sqrtPrice || liquidity == 0) return;
+        uint256 abs0 = SqrtPriceMath.getAmount0Delta(sqrtTarget, sqrtPrice, liquidity, false);
+        int256 amt0 = sqrtTarget < sqrtPrice ? -int256(abs0) : int256(abs0);
+        if (amt0 == 0) return;
+        openThinBookTaker(100_000e6, amt0);
     }
 }

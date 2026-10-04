@@ -113,6 +113,14 @@ contract EchidnaTester is PerpProperties {
         return property_utilizationConserved();
     }
 
+    function echidna_zeroCapacityMakersExcludedFromUtilization() public view returns (bool) {
+        return property_zeroCapacityMakersExcludedFromUtilization();
+    }
+
+    function echidna_makerUtilizationMatchesCapacityShare() public view returns (bool) {
+        return property_makerUtilizationMatchesCapacityShare();
+    }
+
     function echidna_usdcConserved() public view returns (bool) {
         return property_usdcConserved();
     }

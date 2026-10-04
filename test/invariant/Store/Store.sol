@@ -45,15 +45,55 @@ contract Store {
     uint256 public cumlInsuranceConsumed;
     uint256 public cumlBadDebtRepaid;
     uint256 public cumlInsuranceIn;
-    uint256 public makerUtilAllocated;
+    /// @dev Maker pending-claim checkpoints isolate utilization from other LP fees.
+    mapping(uint256 => uint256) public makerUtilClaimCheckpoint;
+    uint256 public makerUtilClaimed;
+    uint256 public makerUtilFloorAllowance;
+    uint256 public makerUtilCarryAllowance;
+    uint256 public makerUtilAllocationViolations;
+    uint256 public longUtilExclusionChecks;
+    uint256 public shortUtilExclusionChecks;
+    uint256 public longUtilExclusionViolations;
+    uint256 public shortUtilExclusionViolations;
+    uint256 public utilizationObservationFailures;
     uint256 public reserveUtilRealized;
     uint256 public takerUtilSettled;
     uint256 public utilizationAccrualCount;
     uint256 public utilizationSettlementCount;
 
-    function recordUtilizationAccrual(uint256 makerReward) external {
-        makerUtilAllocated += makerReward;
+    function recordUtilizationAccrual() external {
         utilizationAccrualCount++;
+    }
+
+    function recordMakerUtilization(
+        uint256 claim,
+        uint256 floorAllowance,
+        bool checkLongExclusion,
+        bool longExclusionViolated,
+        bool checkShortExclusion,
+        bool shortExclusionViolated,
+        bool allocationViolated
+    ) external {
+        makerUtilClaimed += claim;
+        makerUtilFloorAllowance += floorAllowance;
+        if (floorAllowance != 0) makerUtilCarryAllowance++;
+        if (allocationViolated) makerUtilAllocationViolations++;
+        if (checkLongExclusion) {
+            longUtilExclusionChecks++;
+            if (longExclusionViolated) longUtilExclusionViolations++;
+        }
+        if (checkShortExclusion) {
+            shortUtilExclusionChecks++;
+            if (shortExclusionViolated) shortUtilExclusionViolations++;
+        }
+    }
+
+    function setMakerUtilClaimCheckpoint(uint256 posId, uint256 claim) external {
+        makerUtilClaimCheckpoint[posId] = claim;
+    }
+
+    function recordUtilizationObservationFailure() external {
+        utilizationObservationFailures++;
     }
 
     function recordReserveUtilization(uint256 amount) external {

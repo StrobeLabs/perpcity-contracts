@@ -29,6 +29,10 @@ contract LiquidityBasedNonLpFees is IFees {
         return 0;
     }
 
+    function maxSwapFee() external pure returns (uint256) {
+        return 7000;
+    }
+
     function utilFees(uint256, uint256) external pure returns (uint64, uint64) {
         return (0, 0);
     }
@@ -46,6 +50,10 @@ contract UnsafeDownstreamFees is IFees {
 
     function liqFee() external pure returns (uint24) {
         return 0;
+    }
+
+    function maxSwapFee() external pure returns (uint256) {
+        return E6 + 1;
     }
 
     function utilFees(uint256, uint256) external pure returns (uint64, uint64) {

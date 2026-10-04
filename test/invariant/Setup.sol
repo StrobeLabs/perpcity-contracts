@@ -14,6 +14,7 @@ import {ProtocolFeeManager} from "src/ProtocolFeeManager.sol";
 import {Pricing} from "src/modules/Pricing.sol";
 import {Funding} from "src/modules/Funding.sol";
 import {Fees} from "src/modules/Fees.sol";
+import {IFees} from "src/interfaces/modules/IFees.sol";
 import {MarginRatios} from "src/modules/MarginRatios.sol";
 import {PriceImpact} from "src/modules/PriceImpact.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
@@ -24,6 +25,7 @@ import {Store} from "./Store/Store.sol";
 import {ActorManager} from "./handlers/ActorManager.sol";
 import {Modules, WithdrawalConfig} from "src/libraries/Structs.sol";
 import {SwapFeeUtils} from "../utils/SwapFeeUtils.sol";
+import {FlatFees} from "../utils/PerpTestModules.sol";
 
 /// @dev Test-framework-free market deployment for the Echidna invariant harness.
 abstract contract Setup is Hevm, SwapFeeUtils {
@@ -51,6 +53,9 @@ abstract contract Setup is Hevm, SwapFeeUtils {
     WithdrawalController internal controller;
     IdentityBeacon internal beacon;
     ECDSAVerifier internal verifier;
+    IFees internal baseFees;
+    IFees internal longUtilProbeFees;
+    IFees internal shortUtilProbeFees;
 
     Store internal store;
     ActorManager internal actors;
@@ -83,20 +88,18 @@ abstract contract Setup is Hevm, SwapFeeUtils {
 
         (beacon, verifier) = _deployBeacon(INITIAL_INDEX);
 
+        // The LP curve is non-flat so per-segment liquidity changes the rate. volatilityScaler stays 0 because
+        // FlowAccounting quotes fees() with zero prices; maxFeeMultiplier == 1e6 preserves the 1% max.
+        // Stored so utilization probes can swap the module out and restore it.
+        baseFees = new Fees(
+            owner, 0.0001e6, 0.001e6, Fees.LpFeeConfig(0.01e6, 0.001e6, 2e8, 0, 1e6), 0.8e18, 0.0125e18, 0.45e18, 0.01e6
+        );
+        longUtilProbeFees = new FlatFees(0, 0, 0, 1e18, 0, 0);
+        shortUtilProbeFees = new FlatFees(0, 0, 0, 0, 1e18, 0);
+
         Modules memory modules = Modules({
             beacon: beacon,
-            // The LP curve is non-flat so per-segment liquidity changes the rate. volatilityScaler stays 0 because
-            // FlowAccounting quotes fees() with zero prices; maxFeeMultiplier == 1e6 preserves the 1% max.
-            fees: new Fees(
-                owner,
-                0.0001e6,
-                0.001e6,
-                Fees.LpFeeConfig(0.01e6, 0.001e6, 2e8, 0, 1e6),
-                0.8e18,
-                0.0125e18,
-                0.45e18,
-                0.01e6
-            ),
+            fees: baseFees,
             funding: new Funding(owner, WAD, WAD),
             marginRatios: new MarginRatios(
                 owner,

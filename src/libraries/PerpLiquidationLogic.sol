@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {IPerp} from "../interfaces/IPerp.sol";
 import {Errors} from "./Errors.sol";
-import {E6, Q96} from "./Constants.sol";
+import {E6, MAX_PROTOCOL_FEE, Q96} from "./Constants.sol";
 import {Maker, MakerFunding, PerpStorage, Position, PricePair, Snapshot, SwapResult, Taker} from "./Structs.sol";
 import {PerpLogic} from "./PerpLogic.sol";
 import {PerpAmmLogic} from "./PerpAmmLogic.sol";
@@ -203,6 +203,12 @@ library PerpLiquidationLogic {
     /// swap-fee rate times value, and the realized equity is lower than the gate implies. Slippage
     /// is unknowable at gate time, so the gate cannot be exact; the liquidation margin ratio is the
     /// buffer that must absorb all closing costs (see MARGIN RATIOS docs above and IMarginRatios).
+    /// The paid fee is min(nominal, max(post-slice equity − worst-case remainder close, 0)). The close is
+    /// the adverse edge of the price-impact band, and the fee rate is the module maximum plus the protocol-fee
+    /// cap. A full close has no remainder, so the reserve is zero. Partial `healthImproved` scores the
+    /// equity-capped nominal fee. A reserve that zeros the payout does not waive the freeze when post-slice
+    /// equity still covers that fee. Negative equity scores a zero fee, so an underwater partial that improves
+    /// the loss ratio can still reduce exposure.
     function liquidateTaker(
         PerpStorage storage s,
         PoolId poolId,
@@ -243,7 +249,21 @@ library PerpLiquidationLogic {
         uint256 reserveCredit = PerpLogic.realizeReserve(s, posId, taker, oldPerpDelta);
 
         (uint256 valAfter, int256 pnlAfter) = PerpLogic.valPnl(netDelta, snap.markPrice);
-        liqFeeAmt = PerpLogic.capLiqFee(liqFeeAmt.toUint256(), marginAfterClose + pnlAfter).toInt256();
+        int256 equityAfterSlice = marginAfterClose + pnlAfter;
+        uint256 nominalFee = liqFeeAmt.toUint256();
+        // Equity cap only. The close reserve below reduces the payout, not this score.
+        int256 healthEquityAfter = equityAfterSlice - PerpLogic.capLiqFee(nominalFee, equityAfterSlice).toInt256();
+        uint256 reserve;
+        if (netDelta.amount0() != 0) {
+            (uint256 sqrtMin, uint256 sqrtMax) = s.modules.priceImpact
+                .sqrtPriceBounds(
+                    snap.spots.ammPrice, snap.spots.index, snap.emas.ammPrice, snap.emas.index, snap.markPrice
+                );
+            reserve = takerCloseReserve(
+                netDelta.amount0(), valAfter, sqrtMin, sqrtMax, s.modules.fees.maxSwapFee() + MAX_PROTOCOL_FEE
+            );
+        }
+        liqFeeAmt = PerpLogic.capLiqFee(nominalFee, equityAfterSlice - reserve.toInt256()).toInt256();
         int256 netMargin = marginAfterClose - liqFeeAmt;
 
         if (netDelta.amount0() != 0) {
@@ -252,7 +272,7 @@ library PerpLiquidationLogic {
             pos.margin = netMargin.toUint256().toUint128();
             pos.lastCumlFundingX96 = s.cumls.fundingX96;
             require(
-                PerpLogic.healthImproved(equityBefore, valBefore, netMargin + pnlAfter, valAfter),
+                PerpLogic.healthImproved(equityBefore, valBefore, healthEquityAfter, valAfter),
                 Errors.HealthNotImproved()
             );
             s.positions[posId] = pos;
@@ -273,6 +293,29 @@ library PerpLiquidationLogic {
 
         // Outgoing margin transfer: existing insolvency socialization can still haircut the fee.
         PerpLogic.transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
+    }
+
+    /// @dev Equity a later close of the remainder can consume at the adverse edge of the band.
+    /// Shorts buy at `sqrtMax`; longs sell at `sqrtMin`. The fee is `maxSwapFeeE6`, clamped to 100%,
+    /// on that quote. A favorable edge floors at zero. The quote rounds against the position (up for
+    /// shorts, down for longs) and the fee rounds up, so a fill inside the band can exceed the reserve
+    /// only by the per-segment rounding of the swap's own fees.
+    function takerCloseReserve(
+        int128 amount0,
+        uint256 valAtMark,
+        uint256 sqrtMin,
+        uint256 sqrtMax,
+        uint256 maxSwapFeeE6
+    ) internal pure returns (uint256) {
+        bool long = amount0 > 0;
+        uint256 sqrtEdge = long ? sqrtMin : sqrtMax;
+        uint256 edgePriceX96 = long ? sqrtEdge.fullMulDiv(sqrtEdge, Q96) : sqrtEdge.fullMulDivUp(sqrtEdge, Q96);
+        uint256 quote = long
+            ? uint256(amount0.abs()).fullMulDiv(edgePriceX96, Q96)
+            : uint256(amount0.abs()).fullMulDivUp(edgePriceX96, Q96);
+        uint256 fee = quote.fullMulDivUp(maxSwapFeeE6.min(uint256(E6)), E6);
+        int256 edgeLoss = long ? valAtMark.toInt256() - quote.toInt256() : quote.toInt256() - valAtMark.toInt256();
+        return (edgeLoss + fee.toInt256()).max(int256(0)).toUint256();
     }
 
     /// @dev The post-backstop gate requires full equity to satisfy the liquidation margin ratio,

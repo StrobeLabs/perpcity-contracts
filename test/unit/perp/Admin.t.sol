@@ -63,6 +63,10 @@ contract FixedFees is IFees {
     function liqFee() external pure returns (uint24) {
         return 0;
     }
+
+    function maxSwapFee() external pure returns (uint256) {
+        return 0;
+    }
 }
 
 contract MutableFunding is IFunding {
