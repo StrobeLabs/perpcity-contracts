@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {
-    GasOptimizationEquivalenceFixture,
-    LegacyUtilizationWalk,
-    FixedTickBand
-} from "./GasOptimizationEquivalence.t.sol";
+import {GasOptimizationEquivalenceFixture, FixedTickBand} from "./GasOptimizationEquivalence.t.sol";
+import {LegacyUtilizationTraversal} from "../../utils/LegacyUtilizationTraversal.sol";
 import {FlatMarginRatios} from "../../utils/PerpTestModules.sol";
 import "src/libraries/Structs.sol";
 import "src/libraries/Constants.sol";
@@ -18,8 +15,8 @@ contract CapacityRefreshTest is GasOptimizationEquivalenceFixture {
         (, uint160 price,,) = perp.poolState();
         Capacity memory expected;
         if (price >= band.lower && price <= band.upper) {
-            expected.long = uint128(LegacyUtilizationWalk.capacityX64(perp.POOL_ID(), band.lower, true) >> 64);
-            expected.short = uint128(LegacyUtilizationWalk.capacityX64(perp.POOL_ID(), band.upper, false) >> 64);
+            expected.long = uint128(LegacyUtilizationTraversal._capacity(perp.POOL_ID(), band.lower, true) >> 64);
+            expected.short = uint128(LegacyUtilizationTraversal._capacity(perp.POOL_ID(), band.upper, false) >> 64);
         }
         assertEq(abi.encode(perp.capacity()), abi.encode(expected), "cached capacity equals a fresh checked walk");
         OpenInterest memory oi = perp.openInterest();

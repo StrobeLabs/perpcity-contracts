@@ -122,26 +122,19 @@ abstract contract TraversalFixture is GasOptimizationEquivalenceFixture {
         cumls.lpFeeGrowthGlobalX128 = global;
         cumls.fundingX96 = 1e18;
         cumls.fundingDivSqrtPX192 = 1e25;
-        actual.configure(
-            perp.modules(),
-            cumls,
-            perp.fundingState(),
-            perp.openInterest(),
-            perp.capacity(),
-            perp.utilizationBand(),
-            _ticks(),
-            outside
-        );
-        old.configure(
-            perp.modules(),
-            cumls,
-            perp.fundingState(),
-            perp.openInterest(),
-            perp.capacity(),
-            perp.utilizationBand(),
-            _ticks(),
-            outside
-        );
+        for (uint256 i; i < 2; ++i) {
+            TraversalHarness harness = i == 0 ? actual : old;
+            harness.configure(
+                perp.modules(),
+                cumls,
+                perp.fundingState(),
+                perp.openInterest(),
+                perp.capacity(),
+                perp.utilizationBand(),
+                _ticks(),
+                outside
+            );
+        }
     }
 
     function _snapshot(int24 tick, uint160 price) internal pure returns (Snapshot memory snap) {
@@ -272,8 +265,10 @@ contract TraversalEquivalenceTest is TraversalFixture {
     }
 
     function test_sameBlockAccrual_SkipsCumulativesEventKeepsRatesEvent() public {
+        Cumulatives memory before = perp.cumulatives();
         vm.recordLogs();
         perp.touch();
+        assertEq(keccak256(abi.encode(perp.cumulatives())), keccak256(abi.encode(before)));
         Vm.Log[] memory logs = vm.getRecordedLogs();
         bool sawRates;
         for (uint256 i; i < logs.length; ++i) {
@@ -297,16 +292,7 @@ contract TraversalEquivalenceFuzzTest is TraversalFixture {
             uint256 value = word == 0 ? 0 : uint256(keccak256(abi.encode(word, i)));
             vm.store(address(POOL_MANAGER), keccak256(abi.encode(wordPos + i, bitmapSlot)), bytes32(value));
         }
-        BitmapCache memory cache;
-        for (uint256 i; i < 8; ++i) {
-            (int24 actual, bool actualInit) =
-                PerpTickLogic.nextInitializedTickWithinOneWord(perp.POOL_ID(), tick, down, cache);
-            (int24 old, bool oldInit) = LegacyTickTraversal.nextInitializedTickWithinOneWord(perp.POOL_ID(), tick, down);
-            assertEq(actual, old);
-            assertEq(actualInit, oldInit);
-            if (old <= MIN_TICK || old >= MAX_TICK) break;
-            tick = down ? old - 1 : old;
-        }
+        _assertCachedSearch(perp.POOL_ID(), tick, down, 8);
     }
 
     /// forge-config: default.fuzz.runs = 64

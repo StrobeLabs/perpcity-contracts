@@ -8,14 +8,12 @@ import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import {PerpTickLogic} from "src/libraries/PerpTickLogic.sol";
 import {PerpUtilizationLogic} from "src/libraries/PerpUtilizationLogic.sol";
+import {LegacyTickTraversal} from "../../utils/LegacyTickTraversal.sol";
+import {LegacyUtilizationTraversal} from "../../utils/LegacyUtilizationTraversal.sol";
 import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
 import {Fees as RealFees} from "src/modules/Fees.sol";
 import {Funding} from "src/modules/Funding.sol";
 import {Pricing as RealPricing} from "src/modules/Pricing.sol";
-import {BitMath} from "@uniswap/v4-core/src/libraries/BitMath.sol";
-import {LiquidityMath} from "@uniswap/v4-core/src/libraries/LiquidityMath.sol";
-import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
-import {TickBitmap} from "@uniswap/v4-core/src/libraries/TickBitmap.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -44,12 +42,6 @@ contract FixedTickBand is IPriceImpact {
 /// @dev Pre-change utilization walk: a fresh bitmap read on every step, and liquidity is applied when a
 /// segment ends on an initialized tick, including a tick that is exactly the band bound.
 library LegacyUtilizationWalk {
-    using FixedPointMathLib for uint256;
-
-    function capacityX64(PoolId poolId, uint160 bound, bool down) internal view returns (uint256) {
-        return _capacity(poolId, bound, down);
-    }
-
     /// @dev `prefixGrowth[i]` is the global fee growth, including the segment that ends on `ticks[i]`, at the first
     /// outside-growth flip. The second flip at `totalGrowth` adds `totalGrowth - prefixGrowth[i]`.
     function crossPrefixes(PoolId poolId, uint160 bound, bool down, uint256 reward)
@@ -57,15 +49,15 @@ library LegacyUtilizationWalk {
         view
         returns (uint256 totalGrowth, int24[] memory ticks, uint256[] memory prefixGrowth)
     {
-        uint256 totalX64 = _capacity(poolId, bound, down);
+        uint256 totalX64 = LegacyUtilizationTraversal._capacity(poolId, bound, down);
         if (reward == 0 || totalX64 == 0) return (0, new int24[](0), new uint256[](0));
         int24[] memory tickBuf = new int24[](64);
         uint256[] memory prefixBuf = new uint256[](64);
         uint256 count;
-        Cursor memory cursor = _cursor(poolId);
+        Cursor memory cursor = LegacyUtilizationTraversal._cursor(poolId);
         while (down ? cursor.price > bound : cursor.price < bound) {
-            Segment memory segment = _advance(poolId, cursor, bound, down);
-            totalGrowth += _growth(segment, reward, totalX64);
+            Segment memory segment = LegacyUtilizationTraversal._advance(poolId, cursor, bound, down);
+            totalGrowth += LegacyUtilizationTraversal._growth(segment, reward, totalX64);
             if (segment.crossed) {
                 tickBuf[count] = segment.tick;
                 prefixBuf[count] = totalGrowth;
@@ -77,70 +69,6 @@ library LegacyUtilizationWalk {
         for (uint256 i; i < count; ++i) {
             ticks[i] = tickBuf[i];
             prefixGrowth[i] = prefixBuf[i];
-        }
-    }
-
-    function _capacity(PoolId poolId, uint160 bound, bool down) private view returns (uint256 totalX64) {
-        Cursor memory cursor = _cursor(poolId);
-        while (down ? cursor.price > bound : cursor.price < bound) {
-            totalX64 += _advance(poolId, cursor, bound, down).capacityX64;
-        }
-    }
-
-    function _advance(PoolId poolId, Cursor memory cursor, uint160 bound, bool down)
-        private
-        view
-        returns (Segment memory segment)
-    {
-        (int24 nextTick, bool initialized) = _checkedNext(poolId, cursor.tick, down);
-        uint160 nextPrice = TickMath.getSqrtPriceAtTick(nextTick);
-        uint160 end = down ? uint160(uint256(nextPrice).max(bound)) : uint160(uint256(nextPrice).min(bound));
-        segment.lower = down ? end : cursor.price;
-        segment.upper = down ? cursor.price : end;
-        segment.liquidity = cursor.liquidity;
-        if (segment.liquidity != 0 && segment.lower != segment.upper) {
-            segment.capacityX64 = PerpTickLogic.getAmount0X64(segment.lower, segment.upper, segment.liquidity);
-        }
-        if (end == nextPrice) {
-            segment.tick = nextTick;
-            segment.crossed = initialized;
-            if (initialized) {
-                (, int128 net) = StateLibrary.getTickLiquidity(POOL_MANAGER, poolId, nextTick);
-                cursor.liquidity = LiquidityMath.addDelta(cursor.liquidity, down ? -net : net);
-            }
-            cursor.tick = down ? nextTick - 1 : nextTick;
-        }
-        cursor.price = end;
-    }
-
-    function _growth(Segment memory segment, uint256 reward, uint256 totalX64) private pure returns (uint256) {
-        if (segment.liquidity == 0 || segment.capacityX64 == 0) return 0;
-        return reward.fullMulDiv(segment.capacityX64, totalX64).fullMulDiv(Q128, segment.liquidity);
-    }
-
-    function _cursor(PoolId poolId) private view returns (Cursor memory cursor) {
-        (cursor.price, cursor.tick,,) = StateLibrary.getSlot0(POOL_MANAGER, poolId);
-        cursor.liquidity = StateLibrary.getLiquidity(POOL_MANAGER, poolId);
-    }
-
-    function _checkedNext(PoolId poolId, int24 tick, bool lte) private view returns (int24 next, bool initialized) {
-        int24 compressed = TickBitmap.compress(tick, TICK_SPACING);
-        if (lte) {
-            (int16 wordPos, uint8 bitPos) = TickBitmap.position(compressed);
-            uint256 mask = type(uint256).max >> (uint256(type(uint8).max) - bitPos);
-            uint256 masked = StateLibrary.getTickBitmap(POOL_MANAGER, poolId, wordPos) & mask;
-            initialized = masked != 0;
-            next = initialized
-                ? (compressed - int24(uint24(bitPos - BitMath.mostSignificantBit(masked)))) * TICK_SPACING
-                : (compressed - int24(uint24(bitPos))) * TICK_SPACING;
-        } else {
-            (int16 wordPos, uint8 bitPos) = TickBitmap.position(++compressed);
-            uint256 mask = ~((uint256(1) << bitPos) - 1);
-            uint256 masked = StateLibrary.getTickBitmap(POOL_MANAGER, poolId, wordPos) & mask;
-            initialized = masked != 0;
-            next = initialized
-                ? (compressed + int24(uint24(BitMath.leastSignificantBit(masked) - bitPos))) * TICK_SPACING
-                : (compressed + int24(uint24(type(uint8).max - bitPos))) * TICK_SPACING;
         }
     }
 }
@@ -206,8 +134,8 @@ abstract contract GasOptimizationEquivalenceFixture is Base {
         (uint256 longReward,) = PerpUtilizationLogic.split(longFee, oi.long, cap.long);
         (uint256 shortReward,) = PerpUtilizationLogic.split(shortFee, oi.short, cap.short);
         assertGt(longReward + shortReward, 0);
-        assertEq(cap.long, uint128(LegacyUtilizationWalk.capacityX64(perp.POOL_ID(), band.lower, true) >> 64));
-        assertEq(cap.short, uint128(LegacyUtilizationWalk.capacityX64(perp.POOL_ID(), band.upper, false) >> 64));
+        assertEq(cap.long, uint128(LegacyUtilizationTraversal._capacity(perp.POOL_ID(), band.lower, true) >> 64));
+        assertEq(cap.short, uint128(LegacyUtilizationTraversal._capacity(perp.POOL_ID(), band.upper, false) >> 64));
 
         (uint256 longGrowth, int24[] memory longTicks, uint256[] memory longPrefix) =
             LegacyUtilizationWalk.crossPrefixes(perp.POOL_ID(), band.lower, true, longReward);
@@ -244,12 +172,12 @@ abstract contract GasOptimizationEquivalenceFixture is Base {
         }
     }
 
-    function _assertCachedSearch(PoolId poolId, int24 tick, bool down) internal view {
+    function _assertCachedSearch(PoolId poolId, int24 tick, bool down, uint256 steps) internal view {
         BitmapCache memory shared;
-        for (uint256 i; i < 32; ++i) {
+        for (uint256 i; i < steps; ++i) {
             (int24 cachedNext, bool cachedInit) =
                 PerpTickLogic.nextInitializedTickWithinOneWord(poolId, tick, down, shared);
-            (int24 freshNext, bool freshInit) = _checkedNext(poolId, tick, down);
+            (int24 freshNext, bool freshInit) = LegacyTickTraversal.nextInitializedTickWithinOneWord(poolId, tick, down);
             assertEq(cachedNext, freshNext);
             assertEq(cachedInit, freshInit);
             if (freshNext <= MIN_TICK || freshNext >= MAX_TICK) return;
@@ -278,27 +206,6 @@ abstract contract GasOptimizationEquivalenceFixture is Base {
             TickMath.getSqrtPriceAtTick(lower), TickMath.getSqrtPriceAtTick(upper), 20e6
         );
     }
-
-    function _checkedNext(PoolId poolId, int24 tick, bool lte) internal view returns (int24 next, bool initialized) {
-        int24 compressed = TickBitmap.compress(tick, TICK_SPACING);
-        if (lte) {
-            (int16 wordPos, uint8 bitPos) = TickBitmap.position(compressed);
-            uint256 mask = type(uint256).max >> (uint256(type(uint8).max) - bitPos);
-            uint256 masked = StateLibrary.getTickBitmap(POOL_MANAGER, poolId, wordPos) & mask;
-            initialized = masked != 0;
-            next = initialized
-                ? (compressed - int24(uint24(bitPos - BitMath.mostSignificantBit(masked)))) * TICK_SPACING
-                : (compressed - int24(uint24(bitPos))) * TICK_SPACING;
-        } else {
-            (int16 wordPos, uint8 bitPos) = TickBitmap.position(++compressed);
-            uint256 mask = ~((uint256(1) << bitPos) - 1);
-            uint256 masked = StateLibrary.getTickBitmap(POOL_MANAGER, poolId, wordPos) & mask;
-            initialized = masked != 0;
-            next = initialized
-                ? (compressed + int24(uint24(BitMath.leastSignificantBit(masked) - bitPos))) * TICK_SPACING
-                : (compressed + int24(uint24(type(uint8).max - bitPos))) * TICK_SPACING;
-        }
-    }
 }
 
 contract GasOptimizationEquivalenceTest is GasOptimizationEquivalenceFixture {
@@ -313,30 +220,26 @@ contract GasOptimizationEquivalenceTest is GasOptimizationEquivalenceFixture {
     function test_bitmapCache_MatchesFreshReadAcrossWords() public view {
         PoolId poolId = perp.POOL_ID();
         (int24 tick,,,) = perp.poolState();
-        _assertCachedSearch(poolId, tick, true);
-        _assertCachedSearch(poolId, tick, false);
+        _assertCachedSearch(poolId, tick, true, 32);
+        _assertCachedSearch(poolId, tick, false, 32);
     }
 
     function test_tickSearch_MatchesCheckedMathAcrossPoolDomain() public view {
         PoolId poolId = perp.POOL_ID();
         for (int24 tick = MIN_TICK;;) {
             (int24 down, bool downInit) = PerpTickLogic.nextInitializedTickWithinOneWord(poolId, tick, true);
-            (int24 checkedDown, bool checkedDownInit) = _checkedNext(poolId, tick, true);
+            (int24 checkedDown, bool checkedDownInit) =
+                LegacyTickTraversal.nextInitializedTickWithinOneWord(poolId, tick, true);
             assertEq(down, checkedDown);
             assertEq(downInit, checkedDownInit);
             (int24 up, bool upInit) = PerpTickLogic.nextInitializedTickWithinOneWord(poolId, tick, false);
-            (int24 checkedUp, bool checkedUpInit) = _checkedNext(poolId, tick, false);
+            (int24 checkedUp, bool checkedUpInit) =
+                LegacyTickTraversal.nextInitializedTickWithinOneWord(poolId, tick, false);
             assertEq(up, checkedUp);
             assertEq(upInit, checkedUpInit);
             if (tick > MAX_TICK - TICK_SPACING) break;
             tick += TICK_SPACING;
         }
-    }
-
-    function test_sameBlockTouch_DoesNotChangeCumulatives() public {
-        Cumulatives memory before = perp.cumulatives();
-        perp.touch();
-        assertEq(keccak256(abi.encode(perp.cumulatives())), keccak256(abi.encode(before)));
     }
 
     function test_removingLastMaker_RevertsWhileTakerRemains() public {

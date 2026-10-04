@@ -569,18 +569,7 @@ library PerpLogic {
         PricePair memory newSpots,
         PricePair memory newEmas
     ) public {
-        refreshRatesAndEmas(s, poolId, newSpots, newEmas, true);
-    }
-
-    /// @dev Re-reads the pricing module. Use this when `newSpots` or the module changed after `snap.markPrice`.
-    function refreshRatesAndEmas(
-        PerpStorage storage s,
-        PoolId poolId,
-        PricePair memory newSpots,
-        PricePair memory newEmas,
-        bool poolMutated
-    ) public {
-        refreshRatesAndEmas(s, poolId, newSpots, newEmas, _markPrice(s.modules.pricing, newSpots, newEmas), poolMutated);
+        refreshRatesAndEmas(s, poolId, newSpots, newEmas, _markPrice(s.modules.pricing, newSpots, newEmas), true);
     }
 
     /// @dev `markPrice` must be the pricing module's fair price for `newSpots` and `newEmas`. `poolMutated` is
@@ -887,7 +876,7 @@ library PerpLogic {
         PricePair memory newSpots = PricePair({ammPrice: uint128(sr.ammPrice), index: snap.spots.index});
         // A swap can move the amm price, which a pricing module may fold into the mark. A zero swap leaves
         // the snapshot mark valid.
-        if (poolMutated) refreshRatesAndEmas(s, poolId, newSpots, snap.emas, true);
+        if (poolMutated) refreshRatesAndEmas(s, poolId, newSpots, snap.emas);
         else refreshRatesAndEmas(s, poolId, newSpots, snap.emas, snap.markPrice, false);
     }
 

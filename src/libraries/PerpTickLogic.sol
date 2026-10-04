@@ -91,9 +91,9 @@ library PerpTickLogic {
                     tickInfo.lpFeeGrowthOutsideX128 = s.cumls.lpFeeGrowthGlobalX128 - tickInfo.lpFeeGrowthOutsideX128;
                 }
 
-                (, int128 net) = StateLibrary.getTickLiquidity(POOL_MANAGER, poolId, tick);
-                if (zeroForOne) net = -net;
-                liquidity = LiquidityMath.addDelta(liquidity, net);
+                (, int128 liquidityNet) = StateLibrary.getTickLiquidity(POOL_MANAGER, poolId, tick);
+                if (zeroForOne) liquidityNet = -liquidityNet;
+                liquidity = LiquidityMath.addDelta(liquidity, liquidityNet);
             }
 
             sqrtPrice = nextSqrtPrice;
