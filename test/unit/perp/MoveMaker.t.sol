@@ -17,6 +17,9 @@ import {WidePriceImpact} from "../../utils/PerpTestModules.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 
 /// @dev Regression coverage for moveMaker constraints: owner-only, no mid-move conversion, no checkpoint-jump
 /// fee mint, and net physical-capacity checks.
@@ -195,23 +198,43 @@ contract MoveMakerTest is Base {
         _openTaker(TAKER_1_OPENER, taker1Params);
     }
 
-    function _economicState() internal view returns (bytes32) {
+    function _economicState() internal returns (bytes32) {
+        return _economicState(makerPosId, 0);
+    }
+
+    // A full close realizes the old USD balance into margin. Undo only that reclassification
+    // on the close/reopen branch so the comparison includes every raw balance and checkpoint.
+    function _economicState(uint256 posId, int256 realizedQuote) internal returns (bytes32) {
+        Position memory pos = perp.positions(posId);
+        SolvencyState memory solvency = perp.solvencyState();
+        pos.margin = uint128(uint256(int256(uint256(pos.margin)) - realizedQuote));
+        pos.delta = toBalanceDelta(pos.delta.amount0(), int128(int256(pos.delta.amount1()) + realizedQuote));
+        vm.record();
+        perp.physicalCloseCapacity();
+        (bytes32[] memory reads,) = vm.accesses(address(perp));
+        bytes32 physical;
+        for (uint256 i; i < reads.length; ++i) {
+            physical = keccak256(abi.encode(physical, vm.load(address(perp), reads[i])));
+        }
         WithdrawalController c = WithdrawalController(perp.withdrawalController());
         (int24 tick, uint160 sqrtPrice, uint256 price, uint128 liquidity) = perp.poolState();
         (uint128 longClose, uint128 shortClose) = perp.physicalCloseCapacity();
         return keccak256(
             abi.encode(
-                perp.positions(makerPosId),
-                perp.makerDetails(makerPosId),
+                pos,
+                perp.positionOwner(posId),
+                perp.makerDetails(posId),
                 perp.fundingState(),
                 perp.capacity(),
                 longClose,
                 shortClose,
-                perp.solvencyState(),
+                physical,
+                solvency,
                 perp.feeFund(),
                 perp.openInterest(),
                 perp.cumulatives(),
                 perp.rates(),
+                perp.utilizationBand(),
                 tick,
                 sqrtPrice,
                 price,
@@ -220,6 +243,9 @@ contract MoveMakerTest is Base {
                 c.nextClaimId(),
                 USDC.balanceOf(address(perp)),
                 USDC.balanceOf(MAKER_1_HOLDER),
+                USDC.balanceOf(MAKER_2_HOLDER),
+                POOL_MANAGER.balanceOf(address(perp), uint256(uint160(Currency.unwrap(perp.CURRENCY_0())))),
+                POOL_MANAGER.balanceOf(address(perp), uint256(uint160(Currency.unwrap(perp.CURRENCY_1())))),
                 USDC.balanceOf(address(c))
             )
         );
@@ -448,5 +474,121 @@ contract MoveMakerTest is Base {
         // The ledger floors the sum; independently floored range amounts differ by at most one atom.
         assertApproxEqAbs(longClose, expectedLong, 1);
         assertApproxEqAbs(shortClose, expectedShort, 1);
+    }
+
+    /// @dev Compare both public paths from the same snapshot with exact equality, including pool ticks
+    /// and checkpoints. Full closes realize quote dust and consume payout capacity; moves retain the id.
+    function test_moveMaker_MatchesCloseAndReopenEconomics() public {
+        uint256 initial = vm.snapshotState();
+        int128[3] memory marginDeltas = [int128(0), int128(10e6), -int128(1e6)];
+        for (uint256 scenario; scenario < marginDeltas.length; ++scenario) {
+            if (scenario != 0) assertTrue(vm.revertToState(initial));
+            _assertCloseAndReopenEquivalence(scenario == 2, marginDeltas[scenario]);
+        }
+    }
+
+    function _assertCloseAndReopenEquivalence(bool accrued, int128 marginDelta) internal {
+        // A below-price maker closes outright; an in-range maker can instead convert perp dust to a taker.
+        OpenMakerParams memory old = maker1Params;
+        old.holder = MAKER_2_HOLDER;
+        old.tickLower = MAKER_2_TICK_LOWER;
+        old.tickUpper = MAKER_1_TICK_LOWER;
+        old.liquidity = 100_000_000;
+        uint256 oldId = _openMaker(MAKER_2_OPENER, old);
+        if (accrued) {
+            _openLong();
+            skip(2 hours);
+            assertGt(perp.previewPosition(oldId).pendingLpFees, 0, "exercise old-range fee settlement");
+        }
+        assertEq(perp.positions(oldId).delta.amount0(), 0, "fixture must close without taker conversion");
+        MoveMakerParams memory move = _moveParams(oldId, marginDelta > 0 ? 120_000_000 : 80_000_000);
+        if (!accrued) {
+            move.tickLower = old.tickLower + TICK_SPACING;
+            move.tickUpper = old.tickUpper; // Shared tick, versus an active replacement range after accrual.
+        }
+        move.marginDelta = marginDelta;
+        deal(USDC, MAKER_2_HOLDER, marginDelta > 0 ? uint128(marginDelta) : 0);
+        vm.prank(MAKER_2_HOLDER);
+        USDC.safeApprove(address(perp), type(uint256).max);
+        int256 realizedQuote = int256(perp.positions(oldId).delta.amount1())
+            + int256(
+                SqrtPriceMath.getAmount1Delta(
+                    TickMath.getSqrtPriceAtTick(old.tickLower),
+                    TickMath.getSqrtPriceAtTick(old.tickUpper),
+                    old.liquidity,
+                    false
+                )
+            );
+        uint256 nextBefore = perp.nextPosId();
+        uint256 snapshot = vm.snapshotState();
+        vm.prank(MAKER_2_HOLDER);
+        perp.moveMaker(move);
+        bytes32 movedState = _economicState(oldId, 0);
+        bytes32 movedPool = _poolMoveState(old, move, oldId);
+        ExitRateLimit memory movedLimit = _exitRateLimit();
+        assertEq(perp.nextPosId(), nextBefore, "move retains the allocator");
+        assertEq(perp.positionOwner(oldId), MAKER_2_HOLDER, "move retains ownership");
+
+        assertTrue(vm.revertToState(snapshot));
+        uint256 walletBefore = USDC.balanceOf(MAKER_2_HOLDER);
+        vm.startPrank(MAKER_2_HOLDER);
+        perp.adjustMaker(AdjustMakerParams(oldId, move.marginDelta, -int128(old.liquidity), 0, 0, EXPIRE_AFTER));
+        assertEq(perp.positionOwner(oldId), address(0), "reference must fully close");
+        assertEq(abi.encode(perp.positions(oldId)), abi.encode(Position(toBalanceDelta(0, 0), 0, 0)));
+        // Reinvest the actual close payout, without minting collateral or deriving the oracle from moveMaker.
+        uint128 payout =
+            uint128(uint256(int256(USDC.balanceOf(MAKER_2_HOLDER)) - int256(walletBefore) + move.marginDelta));
+        uint256 newId = perp.openMaker(
+            OpenMakerParams(
+                old.holder,
+                payout,
+                move.tickLower,
+                move.tickUpper,
+                move.liquidity,
+                move.addAmt0Max,
+                move.addAmt1Max,
+                move.deadline
+            )
+        );
+        vm.stopPrank();
+        assertTrue(realizedQuote != 0, "exercise quote rounding reclassification");
+        assertEq(_economicState(newId, realizedQuote), movedState, "exact economic state and funding books");
+        assertEq(_poolMoveState(old, move, newId), movedPool, "exact pool positions, ticks, and bitmap");
+        assertEq(newId, nextBefore, "reference mints a replacement id");
+        assertEq(perp.nextPosId(), nextBefore + 1);
+        ExitRateLimit memory reopenedLimit = _exitRateLimit();
+        assertEq(uint256(movedLimit.available) - reopenedLimit.available, payout, "full close consumes payout capacity");
+        reopenedLimit.available = movedLimit.available;
+        assertEq(abi.encode(reopenedLimit), abi.encode(movedLimit), "remaining controller state");
+    }
+
+    function _exitRateLimit() internal view returns (ExitRateLimit memory limit) {
+        (limit.capacity, limit.available, limit.refillPerSecond, limit.lastUpdated) =
+            WithdrawalController(perp.withdrawalController()).rateLimit();
+    }
+
+    function _poolMoveState(OpenMakerParams memory old, MoveMakerParams memory move, uint256 newId)
+        internal
+        view
+        returns (bytes32 state)
+    {
+        int24[4] memory ticks = [old.tickLower, old.tickUpper, move.tickLower, move.tickUpper];
+        for (uint256 i; i < ticks.length; ++i) {
+            (uint128 gross, int128 net, uint256 fee0, uint256 fee1) =
+                StateLibrary.getTickInfo(POOL_MANAGER, perp.POOL_ID(), ticks[i]);
+            int16 word = int16((ticks[i] / TICK_SPACING) >> 8);
+            state = keccak256(
+                abi.encode(
+                    state, gross, net, fee0, fee1, StateLibrary.getTickBitmap(POOL_MANAGER, perp.POOL_ID(), word)
+                )
+            );
+        }
+        (uint128 oldLiquidity, uint256 oldFee0, uint256 oldFee1) = StateLibrary.getPositionInfo(
+            POOL_MANAGER, perp.POOL_ID(), address(perp), old.tickLower, old.tickUpper, bytes32(move.posId)
+        );
+        (uint128 newLiquidity, uint256 newFee0, uint256 newFee1) = StateLibrary.getPositionInfo(
+            POOL_MANAGER, perp.POOL_ID(), address(perp), move.tickLower, move.tickUpper, bytes32(newId)
+        );
+        return keccak256(abi.encode(state, oldLiquidity, oldFee0, oldFee1, newLiquidity, newFee0, newFee1));
     }
 }
