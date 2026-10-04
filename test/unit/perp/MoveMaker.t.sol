@@ -8,8 +8,6 @@ import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {WithdrawalController} from "src/WithdrawalController.sol";
 import {Pool} from "@uniswap/v4-core/src/libraries/Pool.sol";
 import {TickBitmap} from "@uniswap/v4-core/src/libraries/TickBitmap.sol";
@@ -24,8 +22,6 @@ import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 /// fee mint, and net physical-capacity checks.
 contract MoveMakerTest is Base {
     using SafeTransferLib for address;
-    using FixedPointMathLib for *;
-    using SafeCastLib for *;
 
     Perp public perp;
     uint256 public makerPosId;
@@ -45,11 +41,7 @@ contract MoveMakerTest is Base {
             )
         );
 
-        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
-        vm.startPrank(MAKER_1_OPENER);
-        USDC.safeApprove(address(perp), MAKER_1_MARGIN);
-        makerPosId = perp.openMaker(maker1Params);
-        vm.stopPrank();
+        makerPosId = _openMaker(MAKER_1_OPENER, maker1Params);
     }
 
     function _moveParams(uint256 posId, uint128 liquidity) internal pure returns (MoveMakerParams memory) {
@@ -69,7 +61,6 @@ contract MoveMakerTest is Base {
 
     function test_moveMaker_RewritesRangeSamePosId() public {
         uint256 nextBefore = perp.nextPosId();
-        Maker memory before = makerDetails(perp, makerPosId);
         Position memory posBefore = position(perp, makerPosId);
 
         vm.prank(MAKER_1_HOLDER);
@@ -81,10 +72,8 @@ contract MoveMakerTest is Base {
         assertEq(after_.tickLower, NEW_TICK_LOWER);
         assertEq(after_.tickUpper, NEW_TICK_UPPER);
         assertEq(after_.liquidity, MAKER_1_LIQUIDITY);
-        assertTrue(before.tickLower != after_.tickLower || before.tickUpper != after_.tickUpper);
         // Same-block move with marginDelta=0: no fee/funding mint from the range jump.
         assertEq(position(perp, makerPosId).margin, posBefore.margin, "checkpoint jump must not mint margin");
-        assertGt(after_.liquidity, 0, "must remain a maker");
     }
 
     function test_moveMaker_Reverts_UnauthorizedCaller() public {
@@ -110,11 +99,7 @@ contract MoveMakerTest is Base {
     }
 
     function test_moveMaker_Reverts_NonMakerPosition() public {
-        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
-        vm.startPrank(TAKER_1_OPENER);
-        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
-        uint256 takerId = perp.openTaker(taker1Params);
-        vm.stopPrank();
+        uint256 takerId = _openTaker(TAKER_1_OPENER, taker1Params);
 
         vm.expectRevert(Errors.NonMakerPosition.selector);
         vm.prank(TAKER_1_HOLDER);
@@ -126,16 +111,8 @@ contract MoveMakerTest is Base {
         neighbor.holder = MAKER_2_HOLDER;
         neighbor.tickLower = NEW_TICK_LOWER;
         neighbor.tickUpper = NEW_TICK_UPPER;
-        deal(USDC, MAKER_2_OPENER, neighbor.margin);
-        vm.startPrank(MAKER_2_OPENER);
-        USDC.safeApprove(address(perp), neighbor.margin);
-        perp.openMaker(neighbor);
-        vm.stopPrank();
-        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
-        vm.startPrank(TAKER_1_OPENER);
-        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
-        perp.openTaker(taker1Params);
-        vm.stopPrank();
+        _openMaker(MAKER_2_OPENER, neighbor);
+        _openTaker(TAKER_1_OPENER, taker1Params);
 
         updateBeacon(INITIAL_INDEX * 11 / 10);
         perp.touch();
@@ -183,24 +160,11 @@ contract MoveMakerTest is Base {
         below.tickLower = MAKER_2_TICK_LOWER;
         below.tickUpper = MAKER_1_TICK_LOWER;
         below.liquidity = 100_000_000;
-        deal(USDC, MAKER_2_OPENER, below.margin);
-        vm.startPrank(MAKER_2_OPENER);
-        USDC.safeApprove(address(perp), below.margin);
-        uint256 belowId = perp.openMaker(below);
-        vm.stopPrank();
+        uint256 belowId = _openMaker(MAKER_2_OPENER, below);
 
         Maker memory m = makerDetails(perp, belowId);
         vm.prank(MAKER_2_HOLDER);
-        perp.adjustMaker(
-            AdjustMakerParams({
-                posId: belowId,
-                marginDelta: 0,
-                liquidityDelta: -int128(m.liquidity),
-                amt0Limit: 0,
-                amt1Limit: 0,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustMaker(AdjustMakerParams(belowId, 0, -int128(m.liquidity), 0, 0, EXPIRE_AFTER));
 
         assertEq(perp.positionOwner(belowId), address(0), "closed id must have zero owner");
         Position memory ghost = perp.positions(belowId);
@@ -211,12 +175,24 @@ contract MoveMakerTest is Base {
         perp.moveMaker(_moveParams(belowId, MAKER_1_LIQUIDITY));
     }
 
-    function _openLong() internal {
-        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
-        vm.startPrank(TAKER_1_OPENER);
-        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
-        perp.openTaker(taker1Params);
+    function _openMaker(address opener, OpenMakerParams memory p) internal returns (uint256 posId) {
+        deal(USDC, opener, p.margin);
+        vm.startPrank(opener);
+        USDC.safeApprove(address(perp), p.margin);
+        posId = perp.openMaker(p);
         vm.stopPrank();
+    }
+
+    function _openTaker(address opener, OpenTakerParams memory p) internal returns (uint256 posId) {
+        deal(USDC, opener, p.margin);
+        vm.startPrank(opener);
+        USDC.safeApprove(address(perp), p.margin);
+        posId = perp.openTaker(p);
+        vm.stopPrank();
+    }
+
+    function _openLong() internal {
+        _openTaker(TAKER_1_OPENER, taker1Params);
     }
 
     function _economicState() internal view returns (bytes32) {
@@ -378,33 +354,27 @@ contract MoveMakerTest is Base {
     function test_moveMaker_EventPayloadAndCheckpoints() public {
         Maker memory old = perp.makerDetails(makerPosId);
         PositionPreview memory pv = perp.previewPosition(makerPosId);
+        vm.expectEmit(true, false, false, true, address(perp));
+        emit IPerp.MakerMoved(
+            makerPosId,
+            MAKER_1_HOLDER,
+            old.tickLower,
+            old.tickUpper,
+            NEW_TICK_LOWER,
+            NEW_TICK_UPPER,
+            old.liquidity,
+            MAKER_1_LIQUIDITY,
+            int128(0),
+            pv.pendingFunding,
+            pv.pendingLpFees
+        );
         vm.recordLogs();
         vm.prank(MAKER_1_HOLDER);
         perp.moveMaker(_moveParams(makerPosId, MAKER_1_LIQUIDITY));
         Vm.Log[] memory logs = vm.getRecordedLogs();
-        bool sawMove;
         for (uint256 i; i < logs.length; ++i) {
             assertTrue(logs[i].topics[0] != IPerp.PositionOwnerUpdated.selector, "move cannot change ownership");
-            if (logs[i].topics[0] != IPerp.MakerMoved.selector) continue;
-            sawMove = true;
-            assertEq(address(uint160(uint256(logs[i].topics[1]))), MAKER_1_HOLDER);
-            assertEq(
-                logs[i].data,
-                abi.encode(
-                    makerPosId,
-                    old.tickLower,
-                    old.tickUpper,
-                    NEW_TICK_LOWER,
-                    NEW_TICK_UPPER,
-                    old.liquidity,
-                    MAKER_1_LIQUIDITY,
-                    int128(0),
-                    pv.pendingFunding,
-                    pv.pendingLpFees
-                )
-            );
         }
-        assertTrue(sawMove);
         assertEq(perp.previewPosition(makerPosId).pendingLpFees, 0);
         assertEq(perp.previewPosition(makerPosId).pendingFunding, 0);
     }
@@ -419,21 +389,13 @@ contract MoveMakerTest is Base {
         m.margin = 1000e6;
         m.tickLower = 33000;
         m.tickUpper = 44700;
-        deal(USDC, MAKER_2_OPENER, m.margin);
-        vm.startPrank(MAKER_2_OPENER);
-        USDC.safeApprove(address(perp), m.margin);
-        uint256 remainingMakerId = perp.openMaker(m);
-        vm.stopPrank();
+        uint256 remainingMakerId = _openMaker(MAKER_2_OPENER, m);
 
         OpenTakerParams memory t = taker2Params;
         t.margin = 1000e6;
         t.perpDelta = -3e6;
         t.maxTotalFee = type(uint256).max;
-        deal(USDC, TAKER_2_OPENER, t.margin);
-        vm.startPrank(TAKER_2_OPENER);
-        USDC.safeApprove(address(perp), t.margin);
-        perp.openTaker(t);
-        vm.stopPrank();
+        _openTaker(TAKER_2_OPENER, t);
 
         vm.prank(MAKER_1_HOLDER);
         perp.adjustMaker(AdjustMakerParams(makerPosId, 0, -int128(MAKER_1_LIQUIDITY), 0, 0, EXPIRE_AFTER));
@@ -467,11 +429,7 @@ contract MoveMakerTest is Base {
         other.margin = 1000e6;
         other.tickLower = 33000;
         other.tickUpper = 44700;
-        deal(USDC, MAKER_2_OPENER, other.margin);
-        vm.startPrank(MAKER_2_OPENER);
-        USDC.safeApprove(address(perp), other.margin);
-        perp.openMaker(other);
-        vm.stopPrank();
+        _openMaker(MAKER_2_OPENER, other);
 
         MoveMakerParams memory p = _moveParams(makerPosId, MAKER_1_LIQUIDITY);
         vm.prank(MAKER_1_HOLDER);
