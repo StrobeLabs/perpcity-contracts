@@ -8,6 +8,7 @@ import {IFunding} from "./modules/IFunding.sol";
 import {IPricing} from "./modules/IPricing.sol";
 import {IPriceImpact} from "./modules/IPriceImpact.sol";
 import {IMarginRatios} from "./modules/IMarginRatios.sol";
+import {IBatch} from "./IBatch.sol";
 import {
     UtilizationBand,
     AdjustMakerParams,
@@ -34,7 +35,7 @@ import {
 /// @title IPerp
 /// @notice A single perp market: its roles, its read surface, its governed configuration, and the maker and
 /// taker entry points.
-interface IPerp {
+interface IPerp is IBatch {
     /*//////////////////////////////////////////////////////////////////////////
                                       EVENTS
     //////////////////////////////////////////////////////////////////////////*/

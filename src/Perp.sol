@@ -37,6 +37,7 @@ import {SafeBeaconIndex} from "./libraries/SafeBeaconIndex.sol";
 import {PerpPreviewLogic} from "./libraries/PerpPreviewLogic.sol";
 import {PerpLiquidationLogic} from "./libraries/PerpLiquidationLogic.sol";
 import {PerpAmmLogic} from "./libraries/PerpAmmLogic.sol";
+import {Batch} from "./Batch.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
@@ -111,7 +112,7 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// the zero address disables routing. The governor - a per-market delayed authority supplied by the market
 /// creator - can rotate the controller and loosen its protections; the market owner (the controller's
 /// guardian) can only restrict. See WithdrawalController for the full trust model.
-contract Perp is IPerp, IUnlockCallback, Ownable {
+contract Perp is IPerp, IUnlockCallback, Ownable, Batch {
     IProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER;
     PoolId public immutable POOL_ID;
     Currency public immutable CURRENCY_0;
