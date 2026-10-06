@@ -43,7 +43,6 @@ import {
 import {IPricing} from "../interfaces/modules/IPricing.sol";
 import {PerpAmmLogic} from "./PerpAmmLogic.sol";
 import {PerpUtilizationLogic} from "./PerpUtilizationLogic.sol";
-import {PerpTickLogic} from "./PerpTickLogic.sol";
 import {PerpFundingLogic} from "./PerpFundingLogic.sol";
 import {IWithdrawalController} from "../interfaces/IWithdrawalController.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -274,7 +273,7 @@ library PerpLogic {
             postVal: val
         });
 
-        refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, true);
+        _refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, true);
         transferMargin(s, p.margin.toInt128(), address(this));
         emit IPerp.MakerOpened(posId, p.holder);
     }
@@ -390,7 +389,7 @@ library PerpLogic {
             delete s.makers[p.posId];
         }
 
-        refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, p.liquidityDelta != 0);
+        _refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, p.liquidityDelta != 0);
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -414,7 +413,7 @@ library PerpLogic {
         _checkTakerAmountLimits(sr.delta, p.amt1Limit);
         require(sr.totalFeeAmt.toUint256() <= p.maxTotalFee, Errors.MaxTotalFeeExceeded());
 
-        applyTakerSwapState(s, poolId, snap, 0, sr.delta.amount0(), sr, true);
+        _applyTakerSwapState(s, poolId, snap, 0, sr.delta.amount0(), sr, true);
 
         int256 netMargin = p.margin.toInt256() - sr.totalFeeAmt;
         require(netMargin >= INT_MIN_OPENING_MARGIN, Errors.MarginTooLow());
@@ -460,7 +459,7 @@ library PerpLogic {
 
         int128 oldPerpBalance = pos.delta.amount0();
         Delta netDelta = pos.delta + sr.delta;
-        applyTakerSwapState(s, poolId, snap, oldPerpBalance, netDelta.amount0(), sr, p.perpDelta != 0);
+        _applyTakerSwapState(s, poolId, snap, oldPerpBalance, netDelta.amount0(), sr, p.perpDelta != 0);
 
         (int256 accruedFees, int256 funding, uint256 util) = takerFeesAccrued(s, taker, pos);
         uint256 reserveCredit = realizeReserve(s, p.posId, taker, pos.delta.amount0());
@@ -578,19 +577,19 @@ library PerpLogic {
         PricePair memory newSpots,
         PricePair memory newEmas
     ) public {
-        refreshRatesAndEmas(s, poolId, newSpots, newEmas, _markPrice(s.modules.pricing, newSpots, newEmas), true);
+        _refreshRatesAndEmas(s, poolId, newSpots, newEmas, _markPrice(s.modules.pricing, newSpots, newEmas), true);
     }
 
     /// @dev `markPrice` must be the pricing module's fair price for `newSpots` and `newEmas`. `poolMutated` is
     /// false only when this transaction has not changed pool liquidity or price since capacity was last cached.
-    function refreshRatesAndEmas(
+    function _refreshRatesAndEmas(
         PerpStorage storage s,
         PoolId poolId,
         PricePair memory newSpots,
         PricePair memory newEmas,
         uint256 markPrice,
         bool poolMutated
-    ) public {
+    ) private {
         Rates memory newRates;
 
         newRates.lastTouch = uint40(block.timestamp);
@@ -601,8 +600,8 @@ library PerpLogic {
 
         // Utilization is intentionally floored to E6 precision before it reaches the fees module. The discarded
         // fraction is strictly less than one ppm, and positive utilization below one ppm is represented as zero.
-        uint256 longUtil = utilization(s.oi.long, s.cap.long);
-        uint256 shortUtil = utilization(s.oi.short, s.cap.short);
+        uint256 longUtil = _utilization(s.oi.long, s.cap.long);
+        uint256 shortUtil = _utilization(s.oi.short, s.cap.short);
 
         (newRates.longUtilFeePerDay, newRates.shortUtilFeePerDay) = s.modules.fees.utilFees(longUtil, shortUtil);
         newRates.fundingPerDay = s.modules.funding.funding(newSpots, s.emas, newRates.lastMark);
@@ -611,7 +610,7 @@ library PerpLogic {
         emit IPerp.RatesAndEmasRefreshed(newRates, s.emas);
     }
 
-    function utilization(uint128 oi, uint128 capacity) internal pure returns (uint256) {
+    function _utilization(uint128 oi, uint128 capacity) private pure returns (uint256) {
         return capacity == 0 ? E6 : uint256(oi).fullMulDiv(E6, capacity).min(E6);
     }
 
@@ -722,25 +721,6 @@ library PerpLogic {
         return pnl < 0 ? settledMargin + pnl : settledMargin;
     }
 
-    /// @dev Partial-liq improvement is an exact signed equity/value ratio, not a 1e6-bucket compare.
-    function healthImproved(int256 equityBefore, uint256 valBefore, int256 equityAfter, uint256 valAfter)
-        internal
-        pure
-        returns (bool)
-    {
-        if (equityBefore < 0 && equityAfter >= 0) return true;
-        if (equityBefore >= 0 && equityAfter < 0) return false;
-
-        uint256 afterDen = valAfter == 0 ? 1 : valAfter;
-        uint256 beforeDen = valBefore == 0 ? 1 : valBefore;
-        uint256 afterMag = equityAfter.abs();
-        uint256 beforeMag = equityBefore.abs();
-
-        return equityAfter >= 0
-            ? afterMag.fullMulGt(beforeDen, beforeMag, afterDen)
-            : beforeMag.fullMulGt(afterDen, afterMag, beforeDen);
-    }
-
     function isHealthy(int256 equity, uint256 posVal, uint24 refMr) internal pure returns (bool) {
         return (equity <= 0 ? 0 : equity.toUint256().fullMulDiv(E6, posVal == 0 ? 1 : posVal)) >= refMr;
     }
@@ -827,12 +807,12 @@ library PerpLogic {
         returns (uint256 longX64, uint256 shortX64)
     {
         if (sqrtAmmPrice <= sqrtPriceLower) {
-            longX64 = PerpTickLogic.getAmount0X64(sqrtPriceLower, sqrtPriceUpper, liquidity);
+            longX64 = PerpAmmLogic.getAmount0X64(sqrtPriceLower, sqrtPriceUpper, liquidity);
         } else if (sqrtAmmPrice < sqrtPriceUpper) {
-            longX64 = PerpTickLogic.getAmount0X64(sqrtAmmPrice, sqrtPriceUpper, liquidity);
-            shortX64 = PerpTickLogic.getAmount0X64(sqrtPriceLower, sqrtAmmPrice, liquidity);
+            longX64 = PerpAmmLogic.getAmount0X64(sqrtAmmPrice, sqrtPriceUpper, liquidity);
+            shortX64 = PerpAmmLogic.getAmount0X64(sqrtPriceLower, sqrtAmmPrice, liquidity);
         } else {
-            shortX64 = PerpTickLogic.getAmount0X64(sqrtPriceLower, sqrtPriceUpper, liquidity);
+            shortX64 = PerpAmmLogic.getAmount0X64(sqrtPriceLower, sqrtPriceUpper, liquidity);
         }
     }
 
@@ -845,34 +825,7 @@ library PerpLogic {
                              OPEN INTEREST AND SOLVENCY
     //////////////////////////////////////////////////////////////////////////*/
 
-    function accountBadDebt(PerpStorage storage s, int256 equity) internal returns (uint256 remainingEquity) {
-        if (equity >= 0) return equity.toUint256();
-        remainingEquity = 0;
-
-        uint256 badDebt = equity.abs();
-        uint256 insurance = s.feeFund.insurance;
-        uint256 covered = badDebt > insurance ? insurance : badDebt;
-        if (covered != 0) {
-            // Consumed insurance becomes active collateral backing the winning claim created by the loss.
-            s.feeFund.insurance = (insurance - covered).toUint80();
-            s.solvencyState.totalMargin += covered.toUint128();
-        }
-        if (badDebt <= insurance) {
-            // fully insured losses still consume insurance, so event-only monitors need this
-            emit IPerp.BadDebtAccounted(badDebt, badDebt, s.feeFund.insurance, s.solvencyState.badDebt);
-            return 0;
-        }
-
-        // `badDebt > insurance` is guaranteed by the early return above, so this cannot underflow.
-        uint256 uncovered = badDebt - insurance;
-        // Accumulate with checked arithmetic so the running total can never silently wrap a uint128 (L-01):
-        // `toUint128()` caps a single event and the checked `+=` caps the cumulative total. A revert at the
-        // uint128 ceiling is strictly safer than a wrap, which would under-haircut later withdrawals.
-        s.solvencyState.badDebt += uncovered.toUint128();
-        emit IPerp.BadDebtAccounted(badDebt, insurance, 0, s.solvencyState.badDebt);
-    }
-
-    function applyTakerSwapState(
+    function _applyTakerSwapState(
         PerpStorage storage s,
         PoolId poolId,
         Snapshot memory snap,
@@ -880,13 +833,13 @@ library PerpLogic {
         int128 newPerpDelta,
         SwapResult memory sr,
         bool poolMutated
-    ) internal {
+    ) private {
         updateOpenInterest(s, oldPerpDelta, newPerpDelta);
         PricePair memory newSpots = PricePair({ammPrice: uint128(sr.ammPrice), index: snap.spots.index});
         // A swap can move the amm price, which a pricing module may fold into the mark. A zero swap leaves
         // the snapshot mark valid.
         if (poolMutated) refreshRatesAndEmas(s, poolId, newSpots, snap.emas);
-        else refreshRatesAndEmas(s, poolId, newSpots, snap.emas, snap.markPrice, false);
+        else _refreshRatesAndEmas(s, poolId, newSpots, snap.emas, snap.markPrice, false);
     }
 
     function realizeReserve(PerpStorage storage s, uint256 posId, Taker memory taker, int128 perpDelta)

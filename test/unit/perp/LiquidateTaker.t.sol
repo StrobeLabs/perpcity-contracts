@@ -21,7 +21,6 @@ import {Funding as ProductionFunding} from "../../../src/modules/Funding.sol";
 import {Pricing as ProductionPricing} from "../../../src/modules/Pricing.sol";
 import {PriceImpact as ProductionPriceImpact} from "../../../src/modules/PriceImpact.sol";
 import {PerpLiquidationLogic} from "src/libraries/PerpLiquidationLogic.sol";
-import {PerpLogic} from "src/libraries/PerpLogic.sol";
 
 contract NarrowPriceImpact is IPriceImpact {
     using FixedPointMathLib for *;
@@ -45,7 +44,7 @@ contract Issue363HealthHarness {
         pure
         returns (bool)
     {
-        return PerpLogic.healthImproved(equityBefore, valBefore, equityAfter, valAfter);
+        return PerpLiquidationLogic.healthImproved(equityBefore, valBefore, equityAfter, valAfter);
     }
 }
 

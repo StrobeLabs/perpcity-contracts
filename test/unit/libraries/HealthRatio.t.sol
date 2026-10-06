@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
-import {PerpLogic} from "src/libraries/PerpLogic.sol";
+import {PerpLiquidationLogic} from "src/libraries/PerpLiquidationLogic.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 
 contract HealthRatioHarness {
@@ -11,7 +11,7 @@ contract HealthRatioHarness {
         pure
         returns (bool)
     {
-        return PerpLogic.healthImproved(equityBefore, valBefore, equityAfter, valAfter);
+        return PerpLiquidationLogic.healthImproved(equityBefore, valBefore, equityAfter, valAfter);
     }
 }
 

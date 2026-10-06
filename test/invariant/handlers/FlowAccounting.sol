@@ -6,7 +6,7 @@ import {Perp} from "src/Perp.sol";
 import {USDC, POOL_MANAGER, E6, Q96, MAX_PROTOCOL_FEE} from "src/libraries/Constants.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
 import {PerpLiquidationLogic} from "src/libraries/PerpLiquidationLogic.sol";
-import {PerpTickLogic} from "src/libraries/PerpTickLogic.sol";
+import {PerpAmmLogic} from "src/libraries/PerpAmmLogic.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
@@ -16,6 +16,7 @@ import {toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {
     AdjustMakerParams,
     AdjustTakerParams,
+    BitmapCache,
     FeeFund,
     Maker,
     Modules,
@@ -284,7 +285,8 @@ abstract contract FlowAccounting is Setup {
         uint128 liquidity = f.liquidity;
         bool sell = endSqrt < startSqrt;
         while (true) {
-            (int24 next, bool initialized) = PerpTickLogic.nextInitializedTickWithinOneWord(perp.POOL_ID(), tick, sell);
+            (int24 next, bool initialized) =
+                PerpAmmLogic.nextInitializedTickWithinOneWord(perp.POOL_ID(), tick, sell, BitmapCache(0, 0));
             bool last = sell ? next <= endTick : next > endTick;
             uint160 sqrt = last ? endSqrt : TickMath.getSqrtPriceAtTick(next);
             (,, uint24 rate) = perp.modules().fees.fees(liquidity, PricePair(0, 0), PricePair(0, 0));
