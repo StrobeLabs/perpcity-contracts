@@ -43,8 +43,16 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
     }
 
     /// @notice Exercises atomic range changes through the same accounting observers as other maker actions.
-    function moveMaker(uint256 posSeed, int24 lowerRaw, int24 upperRaw, uint128 liquidityRaw, int128 marginRaw) public {
-        MoveMakerParams memory p = _moveMakerPreconditions(posSeed, lowerRaw, upperRaw, liquidityRaw, marginRaw);
+    function moveMaker(
+        uint256 posSeed,
+        int24 lowerRaw,
+        int24 upperRaw,
+        uint128 liquidityRaw,
+        int128 marginRaw,
+        uint256 rangeSeed
+    ) public {
+        MoveMakerParams memory p =
+            _moveMakerPreconditions(posSeed, lowerRaw, upperRaw, liquidityRaw, marginRaw, rangeSeed);
         if (caller == address(0)) return;
         (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.moveMaker, (p)));
         _moveMakerPostconditions(success, rd, p);

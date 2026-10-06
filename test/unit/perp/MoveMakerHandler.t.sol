@@ -52,13 +52,13 @@ contract MoveMakerHandlerTest is Test {
         uint256 posId = store.activePositions()[0];
         uint256 next = perp.nextPosId();
         address owner = perp.positionOwner(posId);
-        tester.moveMaker(0, 0, 0, 1e8, 10e6);
+        tester.moveMaker(0, 0, 0, 1e8, 10e6, 0);
         Maker memory first = perp.makerDetails(posId);
         assertEq(first.tickLower, 36870, "move handler must succeed");
         assertEq(first.tickUpper, 40950);
         _assertProperties();
         tester.advanceTime(1 hours);
-        tester.moveMaker(0, 0, 0, 1e8, 0);
+        tester.moveMaker(0, 0, 0, 1e8, 0, 0);
         assertEq(perp.makerDetails(posId).tickUpper, first.tickUpper + 30, "second move must succeed");
         assertEq(perp.nextPosId(), next);
         assertEq(perp.positionOwner(posId), owner);
@@ -68,11 +68,23 @@ contract MoveMakerHandlerTest is Test {
         _assertProperties();
     }
 
+    function test_moveHandler_RangeSeedIsIndependentOfPosition() public {
+        tester.openMaker(1, 3000e6, 1e8, 0, 0, 1);
+        assertEq(store.activePositions().length, 2);
+        uint256 posId = store.activePositions()[0];
+        // With two positions, index 0 cannot select the above-price slot through posSeed % 6.
+        tester.moveMaker(0, 0, 0, 1e8, 0, 3);
+        Maker memory moved = perp.makerDetails(posId);
+        assertEq(moved.tickLower, 40950);
+        assertEq(moved.tickUpper, 44700);
+        _assertProperties();
+    }
+
     function test_moveHandler_QueuedWithdrawalIsObserved() public {
         WithdrawalController c = WithdrawalController(perp.withdrawalController());
         tester.pauseReleases();
         uint256 before = perp.solvencyState().totalMargin;
-        tester.moveMaker(0, 0, 0, 1e8, -int128(1e6));
+        tester.moveMaker(0, 0, 0, 1e8, -int128(1e6), 0);
         assertEq(perp.makerDetails(store.activePositions()[0]).tickLower, 36870);
         assertEq(c.totalReserved(), 1e6);
         assertEq(perp.solvencyState().totalMargin, before - 1e6);

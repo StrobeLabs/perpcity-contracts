@@ -107,13 +107,14 @@ abstract contract PreconditionsPerp is HandlerBase {
         int24 lowerRaw,
         int24 upperRaw,
         uint128 liquidityRaw,
-        int128 marginRaw
+        int128 marginRaw,
+        uint256 rangeSeed
     ) internal returns (MoveMakerParams memory p) {
         (uint256 posId, address posOwner) = _requirePosition(posSeed);
         if (posOwner == address(0)) return p;
         Maker memory maker = perp.makerDetails(posId);
         if (maker.liquidity == 0) return p;
-        (int24 lower, int24 upper) = _pickRange(posSeed, lowerRaw, upperRaw);
+        (int24 lower, int24 upper) = _pickRange(rangeSeed, lowerRaw, upperRaw);
         if (lower == maker.tickLower && upper == maker.tickUpper) {
             if (upper <= MAX_TICK - TICK_SPACING) upper += TICK_SPACING;
             else lower -= TICK_SPACING;

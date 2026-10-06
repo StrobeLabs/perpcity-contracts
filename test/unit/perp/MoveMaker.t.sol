@@ -156,6 +156,45 @@ contract MoveMakerTest is Base {
         assertGe(shortClose, perp.openInterest().short);
     }
 
+    function test_moveMaker_PreservesTradedResidualWithoutConversion() public {
+        // Below-price liquidity backs the long, but cannot back the maker's converted short.
+        OpenMakerParams memory below = maker1Params;
+        below.holder = MAKER_2_HOLDER;
+        below.tickLower = 33000;
+        below.tickUpper = MAKER_1_TICK_LOWER;
+        below.margin = 1000e6;
+        _openMaker(MAKER_2_OPENER, below);
+        _openLong();
+
+        Position memory beforePos = perp.positions(makerPosId);
+        OpenInterest memory beforeOi = perp.openInterest();
+        (, uint160 sqrtPrice,,) = perp.poolState();
+        int256 residual = int256(beforePos.delta.amount0())
+            + int256(
+                SqrtPriceMath.getAmount0Delta(
+                    sqrtPrice, TickMath.getSqrtPriceAtTick(MAKER_1_TICK_UPPER), MAKER_1_LIQUIDITY, false
+                )
+            );
+        assertLt(residual, -TAKER_1_PERP_DELTA / 2, "trade leaves substantial short exposure");
+        assertEq(beforeOi.short, 0, "removal fails on converted OI, not existing short OI");
+        vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
+        vm.prank(MAKER_1_HOLDER);
+        perp.adjustMaker(AdjustMakerParams(makerPosId, 0, -int128(MAKER_1_LIQUIDITY), 0, 0, EXPIRE_AFTER));
+
+        MoveMakerParams memory p = _moveParams(makerPosId, MAKER_1_LIQUIDITY);
+        int256 replacementPerps = int256(
+            SqrtPriceMath.getAmount0Delta(sqrtPrice, TickMath.getSqrtPriceAtTick(p.tickUpper), p.liquidity, true)
+        );
+        vm.prank(MAKER_1_HOLDER);
+        perp.moveMaker(p);
+        assertEq(int256(perp.positions(makerPosId).delta.amount0()), residual - replacementPerps);
+        assertEq(perp.makerDetails(makerPosId).liquidity, p.liquidity);
+        assertEq(perp.makerDetails(makerPosId).tickLower, p.tickLower);
+        assertEq(perp.positionOwner(makerPosId), MAKER_1_HOLDER);
+        assertEq(perp.openInterest().long, beforeOi.long);
+        assertEq(perp.openInterest().short, beforeOi.short);
+    }
+
     function test_moveMaker_ClosedPositionCannotMove() public {
         // Open a second below-price maker so a full remove leaves amount0=0 and closes cleanly.
         OpenMakerParams memory below = maker1Params;
