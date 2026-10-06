@@ -4,10 +4,11 @@ pragma solidity 0.8.30;
 import {IPerp} from "../interfaces/IPerp.sol";
 import {Errors} from "./Errors.sol";
 import {E6, MAX_PROTOCOL_FEE, Q96} from "./Constants.sol";
-import {Maker, MakerFunding, PerpStorage, Position, Snapshot, SwapResult, Taker} from "./Structs.sol";
+import {Maker, MakerFunding, PerpStorage, Position, PricePair, Snapshot, SwapResult, Taker} from "./Structs.sol";
 import {PerpLogic} from "./PerpLogic.sol";
 import {PerpAmmLogic} from "./PerpAmmLogic.sol";
 import {PerpFundingLogic} from "./PerpFundingLogic.sol";
+import {SignedFixedPointMathLib} from "./SignedFixedPointMathLib.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
@@ -22,6 +23,7 @@ import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/Liquidity
 library PerpLiquidationLogic {
     using FixedPointMathLib for *;
     using SafeCastLib for *;
+    using SignedFixedPointMathLib for *;
 
     /*//////////////////////////////////////////////////////////////////////////
                                        MAKER
@@ -107,10 +109,7 @@ library PerpLiquidationLogic {
         if (maker.liquidity != 0) {
             require(netMargin >= 0, Errors.NegativeMargin());
             pos.margin = netMargin.toUint256().toUint128();
-            require(
-                PerpLogic.healthImproved(equityBefore, valBefore, netMargin + pnlAfter, valAfter),
-                Errors.HealthNotImproved()
-            );
+            require(healthImproved(equityBefore, valBefore, netMargin + pnlAfter, valAfter), Errors.HealthNotImproved());
             s.positions[posId] = pos;
             s.makers[posId] = maker;
             emit IPerp.MakerAdjusted(posId, owner, 0, 0, funding, 0, 0, lpFees);
@@ -133,7 +132,7 @@ library PerpLiquidationLogic {
             PerpLogic.updateOpenInterest(s, 0, pos.delta.amount0());
             emit IPerp.MakerConverted(posId, owner, 0, 0, funding, 0, 0, lpFees);
         } else {
-            uint256 remainingEquity = PerpLogic.accountBadDebt(s, netMargin + pos.delta.amount1());
+            uint256 remainingEquity = accountBadDebt(s, netMargin + pos.delta.amount1());
             pos.margin = remainingEquity.toUint128();
             PerpLogic.transferMargin(s, -pos.margin.toInt128(), owner);
             burn = true;
@@ -242,7 +241,10 @@ library PerpLiquidationLogic {
         Delta netDelta = pos.delta + sr.delta;
         PerpFundingLogic.changeBase(s.fundingState, sr.delta.amount0());
 
-        PerpLogic.applyTakerSwapState(s, poolId, snap, oldPerpDelta, terminal ? int128(0) : netDelta.amount0(), sr);
+        PerpLogic.updateOpenInterest(s, oldPerpDelta, terminal ? int128(0) : netDelta.amount0());
+        PerpLogic.refreshRatesAndEmas(
+            s, poolId, PricePair({ammPrice: uint128(sr.ammPrice), index: snap.spots.index}), snap.emas
+        );
         int256 marginAfterClose = settledMargin - sr.totalFeeAmt;
         uint256 reserveCredit = PerpLogic.realizeReserve(s, posId, taker, oldPerpDelta);
 
@@ -269,10 +271,7 @@ library PerpLiquidationLogic {
             pos.delta = netDelta;
             pos.margin = netMargin.toUint256().toUint128();
             pos.lastCumlFundingX96 = s.cumls.fundingX96;
-            require(
-                PerpLogic.healthImproved(equityBefore, valBefore, healthEquityAfter, valAfter),
-                Errors.HealthNotImproved()
-            );
+            require(healthImproved(equityBefore, valBefore, healthEquityAfter, valAfter), Errors.HealthNotImproved());
             s.positions[posId] = pos;
             s.takers[posId] = PerpLogic.currentTaker(s);
             PerpLogic.removeSwapFeesFromMargin(s, sr);
@@ -282,7 +281,7 @@ library PerpLiquidationLogic {
             // The written-off perp remainder no longer belongs to an active position.
             PerpFundingLogic.changeBase(s.fundingState, -netDelta.amount0());
             // pnlAfter charges any written-off remainder at mark.
-            uint256 remainingEquity = PerpLogic.accountBadDebt(s, netMargin + pnlAfter);
+            uint256 remainingEquity = accountBadDebt(s, netMargin + pnlAfter);
             PerpLogic.removeSwapFeesFromMargin(s, sr);
             PerpLogic.removeReserveFromMargin(s, reserveCredit);
             PerpLogic.closeTaker(s, owner, posId, remainingEquity);
@@ -352,5 +351,55 @@ library PerpLiquidationLogic {
 
         PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
         emit IPerp.TakerBackstopped(posId, marginIn, posRecipient, funding, util);
+    }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                HEALTH AND BAD DEBT
+    //////////////////////////////////////////////////////////////////////////*/
+
+    /// @dev Partial-liq improvement is an exact signed equity/value ratio, not a 1e6-bucket compare.
+    function healthImproved(int256 equityBefore, uint256 valBefore, int256 equityAfter, uint256 valAfter)
+        internal
+        pure
+        returns (bool)
+    {
+        if (equityBefore < 0 && equityAfter >= 0) return true;
+        if (equityBefore >= 0 && equityAfter < 0) return false;
+
+        uint256 afterDen = valAfter == 0 ? 1 : valAfter;
+        uint256 beforeDen = valBefore == 0 ? 1 : valBefore;
+        uint256 afterMag = equityAfter.abs();
+        uint256 beforeMag = equityBefore.abs();
+
+        return equityAfter >= 0
+            ? afterMag.fullMulGt(beforeDen, beforeMag, afterDen)
+            : beforeMag.fullMulGt(afterDen, afterMag, beforeDen);
+    }
+
+    function accountBadDebt(PerpStorage storage s, int256 equity) internal returns (uint256 remainingEquity) {
+        if (equity >= 0) return equity.toUint256();
+        remainingEquity = 0;
+
+        uint256 badDebt = equity.abs();
+        uint256 insurance = s.feeFund.insurance;
+        uint256 covered = badDebt > insurance ? insurance : badDebt;
+        if (covered != 0) {
+            // Consumed insurance becomes active collateral backing the winning claim created by the loss.
+            s.feeFund.insurance = (insurance - covered).toUint80();
+            s.solvencyState.totalMargin += covered.toUint128();
+        }
+        if (badDebt <= insurance) {
+            // fully insured losses still consume insurance, so event-only monitors need this
+            emit IPerp.BadDebtAccounted(badDebt, badDebt, s.feeFund.insurance, s.solvencyState.badDebt);
+            return 0;
+        }
+
+        // `badDebt > insurance` is guaranteed by the early return above, so this cannot underflow.
+        uint256 uncovered = badDebt - insurance;
+        // Accumulate with checked arithmetic so the running total can never silently wrap a uint128:
+        // `toUint128()` caps a single event and the checked `+=` caps the cumulative total. A revert at the
+        // uint128 ceiling is strictly safer than a wrap, which would under-haircut later withdrawals.
+        s.solvencyState.badDebt += uncovered.toUint128();
+        emit IPerp.BadDebtAccounted(badDebt, insurance, 0, s.solvencyState.badDebt);
     }
 }

@@ -77,7 +77,7 @@ contract Funding is IFunding, Ownable {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @inheritdoc IFunding
-    function funding(PricePair memory, PricePair memory emas, uint256 markPrice)
+    function funding(PricePair calldata, PricePair calldata emas, uint256 markPrice)
         external
         view
         override

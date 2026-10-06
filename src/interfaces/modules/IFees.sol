@@ -39,7 +39,7 @@ interface IFees {
     /// @return cFee The creator fee.
     /// @return insFee The insurance fee.
     /// @return lpFee The liquidity provider fee.
-    function fees(uint128 liquidity, PricePair memory spots, PricePair memory emas)
+    function fees(uint128 liquidity, PricePair calldata spots, PricePair calldata emas)
         external
         view
         returns (uint24 cFee, uint24 insFee, uint24 lpFee);

@@ -180,7 +180,7 @@ contract Fees is IFees, Ownable {
     }
 
     /// @inheritdoc IFees
-    function fees(uint128 liquidity, PricePair memory spots, PricePair memory emas)
+    function fees(uint128 liquidity, PricePair calldata spots, PricePair calldata emas)
         external
         view
         override

@@ -20,5 +20,5 @@ interface IFunding {
     /// @param spots The current spot amm price and index value scaled by 2^96.
     /// @param emas The current amm price EMA and index value EMA scaled by 2^96.
     /// @param markPrice The current mark price produced by the pricing module, scaled by 2^96.
-    function funding(PricePair memory spots, PricePair memory emas, uint256 markPrice) external view returns (int88);
+    function funding(PricePair calldata spots, PricePair calldata emas, uint256 markPrice) external view returns (int88);
 }

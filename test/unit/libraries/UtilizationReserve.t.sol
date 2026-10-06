@@ -4,6 +4,7 @@ pragma solidity 0.8.30;
 import {IPerp} from "src/interfaces/IPerp.sol";
 import {Test, Vm} from "forge-std/Test.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
+import {PerpLiquidationLogic} from "src/libraries/PerpLiquidationLogic.sol";
 import {PerpStorage, Position, SolvencyState, Taker} from "src/libraries/Structs.sol";
 import {Q96} from "src/libraries/Constants.sol";
 import {toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
@@ -34,7 +35,7 @@ contract UtilizationReserveHarness {
 
     function close(int128 perpDelta, int256 equity) external returns (uint256 remainingEquity) {
         uint256 insuranceCredit = PerpLogic.realizeReserve(s, 1, s.takers[1], perpDelta);
-        remainingEquity = PerpLogic.accountBadDebt(s, equity);
+        remainingEquity = PerpLiquidationLogic.accountBadDebt(s, equity);
         PerpLogic.removeReserveFromMargin(s, insuranceCredit);
         s.takers[1] = PerpLogic.currentTaker(s);
     }

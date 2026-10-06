@@ -276,6 +276,7 @@ struct Cursor {
 
 /// @dev Fee-module rates cached for a constant-liquidity swap segment.
 struct FeeQuote {
+    uint256 protocolFee;
     uint128 liquidity;
     uint24 creatorFee;
     uint24 insuranceFee;
@@ -330,6 +331,18 @@ struct Segment {
     uint256 capacityX64;
     int24 tick;
     bool crossed;
+}
+
+/// @dev One bitmap word cached only for a single pool traversal, during which liquidity cannot change.
+struct BitmapCache {
+    uint256 key;
+    uint256 word;
+}
+
+/// @dev Memory-only linked-list node for a visited utilization segment.
+struct Step {
+    Segment segment;
+    uint256 previous;
 }
 
 /// @dev Accrued market snapshot reused during one state transition.

@@ -2,8 +2,9 @@
 pragma solidity 0.8.30;
 
 import {IPerp} from "../interfaces/IPerp.sol";
-import {MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, POOL_MANAGER, Q128, Q96, TICK_SPACING} from "./Constants.sol";
+import {MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, POOL_MANAGER, Q128, Q96} from "./Constants.sol";
 import {
+    BitmapCache,
     Capacity,
     Cumulatives,
     Cursor,
@@ -11,10 +12,11 @@ import {
     PerpStorage,
     PricePair,
     Segment,
+    Step,
     Taker,
     UtilizationBand
 } from "./Structs.sol";
-import {PerpTickLogic} from "./PerpTickLogic.sol";
+import {PerpAmmLogic} from "./PerpAmmLogic.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {LiquidityMath} from "@uniswap/v4-core/src/libraries/LiquidityMath.sol";
@@ -32,19 +34,38 @@ library PerpUtilizationLogic {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @notice Caches the strict band and current closing capacity for the next fee period.
-    function refresh(PerpStorage storage s, PoolId poolId, uint256 mark, PricePair memory spots, PricePair memory emas)
-        external
-    {
-        (uint256 lower, uint256 upper) =
-            s.modules.priceImpact.sqrtPriceBounds(spots.ammPrice, spots.index, emas.ammPrice, emas.index, mark);
+    /// @dev When the pool has not changed and the strict band is unchanged, the cached capacity is already
+    /// the value a fresh walk would store.
+    function refresh(
+        PerpStorage storage s,
+        PoolId poolId,
+        uint256 mark,
+        PricePair memory spots,
+        PricePair memory emas,
+        bool poolMutated
+    ) external {
+        (uint256 lower, uint256 upper) = s.modules.priceImpact
+            .sqrtPriceBounds(spots.ammPrice, spots.index, emas.ammPrice, emas.index, mark);
         lower = lower.max(MIN_SQRT_PRICE_X96).min(MAX_SQRT_PRICE_X96);
         upper = upper.max(MIN_SQRT_PRICE_X96).min(MAX_SQRT_PRICE_X96);
-        s.utilizationBand = UtilizationBand({lower: uint160(lower), upper: uint160(upper)});
-        (uint160 price,,,) = StateLibrary.getSlot0(POOL_MANAGER, poolId);
+        UtilizationBand memory band = UtilizationBand({lower: uint160(lower), upper: uint160(upper)});
+        if (!poolMutated) {
+            UtilizationBand memory cached = s.utilizationBand;
+            if (band.lower == cached.lower && band.upper == cached.upper) {
+                emit IPerp.CapacityUpdated(s.cap);
+                return;
+            }
+        }
+        s.utilizationBand = band;
+        (uint160 price, int24 tick,,) = StateLibrary.getSlot0(POOL_MANAGER, poolId);
         Capacity memory cap;
-        if (_inside(price, s.utilizationBand)) {
-            cap.long = (_capacity(poolId, uint160(lower), true) >> 64).toUint128();
-            cap.short = (_capacity(poolId, uint160(upper), false) >> 64).toUint128();
+        if (_inside(price, band)) {
+            uint128 liquidity = StateLibrary.getLiquidity(POOL_MANAGER, poolId);
+            BitmapCache memory bitmap;
+            cap.long =
+                (_capacity(poolId, uint160(lower), true, Cursor(price, tick, liquidity), bitmap) >> 64).toUint128();
+            cap.short =
+                (_capacity(poolId, uint160(upper), false, Cursor(price, tick, liquidity), bitmap) >> 64).toUint128();
         }
         s.cap = cap;
         emit IPerp.CapacityUpdated(cap);
@@ -129,24 +150,25 @@ library PerpUtilizationLogic {
                                       PRIVATE
     //////////////////////////////////////////////////////////////////////////*/
 
-    function _advance(PoolId poolId, Cursor memory cursor, uint160 bound, bool down)
+    function _advance(PoolId poolId, Cursor memory cursor, uint160 bound, bool down, BitmapCache memory bitmap)
         private
         view
         returns (Segment memory segment)
     {
-        (int24 nextTick, bool initialized) = PerpTickLogic.nextInitializedTickWithinOneWord(poolId, cursor.tick, down);
+        (int24 nextTick, bool initialized) =
+            PerpAmmLogic.nextInitializedTickWithinOneWord(poolId, cursor.tick, down, bitmap);
         uint160 nextPrice = TickMath.getSqrtPriceAtTick(nextTick);
         uint160 end = down ? uint160(uint256(nextPrice).max(bound)) : uint160(uint256(nextPrice).min(bound));
         segment.lower = down ? end : cursor.price;
         segment.upper = down ? cursor.price : end;
         segment.liquidity = cursor.liquidity;
         if (segment.liquidity != 0 && segment.lower != segment.upper) {
-            segment.capacityX64 = PerpTickLogic.getAmount0X64(segment.lower, segment.upper, segment.liquidity);
+            segment.capacityX64 = PerpAmmLogic.getAmount0X64(segment.lower, segment.upper, segment.liquidity);
         }
         if (end == nextPrice) {
             segment.tick = nextTick;
             segment.crossed = initialized;
-            if (initialized) {
+            if (initialized && end != bound) {
                 (, int128 net) = StateLibrary.getTickLiquidity(POOL_MANAGER, poolId, nextTick);
                 cursor.liquidity = LiquidityMath.addDelta(cursor.liquidity, down ? -net : net);
             }
@@ -155,18 +177,49 @@ library PerpUtilizationLogic {
         cursor.price = end;
     }
 
-    function _capacity(PoolId poolId, uint160 bound, bool down) private view returns (uint256 totalX64) {
-        Cursor memory cursor = _cursor(poolId);
-        while (down ? cursor.price > bound : cursor.price < bound) {
-            Segment memory segment = _advance(poolId, cursor, bound, down);
-            totalX64 += segment.capacityX64;
+    function _capacity(PoolId poolId, uint160 bound, bool down, Cursor memory cursor, BitmapCache memory bitmap)
+        private
+        view
+        returns (uint256 totalX64)
+    {
+        // Capacity only needs the sum. Keep this walk scalar: fee allocation also needs the
+        // individual Segment records, but constructing them here adds memory work at every tick.
+        uint160 price = cursor.price;
+        int24 tick = cursor.tick;
+        uint128 liquidity = cursor.liquidity;
+        while (down ? price > bound : price < bound) {
+            (int24 nextTick, bool initialized) =
+                PerpAmmLogic.nextInitializedTickWithinOneWord(poolId, tick, down, bitmap);
+            uint160 nextPrice = TickMath.getSqrtPriceAtTick(nextTick);
+            uint160 end = down ? uint160(uint256(nextPrice).max(bound)) : uint160(uint256(nextPrice).min(bound));
+            if (liquidity != 0 && price != end) {
+                totalX64 += down
+                    ? PerpAmmLogic.getAmount0X64(end, price, liquidity)
+                    : PerpAmmLogic.getAmount0X64(price, end, liquidity);
+            }
+            if (end == bound) break;
+            if (initialized) {
+                (, int128 net) = StateLibrary.getTickLiquidity(POOL_MANAGER, poolId, nextTick);
+                liquidity = LiquidityMath.addDelta(liquidity, down ? -net : net);
+            }
+            tick = down ? nextTick - 1 : nextTick;
+            price = end;
         }
     }
 
-    function _cross(PerpStorage storage s, int24 tick) private {
-        // LP fee growth wraps by design, as in Uniswap; only deltas are meaningful.
-        unchecked {
-            s.ticks[tick].lpFeeGrowthOutsideX128 = s.cumls.lpFeeGrowthGlobalX128 - s.ticks[tick].lpFeeGrowthOutsideX128;
+    /// @dev Collects capacity and segments together, preserving the original per-segment rounding.
+    function _walk(PoolId poolId, uint160 bound, bool down) private view returns (uint256 head, uint256 totalX64) {
+        Cursor memory cursor = _cursor(poolId);
+        BitmapCache memory bitmap;
+        while (down ? cursor.price > bound : cursor.price < bound) {
+            Segment memory segment = _advance(poolId, cursor, bound, down, bitmap);
+            totalX64 += segment.capacityX64;
+            Step memory step = Step(segment, head);
+            // The list holds pointers to Solidity-allocated structs for this call only. No pointer
+            // crosses a call boundary or aliases scratch space, and allocations are never rewound.
+            assembly ("memory-safe") {
+                head := step
+            }
         }
     }
 
@@ -176,25 +229,27 @@ library PerpUtilizationLogic {
     }
 
     function _distribute(PerpStorage storage s, PoolId poolId, uint160 bound, bool down, uint256 reward) private {
-        uint256 totalX64 = _capacity(poolId, bound, down);
+        (uint256 head, uint256 totalX64) = _walk(poolId, bound, down);
         if (totalX64 == 0) return;
-        Cursor memory cursor = _cursor(poolId);
-        int256 distance = int256(cursor.tick) - TickMath.getTickAtSqrtPrice(bound);
-        uint256 count = uint256(distance < 0 ? -distance : distance) / uint24(TICK_SPACING) + 3;
-        int24[] memory crossed = new int24[](count);
-        count = 0;
-        while (down ? cursor.price > bound : cursor.price < bound) {
-            Segment memory segment = _advance(poolId, cursor, bound, down);
+        uint256 growth;
+        while (head != 0) {
+            Step memory step;
+            assembly ("memory-safe") {
+                step := head
+            }
+            Segment memory segment = step.segment;
             // LP fee growth wraps by design, as in Uniswap; only deltas are meaningful.
             unchecked {
-                s.cumls.lpFeeGrowthGlobalX128 += _growth(segment, reward, totalX64);
+                // Crossing out and back transforms outside O into O + (totalGrowth - prefixGrowth).
+                // Walking the cached steps backward gives that suffix directly, with one write per tick.
+                if (segment.crossed && growth != 0) s.ticks[segment.tick].lpFeeGrowthOutsideX128 += growth;
+                growth += _growth(segment, reward, totalX64);
             }
-            if (segment.crossed) {
-                _cross(s, segment.tick);
-                crossed[count++] = segment.tick;
-            }
+            head = step.previous;
         }
-        while (count != 0) _cross(s, crossed[--count]);
+        unchecked {
+            s.cumls.lpFeeGrowthGlobalX128 += growth;
+        }
     }
 
     function _growth(Segment memory segment, uint256 reward, uint256 totalX64) private pure returns (uint256) {
@@ -212,11 +267,12 @@ library PerpUtilizationLogic {
         returns (uint256 growth)
     {
         if (reward == 0) return 0;
-        uint256 totalX64 = _capacity(poolId, bound, down);
+        BitmapCache memory bitmap;
+        uint256 totalX64 = _capacity(poolId, bound, down, _cursor(poolId), bitmap);
         if (totalX64 == 0) return 0;
         Cursor memory cursor = _cursor(poolId);
         while (down ? cursor.price > bound : cursor.price < bound) {
-            Segment memory segment = _advance(poolId, cursor, bound, down);
+            Segment memory segment = _advance(poolId, cursor, bound, down, bitmap);
             if (segment.lower >= lower && segment.upper <= upper) {
                 // LP fee growth wraps by design, as in Uniswap; only deltas are meaningful.
                 unchecked {
