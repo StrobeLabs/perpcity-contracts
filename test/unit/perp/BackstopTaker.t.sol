@@ -231,7 +231,7 @@ contract BackstopTakerTest is Base {
         skip(1 hours);
         perp.touch();
 
-        skip(1 days);
+        skip(23 hours);
         perp.touch();
 
         vm.startPrank(LIQUIDATOR);

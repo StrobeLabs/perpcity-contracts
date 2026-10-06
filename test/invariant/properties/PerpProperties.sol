@@ -22,6 +22,7 @@ import {UtilizationReference} from "../../utils/UtilizationReference.sol";
 import {PerpUtilizationLogic} from "src/libraries/PerpUtilizationLogic.sol";
 import {SignedFixedPointMathLib} from "src/libraries/SignedFixedPointMathLib.sol";
 import {AccountingToken} from "src/AccountingToken.sol";
+import {Funding} from "src/modules/Funding.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -624,12 +625,16 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         return exposure.abs() + active.length;
     }
 
-    /// @dev Distance the funding accumulator travelled: what handlers observed after each call, plus what a preview
-    /// accrues for the interval since the last touch at the cached rate (mirrors PerpLogic.previewAccrue).
-    function _fundingTravelX96() private view returns (uint256) {
-        Rates memory rates = perp.rates();
-        uint256 dtDays = (block.timestamp - rates.lastTouch).fullMulDiv(Q96, ONE_DAY);
-        return store.fundingTravelX96() + int256(rates.fundingPerDay).abs().fullMulDivUp(dtDays, WAD);
+    /// @dev Distance the funding accumulator travelled: observed after each call, plus the pending interval at
+    /// Funding's cap, which reads the spot index.
+    function _fundingTravelX96() private view returns (uint256 travel) {
+        travel = store.fundingTravelX96();
+        uint256 dt = block.timestamp - perp.rates().lastTouch;
+        if (dt == 0) return travel;
+
+        uint256 maxRate = uint256(perp.readBeaconIndex(beacon))
+            .fullMulDivUp(Funding(address(perp.modules().funding)).maxFundingPerDayPercent(), Q96);
+        travel += maxRate.fullMulDivUp(dt.fullMulDiv(Q96, ONE_DAY), WAD);
     }
 
     /// @dev Handler reverts must use an allowlisted selector for that call.

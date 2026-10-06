@@ -24,6 +24,10 @@ contract FixedFunding is IFunding {
     function funding(PricePair memory, PricePair memory, uint256) external view returns (int88) {
         return fundingRate;
     }
+
+    function averageFunding(PricePair memory, PricePair memory, uint256, uint256) external view returns (int88) {
+        return fundingRate;
+    }
 }
 
 contract IndexAndEmaFunding is IFunding {
@@ -33,6 +37,14 @@ contract IndexAndEmaFunding is IFunding {
         uint256 encoded = uint256(spots.index) / Q96 * 1e12 + uint256(emas.index) / Q96;
         return encoded.toInt256().toInt88();
     }
+
+    function averageFunding(PricePair memory spots, PricePair memory emas, uint256, uint256)
+        external
+        view
+        returns (int88)
+    {
+        return this.funding(spots, emas, 0);
+    }
 }
 
 contract MarkFunding is IFunding {
@@ -40,6 +52,10 @@ contract MarkFunding is IFunding {
 
     function funding(PricePair memory, PricePair memory, uint256 markPrice) external pure returns (int88) {
         return (markPrice / Q96).toInt256().toInt88();
+    }
+
+    function averageFunding(PricePair memory, PricePair memory, uint256, uint256) external pure returns (int88) {
+        return 0;
     }
 }
 
@@ -77,6 +93,10 @@ contract MutableFunding is IFunding {
     }
 
     function funding(PricePair memory, PricePair memory, uint256) external view returns (int88) {
+        return rate;
+    }
+
+    function averageFunding(PricePair memory, PricePair memory, uint256, uint256) external view returns (int88) {
         return rate;
     }
 }

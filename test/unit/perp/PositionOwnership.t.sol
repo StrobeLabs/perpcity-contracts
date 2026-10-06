@@ -272,7 +272,7 @@ contract PositionOwnershipTest is Base {
         perp.touch();
         skip(1 hours);
         perp.touch();
-        skip(1 days);
+        skip(23 hours);
         perp.touch();
 
         uint256 ownerBalanceBefore = USDC.balanceOf(TAKER_1_HOLDER);

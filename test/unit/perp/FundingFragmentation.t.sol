@@ -18,6 +18,10 @@ contract FixedFragmentationFunding is IFunding {
     function funding(PricePair memory, PricePair memory, uint256) external view returns (int88) {
         return rate;
     }
+
+    function averageFunding(PricePair memory, PricePair memory, uint256, uint256) external view returns (int88) {
+        return rate;
+    }
 }
 
 /// @dev Regression coverage for independently rounded V4 maker principal. Before the fractional

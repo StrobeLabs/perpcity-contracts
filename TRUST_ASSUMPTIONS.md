@@ -30,8 +30,9 @@ the assumptions below or "fixes" one of the intended behaviours.
   modules add their own bounds (`priceImpactBound < WAD`, `maxPremiumRatio < WAD`, `init > liq > backstop`).
   Assume a hostile module can do anything those checks do not prevent.
 - **Rotation targets are verified off-chain.** `setWithdrawalController` stores the address unchecked (the
-  zero address disables routing); module setters only accrue and refresh rates; `setBeacon` checks only that
-  the new beacon is readable. Rotating to a broken contract is an operator error.
+  zero address disables routing); module setters only accrue and refresh rates, and accrual calls the funding
+  and pricing modules, so one that reverts freezes every action, its own rotation included; `setBeacon` checks
+  only that the new beacon is readable. Rotating to a broken contract is an operator error.
 - **Uniswap V4 native protocol fees must remain zero.** `PoolKey.fee = 0` disables only the native LP fee; the external Uniswap controller can later enable directional protocol fees, in which case the contract accounting can deviate from the pool liquidity. It is assumed that in such cases, enough time will be provided by the Uniswap team to us so that the liquidity can be migrated to a new contract that handles Uniswap fees.
 - **The governor's delay must be at least `MarginRatios.UPDATE_DELAY`**, otherwise swapping the module
   outruns the in-module timelock. `Perp` cannot enforce this.
@@ -259,8 +260,12 @@ liquidationBuffer = takerInitialRatio − takerLiquidationRatio − liquidationF
 ### 3.1 Periodic `touch()`
 
 `touch()` runs `accrue` then `refreshRatesAndEmas`, and reverts while the beacon observation is older than
-`latency`. Accrual is lazy: an idle interval settles at the previously cached rates and mark, however many
-beacon updates it spans. PerpCity must operate an independent keeper or cron job that:
+`latency`. Accrual is lazy: an idle interval settles against the spots read when it ends, however many beacon
+updates it spans. Utilization settles at the previously cached rates and mark. Funding settles at the funding
+module's `averageFunding`: its rate integrated along the EMA path toward those spots. The module must integrate
+exactly, so that extra touches cannot move it. The production `Funding` module does: it splits the path where its
+rate meets the cap, which reads the spot index and so is constant over the interval. PerpCity must operate an
+independent keeper or cron job that:
 
 - calls each active market at a configured maximum interval even with no trading activity;
 - uses multiple independent executors where practical;
@@ -276,9 +281,10 @@ Oracle freshness, deviation checks, bounded mark pricing, and same-block protect
 
 Swapping a module address goes through `Perp`, which accrues under the old module and refreshes under the
 new one. The in-module setters on `Fees`, `Funding`, `Pricing`, and `PriceImpact` are immediate and never
-call into `Perp`, so the cached `rates` keep the old parameter until the next accrual, and the elapsed
-interval then settles at the old rate. Rate-affecting parameter updates must be batched into one
-governance transaction or multisig batch:
+call into `Perp`. The cached utilization rates keep an old `Fees` parameter until the next refresh, while
+accrual reads `Funding` (its multiplier and cap) live, so a new parameter there reprices the whole elapsed
+interval since the last checkpoint. Rate-affecting parameter updates must be batched into one governance
+transaction or multisig batch:
 
 ```text
 Perp.touch()            // settle the elapsed interval under the old parameter
