@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {PublishedPositionState} from "../../utils/PublishedPositionState.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
@@ -56,9 +57,11 @@ contract MakerUtilEventFeesTest is Base {
         uint256 pending = perp.previewPosition(below).pendingLpFees;
         assertGt(pending, 0, "expected long-side util earnings");
 
+        PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, below);
         vm.recordLogs();
         _adjustMaker(below, 0);
-        (uint256 swapLpFees, uint256 longUtilFees, uint256 shortUtilFees) = _decodeMakerAdjusted(vm.getRecordedLogs());
+        (uint256 swapLpFees, uint256 longUtilFees, uint256 shortUtilFees) =
+            _decodeMakerAdjusted(_checkedLogs(below, publishedBefore));
 
         assertGt(longUtilFees, 0, "longUtilFees must reflect long-side util");
         assertEq(shortUtilFees, 0, "below-price maker earns no short util");
@@ -73,9 +76,11 @@ contract MakerUtilEventFeesTest is Base {
         uint256 pending = perp.previewPosition(above).pendingLpFees;
         assertGt(pending, 0, "expected short-side util earnings");
 
+        PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, above);
         vm.recordLogs();
         _adjustMaker(above, 0);
-        (uint256 swapLpFees, uint256 longUtilFees, uint256 shortUtilFees) = _decodeMakerAdjusted(vm.getRecordedLogs());
+        (uint256 swapLpFees, uint256 longUtilFees, uint256 shortUtilFees) =
+            _decodeMakerAdjusted(_checkedLogs(above, publishedBefore));
 
         assertEq(longUtilFees, 0, "above-price maker earns no long util");
         assertGt(shortUtilFees, 0, "shortUtilFees must reflect short-side util");
@@ -97,11 +102,12 @@ contract MakerUtilEventFeesTest is Base {
         assertGt(pending, 0, "util still pending at backstop");
 
         deal(USDC, address(this), BACKSTOP_MARGIN);
+        PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, midMakerId);
         vm.recordLogs();
         perp.backstopMaker(midMakerId, BACKSTOP_MARGIN, address(this), EXPIRE_AFTER);
 
         (uint256 swapLpFees, uint256 longUtilFees, uint256 shortUtilFees) =
-            _decodeMakerBackstopped(vm.getRecordedLogs());
+            _decodeMakerBackstopped(_checkedLogs(midMakerId, publishedBefore));
         assertTrue(longUtilFees > 0 || shortUtilFees > 0, "backstop must report util earned this settlement");
         assertEq(swapLpFees + longUtilFees + shortUtilFees, pending, "disjoint parts sum to combined credit");
         assertTrue(supportMakerId != 0);
@@ -120,10 +126,11 @@ contract MakerUtilEventFeesTest is Base {
         pending = perp.previewPosition(midMakerId).pendingLpFees;
         assertGt(pending, 0, "util still pending at liquidation");
 
+        PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, midMakerId);
         vm.recordLogs();
         perp.liquidateMaker(midMakerId, address(this), fullMakerLiquidity(midMakerId));
 
-        Vm.Log[] memory logs = vm.getRecordedLogs();
+        Vm.Log[] memory logs = _checkedLogs(midMakerId, publishedBefore);
         (bool converted, uint256 swapLpFees, uint256 longUtilFees, uint256 shortUtilFees) = _decodeMakerConverted(logs);
         uint128 closedMargin;
         if (!converted) {
@@ -132,6 +139,25 @@ contract MakerUtilEventFeesTest is Base {
         }
         assertTrue(longUtilFees > 0 || shortUtilFees > 0, "liquidation must report util fees");
         assertEq(swapLpFees + longUtilFees + shortUtilFees, pending, "disjoint parts sum to combined credit");
+    }
+
+    function test_MakerAdjusted_BothUtilSidesRetainFlooringDust() public {
+        _taker(100_000);
+        _taker(-100_000);
+        skip(3601);
+        uint256 pending = perp.previewPosition(midMakerId).pendingLpFees;
+        uint128 marginBefore = perp.positions(midMakerId).margin;
+        PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, midMakerId);
+        vm.recordLogs();
+        _adjustMaker(midMakerId, 0);
+        (uint256 swapLpFees, uint256 longUtilFees, uint256 shortUtilFees) =
+            _decodeMakerAdjusted(_checkedLogs(midMakerId, publishedBefore));
+        assertGt(longUtilFees, 0, "long utilization credited");
+        assertGt(shortUtilFees, 0, "short utilization credited");
+        assertEq(swapLpFees + longUtilFees + shortUtilFees, pending, "parts retain all rounding dust");
+        assertEq(perp.positions(midMakerId).margin, marginBefore + pending, "credit counted once");
+        // Swap fees are zero in this fixture, so the residual is exclusively independent-flooring dust.
+        assertEq(swapLpFees, 1, "one atom carried by combined flooring");
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -223,6 +249,14 @@ contract MakerUtilEventFeesTest is Base {
         (,,, uint256 swapLp, uint256 longU, uint256 shortU,,, uint128 m) =
             abi.decode(log.data, (int128, int128, int256, uint256, uint256, uint256, BalanceDelta, int256, uint128));
         return (swapLp, longU, shortU, m);
+    }
+
+    function _checkedLogs(uint256 posId, PublishedPositionState.State memory beforeState)
+        internal
+        returns (Vm.Log[] memory logs)
+    {
+        logs = vm.getRecordedLogs();
+        PublishedPositionState.check(perp, posId, beforeState, logs);
     }
 
     function _logBySig(Vm.Log[] memory logs, bytes32 sig)

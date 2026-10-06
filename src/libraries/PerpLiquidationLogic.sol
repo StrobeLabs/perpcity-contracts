@@ -122,7 +122,20 @@ library PerpLiquidationLogic {
             s.makers[posId] = maker;
             PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
             emit IPerp.MakerAdjusted(
-                posId, owner, 0, 0, funding, swapLpFees, longUtilFees, shortUtilFees, pos.delta, pnlAfter, pos.margin
+                posId,
+                owner,
+                0,
+                0,
+                funding,
+                swapLpFees,
+                longUtilFees,
+                shortUtilFees,
+                pos.delta,
+                pnlAfter,
+                pos.margin,
+                maker.liquidity,
+                pos.lastCumlFundingX96,
+                maker.lastCumlFunding
             );
         } else if (pos.delta.amount0() != 0) {
             // The quote leg stays in the taker delta. No bad debt is recognized here: cash-only
@@ -144,7 +157,20 @@ library PerpLiquidationLogic {
             PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
             emit IPerp.OpenInterestUpdated(s.oi);
             emit IPerp.MakerConverted(
-                posId, owner, 0, 0, funding, swapLpFees, longUtilFees, shortUtilFees, pos.delta, residualPnl, pos.margin
+                posId,
+                owner,
+                0,
+                0,
+                funding,
+                swapLpFees,
+                longUtilFees,
+                shortUtilFees,
+                pos.delta,
+                residualPnl,
+                pos.margin,
+                0,
+                pos.lastCumlFundingX96,
+                MakerFunding(0, 0, 0)
             );
         } else {
             uint256 remainingEquity = PerpLogic.accountBadDebt(s, posId, netMargin + pos.delta.amount1());
@@ -153,7 +179,20 @@ library PerpLiquidationLogic {
             burn = true;
             PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
             emit IPerp.MakerClosed(
-                posId, owner, 0, 0, funding, swapLpFees, longUtilFees, shortUtilFees, pos.delta, residualPnl, 0
+                posId,
+                owner,
+                0,
+                0,
+                funding,
+                swapLpFees,
+                longUtilFees,
+                shortUtilFees,
+                pos.delta,
+                residualPnl,
+                0,
+                0,
+                0,
+                MakerFunding(0, 0, 0)
             );
             delete s.positions[posId];
         }
@@ -211,7 +250,18 @@ library PerpLiquidationLogic {
         PerpLogic.transferMargin(s, marginIn.toInt128(), address(this));
         uint256 swapLpFees = lpFees - longUtilFees - shortUtilFees;
         emit IPerp.MakerBackstopped(
-            posId, marginIn, posRecipient, funding, swapLpFees, longUtilFees, shortUtilFees, pos.margin
+            posId,
+            marginIn,
+            posRecipient,
+            funding,
+            swapLpFees,
+            longUtilFees,
+            shortUtilFees,
+            pos.margin,
+            pos.delta,
+            maker.liquidity,
+            pos.lastCumlFundingX96,
+            maker.lastCumlFunding
         );
     }
 
@@ -299,7 +349,7 @@ library PerpLiquidationLogic {
             s.takers[posId] = PerpLogic.currentTaker(s);
             PerpLogic.removeSwapFeesFromMargin(s, sr);
             PerpLogic.removeReserveFromMargin(s, reserveCredit);
-            emit IPerp.TakerAdjusted(posId, owner, 0, sr, funding, util, pos.delta, pos.margin);
+            emit IPerp.TakerAdjusted(posId, owner, 0, sr, funding, util, pos.delta, pos.margin, pos.lastCumlFundingX96);
         } else {
             // The written-off perp remainder no longer belongs to an active position.
             PerpFundingLogic.changeBase(s.fundingState, -netDelta.amount0());
@@ -309,7 +359,7 @@ library PerpLiquidationLogic {
             PerpLogic.removeReserveFromMargin(s, reserveCredit);
             PerpLogic.closeTaker(s, owner, posId, remainingEquity);
             burn = true;
-            emit IPerp.TakerClosed(posId, owner, 0, sr, funding, util, netDelta, 0);
+            emit IPerp.TakerClosed(posId, owner, 0, sr, funding, util, netDelta, 0, 0);
         }
 
         emit IPerp.TakerLiquidated(posId, liquidationFeeRecipient, perpAmount, liqFeeAmt.toUint256());
@@ -373,6 +423,8 @@ library PerpLiquidationLogic {
         s.takers[posId] = PerpLogic.currentTaker(s);
 
         PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
-        emit IPerp.TakerBackstopped(posId, marginIn, posRecipient, funding, util, pos.delta, pos.margin);
+        emit IPerp.TakerBackstopped(
+            posId, marginIn, posRecipient, funding, util, pos.delta, pos.margin, pos.lastCumlFundingX96
+        );
     }
 }

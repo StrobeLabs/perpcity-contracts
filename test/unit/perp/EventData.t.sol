@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {PublishedPositionState} from "../../utils/PublishedPositionState.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
@@ -32,10 +33,13 @@ contract EventDataTest is Base {
 
     function test_MakerOpened_carriesOwnerMarginTicksLiquidityMark() public {
         // opener != holder proves the event records the holder, not msg.sender
+        _advanceFunding();
+        uint256 expectedPosId = perp.nextPosId();
+        PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, expectedPosId);
         vm.recordLogs();
         uint256 posId = _openMaker(MAKER_1_OPENER, MAKER_1_HOLDER, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER);
 
-        Vm.Log[] memory logs = vm.getRecordedLogs();
+        Vm.Log[] memory logs = _checkedLogs(expectedPosId, publishedBefore);
         (, Vm.Log memory log, bool ok) = _logBySig(logs, IPerp.MakerOpened.selector);
         assertTrue(ok, "MakerOpened emitted");
         assertEq(_posId(log), posId, "posId indexed");
@@ -46,12 +50,15 @@ contract EventDataTest is Base {
         assertEq(eLower, MAKER_1_TICK_LOWER, "tickLower");
         assertEq(eUpper, MAKER_1_TICK_UPPER, "tickUpper");
         assertEq(eLiq, MAKER_1_LIQUIDITY, "liquidity");
-        assertGt(eMark, 0, "markPrice");
+        assertEq(eMark, perp.rates().lastMark, "markPrice X96");
     }
 
     function test_TakerOpened_carriesOwnerAndNetMargin() public {
         _openMaker(MAKER_1_OPENER, MAKER_1_HOLDER, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER); // liquidity for the swap
 
+        _advanceFunding();
+        uint256 expectedPosId = perp.nextPosId();
+        PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, expectedPosId);
         vm.recordLogs();
         deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
         vm.startPrank(TAKER_1_OPENER);
@@ -68,7 +75,8 @@ contract EventDataTest is Base {
         );
         vm.stopPrank();
 
-        (, Vm.Log memory log, bool ok) = _logBySig(vm.getRecordedLogs(), IPerp.TakerOpened.selector);
+        (, Vm.Log memory log, bool ok) =
+            _logBySig(_checkedLogs(expectedPosId, publishedBefore), IPerp.TakerOpened.selector);
         assertTrue(ok, "TakerOpened emitted");
         assertEq(_posId(log), posId, "posId indexed");
         assertEq(_owner(log), TAKER_1_HOLDER, "owner == holder");
@@ -80,9 +88,11 @@ contract EventDataTest is Base {
     function test_MakerAdjusted_carriesOwnerAndDeltas() public {
         uint256 posId = _openMaker(MAKER_1_OPENER, MAKER_1_HOLDER, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER);
 
+        _advanceFunding();
         int128 marginDelta = 50e6;
         deal(USDC, MAKER_1_HOLDER, uint128(marginDelta));
 
+        PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, posId);
         vm.recordLogs();
         vm.startPrank(MAKER_1_HOLDER);
         USDC.safeApprove(address(perp), uint128(marginDelta));
@@ -98,7 +108,7 @@ contract EventDataTest is Base {
         );
         vm.stopPrank();
 
-        Vm.Log[] memory logs = vm.getRecordedLogs();
+        Vm.Log[] memory logs = _checkedLogs(posId, publishedBefore);
         (uint256 ratesIdx,, bool ratesOk) = _logBySig(logs, IPerp.RatesAndEmasRefreshed.selector);
         (uint256 adjIdx, Vm.Log memory log, bool ok) = _logBySig(logs, IPerp.MakerAdjusted.selector);
         assertTrue(ok, "MakerAdjusted emitted");
@@ -131,9 +141,13 @@ contract EventDataTest is Base {
         );
         vm.stopPrank();
 
+        skip(1 hours);
+        perp.touch();
+        skip(1 hours);
         int128 marginDelta = 5e6;
         deal(USDC, TAKER_1_HOLDER, uint128(marginDelta));
 
+        PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, posId);
         vm.recordLogs();
         vm.startPrank(TAKER_1_HOLDER);
         USDC.safeApprove(address(perp), uint128(marginDelta));
@@ -150,7 +164,7 @@ contract EventDataTest is Base {
         );
         vm.stopPrank();
 
-        (, Vm.Log memory log, bool ok) = _logBySig(vm.getRecordedLogs(), IPerp.TakerAdjusted.selector);
+        (, Vm.Log memory log, bool ok) = _logBySig(_checkedLogs(posId, publishedBefore), IPerp.TakerAdjusted.selector);
         assertTrue(ok, "TakerAdjusted emitted");
         assertEq(_posId(log), posId, "posId indexed");
         assertEq(_owner(log), TAKER_1_HOLDER, "owner == holder");
@@ -178,6 +192,7 @@ contract EventDataTest is Base {
         vm.stopPrank();
         uint128 liq = perp.makerDetails(posId).liquidity;
 
+        PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, posId);
         vm.recordLogs();
         vm.prank(MAKER_1_HOLDER);
         perp.adjustMaker(
@@ -191,7 +206,7 @@ contract EventDataTest is Base {
             })
         );
 
-        (, Vm.Log memory log, bool ok) = _logBySig(vm.getRecordedLogs(), IPerp.MakerClosed.selector);
+        (, Vm.Log memory log, bool ok) = _logBySig(_checkedLogs(posId, publishedBefore), IPerp.MakerClosed.selector);
         assertTrue(ok, "MakerClosed emitted");
         (,,,,,,,, uint128 eMargin) =
             abi.decode(log.data, (int128, int128, int256, uint256, uint256, uint256, BalanceDelta, int256, uint128));
@@ -217,6 +232,7 @@ contract EventDataTest is Base {
         vm.stopPrank();
 
         int128 closeDelta = -position(perp, posId).delta.amount0();
+        PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, posId);
         vm.recordLogs();
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(
@@ -231,7 +247,7 @@ contract EventDataTest is Base {
             })
         );
 
-        (, Vm.Log memory log, bool ok) = _logBySig(vm.getRecordedLogs(), IPerp.TakerClosed.selector);
+        (, Vm.Log memory log, bool ok) = _logBySig(_checkedLogs(posId, publishedBefore), IPerp.TakerClosed.selector);
         assertTrue(ok, "TakerClosed emitted");
         (,,,,, uint128 eMargin) = abi.decode(log.data, (int128, SwapResult, int256, uint256, BalanceDelta, uint128));
         assertEq(eMargin, 0, "full close margin is post-payout 0");
@@ -260,11 +276,13 @@ contract EventDataTest is Base {
         address feeRecipient = makeAddr("altFeeRecipient");
         uint128 perpAmount = uint128(int256(position(perp, takerId).delta.amount0()).abs());
 
+        PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, takerId);
         vm.recordLogs();
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(takerId, feeRecipient, perpAmount);
 
-        (, Vm.Log memory log, bool ok) = _logBySig(vm.getRecordedLogs(), IPerp.TakerLiquidated.selector);
+        (, Vm.Log memory log, bool ok) =
+            _logBySig(_checkedLogs(takerId, publishedBefore), IPerp.TakerLiquidated.selector);
         assertTrue(ok, "TakerLiquidated emitted");
         assertEq(_posId(log), takerId, "posId");
         assertEq(address(uint160(uint256(log.topics[2]))), feeRecipient, "feeRecipient indexed");
@@ -276,6 +294,8 @@ contract EventDataTest is Base {
         _openMaker(MAKER_1_OPENER, MAKER_1_HOLDER, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER);
         uint128 totalMarginBefore = perp.solvencyState().totalMargin;
 
+        uint256 expectedPosId = perp.nextPosId();
+        PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, expectedPosId);
         vm.recordLogs();
         deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
         vm.startPrank(TAKER_1_OPENER);
@@ -292,7 +312,7 @@ contract EventDataTest is Base {
         );
         vm.stopPrank();
 
-        Vm.Log[] memory logs = vm.getRecordedLogs();
+        Vm.Log[] memory logs = _checkedLogs(expectedPosId, publishedBefore);
 
         (uint256 marginIdx, Vm.Log memory marginLog, bool marginOk) = _logBySig(logs, IPerp.MarginTransferred.selector);
         assertTrue(marginOk, "MarginTransferred emitted");
@@ -337,6 +357,7 @@ contract EventDataTest is Base {
         );
         vm.stopPrank();
 
+        PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, posId);
         vm.recordLogs();
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(
@@ -351,7 +372,7 @@ contract EventDataTest is Base {
             })
         );
 
-        Vm.Log[] memory logs = vm.getRecordedLogs();
+        Vm.Log[] memory logs = _checkedLogs(posId, publishedBefore);
         (,, bool ok) = _logBySig(logs, IPerp.SwapFeesRemovedFromMargin.selector);
         assertFalse(ok, "no fee-removal event without a swap");
         // the margin-only path still ends with an accurate IPerp.MarginTransferred
@@ -380,6 +401,7 @@ contract EventDataTest is Base {
         );
         vm.stopPrank();
 
+        PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, posId);
         vm.recordLogs();
         vm.prank(TAKER_1_HOLDER);
         perp.adjustTaker(
@@ -394,7 +416,7 @@ contract EventDataTest is Base {
             })
         );
 
-        Vm.Log[] memory logs = vm.getRecordedLogs();
+        Vm.Log[] memory logs = _checkedLogs(posId, publishedBefore);
         (uint128 lastTotalMargin, bool found) = _lastTotalMargin(logs);
         assertTrue(found, "a totalMargin-bearing event was emitted");
         assertEq(lastTotalMargin, perp.solvencyState().totalMargin, "final totalMargin matches storage");
@@ -424,6 +446,7 @@ contract EventDataTest is Base {
         deal(USDC, TAKER_1_HOLDER, uint128(marginDelta));
         uint128 totalMarginBefore = perp.solvencyState().totalMargin;
 
+        PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, posId);
         vm.recordLogs();
         vm.startPrank(TAKER_1_HOLDER);
         USDC.safeApprove(address(perp), uint128(marginDelta));
@@ -440,7 +463,7 @@ contract EventDataTest is Base {
         );
         vm.stopPrank();
 
-        Vm.Log[] memory logs = vm.getRecordedLogs();
+        Vm.Log[] memory logs = _checkedLogs(posId, publishedBefore);
 
         (uint256 marginIdx, Vm.Log memory marginLog, bool marginOk) = _logBySig(logs, IPerp.MarginTransferred.selector);
         assertTrue(marginOk, "MarginTransferred emitted");
@@ -504,6 +527,28 @@ contract EventDataTest is Base {
             })
         );
         vm.stopPrank();
+    }
+
+    function _advanceFunding() internal {
+        _openMaker(MAKER_2_OPENER, MAKER_2_HOLDER, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER);
+        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
+        vm.startPrank(TAKER_1_OPENER);
+        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        perp.openTaker(taker1Params);
+        vm.stopPrank();
+        skip(1 hours);
+        perp.touch();
+        skip(1 hours);
+        perp.touch();
+        assertNotEq(perp.cumulatives().fundingX96, 0, "nonzero funding checkpoint fixture");
+    }
+
+    function _checkedLogs(uint256 posId, PublishedPositionState.State memory beforeState)
+        internal
+        returns (Vm.Log[] memory logs)
+    {
+        logs = vm.getRecordedLogs();
+        PublishedPositionState.check(perp, posId, beforeState, logs);
     }
 
     function _logBySig(Vm.Log[] memory logs, bytes32 sig)

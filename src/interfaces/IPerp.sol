@@ -18,6 +18,7 @@ import {
     FeeFund,
     FundingState,
     Maker,
+    MakerFunding,
     Modules,
     OpenInterest,
     OpenMakerParams,
@@ -39,9 +40,11 @@ interface IPerp {
     /*//////////////////////////////////////////////////////////////////////////
                                       EVENTS
     //////////////////////////////////////////////////////////////////////////*/
-    /// @dev Trade-log emit order (USDC transfer order is independent): CumulativesAccrued (only if time
-    /// elapsed) → RatesAndEmasRefreshed (every touch) → OpenInterestUpdated and CapacityUpdated →
-    /// position event → *Liquidated if any.
+    /// @dev Position actions emit touch/risk logs before lifecycle logs, then *Liquidated if applicable.
+    /// MarginTransferred, SwapFeesRemovedFromMargin and UtilizationReserveRemovedFromMargin occur at their
+    /// accounting step: deposits precede swaps, withdrawals follow fee removal, and liquidation-fee payouts
+    /// follow *Liquidated. The last totalMargin-bearing log carries the position action's final totalMargin.
+    /// Taker utilization and maker funding-correction checkpoints reset to current market cumulatives.
     event Abdicate(bytes4 indexed selector);
 
     event BadDebtAccounted(
@@ -60,9 +63,9 @@ interface IPerp {
 
     event LossSocialized(uint256 originalAmount, uint256 feeCharged, uint128 badDebtAfter);
 
-    /// @dev `swapLpFees`, `longUtilFees`, and `shortUtilFees` are disjoint parts of the settlement credit:
-    /// `swapLpFees = lpFees - longUtilFees - shortUtilFees` (checked), so swap LP plus flooring dust sit in
-    /// `swapLpFees`. Do not add the util fields on top of a combined lpFees field.
+    /// @dev Fee fields are disjoint: checked subtraction gives swapLpFees = lpFees - longUtilFees - shortUtilFees.
+    /// The residual includes swap LP earnings and independent-flooring dust. Inventory, margin, liquidity and
+    /// funding checkpoints are post-action levels.
     event MakerAdjusted(
         uint256 indexed posId,
         address indexed owner,
@@ -74,10 +77,13 @@ interface IPerp {
         uint256 shortUtilFees,
         BalanceDelta delta,
         int256 pnl,
-        uint128 margin
+        uint128 margin,
+        uint128 liquidity,
+        int256 lastCumlFundingX96,
+        MakerFunding lastCumlFunding
     );
 
-    /// @dev Fee fields are disjoint; see MakerAdjusted. `margin` is post-backstop `pos.margin`.
+    /// @dev Fee fields and post-action levels follow MakerAdjusted; delta is the preserved inventory.
     event MakerBackstopped(
         uint256 indexed posId,
         uint128 marginIn,
@@ -86,10 +92,15 @@ interface IPerp {
         uint256 swapLpFees,
         uint256 longUtilFees,
         uint256 shortUtilFees,
-        uint128 margin
+        uint128 margin,
+        BalanceDelta delta,
+        uint128 liquidity,
+        int256 lastCumlFundingX96,
+        MakerFunding lastCumlFunding
     );
 
-    /// @dev Fee fields are disjoint; see MakerAdjusted. Full close always emits `margin = 0` (post-payout).
+    /// @dev Zero margin, liquidity and checkpoints after deletion; delta retains closing inventory.
+    /// Fee fields follow MakerAdjusted.
     event MakerClosed(
         uint256 indexed posId,
         address indexed owner,
@@ -101,10 +112,14 @@ interface IPerp {
         uint256 shortUtilFees,
         BalanceDelta delta,
         int256 pnl,
-        uint128 margin
+        uint128 margin,
+        uint128 liquidity,
+        int256 lastCumlFundingX96,
+        MakerFunding lastCumlFunding
     );
 
-    /// @dev Fee fields are disjoint; see MakerAdjusted. `margin` is the live post-convert margin.
+    /// @dev Post-convert position levels; liquidity and maker funding checkpoints are zero.
+    /// Fee fields follow MakerAdjusted.
     event MakerConverted(
         uint256 indexed posId,
         address indexed owner,
@@ -116,13 +131,16 @@ interface IPerp {
         uint256 shortUtilFees,
         BalanceDelta delta,
         int256 pnl,
-        uint128 margin
+        uint128 margin,
+        uint128 liquidity,
+        int256 lastCumlFundingX96,
+        MakerFunding lastCumlFunding
     );
 
     event MakerLiquidated(uint256 indexed posId, address indexed feeRecipient, uint128 liquidityAmount, uint256 liqFee);
 
-    /// @dev `owner` is the recorded position owner (`positionOwner[posId]`). `margin` is the posted margin;
-    /// `markPrice` is `snap.markPrice` at the open.
+    /// @dev owner is the recorded holder, margin is posted collateral, and markPrice is scaled by 2^96.
+    /// Inventory and funding checkpoints are post-open levels.
     event MakerOpened(
         uint256 indexed posId,
         address indexed owner,
@@ -130,7 +148,10 @@ interface IPerp {
         int24 tickLower,
         int24 tickUpper,
         uint128 liquidity,
-        uint256 markPrice
+        uint256 markPrice,
+        BalanceDelta delta,
+        int256 lastCumlFundingX96,
+        MakerFunding lastCumlFunding
     );
 
     event MarginTransferred(int128 marginDelta, uint128 totalMargin);
@@ -176,10 +197,10 @@ interface IPerp {
 
     event SurplusRecovered(address indexed recipient, uint256 amount);
 
-    /// @dev Emitted when taker swap fees are reclassified out of the margin pool. Together with
-    /// MarginTransferred, the last totalMargin-bearing event in a transaction is the final total.
+    /// @dev Publishes totalMargin after swap-fee removal; see the position-action emit order above.
     event SwapFeesRemovedFromMargin(uint256 feeAmount, uint128 totalMargin);
 
+    /// @dev sr.delta is the swap change; delta, margin and funding checkpoint are post-action position levels.
     event TakerAdjusted(
         uint256 indexed posId,
         address indexed owner,
@@ -188,9 +209,11 @@ interface IPerp {
         int256 funding,
         uint256 utilFees,
         BalanceDelta delta,
-        uint128 margin
+        uint128 margin,
+        int256 lastCumlFundingX96
     );
 
+    /// @dev Inventory, margin and funding checkpoint are post-backstop levels.
     event TakerBackstopped(
         uint256 indexed posId,
         uint128 marginIn,
@@ -198,10 +221,12 @@ interface IPerp {
         int256 funding,
         uint256 utilFees,
         BalanceDelta delta,
-        uint128 margin
+        uint128 margin,
+        int256 lastCumlFundingX96
     );
 
-    /// @dev Full close always emits `margin = 0` (post-payout).
+    /// @dev sr.delta is the swap change; delta retains closing inventory, including written-off liquidation dust.
+    /// Margin and funding checkpoint are zero after deletion.
     event TakerClosed(
         uint256 indexed posId,
         address indexed owner,
@@ -210,14 +235,17 @@ interface IPerp {
         int256 funding,
         uint256 utilFees,
         BalanceDelta delta,
-        uint128 margin
+        uint128 margin,
+        int256 lastCumlFundingX96
     );
 
     event TakerLiquidated(uint256 indexed posId, address indexed feeRecipient, uint128 perpAmount, uint256 liqFee);
 
-    /// @dev `owner` is the recorded position owner (`positionOwner[posId]`). `margin` is post-fee net margin,
-    /// not the raw deposit.
-    event TakerOpened(uint256 indexed posId, address indexed owner, uint128 margin, SwapResult sr);
+    /// @dev owner is the recorded holder; margin is net of swap fees. sr.delta is the new inventory,
+    /// and the funding checkpoint is the post-open level.
+    event TakerOpened(
+        uint256 indexed posId, address indexed owner, uint128 margin, SwapResult sr, int256 lastCumlFundingX96
+    );
 
     event TickDeleted(int24 tick);
 
@@ -241,6 +269,7 @@ interface IPerp {
         uint256 indexed posId, uint256 amount, uint256 badDebtRepaid, uint256 insuranceCredited
     );
 
+    /// @dev Publishes totalMargin after finalized reserve credit; see the position-action emit order above.
     event UtilizationReserveRemovedFromMargin(uint256 amount, uint128 totalMargin);
 
     /*//////////////////////////////////////////////////////////////////////////

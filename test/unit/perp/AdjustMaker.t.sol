@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {PublishedPositionState} from "../../utils/PublishedPositionState.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
@@ -459,8 +461,12 @@ contract AdjustMakerTest is Base {
             deadline: EXPIRE_AFTER
         });
 
+        PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, maker1PosId);
+        vm.recordLogs();
         vm.prank(MAKER_1_HOLDER);
         perp.adjustMaker(adjustMaker1Params);
+        Vm.Log[] memory publishedLogs = vm.getRecordedLogs();
+        PublishedPositionState.check(perp, maker1PosId, publishedBefore, publishedLogs);
 
         Position memory convertedPosAfter = position(perp, maker1PosId);
         Maker memory convertedMakerDetailsAfter = makerDetails(perp, maker1PosId);
