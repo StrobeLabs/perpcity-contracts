@@ -148,6 +148,37 @@ library PerpTickLogic {
         }
     }
 
+    /// @dev Stops once a buy can fill `remaining`; otherwise finds the in-band book's top (`sqrtPrice` if none).
+    function topOfBook(
+        PoolId poolId,
+        int24 tick,
+        uint160 sqrtPrice,
+        uint128 liquidity,
+        uint160 sqrtCap,
+        uint256 remaining
+    ) internal view returns (uint160 top) {
+        top = sqrtPrice;
+        while (true) {
+            (int24 nextTick, bool initialized) = nextInitializedTickWithinOneWord(poolId, tick, false);
+            uint160 nextSqrtPrice = TickMath.getSqrtPriceAtTick(nextTick);
+            if (liquidity != 0) {
+                uint160 end = uint160(uint256(nextSqrtPrice).min(sqrtCap));
+                // Match V4's floored output per segment, including uninitialized bitmap-word boundaries.
+                uint256 available = SqrtPriceMath.getAmount0Delta(sqrtPrice, end, liquidity, false);
+                if (available >= remaining) return end;
+                remaining -= available;
+            }
+            if (nextSqrtPrice >= sqrtCap) return liquidity == 0 ? top : sqrtCap;
+            if (initialized) {
+                (, int128 liquidityNet) = StateLibrary.getTickLiquidity(POOL_MANAGER, poolId, nextTick);
+                liquidity = LiquidityMath.addDelta(liquidity, liquidityNet);
+                if (liquidity == 0) top = nextSqrtPrice;
+            }
+            tick = nextTick;
+            sqrtPrice = nextSqrtPrice;
+        }
+    }
+
     /*//////////////////////////////////////////////////////////////////////////
                                       PRIVATE
     //////////////////////////////////////////////////////////////////////////*/

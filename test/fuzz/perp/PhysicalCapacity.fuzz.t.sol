@@ -17,7 +17,8 @@ import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol
 /// favour, so executable short-close (buy) depth can sit a few atoms below the ledger and a full close at
 /// exact `oi.short == shortClose` can be filled short; the sell side is only ever under-reported, so a
 /// long-close fill failure is a hard bug. A repair maker capped at MAX_CLOSE_DUST atoms of above-price
-/// inventory must restore the fill, so a successful retry bounds the shortfall by that dust.
+/// inventory must restore the fill, so a successful retry bounds the shortfall by that dust. A full
+/// liquidation writes that shortfall off instead.
 contract PhysicalCapacityFuzzTest is BaseFuzz {
     uint128 internal constant FUZZ_MAKER_MARGIN = 1_000e6;
     uint128 internal constant FUZZ_TAKER_MARGIN = 50e6;
@@ -154,14 +155,8 @@ contract PhysicalCapacityFuzzTest is BaseFuzz {
             }
 
             if (reason == Errors.NegativeEquity.selector) {
-                // an underwater taker cannot close voluntarily; its forced full close swaps the same amount
+                // an underwater taker cannot close voluntarily; its forced full close needs no repair
                 reason = _liquidateFull(perp, takerIds[k], closeDelta);
-                if (reason == Errors.InsufficientLiquidityToFill.selector) {
-                    assertGt(closeDelta, 0, "long liquidation could not be filled");
-                    _repairShortCloseDust(perp);
-                    repairs++;
-                    reason = _liquidateFull(perp, takerIds[k], closeDelta);
-                }
                 assertEq(bytes32(reason), bytes32(0), "unexpected liquidation revert");
             } else {
                 assertEq(bytes32(reason), bytes32(0), "unexpected close revert");
