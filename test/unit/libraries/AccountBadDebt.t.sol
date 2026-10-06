@@ -3,10 +3,10 @@ pragma solidity 0.8.30;
 
 import {IPerp} from "src/interfaces/IPerp.sol";
 import {Test, stdError, Vm} from "forge-std/Test.sol";
-import {PerpLogic} from "src/libraries/PerpLogic.sol";
+import {PerpLiquidationLogic} from "src/libraries/PerpLiquidationLogic.sol";
 import {PerpStorage} from "src/libraries/Structs.sol";
 
-/// @dev Minimal harness exposing the internal `PerpLogic.accountBadDebt` over a controllable `PerpStorage`,
+/// @dev Minimal harness exposing the internal `PerpLiquidationLogic.accountBadDebt` over a controllable `PerpStorage`,
 /// so the bad-debt accumulator can be seeded near its `uint128` ceiling without standing up a full market.
 contract AccountBadDebtHarness {
     PerpStorage internal s;
@@ -35,7 +35,7 @@ contract AccountBadDebtHarness {
     }
 
     function accountBadDebt(int256 equity) external returns (uint256) {
-        return PerpLogic.accountBadDebt(s, equity);
+        return PerpLiquidationLogic.accountBadDebt(s, equity);
     }
 }
 

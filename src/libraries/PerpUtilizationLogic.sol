@@ -16,7 +16,7 @@ import {
     Taker,
     UtilizationBand
 } from "./Structs.sol";
-import {PerpTickLogic} from "./PerpTickLogic.sol";
+import {PerpAmmLogic} from "./PerpAmmLogic.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {LiquidityMath} from "@uniswap/v4-core/src/libraries/LiquidityMath.sol";
@@ -156,14 +156,14 @@ library PerpUtilizationLogic {
         returns (Segment memory segment)
     {
         (int24 nextTick, bool initialized) =
-            PerpTickLogic.nextInitializedTickWithinOneWord(poolId, cursor.tick, down, bitmap);
+            PerpAmmLogic.nextInitializedTickWithinOneWord(poolId, cursor.tick, down, bitmap);
         uint160 nextPrice = TickMath.getSqrtPriceAtTick(nextTick);
         uint160 end = down ? uint160(uint256(nextPrice).max(bound)) : uint160(uint256(nextPrice).min(bound));
         segment.lower = down ? end : cursor.price;
         segment.upper = down ? cursor.price : end;
         segment.liquidity = cursor.liquidity;
         if (segment.liquidity != 0 && segment.lower != segment.upper) {
-            segment.capacityX64 = PerpTickLogic.getAmount0X64(segment.lower, segment.upper, segment.liquidity);
+            segment.capacityX64 = PerpAmmLogic.getAmount0X64(segment.lower, segment.upper, segment.liquidity);
         }
         if (end == nextPrice) {
             segment.tick = nextTick;
@@ -189,13 +189,13 @@ library PerpUtilizationLogic {
         uint128 liquidity = cursor.liquidity;
         while (down ? price > bound : price < bound) {
             (int24 nextTick, bool initialized) =
-                PerpTickLogic.nextInitializedTickWithinOneWord(poolId, tick, down, bitmap);
+                PerpAmmLogic.nextInitializedTickWithinOneWord(poolId, tick, down, bitmap);
             uint160 nextPrice = TickMath.getSqrtPriceAtTick(nextTick);
             uint160 end = down ? uint160(uint256(nextPrice).max(bound)) : uint160(uint256(nextPrice).min(bound));
             if (liquidity != 0 && price != end) {
                 totalX64 += down
-                    ? PerpTickLogic.getAmount0X64(end, price, liquidity)
-                    : PerpTickLogic.getAmount0X64(price, end, liquidity);
+                    ? PerpAmmLogic.getAmount0X64(end, price, liquidity)
+                    : PerpAmmLogic.getAmount0X64(price, end, liquidity);
             }
             if (end == bound) break;
             if (initialized) {

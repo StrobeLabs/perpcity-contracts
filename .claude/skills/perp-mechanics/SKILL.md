@@ -18,10 +18,9 @@ Paths below are relative to the repository root. Read only the areas needed for 
 | Entry points, ownership, and governance | `src/Perp.sol`, `src/interfaces/IPerp.sol` |
 | Storage, units, and signs | `src/libraries/Structs.sol` |
 | Position actions, health, and accounting | `src/libraries/PerpLogic.sol` |
-| Pool execution, fees, and loss socialization | `src/libraries/PerpAmmLogic.sol` |
+| Pool execution, fees, tick-dependent accounting, and loss socialization | `src/libraries/PerpAmmLogic.sol` |
 | Funding and utilization | `src/libraries/PerpFundingLogic.sol`, `src/libraries/PerpUtilizationLogic.sol` |
-| Tick-dependent accounting | `src/libraries/PerpTickLogic.sol` |
-| Liquidation and backstop | `src/libraries/PerpLiquidationLogic.sol` |
+| Liquidation, backstop, and bad debt | `src/libraries/PerpLiquidationLogic.sol` |
 | Previews | `src/libraries/PerpPreviewLogic.sol` |
 | Oracle and configurable pricing or risk rules | `src/libraries/SafeBeaconIndex.sol`, `src/modules/`, `src/interfaces/modules/` |
 | USDC release and escrow | `src/WithdrawalController.sol`, its callers |
