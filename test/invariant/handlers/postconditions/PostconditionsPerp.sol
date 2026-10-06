@@ -3,7 +3,13 @@ pragma solidity 0.8.30;
 
 import {PostconditionsBase} from "./PostconditionsBase.sol";
 import {Errors} from "src/libraries/Errors.sol";
-import {AdjustMakerParams, AdjustTakerParams, OpenMakerParams, OpenTakerParams} from "src/libraries/Structs.sol";
+import {
+    AdjustMakerParams,
+    MoveMakerParams,
+    AdjustTakerParams,
+    OpenMakerParams,
+    OpenTakerParams
+} from "src/libraries/Structs.sol";
 
 abstract contract PostconditionsPerp is PostconditionsBase {
     function _openMakerPostconditions(bool success, bytes memory returnData, OpenMakerParams memory p) internal {
@@ -27,6 +33,23 @@ abstract contract PostconditionsPerp is PostconditionsBase {
             if (_isEconomicallyClosed(p.posId)) store.closePosition(p.posId);
         } else {
             _perpWritePostconditions(success, returnData);
+        }
+    }
+
+    function _moveMakerPostconditions(bool success, bytes memory returnData, MoveMakerParams memory p) internal {
+        if (success) {
+            _settleQuote(p.posId);
+            _settleFunding();
+            if (p.marginDelta > 0) store.recordUsdcIn(uint128(p.marginDelta));
+            // Each liquidity leg can incur pool-favouring principal rounding.
+            store.bumpSwap();
+            store.bumpSwap();
+            if (
+                perp.nextPosId() != preNextPosId || perp.makerDetails(p.posId).liquidity != p.liquidity
+                    || perp.positionOwner(p.posId) != store.expectedOwner(p.posId)
+            ) flowMismatch = true;
+        } else {
+            _checkAllowedError(success, returnData, _withExtra(_perpWriteErrors(), Errors.IdenticalTicks.selector));
         }
     }
 

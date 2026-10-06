@@ -12,6 +12,7 @@ import {
     FundingState,
     Maker,
     Modules,
+    MoveMakerParams,
     OpenInterest,
     OpenMakerParams,
     OpenTakerParams,
@@ -349,6 +350,15 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Batch {
         require(_s.makers[params.posId].liquidity != 0, Errors.NonMakerPosition());
         bool closed = PerpLogic.adjustMaker(_s, POOL_ID, params, posOwner);
         if (closed) _updatePositionOwner(params.posId, posOwner, address(0));
+    }
+
+    /// @inheritdoc IPerp
+    function moveMaker(MoveMakerParams calldata params) external {
+        _checkDeadline(params.deadline);
+        address posOwner = _positionOwner(params.posId);
+        require(msg.sender == posOwner, Errors.UnauthorizedCaller());
+        require(_s.makers[params.posId].liquidity != 0, Errors.NonMakerPosition());
+        PerpLogic.moveMaker(_s, POOL_ID, params, posOwner);
     }
 
     /// @inheritdoc IPerp
