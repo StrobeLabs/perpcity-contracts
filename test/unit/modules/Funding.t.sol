@@ -7,7 +7,7 @@ import {PricePair} from "src/libraries/Structs.sol";
 import {Q96, WAD} from "src/libraries/Constants.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {FundingReference} from "../../utils/FundingReference.sol";
 
 contract FundingTest is Test {
     using SafeCastLib for uint256;
@@ -16,13 +16,6 @@ contract FundingTest is Test {
     uint256 internal constant MAX_FUNDING_PER_DAY_PERCENT = 0.05e18;
     uint256 internal constant FUNDING_RATE_MULTIPLIER = 1e18;
     uint256 internal constant MAX_FUNDING = uint256(uint88(type(int88).max));
-
-    uint256 internal constant WINDOW = 1 hours;
-    uint256 internal constant INTERVAL = 4 hours;
-    /// @dev With the 5% cap on this spot index, the rate caps at a 5 USD spread.
-    uint256 internal constant INDEX = 100e18;
-    int256 internal constant CAP = 5e18;
-    uint256 internal constant RIEMANN_STEPS = 4096;
 
     Funding internal fundingModule;
 
@@ -43,7 +36,7 @@ contract FundingTest is Test {
 
     function test_constructor_revertsWhenFundingRateMultiplierTooHigh() public {
         vm.expectRevert(Funding.FundingRateMultiplierTooHigh.selector);
-        new Funding(OWNER, MAX_FUNDING_PER_DAY_PERCENT, uint256(type(uint128).max) + 1);
+        new Funding(OWNER, MAX_FUNDING_PER_DAY_PERCENT, Q96 + 1);
     }
 
     function test_setMaxFundingPerDayPercent_updatesValue() public {
@@ -85,7 +78,7 @@ contract FundingTest is Test {
     function test_setFundingRateMultiplier_revertsWhenTooHigh() public {
         vm.prank(OWNER);
         vm.expectRevert(Funding.FundingRateMultiplierTooHigh.selector);
-        fundingModule.setFundingRateMultiplier(uint256(type(uint128).max) + 1);
+        fundingModule.setFundingRateMultiplier(Q96 + 1);
     }
 
     function test_funding_returnsEmaSpreadWhenBelowCap() public view {
@@ -177,126 +170,79 @@ contract FundingTest is Test {
         assertEq(result, type(int88).max);
     }
 
-    /*//////////////////////////////////////////////////////////////////////////
-                                  AVERAGE FUNDING
-    //////////////////////////////////////////////////////////////////////////*/
-
-    function test_averageFunding_flatPathReturnsInstantaneousRate() public view {
-        assertEq(_average(1e18, 1e18, INTERVAL), 1e18, "uncapped");
-        assertEq(_average(7e18, 7e18, INTERVAL), CAP, "capped above");
-        assertEq(_average(-7e18, -7e18, INTERVAL), -CAP, "capped below");
+    /// @dev Expected values were computed independently with 85-digit Decimal exponential integration.
+    function test_accruedFunding_matchesIndependentReferenceAcrossCapRegimes() public view {
+        _assertIntegral(101, 100, 60, 4 hours, 55019557301572456662183298);
+        _assertIntegral(100, 110, 60, 1 hours, 16421452659060081220035536600);
+        _assertIntegral(110, 100, 60, 1 hours, 465781041604068788002379930);
+        _assertIntegral(110, 90, 60, 1 hours, -16099616023599987244180482241);
+        _assertIntegral(90, 110, 60, 1 hours, 16099616023599987244180482241);
+        _assertIntegral(101, 100, type(uint24).max, 1, 916992594364363452936639);
     }
 
-    function test_averageFunding_uncappedPathMatchesClosedForm() public view {
-        assertApproxEqAbs(_average(0, 4e18, INTERVAL), _closedForm(0, 4e18, INTERVAL), 2, "rising");
-        assertApproxEqAbs(_average(4e18, 0, INTERVAL), _closedForm(4e18, 0, INTERVAL), 2, "falling");
-        assertApproxEqAbs(_average(-3e18, 2e18, INTERVAL), _closedForm(-3e18, 2e18, INTERVAL), 2, "through parity");
+    function test_accruedFunding_maxMultiplierPreservesTinyCrossing() public {
+        fundingModule = new Funding(OWNER, 0.05e18, Q96);
+        _assertIntegral(101, 100, 60, 4 hours, 6736088346595311406047909084);
     }
 
-    function test_averageFunding_risingThroughCapMatchesRiemannSum() public view {
-        _assertMatchesRiemann(0, 8e18);
+    function test_accruedFunding_crossingBelowWadPrecision() public {
+        fundingModule = new Funding(OWNER, 1, Q96);
+        PricePair memory start = PricePair(uint128(101 * Q96), uint128(100 * Q96));
+        PricePair memory spot = PricePair(uint128(100 * Q96), uint128(100 * Q96));
+        assertApproxEqAbs(_accrue(spot, start, 60, 4 hours), 346276363021, 10, "sub-WAD crossing reference");
     }
 
-    function test_averageFunding_fallingThroughCapMatchesRiemannSum() public view {
-        _assertMatchesRiemann(8e18, 0);
+    function test_accruedFunding_tinyCapAndRapidSignChange() public {
+        fundingModule = new Funding(OWNER, 1e12, Q96);
+        PricePair memory start = PricePair(uint128(1e6 * Q96), uint128(Q96));
+        PricePair memory spot = PricePair(uint128(Q96), uint128(1e6 * Q96));
+        // In this near-step curve the uncapped portion lasts less than 3e-17 seconds.
+        assertApproxEqAbs(_accrue(spot, start, 1, 1), 354229078948502420240034, 1e8, "rapid sign change");
     }
 
-    function test_averageFunding_crossingBothCapsMatchesRiemannSum() public view {
-        _assertMatchesRiemann(-8e18, 8e18);
-        _assertMatchesRiemann(8e18, -8e18);
+    function test_accruedFunding_lateCheckpointRetainsEconomicEmaTail() public {
+        fundingModule = new Funding(OWNER, 0.05e18, Q96);
+        uint256 window = type(uint24).max;
+        PricePair memory start = PricePair(uint128(1e6 * Q96), uint128(100 * Q96));
+        PricePair memory spot = PricePair(uint128(100 * Q96), uint128(100 * Q96));
+        int256 whole = _accrue(spot, start, window, 80 * window);
+        PricePair memory middle = FundingReference.checkpoint(start, spot, window, 42 * window);
+        int256 tail = _accrue(spot, middle, window, 38 * window);
+        assertGt(tail, int256(8 * Q96), "tail is economically material");
+        assertApproxEqAbs(whole, 2946268315465380286628904379701565, 1e16, "long-window reference");
+        assertApproxEqAbs(whole, _accrue(spot, start, window, 42 * window) + tail, 1e16, "late checkpoint");
     }
 
-    function test_averageFunding_capReachedAfterIntervalIsIgnored() public view {
-        // 8 * (1 - e^(-1/2)) is about 3.15 USD, so the cap is not reached within half a window.
-        int256 result = _average(0, 8e18, 30 minutes);
-        assertApproxEqAbs(result, _closedForm(0, 8e18, 30 minutes), 2);
-        assertLt(result, CAP);
-    }
-
-    function test_averageFunding_pathStartingOnCapStaysCapped() public view {
-        assertEq(_average(5e18, 8e18, INTERVAL), CAP);
-        assertEq(_average(-5e18, -8e18, INTERVAL), -CAP);
-    }
-
-    function test_averageFunding_longIdleIntervalApproachesSpotSpread() public view {
-        // Thirty days at a ten-minute window: the decay factor underflows to zero and the average is 3 * (1 - W / dt).
-        int256 result = fundingModule.averageFunding(_pair(3e18), _pair(0), 10 minutes, 30 days);
-        assertApproxEqAbs(result, 3e18 - 3e18 * int256(10 minutes) / int256(30 days), 2);
-    }
-
-    function test_averageFunding_zeroMultiplierOrCapIsZero() public {
+    function test_accruedFunding_zeroAndFlatPaths() public {
+        PricePair memory spot = PricePair(110 * uint128(Q96), 100 * uint128(Q96));
+        assertEq(_accrue(spot, spot, 60, 1 days), int256(5 * Q96));
+        assertEq(_accrue(spot, spot, 1, type(uint40).max), int256(5 * Q96 * type(uint40).max / 86400));
+        assertEq(_accrue(spot, spot, 60, 0), 0);
+        vm.prank(OWNER);
+        fundingModule.setMaxFundingPerDayPercent(0);
+        assertEq(_accrue(spot, spot, 60, type(uint40).max), 0);
+        vm.prank(OWNER);
+        fundingModule.setMaxFundingPerDayPercent(0.05e18);
         vm.prank(OWNER);
         fundingModule.setFundingRateMultiplier(0);
-        assertEq(_average(-8e18, 8e18, INTERVAL), 0, "zero multiplier");
-
-        vm.startPrank(OWNER);
-        fundingModule.setFundingRateMultiplier(WAD);
-        fundingModule.setMaxFundingPerDayPercent(0);
-        vm.stopPrank();
-        assertEq(_average(-8e18, 8e18, INTERVAL), 0, "zero cap");
+        assertEq(_accrue(spot, spot, 60, type(uint40).max), 0);
     }
 
-    function test_averageFunding_revertsOnZeroInterval() public {
-        vm.expectRevert(FixedPointMathLib.FullMulDivFailed.selector);
-        fundingModule.averageFunding(_pair(1e18), _pair(0), WINDOW, 0);
-    }
-
-    /// @dev Average over an interval whose EMA spread starts at `startWad` USD and relaxes toward `endWad`.
-    function _average(int256 startWad, int256 endWad, uint256 dt) internal view returns (int256) {
-        return fundingModule.averageFunding(_pair(endWad), _pair(startWad), WINDOW, dt);
-    }
-
-    /// @dev Uncapped time average with a unit multiplier: end + (start - end) * W (1 - alpha) / dt.
-    function _closedForm(int256 startWad, int256 endWad, uint256 dt) internal pure returns (int256) {
-        int256 alpha = FixedPointMathLib.expWad(-int256(dt * WAD / WINDOW));
-        int256 weight = int256(WINDOW) * (int256(WAD) - alpha) / int256(dt);
-        return endWad + (startWad - endWad) * weight / int256(WAD);
-    }
-
-    function _assertMatchesRiemann(int256 startWad, int256 endWad) internal view {
-        int256 actual = _average(startWad, endWad, INTERVAL);
-        assertApproxEqRel(actual, _riemann(startWad, endWad), 1e13, "integral");
-        // The rate at the interval's average EMAs, which a single touch charged before, misses the cap crossing.
-        assertGt(_abs(actual - _rateAtAverageEmas(startWad, endWad)), _abs(actual) / 100, "cap crossing is material");
-    }
-
-    /// @dev Midpoint Riemann sum of the instantaneous rate along the EMA path.
-    function _riemann(int256 startWad, int256 endWad) internal view returns (int256 sum) {
-        PricePair memory spots = _pair(endWad);
-        PricePair memory start = _pair(startWad);
-        for (uint256 i; i < RIEMANN_STEPS; ++i) {
-            uint256 tauWad = INTERVAL * WAD * (2 * i + 1) / (2 * RIEMANN_STEPS);
-            uint256 decay = uint256(FixedPointMathLib.expWad(-int256(tauWad / WINDOW)));
-            sum += fundingModule.funding(spots, _blend(start, spots, decay), 0);
-        }
-        return sum / int256(RIEMANN_STEPS);
-    }
-
-    function _rateAtAverageEmas(int256 startWad, int256 endWad) internal view returns (int256) {
-        uint256 alpha = uint256(FixedPointMathLib.expWad(-int256(INTERVAL * WAD / WINDOW)));
-        PricePair memory spots = _pair(endWad);
-        return fundingModule.funding(spots, _blend(_pair(startWad), spots, (WAD - alpha) * WINDOW / INTERVAL), 0);
-    }
-
-    /// @dev The EMAs at decay factor `prevWeight` (WAD), as a checkpoint stores them.
-    function _blend(PricePair memory prev, PricePair memory spot, uint256 prevWeight)
+    function _assertIntegral(uint128 emaAmm, uint128 spotAmm, uint256 window, uint256 dt, int256 expected)
         internal
-        pure
-        returns (PricePair memory)
+        view
     {
-        return PricePair({
-            ammPrice: ((prev.ammPrice * prevWeight + spot.ammPrice * (WAD - prevWeight)) / WAD).toUint128(),
-            index: ((prev.index * prevWeight + spot.index * (WAD - prevWeight)) / WAD).toUint128()
-        });
+        PricePair memory spot = PricePair(spotAmm * uint128(Q96), 100 * uint128(Q96));
+        PricePair memory start = PricePair(emaAmm * uint128(Q96), 100 * uint128(Q96));
+        assertApproxEqAbs(_accrue(spot, start, window, dt), expected, 1e14, "independent integral");
     }
 
-    /// @dev EMA or spot pair at `spreadWad` USD over the index.
-    function _pair(int256 spreadWad) internal pure returns (PricePair memory) {
-        return PricePair({ammPrice: _q96Price(uint256(int256(INDEX) + spreadWad)), index: _q96Price(INDEX)});
-    }
-
-    function _abs(int256 x) internal pure returns (uint256) {
-        return x < 0 ? uint256(-x) : uint256(x);
+    function _accrue(PricePair memory spot, PricePair memory start, uint256 window, uint256 dt)
+        internal
+        view
+        returns (int256)
+    {
+        return fundingModule.accruedFunding(spot, start, window, dt, FundingReference.decay(window, dt));
     }
 
     function _spots(uint256 index) internal pure returns (PricePair memory) {

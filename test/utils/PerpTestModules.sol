@@ -5,10 +5,22 @@ import {IMarginRatios} from "src/interfaces/modules/IMarginRatios.sol";
 import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
 import {IFees} from "src/interfaces/modules/IFees.sol";
 import {IFunding} from "src/interfaces/modules/IFunding.sol";
+import {Q96, WAD, ONE_DAY} from "src/libraries/Constants.sol";
 import {PricePair} from "src/libraries/Structs.sol";
 
+/// @dev Administrative test doubles use a frozen rate over each interval. Economic integration is tested against Funding.
+abstract contract ConstantFundingAccrual is IFunding {
+    function accruedFunding(PricePair memory spots, PricePair memory emas, uint256, uint256 dt, uint256)
+        external
+        view
+        returns (int256)
+    {
+        return int256(this.funding(spots, emas, spots.index)) * int256(dt * Q96) / int256(WAD * ONE_DAY);
+    }
+}
+
 /// @dev Price-independent funding rate; call Perp.touch() after setRate so the market caches it.
-contract SettableFunding is IFunding {
+contract SettableFunding is ConstantFundingAccrual {
     int88 public rate;
 
     function setRate(int88 rate_) external {
@@ -16,10 +28,6 @@ contract SettableFunding is IFunding {
     }
 
     function funding(PricePair memory, PricePair memory, uint256) external view returns (int88) {
-        return rate;
-    }
-
-    function averageFunding(PricePair memory, PricePair memory, uint256, uint256) external view returns (int88) {
         return rate;
     }
 }

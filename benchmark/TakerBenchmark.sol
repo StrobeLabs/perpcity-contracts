@@ -273,9 +273,9 @@ contract TakerBenchmark is Benchmark {
 
     function _liquidateTaker_FullLong() internal {
         _seedBook(true);
-        _shockIndex(14, 25, 1 days);
+        _shockIndex(14, 25, 23 hours);
         _benchPair(
-            "Long, full, 1 day after a 44% drop, solvent (twin)",
+            "Long, full, 23 hours after a 44% drop, solvent (twin)",
             1 hours,
             LIQUIDATOR,
             _liquidateCall(longTakerId, TAKER_PERPS),

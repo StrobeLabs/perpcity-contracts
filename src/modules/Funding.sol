@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {PricePair} from "../libraries/Structs.sol";
-import {Q96, WAD} from "../libraries/Constants.sol";
+import {Q96, Q128, WAD, ONE_DAY} from "../libraries/Constants.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {IFunding} from "../interfaces/modules/IFunding.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
@@ -13,7 +13,7 @@ import {SignedFixedPointMathLib} from "../libraries/SignedFixedPointMathLib.sol"
 /// @notice Funding module that calculates an EMA mark-index spread, capped as a percentage of the spot index.
 contract Funding is IFunding, Ownable {
     using SafeCastLib for *;
-    using FixedPointMathLib for *;
+    using FixedPointMathLib for uint256;
     using SignedFixedPointMathLib for int256;
 
     /// @notice Thrown when the configured maximum funding rate is greater than 100%.
@@ -24,7 +24,8 @@ contract Funding is IFunding, Ownable {
     event MaxFundingPerDayPercentSet(uint256 maxFundingPerDayPercent);
     event FundingRateMultiplierSet(uint256 fundingRateMultiplier);
 
-    uint256 internal constant _MAX_FUNDING_RATE_MULTIPLIER = type(uint128).max;
+    // One Q96 price atom changes the uncapped WAD rate by at most one atom.
+    uint256 internal constant _MAX_FUNDING_RATE_MULTIPLIER = Q96;
     uint256 internal constant _MAX_FUNDING = uint256(uint88(type(int88).max));
 
     /// @notice Maximum absolute funding paid per day as a WAD-scaled percentage of the spot index.
@@ -77,87 +78,87 @@ contract Funding is IFunding, Ownable {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @inheritdoc IFunding
-    /// @dev The cap reads the spot index, which accrual holds constant over an interval, so the uncapped rate is affine
-    /// in the EMAs and `averageFunding` can integrate it exactly.
     function funding(PricePair calldata spots, PricePair calldata emas, uint256)
         external
         view
         override
         returns (int88)
     {
-        int256 cap = _maxFunding(spots.index).toInt256();
-        return _uncapped(emas, fundingRateMultiplier).clamp(-cap, cap).toInt88();
+        int256 cap = _maxFunding(spots.index);
+        return FixedPointMathLib.clamp(_uncapped(emas), -cap, cap).toInt88();
     }
 
     /// @inheritdoc IFunding
-    /// @dev With constant spots the EMAs relax toward them by the decay factor f = e^(-t / emaWindow), so the uncapped
-    /// rate moves monotonically from its value at `emas` toward its value at `spots`, affine in f. The path is split
-    /// where it meets a cap, and each stretch is charged the rate at its time-averaged decay factor, clamped: exact on
-    /// an affine stretch, and the cap on a capped one. Splitting the interval therefore cannot change the integral.
-    function averageFunding(PricePair calldata spots, PricePair calldata emas, uint256 emaWindow, uint256 dt)
-        external
-        view
-        override
-        returns (int88)
-    {
-        uint256 multiplier = fundingRateMultiplier;
-        int256 cap = _maxFunding(spots.index).toInt256();
-        int256 rateSpot = _uncapped(spots, multiplier);
-        int256 rateStart = _uncapped(emas, multiplier);
-        uint256 alpha = (-dt.divWad(emaWindow).toInt256()).expWad().toUint256();
-        int256 rateEnd = _rateAt(rateStart, rateSpot, alpha);
+    function accruedFunding(
+        PricePair calldata spots,
+        PricePair calldata emas,
+        uint256 emaWindow,
+        uint256 dt,
+        uint256 decayX128
+    ) external view override returns (int256) {
+        int256 cap = _maxFunding(spots.index);
+        if (dt == 0 || cap == 0 || fundingRateMultiplier == 0) return 0;
 
-        // Decay factors at which the path meets each cap strictly inside the interval, earliest (largest) first.
-        uint256 f1 = _crossing(cap, rateStart, rateEnd, rateSpot);
-        uint256 f2 = _crossing(-cap, rateStart, rateEnd, rateSpot);
-        if (f2 > f1) (f1, f2) = (f2, f1);
+        int256 start = _uncapped(emas);
+        int256 spot = _uncapped(spots);
+        uint256 duration = dt * WAD;
+        if (start == spot) return _toCumulative(FixedPointMathLib.clamp(start, -cap, cap) * int256(duration));
 
-        uint256 dtWad = dt * WAD;
-        int256 weighted; // rate times WAD-scaled seconds
-        uint256 fPrev = WAD;
-        uint256 tPrev;
-        uint256[3] memory ends = [f1, f2, alpha];
-        for (uint256 i; i < 3; ++i) {
-            uint256 f = ends[i];
-            uint256 t = dtWad;
-            if (i < 2) {
-                // No crossing, a repeated one, or one that rounds onto an end of the interval.
-                if (f <= alpha) continue;
-                t = emaWindow * uint256(-f.toInt256().lnWad());
-                if (t <= tPrev || t >= dtWad) continue;
+        // Normalize to a decreasing curve; the increasing case is its sign-reversed counterpart.
+        bool negative = start < spot;
+        if (negative) (start, spot) = (-start, -spot);
+        int256 weighted;
+        if (spot >= cap) {
+            weighted = cap * int256(duration);
+        } else if (start <= -cap) {
+            weighted = -cap * int256(duration);
+        } else {
+            int256 end = spot + (start - spot).sFullMulDiv(int256(decayX128), Q128, false);
+            uint256 from = start > cap ? _crossing(start, spot, cap, emaWindow).min(duration) : 0;
+            uint256 to = spot < -cap ? _crossing(start, spot, -cap, emaWindow).min(duration) : duration;
+            weighted = cap * (int256(from) - int256(duration - to));
+            if (to > from) {
+                int256 left = FixedPointMathLib.min(start, cap);
+                int256 right = to == duration ? FixedPointMathLib.clamp(end, -cap, left) : -cap;
+                uint256 decay = from == 0 && to == duration
+                    ? decayX128.fullMulDiv(WAD, Q128)
+                    : uint256(FixedPointMathLib.expWad(-int256((to - from) / emaWindow)));
+                weighted += right * int256(to - from) + (left - right)
+                    * int256(_endpointWeight(to - from, emaWindow, decay));
             }
-            // The stretch's time-averaged decay factor is emaWindow * (fPrev - f) / (t - tPrev), capped against rounding.
-            uint256 avgDecay = (emaWindow * (fPrev - f)).fullMulDiv(WAD, t - tPrev).min(WAD);
-            weighted += _rateAt(rateStart, rateSpot, avgDecay).clamp(-cap, cap) * (t - tPrev).toInt256();
-            (fPrev, tPrev) = (f, t);
         }
-        return (weighted / dtWad.toInt256()).toInt88();
+        return _toCumulative(negative ? -weighted : weighted);
     }
 
-    /*//////////////////////////////////////////////////////////////////////////
-                                      INTERNAL
-    //////////////////////////////////////////////////////////////////////////*/
-
-    /// @dev The cap at `index`, saturating at the largest representable rate.
-    function _maxFunding(uint256 index) private view returns (uint256) {
-        return FixedPointMathLib.min(index.fullMulDiv(maxFundingPerDayPercent, Q96), _MAX_FUNDING);
+    /// @dev Crossing time in WAD seconds. Taking the logs separately preserves ratios smaller than one WAD atom.
+    function _crossing(int256 start, int256 spot, int256 level, uint256 window) private pure returns (uint256) {
+        return uint256(FixedPointMathLib.lnWad(start - spot) - FixedPointMathLib.lnWad(level - spot)) * window;
     }
 
-    /// @dev The uncapped rate at `pair`: its amm-index spread times `multiplier`.
-    function _uncapped(PricePair calldata pair, uint256 multiplier) private pure returns (int256) {
-        int256 spread = pair.ammPrice.toInt256() - pair.index.toInt256();
-        return spread.sFullMulDiv(multiplier.toInt256(), Q96, false);
+    /// @dev Start-minus-end weight in WAD seconds: window - duration/(exp(duration/window)-1).
+    /// The small-x series avoids cancellation; endpoint rates stay bounded by the cap.
+    function _endpointWeight(uint256 duration, uint256 window, uint256 decay) private pure returns (uint256) {
+        uint256 x = duration / window;
+        if (x < 0.01e18) {
+            uint256 x2 = x.mulWad(x);
+            uint256 average = WAD / 2 - x / 12 + x.mulWad(x2) / 720 - x.mulWad(x2).mulWad(x2) / 30240;
+            return duration.fullMulDiv(average, WAD);
+        }
+        return window * WAD - duration.fullMulDiv(decay, WAD - decay);
     }
 
-    /// @dev The uncapped rate at WAD-scaled decay factor `decay` on its way from `start` toward `spot`.
-    function _rateAt(int256 start, int256 spot, uint256 decay) private pure returns (int256) {
-        return spot + (start - spot) * decay.toInt256() / int256(WAD);
+    function _uncapped(PricePair calldata pair) private view returns (int256) {
+        // uint128 prices and multiplier <= Q96 bound this signed product below 2^224.
+        return
+            (int256(uint256(pair.ammPrice)) - int256(uint256(pair.index))) * int256(fundingRateMultiplier) / int256(Q96);
     }
 
-    /// @dev Decay factor at which the uncapped rate, moving from `start` toward `spot` and reaching `end` when the
-    /// interval closes, passes `level` strictly inside the interval, or zero if it does not.
-    function _crossing(int256 level, int256 start, int256 end, int256 spot) private pure returns (uint256) {
-        if (start < end ? level <= start || level >= end : level >= start || level <= end) return 0;
-        return level.dist(spot).fullMulDiv(WAD, start.dist(spot));
+    function _maxFunding(uint128 index) private view returns (int256) {
+        return int256(FixedPointMathLib.min(uint256(index) * maxFundingPerDayPercent / Q96, _MAX_FUNDING));
+    }
+
+    /// @dev Convert WAD rate times WAD seconds directly into per-perp X96 funding, with only one final rounding.
+    function _toCumulative(int256 weighted) private pure returns (int256) {
+        return weighted.sFullMulDiv(int256(Q96), WAD * WAD * ONE_DAY, false);
     }
 }

@@ -2,6 +2,7 @@
 pragma solidity 0.8.30;
 
 import {IPerp} from "src/interfaces/IPerp.sol";
+import {ConstantFundingAccrual} from "../../utils/PerpTestModules.sol";
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
 import {Pricing} from "src/modules/Pricing.sol";
@@ -14,7 +15,7 @@ import {Vm} from "forge-std/Vm.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 
-contract FixedFunding is IFunding {
+contract FixedFunding is ConstantFundingAccrual {
     int88 public immutable fundingRate;
 
     constructor(int88 _fundingRate) {
@@ -24,38 +25,22 @@ contract FixedFunding is IFunding {
     function funding(PricePair memory, PricePair memory, uint256) external view returns (int88) {
         return fundingRate;
     }
-
-    function averageFunding(PricePair memory, PricePair memory, uint256, uint256) external view returns (int88) {
-        return fundingRate;
-    }
 }
 
-contract IndexAndEmaFunding is IFunding {
+contract IndexAndEmaFunding is ConstantFundingAccrual {
     using SafeCastLib for *;
 
     function funding(PricePair memory spots, PricePair memory emas, uint256) external pure returns (int88) {
         uint256 encoded = uint256(spots.index) / Q96 * 1e12 + uint256(emas.index) / Q96;
         return encoded.toInt256().toInt88();
     }
-
-    function averageFunding(PricePair memory spots, PricePair memory emas, uint256, uint256)
-        external
-        view
-        returns (int88)
-    {
-        return this.funding(spots, emas, 0);
-    }
 }
 
-contract MarkFunding is IFunding {
+contract MarkFunding is ConstantFundingAccrual {
     using SafeCastLib for *;
 
     function funding(PricePair memory, PricePair memory, uint256 markPrice) external pure returns (int88) {
         return (markPrice / Q96).toInt256().toInt88();
-    }
-
-    function averageFunding(PricePair memory, PricePair memory, uint256, uint256) external pure returns (int88) {
-        return 0;
     }
 }
 
@@ -85,7 +70,7 @@ contract FixedFees is IFees {
     }
 }
 
-contract MutableFunding is IFunding {
+contract MutableFunding is ConstantFundingAccrual {
     int88 public rate;
 
     function setRate(int88 rate_) external {
@@ -93,10 +78,6 @@ contract MutableFunding is IFunding {
     }
 
     function funding(PricePair memory, PricePair memory, uint256) external view returns (int88) {
-        return rate;
-    }
-
-    function averageFunding(PricePair memory, PricePair memory, uint256, uint256) external view returns (int88) {
         return rate;
     }
 }

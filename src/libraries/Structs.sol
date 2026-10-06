@@ -248,7 +248,7 @@ struct PricePair {
 
 /// @dev Current funding and utilization fees per day, scaled by 1e18.
 struct Rates {
-    /// @dev Rate at lastTouch, display only; accrual uses the interval-average rate.
+    /// @dev Instantaneous display rate at lastTouch; accrual uses the funding module's integral.
     int88 fundingPerDay;
     uint64 longUtilFeePerDay;
     uint64 shortUtilFeePerDay;

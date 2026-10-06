@@ -260,12 +260,10 @@ liquidationBuffer = takerInitialRatio − takerLiquidationRatio − liquidationF
 ### 3.1 Periodic `touch()`
 
 `touch()` runs `accrue` then `refreshRatesAndEmas`, and reverts while the beacon observation is older than
-`latency`. Accrual is lazy: an idle interval settles against the spots read when it ends, however many beacon
-updates it spans. Utilization settles at the previously cached rates and mark. Funding settles at the funding
-module's `averageFunding`: its rate integrated along the EMA path toward those spots. The module must integrate
-exactly, so that extra touches cannot move it. The production `Funding` module does: it splits the path where its
-rate meets the cap, which reads the spot index and so is constant over the interval. PerpCity must operate an
-independent keeper or cron job that:
+`latency`. Accrual is lazy: spots read at accrual stand for the full idle interval, however many beacon updates it
+spans. Funding integrates the EMA-spread path against a cap based on that spot index; utilization still uses the
+cached rates and mark. With unchanged spots and funding parameters, extra touches change funding only by numerical
+rounding. PerpCity must operate an independent keeper or cron job that:
 
 - calls each active market at a configured maximum interval even with no trading activity;
 - uses multiple independent executors where practical;
@@ -281,15 +279,14 @@ Oracle freshness, deviation checks, bounded mark pricing, and same-block protect
 
 Swapping a module address goes through `Perp`, which accrues under the old module and refreshes under the
 new one. The in-module setters on `Fees`, `Funding`, `Pricing`, and `PriceImpact` are immediate and never
-call into `Perp`. The cached utilization rates keep an old `Fees` parameter until the next refresh, while
-accrual reads `Funding` (its multiplier and cap) live, so a new parameter there reprices the whole elapsed
-interval since the last checkpoint. Rate-affecting parameter updates must be batched into one governance
+call into `Perp`. Funding accrual reads live parameters: an unsandwiched update reprices the pending interval.
+Utilization still settles using cached rates. Rate-affecting parameter updates must be batched into one governance
 transaction or multisig batch:
 
 ```text
 Perp.touch()            // settle the elapsed interval under the old parameter
 module.setParameter()   // change the configuration
-Perp.touch()            // refresh the cached rate under the new parameter, no elapsed time accrued
+Perp.touch()            // refresh display and utilization rates, no elapsed time accrued
 ```
 
 `MarginRatios` needs no sandwich: ratios are read live at every gate, which is why that module is timelocked

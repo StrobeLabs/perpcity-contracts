@@ -95,15 +95,14 @@ import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol
 /// a taker position requires reducing perp exposure to zero; remaining USD equity is paid out or bad debt is accounted.
 ///
 /// @dev ACCRUAL, FUNDING, AND UTILIZATION
-/// Before position-changing actions, PerpLogic accrues global funding and utilization cumulatives over the elapsed
-/// time. It also snapshots the current AMM price, index, EMAs, and mark price for use throughout the action. After
-/// actions that change spots, open interest, or capacity, PerpLogic refreshes EMAs and asks modules for new funding and
-/// utilization rates.
+/// Before position-changing actions, PerpLogic integrates funding over the elapsed EMA path and accrues utilization
+/// at the previously cached rates and mark. It snapshots the current AMM price, index, EMAs, and mark for the action.
+/// After actions that change spots, open interest, or capacity, it refreshes EMAs and asks modules for new rates.
 ///
-/// Accrual is lazy: the spots read at accrual stand for the whole elapsed interval, across any beacon updates. Funding
-/// charges the funding module's time-averaged rate along the interval's EMA path, which the module integrates exactly,
-/// so extra touches cannot change it. Utilization uses the cached rates and mark. Keepers should touch on beacon
-/// updates.
+/// Accrual is lazy: spots read at accrual stand for the full elapsed interval, across any external beacon updates.
+/// Funding modules integrate their rate along that interval's EMA path, so extra touches with unchanged inputs only
+/// introduce numerical rounding. EMA updates share Q128 decay with funding to retain economically relevant tails.
+/// Utilization still uses cached rates and mark. Keepers should touch when beacon updates occur.
 ///
 /// Funding is settled against position margin when a position is adjusted, liquidated, backstopped, closed, or
 /// converted. Positive settled funding is subtracted from margin; negative settled funding credits margin. Utilization
@@ -615,16 +614,24 @@ library PerpLogic {
         return capacity == 0 ? E6 : uint256(oi).fullMulDiv(E6, capacity).min(E6);
     }
 
-    function _calcEmas(PricePair memory prevEmas, PricePair memory spotObs, uint256 emaWindow, uint256 dt)
+    function _calcEmas(PricePair memory prevEmas, PricePair memory spots, uint256 decayX128)
         private
         pure
         returns (PricePair memory currEmas)
     {
-        if (dt == 0) return prevEmas;
+        if (decayX128 == Q128) return prevEmas;
+        currEmas.ammPrice = _blend(prevEmas.ammPrice, spots.ammPrice, decayX128);
+        currEmas.index = _blend(prevEmas.index, spots.index, decayX128);
+    }
 
-        uint256 alpha = (-dt.divWad(emaWindow).toInt256()).expWad().toUint256();
-        currEmas.ammPrice = ((prevEmas.ammPrice * alpha + spotObs.ammPrice * (WAD - alpha)) / WAD).toUint128();
-        currEmas.index = ((prevEmas.index * alpha + spotObs.index * (WAD - alpha)) / WAD).toUint128();
+    /// @dev Interpolate toward spot, preserving Q96 price tails beyond expWad's WAD underflow threshold.
+    function _blend(uint128 previous, uint128 spot, uint256 decayX128) private pure returns (uint128) {
+        // decayX128 <= Q128 keeps the convex interpolation inside the uint128 endpoints.
+        return uint128(
+            previous >= spot
+                ? uint256(spot) + uint256(previous - spot).fullMulDiv(decayX128, Q128)
+                : uint256(spot) - uint256(spot - previous).fullMulDiv(decayX128, Q128)
+        );
     }
 
     function _markPrice(IPricing pricing, PricePair memory spots, PricePair memory emas)
@@ -645,8 +652,11 @@ library PerpLogic {
 
         uint256 dt = block.timestamp - s.rates.lastTouch;
 
-        PricePair memory prevEmas = s.emas;
-        snap.emas = _calcEmas(prevEmas, snap.spots, s.emaWindow, dt);
+        // ln(Q128/WAD) shifts expWad's output to Q128 precision without another exponential calculation.
+        uint256 decayX128 = dt == 0
+            ? Q128
+            : uint256(FixedPointMathLib.expWad(47276307437780177293 - dt.divWad(s.emaWindow).toInt256())).min(Q128);
+        snap.emas = _calcEmas(s.emas, snap.spots, decayX128);
         snap.markPrice = _markPrice(s.modules.pricing, snap.spots, snap.emas);
 
         cumls = s.cumls;
@@ -655,12 +665,8 @@ library PerpLogic {
         Rates memory lastRates = s.rates;
         uint256 dtDays = dt.fullMulDiv(Q96, ONE_DAY);
 
-        // The module's time-averaged rate along the EMA path, so independent of touch cadence.
-        int256 fundingAccrued;
-        if (dt != 0) {
-            int256 fundingPerDay = s.modules.funding.averageFunding(snap.spots, prevEmas, s.emaWindow, dt);
-            fundingAccrued = fundingPerDay.sFullMulDiv(dtDays.toInt256(), WAD, false);
-        }
+        int256 fundingAccrued =
+            dt == 0 ? int256(0) : s.modules.funding.accruedFunding(snap.spots, s.emas, s.emaWindow, dt, decayX128);
         FundingState memory fundingState = s.fundingState;
         PerpFundingLogic.accrue(fundingState, cumls, fundingAccrued, snap.sqrtAmmPrice);
 

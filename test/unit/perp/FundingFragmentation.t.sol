@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {ConstantFundingAccrual} from "../../utils/PerpTestModules.sol";
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
 import {IFunding} from "src/interfaces/modules/IFunding.sol";
@@ -8,7 +9,7 @@ import {PricePair, OpenMakerParams, OpenTakerParams} from "src/libraries/Structs
 import "src/libraries/Constants.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 
-contract FixedFragmentationFunding is IFunding {
+contract FixedFragmentationFunding is ConstantFundingAccrual {
     int88 internal immutable rate;
 
     constructor(int88 rate_) {
@@ -16,10 +17,6 @@ contract FixedFragmentationFunding is IFunding {
     }
 
     function funding(PricePair memory, PricePair memory, uint256) external view returns (int88) {
-        return rate;
-    }
-
-    function averageFunding(PricePair memory, PricePair memory, uint256, uint256) external view returns (int88) {
         return rate;
     }
 }

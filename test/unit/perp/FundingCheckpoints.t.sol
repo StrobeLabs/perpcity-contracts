@@ -118,6 +118,46 @@ contract FundingCheckpointsTest is Base {
         assertEq(keeper.rates.fundingPerDay, -_cap(), "rate ends at the lower cap");
     }
 
+    /// @dev A legal high-price, long-window market still has more than $5/perp of funding left after 42 windows.
+    function test_lateTouchPreservesFundingTail() public {
+        updateBeacon(1e6 * Q96);
+        Modules memory m = modules;
+        m.funding = new Funding(address(this), 5e12, Q96);
+        uint24 window = type(uint24).max;
+        Perp highPriceMarket = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER, address(marketGovernor), m, window, LATENCY, bytes32("tail"), openWithdrawalConfig()
+            )
+        );
+        updateBeacon(100 * Q96);
+        skip(window);
+        highPriceMarket.touch();
+        updateBeacon(1e6 * Q96);
+        highPriceMarket.touch();
+        int256 initial = highPriceMarket.cumulatives().fundingX96;
+        uint256 before = vm.snapshotState();
+        skip(80 * uint256(window));
+        highPriceMarket.touch();
+        int256 whole = highPriceMarket.cumulatives().fundingX96 - initial;
+
+        vm.revertToState(before);
+        skip(42 * uint256(window));
+        highPriceMarket.touch();
+        assertGt(highPriceMarket.rates().fundingPerDay, 0, "EMA tail must survive the checkpoint");
+        int256 checkpoint = highPriceMarket.cumulatives().fundingX96;
+        skip(38 * uint256(window));
+        highPriceMarket.touch();
+        assertGt(highPriceMarket.cumulatives().fundingX96 - checkpoint, int256(5 * Q96), "remaining funding");
+        assertApproxEqAbs(highPriceMarket.cumulatives().fundingX96 - initial, whole, 1e16, "late-touch funding");
+    }
+
+    function test_fundingIndependentOfTouchCadence_NearLiquidation() public {
+        _gapIndex(-3580);
+        Outcome memory keeper = _assertCadenceIndependent();
+        assertGt(keeper.taker.equity, 0, "position remains solvent");
+        assertTrue(keeper.taker.liquidatable, "funding tips the position below maintenance");
+    }
+
     /// forge-config: default.fuzz.runs = 64
     /// forge-config: ci.fuzz.runs = 512
     function testFuzz_fundingIndependentOfTouchSchedule(uint256[8] memory gaps, int256 indexGapBps) public {
@@ -217,15 +257,15 @@ contract FundingCheckpointsTest is Base {
     }
 
     function _assertSameOutcome(Outcome memory actual, Outcome memory expected) internal pure {
-        // Same final rate and mark, up to EMA rounding: each touch rounds its WAD decay factor, which can move the
-        // display rate by tens of wei...
+        // Q128 EMA checkpoints retain the same final rate and mark, up to numerical rounding.
         assertApproxEqAbs(actual.rates.fundingPerDay, expected.rates.fundingPerDay, 100, "rate");
         assertApproxEqRel(actual.rates.lastMark, expected.rates.lastMark, 1, "mark");
-        // ...and the same funding, up to an atom per side.
+        // Funding settlement allows an atom per side.
         assertApproxEqAbs(actual.taker.pendingFunding, expected.taker.pendingFunding, 2, "taker funding");
         assertApproxEqAbs(actual.maker.pendingFunding, expected.maker.pendingFunding, 2, "maker funding");
         assertApproxEqRel(actual.cumls.fundingX96, expected.cumls.fundingX96, 1e6, "cumulative funding");
         assertEq(actual.taker.liquidatable, expected.taker.liquidatable, "liquidatable");
+        assertEq(actual.taker.backstoppable, expected.taker.backstoppable, "backstoppable");
     }
 
     function _outcome() internal view returns (Outcome memory o) {
