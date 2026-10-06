@@ -23,6 +23,7 @@ import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.s
 import {ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE} from "./utils/PoolManagerBytecode.sol";
 import {Constants} from "./utils/Constants.sol";
 import {SwapFeeUtils} from "./utils/SwapFeeUtils.sol";
+import {FeeAmts} from "./utils/Types.sol";
 import {UtilizationReference} from "./utils/UtilizationReference.sol";
 
 abstract contract Base is WithdrawalGovernance, Constants, SwapFeeUtils {
@@ -40,14 +41,6 @@ abstract contract Base is WithdrawalGovernance, Constants, SwapFeeUtils {
         (uint256 longX64, uint256 shortX64) =
             UtilizationReference.capacityX64(maker, price, UtilizationBand(MIN_SWAP_SQRT_PRICE, MAX_SQRT_PRICE_X96));
         return Capacity(uint128(shortX64 >> 64), uint128(longX64 >> 64));
-    }
-
-    struct FeeAmts {
-        uint256 creatorFee;
-        uint256 insuranceFee;
-        uint256 lpFee;
-        uint256 protocolFee;
-        uint128 totalFee;
     }
 
     // starting protocol fee (0.01%)

@@ -3,8 +3,9 @@ pragma solidity 0.8.30;
 
 import {Setup} from "../Setup.sol";
 import {Perp} from "src/Perp.sol";
-import {USDC, POOL_MANAGER, E6, Q96} from "src/libraries/Constants.sol";
+import {USDC, POOL_MANAGER, E6, Q96, MAX_PROTOCOL_FEE} from "src/libraries/Constants.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
+import {PerpLiquidationLogic} from "src/libraries/PerpLiquidationLogic.sol";
 import {PerpTickLogic} from "src/libraries/PerpTickLogic.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -17,6 +18,7 @@ import {
     AdjustTakerParams,
     FeeFund,
     Maker,
+    Modules,
     OpenMakerParams,
     OpenTakerParams,
     Position,
@@ -211,13 +213,35 @@ abstract contract FlowAccounting is Setup {
         );
         uint256 feeBase = f.maker.liquidity == 0
             ? f.amount.fullMulDiv(f.preview.markPrice, Q96)
-            : PerpLogic.makerLiqFeeBase(f.preview.value, f.preview.unrealizedPnl, value, pnl);
+            : PerpLogic.makerMarkLiqFeeBase(
+                f.position.delta,
+                TickMath.getSqrtPriceAtTick(f.maker.tickLower),
+                TickMath.getSqrtPriceAtTick(f.maker.tickUpper),
+                f.maker.liquidity,
+                uint128(f.amount),
+                f.preview.markPrice
+            );
         uint256 nominalFee = feeBase.fullMulDiv(perp.modules().fees.liqFee(), E6);
         int256 equity = f.preview.settledMargin - int256(swapFees) + pnl;
-        uint256 fee = f.maker.liquidity == 0
-            ? (equity <= 0 ? 0 : nominalFee.min(uint256(equity)))
-            : nominalFee.min(f.preview.payableLiqFee);
-        bool fullClose = remainingLiquidity == 0 && a0 == 0;
+        uint256 fee;
+        // A full taker liquidation closes even if it writes off an unfilled remainder (valued in pnl).
+        bool fullClose =
+            f.maker.liquidity == 0 ? f.amount == _abs(f.position.delta.amount0()) : remainingLiquidity == 0 && a0 == 0;
+        if (f.maker.liquidity == 0) {
+            // Production PriceImpact keys off the mark, so the zero spots match the band liquidateTaker reserved.
+            Modules memory modules = perp.modules();
+            uint256 reserve;
+            if (a0 != 0) {
+                (uint256 sqrtMin, uint256 sqrtMax) =
+                    modules.priceImpact.sqrtPriceBounds(0, 0, 0, 0, f.preview.markPrice);
+                reserve = PerpLiquidationLogic.takerCloseReserve(
+                    int128(a0), value, sqrtMin, sqrtMax, modules.fees.maxSwapFee() + MAX_PROTOCOL_FEE
+                );
+            }
+            fee = PerpLogic.capLiqFee(nominalFee, equity - int256(reserve));
+        } else {
+            fee = nominalFee.min(f.preview.payableLiqFee);
+        }
         if (fullClose && equity < 0) {
             uint256 deficit = uint256(-equity);
             uint256 consumed = deficit.min(f.insurance);

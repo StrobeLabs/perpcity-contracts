@@ -44,14 +44,24 @@ parameter change.
 ### 2.1 Liquidation ratio vs. price-impact band
 
 Liquidation eligibility is deliberately decided on the mark, never on the AMM price. The mark resists
-manipulation only as long as arbitrage keeps the pool near it (section 2.5).
+manipulation only as long as arbitrage keeps the pool near it (section 2.5). Maker value is the larger of live
+inventory and full perp debt, both at mark: a pool move cannot raise that value by more than it raises equity, so
+raw health cannot be pushed below its at-mark level while that level is at most 100%. The nominal maker
+liquidation fee subtracted in the eligibility check is computed from the range's inventory at the mark (clamped
+into the range), not from the live pool composition, so a trade cannot inflate that fee. Live equity and live
+value remain the health numerator and denominator; only the fee is mark-based.
 `liquidateTaker` subtracts the nominal liquidation fee (`fees.liqFee()` × closed value) from mark-based
 equity, then closes through `PerpAmmLogic.swap` inside the `sqrtPriceBounds` band (mark ± δ, relaxed only
-toward the mark). Swap fees and slippage come out of margin; the paid liquidation fee is capped at
-post-close equity, so it cannot itself mint bad debt, but any remaining shortfall goes to
-`accountBadDebt`. A liquidated maker with residual exposure converts to a taker and closes through the same
+toward the mark). Swap fees and slippage come out of margin. A full close caps the paid liquidation fee at
+post-close equity. A partial also reserves the worst-case cost of closing the remainder at the adverse edge of
+the band, with the swap fee charged on that quote (`δ + maxSwapFee × (1 + δ)` for a short and
+`δ + maxSwapFee × (1 − δ)` for a long, using the module's maximum rate plus the 1% protocol-fee cap), so a
+sequence of partials cannot spend that reserve. The paid fee cannot itself mint bad debt, but any remaining
+shortfall goes to `accountBadDebt`. A liquidated maker with residual exposure converts to a taker and closes through the same
 path later, so this constraint applies to both sides' ratios; every maker liquidation step caps its fee at
-the equity above the residual's taker liquidation buffer, so the reward cannot consume it. The liquidation
+the equity above the residual's taker liquidation buffer (full-removal residual × `takerLiqMr`; a partial
+removal at the same price does not change that residual; a full liquidity removal that converts to a taker
+keeps a non-zero buffer), so the reward cannot consume it. The liquidation
 ratio must leave enough equity that, once liquidation starts, the permitted execution loss does not create
 bad debt.
 
@@ -319,11 +329,15 @@ normal close. Insurance alone does not guarantee liquidation liveness.
 
 ### 3.5 Size the withdrawal controller as the loss bound
 
-Every USDC payout from `Perp` goes through `releasePayout` and the market's `WithdrawalController`, so if the
+Accounted USDC payouts from `Perp` go through `releasePayout` and the market's `WithdrawalController`, so if the
 contract accounting is ever wrong, the controller is what bounds the outflow. A payout within the bucket
 leaves immediately; a larger one is escrowed in full as a claim and released after `challengeWindow` unless
 the guardian pauses it. `createPerp` accepts any `WithdrawalConfig`, and a large capacity or short window
-provides no protection. For every market:
+provides no protection.
+
+Governor-only `claimSurplus` bypasses these controls for unaccounted USDC. Its safety depends on accurate
+accounted TVL; it leaves margin, bad debt, and fee buckets unchanged and reverts when there is no surplus.
+For every market:
 
 ```text
 capacity + refillPerSecond × challengeWindow  <=  loss the market accepts before the guardian acts
@@ -577,3 +591,10 @@ re-running section 2.1. Direct callers are not bound by off-chain admission limi
 
 Maker liquidation removes liquidity and does not take this swap. Residual taker exposure is closed later by
 `liquidateTaker`.
+
+### 4.15 A full short liquidation writes off what the book cannot fill
+
+V4 rounds each swap segment in the pool's favour, so the physical ledger's short-close depth can exceed what the
+book fills. A full short liquidation therefore stops at the top of the in-band book and closes the unfilled
+remainder at mark through `accountBadDebt`, but only while the ledger still covers the pool's real above-price
+inventory; otherwise it reverts `PriceImpactTooHigh` (section 4.1). Voluntary closes stay all-or-nothing.

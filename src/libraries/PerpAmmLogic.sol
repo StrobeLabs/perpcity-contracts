@@ -51,7 +51,8 @@ library PerpAmmLogic {
         return totalDelta - feeDelta;
     }
 
-    function swap(PerpStorage storage s, PoolId poolId, int256 perpDelta, Snapshot memory snap)
+    /// @dev All-or-nothing, except a `terminal` short close, which may leave ledger-only depth unfilled.
+    function swap(PerpStorage storage s, PoolId poolId, int256 perpDelta, Snapshot memory snap, bool terminal)
         external
         returns (SwapResult memory sr)
     {
@@ -71,25 +72,6 @@ library PerpAmmLogic {
 
         bool zfo = perpDelta < 0;
         uint128 startingLiquidity = StateLibrary.getLiquidity(POOL_MANAGER, poolId);
-        // Price limits are clamped to the allowed maker tick band so the pool can never rest where
-        // every allowed range is inactive (currentTick == MAX_TICK strands buys until a sell
-        // re-enters the band). Swaps needing liquidity beyond the band stop at the limit and fail
-        // the all-or-nothing fill check below; a swap starting exactly at a limit is rejected by
-        // the pool's own price-limit validation instead.
-        SwapParams memory params = SwapParams({
-            zeroForOne: zfo,
-            amountSpecified: perpDelta,
-            sqrtPriceLimitX96: zfo ? MIN_SWAP_SQRT_PRICE : MAX_SWAP_SQRT_PRICE
-        });
-        bytes memory encodedDelta = POOL_MANAGER.unlock(abi.encode(SWAP, abi.encode(params)));
-        sr.delta = abi.decode(encodedDelta, (Delta));
-
-        require(sr.delta.amount0() == perpDelta, Errors.InsufficientLiquidityToFill());
-        rotatePhysicalCapacity(s, perpDelta);
-
-        int24 tick;
-        uint160 sqrtAmmPrice;
-        (tick, sqrtAmmPrice, sr.ammPrice) = _poolState(poolId);
 
         (uint256 sqrtMin, uint256 sqrtMax) = s.modules.priceImpact
             .sqrtPriceBounds(snap.spots.ammPrice, snap.spots.index, snap.emas.ammPrice, snap.emas.index, snap.markPrice);
@@ -99,11 +81,51 @@ library PerpAmmLogic {
         // snap.spots.ammPrice would round a wei low and reject swaps that do not move the price.
         if (sqrtMin > snap.sqrtAmmPrice) sqrtMin = snap.sqrtAmmPrice;
         if (sqrtMax < snap.sqrtAmmPrice) sqrtMax = snap.sqrtAmmPrice;
+
+        // Price limits are clamped to the allowed maker tick band so the pool can never rest where
+        // every allowed range is inactive (currentTick == MAX_TICK strands buys until a sell
+        // re-enters the band). Swaps needing liquidity beyond the band stop at the limit and fail
+        // the all-or-nothing fill check below; a swap starting exactly at a limit is rejected by
+        // the pool's own price-limit validation instead. A terminal short close stops at the top
+        // of the in-band book, skipping the pool if nothing is left there.
+        uint160 sqrtPriceLimit = zfo ? MIN_SWAP_SQRT_PRICE : MAX_SWAP_SQRT_PRICE;
+        bool mayFallShort = terminal && !zfo;
+        if (mayFallShort) {
+            sqrtPriceLimit = PerpTickLogic.topOfBook(
+                poolId,
+                snap.tick,
+                snap.sqrtAmmPrice,
+                startingLiquidity,
+                uint160(sqrtMax.min(sqrtPriceLimit)),
+                uint256(perpDelta)
+            );
+        }
+        if (!mayFallShort || sqrtPriceLimit > snap.sqrtAmmPrice) {
+            SwapParams memory params =
+                SwapParams({zeroForOne: zfo, amountSpecified: perpDelta, sqrtPriceLimitX96: sqrtPriceLimit});
+            bytes memory encodedDelta = POOL_MANAGER.unlock(abi.encode(SWAP, abi.encode(params)));
+            sr.delta = abi.decode(encodedDelta, (Delta));
+        }
+
+        bool shortfall = sr.delta.amount0() != perpDelta;
+        require(!shortfall || mayFallShort, Errors.InsufficientLiquidityToFill());
+        rotatePhysicalCapacity(s, perpDelta, sr.delta.amount0());
+
+        int24 tick;
+        uint160 sqrtAmmPrice;
+        (tick, sqrtAmmPrice, sr.ammPrice) = _poolState(poolId);
         require(sqrtAmmPrice >= sqrtMin && sqrtAmmPrice <= sqrtMax, Errors.PriceImpactTooHigh());
 
         SwapFeeTotals memory feeTotals =
             PerpTickLogic.crossTicksAndAccrueSwapFees(s, poolId, snap, tick, sqrtAmmPrice, zfo, startingLiquidity);
         sr.lpFeeAmt = feeTotals.lpFeeAmt;
+        // Only depth the ledger held beyond the pool's real inventory may go unfilled; else the band cut it.
+        if (shortfall) {
+            require(
+                s.physicalCap.shortCloseX64 >> 64 >= s.fundingState.inventoryX96.toUint256() >> 96,
+                Errors.PriceImpactTooHigh()
+            );
+        }
         (sr.protocolFeeAmt, sr.creatorFeeAmt, sr.insuranceFeeAmt, sr.feeFundFeeAmt) =
             accrueSwapFees(s, sr.delta.amount1().abs(), feeTotals.creatorFeeNumerator, feeTotals.insuranceFeeNumerator);
         // Checked: feeFundFeeAmt is the live remainder after socialization, so it cannot exceed the nominal sum.
@@ -118,14 +140,16 @@ library PerpAmmLogic {
 
     /// @dev Rotates the swap's exact filled amount between the two close-capacity directions: a buy consumes
     /// short-close depth and creates the same long-close room below the new price; a sell does the opposite,
-    /// so a taker round trip restores both directions. Draining a direction below zero reverts with the
-    /// coverage errors — the post-OI check would fail on the same state.
-    function rotatePhysicalCapacity(PerpStorage storage s, int256 filledPerpDelta) internal {
+    /// so a taker round trip restores both directions. A buy's unfilled remainder also leaves short-close depth.
+    /// Draining a direction below zero reverts with the coverage errors — the post-OI check would fail on the
+    /// same state.
+    function rotatePhysicalCapacity(PerpStorage storage s, int256 perpDelta, int256 filledPerpDelta) internal {
         PhysicalCapacity memory phys = s.physicalCap;
         uint256 filledX64 = filledPerpDelta.abs() << 64;
-        if (filledPerpDelta > 0) {
-            require(filledX64 <= phys.shortCloseX64, Errors.ShortCloseCapacityExceeded());
-            phys.shortCloseX64 -= filledX64;
+        if (perpDelta > 0) {
+            uint256 requestedX64 = uint256(perpDelta) << 64;
+            require(requestedX64 <= phys.shortCloseX64, Errors.ShortCloseCapacityExceeded());
+            phys.shortCloseX64 -= requestedX64;
             phys.longCloseX64 += filledX64;
         } else {
             require(filledX64 <= phys.longCloseX64, Errors.LongCloseCapacityExceeded());

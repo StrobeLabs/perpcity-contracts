@@ -13,6 +13,7 @@ import {console2} from "forge-std/console2.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {FlatFees} from "../../utils/PerpTestModules.sol";
+import {FeeAmts} from "../../utils/Types.sol";
 
 contract OpenTakerTest is Base {
     using SafeTransferLib for address;

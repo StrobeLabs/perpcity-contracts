@@ -55,11 +55,17 @@ contract PerpLogicHarness {
         );
     }
 
-    function makerLiqFeeBase(uint256 valBefore, int256 pnlBefore, uint256 valAfter, int256 pnlAfter)
-        external
-        pure
-        returns (uint256)
-    {
-        return PerpLogic.makerLiqFeeBase(valBefore, pnlBefore, valAfter, pnlAfter);
+    function makerMarkLiqFeeBase(
+        int128 amt0,
+        int128 amt1,
+        uint160 sqrtPriceLower,
+        uint160 sqrtPriceUpper,
+        uint128 liquidity,
+        uint128 liquidityAmount,
+        uint256 markPrice
+    ) external pure returns (uint256) {
+        return PerpLogic.makerMarkLiqFeeBase(
+            toBalanceDelta(amt0, amt1), sqrtPriceLower, sqrtPriceUpper, liquidity, liquidityAmount, markPrice
+        );
     }
 }

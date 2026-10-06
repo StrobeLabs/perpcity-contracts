@@ -279,11 +279,11 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         return oi.long == ledgerOi.long && oi.short == ledgerOi.short;
     }
 
-    /// @dev Accrued taker charges fund maker allocations and both realized and still-unsettled reserve claims.
+    /// @dev Taker charges reconcile with maker and reserve claims within directional rounding bounds.
     function property_utilizationConserved() internal view returns (bool) {
         Cumulatives memory cumls = perp.cumulatives();
         uint256 charges = store.takerUtilSettled();
-        uint256 claims = store.makerUtilAllocated() + store.reserveUtilRealized();
+        uint256 claims = store.makerUtilClaimed() + store.reserveUtilRealized();
         uint256[] memory active = store.activePositions();
         for (uint256 i; i < active.length; i++) {
             if (perp.makerDetails(active[i]).liquidity != 0) continue;
@@ -299,16 +299,37 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
             }
             claims += PerpUtilizationLogic.reserveAccrued(cumls, taker, amount);
         }
-        uint256 dust = 2 * (store.utilizationAccrualCount() + store.utilizationSettlementCount() + active.length);
-        return charges >= claims && charges - claims <= dust;
+        uint256 floorAllowance = 2
+            * (store.utilizationAccrualCount() + store.utilizationSettlementCount() + active.length)
+            + store.makerUtilFloorAllowance();
+        return _withinUtilizationBounds(claims, charges, floorAllowance, store.makerUtilCarryAllowance());
     }
 
-    /// @dev USDC custody: every unit that entered the market is still held by the Perp or the controller, or left
-    /// through an accounted payout (measured by FlowAccounting from recipient wallet balances).
+    /// @dev A maker with zero X64 contribution to the isolated utilization side earns exactly zero from that side.
+    /// When both sides accrue, exact exclusion is scored for a maker only if its opposite-side contribution is also
+    /// zero; combined LP/utilization fee growth cannot otherwise expose the two claims independently.
+    function property_zeroCapacityMakersExcludedFromUtilization() internal view returns (bool) {
+        return store.longUtilExclusionViolations() == 0 && store.shortUtilExclusionViolations() == 0
+            && store.utilizationObservationFailures() == 0;
+    }
+
+    /// @dev Every positive-contribution maker's actual claim delta matches its X64 capacity-weighted share within
+    /// the explicit per-segment flooring bound. This catches reward swaps between eligible makers even if aggregate
+    /// utilization remains conserved.
+    function property_makerUtilizationMatchesCapacityShare() internal view returns (bool) {
+        return store.makerUtilAllocationViolations() == 0 && store.utilizationObservationFailures() == 0;
+    }
+
+    /// @dev All USDC ingress remains in custody or was paid to a recipient.
     function property_usdcConserved() internal view returns (bool) {
         uint256 held =
             SafeTransferLib.balanceOf(USDC, address(perp)) + SafeTransferLib.balanceOf(USDC, address(controller));
         return initialPerpUsdc + store.totalUsdcIn() == held + store.totalUsdcOut();
+    }
+
+    /// @dev Surplus claims preserve accounting and pay the requested recipient directly.
+    function property_claimSurplusCorrect() internal view returns (bool) {
+        return !store.claimSurplusMismatch();
     }
 
     /// @dev The pool never rests outside the swap band: sells stop at MIN_TICK's price (inclusive) and buys one
@@ -625,10 +646,11 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
     }
 
     /// @dev The health denominator is bracketed by the position's own balance sheet at the mark: never below its net
-    /// perp exposure, never above the larger of its assets (range inventory plus positive residual legs) and its
-    /// liabilities (negative residual legs), each priced once. A range that sold perps holds the proceeds as USD, so
-    /// counting the sold perps again double counts them. A stale beacon makes previewPosition revert; no action can
-    /// run then either, so those positions are skipped.
+    /// perp exposure or its perp debt, never above the larger of its assets (range inventory plus positive residual
+    /// legs) and its liabilities (negative residual legs), each priced once. A range that sold perps holds the proceeds
+    /// as USD, so counting the sold perps again double counts them. The debt is a floor because a rally sells every
+    /// perp the range still holds. A stale beacon makes previewPosition revert; no action can run then either, so
+    /// those positions are skipped.
     function property_valueWithinBalanceSheet() internal view returns (bool) {
         (, uint160 sqrtPrice,,) = perp.poolState();
         uint256[] memory active = store.activePositions();
@@ -664,6 +686,7 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
 
             if (pv.value > assets.max(liabilities)) return false;
             if (pv.value + 1 < netExposure) return false;
+            if (a0 < 0 && pv.value + 1 < perpLeg) return false;
         }
         return true;
     }

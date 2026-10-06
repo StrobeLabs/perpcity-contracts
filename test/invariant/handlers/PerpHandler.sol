@@ -4,7 +4,11 @@ pragma solidity 0.8.30;
 import "./preconditions/PreconditionsPerp.sol";
 import {PostconditionsPerp} from "./postconditions/PostconditionsPerp.sol";
 import {Perp} from "src/Perp.sol";
-import {MIN_TICK, MAX_TICK, TICK_SPACING} from "src/libraries/Constants.sol";
+import {IFees} from "src/interfaces/modules/IFees.sol";
+import {MIN_TICK, MAX_TICK, TICK_SPACING, USDC} from "src/libraries/Constants.sol";
+import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {Errors} from "src/libraries/Errors.sol";
+import {TestnetUSDC} from "../../utils/TestnetUSDC.sol";
 import {FlatMarginRatios} from "../../utils/PerpTestModules.sol";
 import {AdjustMakerParams, AdjustTakerParams, OpenMakerParams, OpenTakerParams} from "src/libraries/Structs.sol";
 
@@ -92,10 +96,42 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         _donatePostconditions(success, rd, amount);
     }
 
-    function touch() public {
+    /// @notice Attempts a market touch and checks its postconditions.
+    /// @return success Whether the market touch succeeded.
+    function touch() public returns (bool success) {
         caller = actors.pick(0);
-        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.touch, ()));
+        bytes memory rd;
+        (success, rd) = _call(address(perp), abi.encodeCall(Perp.touch, ()));
         _touchPostconditions(success, rd);
+    }
+
+    /// @notice Commits isolated long-only and short-only utilization intervals against unchanged maker geometry.
+    function probeUtilizationRouting() public {
+        if (!_setProbeFees(longUtilProbeFees)) return;
+        hevm.warp(block.timestamp + 1);
+        if (!touch()) {
+            _setProbeFees(baseFees);
+            return;
+        }
+
+        if (!_setProbeFees(shortUtilProbeFees)) {
+            _setProbeFees(baseFees);
+            return;
+        }
+        hevm.warp(block.timestamp + 1);
+        if (!touch()) {
+            _setProbeFees(baseFees);
+            return;
+        }
+
+        _setProbeFees(baseFees);
+    }
+
+    function _setProbeFees(IFees fees) private returns (bool success) {
+        caller = governor;
+        bytes memory rd;
+        (success, rd) = _call(address(perp), abi.encodeCall(Perp.setFeesModule, (fees)));
+        _perpWritePostconditions(success, rd);
     }
 
     function syncProtocolFee() public {
@@ -137,6 +173,60 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         if (caller == address(0)) return;
         (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.setTvlCap, (newTvlCap)));
         _tvlCapPostconditions(success, rd);
+    }
+
+    /// @dev Gifts and claims raw USDC outside the accounted-flow handler.
+    function claimSurplus(uint256 raw) public {
+        uint256 gift = raw % 1_000_000e6;
+        address actor = actors.pick(raw);
+        if (gift != 0 && actor != address(0)) {
+            hevm.prank(owner);
+            TestnetUSDC(USDC).mint(actor, gift);
+            hevm.prank(actor);
+            SafeTransferLib.safeTransfer(USDC, address(perp), gift);
+            store.recordUsdcIn(gift);
+        }
+
+        uint256 balanceBefore = SafeTransferLib.balanceOf(USDC, address(perp));
+        uint256 accounted = perp.accountedTvl();
+        uint256 cap = balanceBefore > accounted ? balanceBefore - accounted : 0;
+        uint256 recipientBefore = SafeTransferLib.balanceOf(USDC, FEE_RECIPIENT);
+        bytes32 booksBefore = keccak256(abi.encode(perp.solvencyState(), perp.feeFund()));
+        bytes32 controllerBefore = _surplusControllerState();
+
+        hevm.prank(governor);
+        (bool ok, bytes memory rd) = address(perp).call(abi.encodeCall(Perp.claimSurplus, (FEE_RECIPIENT)));
+        if (!ok) {
+            if (cap != 0 || keccak256(rd) != keccak256(abi.encodeWithSelector(Errors.NoSurplus.selector))) {
+                store.markClaimSurplusMismatch();
+            }
+            return;
+        }
+
+        uint256 amount = abi.decode(rd, (uint256));
+        uint256 left = balanceBefore - SafeTransferLib.balanceOf(USDC, address(perp));
+        uint256 paid = SafeTransferLib.balanceOf(USDC, FEE_RECIPIENT) - recipientBefore;
+        if (
+            cap == 0 || amount != cap || left != cap || paid != cap
+                || booksBefore != keccak256(abi.encode(perp.solvencyState(), perp.feeFund()))
+                || controllerBefore != _surplusControllerState()
+        ) store.markClaimSurplusMismatch();
+        store.recordUsdcOut(paid);
+    }
+
+    function _surplusControllerState() private view returns (bytes32) {
+        (uint128 capacity, uint128 available, uint128 refill, uint48 lastUpdated) = controller.rateLimit();
+        return keccak256(
+            abi.encode(
+                capacity,
+                available,
+                refill,
+                lastUpdated,
+                controller.totalReserved(),
+                controller.nextClaimId(),
+                SafeTransferLib.balanceOf(USDC, address(controller))
+            )
+        );
     }
 
     /// @dev Two in-band makers + thin long, crash the index, fully liquidate the taker so accountBadDebt runs.

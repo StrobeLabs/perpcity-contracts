@@ -174,6 +174,8 @@ interface IPerp {
 
     event SetWithdrawalController(address indexed controller);
 
+    event SurplusRecovered(address indexed recipient, uint256 amount);
+
     /// @dev Emitted when taker swap fees are reclassified out of the margin pool. Together with
     /// MarginTransferred, the last totalMargin-bearing event in a transaction is the final total.
     event SwapFeesRemovedFromMargin(uint256 feeAmount, uint128 totalMargin);
@@ -294,9 +296,9 @@ interface IPerp {
     /// atoms and saturating at uint128. Each side's open interest must stay within it after every pool
     /// mutation, independently of utilization-fee eligibility.
     /// @dev V4 rounds each swap segment in the pool's favour: shortClose can exceed fillable buy depth by a
-    /// few atoms (growing with swap count); longClose only understates. A full close or liquidation at exact
+    /// few atoms (growing with swap count); longClose only understates. A full close at exact
     /// oi.short == shortClose can then revert InsufficientLiquidityToFill; retry a few atoms smaller or add
-    /// a sliver of above-price liquidity.
+    /// a sliver of above-price liquidity. A full liquidation writes those atoms off instead.
     /// @return longClose The perp long-closing sells can execute into ranges at or below the AMM price.
     /// @return shortClose The perp short-closing buys can execute from ranges above the AMM price.
     function physicalCloseCapacity() external view returns (uint128 longClose, uint128 shortClose);
@@ -344,7 +346,7 @@ interface IPerp {
     /// @notice Returns the strict price band cached for the current utilization-fee period.
     function utilizationBand() external view returns (UtilizationBand memory);
 
-    /// @notice Routes every external USDC payout; the zero address disables routing (payouts wire directly).
+    /// @notice Routes accounted USDC payouts; the zero address disables routing.
     function withdrawalController() external view returns (address);
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -388,6 +390,7 @@ interface IPerp {
     function adjustTaker(AdjustTakerParams calldata params) external;
 
     /// @notice Liquidates part or all of an unhealthy taker position. Permissionless.
+    /// @dev A full short liquidation closes at mark the atoms the pool cannot fill (see physicalCloseCapacity).
     /// @param posId The position to liquidate.
     /// @param liquidationFeeRecipient The recipient of the liquidation fee.
     /// @param perpAmount The amount of taker exposure to close.
@@ -501,4 +504,8 @@ interface IPerp {
     /// and governor, so no claim migration is required.
     /// @param newController The successor controller; the zero address disables payout routing.
     function setWithdrawalController(address newController) external;
+
+    /// @notice Claims all unaccounted USDC for `recipient`, bypassing the withdrawal controller.
+    /// @dev Reverts with NoSurplus when balance <= accountedTvl. Accounting is unchanged.
+    function claimSurplus(address recipient) external returns (uint256 amount);
 }
