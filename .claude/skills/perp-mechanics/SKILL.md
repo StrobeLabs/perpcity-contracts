@@ -17,7 +17,7 @@ Paths below are relative to the repository root. Read only the areas needed for 
 | --- | --- |
 | Entry points, ownership, and governance | `src/Perp.sol`, `src/interfaces/IPerp.sol` |
 | Storage, units, and signs | `src/libraries/Structs.sol` |
-| Position actions, health, and accounting | `src/libraries/PerpLogic.sol` |
+| Position actions, health, and accounting | `src/libraries/PerpLogic.sol`, `src/libraries/PerpMoveMakerLogic.sol` |
 | Pool execution, fees, tick-dependent accounting, and loss socialization | `src/libraries/PerpAmmLogic.sol` |
 | Funding and utilization | `src/libraries/PerpFundingLogic.sol`, `src/libraries/PerpUtilizationLogic.sol` |
 | Liquidation, backstop, and bad debt | `src/libraries/PerpLiquidationLogic.sol` |

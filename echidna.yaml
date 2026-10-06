@@ -64,13 +64,14 @@ cryticArgs:
   - "--compile-force-framework"
   - "foundry"
   - "--foundry-compile-all"
-  - "--compile-libraries=(PerpAmmLogic,0x1001),(PerpLogic,0x1002),(PerpPreviewLogic,0x1003),(PerpLiquidationLogic,0x1004),(PerpUtilizationLogic,0x1005)"
+  - "--compile-libraries=(PerpAmmLogic,0x1001),(PerpLogic,0x1002),(PerpPreviewLogic,0x1003),(PerpLiquidationLogic,0x1004),(PerpUtilizationLogic,0x1005),(PerpMoveMakerLogic,0x1006)"
 deployContracts:
   - ["0x1001", "PerpAmmLogic"]
   - ["0x1002", "PerpLogic"]
   - ["0x1003", "PerpPreviewLogic"]
   - ["0x1004", "PerpLiquidationLogic"]
   - ["0x1005", "PerpUtilizationLogic"]
+  - ["0x1006", "PerpMoveMakerLogic"]
 
 stopOnFail: false
 format: "text"

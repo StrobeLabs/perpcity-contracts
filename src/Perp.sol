@@ -37,6 +37,7 @@ import {PerpLogic} from "./libraries/PerpLogic.sol";
 import {SafeBeaconIndex} from "./libraries/SafeBeaconIndex.sol";
 import {PerpPreviewLogic} from "./libraries/PerpPreviewLogic.sol";
 import {PerpLiquidationLogic} from "./libraries/PerpLiquidationLogic.sol";
+import {PerpMoveMakerLogic} from "./libraries/PerpMoveMakerLogic.sol";
 import {PerpAmmLogic} from "./libraries/PerpAmmLogic.sol";
 import {Batch} from "./Batch.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
@@ -358,7 +359,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Batch {
         address posOwner = _positionOwner(params.posId);
         require(msg.sender == posOwner, Errors.UnauthorizedCaller());
         require(_s.makers[params.posId].liquidity != 0, Errors.NonMakerPosition());
-        PerpLogic.moveMaker(_s, POOL_ID, params, posOwner);
+        PerpMoveMakerLogic.moveMaker(_s, POOL_ID, params, posOwner);
     }
 
     /// @inheritdoc IPerp
