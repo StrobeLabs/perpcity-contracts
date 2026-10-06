@@ -27,6 +27,7 @@ import {
     FundingState,
     Maker,
     MakerFunding,
+    MoveMakerParams,
     OpenInterest,
     OpenMakerParams,
     OpenTakerParams,
@@ -390,6 +391,112 @@ library PerpLogic {
         }
 
         _refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, p.liquidityDelta != 0);
+    }
+
+    /// @dev Rewrites `posId`'s maker ticks and liquidity without minting a new id. Final liquidity must be
+    /// nonzero; convert/close is not taken mid-move. Physical capacity is checked on the net remove+add.
+    function moveMaker(PerpStorage storage s, PoolId poolId, MoveMakerParams calldata p, address owner) external {
+        require(p.liquidity != 0, Errors.ZeroLiquidity());
+        require(p.tickLower >= MIN_TICK && p.tickUpper <= MAX_TICK, Errors.TicksOutOfBounds());
+
+        Position memory pos = s.positions[p.posId];
+        Maker memory maker = s.makers[p.posId];
+        require(p.tickLower != maker.tickLower || p.tickUpper != maker.tickUpper, Errors.IdenticalTicks());
+
+        (uint24 initMr,,) = s.modules.marginRatios.makerMarginRatios();
+        Snapshot memory snap = accrue(s, poolId);
+
+        uint128 oldLiquidity = maker.liquidity;
+        int24 oldLower = maker.tickLower;
+        int24 oldUpper = maker.tickUpper;
+        uint160 oldSqrtPl = TickMath.getSqrtPriceAtTick(oldLower);
+        uint160 oldSqrtPu = TickMath.getSqrtPriceAtTick(oldUpper);
+
+        // Settle LP fees and maker funding against the OLD range only. Do not credit the checkpoint jump
+        // onto the new range as earned fees.
+        uint256 oldLpFeeGrowthInsideX128 = lpFeeGrowthInside(s, oldLower, oldUpper, snap.tick);
+        uint256 lpFees = makerLpFeesAccrued(maker, oldLpFeeGrowthInsideX128);
+        MakerFunding memory oldMakerFunding = makerCumlFunding(s, oldLower, oldUpper, snap.tick);
+        int256 funding = makerFundingAccrued(s, pos, maker, oldMakerFunding, oldSqrtPl, oldSqrtPu);
+
+        int256 preSettledMargin = pos.margin.toInt256() + lpFees.toInt256() - funding;
+        Delta oldDelta = pos.delta;
+
+        pos.margin = (preSettledMargin + p.marginDelta).toUint256().toUint128();
+        require(p.marginDelta >= 0 || pos.margin.toInt256() >= INT_MIN_OPENING_MARGIN, Errors.MarginTooLow());
+        transferMargin(s, p.marginDelta, msg.sender);
+
+        // Remove the old range, then book its raw pool delta and exact funding geometry. Never convert mid-move.
+        Delta removeDelta = PerpAmmLogic.modifyLiquidity(p.posId, oldLower, oldUpper, -oldLiquidity.toInt128());
+        PerpFundingLogic.changeLiquidity(
+            s.fundingState, snap.sqrtAmmPrice, oldSqrtPl, oldSqrtPu, -oldLiquidity.toInt128(), removeDelta.amount0()
+        );
+        bool removedLastMaker = s.fundingState.makerLiquidity == 0;
+        _checkMakerAmountLimits(-oldLiquidity.toInt128(), removeDelta, p.removeAmt0Min, p.removeAmt1Min);
+        deleteTicks(s, poolId, oldLower, oldUpper);
+
+        uint160 newSqrtPl = TickMath.getSqrtPriceAtTick(p.tickLower);
+        uint160 newSqrtPu = TickMath.getSqrtPriceAtTick(p.tickUpper);
+        if (!_isTickInitialized(poolId, p.tickLower)) _initTick(s, p.tickLower, snap.tick);
+        if (!_isTickInitialized(poolId, p.tickUpper)) _initTick(s, p.tickUpper, snap.tick);
+
+        Delta addDelta = PerpAmmLogic.modifyLiquidity(p.posId, p.tickLower, p.tickUpper, p.liquidity.toInt128());
+        _checkMakerAmountLimits(p.liquidity.toInt128(), addDelta, p.addAmt0Max, p.addAmt1Max);
+
+        PerpFundingLogic.changeLiquidity(
+            s.fundingState, snap.sqrtAmmPrice, newSqrtPl, newSqrtPu, p.liquidity.toInt128(), addDelta.amount0()
+        );
+
+        (uint256 removeLongX64, uint256 removeShortX64) =
+            calcCapacityX64(snap.sqrtAmmPrice, oldSqrtPl, oldSqrtPu, oldLiquidity);
+        (uint256 addLongX64, uint256 addShortX64) =
+            calcCapacityX64(snap.sqrtAmmPrice, newSqrtPl, newSqrtPu, p.liquidity);
+        _checkCapacityIncrement(
+            Capacity({long: (addLongX64 >> 64).toUint128(), short: (addShortX64 >> 64).toUint128()})
+        );
+        updatePhysicalCapacityNet(s, removeLongX64, removeShortX64, addLongX64, addShortX64, removedLastMaker);
+
+        // Checkpoints are for the NEW range only — attaching old-range growth would mint unbacked margin.
+        maker.tickLower = p.tickLower;
+        maker.tickUpper = p.tickUpper;
+        maker.liquidity = p.liquidity;
+        maker.lastLpFeeGrowthInsideX128 = lpFeeGrowthInside(s, p.tickLower, p.tickUpper, snap.tick);
+        maker.lastCumlFunding = makerCumlFunding(s, p.tickLower, p.tickUpper, snap.tick);
+        maker.lastFundingCorrectionX128 = s.cumls.fundingCorrectionX128;
+
+        pos.delta = oldDelta + removeDelta + addDelta;
+        pos.lastCumlFundingX96 = s.cumls.fundingX96;
+
+        (uint256 val, int256 pnl) =
+            valPnl(pos.delta, snap.sqrtAmmPrice, newSqrtPl, newSqrtPu, maker.liquidity, snap.markPrice);
+        // Tick change is new maker exposure: same admission gate as openMaker.
+        _checkActionHealth({
+            initMr: initMr,
+            repairEligible: false,
+            preEquity: 0,
+            preVal: 0,
+            postMargin: pos.margin.toInt256(),
+            postPnl: pnl,
+            postVal: val
+        });
+
+        s.positions[p.posId] = pos;
+        s.makers[p.posId] = maker;
+
+        refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
+        emit IPerp.MakerMoved(
+            p.posId,
+            owner,
+            oldLower,
+            oldUpper,
+            p.tickLower,
+            p.tickUpper,
+            oldLiquidity,
+            p.liquidity,
+            p.marginDelta,
+            funding,
+            lpFees
+        );
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -1133,6 +1240,31 @@ library PerpLogic {
             phys.longCloseX64 -= shortX64.min(phys.longCloseX64);
             phys.shortCloseX64 -= longX64.min(phys.shortCloseX64);
         }
+        s.physicalCap = phys;
+
+        _checkPhysicalCapacity(s.oi, phys);
+        emit IPerp.PhysicalCapacityUpdated(phys);
+    }
+
+    /// @dev Debits old maker geometry and credits new geometry, then checks OI coverage once. Used by
+    /// moveMaker so a remove-then-add does not false-revert mid-move when intermediate coverage dips.
+    /// Clear rotation residue if the removal emptied the maker book before replacement liquidity was added.
+    function updatePhysicalCapacityNet(
+        PerpStorage storage s,
+        uint256 removeLongX64,
+        uint256 removeShortX64,
+        uint256 addLongX64,
+        uint256 addShortX64,
+        bool removedLastMaker
+    ) internal {
+        PhysicalCapacity memory phys;
+        if (!removedLastMaker) {
+            phys = s.physicalCap;
+            phys.longCloseX64 -= removeShortX64.min(phys.longCloseX64);
+            phys.shortCloseX64 -= removeLongX64.min(phys.shortCloseX64);
+        }
+        phys.longCloseX64 += addShortX64;
+        phys.shortCloseX64 += addLongX64;
         s.physicalCap = phys;
 
         _checkPhysicalCapacity(s.oi, phys);

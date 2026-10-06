@@ -191,7 +191,7 @@ contract InvariantForgeRunner is Test {
 
     function setUp() public {
         tester = new EchidnaTester();
-        bytes4[] memory selectors = new bytes4[](29);
+        bytes4[] memory selectors = new bytes4[](30);
         selectors[0] = tester.openMaker.selector;
         selectors[1] = tester.adjustMaker.selector;
         selectors[2] = tester.liquidateMaker.selector;
@@ -221,6 +221,7 @@ contract InvariantForgeRunner is Test {
         selectors[26] = tester.increaseChallengeWindow.selector;
         selectors[27] = tester.setRateLimit.selector;
         selectors[28] = tester.setChallengeWindow.selector;
+        selectors[29] = tester.moveMaker.selector;
         targetContract(address(tester));
         targetSelector(FuzzSelector({addr: address(tester), selectors: selectors}));
     }

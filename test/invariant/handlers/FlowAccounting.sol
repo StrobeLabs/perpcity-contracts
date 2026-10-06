@@ -19,6 +19,7 @@ import {
     BitmapCache,
     FeeFund,
     Maker,
+    MoveMakerParams,
     Modules,
     OpenMakerParams,
     OpenTakerParams,
@@ -90,6 +91,9 @@ abstract contract FlowAccounting is Setup {
         } else if (f.selector == Perp.adjustMaker.selector) {
             AdjustMakerParams memory p = abi.decode(args, (AdjustMakerParams));
             (f.posId, f.marginDelta, f.liquidityDelta) = (p.posId, p.marginDelta, p.liquidityDelta);
+        } else if (f.selector == Perp.moveMaker.selector) {
+            MoveMakerParams memory p = abi.decode(args, (MoveMakerParams));
+            (f.posId, f.marginDelta) = (p.posId, p.marginDelta);
         } else if (f.selector == Perp.adjustTaker.selector) {
             AdjustTakerParams memory p = abi.decode(args, (AdjustTakerParams));
             (f.posId, f.marginDelta) = (p.posId, p.marginDelta);
@@ -178,6 +182,8 @@ abstract contract FlowAccounting is Setup {
                     if (equity < 0) flowMismatch = true;
                     else _payout(f, uint256(equity));
                 }
+            } else if (f.selector == Perp.moveMaker.selector) {
+                if (f.marginDelta < 0) _payout(f, uint256(-int256(f.marginDelta)));
             } else if (f.selector == Perp.collectCreatorFees.selector) {
                 f.creatorFees = 0;
             } else if (f.selector == Perp.collectProtocolFees.selector) {

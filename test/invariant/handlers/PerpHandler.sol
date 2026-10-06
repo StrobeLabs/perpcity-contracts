@@ -10,7 +10,13 @@ import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import {TestnetUSDC} from "../../utils/TestnetUSDC.sol";
 import {FlatMarginRatios} from "../../utils/PerpTestModules.sol";
-import {AdjustMakerParams, AdjustTakerParams, OpenMakerParams, OpenTakerParams} from "src/libraries/Structs.sol";
+import {
+    AdjustMakerParams,
+    MoveMakerParams,
+    AdjustTakerParams,
+    OpenMakerParams,
+    OpenTakerParams
+} from "src/libraries/Structs.sol";
 
 abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
     function openMaker(
@@ -34,6 +40,22 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         if (caller == address(0)) return;
         (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.adjustMaker, (p)));
         _adjustMakerPostconditions(success, rd, p);
+    }
+
+    /// @notice Exercises atomic range changes through the same accounting observers as other maker actions.
+    function moveMaker(
+        uint256 posSeed,
+        int24 lowerRaw,
+        int24 upperRaw,
+        uint128 liquidityRaw,
+        int128 marginRaw,
+        uint256 rangeSeed
+    ) public {
+        MoveMakerParams memory p =
+            _moveMakerPreconditions(posSeed, lowerRaw, upperRaw, liquidityRaw, marginRaw, rangeSeed);
+        if (caller == address(0)) return;
+        (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.moveMaker, (p)));
+        _moveMakerPostconditions(success, rd, p);
     }
 
     function liquidateMaker(uint256 posSeed, uint256 recipientSeed, uint128 liquidityAmountRaw) public {
