@@ -23,8 +23,8 @@ contract PhysicalCapacityLedgerHarness {
         s.fundingState.makerLiquidity = 1;
     }
 
-    function rotate(int256 filledPerpDelta) external {
-        PerpAmmLogic.rotatePhysicalCapacity(s, filledPerpDelta);
+    function rotate(int256 perpDelta, int256 filledPerpDelta) external {
+        PerpAmmLogic.rotatePhysicalCapacity(s, perpDelta, filledPerpDelta);
     }
 
     function update(uint256 longX64, uint256 shortX64, bool add) external {
@@ -50,20 +50,20 @@ contract PhysicalCapacityLedgerTest is Test {
     function test_rotate_Buy_Reverts_ShortCloseCapacityExceeded() public {
         harness.seed(0, 5 * ONE, 0, 0);
         vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
-        harness.rotate(6);
+        harness.rotate(6, 6);
     }
 
     function test_rotate_Sell_Reverts_LongCloseCapacityExceeded() public {
         harness.seed(5 * ONE, 0, 0, 0);
         vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
-        harness.rotate(-6);
+        harness.rotate(-6, -6);
     }
 
     function test_rotate_ExactBoundary_DrainsSideToZero() public {
         harness.seed(ONE, 5 * ONE, 0, 0);
         vm.expectEmit(address(harness));
         emit IPerp.PhysicalCapacityUpdated(PhysicalCapacity(6 * ONE, 0));
-        harness.rotate(5);
+        harness.rotate(5, 5);
 
         PhysicalCapacity memory phys = harness.physicalCap();
         assertEq(phys.longCloseX64, 6 * ONE);
@@ -74,7 +74,16 @@ contract PhysicalCapacityLedgerTest is Test {
         // a sell credits short-close: at the uint256 ceiling the checked add reverts instead of wrapping
         harness.seed(ONE, type(uint256).max, 0, 0);
         vm.expectRevert(stdError.arithmeticError);
-        harness.rotate(-1);
+        harness.rotate(-1, -1);
+    }
+
+    function test_rotate_Buy_Shortfall_DebitsRequestedCreditsFilled() public {
+        harness.seed(0, 5 * ONE, 0, 0);
+        harness.rotate(5, 3);
+
+        PhysicalCapacity memory phys = harness.physicalCap();
+        assertEq(phys.shortCloseX64, 0, "the written-off remainder leaves short-close depth too");
+        assertEq(phys.longCloseX64, 3 * ONE, "only the fill creates long-close room");
     }
 
     /* MAKER CREDITS AND DEBITS */

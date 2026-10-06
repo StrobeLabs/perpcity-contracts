@@ -224,7 +224,9 @@ abstract contract FlowAccounting is Setup {
         uint256 nominalFee = feeBase.fullMulDiv(perp.modules().fees.liqFee(), E6);
         int256 equity = f.preview.settledMargin - int256(swapFees) + pnl;
         uint256 fee;
-        bool fullClose = remainingLiquidity == 0 && a0 == 0;
+        // A full taker liquidation closes even if it writes off an unfilled remainder (valued in pnl).
+        bool fullClose =
+            f.maker.liquidity == 0 ? f.amount == _abs(f.position.delta.amount0()) : remainingLiquidity == 0 && a0 == 0;
         if (f.maker.liquidity == 0) {
             // Production PriceImpact keys off the mark, so the zero spots match the band liquidateTaker reserved.
             Modules memory modules = perp.modules();

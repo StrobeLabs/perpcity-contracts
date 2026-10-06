@@ -236,12 +236,13 @@ library PerpLiquidationLogic {
         require(!PerpLogic.isHealthy(equityBefore - liqFeeAmt, valBefore, liqMr), Errors.NotLiquidatable());
 
         int256 perpDelta = oldPerpDelta > 0 ? -perpAmount.toInt256() : perpAmount.toInt256();
-        SwapResult memory sr = PerpAmmLogic.swap(s, poolId, perpDelta, snap);
+        bool terminal = perpAmount == fullPerpAmount;
+        SwapResult memory sr = PerpAmmLogic.swap(s, poolId, perpDelta, snap, terminal);
 
         Delta netDelta = pos.delta + sr.delta;
         PerpFundingLogic.changeBase(s.fundingState, sr.delta.amount0());
 
-        PerpLogic.applyTakerSwapState(s, poolId, snap, oldPerpDelta, netDelta.amount0(), sr);
+        PerpLogic.applyTakerSwapState(s, poolId, snap, oldPerpDelta, terminal ? int128(0) : netDelta.amount0(), sr);
         int256 marginAfterClose = settledMargin - sr.totalFeeAmt;
         uint256 reserveCredit = PerpLogic.realizeReserve(s, posId, taker, oldPerpDelta);
 
@@ -263,7 +264,7 @@ library PerpLiquidationLogic {
         liqFeeAmt = PerpLogic.capLiqFee(nominalFee, equityAfterSlice - reserve.toInt256()).toInt256();
         int256 netMargin = marginAfterClose - liqFeeAmt;
 
-        if (netDelta.amount0() != 0) {
+        if (!terminal) {
             require(netMargin >= 0, Errors.NegativeMargin());
             pos.delta = netDelta;
             pos.margin = netMargin.toUint256().toUint128();
@@ -278,7 +279,10 @@ library PerpLiquidationLogic {
             PerpLogic.removeReserveFromMargin(s, reserveCredit);
             emit IPerp.TakerAdjusted(posId, owner, 0, sr, funding, util);
         } else {
-            uint256 remainingEquity = PerpLogic.accountBadDebt(s, netMargin + netDelta.amount1());
+            // The written-off perp remainder no longer belongs to an active position.
+            PerpFundingLogic.changeBase(s.fundingState, -netDelta.amount0());
+            // pnlAfter charges any written-off remainder at mark.
+            uint256 remainingEquity = PerpLogic.accountBadDebt(s, netMargin + pnlAfter);
             PerpLogic.removeSwapFeesFromMargin(s, sr);
             PerpLogic.removeReserveFromMargin(s, reserveCredit);
             PerpLogic.closeTaker(s, owner, posId, remainingEquity);
