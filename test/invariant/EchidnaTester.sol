@@ -93,6 +93,11 @@ contract EchidnaTester is PerpProperties {
         return property_tradingInventoryConserved();
     }
 
+    /// @dev Ghost quote ledgers for Foundry replays. Not an Echidna entrypoint.
+    function quoteGhosts() external view returns (int256 realized, int256 nonPool) {
+        return (store.realizedQuote(), store.nonPoolQuote());
+    }
+
     function echidna_realizedDeficitsReconcile() public view returns (bool) {
         return property_realizedDeficitsReconcile();
     }
@@ -269,5 +274,23 @@ contract InvariantForgeRunner is Test {
         assertTrue(tester.echidna_noUnexpectedRevert(), "noUnexpectedRevert");
         assertTrue(tester.echidna_priceImpactBandRespected(), "priceImpactBandRespected");
         assertTrue(tester.echidna_valueWithinBalanceSheet(), "valueWithinBalanceSheet");
+    }
+
+    /// @dev Shrunk counterexample: a taker side flip folds the closed position's quote into margin and pays each of
+    /// its two swaps' fees separately, against outstanding bad debt.
+    function test_takerFlip_BooksFoldedQuoteAndPerSwapFees() public {
+        tester.createBadDebtScenario(0, 55289653018872461616883905681767734086895616006940);
+        tester.adjustMaker(3000, -2200000, 2256);
+        tester.moveIndex(998307108);
+        (int256 realizedBefore,) = tester.quoteGhosts();
+        tester.adjustTaker(604, -1750000, -4000000, false);
+        (int256 realizedAfter,) = tester.quoteGhosts();
+        assertTrue(realizedAfter != realizedBefore, "flip did not fold the closed quote");
+        assertTrue(tester.echidna_tradingInventoryConserved(), "tradingInventoryConserved");
+        assertTrue(tester.echidna_accountingFlowsMatch(), "accountingFlowsMatch");
+        assertTrue(tester.echidna_realizedDeficitsReconcile(), "realizedDeficitsReconcile");
+        assertTrue(tester.echidna_oiMatchesPositions(), "oiMatchesPositions");
+        assertTrue(tester.echidna_fundingStateMatchesPositions(), "fundingStateMatchesPositions");
+        assertTrue(tester.echidna_noUnexpectedRevert(), "noUnexpectedRevert");
     }
 }

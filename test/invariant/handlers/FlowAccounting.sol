@@ -146,18 +146,18 @@ abstract contract FlowAccounting is Setup {
         uint256 swapFees;
         uint256 feeMarginDebit;
         if (swap && d0 != 0) {
-            uint256 volume = _abs(d1);
-            uint256 protocol = volume.fullMulDivUp(perp.protocolFee(), E6);
-            uint256 creator = volume.fullMulDivUp(f.cFeeRate, E6);
-            uint256 insurance = volume.fullMulDivUp(f.insFeeRate, E6);
-            swapFees = protocol + creator + insurance + _lpFee(f);
-            uint256 liveFees = _haircut(f, protocol + creator);
-            uint256 liveProtocol = protocol + creator == 0 ? 0 : liveFees.fullMulDiv(protocol, protocol + creator);
-            f.protocolFees += liveProtocol;
-            f.creatorFees += liveFees - liveProtocol;
-            uint256 liveInsurance = _insuranceIn(f, insurance);
-            store.addInsuranceIn(insurance);
-            feeMarginDebit = liveFees + liveInsurance;
+            // A taker flip closes to zero, then opens, as two swaps that each round and haircut their own fees. Only
+            // the open swap's quote stays on the position.
+            int256 oldPerp = f.position.delta.amount0();
+            int256 newPerp = oldPerp + d0;
+            int256 openQuote = f.selector == Perp.adjustTaker.selector && oldPerp != 0 && newPerp != 0
+                && (oldPerp < 0) != (newPerp < 0)
+                ? int256(perp.positions(f.posId).delta.amount1())
+                : int256(0);
+            (swapFees, feeMarginDebit) = _swapFees(f, _abs(d1 - openQuote));
+            (uint256 openFees, uint256 openDebit) = _swapFees(f, _abs(openQuote));
+            swapFees += openFees + _lpFee(f);
+            feeMarginDebit += openDebit;
         }
 
         uint256 reserveMarginDebit;
@@ -261,6 +261,21 @@ abstract contract FlowAccounting is Setup {
         f.margin -= reserveMarginDebit;
         if (fullClose && equity >= 0) _payout(f, uint256(equity) - fee);
         _payout(f, fee);
+    }
+
+    /// @dev One swap's protocol, creator, and insurance fees, applied to the fee fund and debt in accrueSwapFees order.
+    /// Returns the fees and the part that leaves totalMargin.
+    function _swapFees(Flow memory f, uint256 volume) private returns (uint256 fees, uint256 marginDebit) {
+        uint256 protocol = volume.fullMulDivUp(perp.protocolFee(), E6);
+        uint256 creator = volume.fullMulDivUp(f.cFeeRate, E6);
+        uint256 insurance = volume.fullMulDivUp(f.insFeeRate, E6);
+        uint256 liveFees = _haircut(f, protocol + creator);
+        uint256 liveProtocol = protocol + creator == 0 ? 0 : liveFees.fullMulDiv(protocol, protocol + creator);
+        f.protocolFees += liveProtocol;
+        f.creatorFees += liveFees - liveProtocol;
+        uint256 liveInsurance = _insuranceIn(f, insurance);
+        store.addInsuranceIn(insurance);
+        return (protocol + creator + insurance, liveFees + liveInsurance);
     }
 
     function _haircut(Flow memory f, uint256 amount) private returns (uint256) {
