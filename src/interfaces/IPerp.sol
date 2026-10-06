@@ -72,12 +72,24 @@ interface IPerp {
         int256 funding,
         uint256 lpFees,
         BalanceDelta delta,
-        uint128 margin
+        uint128 margin,
+        uint128 liquidity,
+        int256 lastCumlFundingX96,
+        MakerFunding lastCumlFunding
     );
 
     /// @dev lpFees and post-action levels follow MakerAdjusted; delta is the preserved inventory.
     event MakerBackstopped(
-        uint256 indexed posId, uint128 marginIn, address posRecipient, int256 funding, uint256 lpFees, uint128 margin
+        uint256 indexed posId,
+        uint128 marginIn,
+        address posRecipient,
+        int256 funding,
+        uint256 lpFees,
+        uint128 margin,
+        BalanceDelta delta,
+        uint128 liquidity,
+        int256 lastCumlFundingX96,
+        MakerFunding lastCumlFunding
     );
 
     /// @dev Zero margin, liquidity and checkpoints after deletion; delta retains closing inventory.
@@ -90,7 +102,10 @@ interface IPerp {
         int256 funding,
         uint256 lpFees,
         BalanceDelta delta,
-        uint128 margin
+        uint128 margin,
+        uint128 liquidity,
+        int256 lastCumlFundingX96,
+        MakerFunding lastCumlFunding
     );
 
     /// @dev Post-convert position levels; liquidity and maker funding checkpoints are zero.
@@ -103,7 +118,10 @@ interface IPerp {
         int256 funding,
         uint256 lpFees,
         BalanceDelta delta,
-        uint128 margin
+        uint128 margin,
+        uint128 liquidity,
+        int256 lastCumlFundingX96,
+        MakerFunding lastCumlFunding
     );
 
     event MakerLiquidated(uint256 indexed posId, address indexed feeRecipient, uint128 liquidityAmount, uint256 liqFee);
@@ -132,7 +150,10 @@ interface IPerp {
         int24 tickLower,
         int24 tickUpper,
         uint128 liquidity,
-        uint256 markPrice
+        uint256 markPrice,
+        BalanceDelta delta,
+        int256 lastCumlFundingX96,
+        MakerFunding lastCumlFunding
     );
 
     event MarginTransferred(int128 marginDelta, uint128 totalMargin);
@@ -197,7 +218,8 @@ interface IPerp {
         int256 funding,
         uint256 utilFees,
         BalanceDelta delta,
-        uint128 margin
+        uint128 margin,
+        int256 lastCumlFundingX96
     );
 
     /// @dev Inventory, margin and funding checkpoint are post-backstop levels.
@@ -208,7 +230,8 @@ interface IPerp {
         int256 funding,
         uint256 utilFees,
         BalanceDelta delta,
-        uint128 margin
+        uint128 margin,
+        int256 lastCumlFundingX96
     );
 
     /// @dev sr.delta is the swap change; delta retains closing inventory, including written-off liquidation dust.
@@ -221,14 +244,17 @@ interface IPerp {
         int256 funding,
         uint256 utilFees,
         BalanceDelta delta,
-        uint128 margin
+        uint128 margin,
+        int256 lastCumlFundingX96
     );
 
     event TakerLiquidated(uint256 indexed posId, address indexed feeRecipient, uint128 perpAmount, uint256 liqFee);
 
     /// @dev owner is the recorded holder; margin is the posted collateral, stored net of sr.totalFeeAmt. sr.delta
     /// is the new inventory, and the funding checkpoint is the post-open level.
-    event TakerOpened(uint256 indexed posId, address indexed owner, uint128 margin, SwapResult sr);
+    event TakerOpened(
+        uint256 indexed posId, address indexed owner, uint128 margin, SwapResult sr, int256 lastCumlFundingX96
+    );
 
     event TickDeleted(int24 tick);
 

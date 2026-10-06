@@ -283,7 +283,18 @@ library PerpLogic {
 
         refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, true);
         transferMargin(s, p.margin.toInt128(), address(this));
-        emit IPerp.MakerOpened(posId, p.holder, p.margin, p.tickLower, p.tickUpper, p.liquidity, snap.markPrice);
+        emit IPerp.MakerOpened(
+            posId,
+            p.holder,
+            p.margin,
+            p.tickLower,
+            p.tickUpper,
+            p.liquidity,
+            snap.markPrice,
+            delta,
+            s.positions[posId].lastCumlFundingX96,
+            s.makers[posId].lastCumlFunding
+        );
     }
 
     function adjustMaker(PerpStorage storage s, PoolId poolId, AdjustMakerParams calldata p, address owner)
@@ -361,7 +372,17 @@ library PerpLogic {
             s.makers[p.posId] = maker;
             refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, p.liquidityDelta != 0);
             emit IPerp.MakerAdjusted(
-                p.posId, owner, p.marginDelta, p.liquidityDelta, funding, lpFees, pos.delta, pos.margin
+                p.posId,
+                owner,
+                p.marginDelta,
+                p.liquidityDelta,
+                funding,
+                lpFees,
+                pos.delta,
+                pos.margin,
+                maker.liquidity,
+                pos.lastCumlFundingX96,
+                maker.lastCumlFunding
             );
         } else {
             deleteTicks(s, poolId, maker.tickLower, maker.tickUpper);
@@ -388,7 +409,17 @@ library PerpLogic {
                 refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, p.liquidityDelta != 0);
                 emit IPerp.OpenInterestUpdated(s.oi);
                 emit IPerp.MakerConverted(
-                    p.posId, owner, p.marginDelta, p.liquidityDelta, funding, lpFees, pos.delta, pos.margin
+                    p.posId,
+                    owner,
+                    p.marginDelta,
+                    p.liquidityDelta,
+                    funding,
+                    lpFees,
+                    pos.delta,
+                    pos.margin,
+                    0,
+                    pos.lastCumlFundingX96,
+                    MakerFunding(0, 0)
                 );
             } else {
                 int256 equity = pos.margin.toInt256() + pos.delta.amount1();
@@ -396,7 +427,19 @@ library PerpLogic {
                 transferMargin(s, -equity.toInt128(), msg.sender);
                 burn = true;
                 refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, p.liquidityDelta != 0);
-                emit IPerp.MakerClosed(p.posId, owner, p.marginDelta, p.liquidityDelta, funding, lpFees, pos.delta, 0);
+                emit IPerp.MakerClosed(
+                    p.posId,
+                    owner,
+                    p.marginDelta,
+                    p.liquidityDelta,
+                    funding,
+                    lpFees,
+                    pos.delta,
+                    0,
+                    0,
+                    0,
+                    MakerFunding(0, 0)
+                );
                 delete s.positions[p.posId];
             }
 
@@ -451,7 +494,7 @@ library PerpLogic {
         });
 
         removeSwapFeesFromMargin(s, sr);
-        emit IPerp.TakerOpened(posId, p.holder, netMargin.toUint256().toUint128(), sr);
+        emit IPerp.TakerOpened(posId, p.holder, netMargin.toUint256().toUint128(), sr, pos.lastCumlFundingX96);
     }
 
     function adjustTaker(PerpStorage storage s, PoolId poolId, AdjustTakerParams calldata p, address owner)
@@ -533,13 +576,15 @@ library PerpLogic {
 
             s.positions[p.posId] = pos;
             s.takers[p.posId] = currentTaker(s, pos.delta.amount0());
-            emit IPerp.TakerAdjusted(p.posId, owner, p.marginDelta, sr, funding, util, pos.delta, pos.margin);
+            emit IPerp.TakerAdjusted(
+                p.posId, owner, p.marginDelta, sr, funding, util, pos.delta, pos.margin, pos.lastCumlFundingX96
+            );
         } else {
             int256 equity = netMargin + netDelta.amount1();
             require(equity >= 0, Errors.NegativeEquity());
             closeTaker(s, msg.sender, p.posId, equity.toUint256());
             burn = true;
-            emit IPerp.TakerClosed(p.posId, owner, p.marginDelta, sr, funding, util, netDelta, 0);
+            emit IPerp.TakerClosed(p.posId, owner, p.marginDelta, sr, funding, util, netDelta, 0, 0);
         }
     }
 
