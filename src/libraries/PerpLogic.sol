@@ -6,6 +6,7 @@ import {Errors} from "./Errors.sol";
 import {
     E6,
     INT_MIN_OPENING_MARGIN,
+    LN_Q128_OVER_WAD,
     MAX_TICK,
     MIN_OPENING_MARGIN,
     MIN_TICK,
@@ -652,10 +653,10 @@ library PerpLogic {
 
         uint256 dt = block.timestamp - s.rates.lastTouch;
 
-        // ln(Q128/WAD) shifts expWad's output to Q128 precision without another exponential calculation.
+        // e^(-dt / emaWindow) in Q128, from a single expWad call.
         uint256 decayX128 = dt == 0
             ? Q128
-            : uint256(FixedPointMathLib.expWad(47276307437780177293 - dt.divWad(s.emaWindow).toInt256())).min(Q128);
+            : uint256(FixedPointMathLib.expWad(LN_Q128_OVER_WAD - dt.divWad(s.emaWindow).toInt256())).min(Q128);
         snap.emas = _calcEmas(s.emas, snap.spots, decayX128);
         snap.markPrice = _markPrice(s.modules.pricing, snap.spots, snap.emas);
 

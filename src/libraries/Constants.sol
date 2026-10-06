@@ -16,6 +16,8 @@ uint256 constant Q192 = 1 << 192;
 uint8 constant Q96_RES = 96;
 uint24 constant E6 = 1e6;
 uint256 constant WAD = 1e18;
+/// @dev ln(Q128 / WAD), WAD-scaled: expWad(LN_Q128_OVER_WAD - x) returns e^(-x) scaled by Q128 instead of WAD.
+int256 constant LN_Q128_OVER_WAD = 47276307437780177293;
 
 /// @dev The protocol fee can never exceed 1% of swap volume. Fee modules reserve this allowance so their creator,
 /// insurance, and maximum LP fees cannot exceed the remaining 99%.
