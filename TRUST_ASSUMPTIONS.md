@@ -268,6 +268,11 @@ beacon updates it spans. PerpCity must operate an independent keeper or cron job
 - alerts separately when beacon reads or rate refreshes revert; and
 - publishes the configured cadence as a market trust assumption.
 
+Because `touch()` is permissionless, anyone can add checkpoints to make a funding rate change apply sooner.
+Extra checkpoints only move funding toward its continuous value, and the difference is bounded by the rate
+change times the time between checkpoints. The configured maximum interval must therefore be short relative
+to `emaWindow` (e.g. 5 minutes for a 1-hour window).
+
 Touching bounds the unobserved period; it cannot pin the timestamp at which an external beacon report
 changed, and a report submitted just before `touch()` is still observed across the whole elapsed interval.
 Oracle freshness, deviation checks, bounded mark pricing, and same-block protections remain required.
