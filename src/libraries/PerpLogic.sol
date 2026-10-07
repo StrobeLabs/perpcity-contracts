@@ -148,8 +148,15 @@ import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol
 /// branch instead uses cash-backed admission equity (admissionEquity): settled margin plus only the negative part of
 /// the post-action unrealized PnL. Unrealized profit is never initial-margin collateral, whichever action created it
 /// and however many calls ago, so a dislocated AMM cannot mint opening collateral and splitting an open across calls
-/// cannot launder the first call's basis into the next; losses always count. Voluntary maker-to-taker conversion
-/// applies the same admission equity against the taker initial ratio. Full closes settle normally, outside the gate.
+/// cannot launder the first call's basis into the next; losses always count. The stored quote leg is one aggregate,
+/// so a taker adjustment that mixes a loss with a favourable fill would let the fill's gain net that loss out of the
+/// rule. adjustTaker and partial liquidation therefore move such a loss from the quote leg into margin before the
+/// gate (_foldedQuote): a flip settles close-then-open on the same posId and folds the realized close PnL, a partial
+/// reduce folds the loss its closed slice locks in, and an increase whose fill and existing leg disagree in sign folds
+/// the losing side's mark PnL. Folds are equity-neutral and emit QuoteFolded. The increase fold is not reversed by a
+/// later mark move, so it can keep admission stricter than a fresh position's until a full close resets the basis.
+/// Voluntary maker-to-taker conversion applies the same admission equity against the taker initial ratio. Full
+/// closes settle normally, outside the gate.
 ///
 /// Liquidation is permissionless once a position falls below the liquidation threshold and pays the liquidator a fee
 /// from position margin. Maker fees apply to value removed, excluding PnL lost to V4 withdrawal rounding; residual
@@ -452,11 +459,27 @@ library PerpLogic {
 
         if (p.marginDelta > 0) transferMargin(s, p.marginDelta, msg.sender);
 
-        SwapResult memory sr = PerpAmmLogic.swap(s, poolId, p.perpDelta, snap, false);
+        int128 oldPerpBalance = pos.delta.amount0();
+        int256 newPerpBalance = oldPerpBalance + p.perpDelta;
+        SwapResult memory sr;
+        int256 closeQuote;
+        if (oldPerpBalance != 0 && newPerpBalance != 0 && (oldPerpBalance < 0) != (newPerpBalance < 0)) {
+            // A flip closes to zero, then opens the new side, so the closed position's quote is exact. The second
+            // swap restarts the tick walk from the post-close pool but keeps the pre-trade spots, so both hops quote
+            // fees as one swap would. Its price-impact check is anchored at the intermediate price, which lies
+            // between the pre-trade anchor and the final price, so it admits exactly the final prices a single swap
+            // would.
+            SwapResult memory closeSr = PerpAmmLogic.swap(s, poolId, -int256(oldPerpBalance), snap, false);
+            closeQuote = closeSr.delta.amount1();
+            (snap.tick, snap.sqrtAmmPrice,) = PerpAmmLogic.poolState(poolId);
+            sr = PerpAmmLogic.swap(s, poolId, newPerpBalance, snap, false);
+            sr = _addSwapResults(closeSr, sr);
+        } else {
+            sr = PerpAmmLogic.swap(s, poolId, p.perpDelta, snap, false);
+        }
         _checkTakerAmountLimits(sr.delta, p.amt1Limit);
         require(sr.totalFeeAmt.toUint256() <= p.maxTotalFee, Errors.MaxTotalFeeExceeded());
 
-        int128 oldPerpBalance = pos.delta.amount0();
         Delta netDelta = pos.delta + sr.delta;
         _applyTakerSwapState(s, poolId, snap, oldPerpBalance, netDelta.amount0(), sr, p.perpDelta != 0);
 
@@ -468,6 +491,13 @@ library PerpLogic {
         removeReserveFromMargin(s, reserveCredit);
 
         (uint256 preVal, int256 prePnl) = valPnl(pos.delta, snap.markPrice);
+
+        int256 foldedQuote = _foldedQuote(pos.delta, netDelta, closeQuote, sr.delta, prePnl, snap.markPrice, netMargin);
+        if (foldedQuote != 0) {
+            netMargin += foldedQuote;
+            netDelta = toBalanceDelta(netDelta.amount0(), (netDelta.amount1() - foldedQuote).toInt128());
+            emit IPerp.QuoteFolded(p.posId, foldedQuote);
+        }
 
         pos.delta = netDelta;
         pos.lastCumlFundingX96 = s.cumls.fundingX96;
@@ -767,6 +797,63 @@ library PerpLogic {
         if (newPerpBalance == 0) return false;
         if (oldPerpBalance == 0 || (oldPerpBalance < 0) != (newPerpBalance < 0)) return true;
         return newPerpBalance.abs() > oldPerpBalance.abs();
+    }
+
+    /// @dev Quote moved from a taker's delta into its margin so admission cannot net a loss against a favourable fill
+    /// versus the mark. Equity, liquidation, and close payouts are unchanged; only the margin / quote split moves.
+    /// - Flip: the closed position's quote plus its close hop, the realized close PnL, gain or loss. Only the open
+    ///   hop's quote stays in the delta, so a flip needs what close-then-open needs.
+    /// - Partial reduce: the loss the closed slice locks in below its average cost (lockedInLoss).
+    /// - Increase: when the existing leg and the fill disagree in sign at the mark, the losing side's PnL: the
+    ///   existing loss when the fill beats the mark, the fill's mark loss when the existing leg is in profit. This
+    ///   resets that side's basis to the mark, and a later mark move does not reverse it, so admission can stay
+    ///   stricter than a fresh position's until a full close. It is never looser, and reductions and deposits still
+    ///   pass through the repair branch on real equity.
+    function _foldedQuote(
+        Delta oldDelta,
+        Delta netDelta,
+        int256 closeQuote,
+        Delta swapDelta,
+        int256 oldPnl,
+        uint256 markP,
+        int256 margin
+    ) private pure returns (int256) {
+        int128 oldPerp = oldDelta.amount0();
+        int128 newPerp = netDelta.amount0();
+        if (oldPerp == 0 || newPerp == 0) return 0;
+        if ((oldPerp < 0) != (newPerp < 0)) return int256(oldDelta.amount1()) + closeQuote;
+        if (newPerp.abs() < oldPerp.abs()) return lockedInLoss(oldDelta, netDelta, margin);
+        if (newPerp.abs() == oldPerp.abs()) return 0;
+        (, int256 fillPnl) = valPnl(swapDelta, markP);
+        if (oldPnl < 0 && fillPnl > 0) return oldPnl;
+        if (oldPnl > 0 && fillPnl < 0) return fillPnl;
+        return 0;
+    }
+
+    /// @dev Loss a partial reduce locks in: the quote it realized below the closed slice's average cost, rounded
+    /// against the position. Folding it into margin keeps the rest of the position's paper gain from cancelling it.
+    /// Capped at `margin` so an underwater position can still reduce; the part above margin stays in the quote leg,
+    /// where the kept slice's paper gain can net it. A loss hidden that way needs the entry between the pool and the
+    /// mark, so per unit it is below the pool-to-mark gap, and a pool stranded outside the price-impact band cannot be
+    /// reduced away from the mark. With the band below the taker liquidation ratio, as deployed, the cap therefore
+    /// binds only on a position that is already liquidatable.
+    function lockedInLoss(Delta oldDelta, Delta netDelta, int256 margin) internal pure returns (int256 loss) {
+        int256 keptQuote =
+            int256(oldDelta.amount1()).sFullMulDiv(netDelta.amount0().abs().toInt256(), oldDelta.amount0().abs(), true);
+        loss = netDelta.amount1() - keptQuote;
+        if (loss >= 0 || margin <= 0) return 0;
+        if (loss < -margin) loss = -margin;
+    }
+
+    function _addSwapResults(SwapResult memory a, SwapResult memory b) private pure returns (SwapResult memory) {
+        b.delta = a.delta + b.delta;
+        b.totalFeeAmt += a.totalFeeAmt;
+        b.lpFeeAmt += a.lpFeeAmt;
+        b.protocolFeeAmt += a.protocolFeeAmt;
+        b.creatorFeeAmt += a.creatorFeeAmt;
+        b.insuranceFeeAmt += a.insuranceFeeAmt;
+        b.feeFundFeeAmt += a.feeFundFeeAmt;
+        return b;
     }
 
     /// @dev Exact signed comparison equityAfter / valAfter >= equityBefore / valBefore, cross-multiplied through

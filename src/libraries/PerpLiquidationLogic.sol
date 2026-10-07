@@ -269,9 +269,14 @@ library PerpLiquidationLogic {
         int256 netMargin = marginAfterClose - liqFeeAmt;
 
         if (!terminal) {
+            // Earlier folds lower stored margin, so this can revert where the unfolded split would not. A full
+            // liquidation settles on equity and is unaffected.
             require(netMargin >= 0, Errors.NegativeMargin());
-            pos.delta = netDelta;
-            pos.margin = netMargin.toUint256().toUint128();
+            // As for a voluntary partial reduce, the slice's locked-in loss moves into margin. Equity is unchanged.
+            int256 lockedLoss = PerpLogic.lockedInLoss(pos.delta, netDelta, netMargin);
+            pos.delta = toBalanceDelta(netDelta.amount0(), (netDelta.amount1() - lockedLoss).toInt128());
+            pos.margin = (netMargin + lockedLoss).toUint256().toUint128();
+            if (lockedLoss != 0) emit IPerp.QuoteFolded(posId, lockedLoss);
             pos.lastCumlFundingX96 = s.cumls.fundingX96;
             require(healthImproved(equityBefore, valBefore, healthEquityAfter, valAfter), Errors.HealthNotImproved());
             s.positions[posId] = pos;

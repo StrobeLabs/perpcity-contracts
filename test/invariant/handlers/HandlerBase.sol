@@ -32,8 +32,10 @@ abstract contract HandlerBase is FlowAccounting, StdUtils {
     /// @dev Impersonated sender for the in-flight handler call. Preconditions assign it; `_call` pranks it.
     address internal caller;
 
-    /// @dev Quote leg and pool claim balance snapshotted before a handler call targets a position; see _settleQuote.
+    /// @dev Quote leg, maker liquidity, and pool claim balance snapshotted before a handler call targets a position;
+    /// see _settleQuote.
     int256 internal preQuote;
+    uint128 internal preMakerLiquidity;
     uint256 internal preClaim1;
     /// @dev Funding the in-flight handler call will settle on its target position; see _settleFunding.
     int256 internal preFunding;
@@ -225,13 +227,15 @@ abstract contract HandlerBase is FlowAccounting, StdUtils {
 
     function _snapshotQuote(uint256 posId) internal {
         preQuote = perp.positions(posId).delta.amount1();
+        preMakerLiquidity = perp.makerDetails(posId).liquidity;
         preClaim1 = _claim1();
     }
 
-    /// @dev Books the quote a successful pool-touching call moved without a pool delta behind it, on the two paths
-    /// the protocol sanctions only: a full close realizes the position's final leg, and a forced maker conversion
-    /// folds negative net margin into the leg, zeroing margin as it does. Any other leftover stays unbooked so it
-    /// fails property_tradingInventoryConserved instead of being absorbed into the ghost.
+    /// @dev Books the quote a successful pool-touching call moved without a pool delta behind it, on the paths the
+    /// protocol sanctions only: a full close realizes the position's final leg, a taker that stays open realizes the
+    /// quote it folded into margin (QuoteFolded, booked as observed), and a forced maker conversion folds negative net
+    /// margin into the leg, zeroing margin as it does. Any other leftover stays unbooked so it fails
+    /// property_tradingInventoryConserved instead of being absorbed into the ghost.
     function _settleQuote(uint256 posId) internal {
         int256 dClaim1 = int256(_claim1()) - int256(preClaim1);
         if (_isEconomicallyClosed(posId)) {
@@ -239,6 +243,10 @@ abstract contract HandlerBase is FlowAccounting, StdUtils {
             return;
         }
         Position memory pos = perp.positions(posId);
+        if (preMakerLiquidity == 0) {
+            store.addRealizedQuote(preQuote + dClaim1 - pos.delta.amount1());
+            return;
+        }
         bool folded = pos.margin == 0 && pos.delta.amount0() != 0 && perp.makerDetails(posId).liquidity == 0;
         if (folded) store.addNonPoolQuote(pos.delta.amount1() - preQuote - dClaim1);
     }
