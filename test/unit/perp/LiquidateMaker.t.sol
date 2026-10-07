@@ -72,7 +72,11 @@ contract LiquidateMakerTest is Base {
         assertEq(maker1After.liquidity, 0);
         assertTrue(maker1PosAfter.delta.amount0() != 0);
         assertTrue(maker1PosAfter.delta.amount1() != 0);
-        assertTrue(taker1After.lastLongUtilPaymentsX96 != 0 || taker1After.lastShortUtilPaymentsX96 != 0);
+        Cumulatives memory cumlsAfterLiq = cumulatives(perp);
+        assertEq(
+            taker1After.lastUtilPaymentsX96,
+            maker1PosAfter.delta.amount0() > 0 ? cumlsAfterLiq.longUtilPaymentsX96 : cumlsAfterLiq.shortUtilPaymentsX96
+        );
         assertGt(USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT), liquidationFeeRecipientBalanceBefore);
         uint128 badDebtAfter = perp.solvencyState().badDebt;
         assertEq(badDebtAfter, 0);

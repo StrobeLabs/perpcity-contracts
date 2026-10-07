@@ -75,8 +75,8 @@ contract OpenTakerTest is Base {
 
         // taker details (taker 1)
         Taker memory taker1Details = takerDetails(perp, posId1);
-        assertGe(taker1Details.lastLongUtilPaymentsX96, cumlsBefore1.longUtilPaymentsX96);
-        assertGe(taker1Details.lastShortUtilPaymentsX96, cumlsBefore1.shortUtilPaymentsX96);
+        assertGe(taker1Details.lastUtilPaymentsX96, cumlsBefore1.longUtilPaymentsX96);
+        assertGe(taker1Details.lastReserveUtilPaymentsX96, cumlsBefore1.longReserveUtilPaymentsX96);
 
         // perp last touch timestamp
         assertEq(perp.rates().lastTouch, block.timestamp);
@@ -113,8 +113,8 @@ contract OpenTakerTest is Base {
 
         // taker details (taker 2)
         Taker memory taker2Details = takerDetails(perp, posId2);
-        assertGe(taker2Details.lastLongUtilPaymentsX96, cumlsBefore2.longUtilPaymentsX96);
-        assertGe(taker2Details.lastShortUtilPaymentsX96, cumlsBefore2.shortUtilPaymentsX96);
+        assertGe(taker2Details.lastUtilPaymentsX96, cumlsBefore2.shortUtilPaymentsX96);
+        assertGe(taker2Details.lastReserveUtilPaymentsX96, cumlsBefore2.shortReserveUtilPaymentsX96);
 
         // perp last touch timestamp
         assertEq(perp.rates().lastTouch, block.timestamp);

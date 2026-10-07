@@ -53,7 +53,7 @@ library PerpMoveMakerLogic {
         // onto the new range as earned fees.
         uint256 oldLpFeeGrowthInsideX128 = PerpLogic.lpFeeGrowthInside(s, oldLower, oldUpper, snap.tick);
         uint256 lpFees = PerpLogic.makerLpFeesAccrued(maker, oldLpFeeGrowthInsideX128);
-        MakerFunding memory oldMakerFunding = PerpLogic.makerCumlFunding(s, oldLower, oldUpper, snap.tick);
+        MakerFunding memory oldMakerFunding = PerpLogic.makerCumlFunding(s, oldLower, oldUpper, snap.tick, oldSqrtPu);
         int256 funding = PerpLogic.makerFundingAccrued(s, pos, maker, oldMakerFunding, oldSqrtPl, oldSqrtPu);
 
         int256 preSettledMargin = pos.margin.toInt256() + lpFees.toInt256() - funding;
@@ -98,7 +98,7 @@ library PerpMoveMakerLogic {
         maker.tickUpper = p.tickUpper;
         maker.liquidity = p.liquidity;
         maker.lastLpFeeGrowthInsideX128 = PerpLogic.lpFeeGrowthInside(s, p.tickLower, p.tickUpper, snap.tick);
-        maker.lastCumlFunding = PerpLogic.makerCumlFunding(s, p.tickLower, p.tickUpper, snap.tick);
+        maker.lastCumlFunding = PerpLogic.makerCumlFunding(s, p.tickLower, p.tickUpper, snap.tick, newSqrtPu);
         maker.lastFundingCorrectionX128 = s.cumls.fundingCorrectionX128;
 
         pos.delta = oldDelta + removeDelta + addDelta;

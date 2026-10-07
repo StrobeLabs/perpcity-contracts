@@ -59,15 +59,70 @@ contract PerpLogicFundingMathFuzzTest is Test {
         s.ticks[lowerTick] = TickInfo(2 * q96, 3 * q192, 0);
         s.ticks[upperTick] = TickInfo(5 * q96, 7 * q192, 0);
 
+        uint160 sqrtPriceUpper = TickMath.getSqrtPriceAtTick(upperTick);
+        int256 inverseSqrtUpper = int256(Q192 / sqrtPriceUpper);
+
+        // withinInventoryX192 = divSqrtPriceWithin - within / sqrt(U), with (within, divSqrtPriceWithin) equal to
+        // (-3 * q96, -4 * q192) below the range and (3 * q96, 4 * q192) at the upper boundary.
         _assertMakerFunding(
-            PerpLogic.makerCumlFunding(s, cumls, lowerTick, upperTick, lowerTick - 1),
-            MakerFunding(9 * q96, -3 * q96, -4 * q192),
+            PerpLogic.makerCumlFunding(s, cumls, lowerTick, upperTick, lowerTick - 1, sqrtPriceUpper),
+            MakerFunding(9 * q96, -4 * q192 + 3 * q96 * inverseSqrtUpper),
             "below range"
         );
         _assertMakerFunding(
-            PerpLogic.makerCumlFunding(s, cumls, lowerTick, upperTick, upperTick),
-            MakerFunding(2 * q96, 3 * q96, 4 * q192),
+            PerpLogic.makerCumlFunding(s, cumls, lowerTick, upperTick, upperTick, sqrtPriceUpper),
+            MakerFunding(2 * q96, 4 * q192 - 3 * q96 * inverseSqrtUpper),
             "at upper boundary"
+        );
+    }
+
+    /// @dev The combined within-range checkpoint settles bit-for-bit like separate `within` and `divSqrtPriceWithin`
+    /// checkpoints: the subtraction folded into the checkpoint is an exact integer product.
+    /// forge-config: default.fuzz.runs = 256
+    /// forge-config: ci.fuzz.runs = 100000
+    function testFuzz_makerFundingAccrued_MatchesSeparateWithinCheckpoints(
+        int256 lastBelowX96,
+        int256 nowBelowX96,
+        int256 lastWithinX96,
+        int256 nowWithinX96,
+        int256 lastDivSqrtPriceWithinX192,
+        int256 nowDivSqrtPriceWithinX192,
+        uint128 liquidity,
+        int24 lowerTick,
+        int24 upperTick
+    ) public pure {
+        int256 limit = int256(1) << 140;
+        lastBelowX96 = bound(lastBelowX96, -limit, limit);
+        nowBelowX96 = bound(nowBelowX96, -limit, limit);
+        lastWithinX96 = bound(lastWithinX96, -limit, limit);
+        nowWithinX96 = bound(nowWithinX96, -limit, limit);
+        lastDivSqrtPriceWithinX192 = bound(lastDivSqrtPriceWithinX192, -limit, limit);
+        nowDivSqrtPriceWithinX192 = bound(nowDivSqrtPriceWithinX192, -limit, limit);
+        lowerTick = int24(bound(lowerTick, MIN_TICK, MAX_TICK - 1));
+        upperTick = int24(bound(upperTick, lowerTick + 1, MAX_TICK));
+        uint160 sqrtPriceLower = TickMath.getSqrtPriceAtTick(lowerTick);
+        uint160 sqrtPriceUpper = TickMath.getSqrtPriceAtTick(upperTick);
+        int256 inverseSqrtUpper = int256(Q192 / sqrtPriceUpper);
+
+        Cumulatives memory cumls;
+        Position memory pos;
+        Maker memory maker;
+        maker.liquidity = liquidity;
+        maker.lastCumlFunding =
+            MakerFunding(lastBelowX96, lastDivSqrtPriceWithinX192 - lastWithinX96 * inverseSqrtUpper);
+        MakerFunding memory makerFunding =
+            MakerFunding(nowBelowX96, nowDivSqrtPriceWithinX192 - nowWithinX96 * inverseSqrtUpper);
+
+        int256 perpAmtBelowX96 = int256(uint256(liquidity)) * (int256(Q192 / sqrtPriceLower) - inverseSqrtUpper);
+        int256 fundingBelow = perpAmtBelowX96.sFullMulDiv(nowBelowX96 - lastBelowX96, Q192, true);
+        int256 fundingDivSqrtUpperX192 = (nowWithinX96 - lastWithinX96).sFullMulDiv(inverseSqrtUpper, 1, false);
+        int256 fundingWithin = int256(uint256(liquidity))
+            .sFullMulDiv((nowDivSqrtPriceWithinX192 - lastDivSqrtPriceWithinX192) - fundingDivSqrtUpperX192, Q192, true);
+
+        assertEq(
+            PerpLogic.makerFundingAccrued(cumls, pos, maker, makerFunding, sqrtPriceLower, sqrtPriceUpper),
+            fundingBelow + fundingWithin,
+            "combined checkpoint must match the separate within and divSqrtPriceWithin checkpoints"
         );
     }
 
@@ -87,12 +142,7 @@ contract PerpLogicFundingMathFuzzTest is Test {
         pure
     {
         assertEq(actual.belowX96, expected.belowX96, string.concat(context, ": below"));
-        assertEq(actual.withinX96, expected.withinX96, string.concat(context, ": within"));
-        assertEq(
-            actual.divSqrtPriceWithinX192,
-            expected.divSqrtPriceWithinX192,
-            string.concat(context, ": div sqrt price within")
-        );
+        assertEq(actual.withinInventoryX192, expected.withinInventoryX192, string.concat(context, ": within inventory"));
     }
 
     /// @dev Funding a taker settles with a zero checkpoint and no utilization accrued.

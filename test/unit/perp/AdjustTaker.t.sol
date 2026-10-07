@@ -313,10 +313,10 @@ contract AdjustTakerTest is Base {
 
         Taker memory taker1AfterDetails = takerDetails(perp, taker1PosId);
         Taker memory taker2AfterDetails = takerDetails(perp, taker2PosId);
-        assertEq(taker1AfterDetails.lastLongUtilPaymentsX96, 0);
-        assertEq(taker1AfterDetails.lastShortUtilPaymentsX96, 0);
-        assertEq(taker2AfterDetails.lastLongUtilPaymentsX96, 0);
-        assertEq(taker2AfterDetails.lastShortUtilPaymentsX96, 0);
+        assertEq(taker1AfterDetails.lastUtilPaymentsX96, 0);
+        assertEq(taker1AfterDetails.lastReserveUtilPaymentsX96, 0);
+        assertEq(taker2AfterDetails.lastUtilPaymentsX96, 0);
+        assertEq(taker2AfterDetails.lastReserveUtilPaymentsX96, 0);
 
         OpenInterest memory oiAfter = perp.openInterest();
         assertEq(oiAfter.long, 0);
@@ -896,8 +896,8 @@ contract AdjustTakerTest is Base {
         assertEq(posAfter.lastCumlFundingX96, posBefore.lastCumlFundingX96);
 
         Taker memory takerAfter = takerDetails(perp, taker1PosId);
-        assertEq(takerAfter.lastLongUtilPaymentsX96, takerBefore.lastLongUtilPaymentsX96);
-        assertEq(takerAfter.lastShortUtilPaymentsX96, takerBefore.lastShortUtilPaymentsX96);
+        assertEq(takerAfter.lastUtilPaymentsX96, takerBefore.lastUtilPaymentsX96);
+        assertEq(takerAfter.lastReserveUtilPaymentsX96, takerBefore.lastReserveUtilPaymentsX96);
 
         OpenInterest memory openInterestAfter = perp.openInterest();
         assertEq(openInterestAfter.long, openInterestBefore.long);
