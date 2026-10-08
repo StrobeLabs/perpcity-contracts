@@ -286,11 +286,9 @@ library PerpLogic {
         emit IPerp.MakerOpened(
             posId,
             p.holder,
-            p.margin,
             p.tickLower,
             p.tickUpper,
             p.liquidity,
-            snap.markPrice,
             delta,
             s.positions[posId].lastCumlFundingX96,
             s.makers[posId].lastCumlFunding
@@ -494,7 +492,7 @@ library PerpLogic {
         });
 
         removeSwapFeesFromMargin(s, sr);
-        emit IPerp.TakerOpened(posId, p.holder, netMargin.toUint256().toUint128(), sr, pos.lastCumlFundingX96);
+        emit IPerp.TakerOpened(posId, p.holder, p.margin, sr, pos.lastCumlFundingX96);
     }
 
     function adjustTaker(PerpStorage storage s, PoolId poolId, AdjustTakerParams calldata p, address owner)
@@ -686,7 +684,7 @@ library PerpLogic {
         newRates.fundingPerDay = s.modules.funding.funding(newSpots, s.emas, newRates.lastMark);
 
         s.rates = newRates;
-        emit IPerp.RatesAndEmasRefreshed(newRates, newSpots, s.emas);
+        emit IPerp.RatesAndEmasRefreshed(newRates, newSpots.index, s.emas);
         // Capacity storage is written inside PerpUtilizationLogic.refresh; emit after rates so log order
         // matches Cumulatives → Rates → Capacity → position.
         emit IPerp.CapacityUpdated(s.cap);

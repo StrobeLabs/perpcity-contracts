@@ -146,11 +146,9 @@ interface IPerp {
     event MakerOpened(
         uint256 indexed posId,
         address indexed owner,
-        uint128 margin,
         int24 tickLower,
         int24 tickUpper,
         uint128 liquidity,
-        uint256 markPrice,
         BalanceDelta delta,
         int256 lastCumlFundingX96,
         MakerFunding lastCumlFunding
@@ -174,7 +172,7 @@ interface IPerp {
 
     /// @dev `index` is the beacon index the touch used, which composite beacons compose live; `lastMark` stays on
     /// `rates`.
-    event RatesAndEmasRefreshed(Rates rates, PricePair spots, PricePair emas);
+    event RatesAndEmasRefreshed(Rates rates, uint128 index, PricePair emas);
 
     event SetBeacon(address indexed beacon);
 
