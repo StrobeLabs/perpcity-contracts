@@ -34,6 +34,7 @@ the assumptions below or "fixes" one of the intended behaviours.
   implementation. `upgradeToAndCall` is owner-only and immediate, so new code can change every behaviour here,
   including withdrawal routing; the owner key is a full-custody key (3.5, 4.12). The governor can
   `abdicate(upgradeToAndCall.selector)` to freeze a market's code. `setPerpImplementation` affects new markets only.
+  Upgrades must keep the storage layout (3.6).
 - **Rotation targets are verified off-chain.** `setWithdrawalController` stores the address unchecked (the
   zero address disables routing); module setters only accrue and refresh rates; `setBeacon` checks only that
   the new beacon is readable. Rotating to a broken contract is an operator error.
@@ -359,6 +360,31 @@ challengeWindow                                >=  guardian's worst-case detecti
   ownership, which removes the guardian and freezes the code.
 - Once a market is set up, consider `abdicate(setWithdrawalController.selector)` so the controller cannot be
   replaced or set to the zero address, which disables routing.
+
+### 3.6 Upgrades only append to `PerpStorage`
+
+A market keeps its storage across upgrades, so a new implementation must read every existing slot exactly as
+the deployed one does. `Perp` declares its identity fields first and `PerpStorage` (`_s`) last, which makes the
+end of `PerpStorage` the only place the layout can grow. The rule applies once the protocol is live: until the
+first production deployment the layout can still be reshaped freely, and the snapshot is taken from what is
+deployed. For every `Perp` version after that:
+
+- New state goes at the end of `PerpStorage`. Never insert, reorder, retype, or remove a field in `PerpStorage`
+  or in a struct nested in it, never declare a `Perp` state variable after `_s`, and never add a base contract
+  with sequential storage.
+- A new module is a new field at the end of `PerpStorage`, read as `s.newModule` with its own governed setter.
+  It is not added to `Modules`: that struct fills the first slots of `PerpStorage`, so a seventh member would
+  shift `positions` and every field after it onto the wrong slots.
+
+```text
+struct PerpStorage {
+    Modules modules;                    // slots 0-5, frozen
+    mapping(uint256 => Position) positions;  // slot 6
+    ...
+    UtilizationBand utilizationBand;    // last deployed field
+    INewModule newModule;               // appended here, never inside Modules
+}
+```
 
 ## 4. Intended behaviours
 
