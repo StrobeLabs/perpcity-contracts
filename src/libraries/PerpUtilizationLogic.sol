@@ -69,6 +69,7 @@ library PerpUtilizationLogic {
                 (_capacity(poolId, uint160(upper), false, Cursor(price, tick, liquidity), bitmap) >> 64).toUint128();
         }
         s.cap = cap;
+        emit IPerp.CapacityUpdated(cap);
     }
 
     /*//////////////////////////////////////////////////////////////////////////

@@ -37,7 +37,7 @@ import {PerpLogic} from "./libraries/PerpLogic.sol";
 import {SafeBeaconIndex} from "./libraries/SafeBeaconIndex.sol";
 import {PerpPreviewLogic} from "./libraries/PerpPreviewLogic.sol";
 import {PerpLiquidationLogic} from "./libraries/PerpLiquidationLogic.sol";
-import {PerpMoveMakerLogic} from "./libraries/PerpMoveMakerLogic.sol";
+import {PerpMakerLogic} from "./libraries/PerpMakerLogic.sol";
 import {PerpAmmLogic} from "./libraries/PerpAmmLogic.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
@@ -338,7 +338,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         _checkDeadline(params.deadline);
         _validateMarginInput(params.margin);
         require(params.holder != address(0), Errors.ZeroAddress());
-        posId = PerpLogic.openMaker(_s, POOL_ID, params);
+        posId = PerpMakerLogic.openMaker(_s, POOL_ID, params);
         _updatePositionOwner(posId, address(0), params.holder);
     }
 
@@ -348,7 +348,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         address posOwner = _positionOwner(params.posId);
         require(msg.sender == posOwner, Errors.UnauthorizedCaller());
         require(_s.makers[params.posId].liquidity != 0, Errors.NonMakerPosition());
-        bool closed = PerpLogic.adjustMaker(_s, POOL_ID, params, posOwner);
+        bool closed = PerpMakerLogic.adjustMaker(_s, POOL_ID, params, posOwner);
         if (closed) _updatePositionOwner(params.posId, posOwner, address(0));
     }
 
@@ -358,7 +358,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         address posOwner = _positionOwner(params.posId);
         require(msg.sender == posOwner, Errors.UnauthorizedCaller());
         require(_s.makers[params.posId].liquidity != 0, Errors.NonMakerPosition());
-        PerpMoveMakerLogic.moveMaker(_s, POOL_ID, params, posOwner);
+        PerpMakerLogic.moveMaker(_s, POOL_ID, params, posOwner);
     }
 
     /// @inheritdoc IPerp

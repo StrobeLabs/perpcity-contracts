@@ -6,6 +6,7 @@ import {Errors} from "./Errors.sol";
 import {E6, MAX_PROTOCOL_FEE, Q96} from "./Constants.sol";
 import {Maker, MakerFunding, PerpStorage, Position, PricePair, Snapshot, SwapResult, Taker} from "./Structs.sol";
 import {PerpLogic} from "./PerpLogic.sol";
+import {PerpMakerLogic} from "./PerpMakerLogic.sol";
 import {PerpAmmLogic} from "./PerpAmmLogic.sol";
 import {PerpFundingLogic} from "./PerpFundingLogic.sol";
 import {SignedFixedPointMathLib} from "./SignedFixedPointMathLib.sol";
@@ -92,7 +93,7 @@ library PerpLiquidationLogic {
             (valAfter, pnlAfter) =
                 PerpLogic.valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
         } else {
-            PerpLogic.deleteTicks(s, poolId, maker.tickLower, maker.tickUpper);
+            PerpMakerLogic.deleteTicks(s, poolId, maker.tickLower, maker.tickUpper);
             (valAfter, pnlAfter) = (residualVal, residualPnl);
         }
 
