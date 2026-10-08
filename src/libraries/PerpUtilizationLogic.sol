@@ -92,48 +92,6 @@ library PerpUtilizationLogic {
         }
     }
 
-    /// @notice Returns unsettled long/short utilization fees for `maker`. These are disjoint from
-    /// swap-LP earnings: `swapLpFees = combinedLpFees - longUtilFees - shortUtilFees`.
-    function utilFeesAccrued(PerpStorage storage s, Maker memory maker, int24 currentTick)
-        external
-        view
-        returns (uint256 longUtilFees, uint256 shortUtilFees)
-    {
-        (uint256 longInsideX128, uint256 shortInsideX128) =
-            utilFeeGrowthInside(s, maker.tickLower, maker.tickUpper, currentTick);
-        // Util fee growth wraps by design, as in Uniswap; only deltas are meaningful.
-        unchecked {
-            longUtilFees = (longInsideX128 - maker.lastLongUtilFeeGrowthInsideX128).fullMulDiv(maker.liquidity, Q128);
-            shortUtilFees = (shortInsideX128 - maker.lastShortUtilFeeGrowthInsideX128).fullMulDiv(maker.liquidity, Q128);
-        }
-    }
-
-    /// @notice Utilization-only fee growth inside a maker's tick range (long and short sides).
-    function utilFeeGrowthInside(PerpStorage storage s, int24 lowerTick, int24 upperTick, int24 currentTick)
-        public
-        view
-        returns (uint256 longInsideX128, uint256 shortInsideX128)
-    {
-        unchecked {
-            longInsideX128 = _growthInside(
-                s.cumls.longUtilFeeGrowthGlobalX128,
-                s.ticks[lowerTick].longUtilFeeGrowthOutsideX128,
-                s.ticks[upperTick].longUtilFeeGrowthOutsideX128,
-                lowerTick,
-                upperTick,
-                currentTick
-            );
-            shortInsideX128 = _growthInside(
-                s.cumls.shortUtilFeeGrowthGlobalX128,
-                s.ticks[lowerTick].shortUtilFeeGrowthOutsideX128,
-                s.ticks[upperTick].shortUtilFeeGrowthOutsideX128,
-                lowerTick,
-                upperTick,
-                currentTick
-            );
-        }
-    }
-
     /// @dev Reserve accrual rounds up per perp; maker allocations and reserve realization round down.
     function split(uint256 feePerPerpX96, uint128 oi, uint128 capacity)
         internal
@@ -208,10 +166,6 @@ library PerpUtilizationLogic {
         // LP fee growth wraps by design, as in Uniswap; only deltas are meaningful.
         unchecked {
             s.ticks[tick].lpFeeGrowthOutsideX128 = s.cumls.lpFeeGrowthGlobalX128 - s.ticks[tick].lpFeeGrowthOutsideX128;
-            s.ticks[tick].longUtilFeeGrowthOutsideX128 =
-                s.cumls.longUtilFeeGrowthGlobalX128 - s.ticks[tick].longUtilFeeGrowthOutsideX128;
-            s.ticks[tick].shortUtilFeeGrowthOutsideX128 =
-                s.cumls.shortUtilFeeGrowthGlobalX128 - s.ticks[tick].shortUtilFeeGrowthOutsideX128;
         }
     }
 
@@ -232,10 +186,7 @@ library PerpUtilizationLogic {
             Segment memory segment = _advance(poolId, cursor, bound, down);
             // LP fee growth wraps by design, as in Uniswap; only deltas are meaningful.
             unchecked {
-                uint256 growth = _growth(segment, reward, totalX64);
-                s.cumls.lpFeeGrowthGlobalX128 += growth;
-                if (down) s.cumls.longUtilFeeGrowthGlobalX128 += growth;
-                else s.cumls.shortUtilFeeGrowthGlobalX128 += growth;
+                s.cumls.lpFeeGrowthGlobalX128 += _growth(segment, reward, totalX64);
             }
             if (segment.crossed) {
                 _cross(s, segment.tick);
@@ -248,21 +199,6 @@ library PerpUtilizationLogic {
     function _growth(Segment memory segment, uint256 reward, uint256 totalX64) private pure returns (uint256) {
         if (segment.liquidity == 0 || segment.capacityX64 == 0) return 0;
         return reward.fullMulDiv(segment.capacityX64, totalX64).fullMulDiv(Q128, segment.liquidity);
-    }
-
-    function _growthInside(
-        uint256 globalX128,
-        uint256 lowerOutsideX128,
-        uint256 upperOutsideX128,
-        int24 lowerTick,
-        int24 upperTick,
-        int24 currentTick
-    ) private pure returns (uint256 insideX128) {
-        unchecked {
-            uint256 belowX128 = currentTick >= lowerTick ? lowerOutsideX128 : globalX128 - lowerOutsideX128;
-            uint256 aboveX128 = currentTick < upperTick ? upperOutsideX128 : globalX128 - upperOutsideX128;
-            insideX128 = globalX128 - belowX128 - aboveX128;
-        }
     }
 
     function _inside(uint160 price, UtilizationBand memory band) private pure returns (bool) {

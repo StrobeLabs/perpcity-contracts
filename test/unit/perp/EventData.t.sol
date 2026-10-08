@@ -31,7 +31,7 @@ contract EventDataTest is Base {
         );
     }
 
-    function test_MakerOpened_carriesOwnerMarginTicksLiquidityMark() public {
+    function test_MakerOpened_carriesOwnerTicksLiquidity() public {
         // opener != holder proves the event records the holder, not msg.sender
         _advanceFunding();
         uint256 expectedPosId = perp.nextPosId();
@@ -44,16 +44,13 @@ contract EventDataTest is Base {
         assertTrue(ok, "MakerOpened emitted");
         assertEq(_posId(log), posId, "posId indexed");
         assertEq(_owner(log), MAKER_1_HOLDER, "owner == holder");
-        (uint128 eMargin, int24 eLower, int24 eUpper, uint128 eLiq, uint256 eMark) =
-            abi.decode(log.data, (uint128, int24, int24, uint128, uint256));
-        assertEq(eMargin, MAKER_1_MARGIN, "posted margin");
+        (int24 eLower, int24 eUpper, uint128 eLiq) = abi.decode(log.data, (int24, int24, uint128));
         assertEq(eLower, MAKER_1_TICK_LOWER, "tickLower");
         assertEq(eUpper, MAKER_1_TICK_UPPER, "tickUpper");
         assertEq(eLiq, MAKER_1_LIQUIDITY, "liquidity");
-        assertEq(eMark, perp.rates().lastMark, "markPrice X96");
     }
 
-    function test_TakerOpened_carriesOwnerAndNetMargin() public {
+    function test_TakerOpened_carriesOwnerAndMargin() public {
         _openMaker(MAKER_1_OPENER, MAKER_1_HOLDER, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER); // liquidity for the swap
 
         _advanceFunding();
@@ -81,8 +78,8 @@ contract EventDataTest is Base {
         assertEq(_posId(log), posId, "posId indexed");
         assertEq(_owner(log), TAKER_1_HOLDER, "owner == holder");
         (uint128 eMargin, SwapResult memory sr) = abi.decode(log.data, (uint128, SwapResult));
-        assertEq(eMargin, TAKER_1_MARGIN - uint128(uint256(sr.totalFeeAmt)), "post-fee netMargin");
-        assertEq(eMargin, position(perp, posId).margin, "matches stored margin");
+        assertEq(eMargin, TAKER_1_MARGIN, "posted margin");
+        assertEq(eMargin - uint128(uint256(sr.totalFeeAmt)), position(perp, posId).margin, "stored net of swap fees");
     }
 
     function test_MakerAdjusted_carriesOwnerAndDeltas() public {
@@ -116,8 +113,8 @@ contract EventDataTest is Base {
         assertLt(ratesIdx, adjIdx, "Rates log appears before MakerAdjusted");
         assertEq(_posId(log), posId, "posId indexed");
         assertEq(_owner(log), MAKER_1_HOLDER, "owner == holder");
-        (int128 eMarginDelta, int128 eLiquidityDelta,,,,,,, uint128 eMargin) =
-            abi.decode(log.data, (int128, int128, int256, uint256, uint256, uint256, BalanceDelta, int256, uint128));
+        (int128 eMarginDelta, int128 eLiquidityDelta,,,, uint128 eMargin) =
+            abi.decode(log.data, (int128, int128, int256, uint256, BalanceDelta, uint128));
         assertEq(eMarginDelta, marginDelta, "marginDelta");
         assertEq(eLiquidityDelta, int128(0), "liquidityDelta");
         assertEq(eMargin, position(perp, posId).margin, "live post-action margin");
@@ -208,8 +205,7 @@ contract EventDataTest is Base {
 
         (, Vm.Log memory log, bool ok) = _logBySig(_checkedLogs(posId, publishedBefore), IPerp.MakerClosed.selector);
         assertTrue(ok, "MakerClosed emitted");
-        (,,,,,,,, uint128 eMargin) =
-            abi.decode(log.data, (int128, int128, int256, uint256, uint256, uint256, BalanceDelta, int256, uint128));
+        (,,,,, uint128 eMargin) = abi.decode(log.data, (int128, int128, int256, uint256, BalanceDelta, uint128));
         assertEq(eMargin, 0, "full close margin is post-payout 0");
     }
 
@@ -327,11 +323,6 @@ contract EventDataTest is Base {
         (, Vm.Log memory openLog,) = _logBySig(logs, IPerp.TakerOpened.selector);
         (, SwapResult memory sr) = abi.decode(openLog.data, (uint128, SwapResult));
         assertEq(feeAmount, sr.feeFundFeeAmt, "margin debit is live fee-fund claims");
-        assertEq(
-            sr.badDebtRepaid,
-            sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt - sr.feeFundFeeAmt,
-            "badDebtRepaid is the socialized remainder"
-        );
         assertEq(feeTotalMargin, perp.solvencyState().totalMargin, "fee removal is the final totalMargin");
 
         (uint128 lastTotalMargin, bool found) = _lastTotalMargin(logs);
@@ -480,11 +471,6 @@ contract EventDataTest is Base {
         (, SwapResult memory sr,,,,) =
             abi.decode(adjLog.data, (int128, SwapResult, int256, uint256, BalanceDelta, uint128));
         assertEq(feeAmount, sr.feeFundFeeAmt, "margin debit is live fee-fund claims");
-        assertEq(
-            sr.badDebtRepaid,
-            sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt - sr.feeFundFeeAmt,
-            "badDebtRepaid is the socialized remainder"
-        );
         assertEq(feeTotalMargin, perp.solvencyState().totalMargin, "fee removal is the final totalMargin");
 
         (uint128 lastTotalMargin, bool found) = _lastTotalMargin(logs);

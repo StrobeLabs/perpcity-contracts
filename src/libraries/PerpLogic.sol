@@ -80,9 +80,6 @@ import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol
 /// Makers provide passive Uniswap V4 liquidity over a tick range. The resulting accounting-token deltas are recorded as
 /// the maker's position inventory or debt. Makers earn swap fees and utilization rewards through the same LP-fee
 /// growth accumulator; utilization rewards reflect closing liquidity inside the cached strict price-impact band.
-/// Parallel long/short utilization growth accumulators track the utilization portion only so maker settlement events
-/// can report longUtilFees and shortUtilFees as disjoint parts alongside swapLpFees (swap LP plus flooring dust);
-/// `swapLpFees + longUtilFees + shortUtilFees` equals the combined LP+util credit used for margin.
 ///
 /// Maker funding is tracked with cumulative values at initialized ticks. As swaps cross ticks, PerpLogic updates tick
 /// funding state so maker range exposure can be settled later. When a maker removes all liquidity, any remaining USD
@@ -239,9 +236,6 @@ library PerpLogic {
         if (!_isTickInitialized(poolId, p.tickLower)) _initTick(s, p.tickLower, snap.tick);
         if (!_isTickInitialized(poolId, p.tickUpper)) _initTick(s, p.tickUpper, snap.tick);
 
-        (uint256 longUtilInsideX128, uint256 shortUtilInsideX128) =
-            PerpUtilizationLogic.utilFeeGrowthInside(s, p.tickLower, p.tickUpper, snap.tick);
-
         Delta delta = PerpAmmLogic.modifyLiquidity(posId, p.tickLower, p.tickUpper, p.liquidity.toInt128());
         _checkMakerAmountLimits(p.liquidity.toInt128(), delta, p.maxAmt0In, p.maxAmt1In);
 
@@ -263,8 +257,6 @@ library PerpLogic {
             tickUpper: p.tickUpper,
             liquidity: p.liquidity,
             lastLpFeeGrowthInsideX128: lpFeeGrowthInside(s, p.tickLower, p.tickUpper, snap.tick),
-            lastLongUtilFeeGrowthInsideX128: longUtilInsideX128,
-            lastShortUtilFeeGrowthInsideX128: shortUtilInsideX128,
             lastCumlFunding: makerCumlFunding(s, p.tickLower, p.tickUpper, snap.tick),
             lastFundingCorrectionX128: s.cumls.fundingCorrectionX128
         });
@@ -287,11 +279,9 @@ library PerpLogic {
         emit IPerp.MakerOpened(
             posId,
             p.holder,
-            p.margin,
             p.tickLower,
             p.tickUpper,
             p.liquidity,
-            snap.markPrice,
             delta,
             s.positions[posId].lastCumlFundingX96,
             s.makers[posId].lastCumlFunding
@@ -310,7 +300,6 @@ library PerpLogic {
 
         uint256 lpFeeGrowthInsideX128 = lpFeeGrowthInside(s, maker.tickLower, maker.tickUpper, snap.tick);
         uint256 lpFees = makerLpFeesAccrued(maker, lpFeeGrowthInsideX128);
-        (uint256 longUtilFees, uint256 shortUtilFees) = PerpUtilizationLogic.utilFeesAccrued(s, maker, snap.tick);
 
         Delta delta = PerpAmmLogic.modifyLiquidity(p.posId, maker.tickLower, maker.tickUpper, p.liquidityDelta);
         _checkMakerAmountLimits(p.liquidityDelta, delta, p.amt0Limit, p.amt1Limit);
@@ -332,8 +321,6 @@ library PerpLogic {
         maker.lastCumlFunding = makerFunding;
         maker.lastFundingCorrectionX128 = s.cumls.fundingCorrectionX128;
         maker.lastLpFeeGrowthInsideX128 = lpFeeGrowthInsideX128;
-        (maker.lastLongUtilFeeGrowthInsideX128, maker.lastShortUtilFeeGrowthInsideX128) =
-            PerpUtilizationLogic.utilFeeGrowthInside(s, maker.tickLower, maker.tickUpper, snap.tick);
 
         PerpFundingLogic.changeLiquidity(
             s.fundingState, snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidityDelta, delta.amount0()
@@ -352,9 +339,6 @@ library PerpLogic {
 
         require(p.marginDelta >= 0 || pos.margin.toInt256() >= INT_MIN_OPENING_MARGIN, Errors.MarginTooLow());
         transferMargin(s, p.marginDelta, msg.sender);
-
-        // Disjoint fee parts of the combined LP+util credit settled into margin this action.
-        uint256 swapLpFees = lpFees - longUtilFees - shortUtilFees;
 
         if (maker.liquidity != 0) {
             (uint256 preVal, int256 prePnl) =
@@ -384,11 +368,8 @@ library PerpLogic {
                 p.marginDelta,
                 p.liquidityDelta,
                 funding,
-                swapLpFees,
-                longUtilFees,
-                shortUtilFees,
+                lpFees,
                 pos.delta,
-                pnl,
                 pos.margin,
                 maker.liquidity,
                 pos.lastCumlFundingX96,
@@ -426,11 +407,8 @@ library PerpLogic {
                     p.marginDelta,
                     p.liquidityDelta,
                     funding,
-                    swapLpFees,
-                    longUtilFees,
-                    shortUtilFees,
+                    lpFees,
                     pos.delta,
-                    pnl,
                     pos.margin,
                     0,
                     pos.lastCumlFundingX96,
@@ -439,7 +417,6 @@ library PerpLogic {
             } else {
                 int256 equity = pos.margin.toInt256() + pos.delta.amount1();
                 require(equity >= 0, Errors.NegativeMargin());
-                (, int256 pnl) = valPnl(pos.delta, snap.markPrice);
                 transferMargin(s, -equity.toInt128(), msg.sender);
                 burn = true;
                 refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
@@ -449,11 +426,8 @@ library PerpLogic {
                     p.marginDelta,
                     p.liquidityDelta,
                     funding,
-                    swapLpFees,
-                    longUtilFees,
-                    shortUtilFees,
+                    lpFees,
                     pos.delta,
-                    pnl,
                     0,
                     0,
                     0,
@@ -513,7 +487,7 @@ library PerpLogic {
         });
 
         removeSwapFeesFromMargin(s, sr);
-        emit IPerp.TakerOpened(posId, p.holder, netMargin.toUint256().toUint128(), sr, pos.lastCumlFundingX96);
+        emit IPerp.TakerOpened(posId, p.holder, p.margin, sr, pos.lastCumlFundingX96);
     }
 
     function adjustTaker(PerpStorage storage s, PoolId poolId, AdjustTakerParams calldata p, address owner)
@@ -667,7 +641,7 @@ library PerpLogic {
         newRates.fundingPerDay = s.modules.funding.funding(newSpots, s.emas, newRates.lastMark);
 
         s.rates = newRates;
-        emit IPerp.RatesAndEmasRefreshed(newRates, newSpots, s.emas);
+        emit IPerp.RatesAndEmasRefreshed(newRates, newSpots.index, s.emas);
         // Capacity storage is written inside PerpUtilizationLogic.refresh; emit after rates so log order
         // matches Cumulatives → Rates → Capacity → position.
         emit IPerp.CapacityUpdated(s.cap);
@@ -905,10 +879,7 @@ library PerpLogic {
                              OPEN INTEREST AND SOLVENCY
     //////////////////////////////////////////////////////////////////////////*/
 
-    function accountBadDebt(PerpStorage storage s, uint256 posId, int256 equity)
-        internal
-        returns (uint256 remainingEquity)
-    {
+    function accountBadDebt(PerpStorage storage s, int256 equity) internal returns (uint256 remainingEquity) {
         if (equity >= 0) return equity.toUint256();
         remainingEquity = 0;
 
@@ -922,7 +893,7 @@ library PerpLogic {
         }
         if (badDebt <= insurance) {
             // fully insured losses still consume insurance, so event-only monitors need this
-            emit IPerp.BadDebtAccounted(posId, badDebt, badDebt, s.feeFund.insurance, s.solvencyState.badDebt);
+            emit IPerp.BadDebtAccounted(badDebt, badDebt, s.feeFund.insurance, s.solvencyState.badDebt);
             return 0;
         }
 
@@ -932,7 +903,7 @@ library PerpLogic {
         // `toUint128()` caps a single event and the checked `+=` caps the cumulative total. A revert at the
         // uint128 ceiling is strictly safer than a wrap, which would under-haircut later withdrawals.
         s.solvencyState.badDebt += uncovered.toUint128();
-        emit IPerp.BadDebtAccounted(posId, badDebt, insurance, 0, s.solvencyState.badDebt);
+        emit IPerp.BadDebtAccounted(badDebt, insurance, 0, s.solvencyState.badDebt);
     }
 
     function applyTakerSwapState(
@@ -1144,8 +1115,6 @@ library PerpLogic {
             s.ticks[tick].cumlFundingOppX96 = s.cumls.fundingX96;
             s.ticks[tick].cumlFundingDivSqrtPOppX192 = s.cumls.fundingDivSqrtPX192;
             s.ticks[tick].lpFeeGrowthOutsideX128 = s.cumls.lpFeeGrowthGlobalX128;
-            s.ticks[tick].longUtilFeeGrowthOutsideX128 = s.cumls.longUtilFeeGrowthGlobalX128;
-            s.ticks[tick].shortUtilFeeGrowthOutsideX128 = s.cumls.shortUtilFeeGrowthGlobalX128;
         }
 
         emit IPerp.TickInitialized(tick, s.ticks[tick].cumlFundingOppX96, s.ticks[tick].cumlFundingDivSqrtPOppX192);

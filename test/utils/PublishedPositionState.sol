@@ -25,38 +25,43 @@ library PublishedPositionState {
 
     function check(IPerp perp, uint256 posId, State memory beforeState, Vm.Log[] memory logs) internal view {
         State memory published = abi.decode(abi.encode(beforeState), (State));
+        int128 lastMarginDelta;
         // Fixed arrays skip unused ABI words in each event prefix.
         for (uint256 i; i < logs.length; ++i) {
             Vm.Log memory log = logs[i];
             if (log.emitter != address(perp)) continue;
             bytes32 sig = log.topics[0];
-            if (
-                sig == IPerp.MarginTransferred.selector || sig == IPerp.SwapFeesRemovedFromMargin.selector
+            if (sig == IPerp.MarginTransferred.selector) {
+                (lastMarginDelta, published.totalMargin) = abi.decode(log.data, (int128, uint128));
+            } else if (
+                sig == IPerp.SwapFeesRemovedFromMargin.selector
                     || sig == IPerp.UtilizationReserveRemovedFromMargin.selector
-            ) (, published.totalMargin) = abi.decode(log.data, (uint256, uint128));
+            ) {
+                (, published.totalMargin) = abi.decode(log.data, (uint256, uint128));
+            }
             if (log.topics.length < 2 || uint256(log.topics[1]) != posId) continue;
             if (sig == IPerp.PositionOwnerUpdated.selector) {
                 published.owner = address(uint160(uint256(log.topics[3])));
             } else if (sig == IPerp.MakerOpened.selector) {
                 (
-                    uint128 margin,
                     int24 lower,
                     int24 upper,
-                    uint128 liquidity,,
+                    uint128 liquidity,
                     BalanceDelta delta,
                     int256 base,
                     MakerFunding memory funding
-                ) = abi.decode(log.data, (uint128, int24, int24, uint128, uint256, BalanceDelta, int256, MakerFunding));
+                ) = abi.decode(log.data, (int24, int24, uint128, BalanceDelta, int256, MakerFunding));
                 published.maker.tickLower = lower;
                 published.maker.tickUpper = upper;
-                _applyPosition(published, margin, delta, base);
+                // The posted margin is the opening call's MarginTransferred deposit, emitted just before.
+                _applyPosition(published, uint128(lastMarginDelta), delta, base);
                 _applyMaker(published.maker, liquidity, funding);
             } else if (
                 sig == IPerp.MakerAdjusted.selector || sig == IPerp.MakerConverted.selector
                     || sig == IPerp.MakerClosed.selector
             ) {
-                (, BalanceDelta delta,, uint128 margin, uint128 liquidity, int256 base, MakerFunding memory funding) =
-                    abi.decode(log.data, (bytes32[6], BalanceDelta, int256, uint128, uint128, int256, MakerFunding));
+                (, BalanceDelta delta, uint128 margin, uint128 liquidity, int256 base, MakerFunding memory funding) =
+                    abi.decode(log.data, (bytes32[4], BalanceDelta, uint128, uint128, int256, MakerFunding));
                 _applyPosition(published, margin, delta, base);
                 _applyMaker(published.maker, liquidity, funding);
                 if (sig != IPerp.MakerAdjusted.selector) {
@@ -66,16 +71,18 @@ library PublishedPositionState {
                 if (sig == IPerp.MakerClosed.selector) published.position.delta = BalanceDelta.wrap(0);
             } else if (sig == IPerp.MakerBackstopped.selector) {
                 (, uint128 margin, BalanceDelta delta, uint128 liquidity, int256 base, MakerFunding memory funding) =
-                    abi.decode(log.data, (bytes32[6], uint128, BalanceDelta, uint128, int256, MakerFunding));
+                    abi.decode(log.data, (bytes32[4], uint128, BalanceDelta, uint128, int256, MakerFunding));
                 _applyPosition(published, margin, delta, base);
                 _applyMaker(published.maker, liquidity, funding);
             } else if (sig == IPerp.TakerOpened.selector) {
                 (uint128 margin, SwapResult memory receipt, int256 base) =
                     abi.decode(log.data, (uint128, SwapResult, int256));
-                _applyPosition(published, margin, receipt.delta, base);
+                // The event carries the posted margin; the position stores it net of the swap fees.
+                uint128 netMargin = uint128(uint256(int256(uint256(margin)) - receipt.totalFeeAmt));
+                _applyPosition(published, netMargin, receipt.delta, base);
             } else if (sig == IPerp.TakerAdjusted.selector || sig == IPerp.TakerClosed.selector) {
                 (, BalanceDelta delta, uint128 margin, int256 base) =
-                    abi.decode(log.data, (bytes32[12], BalanceDelta, uint128, int256));
+                    abi.decode(log.data, (bytes32[11], BalanceDelta, uint128, int256));
                 _applyPosition(published, margin, delta, base);
                 if (sig == IPerp.TakerClosed.selector) published.position.delta = BalanceDelta.wrap(0);
             } else if (sig == IPerp.TakerBackstopped.selector) {

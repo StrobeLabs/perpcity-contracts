@@ -34,7 +34,7 @@ contract UtilizationReserveHarness {
 
     function close(int128 perpDelta, int256 equity) external returns (uint256 remainingEquity) {
         uint256 insuranceCredit = PerpLogic.realizeReserve(s, 1, s.takers[1], perpDelta);
-        remainingEquity = PerpLogic.accountBadDebt(s, 1, equity);
+        remainingEquity = PerpLogic.accountBadDebt(s, equity);
         PerpLogic.removeReserveFromMargin(s, insuranceCredit);
         s.takers[1] = PerpLogic.currentTaker(s);
     }

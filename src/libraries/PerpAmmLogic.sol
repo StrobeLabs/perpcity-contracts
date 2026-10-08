@@ -65,8 +65,7 @@ library PerpAmmLogic {
                 protocolFeeAmt: 0,
                 creatorFeeAmt: 0,
                 insuranceFeeAmt: 0,
-                feeFundFeeAmt: 0,
-                badDebtRepaid: 0
+                feeFundFeeAmt: 0
             });
         }
 
@@ -128,8 +127,6 @@ library PerpAmmLogic {
         }
         (sr.protocolFeeAmt, sr.creatorFeeAmt, sr.insuranceFeeAmt, sr.feeFundFeeAmt) =
             accrueSwapFees(s, sr.delta.amount1().abs(), feeTotals.creatorFeeNumerator, feeTotals.insuranceFeeNumerator);
-        // Checked: feeFundFeeAmt is the live remainder after socialization, so it cannot exceed the nominal sum.
-        sr.badDebtRepaid = sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt - sr.feeFundFeeAmt;
 
         sr.totalFeeAmt = (sr.lpFeeAmt + sr.protocolFeeAmt + sr.creatorFeeAmt + sr.insuranceFeeAmt).toInt256();
     }

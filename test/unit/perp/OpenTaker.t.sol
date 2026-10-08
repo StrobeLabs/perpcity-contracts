@@ -23,7 +23,7 @@ contract OpenTakerTest is Base {
     Perp public perp;
     Position public maker1;
     bytes32 internal constant RATES_AND_EMAS_REFRESHED_TOPIC =
-        keccak256("RatesAndEmasRefreshed((int88,uint64,uint64,uint40,uint256),(uint128,uint128),(uint128,uint128))");
+        keccak256("RatesAndEmasRefreshed((int88,uint64,uint64,uint40,uint256),uint128,(uint128,uint128))");
 
     function setUp() public override {
         super.setUp();
@@ -176,7 +176,7 @@ contract OpenTakerTest is Base {
         Vm.Log[] memory entries = vm.getRecordedLogs();
         for (uint256 i = 0; i < entries.length; i++) {
             if (entries[i].topics[0] == RATES_AND_EMAS_REFRESHED_TOPIC) {
-                (,, refreshedEmas) = abi.decode(entries[i].data, (Rates, PricePair, PricePair));
+                (,, refreshedEmas) = abi.decode(entries[i].data, (Rates, uint128, PricePair));
             }
         }
 

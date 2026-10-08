@@ -672,7 +672,7 @@ contract AdminTest is Base {
     function _lastEmas(Vm.Log[] memory logs) internal pure returns (PricePair memory emas) {
         for (uint256 i = logs.length; i > 0; --i) {
             if (logs[i - 1].topics[0] == IPerp.RatesAndEmasRefreshed.selector) {
-                (,, emas) = abi.decode(logs[i - 1].data, (Rates, PricePair, PricePair));
+                (,, emas) = abi.decode(logs[i - 1].data, (Rates, uint128, PricePair));
                 return emas;
             }
         }

@@ -47,9 +47,7 @@ interface IPerp {
     /// Taker utilization and maker funding-correction checkpoints reset to current market cumulatives.
     event Abdicate(bytes4 indexed selector);
 
-    event BadDebtAccounted(
-        uint256 indexed posId, uint256 badDebt, uint256 insuranceConsumed, uint256 insuranceAfter, uint128 badDebtAfter
-    );
+    event BadDebtAccounted(uint256 badDebt, uint256 insuranceConsumed, uint256 insuranceAfter, uint128 badDebtAfter);
 
     event BeaconRecoveryUsed(address indexed oldBeacon, address indexed newBeacon);
 
@@ -63,35 +61,29 @@ interface IPerp {
 
     event LossSocialized(uint256 originalAmount, uint256 feeCharged, uint128 badDebtAfter);
 
-    /// @dev Fee fields are disjoint: checked subtraction gives swapLpFees = lpFees - longUtilFees - shortUtilFees.
-    /// The residual includes swap LP earnings and independent-flooring dust. Inventory, margin, liquidity and
-    /// funding checkpoints are post-action levels.
+    /// @dev lpFees is the combined swap-LP and utilization credit settled into margin. Inventory, margin, liquidity
+    /// and funding checkpoints are post-action levels.
     event MakerAdjusted(
         uint256 indexed posId,
         address indexed owner,
         int128 marginDelta,
         int128 liquidityDelta,
         int256 funding,
-        uint256 swapLpFees,
-        uint256 longUtilFees,
-        uint256 shortUtilFees,
+        uint256 lpFees,
         BalanceDelta delta,
-        int256 pnl,
         uint128 margin,
         uint128 liquidity,
         int256 lastCumlFundingX96,
         MakerFunding lastCumlFunding
     );
 
-    /// @dev Fee fields and post-action levels follow MakerAdjusted; delta is the preserved inventory.
+    /// @dev lpFees and post-action levels follow MakerAdjusted; delta is the preserved inventory.
     event MakerBackstopped(
         uint256 indexed posId,
         uint128 marginIn,
         address posRecipient,
         int256 funding,
-        uint256 swapLpFees,
-        uint256 longUtilFees,
-        uint256 shortUtilFees,
+        uint256 lpFees,
         uint128 margin,
         BalanceDelta delta,
         uint128 liquidity,
@@ -100,18 +92,15 @@ interface IPerp {
     );
 
     /// @dev Zero margin, liquidity and checkpoints after deletion; delta retains closing inventory.
-    /// Fee fields follow MakerAdjusted.
+    /// lpFees follows MakerAdjusted.
     event MakerClosed(
         uint256 indexed posId,
         address indexed owner,
         int128 marginDelta,
         int128 liquidityDelta,
         int256 funding,
-        uint256 swapLpFees,
-        uint256 longUtilFees,
-        uint256 shortUtilFees,
+        uint256 lpFees,
         BalanceDelta delta,
-        int256 pnl,
         uint128 margin,
         uint128 liquidity,
         int256 lastCumlFundingX96,
@@ -119,18 +108,15 @@ interface IPerp {
     );
 
     /// @dev Post-convert position levels; liquidity and maker funding checkpoints are zero.
-    /// Fee fields follow MakerAdjusted.
+    /// lpFees follows MakerAdjusted.
     event MakerConverted(
         uint256 indexed posId,
         address indexed owner,
         int128 marginDelta,
         int128 liquidityDelta,
         int256 funding,
-        uint256 swapLpFees,
-        uint256 longUtilFees,
-        uint256 shortUtilFees,
+        uint256 lpFees,
         BalanceDelta delta,
-        int256 pnl,
         uint128 margin,
         uint128 liquidity,
         int256 lastCumlFundingX96,
@@ -139,16 +125,14 @@ interface IPerp {
 
     event MakerLiquidated(uint256 indexed posId, address indexed feeRecipient, uint128 liquidityAmount, uint256 liqFee);
 
-    /// @dev owner is the recorded holder, margin is posted collateral, and markPrice is scaled by 2^96.
-    /// Inventory and funding checkpoints are post-open levels.
+    /// @dev owner is the recorded holder. Inventory and funding checkpoints are post-open levels. The posted margin
+    /// and admission mark are in the same call's MarginTransferred and RatesAndEmasRefreshed.
     event MakerOpened(
         uint256 indexed posId,
         address indexed owner,
-        uint128 margin,
         int24 tickLower,
         int24 tickUpper,
         uint128 liquidity,
-        uint256 markPrice,
         BalanceDelta delta,
         int256 lastCumlFundingX96,
         MakerFunding lastCumlFunding
@@ -170,8 +154,9 @@ interface IPerp {
 
     event ProtocolFeeSynced(uint256 protocolFee);
 
-    /// @dev `spots` is the `newSpots` pair the touch used; `lastMark` stays on `rates`.
-    event RatesAndEmasRefreshed(Rates rates, PricePair spots, PricePair emas);
+    /// @dev `index` is the beacon index the touch used, which composite beacons compose live; `lastMark` stays on
+    /// `rates`.
+    event RatesAndEmasRefreshed(Rates rates, uint128 index, PricePair emas);
 
     event SetBeacon(address indexed beacon);
 
@@ -241,8 +226,8 @@ interface IPerp {
 
     event TakerLiquidated(uint256 indexed posId, address indexed feeRecipient, uint128 perpAmount, uint256 liqFee);
 
-    /// @dev owner is the recorded holder; margin is net of swap fees. sr.delta is the new inventory,
-    /// and the funding checkpoint is the post-open level.
+    /// @dev owner is the recorded holder; margin is the posted collateral, stored net of sr.totalFeeAmt. sr.delta
+    /// is the new inventory, and the funding checkpoint is the post-open level.
     event TakerOpened(
         uint256 indexed posId, address indexed owner, uint128 margin, SwapResult sr, int256 lastCumlFundingX96
     );

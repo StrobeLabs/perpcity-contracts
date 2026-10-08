@@ -770,9 +770,7 @@ contract UtilizationTest is Base {
         uint256 first = _coldTouchGas();
         uint256 sameBlock = _coldTouchGas();
         assertLt(sameBlock, first, "same-block touch skips reward distribution");
-        // Parallel long/short util growth outside-writes add ~2 cold SSTOREs per crossed tick on top of
-        // the shared LP-fee outside update; keep headroom for ~60 in-band makers.
-        assertLt(first, 5_500_000);
+        assertLt(first, 3_000_000);
         assertLt(sameBlock, 1_000_000);
     }
 

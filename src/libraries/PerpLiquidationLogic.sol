@@ -8,7 +8,6 @@ import {Maker, MakerFunding, PerpStorage, Position, Snapshot, SwapResult, Taker}
 import {PerpLogic} from "./PerpLogic.sol";
 import {PerpAmmLogic} from "./PerpAmmLogic.sol";
 import {PerpFundingLogic} from "./PerpFundingLogic.sol";
-import {PerpUtilizationLogic} from "./PerpUtilizationLogic.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
@@ -57,7 +56,6 @@ library PerpLiquidationLogic {
         int256 funding = PerpLogic.makerFundingAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
         uint256 lpFeeGrowthInsideX128 = PerpLogic.lpFeeGrowthInside(s, maker.tickLower, maker.tickUpper, snap.tick);
         uint256 lpFees = PerpLogic.makerLpFeesAccrued(maker, lpFeeGrowthInsideX128);
-        (uint256 longUtilFees, uint256 shortUtilFees) = PerpUtilizationLogic.utilFeesAccrued(s, maker, snap.tick);
 
         Delta delta = PerpAmmLogic.modifyLiquidity(posId, maker.tickLower, maker.tickUpper, -liquidityAmount.toInt128());
 
@@ -78,8 +76,6 @@ library PerpLiquidationLogic {
         maker.lastCumlFunding = makerFunding;
         maker.lastFundingCorrectionX128 = s.cumls.fundingCorrectionX128;
         maker.lastLpFeeGrowthInsideX128 = lpFeeGrowthInsideX128;
-        (maker.lastLongUtilFeeGrowthInsideX128, maker.lastShortUtilFeeGrowthInsideX128) =
-            PerpUtilizationLogic.utilFeeGrowthInside(s, maker.tickLower, maker.tickUpper, snap.tick);
 
         // The residual a full removal would leave, marked as a taker (both legs); partial removals at this price
         // leave it unchanged.
@@ -108,9 +104,6 @@ library PerpLiquidationLogic {
         liqFeeAmt = PerpLogic.capLiqFee(liqFeeAmt.toUint256(), feeCapEquity).toInt256();
         int256 netMargin = marginBeforeLiqFee - liqFeeAmt;
 
-        // Disjoint fee parts of the combined LP+util credit settled into margin this action.
-        uint256 swapLpFees = lpFees - longUtilFees - shortUtilFees;
-
         if (maker.liquidity != 0) {
             require(netMargin >= 0, Errors.NegativeMargin());
             pos.margin = netMargin.toUint256().toUint128();
@@ -127,11 +120,8 @@ library PerpLiquidationLogic {
                 0,
                 0,
                 funding,
-                swapLpFees,
-                longUtilFees,
-                shortUtilFees,
+                lpFees,
                 pos.delta,
-                pnlAfter,
                 pos.margin,
                 maker.liquidity,
                 pos.lastCumlFundingX96,
@@ -162,38 +152,20 @@ library PerpLiquidationLogic {
                 0,
                 0,
                 funding,
-                swapLpFees,
-                longUtilFees,
-                shortUtilFees,
+                lpFees,
                 pos.delta,
-                residualPnl,
                 pos.margin,
                 0,
                 pos.lastCumlFundingX96,
                 MakerFunding(0, 0, 0)
             );
         } else {
-            uint256 remainingEquity = PerpLogic.accountBadDebt(s, posId, netMargin + pos.delta.amount1());
+            uint256 remainingEquity = PerpLogic.accountBadDebt(s, netMargin + pos.delta.amount1());
             pos.margin = remainingEquity.toUint128();
             PerpLogic.transferMargin(s, -pos.margin.toInt128(), owner);
             burn = true;
             PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
-            emit IPerp.MakerClosed(
-                posId,
-                owner,
-                0,
-                0,
-                funding,
-                swapLpFees,
-                longUtilFees,
-                shortUtilFees,
-                pos.delta,
-                residualPnl,
-                0,
-                0,
-                0,
-                MakerFunding(0, 0, 0)
-            );
+            emit IPerp.MakerClosed(posId, owner, 0, 0, funding, lpFees, pos.delta, 0, 0, 0, MakerFunding(0, 0, 0));
             delete s.positions[posId];
         }
         if (maker.liquidity == 0) delete s.makers[posId];
@@ -224,7 +196,6 @@ library PerpLiquidationLogic {
         int256 funding = PerpLogic.makerFundingAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
         uint256 lpFeeGrowthInsideX128 = PerpLogic.lpFeeGrowthInside(s, maker.tickLower, maker.tickUpper, snap.tick);
         uint256 lpFees = PerpLogic.makerLpFeesAccrued(maker, lpFeeGrowthInsideX128);
-        (uint256 longUtilFees, uint256 shortUtilFees) = PerpUtilizationLogic.utilFeesAccrued(s, maker, snap.tick);
 
         int256 marginBefore = pos.margin.toInt256() + lpFees.toInt256() - funding;
         pos.margin = (marginBefore + marginIn.toInt256()).toUint256().toUint128();
@@ -233,8 +204,6 @@ library PerpLiquidationLogic {
         maker.lastCumlFunding = makerFunding;
         maker.lastFundingCorrectionX128 = s.cumls.fundingCorrectionX128;
         maker.lastLpFeeGrowthInsideX128 = lpFeeGrowthInsideX128;
-        (maker.lastLongUtilFeeGrowthInsideX128, maker.lastShortUtilFeeGrowthInsideX128) =
-            PerpUtilizationLogic.utilFeeGrowthInside(s, maker.tickLower, maker.tickUpper, snap.tick);
 
         (uint256 val, int256 pnl) =
             PerpLogic.valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
@@ -248,15 +217,12 @@ library PerpLiquidationLogic {
 
         PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
         PerpLogic.transferMargin(s, marginIn.toInt128(), address(this));
-        uint256 swapLpFees = lpFees - longUtilFees - shortUtilFees;
         emit IPerp.MakerBackstopped(
             posId,
             marginIn,
             posRecipient,
             funding,
-            swapLpFees,
-            longUtilFees,
-            shortUtilFees,
+            lpFees,
             pos.margin,
             pos.delta,
             maker.liquidity,
@@ -354,7 +320,7 @@ library PerpLiquidationLogic {
             // The written-off perp remainder no longer belongs to an active position.
             PerpFundingLogic.changeBase(s.fundingState, -netDelta.amount0());
             // pnlAfter charges any written-off remainder at mark.
-            uint256 remainingEquity = PerpLogic.accountBadDebt(s, posId, netMargin + pnlAfter);
+            uint256 remainingEquity = PerpLogic.accountBadDebt(s, netMargin + pnlAfter);
             PerpLogic.removeSwapFeesFromMargin(s, sr);
             PerpLogic.removeReserveFromMargin(s, reserveCredit);
             PerpLogic.closeTaker(s, owner, posId, remainingEquity);
