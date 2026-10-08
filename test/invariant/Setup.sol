@@ -79,7 +79,8 @@ abstract contract Setup is Hevm, SwapFeeUtils {
             address(accountingTokenImplementation),
             protocolFeeManager,
             TEST_PERP_GUARD_HOOK,
-            address(new WithdrawalController())
+            address(new WithdrawalController()),
+            address(new Perp())
         );
         _etchWithConstructor(type(PerpGuardHook).creationCode, abi.encode(address(perpFactory)), TEST_PERP_GUARD_HOOK);
 

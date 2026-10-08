@@ -10,6 +10,9 @@ interface IProtocolFeeManager {
     /// @notice Thrown when the protocol fee is set too high.
     error ProtocolFeeTooHigh();
 
+    /// @notice The protocol owner: sets and collects the protocol fee and selects the implementation for new markets.
+    function owner() external view returns (address);
+
     /// @notice Returns whether the caller is authorized to collect protocol fees.
     /// @param caller The caller to check.
     function canCollectProtocolFees(address caller) external view returns (bool);

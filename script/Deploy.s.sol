@@ -4,6 +4,7 @@ pragma solidity 0.8.30;
 import {Script} from "forge-std/Script.sol";
 import {ModuleRegistry} from "../src/ModuleRegistry.sol";
 import {IModuleRegistry} from "../src/interfaces/IModuleRegistry.sol";
+import {Perp} from "../src/Perp.sol";
 import {PerpFactory} from "../src/PerpFactory.sol";
 import {PerpGuardHook} from "../src/PerpGuardHook.sol";
 import {ProtocolFeeManager} from "../src/ProtocolFeeManager.sol";
@@ -60,10 +61,15 @@ contract Deploy is Script {
     uint160 internal constant REQUIRED_HOOK_FLAGS = 0x2AA0;
     uint160 internal constant ALL_HOOK_MASK = (1 << 14) - 1;
 
-    function run() public {
+    /// @notice Deploys the modules, protocol contracts, Perp implementation, factory, and guard hook.
+    /// @return perpFactory The factory new markets are created through.
+    /// @return perpGuardHook The hook bound to that factory.
+    /// @return perpImplementation The implementation new markets start on.
+    function run() public returns (PerpFactory perpFactory, PerpGuardHook perpGuardHook, Perp perpImplementation) {
         vm.startBroadcast();
+        (, address broadcaster,) = vm.readCallers();
 
-        ModuleRegistry moduleRegistry = new ModuleRegistry(msg.sender);
+        ModuleRegistry moduleRegistry = new ModuleRegistry(broadcaster);
 
         Pricing pricing = new Pricing(OWNER, MAX_PREMIUM_RATIO);
         Funding funding = new Funding(OWNER, FUNDING_MAX_PER_DAY_PERCENT, FUNDING_RATE_MULTIPLIER);
@@ -101,6 +107,8 @@ contract Deploy is Script {
 
         AccountingToken accountingTokenImpl = new AccountingToken();
         WithdrawalController withdrawalControllerImpl = new WithdrawalController();
+        // Deployed before predicting the factory address so the nonce prediction holds.
+        perpImplementation = new Perp();
 
         // PerpCity's own market governor: OWNER may propose and cancel, execution is open (anyone may execute
         // a matured operation), and no optional external admin is granted - the timelock administers itself,
@@ -114,15 +122,19 @@ contract Deploy is Script {
             new TimelockController(GOVERNOR_TIMELOCK_DELAY, proposers, executors, address(0));
         ProtocolFeeManager protocolFeeManager = new ProtocolFeeManager(OWNER);
 
-        address predictedFactory = vm.computeCreateAddress(msg.sender, vm.getNonce(msg.sender));
+        address predictedFactory = vm.computeCreateAddress(broadcaster, vm.getNonce(broadcaster));
         (address perpGuardHookAddress, bytes32 hookSalt) = _findHookSalt(predictedFactory);
 
-        PerpFactory perpFactory = new PerpFactory(
-            address(accountingTokenImpl), protocolFeeManager, perpGuardHookAddress, address(withdrawalControllerImpl)
+        perpFactory = new PerpFactory(
+            address(accountingTokenImpl),
+            protocolFeeManager,
+            perpGuardHookAddress,
+            address(withdrawalControllerImpl),
+            address(perpImplementation)
         );
         require(address(perpFactory) == predictedFactory, "wrong predicted factory");
 
-        PerpGuardHook perpGuardHook = new PerpGuardHook{salt: hookSalt}(address(perpFactory));
+        perpGuardHook = new PerpGuardHook{salt: hookSalt}(address(perpFactory));
         require(address(perpGuardHook) == perpGuardHookAddress, "wrong guard hook address");
         require(perpGuardHook.PERP_FACTORY() == address(perpFactory), "wrong guard hook factory");
 
@@ -133,6 +145,7 @@ contract Deploy is Script {
         console2.log("marginRatios", address(marginRatios));
         console2.log("priceImpact", address(priceImpact));
         console2.log("withdrawalControllerImpl", address(withdrawalControllerImpl));
+        console2.log("perpImplementation", address(perpImplementation));
         console2.log("marketGovernor", address(marketGovernor));
         console2.log("perpFactory", address(perpFactory));
         console2.log("perpGuardHook", address(perpGuardHook));

@@ -17,14 +17,19 @@ contract ProtocolFeeManager is IProtocolFeeManager, Ownable {
                                     CONSTRUCTOR
     //////////////////////////////////////////////////////////////////////////*/
 
-    constructor(address owner) {
-        _initializeOwner(owner);
+    constructor(address initialOwner) {
+        _initializeOwner(initialOwner);
         emit ProtocolFeeSet(0);
     }
 
     /*//////////////////////////////////////////////////////////////////////////
                                     PROTOCOL FEE
     //////////////////////////////////////////////////////////////////////////*/
+
+    /// @inheritdoc IProtocolFeeManager
+    function owner() public view override(IProtocolFeeManager, Ownable) returns (address) {
+        return super.owner();
+    }
 
     /// @inheritdoc IProtocolFeeManager
     function canCollectProtocolFees(address caller) external view override returns (bool) {

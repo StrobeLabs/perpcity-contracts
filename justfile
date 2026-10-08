@@ -157,6 +157,14 @@ benchmark *args:
 benchmark-compare:
     node benchmark/scripts/compare.js
 
+# Before upgrading markets: the Perp layout must only append to script/storage-layout/Perp.json (deployed layout)
+check-storage-layout:
+    node script/check-storage-layout.js
+
+# After deploying an implementation: refresh the snapshot
+storage-layout-snapshot:
+    forge inspect src/Perp.sol:Perp storage-layout --json --skip 'test/**' --skip 'script/**' > script/storage-layout/Perp.json
+
 invariant:
     just _echidna_run
 

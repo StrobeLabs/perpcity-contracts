@@ -311,7 +311,7 @@ abstract contract HandlerBase is FlowAccounting, StdUtils {
 
     /// @dev The Perp's currency1 claim balance; unlockCallback settles every pool delta against it.
     function _claim1() internal view returns (uint256) {
-        return POOL_MANAGER.balanceOf(address(perp), perp.CURRENCY_1().toId());
+        return POOL_MANAGER.balanceOf(address(perp), perp.currency1().toId());
     }
 
     function _boundTick(int24 raw) internal pure returns (int24) {

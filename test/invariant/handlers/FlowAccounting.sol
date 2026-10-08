@@ -114,8 +114,8 @@ abstract contract FlowAccounting is Setup {
         }
         (f.tick, f.sqrtPrice,, f.liquidity) = perp.poolState();
         (f.cFeeRate, f.insFeeRate,) = perp.modules().fees.fees(f.liquidity, PricePair(0, 0), PricePair(0, 0));
-        f.claim0 = POOL_MANAGER.balanceOf(address(perp), perp.CURRENCY_0().toId());
-        f.claim1 = POOL_MANAGER.balanceOf(address(perp), perp.CURRENCY_1().toId());
+        f.claim0 = POOL_MANAGER.balanceOf(address(perp), perp.currency0().toId());
+        f.claim1 = POOL_MANAGER.balanceOf(address(perp), perp.currency1().toId());
         SolvencyState memory s = perp.solvencyState();
         FeeFund memory fees = perp.feeFund();
         (f.margin, f.debt, f.insurance) = (s.totalMargin, s.badDebt, fees.insurance);
@@ -128,8 +128,8 @@ abstract contract FlowAccounting is Setup {
         else store.recordUsdcOut(fundedWallets - f.wallets);
         if (f.selector == bytes4(0)) return;
 
-        int256 d0 = int256(POOL_MANAGER.balanceOf(address(perp), perp.CURRENCY_0().toId())) - int256(f.claim0);
-        int256 d1 = int256(POOL_MANAGER.balanceOf(address(perp), perp.CURRENCY_1().toId())) - int256(f.claim1);
+        int256 d0 = int256(POOL_MANAGER.balanceOf(address(perp), perp.currency0().toId())) - int256(f.claim0);
+        int256 d1 = int256(POOL_MANAGER.balanceOf(address(perp), perp.currency1().toId())) - int256(f.claim1);
         bool swap = f.selector == Perp.openTaker.selector || f.selector == Perp.adjustTaker.selector
             || f.selector == Perp.liquidateTaker.selector;
         if (f.selector == Perp.donate.selector) {
@@ -307,14 +307,14 @@ abstract contract FlowAccounting is Setup {
         bool sell = endSqrt < startSqrt;
         while (true) {
             (int24 next, bool initialized) =
-                PerpAmmLogic.nextInitializedTickWithinOneWord(perp.POOL_ID(), tick, sell, BitmapCache(0, 0));
+                PerpAmmLogic.nextInitializedTickWithinOneWord(perp.poolId(), tick, sell, BitmapCache(0, 0));
             bool last = sell ? next <= endTick : next > endTick;
             uint160 sqrt = last ? endSqrt : TickMath.getSqrtPriceAtTick(next);
             (,, uint24 rate) = perp.modules().fees.fees(liquidity, PricePair(0, 0), PricePair(0, 0));
             fee += SqrtPriceMath.getAmount1Delta(startSqrt, sqrt, liquidity, !sell).fullMulDivUp(rate, E6);
             if (last) break;
             if (initialized) {
-                (, int128 net) = StateLibrary.getTickLiquidity(POOL_MANAGER, perp.POOL_ID(), next);
+                (, int128 net) = StateLibrary.getTickLiquidity(POOL_MANAGER, perp.poolId(), next);
                 liquidity = uint128(uint256(int256(uint256(liquidity)) + (sell ? -int256(net) : int256(net))));
             }
             startSqrt = sqrt;

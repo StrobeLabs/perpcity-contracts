@@ -40,6 +40,8 @@ import {PerpLiquidationLogic} from "./libraries/PerpLiquidationLogic.sol";
 import {PerpMakerLogic} from "./libraries/PerpMakerLogic.sol";
 import {PerpAmmLogic} from "./libraries/PerpAmmLogic.sol";
 import {Ownable} from "@solady/src/auth/Ownable.sol";
+import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
+import {UUPSUpgradeable} from "@openzeppelin/contracts/proxy/utils/UUPSUpgradeable.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
@@ -89,6 +91,11 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// for this market; that guarantee has no timelock equivalent, so it stays here. The EMA window and the
 /// beacon-staleness latency are instead owner-set (setEmaWindow / setLatency), immediate and untimelocked.
 ///
+/// @dev UPGRADES
+/// Markets are ERC-1967 proxies of one locked Perp implementation (UUPS). The owner upgrades immediately through
+/// upgradeToAndCall; the governor can abdicate that selector to freeze the code. Former immutables live in proxy
+/// storage, and new implementations may only append storage fields.
+///
 /// @dev FEES
 /// Creator and protocol fees accrue in this contract. Creator fees are governed by the fee module. The protocol fee is
 /// cached from the ProtocolFeeManager and can be refreshed with syncProtocolFee().
@@ -113,13 +120,7 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// the zero address disables routing. The governor - a per-market delayed authority supplied by the market
 /// creator - can rotate the controller and loosen its protections; the market owner (the controller's
 /// guardian) can only restrict. See WithdrawalController for the full trust model.
-contract Perp is IPerp, IUnlockCallback, Ownable {
-    IProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER;
-    PoolId public immutable POOL_ID;
-    Currency public immutable CURRENCY_0;
-    Currency public immutable CURRENCY_1;
-    IHooks public immutable HOOKS;
-
+contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable {
     /// @dev Storage for the Perp market.
     PerpStorage internal _s;
 
@@ -128,6 +129,17 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
 
     /// @dev Governed functions permanently disabled for this market; see abdicate().
     mapping(bytes4 => bool) public abdicated;
+
+    /// @inheritdoc IPerp
+    IProtocolFeeManager public override protocolFeeManager;
+    /// @inheritdoc IPerp
+    PoolId public override poolId;
+    /// @inheritdoc IPerp
+    Currency public override currency0;
+    /// @inheritdoc IPerp
+    Currency public override currency1;
+    /// @inheritdoc IPerp
+    IHooks public override hooks;
 
     /*//////////////////////////////////////////////////////////////////////////
                                      MODIFIERS
@@ -147,11 +159,18 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     }
 
     /*//////////////////////////////////////////////////////////////////////////
-                                    CONSTRUCTOR
+                             CONSTRUCTOR AND INITIALIZER
     //////////////////////////////////////////////////////////////////////////*/
 
-    constructor(
-        IProtocolFeeManager protocolFeeManager,
+    /// @dev Locks the implementation; markets initialize through their proxies.
+    /// @custom:oz-upgrades-unsafe-allow constructor
+    constructor() {
+        _disableInitializers();
+    }
+
+    /// @inheritdoc IPerp
+    function initialize(
+        IProtocolFeeManager _protocolFeeManager,
         uint256 _protocolFee,
         address _owner,
         address _governor,
@@ -161,13 +180,13 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         uint24 _emaWindow,
         uint32 _latency,
         uint128 index
-    ) {
+    ) external initializer onlyProxy {
         require(_governor != address(0), Errors.ZeroAddress());
 
-        (CURRENCY_0, CURRENCY_1) = (_poolKey.currency0, _poolKey.currency1);
-        HOOKS = _poolKey.hooks;
-        POOL_ID = _poolKey.toId();
-        PROTOCOL_FEE_MANAGER = protocolFeeManager;
+        (currency0, currency1) = (_poolKey.currency0, _poolKey.currency1);
+        hooks = _poolKey.hooks;
+        poolId = _poolKey.toId();
+        protocolFeeManager = _protocolFeeManager;
 
         _s.emas = PricePair({ammPrice: index, index: index});
         _s.emaWindow = _emaWindow;
@@ -269,13 +288,13 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
 
     /// @inheritdoc IPerp
     function poolKey() public view returns (PoolKey memory) {
-        return PoolKey({currency0: CURRENCY_0, currency1: CURRENCY_1, fee: 0, tickSpacing: TICK_SPACING, hooks: HOOKS});
+        return PoolKey({currency0: currency0, currency1: currency1, fee: 0, tickSpacing: TICK_SPACING, hooks: hooks});
     }
 
     /// @inheritdoc IPerp
     function poolState() external view returns (int24 tick, uint160 sqrtPrice, uint256 ammPrice, uint128 liquidity) {
-        (tick, sqrtPrice, ammPrice) = PerpAmmLogic.poolState(POOL_ID);
-        liquidity = StateLibrary.getLiquidity(POOL_MANAGER, POOL_ID);
+        (tick, sqrtPrice, ammPrice) = PerpAmmLogic.poolState(poolId);
+        liquidity = StateLibrary.getLiquidity(POOL_MANAGER, poolId);
     }
 
     /// @inheritdoc IPerp
@@ -286,7 +305,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     /// @inheritdoc IPerp
     function previewPosition(uint256 posId) external view returns (PositionPreview memory) {
         require(_positionExists(posId), Errors.PositionDoesNotExist());
-        return PerpPreviewLogic.previewPosition(_s, POOL_ID, posId);
+        return PerpPreviewLogic.previewPosition(_s, poolId, posId);
     }
 
     /// @inheritdoc IPerp
@@ -338,7 +357,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         _checkDeadline(params.deadline);
         _validateMarginInput(params.margin);
         require(params.holder != address(0), Errors.ZeroAddress());
-        posId = PerpMakerLogic.openMaker(_s, POOL_ID, params);
+        posId = PerpMakerLogic.openMaker(_s, poolId, params);
         _updatePositionOwner(posId, address(0), params.holder);
     }
 
@@ -348,7 +367,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         address posOwner = _positionOwner(params.posId);
         require(msg.sender == posOwner, Errors.UnauthorizedCaller());
         require(_s.makers[params.posId].liquidity != 0, Errors.NonMakerPosition());
-        bool closed = PerpMakerLogic.adjustMaker(_s, POOL_ID, params, posOwner);
+        bool closed = PerpMakerLogic.adjustMaker(_s, poolId, params, posOwner);
         if (closed) _updatePositionOwner(params.posId, posOwner, address(0));
     }
 
@@ -358,7 +377,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         address posOwner = _positionOwner(params.posId);
         require(msg.sender == posOwner, Errors.UnauthorizedCaller());
         require(_s.makers[params.posId].liquidity != 0, Errors.NonMakerPosition());
-        PerpMakerLogic.moveMaker(_s, POOL_ID, params, posOwner);
+        PerpMakerLogic.moveMaker(_s, poolId, params, posOwner);
     }
 
     /// @inheritdoc IPerp
@@ -367,7 +386,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         address posOwner = _positionOwner(posId);
         require(_s.makers[posId].liquidity != 0, Errors.NonMakerPosition());
         bool closed =
-            PerpLiquidationLogic.liquidateMaker(_s, POOL_ID, posId, posOwner, liquidationFeeRecipient, liquidityAmount);
+            PerpLiquidationLogic.liquidateMaker(_s, poolId, posId, posOwner, liquidationFeeRecipient, liquidityAmount);
         if (closed) _updatePositionOwner(posId, posOwner, address(0));
     }
 
@@ -382,7 +401,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         address posOwner = _positionOwner(posId);
         require(positionRecipient != address(0), Errors.ZeroAddress());
         require(_s.makers[posId].liquidity != 0, Errors.NonMakerPosition());
-        PerpLiquidationLogic.backstopMaker(_s, POOL_ID, posId, marginIn, positionRecipient);
+        PerpLiquidationLogic.backstopMaker(_s, poolId, posId, marginIn, positionRecipient);
         if (positionRecipient != posOwner) _updatePositionOwner(posId, posOwner, positionRecipient);
     }
 
@@ -395,7 +414,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         _checkDeadline(params.deadline);
         _validateMarginInput(params.margin);
         require(params.holder != address(0), Errors.ZeroAddress());
-        posId = PerpLogic.openTaker(_s, POOL_ID, params);
+        posId = PerpLogic.openTaker(_s, poolId, params);
         _updatePositionOwner(posId, address(0), params.holder);
     }
 
@@ -406,7 +425,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         require(msg.sender == posOwner, Errors.UnauthorizedCaller());
         require(_s.makers[params.posId].liquidity == 0, Errors.NonTakerPosition());
         if (params.reduceOnly) _checkReduceOnly(_s.positions[params.posId].delta.amount0(), params.perpDelta);
-        bool closed = PerpLogic.adjustTaker(_s, POOL_ID, params, posOwner);
+        bool closed = PerpLogic.adjustTaker(_s, poolId, params, posOwner);
         if (closed) _updatePositionOwner(params.posId, posOwner, address(0));
     }
 
@@ -416,7 +435,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         address posOwner = _positionOwner(posId);
         require(_s.makers[posId].liquidity == 0, Errors.NonTakerPosition());
         bool closed =
-            PerpLiquidationLogic.liquidateTaker(_s, POOL_ID, posId, posOwner, liquidationFeeRecipient, perpAmount);
+            PerpLiquidationLogic.liquidateTaker(_s, poolId, posId, posOwner, liquidationFeeRecipient, perpAmount);
         if (closed) _updatePositionOwner(posId, posOwner, address(0));
     }
 
@@ -431,7 +450,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         address posOwner = _positionOwner(posId);
         require(positionRecipient != address(0), Errors.ZeroAddress());
         require(_s.makers[posId].liquidity == 0, Errors.NonTakerPosition());
-        PerpLiquidationLogic.backstopTaker(_s, POOL_ID, posId, marginIn, positionRecipient);
+        PerpLiquidationLogic.backstopTaker(_s, poolId, posId, marginIn, positionRecipient);
         if (positionRecipient != posOwner) _updatePositionOwner(posId, posOwner, positionRecipient);
     }
 
@@ -441,7 +460,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
 
     /// @inheritdoc IPerp
     function touch() external {
-        PerpLogic.touch(_s, POOL_ID);
+        PerpLogic.touch(_s, poolId);
     }
 
     /// @inheritdoc IPerp
@@ -457,7 +476,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
 
     /// @inheritdoc IPerp
     function collectProtocolFees(address recipient) external {
-        require(PROTOCOL_FEE_MANAGER.canCollectProtocolFees(msg.sender), Errors.UnauthorizedCaller());
+        require(protocolFeeManager.canCollectProtocolFees(msg.sender), Errors.UnauthorizedCaller());
         uint80 protocolFees = _s.feeFund.protocolFees;
         _s.feeFund.protocolFees = 0;
         PerpLogic.releasePayout(_s.withdrawalController, recipient, protocolFees);
@@ -466,7 +485,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
 
     /// @inheritdoc IPerp
     function syncProtocolFee() external {
-        _s.protocolFee = PROTOCOL_FEE_MANAGER.protocolFee();
+        _s.protocolFee = protocolFeeManager.protocolFee();
         emit ProtocolFeeSynced(_s.protocolFee);
     }
 
@@ -492,9 +511,9 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
     /// @inheritdoc IPerp
     function setEmaWindow(uint24 newEmaWindow) external onlyOwner {
         require(newEmaWindow != 0, Errors.EmaWindowTooLow());
-        Snapshot memory snap = PerpLogic.accrue(_s, POOL_ID);
+        Snapshot memory snap = PerpLogic.accrue(_s, poolId);
         _s.emaWindow = newEmaWindow;
-        PerpLogic.refreshRatesAndEmas(_s, POOL_ID, snap.spots, snap.emas);
+        PerpLogic.refreshRatesAndEmas(_s, poolId, snap.spots, snap.emas);
         emit SetEmaWindow(newEmaWindow);
     }
 
@@ -512,6 +531,9 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         _s.permissionlessDonationsEnabled = enabled;
         emit PermissionlessDonationsEnabledSet(enabled);
     }
+
+    /// @dev Owner-only and immediate. A governor abdication of upgradeToAndCall freezes the code permanently.
+    function _authorizeUpgrade(address) internal view override onlyOwner notAbdicated {}
 
     /*//////////////////////////////////////////////////////////////////////////
                                       GOVERNOR
@@ -541,27 +563,27 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         uint128 indexToUse = ok ? abi.decode(data, (uint128)) : incomingIndex;
         if (!ok) emit BeaconRecoveryUsed(address(outgoingBeacon), address(newBeacon));
 
-        Snapshot memory snap = PerpLogic.accrue(_s, POOL_ID, indexToUse);
+        Snapshot memory snap = PerpLogic.accrue(_s, poolId, indexToUse);
 
         _s.modules.beacon = newBeacon;
         snap.spots.index = incomingIndex;
-        PerpLogic.refreshRatesAndEmas(_s, POOL_ID, snap.spots, snap.emas);
+        PerpLogic.refreshRatesAndEmas(_s, poolId, snap.spots, snap.emas);
         emit SetBeacon(address(newBeacon));
     }
 
     /// @inheritdoc IPerp
     function setFeesModule(IFees newFees) external onlyGovernor notAbdicated {
-        Snapshot memory snap = PerpLogic.accrue(_s, POOL_ID);
+        Snapshot memory snap = PerpLogic.accrue(_s, poolId);
         _s.modules.fees = newFees;
-        PerpLogic.refreshRatesAndEmas(_s, POOL_ID, snap.spots, snap.emas);
+        PerpLogic.refreshRatesAndEmas(_s, poolId, snap.spots, snap.emas);
         emit SetFeesModule(address(newFees));
     }
 
     /// @inheritdoc IPerp
     function setFundingModule(IFunding newFunding) external onlyGovernor notAbdicated {
-        Snapshot memory snap = PerpLogic.accrue(_s, POOL_ID);
+        Snapshot memory snap = PerpLogic.accrue(_s, poolId);
         _s.modules.funding = newFunding;
-        PerpLogic.refreshRatesAndEmas(_s, POOL_ID, snap.spots, snap.emas);
+        PerpLogic.refreshRatesAndEmas(_s, poolId, snap.spots, snap.emas);
         emit SetFundingModule(address(newFunding));
     }
 
@@ -574,25 +596,25 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
 
     /// @inheritdoc IPerp
     function setMarginRatiosModule(IMarginRatios newMarginRatios) external onlyGovernor notAbdicated {
-        Snapshot memory snap = PerpLogic.accrue(_s, POOL_ID);
+        Snapshot memory snap = PerpLogic.accrue(_s, poolId);
         _s.modules.marginRatios = newMarginRatios;
-        PerpLogic.refreshRatesAndEmas(_s, POOL_ID, snap.spots, snap.emas);
+        PerpLogic.refreshRatesAndEmas(_s, poolId, snap.spots, snap.emas);
         emit SetMarginRatiosModule(address(newMarginRatios));
     }
 
     /// @inheritdoc IPerp
     function setPriceImpactModule(IPriceImpact newPriceImpact) external onlyGovernor notAbdicated {
-        Snapshot memory snap = PerpLogic.accrue(_s, POOL_ID);
+        Snapshot memory snap = PerpLogic.accrue(_s, poolId);
         _s.modules.priceImpact = newPriceImpact;
-        PerpLogic.refreshRatesAndEmas(_s, POOL_ID, snap.spots, snap.emas);
+        PerpLogic.refreshRatesAndEmas(_s, poolId, snap.spots, snap.emas);
         emit SetPriceImpactModule(address(newPriceImpact));
     }
 
     /// @inheritdoc IPerp
     function setPricingModule(IPricing newPricing) external onlyGovernor notAbdicated {
-        Snapshot memory snap = PerpLogic.accrue(_s, POOL_ID);
+        Snapshot memory snap = PerpLogic.accrue(_s, poolId);
         _s.modules.pricing = newPricing;
-        PerpLogic.refreshRatesAndEmas(_s, POOL_ID, snap.spots, snap.emas);
+        PerpLogic.refreshRatesAndEmas(_s, poolId, snap.spots, snap.emas);
         emit SetPricingModule(address(newPricing));
     }
 
@@ -637,11 +659,11 @@ contract Perp is IPerp, IUnlockCallback, Ownable {
         int256 currency0Delta = balanceDelta.amount0();
         int256 currency1Delta = balanceDelta.amount1();
 
-        if (currency0Delta > 0) POOL_MANAGER.mint(address(this), CURRENCY_0.toId(), uint256(currency0Delta));
-        else if (currency0Delta < 0) POOL_MANAGER.burn(address(this), CURRENCY_0.toId(), uint256(-currency0Delta));
+        if (currency0Delta > 0) POOL_MANAGER.mint(address(this), currency0.toId(), uint256(currency0Delta));
+        else if (currency0Delta < 0) POOL_MANAGER.burn(address(this), currency0.toId(), uint256(-currency0Delta));
 
-        if (currency1Delta > 0) POOL_MANAGER.mint(address(this), CURRENCY_1.toId(), uint256(currency1Delta));
-        else if (currency1Delta < 0) POOL_MANAGER.burn(address(this), CURRENCY_1.toId(), uint256(-currency1Delta));
+        if (currency1Delta > 0) POOL_MANAGER.mint(address(this), currency1.toId(), uint256(currency1Delta));
+        else if (currency1Delta < 0) POOL_MANAGER.burn(address(this), currency1.toId(), uint256(-currency1Delta));
 
         return action == MODIFY_LIQUIDITY ? abi.encode(balanceDelta, feeDelta) : abi.encode(balanceDelta);
     }

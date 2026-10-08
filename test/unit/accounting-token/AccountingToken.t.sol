@@ -19,8 +19,8 @@ contract AccountingTokenTest is Base {
                 PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
             )
         );
-        currency0 = AccountingToken(Currency.unwrap(perp.CURRENCY_0()));
-        currency1 = AccountingToken(Currency.unwrap(perp.CURRENCY_1()));
+        currency0 = AccountingToken(Currency.unwrap(perp.currency0()));
+        currency1 = AccountingToken(Currency.unwrap(perp.currency1()));
     }
 
     function test_initialize_Reverts_AlreadyInitialized() public {

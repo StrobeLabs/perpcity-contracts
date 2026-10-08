@@ -283,8 +283,8 @@ contract MoveMakerTest is Base {
                 USDC.balanceOf(address(perp)),
                 USDC.balanceOf(MAKER_1_HOLDER),
                 USDC.balanceOf(MAKER_2_HOLDER),
-                POOL_MANAGER.balanceOf(address(perp), uint256(uint160(Currency.unwrap(perp.CURRENCY_0())))),
-                POOL_MANAGER.balanceOf(address(perp), uint256(uint160(Currency.unwrap(perp.CURRENCY_1())))),
+                POOL_MANAGER.balanceOf(address(perp), uint256(uint160(Currency.unwrap(perp.currency0())))),
+                POOL_MANAGER.balanceOf(address(perp), uint256(uint160(Currency.unwrap(perp.currency1())))),
                 USDC.balanceOf(address(c))
             )
         );
@@ -614,19 +614,17 @@ contract MoveMakerTest is Base {
         int24[4] memory ticks = [old.tickLower, old.tickUpper, move.tickLower, move.tickUpper];
         for (uint256 i; i < ticks.length; ++i) {
             (uint128 gross, int128 net, uint256 fee0, uint256 fee1) =
-                StateLibrary.getTickInfo(POOL_MANAGER, perp.POOL_ID(), ticks[i]);
+                StateLibrary.getTickInfo(POOL_MANAGER, perp.poolId(), ticks[i]);
             int16 word = int16((ticks[i] / TICK_SPACING) >> 8);
             state = keccak256(
-                abi.encode(
-                    state, gross, net, fee0, fee1, StateLibrary.getTickBitmap(POOL_MANAGER, perp.POOL_ID(), word)
-                )
+                abi.encode(state, gross, net, fee0, fee1, StateLibrary.getTickBitmap(POOL_MANAGER, perp.poolId(), word))
             );
         }
         (uint128 oldLiquidity, uint256 oldFee0, uint256 oldFee1) = StateLibrary.getPositionInfo(
-            POOL_MANAGER, perp.POOL_ID(), address(perp), old.tickLower, old.tickUpper, bytes32(move.posId)
+            POOL_MANAGER, perp.poolId(), address(perp), old.tickLower, old.tickUpper, bytes32(move.posId)
         );
         (uint128 newLiquidity, uint256 newFee0, uint256 newFee1) = StateLibrary.getPositionInfo(
-            POOL_MANAGER, perp.POOL_ID(), address(perp), move.tickLower, move.tickUpper, bytes32(newId)
+            POOL_MANAGER, perp.poolId(), address(perp), move.tickLower, move.tickUpper, bytes32(newId)
         );
         return keccak256(abi.encode(state, oldLiquidity, oldFee0, oldFee1, newLiquidity, newFee0, newFee1));
     }

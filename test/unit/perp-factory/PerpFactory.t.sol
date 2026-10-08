@@ -25,6 +25,8 @@ import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.s
 import {LibClone} from "@solady/src/utils/LibClone.sol";
 import {POOL_MANAGER, Q96, MAX_SQRT_PRICE_X96, TICK_SPACING, USDC} from "src/libraries/Constants.sol";
 import {console2} from "forge-std/console2.sol";
+import {PerpV2, WrongUUIDImplementation} from "../../mocks/PerpV2.sol";
+import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 
 contract CreatePerpTest is Base {
     using SafeTransferLib for address;
@@ -44,6 +46,9 @@ contract CreatePerpTest is Base {
         // registered in perp factory
         assert(PERP_FACTORY.perps(address(perp)));
 
+        // an ERC-1967 proxy of the factory's current implementation
+        assertEq(_implementation(address(perp)), PERP_FACTORY.perpImplementation());
+
         // params initialized
         assertEq(perp.owner(), PERP_OWNER);
         assertEq(perp.emaWindow(), EMA_WINDOW);
@@ -59,7 +64,7 @@ contract CreatePerpTest is Base {
         assertEq(address(stored.pricing), address(modules.pricing));
 
         // misc perp state
-        assertEq(address(perp.PROTOCOL_FEE_MANAGER()), address(PROTOCOL_FEE_MANAGER));
+        assertEq(address(perp.protocolFeeManager()), address(PROTOCOL_FEE_MANAGER));
         assertEq(perp.protocolFee(), PROTOCOL_FEE);
         assertEq(perp.nextPosId(), 1);
 
@@ -67,18 +72,18 @@ contract CreatePerpTest is Base {
         assertEq(perp.rates().lastTouch, block.timestamp);
 
         // currency balances
-        address currency0 = Currency.unwrap(perp.CURRENCY_0());
-        address currency1 = Currency.unwrap(perp.CURRENCY_1());
+        address currency0 = Currency.unwrap(perp.currency0());
+        address currency1 = Currency.unwrap(perp.currency1());
         assertEq(currency0.balanceOf(address(POOL_MANAGER)), currency0.totalSupply());
         assertEq(currency1.balanceOf(address(POOL_MANAGER)), currency1.totalSupply());
 
         // uniswap pool state
         PoolKey memory poolKey = perp.poolKey();
-        assertEq(PoolId.unwrap(perp.POOL_ID()), PoolId.unwrap(poolKey.toId()));
+        assertEq(PoolId.unwrap(perp.poolId()), PoolId.unwrap(poolKey.toId()));
         assertEq(address(poolKey.hooks), TEST_PERP_GUARD_HOOK);
-        assertEq(address(perp.HOOKS()), TEST_PERP_GUARD_HOOK);
+        assertEq(address(perp.hooks()), TEST_PERP_GUARD_HOOK);
         assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).PERP_FACTORY(), address(PERP_FACTORY));
-        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(perp.POOL_ID()), address(perp));
+        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(perp.poolId()), address(perp));
         (uint160 sqrtAmmPriceX96,,,) = StateLibrary.getSlot0(POOL_MANAGER, poolKey.toId());
         uint256 ammPriceX96 = FixedPointMathLib.fullMulDiv(sqrtAmmPriceX96, sqrtAmmPriceX96, Q96);
         assertApproxEqRel(ammPriceX96, INITIAL_INDEX, 0.0001e18); // 0.01% delta
@@ -183,7 +188,7 @@ contract CreatePerpTest is Base {
         );
 
         assert(PERP_FACTORY.perps(address(perp)));
-        assertEq(PoolId.unwrap(perp.POOL_ID()), PoolId.unwrap(predictedPoolKey.toId()));
+        assertEq(PoolId.unwrap(perp.poolId()), PoolId.unwrap(predictedPoolKey.toId()));
     }
 
     function test_unlockCallback_Reverts_NotPoolManager() public {
@@ -228,12 +233,105 @@ contract CreatePerpTest is Base {
     }
 
     function test_constructor_Reverts_NotAContract() public {
-        vm.expectRevert(IPerpFactory.NotAContract.selector);
-        new PerpFactory(address(ACCOUNTING_TOKEN_IMPL), PROTOCOL_FEE_MANAGER, TEST_PERP_GUARD_HOOK, makeAddr("EOA"));
-
+        address eoa = makeAddr("EOA");
         address controllerImpl = address(new WithdrawalController());
+        address perpImpl = PERP_FACTORY.perpImplementation();
+
         vm.expectRevert(IPerpFactory.NotAContract.selector);
-        new PerpFactory(makeAddr("EOA"), PROTOCOL_FEE_MANAGER, TEST_PERP_GUARD_HOOK, controllerImpl);
+        new PerpFactory(address(ACCOUNTING_TOKEN_IMPL), PROTOCOL_FEE_MANAGER, TEST_PERP_GUARD_HOOK, eoa, perpImpl);
+
+        vm.expectRevert(IPerpFactory.NotAContract.selector);
+        new PerpFactory(eoa, PROTOCOL_FEE_MANAGER, TEST_PERP_GUARD_HOOK, controllerImpl, perpImpl);
+
+        vm.expectRevert(IPerpFactory.NotAContract.selector);
+        new PerpFactory(address(ACCOUNTING_TOKEN_IMPL), PROTOCOL_FEE_MANAGER, TEST_PERP_GUARD_HOOK, controllerImpl, eoa);
+    }
+
+    function test_constructor_Reverts_InvalidPerpImplementation() public {
+        address controllerImpl = address(new WithdrawalController());
+        vm.expectRevert(IPerpFactory.InvalidPerpImplementation.selector);
+        new PerpFactory(
+            address(ACCOUNTING_TOKEN_IMPL), PROTOCOL_FEE_MANAGER, TEST_PERP_GUARD_HOOK, controllerImpl, controllerImpl
+        );
+    }
+
+    function test_setPerpImplementation() public {
+        address previous = PERP_FACTORY.perpImplementation();
+        Perp existing = Perp(
+            PERP_FACTORY.createPerp(
+                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
+            )
+        );
+        address next = address(new PerpV2());
+
+        vm.expectEmit(address(PERP_FACTORY));
+        emit IPerpFactory.PerpImplementationSet(previous, next);
+        vm.prank(CORE_OWNER);
+        PERP_FACTORY.setPerpImplementation(next);
+        assertEq(PERP_FACTORY.perpImplementation(), next);
+
+        Perp created = Perp(
+            PERP_FACTORY.createPerp(
+                MAKER_1_HOLDER,
+                address(marketGovernor),
+                modules,
+                EMA_WINDOW,
+                LATENCY,
+                bytes32("second"),
+                openWithdrawalConfig()
+            )
+        );
+        assertEq(_implementation(address(existing)), previous, "deployed market keeps its implementation");
+        assertEq(_implementation(address(created)), next, "new market uses the new implementation");
+        assertTrue(PERP_FACTORY.perps(address(created)));
+        assertEq(created.owner(), MAKER_1_HOLDER);
+        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(created.poolId()), address(created));
+    }
+
+    function test_setPerpImplementation_Reverts_NotProtocolOwner() public {
+        address next = address(new PerpV2());
+
+        vm.prank(PERP_OWNER);
+        vm.expectRevert(IPerpFactory.NotProtocolOwner.selector);
+        PERP_FACTORY.setPerpImplementation(next);
+
+        // The authority follows ProtocolFeeManager ownership.
+        vm.prank(CORE_OWNER);
+        PROTOCOL_FEE_MANAGER.transferOwnership(MAKER_1_HOLDER);
+        vm.prank(CORE_OWNER);
+        vm.expectRevert(IPerpFactory.NotProtocolOwner.selector);
+        PERP_FACTORY.setPerpImplementation(next);
+
+        vm.prank(MAKER_1_HOLDER);
+        PERP_FACTORY.setPerpImplementation(next);
+        assertEq(PERP_FACTORY.perpImplementation(), next);
+    }
+
+    function test_setPerpImplementation_Reverts_InvalidImplementation() public {
+        address previous = PERP_FACTORY.perpImplementation();
+        address proxy = PERP_FACTORY.createPerp(
+            PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
+        );
+        address wrongUUID = address(new WrongUUIDImplementation());
+
+        vm.startPrank(CORE_OWNER);
+        vm.expectRevert(IPerpFactory.NotAContract.selector);
+        PERP_FACTORY.setPerpImplementation(address(0));
+        vm.expectRevert(IPerpFactory.NotAContract.selector);
+        PERP_FACTORY.setPerpImplementation(PERP_OWNER);
+        vm.expectRevert(IPerpFactory.InvalidPerpImplementation.selector);
+        PERP_FACTORY.setPerpImplementation(address(ACCOUNTING_TOKEN_IMPL));
+        vm.expectRevert(IPerpFactory.InvalidPerpImplementation.selector);
+        PERP_FACTORY.setPerpImplementation(wrongUUID);
+        vm.expectRevert(IPerpFactory.InvalidPerpImplementation.selector);
+        PERP_FACTORY.setPerpImplementation(proxy);
+        vm.stopPrank();
+
+        assertEq(PERP_FACTORY.perpImplementation(), previous);
+    }
+
+    function _implementation(address proxy) internal view returns (address) {
+        return address(uint160(uint256(vm.load(proxy, ERC1967Utils.IMPLEMENTATION_SLOT))));
     }
 
     function test_createPerp_Reverts_ZeroGovernor() public {
