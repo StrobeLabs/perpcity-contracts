@@ -94,7 +94,7 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// @dev UPGRADES
 /// Markets are ERC-1967 proxies of one locked Perp implementation (UUPS). The owner upgrades immediately through
 /// upgradeToAndCall; the governor can abdicate that selector to freeze the code. Former immutables live in proxy
-/// storage, and new implementations may only append storage fields.
+/// storage, and new implementations may only append fields to PerpStorage, which is declared last.
 ///
 /// @dev FEES
 /// Creator and protocol fees accrue in this contract. Creator fees are governed by the fee module. The protocol fee is
@@ -121,9 +121,6 @@ import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/s
 /// creator - can rotate the controller and loosen its protections; the market owner (the controller's
 /// guardian) can only restrict. See WithdrawalController for the full trust model.
 contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable {
-    /// @dev Storage for the Perp market.
-    PerpStorage internal _s;
-
     /// @dev Canonical active-position ownership; the zero address means no active position exists for that ID.
     mapping(uint256 => address) public positionOwner;
 
@@ -140,6 +137,9 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
     Currency public override currency1;
     /// @inheritdoc IPerp
     IHooks public override hooks;
+
+    /// @dev Storage for the Perp market. Declared last so new fields can be appended to PerpStorage.
+    PerpStorage internal _s;
 
     /*//////////////////////////////////////////////////////////////////////////
                                      MODIFIERS

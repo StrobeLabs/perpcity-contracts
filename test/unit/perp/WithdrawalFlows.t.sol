@@ -414,11 +414,13 @@ contract WithdrawalFlowsTest is Base {
         });
     }
 
+    /// @dev _s is the last state variable and starts at slot 7; positions is PerpStorage slot 6, solvencyState 11.
     function simulateMarginCreditBug(uint256 posId, uint128 amount) internal {
-        bytes32 marginSlot = bytes32(uint256(keccak256(abi.encode(posId, uint256(6)))) + 1);
+        uint256 base = 7;
+        bytes32 marginSlot = bytes32(uint256(keccak256(abi.encode(posId, base + 6))) + 1);
         uint128 margin = uint128(uint256(vm.load(address(perp), marginSlot)));
         vm.store(address(perp), marginSlot, bytes32(uint256(margin + amount)));
-        bytes32 solvencySlot = bytes32(uint256(11));
+        bytes32 solvencySlot = bytes32(base + 11);
         uint256 solvency = uint256(vm.load(address(perp), solvencySlot));
         uint128 totalMargin = uint128(solvency >> 128);
         vm.store(address(perp), solvencySlot, bytes32((uint256(totalMargin + amount) << 128) | uint128(solvency)));

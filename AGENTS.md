@@ -60,8 +60,9 @@ behaviors and configuration assumptions.
 - Keep business logic in stateless libraries operating on `PerpStorage storage`. `Perp` owns storage and
   entry-point plumbing. Respect contract size constraints when choosing a library.
 - `Perp` is a UUPS implementation deployed once; `PerpFactory` creates each market as an ERC-1967 proxy and
-  initializes it atomically, so per-market identity is proxy storage. The layout is append-only: never reorder
-  or retype existing fields. The owner upgrades immediately; the governor can abdicate upgrades.
+  initializes it atomically, so per-market identity is proxy storage. The layout is append-only: `_s` is declared
+  last so new fields go at the end of `PerpStorage`; never reorder or retype existing fields. The owner upgrades
+  immediately; the governor can abdicate upgrades.
   `script/storage-layout/Perp.json` is the deployed layout: snapshot it after deploying an implementation and
   run `just check-storage-layout` before upgrading markets (the upgrade script does). It is not a CI check.
 - Pass context such as the pool id into delegatecalled libraries explicitly; they cannot read the caller's
