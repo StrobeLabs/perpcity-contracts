@@ -43,9 +43,6 @@ contract CreatePerpTest is Base {
         uint256 gasAfter = gasleft();
         console2.log("createPerp gas used", gasBefore - gasAfter);
 
-        // registered in perp factory
-        assert(PERP_FACTORY.perps(address(perp)));
-
         // an ERC-1967 proxy of the factory's current implementation
         assertEq(_implementation(address(perp)), PERP_FACTORY.perpImplementation());
 
@@ -187,7 +184,6 @@ contract CreatePerpTest is Base {
             )
         );
 
-        assert(PERP_FACTORY.perps(address(perp)));
         assertEq(PoolId.unwrap(perp.poolId()), PoolId.unwrap(predictedPoolKey.toId()));
     }
 
@@ -283,7 +279,6 @@ contract CreatePerpTest is Base {
         );
         assertEq(_implementation(address(existing)), previous, "deployed market keeps its implementation");
         assertEq(_implementation(address(created)), next, "new market uses the new implementation");
-        assertTrue(PERP_FACTORY.perps(address(created)));
         assertEq(created.owner(), MAKER_1_HOLDER);
         assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(created.poolId()), address(created));
     }

@@ -23,15 +23,13 @@ import {Errors} from "./libraries/Errors.sol";
 import {SafeBeaconIndex} from "./libraries/SafeBeaconIndex.sol";
 
 /// @dev OVERVIEW
-/// This contract is the factory for perp markets. It creates new markets and records which markets were created by the
-/// official Perp City factory. Markets are ERC-1967 proxies of the implementation the factory points to at creation;
-/// the protocol owner can repoint it for later markets.
+/// This contract is the factory for perp markets. Markets are ERC-1967 proxies of the implementation the factory
+/// points to at creation; the protocol owner can repoint it for later markets.
 ///
 /// @dev CREATION FLOW
 /// Creating a market deploys two accounting-token clones, sorts them as currency0 and currency1, deploys and
 /// initializes the Perp proxy and its withdrawal controller, initializes the Uniswap V4 pool, initializes
-/// accounting-token balances through the PoolManager unlock callback, registers the pool's Perp in the guard hook, and
-/// marks the Perp as factory-created.
+/// accounting-token balances through the PoolManager unlock callback, and registers the pool's Perp in the guard hook.
 
 contract PerpFactory is IPerpFactory {
     using FixedPointMathLib for *;
@@ -44,10 +42,6 @@ contract PerpFactory is IPerpFactory {
 
     /// @inheritdoc IPerpFactory
     address public override perpImplementation;
-
-    /// @notice True for markets created by this factory.
-    /// @dev Historical provenance only: remains true after upgrades and does not certify the current implementation.
-    mapping(address => bool) public perps;
 
     /*//////////////////////////////////////////////////////////////////////////
                                     CONSTRUCTOR
@@ -163,8 +157,6 @@ contract PerpFactory is IPerpFactory {
         int24 tick = POOL_MANAGER.initialize(poolKey, sqrtIndexX96);
         POOL_MANAGER.unlock(abi.encode(currency0, currency1, perp));
         IPerpGuardHook(PERP_GUARD_HOOK).registerPerp(poolKey, perp);
-
-        perps[perp] = true;
 
         emit PerpCreated(perp, poolId, modules, indexX96, emaWindow, latency, protocolFee, sqrtIndexX96, tick, owner);
     }

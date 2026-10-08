@@ -44,7 +44,6 @@ contract PerpProxyScriptsTest is Base {
                 PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
             )
         );
-        assertTrue(factory.perps(address(market)));
         assertEq(_implementation(address(market)), address(implementation));
         assertEq(hook.perps(market.poolId()), address(market));
     }
@@ -69,7 +68,6 @@ contract PerpProxyScriptsTest is Base {
         (address proxy, address implementation) = (new DeployPerpProxy()).run();
         Perp market = Perp(proxy);
 
-        assertTrue(PERP_FACTORY.perps(proxy));
         assertEq(implementation, PERP_FACTORY.perpImplementation());
         assertEq(_implementation(proxy), implementation);
         assertEq(market.owner(), PERP_OWNER);
