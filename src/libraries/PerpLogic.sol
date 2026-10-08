@@ -6,11 +6,8 @@ import {Errors} from "./Errors.sol";
 import {
     E6,
     INT_MIN_OPENING_MARGIN,
-    MAX_TICK,
     MIN_OPENING_MARGIN,
-    MIN_TICK,
     ONE_DAY,
-    POOL_MANAGER,
     Q128,
     Q192,
     Q96,
@@ -19,9 +16,7 @@ import {
     WAD
 } from "./Constants.sol";
 import {
-    AdjustMakerParams,
     AdjustTakerParams,
-    Capacity,
     Cumulatives,
     FeeFund,
     FundingState,
@@ -29,7 +24,6 @@ import {
     MakerFunding,
     MoveMakerParams,
     OpenInterest,
-    OpenMakerParams,
     OpenTakerParams,
     PerpStorage,
     PhysicalCapacity,
@@ -47,8 +41,6 @@ import {PerpUtilizationLogic} from "./PerpUtilizationLogic.sol";
 import {PerpFundingLogic} from "./PerpFundingLogic.sol";
 import {IWithdrawalController} from "../interfaces/IWithdrawalController.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
@@ -226,179 +218,6 @@ library PerpLogic {
     using SafeTransferLib for address;
 
     /*//////////////////////////////////////////////////////////////////////////
-                                   MAKER ACTIONS
-    //////////////////////////////////////////////////////////////////////////*/
-
-    function openMaker(PerpStorage storage s, PoolId poolId, OpenMakerParams calldata p)
-        external
-        returns (uint256 posId)
-    {
-        require(p.margin >= MIN_OPENING_MARGIN, Errors.MarginTooLow());
-        require(p.tickLower >= MIN_TICK && p.tickUpper <= MAX_TICK, Errors.TicksOutOfBounds());
-        require(p.liquidity != 0, Errors.ZeroLiquidity());
-        posId = s.nextPosId++;
-
-        Snapshot memory snap = accrue(s, poolId);
-
-        if (!isTickInitialized(poolId, p.tickLower)) initTick(s, p.tickLower, snap.tick);
-        if (!isTickInitialized(poolId, p.tickUpper)) initTick(s, p.tickUpper, snap.tick);
-
-        Delta delta = PerpAmmLogic.modifyLiquidity(posId, p.tickLower, p.tickUpper, p.liquidity.toInt128());
-        checkMakerAmountLimits(p.liquidity.toInt128(), delta, p.maxAmt0In, p.maxAmt1In);
-
-        uint160 sqrtPl = TickMath.getSqrtPriceAtTick(p.tickLower);
-        uint160 sqrtPu = TickMath.getSqrtPriceAtTick(p.tickUpper);
-
-        (uint256 longX64, uint256 shortX64) = calcCapacityX64(snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity);
-        Capacity memory cap = Capacity({long: (longX64 >> 64).toUint128(), short: (shortX64 >> 64).toUint128()});
-        checkCapacityIncrement(cap);
-        updatePhysicalCapacity(s, longX64, shortX64, true);
-
-        s.positions[posId] = Position({delta: delta, margin: p.margin, lastCumlFundingX96: s.cumls.fundingX96});
-        PerpFundingLogic.changeLiquidity(
-            s.fundingState, snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity.toInt128(), delta.amount0()
-        );
-
-        s.makers[posId] = Maker({
-            tickLower: p.tickLower,
-            tickUpper: p.tickUpper,
-            liquidity: p.liquidity,
-            lastLpFeeGrowthInsideX128: lpFeeGrowthInside(s, p.tickLower, p.tickUpper, snap.tick),
-            lastCumlFunding: makerCumlFunding(s, p.tickLower, p.tickUpper, snap.tick, sqrtPu),
-            lastFundingCorrectionX128: s.cumls.fundingCorrectionX128
-        });
-
-        (uint256 val, int256 pnl) = valPnl(delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity, snap.markPrice);
-        (uint24 initMr,,) = s.modules.marginRatios.makerMarginRatios();
-        // There is no prior position to repair, so only the admission branch applies.
-        checkActionHealth({
-            initMr: initMr,
-            repairEligible: false,
-            preEquity: 0,
-            preVal: 0,
-            postMargin: p.margin.toInt256(),
-            postPnl: pnl,
-            postVal: val
-        });
-
-        refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, true);
-        transferMargin(s, p.margin.toInt128(), address(this));
-        emit IPerp.MakerOpened(posId, p.holder);
-    }
-
-    function adjustMaker(PerpStorage storage s, PoolId poolId, AdjustMakerParams calldata p, address owner)
-        external
-        returns (bool burn)
-    {
-        Position memory pos = s.positions[p.posId];
-        Maker memory maker = s.makers[p.posId];
-
-        Snapshot memory snap = accrue(s, poolId);
-        uint128 oldLiquidity = maker.liquidity;
-
-        uint256 lpFeeGrowthInsideX128 = lpFeeGrowthInside(s, maker.tickLower, maker.tickUpper, snap.tick);
-        uint256 lpFees = makerLpFeesAccrued(maker, lpFeeGrowthInsideX128);
-
-        Delta delta = PerpAmmLogic.modifyLiquidity(p.posId, maker.tickLower, maker.tickUpper, p.liquidityDelta);
-        checkMakerAmountLimits(p.liquidityDelta, delta, p.amt0Limit, p.amt1Limit);
-
-        uint160 sqrtPl = TickMath.getSqrtPriceAtTick(maker.tickLower);
-        uint160 sqrtPu = TickMath.getSqrtPriceAtTick(maker.tickUpper);
-
-        MakerFunding memory makerFunding = makerCumlFunding(s, maker.tickLower, maker.tickUpper, snap.tick, sqrtPu);
-        int256 funding = makerFundingAccrued(s, pos, maker, makerFunding, sqrtPl, sqrtPu);
-
-        int256 preSettledMargin = pos.margin.toInt256() + lpFees.toInt256() - funding;
-        Delta oldDelta = pos.delta;
-
-        pos.margin = (preSettledMargin + p.marginDelta).toUint256().toUint128();
-        pos.delta = oldDelta + delta;
-        pos.lastCumlFundingX96 = s.cumls.fundingX96;
-
-        maker.liquidity = (oldLiquidity.toInt128() + p.liquidityDelta).toUint256().toUint128();
-        maker.lastCumlFunding = makerFunding;
-        maker.lastFundingCorrectionX128 = s.cumls.fundingCorrectionX128;
-        maker.lastLpFeeGrowthInsideX128 = lpFeeGrowthInsideX128;
-
-        PerpFundingLogic.changeLiquidity(
-            s.fundingState, snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidityDelta, delta.amount0()
-        );
-
-        if (p.liquidityDelta > 0) {
-            (uint256 longX64, uint256 shortX64) =
-                calcCapacityX64(snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidityDelta.abs().toUint128());
-            checkCapacityIncrement(Capacity({long: (longX64 >> 64).toUint128(), short: (shortX64 >> 64).toUint128()}));
-            updatePhysicalCapacity(s, longX64, shortX64, true);
-        } else if (p.liquidityDelta < 0) {
-            uint128 removedLiquidity = p.liquidityDelta.abs().toUint128();
-            (uint256 longX64, uint256 shortX64) = calcCapacityX64(snap.sqrtAmmPrice, sqrtPl, sqrtPu, removedLiquidity);
-            updatePhysicalCapacity(s, longX64, shortX64, false);
-        }
-
-        require(p.marginDelta >= 0 || pos.margin.toInt256() >= INT_MIN_OPENING_MARGIN, Errors.MarginTooLow());
-        transferMargin(s, p.marginDelta, msg.sender);
-
-        if (maker.liquidity != 0) {
-            (uint256 preVal, int256 prePnl) =
-                valPnl(oldDelta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, oldLiquidity, snap.markPrice);
-            (uint256 val, int256 pnl) =
-                valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
-            (uint24 initMr,,) = s.modules.marginRatios.makerMarginRatios();
-            // A withdrawal is never a repair, and neither is adding liquidity. Both must meet the live
-            // initial ratio. A liquidity reduction or a deposit with no withdrawal may repair.
-            bool repairEligible = p.marginDelta >= 0 && p.liquidityDelta <= 0;
-            checkActionHealth({
-                initMr: initMr,
-                repairEligible: repairEligible,
-                preEquity: preSettledMargin + prePnl,
-                preVal: preVal,
-                postMargin: pos.margin.toInt256(),
-                postPnl: pnl,
-                postVal: val
-            });
-
-            s.positions[p.posId] = pos;
-            s.makers[p.posId] = maker;
-            emit IPerp.MakerAdjusted(p.posId, owner, p.marginDelta, p.liquidityDelta, funding, 0, 0, lpFees);
-        } else {
-            deleteTicks(s, poolId, maker.tickLower, maker.tickUpper);
-
-            if (pos.delta.amount0() != 0) {
-                // Conversions re-enter the taker book, so settled margin must meet the same opening
-                // floor as openTaker; otherwise fee-eroded makers could mint sub-floor taker dust
-                // that consumes OI capacity but is uneconomic to liquidate or backstop. The maker
-                // can top up past the floor with a positive marginDelta in this same call.
-                require(pos.margin >= MIN_OPENING_MARGIN, Errors.MarginTooLow());
-                // The quote leg stays in the taker delta (as for any taker) so the health gate
-                // values the full residual position; folding it into margin demanded quote
-                // prepayment even when the perp leg left the position solvent. A conversion admits
-                // a new taker position, so it is held to the same cash-backed admission equity as
-                // a taker open: the residual inventory's unrealized profit cannot be its collateral.
-                (uint256 val, int256 pnl) = valPnl(pos.delta, snap.markPrice);
-                int256 takerAdmissionEquity = admissionEquity(pos.margin.toInt256(), pnl);
-                (uint24 takerInitMr,,) = s.modules.marginRatios.takerMarginRatios();
-                require(isHealthy(takerAdmissionEquity, val, takerInitMr), Errors.MarginRatioTooLow());
-
-                s.positions[p.posId] = pos;
-                s.takers[p.posId] = currentTaker(s, pos.delta.amount0());
-                updateOpenInterest(s, 0, pos.delta.amount0());
-                emit IPerp.MakerConverted(p.posId, owner, p.marginDelta, p.liquidityDelta, funding, 0, 0, lpFees);
-            } else {
-                int256 equity = pos.margin.toInt256() + pos.delta.amount1();
-                require(equity >= 0, Errors.NegativeMargin());
-                transferMargin(s, -equity.toInt128(), msg.sender);
-                burn = true;
-                emit IPerp.MakerClosed(p.posId, owner, p.marginDelta, p.liquidityDelta, funding, 0, 0, lpFees);
-                delete s.positions[p.posId];
-            }
-
-            delete s.makers[p.posId];
-        }
-
-        refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, p.liquidityDelta != 0);
-    }
-
-    /*//////////////////////////////////////////////////////////////////////////
                                    TAKER ACTIONS
     //////////////////////////////////////////////////////////////////////////*/
 
@@ -445,7 +264,7 @@ library PerpLogic {
         });
 
         removeSwapFeesFromMargin(s, sr);
-        emit IPerp.TakerOpened(posId, p.holder, p.margin, sr);
+        emit IPerp.TakerOpened(posId, p.holder, p.margin, sr, pos.lastCumlFundingX96);
     }
 
     function adjustTaker(PerpStorage storage s, PoolId poolId, AdjustTakerParams calldata p, address owner)
@@ -527,13 +346,15 @@ library PerpLogic {
 
             s.positions[p.posId] = pos;
             s.takers[p.posId] = currentTaker(s, pos.delta.amount0());
-            emit IPerp.TakerAdjusted(p.posId, owner, p.marginDelta, sr, funding, util);
+            emit IPerp.TakerAdjusted(
+                p.posId, owner, p.marginDelta, sr, funding, util, pos.delta, pos.margin, pos.lastCumlFundingX96
+            );
         } else {
             int256 equity = netMargin + netDelta.amount1();
             require(equity >= 0, Errors.NegativeEquity());
             closeTaker(s, msg.sender, p.posId, equity.toUint256());
             burn = true;
-            emit IPerp.TakerClosed(p.posId, owner, p.marginDelta, sr, funding, util);
+            emit IPerp.TakerClosed(p.posId, owner, p.marginDelta, sr, funding, util, netDelta, 0, 0);
         }
     }
 
@@ -635,7 +456,7 @@ library PerpLogic {
         newRates.fundingPerDay = s.modules.funding.funding(newSpots, s.emas, newRates.lastMark);
 
         s.rates = newRates;
-        emit IPerp.RatesAndEmasRefreshed(newRates, s.emas);
+        emit IPerp.RatesAndEmasRefreshed(newRates, newSpots.index, s.emas);
     }
 
     function _utilization(uint128 oi, uint128 capacity) private pure returns (uint256) {
@@ -774,14 +595,6 @@ library PerpLogic {
         );
     }
 
-    function checkMakerAmountLimits(int128 liqDelta, Delta delta, uint256 amt0Limit, uint256 amt1Limit) internal pure {
-        if (liqDelta > 0) {
-            require(delta.amount1().abs() <= amt1Limit && delta.amount0().abs() <= amt0Limit, Errors.MaxAmtExceeded());
-        } else if (liqDelta < 0) {
-            require(delta.amount1().abs() >= amt1Limit && delta.amount0().abs() >= amt0Limit, Errors.MinAmtUnmet());
-        }
-    }
-
     function _checkTakerAmountLimits(Delta delta, uint256 amt1Limit) private pure {
         if (delta.amount0() > 0) {
             require(delta.amount1().abs() <= amt1Limit, Errors.MaxAmtExceeded());
@@ -901,11 +714,6 @@ library PerpLogic {
         }
     }
 
-    /// @dev Preserve the minimum whole-perp contribution required for liquidity additions.
-    function checkCapacityIncrement(Capacity memory cap) internal pure {
-        require(cap.long != 0 || cap.short != 0, Errors.ZeroCapacity());
-    }
-
     /*//////////////////////////////////////////////////////////////////////////
                              OPEN INTEREST AND SOLVENCY
     //////////////////////////////////////////////////////////////////////////*/
@@ -925,6 +733,7 @@ library PerpLogic {
         // the snapshot mark valid.
         if (poolMutated) refreshRatesAndEmas(s, poolId, newSpots, snap.emas);
         else refreshRatesAndEmas(s, poolId, newSpots, snap.emas, snap.markPrice, false);
+        emit IPerp.OpenInterestUpdated(s.oi);
     }
 
     function realizeReserve(PerpStorage storage s, uint256 posId, Taker memory taker, int128 perpDelta)
@@ -962,7 +771,6 @@ library PerpLogic {
 
         checkPhysicalCapacity(openInterest, s.physicalCap);
         s.oi = openInterest;
-        emit IPerp.OpenInterestUpdated(openInterest);
     }
 
     function _nextOpenInterest(OpenInterest memory oi, int256 oldPerpDelta, int256 newPerpDelta)
@@ -1079,18 +887,6 @@ library PerpLogic {
                                        TICKS
     //////////////////////////////////////////////////////////////////////////*/
 
-    function deleteTicks(PerpStorage storage s, PoolId poolId, int24 tickA, int24 tickB) internal {
-        if (!isTickInitialized(poolId, tickA)) {
-            delete s.ticks[tickA];
-            emit IPerp.TickDeleted(tickA);
-        }
-
-        if (!isTickInitialized(poolId, tickB)) {
-            delete s.ticks[tickB];
-            emit IPerp.TickDeleted(tickB);
-        }
-    }
-
     function lpFeeGrowthInside(PerpStorage storage s, int24 lowerTick, int24 upperTick, int24 currentTick)
         internal
         view
@@ -1110,21 +906,6 @@ library PerpLogic {
 
             feeGrowthInsideX128 = feeGrowthGlobalX128 - feeGrowthBelowX128 - feeGrowthAboveX128;
         }
-    }
-
-    function initTick(PerpStorage storage s, int24 tick, int24 currentTick) internal {
-        if (tick <= currentTick) {
-            s.ticks[tick].cumlFundingOppX96 = s.cumls.fundingX96;
-            s.ticks[tick].cumlFundingDivSqrtPOppX192 = s.cumls.fundingDivSqrtPX192;
-            s.ticks[tick].lpFeeGrowthOutsideX128 = s.cumls.lpFeeGrowthGlobalX128;
-        }
-
-        emit IPerp.TickInitialized(tick, s.ticks[tick].cumlFundingOppX96, s.ticks[tick].cumlFundingDivSqrtPOppX192);
-    }
-
-    function isTickInitialized(PoolId poolId, int24 tick) internal view returns (bool) {
-        (uint128 tickLowerLiquidityGrossBefore,) = StateLibrary.getTickLiquidity(POOL_MANAGER, poolId, tick);
-        return tickLowerLiquidityGrossBefore > 0;
     }
 
     /*//////////////////////////////////////////////////////////////////////////

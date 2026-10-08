@@ -254,9 +254,13 @@ contract QuoteFoldTest is Base {
             bytes32 topic = logs[i].topics[0];
             bool swapEvent = topic == IPerp.TakerAdjusted.selector || topic == IPerp.TakerClosed.selector;
             if (topic != IPerp.QuoteFolded.selector && !swapEvent) continue;
-            if (abi.decode(logs[i].data, (uint256)) != posId) continue;
-            if (swapEvent) (,, sr,,) = abi.decode(logs[i].data, (uint256, int128, SwapResult, int256, uint256));
-            else (, folded) = abi.decode(logs[i].data, (uint256, int256));
+            uint256 eventPosId = swapEvent ? uint256(logs[i].topics[1]) : abi.decode(logs[i].data, (uint256));
+            if (eventPosId != posId) continue;
+            if (swapEvent) {
+                (, sr,,,,) = abi.decode(logs[i].data, (int128, SwapResult, int256, uint256, BalanceDelta, uint128));
+            } else {
+                (, folded) = abi.decode(logs[i].data, (uint256, int256));
+            }
         }
     }
 

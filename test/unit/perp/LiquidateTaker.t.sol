@@ -2,6 +2,7 @@
 pragma solidity 0.8.30;
 
 import {IPerp} from "src/interfaces/IPerp.sol";
+import {PublishedPositionState} from "../../utils/PublishedPositionState.sol";
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
 import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
@@ -283,10 +284,13 @@ contract LiquidateTakerTest is Base {
         uint128 perpAmount = fullTakerAmount(taker1PosId) / 10;
         uint256 recipientBefore = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT);
 
+        PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, taker1PosId);
         vm.recordLogs();
         vm.prank(LIQUIDATOR);
         perp.liquidateTaker(taker1PosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
-        uint256 eventFee = _liqFeeFromLogs(address(perp), vm.getRecordedLogs(), IPerp.TakerLiquidated.selector);
+        Vm.Log[] memory publishedLogs = vm.getRecordedLogs();
+        PublishedPositionState.check(perp, taker1PosId, publishedBefore, publishedLogs);
+        uint256 eventFee = _liqFeeFromLogs(address(perp), publishedLogs, IPerp.TakerLiquidated.selector);
 
         Position memory taker1PosAfter = position(perp, taker1PosId);
         assertEq(taker1PosAfter.delta.amount0(), taker1PosBefore.delta.amount0() - int128(perpAmount));

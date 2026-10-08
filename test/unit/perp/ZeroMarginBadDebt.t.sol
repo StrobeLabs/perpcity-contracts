@@ -11,6 +11,7 @@ import "src/libraries/Structs.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 import {FlatFees, FlatMarginRatios} from "../../utils/PerpTestModules.sol";
+import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 
 /// @dev Issue 371: a claim no larger than outstanding bad debt at exactly zero `totalMargin` pays
 /// nothing and retires that much debt.
@@ -174,7 +175,7 @@ contract ZeroMarginBadDebtTest is Base {
     function _swapResultFromTakerClosed(Vm.Log[] memory logs) internal pure returns (SwapResult memory sr) {
         for (uint256 i; i < logs.length; ++i) {
             if (logs[i].topics[0] == IPerp.TakerClosed.selector) {
-                (,, sr,,) = abi.decode(logs[i].data, (uint256, int128, SwapResult, int256, uint256));
+                (, sr,,,,) = abi.decode(logs[i].data, (int128, SwapResult, int256, uint256, BalanceDelta, uint128));
                 return sr;
             }
         }

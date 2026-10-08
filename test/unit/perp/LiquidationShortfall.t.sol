@@ -102,7 +102,7 @@ contract LiquidationShortfallTest is Base {
     function takerClosedSwap(Perp perp, Vm.Log[] memory logs) internal pure returns (SwapResult memory sr) {
         for (uint256 i = 0; i < logs.length; i++) {
             if (logs[i].emitter == address(perp) && logs[i].topics[0] == IPerp.TakerClosed.selector) {
-                (,, sr,,) = abi.decode(logs[i].data, (uint256, int128, SwapResult, int256, uint256));
+                (, sr,,,,) = abi.decode(logs[i].data, (int128, SwapResult, int256, uint256, BalanceDelta, uint128));
             }
         }
     }

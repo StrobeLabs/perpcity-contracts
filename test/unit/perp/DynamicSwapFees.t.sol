@@ -10,6 +10,7 @@ import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Constants.sol";
@@ -213,7 +214,7 @@ contract DynamicSwapFeesTest is Base {
         bool found;
         for (uint256 i; i < logs.length; ++i) {
             if (logs[i].emitter == address(perp) && logs[i].topics[0] == IPerp.TakerClosed.selector) {
-                (,, sr,,) = abi.decode(logs[i].data, (uint256, int128, SwapResult, int256, uint256));
+                (, sr,,,,) = abi.decode(logs[i].data, (int128, SwapResult, int256, uint256, BalanceDelta, uint128));
                 found = true;
                 break;
             }
