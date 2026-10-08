@@ -46,6 +46,17 @@ just deploy PerpFactory arbitrum
 
 When `PerpFactory` is specified, `Deploy.s.sol` is run.
 
+#### Markets and upgrades
+
+- `script/DeployPerpProxy.s.sol` creates a market through the factory from the `PERP_*`, module, and withdrawal
+  variables in `.env`.
+- `script/UpgradePerpProxy.s.sol` upgrades markets you own to a new `Perp` implementation. `deployAndUpgrade`
+  runs the storage-layout check first (needs `--ffi` and Node.js); `run` uses an already deployed implementation.
+- `script/SetPerpImplementation.s.sol` points the factory at an implementation for new markets (protocol owner).
+- `just check-storage-layout` checks `src/Perp.sol` against `script/storage-layout/Perp.json`, the deployed layout.
+  Run it before upgrading markets; refresh the snapshot with `just storage-layout-snapshot` after deploying an
+  implementation. Not part of CI.
+
 #### Building, Testing, Formatting etc.
 
 `forge` should be used for building, testing, formatting, and other actions not found above. More information [here](https://getfoundry.sh/forge/overview).

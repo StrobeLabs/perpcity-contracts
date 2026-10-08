@@ -3,6 +3,7 @@ pragma solidity 0.8.30;
 
 import {IPerp} from "src/interfaces/IPerp.sol";
 import {Base} from "../../UnitBase.sol";
+import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 import {Perp} from "src/Perp.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
@@ -105,13 +106,15 @@ contract PhysicalCapacityTest is Base {
 
     /// @dev Model an accumulated rotation residue without coupling the test to a storage layout.
     /// This isolates the final-exit guard; it does not reproduce the swaps that create the residue.
+    /// The market proxy reads its ERC-1967 implementation slot before the two capacity slots.
     function addPhysicalResidue(Perp p, uint256 longX64, uint256 shortX64) internal {
         vm.record();
         p.physicalCloseCapacity();
         (bytes32[] memory reads,) = vm.accesses(address(p));
-        assertEq(reads.length, 2);
-        vm.store(address(p), reads[0], bytes32(uint256(vm.load(address(p), reads[0])) + longX64));
-        vm.store(address(p), reads[1], bytes32(uint256(vm.load(address(p), reads[1])) + shortX64));
+        assertEq(reads.length, 3);
+        assertEq(reads[0], ERC1967Utils.IMPLEMENTATION_SLOT);
+        vm.store(address(p), reads[1], bytes32(uint256(vm.load(address(p), reads[1])) + longX64));
+        vm.store(address(p), reads[2], bytes32(uint256(vm.load(address(p), reads[2])) + shortX64));
     }
 
     /// @dev Independent calculation of a range's live contribution.

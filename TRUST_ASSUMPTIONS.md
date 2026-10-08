@@ -9,16 +9,17 @@ the assumptions below or "fixes" one of the intended behaviours.
 
 ## 1. Actors and trust
 
-| Actor                              | Trusted for                                                                                                                                         |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Market owner                       | `collectCreatorFees`, `lowerTvlCap`, `setEmaWindow`, `setLatency`, donation toggle; controller guardian, trusted with escrowed payouts (4.12)       |
-| Market governor                    | module and beacon rotation, `setWithdrawalController`, `setTvlCap`, `setGovernor`, `abdicate`; every loosening controller action                    |
-| Module owners                      | in-module parameters: `Fees`, `Funding`, `Pricing`, `PriceImpact` setters are `onlyOwner` and immediate; `MarginRatios` changes wait `UPDATE_DELAY` |
-| Beacon                             | the index and its `updatedAt`                                                                                                                       |
-| Keeper                             | periodic `touch()` (section 3.1)                                                                                                                    |
-| Liquidators and backstoppers       | timely intervention before fee-debit insolvency (section 3.4)                                                                                       |
-| Arbitrageurs                       | trading the pool back toward the mark (section 2.5)                                                                                                 |
-| Uniswap V4 protocol-fee controller | Native protocol fees remain zero for every PerpCity pool                                                                                            |
+| Actor                              | Trusted for                                                                                                                                                       |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Market owner                       | `collectCreatorFees`, `lowerTvlCap`, `setEmaWindow`, `setLatency`, donation toggle, `upgradeToAndCall`; controller guardian, trusted with escrowed payouts (4.12) |
+| Market governor                    | module and beacon rotation, `setWithdrawalController`, `setTvlCap`, `setGovernor`, `abdicate`; every loosening controller action                                  |
+| Module owners                      | in-module parameters: `Fees`, `Funding`, `Pricing`, `PriceImpact` setters are `onlyOwner` and immediate; `MarginRatios` changes wait `UPDATE_DELAY`               |
+| Beacon                             | the index and its `updatedAt`                                                                                                                                     |
+| Protocol owner                     | `setProtocolFee`, `collectProtocolFees`, `setPerpImplementation` (the implementation new markets start from)                                                      |
+| Keeper                             | periodic `touch()` (section 3.1)                                                                                                                                  |
+| Liquidators and backstoppers       | timely intervention before fee-debit insolvency (section 3.4)                                                                                                     |
+| Arbitrageurs                       | trading the pool back toward the mark (section 2.5)                                                                                                               |
+| Uniswap V4 protocol-fee controller | Native protocol fees remain zero for every PerpCity pool                                                                                                          |
 
 - **Third-party markets are not PerpCity's responsibility.** `createPerp` is permissionless and
   `ModuleRegistry` is informational. PerpCity does not maintain, monitor, or configure markets created by
@@ -29,6 +30,11 @@ the assumptions below or "fixes" one of the intended behaviours.
   `SafeBeaconIndex.read` (stale, future-dated, out-of-domain, or unreadable index reverts). The production
   modules add their own bounds (`priceImpactBound < WAD`, `maxPremiumRatio < WAD`, `init > liq > backstop`).
   Assume a hostile module can do anything those checks do not prevent.
+- **Markets are upgradeable by their owner.** Each market is an ERC-1967 proxy of a shared `Perp`
+  implementation. `upgradeToAndCall` is owner-only and immediate, so new code can change every behaviour here,
+  including withdrawal routing; the owner key is a full-custody key (3.5, 4.12). The governor can
+  `abdicate(upgradeToAndCall.selector)` to freeze a market's code. `setPerpImplementation` affects new markets only.
+  Upgrades must keep the storage layout (3.6).
 - **Rotation targets are verified off-chain.** `setWithdrawalController` stores the address unchecked (the
   zero address disables routing); module setters only accrue and refresh rates; `setBeacon` checks only that
   the new beacon is readable. Rotating to a broken contract is an operator error.
@@ -350,10 +356,35 @@ challengeWindow                                >=  guardian's worst-case detecti
 ```
 
 - Alert on `ClaimCreated` above a size threshold and on sustained instant payouts near the refill rate.
-- Keep the guardian (the market owner) on an operational key or multisig; never renounce ownership, which
-  removes the guardian.
+- Keep the guardian (the market owner), which also authorizes upgrades, on a multisig; never renounce
+  ownership, which removes the guardian and freezes the code.
 - Once a market is set up, consider `abdicate(setWithdrawalController.selector)` so the controller cannot be
   replaced or set to the zero address, which disables routing.
+
+### 3.6 Upgrades only append to `PerpStorage`
+
+A market keeps its storage across upgrades, so a new implementation must read every existing slot exactly as
+the deployed one does. `Perp` declares its identity fields first and `PerpStorage` (`_s`) last, which makes the
+end of `PerpStorage` the only place the layout can grow. The rule applies once the protocol is live: until the
+first production deployment the layout can still be reshaped freely, and the snapshot is taken from what is
+deployed. For every `Perp` version after that:
+
+- New state goes at the end of `PerpStorage`. Never insert, reorder, retype, or remove a field in `PerpStorage`
+  or in a struct nested in it, never declare a `Perp` state variable after `_s`, and never add a base contract
+  with sequential storage.
+- A new module is a new field at the end of `PerpStorage`, read as `s.newModule` with its own governed setter.
+  It is not added to `Modules`: that struct fills the first slots of `PerpStorage`, so a seventh member would
+  shift `positions` and every field after it onto the wrong slots.
+
+```text
+struct PerpStorage {
+    Modules modules;                    // slots 0-5, frozen
+    mapping(uint256 => Position) positions;  // slot 6
+    ...
+    UtilizationBand utilizationBand;    // last deployed field
+    INewModule newModule;               // appended here, never inside Modules
+}
+```
 
 ## 4. Intended behaviours
 
@@ -573,8 +604,8 @@ stay executable. A narrower band admits fewer ticks and costs proportionally les
 The market owner is the withdrawal controller's guardian. Without any delay it can pause releases or lower
 the rate limit to zero, which escrows every new payout as a claim; pause a claim; and reduce a paused claim,
 with `reduceClaim` paying the removed amount to the owner. The guardian can therefore redirect any payout
-made while it is escrowing them, and a compromised owner key has the same power. The governor can unpause
-claims and releases but cannot recover a reduced amount.
+made while it is escrowing them, and a compromised owner key has the same power, and can also replace the
+market's code (section 1). The governor can unpause claims and releases but cannot recover a reduced amount.
 
 Escrow also moves USDC out of `Perp` when the claim is created, not when it is released. A claim created
 through an exploit can empty the market's USDC, after which every payout, including those within the bucket,

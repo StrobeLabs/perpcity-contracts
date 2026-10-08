@@ -7,6 +7,8 @@
   optimizer_runs = 1
   bytecode_hash = "none"
   cbor_metadata = false
+  # Keeps the storage layout in artifacts so `forge inspect` and the layout snapshot work off the cache.
+  extra_output = ["storageLayout"]
 
   remappings = [
     "@forge-std/=lib/forge-std/",

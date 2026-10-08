@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Perp} from "./Perp.sol";
+import {IPerp} from "./interfaces/IPerp.sol";
+import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
+import {IERC1822Proxiable} from "@openzeppelin/contracts/interfaces/draft-IERC1822.sol";
 import {Modules, WithdrawalConfig} from "./libraries/Structs.sol";
 import {LibClone} from "@solady/src/utils/LibClone.sol";
 import {IPerpFactory} from "./interfaces/IPerpFactory.sol";
@@ -20,13 +23,13 @@ import {Errors} from "./libraries/Errors.sol";
 import {SafeBeaconIndex} from "./libraries/SafeBeaconIndex.sol";
 
 /// @dev OVERVIEW
-/// This contract is the factory for perp markets. It creates new markets and records which markets were created by the
-/// official Perp City factory.
+/// This contract is the factory for perp markets. Markets are ERC-1967 proxies of the implementation the factory
+/// points to at creation; the protocol owner can repoint it for later markets.
 ///
 /// @dev CREATION FLOW
-/// Creating a market deploys two accounting-token clones, sorts them as currency0 and currency1, deploys the Perp,
-/// initializes the Uniswap V4 pool, initializes accounting-token balances through the PoolManager unlock callback,
-/// registers the pool's Perp in the guard hook, and marks the Perp as factory-created.
+/// Creating a market deploys two accounting-token clones, sorts them as currency0 and currency1, deploys and
+/// initializes the Perp proxy and its withdrawal controller, initializes the Uniswap V4 pool, initializes
+/// accounting-token balances through the PoolManager unlock callback, and registers the pool's Perp in the guard hook.
 
 contract PerpFactory is IPerpFactory {
     using FixedPointMathLib for *;
@@ -37,7 +40,8 @@ contract PerpFactory is IPerpFactory {
     IProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER;
     address public immutable WITHDRAWAL_CONTROLLER_IMPL;
 
-    mapping(address => bool) public perps;
+    /// @inheritdoc IPerpFactory
+    address public override perpImplementation;
 
     /*//////////////////////////////////////////////////////////////////////////
                                     CONSTRUCTOR
@@ -47,7 +51,8 @@ contract PerpFactory is IPerpFactory {
         address accountingTokenImpl,
         IProtocolFeeManager protocolFeeManager,
         address perpGuardHook,
-        address withdrawalControllerImpl
+        address withdrawalControllerImpl,
+        address perpImplementation_
     ) {
         // A codeless implementation would make clone initialization succeed silently (delegatecall to empty
         // code returns empty) while later calls revert decoding empty returndata.
@@ -58,6 +63,32 @@ contract PerpFactory is IPerpFactory {
         PERP_GUARD_HOOK = perpGuardHook;
         PROTOCOL_FEE_MANAGER = protocolFeeManager;
         WITHDRAWAL_CONTROLLER_IMPL = withdrawalControllerImpl;
+        _setPerpImplementation(perpImplementation_);
+    }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                 IMPLEMENTATION
+    //////////////////////////////////////////////////////////////////////////*/
+
+    /// @inheritdoc IPerpFactory
+    function setPerpImplementation(address implementation) external override {
+        require(msg.sender == PROTOCOL_FEE_MANAGER.owner(), NotProtocolOwner());
+        _setPerpImplementation(implementation);
+    }
+
+    /// @dev Requires a deployed UUPS implementation. The code check comes first: proxiableUUID on a codeless
+    /// address reverts while decoding, outside the try/catch.
+    function _setPerpImplementation(address implementation) internal {
+        require(implementation.code.length != 0, NotAContract());
+        try IERC1822Proxiable(implementation).proxiableUUID() returns (bytes32 slot) {
+            require(slot == ERC1967Utils.IMPLEMENTATION_SLOT, InvalidPerpImplementation());
+        } catch {
+            revert InvalidPerpImplementation();
+        }
+
+        address previousImplementation = perpImplementation;
+        perpImplementation = implementation;
+        emit PerpImplementationSet(previousImplementation, implementation);
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -99,20 +130,26 @@ contract PerpFactory is IPerpFactory {
         uint256 protocolFee = PROTOCOL_FEE_MANAGER.protocolFee();
 
         perp = address(
-            new Perp(
-                PROTOCOL_FEE_MANAGER,
-                protocolFee,
-                owner,
-                governor,
-                controller,
-                modules,
-                poolKey,
-                emaWindow,
-                latency,
-                indexX96
+            new ERC1967Proxy(
+                perpImplementation,
+                abi.encodeCall(
+                    IPerp.initialize,
+                    (
+                        PROTOCOL_FEE_MANAGER,
+                        protocolFee,
+                        owner,
+                        governor,
+                        controller,
+                        modules,
+                        poolKey,
+                        emaWindow,
+                        latency,
+                        indexX96
+                    )
+                )
             )
         );
-        // The Perp constructor above calls the (creator-supplied) pricing module before this initialize runs.
+        // Perp initialization above calls the (creator-supplied) pricing module before this initialize runs.
         // A malicious module could front-initialize the controller clone, but the factory's own initialize then
         // reverts AlreadyInitialized, atomically reverting the whole creation - a self-DoS, never a hijack.
         IWithdrawalController(controller).initialize(perp, withdrawalConfig);
@@ -120,8 +157,6 @@ contract PerpFactory is IPerpFactory {
         int24 tick = POOL_MANAGER.initialize(poolKey, sqrtIndexX96);
         POOL_MANAGER.unlock(abi.encode(currency0, currency1, perp));
         IPerpGuardHook(PERP_GUARD_HOOK).registerPerp(poolKey, perp);
-
-        perps[perp] = true;
 
         emit PerpCreated(perp, poolId, modules, indexX96, emaWindow, latency, protocolFee, sqrtIndexX96, tick, owner);
     }

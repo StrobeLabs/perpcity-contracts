@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import {IProtocolFeeManager} from "./IProtocolFeeManager.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {IFees} from "./modules/IFees.sol";
 import {IFunding} from "./modules/IFunding.sol";
@@ -271,6 +275,35 @@ interface IPerp {
     event UtilizationReserveRemovedFromMargin(uint256 amount, uint128 totalMargin);
 
     /*//////////////////////////////////////////////////////////////////////////
+                                  INITIALIZATION
+    //////////////////////////////////////////////////////////////////////////*/
+
+    /// @notice Initializes a new market; the factory calls it while creating the proxy.
+    /// @dev Runs once, only through an ERC-1967 proxy of the implementation.
+    /// @param _protocolFeeManager The protocol fee manager the cached protocol fee is synced from.
+    /// @param _protocolFee The initial cached protocol fee.
+    /// @param _owner The market owner.
+    /// @param _governor The market's delayed authority; must be nonzero.
+    /// @param _withdrawalController The controller every accounted USDC payout routes through.
+    /// @param _modules The trusted module set.
+    /// @param _poolKey The key of the market's dedicated Uniswap V4 pool.
+    /// @param _emaWindow The EMA window in seconds.
+    /// @param _latency The max beacon-observation age in seconds.
+    /// @param index The initial index, scaled by 2^96.
+    function initialize(
+        IProtocolFeeManager _protocolFeeManager,
+        uint256 _protocolFee,
+        address _owner,
+        address _governor,
+        address _withdrawalController,
+        Modules memory _modules,
+        PoolKey memory _poolKey,
+        uint24 _emaWindow,
+        uint32 _latency,
+        uint128 index
+    ) external;
+
+    /*//////////////////////////////////////////////////////////////////////////
                                  MARKET STATE VIEW
     //////////////////////////////////////////////////////////////////////////*/
 
@@ -285,6 +318,12 @@ interface IPerp {
     /// @notice The market's cumulative funding and utilization accumulators.
     function cumulatives() external view returns (Cumulatives memory);
 
+    /// @notice The accounting token on the pool's perp side (currency0).
+    function currency0() external view returns (Currency);
+
+    /// @notice The accounting token on the pool's USD side (currency1).
+    function currency1() external view returns (Currency);
+
     /// @notice The EMA window in seconds: the decay timescale for the index and AMM-price EMAs.
     function emaWindow() external view returns (uint24);
 
@@ -296,6 +335,9 @@ interface IPerp {
 
     /// @notice The market's delayed authority: loosens withdrawal protections and rotates the controller.
     function governor() external view returns (address);
+
+    /// @notice The guard hook attached to the market's pool.
+    function hooks() external view returns (IHooks);
 
     /// @notice The max beacon-observation age in seconds; older observations make accrual revert as stale.
     function latency() external view returns (uint32);
@@ -330,6 +372,9 @@ interface IPerp {
     /// @return shortClose The perp short-closing buys can execute from ranges above the AMM price.
     function physicalCloseCapacity() external view returns (uint128 longClose, uint128 shortClose);
 
+    /// @notice The id of the Uniswap V4 pool backing this market.
+    function poolId() external view returns (PoolId);
+
     /// @notice The key of the Uniswap V4 pool backing this market.
     function poolKey() external view returns (PoolKey memory);
 
@@ -352,6 +397,9 @@ interface IPerp {
 
     /// @notice The protocol fee cached from the ProtocolFeeManager.
     function protocolFee() external view returns (uint256);
+
+    /// @notice The ProtocolFeeManager the protocol fee is cached from.
+    function protocolFeeManager() external view returns (IProtocolFeeManager);
 
     /// @notice The market's funding and utilization rate state.
     function rates() external view returns (Rates memory);

@@ -75,7 +75,8 @@ abstract contract Base is WithdrawalGovernance, Constants, SwapFeeUtils {
             address(accountingTokenImplementation),
             protocolFeeManager,
             TEST_PERP_GUARD_HOOK,
-            address(new WithdrawalController())
+            address(new WithdrawalController()),
+            address(new Perp())
         );
         deployCodeTo("PerpGuardHook.sol", abi.encode(address(perpFactory)), TEST_PERP_GUARD_HOOK);
 
@@ -158,7 +159,7 @@ abstract contract Base is WithdrawalGovernance, Constants, SwapFeeUtils {
                 withdrawalConfig
             )
         );
-        poolId = perp.POOL_ID();
+        poolId = perp.poolId();
     }
 
     function openMaker(

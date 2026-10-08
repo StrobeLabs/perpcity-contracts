@@ -17,12 +17,12 @@ contract ShortfallFlowTest is EchidnaTester, StdAssertions {
         assertEq(perp.positions(shortId).delta.amount0(), -0.2e6);
 
         _moveIndexAndAccrue(INITIAL_INDEX * 2, 1 weeks);
-        uint256 claim0Before = POOL_MANAGER.balanceOf(address(perp), perp.CURRENCY_0().toId());
+        uint256 claim0Before = POOL_MANAGER.balanceOf(address(perp), perp.currency0().toId());
         // seed 1 picks the short from [maker, short]
         liquidateTaker(1, 2, 0.2e6);
 
         assertEq(perp.positionOwner(shortId), address(0));
-        uint256 filled = POOL_MANAGER.balanceOf(address(perp), perp.CURRENCY_0().toId()) - claim0Before;
+        uint256 filled = POOL_MANAGER.balanceOf(address(perp), perp.currency0().toId()) - claim0Before;
         assertLt(filled, 0.2e6, "remainder written off");
         (, uint160 sqrtPrice,,) = perp.poolState();
         assertEq(sqrtPrice, TickMath.getSqrtPriceAtTick(39090));

@@ -142,7 +142,7 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
     /// *over*-reporting short-close depth, so beyond flooring dust the opposite sign is an accounting bug.
     function property_physicalLedgerMatchesPoolTraversal() internal view returns (bool) {
         (, uint160 sqrtPrice,,) = perp.poolState();
-        (uint256 refLongCloseX64, uint256 refShortCloseX64, bool netsToZero) = _traversePool(perp.POOL_ID(), sqrtPrice);
+        (uint256 refLongCloseX64, uint256 refShortCloseX64, bool netsToZero) = _traversePool(perp.poolId(), sqrtPrice);
         if (!netsToZero) return false;
         uint256 refLong = refLongCloseX64 >> 64;
         uint256 refShort = refShortCloseX64 >> 64;
@@ -520,9 +520,9 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         // Aggregate active base exposure is zero.
         if ((base < 0 ? uint256(-base) : uint256(base)) > SOLVENCY_ROUNDING_TOLERANCE) return false;
 
-        uint256 supply = AccountingToken(Currency.unwrap(perp.CURRENCY_0())).ACCOUNTING_TOKEN_SUPPLY();
-        uint256 c0 = POOL_MANAGER.balanceOf(address(perp), perp.CURRENCY_0().toId());
-        uint256 c1 = POOL_MANAGER.balanceOf(address(perp), perp.CURRENCY_1().toId());
+        uint256 supply = AccountingToken(Currency.unwrap(perp.currency0())).ACCOUNTING_TOKEN_SUPPLY();
+        uint256 c0 = POOL_MANAGER.balanceOf(address(perp), perp.currency0().toId());
+        uint256 c1 = POOL_MANAGER.balanceOf(address(perp), perp.currency1().toId());
         // Aggregate active quote exposure plus aggregate realized trading PnL is zero: the stored quote legs, plus
         // the legs closed positions settled into margin, minus the one non-pool fold, equal the USD the pool
         // netted from the Perp. Exact, since every term is an integer the pool returned.

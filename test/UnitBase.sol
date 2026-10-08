@@ -192,7 +192,8 @@ abstract contract Base is WithdrawalGovernance, Constants, SwapFeeUtils {
             address(ACCOUNTING_TOKEN_IMPL),
             PROTOCOL_FEE_MANAGER,
             TEST_PERP_GUARD_HOOK,
-            address(new WithdrawalController())
+            address(new WithdrawalController()),
+            address(new Perp())
         );
         deployCodeTo("PerpGuardHook.sol", abi.encode(address(PERP_FACTORY)), TEST_PERP_GUARD_HOOK);
 
