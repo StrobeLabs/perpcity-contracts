@@ -27,8 +27,7 @@ import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 
 /// @dev Maker actions (open, adjust, move), split into their own linked library so they do not contribute to
-/// PerpLogic's deployed code size. PerpLogic's internal helpers, accrual and the rate refresh included, are
-/// inlined here, so maker actions do not delegatecall back into PerpLogic.
+/// PerpLogic's deployed code size.
 library PerpMakerLogic {
     using FixedPointMathLib for *;
     using SafeCastLib for *;
@@ -42,7 +41,7 @@ library PerpMakerLogic {
         require(p.liquidity != 0, Errors.ZeroLiquidity());
         posId = s.nextPosId++;
 
-        Snapshot memory snap = PerpLogic.accrueInternal(s, poolId);
+        Snapshot memory snap = PerpLogic.accrue(s, poolId);
 
         if (!_isTickInitialized(poolId, p.tickLower)) _initTick(s, p.tickLower, snap.tick);
         if (!_isTickInitialized(poolId, p.tickUpper)) _initTick(s, p.tickUpper, snap.tick);
@@ -87,7 +86,7 @@ library PerpMakerLogic {
             postVal: val
         });
 
-        PerpLogic.refreshInternal(s, poolId, snap.spots, snap.emas, snap.markPrice, true);
+        PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, true);
         PerpLogic.transferMargin(s, p.margin.toInt128(), address(this));
         emit IPerp.MakerOpened(
             posId,
@@ -108,7 +107,7 @@ library PerpMakerLogic {
         Position memory pos = s.positions[p.posId];
         Maker memory maker = s.makers[p.posId];
 
-        Snapshot memory snap = PerpLogic.accrueInternal(s, poolId);
+        Snapshot memory snap = PerpLogic.accrue(s, poolId);
         uint128 oldLiquidity = maker.liquidity;
 
         uint256 lpFeeGrowthInsideX128 = PerpLogic.lpFeeGrowthInside(s, maker.tickLower, maker.tickUpper, snap.tick);
@@ -176,7 +175,7 @@ library PerpMakerLogic {
 
             s.positions[p.posId] = pos;
             s.makers[p.posId] = maker;
-            PerpLogic.refreshInternal(s, poolId, snap.spots, snap.emas, snap.markPrice, p.liquidityDelta != 0);
+            PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, p.liquidityDelta != 0);
             emit IPerp.MakerAdjusted(
                 p.posId,
                 owner,
@@ -212,7 +211,7 @@ library PerpMakerLogic {
                 s.positions[p.posId] = pos;
                 s.takers[p.posId] = PerpLogic.currentTaker(s, pos.delta.amount0());
                 PerpLogic.updateOpenInterest(s, 0, pos.delta.amount0());
-                PerpLogic.refreshInternal(s, poolId, snap.spots, snap.emas, snap.markPrice, p.liquidityDelta != 0);
+                PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, p.liquidityDelta != 0);
                 emit IPerp.OpenInterestUpdated(s.oi);
                 emit IPerp.MakerConverted(
                     p.posId,
@@ -232,7 +231,7 @@ library PerpMakerLogic {
                 require(equity >= 0, Errors.NegativeMargin());
                 PerpLogic.transferMargin(s, -equity.toInt128(), msg.sender);
                 burn = true;
-                PerpLogic.refreshInternal(s, poolId, snap.spots, snap.emas, snap.markPrice, p.liquidityDelta != 0);
+                PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas, snap.markPrice, p.liquidityDelta != 0);
                 emit IPerp.MakerClosed(
                     p.posId,
                     owner,
@@ -264,7 +263,7 @@ library PerpMakerLogic {
         require(p.tickLower != maker.tickLower || p.tickUpper != maker.tickUpper, Errors.IdenticalTicks());
 
         (uint24 initMr,,) = s.modules.marginRatios.makerMarginRatios();
-        Snapshot memory snap = PerpLogic.accrueInternal(s, poolId);
+        Snapshot memory snap = PerpLogic.accrue(s, poolId);
 
         uint128 oldLiquidity = maker.liquidity;
         int24 oldLower = maker.tickLower;
@@ -343,7 +342,7 @@ library PerpMakerLogic {
         s.positions[p.posId] = pos;
         s.makers[p.posId] = maker;
 
-        PerpLogic.refreshInternal(s, poolId, snap.spots, snap.emas);
+        PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
         emit IPerp.MakerMoved(
             p.posId,
             owner,

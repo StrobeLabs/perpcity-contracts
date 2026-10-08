@@ -8,7 +8,6 @@ import {
     INT_MIN_OPENING_MARGIN,
     MIN_OPENING_MARGIN,
     ONE_DAY,
-    POOL_MANAGER,
     Q128,
     Q192,
     Q96,
@@ -396,19 +395,6 @@ library PerpLogic {
     }
 
     function accrue(PerpStorage storage s, PoolId poolId, uint128 index) public returns (Snapshot memory snap) {
-        return accrueInternal(s, poolId, index);
-    }
-
-    /// @dev Internal twins of accrue and refreshRatesAndEmas: PerpMakerLogic compiles these in rather than
-    /// delegatecalling back into PerpLogic.
-    function accrueInternal(PerpStorage storage s, PoolId poolId) internal returns (Snapshot memory snap) {
-        return accrueInternal(s, poolId, SafeBeaconIndex.read(s.modules.beacon, s.latency));
-    }
-
-    function accrueInternal(PerpStorage storage s, PoolId poolId, uint128 index)
-        internal
-        returns (Snapshot memory snap)
-    {
         Cumulatives memory cumls;
         (snap, cumls) = _previewAccrue(s, poolId, index);
         if (block.timestamp != s.rates.lastTouch) {
@@ -440,7 +426,7 @@ library PerpLogic {
         PricePair memory newSpots,
         PricePair memory newEmas
     ) public {
-        refreshInternal(s, poolId, newSpots, newEmas);
+        refreshRatesAndEmas(s, poolId, newSpots, newEmas, _markPrice(s.modules.pricing, newSpots, newEmas), true);
     }
 
     /// @dev `markPrice` must be the pricing module's fair price for `newSpots` and `newEmas`. `poolMutated` is
@@ -453,23 +439,6 @@ library PerpLogic {
         uint256 markPrice,
         bool poolMutated
     ) public {
-        refreshInternal(s, poolId, newSpots, newEmas, markPrice, poolMutated);
-    }
-
-    function refreshInternal(PerpStorage storage s, PoolId poolId, PricePair memory newSpots, PricePair memory newEmas)
-        internal
-    {
-        refreshInternal(s, poolId, newSpots, newEmas, _markPrice(s.modules.pricing, newSpots, newEmas), true);
-    }
-
-    function refreshInternal(
-        PerpStorage storage s,
-        PoolId poolId,
-        PricePair memory newSpots,
-        PricePair memory newEmas,
-        uint256 markPrice,
-        bool poolMutated
-    ) internal {
         Rates memory newRates;
 
         newRates.lastTouch = uint40(block.timestamp);
