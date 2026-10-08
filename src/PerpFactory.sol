@@ -45,6 +45,8 @@ contract PerpFactory is IPerpFactory {
     /// @inheritdoc IPerpFactory
     address public override perpImplementation;
 
+    /// @notice True for markets created by this factory.
+    /// @dev Historical provenance only: remains true after upgrades and does not certify the current implementation.
     mapping(address => bool) public perps;
 
     /*//////////////////////////////////////////////////////////////////////////
