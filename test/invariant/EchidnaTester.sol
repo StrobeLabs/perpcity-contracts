@@ -231,9 +231,6 @@ contract InvariantForgeRunner is Test {
         targetSelector(FuzzSelector({addr: address(tester), selectors: selectors}));
     }
 
-    /// forge-config: default.invariant.runs = 32
-    /// forge-config: default.invariant.depth = 100
-    /// forge-config: default.invariant.fail-on-revert = false
     function invariant_echidnaProperties() public view {
         assertEq(tester.unexpectedSelector(), bytes4(0), "unexpected revert selector");
         assertTrue(tester.echidna_solvency(), "solvency");

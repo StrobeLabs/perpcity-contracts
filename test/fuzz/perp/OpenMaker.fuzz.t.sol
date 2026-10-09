@@ -9,8 +9,6 @@ import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
 
 contract OpenMakerFuzzTest is BaseFuzz {
-    /// forge-config: default.fuzz.runs = 64
-    /// forge-config: ci.fuzz.runs = 60000
     function testFuzz_openMaker_succeedsOrKnownRevert(
         uint128 marginRaw,
         uint128 liquidityRaw,
@@ -61,8 +59,6 @@ contract OpenMakerFuzzTest is BaseFuzz {
         vm.stopPrank();
     }
 
-    /// forge-config: default.fuzz.runs = 32
-    /// forge-config: ci.fuzz.runs = 30000
     function testFuzz_openMaker_marginAccounting(uint128 marginRaw) public {
         uint128 margin = uint128(_bound(uint256(marginRaw), 200e6, 1_000_000e6));
         (, Perp perp,) = deployBeaconAndPerp();

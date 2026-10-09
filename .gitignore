@@ -3,7 +3,6 @@ cache
 coverage
 node_modules
 out
-out-lite
 out-benchmark
 benchmark/scripts/comparisons
 /halmos/out

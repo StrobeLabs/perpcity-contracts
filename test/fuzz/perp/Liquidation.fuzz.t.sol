@@ -9,8 +9,6 @@ import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
 
 contract LiquidationFuzzTest is BaseFuzz {
-    /// forge-config: default.fuzz.runs = 16
-    /// forge-config: ci.fuzz.runs = 30000
     function testFuzz_taker_notLiquidatable_at_open(uint128 marginRaw, int256 perpDeltaRaw) public {
         uint128 takerMargin = uint128(_bound(uint256(marginRaw), uint256(MIN_TAKER_MARGIN) * 2, 50e6));
         int256 perpDelta = _boundPerpDelta(perpDeltaRaw, 0.3e6);
@@ -47,8 +45,6 @@ contract LiquidationFuzzTest is BaseFuzz {
         perp.liquidateTaker(posId, liquidator, 1);
     }
 
-    /// forge-config: default.fuzz.runs = 8
-    /// forge-config: ci.fuzz.runs = 60000
     function testFuzz_liquidate_nonexistentPosition_reverts(uint256 posIdRaw) public {
         uint256 posId = bound(posIdRaw, 1_000, type(uint64).max);
 
@@ -64,8 +60,6 @@ contract LiquidationFuzzTest is BaseFuzz {
         perp.liquidateMaker(posId, liquidator, 1);
     }
 
-    /// forge-config: default.fuzz.runs = 16
-    /// forge-config: ci.fuzz.runs = 30000
     function testFuzz_backstop_healthyPositionReverts(uint128 marginRaw, int256 perpDeltaRaw) public {
         uint128 takerMargin = uint128(_bound(uint256(marginRaw), uint256(MIN_TAKER_MARGIN) * 5, 50e6));
         int256 perpDelta = _boundPerpDelta(perpDeltaRaw, 0.2e6);

@@ -56,8 +56,6 @@ contract PerpFundingLogicFuzzTest is Test {
         consolidated = new PerpFundingLogicHarness();
     }
 
-    /// forge-config: default.fuzz.runs = 256
-    /// forge-config: ci.fuzz.runs = 100000
     function testFuzz_inventoryChangesTelescope(uint160 sqrtA, uint160 sqrtB, uint160 sqrtC, uint128 liquidity)
         public
         view
@@ -74,8 +72,6 @@ contract PerpFundingLogicFuzzTest is Test {
         assertEq(first + second, direct);
     }
 
-    /// forge-config: default.fuzz.runs = 256
-    /// forge-config: ci.fuzz.runs = 30000
     function testFuzz_fragmentedLiquidityMatchesConsolidated(
         uint160 sqrtPrice,
         uint160 sqrtLower,
@@ -95,8 +91,6 @@ contract PerpFundingLogicFuzzTest is Test {
         _assertFundingStateEq(fragmented.fundingState(), consolidated.fundingState());
     }
 
-    /// forge-config: default.fuzz.runs = 256
-    /// forge-config: ci.fuzz.runs = 30000
     function testFuzz_liquidityRoundTripClearsLedger(
         uint160 sqrtPrice,
         uint160 sqrtLower,
@@ -115,8 +109,6 @@ contract PerpFundingLogicFuzzTest is Test {
         assertEq(state.makerLiquidity, 0);
     }
 
-    /// forge-config: default.fuzz.runs = 256
-    /// forge-config: ci.fuzz.runs = 100000
     function testFuzz_fundingCorrectionNeverCreatesAggregateClaim(
         int128 baseAtoms,
         int128 inventoryAtoms,

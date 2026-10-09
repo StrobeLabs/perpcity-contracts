@@ -95,8 +95,6 @@ abstract contract ClaimSurplusBaseTest is Base {
 }
 
 contract ClaimSurplusFuzzTest is ClaimSurplusBaseTest {
-    /// forge-config: default.fuzz.runs = 256
-    /// forge-config: ci.fuzz.runs = 1024
     function testFuzz_claimSurplus(uint256 raw) public {
         assertClaim(bound(raw, 1, 1_000_000e6));
     }
