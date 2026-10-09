@@ -13,8 +13,8 @@ import {Pricing as RealPricing} from "src/modules/Pricing.sol";
 import {Funding} from "src/modules/Funding.sol";
 import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {Errors} from "src/libraries/Errors.sol";
-import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 
 contract UtilizationTest is Base {

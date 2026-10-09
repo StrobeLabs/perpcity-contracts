@@ -9,8 +9,8 @@ import {IFees} from "src/interfaces/modules/IFees.sol";
 import {Funding} from "src/modules/Funding.sol";
 import {Pricing} from "src/modules/Pricing.sol";
 import {PriceImpact} from "src/modules/PriceImpact.sol";
-import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 
 /// @dev Returns the utilization buckets PerpLogic passes in as the cached rates, so tests can read them directly.
 /// Swap and liquidation fees are zero.

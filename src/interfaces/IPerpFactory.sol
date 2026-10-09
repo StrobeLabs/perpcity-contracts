@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Modules, WithdrawalConfig} from "../libraries/Structs.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+
+import {Modules, WithdrawalConfig} from "../libraries/Structs.sol";
 
 /// @title IPerpFactory
 /// @notice Interface for the PerpFactory contract.

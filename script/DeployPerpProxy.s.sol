@@ -10,7 +10,7 @@ import {IMarginRatios} from "../src/interfaces/modules/IMarginRatios.sol";
 import {IPriceImpact} from "../src/interfaces/modules/IPriceImpact.sol";
 import {IPricing} from "../src/interfaces/modules/IPricing.sol";
 import {Modules, WithdrawalConfig} from "../src/libraries/Structs.sol";
-import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
 
 /// @notice Creates a market through the factory: Perp proxy, withdrawal controller, accounting tokens, and pool.
 /// @dev Reads PERP_FACTORY, PERP_OWNER, PERP_GOVERNOR, the module addresses, EMA_WINDOW, LATENCY, PERP_SALT, and the

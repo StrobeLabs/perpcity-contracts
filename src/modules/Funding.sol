@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {PricePair} from "../libraries/Structs.sol";
-import {Q96, WAD} from "../libraries/Constants.sol";
-import {Ownable} from "@solady/src/auth/Ownable.sol";
+import {Ownable} from "solady/src/auth/Ownable.sol";
+import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
+import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
+
 import {IFunding} from "../interfaces/modules/IFunding.sol";
-import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {Q96, WAD} from "../libraries/Constants.sol";
 import {SignedFixedPointMathLib} from "../libraries/SignedFixedPointMathLib.sol";
+import {PricePair} from "../libraries/Structs.sol";
 
 /// @title Funding
 /// @notice Funding module that calculates an EMA mark-index spread, capped as a percentage of the current mark price.

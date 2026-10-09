@@ -4,14 +4,14 @@ pragma solidity 0.8.30;
 import {IPerp} from "src/interfaces/IPerp.sol";
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
-import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
+import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
 import {FlatFees, WidePriceImpact} from "../../utils/PerpTestModules.sol";
 
 contract AdjustTakerTest is Base {

@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
+import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+
 import {IFees} from "../interfaces/modules/IFees.sol";
 import {IFunding} from "../interfaces/modules/IFunding.sol";
-import {IPricing} from "../interfaces/modules/IPricing.sol";
-import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
-import {IPriceImpact} from "../interfaces/modules/IPriceImpact.sol";
 import {IMarginRatios} from "../interfaces/modules/IMarginRatios.sol";
-import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {IPriceImpact} from "../interfaces/modules/IPriceImpact.sol";
+import {IPricing} from "../interfaces/modules/IPricing.sol";
 
 /// @dev Shared protocol structs.
 ///

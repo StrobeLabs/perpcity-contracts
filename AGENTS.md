@@ -76,7 +76,8 @@ behaviors and configuration assumptions.
 - Use `// SPDX-License-Identifier: GPL-3.0-or-later` and an exact Solidity pragma on every Solidity file.
 - Add NatSpec to public/external functions. Keep comments concise; audit finding codes belong in PRs or
   commits, not source comments.
-- Preserve import order; the formatter does not sort imports here.
+- In `src/`, group imports as `@`-scoped packages then `solady`, a blank line, then local interfaces,
+  libraries, and contracts, each sorted by path. The formatter does not sort imports here.
 - Keep addresses in `src/libraries/Constants.sol` or deployment configuration. Read shared units and sign
   conventions from the `src/libraries/Structs.sol` header rather than duplicating them.
 

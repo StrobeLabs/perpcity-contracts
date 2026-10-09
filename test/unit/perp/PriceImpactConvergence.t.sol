@@ -5,11 +5,11 @@ import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
 import {Pricing} from "src/modules/Pricing.sol";
 import {PriceImpact} from "src/modules/PriceImpact.sol";
-import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 
 /// @dev End-to-end coverage for the mark-anchored band and the convergence relaxation core applies to it. Both
 /// default modules are deployed here because the rest of the suite runs against the mocks.

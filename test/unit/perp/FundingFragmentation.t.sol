@@ -6,7 +6,7 @@ import {Perp} from "src/Perp.sol";
 import {IFunding} from "src/interfaces/modules/IFunding.sol";
 import {PricePair, OpenMakerParams, OpenTakerParams} from "src/libraries/Structs.sol";
 import "src/libraries/Constants.sol";
-import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 
 contract FixedFragmentationFunding is IFunding {
     int88 internal immutable rate;

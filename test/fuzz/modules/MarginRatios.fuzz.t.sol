@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
 import {MarginRatios as MarginRatiosModule} from "src/modules/MarginRatios.sol";
-import {Ownable} from "@solady/src/auth/Ownable.sol";
+import {Ownable} from "solady/src/auth/Ownable.sol";
 
 contract MarginRatiosModuleFuzzTest is Test {
     uint48 internal constant UPDATE_DELAY = 2 days;

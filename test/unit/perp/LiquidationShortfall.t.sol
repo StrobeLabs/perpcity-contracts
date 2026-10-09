@@ -5,7 +5,7 @@ import {IPerp} from "src/interfaces/IPerp.sol";
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
 import {Vm} from "forge-std/Vm.sol";
-import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
@@ -13,7 +13,7 @@ import {IMarginRatios} from "src/interfaces/modules/IMarginRatios.sol";
 import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
 import {SettableMarginRatios} from "../../utils/PerpTestModules.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 
 contract SettableBand is IPriceImpact {
     uint256 public sqrtMin;

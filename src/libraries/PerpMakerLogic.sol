@@ -1,9 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
+import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
+
 import {IPerp} from "../interfaces/IPerp.sol";
-import {Errors} from "./Errors.sol";
 import {INT_MIN_OPENING_MARGIN, MAX_TICK, MIN_OPENING_MARGIN, MIN_TICK, POOL_MANAGER} from "./Constants.sol";
+import {Errors} from "./Errors.sol";
+import {PerpAmmLogic} from "./PerpAmmLogic.sol";
+import {PerpFundingLogic} from "./PerpFundingLogic.sol";
+import {PerpLogic} from "./PerpLogic.sol";
 import {
     AdjustMakerParams,
     Capacity,
@@ -16,15 +26,6 @@ import {
     Position,
     Snapshot
 } from "./Structs.sol";
-import {PerpLogic} from "./PerpLogic.sol";
-import {PerpAmmLogic} from "./PerpAmmLogic.sol";
-import {PerpFundingLogic} from "./PerpFundingLogic.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
-import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
-import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 
 /// @dev Maker actions (open, adjust, move), split into their own linked library so they do not contribute to
 /// PerpLogic's deployed code size.

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {Ownable} from "solady/src/auth/Ownable.sol";
+
 import {IMarginRatios} from "../interfaces/modules/IMarginRatios.sol";
-import {Ownable} from "@solady/src/auth/Ownable.sol";
 
 /// @title MarginRatios
 /// @notice Margin ratios module with owner-configurable risk parameters, kept separately for makers and takers.

@@ -1,21 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {BalanceDelta as Delta, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
+import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
+import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
+
 import {IPerp} from "../interfaces/IPerp.sol";
-import {Errors} from "./Errors.sol";
 import {E6, MAX_PROTOCOL_FEE, Q96} from "./Constants.sol";
-import {Maker, MakerFunding, PerpStorage, Position, PricePair, Snapshot, SwapResult, Taker} from "./Structs.sol";
-import {PerpLogic} from "./PerpLogic.sol";
-import {PerpMakerLogic} from "./PerpMakerLogic.sol";
+import {Errors} from "./Errors.sol";
 import {PerpAmmLogic} from "./PerpAmmLogic.sol";
 import {PerpFundingLogic} from "./PerpFundingLogic.sol";
+import {PerpLogic} from "./PerpLogic.sol";
+import {PerpMakerLogic} from "./PerpMakerLogic.sol";
 import {SignedFixedPointMathLib} from "./SignedFixedPointMathLib.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
-import {BalanceDelta as Delta, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
+import {Maker, MakerFunding, PerpStorage, Position, PricePair, Snapshot, SwapResult, Taker} from "./Structs.sol";
 
 /// @dev Liquidation and backstop logic, split into its own linked library so it does not contribute to
 /// PerpLogic's deployed code size. Function bodies are moved verbatim from PerpLogic and reuse PerpLogic's

@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {Ownable} from "solady/src/auth/Ownable.sol";
+import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
+import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
+
 import {IFees} from "../interfaces/modules/IFees.sol";
 import {E6, WAD, MAX_PROTOCOL_FEE} from "../libraries/Constants.sol";
 import {PricePair} from "../libraries/Structs.sol";
-import {Ownable} from "@solady/src/auth/Ownable.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 
 /// @title Fees
 /// @notice Fees module with dynamic LP and utilization fees, plus flat creator, insurance, and liquidation fees.

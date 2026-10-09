@@ -1,8 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {BalanceDelta as Delta, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
+import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
+import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
+import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+
 import {IPerp} from "../interfaces/IPerp.sol";
-import {Errors} from "./Errors.sol";
+import {IWithdrawalController} from "../interfaces/IWithdrawalController.sol";
+import {IPricing} from "../interfaces/modules/IPricing.sol";
 import {
     E6,
     INT_MIN_OPENING_MARGIN,
@@ -15,6 +23,12 @@ import {
     USDC,
     WAD
 } from "./Constants.sol";
+import {Errors} from "./Errors.sol";
+import {PerpAmmLogic} from "./PerpAmmLogic.sol";
+import {PerpFundingLogic} from "./PerpFundingLogic.sol";
+import {PerpUtilizationLogic} from "./PerpUtilizationLogic.sol";
+import {SafeBeaconIndex} from "./SafeBeaconIndex.sol";
+import {SignedFixedPointMathLib} from "./SignedFixedPointMathLib.sol";
 import {
     AdjustTakerParams,
     Cumulatives,
@@ -35,19 +49,6 @@ import {
     Taker,
     TickInfo
 } from "./Structs.sol";
-import {IPricing} from "../interfaces/modules/IPricing.sol";
-import {PerpAmmLogic} from "./PerpAmmLogic.sol";
-import {PerpUtilizationLogic} from "./PerpUtilizationLogic.sol";
-import {PerpFundingLogic} from "./PerpFundingLogic.sol";
-import {IWithdrawalController} from "../interfaces/IWithdrawalController.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
-import {SignedFixedPointMathLib} from "./SignedFixedPointMathLib.sol";
-import {SafeBeaconIndex} from "./SafeBeaconIndex.sol";
-import {BalanceDelta as Delta, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 
 /// @dev OVERVIEW
 /// This library contains the core accounting, AMM, and risk logic for a single perp market. It is stateless: Perp owns

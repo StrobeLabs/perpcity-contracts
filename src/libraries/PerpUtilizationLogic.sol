@@ -1,8 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {LiquidityMath} from "@uniswap/v4-core/src/libraries/LiquidityMath.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
+import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
+
 import {IPerp} from "../interfaces/IPerp.sol";
 import {MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, POOL_MANAGER, Q128, Q96} from "./Constants.sol";
+import {PerpAmmLogic} from "./PerpAmmLogic.sol";
 import {
     BitmapCache,
     Capacity,
@@ -16,13 +24,6 @@ import {
     Taker,
     UtilizationBand
 } from "./Structs.sol";
-import {PerpAmmLogic} from "./PerpAmmLogic.sol";
-import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {LiquidityMath} from "@uniswap/v4-core/src/libraries/LiquidityMath.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
 
 /// @dev Strict-band closing capacity and virtual fee-only tick traversal.
 library PerpUtilizationLogic {

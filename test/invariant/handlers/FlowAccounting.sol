@@ -7,8 +7,8 @@ import {USDC, POOL_MANAGER, E6, Q96, MAX_PROTOCOL_FEE} from "src/libraries/Const
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
 import {PerpLiquidationLogic} from "src/libraries/PerpLiquidationLogic.sol";
 import {PerpAmmLogic} from "src/libraries/PerpAmmLogic.sol";
-import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";

@@ -6,13 +6,13 @@ import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
 import {Pricing} from "src/modules/Pricing.sol";
 import {ConfigurableBeacon, FixedBeacon, RevertingBeacon, ToggleBeacon} from "../../mocks/Beacon.sol";
-import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
 import {Vm} from "forge-std/Vm.sol";
-import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
-import {Ownable} from "@solady/src/auth/Ownable.sol";
+import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
+import {Ownable} from "solady/src/auth/Ownable.sol";
 
 contract FixedFunding is IFunding {
     int88 public immutable fundingRate;
