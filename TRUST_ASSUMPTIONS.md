@@ -260,6 +260,17 @@ liquidationBuffer = takerInitialRatio − takerLiquidationRatio − liquidationF
   the index has to move too. A larger clamp lets the pool, rather than the index, decide liquidations.
 - The owner changes the window through `setEmaWindow` without a delay; shortening it weakens this bound at once.
 
+### 2.6 Initial-to-liquidation gap vs. liquidation fee
+
+Admission reserves nothing for the liquidation fee; liquidation eligibility subtracts it. For makers and takers:
+
+```text
+initialRatio − liquidationRatio >= liquidationFee
+```
+
+Otherwise a position admitted at the initial ratio is immediately liquidatable, and any caller collects the fee.
+Widen the gap before raising the fee, and lower the fee before narrowing the gap (section 2.4).
+
 ## 3. Operational requirements
 
 ### 3.1 Periodic `touch()`
