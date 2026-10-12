@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {E6, Q96} from "src/libraries/Constants.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 
 abstract contract SwapFeeUtils {
     using FixedPointMathLib for *;

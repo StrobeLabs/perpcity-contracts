@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {Test} from "forge-std/Test.sol";
 import {PerpLiquidationLogic} from "src/libraries/PerpLiquidationLogic.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 
 contract HealthRatioHarness {
     function healthImproved(int256 equityBefore, uint256 valBefore, int256 equityAfter, uint256 valAfter)

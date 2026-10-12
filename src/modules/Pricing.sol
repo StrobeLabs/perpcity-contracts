@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Ownable} from "@solady/src/auth/Ownable.sol";
+import {Ownable} from "solady/src/auth/Ownable.sol";
+import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
+
 import {IPricing} from "../interfaces/modules/IPricing.sol";
 import {WAD} from "../libraries/Constants.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
 
 /// @title Pricing
 /// @notice Anchors the mark price to the index and adds the EMA amm premium, bounded to a fraction of the index:

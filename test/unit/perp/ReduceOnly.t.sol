@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
-import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";

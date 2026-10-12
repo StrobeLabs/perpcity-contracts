@@ -8,7 +8,7 @@ import {WithdrawalController} from "src/WithdrawalController.sol";
 import {Claim, ClaimStatus, ExitRateLimit, WithdrawalConfig} from "src/libraries/Structs.sol";
 import {USDC} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
-import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 
 /// @dev Exercises the controller in isolation: a fresh controller is bound to a real market whose address we
 /// prank (the market's own controller stays untouched), and USDC is dealt directly to mirror the escrow pushes

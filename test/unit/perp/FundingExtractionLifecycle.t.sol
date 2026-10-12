@@ -19,7 +19,7 @@ import {
 } from "src/libraries/Structs.sol";
 import {Q96, USDC} from "src/libraries/Constants.sol";
 import {FixedBeacon} from "../../mocks/Beacon.sol";
-import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 
 /// @dev End-to-end regression for issue #330 using the deployment module parameters and the reported
 /// fragmentation shape. The old per-position reconstruction made the final equity-coverage assertion fail.

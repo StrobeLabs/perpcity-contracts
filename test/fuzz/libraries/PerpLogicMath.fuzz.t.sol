@@ -19,7 +19,7 @@ import {INT_Q96, Q96, Q192, E6, MIN_TICK, MAX_TICK, TICK_SPACING} from "src/libr
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 
 contract PerpLogicFundingMathFuzzTest is Test {
     using SignedFixedPointMathLib for int256;

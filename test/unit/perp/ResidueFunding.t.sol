@@ -5,7 +5,7 @@ import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
 import {INT_Q96, USDC} from "src/libraries/Constants.sol";
 import {AdjustMakerParams, Modules, OpenMakerParams, OpenTakerParams} from "src/libraries/Structs.sol";
-import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {SettableFunding, SettableMarginRatios} from "../../utils/PerpTestModules.sol";
 
 /// @dev Regression for issue #364. V4 rounds each liquidity change against the maker. Funding reads the raw perp

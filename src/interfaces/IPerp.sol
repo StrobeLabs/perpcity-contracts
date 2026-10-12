@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
-import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
-import {IProtocolFeeManager} from "./IProtocolFeeManager.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
+import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+
+import {IProtocolFeeManager} from "./IProtocolFeeManager.sol";
 import {IFees} from "./modules/IFees.sol";
 import {IFunding} from "./modules/IFunding.sol";
-import {IPricing} from "./modules/IPricing.sol";
-import {IPriceImpact} from "./modules/IPriceImpact.sol";
 import {IMarginRatios} from "./modules/IMarginRatios.sol";
+import {IPriceImpact} from "./modules/IPriceImpact.sol";
+import {IPricing} from "./modules/IPricing.sol";
 import {
     UtilizationBand,
     AdjustMakerParams,

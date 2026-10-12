@@ -11,8 +11,7 @@
   extra_output = ["storageLayout"]
 
   remappings = [
-    "@forge-std/=lib/forge-std/",
-    "@solady/=lib/solady/",
+    "solady/=lib/solady/",
     "@uniswap/v4-core/=lib/v4-core/",
     "@strobe/beacons/=lib/beacons/",
     "@openzeppelin/=lib/openzeppelin-contracts/",

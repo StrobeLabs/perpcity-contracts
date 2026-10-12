@@ -5,12 +5,12 @@ import {IPerp} from "src/interfaces/IPerp.sol";
 import {PublishedPositionState} from "../../utils/PublishedPositionState.sol";
 import {Base} from "../../UnitBase.sol";
 import {Perp} from "src/Perp.sol";
-import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "@solady/src/utils/SafeCastLib.sol";
+import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
+import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
 import {FlatFees, SettableMarginRatios, WidePriceImpact} from "../../utils/PerpTestModules.sol";
 import {Vm} from "forge-std/Vm.sol";
 

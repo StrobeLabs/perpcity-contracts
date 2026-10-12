@@ -1,8 +1,35 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Errors} from "./libraries/Errors.sol";
+import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
+import {UUPSUpgradeable} from "@openzeppelin/contracts/proxy/utils/UUPSUpgradeable.sol";
+import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
+import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import {IUnlockCallback} from "@uniswap/v4-core/src/interfaces/callback/IUnlockCallback.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {Ownable} from "solady/src/auth/Ownable.sol";
+import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
+
+import {IPerp} from "./interfaces/IPerp.sol";
+import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
+import {IFees} from "./interfaces/modules/IFees.sol";
+import {IFunding} from "./interfaces/modules/IFunding.sol";
+import {IMarginRatios} from "./interfaces/modules/IMarginRatios.sol";
+import {IPriceImpact} from "./interfaces/modules/IPriceImpact.sol";
+import {IPricing} from "./interfaces/modules/IPricing.sol";
 import {MODIFY_LIQUIDITY, POOL_MANAGER, SWAP, TICK_SPACING} from "./libraries/Constants.sol";
+import {Errors} from "./libraries/Errors.sol";
+import {PerpAmmLogic} from "./libraries/PerpAmmLogic.sol";
+import {PerpLiquidationLogic} from "./libraries/PerpLiquidationLogic.sol";
+import {PerpLogic} from "./libraries/PerpLogic.sol";
+import {PerpMakerLogic} from "./libraries/PerpMakerLogic.sol";
+import {PerpPreviewLogic} from "./libraries/PerpPreviewLogic.sol";
+import {SafeBeaconIndex} from "./libraries/SafeBeaconIndex.sol";
 import {
     AdjustMakerParams,
     AdjustTakerParams,
@@ -27,32 +54,6 @@ import {
     Taker,
     UtilizationBand
 } from "./libraries/Structs.sol";
-import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
-import {IFees} from "./interfaces/modules/IFees.sol";
-import {IFunding} from "./interfaces/modules/IFunding.sol";
-import {IMarginRatios} from "./interfaces/modules/IMarginRatios.sol";
-import {IPriceImpact} from "./interfaces/modules/IPriceImpact.sol";
-import {IPricing} from "./interfaces/modules/IPricing.sol";
-import {PerpLogic} from "./libraries/PerpLogic.sol";
-import {SafeBeaconIndex} from "./libraries/SafeBeaconIndex.sol";
-import {PerpPreviewLogic} from "./libraries/PerpPreviewLogic.sol";
-import {PerpLiquidationLogic} from "./libraries/PerpLiquidationLogic.sol";
-import {PerpMakerLogic} from "./libraries/PerpMakerLogic.sol";
-import {PerpAmmLogic} from "./libraries/PerpAmmLogic.sol";
-import {Ownable} from "@solady/src/auth/Ownable.sol";
-import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
-import {UUPSUpgradeable} from "@openzeppelin/contracts/proxy/utils/UUPSUpgradeable.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
-import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
-import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
-import {IPerp} from "./interfaces/IPerp.sol";
-import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
-import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
-import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import {IUnlockCallback} from "@uniswap/v4-core/src/interfaces/callback/IUnlockCallback.sol";
-import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 
 /// @dev OVERVIEW
 /// This contract manages a single perp market. It owns the market's persistent state, exposes the user and admin entry

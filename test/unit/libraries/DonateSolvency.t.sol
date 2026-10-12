@@ -5,7 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
 import {PerpStorage, SolvencyState, FeeFund} from "src/libraries/Structs.sol";
 import {USDC} from "src/libraries/Constants.sol";
-import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 
 /// @dev Exposes donation and withdrawal accounting over a controllable PerpStorage so external
 /// recapitalization can be tested independently of position and liquidation setup.

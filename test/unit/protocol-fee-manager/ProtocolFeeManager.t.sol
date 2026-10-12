@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../../UnitBase.sol";
-import {Ownable} from "@solady/src/auth/Ownable.sol";
+import {Ownable} from "solady/src/auth/Ownable.sol";
 import {IProtocolFeeManager} from "src/interfaces/IProtocolFeeManager.sol";
 import {MAX_PROTOCOL_FEE} from "src/libraries/Constants.sol";
 

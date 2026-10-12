@@ -4,8 +4,8 @@ pragma solidity 0.8.30;
 import {Test} from "forge-std/Test.sol";
 import {Pricing as PricingModule} from "src/modules/Pricing.sol";
 import {WAD} from "src/libraries/Constants.sol";
-import {Ownable} from "@solady/src/auth/Ownable.sol";
-import {FixedPointMathLib} from "@solady/src/utils/FixedPointMathLib.sol";
+import {Ownable} from "solady/src/auth/Ownable.sol";
+import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 
 /// @dev Fuzz coverage for the default index-anchored module. Inputs are bounded to uint128, the domain the
 /// protocol can actually reach: PerpLogic casts the beacon index with toUint128 and the EMAs are stored as uint128.

@@ -12,7 +12,7 @@ import {Deploy} from "../../../script/Deploy.s.sol";
 import {DeployPerpProxy} from "../../../script/DeployPerpProxy.s.sol";
 import {UpgradePerpProxy} from "../../../script/UpgradePerpProxy.s.sol";
 import {SetPerpImplementation} from "../../../script/SetPerpImplementation.s.sol";
-import {Ownable} from "@solady/src/auth/Ownable.sol";
+import {Ownable} from "solady/src/auth/Ownable.sol";
 import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 
 contract PerpProxyScriptsTest is Base {

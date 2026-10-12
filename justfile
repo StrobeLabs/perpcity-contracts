@@ -55,8 +55,7 @@ deploy contract-name chain *args:
         > "$generated_config"
 
     remappings=(
-        "@forge-std/=lib/forge-std/"
-        "@solady/=lib/solady/"
+        "solady/=lib/solady/"
         "@uniswap/v4-core/=lib/v4-core/"
         "@strobe/beacons/=lib/beacons/"
         "deploy-config/=cache/deploy-config/"

@@ -6,7 +6,7 @@ import {PostconditionsPerp} from "./postconditions/PostconditionsPerp.sol";
 import {Perp} from "src/Perp.sol";
 import {IFees} from "src/interfaces/modules/IFees.sol";
 import {MIN_TICK, MAX_TICK, TICK_SPACING, USDC} from "src/libraries/Constants.sol";
-import {SafeTransferLib} from "@solady/src/utils/SafeTransferLib.sol";
+import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import {TestnetUSDC} from "../../utils/TestnetUSDC.sol";
 import {FlatMarginRatios} from "../../utils/PerpTestModules.sol";
