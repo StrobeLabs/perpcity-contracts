@@ -649,3 +649,9 @@ V4 rounds each swap segment in the pool's favour, so the physical ledger's short
 book fills. A full short liquidation therefore stops at the top of the in-band book and closes the unfilled
 remainder at mark through `accountBadDebt`, but only while the ledger still covers the pool's real above-price
 inventory; otherwise it reverts `PriceImpactTooHigh` (section 4.1). Voluntary closes stay all-or-nothing.
+
+A full short liquidation can therefore leave collateral permanently accounted to nobody. The write-off charges
+the unfilled remainder to the position at mark, but nothing is on the other side of that charge: the atoms it
+stands for are V4 rounding dust that no maker can withdraw. The amount the owner's payout loses stays in
+`totalMargin` with no claimant, and `claimSurplus` cannot recover it because it is accounted TVL. If the
+position's equity cannot cover the charge, the excess consumes insurance and then becomes bad debt (section 4.3). The remainder is bounded by the ledger's accumulated rounding, which grows with every swap step, so it can exceed a few atoms.
