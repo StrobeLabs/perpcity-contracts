@@ -1,4 +1,3 @@
-
 [profile.default]
   solc_version = "0.8.30"
   evm_version = "prague"
@@ -7,6 +6,7 @@
   optimizer_runs = 1
   bytecode_hash = "none"
   cbor_metadata = false
+
   # Keeps the storage layout in artifacts so `forge inspect` and the layout snapshot work off the cache.
   extra_output = ["storageLayout"]
 
@@ -29,14 +29,18 @@
   max_test_rejects = 65536
   dictionary_weight = 80
 
-# Foundry run of the Echidna properties (InvariantForgeRunner), the only Foundry invariant test.
+# Foundry run of the Echidna properties (EchidnaPropertiesInvariantTest), the only Foundry invariant test.
 [profile.default.invariant]
   runs = 32
   depth = 100
 
 [profile.deep.fuzz]
-  runs = 800000
+  runs = 1000000
   max_test_rejects = 8388608
+
+[profile.deep.invariant]
+  runs = 1000
+  depth = 200
 
 # Gas benchmarks only (`just benchmark`): rewrites the Markdown tables in benchmark/results/. Compiler settings
 # match the default profile, so gas reflects deployed bytecode. `isolate` runs every top-level call as its own

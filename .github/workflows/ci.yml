@@ -73,7 +73,7 @@ jobs:
             forge-unit-${{ runner.os }}-
 
       - name: Run unit tests
-        run: forge test -vvv --no-match-contract 'FuzzTest$'
+        run: forge test -vvv --no-match-contract '(Fuzz|Invariant)Test$'
 
   fuzz:
     runs-on:
@@ -95,10 +95,10 @@ jobs:
           restore-keys: |
             forge-fuzz-${{ runner.os }}-
 
-      - name: Run stateless fuzz tests
+      - name: Run fuzz and invariant tests
         run: |
           set -o pipefail
-          forge test -vvv --threads "${FORGE_THREADS}" --match-contract 'FuzzTest$' 2>&1 | tee fuzz-output.txt
+          forge test -vvv --threads "${FORGE_THREADS}" --match-contract '(Fuzz|Invariant)Test$' 2>&1 | tee fuzz-output.txt
 
       - name: Surface fuzz seeds for reproduction
         if: always()

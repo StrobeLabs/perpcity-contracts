@@ -191,7 +191,7 @@ contract EchidnaTester is PerpProperties {
     }
 }
 
-contract InvariantForgeRunner is Test {
+contract EchidnaPropertiesInvariantTest is Test {
     EchidnaTester internal tester;
 
     function setUp() public {

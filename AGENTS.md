@@ -16,8 +16,8 @@ size limits; do not change them casually.
 ```sh
 just                                                    # install Foundry and dependencies
 forge build
-forge test --no-match-contract 'FuzzTest$'                # unit
-forge test --match-contract 'FuzzTest$'                   # fuzz
+forge test --no-match-contract '(Fuzz|Invariant)Test$'    # unit
+forge test --match-contract '(Fuzz|Invariant)Test$'       # fuzz and Foundry invariant
 FOUNDRY_PROFILE=deep forge test                         # deep fuzz budget (ci-deep.yml)
 just invariant                                          # local Echidna
 just invariant-ci                                       # CI Echidna
@@ -86,7 +86,8 @@ behaviors and configuration assumptions.
 
 ## Testing
 
-- Name fuzz contracts `*FuzzTest` to put them in the fuzz partition and exclude them from the unit run.
+- Name fuzz contracts `*FuzzTest` and Foundry invariant contracts `*InvariantTest` to put them in the fuzz
+  partition and exclude them from the unit run.
 - Unit tests use `Base` from `test/UnitBase.sol`; fuzz tests use a different `Base` from `test/Base.sol`.
   Check fixture imports and helpers before reusing them. Invariants use their own setup and `hevm`.
 - Inspect fixtures and `lib/beacons/src/` for beacon binding and timestamp behavior. Stock Homebrew Echidna
