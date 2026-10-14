@@ -78,8 +78,6 @@ contract PerpLogicFundingMathFuzzTest is Test {
 
     /// @dev The combined within-range checkpoint settles bit-for-bit like separate `within` and `divSqrtPriceWithin`
     /// checkpoints: the subtraction folded into the checkpoint is an exact integer product.
-    /// forge-config: default.fuzz.runs = 256
-    /// forge-config: ci.fuzz.runs = 100000
     function testFuzz_makerFundingAccrued_MatchesSeparateWithinCheckpoints(
         int256 lastBelowX96,
         int256 nowBelowX96,
@@ -126,8 +124,6 @@ contract PerpLogicFundingMathFuzzTest is Test {
         );
     }
 
-    /// forge-config: default.fuzz.runs = 256
-    /// forge-config: ci.fuzz.runs = 100000
     function testFuzz_takerFundingMatchesQ96BaseLedger(int128 perpBalance, int256 cumlFundingDeltaX96) public pure {
         cumlFundingDeltaX96 = bound(cumlFundingDeltaX96, -(int256(1) << 140), int256(1) << 140);
         int256 fundingBaseX96 = int256(perpBalance) * INT_Q96;
@@ -295,8 +291,6 @@ contract PerpLogicMathFuzzTest is Test {
     }
 
     /// @dev Splitting a removal at a fixed mark cannot increase its fee beyond per-call fee flooring.
-    /// forge-config: default.fuzz.runs = 256
-    /// forge-config: ci.fuzz.runs = 30000
     function testFuzz_makerSplitFeeDoesNotExceedOneShot(
         uint256 markRaw,
         uint8 widthRaw,

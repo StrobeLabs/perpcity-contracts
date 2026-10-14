@@ -137,10 +137,6 @@ _echidna_run *args:
     export HEVM_SOLC_VERSION="${HEVM_SOLC_VERSION:-0.8.30}"
     FOUNDRY_PROFILE=echidna "$bin" . --contract EchidnaTester --config echidna.yaml {{ args }}
 
-# Fast local loop: unoptimized via-IR build; skips the gas-budget test that only holds for optimized bytecode
-test-lite *args:
-    FOUNDRY_PROFILE=lite forge test --no-match-test test_touchGas_BoundedByTicksInBand {{ args }}
-
 # Gas benchmarks: rewrites the Markdown tables in benchmark/results/, stamped with the commit they ran on
 benchmark *args:
     #!/usr/bin/env bash
@@ -167,5 +163,10 @@ storage-layout-snapshot:
 invariant:
     just _echidna_run
 
+# Pull requests and pushes to main: the timeout bounds the campaign before the test limit
 invariant-ci:
-    just _echidna_run --test-limit 64000 --timeout 480 --disable-slither
+    just _echidna_run --test-limit 64000 --timeout 240 --disable-slither
+
+# Deep run (ci-deep.yml): Mon/Wed/Fri on main, or dispatched manually
+invariant-deep:
+    just _echidna_run --test-limit 1000000 --timeout 3600 --disable-slither

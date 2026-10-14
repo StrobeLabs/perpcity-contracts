@@ -153,8 +153,6 @@ contract UtilizationPrecisionTest is UtilizationPrecisionBase {
 }
 
 contract UtilizationPrecisionFuzzTest is UtilizationPrecisionBase {
-    /// forge-config: default.fuzz.runs = 64
-    /// forge-config: ci.fuzz.runs = 1000
     function testFuzz_utilization_BucketsFollowTheRule(uint256 longSize, uint256 shortSize, uint256 bound_) public {
         _maker();
         _taker(int256(bound(longSize, 1, 0.5e6)));

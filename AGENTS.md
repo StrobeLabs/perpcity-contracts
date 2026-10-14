@@ -13,25 +13,10 @@ Foundry configuration in `foundry.toml` is authoritative. Keep Solidity pragmas 
 version, never `^`. Compiler and optimizer settings are deliberate because deployable code is close to
 size limits; do not change them casually.
 
-```sh
-just                                                    # install Foundry and dependencies
-forge build
-forge test --no-match-contract 'FuzzTest$'                # unit
-just test-lite                                          # faster local loop; optimizer disabled
-forge test --match-contract 'FuzzTest$'                   # fuzz
-just invariant                                          # local Echidna
-just invariant-ci                                       # CI Echidna
-just benchmark                                          # generate gas tables
-just benchmark-compare                                  # compare gas with existing tables
-forge fmt --check
-forge build --sizes --skip 'test/**' --skip 'script/**'
-just check-storage-layout                               # before upgrading markets: Perp layout vs snapshot
-just storage-layout-snapshot                            # after deploying an implementation: refresh snapshot
-```
+Read the `justfile` for project commands.
 
 Run formatting and the affected test partition before committing code. Run the size check after changes
-that affect deployable code. Use the CI profile for CI-equivalent validation; lite results do not establish
-production gas or code size.
+that affect deployable code.
 
 Keep required workflow jobs, including aggregate jobs, unconditional. Coordinate check-name changes with
 the branch ruleset; skipped required checks can count as passing. Invariants run under Echidna, separately
@@ -83,13 +68,12 @@ behaviors and configuration assumptions.
 
 ## Testing
 
-- Name fuzz contracts `*FuzzTest` to put them in the fuzz partition and exclude them from the unit run.
+- Name fuzz contracts `*FuzzTest` and Foundry invariant contracts `*InvariantTest` to put them in the fuzz
+  partition and exclude them from the unit run.
 - Unit tests use `Base` from `test/UnitBase.sol`; fuzz tests use a different `Base` from `test/Base.sol`.
   Check fixture imports and helpers before reusing them. Invariants use their own setup and `hevm`.
 - Inspect fixtures and `lib/beacons/src/` for beacon binding and timestamp behavior. Stock Homebrew Echidna
   cannot run this harness; use the setup documented in `test/invariant/README.md`.
-- Bound expensive fuzz tests with per-test `default.fuzz.runs` and `ci.fuzz.runs` annotations; the global CI
-  budget is intended for cheap tests.
 - Bug fixes need a regression test that fails when the bug is reintroduced. Temporarily revert the fix to
   verify this. Use small storage harnesses for internal library logic and assert event payloads where relevant.
 - Benchmark scenarios must assert the conditions their labels claim. Keep generated tables tied to the

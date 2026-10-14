@@ -40,8 +40,6 @@ contract PhysicalCapacityFuzzTest is BaseFuzz {
         return uint256(keccak256(abi.encode(seed, tag, i)));
     }
 
-    /// forge-config: default.fuzz.runs = 32
-    /// forge-config: ci.fuzz.runs = 3000
     function testFuzz_allAdmittedOiClosesWithPriceImpactDisabled(uint256 seed) public {
         _openChurnAndCloseAll(seed);
     }
