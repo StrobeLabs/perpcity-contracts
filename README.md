@@ -74,9 +74,6 @@ Refresh the snapshot with `just storage-layout-snapshot` after deploying an impl
 
 `forge` should be used for building, testing, formatting, and other actions not found above. More information [here](https://getfoundry.sh/forge/overview).
 
-Run deployment tooling checks with `node --test test/scripts/DeploymentTools.test.js` (requires Node.js,
-Just, and Foundry). Script integration tests run with `forge test --match-contract PerpProxyScriptsTest`.
-
 ## License
 
 This project is licensed under GPL-3.0.
