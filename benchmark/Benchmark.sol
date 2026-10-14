@@ -98,7 +98,7 @@ abstract contract Benchmark is Base {
                 "` at commit `",
                 vm.envOr("BENCHMARK_COMMIT", string("unknown")),
                 "`. Gas usage per transaction (intrinsic, calldata, cold storage, net of refunds), production build ",
-                "(via-IR, `optimizer_runs = 1`), Foundry isolate mode.\n\n",
+                "(via-IR, `optimizer_runs = 10_000`), Foundry isolate mode.\n\n",
                 "- **1st** is the call's first run in its scenario; **2nd** repeats it with the same inputs after the ",
                 "same wait. (twin): the 1st call ends or converts its position, so the 2nd targets an identical ",
                 "position opened right after it. (reset): the 1st call's position is closed before the 2nd, so both ",

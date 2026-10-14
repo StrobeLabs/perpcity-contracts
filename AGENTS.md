@@ -13,32 +13,14 @@ Foundry configuration in `foundry.toml` is authoritative. Keep Solidity pragmas 
 version, never `^`. Compiler and optimizer settings are deliberate because deployable code is close to
 size limits; do not change them casually.
 
-```sh
-just                                                    # install Foundry and dependencies
-forge build
-forge test --no-match-contract '(Fuzz|Invariant)Test$'    # unit
-forge test --match-contract '(Fuzz|Invariant)Test$'       # fuzz and Foundry invariant
-FOUNDRY_PROFILE=deep forge test                         # deep fuzz budget (ci-deep.yml)
-just invariant                                          # local Echidna
-just invariant-ci                                       # CI Echidna
-just invariant-deep                                     # deep Echidna (ci-deep.yml)
-just benchmark                                          # generate gas tables
-just benchmark-compare                                  # compare gas with existing tables
-forge fmt --check
-forge build --sizes --skip 'test/**' --skip 'script/**'
-just check-storage-layout                               # before upgrading markets: Perp layout vs snapshot
-just storage-layout-snapshot                            # after deploying an implementation: refresh snapshot
-```
+Read the `justfile` for project commands.
 
 Run formatting and the affected test partition before committing code. Run the size check after changes
-that affect deployable code. Pull requests and pushes run `ci.yml` with the default profile and
-`just invariant-ci`. `ci-deep.yml` calls the same workflow on main (Mon/Wed/Fri, or manually) with the `deep`
-profile and `just invariant-deep`.
+that affect deployable code.
 
 Keep required workflow jobs, including aggregate jobs, unconditional. Coordinate check-name changes with
 the branch ruleset; skipped required checks can count as passing. Invariants run under Echidna, separately
-from Foundry tests. Shared job setup lives in `.github/actions/setup`. Read `.github/workflows/` for the
-current jobs.
+from Foundry tests. Read `.github/workflows/` for the current jobs.
 
 ## Source navigation
 
@@ -92,8 +74,6 @@ behaviors and configuration assumptions.
   Check fixture imports and helpers before reusing them. Invariants use their own setup and `hevm`.
 - Inspect fixtures and `lib/beacons/src/` for beacon binding and timestamp behavior. Stock Homebrew Echidna
   cannot run this harness; use the setup documented in `test/invariant/README.md`.
-- Fuzz and invariant budgets come from `foundry.toml` profiles (`default` locally and on PRs, `deep` in
-  `ci-deep.yml`); do not add per-test `/// forge-config` overrides.
 - Bug fixes need a regression test that fails when the bug is reintroduced. Temporarily revert the fix to
   verify this. Use small storage harnesses for internal library logic and assert event payloads where relevant.
 - Benchmark scenarios must assert the conditions their labels claim. Keep generated tables tied to the
