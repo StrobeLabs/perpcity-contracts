@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../UnitBase.sol";
-import {Perp} from "src/Perp.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+import {Base} from "../../Base.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
@@ -15,15 +13,12 @@ import "src/libraries/Structs.sol";
 /// `snap.tick - 1`, skipping that boundary, leaving its funding/LP outside-growth stale, and
 /// mis-allocating LP fees between the two adjacent maker ranges (the at-boundary maker earned 0).
 contract TickCrossingBoundaryTest is Base {
-    using SafeTransferLib for address;
     using FixedPointMathLib for *;
 
     int24 internal constant T = 39120; // 30-multiple boundary near the default index tick (39122)
     int24 internal constant LOWER = 38700; // maker A range: [LOWER, T]
     int24 internal constant UPPER = 39540; // maker B range: [T, UPPER]
     uint128 internal constant LIQ = 335000000;
-
-    Perp internal perp;
 
     function setUp() public override {
         super.setUp();
@@ -37,11 +32,7 @@ contract TickCrossingBoundaryTest is Base {
         IdentityBeacon beacon = new IdentityBeacon(ecdsaVerifier, indexX96);
         Modules memory m = modules;
         m.beacon = beacon;
-        perp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), m, EMA_WINDOW, LATENCY, "tickcross", openWithdrawalConfig()
-            )
-        );
+        perp = createPerp(m);
 
         (int24 tick,,,) = perp.poolState();
         assertEq(tick, T, "pool must initialize with slot0.tick exactly on boundary T");
@@ -51,8 +42,8 @@ contract TickCrossingBoundaryTest is Base {
     /// through it, both adjacent makers must keep their share of the LP fee. Pre-fix the boundary was
     /// skipped and maker B (whose range starts at T) earned nothing.
     function test_zeroForOneCrossingBoundary_allocatesFeesToBothMakers() public {
-        uint256 makerA = _openMaker(MAKER_1_OPENER, MAKER_1_HOLDER, LOWER, T, LIQ);
-        uint256 makerB = _openMaker(MAKER_2_OPENER, MAKER_2_HOLDER, T, UPPER, LIQ);
+        uint256 makerA = _openMaker(users.maker1, LOWER, T, LIQ);
+        uint256 makerB = _openMaker(users.maker2, T, UPPER, LIQ);
 
         (int24 tickPre,,,) = perp.poolState();
         assertEq(tickPre, T, "snap.tick still on the initialized boundary after makers open");
@@ -67,8 +58,8 @@ contract TickCrossingBoundaryTest is Base {
 
         uint256 lpFeeCharged = _lpFeeCharged(perp.positions(takerId));
 
-        _settleMaker(makerA, MAKER_1_HOLDER);
-        _settleMaker(makerB, MAKER_2_HOLDER);
+        _settleMaker(makerA, users.maker1);
+        _settleMaker(makerB, users.maker2);
 
         uint256 aFee = perp.positions(makerA).margin - aBefore.margin;
         uint256 bFee = perp.positions(makerB).margin - bBefore.margin;
@@ -84,8 +75,8 @@ contract TickCrossingBoundaryTest is Base {
     /// boundary but the swap stays above `sqrtP(T)`, the boundary must NOT be crossed (no over-cross),
     /// so the below-boundary maker is never credited and settlement does not revert.
     function test_zeroForOneStayingAboveBoundary_doesNotCross() public {
-        uint256 makerA = _openMaker(MAKER_1_OPENER, MAKER_1_HOLDER, LOWER, T, LIQ);
-        uint256 makerB = _openMaker(MAKER_2_OPENER, MAKER_2_HOLDER, T, UPPER, LIQ);
+        uint256 makerA = _openMaker(users.maker1, LOWER, T, LIQ);
+        uint256 makerB = _openMaker(users.maker2, T, UPPER, LIQ);
 
         Position memory aBefore = perp.positions(makerA);
         Position memory bBefore = perp.positions(makerB);
@@ -95,8 +86,8 @@ contract TickCrossingBoundaryTest is Base {
         (int24 tickPost,,,) = perp.poolState();
         assertEq(tickPost, T, "small swap stays within the starting tick (boundary not crossed)");
 
-        _settleMaker(makerA, MAKER_1_HOLDER);
-        _settleMaker(makerB, MAKER_2_HOLDER);
+        _settleMaker(makerA, users.maker1);
+        _settleMaker(makerB, users.maker2);
 
         uint256 aFee = perp.positions(makerA).margin - aBefore.margin;
         uint256 bFee = perp.positions(makerB).margin - bBefore.margin;
@@ -107,14 +98,8 @@ contract TickCrossingBoundaryTest is Base {
 
     // ---- helpers ----
 
-    function _openMaker(address opener, address holder, int24 tl, int24 tu, uint128 liq)
-        internal
-        returns (uint256 posId)
-    {
-        deal(USDC, opener, 400e6);
-        vm.startPrank(opener);
-        USDC.safeApprove(address(perp), 400e6);
-        posId = perp.openMaker(
+    function _openMaker(address holder, int24 tl, int24 tu, uint128 liq) internal returns (uint256 posId) {
+        posId = openMaker(
             OpenMakerParams({
                 holder: holder,
                 margin: 400e6,
@@ -126,16 +111,12 @@ contract TickCrossingBoundaryTest is Base {
                 deadline: EXPIRE_AFTER
             })
         );
-        vm.stopPrank();
     }
 
     function _openTaker(int256 perpDelta) internal returns (uint256 posId) {
-        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
-        vm.startPrank(TAKER_1_OPENER);
-        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
-        posId = perp.openTaker(
+        posId = openTaker(
             OpenTakerParams({
-                holder: TAKER_1_HOLDER,
+                holder: users.taker1,
                 margin: TAKER_1_MARGIN,
                 perpDelta: perpDelta,
                 amt1Limit: perpDelta < 0 ? 0 : MAX_AMT1_IN,
@@ -143,21 +124,16 @@ contract TickCrossingBoundaryTest is Base {
                 deadline: EXPIRE_AFTER
             })
         );
-        vm.stopPrank();
     }
 
     function _settleMaker(uint256 posId, address holder) internal {
         vm.prank(holder);
-        perp.adjustMaker(
-            AdjustMakerParams({
-                posId: posId, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0, deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustMaker(makerMarginParams(posId, 0));
     }
 
     function _lpFeeCharged(Position memory taker) internal view returns (uint256) {
         uint256 volume = taker.delta.amount1().abs();
-        (uint24 creatorFee, uint24 insuranceFee,) = FEES.fees(0, PricePair(0, 0), PricePair(0, 0));
+        (uint24 creatorFee, uint24 insuranceFee,) = fees.fees(0, PricePair(0, 0), PricePair(0, 0));
         uint256 nonLp = volume.fullMulDivUp(creatorFee, E6) + volume.fullMulDivUp(insuranceFee, E6)
             + volume.fullMulDivUp(PROTOCOL_FEE, E6);
         uint256 total = TAKER_1_MARGIN - taker.margin;

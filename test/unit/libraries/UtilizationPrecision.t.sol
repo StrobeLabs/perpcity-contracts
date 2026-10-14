@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../UnitBase.sol";
-import {Perp} from "src/Perp.sol";
+import {Base} from "../../Base.sol";
 import "src/libraries/Structs.sol";
 import "src/libraries/Constants.sol";
 import {IFees} from "src/interfaces/modules/IFees.sol";
@@ -40,23 +39,19 @@ abstract contract UtilizationPrecisionBase is Base {
     uint256 internal constant WIDE_BAND = 0.99e18;
     uint128 internal constant LIQUIDITY = 3_350_000_000;
 
-    Perp internal perp;
     PriceImpact internal band;
 
     function setUp() public virtual override {
         super.setUp();
         band = new PriceImpact(address(this), WIDE_BAND);
-        modules.priceImpact = band;
-        modules.funding = new Funding(address(this), 0, WAD);
-        modules.pricing = new Pricing(address(this), 0);
-        modules.fees = new UtilizationProbeFees();
-        vm.prank(CORE_OWNER);
-        PROTOCOL_FEE_MANAGER.setProtocolFee(0);
-        perp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
-            )
-        );
+        Modules memory m = modules;
+        m.priceImpact = band;
+        m.funding = new Funding(address(this), 0, WAD);
+        m.pricing = new Pricing(address(this), 0);
+        m.fees = new UtilizationProbeFees();
+        vm.prank(users.owner);
+        protocolFeeManager.setProtocolFee(0);
+        perp = createPerp(m);
         deal(USDC, address(this), 10_000_000e6);
         USDC.safeApprove(address(perp), type(uint256).max);
     }

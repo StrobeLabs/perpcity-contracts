@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../UnitBase.sol";
+import {Base} from "../../Base.sol";
 import {Perp} from "src/Perp.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
 import {PriceImpact} from "src/modules/PriceImpact.sol";
@@ -25,18 +25,17 @@ contract QuoteFoldTest is Base {
 
     int256 internal constant SIZE = 10e6;
 
-    Perp internal perp;
     PriceImpact internal impact;
 
     function setUp() public override {
         super.setUp();
-        vm.prank(CORE_OWNER);
-        PROTOCOL_FEE_MANAGER.setProtocolFee(0);
-        impact = new PriceImpact(CORE_OWNER, 0.02e18);
+        vm.prank(users.owner);
+        protocolFeeManager.setProtocolFee(0);
+        impact = new PriceImpact(users.owner, 0.02e18);
         modules.priceImpact = impact;
         modules.fees = new FlatFees(0, 0, 0, 0, 0, 0);
         modules.marginRatios = new FlatMarginRatios(0, 0, 0, 0.1e6, 0.07e6, 0.04e6);
-        perp = _market(PERP_SALT);
+        perp = _market();
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -56,7 +55,7 @@ contract QuoteFoldTest is Base {
     /// and funding accrued: a flip is never stricter than close-then-open either.
     function test_adjustTaker_Flip_SettlesAsCloseThenOpen_GainFeesFunding() public {
         modules.fees = new FlatFees(0.001e6, 0.001e6, 0.005e6, 0, 0, 0);
-        Perp taxed = _market("taxed");
+        Perp taxed = _market();
         uint256 posId = _open(taxed, -SIZE, 60e6);
         updateBeacon(INITIAL_INDEX * 95 / 100);
         _movePool(taxed, INITIAL_INDEX * 94 / 100);
@@ -67,7 +66,7 @@ contract QuoteFoldTest is Base {
     /// @dev maxTotalFee and amt1Limit bound both swaps of a flip together, as they bound one swap.
     function test_adjustTaker_Flip_LimitsSpanBothSwaps() public {
         modules.fees = new FlatFees(0, 0, 0.02e6, 0, 0, 0);
-        Perp taxed = _market("taxed");
+        Perp taxed = _market();
         uint256 posId = _open(taxed, -SIZE, 400e6);
         uint256 snap = vm.snapshotState();
         vm.recordLogs();
@@ -87,7 +86,7 @@ contract QuoteFoldTest is Base {
     function test_adjustTaker_Flip_RevertsBeyondPreTradeBand() public {
         uint256 posId = _open(perp, -SIZE, 60e6);
         // Wide enough for the close swap to return to the mark, too narrow for the open swap past it.
-        vm.prank(CORE_OWNER);
+        vm.prank(users.owner);
         impact.setPriceImpactBound(0.00005e18);
         _expectRevert(perp, _params(posId, 0, 2 * SIZE), Errors.PriceImpactTooHigh.selector);
     }
@@ -154,7 +153,7 @@ contract QuoteFoldTest is Base {
     /// @dev Selling below the entry while the kept slice is a paper gain locks in a loss that gain would otherwise
     /// hide. Each reduce folds only its own slice, and a later flip still settles as close-then-open.
     function test_adjustTaker_PartialReduce_FoldsLockedInLoss() public {
-        vm.prank(CORE_OWNER);
+        vm.prank(users.owner);
         impact.setPriceImpactBound(0.1e18);
         uint256 posId = _open(perp, SIZE, 80e6);
         updateBeacon(INITIAL_INDEX * 110 / 100);
@@ -209,8 +208,8 @@ contract QuoteFoldTest is Base {
         Position memory before = position(perp, posId);
         vm.recordLogs();
         if (liquidate) {
-            vm.prank(LIQUIDATOR);
-            perp.liquidateTaker(posId, LIQUIDATION_FEE_RECIPIENT, amount);
+            vm.prank(users.liquidator);
+            perp.liquidateTaker(posId, users.liquidationFeeRecipient, amount);
         } else {
             _adjust(perp, posId, 0, -int256(uint256(amount)));
         }
@@ -243,9 +242,7 @@ contract QuoteFoldTest is Base {
         (, uint160 sqrtPrice,, uint128 liquidity) = market.poolState();
         uint160 target = uint160(price.mulSqrt(Q96));
         int256 perps = int256(SqrtPriceMath.getAmount0Delta(sqrtPrice, target, liquidity, false));
-        _fund(market, TAKER_2_OPENER, 200_000e6);
-        market.openTaker(_openParams(TAKER_2_HOLDER, 200_000e6, target > sqrtPrice ? perps : -perps));
-        vm.stopPrank();
+        openTaker(market, _openParams(users.taker2, 200_000e6, target > sqrtPrice ? perps : -perps));
     }
 
     /// @dev `posId`'s QuoteFolded amount, zero when none, and its TakerAdjusted or TakerClosed swap result.
@@ -271,7 +268,7 @@ contract QuoteFoldTest is Base {
         while (lo < hi) {
             int256 mid = lo + (hi - lo) / 2;
             bytes memory data = abi.encodeCall(Perp.adjustTaker, (_params(posId, mid, perpDelta)));
-            if (_succeeds(market, TAKER_1_HOLDER, mid > 0 ? uint256(mid) : 0, data)) hi = mid;
+            if (_succeeds(market, users.taker1, mid > 0 ? uint256(mid) : 0, data)) hi = mid;
             else lo = mid + 1;
         }
     }
@@ -282,64 +279,49 @@ contract QuoteFoldTest is Base {
         uint128 hi = 1_000_000e6;
         while (lo < hi) {
             uint128 mid = lo + (hi - lo) / 2;
-            bytes memory data = abi.encodeCall(Perp.openTaker, (_openParams(TAKER_1_HOLDER, mid, perpDelta)));
-            if (_succeeds(market, TAKER_1_OPENER, mid, data)) hi = mid;
+            bytes memory data = abi.encodeCall(Perp.openTaker, (_openParams(users.taker1, mid, perpDelta)));
+            if (_succeeds(market, users.taker1, mid, data)) hi = mid;
             else lo = mid + 1;
         }
     }
 
     function _succeeds(Perp market, address caller, uint256 funds, bytes memory data) internal returns (bool ok) {
         uint256 snap = vm.snapshotState();
-        _fund(market, caller, funds);
+        if (funds != 0) deal(USDC, caller, funds);
+        vm.prank(caller);
         (ok,) = address(market).call(data);
-        vm.stopPrank();
         vm.revertToState(snap);
     }
 
     /// @dev A market with one wide maker range, so liquidity is constant at every price these tests reach.
-    function _market(bytes32 salt) internal returns (Perp market) {
-        market = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, salt, openWithdrawalConfig()
-            )
+    function _market() internal returns (Perp market) {
+        market = createPerp(modules);
+        openMaker(
+            market, OpenMakerParams(users.maker1, 1000e6, 30_000, 48_000, 1e12, MAX_AMT0_IN, MAX_AMT1_IN, EXPIRE_AFTER)
         );
-        _fund(market, MAKER_1_OPENER, 1000e6);
-        market.openMaker(
-            OpenMakerParams(MAKER_1_HOLDER, 1000e6, 30_000, 48_000, 1e12, MAX_AMT0_IN, MAX_AMT1_IN, EXPIRE_AFTER)
-        );
-        vm.stopPrank();
     }
 
     function _open(Perp market, int256 perpDelta, uint128 margin) internal returns (uint256 posId) {
-        _fund(market, TAKER_1_OPENER, margin);
-        posId = market.openTaker(_openParams(TAKER_1_HOLDER, margin, perpDelta));
-        vm.stopPrank();
+        posId = openTaker(market, _openParams(users.taker1, margin, perpDelta));
     }
 
     function _adjust(Perp market, uint256 posId, int256 marginDelta, int256 perpDelta) internal {
-        _fund(market, TAKER_1_HOLDER, marginDelta > 0 ? uint256(marginDelta) : 0);
+        if (marginDelta > 0) deal(USDC, users.taker1, uint256(marginDelta));
+        vm.prank(users.taker1);
         market.adjustTaker(_params(posId, marginDelta, perpDelta));
-        vm.stopPrank();
     }
 
     function _close(Perp market, uint256 posId) internal returns (uint256 refund) {
-        uint256 balance = USDC.balanceOf(TAKER_1_HOLDER);
+        uint256 balance = USDC.balanceOf(users.taker1);
         _adjust(market, posId, 0, -position(market, posId).delta.amount0());
-        refund = USDC.balanceOf(TAKER_1_HOLDER) - balance;
+        refund = USDC.balanceOf(users.taker1) - balance;
     }
 
     function _expectRevert(Perp market, AdjustTakerParams memory p, bytes4 selector) internal {
-        vm.startPrank(TAKER_1_HOLDER);
+        vm.startPrank(users.taker1);
         vm.expectRevert(selector);
         market.adjustTaker(p);
         vm.stopPrank();
-    }
-
-    /// @dev Funds and approves `amount`, if any, and starts pranking `who`; the caller stops the prank.
-    function _fund(Perp market, address who, uint256 amount) internal {
-        if (amount != 0) deal(USDC, who, amount);
-        vm.startPrank(who);
-        if (amount != 0) USDC.safeApprove(address(market), amount);
     }
 
     function _openParams(address holder, uint128 margin, int256 perpDelta)

@@ -2,11 +2,10 @@
 pragma solidity 0.8.30;
 
 import {IPerp} from "src/interfaces/IPerp.sol";
-import {Base} from "../../UnitBase.sol";
+import {Base} from "../../Base.sol";
 import {Perp} from "src/Perp.sol";
 import {Pricing} from "src/modules/Pricing.sol";
 import {ConfigurableBeacon, FixedBeacon, RevertingBeacon, ToggleBeacon} from "../../mocks/Beacon.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
@@ -82,23 +81,10 @@ contract MutableFunding is IFunding {
 }
 
 contract AdminTest is Base {
-    using SafeTransferLib for address;
-
-    Perp public perp;
-
-    function setUp() public override {
-        super.setUp();
-        perp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
-            )
-        );
-    }
-
     function test_syncProtocolFee_RefreshesNonzeroRate() public {
         uint256 newProtocolFee = MAX_PROTOCOL_FEE;
-        vm.prank(CORE_OWNER);
-        PROTOCOL_FEE_MANAGER.setProtocolFee(newProtocolFee);
+        vm.prank(users.owner);
+        protocolFeeManager.setProtocolFee(newProtocolFee);
 
         vm.expectEmit(address(perp));
         emit IPerp.ProtocolFeeSynced(newProtocolFee);
@@ -115,9 +101,9 @@ contract AdminTest is Base {
     }
 
     function test_setBeacon_RefreshesRatesWithNewBeaconIndexAndBoundaryEma() public {
-        IFunding funding = new IndexAndEmaFunding();
+        IFunding newFunding = new IndexAndEmaFunding();
         vm.startPrank(address(marketGovernor));
-        perp.setFundingModule(funding);
+        perp.setFundingModule(newFunding);
 
         IBeacon newBeacon = new FixedBeacon(75 * Q96);
         perp.setBeacon(newBeacon);
@@ -129,9 +115,9 @@ contract AdminTest is Base {
     }
 
     function test_setBeacon_ForwardsCurrentMarkToFundingModule() public {
-        IFunding funding = new MarkFunding();
+        IFunding newFunding = new MarkFunding();
         vm.startPrank(address(marketGovernor));
-        perp.setFundingModule(funding);
+        perp.setFundingModule(newFunding);
 
         IBeacon newBeacon = new FixedBeacon(75 * Q96);
         perp.setBeacon(newBeacon);
@@ -148,9 +134,9 @@ contract AdminTest is Base {
     /// The IndexAndEmaFunding module encodes (spot index, index EMA) in whole dollars as
     /// spot * 1e12 + ema, so the stored funding rate exposes the EMA trajectory.
     function test_setBeacon_IndexEmaConvergesToNewBeaconOverWindow() public {
-        IFunding funding = new IndexAndEmaFunding();
+        IFunding newFunding = new IndexAndEmaFunding();
         vm.startPrank(address(marketGovernor));
-        perp.setFundingModule(funding);
+        perp.setFundingModule(newFunding);
 
         IBeacon newBeacon = new FixedBeacon(75 * Q96);
         perp.setBeacon(newBeacon);
@@ -171,11 +157,11 @@ contract AdminTest is Base {
     }
 
     function test_setPricingModule() public {
-        IPricing newPricing = new Pricing(CORE_OWNER, 0.1e18);
+        IPricing newPricing = new Pricing(users.owner, 0.1e18);
         vm.prank(address(marketGovernor));
         perp.setPricingModule(newPricing);
-        IPricing pricing = perp.modules().pricing;
-        assertEq(address(pricing), address(newPricing));
+        IPricing pricingModule = perp.modules().pricing;
+        assertEq(address(pricingModule), address(newPricing));
     }
 
     function test_setFundingModule() public {
@@ -183,9 +169,9 @@ contract AdminTest is Base {
         IFunding newFunding = new FixedFunding(newFundingRate);
         vm.prank(address(marketGovernor));
         perp.setFundingModule(newFunding);
-        IFunding funding = perp.modules().funding;
+        IFunding fundingModule = perp.modules().funding;
         Rates memory rates = perp.rates();
-        assertEq(address(funding), address(newFunding));
+        assertEq(address(fundingModule), address(newFunding));
         assertEq(rates.fundingPerDay, newFundingRate);
         assertEq(rates.lastTouch, block.timestamp);
     }
@@ -196,9 +182,9 @@ contract AdminTest is Base {
         IFees newFees = new FixedFees(newLongFee, newShortFee);
         vm.prank(address(marketGovernor));
         perp.setFeesModule(newFees);
-        IFees fees = perp.modules().fees;
+        IFees feesModule = perp.modules().fees;
         Rates memory rates = perp.rates();
-        assertEq(address(fees), address(newFees));
+        assertEq(address(feesModule), address(newFees));
         assertEq(rates.longUtilFeePerDay, newLongFee);
         assertEq(rates.shortUtilFeePerDay, newShortFee);
         assertEq(rates.lastTouch, block.timestamp);
@@ -208,8 +194,8 @@ contract AdminTest is Base {
         IMarginRatios newMarginRatios = IMarginRatios(makeAddr("newMarginRatios"));
         vm.prank(address(marketGovernor));
         perp.setMarginRatiosModule(newMarginRatios);
-        IMarginRatios marginRatios = perp.modules().marginRatios;
-        assertEq(address(marginRatios), address(newMarginRatios));
+        IMarginRatios marginRatiosModule = perp.modules().marginRatios;
+        assertEq(address(marginRatiosModule), address(newMarginRatios));
     }
 
     function test_setPriceImpactModule() public {
@@ -221,8 +207,8 @@ contract AdminTest is Base {
         );
         vm.prank(address(marketGovernor));
         perp.setPriceImpactModule(newPriceImpact);
-        IPriceImpact priceImpact = perp.modules().priceImpact;
-        assertEq(address(priceImpact), address(newPriceImpact));
+        IPriceImpact priceImpactModule = perp.modules().priceImpact;
+        assertEq(address(priceImpactModule), address(newPriceImpact));
     }
 
     function test_abdicate() public {
@@ -237,7 +223,7 @@ contract AdminTest is Base {
         vm.expectRevert(Errors.NotGovernor.selector);
         perp.setBeacon(newBeacon);
 
-        vm.prank(PERP_OWNER); // the market owner is not the governor
+        vm.prank(users.perpOwner); // the market owner is not the governor
         vm.expectRevert(Errors.NotGovernor.selector);
         perp.setBeacon(newBeacon);
     }
@@ -284,13 +270,13 @@ contract AdminTest is Base {
     function test_touch_setRate_touch_SettlesElapsedAtOldRate() public {
         int88 oldRate = 0.01e18;
         int88 newRate = 0.03e18;
-        MutableFunding funding = _installMutableFunding(oldRate);
+        MutableFunding newFunding = _installMutableFunding(oldRate);
 
         skip(1 days);
         int256 fundingBefore = perp.cumulatives().fundingX96;
 
         perp.touch();
-        funding.setRate(newRate);
+        newFunding.setRate(newRate);
         perp.touch();
 
         assertEq(perp.cumulatives().fundingX96, fundingBefore + _fundingAccrued(oldRate, 1 days));
@@ -301,11 +287,11 @@ contract AdminTest is Base {
     function test_secondSameBlockTouch_CachesNewRateWithZeroElapsedAccrual() public {
         int88 oldRate = 0.01e18;
         int88 newRate = 0.03e18;
-        MutableFunding funding = _installMutableFunding(oldRate);
+        MutableFunding newFunding = _installMutableFunding(oldRate);
 
         skip(1 days);
         perp.touch();
-        funding.setRate(newRate);
+        newFunding.setRate(newRate);
         perp.touch();
 
         int256 fundingAfterBatch = perp.cumulatives().fundingX96;
@@ -443,9 +429,9 @@ contract AdminTest is Base {
     }
 
     function test_setBeacon_UnreadableCurrent_SameBlockKeepsEmas() public {
-        IFunding funding = new IndexAndEmaFunding();
+        IFunding newFunding = new IndexAndEmaFunding();
         vm.prank(address(marketGovernor));
-        perp.setFundingModule(funding);
+        perp.setFundingModule(newFunding);
 
         ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
         oldBeacon.setFail(true);
@@ -459,9 +445,9 @@ contract AdminTest is Base {
     }
 
     function test_setBeacon_OutgoingBeaconUnreadable_AdvancesIndexEmaTowardIncoming() public {
-        IFunding funding = new IndexAndEmaFunding();
+        IFunding newFunding = new IndexAndEmaFunding();
         vm.prank(address(marketGovernor));
-        perp.setFundingModule(funding);
+        perp.setFundingModule(newFunding);
 
         ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
         oldBeacon.setFail(true);
@@ -477,9 +463,9 @@ contract AdminTest is Base {
     }
 
     function test_setBeacon_OutgoingBeaconReadable_IdleIntervalBlendsTowardOutgoing() public {
-        IFunding funding = new IndexAndEmaFunding();
+        IFunding newFunding = new IndexAndEmaFunding();
         vm.prank(address(marketGovernor));
-        perp.setFundingModule(funding);
+        perp.setFundingModule(newFunding);
 
         skip(EMA_WINDOW);
 
@@ -512,17 +498,8 @@ contract AdminTest is Base {
     function test_setBeacon_OutgoingBeaconUnreadable_AdvancesAmmEmaFromPool() public {
         ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
 
-        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
-        vm.startPrank(MAKER_1_OPENER);
-        USDC.safeApprove(address(perp), MAKER_1_MARGIN);
-        perp.openMaker(maker1Params);
-        vm.stopPrank();
-
-        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
-        vm.startPrank(TAKER_1_OPENER);
-        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
-        perp.openTaker(taker1Params);
-        vm.stopPrank();
+        openMaker1();
+        openTaker1();
 
         (,, uint256 ammPrice,) = perp.poolState();
         assertGt(ammPrice, INITIAL_INDEX);
@@ -545,7 +522,7 @@ contract AdminTest is Base {
     function test_setEmaWindow() public {
         vm.expectEmit(address(perp));
         emit IPerp.SetEmaWindow(20 minutes);
-        vm.prank(PERP_OWNER);
+        vm.prank(users.perpOwner);
         perp.setEmaWindow(20 minutes);
         assertEq(perp.emaWindow(), 20 minutes);
     }
@@ -560,7 +537,7 @@ contract AdminTest is Base {
     }
 
     function test_setEmaWindow_Reverts_EmaWindowTooLow() public {
-        vm.prank(PERP_OWNER);
+        vm.prank(users.perpOwner);
         vm.expectRevert(Errors.EmaWindowTooLow.selector);
         perp.setEmaWindow(0);
     }
@@ -570,14 +547,14 @@ contract AdminTest is Base {
     /// -> $65.8) before the switch to a 10x window; the next old-window-sized interval then decays by only
     /// 1 - e^(-0.1) -> $66.7, where the old window would have produced $71.6.
     function test_setEmaWindow_SettlesElapsedIntervalUnderOldWindow() public {
-        IFunding funding = new IndexAndEmaFunding();
+        IFunding newFunding = new IndexAndEmaFunding();
         vm.startPrank(address(marketGovernor));
-        perp.setFundingModule(funding);
+        perp.setFundingModule(newFunding);
         perp.setBeacon(new FixedBeacon(75 * Q96));
         vm.stopPrank();
 
         skip(EMA_WINDOW);
-        vm.prank(PERP_OWNER);
+        vm.prank(users.perpOwner);
         perp.setEmaWindow(10 * EMA_WINDOW);
 
         assertEq(perp.rates().fundingPerDay, int88(75 * 1e12 + 65));
@@ -592,7 +569,7 @@ contract AdminTest is Base {
         ToggleBeacon beacon = _installToggleBeacon(INITIAL_INDEX);
         beacon.setFail(true);
 
-        vm.prank(PERP_OWNER);
+        vm.prank(users.perpOwner);
         vm.expectRevert(Errors.BeaconIndexUnreadable.selector);
         perp.setEmaWindow(20 minutes);
     }
@@ -600,7 +577,7 @@ contract AdminTest is Base {
     function test_setLatency() public {
         vm.expectEmit(address(perp));
         emit IPerp.SetLatency(48 hours);
-        vm.prank(PERP_OWNER);
+        vm.prank(users.perpOwner);
         perp.setLatency(48 hours);
         assertEq(perp.latency(), 48 hours);
     }
@@ -625,7 +602,7 @@ contract AdminTest is Base {
         vm.expectRevert(Errors.StaleBeaconIndex.selector);
         perp.touch();
 
-        vm.prank(PERP_OWNER);
+        vm.prank(users.perpOwner);
         perp.setLatency(LATENCY + 24 hours);
         perp.touch();
     }
@@ -638,17 +615,17 @@ contract AdminTest is Base {
         skip(1 hours);
         perp.touch(); // a one-hour-old observation is fresh under the 24-hour fixture latency
 
-        vm.prank(PERP_OWNER);
+        vm.prank(users.perpOwner);
         perp.setLatency(30 minutes);
         vm.expectRevert(Errors.StaleBeaconIndex.selector);
         perp.touch();
     }
 
-    function _installMutableFunding(int88 rate) internal returns (MutableFunding funding) {
-        funding = new MutableFunding();
-        funding.setRate(rate);
+    function _installMutableFunding(int88 rate) internal returns (MutableFunding newFunding) {
+        newFunding = new MutableFunding();
+        newFunding.setRate(rate);
         vm.prank(address(marketGovernor));
-        perp.setFundingModule(funding);
+        perp.setFundingModule(newFunding);
     }
 
     function _installToggleBeacon(uint256 index) internal returns (ToggleBeacon beacon) {

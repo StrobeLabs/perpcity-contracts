@@ -2,46 +2,25 @@
 pragma solidity 0.8.30;
 
 import {IPerp} from "src/interfaces/IPerp.sol";
-import {Base} from "../../UnitBase.sol";
-import {Perp} from "src/Perp.sol";
+import {Base} from "../../Base.sol";
 import {ConfigurableBeacon, FixedBeacon, NoIndexBeacon} from "../../mocks/Beacon.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
-import "src/libraries/Structs.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 
 contract BeaconIndexTest is Base {
-    using SafeTransferLib for address;
-
-    Perp public perp;
     ConfigurableBeacon public beacon;
-    uint256 public makerPosId;
-    uint256 public takerPosId;
 
     function setUp() public override {
         super.setUp();
         // Fixture LATENCY is 24h; warp past it so `block.timestamp - LATENCY` cannot underflow.
         vm.warp(LATENCY + 1 days);
 
-        perp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
-            )
-        );
+        perp = createPerp(modules);
         beacon = _installConfigurableBeacon(INITIAL_INDEX, block.timestamp);
 
-        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
-        vm.startPrank(MAKER_1_OPENER);
-        USDC.safeApprove(address(perp), MAKER_1_MARGIN);
-        makerPosId = perp.openMaker(maker1Params);
-        vm.stopPrank();
-
-        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
-        vm.startPrank(TAKER_1_OPENER);
-        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
-        takerPosId = perp.openTaker(taker1Params);
-        vm.stopPrank();
+        openMaker1();
+        openTaker1();
     }
 
     function test_staleIndex_RevertsOnMarketCallers() public {
@@ -140,46 +119,31 @@ contract BeaconIndexTest is Base {
         perp.touch();
 
         vm.expectRevert(err);
-        perp.openMaker(maker1Params);
+        perp.openMaker(maker1Params());
 
         vm.expectRevert(err);
-        perp.openTaker(taker1Params);
+        perp.openTaker(taker1Params());
 
-        vm.prank(MAKER_1_HOLDER);
+        vm.prank(users.maker1);
         vm.expectRevert(err);
-        perp.adjustMaker(
-            AdjustMakerParams({
-                posId: makerPosId, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0, deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustMaker(makerMarginParams(posIds.maker1, 0));
 
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         vm.expectRevert(err);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: takerPosId,
-                marginDelta: 0,
-                perpDelta: 0,
-                amt1Limit: 0,
-                maxTotalFee: 0,
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustTaker(takerMarginParams(posIds.taker1, 0));
 
         vm.expectRevert(err);
-        perp.liquidateMaker(makerPosId, LIQUIDATION_FEE_RECIPIENT, 1);
+        perp.liquidateMaker(posIds.maker1, users.liquidationFeeRecipient, 1);
 
         vm.expectRevert(err);
-        perp.liquidateTaker(takerPosId, LIQUIDATION_FEE_RECIPIENT, 1);
+        perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, 1);
 
-        deal(USDC, LIQUIDATOR, BACKSTOP_MARGIN);
-        vm.startPrank(LIQUIDATOR);
-        USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
+        deal(USDC, users.backstopper, BACKSTOP_MARGIN);
+        vm.startPrank(users.backstopper);
         vm.expectRevert(err);
-        perp.backstopMaker(makerPosId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
+        perp.backstopMaker(posIds.maker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
         vm.expectRevert(err);
-        perp.backstopTaker(takerPosId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
+        perp.backstopTaker(posIds.taker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
         vm.stopPrank();
     }
 }

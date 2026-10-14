@@ -1,46 +1,33 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../UnitBase.sol";
-import {Perp} from "src/Perp.sol";
+import {Base} from "../../Base.sol";
 import {console2} from "forge-std/console2.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
 import "src/libraries/Structs.sol";
 import {Errors} from "src/libraries/Errors.sol";
 
 contract OpenMakerTest is Base {
-    using SafeTransferLib for address;
-
-    Perp public perp;
-
     function setUp() public override {
         super.setUp();
-        perp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
-            )
-        );
-
-        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
-        vm.prank(MAKER_1_OPENER);
-        USDC.safeApprove(address(perp), MAKER_1_MARGIN);
+        deal(USDC, users.maker1, MAKER_1_MARGIN);
     }
 
     function test_openMaker() public {
         Cumulatives memory cumlsBefore = cumulatives(perp);
+        OpenMakerParams memory params = maker1Params();
 
         uint256 gasBefore = gasleft();
 
-        vm.prank(MAKER_1_OPENER);
-        uint256 posId = perp.openMaker(maker1Params);
+        vm.prank(users.maker1);
+        uint256 posId = perp.openMaker(params);
 
         uint256 gasAfter = gasleft();
         console2.log("openMaker gas used", gasBefore - gasAfter);
 
         // position details
         Position memory pos = position(perp, posId);
-        assertEq(perp.positionOwner(posId), MAKER_1_HOLDER);
+        assertEq(perp.positionOwner(posId), users.maker1);
         assertEq(pos.margin, MAKER_1_MARGIN);
         assertLt(pos.delta.amount0(), 0);
         assertLt(pos.delta.amount1(), 0);
@@ -66,91 +53,98 @@ contract OpenMakerTest is Base {
 
     function test_openMaker_MaxMarginAccepted() public {
         uint128 maxMargin = uint128(type(int128).max);
-        maker1Params.margin = maxMargin;
-        deal(USDC, MAKER_1_OPENER, maxMargin);
+        OpenMakerParams memory params = maker1Params();
+        params.margin = maxMargin;
+        deal(USDC, users.maker1, maxMargin);
 
-        vm.startPrank(MAKER_1_OPENER);
-        USDC.safeApprove(address(perp), maxMargin);
-        uint256 posId = perp.openMaker(maker1Params);
-        vm.stopPrank();
+        vm.prank(users.maker1);
+        uint256 posId = perp.openMaker(params);
 
         assertEq(perp.positions(posId).margin, maxMargin);
     }
 
     function test_openMaker_Reverts_DeadlineExpired() public {
-        maker1Params.deadline = 0;
+        OpenMakerParams memory params = maker1Params();
+        params.deadline = 0;
         vm.expectRevert(Errors.DeadlineExpired.selector);
-        vm.prank(MAKER_1_OPENER);
-        perp.openMaker(maker1Params);
+        vm.prank(users.maker1);
+        perp.openMaker(params);
         assertEq(perp.nextPosId(), 1);
     }
 
     function test_openMaker_DeadlineEqualsBlockTimestamp() public {
-        maker1Params.deadline = uint64(block.timestamp);
-        vm.prank(MAKER_1_OPENER);
-        uint256 posId = perp.openMaker(maker1Params);
-        assertEq(perp.positionOwner(posId), MAKER_1_HOLDER);
+        OpenMakerParams memory params = maker1Params();
+        params.deadline = uint64(block.timestamp);
+        vm.prank(users.maker1);
+        uint256 posId = perp.openMaker(params);
+        assertEq(perp.positionOwner(posId), users.maker1);
         assertEq(perp.nextPosId(), 2);
     }
 
     function test_openMaker_Reverts_MarginTooHigh() public {
-        maker1Params.margin = uint128(type(int128).max) + 1;
+        OpenMakerParams memory params = maker1Params();
+        params.margin = uint128(type(int128).max) + 1;
 
         vm.expectRevert(Errors.MarginTooHigh.selector);
-        vm.prank(MAKER_1_OPENER);
-        perp.openMaker(maker1Params);
+        vm.prank(users.maker1);
+        perp.openMaker(params);
     }
 
     function test_openMaker_Reverts_MarginTooLow() public {
-        maker1Params.margin = MIN_OPENING_MARGIN - 1;
+        OpenMakerParams memory params = maker1Params();
+        params.margin = MIN_OPENING_MARGIN - 1;
 
         vm.expectRevert(Errors.MarginTooLow.selector);
-        vm.prank(MAKER_1_OPENER);
-        perp.openMaker(maker1Params);
+        vm.prank(users.maker1);
+        perp.openMaker(params);
     }
 
     function test_openMaker_Reverts_TicksOutOfBounds() public {
-        maker1Params.tickLower = MIN_TICK - TICK_SPACING;
+        OpenMakerParams memory params = maker1Params();
+        params.tickLower = MIN_TICK - TICK_SPACING;
 
         vm.expectRevert(Errors.TicksOutOfBounds.selector);
-        vm.prank(MAKER_1_OPENER);
-        perp.openMaker(maker1Params);
+        vm.prank(users.maker1);
+        perp.openMaker(params);
 
-        maker1Params.tickLower = MAKER_1_TICK_LOWER;
-        maker1Params.tickUpper = MAX_TICK + TICK_SPACING;
+        params.tickLower = MAKER_1_TICK_LOWER;
+        params.tickUpper = MAX_TICK + TICK_SPACING;
 
         vm.expectRevert(Errors.TicksOutOfBounds.selector);
-        vm.prank(MAKER_1_OPENER);
-        perp.openMaker(maker1Params);
+        vm.prank(users.maker1);
+        perp.openMaker(params);
     }
 
     function test_openMaker_Reverts_ZeroLiquidity() public {
-        maker1Params.liquidity = 0;
+        OpenMakerParams memory params = maker1Params();
+        params.liquidity = 0;
 
         vm.expectRevert(Errors.ZeroLiquidity.selector);
-        vm.prank(MAKER_1_OPENER);
-        perp.openMaker(maker1Params);
+        vm.prank(users.maker1);
+        perp.openMaker(params);
     }
 
     function test_openMaker_Reverts_ZeroCapacity() public {
         // narrow range straddling the current tick (39122) with dust liquidity: both capacity sides floor to zero
-        maker1Params.tickLower = 39090;
-        maker1Params.tickUpper = 39150;
-        maker1Params.liquidity = 1000;
+        OpenMakerParams memory params = maker1Params();
+        params.tickLower = 39090;
+        params.tickUpper = 39150;
+        params.liquidity = 1000;
 
         vm.expectRevert(Errors.ZeroCapacity.selector);
-        vm.prank(MAKER_1_OPENER);
-        perp.openMaker(maker1Params);
+        vm.prank(users.maker1);
+        perp.openMaker(params);
     }
 
     function test_openMaker_MinimalCapacity() public {
         // same narrow range with just enough liquidity for both capacity sides to round to 1
-        maker1Params.tickLower = 39090;
-        maker1Params.tickUpper = 39150;
-        maker1Params.liquidity = 6000;
+        OpenMakerParams memory params = maker1Params();
+        params.tickLower = 39090;
+        params.tickUpper = 39150;
+        params.liquidity = 6000;
 
-        vm.prank(MAKER_1_OPENER);
-        uint256 posId = perp.openMaker(maker1Params);
+        vm.prank(users.maker1);
+        uint256 posId = perp.openMaker(params);
 
         Maker memory details = makerDetails(perp, posId);
         assertGt(makerCapacity(perp, details).long, 0);
@@ -159,12 +153,13 @@ contract OpenMakerTest is Base {
 
     function test_openMaker_SingleSidedCapacity() public {
         // Below-price liquidity supports long closes only.
-        maker1Params.tickLower = MAKER_2_TICK_LOWER;
-        maker1Params.tickUpper = MAKER_1_TICK_LOWER;
-        maker1Params.liquidity = 100000000;
+        OpenMakerParams memory params = maker1Params();
+        params.tickLower = MAKER_2_TICK_LOWER;
+        params.tickUpper = MAKER_1_TICK_LOWER;
+        params.liquidity = 100000000;
 
-        vm.prank(MAKER_1_OPENER);
-        uint256 posId = perp.openMaker(maker1Params);
+        vm.prank(users.maker1);
+        uint256 posId = perp.openMaker(params);
 
         Maker memory details = makerDetails(perp, posId);
         assertGt(makerCapacity(perp, details).long, 0);
@@ -172,19 +167,21 @@ contract OpenMakerTest is Base {
     }
 
     function test_openMaker_Reverts_MaxAmtExceeded() public {
-        maker1Params.maxAmt0In = 0;
-        maker1Params.maxAmt1In = 0;
+        OpenMakerParams memory params = maker1Params();
+        params.maxAmt0In = 0;
+        params.maxAmt1In = 0;
 
         vm.expectRevert(Errors.MaxAmtExceeded.selector);
-        vm.prank(MAKER_1_OPENER);
-        perp.openMaker(maker1Params);
+        vm.prank(users.maker1);
+        perp.openMaker(params);
     }
 
     function test_openMaker_Reverts_MarginRatioTooLow() public {
-        maker1Params.liquidity += 100000000;
+        OpenMakerParams memory params = maker1Params();
+        params.liquidity += 100000000;
 
         vm.expectRevert(Errors.MarginRatioTooLow.selector);
-        vm.prank(MAKER_1_OPENER);
-        perp.openMaker(maker1Params);
+        vm.prank(users.maker1);
+        perp.openMaker(params);
     }
 }

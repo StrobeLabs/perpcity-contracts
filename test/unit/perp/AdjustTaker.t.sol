@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {IPerp} from "src/interfaces/IPerp.sol";
-import {Base} from "../../UnitBase.sol";
+import {Base} from "../../Base.sol";
 import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {Vm} from "forge-std/Vm.sol";
@@ -12,17 +12,13 @@ import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-import {FlatFees, WidePriceImpact} from "../../utils/PerpTestModules.sol";
+import {WidePriceImpact} from "../../utils/PerpTestModules.sol";
 
 contract AdjustTakerTest is Base {
     using SafeTransferLib for address;
     using FixedPointMathLib for *;
     using SafeCastLib for *;
 
-    Perp public perp;
-    uint256 public maker1PosId;
-    uint256 public taker1PosId;
-    uint256 public taker2PosId;
     Position public taker1PosBefore;
     Position public taker2PosBefore;
 
@@ -30,31 +26,13 @@ contract AdjustTakerTest is Base {
 
     function setUp() public override {
         super.setUp();
-        perp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
-            )
-        );
+        openMaker1();
 
-        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
-        vm.startPrank(MAKER_1_OPENER);
-        USDC.safeApprove(address(perp), MAKER_1_MARGIN);
-        maker1PosId = perp.openMaker(maker1Params);
-        vm.stopPrank();
+        openTaker1();
+        taker1PosBefore = position(perp, posIds.taker1);
 
-        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
-        vm.startPrank(TAKER_1_OPENER);
-        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
-        taker1PosId = perp.openTaker(taker1Params);
-        vm.stopPrank();
-        taker1PosBefore = position(perp, taker1PosId);
-
-        deal(USDC, TAKER_2_OPENER, TAKER_2_MARGIN);
-        vm.startPrank(TAKER_2_OPENER);
-        USDC.safeApprove(address(perp), TAKER_2_MARGIN);
-        taker2PosId = perp.openTaker(taker2Params);
-        vm.stopPrank();
-        taker2PosBefore = position(perp, taker2PosId);
+        openTaker2();
+        taker2PosBefore = position(perp, posIds.taker2);
 
         oiBefore = perp.openInterest();
     }
@@ -62,116 +40,65 @@ contract AdjustTakerTest is Base {
     function test_adjustTaker_AddMargin() public {
         int128 marginDelta = 5e6; // add $5 of margin
 
-        deal(USDC, TAKER_1_HOLDER, uint128(marginDelta));
-        deal(USDC, TAKER_2_HOLDER, uint128(marginDelta));
-        uint256 taker1HolderBalanceBefore = USDC.balanceOf(TAKER_1_HOLDER);
-        uint256 taker2HolderBalanceBefore = USDC.balanceOf(TAKER_2_HOLDER);
+        deal(USDC, users.taker1, uint128(marginDelta));
+        deal(USDC, users.taker2, uint128(marginDelta));
+        uint256 taker1HolderBalanceBefore = USDC.balanceOf(users.taker1);
+        uint256 taker2HolderBalanceBefore = USDC.balanceOf(users.taker2);
 
-        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
-            posId: taker1PosId,
-            marginDelta: marginDelta,
-            perpDelta: 0,
-            amt1Limit: 0,
-            maxTotalFee: 0,
-            reduceOnly: false,
-            deadline: EXPIRE_AFTER
-        });
+        AdjustTakerParams memory adjustTaker1Params = takerMarginParams(posIds.taker1, marginDelta);
 
-        vm.startPrank(TAKER_1_HOLDER);
-        USDC.safeApprove(address(perp), uint128(marginDelta));
+        vm.prank(users.taker1);
         perp.adjustTaker(adjustTaker1Params);
-        vm.stopPrank();
 
-        AdjustTakerParams memory adjustTaker2Params = AdjustTakerParams({
-            posId: taker2PosId,
-            marginDelta: marginDelta,
-            perpDelta: 0,
-            amt1Limit: 0,
-            maxTotalFee: 0,
-            reduceOnly: false,
-            deadline: EXPIRE_AFTER
-        });
+        AdjustTakerParams memory adjustTaker2Params = takerMarginParams(posIds.taker2, marginDelta);
 
-        vm.startPrank(TAKER_2_HOLDER);
-        USDC.safeApprove(address(perp), uint128(marginDelta));
+        vm.prank(users.taker2);
         perp.adjustTaker(adjustTaker2Params);
-        vm.stopPrank();
 
-        Position memory taker1After = position(perp, taker1PosId);
-        Position memory taker2After = position(perp, taker2PosId);
+        Position memory taker1After = position(perp, posIds.taker1);
+        Position memory taker2After = position(perp, posIds.taker2);
         assertEq(taker1After.margin, taker1PosBefore.margin + uint128(marginDelta));
         assertEq(taker2After.margin, taker2PosBefore.margin + uint128(marginDelta));
-        assertEq(USDC.balanceOf(TAKER_1_HOLDER), taker1HolderBalanceBefore - uint128(marginDelta));
-        assertEq(USDC.balanceOf(TAKER_2_HOLDER), taker2HolderBalanceBefore - uint128(marginDelta));
+        assertEq(USDC.balanceOf(users.taker1), taker1HolderBalanceBefore - uint128(marginDelta));
+        assertEq(USDC.balanceOf(users.taker2), taker2HolderBalanceBefore - uint128(marginDelta));
     }
 
     function test_adjustTaker_RemoveMargin() public {
-        uint256 taker1HolderBalanceBefore = USDC.balanceOf(TAKER_1_HOLDER);
-        uint256 taker2HolderBalanceBefore = USDC.balanceOf(TAKER_2_HOLDER);
+        uint256 taker1HolderBalanceBefore = USDC.balanceOf(users.taker1);
+        uint256 taker2HolderBalanceBefore = USDC.balanceOf(users.taker2);
 
         int128 marginDelta = -1e6; // remove $1 of margin
 
-        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
-            posId: taker1PosId,
-            marginDelta: marginDelta,
-            perpDelta: 0,
-            amt1Limit: 0,
-            maxTotalFee: 0,
-            reduceOnly: false,
-            deadline: EXPIRE_AFTER
-        });
+        AdjustTakerParams memory adjustTaker1Params = takerMarginParams(posIds.taker1, marginDelta);
 
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         perp.adjustTaker(adjustTaker1Params);
 
-        AdjustTakerParams memory adjustTaker2Params = AdjustTakerParams({
-            posId: taker2PosId,
-            marginDelta: marginDelta,
-            perpDelta: 0,
-            amt1Limit: 0,
-            maxTotalFee: 0,
-            reduceOnly: false,
-            deadline: EXPIRE_AFTER
-        });
+        AdjustTakerParams memory adjustTaker2Params = takerMarginParams(posIds.taker2, marginDelta);
 
-        vm.prank(TAKER_2_HOLDER);
+        vm.prank(users.taker2);
         perp.adjustTaker(adjustTaker2Params);
 
-        Position memory taker1After = position(perp, taker1PosId);
-        Position memory taker2After = position(perp, taker2PosId);
+        Position memory taker1After = position(perp, posIds.taker1);
+        Position memory taker2After = position(perp, posIds.taker2);
         assertEq(taker1After.margin, taker1PosBefore.margin - uint128(marginDelta.abs()));
         assertEq(taker2After.margin, taker2PosBefore.margin - uint128(marginDelta.abs()));
-        assertEq(USDC.balanceOf(TAKER_1_HOLDER), taker1HolderBalanceBefore + uint128(marginDelta.abs()));
-        assertEq(USDC.balanceOf(TAKER_2_HOLDER), taker2HolderBalanceBefore + uint128(marginDelta.abs()));
+        assertEq(USDC.balanceOf(users.taker1), taker1HolderBalanceBefore + uint128(marginDelta.abs()));
+        assertEq(USDC.balanceOf(users.taker2), taker2HolderBalanceBefore + uint128(marginDelta.abs()));
     }
 
     function test_adjustTaker_Reverts_MarginRatioTooLow_WhenRemovingMarginBelowInitial() public {
-        deal(USDC, MAKER_2_OPENER, MAKER_2_MARGIN);
-        vm.startPrank(MAKER_2_OPENER);
-        USDC.safeApprove(address(perp), MAKER_2_MARGIN);
-        perp.openMaker(maker2Params);
-        vm.stopPrank();
+        openMaker2();
 
-        taker1Params.margin = 15e6;
-        taker1Params.perpDelta = 1.2e6;
-        deal(USDC, TAKER_1_OPENER, taker1Params.margin);
-        vm.startPrank(TAKER_1_OPENER);
-        USDC.safeApprove(address(perp), taker1Params.margin);
-        uint256 posId = perp.openTaker(taker1Params);
-        vm.stopPrank();
+        OpenTakerParams memory params = taker1Params();
+        params.margin = 15e6;
+        params.perpDelta = 1.2e6;
+        uint256 posId = openTaker(params);
 
-        AdjustTakerParams memory adjustTakerParams = AdjustTakerParams({
-            posId: posId,
-            marginDelta: -9e6,
-            perpDelta: 0,
-            amt1Limit: 0,
-            maxTotalFee: 0,
-            reduceOnly: false,
-            deadline: EXPIRE_AFTER
-        });
+        AdjustTakerParams memory adjustTakerParams = takerMarginParams(posId, -9e6);
 
         vm.expectRevert(Errors.MarginRatioTooLow.selector);
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         perp.adjustTaker(adjustTakerParams);
     }
 
@@ -182,7 +109,7 @@ contract AdjustTakerTest is Base {
 
         // increases the size of the long
         AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
-            posId: taker1PosId,
+            posId: posIds.taker1,
             marginDelta: 0,
             perpDelta: perpDelta,
             amt1Limit: MAX_AMT1_IN,
@@ -191,7 +118,7 @@ contract AdjustTakerTest is Base {
             deadline: EXPIRE_AFTER
         });
 
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         perp.adjustTaker(adjustTaker1Params);
 
         (,, uint256 ammPriceAfterFirstBuy,) = perp.poolState();
@@ -199,7 +126,7 @@ contract AdjustTakerTest is Base {
 
         // decreases the size of the short
         AdjustTakerParams memory adjustTaker2Params = AdjustTakerParams({
-            posId: taker2PosId,
+            posId: posIds.taker2,
             marginDelta: 0,
             perpDelta: perpDelta,
             amt1Limit: MAX_AMT1_IN,
@@ -208,14 +135,14 @@ contract AdjustTakerTest is Base {
             deadline: EXPIRE_AFTER
         });
 
-        vm.prank(TAKER_2_HOLDER);
+        vm.prank(users.taker2);
         perp.adjustTaker(adjustTaker2Params);
 
         (,, uint256 ammPriceAfterSecondBuy,) = perp.poolState();
         assertGt(ammPriceAfterSecondBuy, ammPriceAfterFirstBuy);
 
-        Position memory taker1After = position(perp, taker1PosId);
-        Position memory taker2After = position(perp, taker2PosId);
+        Position memory taker1After = position(perp, posIds.taker1);
+        Position memory taker2After = position(perp, posIds.taker2);
         assertEq(taker1After.delta.amount0(), taker1PosBefore.delta.amount0() + perpDelta);
         assertEq(taker2After.delta.amount0(), taker2PosBefore.delta.amount0() + perpDelta);
         assertLt(taker1After.delta.amount1(), taker1PosBefore.delta.amount1());
@@ -233,7 +160,7 @@ contract AdjustTakerTest is Base {
 
         // decreases the size of the long
         AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
-            posId: taker1PosId,
+            posId: posIds.taker1,
             marginDelta: 0,
             perpDelta: perpDelta,
             amt1Limit: MIN_AMT1_OUT,
@@ -242,7 +169,7 @@ contract AdjustTakerTest is Base {
             deadline: EXPIRE_AFTER
         });
 
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         perp.adjustTaker(adjustTaker1Params);
 
         (,, uint256 ammPriceAfterFirstSell,) = perp.poolState();
@@ -250,7 +177,7 @@ contract AdjustTakerTest is Base {
 
         // increases the size of the short
         AdjustTakerParams memory adjustTaker2Params = AdjustTakerParams({
-            posId: taker2PosId,
+            posId: posIds.taker2,
             marginDelta: 0,
             perpDelta: perpDelta,
             amt1Limit: MIN_AMT1_OUT,
@@ -259,14 +186,14 @@ contract AdjustTakerTest is Base {
             deadline: EXPIRE_AFTER
         });
 
-        vm.prank(TAKER_2_HOLDER);
+        vm.prank(users.taker2);
         perp.adjustTaker(adjustTaker2Params);
 
         (,, uint256 ammPriceAfterSecondSell,) = perp.poolState();
         assertLt(ammPriceAfterSecondSell, ammPriceAfterFirstSell);
 
-        Position memory taker1After = position(perp, taker1PosId);
-        Position memory taker2After = position(perp, taker2PosId);
+        Position memory taker1After = position(perp, posIds.taker1);
+        Position memory taker2After = position(perp, posIds.taker2);
         assertEq(taker1After.delta.amount0(), taker1PosBefore.delta.amount0() + perpDelta);
         assertEq(taker2After.delta.amount0(), taker2PosBefore.delta.amount0() + perpDelta);
         assertGt(taker1After.delta.amount1(), taker1PosBefore.delta.amount1());
@@ -279,7 +206,7 @@ contract AdjustTakerTest is Base {
 
     function test_adjustTaker_Close() public {
         AdjustTakerParams memory adjustTakerParams = AdjustTakerParams({
-            posId: taker1PosId,
+            posId: posIds.taker1,
             marginDelta: 0,
             perpDelta: -taker1PosBefore.delta.amount0(),
             amt1Limit: MIN_AMT1_OUT,
@@ -287,11 +214,11 @@ contract AdjustTakerTest is Base {
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         perp.adjustTaker(adjustTakerParams);
 
         AdjustTakerParams memory adjustTaker2Params = AdjustTakerParams({
-            posId: taker2PosId,
+            posId: posIds.taker2,
             marginDelta: 0,
             perpDelta: -taker2PosBefore.delta.amount0(),
             amt1Limit: MAX_AMT1_IN,
@@ -299,21 +226,21 @@ contract AdjustTakerTest is Base {
             reduceOnly: false,
             deadline: EXPIRE_AFTER
         });
-        vm.prank(TAKER_2_HOLDER);
+        vm.prank(users.taker2);
         perp.adjustTaker(adjustTaker2Params);
 
-        assertEq(perp.positionOwner(taker1PosId), address(0), "full close clears ownership");
-        assertEq(perp.positionOwner(taker2PosId), address(0), "full close clears ownership");
+        assertEq(perp.positionOwner(posIds.taker1), address(0), "full close clears ownership");
+        assertEq(perp.positionOwner(posIds.taker2), address(0), "full close clears ownership");
 
-        Position memory taker1After = position(perp, taker1PosId);
-        Position memory taker2After = position(perp, taker2PosId);
+        Position memory taker1After = position(perp, posIds.taker1);
+        Position memory taker2After = position(perp, posIds.taker2);
         assertEq(taker1After.delta.amount0(), 0);
         assertEq(taker2After.delta.amount0(), 0);
         assertEq(taker1After.delta.amount1(), 0);
         assertEq(taker2After.delta.amount1(), 0);
 
-        Taker memory taker1AfterDetails = takerDetails(perp, taker1PosId);
-        Taker memory taker2AfterDetails = takerDetails(perp, taker2PosId);
+        Taker memory taker1AfterDetails = takerDetails(perp, posIds.taker1);
+        Taker memory taker2AfterDetails = takerDetails(perp, posIds.taker2);
         assertEq(taker1AfterDetails.lastUtilPaymentsX96, 0);
         assertEq(taker1AfterDetails.lastReserveUtilPaymentsX96, 0);
         assertEq(taker2AfterDetails.lastUtilPaymentsX96, 0);
@@ -326,7 +253,7 @@ contract AdjustTakerTest is Base {
 
     function test_adjustTaker_Reverts_DeadlineExpired() public {
         AdjustTakerParams memory params = AdjustTakerParams({
-            posId: taker1PosId,
+            posId: posIds.taker1,
             marginDelta: 0,
             perpDelta: 0,
             amt1Limit: 0,
@@ -335,14 +262,14 @@ contract AdjustTakerTest is Base {
             deadline: 0
         });
         vm.expectRevert(Errors.DeadlineExpired.selector);
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         perp.adjustTaker(params);
-        assertEq(perp.positionOwner(taker1PosId), TAKER_1_HOLDER);
+        assertEq(perp.positionOwner(posIds.taker1), users.taker1);
     }
 
     function test_adjustTaker_DeadlineEqualsBlockTimestamp() public {
         AdjustTakerParams memory params = AdjustTakerParams({
-            posId: taker1PosId,
+            posId: posIds.taker1,
             marginDelta: 0,
             perpDelta: 0,
             amt1Limit: 0,
@@ -350,43 +277,27 @@ contract AdjustTakerTest is Base {
             reduceOnly: false,
             deadline: uint64(block.timestamp)
         });
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         perp.adjustTaker(params);
-        assertEq(perp.positionOwner(taker1PosId), TAKER_1_HOLDER);
+        assertEq(perp.positionOwner(posIds.taker1), users.taker1);
     }
 
     function test_adjustTaker_Reverts_UnauthorizedCaller() public {
-        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
-            posId: taker1PosId,
-            marginDelta: 0,
-            perpDelta: 0,
-            amt1Limit: 0,
-            maxTotalFee: 0,
-            reduceOnly: false,
-            deadline: EXPIRE_AFTER
-        });
+        AdjustTakerParams memory adjustTaker1Params = takerMarginParams(posIds.taker1, 0);
         vm.expectRevert(Errors.UnauthorizedCaller.selector);
         perp.adjustTaker(adjustTaker1Params);
     }
 
     function test_adjustTaker_Reverts_NonTakerPosition() public {
-        AdjustTakerParams memory adjustTakerParams = AdjustTakerParams({
-            posId: maker1PosId,
-            marginDelta: 0,
-            perpDelta: 0,
-            amt1Limit: 0,
-            maxTotalFee: 0,
-            reduceOnly: false,
-            deadline: EXPIRE_AFTER
-        });
+        AdjustTakerParams memory adjustTakerParams = takerMarginParams(posIds.maker1, 0);
         vm.expectRevert(Errors.NonTakerPosition.selector);
-        vm.prank(MAKER_1_HOLDER);
+        vm.prank(users.maker1);
         perp.adjustTaker(adjustTakerParams);
     }
 
     function test_adjustTaker_Reverts_MaxAmtExceeded() public {
         AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
-            posId: taker1PosId,
+            posId: posIds.taker1,
             marginDelta: 0,
             perpDelta: 1,
             amt1Limit: 0,
@@ -395,13 +306,13 @@ contract AdjustTakerTest is Base {
             deadline: EXPIRE_AFTER
         });
         vm.expectRevert(Errors.MaxAmtExceeded.selector);
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         perp.adjustTaker(adjustTaker1Params);
     }
 
     function test_adjustTaker_Reverts_MinAmtUnmet() public {
         AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
-            posId: taker1PosId,
+            posId: posIds.taker1,
             marginDelta: 0,
             perpDelta: -1,
             amt1Limit: type(uint256).max,
@@ -410,22 +321,15 @@ contract AdjustTakerTest is Base {
             deadline: EXPIRE_AFTER
         });
         vm.expectRevert(Errors.MinAmtUnmet.selector);
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         perp.adjustTaker(adjustTaker1Params);
     }
 
     function test_adjustTaker_Reverts_MarginTooLow() public {
-        AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
-            posId: taker1PosId,
-            marginDelta: MIN_OPENING_MARGIN.toInt128() - taker1PosBefore.margin.toInt128() - 1,
-            perpDelta: 0,
-            amt1Limit: 0,
-            maxTotalFee: 0,
-            reduceOnly: false,
-            deadline: EXPIRE_AFTER
-        });
+        AdjustTakerParams memory adjustTaker1Params =
+            takerMarginParams(posIds.taker1, MIN_OPENING_MARGIN.toInt128() - taker1PosBefore.margin.toInt128() - 1);
         vm.expectRevert(Errors.MarginTooLow.selector);
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         perp.adjustTaker(adjustTaker1Params);
     }
 
@@ -436,20 +340,16 @@ contract AdjustTakerTest is Base {
     /// removes more fillable amount0 than prorated capacity, leaving cap.long > fillable.
     function test_adjustTaker_Reverts_InsufficientLiquidityToFill() public {
         // big maker2 so its later removal dominates the accounting gap
-        OpenMakerParams memory bigMaker2 = maker2Params;
+        OpenMakerParams memory bigMaker2 = maker2Params();
         bigMaker2.liquidity = 300000000;
         bigMaker2.margin = 500e6;
-        deal(USDC, MAKER_2_OPENER, bigMaker2.margin);
-        vm.startPrank(MAKER_2_OPENER);
-        USDC.safeApprove(address(perp), bigMaker2.margin);
-        uint256 maker2PosId_ = perp.openMaker(bigMaker2);
-        vm.stopPrank();
+        uint256 maker2PosId_ = openMaker(bigMaker2);
 
         // taker2 deepens the short, displacing price below maker2's open price
-        vm.prank(TAKER_2_HOLDER);
+        vm.prank(users.taker2);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: taker2PosId,
+                posId: posIds.taker2,
                 marginDelta: 0,
                 perpDelta: -0.8e6,
                 amt1Limit: MIN_AMT1_OUT,
@@ -461,7 +361,7 @@ contract AdjustTakerTest is Base {
 
         // maker2 removes 90% below its open price: capacity drops by the prorated open-price
         // amount, fillable drops by the larger current-price amount
-        vm.prank(MAKER_2_HOLDER);
+        vm.prank(users.maker2);
         perp.adjustMaker(
             AdjustMakerParams({
                 posId: maker2PosId_,
@@ -474,10 +374,10 @@ contract AdjustTakerTest is Base {
         );
 
         // taker2 fully closes (in steps, letting the EMA follow so price impact stays in bounds)
-        vm.prank(TAKER_2_HOLDER);
+        vm.prank(users.taker2);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: taker2PosId,
+                posId: posIds.taker2,
                 marginDelta: 0,
                 perpDelta: 0.6e6,
                 amt1Limit: MAX_AMT1_IN,
@@ -488,10 +388,10 @@ contract AdjustTakerTest is Base {
         );
         skip(1 hours);
         perp.touch();
-        vm.prank(TAKER_2_HOLDER);
+        vm.prank(users.taker2);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: taker2PosId,
+                posId: posIds.taker2,
                 marginDelta: 0,
                 perpDelta: 0.6e6,
                 amt1Limit: MAX_AMT1_IN,
@@ -507,7 +407,7 @@ contract AdjustTakerTest is Base {
         uint128 headroom = perp.capacity().long - perp.openInterest().long;
         int256 perpDelta = int256(uint256(headroom));
         AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
-            posId: taker1PosId,
+            posId: posIds.taker1,
             marginDelta: 0,
             perpDelta: perpDelta,
             amt1Limit: MAX_AMT1_IN,
@@ -516,24 +416,20 @@ contract AdjustTakerTest is Base {
             deadline: EXPIRE_AFTER
         });
         vm.expectRevert(Errors.InsufficientLiquidityToFill.selector);
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         perp.adjustTaker(adjustTaker1Params);
     }
 
     function test_adjustTaker_Reverts_PriceImpactTooHigh() public {
         // a large wide-range maker keeps capacity headroom far above the price-impact threshold,
         // so the delta below passes the pre-swap utilization check yet breaks the 10% bound
-        OpenMakerParams memory bigMaker2 = maker2Params;
+        OpenMakerParams memory bigMaker2 = maker2Params();
         bigMaker2.liquidity = 300000000;
         bigMaker2.margin = 500e6;
-        deal(USDC, MAKER_2_OPENER, bigMaker2.margin);
-        vm.startPrank(MAKER_2_OPENER);
-        USDC.safeApprove(address(perp), bigMaker2.margin);
-        perp.openMaker(bigMaker2);
-        vm.stopPrank();
+        openMaker(bigMaker2);
 
         AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
-            posId: taker1PosId,
+            posId: posIds.taker1,
             marginDelta: 0,
             perpDelta: 3e6,
             amt1Limit: MAX_AMT1_IN,
@@ -542,7 +438,7 @@ contract AdjustTakerTest is Base {
             deadline: EXPIRE_AFTER
         });
         vm.expectRevert(Errors.PriceImpactTooHigh.selector);
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         perp.adjustTaker(adjustTaker1Params);
     }
 
@@ -557,7 +453,7 @@ contract AdjustTakerTest is Base {
         skip(3 days); // taker pays funding over time
 
         AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
-            posId: taker1PosId,
+            posId: posIds.taker1,
             marginDelta: 0,
             perpDelta: 0.01e6,
             amt1Limit: MAX_AMT1_IN,
@@ -567,7 +463,7 @@ contract AdjustTakerTest is Base {
         });
 
         vm.expectRevert(Errors.MarginRatioTooLow.selector);
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         perp.adjustTaker(adjustTaker1Params);
     }
 
@@ -582,7 +478,7 @@ contract AdjustTakerTest is Base {
         skip(2 weeks); // taker pays funding over time
 
         AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
-            posId: taker1PosId,
+            posId: posIds.taker1,
             marginDelta: 0,
             perpDelta: 0.01e6,
             amt1Limit: MAX_AMT1_IN,
@@ -592,7 +488,7 @@ contract AdjustTakerTest is Base {
         });
 
         vm.expectRevert(Errors.NegativeMargin.selector);
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         perp.adjustTaker(adjustTaker1Params);
     }
 
@@ -607,7 +503,7 @@ contract AdjustTakerTest is Base {
         skip(2 weeks); // taker pays funding over time
 
         AdjustTakerParams memory adjustTaker1Params = AdjustTakerParams({
-            posId: taker1PosId,
+            posId: posIds.taker1,
             marginDelta: 0,
             perpDelta: -taker1PosBefore.delta.amount0(),
             amt1Limit: MIN_AMT1_OUT,
@@ -617,14 +513,14 @@ contract AdjustTakerTest is Base {
         });
 
         vm.expectRevert();
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         perp.adjustTaker(adjustTaker1Params);
     }
 
     /// @dev Added margin is credited before the swap so creator/protocol socialization uses
     /// `totalMargin + marginDelta + badDebt` as the claim base.
     function test_adjustTaker_WithBadDebt_SocializesAgainstAddedMargin() public {
-        (Perp highFeePerp, uint256 shortPosId, uint24 totalSwapFee) = _highFeeMarketWithBadDebtAndShort();
+        (Perp highFeePerp, uint256 shortPosId, uint24 totalSwapFee) = createHighFeePerpWithBadDebt();
         uint256 reserve = highFeePerp.previewPosition(shortPosId).pendingReserveUtil;
 
         SolvencyState memory solvencyBefore = highFeePerp.solvencyState();
@@ -633,11 +529,10 @@ contract AdjustTakerTest is Base {
 
         int128 marginDelta = 100e6;
         int256 perpDelta = TAKER_2_PERP_DELTA;
-        deal(USDC, TAKER_2_HOLDER, uint128(marginDelta));
-        uint256 holderUsdcBefore = USDC.balanceOf(TAKER_2_HOLDER);
+        deal(USDC, users.taker2, uint128(marginDelta));
+        uint256 holderUsdcBefore = USDC.balanceOf(users.taker2);
 
-        vm.startPrank(TAKER_2_HOLDER);
-        USDC.safeApprove(address(highFeePerp), uint128(marginDelta));
+        vm.prank(users.taker2);
         vm.recordLogs();
         highFeePerp.adjustTaker(
             AdjustTakerParams({
@@ -650,7 +545,6 @@ contract AdjustTakerTest is Base {
                 deadline: uint64(block.timestamp + EXPIRE_AFTER)
             })
         );
-        vm.stopPrank();
 
         SwapResult memory sr = _swapResultFromTakerAdjusted(vm.getRecordedLogs());
 
@@ -685,12 +579,12 @@ contract AdjustTakerTest is Base {
             sr.feeFundFeeAmt + reserve - reserveRepay
         );
         assertEq(sr.feeFundFeeAmt, remaining + remainingInsurance);
-        assertEq(holderUsdcBefore - USDC.balanceOf(TAKER_2_HOLDER), uint256(uint128(marginDelta)));
+        assertEq(holderUsdcBefore - USDC.balanceOf(users.taker2), uint256(uint128(marginDelta)));
     }
 
     /// @dev Withdrawals stay after fee socialization so they do not shrink this transaction's claim base.
     function test_adjustTaker_WithBadDebt_WithdrawalDoesNotShrinkClaimBase() public {
-        (Perp highFeePerp, uint256 shortPosId, uint24 totalSwapFee) = _highFeeMarketWithBadDebtAndShort();
+        (Perp highFeePerp, uint256 shortPosId, uint24 totalSwapFee) = createHighFeePerpWithBadDebt();
 
         SolvencyState memory solvencyBefore = highFeePerp.solvencyState();
         FeeFund memory feeFundBefore = highFeePerp.feeFund();
@@ -699,7 +593,7 @@ contract AdjustTakerTest is Base {
         int128 marginDelta = -1e6;
         int256 perpDelta = TAKER_2_PERP_DELTA;
 
-        vm.prank(TAKER_2_HOLDER);
+        vm.prank(users.taker2);
         vm.recordLogs();
         highFeePerp.adjustTaker(
             AdjustTakerParams({
@@ -742,19 +636,18 @@ contract AdjustTakerTest is Base {
     /// @dev A full close may deposit margin and trade in the same call. The deposit must enter the swap-fee
     /// claim base, while the resulting close payout must still bear the remaining bad-debt haircut.
     function test_adjustTaker_WithBadDebt_DepositAndFullCloseSocializesBothFeesAndPayout() public {
-        (Perp highFeePerp, uint256 shortPosId, uint24 totalSwapFee) = _highFeeMarketWithBadDebtAndShort();
+        (Perp highFeePerp, uint256 shortPosId, uint24 totalSwapFee) = createHighFeePerpWithBadDebt();
 
         SolvencyState memory solvencyBefore = highFeePerp.solvencyState();
         assertGt(solvencyBefore.badDebt, 0);
 
         Position memory shortBefore = position(highFeePerp, shortPosId);
         int128 marginDelta = 5e6;
-        deal(USDC, TAKER_2_HOLDER, uint128(marginDelta));
-        uint256 holderUsdcBefore = USDC.balanceOf(TAKER_2_HOLDER);
+        deal(USDC, users.taker2, uint128(marginDelta));
+        uint256 holderUsdcBefore = USDC.balanceOf(users.taker2);
         uint256 perpUsdcBefore = USDC.balanceOf(address(highFeePerp));
 
-        vm.startPrank(TAKER_2_HOLDER);
-        USDC.safeApprove(address(highFeePerp), uint128(marginDelta));
+        vm.prank(users.taker2);
         vm.recordLogs();
         highFeePerp.adjustTaker(
             AdjustTakerParams({
@@ -769,10 +662,9 @@ contract AdjustTakerTest is Base {
                 deadline: uint64(block.timestamp + EXPIRE_AFTER)
             })
         );
-        vm.stopPrank();
 
         Vm.Log[] memory logs = vm.getRecordedLogs();
-        SwapResult memory sr = _swapResultFromTakerClosed(logs);
+        SwapResult memory sr = swapResultFromTakerClosed(logs);
         uint256 nonInsurance = sr.protocolFeeAmt + sr.creatorFeeAmt;
         assertGt(nonInsurance, 0);
 
@@ -787,7 +679,7 @@ contract AdjustTakerTest is Base {
         uint256 actualPayout = grossPayout - payoutHaircut;
 
         assertEq(
-            USDC.balanceOf(TAKER_2_HOLDER),
+            USDC.balanceOf(users.taker2),
             holderUsdcBefore - uint256(uint128(marginDelta)) + actualPayout,
             "holder receives only the socialized close payout"
         );
@@ -803,27 +695,21 @@ contract AdjustTakerTest is Base {
 
     /// @dev Deposit is pulled before swap/limit checks, so those reverts must restore USDC and solvency.
     function test_adjustTaker_FailedAdjust_LeavesBalancesAndSolvencyUnchanged() public {
-        OpenMakerParams memory bigMaker2 = maker2Params;
+        OpenMakerParams memory bigMaker2 = maker2Params();
         bigMaker2.liquidity = 300000000;
         bigMaker2.margin = 500e6;
-        deal(USDC, MAKER_2_OPENER, bigMaker2.margin);
-        vm.startPrank(MAKER_2_OPENER);
-        USDC.safeApprove(address(perp), bigMaker2.margin);
-        perp.openMaker(bigMaker2);
-        vm.stopPrank();
+        openMaker(bigMaker2);
 
         int128 marginDelta = 5e6;
-        deal(USDC, TAKER_1_HOLDER, uint128(marginDelta));
-        vm.prank(TAKER_1_HOLDER);
-        USDC.safeApprove(address(perp), uint128(marginDelta));
+        deal(USDC, users.taker1, uint128(marginDelta));
 
-        uint256 holderUsdcBefore = USDC.balanceOf(TAKER_1_HOLDER);
+        uint256 holderUsdcBefore = USDC.balanceOf(users.taker1);
         uint256 perpUsdcBefore = USDC.balanceOf(address(perp));
         SolvencyState memory solvencyBefore = perp.solvencyState();
         FeeFund memory feeFundBefore = perp.feeFund();
 
         AdjustTakerParams memory swapFail = AdjustTakerParams({
-            posId: taker1PosId,
+            posId: posIds.taker1,
             marginDelta: marginDelta,
             perpDelta: 3e6,
             amt1Limit: MAX_AMT1_IN,
@@ -832,12 +718,12 @@ contract AdjustTakerTest is Base {
             deadline: EXPIRE_AFTER
         });
         vm.expectRevert(Errors.PriceImpactTooHigh.selector);
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         perp.adjustTaker(swapFail);
         _assertAdjustTakerStateUnchanged(holderUsdcBefore, perpUsdcBefore, solvencyBefore, feeFundBefore);
 
         AdjustTakerParams memory limitFail = AdjustTakerParams({
-            posId: taker1PosId,
+            posId: posIds.taker1,
             marginDelta: marginDelta,
             perpDelta: 0.01e6,
             amt1Limit: 0,
@@ -846,7 +732,7 @@ contract AdjustTakerTest is Base {
             deadline: EXPIRE_AFTER
         });
         vm.expectRevert(Errors.MaxAmtExceeded.selector);
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         perp.adjustTaker(limitFail);
         _assertAdjustTakerStateUnchanged(holderUsdcBefore, perpUsdcBefore, solvencyBefore, feeFundBefore);
     }
@@ -861,24 +747,22 @@ contract AdjustTakerTest is Base {
         skip(3 days);
 
         int128 marginDelta = 1;
-        deal(USDC, TAKER_1_HOLDER, uint128(marginDelta));
-        vm.prank(TAKER_1_HOLDER);
-        USDC.safeApprove(address(perp), uint128(marginDelta));
+        deal(USDC, users.taker1, uint128(marginDelta));
 
-        uint256 holderUsdcBefore = USDC.balanceOf(TAKER_1_HOLDER);
+        uint256 holderUsdcBefore = USDC.balanceOf(users.taker1);
         uint256 perpUsdcBefore = USDC.balanceOf(address(perp));
         SolvencyState memory solvencyBefore = perp.solvencyState();
         FeeFund memory feeFundBefore = perp.feeFund();
-        Position memory posBefore = position(perp, taker1PosId);
-        Taker memory takerBefore = takerDetails(perp, taker1PosId);
+        Position memory posBefore = position(perp, posIds.taker1);
+        Taker memory takerBefore = takerDetails(perp, posIds.taker1);
         OpenInterest memory openInterestBefore = perp.openInterest();
         (int24 tickBefore, uint160 sqrtPriceBefore, uint256 ammPriceBefore, uint128 liquidityBefore) = perp.poolState();
 
         vm.expectRevert(Errors.MarginRatioTooLow.selector);
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: taker1PosId,
+                posId: posIds.taker1,
                 marginDelta: marginDelta,
                 perpDelta: 0.01e6,
                 amt1Limit: MAX_AMT1_IN,
@@ -890,13 +774,13 @@ contract AdjustTakerTest is Base {
 
         _assertAdjustTakerStateUnchanged(holderUsdcBefore, perpUsdcBefore, solvencyBefore, feeFundBefore);
 
-        Position memory posAfter = position(perp, taker1PosId);
+        Position memory posAfter = position(perp, posIds.taker1);
         assertEq(posAfter.delta.amount0(), posBefore.delta.amount0());
         assertEq(posAfter.delta.amount1(), posBefore.delta.amount1());
         assertEq(posAfter.margin, posBefore.margin);
         assertEq(posAfter.lastCumlFundingX96, posBefore.lastCumlFundingX96);
 
-        Taker memory takerAfter = takerDetails(perp, taker1PosId);
+        Taker memory takerAfter = takerDetails(perp, posIds.taker1);
         assertEq(takerAfter.lastUtilPaymentsX96, takerBefore.lastUtilPaymentsX96);
         assertEq(takerAfter.lastReserveUtilPaymentsX96, takerBefore.lastReserveUtilPaymentsX96);
 
@@ -914,14 +798,13 @@ contract AdjustTakerTest is Base {
     function test_adjustTaker_AddMarginAndBuyPerps() public {
         int128 marginDelta = 5e6;
         int128 perpDelta = 0.01e6;
-        deal(USDC, TAKER_1_HOLDER, uint128(marginDelta));
-        uint256 holderUsdcBefore = USDC.balanceOf(TAKER_1_HOLDER);
+        deal(USDC, users.taker1, uint128(marginDelta));
+        uint256 holderUsdcBefore = USDC.balanceOf(users.taker1);
 
-        vm.startPrank(TAKER_1_HOLDER);
-        USDC.safeApprove(address(perp), uint128(marginDelta));
+        vm.prank(users.taker1);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: taker1PosId,
+                posId: posIds.taker1,
                 marginDelta: marginDelta,
                 perpDelta: perpDelta,
                 amt1Limit: MAX_AMT1_IN,
@@ -930,69 +813,11 @@ contract AdjustTakerTest is Base {
                 deadline: EXPIRE_AFTER
             })
         );
-        vm.stopPrank();
 
-        Position memory taker1After = position(perp, taker1PosId);
+        Position memory taker1After = position(perp, posIds.taker1);
         assertEq(taker1After.delta.amount0(), taker1PosBefore.delta.amount0() + perpDelta);
         assertGt(taker1After.margin, taker1PosBefore.margin);
-        assertEq(USDC.balanceOf(TAKER_1_HOLDER), holderUsdcBefore - uint128(marginDelta));
-    }
-
-    function _highFeeMarketWithBadDebtAndShort()
-        internal
-        returns (Perp highFeePerp, uint256 shortPosId, uint24 totalSwapFee)
-    {
-        totalSwapFee = 0.05e6 + 0.001e6 + 0.01e6 + PROTOCOL_FEE;
-        Modules memory highFeeModules = modules;
-        highFeeModules.fees = new FlatFees(0.05e6, 0.001e6, 0.01e6, 0.01e18, 0.01e18, 0.01e6);
-        taker1Params.maxTotalFee = boundUSwapFeeAtIndex(taker1Params.perpDelta, MAX_DEFAULT_SWAP_INDEX, totalSwapFee);
-        taker2Params.maxTotalFee = boundUSwapFeeAtIndex(taker2Params.perpDelta, MAX_DEFAULT_SWAP_INDEX, totalSwapFee);
-        highFeePerp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER,
-                address(marketGovernor),
-                highFeeModules,
-                EMA_WINDOW,
-                LATENCY,
-                bytes32("adjust-margin-base"),
-                openWithdrawalConfig()
-            )
-        );
-
-        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
-        vm.startPrank(MAKER_1_OPENER);
-        USDC.safeApprove(address(highFeePerp), MAKER_1_MARGIN);
-        highFeePerp.openMaker(maker1Params);
-        vm.stopPrank();
-
-        deal(USDC, MAKER_2_OPENER, MAKER_2_MARGIN);
-        vm.startPrank(MAKER_2_OPENER);
-        USDC.safeApprove(address(highFeePerp), MAKER_2_MARGIN);
-        highFeePerp.openMaker(maker2Params);
-        vm.stopPrank();
-
-        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
-        vm.startPrank(TAKER_1_OPENER);
-        USDC.safeApprove(address(highFeePerp), TAKER_1_MARGIN);
-        uint256 longPosId = highFeePerp.openTaker(taker1Params);
-        vm.stopPrank();
-
-        deal(USDC, TAKER_2_OPENER, TAKER_2_MARGIN);
-        vm.startPrank(TAKER_2_OPENER);
-        USDC.safeApprove(address(highFeePerp), TAKER_2_MARGIN);
-        shortPosId = highFeePerp.openTaker(taker2Params);
-        vm.stopPrank();
-
-        updateBeacon(INITIAL_INDEX * 17 / 20);
-        highFeePerp.touch();
-        skip(1 hours);
-        highFeePerp.touch();
-        skip(4 days); // funding drains the long into bad debt
-        highFeePerp.touch();
-
-        uint128 longAmount = int256(position(highFeePerp, longPosId).delta.amount0()).abs().toUint128();
-        vm.prank(LIQUIDATOR);
-        highFeePerp.liquidateTaker(longPosId, LIQUIDATION_FEE_RECIPIENT, longAmount);
+        assertEq(USDC.balanceOf(users.taker1), holderUsdcBefore - uint128(marginDelta));
     }
 
     function _swapResultFromTakerAdjusted(Vm.Log[] memory logs) internal pure returns (SwapResult memory sr) {
@@ -1003,16 +828,6 @@ contract AdjustTakerTest is Base {
             }
         }
         revert("TakerAdjusted not found");
-    }
-
-    function _swapResultFromTakerClosed(Vm.Log[] memory logs) internal pure returns (SwapResult memory sr) {
-        for (uint256 i; i < logs.length; ++i) {
-            if (logs[i].topics[0] == IPerp.TakerClosed.selector) {
-                (, sr,,,,) = abi.decode(logs[i].data, (int128, SwapResult, int256, uint256, BalanceDelta, uint128));
-                return sr;
-            }
-        }
-        revert("TakerClosed not found");
     }
 
     function _swapLossHaircut(Vm.Log[] memory logs, uint256 nonInsurance) internal pure returns (uint256 feeCharged) {
@@ -1043,7 +858,7 @@ contract AdjustTakerTest is Base {
         SolvencyState memory solvencyBefore,
         FeeFund memory feeFundBefore
     ) internal view {
-        assertEq(USDC.balanceOf(TAKER_1_HOLDER), holderUsdcBefore);
+        assertEq(USDC.balanceOf(users.taker1), holderUsdcBefore);
         assertEq(USDC.balanceOf(address(perp)), perpUsdcBefore);
 
         SolvencyState memory solvency = perp.solvencyState();
@@ -1059,56 +874,21 @@ contract AdjustTakerTest is Base {
     function test_adjustTaker_Reverts_MarginTooLow_WhenClosingAlsoWithdrawsBelowMinimum() public {
         Modules memory m = modules;
         m.priceImpact = new WidePriceImpact();
-        Perp market = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER,
-                address(marketGovernor),
-                m,
-                EMA_WINDOW,
-                LATENCY,
-                "closeWithWithdrawal",
-                openWithdrawalConfig()
-            )
+        Perp market = createPerp(m);
+        openMaker(
+            market, OpenMakerParams(users.maker1, 100_000e6, 36870, 40950, 2e9, MAX_AMT0_IN, MAX_AMT1_IN, EXPIRE_AFTER)
         );
-        openCloseQuirkMaker(market, 36870, 40950, 2e9, 100_000e6);
-        address owner = makeAddr("closeQuirkOwner");
-        uint256 posId = openCloseQuirkTaker(market, owner, 6e6, 0.2e6);
+        uint256 posId = openTaker(
+            market, OpenTakerParams(users.taker1, 6e6, 0.2e6, type(uint256).max, type(uint256).max, EXPIRE_AFTER)
+        );
 
-        vm.prank(owner);
+        vm.prank(users.taker1);
         vm.expectRevert(Errors.MarginTooLow.selector);
         market.adjustTaker(AdjustTakerParams(posId, -2e6, -0.2e6, 0, type(uint256).max, true, EXPIRE_AFTER));
 
-        vm.prank(owner);
+        vm.prank(users.taker1);
         market.adjustTaker(AdjustTakerParams(posId, 0, -0.2e6, 0, type(uint256).max, true, EXPIRE_AFTER));
         assertEq(market.positionOwner(posId), address(0));
-        assertGt(USDC.balanceOf(owner), MIN_OPENING_MARGIN, "closing with marginDelta 0 pays out everything");
-    }
-
-    function openCloseQuirkMaker(Perp market, int24 tickLower, int24 tickUpper, uint128 liquidity, uint128 margin)
-        internal
-    {
-        address holder = makeAddr("closeQuirkMaker");
-        deal(USDC, holder, margin);
-        vm.startPrank(holder);
-        USDC.safeApprove(address(market), margin);
-        market.openMaker(
-            OpenMakerParams(holder, margin, tickLower, tickUpper, liquidity, MAX_AMT0_IN, MAX_AMT1_IN, EXPIRE_AFTER)
-        );
-        vm.stopPrank();
-    }
-
-    function openCloseQuirkTaker(Perp market, address holder, uint128 margin, int256 perpDelta)
-        internal
-        returns (uint256 posId)
-    {
-        deal(USDC, holder, margin);
-        vm.startPrank(holder);
-        USDC.safeApprove(address(market), margin);
-        posId = market.openTaker(
-            OpenTakerParams(
-                holder, margin, perpDelta, perpDelta > 0 ? type(uint256).max : 0, type(uint256).max, EXPIRE_AFTER
-            )
-        );
-        vm.stopPrank();
+        assertGt(USDC.balanceOf(users.taker1), MIN_OPENING_MARGIN, "closing with marginDelta 0 pays out everything");
     }
 }

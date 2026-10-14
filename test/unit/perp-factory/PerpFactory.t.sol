@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../UnitBase.sol";
+import {Base} from "../../Base.sol";
 import {Perp} from "src/Perp.sol";
 import {PerpFactory} from "src/PerpFactory.sol";
 import {WithdrawalController} from "src/WithdrawalController.sol";
@@ -23,10 +23,9 @@ import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {IPerpFactory} from "src/interfaces/IPerpFactory.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
 import {LibClone} from "solady/src/utils/LibClone.sol";
-import {POOL_MANAGER, Q96, MAX_SQRT_PRICE_X96, TICK_SPACING, USDC} from "src/libraries/Constants.sol";
+import {POOL_MANAGER, Q96, MAX_SQRT_PRICE_X96, TICK_SPACING} from "src/libraries/Constants.sol";
 import {console2} from "forge-std/console2.sol";
 import {PerpV2, WrongUUIDImplementation} from "../../mocks/PerpV2.sol";
-import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 
 contract CreatePerpTest is Base {
     using SafeTransferLib for address;
@@ -34,9 +33,15 @@ contract CreatePerpTest is Base {
     function test_createPerp() public {
         uint256 gasBefore = gasleft();
 
-        Perp perp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
+        Perp market = Perp(
+            perpFactory.createPerp(
+                users.perpOwner,
+                address(marketGovernor),
+                modules,
+                EMA_WINDOW,
+                LATENCY,
+                PERP_SALT,
+                openWithdrawalConfig()
             )
         );
 
@@ -44,15 +49,15 @@ contract CreatePerpTest is Base {
         console2.log("createPerp gas used", gasBefore - gasAfter);
 
         // an ERC-1967 proxy of the factory's current implementation
-        assertEq(_implementation(address(perp)), PERP_FACTORY.perpImplementation());
+        assertEq(implementationOf(address(market)), perpFactory.perpImplementation());
 
         // params initialized
-        assertEq(perp.owner(), PERP_OWNER);
-        assertEq(perp.emaWindow(), EMA_WINDOW);
-        assertEq(perp.latency(), LATENCY);
+        assertEq(market.owner(), users.perpOwner);
+        assertEq(market.emaWindow(), EMA_WINDOW);
+        assertEq(market.latency(), LATENCY);
 
         // module params initialized
-        Modules memory stored = perp.modules();
+        Modules memory stored = market.modules();
         assertEq(address(stored.beacon), address(modules.beacon));
         assertEq(address(stored.fees), address(modules.fees));
         assertEq(address(stored.funding), address(modules.funding));
@@ -61,51 +66,48 @@ contract CreatePerpTest is Base {
         assertEq(address(stored.pricing), address(modules.pricing));
 
         // misc perp state
-        assertEq(address(perp.protocolFeeManager()), address(PROTOCOL_FEE_MANAGER));
-        assertEq(perp.protocolFee(), PROTOCOL_FEE);
-        assertEq(perp.nextPosId(), 1);
+        assertEq(address(market.protocolFeeManager()), address(protocolFeeManager));
+        assertEq(market.protocolFee(), PROTOCOL_FEE);
+        assertEq(market.nextPosId(), 1);
 
         // last touch timestamp
-        assertEq(perp.rates().lastTouch, block.timestamp);
+        assertEq(market.rates().lastTouch, block.timestamp);
 
         // currency balances
-        address currency0 = Currency.unwrap(perp.currency0());
-        address currency1 = Currency.unwrap(perp.currency1());
+        address currency0 = Currency.unwrap(market.currency0());
+        address currency1 = Currency.unwrap(market.currency1());
         assertEq(currency0.balanceOf(address(POOL_MANAGER)), currency0.totalSupply());
         assertEq(currency1.balanceOf(address(POOL_MANAGER)), currency1.totalSupply());
 
         // uniswap pool state
-        PoolKey memory poolKey = perp.poolKey();
-        assertEq(PoolId.unwrap(perp.poolId()), PoolId.unwrap(poolKey.toId()));
+        PoolKey memory poolKey = market.poolKey();
+        assertEq(PoolId.unwrap(market.poolId()), PoolId.unwrap(poolKey.toId()));
         assertEq(address(poolKey.hooks), TEST_PERP_GUARD_HOOK);
-        assertEq(address(perp.hooks()), TEST_PERP_GUARD_HOOK);
-        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).PERP_FACTORY(), address(PERP_FACTORY));
-        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(perp.poolId()), address(perp));
+        assertEq(address(market.hooks()), TEST_PERP_GUARD_HOOK);
+        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).PERP_FACTORY(), address(perpFactory));
+        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(market.poolId()), address(market));
         (uint160 sqrtAmmPriceX96,,,) = StateLibrary.getSlot0(POOL_MANAGER, poolKey.toId());
         uint256 ammPriceX96 = FixedPointMathLib.fullMulDiv(sqrtAmmPriceX96, sqrtAmmPriceX96, Q96);
         assertApproxEqRel(ammPriceX96, INITIAL_INDEX, 0.0001e18); // 0.01% delta
 
-        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
-        vm.startPrank(MAKER_1_OPENER);
-        USDC.safeApprove(address(perp), MAKER_1_MARGIN);
-        uint256 posId = perp.openMaker(maker1Params);
-        vm.stopPrank();
-        assertEq(perp.positionOwner(posId), MAKER_1_HOLDER);
+        approveUsers(market);
+        uint256 posId = openMaker(market, maker1Params());
+        assertEq(market.positionOwner(posId), users.maker1);
     }
 
     function test_createPerp_Reverts_EmaWindowTooLow() public {
         uint24 emaWindow = 0;
         vm.expectRevert(Errors.EmaWindowTooLow.selector);
-        PERP_FACTORY.createPerp(
-            PERP_OWNER, address(marketGovernor), modules, emaWindow, LATENCY, PERP_SALT, openWithdrawalConfig()
+        perpFactory.createPerp(
+            users.perpOwner, address(marketGovernor), modules, emaWindow, LATENCY, PERP_SALT, openWithdrawalConfig()
         );
     }
 
     function test_createPerp_Reverts_UnavailableMaxSwapFee() public {
         vm.mockCallRevert(address(modules.fees), abi.encodeCall(IFees.maxSwapFee, ()), "");
         vm.expectRevert();
-        PERP_FACTORY.createPerp(
-            PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
+        perpFactory.createPerp(
+            users.perpOwner, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
         );
     }
 
@@ -115,8 +117,8 @@ contract CreatePerpTest is Base {
         modules.beacon = beacon;
 
         vm.expectRevert(Errors.PriceOutsideRange.selector);
-        PERP_FACTORY.createPerp(
-            PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
+        perpFactory.createPerp(
+            users.perpOwner, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
         );
     }
 
@@ -126,16 +128,16 @@ contract CreatePerpTest is Base {
         modules.beacon = beacon;
 
         vm.expectRevert(Errors.PriceOutsideRange.selector);
-        PERP_FACTORY.createPerp(
-            PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
+        perpFactory.createPerp(
+            users.perpOwner, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
         );
     }
 
     function test_createPerp_Reverts_BeaconMissingIndexAbi() public {
         modules.beacon = IBeacon(address(new NoIndexBeacon()));
         vm.expectRevert(Errors.BeaconIndexUnreadable.selector);
-        PERP_FACTORY.createPerp(
-            PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
+        perpFactory.createPerp(
+            users.perpOwner, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
         );
     }
 
@@ -143,26 +145,26 @@ contract CreatePerpTest is Base {
         vm.warp(LATENCY + 1 days);
         modules.beacon = new ConfigurableBeacon(INITIAL_INDEX, block.timestamp - LATENCY - 1);
         vm.expectRevert(Errors.StaleBeaconIndex.selector);
-        PERP_FACTORY.createPerp(
-            PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
+        perpFactory.createPerp(
+            users.perpOwner, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
         );
     }
 
     function test_createPerp_Reverts_FutureBeaconTimestamp() public {
         modules.beacon = new ConfigurableBeacon(INITIAL_INDEX, block.timestamp + 1);
         vm.expectRevert(Errors.StaleBeaconIndex.selector);
-        PERP_FACTORY.createPerp(
-            PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
+        perpFactory.createPerp(
+            users.perpOwner, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
         );
     }
 
     function test_createPerp_DirectPoolInitializeRevertsAndDoesNotBlockFactory() public {
         bytes32 baseSalt = keccak256(abi.encode(address(this), PERP_SALT));
         address currency0 = LibClone.predictDeterministicAddress(
-            address(ACCOUNTING_TOKEN_IMPL), keccak256(abi.encode(baseSalt, 0)), address(PERP_FACTORY)
+            address(accountingTokenImpl), keccak256(abi.encode(baseSalt, 0)), address(perpFactory)
         );
         address currency1 = LibClone.predictDeterministicAddress(
-            address(ACCOUNTING_TOKEN_IMPL), keccak256(abi.encode(baseSalt, 1)), address(PERP_FACTORY)
+            address(accountingTokenImpl), keccak256(abi.encode(baseSalt, 1)), address(perpFactory)
         );
         if (currency0 > currency1) (currency0, currency1) = (currency1, currency0);
 
@@ -174,31 +176,31 @@ contract CreatePerpTest is Base {
             hooks: IHooks(TEST_PERP_GUARD_HOOK)
         });
 
-        vm.prank(makeAddr("attacker"));
+        vm.prank(users.attacker);
         vm.expectRevert();
         POOL_MANAGER.initialize(predictedPoolKey, uint160(Q96));
 
-        Perp perp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
+        Perp market = Perp(
+            perpFactory.createPerp(
+                users.perpOwner,
+                address(marketGovernor),
+                modules,
+                EMA_WINDOW,
+                LATENCY,
+                PERP_SALT,
+                openWithdrawalConfig()
             )
         );
 
-        assertEq(PoolId.unwrap(perp.poolId()), PoolId.unwrap(predictedPoolKey.toId()));
+        assertEq(PoolId.unwrap(market.poolId()), PoolId.unwrap(predictedPoolKey.toId()));
     }
 
     function test_unlockCallback_Reverts_NotPoolManager() public {
         vm.expectRevert(IPerpFactory.NotPoolManager.selector);
-        PERP_FACTORY.unlockCallback("");
+        perpFactory.unlockCallback("");
     }
 
     function test_createPerp_DirectPoolManagerActionsRevert() public {
-        Perp perp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
-            )
-        );
-
         DirectPoolActor actor = new DirectPoolActor();
         PoolKey memory key = perp.poolKey();
 
@@ -231,44 +233,39 @@ contract CreatePerpTest is Base {
     function test_constructor_Reverts_NotAContract() public {
         address eoa = makeAddr("EOA");
         address controllerImpl = address(new WithdrawalController());
-        address perpImpl = PERP_FACTORY.perpImplementation();
+        address perpImpl = perpFactory.perpImplementation();
 
         vm.expectRevert(IPerpFactory.NotAContract.selector);
-        new PerpFactory(address(ACCOUNTING_TOKEN_IMPL), PROTOCOL_FEE_MANAGER, TEST_PERP_GUARD_HOOK, eoa, perpImpl);
+        new PerpFactory(address(accountingTokenImpl), protocolFeeManager, TEST_PERP_GUARD_HOOK, eoa, perpImpl);
 
         vm.expectRevert(IPerpFactory.NotAContract.selector);
-        new PerpFactory(eoa, PROTOCOL_FEE_MANAGER, TEST_PERP_GUARD_HOOK, controllerImpl, perpImpl);
+        new PerpFactory(eoa, protocolFeeManager, TEST_PERP_GUARD_HOOK, controllerImpl, perpImpl);
 
         vm.expectRevert(IPerpFactory.NotAContract.selector);
-        new PerpFactory(address(ACCOUNTING_TOKEN_IMPL), PROTOCOL_FEE_MANAGER, TEST_PERP_GUARD_HOOK, controllerImpl, eoa);
+        new PerpFactory(address(accountingTokenImpl), protocolFeeManager, TEST_PERP_GUARD_HOOK, controllerImpl, eoa);
     }
 
     function test_constructor_Reverts_InvalidPerpImplementation() public {
         address controllerImpl = address(new WithdrawalController());
         vm.expectRevert(IPerpFactory.InvalidPerpImplementation.selector);
         new PerpFactory(
-            address(ACCOUNTING_TOKEN_IMPL), PROTOCOL_FEE_MANAGER, TEST_PERP_GUARD_HOOK, controllerImpl, controllerImpl
+            address(accountingTokenImpl), protocolFeeManager, TEST_PERP_GUARD_HOOK, controllerImpl, controllerImpl
         );
     }
 
     function test_setPerpImplementation() public {
-        address previous = PERP_FACTORY.perpImplementation();
-        Perp existing = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
-            )
-        );
+        address previous = perpFactory.perpImplementation();
         address next = address(new PerpV2());
 
-        vm.expectEmit(address(PERP_FACTORY));
+        vm.expectEmit(address(perpFactory));
         emit IPerpFactory.PerpImplementationSet(previous, next);
-        vm.prank(CORE_OWNER);
-        PERP_FACTORY.setPerpImplementation(next);
-        assertEq(PERP_FACTORY.perpImplementation(), next);
+        vm.prank(users.owner);
+        perpFactory.setPerpImplementation(next);
+        assertEq(perpFactory.perpImplementation(), next);
 
         Perp created = Perp(
-            PERP_FACTORY.createPerp(
-                MAKER_1_HOLDER,
+            perpFactory.createPerp(
+                users.maker1,
                 address(marketGovernor),
                 modules,
                 EMA_WINDOW,
@@ -277,61 +274,56 @@ contract CreatePerpTest is Base {
                 openWithdrawalConfig()
             )
         );
-        assertEq(_implementation(address(existing)), previous, "deployed market keeps its implementation");
-        assertEq(_implementation(address(created)), next, "new market uses the new implementation");
-        assertEq(created.owner(), MAKER_1_HOLDER);
+        assertEq(implementationOf(address(perp)), previous, "deployed market keeps its implementation");
+        assertEq(implementationOf(address(created)), next, "new market uses the new implementation");
+        assertEq(created.owner(), users.maker1);
         assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(created.poolId()), address(created));
     }
 
     function test_setPerpImplementation_Reverts_NotProtocolOwner() public {
         address next = address(new PerpV2());
 
-        vm.prank(PERP_OWNER);
+        vm.prank(users.perpOwner);
         vm.expectRevert(IPerpFactory.NotProtocolOwner.selector);
-        PERP_FACTORY.setPerpImplementation(next);
+        perpFactory.setPerpImplementation(next);
 
         // The authority follows ProtocolFeeManager ownership.
-        vm.prank(CORE_OWNER);
-        PROTOCOL_FEE_MANAGER.transferOwnership(MAKER_1_HOLDER);
-        vm.prank(CORE_OWNER);
+        vm.prank(users.owner);
+        protocolFeeManager.transferOwnership(users.maker1);
+        vm.prank(users.owner);
         vm.expectRevert(IPerpFactory.NotProtocolOwner.selector);
-        PERP_FACTORY.setPerpImplementation(next);
+        perpFactory.setPerpImplementation(next);
 
-        vm.prank(MAKER_1_HOLDER);
-        PERP_FACTORY.setPerpImplementation(next);
-        assertEq(PERP_FACTORY.perpImplementation(), next);
+        vm.prank(users.maker1);
+        perpFactory.setPerpImplementation(next);
+        assertEq(perpFactory.perpImplementation(), next);
     }
 
     function test_setPerpImplementation_Reverts_InvalidImplementation() public {
-        address previous = PERP_FACTORY.perpImplementation();
-        address proxy = PERP_FACTORY.createPerp(
-            PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
-        );
+        address previous = perpFactory.perpImplementation();
         address wrongUUID = address(new WrongUUIDImplementation());
 
-        vm.startPrank(CORE_OWNER);
+        vm.startPrank(users.owner);
         vm.expectRevert(IPerpFactory.NotAContract.selector);
-        PERP_FACTORY.setPerpImplementation(address(0));
+        perpFactory.setPerpImplementation(address(0));
         vm.expectRevert(IPerpFactory.NotAContract.selector);
-        PERP_FACTORY.setPerpImplementation(PERP_OWNER);
+        perpFactory.setPerpImplementation(users.perpOwner);
         vm.expectRevert(IPerpFactory.InvalidPerpImplementation.selector);
-        PERP_FACTORY.setPerpImplementation(address(ACCOUNTING_TOKEN_IMPL));
+        perpFactory.setPerpImplementation(address(accountingTokenImpl));
         vm.expectRevert(IPerpFactory.InvalidPerpImplementation.selector);
-        PERP_FACTORY.setPerpImplementation(wrongUUID);
+        perpFactory.setPerpImplementation(wrongUUID);
         vm.expectRevert(IPerpFactory.InvalidPerpImplementation.selector);
-        PERP_FACTORY.setPerpImplementation(proxy);
+        perpFactory.setPerpImplementation(address(perp));
         vm.stopPrank();
 
-        assertEq(PERP_FACTORY.perpImplementation(), previous);
-    }
-
-    function _implementation(address proxy) internal view returns (address) {
-        return address(uint160(uint256(vm.load(proxy, ERC1967Utils.IMPLEMENTATION_SLOT))));
+        assertEq(perpFactory.perpImplementation(), previous);
     }
 
     function test_createPerp_Reverts_ZeroGovernor() public {
         vm.expectRevert(Errors.ZeroAddress.selector);
-        PERP_FACTORY.createPerp(PERP_OWNER, address(0), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig());
+        perpFactory.createPerp(
+            users.perpOwner, address(0), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
+        );
     }
 }
 

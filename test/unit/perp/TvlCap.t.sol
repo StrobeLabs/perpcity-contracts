@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../UnitBase.sol";
+import {Base} from "../../Base.sol";
 import {Perp} from "src/Perp.sol";
 import {WithdrawalController} from "src/WithdrawalController.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
@@ -9,7 +9,6 @@ import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
 import {Ownable} from "solady/src/auth/Ownable.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
 
 /// @dev End-to-end enforcement of the per-market hard cap on accounted TVL: every fresh USDC ingress path
@@ -19,102 +18,52 @@ import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
 contract TvlCapTest is Base {
     using SafeTransferLib for address;
     using SafeCastLib for *;
-    using FixedPointMathLib for *;
 
     uint256 internal constant TVL_CAP = 150e6;
     uint48 internal constant WINDOW = 1 days;
 
-    Perp public perp;
     WithdrawalController public controller;
-    uint256 public makerPosId;
-    uint256 public takerPosId;
 
     function setUp() public override {
         super.setUp();
 
         // Unlimited instant bucket so payouts stay instant and cap effects are isolated from exit limiting.
-        perp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
-            )
-        );
         controller = WithdrawalController(perp.withdrawalController());
-        vm.prank(PERP_OWNER);
+        vm.prank(users.perpOwner);
         perp.lowerTvlCap(TVL_CAP);
 
-        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
-        vm.startPrank(MAKER_1_OPENER);
-        USDC.safeApprove(address(perp), MAKER_1_MARGIN);
-        makerPosId = perp.openMaker(maker1Params);
-        vm.stopPrank();
-
-        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
-        vm.startPrank(TAKER_1_OPENER);
-        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
-        takerPosId = perp.openTaker(taker1Params);
-        vm.stopPrank();
+        openMaker1();
+        openTaker1();
     }
 
     function lowerCapTo(uint256 newCap) internal {
-        vm.prank(PERP_OWNER);
+        vm.prank(users.perpOwner);
         perp.lowerTvlCap(newCap);
     }
 
     function adjustTakerMargin(int128 marginDelta) internal {
-        if (marginDelta > 0) {
-            deal(USDC, TAKER_1_HOLDER, uint128(marginDelta));
-            vm.prank(TAKER_1_HOLDER);
-            USDC.safeApprove(address(perp), uint128(marginDelta));
-        }
-        vm.prank(TAKER_1_HOLDER);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: takerPosId,
-                marginDelta: marginDelta,
-                perpDelta: 0,
-                amt1Limit: 0,
-                maxTotalFee: 0,
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        if (marginDelta > 0) deal(USDC, users.taker1, uint128(marginDelta));
+        vm.prank(users.taker1);
+        perp.adjustTaker(takerMarginParams(posIds.taker1, marginDelta));
     }
 
     function adjustMakerMargin(int128 marginDelta) internal {
-        if (marginDelta > 0) {
-            deal(USDC, MAKER_1_HOLDER, uint128(marginDelta));
-            vm.prank(MAKER_1_HOLDER);
-            USDC.safeApprove(address(perp), uint128(marginDelta));
-        }
-        vm.prank(MAKER_1_HOLDER);
-        perp.adjustMaker(
-            AdjustMakerParams({
-                posId: makerPosId,
-                marginDelta: marginDelta,
-                liquidityDelta: 0,
-                amt0Limit: 0,
-                amt1Limit: 0,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        if (marginDelta > 0) deal(USDC, users.maker1, uint128(marginDelta));
+        vm.prank(users.maker1);
+        perp.adjustMaker(makerMarginParams(posIds.maker1, marginDelta));
     }
 
     /// @dev Crashes the index and settles funding until the taker is below its backstop margin ratio.
     function crashTakerBelowBackstop() internal {
-        updateBeacon(INITIAL_INDEX * 1 / 2);
-        perp.touch();
-        skip(1 hours);
-        perp.touch();
-        skip(1 days);
-        perp.touch();
+        moveIndexAndSettle(perp, INITIAL_INDEX * 1 / 2, 1 days);
     }
 
     /* ACCOUNTING */
 
     function test_accountedTvl_EqualsDepositsDespiteFeeReclassification() public view {
         // taker open accrued swap fees into the buckets; reclassification must not change the sum
-        FeeFund memory fees = perp.feeFund();
-        assertGt(uint256(fees.creatorFees) + uint256(fees.insurance), 0, "taker open accrued fees");
+        FeeFund memory feeFund = perp.feeFund();
+        assertGt(uint256(feeFund.creatorFees) + uint256(feeFund.insurance), 0, "taker open accrued fees");
         assertApproxEqAbs(
             perp.accountedTvl(),
             uint256(MAKER_1_MARGIN) + TAKER_1_MARGIN,
@@ -126,11 +75,7 @@ contract TvlCapTest is Base {
     function test_accountedTvl_DeltaEqualsDepositAcrossFeeBearingOpen() public {
         uint256 tvlBefore = perp.accountedTvl();
 
-        deal(USDC, TAKER_2_OPENER, TAKER_2_MARGIN);
-        vm.startPrank(TAKER_2_OPENER);
-        USDC.safeApprove(address(perp), TAKER_2_MARGIN);
-        perp.openTaker(taker2Params);
-        vm.stopPrank();
+        openTaker2();
 
         assertEq(perp.accountedTvl() - tvlBefore, TAKER_2_MARGIN, "ingress moves TVL by exactly the deposit");
     }
@@ -139,33 +84,25 @@ contract TvlCapTest is Base {
 
     function test_openMaker_RevertsWhenCapExceeded() public {
         // headroom is TVL_CAP - ~110e6 = ~40e6; a second 100e6 maker cannot fit
-        deal(USDC, MAKER_2_OPENER, MAKER_2_MARGIN);
-        vm.startPrank(MAKER_2_OPENER);
-        USDC.safeApprove(address(perp), MAKER_2_MARGIN);
+        deal(USDC, users.maker2, MAKER_2_MARGIN);
+        vm.prank(users.maker2);
         vm.expectRevert(Errors.TvlCapExceeded.selector);
-        perp.openMaker(maker2Params);
-        vm.stopPrank();
+        perp.openMaker(maker2Params());
     }
 
     function test_openTaker_RevertsWhenCapExceeded() public {
         lowerCapTo(perp.accountedTvl() + TAKER_2_MARGIN - 1);
 
-        deal(USDC, TAKER_2_OPENER, TAKER_2_MARGIN);
-        vm.startPrank(TAKER_2_OPENER);
-        USDC.safeApprove(address(perp), TAKER_2_MARGIN);
+        deal(USDC, users.taker2, TAKER_2_MARGIN);
+        vm.prank(users.taker2);
         vm.expectRevert(Errors.TvlCapExceeded.selector);
-        perp.openTaker(taker2Params);
-        vm.stopPrank();
+        perp.openTaker(taker2Params());
     }
 
     function test_openTaker_ExactlyAtCapSucceeds() public {
         lowerCapTo(perp.accountedTvl() + TAKER_2_MARGIN);
 
-        deal(USDC, TAKER_2_OPENER, TAKER_2_MARGIN);
-        vm.startPrank(TAKER_2_OPENER);
-        USDC.safeApprove(address(perp), TAKER_2_MARGIN);
-        perp.openTaker(taker2Params);
-        vm.stopPrank();
+        openTaker2();
 
         assertEq(perp.accountedTvl(), perp.tvlCap(), "market filled exactly to the cap");
     }
@@ -176,21 +113,10 @@ contract TvlCapTest is Base {
         uint128 headroom = (TVL_CAP - perp.accountedTvl()).toUint128();
         uint128 over = headroom + 1;
 
-        deal(USDC, MAKER_1_HOLDER, over);
-        vm.startPrank(MAKER_1_HOLDER);
-        USDC.safeApprove(address(perp), over);
+        deal(USDC, users.maker1, over);
+        vm.prank(users.maker1);
         vm.expectRevert(Errors.TvlCapExceeded.selector);
-        perp.adjustMaker(
-            AdjustMakerParams({
-                posId: makerPosId,
-                marginDelta: int128(over),
-                liquidityDelta: 0,
-                amt0Limit: 0,
-                amt1Limit: 0,
-                deadline: EXPIRE_AFTER
-            })
-        );
-        vm.stopPrank();
+        perp.adjustMaker(makerMarginParams(posIds.maker1, int128(over)));
 
         adjustMakerMargin(int128(headroom)); // the exact remaining headroom still fits
     }
@@ -198,22 +124,10 @@ contract TvlCapTest is Base {
     function test_adjustTakerDeposit_RevertsWhenCapExceeded() public {
         lowerCapTo(perp.accountedTvl() + 1e6);
 
-        deal(USDC, TAKER_1_HOLDER, 2e6);
-        vm.startPrank(TAKER_1_HOLDER);
-        USDC.safeApprove(address(perp), 2e6);
+        deal(USDC, users.taker1, 2e6);
+        vm.prank(users.taker1);
         vm.expectRevert(Errors.TvlCapExceeded.selector);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: takerPosId,
-                marginDelta: 2e6,
-                perpDelta: 0,
-                amt1Limit: 0,
-                maxTotalFee: 0,
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
-        vm.stopPrank();
+        perp.adjustTaker(takerMarginParams(posIds.taker1, 2e6));
 
         adjustTakerMargin(1e6); // the exact remaining headroom still fits
     }
@@ -222,38 +136,28 @@ contract TvlCapTest is Base {
         crashTakerBelowBackstop();
         lowerCapTo(perp.accountedTvl());
 
-        deal(USDC, LIQUIDATOR, BACKSTOP_MARGIN);
-        vm.startPrank(LIQUIDATOR);
-        USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
+        deal(USDC, users.backstopper, BACKSTOP_MARGIN);
+        vm.prank(users.backstopper);
         vm.expectRevert(Errors.TvlCapExceeded.selector);
-        perp.backstopTaker(takerPosId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
-        vm.stopPrank();
+        perp.backstopTaker(posIds.taker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
     }
 
     function test_backstopMaker_RevertsWhenCapExceeded() public {
         // rallies drown the maker's short inventory; same scenario as the BackstopMaker suite
-        updateBeacon(INITIAL_INDEX * 3 / 2);
-        perp.touch();
-        skip(1 hours);
-        perp.touch();
-        skip(1 weeks);
-        perp.touch();
+        moveIndexAndSettle(perp, INITIAL_INDEX * 3 / 2, 1 weeks);
         lowerCapTo(perp.accountedTvl());
 
-        deal(USDC, LIQUIDATOR, BACKSTOP_MARGIN);
-        vm.startPrank(LIQUIDATOR);
-        USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
+        deal(USDC, users.backstopper, BACKSTOP_MARGIN);
+        vm.prank(users.backstopper);
         vm.expectRevert(Errors.TvlCapExceeded.selector);
-        perp.backstopMaker(makerPosId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
-        vm.stopPrank();
+        perp.backstopMaker(posIds.maker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
     }
 
     function test_donate_RevertsWhenCapExceeded() public {
         lowerCapTo(perp.accountedTvl() + 5e6);
 
-        deal(USDC, PERP_OWNER, 11e6);
-        vm.startPrank(PERP_OWNER);
-        USDC.safeApprove(address(perp), 11e6);
+        deal(USDC, users.perpOwner, 11e6);
+        vm.startPrank(users.perpOwner);
         vm.expectRevert(Errors.TvlCapExceeded.selector);
         perp.donate(6e6);
         perp.donate(5e6); // the exact remaining headroom still fits
@@ -265,18 +169,18 @@ contract TvlCapTest is Base {
     function test_egress_UnaffectedAtCap() public {
         lowerCapTo(perp.accountedTvl()); // zero headroom
 
-        uint256 balanceBefore = USDC.balanceOf(TAKER_1_HOLDER);
+        uint256 balanceBefore = USDC.balanceOf(users.taker1);
         adjustTakerMargin(-1e6);
-        assertEq(USDC.balanceOf(TAKER_1_HOLDER), balanceBefore + 1e6, "withdrawal unaffected at the cap");
+        assertEq(USDC.balanceOf(users.taker1), balanceBefore + 1e6, "withdrawal unaffected at the cap");
 
-        vm.prank(PERP_OWNER);
-        perp.collectCreatorFees(makeAddr("FEE_SINK"));
+        vm.prank(users.perpOwner);
+        perp.collectCreatorFees(users.feeRecipient);
 
-        int256 closeDelta = -position(perp, takerPosId).delta.amount0();
-        vm.prank(TAKER_1_HOLDER);
+        int256 closeDelta = -position(perp, posIds.taker1).delta.amount0();
+        vm.prank(users.taker1);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: takerPosId,
+                posId: posIds.taker1,
                 marginDelta: 0,
                 perpDelta: closeDelta,
                 amt1Limit: MIN_AMT1_OUT,
@@ -285,17 +189,17 @@ contract TvlCapTest is Base {
                 deadline: EXPIRE_AFTER
             })
         );
-        assertEq(perp.positionOwner(takerPosId), address(0), "full close unaffected at the cap");
+        assertEq(perp.positionOwner(posIds.taker1), address(0), "full close unaffected at the cap");
     }
 
     function test_liquidation_UnaffectedAtCap() public {
         crashTakerBelowBackstop();
         lowerCapTo(perp.accountedTvl());
 
-        uint128 perpAmount = int256(position(perp, takerPosId).delta.amount0()).abs().toUint128();
-        vm.prank(LIQUIDATOR);
-        perp.liquidateTaker(takerPosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
-        assertEq(perp.positionOwner(takerPosId), address(0), "full market cannot block liquidation");
+        uint128 perpAmount = fullTakerAmount(posIds.taker1);
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, perpAmount);
+        assertEq(perp.positionOwner(posIds.taker1), address(0), "full market cannot block liquidation");
     }
 
     function test_insuranceConsumption_DoesNotChangeAccountedTvl() public {
@@ -304,9 +208,9 @@ contract TvlCapTest is Base {
         uint256 tvlBefore = perp.accountedTvl();
         uint256 usdcBefore = USDC.balanceOf(address(perp));
 
-        uint128 perpAmount = int256(position(perp, takerPosId).delta.amount0()).abs().toUint128();
-        vm.prank(LIQUIDATOR);
-        perp.liquidateTaker(takerPosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
+        uint128 perpAmount = fullTakerAmount(posIds.taker1);
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, perpAmount);
 
         assertGt(perp.solvencyState().badDebt, 0, "scenario produced bad debt");
         assertLt(perp.feeFund().insurance, insuranceBefore, "insurance was consumed covering the loss");
@@ -323,7 +227,7 @@ contract TvlCapTest is Base {
     /// ingress headroom, exactly like an instant payout would.
     function test_queuedClaim_ExitsAccountedTvl() public {
         lowerCapTo(perp.accountedTvl() + 1e6);
-        vm.prank(PERP_OWNER);
+        vm.prank(users.perpOwner);
         controller.lowerRateLimit(0, 0);
 
         uint256 tvlBefore = perp.accountedTvl();
@@ -332,21 +236,9 @@ contract TvlCapTest is Base {
         assertEq(perp.accountedTvl(), tvlBefore - 2e6, "queued payout leaves accounted custody");
 
         // headroom grew by the escrowed amount: 1e6 + 2e6, so a 2e6 re-deposit is admitted
-        deal(USDC, TAKER_1_HOLDER, 2e6);
-        vm.startPrank(TAKER_1_HOLDER);
-        USDC.safeApprove(address(perp), 2e6);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: takerPosId,
-                marginDelta: 2e6,
-                perpDelta: 0,
-                amt1Limit: 0,
-                maxTotalFee: 0,
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
-        vm.stopPrank();
+        deal(USDC, users.taker1, 2e6);
+        vm.prank(users.taker1);
+        perp.adjustTaker(takerMarginParams(posIds.taker1, 2e6));
 
         assertEq(perp.accountedTvl(), tvlBefore, "re-deposit consumed the freed headroom");
 
@@ -359,20 +251,20 @@ contract TvlCapTest is Base {
     /// and the cap can never block recovery. Re-injecting those funds later (a donation or a refund routed
     /// back in) is fresh ingress and is capped like any other.
     function test_reduceClaim_LeavesTvlUntouchedAndIsNeverBlockedByCap() public {
-        vm.prank(PERP_OWNER);
+        vm.prank(users.perpOwner);
         controller.lowerRateLimit(0, 0);
         adjustTakerMargin(-2e6);
         lowerCapTo(perp.accountedTvl()); // zero headroom: recovery must still work
 
-        uint256 ownerBefore = USDC.balanceOf(PERP_OWNER);
+        uint256 ownerBefore = USDC.balanceOf(users.perpOwner);
         uint256 tvlBefore = perp.accountedTvl();
-        vm.startPrank(PERP_OWNER);
+        vm.startPrank(users.perpOwner);
         controller.pauseClaim(1);
         controller.reduceClaim(1, 1e6, bytes32("evidence"));
         vm.stopPrank();
 
         assertEq(controller.totalReserved(), 1e6, "reserved shrank by the removed amount");
-        assertEq(USDC.balanceOf(PERP_OWNER), ownerBefore + 1e6, "removed amount paid to the market owner");
+        assertEq(USDC.balanceOf(users.perpOwner), ownerBefore + 1e6, "removed amount paid to the market owner");
         assertEq(perp.accountedTvl(), tvlBefore, "reduction moves escrow, not accounted custody");
     }
 
@@ -382,8 +274,8 @@ contract TvlCapTest is Base {
         lowerCapTo(perp.accountedTvl() + 5e6);
 
         uint256 tvlBefore = perp.accountedTvl();
-        deal(USDC, DONOR, 100e6);
-        vm.prank(DONOR);
+        deal(USDC, users.donor, 100e6);
+        vm.prank(users.donor);
         USDC.safeTransfer(address(perp), 100e6);
         assertEq(perp.accountedTvl(), tvlBefore, "raw transfers are unaccounted surplus");
 
@@ -399,7 +291,7 @@ contract TvlCapTest is Base {
         lowerCapTo(120e6);
         assertEq(perp.tvlCap(), 120e6);
 
-        vm.prank(PERP_OWNER);
+        vm.prank(users.perpOwner);
         vm.expectRevert(Errors.AmountNotDecreased.selector);
         perp.lowerTvlCap(120e6);
     }
@@ -407,22 +299,10 @@ contract TvlCapTest is Base {
     function test_setTvlCap_RaiseRequiresTimelock_ThenAdmitsBlockedDeposit() public {
         lowerCapTo(perp.accountedTvl()); // zero headroom
 
-        deal(USDC, TAKER_1_HOLDER, 1e6);
-        vm.startPrank(TAKER_1_HOLDER);
-        USDC.safeApprove(address(perp), 1e6);
+        deal(USDC, users.taker1, 1e6);
+        vm.prank(users.taker1);
         vm.expectRevert(Errors.TvlCapExceeded.selector);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: takerPosId,
-                marginDelta: 1e6,
-                perpDelta: 0,
-                amt1Limit: 0,
-                maxTotalFee: 0,
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
-        vm.stopPrank();
+        perp.adjustTaker(takerMarginParams(posIds.taker1, 1e6));
 
         uint256 raisedCap = perp.accountedTvl() + 50e6;
         vm.expectRevert(Errors.NotGovernor.selector);
@@ -435,20 +315,10 @@ contract TvlCapTest is Base {
     }
 
     function test_createPerp_StartsUncapped_OwnerLowersImmediately() public {
-        Perp seeded = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER,
-                address(marketGovernor),
-                modules,
-                EMA_WINDOW,
-                LATENCY,
-                bytes32("seeded"),
-                openWithdrawalConfig()
-            )
-        );
+        Perp seeded = createPerp(modules);
         assertEq(seeded.tvlCap(), type(uint256).max, "markets start uncapped");
 
-        vm.prank(PERP_OWNER);
+        vm.prank(users.perpOwner);
         seeded.lowerTvlCap(42e6);
         assertEq(seeded.tvlCap(), 42e6);
     }
@@ -456,83 +326,32 @@ contract TvlCapTest is Base {
     /* DEFAULTS AND ISOLATION */
 
     function test_uncappedMarket_BehavesAsBefore() public {
-        Perp openPerp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER,
-                address(marketGovernor),
-                modules,
-                EMA_WINDOW,
-                LATENCY,
-                bytes32("open-market"),
-                openWithdrawalConfig()
-            )
-        );
+        Perp openPerp = createPerp(modules);
 
-        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
-        vm.startPrank(MAKER_1_OPENER);
-        USDC.safeApprove(address(openPerp), MAKER_1_MARGIN);
-        uint256 posId = openPerp.openMaker(maker1Params);
-        vm.stopPrank();
+        uint256 posId = openMaker(openPerp, maker1Params());
 
-        deal(USDC, MAKER_1_HOLDER, 100_000e6);
-        vm.startPrank(MAKER_1_HOLDER);
-        USDC.safeApprove(address(openPerp), 100_000e6);
-        openPerp.adjustMaker(
-            AdjustMakerParams({
-                posId: posId,
-                marginDelta: 100_000e6,
-                liquidityDelta: 0,
-                amt0Limit: 0,
-                amt1Limit: 0,
-                deadline: EXPIRE_AFTER
-            })
-        );
-        vm.stopPrank();
+        deal(USDC, users.maker1, 100_000e6);
+        vm.prank(users.maker1);
+        openPerp.adjustMaker(makerMarginParams(posId, 100_000e6));
     }
 
     function test_marketIsolation_IndependentCaps() public {
-        Perp perpB = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER,
-                address(marketGovernor),
-                modules,
-                EMA_WINDOW,
-                LATENCY,
-                bytes32("market-b"),
-                openWithdrawalConfig()
-            )
-        );
-        vm.prank(PERP_OWNER);
+        Perp perpB = createPerp(modules);
+        vm.prank(users.perpOwner);
         perpB.lowerTvlCap(TVL_CAP);
 
         lowerCapTo(perp.accountedTvl()); // market A is full
 
         // market B admits deposits against its own untouched cap and counts only its own TVL
-        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
-        vm.startPrank(MAKER_1_OPENER);
-        USDC.safeApprove(address(perpB), MAKER_1_MARGIN);
-        perpB.openMaker(maker1Params);
-        vm.stopPrank();
+        openMaker(perpB, maker1Params());
 
         assertEq(perpB.tvlCap(), TVL_CAP);
         assertApproxEqAbs(perpB.accountedTvl(), MAKER_1_MARGIN, 2, "market B counts only its own custody");
 
         // market A remains blocked
-        deal(USDC, TAKER_1_HOLDER, 1e6);
-        vm.startPrank(TAKER_1_HOLDER);
-        USDC.safeApprove(address(perp), 1e6);
+        deal(USDC, users.taker1, 1e6);
+        vm.prank(users.taker1);
         vm.expectRevert(Errors.TvlCapExceeded.selector);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: takerPosId,
-                marginDelta: 1e6,
-                perpDelta: 0,
-                amt1Limit: 0,
-                maxTotalFee: 0,
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
-        vm.stopPrank();
+        perp.adjustTaker(takerMarginParams(posIds.taker1, 1e6));
     }
 }
