@@ -63,10 +63,6 @@ library PerpLogic {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Opens and settles a taker position after checking admission and closing capacity.
-    /// @param s The market storage to update.
-    /// @param poolId The market's Uniswap V4 pool ID.
-    /// @param p The requested position action.
-    /// @return posId The newly allocated position ID.
     function openTaker(PerpStorage storage s, PoolId poolId, OpenTakerParams calldata p)
         external
         returns (uint256 posId)
@@ -114,11 +110,6 @@ library PerpLogic {
     }
 
     /// @dev Settles and adjusts a taker position, closing it when no perp exposure remains.
-    /// @param s The market storage to update.
-    /// @param poolId The market's Uniswap V4 pool ID.
-    /// @param p The requested position action.
-    /// @param owner The recorded position owner and payout authority.
-    /// @return burn Whether the caller must clear the position owner.
     function adjustTaker(PerpStorage storage s, PoolId poolId, AdjustTakerParams calldata p, address owner)
         external
         returns (bool burn)
@@ -211,10 +202,6 @@ library PerpLogic {
     }
 
     /// @dev Pays remaining equity and deletes the position and taker checkpoints.
-    /// @param s The market storage to update.
-    /// @param equityRecipient The recipient of the remaining position equity.
-    /// @param posId The position ID.
-    /// @param equity The position equity in USDC decimals.
     function closeTaker(PerpStorage storage s, address equityRecipient, uint256 posId, uint256 equity) internal {
         transferMargin(s, -equity.toInt128(), equityRecipient);
         delete s.positions[posId];
@@ -226,8 +213,6 @@ library PerpLogic {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Transfers fresh USDC to repay bad debt first and credit the remainder to insurance.
-    /// @param s The market storage to update.
-    /// @param amount The amount in USDC decimals.
     function donate(PerpStorage storage s, uint128 amount) external {
         _checkTvlCap(s, amount);
         uint256 insuranceCredit = PerpAmmLogic.creditInsurance(s.solvencyState, amount);
@@ -242,8 +227,6 @@ library PerpLogic {
     }
 
     /// @dev Accrues the elapsed interval and refreshes market prices, capacity, and rates.
-    /// @param s The market storage to update.
-    /// @param poolId The market's Uniswap V4 pool ID.
     function touch(PerpStorage storage s, PoolId poolId) external {
         Snapshot memory snap = accrue(s, poolId);
         refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
@@ -254,18 +237,11 @@ library PerpLogic {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Accrues funding and utilization at the previously cached rates and returns the current snapshot.
-    /// @param s The market storage to update.
-    /// @param poolId The market's Uniswap V4 pool ID.
-    /// @return snap The current price and risk snapshot.
     function accrue(PerpStorage storage s, PoolId poolId) public returns (Snapshot memory snap) {
         return accrue(s, poolId, SafeBeaconIndex.read(s.modules.beacon, s.latency));
     }
 
     /// @dev Accrues funding and utilization at the previously cached rates and returns the current snapshot.
-    /// @param s The market storage to update.
-    /// @param poolId The market's Uniswap V4 pool ID.
-    /// @param index The beacon index, scaled by 2^96.
-    /// @return snap The current price and risk snapshot.
     function accrue(PerpStorage storage s, PoolId poolId, uint128 index) public returns (Snapshot memory snap) {
         Cumulatives memory cumls;
         (snap, cumls) = _previewAccrue(s, poolId, index);
@@ -280,14 +256,8 @@ library PerpLogic {
         }
     }
 
-    /// @dev View core of accrue: computes the snapshot and the cumulatives accrued to the current block in memory,
-    /// without touching storage. accrue applies the result; previewPosition reads it to settle pending fees, so
-    /// previews and write-path settlement share the same lazy-accrual math by construction.
-    ///
-    /// @param s The market storage to read.
-    /// @param poolId The market's Uniswap V4 pool ID.
-    /// @return snap The current price and risk snapshot.
-    /// @return cumls The market cumulatives accrued to this block.
+    /// @dev Previews the same lazy accrual the write path applies, returning the current snapshot and in-memory
+    /// cumulatives without storage writes.
     function previewAccrue(PerpStorage storage s, PoolId poolId)
         internal
         view
@@ -297,10 +267,6 @@ library PerpLogic {
     }
 
     /// @dev Conservative refresh for callers that do not supply an unchanged-pool guarantee.
-    /// @param s The market storage to update.
-    /// @param poolId The market's Uniswap V4 pool ID.
-    /// @param newSpots The updated spot prices, scaled by 2^96.
-    /// @param newEmas The updated EMAs, scaled by 2^96.
     function refreshRatesAndEmas(
         PerpStorage storage s,
         PoolId poolId,
@@ -312,13 +278,6 @@ library PerpLogic {
 
     /// @dev `markPrice` must be the pricing module's fair price for `newSpots` and `newEmas`. `poolMutated` is
     /// false only when this transaction has not changed pool liquidity or price since capacity was last cached.
-    ///
-    /// @param s The market storage to update.
-    /// @param poolId The market's Uniswap V4 pool ID.
-    /// @param newSpots The updated spot prices, scaled by 2^96.
-    /// @param newEmas The updated EMAs, scaled by 2^96.
-    /// @param markPrice The mark price, scaled by 2^96.
-    /// @param poolMutated Whether pool price or liquidity changed since capacity was cached.
     function refreshRatesAndEmas(
         PerpStorage storage s,
         PoolId poolId,
@@ -348,19 +307,11 @@ library PerpLogic {
     }
 
     /// @dev Returns floored E6 utilization, capped at 100%; zero capacity returns 100%.
-    /// @param oi The side's taker open interest in perp atoms.
-    /// @param capacity The closing capacity for the same side, in perp atoms.
-    /// @return The floored utilization bucket, scaled by 1e6.
     function _utilization(uint128 oi, uint128 capacity) private pure returns (uint256) {
         return capacity == 0 ? E6 : uint256(oi).fullMulDiv(E6, capacity).min(E6);
     }
 
     /// @dev Applies exponential decay over the elapsed seconds to the previous price EMAs.
-    /// @param prevEmas The previous EMAs, scaled by 2^96.
-    /// @param spotObs The spot observations used for EMA decay, scaled by 2^96.
-    /// @param emaWindow The EMA decay timescale in seconds.
-    /// @param dt The elapsed time in seconds.
-    /// @return currEmas The decayed AMM-price and index EMAs, scaled by 2^96.
     function _calcEmas(PricePair memory prevEmas, PricePair memory spotObs, uint256 emaWindow, uint256 dt)
         private
         pure
@@ -374,10 +325,6 @@ library PerpLogic {
     }
 
     /// @dev Queries the trusted pricing module for the mark price.
-    /// @param pricing The trusted pricing module.
-    /// @param spots The AMM spot price and index, scaled by 2^96.
-    /// @param emas The AMM-price and index EMAs, scaled by 2^96.
-    /// @return The mark price, scaled by 2^96.
     function _markPrice(IPricing pricing, PricePair memory spots, PricePair memory emas)
         private
         view
@@ -387,11 +334,6 @@ library PerpLogic {
     }
 
     /// @dev Computes the current snapshot and lazy-accrued cumulatives without writing storage.
-    /// @param s The market storage to read.
-    /// @param poolId The market's Uniswap V4 pool ID.
-    /// @param index The beacon index, scaled by 2^96.
-    /// @return snap The current price and risk snapshot.
-    /// @return cumls The market cumulatives accrued to this block.
     function _previewAccrue(PerpStorage storage s, PoolId poolId, uint128 index)
         private
         view
@@ -435,9 +377,6 @@ library PerpLogic {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Caps the liquidation fee at the caller-supplied equity cap.
-    /// @param nominalReward The nominal liquidation fee in USDC decimals.
-    /// @param equityBeforeReward The equity available for the liquidation fee, in USDC decimals.
-    /// @return paid The liquidation fee capped at nonnegative available equity.
     function capLiqFee(uint256 nominalReward, int256 equityBeforeReward) internal pure returns (uint256 paid) {
         if (equityBeforeReward <= 0) return 0;
 
@@ -445,18 +384,8 @@ library PerpLogic {
         return nominalReward < availableEquity ? nominalReward : availableEquity;
     }
 
-    /// @dev Nominal maker liquidation fee base for removing `liquidityAmount`: the maker value removed, excluding
-    /// PnL lost solely because V4 floors each principal withdrawal. Inventory is taken at the mark clamped into the
-    /// range, not at the live pool price. Settlement still uses real modifyLiquidity amounts; only the fee uses
-    /// this hypothetical so a same-block pool push cannot inflate the reward.
-    ///
-    /// @param delta The signed perp and USD accounting balances.
-    /// @param sqrtPriceL The range's lower square root price, scaled by 2^96.
-    /// @param sqrtPriceU The range's upper square root price, scaled by 2^96.
-    /// @param liquidity The liquidity used for the calculation.
-    /// @param liquidityAmount The maker liquidity to liquidate.
-    /// @param markP The mark price, scaled by 2^96.
-    /// @return feeBase The maker value used for the nominal liquidation fee, in USDC decimals.
+    /// @dev Values removed maker inventory at mark clamped into the range, excluding V4 withdrawal-rounding loss.
+    /// Only the fee uses this hypothetical inventory; settlement uses actual pool deltas.
     function makerMarkLiqFeeBase(
         Delta delta,
         uint160 sqrtPriceL,
@@ -482,41 +411,19 @@ library PerpLogic {
                                    HEALTH CHECKS
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @dev Cash-backed equity for initial-margin admission: settled margin plus only the negative part of the
-    /// unrealized PnL. Unrealized profit — mark-versus-execution basis included — is never initial-margin
-    /// collateral, so admission is path independent: it depends only on the resulting position, never on how many
-    /// calls built it. Liquidation, backstop, and repair gates keep using full economic equity (margin + PnL).
-    ///
-    /// @param settledMargin The settled margin in USDC decimals.
-    /// @param pnl The unrealized PnL in USDC decimals.
-    /// @return Settled margin plus negative unrealized PnL, in USDC decimals.
+    /// @dev Returns settled margin plus unrealized losses only. Unrealized gains cannot fund admission, regardless
+    /// of how the position was built; liquidation, backstop, and repair use full equity.
     function admissionEquity(int256 settledMargin, int256 pnl) internal pure returns (int256) {
         return pnl < 0 ? settledMargin + pnl : settledMargin;
     }
 
     /// @dev Tests the floored E6 equity-to-value ratio against the reference; nonpositive equity scores zero.
-    /// @param equity The position equity in USDC decimals.
-    /// @param posVal The position value at mark, in USDC decimals.
-    /// @param refMr The reference margin ratio, scaled by 1e6.
-    /// @return Whether equity meets the reference margin ratio.
     function isHealthy(int256 equity, uint256 posVal, uint24 refMr) internal pure returns (bool) {
         return (equity <= 0 ? 0 : equity.toUint256().fullMulDiv(E6, posVal == 0 ? 1 : posVal)) >= refMr;
     }
 
-    /// @dev Requires cash-backed equity to meet initial margin, or accepts an eligible repair with no worse signed
-    /// health.
-    ///
-    /// Notes:
-    /// - Cash-backed admission counts unrealized losses but excludes unrealized gains.
-    /// - The repair path requires no new exposure and no margin withdrawal; comparisons use the same frozen mark.
-    ///
-    /// @param initMr The live initial margin ratio, scaled by 1e6.
-    /// @param repairEligible Whether the action creates no new exposure and withdraws no margin.
-    /// @param preEquity The settled pre-action equity in USDC decimals.
-    /// @param preVal The pre-action position value in USDC decimals.
-    /// @param postMargin The settled post-action margin in USDC decimals.
-    /// @param postPnl The post-action unrealized PnL in USDC decimals.
-    /// @param postVal The post-action position value in USDC decimals.
+    /// @dev Requires cash-backed initial margin or a non-withdrawing repair with no new exposure and no worse
+    /// signed health. Pre/post comparisons use the same frozen mark.
     function checkActionHealth(
         uint24 initMr,
         bool repairEligible,
@@ -534,8 +441,6 @@ library PerpLogic {
     }
 
     /// @dev Checks the maximum buy cost or minimum sell proceeds against the swap USD delta.
-    /// @param delta The signed perp and USD accounting balances.
-    /// @param amt1Limit The maximum USD paid on a buy or minimum USD received on a sell.
     function _checkTakerAmountLimits(Delta delta, uint256 amt1Limit) private pure {
         if (delta.amount0() > 0) {
             require(delta.amount1().abs() <= amt1Limit, Errors.MaxAmtExceeded());
@@ -544,39 +449,17 @@ library PerpLogic {
         if (delta.amount0() < 0) require(delta.amount1().abs() >= amt1Limit, Errors.MinAmtUnmet());
     }
 
-    /// @dev Whether a voluntary taker adjustment creates new exposure: opening from flat, flipping side, or
-    /// increasing the absolute perp balance. A side flip always counts, even when the new balance is smaller,
-    /// because it is a new position on the opposite side.
-    ///
-    /// @param oldPerpBalance The signed perp balance before the action.
-    /// @param newPerpBalance The signed perp balance after the action.
-    /// @return Whether the action opens, flips, or increases absolute exposure.
+    /// @dev Opening from flat, flipping side, or growing absolute exposure counts as new risk; even a smaller
+    /// opposite-side balance is a new position.
     function _createsNewExposure(int256 oldPerpBalance, int256 newPerpBalance) private pure returns (bool) {
         if (newPerpBalance == 0) return false;
         if (oldPerpBalance == 0 || (oldPerpBalance < 0) != (newPerpBalance < 0)) return true;
         return newPerpBalance.abs() > oldPerpBalance.abs();
     }
 
-    /// @dev Quote moved from a taker's delta into its margin so admission cannot net a loss against a favourable
-    /// fill versus the mark. Equity, liquidation, and close payouts are unchanged; only the margin / quote split
-    /// moves.
-    /// - Flip: the closed position's quote plus its close hop, the realized close PnL, gain or loss. Only the open
-    /// hop's quote stays in the delta, so a flip needs what close-then-open needs.
-    /// - Partial reduce: the loss the closed slice locks in below its average cost (lockedInLoss).
-    /// - Increase: when the existing leg and the fill disagree in sign at the mark, the losing side's PnL: the
-    /// existing loss when the fill beats the mark, the fill's mark loss when the existing leg is in profit. This
-    /// resets that side's basis to the mark, and a later mark move does not reverse it, so admission can stay
-    /// stricter than a fresh position's until a full close. It is never looser, and reductions and deposits still
-    /// pass through the repair branch on real equity.
-    ///
-    /// @param oldDelta The position balances before the swap.
-    /// @param netDelta The position balances after the swap.
-    /// @param closeQuote The USD balance exchanged by the closing leg of a flip.
-    /// @param swapDelta The balances exchanged by the adjustment swap.
-    /// @param oldPnl The pre-action unrealized PnL in USDC decimals.
-    /// @param markP The mark price, scaled by 2^96.
-    /// @param margin The available position margin in USDC decimals.
-    /// @return The signed quote amount to add to margin and subtract from the quote balance.
+    /// @dev Moves quote into margin without changing equity: flips realize close PnL, reductions fold locked-in
+    /// loss, and increases fold the losing side when old exposure and fill disagree at mark. Increase folds are not
+    /// reversed by later price recovery, so admission may stay stricter until full close.
     function _foldedQuote(
         Delta oldDelta,
         Delta netDelta,
@@ -598,18 +481,8 @@ library PerpLogic {
         return 0;
     }
 
-    /// @dev Loss a partial reduce locks in: the quote it realized below the closed slice's average cost, rounded
-    /// against the position. Folding it into margin keeps the rest of the position's paper gain from cancelling it.
-    /// Capped at `margin` so an underwater position can still reduce; the part above margin stays in the quote leg,
-    /// where the kept slice's paper gain can net it. A loss hidden that way needs the entry between the pool and
-    /// the mark, so per unit it is below the pool-to-mark gap, and a pool stranded outside the price-impact band
-    /// cannot be reduced away from the mark. With the band below the taker liquidation ratio, as deployed, the cap
-    /// therefore binds only on a position that is already liquidatable.
-    ///
-    /// @param oldDelta The position balances before the swap.
-    /// @param netDelta The position balances after the swap.
-    /// @param margin The available position margin in USDC decimals.
-    /// @return loss The nonpositive quote amount folded into margin, in USDC decimals.
+    /// @dev Returns the nonpositive loss realized by a partial reduction, rounded against the position and capped
+    /// at available margin. Any excess stays in quote so an underwater position can still reduce.
     function lockedInLoss(Delta oldDelta, Delta netDelta, int256 margin) internal pure returns (int256 loss) {
         int256 keptQuote =
             int256(oldDelta.amount1()).sFullMulDiv(netDelta.amount0().abs().toInt256(), oldDelta.amount0().abs(), true);
@@ -618,10 +491,7 @@ library PerpLogic {
         if (loss < -margin) loss = -margin;
     }
 
-    /// @dev Combines two swap results and retains the second swap's final AMM price.
-    /// @param a The first swap result.
-    /// @param b The second swap result.
-    /// @return The combined balances, fees, and final price.
+    /// @dev Combines swap balances and fees, retaining the second swap's final AMM price.
     function _addSwapResults(SwapResult memory a, SwapResult memory b) private pure returns (SwapResult memory) {
         b.delta = a.delta + b.delta;
         b.totalFeeAmt += a.totalFeeAmt;
@@ -633,20 +503,8 @@ library PerpLogic {
         return b;
     }
 
-    /// @dev Exact signed comparison equityAfter / valAfter >= equityBefore / valBefore, cross-multiplied through
-    /// fullMulDiv's 512-bit intermediate: flooring the quotient is harmless against an integer threshold (floor(a *
-    /// b / d) >= c if a * b >= c * d), so E6 rounding cannot mask a health decrease, and non-positive equity keeps
-    /// its ordering instead of being floored to zero. A zero value falls back to 1 — the same convention as
-    /// isHealthy and healthImproved, defining a valueless position's health as its bare equity — so a zero
-    /// denominator cannot vacuously satisfy the comparison. fullMulDiv reverts if the quotient itself exceeds
-    /// uint256, which requires magnitudes far beyond any real market; that failure is a revert, never a wrong
-    /// comparison.
-    ///
-    /// @param equityBefore The pre-action equity in USDC decimals.
-    /// @param valBefore The pre-action position value in USDC decimals.
-    /// @param equityAfter The post-action equity in USDC decimals.
-    /// @param valAfter The post-action position value in USDC decimals.
-    /// @return Whether post-action health is at least pre-action health.
+    /// @dev Compares signed equity/value ratios with 512-bit intermediates, preserving negative-equity ordering
+    /// without E6 rounding. Zero value uses denominator one; a quotient overflow reverts.
     function _healthNotWorse(int256 equityBefore, uint256 valBefore, int256 equityAfter, uint256 valAfter)
         private
         pure
@@ -668,17 +526,8 @@ library PerpLogic {
                                       CAPACITY
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @dev Calculates a range's above-price inventory and below-price room at X64 precision.
-    ///
-    /// Notes:
-    /// - `longX64` maps to physical short-close depth; `shortX64` maps to physical long-close depth.
-    ///
-    /// @param sqrtAmmPrice The AMM square root price, scaled by 2^96.
-    /// @param sqrtPriceLower The range's lower square root price, scaled by 2^96.
-    /// @param sqrtPriceUpper The range's upper square root price, scaled by 2^96.
-    /// @param liquidity The liquidity used for the calculation.
-    /// @return longX64 The above-price perp inventory, scaled by 2^64.
-    /// @return shortX64 The below-price perp room, scaled by 2^64.
+    /// @dev Returns above-price inventory and below-price room, scaled by 2^64. The names map crosswise: longX64
+    /// backs short closes, shortX64 backs long closes.
     function calcCapacityX64(uint160 sqrtAmmPrice, uint160 sqrtPriceLower, uint160 sqrtPriceUpper, uint128 liquidity)
         internal
         pure
@@ -699,13 +548,6 @@ library PerpLogic {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Updates taker open interest, enforces physical coverage, and refreshes cached rates.
-    /// @param s The market storage to update.
-    /// @param poolId The market's Uniswap V4 pool ID.
-    /// @param snap The action's frozen price and risk snapshot.
-    /// @param oldPerpDelta The signed perp balance before the action.
-    /// @param newPerpDelta The signed perp balance after the action.
-    /// @param sr The swap balances, fees, and final AMM price.
-    /// @param poolMutated Whether pool price or liquidity changed since capacity was cached.
     function _applyTakerSwapState(
         PerpStorage storage s,
         PoolId poolId,
@@ -725,11 +567,6 @@ library PerpLogic {
     }
 
     /// @dev Realizes reserve-directed utilization fees against bad debt and insurance.
-    /// @param s The market storage to update.
-    /// @param posId The position ID.
-    /// @param perpDelta The signed perp amount; positive is long and negative is short.
-    /// @param taker The side-specific utilization checkpoints.
-    /// @return insuranceCredit The portion credited to insurance after repaying bad debt.
     function realizeReserve(PerpStorage storage s, uint256 posId, Taker memory taker, int128 perpDelta)
         internal
         returns (uint256 insuranceCredit)
@@ -741,9 +578,8 @@ library PerpLogic {
         emit IPerp.UtilizationReserveRealized(posId, amount, amount - insuranceCredit, insuranceCredit);
     }
 
-    /// @dev Finalize after rescue deposits or terminal loss coverage, before any payout.
-    /// @param s The market storage to update.
-    /// @param insuranceCredit The reserve amount finalized as insurance, in USDC decimals.
+    /// @dev Removes only finalized insurance credit from active collateral. Call after rescue deposits or terminal
+    /// loss coverage and before payouts.
     function removeReserveFromMargin(PerpStorage storage s, uint256 insuranceCredit) internal {
         if (insuranceCredit == 0) return;
         s.solvencyState.totalMargin -= insuranceCredit.toUint128();
@@ -751,8 +587,6 @@ library PerpLogic {
     }
 
     /// @dev Removes finalized fee-fund claims from total margin; debt-repayment portions remain backing collateral.
-    /// @param s The market storage to update.
-    /// @param sr The swap balances, fees, and final AMM price.
     function removeSwapFeesFromMargin(PerpStorage storage s, SwapResult memory sr) internal {
         // Only fees that became live fee-fund claims leave the margin-backing pool; the portion
         // that repaid bad debt stays in the system. Checked so an accounting gap reverts
@@ -766,9 +600,6 @@ library PerpLogic {
     }
 
     /// @dev Updates both sides of taker open interest and enforces physical closing capacity.
-    /// @param s The market storage to update.
-    /// @param oldPerpDelta The signed perp balance before the action.
-    /// @param newPerpDelta The signed perp balance after the action.
     function updateOpenInterest(PerpStorage storage s, int128 oldPerpDelta, int128 newPerpDelta) internal {
         OpenInterest memory openInterest = _nextOpenInterest(s.oi, oldPerpDelta, newPerpDelta);
 
@@ -777,10 +608,6 @@ library PerpLogic {
     }
 
     /// @dev Removes the old exposure and adds the new exposure to an in-memory open-interest ledger.
-    /// @param oi The in-memory long and short open interest to update.
-    /// @param oldPerpDelta The signed perp balance before the action.
-    /// @param newPerpDelta The signed perp balance after the action.
-    /// @return The updated open-interest ledger.
     function _nextOpenInterest(OpenInterest memory oi, int256 oldPerpDelta, int256 newPerpDelta)
         private
         pure
@@ -799,13 +626,6 @@ library PerpLogic {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Calculates pending maker funding from raw perp exposure, range inventory, and funding correction.
-    /// @param s The market storage to read.
-    /// @param pos The position balances and funding checkpoint.
-    /// @param maker The maker range and settlement checkpoints.
-    /// @param makerFunding The current range-dependent funding cumulatives.
-    /// @param sqrtPriceL The range's lower square root price, scaled by 2^96.
-    /// @param sqrtPriceU The range's upper square root price, scaled by 2^96.
-    /// @return funding The signed funding payment; positive amounts are owed by the position.
     function makerFundingAccrued(
         PerpStorage storage s,
         Position memory pos,
@@ -819,14 +639,6 @@ library PerpLogic {
 
     /// @dev Memory-cumulatives variant shared with previewPosition, which settles against cumulatives accrued in
     /// memory by previewAccrue rather than storage.
-    ///
-    /// @param cumls The market cumulatives used for settlement.
-    /// @param pos The position balances and funding checkpoint.
-    /// @param maker The maker range and settlement checkpoints.
-    /// @param makerFunding The current range-dependent funding cumulatives.
-    /// @param sqrtPriceL The range's lower square root price, scaled by 2^96.
-    /// @param sqrtPriceU The range's upper square root price, scaled by 2^96.
-    /// @return funding The signed funding payment; positive amounts are owed by the position.
     function makerFundingAccrued(
         Cumulatives memory cumls,
         Position memory pos,
@@ -852,9 +664,6 @@ library PerpLogic {
     }
 
     /// @dev Calculates maker swap and utilization earnings, rounding down and allowing fee-growth wraparound.
-    /// @param maker The maker range and settlement checkpoints.
-    /// @param lpFeeGrowthInsideX128 The current fee growth inside the maker range, scaled by 2^128.
-    /// @return The combined LP and utilization earnings in USDC decimals.
     function makerLpFeesAccrued(Maker memory maker, uint256 lpFeeGrowthInsideX128) internal pure returns (uint256) {
         // LP fee growth wraps by design, as in Uniswap; only deltas are meaningful.
         unchecked {
@@ -863,12 +672,6 @@ library PerpLogic {
     }
 
     /// @dev Calculates signed funding and upward-rounded utilization payments since the position checkpoints.
-    /// @param s The market storage to read.
-    /// @param pos The position balances and funding checkpoint.
-    /// @param taker The side-specific utilization checkpoints.
-    /// @return total The signed total funding and utilization payment in USDC decimals.
-    /// @return funding The signed funding payment; positive amounts are owed by the position.
-    /// @return util The taker utilization payment in USDC decimals.
     function takerFeesAccrued(PerpStorage storage s, Taker memory taker, Position memory pos)
         internal
         view
@@ -878,12 +681,6 @@ library PerpLogic {
     }
 
     /// @dev Memory-cumulatives variant shared with previewPosition (see makerFundingAccrued).
-    /// @param cumls The market cumulatives used for settlement.
-    /// @param pos The position balances and funding checkpoint.
-    /// @param taker The side-specific utilization checkpoints.
-    /// @return total The signed total funding and utilization payment in USDC decimals.
-    /// @return funding The signed funding payment; positive amounts are owed by the position.
-    /// @return util The taker utilization payment in USDC decimals.
     function takerFeesAccrued(Cumulatives memory cumls, Taker memory taker, Position memory pos)
         internal
         pure
@@ -904,15 +701,6 @@ library PerpLogic {
     /// the inventory as USD and are never added on top. The debt is the short left once the range has sold all its
     /// perps, so no pool move raises it and an add raises it by the perps deposited. A long residual adds to the
     /// inventory.
-    ///
-    /// @param delta The signed perp and USD accounting balances.
-    /// @param sqrtAmmP The AMM square root price, scaled by 2^96.
-    /// @param sqrtPriceL The range's lower square root price, scaled by 2^96.
-    /// @param sqrtPriceU The range's upper square root price, scaled by 2^96.
-    /// @param liq The maker liquidity.
-    /// @param markP The mark price, scaled by 2^96.
-    /// @return posVal The position value at mark, in USDC decimals.
-    /// @return unrealizedPnl The unrealized PnL at mark, in USDC decimals.
     function valPnl(Delta delta, uint160 sqrtAmmP, uint160 sqrtPriceL, uint160 sqrtPriceU, uint128 liq, uint256 markP)
         internal
         pure
@@ -929,10 +717,6 @@ library PerpLogic {
     }
 
     /// @dev Calculates position value and unrealized PnL at the supplied mark price.
-    /// @param delta The signed perp and USD accounting balances.
-    /// @param markP The mark price, scaled by 2^96.
-    /// @return posVal The position value at mark, in USDC decimals.
-    /// @return unrealizedPnl The unrealized PnL at mark, in USDC decimals.
     function valPnl(Delta delta, uint256 markP) internal pure returns (uint256 posVal, int256 unrealizedPnl) {
         int256 perpVal = delta.amount0().sFullMulDiv(markP.toInt256(), Q96, false);
         posVal = perpVal.abs();
@@ -944,11 +728,6 @@ library PerpLogic {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Calculates fee growth inside a range from global and per-tick outside growth.
-    /// @param s The market storage to read.
-    /// @param lowerTick The maker range's lower tick.
-    /// @param upperTick The maker range's upper tick.
-    /// @param currentTick The pool's current tick.
-    /// @return feeGrowthInsideX128 The fee growth inside the range, scaled by 2^128.
     function lpFeeGrowthInside(PerpStorage storage s, int24 lowerTick, int24 upperTick, int24 currentTick)
         internal
         view
@@ -975,12 +754,6 @@ library PerpLogic {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Reconstructs below-range and within-range funding from tick checkpoints.
-    /// @param s The market storage to read.
-    /// @param lowerTick The maker range's lower tick.
-    /// @param upperTick The maker range's upper tick.
-    /// @param currentTick The pool's current tick.
-    /// @param sqrtPriceU The range's upper square root price, scaled by 2^96.
-    /// @return makerFunding The current maker range-funding cumulatives.
     function makerCumlFunding(
         PerpStorage storage s,
         int24 lowerTick,
@@ -994,14 +767,6 @@ library PerpLogic {
     /// @dev Memory-cumulatives variant shared with previewPosition (see makerFundingAccrued). Tick checkpoints are
     /// unaffected by lazy accrual, so they are always read from storage. sqrtPriceU is the range's upper sqrt
     /// price.
-    ///
-    /// @param s The market storage to read.
-    /// @param cumls The market cumulatives used for settlement.
-    /// @param lowerTick The maker range's lower tick.
-    /// @param upperTick The maker range's upper tick.
-    /// @param currentTick The pool's current tick.
-    /// @param sqrtPriceU The range's upper square root price, scaled by 2^96.
-    /// @return makerFunding The current maker range-funding cumulatives.
     function makerCumlFunding(
         PerpStorage storage s,
         Cumulatives memory cumls,
@@ -1046,12 +811,8 @@ library PerpLogic {
                                   SNAPSHOT HELPERS
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @dev Checkpoints the utilization cumulatives of the side perpDelta holds: the perp balance the position is
-    /// stored with, which is never zero because a flat taker is deleted rather than stored.
-    ///
-    /// @param s The market storage to read.
-    /// @param perpDelta The signed perp amount; positive is long and negative is short.
-    /// @return The current side-specific utilization checkpoints.
+    /// @dev Checkpoints utilization for the side of the stored perp balance. That balance is nonzero because a flat
+    /// taker is deleted.
     function currentTaker(PerpStorage storage s, int128 perpDelta) internal view returns (Taker memory) {
         return perpDelta > 0
             ? Taker({
@@ -1068,21 +829,8 @@ library PerpLogic {
                                   CAPACITY LEDGER
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @dev Applies a maker liquidity change to the physical ledger and enforces close coverage on the result.
-    /// longX64/shortX64 are the calcCapacityX64 components at the current AMM price — for removals too, never a
-    /// stored add-time value — and map crosswise: perp above the price (longX64) backs short closes, room below it
-    /// (shortX64) backs long closes.
-    ///
-    /// Removals clamp at zero instead of using checked subtraction: pool-favoring sqrt-price rounding lets a live
-    /// re-evaluation exceed the rotation-tracked ledger by sub-atom dust, and a strict subtraction would let that
-    /// dust block final removals. Clamping under-reports, the conservative direction. With no maker liquidity left,
-    /// both directions are zero regardless of any positive rotation residue. This also prevents a subsequent maker
-    /// conversion from admitting unbacked taker open interest.
-    ///
-    /// @param s The market storage to update.
-    /// @param longX64 The above-price perp contribution, scaled by 2^64; maps to short-close depth.
-    /// @param shortX64 The below-price perp contribution, scaled by 2^64; maps to long-close depth.
-    /// @param add Whether to add, rather than remove, the capacity contribution.
+    /// @dev Maps current-price range contributions crosswise into closing depth, including on removal. Debits clamp
+    /// at zero for pool-rounding dust; no makers clears both ledgers. Checks both sides of OI afterward.
     function updatePhysicalCapacity(PerpStorage storage s, uint256 longX64, uint256 shortX64, bool add) internal {
         PhysicalCapacity memory phys = s.physicalCap;
         if (add) {
@@ -1100,12 +848,8 @@ library PerpLogic {
         emit IPerp.PhysicalCapacityUpdated(phys);
     }
 
-    /// @dev Each side's open interest must stay within the perp the pool can physically execute in its closing
-    /// direction. Checked on both sides after every pool mutation and OI change, because an action on one side can
-    /// consume the depth the other needs to close.
-    ///
-    /// @param oi The taker open interest to evaluate.
-    /// @param phys The physical closing-capacity ledger.
+    /// @dev Checks both sides of open interest against physical closing depth after pool or OI changes; an action
+    /// can consume depth needed by the opposite side.
     function checkPhysicalCapacity(OpenInterest memory oi, PhysicalCapacity memory phys) internal pure {
         require(oi.long <= phys.longCloseX64 >> 64, Errors.LongCloseCapacityExceeded());
         require(oi.short <= phys.shortCloseX64 >> 64, Errors.ShortCloseCapacityExceeded());
@@ -1115,14 +859,8 @@ library PerpLogic {
                                  MARGIN AND PAYOUTS
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @dev Routes an external payout through the market's withdrawal controller when one is configured: instant
-    /// payouts wire straight to the recipient after consuming bucket capacity, and payouts that do not fit are
-    /// escrowed in full in the controller behind the market's challenge window. Escrowed funds have already left
-    /// totalMargin, so the position action itself never reverts for capacity reasons.
-    ///
-    /// @param withdrawalController The payout controller; zero sends payouts directly.
-    /// @param to The USDC recipient.
-    /// @param payout The USDC amount to release.
+    /// @dev Sends USDC directly when routing is disabled or the bucket accepts it; otherwise escrows the full
+    /// payout. Bucket exhaustion queues payment instead of reverting the position action.
     function releasePayout(address withdrawalController, address to, uint256 payout) internal {
         if (payout == 0) return;
         if (
@@ -1133,9 +871,6 @@ library PerpLogic {
     }
 
     /// @dev Transfers unaccounted USDC directly without changing the books.
-    /// @param s The market storage to update.
-    /// @param recipient The USDC recipient.
-    /// @return amount The unaccounted USDC transferred to the recipient.
     function claimSurplus(PerpStorage storage s, address recipient) internal returns (uint256 amount) {
         require(recipient != address(0), Errors.ZeroAddress());
         FeeFund memory fees = s.feeFund;
@@ -1149,9 +884,6 @@ library PerpLogic {
     }
 
     /// @dev Transfers a signed margin amount and updates active collateral, applying any outgoing bad-debt haircut.
-    /// @param s The market storage to update.
-    /// @param marginDelta The USDC margin change; positive deposits and negative withdraws.
-    /// @param to The USDC recipient.
     function transferMargin(PerpStorage storage s, int128 marginDelta, address to) internal {
         if (marginDelta > 0) {
             _checkTvlCap(s, marginDelta.abs());
@@ -1168,14 +900,8 @@ library PerpLogic {
         emit IPerp.MarginTransferred(marginDelta, s.solvencyState.totalMargin);
     }
 
-    /// @dev Rejects fresh USDC ingress above the accounted-TVL cap.
-    ///
-    /// Notes:
-    /// - Accounted TVL is active collateral plus insurance, creator fees, and protocol fees.
-    /// - Escrowed claims have already exited the market and are excluded.
-    ///
-    /// @param s The market storage to read.
-    /// @param amount The incoming USDC amount.
+    /// @dev Checks incoming USDC against active collateral plus the three fee buckets. Escrowed claims have already
+    /// exited and are excluded.
     function _checkTvlCap(PerpStorage storage s, uint256 amount) private view {
         FeeFund memory feeFund = s.feeFund;
         uint256 accountedTvl = uint256(s.solvencyState.totalMargin) + uint256(feeFund.insurance)

@@ -130,25 +130,15 @@ contract Fees is IFees, Ownable {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @notice Sets the fee charged to positions on liquidation.
-    /// @dev Emits {LiqFeeSet}.
-    ///
-    /// Requirements:
-    /// - The caller must be the module owner.
-    /// - The liquidation-fee rate must be at most 1e6.
-    ///
+    /// @dev Emits {LiqFeeSet}. The rate must not exceed 1e6.
     /// @param newLiqFee The new liquidation fee rate, scaled by 1e6.
     function setLiqFee(uint24 newLiqFee) external onlyOwner {
         _setLiqFee(newLiqFee);
     }
 
     /// @notice Sets the dynamic LP fee curve parameters.
-    /// @dev Emits {LpFeeConfigSet}.
-    ///
-    /// Requirements:
-    /// - The caller must be the module owner.
-    /// - The decay must be nonzero, target no greater than start, multiplier at least 1e6, and maximum module
-    /// swap-fee sum at most 99%.
-    ///
+    /// @dev Emits {LpFeeConfigSet}. Requires nonzero decay, target <= start, multiplier >= 1e6, and maximum module
+    /// swap fees <= 99%.
     /// @param newLpFeeConfig The new dynamic LP-fee parameters.
     function setLpFeeConfig(LpFeeConfig calldata newLpFeeConfig) external onlyOwner {
         _validateSwapFeeConfiguration(cFee, insFee, newLpFeeConfig);
@@ -157,12 +147,7 @@ contract Fees is IFees, Ownable {
     }
 
     /// @notice Sets the creator and insurance fees charged on taker volume.
-    /// @dev Emits {SwapFeesSet}.
-    ///
-    /// Requirements:
-    /// - The caller must be the module owner.
-    /// - Creator, insurance, and the current maximum LP fee must total at most 99%.
-    ///
+    /// @dev Emits {SwapFeesSet}. Creator, insurance, and maximum LP fees must total at most 99%.
     /// @param newCFee The new creator swap-fee rate, scaled by 1e6.
     /// @param newInsFee The new insurance swap-fee rate, scaled by 1e6.
     function setSwapFees(uint24 newCFee, uint24 newInsFee) external onlyOwner {
@@ -172,13 +157,8 @@ contract Fees is IFees, Ownable {
     }
 
     /// @notice Sets the shared utilization fee curve applied independently to the long and short sides.
-    /// @dev Batch as `perp.touch()`, this setter, `perp.touch()` in one transaction. Emits {UtilFeeCurveSet}.
-    ///
-    /// Requirements:
-    /// - The caller must be the module owner.
-    /// - The kink must lie strictly between zero and 1e18, slopes must be nondecreasing, and the full-utilization
-    /// daily fee must be at most 1e18.
-    ///
+    /// @dev Batch as `perp.touch()`, this setter, `perp.touch()` in one transaction. Emits {UtilFeeCurveSet};
+    /// requires a kink strictly between 0 and 1e18, nondecreasing slopes, and a full-utilization daily fee <= 1e18.
     /// @param newTargetUtilization The utilization kink, scaled by 1e18.
     /// @param newSlopeBeforeTarget The slope up to the kink, scaled by 1e18.
     /// @param newSlopeAfterTarget The slope above the kink, scaled by 1e18.
@@ -223,18 +203,8 @@ contract Fees is IFees, Ownable {
                                       INTERNAL
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @dev Calculates a liquidity-decaying base fee plus squared spot/EMA deviation, capped at a multiple of the
-    /// base.
-    ///
-    /// Notes:
-    /// - The base is `targetFee + (startFee - targetFee) * liquidityDecay / (liquidity + liquidityDecay)`.
-    /// - Volatility uses `(spot / (ema + 1) - 1)^2`; adding one guards a zero EMA.
-    /// - The final rate is capped at `baseFee * maxFeeMultiplier / 1e6`.
-    ///
-    /// @param liquidity The liquidity used for the calculation.
-    /// @param spot The AMM spot price, scaled by 2^96.
-    /// @param ema The AMM-price EMA, scaled by 2^96.
-    /// @return The LP-fee rate, scaled by 1e6.
+    /// @dev Adds squared spot/EMA deviation to the liquidity-decaying base, capped by the configured multiplier.
+    /// Uses ema + 1 to avoid a zero divisor; the rate is E6-scaled.
     function _lpFee(uint128 liquidity, uint256 spot, uint256 ema) internal view returns (uint24) {
         LpFeeConfig memory config = lpFeeConfig;
 
@@ -254,7 +224,6 @@ contract Fees is IFees, Ownable {
     }
 
     /// @dev Validates and stores the liquidation fee, then emits its update event.
-    /// @param newLiqFee The new liquidation fee rate, scaled by 1e6.
     function _setLiqFee(uint24 newLiqFee) internal {
         require(newLiqFee <= E6, LiqFeeTooHigh());
         liqFee = newLiqFee;
@@ -262,9 +231,6 @@ contract Fees is IFees, Ownable {
     }
 
     /// @dev Validates and stores the utilization kink and slopes, then emits their update event.
-    /// @param newTargetUtilization The utilization kink, scaled by 1e18.
-    /// @param newSlopeBeforeTarget The slope up to the kink, scaled by 1e18.
-    /// @param newSlopeAfterTarget The slope above the kink, scaled by 1e18.
     function _setUtilFeeCurve(uint256 newTargetUtilization, uint256 newSlopeBeforeTarget, uint256 newSlopeAfterTarget)
         internal
     {
@@ -280,15 +246,8 @@ contract Fees is IFees, Ownable {
         emit UtilFeeCurveSet(newTargetUtilization, newSlopeBeforeTarget, newSlopeAfterTarget);
     }
 
-    /// @dev Evaluates the continuous piecewise-linear daily fee curve using an already-floored E6 bucket.
-    ///
-    /// Notes:
-    /// - Utilization is capped at 1e6, then rescaled to 1e18 without restoring discarded precision.
-    /// - The fee is `u * slopeBeforeTarget` up to the target; above it, the excess uses `slopeAfterTarget`.
-    /// Products use WAD scaling.
-    ///
-    /// @param utilization The E6 utilization bucket; values above 1e6 are capped.
-    /// @return The daily utilization fee, scaled by 1e18.
+    /// @dev Evaluates the continuous WAD-scaled kinked fee curve. Caps the supplied E6 bucket at 100% before
+    /// rescaling; discarded utilization precision is not restored.
     function _utilFee(uint256 utilization) internal view returns (uint64) {
         utilization = FixedPointMathLib.min(utilization, E6) * _E6_TO_WAD;
 
@@ -299,12 +258,8 @@ contract Fees is IFees, Ownable {
         return fee.toUint64();
     }
 
-    /// @dev The swap fee bound must hold for the LP fee's maximum, so the creator/insurance fees and the LP fee
-    /// curve are validated together even though their setters update and emit independently.
-    ///
-    /// @param newCFee The new creator swap-fee rate, scaled by 1e6.
-    /// @param newInsFee The new insurance swap-fee rate, scaled by 1e6.
-    /// @param newLpFeeConfig The new dynamic LP-fee parameters.
+    /// @dev Validates creator, insurance, and maximum dynamic LP fees together so every quote leaves room for the
+    /// protocol-fee cap.
     function _validateSwapFeeConfiguration(uint24 newCFee, uint24 newInsFee, LpFeeConfig memory newLpFeeConfig)
         internal
         pure
@@ -316,9 +271,7 @@ contract Fees is IFees, Ownable {
         require(uint256(newCFee) + newInsFee + _maxLpFee(newLpFeeConfig) <= E6 - MAX_PROTOCOL_FEE, SwapFeesTooHigh());
     }
 
-    /// @dev Calculates the maximum dynamic LP fee with upward rounding.
-    /// @param config The LP-fee configuration to evaluate.
-    /// @return The maximum LP-fee rate, scaled by 1e6.
+    /// @dev Returns the maximum E6 LP-fee rate, rounding up for the configuration bound.
     function _maxLpFee(LpFeeConfig memory config) internal pure returns (uint256) {
         return uint256(config.startFee).fullMulDivUp(config.maxFeeMultiplier, E6);
     }

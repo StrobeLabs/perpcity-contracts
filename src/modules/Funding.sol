@@ -68,12 +68,7 @@ contract Funding is IFunding, Ownable {
     /// @notice Sets the WAD-scaled multiplier applied to the EMA mark-index spread before capping.
     /// @dev Batch as `perp.touch()`, this setter, `perp.touch()` in one transaction. Emits
     /// {FundingRateMultiplierSet}.
-    ///
-    /// Requirements:
-    /// - The caller must be the module owner.
-    /// - The multiplier must not exceed the uint128 bound.
-    ///
-    /// @param newFundingRateMultiplier The new spread multiplier, scaled by 1e18.
+    /// @param newFundingRateMultiplier The new spread multiplier, scaled by 1e18; must fit uint128.
     function setFundingRateMultiplier(uint256 newFundingRateMultiplier) external onlyOwner {
         require(newFundingRateMultiplier <= _MAX_FUNDING_RATE_MULTIPLIER, FundingRateMultiplierTooHigh());
         fundingRateMultiplier = newFundingRateMultiplier;
@@ -83,12 +78,7 @@ contract Funding is IFunding, Ownable {
     /// @notice Sets the maximum absolute funding paid per day.
     /// @dev Batch as `perp.touch()`, this setter, `perp.touch()` in one transaction. Emits
     /// {MaxFundingPerDayPercentSet}.
-    ///
-    /// Requirements:
-    /// - The caller must be the module owner.
-    /// - The daily fraction of mark must not exceed 1e18.
-    ///
-    /// @param newMaxFundingPerDayPercent WAD-scaled max daily funding percentage. Example: 0.05e18 is 5%.
+    /// @param newMaxFundingPerDayPercent The daily fraction of mark, at most 1e18. Example: 0.05e18 is 5%.
     function setMaxFundingPerDayPercent(uint256 newMaxFundingPerDayPercent) external onlyOwner {
         require(newMaxFundingPerDayPercent <= WAD, MaxFundingPerDayPercentTooHigh());
         maxFundingPerDayPercent = newMaxFundingPerDayPercent;

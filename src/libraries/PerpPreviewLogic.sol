@@ -25,11 +25,6 @@ library PerpPreviewLogic {
     /// raw getters. Read-only: no state is modified. The liquidatable/backstoppable flags mirror the eligibility
     /// gates of liquidateMaker/liquidateTaker/backstop* at full size; an eligible action can still revert for
     /// unrelated reasons (physical capacity, price impact, USDC transfer failures).
-    ///
-    /// @param s The market storage to read.
-    /// @param poolId The market's Uniswap V4 pool ID.
-    /// @param posId The position ID.
-    /// @return pv The settled preview and current health flags.
     function previewPosition(PerpStorage storage s, PoolId poolId, uint256 posId)
         external
         view

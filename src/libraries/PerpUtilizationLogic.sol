@@ -35,16 +35,8 @@ library PerpUtilizationLogic {
                                     BAND REFRESH
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @notice Caches the strict band and current closing capacity for the next fee period.
-    /// @dev When the pool has not changed and the strict band is unchanged, the cached capacity is already the
-    /// value a fresh walk would store.
-    ///
-    /// @param s The market storage to update.
-    /// @param poolId The market's Uniswap V4 pool ID.
-    /// @param mark The mark price, scaled by 2^96.
-    /// @param spots The AMM spot price and index, scaled by 2^96.
-    /// @param emas The AMM-price and index EMAs, scaled by 2^96.
-    /// @param poolMutated Whether pool price or liquidity changed since capacity was cached.
+    /// @dev Caches the strict band and capacity for the next fee period. Reuses capacity only when both pool state
+    /// and band are unchanged.
     function refresh(
         PerpStorage storage s,
         PoolId poolId,
@@ -85,11 +77,7 @@ library PerpUtilizationLogic {
                                    FEE ALLOCATION
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @notice Allocates the elapsed period's maker rewards without changing pool or funding state.
-    /// @param s The market storage to update.
-    /// @param poolId The market's Uniswap V4 pool ID.
-    /// @param longFeeX96 The elapsed long-side fee per perp atom, scaled by 2^96.
-    /// @param shortFeeX96 The elapsed short-side fee per perp atom, scaled by 2^96.
+    /// @dev Allocates the elapsed period's maker rewards without changing pool or funding state.
     function accrue(PerpStorage storage s, PoolId poolId, uint256 longFeeX96, uint256 shortFeeX96) external {
         (uint256 longReward, uint256 longReserveX96) = split(longFeeX96, s.oi.long, s.cap.long);
         (uint256 shortReward, uint256 shortReserveX96) = split(shortFeeX96, s.oi.short, s.cap.short);
@@ -109,13 +97,7 @@ library PerpUtilizationLogic {
         }
     }
 
-    /// @notice Returns pending utilization fee growth inside a maker's range.
-    /// @param s The market storage to read.
-    /// @param poolId The market's Uniswap V4 pool ID.
-    /// @param maker The maker range and settlement checkpoints.
-    /// @param longFeeX96 The elapsed long-side fee per perp atom, scaled by 2^96.
-    /// @param shortFeeX96 The elapsed short-side fee per perp atom, scaled by 2^96.
-    /// @return growth The additional fee growth inside the maker range, scaled by 2^128.
+    /// @dev Returns pending utilization fee growth inside the maker range, scaled by 2^128.
     function previewGrowth(
         PerpStorage storage s,
         PoolId poolId,
@@ -134,12 +116,8 @@ library PerpUtilizationLogic {
         }
     }
 
-    /// @dev Reserve accrual rounds up per perp; maker allocations and reserve realization round down.
-    /// @param feePerPerpX96 The elapsed total fee per perp atom, scaled by 2^96.
-    /// @param oi The taker open interest to evaluate.
-    /// @param capacity The closing capacity for the same side, in perp atoms.
-    /// @return makerReward The maker reward in USDC decimals, rounded down.
-    /// @return reservePerPerpX96 The reserve fee per perp atom, scaled by 2^96 and rounded up.
+    /// @dev Splits an X96 fee per perp using min(OI, capacity). Reserve accrual rounds up per perp; maker rewards
+    /// and reserve realization round down.
     function split(uint256 feePerPerpX96, uint128 oi, uint128 capacity)
         internal
         pure
@@ -156,10 +134,6 @@ library PerpUtilizationLogic {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Calculates the taker's reserve-directed utilization payments, rounding down.
-    /// @param cumls The market cumulatives used for settlement.
-    /// @param perpDelta The signed perp amount; positive is long and negative is short.
-    /// @param taker The side-specific utilization checkpoints.
-    /// @return The reserve-directed payment in USDC decimals.
     function reserveAccrued(Cumulatives memory cumls, Taker memory taker, int128 perpDelta)
         internal
         pure
@@ -180,13 +154,8 @@ library PerpUtilizationLogic {
                                       PRIVATE
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @dev Advances the memory cursor through one segment and records any crossed tick without writing pool or market state.
-    /// @param poolId The market's Uniswap V4 pool ID.
-    /// @param cursor The virtual traversal's current price, tick, and liquidity.
-    /// @param bound The traversal's terminal square root price, scaled by 2^96.
-    /// @param down Whether to traverse toward lower prices.
-    /// @param bitmap The memory cache of the last pool bitmap word read.
-    /// @return segment The traversed segment and its X64 closing capacity.
+    /// @dev Advances the memory cursor through one segment and records any crossed tick without writing pool or
+    /// market state.
     function _advance(PoolId poolId, Cursor memory cursor, uint160 bound, bool down, BitmapCache memory bitmap)
         private
         view
@@ -215,12 +184,6 @@ library PerpUtilizationLogic {
     }
 
     /// @dev Sums X64 closing capacity to the bound without constructing segment records.
-    /// @param poolId The market's Uniswap V4 pool ID.
-    /// @param bound The traversal's terminal square root price, scaled by 2^96.
-    /// @param down Whether to traverse toward lower prices.
-    /// @param cursor The virtual traversal's current price, tick, and liquidity.
-    /// @param bitmap The memory cache of the last pool bitmap word read.
-    /// @return totalX64 The summed closing capacity, scaled by 2^64.
     function _capacity(PoolId poolId, uint160 bound, bool down, Cursor memory cursor, BitmapCache memory bitmap)
         private
         view
@@ -252,11 +215,6 @@ library PerpUtilizationLogic {
     }
 
     /// @dev Collects capacity and segments together, preserving the original per-segment rounding.
-    /// @param poolId The market's Uniswap V4 pool ID.
-    /// @param bound The traversal's terminal square root price, scaled by 2^96.
-    /// @param down Whether to traverse toward lower prices.
-    /// @return head The in-memory pointer to the reverse-linked traversal steps; zero means empty.
-    /// @return totalX64 The summed closing capacity, scaled by 2^64.
     function _walk(PoolId poolId, uint160 bound, bool down) private view returns (uint256 head, uint256 totalX64) {
         Cursor memory cursor = _cursor(poolId);
         BitmapCache memory bitmap;
@@ -273,19 +231,12 @@ library PerpUtilizationLogic {
     }
 
     /// @dev Reads the pool state used to start a virtual traversal.
-    /// @param poolId The market's Uniswap V4 pool ID.
-    /// @return cursor The current pool price, tick, and active liquidity.
     function _cursor(PoolId poolId) private view returns (Cursor memory cursor) {
         (cursor.price, cursor.tick,,) = StateLibrary.getSlot0(POOL_MANAGER, poolId);
         cursor.liquidity = StateLibrary.getLiquidity(POOL_MANAGER, poolId);
     }
 
     /// @dev Distributes a utilization reward through fee growth on eligible segments without mutating the pool.
-    /// @param s The market storage to update.
-    /// @param poolId The market's Uniswap V4 pool ID.
-    /// @param bound The traversal's terminal square root price, scaled by 2^96.
-    /// @param down Whether to traverse toward lower prices.
-    /// @param reward The USDC reward allocated across eligible closing capacity.
     function _distribute(PerpStorage storage s, PoolId poolId, uint160 bound, bool down, uint256 reward) private {
         (uint256 head, uint256 totalX64) = _walk(poolId, bound, down);
         if (totalX64 == 0) return;
@@ -311,31 +262,17 @@ library PerpUtilizationLogic {
     }
 
     /// @dev Converts a segment's capacity-weighted reward to X128 fee growth, rounding down.
-    /// @param segment The constant-liquidity segment to evaluate.
-    /// @param reward The USDC reward allocated across eligible closing capacity.
-    /// @param totalX64 The total eligible closing capacity, scaled by 2^64.
-    /// @return The segment fee growth, scaled by 2^128.
     function _growth(Segment memory segment, uint256 reward, uint256 totalX64) private pure returns (uint256) {
         if (segment.liquidity == 0 || segment.capacityX64 == 0) return 0;
         return reward.fullMulDiv(segment.capacityX64, totalX64).fullMulDiv(Q128, segment.liquidity);
     }
 
-    /// @dev Tests whether a square root price lies inside the cached band, including both boundaries.
-    /// @param price The square root price to test, scaled by 2^96.
-    /// @param band The cached utilization square root price bounds.
-    /// @return Whether the price is within the band.
+    /// @dev Requires a nonempty band and includes both price boundaries.
     function _inside(uint160 price, UtilizationBand memory band) private pure returns (bool) {
         return band.lower < band.upper && price >= band.lower && price <= band.upper;
     }
 
     /// @dev Previews utilization fee growth allocated inside the requested maker range.
-    /// @param poolId The market's Uniswap V4 pool ID.
-    /// @param bound The traversal's terminal square root price, scaled by 2^96.
-    /// @param down Whether to traverse toward lower prices.
-    /// @param reward The USDC reward allocated across eligible closing capacity.
-    /// @param lower The lower square root price, scaled by 2^96.
-    /// @param upper The upper square root price, scaled by 2^96.
-    /// @return growth The additional fee growth inside the maker range, scaled by 2^128.
     function _preview(PoolId poolId, uint160 bound, bool down, uint256 reward, uint160 lower, uint160 upper)
         private
         view

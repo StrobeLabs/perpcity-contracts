@@ -138,8 +138,6 @@ contract PerpGuardHook is IPerpGuardHook {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Requires `sender` to be the Perp registered for `key`.
-    /// @param sender The caller that requested the pool operation.
-    /// @param key The pool key used to look up the registered Perp.
     function _checkAuthorized(address sender, PoolKey calldata key) internal view {
         require(sender == perps[key.toId()], UnauthorizedPoolAction());
     }

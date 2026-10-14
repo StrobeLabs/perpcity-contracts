@@ -41,10 +41,6 @@ contract Pricing is IPricing, Ownable {
     /// @notice Sets the maximum premium the mark may carry over the index.
     /// @dev Applies from the next mark calculation, so it also reprices health and liquidation eligibility for
     /// positions that are already open. Emits {MaxPremiumRatioSet}.
-    ///
-    /// Requirements:
-    /// - The caller must be the module owner; the premium fraction must be below 1e18.
-    ///
     /// @param newMaxPremiumRatio WAD-scaled premium fraction, strictly below WAD.
     function setMaxPremiumRatio(uint256 newMaxPremiumRatio) external onlyOwner {
         _setMaxPremiumRatio(newMaxPremiumRatio);
@@ -77,7 +73,6 @@ contract Pricing is IPricing, Ownable {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Requires a premium bound below 100%, stores it, and emits the update event.
-    /// @param newMaxPremiumRatio The maximum absolute mark premium relative to index, scaled by 1e18.
     function _setMaxPremiumRatio(uint256 newMaxPremiumRatio) internal {
         require(newMaxPremiumRatio < WAD, MaxPremiumRatioTooHigh());
         maxPremiumRatio = newMaxPremiumRatio;

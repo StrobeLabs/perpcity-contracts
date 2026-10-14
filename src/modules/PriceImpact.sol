@@ -41,10 +41,6 @@ contract PriceImpact is IPriceImpact, Ownable {
     /// @notice Updates the symmetric price impact bound.
     /// @dev Applies from the next swap. Tightening below the current AMM/mark divergence does not strand the
     /// market, because the convergence relaxation still admits swaps toward the mark. Emits {PriceImpactBoundSet}.
-    ///
-    /// Requirements:
-    /// - The caller must be the module owner; the relative bound must be below 1e18.
-    ///
     /// @param newPriceImpactBound The new bound, WAD-scaled, strictly below WAD.
     function setPriceImpactBound(uint256 newPriceImpactBound) external onlyOwner {
         _setPriceImpactBound(newPriceImpactBound);
@@ -72,7 +68,6 @@ contract PriceImpact is IPriceImpact, Ownable {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Requires a bound below 100%, stores it, and emits the update event.
-    /// @param newPriceImpactBound The maximum relative deviation from mark, scaled by 1e18.
     function _setPriceImpactBound(uint256 newPriceImpactBound) internal {
         require(newPriceImpactBound < WAD, PriceImpactBoundTooHigh());
         priceImpactBound = newPriceImpactBound;

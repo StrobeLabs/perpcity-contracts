@@ -210,16 +210,12 @@ contract WithdrawalController is IWithdrawalController {
                                       PRIVATE
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @dev Claim readiness derives from the market's CURRENT window, so guardian increases apply retroactively to
-    /// pending claims.
-    ///
-    /// @param createdAt The claim creation timestamp in seconds.
-    /// @return Whether the current challenge window has elapsed.
+    /// @dev Uses the current challenge window, so increases also delay pending claims.
     function _matured(uint48 createdAt) private view returns (bool) {
         return block.timestamp >= uint256(createdAt) + uint256(challengeWindow);
     }
 
-    /// @dev Accrues refill up to now, saturating at capacity. Unused refill never accumulates beyond it.
+    /// @dev Refills instant capacity to the current timestamp, saturating at the configured capacity.
     function _refresh() private {
         uint256 refilled = uint256(rateLimit.available) + (block.timestamp - uint256(rateLimit.lastUpdated))
             * uint256(rateLimit.refillPerSecond);
@@ -227,11 +223,7 @@ contract WithdrawalController is IWithdrawalController {
         rateLimit.lastUpdated = uint48(block.timestamp);
     }
 
-    /// @dev Callers must _refresh() first so accrual runs under the old configuration; availability is then clamped
-    /// so it never exceeds the new capacity.
-    ///
-    /// @param newCapacity The new instant-payout capacity in USDC decimals.
-    /// @param newRefillPerSecond The new capacity restored per second, in USDC decimals.
+    /// @dev Call _refresh first to accrue under the old configuration; clamp availability to the new capacity.
     function _setRateLimit(uint128 newCapacity, uint128 newRefillPerSecond) private {
         rateLimit.capacity = newCapacity;
         rateLimit.refillPerSecond = newRefillPerSecond;

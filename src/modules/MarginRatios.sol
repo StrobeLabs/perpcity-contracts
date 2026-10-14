@@ -115,10 +115,6 @@ contract MarginRatios is IMarginRatios, Ownable {
 
     /// @notice Cancels the pending maker update without changing the active tuple.
     /// @dev Emits {MakerMarginRatiosCancelled}.
-    ///
-    /// Requirements:
-    /// - The caller must be the module owner.
-    /// - A pending update must exist for this side.
     function cancelMakerMarginRatios() external onlyOwner {
         PendingRatios memory pending = pendingMakerRatios;
         require(pending.executableAt != 0, NoPendingUpdate());
@@ -128,10 +124,6 @@ contract MarginRatios is IMarginRatios, Ownable {
 
     /// @notice Cancels the pending taker update without changing the active tuple.
     /// @dev Emits {TakerMarginRatiosCancelled}.
-    ///
-    /// Requirements:
-    /// - The caller must be the module owner.
-    /// - A pending update must exist for this side.
     function cancelTakerMarginRatios() external onlyOwner {
         PendingRatios memory pending = pendingTakerRatios;
         require(pending.executableAt != 0, NoPendingUpdate());
@@ -142,11 +134,6 @@ contract MarginRatios is IMarginRatios, Ownable {
     /// @notice Schedules a complete maker tuple to activate after the update delay.
     /// @dev The ratios must satisfy init > liq > backstop. Reverts while another maker update is pending. Emits
     /// {MakerMarginRatiosScheduled}.
-    ///
-    /// Requirements:
-    /// - The caller must be the module owner.
-    /// - No update may already be pending for this side; ratios must satisfy `init > liq > backstop`.
-    ///
     /// @param newRatios The new margin-ratio tuple, scaled by 1e6.
     function scheduleMakerMarginRatios(Ratios calldata newRatios) external onlyOwner {
         uint48 executableAt = _schedule(pendingMakerRatios, newRatios);
@@ -156,11 +143,6 @@ contract MarginRatios is IMarginRatios, Ownable {
     /// @notice Schedules a complete taker tuple to activate after the update delay.
     /// @dev The ratios must satisfy init > liq > backstop. Reverts while another taker update is pending. Emits
     /// {TakerMarginRatiosScheduled}.
-    ///
-    /// Requirements:
-    /// - The caller must be the module owner.
-    /// - No update may already be pending for this side; ratios must satisfy `init > liq > backstop`.
-    ///
     /// @param newRatios The new margin-ratio tuple, scaled by 1e6.
     function scheduleTakerMarginRatios(Ratios calldata newRatios) external onlyOwner {
         uint48 executableAt = _schedule(pendingTakerRatios, newRatios);
@@ -174,9 +156,6 @@ contract MarginRatios is IMarginRatios, Ownable {
     /// @notice Activates the matured pending maker tuple atomically. Callable by anyone so activation does not
     /// depend on owner availability.
     /// @dev Emits {MakerMarginRatiosExecuted}.
-    ///
-    /// Requirements:
-    /// - The pending update must exist and its delay must have elapsed; anyone may execute it.
     function executeMakerMarginRatios() external {
         PendingRatios memory pending = pendingMakerRatios;
         _checkExecutable(pending);
@@ -188,9 +167,6 @@ contract MarginRatios is IMarginRatios, Ownable {
     /// @notice Activates the matured pending taker tuple atomically. Callable by anyone so activation does not
     /// depend on owner availability.
     /// @dev Emits {TakerMarginRatiosExecuted}.
-    ///
-    /// Requirements:
-    /// - The pending update must exist and its delay must have elapsed; anyone may execute it.
     function executeTakerMarginRatios() external {
         PendingRatios memory pending = pendingTakerRatios;
         _checkExecutable(pending);
@@ -218,22 +194,17 @@ contract MarginRatios is IMarginRatios, Ownable {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Requires a pending margin-ratio update whose delay has elapsed.
-    /// @param pending The scheduled margin-ratio update.
     function _checkExecutable(PendingRatios memory pending) internal view {
         require(pending.executableAt != 0, NoPendingUpdate());
         require(block.timestamp >= pending.executableAt, UpdateNotReady());
     }
 
     /// @dev Requires strictly ordered initial, liquidation, and backstop margin ratios.
-    /// @param ratios The margin-ratio tuple, scaled by 1e6.
     function _checkOrdering(Ratios memory ratios) internal pure {
         require(ratios.init > ratios.liq && ratios.liq > ratios.backstop, InvalidMarginRatios());
     }
 
     /// @dev Validates and records a new ratio update, reverting if another update is already pending.
-    /// @param pending The scheduled margin-ratio update.
-    /// @param newRatios The new margin-ratio tuple, scaled by 1e6.
-    /// @return executableAt The earliest execution timestamp in seconds.
     function _schedule(PendingRatios storage pending, Ratios calldata newRatios)
         internal
         returns (uint48 executableAt)
@@ -246,7 +217,6 @@ contract MarginRatios is IMarginRatios, Ownable {
     }
 
     /// @dev Validates and activates the maker margin-ratio tuple.
-    /// @param newRatios The new margin-ratio tuple, scaled by 1e6.
     function _setMakerMarginRatios(Ratios memory newRatios) internal {
         _checkOrdering(newRatios);
         makerRatios = newRatios;
@@ -254,7 +224,6 @@ contract MarginRatios is IMarginRatios, Ownable {
     }
 
     /// @dev Validates and activates the taker margin-ratio tuple.
-    /// @param newRatios The new margin-ratio tuple, scaled by 1e6.
     function _setTakerMarginRatios(Ratios memory newRatios) internal {
         _checkOrdering(newRatios);
         takerRatios = newRatios;

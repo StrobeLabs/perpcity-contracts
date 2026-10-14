@@ -34,10 +34,6 @@ library PerpMakerLogic {
     using SafeCastLib for *;
 
     /// @dev Opens a maker range after checking liquidity, admission, and physical closing capacity.
-    /// @param s The market storage to update.
-    /// @param poolId The market's Uniswap V4 pool ID.
-    /// @param p The requested position action.
-    /// @return posId The newly allocated position ID.
     function openMaker(PerpStorage storage s, PoolId poolId, OpenMakerParams calldata p)
         external
         returns (uint256 posId)
@@ -106,14 +102,8 @@ library PerpMakerLogic {
         );
     }
 
-    /// @dev Settles and adjusts maker liquidity or margin, converting residual perp exposure to a taker on full
-    /// removal.
-    ///
-    /// @param s The market storage to update.
-    /// @param poolId The market's Uniswap V4 pool ID.
-    /// @param p The requested position action.
-    /// @param owner The recorded position owner and payout authority.
-    /// @return burn Whether the caller must clear the position owner.
+    /// @dev Settles and adjusts maker liquidity or margin. Full removal converts residual perp exposure to a
+    /// taker; returns true only when the position closes entirely.
     function adjustMaker(PerpStorage storage s, PoolId poolId, AdjustMakerParams calldata p, address owner)
         external
         returns (bool burn)
@@ -268,11 +258,6 @@ library PerpMakerLogic {
 
     /// @dev Rewrites `posId`'s maker ticks and liquidity without minting a new id. Final liquidity must be nonzero;
     /// convert/close is not taken mid-move. Physical capacity is checked on the net remove+add.
-    ///
-    /// @param s The market storage to update.
-    /// @param poolId The market's Uniswap V4 pool ID.
-    /// @param p The requested position action.
-    /// @param owner The recorded position owner and payout authority.
     function moveMaker(PerpStorage storage s, PoolId poolId, MoveMakerParams calldata p, address owner) external {
         require(p.liquidity != 0, Errors.ZeroLiquidity());
         require(p.tickLower >= MIN_TICK && p.tickUpper <= MAX_TICK, Errors.TicksOutOfBounds());
@@ -378,10 +363,6 @@ library PerpMakerLogic {
     }
 
     /// @dev Deletes funding and fee checkpoints for range boundaries no longer initialized in the pool.
-    /// @param s The market storage to update.
-    /// @param poolId The market's Uniswap V4 pool ID.
-    /// @param tickA The first tick to clean up.
-    /// @param tickB The second tick to clean up.
     function deleteTicks(PerpStorage storage s, PoolId poolId, int24 tickA, int24 tickB) internal {
         if (!_isTickInitialized(poolId, tickA)) {
             delete s.ticks[tickA];
@@ -395,16 +376,11 @@ library PerpMakerLogic {
     }
 
     /// @dev Preserve the minimum whole-perp contribution required for liquidity additions.
-    /// @param cap The closing-capacity contribution of the liquidity addition.
     function _checkCapacityIncrement(Capacity memory cap) private pure {
         require(cap.long != 0 || cap.short != 0, Errors.ZeroCapacity());
     }
 
     /// @dev Checks maximum amounts on liquidity additions and minimum amounts on removals.
-    /// @param liqDelta The signed maker liquidity change.
-    /// @param delta The signed perp and USD accounting balances.
-    /// @param amt0Limit The bound on the absolute perp amount exchanged.
-    /// @param amt1Limit The maximum USD paid on a buy or minimum USD received on a sell.
     function _checkMakerAmountLimits(int128 liqDelta, Delta delta, uint256 amt0Limit, uint256 amt1Limit) private pure {
         if (liqDelta > 0) {
             require(delta.amount1().abs() <= amt1Limit && delta.amount0().abs() <= amt0Limit, Errors.MaxAmtExceeded());
@@ -414,9 +390,6 @@ library PerpMakerLogic {
     }
 
     /// @dev Initializes funding and fee outside-growth checkpoints for a newly used tick.
-    /// @param s The market storage to update.
-    /// @param tick The tick at which to query or checkpoint the pool.
-    /// @param currentTick The pool's current tick.
     function _initTick(PerpStorage storage s, int24 tick, int24 currentTick) private {
         if (tick <= currentTick) {
             s.ticks[tick].cumlFundingOppX96 = s.cumls.fundingX96;
@@ -428,9 +401,6 @@ library PerpMakerLogic {
     }
 
     /// @dev Tests whether the pool tick has nonzero gross liquidity.
-    /// @param poolId The market's Uniswap V4 pool ID.
-    /// @param tick The tick at which to query or checkpoint the pool.
-    /// @return Whether the tick has nonzero gross pool liquidity.
     function _isTickInitialized(PoolId poolId, int24 tick) private view returns (bool) {
         (uint128 tickLowerLiquidityGrossBefore,) = StateLibrary.getTickLiquidity(POOL_MANAGER, poolId, tick);
         return tickLowerLiquidityGrossBefore > 0;
@@ -439,13 +409,6 @@ library PerpMakerLogic {
     /// @dev Debits old maker geometry and credits new geometry, then checks OI coverage once. Used by moveMaker so
     /// a remove-then-add does not revert on intermediate coverage mid-move when intermediate coverage dips. Clear
     /// rotation residue if the removal emptied the maker book before replacement liquidity was added.
-    ///
-    /// @param s The market storage to update.
-    /// @param removeLongX64 The old range's above-price perp contribution, scaled by 2^64.
-    /// @param removeShortX64 The old range's below-price perp contribution, scaled by 2^64.
-    /// @param addLongX64 The new range's above-price perp contribution, scaled by 2^64.
-    /// @param addShortX64 The new range's below-price perp contribution, scaled by 2^64.
-    /// @param removedLastMaker Whether removing the old range emptied the maker book.
     function _updatePhysicalCapacityNet(
         PerpStorage storage s,
         uint256 removeLongX64,

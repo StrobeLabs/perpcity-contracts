@@ -597,32 +597,19 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
                                  POSITION OWNERSHIP
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @dev The ownership mapping is the canonical active-position existence check. Existence is never inferred
-    /// from maker liquidity, taker exposure, margin, or other economic fields: valid positions can temporarily hold
-    /// zero-valued fields, and conversion changes which detail structure is populated.
-    ///
-    /// @param posId The position ID.
-    /// @return Whether an active position owner is recorded.
+    /// @dev Uses the ownership record as the existence check; economic fields may be zero on an active position.
     function _positionExists(uint256 posId) private view returns (bool) {
         return positionOwner[posId] != address(0);
     }
 
-    /// @dev Loads a position's recorded owner, reverting for nonexistent positions so every entry point reports
-    /// PositionDoesNotExist consistently before any authorization or position-type check.
-    ///
-    /// @param posId The position ID.
-    /// @return posOwner The nonzero owner of the active position.
+    /// @dev Returns the recorded owner, reverting with PositionDoesNotExist before authorization or type checks.
     function _positionOwner(uint256 posId) private view returns (address posOwner) {
         posOwner = positionOwner[posId];
         require(posOwner != address(0), Errors.PositionDoesNotExist());
     }
 
-    /// @dev Single write path for every ownership transition (open, full close, full liquidation, backstop
-    /// reassignment) so each one emits the canonical ownership-indexing event.
-    ///
-    /// @param posId The position ID.
-    /// @param oldOwner The previously recorded position owner.
-    /// @param newOwner The new position owner; zero clears the active position.
+    /// @dev Records every open, close, liquidation, or backstop ownership transition through one event-emitting
+    /// path.
     function _updatePositionOwner(uint256 posId, address oldOwner, address newOwner) private {
         positionOwner[posId] = newOwner;
         emit PositionOwnerUpdated(posId, oldOwner, newOwner);
@@ -633,14 +620,11 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Requires the current timestamp to be at or before the supplied deadline.
-    /// @param deadline The latest accepted block timestamp in seconds.
     function _checkDeadline(uint64 deadline) private view {
         require(block.timestamp <= deadline, Errors.DeadlineExpired());
     }
 
     /// @dev Rejects an increase in absolute perp exposure or a flip through zero to the opposite side.
-    /// @param positionPreDelta The signed perp balance before the action.
-    /// @param delta The signed perp adjustment.
     function _checkReduceOnly(int128 positionPreDelta, int256 delta) private pure {
         int256 positionPostDelta = int256(positionPreDelta) + delta;
 
@@ -657,7 +641,6 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
     }
 
     /// @dev Requires the supplied margin to fit the signed collateral-transfer representation.
-    /// @param margin The available position margin in USDC decimals.
     function _validateMarginInput(uint128 margin) private pure {
         require(margin <= uint128(type(int128).max), Errors.MarginTooHigh());
     }

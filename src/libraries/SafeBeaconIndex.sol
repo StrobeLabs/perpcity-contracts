@@ -12,10 +12,8 @@ import {Errors} from "./Errors.sol";
 library SafeBeaconIndex {
     using SafeCastLib for uint256;
 
-    /// @dev Reads a beacon index and rejects unreadable, stale, future-dated, or out-of-range observations.
-    /// @param beacon The index oracle to read.
-    /// @param latency The maximum observation age in seconds.
-    /// @return index The validated index, scaled by 2^96.
+    /// @dev Returns a Q96 index, requiring an observation no older than latency seconds. Rejects unreadable,
+    /// future-dated, stale, or out-of-domain observations.
     function read(IBeacon beacon, uint256 latency) internal view returns (uint128 index) {
         (bool success, bytes memory data) = address(beacon).staticcall(abi.encodeCall(IBeacon.index, ()));
 

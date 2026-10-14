@@ -30,13 +30,7 @@ library PerpLiquidationLogic {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Liquidates maker liquidity, reserving the residual taker buffer before paying a liquidation fee.
-    /// @param s The market storage to update.
-    /// @param poolId The market's Uniswap V4 pool ID.
-    /// @param posId The position ID.
-    /// @param owner The recorded position owner and payout authority.
-    /// @param liquidationFeeRecipient The recipient of the paid liquidation fee.
-    /// @param liquidityAmount The maker liquidity to liquidate.
-    /// @return burn Whether the caller must clear the position owner.
+    /// Returns true only on full close; conversion preserves the position owner.
     function liquidateMaker(
         PerpStorage storage s,
         PoolId poolId,
@@ -183,18 +177,8 @@ library PerpLiquidationLogic {
         PerpLogic.transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
     }
 
-    /// @dev The post-backstop gate requires full equity to satisfy the liquidation margin ratio, while liquidation
-    /// eligibility subtracts the prospective liquidation fee from equity first. A backstop near the accepted
-    /// minimum can therefore leave the received position immediately liquidatable in the next transaction.
-    /// Backstoppers who intend to keep the position should size marginIn to clear the liquidation margin ratio plus
-    /// the full-size liquidation fee (or restore to the initial margin ratio); the gate here is a floor, not a
-    /// safety guarantee.
-    ///
-    /// @param s The market storage to update.
-    /// @param poolId The market's Uniswap V4 pool ID.
-    /// @param posId The position ID.
-    /// @param marginIn The USDC margin supplied by the backstopper.
-    /// @param posRecipient The position owner after the backstop.
+    /// @dev Restores full equity to the live liquidation ratio. Liquidation eligibility subtracts the nominal fee,
+    /// so a minimally restored position can remain immediately liquidatable.
     function backstopMaker(PerpStorage storage s, PoolId poolId, uint256 posId, uint128 marginIn, address posRecipient)
         external
     {
@@ -250,24 +234,9 @@ library PerpLiquidationLogic {
                                        TAKER
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @dev Eligibility deliberately subtracts only the deterministic liquidation fee from equity. The forced close
-    /// additionally charges swap fees on the closed volume and realizes slippage — both from position margin — so
-    /// recognition lags a fee-inclusive measure by up to the total swap-fee rate times value, and the realized
-    /// equity is lower than the gate implies. Slippage is unknowable at gate time, so the gate cannot be exact; the
-    /// liquidation margin ratio is the buffer that must absorb all closing costs (see IMarginRatios). The paid fee
-    /// is min(nominal, max(post-slice equity − worst-case remainder close, 0)). The close is the adverse edge of
-    /// the price-impact band, and the fee rate is the module maximum plus the protocol-fee cap. A full close has no
-    /// remainder, so the reserve is zero. Partial `healthImproved` scores the equity-capped nominal fee. A reserve
-    /// that zeros the payout does not waive the freeze when post-slice equity still covers that fee. Negative
-    /// equity scores a zero fee, so an underwater partial that improves the loss ratio can still reduce exposure.
-    ///
-    /// @param s The market storage to update.
-    /// @param poolId The market's Uniswap V4 pool ID.
-    /// @param posId The position ID.
-    /// @param owner The recorded position owner and payout authority.
-    /// @param liquidationFeeRecipient The recipient of the paid liquidation fee.
-    /// @param perpAmount The absolute perp amount to liquidate.
-    /// @return burn Whether the caller must clear the position owner.
+    /// @dev Eligibility deducts the nominal fee, while execution also pays swap fees and slippage. The paid fee
+    /// cannot consume the worst-case remainder-close reserve; full closes reserve nothing. Partial health
+    /// improvement still scores the equity-capped nominal fee even if the reserve zeros its payout.
     function liquidateTaker(
         PerpStorage storage s,
         PoolId poolId,
@@ -361,18 +330,9 @@ library PerpLiquidationLogic {
         PerpLogic.transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
     }
 
-    /// @dev Equity a later close of the remainder can consume at the adverse edge of the band. Shorts buy at
-    /// `sqrtMax`; longs sell at `sqrtMin`. The fee is `maxSwapFeeE6`, clamped to 100%, on that quote. A favorable
-    /// edge floors at zero. The quote rounds against the position (up for shorts, down for longs) and the fee
-    /// rounds up, so a fill inside the band can exceed the reserve only by the per-segment rounding of the swap's
-    /// own fees.
-    ///
-    /// @param amount0 The signed perp exposure of the remaining taker position.
-    /// @param valAtMark The remaining position value at mark, in USDC decimals.
-    /// @param sqrtMin The lower execution square root price, scaled by 2^96.
-    /// @param sqrtMax The upper execution square root price, scaled by 2^96.
-    /// @param maxSwapFeeE6 The maximum aggregate swap-fee rate, including protocol fees, scaled by 1e6.
-    /// @return The worst-case cost of closing the remainder, in USDC decimals.
+    /// @dev Reserves the remainder's adverse-edge close: shorts buy at sqrtMax, longs sell at sqrtMin, with
+    /// maxSwapFeeE6 capped at 100%. Quote and fee round against the position; favorable cost floors at zero.
+    /// Per-segment fee rounding can still exceed this aggregate reserve.
     function takerCloseReserve(
         int128 amount0,
         uint256 valAtMark,
@@ -391,18 +351,8 @@ library PerpLiquidationLogic {
         return (edgeLoss + fee.toInt256()).max(int256(0)).toUint256();
     }
 
-    /// @dev The post-backstop gate requires full equity to satisfy the liquidation margin ratio, while liquidation
-    /// eligibility subtracts the prospective liquidation fee from equity first. A backstop near the accepted
-    /// minimum can therefore leave the received position immediately liquidatable in the next transaction.
-    /// Backstoppers who intend to keep the position should size marginIn to clear the liquidation margin ratio plus
-    /// the full-size liquidation fee (or restore to the initial margin ratio); the gate here is a floor, not a
-    /// safety guarantee.
-    ///
-    /// @param s The market storage to update.
-    /// @param poolId The market's Uniswap V4 pool ID.
-    /// @param posId The position ID.
-    /// @param marginIn The USDC margin supplied by the backstopper.
-    /// @param posRecipient The position owner after the backstop.
+    /// @dev Restores full equity to the live liquidation ratio. Liquidation eligibility subtracts the nominal fee,
+    /// so a minimally restored position can remain immediately liquidatable.
     function backstopTaker(PerpStorage storage s, PoolId poolId, uint256 posId, uint128 marginIn, address posRecipient)
         external
     {
@@ -439,11 +389,6 @@ library PerpLiquidationLogic {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Partial-liq improvement is an exact signed equity/value ratio, not a 1e6-bucket compare.
-    /// @param equityBefore The pre-action equity in USDC decimals.
-    /// @param valBefore The pre-action position value in USDC decimals.
-    /// @param equityAfter The post-action equity in USDC decimals.
-    /// @param valAfter The post-action position value in USDC decimals.
-    /// @return Whether the remaining position's signed equity-to-value ratio improved.
     function healthImproved(int256 equityBefore, uint256 valBefore, int256 equityAfter, uint256 valAfter)
         internal
         pure
@@ -463,9 +408,6 @@ library PerpLiquidationLogic {
     }
 
     /// @dev Consumes insurance against negative equity and records any uncovered loss as bad debt.
-    /// @param s The market storage to update.
-    /// @param equity The position equity in USDC decimals.
-    /// @return remainingEquity The nonnegative equity remaining after any bad-debt accounting.
     function accountBadDebt(PerpStorage storage s, int256 equity) internal returns (uint256 remainingEquity) {
         if (equity >= 0) return equity.toUint256();
         remainingEquity = 0;

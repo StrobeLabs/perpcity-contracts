@@ -18,10 +18,6 @@ library PerpFundingLogic {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Returns the quantized perp inventory per unit of liquidity at a price clamped to the range.
-    /// @param sqrtPrice The square root price, scaled by 2^96.
-    /// @param sqrtLower The range's lower square root price, scaled by 2^96.
-    /// @param sqrtUpper The range's upper square root price, scaled by 2^96.
-    /// @return The perp inventory per liquidity unit, scaled by 2^96.
     function inventoryPerLiquidityX96(uint160 sqrtPrice, uint160 sqrtLower, uint160 sqrtUpper)
         internal
         pure
@@ -32,8 +28,6 @@ library PerpFundingLogic {
     }
 
     /// @dev Returns the floored reciprocal square root price, scaled by 2^96.
-    /// @param sqrtPriceX96 The square root price, scaled by 2^96.
-    /// @return The reciprocal square root price, scaled by 2^96.
     function inverseSqrtPriceX96(uint160 sqrtPriceX96) internal pure returns (int256) {
         return (Q192 / sqrtPriceX96).toInt256();
     }
@@ -43,21 +37,12 @@ library PerpFundingLogic {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Adds a raw perp-balance change to the aggregate funded base.
-    /// @param state The aggregate funded base, maker inventory, and liquidity.
-    /// @param perpDelta The signed perp amount; positive is long and negative is short.
     function changeBase(FundingState storage state, int128 perpDelta) internal {
         state.baseX96 += int256(perpDelta) * INT_Q96;
     }
 
-    /// @dev Settle the old position before calling. Books the raw perp delta V4 settled and the exact inventory the
-    /// liquidity moved; their rounding gap is dust the correction socializes across makers.
-    ///
-    /// @param state The aggregate funded base, maker inventory, and liquidity.
-    /// @param sqrtPrice The square root price, scaled by 2^96.
-    /// @param sqrtLower The range's lower square root price, scaled by 2^96.
-    /// @param sqrtUpper The range's upper square root price, scaled by 2^96.
-    /// @param liquidityDelta The signed maker liquidity change.
-    /// @param perpDelta The signed perp amount; positive is long and negative is short.
+    /// @dev Settle the position first. Books V4's raw perp delta and quantized inventory separately; their rounding
+    /// gap is socialized through funding correction.
     function changeLiquidity(
         FundingState storage state,
         uint160 sqrtPrice,
@@ -74,10 +59,6 @@ library PerpFundingLogic {
     }
 
     /// @dev Exact change in the quantized inventory basis over a swap segment with constant liquidity.
-    /// @param sqrtBefore The pre-swap square root price, scaled by 2^96.
-    /// @param sqrtAfter The post-swap square root price, scaled by 2^96.
-    /// @param liquidity The liquidity used for the calculation.
-    /// @return The change in aggregate inventory, scaled by 2^96.
     function inventoryChangeX96(uint160 sqrtBefore, uint160 sqrtAfter, uint128 liquidity)
         internal
         pure
@@ -90,16 +71,8 @@ library PerpFundingLogic {
                                       ACCRUAL
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @dev Updates in-memory funding integrals and spreads unpaired exposure over all maker liquidity.
-    ///
-    /// Notes:
-    /// - The inventory basis is `2^192 / sqrtPrice`, quantized once and linear in liquidity.
-    /// - Both correction divisions round toward positive assessments; no positions are iterated.
-    ///
-    /// @param state The aggregate funded base, maker inventory, and liquidity.
-    /// @param cumls The market cumulatives used for settlement.
-    /// @param fundingAccruedX96 The interval's signed funding per perp atom, scaled by 2^96.
-    /// @param sqrtPrice The square root price, scaled by 2^96.
+    /// @dev Updates the supplied memory cumulatives using the quantized 2^192 / sqrtPrice inventory basis. Both
+    /// correction divisions round toward positive assessments across all maker liquidity.
     function accrue(FundingState memory state, Cumulatives memory cumls, int256 fundingAccruedX96, uint160 sqrtPrice)
         internal
         pure

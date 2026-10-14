@@ -85,8 +85,6 @@ contract PerpFactory is IPerpFactory {
 
     /// @dev Requires a deployed UUPS implementation. The code check comes first: proxiableUUID on a codeless
     /// address reverts while decoding, outside the try/catch.
-    ///
-    /// @param implementation The deployed UUPS implementation for new markets.
     function _setPerpImplementation(address implementation) internal {
         require(implementation.code.length != 0, NotAContract());
         try IERC1822Proxiable(implementation).proxiableUUID() returns (bytes32 slot) {
