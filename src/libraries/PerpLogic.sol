@@ -125,11 +125,9 @@ library PerpLogic {
         SwapResult memory sr;
         int256 closeQuote;
         if (oldPerpBalance != 0 && newPerpBalance != 0 && (oldPerpBalance < 0) != (newPerpBalance < 0)) {
-            // A flip closes to zero, then opens the new side, so the closed position's quote is exact. The second
-            // swap restarts the tick walk from the post-close pool but keeps the pre-trade spots, so both hops quote
-            // fees as one swap would. Its price-impact check is anchored at the intermediate price, which lies
-            // between the pre-trade anchor and the final price, so it admits exactly the final prices a single swap
-            // would.
+            // Close first to realize the old side's exact quote, then open the new side from the post-close pool.
+            // Both legs quote rates from the pre-trade prices but round fees independently. The second leg's
+            // price-impact anchor advances to the intermediate pool price.
             SwapResult memory closeSr = PerpAmmLogic.swap(s, poolId, -int256(oldPerpBalance), snap, false);
             closeQuote = closeSr.delta.amount1();
             (snap.tick, snap.sqrtAmmPrice,) = PerpAmmLogic.poolState(poolId);

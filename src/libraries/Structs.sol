@@ -501,7 +501,7 @@ struct AdjustMakerParams {
 /// @param posId The existing position ID.
 /// @param tickLower The inclusive lower tick of the maker range.
 /// @param tickUpper The exclusive upper tick of the maker range.
-/// @param liquidity The replacement range's final liquidity; must be nonzero.
+/// @param liquidity The replacement range's final liquidity; must be nonzero and fit int128.
 /// @param removeAmt0Min The minimum absolute perp amount returned by removing the old range.
 /// @param removeAmt1Min The minimum absolute USD amount returned by removing the old range.
 /// @param addAmt0Max The maximum absolute perp amount used to add the replacement range.
@@ -524,7 +524,7 @@ struct MoveMakerParams {
 /// @notice Changes to an existing taker's margin and exposure.
 /// @param posId The existing position ID.
 /// @param marginDelta The USDC margin change; positive deposits and negative withdraws.
-/// @param perpDelta The signed perp amount; positive is long and negative is short.
+/// @param perpDelta The exposure change in perp atoms; positive buys and negative sells.
 /// @param amt1Limit The maximum USD amount paid or minimum USD amount received.
 /// @param maxTotalFee The maximum total swap fee in USDC decimals.
 /// @param reduceOnly Whether absolute exposure must not increase or flip side; checked before accrual.
@@ -544,7 +544,7 @@ struct AdjustTakerParams {
 /// @param margin The USDC collateral; must fit int128 for signed transfers.
 /// @param tickLower The inclusive lower tick of the maker range.
 /// @param tickUpper The exclusive upper tick of the maker range.
-/// @param liquidity The liquidity to add to the new range; must be nonzero.
+/// @param liquidity The liquidity to add to the new range; must be nonzero and fit int128.
 /// @param maxAmt0In The maximum absolute perp amount used to open the maker range.
 /// @param maxAmt1In The maximum absolute USD amount used to open the maker range.
 /// @param deadline The latest accepted block timestamp in seconds.
