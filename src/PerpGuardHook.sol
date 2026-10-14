@@ -10,22 +10,20 @@ import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/Pool
 
 import {IPerpGuardHook} from "./interfaces/IPerpGuardHook.sol";
 
-/// @dev OVERVIEW
-/// This contract is a Uniswap V4 hook that restricts pool actions to the Perp contract associated with the pool. A
-/// single hook instance is shared across all perp pools.
-///
-/// @dev SECURITY MODEL
-/// This hook only gates Uniswap V4 pool mutations by checking that the PoolManager sender is the registered Perp for
-/// the pool. It does not validate position health, accounting correctness, pricing, or module behavior.
-
+/// @title PerpGuardHook
+/// @notice See the documentation in {IPerpGuardHook}.
 contract PerpGuardHook is IPerpGuardHook {
+    /// @notice The factory authorized to initialize pools and register their Perp contracts.
     address public immutable PERP_FACTORY;
+    /// @notice The Perp authorized to mutate each registered pool; zero means unregistered.
     mapping(PoolId poolId => address perp) public perps;
 
     /*//////////////////////////////////////////////////////////////////////////
                                     CONSTRUCTOR
     //////////////////////////////////////////////////////////////////////////*/
 
+    /// @notice Binds the hook to its registering factory and validates its hook-permission address bits.
+    /// @param factory The factory allowed to initialize pools and register their Perp contracts.
     constructor(address factory) {
         PERP_FACTORY = factory;
         Hooks.validateHookPermissions(
@@ -53,6 +51,7 @@ contract PerpGuardHook is IPerpGuardHook {
                                     REGISTRATION
     //////////////////////////////////////////////////////////////////////////*/
 
+    /// @inheritdoc IPerpGuardHook
     function registerPerp(PoolKey calldata key, address perp) external override {
         require(msg.sender == PERP_FACTORY, UnauthorizedPoolAction());
 
@@ -67,11 +66,20 @@ contract PerpGuardHook is IPerpGuardHook {
                                   UNISWAP V4 HOOKS
     //////////////////////////////////////////////////////////////////////////*/
 
+    /// @notice Allows the factory to initialize a market pool.
+    /// @dev Reverts with `UnauthorizedPoolAction` unless `sender` is the configured factory.
+    /// @param sender The caller that requested pool initialization.
+    /// @return The selector acknowledging the initialization hook.
     function beforeInitialize(address sender, PoolKey calldata, uint160) external view returns (bytes4) {
         require(sender == PERP_FACTORY, UnauthorizedPoolAction());
         return IHooks.beforeInitialize.selector;
     }
 
+    /// @notice Restricts liquidity additions to the pool's registered Perp.
+    /// @dev Reverts with `UnauthorizedPoolAction` for any other `sender`.
+    /// @param sender The caller that requested the pool operation.
+    /// @param key The pool key used to look up the registered Perp.
+    /// @return The selector acknowledging the hook.
     function beforeAddLiquidity(address sender, PoolKey calldata key, ModifyLiquidityParams calldata, bytes calldata)
         external
         view
@@ -81,6 +89,11 @@ contract PerpGuardHook is IPerpGuardHook {
         return IHooks.beforeAddLiquidity.selector;
     }
 
+    /// @notice Restricts liquidity removals to the pool's registered Perp.
+    /// @dev Reverts with `UnauthorizedPoolAction` for any other `sender`.
+    /// @param sender The caller that requested the pool operation.
+    /// @param key The pool key used to look up the registered Perp.
+    /// @return The selector acknowledging the hook.
     function beforeRemoveLiquidity(address sender, PoolKey calldata key, ModifyLiquidityParams calldata, bytes calldata)
         external
         view
@@ -90,6 +103,13 @@ contract PerpGuardHook is IPerpGuardHook {
         return IHooks.beforeRemoveLiquidity.selector;
     }
 
+    /// @notice Restricts swaps to the pool's registered Perp.
+    /// @dev Reverts with `UnauthorizedPoolAction` for any other `sender`.
+    /// @param sender The caller that requested the pool operation.
+    /// @param key The pool key used to look up the registered Perp.
+    /// @return The selector acknowledging the hook.
+    /// @return Zero custom accounting delta.
+    /// @return Zero LP-fee override.
     function beforeSwap(address sender, PoolKey calldata key, SwapParams calldata, bytes calldata)
         external
         view
@@ -99,6 +119,11 @@ contract PerpGuardHook is IPerpGuardHook {
         return (IHooks.beforeSwap.selector, BeforeSwapDeltaLibrary.ZERO_DELTA, 0);
     }
 
+    /// @notice Restricts pool donations to the pool's registered Perp.
+    /// @dev Reverts with `UnauthorizedPoolAction` for any other `sender`.
+    /// @param sender The caller that requested the pool operation.
+    /// @param key The pool key used to look up the registered Perp.
+    /// @return The selector acknowledging the hook.
     function beforeDonate(address sender, PoolKey calldata key, uint256, uint256, bytes calldata)
         external
         view
@@ -112,6 +137,9 @@ contract PerpGuardHook is IPerpGuardHook {
                                       INTERNAL
     //////////////////////////////////////////////////////////////////////////*/
 
+    /// @dev Requires `sender` to be the Perp registered for `key`.
+    /// @param sender The caller that requested the pool operation.
+    /// @param key The pool key used to look up the registered Perp.
     function _checkAuthorized(address sender, PoolKey calldata key) internal view {
         require(sender == perps[key.toId()], UnauthorizedPoolAction());
     }

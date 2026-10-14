@@ -5,17 +5,18 @@ import {Ownable} from "solady/src/auth/Ownable.sol";
 
 import {IModuleRegistry} from "./interfaces/IModuleRegistry.sol";
 
-/// @dev OVERVIEW
-/// This contract is a registry of modules approved by Perp City. It is informational only: perps may still be created
-/// with modules that are not registered here.
-
+/// @title ModuleRegistry
+/// @notice See the documentation in {IModuleRegistry}.
 contract ModuleRegistry is IModuleRegistry, Ownable {
+    /// @inheritdoc IModuleRegistry
     mapping(Module => mapping(address => bool)) public override modules;
 
     /*//////////////////////////////////////////////////////////////////////////
                                     CONSTRUCTOR
     //////////////////////////////////////////////////////////////////////////*/
 
+    /// @notice Initializes the module registry owner.
+    /// @param owner The initial owner allowed to register and unregister modules.
     constructor(address owner) {
         _initializeOwner(owner);
     }
@@ -24,11 +25,13 @@ contract ModuleRegistry is IModuleRegistry, Ownable {
                                     REGISTRATION
     //////////////////////////////////////////////////////////////////////////*/
 
+    /// @inheritdoc IModuleRegistry
     function registerModule(Module moduleType, address module) external override onlyOwner {
         modules[moduleType][module] = true;
         emit ModuleRegistered(moduleType, module);
     }
 
+    /// @inheritdoc IModuleRegistry
     function unregisterModule(Module moduleType, address module) external override onlyOwner {
         modules[moduleType][module] = false;
         emit ModuleUnregistered(moduleType, module);

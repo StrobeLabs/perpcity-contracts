@@ -13,9 +13,8 @@ import {PerpLogic} from "./PerpLogic.sol";
 import {PerpUtilizationLogic} from "./PerpUtilizationLogic.sol";
 import {Cumulatives, Maker, MakerFunding, PerpStorage, Position, PositionPreview, Snapshot} from "./Structs.sol";
 
-/// @dev Read-only preview logic, split into its own linked library so it does not contribute to PerpLogic's
-/// deployed code size. It reuses PerpLogic's internal accrual and settlement helpers (inlined here), so previews
-/// and write-path settlement share the same math by construction.
+/// @title PerpPreviewLogic
+/// @notice Previews settled position state without modifying storage.
 library PerpPreviewLogic {
     using FixedPointMathLib for *;
     using SafeCastLib for *;
@@ -26,6 +25,11 @@ library PerpPreviewLogic {
     /// raw getters. Read-only: no state is modified. The liquidatable/backstoppable flags mirror the eligibility
     /// gates of liquidateMaker/liquidateTaker/backstop* at full size; an eligible action can still revert for
     /// unrelated reasons (physical capacity, price impact, USDC transfer failures).
+    ///
+    /// @param s The market storage to read.
+    /// @param poolId The market's Uniswap V4 pool ID.
+    /// @param posId The position ID.
+    /// @return pv The settled preview and current health flags.
     function previewPosition(PerpStorage storage s, PoolId poolId, uint256 posId)
         external
         view

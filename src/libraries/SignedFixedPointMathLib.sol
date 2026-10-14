@@ -12,25 +12,24 @@ library SignedFixedPointMathLib {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Returns `a * b > x * y` with 512-bit products.
+    /// @param a The first operand.
+    /// @param b The second operand.
+    /// @param x The first operand of the comparison product.
+    /// @param y The second operand of the comparison product.
+    /// @return Whether `a * b` is strictly greater than `x * y`.
     function fullMulGt(uint256 a, uint256 b, uint256 x, uint256 y) internal pure returns (bool) {
         return _fullMulCmp(a, b, x, y, false);
     }
 
-    /// @notice Returns `a * b / denominator` using signed rounding semantics.
-    /// @dev Computes the unsigned absolute result with FixedPointMathLib.fullMulDiv (which truncates the
-    /// magnitude toward zero), then reapplies the sign. Rounding is therefore symmetric around zero, NOT
-    /// floor/ceil:
-    /// - `roundUp == false` rounds toward zero (e.g. -2.5 -> -2); for negative results this is NOT floor
-    ///   (which would be -3), so it does not provide floor-style rounding toward negative infinity;
-    /// - `roundUp == true` rounds toward positive infinity for both signs.
-    /// Callers that require true floor rounding for negative results must adjust the result externally.
-    /// Reverts if `denominator` is zero or if the absolute result cannot fit in int256.
-    /// @param a The first signed integer.
-    /// @param b The second signed integer.
-    /// @param denominator The unsigned denominator.
-    /// @param roundUp If true, rounds toward positive infinity; if false, rounds toward zero (NOT floor for
-    /// negative results).
-    /// @return result The signed multiplication/division result.
+    /// @notice Calculates a signed full-precision product divided by an unsigned denominator.
+    /// @dev Reverts for a zero denominator or a magnitude that cannot fit in int256. Negative results round toward
+    /// zero in both modes; positive results round up only when requested.
+    ///
+    /// @param a The first signed factor.
+    /// @param b The second signed factor.
+    /// @param denominator The unsigned divisor.
+    /// @param roundUp Whether to round toward positive infinity; false truncates toward zero.
+    /// @return result The signed quotient.
     function sFullMulDiv(int256 a, int256 b, uint256 denominator, bool roundUp) internal pure returns (int256 result) {
         // Calculate on absolute values while tracking the sign of the final result.
         (uint256 unsignedA, uint256 unsignedB) = (FixedPointMathLib.abs(a), FixedPointMathLib.abs(b));
@@ -51,12 +50,24 @@ library SignedFixedPointMathLib {
                                       PRIVATE
     //////////////////////////////////////////////////////////////////////////*/
 
+    /// @dev Compares two unsigned 512-bit products, optionally accepting equality.
+    /// @param a The first operand.
+    /// @param b The second operand.
+    /// @param x The first operand of the comparison product.
+    /// @param y The second operand of the comparison product.
+    /// @param orEqual Whether equal products also satisfy the comparison.
+    /// @return Whether the product comparison holds.
     function _fullMulCmp(uint256 a, uint256 b, uint256 x, uint256 y, bool orEqual) private pure returns (bool) {
         (uint256 aHi, uint256 aLo) = _mul512(a, b);
         (uint256 xHi, uint256 xLo) = _mul512(x, y);
         return aHi > xHi || (aHi == xHi && (orEqual ? aLo >= xLo : aLo > xLo));
     }
 
+    /// @dev Computes the high and low limbs of an unsigned 512-bit product.
+    /// @param a The first operand.
+    /// @param b The second operand.
+    /// @return hi The most significant 256 bits of the product.
+    /// @return lo The least significant 256 bits of the product.
     function _mul512(uint256 a, uint256 b) private pure returns (uint256 hi, uint256 lo) {
         // 512-bit multiplication: the low word wraps by construction and the high word is recovered from mulmod.
         unchecked {

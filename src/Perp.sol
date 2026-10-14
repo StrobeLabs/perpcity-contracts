@@ -55,77 +55,13 @@ import {
     UtilizationBand
 } from "./libraries/Structs.sol";
 
-/// @dev OVERVIEW
-/// This contract manages a single perp market. It owns the market's persistent state, exposes the user and admin entry
-/// points, records position ownership, and implements the Uniswap V4 unlock callback used by PerpLogic. Most market
-/// accounting and risk logic is delegated to PerpLogic, where the perp mechanics are documented in detail.
-///
-/// @dev UNISWAP V4 INTEGRATION
-/// The market is backed by a dedicated Uniswap V4 pool. During maker, taker, liquidation, and settlement flows,
-/// PerpLogic calls the Uniswap V4 PoolManager through unlock(). This contract receives the unlock callback, performs
-/// the requested pool operation, and mints or burns PoolManager claim balances to settle accounting-token deltas.
-/// Donations do not go through unlock(): donate() moves USDC directly into insurance/bad-debt accounting and never
-/// touches the pool.
-///
-/// @dev MODULES
-/// Market behavior is parameterized by a set of configurable modules that define core perp behavior. These modules are
-/// trusted market configuration, and changes to them can materially affect market logic and position accounting. The
-/// module system and its mechanics are explained in more detail in PerpLogic.
-///
-/// @dev TRUST ASSUMPTIONS
-/// Modules are trusted market configuration. A malicious or misconfigured module can affect pricing, funding, fees,
-/// margin requirements, liquidation eligibility, and whether trades are accepted.
-///
-/// @dev BEACON MIGRATION
-/// setBeacon switches the index oracle. The new beacon is validated first. If the current beacon is readable,
-/// funding and utilization accrue on old-beacon state and the index EMA carries that history, converging to
-/// the new beacon over ~EMA window. If the current beacon cannot be read, funding and utilization still
-/// accrue using the incoming index as the spot observation, and BeaconRecoveryUsed is emitted. The admin is
-/// responsible (consistent with the module trust model) for only migrating between beacons with compatible
-/// scales and price levels, and for avoiding migrations during stressed markets, since an index jump distorts
-/// mark, funding, and health checks until the EMA converges.
-///
-/// @dev GOVERNED ADMIN
-/// Module addresses are changed by the market's governor - an external timelock (OpenZeppelin
-/// TimelockController for PerpCity markets), so scheduling, delay, and cancellation live there rather than
-/// in this contract. A selector may also be abdicated, permanently and irreversibly disabling that function
-/// for this market; that guarantee has no timelock equivalent, so it stays here. The EMA window and the
-/// beacon-staleness latency are instead owner-set (setEmaWindow / setLatency), immediate and untimelocked.
-///
-/// @dev UPGRADES
-/// Markets are ERC-1967 proxies of one locked Perp implementation (UUPS). The owner upgrades immediately through
-/// upgradeToAndCall; the governor can abdicate that selector to freeze the code. Former immutables live in proxy
-/// storage, and new implementations may only append fields to PerpStorage, which is declared last.
-///
-/// @dev FEES
-/// Creator and protocol fees accrue in this contract. Creator fees are governed by the fee module. The protocol fee is
-/// cached from the ProtocolFeeManager and can be refreshed with syncProtocolFee().
-///
-/// @dev DONATIONS
-/// donate() permanently contributes USDC to the market: bad debt is repaid first and any excess is credited to
-/// insurance. Donations are restricted to the market owner unless the owner enables permissionless donations.
-///
-/// @dev POSITION OWNERSHIP
-/// Positions are plain protocol records, not ERC-721 tokens. Each active position has exactly one owner recorded in
-/// positionOwner; the zero address means no active position exists for that ID, and IDs are monotonically increasing
-/// and never reused. Only the exact recorded owner may adjust a position; there are no transfers, approvals, or
-/// operators. Ownership is set at open, cleared on full close or full liquidation, and reassigned only by a
-/// successful backstop. The recorded owner is also the payout authority: withdrawals and liquidation proceeds are
-/// paid to the owner loaded for that operation. Owners may be contracts; the core performs no receiver-interface
-/// calls. On the instant payout path, liquidation may fail if the position owner cannot receive USDC (a queued
-/// payout escrows in the controller instead); backstopping is intended to remain
-/// available for these positions once they fall below the backstop threshold.
-
-/// @dev WITHDRAWAL ROUTING AND GOVERNOR
-/// Accounted USDC payouts route through the market's withdrawal controller (PerpLogic.releasePayout);
-/// the zero address disables routing. The governor - a per-market delayed authority supplied by the market
-/// creator - can rotate the controller and loosen its protections; the market owner (the controller's
-/// guardian) can only restrict. See WithdrawalController for the full trust model.
+/// @title Perp
+/// @notice See the documentation in {IPerp}.
 contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable {
-    /// @dev Canonical active-position ownership; the zero address means no active position exists for that ID.
+    /// @notice The owner of each active position; zero means the position ID is inactive.
     mapping(uint256 => address) public positionOwner;
 
-    /// @dev Governed functions permanently disabled for this market; see abdicate().
+    /// @notice Whether a function selector has been permanently disabled for this market.
     mapping(bytes4 => bool) public abdicated;
 
     /// @inheritdoc IPerp
@@ -146,24 +82,24 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
                                      MODIFIERS
     //////////////////////////////////////////////////////////////////////////*/
 
+    /// @dev Requires the caller to be the market's current governor.
     modifier onlyGovernor() {
         require(msg.sender == _s.governor, Errors.NotGovernor());
         _;
     }
 
-    /// @dev Abdication is permanent and per-selector: it is the one guarantee an external timelock cannot
-    /// express, since revoking a proposer role is global and reversible. Kept so a market can irreversibly
-    /// renounce a configuration power.
+    /// @dev Rejects a call whose selector has been permanently disabled by the governor.
     modifier notAbdicated() {
         require(!abdicated[msg.sig], Errors.Abdicated());
         _;
     }
 
     /*//////////////////////////////////////////////////////////////////////////
-                             CONSTRUCTOR AND INITIALIZER
+                            CONSTRUCTOR AND INITIALIZER
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @dev Locks the implementation; markets initialize through their proxies.
+    /// @notice Locks initialization of the implementation contract.
+    /// @dev Market proxies initialize their own storage separately.
     /// @custom:oz-upgrades-unsafe-allow constructor
     constructor() {
         _disableInitializers();
@@ -392,10 +328,6 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
     }
 
     /// @inheritdoc IPerp
-    /// @dev marginIn is capped at type(int128).max because collateral transfers and margin-delta events are signed.
-    /// Backstopping is the only operation that may reassign an active position without the current owner's
-    /// authorization; ownership is reassigned only after the backstop accounting succeeds, and is left untouched
-    /// when the recipient is already the owner.
     function backstopMaker(uint256 posId, uint128 marginIn, address positionRecipient, uint64 deadline) external {
         _checkDeadline(deadline);
         _validateMarginInput(marginIn);
@@ -441,10 +373,6 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
     }
 
     /// @inheritdoc IPerp
-    /// @dev marginIn is capped at type(int128).max because collateral transfers and margin-delta events are signed.
-    /// Backstopping is the only operation that may reassign an active position without the current owner's
-    /// authorization; ownership is reassigned only after the backstop accounting succeeds, and is left untouched
-    /// when the recipient is already the owner.
     function backstopTaker(uint256 posId, uint128 marginIn, address positionRecipient, uint64 deadline) external {
         _checkDeadline(deadline);
         _validateMarginInput(marginIn);
@@ -519,9 +447,6 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
     }
 
     /// @inheritdoc IPerp
-    /// @dev Deliberately does not accrue: accrual reads the beacon, and that read reverts while the current
-    /// observation is stale - raising latency must remain callable exactly then. Lazy accrual never subdivides
-    /// idle intervals, so the skipped settlement is consistent with every other idle period.
     function setLatency(uint32 newLatency) external onlyOwner {
         _s.latency = newLatency;
         emit SetLatency(newLatency);
@@ -547,20 +472,15 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
     }
 
     /// @inheritdoc IPerp
-    /// @dev Accrual runs against the current beacon first when it can be read, so funding and
-    /// utilization up to the switch settle on old-beacon state. The outgoing beacon is
-    /// read once and passed into accrue. If that read fails, accrue uses the incoming
-    /// index.
     function setBeacon(IBeacon newBeacon) external onlyGovernor notAbdicated {
         require(address(newBeacon) != address(0), Errors.ZeroAddress());
 
         uint128 incomingIndex = SafeBeaconIndex.read(newBeacon, _s.latency);
         IBeacon outgoingBeacon = _s.modules.beacon;
 
-        // Use low level call to read index.
+        // Isolate an outgoing-beacon read failure so migration can fall back to the validated incoming index.
         (bool ok, bytes memory data) = address(this).staticcall(abi.encodeCall(this.readBeaconIndex, (outgoingBeacon)));
 
-        // If the low level call succeeds, use the returned index. Otherwise, use the incoming index.
         uint128 indexToUse = ok ? abi.decode(data, (uint128)) : incomingIndex;
         if (!ok) emit BeaconRecoveryUsed(address(outgoingBeacon), address(newBeacon));
 
@@ -640,6 +560,10 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
                              UNISWAP V4 UNLOCK CALLBACK
     //////////////////////////////////////////////////////////////////////////*/
 
+    /// @inheritdoc IUnlockCallback
+    /// @dev Only the configured PoolManager may call. Decodes an action code and its pool-operation parameters,
+    /// executes the operation, and settles accounting-token balances with ERC-6909 claims. Returns the encoded pool
+    /// delta and, for liquidity changes, the native fee delta.
     function unlockCallback(bytes calldata data) external override returns (bytes memory encodedDelta) {
         require(msg.sender == address(POOL_MANAGER), Errors.NotPoolManager());
 
@@ -674,14 +598,20 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev The ownership mapping is the canonical active-position existence check. Existence is never inferred
-    /// from maker liquidity, taker exposure, margin, or other economic fields: valid positions can temporarily
-    /// hold zero-valued fields, and conversion changes which detail structure is populated.
+    /// from maker liquidity, taker exposure, margin, or other economic fields: valid positions can temporarily hold
+    /// zero-valued fields, and conversion changes which detail structure is populated.
+    ///
+    /// @param posId The position ID.
+    /// @return Whether an active position owner is recorded.
     function _positionExists(uint256 posId) private view returns (bool) {
         return positionOwner[posId] != address(0);
     }
 
-    /// @dev Loads a position's recorded owner, reverting for nonexistent positions so every entry point
-    /// reports PositionDoesNotExist consistently before any authorization or position-type check.
+    /// @dev Loads a position's recorded owner, reverting for nonexistent positions so every entry point reports
+    /// PositionDoesNotExist consistently before any authorization or position-type check.
+    ///
+    /// @param posId The position ID.
+    /// @return posOwner The nonzero owner of the active position.
     function _positionOwner(uint256 posId) private view returns (address posOwner) {
         posOwner = positionOwner[posId];
         require(posOwner != address(0), Errors.PositionDoesNotExist());
@@ -689,6 +619,10 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
 
     /// @dev Single write path for every ownership transition (open, full close, full liquidation, backstop
     /// reassignment) so each one emits the canonical ownership-indexing event.
+    ///
+    /// @param posId The position ID.
+    /// @param oldOwner The previously recorded position owner.
+    /// @param newOwner The new position owner; zero clears the active position.
     function _updatePositionOwner(uint256 posId, address oldOwner, address newOwner) private {
         positionOwner[posId] = newOwner;
         emit PositionOwnerUpdated(posId, oldOwner, newOwner);
@@ -698,11 +632,15 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
                                   INTERNAL CHECKS
     //////////////////////////////////////////////////////////////////////////*/
 
+    /// @dev Requires the current timestamp to be at or before the supplied deadline.
+    /// @param deadline The latest accepted block timestamp in seconds.
     function _checkDeadline(uint64 deadline) private view {
         require(block.timestamp <= deadline, Errors.DeadlineExpired());
     }
 
-    /// @dev Checks if delta reduces the perp position.
+    /// @dev Rejects an increase in absolute perp exposure or a flip through zero to the opposite side.
+    /// @param positionPreDelta The signed perp balance before the action.
+    /// @param delta The signed perp adjustment.
     function _checkReduceOnly(int128 positionPreDelta, int256 delta) private pure {
         int256 positionPostDelta = int256(positionPreDelta) + delta;
 
@@ -718,6 +656,8 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
         );
     }
 
+    /// @dev Requires the supplied margin to fit the signed collateral-transfer representation.
+    /// @param margin The available position margin in USDC decimals.
     function _validateMarginInput(uint128 margin) private pure {
         require(margin <= uint128(type(int128).max), Errors.MarginTooHigh());
     }
