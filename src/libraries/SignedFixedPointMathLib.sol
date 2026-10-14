@@ -19,11 +19,9 @@ library SignedFixedPointMathLib {
     /// @dev Calculates a * b / denominator with full precision. False roundUp truncates toward zero; true rounds
     /// toward positive infinity. Reverts for a zero divisor or a magnitude above int256.max.
     function sFullMulDiv(int256 a, int256 b, uint256 denominator, bool roundUp) internal pure returns (int256 result) {
-        // Calculate on absolute values while tracking the sign of the final result.
         (uint256 unsignedA, uint256 unsignedB) = (FixedPointMathLib.abs(a), FixedPointMathLib.abs(b));
         bool negative = ((a < 0 && b > 0) || (a > 0 && b < 0)) ? true : false;
 
-        // Convert the absolute result back to signed form before applying signed rounding.
         int256 absResult = SafeCastLib.toInt256(FixedPointMathLib.fullMulDiv(unsignedA, unsignedB, denominator));
         result = negative ? -absResult : absResult;
 

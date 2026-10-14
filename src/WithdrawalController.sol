@@ -169,9 +169,7 @@ contract WithdrawalController is IWithdrawalController {
         if (newAmount == 0) claims[claimId].status = ClaimStatus.Cancelled;
         totalReserved -= delta;
 
-        // The removed amount goes to the current market owner as a manual gate: an incident operator can
-        // refund the specific affected users or forward to a distributor, instead of the protocol silently
-        // socializing funds clawed back from what may have been a malicious claim.
+        // Reduced funds go to the guardian for manual redistribution.
         USDC.safeTransfer(IPerp(perp).owner(), delta);
         emit ClaimReduced(claimId, claim.currentAmount, newAmount, evidenceHash, msg.sender);
     }

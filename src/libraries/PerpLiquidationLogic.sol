@@ -421,16 +421,14 @@ library PerpLiquidationLogic {
             s.solvencyState.totalMargin += covered.toUint128();
         }
         if (badDebt <= insurance) {
-            // fully insured losses still consume insurance, so event-only monitors need this
+            // Report insurance consumption even when no bad debt remains uncovered.
             emit IPerp.BadDebtAccounted(badDebt, badDebt, s.feeFund.insurance, s.solvencyState.badDebt);
             return 0;
         }
 
         // `badDebt > insurance` is guaranteed by the early return above, so this cannot underflow.
         uint256 uncovered = badDebt - insurance;
-        // Accumulate with checked arithmetic so the running total can never silently wrap a uint128:
-        // `toUint128()` caps a single event and the checked `+=` caps the cumulative total. A revert at the
-        // uint128 ceiling is strictly safer than a wrap, which would under-haircut later withdrawals.
+        // Both the individual loss and accumulated debt must fit uint128.
         s.solvencyState.badDebt += uncovered.toUint128();
         emit IPerp.BadDebtAccounted(badDebt, insurance, 0, s.solvencyState.badDebt);
     }

@@ -89,19 +89,14 @@ library PerpAmmLogic {
 
         (uint256 sqrtMin, uint256 sqrtMax) = s.modules.priceImpact
             .sqrtPriceBounds(snap.spots.ammPrice, snap.spots.index, snap.emas.ammPrice, snap.emas.index, snap.markPrice);
-        // Relax whichever side excludes the pre-swap price. A mark move, a tightened bound, or a market created
-        // away from the index can strand the AMM outside the band, and only movement toward the mark stays open;
-        // inside the band this is a no-op. snap.sqrtAmmPrice is the pool's exact pre-swap value, where the truncated
-        // snap.spots.ammPrice would round one price atom low and reject swaps that do not move the price.
+        // Include the pre-swap price when it falls outside the band, allowing convergence toward the mark.
+        // Use the exact square root price: a rounded spot could reject a swap that does not move the price.
         if (sqrtMin > snap.sqrtAmmPrice) sqrtMin = snap.sqrtAmmPrice;
         if (sqrtMax < snap.sqrtAmmPrice) sqrtMax = snap.sqrtAmmPrice;
 
-        // Price limits are clamped to the allowed maker tick band so the pool can never rest where
-        // every allowed range is inactive (currentTick == MAX_TICK strands buys until a sell
-        // re-enters the band). Swaps needing liquidity beyond the band stop at the limit and fail
-        // the all-or-nothing fill check below; a swap starting exactly at a limit is rejected by
-        // the pool's own price-limit validation instead. A terminal short close stops at the top
-        // of the in-band book, skipping the pool if nothing is left there.
+        // Clamp to the maker tick band: resting at MAX_TICK would leave every allowed range inactive.
+        // A terminal short close also stops at the in-band book's top; other incomplete fills revert below.
+        // The pool rejects swaps starting exactly at their price limit.
         uint160 sqrtPriceLimit = zfo ? MIN_SWAP_SQRT_PRICE : MAX_SWAP_SQRT_PRICE;
         bool mayFallShort = terminal && !zfo;
         if (mayFallShort) {
@@ -348,11 +343,8 @@ library PerpAmmLogic {
         bool zeroForOne,
         uint128 liquidity
     ) private returns (SwapFeeTotals memory feeTotals) {
-        // Search inclusively from the pre-swap tick in both directions. A zero-for-one swap can cross
-        // `snap.tick` itself when it is an initialized boundary the price descends through; starting at
-        // `snap.tick - 1` skipped it and left that tick's funding/LP outside-growth stale. The lte search
-        // returns `snap.tick` only when it is initialized, and the gt search (one-for-zero) still excludes
-        // it, so this is a no-op for one-for-zero.
+        // Descending swaps may cross snap.tick itself, so include that initialized boundary. The ascending
+        // bitmap search excludes it. Each crossed boundary must update funding and LP outside growth.
         int24 tick = snap.tick;
         uint160 sqrtPrice = snap.sqrtAmmPrice;
         FeeQuote memory quote;

@@ -406,9 +406,8 @@ library PerpMakerLogic {
         return tickLowerLiquidityGrossBefore > 0;
     }
 
-    /// @dev Debits old maker geometry and credits new geometry, then checks OI coverage once. Used by moveMaker so
-    /// a remove-then-add does not revert on intermediate coverage mid-move when intermediate coverage dips. Clear
-    /// rotation residue if the removal emptied the maker book before replacement liquidity was added.
+    /// @dev Checks coverage after replacing both range contributions, so temporary depth loss cannot block a move.
+    /// Clears rotation residue if removal emptied the maker book.
     function _updatePhysicalCapacityNet(
         PerpStorage storage s,
         uint256 removeLongX64,

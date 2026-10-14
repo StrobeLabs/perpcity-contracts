@@ -94,7 +94,7 @@ interface IPerp {
     /// @param posId The position ID.
     /// @param owner The recorded position owner and payout authority.
     /// @param marginDelta The USDC margin change; positive deposits and negative withdraws.
-    /// @param liquidityDelta The signed maker liquidity change.
+    /// @param liquidityDelta The voluntary liquidity change; zero on liquidation, whose removal is in MakerLiquidated.
     /// @param funding The signed funding payment settled; positive amounts are owed by the position.
     /// @param lpFees The combined swap-LP and utilization earnings settled, in USDC decimals.
     /// @param delta The signed perp and USD accounting balances.
@@ -146,7 +146,7 @@ interface IPerp {
     /// @param posId The position ID.
     /// @param owner The recorded position owner and payout authority.
     /// @param marginDelta The USDC margin change; positive deposits and negative withdraws.
-    /// @param liquidityDelta The signed maker liquidity change.
+    /// @param liquidityDelta The voluntary liquidity change; zero on liquidation, whose removal is in MakerLiquidated.
     /// @param funding The signed funding payment settled; positive amounts are owed by the position.
     /// @param lpFees The combined swap-LP and utilization earnings settled, in USDC decimals.
     /// @param delta The signed perp and USD accounting balances.
@@ -173,7 +173,7 @@ interface IPerp {
     /// @param posId The position ID.
     /// @param owner The recorded position owner and payout authority.
     /// @param marginDelta The USDC margin change; positive deposits and negative withdraws.
-    /// @param liquidityDelta The signed maker liquidity change.
+    /// @param liquidityDelta The voluntary liquidity change; zero on liquidation, whose removal is in MakerLiquidated.
     /// @param funding The signed funding payment settled; positive amounts are owed by the position.
     /// @param lpFees The combined swap-LP and utilization earnings settled, in USDC decimals.
     /// @param delta The signed perp and USD accounting balances.
@@ -199,7 +199,7 @@ interface IPerp {
     /// @param posId The position ID.
     /// @param feeRecipient The liquidation-fee recipient.
     /// @param liquidityAmount The maker liquidity to liquidate.
-    /// @param liqFee The paid liquidation fee in USDC decimals.
+    /// @param liqFee The capped liquidation fee before any bad-debt payout haircut, in USDC decimals.
     event MakerLiquidated(uint256 indexed posId, address indexed feeRecipient, uint128 liquidityAmount, uint256 liqFee);
 
     /// @notice Emitted when a maker range is replaced on the same position ID.
@@ -267,8 +267,6 @@ interface IPerp {
     /// @param physicalCap The updated long-close and short-close capacity, scaled by 2^64.
     event PhysicalCapacityUpdated(PhysicalCapacity physicalCap);
 
-    // Canonical ownership-indexing event, emitted on every ownership transition: open (zero -> holder),
-    // full close and full liquidation (owner -> zero), and backstop reassignment (owner -> recipient).
     /// @notice Emitted when a position opens, closes, is fully liquidated, or changes owner through a backstop.
     /// @param posId The position ID.
     /// @param oldOwner The previously recorded owner; zero on opening.
@@ -429,7 +427,7 @@ interface IPerp {
     /// @param posId The position ID.
     /// @param feeRecipient The liquidation-fee recipient.
     /// @param perpAmount The absolute perp amount to liquidate.
-    /// @param liqFee The paid liquidation fee in USDC decimals.
+    /// @param liqFee The capped liquidation fee before any bad-debt payout haircut, in USDC decimals.
     event TakerLiquidated(uint256 indexed posId, address indexed feeRecipient, uint128 perpAmount, uint256 liqFee);
 
     /// @notice Emitted when a taker position is opened.
@@ -444,11 +442,11 @@ interface IPerp {
     );
 
     /// @notice Emitted when an unused tick's market accounting checkpoints are deleted.
-    /// @param tick The tick at which to query or checkpoint the pool.
+    /// @param tick The tick whose market accounting checkpoints are changed.
     event TickDeleted(int24 tick);
 
     /// @notice Emitted when a tick's market funding checkpoints are initialized.
-    /// @param tick The tick at which to query or checkpoint the pool.
+    /// @param tick The tick whose market accounting checkpoints are changed.
     /// @param cumlFundingOppX96 The tick's opposite-side funding checkpoint, scaled by 2^96.
     /// @param cumlFundingDivSqrtPOppX192 The tick's opposite-side inverse-price funding integral, scaled by 2^192.
     event TickInitialized(int24 tick, int256 cumlFundingOppX96, int256 cumlFundingDivSqrtPOppX192);

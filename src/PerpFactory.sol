@@ -157,9 +157,8 @@ contract PerpFactory is IPerpFactory {
                 )
             )
         );
-        // Perp initialization above calls the (creator-supplied) pricing module before this initialize runs.
-        // A malicious module could front-initialize the controller clone, but the factory's own initialize then
-        // reverts AlreadyInitialized, atomically reverting the whole creation - a self-DoS, never a hijack.
+        // Pricing runs before controller initialization. A module that initializes the clone early makes
+        // this call revert AlreadyInitialized, reverting the entire market creation.
         IWithdrawalController(controller).initialize(perp, withdrawalConfig);
 
         int24 tick = POOL_MANAGER.initialize(poolKey, sqrtIndexX96);
@@ -173,10 +172,8 @@ contract PerpFactory is IPerpFactory {
                              UNISWAP V4 UNLOCK CALLBACK
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @notice Initializes both accounting tokens while the PoolManager is unlocked.
-    /// @dev Reverts with `NotPoolManager` unless called by the configured PoolManager.
-    /// @param data ABI-encoded accounting-token addresses and the market receiving their ERC-6909 claims.
-    /// @return Empty callback data.
+    /// @notice Initializes both accounting tokens during the factory's pool unlock.
+    /// @dev PoolManager only; data is abi.encode(currency0, currency1, perp). Returns empty bytes.
     function unlockCallback(bytes calldata data) external returns (bytes memory) {
         require(msg.sender == address(POOL_MANAGER), NotPoolManager());
 

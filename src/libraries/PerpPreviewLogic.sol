@@ -19,12 +19,8 @@ library PerpPreviewLogic {
     using FixedPointMathLib for *;
     using SafeCastLib for *;
 
-    /// @dev Canonical settled preview of a position's current economic state. Accrues cumulatives to the current
-    /// block in memory and settles pending LP fees, funding, and utilization exactly as the write paths would, so
-    /// integrators (UIs, indexers, liquidators, monitors) do not need to reconstruct lazy settlement off-chain from
-    /// raw getters. Read-only: no state is modified. The liquidatable/backstoppable flags mirror the eligibility
-    /// gates of liquidateMaker/liquidateTaker/backstop* at full size; an eligible action can still revert for
-    /// unrelated reasons (physical capacity, price impact, USDC transfer failures).
+    /// @dev Settles funding, utilization, and LP fees in memory using the write path's accrual math. Flags use
+    /// full-size liquidation/backstop gates; eligibility does not guarantee execution.
     function previewPosition(PerpStorage storage s, PoolId poolId, uint256 posId)
         external
         view

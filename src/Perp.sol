@@ -319,7 +319,6 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
 
     /// @inheritdoc IPerp
     function liquidateMaker(uint256 posId, address liquidationFeeRecipient, uint128 liquidityAmount) external {
-        // May revert if a full liquidation closes the position and the owner cannot receive USDC.
         address posOwner = _positionOwner(posId);
         require(_s.makers[posId].liquidity != 0, Errors.NonMakerPosition());
         bool closed =
@@ -364,7 +363,6 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
 
     /// @inheritdoc IPerp
     function liquidateTaker(uint256 posId, address liquidationFeeRecipient, uint128 perpAmount) external {
-        // May revert if a full liquidation closes the position and the owner cannot receive USDC.
         address posOwner = _positionOwner(posId);
         require(_s.makers[posId].liquidity == 0, Errors.NonTakerPosition());
         bool closed =
@@ -561,9 +559,8 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @inheritdoc IUnlockCallback
-    /// @dev Only the configured PoolManager may call. Decodes an action code and its pool-operation parameters,
-    /// executes the operation, and settles accounting-token balances with ERC-6909 claims. Returns the encoded pool
-    /// delta and, for liquidity changes, the native fee delta.
+    /// @dev PoolManager only. Decodes liquidity or swap actions and settles deltas through ERC-6909 claims.
+    /// Liquidity changes return both the pool delta and native fee delta.
     function unlockCallback(bytes calldata data) external override returns (bytes memory encodedDelta) {
         require(msg.sender == address(POOL_MANAGER), Errors.NotPoolManager());
 
@@ -628,13 +625,11 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
     function _checkReduceOnly(int128 positionPreDelta, int256 delta) private pure {
         int256 positionPostDelta = int256(positionPreDelta) + delta;
 
-        // Revert if delta increases the perp position.
         require(
             FixedPointMathLib.abs(positionPostDelta) <= FixedPointMathLib.abs(int256(positionPreDelta)),
             Errors.ReduceOnlyViolated()
         );
 
-        // Revert if delta changes the sign of the perp position.
         require(
             positionPostDelta == 0 || (positionPostDelta > 0) == (positionPreDelta > 0), Errors.ReduceOnlyViolated()
         );

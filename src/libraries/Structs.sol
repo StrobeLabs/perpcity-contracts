@@ -163,7 +163,7 @@ struct PerpStorage {
 /// @notice A maker range and its settlement checkpoints.
 /// @param tickLower The inclusive lower tick of the maker range.
 /// @param tickUpper The exclusive upper tick of the maker range.
-/// @param liquidity The active or position liquidity.
+/// @param liquidity The position's remaining range liquidity.
 /// @param lastLpFeeGrowthInsideX128 The last combined LP and utilization fee-growth checkpoint, scaled by 2^128.
 /// @param lastCumlFunding Funding checkpoints for range-based maker exposure.
 /// @param lastFundingCorrectionX128 Global funding reconciliation checkpoint while this position supplies
@@ -340,7 +340,7 @@ struct TickInfo {
 /// @notice A memory cursor for fee-only virtual traversal of the pool.
 /// @param price The current square root price, scaled by 2^96.
 /// @param tick The current or crossed pool tick.
-/// @param liquidity The active or position liquidity.
+/// @param liquidity The pool liquidity active at the cursor.
 struct Cursor {
     uint160 price;
     int24 tick;
@@ -349,7 +349,7 @@ struct Cursor {
 
 /// @notice Fee-module rates cached for a constant-liquidity swap segment.
 /// @param protocolFee The cached protocol swap-fee rate, scaled by 1e6.
-/// @param liquidity The active or position liquidity.
+/// @param liquidity The active segment liquidity used to cache this fee quote.
 /// @param creatorFee The creator swap-fee rate, scaled by 1e6.
 /// @param insuranceFee The insurance swap-fee rate, scaled by 1e6.
 /// @param lpFee The LP swap-fee rate, scaled by 1e6.
@@ -406,7 +406,7 @@ struct PositionPreview {
 /// @notice A constant-liquidity step in a virtual tick traversal.
 /// @param lower The lower square root price, scaled by 2^96.
 /// @param upper The upper square root price, scaled by 2^96.
-/// @param liquidity The active or position liquidity.
+/// @param liquidity The liquidity active throughout this price segment.
 /// @param capacityX64 The segment's closing capacity, scaled by 2^64.
 /// @param tick The current or crossed pool tick.
 /// @param crossed Whether the segment ends at an initialized tick.
@@ -504,7 +504,7 @@ struct AdjustMakerParams {
 /// @param posId The existing position ID.
 /// @param tickLower The inclusive lower tick of the maker range.
 /// @param tickUpper The exclusive upper tick of the maker range.
-/// @param liquidity The active or position liquidity.
+/// @param liquidity The replacement range's final liquidity; must be nonzero.
 /// @param removeAmt0Min The minimum absolute perp amount returned by removing the old range.
 /// @param removeAmt1Min The minimum absolute USD amount returned by removing the old range.
 /// @param addAmt0Max The maximum absolute perp amount used to add the replacement range.
@@ -547,7 +547,7 @@ struct AdjustTakerParams {
 /// @param margin The USDC collateral; must fit int128 for signed transfers.
 /// @param tickLower The inclusive lower tick of the maker range.
 /// @param tickUpper The exclusive upper tick of the maker range.
-/// @param liquidity The active or position liquidity.
+/// @param liquidity The liquidity to add to the new range; must be nonzero.
 /// @param maxAmt0In The maximum absolute perp amount used to open the maker range.
 /// @param maxAmt1In The maximum absolute USD amount used to open the maker range.
 /// @param deadline The latest accepted block timestamp in seconds.

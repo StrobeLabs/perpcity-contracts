@@ -73,7 +73,6 @@ library PerpLogic {
 
         Snapshot memory snap = accrue(s, poolId);
 
-        // Transfer margin to this protocol.
         transferMargin(s, p.margin.toInt128(), address(this));
 
         SwapResult memory sr = PerpAmmLogic.swap(s, poolId, p.perpDelta, snap, false);
