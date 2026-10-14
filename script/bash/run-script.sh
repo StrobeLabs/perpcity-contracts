@@ -57,7 +57,7 @@ case "$operation" in
     *) echo "Unknown operation: $operation" >&2; exit 1 ;;
 esac
 
-cmd=(forge script "scripts/solidity/$script" --rpc-url "$chain" -vv
+cmd=(forge script "script/solidity/$script" --rpc-url "$chain" -vv
     --remappings "deploy-config/=cache/deploy-config/")
 
 case "$operation" in

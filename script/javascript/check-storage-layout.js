@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Checks that src/Perp.sol:Perp's storage layout only appends to scripts/storage-layout/Perp.json (or the path given
+// Checks that src/Perp.sol:Perp's storage layout only appends to script/storage-layout/Perp.json (or the path given
 // as the first argument), the layout of the deployed implementation. Run before upgrading markets; refresh the
 // snapshot after deploying an implementation. Types are compared by shape because type ids embed AST ids.
 // Prints 0x01 on success (read by vm.ffi); exits 1 with the first mismatch otherwise.
-// Usage: node scripts/javascript/check-storage-layout.js [snapshot.json]
+// Usage: node script/javascript/check-storage-layout.js [snapshot.json]
 "use strict";
 
 const { spawnSync } = require("node:child_process");
@@ -11,10 +11,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const ROOT = path.resolve(__dirname, "../..");
-const snapshotPath = process.argv[2] ?? path.join(ROOT, "scripts", "storage-layout", "Perp.json");
+const snapshotPath = process.argv[2] ?? path.join(ROOT, "script", "storage-layout", "Perp.json");
 
 function inspect() {
-  const args = ["inspect", "src/Perp.sol:Perp", "storage-layout", "--json", "--skip", "test/**", "--skip", "scripts/**"];
+  const args = ["inspect", "src/Perp.sol:Perp", "storage-layout", "--json", "--skip", "test/**", "--skip", "script/**"];
   const result = spawnSync("forge", args, { cwd: ROOT, encoding: "utf8" });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(result.stderr.trim() || "forge inspect failed");

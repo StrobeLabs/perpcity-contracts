@@ -8,10 +8,10 @@ import {PerpGuardHook} from "src/PerpGuardHook.sol";
 import {WithdrawalController} from "src/WithdrawalController.sol";
 import {Modules} from "src/libraries/Structs.sol";
 import {PerpV2} from "../../mocks/PerpV2.sol";
-import {DeployProtocol} from "../../../scripts/solidity/DeployProtocol.s.sol";
-import {DeployPerpProxy} from "../../../scripts/solidity/DeployPerpProxy.s.sol";
-import {UpgradePerpProxy} from "../../../scripts/solidity/UpgradePerpProxy.s.sol";
-import {SetPerpImplementation} from "../../../scripts/solidity/SetPerpImplementation.s.sol";
+import {DeployProtocol} from "../../../script/solidity/DeployProtocol.s.sol";
+import {DeployPerpProxy} from "../../../script/solidity/DeployPerpProxy.s.sol";
+import {UpgradePerpProxy} from "../../../script/solidity/UpgradePerpProxy.s.sol";
+import {SetPerpImplementation} from "../../../script/solidity/SetPerpImplementation.s.sol";
 import {Ownable} from "solady/src/auth/Ownable.sol";
 import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 

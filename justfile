@@ -10,27 +10,27 @@ default:
 # Simulate the protocol deployment; pass --broadcast to send and --verify to verify
 [positional-arguments]
 deploy chain *args:
-    bash scripts/bash/run-script.sh deploy "$@"
+    bash script/bash/run-script.sh deploy "$@"
 
 # Create a market from the environment configuration
 [positional-arguments]
 deploy-market chain *args:
-    bash scripts/bash/run-script.sh deploy-market "$@"
+    bash script/bash/run-script.sh deploy-market "$@"
 
 # Check the source storage layout and deploy a locked Perp implementation (requires Node.js)
 [positional-arguments]
 deploy-implementation chain *args:
-    bash scripts/bash/run-script.sh deploy-implementation "$@"
+    bash script/bash/run-script.sh deploy-implementation "$@"
 
 # Repoint the factory for new markets; deployed markets are unaffected
 [positional-arguments]
 set-implementation chain factory implementation *args:
-    bash scripts/bash/run-script.sh set-implementation "$@"
+    bash script/bash/run-script.sh set-implementation "$@"
 
 # Upgrade owned markets; quote the proxy array and use 0x for no migration
 [positional-arguments]
 upgrade-market chain proxies implementation data *args:
-    bash scripts/bash/run-script.sh upgrade-market "$@"
+    bash script/bash/run-script.sh upgrade-market "$@"
 
 # Commit hash for custom echidna from https://github.com/GuardianAudits/echidna_custom.
 ECHIDNA_PIN := "43ad62a8cb9b818129526b715094435562cf4d28"
@@ -80,18 +80,18 @@ benchmark *args:
 benchmark-compare:
     node benchmark/scripts/compare.js
 
-# Before upgrading markets: the Perp layout must only append to scripts/storage-layout/Perp.json (deployed layout)
+# Before upgrading markets: the Perp layout must only append to script/storage-layout/Perp.json (deployed layout)
 check-storage-layout:
-    node scripts/javascript/check-storage-layout.js
+    node script/javascript/check-storage-layout.js
 
 # After deploying an implementation: refresh the snapshot
 storage-layout-snapshot:
     #!/usr/bin/env bash
     set -euo pipefail
-    snapshot="scripts/storage-layout/Perp.json"
+    snapshot="script/storage-layout/Perp.json"
     temporary="$(mktemp "$snapshot.XXXXXX")"
     trap 'rm -f "$temporary"' EXIT
-    forge inspect src/Perp.sol:Perp storage-layout --json --skip 'test/**' --skip 'scripts/**' > "$temporary"
+    forge inspect src/Perp.sol:Perp storage-layout --json --skip 'test/**' --skip 'script/**' > "$temporary"
     mv "$temporary" "$snapshot"
 
 invariant:

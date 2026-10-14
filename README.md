@@ -21,7 +21,7 @@ just
 
 Copy `.env.example` to `.env` and set `OWNER`, RPC URLs, external contract addresses, and
 `ETHERSCAN_API_KEY` if verifying. Supported chains: `arbitrum`, `arbitrum-sepolia`.
-Module parameters remain in `scripts/solidity/DeployProtocol.s.sol`.
+Module parameters remain in `script/solidity/DeployProtocol.s.sol`.
 
 Scripts select the broadcaster from nonzero `ETH_FROM`; otherwise they derive the first key from
 `MNEMONIC`, falling back to the public test mnemonic when it is omitted. For a keystore or hardware wallet,
@@ -62,10 +62,29 @@ an upgrade, replace `0x` with migration calldata. Each market upgrade and its mi
 a batch of markets is a sequence of separate transactions. The broadcaster must own each upgraded market,
 and must own the ProtocolFeeManager to repoint the factory. Repointing affects only newly created markets.
 
-Solidity scripts live in `scripts/solidity` and expose `run(...)`. The combined `deployAndSet` and
-`deployAndUpgrade` entry points are replaced by separate deployment, repointing, and upgrade commands.
+Solidity scripts live in `script/solidity` and expose `run(...)`.
 
-`just check-storage-layout` compares current source against `scripts/storage-layout/Perp.json`.
+The former `deployAndSet(factory)` deployed an implementation and made it the factory's default.
+After reviewing the implementation-deployment simulation, deploy it and simulate the factory update:
+
+```sh
+just deploy-implementation <chain> --account deployer --broadcast --verify
+# Copy the returned implementation address into the next command.
+just set-implementation <chain> <factory> <implementation> --account deployer
+```
+
+The former `deployAndUpgrade(proxies, data)` checked storage, deployed an implementation, and upgraded the markets.
+Run `deploy-implementation` as above, then use its returned address:
+
+```sh
+just upgrade-market <chain> "[<proxy>,<proxy>]" <implementation> 0x --account deployer
+```
+
+Review the set or upgrade simulation before adding `--broadcast`. Replace `0x` with migration calldata when needed.
+The old helpers recorded separate deployment and update
+transactions in one script run; the new workflow separates the runs and passes the implementation address explicitly.
+
+`just check-storage-layout` compares current source against `script/storage-layout/Perp.json`.
 Before upgrading, verify that the target implementation matches the checked source and preserves storage:
 this check does not certify arbitrary deployed bytecode, fixed-slot state, or field semantics.
 Refresh the snapshot with `just storage-layout-snapshot` after deploying an implementation; it is not a CI check.
