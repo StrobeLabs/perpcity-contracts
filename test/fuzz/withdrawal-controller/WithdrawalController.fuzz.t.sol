@@ -2,25 +2,23 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../../Base.sol";
-import {Perp} from "src/Perp.sol";
 import {WithdrawalConfig} from "src/libraries/Structs.sol";
 import {WithdrawalController} from "src/WithdrawalController.sol";
 
 contract WithdrawalControllerFuzzTest is Base {
     WithdrawalController internal controller;
-    /// @dev A real market; every controller under test is a fresh one bound to it, pranked as the market.
-    address internal perp;
 
     function setUp() public override {
         vm.warp(1_700_000_000);
         super.setUp();
-        (, Perp market,) = deployBeaconAndPerp();
-        perp = address(market);
     }
 
+    /// @dev Every controller under test is a fresh one bound to the default market, pranked as the market.
     function newController(uint128 capacity, uint128 refill, uint48 window) internal returns (WithdrawalController c) {
         c = new WithdrawalController();
-        c.initialize(perp, WithdrawalConfig({capacity: capacity, refillPerSecond: refill, challengeWindow: window}));
+        c.initialize(
+            address(perp), WithdrawalConfig({capacity: capacity, refillPerSecond: refill, challengeWindow: window})
+        );
     }
 
     /// @dev available never exceeds capacity, for any consume/idle/consume schedule.
@@ -33,7 +31,7 @@ contract WithdrawalControllerFuzzTest is Base {
     ) public {
         controller = newController(capacity, refill, 1 days);
 
-        vm.startPrank(perp);
+        vm.startPrank(address(perp));
         controller.requestPayout(address(0xCAFE), firstPayout);
         skip(uint256(elapsed));
         controller.requestPayout(address(0xCAFE), secondPayout);
@@ -49,7 +47,7 @@ contract WithdrawalControllerFuzzTest is Base {
         controller = newController(capacity, 0, 1 days);
 
         (, uint128 availableBefore,,) = controller.rateLimit();
-        vm.prank(perp);
+        vm.prank(address(perp));
         bool instant = controller.requestPayout(address(0xCAFE), amount);
         (, uint128 availableAfter,,) = controller.rateLimit();
 
@@ -70,7 +68,7 @@ contract WithdrawalControllerFuzzTest is Base {
         uint128 refill = 3e6;
         controller = newController(capacity, refill, 1 days);
 
-        vm.startPrank(perp);
+        vm.startPrank(address(perp));
         controller.requestPayout(address(0xCAFE), capacity); // drain to zero
         skip(uint256(elapsed));
         controller.requestPayout(address(0xCAFE), 0); // trigger refresh
