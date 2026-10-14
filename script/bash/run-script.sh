@@ -98,7 +98,7 @@ case "$operation" in
         ;;
 esac
 
-# Keep the existing devKey default, but let explicit Foundry wallet/sender flags select another wallet.
+# Explicit Foundry wallet options override the default keystore.
 wallet=(--account "${ETH_KEYSTORE_ACCOUNT:-devKey}")
 if [[ -n "${ETH_KEYSTORE:-}" ]]; then wallet=(); fi
 for arg in "$@"; do
@@ -116,5 +116,4 @@ cmd+=("$@")
 if [[ ${#constructor_args[@]} -gt 0 ]]; then
     cmd+=(--constructor-args "${constructor_args[@]}")
 fi
-# Simulation is the default. Sending and verification require explicit flags.
 exec "${cmd[@]}"

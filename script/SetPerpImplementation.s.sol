@@ -5,13 +5,7 @@ import {PerpFactory} from "../src/PerpFactory.sol";
 import {PerpProxyHelpers} from "./PerpProxyHelpers.sol";
 
 /// @notice Sets the Perp implementation new markets are created with. Deployed markets are unaffected.
-/// @dev The broadcaster must own the ProtocolFeeManager. `deployAndSet` deploys the implementation first; `run`
-/// uses an existing one, such as the one UpgradePerpProxy just deployed.
-///
-/// forge script script/SetPerpImplementation.s.sol --sig "deployAndSet(address)" <factory> --rpc-url <chain>
-/// forge script script/SetPerpImplementation.s.sol --sig "run(address,address)" <factory> <implementation>
-///   --rpc-url <chain>
-/// Simulate first; add --broadcast --verify to send.
+/// @dev The broadcaster must own the ProtocolFeeManager.
 contract SetPerpImplementation is PerpProxyHelpers {
     /// @notice Deploys an implementation and makes it the factory's default.
     /// @param factory The PerpFactory to repoint.

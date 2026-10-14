@@ -12,11 +12,7 @@ import {IPricing} from "../src/interfaces/modules/IPricing.sol";
 import {Modules, WithdrawalConfig} from "../src/libraries/Structs.sol";
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
 
-/// @notice Creates a market through the factory: Perp proxy, withdrawal controller, accounting tokens, and pool.
-/// @dev Reads PERP_FACTORY, PERP_OWNER, PERP_GOVERNOR, the module addresses, EMA_WINDOW, LATENCY, PERP_SALT, and the
-/// withdrawal config from the environment (see .env.example). Size the withdrawal config per TRUST_ASSUMPTIONS.md 3.5.
-///
-/// just deploy-market <chain>; add --broadcast --verify after simulation.
+/// @dev See .env.example for configuration and TRUST_ASSUMPTIONS.md 3.5 for withdrawal limits.
 contract DeployPerpProxy is BaseScript {
     using SafeCastLib for uint256;
 

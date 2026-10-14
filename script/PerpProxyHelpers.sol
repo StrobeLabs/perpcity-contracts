@@ -5,10 +5,8 @@ import {BaseScript} from "./BaseScript.sol";
 import {Perp} from "../src/Perp.sol";
 import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 
-/// @dev Shared plumbing for the implementation scripts. The layout check runs script/javascript/check-storage-layout.js
-/// (needs --ffi and Node.js) against script/storage-layout/Perp.json, the layout of the deployed implementation;
-/// refresh that snapshot after each implementation deployment. Fixed-slot state and field semantics are not checked.
 abstract contract PerpProxyHelpers is BaseScript {
+    /// @dev Checks current source against the deployed snapshot; see README.md for maintenance and check limitations.
     function _checkStorageLayout() internal {
         string[] memory command = new string[](2);
         command[0] = "node";

@@ -18,7 +18,6 @@ import {MarginRatios} from "../src/modules/MarginRatios.sol";
 import {PriceImpact} from "../src/modules/PriceImpact.sol";
 import {console2} from "forge-std/console2.sol";
 
-/// @notice Deploys the PerpCity protocol stack.
 contract Deploy is BaseScript {
     address public immutable OWNER = vm.envAddress("OWNER");
     uint256 internal constant GOVERNOR_TIMELOCK_DELAY = 2 days;
