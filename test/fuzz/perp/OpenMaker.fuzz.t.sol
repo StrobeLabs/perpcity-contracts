@@ -2,13 +2,14 @@
 pragma solidity 0.8.30;
 
 import {BaseFuzz} from "../BaseFuzz.sol";
-import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {USDC} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
 
 contract OpenMakerFuzzTest is BaseFuzz {
+    using SafeTransferLib for address;
+
     function testFuzz_openMaker_succeedsOrKnownRevert(
         uint128 marginRaw,
         uint128 liquidityRaw,
@@ -23,12 +24,8 @@ contract OpenMakerFuzzTest is BaseFuzz {
         uint128 liquidity = _boundLiquidity(liquidityRaw);
         (int24 tickLower, int24 tickUpper) = _boundTickRange(tickLowerRaw, tickUpperRaw);
 
-        (, Perp perp,) = deployBeaconAndPerp();
-
-        deal(USDC, OPEN_MAKER_CALLER, margin);
-        vm.startPrank(OPEN_MAKER_CALLER);
-        SafeTransferLib.safeApprove(USDC, address(perp), margin);
-
+        deal(USDC, users.maker1, margin);
+        vm.prank(users.maker1);
         try perp.openMaker(
             OpenMakerParams({
                 holder: holder,
@@ -56,62 +53,23 @@ contract OpenMakerFuzzTest is BaseFuzz {
             bytes4 sel = _firstSelector(reason);
             assertTrue(_isExpectedOpenMakerRevert(sel), _selectorMessage(sel));
         }
-        vm.stopPrank();
     }
 
     function testFuzz_openMaker_marginAccounting(uint128 marginRaw) public {
-        uint128 margin = uint128(_bound(uint256(marginRaw), 200e6, 1_000_000e6));
-        (, Perp perp,) = deployBeaconAndPerp();
+        OpenMakerParams memory params = maker2Params();
+        params.margin = uint128(_bound(uint256(marginRaw), 200e6, 1_000_000e6));
 
-        uint256 perpUsdcBefore = SafeTransferLib.balanceOf(USDC, address(perp));
+        uint256 perpUsdcBefore = USDC.balanceOf(address(perp));
+        openMaker(params);
 
-        deal(USDC, OPEN_MAKER_CALLER, margin);
-        vm.startPrank(OPEN_MAKER_CALLER);
-        SafeTransferLib.safeApprove(USDC, address(perp), margin);
-        perp.openMaker(
-            OpenMakerParams({
-                holder: MAKER_HOLDER,
-                margin: margin,
-                tickLower: TICK_LOWER,
-                tickUpper: TICK_UPPER,
-                liquidity: LIQUIDITY,
-                maxAmt0In: MAX_AMT0_IN,
-                maxAmt1In: MAX_AMT1_IN,
-                deadline: EXPIRE_AFTER
-            })
-        );
-        vm.stopPrank();
-
-        uint256 perpUsdcAfter = SafeTransferLib.balanceOf(USDC, address(perp));
-        assertEq(perpUsdcAfter - perpUsdcBefore, margin, "perp USDC must equal pulled margin");
-        assertEq(SafeTransferLib.balanceOf(USDC, OPEN_MAKER_CALLER), 0, "caller balance drained to perp");
-    }
-
-    function _firstSelector(bytes memory reason) internal pure returns (bytes4 sel) {
-        if (reason.length < 4) return bytes4(0);
-        assembly {
-            sel := mload(add(reason, 32))
-        }
+        uint256 perpUsdcAfter = USDC.balanceOf(address(perp));
+        assertEq(perpUsdcAfter - perpUsdcBefore, params.margin, "perp USDC must equal pulled margin");
+        assertEq(USDC.balanceOf(users.maker2), 0, "caller balance drained to perp");
     }
 
     function _isExpectedOpenMakerRevert(bytes4 sel) internal pure returns (bool) {
         return sel == Errors.MarginTooLow.selector || sel == Errors.TicksOutOfBounds.selector
             || sel == Errors.ZeroLiquidity.selector || sel == Errors.MarginRatioTooLow.selector
             || sel == Errors.MaxAmtExceeded.selector || sel == Errors.ZeroCapacity.selector;
-    }
-
-    function _selectorMessage(bytes4 sel) internal pure returns (string memory) {
-        return string.concat("unexpected revert selector: 0x", _toHex(sel));
-    }
-
-    function _toHex(bytes4 sel) internal pure returns (string memory) {
-        bytes memory chars = "0123456789abcdef";
-        bytes memory out = new bytes(8);
-        for (uint256 i = 0; i < 4; i++) {
-            uint8 b = uint8(sel[i]);
-            out[i * 2] = chars[b >> 4];
-            out[i * 2 + 1] = chars[b & 0x0f];
-        }
-        return string(out);
     }
 }

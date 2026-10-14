@@ -1,10 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+
+import {Perp} from "src/Perp.sol";
+import {MIN_OPENING_MARGIN, MIN_TICK, MAX_TICK, TICK_SPACING, USDC} from "src/libraries/Constants.sol";
+import {OpenTakerParams} from "src/libraries/Structs.sol";
+
 import {Base} from "../Base.sol";
-import {MIN_OPENING_MARGIN, MIN_TICK, MAX_TICK, TICK_SPACING} from "src/libraries/Constants.sol";
 
 abstract contract BaseFuzz is Base {
+    using SafeTransferLib for address;
+
     uint128 internal constant MAX_FUZZ_MARGIN = 1_000_000e6;
     uint128 internal constant MAX_FUZZ_LIQUIDITY = 1e12;
 
@@ -42,5 +49,43 @@ abstract contract BaseFuzz is Base {
                 upper = int24(next);
             }
         }
+    }
+
+    /// @dev Taker params with the default fee cap and a loose price limit for either direction.
+    function _takerParams(address holder, uint128 margin, int256 perpDelta)
+        internal
+        pure
+        returns (OpenTakerParams memory)
+    {
+        return OpenTakerParams({
+            holder: holder,
+            margin: margin,
+            perpDelta: perpDelta,
+            amt1Limit: perpDelta > 0 ? MAX_AMT1_IN : 1,
+            maxTotalFee: boundUSwapFee(perpDelta),
+            deadline: EXPIRE_AFTER
+        });
+    }
+
+    /// @dev Like `openTaker`, but returns the revert selector instead of reverting. A zero `posId` means failure.
+    function _tryOpenTaker(Perp market, OpenTakerParams memory params) internal returns (uint256 posId, bytes4 sel) {
+        deal(USDC, params.holder, USDC.balanceOf(params.holder) + params.margin);
+        vm.prank(params.holder);
+        try market.openTaker(params) returns (uint256 id) {
+            posId = id;
+        } catch (bytes memory reason) {
+            sel = _firstSelector(reason);
+        }
+    }
+
+    function _firstSelector(bytes memory reason) internal pure returns (bytes4 sel) {
+        if (reason.length < 4) return bytes4(0);
+        assembly {
+            sel := mload(add(reason, 32))
+        }
+    }
+
+    function _selectorMessage(bytes4 sel) internal pure returns (string memory) {
+        return string.concat("unexpected revert selector: ", vm.toString(abi.encodePacked(sel)));
     }
 }

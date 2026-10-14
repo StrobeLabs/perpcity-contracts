@@ -2,7 +2,6 @@
 pragma solidity 0.8.30;
 
 import {BaseFuzz} from "../BaseFuzz.sol";
-import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {USDC, TICK_SPACING} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
@@ -20,6 +19,8 @@ import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol
 /// inventory must restore the fill, so a successful retry bounds the shortfall by that dust. A full
 /// liquidation writes that shortfall off instead.
 contract PhysicalCapacityFuzzTest is BaseFuzz {
+    using SafeTransferLib for address;
+
     uint128 internal constant FUZZ_MAKER_MARGIN = 1_000e6;
     uint128 internal constant FUZZ_TAKER_MARGIN = 50e6;
     /// @dev Bound on the executable short-close shortfall, in perp atoms: one swap's worth of the invariant
@@ -54,8 +55,9 @@ contract PhysicalCapacityFuzzTest is BaseFuzz {
     }
 
     function _openChurnAndCloseAll(uint256 seed) internal returns (uint256 repairs) {
-        (, Perp perp,) =
-            deployBeaconAndPerp(openWithdrawalConfig(), pricing, funding, fees, marginRatios, new WidePriceImpact());
+        Modules memory m = modules;
+        m.priceImpact = new WidePriceImpact();
+        perp = createPerp(m);
 
         // makers: health rejections (e.g. wide high-liquidity ranges exceeding the margin) are fine,
         // whatever opened is what backs the market
@@ -68,7 +70,7 @@ contract PhysicalCapacityFuzzTest is BaseFuzz {
             makerHolders[i] = makeAddr(string.concat("fuzzMaker", vm.toString(i)));
             deal(USDC, makerHolders[i], FUZZ_MAKER_MARGIN);
             vm.startPrank(makerHolders[i]);
-            SafeTransferLib.safeApprove(USDC, address(perp), FUZZ_MAKER_MARGIN);
+            USDC.safeApprove(address(perp), FUZZ_MAKER_MARGIN);
             try perp.openMaker(
                 OpenMakerParams({
                     holder: makerHolders[i],
@@ -95,26 +97,14 @@ contract PhysicalCapacityFuzzTest is BaseFuzz {
         for (uint256 j = 0; j < 4; j++) {
             int256 perpDelta = _boundPerpDelta(int256(_sub(seed, "taker", j) % (1.6e6 + 1)) - 0.8e6, 0.8e6);
             address holder = makeAddr(string.concat("fuzzTaker", vm.toString(j)));
-            deal(USDC, holder, FUZZ_TAKER_MARGIN);
-            vm.startPrank(holder);
-            SafeTransferLib.safeApprove(USDC, address(perp), FUZZ_TAKER_MARGIN);
-            try perp.openTaker(
-                OpenTakerParams({
-                    holder: holder,
-                    margin: FUZZ_TAKER_MARGIN,
-                    perpDelta: perpDelta,
-                    amt1Limit: perpDelta > 0 ? MAX_AMT1_IN : 1,
-                    maxTotalFee: boundUSwapFee(perpDelta),
-                    deadline: EXPIRE_AFTER
-                })
-            ) returns (
-                uint256 posId
-            ) {
+            vm.prank(holder);
+            USDC.safeApprove(address(perp), FUZZ_TAKER_MARGIN);
+            (uint256 posId,) = _tryOpenTaker(perp, _takerParams(holder, FUZZ_TAKER_MARGIN, perpDelta));
+            if (posId != 0) {
                 takerIds[takerCount] = posId;
                 takerHolders[takerCount] = holder;
                 takerCount++;
-            } catch {}
-            vm.stopPrank();
+            }
         }
 
         // maker churn the coverage check admits: partial removals of 10%..90%
@@ -140,13 +130,13 @@ contract PhysicalCapacityFuzzTest is BaseFuzz {
         // prevent, and a buy-side one must be within the dust a MAX_CLOSE_DUST-capped repair maker restores
         for (uint256 k = 0; k < takerCount; k++) {
             int256 closeDelta = -perp.positions(takerIds[k]).delta.amount0();
-            bytes4 reason = _closeFull(perp, takerIds[k], takerHolders[k], closeDelta);
+            bytes4 reason = _closeFull(takerIds[k], takerHolders[k], closeDelta);
 
             if (reason == Errors.InsufficientLiquidityToFill.selector) {
                 assertGt(closeDelta, 0, "long close could not be filled");
-                _repairShortCloseDust(perp);
+                _repairShortCloseDust();
                 repairs++;
-                reason = _closeFull(perp, takerIds[k], takerHolders[k], closeDelta);
+                reason = _closeFull(takerIds[k], takerHolders[k], closeDelta);
                 assertNotEq(
                     bytes32(reason), bytes32(Errors.InsufficientLiquidityToFill.selector), "shortfall exceeds dust"
                 );
@@ -154,7 +144,7 @@ contract PhysicalCapacityFuzzTest is BaseFuzz {
 
             if (reason == Errors.NegativeEquity.selector) {
                 // an underwater taker cannot close voluntarily; its forced full close needs no repair
-                reason = _liquidateFull(perp, takerIds[k], closeDelta);
+                reason = _liquidateFull(takerIds[k], closeDelta);
                 assertEq(bytes32(reason), bytes32(0), "unexpected liquidation revert");
             } else {
                 assertEq(bytes32(reason), bytes32(0), "unexpected close revert");
@@ -168,7 +158,7 @@ contract PhysicalCapacityFuzzTest is BaseFuzz {
     }
 
     /// @dev Full voluntary close; returns bytes4(0) on success and the revert selector otherwise.
-    function _closeFull(Perp perp, uint256 posId, address holder, int256 closeDelta) internal returns (bytes4) {
+    function _closeFull(uint256 posId, address holder, int256 closeDelta) internal returns (bytes4) {
         vm.prank(holder);
         try perp.adjustTaker(
             AdjustTakerParams({
@@ -188,10 +178,10 @@ contract PhysicalCapacityFuzzTest is BaseFuzz {
     }
 
     /// @dev Full forced close; returns bytes4(0) on success and the revert selector otherwise.
-    function _liquidateFull(Perp perp, uint256 posId, int256 closeDelta) internal returns (bytes4) {
-        vm.prank(makeAddr("fuzzLiquidator"));
+    function _liquidateFull(uint256 posId, int256 closeDelta) internal returns (bytes4) {
+        vm.prank(users.liquidator);
         try perp.liquidateTaker(
-            posId, makeAddr("fuzzLiquidator"), uint128(uint256(closeDelta < 0 ? -closeDelta : closeDelta))
+            posId, users.liquidationFeeRecipient, uint128(uint256(closeDelta < 0 ? -closeDelta : closeDelta))
         ) {
             return bytes4(0);
         } catch (bytes memory reason) {
@@ -202,7 +192,7 @@ contract PhysicalCapacityFuzzTest is BaseFuzz {
     /// @dev Permissionless recovery for the short-close rounding residual: a sliver of fresh liquidity just
     /// above the AMM price. Sized from MAX_CLOSE_DUST atoms of amount0 with both roundings flooring, it
     /// restores at most that much buy depth, so a successful retry proves the shortfall was within the bound.
-    function _repairShortCloseDust(Perp perp) internal {
+    function _repairShortCloseDust() internal {
         (int24 tick,,,) = perp.poolState();
         int24 tickLower = (tick / TICK_SPACING + 2) * TICK_SPACING;
         uint128 liquidity = LiquidityAmounts.getLiquidityForAmount0(
@@ -210,7 +200,17 @@ contract PhysicalCapacityFuzzTest is BaseFuzz {
             TickMath.getSqrtPriceAtTick(tickLower + TICK_SPACING),
             MAX_CLOSE_DUST
         );
-        address holder = makeAddr("dustRepairMaker");
-        openMaker(perp, holder, holder, FUZZ_MAKER_MARGIN, liquidity, tickLower, tickLower + TICK_SPACING);
+        openMaker(
+            OpenMakerParams(
+                users.maker1,
+                FUZZ_MAKER_MARGIN,
+                tickLower,
+                tickLower + TICK_SPACING,
+                liquidity,
+                MAX_AMT0_IN,
+                MAX_AMT1_IN,
+                EXPIRE_AFTER
+            )
+        );
     }
 }
