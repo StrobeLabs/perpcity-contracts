@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../UnitBase.sol";
-import {Perp} from "src/Perp.sol";
+import {Base} from "../../Base.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
@@ -34,14 +33,10 @@ contract MakerValuationTest is Base {
     int24 internal constant ABOVE_VICTIM = 39210; // ~$50.44, below the next range boundary at 39240
     uint128 internal constant VICTIM_UNIT = 472_000_000_000; // ~100 perps across the victim range
 
-    Perp internal perp;
     SettableMarginRatios internal ratios;
     uint256[] internal makerIds;
     uint256 internal holderNonce;
     uint256 internal openingMark;
-
-    address internal trader = makeAddr("trader");
-    address internal attacker = makeAddr("attacker");
 
     function setUp() public override {
         super.setUp();
@@ -68,11 +63,7 @@ contract MakerValuationTest is Base {
             0.45e18,
             5000
         );
-        perp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), m, EMA_WINDOW, LATENCY, "makerValuation", openWithdrawalConfig()
-            )
-        );
+        perp = createPerp(m);
 
         uint256 depth = _openMaker(36000, 42000, 5e11, 2_000_000e6); // spans the price
         _openMaker(37200, 39090, 5e11, 2_000_000e6); // below the price: backs long closes
@@ -93,7 +84,7 @@ contract MakerValuationTest is Base {
         _withdrawToInit(victim);
         PositionPreview memory before = perp.previewPosition(victim);
 
-        _moveTo(TickMath.getSqrtPriceAtTick(ABOVE_VICTIM), attacker);
+        _moveTo(TickMath.getSqrtPriceAtTick(ABOVE_VICTIM), users.attacker);
 
         PositionPreview memory pushed = perp.previewPosition(victim);
         assertEq(pushed.markPrice, before.markPrice, "the mark is fixed");
@@ -104,22 +95,20 @@ contract MakerValuationTest is Base {
 
         uint128 liquidity = perp.makerDetails(victim).liquidity;
         vm.expectRevert(Errors.NotLiquidatable.selector);
-        vm.prank(LIQUIDATOR);
-        perp.liquidateMaker(victim, LIQUIDATION_FEE_RECIPIENT, liquidity / 10);
+        vm.prank(users.liquidator);
+        perp.liquidateMaker(victim, users.liquidationFeeRecipient, liquidity / 10);
 
-        deal(USDC, attacker, BACKSTOP_MARGIN);
-        vm.startPrank(attacker);
-        USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
+        deal(USDC, users.attacker, BACKSTOP_MARGIN);
+        vm.prank(users.attacker);
         vm.expectRevert(Errors.NotLiquidatable.selector);
-        perp.backstopMaker(victim, BACKSTOP_MARGIN, attacker, EXPIRE_AFTER);
-        vm.stopPrank();
+        perp.backstopMaker(victim, BACKSTOP_MARGIN, users.attacker, EXPIRE_AFTER);
     }
 
     /// @dev The converse: a sell through the range buys perps back into it, and that must not shrink the value of a
     /// maker that is liquidatable at the mark.
     function test_makerValue_PushThroughRangeCannotRemoveEligibility() public {
         uint256 victim = _openVictim(2 * VICTIM_UNIT);
-        _moveTo(TickMath.getSqrtPriceAtTick(ABOVE_VICTIM), trader);
+        _moveTo(TickMath.getSqrtPriceAtTick(ABOVE_VICTIM), users.taker1);
         vm.prank(perp.positionOwner(victim));
         perp.adjustMaker(AdjustMakerParams(victim, 0, -int128(VICTIM_UNIT), 0, 0, EXPIRE_AFTER));
 
@@ -127,26 +116,22 @@ contract MakerValuationTest is Base {
         PositionPreview memory before = perp.previewPosition(victim);
         assertTrue(before.liquidatable, "victim starts liquidatable");
 
-        _moveTo(uint160(openingMark.mulSqrt(Q96)), trader);
+        _moveTo(uint160(openingMark.mulSqrt(Q96)), users.taker1);
 
         PositionPreview memory pushed = perp.previewPosition(victim);
         assertEq(pushed.value, before.value, "the push moved the value");
         assertTrue(pushed.liquidatable, "the push rescued the victim");
 
         uint128 liquidity = perp.makerDetails(victim).liquidity;
-        vm.prank(LIQUIDATOR);
-        perp.liquidateMaker(victim, LIQUIDATION_FEE_RECIPIENT, liquidity / 2);
+        vm.prank(users.liquidator);
+        perp.liquidateMaker(victim, users.liquidationFeeRecipient, liquidity / 2);
     }
 
     /// @dev Issue shape without history: a wide range deposited from below, the index up 3x and the pool bought to the
     /// mark, then a +1.9% in-band push. The range still holds perps it will sell, so it is valued at its full debt and
     /// the push cannot tip it over the liquidation line.
     function test_makerValue_PushInsideDeepRangeCannotCreateEligibility() public {
-        perp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), perp.modules(), EMA_WINDOW, LATENCY, "deep", openWithdrawalConfig()
-            )
-        );
+        perp = createPerp(perp.modules());
         delete makerIds;
         _openMaker(36870, 55020, 1e9, 1_000_000e6);
         _openMaker(30000, 39000, 5e9, 1_000_000e6);
@@ -155,13 +140,13 @@ contract MakerValuationTest is Base {
 
         updateBeacon(INITIAL_INDEX * 3);
         uint256 mark = perp.previewPosition(victim).markPrice;
-        _moveTo(uint160(mark.mulSqrt(Q96)), trader);
+        _moveTo(uint160(mark.mulSqrt(Q96)), users.taker1);
         _topUpTo(victim, 0.9025e6);
 
         PositionPreview memory before = perp.previewPosition(victim);
         assertFalse(before.liquidatable, "victim starts healthy");
 
-        _moveTo(uint160(mark.mulWad(1.019e18).mulSqrt(Q96)), attacker);
+        _moveTo(uint160(mark.mulWad(1.019e18).mulSqrt(Q96)), users.attacker);
 
         PositionPreview memory pushed = perp.previewPosition(victim);
         assertEq(pushed.markPrice, mark, "the mark is fixed");
@@ -190,7 +175,7 @@ contract MakerValuationTest is Base {
         address owner = perp.positionOwner(victim);
         vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(owner);
-        perp.adjustMaker(AdjustMakerParams(victim, -third, 0, 0, 0, EXPIRE_AFTER));
+        perp.adjustMaker(makerMarginParams(victim, -third));
     }
 
     /// @dev Liquidity added below the range deposits perps the maker now owes. Against a historical short the value must
@@ -232,7 +217,7 @@ contract MakerValuationTest is Base {
     function test_makerValue_PartialLiquidationsImproveCrossedMaker() public {
         uint256 victim = _openVictim(2 * VICTIM_UNIT);
         _crossWithPartialExit(victim, VICTIM_UNIT);
-        _moveTo(TickMath.getSqrtPriceAtTick(VICTIM_MID), trader);
+        _moveTo(TickMath.getSqrtPriceAtTick(VICTIM_MID), users.taker1);
         ratios.setMakerMarginRatios(1.6e6, 1.5e6, 0.5e6);
 
         PositionPreview memory before = perp.previewPosition(victim);
@@ -241,8 +226,8 @@ contract MakerValuationTest is Base {
         uint8[4] memory pcts = [1, 25, 50, 99];
         for (uint256 i; i < pcts.length; ++i) {
             uint256 snapshot = vm.snapshotState();
-            vm.prank(LIQUIDATOR);
-            perp.liquidateMaker(victim, LIQUIDATION_FEE_RECIPIENT, liquidity * pcts[i] / 100);
+            vm.prank(users.liquidator);
+            perp.liquidateMaker(victim, users.liquidationFeeRecipient, liquidity * pcts[i] / 100);
             assertGt(_health(perp.previewPosition(victim)), _health(before), "partial liquidation did not help");
             vm.revertToState(snapshot);
         }
@@ -263,7 +248,7 @@ contract MakerValuationTest is Base {
 
         updateBeacon(INITIAL_INDEX * 10059 / 10000);
         uint256 mark = perp.previewPosition(victim).markPrice;
-        _moveTo(uint160(mark.mulSqrt(Q96)), trader);
+        _moveTo(uint160(mark.mulSqrt(Q96)), users.taker1);
         (int24 tickAbove,,,) = perp.poolState();
         assertGt(tickAbove, VICTIM_UPPER, "pool must sit above the victim range");
 
@@ -277,7 +262,7 @@ contract MakerValuationTest is Base {
         assertFalse(atMark.liquidatable, "cushion above liq must not be liquidatable at the mark");
         uint256 healthAtMark = _health(atMark);
 
-        _moveTo(TickMath.getSqrtPriceAtTick(VICTIM_LOWER - 30), attacker);
+        _moveTo(TickMath.getSqrtPriceAtTick(VICTIM_LOWER - 30), users.attacker);
 
         PositionPreview memory pushed = perp.previewPosition(victim);
         assertEq(pushed.markPrice, atMark.markPrice, "the mark is fixed");
@@ -288,8 +273,8 @@ contract MakerValuationTest is Base {
 
         uint128 liquidity = perp.makerDetails(victim).liquidity;
         vm.expectRevert(Errors.NotLiquidatable.selector);
-        vm.prank(LIQUIDATOR);
-        perp.liquidateMaker(victim, LIQUIDATION_FEE_RECIPIENT, liquidity);
+        vm.prank(users.liquidator);
+        perp.liquidateMaker(victim, users.liquidationFeeRecipient, liquidity);
 
         assertFalse(perp.previewPosition(victim).liquidatable, "preview must match the reverted liquidate");
         assertEq(
@@ -314,13 +299,10 @@ contract MakerValuationTest is Base {
 
     function _openMaker(int24 lower, int24 upper, uint128 liquidity, uint128 margin) internal returns (uint256 posId) {
         address holder = address(uint160(0xBEEF0000 + ++holderNonce));
-        deal(USDC, holder, margin);
-        vm.startPrank(holder);
+        vm.prank(holder);
         USDC.safeApprove(address(perp), type(uint256).max);
-        posId = perp.openMaker(
-            OpenMakerParams(holder, margin, lower, upper, liquidity, MAX_AMT0_IN, MAX_AMT1_IN, EXPIRE_AFTER)
-        );
-        vm.stopPrank();
+        posId =
+            openMaker(OpenMakerParams(holder, margin, lower, upper, liquidity, MAX_AMT0_IN, MAX_AMT1_IN, EXPIRE_AFTER));
         makerIds.push(posId);
     }
 
@@ -336,10 +318,10 @@ contract MakerValuationTest is Base {
     /// @dev A rally carries the price through the victim's range, the victim takes `removed` liquidity off while the
     /// range holds only USD, and the price returns to the mark, so the remaining range buys its perps back.
     function _crossWithPartialExit(uint256 victim, uint128 removed) internal {
-        _moveTo(TickMath.getSqrtPriceAtTick(ABOVE_VICTIM), trader);
+        _moveTo(TickMath.getSqrtPriceAtTick(ABOVE_VICTIM), users.taker1);
         vm.prank(perp.positionOwner(victim));
         perp.adjustMaker(AdjustMakerParams(victim, 0, -int128(removed), 0, 0, EXPIRE_AFTER));
-        _moveTo(uint160(openingMark.mulSqrt(Q96)), trader);
+        _moveTo(uint160(openingMark.mulSqrt(Q96)), users.taker1);
     }
 
     /// @dev Withdraws toward a target cash-backed health (= admission / value), less 1 USDC. The live init ratio
@@ -350,7 +332,7 @@ contract MakerValuationTest is Base {
         int256 excess = admission - pv.value.fullMulDiv(health, E6).toInt256() - 1e6;
         if (excess <= 0) return;
         vm.prank(perp.positionOwner(posId));
-        perp.adjustMaker(AdjustMakerParams(posId, -excess.toInt128(), 0, 0, 0, EXPIRE_AFTER));
+        perp.adjustMaker(makerMarginParams(posId, -excess.toInt128()));
     }
 
     /// @dev Withdraws all margin the initial-margin gate admits, less 1 USDC.
@@ -360,7 +342,7 @@ contract MakerValuationTest is Base {
         int256 excess = admission - pv.value.toInt256() - 1e6;
         if (excess <= 0) return;
         vm.prank(perp.positionOwner(posId));
-        perp.adjustMaker(AdjustMakerParams(posId, -excess.toInt128(), 0, 0, 0, EXPIRE_AFTER));
+        perp.adjustMaker(makerMarginParams(posId, -excess.toInt128()));
     }
 
     function _topUpTo(uint256 posId, uint256 health) internal {
@@ -370,7 +352,7 @@ contract MakerValuationTest is Base {
         address owner = perp.positionOwner(posId);
         deal(USDC, owner, uint256(needed));
         vm.prank(owner);
-        perp.adjustMaker(AdjustMakerParams(posId, needed.toInt128(), 0, 0, 0, EXPIRE_AFTER));
+        perp.adjustMaker(makerMarginParams(posId, needed.toInt128()));
     }
 
     /// @dev Perps the tracked ranges hold between two sqrt prices at their live liquidity.
@@ -391,15 +373,11 @@ contract MakerValuationTest is Base {
         uint256 perps = _perpsBetween(sqrtPrice, target);
         uint256 highSqrt = FixedPointMathLib.max(sqrtPrice, target);
         uint128 margin = (perps.fullMulDiv(highSqrt.fullMulDiv(highSqrt, Q96), Q96) / 4 + 100e6).toUint128();
-        deal(USDC, who, margin);
         int256 perpDelta = target > sqrtPrice ? perps.toInt256() : -perps.toInt256();
-        vm.startPrank(who);
-        USDC.safeApprove(address(perp), margin);
-        posId = perp.openTaker(
+        posId = openTaker(
             OpenTakerParams(
                 who, margin, perpDelta, perpDelta > 0 ? MAX_AMT1_IN : MIN_AMT1_OUT, type(uint256).max, EXPIRE_AFTER
             )
         );
-        vm.stopPrank();
     }
 }

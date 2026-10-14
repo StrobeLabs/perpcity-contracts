@@ -2,14 +2,12 @@
 pragma solidity 0.8.30;
 
 import {IPerp} from "src/interfaces/IPerp.sol";
-import {Base} from "../../UnitBase.sol";
-import {Perp} from "src/Perp.sol";
+import {Base} from "../../Base.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 
 /// @dev Covers the ownership-lifecycle and authorization checklists of the core ownership model:
 /// positionOwner is written at open, preserved by partial adjustments, conversions, and partial
@@ -21,50 +19,9 @@ contract PlainContractHolder {}
 contract PositionOwnershipTest is Base {
     using SafeTransferLib for address;
     using SafeCastLib for *;
-    using FixedPointMathLib for *;
-
-    Perp public perp;
-
-    function setUp() public override {
-        super.setUp();
-        perp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
-            )
-        );
-    }
-
-    function openMaker1() internal returns (uint256 posId) {
-        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
-        vm.startPrank(MAKER_1_OPENER);
-        USDC.safeApprove(address(perp), MAKER_1_MARGIN);
-        posId = perp.openMaker(maker1Params);
-        vm.stopPrank();
-    }
-
-    function openMaker2() internal returns (uint256 posId) {
-        deal(USDC, MAKER_2_OPENER, MAKER_2_MARGIN);
-        vm.startPrank(MAKER_2_OPENER);
-        USDC.safeApprove(address(perp), MAKER_2_MARGIN);
-        posId = perp.openMaker(maker2Params);
-        vm.stopPrank();
-    }
-
-    function openTaker1() internal returns (uint256 posId) {
-        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
-        vm.startPrank(TAKER_1_OPENER);
-        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
-        posId = perp.openTaker(taker1Params);
-        vm.stopPrank();
-    }
 
     function makeTaker1Liquidatable() internal {
-        updateBeacon(INITIAL_INDEX * 1 / 2);
-        perp.touch();
-        skip(1 hours);
-        perp.touch();
-        skip(1 days);
-        perp.touch();
+        moveIndexAndSettle(perp, INITIAL_INDEX * 1 / 2, 1 days);
     }
 
     /* OWNERSHIP LIFECYCLE */
@@ -72,70 +29,67 @@ contract PositionOwnershipTest is Base {
     function test_openMaker_RecordsHolderAndEmitsOwnerUpdate() public {
         uint256 expectedPosId = perp.nextPosId();
 
-        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
-        vm.startPrank(MAKER_1_OPENER);
-        USDC.safeApprove(address(perp), MAKER_1_MARGIN);
+        deal(USDC, users.maker2, MAKER_1_MARGIN);
         vm.expectEmit(address(perp));
-        emit IPerp.PositionOwnerUpdated(expectedPosId, address(0), MAKER_1_HOLDER);
-        uint256 posId = perp.openMaker(maker1Params);
-        vm.stopPrank();
+        emit IPerp.PositionOwnerUpdated(expectedPosId, address(0), users.maker1);
+        vm.prank(users.maker2);
+        uint256 posId = perp.openMaker(maker1Params());
 
         assertEq(posId, expectedPosId);
-        assertEq(perp.positionOwner(posId), MAKER_1_HOLDER);
+        assertEq(perp.positionOwner(posId), users.maker1);
     }
 
     function test_openTaker_RecordsHolderAndEmitsOwnerUpdate() public {
         openMaker1();
         uint256 expectedPosId = perp.nextPosId();
 
-        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
-        vm.startPrank(TAKER_1_OPENER);
-        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
+        deal(USDC, users.taker2, TAKER_1_MARGIN);
         vm.expectEmit(address(perp));
-        emit IPerp.PositionOwnerUpdated(expectedPosId, address(0), TAKER_1_HOLDER);
-        uint256 posId = perp.openTaker(taker1Params);
-        vm.stopPrank();
+        emit IPerp.PositionOwnerUpdated(expectedPosId, address(0), users.taker1);
+        vm.prank(users.taker2);
+        uint256 posId = perp.openTaker(taker1Params());
 
         assertEq(posId, expectedPosId);
-        assertEq(perp.positionOwner(posId), TAKER_1_HOLDER);
+        assertEq(perp.positionOwner(posId), users.taker1);
     }
 
     function test_openMaker_Reverts_ZeroAddress() public {
-        maker1Params.holder = address(0);
+        OpenMakerParams memory params = maker1Params();
+        params.holder = address(0);
         vm.expectRevert(Errors.ZeroAddress.selector);
-        perp.openMaker(maker1Params);
+        perp.openMaker(params);
     }
 
     function test_openTaker_Reverts_ZeroAddress() public {
         openMaker1();
-        taker1Params.holder = address(0);
+        OpenTakerParams memory params = taker1Params();
+        params.holder = address(0);
         vm.expectRevert(Errors.ZeroAddress.selector);
-        perp.openTaker(taker1Params);
+        perp.openTaker(params);
     }
 
     function test_openMaker_ContractWithoutReceiverCanOwnPositions() public {
         address contractHolder = address(new PlainContractHolder());
-        maker1Params.holder = contractHolder;
+        OpenMakerParams memory params = maker1Params();
+        params.holder = contractHolder;
 
-        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
-        vm.startPrank(MAKER_1_OPENER);
-        USDC.safeApprove(address(perp), MAKER_1_MARGIN);
-        uint256 posId = perp.openMaker(maker1Params);
-        vm.stopPrank();
+        deal(USDC, users.maker1, MAKER_1_MARGIN);
+        vm.prank(users.maker1);
+        uint256 posId = perp.openMaker(params);
 
         assertEq(perp.positionOwner(posId), contractHolder, "contract without receiver interface owns the position");
     }
 
     function test_positionIds_MonotonicAndNeverReused() public {
         openMaker1();
-        uint256 takerPosId = openTaker1();
+        openTaker1();
 
         // fully close the taker position, freeing no ID for reuse
-        int256 closeDelta = -position(perp, takerPosId).delta.amount0();
-        vm.prank(TAKER_1_HOLDER);
+        int256 closeDelta = -position(perp, posIds.taker1).delta.amount0();
+        vm.prank(users.taker1);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: takerPosId,
+                posId: posIds.taker1,
                 marginDelta: 0,
                 perpDelta: closeDelta,
                 amt1Limit: MIN_AMT1_OUT,
@@ -144,73 +98,50 @@ contract PositionOwnershipTest is Base {
                 deadline: EXPIRE_AFTER
             })
         );
-        assertEq(perp.positionOwner(takerPosId), address(0), "closed position retains no owner");
+        assertEq(perp.positionOwner(posIds.taker1), address(0), "closed position retains no owner");
 
-        uint256 newPosId = openTaker1();
+        uint256 newPosId = openTaker(taker1Params());
 
-        assertGt(newPosId, takerPosId, "IDs are monotonically increasing");
-        assertEq(perp.positionOwner(takerPosId), address(0), "closed ID is never reused");
-        assertEq(perp.positionOwner(newPosId), TAKER_1_HOLDER);
+        assertGt(newPosId, posIds.taker1, "IDs are monotonically increasing");
+        assertEq(perp.positionOwner(posIds.taker1), address(0), "closed ID is never reused");
+        assertEq(perp.positionOwner(newPosId), users.taker1);
     }
 
     function test_adjustMaker_Partial_PreservesOwnership() public {
-        uint256 makerPosId = openMaker1();
+        openMaker1();
         openMaker2();
 
         int128 marginDelta = 50e6;
-        deal(USDC, MAKER_1_HOLDER, uint128(marginDelta));
-        vm.startPrank(MAKER_1_HOLDER);
-        USDC.safeApprove(address(perp), uint128(marginDelta));
-        perp.adjustMaker(
-            AdjustMakerParams({
-                posId: makerPosId,
-                marginDelta: marginDelta,
-                liquidityDelta: 0,
-                amt0Limit: 0,
-                amt1Limit: 0,
-                deadline: EXPIRE_AFTER
-            })
-        );
-        vm.stopPrank();
+        deal(USDC, users.maker1, uint128(marginDelta));
+        vm.prank(users.maker1);
+        perp.adjustMaker(makerMarginParams(posIds.maker1, marginDelta));
 
-        assertEq(perp.positionOwner(makerPosId), MAKER_1_HOLDER);
+        assertEq(perp.positionOwner(posIds.maker1), users.maker1);
     }
 
     function test_adjustTaker_Partial_PreservesOwnership() public {
         openMaker1();
-        uint256 takerPosId = openTaker1();
+        openTaker1();
 
         int128 marginDelta = 1e6;
-        deal(USDC, TAKER_1_HOLDER, uint128(marginDelta));
-        vm.startPrank(TAKER_1_HOLDER);
-        USDC.safeApprove(address(perp), uint128(marginDelta));
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: takerPosId,
-                marginDelta: marginDelta,
-                perpDelta: 0,
-                amt1Limit: 0,
-                maxTotalFee: 0,
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
-        vm.stopPrank();
+        deal(USDC, users.taker1, uint128(marginDelta));
+        vm.prank(users.taker1);
+        perp.adjustTaker(takerMarginParams(posIds.taker1, marginDelta));
 
-        assertEq(perp.positionOwner(takerPosId), TAKER_1_HOLDER);
+        assertEq(perp.positionOwner(posIds.taker1), users.taker1);
     }
 
     function test_adjustTaker_FullClose_EmitsOwnerUpdateToZero() public {
         openMaker1();
-        uint256 takerPosId = openTaker1();
+        openTaker1();
 
-        int256 closeDelta = -position(perp, takerPosId).delta.amount0();
+        int256 closeDelta = -position(perp, posIds.taker1).delta.amount0();
         vm.expectEmit(address(perp));
-        emit IPerp.PositionOwnerUpdated(takerPosId, TAKER_1_HOLDER, address(0));
-        vm.prank(TAKER_1_HOLDER);
+        emit IPerp.PositionOwnerUpdated(posIds.taker1, users.taker1, address(0));
+        vm.prank(users.taker1);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: takerPosId,
+                posId: posIds.taker1,
                 marginDelta: 0,
                 perpDelta: closeDelta,
                 amt1Limit: MIN_AMT1_OUT,
@@ -220,19 +151,19 @@ contract PositionOwnershipTest is Base {
             })
         );
 
-        assertEq(perp.positionOwner(takerPosId), address(0));
+        assertEq(perp.positionOwner(posIds.taker1), address(0));
     }
 
     function test_adjustMaker_ConvertToTaker_PreservesOwnershipAndId() public {
-        uint256 makerPosId = openMaker1();
+        openMaker1();
         openMaker2();
         openTaker1();
 
         skip(1 minutes);
-        vm.prank(MAKER_1_HOLDER);
+        vm.prank(users.maker1);
         perp.adjustMaker(
             AdjustMakerParams({
-                posId: makerPosId,
+                posId: posIds.maker1,
                 marginDelta: 0,
                 liquidityDelta: -MAKER_1_LIQUIDITY.toInt128(),
                 amt0Limit: MIN_AMT0_OUT,
@@ -241,123 +172,94 @@ contract PositionOwnershipTest is Base {
             })
         );
 
-        assertEq(makerDetails(perp, makerPosId).liquidity, 0, "converted to taker");
-        assertEq(perp.positionOwner(makerPosId), MAKER_1_HOLDER, "conversion preserves owner and ID");
+        assertEq(makerDetails(perp, posIds.maker1).liquidity, 0, "converted to taker");
+        assertEq(perp.positionOwner(posIds.maker1), users.maker1, "conversion preserves owner and ID");
     }
 
     function test_liquidateMaker_Partial_PreservesOwnership() public {
-        uint256 makerPosId = openMaker1();
+        openMaker1();
         openMaker2();
         openTaker1();
 
-        updateBeacon(INITIAL_INDEX * 3 / 2);
-        perp.touch();
-        skip(1 hours);
-        perp.touch();
-        skip(1 weeks);
-        perp.touch();
+        moveIndexAndSettle(perp, INITIAL_INDEX * 3 / 2, 1 weeks);
 
-        uint128 liquidityAmount = makerDetails(perp, makerPosId).liquidity / 10;
-        vm.prank(LIQUIDATOR);
-        perp.liquidateMaker(makerPosId, LIQUIDATION_FEE_RECIPIENT, liquidityAmount);
+        uint128 liquidityAmount = makerDetails(perp, posIds.maker1).liquidity / 10;
+        vm.prank(users.liquidator);
+        perp.liquidateMaker(posIds.maker1, users.liquidationFeeRecipient, liquidityAmount);
 
-        assertEq(perp.positionOwner(makerPosId), MAKER_1_HOLDER, "partial liquidation preserves ownership");
+        assertEq(perp.positionOwner(posIds.maker1), users.maker1, "partial liquidation preserves ownership");
     }
 
     function test_liquidateTaker_Full_PaysResidualEquityToOwner() public {
         openMaker1();
-        uint256 takerPosId = openTaker1();
+        openTaker1();
 
-        updateBeacon(INITIAL_INDEX * 14 / 25);
-        perp.touch();
-        skip(1 hours);
-        perp.touch();
-        skip(1 days);
-        perp.touch();
+        moveIndexAndSettle(perp, INITIAL_INDEX * 14 / 25, 1 days);
 
-        uint256 ownerBalanceBefore = USDC.balanceOf(TAKER_1_HOLDER);
-        uint128 perpAmount = int256(position(perp, takerPosId).delta.amount0()).abs().toUint128();
-        vm.prank(LIQUIDATOR);
-        perp.liquidateTaker(takerPosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
+        uint256 ownerBalanceBefore = USDC.balanceOf(users.taker1);
+        uint128 perpAmount = fullTakerAmount(posIds.taker1);
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, perpAmount);
 
         assertEq(perp.solvencyState().badDebt, 0, "scenario must close with residual equity");
-        assertGt(USDC.balanceOf(TAKER_1_HOLDER), ownerBalanceBefore, "residual equity paid to the recorded owner");
+        assertGt(USDC.balanceOf(users.taker1), ownerBalanceBefore, "residual equity paid to the recorded owner");
     }
 
     function test_liquidateTaker_Full_EmitsOwnerUpdateToZero() public {
         openMaker1();
-        uint256 takerPosId = openTaker1();
+        openTaker1();
 
-        updateBeacon(INITIAL_INDEX * 14 / 25);
-        perp.touch();
-        skip(1 hours);
-        perp.touch();
-        skip(1 days);
-        perp.touch();
+        moveIndexAndSettle(perp, INITIAL_INDEX * 14 / 25, 1 days);
 
-        uint128 perpAmount = int256(position(perp, takerPosId).delta.amount0()).abs().toUint128();
+        uint128 perpAmount = fullTakerAmount(posIds.taker1);
         vm.expectEmit(address(perp));
-        emit IPerp.PositionOwnerUpdated(takerPosId, TAKER_1_HOLDER, address(0));
-        vm.prank(LIQUIDATOR);
-        perp.liquidateTaker(takerPosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
+        emit IPerp.PositionOwnerUpdated(posIds.taker1, users.taker1, address(0));
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, perpAmount);
 
-        assertEq(perp.positionOwner(takerPosId), address(0), "full liquidation clears ownership");
+        assertEq(perp.positionOwner(posIds.taker1), address(0), "full liquidation clears ownership");
     }
 
     /* AUTHORIZATION */
 
     function test_adjustMaker_Reverts_UnauthorizedCaller_NotExactOwner() public {
-        uint256 makerPosId = openMaker1();
+        deal(USDC, users.maker2, MAKER_1_MARGIN);
+        vm.prank(users.maker2);
+        uint256 makerPosId = perp.openMaker(maker1Params());
 
-        vm.prank(MAKER_1_OPENER); // the opener funded the position but is not its owner
+        vm.prank(users.maker2); // the opener funded the position but is not its owner
         vm.expectRevert(Errors.UnauthorizedCaller.selector);
-        perp.adjustMaker(
-            AdjustMakerParams({
-                posId: makerPosId, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0, deadline: EXPIRE_AFTER
-            })
-        );
-        assertEq(perp.positionOwner(makerPosId), MAKER_1_HOLDER, "failed adjustment leaves ownership unchanged");
+        perp.adjustMaker(makerMarginParams(makerPosId, 0));
+        assertEq(perp.positionOwner(makerPosId), users.maker1, "failed adjustment leaves ownership unchanged");
     }
 
     function test_adjustTaker_Reverts_UnauthorizedCaller_NotExactOwner() public {
         openMaker1();
-        uint256 takerPosId = openTaker1();
+        deal(USDC, users.taker2, TAKER_1_MARGIN);
+        vm.prank(users.taker2);
+        uint256 takerPosId = perp.openTaker(taker1Params());
 
-        vm.prank(TAKER_1_OPENER);
+        vm.prank(users.taker2);
         vm.expectRevert(Errors.UnauthorizedCaller.selector);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: takerPosId,
-                marginDelta: 0,
-                perpDelta: 0,
-                amt1Limit: 0,
-                maxTotalFee: 0,
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
-        assertEq(perp.positionOwner(takerPosId), TAKER_1_HOLDER, "failed adjustment leaves ownership unchanged");
+        perp.adjustTaker(takerMarginParams(takerPosId, 0));
+        assertEq(perp.positionOwner(takerPosId), users.taker1, "failed adjustment leaves ownership unchanged");
     }
 
     function test_adjustMaker_Reverts_PositionDoesNotExist() public {
         vm.expectRevert(Errors.PositionDoesNotExist.selector);
-        perp.adjustMaker(
-            AdjustMakerParams({
-                posId: 999, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0, deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustMaker(makerMarginParams(999, 0));
     }
 
     function test_adjustTaker_Reverts_PositionDoesNotExist() public {
         openMaker1();
-        uint256 takerPosId = openTaker1();
+        openTaker1();
 
         // a fully closed position reports nonexistence, not an authorization failure
-        int256 closeDelta = -position(perp, takerPosId).delta.amount0();
-        vm.prank(TAKER_1_HOLDER);
+        int256 closeDelta = -position(perp, posIds.taker1).delta.amount0();
+        vm.prank(users.taker1);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: takerPosId,
+                posId: posIds.taker1,
                 marginDelta: 0,
                 perpDelta: closeDelta,
                 amt1Limit: MIN_AMT1_OUT,
@@ -367,81 +269,45 @@ contract PositionOwnershipTest is Base {
             })
         );
 
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         vm.expectRevert(Errors.PositionDoesNotExist.selector);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: takerPosId,
-                marginDelta: 0,
-                perpDelta: 0,
-                amt1Limit: 0,
-                maxTotalFee: 0,
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustTaker(takerMarginParams(posIds.taker1, 0));
     }
 
     function test_backstopTaker_Reassignment_MovesAdjustAuthority() public {
         openMaker1();
-        uint256 takerPosId = openTaker1();
+        openTaker1();
         makeTaker1Liquidatable();
 
-        deal(USDC, LIQUIDATOR, BACKSTOP_MARGIN);
-        vm.startPrank(LIQUIDATOR);
-        USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
+        deal(USDC, users.backstopper, BACKSTOP_MARGIN);
         vm.expectEmit(address(perp));
-        emit IPerp.PositionOwnerUpdated(takerPosId, TAKER_1_HOLDER, BACKSTOP_RECIPIENT);
-        perp.backstopTaker(takerPosId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
-        vm.stopPrank();
+        emit IPerp.PositionOwnerUpdated(posIds.taker1, users.taker1, users.positionRecipient);
+        vm.prank(users.backstopper);
+        perp.backstopTaker(posIds.taker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
 
         // the former owner has no residual authority
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         vm.expectRevert(Errors.UnauthorizedCaller.selector);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: takerPosId,
-                marginDelta: 0,
-                perpDelta: 0,
-                amt1Limit: 0,
-                maxTotalFee: 0,
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustTaker(takerMarginParams(posIds.taker1, 0));
 
         // the recipient is the new adjust authority
         int128 marginDelta = 1e6;
-        deal(USDC, BACKSTOP_RECIPIENT, uint128(marginDelta));
-        vm.startPrank(BACKSTOP_RECIPIENT);
-        USDC.safeApprove(address(perp), uint128(marginDelta));
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: takerPosId,
-                marginDelta: marginDelta,
-                perpDelta: 0,
-                amt1Limit: 0,
-                maxTotalFee: 0,
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
-        vm.stopPrank();
+        deal(USDC, users.positionRecipient, uint128(marginDelta));
+        vm.prank(users.positionRecipient);
+        perp.adjustTaker(takerMarginParams(posIds.taker1, marginDelta));
 
-        assertEq(perp.positionOwner(takerPosId), BACKSTOP_RECIPIENT);
+        assertEq(perp.positionOwner(posIds.taker1), users.positionRecipient);
     }
 
     function test_failedBackstop_LeavesOwnershipUnchanged() public {
         openMaker1();
-        uint256 takerPosId = openTaker1();
+        openTaker1();
 
-        deal(USDC, LIQUIDATOR, BACKSTOP_MARGIN);
-        vm.startPrank(LIQUIDATOR);
-        USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
+        deal(USDC, users.backstopper, BACKSTOP_MARGIN);
         vm.expectRevert(Errors.NotLiquidatable.selector);
-        perp.backstopTaker(takerPosId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
-        vm.stopPrank();
+        vm.prank(users.backstopper);
+        perp.backstopTaker(posIds.taker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
 
-        assertEq(perp.positionOwner(takerPosId), TAKER_1_HOLDER, "failed backstop leaves ownership unchanged");
+        assertEq(perp.positionOwner(posIds.taker1), users.taker1, "failed backstop leaves ownership unchanged");
     }
 }

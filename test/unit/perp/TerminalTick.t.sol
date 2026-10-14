@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../UnitBase.sol";
-import {Perp} from "src/Perp.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+import {Base} from "../../Base.sol";
 import "src/libraries/Constants.sol";
 import "src/libraries/Structs.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
@@ -11,28 +9,15 @@ import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
 
 contract TerminalTickTest is Base {
-    using SafeTransferLib for address;
     using SafeCastLib for *;
 
     uint128 internal constant TOP_RANGE_LIQUIDITY = 1e12;
-
-    Perp public perp;
 
     function setUp() public override {
         super.setUp();
         // initialize at the market's price ceiling (index 1e6, the inclusive factory bound)
         updateBeacon(MAX_INDEX_X96);
-        perp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER,
-                address(marketGovernor),
-                modules,
-                EMA_WINDOW,
-                LATENCY,
-                bytes32("terminal-tick"),
-                openWithdrawalConfig()
-            )
-        );
+        perp = createPerp(modules);
 
         // topmost allowed maker range, ending exactly at MAX_TICK
         (, uint160 sqrtC,,) = perp.poolState();
@@ -43,12 +28,9 @@ contract TerminalTickTest is Base {
         );
         uint128 makerMargin = ((amt0Above * 1e6 + amt1Below) * 12 / 10).toUint128();
 
-        deal(USDC, MAKER_1_OPENER, makerMargin);
-        vm.startPrank(MAKER_1_OPENER);
-        USDC.safeApprove(address(perp), makerMargin);
-        perp.openMaker(
+        openMaker(
             OpenMakerParams({
-                holder: MAKER_1_HOLDER,
+                holder: users.maker1,
                 margin: makerMargin,
                 tickLower: MAX_TICK - 30,
                 tickUpper: MAX_TICK,
@@ -58,7 +40,6 @@ contract TerminalTickTest is Base {
                 deadline: EXPIRE_AFTER
             })
         );
-        vm.stopPrank();
     }
 
     function test_swapLimitConstants_MatchTickMath() public pure {
@@ -79,15 +60,11 @@ contract TerminalTickTest is Base {
             LiquidityAmounts.getAmount0ForLiquidity(sqrtC, TickMath.getSqrtPriceAtTick(MAX_TICK), TOP_RANGE_LIQUIDITY);
         uint128 takerMargin = (amt0Above * 1e6 / 4).toUint128(); // 25% of notional at the $1e6 index
 
-        deal(USDC, TAKER_1_OPENER, takerMargin);
-        vm.startPrank(TAKER_1_OPENER);
-        USDC.safeApprove(address(perp), takerMargin);
-
         // the exact sweep that pre-fix parked the pool at MAX_TICK now fills at the clamped
         // limit one price-wei below the boundary, keeping the top range active
-        uint256 posId = perp.openTaker(
+        uint256 posId = openTaker(
             OpenTakerParams({
-                holder: TAKER_1_HOLDER,
+                holder: users.taker1,
                 margin: takerMargin,
                 perpDelta: int256(amt0Above),
                 amt1Limit: MAX_AMT1_IN,
@@ -95,20 +72,18 @@ contract TerminalTickTest is Base {
                 deadline: EXPIRE_AFTER
             })
         );
-        vm.stopPrank();
 
         (int24 tickAfter,,,) = perp.poolState();
         assertLt(tickAfter, MAX_TICK, "pool never rests at the terminal tick");
 
         // buying past the band still fails (the pool rests exactly at the clamped limit, so the
         // pool's own price-limit validation rejects the swap) and cannot strand the pool
-        deal(USDC, TAKER_2_OPENER, 100e6);
-        vm.startPrank(TAKER_2_OPENER);
-        USDC.safeApprove(address(perp), 100e6);
+        deal(USDC, users.taker2, 100e6);
         vm.expectRevert();
+        vm.prank(users.taker2);
         perp.openTaker(
             OpenTakerParams({
-                holder: TAKER_2_HOLDER,
+                holder: users.taker2,
                 margin: 100e6,
                 perpDelta: int256(1000),
                 amt1Limit: MAX_AMT1_IN,
@@ -116,10 +91,9 @@ contract TerminalTickTest is Base {
                 deadline: EXPIRE_AFTER
             })
         );
-        vm.stopPrank();
 
         // the market stays live: a sell (partial close) fills, re-entering the range...
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         perp.adjustTaker(
             AdjustTakerParams({
                 posId: posId,
@@ -133,7 +107,7 @@ contract TerminalTickTest is Base {
         );
 
         // ...and buys work again afterwards
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         perp.adjustTaker(
             AdjustTakerParams({
                 posId: posId,

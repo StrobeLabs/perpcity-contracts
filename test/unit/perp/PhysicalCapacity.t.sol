@@ -2,11 +2,10 @@
 pragma solidity 0.8.30;
 
 import {IPerp} from "src/interfaces/IPerp.sol";
-import {Base} from "../../UnitBase.sol";
+import {Base} from "../../Base.sol";
 import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 import {Perp} from "src/Perp.sol";
 import {Vm} from "forge-std/Vm.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
@@ -25,7 +24,6 @@ import {PriceImpact} from "src/modules/PriceImpact.sol";
 /// current AMM price, exact swap rotation, live-contribution debits on removal, and the both-sided close
 /// coverage check that stops wrong-direction capacity replacement.
 contract PhysicalCapacityTest is Base {
-    using SafeTransferLib for address;
     using FixedPointMathLib for *;
     using SafeCastLib for *;
 
@@ -41,22 +39,9 @@ contract PhysicalCapacityTest is Base {
 
     uint128 public constant REPLACEMENT_MARGIN = 100e6;
 
-    Perp public perp;
-    uint256 public maker1PosId;
-
     function setUp() public override {
         super.setUp();
-        perp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
-            )
-        );
-
-        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
-        vm.startPrank(MAKER_1_OPENER);
-        USDC.safeApprove(address(perp), MAKER_1_MARGIN);
-        maker1PosId = perp.openMaker(maker1Params);
-        vm.stopPrank();
+        openMaker1();
     }
 
     /* HELPERS */
@@ -75,26 +60,14 @@ contract PhysicalCapacityTest is Base {
             maxAmt1In: MAX_AMT1_IN,
             deadline: EXPIRE_AFTER
         });
-        deal(USDC, holder, REPLACEMENT_MARGIN);
-        vm.startPrank(holder);
-        USDC.safeApprove(address(perp), REPLACEMENT_MARGIN);
-        posId = perp.openMaker(params);
-        vm.stopPrank();
-    }
-
-    function openTaker1Long() internal returns (uint256 posId) {
-        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
-        vm.startPrank(TAKER_1_OPENER);
-        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
-        posId = perp.openTaker(taker1Params);
-        vm.stopPrank();
+        posId = openMaker(params);
     }
 
     function fullyRemoveMaker1() internal {
-        vm.prank(MAKER_1_HOLDER);
+        vm.prank(users.maker1);
         perp.adjustMaker(
             AdjustMakerParams({
-                posId: maker1PosId,
+                posId: posIds.maker1,
                 marginDelta: 0,
                 liquidityDelta: -MAKER_1_LIQUIDITY.toInt128(),
                 amt0Limit: MIN_AMT0_OUT,
@@ -127,22 +100,6 @@ contract PhysicalCapacityTest is Base {
         return intermediate.fullMulDiv(1 << 64, sqrtPriceAX96);
     }
 
-    function openMakerOn(Perp p, address opener, OpenMakerParams memory params) internal returns (uint256 posId) {
-        deal(USDC, opener, params.margin);
-        vm.startPrank(opener);
-        USDC.safeApprove(address(p), params.margin);
-        posId = p.openMaker(params);
-        vm.stopPrank();
-    }
-
-    function openTakerOn(Perp p, address opener, OpenTakerParams memory params) internal returns (uint256 posId) {
-        deal(USDC, opener, params.margin);
-        vm.startPrank(opener);
-        USDC.safeApprove(address(p), params.margin);
-        posId = p.openTaker(params);
-        vm.stopPrank();
-    }
-
     /// @dev All PhysicalCapacityUpdated payloads emitted by the perp, in order, at full X64 precision.
     function physCapEvents(Perp p, Vm.Log[] memory logs) internal pure returns (PhysicalCapacity[] memory caps) {
         uint256 n;
@@ -161,7 +118,7 @@ contract PhysicalCapacityTest is Base {
     /* CLASSIFICATION */
 
     function test_openMaker_MapsCapacityComponentsCrosswise() public view {
-        Maker memory maker1 = makerDetails(perp, maker1PosId);
+        Maker memory maker1 = makerDetails(perp, posIds.maker1);
         (uint128 longClose, uint128 shortClose) = perp.physicalCloseCapacity();
 
         // Below-price room backs long closes; above-price inventory backs short closes.
@@ -174,7 +131,7 @@ contract PhysicalCapacityTest is Base {
     function test_openMaker_RangeBelowAmm_AddsOnlyLongCloseCapacity() public {
         (uint128 longCloseBefore, uint128 shortCloseBefore) = perp.physicalCloseCapacity();
 
-        uint256 posId = openMakerAt(MAKER_2_HOLDER, BELOW_TICK_LOWER, BELOW_TICK_UPPER, BELOW_LIQUIDITY);
+        uint256 posId = openMakerAt(users.maker2, BELOW_TICK_LOWER, BELOW_TICK_UPPER, BELOW_LIQUIDITY);
 
         Maker memory belowMaker = makerDetails(perp, posId);
         (uint128 longCloseAfter, uint128 shortCloseAfter) = perp.physicalCloseCapacity();
@@ -187,7 +144,7 @@ contract PhysicalCapacityTest is Base {
     function test_openMaker_RangeAboveAmm_AddsOnlyShortCloseCapacity() public {
         (uint128 longCloseBefore, uint128 shortCloseBefore) = perp.physicalCloseCapacity();
 
-        uint256 posId = openMakerAt(MAKER_2_HOLDER, ABOVE_TICK_LOWER, ABOVE_TICK_UPPER, ABOVE_LIQUIDITY);
+        uint256 posId = openMakerAt(users.maker2, ABOVE_TICK_LOWER, ABOVE_TICK_UPPER, ABOVE_LIQUIDITY);
 
         Maker memory aboveMaker = makerDetails(perp, posId);
         (uint128 longCloseAfter, uint128 shortCloseAfter) = perp.physicalCloseCapacity();
@@ -201,7 +158,7 @@ contract PhysicalCapacityTest is Base {
     function test_openTaker_Long_RotatesExactFilledAmount() public {
         (uint128 longCloseBefore, uint128 shortCloseBefore) = perp.physicalCloseCapacity();
 
-        uint256 takerPosId = openTaker1Long();
+        openTaker1();
 
         uint128 filled = TAKER_1_PERP_DELTA.abs().toUint128();
         (uint128 longCloseAfter, uint128 shortCloseAfter) = perp.physicalCloseCapacity();
@@ -209,10 +166,10 @@ contract PhysicalCapacityTest is Base {
         assertEq(shortCloseAfter, shortCloseBefore - filled);
 
         // a full close sells the same amount back, restoring both directions exactly
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: takerPosId,
+                posId: posIds.taker1,
                 marginDelta: 0,
                 perpDelta: -TAKER_1_PERP_DELTA,
                 amt1Limit: 0,
@@ -230,21 +187,17 @@ contract PhysicalCapacityTest is Base {
     function test_openTaker_Short_RotatesExactFilledAmount() public {
         (uint128 longCloseBefore, uint128 shortCloseBefore) = perp.physicalCloseCapacity();
 
-        deal(USDC, TAKER_2_OPENER, TAKER_2_MARGIN);
-        vm.startPrank(TAKER_2_OPENER);
-        USDC.safeApprove(address(perp), TAKER_2_MARGIN);
-        uint256 takerPosId = perp.openTaker(taker2Params);
-        vm.stopPrank();
+        openTaker2();
 
         uint128 filled = TAKER_2_PERP_DELTA.abs().toUint128();
         (uint128 longCloseAfter, uint128 shortCloseAfter) = perp.physicalCloseCapacity();
         assertEq(longCloseAfter, longCloseBefore - filled);
         assertEq(shortCloseAfter, shortCloseBefore + filled);
 
-        vm.prank(TAKER_2_HOLDER);
+        vm.prank(users.taker2);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: takerPosId,
+                posId: posIds.taker2,
                 marginDelta: 0,
                 perpDelta: -TAKER_2_PERP_DELTA,
                 amt1Limit: MAX_AMT1_IN,
@@ -264,7 +217,7 @@ contract PhysicalCapacityTest is Base {
     function test_adjustMaker_RemoveLiquidity_DebitsLiveContribution() public {
         // move the AMM price away from maker1's add price so the live contribution differs from the
         // stored add-time classification
-        openTaker1Long();
+        openTaker1();
 
         (uint128 longCloseBefore, uint128 shortCloseBefore) = perp.physicalCloseCapacity();
         (, uint160 sqrtPrice,,) = perp.poolState();
@@ -275,10 +228,10 @@ contract PhysicalCapacityTest is Base {
         uint256 aboveX64 = getAmount0X64(sqrtPrice, sqrtPu, removedLiquidity);
         uint256 belowX64 = getAmount0X64(sqrtPl, sqrtPrice, removedLiquidity);
 
-        vm.prank(MAKER_1_HOLDER);
+        vm.prank(users.maker1);
         perp.adjustMaker(
             AdjustMakerParams({
-                posId: maker1PosId,
+                posId: posIds.maker1,
                 marginDelta: 0,
                 liquidityDelta: -removedLiquidity.toInt128(),
                 amt0Limit: MIN_AMT0_OUT,
@@ -297,8 +250,7 @@ contract PhysicalCapacityTest is Base {
     function test_adjustMaker_LastRemovalRejectsExistingOiBackedOnlyByResidue() public {
         for (uint256 i; i < 2; ++i) {
             uint256 state = vm.snapshotState();
-            OpenTakerParams memory params = i == 0 ? taker1Params : taker2Params;
-            openTakerOn(perp, i == 0 ? TAKER_1_OPENER : TAKER_2_OPENER, params);
+            openTaker(i == 0 ? taker1Params() : taker2Params());
             addPhysicalResidue(perp, uint256(1e6) << 64, uint256(1e6) << 64);
 
             vm.expectRevert(
@@ -320,9 +272,9 @@ contract PhysicalCapacityTest is Base {
         fullyRemoveMaker1();
 
         assertEq(perp.fundingState().makerLiquidity, beforeFunding.makerLiquidity);
-        assertEq(makerDetails(perp, maker1PosId).liquidity, MAKER_1_LIQUIDITY);
+        assertEq(makerDetails(perp, posIds.maker1).liquidity, MAKER_1_LIQUIDITY);
         perp.touch();
-        openMakerAt(MAKER_2_HOLDER, ABOVE_TICK_LOWER, ABOVE_TICK_UPPER, ABOVE_LIQUIDITY);
+        openMakerAt(users.maker2, ABOVE_TICK_LOWER, ABOVE_TICK_UPPER, ABOVE_LIQUIDITY);
     }
 
     function test_liquidateMaker_LastRemovalRejectsConversionBackedOnlyByResidue() public {
@@ -330,35 +282,24 @@ contract PhysicalCapacityTest is Base {
         updateBeacon(INITIAL_INDEX * 2);
 
         vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
-        perp.liquidateMaker(maker1PosId, LIQUIDATION_FEE_RECIPIENT, MAKER_1_LIQUIDITY);
+        perp.liquidateMaker(posIds.maker1, users.liquidationFeeRecipient, MAKER_1_LIQUIDITY);
 
         assertEq(perp.fundingState().makerLiquidity, MAKER_1_LIQUIDITY);
-        assertEq(makerDetails(perp, maker1PosId).liquidity, MAKER_1_LIQUIDITY);
+        assertEq(makerDetails(perp, posIds.maker1).liquidity, MAKER_1_LIQUIDITY);
         perp.touch();
     }
 
     function test_adjustMaker_LastFlatRemovalClearsResidueAndAllowsRestart() public {
-        Perp emptyPerp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER,
-                address(marketGovernor),
-                modules,
-                EMA_WINDOW,
-                LATENCY,
-                bytes32("terminal"),
-                openWithdrawalConfig()
-            )
-        );
-        OpenMakerParams memory params = maker1Params;
+        Perp emptyPerp = createPerp(modules);
+        OpenMakerParams memory params = maker1Params();
         params.tickLower = BELOW_TICK_LOWER;
         params.tickUpper = BELOW_TICK_UPPER;
         params.liquidity = BELOW_LIQUIDITY;
-        params.holder = MAKER_1_HOLDER;
-        uint256 posId = openMakerOn(emptyPerp, MAKER_1_OPENER, params);
+        uint256 posId = openMaker(emptyPerp, params);
         addPhysicalResidue(emptyPerp, (1 << 64) + 7, (2 << 64) + 9);
 
         vm.recordLogs();
-        vm.prank(MAKER_1_HOLDER);
+        vm.prank(users.maker1);
         emptyPerp.adjustMaker(
             AdjustMakerParams({
                 posId: posId,
@@ -379,20 +320,20 @@ contract PhysicalCapacityTest is Base {
         assertEq(longClose, 0);
         assertEq(shortClose, 0);
         assertEq(emptyPerp.positionOwner(posId), address(0));
-        FundingState memory funding = emptyPerp.fundingState();
-        assertEq(funding.makerLiquidity, 0);
-        assertEq(funding.baseX96 + funding.inventoryX96, 0);
+        FundingState memory fundingState = emptyPerp.fundingState();
+        assertEq(fundingState.makerLiquidity, 0);
+        assertEq(fundingState.baseX96 + fundingState.inventoryX96, 0);
         emptyPerp.touch();
-        openMakerOn(emptyPerp, MAKER_1_OPENER, maker1Params);
+        openMaker(emptyPerp, maker1Params());
         assertEq(emptyPerp.fundingState().makerLiquidity, MAKER_1_LIQUIDITY);
     }
 
     function test_adjustMaker_Reverts_WrongDirectionReplacement() public {
-        openTaker1Long();
+        openTaker1();
 
         // Above-price liquidity cannot replace depth needed by a long-closing sell.
-        openMakerAt(MAKER_2_HOLDER, ABOVE_TICK_LOWER, ABOVE_TICK_UPPER, ABOVE_LIQUIDITY);
-        Maker memory maker1 = makerDetails(perp, maker1PosId);
+        openMakerAt(users.maker2, ABOVE_TICK_LOWER, ABOVE_TICK_UPPER, ABOVE_LIQUIDITY);
+        Maker memory maker1 = makerDetails(perp, posIds.maker1);
         assertGt(rawCapacity(perp, maker1).short, 0);
 
         vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
@@ -400,26 +341,22 @@ contract PhysicalCapacityTest is Base {
     }
 
     function test_adjustMaker_CorrectDirectionReplacement_AllowsRemovalAndFullClose() public {
-        uint256 takerPosId = openTaker1Long();
+        openTaker1();
 
         // maker2 straddles the AMM price, so it supplies real long-close depth below it
-        deal(USDC, MAKER_2_OPENER, MAKER_2_MARGIN);
-        vm.startPrank(MAKER_2_OPENER);
-        USDC.safeApprove(address(perp), MAKER_2_MARGIN);
-        perp.openMaker(maker2Params);
-        vm.stopPrank();
+        openMaker2();
 
         fullyRemoveMaker1();
 
         // maker1 kept its residual short exposure as a converted taker
-        assertEq(makerDetails(perp, maker1PosId).liquidity, 0);
+        assertEq(makerDetails(perp, posIds.maker1).liquidity, 0);
         assertGt(perp.openInterest().short, 0);
 
         // the long can still close in full against the replacement depth
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: takerPosId,
+                posId: posIds.taker1,
                 marginDelta: 0,
                 perpDelta: -TAKER_1_PERP_DELTA,
                 amt1Limit: 0,
@@ -428,19 +365,19 @@ contract PhysicalCapacityTest is Base {
                 deadline: EXPIRE_AFTER
             })
         );
-        assertEq(perp.positionOwner(takerPosId), address(0));
+        assertEq(perp.positionOwner(posIds.taker1), address(0));
         assertEq(perp.openInterest().long, 0);
     }
 
     function test_openTaker_Reverts_WhenShortConsumesLongCloseDepth() public {
-        openTaker1Long();
+        openTaker1();
 
         // Leave some executable depth reserved for the outstanding long.
-        openMakerAt(MAKER_2_HOLDER, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, 3 * MAKER_1_LIQUIDITY / 4);
-        vm.prank(MAKER_1_HOLDER);
+        openMakerAt(users.maker2, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, 3 * MAKER_1_LIQUIDITY / 4);
+        vm.prank(users.maker1);
         perp.adjustMaker(
             AdjustMakerParams({
-                posId: maker1PosId,
+                posId: posIds.maker1,
                 marginDelta: 0,
                 liquidityDelta: -(9 * MAKER_1_LIQUIDITY / 10).toInt128(),
                 amt0Limit: MIN_AMT0_OUT,
@@ -458,114 +395,90 @@ contract PhysicalCapacityTest is Base {
         // This short would consume depth reserved for the outstanding long's close.
         uint128 shortAmount = (physicalBound + (executionBound - physicalBound) / 2).toUint128();
         OpenTakerParams memory params = OpenTakerParams({
-            holder: TAKER_2_HOLDER,
+            holder: users.taker2,
             margin: 30e6,
             perpDelta: -shortAmount.toInt256(),
             amt1Limit: 0,
             maxTotalFee: boundUSwapFee(-shortAmount.toInt256()),
             deadline: EXPIRE_AFTER
         });
-        deal(USDC, TAKER_2_OPENER, params.margin);
-        vm.startPrank(TAKER_2_OPENER);
-        USDC.safeApprove(address(perp), params.margin);
+        deal(USDC, users.taker2, params.margin);
+        vm.prank(users.taker2);
         vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
         perp.openTaker(params);
-        vm.stopPrank();
     }
 
     function test_liquidateMaker_Reverts_WhenStrandingTakerOi() public {
-        openTaker1Long();
-        openMakerAt(MAKER_2_HOLDER, ABOVE_TICK_LOWER, ABOVE_TICK_UPPER, ABOVE_LIQUIDITY);
+        openTaker1();
+        openMakerAt(users.maker2, ABOVE_TICK_LOWER, ABOVE_TICK_UPPER, ABOVE_LIQUIDITY);
 
         // drain maker1 into liquidation territory via funding after an index jump
-        updateBeacon(INITIAL_INDEX * 3 / 2);
-        perp.touch();
-        skip(1 hours);
-        perp.touch();
-        skip(1 weeks);
-        perp.touch();
+        moveIndexAndSettle(perp, INITIAL_INDEX * 3 / 2, 1 weeks);
 
         // Above-price liquidity cannot back the outstanding long's close. Backstop remains available.
-        uint128 fullLiquidity = makerDetails(perp, maker1PosId).liquidity;
-        vm.prank(LIQUIDATOR);
+        uint128 fullLiquidity = makerDetails(perp, posIds.maker1).liquidity;
+        vm.prank(users.liquidator);
         vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
-        perp.liquidateMaker(maker1PosId, LIQUIDATION_FEE_RECIPIENT, fullLiquidity);
+        perp.liquidateMaker(posIds.maker1, users.liquidationFeeRecipient, fullLiquidity);
     }
 
     /* MAKER LIQUIDATION LIVENESS */
 
     function test_liquidateMaker_Succeeds_WithSurplusCloseDepth() public {
-        openTaker1Long();
+        openTaker1();
 
         // maker2 straddles the AMM price and supplies real long-close depth, unlike the above-range
         // replacement in the stranding test — the same drain then liquidates instead of reverting
-        openMakerOn(perp, MAKER_2_OPENER, maker2Params);
+        openMaker2();
 
-        updateBeacon(INITIAL_INDEX * 3 / 2);
-        perp.touch();
-        skip(1 hours);
-        perp.touch();
-        skip(1 weeks);
-        perp.touch();
+        moveIndexAndSettle(perp, INITIAL_INDEX * 3 / 2, 1 weeks);
 
-        uint128 fullLiquidity = makerDetails(perp, maker1PosId).liquidity;
-        vm.prank(LIQUIDATOR);
-        perp.liquidateMaker(maker1PosId, LIQUIDATION_FEE_RECIPIENT, fullLiquidity);
+        uint128 fullLiquidity = makerDetails(perp, posIds.maker1).liquidity;
+        vm.prank(users.liquidator);
+        perp.liquidateMaker(posIds.maker1, users.liquidationFeeRecipient, fullLiquidity);
 
-        assertEq(makerDetails(perp, maker1PosId).liquidity, 0);
+        assertEq(makerDetails(perp, posIds.maker1).liquidity, 0);
         (uint128 longClose,) = perp.physicalCloseCapacity();
         assertGe(longClose, perp.openInterest().long);
     }
 
     function test_backstopMaker_InPlace_WhenLiquidationWouldStrand() public {
-        openTaker1Long();
-        openMakerAt(MAKER_2_HOLDER, ABOVE_TICK_LOWER, ABOVE_TICK_UPPER, ABOVE_LIQUIDITY);
+        openTaker1();
+        openMakerAt(users.maker2, ABOVE_TICK_LOWER, ABOVE_TICK_UPPER, ABOVE_LIQUIDITY);
 
-        updateBeacon(INITIAL_INDEX * 3 / 2);
-        perp.touch();
-        skip(1 hours);
-        perp.touch();
-        skip(1 weeks);
-        perp.touch();
+        moveIndexAndSettle(perp, INITIAL_INDEX * 3 / 2, 1 weeks);
 
-        uint128 fullLiquidity = makerDetails(perp, maker1PosId).liquidity;
-        vm.prank(LIQUIDATOR);
+        uint128 fullLiquidity = makerDetails(perp, posIds.maker1).liquidity;
+        vm.prank(users.liquidator);
         vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
-        perp.liquidateMaker(maker1PosId, LIQUIDATION_FEE_RECIPIENT, fullLiquidity);
+        perp.liquidateMaker(posIds.maker1, users.liquidationFeeRecipient, fullLiquidity);
 
         // the in-place route stays open on the same state: the backstop restores health without
         // touching pool liquidity or either close-capacity direction
         (uint128 longCloseBefore, uint128 shortCloseBefore) = perp.physicalCloseCapacity();
-        deal(USDC, LIQUIDATOR, BACKSTOP_MARGIN);
-        vm.startPrank(LIQUIDATOR);
-        USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
-        perp.backstopMaker(maker1PosId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
-        vm.stopPrank();
+        deal(USDC, users.backstopper, BACKSTOP_MARGIN);
+        vm.prank(users.backstopper);
+        perp.backstopMaker(posIds.maker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
 
-        assertEq(makerDetails(perp, maker1PosId).liquidity, fullLiquidity);
+        assertEq(makerDetails(perp, posIds.maker1).liquidity, fullLiquidity);
         (uint128 longCloseAfter, uint128 shortCloseAfter) = perp.physicalCloseCapacity();
         assertEq(longCloseAfter, longCloseBefore);
         assertEq(shortCloseAfter, shortCloseBefore);
-        assertEq(perp.positionOwner(maker1PosId), BACKSTOP_RECIPIENT);
+        assertEq(perp.positionOwner(posIds.maker1), users.positionRecipient);
     }
 
     /* FORCED SWAP ROTATION */
 
     function test_liquidateTaker_RotatesExactFilledAmount() public {
-        uint256 takerPosId = openTaker1Long();
+        openTaker1();
 
-        updateBeacon(INITIAL_INDEX / 2);
-        perp.touch();
-        skip(1 hours);
-        perp.touch();
-        skip(1 days);
-        perp.touch();
+        moveIndexAndSettle(perp, INITIAL_INDEX / 2, 1 days);
 
         (uint128 longCloseBefore, uint128 shortCloseBefore) = perp.physicalCloseCapacity();
         uint128 filled = TAKER_1_PERP_DELTA.abs().toUint128();
 
-        vm.prank(LIQUIDATOR);
-        perp.liquidateTaker(takerPosId, LIQUIDATION_FEE_RECIPIENT, filled);
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, filled);
 
         // the forced close's sell rotates exactly like a voluntary one
         (uint128 longCloseAfter, uint128 shortCloseAfter) = perp.physicalCloseCapacity();
@@ -578,11 +491,11 @@ contract PhysicalCapacityTest is Base {
 
     function test_swapRotation_PreservesCapacitySumExactly() public {
         vm.recordLogs();
-        uint256 takerPosId = openTaker1Long();
-        vm.prank(TAKER_1_HOLDER);
+        openTaker1();
+        vm.prank(users.taker1);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: takerPosId,
+                posId: posIds.taker1,
                 marginDelta: 0,
                 perpDelta: -TAKER_1_PERP_DELTA,
                 amt1Limit: 0,
@@ -609,16 +522,15 @@ contract PhysicalCapacityTest is Base {
     function test_adjustMaker_AddRemoveRoundTrip_RestoresPhysicalCapacityExactly() public {
         // move the AMM off maker1's add price first so the round trip runs at a lived-in state
         vm.recordLogs();
-        openTaker1Long();
+        openTaker1();
 
         uint128 liquidityDelta = MAKER_1_LIQUIDITY / 10;
         int128 marginDelta = 50e6;
-        deal(USDC, MAKER_1_HOLDER, uint128(marginDelta));
-        vm.startPrank(MAKER_1_HOLDER);
-        USDC.safeApprove(address(perp), uint128(marginDelta));
+        deal(USDC, users.maker1, uint128(marginDelta));
+        vm.startPrank(users.maker1);
         perp.adjustMaker(
             AdjustMakerParams({
-                posId: maker1PosId,
+                posId: posIds.maker1,
                 marginDelta: marginDelta,
                 liquidityDelta: liquidityDelta.toInt128(),
                 amt0Limit: MAX_AMT0_IN,
@@ -628,7 +540,7 @@ contract PhysicalCapacityTest is Base {
         );
         perp.adjustMaker(
             AdjustMakerParams({
-                posId: maker1PosId,
+                posId: posIds.maker1,
                 marginDelta: 0,
                 liquidityDelta: -liquidityDelta.toInt128(),
                 amt0Limit: MIN_AMT0_OUT,
@@ -649,7 +561,7 @@ contract PhysicalCapacityTest is Base {
     /* MARK INDEPENDENCE */
 
     function test_markAndIndexUpdates_DoNotChangePhysicalCapacity() public {
-        openTaker1Long();
+        openTaker1();
         (uint128 longCloseBefore, uint128 shortCloseBefore) = perp.physicalCloseCapacity();
 
         updateBeacon(INITIAL_INDEX * 3 / 2);
@@ -671,25 +583,15 @@ contract PhysicalCapacityTest is Base {
     function test_closeAllOi_PriceImpactDisabled_NeverInsufficientLiquidity() public {
         Modules memory wideModules = modules;
         wideModules.priceImpact = IPriceImpact(address(new WidePriceImpact()));
-        Perp widePerp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER,
-                address(marketGovernor),
-                wideModules,
-                EMA_WINDOW,
-                LATENCY,
-                bytes32("wide"),
-                openWithdrawalConfig()
-            )
-        );
+        Perp widePerp = createPerp(wideModules);
 
-        uint256 makerPosId = openMakerOn(widePerp, MAKER_1_OPENER, maker1Params);
-        openMakerOn(widePerp, MAKER_2_OPENER, maker2Params);
-        uint256 longPosId = openTakerOn(widePerp, TAKER_1_OPENER, taker1Params);
-        uint256 shortPosId = openTakerOn(widePerp, TAKER_2_OPENER, taker2Params);
+        uint256 makerPosId = openMaker(widePerp, maker1Params());
+        openMaker(widePerp, maker2Params());
+        uint256 longPosId = openTaker(widePerp, taker1Params());
+        uint256 shortPosId = openTaker(widePerp, taker2Params());
 
         // maker churn the coverage check admits, then a mark move that shifts nothing in the ledger
-        vm.prank(MAKER_1_HOLDER);
+        vm.prank(users.maker1);
         widePerp.adjustMaker(
             AdjustMakerParams({
                 posId: makerPosId,
@@ -703,7 +605,7 @@ contract PhysicalCapacityTest is Base {
         updateBeacon(INITIAL_INDEX * 11 / 10);
         widePerp.touch();
 
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         widePerp.adjustTaker(
             AdjustTakerParams({
                 posId: longPosId,
@@ -715,7 +617,7 @@ contract PhysicalCapacityTest is Base {
                 deadline: EXPIRE_AFTER
             })
         );
-        vm.prank(TAKER_2_HOLDER);
+        vm.prank(users.taker2);
         widePerp.adjustTaker(
             AdjustTakerParams({
                 posId: shortPosId,
@@ -739,17 +641,13 @@ contract PhysicalCapacityTest is Base {
 
     /// @dev Leave some executable depth reserved for the outstanding short.
     function openShortCloseGap() internal returns (uint256 physicalBound, uint256 executionBound) {
-        deal(USDC, TAKER_2_OPENER, TAKER_2_MARGIN);
-        vm.startPrank(TAKER_2_OPENER);
-        USDC.safeApprove(address(perp), TAKER_2_MARGIN);
-        perp.openTaker(taker2Params);
-        vm.stopPrank();
+        openTaker2();
 
-        openMakerAt(MAKER_2_HOLDER, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, 3 * MAKER_1_LIQUIDITY / 4);
-        vm.prank(MAKER_1_HOLDER);
+        openMakerAt(users.maker2, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, 3 * MAKER_1_LIQUIDITY / 4);
+        vm.prank(users.maker1);
         perp.adjustMaker(
             AdjustMakerParams({
-                posId: maker1PosId,
+                posId: posIds.maker1,
                 marginDelta: 0,
                 liquidityDelta: -(9 * MAKER_1_LIQUIDITY / 10).toInt128(),
                 amt0Limit: MIN_AMT0_OUT,
@@ -771,24 +669,22 @@ contract PhysicalCapacityTest is Base {
         // This long would consume depth reserved for the outstanding short's close.
         uint128 longAmount = (physicalBound + (executionBound - physicalBound) / 4).toUint128();
         OpenTakerParams memory params = OpenTakerParams({
-            holder: TAKER_1_HOLDER,
+            holder: users.taker1,
             margin: 30e6,
             perpDelta: longAmount.toInt256(),
             amt1Limit: MAX_AMT1_IN,
             maxTotalFee: boundUSwapFee(longAmount.toInt256()),
             deadline: EXPIRE_AFTER
         });
-        deal(USDC, TAKER_1_OPENER, params.margin);
-        vm.startPrank(TAKER_1_OPENER);
-        USDC.safeApprove(address(perp), params.margin);
+        deal(USDC, users.taker1, params.margin);
+        vm.prank(users.taker1);
         vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
         perp.openTaker(params);
-        vm.stopPrank();
     }
 
     function test_adjustTaker_Reverts_WhenIncreaseConsumesShortCloseDepth() public {
         openShortCloseGap();
-        uint256 takerPosId = openTaker1Long();
+        openTaker1();
 
         (, uint128 shortClose) = perp.physicalCloseCapacity();
         OpenInterest memory oi = perp.openInterest();
@@ -797,11 +693,11 @@ contract PhysicalCapacityTest is Base {
         assertGt(executionBound, physicalBound);
 
         int256 increase = (physicalBound + (executionBound - physicalBound) / 4).toInt256();
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: takerPosId,
+                posId: posIds.taker1,
                 marginDelta: 0,
                 perpDelta: increase,
                 amt1Limit: MAX_AMT1_IN,
@@ -814,16 +710,16 @@ contract PhysicalCapacityTest is Base {
 
     /// @dev A converted taker still needs physical depth in its closing direction.
     function test_adjustMaker_ConvertToTaker_Reverts_WhenConvertedSideLacksCloseDepth() public {
-        uint256 takerPosId = openTaker1Long();
+        openTaker1();
         uint256 maker2PosId =
-            openMakerAt(MAKER_2_HOLDER, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, 3 * MAKER_1_LIQUIDITY / 4);
-        openMakerAt(MAKER_2_HOLDER, ABOVE_TICK_LOWER, ABOVE_TICK_UPPER, ABOVE_LIQUIDITY);
+            openMakerAt(users.maker2, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, 3 * MAKER_1_LIQUIDITY / 4);
+        openMakerAt(users.maker2, ABOVE_TICK_LOWER, ABOVE_TICK_UPPER, ABOVE_LIQUIDITY);
 
         // leave only a sliver of maker1's below-price depth in the pool
-        vm.prank(MAKER_1_HOLDER);
+        vm.prank(users.maker1);
         perp.adjustMaker(
             AdjustMakerParams({
-                posId: maker1PosId,
+                posId: posIds.maker1,
                 marginDelta: 0,
                 liquidityDelta: -(9 * MAKER_1_LIQUIDITY / 10).toInt128(),
                 amt0Limit: MIN_AMT0_OUT,
@@ -834,10 +730,10 @@ contract PhysicalCapacityTest is Base {
 
         // the long closes: its sell is absorbed mostly by maker2, which now holds perp it must return as
         // a long taker if it withdraws
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: takerPosId,
+                posId: posIds.taker1,
                 marginDelta: 0,
                 perpDelta: -TAKER_1_PERP_DELTA,
                 amt1Limit: 0,
@@ -853,7 +749,7 @@ contract PhysicalCapacityTest is Base {
         assertEq(oi.long, 0);
         assertEq(oi.short, 0);
 
-        vm.prank(MAKER_2_HOLDER);
+        vm.prank(users.maker2);
         vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
         perp.adjustMaker(
             AdjustMakerParams({
@@ -870,14 +766,14 @@ contract PhysicalCapacityTest is Base {
     /* REMAINING SWAP PATHS */
 
     function test_adjustTaker_Increase_RotatesExactFilledAmount() public {
-        uint256 takerPosId = openTaker1Long();
+        openTaker1();
         (uint128 longCloseBefore, uint128 shortCloseBefore) = perp.physicalCloseCapacity();
 
         int256 increase = TAKER_1_PERP_DELTA / 2;
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: takerPosId,
+                posId: posIds.taker1,
                 marginDelta: 0,
                 perpDelta: increase,
                 amt1Limit: MAX_AMT1_IN,
@@ -896,22 +792,17 @@ contract PhysicalCapacityTest is Base {
     function test_liquidateTaker_Partial_RotatesExactFilledAmount() public {
         // the LiquidateMaker/LiquidateTaker fixture: a second maker and an offsetting short keep the
         // drained long's equity small but positive, so a partial close improves its health
-        openMakerOn(perp, MAKER_2_OPENER, maker2Params);
-        uint256 takerPosId = openTaker1Long();
-        openTakerOn(perp, TAKER_2_OPENER, taker2Params);
+        openMaker2();
+        openTaker1();
+        openTaker2();
 
-        updateBeacon(INITIAL_INDEX * 11 / 20);
-        perp.touch();
-        skip(1 hours);
-        perp.touch();
-        skip(1 days);
-        perp.touch();
+        moveIndexAndSettle(perp, INITIAL_INDEX * 11 / 20, 1 days);
 
         (uint128 longCloseBefore, uint128 shortCloseBefore) = perp.physicalCloseCapacity();
         uint128 filled = TAKER_1_PERP_DELTA.abs().toUint128() / 10;
 
-        vm.prank(LIQUIDATOR);
-        perp.liquidateTaker(takerPosId, LIQUIDATION_FEE_RECIPIENT, filled);
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, filled);
 
         (uint128 longCloseAfter, uint128 shortCloseAfter) = perp.physicalCloseCapacity();
         assertEq(longCloseAfter, longCloseBefore - filled);
@@ -923,12 +814,8 @@ contract PhysicalCapacityTest is Base {
 
     function test_adjustMaker_RemoveAllLiquidity_DebitsLiveContribution() public {
         // move the AMM off maker1's add price, and let maker2 supply the depth the removal must leave behind
-        openTaker1Long();
-        deal(USDC, MAKER_2_OPENER, MAKER_2_MARGIN);
-        vm.startPrank(MAKER_2_OPENER);
-        USDC.safeApprove(address(perp), MAKER_2_MARGIN);
-        perp.openMaker(maker2Params);
-        vm.stopPrank();
+        openTaker1();
+        openMaker2();
 
         (uint128 longCloseBefore, uint128 shortCloseBefore) = perp.physicalCloseCapacity();
         (, uint160 sqrtPrice,,) = perp.poolState();
@@ -949,13 +836,13 @@ contract PhysicalCapacityTest is Base {
     /* CAPACITY SUM */
 
     function test_physicalCapacitySum_EqualsFullRangeAmount0OfMakerSet() public {
-        uint256 belowPosId = openMakerAt(MAKER_2_HOLDER, BELOW_TICK_LOWER, BELOW_TICK_UPPER, BELOW_LIQUIDITY);
-        uint256 abovePosId = openMakerAt(MAKER_2_HOLDER, ABOVE_TICK_LOWER, ABOVE_TICK_UPPER, ABOVE_LIQUIDITY);
+        uint256 belowPosId = openMakerAt(users.maker2, BELOW_TICK_LOWER, BELOW_TICK_UPPER, BELOW_LIQUIDITY);
+        uint256 abovePosId = openMakerAt(users.maker2, ABOVE_TICK_LOWER, ABOVE_TICK_UPPER, ABOVE_LIQUIDITY);
 
         uint256 fullRangeX64;
-        uint256[3] memory posIds = [maker1PosId, belowPosId, abovePosId];
-        for (uint256 i = 0; i < posIds.length; i++) {
-            Maker memory maker = makerDetails(perp, posIds[i]);
+        uint256[3] memory ids = [posIds.maker1, belowPosId, abovePosId];
+        for (uint256 i = 0; i < ids.length; i++) {
+            Maker memory maker = makerDetails(perp, ids[i]);
             fullRangeX64 += getAmount0X64(
                 TickMath.getSqrtPriceAtTick(maker.tickLower),
                 TickMath.getSqrtPriceAtTick(maker.tickUpper),
@@ -968,13 +855,13 @@ contract PhysicalCapacityTest is Base {
         assertApproxEqAbs(uint256(longClose) + shortClose, fullRangeX64 >> 64, 1);
 
         // swaps only move amounts between the sides
-        uint256 takerPosId = openTaker1Long();
+        openTaker1();
         (uint128 longCloseOpen, uint128 shortCloseOpen) = perp.physicalCloseCapacity();
         assertEq(uint256(longCloseOpen) + shortCloseOpen, uint256(longClose) + shortClose);
-        vm.prank(TAKER_1_HOLDER);
+        vm.prank(users.taker1);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: takerPosId,
+                posId: posIds.taker1,
                 marginDelta: 0,
                 perpDelta: -TAKER_1_PERP_DELTA,
                 amt1Limit: 0,
@@ -990,16 +877,16 @@ contract PhysicalCapacityTest is Base {
     /* CONFIGURATION INDEPENDENCE */
 
     function test_moduleSwaps_DoNotChangePhysicalCapacity() public {
-        openTaker1Long();
+        openTaker1();
         (uint128 longCloseBefore, uint128 shortCloseBefore) = perp.physicalCloseCapacity();
 
         vm.startPrank(address(marketGovernor));
         perp.setBeacon(new FixedBeacon(INITIAL_INDEX * 12 / 10));
-        perp.setPricingModule(new Pricing(CORE_OWNER, 0.1e18));
-        perp.setFundingModule(new Funding(CORE_OWNER, WAD, WAD));
+        perp.setPricingModule(new Pricing(users.owner, 0.1e18));
+        perp.setFundingModule(new Funding(users.owner, WAD, WAD));
         perp.setFeesModule(
             new Fees(
-                CORE_OWNER,
+                users.owner,
                 0.0001e6,
                 0.001e6,
                 Fees.LpFeeConfig(0.01e6, 0.01e6, 1, 0, 1e6),
@@ -1011,13 +898,13 @@ contract PhysicalCapacityTest is Base {
         );
         perp.setMarginRatiosModule(
             new MarginRatios(
-                CORE_OWNER,
+                users.owner,
                 uint48(TIMELOCK_DELAY),
                 MarginRatios.Ratios(1e6, 0.9e6, 0.8e6),
                 MarginRatios.Ratios(0.1e6, 0.05e6, 0.02e6)
             )
         );
-        perp.setPriceImpactModule(new PriceImpact(CORE_OWNER, 0.1e18));
+        perp.setPriceImpactModule(new PriceImpact(users.owner, 0.1e18));
         vm.stopPrank();
         skip(1 hours);
         perp.touch();

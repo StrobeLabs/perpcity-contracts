@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../UnitBase.sol";
+import {Base} from "../../Base.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {SafeBeaconIndex} from "src/libraries/SafeBeaconIndex.sol";
 import {ConfigurableBeacon, NoIndexBeacon} from "../../mocks/Beacon.sol";

@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../UnitBase.sol";
+import {Base} from "../../Base.sol";
 import {Perp} from "src/Perp.sol";
 import {IFunding} from "src/interfaces/modules/IFunding.sol";
-import {PricePair, OpenMakerParams, OpenTakerParams} from "src/libraries/Structs.sol";
-import "src/libraries/Constants.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+import {PricePair, OpenMakerParams} from "src/libraries/Structs.sol";
 
 contract FixedFragmentationFunding is IFunding {
     int88 internal immutable rate;
@@ -23,8 +21,6 @@ contract FixedFragmentationFunding is IFunding {
 /// @dev Regression coverage for independently rounded V4 maker principal. Before the fractional
 /// funding ledger, each fragment could retain an unfunded base atom and turn it into a funding claim.
 contract FundingFragmentationTest is Base {
-    using SafeTransferLib for address;
-
     uint256 internal constant FRAGMENTS = 8;
     uint128 internal constant FRAGMENT_LIQUIDITY = 40_000_000;
     uint128 internal constant FRAGMENT_MARGIN = 100e6;
@@ -37,28 +33,8 @@ contract FundingFragmentationTest is Base {
 
     function setUp() public override {
         super.setUp();
-        consolidated = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER,
-                address(marketGovernor),
-                modules,
-                EMA_WINDOW,
-                LATENCY,
-                bytes32("funding-one"),
-                openWithdrawalConfig()
-            )
-        );
-        fragmented = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER,
-                address(marketGovernor),
-                modules,
-                EMA_WINDOW,
-                LATENCY,
-                bytes32("funding-many"),
-                openWithdrawalConfig()
-            )
-        );
+        consolidated = createPerp(modules);
+        fragmented = createPerp(modules);
 
         consolidatedId =
             _openMaker(consolidated, FRAGMENT_LIQUIDITY * uint128(FRAGMENTS), FRAGMENT_MARGIN * uint128(FRAGMENTS));
@@ -105,8 +81,8 @@ contract FundingFragmentationTest is Base {
     }
 
     function _assertSwapFundingCovered(int88 rate) internal {
-        uint256 consolidatedTakerId = _openTaker(consolidated);
-        uint256 fragmentedTakerId = _openTaker(fragmented);
+        uint256 consolidatedTakerId = openTaker(consolidated, taker1Params());
+        uint256 fragmentedTakerId = openTaker(fragmented, taker1Params());
 
         IFunding consolidatedFundingModule = new FixedFragmentationFunding(rate);
         IFunding fragmentedFundingModule = new FixedFragmentationFunding(rate);
@@ -129,35 +105,10 @@ contract FundingFragmentationTest is Base {
         assertGe(fragmentedFunding, consolidatedFunding - 1, "swap fragmentation improved the receiver side");
     }
 
-    function _openMaker(Perp market, uint128 liquidity, uint128 margin) internal returns (uint256 posId) {
-        deal(USDC, address(this), USDC.balanceOf(address(this)) + margin);
-        USDC.safeApprove(address(market), margin);
-        posId = market.openMaker(
-            OpenMakerParams({
-                holder: address(this),
-                margin: margin,
-                tickLower: MAKER_1_TICK_LOWER,
-                tickUpper: MAKER_1_TICK_UPPER,
-                liquidity: liquidity,
-                maxAmt0In: MAX_AMT0_IN,
-                maxAmt1In: MAX_AMT1_IN,
-                deadline: EXPIRE_AFTER
-            })
-        );
-    }
-
-    function _openTaker(Perp market) internal returns (uint256 posId) {
-        deal(USDC, address(this), USDC.balanceOf(address(this)) + TAKER_1_MARGIN);
-        USDC.safeApprove(address(market), TAKER_1_MARGIN);
-        posId = market.openTaker(
-            OpenTakerParams({
-                holder: address(this),
-                margin: TAKER_1_MARGIN,
-                perpDelta: TAKER_1_PERP_DELTA,
-                amt1Limit: MAX_AMT1_IN,
-                maxTotalFee: boundUSwapFee(TAKER_1_PERP_DELTA),
-                deadline: EXPIRE_AFTER
-            })
-        );
+    function _openMaker(Perp market, uint128 liquidity, uint128 margin) internal returns (uint256) {
+        OpenMakerParams memory params = maker1Params();
+        params.liquidity = liquidity;
+        params.margin = margin;
+        return openMaker(market, params);
     }
 }

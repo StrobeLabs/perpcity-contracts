@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../UnitBase.sol";
-import {Perp} from "src/Perp.sol";
+import {Base} from "../../Base.sol";
 import {IPerpGuardHook} from "src/interfaces/IPerpGuardHook.sol";
 import {POOL_MANAGER, TICK_SPACING, MIN_SWAP_SQRT_PRICE} from "src/libraries/Constants.sol";
 import {Hooks} from "@uniswap/v4-core/src/libraries/Hooks.sol";
@@ -51,16 +50,10 @@ contract PerpGuardHookTest is Base {
     uint8 internal constant SWAP = 2;
     uint8 internal constant DONATE = 3;
 
-    Perp public perp;
     PoolIntruder public intruder;
 
     function setUp() public override {
         super.setUp();
-        perp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
-            )
-        );
         intruder = new PoolIntruder(perp.poolKey());
     }
 

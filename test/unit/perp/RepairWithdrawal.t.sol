@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../UnitBase.sol";
-import {Perp} from "src/Perp.sol";
+import {Base} from "../../Base.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
@@ -23,11 +22,6 @@ import {PriceImpact as ProductionPriceImpact} from "src/modules/PriceImpact.sol"
 contract RepairWithdrawalTest is Base {
     using SafeTransferLib for address;
     using FixedPointMathLib for *;
-
-    address internal immutable OWNER = makeAddr("repairWithdrawOwner");
-
-    Perp internal perp;
-    uint256 internal makerNonce;
 
     function setUp() public override {
         super.setUp();
@@ -51,17 +45,17 @@ contract RepairWithdrawalTest is Base {
         // to succeed and raise system loss by at least the withdrawal versus `immediateLoss`.
         int128 withdrawAttempt = 663_613;
         vm.expectRevert(Errors.MarginRatioTooLow.selector);
-        vm.prank(OWNER);
+        vm.prank(users.taker1);
         perp.adjustTaker(AdjustTakerParams(victimId, -withdrawAttempt, trim, 0, type(uint256).max, true, EXPIRE_AFTER));
 
         uint256 withdrawn;
-        uint256 balanceBefore = USDC.balanceOf(OWNER);
+        uint256 balanceBefore = USDC.balanceOf(users.taker1);
         for (uint256 attempt = uint256(pv.equity) / 10; attempt > 1000 && withdrawn == 0; attempt = attempt * 9 / 10) {
-            vm.prank(OWNER);
+            vm.prank(users.taker1);
             try perp.adjustTaker(
                 AdjustTakerParams(victimId, -int128(int256(attempt)), trim, 0, type(uint256).max, true, EXPIRE_AFTER)
             ) {
-                withdrawn = USDC.balanceOf(OWNER) - balanceBefore;
+                withdrawn = USDC.balanceOf(users.taker1) - balanceBefore;
             } catch {}
         }
         assertEq(withdrawn, 0, "no trim-and-withdraw extracts margin below initial");
@@ -75,8 +69,8 @@ contract RepairWithdrawalTest is Base {
     /// @dev Drop in insurance minus bad debt from fully liquidating `amount` perps of the victim.
     function _liquidationSystemLoss(uint256 victimId, uint256 amount) internal returns (int256 loss) {
         int256 netBefore = int256(uint256(perp.feeFund().insurance)) - int256(uint256(perp.solvencyState().badDebt));
-        vm.prank(LIQUIDATOR);
-        perp.liquidateTaker(victimId, LIQUIDATION_FEE_RECIPIENT, uint128(amount));
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(victimId, users.liquidationFeeRecipient, uint128(amount));
         assertEq(perp.positionOwner(victimId), address(0), "victim fully liquidated");
         loss = netBefore - (int256(uint256(perp.feeFund().insurance)) - int256(uint256(perp.solvencyState().badDebt)));
     }
@@ -107,28 +101,15 @@ contract RepairWithdrawalTest is Base {
             0.45e18,
             5000
         );
-        perp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER,
-                address(marketGovernor),
-                m,
-                EMA_WINDOW,
-                LATENCY,
-                "repairWithdrawRegression",
-                openWithdrawalConfig()
+        perp = createPerp(m);
+
+        openMaker(
+            OpenMakerParams(
+                users.maker1, 10_000_000e6, 36870, 40950, 2e10, type(uint256).max, type(uint256).max, EXPIRE_AFTER
             )
         );
 
-        address maker = address(uint160(0xAE0000 + ++makerNonce));
-        deal(USDC, maker, 10_000_000e6);
-        vm.startPrank(maker);
-        USDC.safeApprove(address(perp), type(uint256).max);
-        perp.openMaker(
-            OpenMakerParams(maker, 10_000_000e6, 36870, 40950, 2e10, type(uint256).max, type(uint256).max, EXPIRE_AFTER)
-        );
-        vm.stopPrank();
-
-        victimId = _openTaker(OWNER, 150e6, 24e6);
+        victimId = _openTaker(users.taker1, 150e6, 24e6);
 
         Position memory pos = position(perp, victimId);
         uint256 entryCost = uint256(uint128(-pos.delta.amount1()));
@@ -138,21 +119,15 @@ contract RepairWithdrawalTest is Base {
         (, uint160 sqrtPrice,, uint128 liquidity) = perp.poolState();
         uint160 sqrtMark = uint160(perp.previewPosition(victimId).markPrice.mulSqrt(Q96));
         _openTaker(
-            address(uint160(0xAE0000 + ++makerNonce)),
-            100_000e6,
-            -int256(SqrtPriceMath.getAmount0Delta(sqrtMark, sqrtPrice, liquidity, false))
+            users.taker2, 100_000e6, -int256(SqrtPriceMath.getAmount0Delta(sqrtMark, sqrtPrice, liquidity, false))
         );
     }
 
     function _openTaker(address holder, uint128 margin, int256 perpDelta) internal returns (uint256 posId) {
-        deal(USDC, holder, margin);
-        vm.startPrank(holder);
-        USDC.safeApprove(address(perp), margin);
-        posId = perp.openTaker(
+        posId = openTaker(
             OpenTakerParams(
                 holder, margin, perpDelta, perpDelta > 0 ? type(uint256).max : 0, type(uint256).max, EXPIRE_AFTER
             )
         );
-        vm.stopPrank();
     }
 }

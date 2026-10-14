@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../UnitBase.sol";
-import {Perp} from "src/Perp.sol";
+import {Base} from "../../Base.sol";
 import {Funding as ProductionFunding} from "src/modules/Funding.sol";
 import {Fees as ProductionFees} from "src/modules/Fees.sol";
 import {MarginRatios as ProductionMarginRatios} from "src/modules/MarginRatios.sol";
@@ -37,10 +36,6 @@ contract FundingExtractionLifecycleTest is Base {
     int24 internal constant TICK_LOWER = 113_340;
     int24 internal constant TICK_UPPER = 116_940;
 
-    address internal immutable ATTACKER = makeAddr("fragmentation-attacker");
-    address internal immutable HONEST_MAKER = makeAddr("honest-maker");
-
-    Perp internal market;
     uint256 internal honestMakerId;
     uint256 internal takerId;
     uint256[] internal fragmentedMakerIds;
@@ -77,33 +72,16 @@ contract FundingExtractionLifecycleTest is Base {
             pricing: new ProductionPricing(address(this), 0.1e18)
         });
 
-        market = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER,
-                address(marketGovernor),
-                productionModules,
-                EMA_WINDOW,
-                LATENCY,
-                bytes32("funding-extraction"),
-                openWithdrawalConfig()
-            )
-        );
+        perp = createPerp(productionModules);
 
-        deal(USDC, HONEST_MAKER, HONEST_MARGIN);
-        vm.startPrank(HONEST_MAKER);
-        USDC.safeApprove(address(market), type(uint256).max);
-        honestMakerId = _openMaker(HONEST_MAKER, HONEST_MARGIN, HONEST_LIQUIDITY);
-        vm.stopPrank();
+        honestMakerId = _openMaker(users.maker1, HONEST_MARGIN, HONEST_LIQUIDITY);
 
-        deal(USDC, ATTACKER, FRAGMENT_MARGIN * FRAGMENTS + TAKER_MARGIN);
-        vm.startPrank(ATTACKER);
-        USDC.safeApprove(address(market), type(uint256).max);
         for (uint256 i; i < FRAGMENTS; ++i) {
-            fragmentedMakerIds.push(_openMaker(ATTACKER, FRAGMENT_MARGIN, FRAGMENT_LIQUIDITY));
+            fragmentedMakerIds.push(_openMaker(users.attacker, FRAGMENT_MARGIN, FRAGMENT_LIQUIDITY));
         }
-        takerId = market.openTaker(
+        takerId = openTaker(
             OpenTakerParams({
-                holder: ATTACKER,
+                holder: users.attacker,
                 margin: TAKER_MARGIN,
                 perpDelta: TAKER_PERP_DELTA,
                 amt1Limit: type(uint256).max,
@@ -111,21 +89,20 @@ contract FundingExtractionLifecycleTest is Base {
                 deadline: uint64(block.timestamp)
             })
         );
-        vm.stopPrank();
     }
 
     function test_fragmentedMakerCannotExtractHonestCollateralWithProductionModules() public {
         for (uint256 day; day <= 365; ++day) {
             skip(1 days);
-            market.touch();
+            perp.touch();
         }
 
-        Cumulatives memory accrued = market.cumulatives();
+        Cumulatives memory accrued = perp.cumulatives();
         assertNotEq(accrued.fundingX96, 0, "scenario did not accrue funding");
         _assertPendingFundingConserved();
         _assertActiveEquityCovered();
 
-        vm.startPrank(ATTACKER);
+        vm.startPrank(users.attacker);
         _closeTaker(takerId);
         for (uint256 i; i < fragmentedMakerIds.length; ++i) {
             _closeMaker(fragmentedMakerIds[i]);
@@ -133,17 +110,17 @@ contract FundingExtractionLifecycleTest is Base {
         vm.stopPrank();
 
         uint256 attackerDeposit = FRAGMENT_MARGIN * FRAGMENTS + TAKER_MARGIN;
-        assertLe(USDC.balanceOf(ATTACKER), attackerDeposit, "fragmentation extracted unposted collateral");
+        assertLe(USDC.balanceOf(users.attacker), attackerDeposit, "fragmentation extracted unposted collateral");
         for (uint256 i; i < fragmentedMakerIds.length; ++i) {
-            assertEq(market.positionOwner(fragmentedMakerIds[i]), address(0), "fragmented maker remained active");
+            assertEq(perp.positionOwner(fragmentedMakerIds[i]), address(0), "fragmented maker remained active");
         }
-        assertEq(market.positionOwner(takerId), address(0), "taker remained active");
-        assertEq(market.positionOwner(honestMakerId), HONEST_MAKER, "honest depth provider unexpectedly exited");
+        assertEq(perp.positionOwner(takerId), address(0), "taker remained active");
+        assertEq(perp.positionOwner(honestMakerId), users.maker1, "honest depth provider unexpectedly exited");
         _assertActiveEquityCovered();
     }
 
     function _openMaker(address holder, uint128 margin, uint128 liquidity) internal returns (uint256) {
-        return market.openMaker(
+        return openMaker(
             OpenMakerParams({
                 holder: holder,
                 margin: margin,
@@ -158,8 +135,8 @@ contract FundingExtractionLifecycleTest is Base {
     }
 
     function _closeTaker(uint256 posId) internal {
-        int256 perpDelta = -int256(market.positions(posId).delta.amount0());
-        market.adjustTaker(
+        int256 perpDelta = -int256(perp.positions(posId).delta.amount0());
+        perp.adjustTaker(
             AdjustTakerParams({
                 posId: posId,
                 marginDelta: 0,
@@ -173,8 +150,8 @@ contract FundingExtractionLifecycleTest is Base {
     }
 
     function _closeMaker(uint256 posId) internal {
-        uint128 liquidity = market.makerDetails(posId).liquidity;
-        market.adjustMaker(
+        uint128 liquidity = perp.makerDetails(posId).liquidity;
+        perp.adjustMaker(
             AdjustMakerParams({
                 posId: posId,
                 marginDelta: 0,
@@ -184,32 +161,32 @@ contract FundingExtractionLifecycleTest is Base {
                 deadline: uint64(block.timestamp)
             })
         );
-        if (market.positionOwner(posId) != address(0)) _closeTaker(posId);
+        if (perp.positionOwner(posId) != address(0)) _closeTaker(posId);
     }
 
     function _assertPendingFundingConserved() internal view {
         int256 netFunding;
-        netFunding += market.previewPosition(honestMakerId).pendingFunding;
-        netFunding += market.previewPosition(takerId).pendingFunding;
+        netFunding += perp.previewPosition(honestMakerId).pendingFunding;
+        netFunding += perp.previewPosition(takerId).pendingFunding;
         for (uint256 i; i < fragmentedMakerIds.length; ++i) {
-            netFunding += market.previewPosition(fragmentedMakerIds[i]).pendingFunding;
+            netFunding += perp.previewPosition(fragmentedMakerIds[i]).pendingFunding;
         }
         assertGe(netFunding, -1, "funding minted an aggregate claim");
     }
 
     function _assertActiveEquityCovered() internal view {
         int256 totalEquity;
-        if (market.positionOwner(honestMakerId) != address(0)) {
-            totalEquity += market.previewPosition(honestMakerId).equity;
+        if (perp.positionOwner(honestMakerId) != address(0)) {
+            totalEquity += perp.previewPosition(honestMakerId).equity;
         }
-        if (market.positionOwner(takerId) != address(0)) totalEquity += market.previewPosition(takerId).equity;
+        if (perp.positionOwner(takerId) != address(0)) totalEquity += perp.previewPosition(takerId).equity;
         for (uint256 i; i < fragmentedMakerIds.length; ++i) {
-            if (market.positionOwner(fragmentedMakerIds[i]) != address(0)) {
-                totalEquity += market.previewPosition(fragmentedMakerIds[i]).equity;
+            if (perp.positionOwner(fragmentedMakerIds[i]) != address(0)) {
+                totalEquity += perp.previewPosition(fragmentedMakerIds[i]).equity;
             }
         }
 
-        SolvencyState memory solvency = market.solvencyState();
+        SolvencyState memory solvency = perp.solvencyState();
         int256 backing = int256(uint256(solvency.totalMargin) + uint256(solvency.badDebt));
         assertLe(totalEquity, backing + 1, "active equity exceeded recognised backing");
     }

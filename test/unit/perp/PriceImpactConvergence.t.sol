@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../UnitBase.sol";
+import {Base} from "../../Base.sol";
 import {Perp} from "src/Perp.sol";
 import {Pricing} from "src/modules/Pricing.sol";
 import {PriceImpact} from "src/modules/PriceImpact.sol";
@@ -46,14 +46,13 @@ contract PriceImpactConvergenceTest is Base {
 
     Pricing internal pricingModule;
     PriceImpact internal priceImpactModule;
-    Perp internal perp;
     uint256 internal traderNonce;
 
     function setUp() public override {
         super.setUp();
 
         pricingModule = new Pricing(moduleOwner, MAX_PREMIUM_RATIO);
-        (perp, priceImpactModule) = _deployMarket(PERP_SALT);
+        (perp, priceImpactModule) = _deployMarket();
     }
 
     /* THE BAND FOLLOWS THE MARK, NOT THE AMM */
@@ -84,7 +83,7 @@ contract PriceImpactConvergenceTest is Base {
     /// @dev Each market reads the module it was created with, so retuning one market's bound never reaches
     /// another market's band, in either direction.
     function test_separateModulesHaveIndependentBounds() public {
-        (Perp other, PriceImpact otherModule) = _deployMarket(bytes32("other"));
+        (Perp other, PriceImpact otherModule) = _deployMarket();
 
         _setBound(otherModule, 0.5e18);
         _expectRejected(BUY_ABOVE_BAND);
@@ -312,16 +311,16 @@ contract PriceImpactConvergenceTest is Base {
         _assertOutsideBand();
         assertTrue(perp.previewPosition(posId).liquidatable, "the long should be liquidatable");
 
-        uint128 full = _fullTakerAmount(posId);
+        uint128 full = fullTakerAmount(posId);
         vm.expectRevert(Errors.PriceImpactTooHigh.selector);
-        vm.prank(LIQUIDATOR);
-        perp.liquidateTaker(posId, LIQUIDATION_FEE_RECIPIENT, full);
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(posId, users.liquidationFeeRecipient, full);
 
         uint256 divergenceBefore = _divergence();
-        vm.prank(LIQUIDATOR);
-        perp.liquidateTaker(posId, LIQUIDATION_FEE_RECIPIENT, full / 2);
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(posId, users.liquidationFeeRecipient, full / 2);
 
-        assertEq(_fullTakerAmount(posId), full - full / 2, "half the exposure should remain");
+        assertEq(fullTakerAmount(posId), full - full / 2, "half the exposure should remain");
         assertLt(_divergence(), divergenceBefore, "the partial close should have moved the amm toward the mark");
         _assertOutsideBand();
     }
@@ -431,15 +430,15 @@ contract PriceImpactConvergenceTest is Base {
         _assertOutsideBand();
         assertTrue(perp.previewPosition(posId).liquidatable, "the position should be liquidatable");
 
-        uint128 full = _fullTakerAmount(posId);
+        uint128 full = fullTakerAmount(posId);
         uint128 amount = half ? full / 2 : full;
         uint256 divergenceBefore = _divergence();
 
-        vm.prank(LIQUIDATOR);
-        perp.liquidateTaker(posId, LIQUIDATION_FEE_RECIPIENT, amount);
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(posId, users.liquidationFeeRecipient, amount);
 
         assertLt(_divergence(), divergenceBefore, "the forced close should have moved the amm toward the mark");
-        assertEq(_fullTakerAmount(posId), full - amount, "the liquidation should close exactly the requested amount");
+        assertEq(fullTakerAmount(posId), full - amount, "the liquidation should close exactly the requested amount");
         assertEq(perp.positionOwner(posId), half ? holder : address(0), "ownership should follow the remaining size");
         if (half) _assertOutsideBand();
     }
@@ -448,35 +447,25 @@ contract PriceImpactConvergenceTest is Base {
 
     /// @dev A market on the production pricing and price-impact modules with its own bound, plus the deep maker
     /// book described at the top.
-    function _deployMarket(bytes32 salt) internal returns (Perp market, PriceImpact module) {
+    function _deployMarket() internal returns (Perp market, PriceImpact module) {
         module = new PriceImpact(moduleOwner, PRICE_IMPACT_BOUND);
 
         Modules memory bandModules = modules;
         bandModules.pricing = pricingModule;
         bandModules.priceImpact = module;
 
-        market = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), bandModules, EMA_WINDOW, LATENCY, salt, openWithdrawalConfig()
-            )
-        );
+        market = createPerp(bandModules);
 
-        _openMaker(market, MAKER_1_OPENER, maker1Params);
-        _openMaker(market, MAKER_2_OPENER, maker2Params);
+        openMaker(market, maker1Params());
+        openMaker(market, maker2Params());
 
-        OpenMakerParams memory deepMaker = maker2Params;
+        OpenMakerParams memory deepMaker = maker2Params();
         deepMaker.holder = bigMaker;
         deepMaker.liquidity = 300000000;
         deepMaker.margin = 2000e6;
-        _openMaker(market, bigMaker, deepMaker);
-    }
-
-    function _openMaker(Perp market, address opener, OpenMakerParams memory params) internal {
-        deal(USDC, opener, params.margin);
-        vm.startPrank(opener);
-        USDC.safeApprove(address(market), params.margin);
-        market.openMaker(params);
-        vm.stopPrank();
+        vm.prank(bigMaker);
+        USDC.safeApprove(address(market), deepMaker.margin);
+        openMaker(market, deepMaker);
     }
 
     /// @dev Each trade uses a fresh account, so sizing never has to account for an existing position. Funding
@@ -554,11 +543,6 @@ contract PriceImpactConvergenceTest is Base {
     function _expectCloseRejected(address trader, uint256 posId, int256 perpDelta) internal {
         vm.expectRevert(Errors.PriceImpactTooHigh.selector);
         _close(trader, posId, perpDelta);
-    }
-
-    function _fullTakerAmount(uint256 posId) internal view returns (uint128) {
-        int128 amount0 = position(perp, posId).delta.amount0();
-        return uint128(amount0 < 0 ? -amount0 : amount0);
     }
 
     /* CONFIGURATION HELPERS */

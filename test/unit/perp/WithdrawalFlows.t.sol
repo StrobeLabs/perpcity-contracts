@@ -1,149 +1,96 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../UnitBase.sol";
+import {Base} from "../../Base.sol";
 import {Perp} from "src/Perp.sol";
 import {WithdrawalController} from "src/WithdrawalController.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
 
 /// @dev End-to-end payout routing through real market flows: every external USDC payout either consumes the
 /// market's instant bucket or escrows in its controller, while position/liquidation state changes always
 /// complete. Markets with the default (unlimited) configuration behave exactly as before.
 contract WithdrawalFlowsTest is Base {
     using SafeTransferLib for address;
-    using SafeCastLib for *;
-    using FixedPointMathLib for *;
 
     uint128 internal constant CAPACITY = 50e6;
     uint48 internal constant WINDOW = 1 days;
 
-    Perp public perp;
     WithdrawalController public controller;
-    uint256 public takerPosId;
 
     function setUp() public override {
         super.setUp();
 
-        perp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER,
-                address(marketGovernor),
-                modules,
-                EMA_WINDOW,
-                LATENCY,
-                PERP_SALT,
-                WithdrawalConfig({capacity: CAPACITY, refillPerSecond: 0, challengeWindow: WINDOW})
-            )
-        );
+        perp = createPerp(modules, WithdrawalConfig({capacity: CAPACITY, refillPerSecond: 0, challengeWindow: WINDOW}));
         controller = WithdrawalController(perp.withdrawalController());
 
-        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
-        vm.startPrank(MAKER_1_OPENER);
-        USDC.safeApprove(address(perp), MAKER_1_MARGIN);
-        perp.openMaker(maker1Params);
-        vm.stopPrank();
-
-        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
-        vm.startPrank(TAKER_1_OPENER);
-        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
-        takerPosId = perp.openTaker(taker1Params);
-        vm.stopPrank();
+        openMaker1();
+        openTaker1();
     }
 
     function disableInstant() internal {
-        vm.prank(PERP_OWNER);
+        vm.prank(users.perpOwner);
         controller.lowerRateLimit(0, 0);
     }
 
     function withdrawTakerMargin(int128 marginDelta) internal {
-        vm.prank(TAKER_1_HOLDER);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: takerPosId,
-                marginDelta: marginDelta,
-                perpDelta: 0,
-                amt1Limit: 0,
-                maxTotalFee: 0,
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        vm.prank(users.taker1);
+        perp.adjustTaker(takerMarginParams(posIds.taker1, marginDelta));
     }
 
     /* INSTANT PATH */
 
     function test_withdrawal_InstantWithinCapacity() public {
-        uint256 balanceBefore = USDC.balanceOf(TAKER_1_HOLDER);
+        uint256 balanceBefore = USDC.balanceOf(users.taker1);
         withdrawTakerMargin(-1e6);
 
-        assertEq(USDC.balanceOf(TAKER_1_HOLDER), balanceBefore + 1e6, "instant payout wires immediately");
+        assertEq(USDC.balanceOf(users.taker1), balanceBefore + 1e6, "instant payout wires immediately");
         (, uint128 available,,) = controller.rateLimit();
         assertEq(available, CAPACITY - 1e6, "instant payout consumed bucket capacity");
     }
 
     function test_defaultConfiguredMarket_BehavesAsBefore() public {
         // a market created without tightened defaults has an effectively unlimited instant path
-        Perp openPerp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER,
-                address(marketGovernor),
-                modules,
-                EMA_WINDOW,
-                LATENCY,
-                bytes32("open-market"),
-                openWithdrawalConfig()
-            )
-        );
+        Perp openPerp = createPerp(modules);
 
-        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
-        vm.startPrank(MAKER_1_OPENER);
-        USDC.safeApprove(address(openPerp), MAKER_1_MARGIN);
-        uint256 posId = openPerp.openMaker(maker1Params);
-        vm.stopPrank();
+        uint256 posId = openMaker(openPerp, maker1Params());
 
-        uint256 balanceBefore = USDC.balanceOf(MAKER_1_HOLDER);
-        vm.prank(MAKER_1_HOLDER);
-        openPerp.adjustMaker(
-            AdjustMakerParams({
-                posId: posId, marginDelta: -1e6, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0, deadline: EXPIRE_AFTER
-            })
-        );
-        assertEq(USDC.balanceOf(MAKER_1_HOLDER), balanceBefore + 1e6, "unlimited bucket pays out instantly");
+        uint256 balanceBefore = USDC.balanceOf(users.maker1);
+        vm.prank(users.maker1);
+        openPerp.adjustMaker(makerMarginParams(posId, -1e6));
+        assertEq(USDC.balanceOf(users.maker1), balanceBefore + 1e6, "unlimited bucket pays out instantly");
     }
 
     /* QUEUED PATH */
 
     function test_withdrawal_QueuesWhenBucketEmpty() public {
         disableInstant();
-        uint256 balanceBefore = USDC.balanceOf(TAKER_1_HOLDER);
+        uint256 balanceBefore = USDC.balanceOf(users.taker1);
         uint128 totalMarginBefore = perp.solvencyState().totalMargin;
 
         withdrawTakerMargin(-1e6);
 
-        assertEq(USDC.balanceOf(TAKER_1_HOLDER), balanceBefore, "no instant payout");
+        assertEq(USDC.balanceOf(users.taker1), balanceBefore, "no instant payout");
         assertEq(USDC.balanceOf(address(controller)), 1e6, "escrow holds the payout");
         assertEq(perp.solvencyState().totalMargin, totalMarginBefore - 1e6, "escrow left margin accounting");
         (, uint128 currentAmount, address recipient,,,) = controller.claims(1);
         assertEq(currentAmount, 1e6);
-        assertEq(recipient, TAKER_1_HOLDER);
+        assertEq(recipient, users.taker1);
 
         skip(WINDOW);
         controller.release(1);
-        assertEq(USDC.balanceOf(TAKER_1_HOLDER), balanceBefore + 1e6, "matured claim releases in full");
+        assertEq(USDC.balanceOf(users.taker1), balanceBefore + 1e6, "matured claim releases in full");
     }
 
     function test_fullClose_StateCompletesWhilePayoutQueues() public {
         disableInstant();
-        int256 closeDelta = -position(perp, takerPosId).delta.amount0();
-        vm.prank(TAKER_1_HOLDER);
+        int256 closeDelta = -position(perp, posIds.taker1).delta.amount0();
+        vm.prank(users.taker1);
         perp.adjustTaker(
             AdjustTakerParams({
-                posId: takerPosId,
+                posId: posIds.taker1,
                 marginDelta: 0,
                 perpDelta: closeDelta,
                 amt1Limit: MIN_AMT1_OUT,
@@ -153,31 +100,26 @@ contract WithdrawalFlowsTest is Base {
             })
         );
 
-        assertEq(perp.positionOwner(takerPosId), address(0), "close completed despite empty bucket");
+        assertEq(perp.positionOwner(posIds.taker1), address(0), "close completed despite empty bucket");
         (, uint128 currentAmount, address recipient,,,) = controller.claims(1);
         assertGt(currentAmount, 0, "close equity escrowed");
-        assertEq(recipient, TAKER_1_HOLDER);
+        assertEq(recipient, users.taker1);
     }
 
     function test_liquidation_StateCompletesWhilePayoutsQueue() public {
         disableInstant();
-        updateBeacon(INITIAL_INDEX * 14 / 25);
-        perp.touch();
-        skip(1 hours);
-        perp.touch();
-        skip(1 days);
-        perp.touch();
+        moveIndexAndSettle(perp, INITIAL_INDEX * 14 / 25, 1 days);
 
-        uint128 perpAmount = int256(position(perp, takerPosId).delta.amount0()).abs().toUint128();
-        vm.prank(LIQUIDATOR);
-        perp.liquidateTaker(takerPosId, LIQUIDATION_FEE_RECIPIENT, perpAmount);
+        uint128 perpAmount = fullTakerAmount(posIds.taker1);
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, perpAmount);
 
-        assertEq(perp.positionOwner(takerPosId), address(0), "empty bucket cannot block liquidation");
+        assertEq(perp.positionOwner(posIds.taker1), address(0), "empty bucket cannot block liquidation");
         // owner equity (if any) and the liquidation fee both escrowed as separate claims
         uint256 claimCount = controller.nextClaimId() - 1;
         assertGt(claimCount, 0, "liquidation payouts escrowed");
         (,, address feeClaimRecipient,,,) = controller.claims(claimCount);
-        assertEq(feeClaimRecipient, LIQUIDATION_FEE_RECIPIENT, "liquidation fee claim to the fee recipient");
+        assertEq(feeClaimRecipient, users.liquidationFeeRecipient, "liquidation fee claim to the fee recipient");
     }
 
     function test_feeCollection_RoutesThroughController() public {
@@ -185,19 +127,18 @@ contract WithdrawalFlowsTest is Base {
         uint80 creatorFees = perp.feeFund().creatorFees;
         assertGt(creatorFees, 0, "taker open accrued creator fees");
 
-        address feeSink = makeAddr("FEE_SINK");
-        vm.prank(PERP_OWNER);
-        perp.collectCreatorFees(feeSink);
+        vm.prank(users.perpOwner);
+        perp.collectCreatorFees(users.feeRecipient);
 
-        assertEq(USDC.balanceOf(feeSink), 0, "fee payout queued, not instant");
+        assertEq(USDC.balanceOf(users.feeRecipient), 0, "fee payout queued, not instant");
         assertEq(perp.feeFund().creatorFees, 0, "fee bucket cleared immediately");
         (, uint128 currentAmount, address recipient,,,) = controller.claims(1);
         assertEq(currentAmount, creatorFees);
-        assertEq(recipient, feeSink);
+        assertEq(recipient, users.feeRecipient);
 
         skip(WINDOW);
         controller.release(1);
-        assertEq(USDC.balanceOf(feeSink), creatorFees);
+        assertEq(USDC.balanceOf(users.feeRecipient), creatorFees);
     }
 
     /* GOVERNANCE VIA THE REAL TIMELOCK */
@@ -207,7 +148,7 @@ contract WithdrawalFlowsTest is Base {
     function test_loosening_ExecutesThroughRealTimelock() public {
         assertEq(perp.governor(), address(marketGovernor), "market was created with its own governor");
 
-        vm.prank(PERP_OWNER);
+        vm.prank(users.perpOwner);
         controller.pauseReleases();
         assertTrue(controller.releasesPaused());
 
@@ -241,14 +182,14 @@ contract WithdrawalFlowsTest is Base {
         disableInstant();
         withdrawTakerMargin(-2e6);
 
-        uint256 ownerBefore = USDC.balanceOf(PERP_OWNER);
+        uint256 ownerBefore = USDC.balanceOf(users.perpOwner);
         uint80 insuranceBefore = perp.feeFund().insurance;
-        vm.startPrank(PERP_OWNER);
+        vm.startPrank(users.perpOwner);
         controller.pauseClaim(1);
         controller.reduceClaim(1, 1e6, bytes32("evidence"));
         vm.stopPrank();
 
-        assertEq(USDC.balanceOf(PERP_OWNER), ownerBefore + 1e6, "removed amount paid to the market owner");
+        assertEq(USDC.balanceOf(users.perpOwner), ownerBefore + 1e6, "removed amount paid to the market owner");
         assertEq(perp.feeFund().insurance, insuranceBefore, "not auto-socialized into insurance");
         (, uint128 currentAmount,,,,) = controller.claims(1);
         assertEq(currentAmount, 1e6);
@@ -275,13 +216,13 @@ contract WithdrawalFlowsTest is Base {
 
         // the old claim is untouched and still releasable from the old controller
         skip(WINDOW);
-        uint256 balanceBefore = USDC.balanceOf(TAKER_1_HOLDER);
+        uint256 balanceBefore = USDC.balanceOf(users.taker1);
         oldController.release(1);
-        assertEq(USDC.balanceOf(TAKER_1_HOLDER), balanceBefore + 1e6, "old claims release from the old controller");
+        assertEq(USDC.balanceOf(users.taker1), balanceBefore + 1e6, "old claims release from the old controller");
     }
 
     function test_setWithdrawalController_Reverts_NotGovernor() public {
-        vm.prank(PERP_OWNER); // the owner restricts, the governor rotates
+        vm.prank(users.perpOwner); // the owner restricts, the governor rotates
         vm.expectRevert(Errors.NotGovernor.selector);
         perp.setWithdrawalController(address(1));
     }
@@ -295,7 +236,7 @@ contract WithdrawalFlowsTest is Base {
         vm.expectRevert(Errors.NotGovernor.selector);
         controller.unpauseReleases();
 
-        vm.prank(PERP_OWNER);
+        vm.prank(users.perpOwner);
         controller.pauseReleases();
         vm.prank(newGovernor);
         controller.unpauseReleases();
@@ -305,113 +246,83 @@ contract WithdrawalFlowsTest is Base {
     /* ISOLATION */
 
     function test_marketIsolation_IndependentBucketsAndClaims() public {
-        Perp perpB = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER,
-                address(marketGovernor),
-                modules,
-                EMA_WINDOW,
-                LATENCY,
-                bytes32("market-b"),
-                openWithdrawalConfig()
-            )
-        );
+        Perp perpB = createPerp(modules);
         WithdrawalController controllerB = WithdrawalController(perpB.withdrawalController());
 
-        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
-        vm.startPrank(MAKER_1_OPENER);
-        USDC.safeApprove(address(perpB), MAKER_1_MARGIN);
-        uint256 posB = perpB.openMaker(maker1Params);
-        vm.stopPrank();
+        uint256 posB = openMaker(perpB, maker1Params());
 
         // drain market A's instant capacity entirely
         disableInstant();
         withdrawTakerMargin(-1e6); // queues in A
 
         // market B still pays instantly from its own untouched bucket
-        uint256 balanceBefore = USDC.balanceOf(MAKER_1_HOLDER);
-        vm.prank(MAKER_1_HOLDER);
-        perpB.adjustMaker(
-            AdjustMakerParams({
-                posId: posB, marginDelta: -1e6, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0, deadline: EXPIRE_AFTER
-            })
-        );
-        assertEq(USDC.balanceOf(MAKER_1_HOLDER), balanceBefore + 1e6, "market B unaffected by market A's state");
+        uint256 balanceBefore = USDC.balanceOf(users.maker1);
+        vm.prank(users.maker1);
+        perpB.adjustMaker(makerMarginParams(posB, -1e6));
+        assertEq(USDC.balanceOf(users.maker1), balanceBefore + 1e6, "market B unaffected by market A's state");
         assertEq(controllerB.nextClaimId(), 1, "no claims created in market B");
         assertEq(USDC.balanceOf(address(controllerB)), 0);
 
         // market A's perp cannot use market B's controller
         vm.prank(address(perp));
         vm.expectRevert(Errors.NotPerp.selector);
-        controllerB.requestPayout(TAKER_1_HOLDER, 1);
+        controllerB.requestPayout(users.taker1, 1);
     }
 
     function test_guardian_CanRedirectAnyPayoutToMarketOwner() public {
-        vm.prank(PERP_OWNER);
+        vm.prank(users.perpOwner);
         controller.pauseReleases();
-        uint256 ownerBefore = USDC.balanceOf(PERP_OWNER);
+        uint256 ownerBefore = USDC.balanceOf(users.perpOwner);
         uint256 claimId = controller.nextClaimId();
 
         withdrawTakerMargin(-2e6);
-        assertEq(USDC.balanceOf(TAKER_1_HOLDER), 0, "honest withdrawal is escrowed");
+        assertEq(USDC.balanceOf(users.taker1), 0, "honest withdrawal is escrowed");
 
-        vm.startPrank(PERP_OWNER);
+        vm.startPrank(users.perpOwner);
         controller.pauseClaim(claimId);
         controller.reduceClaim(claimId, 0, bytes32(0));
         vm.stopPrank();
 
-        assertEq(USDC.balanceOf(PERP_OWNER) - ownerBefore, 2e6, "owner receives the user's withdrawal");
+        assertEq(USDC.balanceOf(users.perpOwner) - ownerBefore, 2e6, "owner receives the user's withdrawal");
         (,,,, ClaimStatus status,) = controller.claims(claimId);
         assertEq(uint8(status), uint8(ClaimStatus.Cancelled));
     }
 
     function test_bogusClaim_EscrowsPerpLiquidityAndReductionPaysOwner() public {
-        deal(USDC, TAKER_2_OPENER, TAKER_2_MARGIN);
-        vm.startPrank(TAKER_2_OPENER);
-        USDC.safeApprove(address(perp), TAKER_2_MARGIN);
-        uint256 honestPosId = perp.openTaker(taker2Params);
-        vm.stopPrank();
+        uint256 honestPosId = openTaker(taker2Params());
 
         uint128 stolen = uint128(USDC.balanceOf(address(perp)));
-        simulateMarginCreditBug(takerPosId, stolen);
+        simulateMarginCreditBug(posIds.taker1, stolen);
         withdrawTakerMargin(-int128(stolen));
-        assertEq(USDC.balanceOf(TAKER_1_HOLDER), 0, "above capacity: nothing paid instantly");
+        assertEq(USDC.balanceOf(users.taker1), 0, "above capacity: nothing paid instantly");
         assertEq(USDC.balanceOf(address(controller)), stolen, "bogus claim escrowed");
         assertEq(USDC.balanceOf(address(perp)), 0, "perp liquidity moved into escrow");
 
-        vm.prank(TAKER_2_HOLDER);
+        vm.prank(users.taker2);
         vm.expectRevert();
         perp.adjustTaker(honestWithdrawal(honestPosId));
 
         uint256 claimId = controller.nextClaimId() - 1;
-        vm.startPrank(PERP_OWNER);
+        vm.startPrank(users.perpOwner);
         controller.pauseClaim(claimId);
         controller.reduceClaim(claimId, 0, bytes32("exploit"));
         vm.stopPrank();
-        assertEq(USDC.balanceOf(PERP_OWNER), stolen, "recovered funds go to the owner");
+        assertEq(USDC.balanceOf(users.perpOwner), stolen, "recovered funds go to the owner");
         assertEq(USDC.balanceOf(address(perp)), 0, "nothing returns to the perp");
 
-        vm.prank(TAKER_2_HOLDER);
+        vm.prank(users.taker2);
         vm.expectRevert();
         perp.adjustTaker(honestWithdrawal(honestPosId));
 
-        vm.prank(PERP_OWNER);
+        vm.prank(users.perpOwner);
         USDC.safeTransfer(address(perp), stolen);
-        vm.prank(TAKER_2_HOLDER);
+        vm.prank(users.taker2);
         perp.adjustTaker(honestWithdrawal(honestPosId));
-        assertEq(USDC.balanceOf(TAKER_2_HOLDER), 1e6, "honest withdrawal works once the owner returns funds by hand");
+        assertEq(USDC.balanceOf(users.taker2), 1e6, "honest withdrawal works once the owner returns funds by hand");
     }
 
     function honestWithdrawal(uint256 posId) internal pure returns (AdjustTakerParams memory) {
-        return AdjustTakerParams({
-            posId: posId,
-            marginDelta: -1e6,
-            perpDelta: 0,
-            amt1Limit: 0,
-            maxTotalFee: 0,
-            reduceOnly: false,
-            deadline: EXPIRE_AFTER
-        });
+        return takerMarginParams(posId, -1e6);
     }
 
     /// @dev _s is the last state variable and starts at slot 7; positions is PerpStorage slot 6, solvencyState 11.

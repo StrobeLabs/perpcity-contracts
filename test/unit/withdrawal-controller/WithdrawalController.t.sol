@@ -2,8 +2,7 @@
 pragma solidity 0.8.30;
 
 import {IWithdrawalController} from "src/interfaces/IWithdrawalController.sol";
-import {Base} from "../../UnitBase.sol";
-import {Perp} from "src/Perp.sol";
+import {Base} from "../../Base.sol";
 import {WithdrawalController} from "src/WithdrawalController.sol";
 import {Claim, ClaimStatus, ExitRateLimit, WithdrawalConfig} from "src/libraries/Structs.sol";
 import {USDC} from "src/libraries/Constants.sol";
@@ -22,7 +21,6 @@ contract WithdrawalControllerTest is Base {
     address internal GOVERNOR;
 
     WithdrawalController internal controller;
-    Perp internal perp;
 
     address internal GUARDIAN; // the market owner
     address internal RECIPIENT = makeAddr("RECIPIENT");
@@ -30,12 +28,7 @@ contract WithdrawalControllerTest is Base {
     function setUp() public override {
         vm.warp(1_700_000_000);
         super.setUp();
-        perp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
-            )
-        );
-        GUARDIAN = PERP_OWNER;
+        GUARDIAN = users.perpOwner;
         GOVERNOR = address(marketGovernor);
         controller = new WithdrawalController();
         controller.initialize(
