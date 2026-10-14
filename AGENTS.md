@@ -30,9 +30,9 @@ from Foundry tests. Read `.github/workflows/` for the current jobs.
 - `src/modules/` and `src/interfaces/`: market configuration and external interfaces.
 - `test/UnitBase.sol`, `test/Base.sol`, and `test/invariant/Setup.sol`: separate test fixtures.
 - `test/invariant/README.md`: required Echidna runtime and harness setup.
-- `script/Deploy.s.sol` and `justfile`: deployment and tooling. `script/DeployPerpProxy.s.sol`,
-  `script/UpgradePerpProxy.s.sol`, and `script/SetPerpImplementation.s.sol` create, upgrade, and repoint
-  markets; `script/check-storage-layout.js` is the layout check the upgrade script runs.
+- `scripts/solidity/DeployProtocol.s.sol` and `justfile`: deployment and tooling. `scripts/solidity/DeployPerpProxy.s.sol`,
+  `scripts/solidity/UpgradePerpProxy.s.sol`, and `scripts/solidity/SetPerpImplementation.s.sol` create, upgrade, and repoint
+  markets; `scripts/javascript/check-storage-layout.js` is the layout check run before implementation deployment.
 - `benchmark/`: gas scenarios and generated results. `halmos/` is legacy; ignore it.
 
 For accounting, funding, capacity, liquidation, and withdrawal-controller work, load
@@ -48,8 +48,9 @@ behaviors and configuration assumptions.
   initializes it atomically, so per-market identity is proxy storage. The layout is append-only: `_s` is declared
   last so new fields go at the end of `PerpStorage`; never reorder or retype existing fields. The owner upgrades
   immediately; the governor can abdicate upgrades.
-  `script/storage-layout/Perp.json` is the deployed layout: snapshot it after deploying an implementation and
-  run `just check-storage-layout` before upgrading markets (the upgrade script does). It is not a CI check.
+  `scripts/storage-layout/Perp.json` is the deployed layout: snapshot it after deploying an implementation and
+  run `just check-storage-layout` before upgrading markets; `just deploy-implementation` runs it before deploying.
+  It is not a CI check.
 - Pass context such as the pool id into delegatecalled libraries explicitly; they cannot read the caller's
   immutables.
 - Positions are records, not NFTs. Keep IDs monotonic and route ownership changes through
@@ -83,8 +84,8 @@ behaviors and configuration assumptions.
 
 - Dependencies are git submodules. `lib/beacons` is private; CI needs `BEACONS_SUBMODULE_SSH_KEY`.
   Verify dependency APIs against the checked-out source.
-- Read `.env.example`, `justfile`, and `script/Deploy.s.sol` for current chains, environment variables, and
-  deployment commands.
+- Read `.env.example`, `justfile`, and `scripts/solidity/DeployProtocol.s.sol` for current chains,
+  environment variables, and deployment commands.
 - Deployment generates `cache/deploy-config/ExternalAddresses.sol` and remaps `deploy-config/` to it.
   `src/config/ExternalAddresses.sol` contains local/test defaults, not deployment records. Do not hand-edit
   either address file; use the deployment configuration flow.

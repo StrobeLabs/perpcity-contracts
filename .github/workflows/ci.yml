@@ -50,7 +50,7 @@ jobs:
         # Glob-scoped to production sources: bare "--skip test" only excludes *.t.sol, so test HELPERS
         # (invariant handlers, bases) would be counted against EIP-170 - a limit foundry itself relaxes
         # when running tests.
-        run: forge build --sizes --skip 'test/**' --skip 'script/**'
+        run: forge build --sizes --skip 'test/**' --skip 'scripts/**'
 
   unit:
     runs-on:

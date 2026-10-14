@@ -19,47 +19,63 @@ just
 
 #### Deploy
 
-1. Copy `.env.example` to `.env` and configure:
-   - `ETHERSCAN_API_KEY` - Get from [Etherscan](https://etherscan.io/apis) (works across all chains)
-   - RPC URLs and external contract addresses for Arbitrum chains
-   - For `Deploy.s.sol`: set `OWNER` in `.env`; module parameters are defined in the script
+Copy `.env.example` to `.env` and set `OWNER`, RPC URLs, external contract addresses, and
+`ETHERSCAN_API_KEY` if verifying. Supported chains: `arbitrum`, `arbitrum-sepolia`.
+Module parameters remain in `scripts/solidity/DeployProtocol.s.sol`.
 
-2. Import a wallet (this account will deploy the contract):
-
-```sh
-cast wallet import devKey --interactive
-```
-
-3. Deploy to a chain:
+Scripts select the broadcaster from nonzero `ETH_FROM`; otherwise they derive the first key from
+`MNEMONIC`, falling back to the public test mnemonic when it is omitted. For a keystore or hardware wallet,
+set `ETH_FROM` to that wallet's address and pass its Foundry wallet flags. `--sender` does not override
+`ETH_FROM`. Use the test mnemonic only for local simulations.
 
 ```sh
-just deploy <contract-name> <chain> [constructor-args...]
+cast wallet import deployer --interactive
+# Set ETH_FROM to the imported wallet address in .env.
+just deploy arbitrum-sepolia --account deployer
+# After reviewing the simulation:
+just deploy arbitrum-sepolia --account deployer --broadcast --verify
 ```
 
-Supported chains: `arbitrum`, `arbitrum-sepolia`
+All recipes simulate by default and forward Foundry flags without changing argument boundaries.
+They generate `cache/deploy-config/ExternalAddresses.sol` from the selected chain's environment variables
+and remap `deploy-config/` to it. The checked-in address file contains local/test defaults.
 
-```sh
-# Examples
-just deploy PerpFactory arbitrum-sepolia
-just deploy PerpFactory arbitrum
-```
-
-When `PerpFactory` is specified, `Deploy.s.sol` is run.
+The former `just deploy <contract> <chain>` command is replaced by `just deploy <chain> [flags...]`,
+which deploys the full protocol stack. Use `forge create` directly for other individual contracts.
 
 #### Markets and upgrades
 
-- `script/DeployPerpProxy.s.sol` creates a market through the factory from the `PERP_*`, module, and withdrawal
-  variables in `.env`.
-- `script/UpgradePerpProxy.s.sol` upgrades markets you own to a new `Perp` implementation. `deployAndUpgrade`
-  runs the storage-layout check first (needs `--ffi` and Node.js); `run` uses an already deployed implementation.
-- `script/SetPerpImplementation.s.sol` points the factory at an implementation for new markets (protocol owner).
-- `just check-storage-layout` checks `src/Perp.sol` against `script/storage-layout/Perp.json`, the deployed layout.
-  Run it before upgrading markets; refresh the snapshot with `just storage-layout-snapshot` after deploying an
-  implementation. Not part of CI.
+```sh
+# Configure PERP_*, module addresses, EMA_WINDOW, LATENCY, and withdrawal limits in .env.
+just deploy-market arbitrum-sepolia --account deployer
+
+# Check the deployed snapshot, then deploy a locked implementation (requires Node.js; enables FFI).
+just deploy-implementation arbitrum-sepolia --account deployer
+
+# Use the implementation address returned by its deployment after broadcasting it.
+just set-implementation arbitrum-sepolia <factory> <implementation> --account deployer
+just upgrade-market arbitrum-sepolia "[<proxy>,<proxy>]" <implementation> 0x --account deployer
+```
+
+Add `--broadcast` to send transactions, and `--verify` to verify new deployments. To migrate state during
+an upgrade, replace `0x` with migration calldata. Each market upgrade and its migration are atomic;
+a batch of markets is a sequence of separate transactions. The broadcaster must own each upgraded market,
+and must own the ProtocolFeeManager to repoint the factory. Repointing affects only newly created markets.
+
+Solidity scripts live in `scripts/solidity` and expose `run(...)`. The combined `deployAndSet` and
+`deployAndUpgrade` entry points are replaced by separate deployment, repointing, and upgrade commands.
+
+`just check-storage-layout` compares current source against `scripts/storage-layout/Perp.json`.
+Before upgrading, verify that the target implementation matches the checked source and preserves storage:
+this check does not certify arbitrary deployed bytecode, fixed-slot state, or field semantics.
+Refresh the snapshot with `just storage-layout-snapshot` after deploying an implementation; it is not a CI check.
 
 #### Building, Testing, Formatting etc.
 
 `forge` should be used for building, testing, formatting, and other actions not found above. More information [here](https://getfoundry.sh/forge/overview).
+
+Run deployment tooling checks with `node --test test/scripts/DeploymentTools.test.js` (requires Node.js,
+Just, and Foundry). Script integration tests run with `forge test --match-contract PerpProxyScriptsTest`.
 
 ## License
 
