@@ -27,8 +27,11 @@ update only when durable project-wide guidance changes or the user explicitly as
   routes failures back to the owning subagent, and reruns only the affected checks.
 - Preserve required CI jobs and aggregate gates; keep them unconditional and coordinate check-name changes
   with branch rules. Read the workflows for current test routing.
-- Unit, fuzz, and invariant fixtures differ; inspect their imports and dependency APIs before reusing helpers.
-  Prefer existing coverage and local simulations for tooling cleanup over new testing infrastructure.
+- Unit and fuzz tests share `Base`; `BaseFuzz` adds input bounds. `Base` opens no positions: open them
+  explicitly and use `createPerp` for additional markets so user approvals are set. Invariants use their own
+  setup and `hevm`. Inspect fixture imports and dependency APIs before reusing helpers.
+- Name fuzz contracts `*FuzzTest` and Foundry invariant contracts `*InvariantTest` to preserve CI routing.
+- Prefer existing coverage and local simulations for tooling cleanup over new testing infrastructure.
 - Bug regressions must fail with the bug reintroduced. Benchmark scenarios must enforce what their labels claim;
   preserve revision stamps and follow the benchmark-specific formatting workflow.
 - Dependencies are pinned git submodules. Verify APIs against the checked-out revision; consult the invariant
