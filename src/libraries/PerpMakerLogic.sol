@@ -197,16 +197,10 @@ library PerpMakerLogic {
             deleteTicks(s, poolId, maker.tickLower, maker.tickUpper);
 
             if (pos.delta.amount0() != 0) {
-                // Conversions re-enter the taker book, so settled margin must meet the same opening
-                // floor as openTaker; otherwise fee-eroded makers could mint sub-floor taker dust
-                // that consumes OI capacity but is uneconomic to liquidate or backstop. The maker
-                // can top up past the floor with a positive marginDelta in this same call.
+                // Conversion opens taker exposure, so require the taker margin floor. A margin deposit
+                // in this call can top up a maker whose fees have eroded its collateral.
                 require(pos.margin >= MIN_OPENING_MARGIN, Errors.MarginTooLow());
-                // The quote leg stays in the taker delta (as for any taker) so the health gate
-                // values the full residual position; folding it into margin demanded quote
-                // prepayment even when the perp leg left the position solvent. A conversion admits
-                // a new taker position, so it is held to the same cash-backed admission equity as
-                // a taker open: the residual inventory's unrealized profit cannot be its collateral.
+                // Keep both residual legs for taker valuation. Unrealized profit cannot fund admission.
                 (uint256 val, int256 pnl) = PerpLogic.valPnl(pos.delta, snap.markPrice);
                 int256 takerAdmissionEquity = PerpLogic.admissionEquity(pos.margin.toInt256(), pnl);
                 (uint24 takerInitMr,,) = s.modules.marginRatios.takerMarginRatios();

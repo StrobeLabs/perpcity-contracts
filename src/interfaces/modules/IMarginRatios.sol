@@ -5,9 +5,8 @@ pragma solidity 0.8.30;
 /// @notice Defines the live initial, liquidation, and backstop margin ratios for a market.
 interface IMarginRatios {
     /// @notice Returns the live margin ratios for maker positions.
-    /// @dev Each action reads its applicable tuple once; updates affect all outstanding positions. Initial-margin
-    /// admission excludes positive unrealized PnL. Liquidation eligibility deducts the nominal fee, while backstop
-    /// restoration uses full equity.
+    /// @dev Updates affect all outstanding positions. Initial-margin admission excludes positive unrealized PnL.
+    /// Liquidation eligibility deducts the nominal fee, while backstop restoration uses full equity.
     ///
     /// Notes:
     /// - Use `backstop < liq < init`, with all ratios scaled by 1e6.
@@ -22,9 +21,8 @@ interface IMarginRatios {
     function makerMarginRatios() external view returns (uint24 init, uint24 liq, uint24 backstop);
 
     /// @notice Returns the live margin ratios for taker positions.
-    /// @dev Each action reads its applicable tuple once; updates affect all outstanding positions. Initial-margin
-    /// admission excludes positive unrealized PnL. Liquidation eligibility deducts the nominal fee, while backstop
-    /// restoration uses full equity.
+    /// @dev Updates affect all outstanding positions. Initial-margin admission excludes positive unrealized PnL.
+    /// Liquidation eligibility deducts the nominal fee, while backstop restoration uses full equity.
     ///
     /// Notes:
     /// - Use `backstop < liq < init`, with all ratios scaled by 1e6.

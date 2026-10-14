@@ -24,40 +24,40 @@ contract MarginRatios is IMarginRatios, Ownable {
     error UpdateNotReady();
 
     /// @notice Emitted when a maker margin-ratio tuple is activated.
-    /// @param ratios The maker or taker margin-ratio tuple, scaled by 1e6.
+    /// @param ratios The maker margin-ratio tuple, scaled by 1e6.
     event MakerMarginRatiosSet(Ratios ratios);
 
     /// @notice Emitted when a taker margin-ratio tuple is activated.
-    /// @param ratios The maker or taker margin-ratio tuple, scaled by 1e6.
+    /// @param ratios The taker margin-ratio tuple, scaled by 1e6.
     event TakerMarginRatiosSet(Ratios ratios);
 
     /// @notice Emitted when a maker margin-ratio tuple is scheduled.
-    /// @param ratios The maker or taker margin-ratio tuple, scaled by 1e6.
+    /// @param ratios The maker margin-ratio tuple, scaled by 1e6.
     /// @param executableAt The scheduled activation timestamp in seconds.
     event MakerMarginRatiosScheduled(Ratios ratios, uint48 executableAt);
 
     /// @notice Emitted when a taker margin-ratio tuple is scheduled.
-    /// @param ratios The maker or taker margin-ratio tuple, scaled by 1e6.
+    /// @param ratios The taker margin-ratio tuple, scaled by 1e6.
     /// @param executableAt The scheduled activation timestamp in seconds.
     event TakerMarginRatiosScheduled(Ratios ratios, uint48 executableAt);
 
     /// @notice Emitted when a maker margin-ratio tuple is cancelled.
-    /// @param ratios The maker or taker margin-ratio tuple, scaled by 1e6.
+    /// @param ratios The maker margin-ratio tuple, scaled by 1e6.
     /// @param executableAt The scheduled activation timestamp in seconds.
     event MakerMarginRatiosCancelled(Ratios ratios, uint48 executableAt);
 
     /// @notice Emitted when a taker margin-ratio tuple is cancelled.
-    /// @param ratios The maker or taker margin-ratio tuple, scaled by 1e6.
+    /// @param ratios The taker margin-ratio tuple, scaled by 1e6.
     /// @param executableAt The scheduled activation timestamp in seconds.
     event TakerMarginRatiosCancelled(Ratios ratios, uint48 executableAt);
 
     /// @notice Emitted when a maker margin-ratio tuple is executed.
-    /// @param ratios The maker or taker margin-ratio tuple, scaled by 1e6.
+    /// @param ratios The maker margin-ratio tuple, scaled by 1e6.
     /// @param executableAt The scheduled activation timestamp in seconds.
     event MakerMarginRatiosExecuted(Ratios ratios, uint48 executableAt);
 
     /// @notice Emitted when a taker margin-ratio tuple is executed.
-    /// @param ratios The maker or taker margin-ratio tuple, scaled by 1e6.
+    /// @param ratios The taker margin-ratio tuple, scaled by 1e6.
     /// @param executableAt The scheduled activation timestamp in seconds.
     event TakerMarginRatiosExecuted(Ratios ratios, uint48 executableAt);
 
@@ -79,7 +79,7 @@ contract MarginRatios is IMarginRatios, Ownable {
         uint48 executableAt;
     }
 
-    /// @notice Delay between scheduling a side tuple and the earliest time it can activate.
+    /// @notice Minimum delay in seconds between scheduling and activating a margin-ratio update.
     uint48 public immutable UPDATE_DELAY;
 
     /// @notice The active ratios maker positions are checked against.
@@ -98,7 +98,7 @@ contract MarginRatios is IMarginRatios, Ownable {
 
     /// @notice Initializes MarginRatios configuration and ownership.
     /// @param owner The initial owner allowed to schedule and cancel margin-ratio updates.
-    /// @param updateDelay Nonzero delay each scheduled tuple waits before it can be executed.
+    /// @param updateDelay The nonzero delay in seconds before a scheduled update can execute.
     /// @param _makerRatios The maker margin ratios. Example init: 1e6 is 100%, or 1x leverage.
     /// @param _takerRatios The taker margin ratios. Example init: 0.1e6 is 10%, or 10x leverage.
     constructor(address owner, uint48 updateDelay, Ratios memory _makerRatios, Ratios memory _takerRatios) {
@@ -155,7 +155,7 @@ contract MarginRatios is IMarginRatios, Ownable {
 
     /// @notice Activates the matured pending maker tuple atomically. Callable by anyone so activation does not
     /// depend on owner availability.
-    /// @dev Emits {MakerMarginRatiosExecuted}.
+    /// @dev Emits {MakerMarginRatiosSet} and {MakerMarginRatiosExecuted}.
     function executeMakerMarginRatios() external {
         PendingRatios memory pending = pendingMakerRatios;
         _checkExecutable(pending);
@@ -166,7 +166,7 @@ contract MarginRatios is IMarginRatios, Ownable {
 
     /// @notice Activates the matured pending taker tuple atomically. Callable by anyone so activation does not
     /// depend on owner availability.
-    /// @dev Emits {TakerMarginRatiosExecuted}.
+    /// @dev Emits {TakerMarginRatiosSet} and {TakerMarginRatiosExecuted}.
     function executeTakerMarginRatios() external {
         PendingRatios memory pending = pendingTakerRatios;
         _checkExecutable(pending);

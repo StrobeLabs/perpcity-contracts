@@ -293,8 +293,6 @@ library PerpLogic {
 
         PerpUtilizationLogic.refresh(s, poolId, markPrice, newSpots, newEmas, poolMutated);
 
-        // Utilization is intentionally floored to E6 precision before it reaches the fees module. The discarded
-        // fraction is strictly less than one ppm, and positive utilization below one ppm is represented as zero.
         uint256 longUtil = _utilization(s.oi.long, s.cap.long);
         uint256 shortUtil = _utilization(s.oi.short, s.cap.short);
 
@@ -664,7 +662,6 @@ library PerpLogic {
 
     /// @dev Calculates maker swap and utilization earnings, rounding down and allowing fee-growth wraparound.
     function makerLpFeesAccrued(Maker memory maker, uint256 lpFeeGrowthInsideX128) internal pure returns (uint256) {
-        // LP fee growth wraps by design, as in Uniswap; only deltas are meaningful.
         unchecked {
             return (lpFeeGrowthInsideX128 - maker.lastLpFeeGrowthInsideX128).fullMulDiv(maker.liquidity, Q128);
         }
@@ -799,9 +796,7 @@ library PerpLogic {
 
         int256 withinX96 = cumlFundingBelowUpperX96 - makerFunding.belowX96;
         int256 divSqrtPriceWithinX192 = cumlFundingDivSqrtPBelowUpperX192 - cumlFundingDivSqrtPBelowLowerX192;
-        // An exact integer product: checked arithmetic reverts instead of wrapping. Its magnitude is bounded by the
-        // funding accumulator's total variation times 1/sqrt(MIN_SQRT_PRICE_X96), the same class as
-        // cumls.fundingDivSqrtPX192, which already has to fit int256.
+        // Keep the inverse-price product exact at X192 precision, matching the funding integral.
         makerFunding.withinInventoryX192 =
             divSqrtPriceWithinX192 - withinX96 * PerpFundingLogic.inverseSqrtPriceX96(sqrtPriceU);
     }

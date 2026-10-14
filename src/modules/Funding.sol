@@ -38,7 +38,7 @@ contract Funding is IFunding, Ownable {
 
     /// @notice Maximum absolute funding paid per day as a WAD-scaled percentage of the current mark price.
     uint256 public maxFundingPerDayPercent;
-    /// @notice WAD-scaled multiplier applied to the EMA mark-index spread before capping.
+    /// @notice WAD-scaled multiplier applied to the AMM/index EMA spread before capping.
     uint256 public fundingRateMultiplier;
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -65,7 +65,7 @@ contract Funding is IFunding, Ownable {
                                        OWNER
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @notice Sets the WAD-scaled multiplier applied to the EMA mark-index spread before capping.
+    /// @notice Sets the WAD-scaled multiplier applied to the AMM/index EMA spread before capping.
     /// @dev Batch as `perp.touch()`, this setter, `perp.touch()` in one transaction. Emits
     /// {FundingRateMultiplierSet}.
     /// @param newFundingRateMultiplier The new spread multiplier, scaled by 1e18; must fit uint128.

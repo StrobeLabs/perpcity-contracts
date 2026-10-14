@@ -19,7 +19,7 @@ contract Pricing is IPricing, Ownable {
     /// @param maxPremiumRatio The maximum absolute mark premium relative to index, scaled by 1e18.
     event MaxPremiumRatioSet(uint256 maxPremiumRatio);
 
-    /// @notice Maximum premium the mark may carry over the index, WAD-scaled. Zero pins the mark to the index.
+    /// @notice Maximum absolute mark deviation from the index, WAD-scaled; zero pins the mark to the index.
     uint256 public maxPremiumRatio;
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -38,7 +38,7 @@ contract Pricing is IPricing, Ownable {
                                        OWNER
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @notice Sets the maximum premium the mark may carry over the index.
+    /// @notice Sets the maximum absolute mark deviation from the index.
     /// @dev Applies from the next mark calculation, so it also reprices health and liquidation eligibility for
     /// positions that are already open. Emits {MaxPremiumRatioSet}.
     /// @param newMaxPremiumRatio WAD-scaled premium fraction, strictly below WAD.

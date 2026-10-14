@@ -212,7 +212,6 @@ contract Fees is IFees, Ownable {
             + uint256(config.startFee - config.targetFee)
                 .fullMulDiv(config.liquidityDecay, uint256(liquidity) + config.liquidityDecay);
 
-        // Square the WAD-scaled spot/EMA deviation; adding one to the EMA prevents division by zero.
         uint256 ratio = spot.fullMulDiv(WAD, ema + 1);
         uint256 deviation = ratio > WAD ? ratio - WAD : WAD - ratio;
         uint256 volatility = deviation.fullMulDiv(deviation, WAD);

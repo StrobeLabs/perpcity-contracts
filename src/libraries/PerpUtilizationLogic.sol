@@ -189,8 +189,6 @@ library PerpUtilizationLogic {
         view
         returns (uint256 totalX64)
     {
-        // Capacity only needs the sum. Keep this walk scalar: fee allocation also needs the
-        // individual Segment records, but constructing them here adds memory work at every tick.
         uint160 price = cursor.price;
         int24 tick = cursor.tick;
         uint128 liquidity = cursor.liquidity;

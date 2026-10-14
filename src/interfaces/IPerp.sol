@@ -99,7 +99,7 @@ interface IPerp {
     /// @param lpFees The combined swap-LP and utilization earnings settled, in USDC decimals.
     /// @param delta The signed perp and USD accounting balances.
     /// @param margin The available position margin in USDC decimals.
-    /// @param liquidity The liquidity used for the calculation.
+    /// @param liquidity The position's remaining range liquidity.
     /// @param lastCumlFundingX96 The position's funding checkpoint, scaled by 2^96.
     /// @param lastCumlFunding The maker range-funding checkpoints.
     event MakerAdjusted(
@@ -125,7 +125,7 @@ interface IPerp {
     /// @param lpFees The combined swap-LP and utilization earnings settled, in USDC decimals.
     /// @param margin The available position margin in USDC decimals.
     /// @param delta The signed perp and USD accounting balances.
-    /// @param liquidity The liquidity used for the calculation.
+    /// @param liquidity The retained maker liquidity.
     /// @param lastCumlFundingX96 The position's funding checkpoint, scaled by 2^96.
     /// @param lastCumlFunding The maker range-funding checkpoints.
     event MakerBackstopped(
@@ -151,7 +151,7 @@ interface IPerp {
     /// @param lpFees The combined swap-LP and utilization earnings settled, in USDC decimals.
     /// @param delta The signed perp and USD accounting balances.
     /// @param margin The available position margin in USDC decimals.
-    /// @param liquidity The liquidity used for the calculation.
+    /// @param liquidity Zero after the maker position closes.
     /// @param lastCumlFundingX96 The position's funding checkpoint, scaled by 2^96.
     /// @param lastCumlFunding The maker range-funding checkpoints.
     event MakerClosed(
@@ -178,7 +178,7 @@ interface IPerp {
     /// @param lpFees The combined swap-LP and utilization earnings settled, in USDC decimals.
     /// @param delta The signed perp and USD accounting balances.
     /// @param margin The available position margin in USDC decimals.
-    /// @param liquidity The liquidity used for the calculation.
+    /// @param liquidity Zero after conversion to a taker.
     /// @param lastCumlFundingX96 The position's funding checkpoint, scaled by 2^96.
     /// @param lastCumlFunding The maker range-funding checkpoints.
     event MakerConverted(
@@ -203,7 +203,6 @@ interface IPerp {
     event MakerLiquidated(uint256 indexed posId, address indexed feeRecipient, uint128 liquidityAmount, uint256 liqFee);
 
     /// @notice Emitted when a maker range is replaced on the same position ID.
-    /// @dev Atomic range rewrite on an existing maker; same posId, no mint.
     /// @param posId The position ID.
     /// @param owner The recorded position owner and payout authority.
     /// @param oldTickLower The previous range's lower tick.
@@ -235,7 +234,7 @@ interface IPerp {
     /// @param owner The recorded position owner and payout authority.
     /// @param tickLower The lower tick of the maker range.
     /// @param tickUpper The upper tick of the maker range.
-    /// @param liquidity The liquidity used for the calculation.
+    /// @param liquidity The initial range liquidity.
     /// @param delta The signed perp and USD accounting balances.
     /// @param lastCumlFundingX96 The position's funding checkpoint, scaled by 2^96.
     /// @param lastCumlFunding The maker range-funding checkpoints.
@@ -283,7 +282,6 @@ interface IPerp {
     event ProtocolFeeSynced(uint256 protocolFee);
 
     /// @notice Emitted when market rates, EMAs, and the cached mark are refreshed.
-    /// @dev index is the beacon index this touch read; composite beacons compose it live without a log.
     /// @param rates The refreshed rates, cached mark, and timestamp.
     /// @param index The beacon index, scaled by 2^96.
     /// @param emas The AMM-price and index EMAs, scaled by 2^96.
@@ -347,13 +345,10 @@ interface IPerp {
     event SwapFeesRemovedFromMargin(uint256 feeAmount, uint128 totalMargin);
 
     /// @notice Emitted when quote balance is moved into settled margin without changing equity.
-    /// @dev Emitted when a taker adjustment or partial liquidation moves quote from the position's delta into its
-    /// margin so admission counts a loss that a favourable fill could otherwise net out (PerpLogic._foldedQuote).
-    /// `amount` is added to margin and subtracted from the quote leg: negative for a folded loss, positive for a
-    /// flip whose closed leg realized a gain. Equity is unchanged.
+    /// @dev Negative amounts realize losses for admission; side flips can also realize gains.
     ///
     /// @param posId The position ID.
-    /// @param amount The signed USD amount added to margin and subtracted from quote; equity is unchanged.
+    /// @param amount The signed USDC-decimal amount added to margin and subtracted from the quote leg.
     event QuoteFolded(uint256 posId, int256 amount);
 
     /// @notice Emitted when a taker adjustment leaves an open position.
@@ -431,10 +426,10 @@ interface IPerp {
     event TakerLiquidated(uint256 indexed posId, address indexed feeRecipient, uint128 perpAmount, uint256 liqFee);
 
     /// @notice Emitted when a taker position is opened.
-    /// @dev owner is the holder; margin is the posted collateral, stored net of sr.totalFeeAmt.
+    /// @dev Stored margin is the logged deposit minus sr.totalFeeAmt.
     /// @param posId The position ID.
     /// @param owner The recorded position owner and payout authority.
-    /// @param margin The available position margin in USDC decimals.
+    /// @param margin The posted margin before swap fees, in USDC decimals.
     /// @param sr The swap balances, fees, and final AMM price.
     /// @param lastCumlFundingX96 The position's funding checkpoint, scaled by 2^96.
     event TakerOpened(
@@ -500,16 +495,15 @@ interface IPerp {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @notice Initializes a new market; the factory calls it while creating the proxy.
-    /// @dev Runs once, only through an ERC-1967 proxy of the implementation.
     ///
     /// Requirements:
     /// - The call must initialize an ERC-1967 proxy exactly once, and the governor must be nonzero.
     ///
     /// @param _protocolFeeManager The protocol fee manager the cached protocol fee is synced from.
-    /// @param _protocolFee The initial cached protocol fee.
+    /// @param _protocolFee The initial cached protocol fee, scaled by 1e6.
     /// @param _owner The market owner.
     /// @param _governor The market's delayed authority; must be nonzero.
-    /// @param _withdrawalController The controller every accounted USDC payout routes through.
+    /// @param _withdrawalController The accounted-payout controller; zero sends payouts directly.
     /// @param _modules The trusted module set.
     /// @param _poolKey The key of the market's dedicated Uniswap V4 pool.
     /// @param _emaWindow The EMA window in seconds.
@@ -604,16 +598,14 @@ interface IPerp {
     /// @return Whether donations are open to every caller.
     function permissionlessDonationsEnabled() external view returns (bool);
 
-    /// @notice Returns the perp amounts the pool can physically execute in each closing direction, floored to whole atoms
-    /// and saturating at uint128. Each side's open interest must stay within it after every pool mutation,
-    /// independently of utilization-fee eligibility.
-    /// @dev V4 rounds each swap segment in the pool's favour: shortClose can exceed fillable buy depth by a few
-    /// atoms (growing with swap count); longClose only understates. A full close at exact oi.short == shortClose
-    /// can then revert InsufficientLiquidityToFill; retry a few atoms smaller or add a sliver of above-price
-    /// liquidity. A full liquidation writes those atoms off instead.
+    /// @notice Returns full-book closing capacity in perp atoms, floored and saturated at uint128.
+    /// @dev Open interest must remain within this capacity independently of utilization-fee eligibility. V4's
+    /// per-segment rounding can make shortClose overstate fillable buys; longClose only understates sells.
+    /// Voluntary closes require full fills. A full short liquidation may write off only the ledger's excess
+    /// over the pool's remaining inventory, subject to the price-impact checks.
     ///
-    /// @return longClose The perp long-closing sells can execute into ranges at or below the AMM price.
-    /// @return shortClose The perp short-closing buys can execute from ranges above the AMM price.
+    /// @return longClose The ledger depth backing long-closing sells into ranges at or below the AMM price.
+    /// @return shortClose The ledger depth backing short-closing buys from ranges above the AMM price.
     function physicalCloseCapacity() external view returns (uint128 longClose, uint128 shortClose);
 
     /// @notice Returns the id of the Uniswap V4 pool backing this market.
@@ -730,7 +722,7 @@ interface IPerp {
     /// @param params The adjustment to apply.
     function adjustMaker(AdjustMakerParams calldata params) external;
 
-    /// @notice Atomically rewrites an existing maker range on the same position ID. Position owner only.
+    /// @notice Atomically rewrites an existing maker range on the same position ID.
     /// @dev Emits {MakerMoved} and market-accounting events.
     ///
     /// Notes:
@@ -752,8 +744,7 @@ interface IPerp {
     /// close.
     ///
     /// Notes:
-    /// - Liquidation is permissionless. Fees are capped by available equity and the applicable residual-close
-    /// buffer.
+    /// - Fees are capped by available equity and the applicable residual-close buffer.
     /// - Eligibility does not guarantee execution: capacity, price impact, funding settlement, or USDC transfer
     /// conditions can still make the action revert.
     ///
@@ -783,9 +774,9 @@ interface IPerp {
     /// ratio.
     ///
     /// @param posId The position to backstop.
-    /// @param marginIn The margin injected, capped at type(int128).max.
+    /// @param marginIn The injected USDC margin, capped at type(int128).max.
     /// @param positionRecipient The address the position is reassigned to.
-    /// @param deadline Timestamp after which the transaction reverts.
+    /// @param deadline The latest accepted block timestamp in seconds.
     function backstopMaker(uint256 posId, uint128 marginIn, address positionRecipient, uint64 deadline) external;
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -838,8 +829,7 @@ interface IPerp {
     /// Emits the applicable position lifecycle event, then {TakerLiquidated}, and clears ownership on full close.
     ///
     /// Notes:
-    /// - Liquidation is permissionless. Fees are capped by available equity and the applicable residual-close
-    /// buffer.
+    /// - Fees are capped by available equity and the applicable residual-close buffer.
     /// - Eligibility does not guarantee execution: capacity, price impact, funding settlement, or USDC transfer
     /// conditions can still make the action revert.
     ///
@@ -869,9 +859,9 @@ interface IPerp {
     /// ratio.
     ///
     /// @param posId The position to backstop.
-    /// @param marginIn The margin injected, capped at type(int128).max.
+    /// @param marginIn The injected USDC margin, capped at type(int128).max.
     /// @param positionRecipient The address the position is reassigned to.
-    /// @param deadline Timestamp after which the transaction reverts.
+    /// @param deadline The latest accepted block timestamp in seconds.
     function backstopTaker(uint256 posId, uint128 marginIn, address positionRecipient, uint64 deadline) external;
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -892,9 +882,9 @@ interface IPerp {
     ///
     /// Requirements:
     /// - The caller must be the owner unless permissionless donations are enabled.
-    /// - The donation must fit the accounted-TVL cap and have sufficient caller allowance.
+    /// - The donation must be nonzero, fit the accounted-TVL cap, and have sufficient caller allowance.
     ///
-    /// @param amount The donated amount.
+    /// @param amount The donated amount in USDC decimals.
     function donate(uint128 amount) external;
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -934,7 +924,7 @@ interface IPerp {
     /// Requirements:
     /// - The caller must be the market owner.
     ///
-    /// @param newTvlCap The new cap; must be strictly lower than the current one.
+    /// @param newTvlCap The new cap in USDC decimals; must be strictly lower than the current one.
     function lowerTvlCap(uint256 newTvlCap) external;
 
     /// @notice Sets the EMA decay timescale.
@@ -1077,7 +1067,7 @@ interface IPerp {
     /// Requirements:
     /// - The caller must be the current governor and this function's selector must not be abdicated.
     ///
-    /// @param newTvlCap The new cap.
+    /// @param newTvlCap The new cap in USDC decimals.
     function setTvlCap(uint256 newTvlCap) external;
 
     /// @notice Sets the controller used for future accounted payouts.
@@ -1085,8 +1075,7 @@ interface IPerp {
     /// roles from the bound market.
     ///
     /// Notes:
-    /// - The target is stored unchecked; zero disables routing. Pending claims remain releasable under the old
-    /// controller.
+    /// - The target is stored unchecked; zero disables routing.
     ///
     /// Requirements:
     /// - The caller must be the current governor and this function's selector must not be abdicated.

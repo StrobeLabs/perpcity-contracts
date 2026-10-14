@@ -46,7 +46,7 @@ enum ClaimStatus {
 /// @param originalAmount The USDC amount escrowed at creation.
 /// @param currentAmount The USDC amount still releasable; only the guardian may decrease it.
 /// @param recipient The immutable payout recipient.
-/// @param createdAt Creation timestamp; readiness derives from this plus the market's current challenge window.
+/// @param createdAt The creation timestamp in seconds; readiness uses this controller's current challenge window.
 /// @param status Lifecycle status.
 /// @param paused Whether the guardian has paused this specific claim.
 struct Claim {
@@ -114,9 +114,7 @@ struct WithdrawalConfig {
 /// @param emas The AMM-price and index EMAs, scaled by 2^96.
 /// @param cumls The market cumulatives used for settlement.
 /// @param rates The cached daily rates, mark price, and last-touch timestamp.
-/// @param withdrawalController Routes every external USDC payout; the zero address disables routing (payouts wire
-/// directly).
-///
+/// @param withdrawalController The accounted-payout controller; zero sends payouts directly.
 /// @param governor The market's delayed authority: loosens withdrawal protections and rotates the controller.
 /// @param permissionlessDonationsEnabled When false (the default), only the market owner may donate; when true,
 /// anyone may.
@@ -337,7 +335,7 @@ struct TickInfo {
                           TEMPORARY EXECUTION DATA
 //////////////////////////////////////////////////////////////////////////*/
 
-/// @notice A memory cursor for fee-only virtual traversal of the pool.
+/// @notice A memory cursor for virtual pool traversal.
 /// @param price The current square root price, scaled by 2^96.
 /// @param tick The current or crossed pool tick.
 /// @param liquidity The pool liquidity active at the cursor.
@@ -382,9 +380,8 @@ struct FeeQuote {
 ///
 /// @param backstoppable Whether the position is below its backstop threshold.
 /// @param nominalLiqFee Full-size nominal fee; maker previews exclude residual taker value and V4 rounding loss.
-/// @param payableLiqFee Nominal fee capped at positive equity less the maker's full-removal residual × taker
-/// liquidation ratio. A full-size taker preview has no residual, so this is the full-close cap. Partial taker calls
-/// reserve the worst-case remainder close separately, and this full-size figure does not include it.
+/// @param payableLiqFee The fee estimate before execution costs and payout haircuts. Caps the nominal fee at
+/// equity minus the maker residual's taker liquidation buffer. Full-size taker previews have no residual reserve.
 struct PositionPreview {
     bool isMaker;
     uint256 markPrice;
@@ -408,7 +405,7 @@ struct PositionPreview {
 /// @param upper The upper square root price, scaled by 2^96.
 /// @param liquidity The liquidity active throughout this price segment.
 /// @param capacityX64 The segment's closing capacity, scaled by 2^64.
-/// @param tick The current or crossed pool tick.
+/// @param tick The reached bitmap boundary tick; meaningful when crossed is true.
 /// @param crossed Whether the segment ends at an initialized tick.
 struct Segment {
     uint160 lower;

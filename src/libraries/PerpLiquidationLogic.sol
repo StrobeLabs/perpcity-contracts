@@ -71,8 +71,7 @@ library PerpLiquidationLogic {
             s.fundingState, snap.sqrtAmmPrice, sqrtPl, sqrtPu, -liquidityAmount.toInt128(), delta.amount0()
         );
 
-        // A liquidation may not strand outstanding OI: if the removal breaks close coverage it reverts,
-        // leaving the position backstoppable in place.
+        // Liquidation must preserve physical closing depth for outstanding open interest.
         (uint256 longX64, uint256 shortX64) =
             PerpLogic.calcCapacityX64(snap.sqrtAmmPrice, sqrtPl, sqrtPu, liquidityAmount);
         PerpLogic.updatePhysicalCapacity(s, longX64, shortX64, false);
@@ -82,8 +81,7 @@ library PerpLiquidationLogic {
         maker.lastFundingCorrectionX128 = s.cumls.fundingCorrectionX128;
         maker.lastLpFeeGrowthInsideX128 = lpFeeGrowthInsideX128;
 
-        // The residual a full removal would leave, marked as a taker (both legs); partial removals at this price
-        // leave it unchanged.
+        // Value both legs of the taker exposure that a full removal would leave.
         (uint256 perps, uint256 usd) =
             LiqAmts.getAmountsForLiquidity(snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity);
         (uint256 residualVal, int256 residualPnl) =
@@ -130,13 +128,8 @@ library PerpLiquidationLogic {
                 maker.lastCumlFunding
             );
         } else if (pos.delta.amount0() != 0) {
-            // The quote leg stays in the taker delta. No bad debt is recognized here: cash-only
-            // equity ignores the perp leg's value, so booking it would socialize debt the perp
-            // leg may cover (and forgive quote debt the owner could later reclaim by closing).
-            // Negative cash after the capped fee folds into the quote leg so margin stays
-            // unsigned; a totally insolvent conversion is immediately liquidatable, and
-            // liquidateTaker's full close realizes the perp leg and settles true equity through
-            // accountBadDebt.
+            // Defer bad debt until the residual perp leg closes; its value may cover the quote debt.
+            // Fold negative margin into quote debt so stored margin stays unsigned.
             if (netMargin < 0) {
                 pos.delta = toBalanceDelta(pos.delta.amount0(), (pos.delta.amount1() + netMargin).toInt128());
                 pos.margin = 0;

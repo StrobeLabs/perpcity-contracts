@@ -4,7 +4,7 @@ pragma solidity 0.8.30;
 import {WithdrawalConfig} from "../libraries/Structs.sol";
 
 /// @title IWithdrawalController
-/// @notice Per-market escrow and rate limiter that every external USDC payout routes through.
+/// @notice Defines per-market escrow and rate limits for USDC payouts when routing is enabled.
 interface IWithdrawalController {
     /*//////////////////////////////////////////////////////////////////////////
                                        EVENTS
@@ -91,8 +91,7 @@ interface IWithdrawalController {
 
     /// @notice Requests an external payout. Instant when the full amount fits available capacity and releases are
     /// not paused; otherwise records an escrowed claim for the full amount.
-    /// @dev Only the bound Perp may call. On the queued path the Perp must transfer `amount` USDC to this
-    /// controller in the same transaction. Emits {InstantPayout} or {ClaimCreated}.
+    /// @dev Emits {InstantPayout} or {ClaimCreated}.
     ///
     /// Notes:
     /// - Capacity refills before the decision. A queued payout consumes no instant capacity and must be funded by
@@ -102,7 +101,7 @@ interface IWithdrawalController {
     /// - The caller must be the bound Perp, and the recipient must be nonzero.
     ///
     /// @param recipient The payout recipient (immutable if a claim is created).
-    /// @param amount The full payout amount.
+    /// @param amount The full payout amount in USDC decimals.
     /// @return instant True when the payout may be wired directly; false when it was escrowed as a claim.
     function requestPayout(address recipient, uint128 amount) external returns (bool instant);
 
@@ -124,7 +123,7 @@ interface IWithdrawalController {
                                       GUARDIAN
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @notice Extends the challenge window; applies immediately to every pending, unreleased claim. Guardian only.
+    /// @notice Extends the challenge window immediately for every pending claim.
     /// @dev Emits {ChallengeWindowSet}.
     ///
     /// Requirements:
@@ -134,10 +133,8 @@ interface IWithdrawalController {
     /// @param newWindow The new challenge window in seconds.
     function increaseChallengeWindow(uint48 newWindow) external;
 
-    /// @notice Tightens the bucket: neither value may increase, and availability is clamped to the new capacity.
-    /// Guardian only, immediate. Passing (0, 0) atomically disables the instant path, so new payouts queue; matured
-    /// escrow claims are unaffected, use pauseReleases to block those.
-    /// @dev Emits {RateLimitSet}.
+    /// @notice Tightens the instant-payout bucket and clamps availability to the new capacity.
+    /// @dev Emits {RateLimitSet}. Passing (0, 0) queues new payouts without pausing matured claims.
     ///
     /// Requirements:
     /// - The caller must be the bound market's current owner (guardian).
@@ -147,7 +144,7 @@ interface IWithdrawalController {
     /// @param newRefillPerSecond The new capacity restored per second, in USDC decimals.
     function lowerRateLimit(uint128 newCapacity, uint128 newRefillPerSecond) external;
 
-    /// @notice Pauses a specific pending claim. Guardian only, immediate.
+    /// @notice Pauses a specific pending claim immediately.
     /// @dev Emits {ClaimPaused}.
     ///
     /// Requirements:
@@ -157,17 +154,15 @@ interface IWithdrawalController {
     /// @param claimId The escrowed claim ID.
     function pauseClaim(uint256 claimId) external;
 
-    /// @notice Blocks all claim releases and forces every new payout to queue. Guardian only, immediate.
+    /// @notice Blocks all claim releases and forces new payouts to queue immediately.
     /// @dev Emits {ReleasesPaused}.
     ///
     /// Requirements:
     /// - The caller must be the bound market's current owner (guardian).
     function pauseReleases() external;
 
-    /// @notice Reduces (possibly to zero) a paused pending claim. Guardian only, immediate. The removed amount is
-    /// sent to the current market owner - this controller's guardian - who is expected to route it to affected
-    /// users or an incident distributor; the claim's recipient cannot change.
-    /// @dev Emits {ClaimReduced}.
+    /// @notice Reduces a paused pending claim and sends the removed USDC to the guardian for redistribution.
+    /// @dev Emits {ClaimReduced}. The claim recipient cannot change.
     ///
     /// Requirements:
     /// - The caller must be the bound market's current owner (guardian).
@@ -175,7 +170,7 @@ interface IWithdrawalController {
     /// - The claim must be paused and the amount must strictly decrease; zero cancels it.
     ///
     /// @param claimId The claim to reduce.
-    /// @param newAmount The new releasable amount; must be strictly lower than the current one.
+    /// @param newAmount The new releasable amount in USDC decimals; must be strictly lower than the current one.
     /// @param evidenceHash Hash of the off-chain evidence justifying the reduction.
     function reduceClaim(uint256 claimId, uint128 newAmount, bytes32 evidenceHash) external;
 
@@ -183,8 +178,7 @@ interface IWithdrawalController {
                                       GOVERNOR
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @notice Sets the challenge window; reductions only happen through this governor path. Zero is
-    /// unrepresentable - it would make the escrow a same-transaction pass-through.
+    /// @notice Sets the challenge window applied to every pending claim.
     /// @dev Emits {ChallengeWindowSet}.
     ///
     /// Requirements:
@@ -194,7 +188,7 @@ interface IWithdrawalController {
     /// @param newWindow The new challenge window in seconds.
     function setChallengeWindow(uint48 newWindow) external;
 
-    /// @notice Sets bucket capacity and refill rate, clamping availability to the new capacity. Governor only.
+    /// @notice Sets bucket capacity and refill rate, clamping availability to the new capacity.
     /// @dev Emits {RateLimitSet}.
     ///
     /// Requirements:
@@ -204,7 +198,7 @@ interface IWithdrawalController {
     /// @param newRefillPerSecond The new capacity restored per second, in USDC decimals.
     function setRateLimit(uint128 newCapacity, uint128 newRefillPerSecond) external;
 
-    /// @notice Unpauses a specific pending claim. Governor only.
+    /// @notice Unpauses a specific pending claim.
     /// @dev Emits {ClaimUnpaused}.
     ///
     /// Requirements:
@@ -214,7 +208,7 @@ interface IWithdrawalController {
     /// @param claimId The escrowed claim ID.
     function unpauseClaim(uint256 claimId) external;
 
-    /// @notice Unblocks claim releases. Governor only.
+    /// @notice Unblocks claim releases and permits instant payouts again.
     /// @dev Emits {ReleasesUnpaused}.
     ///
     /// Requirements:

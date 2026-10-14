@@ -12,7 +12,7 @@ import {Q96, WAD} from "../libraries/Constants.sol";
 contract PriceImpact is IPriceImpact, Ownable {
     using FixedPointMathLib for uint256;
 
-    /// @notice The symmetric price impact bound, WAD-scaled. Zero pins the AMM to the mark.
+    /// @notice The symmetric price bound around the mark, WAD-scaled; zero collapses the band to the mark.
     uint256 public priceImpactBound;
 
     /// @notice Emitted when the relative swap-price bound around mark is set.
@@ -52,7 +52,7 @@ contract PriceImpact is IPriceImpact, Ownable {
 
     /// @inheritdoc IPriceImpact
     /// @dev Uses `markPrice * (1 - bound)` and `markPrice * (1 + bound)` before converting to square root prices. A
-    /// bound below 1e18 keeps the lower price positive for a nonzero mark.
+    /// small mark may round the lower bound down to zero.
     function sqrtPriceBounds(uint256, uint256, uint256, uint256, uint256 markPrice)
         external
         view
