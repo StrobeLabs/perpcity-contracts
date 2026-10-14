@@ -343,14 +343,11 @@ library PerpAmmLogic {
         bool zeroForOne,
         uint128 liquidity
     ) private returns (SwapFeeTotals memory feeTotals) {
-        // Descending swaps may cross snap.tick itself, so include that initialized boundary. The ascending
-        // bitmap search excludes it. Each crossed boundary must update funding and LP outside growth.
         int24 tick = snap.tick;
         uint160 sqrtPrice = snap.sqrtAmmPrice;
         FeeQuote memory quote;
         quote.protocolFee = s.protocolFee;
         // A swap that finishes in the tick it started in cannot have crossed an initialized tick.
-        // The bitmap read exists only to find those ticks, so settle the one segment directly.
         if (tick == endingTick) {
             if (sqrtPrice != endingSqrtPrice && liquidity != 0) {
                 s.fundingState
@@ -365,9 +362,8 @@ library PerpAmmLogic {
 
         while (true) {
             (int24 nextTick, bool nextInitialized) = nextInitializedTickWithinOneWord(poolId, tick, zeroForOne, bitmap);
-            // Cross initialized ticks in (endingTick, snap.tick] for zero-for-one and (snap.tick, endingTick]
-            // for one-for-zero: include the upper boundary, exclude the lower. Zero-for-one therefore stops
-            // at (not past) endingTick, mirroring V4's post-swap tick and avoiding an over-cross.
+            // Cross (endingTick, snap.tick] descending or (snap.tick, endingTick] ascending,
+            // matching V4's post-swap tick without crossing past endingTick.
             if (zeroForOne ? nextTick <= endingTick : nextTick > endingTick) {
                 s.fundingState
                 .inventoryX96 += PerpFundingLogic.inventoryChangeX96(sqrtPrice, endingSqrtPrice, liquidity);

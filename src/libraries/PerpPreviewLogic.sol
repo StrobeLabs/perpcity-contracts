@@ -19,8 +19,7 @@ library PerpPreviewLogic {
     using FixedPointMathLib for *;
     using SafeCastLib for *;
 
-    /// @dev Settles funding, utilization, and LP fees in memory using the write path's accrual math. Flags use
-    /// full-size liquidation/backstop gates; eligibility does not guarantee execution.
+    /// @dev Uses in-memory accrual and the write path's settlement math.
     function previewPosition(PerpStorage storage s, PoolId poolId, uint256 posId)
         external
         view
@@ -83,16 +82,13 @@ library PerpPreviewLogic {
             ? markFeeBase.fullMulDiv(s.modules.fees.liqFee(), E6)
             : pos.delta.amount0().abs().fullMulDiv(snap.markPrice, Q96).fullMulDiv(s.modules.fees.liqFee(), E6);
         pv.nominalLiqFee = nominalLiqFee;
-        // Makers reserve the full-removal residual's taker liquidation buffer. A full-size taker preview has no
-        // residual (`fullLiqVal` is zero), so this is the full-close cap. A partial taker call reserves the
-        // worst-case remainder close on top, which this full-size figure does not.
+        // Reserve the maker's full-removal residual buffer. Taker previews model full closes;
+        // partial-close reserves are not included.
         (, uint24 takerLiqMr,) = s.modules.marginRatios.takerMarginRatios();
         pv.payableLiqFee =
             PerpLogic.capLiqFee(nominalLiqFee, pv.equity - fullLiqVal.fullMulDivUp(takerLiqMr, E6).toInt256());
-        // Live ratios for the position's current side, mirroring what the write paths read (see IMarginRatios).
         (uint24 initMr, uint24 liqMr, uint24 backstopMr) =
             pv.isMaker ? s.modules.marginRatios.makerMarginRatios() : s.modules.marginRatios.takerMarginRatios();
-        // Admission uses cash-backed equity: unrealized profit never counts toward initial margin.
         int256 admissionEquity = PerpLogic.admissionEquity(pv.settledMargin, pnl);
         pv.meetsInitialMargin = PerpLogic.isHealthy(admissionEquity, val, initMr);
         pv.liquidatable = !PerpLogic.isHealthy(pv.equity - nominalLiqFee.toInt256(), val, liqMr);

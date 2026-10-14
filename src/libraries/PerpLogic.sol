@@ -93,7 +93,6 @@ library PerpLogic {
 
         (uint256 val, int256 pnl) = valPnl(sr.delta, snap.markPrice);
         (uint24 initMr,,) = s.modules.marginRatios.takerMarginRatios();
-        // There is no prior position to repair, so only the admission branch applies.
         checkActionHealth({
             initMr: initMr,
             repairEligible: false,
@@ -171,8 +170,6 @@ library PerpLogic {
 
             (uint256 val, int256 pnl) = valPnl(netDelta, snap.markPrice);
             (uint24 initMr,,) = s.modules.marginRatios.takerMarginRatios();
-            // Any new exposure requires the live initial ratio, and so does any withdrawal. Only a
-            // non-increasing exposure change with no withdrawal may use the health-non-worsening branch.
             bool repairEligible = p.marginDelta >= 0 && !_createsNewExposure(oldPerpBalance, netDelta.amount0());
             checkActionHealth({
                 initMr: initMr,
@@ -213,7 +210,6 @@ library PerpLogic {
     function donate(PerpStorage storage s, uint128 amount) external {
         _checkTvlCap(s, amount);
         uint256 insuranceCredit = PerpAmmLogic.creditInsurance(s.solvencyState, amount);
-        // creditInsurance returns the portion left after bad-debt repayment, so this subtraction is bounded.
         uint256 debtPayment = amount - insuranceCredit;
         s.feeFund.insurance += insuranceCredit.toUint80();
         // Unlike swap fees, donations are fresh collateral that is not already represented in totalMargin.
@@ -583,14 +579,9 @@ library PerpLogic {
 
     /// @dev Removes finalized fee-fund claims from total margin; debt-repayment portions remain backing collateral.
     function removeSwapFeesFromMargin(PerpStorage storage s, SwapResult memory sr) internal {
-        // Only fees that became live fee-fund claims leave the margin-backing pool; the portion
-        // that repaid bad debt stays in the system. Checked so an accounting gap reverts
-        // instead of wrapping totalMargin, which is the loss-socialization denominator.
         uint256 feeAmt = sr.feeFundFeeAmt;
         if (feeAmt == 0) return;
         s.solvencyState.totalMargin -= feeAmt.toUint128();
-        // Together with MarginTransferred, the last totalMargin-bearing event of a transaction is
-        // the final total.
         emit IPerp.SwapFeesRemovedFromMargin(feeAmt, s.solvencyState.totalMargin);
     }
 
@@ -632,8 +623,7 @@ library PerpLogic {
         return makerFundingAccrued(s.cumls, pos, maker, makerFunding, sqrtPriceL, sqrtPriceU);
     }
 
-    /// @dev Memory-cumulatives variant shared with previewPosition, which settles against cumulatives accrued in
-    /// memory by previewAccrue rather than storage.
+    /// @dev Calculates pending maker funding against supplied cumulatives.
     function makerFundingAccrued(
         Cumulatives memory cumls,
         Position memory pos,
@@ -674,7 +664,7 @@ library PerpLogic {
         return takerFeesAccrued(s.cumls, taker, pos);
     }
 
-    /// @dev Memory-cumulatives variant shared with previewPosition (see makerFundingAccrued).
+    /// @dev Calculates taker payments against supplied cumulatives.
     function takerFeesAccrued(Cumulatives memory cumls, Taker memory taker, Position memory pos)
         internal
         pure
@@ -691,10 +681,8 @@ library PerpLogic {
         total = funding + util.toInt256();
     }
 
-    /// @dev Maker posVal is the larger of the range's inventory and its perp debt, both at mark. Sold perps sit in
-    /// the inventory as USD and are never added on top. The debt is the short left once the range has sold all its
-    /// perps, so no pool move raises it and an add raises it by the perps deposited. A long residual adds to the
-    /// inventory.
+    /// @dev Uses max(inventory value, perp debt) for shorts to avoid counting sold perps twice, all at mark.
+    /// Long residuals add to inventory value.
     function valPnl(Delta delta, uint160 sqrtAmmP, uint160 sqrtPriceL, uint160 sqrtPriceU, uint128 liq, uint256 markP)
         internal
         pure
@@ -758,9 +746,7 @@ library PerpLogic {
         return makerCumlFunding(s, s.cumls, lowerTick, upperTick, currentTick, sqrtPriceU);
     }
 
-    /// @dev Memory-cumulatives variant shared with previewPosition (see makerFundingAccrued). Tick checkpoints are
-    /// unaffected by lazy accrual, so they are always read from storage. sqrtPriceU is the range's upper sqrt
-    /// price.
+    /// @dev Combines supplied cumulatives with stored tick checkpoints, which lazy accrual does not change.
     function makerCumlFunding(
         PerpStorage storage s,
         Cumulatives memory cumls,

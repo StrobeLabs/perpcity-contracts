@@ -166,7 +166,6 @@ library PerpLiquidationLogic {
         if (maker.liquidity == 0) delete s.makers[posId];
 
         emit IPerp.MakerLiquidated(posId, liquidationFeeRecipient, liquidityAmount, liqFeeAmt.toUint256());
-        // Outgoing margin transfer: existing insolvency socialization can still haircut the fee.
         PerpLogic.transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
     }
 
@@ -319,7 +318,6 @@ library PerpLiquidationLogic {
 
         emit IPerp.TakerLiquidated(posId, liquidationFeeRecipient, perpAmount, liqFeeAmt.toUint256());
 
-        // Outgoing margin transfer: existing insolvency socialization can still haircut the fee.
         PerpLogic.transferMargin(s, -liqFeeAmt.toInt128(), liquidationFeeRecipient);
     }
 
@@ -419,9 +417,7 @@ library PerpLiquidationLogic {
             return 0;
         }
 
-        // `badDebt > insurance` is guaranteed by the early return above, so this cannot underflow.
         uint256 uncovered = badDebt - insurance;
-        // Both the individual loss and accumulated debt must fit uint128.
         s.solvencyState.badDebt += uncovered.toUint128();
         emit IPerp.BadDebtAccounted(badDebt, insurance, 0, s.solvencyState.badDebt);
     }

@@ -169,7 +169,6 @@ contract WithdrawalController is IWithdrawalController {
         if (newAmount == 0) claims[claimId].status = ClaimStatus.Cancelled;
         totalReserved -= delta;
 
-        // Reduced funds go to the guardian for manual redistribution.
         USDC.safeTransfer(IPerp(perp).owner(), delta);
         emit ClaimReduced(claimId, claim.currentAmount, newAmount, evidenceHash, msg.sender);
     }

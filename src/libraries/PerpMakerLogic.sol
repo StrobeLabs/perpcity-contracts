@@ -77,7 +77,6 @@ library PerpMakerLogic {
         (uint256 val, int256 pnl) =
             PerpLogic.valPnl(delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity, snap.markPrice);
         (uint24 initMr,,) = s.modules.marginRatios.makerMarginRatios();
-        // There is no prior position to repair, so only the admission branch applies.
         PerpLogic.checkActionHealth({
             initMr: initMr,
             repairEligible: false,
@@ -164,8 +163,6 @@ library PerpMakerLogic {
             (uint256 val, int256 pnl) =
                 PerpLogic.valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
             (uint24 initMr,,) = s.modules.marginRatios.makerMarginRatios();
-            // A withdrawal is never a repair, and neither is adding liquidity. Both must meet the live
-            // initial ratio. A liquidity reduction or a deposit with no withdrawal may repair.
             bool repairEligible = p.marginDelta >= 0 && p.liquidityDelta <= 0;
             PerpLogic.checkActionHealth({
                 initMr: initMr,
@@ -250,8 +247,7 @@ library PerpMakerLogic {
         }
     }
 
-    /// @dev Rewrites `posId`'s maker ticks and liquidity without minting a new id. Final liquidity must be nonzero;
-    /// convert/close is not taken mid-move. Physical capacity is checked on the net remove+add.
+    /// @dev Replaces the range on the same position ID, checking physical coverage after both liquidity changes.
     function moveMaker(PerpStorage storage s, PoolId poolId, MoveMakerParams calldata p, address owner) external {
         require(p.liquidity != 0, Errors.ZeroLiquidity());
         require(p.tickLower >= MIN_TICK && p.tickUpper <= MAX_TICK, Errors.TicksOutOfBounds());
@@ -326,7 +322,6 @@ library PerpMakerLogic {
 
         (uint256 val, int256 pnl) =
             PerpLogic.valPnl(pos.delta, snap.sqrtAmmPrice, newSqrtPl, newSqrtPu, maker.liquidity, snap.markPrice);
-        // Tick change is new maker exposure: same admission gate as openMaker.
         PerpLogic.checkActionHealth({
             initMr: initMr,
             repairEligible: false,
