@@ -28,7 +28,8 @@ from Foundry tests. Read `.github/workflows/` for the current jobs.
   initializer and upgrade authorization.
 - `src/libraries/`: business logic, shared storage types, constants, and errors.
 - `src/modules/` and `src/interfaces/`: market configuration and external interfaces.
-- `test/UnitBase.sol`, `test/Base.sol`, and `test/invariant/Setup.sol`: separate test fixtures.
+- `test/Base.sol` and `test/invariant/Setup.sol`: separate test fixtures. `test/utils/Defaults.sol` holds
+  the shared constants and default position params; `test/utils/Types.sol` holds `Users` and `PosIds`.
 - `test/invariant/README.md`: required Echidna runtime and harness setup.
 - `script/Deploy.s.sol` and `justfile`: deployment and tooling. `script/DeployPerpProxy.s.sol`,
   `script/UpgradePerpProxy.s.sol`, and `script/SetPerpImplementation.s.sol` create, upgrade, and repoint
@@ -70,8 +71,10 @@ behaviors and configuration assumptions.
 
 - Name fuzz contracts `*FuzzTest` and Foundry invariant contracts `*InvariantTest` to put them in the fuzz
   partition and exclude them from the unit run.
-- Unit tests use `Base` from `test/UnitBase.sol`; fuzz tests use a different `Base` from `test/Base.sol`.
-  Check fixture imports and helpers before reusing them. Invariants use their own setup and `hevm`.
+- Unit and fuzz tests share `Base` from `test/Base.sol`; fuzz tests extend it through
+  `test/fuzz/BaseFuzz.sol`. `Base` creates the `users` and a default market `perp`, and opens no positions:
+  open the default ones explicitly (`openMaker1()`, ...), which records their ids in `posIds`. Create other
+  markets with `createPerp` so every user may spend USDC on them. Invariants use their own setup and `hevm`.
 - Inspect fixtures and `lib/beacons/src/` for beacon binding and timestamp behavior. Stock Homebrew Echidna
   cannot run this harness; use the setup documented in `test/invariant/README.md`.
 - Bug fixes need a regression test that fails when the bug is reintroduced. Temporarily revert the fix to
