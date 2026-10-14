@@ -1,5 +1,4 @@
 [profile.default]
-  script = "script/solidity"
   solc_version = "0.8.30"
   evm_version = "prague"
   via_ir = true

@@ -7,20 +7,30 @@ default:
     fi
     forge install
 
-# Simulate the protocol deployment; pass --broadcast to send and --verify to verify
+# Simulate the protocol (PerpFactory) or an individual contract; constructor arguments precede flags
 [positional-arguments]
-deploy chain *args:
+deploy contract-name chain *args:
     bash script/bash/run-script.sh deploy "$@"
+
+# Run deploy with --broadcast; add --verify to verify new contracts
+[positional-arguments]
+deploy-and-broadcast contract-name chain *args:
+    bash script/bash/run-script.sh deploy "$@" --broadcast
 
 # Create a market from the environment configuration
 [positional-arguments]
 deploy-market chain *args:
     bash script/bash/run-script.sh deploy-market "$@"
 
-# Check the source storage layout and deploy a locked Perp implementation (requires Node.js)
+# Deploy a locked implementation and repoint the factory in one invocation
 [positional-arguments]
-deploy-implementation chain *args:
-    bash script/bash/run-script.sh deploy-implementation "$@"
+deploy-and-set chain factory *args:
+    bash script/bash/run-script.sh deploy-and-set "$@"
+
+# Check storage, deploy an implementation, and upgrade owned markets (requires Node.js)
+[positional-arguments]
+deploy-and-upgrade chain proxies data *args:
+    bash script/bash/run-script.sh deploy-and-upgrade "$@"
 
 # Repoint the factory for new markets; deployed markets are unaffected
 [positional-arguments]

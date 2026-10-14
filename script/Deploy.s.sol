@@ -2,24 +2,24 @@
 pragma solidity 0.8.30;
 
 import {BaseScript} from "./BaseScript.sol";
-import {ModuleRegistry} from "../../src/ModuleRegistry.sol";
-import {IModuleRegistry} from "../../src/interfaces/IModuleRegistry.sol";
-import {Perp} from "../../src/Perp.sol";
-import {PerpFactory} from "../../src/PerpFactory.sol";
-import {PerpGuardHook} from "../../src/PerpGuardHook.sol";
-import {ProtocolFeeManager} from "../../src/ProtocolFeeManager.sol";
-import {AccountingToken} from "../../src/AccountingToken.sol";
-import {WithdrawalController} from "../../src/WithdrawalController.sol";
+import {ModuleRegistry} from "../src/ModuleRegistry.sol";
+import {IModuleRegistry} from "../src/interfaces/IModuleRegistry.sol";
+import {Perp} from "../src/Perp.sol";
+import {PerpFactory} from "../src/PerpFactory.sol";
+import {PerpGuardHook} from "../src/PerpGuardHook.sol";
+import {ProtocolFeeManager} from "../src/ProtocolFeeManager.sol";
+import {AccountingToken} from "../src/AccountingToken.sol";
+import {WithdrawalController} from "../src/WithdrawalController.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
-import {Pricing} from "../../src/modules/Pricing.sol";
-import {Funding} from "../../src/modules/Funding.sol";
-import {Fees} from "../../src/modules/Fees.sol";
-import {MarginRatios} from "../../src/modules/MarginRatios.sol";
-import {PriceImpact} from "../../src/modules/PriceImpact.sol";
+import {Pricing} from "../src/modules/Pricing.sol";
+import {Funding} from "../src/modules/Funding.sol";
+import {Fees} from "../src/modules/Fees.sol";
+import {MarginRatios} from "../src/modules/MarginRatios.sol";
+import {PriceImpact} from "../src/modules/PriceImpact.sol";
 import {console2} from "forge-std/console2.sol";
 
 /// @notice Deploys the PerpCity protocol stack.
-contract DeployProtocol is BaseScript {
+contract Deploy is BaseScript {
     address public immutable OWNER = vm.envAddress("OWNER");
     uint256 internal constant GOVERNOR_TIMELOCK_DELAY = 2 days;
 
@@ -71,6 +71,8 @@ contract DeployProtocol is BaseScript {
         broadcast
         returns (PerpFactory perpFactory, PerpGuardHook perpGuardHook, Perp perpImplementation)
     {
+        (, address broadcaster,) = vm.readCallers();
+
         ModuleRegistry moduleRegistry = new ModuleRegistry(broadcaster);
 
         Pricing pricing = new Pricing(OWNER, MAX_PREMIUM_RATIO);

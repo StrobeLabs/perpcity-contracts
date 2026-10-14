@@ -21,68 +21,54 @@ just
 
 Copy `.env.example` to `.env` and set `OWNER`, RPC URLs, external contract addresses, and
 `ETHERSCAN_API_KEY` if verifying. Supported chains: `arbitrum`, `arbitrum-sepolia`.
-Module parameters remain in `script/solidity/DeployProtocol.s.sol`.
+Module parameters remain in `script/Deploy.s.sol`.
 
-Scripts select the broadcaster from nonzero `ETH_FROM`; otherwise they derive the first key from
-`MNEMONIC`, falling back to the public test mnemonic when it is omitted. For a keystore or hardware wallet,
-set `ETH_FROM` to that wallet's address and pass its Foundry wallet flags. `--sender` does not override
-`ETH_FROM`. Use the test mnemonic only for local simulations.
+`just deploy <contract> <chain> [constructor arguments...] [Foundry flags...]` keeps the existing
+command syntax. `PerpFactory` deploys the full protocol stack; other contract names or `path:Contract`
+identifiers deploy individual contracts. Put positional constructor arguments before flags, or use
+Foundry's `--constructor-args` / `--constructor-args-path` flags.
 
 ```sh
-cast wallet import deployer --interactive
-# Set ETH_FROM to the imported wallet address in .env.
-just deploy arbitrum-sepolia --account deployer
-# After reviewing the simulation:
-just deploy arbitrum-sepolia --account deployer --broadcast --verify
+cast wallet import devKey --interactive
+just deploy PerpFactory arbitrum-sepolia
+# After reviewing the simulation, send transactions and optionally verify:
+just deploy-and-broadcast PerpFactory arbitrum-sepolia --verify
+# Individual contract, with a constructor argument:
+just deploy src/ModuleRegistry.sol:ModuleRegistry arbitrum-sepolia <owner>
 ```
 
-All recipes simulate by default and forward Foundry flags without changing argument boundaries.
-They generate `cache/deploy-config/ExternalAddresses.sol` from the selected chain's environment variables
-and remap `deploy-config/` to it. The checked-in address file contains local/test defaults.
+`deploy-and-broadcast` is `deploy` with `--broadcast` added. Other recipes also simulate by default;
+add `--broadcast` to send transactions and `--verify` to verify new contracts. The default keystore is
+`devKey`, as before. Pass Foundry wallet flags such as `--account deployer`, `--private-key`, or `--ledger`
+to select another wallet. Scripts use Foundry's broadcaster selection, without a separate mnemonic fallback.
 
-The former `just deploy <contract> <chain>` command is replaced by `just deploy <chain> [flags...]`,
-which deploys the full protocol stack. Use `forge create` directly for other individual contracts.
+All recipes preserve argument quoting, generate `cache/deploy-config/ExternalAddresses.sol` from the
+selected chain's environment variables, and remap `deploy-config/` to it. The checked-in address file
+contains local/test defaults.
 
 #### Markets and upgrades
 
 ```sh
 # Configure PERP_*, module addresses, EMA_WINDOW, LATENCY, and withdrawal limits in .env.
-just deploy-market arbitrum-sepolia --account deployer
-
-# Check the deployed snapshot, then deploy a locked implementation (requires Node.js; enables FFI).
-just deploy-implementation arbitrum-sepolia --account deployer
-
-# Use the implementation address returned by its deployment after broadcasting it.
-just set-implementation arbitrum-sepolia <factory> <implementation> --account deployer
-just upgrade-market arbitrum-sepolia "[<proxy>,<proxy>]" <implementation> 0x --account deployer
+just deploy-market arbitrum-sepolia
+# Deploy an implementation and set it as the factory default in one invocation:
+just deploy-and-set arbitrum-sepolia <factory>
+# Check storage, deploy an implementation, and upgrade markets in one invocation (requires Node.js):
+just deploy-and-upgrade arbitrum-sepolia "[<proxy>,<proxy>]" 0x
+# Use an already deployed implementation:
+just set-implementation arbitrum-sepolia <factory> <implementation>
+just upgrade-market arbitrum-sepolia "[<proxy>,<proxy>]" <implementation> 0x
 ```
 
-Add `--broadcast` to send transactions, and `--verify` to verify new deployments. To migrate state during
-an upgrade, replace `0x` with migration calldata. Each market upgrade and its migration are atomic;
-a batch of markets is a sequence of separate transactions. The broadcaster must own each upgraded market,
-and must own the ProtocolFeeManager to repoint the factory. Repointing affects only newly created markets.
+Solidity scripts live directly in `script/`. The existing `Deploy.run()`, `DeployPerpProxy.run()`,
+`SetPerpImplementation.deployAndSet(factory)`, and `UpgradePerpProxy.deployAndUpgrade(proxies, data)`
+entry points remain available through `forge script`; the combined upgrade requires `--ffi`.
+There is no need to deploy an implementation in a separate command before calling the combined helpers.
 
-Solidity scripts live in `script/solidity` and expose `run(...)`.
-
-The former `deployAndSet(factory)` deployed an implementation and made it the factory's default.
-After reviewing the implementation-deployment simulation, deploy it and simulate the factory update:
-
-```sh
-just deploy-implementation <chain> --account deployer --broadcast --verify
-# Copy the returned implementation address into the next command.
-just set-implementation <chain> <factory> <implementation> --account deployer
-```
-
-The former `deployAndUpgrade(proxies, data)` checked storage, deployed an implementation, and upgraded the markets.
-Run `deploy-implementation` as above, then use its returned address:
-
-```sh
-just upgrade-market <chain> "[<proxy>,<proxy>]" <implementation> 0x --account deployer
-```
-
-Review the set or upgrade simulation before adding `--broadcast`. Replace `0x` with migration calldata when needed.
-The old helpers recorded separate deployment and update
-transactions in one script run; the new workflow separates the runs and passes the implementation address explicitly.
+Replace `0x` with migration calldata when needed. Each market upgrade and its migration are atomic.
+Implementation deployment and factory updates or market upgrades are separate transactions, even when
+run through one combined command. The broadcaster must own each upgraded market, and must own the
+ProtocolFeeManager to repoint the factory. Repointing affects only newly created markets.
 
 `just check-storage-layout` compares current source against `script/storage-layout/Perp.json`.
 Before upgrading, verify that the target implementation matches the checked source and preserves storage:

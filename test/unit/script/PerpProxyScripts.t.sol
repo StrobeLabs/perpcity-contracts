@@ -8,10 +8,10 @@ import {PerpGuardHook} from "src/PerpGuardHook.sol";
 import {WithdrawalController} from "src/WithdrawalController.sol";
 import {Modules} from "src/libraries/Structs.sol";
 import {PerpV2} from "../../mocks/PerpV2.sol";
-import {DeployProtocol} from "../../../script/solidity/DeployProtocol.s.sol";
-import {DeployPerpProxy} from "../../../script/solidity/DeployPerpProxy.s.sol";
-import {UpgradePerpProxy} from "../../../script/solidity/UpgradePerpProxy.s.sol";
-import {SetPerpImplementation} from "../../../script/solidity/SetPerpImplementation.s.sol";
+import {Deploy} from "../../../script/Deploy.s.sol";
+import {DeployPerpProxy} from "../../../script/DeployPerpProxy.s.sol";
+import {UpgradePerpProxy} from "../../../script/UpgradePerpProxy.s.sol";
+import {SetPerpImplementation} from "../../../script/SetPerpImplementation.s.sol";
 import {Ownable} from "solady/src/auth/Ownable.sol";
 import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 
@@ -21,7 +21,7 @@ contract PerpProxyScriptsTest is Base {
 
     function setUp() public override {
         super.setUp();
-        vm.setEnv("ETH_FROM", vm.toString(tx.origin));
+        // Scripts broadcast from the test transaction's origin, so markets they must own are created for it.
         perp = Perp(
             PERP_FACTORY.createPerp(
                 tx.origin, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
@@ -32,7 +32,7 @@ contract PerpProxyScriptsTest is Base {
 
     function test_deploy_BindsFactoryHookAndImplementation() public {
         vm.setEnv("OWNER", vm.toString(CORE_OWNER));
-        (PerpFactory factory, PerpGuardHook hook, Perp implementation) = (new DeployProtocol()).run();
+        (PerpFactory factory, PerpGuardHook hook, Perp implementation) = (new Deploy()).run();
 
         assertEq(factory.perpImplementation(), address(implementation));
         assertEq(factory.PERP_GUARD_HOOK(), address(hook));
@@ -147,6 +147,9 @@ contract PerpProxyScriptsTest is Base {
         (new SetPerpImplementation()).run(address(PERP_FACTORY), address(nextImplementation));
         assertEq(PERP_FACTORY.perpImplementation(), address(nextImplementation));
 
+        address deployed = (new SetPerpImplementation()).deployAndSet(address(PERP_FACTORY));
+        assertEq(PERP_FACTORY.perpImplementation(), deployed);
+        assertEq(Perp(deployed).proxiableUUID(), ERC1967Utils.IMPLEMENTATION_SLOT);
         // Repointing the factory only affects markets created from now on.
         assertEq(_implementation(address(perp)), original);
     }

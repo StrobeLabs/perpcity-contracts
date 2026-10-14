@@ -4,8 +4,13 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 operation="${1:?missing operation}"
-chain="${2:?missing chain}"
-shift 2
+shift
+if [[ "$operation" == deploy ]]; then
+    contract="${1:?missing contract}"
+    shift
+fi
+chain="${1:?missing chain}"
+shift
 
 if [[ -f .env ]]; then
     set -a
@@ -48,20 +53,41 @@ printf '%s\n' \
     "address constant USDC = $usdc;" \
     > "$generated_config"
 
+constructor_args=()
 case "$operation" in
-    deploy) script="DeployProtocol.s.sol:DeployProtocol" ;;
+    deploy)
+        if [[ "$contract" == PerpFactory ]]; then
+            script="Deploy.s.sol:Deploy"
+        else
+            # Preserve positional constructor arguments; flags and their values follow them.
+            while [[ $# -gt 0 && "$1" != --* && ! "$1" =~ ^-[[:alpha:]] ]]; do
+                constructor_args+=("$1")
+                shift
+            done
+        fi
+        ;;
     deploy-market) script="DeployPerpProxy.s.sol:DeployPerpProxy" ;;
-    deploy-implementation) script="DeployPerpImplementation.s.sol:DeployPerpImplementation" ;;
-    set-implementation) script="SetPerpImplementation.s.sol:SetPerpImplementation" ;;
-    upgrade-market) script="UpgradePerpProxy.s.sol:UpgradePerpProxy" ;;
+    deploy-and-set|set-implementation) script="SetPerpImplementation.s.sol:SetPerpImplementation" ;;
+    deploy-and-upgrade|upgrade-market) script="UpgradePerpProxy.s.sol:UpgradePerpProxy" ;;
     *) echo "Unknown operation: $operation" >&2; exit 1 ;;
 esac
 
-cmd=(forge script "script/solidity/$script" --rpc-url "$chain" -vv
-    --remappings "deploy-config/=cache/deploy-config/")
+if [[ "$operation" == deploy && "$contract" != PerpFactory ]]; then
+    cmd=(forge create "$contract")
+else
+    cmd=(forge script "script/$script")
+fi
+cmd+=(--rpc-url "$chain" -vv --remappings "deploy-config/=cache/deploy-config/")
 
 case "$operation" in
-    deploy-implementation) cmd+=(--ffi) ;;
+    deploy-and-set)
+        cmd+=(--sig 'deployAndSet(address)' "${1:?missing factory}")
+        shift
+        ;;
+    deploy-and-upgrade)
+        cmd+=(--ffi --sig 'deployAndUpgrade(address[],bytes)' "${1:?missing proxies}" "${2:?missing migration data}")
+        shift 2
+        ;;
     set-implementation)
         cmd+=(--sig 'run(address,address)' "${1:?missing factory}" "${2:?missing implementation}")
         shift 2
@@ -72,5 +98,23 @@ case "$operation" in
         ;;
 esac
 
-# Simulation is the default. Wallet, broadcast, and verification flags come from the caller.
-exec "${cmd[@]}" "$@"
+# Keep the existing devKey default, but let explicit Foundry wallet/sender flags select another wallet.
+wallet=(--account "${ETH_KEYSTORE_ACCOUNT:-devKey}")
+if [[ -n "${ETH_KEYSTORE:-}" ]]; then wallet=(); fi
+for arg in "$@"; do
+    case "${arg%%=*}" in
+        --account|--accounts|--keystore|--keystores|--private-key|--private-keys|\
+        --mnemonic|--mnemonics|--interactive|--interactives|-i|--ledger|-l|--trezor|-t|\
+        --aws|--gcp|--turnkey|--browser|--unlocked|--sender|--from|-f)
+            wallet=()
+            break
+            ;;
+    esac
+done
+if [[ ${#wallet[@]} -gt 0 ]]; then cmd+=("${wallet[@]}"); fi
+cmd+=("$@")
+if [[ ${#constructor_args[@]} -gt 0 ]]; then
+    cmd+=(--constructor-args "${constructor_args[@]}")
+fi
+# Simulation is the default. Sending and verification require explicit flags.
+exec "${cmd[@]}"
