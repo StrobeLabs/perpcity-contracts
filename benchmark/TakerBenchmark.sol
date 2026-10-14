@@ -266,7 +266,7 @@ contract TakerBenchmark is Benchmark {
         _benchTwice(
             "Long, partial 5%, 4 hours after a 45% drop",
             1 hours,
-            LIQUIDATOR,
+            users.liquidator,
             _liquidateCall(longTakerId, TAKER_PERPS / 20)
         );
     }
@@ -277,7 +277,7 @@ contract TakerBenchmark is Benchmark {
         _benchPair(
             "Long, full, 1 day after a 44% drop, solvent (twin)",
             1 hours,
-            LIQUIDATOR,
+            users.liquidator,
             _liquidateCall(longTakerId, TAKER_PERPS),
             _liquidateCall(twinLongId, TAKER_PERPS)
         );
@@ -291,7 +291,7 @@ contract TakerBenchmark is Benchmark {
         _benchPair(
             "Long, full, 1 day after a 50% drop, insolvent (twin)",
             1 hours,
-            LIQUIDATOR,
+            users.liquidator,
             _liquidateCall(longTakerId, TAKER_PERPS),
             _liquidateCall(twinLongId, TAKER_PERPS)
         );
@@ -304,7 +304,7 @@ contract TakerBenchmark is Benchmark {
         _benchPair(
             "Short, full, 4 hours after a 50% rise, solvent (twin)",
             1 hours,
-            LIQUIDATOR,
+            users.liquidator,
             _liquidateCall(shortTakerId, TAKER_PERPS),
             _liquidateCall(twinShortId, TAKER_PERPS)
         );
@@ -312,7 +312,7 @@ contract TakerBenchmark is Benchmark {
     }
 
     function _liquidateCall(uint256 posId, uint128 perpAmount) internal view returns (bytes memory) {
-        return abi.encodeCall(Perp.liquidateTaker, (posId, LIQUIDATION_FEE_RECIPIENT, perpAmount));
+        return abi.encodeCall(Perp.liquidateTaker, (posId, users.liquidationFeeRecipient, perpAmount));
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -325,9 +325,9 @@ contract TakerBenchmark is Benchmark {
         _benchPair(
             "New owner (twin)",
             1 hours,
-            LIQUIDATOR,
-            _backstopCall(longTakerId, BACKSTOP_RECIPIENT),
-            _backstopCall(twinLongId, BACKSTOP_RECIPIENT)
+            users.liquidator,
+            _backstopCall(longTakerId, users.positionRecipient),
+            _backstopCall(twinLongId, users.positionRecipient)
         );
     }
 
@@ -337,7 +337,7 @@ contract TakerBenchmark is Benchmark {
         _benchPair(
             "Recipient is the current owner (twin)",
             1 hours,
-            LIQUIDATOR,
+            users.liquidator,
             _backstopCall(longTakerId, longTaker),
             _backstopCall(twinLongId, longTaker)
         );
