@@ -2,7 +2,7 @@
 // Checks that src/Perp.sol:Perp's storage layout only appends to script/storage-layout/Perp.json (or the path given
 // as the first argument), the layout of the deployed implementation.
 // Prints 0x01 on success (read by vm.ffi); exits 1 with the first mismatch otherwise.
-// Usage: node script/javascript/check-storage-layout.js [snapshot.json]
+// Usage: node script/js/check-storage-layout.js [snapshot.json]
 "use strict";
 
 const { spawnSync } = require("node:child_process");

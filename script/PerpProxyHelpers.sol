@@ -7,11 +7,10 @@ import {Perp} from "../src/Perp.sol";
 import {BaseScript} from "./BaseScript.sol";
 
 abstract contract PerpProxyHelpers is BaseScript {
-    /// @dev Checks current source against the deployed snapshot; see README.md for maintenance and check limitations.
     function _checkStorageLayout() internal {
         string[] memory command = new string[](2);
         command[0] = "node";
-        command[1] = "script/javascript/check-storage-layout.js";
+        command[1] = "script/js/check-storage-layout.js";
         require(keccak256(vm.ffi(command)) == keccak256(hex"01"), "storage layout check failed");
     }
 

@@ -10,37 +10,37 @@ default:
 # Simulate the protocol (PerpFactory) or an individual contract; constructor arguments precede flags
 [positional-arguments]
 deploy contract-name chain *args:
-    bash script/bash/run-script.sh deploy "$@"
+    bash script/bash/pre-deploy.sh deploy "$@"
 
 # Run deploy with --broadcast; add --verify to verify new contracts
 [positional-arguments]
 deploy-and-broadcast contract-name chain *args:
-    bash script/bash/run-script.sh deploy "$@" --broadcast
+    bash script/bash/pre-deploy.sh deploy "$@" --broadcast
 
 # Create a market from the environment configuration
 [positional-arguments]
 deploy-market chain *args:
-    bash script/bash/run-script.sh deploy-market "$@"
+    bash script/bash/pre-deploy.sh deploy-market "$@"
 
 # Deploy a locked implementation and repoint the factory in one invocation
 [positional-arguments]
 deploy-and-set chain factory *args:
-    bash script/bash/run-script.sh deploy-and-set "$@"
+    bash script/bash/pre-deploy.sh deploy-and-set "$@"
 
 # Check storage, deploy an implementation, and upgrade owned markets (requires Node.js)
 [positional-arguments]
 deploy-and-upgrade chain proxies data *args:
-    bash script/bash/run-script.sh deploy-and-upgrade "$@"
+    bash script/bash/pre-deploy.sh deploy-and-upgrade "$@"
 
 # Repoint the factory for new markets; deployed markets are unaffected
 [positional-arguments]
 set-implementation chain factory implementation *args:
-    bash script/bash/run-script.sh set-implementation "$@"
+    bash script/bash/pre-deploy.sh set-implementation "$@"
 
 # Upgrade owned markets; quote the proxy array and use 0x for no migration
 [positional-arguments]
 upgrade-market chain proxies implementation data *args:
-    bash script/bash/run-script.sh upgrade-market "$@"
+    bash script/bash/pre-deploy.sh upgrade-market "$@"
 
 # Commit hash for custom echidna from https://github.com/GuardianAudits/echidna_custom.
 ECHIDNA_PIN := "43ad62a8cb9b818129526b715094435562cf4d28"
@@ -92,7 +92,7 @@ benchmark-compare:
 
 # Before upgrading markets: the Perp layout must only append to script/storage-layout/Perp.json (deployed layout)
 check-storage-layout:
-    node script/javascript/check-storage-layout.js
+    node script/js/check-storage-layout.js
 
 # After deploying an implementation: refresh the snapshot
 storage-layout-snapshot:
