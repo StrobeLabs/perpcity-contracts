@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {BaseScript} from "./BaseScript.sol";
-import {Perp} from "../src/Perp.sol";
 import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
+
+import {Perp} from "../src/Perp.sol";
+import {BaseScript} from "./BaseScript.sol";
 
 abstract contract PerpProxyHelpers is BaseScript {
     /// @dev Checks current source against the deployed snapshot; see README.md for maintenance and check limitations.

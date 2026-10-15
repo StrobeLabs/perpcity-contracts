@@ -1,22 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {BaseScript} from "./BaseScript.sol";
+import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
+import {console2} from "forge-std/console2.sol";
+
+import {AccountingToken} from "../src/AccountingToken.sol";
 import {ModuleRegistry} from "../src/ModuleRegistry.sol";
-import {IModuleRegistry} from "../src/interfaces/IModuleRegistry.sol";
 import {Perp} from "../src/Perp.sol";
 import {PerpFactory} from "../src/PerpFactory.sol";
 import {PerpGuardHook} from "../src/PerpGuardHook.sol";
 import {ProtocolFeeManager} from "../src/ProtocolFeeManager.sol";
-import {AccountingToken} from "../src/AccountingToken.sol";
 import {WithdrawalController} from "../src/WithdrawalController.sol";
-import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
-import {Pricing} from "../src/modules/Pricing.sol";
-import {Funding} from "../src/modules/Funding.sol";
+import {IModuleRegistry} from "../src/interfaces/IModuleRegistry.sol";
 import {Fees} from "../src/modules/Fees.sol";
+import {Funding} from "../src/modules/Funding.sol";
 import {MarginRatios} from "../src/modules/MarginRatios.sol";
 import {PriceImpact} from "../src/modules/PriceImpact.sol";
-import {console2} from "forge-std/console2.sol";
+import {Pricing} from "../src/modules/Pricing.sol";
+import {BaseScript} from "./BaseScript.sol";
 
 contract Deploy is BaseScript {
     address public immutable OWNER = vm.envAddress("OWNER");
