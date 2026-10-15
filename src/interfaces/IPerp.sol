@@ -282,6 +282,8 @@ interface IPerp {
     event ProtocolFeeSynced(uint256 protocolFee);
 
     /// @notice Emitted when market rates, EMAs, and the cached mark are refreshed.
+    /// @dev index is the observation used for this refresh; a composite beacon can change its live value without
+    /// emitting its own update event.
     /// @param rates The refreshed rates, cached mark, and timestamp.
     /// @param index The beacon index, scaled by 2^96.
     /// @param emas The AMM-price and index EMAs, scaled by 2^96.

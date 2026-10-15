@@ -360,6 +360,7 @@ struct FeeQuote {
 }
 
 /// @notice Position settlement and health flags accrued to the current block without storage writes.
+/// @dev settledMargin and equity are signed and may report deficits that write paths reject or fold into debt.
 /// @param isMaker Whether the position currently has nonzero maker liquidity.
 /// @param markPrice Mark price the preview was evaluated at, scaled by 2^96.
 /// @param settledMargin Stored margin plus combined LP/utilization earnings minus pending funding (maker), or minus

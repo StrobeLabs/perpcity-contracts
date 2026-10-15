@@ -12,6 +12,8 @@ interface IPriceImpact {
     /// - Bounds should satisfy `sqrtMin <= sqrtMax`.
     /// - Anchor production bounds to the mark; following the live AMM price or its EMA allows repeated outward
     /// moves.
+    /// - With mark-relative bounds, a mark jump can permit a single corrective swap across the gap to the new
+    /// band; the configured percentage does not cap movement from the starting AMM price.
     ///
     /// @param ammPrice The current AMM price.
     /// @param index The current index.
