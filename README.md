@@ -30,6 +30,9 @@ Put positional constructor arguments before Foundry flags, or use `--constructor
 `--constructor-args-path`. The default keystore is `devKey`; pass `--account`, `--private-key`,
 `--ledger`, or other Foundry wallet flags to select another wallet.
 
+For contracts with linked libraries, such as `Perp`, pass `--libraries path:Library:address` for each
+deployed library. Protocol and combined deployment scripts deploy their libraries automatically.
+
 ```sh
 cast wallet import devKey --interactive
 just deploy PerpFactory arbitrum-sepolia
