@@ -38,6 +38,16 @@ contract TransferMarginSolvencyTest is Test {
         harness = new TransferMarginSolvencyHarness();
     }
 
+    /// @dev The payout debit stays checked: if tracked margin cannot cover the paid amount, the
+    /// withdrawal reverts instead of wrapping the socialization denominator.
+    function test_transferMargin_RevertsWhenPayoutExceedsTrackedMargin() public {
+        harness.seed(0, 10e6); // no bad debt, so the full request would be paid
+        deal(USDC, address(harness), 100e6);
+
+        vm.expectRevert(stdError.arithmeticError);
+        harness.transferMargin(-11e6, RECIPIENT);
+    }
+
     function test_transferMargin_DepositAddsFullAmount() public {
         harness.seed(0, 100e6);
         deal(USDC, address(this), 25e6);
@@ -77,15 +87,5 @@ contract TransferMarginSolvencyTest is Test {
 
         // conservation: requested amount = paid out + bad debt extinguished
         assertEq(uint256(10e6), (10e6 - haircut) + (50e6 - solvency.badDebt));
-    }
-
-    /// @dev The payout debit stays checked: if tracked margin cannot cover the paid amount, the
-    /// withdrawal reverts instead of wrapping the socialization denominator.
-    function test_transferMargin_RevertsWhenPayoutExceedsTrackedMargin() public {
-        harness.seed(0, 10e6); // no bad debt, so the full request would be paid
-        deal(USDC, address(harness), 100e6);
-
-        vm.expectRevert(stdError.arithmeticError);
-        harness.transferMargin(-11e6, RECIPIENT);
     }
 }

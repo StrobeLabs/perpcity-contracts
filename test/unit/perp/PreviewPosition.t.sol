@@ -34,6 +34,11 @@ contract PreviewPositionTest is Base {
         skip(1 days);
     }
 
+    function test_previewPosition_Reverts_PositionDoesNotExist() public {
+        vm.expectRevert(Errors.PositionDoesNotExist.selector);
+        perp.previewPosition(posIds.taker2 + 1);
+    }
+
     /// @dev The preview's settled margin must equal what a same-block no-op settlement writes.
     function test_previewPosition_TakerMatchesSettlement() public {
         _accrueSomeTime();
@@ -118,11 +123,6 @@ contract PreviewPositionTest is Base {
         assertEq(cumlsBefore.longUtilPaymentsX96, cumlsAfter.longUtilPaymentsX96);
         assertEq(perp.rates().lastTouch, ratesBefore.lastTouch);
         assertEq(position(perp, posIds.maker1).margin, posBefore.margin);
-    }
-
-    function test_previewPosition_Reverts_PositionDoesNotExist() public {
-        vm.expectRevert(Errors.PositionDoesNotExist.selector);
-        perp.previewPosition(posIds.taker2 + 1);
     }
 
     function test_previewPosition_PayableLiqFeeIsCappedAtEquity() public {

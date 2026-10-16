@@ -6,13 +6,13 @@ import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
-import {Ownable} from "solady/src/auth/Ownable.sol";
+import {Perp} from "src/Perp.sol";
 
 contract CollectFeesTest is Base {
     using SafeTransferLib for address;
 
-    uint256 public uncollectedCreatorFees;
-    uint256 public uncollectedProtocolFees;
+    uint256 internal uncollectedCreatorFees;
+    uint256 internal uncollectedProtocolFees;
 
     function setUp() public override {
         super.setUp();
@@ -22,6 +22,15 @@ contract CollectFeesTest is Base {
         FeeFund memory feeFund = perp.feeFund();
         uncollectedCreatorFees = feeFund.creatorFees;
         uncollectedProtocolFees = feeFund.protocolFees;
+    }
+
+    function test_collectCreatorFees_Reverts_Unauthorized() public {
+        expectRevert_NotOwner(abi.encodeCall(Perp.collectCreatorFees, (users.feeRecipient)));
+    }
+
+    function test_collectProtocolFees_Reverts_UnauthorizedCaller() public {
+        vm.expectRevert(Errors.UnauthorizedCaller.selector);
+        perp.collectProtocolFees(users.feeRecipient);
     }
 
     function test_collectCreatorFees() public {
@@ -35,11 +44,6 @@ contract CollectFeesTest is Base {
         assertEq(creatorFeesAfter, 0);
     }
 
-    function test_collectCreatorFees_Reverts_Unauthorized() public {
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        perp.collectCreatorFees(users.feeRecipient);
-    }
-
     function test_collectProtocolFees() public {
         uint256 feeRecipientBalanceBefore = USDC.balanceOf(users.feeRecipient);
 
@@ -49,10 +53,5 @@ contract CollectFeesTest is Base {
         assertEq(USDC.balanceOf(users.feeRecipient), feeRecipientBalanceBefore + uncollectedProtocolFees);
         uint80 protocolFeesAfter = perp.feeFund().protocolFees;
         assertEq(protocolFeesAfter, 0);
-    }
-
-    function test_collectProtocolFees_Reverts_UnauthorizedCaller() public {
-        vm.expectRevert(Errors.UnauthorizedCaller.selector);
-        perp.collectProtocolFees(users.feeRecipient);
     }
 }

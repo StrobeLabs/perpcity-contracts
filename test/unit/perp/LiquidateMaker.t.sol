@@ -27,6 +27,71 @@ contract LiquidateMakerTest is Base {
         openMaker2();
     }
 
+    function test_liquidateMaker_Reverts_PositionDoesNotExist() public {
+        vm.expectRevert(Errors.PositionDoesNotExist.selector);
+        vm.prank(users.liquidator);
+        perp.liquidateMaker(posIds.maker2 + 1, users.liquidationFeeRecipient, 1);
+    }
+
+    function test_liquidateMaker_Reverts_NonMakerPosition() public {
+        openTaker1();
+
+        vm.expectRevert(Errors.NonMakerPosition.selector);
+        vm.prank(users.liquidator);
+        perp.liquidateMaker(posIds.taker1, users.liquidationFeeRecipient, 1);
+    }
+
+    function test_liquidateMaker_Reverts_NotLiquidatable() public {
+        uint128 liquidityAmount = fullMakerLiquidity(posIds.maker1);
+        vm.expectRevert(Errors.NotLiquidatable.selector);
+        vm.prank(users.liquidator);
+        perp.liquidateMaker(posIds.maker1, users.liquidationFeeRecipient, liquidityAmount);
+    }
+
+    function test_liquidateMaker_Reverts_ZeroLiquidityAmount() public {
+        vm.expectRevert(Errors.ZeroLiquidity.selector);
+        vm.prank(users.liquidator);
+        perp.liquidateMaker(posIds.maker1, users.liquidationFeeRecipient, 0);
+    }
+
+    function test_liquidateMaker_Reverts_AmountTooLarge() public {
+        uint128 liquidityAmount = fullMakerLiquidity(posIds.maker1) + 1;
+        vm.expectRevert(Errors.MaxAmtExceeded.selector);
+        vm.prank(users.liquidator);
+        perp.liquidateMaker(posIds.maker1, users.liquidationFeeRecipient, liquidityAmount);
+    }
+
+    function test_liquidateMaker_Reverts_NegativeResidualMargin() public {
+        uint128 longCap = perp.capacity().long;
+        OpenTakerParams memory params = taker1Params();
+        params.perpDelta = longCap.toInt256() * 3 / 5;
+
+        openTaker(params);
+
+        moveIndexAndSettle(perp, INITIAL_INDEX * 3 / 2, 2 weeks);
+
+        uint128 liquidityAmount = fullMakerLiquidity(posIds.maker1) / 100;
+        vm.expectRevert(Errors.NegativeMargin.selector);
+        vm.prank(users.liquidator);
+        perp.liquidateMaker(posIds.maker1, users.liquidationFeeRecipient, liquidityAmount);
+    }
+
+    function test_liquidateMaker_Reverts_ConversionExceedsShortCloseCapacity() public {
+        uint128 longCap = perp.capacity().long;
+        OpenTakerParams memory params = taker1Params();
+        params.perpDelta = longCap.toInt256() * 3 / 5;
+
+        openTaker(params);
+
+        moveIndexAndSettle(perp, INITIAL_INDEX * 3 / 2, 2 weeks);
+
+        uint128 liquidityAmount = fullMakerLiquidity(posIds.maker1);
+
+        vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
+        vm.prank(users.liquidator);
+        perp.liquidateMaker(posIds.maker1, users.liquidationFeeRecipient, liquidityAmount);
+    }
+
     function test_liquidateMaker_ConvertsToTaker() public {
         uint256 liquidationFeeRecipientBalanceBefore = USDC.balanceOf(users.liquidationFeeRecipient);
 
@@ -129,27 +194,6 @@ contract LiquidateMakerTest is Base {
 
         Maker memory maker1After = makerDetails(perp, posIds.maker1);
         assertEq(maker1After.liquidity, fullAmount - partialAmount);
-    }
-
-    function test_liquidateMaker_Reverts_PositionDoesNotExist() public {
-        vm.expectRevert(Errors.PositionDoesNotExist.selector);
-        vm.prank(users.liquidator);
-        perp.liquidateMaker(posIds.maker2 + 1, users.liquidationFeeRecipient, 1);
-    }
-
-    function test_liquidateMaker_Reverts_NonMakerPosition() public {
-        openTaker1();
-
-        vm.expectRevert(Errors.NonMakerPosition.selector);
-        vm.prank(users.liquidator);
-        perp.liquidateMaker(posIds.taker1, users.liquidationFeeRecipient, 1);
-    }
-
-    function test_liquidateMaker_Reverts_NotLiquidatable() public {
-        uint128 liquidityAmount = fullMakerLiquidity(posIds.maker1);
-        vm.expectRevert(Errors.NotLiquidatable.selector);
-        vm.prank(users.liquidator);
-        perp.liquidateMaker(posIds.maker1, users.liquidationFeeRecipient, liquidityAmount);
     }
 
     function test_liquidateMaker_IncludesLiquidationFeeInEligibility() public {
@@ -390,50 +434,6 @@ contract LiquidateMakerTest is Base {
         assertGt(ownerPaid, 0, "owner receives residual equity");
         assertEq(ownerPaid + feePaid, uint256(before.equity), "all cash equity is released");
         assertEq(targetPerp.positionOwner(posId), address(0), "true close burns the position");
-    }
-
-    function test_liquidateMaker_Reverts_ZeroLiquidityAmount() public {
-        vm.expectRevert(Errors.ZeroLiquidity.selector);
-        vm.prank(users.liquidator);
-        perp.liquidateMaker(posIds.maker1, users.liquidationFeeRecipient, 0);
-    }
-
-    function test_liquidateMaker_Reverts_AmountTooLarge() public {
-        uint128 liquidityAmount = fullMakerLiquidity(posIds.maker1) + 1;
-        vm.expectRevert(Errors.MaxAmtExceeded.selector);
-        vm.prank(users.liquidator);
-        perp.liquidateMaker(posIds.maker1, users.liquidationFeeRecipient, liquidityAmount);
-    }
-
-    function test_liquidateMaker_Reverts_NegativeResidualMargin() public {
-        uint128 longCap = perp.capacity().long;
-        OpenTakerParams memory params = taker1Params();
-        params.perpDelta = longCap.toInt256() * 3 / 5;
-
-        openTaker(params);
-
-        moveIndexAndSettle(perp, INITIAL_INDEX * 3 / 2, 2 weeks);
-
-        uint128 liquidityAmount = fullMakerLiquidity(posIds.maker1) / 100;
-        vm.expectRevert(Errors.NegativeMargin.selector);
-        vm.prank(users.liquidator);
-        perp.liquidateMaker(posIds.maker1, users.liquidationFeeRecipient, liquidityAmount);
-    }
-
-    function test_liquidateMaker_Reverts_ConversionExceedsShortCloseCapacity() public {
-        uint128 longCap = perp.capacity().long;
-        OpenTakerParams memory params = taker1Params();
-        params.perpDelta = longCap.toInt256() * 3 / 5;
-
-        openTaker(params);
-
-        moveIndexAndSettle(perp, INITIAL_INDEX * 3 / 2, 2 weeks);
-
-        uint128 liquidityAmount = fullMakerLiquidity(posIds.maker1);
-
-        vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
-        vm.prank(users.liquidator);
-        perp.liquidateMaker(posIds.maker1, users.liquidationFeeRecipient, liquidityAmount);
     }
 
     function test_liquidateMaker_AllowedAboveEconomicCapacity() public {

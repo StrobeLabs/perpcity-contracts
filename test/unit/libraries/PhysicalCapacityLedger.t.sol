@@ -59,6 +59,13 @@ contract PhysicalCapacityLedgerTest is Test {
         harness.rotate(-6, -6);
     }
 
+    function test_rotate_Overflow_Reverts() public {
+        // a sell credits short-close: at the uint256 ceiling the checked add reverts instead of wrapping
+        harness.seed(ONE, type(uint256).max, 0, 0);
+        vm.expectRevert(stdError.arithmeticError);
+        harness.rotate(-1, -1);
+    }
+
     function test_rotate_ExactBoundary_DrainsSideToZero() public {
         harness.seed(ONE, 5 * ONE, 0, 0);
         vm.expectEmit(address(harness));
@@ -68,13 +75,6 @@ contract PhysicalCapacityLedgerTest is Test {
         PhysicalCapacity memory phys = harness.physicalCap();
         assertEq(phys.longCloseX64, 6 * ONE);
         assertEq(phys.shortCloseX64, 0);
-    }
-
-    function test_rotate_Overflow_Reverts() public {
-        // a sell credits short-close: at the uint256 ceiling the checked add reverts instead of wrapping
-        harness.seed(ONE, type(uint256).max, 0, 0);
-        vm.expectRevert(stdError.arithmeticError);
-        harness.rotate(-1, -1);
     }
 
     function test_rotate_Buy_Shortfall_DebitsRequestedCreditsFilled() public {
@@ -88,6 +88,12 @@ contract PhysicalCapacityLedgerTest is Test {
 
     /* MAKER CREDITS AND DEBITS */
 
+    function test_update_Add_Overflow_Reverts() public {
+        harness.seed(type(uint256).max, 0, 0, 0);
+        vm.expectRevert(stdError.arithmeticError);
+        harness.update(0, 1, true);
+    }
+
     function test_update_Add_MapsCrosswise() public {
         harness.seed(10 * ONE, 20 * ONE, 0, 0);
         // longX64 is perp held above the price, shortX64 is room below it
@@ -96,12 +102,6 @@ contract PhysicalCapacityLedgerTest is Test {
         PhysicalCapacity memory phys = harness.physicalCap();
         assertEq(phys.longCloseX64, 13 * ONE, "below-price room backs long closes");
         assertEq(phys.shortCloseX64, 22 * ONE, "above-price perp backs short closes");
-    }
-
-    function test_update_Add_Overflow_Reverts() public {
-        harness.seed(type(uint256).max, 0, 0, 0);
-        vm.expectRevert(stdError.arithmeticError);
-        harness.update(0, 1, true);
     }
 
     function test_update_Remove_ExactDebitIncludingRemainders() public {

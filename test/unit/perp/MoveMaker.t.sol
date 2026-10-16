@@ -26,8 +26,8 @@ contract MoveMakerTest is Base {
     using SafeTransferLib for address;
 
     // One tick-spacing shift of maker1's range — comparable notional, distinct ticks.
-    int24 public constant NEW_TICK_LOWER = MAKER_1_TICK_LOWER + TICK_SPACING;
-    int24 public constant NEW_TICK_UPPER = MAKER_1_TICK_UPPER + TICK_SPACING;
+    int24 internal constant NEW_TICK_LOWER = MAKER_1_TICK_LOWER + TICK_SPACING;
+    int24 internal constant NEW_TICK_UPPER = MAKER_1_TICK_UPPER + TICK_SPACING;
 
     function setUp() public override {
         super.setUp();
@@ -52,23 +52,6 @@ contract MoveMakerTest is Base {
             marginDelta: 0,
             deadline: EXPIRE_AFTER
         });
-    }
-
-    function test_moveMaker_RewritesRangeSamePosId() public {
-        uint256 nextBefore = perp.nextPosId();
-        Position memory posBefore = position(perp, posIds.maker1);
-
-        vm.prank(users.maker1);
-        perp.moveMaker(_moveParams(posIds.maker1, MAKER_1_LIQUIDITY));
-
-        Maker memory after_ = makerDetails(perp, posIds.maker1);
-        assertEq(perp.nextPosId(), nextBefore, "move must not mint a new posId");
-        assertEq(perp.positionOwner(posIds.maker1), users.maker1);
-        assertEq(after_.tickLower, NEW_TICK_LOWER);
-        assertEq(after_.tickUpper, NEW_TICK_UPPER);
-        assertEq(after_.liquidity, MAKER_1_LIQUIDITY);
-        // Same-block move with marginDelta=0: no fee/funding mint from the range jump.
-        assertEq(position(perp, posIds.maker1).margin, posBefore.margin, "checkpoint jump must not mint margin");
     }
 
     function test_moveMaker_Reverts_UnauthorizedCaller() public {
@@ -101,38 +84,6 @@ contract MoveMakerTest is Base {
         perp.moveMaker(_moveParams(posIds.taker1, MAKER_1_LIQUIDITY));
     }
 
-    function test_moveMaker_NoCheckpointJumpFeeMint_AfterAccrual() public {
-        OpenMakerParams memory neighbor = maker1Params();
-        neighbor.holder = users.maker2;
-        neighbor.tickLower = NEW_TICK_LOWER;
-        neighbor.tickUpper = NEW_TICK_UPPER;
-        openMaker(neighbor);
-        openTaker1();
-
-        updateBeacon(INITIAL_INDEX * 11 / 10);
-        perp.touch();
-        skip(1 hours);
-        perp.touch();
-        skip(1 hours);
-
-        PositionPreview memory previewBefore = perp.previewPosition(posIds.maker1);
-        assertTrue(previewBefore.pendingFunding != 0, "must exercise funding settlement");
-        assertGt(previewBefore.pendingLpFees, 0, "must exercise earned fees");
-        uint256 marginBefore = position(perp, posIds.maker1).margin;
-
-        vm.prank(users.maker1);
-        perp.moveMaker(_moveParams(posIds.maker1, MAKER_1_LIQUIDITY));
-
-        Position memory posAfter = position(perp, posIds.maker1);
-        assertEq(posAfter.margin, uint128(uint256(previewBefore.settledMargin)), "only old-range fees settle");
-        assertTrue(posAfter.margin != marginBefore, "must settle accrued economics");
-        assertGt(perp.makerDetails(posIds.maker1).lastLpFeeGrowthInsideX128, 0, "new range has historic growth");
-        assertEq(perp.previewPosition(posIds.maker1).pendingLpFees, 0, "historic new-range growth is not earned");
-        assertEq(perp.previewPosition(posIds.maker1).pendingFunding, 0);
-        assertGt(makerDetails(perp, posIds.maker1).liquidity, 0);
-        assertEq(perp.positionOwner(posIds.maker1), users.maker1);
-    }
-
     function test_moveMaker_PhysicalCapacityNet_DoesNotFalseRevert() public {
         openTaker1();
         vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
@@ -148,65 +99,35 @@ contract MoveMakerTest is Base {
         assertGe(shortClose, perp.openInterest().short);
     }
 
-    function test_moveMaker_PreservesTradedResidualWithoutConversion() public {
-        // Below-price liquidity backs the long, but cannot back the maker's converted short.
-        OpenMakerParams memory below = maker1Params();
-        below.holder = users.maker2;
-        below.tickLower = 33000;
-        below.tickUpper = MAKER_1_TICK_LOWER;
-        below.margin = 1000e6;
-        openMaker(below);
-        openTaker1();
-
-        Position memory beforePos = perp.positions(posIds.maker1);
-        OpenInterest memory beforeOi = perp.openInterest();
-        (, uint160 sqrtPrice,,) = perp.poolState();
-        int256 residual = int256(beforePos.delta.amount0())
-            + int256(
-                SqrtPriceMath.getAmount0Delta(
-                    sqrtPrice, TickMath.getSqrtPriceAtTick(MAKER_1_TICK_UPPER), MAKER_1_LIQUIDITY, false
-                )
-            );
-        assertLt(residual, -TAKER_1_PERP_DELTA / 2, "trade leaves substantial short exposure");
-        assertEq(beforeOi.short, 0, "removal fails on converted OI, not existing short OI");
-        vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
-        vm.prank(users.maker1);
-        perp.adjustMaker(AdjustMakerParams(posIds.maker1, 0, -int128(MAKER_1_LIQUIDITY), 0, 0, EXPIRE_AFTER));
-
-        MoveMakerParams memory p = _moveParams(posIds.maker1, MAKER_1_LIQUIDITY);
-        int256 replacementPerps = int256(
-            SqrtPriceMath.getAmount0Delta(sqrtPrice, TickMath.getSqrtPriceAtTick(p.tickUpper), p.liquidity, true)
-        );
-        vm.prank(users.maker1);
-        perp.moveMaker(p);
-        assertEq(int256(perp.positions(posIds.maker1).delta.amount0()), residual - replacementPerps);
-        assertEq(perp.makerDetails(posIds.maker1).liquidity, p.liquidity);
-        assertEq(perp.makerDetails(posIds.maker1).tickLower, p.tickLower);
-        assertEq(perp.positionOwner(posIds.maker1), users.maker1);
-        assertEq(perp.openInterest().long, beforeOi.long);
-        assertEq(perp.openInterest().short, beforeOi.short);
+    function test_moveMaker_Reverts_NonexistentPosition() public {
+        _assertMoveReverts(_moveParams(type(uint256).max, MAKER_1_LIQUIDITY), Errors.PositionDoesNotExist.selector);
     }
 
-    function test_moveMaker_ClosedPositionCannotMove() public {
-        // Open a second below-price maker so a full remove leaves amount0=0 and closes cleanly.
-        OpenMakerParams memory below = maker1Params();
-        below.holder = users.maker2;
-        below.tickLower = MAKER_2_TICK_LOWER;
-        below.tickUpper = MAKER_1_TICK_LOWER;
-        below.liquidity = 100_000_000;
-        uint256 belowId = openMaker(below);
+    function test_moveMaker_Reverts_ExpiredDeadline() public {
+        MoveMakerParams memory p = _moveParams(posIds.maker1, MAKER_1_LIQUIDITY);
+        p.deadline = uint64(block.timestamp - 1);
+        _assertMoveReverts(p, Errors.DeadlineExpired.selector);
+    }
 
-        Maker memory m = makerDetails(perp, belowId);
-        vm.prank(users.maker2);
-        perp.adjustMaker(AdjustMakerParams(belowId, 0, -int128(m.liquidity), 0, 0, EXPIRE_AFTER));
+    function test_moveMaker_Reverts_TicksOutOfBounds() public {
+        MoveMakerParams memory p = _moveParams(posIds.maker1, MAKER_1_LIQUIDITY);
+        p.tickLower = MIN_TICK - TICK_SPACING;
+        _assertMoveReverts(p, Errors.TicksOutOfBounds.selector);
+    }
 
-        assertEq(perp.positionOwner(belowId), address(0), "closed id must have zero owner");
-        Position memory ghost = perp.positions(belowId);
-        assertEq(uint256(ghost.margin), 0);
-
-        vm.expectRevert(Errors.PositionDoesNotExist.selector);
-        vm.prank(users.maker2);
-        perp.moveMaker(_moveParams(belowId, MAKER_1_LIQUIDITY));
+    function test_moveMaker_Reverts_MisorderedAndMisalignedTicks() public {
+        MoveMakerParams memory p = _moveParams(posIds.maker1, MAKER_1_LIQUIDITY);
+        bytes32 before = _economicState();
+        p.tickLower = p.tickUpper;
+        vm.expectRevert(abi.encodeWithSelector(Pool.TicksMisordered.selector, p.tickLower, p.tickUpper));
+        vm.prank(users.maker1);
+        perp.moveMaker(p);
+        assertEq(_economicState(), before);
+        p.tickLower = NEW_TICK_LOWER + 1;
+        vm.expectRevert(abi.encodeWithSelector(TickBitmap.TickMisaligned.selector, p.tickLower, TICK_SPACING));
+        vm.prank(users.maker1);
+        perp.moveMaker(p);
+        assertEq(_economicState(), before);
     }
 
     function _economicState() internal returns (bytes32) {
@@ -270,35 +191,158 @@ contract MoveMakerTest is Base {
         assertEq(_economicState(), before, "failed move must roll back all books and payouts");
     }
 
-    function test_moveMaker_Reverts_NonexistentPosition() public {
-        _assertMoveReverts(_moveParams(type(uint256).max, MAKER_1_LIQUIDITY), Errors.PositionDoesNotExist.selector);
-    }
+    /// @dev A sole-maker replacement must not carry old swap-rounding residue into its new capacity.
+    function test_moveMaker_Reverts_WhenSoleReplacementCannotBackShortOi() public {
+        WidePriceImpact wide = new WidePriceImpact();
+        vm.prank(address(marketGovernor));
+        perp.setPriceImpactModule(wide);
 
-    function test_moveMaker_Reverts_ExpiredDeadline() public {
-        MoveMakerParams memory p = _moveParams(posIds.maker1, MAKER_1_LIQUIDITY);
-        p.deadline = uint64(block.timestamp - 1);
-        _assertMoveReverts(p, Errors.DeadlineExpired.selector);
-    }
+        OpenMakerParams memory m = maker1Params();
+        m.margin = 1000e6;
+        m.tickLower = 33000;
+        m.tickUpper = 44700;
+        uint256 remainingMakerId = openMaker(m);
 
-    function test_moveMaker_Reverts_TicksOutOfBounds() public {
-        MoveMakerParams memory p = _moveParams(posIds.maker1, MAKER_1_LIQUIDITY);
-        p.tickLower = MIN_TICK - TICK_SPACING;
-        _assertMoveReverts(p, Errors.TicksOutOfBounds.selector);
-    }
+        OpenTakerParams memory t = taker2Params();
+        t.margin = 1000e6;
+        t.perpDelta = -3e6;
+        t.maxTotalFee = type(uint256).max;
+        openTaker(t);
 
-    function test_moveMaker_Reverts_MisorderedAndMisalignedTicks() public {
-        MoveMakerParams memory p = _moveParams(posIds.maker1, MAKER_1_LIQUIDITY);
-        bytes32 before = _economicState();
-        p.tickLower = p.tickUpper;
-        vm.expectRevert(abi.encodeWithSelector(Pool.TicksMisordered.selector, p.tickLower, p.tickUpper));
+        vm.prank(users.maker1);
+        perp.adjustMaker(AdjustMakerParams(posIds.maker1, 0, -int128(MAKER_1_LIQUIDITY), 0, 0, EXPIRE_AFTER));
+        assertEq(perp.fundingState().makerLiquidity, m.liquidity, "one maker range remains");
+
+        (, uint160 sqrtPrice,,) = perp.poolState();
+        assertLt(sqrtPrice, TickMath.getSqrtPriceAtTick(MAKER_1_TICK_LOWER), "short crossed the narrow maker boundary");
+        MoveMakerParams memory p = _moveParams(remainingMakerId, m.liquidity);
+        p.tickLower = m.tickLower + TICK_SPACING;
+        p.tickUpper = m.tickUpper + TICK_SPACING;
+        uint160 lower = TickMath.getSqrtPriceAtTick(p.tickLower);
+        uint160 upper = TickMath.getSqrtPriceAtTick(p.tickUpper);
+        (uint256 fullShortX64,) = PerpLogic.calcCapacityX64(sqrtPrice, lower, upper, p.liquidity);
+        uint128 shortOi = perp.openInterest().short;
+        p.liquidity = uint128(uint256(p.liquidity) * (uint256(shortOi) << 64) / fullShortX64);
+
+        // Independent V4 principal calculation: the replacement lacks one atom needed by the short.
+        uint256 replacementShort = SqrtPriceMath.getAmount0Delta(sqrtPrice, upper, p.liquidity, false);
+        assertEq(shortOi, 3_000_000);
+        assertEq(replacementShort, 2_999_999);
+        assertGe(SqrtPriceMath.getAmount0Delta(lower, sqrtPrice, p.liquidity, false), perp.openInterest().long);
+
+        vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
         vm.prank(users.maker1);
         perp.moveMaker(p);
-        assertEq(_economicState(), before);
-        p.tickLower = NEW_TICK_LOWER + 1;
-        vm.expectRevert(abi.encodeWithSelector(TickBitmap.TickMisaligned.selector, p.tickLower, TICK_SPACING));
+    }
+
+    function test_moveMaker_RewritesRangeSamePosId() public {
+        uint256 nextBefore = perp.nextPosId();
+        Position memory posBefore = position(perp, posIds.maker1);
+
+        vm.prank(users.maker1);
+        perp.moveMaker(_moveParams(posIds.maker1, MAKER_1_LIQUIDITY));
+
+        Maker memory after_ = makerDetails(perp, posIds.maker1);
+        assertEq(perp.nextPosId(), nextBefore, "move must not mint a new posId");
+        assertEq(perp.positionOwner(posIds.maker1), users.maker1);
+        assertEq(after_.tickLower, NEW_TICK_LOWER);
+        assertEq(after_.tickUpper, NEW_TICK_UPPER);
+        assertEq(after_.liquidity, MAKER_1_LIQUIDITY);
+        // Same-block move with marginDelta=0: no fee/funding mint from the range jump.
+        assertEq(position(perp, posIds.maker1).margin, posBefore.margin, "checkpoint jump must not mint margin");
+    }
+
+    function test_moveMaker_NoCheckpointJumpFeeMint_AfterAccrual() public {
+        OpenMakerParams memory neighbor = maker1Params();
+        neighbor.holder = users.maker2;
+        neighbor.tickLower = NEW_TICK_LOWER;
+        neighbor.tickUpper = NEW_TICK_UPPER;
+        openMaker(neighbor);
+        openTaker1();
+
+        updateBeacon(INITIAL_INDEX * 11 / 10);
+        perp.touch();
+        skip(1 hours);
+        perp.touch();
+        skip(1 hours);
+
+        PositionPreview memory previewBefore = perp.previewPosition(posIds.maker1);
+        assertTrue(previewBefore.pendingFunding != 0, "must exercise funding settlement");
+        assertGt(previewBefore.pendingLpFees, 0, "must exercise earned fees");
+        uint256 marginBefore = position(perp, posIds.maker1).margin;
+
+        vm.prank(users.maker1);
+        perp.moveMaker(_moveParams(posIds.maker1, MAKER_1_LIQUIDITY));
+
+        Position memory posAfter = position(perp, posIds.maker1);
+        assertEq(posAfter.margin, uint128(uint256(previewBefore.settledMargin)), "only old-range fees settle");
+        assertTrue(posAfter.margin != marginBefore, "must settle accrued economics");
+        assertGt(perp.makerDetails(posIds.maker1).lastLpFeeGrowthInsideX128, 0, "new range has historic growth");
+        assertEq(perp.previewPosition(posIds.maker1).pendingLpFees, 0, "historic new-range growth is not earned");
+        assertEq(perp.previewPosition(posIds.maker1).pendingFunding, 0);
+        assertGt(makerDetails(perp, posIds.maker1).liquidity, 0);
+        assertEq(perp.positionOwner(posIds.maker1), users.maker1);
+    }
+
+    function test_moveMaker_PreservesTradedResidualWithoutConversion() public {
+        // Below-price liquidity backs the long, but cannot back the maker's converted short.
+        OpenMakerParams memory below = maker1Params();
+        below.holder = users.maker2;
+        below.tickLower = 33000;
+        below.tickUpper = MAKER_1_TICK_LOWER;
+        below.margin = 1000e6;
+        openMaker(below);
+        openTaker1();
+
+        Position memory beforePos = perp.positions(posIds.maker1);
+        OpenInterest memory beforeOi = perp.openInterest();
+        (, uint160 sqrtPrice,,) = perp.poolState();
+        int256 residual = int256(beforePos.delta.amount0())
+            + int256(
+                SqrtPriceMath.getAmount0Delta(
+                    sqrtPrice, TickMath.getSqrtPriceAtTick(MAKER_1_TICK_UPPER), MAKER_1_LIQUIDITY, false
+                )
+            );
+        assertLt(residual, -TAKER_1_PERP_DELTA / 2, "trade leaves substantial short exposure");
+        assertEq(beforeOi.short, 0, "removal fails on converted OI, not existing short OI");
+        vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
+        vm.prank(users.maker1);
+        perp.adjustMaker(AdjustMakerParams(posIds.maker1, 0, -int128(MAKER_1_LIQUIDITY), 0, 0, EXPIRE_AFTER));
+
+        MoveMakerParams memory p = _moveParams(posIds.maker1, MAKER_1_LIQUIDITY);
+        int256 replacementPerps = int256(
+            SqrtPriceMath.getAmount0Delta(sqrtPrice, TickMath.getSqrtPriceAtTick(p.tickUpper), p.liquidity, true)
+        );
         vm.prank(users.maker1);
         perp.moveMaker(p);
-        assertEq(_economicState(), before);
+        assertEq(int256(perp.positions(posIds.maker1).delta.amount0()), residual - replacementPerps);
+        assertEq(perp.makerDetails(posIds.maker1).liquidity, p.liquidity);
+        assertEq(perp.makerDetails(posIds.maker1).tickLower, p.tickLower);
+        assertEq(perp.positionOwner(posIds.maker1), users.maker1);
+        assertEq(perp.openInterest().long, beforeOi.long);
+        assertEq(perp.openInterest().short, beforeOi.short);
+    }
+
+    function test_moveMaker_ClosedPositionCannotMove() public {
+        // Open a second below-price maker so a full remove leaves amount0=0 and closes cleanly.
+        OpenMakerParams memory below = maker1Params();
+        below.holder = users.maker2;
+        below.tickLower = MAKER_2_TICK_LOWER;
+        below.tickUpper = MAKER_1_TICK_LOWER;
+        below.liquidity = 100_000_000;
+        uint256 belowId = openMaker(below);
+
+        Maker memory m = makerDetails(perp, belowId);
+        vm.prank(users.maker2);
+        perp.adjustMaker(AdjustMakerParams(belowId, 0, -int128(m.liquidity), 0, 0, EXPIRE_AFTER));
+
+        assertEq(perp.positionOwner(belowId), address(0), "closed id must have zero owner");
+        Position memory ghost = perp.positions(belowId);
+        assertEq(uint256(ghost.margin), 0);
+
+        vm.expectRevert(Errors.PositionDoesNotExist.selector);
+        vm.prank(users.maker2);
+        perp.moveMaker(_moveParams(belowId, MAKER_1_LIQUIDITY));
     }
 
     function test_moveMaker_LegLimitsRollBackDeposit() public {
@@ -410,50 +454,6 @@ contract MoveMakerTest is Base {
         }
         assertEq(perp.previewPosition(posIds.maker1).pendingLpFees, 0);
         assertEq(perp.previewPosition(posIds.maker1).pendingFunding, 0);
-    }
-
-    /// @dev A sole-maker replacement must not carry old swap-rounding residue into its new capacity.
-    function test_moveMaker_Reverts_WhenSoleReplacementCannotBackShortOi() public {
-        WidePriceImpact wide = new WidePriceImpact();
-        vm.prank(address(marketGovernor));
-        perp.setPriceImpactModule(wide);
-
-        OpenMakerParams memory m = maker1Params();
-        m.margin = 1000e6;
-        m.tickLower = 33000;
-        m.tickUpper = 44700;
-        uint256 remainingMakerId = openMaker(m);
-
-        OpenTakerParams memory t = taker2Params();
-        t.margin = 1000e6;
-        t.perpDelta = -3e6;
-        t.maxTotalFee = type(uint256).max;
-        openTaker(t);
-
-        vm.prank(users.maker1);
-        perp.adjustMaker(AdjustMakerParams(posIds.maker1, 0, -int128(MAKER_1_LIQUIDITY), 0, 0, EXPIRE_AFTER));
-        assertEq(perp.fundingState().makerLiquidity, m.liquidity, "one maker range remains");
-
-        (, uint160 sqrtPrice,,) = perp.poolState();
-        assertLt(sqrtPrice, TickMath.getSqrtPriceAtTick(MAKER_1_TICK_LOWER), "short crossed the narrow maker boundary");
-        MoveMakerParams memory p = _moveParams(remainingMakerId, m.liquidity);
-        p.tickLower = m.tickLower + TICK_SPACING;
-        p.tickUpper = m.tickUpper + TICK_SPACING;
-        uint160 lower = TickMath.getSqrtPriceAtTick(p.tickLower);
-        uint160 upper = TickMath.getSqrtPriceAtTick(p.tickUpper);
-        (uint256 fullShortX64,) = PerpLogic.calcCapacityX64(sqrtPrice, lower, upper, p.liquidity);
-        uint128 shortOi = perp.openInterest().short;
-        p.liquidity = uint128(uint256(p.liquidity) * (uint256(shortOi) << 64) / fullShortX64);
-
-        // Independent V4 principal calculation: the replacement lacks one atom needed by the short.
-        uint256 replacementShort = SqrtPriceMath.getAmount0Delta(sqrtPrice, upper, p.liquidity, false);
-        assertEq(shortOi, 3_000_000);
-        assertEq(replacementShort, 2_999_999);
-        assertGe(SqrtPriceMath.getAmount0Delta(lower, sqrtPrice, p.liquidity, false), perp.openInterest().long);
-
-        vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
-        vm.prank(users.maker1);
-        perp.moveMaker(p);
     }
 
     function test_moveMaker_PreservesOtherMakerCapacity() public {

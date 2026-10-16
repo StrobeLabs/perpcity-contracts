@@ -26,8 +26,8 @@ import {PerpLiquidationLogic} from "src/libraries/PerpLiquidationLogic.sol";
 contract NarrowPriceImpact is IPriceImpact {
     using FixedPointMathLib for *;
 
-    uint256 public constant MIN_FACTOR = 0.99e18;
-    uint256 public constant MAX_FACTOR = 1.01e18;
+    uint256 internal constant MIN_FACTOR = 0.99e18;
+    uint256 internal constant MAX_FACTOR = 1.01e18;
 
     function sqrtPriceBounds(uint256 ammPrice, uint256, uint256, uint256, uint256)
         external
@@ -72,6 +72,91 @@ contract LiquidateTakerTest is Base {
         openMaker2();
         openTaker1();
         openTaker2();
+    }
+
+    function test_liquidateTaker_Reverts_PartialHealthNotImprovedWhenFeeDominated() public {
+        moveIndexAndSettle(perp, INITIAL_INDEX * 11 / 20, 1 days);
+
+        Position memory taker1PosBefore = position(perp, posIds.taker1);
+        OpenInterest memory oiBefore = perp.openInterest();
+        uint256 liquidationFeeRecipientBalanceBefore = USDC.balanceOf(users.liquidationFeeRecipient);
+
+        vm.expectRevert(Errors.HealthNotImproved.selector);
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, 1);
+
+        Position memory taker1PosAfter = position(perp, posIds.taker1);
+        OpenInterest memory oiAfter = perp.openInterest();
+        assertEq(taker1PosAfter.delta.amount0(), taker1PosBefore.delta.amount0());
+        assertEq(taker1PosAfter.margin, taker1PosBefore.margin);
+        assertEq(oiAfter.long, oiBefore.long);
+        assertEq(oiAfter.short, oiBefore.short);
+        assertEq(USDC.balanceOf(users.liquidationFeeRecipient), liquidationFeeRecipientBalanceBefore);
+    }
+
+    function test_liquidateTaker_Reverts_PositionDoesNotExist() public {
+        vm.expectRevert(Errors.PositionDoesNotExist.selector);
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(posIds.taker2 + 1, users.liquidationFeeRecipient, 1);
+    }
+
+    function test_liquidateTaker_Reverts_NonTakerPosition() public {
+        vm.expectRevert(Errors.NonTakerPosition.selector);
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(posIds.maker1, users.liquidationFeeRecipient, 1);
+    }
+
+    function test_liquidateTaker_Reverts_NotLiquidatable() public {
+        uint128 perpAmount = fullTakerAmount(posIds.taker1);
+        vm.expectRevert(Errors.NotLiquidatable.selector);
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, perpAmount);
+    }
+
+    function test_liquidateTaker_Reverts_ZeroAmount() public {
+        vm.expectRevert(Errors.ZeroDelta.selector);
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, 0);
+    }
+
+    function test_liquidateTaker_Reverts_AmountTooLarge() public {
+        uint128 perpAmount = fullTakerAmount(posIds.taker1) + 1;
+        vm.expectRevert(Errors.MaxAmtExceeded.selector);
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, perpAmount);
+    }
+
+    function test_liquidateTaker_Reverts_NegativeResidualMargin() public {
+        moveIndexAndSettle(perp, INITIAL_INDEX * 1 / 2, 1 days);
+
+        uint128 perpAmount = fullTakerAmount(posIds.taker1) / 10;
+
+        vm.expectRevert(Errors.NegativeMargin.selector);
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, perpAmount);
+    }
+
+    function test_liquidateTaker_RevertWhen_PartialOnNegativeEquity() public {
+        Modules memory m = modules;
+        m.marginRatios = new SettableMarginRatios();
+        m.priceImpact = new WidePriceImpact();
+        perp = createPerp(m);
+        openThinBookMaker(10_000e6, 36870, 40950, 1_500e6);
+        uint256 victim = openThinBookTaker(6e6, 0.9e6);
+        openThinBookTaker(2_000e6, -15e6);
+        updateBeacon(INITIAL_INDEX * 87 / 100);
+        vm.warp(block.timestamp + 2 hours);
+        perp.touch();
+
+        PositionPreview memory preview = perp.previewPosition(victim);
+        assertLt(preview.equity, 0);
+        assertTrue(preview.liquidatable);
+
+        vm.expectRevert(Errors.HealthNotImproved.selector);
+        perp.liquidateTaker(victim, users.liquidationFeeRecipient, 0.45e6);
+
+        perp.liquidateTaker(victim, users.liquidationFeeRecipient, 0.9e6);
+        assertEq(perp.positionOwner(victim), address(0));
     }
 
     function test_liquidateTaker() public {
@@ -269,26 +354,6 @@ contract LiquidateTakerTest is Base {
         assertEq(perp.positionOwner(posIds.taker1), address(0));
     }
 
-    function test_liquidateTaker_Reverts_PartialHealthNotImprovedWhenFeeDominated() public {
-        moveIndexAndSettle(perp, INITIAL_INDEX * 11 / 20, 1 days);
-
-        Position memory taker1PosBefore = position(perp, posIds.taker1);
-        OpenInterest memory oiBefore = perp.openInterest();
-        uint256 liquidationFeeRecipientBalanceBefore = USDC.balanceOf(users.liquidationFeeRecipient);
-
-        vm.expectRevert(Errors.HealthNotImproved.selector);
-        vm.prank(users.liquidator);
-        perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, 1);
-
-        Position memory taker1PosAfter = position(perp, posIds.taker1);
-        OpenInterest memory oiAfter = perp.openInterest();
-        assertEq(taker1PosAfter.delta.amount0(), taker1PosBefore.delta.amount0());
-        assertEq(taker1PosAfter.margin, taker1PosBefore.margin);
-        assertEq(oiAfter.long, oiBefore.long);
-        assertEq(oiAfter.short, oiBefore.short);
-        assertEq(USDC.balanceOf(users.liquidationFeeRecipient), liquidationFeeRecipientBalanceBefore);
-    }
-
     function test_liquidateTaker_LiquidationFeeUsesPreActionMarkPrice() public {
         IPricing spotIndexPricing = new SpotIndexPricing();
         vm.prank(address(marketGovernor));
@@ -314,25 +379,6 @@ contract LiquidateTakerTest is Base {
         uint256 paid = USDC.balanceOf(users.liquidationFeeRecipient) - recipientBefore;
         assertEq(paid, expectedLiqFee, "sufficient leftover equity pays the pre-action-mark nominal");
         assertEq(eventFee, paid);
-    }
-
-    function test_liquidateTaker_Reverts_PositionDoesNotExist() public {
-        vm.expectRevert(Errors.PositionDoesNotExist.selector);
-        vm.prank(users.liquidator);
-        perp.liquidateTaker(posIds.taker2 + 1, users.liquidationFeeRecipient, 1);
-    }
-
-    function test_liquidateTaker_Reverts_NonTakerPosition() public {
-        vm.expectRevert(Errors.NonTakerPosition.selector);
-        vm.prank(users.liquidator);
-        perp.liquidateTaker(posIds.maker1, users.liquidationFeeRecipient, 1);
-    }
-
-    function test_liquidateTaker_Reverts_NotLiquidatable() public {
-        uint128 perpAmount = fullTakerAmount(posIds.taker1);
-        vm.expectRevert(Errors.NotLiquidatable.selector);
-        vm.prank(users.liquidator);
-        perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, perpAmount);
     }
 
     function test_liquidateTaker_IncludesLiquidationFeeInEligibility() public {
@@ -429,28 +475,11 @@ contract LiquidateTakerTest is Base {
         assertLt(highLiqFeePerp.solvencyState().badDebt, badDebt, "haircut extinguishes bad debt");
     }
 
-    function test_liquidateTaker_Reverts_ZeroAmount() public {
-        vm.expectRevert(Errors.ZeroDelta.selector);
-        vm.prank(users.liquidator);
-        perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, 0);
-    }
-
-    function test_liquidateTaker_Reverts_AmountTooLarge() public {
-        uint128 perpAmount = fullTakerAmount(posIds.taker1) + 1;
-        vm.expectRevert(Errors.MaxAmtExceeded.selector);
-        vm.prank(users.liquidator);
-        perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, perpAmount);
-    }
-
-    function test_liquidateTaker_Reverts_NegativeResidualMargin() public {
-        moveIndexAndSettle(perp, INITIAL_INDEX * 1 / 2, 1 days);
-
-        uint128 perpAmount = fullTakerAmount(posIds.taker1) / 10;
-
-        vm.expectRevert(Errors.NegativeMargin.selector);
-        vm.prank(users.liquidator);
-        perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, perpAmount);
-    }
+    uint8 internal constant LIQ_OK = 0;
+    uint8 internal constant LIQ_NOT_LIQUIDATABLE = 1;
+    uint8 internal constant LIQ_HEALTH_NOT_IMPROVED = 2;
+    uint8 internal constant LIQ_PRICE_IMPACT = 3;
+    uint256 internal thinBookNonce;
 
     /// @dev Characterizes the eligibility/close-fee band: liquidation eligibility subtracts only
     /// the explicit liquidation fee, while the forced close also charges swap fees from the same
@@ -502,35 +531,6 @@ contract LiquidateTakerTest is Base {
         // realized equity negative: bad debt is booked and the owner receives nothing
         assertGt(thinPerp.solvencyState().badDebt, 0, "close fees realized bad debt at the boundary");
         assertEq(USDC.balanceOf(users.taker1), ownerBalanceBefore, "no equity payout to the owner");
-    }
-
-    uint8 internal constant LIQ_OK = 0;
-    uint8 internal constant LIQ_NOT_LIQUIDATABLE = 1;
-    uint8 internal constant LIQ_HEALTH_NOT_IMPROVED = 2;
-    uint8 internal constant LIQ_PRICE_IMPACT = 3;
-    uint256 internal thinBookNonce;
-
-    function test_liquidateTaker_RevertWhen_PartialOnNegativeEquity() public {
-        Modules memory m = modules;
-        m.marginRatios = new SettableMarginRatios();
-        m.priceImpact = new WidePriceImpact();
-        perp = createPerp(m);
-        openThinBookMaker(10_000e6, 36870, 40950, 1_500e6);
-        uint256 victim = openThinBookTaker(6e6, 0.9e6);
-        openThinBookTaker(2_000e6, -15e6);
-        updateBeacon(INITIAL_INDEX * 87 / 100);
-        vm.warp(block.timestamp + 2 hours);
-        perp.touch();
-
-        PositionPreview memory preview = perp.previewPosition(victim);
-        assertLt(preview.equity, 0);
-        assertTrue(preview.liquidatable);
-
-        vm.expectRevert(Errors.HealthNotImproved.selector);
-        perp.liquidateTaker(victim, users.liquidationFeeRecipient, 0.45e6);
-
-        perp.liquidateTaker(victim, users.liquidationFeeRecipient, 0.9e6);
-        assertEq(perp.positionOwner(victim), address(0));
     }
 
     function test_liquidateTaker_NoActionBetweenBackstopRatioAndClosingCost() public {

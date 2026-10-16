@@ -42,6 +42,15 @@ contract QuoteFoldTest is Base {
                                         FLIP
     //////////////////////////////////////////////////////////////////////////*/
 
+    /// @dev The open swap is held to the pre-trade band, so a flip cannot finish beyond it.
+    function test_adjustTaker_Flip_RevertsBeyondPreTradeBand() public {
+        uint256 posId = _open(perp, -SIZE, 60e6);
+        // Wide enough for the close swap to return to the mark, too narrow for the open swap past it.
+        vm.prank(users.owner);
+        impact.setPriceImpactBound(0.00005e18);
+        _expectRevert(perp, _params(posId, 0, 2 * SIZE), Errors.PriceImpactTooHigh.selector);
+    }
+
     /// @dev The issue's case: closing the short realizes a loss while buying is still below the mark. The flip needs
     /// exactly the cash that closing and reopening needs, and leaves the same position.
     function test_adjustTaker_Flip_SettlesAsCloseThenOpen() public {
@@ -80,15 +89,6 @@ contract QuoteFoldTest is Base {
         p.maxTotalFee = type(uint256).max;
         p.amt1Limit = uint256(-int256(sr.delta.amount1())) - 1;
         _expectRevert(taxed, p, Errors.MaxAmtExceeded.selector);
-    }
-
-    /// @dev The open swap is held to the pre-trade band, so a flip cannot finish beyond it.
-    function test_adjustTaker_Flip_RevertsBeyondPreTradeBand() public {
-        uint256 posId = _open(perp, -SIZE, 60e6);
-        // Wide enough for the close swap to return to the mark, too narrow for the open swap past it.
-        vm.prank(users.owner);
-        impact.setPriceImpactBound(0.00005e18);
-        _expectRevert(perp, _params(posId, 0, 2 * SIZE), Errors.PriceImpactTooHigh.selector);
     }
 
     /*//////////////////////////////////////////////////////////////////////////

@@ -88,6 +88,28 @@ contract DynamicSwapFeesTest is Base {
         updateBeacon(uint256(startingSqrt).fullMulDiv(startingSqrt, Q96));
     }
 
+    /// @dev A safe starting quote cannot authorize an over-100% fee in a later liquidity regime.
+    function test_revertsWhenDownstreamSegmentExceedsAggregateFeeBound() public {
+        modules.fees = new UnsafeDownstreamFees();
+        Perp market = createPerp(modules);
+        _openMaker(market, users.maker1, 36870, 40950, HONEST_LIQUIDITY);
+        _openMaker(market, users.maker2, BOUNDARY - 30, BOUNDARY, JIT_LIQUIDITY);
+
+        deal(USDC, users.taker1, TAKER_MARGIN);
+        vm.prank(users.taker1);
+        vm.expectRevert(Errors.AggregateSwapFeesTooHigh.selector);
+        market.openTaker(
+            OpenTakerParams({
+                holder: users.taker1,
+                margin: TAKER_MARGIN,
+                perpDelta: TAKER_SIZE,
+                amt1Limit: MAX_AMT1_IN,
+                maxTotalFee: type(uint256).max,
+                deadline: EXPIRE_AFTER
+            })
+        );
+    }
+
     /// @dev A narrow, high-liquidity range fills little volume before the honest range takes over. The honest
     /// fill must use the fee quoted for its own active liquidity, not the JIT-inflated starting liquidity.
     function test_jitLiquidityDoesNotDiscountDownstreamFill() public {
@@ -162,28 +184,6 @@ contract DynamicSwapFeesTest is Base {
             TAKER_MARGIN - position(market, takerId).margin,
             expectedCreatorFee + expectedInsuranceFee,
             "taker pays the weighted fee amounts"
-        );
-    }
-
-    /// @dev A safe starting quote cannot authorize an over-100% fee in a later liquidity regime.
-    function test_revertsWhenDownstreamSegmentExceedsAggregateFeeBound() public {
-        modules.fees = new UnsafeDownstreamFees();
-        Perp market = createPerp(modules);
-        _openMaker(market, users.maker1, 36870, 40950, HONEST_LIQUIDITY);
-        _openMaker(market, users.maker2, BOUNDARY - 30, BOUNDARY, JIT_LIQUIDITY);
-
-        deal(USDC, users.taker1, TAKER_MARGIN);
-        vm.prank(users.taker1);
-        vm.expectRevert(Errors.AggregateSwapFeesTooHigh.selector);
-        market.openTaker(
-            OpenTakerParams({
-                holder: users.taker1,
-                margin: TAKER_MARGIN,
-                perpDelta: TAKER_SIZE,
-                amt1Limit: MAX_AMT1_IN,
-                maxTotalFee: type(uint256).max,
-                deadline: EXPIRE_AFTER
-            })
         );
     }
 

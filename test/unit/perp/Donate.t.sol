@@ -13,9 +13,9 @@ import {Ownable} from "solady/src/auth/Ownable.sol";
 contract DonateTest is Base {
     using SafeTransferLib for address;
 
-    uint256 public insuranceFundBalanceBefore;
+    uint256 internal insuranceFundBalanceBefore;
 
-    address public immutable NEW_OWNER = makeAddr("NEW_OWNER");
+    address internal immutable NEW_OWNER = makeAddr("NEW_OWNER");
 
     function setUp() public override {
         super.setUp();
@@ -45,6 +45,12 @@ contract DonateTest is Base {
 
     /* DONATION ACCOUNTING */
 
+    function test_donate_Reverts_ZeroAmount() public {
+        vm.prank(users.perpOwner);
+        vm.expectRevert(Errors.ZeroAmount.selector);
+        perp.donate(0);
+    }
+
     function test_donate() public {
         enablePermissionlessDonations(perp);
         donateFrom(perp, users.donor, DONATION_AMOUNT);
@@ -69,23 +75,7 @@ contract DonateTest is Base {
         assertLt(badDebtAfter, badDebtBefore);
     }
 
-    function test_donate_Reverts_ZeroAmount() public {
-        vm.prank(users.perpOwner);
-        vm.expectRevert(Errors.ZeroAmount.selector);
-        perp.donate(0);
-    }
-
     /* DONATION ACCESS CONTROL */
-
-    function test_permissionlessDonationsEnabled_DefaultsToFalse() public view {
-        assertFalse(perp.permissionlessDonationsEnabled());
-    }
-
-    function test_donate_OwnerCanDonateWhileRestricted() public {
-        donateFrom(perp, users.perpOwner, DONATION_AMOUNT);
-
-        assertEq(perp.feeFund().insurance, insuranceFundBalanceBefore + DONATION_AMOUNT);
-    }
 
     function test_donate_Reverts_DonationsRestricted() public {
         expectDonateRevertsRestricted(perp, users.donor);
@@ -105,6 +95,20 @@ contract DonateTest is Base {
         expectDonateRevertsRestricted(perp, users.donor);
     }
 
+    function test_setPermissionlessDonationsEnabled_Reverts_Unauthorized() public {
+        expectRevert_NotOwner(abi.encodeCall(Perp.setPermissionlessDonationsEnabled, (true)));
+    }
+
+    function test_permissionlessDonationsEnabled_DefaultsToFalse() public view {
+        assertFalse(perp.permissionlessDonationsEnabled());
+    }
+
+    function test_donate_OwnerCanDonateWhileRestricted() public {
+        donateFrom(perp, users.perpOwner, DONATION_AMOUNT);
+
+        assertEq(perp.feeFund().insurance, insuranceFundBalanceBefore + DONATION_AMOUNT);
+    }
+
     function test_setPermissionlessDonationsEnabled() public {
         vm.prank(users.perpOwner);
         perp.setPermissionlessDonationsEnabled(true);
@@ -119,11 +123,6 @@ contract DonateTest is Base {
         vm.prank(users.perpOwner);
         vm.expectEmit(address(perp));
         emit IPerp.PermissionlessDonationsEnabledSet(true);
-        perp.setPermissionlessDonationsEnabled(true);
-    }
-
-    function test_setPermissionlessDonationsEnabled_Reverts_Unauthorized() public {
-        vm.expectRevert(Ownable.Unauthorized.selector);
         perp.setPermissionlessDonationsEnabled(true);
     }
 

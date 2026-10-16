@@ -9,9 +9,9 @@ import {TimelockController} from "@openzeppelin/contracts/governance/TimelockCon
 /// governor (proposer = the given address, open executor, self-administered), plus the permissive
 /// withdrawal config that keeps pre-existing suites behaving as they did before withdrawal limits existed.
 abstract contract WithdrawalGovernance is Test {
-    TimelockController public marketGovernor;
-    address public timelockProposer;
-    uint256 public constant TIMELOCK_DELAY = 2 days;
+    TimelockController internal marketGovernor;
+    address internal timelockProposer;
+    uint256 internal constant TIMELOCK_DELAY = 2 days;
 
     /// @dev Permissive default so existing suites behave as they did before withdrawal limits existed.
     function openWithdrawalConfig() internal pure returns (WithdrawalConfig memory) {

@@ -25,21 +25,6 @@ contract MarginRatiosTest is Test {
         );
     }
 
-    function test_schedule_StoresPendingAndKeepsActive() public {
-        mr.scheduleMakerMarginRatios(MarginRatios.Ratios(0.95e6, 0.85e6, 0.75e6));
-
-        (MarginRatios.Ratios memory pending, uint48 executableAt) = mr.pendingMakerRatios();
-        assertEq(pending.init, 0.95e6);
-        assertEq(pending.liq, 0.85e6);
-        assertEq(pending.backstop, 0.75e6);
-        assertEq(executableAt, uint48(block.timestamp) + UPDATE_DELAY);
-
-        (uint24 init, uint24 liq, uint24 backstop) = mr.makerMarginRatios();
-        assertEq(init, 1e6, "active init changed by scheduling");
-        assertEq(liq, 0.9e6, "active liq changed by scheduling");
-        assertEq(backstop, 0.8e6, "active backstop changed by scheduling");
-    }
-
     function test_schedule_Reverts_UpdateAlreadyPending() public {
         mr.scheduleMakerMarginRatios(MarginRatios.Ratios(0.95e6, 0.85e6, 0.75e6));
         vm.expectRevert(MarginRatios.UpdateAlreadyPending.selector);
@@ -49,24 +34,6 @@ contract MarginRatiosTest is Test {
         mr.scheduleTakerMarginRatios(MarginRatios.Ratios(0.2e6, 0.06e6, 0.03e6));
         vm.expectRevert(MarginRatios.UpdateAlreadyPending.selector);
         mr.scheduleTakerMarginRatios(MarginRatios.Ratios(0.3e6, 0.07e6, 0.04e6));
-    }
-
-    function test_cancel_ClearsPendingAndKeepsActive() public {
-        mr.scheduleTakerMarginRatios(MarginRatios.Ratios(0.2e6, 0.06e6, 0.03e6));
-
-        vm.expectEmit(address(mr));
-        emit MarginRatios.TakerMarginRatiosCancelled(
-            MarginRatios.Ratios(0.2e6, 0.06e6, 0.03e6), uint48(block.timestamp) + UPDATE_DELAY
-        );
-        mr.cancelTakerMarginRatios();
-
-        (, uint48 executableAt) = mr.pendingTakerRatios();
-        assertEq(executableAt, 0, "pending update not cleared");
-        (uint24 init,,) = mr.takerMarginRatios();
-        assertEq(init, 0.1e6, "active tuple changed by cancel");
-
-        // a cancelled slot can be rescheduled
-        mr.scheduleTakerMarginRatios(MarginRatios.Ratios(0.2e6, 0.06e6, 0.03e6));
     }
 
     function test_cancel_Reverts_NoPendingUpdate() public {
@@ -88,6 +55,39 @@ contract MarginRatiosTest is Test {
         skip(UPDATE_DELAY - 1);
         vm.expectRevert(MarginRatios.UpdateNotReady.selector);
         mr.executeMakerMarginRatios();
+    }
+
+    function test_schedule_StoresPendingAndKeepsActive() public {
+        mr.scheduleMakerMarginRatios(MarginRatios.Ratios(0.95e6, 0.85e6, 0.75e6));
+
+        (MarginRatios.Ratios memory pending, uint48 executableAt) = mr.pendingMakerRatios();
+        assertEq(pending.init, 0.95e6);
+        assertEq(pending.liq, 0.85e6);
+        assertEq(pending.backstop, 0.75e6);
+        assertEq(executableAt, uint48(block.timestamp) + UPDATE_DELAY);
+
+        (uint24 init, uint24 liq, uint24 backstop) = mr.makerMarginRatios();
+        assertEq(init, 1e6, "active init changed by scheduling");
+        assertEq(liq, 0.9e6, "active liq changed by scheduling");
+        assertEq(backstop, 0.8e6, "active backstop changed by scheduling");
+    }
+
+    function test_cancel_ClearsPendingAndKeepsActive() public {
+        mr.scheduleTakerMarginRatios(MarginRatios.Ratios(0.2e6, 0.06e6, 0.03e6));
+
+        vm.expectEmit(address(mr));
+        emit MarginRatios.TakerMarginRatiosCancelled(
+            MarginRatios.Ratios(0.2e6, 0.06e6, 0.03e6), uint48(block.timestamp) + UPDATE_DELAY
+        );
+        mr.cancelTakerMarginRatios();
+
+        (, uint48 executableAt) = mr.pendingTakerRatios();
+        assertEq(executableAt, 0, "pending update not cleared");
+        (uint24 init,,) = mr.takerMarginRatios();
+        assertEq(init, 0.1e6, "active tuple changed by cancel");
+
+        // a cancelled slot can be rescheduled
+        mr.scheduleTakerMarginRatios(MarginRatios.Ratios(0.2e6, 0.06e6, 0.03e6));
     }
 
     function test_execute_ActivatesTupleAtomicallyAndClearsPending() public {

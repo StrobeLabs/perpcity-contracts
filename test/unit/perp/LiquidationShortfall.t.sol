@@ -16,8 +16,8 @@ import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 
 contract SettableBand is IPriceImpact {
-    uint256 public sqrtMin;
-    uint256 public sqrtMax = type(uint160).max;
+    uint256 internal sqrtMin;
+    uint256 internal sqrtMax = type(uint160).max;
 
     function setBand(uint256 sqrtMin_, uint256 sqrtMax_) external {
         (sqrtMin, sqrtMax) = (sqrtMin_, sqrtMax_);

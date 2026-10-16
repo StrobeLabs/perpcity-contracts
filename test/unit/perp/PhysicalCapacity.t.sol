@@ -28,16 +28,16 @@ contract PhysicalCapacityTest is Base {
     using SafeCastLib for *;
 
     // Above-price replacement (~$52.46 - ~$60.03): short-close depth only.
-    int24 public constant ABOVE_TICK_LOWER = 39600;
-    int24 public constant ABOVE_TICK_UPPER = 40950;
-    uint128 public constant ABOVE_LIQUIDITY = 100000000;
+    int24 internal constant ABOVE_TICK_LOWER = 39600;
+    int24 internal constant ABOVE_TICK_UPPER = 40950;
+    uint128 internal constant ABOVE_LIQUIDITY = 100000000;
 
     // replacement maker entirely below the AMM price (~$39.92 - ~$47.93)
-    int24 public constant BELOW_TICK_LOWER = 36870;
-    int24 public constant BELOW_TICK_UPPER = 38700;
-    uint128 public constant BELOW_LIQUIDITY = 100000000;
+    int24 internal constant BELOW_TICK_LOWER = 36870;
+    int24 internal constant BELOW_TICK_UPPER = 38700;
+    uint128 internal constant BELOW_LIQUIDITY = 100000000;
 
-    uint128 public constant REPLACEMENT_MARGIN = 100e6;
+    uint128 internal constant REPLACEMENT_MARGIN = 100e6;
 
     function setUp() public override {
         super.setUp();
@@ -247,6 +247,71 @@ contract PhysicalCapacityTest is Base {
 
     /* CLOSE COVERAGE */
 
+    function test_adjustMaker_Reverts_WrongDirectionReplacement() public {
+        openTaker1();
+
+        // Above-price liquidity cannot replace depth needed by a long-closing sell.
+        openMakerAt(users.maker2, ABOVE_TICK_LOWER, ABOVE_TICK_UPPER, ABOVE_LIQUIDITY);
+        Maker memory maker1 = makerDetails(perp, posIds.maker1);
+        assertGt(rawCapacity(perp, maker1).short, 0);
+
+        vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
+        fullyRemoveMaker1();
+    }
+
+    function test_openTaker_Reverts_WhenShortConsumesLongCloseDepth() public {
+        openTaker1();
+
+        // Leave some executable depth reserved for the outstanding long.
+        openMakerAt(users.maker2, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, 3 * MAKER_1_LIQUIDITY / 4);
+        vm.prank(users.maker1);
+        perp.adjustMaker(
+            AdjustMakerParams({
+                posId: posIds.maker1,
+                marginDelta: 0,
+                liquidityDelta: -(9 * MAKER_1_LIQUIDITY / 10).toInt128(),
+                amt0Limit: MIN_AMT0_OUT,
+                amt1Limit: MIN_AMT1_OUT,
+                deadline: EXPIRE_AFTER
+            })
+        );
+
+        (uint128 longClose,) = perp.physicalCloseCapacity();
+        OpenInterest memory oi = perp.openInterest();
+        uint256 physicalBound = longClose - oi.long;
+        uint256 executionBound = longClose;
+        assertGt(executionBound, physicalBound);
+
+        // This short would consume depth reserved for the outstanding long's close.
+        uint128 shortAmount = (physicalBound + (executionBound - physicalBound) / 2).toUint128();
+        OpenTakerParams memory params = OpenTakerParams({
+            holder: users.taker2,
+            margin: 30e6,
+            perpDelta: -shortAmount.toInt256(),
+            amt1Limit: 0,
+            maxTotalFee: boundUSwapFee(-shortAmount.toInt256()),
+            deadline: EXPIRE_AFTER
+        });
+        deal(USDC, users.taker2, params.margin);
+        vm.prank(users.taker2);
+        vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
+        perp.openTaker(params);
+    }
+
+    function test_liquidateMaker_Reverts_WhenStrandingTakerOi() public {
+        openTaker1();
+        openMakerAt(users.maker2, ABOVE_TICK_LOWER, ABOVE_TICK_UPPER, ABOVE_LIQUIDITY);
+
+        // drain maker1 into liquidation territory via funding after an index jump
+        moveIndexAndSettle(perp, INITIAL_INDEX * 3 / 2, 1 weeks);
+
+        // Above-price liquidity cannot back the outstanding long's close. Backstop remains available.
+        uint128 fullLiquidity = makerDetails(perp, posIds.maker1).liquidity;
+        vm.prank(users.liquidator);
+        vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
+        perp.liquidateMaker(posIds.maker1, users.liquidationFeeRecipient, fullLiquidity);
+    }
+
     function test_adjustMaker_LastRemovalRejectsExistingOiBackedOnlyByResidue() public {
         for (uint256 i; i < 2; ++i) {
             uint256 state = vm.snapshotState();
@@ -328,18 +393,6 @@ contract PhysicalCapacityTest is Base {
         assertEq(emptyPerp.fundingState().makerLiquidity, MAKER_1_LIQUIDITY);
     }
 
-    function test_adjustMaker_Reverts_WrongDirectionReplacement() public {
-        openTaker1();
-
-        // Above-price liquidity cannot replace depth needed by a long-closing sell.
-        openMakerAt(users.maker2, ABOVE_TICK_LOWER, ABOVE_TICK_UPPER, ABOVE_LIQUIDITY);
-        Maker memory maker1 = makerDetails(perp, posIds.maker1);
-        assertGt(rawCapacity(perp, maker1).short, 0);
-
-        vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
-        fullyRemoveMaker1();
-    }
-
     function test_adjustMaker_CorrectDirectionReplacement_AllowsRemovalAndFullClose() public {
         openTaker1();
 
@@ -367,59 +420,6 @@ contract PhysicalCapacityTest is Base {
         );
         assertEq(perp.positionOwner(posIds.taker1), address(0));
         assertEq(perp.openInterest().long, 0);
-    }
-
-    function test_openTaker_Reverts_WhenShortConsumesLongCloseDepth() public {
-        openTaker1();
-
-        // Leave some executable depth reserved for the outstanding long.
-        openMakerAt(users.maker2, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, 3 * MAKER_1_LIQUIDITY / 4);
-        vm.prank(users.maker1);
-        perp.adjustMaker(
-            AdjustMakerParams({
-                posId: posIds.maker1,
-                marginDelta: 0,
-                liquidityDelta: -(9 * MAKER_1_LIQUIDITY / 10).toInt128(),
-                amt0Limit: MIN_AMT0_OUT,
-                amt1Limit: MIN_AMT1_OUT,
-                deadline: EXPIRE_AFTER
-            })
-        );
-
-        (uint128 longClose,) = perp.physicalCloseCapacity();
-        OpenInterest memory oi = perp.openInterest();
-        uint256 physicalBound = longClose - oi.long;
-        uint256 executionBound = longClose;
-        assertGt(executionBound, physicalBound);
-
-        // This short would consume depth reserved for the outstanding long's close.
-        uint128 shortAmount = (physicalBound + (executionBound - physicalBound) / 2).toUint128();
-        OpenTakerParams memory params = OpenTakerParams({
-            holder: users.taker2,
-            margin: 30e6,
-            perpDelta: -shortAmount.toInt256(),
-            amt1Limit: 0,
-            maxTotalFee: boundUSwapFee(-shortAmount.toInt256()),
-            deadline: EXPIRE_AFTER
-        });
-        deal(USDC, users.taker2, params.margin);
-        vm.prank(users.taker2);
-        vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
-        perp.openTaker(params);
-    }
-
-    function test_liquidateMaker_Reverts_WhenStrandingTakerOi() public {
-        openTaker1();
-        openMakerAt(users.maker2, ABOVE_TICK_LOWER, ABOVE_TICK_UPPER, ABOVE_LIQUIDITY);
-
-        // drain maker1 into liquidation territory via funding after an index jump
-        moveIndexAndSettle(perp, INITIAL_INDEX * 3 / 2, 1 weeks);
-
-        // Above-price liquidity cannot back the outstanding long's close. Backstop remains available.
-        uint128 fullLiquidity = makerDetails(perp, posIds.maker1).liquidity;
-        vm.prank(users.liquidator);
-        vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
-        perp.liquidateMaker(posIds.maker1, users.liquidationFeeRecipient, fullLiquidity);
     }
 
     /* MAKER LIQUIDATION LIVENESS */

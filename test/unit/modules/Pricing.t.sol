@@ -24,6 +24,22 @@ contract PricingTest is Test {
 
     /* CONFIGURATION */
 
+    function test_constructor_Reverts_MaxPremiumRatioTooHigh() public {
+        vm.expectRevert(Pricing.MaxPremiumRatioTooHigh.selector);
+        new Pricing(owner, WAD);
+    }
+
+    function test_setMaxPremiumRatio_Reverts_Unauthorized() public {
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        pricingModule.setMaxPremiumRatio(0.2e18);
+    }
+
+    function test_setMaxPremiumRatio_Reverts_MaxPremiumRatioTooHigh() public {
+        vm.expectRevert(Pricing.MaxPremiumRatioTooHigh.selector);
+        vm.prank(owner);
+        pricingModule.setMaxPremiumRatio(WAD);
+    }
+
     function test_constructor_SetsOwnerAndRatio() public view {
         assertEq(pricingModule.owner(), owner);
         assertEq(pricingModule.maxPremiumRatio(), MAX_PREMIUM_RATIO);
@@ -41,11 +57,6 @@ contract PricingTest is Test {
         new Pricing(owner, 0.25e18);
     }
 
-    function test_constructor_Reverts_MaxPremiumRatioTooHigh() public {
-        vm.expectRevert(Pricing.MaxPremiumRatioTooHigh.selector);
-        new Pricing(owner, WAD);
-    }
-
     function test_setMaxPremiumRatio() public {
         vm.expectEmit(address(pricingModule));
         emit MaxPremiumRatioSet(0.2e18);
@@ -61,17 +72,6 @@ contract PricingTest is Test {
         pricingModule.setMaxPremiumRatio(WAD - 1);
 
         assertEq(pricingModule.maxPremiumRatio(), WAD - 1);
-    }
-
-    function test_setMaxPremiumRatio_Reverts_Unauthorized() public {
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        pricingModule.setMaxPremiumRatio(0.2e18);
-    }
-
-    function test_setMaxPremiumRatio_Reverts_MaxPremiumRatioTooHigh() public {
-        vm.expectRevert(Pricing.MaxPremiumRatioTooHigh.selector);
-        vm.prank(owner);
-        pricingModule.setMaxPremiumRatio(WAD);
     }
 
     /* MARK PRICE */

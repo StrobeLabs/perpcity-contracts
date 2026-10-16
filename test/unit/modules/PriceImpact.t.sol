@@ -24,6 +24,29 @@ contract PriceImpactTest is Test {
 
     /* CONFIGURATION */
 
+    function test_constructor_Reverts_PriceImpactBoundTooHigh() public {
+        vm.expectRevert(PriceImpact.PriceImpactBoundTooHigh.selector);
+        new PriceImpact(owner, WAD);
+
+        vm.expectRevert(PriceImpact.PriceImpactBoundTooHigh.selector);
+        new PriceImpact(owner, WAD + 1);
+    }
+
+    function test_setPriceImpactBound_Reverts_Unauthorized() public {
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        priceImpact.setPriceImpactBound(0.2e18);
+    }
+
+    function test_setPriceImpactBound_Reverts_PriceImpactBoundTooHigh() public {
+        vm.expectRevert(PriceImpact.PriceImpactBoundTooHigh.selector);
+        vm.prank(owner);
+        priceImpact.setPriceImpactBound(WAD);
+
+        vm.expectRevert(PriceImpact.PriceImpactBoundTooHigh.selector);
+        vm.prank(owner);
+        priceImpact.setPriceImpactBound(WAD + 1);
+    }
+
     function test_constructor_SetsOwnerAndBound() public view {
         assertEq(priceImpact.owner(), owner);
         assertEq(priceImpact.priceImpactBound(), PRICE_IMPACT_BOUND);
@@ -41,14 +64,6 @@ contract PriceImpactTest is Test {
         new PriceImpact(owner, 0.25e18);
     }
 
-    function test_constructor_Reverts_PriceImpactBoundTooHigh() public {
-        vm.expectRevert(PriceImpact.PriceImpactBoundTooHigh.selector);
-        new PriceImpact(owner, WAD);
-
-        vm.expectRevert(PriceImpact.PriceImpactBoundTooHigh.selector);
-        new PriceImpact(owner, WAD + 1);
-    }
-
     function test_setPriceImpactBound() public {
         vm.expectEmit(address(priceImpact));
         emit PriceImpactBoundSet(0.2e18);
@@ -57,21 +72,6 @@ contract PriceImpactTest is Test {
         priceImpact.setPriceImpactBound(0.2e18);
 
         assertEq(priceImpact.priceImpactBound(), 0.2e18);
-    }
-
-    function test_setPriceImpactBound_Reverts_Unauthorized() public {
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        priceImpact.setPriceImpactBound(0.2e18);
-    }
-
-    function test_setPriceImpactBound_Reverts_PriceImpactBoundTooHigh() public {
-        vm.expectRevert(PriceImpact.PriceImpactBoundTooHigh.selector);
-        vm.prank(owner);
-        priceImpact.setPriceImpactBound(WAD);
-
-        vm.expectRevert(PriceImpact.PriceImpactBoundTooHigh.selector);
-        vm.prank(owner);
-        priceImpact.setPriceImpactBound(WAD + 1);
     }
 
     /* BAND */

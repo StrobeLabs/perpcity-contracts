@@ -5,6 +5,7 @@ import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.s
 import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {Vm} from "forge-std/Vm.sol";
+import {Ownable} from "solady/src/auth/Ownable.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
@@ -17,6 +18,7 @@ import {PerpFactory} from "src/PerpFactory.sol";
 import {ProtocolFeeManager} from "src/ProtocolFeeManager.sol";
 import {WithdrawalController} from "src/WithdrawalController.sol";
 import {E6, MAX_SQRT_PRICE_X96, MIN_SWAP_SQRT_PRICE, POOL_MANAGER, USDC, WAD} from "src/libraries/Constants.sol";
+import {Errors} from "src/libraries/Errors.sol";
 import {
     Capacity,
     Cumulatives,
@@ -409,5 +411,31 @@ abstract contract Base is Defaults, WithdrawalGovernance {
             }
         }
         revert("TakerClosed not found");
+    }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                   ACCESS CONTROL
+    //////////////////////////////////////////////////////////////////////////*/
+
+    /// @dev Asserts that an owner-only call on the default market reverts for a stranger and for the governor.
+    function expectRevert_NotOwner(bytes memory callData) internal {
+        bytes memory revertData = abi.encodeWithSelector(Ownable.Unauthorized.selector);
+        _expectRevertFrom(users.attacker, callData, revertData);
+        _expectRevertFrom(address(marketGovernor), callData, revertData);
+    }
+
+    /// @dev Asserts that a governor-only call on the default market reverts for a stranger and for the owner.
+    function expectRevert_NotGovernor(bytes memory callData) internal {
+        bytes memory revertData = abi.encodeWithSelector(Errors.NotGovernor.selector);
+        _expectRevertFrom(users.attacker, callData, revertData);
+        _expectRevertFrom(users.perpOwner, callData, revertData);
+    }
+
+    /// @dev Calls the default market as `caller` and asserts it reverts with exactly `revertData`.
+    function _expectRevertFrom(address caller, bytes memory callData, bytes memory revertData) private {
+        vm.prank(caller);
+        (bool success, bytes memory returnData) = address(perp).call(callData);
+        assertFalse(success, "unauthorized call succeeded");
+        assertEq(returnData, revertData, "revert data");
     }
 }

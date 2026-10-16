@@ -9,7 +9,7 @@ import {PricePair} from "src/libraries/Structs.sol";
 
 /// @dev Price-independent funding rate; call Perp.touch() after setRate so the market caches it.
 contract SettableFunding is IFunding {
-    int88 public rate;
+    int88 internal rate;
 
     function setRate(int88 rate_) external {
         rate = rate_;

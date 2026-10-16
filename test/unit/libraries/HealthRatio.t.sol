@@ -22,6 +22,19 @@ contract HealthRatioTest is Test {
         h = new HealthRatioHarness();
     }
 
+    function test_int256MinDoesNotRevertAndPreservesOrder() public view {
+        int256 min = type(int256).min;
+        assertTrue(h.healthImproved(min, 1, min + 1, 1));
+        assertFalse(h.healthImproved(min + 1, 1, min, 1));
+        assertFalse(h.healthImproved(min, 1, min, 1));
+    }
+
+    function test_largePositiveDoesNotRevert() public view {
+        int256 max = type(int256).max;
+        assertTrue(h.healthImproved(max - 1, type(uint256).max, max, type(uint256).max));
+        assertFalse(h.healthImproved(max, 1, max - 1, 1));
+    }
+
     function test_tinyPositiveImprovement() public view {
         assertTrue(h.healthImproved(1_500_000, 2e6, 1_500_001, 2e6));
     }
@@ -61,19 +74,6 @@ contract HealthRatioTest is Test {
 
     function test_zeroAfterFromNegativeBefore() public view {
         assertTrue(h.healthImproved(type(int256).min, 1, 0, 1));
-    }
-
-    function test_int256MinDoesNotRevertAndPreservesOrder() public view {
-        int256 min = type(int256).min;
-        assertTrue(h.healthImproved(min, 1, min + 1, 1));
-        assertFalse(h.healthImproved(min + 1, 1, min, 1));
-        assertFalse(h.healthImproved(min, 1, min, 1));
-    }
-
-    function test_largePositiveDoesNotRevert() public view {
-        int256 max = type(int256).max;
-        assertTrue(h.healthImproved(max - 1, type(uint256).max, max, type(uint256).max));
-        assertFalse(h.healthImproved(max, 1, max - 1, 1));
     }
 
     function testFuzz_healthImproved_matchesOracle(
