@@ -7,14 +7,17 @@ default:
     fi
     forge install
 
-# Simulate the protocol (PerpFactory) or an individual contract; constructor arguments precede flags
+# Deployment recipes share script/bash/pre-deploy.sh. It loads .env, selects chain addresses,
+# generates cache/deploy-config/ExternalAddresses.sol, and forwards arguments to Forge.
+
+# Simulate the protocol deployment
 [positional-arguments]
-deploy contract-name chain *args:
+deploy chain *args:
     bash script/bash/pre-deploy.sh deploy "$@"
 
 # Run deploy with --broadcast; add --verify to verify new contracts
 [positional-arguments]
-deploy-and-broadcast contract-name chain *args:
+deploy-and-broadcast chain *args:
     bash script/bash/pre-deploy.sh deploy "$@" --broadcast
 
 # Create a market from the environment configuration
@@ -27,6 +30,7 @@ deploy-market chain *args:
 deploy-and-set chain factory *args:
     bash script/bash/pre-deploy.sh deploy-and-set "$@"
 
+# Invokes script/js/check-storage-layout.js through FFI; 0x01 signals a compatible layout.
 # Check storage, deploy an implementation, and upgrade owned markets (requires Node.js)
 [positional-arguments]
 deploy-and-upgrade chain proxies data *args:
@@ -90,6 +94,8 @@ benchmark *args:
 benchmark-compare:
     node benchmark/scripts/compare.js
 
+# Compares current source only; verify the target implementation matches that source.
+# Does not check arbitrary deployed bytecode, fixed-slot state, or field semantics. Run explicitly; not a CI check.
 # Before upgrading markets: the Perp layout must only append to script/storage-layout/Perp.json (deployed layout)
 check-storage-layout:
     node script/js/check-storage-layout.js

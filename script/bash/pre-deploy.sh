@@ -4,13 +4,8 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 operation="${1:?missing operation}"
-shift
-if [[ "$operation" == deploy ]]; then
-    contract="${1:?missing contract}"
-    shift
-fi
-chain="${1:?missing chain}"
-shift
+chain="${2:?missing chain}"
+shift 2
 
 if [[ -f .env ]]; then
     set -a
@@ -53,31 +48,16 @@ printf '%s\n' \
     "address constant USDC = $usdc;" \
     > "$generated_config"
 
-constructor_args=()
 case "$operation" in
-    deploy)
-        if [[ "$contract" == PerpFactory ]]; then
-            script="Deploy.s.sol:Deploy"
-        else
-            # Preserve positional constructor arguments; flags and their values follow them.
-            while [[ $# -gt 0 && "$1" != --* && ! "$1" =~ ^-[[:alpha:]] ]]; do
-                constructor_args+=("$1")
-                shift
-            done
-        fi
-        ;;
+    deploy) script="Deploy.s.sol:Deploy" ;;
     deploy-market) script="DeployPerpProxy.s.sol:DeployPerpProxy" ;;
     deploy-and-set|set-implementation) script="SetPerpImplementation.s.sol:SetPerpImplementation" ;;
     deploy-and-upgrade|upgrade-market) script="UpgradePerpProxy.s.sol:UpgradePerpProxy" ;;
     *) echo "Unknown operation: $operation" >&2; exit 1 ;;
 esac
 
-if [[ "$operation" == deploy && "$contract" != PerpFactory ]]; then
-    cmd=(forge create "$contract")
-else
-    cmd=(forge script "script/$script")
-fi
-cmd+=(--rpc-url "$chain" -vv --remappings "deploy-config/=cache/deploy-config/")
+cmd=(forge script "script/$script" --rpc-url "$chain" -vv
+    --remappings "deploy-config/=cache/deploy-config/")
 
 case "$operation" in
     deploy-and-set)
@@ -113,7 +93,4 @@ for arg in "$@"; do
 done
 if [[ ${#wallet[@]} -gt 0 ]]; then cmd+=("${wallet[@]}"); fi
 cmd+=("$@")
-if [[ ${#constructor_args[@]} -gt 0 ]]; then
-    cmd+=(--constructor-args "${constructor_args[@]}")
-fi
 exec "${cmd[@]}"

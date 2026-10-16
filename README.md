@@ -23,21 +23,16 @@ and external addresses. Set `ETHERSCAN_API_KEY` if verifying contracts.
 
 | Command | Purpose |
 | --- | --- |
-| `just deploy <contract> <chain> [args...]` | Deploy the full protocol when `<contract>` is `PerpFactory`; otherwise deploy the selected contract. |
-| `just deploy-and-broadcast <contract> <chain> [args...]` | Run `deploy` with `--broadcast`. |
+| `just deploy <chain> [flags...]` | Deploy the full protocol through `script/Deploy.s.sol`. |
+| `just deploy-and-broadcast <chain> [flags...]` | Run `deploy` with `--broadcast`. |
 
-Put positional constructor arguments before Foundry flags, or use `--constructor-args` /
-`--constructor-args-path`. The default keystore is `devKey`; pass `--account`, `--private-key`,
+The default keystore is `devKey`; pass `--account`, `--private-key`,
 `--ledger`, or other Foundry wallet flags to select another wallet.
-
-For contracts with linked libraries, such as `Perp`, pass `--libraries path:Library:address` for each
-deployed library. Protocol and combined deployment scripts deploy their libraries automatically.
 
 ```sh
 cast wallet import devKey --interactive
-just deploy PerpFactory arbitrum-sepolia
-just deploy-and-broadcast PerpFactory arbitrum-sepolia --verify
-just deploy src/ModuleRegistry.sol:ModuleRegistry arbitrum-sepolia <owner>
+just deploy arbitrum-sepolia
+just deploy-and-broadcast arbitrum-sepolia --verify
 ```
 
 Protocol module parameters are defined in `script/Deploy.s.sol`.
@@ -63,27 +58,13 @@ market upgrades are separate transactions, even when run through one combined co
 Solidity scripts live in `script/` and can also be called with `forge script`;
 `UpgradePerpProxy.deployAndUpgrade` requires `--ffi`.
 
-### Storage layouts
+For direct Forge calls, first generate the configuration for the target chain through a Just deployment
+simulation, then pass `--remappings deploy-config/=cache/deploy-config/`. An RPC URL alone does not select
+the deployment addresses: Foundry otherwise uses the local/test defaults in
+`src/config/ExternalAddresses.sol`, whose USDC address is used by the test-token fixtures rather than
+the network USDC addresses in `.env.example`.
 
-| Command | Purpose |
-| --- | --- |
-| `just check-storage-layout` | Compare current Perp source against the deployed layout in `script/storage-layout/Perp.json`. Run before upgrading. |
-| `just storage-layout-snapshot` | Refresh the saved layout after deploying an implementation. |
-
-Before upgrading, verify that the target implementation matches the checked source and preserves
-storage. This check does not certify arbitrary deployed bytecode, fixed-slot state, or field semantics.
-Storage-layout validation is not a CI check.
-
-### Shared tooling
-
-| Script | Purpose |
-| --- | --- |
-| [`script/bash/pre-deploy.sh`](script/bash/pre-deploy.sh) | Load chain configuration, generate deployment addresses, and run the requested Forge operation for the Just recipes. |
-| [`script/js/check-storage-layout.js`](script/js/check-storage-layout.js) | Compare storage layouts and return `0x01` on success for the upgrade script's FFI check. |
-
-Deployment recipes generate `cache/deploy-config/ExternalAddresses.sol` from the selected chain's
-environment variables and remap `deploy-config/` to it. The checked-in address file contains local/test
-defaults.
+See the `justfile` for storage-layout commands, snapshot maintenance, and shared deployment tooling.
 
 ### Development
 
