@@ -16,9 +16,9 @@ import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/Pool
 /// the guard hook, so pool liquidity and price can only change through a Perp path that updates the
 /// capacity ledgers.
 contract PoolIntruder is IUnlockCallback {
-    uint8 public constant ADD_LIQUIDITY = 0;
-    uint8 public constant REMOVE_LIQUIDITY = 1;
-    uint8 public constant SWAP = 2;
+    uint8 internal constant ADD_LIQUIDITY = 0;
+    uint8 internal constant REMOVE_LIQUIDITY = 1;
+    uint8 internal constant SWAP = 2;
     PoolKey internal key;
 
     constructor(PoolKey memory key_) {
@@ -50,7 +50,7 @@ contract PerpGuardHookTest is Base {
     uint8 internal constant SWAP = 2;
     uint8 internal constant DONATE = 3;
 
-    PoolIntruder public intruder;
+    PoolIntruder internal intruder;
 
     function setUp() public override {
         super.setUp();

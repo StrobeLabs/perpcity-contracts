@@ -9,7 +9,7 @@ import {Errors} from "src/libraries/Errors.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 
 contract BeaconIndexTest is Base {
-    ConfigurableBeacon public beacon;
+    ConfigurableBeacon internal beacon;
 
     function setUp() public override {
         super.setUp();

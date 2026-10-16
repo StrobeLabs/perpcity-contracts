@@ -55,6 +55,16 @@ contract SwapFeeSolvencyTest is Test {
         harness = new SwapFeeSolvencyHarness();
     }
 
+    /// @dev M-05 regression: an inconsistent state where the live-claim debit exceeds tracked
+    /// margin must revert, not silently wrap the socialization denominator.
+    function test_removeSwapFees_RevertsOnUnderflow() public {
+        harness.seed(0, 100);
+        SwapResult memory sr;
+        sr.feeFundFeeAmt = 101;
+        vm.expectRevert(stdError.arithmeticError);
+        harness.removeSwapFeesFromMargin(sr);
+    }
+
     function test_accrueSwapFees_NoBadDebt_DebitsNominalFees() public {
         harness.seed(0, 1000e6);
         SwapResult memory sr = harness.accrueAndRemove(VOLUME, PROTOCOL_FEE, CREATOR_FEE, INSURANCE_FEE);
@@ -99,15 +109,5 @@ contract SwapFeeSolvencyTest is Test {
         SolvencyState memory solvency = harness.solvencyState();
         assertEq(solvency.totalMargin, 1000, "margin untouched, not wrapped");
         assertEq(solvency.badDebt, 1e12 - NOMINAL_FEES);
-    }
-
-    /// @dev M-05 regression: an inconsistent state where the live-claim debit exceeds tracked
-    /// margin must revert, not silently wrap the socialization denominator.
-    function test_removeSwapFees_RevertsOnUnderflow() public {
-        harness.seed(0, 100);
-        SwapResult memory sr;
-        sr.feeFundFeeAmt = 101;
-        vm.expectRevert(stdError.arithmeticError);
-        harness.removeSwapFeesFromMargin(sr);
     }
 }

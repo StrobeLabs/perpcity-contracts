@@ -18,7 +18,7 @@ contract WithdrawalFlowsTest is Base {
     uint128 internal constant CAPACITY = 50e6;
     uint48 internal constant WINDOW = 1 days;
 
-    WithdrawalController public controller;
+    WithdrawalController internal controller;
 
     function setUp() public override {
         super.setUp();
@@ -176,6 +176,11 @@ contract WithdrawalFlowsTest is Base {
 
     /* GUARDIAN ADJUSTMENT & ROTATION */
 
+    function test_setWithdrawalController_Reverts_NotGovernor() public {
+        // the owner restricts, the governor rotates
+        expectRevert_NotGovernor(abi.encodeCall(Perp.setWithdrawalController, (address(1))));
+    }
+
     /// @dev A reduced claim's removed amount goes to the current market owner, who routes it to the affected
     /// users or a distributor - it is deliberately not socialized into the market automatically.
     function test_reduceClaim_PaysRemovedAmountToMarketOwner() public {
@@ -219,12 +224,6 @@ contract WithdrawalFlowsTest is Base {
         uint256 balanceBefore = USDC.balanceOf(users.taker1);
         oldController.release(1);
         assertEq(USDC.balanceOf(users.taker1), balanceBefore + 1e6, "old claims release from the old controller");
-    }
-
-    function test_setWithdrawalController_Reverts_NotGovernor() public {
-        vm.prank(users.perpOwner); // the owner restricts, the governor rotates
-        vm.expectRevert(Errors.NotGovernor.selector);
-        perp.setWithdrawalController(address(1));
     }
 
     function test_setGovernor_HandsOffDelayedAuthority() public {

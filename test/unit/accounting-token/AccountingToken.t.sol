@@ -7,8 +7,8 @@ import {AccountingToken} from "src/AccountingToken.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 
 contract AccountingTokenTest is Base {
-    AccountingToken public currency0;
-    AccountingToken public currency1;
+    AccountingToken internal currency0;
+    AccountingToken internal currency1;
 
     function setUp() public override {
         super.setUp();

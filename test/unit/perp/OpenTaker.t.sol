@@ -19,7 +19,7 @@ contract OpenTakerTest is Base {
     using FixedPointMathLib for *;
     using SafeCastLib for *;
 
-    Position public maker1;
+    Position internal maker1;
     bytes32 internal constant RATES_AND_EMAS_REFRESHED_TOPIC =
         keccak256("RatesAndEmasRefreshed((int88,uint64,uint64,uint40,uint256),uint128,(uint128,uint128))");
 
@@ -32,90 +32,6 @@ contract OpenTakerTest is Base {
         deal(USDC, users.taker2, TAKER_2_MARGIN);
     }
 
-    function test_openTaker() public {
-        Cumulatives memory cumlsBefore1 = cumulatives(perp);
-        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = fees.fees(0, PricePair(0, 0), PricePair(0, 0));
-        OpenTakerParams memory params1 = taker1Params();
-
-        // open taker 1
-        uint256 gasBefore1 = gasleft();
-        vm.prank(users.taker1);
-        uint256 posId1 = perp.openTaker(params1);
-        uint256 gasAfter1 = gasleft();
-        console2.log("openTaker 1 gas used", gasBefore1 - gasAfter1);
-
-        // position details (taker 1)
-        Position memory taker1 = position(perp, posId1);
-        FeeAmts memory taker1FeeAmts = feeAmts(taker1, creatorFee, insuranceFee, lpFee);
-        assertEq(perp.positionOwner(posId1), users.taker1);
-        assertEq(taker1.margin, TAKER_1_MARGIN - taker1FeeAmts.totalFee);
-        assertEq(taker1.delta.amount0(), TAKER_1_PERP_DELTA);
-        assertLt(taker1.delta.amount1(), 0);
-        assertGe(taker1.lastCumlFundingX96, cumlsBefore1.fundingX96);
-
-        // taker details (taker 1)
-        Taker memory taker1Details = takerDetails(perp, posId1);
-        assertGe(taker1Details.lastUtilPaymentsX96, cumlsBefore1.longUtilPaymentsX96);
-        assertGe(taker1Details.lastReserveUtilPaymentsX96, cumlsBefore1.longReserveUtilPaymentsX96);
-
-        // perp last touch timestamp
-        assertEq(perp.rates().lastTouch, block.timestamp);
-
-        // perp state
-        OpenInterest memory oi1 = perp.openInterest();
-        assertEq(oi1.long, TAKER_1_PERP_DELTA.toUint256().toUint128());
-        assertEq(oi1.short, 0);
-        assertEq(perp.solvencyState().totalMargin, maker1.margin + taker1.margin + taker1FeeAmts.lpFee);
-        FeeFund memory feeFund1 = perp.feeFund();
-        assertEq(feeFund1.insurance, taker1FeeAmts.insuranceFee);
-        assertEq(feeFund1.creatorFees, taker1FeeAmts.creatorFee);
-        assertEq(feeFund1.protocolFees, taker1FeeAmts.protocolFee);
-        (,, uint256 ammPriceX96_1,) = perp.poolState();
-        assertGt(ammPriceX96_1, INITIAL_INDEX);
-
-        Cumulatives memory cumlsBefore2 = cumulatives(perp);
-        OpenTakerParams memory params2 = taker2Params();
-
-        // open taker 2
-        uint256 gasBefore2 = gasleft();
-        vm.prank(users.taker2);
-        uint256 posId2 = perp.openTaker(params2);
-        uint256 gasAfter2 = gasleft();
-        console2.log("openTaker 2 gas used", gasBefore2 - gasAfter2);
-
-        // position details (taker 2)
-        Position memory taker2 = position(perp, posId2);
-        assertEq(perp.positionOwner(posId2), users.taker2);
-        FeeAmts memory taker2FeeAmts = feeAmts(taker2, creatorFee, insuranceFee, lpFee);
-        assertEq(taker2.margin, TAKER_2_MARGIN - taker2FeeAmts.totalFee);
-        assertEq(taker2.delta.amount0(), TAKER_2_PERP_DELTA);
-        assertGt(taker2.delta.amount1(), 0);
-        assertGe(taker2.lastCumlFundingX96, cumlsBefore2.fundingX96);
-
-        // taker details (taker 2)
-        Taker memory taker2Details = takerDetails(perp, posId2);
-        assertGe(taker2Details.lastUtilPaymentsX96, cumlsBefore2.shortUtilPaymentsX96);
-        assertGe(taker2Details.lastReserveUtilPaymentsX96, cumlsBefore2.shortReserveUtilPaymentsX96);
-
-        // perp last touch timestamp
-        assertEq(perp.rates().lastTouch, block.timestamp);
-
-        // perp state
-        OpenInterest memory oi2 = perp.openInterest();
-        assertEq(oi2.long, TAKER_1_PERP_DELTA.abs().toUint128());
-        assertEq(oi2.short, TAKER_2_PERP_DELTA.abs().toUint128());
-        assertEq(
-            perp.solvencyState().totalMargin,
-            maker1.margin + taker1.margin + taker1FeeAmts.lpFee + taker2.margin + taker2FeeAmts.lpFee
-        );
-        FeeFund memory feeFund2 = perp.feeFund();
-        assertEq(feeFund2.insurance, taker1FeeAmts.insuranceFee + taker2FeeAmts.insuranceFee);
-        assertEq(feeFund2.creatorFees, taker1FeeAmts.creatorFee + taker2FeeAmts.creatorFee);
-        assertEq(feeFund2.protocolFees, taker1FeeAmts.protocolFee + taker2FeeAmts.protocolFee);
-        (,, uint256 ammPriceX96_2,) = perp.poolState();
-        assertApproxEqRel(ammPriceX96_2, INITIAL_INDEX, 1); // 1 / (1e16) % delta
-    }
-
     function test_openTaker_Reverts_DeadlineExpired() public {
         OpenTakerParams memory params = taker1Params();
         params.deadline = 0;
@@ -125,15 +41,6 @@ contract OpenTakerTest is Base {
         assertEq(perp.nextPosId(), 2);
     }
 
-    function test_openTaker_DeadlineEqualsBlockTimestamp() public {
-        OpenTakerParams memory params = taker1Params();
-        params.deadline = uint64(block.timestamp);
-        vm.prank(users.taker1);
-        uint256 posId = perp.openTaker(params);
-        assertEq(perp.positionOwner(posId), users.taker1);
-        assertEq(perp.nextPosId(), 3);
-    }
-
     function test_openTaker_Reverts_MarginTooHigh() public {
         OpenTakerParams memory params = taker1Params();
         params.margin = uint128(type(int128).max) + 1;
@@ -141,58 +48,6 @@ contract OpenTakerTest is Base {
         vm.expectRevert(Errors.MarginTooHigh.selector);
         vm.prank(users.taker1);
         perp.openTaker(params);
-    }
-
-    function test_openTaker_AfterIdle_StoresPreSwapEma() public {
-        (,, uint256 ammPriceBefore,) = perp.poolState();
-
-        vm.warp(block.timestamp + 30 days);
-        OpenTakerParams memory params = taker1Params();
-        params.deadline = uint64(block.timestamp + EXPIRE_AFTER);
-        vm.recordLogs();
-
-        vm.prank(users.taker1);
-        perp.openTaker(params);
-
-        (,, uint256 ammPriceAfter,) = perp.poolState();
-        assertGt(ammPriceAfter, ammPriceBefore);
-
-        PricePair memory refreshedEmas;
-        Vm.Log[] memory entries = vm.getRecordedLogs();
-        for (uint256 i = 0; i < entries.length; i++) {
-            if (entries[i].topics[0] == RATES_AND_EMAS_REFRESHED_TOPIC) {
-                (,, refreshedEmas) = abi.decode(entries[i].data, (Rates, uint128, PricePair));
-            }
-        }
-
-        assertEq(refreshedEmas.ammPrice, ammPriceBefore.toUint128());
-        assertEq(refreshedEmas.index, uint128(INITIAL_INDEX));
-    }
-
-    function test_touch_AfterBeaconMove_AccruesUtilWithLastMark() public {
-        openTaker1();
-
-        Rates memory ratesBefore = perp.rates();
-        Cumulatives memory cumlsBefore = cumulatives(perp);
-        uint256 newIndex = INITIAL_INDEX * 2;
-
-        updateBeacon(newIndex);
-        skip(1 hours);
-        perp.touch();
-
-        Cumulatives memory cumlsAfter = cumulatives(perp);
-        Rates memory ratesAfter = perp.rates();
-        uint256 dtDays = uint256(1 hours).fullMulDiv(Q96, ONE_DAY);
-        uint256 expectedLongUtilAccrued =
-            ratesBefore.longUtilFeePerDay.mulWad(dtDays.fullMulDiv(ratesBefore.lastMark, Q96));
-        uint256 expectedShortUtilAccrued =
-            ratesBefore.shortUtilFeePerDay.mulWad(dtDays.fullMulDiv(ratesBefore.lastMark, Q96));
-        uint256 currentMarkAccrued = ratesBefore.longUtilFeePerDay.mulWad(dtDays.fullMulDiv(ratesAfter.lastMark, Q96));
-
-        assertEq(cumlsAfter.longUtilPaymentsX96 - cumlsBefore.longUtilPaymentsX96, expectedLongUtilAccrued);
-        assertEq(cumlsAfter.shortUtilPaymentsX96 - cumlsBefore.shortUtilPaymentsX96, expectedShortUtilAccrued);
-        assertGt(ratesAfter.lastMark, ratesBefore.lastMark);
-        assertGt(currentMarkAccrued, expectedLongUtilAccrued);
     }
 
     function test_openTaker_Reverts_MarginTooLow() public {
@@ -283,6 +138,151 @@ contract OpenTakerTest is Base {
         vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(users.taker2);
         perp.openTaker(params2);
+    }
+
+    function test_openTaker() public {
+        Cumulatives memory cumlsBefore1 = cumulatives(perp);
+        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = fees.fees(0, PricePair(0, 0), PricePair(0, 0));
+        OpenTakerParams memory params1 = taker1Params();
+
+        // open taker 1
+        uint256 gasBefore1 = gasleft();
+        vm.prank(users.taker1);
+        uint256 posId1 = perp.openTaker(params1);
+        uint256 gasAfter1 = gasleft();
+        console2.log("openTaker 1 gas used", gasBefore1 - gasAfter1);
+
+        // position details (taker 1)
+        Position memory taker1 = position(perp, posId1);
+        FeeAmts memory taker1FeeAmts = feeAmts(taker1, creatorFee, insuranceFee, lpFee);
+        assertEq(perp.positionOwner(posId1), users.taker1);
+        assertEq(taker1.margin, TAKER_1_MARGIN - taker1FeeAmts.totalFee);
+        assertEq(taker1.delta.amount0(), TAKER_1_PERP_DELTA);
+        assertLt(taker1.delta.amount1(), 0);
+        assertGe(taker1.lastCumlFundingX96, cumlsBefore1.fundingX96);
+
+        // taker details (taker 1)
+        Taker memory taker1Details = takerDetails(perp, posId1);
+        assertGe(taker1Details.lastUtilPaymentsX96, cumlsBefore1.longUtilPaymentsX96);
+        assertGe(taker1Details.lastReserveUtilPaymentsX96, cumlsBefore1.longReserveUtilPaymentsX96);
+
+        // perp last touch timestamp
+        assertEq(perp.rates().lastTouch, block.timestamp);
+
+        // perp state
+        OpenInterest memory oi1 = perp.openInterest();
+        assertEq(oi1.long, TAKER_1_PERP_DELTA.toUint256().toUint128());
+        assertEq(oi1.short, 0);
+        assertEq(perp.solvencyState().totalMargin, maker1.margin + taker1.margin + taker1FeeAmts.lpFee);
+        FeeFund memory feeFund1 = perp.feeFund();
+        assertEq(feeFund1.insurance, taker1FeeAmts.insuranceFee);
+        assertEq(feeFund1.creatorFees, taker1FeeAmts.creatorFee);
+        assertEq(feeFund1.protocolFees, taker1FeeAmts.protocolFee);
+        (,, uint256 ammPriceX96_1,) = perp.poolState();
+        assertGt(ammPriceX96_1, INITIAL_INDEX);
+
+        Cumulatives memory cumlsBefore2 = cumulatives(perp);
+        OpenTakerParams memory params2 = taker2Params();
+
+        // open taker 2
+        uint256 gasBefore2 = gasleft();
+        vm.prank(users.taker2);
+        uint256 posId2 = perp.openTaker(params2);
+        uint256 gasAfter2 = gasleft();
+        console2.log("openTaker 2 gas used", gasBefore2 - gasAfter2);
+
+        // position details (taker 2)
+        Position memory taker2 = position(perp, posId2);
+        assertEq(perp.positionOwner(posId2), users.taker2);
+        FeeAmts memory taker2FeeAmts = feeAmts(taker2, creatorFee, insuranceFee, lpFee);
+        assertEq(taker2.margin, TAKER_2_MARGIN - taker2FeeAmts.totalFee);
+        assertEq(taker2.delta.amount0(), TAKER_2_PERP_DELTA);
+        assertGt(taker2.delta.amount1(), 0);
+        assertGe(taker2.lastCumlFundingX96, cumlsBefore2.fundingX96);
+
+        // taker details (taker 2)
+        Taker memory taker2Details = takerDetails(perp, posId2);
+        assertGe(taker2Details.lastUtilPaymentsX96, cumlsBefore2.shortUtilPaymentsX96);
+        assertGe(taker2Details.lastReserveUtilPaymentsX96, cumlsBefore2.shortReserveUtilPaymentsX96);
+
+        // perp last touch timestamp
+        assertEq(perp.rates().lastTouch, block.timestamp);
+
+        // perp state
+        OpenInterest memory oi2 = perp.openInterest();
+        assertEq(oi2.long, TAKER_1_PERP_DELTA.abs().toUint128());
+        assertEq(oi2.short, TAKER_2_PERP_DELTA.abs().toUint128());
+        assertEq(
+            perp.solvencyState().totalMargin,
+            maker1.margin + taker1.margin + taker1FeeAmts.lpFee + taker2.margin + taker2FeeAmts.lpFee
+        );
+        FeeFund memory feeFund2 = perp.feeFund();
+        assertEq(feeFund2.insurance, taker1FeeAmts.insuranceFee + taker2FeeAmts.insuranceFee);
+        assertEq(feeFund2.creatorFees, taker1FeeAmts.creatorFee + taker2FeeAmts.creatorFee);
+        assertEq(feeFund2.protocolFees, taker1FeeAmts.protocolFee + taker2FeeAmts.protocolFee);
+        (,, uint256 ammPriceX96_2,) = perp.poolState();
+        assertApproxEqRel(ammPriceX96_2, INITIAL_INDEX, 1); // 1 / (1e16) % delta
+    }
+
+    function test_openTaker_DeadlineEqualsBlockTimestamp() public {
+        OpenTakerParams memory params = taker1Params();
+        params.deadline = uint64(block.timestamp);
+        vm.prank(users.taker1);
+        uint256 posId = perp.openTaker(params);
+        assertEq(perp.positionOwner(posId), users.taker1);
+        assertEq(perp.nextPosId(), 3);
+    }
+
+    function test_openTaker_AfterIdle_StoresPreSwapEma() public {
+        (,, uint256 ammPriceBefore,) = perp.poolState();
+
+        vm.warp(block.timestamp + 30 days);
+        OpenTakerParams memory params = taker1Params();
+        params.deadline = uint64(block.timestamp + EXPIRE_AFTER);
+        vm.recordLogs();
+
+        vm.prank(users.taker1);
+        perp.openTaker(params);
+
+        (,, uint256 ammPriceAfter,) = perp.poolState();
+        assertGt(ammPriceAfter, ammPriceBefore);
+
+        PricePair memory refreshedEmas;
+        Vm.Log[] memory entries = vm.getRecordedLogs();
+        for (uint256 i = 0; i < entries.length; i++) {
+            if (entries[i].topics[0] == RATES_AND_EMAS_REFRESHED_TOPIC) {
+                (,, refreshedEmas) = abi.decode(entries[i].data, (Rates, uint128, PricePair));
+            }
+        }
+
+        assertEq(refreshedEmas.ammPrice, ammPriceBefore.toUint128());
+        assertEq(refreshedEmas.index, uint128(INITIAL_INDEX));
+    }
+
+    function test_touch_AfterBeaconMove_AccruesUtilWithLastMark() public {
+        openTaker1();
+
+        Rates memory ratesBefore = perp.rates();
+        Cumulatives memory cumlsBefore = cumulatives(perp);
+        uint256 newIndex = INITIAL_INDEX * 2;
+
+        updateBeacon(newIndex);
+        skip(1 hours);
+        perp.touch();
+
+        Cumulatives memory cumlsAfter = cumulatives(perp);
+        Rates memory ratesAfter = perp.rates();
+        uint256 dtDays = uint256(1 hours).fullMulDiv(Q96, ONE_DAY);
+        uint256 expectedLongUtilAccrued =
+            ratesBefore.longUtilFeePerDay.mulWad(dtDays.fullMulDiv(ratesBefore.lastMark, Q96));
+        uint256 expectedShortUtilAccrued =
+            ratesBefore.shortUtilFeePerDay.mulWad(dtDays.fullMulDiv(ratesBefore.lastMark, Q96));
+        uint256 currentMarkAccrued = ratesBefore.longUtilFeePerDay.mulWad(dtDays.fullMulDiv(ratesAfter.lastMark, Q96));
+
+        assertEq(cumlsAfter.longUtilPaymentsX96 - cumlsBefore.longUtilPaymentsX96, expectedLongUtilAccrued);
+        assertEq(cumlsAfter.shortUtilPaymentsX96 - cumlsBefore.shortUtilPaymentsX96, expectedShortUtilAccrued);
+        assertGt(ratesAfter.lastMark, ratesBefore.lastMark);
+        assertGt(currentMarkAccrued, expectedLongUtilAccrued);
     }
 
     /// @dev Deposit is pulled before swap/limit/health, so those reverts must restore USDC and solvency.

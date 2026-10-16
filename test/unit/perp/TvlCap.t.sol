@@ -8,7 +8,6 @@ import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
-import {Ownable} from "solady/src/auth/Ownable.sol";
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
 
 /// @dev End-to-end enforcement of the per-market hard cap on accounted TVL: every fresh USDC ingress path
@@ -22,7 +21,7 @@ contract TvlCapTest is Base {
     uint256 internal constant TVL_CAP = 150e6;
     uint48 internal constant WINDOW = 1 days;
 
-    WithdrawalController public controller;
+    WithdrawalController internal controller;
 
     function setUp() public override {
         super.setUp();
@@ -99,14 +98,6 @@ contract TvlCapTest is Base {
         perp.openTaker(taker2Params());
     }
 
-    function test_openTaker_ExactlyAtCapSucceeds() public {
-        lowerCapTo(perp.accountedTvl() + TAKER_2_MARGIN);
-
-        openTaker2();
-
-        assertEq(perp.accountedTvl(), perp.tvlCap(), "market filled exactly to the cap");
-    }
-
     function test_adjustMakerDeposit_RevertsWhenCapExceeded() public {
         // use the full 40e6 headroom under the seeded cap: large enough that the admitted deposit
         // also clears the maker margin-ratio gate, so the success leg isolates the cap
@@ -162,6 +153,14 @@ contract TvlCapTest is Base {
         perp.donate(6e6);
         perp.donate(5e6); // the exact remaining headroom still fits
         vm.stopPrank();
+    }
+
+    function test_openTaker_ExactlyAtCapSucceeds() public {
+        lowerCapTo(perp.accountedTvl() + TAKER_2_MARGIN);
+
+        openTaker2();
+
+        assertEq(perp.accountedTvl(), perp.tvlCap(), "market filled exactly to the cap");
     }
 
     /* EGRESS AND RISK REDUCTION ARE NEVER BLOCKED */
@@ -285,8 +284,7 @@ contract TvlCapTest is Base {
     /* GOVERNANCE */
 
     function test_lowerTvlCap_OwnerOnlyAndMustDecrease() public {
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        perp.lowerTvlCap(1e6);
+        expectRevert_NotOwner(abi.encodeCall(Perp.lowerTvlCap, (1e6)));
 
         lowerCapTo(120e6);
         assertEq(perp.tvlCap(), 120e6);
@@ -305,8 +303,7 @@ contract TvlCapTest is Base {
         perp.adjustTaker(takerMarginParams(posIds.taker1, 1e6));
 
         uint256 raisedCap = perp.accountedTvl() + 50e6;
-        vm.expectRevert(Errors.NotGovernor.selector);
-        perp.setTvlCap(raisedCap);
+        expectRevert_NotGovernor(abi.encodeCall(Perp.setTvlCap, (raisedCap)));
 
         executeViaGovernor(address(perp), abi.encodeCall(Perp.setTvlCap, (raisedCap)));
         assertEq(perp.tvlCap(), raisedCap);

@@ -17,6 +17,51 @@ contract BackstopMakerTest is Base {
         openMaker1();
     }
 
+    function test_backstopMaker_Reverts_DeadlineExpired() public {
+        vm.expectRevert(Errors.DeadlineExpired.selector);
+        vm.prank(users.backstopper);
+        perp.backstopMaker(posIds.maker1, BACKSTOP_MARGIN, users.positionRecipient, 0);
+        assertEq(perp.positionOwner(posIds.maker1), users.maker1);
+    }
+
+    function test_backstopMaker_Reverts_NonMakerPosition() public {
+        openTaker1();
+
+        vm.expectRevert(Errors.NonMakerPosition.selector);
+        vm.prank(users.backstopper);
+        perp.backstopMaker(posIds.taker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
+    }
+
+    function test_backstopMaker_Reverts_ZeroAddress() public {
+        vm.expectRevert(Errors.ZeroAddress.selector);
+        vm.prank(users.backstopper);
+        perp.backstopMaker(posIds.maker1, BACKSTOP_MARGIN, address(0), EXPIRE_AFTER);
+    }
+
+    function test_backstopMaker_Reverts_MarginTooHigh() public {
+        vm.expectRevert(Errors.MarginTooHigh.selector);
+        perp.backstopMaker(posIds.maker1, uint128(type(int128).max) + 1, users.positionRecipient, EXPIRE_AFTER);
+    }
+
+    function test_backstopMaker_Reverts_NotLiquidatable() public {
+        vm.expectRevert(Errors.NotLiquidatable.selector);
+        vm.prank(users.backstopper);
+        perp.backstopMaker(posIds.maker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
+    }
+
+    function test_backstopMaker_Reverts_MarginRatioTooLow() public {
+        uint128 insufficentMargin = 1e6;
+        deal(USDC, users.backstopper, insufficentMargin);
+
+        openTaker1();
+
+        moveIndexAndSettle(perp, INITIAL_INDEX * 3 / 2, 1 weeks);
+
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
+        vm.prank(users.backstopper);
+        perp.backstopMaker(posIds.maker1, insufficentMargin, users.positionRecipient, EXPIRE_AFTER);
+    }
+
     function test_backstopMaker() public {
         deal(USDC, users.backstopper, BACKSTOP_MARGIN);
         uint256 backstopperBalanceBefore = USDC.balanceOf(users.backstopper);
@@ -58,13 +103,6 @@ contract BackstopMakerTest is Base {
         perp.adjustMaker(makerMarginParams(posIds.maker1, marginDelta));
     }
 
-    function test_backstopMaker_Reverts_DeadlineExpired() public {
-        vm.expectRevert(Errors.DeadlineExpired.selector);
-        vm.prank(users.backstopper);
-        perp.backstopMaker(posIds.maker1, BACKSTOP_MARGIN, users.positionRecipient, 0);
-        assertEq(perp.positionOwner(posIds.maker1), users.maker1);
-    }
-
     function test_backstopMaker_DeadlineEqualsBlockTimestamp() public {
         openTaker1();
 
@@ -75,43 +113,5 @@ contract BackstopMakerTest is Base {
         perp.backstopMaker(posIds.maker1, BACKSTOP_MARGIN, users.positionRecipient, uint64(block.timestamp));
 
         assertEq(perp.positionOwner(posIds.maker1), users.positionRecipient);
-    }
-
-    function test_backstopMaker_Reverts_NonMakerPosition() public {
-        openTaker1();
-
-        vm.expectRevert(Errors.NonMakerPosition.selector);
-        vm.prank(users.backstopper);
-        perp.backstopMaker(posIds.taker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
-    }
-
-    function test_backstopMaker_Reverts_ZeroAddress() public {
-        vm.expectRevert(Errors.ZeroAddress.selector);
-        vm.prank(users.backstopper);
-        perp.backstopMaker(posIds.maker1, BACKSTOP_MARGIN, address(0), EXPIRE_AFTER);
-    }
-
-    function test_backstopMaker_Reverts_MarginTooHigh() public {
-        vm.expectRevert(Errors.MarginTooHigh.selector);
-        perp.backstopMaker(posIds.maker1, uint128(type(int128).max) + 1, users.positionRecipient, EXPIRE_AFTER);
-    }
-
-    function test_backstopMaker_Reverts_NotLiquidatable() public {
-        vm.expectRevert(Errors.NotLiquidatable.selector);
-        vm.prank(users.backstopper);
-        perp.backstopMaker(posIds.maker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
-    }
-
-    function test_backstopMaker_Reverts_MarginRatioTooLow() public {
-        uint128 insufficentMargin = 1e6;
-        deal(USDC, users.backstopper, insufficentMargin);
-
-        openTaker1();
-
-        moveIndexAndSettle(perp, INITIAL_INDEX * 3 / 2, 1 weeks);
-
-        vm.expectRevert(Errors.MarginRatioTooLow.selector);
-        vm.prank(users.backstopper);
-        perp.backstopMaker(posIds.maker1, insufficentMargin, users.positionRecipient, EXPIRE_AFTER);
     }
 }

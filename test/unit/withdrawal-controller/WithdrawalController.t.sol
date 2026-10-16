@@ -70,13 +70,6 @@ contract WithdrawalControllerTest is Base {
 
     /* TOKEN BUCKET */
 
-    function test_requestPayout_InstantConsumesCapacity() public {
-        vm.expectEmit(address(controller));
-        emit IWithdrawalController.InstantPayout(RECIPIENT, 30e6, CAPACITY - 30e6);
-        assertTrue(requestAsPerp(RECIPIENT, 30e6));
-        assertEq(rateLimit().available, CAPACITY - 30e6);
-    }
-
     function test_requestPayout_Reverts_ZeroRecipient() public {
         vm.prank(address(perp));
         vm.expectRevert(Errors.ZeroAddress.selector);
@@ -86,6 +79,32 @@ contract WithdrawalControllerTest is Base {
     function test_requestPayout_Reverts_NotPerp() public {
         vm.expectRevert(Errors.NotPerp.selector);
         controller.requestPayout(RECIPIENT, 1e6);
+    }
+
+    /// @dev Tightening may hold either value steady, but never raise one - that is the timelocked path.
+    function test_lowerRateLimit_Reverts_WhenEitherValueIncreases() public {
+        vm.prank(GUARDIAN);
+        vm.expectRevert(Errors.AmountNotDecreased.selector);
+        controller.lowerRateLimit(CAPACITY + 1, REFILL);
+
+        vm.prank(GUARDIAN);
+        vm.expectRevert(Errors.AmountNotDecreased.selector);
+        controller.lowerRateLimit(CAPACITY, REFILL + 1);
+
+        vm.prank(GUARDIAN);
+        controller.lowerRateLimit(CAPACITY, REFILL); // holding both steady is a no-op tighten
+    }
+
+    function test_setRateLimit_Reverts_NotGovernor() public {
+        vm.expectRevert(Errors.NotGovernor.selector);
+        controller.setRateLimit(200e6, REFILL);
+    }
+
+    function test_requestPayout_InstantConsumesCapacity() public {
+        vm.expectEmit(address(controller));
+        emit IWithdrawalController.InstantPayout(RECIPIENT, 30e6, CAPACITY - 30e6);
+        assertTrue(requestAsPerp(RECIPIENT, 30e6));
+        assertEq(rateLimit().available, CAPACITY - 30e6);
     }
 
     function test_requestPayout_QueuesFullAmountWithoutPartialConsumption() public {
@@ -162,25 +181,6 @@ contract WithdrawalControllerTest is Base {
         assertFalse(requestAsPerp(RECIPIENT, 1), "zero refill accrues nothing");
     }
 
-    /// @dev Tightening may hold either value steady, but never raise one - that is the timelocked path.
-    function test_lowerRateLimit_Reverts_WhenEitherValueIncreases() public {
-        vm.prank(GUARDIAN);
-        vm.expectRevert(Errors.AmountNotDecreased.selector);
-        controller.lowerRateLimit(CAPACITY + 1, REFILL);
-
-        vm.prank(GUARDIAN);
-        vm.expectRevert(Errors.AmountNotDecreased.selector);
-        controller.lowerRateLimit(CAPACITY, REFILL + 1);
-
-        vm.prank(GUARDIAN);
-        controller.lowerRateLimit(CAPACITY, REFILL); // holding both steady is a no-op tighten
-    }
-
-    function test_setRateLimit_Reverts_NotGovernor() public {
-        vm.expectRevert(Errors.NotGovernor.selector);
-        controller.setRateLimit(200e6, REFILL);
-    }
-
     function test_setRateLimit_RefreshesWithOldRateFirst() public {
         assertTrue(requestAsPerp(RECIPIENT, 90e6)); // available: 10e6, old refill 1e6/s
 
@@ -196,21 +196,6 @@ contract WithdrawalControllerTest is Base {
     }
 
     /* CLAIM LIFECYCLE */
-
-    function test_release_AfterWindow() public {
-        vm.prank(GUARDIAN);
-        controller.lowerRateLimit(0, 0);
-        requestAsPerp(RECIPIENT, 50e6);
-
-        skip(WINDOW);
-        vm.expectEmit(address(controller));
-        emit IWithdrawalController.ClaimReleased(1, RECIPIENT, 50e6);
-        controller.release(1);
-
-        assertEq(USDC.balanceOf(RECIPIENT), 50e6);
-        assertEq(controller.totalReserved(), 0);
-        assertEq(uint8(claim(1).status), uint8(ClaimStatus.Completed));
-    }
 
     function test_release_Reverts_ClaimNotReady() public {
         vm.prank(GUARDIAN);
@@ -231,18 +216,6 @@ contract WithdrawalControllerTest is Base {
 
         vm.expectRevert(Errors.ClaimNotPending.selector);
         controller.release(1);
-    }
-
-    function test_release_LargerThanBucketCapacity_DoesNotTouchBucket() public {
-        requestAsPerp(RECIPIENT, 500e6); // exceeds bucket -> queued
-        uint128 availableBefore = rateLimit().available;
-
-        skip(WINDOW);
-        controller.release(1);
-
-        assertEq(USDC.balanceOf(RECIPIENT), 500e6, "queued claim releases in full regardless of bucket capacity");
-        (, uint128 availableAfter,,) = controller.rateLimit();
-        assertEq(availableAfter, availableBefore, "release consumes no bucket capacity");
     }
 
     function test_release_Reverts_ReleasesArePaused() public {
@@ -273,7 +246,68 @@ contract WithdrawalControllerTest is Base {
         controller.release(1);
     }
 
+    function test_release_AfterWindow() public {
+        vm.prank(GUARDIAN);
+        controller.lowerRateLimit(0, 0);
+        requestAsPerp(RECIPIENT, 50e6);
+
+        skip(WINDOW);
+        vm.expectEmit(address(controller));
+        emit IWithdrawalController.ClaimReleased(1, RECIPIENT, 50e6);
+        controller.release(1);
+
+        assertEq(USDC.balanceOf(RECIPIENT), 50e6);
+        assertEq(controller.totalReserved(), 0);
+        assertEq(uint8(claim(1).status), uint8(ClaimStatus.Completed));
+    }
+
+    function test_release_LargerThanBucketCapacity_DoesNotTouchBucket() public {
+        requestAsPerp(RECIPIENT, 500e6); // exceeds bucket -> queued
+        uint128 availableBefore = rateLimit().available;
+
+        skip(WINDOW);
+        controller.release(1);
+
+        assertEq(USDC.balanceOf(RECIPIENT), 500e6, "queued claim releases in full regardless of bucket capacity");
+        (, uint128 availableAfter,,) = controller.rateLimit();
+        assertEq(availableAfter, availableBefore, "release consumes no bucket capacity");
+    }
+
     /* GUARDIAN CLAIM ADJUSTMENT */
+
+    function test_reduceClaim_Reverts_ClaimNotPaused() public {
+        vm.prank(GUARDIAN);
+        controller.lowerRateLimit(0, 0);
+        requestAsPerp(RECIPIENT, 50e6);
+
+        vm.prank(GUARDIAN);
+        vm.expectRevert(Errors.ClaimNotPaused.selector);
+        controller.reduceClaim(1, 20e6, bytes32(0));
+    }
+
+    function test_reduceClaim_Reverts_NotGuardian() public {
+        vm.prank(GUARDIAN);
+        controller.lowerRateLimit(0, 0);
+        requestAsPerp(RECIPIENT, 50e6);
+        vm.prank(GUARDIAN);
+        controller.pauseClaim(1);
+
+        vm.prank(RECIPIENT); // a non-owner cannot adjust claims
+        vm.expectRevert(Errors.NotGuardian.selector);
+        controller.reduceClaim(1, 20e6, bytes32(0));
+    }
+
+    function test_reduceClaim_Reverts_AmountNotDecreased() public {
+        vm.prank(GUARDIAN);
+        controller.lowerRateLimit(0, 0);
+        requestAsPerp(RECIPIENT, 50e6);
+        vm.prank(GUARDIAN);
+        controller.pauseClaim(1);
+
+        vm.prank(GUARDIAN);
+        vm.expectRevert(Errors.AmountNotDecreased.selector);
+        controller.reduceClaim(1, 50e6, bytes32(0)); // equal is not a decrease
+    }
 
     function test_reduceClaim_PaysRemovedAmountToMarketOwner() public {
         vm.prank(GUARDIAN);
@@ -315,41 +349,27 @@ contract WithdrawalControllerTest is Base {
         controller.release(1);
     }
 
-    function test_reduceClaim_Reverts_ClaimNotPaused() public {
-        vm.prank(GUARDIAN);
-        controller.lowerRateLimit(0, 0);
-        requestAsPerp(RECIPIENT, 50e6);
-
-        vm.prank(GUARDIAN);
-        vm.expectRevert(Errors.ClaimNotPaused.selector);
-        controller.reduceClaim(1, 20e6, bytes32(0));
-    }
-
-    function test_reduceClaim_Reverts_NotGuardian() public {
-        vm.prank(GUARDIAN);
-        controller.lowerRateLimit(0, 0);
-        requestAsPerp(RECIPIENT, 50e6);
-        vm.prank(GUARDIAN);
-        controller.pauseClaim(1);
-
-        vm.prank(RECIPIENT); // a non-owner cannot adjust claims
-        vm.expectRevert(Errors.NotGuardian.selector);
-        controller.reduceClaim(1, 20e6, bytes32(0));
-    }
-
-    function test_reduceClaim_Reverts_AmountNotDecreased() public {
-        vm.prank(GUARDIAN);
-        controller.lowerRateLimit(0, 0);
-        requestAsPerp(RECIPIENT, 50e6);
-        vm.prank(GUARDIAN);
-        controller.pauseClaim(1);
-
-        vm.prank(GUARDIAN);
-        vm.expectRevert(Errors.AmountNotDecreased.selector);
-        controller.reduceClaim(1, 50e6, bytes32(0)); // equal is not a decrease
-    }
-
     /* CHALLENGE WINDOW */
+
+    function test_increaseChallengeWindow_Reverts_WindowNotIncreased() public {
+        vm.prank(GUARDIAN);
+        vm.expectRevert(Errors.WindowNotIncreased.selector);
+        controller.increaseChallengeWindow(WINDOW);
+    }
+
+    function test_initialize_Reverts_ZeroWindow() public {
+        WithdrawalController fresh = new WithdrawalController();
+        vm.expectRevert(Errors.ZeroWindow.selector);
+        fresh.initialize(
+            address(perp), WithdrawalConfig({capacity: CAPACITY, refillPerSecond: REFILL, challengeWindow: 0})
+        );
+    }
+
+    function test_setChallengeWindow_Reverts_ZeroWindow() public {
+        vm.prank(GOVERNOR);
+        vm.expectRevert(Errors.ZeroWindow.selector);
+        controller.setChallengeWindow(0);
+    }
 
     function test_increaseChallengeWindow_RetroactiveToPendingClaims() public {
         vm.prank(GUARDIAN);
@@ -379,26 +399,6 @@ contract WithdrawalControllerTest is Base {
         vm.prank(GOVERNOR);
         controller.setChallengeWindow(1 hours);
         assertEq(controller.challengeWindow(), 1 hours);
-    }
-
-    function test_increaseChallengeWindow_Reverts_WindowNotIncreased() public {
-        vm.prank(GUARDIAN);
-        vm.expectRevert(Errors.WindowNotIncreased.selector);
-        controller.increaseChallengeWindow(WINDOW);
-    }
-
-    function test_initialize_Reverts_ZeroWindow() public {
-        WithdrawalController fresh = new WithdrawalController();
-        vm.expectRevert(Errors.ZeroWindow.selector);
-        fresh.initialize(
-            address(perp), WithdrawalConfig({capacity: CAPACITY, refillPerSecond: REFILL, challengeWindow: 0})
-        );
-    }
-
-    function test_setChallengeWindow_Reverts_ZeroWindow() public {
-        vm.prank(GOVERNOR);
-        vm.expectRevert(Errors.ZeroWindow.selector);
-        controller.setChallengeWindow(0);
     }
 
     /* ROLES & TIMELOCK */

@@ -18,7 +18,7 @@ import {SettableMarginRatios} from "../../utils/PerpTestModules.sol";
 contract AdjustmentGateTest is Base {
     using SafeTransferLib for address;
 
-    SettableMarginRatios public settableRatios;
+    SettableMarginRatios internal settableRatios;
 
     function setUp() public override {
         super.setUp();
@@ -97,6 +97,27 @@ contract AdjustmentGateTest is Base {
         perp.adjustTaker(takerMarginParams(posIds.taker1, -0.5e6));
     }
 
+    function test_adjustTaker_Reverts_MarginRatioTooLow_WhenPartialCloseWithdrawsBelowInitial() public {
+        openTaker1();
+        _raiseTakerInitAboveHealth();
+
+        // closing 25% while withdrawing is not a repair: the withdrawal must meet the live initial
+        // ratio, which this position does not
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
+        vm.prank(users.taker1);
+        perp.adjustTaker(
+            AdjustTakerParams({
+                posId: posIds.taker1,
+                marginDelta: -2e6,
+                perpDelta: -0.1e6,
+                amt1Limit: MIN_AMT1_OUT,
+                maxTotalFee: boundUSwapFee(-0.1e6),
+                reduceOnly: false,
+                deadline: EXPIRE_AFTER
+            })
+        );
+    }
+
     function test_adjustTaker_PartialCloseBelowInitial() public {
         openTaker1();
         _raiseTakerInitAboveHealth();
@@ -122,27 +143,6 @@ contract AdjustmentGateTest is Base {
 
         assertEq(position(perp, posIds.taker1).delta.amount0(), perpBefore - 0.02e6);
         assertFalse(perp.previewPosition(posIds.taker1).meetsInitialMargin, "repair does not require reaching initial");
-    }
-
-    function test_adjustTaker_Reverts_MarginRatioTooLow_WhenPartialCloseWithdrawsBelowInitial() public {
-        openTaker1();
-        _raiseTakerInitAboveHealth();
-
-        // closing 25% while withdrawing is not a repair: the withdrawal must meet the live initial
-        // ratio, which this position does not
-        vm.expectRevert(Errors.MarginRatioTooLow.selector);
-        vm.prank(users.taker1);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posIds.taker1,
-                marginDelta: -2e6,
-                perpDelta: -0.1e6,
-                amt1Limit: MIN_AMT1_OUT,
-                maxTotalFee: boundUSwapFee(-0.1e6),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
     }
 
     function test_adjustTaker_PartialCloseWithWithdrawalAboveInitial() public {
@@ -211,25 +211,6 @@ contract AdjustmentGateTest is Base {
         // the same open with real collateral covering the requirement passes
         params.margin = 9e6;
         openTaker(params);
-    }
-
-    function test_openTaker_AdverseExecutionBasisCounts() public {
-        // a short executed below a slightly raised mark carries ~2 USDC of adverse basis, which
-        // must reduce the opening equity even though margin alone would satisfy the requirement
-        updateBeacon(INITIAL_INDEX * 21 / 20);
-
-        OpenTakerParams memory params = OpenTakerParams({
-            holder: users.taker2,
-            margin: 6e6,
-            perpDelta: -0.8e6,
-            amt1Limit: MIN_AMT1_OUT,
-            maxTotalFee: boundUSwapFee(-0.8e6),
-            deadline: EXPIRE_AFTER
-        });
-        deal(USDC, users.taker2, 6e6);
-        vm.expectRevert(Errors.MarginRatioTooLow.selector);
-        vm.prank(users.taker2);
-        perp.openTaker(params);
     }
 
     function test_adjustTaker_Reverts_MarginRatioTooLow_WhenSplitOpenReusesEarlierBasis() public {
@@ -309,6 +290,25 @@ contract AdjustmentGateTest is Base {
         );
     }
 
+    function test_openTaker_AdverseExecutionBasisCounts() public {
+        // a short executed below a slightly raised mark carries ~2 USDC of adverse basis, which
+        // must reduce the opening equity even though margin alone would satisfy the requirement
+        updateBeacon(INITIAL_INDEX * 21 / 20);
+
+        OpenTakerParams memory params = OpenTakerParams({
+            holder: users.taker2,
+            margin: 6e6,
+            perpDelta: -0.8e6,
+            amt1Limit: MIN_AMT1_OUT,
+            maxTotalFee: boundUSwapFee(-0.8e6),
+            deadline: EXPIRE_AFTER
+        });
+        deal(USDC, users.taker2, 6e6);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
+        vm.prank(users.taker2);
+        perp.openTaker(params);
+    }
+
     function test_adjustTaker_UnrealizedLossCountsAgainstAdmission() public {
         openTaker1();
 
@@ -350,6 +350,35 @@ contract AdjustmentGateTest is Base {
         );
     }
 
+    function test_adjustMaker_Reverts_MarginRatioTooLow_WhenWithdrawingWithoutReductionBelowInitial() public {
+        settableRatios.setMakerMarginRatios(2e6, 0.9e6, 0.8e6);
+
+        // under the stored-snapshot semantics this withdrawal was judged against the open-time
+        // initial ratio (100%) and passed; the live raised ratio must govern instead
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
+        vm.prank(users.maker1);
+        perp.adjustMaker(makerMarginParams(posIds.maker1, -1e6));
+    }
+
+    function test_adjustMaker_Reverts_MarginRatioTooLow_WhenWithdrawingWithLiquidityReductionBelowInitial() public {
+        settableRatios.setMakerMarginRatios(2e6, 0.9e6, 0.8e6);
+
+        // halving the liquidity while withdrawing is not a repair once the position is below the
+        // live initial ratio
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
+        vm.prank(users.maker1);
+        perp.adjustMaker(
+            AdjustMakerParams({
+                posId: posIds.maker1,
+                marginDelta: -20e6,
+                liquidityDelta: -int128(MAKER_1_LIQUIDITY / 2),
+                amt0Limit: MIN_AMT0_OUT,
+                amt1Limit: MIN_AMT1_OUT,
+                deadline: EXPIRE_AFTER
+            })
+        );
+    }
+
     function test_adjustMaker_PartialLiquidityRemovalBelowInitial() public {
         settableRatios.setMakerMarginRatios(2e6, 0.9e6, 0.8e6);
         uint128 liquidityBefore = makerDetails(perp, posIds.maker1).liquidity;
@@ -379,35 +408,6 @@ contract AdjustmentGateTest is Base {
         perp.adjustMaker(makerMarginParams(posIds.maker1, 1e6));
 
         assertEq(position(perp, posIds.maker1).margin, marginBefore + 1e6);
-    }
-
-    function test_adjustMaker_Reverts_MarginRatioTooLow_WhenWithdrawingWithoutReductionBelowInitial() public {
-        settableRatios.setMakerMarginRatios(2e6, 0.9e6, 0.8e6);
-
-        // under the stored-snapshot semantics this withdrawal was judged against the open-time
-        // initial ratio (100%) and passed; the live raised ratio must govern instead
-        vm.expectRevert(Errors.MarginRatioTooLow.selector);
-        vm.prank(users.maker1);
-        perp.adjustMaker(makerMarginParams(posIds.maker1, -1e6));
-    }
-
-    function test_adjustMaker_Reverts_MarginRatioTooLow_WhenWithdrawingWithLiquidityReductionBelowInitial() public {
-        settableRatios.setMakerMarginRatios(2e6, 0.9e6, 0.8e6);
-
-        // halving the liquidity while withdrawing is not a repair once the position is below the
-        // live initial ratio
-        vm.expectRevert(Errors.MarginRatioTooLow.selector);
-        vm.prank(users.maker1);
-        perp.adjustMaker(
-            AdjustMakerParams({
-                posId: posIds.maker1,
-                marginDelta: -20e6,
-                liquidityDelta: -int128(MAKER_1_LIQUIDITY / 2),
-                amt0Limit: MIN_AMT0_OUT,
-                amt1Limit: MIN_AMT1_OUT,
-                deadline: EXPIRE_AFTER
-            })
-        );
     }
 
     function test_adjustMaker_WithdrawWithLiquidityReduction_AboveInitial() public {

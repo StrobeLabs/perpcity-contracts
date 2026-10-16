@@ -41,6 +41,18 @@ contract UpgradeTest is Base {
                                  IMPLEMENTATION LOCK
     //////////////////////////////////////////////////////////////////////////*/
 
+    function test_initialize_Reverts_AlreadyInitialized() public {
+        vm.expectRevert(Initializable.InvalidInitialization.selector);
+        _initialize(perp);
+        assertEq(perp.owner(), users.perpOwner);
+    }
+
+    function test_initialize_Reverts_NotAnERC1967Proxy() public {
+        Perp clone = Perp(LibClone.clone(address(implementation)));
+        vm.expectRevert(UUPSUpgradeable.UUPSUnauthorizedCallContext.selector);
+        _initialize(clone);
+    }
+
     function test_implementation_IsLocked() public {
         vm.expectRevert(Initializable.InvalidInitialization.selector);
         _initialize(implementation);
@@ -64,21 +76,14 @@ contract UpgradeTest is Base {
         assertEq(perp.governor(), address(marketGovernor));
     }
 
-    function test_initialize_Reverts_AlreadyInitialized() public {
-        vm.expectRevert(Initializable.InvalidInitialization.selector);
-        _initialize(perp);
-        assertEq(perp.owner(), users.perpOwner);
-    }
-
-    function test_initialize_Reverts_NotAnERC1967Proxy() public {
-        Perp clone = Perp(LibClone.clone(address(implementation)));
-        vm.expectRevert(UUPSUpgradeable.UUPSUnauthorizedCallContext.selector);
-        _initialize(clone);
-    }
-
     /*//////////////////////////////////////////////////////////////////////////
                                    AUTHORIZATION
     //////////////////////////////////////////////////////////////////////////*/
+
+    function test_upgradeToAndCall_Reverts_NotOwner() public {
+        expectRevert_NotOwner(abi.encodeCall(perp.upgradeToAndCall, (address(nextImplementation), "")));
+        assertEq(implementationOf(address(perp)), address(implementation));
+    }
 
     function test_upgradeToAndCall_OwnerUpgradesImmediately() public {
         vm.expectEmit(address(perp));
@@ -88,17 +93,6 @@ contract UpgradeTest is Base {
 
         assertEq(implementationOf(address(perp)), address(nextImplementation));
         assertEq(PerpV2(address(perp)).migrationValue(), 42);
-    }
-
-    function test_upgradeToAndCall_Reverts_NotOwner() public {
-        vm.prank(address(marketGovernor));
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        perp.upgradeToAndCall(address(nextImplementation), "");
-
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        perp.upgradeToAndCall(address(nextImplementation), "");
-
-        assertEq(implementationOf(address(perp)), address(implementation));
     }
 
     function test_upgradeToAndCall_FollowsOwnershipTransfer() public {

@@ -20,6 +20,53 @@ contract BackstopTakerTest is Base {
         openTaker1();
     }
 
+    function test_backstopTaker_Reverts_DeadlineExpired() public {
+        vm.expectRevert(Errors.DeadlineExpired.selector);
+        vm.prank(users.backstopper);
+        perp.backstopTaker(posIds.taker1, BACKSTOP_MARGIN, users.positionRecipient, 0);
+        assertEq(perp.positionOwner(posIds.taker1), users.taker1);
+    }
+
+    function test_backstopTaker_Reverts_NonTakerPosition() public {
+        vm.expectRevert(Errors.NonTakerPosition.selector);
+        vm.prank(users.backstopper);
+        perp.backstopTaker(posIds.maker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
+    }
+
+    function test_backstopTaker_Reverts_PositionDoesNotExist() public {
+        vm.expectRevert(Errors.PositionDoesNotExist.selector);
+        vm.prank(users.backstopper);
+        perp.backstopTaker(posIds.taker1 + 1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
+    }
+
+    function test_backstopTaker_Reverts_ZeroAddress() public {
+        vm.expectRevert(Errors.ZeroAddress.selector);
+        vm.prank(users.backstopper);
+        perp.backstopTaker(posIds.taker1, BACKSTOP_MARGIN, address(0), EXPIRE_AFTER);
+    }
+
+    function test_backstopTaker_Reverts_MarginTooHigh() public {
+        vm.expectRevert(Errors.MarginTooHigh.selector);
+        perp.backstopTaker(posIds.taker1, uint128(type(int128).max) + 1, users.positionRecipient, EXPIRE_AFTER);
+    }
+
+    function test_backstopTaker_Reverts_NotLiquidatable() public {
+        vm.expectRevert(Errors.NotLiquidatable.selector);
+        vm.prank(users.backstopper);
+        perp.backstopTaker(posIds.taker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
+    }
+
+    function test_backstopTaker_Reverts_MarginRatioTooLow() public {
+        uint128 insufficentMargin = 1e6;
+        deal(USDC, users.backstopper, insufficentMargin);
+
+        moveIndexAndSettle(perp, INITIAL_INDEX * 1 / 2, 1 days);
+
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
+        vm.prank(users.backstopper);
+        perp.backstopTaker(posIds.taker1, insufficentMargin, users.positionRecipient, EXPIRE_AFTER);
+    }
+
     function test_backstopTaker() public {
         deal(USDC, users.backstopper, BACKSTOP_MARGIN);
         uint256 backstopperBalanceBefore = USDC.balanceOf(users.backstopper);
@@ -91,13 +138,6 @@ contract BackstopTakerTest is Base {
         assertEq(highLiqFeePerp.positionOwner(takerPosId), address(0), "full liquidation clears ownership");
     }
 
-    function test_backstopTaker_Reverts_DeadlineExpired() public {
-        vm.expectRevert(Errors.DeadlineExpired.selector);
-        vm.prank(users.backstopper);
-        perp.backstopTaker(posIds.taker1, BACKSTOP_MARGIN, users.positionRecipient, 0);
-        assertEq(perp.positionOwner(posIds.taker1), users.taker1);
-    }
-
     function test_backstopTaker_DeadlineEqualsBlockTimestamp() public {
         moveIndexAndSettle(perp, INITIAL_INDEX * 1 / 2, 1 days);
 
@@ -106,46 +146,6 @@ contract BackstopTakerTest is Base {
         perp.backstopTaker(posIds.taker1, BACKSTOP_MARGIN, users.positionRecipient, uint64(block.timestamp));
 
         assertEq(perp.positionOwner(posIds.taker1), users.positionRecipient);
-    }
-
-    function test_backstopTaker_Reverts_NonTakerPosition() public {
-        vm.expectRevert(Errors.NonTakerPosition.selector);
-        vm.prank(users.backstopper);
-        perp.backstopTaker(posIds.maker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
-    }
-
-    function test_backstopTaker_Reverts_PositionDoesNotExist() public {
-        vm.expectRevert(Errors.PositionDoesNotExist.selector);
-        vm.prank(users.backstopper);
-        perp.backstopTaker(posIds.taker1 + 1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
-    }
-
-    function test_backstopTaker_Reverts_ZeroAddress() public {
-        vm.expectRevert(Errors.ZeroAddress.selector);
-        vm.prank(users.backstopper);
-        perp.backstopTaker(posIds.taker1, BACKSTOP_MARGIN, address(0), EXPIRE_AFTER);
-    }
-
-    function test_backstopTaker_Reverts_MarginTooHigh() public {
-        vm.expectRevert(Errors.MarginTooHigh.selector);
-        perp.backstopTaker(posIds.taker1, uint128(type(int128).max) + 1, users.positionRecipient, EXPIRE_AFTER);
-    }
-
-    function test_backstopTaker_Reverts_NotLiquidatable() public {
-        vm.expectRevert(Errors.NotLiquidatable.selector);
-        vm.prank(users.backstopper);
-        perp.backstopTaker(posIds.taker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
-    }
-
-    function test_backstopTaker_Reverts_MarginRatioTooLow() public {
-        uint128 insufficentMargin = 1e6;
-        deal(USDC, users.backstopper, insufficentMargin);
-
-        moveIndexAndSettle(perp, INITIAL_INDEX * 1 / 2, 1 days);
-
-        vm.expectRevert(Errors.MarginRatioTooLow.selector);
-        vm.prank(users.backstopper);
-        perp.backstopTaker(posIds.taker1, insufficentMargin, users.positionRecipient, EXPIRE_AFTER);
     }
 
     function test_backstopTaker_RecipientCanCloseImmediatelyForNoMoreThanEquity() public {

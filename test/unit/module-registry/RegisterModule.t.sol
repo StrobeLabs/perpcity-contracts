@@ -6,6 +6,34 @@ import {Ownable} from "solady/src/auth/Ownable.sol";
 import {IModuleRegistry} from "src/interfaces/IModuleRegistry.sol";
 
 contract RegisterModuleTest is Base {
+    function test_registerModule_reverts_Unauthorized() public {
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        moduleRegistry.registerModule(IModuleRegistry.Module.Pricing, address(pricing));
+
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        moduleRegistry.registerModule(IModuleRegistry.Module.Funding, address(funding));
+
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        moduleRegistry.registerModule(IModuleRegistry.Module.Fees, address(fees));
+
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        moduleRegistry.registerModule(IModuleRegistry.Module.MarginRatios, address(marginRatios));
+
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        moduleRegistry.registerModule(IModuleRegistry.Module.PriceImpact, address(priceImpact));
+    }
+
+    function test_unregisterModule_reverts_Unauthorized() public {
+        vm.prank(users.owner);
+        moduleRegistry.registerModule(IModuleRegistry.Module.Pricing, address(pricing));
+
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        moduleRegistry.unregisterModule(IModuleRegistry.Module.Pricing, address(pricing));
+
+        // approval unchanged after the reverted unauthorized call
+        assertTrue(moduleRegistry.modules(IModuleRegistry.Module.Pricing, address(pricing)));
+    }
+
     function test_registerModule() public {
         vm.prank(users.owner);
         moduleRegistry.registerModule(IModuleRegistry.Module.Pricing, address(pricing));
@@ -28,23 +56,6 @@ contract RegisterModuleTest is Base {
         assert(moduleRegistry.modules(IModuleRegistry.Module.PriceImpact, address(priceImpact)));
     }
 
-    function test_registerModule_reverts_Unauthorized() public {
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        moduleRegistry.registerModule(IModuleRegistry.Module.Pricing, address(pricing));
-
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        moduleRegistry.registerModule(IModuleRegistry.Module.Funding, address(funding));
-
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        moduleRegistry.registerModule(IModuleRegistry.Module.Fees, address(fees));
-
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        moduleRegistry.registerModule(IModuleRegistry.Module.MarginRatios, address(marginRatios));
-
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        moduleRegistry.registerModule(IModuleRegistry.Module.PriceImpact, address(priceImpact));
-    }
-
     function test_unregisterModule() public {
         vm.prank(users.owner);
         moduleRegistry.registerModule(IModuleRegistry.Module.Pricing, address(pricing));
@@ -56,16 +67,5 @@ contract RegisterModuleTest is Base {
         moduleRegistry.unregisterModule(IModuleRegistry.Module.Pricing, address(pricing));
 
         assertFalse(moduleRegistry.modules(IModuleRegistry.Module.Pricing, address(pricing)));
-    }
-
-    function test_unregisterModule_reverts_Unauthorized() public {
-        vm.prank(users.owner);
-        moduleRegistry.registerModule(IModuleRegistry.Module.Pricing, address(pricing));
-
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        moduleRegistry.unregisterModule(IModuleRegistry.Module.Pricing, address(pricing));
-
-        // approval unchanged after the reverted unauthorized call
-        assertTrue(moduleRegistry.modules(IModuleRegistry.Module.Pricing, address(pricing)));
     }
 }

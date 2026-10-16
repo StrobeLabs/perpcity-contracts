@@ -46,6 +46,14 @@ contract AccountBadDebtTest is Test {
         harness = new AccountBadDebtHarness();
     }
 
+    /// @dev L-01 regression: accumulating past `type(uint128).max` must revert, not silently wrap.
+    /// Against the pre-fix `unchecked` accumulator this call wrapped `badDebt` to 0 (no revert).
+    function test_accountBadDebt_RevertsOnUint128Overflow() public {
+        harness.seed(type(uint128).max, 0);
+        vm.expectRevert(stdError.arithmeticError);
+        harness.accountBadDebt(-1);
+    }
+
     function test_accountBadDebt_PositiveEquityIsNoOp() public {
         harness.seed(123, 0);
         uint256 remaining = harness.accountBadDebt(int256(500));
@@ -83,14 +91,6 @@ contract AccountBadDebtTest is Test {
         harness.seed(type(uint128).max - 10, 0);
         harness.accountBadDebt(-10);
         assertEq(harness.badDebt(), type(uint128).max, "accumulates exactly to the uint128 cap without reverting");
-    }
-
-    /// @dev L-01 regression: accumulating past `type(uint128).max` must revert, not silently wrap.
-    /// Against the pre-fix `unchecked` accumulator this call wrapped `badDebt` to 0 (no revert).
-    function test_accountBadDebt_RevertsOnUint128Overflow() public {
-        harness.seed(type(uint128).max, 0);
-        vm.expectRevert(stdError.arithmeticError);
-        harness.accountBadDebt(-1);
     }
 
     /// @dev Event-visibility regression: a fully insured loss consumes insurance, so it must emit

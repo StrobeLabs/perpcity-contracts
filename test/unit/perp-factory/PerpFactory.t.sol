@@ -30,71 +30,6 @@ import {PerpV2, WrongUUIDImplementation} from "../../mocks/PerpV2.sol";
 contract CreatePerpTest is Base {
     using SafeTransferLib for address;
 
-    function test_createPerp() public {
-        uint256 gasBefore = gasleft();
-
-        Perp market = Perp(
-            perpFactory.createPerp(
-                users.perpOwner,
-                address(marketGovernor),
-                modules,
-                EMA_WINDOW,
-                LATENCY,
-                PERP_SALT,
-                openWithdrawalConfig()
-            )
-        );
-
-        uint256 gasAfter = gasleft();
-        console2.log("createPerp gas used", gasBefore - gasAfter);
-
-        // an ERC-1967 proxy of the factory's current implementation
-        assertEq(implementationOf(address(market)), perpFactory.perpImplementation());
-
-        // params initialized
-        assertEq(market.owner(), users.perpOwner);
-        assertEq(market.emaWindow(), EMA_WINDOW);
-        assertEq(market.latency(), LATENCY);
-
-        // module params initialized
-        Modules memory stored = market.modules();
-        assertEq(address(stored.beacon), address(modules.beacon));
-        assertEq(address(stored.fees), address(modules.fees));
-        assertEq(address(stored.funding), address(modules.funding));
-        assertEq(address(stored.marginRatios), address(modules.marginRatios));
-        assertEq(address(stored.priceImpact), address(modules.priceImpact));
-        assertEq(address(stored.pricing), address(modules.pricing));
-
-        // misc perp state
-        assertEq(address(market.protocolFeeManager()), address(protocolFeeManager));
-        assertEq(market.protocolFee(), PROTOCOL_FEE);
-        assertEq(market.nextPosId(), 1);
-
-        // last touch timestamp
-        assertEq(market.rates().lastTouch, block.timestamp);
-
-        // currency balances
-        address currency0 = Currency.unwrap(market.currency0());
-        address currency1 = Currency.unwrap(market.currency1());
-        assertEq(currency0.balanceOf(address(POOL_MANAGER)), currency0.totalSupply());
-        assertEq(currency1.balanceOf(address(POOL_MANAGER)), currency1.totalSupply());
-
-        // uniswap pool state
-        PoolKey memory poolKey = market.poolKey();
-        assertEq(PoolId.unwrap(market.poolId()), PoolId.unwrap(poolKey.toId()));
-        assertEq(address(poolKey.hooks), TEST_PERP_GUARD_HOOK);
-        assertEq(address(market.hooks()), TEST_PERP_GUARD_HOOK);
-        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).PERP_FACTORY(), address(perpFactory));
-        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(market.poolId()), address(market));
-        (uint160 sqrtAmmPriceX96,,,) = StateLibrary.getSlot0(POOL_MANAGER, poolKey.toId());
-        uint256 ammPriceX96 = FixedPointMathLib.fullMulDiv(sqrtAmmPriceX96, sqrtAmmPriceX96, Q96);
-        assertApproxEqRel(ammPriceX96, INITIAL_INDEX, 0.0001e18); // 0.01% delta
-
-        approveUsers(market);
-        uint256 posId = openMaker(market, maker1Params());
-        assertEq(market.positionOwner(posId), users.maker1);
-    }
-
     function test_createPerp_Reverts_EmaWindowTooLow() public {
         uint24 emaWindow = 0;
         vm.expectRevert(Errors.EmaWindowTooLow.selector);
@@ -253,33 +188,6 @@ contract CreatePerpTest is Base {
         );
     }
 
-    function test_setPerpImplementation() public {
-        address previous = perpFactory.perpImplementation();
-        address next = address(new PerpV2());
-
-        vm.expectEmit(address(perpFactory));
-        emit IPerpFactory.PerpImplementationSet(previous, next);
-        vm.prank(users.owner);
-        perpFactory.setPerpImplementation(next);
-        assertEq(perpFactory.perpImplementation(), next);
-
-        Perp created = Perp(
-            perpFactory.createPerp(
-                users.maker1,
-                address(marketGovernor),
-                modules,
-                EMA_WINDOW,
-                LATENCY,
-                bytes32("second"),
-                openWithdrawalConfig()
-            )
-        );
-        assertEq(implementationOf(address(perp)), previous, "deployed market keeps its implementation");
-        assertEq(implementationOf(address(created)), next, "new market uses the new implementation");
-        assertEq(created.owner(), users.maker1);
-        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(created.poolId()), address(created));
-    }
-
     function test_setPerpImplementation_Reverts_NotProtocolOwner() public {
         address next = address(new PerpV2());
 
@@ -324,6 +232,98 @@ contract CreatePerpTest is Base {
         perpFactory.createPerp(
             users.perpOwner, address(0), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
         );
+    }
+
+    function test_createPerp() public {
+        uint256 gasBefore = gasleft();
+
+        Perp market = Perp(
+            perpFactory.createPerp(
+                users.perpOwner,
+                address(marketGovernor),
+                modules,
+                EMA_WINDOW,
+                LATENCY,
+                PERP_SALT,
+                openWithdrawalConfig()
+            )
+        );
+
+        uint256 gasAfter = gasleft();
+        console2.log("createPerp gas used", gasBefore - gasAfter);
+
+        // an ERC-1967 proxy of the factory's current implementation
+        assertEq(implementationOf(address(market)), perpFactory.perpImplementation());
+
+        // params initialized
+        assertEq(market.owner(), users.perpOwner);
+        assertEq(market.emaWindow(), EMA_WINDOW);
+        assertEq(market.latency(), LATENCY);
+
+        // module params initialized
+        Modules memory stored = market.modules();
+        assertEq(address(stored.beacon), address(modules.beacon));
+        assertEq(address(stored.fees), address(modules.fees));
+        assertEq(address(stored.funding), address(modules.funding));
+        assertEq(address(stored.marginRatios), address(modules.marginRatios));
+        assertEq(address(stored.priceImpact), address(modules.priceImpact));
+        assertEq(address(stored.pricing), address(modules.pricing));
+
+        // misc perp state
+        assertEq(address(market.protocolFeeManager()), address(protocolFeeManager));
+        assertEq(market.protocolFee(), PROTOCOL_FEE);
+        assertEq(market.nextPosId(), 1);
+
+        // last touch timestamp
+        assertEq(market.rates().lastTouch, block.timestamp);
+
+        // currency balances
+        address currency0 = Currency.unwrap(market.currency0());
+        address currency1 = Currency.unwrap(market.currency1());
+        assertEq(currency0.balanceOf(address(POOL_MANAGER)), currency0.totalSupply());
+        assertEq(currency1.balanceOf(address(POOL_MANAGER)), currency1.totalSupply());
+
+        // uniswap pool state
+        PoolKey memory poolKey = market.poolKey();
+        assertEq(PoolId.unwrap(market.poolId()), PoolId.unwrap(poolKey.toId()));
+        assertEq(address(poolKey.hooks), TEST_PERP_GUARD_HOOK);
+        assertEq(address(market.hooks()), TEST_PERP_GUARD_HOOK);
+        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).PERP_FACTORY(), address(perpFactory));
+        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(market.poolId()), address(market));
+        (uint160 sqrtAmmPriceX96,,,) = StateLibrary.getSlot0(POOL_MANAGER, poolKey.toId());
+        uint256 ammPriceX96 = FixedPointMathLib.fullMulDiv(sqrtAmmPriceX96, sqrtAmmPriceX96, Q96);
+        assertApproxEqRel(ammPriceX96, INITIAL_INDEX, 0.0001e18); // 0.01% delta
+
+        approveUsers(market);
+        uint256 posId = openMaker(market, maker1Params());
+        assertEq(market.positionOwner(posId), users.maker1);
+    }
+
+    function test_setPerpImplementation() public {
+        address previous = perpFactory.perpImplementation();
+        address next = address(new PerpV2());
+
+        vm.expectEmit(address(perpFactory));
+        emit IPerpFactory.PerpImplementationSet(previous, next);
+        vm.prank(users.owner);
+        perpFactory.setPerpImplementation(next);
+        assertEq(perpFactory.perpImplementation(), next);
+
+        Perp created = Perp(
+            perpFactory.createPerp(
+                users.maker1,
+                address(marketGovernor),
+                modules,
+                EMA_WINDOW,
+                LATENCY,
+                bytes32("second"),
+                openWithdrawalConfig()
+            )
+        );
+        assertEq(implementationOf(address(perp)), previous, "deployed market keeps its implementation");
+        assertEq(implementationOf(address(created)), next, "new market uses the new implementation");
+        assertEq(created.owner(), users.maker1);
+        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(created.poolId()), address(created));
     }
 }
 

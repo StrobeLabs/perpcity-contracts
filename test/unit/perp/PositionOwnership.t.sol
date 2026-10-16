@@ -26,6 +26,21 @@ contract PositionOwnershipTest is Base {
 
     /* OWNERSHIP LIFECYCLE */
 
+    function test_openMaker_Reverts_ZeroAddress() public {
+        OpenMakerParams memory params = maker1Params();
+        params.holder = address(0);
+        vm.expectRevert(Errors.ZeroAddress.selector);
+        perp.openMaker(params);
+    }
+
+    function test_openTaker_Reverts_ZeroAddress() public {
+        openMaker1();
+        OpenTakerParams memory params = taker1Params();
+        params.holder = address(0);
+        vm.expectRevert(Errors.ZeroAddress.selector);
+        perp.openTaker(params);
+    }
+
     function test_openMaker_RecordsHolderAndEmitsOwnerUpdate() public {
         uint256 expectedPosId = perp.nextPosId();
 
@@ -51,21 +66,6 @@ contract PositionOwnershipTest is Base {
 
         assertEq(posId, expectedPosId);
         assertEq(perp.positionOwner(posId), users.taker1);
-    }
-
-    function test_openMaker_Reverts_ZeroAddress() public {
-        OpenMakerParams memory params = maker1Params();
-        params.holder = address(0);
-        vm.expectRevert(Errors.ZeroAddress.selector);
-        perp.openMaker(params);
-    }
-
-    function test_openTaker_Reverts_ZeroAddress() public {
-        openMaker1();
-        OpenTakerParams memory params = taker1Params();
-        params.holder = address(0);
-        vm.expectRevert(Errors.ZeroAddress.selector);
-        perp.openTaker(params);
     }
 
     function test_openMaker_ContractWithoutReceiverCanOwnPositions() public {

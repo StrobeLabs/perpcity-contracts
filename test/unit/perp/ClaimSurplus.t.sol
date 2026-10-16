@@ -13,7 +13,7 @@ import {Errors} from "src/libraries/Errors.sol";
 abstract contract ClaimSurplusBaseTest is Base {
     using SafeTransferLib for address;
 
-    WithdrawalController public controller;
+    WithdrawalController internal controller;
 
     function setUp() public override {
         super.setUp();
@@ -82,23 +82,6 @@ contract ClaimSurplusFuzzTest is ClaimSurplusBaseTest {
 contract ClaimSurplusTest is ClaimSurplusBaseTest {
     using SafeTransferLib for address;
 
-    function test_claimSurplus_transfersOnlySurplus() public {
-        assertGt(perp.solvencyState().totalMargin, 0);
-        FeeFund memory feeFund = perp.feeFund();
-        assertGt(feeFund.insurance, 0);
-        assertGt(feeFund.creatorFees, 0);
-        assertGt(feeFund.protocolFees, 0);
-        assertClaim(1_000e6);
-    }
-
-    function test_claimSurplus_OneAtom() public {
-        assertClaim(1);
-    }
-
-    function test_claimSurplus_AboveUint128Max() public {
-        assertClaim(uint256(type(uint128).max) + 1);
-    }
-
     function test_claimSurplus_Reverts_NoSurplus() public {
         assertEq(USDC.balanceOf(address(perp)), perp.accountedTvl());
         vm.expectRevert(Errors.NoSurplus.selector);
@@ -126,11 +109,7 @@ contract ClaimSurplusTest is ClaimSurplusBaseTest {
 
     function test_claimSurplus_Reverts_OwnerAndStranger() public {
         gift(1e6);
-        vm.expectRevert(Errors.NotGovernor.selector);
-        perp.claimSurplus(users.feeRecipient);
-        vm.expectRevert(Errors.NotGovernor.selector);
-        vm.prank(users.perpOwner);
-        perp.claimSurplus(users.feeRecipient);
+        expectRevert_NotGovernor(abi.encodeCall(Perp.claimSurplus, (users.feeRecipient)));
     }
 
     function test_claimSurplus_Reverts_Abdicated() public {
@@ -147,6 +126,40 @@ contract ClaimSurplusTest is ClaimSurplusBaseTest {
         vm.expectRevert(Errors.ZeroAddress.selector);
         vm.prank(address(marketGovernor));
         perp.claimSurplus(address(0));
+    }
+
+    function test_claimSurplus_Reverts_TransferFailedAndPreservesState() public {
+        gift(1e6);
+        bytes32 booksBefore = books();
+        bytes32 controllerBefore = controllerState();
+        uint256 balanceBefore = USDC.balanceOf(address(perp));
+        vm.mockCall(
+            USDC, abi.encodeWithSignature("transfer(address,uint256)", users.feeRecipient, 1e6), abi.encode(false)
+        );
+        vm.expectRevert(SafeTransferLib.TransferFailed.selector);
+        vm.prank(address(marketGovernor));
+        perp.claimSurplus(users.feeRecipient);
+        assertEq(USDC.balanceOf(address(perp)), balanceBefore);
+        assertEq(USDC.balanceOf(users.feeRecipient), 0);
+        assertEq(books(), booksBefore);
+        assertEq(controllerState(), controllerBefore);
+    }
+
+    function test_claimSurplus_transfersOnlySurplus() public {
+        assertGt(perp.solvencyState().totalMargin, 0);
+        FeeFund memory feeFund = perp.feeFund();
+        assertGt(feeFund.insurance, 0);
+        assertGt(feeFund.creatorFees, 0);
+        assertGt(feeFund.protocolFees, 0);
+        assertClaim(1_000e6);
+    }
+
+    function test_claimSurplus_OneAtom() public {
+        assertClaim(1);
+    }
+
+    function test_claimSurplus_AboveUint128Max() public {
+        assertClaim(uint256(type(uint128).max) + 1);
     }
 
     function test_claimSurplus_BypassesPausedController() public {
@@ -193,23 +206,6 @@ contract ClaimSurplusTest is ClaimSurplusBaseTest {
         perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, exposure);
         assertGt(perp.solvencyState().badDebt, 0);
         assertClaim(1_000e6);
-    }
-
-    function test_claimSurplus_Reverts_TransferFailedAndPreservesState() public {
-        gift(1e6);
-        bytes32 booksBefore = books();
-        bytes32 controllerBefore = controllerState();
-        uint256 balanceBefore = USDC.balanceOf(address(perp));
-        vm.mockCall(
-            USDC, abi.encodeWithSignature("transfer(address,uint256)", users.feeRecipient, 1e6), abi.encode(false)
-        );
-        vm.expectRevert(SafeTransferLib.TransferFailed.selector);
-        vm.prank(address(marketGovernor));
-        perp.claimSurplus(users.feeRecipient);
-        assertEq(USDC.balanceOf(address(perp)), balanceBefore);
-        assertEq(USDC.balanceOf(users.feeRecipient), 0);
-        assertEq(books(), booksBefore);
-        assertEq(controllerState(), controllerBefore);
     }
 
     function test_claimSurplus_WhileBeaconStale() public {

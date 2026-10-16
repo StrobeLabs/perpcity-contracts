@@ -29,6 +29,17 @@ contract PerpProxyScriptsTest is Base {
         nextImplementation = new PerpV2();
     }
 
+    function test_upgradePerpProxy_Reverts_NotOwner() public {
+        Perp foreign = createPerp(modules);
+        address[] memory proxies = new address[](1);
+        proxies[0] = address(foreign);
+        UpgradePerpProxy script = new UpgradePerpProxy();
+
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        script.run(proxies, address(nextImplementation), "");
+        assertEq(implementationOf(address(foreign)), perpFactory.perpImplementation());
+    }
+
     function test_deploy_BindsFactoryHookAndImplementation() public {
         vm.setEnv("OWNER", vm.toString(users.owner));
         (PerpFactory factory, PerpGuardHook hook, Perp implementation) = (new Deploy()).run();
@@ -121,17 +132,6 @@ contract PerpProxyScriptsTest is Base {
         assertEq(PerpV2(address(perp)).migrationValue(), 99);
         assertEq(PerpV2(address(second)).migrationValue(), 99);
         assertEq(perp.owner(), tx.origin);
-    }
-
-    function test_upgradePerpProxy_Reverts_NotOwner() public {
-        Perp foreign = createPerp(modules);
-        address[] memory proxies = new address[](1);
-        proxies[0] = address(foreign);
-        UpgradePerpProxy script = new UpgradePerpProxy();
-
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        script.run(proxies, address(nextImplementation), "");
-        assertEq(implementationOf(address(foreign)), perpFactory.perpImplementation());
     }
 
     function test_setPerpImplementation_RepointsFactory() public {

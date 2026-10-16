@@ -11,10 +11,9 @@ import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-import {Ownable} from "solady/src/auth/Ownable.sol";
 
 contract FixedFunding is IFunding {
-    int88 public immutable fundingRate;
+    int88 internal immutable fundingRate;
 
     constructor(int88 _fundingRate) {
         fundingRate = _fundingRate;
@@ -43,8 +42,8 @@ contract MarkFunding is IFunding {
 }
 
 contract FixedFees is IFees {
-    uint64 public immutable longFee;
-    uint64 public immutable shortFee;
+    uint64 internal immutable longFee;
+    uint64 internal immutable shortFee;
 
     constructor(uint64 _longFee, uint64 _shortFee) {
         longFee = _longFee;
@@ -69,7 +68,7 @@ contract FixedFees is IFees {
 }
 
 contract MutableFunding is IFunding {
-    int88 public rate;
+    int88 internal rate;
 
     function setRate(int88 rate_) external {
         rate = rate_;
@@ -81,6 +80,107 @@ contract MutableFunding is IFunding {
 }
 
 contract AdminTest is Base {
+    function test_setBeacon_Reverts_NotGovernor() public {
+        expectRevert_NotGovernor(abi.encodeCall(Perp.setBeacon, (IBeacon(makeAddr("newBeacon")))));
+    }
+
+    /// @dev Abdication is permanent and survives the governor itself: no schedule, no delay, no override.
+    function test_setBeacon_Reverts_Abdicated() public {
+        IBeacon newBeacon = IBeacon(makeAddr("newBeacon"));
+        vm.startPrank(address(marketGovernor));
+        perp.abdicate(perp.setBeacon.selector);
+        vm.expectRevert(Errors.Abdicated.selector);
+        perp.setBeacon(newBeacon);
+        vm.stopPrank();
+    }
+
+    function test_setBeacon_Reverts_ZeroAddress() public {
+        vm.prank(address(marketGovernor));
+        vm.expectRevert(Errors.ZeroAddress.selector);
+        perp.setBeacon(IBeacon(address(0)));
+    }
+
+    function test_setBeacon_Reverts_NewBeaconReverting() public {
+        IBeacon before = perp.modules().beacon;
+        IBeacon newBeacon = new RevertingBeacon();
+        vm.prank(address(marketGovernor));
+        vm.expectRevert(Errors.BeaconIndexUnreadable.selector);
+        perp.setBeacon(newBeacon);
+        IBeacon afterBeacon = perp.modules().beacon;
+        assertEq(address(afterBeacon), address(before));
+    }
+
+    function test_setBeacon_Reverts_NewIndexOutOfRange() public {
+        IBeacon before = perp.modules().beacon;
+        IBeacon newBeacon = new FixedBeacon(type(uint256).max);
+        vm.prank(address(marketGovernor));
+        vm.expectRevert(Errors.PriceOutsideRange.selector);
+        perp.setBeacon(newBeacon);
+        IBeacon afterBeacon = perp.modules().beacon;
+        assertEq(address(afterBeacon), address(before));
+    }
+
+    function test_setBeacon_Reverts_NewInvalidWhenCurrentUnreadable() public {
+        ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
+        oldBeacon.setFail(true);
+
+        IBeacon before = perp.modules().beacon;
+        IBeacon newBeacon = new RevertingBeacon();
+        vm.prank(address(marketGovernor));
+        vm.expectRevert(Errors.BeaconIndexUnreadable.selector);
+        perp.setBeacon(newBeacon);
+        IBeacon afterBeacon = perp.modules().beacon;
+        assertEq(address(afterBeacon), address(before));
+    }
+
+    function test_setBeacon_WhenCurrentReverts() public {
+        ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
+        oldBeacon.setFail(true);
+
+        IBeacon newBeacon = new FixedBeacon(75 * Q96);
+        vm.prank(address(marketGovernor));
+        perp.setBeacon(newBeacon);
+
+        IBeacon beacon = perp.modules().beacon;
+        assertEq(address(beacon), address(newBeacon));
+    }
+
+    function test_touch_Reverts_WhenCurrentBeaconUnreadable() public {
+        ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
+        oldBeacon.setFail(true);
+
+        vm.expectRevert(Errors.BeaconIndexUnreadable.selector);
+        perp.touch();
+
+        IBeacon newBeacon = new FixedBeacon(75 * Q96);
+        vm.prank(address(marketGovernor));
+        perp.setBeacon(newBeacon);
+        perp.touch();
+    }
+
+    function test_setEmaWindow_Reverts_NotOwner() public {
+        expectRevert_NotOwner(abi.encodeCall(Perp.setEmaWindow, (20 minutes)));
+    }
+
+    function test_setEmaWindow_Reverts_EmaWindowTooLow() public {
+        vm.prank(users.perpOwner);
+        vm.expectRevert(Errors.EmaWindowTooLow.selector);
+        perp.setEmaWindow(0);
+    }
+
+    function test_setEmaWindow_Reverts_WhenBeaconUnreadable() public {
+        ToggleBeacon beacon = _installToggleBeacon(INITIAL_INDEX);
+        beacon.setFail(true);
+
+        vm.prank(users.perpOwner);
+        vm.expectRevert(Errors.BeaconIndexUnreadable.selector);
+        perp.setEmaWindow(20 minutes);
+    }
+
+    function test_setLatency_Reverts_NotOwner() public {
+        expectRevert_NotOwner(abi.encodeCall(Perp.setLatency, (48 hours)));
+    }
+
     function test_syncProtocolFee_RefreshesNonzeroRate() public {
         uint256 newProtocolFee = MAX_PROTOCOL_FEE;
         vm.prank(users.owner);
@@ -218,26 +318,6 @@ contract AdminTest is Base {
         assertEq(perp.abdicated(selector), true);
     }
 
-    function test_setBeacon_Reverts_NotGovernor() public {
-        IBeacon newBeacon = IBeacon(makeAddr("newBeacon"));
-        vm.expectRevert(Errors.NotGovernor.selector);
-        perp.setBeacon(newBeacon);
-
-        vm.prank(users.perpOwner); // the market owner is not the governor
-        vm.expectRevert(Errors.NotGovernor.selector);
-        perp.setBeacon(newBeacon);
-    }
-
-    /// @dev Abdication is permanent and survives the governor itself: no schedule, no delay, no override.
-    function test_setBeacon_Reverts_Abdicated() public {
-        IBeacon newBeacon = IBeacon(makeAddr("newBeacon"));
-        vm.startPrank(address(marketGovernor));
-        perp.abdicate(perp.setBeacon.selector);
-        vm.expectRevert(Errors.Abdicated.selector);
-        perp.setBeacon(newBeacon);
-        vm.stopPrank();
-    }
-
     /// @dev Abdication covers every governor selector, including rotation, handoff, and abdicate itself.
     function test_abdicate_CoversGovernanceSelectors() public {
         vm.startPrank(address(marketGovernor));
@@ -303,57 +383,6 @@ contract AdminTest is Base {
         assertEq(perp.rates().fundingPerDay, newRate);
     }
 
-    function test_setBeacon_Reverts_ZeroAddress() public {
-        vm.prank(address(marketGovernor));
-        vm.expectRevert(Errors.ZeroAddress.selector);
-        perp.setBeacon(IBeacon(address(0)));
-    }
-
-    function test_setBeacon_Reverts_NewBeaconReverting() public {
-        IBeacon before = perp.modules().beacon;
-        IBeacon newBeacon = new RevertingBeacon();
-        vm.prank(address(marketGovernor));
-        vm.expectRevert(Errors.BeaconIndexUnreadable.selector);
-        perp.setBeacon(newBeacon);
-        IBeacon afterBeacon = perp.modules().beacon;
-        assertEq(address(afterBeacon), address(before));
-    }
-
-    function test_setBeacon_Reverts_NewIndexOutOfRange() public {
-        IBeacon before = perp.modules().beacon;
-        IBeacon newBeacon = new FixedBeacon(type(uint256).max);
-        vm.prank(address(marketGovernor));
-        vm.expectRevert(Errors.PriceOutsideRange.selector);
-        perp.setBeacon(newBeacon);
-        IBeacon afterBeacon = perp.modules().beacon;
-        assertEq(address(afterBeacon), address(before));
-    }
-
-    function test_setBeacon_Reverts_NewInvalidWhenCurrentUnreadable() public {
-        ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
-        oldBeacon.setFail(true);
-
-        IBeacon before = perp.modules().beacon;
-        IBeacon newBeacon = new RevertingBeacon();
-        vm.prank(address(marketGovernor));
-        vm.expectRevert(Errors.BeaconIndexUnreadable.selector);
-        perp.setBeacon(newBeacon);
-        IBeacon afterBeacon = perp.modules().beacon;
-        assertEq(address(afterBeacon), address(before));
-    }
-
-    function test_setBeacon_WhenCurrentReverts() public {
-        ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
-        oldBeacon.setFail(true);
-
-        IBeacon newBeacon = new FixedBeacon(75 * Q96);
-        vm.prank(address(marketGovernor));
-        perp.setBeacon(newBeacon);
-
-        IBeacon beacon = perp.modules().beacon;
-        assertEq(address(beacon), address(newBeacon));
-    }
-
     function test_setBeacon_EmitsBeaconRecoveryUsed() public {
         ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
         oldBeacon.setFail(true);
@@ -368,19 +397,6 @@ contract AdminTest is Base {
         assertTrue(_hasTopic(logs, IPerp.SetBeacon.selector));
         IBeacon beacon = perp.modules().beacon;
         assertEq(address(beacon), address(newBeacon));
-    }
-
-    function test_touch_Reverts_WhenCurrentBeaconUnreadable() public {
-        ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
-        oldBeacon.setFail(true);
-
-        vm.expectRevert(Errors.BeaconIndexUnreadable.selector);
-        perp.touch();
-
-        IBeacon newBeacon = new FixedBeacon(75 * Q96);
-        vm.prank(address(marketGovernor));
-        perp.setBeacon(newBeacon);
-        perp.touch();
     }
 
     function test_setBeacon_DoesNotEmitBeaconRecoveryUsed() public {
@@ -527,21 +543,6 @@ contract AdminTest is Base {
         assertEq(perp.emaWindow(), 20 minutes);
     }
 
-    function test_setEmaWindow_Reverts_NotOwner() public {
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        perp.setEmaWindow(20 minutes);
-
-        vm.prank(address(marketGovernor)); // the governor is not the market owner
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        perp.setEmaWindow(20 minutes);
-    }
-
-    function test_setEmaWindow_Reverts_EmaWindowTooLow() public {
-        vm.prank(users.perpOwner);
-        vm.expectRevert(Errors.EmaWindowTooLow.selector);
-        perp.setEmaWindow(0);
-    }
-
     /// @dev The elapsed interval settles under the outgoing window; the new window only shapes decay from the
     /// change onward. With the beacon at $75 and the index EMA at $50, one old window elapses (decay 1 - 1/e
     /// -> $65.8) before the switch to a 10x window; the next old-window-sized interval then decays by only
@@ -565,30 +566,12 @@ contract AdminTest is Base {
         assertEq(perp.rates().fundingPerDay, int88(75 * 1e12 + 66));
     }
 
-    function test_setEmaWindow_Reverts_WhenBeaconUnreadable() public {
-        ToggleBeacon beacon = _installToggleBeacon(INITIAL_INDEX);
-        beacon.setFail(true);
-
-        vm.prank(users.perpOwner);
-        vm.expectRevert(Errors.BeaconIndexUnreadable.selector);
-        perp.setEmaWindow(20 minutes);
-    }
-
     function test_setLatency() public {
         vm.expectEmit(address(perp));
         emit IPerp.SetLatency(48 hours);
         vm.prank(users.perpOwner);
         perp.setLatency(48 hours);
         assertEq(perp.latency(), 48 hours);
-    }
-
-    function test_setLatency_Reverts_NotOwner() public {
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        perp.setLatency(48 hours);
-
-        vm.prank(address(marketGovernor)); // the governor is not the market owner
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        perp.setLatency(48 hours);
     }
 
     /// @dev Raising latency is the recovery path for a market whose beacon updates slower than the configured

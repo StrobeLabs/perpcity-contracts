@@ -7,13 +7,7 @@ import {IProtocolFeeManager} from "src/interfaces/IProtocolFeeManager.sol";
 import {MAX_PROTOCOL_FEE} from "src/libraries/Constants.sol";
 
 contract ProtocolFeeManagerTest is Base {
-    uint256 public constant VALID_NEW_PROTOCOL_FEE = MAX_PROTOCOL_FEE - 1;
-
-    function test_setProtocolFee() public {
-        vm.prank(users.owner);
-        protocolFeeManager.setProtocolFee(VALID_NEW_PROTOCOL_FEE);
-        assertEq(protocolFeeManager.protocolFee(), VALID_NEW_PROTOCOL_FEE);
-    }
+    uint256 internal constant VALID_NEW_PROTOCOL_FEE = MAX_PROTOCOL_FEE - 1;
 
     function test_setProtocolFee_Reverts_Unauthorized() public {
         vm.expectRevert(Ownable.Unauthorized.selector);
@@ -24,6 +18,12 @@ contract ProtocolFeeManagerTest is Base {
         vm.expectRevert(IProtocolFeeManager.ProtocolFeeTooHigh.selector);
         vm.prank(users.owner);
         protocolFeeManager.setProtocolFee(uint256(MAX_PROTOCOL_FEE) + 1);
+    }
+
+    function test_setProtocolFee() public {
+        vm.prank(users.owner);
+        protocolFeeManager.setProtocolFee(VALID_NEW_PROTOCOL_FEE);
+        assertEq(protocolFeeManager.protocolFee(), VALID_NEW_PROTOCOL_FEE);
     }
 
     function test_setProtocolFee_AcceptsOnePercentCap() public {
