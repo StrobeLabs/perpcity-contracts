@@ -17,7 +17,7 @@ the assumptions below or "fixes" one of the intended behaviours.
 | Beacon                             | the index and its `updatedAt`                                                                                                                                     |
 | Protocol owner                     | `setProtocolFee`, `collectProtocolFees`, `setPerpImplementation` (the implementation new markets start from)                                                      |
 | Keeper                             | periodic `touch()` (section 3.1)                                                                                                                                  |
-| Liquidators and backstoppers       | timely intervention before fee-debit insolvency (section 3.4)                                                                                                     |
+| Liquidators and backstoppers       | timely intervention before fee-debit insolvency (section 3.4), internal liquidation regardless of profitability (section 3.7)                                     |
 | Arbitrageurs                       | trading the pool back toward the mark (section 2.5)                                                                                                               |
 | Uniswap V4 protocol-fee controller | Native protocol fees remain zero for every PerpCity pool                                                                                                          |
 
@@ -53,9 +53,10 @@ Liquidation eligibility is deliberately decided on the mark, never on the AMM pr
 manipulation only as long as arbitrage keeps the pool near it (section 2.5). Maker value is the larger of live
 inventory and full perp debt, both at mark: a pool move cannot raise that value by more than it raises equity, so
 raw health cannot be pushed below its at-mark level while that level is at most 100%. The nominal maker
-liquidation fee subtracted in the eligibility check is computed from the range's inventory at the mark (clamped
-into the range), not from the live pool composition, so a trade cannot inflate that fee. Live equity and live
-value remain the health numerator and denominator; only the fee is mark-based.
+liquidation fee subtracted in the eligibility check is computed from the maker value removed, using inventory
+at the mark (clamped into the range), not from the live pool composition, so a trade cannot inflate that fee.
+Live equity and live value remain the health numerator and denominator; only the fee is mark-based.
+The fee base can be zero; internal liquidation does not depend on a positive reward (section 3.7).
 `liquidateTaker` subtracts the nominal liquidation fee (`fees.liqFee()` × closed value) from mark-based
 equity, then closes through `PerpAmmLogic.swap` inside the `sqrtPriceBounds` band (mark ± δ, relaxed only
 toward the mark). Swap fees and slippage come out of margin. A full close caps the paid liquidation fee at
@@ -396,6 +397,30 @@ struct PerpStorage {
     INewModule newModule;               // appended here, never inside Modules
 }
 ```
+
+### 3.7 Liquidation policy
+
+PerpCity operates an internal liquidator for the markets it maintains (section 1). It continuously monitors
+positions and submits liquidation as soon as eligible and executable, regardless of profitability. It
+liquidates even when the liquidation fee is zero or does not cover transaction costs; a zero reward alone
+is not a reason to leave a position until backstop forfeiture.
+
+A maker liquidation can deliberately pay zero: when the mark is at or above the range's upper tick and
+perp debt determines maker value, removing USD inventory need not reduce that value, so
+`makerMarkLiqFeeBase` can be zero. If a partial removal leaves health unchanged, it reverts with
+`HealthNotImproved`; the internal liquidator removes all liquidity when that action is executable. Any
+residual perp exposure converts to a taker owned by the same user and is liquidated further only when
+the taker liquidation conditions hold.
+
+The policy relies on the existing operational assumptions:
+
+- Timely monitoring, keeper availability, and transaction inclusion must allow intervention before
+  fee-debit insolvency (section 3.4). Third-party liquidation incentives alone are not relied on.
+- Normal liquidation is the first stage; backstop is the second (section 4.1). Backstop thresholds must
+  still leave takeover economical (section 2.2), and takeover forfeits the owner's rights (section 4.2).
+- Execution remains subject to capacity, price-impact, and health-improvement checks (section 4.1).
+  Operations may supply replacement liquidity for rounding-related capacity failures (section 4.8) or
+  restore in-band depth (section 4.10); these interventions do not guarantee an executable close.
 
 ## 4. Intended behaviours
 
