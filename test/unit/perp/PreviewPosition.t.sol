@@ -160,7 +160,7 @@ contract PreviewPositionTest is Base {
         uint256 posId = openValuationMaker(tickLower, tickUpper, liquidity, 50_000e6);
         for (uint256 i; i < 3; ++i) {
             int256 perpDelta = bound(int256(trades[i]), -20e6, 20e6);
-            if (perpDelta != 0) tryValuationTaker(perpDelta);
+            if (perpDelta != 0) openValuationTaker(perpDelta);
         }
         uint128 removed = uint128(uint256(liquidity) * bound(removeBps, 0, 9_000) / 10_000);
         if (removed != 0) {
@@ -174,7 +174,7 @@ contract PreviewPositionTest is Base {
         createValuationMarket();
         uint256 posId = openValuationMaker(39300, 39600, 300e6, 50_000e6);
         for (uint256 i; i < 6; ++i) {
-            tryValuationTaker(3e6);
+            openValuationTaker(3e6);
         }
         vm.warp(block.timestamp + 2 hours);
         perp.touch();
@@ -190,7 +190,7 @@ contract PreviewPositionTest is Base {
         createValuationMarket();
         uint256 posId = openValuationMaker(38400, 38700, 300e6, 50_000e6);
         for (uint256 i; i < 6; ++i) {
-            tryValuationTaker(-3e6);
+            openValuationTaker(-3e6);
         }
         (int24 tick,,,) = perp.poolState();
         assertLt(tick, 38400, "price fell through the range");
@@ -238,17 +238,16 @@ contract PreviewPositionTest is Base {
         );
     }
 
-    function tryValuationTaker(int256 perpDelta) internal {
+    function openValuationTaker(int256 perpDelta) internal {
         address holder = address(uint160(0xB0B0000 + ++valuationNonce));
         deal(USDC, holder, 10_000e6);
         vm.startPrank(holder);
         USDC.safeApprove(address(perp), 10_000e6);
-        try perp.openTaker(
+        perp.openTaker(
             OpenTakerParams(
                 holder, 10_000e6, perpDelta, perpDelta > 0 ? type(uint256).max : 0, type(uint256).max, EXPIRE_AFTER
             )
-        ) {}
-            catch {}
+        );
         vm.stopPrank();
     }
 }

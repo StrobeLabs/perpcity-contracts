@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../../Base.sol";
-import {FlatFees} from "../../utils/PerpTestModules.sol";
+import {FlatFees, WidePriceImpact} from "../../utils/PerpTestModules.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
@@ -182,6 +182,8 @@ contract LpFeeGrowthTest is Base {
 
     uint128 internal constant REPLAY_TAKER_MARGIN = 200e6;
     int24 internal constant REPLAY_SHARED_TICK = 39300;
+    /// @dev Buy depth held back from the capacity ledger: V4 rounding leaves the executable depth a few atoms below.
+    uint256 internal constant REPLAY_BUY_DUST = 1000;
     int24[3] internal replayLowers = [int24(38700), 39300, 36870];
     int24[3] internal replayUppers = [int24(39300), 39540, 40950];
     uint128[3] internal replayLiquidities = [uint128(335e6), 335e6, 70e6];
@@ -196,27 +198,27 @@ contract LpFeeGrowthTest is Base {
         (int24 tick, uint160 sqrtPrice,, uint128 liquidity) = perp.poolState();
         assertLt(tick, REPLAY_SHARED_TICK);
         uint160 sharedSqrtPrice = TickMath.getSqrtPriceAtTick(REPLAY_SHARED_TICK);
-        assertTrue(replaySwap(int256(SqrtPriceMath.getAmount0Delta(sqrtPrice, sharedSqrtPrice, liquidity, false))));
+        replaySwap(int256(SqrtPriceMath.getAmount0Delta(sqrtPrice, sharedSqrtPrice, liquidity, false)));
         (tick, sqrtPrice,,) = perp.poolState();
         assertEq(tick, REPLAY_SHARED_TICK, "one-for-zero lands on the tick");
         assertEq(sqrtPrice, sharedSqrtPrice, "one-for-zero lands on the tick price");
         assertReplayInventory();
 
-        assertTrue(replaySwap(-0.1e6));
+        replaySwap(-0.1e6);
         assertReplayInventory();
-        assertTrue(replaySwap(0.3e6));
+        replaySwap(0.3e6);
         assertReplayInventory();
 
         (, sqrtPrice,, liquidity) = perp.poolState();
-        assertTrue(replaySwap(-int256(SqrtPriceMath.getAmount0Delta(sharedSqrtPrice, sqrtPrice, liquidity, true))));
+        replaySwap(-int256(SqrtPriceMath.getAmount0Delta(sharedSqrtPrice, sqrtPrice, liquidity, true)));
         (tick, sqrtPrice,,) = perp.poolState();
         assertEq(tick, REPLAY_SHARED_TICK - 1, "zero-for-one landing sets tick - 1");
         assertEq(sqrtPrice, sharedSqrtPrice, "zero-for-one lands on the tick price");
         assertReplayInventory();
 
-        assertTrue(replaySwap(0.05e6));
+        replaySwap(0.05e6);
         assertReplayInventory();
-        assertTrue(replaySwap(-0.2e6));
+        replaySwap(-0.2e6);
         assertReplayInventory();
 
         assertReplayFeesConserved();
@@ -227,12 +229,15 @@ contract LpFeeGrowthTest is Base {
         bool[8] memory landOnTick,
         uint32[8] memory elapsed
     ) public {
+        // Without a price-impact band, the capacity cap alone keeps every swap fillable.
+        modules.priceImpact = new WidePriceImpact();
         setUpReplayMarket();
         uint256 timestamp = block.timestamp;
         for (uint256 i; i < 8; ++i) {
             timestamp += bound(elapsed[i], 0, 6 hours);
             vm.warp(timestamp);
             int256 perpDelta = landOnTick[i] ? replayLandingDelta(deltas[i] >= 0) : bound(deltas[i], -1e6, 1e6);
+            perpDelta = replayFillable(perpDelta);
             if (perpDelta == 0) continue;
             replaySwap(perpDelta);
             assertReplayInventory();
@@ -271,12 +276,25 @@ contract LpFeeGrowthTest is Base {
         return 0;
     }
 
-    function replaySwap(int256 perpDelta) internal returns (bool filled) {
+    /// @dev Caps `perpDelta` at the pool depth in its direction that open interest closing that way does not already
+    /// claim, which the physical-capacity check enforces, keeping `REPLAY_BUY_DUST` back on buys.
+    function replayFillable(int256 perpDelta) internal view returns (int256) {
+        (uint128 longClose, uint128 shortClose) = perp.physicalCloseCapacity();
+        OpenInterest memory oi = perp.openInterest();
+        if (perpDelta > 0) {
+            uint256 room = shortClose - oi.short;
+            room = room > REPLAY_BUY_DUST ? room - REPLAY_BUY_DUST : 0;
+            return int256(uint256(perpDelta).min(room));
+        }
+        return -int256(uint256(-perpDelta).min(longClose - oi.long));
+    }
+
+    function replaySwap(int256 perpDelta) internal {
         address opener = address(uint160(0xB0B0000 + ++replaySwaps));
         deal(USDC, opener, REPLAY_TAKER_MARGIN);
         vm.startPrank(opener);
         USDC.safeApprove(address(perp), REPLAY_TAKER_MARGIN);
-        try perp.openTaker(
+        uint256 posId = perp.openTaker(
             OpenTakerParams({
                 holder: opener,
                 margin: REPLAY_TAKER_MARGIN,
@@ -285,16 +303,12 @@ contract LpFeeGrowthTest is Base {
                 maxTotalFee: type(uint256).max,
                 deadline: EXPIRE_AFTER
             })
-        ) returns (
-            uint256 posId
-        ) {
-            Position memory taker = position(perp, posId);
-            uint256 charged = REPLAY_TAKER_MARGIN - taker.margin;
-            assertEq(charged, taker.delta.amount1().abs(), "LP fee base must equal pool quote volume");
-            replayCharged += charged;
-            filled = true;
-        } catch {}
+        );
         vm.stopPrank();
+        Position memory taker = position(perp, posId);
+        uint256 charged = REPLAY_TAKER_MARGIN - taker.margin;
+        assertEq(charged, taker.delta.amount1().abs(), "LP fee base must equal pool quote volume");
+        replayCharged += charged;
     }
 
     function assertReplayInventory() internal view {

@@ -48,17 +48,14 @@ contract RepairWithdrawalTest is Base {
         vm.prank(users.taker1);
         perp.adjustTaker(AdjustTakerParams(victimId, -withdrawAttempt, trim, 0, type(uint256).max, true, EXPIRE_AFTER));
 
-        uint256 withdrawn;
-        uint256 balanceBefore = USDC.balanceOf(users.taker1);
-        for (uint256 attempt = uint256(pv.equity) / 10; attempt > 1000 && withdrawn == 0; attempt = attempt * 9 / 10) {
+        // no trim-and-withdraw extracts margin below initial, from a tenth of equity down to dust
+        for (uint256 attempt = uint256(pv.equity) / 10; attempt > 1000; attempt = attempt * 9 / 10) {
+            vm.expectRevert(Errors.MarginRatioTooLow.selector);
             vm.prank(users.taker1);
-            try perp.adjustTaker(
+            perp.adjustTaker(
                 AdjustTakerParams(victimId, -int128(int256(attempt)), trim, 0, type(uint256).max, true, EXPIRE_AFTER)
-            ) {
-                withdrawn = USDC.balanceOf(users.taker1) - balanceBefore;
-            } catch {}
+            );
         }
-        assertEq(withdrawn, 0, "no trim-and-withdraw extracts margin below initial");
 
         // Immediate liquidation remains the path that closes the position; system loss matches the baseline.
         assertEq(
