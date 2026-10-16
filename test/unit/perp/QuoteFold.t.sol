@@ -57,7 +57,7 @@ contract QuoteFoldTest is Base {
         uint256 posId = _open(perp, -SIZE, 60e6);
         updateBeacon(INITIAL_INDEX * 108 / 100);
         _movePool(perp, INITIAL_INDEX * 104 / 100);
-        assertLt(_assertFlipIsCloseThenOpen(perp, posId, SIZE), 0, "closed leg must realize a loss");
+        assertLt(_assertFlipIsCloseThenOpen(perp, posId, SIZE, 54e6), 0, "closed leg must realize a loss");
     }
 
     /// @dev A realized gain on the closed leg backs the new one, as it would after a close, with fees charged per swap
@@ -69,7 +69,9 @@ contract QuoteFoldTest is Base {
         updateBeacon(INITIAL_INDEX * 95 / 100);
         _movePool(taxed, INITIAL_INDEX * 94 / 100);
         vm.warp(block.timestamp + 1 hours);
-        assertGt(_assertFlipIsCloseThenOpen(taxed, posId, SIZE * 4 / 10), 0, "closed leg must realize a gain");
+        assertGt(
+            _assertFlipIsCloseThenOpen(taxed, posId, SIZE * 4 / 10, 20_142_693), 0, "closed leg must realize a gain"
+        );
     }
 
     /// @dev maxTotalFee and amt1Limit bound both swaps of a flip together, as they bound one swap.
@@ -102,15 +104,15 @@ contract QuoteFoldTest is Base {
         int256 pnl = perp.previewPosition(posId).unrealizedPnl;
         assertLt(pnl, 0, "existing leg must be under water");
         // A fresh position of the combined size needs its own margin; the existing one brings margin less its loss.
-        int256 cash =
-            int256(uint256(_minOpenMargin(perp, 2 * SIZE))) - int256(uint256(position(perp, posId).margin)) - pnl;
-        assertEq(_minMarginDelta(perp, posId, SIZE), cash, "one call");
+        _assertMinOpenMargin(perp, 2 * SIZE, 92e6);
+        int256 cash = 92e6 - int256(uint256(position(perp, posId).margin)) - pnl;
+        _assertMinMarginDelta(perp, posId, cash, SIZE); // one call
 
         vm.recordLogs();
         _adjust(perp, posId, cash + 100e6, SIZE);
         (int256 folded,) = _fold(vm.getRecordedLogs(), posId);
         assertEq(folded, pnl, "fold != existing mark loss");
-        assertEq(_minMarginDelta(perp, posId, 0), -100e6, "later withdrawal");
+        _assertMinMarginDelta(perp, posId, -100e6, 0); // later withdrawal
     }
 
     /// @dev The mirror: an existing paper gain cannot absorb an add filled above the mark.
@@ -122,8 +124,9 @@ contract QuoteFoldTest is Base {
         assertGt(pv.unrealizedPnl, 0, "existing leg must be in profit");
         // The add pays for itself as a fresh position would; the existing one only lends margin above its own need.
         int256 excess = int256(uint256(position(perp, posId).margin)) - int256(pv.value.fullMulDivUp(0.1e6, E6));
-        int256 cash = _minMarginDelta(perp, posId, SIZE);
-        assertApproxEqAbs(cash, int256(uint256(_minOpenMargin(perp, SIZE))) - excess, 1, "add must cover its fill");
+        _assertMinOpenMargin(perp, SIZE, 60_539_410);
+        int256 cash = 60_539_410 - excess;
+        _assertMinMarginDelta(perp, posId, cash, SIZE);
 
         vm.recordLogs();
         _adjust(perp, posId, cash, SIZE);
@@ -161,7 +164,7 @@ contract QuoteFoldTest is Base {
         _assertSliceFolds(posId, 3e6, false);
         _assertSliceFolds(posId, 2e6, false);
         assertGt(perp.previewPosition(posId).unrealizedPnl, 0, "kept slice must still be a paper gain");
-        _assertFlipIsCloseThenOpen(perp, posId, -SIZE * 12 / 10);
+        _assertFlipIsCloseThenOpen(perp, posId, -SIZE * 12 / 10, 128_534_927);
     }
 
     /// @dev A partial liquidation folds its slice's locked-in loss like a voluntary reduce.
@@ -175,23 +178,27 @@ contract QuoteFoldTest is Base {
                                        HELPERS
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @dev Flips `posId` to `target` and compares it with closing, then opening `target` fresh, from the same state:
-    /// same cash, position, and funding base, with the closed position's realized PnL folded. Returns that fold.
-    function _assertFlipIsCloseThenOpen(Perp market, uint256 posId, int256 target) internal returns (int256 folded) {
+    /// @dev Flips `posId` to `target` and compares it with closing, then opening `target` fresh with `deposit`, its
+    /// least margin, from the same state: same cash, position, and funding base, with the closed position's realized
+    /// PnL folded. Returns that fold.
+    function _assertFlipIsCloseThenOpen(Perp market, uint256 posId, int256 target, uint128 deposit)
+        internal
+        returns (int256 folded)
+    {
         int256 oldQuote = position(market, posId).delta.amount1();
         uint256 snap = vm.snapshotState();
         vm.recordLogs();
         uint256 refund = _close(market, posId);
         (, SwapResult memory closeSr) = _fold(vm.getRecordedLogs(), posId);
         folded = oldQuote + closeSr.delta.amount1();
-        uint128 deposit = _minOpenMargin(market, target);
+        _assertMinOpenMargin(market, target, deposit);
         Position memory fresh = position(market, _open(market, target, deposit));
         int256 freshBase = market.fundingState().baseX96;
         vm.revertToState(snap);
 
         int256 perpDelta = target - position(market, posId).delta.amount0();
         int256 cash = int256(uint256(deposit)) - int256(refund);
-        assertEq(_minMarginDelta(market, posId, perpDelta), cash, "flip cash != close-then-open cash");
+        _assertMinMarginDelta(market, posId, cash, perpDelta); // the flip needs exactly the close-then-open cash
         vm.recordLogs();
         _adjust(market, posId, cash, perpDelta);
         (int256 got,) = _fold(vm.getRecordedLogs(), posId);
@@ -261,35 +268,25 @@ contract QuoteFoldTest is Base {
         }
     }
 
-    /// @dev Smallest marginDelta, negative for a withdrawal, with which the adjustment succeeds.
-    function _minMarginDelta(Perp market, uint256 posId, int256 perpDelta) internal returns (int256 lo) {
-        lo = -1_000_000e6;
-        int256 hi = 1_000_000e6;
-        while (lo < hi) {
-            int256 mid = lo + (hi - lo) / 2;
-            bytes memory data = abi.encodeCall(Perp.adjustTaker, (_params(posId, mid, perpDelta)));
-            if (_succeeds(market, users.taker1, mid > 0 ? uint256(mid) : 0, data)) hi = mid;
-            else lo = mid + 1;
-        }
-    }
-
-    /// @dev Smallest margin a fresh position of `perpDelta` opens with.
-    function _minOpenMargin(Perp market, int256 perpDelta) internal returns (uint128 lo) {
-        lo = MIN_OPENING_MARGIN;
-        uint128 hi = 1_000_000e6;
-        while (lo < hi) {
-            uint128 mid = lo + (hi - lo) / 2;
-            bytes memory data = abi.encodeCall(Perp.openTaker, (_openParams(users.taker1, mid, perpDelta)));
-            if (_succeeds(market, users.taker1, mid, data)) hi = mid;
-            else lo = mid + 1;
-        }
-    }
-
-    function _succeeds(Perp market, address caller, uint256 funds, bytes memory data) internal returns (bool ok) {
+    /// @dev `marginDelta`, negative for a withdrawal, is the least with which the adjustment passes: one unit less
+    /// fails the margin check. Leaves state unchanged.
+    function _assertMinMarginDelta(Perp market, uint256 posId, int256 marginDelta, int256 perpDelta) internal {
         uint256 snap = vm.snapshotState();
-        if (funds != 0) deal(USDC, caller, funds);
-        vm.prank(caller);
-        (ok,) = address(market).call(data);
+        if (marginDelta > 1) deal(USDC, users.taker1, uint256(marginDelta - 1));
+        _expectRevert(market, _params(posId, marginDelta - 1, perpDelta), Errors.MarginRatioTooLow.selector);
+        _adjust(market, posId, marginDelta, perpDelta);
+        vm.revertToState(snap);
+    }
+
+    /// @dev `margin` is the least a fresh position of `perpDelta` opens with: one unit less fails the margin check.
+    /// Leaves state unchanged.
+    function _assertMinOpenMargin(Perp market, int256 perpDelta, uint128 margin) internal {
+        uint256 snap = vm.snapshotState();
+        deal(USDC, users.taker1, margin - 1);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
+        vm.prank(users.taker1);
+        market.openTaker(_openParams(users.taker1, margin - 1, perpDelta));
+        _open(market, perpDelta, margin);
         vm.revertToState(snap);
     }
 

@@ -510,26 +510,20 @@ contract LiquidateTakerTest is Base {
         skip(1 hours);
         thinPerp.touch();
 
-        // walk time forward in small steps (failed attempts revert, leaving state untouched) and
-        // liquidate at the FIRST eligible step: pre-close equity is then just under the gate
-        bool liquidated;
-        uint256 revertedSteps;
-        for (uint256 i = 1; i <= 200; i++) {
-            skip(10 minutes);
-            vm.prank(users.liquidator);
-            try thinPerp.liquidateTaker(posId, users.liquidationFeeRecipient, perpAmount) {
-                liquidated = true;
-                break;
-            } catch {
-                revertedSteps++;
-            }
-        }
+        // the gate holds through 131 ten-minute steps of drain (not deep insolvency) and first passes at the
+        // next one, where pre-close equity is just under it
+        skip(131 * 10 minutes);
+        vm.expectRevert(Errors.NotLiquidatable.selector);
+        vm.prank(users.liquidator);
+        thinPerp.liquidateTaker(posId, users.liquidationFeeRecipient, perpAmount);
 
-        assertTrue(liquidated, "boundary liquidation executed");
-        assertGt(revertedSteps, 0, "gate held above the boundary (not deep insolvency)");
+        skip(10 minutes);
+        vm.prank(users.liquidator);
+        thinPerp.liquidateTaker(posId, users.liquidationFeeRecipient, perpAmount);
+
         // the gate passed with positive fee-exclusive equity, yet mandatory close swap fees pushed
         // realized equity negative: bad debt is booked and the owner receives nothing
-        assertGt(thinPerp.solvencyState().badDebt, 0, "close fees realized bad debt at the boundary");
+        assertEq(thinPerp.solvencyState().badDebt, 410_145, "close fees realized bad debt at the boundary");
         assertEq(USDC.balanceOf(users.taker1), ownerBalanceBefore, "no equity payout to the owner");
     }
 
@@ -551,9 +545,9 @@ contract LiquidateTakerTest is Base {
             LIQ_HEALTH_NOT_IMPROVED
         ];
         for (uint256 i; i < 7; ++i) {
-            assertEq(liquidationOutcome(victim, size * pcts[i] / 100), expected[i], vm.toString(pcts[i]));
+            assertLiquidationOutcome(victim, size * pcts[i] / 100, expected[i]);
         }
-        assertEq(backstopOutcome(victim), LIQ_NOT_LIQUIDATABLE, "backstop");
+        assertBackstopOutcome(victim, LIQ_NOT_LIQUIDATABLE);
     }
 
     function test_liquidateTaker_PartialAvailabilityByHealthAndSize() public {
@@ -569,7 +563,7 @@ contract LiquidateTakerTest is Base {
         for (uint256 h; h < 6; ++h) {
             uint256 snapshot = vm.snapshotState();
             (uint256 victim, uint256 size) = openThinBookVictim(healths[h], modules.marginRatios);
-            assertLiquidationRow(victim, size, expected[h], healths[h]);
+            assertLiquidationRow(victim, size, expected[h]);
             vm.revertToState(snapshot);
         }
     }
@@ -591,49 +585,41 @@ contract LiquidateTakerTest is Base {
         for (uint256 h; h < 7; ++h) {
             uint256 snapshot = vm.snapshotState();
             (uint256 victim, uint256 size) = openThinBookVictim(healths[h], ratios);
-            assertLiquidationRow(victim, size, expected[h], healths[h]);
-            assertEq(backstopOutcome(victim), expectedBackstop[h], string.concat("backstop ", vm.toString(healths[h])));
+            assertLiquidationRow(victim, size, expected[h]);
+            assertBackstopOutcome(victim, expectedBackstop[h]);
             vm.revertToState(snapshot);
         }
     }
 
-    function assertLiquidationRow(uint256 victim, uint256 size, uint8[5] memory expected, uint256 health) internal {
+    function assertLiquidationRow(uint256 victim, uint256 size, uint8[5] memory expected) internal {
         uint256[5] memory pcts = [uint256(1), 5, 10, 25, 50];
         for (uint256 i; i < 5; ++i) {
-            assertEq(
-                liquidationOutcome(victim, size * pcts[i] / 100),
-                expected[i],
-                string.concat("health ", vm.toString(health), " pct ", vm.toString(pcts[i]))
-            );
+            assertLiquidationOutcome(victim, size * pcts[i] / 100, expected[i]);
         }
     }
 
-    function liquidationOutcome(uint256 victim, uint256 amount) internal returns (uint8 outcome) {
+    /// @dev Liquidates `amount` perps of `victim` from a snapshot it then restores. `outcome` 0 must succeed; any
+    /// other code must revert with its error.
+    function assertLiquidationOutcome(uint256 victim, uint256 amount, uint8 outcome) internal {
         uint256 snapshot = vm.snapshotState();
-        try perp.liquidateTaker(victim, users.liquidationFeeRecipient, uint128(amount)) {}
-        catch (bytes memory err) {
-            outcome = outcomeCode(err);
-        }
+        expectOutcome(outcome);
+        perp.liquidateTaker(victim, users.liquidationFeeRecipient, uint128(amount));
         vm.revertToState(snapshot);
     }
 
-    function backstopOutcome(uint256 victim) internal returns (uint8 outcome) {
+    function assertBackstopOutcome(uint256 victim, uint8 outcome) internal {
         uint256 snapshot = vm.snapshotState();
         deal(USDC, address(this), 100e6);
         USDC.safeApprove(address(perp), 100e6);
-        try perp.backstopTaker(victim, 100e6, address(this), EXPIRE_AFTER) {}
-        catch (bytes memory err) {
-            outcome = outcomeCode(err);
-        }
+        expectOutcome(outcome);
+        perp.backstopTaker(victim, 100e6, address(this), EXPIRE_AFTER);
         vm.revertToState(snapshot);
     }
 
-    function outcomeCode(bytes memory err) internal pure returns (uint8) {
-        bytes4 selector = bytes4(err);
-        if (selector == Errors.NotLiquidatable.selector) return LIQ_NOT_LIQUIDATABLE;
-        if (selector == Errors.HealthNotImproved.selector) return LIQ_HEALTH_NOT_IMPROVED;
-        if (selector == Errors.PriceImpactTooHigh.selector) return LIQ_PRICE_IMPACT;
-        return type(uint8).max;
+    function expectOutcome(uint8 outcome) internal {
+        if (outcome == LIQ_NOT_LIQUIDATABLE) vm.expectRevert(Errors.NotLiquidatable.selector);
+        else if (outcome == LIQ_HEALTH_NOT_IMPROVED) vm.expectRevert(Errors.HealthNotImproved.selector);
+        else if (outcome == LIQ_PRICE_IMPACT) vm.expectRevert(Errors.PriceImpactTooHigh.selector);
     }
 
     function openThinBookVictim(uint256 healthE6, IMarginRatios ratios)
@@ -711,14 +697,14 @@ contract LiquidateTakerTest is Base {
     function test_liquidateTaker_MarkDragLiquidatesMaxLeverageShortWithoutArbitrage_WideBand() public {
         (uint256 minutesToLiquidatable, int256 draggerPnl) = dragMarkUntilLiquidatable(0.1e18, 0.09e18);
         assertLe(minutesToLiquidatable, 5);
-        assertGt(draggerPnl, 0, "dragging the mark pays without arbitrage");
+        assertEq(draggerPnl, 27_026_644, "dragging the mark pays without arbitrage");
     }
 
     function test_liquidateTaker_MarkDragLiquidatesMaxLeverageShortWithoutArbitrage_NarrowBand() public {
         (uint256 minutesToLiquidatable, int256 draggerPnl) = dragMarkUntilLiquidatable(0.02e18, 0.012e18);
         assertGt(minutesToLiquidatable, 5, "a narrow band slows the drag");
         assertLe(minutesToLiquidatable, 30);
-        assertGt(draggerPnl, 0, "dragging the mark pays without arbitrage");
+        assertEq(draggerPnl, 4_392_317, "dragging the mark pays without arbitrage");
     }
 
     function dragMarkUntilLiquidatable(uint256 priceImpactBound, uint256 pushAboveMark)
@@ -781,30 +767,16 @@ contract LiquidateTakerTest is Base {
         perp.liquidateTaker(victim, users.attacker, 10e6);
         assertEq(perp.positionOwner(victim), address(0), "victim fully liquidated");
 
-        bool unwound;
-        for (uint256 step; step < 60 && !unwound; ++step) {
-            unwound = true;
-            for (uint256 i; i < pushCount; ++i) {
-                if (perp.positionOwner(pushes[i]) == address(0)) continue;
-                int256 size = int256(perp.positions(pushes[i]).delta.amount0());
-                vm.startPrank(users.attacker);
-                try perp.adjustTaker(
-                    AdjustTakerParams(pushes[i], 0, -size, 0, type(uint256).max, true, EXPIRE_AFTER)
-                ) {}
-                catch {
-                    try perp.adjustTaker(
-                        AdjustTakerParams(pushes[i], 0, -size / 4, 0, type(uint256).max, true, EXPIRE_AFTER)
-                    ) {}
-                        catch {}
-                }
-                vm.stopPrank();
-                if (perp.positionOwner(pushes[i]) != address(0)) unwound = false;
-            }
+        // the dragger unwinds one push a minute, oldest first, each close inside the price-impact band
+        for (uint256 i; i < pushCount; ++i) {
+            int256 size = int256(perp.positions(pushes[i]).delta.amount0());
+            vm.prank(users.attacker);
+            perp.adjustTaker(AdjustTakerParams(pushes[i], 0, -size, 0, type(uint256).max, true, EXPIRE_AFTER));
+            assertEq(perp.positionOwner(pushes[i]), address(0), "dragger closed the push");
             timestamp += 1 minutes;
             vm.warp(timestamp);
             perp.touch();
         }
-        assertTrue(unwound, "dragger fully unwinds");
         draggerPnl = int256(USDC.balanceOf(users.attacker)) - int256(startBalance);
     }
 
@@ -817,8 +789,6 @@ contract LiquidateTakerTest is Base {
         );
     }
 
-    uint256 internal issue363Partials;
-
     /// @dev Issue #363 regression: an execution-insolvent long pays no reward in one shot or in slices, and
     /// the slices do not book extra insurance loss or bad debt. The cap is the worst-case remainder close.
     function test_issue363_liquidateTaker_SplitLiquidationRewardsBecomeSystemDebt() public {
@@ -829,11 +799,11 @@ contract LiquidateTakerTest is Base {
         uint256 size = uint256(uint128(perp.positions(victimId).delta.amount0()));
         uint256 snapshot = vm.snapshotState();
 
-        (uint256 oneShotReward, int256 oneShotLoss) = _issue363SliceLiquidation(victimId, size, size);
+        (uint256 oneShotReward, int256 oneShotLoss) = _issue363SliceLiquidation(victimId, 0, 0);
 
         vm.revertToState(snapshot);
-        (uint256 splitReward, int256 splitLoss) = _issue363SliceLiquidation(victimId, size, size / 20);
-        assertEq(issue363Partials, 4, "four 5% slices succeed before the freeze");
+        // four 5% slices succeed before the freeze
+        (uint256 splitReward, int256 splitLoss) = _issue363SliceLiquidation(victimId, uint128(size / 20), 4);
 
         vm.revertToState(snapshot);
         int256 largeNetBefore =
@@ -1034,58 +1004,53 @@ contract LiquidateTakerTest is Base {
         (, uint160 sqrtMark,,) = perp.poolState();
         uint128 slice = uint128(size / 5);
         uint256 nominal = uint256(slice).fullMulDiv(atMark.markPrice, Q96).fullMulDiv(perp.modules().fees.liqFee(), E6);
+        // a quarter of the way from the mark to the band's upper edge, the slice sells mildly above the mark
+        _issue363MovePoolToward(uint160(uint256(sqrtMark) + (sqrtMax - sqrtMark) / 4));
+        PositionPreview memory before = perp.previewPosition(victimId);
+        uint256 recipientBefore = USDC.balanceOf(users.liquidationFeeRecipient);
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(victimId, users.liquidationFeeRecipient, slice);
+
+        assertEq(USDC.balanceOf(users.liquidationFeeRecipient), recipientBefore, "negative equity pays no fee");
+        PositionPreview memory post = perp.previewPosition(victimId);
+        assertLt(post.equity, 0, "the remainder stays underwater");
         Issue363HealthHarness health = new Issue363HealthHarness();
-        uint256 snap = vm.snapshotState();
-        bool found;
-        for (uint256 i = 1; i <= 8; ++i) {
-            vm.revertToState(snap);
-            uint160 target = uint160(uint256(sqrtMark) + (sqrtMax - sqrtMark) * i / 8);
-            _issue363MovePoolToward(target);
-            PositionPreview memory before = perp.previewPosition(victimId);
-            if (before.equity >= 0) continue;
-            uint256 recipientBefore = USDC.balanceOf(users.liquidationFeeRecipient);
-            vm.prank(users.liquidator);
-            try perp.liquidateTaker(victimId, users.liquidationFeeRecipient, slice) {
-                if (USDC.balanceOf(users.liquidationFeeRecipient) != recipientBefore) continue;
-                PositionPreview memory post = perp.previewPosition(victimId);
-                if (post.equity >= 0) continue;
-                bool cappedOk = health.healthImproved(before.equity, before.value, post.equity, post.value);
-                bool nominalOk =
-                    health.healthImproved(before.equity, before.value, post.equity - nominal.toInt256(), post.value);
-                if (cappedOk && !nominalOk) found = true;
-            } catch {}
-            if (found) break;
-        }
-        assertTrue(found, "equity-capped score allows a partial the raw nominal score rejects");
-        assertLt(perp.positions(victimId).delta.amount0(), opened.delta.amount0(), "exposure fell");
+        assertTrue(
+            health.healthImproved(before.equity, before.value, post.equity, post.value),
+            "equity-capped score allows the partial"
+        );
+        assertFalse(
+            health.healthImproved(before.equity, before.value, post.equity - nominal.toInt256(), post.value),
+            "raw nominal score rejects it"
+        );
+        assertEq(
+            perp.positions(victimId).delta.amount0(),
+            opened.delta.amount0() - int128(slice),
+            "exposure fell by the slice"
+        );
     }
 
-    /// @dev Liquidates in `slice`-sized chunks until a partial is frozen, then closes the rest. A frozen slice
-    /// must be `HealthNotImproved` and must not be skipped as if it had succeeded. Returns the fee recipient's USDC
-    /// reward and the drop in (insurance − badDebt).
-    function _issue363SliceLiquidation(uint256 victimId, uint256 size, uint256 slice)
+    /// @dev Liquidates `partials` slices of `slice` perps, then closes the rest. After a split the next slice is
+    /// frozen with `HealthNotImproved`. Returns the fee recipient's USDC reward and the drop in (insurance − badDebt).
+    function _issue363SliceLiquidation(uint256 victimId, uint128 slice, uint256 partials)
         internal
         returns (uint256 reward, int256 systemLoss)
     {
         int256 netBefore =
             int256(uint256(perp.feeFund().insurance)) - int256(uint256(perp.solvencyState().badDebt));
         uint256 balanceBefore = USDC.balanceOf(users.liquidationFeeRecipient);
-        uint256 remaining = size;
-        uint256 partials;
-        while (slice < remaining) {
+        for (uint256 i; i < partials; ++i) {
             vm.prank(users.liquidator);
-            try perp.liquidateTaker(victimId, users.liquidationFeeRecipient, uint128(slice)) {
-                remaining -= slice;
-                ++partials;
-            } catch (bytes memory err) {
-                assertEq(bytes4(err), Errors.HealthNotImproved.selector, "partial stopped for an unexpected reason");
-                break;
-            }
+            perp.liquidateTaker(victimId, users.liquidationFeeRecipient, slice);
         }
-        if (slice < size) assertGt(partials, 0, "split path must land at least one partial");
-        issue363Partials = partials;
+        if (partials != 0) {
+            vm.expectRevert(Errors.HealthNotImproved.selector);
+            vm.prank(users.liquidator);
+            perp.liquidateTaker(victimId, users.liquidationFeeRecipient, slice);
+        }
+        uint128 rest = uint128(perp.positions(victimId).delta.amount0());
         vm.prank(users.liquidator);
-        perp.liquidateTaker(victimId, users.liquidationFeeRecipient, uint128(remaining));
+        perp.liquidateTaker(victimId, users.liquidationFeeRecipient, rest);
         assertEq(perp.positionOwner(victimId), address(0), "victim fully liquidated");
         reward = USDC.balanceOf(users.liquidationFeeRecipient) - balanceBefore;
         systemLoss =

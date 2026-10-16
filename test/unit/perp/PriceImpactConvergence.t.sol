@@ -255,11 +255,11 @@ contract PriceImpactConvergenceTest is Base {
     }
 
     function test_ammCannotRatchetAboveTheCombinedBound() public {
-        _assertAmmCannotRatchetPastTheCombinedBound(0.5e6);
+        _assertAmmCannotRatchetPastTheCombinedBound(0.5e6, 3);
     }
 
     function test_ammCannotRatchetBelowTheCombinedBound() public {
-        _assertAmmCannotRatchetPastTheCombinedBound(-0.5e6);
+        _assertAmmCannotRatchetPastTheCombinedBound(-0.5e6, 4);
     }
 
     /* CLOSES THE ASYMMETRY LEAVES UNAVAILABLE */
@@ -353,19 +353,19 @@ contract PriceImpactConvergenceTest is Base {
 
     /// @dev The ratchet the old emaAmm anchor left open: pushing to the edge of the band and letting the EMA follow
     /// cannot carry the amm past index * (1 + m) * (1 + bound), or below index * (1 - m) * (1 - bound), because
-    /// the mark is itself capped at (1 +/- m). The early steps are admitted and carry the amm past the mark's own
+    /// the mark is itself capped at (1 +/- m). The first `admitted` daily steps carry the amm past the mark's own
     /// limit, and the later ones are rejected, so the combined limit is reached rather than assumed.
-    function _assertAmmCannotRatchetPastTheCombinedBound(int256 step) internal {
+    function _assertAmmCannotRatchetPastTheCombinedBound(int256 step, uint256 admitted) internal {
         _setPremiumRatio(0.02e18);
         _setBound(0.02e18);
 
         bool up = step > 0;
         uint256 markLimit = INITIAL_INDEX.mulWad(up ? 1.02e18 : 0.98e18);
         uint256 ammLimit = markLimit.mulWad(up ? 1.02e18 : 0.98e18);
-        uint256 accepted;
 
         for (uint256 i; i < 5; ++i) {
-            if (_tryOpen(step)) ++accepted;
+            if (i < admitted) _open(step);
+            else _expectRejected(step);
             skip(1 days);
             perp.touch();
 
@@ -378,8 +378,6 @@ contract PriceImpactConvergenceTest is Base {
             }
         }
 
-        assertGt(accepted, 0, "the case only bites if swaps were admitted");
-        assertLt(accepted, 5, "the combined bound should have started rejecting");
         if (up) assertGt(_ammPrice(), markLimit, "the buys should have carried the amm past the mark's own cap");
         else assertLt(_ammPrice(), markLimit, "the sells should have carried the amm below the mark's own floor");
     }
@@ -501,17 +499,8 @@ contract PriceImpactConvergenceTest is Base {
         return _openWith(market, perpDelta, DEEP_MARGIN);
     }
 
-    /// @dev Public so _tryOpen can reach it through an external call.
-    function _open(int256 perpDelta) public returns (address trader, uint256 posId) {
+    function _open(int256 perpDelta) internal returns (address trader, uint256 posId) {
         return _openOn(perp, perpDelta);
-    }
-
-    function _tryOpen(int256 perpDelta) internal returns (bool opened) {
-        try this._open(perpDelta) {
-            return true;
-        } catch {
-            return false;
-        }
     }
 
     function _expectRejectedOn(Perp market, int256 perpDelta) internal {
