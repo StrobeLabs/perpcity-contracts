@@ -78,19 +78,5 @@ case "$operation" in
         ;;
 esac
 
-# Explicit Foundry wallet options override the default keystore.
-wallet=(--account "${ETH_KEYSTORE_ACCOUNT:-devKey}")
-if [[ -n "${ETH_KEYSTORE:-}" ]]; then wallet=(); fi
-for arg in "$@"; do
-    case "${arg%%=*}" in
-        --account|--accounts|--keystore|--keystores|--private-key|--private-keys|\
-        --mnemonic|--mnemonics|--interactive|--interactives|-i|--ledger|-l|--trezor|-t|\
-        --aws|--gcp|--turnkey|--browser|--unlocked|--sender|--from|-f)
-            wallet=()
-            break
-            ;;
-    esac
-done
-if [[ ${#wallet[@]} -gt 0 ]]; then cmd+=("${wallet[@]}"); fi
-cmd+=("$@")
+cmd+=(--account devKey "$@")
 exec "${cmd[@]}"
