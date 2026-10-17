@@ -1,93 +1,33 @@
 # perpcity-contracts
 
-Perpetual futures markets on Arbitrum. Each `Perp` owns one market, with a dedicated Uniswap V4 pool
-and an external beacon for the index.
+Perpetual futures markets on Arbitrum, with one market per Perp and a dedicated Uniswap V4 pool.
 
-Keep this file focused on durable engineering guidance. Ordinary feature changes do not require updates
-here. Update it when repository workflows or architecture conventions change, or when explicitly asked.
-Read current source, configuration, and tests for function behavior, roles, parameters, and limits.
+Keep this file minimal and durable. Read `justfile` for commands, `foundry.toml` for configuration,
+and current source and tests for behavior. Do not duplicate command lists, file inventories, roles,
+parameters, or deployment steps here. Ordinary feature and script changes should not require edits here;
+update only when durable project-wide guidance changes or the user explicitly asks.
 
-## Commands and checks
-
-Foundry configuration in `foundry.toml` is authoritative. Keep Solidity pragmas pinned to its compiler
-version, never `^`. Compiler and optimizer settings are deliberate because deployable code is close to
-size limits; do not change them casually.
-
-Read the `justfile` for project commands.
-
-Run formatting and the affected test partition before committing code. Run the size check after changes
-that affect deployable code.
-
-Keep required workflow jobs, including aggregate jobs, unconditional. Coordinate check-name changes with
-the branch ruleset; skipped required checks can count as passing. Invariants run under Echidna, separately
-from Foundry tests. Read `.github/workflows/` for the current jobs.
-
-## Source navigation
-
-- `src/Perp.sol`: market storage, entry points, ownership, administration, V4 callback, and the UUPS
-  initializer and upgrade authorization.
-- `src/libraries/`: business logic, shared storage types, constants, and errors.
-- `src/modules/` and `src/interfaces/`: market configuration and external interfaces.
-- `test/UnitBase.sol`, `test/Base.sol`, and `test/invariant/Setup.sol`: separate test fixtures.
-- `test/invariant/README.md`: required Echidna runtime and harness setup.
-- `script/Deploy.s.sol` and `justfile`: deployment and tooling. `script/DeployPerpProxy.s.sol`,
-  `script/UpgradePerpProxy.s.sol`, and `script/SetPerpImplementation.s.sol` create, upgrade, and repoint
-  markets; `script/check-storage-layout.js` is the layout check the upgrade script runs.
-- `benchmark/`: gas scenarios and generated results. `halmos/` is legacy; ignore it.
-
-For accounting, funding, capacity, liquidation, and withdrawal-controller work, load
-`.claude/skills/perp-mechanics/SKILL.md` and follow its source references.
-For security reviews and reported findings, read `TRUST_ASSUMPTIONS.md` first. Respect its intended
-behaviors and configuration assumptions.
-
-## Architecture and conventions
-
-- Keep business logic in stateless libraries operating on `PerpStorage storage`. `Perp` owns storage and
-  entry-point plumbing. Respect contract size constraints when choosing a library.
-- `Perp` is a UUPS implementation deployed once; `PerpFactory` creates each market as an ERC-1967 proxy and
-  initializes it atomically, so per-market identity is proxy storage. The layout is append-only: `_s` is declared
-  last so new fields go at the end of `PerpStorage`; never reorder or retype existing fields. The owner upgrades
-  immediately; the governor can abdicate upgrades.
-  `script/storage-layout/Perp.json` is the deployed layout: snapshot it after deploying an implementation and
-  run `just check-storage-layout` before upgrading markets (the upgrade script does). It is not a CI check.
-- Pass context such as the pool id into delegatecalled libraries explicitly; they cannot read the caller's
-  immutables.
-- Positions are records, not NFTs. Keep IDs monotonic and route ownership changes through
-  `_updatePositionOwner` so ownership events remain consistent.
-- Modules are trusted market configuration. Follow `TRUST_ASSUMPTIONS.md` when deciding which validation
-  belongs on-chain.
-- User collateral is USDC tracked in market storage. Accounting tokens and V4 claims are internal plumbing.
-  Trace accounting and withdrawal-controller effects in source when changing USDC flows.
-- Use `// SPDX-License-Identifier: GPL-3.0-or-later` and an exact Solidity pragma on every Solidity file.
-- Add NatSpec to public/external functions. Keep comments concise; audit finding codes belong in PRs or
-  commits, not source comments.
-- In `src/`, group imports as `@`-scoped packages then `solady`, a blank line, then local interfaces,
-  libraries, and contracts, each sorted by path. The formatter does not sort imports here.
-- Keep addresses in `src/libraries/Constants.sol` or deployment configuration. Read shared units and sign
-  conventions from the `src/libraries/Structs.sol` header rather than duplicating them.
-
-## Testing
-
-- Name fuzz contracts `*FuzzTest` and Foundry invariant contracts `*InvariantTest` to put them in the fuzz
-  partition and exclude them from the unit run.
-- Unit tests use `Base` from `test/UnitBase.sol`; fuzz tests use a different `Base` from `test/Base.sol`.
-  Check fixture imports and helpers before reusing them. Invariants use their own setup and `hevm`.
-- Inspect fixtures and `lib/beacons/src/` for beacon binding and timestamp behavior. Stock Homebrew Echidna
-  cannot run this harness; use the setup documented in `test/invariant/README.md`.
-- Bug fixes need a regression test that fails when the bug is reintroduced. Temporarily revert the fix to
-  verify this. Use small storage harnesses for internal library logic and assert event payloads where relevant.
-- Benchmark scenarios must assert the conditions their labels claim. Keep generated tables tied to the
-  measured revision. Repo-wide formatting skips `benchmark/`; run `forge fmt benchmark/` after editing it.
-
-## Dependencies and deployment
-
-- Dependencies are git submodules. `lib/beacons` is private; CI needs `BEACONS_SUBMODULE_SSH_KEY`.
-  Verify dependency APIs against the checked-out source.
-- Read `.env.example`, `justfile`, and `script/Deploy.s.sol` for current chains, environment variables, and
-  deployment commands.
-- Deployment generates `cache/deploy-config/ExternalAddresses.sol` and remaps `deploy-config/` to it.
-  `src/config/ExternalAddresses.sol` contains local/test defaults, not deployment records. Do not hand-edit
-  either address file; use the deployment configuration flow.
-- Deployment relies on CREATE2 hook permissions and predicted factory addresses. The Perp implementation is
-  deployed before the factory address is predicted. Preserve deployment order and address assertions unless
-  deliberately updating the deployment design.
+- Keep Solidity pragmas pinned to the configured compiler. Compiler and optimizer settings are deliberate;
+  do not change them casually.
+- Keep business logic in stateless libraries operating on shared storage. Pass immutable context explicitly
+  into delegatecalled libraries.
+- Preserve append-only storage compatibility and initialization safety when changing upgradeable contracts.
+- Read `TRUST_ASSUMPTIONS.md` before security reviews. For protocol mechanics, load the `perp-mechanics`
+  skill in `.claude/skills/`. Respect intended behaviors and trusted configuration.
+- Use GPL-3.0-or-later SPDX headers and NatSpec on public/external functions. Keep audit finding codes out
+  of source comments.
+- In `src/`, group imports as scoped packages, then solady, then local interfaces, libraries, and contracts,
+  sorted by path within each group. The formatter does not sort imports.
+- Keep addresses in shared constants or deployment configuration. Generated deployment configuration and
+  local/test defaults are not deployment records; follow the flow in `justfile` rather than hand-editing them.
+- Run formatting and the affected test partition before committing. Run the production size check when
+  deployable code changes. Read `justfile` and the workflows for the current checks.
+- Preserve required CI jobs and aggregate gates; keep them unconditional and coordinate check-name changes
+  with branch rules. Read the workflows for current test routing.
+- Unit, fuzz, and invariant fixtures differ; inspect their imports and dependency APIs before reusing helpers.
+  Prefer existing coverage and local simulations for tooling cleanup over new testing infrastructure.
+- Bug regressions must fail with the bug reintroduced. Benchmark scenarios must enforce what their labels claim;
+  preserve revision stamps and follow the benchmark-specific formatting workflow.
+- Dependencies are pinned git submodules. Verify APIs against the checked-out revision; consult the invariant
+  README for the required Echidna runtime.
+- Preserve deployment order, deterministic address predictions, and their assertions when changing scripts.

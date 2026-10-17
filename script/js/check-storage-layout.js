@@ -1,16 +1,15 @@
 #!/usr/bin/env node
 // Checks that src/Perp.sol:Perp's storage layout only appends to script/storage-layout/Perp.json (or the path given
-// as the first argument), the layout of the deployed implementation. Run before upgrading markets; refresh the
-// snapshot after deploying an implementation. Types are compared by shape because type ids embed AST ids.
+// as the first argument), the layout of the deployed implementation.
 // Prints 0x01 on success (read by vm.ffi); exits 1 with the first mismatch otherwise.
-// Usage: node script/check-storage-layout.js [snapshot.json]
+// Usage: node script/js/check-storage-layout.js [snapshot.json]
 "use strict";
 
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const ROOT = path.resolve(__dirname, "..");
+const ROOT = path.resolve(__dirname, "../..");
 const snapshotPath = process.argv[2] ?? path.join(ROOT, "script", "storage-layout", "Perp.json");
 
 function inspect() {
@@ -21,6 +20,7 @@ function inspect() {
   return JSON.parse(result.stdout);
 }
 
+// Compare types by shape because their ids embed unstable AST ids.
 function shape(layout, typeId) {
   const info = layout.types[typeId];
   if (!info) throw new Error(`unknown type ${typeId}`);
@@ -34,7 +34,7 @@ function field(layout, entry) {
   return { label: entry.label, slot: entry.slot, offset: entry.offset, type: shape(layout, entry.type) };
 }
 
-// First diverging path, or null. Arrays compare as prefixes: snapshot entries must persist; appended ones are fine.
+// Snapshot arrays compare as prefixes, so appended fields are allowed.
 function difference(expected, actual, where) {
   if (actual === undefined) return `${where}: present in the snapshot, missing now`;
   if (typeof expected !== "object" || expected === null) {

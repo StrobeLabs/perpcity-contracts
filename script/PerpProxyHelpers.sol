@@ -1,18 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Script} from "forge-std/Script.sol";
-import {Perp} from "../src/Perp.sol";
 import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 
-/// @dev Shared plumbing for the implementation scripts. The layout check runs script/check-storage-layout.js
-/// (needs --ffi and Node.js) against script/storage-layout/Perp.json, the layout of the deployed implementation;
-/// refresh that snapshot after each implementation deployment. Fixed-slot state and field semantics are not checked.
-abstract contract PerpProxyHelpers is Script {
+import {Perp} from "../src/Perp.sol";
+import {BaseScript} from "./BaseScript.sol";
+
+abstract contract PerpProxyHelpers is BaseScript {
     function _checkStorageLayout() internal {
         string[] memory command = new string[](2);
         command[0] = "node";
-        command[1] = "script/check-storage-layout.js";
+        command[1] = "script/js/check-storage-layout.js";
         require(keccak256(vm.ffi(command)) == keccak256(hex"01"), "storage layout check failed");
     }
 

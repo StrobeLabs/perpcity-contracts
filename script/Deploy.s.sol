@@ -1,24 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Script} from "forge-std/Script.sol";
+import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
+import {console2} from "forge-std/console2.sol";
+
+import {AccountingToken} from "../src/AccountingToken.sol";
 import {ModuleRegistry} from "../src/ModuleRegistry.sol";
-import {IModuleRegistry} from "../src/interfaces/IModuleRegistry.sol";
 import {Perp} from "../src/Perp.sol";
 import {PerpFactory} from "../src/PerpFactory.sol";
 import {PerpGuardHook} from "../src/PerpGuardHook.sol";
 import {ProtocolFeeManager} from "../src/ProtocolFeeManager.sol";
-import {AccountingToken} from "../src/AccountingToken.sol";
 import {WithdrawalController} from "../src/WithdrawalController.sol";
-import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
-import {Pricing} from "../src/modules/Pricing.sol";
-import {Funding} from "../src/modules/Funding.sol";
+import {IModuleRegistry} from "../src/interfaces/IModuleRegistry.sol";
 import {Fees} from "../src/modules/Fees.sol";
+import {Funding} from "../src/modules/Funding.sol";
 import {MarginRatios} from "../src/modules/MarginRatios.sol";
 import {PriceImpact} from "../src/modules/PriceImpact.sol";
-import {console2} from "forge-std/console2.sol";
+import {Pricing} from "../src/modules/Pricing.sol";
+import {BaseScript} from "./BaseScript.sol";
 
-contract Deploy is Script {
+contract Deploy is BaseScript {
     address public immutable OWNER = vm.envAddress("OWNER");
     uint256 internal constant GOVERNOR_TIMELOCK_DELAY = 2 days;
 
@@ -65,8 +66,11 @@ contract Deploy is Script {
     /// @return perpFactory The factory new markets are created through.
     /// @return perpGuardHook The hook bound to that factory.
     /// @return perpImplementation The implementation new markets start on.
-    function run() public returns (PerpFactory perpFactory, PerpGuardHook perpGuardHook, Perp perpImplementation) {
-        vm.startBroadcast();
+    function run()
+        public
+        broadcast
+        returns (PerpFactory perpFactory, PerpGuardHook perpGuardHook, Perp perpImplementation)
+    {
         (, address broadcaster,) = vm.readCallers();
 
         ModuleRegistry moduleRegistry = new ModuleRegistry(broadcaster);
@@ -151,8 +155,6 @@ contract Deploy is Script {
         console2.log("perpGuardHook", address(perpGuardHook));
         console2.logBytes32(hookSalt);
         console2.log("protocolFeeManager", address(protocolFeeManager));
-
-        vm.stopBroadcast();
     }
 
     function _findHookSalt(address factory) internal pure returns (address hook, bytes32 salt) {

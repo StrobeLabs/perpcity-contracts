@@ -11,53 +11,17 @@
 
 Ensure [just is installed](https://just.systems/man/en/packages.html).
 
-#### Setup
+### Setup
 
-```sh
-just
-```
+Run `just` to install dependencies. Copy `.env.example` to `.env` and configure `OWNER` and RPC URLs.
+Fixed chain addresses live in `src/config/ExternalAddresses.sol`. Set `ETHERSCAN_API_KEY` if verifying contracts.
 
-#### Deploy
+### Deployment
 
-1. Copy `.env.example` to `.env` and configure:
-   - `ETHERSCAN_API_KEY` - Get from [Etherscan](https://etherscan.io/apis) (works across all chains)
-   - RPC URLs and external contract addresses for Arbitrum chains
-   - For `Deploy.s.sol`: set `OWNER` in `.env`; module parameters are defined in the script
+Deployment, market, upgrade, and storage-layout commands are `just` recipes. Run `just --list` to see them;
+the comments in the `justfile` cover chains, wallets, arguments, and requirements.
 
-2. Import a wallet (this account will deploy the contract):
-
-```sh
-cast wallet import devKey --interactive
-```
-
-3. Deploy to a chain:
-
-```sh
-just deploy <contract-name> <chain> [constructor-args...]
-```
-
-Supported chains: `arbitrum`, `arbitrum-sepolia`
-
-```sh
-# Examples
-just deploy PerpFactory arbitrum-sepolia
-just deploy PerpFactory arbitrum
-```
-
-When `PerpFactory` is specified, `Deploy.s.sol` is run.
-
-#### Markets and upgrades
-
-- `script/DeployPerpProxy.s.sol` creates a market through the factory from the `PERP_*`, module, and withdrawal
-  variables in `.env`.
-- `script/UpgradePerpProxy.s.sol` upgrades markets you own to a new `Perp` implementation. `deployAndUpgrade`
-  runs the storage-layout check first (needs `--ffi` and Node.js); `run` uses an already deployed implementation.
-- `script/SetPerpImplementation.s.sol` points the factory at an implementation for new markets (protocol owner).
-- `just check-storage-layout` checks `src/Perp.sol` against `script/storage-layout/Perp.json`, the deployed layout.
-  Run it before upgrading markets; refresh the snapshot with `just storage-layout-snapshot` after deploying an
-  implementation. Not part of CI.
-
-#### Building, Testing, Formatting etc.
+### Development
 
 `forge` should be used for building, testing, formatting, and other actions not found above. More information [here](https://getfoundry.sh/forge/overview).
 
