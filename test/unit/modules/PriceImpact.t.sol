@@ -1,35 +1,34 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Test} from "forge-std/Test.sol";
+import {Defaults} from "../../utils/Defaults.sol";
 import {Ownable} from "solady/src/auth/Ownable.sol";
 import {PriceImpact} from "src/modules/PriceImpact.sol";
 import {Q96, WAD} from "src/libraries/Constants.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 
-contract PriceImpactTest is Test {
+contract PriceImpactTest is Defaults {
     using FixedPointMathLib for uint256;
 
-    /// @dev Every band case below uses a $100 mark, so the 10% bound spans $90 to $110.
-    uint256 internal constant PRICE_IMPACT_BOUND = 0.1e18;
-
-    address internal owner = makeAddr("owner");
     PriceImpact internal priceImpact;
 
     event PriceImpactBoundSet(uint256 priceImpactBound);
 
+    // Every band case below uses a $100 mark, so the 10% PRICE_IMPACT_BOUND spans $90 to $110.
+
     function setUp() public {
-        priceImpact = new PriceImpact(owner, PRICE_IMPACT_BOUND);
+        createUsers();
+        priceImpact = new PriceImpact(users.owner, PRICE_IMPACT_BOUND);
     }
 
     /* CONFIGURATION */
 
     function test_constructor_Reverts_PriceImpactBoundTooHigh() public {
         vm.expectRevert(PriceImpact.PriceImpactBoundTooHigh.selector);
-        new PriceImpact(owner, WAD);
+        new PriceImpact(users.owner, WAD);
 
         vm.expectRevert(PriceImpact.PriceImpactBoundTooHigh.selector);
-        new PriceImpact(owner, WAD + 1);
+        new PriceImpact(users.owner, WAD + 1);
     }
 
     function test_setPriceImpactBound_Reverts_Unauthorized() public {
@@ -39,21 +38,21 @@ contract PriceImpactTest is Test {
 
     function test_setPriceImpactBound_Reverts_PriceImpactBoundTooHigh() public {
         vm.expectRevert(PriceImpact.PriceImpactBoundTooHigh.selector);
-        vm.prank(owner);
+        vm.prank(users.owner);
         priceImpact.setPriceImpactBound(WAD);
 
         vm.expectRevert(PriceImpact.PriceImpactBoundTooHigh.selector);
-        vm.prank(owner);
+        vm.prank(users.owner);
         priceImpact.setPriceImpactBound(WAD + 1);
     }
 
     function test_constructor_SetsOwnerAndBound() public view {
-        assertEq(priceImpact.owner(), owner);
+        assertEq(priceImpact.owner(), users.owner);
         assertEq(priceImpact.priceImpactBound(), PRICE_IMPACT_BOUND);
     }
 
     function test_constructor_AcceptsZeroBound() public {
-        PriceImpact pinned = new PriceImpact(owner, 0);
+        PriceImpact pinned = new PriceImpact(users.owner, 0);
         assertEq(pinned.priceImpactBound(), 0);
     }
 
@@ -61,14 +60,14 @@ contract PriceImpactTest is Test {
         vm.expectEmit(false, false, false, true);
         emit PriceImpactBoundSet(0.25e18);
 
-        new PriceImpact(owner, 0.25e18);
+        new PriceImpact(users.owner, 0.25e18);
     }
 
     function test_setPriceImpactBound() public {
         vm.expectEmit(address(priceImpact));
         emit PriceImpactBoundSet(0.2e18);
 
-        vm.prank(owner);
+        vm.prank(users.owner);
         priceImpact.setPriceImpactBound(0.2e18);
 
         assertEq(priceImpact.priceImpactBound(), 0.2e18);
@@ -113,7 +112,7 @@ contract PriceImpactTest is Test {
     }
 
     function test_sqrtPriceBounds_ZeroBoundPinsTheBandToTheMark() public {
-        vm.prank(owner);
+        vm.prank(users.owner);
         priceImpact.setPriceImpactBound(0);
 
         (uint256 sqrtMin, uint256 sqrtMax) = _boundsAtMark(100e18);
@@ -124,7 +123,7 @@ contract PriceImpactTest is Test {
 
     /// @dev The widest allowed bound still floors the band above zero.
     function test_sqrtPriceBounds_WidestBoundKeepsTheLowerBoundPositive() public {
-        vm.prank(owner);
+        vm.prank(users.owner);
         priceImpact.setPriceImpactBound(WAD - 1);
 
         (uint256 sqrtMin, uint256 sqrtMax) = _boundsAtMark(100e18);
@@ -136,7 +135,7 @@ contract PriceImpactTest is Test {
 
     /// @dev The bound is read on every call, so an update reprices the band for a mark that has not moved.
     function test_sqrtPriceBounds_BoundUpdateMovesTheBandWithAnUnchangedMark() public {
-        vm.prank(owner);
+        vm.prank(users.owner);
         priceImpact.setPriceImpactBound(0.25e18);
 
         (uint256 sqrtMin, uint256 sqrtMax) = _boundsAtMark(100e18);

@@ -1,23 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Test} from "forge-std/Test.sol";
+import {Defaults} from "../../utils/Defaults.sol";
 import {PriceImpact} from "src/modules/PriceImpact.sol";
 import {Q96, WAD} from "src/libraries/Constants.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 
 /// @dev Fuzz coverage for the default mark-anchored module. The pricing module's premium never exceeds the index and
 /// the index is cast to uint128, so twice uint128 covers every mark the protocol can reach.
-contract PriceImpactFuzzTest is Test {
+contract PriceImpactFuzzTest is Defaults {
     using FixedPointMathLib for uint256;
 
     uint256 internal constant MAX_MARK = 2 * uint256(type(uint128).max);
 
-    address internal owner = makeAddr("owner");
     PriceImpact internal priceImpact;
 
     function setUp() public {
-        priceImpact = new PriceImpact(owner, 0.1e18);
+        createUsers();
+        priceImpact = new PriceImpact(users.owner, PRICE_IMPACT_BOUND);
     }
 
     /// @dev A reverting price-impact module bricks every swap in its market, so the band has to be defined across the
@@ -106,13 +106,13 @@ contract PriceImpactFuzzTest is Test {
         rawBound = bound(rawBound, WAD, type(uint256).max);
 
         vm.expectRevert(PriceImpact.PriceImpactBoundTooHigh.selector);
-        vm.prank(owner);
+        vm.prank(users.owner);
         priceImpact.setPriceImpactBound(rawBound);
     }
 
     function _setBound(uint256 rawBound) internal returns (uint256 bounded) {
         bounded = bound(rawBound, 0, WAD - 1);
-        vm.prank(owner);
+        vm.prank(users.owner);
         priceImpact.setPriceImpactBound(bounded);
     }
 }

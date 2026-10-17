@@ -36,7 +36,6 @@ contract UtilizationProbeFees is IFees {
 abstract contract UtilizationPrecisionBase is Base {
     using SafeTransferLib for address;
 
-    uint256 internal constant WIDE_BAND = 0.99e18;
     uint128 internal constant LIQUIDITY = 3_350_000_000;
 
     PriceImpact internal band;

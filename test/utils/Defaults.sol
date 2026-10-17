@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {Test} from "forge-std/Test.sol";
 import {Q96} from "src/libraries/Constants.sol";
 import {AdjustMakerParams, AdjustTakerParams, OpenMakerParams, OpenTakerParams} from "src/libraries/Structs.sol";
 
 import {SwapFeeUtils} from "./SwapFeeUtils.sol";
 import {Users} from "./Types.sol";
 
-/// @notice Default values and position parameters shared by the tests.
-abstract contract Defaults is SwapFeeUtils {
+/// @notice Default values, users and position parameters shared by the tests. Tests that need no market inherit it
+/// directly; `Base` deploys the protocol on top of it.
+abstract contract Defaults is Test, SwapFeeUtils {
     /*//////////////////////////////////////////////////////////////////////////
                                      CONSTANTS
     //////////////////////////////////////////////////////////////////////////*/
@@ -25,6 +27,19 @@ abstract contract Defaults is SwapFeeUtils {
     uint32 internal constant LATENCY = 24 hours;
     bytes32 internal constant PERP_SALT = bytes32("salt");
 
+    // default module parameters: mark premium cap (10% of the index) and price-impact band (10% around the mark)
+    uint256 internal constant MAX_PREMIUM_RATIO = 0.1e18;
+    uint256 internal constant PRICE_IMPACT_BOUND = 0.1e18;
+
+    // wide price-impact bound (99%) for the utilization tests
+    uint256 internal constant WIDE_BAND = 0.99e18;
+
+    // timelock on margin-ratio updates in the MarginRatios module tests
+    uint48 internal constant UPDATE_DELAY = 2 days;
+
+    // challenge window of the withdrawal-limited markets and controllers
+    uint48 internal constant CHALLENGE_WINDOW = 1 days;
+
     // maker position 1 parameters
     uint128 internal constant MAKER_1_MARGIN = 100e6; // 100 USDC
     int24 internal constant MAKER_1_TICK_LOWER = 38700; // ~ $47.93
@@ -36,6 +51,14 @@ abstract contract Defaults is SwapFeeUtils {
     int24 internal constant MAKER_2_TICK_LOWER = 36870; // ~ $39.92
     int24 internal constant MAKER_2_TICK_UPPER = 40950; // ~ $60.03
     uint128 internal constant MAKER_2_LIQUIDITY = 70000000;
+
+    // maker range entirely below the default AMM price (~$39.92 - ~$47.93)
+    int24 internal constant BELOW_TICK_LOWER = 36870;
+    int24 internal constant BELOW_TICK_UPPER = 38700;
+    uint128 internal constant BELOW_LIQUIDITY = 100000000;
+
+    // tick-bitmap word boundary just below the default index tick: 5 * 256 * TICK_SPACING
+    int24 internal constant WORD_BOUNDARY_TICK = 38400;
 
     // taker position 1 parameters
     uint128 internal constant TAKER_1_MARGIN = 10e6; // 10 USDC
@@ -63,6 +86,35 @@ abstract contract Defaults is SwapFeeUtils {
     //////////////////////////////////////////////////////////////////////////*/
 
     Users internal users;
+    /// @dev Every address made by `createUser`, which `Base.approveUsers` iterates.
+    address[] internal allUsers;
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                       USERS
+    //////////////////////////////////////////////////////////////////////////*/
+
+    function createUsers() internal {
+        users.attacker = createUser("attacker");
+        users.backstopper = createUser("backstopper");
+        users.donor = createUser("donor");
+        users.feeRecipient = createUser("feeRecipient");
+        users.liquidationFeeRecipient = createUser("liquidationFeeRecipient");
+        users.liquidator = createUser("liquidator");
+        users.maker1 = createUser("maker1");
+        users.maker2 = createUser("maker2");
+        users.owner = createUser("owner");
+        users.perpOwner = createUser("perpOwner");
+        users.positionRecipient = createUser("positionRecipient");
+        users.taker1 = createUser("taker1");
+        users.taker2 = createUser("taker2");
+    }
+
+    /// @dev Creates a labeled address and records it, so every market `Base.createPerp` creates afterwards may spend
+    /// its USDC.
+    function createUser(string memory name) internal returns (address user) {
+        user = makeAddr(name);
+        allUsers.push(user);
+    }
 
     /*//////////////////////////////////////////////////////////////////////////
                                   POSITION PARAMS

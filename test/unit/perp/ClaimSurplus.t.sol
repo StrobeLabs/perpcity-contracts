@@ -17,7 +17,9 @@ abstract contract ClaimSurplusBaseTest is Base {
 
     function setUp() public override {
         super.setUp();
-        perp = createPerp(modules, WithdrawalConfig({capacity: 50e6, refillPerSecond: 0, challengeWindow: 1 days}));
+        perp = createPerp(
+            modules, WithdrawalConfig({capacity: 50e6, refillPerSecond: 0, challengeWindow: CHALLENGE_WINDOW})
+        );
         controller = WithdrawalController(perp.withdrawalController());
         openMaker1();
         openTaker1();

@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Test} from "forge-std/Test.sol";
+import {Defaults} from "../../utils/Defaults.sol";
 import {MarginRatios} from "src/modules/MarginRatios.sol";
 
-contract MarginRatiosTest is Test {
-    uint48 internal constant UPDATE_DELAY = 2 days;
-
+contract MarginRatiosTest is Defaults {
     MarginRatios internal mr;
 
     function setUp() public {
+        createUsers();
         mr = new MarginRatios(
             address(this),
             UPDATE_DELAY,
@@ -113,7 +112,7 @@ contract MarginRatiosTest is Test {
         mr.scheduleTakerMarginRatios(MarginRatios.Ratios(0.2e6, 0.06e6, 0.03e6));
         skip(UPDATE_DELAY + 365 days);
 
-        vm.prank(makeAddr("randomExecutor"));
+        vm.prank(users.attacker);
         mr.executeTakerMarginRatios();
 
         (uint24 init,,) = mr.takerMarginRatios();

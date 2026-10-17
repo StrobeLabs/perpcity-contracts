@@ -21,8 +21,6 @@ contract BoundedMarkPriceTest is Base {
     using SafeTransferLib for address;
     using FixedPointMathLib for *;
 
-    uint256 internal constant MAX_PREMIUM_RATIO = 0.1e18;
-
     /// @dev Beacon levels as a fraction of INITIAL_INDEX. At 19/25 ($38) the long clears its liquidation
     /// threshold on the bounded mark ($41.80) but not on the bare index; at 18/25 ($36) it fails both.
     uint256 internal constant HEALTHY_LONG_NUM = 19;

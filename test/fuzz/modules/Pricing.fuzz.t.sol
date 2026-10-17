@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Test} from "forge-std/Test.sol";
+import {Defaults} from "../../utils/Defaults.sol";
 import {Pricing as PricingModule} from "src/modules/Pricing.sol";
 import {WAD} from "src/libraries/Constants.sol";
 import {Ownable} from "solady/src/auth/Ownable.sol";
@@ -9,21 +9,21 @@ import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 
 /// @dev Fuzz coverage for the default index-anchored module. Inputs are bounded to uint128, the domain the
 /// protocol can actually reach: PerpLogic casts the beacon index with toUint128 and the EMAs are stored as uint128.
-contract PricingModuleFuzzTest is Test {
+contract PricingModuleFuzzTest is Defaults {
     using FixedPointMathLib for uint256;
 
     uint256 internal constant MAX_PRICE = type(uint128).max;
 
-    address internal owner = makeAddr("owner");
     PricingModule internal pricing;
 
     function setUp() public {
-        pricing = new PricingModule(owner, 0.1e18);
+        createUsers();
+        pricing = new PricingModule(users.owner, MAX_PREMIUM_RATIO);
     }
 
     function _setRatio(uint256 ratio) internal returns (uint256 bounded) {
         bounded = bound(ratio, 0, WAD - 1);
-        vm.prank(owner);
+        vm.prank(users.owner);
         pricing.setMaxPremiumRatio(bounded);
     }
 
@@ -105,15 +105,15 @@ contract PricingModuleFuzzTest is Test {
         ratio = bound(ratio, WAD, type(uint256).max);
 
         vm.expectRevert(PricingModule.MaxPremiumRatioTooHigh.selector);
-        vm.prank(owner);
+        vm.prank(users.owner);
         pricing.setMaxPremiumRatio(ratio);
 
         vm.expectRevert(PricingModule.MaxPremiumRatioTooHigh.selector);
-        new PricingModule(owner, ratio);
+        new PricingModule(users.owner, ratio);
     }
 
     function testFuzz_setMaxPremiumRatio_revertsUnauthorized(address caller) public {
-        vm.assume(caller != owner);
+        vm.assume(caller != users.owner);
 
         vm.expectRevert(Ownable.Unauthorized.selector);
         vm.prank(caller);

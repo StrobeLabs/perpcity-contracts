@@ -32,11 +32,6 @@ contract PhysicalCapacityTest is Base {
     int24 internal constant ABOVE_TICK_UPPER = 40950;
     uint128 internal constant ABOVE_LIQUIDITY = 100000000;
 
-    // replacement maker entirely below the AMM price (~$39.92 - ~$47.93)
-    int24 internal constant BELOW_TICK_LOWER = 36870;
-    int24 internal constant BELOW_TICK_UPPER = 38700;
-    uint128 internal constant BELOW_LIQUIDITY = 100000000;
-
     uint128 internal constant REPLACEMENT_MARGIN = 100e6;
 
     function setUp() public override {

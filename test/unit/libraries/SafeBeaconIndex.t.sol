@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../Base.sol";
+import {Defaults} from "../../utils/Defaults.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {SafeBeaconIndex} from "src/libraries/SafeBeaconIndex.sol";
 import {ConfigurableBeacon, NoIndexBeacon} from "../../mocks/Beacon.sol";
-import {MAX_INDEX_X96, MIN_INDEX_X96, Q96} from "src/libraries/Constants.sol";
+import {MAX_INDEX_X96, MIN_INDEX_X96} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 
 /// @dev Exposes `SafeBeaconIndex.read` so missing, stale, and out-of-range observations can be
@@ -16,14 +16,11 @@ contract SafeBeaconIndexHarness {
     }
 }
 
-contract SafeBeaconIndexTest is Base {
-    uint256 internal constant VALID_INDEX = 50 * Q96;
-
+contract SafeBeaconIndexTest is Defaults {
     SafeBeaconIndexHarness internal harness;
     ConfigurableBeacon internal beacon;
 
-    function setUp() public override {
-        super.setUp();
+    function setUp() public {
         // Warp past the fixture latency so `block.timestamp - LATENCY` cannot underflow.
         vm.warp(LATENCY + 1 days);
         harness = new SafeBeaconIndexHarness();
@@ -43,32 +40,32 @@ contract SafeBeaconIndexTest is Base {
     }
 
     function test_read_RevertsWhenAgeIsLatencyPlusOne() public {
-        beacon.set(VALID_INDEX, block.timestamp - LATENCY - 1);
+        beacon.set(INITIAL_INDEX, block.timestamp - LATENCY - 1);
         vm.expectRevert(Errors.StaleBeaconIndex.selector);
         _read();
     }
 
     function test_read_RevertsWhenUpdatedAtIsZero() public {
-        beacon.set(VALID_INDEX, 0);
+        beacon.set(INITIAL_INDEX, 0);
         vm.expectRevert(Errors.StaleBeaconIndex.selector);
         _read();
     }
 
     function test_read_RevertsWhenUpdatedAtIsInTheFuture() public {
-        beacon.set(VALID_INDEX, block.timestamp + 1);
+        beacon.set(INITIAL_INDEX, block.timestamp + 1);
         vm.expectRevert(Errors.StaleBeaconIndex.selector);
         _read();
     }
 
     function test_read_RevertsWhenUpdatedAtIsUint256Max() public {
-        beacon.set(VALID_INDEX, type(uint256).max);
+        beacon.set(INITIAL_INDEX, type(uint256).max);
         vm.expectRevert(Errors.StaleBeaconIndex.selector);
         _read();
     }
 
     function test_read_RevertsWhenAgeExceedsCustomLatency() public {
         uint256 custom = 1 hours;
-        beacon.set(VALID_INDEX, block.timestamp - custom - 1);
+        beacon.set(INITIAL_INDEX, block.timestamp - custom - 1);
         vm.expectRevert(Errors.StaleBeaconIndex.selector);
         harness.read(IBeacon(address(beacon)), custom);
     }
@@ -98,19 +95,19 @@ contract SafeBeaconIndexTest is Base {
     }
 
     function test_read_AcceptsUpdatedAtEqualToBlockTimestamp() public {
-        beacon.set(VALID_INDEX, block.timestamp);
-        assertEq(_read(), uint128(VALID_INDEX), "age 0 is fresh");
+        beacon.set(INITIAL_INDEX, block.timestamp);
+        assertEq(_read(), uint128(INITIAL_INDEX), "age 0 is fresh");
     }
 
     function test_read_AcceptsUpdatedAtEqualToLatency() public {
-        beacon.set(VALID_INDEX, block.timestamp - LATENCY);
-        assertEq(_read(), uint128(VALID_INDEX), "age == LATENCY is still fresh");
+        beacon.set(INITIAL_INDEX, block.timestamp - LATENCY);
+        assertEq(_read(), uint128(INITIAL_INDEX), "age == LATENCY is still fresh");
     }
 
     function test_read_AcceptsAgeEqualToCustomLatency() public {
         uint256 custom = 1 hours;
-        beacon.set(VALID_INDEX, block.timestamp - custom);
-        assertEq(harness.read(IBeacon(address(beacon)), custom), uint128(VALID_INDEX));
+        beacon.set(INITIAL_INDEX, block.timestamp - custom);
+        assertEq(harness.read(IBeacon(address(beacon)), custom), uint128(INITIAL_INDEX));
     }
 
     function test_read_AcceptsMinIndex() public {
@@ -124,8 +121,8 @@ contract SafeBeaconIndexTest is Base {
     }
 
     function test_read_AcceptsInteriorIndexAndAge() public {
-        beacon.set(VALID_INDEX, block.timestamp - LATENCY / 2);
-        assertEq(_read(), uint128(VALID_INDEX));
+        beacon.set(INITIAL_INDEX, block.timestamp - LATENCY / 2);
+        assertEq(_read(), uint128(INITIAL_INDEX));
     }
 
     function _read() internal view returns (uint128) {

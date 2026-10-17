@@ -74,8 +74,6 @@ contract UtilizationTest is Base {
         );
     }
 
-    uint256 internal constant WIDE_BAND = 0.99e18;
-
     /// @dev Production PriceImpact bounds the band symmetrically around the mark, and the pricing module pins the mark
     /// to the index, so the band [lower, upper] (prices, X96) is set by moving the index to its midpoint and the bound
     /// to its relative half-width.

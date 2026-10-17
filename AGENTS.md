@@ -31,6 +31,8 @@ update only when durable project-wide guidance changes or the user explicitly as
   explicitly and use `createPerp` for additional markets so user approvals are set. Invariants use their own
   setup and `hevm`. Inspect fixture imports and dependency APIs before reusing helpers.
 - Name fuzz contracts `*FuzzTest` and Foundry invariant contracts `*InvariantTest` to preserve CI routing.
+- No-market tests inherit `Defaults` and call `createUsers()` when needed. Reuse its constants, named users
+  and parameter builders instead of duplicating fixtures or introducing addresses for existing actors.
 - Prefer existing coverage and local simulations for tooling cleanup over new testing infrastructure.
 - Bug regressions must fail with the bug reintroduced. Benchmark scenarios must enforce what their labels claim;
   preserve revision stamps and follow the benchmark-specific formatting workflow.

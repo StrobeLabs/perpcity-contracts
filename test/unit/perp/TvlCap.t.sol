@@ -19,7 +19,6 @@ contract TvlCapTest is Base {
     using SafeCastLib for *;
 
     uint256 internal constant TVL_CAP = 150e6;
-    uint48 internal constant WINDOW = 1 days;
 
     WithdrawalController internal controller;
 
@@ -241,7 +240,7 @@ contract TvlCapTest is Base {
 
         assertEq(perp.accountedTvl(), tvlBefore, "re-deposit consumed the freed headroom");
 
-        skip(WINDOW);
+        skip(controller.challengeWindow());
         controller.release(1);
         assertEq(perp.accountedTvl(), tvlBefore, "releasing the matured claim never touches accounted TVL");
     }

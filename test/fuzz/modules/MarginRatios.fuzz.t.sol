@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Test} from "forge-std/Test.sol";
+import {Defaults} from "../../utils/Defaults.sol";
 import {MarginRatios as MarginRatiosModule} from "src/modules/MarginRatios.sol";
 import {Ownable} from "solady/src/auth/Ownable.sol";
 
-contract MarginRatiosModuleFuzzTest is Test {
-    uint48 internal constant UPDATE_DELAY = 2 days;
-
+contract MarginRatiosModuleFuzzTest is Defaults {
     MarginRatiosModule internal mr;
 
     function setUp() public {
+        createUsers();
         mr = new MarginRatiosModule(
             address(this),
             UPDATE_DELAY,
@@ -68,7 +67,7 @@ contract MarginRatiosModuleFuzzTest is Test {
         emit MarginRatiosModule.MakerMarginRatiosSet(ratios);
         vm.expectEmit(address(mr));
         emit MarginRatiosModule.MakerMarginRatiosExecuted(ratios, executableAt);
-        vm.prank(makeAddr("anyone"));
+        vm.prank(users.attacker);
         mr.executeMakerMarginRatios();
 
         _assertMakerRatios(ratios, "active after execute");
@@ -94,7 +93,7 @@ contract MarginRatiosModuleFuzzTest is Test {
         emit MarginRatiosModule.TakerMarginRatiosSet(ratios);
         vm.expectEmit(address(mr));
         emit MarginRatiosModule.TakerMarginRatiosExecuted(ratios, executableAt);
-        vm.prank(makeAddr("anyone"));
+        vm.prank(users.attacker);
         mr.executeTakerMarginRatios();
 
         _assertTakerRatios(ratios, "active after execute");
