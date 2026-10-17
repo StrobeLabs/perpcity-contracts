@@ -7,9 +7,22 @@ default:
     fi
     forge install
 
-# Deployment recipes share script/bash/pre-deploy.sh. It loads .env, selects chain addresses,
-# generates cache/deploy-config/ExternalAddresses.sol, and forwards arguments to Forge.
+# Deployment recipes take arbitrum or arbitrum-sepolia as <chain> and simulate unless --broadcast is passed;
+# add --verify to verify new contracts. They sign with the devKey keystore (import it once with
+# `cast wallet import devKey --interactive`) and share script/bash/pre-deploy.sh, which loads .env, selects
+# the chain addresses, generates cache/deploy-config/ExternalAddresses.sol, and forwards arguments to Forge.
+#
+# Repointing the factory requires the ProtocolFeeManager owner and affects only markets created afterwards;
+# upgrades require each market's owner. Each market upgrade and its migration are atomic, but deploying an
+# implementation and repointing or upgrading are separate transactions, even within one recipe.
+#
+# The scripts in script/ also run through forge script directly (UpgradePerpProxy.deployAndUpgrade needs
+# --ffi). First generate the configuration for the target chain through a recipe simulation, then pass
+# --remappings deploy-config/=cache/deploy-config/. An RPC URL alone does not select the addresses: Foundry
+# otherwise uses the local/test defaults in src/config/ExternalAddresses.sol, whose USDC address is used by
+# the test-token fixtures rather than the network USDC addresses in .env.example.
 
+# Protocol module parameters are defined in script/Deploy.s.sol.
 # Simulate the protocol deployment
 [positional-arguments]
 deploy chain *args:
@@ -20,6 +33,7 @@ deploy chain *args:
 deploy-and-broadcast chain *args:
     bash script/bash/pre-deploy.sh deploy "$@" --broadcast
 
+# Reads the market values documented in .env.example; size withdrawal limits per TRUST_ASSUMPTIONS.md 3.5.
 # Create a market from the environment configuration
 [positional-arguments]
 deploy-market chain *args:
@@ -30,6 +44,7 @@ deploy-market chain *args:
 deploy-and-set chain factory *args:
     bash script/bash/pre-deploy.sh deploy-and-set "$@"
 
+# Quote the proxy array and use 0x for no migration.
 # Invokes script/js/check-storage-layout.js through FFI; 0x01 signals a compatible layout.
 # Check storage, deploy an implementation, and upgrade owned markets (requires Node.js)
 [positional-arguments]
