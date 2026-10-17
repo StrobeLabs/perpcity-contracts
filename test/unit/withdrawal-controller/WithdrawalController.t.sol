@@ -293,6 +293,32 @@ contract WithdrawalControllerTest is Base {
         controller.reduceClaim(1, 20e6, bytes32(0));
     }
 
+    function test_pauseClaim_Reverts_ClaimNotPending() public {
+        vm.prank(users.perpOwner);
+        controller.lowerRateLimit(0, 0);
+        requestAsPerp(users.taker1, 50e6);
+        skip(CHALLENGE_WINDOW);
+        controller.release(1);
+
+        vm.prank(users.perpOwner);
+        vm.expectRevert(Errors.ClaimNotPending.selector);
+        controller.pauseClaim(1);
+    }
+
+    /// @dev A claim reduced to zero is cancelled but stays paused, so only the status check stops a second reduction.
+    function test_reduceClaim_Reverts_ClaimNotPending() public {
+        vm.prank(users.perpOwner);
+        controller.lowerRateLimit(0, 0);
+        requestAsPerp(users.taker1, 50e6);
+
+        vm.startPrank(users.perpOwner);
+        controller.pauseClaim(1);
+        controller.reduceClaim(1, 0, bytes32(0));
+        vm.expectRevert(Errors.ClaimNotPending.selector);
+        controller.reduceClaim(1, 0, bytes32(0));
+        vm.stopPrank();
+    }
+
     function test_reduceClaim_Reverts_AmountNotDecreased() public {
         vm.prank(users.perpOwner);
         controller.lowerRateLimit(0, 0);
@@ -406,6 +432,21 @@ contract WithdrawalControllerTest is Base {
         controller.lowerRateLimit(0, 0);
         vm.expectRevert(Errors.NotGuardian.selector);
         controller.increaseChallengeWindow(CHALLENGE_WINDOW + 1);
+    }
+
+    /// @dev A cancelled claim stays paused; the governor cannot unpause it.
+    function test_unpauseClaim_Reverts_ClaimNotPending() public {
+        vm.prank(users.perpOwner);
+        controller.lowerRateLimit(0, 0);
+        requestAsPerp(users.taker1, 50e6);
+        vm.startPrank(users.perpOwner);
+        controller.pauseClaim(1);
+        controller.reduceClaim(1, 0, bytes32(0));
+        vm.stopPrank();
+
+        vm.prank(address(marketGovernor));
+        vm.expectRevert(Errors.ClaimNotPending.selector);
+        controller.unpauseClaim(1);
     }
 
     /// @dev The guardian may restrict instantly but must wait out the timelock to reopen: emergency
