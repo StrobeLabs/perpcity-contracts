@@ -37,23 +37,23 @@ contract RegisterModuleTest is Base {
     function test_registerModule() public {
         vm.prank(users.owner);
         moduleRegistry.registerModule(IModuleRegistry.Module.Pricing, address(pricing));
-        assert(moduleRegistry.modules(IModuleRegistry.Module.Pricing, address(pricing)));
+        assertTrue(moduleRegistry.modules(IModuleRegistry.Module.Pricing, address(pricing)));
 
         vm.prank(users.owner);
         moduleRegistry.registerModule(IModuleRegistry.Module.Funding, address(funding));
-        assert(moduleRegistry.modules(IModuleRegistry.Module.Funding, address(funding)));
+        assertTrue(moduleRegistry.modules(IModuleRegistry.Module.Funding, address(funding)));
 
         vm.prank(users.owner);
         moduleRegistry.registerModule(IModuleRegistry.Module.Fees, address(fees));
-        assert(moduleRegistry.modules(IModuleRegistry.Module.Fees, address(fees)));
+        assertTrue(moduleRegistry.modules(IModuleRegistry.Module.Fees, address(fees)));
 
         vm.prank(users.owner);
         moduleRegistry.registerModule(IModuleRegistry.Module.MarginRatios, address(marginRatios));
-        assert(moduleRegistry.modules(IModuleRegistry.Module.MarginRatios, address(marginRatios)));
+        assertTrue(moduleRegistry.modules(IModuleRegistry.Module.MarginRatios, address(marginRatios)));
 
         vm.prank(users.owner);
         moduleRegistry.registerModule(IModuleRegistry.Module.PriceImpact, address(priceImpact));
-        assert(moduleRegistry.modules(IModuleRegistry.Module.PriceImpact, address(priceImpact)));
+        assertTrue(moduleRegistry.modules(IModuleRegistry.Module.PriceImpact, address(priceImpact)));
     }
 
     function test_unregisterModule() public {
