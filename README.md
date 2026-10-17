@@ -13,8 +13,8 @@ Ensure [just is installed](https://just.systems/man/en/packages.html).
 
 ### Setup
 
-Run `just` to install dependencies. Copy `.env.example` to `.env` and configure `OWNER`, RPC URLs,
-and external addresses. Set `ETHERSCAN_API_KEY` if verifying contracts.
+Run `just` to install dependencies. Copy `.env.example` to `.env` and configure `OWNER` and RPC URLs.
+Fixed chain addresses live in `src/config/ExternalAddresses.sol`. Set `ETHERSCAN_API_KEY` if verifying contracts.
 
 ### Deployment
 

@@ -9,8 +9,9 @@ default:
 
 # Deployment recipes take arbitrum or arbitrum-sepolia as <chain> and simulate unless --broadcast is passed;
 # add --verify to verify new contracts. They sign with the devKey keystore (import it once with
-# `cast wallet import devKey --interactive`) and share script/bash/pre-deploy.sh, which loads .env, selects
-# the chain addresses, generates cache/deploy-config/ExternalAddresses.sol, and forwards arguments to Forge.
+# `cast wallet import devKey --interactive`) and share script/bash/pre-deploy.sh, which loads .env,
+# imports the chain's addresses from src/config/ExternalAddresses.sol through cache/deploy-config/, and
+# forwards arguments to Forge.
 #
 # Repointing the factory requires the ProtocolFeeManager owner and affects only markets created afterwards;
 # upgrades require each market's owner. Each market upgrade and its migration are atomic, but deploying an
@@ -19,8 +20,7 @@ default:
 # The scripts in script/ also run through forge script directly (UpgradePerpProxy.deployAndUpgrade needs
 # --ffi). First generate the configuration for the target chain through a recipe simulation, then pass
 # --remappings deploy-config/=cache/deploy-config/. An RPC URL alone does not select the addresses: Foundry
-# otherwise uses the local/test defaults in src/config/ExternalAddresses.sol, whose USDC address is used by
-# the test-token fixtures rather than the network USDC addresses in .env.example.
+# otherwise uses the Arbitrum Sepolia defaults in src/config/ExternalAddresses.sol.
 
 # Protocol module parameters are defined in script/Deploy.s.sol.
 # Simulate the protocol deployment
