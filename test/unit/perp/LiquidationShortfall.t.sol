@@ -34,14 +34,8 @@ contract LiquidationShortfallTest is Base {
     using SafeTransferLib for address;
     using FixedPointMathLib for uint256;
 
-    // below the genesis price (~$39.92 - ~$47.93): the only maker in the book
-    int24 internal constant BELOW_TICK_LOWER = 36870;
-    int24 internal constant BELOW_TICK_UPPER = 38700;
-    uint128 internal constant BELOW_LIQUIDITY = 100000000;
     int256 internal constant SHORT_SIZE = -0.2e6;
     uint128 internal constant SIZE = 0.2e6;
-    // first tick of the bitmap word holding BELOW_TICK_UPPER: 5 * 256 * TICK_SPACING
-    int24 internal constant WORD_BOUNDARY_TICK = 38400;
 
     /* HELPERS */
 

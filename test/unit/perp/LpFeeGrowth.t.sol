@@ -17,9 +17,6 @@ contract LpFeeGrowthTest is Base {
 
     /// @dev Initialized maker boundary a few tick spacings above the default index tick (39122).
     int24 internal constant BOUNDARY_TICK = 39300;
-    /// @dev A tick-bitmap word spans 256 * TICK_SPACING = 7680 ticks. 38400 is the word boundary just below the
-    /// default index tick; no maker in these tests initializes it.
-    int24 internal constant WORD_BOUNDARY_TICK = 38400;
     uint128 internal constant FULL_FEE_TAKER_MARGIN = 100e6;
 
     function test_lpFeesAccrueToLiquidityUsedBeforeFinalTick() public {

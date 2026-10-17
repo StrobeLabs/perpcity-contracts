@@ -17,22 +17,16 @@ contract WithdrawalControllerTest is Base {
 
     uint128 internal constant CAPACITY = 100e6;
     uint128 internal constant REFILL = 1e6; // per second
-    uint48 internal constant WINDOW = 1 days;
-    address internal GOVERNOR;
 
     WithdrawalController internal controller;
-
-    address internal GUARDIAN; // the market owner
-    address internal RECIPIENT = makeAddr("RECIPIENT");
 
     function setUp() public override {
         vm.warp(1_700_000_000);
         super.setUp();
-        GUARDIAN = users.perpOwner;
-        GOVERNOR = address(marketGovernor);
         controller = new WithdrawalController();
         controller.initialize(
-            address(perp), WithdrawalConfig({capacity: CAPACITY, refillPerSecond: REFILL, challengeWindow: WINDOW})
+            address(perp),
+            WithdrawalConfig({capacity: CAPACITY, refillPerSecond: REFILL, challengeWindow: CHALLENGE_WINDOW})
         );
     }
 
@@ -56,7 +50,8 @@ contract WithdrawalControllerTest is Base {
     function test_initialize_Reverts_AlreadyInitialized() public {
         vm.expectRevert(Errors.AlreadyInitialized.selector);
         controller.initialize(
-            address(perp), WithdrawalConfig({capacity: CAPACITY, refillPerSecond: REFILL, challengeWindow: WINDOW})
+            address(perp),
+            WithdrawalConfig({capacity: CAPACITY, refillPerSecond: REFILL, challengeWindow: CHALLENGE_WINDOW})
         );
     }
 
@@ -64,7 +59,8 @@ contract WithdrawalControllerTest is Base {
         WithdrawalController fresh = new WithdrawalController();
         vm.expectRevert(Errors.ZeroAddress.selector);
         fresh.initialize(
-            address(0), WithdrawalConfig({capacity: CAPACITY, refillPerSecond: REFILL, challengeWindow: WINDOW})
+            address(0),
+            WithdrawalConfig({capacity: CAPACITY, refillPerSecond: REFILL, challengeWindow: CHALLENGE_WINDOW})
         );
     }
 
@@ -78,20 +74,20 @@ contract WithdrawalControllerTest is Base {
 
     function test_requestPayout_Reverts_NotPerp() public {
         vm.expectRevert(Errors.NotPerp.selector);
-        controller.requestPayout(RECIPIENT, 1e6);
+        controller.requestPayout(users.taker1, 1e6);
     }
 
     /// @dev Tightening may hold either value steady, but never raise one - that is the timelocked path.
     function test_lowerRateLimit_Reverts_WhenEitherValueIncreases() public {
-        vm.prank(GUARDIAN);
+        vm.prank(users.perpOwner);
         vm.expectRevert(Errors.AmountNotDecreased.selector);
         controller.lowerRateLimit(CAPACITY + 1, REFILL);
 
-        vm.prank(GUARDIAN);
+        vm.prank(users.perpOwner);
         vm.expectRevert(Errors.AmountNotDecreased.selector);
         controller.lowerRateLimit(CAPACITY, REFILL + 1);
 
-        vm.prank(GUARDIAN);
+        vm.prank(users.perpOwner);
         controller.lowerRateLimit(CAPACITY, REFILL); // holding both steady is a no-op tighten
     }
 
@@ -102,18 +98,18 @@ contract WithdrawalControllerTest is Base {
 
     function test_requestPayout_InstantConsumesCapacity() public {
         vm.expectEmit(address(controller));
-        emit IWithdrawalController.InstantPayout(RECIPIENT, 30e6, CAPACITY - 30e6);
-        assertTrue(requestAsPerp(RECIPIENT, 30e6));
+        emit IWithdrawalController.InstantPayout(users.taker1, 30e6, CAPACITY - 30e6);
+        assertTrue(requestAsPerp(users.taker1, 30e6));
         assertEq(rateLimit().available, CAPACITY - 30e6);
     }
 
     function test_requestPayout_QueuesFullAmountWithoutPartialConsumption() public {
-        assertTrue(requestAsPerp(RECIPIENT, 95e6));
+        assertTrue(requestAsPerp(users.taker1, 95e6));
         uint128 availableBefore = rateLimit().available;
 
         vm.expectEmit(address(controller));
-        emit IWithdrawalController.ClaimCreated(1, RECIPIENT, 20e6);
-        assertFalse(requestAsPerp(RECIPIENT, 20e6));
+        emit IWithdrawalController.ClaimCreated(1, users.taker1, 20e6);
+        assertFalse(requestAsPerp(users.taker1, 20e6));
 
         assertEq(rateLimit().available, availableBefore, "queued payout must not consume partial capacity");
         assertEq(claim(1).currentAmount, 20e6);
@@ -121,71 +117,71 @@ contract WithdrawalControllerTest is Base {
     }
 
     function test_refill_SaturatesAtCapacity() public {
-        assertTrue(requestAsPerp(RECIPIENT, 90e6));
+        assertTrue(requestAsPerp(users.taker1, 90e6));
         skip(365 days);
-        assertTrue(requestAsPerp(RECIPIENT, 1));
+        assertTrue(requestAsPerp(users.taker1, 1));
         assertEq(rateLimit().available, CAPACITY - 1, "arbitrary idle refills only to capacity");
     }
 
     function test_refill_AccruesLinearly() public {
-        assertTrue(requestAsPerp(RECIPIENT, 90e6)); // available: 10e6
+        assertTrue(requestAsPerp(users.taker1, 90e6)); // available: 10e6
         skip(20); // +20e6
-        assertTrue(requestAsPerp(RECIPIENT, 0));
+        assertTrue(requestAsPerp(users.taker1, 0));
         assertEq(rateLimit().available, 30e6);
     }
 
     function test_refill_UsesElapsedTimePastTwiceLastUpdate() public {
         executeViaGovernor(address(controller), abi.encodeCall(controller.setRateLimit, (10_000e6, 1)));
-        assertTrue(requestAsPerp(RECIPIENT, 90e6)); // available: 10e6
+        assertTrue(requestAsPerp(users.taker1, 90e6)); // available: 10e6
         uint256 lastUpdated = rateLimit().lastUpdated;
 
         vm.warp(2 * lastUpdated + 20);
-        assertTrue(requestAsPerp(RECIPIENT, 0));
+        assertTrue(requestAsPerp(users.taker1, 0));
 
         assertEq(rateLimit().available, 10e6 + (block.timestamp - lastUpdated));
     }
 
     function test_refill_CheckpointsEachRefresh() public {
-        assertTrue(requestAsPerp(RECIPIENT, 90e6)); // available: 10e6
+        assertTrue(requestAsPerp(users.taker1, 90e6)); // available: 10e6
 
         skip(10);
-        assertTrue(requestAsPerp(RECIPIENT, 0));
+        assertTrue(requestAsPerp(users.taker1, 0));
         assertEq(rateLimit().available, 20e6);
         assertEq(rateLimit().lastUpdated, block.timestamp);
 
         skip(10);
-        assertTrue(requestAsPerp(RECIPIENT, 0));
+        assertTrue(requestAsPerp(users.taker1, 0));
         assertEq(rateLimit().available, 30e6, "second refill starts from the latest checkpoint");
         assertEq(rateLimit().lastUpdated, block.timestamp);
     }
 
     function test_splitPayouts_CannotExceedCapacity() public {
-        assertTrue(requestAsPerp(RECIPIENT, 30e6)); // 70 left
-        assertTrue(requestAsPerp(RECIPIENT, 60e6)); // 10 left
-        assertFalse(requestAsPerp(RECIPIENT, 20e6), "third payout must queue in full");
-        assertFalse(requestAsPerp(makeAddr("OTHER"), 11e6), "different recipient creates no extra capacity");
+        assertTrue(requestAsPerp(users.taker1, 30e6)); // 70 left
+        assertTrue(requestAsPerp(users.taker1, 60e6)); // 10 left
+        assertFalse(requestAsPerp(users.taker1, 20e6), "third payout must queue in full");
+        assertFalse(requestAsPerp(users.taker2, 11e6), "different recipient creates no extra capacity");
     }
 
     function test_lowerRateLimit_ClampsAvailable() public {
-        vm.prank(GUARDIAN);
+        vm.prank(users.perpOwner);
         controller.lowerRateLimit(40e6, 0);
         assertEq(rateLimit().capacity, 40e6);
         assertEq(rateLimit().available, 40e6, "available clamps to the new capacity immediately");
     }
 
     function test_lowerRateLimit_ZeroQueuesEverything() public {
-        vm.prank(GUARDIAN);
+        vm.prank(users.perpOwner);
         controller.lowerRateLimit(0, 0);
-        assertFalse(requestAsPerp(RECIPIENT, 1), "zero instant configuration routes every payout to escrow");
+        assertFalse(requestAsPerp(users.taker1, 1), "zero instant configuration routes every payout to escrow");
         skip(365 days);
-        assertFalse(requestAsPerp(RECIPIENT, 1), "zero refill accrues nothing");
+        assertFalse(requestAsPerp(users.taker1, 1), "zero refill accrues nothing");
     }
 
     function test_setRateLimit_RefreshesWithOldRateFirst() public {
-        assertTrue(requestAsPerp(RECIPIENT, 90e6)); // available: 10e6, old refill 1e6/s
+        assertTrue(requestAsPerp(users.taker1, 90e6)); // available: 10e6, old refill 1e6/s
 
         skip(2 days); // accrue under the old configuration first
-        vm.prank(GOVERNOR);
+        vm.prank(address(marketGovernor));
         controller.setRateLimit(200e6, 0);
 
         // 2 days elapsed at the OLD 1e6/s rate saturates at the old 100e6 cap... refill accrues up to the
@@ -198,20 +194,20 @@ contract WithdrawalControllerTest is Base {
     /* CLAIM LIFECYCLE */
 
     function test_release_Reverts_ClaimNotReady() public {
-        vm.prank(GUARDIAN);
+        vm.prank(users.perpOwner);
         controller.lowerRateLimit(0, 0);
-        requestAsPerp(RECIPIENT, 50e6);
+        requestAsPerp(users.taker1, 50e6);
 
-        skip(WINDOW - 1);
+        skip(CHALLENGE_WINDOW - 1);
         vm.expectRevert(Errors.ClaimNotReady.selector);
         controller.release(1);
     }
 
     function test_release_Reverts_DoubleRelease() public {
-        vm.prank(GUARDIAN);
+        vm.prank(users.perpOwner);
         controller.lowerRateLimit(0, 0);
-        requestAsPerp(RECIPIENT, 50e6);
-        skip(WINDOW);
+        requestAsPerp(users.taker1, 50e6);
+        skip(CHALLENGE_WINDOW);
         controller.release(1);
 
         vm.expectRevert(Errors.ClaimNotPending.selector);
@@ -219,56 +215,56 @@ contract WithdrawalControllerTest is Base {
     }
 
     function test_release_Reverts_ReleasesArePaused() public {
-        vm.prank(GUARDIAN);
+        vm.prank(users.perpOwner);
         controller.lowerRateLimit(0, 0);
-        requestAsPerp(RECIPIENT, 50e6);
-        skip(WINDOW);
+        requestAsPerp(users.taker1, 50e6);
+        skip(CHALLENGE_WINDOW);
 
-        vm.prank(GUARDIAN);
+        vm.prank(users.perpOwner);
         controller.pauseReleases();
         vm.expectRevert(Errors.ReleasesArePaused.selector);
         controller.release(1);
 
-        vm.prank(GOVERNOR);
+        vm.prank(address(marketGovernor));
         controller.unpauseReleases();
         controller.release(1);
     }
 
     function test_release_Reverts_ClaimIsPaused() public {
-        vm.prank(GUARDIAN);
+        vm.prank(users.perpOwner);
         controller.lowerRateLimit(0, 0);
-        requestAsPerp(RECIPIENT, 50e6);
-        skip(WINDOW);
+        requestAsPerp(users.taker1, 50e6);
+        skip(CHALLENGE_WINDOW);
 
-        vm.prank(GUARDIAN);
+        vm.prank(users.perpOwner);
         controller.pauseClaim(1);
         vm.expectRevert(Errors.ClaimIsPaused.selector);
         controller.release(1);
     }
 
     function test_release_AfterWindow() public {
-        vm.prank(GUARDIAN);
+        vm.prank(users.perpOwner);
         controller.lowerRateLimit(0, 0);
-        requestAsPerp(RECIPIENT, 50e6);
+        requestAsPerp(users.taker1, 50e6);
 
-        skip(WINDOW);
+        skip(CHALLENGE_WINDOW);
         vm.expectEmit(address(controller));
-        emit IWithdrawalController.ClaimReleased(1, RECIPIENT, 50e6);
+        emit IWithdrawalController.ClaimReleased(1, users.taker1, 50e6);
         controller.release(1);
 
-        assertEq(USDC.balanceOf(RECIPIENT), 50e6);
+        assertEq(USDC.balanceOf(users.taker1), 50e6);
         assertEq(controller.totalReserved(), 0);
         assertEq(uint8(claim(1).status), uint8(ClaimStatus.Completed));
     }
 
     function test_release_LargerThanBucketCapacity_DoesNotTouchBucket() public {
-        requestAsPerp(RECIPIENT, 500e6); // exceeds bucket -> queued
+        requestAsPerp(users.taker1, 500e6); // exceeds bucket -> queued
         uint128 availableBefore = rateLimit().available;
 
-        skip(WINDOW);
+        skip(CHALLENGE_WINDOW);
         controller.release(1);
 
-        assertEq(USDC.balanceOf(RECIPIENT), 500e6, "queued claim releases in full regardless of bucket capacity");
+        assertEq(USDC.balanceOf(users.taker1), 500e6, "queued claim releases in full regardless of bucket capacity");
         (, uint128 availableAfter,,) = controller.rateLimit();
         assertEq(availableAfter, availableBefore, "release consumes no bucket capacity");
     }
@@ -276,75 +272,75 @@ contract WithdrawalControllerTest is Base {
     /* GUARDIAN CLAIM ADJUSTMENT */
 
     function test_reduceClaim_Reverts_ClaimNotPaused() public {
-        vm.prank(GUARDIAN);
+        vm.prank(users.perpOwner);
         controller.lowerRateLimit(0, 0);
-        requestAsPerp(RECIPIENT, 50e6);
+        requestAsPerp(users.taker1, 50e6);
 
-        vm.prank(GUARDIAN);
+        vm.prank(users.perpOwner);
         vm.expectRevert(Errors.ClaimNotPaused.selector);
         controller.reduceClaim(1, 20e6, bytes32(0));
     }
 
     function test_reduceClaim_Reverts_NotGuardian() public {
-        vm.prank(GUARDIAN);
+        vm.prank(users.perpOwner);
         controller.lowerRateLimit(0, 0);
-        requestAsPerp(RECIPIENT, 50e6);
-        vm.prank(GUARDIAN);
+        requestAsPerp(users.taker1, 50e6);
+        vm.prank(users.perpOwner);
         controller.pauseClaim(1);
 
-        vm.prank(RECIPIENT); // a non-owner cannot adjust claims
+        vm.prank(users.taker1); // a non-owner cannot adjust claims
         vm.expectRevert(Errors.NotGuardian.selector);
         controller.reduceClaim(1, 20e6, bytes32(0));
     }
 
     function test_reduceClaim_Reverts_AmountNotDecreased() public {
-        vm.prank(GUARDIAN);
+        vm.prank(users.perpOwner);
         controller.lowerRateLimit(0, 0);
-        requestAsPerp(RECIPIENT, 50e6);
-        vm.prank(GUARDIAN);
+        requestAsPerp(users.taker1, 50e6);
+        vm.prank(users.perpOwner);
         controller.pauseClaim(1);
 
-        vm.prank(GUARDIAN);
+        vm.prank(users.perpOwner);
         vm.expectRevert(Errors.AmountNotDecreased.selector);
         controller.reduceClaim(1, 50e6, bytes32(0)); // equal is not a decrease
     }
 
     function test_reduceClaim_PaysRemovedAmountToMarketOwner() public {
-        vm.prank(GUARDIAN);
+        vm.prank(users.perpOwner);
         controller.lowerRateLimit(0, 0);
-        requestAsPerp(RECIPIENT, 50e6);
+        requestAsPerp(users.taker1, 50e6);
 
-        vm.prank(GUARDIAN);
+        vm.prank(users.perpOwner);
         controller.pauseClaim(1);
-        vm.prank(GUARDIAN);
+        vm.prank(users.perpOwner);
         vm.expectEmit(address(controller));
-        emit IWithdrawalController.ClaimReduced(1, 50e6, 20e6, bytes32("evidence"), GUARDIAN);
+        emit IWithdrawalController.ClaimReduced(1, 50e6, 20e6, bytes32("evidence"), users.perpOwner);
         controller.reduceClaim(1, 20e6, bytes32("evidence"));
 
         assertEq(claim(1).currentAmount, 20e6);
         assertEq(claim(1).originalAmount, 50e6);
         assertEq(controller.totalReserved(), 20e6);
-        assertEq(USDC.balanceOf(GUARDIAN), 30e6, "removed amount paid to the market owner");
+        assertEq(USDC.balanceOf(users.perpOwner), 30e6, "removed amount paid to the market owner");
 
-        vm.prank(GOVERNOR);
+        vm.prank(address(marketGovernor));
         controller.unpauseClaim(1);
-        skip(WINDOW);
+        skip(CHALLENGE_WINDOW);
         controller.release(1);
-        assertEq(USDC.balanceOf(RECIPIENT), 20e6, "claim releases only the adjusted entitlement");
+        assertEq(USDC.balanceOf(users.taker1), 20e6, "claim releases only the adjusted entitlement");
     }
 
     function test_reduceClaim_ToZeroCancels() public {
-        vm.prank(GUARDIAN);
+        vm.prank(users.perpOwner);
         controller.lowerRateLimit(0, 0);
-        requestAsPerp(RECIPIENT, 50e6);
+        requestAsPerp(users.taker1, 50e6);
 
-        vm.startPrank(GUARDIAN);
+        vm.startPrank(users.perpOwner);
         controller.pauseClaim(1);
         controller.reduceClaim(1, 0, bytes32(0));
         vm.stopPrank();
 
         assertEq(uint8(claim(1).status), uint8(ClaimStatus.Cancelled));
-        skip(WINDOW);
+        skip(CHALLENGE_WINDOW);
         vm.expectRevert(Errors.ClaimNotPending.selector);
         controller.release(1);
     }
@@ -352,9 +348,9 @@ contract WithdrawalControllerTest is Base {
     /* CHALLENGE WINDOW */
 
     function test_increaseChallengeWindow_Reverts_WindowNotIncreased() public {
-        vm.prank(GUARDIAN);
+        vm.prank(users.perpOwner);
         vm.expectRevert(Errors.WindowNotIncreased.selector);
-        controller.increaseChallengeWindow(WINDOW);
+        controller.increaseChallengeWindow(CHALLENGE_WINDOW);
     }
 
     function test_initialize_Reverts_ZeroWindow() public {
@@ -366,19 +362,19 @@ contract WithdrawalControllerTest is Base {
     }
 
     function test_setChallengeWindow_Reverts_ZeroWindow() public {
-        vm.prank(GOVERNOR);
+        vm.prank(address(marketGovernor));
         vm.expectRevert(Errors.ZeroWindow.selector);
         controller.setChallengeWindow(0);
     }
 
     function test_increaseChallengeWindow_RetroactiveToPendingClaims() public {
-        vm.prank(GUARDIAN);
+        vm.prank(users.perpOwner);
         controller.lowerRateLimit(0, 0);
-        requestAsPerp(RECIPIENT, 50e6);
+        requestAsPerp(users.taker1, 50e6);
 
-        skip(WINDOW - 1 hours); // almost mature
-        vm.prank(GUARDIAN);
-        controller.increaseChallengeWindow(WINDOW + 7 days);
+        skip(CHALLENGE_WINDOW - 1 hours); // almost mature
+        vm.prank(users.perpOwner);
+        controller.increaseChallengeWindow(CHALLENGE_WINDOW + 7 days);
 
         skip(2 hours); // would have matured under the old window
         vm.expectRevert(Errors.ClaimNotReady.selector);
@@ -392,11 +388,11 @@ contract WithdrawalControllerTest is Base {
         vm.expectRevert(Errors.NotGovernor.selector);
         controller.setChallengeWindow(1 hours);
 
-        vm.prank(GUARDIAN); // the guardian may restrict, never loosen
+        vm.prank(users.perpOwner); // the guardian may restrict, never loosen
         vm.expectRevert(Errors.NotGovernor.selector);
         controller.setChallengeWindow(1 hours);
 
-        vm.prank(GOVERNOR);
+        vm.prank(address(marketGovernor));
         controller.setChallengeWindow(1 hours);
         assertEq(controller.challengeWindow(), 1 hours);
     }
@@ -409,36 +405,36 @@ contract WithdrawalControllerTest is Base {
         vm.expectRevert(Errors.NotGuardian.selector);
         controller.lowerRateLimit(0, 0);
         vm.expectRevert(Errors.NotGuardian.selector);
-        controller.increaseChallengeWindow(WINDOW + 1);
+        controller.increaseChallengeWindow(CHALLENGE_WINDOW + 1);
     }
 
     /// @dev The guardian may restrict instantly but must wait out the timelock to reopen: emergency
     /// shutdown is immediate, reopening is delayed and reviewable.
     function test_unpauseReleases_RequiresTimelock() public {
-        vm.prank(GUARDIAN);
+        vm.prank(users.perpOwner);
         controller.pauseReleases();
 
-        vm.prank(GUARDIAN);
+        vm.prank(users.perpOwner);
         vm.expectRevert(Errors.NotGovernor.selector);
         controller.unpauseReleases();
 
-        vm.prank(GOVERNOR);
+        vm.prank(address(marketGovernor));
         controller.unpauseReleases();
         assertFalse(controller.releasesPaused());
     }
 
     function test_unpauseClaim_RequiresTimelock() public {
-        vm.prank(GUARDIAN);
+        vm.prank(users.perpOwner);
         controller.lowerRateLimit(0, 0);
-        requestAsPerp(RECIPIENT, 50e6);
-        vm.prank(GUARDIAN);
+        requestAsPerp(users.taker1, 50e6);
+        vm.prank(users.perpOwner);
         controller.pauseClaim(1);
 
-        vm.prank(GUARDIAN);
+        vm.prank(users.perpOwner);
         vm.expectRevert(Errors.NotGovernor.selector);
         controller.unpauseClaim(1);
 
-        vm.prank(GOVERNOR);
+        vm.prank(address(marketGovernor));
         controller.unpauseClaim(1);
         (,,,,, bool paused) = controller.claims(1);
         assertFalse(paused);
@@ -446,11 +442,11 @@ contract WithdrawalControllerTest is Base {
 
     /// @dev Guardianship is resolved live from the Perp, so a market ownership transfer moves it.
     function test_guardian_FollowsMarketOwner() public {
-        address newOwner = makeAddr("NEW_OWNER");
-        vm.prank(GUARDIAN);
+        address newOwner = users.maker2;
+        vm.prank(users.perpOwner);
         perp.transferOwnership(newOwner);
 
-        vm.prank(GUARDIAN);
+        vm.prank(users.perpOwner);
         vm.expectRevert(Errors.NotGuardian.selector);
         controller.pauseReleases();
 

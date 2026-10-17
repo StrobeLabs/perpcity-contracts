@@ -21,9 +21,6 @@ contract PriceImpactConvergenceTest is Base {
     using SafeTransferLib for address;
     using FixedPointMathLib for uint256;
 
-    uint256 internal constant MAX_PREMIUM_RATIO = 0.1e18;
-    uint256 internal constant PRICE_IMPACT_BOUND = 0.1e18;
-
     /// @dev Measured against the setUp liquidity. From the $50 start: +1 lands at ~$51.02, +2 at ~$52.07, +3 at
     /// ~$54.10, +4 at ~$56.31, -1 at ~$49.01, -2 at ~$48.05, -3 at ~$46.40, -4 at ~$44.74 and -5 at ~$43.17.
     int256 internal constant BUY_SMALL = 1e6;

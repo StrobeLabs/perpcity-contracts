@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Test} from "forge-std/Test.sol";
+import {Defaults} from "../../utils/Defaults.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
 import {PerpStorage, SolvencyState, FeeFund} from "src/libraries/Structs.sol";
 import {USDC} from "src/libraries/Constants.sol";
@@ -36,15 +36,14 @@ contract DonateSolvencyHarness {
     }
 }
 
-contract DonateSolvencyTest is Test {
+contract DonateSolvencyTest is Defaults {
     uint128 internal constant INITIAL_BAD_DEBT = 50e6;
     uint128 internal constant INITIAL_TOTAL_MARGIN = 100e6;
-    address internal constant DONOR = address(0xD0A0);
-    address internal constant WINNER = address(0xBEEF);
 
     DonateSolvencyHarness internal harness;
 
     function setUp() public {
+        createUsers();
         deployCodeTo("TestnetUSDC.sol", abi.encode(address(this)), USDC);
         harness = new DonateSolvencyHarness();
         harness.seed(INITIAL_BAD_DEBT, INITIAL_TOTAL_MARGIN, 0);
@@ -82,15 +81,15 @@ contract DonateSolvencyTest is Test {
     function test_donate_FullyRecapitalizedClaimCanWithdraw() public {
         _donate(INITIAL_BAD_DEBT);
 
-        harness.withdraw(150e6, WINNER);
+        harness.withdraw(150e6, users.taker1);
 
         _assertAccounting(0, 0, 0, 0);
-        assertEq(SafeTransferLib.balanceOf(USDC, WINNER), 150e6, "restored claim paid in full");
+        assertEq(SafeTransferLib.balanceOf(USDC, users.taker1), 150e6, "restored claim paid in full");
     }
 
     function _donate(uint128 amount) internal {
-        deal(USDC, DONOR, amount);
-        vm.startPrank(DONOR);
+        deal(USDC, users.donor, amount);
+        vm.startPrank(users.donor);
         SafeTransferLib.safeApprove(USDC, address(harness), amount);
         harness.donate(amount);
         vm.stopPrank();

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Test, stdError} from "forge-std/Test.sol";
+import {stdError} from "forge-std/Test.sol";
+import {Defaults} from "../../utils/Defaults.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
 import {PerpStorage, SolvencyState} from "src/libraries/Structs.sol";
 import {USDC} from "src/libraries/Constants.sol";
@@ -28,12 +29,11 @@ contract TransferMarginSolvencyHarness {
     }
 }
 
-contract TransferMarginSolvencyTest is Test {
-    address internal constant RECIPIENT = address(0xBEEF);
-
+contract TransferMarginSolvencyTest is Defaults {
     TransferMarginSolvencyHarness internal harness;
 
     function setUp() public {
+        createUsers();
         deployCodeTo("TestnetUSDC.sol", abi.encode(address(this)), USDC);
         harness = new TransferMarginSolvencyHarness();
     }
@@ -45,7 +45,7 @@ contract TransferMarginSolvencyTest is Test {
         deal(USDC, address(harness), 100e6);
 
         vm.expectRevert(stdError.arithmeticError);
-        harness.transferMargin(-11e6, RECIPIENT);
+        harness.transferMargin(-11e6, users.taker1);
     }
 
     function test_transferMargin_DepositAddsFullAmount() public {
@@ -63,9 +63,9 @@ contract TransferMarginSolvencyTest is Test {
         harness.seed(0, 100e6);
         deal(USDC, address(harness), 100e6);
 
-        harness.transferMargin(-25e6, RECIPIENT);
+        harness.transferMargin(-25e6, users.taker1);
 
-        assertEq(SafeTransferLib.balanceOf(USDC, RECIPIENT), 25e6, "no haircut without bad debt");
+        assertEq(SafeTransferLib.balanceOf(USDC, users.taker1), 25e6, "no haircut without bad debt");
         assertEq(harness.solvencyState().totalMargin, 75e6);
     }
 
@@ -77,10 +77,10 @@ contract TransferMarginSolvencyTest is Test {
         harness.seed(50e6, 100e6); // debt/(margin+debt) = 1/3: withdrawals are haircut a third
         deal(USDC, address(harness), 100e6);
 
-        harness.transferMargin(-10e6, RECIPIENT);
+        harness.transferMargin(-10e6, users.taker1);
 
         uint256 haircut = 3333334; // ceil(10e6 * 50e6 / 150e6)
-        assertEq(SafeTransferLib.balanceOf(USDC, RECIPIENT), 10e6 - haircut, "recipient paid net of haircut");
+        assertEq(SafeTransferLib.balanceOf(USDC, users.taker1), 10e6 - haircut, "recipient paid net of haircut");
         SolvencyState memory solvency = harness.solvencyState();
         assertEq(solvency.badDebt, 50e6 - haircut, "haircut extinguished bad debt");
         assertEq(solvency.totalMargin, 100e6 - (10e6 - haircut), "margin debited by paid amount only");

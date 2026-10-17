@@ -32,9 +32,9 @@ contract WithdrawalControllerFuzzTest is Base {
         controller = newController(capacity, refill, 1 days);
 
         vm.startPrank(address(perp));
-        controller.requestPayout(address(0xCAFE), firstPayout);
+        controller.requestPayout(users.taker1, firstPayout);
         skip(uint256(elapsed));
-        controller.requestPayout(address(0xCAFE), secondPayout);
+        controller.requestPayout(users.taker1, secondPayout);
         vm.stopPrank();
 
         (uint128 cap, uint128 available,,) = controller.rateLimit();
@@ -48,7 +48,7 @@ contract WithdrawalControllerFuzzTest is Base {
 
         (, uint128 availableBefore,,) = controller.rateLimit();
         vm.prank(address(perp));
-        bool instant = controller.requestPayout(address(0xCAFE), amount);
+        bool instant = controller.requestPayout(users.taker1, amount);
         (, uint128 availableAfter,,) = controller.rateLimit();
 
         if (amount <= availableBefore) {
@@ -69,9 +69,9 @@ contract WithdrawalControllerFuzzTest is Base {
         controller = newController(capacity, refill, 1 days);
 
         vm.startPrank(address(perp));
-        controller.requestPayout(address(0xCAFE), capacity); // drain to zero
+        controller.requestPayout(users.taker1, capacity); // drain to zero
         skip(uint256(elapsed));
-        controller.requestPayout(address(0xCAFE), 0); // trigger refresh
+        controller.requestPayout(users.taker1, 0); // trigger refresh
         vm.stopPrank();
 
         (, uint128 available,,) = controller.rateLimit();

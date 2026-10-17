@@ -1,32 +1,31 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Test} from "forge-std/Test.sol";
+import {Defaults} from "../../utils/Defaults.sol";
 import {Ownable} from "solady/src/auth/Ownable.sol";
 import {Pricing} from "src/modules/Pricing.sol";
 import {Q96, WAD} from "src/libraries/Constants.sol";
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
 
-contract PricingTest is Test {
+contract PricingTest is Defaults {
     using SafeCastLib for uint256;
 
-    /// @dev Every fairPrice case below uses a $100 index, so the $10 bound is 10% of it.
-    uint256 internal constant MAX_PREMIUM_RATIO = 0.1e18;
-
-    address internal owner = makeAddr("owner");
     Pricing internal pricingModule;
 
     event MaxPremiumRatioSet(uint256 maxPremiumRatio);
 
+    // Every fairPrice case below uses a $100 index, so the 10% MAX_PREMIUM_RATIO bound is $10.
+
     function setUp() public {
-        pricingModule = new Pricing(owner, MAX_PREMIUM_RATIO);
+        createUsers();
+        pricingModule = new Pricing(users.owner, MAX_PREMIUM_RATIO);
     }
 
     /* CONFIGURATION */
 
     function test_constructor_Reverts_MaxPremiumRatioTooHigh() public {
         vm.expectRevert(Pricing.MaxPremiumRatioTooHigh.selector);
-        new Pricing(owner, WAD);
+        new Pricing(users.owner, WAD);
     }
 
     function test_setMaxPremiumRatio_Reverts_Unauthorized() public {
@@ -36,17 +35,17 @@ contract PricingTest is Test {
 
     function test_setMaxPremiumRatio_Reverts_MaxPremiumRatioTooHigh() public {
         vm.expectRevert(Pricing.MaxPremiumRatioTooHigh.selector);
-        vm.prank(owner);
+        vm.prank(users.owner);
         pricingModule.setMaxPremiumRatio(WAD);
     }
 
     function test_constructor_SetsOwnerAndRatio() public view {
-        assertEq(pricingModule.owner(), owner);
+        assertEq(pricingModule.owner(), users.owner);
         assertEq(pricingModule.maxPremiumRatio(), MAX_PREMIUM_RATIO);
     }
 
     function test_constructor_AcceptsZeroRatio() public {
-        Pricing pinned = new Pricing(owner, 0);
+        Pricing pinned = new Pricing(users.owner, 0);
         assertEq(pinned.maxPremiumRatio(), 0);
     }
 
@@ -54,21 +53,21 @@ contract PricingTest is Test {
         vm.expectEmit(false, false, false, true);
         emit MaxPremiumRatioSet(0.25e18);
 
-        new Pricing(owner, 0.25e18);
+        new Pricing(users.owner, 0.25e18);
     }
 
     function test_setMaxPremiumRatio() public {
         vm.expectEmit(address(pricingModule));
         emit MaxPremiumRatioSet(0.2e18);
 
-        vm.prank(owner);
+        vm.prank(users.owner);
         pricingModule.setMaxPremiumRatio(0.2e18);
 
         assertEq(pricingModule.maxPremiumRatio(), 0.2e18);
     }
 
     function test_setMaxPremiumRatio_AcceptsHighestValidRatio() public {
-        vm.prank(owner);
+        vm.prank(users.owner);
         pricingModule.setMaxPremiumRatio(WAD - 1);
 
         assertEq(pricingModule.maxPremiumRatio(), WAD - 1);
@@ -117,7 +116,7 @@ contract PricingTest is Test {
     }
 
     function test_fairPrice_ZeroRatioPinsMarkToIndex() public {
-        vm.prank(owner);
+        vm.prank(users.owner);
         pricingModule.setMaxPremiumRatio(0);
 
         assertEq(_mark(90e18, 100e18, 130e18, 100e18), _q96(100e18));
@@ -128,7 +127,7 @@ contract PricingTest is Test {
     function test_fairPrice_RatioUpdateChangesNextMarkWithUnchangedEmas() public {
         assertEq(_mark(90e18, 100e18, 130e18, 100e18), _q96(110e18));
 
-        vm.prank(owner);
+        vm.prank(users.owner);
         pricingModule.setMaxPremiumRatio(0.25e18);
 
         assertEq(_mark(90e18, 100e18, 130e18, 100e18), _q96(125e18));

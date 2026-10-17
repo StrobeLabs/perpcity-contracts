@@ -16,14 +16,15 @@ contract WithdrawalFlowsTest is Base {
     using SafeTransferLib for address;
 
     uint128 internal constant CAPACITY = 50e6;
-    uint48 internal constant WINDOW = 1 days;
 
     WithdrawalController internal controller;
 
     function setUp() public override {
         super.setUp();
 
-        perp = createPerp(modules, WithdrawalConfig({capacity: CAPACITY, refillPerSecond: 0, challengeWindow: WINDOW}));
+        perp = createPerp(
+            modules, WithdrawalConfig({capacity: CAPACITY, refillPerSecond: 0, challengeWindow: CHALLENGE_WINDOW})
+        );
         controller = WithdrawalController(perp.withdrawalController());
 
         openMaker1();
@@ -79,7 +80,7 @@ contract WithdrawalFlowsTest is Base {
         assertEq(currentAmount, 1e6);
         assertEq(recipient, users.taker1);
 
-        skip(WINDOW);
+        skip(CHALLENGE_WINDOW);
         controller.release(1);
         assertEq(USDC.balanceOf(users.taker1), balanceBefore + 1e6, "matured claim releases in full");
     }
@@ -136,7 +137,7 @@ contract WithdrawalFlowsTest is Base {
         assertEq(currentAmount, creatorFees);
         assertEq(recipient, users.feeRecipient);
 
-        skip(WINDOW);
+        skip(CHALLENGE_WINDOW);
         controller.release(1);
         assertEq(USDC.balanceOf(users.feeRecipient), creatorFees);
     }
@@ -209,7 +210,7 @@ contract WithdrawalFlowsTest is Base {
 
         WithdrawalController fresh = new WithdrawalController();
         fresh.initialize(
-            address(perp), WithdrawalConfig({capacity: CAPACITY, refillPerSecond: 0, challengeWindow: WINDOW})
+            address(perp), WithdrawalConfig({capacity: CAPACITY, refillPerSecond: 0, challengeWindow: CHALLENGE_WINDOW})
         );
         vm.prank(address(marketGovernor));
         perp.setWithdrawalController(address(fresh));
@@ -220,7 +221,7 @@ contract WithdrawalFlowsTest is Base {
         assertEq(available, CAPACITY - 1e6, "new payouts route through the replacement");
 
         // the old claim is untouched and still releasable from the old controller
-        skip(WINDOW);
+        skip(CHALLENGE_WINDOW);
         uint256 balanceBefore = USDC.balanceOf(users.taker1);
         oldController.release(1);
         assertEq(USDC.balanceOf(users.taker1), balanceBefore + 1e6, "old claims release from the old controller");

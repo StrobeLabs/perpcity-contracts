@@ -59,8 +59,6 @@ abstract contract Base is Defaults, WithdrawalGovernance {
                                      VARIABLES
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @dev Every address made by `createUser`, which `approveUsers` iterates.
-    address[] internal allUsers;
     /// @dev Markets created through `createPerp`; keeps their salts unique.
     uint256 internal perpCount;
     PosIds internal posIds;
@@ -115,7 +113,7 @@ abstract contract Base is Defaults, WithdrawalGovernance {
         protocolFeeManager.setProtocolFee(PROTOCOL_FEE);
 
         // deploy default modules
-        pricing = new Pricing(users.owner, 0.1e18);
+        pricing = new Pricing(users.owner, MAX_PREMIUM_RATIO);
         funding = new Funding(users.owner, WAD, WAD);
         fees = new Fees(
             users.owner,
@@ -133,7 +131,7 @@ abstract contract Base is Defaults, WithdrawalGovernance {
             MarginRatios.Ratios(1e6, 0.9e6, 0.8e6),
             MarginRatios.Ratios(0.1e6, 0.05e6, 0.02e6)
         );
-        priceImpact = new PriceImpact(users.owner, 0.1e18);
+        priceImpact = new PriceImpact(users.owner, PRICE_IMPACT_BOUND);
 
         // deploy beacon verifier and default beacon
         ecdsaVerifier = new ECDSAVerifier(users.owner, users.owner);
@@ -153,28 +151,6 @@ abstract contract Base is Defaults, WithdrawalGovernance {
     /*//////////////////////////////////////////////////////////////////////////
                                        USERS
     //////////////////////////////////////////////////////////////////////////*/
-
-    function createUsers() internal {
-        users.attacker = createUser("attacker");
-        users.backstopper = createUser("backstopper");
-        users.donor = createUser("donor");
-        users.feeRecipient = createUser("feeRecipient");
-        users.liquidationFeeRecipient = createUser("liquidationFeeRecipient");
-        users.liquidator = createUser("liquidator");
-        users.maker1 = createUser("maker1");
-        users.maker2 = createUser("maker2");
-        users.owner = createUser("owner");
-        users.perpOwner = createUser("perpOwner");
-        users.positionRecipient = createUser("positionRecipient");
-        users.taker1 = createUser("taker1");
-        users.taker2 = createUser("taker2");
-    }
-
-    /// @dev Creates a labeled address that every market created afterwards through `createPerp` may spend USDC from.
-    function createUser(string memory name) internal returns (address user) {
-        user = makeAddr(name);
-        allUsers.push(user);
-    }
 
     /// @dev Lets `market` spend the USDC of every user.
     function approveUsers(Perp market) internal {

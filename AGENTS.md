@@ -29,7 +29,8 @@ from Foundry tests. Read `.github/workflows/` for the current jobs.
 - `src/libraries/`: business logic, shared storage types, constants, and errors.
 - `src/modules/` and `src/interfaces/`: market configuration and external interfaces.
 - `test/Base.sol` and `test/invariant/Setup.sol`: separate test fixtures. `test/utils/Defaults.sol` holds
-  the shared constants and default position params; `test/utils/Types.sol` holds `Users` and `PosIds`.
+  the shared constants, the `users` with `createUsers()`, and default position params; `test/utils/Types.sol`
+  holds `Users` and `PosIds`.
 - `test/invariant/README.md`: required Echidna runtime and harness setup.
 - `script/Deploy.s.sol` and `justfile`: deployment and tooling. `script/DeployPerpProxy.s.sol`,
   `script/UpgradePerpProxy.s.sol`, and `script/SetPerpImplementation.s.sol` create, upgrade, and repoint
@@ -75,6 +76,9 @@ behaviors and configuration assumptions.
   `test/fuzz/BaseFuzz.sol`. `Base` creates the `users` and a default market `perp`, and opens no positions:
   open the default ones explicitly (`openMaker1()`, ...), which records their ids in `posIds`. Create other
   markets with `createPerp` so every user may spend USDC on them. Invariants use their own setup and `hevm`.
+- Tests that need no market, such as library harnesses and standalone modules, inherit `Defaults` instead of
+  `Base` and call `createUsers()` in `setUp` when they need `users`. Put a constant that more than one test file
+  uses in `Defaults`, and use `users` instead of new addresses for the actors it models.
 - Inspect fixtures and `lib/beacons/src/` for beacon binding and timestamp behavior. Stock Homebrew Echidna
   cannot run this harness; use the setup documented in `test/invariant/README.md`.
 - Bug fixes need a regression test that fails when the bug is reintroduced. Temporarily revert the fix to
