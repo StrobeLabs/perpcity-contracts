@@ -15,8 +15,8 @@ contract ProtocolFeeManagerTest is Base {
     }
 
     function test_setProtocolFee_Reverts_ProtocolFeeTooHigh() public {
-        vm.expectRevert(IProtocolFeeManager.ProtocolFeeTooHigh.selector);
         vm.prank(users.owner);
+        vm.expectRevert(IProtocolFeeManager.ProtocolFeeTooHigh.selector);
         protocolFeeManager.setProtocolFee(uint256(MAX_PROTOCOL_FEE) + 1);
     }
 
@@ -34,7 +34,6 @@ contract ProtocolFeeManagerTest is Base {
 
     function test_canCollectProtocolFees() public view {
         assertTrue(protocolFeeManager.canCollectProtocolFees(users.owner));
-
         assertFalse(protocolFeeManager.canCollectProtocolFees(users.attacker));
     }
 }

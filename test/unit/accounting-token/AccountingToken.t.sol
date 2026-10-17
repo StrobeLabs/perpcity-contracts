@@ -26,16 +26,15 @@ contract AccountingTokenTest is Base {
     }
 
     function test_initialize_Reverts_TransferNotAllowed() public {
-        address currencyReceiver = makeAddr("currencyReceiver");
         deal(address(currency0), users.attacker, 1);
         deal(address(currency1), users.attacker, 1);
 
         vm.expectRevert(AccountingToken.TransferNotAllowed.selector);
         vm.prank(users.attacker);
-        currency0.transfer(currencyReceiver, 1);
+        currency0.transfer(address(this), 1);
 
         vm.expectRevert(AccountingToken.TransferNotAllowed.selector);
         vm.prank(users.attacker);
-        currency1.transfer(currencyReceiver, 1);
+        currency1.transfer(address(this), 1);
     }
 }
