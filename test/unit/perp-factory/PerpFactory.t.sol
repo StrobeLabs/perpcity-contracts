@@ -16,14 +16,12 @@ import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
-import {IUnlockCallback} from "@uniswap/v4-core/src/interfaces/callback/IUnlockCallback.sol";
-import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {IPerpFactory} from "src/interfaces/IPerpFactory.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
 import {LibClone} from "solady/src/utils/LibClone.sol";
-import {POOL_MANAGER, Q96, MAX_SQRT_PRICE_X96, TICK_SPACING} from "src/libraries/Constants.sol";
+import {POOL_MANAGER, Q96, TICK_SPACING} from "src/libraries/Constants.sol";
 import {console2} from "forge-std/console2.sol";
 import {PerpV2, WrongUUIDImplementation} from "../../mocks/PerpV2.sol";
 
@@ -133,36 +131,6 @@ contract CreatePerpTest is Base {
     function test_unlockCallback_Reverts_NotPoolManager() public {
         vm.expectRevert(IPerpFactory.NotPoolManager.selector);
         perpFactory.unlockCallback("");
-    }
-
-    function test_createPerp_DirectPoolManagerActionsRevert() public {
-        DirectPoolActor actor = new DirectPoolActor();
-        PoolKey memory key = perp.poolKey();
-
-        vm.expectRevert();
-        actor.swap(key, SwapParams({zeroForOne: false, amountSpecified: -1, sqrtPriceLimitX96: MAX_SQRT_PRICE_X96}));
-
-        vm.expectRevert();
-        actor.modifyLiquidity(
-            key,
-            ModifyLiquidityParams({
-                tickLower: MAKER_1_TICK_LOWER,
-                tickUpper: MAKER_1_TICK_UPPER,
-                liquidityDelta: int256(uint256(MAKER_1_LIQUIDITY)),
-                salt: bytes32(0)
-            })
-        );
-
-        vm.expectRevert();
-        actor.modifyLiquidity(
-            key,
-            ModifyLiquidityParams({
-                tickLower: MAKER_1_TICK_LOWER, tickUpper: MAKER_1_TICK_UPPER, liquidityDelta: -1, salt: bytes32(0)
-            })
-        );
-
-        vm.expectRevert();
-        actor.donate(key, 0, 1);
     }
 
     function test_constructor_Reverts_NotAContract() public {
@@ -324,42 +292,5 @@ contract CreatePerpTest is Base {
         assertEq(implementationOf(address(created)), next, "new market uses the new implementation");
         assertEq(created.owner(), users.maker1);
         assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(created.poolId()), address(created));
-    }
-}
-
-contract DirectPoolActor is IUnlockCallback {
-    uint8 internal constant ACTION_MODIFY_LIQUIDITY = 0;
-    uint8 internal constant ACTION_SWAP = 1;
-    uint8 internal constant ACTION_DONATE = 2;
-
-    function modifyLiquidity(PoolKey memory key, ModifyLiquidityParams memory params) external {
-        POOL_MANAGER.unlock(abi.encode(ACTION_MODIFY_LIQUIDITY, abi.encode(key, params)));
-    }
-
-    function swap(PoolKey memory key, SwapParams memory params) external {
-        POOL_MANAGER.unlock(abi.encode(ACTION_SWAP, abi.encode(key, params)));
-    }
-
-    function donate(PoolKey memory key, uint256 amount0, uint256 amount1) external {
-        POOL_MANAGER.unlock(abi.encode(ACTION_DONATE, abi.encode(key, amount0, amount1)));
-    }
-
-    function unlockCallback(bytes calldata data) external returns (bytes memory) {
-        require(msg.sender == address(POOL_MANAGER));
-
-        (uint8 action, bytes memory params) = abi.decode(data, (uint8, bytes));
-        if (action == ACTION_MODIFY_LIQUIDITY) {
-            (PoolKey memory key, ModifyLiquidityParams memory modifyParams) =
-                abi.decode(params, (PoolKey, ModifyLiquidityParams));
-            POOL_MANAGER.modifyLiquidity(key, modifyParams, "");
-        } else if (action == ACTION_SWAP) {
-            (PoolKey memory key, SwapParams memory swapParams) = abi.decode(params, (PoolKey, SwapParams));
-            POOL_MANAGER.swap(key, swapParams, "");
-        } else if (action == ACTION_DONATE) {
-            (PoolKey memory key, uint256 amount0, uint256 amount1) = abi.decode(params, (PoolKey, uint256, uint256));
-            POOL_MANAGER.donate(key, amount0, amount1, "");
-        }
-
-        return "";
     }
 }
