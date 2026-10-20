@@ -4,7 +4,7 @@ pragma solidity 0.8.30;
 import {Test} from "forge-std/Test.sol";
 import {Funding} from "src/modules/Funding.sol";
 import {PricePair} from "src/libraries/Structs.sol";
-import {WAD, INT_Q96} from "src/libraries/Constants.sol";
+import {Q96, WAD, INT_Q96} from "src/libraries/Constants.sol";
 
 contract FundingFuzzTest is Test {
     Funding internal fundingModule;
@@ -61,5 +61,15 @@ contract FundingFuzzTest is Test {
         int88 hi = fundingModule.funding(_spot(), PricePair({ammPrice: emaAmmHi, index: emaIndex}), MARK);
 
         assertGe(hi, lo, "funding not monotone in emaAmmPrice");
+    }
+
+    function testFuzz_funding_neverExceedsMarkBasedCap(uint128 markPrice, uint128 emaAmm, uint128 emaIndex) public {
+        fundingModule.setMaxFundingPerDayPercent(0.05e18);
+        int256 result = fundingModule.funding(_spot(), PricePair({ammPrice: emaAmm, index: emaIndex}), markPrice);
+        uint256 absoluteResult = result < 0 ? uint256(-result) : uint256(result);
+        uint256 expectedCap = uint256(markPrice) * 0.05e18 / Q96;
+        if (expectedCap > uint256(uint88(type(int88).max))) expectedCap = uint256(uint88(type(int88).max));
+
+        assertLe(absoluteResult, expectedCap, "funding exceeded mark-based cap");
     }
 }

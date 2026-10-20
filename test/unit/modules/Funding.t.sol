@@ -13,7 +13,6 @@ contract FundingTest is Defaults {
 
     uint256 internal constant MAX_FUNDING_PER_DAY_PERCENT = 0.05e18;
     uint256 internal constant FUNDING_RATE_MULTIPLIER = 1e18;
-    uint256 internal constant MAX_FUNDING = uint256(uint88(type(int88).max));
 
     Funding internal fundingModule;
 
@@ -22,33 +21,33 @@ contract FundingTest is Defaults {
         fundingModule = new Funding(users.owner, MAX_FUNDING_PER_DAY_PERCENT, FUNDING_RATE_MULTIPLIER);
     }
 
-    function test_constructor_revertsWhenMaxFundingPerDayPercentTooHigh() public {
+    function test_constructor_Reverts_WhenMaxFundingPerDayPercentTooHigh() public {
         vm.expectRevert(Funding.MaxFundingPerDayPercentTooHigh.selector);
         new Funding(users.owner, WAD + 1, FUNDING_RATE_MULTIPLIER);
     }
 
-    function test_constructor_revertsWhenFundingRateMultiplierTooHigh() public {
+    function test_constructor_Reverts_WhenFundingRateMultiplierTooHigh() public {
         vm.expectRevert(Funding.FundingRateMultiplierTooHigh.selector);
         new Funding(users.owner, MAX_FUNDING_PER_DAY_PERCENT, uint256(type(uint128).max) + 1);
     }
 
-    function test_setMaxFundingPerDayPercent_revertsWhenUnauthorized() public {
+    function test_setMaxFundingPerDayPercent_Reverts_WhenUnauthorized() public {
         vm.expectRevert(Ownable.Unauthorized.selector);
         fundingModule.setMaxFundingPerDayPercent(0.1e18);
     }
 
-    function test_setMaxFundingPerDayPercent_revertsWhenTooHigh() public {
+    function test_setMaxFundingPerDayPercent_Reverts_WhenTooHigh() public {
         vm.prank(users.owner);
         vm.expectRevert(Funding.MaxFundingPerDayPercentTooHigh.selector);
         fundingModule.setMaxFundingPerDayPercent(WAD + 1);
     }
 
-    function test_setFundingRateMultiplier_revertsWhenUnauthorized() public {
+    function test_setFundingRateMultiplier_Reverts_WhenUnauthorized() public {
         vm.expectRevert(Ownable.Unauthorized.selector);
         fundingModule.setFundingRateMultiplier(2e18);
     }
 
-    function test_setFundingRateMultiplier_revertsWhenTooHigh() public {
+    function test_setFundingRateMultiplier_Reverts_WhenTooHigh() public {
         vm.prank(users.owner);
         vm.expectRevert(Funding.FundingRateMultiplierTooHigh.selector);
         fundingModule.setFundingRateMultiplier(uint256(type(uint128).max) + 1);
@@ -150,18 +149,6 @@ contract FundingTest is Defaults {
         );
 
         assertEq(result, -int88(4.5e18));
-    }
-
-    function testFuzz_funding_neverExceedsMarkBasedCap(uint128 markPrice, uint128 emaAmm, uint128 emaIndex)
-        public
-        view
-    {
-        int256 result = fundingModule.funding(_spots(0), PricePair({ammPrice: emaAmm, index: emaIndex}), markPrice);
-        uint256 absoluteResult = result < 0 ? uint256(-result) : uint256(result);
-        uint256 expectedCap = uint256(markPrice) * MAX_FUNDING_PER_DAY_PERCENT / Q96;
-        if (expectedCap > MAX_FUNDING) expectedCap = MAX_FUNDING;
-
-        assertLe(absoluteResult, expectedCap, "funding exceeded mark-based cap");
     }
 
     function test_funding_saturatesUnrepresentableCapAtInt88Max() public view {

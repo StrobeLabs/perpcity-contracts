@@ -41,12 +41,6 @@ contract MarginRatiosModuleFuzzTest is Defaults {
         assertEq(backstop, expected.backstop, string.concat("taker backstop: ", label));
     }
 
-    function test_constructor_setsRatiosAndDelay() public view {
-        _assertMakerRatios(MarginRatiosModule.Ratios(1e6, 0.9e6, 0.8e6), "constructor");
-        _assertTakerRatios(MarginRatiosModule.Ratios(0.1e6, 0.05e6, 0.02e6), "constructor");
-        assertEq(mr.UPDATE_DELAY(), UPDATE_DELAY);
-    }
-
     function testFuzz_scheduleMakerMarginRatios_activatesAfterDelay(uint24 a, uint24 b, uint24 c) public {
         MarginRatiosModule.Ratios memory ratios = _ordered(a, b, c);
         uint48 executableAt = uint48(block.timestamp) + UPDATE_DELAY;
@@ -101,7 +95,7 @@ contract MarginRatiosModuleFuzzTest is Defaults {
         assertEq(pendingAt, 0, "pending cleared after execute");
     }
 
-    function testFuzz_scheduleMarginRatios_revertsWhenUnordered(uint24 init, uint24 liq, uint24 backstop) public {
+    function testFuzz_scheduleMarginRatios_Reverts_WhenUnordered(uint24 init, uint24 liq, uint24 backstop) public {
         vm.assume(init <= liq || liq <= backstop);
         MarginRatiosModule.Ratios memory unordered = MarginRatiosModule.Ratios(init, liq, backstop);
 
@@ -112,7 +106,7 @@ contract MarginRatiosModuleFuzzTest is Defaults {
         mr.scheduleTakerMarginRatios(unordered);
     }
 
-    function testFuzz_constructor_revertsWhenUnordered(uint24 init, uint24 liq, uint24 backstop) public {
+    function testFuzz_constructor_Reverts_WhenUnordered(uint24 init, uint24 liq, uint24 backstop) public {
         vm.assume(init <= liq || liq <= backstop);
         MarginRatiosModule.Ratios memory unordered = MarginRatiosModule.Ratios(init, liq, backstop);
 
@@ -123,7 +117,7 @@ contract MarginRatiosModuleFuzzTest is Defaults {
         new MarginRatiosModule(address(this), UPDATE_DELAY, MarginRatiosModule.Ratios(1e6, 0.9e6, 0.8e6), unordered);
     }
 
-    function testFuzz_scheduleAndCancel_revertUnauthorized(address caller) public {
+    function testFuzz_scheduleAndCancel_Reverts_Unauthorized(address caller) public {
         vm.assume(caller != address(this));
 
         vm.prank(caller);
@@ -138,46 +132,5 @@ contract MarginRatiosModuleFuzzTest is Defaults {
         vm.prank(caller);
         vm.expectRevert(Ownable.Unauthorized.selector);
         mr.cancelMakerMarginRatios();
-    }
-
-    function test_scheduleMarginRatios_Reverts_UpdateAlreadyPending() public {
-        mr.scheduleMakerMarginRatios(MarginRatiosModule.Ratios(0.9e6, 0.8e6, 0.7e6));
-        vm.expectRevert(MarginRatiosModule.UpdateAlreadyPending.selector);
-        mr.scheduleMakerMarginRatios(MarginRatiosModule.Ratios(0.8e6, 0.7e6, 0.6e6));
-
-        // the taker side is independent
-        mr.scheduleTakerMarginRatios(MarginRatiosModule.Ratios(0.2e6, 0.1e6, 0.05e6));
-        vm.expectRevert(MarginRatiosModule.UpdateAlreadyPending.selector);
-        mr.scheduleTakerMarginRatios(MarginRatiosModule.Ratios(0.3e6, 0.2e6, 0.1e6));
-    }
-
-    function test_cancelMarginRatios_clearsPendingWithoutActivating() public {
-        uint48 executableAt = uint48(block.timestamp) + UPDATE_DELAY;
-        mr.scheduleMakerMarginRatios(MarginRatiosModule.Ratios(0.9e6, 0.8e6, 0.7e6));
-
-        vm.expectEmit(address(mr));
-        emit MarginRatiosModule.MakerMarginRatiosCancelled(MarginRatiosModule.Ratios(0.9e6, 0.8e6, 0.7e6), executableAt);
-        mr.cancelMakerMarginRatios();
-
-        _assertMakerRatios(MarginRatiosModule.Ratios(1e6, 0.9e6, 0.8e6), "unchanged after cancel");
-        (, uint48 pendingAt) = mr.pendingMakerRatios();
-        assertEq(pendingAt, 0, "pending cleared after cancel");
-
-        // a cancelled slot can be rescheduled, and a cancelled update can no longer execute
-        vm.warp(executableAt);
-        vm.expectRevert(MarginRatiosModule.NoPendingUpdate.selector);
-        mr.executeMakerMarginRatios();
-        mr.scheduleMakerMarginRatios(MarginRatiosModule.Ratios(0.8e6, 0.7e6, 0.6e6));
-    }
-
-    function test_executeAndCancel_Revert_NoPendingUpdate() public {
-        vm.expectRevert(MarginRatiosModule.NoPendingUpdate.selector);
-        mr.executeMakerMarginRatios();
-        vm.expectRevert(MarginRatiosModule.NoPendingUpdate.selector);
-        mr.executeTakerMarginRatios();
-        vm.expectRevert(MarginRatiosModule.NoPendingUpdate.selector);
-        mr.cancelMakerMarginRatios();
-        vm.expectRevert(MarginRatiosModule.NoPendingUpdate.selector);
-        mr.cancelTakerMarginRatios();
     }
 }
