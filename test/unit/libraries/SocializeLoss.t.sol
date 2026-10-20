@@ -30,7 +30,7 @@ contract SocializeLossTest is Test {
         harness = new SocializeLossHarness();
     }
 
-    function test_socializeLoss_RevertsWhenClaimExceedsBadDebtAtZeroMargin() public {
+    function test_socializeLoss_Reverts_WhenClaimExceedsBadDebtAtZeroMargin() public {
         harness.seed(10, 0);
 
         vm.expectRevert(Errors.NoSystemFunds.selector);
