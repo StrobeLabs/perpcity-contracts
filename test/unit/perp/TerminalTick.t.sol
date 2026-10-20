@@ -27,6 +27,8 @@ contract TerminalTickTest is Base {
             TickMath.getSqrtPriceAtTick(MAX_TICK - 30), sqrtC, TOP_RANGE_LIQUIDITY
         );
         uint128 makerMargin = ((amt0Above * 1e6 + amt1Below) * 12 / 10).toUint128();
+        // The terminal-price position needs more collateral than the shared wallet endowment.
+        deal(USDC, users.maker1, makerMargin);
 
         openMaker(
             OpenMakerParams({
@@ -78,7 +80,6 @@ contract TerminalTickTest is Base {
 
         // buying past the band still fails (the pool rests exactly at the clamped limit, so the
         // pool's own price-limit validation rejects the swap) and cannot strand the pool
-        deal(USDC, users.taker2, 100e6);
         vm.expectRevert();
         vm.prank(users.taker2);
         perp.openTaker(

@@ -8,11 +8,6 @@ import "src/libraries/Structs.sol";
 import {Errors} from "src/libraries/Errors.sol";
 
 contract OpenMakerTest is Base {
-    function setUp() public override {
-        super.setUp();
-        deal(USDC, users.maker1, MAKER_1_MARGIN);
-    }
-
     function test_openMaker_Reverts_DeadlineExpired() public {
         OpenMakerParams memory params = maker1Params();
         params.deadline = 0;

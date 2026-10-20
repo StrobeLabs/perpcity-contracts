@@ -100,6 +100,8 @@ contract RepairWithdrawalTest is Base {
         );
         perp = createPerp(m);
 
+        // This large-liquidity regression intentionally exceeds the shared wallet endowment.
+        deal(USDC, users.maker1, 10_000_000e6);
         openMaker(
             OpenMakerParams(
                 users.maker1, 10_000_000e6, 36870, 40950, 2e10, type(uint256).max, type(uint256).max, EXPIRE_AFTER

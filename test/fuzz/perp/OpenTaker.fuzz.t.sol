@@ -22,7 +22,6 @@ contract OpenTakerFuzzTest is BaseFuzz {
         openMaker(market, maker1Params());
 
         OpenTakerParams memory params = _takerParams(users.taker1, TAKER_1_MARGIN, int256(size));
-        deal(USDC, users.taker1, TAKER_1_MARGIN);
 
         vm.expectRevert(Errors.MaxTotalFeeExceeded.selector);
         vm.prank(users.taker1);
@@ -58,31 +57,31 @@ contract OpenTakerFuzzTest is BaseFuzz {
     }
 
     function testFuzz_openTaker_Reverts_NetMarginTooLowAfterFees(int256 perpDelta) public {
+        uint256 balanceBefore = USDC.balanceOf(users.taker1);
         perpDelta = _boundPerpDelta(perpDelta, 0.5e6);
         openMaker1();
         OpenTakerParams memory params = _takerParams(users.taker1, MIN_OPENING_MARGIN, perpDelta);
-        deal(USDC, users.taker1, params.margin);
 
         vm.expectRevert(Errors.MarginTooLow.selector);
         vm.prank(users.taker1);
         perp.openTaker(params);
-        assertEq(USDC.balanceOf(users.taker1), params.margin, "rejected open must refund the deposit");
+        assertEq(USDC.balanceOf(users.taker1), balanceBefore, "rejected open must refund the deposit");
         assertEq(perp.nextPosId(), 2);
     }
 
     function testFuzz_openTaker_Reverts_MarginRatioTooLow(uint256 size, bool isLong) public {
+        uint256 balanceBefore = USDC.balanceOf(users.taker1);
         size = _bound(size, 1.2e6, 1.25e6);
         int256 perpDelta = isLong ? int256(size) : -int256(size);
         openMaker1();
         openMaker2();
         OpenTakerParams memory params = _takerParams(users.taker1, MIN_OPENING_MARGIN + 1e6, perpDelta);
-        deal(USDC, users.taker1, params.margin);
 
         vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(users.taker1);
         perp.openTaker(params);
         assertEq(perp.openInterest().long, 0);
         assertEq(perp.openInterest().short, 0);
-        assertEq(USDC.balanceOf(users.taker1), params.margin);
+        assertEq(USDC.balanceOf(users.taker1), balanceBefore);
     }
 }

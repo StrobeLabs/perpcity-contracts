@@ -20,7 +20,6 @@ contract EventDataTest is Base {
         uint256 expectedPosId = perp.nextPosId();
         PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, expectedPosId);
         vm.recordLogs();
-        deal(USDC, users.maker2, MAKER_1_MARGIN);
         vm.prank(users.maker2);
         uint256 posId = perp.openMaker(maker1Params());
 
@@ -42,7 +41,6 @@ contract EventDataTest is Base {
         uint256 expectedPosId = perp.nextPosId();
         PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, expectedPosId);
         vm.recordLogs();
-        deal(USDC, users.taker2, TAKER_1_MARGIN);
         vm.prank(users.taker2);
         uint256 posId = perp.openTaker(taker1Params());
 
@@ -61,7 +59,6 @@ contract EventDataTest is Base {
 
         _advanceFunding();
         int128 marginDelta = 50e6;
-        deal(USDC, users.maker1, uint128(marginDelta));
 
         PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, posIds.maker1);
         vm.recordLogs();
@@ -91,7 +88,6 @@ contract EventDataTest is Base {
         perp.touch();
         skip(1 hours);
         int128 marginDelta = 5e6;
-        deal(USDC, users.taker1, uint128(marginDelta));
 
         PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, posIds.taker1);
         vm.recordLogs();
@@ -286,7 +282,6 @@ contract EventDataTest is Base {
         openTaker1();
 
         int128 marginDelta = 5e6;
-        deal(USDC, users.taker1, uint128(marginDelta));
         uint128 totalMarginBefore = perp.solvencyState().totalMargin;
 
         PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, posIds.taker1);

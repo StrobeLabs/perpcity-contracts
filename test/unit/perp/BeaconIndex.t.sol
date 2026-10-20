@@ -138,7 +138,6 @@ contract BeaconIndexTest is Base {
         vm.expectRevert(err);
         perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, 1);
 
-        deal(USDC, users.backstopper, BACKSTOP_MARGIN);
         vm.startPrank(users.backstopper);
         vm.expectRevert(err);
         perp.backstopMaker(posIds.maker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);

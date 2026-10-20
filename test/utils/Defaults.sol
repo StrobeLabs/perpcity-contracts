@@ -17,6 +17,7 @@ abstract contract Defaults is Test, SwapFeeUtils {
 
     // starting protocol fee (0.01%)
     uint24 internal constant PROTOCOL_FEE = 0.0001e6;
+    uint256 internal constant INITIAL_USDC_BALANCE = 1_000_000e6;
     address internal constant TEST_PERP_GUARD_HOOK = address(0x0000000000000000000000000000000000002AA0);
 
     // initial index parameter for an identity beacon implementation (50 scaled by 2^96)
@@ -98,7 +99,7 @@ abstract contract Defaults is Test, SwapFeeUtils {
     //////////////////////////////////////////////////////////////////////////*/
 
     Users internal users;
-    /// @dev Every address made by `createUser`, which `Base.approveUsers` iterates.
+    /// @dev Every address made by `createUser`, which `Base.fundAndApproveUsers` iterates.
     address[] internal allUsers;
 
     /*//////////////////////////////////////////////////////////////////////////

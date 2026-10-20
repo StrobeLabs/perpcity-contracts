@@ -92,6 +92,7 @@ contract FundingExtractionLifecycleTest is Base {
     }
 
     function test_fragmentedMakerCannotExtractHonestCollateralWithProductionModules() public {
+        uint256 balanceBefore = USDC.balanceOf(users.attacker);
         for (uint256 day; day <= 365; ++day) {
             skip(1 days);
             perp.touch();
@@ -110,7 +111,11 @@ contract FundingExtractionLifecycleTest is Base {
         vm.stopPrank();
 
         uint256 attackerDeposit = FRAGMENT_MARGIN * FRAGMENTS + TAKER_MARGIN;
-        assertLe(USDC.balanceOf(users.attacker), attackerDeposit, "fragmentation extracted unposted collateral");
+        assertLe(
+            USDC.balanceOf(users.attacker),
+            balanceBefore + attackerDeposit,
+            "fragmentation extracted unposted collateral"
+        );
         for (uint256 i; i < fragmentedMakerIds.length; ++i) {
             assertEq(perp.positionOwner(fragmentedMakerIds[i]), address(0), "fragmented maker remained active");
         }

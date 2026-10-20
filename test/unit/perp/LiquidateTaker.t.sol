@@ -85,9 +85,9 @@ contract LiquidateTakerTest is Base {
     }
 
     function test_liquidateTaker_Reverts_PositionDoesNotExist() public {
-        vm.expectRevert(Errors.PositionDoesNotExist.selector);
-        vm.prank(users.liquidator);
-        perp.liquidateTaker(posIds.taker2 + 1, users.liquidationFeeRecipient, 1);
+        expectRevert_PositionDoesNotExist(
+            users.liquidator, abi.encodeCall(perp.liquidateTaker, (posIds.taker2 + 1, users.liquidationFeeRecipient, 1))
+        );
     }
 
     function test_liquidateTaker_Reverts_NonTakerPosition() public {
@@ -652,6 +652,7 @@ contract LiquidateTakerTest is Base {
         returns (uint256 posId, address holder)
     {
         holder = address(uint160(0xA0A0000 + ++thinBookNonce));
+        deal(USDC, holder, margin);
         vm.prank(holder);
         USDC.safeApprove(address(perp), margin);
         posId = openMaker(
@@ -670,6 +671,7 @@ contract LiquidateTakerTest is Base {
 
     function openThinBookTaker(uint128 margin, int256 perpDelta) internal returns (uint256 posId) {
         address holder = address(uint160(0xB0B0000 + ++thinBookNonce));
+        deal(USDC, holder, margin);
         vm.prank(holder);
         USDC.safeApprove(address(perp), margin);
         posId = openTaker(
@@ -728,7 +730,6 @@ contract LiquidateTakerTest is Base {
         openThinBookMaker(1_000_000e6, 33000, 45000, 30e9);
         uint256 victim = openThinBookTaker(55e6, -10e6);
 
-        deal(USDC, users.attacker, 1_000_000e6);
         uint256 startBalance = USDC.balanceOf(users.attacker);
         uint256[] memory pushes = new uint256[](60);
         uint256 pushCount;

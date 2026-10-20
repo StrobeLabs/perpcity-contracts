@@ -95,7 +95,6 @@ contract DynamicSwapFeesTest is Base {
         _openMaker(market, users.maker1, 36870, 40950, HONEST_LIQUIDITY);
         _openMaker(market, users.maker2, BOUNDARY - 30, BOUNDARY, JIT_LIQUIDITY);
 
-        deal(USDC, users.taker1, TAKER_MARGIN);
         vm.prank(users.taker1);
         vm.expectRevert(Errors.AggregateSwapFeesTooHigh.selector);
         market.openTaker(

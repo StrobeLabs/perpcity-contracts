@@ -43,6 +43,7 @@ contract AdjustRoundtripFuzzTest is BaseFuzz {
 
         openMaker1();
         uint256 posId = openTaker(_takerParams(users.taker1, takerMargin, perpDelta));
+        uint256 balanceAfterOpen = USDC.balanceOf(users.taker1);
 
         vm.prank(users.taker1);
         perp.adjustTaker(
@@ -57,7 +58,7 @@ contract AdjustRoundtripFuzzTest is BaseFuzz {
             })
         );
 
-        uint256 takerHolderBalance = USDC.balanceOf(users.taker1);
+        uint256 takerHolderBalance = USDC.balanceOf(users.taker1) - balanceAfterOpen;
         assertLe(takerHolderBalance, takerMargin, "holder cannot end with more USDC than they put in");
         // At most 0.3 perps at $50: the two 1.12% swap fees consume less than 5% of the $10 minimum margin.
         assertGe(takerHolderBalance, uint256(takerMargin) * 95 / 100, "roundtrip must return at least 95% of margin");

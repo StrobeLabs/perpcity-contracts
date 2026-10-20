@@ -67,9 +67,7 @@ contract AdjustTakerTest is Base {
     }
 
     function test_adjustTaker_Reverts_UnauthorizedCaller() public {
-        AdjustTakerParams memory adjustTaker1Params = takerMarginParams(posIds.taker1, 0);
-        vm.expectRevert(Errors.UnauthorizedCaller.selector);
-        perp.adjustTaker(adjustTaker1Params);
+        expectRevert_UnauthorizedCaller(abi.encodeCall(perp.adjustTaker, (takerMarginParams(posIds.taker1, 0))));
     }
 
     function test_adjustTaker_Reverts_NonTakerPosition() public {
@@ -311,7 +309,6 @@ contract AdjustTakerTest is Base {
         skip(3 days);
 
         int128 marginDelta = 1;
-        deal(USDC, users.taker1, uint128(marginDelta));
 
         uint256 holderUsdcBefore = USDC.balanceOf(users.taker1);
         uint256 perpUsdcBefore = USDC.balanceOf(address(perp));
@@ -374,17 +371,20 @@ contract AdjustTakerTest is Base {
         vm.expectRevert(Errors.MarginTooLow.selector);
         market.adjustTaker(AdjustTakerParams(posId, -2e6, -0.2e6, 0, type(uint256).max, true, EXPIRE_AFTER));
 
+        uint256 balanceBefore = USDC.balanceOf(users.taker1);
         vm.prank(users.taker1);
         market.adjustTaker(AdjustTakerParams(posId, 0, -0.2e6, 0, type(uint256).max, true, EXPIRE_AFTER));
         assertEq(market.positionOwner(posId), address(0));
-        assertGt(USDC.balanceOf(users.taker1), MIN_OPENING_MARGIN, "closing with marginDelta 0 pays out everything");
+        assertGt(
+            USDC.balanceOf(users.taker1) - balanceBefore,
+            MIN_OPENING_MARGIN,
+            "closing with marginDelta 0 pays out everything"
+        );
     }
 
     function test_adjustTaker_AddMargin() public {
         int128 marginDelta = 5e6; // add $5 of margin
 
-        deal(USDC, users.taker1, uint128(marginDelta));
-        deal(USDC, users.taker2, uint128(marginDelta));
         uint256 taker1HolderBalanceBefore = USDC.balanceOf(users.taker1);
         uint256 taker2HolderBalanceBefore = USDC.balanceOf(users.taker2);
 
@@ -606,7 +606,6 @@ contract AdjustTakerTest is Base {
 
         int128 marginDelta = 100e6;
         int256 perpDelta = TAKER_2_PERP_DELTA;
-        deal(USDC, users.taker2, uint128(marginDelta));
         uint256 holderUsdcBefore = USDC.balanceOf(users.taker2);
 
         vm.prank(users.taker2);
@@ -720,7 +719,6 @@ contract AdjustTakerTest is Base {
 
         Position memory shortBefore = position(highFeePerp, shortPosId);
         int128 marginDelta = 5e6;
-        deal(USDC, users.taker2, uint128(marginDelta));
         uint256 holderUsdcBefore = USDC.balanceOf(users.taker2);
         uint256 perpUsdcBefore = USDC.balanceOf(address(highFeePerp));
 
@@ -778,7 +776,6 @@ contract AdjustTakerTest is Base {
         openMaker(bigMaker2);
 
         int128 marginDelta = 5e6;
-        deal(USDC, users.taker1, uint128(marginDelta));
 
         uint256 holderUsdcBefore = USDC.balanceOf(users.taker1);
         uint256 perpUsdcBefore = USDC.balanceOf(address(perp));
@@ -868,7 +865,6 @@ contract AdjustTakerTest is Base {
     function test_adjustTaker_AddMarginAndBuyPerps() public {
         int128 marginDelta = 5e6;
         int128 perpDelta = 0.01e6;
-        deal(USDC, users.taker1, uint128(marginDelta));
         uint256 holderUsdcBefore = USDC.balanceOf(users.taker1);
 
         vm.prank(users.taker1);

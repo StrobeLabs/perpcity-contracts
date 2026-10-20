@@ -826,6 +826,7 @@ contract UtilizationTest is Base {
         returns (uint256 posId)
     {
         address holder = address(uint160(0xA0A0000 + ++fundedNonce));
+        deal(USDC, holder, margin);
         vm.prank(holder);
         USDC.safeApprove(address(perp), margin);
         posId = openMaker(
@@ -835,6 +836,7 @@ contract UtilizationTest is Base {
 
     function _openFundedTaker(uint128 margin, int256 perpDelta) internal returns (uint256 posId) {
         address holder = address(uint160(0xB0B0000 + ++fundedNonce));
+        deal(USDC, holder, margin);
         vm.prank(holder);
         USDC.safeApprove(address(perp), margin);
         posId = openTaker(

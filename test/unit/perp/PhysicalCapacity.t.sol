@@ -287,7 +287,6 @@ contract PhysicalCapacityTest is Base {
             maxTotalFee: boundUSwapFee(-shortAmount.toInt256()),
             deadline: EXPIRE_AFTER
         });
-        deal(USDC, users.taker2, params.margin);
         vm.prank(users.taker2);
         vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
         perp.openTaker(params);
@@ -451,7 +450,6 @@ contract PhysicalCapacityTest is Base {
         // the in-place route stays open on the same state: the backstop restores health without
         // touching pool liquidity or either close-capacity direction
         (uint128 longCloseBefore, uint128 shortCloseBefore) = perp.physicalCloseCapacity();
-        deal(USDC, users.backstopper, BACKSTOP_MARGIN);
         vm.prank(users.backstopper);
         perp.backstopMaker(posIds.maker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
 
@@ -521,7 +519,6 @@ contract PhysicalCapacityTest is Base {
 
         uint128 liquidityDelta = MAKER_1_LIQUIDITY / 10;
         int128 marginDelta = 50e6;
-        deal(USDC, users.maker1, uint128(marginDelta));
         vm.startPrank(users.maker1);
         perp.adjustMaker(
             AdjustMakerParams({
@@ -671,7 +668,6 @@ contract PhysicalCapacityTest is Base {
             maxTotalFee: boundUSwapFee(longAmount.toInt256()),
             deadline: EXPIRE_AFTER
         });
-        deal(USDC, users.taker1, params.margin);
         vm.prank(users.taker1);
         vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
         perp.openTaker(params);

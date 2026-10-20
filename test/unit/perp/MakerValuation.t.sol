@@ -98,7 +98,6 @@ contract MakerValuationTest is Base {
         vm.prank(users.liquidator);
         perp.liquidateMaker(victim, users.liquidationFeeRecipient, liquidity / 10);
 
-        deal(USDC, users.attacker, BACKSTOP_MARGIN);
         vm.prank(users.attacker);
         vm.expectRevert(Errors.NotLiquidatable.selector);
         perp.backstopMaker(victim, BACKSTOP_MARGIN, users.attacker, EXPIRE_AFTER);
@@ -299,6 +298,7 @@ contract MakerValuationTest is Base {
 
     function _openMaker(int24 lower, int24 upper, uint128 liquidity, uint128 margin) internal returns (uint256 posId) {
         address holder = address(uint160(0xBEEF0000 + ++holderNonce));
+        deal(USDC, holder, margin);
         vm.prank(holder);
         USDC.safeApprove(address(perp), type(uint256).max);
         posId =

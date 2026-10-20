@@ -124,6 +124,7 @@ contract WithdrawalFlowsTest is Base {
     }
 
     function test_feeCollection_RoutesThroughController() public {
+        uint256 balanceBefore = USDC.balanceOf(users.feeRecipient);
         disableInstant();
         uint80 creatorFees = perp.feeFund().creatorFees;
         assertGt(creatorFees, 0, "taker open accrued creator fees");
@@ -131,7 +132,7 @@ contract WithdrawalFlowsTest is Base {
         vm.prank(users.perpOwner);
         perp.collectCreatorFees(users.feeRecipient);
 
-        assertEq(USDC.balanceOf(users.feeRecipient), 0, "fee payout queued, not instant");
+        assertEq(USDC.balanceOf(users.feeRecipient), balanceBefore, "fee payout queued, not instant");
         assertEq(perp.feeFund().creatorFees, 0, "fee bucket cleared immediately");
         (, uint128 currentAmount, address recipient,,,) = controller.claims(1);
         assertEq(currentAmount, creatorFees);
@@ -139,7 +140,7 @@ contract WithdrawalFlowsTest is Base {
 
         skip(CHALLENGE_WINDOW);
         controller.release(1);
-        assertEq(USDC.balanceOf(users.feeRecipient), creatorFees);
+        assertEq(USDC.balanceOf(users.feeRecipient), balanceBefore + creatorFees);
     }
 
     /* GOVERNANCE VIA THE REAL TIMELOCK */
@@ -270,13 +271,14 @@ contract WithdrawalFlowsTest is Base {
     }
 
     function test_guardian_CanRedirectAnyPayoutToMarketOwner() public {
+        uint256 takerBefore = USDC.balanceOf(users.taker1);
         vm.prank(users.perpOwner);
         controller.pauseReleases();
         uint256 ownerBefore = USDC.balanceOf(users.perpOwner);
         uint256 claimId = controller.nextClaimId();
 
         withdrawTakerMargin(-2e6);
-        assertEq(USDC.balanceOf(users.taker1), 0, "honest withdrawal is escrowed");
+        assertEq(USDC.balanceOf(users.taker1), takerBefore, "honest withdrawal is escrowed");
 
         vm.startPrank(users.perpOwner);
         controller.pauseClaim(claimId);
@@ -289,12 +291,15 @@ contract WithdrawalFlowsTest is Base {
     }
 
     function test_bogusClaim_EscrowsPerpLiquidityAndReductionPaysOwner() public {
+        uint256 taker1Before = USDC.balanceOf(users.taker1);
+        uint256 ownerBefore = USDC.balanceOf(users.perpOwner);
         uint256 honestPosId = openTaker(taker2Params());
+        uint256 taker2Before = USDC.balanceOf(users.taker2);
 
         uint128 stolen = uint128(USDC.balanceOf(address(perp)));
         simulateMarginCreditBug(posIds.taker1, stolen);
         withdrawTakerMargin(-int128(stolen));
-        assertEq(USDC.balanceOf(users.taker1), 0, "above capacity: nothing paid instantly");
+        assertEq(USDC.balanceOf(users.taker1), taker1Before, "above capacity: nothing paid instantly");
         assertEq(USDC.balanceOf(address(controller)), stolen, "bogus claim escrowed");
         assertEq(USDC.balanceOf(address(perp)), 0, "perp liquidity moved into escrow");
 
@@ -307,7 +312,7 @@ contract WithdrawalFlowsTest is Base {
         controller.pauseClaim(claimId);
         controller.reduceClaim(claimId, 0, bytes32("exploit"));
         vm.stopPrank();
-        assertEq(USDC.balanceOf(users.perpOwner), stolen, "recovered funds go to the owner");
+        assertEq(USDC.balanceOf(users.perpOwner), ownerBefore + stolen, "recovered funds go to the owner");
         assertEq(USDC.balanceOf(address(perp)), 0, "nothing returns to the perp");
 
         vm.prank(users.taker2);
@@ -318,7 +323,11 @@ contract WithdrawalFlowsTest is Base {
         USDC.safeTransfer(address(perp), stolen);
         vm.prank(users.taker2);
         perp.adjustTaker(honestWithdrawal(honestPosId));
-        assertEq(USDC.balanceOf(users.taker2), 1e6, "honest withdrawal works once the owner returns funds by hand");
+        assertEq(
+            USDC.balanceOf(users.taker2),
+            taker2Before + 1e6,
+            "honest withdrawal works once the owner returns funds by hand"
+        );
     }
 
     function honestWithdrawal(uint256 posId) internal pure returns (AdjustTakerParams memory) {

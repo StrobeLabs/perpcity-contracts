@@ -279,7 +279,6 @@ contract BoundedMarkPriceTest is Base {
         vm.prank(users.liquidator);
         perp.liquidateMaker(posIds.maker1, users.liquidationFeeRecipient, liquidityAmount);
 
-        deal(USDC, users.backstopper, BACKSTOP_MARGIN * 2);
         vm.startPrank(users.backstopper);
         vm.expectRevert(Errors.NotLiquidatable.selector);
         perp.backstopTaker(posIds.taker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);

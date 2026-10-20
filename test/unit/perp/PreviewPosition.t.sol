@@ -31,8 +31,7 @@ contract PreviewPositionTest is MakerValuationTestBase {
     }
 
     function test_previewPosition_Reverts_PositionDoesNotExist() public {
-        vm.expectRevert(Errors.PositionDoesNotExist.selector);
-        perp.previewPosition(posIds.taker2 + 1);
+        expectRevert_PositionDoesNotExist(address(this), abi.encodeCall(perp.previewPosition, (posIds.taker2 + 1)));
     }
 
     /// @dev The preview's settled margin must equal what a same-block no-op settlement writes.

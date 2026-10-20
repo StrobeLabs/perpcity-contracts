@@ -191,6 +191,7 @@ contract UpgradeTest is Base {
         assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(perp.poolId()), address(perp));
 
         // Trading continues on the upgraded market: the taker closes and is paid through the controller.
+        uint256 holderBefore = USDC.balanceOf(users.taker1);
         vm.prank(users.taker1);
         perp.adjustTaker(
             AdjustTakerParams({
@@ -203,7 +204,7 @@ contract UpgradeTest is Base {
                 deadline: EXPIRE_AFTER
             })
         );
-        assertGt(USDC.balanceOf(users.taker1), 0, "upgraded market cannot pay out");
+        assertGt(USDC.balanceOf(users.taker1), holderBefore, "upgraded market cannot pay out");
         assertEq(perp.positionOwner(posIds.taker1), address(0));
         assertEq(perp.openInterest().long, 0);
         assertGt(perp.makerDetails(posIds.maker1).liquidity, 0);

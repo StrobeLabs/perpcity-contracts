@@ -31,8 +31,7 @@ contract CollectFeesTest is Base {
     }
 
     function test_collectProtocolFees_Reverts_UnauthorizedCaller() public {
-        vm.expectRevert(Errors.UnauthorizedCaller.selector);
-        perp.collectProtocolFees(users.feeRecipient);
+        expectRevert_UnauthorizedCaller(abi.encodeCall(perp.collectProtocolFees, (users.feeRecipient)));
     }
 
     function test_collectCreatorFees() public {

@@ -144,10 +144,7 @@ contract AdjustMakerTest is Base {
     }
 
     function test_adjustMaker_Reverts_UnauthorizedCaller() public {
-        AdjustMakerParams memory adjustMaker1Params = makerMarginParams(posIds.maker1, 0);
-
-        vm.expectRevert(Errors.UnauthorizedCaller.selector);
-        perp.adjustMaker(adjustMaker1Params);
+        expectRevert_UnauthorizedCaller(abi.encodeCall(perp.adjustMaker, (makerMarginParams(posIds.maker1, 0))));
     }
 
     function test_adjustMaker_Reverts_NonMakerPosition() public {
@@ -255,7 +252,6 @@ contract AdjustMakerTest is Base {
 
         AdjustMakerParams memory adjustMaker1Params = makerMarginParams(posIds.maker1, marginDelta);
 
-        deal(USDC, users.maker1, uint128(marginDelta));
         uint256 maker1HolderBalanceBefore = USDC.balanceOf(users.maker1);
 
         vm.prank(users.maker1);
@@ -468,14 +464,11 @@ contract AdjustMakerTest is Base {
         FeeAmts memory taker1FeeAmts = feeAmts(taker1Pos, creatorFee, insuranceFee, lpFee);
 
         int128 addedMargin = 1000e6;
-        deal(USDC, users.maker1, addedMargin.toUint256());
 
         AdjustMakerParams memory adjustMaker1Params = makerMarginParams(posIds.maker1, addedMargin);
 
         vm.prank(users.maker1);
         perp.adjustMaker(adjustMaker1Params);
-
-        deal(USDC, users.maker2, addedMargin.toUint256());
 
         AdjustMakerParams memory adjustMaker2Params = makerMarginParams(posIds.maker2, addedMargin);
 
@@ -499,7 +492,6 @@ contract AdjustMakerTest is Base {
         uint256 maker3PosId = _openFloorMakerAndErode();
 
         int128 topUp = 10e6;
-        deal(USDC, users.maker2, uint128(topUp));
         vm.prank(users.maker2);
         perp.adjustMaker(
             AdjustMakerParams({
@@ -629,7 +621,6 @@ contract AdjustMakerTest is Base {
 
         // add margin so that liquidity withdrawal doesn't push maker margin ratio too low
         int128 addedMargin = 1000e6;
-        deal(USDC, users.maker1, addedMargin.toUint256());
 
         AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
             posId: posIds.maker1,
@@ -656,7 +647,6 @@ contract AdjustMakerTest is Base {
 
         // add margin so that liquidity withdrawal doesn't push maker margin ratio too low
         int128 addedMargin = 1000e6;
-        deal(USDC, users.maker1, addedMargin.toUint256());
 
         AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
             posId: posIds.maker1,
@@ -739,6 +729,7 @@ contract AdjustMakerTest is Base {
         returns (uint256 posId, address holder)
     {
         holder = address(uint160(0xA0A0000 + ++dustNonce));
+        deal(USDC, holder, margin);
         vm.prank(holder);
         USDC.safeApprove(address(perp), margin);
         posId = openMaker(

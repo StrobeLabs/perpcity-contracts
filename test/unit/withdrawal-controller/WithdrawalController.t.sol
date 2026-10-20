@@ -243,6 +243,7 @@ contract WithdrawalControllerTest is Base {
     }
 
     function test_release_AfterWindow() public {
+        uint256 balanceBefore = USDC.balanceOf(users.taker1);
         vm.prank(users.perpOwner);
         controller.lowerRateLimit(0, 0);
         requestAsPerp(users.taker1, 50e6);
@@ -252,19 +253,24 @@ contract WithdrawalControllerTest is Base {
         emit IWithdrawalController.ClaimReleased(1, users.taker1, 50e6);
         controller.release(1);
 
-        assertEq(USDC.balanceOf(users.taker1), 50e6);
+        assertEq(USDC.balanceOf(users.taker1), balanceBefore + 50e6);
         assertEq(controller.totalReserved(), 0);
         assertEq(uint8(claim(1).status), uint8(ClaimStatus.Completed));
     }
 
     function test_release_LargerThanBucketCapacity_DoesNotTouchBucket() public {
+        uint256 balanceBefore = USDC.balanceOf(users.taker1);
         requestAsPerp(users.taker1, 500e6); // exceeds bucket -> queued
         uint128 availableBefore = rateLimit().available;
 
         skip(CHALLENGE_WINDOW);
         controller.release(1);
 
-        assertEq(USDC.balanceOf(users.taker1), 500e6, "queued claim releases in full regardless of bucket capacity");
+        assertEq(
+            USDC.balanceOf(users.taker1),
+            balanceBefore + 500e6,
+            "queued claim releases in full regardless of bucket capacity"
+        );
         (, uint128 availableAfter,,) = controller.rateLimit();
         assertEq(availableAfter, availableBefore, "release consumes no bucket capacity");
     }
@@ -332,6 +338,8 @@ contract WithdrawalControllerTest is Base {
     }
 
     function test_reduceClaim_PaysRemovedAmountToMarketOwner() public {
+        uint256 ownerBefore = USDC.balanceOf(users.perpOwner);
+        uint256 recipientBefore = USDC.balanceOf(users.taker1);
         vm.prank(users.perpOwner);
         controller.lowerRateLimit(0, 0);
         requestAsPerp(users.taker1, 50e6);
@@ -346,13 +354,13 @@ contract WithdrawalControllerTest is Base {
         assertEq(claim(1).currentAmount, 20e6);
         assertEq(claim(1).originalAmount, 50e6);
         assertEq(controller.totalReserved(), 20e6);
-        assertEq(USDC.balanceOf(users.perpOwner), 30e6, "removed amount paid to the market owner");
+        assertEq(USDC.balanceOf(users.perpOwner), ownerBefore + 30e6, "removed amount paid to the market owner");
 
         vm.prank(address(marketGovernor));
         controller.unpauseClaim(1);
         skip(CHALLENGE_WINDOW);
         controller.release(1);
-        assertEq(USDC.balanceOf(users.taker1), 20e6, "claim releases only the adjusted entitlement");
+        assertEq(USDC.balanceOf(users.taker1), recipientBefore + 20e6, "claim releases only the adjusted entitlement");
     }
 
     function test_reduceClaim_ToZeroCancels() public {

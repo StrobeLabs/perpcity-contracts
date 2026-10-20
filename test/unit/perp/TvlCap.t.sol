@@ -40,13 +40,11 @@ contract TvlCapTest is Base {
     }
 
     function adjustTakerMargin(int128 marginDelta) internal {
-        if (marginDelta > 0) deal(USDC, users.taker1, uint128(marginDelta));
         vm.prank(users.taker1);
         perp.adjustTaker(takerMarginParams(posIds.taker1, marginDelta));
     }
 
     function adjustMakerMargin(int128 marginDelta) internal {
-        if (marginDelta > 0) deal(USDC, users.maker1, uint128(marginDelta));
         vm.prank(users.maker1);
         perp.adjustMaker(makerMarginParams(posIds.maker1, marginDelta));
     }
@@ -82,7 +80,6 @@ contract TvlCapTest is Base {
 
     function test_openMaker_Reverts_WhenCapExceeded() public {
         // headroom is TVL_CAP - ~110e6 = ~40e6; a second 100e6 maker cannot fit
-        deal(USDC, users.maker2, MAKER_2_MARGIN);
         vm.prank(users.maker2);
         vm.expectRevert(Errors.TvlCapExceeded.selector);
         perp.openMaker(maker2Params());
@@ -91,7 +88,6 @@ contract TvlCapTest is Base {
     function test_openTaker_Reverts_WhenCapExceeded() public {
         lowerCapTo(perp.accountedTvl() + TAKER_2_MARGIN - 1);
 
-        deal(USDC, users.taker2, TAKER_2_MARGIN);
         vm.prank(users.taker2);
         vm.expectRevert(Errors.TvlCapExceeded.selector);
         perp.openTaker(taker2Params());
@@ -103,7 +99,6 @@ contract TvlCapTest is Base {
         uint128 headroom = (TVL_CAP - perp.accountedTvl()).toUint128();
         uint128 over = headroom + 1;
 
-        deal(USDC, users.maker1, over);
         vm.prank(users.maker1);
         vm.expectRevert(Errors.TvlCapExceeded.selector);
         perp.adjustMaker(makerMarginParams(posIds.maker1, int128(over)));
@@ -114,7 +109,6 @@ contract TvlCapTest is Base {
     function test_adjustTakerDeposit_Reverts_WhenCapExceeded() public {
         lowerCapTo(perp.accountedTvl() + 1e6);
 
-        deal(USDC, users.taker1, 2e6);
         vm.prank(users.taker1);
         vm.expectRevert(Errors.TvlCapExceeded.selector);
         perp.adjustTaker(takerMarginParams(posIds.taker1, 2e6));
@@ -126,7 +120,6 @@ contract TvlCapTest is Base {
         crashTakerBelowBackstop();
         lowerCapTo(perp.accountedTvl());
 
-        deal(USDC, users.backstopper, BACKSTOP_MARGIN);
         vm.prank(users.backstopper);
         vm.expectRevert(Errors.TvlCapExceeded.selector);
         perp.backstopTaker(posIds.taker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
@@ -137,7 +130,6 @@ contract TvlCapTest is Base {
         moveIndexAndSettle(perp, INITIAL_INDEX * 3 / 2, 1 weeks);
         lowerCapTo(perp.accountedTvl());
 
-        deal(USDC, users.backstopper, BACKSTOP_MARGIN);
         vm.prank(users.backstopper);
         vm.expectRevert(Errors.TvlCapExceeded.selector);
         perp.backstopMaker(posIds.maker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
@@ -146,7 +138,6 @@ contract TvlCapTest is Base {
     function test_donate_Reverts_WhenCapExceeded() public {
         lowerCapTo(perp.accountedTvl() + 5e6);
 
-        deal(USDC, users.perpOwner, 11e6);
         vm.startPrank(users.perpOwner);
         vm.expectRevert(Errors.TvlCapExceeded.selector);
         perp.donate(6e6);
@@ -234,7 +225,6 @@ contract TvlCapTest is Base {
         assertEq(perp.accountedTvl(), tvlBefore - 2e6, "queued payout leaves accounted custody");
 
         // headroom grew by the escrowed amount: 1e6 + 2e6, so a 2e6 re-deposit is admitted
-        deal(USDC, users.taker1, 2e6);
         vm.prank(users.taker1);
         perp.adjustTaker(takerMarginParams(posIds.taker1, 2e6));
 
@@ -272,7 +262,6 @@ contract TvlCapTest is Base {
         lowerCapTo(perp.accountedTvl() + 5e6);
 
         uint256 tvlBefore = perp.accountedTvl();
-        deal(USDC, users.donor, 100e6);
         vm.prank(users.donor);
         USDC.safeTransfer(address(perp), 100e6);
         assertEq(perp.accountedTvl(), tvlBefore, "raw transfers are unaccounted surplus");
@@ -296,7 +285,6 @@ contract TvlCapTest is Base {
     function test_setTvlCap_RaiseRequiresTimelock_ThenAdmitsBlockedDeposit() public {
         lowerCapTo(perp.accountedTvl()); // zero headroom
 
-        deal(USDC, users.taker1, 1e6);
         vm.prank(users.taker1);
         vm.expectRevert(Errors.TvlCapExceeded.selector);
         perp.adjustTaker(takerMarginParams(posIds.taker1, 1e6));
@@ -326,7 +314,6 @@ contract TvlCapTest is Base {
 
         uint256 posId = openMaker(openPerp, maker1Params());
 
-        deal(USDC, users.maker1, 100_000e6);
         vm.prank(users.maker1);
         openPerp.adjustMaker(makerMarginParams(posId, 100_000e6));
     }
@@ -345,7 +332,6 @@ contract TvlCapTest is Base {
         assertApproxEqAbs(perpB.accountedTvl(), MAKER_1_MARGIN, 2, "market B counts only its own custody");
 
         // market A remains blocked
-        deal(USDC, users.taker1, 1e6);
         vm.prank(users.taker1);
         vm.expectRevert(Errors.TvlCapExceeded.selector);
         perp.adjustTaker(takerMarginParams(posIds.taker1, 1e6));
