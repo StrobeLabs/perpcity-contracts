@@ -5,6 +5,13 @@ import {WithdrawalConfig} from "../libraries/Structs.sol";
 
 /// @title IWithdrawalController
 /// @notice Defines per-market escrow and rate limits for USDC payouts when routing is enabled.
+/// @dev Each controller is permanently bound to one market, with independent funds, claims, and capacity.
+/// Queuing a payout completes the position action while delaying USDC release. Roles resolve live from the market:
+/// its owner can restrict releases immediately; its governor can loosen protections. Delays require an external
+/// timelock governor. Rotating or disabling the controller bypasses its protections for future payouts.
+///
+/// Monitor {InstantPayout} and {ClaimCreated} off-chain and pause on abnormal flow. The instant-outflow bound
+/// before a guardian responds is `capacity + refillPerSecond * responseTime`; matured claims bypass that bucket.
 interface IWithdrawalController {
     /*//////////////////////////////////////////////////////////////////////////
                                        EVENTS

@@ -364,7 +364,7 @@ library PerpMakerLogic {
         }
     }
 
-    /// @dev Preserve the minimum whole-perp contribution required for liquidity additions.
+    /// @dev Requires at least one perp atom of closing capacity on either side after flooring X64 values.
     function _checkCapacityIncrement(Capacity memory cap) private pure {
         require(cap.long != 0 || cap.short != 0, Errors.ZeroCapacity());
     }

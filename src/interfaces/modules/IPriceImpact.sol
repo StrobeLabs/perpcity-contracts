@@ -14,6 +14,8 @@ interface IPriceImpact {
     /// moves.
     /// - With mark-relative bounds, a mark jump can permit a single corrective swap across the gap to the new
     /// band; the configured percentage does not cap movement from the starting AMM price.
+    /// - Inside the production modules' strict band, ignoring integer rounding, premium bound m and impact bound b
+    /// allow AMM/index ratios from `(1 - m) * (1 - b)` to `(1 + m) * (1 + b)`. Choose both bounds together.
     ///
     /// @param ammPrice The current AMM price.
     /// @param index The current index.

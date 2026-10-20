@@ -7,6 +7,8 @@ interface IPricing {
     /// @notice Returns the mark price used for PnL, position value, and risk checks.
     /// @dev Inputs and output are scaled by 2^96. The module is trusted to return a valid nonzero price; AMM
     /// execution uses the pool price separately.
+    /// Production pricing uses the bounded AMM/index EMA spread, not the live AMM price, so a swap alone cannot
+    /// immediately move the mark and reprice PnL, health, or liquidation eligibility.
     ///
     /// @param ammPrice The current AMM price.
     /// @param index The current index.

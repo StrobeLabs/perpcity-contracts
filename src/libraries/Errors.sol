@@ -75,7 +75,7 @@ library Errors {
     /// @notice Thrown when the market has no USDC above its accounted liabilities.
     error NoSurplus();
 
-    /// @notice Thrown when the claim base is zero and a payout exceeds the outstanding bad debt.
+    /// @notice Thrown when active collateral is zero while bad debt exists and a claim exceeds that debt.
     error NoSystemFunds();
 
     /// @notice Thrown when the position is not below the applicable liquidation or backstop threshold.
@@ -115,7 +115,7 @@ library Errors {
     /// @notice Thrown when an amount required to be nonzero is zero.
     error ZeroAmount();
 
-    /// @notice Thrown when a liquidity addition provides no whole-perp closing capacity.
+    /// @notice Thrown when a liquidity addition provides less than one perp atom of closing capacity on both sides.
     error ZeroCapacity();
 
     /// @notice Thrown when a taker opening or liquidation requests zero perp exposure.

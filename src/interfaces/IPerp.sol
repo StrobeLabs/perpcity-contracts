@@ -41,6 +41,24 @@ import {
 
 /// @title IPerp
 /// @notice Manages one perpetual futures market, its positions, and its configuration.
+/// @dev Each market is an ERC-1967 proxy backed by a dedicated Uniswap V4 pool. Users post USDC; pool currencies
+/// and ERC-6909 claims are internal accounting balances. Pool operations settle through the unlock callback,
+/// with returned deltas recorded as position inventory or debt.
+///
+/// Positions have one recorded owner and monotonically increasing IDs that are never reused. Only that owner
+/// may adjust a position or receive its withdrawals and residual liquidation equity. Ownership clears on full
+/// close and is reassigned only by backstopping; there are no position transfers, approvals, or receiver callbacks.
+/// Instant payouts can revert if the recipient cannot receive USDC; queued payouts escrow in the controller.
+/// Backstopping needs no payout to the old owner and remains an option below the backstop threshold.
+///
+/// Governance delays are external: the governor should be a timelock, while owner actions are immediate.
+/// The owner can upgrade through UUPS `upgradeToAndCall` unless the governor abdicates that selector.
+/// Upgrades must preserve storage layout, appending fields only at the end of PerpStorage.
+///
+/// "Accounting events" below report accrual and rates (e.g. {CumulativesAccrued}, {RatesAndEmasRefreshed}),
+/// capacity and exposure (e.g. {CapacityUpdated}, {PhysicalCapacityUpdated}, {OpenInterestUpdated}), or
+/// collateral, fees, and debt (e.g. {MarginTransferred}, {SwapFeesRemovedFromMargin}, {LossSocialized}).
+/// The events emitted depend on the action and the accounting changes it makes.
 interface IPerp {
     /*//////////////////////////////////////////////////////////////////////////
                                        EVENTS
@@ -688,8 +706,7 @@ interface IPerp {
     /// @dev Emits {MakerOpened} and {PositionOwnerUpdated}, together with market-accounting events.
     ///
     /// Notes:
-    /// - Anyone may fund a position for a different holder. Positions are records with monotonic IDs, not
-    /// transferable tokens.
+    /// - Anyone may fund a position for a different holder.
     ///
     /// Requirements:
     /// - The deadline must not have passed; the holder must be nonzero.
@@ -697,7 +714,8 @@ interface IPerp {
     /// - Admission must meet the live initial ratio using settled margin plus unrealized losses only.
     /// - The beacon must be readable, fresh, and within the allowed index range.
     /// - Liquidity must be nonzero, ticks valid, and principal amounts within the supplied limits.
-    /// - The added range must provide whole-perp capacity; resulting open interest must remain physically covered.
+    /// - The added range must provide at least one perp atom of capacity on either side after flooring X64 values;
+    /// resulting open interest must remain physically covered.
     ///
     /// @param params The maker's range, liquidity, and margin.
     /// @return posId The ID of the newly opened position.
@@ -713,7 +731,7 @@ interface IPerp {
     /// - Withdrawals must leave the minimum margin at the withdrawal check, even if the same call later closes the
     /// position. Use zero margin delta to close and receive the residual payout.
     /// - Removing all liquidity with residual perp exposure converts to a taker; conversion requires taker initial
-    /// margin and physical capacity.
+    /// margin, at least MIN_OPENING_MARGIN (5 USDC) even with zero margin delta, and physical capacity.
     ///
     /// Requirements:
     /// - The caller must own an active position of the requested type; the deadline must not have passed.
@@ -871,8 +889,9 @@ interface IPerp {
                                    PERMISSIONLESS
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @notice Settles funding, utilization, and EMAs up to now. Permissionless.
-    /// @dev Emits market-accrual and rate-refresh events.
+    /// @notice Settles funding, utilization, and EMAs up to now.
+    /// @dev Emits {RatesAndEmasRefreshed} and {CapacityUpdated}, plus {CumulativesAccrued} and {UtilizationAccrued}
+    /// when applicable.
     ///
     /// Notes:
     /// - The full elapsed interval uses the previously cached rates and mark. External beacon updates do not split
@@ -882,6 +901,7 @@ interface IPerp {
     /// @notice Permanently contributes USDC to the market: bad debt is repaid first and any excess is credited to
     /// insurance.
     /// @dev Emits {Donated}.
+    /// Donations change only USDC, bad debt, and insurance accounting; they do not touch the pool.
     ///
     /// Requirements:
     /// - The caller must be the owner unless permissionless donations are enabled.
