@@ -47,19 +47,19 @@ contract PhysicalCapacityLedgerTest is Test {
 
     /* SWAP ROTATION */
 
-    function test_rotate_Buy_Reverts_ShortCloseCapacityExceeded() public {
+    function test_rotate_Reverts_Buy_ShortCloseCapacityExceeded() public {
         harness.seed(0, 5 * ONE, 0, 0);
         vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
         harness.rotate(6, 6);
     }
 
-    function test_rotate_Sell_Reverts_LongCloseCapacityExceeded() public {
+    function test_rotate_Reverts_Sell_LongCloseCapacityExceeded() public {
         harness.seed(5 * ONE, 0, 0, 0);
         vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
         harness.rotate(-6, -6);
     }
 
-    function test_rotate_Overflow_Reverts() public {
+    function test_rotate_Reverts_Overflow() public {
         // a sell credits short-close: at the uint256 ceiling the checked add reverts instead of wrapping
         harness.seed(ONE, type(uint256).max, 0, 0);
         vm.expectRevert(stdError.arithmeticError);
@@ -88,7 +88,7 @@ contract PhysicalCapacityLedgerTest is Test {
 
     /* MAKER CREDITS AND DEBITS */
 
-    function test_update_Add_Overflow_Reverts() public {
+    function test_update_Reverts_Add_Overflow() public {
         harness.seed(type(uint256).max, 0, 0, 0);
         vm.expectRevert(stdError.arithmeticError);
         harness.update(0, 1, true);
@@ -123,13 +123,13 @@ contract PhysicalCapacityLedgerTest is Test {
         assertEq(phys.shortCloseX64, 0);
     }
 
-    function test_update_Remove_ClampStillEnforcesLongCoverage() public {
+    function test_update_Reverts_RemoveClampViolatesLongCoverage() public {
         harness.seed(3 * ONE, 7 * ONE, 1, 0);
         vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
         harness.update(0, 10 * ONE, false);
     }
 
-    function test_update_Remove_ClampStillEnforcesShortCoverage() public {
+    function test_update_Reverts_RemoveClampViolatesShortCoverage() public {
         harness.seed(3 * ONE, 7 * ONE, 0, 1);
         vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
         harness.update(10 * ONE, 0, false);

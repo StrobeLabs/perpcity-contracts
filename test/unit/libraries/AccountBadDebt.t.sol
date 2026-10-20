@@ -48,7 +48,7 @@ contract AccountBadDebtTest is Test {
 
     /// @dev L-01 regression: accumulating past `type(uint128).max` must revert, not silently wrap.
     /// Against the pre-fix `unchecked` accumulator this call wrapped `badDebt` to 0 (no revert).
-    function test_accountBadDebt_RevertsOnUint128Overflow() public {
+    function test_accountBadDebt_Reverts_OnUint128Overflow() public {
         harness.seed(type(uint128).max, 0);
         vm.expectRevert(stdError.arithmeticError);
         harness.accountBadDebt(-1);

@@ -40,7 +40,7 @@ contract TransferMarginSolvencyTest is Defaults {
 
     /// @dev The payout debit stays checked: if tracked margin cannot cover the paid amount, the
     /// withdrawal reverts instead of wrapping the socialization denominator.
-    function test_transferMargin_RevertsWhenPayoutExceedsTrackedMargin() public {
+    function test_transferMargin_Reverts_WhenPayoutExceedsTrackedMargin() public {
         harness.seed(0, 10e6); // no bad debt, so the full request would be paid
         deal(USDC, address(harness), 100e6);
 

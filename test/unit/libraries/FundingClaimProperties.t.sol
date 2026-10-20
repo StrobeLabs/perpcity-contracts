@@ -132,7 +132,7 @@ contract FundingClaimPropertiesTest is Test {
         assertTrue(harness.equityCovered());
     }
 
-    function test_unexpectedPreviewFailureIsNotSuppressed() public {
+    function test_coverageChecks_Reverts_UnexpectedPreviewFailure() public {
         store.addPosition(1);
         bytes memory failure = abi.encodeWithSignature("UnexpectedPreviewFailure()");
         vm.mockCallRevert(address(previewSource), abi.encodeCall(Perp.previewPosition, (1)), failure);

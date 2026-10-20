@@ -57,7 +57,7 @@ contract SwapFeeSolvencyTest is Test {
 
     /// @dev M-05 regression: an inconsistent state where the live-claim debit exceeds tracked
     /// margin must revert, not silently wrap the socialization denominator.
-    function test_removeSwapFees_RevertsOnUnderflow() public {
+    function test_removeSwapFees_Reverts_OnUnderflow() public {
         harness.seed(0, 100);
         SwapResult memory sr;
         sr.feeFundFeeAmt = 101;
