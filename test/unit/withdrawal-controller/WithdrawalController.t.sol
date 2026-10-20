@@ -425,7 +425,7 @@ contract WithdrawalControllerTest is Base {
 
     /* ROLES & TIMELOCK */
 
-    function test_guardianFunctions_Revert_NotGuardian() public {
+    function test_guardianFunctions_Reverts_NotGuardian() public {
         vm.expectRevert(Errors.NotGuardian.selector);
         controller.pauseReleases();
         vm.expectRevert(Errors.NotGuardian.selector);
@@ -494,5 +494,67 @@ contract WithdrawalControllerTest is Base {
         vm.prank(newOwner);
         controller.pauseReleases();
         assertTrue(controller.releasesPaused());
+    }
+
+    function test_pauseClaim_Reverts_NotGuardian() public {
+        assertFalse(requestAsPerp(users.taker1, 500e6));
+        vm.expectRevert(Errors.NotGuardian.selector);
+        vm.prank(users.attacker);
+        controller.pauseClaim(1);
+        assertFalse(claim(1).paused);
+    }
+
+    function test_release_Reverts_TransferFailedAndPreservesClaim() public {
+        assertFalse(requestAsPerp(users.taker1, 500e6));
+        skip(CHALLENGE_WINDOW);
+        bytes32 beforeClaim = keccak256(abi.encode(claim(1)));
+        uint256 beforeBalance = USDC.balanceOf(users.taker1);
+        vm.mockCall(USDC, abi.encodeWithSignature("transfer(address,uint256)", users.taker1, 500e6), abi.encode(false));
+        vm.expectRevert(SafeTransferLib.TransferFailed.selector);
+        controller.release(1);
+        assertEq(keccak256(abi.encode(claim(1))), beforeClaim);
+        assertEq(controller.totalReserved(), 500e6);
+        assertEq(USDC.balanceOf(address(controller)), 500e6);
+        assertEq(USDC.balanceOf(users.taker1), beforeBalance);
+        vm.clearMockedCalls();
+        controller.release(1);
+        assertEq(controller.totalReserved(), 0);
+        assertEq(uint8(claim(1).status), uint8(ClaimStatus.Completed));
+        assertEq(USDC.balanceOf(users.taker1), beforeBalance + 500e6);
+    }
+
+    function test_reduceClaim_Reverts_TransferFailedAndPreservesReduction() public {
+        _assertFailedReduction(250e6);
+    }
+
+    function test_reduceClaim_Reverts_TransferFailedAndPreservesCancellation() public {
+        _assertFailedReduction(0);
+    }
+
+    function _assertFailedReduction(uint128 remaining) internal {
+        assertFalse(requestAsPerp(users.taker1, 500e6));
+        vm.prank(users.perpOwner);
+        controller.pauseClaim(1);
+        bytes32 beforeClaim = keccak256(abi.encode(claim(1)));
+        uint256 beforeBalance = USDC.balanceOf(users.perpOwner);
+        vm.mockCall(
+            USDC,
+            abi.encodeWithSignature("transfer(address,uint256)", users.perpOwner, 500e6 - remaining),
+            abi.encode(false)
+        );
+        vm.expectRevert(SafeTransferLib.TransferFailed.selector);
+        vm.prank(users.perpOwner);
+        controller.reduceClaim(1, remaining, bytes32("evidence"));
+        assertEq(keccak256(abi.encode(claim(1))), beforeClaim);
+        assertEq(controller.totalReserved(), 500e6);
+        assertEq(USDC.balanceOf(address(controller)), 500e6);
+        assertEq(USDC.balanceOf(users.perpOwner), beforeBalance);
+        vm.clearMockedCalls();
+        vm.prank(users.perpOwner);
+        controller.reduceClaim(1, remaining, bytes32("evidence"));
+        assertEq(claim(1).currentAmount, remaining);
+        assertEq(uint8(claim(1).status), uint8(remaining == 0 ? ClaimStatus.Cancelled : ClaimStatus.Pending));
+        assertEq(controller.totalReserved(), remaining);
+        assertEq(USDC.balanceOf(users.perpOwner), beforeBalance + 500e6 - remaining);
     }
 }
