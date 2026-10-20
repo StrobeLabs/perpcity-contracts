@@ -53,7 +53,7 @@ contract UpgradeTest is Base {
         _initialize(clone);
     }
 
-    function test_implementation_IsLocked() public {
+    function test_implementation_Reverts_InitializationAndUpgrade() public {
         vm.expectRevert(Initializable.InvalidInitialization.selector);
         _initialize(implementation);
 
@@ -108,7 +108,7 @@ contract UpgradeTest is Base {
         assertEq(implementationOf(address(perp)), address(nextImplementation));
     }
 
-    function test_abdicate_UpgradeToAndCall() public {
+    function test_upgradeToAndCall_Reverts_Abdicated() public {
         vm.prank(address(marketGovernor));
         perp.abdicate(UUPSUpgradeable.upgradeToAndCall.selector);
         assertTrue(perp.abdicated(UUPSUpgradeable.upgradeToAndCall.selector));
@@ -147,7 +147,7 @@ contract UpgradeTest is Base {
                                      MIGRATIONS
     //////////////////////////////////////////////////////////////////////////*/
 
-    function test_upgradeToAndCall_FailedMigrationRevertsAtomically() public {
+    function test_upgradeToAndCall_Reverts_FailedMigrationRollsBackAtomically() public {
         uint256 tvlCapBefore = perp.tvlCap();
 
         vm.prank(users.perpOwner);

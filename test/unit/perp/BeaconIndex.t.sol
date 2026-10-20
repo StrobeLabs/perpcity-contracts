@@ -23,22 +23,22 @@ contract BeaconIndexTest is Base {
         openTaker1();
     }
 
-    function test_staleIndex_RevertsOnMarketCallers() public {
+    function test_marketCallers_Reverts_StaleIndex() public {
         beacon.set(INITIAL_INDEX, block.timestamp - LATENCY - 1);
         _assertWritePathsRevert(Errors.StaleBeaconIndex.selector);
     }
 
-    function test_futureIndex_RevertsOnMarketCallers() public {
+    function test_marketCallers_Reverts_FutureIndex() public {
         beacon.set(INITIAL_INDEX, block.timestamp + 1);
         _assertWritePathsRevert(Errors.StaleBeaconIndex.selector);
     }
 
-    function test_unreadableIndex_RevertsOnMarketCallers() public {
+    function test_marketCallers_Reverts_UnreadableIndex() public {
         beacon.setFail(true);
         _assertWritePathsRevert(Errors.BeaconIndexUnreadable.selector);
     }
 
-    function test_outOfRangeIndex_RevertsOnMarketCallers() public {
+    function test_marketCallers_Reverts_OutOfRangeIndex() public {
         beacon.set(MIN_INDEX_X96 - 1, block.timestamp);
         _assertWritePathsRevert(Errors.PriceOutsideRange.selector);
     }

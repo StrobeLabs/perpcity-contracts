@@ -18,9 +18,10 @@ contract BackstopMakerTest is Base {
     }
 
     function test_backstopMaker_Reverts_DeadlineExpired() public {
-        vm.expectRevert(Errors.DeadlineExpired.selector);
-        vm.prank(users.backstopper);
-        perp.backstopMaker(posIds.maker1, BACKSTOP_MARGIN, users.positionRecipient, 0);
+        expectRevert_DeadlineExpired(
+            users.backstopper,
+            abi.encodeCall(perp.backstopMaker, (posIds.maker1, BACKSTOP_MARGIN, users.positionRecipient, 0))
+        );
         assertEq(perp.positionOwner(posIds.maker1), users.maker1);
     }
 

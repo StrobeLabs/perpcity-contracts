@@ -103,10 +103,12 @@ contract MoveMakerTest is Base {
         _assertMoveReverts(_moveParams(type(uint256).max, MAKER_1_LIQUIDITY), Errors.PositionDoesNotExist.selector);
     }
 
-    function test_moveMaker_Reverts_ExpiredDeadline() public {
+    function test_moveMaker_Reverts_DeadlineExpired() public {
         MoveMakerParams memory p = _moveParams(posIds.maker1, MAKER_1_LIQUIDITY);
         p.deadline = uint64(block.timestamp - 1);
-        _assertMoveReverts(p, Errors.DeadlineExpired.selector);
+        bytes32 before = _economicState();
+        expectRevert_DeadlineExpired(users.maker1, abi.encodeCall(perp.moveMaker, (p)));
+        assertEq(_economicState(), before, "failed move must roll back all books and payouts");
     }
 
     function test_moveMaker_Reverts_TicksOutOfBounds() public {
@@ -323,7 +325,7 @@ contract MoveMakerTest is Base {
         assertEq(perp.openInterest().short, beforeOi.short);
     }
 
-    function test_moveMaker_ClosedPositionCannotMove() public {
+    function test_moveMaker_Reverts_ClosedPosition() public {
         // Open a second below-price maker so a full remove leaves amount0=0 and closes cleanly.
         OpenMakerParams memory below = maker1Params();
         below.holder = users.maker2;
@@ -345,7 +347,7 @@ contract MoveMakerTest is Base {
         perp.moveMaker(_moveParams(belowId, MAKER_1_LIQUIDITY));
     }
 
-    function test_moveMaker_LegLimitsRollBackDeposit() public {
+    function test_moveMaker_Reverts_LegLimitsRollBackDeposit() public {
         deal(USDC, users.maker1, 10e6);
         MoveMakerParams memory p = _moveParams(posIds.maker1, MAKER_1_LIQUIDITY);
         p.marginDelta = 10e6;
@@ -362,7 +364,7 @@ contract MoveMakerTest is Base {
         _assertMoveReverts(p, Errors.MaxAmtExceeded.selector);
     }
 
-    function test_moveMaker_HealthFailureRollsBackQueuedPayout() public {
+    function test_moveMaker_Reverts_HealthFailureRollsBackQueuedPayout() public {
         WithdrawalController c = WithdrawalController(perp.withdrawalController());
         vm.prank(users.perpOwner);
         c.lowerRateLimit(0, 0);
@@ -371,7 +373,7 @@ contract MoveMakerTest is Base {
         _assertMoveReverts(p, Errors.MarginRatioTooLow.selector);
     }
 
-    function test_moveMaker_FinalCoverageFailureRollsBack() public {
+    function test_moveMaker_Reverts_FinalCoverageFailureRollsBack() public {
         openTaker1();
         MoveMakerParams memory p = _moveParams(posIds.maker1, MAKER_1_LIQUIDITY);
         p.tickLower = 42000;

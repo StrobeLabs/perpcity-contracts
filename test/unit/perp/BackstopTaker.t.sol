@@ -21,9 +21,10 @@ contract BackstopTakerTest is Base {
     }
 
     function test_backstopTaker_Reverts_DeadlineExpired() public {
-        vm.expectRevert(Errors.DeadlineExpired.selector);
-        vm.prank(users.backstopper);
-        perp.backstopTaker(posIds.taker1, BACKSTOP_MARGIN, users.positionRecipient, 0);
+        expectRevert_DeadlineExpired(
+            users.backstopper,
+            abi.encodeCall(perp.backstopTaker, (posIds.taker1, BACKSTOP_MARGIN, users.positionRecipient, 0))
+        );
         assertEq(perp.positionOwner(posIds.taker1), users.taker1);
     }
 

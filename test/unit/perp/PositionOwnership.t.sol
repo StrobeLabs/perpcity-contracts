@@ -299,7 +299,7 @@ contract PositionOwnershipTest is Base {
         assertEq(perp.positionOwner(posIds.taker1), users.positionRecipient);
     }
 
-    function test_failedBackstop_LeavesOwnershipUnchanged() public {
+    function test_backstopTaker_Reverts_LeavesOwnershipUnchanged() public {
         openMaker1();
         openTaker1();
 

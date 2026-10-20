@@ -69,7 +69,7 @@ contract AdjustMakerTest is Base {
     /// openTaker. Pre-fix, a maker whose settled margin was fee-eroded below MIN_OPENING_MARGIN
     /// could still convert on full removal, leaving sub-floor taker dust that consumes OI
     /// capacity while being uneconomic to liquidate or backstop.
-    function test_adjustMaker_ConvertToTaker_Reverts_MarginTooLow() public {
+    function test_adjustMaker_Reverts_ConvertToTaker_MarginTooLow() public {
         uint256 maker3PosId = _openFloorMakerAndErode();
 
         AdjustMakerParams memory exitParams = AdjustMakerParams({
@@ -139,9 +139,7 @@ contract AdjustMakerTest is Base {
         AdjustMakerParams memory params = AdjustMakerParams({
             posId: posIds.maker1, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0, deadline: 0
         });
-        vm.expectRevert(Errors.DeadlineExpired.selector);
-        vm.prank(users.maker1);
-        perp.adjustMaker(params);
+        expectRevert_DeadlineExpired(users.maker1, abi.encodeCall(perp.adjustMaker, (params)));
         assertEq(perp.positionOwner(posIds.maker1), users.maker1);
     }
 
@@ -242,7 +240,7 @@ contract AdjustMakerTest is Base {
         perp.adjustMaker(adjustMaker1Params);
     }
 
-    function test_adjustMaker_RevertWhen_SoleMakerFullExitLeavesRoundingDust() public {
+    function test_adjustMaker_Reverts_WhenSoleMakerFullExitLeavesRoundingDust() public {
         perp = createPerp(modules);
         uint256 posId = openMaker(
             OpenMakerParams(users.maker1, 400e6, 38700, 39540, 335e6, MAX_AMT0_IN, MAX_AMT1_IN, EXPIRE_AFTER)

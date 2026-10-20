@@ -284,7 +284,7 @@ contract LiquidationShortfallTest is Base {
 
     /* THE BAND STILL BINDS */
 
-    function test_liquidateTaker_FullShort_Reverts_WhenBandCutsRealDepth() public {
+    function test_liquidateTaker_Reverts_FullShort_WhenBandCutsRealDepth() public {
         SettableBand band = new SettableBand();
         Modules memory mods = modules;
         mods.priceImpact = IPriceImpact(address(band));
@@ -300,7 +300,7 @@ contract LiquidationShortfallTest is Base {
         perp.liquidateTaker(shortId, users.liquidationFeeRecipient, SIZE);
     }
 
-    function test_liquidateTaker_FullShort_Reverts_WhenBandExcludesAnyBuy() public {
+    function test_liquidateTaker_Reverts_FullShort_WhenBandExcludesAnyBuy() public {
         SettableBand band = new SettableBand();
         Modules memory mods = modules;
         mods.priceImpact = IPriceImpact(address(band));

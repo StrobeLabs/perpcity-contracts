@@ -307,7 +307,7 @@ contract PhysicalCapacityTest is Base {
         perp.liquidateMaker(posIds.maker1, users.liquidationFeeRecipient, fullLiquidity);
     }
 
-    function test_adjustMaker_LastRemovalRejectsExistingOiBackedOnlyByResidue() public {
+    function test_adjustMaker_Reverts_LastRemovalLeavesOiBackedOnlyByResidue() public {
         for (uint256 i; i < 2; ++i) {
             uint256 state = vm.snapshotState();
             openTaker(i == 0 ? taker1Params() : taker2Params());
@@ -324,7 +324,7 @@ contract PhysicalCapacityTest is Base {
         }
     }
 
-    function test_adjustMaker_LastRemovalRejectsConversionBackedOnlyByResidue() public {
+    function test_adjustMaker_Reverts_LastRemovalLeavesConversionBackedOnlyByResidue() public {
         addPhysicalResidue(perp, 0, 1 << 64);
         FundingState memory beforeFunding = perp.fundingState();
 
@@ -337,7 +337,7 @@ contract PhysicalCapacityTest is Base {
         openMakerAt(users.maker2, ABOVE_TICK_LOWER, ABOVE_TICK_UPPER, ABOVE_LIQUIDITY);
     }
 
-    function test_liquidateMaker_LastRemovalRejectsConversionBackedOnlyByResidue() public {
+    function test_liquidateMaker_Reverts_LastRemovalLeavesConversionBackedOnlyByResidue() public {
         addPhysicalResidue(perp, 0, 1 << 64);
         updateBeacon(INITIAL_INDEX * 2);
 
@@ -704,7 +704,7 @@ contract PhysicalCapacityTest is Base {
     }
 
     /// @dev A converted taker still needs physical depth in its closing direction.
-    function test_adjustMaker_ConvertToTaker_Reverts_WhenConvertedSideLacksCloseDepth() public {
+    function test_adjustMaker_Reverts_ConvertToTaker_WhenConvertedSideLacksCloseDepth() public {
         openTaker1();
         uint256 maker2PosId =
             openMakerAt(users.maker2, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, 3 * MAKER_1_LIQUIDITY / 4);

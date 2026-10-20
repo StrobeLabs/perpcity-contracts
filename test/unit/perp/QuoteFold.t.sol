@@ -43,7 +43,7 @@ contract QuoteFoldTest is Base {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev The open swap is held to the pre-trade band, so a flip cannot finish beyond it.
-    function test_adjustTaker_Flip_RevertsBeyondPreTradeBand() public {
+    function test_adjustTaker_Reverts_Flip_BeyondPreTradeBand() public {
         uint256 posId = _open(perp, -SIZE, 60e6);
         // Wide enough for the close swap to return to the mark, too narrow for the open swap past it.
         vm.prank(users.owner);
@@ -75,7 +75,7 @@ contract QuoteFoldTest is Base {
     }
 
     /// @dev maxTotalFee and amt1Limit bound both swaps of a flip together, as they bound one swap.
-    function test_adjustTaker_Flip_LimitsSpanBothSwaps() public {
+    function test_adjustTaker_Reverts_FlipLimitsSpanBothSwaps() public {
         modules.fees = new FlatFees(0, 0, 0.02e6, 0, 0, 0);
         Perp taxed = _market();
         uint256 posId = _open(taxed, -SIZE, 400e6);

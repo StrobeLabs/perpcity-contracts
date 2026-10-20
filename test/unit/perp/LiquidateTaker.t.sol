@@ -39,16 +39,6 @@ contract NarrowPriceImpact is IPriceImpact {
     }
 }
 
-contract Issue363HealthHarness {
-    function healthImproved(int256 equityBefore, uint256 valBefore, int256 equityAfter, uint256 valAfter)
-        external
-        pure
-        returns (bool)
-    {
-        return PerpLiquidationLogic.healthImproved(equityBefore, valBefore, equityAfter, valAfter);
-    }
-}
-
 contract SpotIndexPricing is IPricing {
     function fairPrice(uint256 ammPrice, uint256 index, uint256, uint256) external pure returns (uint256) {
         return FixedPointMathLib.avg(ammPrice, index);
@@ -136,7 +126,7 @@ contract LiquidateTakerTest is Base {
         perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, perpAmount);
     }
 
-    function test_liquidateTaker_RevertWhen_PartialOnNegativeEquity() public {
+    function test_liquidateTaker_Reverts_WhenPartialOnNegativeEquity() public {
         Modules memory m = modules;
         m.marginRatios = new SettableMarginRatios();
         m.priceImpact = new WidePriceImpact();
@@ -943,7 +933,7 @@ contract LiquidateTakerTest is Base {
     }
 
     /// @dev A reserve that zeros the payout still scores the equity-capped nominal fee, so this slice stays frozen.
-    function test_issue363_NominalFeeKeepsDeadZone() public {
+    function test_liquidateTaker_Reverts_NominalFeeKeepsDeadZone() public {
         uint256 victimId = _issue363OpenLongAtHealth(0.002e6);
         uint256 health = _healthE6(victimId);
         assertGt(health, 0);
@@ -1014,13 +1004,14 @@ contract LiquidateTakerTest is Base {
         assertEq(USDC.balanceOf(users.liquidationFeeRecipient), recipientBefore, "negative equity pays no fee");
         PositionPreview memory post = perp.previewPosition(victimId);
         assertLt(post.equity, 0, "the remainder stays underwater");
-        Issue363HealthHarness health = new Issue363HealthHarness();
         assertTrue(
-            health.healthImproved(before.equity, before.value, post.equity, post.value),
+            PerpLiquidationLogic.healthImproved(before.equity, before.value, post.equity, post.value),
             "equity-capped score allows the partial"
         );
         assertFalse(
-            health.healthImproved(before.equity, before.value, post.equity - nominal.toInt256(), post.value),
+            PerpLiquidationLogic.healthImproved(
+                before.equity, before.value, post.equity - nominal.toInt256(), post.value
+            ),
             "raw nominal score rejects it"
         );
         assertEq(

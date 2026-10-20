@@ -80,7 +80,7 @@ contract TvlCapTest is Base {
 
     /* INGRESS PATHS REVERT AT THE CAP */
 
-    function test_openMaker_RevertsWhenCapExceeded() public {
+    function test_openMaker_Reverts_WhenCapExceeded() public {
         // headroom is TVL_CAP - ~110e6 = ~40e6; a second 100e6 maker cannot fit
         deal(USDC, users.maker2, MAKER_2_MARGIN);
         vm.prank(users.maker2);
@@ -88,7 +88,7 @@ contract TvlCapTest is Base {
         perp.openMaker(maker2Params());
     }
 
-    function test_openTaker_RevertsWhenCapExceeded() public {
+    function test_openTaker_Reverts_WhenCapExceeded() public {
         lowerCapTo(perp.accountedTvl() + TAKER_2_MARGIN - 1);
 
         deal(USDC, users.taker2, TAKER_2_MARGIN);
@@ -97,7 +97,7 @@ contract TvlCapTest is Base {
         perp.openTaker(taker2Params());
     }
 
-    function test_adjustMakerDeposit_RevertsWhenCapExceeded() public {
+    function test_adjustMakerDeposit_Reverts_WhenCapExceeded() public {
         // use the full 40e6 headroom under the seeded cap: large enough that the admitted deposit
         // also clears the maker margin-ratio gate, so the success leg isolates the cap
         uint128 headroom = (TVL_CAP - perp.accountedTvl()).toUint128();
@@ -111,7 +111,7 @@ contract TvlCapTest is Base {
         adjustMakerMargin(int128(headroom)); // the exact remaining headroom still fits
     }
 
-    function test_adjustTakerDeposit_RevertsWhenCapExceeded() public {
+    function test_adjustTakerDeposit_Reverts_WhenCapExceeded() public {
         lowerCapTo(perp.accountedTvl() + 1e6);
 
         deal(USDC, users.taker1, 2e6);
@@ -122,7 +122,7 @@ contract TvlCapTest is Base {
         adjustTakerMargin(1e6); // the exact remaining headroom still fits
     }
 
-    function test_backstopTaker_RevertsWhenCapExceeded() public {
+    function test_backstopTaker_Reverts_WhenCapExceeded() public {
         crashTakerBelowBackstop();
         lowerCapTo(perp.accountedTvl());
 
@@ -132,7 +132,7 @@ contract TvlCapTest is Base {
         perp.backstopTaker(posIds.taker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
     }
 
-    function test_backstopMaker_RevertsWhenCapExceeded() public {
+    function test_backstopMaker_Reverts_WhenCapExceeded() public {
         // rallies drown the maker's short inventory; same scenario as the BackstopMaker suite
         moveIndexAndSettle(perp, INITIAL_INDEX * 3 / 2, 1 weeks);
         lowerCapTo(perp.accountedTvl());
@@ -143,7 +143,7 @@ contract TvlCapTest is Base {
         perp.backstopMaker(posIds.maker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
     }
 
-    function test_donate_RevertsWhenCapExceeded() public {
+    function test_donate_Reverts_WhenCapExceeded() public {
         lowerCapTo(perp.accountedTvl() + 5e6);
 
         deal(USDC, users.perpOwner, 11e6);
