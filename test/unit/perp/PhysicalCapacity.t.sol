@@ -162,17 +162,7 @@ contract PhysicalCapacityTest is Base {
 
         // a full close sells the same amount back, restoring both directions exactly
         vm.prank(users.taker1);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posIds.taker1,
-                marginDelta: 0,
-                perpDelta: -TAKER_1_PERP_DELTA,
-                amt1Limit: 0,
-                maxTotalFee: boundUSwapFee(-TAKER_1_PERP_DELTA),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, -TAKER_1_PERP_DELTA, false, 0));
 
         (uint128 longCloseClosed, uint128 shortCloseClosed) = perp.physicalCloseCapacity();
         assertEq(longCloseClosed, longCloseBefore);
@@ -190,17 +180,7 @@ contract PhysicalCapacityTest is Base {
         assertEq(shortCloseAfter, shortCloseBefore + filled);
 
         vm.prank(users.taker2);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posIds.taker2,
-                marginDelta: 0,
-                perpDelta: -TAKER_2_PERP_DELTA,
-                amt1Limit: MAX_AMT1_IN,
-                maxTotalFee: boundUSwapFee(-TAKER_2_PERP_DELTA),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustTaker(adjustTakerParams(posIds.taker2, 0, -TAKER_2_PERP_DELTA, false, MAX_AMT1_IN));
 
         (uint128 longCloseClosed, uint128 shortCloseClosed) = perp.physicalCloseCapacity();
         assertEq(longCloseClosed, longCloseBefore);
@@ -401,17 +381,7 @@ contract PhysicalCapacityTest is Base {
 
         // the long can still close in full against the replacement depth
         vm.prank(users.taker1);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posIds.taker1,
-                marginDelta: 0,
-                perpDelta: -TAKER_1_PERP_DELTA,
-                amt1Limit: 0,
-                maxTotalFee: boundUSwapFee(-TAKER_1_PERP_DELTA),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, -TAKER_1_PERP_DELTA, false, 0));
         assertEq(perp.positionOwner(posIds.taker1), address(0));
         assertEq(perp.openInterest().long, 0);
     }
@@ -486,17 +456,7 @@ contract PhysicalCapacityTest is Base {
         vm.recordLogs();
         openTaker1();
         vm.prank(users.taker1);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posIds.taker1,
-                marginDelta: 0,
-                perpDelta: -TAKER_1_PERP_DELTA,
-                amt1Limit: 0,
-                maxTotalFee: boundUSwapFee(-TAKER_1_PERP_DELTA),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, -TAKER_1_PERP_DELTA, false, 0));
 
         PhysicalCapacity[] memory caps = physCapEvents(perp, vm.getRecordedLogs());
         assertEq(caps.length, 2);
@@ -598,29 +558,9 @@ contract PhysicalCapacityTest is Base {
         widePerp.touch();
 
         vm.prank(users.taker1);
-        widePerp.adjustTaker(
-            AdjustTakerParams({
-                posId: longPosId,
-                marginDelta: 0,
-                perpDelta: -TAKER_1_PERP_DELTA,
-                amt1Limit: 0,
-                maxTotalFee: boundUSwapFee(-TAKER_1_PERP_DELTA),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        widePerp.adjustTaker(adjustTakerParams(longPosId, 0, -TAKER_1_PERP_DELTA, false, 0));
         vm.prank(users.taker2);
-        widePerp.adjustTaker(
-            AdjustTakerParams({
-                posId: shortPosId,
-                marginDelta: 0,
-                perpDelta: -TAKER_2_PERP_DELTA,
-                amt1Limit: MAX_AMT1_IN,
-                maxTotalFee: boundUSwapFee(-TAKER_2_PERP_DELTA),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        widePerp.adjustTaker(adjustTakerParams(shortPosId, 0, -TAKER_2_PERP_DELTA, false, MAX_AMT1_IN));
 
         OpenInterest memory oi = widePerp.openInterest();
         assertEq(oi.long, 0);
@@ -686,17 +626,7 @@ contract PhysicalCapacityTest is Base {
         int256 increase = (physicalBound + (executionBound - physicalBound) / 4).toInt256();
         vm.prank(users.taker1);
         vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posIds.taker1,
-                marginDelta: 0,
-                perpDelta: increase,
-                amt1Limit: MAX_AMT1_IN,
-                maxTotalFee: boundUSwapFee(increase),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, increase, false, MAX_AMT1_IN));
     }
 
     /// @dev A converted taker still needs physical depth in its closing direction.
@@ -722,17 +652,7 @@ contract PhysicalCapacityTest is Base {
         // the long closes: its sell is absorbed mostly by maker2, which now holds perp it must return as
         // a long taker if it withdraws
         vm.prank(users.taker1);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posIds.taker1,
-                marginDelta: 0,
-                perpDelta: -TAKER_1_PERP_DELTA,
-                amt1Limit: 0,
-                maxTotalFee: boundUSwapFee(-TAKER_1_PERP_DELTA),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, -TAKER_1_PERP_DELTA, false, 0));
 
         // Removing maker2 would leave its converted long without closing depth.
         Maker memory maker2 = makerDetails(perp, maker2PosId);
@@ -762,17 +682,7 @@ contract PhysicalCapacityTest is Base {
 
         int256 increase = TAKER_1_PERP_DELTA / 2;
         vm.prank(users.taker1);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posIds.taker1,
-                marginDelta: 0,
-                perpDelta: increase,
-                amt1Limit: MAX_AMT1_IN,
-                maxTotalFee: boundUSwapFee(increase),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, increase, false, MAX_AMT1_IN));
 
         uint128 filled = increase.abs().toUint128();
         (uint128 longCloseAfter, uint128 shortCloseAfter) = perp.physicalCloseCapacity();
@@ -850,17 +760,7 @@ contract PhysicalCapacityTest is Base {
         (uint128 longCloseOpen, uint128 shortCloseOpen) = perp.physicalCloseCapacity();
         assertEq(uint256(longCloseOpen) + shortCloseOpen, uint256(longClose) + shortClose);
         vm.prank(users.taker1);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posIds.taker1,
-                marginDelta: 0,
-                perpDelta: -TAKER_1_PERP_DELTA,
-                amt1Limit: 0,
-                maxTotalFee: boundUSwapFee(-TAKER_1_PERP_DELTA),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, -TAKER_1_PERP_DELTA, false, 0));
         (uint128 longCloseClosed, uint128 shortCloseClosed) = perp.physicalCloseCapacity();
         assertEq(uint256(longCloseClosed) + shortCloseClosed, uint256(longClose) + shortClose);
     }

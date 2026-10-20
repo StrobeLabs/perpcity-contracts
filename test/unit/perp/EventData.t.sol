@@ -257,17 +257,7 @@ contract EventDataTest is Base {
         PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, posIds.taker1);
         vm.recordLogs();
         vm.prank(users.taker1);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posIds.taker1,
-                marginDelta: 0,
-                perpDelta: TAKER_1_PERP_DELTA / 4,
-                amt1Limit: MAX_AMT1_IN,
-                maxTotalFee: boundUSwapFee(TAKER_1_PERP_DELTA / 4),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, TAKER_1_PERP_DELTA / 4, false, MAX_AMT1_IN));
 
         Vm.Log[] memory logs = _checkedLogs(posIds.taker1, publishedBefore);
         (uint128 lastTotalMargin, bool found) = _lastTotalMargin(logs);
@@ -287,17 +277,7 @@ contract EventDataTest is Base {
         PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, posIds.taker1);
         vm.recordLogs();
         vm.prank(users.taker1);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posIds.taker1,
-                marginDelta: marginDelta,
-                perpDelta: TAKER_1_PERP_DELTA / 4,
-                amt1Limit: MAX_AMT1_IN,
-                maxTotalFee: boundUSwapFee(TAKER_1_PERP_DELTA / 4),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, marginDelta, TAKER_1_PERP_DELTA / 4, false, MAX_AMT1_IN));
 
         Vm.Log[] memory logs = _checkedLogs(posIds.taker1, publishedBefore);
 

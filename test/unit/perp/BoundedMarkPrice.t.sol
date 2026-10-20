@@ -200,17 +200,7 @@ contract BoundedMarkPriceTest is Base {
 
         uint256 balanceBefore = USDC.balanceOf(users.taker1);
         vm.prank(users.taker1);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posIds.taker1,
-                marginDelta: 0,
-                perpDelta: -size,
-                amt1Limit: MIN_AMT1_OUT,
-                maxTotalFee: boundUSwapFee(-size),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, -size, false, MIN_AMT1_OUT));
 
         assertEq(position(perp, posIds.taker1).delta.amount0(), 0, "the close must zero the exposure");
 

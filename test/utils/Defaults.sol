@@ -195,13 +195,40 @@ abstract contract Defaults is Test, SwapFeeUtils {
 
     /// @dev Adjusts only the margin of a taker position.
     function takerMarginParams(uint256 posId, int128 marginDelta) internal pure returns (AdjustTakerParams memory) {
+        return adjustTakerParams(posId, marginDelta, 0);
+    }
+
+    /// @dev Adjusts a taker with the default fee cap and a loose price limit for the swap direction.
+    function adjustTakerParams(uint256 posId, int128 marginDelta, int256 perpDelta)
+        internal
+        pure
+        returns (AdjustTakerParams memory)
+    {
+        return adjustTakerParams(posId, marginDelta, perpDelta, false);
+    }
+
+    /// @dev Uses the default swap limits with an explicit reduce-only flag.
+    function adjustTakerParams(uint256 posId, int128 marginDelta, int256 perpDelta, bool reduceOnly)
+        internal
+        pure
+        returns (AdjustTakerParams memory)
+    {
+        return adjustTakerParams(posId, marginDelta, perpDelta, reduceOnly, perpDelta > 0 ? MAX_AMT1_IN : MIN_AMT1_OUT);
+    }
+
+    /// @dev Uses the default fee cap and deadline with an explicit reduce-only flag and price limit.
+    function adjustTakerParams(uint256 posId, int128 marginDelta, int256 perpDelta, bool reduceOnly, uint256 amt1Limit)
+        internal
+        pure
+        returns (AdjustTakerParams memory)
+    {
         return AdjustTakerParams({
             posId: posId,
             marginDelta: marginDelta,
-            perpDelta: 0,
-            amt1Limit: 0,
-            maxTotalFee: 0,
-            reduceOnly: false,
+            perpDelta: perpDelta,
+            amt1Limit: amt1Limit,
+            maxTotalFee: boundUSwapFee(perpDelta),
+            reduceOnly: reduceOnly,
             deadline: EXPIRE_AFTER
         });
     }

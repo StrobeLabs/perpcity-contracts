@@ -24,17 +24,7 @@ contract AdjustRoundtripFuzzTest is BaseFuzz {
 
         vm.expectRevert(Errors.MaxTotalFeeExceeded.selector);
         vm.prank(users.taker1);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posIds.taker1,
-                marginDelta: 0,
-                perpDelta: int256(size),
-                amt1Limit: MAX_AMT1_IN,
-                maxTotalFee: boundUSwapFee(int256(size)),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, int256(size)));
     }
 
     function testFuzz_takerOpenAndImmediateClose_returnsMostMargin(uint128 takerMargin, int256 perpDelta) public {
@@ -46,17 +36,7 @@ contract AdjustRoundtripFuzzTest is BaseFuzz {
         uint256 balanceAfterOpen = USDC.balanceOf(users.taker1);
 
         vm.prank(users.taker1);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posId,
-                marginDelta: 0,
-                perpDelta: -perpDelta,
-                amt1Limit: perpDelta > 0 ? 0 : MAX_AMT1_IN,
-                maxTotalFee: boundUSwapFee(-perpDelta),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustTaker(adjustTakerParams(posId, 0, -perpDelta));
 
         uint256 takerHolderBalance = USDC.balanceOf(users.taker1) - balanceAfterOpen;
         assertLe(takerHolderBalance, takerMargin, "holder cannot end with more USDC than they put in");

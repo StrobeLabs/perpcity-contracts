@@ -84,17 +84,7 @@ contract PositionOwnershipTest is Base {
         // fully close the taker position, freeing no ID for reuse
         int256 closeDelta = -position(perp, posIds.taker1).delta.amount0();
         vm.prank(users.taker1);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posIds.taker1,
-                marginDelta: 0,
-                perpDelta: closeDelta,
-                amt1Limit: MIN_AMT1_OUT,
-                maxTotalFee: boundUSwapFee(closeDelta),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, closeDelta, false, MIN_AMT1_OUT));
         assertEq(perp.positionOwner(posIds.taker1), address(0), "closed position retains no owner");
 
         uint256 newPosId = openTaker(taker1Params());
@@ -134,17 +124,7 @@ contract PositionOwnershipTest is Base {
         vm.expectEmit(address(perp));
         emit IPerp.PositionOwnerUpdated(posIds.taker1, users.taker1, address(0));
         vm.prank(users.taker1);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posIds.taker1,
-                marginDelta: 0,
-                perpDelta: closeDelta,
-                amt1Limit: MIN_AMT1_OUT,
-                maxTotalFee: boundUSwapFee(closeDelta),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, closeDelta, false, MIN_AMT1_OUT));
 
         assertEq(perp.positionOwner(posIds.taker1), address(0));
     }
@@ -246,17 +226,7 @@ contract PositionOwnershipTest is Base {
         // a fully closed position reports nonexistence, not an authorization failure
         int256 closeDelta = -position(perp, posIds.taker1).delta.amount0();
         vm.prank(users.taker1);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posIds.taker1,
-                marginDelta: 0,
-                perpDelta: closeDelta,
-                amt1Limit: MIN_AMT1_OUT,
-                maxTotalFee: boundUSwapFee(closeDelta),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, closeDelta, false, MIN_AMT1_OUT));
 
         expectRevert_PositionDoesNotExist(
             users.taker1, abi.encodeCall(perp.adjustTaker, (takerMarginParams(posIds.taker1, 0)))

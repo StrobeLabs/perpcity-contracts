@@ -167,17 +167,7 @@ contract TvlCapTest is Base {
 
         int256 closeDelta = -position(perp, posIds.taker1).delta.amount0();
         vm.prank(users.taker1);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posIds.taker1,
-                marginDelta: 0,
-                perpDelta: closeDelta,
-                amt1Limit: MIN_AMT1_OUT,
-                maxTotalFee: boundUSwapFee(closeDelta),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, closeDelta, false, MIN_AMT1_OUT));
         assertEq(perp.positionOwner(posIds.taker1), address(0), "full close unaffected at the cap");
     }
 
