@@ -6,7 +6,7 @@ import {Ownable} from "solady/src/auth/Ownable.sol";
 import {IModuleRegistry} from "src/interfaces/IModuleRegistry.sol";
 
 contract RegisterModuleTest is Base {
-    function test_registerModule_reverts_Unauthorized() public {
+    function test_registerModule_Reverts_Unauthorized() public {
         vm.expectRevert(Ownable.Unauthorized.selector);
         moduleRegistry.registerModule(IModuleRegistry.Module.Pricing, address(pricing));
 
@@ -23,7 +23,7 @@ contract RegisterModuleTest is Base {
         moduleRegistry.registerModule(IModuleRegistry.Module.PriceImpact, address(priceImpact));
     }
 
-    function test_unregisterModule_reverts_Unauthorized() public {
+    function test_unregisterModule_Reverts_Unauthorized() public {
         vm.prank(users.owner);
         moduleRegistry.registerModule(IModuleRegistry.Module.Pricing, address(pricing));
 

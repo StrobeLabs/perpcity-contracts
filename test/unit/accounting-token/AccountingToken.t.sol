@@ -37,4 +37,13 @@ contract AccountingTokenTest is Base {
         vm.prank(users.attacker);
         currency1.transfer(address(this), 1);
     }
+
+    function test_metadata_InitializedClones() public view {
+        AccountingToken[2] memory tokens = [currency0, currency1];
+        for (uint256 i; i < tokens.length; ++i) {
+            assertEq(tokens[i].name(), "Perp City Accounting Token");
+            assertEq(tokens[i].symbol(), "PCAT");
+            assertEq(tokens[i].decimals(), 6);
+        }
+    }
 }

@@ -293,4 +293,51 @@ contract CreatePerpTest is Base {
         assertEq(created.owner(), users.maker1);
         assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(created.poolId()), address(created));
     }
+
+    function test_createPerp_Reverts_DuplicateCallerAndSalt() public {
+        Perp original = _createWithSalt(users.maker1, users.perpOwner);
+        bytes32 key = PoolId.unwrap(original.poolId());
+        address controller = original.withdrawalController();
+        vm.expectRevert(LibClone.DeploymentFailed.selector);
+        vm.prank(users.maker1);
+        perpFactory.createPerp(
+            users.attacker, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
+        );
+        assertEq(original.owner(), users.perpOwner);
+        assertEq(original.withdrawalController(), controller);
+        assertEq(implementationOf(address(original)), perpFactory.perpImplementation());
+        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(PoolId.wrap(key)), address(original));
+    }
+
+    function test_createPerp_SameSaltHasIndependentCallerNamespaces() public {
+        Perp first = _createWithSalt(users.maker1, users.perpOwner);
+        Perp second = _createWithSalt(users.maker2, users.maker2);
+        assertNotEq(address(first), address(second));
+        assertNotEq(Currency.unwrap(first.currency0()), Currency.unwrap(second.currency0()));
+        assertNotEq(Currency.unwrap(first.currency1()), Currency.unwrap(second.currency1()));
+        assertNotEq(first.withdrawalController(), second.withdrawalController());
+    }
+
+    function _createWithSalt(address caller, address owner) internal returns (Perp market) {
+        vm.prank(caller);
+        market = Perp(
+            perpFactory.createPerp(
+                owner, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
+            )
+        );
+        bytes32 baseSalt = keccak256(abi.encode(caller, PERP_SALT));
+        address currency0 = LibClone.predictDeterministicAddress(
+            address(accountingTokenImpl), keccak256(abi.encode(baseSalt, 0)), address(perpFactory)
+        );
+        address currency1 = LibClone.predictDeterministicAddress(
+            address(accountingTokenImpl), keccak256(abi.encode(baseSalt, 1)), address(perpFactory)
+        );
+        if (currency0 > currency1) (currency0, currency1) = (currency1, currency0);
+        assertEq(Currency.unwrap(market.currency0()), currency0);
+        assertEq(Currency.unwrap(market.currency1()), currency1);
+        assertEq(market.owner(), owner);
+        assertEq(market.governor(), address(marketGovernor));
+        assertEq(WithdrawalController(market.withdrawalController()).perp(), address(market));
+        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(market.poolId()), address(market));
+    }
 }

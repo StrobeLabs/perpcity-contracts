@@ -15,6 +15,8 @@ import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/Pool
 /// @dev Any V4 caller that is not the pool's registered Perp: every mutation it attempts must be rejected by
 /// the guard hook, so pool liquidity and price can only change through a Perp path that updates the
 /// capacity ledgers.
+import {PerpGuardHook} from "src/PerpGuardHook.sol";
+
 contract PoolIntruder is IUnlockCallback {
     uint8 internal constant ADD_LIQUIDITY = 0;
     uint8 internal constant REMOVE_LIQUIDITY = 1;
@@ -95,5 +97,31 @@ contract PerpGuardHookTest is Base {
         key.tickSpacing = TICK_SPACING * 2; // fresh pool id on the same hook
         expectUnauthorized(IHooks.beforeInitialize.selector);
         POOL_MANAGER.initialize(key, TickMath.getSqrtPriceAtTick(0));
+    }
+
+    function test_registerPerp_Reverts_NonFactory() public {
+        PoolKey memory key = perp.poolKey();
+        key.tickSpacing *= 2;
+        vm.expectRevert(IPerpGuardHook.UnauthorizedPoolAction.selector);
+        vm.prank(users.attacker);
+        PerpGuardHook(TEST_PERP_GUARD_HOOK).registerPerp(key, address(perp));
+        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(key.toId()), address(0));
+    }
+
+    function test_registerPerp_Reverts_AlreadyRegistered() public {
+        PoolKey memory key = perp.poolKey();
+        vm.expectRevert(IPerpGuardHook.UnauthorizedPoolAction.selector);
+        vm.prank(address(perpFactory));
+        PerpGuardHook(TEST_PERP_GUARD_HOOK).registerPerp(key, users.attacker);
+        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(key.toId()), address(perp));
+    }
+
+    function test_registerPerp_Reverts_ZeroPerp() public {
+        PoolKey memory key = perp.poolKey();
+        key.tickSpacing *= 2;
+        vm.expectRevert(IPerpGuardHook.UnauthorizedPoolAction.selector);
+        vm.prank(address(perpFactory));
+        PerpGuardHook(TEST_PERP_GUARD_HOOK).registerPerp(key, address(0));
+        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(key.toId()), address(0));
     }
 }
