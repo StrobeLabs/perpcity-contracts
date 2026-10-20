@@ -101,7 +101,7 @@ contract PricingModuleFuzzTest is Defaults {
         assertEq(pricing.fairPrice(ammPrice, index, emaAmm, emaIndex), index, "zero ratio must pin the mark");
     }
 
-    function testFuzz_setMaxPremiumRatio_revertsAtOrAboveWad(uint256 ratio) public {
+    function testFuzz_setMaxPremiumRatio_Reverts_AtOrAboveWad(uint256 ratio) public {
         ratio = bound(ratio, WAD, type(uint256).max);
 
         vm.expectRevert(PricingModule.MaxPremiumRatioTooHigh.selector);
@@ -112,7 +112,7 @@ contract PricingModuleFuzzTest is Defaults {
         new PricingModule(users.owner, ratio);
     }
 
-    function testFuzz_setMaxPremiumRatio_revertsUnauthorized(address caller) public {
+    function testFuzz_setMaxPremiumRatio_Reverts_Unauthorized(address caller) public {
         vm.assume(caller != users.owner);
 
         vm.expectRevert(Ownable.Unauthorized.selector);

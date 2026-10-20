@@ -34,6 +34,18 @@ abstract contract Defaults is Test, SwapFeeUtils {
     // wide price-impact bound (99%) for the utilization tests
     uint256 internal constant WIDE_BAND = 0.99e18;
 
+    // default dynamic-fee configuration
+    uint24 internal constant C_FEE = 0.0001e6;
+    uint24 internal constant INS_FEE = 0.001e6;
+    uint24 internal constant START_FEE = 0.01e6;
+    uint24 internal constant TARGET_FEE = 0.0001e6;
+    uint128 internal constant LIQUIDITY_DECAY = 15_000_000;
+    uint24 internal constant VOLATILITY_SCALER = 0.2e6;
+    uint24 internal constant MAX_FEE_MULTIPLIER = 2e6;
+    uint256 internal constant TARGET_UTILIZATION = 0.8e18;
+    uint256 internal constant SLOPE_BEFORE_TARGET = 0.0125e18;
+    uint256 internal constant SLOPE_AFTER_TARGET = 0.45e18;
+
     // timelock on margin-ratio updates in the MarginRatios module tests
     uint48 internal constant UPDATE_DELAY = 2 days;
 
