@@ -4,18 +4,13 @@ pragma solidity 0.8.30;
 import {IPerp} from "src/interfaces/IPerp.sol";
 import {Base} from "../../Base.sol";
 import {Perp} from "src/Perp.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
 import {Ownable} from "solady/src/auth/Ownable.sol";
 
 contract DonateTest is Base {
-    using SafeTransferLib for address;
-
     uint256 internal insuranceFundBalanceBefore;
-
-    address internal immutable NEW_OWNER = makeAddr("NEW_OWNER");
 
     function setUp() public override {
         super.setUp();
@@ -31,13 +26,11 @@ contract DonateTest is Base {
     }
 
     function donateFrom(Perp perp_, address donor, uint128 amount) internal {
-        deal(USDC, donor, amount);
         vm.prank(donor);
         perp_.donate(amount);
     }
 
     function expectDonateRevertsRestricted(Perp perp_, address donor) internal {
-        deal(USDC, donor, DONATION_AMOUNT);
         vm.prank(donor);
         vm.expectRevert(Errors.DonationsRestricted.selector);
         perp_.donate(DONATION_AMOUNT);
@@ -141,11 +134,9 @@ contract DonateTest is Base {
 
     function test_donate_OwnershipTransferTransfersDonationControl() public {
         vm.prank(users.perpOwner);
-        perp.transferOwnership(NEW_OWNER);
+        perp.transferOwnership(users.maker2);
 
-        vm.prank(NEW_OWNER);
-        USDC.safeApprove(address(perp), DONATION_AMOUNT);
-        donateFrom(perp, NEW_OWNER, DONATION_AMOUNT);
+        donateFrom(perp, users.maker2, DONATION_AMOUNT);
         assertEq(perp.feeFund().insurance, insuranceFundBalanceBefore + DONATION_AMOUNT);
 
         expectDonateRevertsRestricted(perp, users.perpOwner);
@@ -154,7 +145,7 @@ contract DonateTest is Base {
         vm.expectRevert(Ownable.Unauthorized.selector);
         perp.setPermissionlessDonationsEnabled(true);
 
-        vm.prank(NEW_OWNER);
+        vm.prank(users.maker2);
         perp.setPermissionlessDonationsEnabled(true);
         assertTrue(perp.permissionlessDonationsEnabled());
     }

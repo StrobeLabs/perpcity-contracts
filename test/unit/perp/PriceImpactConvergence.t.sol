@@ -458,6 +458,7 @@ contract PriceImpactConvergenceTest is Base {
         deepMaker.holder = bigMaker;
         deepMaker.liquidity = 300000000;
         deepMaker.margin = 2000e6;
+        deal(USDC, bigMaker, deepMaker.margin);
         vm.prank(bigMaker);
         USDC.safeApprove(address(market), deepMaker.margin);
         openMaker(market, deepMaker);

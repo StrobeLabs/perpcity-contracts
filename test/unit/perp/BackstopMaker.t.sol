@@ -52,7 +52,6 @@ contract BackstopMakerTest is Base {
 
     function test_backstopMaker_Reverts_MarginRatioTooLow() public {
         uint128 insufficentMargin = 1e6;
-        deal(USDC, users.backstopper, insufficentMargin);
 
         openTaker1();
 
@@ -64,7 +63,6 @@ contract BackstopMakerTest is Base {
     }
 
     function test_backstopMaker() public {
-        deal(USDC, users.backstopper, BACKSTOP_MARGIN);
         uint256 backstopperBalanceBefore = USDC.balanceOf(users.backstopper);
 
         openTaker1();
@@ -88,7 +86,6 @@ contract BackstopMakerTest is Base {
 
         moveIndexAndSettle(perp, INITIAL_INDEX * 3 / 2, 1 weeks);
 
-        deal(USDC, users.backstopper, BACKSTOP_MARGIN);
         vm.recordLogs();
         vm.prank(users.backstopper);
         perp.backstopMaker(posIds.maker1, BACKSTOP_MARGIN, users.maker1, EXPIRE_AFTER);
@@ -99,7 +96,6 @@ contract BackstopMakerTest is Base {
 
         // the unchanged owner can still adjust the position
         int128 marginDelta = 1e6;
-        deal(USDC, users.maker1, uint128(marginDelta));
         vm.prank(users.maker1);
         perp.adjustMaker(makerMarginParams(posIds.maker1, marginDelta));
     }
@@ -109,7 +105,6 @@ contract BackstopMakerTest is Base {
 
         moveIndexAndSettle(perp, INITIAL_INDEX * 3 / 2, 1 weeks);
 
-        deal(USDC, users.backstopper, BACKSTOP_MARGIN);
         vm.prank(users.backstopper);
         perp.backstopMaker(posIds.maker1, BACKSTOP_MARGIN, users.positionRecipient, uint64(block.timestamp));
 

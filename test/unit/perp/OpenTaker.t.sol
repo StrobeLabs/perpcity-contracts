@@ -27,9 +27,6 @@ contract OpenTakerTest is Base {
         super.setUp();
         openMaker1();
         maker1 = position(perp, posIds.maker1);
-
-        deal(USDC, users.taker1, TAKER_1_MARGIN);
-        deal(USDC, users.taker2, TAKER_2_MARGIN);
     }
 
     function test_openTaker_Reverts_DeadlineExpired() public {

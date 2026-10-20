@@ -49,7 +49,7 @@ import {UtilizationReference} from "./utils/UtilizationReference.sol";
 import {WithdrawalGovernance} from "./utils/WithdrawalGovernance.sol";
 
 /// @notice Shared fixture for the unit and fuzz tests: deploys the protocol with the default modules, creates the
-/// users, and creates the default market.
+/// users with initial USDC balances, and creates the default market.
 abstract contract Base is Defaults, WithdrawalGovernance {
     using FixedPointMathLib for *;
     using SafeCastLib for *;
@@ -152,9 +152,10 @@ abstract contract Base is Defaults, WithdrawalGovernance {
                                        USERS
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @dev Lets `market` spend the USDC of every user.
-    function approveUsers(Perp market) internal {
+    /// @dev Sets each user's USDC balance to the initial amount and lets `market` spend it.
+    function fundAndApproveUsers(Perp market) internal {
         for (uint256 i; i < allUsers.length; ++i) {
+            deal(USDC, allUsers[i], INITIAL_USDC_BALANCE);
             vm.prank(allUsers[i]);
             USDC.safeApprove(address(market), type(uint128).max);
         }
@@ -186,7 +187,7 @@ abstract contract Base is Defaults, WithdrawalGovernance {
                 withdrawalConfig
             )
         );
-        approveUsers(market);
+        fundAndApproveUsers(market);
     }
 
     /// @dev Creates a market with the default modules except flat fees charging `liqFee` on liquidations.
@@ -264,9 +265,8 @@ abstract contract Base is Defaults, WithdrawalGovernance {
         return openMaker(perp, params);
     }
 
-    /// @dev Tops up the holder's USDC by the margin and opens the position as the holder.
+    /// @dev Opens as the funded holder.
     function openMaker(Perp market, OpenMakerParams memory params) internal returns (uint256 posId) {
-        deal(USDC, params.holder, USDC.balanceOf(params.holder) + params.margin);
         vm.prank(params.holder);
         posId = market.openMaker(params);
     }
@@ -275,9 +275,8 @@ abstract contract Base is Defaults, WithdrawalGovernance {
         return openTaker(perp, params);
     }
 
-    /// @dev Tops up the holder's USDC by the margin and opens the position as the holder.
+    /// @dev Opens as the funded holder.
     function openTaker(Perp market, OpenTakerParams memory params) internal returns (uint256 posId) {
-        deal(USDC, params.holder, USDC.balanceOf(params.holder) + params.margin);
         vm.prank(params.holder);
         posId = market.openTaker(params);
     }
@@ -396,26 +395,41 @@ abstract contract Base is Defaults, WithdrawalGovernance {
     /// @dev Asserts that an owner-only call on the default market reverts for a stranger and for the governor.
     function expectRevert_NotOwner(bytes memory callData) internal {
         bytes memory revertData = abi.encodeWithSelector(Ownable.Unauthorized.selector);
-        _expectRevertFrom(users.attacker, callData, revertData);
-        _expectRevertFrom(address(marketGovernor), callData, revertData);
+        _expectRevertFrom(perp, users.attacker, callData, revertData);
+        _expectRevertFrom(perp, address(marketGovernor), callData, revertData);
     }
 
     /// @dev Asserts that a governor-only call on the default market reverts for a stranger and for the owner.
     function expectRevert_NotGovernor(bytes memory callData) internal {
         bytes memory revertData = abi.encodeWithSelector(Errors.NotGovernor.selector);
-        _expectRevertFrom(users.attacker, callData, revertData);
-        _expectRevertFrom(users.perpOwner, callData, revertData);
+        _expectRevertFrom(perp, users.attacker, callData, revertData);
+        _expectRevertFrom(perp, users.perpOwner, callData, revertData);
     }
 
     /// @dev Asserts that a call with an expired deadline fails with the exact error on the default market.
     function expectRevert_DeadlineExpired(address caller, bytes memory callData) internal {
-        _expectRevertFrom(caller, callData, abi.encodeWithSelector(Errors.DeadlineExpired.selector));
+        _expectRevertFrom(perp, caller, callData, abi.encodeWithSelector(Errors.DeadlineExpired.selector));
     }
 
-    /// @dev Calls the default market as `caller` and asserts it reverts with exactly `revertData`.
-    function _expectRevertFrom(address caller, bytes memory callData, bytes memory revertData) private {
+    /// @dev Asserts that `users.attacker` cannot execute the call on the default market.
+    function expectRevert_UnauthorizedCaller(bytes memory callData) internal {
+        expectRevert_UnauthorizedCaller(perp, callData);
+    }
+
+    /// @dev The same authorization assertion for another market created by a test.
+    function expectRevert_UnauthorizedCaller(Perp market, bytes memory callData) internal {
+        _expectRevertFrom(market, users.attacker, callData, abi.encodeWithSelector(Errors.UnauthorizedCaller.selector));
+    }
+
+    /// @dev Asserts a call referencing a missing position fails on the default market.
+    function expectRevert_PositionDoesNotExist(address caller, bytes memory callData) internal {
+        _expectRevertFrom(perp, caller, callData, abi.encodeWithSelector(Errors.PositionDoesNotExist.selector));
+    }
+
+    /// @dev Calls `market` as `caller` and asserts it reverts with exactly `revertData`.
+    function _expectRevertFrom(Perp market, address caller, bytes memory callData, bytes memory revertData) private {
         vm.prank(caller);
-        (bool success, bytes memory returnData) = address(perp).call(callData);
+        (bool success, bytes memory returnData) = address(market).call(callData);
         assertFalse(success, "call succeeded");
         assertEq(returnData, revertData, "revert data");
     }

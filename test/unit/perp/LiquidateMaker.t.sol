@@ -28,9 +28,9 @@ contract LiquidateMakerTest is Base {
     }
 
     function test_liquidateMaker_Reverts_PositionDoesNotExist() public {
-        vm.expectRevert(Errors.PositionDoesNotExist.selector);
-        vm.prank(users.liquidator);
-        perp.liquidateMaker(posIds.maker2 + 1, users.liquidationFeeRecipient, 1);
+        expectRevert_PositionDoesNotExist(
+            users.liquidator, abi.encodeCall(perp.liquidateMaker, (posIds.maker2 + 1, users.liquidationFeeRecipient, 1))
+        );
     }
 
     function test_liquidateMaker_Reverts_NonMakerPosition() public {
@@ -771,6 +771,7 @@ contract LiquidateMakerTest is Base {
 
         uint128 longSize = perp.capacity().long * 90 / 100;
         address taker = address(uint160(0xB0B0000 + ++utilizationNonce));
+        deal(USDC, taker, 2_000e6);
         vm.prank(taker);
         USDC.safeApprove(address(perp), 2_000e6);
         openTaker(
@@ -798,6 +799,7 @@ contract LiquidateMakerTest is Base {
 
     function openUtilizationMaker() internal returns (uint256 posId) {
         address maker = address(uint160(0xA0A0000 + ++utilizationNonce));
+        deal(USDC, maker, 400e6);
         vm.prank(maker);
         USDC.safeApprove(address(perp), 400e6);
         posId = openMaker(

@@ -44,7 +44,6 @@ contract PositionOwnershipTest is Base {
     function test_openMaker_RecordsHolderAndEmitsOwnerUpdate() public {
         uint256 expectedPosId = perp.nextPosId();
 
-        deal(USDC, users.maker2, MAKER_1_MARGIN);
         vm.expectEmit(address(perp));
         emit IPerp.PositionOwnerUpdated(expectedPosId, address(0), users.maker1);
         vm.prank(users.maker2);
@@ -58,7 +57,6 @@ contract PositionOwnershipTest is Base {
         openMaker1();
         uint256 expectedPosId = perp.nextPosId();
 
-        deal(USDC, users.taker2, TAKER_1_MARGIN);
         vm.expectEmit(address(perp));
         emit IPerp.PositionOwnerUpdated(expectedPosId, address(0), users.taker1);
         vm.prank(users.taker2);
@@ -73,7 +71,6 @@ contract PositionOwnershipTest is Base {
         OpenMakerParams memory params = maker1Params();
         params.holder = contractHolder;
 
-        deal(USDC, users.maker1, MAKER_1_MARGIN);
         vm.prank(users.maker1);
         uint256 posId = perp.openMaker(params);
 
@@ -112,7 +109,6 @@ contract PositionOwnershipTest is Base {
         openMaker2();
 
         int128 marginDelta = 50e6;
-        deal(USDC, users.maker1, uint128(marginDelta));
         vm.prank(users.maker1);
         perp.adjustMaker(makerMarginParams(posIds.maker1, marginDelta));
 
@@ -124,7 +120,6 @@ contract PositionOwnershipTest is Base {
         openTaker1();
 
         int128 marginDelta = 1e6;
-        deal(USDC, users.taker1, uint128(marginDelta));
         vm.prank(users.taker1);
         perp.adjustTaker(takerMarginParams(posIds.taker1, marginDelta));
 
@@ -223,31 +218,25 @@ contract PositionOwnershipTest is Base {
     /* AUTHORIZATION */
 
     function test_adjustMaker_Reverts_UnauthorizedCaller_NotExactOwner() public {
-        deal(USDC, users.maker2, MAKER_1_MARGIN);
-        vm.prank(users.maker2);
+        vm.prank(users.attacker);
         uint256 makerPosId = perp.openMaker(maker1Params());
 
-        vm.prank(users.maker2); // the opener funded the position but is not its owner
-        vm.expectRevert(Errors.UnauthorizedCaller.selector);
-        perp.adjustMaker(makerMarginParams(makerPosId, 0));
+        // the opener funded the position but is not its owner
+        expectRevert_UnauthorizedCaller(abi.encodeCall(perp.adjustMaker, (makerMarginParams(makerPosId, 0))));
         assertEq(perp.positionOwner(makerPosId), users.maker1, "failed adjustment leaves ownership unchanged");
     }
 
     function test_adjustTaker_Reverts_UnauthorizedCaller_NotExactOwner() public {
         openMaker1();
-        deal(USDC, users.taker2, TAKER_1_MARGIN);
-        vm.prank(users.taker2);
+        vm.prank(users.attacker);
         uint256 takerPosId = perp.openTaker(taker1Params());
 
-        vm.prank(users.taker2);
-        vm.expectRevert(Errors.UnauthorizedCaller.selector);
-        perp.adjustTaker(takerMarginParams(takerPosId, 0));
+        expectRevert_UnauthorizedCaller(abi.encodeCall(perp.adjustTaker, (takerMarginParams(takerPosId, 0))));
         assertEq(perp.positionOwner(takerPosId), users.taker1, "failed adjustment leaves ownership unchanged");
     }
 
     function test_adjustMaker_Reverts_PositionDoesNotExist() public {
-        vm.expectRevert(Errors.PositionDoesNotExist.selector);
-        perp.adjustMaker(makerMarginParams(999, 0));
+        expectRevert_PositionDoesNotExist(address(this), abi.encodeCall(perp.adjustMaker, (makerMarginParams(999, 0))));
     }
 
     function test_adjustTaker_Reverts_PositionDoesNotExist() public {
@@ -269,30 +258,28 @@ contract PositionOwnershipTest is Base {
             })
         );
 
-        vm.prank(users.taker1);
-        vm.expectRevert(Errors.PositionDoesNotExist.selector);
-        perp.adjustTaker(takerMarginParams(posIds.taker1, 0));
+        expectRevert_PositionDoesNotExist(
+            users.taker1, abi.encodeCall(perp.adjustTaker, (takerMarginParams(posIds.taker1, 0)))
+        );
     }
 
     function test_backstopTaker_Reassignment_MovesAdjustAuthority() public {
         openMaker1();
-        openTaker1();
+        OpenTakerParams memory params = taker1Params();
+        params.holder = users.attacker;
+        posIds.taker1 = openTaker(params);
         makeTaker1Liquidatable();
 
-        deal(USDC, users.backstopper, BACKSTOP_MARGIN);
         vm.expectEmit(address(perp));
-        emit IPerp.PositionOwnerUpdated(posIds.taker1, users.taker1, users.positionRecipient);
+        emit IPerp.PositionOwnerUpdated(posIds.taker1, users.attacker, users.positionRecipient);
         vm.prank(users.backstopper);
         perp.backstopTaker(posIds.taker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
 
         // the former owner has no residual authority
-        vm.prank(users.taker1);
-        vm.expectRevert(Errors.UnauthorizedCaller.selector);
-        perp.adjustTaker(takerMarginParams(posIds.taker1, 0));
+        expectRevert_UnauthorizedCaller(abi.encodeCall(perp.adjustTaker, (takerMarginParams(posIds.taker1, 0))));
 
         // the recipient is the new adjust authority
         int128 marginDelta = 1e6;
-        deal(USDC, users.positionRecipient, uint128(marginDelta));
         vm.prank(users.positionRecipient);
         perp.adjustTaker(takerMarginParams(posIds.taker1, marginDelta));
 
@@ -303,7 +290,6 @@ contract PositionOwnershipTest is Base {
         openMaker1();
         openTaker1();
 
-        deal(USDC, users.backstopper, BACKSTOP_MARGIN);
         vm.expectRevert(Errors.NotLiquidatable.selector);
         vm.prank(users.backstopper);
         perp.backstopTaker(posIds.taker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);

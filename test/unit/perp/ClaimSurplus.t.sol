@@ -60,6 +60,7 @@ contract ClaimSurplusTest is ClaimSurplusBaseTest {
     }
 
     function test_claimSurplus_Reverts_TransferFailedAndPreservesState() public {
+        uint256 recipientBefore = USDC.balanceOf(users.feeRecipient);
         gift(1e6);
         bytes32 booksBefore = books();
         bytes32 controllerBefore = controllerState();
@@ -71,7 +72,7 @@ contract ClaimSurplusTest is ClaimSurplusBaseTest {
         vm.prank(address(marketGovernor));
         perp.claimSurplus(users.feeRecipient);
         assertEq(USDC.balanceOf(address(perp)), balanceBefore);
-        assertEq(USDC.balanceOf(users.feeRecipient), 0);
+        assertEq(USDC.balanceOf(users.feeRecipient), recipientBefore);
         assertEq(books(), booksBefore);
         assertEq(controllerState(), controllerBefore);
     }
@@ -101,6 +102,7 @@ contract ClaimSurplusTest is ClaimSurplusBaseTest {
     }
 
     function test_claimSurplus_BypassesEmptyBucketAndPreservesClaim() public {
+        uint256 balanceBefore = USDC.balanceOf(users.taker1);
         vm.prank(users.perpOwner);
         controller.lowerRateLimit(0, 0);
         vm.prank(users.taker1);
@@ -114,7 +116,7 @@ contract ClaimSurplusTest is ClaimSurplusBaseTest {
         assertEq(keccak256(abi.encode(original, current, recipient, created, status, paused)), claimBefore);
         skip(controller.challengeWindow());
         controller.release(1);
-        assertEq(USDC.balanceOf(users.taker1), 1e6);
+        assertEq(USDC.balanceOf(users.taker1), balanceBefore + 1e6);
     }
 
     function test_claimSurplus_ControllerDisabled() public {
@@ -140,13 +142,14 @@ contract ClaimSurplusTest is ClaimSurplusBaseTest {
     }
 
     function test_claimSurplus_WhileBeaconStale() public {
+        uint256 recipientBefore = USDC.balanceOf(users.feeRecipient);
         gift(1e6);
         skip(LATENCY + 1);
         vm.mockCallRevert(address(modules.beacon), abi.encodeWithSignature("index()"), abi.encode("stale"));
         uint256 accountedBefore = perp.accountedTvl();
         vm.prank(address(marketGovernor));
         assertEq(perp.claimSurplus(users.feeRecipient), 1e6);
-        assertEq(USDC.balanceOf(users.feeRecipient), 1e6);
+        assertEq(USDC.balanceOf(users.feeRecipient), recipientBefore + 1e6);
         assertEq(USDC.balanceOf(address(perp)), accountedBefore);
     }
 }

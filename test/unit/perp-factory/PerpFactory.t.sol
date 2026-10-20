@@ -262,7 +262,7 @@ contract CreatePerpTest is Base {
         uint256 ammPriceX96 = FixedPointMathLib.fullMulDiv(sqrtAmmPriceX96, sqrtAmmPriceX96, Q96);
         assertApproxEqRel(ammPriceX96, INITIAL_INDEX, 0.0001e18); // 0.01% delta
 
-        approveUsers(market);
+        fundAndApproveUsers(market);
         uint256 posId = openMaker(market, maker1Params());
         assertEq(market.positionOwner(posId), users.maker1);
     }

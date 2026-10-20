@@ -48,6 +48,7 @@ abstract contract MakerValuationTestBase is Base {
         returns (uint256 posId)
     {
         address holder = address(uint160(0xA0A0000 + ++valuationNonce));
+        deal(USDC, holder, margin);
         vm.prank(holder);
         USDC.safeApprove(address(perp), margin);
         posId = openMaker(

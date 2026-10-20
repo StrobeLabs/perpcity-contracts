@@ -55,9 +55,7 @@ contract MoveMakerTest is Base {
     }
 
     function test_moveMaker_Reverts_UnauthorizedCaller() public {
-        vm.expectRevert(Errors.UnauthorizedCaller.selector);
-        vm.prank(users.maker2);
-        perp.moveMaker(_moveParams(posIds.maker1, MAKER_1_LIQUIDITY));
+        expectRevert_UnauthorizedCaller(abi.encodeCall(perp.moveMaker, (_moveParams(posIds.maker1, MAKER_1_LIQUIDITY))));
     }
 
     function test_moveMaker_Reverts_IdenticalTicks() public {
@@ -100,7 +98,11 @@ contract MoveMakerTest is Base {
     }
 
     function test_moveMaker_Reverts_NonexistentPosition() public {
-        _assertMoveReverts(_moveParams(type(uint256).max, MAKER_1_LIQUIDITY), Errors.PositionDoesNotExist.selector);
+        bytes32 before = _economicState();
+        expectRevert_PositionDoesNotExist(
+            users.maker1, abi.encodeCall(perp.moveMaker, (_moveParams(type(uint256).max, MAKER_1_LIQUIDITY)))
+        );
+        assertEq(_economicState(), before, "failed move must roll back all books and payouts");
     }
 
     function test_moveMaker_Reverts_DeadlineExpired() public {
@@ -342,13 +344,12 @@ contract MoveMakerTest is Base {
         Position memory ghost = perp.positions(belowId);
         assertEq(uint256(ghost.margin), 0);
 
-        vm.expectRevert(Errors.PositionDoesNotExist.selector);
-        vm.prank(users.maker2);
-        perp.moveMaker(_moveParams(belowId, MAKER_1_LIQUIDITY));
+        expectRevert_PositionDoesNotExist(
+            users.maker2, abi.encodeCall(perp.moveMaker, (_moveParams(belowId, MAKER_1_LIQUIDITY)))
+        );
     }
 
     function test_moveMaker_Reverts_LegLimitsRollBackDeposit() public {
-        deal(USDC, users.maker1, 10e6);
         MoveMakerParams memory p = _moveParams(posIds.maker1, MAKER_1_LIQUIDITY);
         p.marginDelta = 10e6;
         p.removeAmt1Min = type(uint256).max;
@@ -382,7 +383,6 @@ contract MoveMakerTest is Base {
     }
 
     function test_moveMaker_DepositAndSharedTickThenRepeatedMove() public {
-        deal(USDC, users.maker1, 10e6);
         uint256 nextBefore = perp.nextPosId();
         uint256 totalBefore = perp.solvencyState().totalMargin;
         MoveMakerParams memory p = _moveParams(posIds.maker1, MAKER_1_LIQUIDITY);
@@ -516,7 +516,6 @@ contract MoveMakerTest is Base {
             move.tickUpper = old.tickUpper; // Shared tick, versus an active replacement range after accrual.
         }
         move.marginDelta = marginDelta;
-        deal(USDC, users.maker2, marginDelta > 0 ? uint128(marginDelta) : 0);
         int256 realizedQuote = int256(perp.positions(oldId).delta.amount1())
             + int256(
                 SqrtPriceMath.getAmount1Delta(

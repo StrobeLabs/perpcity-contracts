@@ -35,9 +35,12 @@ contract BackstopTakerTest is Base {
     }
 
     function test_backstopTaker_Reverts_PositionDoesNotExist() public {
-        vm.expectRevert(Errors.PositionDoesNotExist.selector);
-        vm.prank(users.backstopper);
-        perp.backstopTaker(posIds.taker1 + 1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
+        expectRevert_PositionDoesNotExist(
+            users.backstopper,
+            abi.encodeCall(
+                perp.backstopTaker, (posIds.taker1 + 1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER)
+            )
+        );
     }
 
     function test_backstopTaker_Reverts_ZeroAddress() public {
@@ -59,7 +62,6 @@ contract BackstopTakerTest is Base {
 
     function test_backstopTaker_Reverts_MarginRatioTooLow() public {
         uint128 insufficentMargin = 1e6;
-        deal(USDC, users.backstopper, insufficentMargin);
 
         moveIndexAndSettle(perp, INITIAL_INDEX * 1 / 2, 1 days);
 
@@ -69,7 +71,6 @@ contract BackstopTakerTest is Base {
     }
 
     function test_backstopTaker() public {
-        deal(USDC, users.backstopper, BACKSTOP_MARGIN);
         uint256 backstopperBalanceBefore = USDC.balanceOf(users.backstopper);
 
         moveIndexAndSettle(perp, INITIAL_INDEX * 1 / 2, 1 days);
@@ -93,7 +94,6 @@ contract BackstopTakerTest is Base {
     function test_backstopTaker_SelfRecipientPreservesOwnership() public {
         moveIndexAndSettle(perp, INITIAL_INDEX * 1 / 2, 1 days);
 
-        deal(USDC, users.backstopper, BACKSTOP_MARGIN);
         vm.recordLogs();
         vm.prank(users.backstopper);
         perp.backstopTaker(posIds.taker1, BACKSTOP_MARGIN, users.taker1, EXPIRE_AFTER);
@@ -104,7 +104,6 @@ contract BackstopTakerTest is Base {
 
         // the unchanged owner can still adjust the position
         int128 marginDelta = 1e6;
-        deal(USDC, users.taker1, uint128(marginDelta));
         vm.prank(users.taker1);
         perp.adjustTaker(takerMarginParams(posIds.taker1, marginDelta));
     }
@@ -125,7 +124,6 @@ contract BackstopTakerTest is Base {
 
         // the backstop passes both gates (below backstop ratio before, above liq ratio after)...
         uint128 marginIn = 10e6;
-        deal(USDC, users.backstopper, marginIn);
         vm.prank(users.backstopper);
         highLiqFeePerp.backstopTaker(takerPosId, marginIn, users.positionRecipient, EXPIRE_AFTER);
         assertEq(highLiqFeePerp.positionOwner(takerPosId), users.positionRecipient);
@@ -142,7 +140,6 @@ contract BackstopTakerTest is Base {
     function test_backstopTaker_DeadlineEqualsBlockTimestamp() public {
         moveIndexAndSettle(perp, INITIAL_INDEX * 1 / 2, 1 days);
 
-        deal(USDC, users.backstopper, BACKSTOP_MARGIN);
         vm.prank(users.backstopper);
         perp.backstopTaker(posIds.taker1, BACKSTOP_MARGIN, users.positionRecipient, uint64(block.timestamp));
 
@@ -159,25 +156,23 @@ contract BackstopTakerTest is Base {
             market, OpenMakerParams(users.maker1, 100_000e6, 36870, 40950, 2e9, MAX_AMT0_IN, MAX_AMT1_IN, EXPIRE_AFTER)
         );
         uint256 posId = openTaker(
-            market, OpenTakerParams(users.taker1, 20e6, 2e6, type(uint256).max, type(uint256).max, EXPIRE_AFTER)
+            market, OpenTakerParams(users.attacker, 20e6, 2e6, type(uint256).max, type(uint256).max, EXPIRE_AFTER)
         );
         ratios.setTakerMarginRatios(0.9e6, 0.8e6, 0.7e6);
         assertTrue(market.previewPosition(posId).backstoppable);
 
         uint128 marginIn = 100e6;
-        deal(USDC, users.backstopper, marginIn);
         vm.prank(users.backstopper);
         market.backstopTaker(posId, marginIn, users.backstopper, EXPIRE_AFTER);
 
         AdjustTakerParams memory close = AdjustTakerParams(posId, 0, -2e6, 0, type(uint256).max, true, EXPIRE_AFTER);
-        vm.prank(users.taker1);
-        vm.expectRevert(Errors.UnauthorizedCaller.selector);
-        market.adjustTaker(close);
+        expectRevert_UnauthorizedCaller(market, abi.encodeCall(market.adjustTaker, (close)));
 
         int256 equityAtMark = market.previewPosition(posId).equity;
+        uint256 balanceBefore = USDC.balanceOf(users.backstopper);
         vm.prank(users.backstopper);
         market.adjustTaker(close);
-        uint256 paid = USDC.balanceOf(users.backstopper);
+        uint256 paid = USDC.balanceOf(users.backstopper) - balanceBefore;
         assertEq(market.positionOwner(posId), address(0));
         assertLe(int256(paid), equityAtMark, "close pays no more than equity at mark");
         assertGt(paid, marginIn, "the recipient keeps the previous owner's residual equity (section 4.2)");

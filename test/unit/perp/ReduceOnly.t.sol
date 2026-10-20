@@ -140,7 +140,6 @@ contract ReduceOnlyTest is Base {
     function test_reduceOnly_LongMarginOnlySucceeds() public {
         int256 pre = position(perp, posIds.taker1).delta.amount0();
         uint128 marginBefore = position(perp, posIds.taker1).margin;
-        deal(USDC, users.taker1, 1e6);
         vm.prank(users.taker1);
         perp.adjustTaker(_adjust(posIds.taker1, 1e6, 0, true, 0));
         assertEq(position(perp, posIds.taker1).delta.amount0(), pre);
@@ -150,7 +149,6 @@ contract ReduceOnlyTest is Base {
     function test_reduceOnly_ShortMarginOnlySucceeds() public {
         int256 pre = position(perp, posIds.taker2).delta.amount0();
         uint128 marginBefore = position(perp, posIds.taker2).margin;
-        deal(USDC, users.taker2, 1e6);
         vm.prank(users.taker2);
         perp.adjustTaker(_adjust(posIds.taker2, 1e6, 0, true, 0));
         assertEq(position(perp, posIds.taker2).delta.amount0(), pre);
@@ -160,7 +158,6 @@ contract ReduceOnlyTest is Base {
     function test_reduceOnly_LongReduceWithMarginTopUp() public {
         int256 pre = position(perp, posIds.taker1).delta.amount0();
         uint128 marginBefore = position(perp, posIds.taker1).margin;
-        deal(USDC, users.taker1, 1e6);
         vm.prank(users.taker1);
         perp.adjustTaker(_adjust(posIds.taker1, 1e6, -pre / 2, true, MIN_AMT1_OUT));
         assertEq(position(perp, posIds.taker1).delta.amount0(), pre - pre / 2);

@@ -272,7 +272,6 @@ contract QuoteFoldTest is Base {
     /// fails the margin check. Leaves state unchanged.
     function _assertMinMarginDelta(Perp market, uint256 posId, int256 marginDelta, int256 perpDelta) internal {
         uint256 snap = vm.snapshotState();
-        if (marginDelta > 1) deal(USDC, users.taker1, uint256(marginDelta - 1));
         _expectRevert(market, _params(posId, marginDelta - 1, perpDelta), Errors.MarginRatioTooLow.selector);
         _adjust(market, posId, marginDelta, perpDelta);
         vm.revertToState(snap);
@@ -282,7 +281,6 @@ contract QuoteFoldTest is Base {
     /// Leaves state unchanged.
     function _assertMinOpenMargin(Perp market, int256 perpDelta, uint128 margin) internal {
         uint256 snap = vm.snapshotState();
-        deal(USDC, users.taker1, margin - 1);
         vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(users.taker1);
         market.openTaker(_openParams(users.taker1, margin - 1, perpDelta));
@@ -303,7 +301,6 @@ contract QuoteFoldTest is Base {
     }
 
     function _adjust(Perp market, uint256 posId, int256 marginDelta, int256 perpDelta) internal {
-        if (marginDelta > 0) deal(USDC, users.taker1, uint256(marginDelta));
         vm.prank(users.taker1);
         market.adjustTaker(_params(posId, marginDelta, perpDelta));
     }

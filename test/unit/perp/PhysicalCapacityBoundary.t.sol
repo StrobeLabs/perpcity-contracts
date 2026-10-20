@@ -11,7 +11,6 @@ contract PhysicalCapacityBoundaryTest is PhysicalCapacityTestBase {
         (, uint256[3] memory takerIds) = _openShortBoundary();
         OpenInterest memory beforeOi = perp.openInterest();
         OpenTakerParams memory params = _takerParams(users.taker2, FUZZ_TAKER_MARGIN, 144846);
-        deal(USDC, users.taker2, params.margin);
 
         vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
         vm.prank(users.taker2);

@@ -177,7 +177,6 @@ contract AdjustmentGateTest is Base {
         uint128 marginBefore = position(perp, posIds.taker1).margin;
 
         // a pure top-up repairs an under-margined position without having to reach the initial ratio
-        deal(USDC, users.taker1, 1e6);
         vm.prank(users.taker1);
         perp.adjustTaker(takerMarginParams(posIds.taker1, 1e6));
 
@@ -201,7 +200,6 @@ contract AdjustmentGateTest is Base {
             maxTotalFee: boundUSwapFee(0.8e6),
             deadline: EXPIRE_AFTER
         });
-        deal(USDC, users.taker1, 6e6);
         // net margin (~5.5 after swap fees) is below the 8 USDC requirement once the favorable
         // basis is excluded; counting the basis would have let ~5.5 of margin carry an 80 USDC value
         vm.expectRevert(Errors.MarginRatioTooLow.selector);
@@ -248,7 +246,6 @@ contract AdjustmentGateTest is Base {
 
         // the same increase passes once real collateral covers the full-size requirement
         increase.marginDelta = 3e6;
-        deal(USDC, users.taker1, 3e6);
         vm.prank(users.taker1);
         perp.adjustTaker(increase);
         assertEq(position(perp, posId).delta.amount0(), 0.8e6);
@@ -303,7 +300,6 @@ contract AdjustmentGateTest is Base {
             maxTotalFee: boundUSwapFee(-0.8e6),
             deadline: EXPIRE_AFTER
         });
-        deal(USDC, users.taker2, 6e6);
         vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(users.taker2);
         perp.openTaker(params);
@@ -403,7 +399,6 @@ contract AdjustmentGateTest is Base {
         settableRatios.setMakerMarginRatios(2e6, 0.9e6, 0.8e6);
         uint128 marginBefore = position(perp, posIds.maker1).margin;
 
-        deal(USDC, users.maker1, 1e6);
         vm.prank(users.maker1);
         perp.adjustMaker(makerMarginParams(posIds.maker1, 1e6));
 

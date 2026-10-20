@@ -105,6 +105,7 @@ abstract contract LpFeeGrowthTestBase is Base {
         createFullLpFeeMarket();
         for (uint256 i; i < 3; ++i) {
             address maker = address(uint160(0xA0A0000 + i + 1));
+            deal(USDC, maker, 400e6);
             vm.prank(maker);
             USDC.safeApprove(address(perp), 400e6);
             replayMakers[i] = openMakerFor(maker, 400e6, replayLowers[i], replayUppers[i], replayLiquidities[i]);

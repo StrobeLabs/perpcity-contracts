@@ -21,13 +21,13 @@ contract LiquidationFuzzTest is BaseFuzz {
     function testFuzz_liquidate_Reverts_NonexistentPosition(uint256 posId) public {
         posId = bound(posId, 1_000, type(uint64).max);
 
-        vm.prank(users.liquidator);
-        vm.expectRevert(Errors.PositionDoesNotExist.selector);
-        perp.liquidateTaker(posId, users.liquidationFeeRecipient, 1);
+        expectRevert_PositionDoesNotExist(
+            users.liquidator, abi.encodeCall(perp.liquidateTaker, (posId, users.liquidationFeeRecipient, 1))
+        );
 
-        vm.prank(users.liquidator);
-        vm.expectRevert(Errors.PositionDoesNotExist.selector);
-        perp.liquidateMaker(posId, users.liquidationFeeRecipient, 1);
+        expectRevert_PositionDoesNotExist(
+            users.liquidator, abi.encodeCall(perp.liquidateMaker, (posId, users.liquidationFeeRecipient, 1))
+        );
     }
 
     function testFuzz_backstopTaker_Reverts_HealthyPosition(uint128 takerMargin, int256 perpDelta) public {
@@ -37,7 +37,6 @@ contract LiquidationFuzzTest is BaseFuzz {
         openMaker1();
         uint256 posId = openTaker(_takerParams(users.taker1, takerMargin, perpDelta));
 
-        deal(USDC, users.backstopper, 5e6);
         vm.prank(users.backstopper);
         vm.expectRevert(Errors.NotLiquidatable.selector);
         perp.backstopTaker(posId, 5e6, users.backstopper, EXPIRE_AFTER);

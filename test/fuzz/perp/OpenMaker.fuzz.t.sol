@@ -19,12 +19,12 @@ contract OpenMakerFuzzTest is BaseFuzz {
         int24 tickUpper,
         address holder
     ) public {
+        uint256 balanceBefore = USDC.balanceOf(users.maker1);
         holder = address(uint160(_bound(uint256(uint160(holder)), 1, type(uint160).max)));
         margin = _boundMargin(margin);
         (tickLower, tickUpper) = _boundTickRange(tickLower, tickUpper);
         liquidity = _boundCollateralizedLiquidity(liquidity, margin, tickLower, tickUpper);
 
-        deal(USDC, users.maker1, margin);
         vm.prank(users.maker1);
         uint256 posId = perp.openMaker(
             OpenMakerParams({
@@ -47,21 +47,21 @@ contract OpenMakerFuzzTest is BaseFuzz {
         assertEq(m.tickLower, tickLower);
         assertEq(m.tickUpper, tickUpper);
         assertEq(m.liquidity, liquidity);
-        assertEq(USDC.balanceOf(users.maker1), 0, "opener funds the holder's position");
+        assertEq(USDC.balanceOf(users.maker1), balanceBefore - margin, "opener funds the holder's position");
         assertEq(USDC.balanceOf(address(perp)), margin);
     }
 
     function testFuzz_openMaker_Reverts_MarginRatioTooLow(uint128 liquidity) public {
+        uint256 balanceBefore = USDC.balanceOf(users.maker1);
         OpenMakerParams memory params = maker1Params();
         // The default $100 margin cannot collateralize even the lower end of this range.
         params.liquidity = uint128(_bound(uint256(liquidity), 435_000_000, 1e12));
-        deal(USDC, users.maker1, params.margin);
 
         vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(users.maker1);
         perp.openMaker(params);
         assertEq(perp.nextPosId(), 1, "failed opens must not consume a position id");
-        assertEq(USDC.balanceOf(users.maker1), params.margin);
+        assertEq(USDC.balanceOf(users.maker1), balanceBefore);
     }
 
     function testFuzz_openMaker_Reverts_MarginTooLow(uint128 margin) public {
