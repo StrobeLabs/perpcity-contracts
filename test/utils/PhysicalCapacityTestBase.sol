@@ -54,15 +54,7 @@ abstract contract PhysicalCapacityTestBase is BaseFuzz {
 
     function _closeParams(uint256 posId) internal view returns (AdjustTakerParams memory) {
         int256 closeDelta = -int256(perp.positions(posId).delta.amount0());
-        return AdjustTakerParams({
-            posId: posId,
-            marginDelta: 0,
-            perpDelta: closeDelta,
-            amt1Limit: closeDelta > 0 ? MAX_AMT1_IN : MIN_AMT1_OUT,
-            maxTotalFee: boundUSwapFee(closeDelta),
-            reduceOnly: true,
-            deadline: EXPIRE_AFTER
-        });
+        return adjustTakerParams(posId, 0, closeDelta, true);
     }
 
     function _closeFull(uint256 posId) internal {

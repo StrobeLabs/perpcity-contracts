@@ -19,27 +19,11 @@ contract ReduceOnlyTest is Base {
         openTaker2();
     }
 
-    function _adjust(uint256 posId, int128 marginDelta, int256 perpDelta, bool reduceOnly, uint256 amt1Limit)
-        internal
-        pure
-        returns (AdjustTakerParams memory)
-    {
-        return AdjustTakerParams({
-            posId: posId,
-            marginDelta: marginDelta,
-            perpDelta: perpDelta,
-            amt1Limit: amt1Limit,
-            maxTotalFee: boundUSwapFee(perpDelta),
-            reduceOnly: reduceOnly,
-            deadline: EXPIRE_AFTER
-        });
-    }
-
     function test_reduceOnly_Reverts_LongIncrease() public {
         int256 pre = position(perp, posIds.taker1).delta.amount0();
         vm.expectRevert(Errors.ReduceOnlyViolated.selector);
         vm.prank(users.taker1);
-        perp.adjustTaker(_adjust(posIds.taker1, 0, 0.1e6, true, MAX_AMT1_IN));
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, 0.1e6, true));
         assertEq(position(perp, posIds.taker1).delta.amount0(), pre);
     }
 
@@ -47,7 +31,7 @@ contract ReduceOnlyTest is Base {
         int256 pre = position(perp, posIds.taker2).delta.amount0();
         vm.expectRevert(Errors.ReduceOnlyViolated.selector);
         vm.prank(users.taker2);
-        perp.adjustTaker(_adjust(posIds.taker2, 0, -0.1e6, true, MIN_AMT1_OUT));
+        perp.adjustTaker(adjustTakerParams(posIds.taker2, 0, -0.1e6, true));
         assertEq(position(perp, posIds.taker2).delta.amount0(), pre);
     }
 
@@ -55,7 +39,7 @@ contract ReduceOnlyTest is Base {
         int256 pre = position(perp, posIds.taker1).delta.amount0();
         vm.expectRevert(Errors.ReduceOnlyViolated.selector);
         vm.prank(users.taker1);
-        perp.adjustTaker(_adjust(posIds.taker1, 0, -(pre * 2), true, MIN_AMT1_OUT));
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, -(pre * 2), true));
         assertEq(position(perp, posIds.taker1).delta.amount0(), pre);
     }
 
@@ -63,7 +47,7 @@ contract ReduceOnlyTest is Base {
         int256 pre = position(perp, posIds.taker2).delta.amount0();
         vm.expectRevert(Errors.ReduceOnlyViolated.selector);
         vm.prank(users.taker2);
-        perp.adjustTaker(_adjust(posIds.taker2, 0, -(pre * 2), true, MAX_AMT1_IN));
+        perp.adjustTaker(adjustTakerParams(posIds.taker2, 0, -(pre * 2), true));
         assertEq(position(perp, posIds.taker2).delta.amount0(), pre);
     }
 
@@ -91,7 +75,7 @@ contract ReduceOnlyTest is Base {
 
         vm.expectRevert(Errors.ReduceOnlyViolated.selector);
         vm.prank(users.taker1);
-        perp.adjustTaker(_adjust(posId, 0, -size, true, MIN_AMT1_OUT));
+        perp.adjustTaker(adjustTakerParams(posId, 0, -size, true));
 
         assertEq(perp.rates().lastTouch, lastTouch);
         OpenInterest memory oiAfter = perp.openInterest();
@@ -110,21 +94,21 @@ contract ReduceOnlyTest is Base {
     function test_reduceOnly_LongSameSideReduce() public {
         int256 pre = position(perp, posIds.taker1).delta.amount0();
         vm.prank(users.taker1);
-        perp.adjustTaker(_adjust(posIds.taker1, 0, -pre / 2, true, MIN_AMT1_OUT));
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, -pre / 2, true));
         assertEq(position(perp, posIds.taker1).delta.amount0(), pre - pre / 2);
     }
 
     function test_reduceOnly_ShortSameSideReduce() public {
         int256 pre = position(perp, posIds.taker2).delta.amount0();
         vm.prank(users.taker2);
-        perp.adjustTaker(_adjust(posIds.taker2, 0, -pre / 2, true, MAX_AMT1_IN));
+        perp.adjustTaker(adjustTakerParams(posIds.taker2, 0, -pre / 2, true));
         assertEq(position(perp, posIds.taker2).delta.amount0(), pre - pre / 2);
     }
 
     function test_reduceOnly_LongExactCloseClearsOwner() public {
         int256 pre = position(perp, posIds.taker1).delta.amount0();
         vm.prank(users.taker1);
-        perp.adjustTaker(_adjust(posIds.taker1, 0, -pre, true, MIN_AMT1_OUT));
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, -pre, true));
         assertEq(position(perp, posIds.taker1).delta.amount0(), 0);
         assertEq(perp.positionOwner(posIds.taker1), address(0));
     }
@@ -132,7 +116,7 @@ contract ReduceOnlyTest is Base {
     function test_reduceOnly_ShortExactCloseClearsOwner() public {
         int256 pre = position(perp, posIds.taker2).delta.amount0();
         vm.prank(users.taker2);
-        perp.adjustTaker(_adjust(posIds.taker2, 0, -pre, true, MAX_AMT1_IN));
+        perp.adjustTaker(adjustTakerParams(posIds.taker2, 0, -pre, true));
         assertEq(position(perp, posIds.taker2).delta.amount0(), 0);
         assertEq(perp.positionOwner(posIds.taker2), address(0));
     }
@@ -141,7 +125,7 @@ contract ReduceOnlyTest is Base {
         int256 pre = position(perp, posIds.taker1).delta.amount0();
         uint128 marginBefore = position(perp, posIds.taker1).margin;
         vm.prank(users.taker1);
-        perp.adjustTaker(_adjust(posIds.taker1, 1e6, 0, true, 0));
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 1e6, 0, true));
         assertEq(position(perp, posIds.taker1).delta.amount0(), pre);
         assertEq(position(perp, posIds.taker1).margin, marginBefore + 1e6);
     }
@@ -150,7 +134,7 @@ contract ReduceOnlyTest is Base {
         int256 pre = position(perp, posIds.taker2).delta.amount0();
         uint128 marginBefore = position(perp, posIds.taker2).margin;
         vm.prank(users.taker2);
-        perp.adjustTaker(_adjust(posIds.taker2, 1e6, 0, true, 0));
+        perp.adjustTaker(adjustTakerParams(posIds.taker2, 1e6, 0, true));
         assertEq(position(perp, posIds.taker2).delta.amount0(), pre);
         assertEq(position(perp, posIds.taker2).margin, marginBefore + 1e6);
     }
@@ -159,19 +143,19 @@ contract ReduceOnlyTest is Base {
         int256 pre = position(perp, posIds.taker1).delta.amount0();
         uint128 marginBefore = position(perp, posIds.taker1).margin;
         vm.prank(users.taker1);
-        perp.adjustTaker(_adjust(posIds.taker1, 1e6, -pre / 2, true, MIN_AMT1_OUT));
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 1e6, -pre / 2, true));
         assertEq(position(perp, posIds.taker1).delta.amount0(), pre - pre / 2);
         assertGt(position(perp, posIds.taker1).margin, marginBefore);
     }
 
     function test_reduceOnlyFalse_IncreaseAndFlipSucceed() public {
         vm.prank(users.taker1);
-        perp.adjustTaker(_adjust(posIds.taker1, 0, 0.1e6, false, MAX_AMT1_IN));
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, 0.1e6));
         assertEq(position(perp, posIds.taker1).delta.amount0(), TAKER_1_PERP_DELTA + 0.1e6);
 
         int256 pre = position(perp, posIds.taker2).delta.amount0();
         vm.prank(users.taker2);
-        perp.adjustTaker(_adjust(posIds.taker2, 0, -(pre * 2), false, MAX_AMT1_IN));
+        perp.adjustTaker(adjustTakerParams(posIds.taker2, 0, -(pre * 2)));
         assertEq(position(perp, posIds.taker2).delta.amount0(), -pre);
     }
 }

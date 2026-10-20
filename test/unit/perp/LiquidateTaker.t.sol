@@ -213,17 +213,7 @@ contract LiquidateTakerTest is Base {
         uint128 closeAmount = fullTakerAmount(posIds.taker2) / 2;
         int256 perpDelta = int256(uint256(closeAmount));
         vm.prank(users.taker2);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posIds.taker2,
-                marginDelta: 0,
-                perpDelta: perpDelta,
-                amt1Limit: MAX_AMT1_IN,
-                maxTotalFee: boundUSwapFee(perpDelta),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustTaker(adjustTakerParams(posIds.taker2, 0, perpDelta, false, MAX_AMT1_IN));
 
         SolvencyState memory solvencyAfter = perp.solvencyState();
         FeeFund memory feeFundAfter = perp.feeFund();

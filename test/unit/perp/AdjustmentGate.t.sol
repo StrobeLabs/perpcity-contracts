@@ -52,17 +52,7 @@ contract AdjustmentGateTest is Base {
         // marginDelta == 0 must be held to the initial ratio, not the liquidation ratio
         vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(users.taker1);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posIds.taker1,
-                marginDelta: 0,
-                perpDelta: 0.01e6,
-                amt1Limit: MAX_AMT1_IN,
-                maxTotalFee: boundUSwapFee(0.01e6),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, 0.01e6, false, MAX_AMT1_IN));
     }
 
     function test_adjustTaker_Reverts_MarginRatioTooLow_WhenFlippingSide() public {
@@ -73,17 +63,7 @@ contract AdjustmentGateTest is Base {
         // requires the live initial ratio
         vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(users.taker1);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posIds.taker1,
-                marginDelta: 0,
-                perpDelta: -0.8e6,
-                amt1Limit: MIN_AMT1_OUT,
-                maxTotalFee: boundUSwapFee(-0.8e6),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, -0.8e6, false, MIN_AMT1_OUT));
     }
 
     function test_adjustTaker_Reverts_MarginRatioTooLow_WhenWithdrawingWithoutReduction() public {
@@ -105,17 +85,7 @@ contract AdjustmentGateTest is Base {
         // ratio, which this position does not
         vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(users.taker1);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posIds.taker1,
-                marginDelta: -2e6,
-                perpDelta: -0.1e6,
-                amt1Limit: MIN_AMT1_OUT,
-                maxTotalFee: boundUSwapFee(-0.1e6),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, -2e6, -0.1e6, false, MIN_AMT1_OUT));
     }
 
     function test_adjustTaker_PartialCloseBelowInitial() public {
@@ -129,17 +99,7 @@ contract AdjustmentGateTest is Base {
         // a small reduction keeps post-health below the initial ratio, so it can only pass through
         // the health-non-worsening repair branch
         vm.prank(users.taker1);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posIds.taker1,
-                marginDelta: 0,
-                perpDelta: -0.02e6,
-                amt1Limit: MIN_AMT1_OUT,
-                maxTotalFee: boundUSwapFee(-0.02e6),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, -0.02e6, false, MIN_AMT1_OUT));
 
         assertEq(position(perp, posIds.taker1).delta.amount0(), perpBefore - 0.02e6);
         assertFalse(perp.previewPosition(posIds.taker1).meetsInitialMargin, "repair does not require reaching initial");
@@ -154,17 +114,7 @@ contract AdjustmentGateTest is Base {
         // the same style of reduction plus a small withdrawal, without raising the initial ratio:
         // the end state still meets initial margin, so the admission branch admits it
         vm.prank(users.taker1);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posIds.taker1,
-                marginDelta: -0.1e6,
-                perpDelta: -0.1e6,
-                amt1Limit: MIN_AMT1_OUT,
-                maxTotalFee: boundUSwapFee(-0.1e6),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, -0.1e6, -0.1e6, false, MIN_AMT1_OUT));
 
         assertEq(position(perp, posIds.taker1).delta.amount0(), perpBefore - 0.1e6);
         assertEq(USDC.balanceOf(users.taker1), balanceBefore + 0.1e6);
@@ -231,15 +181,7 @@ contract AdjustmentGateTest is Base {
         assertGt(pv.unrealizedPnl, 0, "first call carries favorable basis");
         assertTrue(pv.meetsInitialMargin, "cash alone covers the half-size position");
 
-        AdjustTakerParams memory increase = AdjustTakerParams({
-            posId: posId,
-            marginDelta: 0,
-            perpDelta: 0.4e6,
-            amt1Limit: MAX_AMT1_IN,
-            maxTotalFee: boundUSwapFee(0.4e6),
-            reduceOnly: false,
-            deadline: EXPIRE_AFTER
-        });
+        AdjustTakerParams memory increase = adjustTakerParams(posId, 0, 0.4e6, false, MAX_AMT1_IN);
         vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(users.taker1);
         perp.adjustTaker(increase);
@@ -274,17 +216,7 @@ contract AdjustmentGateTest is Base {
         // raised mark, so price impact does not interfere)
         vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(users.taker1);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posIds.taker1,
-                marginDelta: 0,
-                perpDelta: 0.01e6,
-                amt1Limit: MAX_AMT1_IN,
-                maxTotalFee: boundUSwapFee(0.01e6),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, 0.01e6, false, MAX_AMT1_IN));
     }
 
     function test_openTaker_Reverts_AdverseExecutionBasisCounts() public {

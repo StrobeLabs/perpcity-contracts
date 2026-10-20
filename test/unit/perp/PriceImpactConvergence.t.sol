@@ -514,17 +514,7 @@ contract PriceImpactConvergenceTest is Base {
 
     function _close(address trader, uint256 posId, int256 perpDelta) internal {
         vm.prank(trader);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posId,
-                marginDelta: 0,
-                perpDelta: perpDelta,
-                amt1Limit: perpDelta > 0 ? MAX_AMT1_IN : MIN_AMT1_OUT,
-                maxTotalFee: boundUSwapFee(perpDelta),
-                reduceOnly: true,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustTaker(adjustTakerParams(posId, 0, perpDelta, true, perpDelta > 0 ? MAX_AMT1_IN : MIN_AMT1_OUT));
     }
 
     function _expectCloseRejected(address trader, uint256 posId, int256 perpDelta) internal {
