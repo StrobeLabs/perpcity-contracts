@@ -35,7 +35,7 @@ contract ReduceOnlyTest is Base {
         });
     }
 
-    function test_reduceOnly_LongIncreaseReverts() public {
+    function test_reduceOnly_Reverts_LongIncrease() public {
         int256 pre = position(perp, posIds.taker1).delta.amount0();
         vm.expectRevert(Errors.ReduceOnlyViolated.selector);
         vm.prank(users.taker1);
@@ -43,7 +43,7 @@ contract ReduceOnlyTest is Base {
         assertEq(position(perp, posIds.taker1).delta.amount0(), pre);
     }
 
-    function test_reduceOnly_ShortIncreaseReverts() public {
+    function test_reduceOnly_Reverts_ShortIncrease() public {
         int256 pre = position(perp, posIds.taker2).delta.amount0();
         vm.expectRevert(Errors.ReduceOnlyViolated.selector);
         vm.prank(users.taker2);
@@ -51,7 +51,7 @@ contract ReduceOnlyTest is Base {
         assertEq(position(perp, posIds.taker2).delta.amount0(), pre);
     }
 
-    function test_reduceOnly_LongToShortReverts() public {
+    function test_reduceOnly_Reverts_LongToShort() public {
         int256 pre = position(perp, posIds.taker1).delta.amount0();
         vm.expectRevert(Errors.ReduceOnlyViolated.selector);
         vm.prank(users.taker1);
@@ -59,7 +59,7 @@ contract ReduceOnlyTest is Base {
         assertEq(position(perp, posIds.taker1).delta.amount0(), pre);
     }
 
-    function test_reduceOnly_ShortToLongReverts() public {
+    function test_reduceOnly_Reverts_ShortToLong() public {
         int256 pre = position(perp, posIds.taker2).delta.amount0();
         vm.expectRevert(Errors.ReduceOnlyViolated.selector);
         vm.prank(users.taker2);
@@ -67,7 +67,7 @@ contract ReduceOnlyTest is Base {
         assertEq(position(perp, posIds.taker2).delta.amount0(), pre);
     }
 
-    function test_reduceOnly_StaleCloseAfterPartialLiqReverts() public {
+    function test_reduceOnly_Reverts_StaleCloseAfterPartialLiq() public {
         FlatMarginRatios highLiq = new FlatMarginRatios(1e6, 0.9e6, 0.8e6, 0.1e6, 0.6e6, 0.02e6);
         vm.prank(address(marketGovernor));
         perp.setMarginRatiosModule(highLiq);

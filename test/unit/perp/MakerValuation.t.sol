@@ -161,7 +161,7 @@ contract MakerValuationTest is Base {
     /// @dev Taking liquidity off while the range holds only USD leaves the perps it sold as debt. When the price
     /// returns, the smaller range holds perps again and sells them on the next rally, so the history lowers neither
     /// the value nor the margin requirement.
-    function test_makerValue_CrossingHistoryFreesNoMargin() public {
+    function test_adjustMaker_Reverts_CrossingHistoryFreesNoMargin() public {
         uint256 victim = _openVictim(3 * VICTIM_UNIT);
         PositionPreview memory opened = perp.previewPosition(victim);
 

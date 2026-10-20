@@ -390,7 +390,7 @@ abstract contract Base is Defaults, WithdrawalGovernance {
     }
 
     /*//////////////////////////////////////////////////////////////////////////
-                                   ACCESS CONTROL
+                                  REVERT ASSERTIONS
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Asserts that an owner-only call on the default market reverts for a stranger and for the governor.
@@ -407,11 +407,16 @@ abstract contract Base is Defaults, WithdrawalGovernance {
         _expectRevertFrom(users.perpOwner, callData, revertData);
     }
 
+    /// @dev Asserts that a call with an expired deadline fails with the exact error on the default market.
+    function expectRevert_DeadlineExpired(address caller, bytes memory callData) internal {
+        _expectRevertFrom(caller, callData, abi.encodeWithSelector(Errors.DeadlineExpired.selector));
+    }
+
     /// @dev Calls the default market as `caller` and asserts it reverts with exactly `revertData`.
     function _expectRevertFrom(address caller, bytes memory callData, bytes memory revertData) private {
         vm.prank(caller);
         (bool success, bytes memory returnData) = address(perp).call(callData);
-        assertFalse(success, "unauthorized call succeeded");
+        assertFalse(success, "call succeeded");
         assertEq(returnData, revertData, "revert data");
     }
 }

@@ -35,9 +35,7 @@ contract OpenTakerTest is Base {
     function test_openTaker_Reverts_DeadlineExpired() public {
         OpenTakerParams memory params = taker1Params();
         params.deadline = 0;
-        vm.expectRevert(Errors.DeadlineExpired.selector);
-        vm.prank(users.taker1);
-        perp.openTaker(params);
+        expectRevert_DeadlineExpired(users.taker1, abi.encodeCall(perp.openTaker, (params)));
         assertEq(perp.nextPosId(), 2);
     }
 
@@ -286,7 +284,7 @@ contract OpenTakerTest is Base {
     }
 
     /// @dev Deposit is pulled before swap/limit/health, so those reverts must restore USDC and solvency.
-    function test_openTaker_FailedOpen_LeavesBalancesAndSolvencyUnchanged() public {
+    function test_openTaker_Reverts_LeavesBalancesAndSolvencyUnchanged() public {
         openMaker2();
 
         uint256 openerUsdcBefore = USDC.balanceOf(users.taker1);

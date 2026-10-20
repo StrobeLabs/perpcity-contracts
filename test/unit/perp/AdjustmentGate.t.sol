@@ -290,7 +290,7 @@ contract AdjustmentGateTest is Base {
         );
     }
 
-    function test_openTaker_AdverseExecutionBasisCounts() public {
+    function test_openTaker_Reverts_AdverseExecutionBasisCounts() public {
         // a short executed below a slightly raised mark carries ~2 USDC of adverse basis, which
         // must reduce the opening equity even though margin alone would satisfy the requirement
         updateBeacon(INITIAL_INDEX * 21 / 20);
@@ -309,7 +309,7 @@ contract AdjustmentGateTest is Base {
         perp.openTaker(params);
     }
 
-    function test_adjustTaker_UnrealizedLossCountsAgainstAdmission() public {
+    function test_adjustTaker_Reverts_UnrealizedLossCountsAgainstAdmission() public {
         openTaker1();
 
         // the index drops 20%: cash alone is ~54% of value but cash plus the ~2 USDC loss is

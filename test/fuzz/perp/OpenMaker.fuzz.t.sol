@@ -2,31 +2,31 @@
 pragma solidity 0.8.30;
 
 import {BaseFuzz} from "../BaseFuzz.sol";
+import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {USDC} from "src/libraries/Constants.sol";
+import {Q96, MIN_OPENING_MARGIN, USDC} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
 
 contract OpenMakerFuzzTest is BaseFuzz {
     using SafeTransferLib for address;
 
-    function testFuzz_openMaker_succeedsOrKnownRevert(
-        uint128 marginRaw,
-        uint128 liquidityRaw,
-        int24 tickLowerRaw,
-        int24 tickUpperRaw,
+    function testFuzz_openMaker_storesPosition(
+        uint128 margin,
+        uint128 liquidity,
+        int24 tickLower,
+        int24 tickUpper,
         address holder
     ) public {
-        vm.assume(holder != address(0));
-        vm.assume(holder.code.length == 0);
-
-        uint128 margin = _boundMargin(marginRaw);
-        uint128 liquidity = _boundLiquidity(liquidityRaw);
-        (int24 tickLower, int24 tickUpper) = _boundTickRange(tickLowerRaw, tickUpperRaw);
+        holder = address(uint160(_bound(uint256(uint160(holder)), 1, type(uint160).max)));
+        margin = _boundMargin(margin);
+        (tickLower, tickUpper) = _boundTickRange(tickLower, tickUpper);
+        liquidity = _boundCollateralizedLiquidity(liquidity, margin, tickLower, tickUpper);
 
         deal(USDC, users.maker1, margin);
         vm.prank(users.maker1);
-        try perp.openMaker(
+        uint256 posId = perp.openMaker(
             OpenMakerParams({
                 holder: holder,
                 margin: margin,
@@ -37,39 +37,56 @@ contract OpenMakerFuzzTest is BaseFuzz {
                 maxAmt1In: MAX_AMT1_IN,
                 deadline: EXPIRE_AFTER
             })
-        ) returns (
-            uint256 posId
-        ) {
-            assertEq(perp.positionOwner(posId), holder, "position owner must be the holder");
-            Position memory pos = position(perp, posId);
-            assertEq(pos.margin, margin, "stored margin must equal input margin");
-            assertEq(pos.lastCumlFundingX96, int256(0), "fresh position has zero cuml funding");
-            Maker memory m = makerDetails(perp, posId);
-            assertEq(m.tickLower, tickLower);
-            assertEq(m.tickUpper, tickUpper);
-            assertEq(m.liquidity, liquidity);
-            assertLt(m.tickLower, m.tickUpper);
-        } catch (bytes memory reason) {
-            bytes4 sel = _firstSelector(reason);
-            assertTrue(_isExpectedOpenMakerRevert(sel), _selectorMessage(sel));
-        }
+        );
+
+        assertEq(perp.positionOwner(posId), holder, "position owner must be the holder");
+        Position memory pos = position(perp, posId);
+        assertEq(pos.margin, margin, "stored margin must equal input margin");
+        assertEq(pos.lastCumlFundingX96, int256(0), "fresh position has zero cuml funding");
+        Maker memory m = makerDetails(perp, posId);
+        assertEq(m.tickLower, tickLower);
+        assertEq(m.tickUpper, tickUpper);
+        assertEq(m.liquidity, liquidity);
+        assertEq(USDC.balanceOf(users.maker1), 0, "opener funds the holder's position");
+        assertEq(USDC.balanceOf(address(perp)), margin);
     }
 
-    function testFuzz_openMaker_marginAccounting(uint128 marginRaw) public {
-        OpenMakerParams memory params = maker2Params();
-        params.margin = uint128(_bound(uint256(marginRaw), 200e6, 1_000_000e6));
+    function testFuzz_openMaker_Reverts_MarginRatioTooLow(uint128 liquidity) public {
+        OpenMakerParams memory params = maker1Params();
+        // The default $100 margin cannot collateralize even the lower end of this range.
+        params.liquidity = uint128(_bound(uint256(liquidity), 435_000_000, 1e12));
+        deal(USDC, users.maker1, params.margin);
 
-        uint256 perpUsdcBefore = USDC.balanceOf(address(perp));
-        openMaker(params);
-
-        uint256 perpUsdcAfter = USDC.balanceOf(address(perp));
-        assertEq(perpUsdcAfter - perpUsdcBefore, params.margin, "perp USDC must equal pulled margin");
-        assertEq(USDC.balanceOf(users.maker2), 0, "caller balance drained to perp");
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
+        vm.prank(users.maker1);
+        perp.openMaker(params);
+        assertEq(perp.nextPosId(), 1, "failed opens must not consume a position id");
+        assertEq(USDC.balanceOf(users.maker1), params.margin);
     }
 
-    function _isExpectedOpenMakerRevert(bytes4 sel) internal pure returns (bool) {
-        return sel == Errors.MarginTooLow.selector || sel == Errors.TicksOutOfBounds.selector
-            || sel == Errors.ZeroLiquidity.selector || sel == Errors.MarginRatioTooLow.selector
-            || sel == Errors.MaxAmtExceeded.selector || sel == Errors.ZeroCapacity.selector;
+    function testFuzz_openMaker_Reverts_MarginTooLow(uint128 margin) public {
+        OpenMakerParams memory params = maker1Params();
+        params.margin = uint128(_bound(uint256(margin), 0, MIN_OPENING_MARGIN - 1));
+
+        vm.expectRevert(Errors.MarginTooLow.selector);
+        vm.prank(users.maker1);
+        perp.openMaker(params);
+    }
+
+    /// @dev At genesis the mark equals the index. Budget each token leg to a quarter of margin, leaving
+    /// collateral for the 100% maker initial ratio and V4 rounding; require at least 16 atoms of total capacity.
+    function _boundCollateralizedLiquidity(uint128 liquidity, uint128 margin, int24 lower, int24 upper)
+        internal
+        view
+        returns (uint128)
+    {
+        uint160 sqrtLower = TickMath.getSqrtPriceAtTick(lower);
+        uint160 sqrtUpper = TickMath.getSqrtPriceAtTick(upper);
+        (, uint160 sqrtPrice,,) = perp.poolState();
+        uint128 minLiquidity = LiquidityAmounts.getLiquidityForAmount0(sqrtLower, sqrtUpper, 16) + 1;
+        uint128 maxLiquidity = LiquidityAmounts.getLiquidityForAmounts(
+            sqrtPrice, sqrtLower, sqrtUpper, uint256(margin) / 4 / (INITIAL_INDEX / Q96), uint256(margin) / 4
+        );
+        return uint128(_bound(uint256(liquidity), minLiquidity, maxLiquidity));
     }
 }

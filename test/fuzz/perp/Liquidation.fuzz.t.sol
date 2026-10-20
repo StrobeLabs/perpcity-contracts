@@ -6,21 +6,20 @@ import {MIN_OPENING_MARGIN, USDC} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 
 contract LiquidationFuzzTest is BaseFuzz {
-    function testFuzz_taker_notLiquidatable_at_open(uint128 marginRaw, int256 perpDeltaRaw) public {
-        uint128 takerMargin = uint128(_bound(uint256(marginRaw), uint256(MIN_OPENING_MARGIN) * 2, 50e6));
-        int256 perpDelta = _boundPerpDelta(perpDeltaRaw, 0.3e6);
+    function testFuzz_liquidateTaker_Reverts_NotLiquidatableAtOpen(uint128 takerMargin, int256 perpDelta) public {
+        takerMargin = uint128(_bound(uint256(takerMargin), uint256(MIN_OPENING_MARGIN) * 2, 50e6));
+        perpDelta = _boundPerpDelta(perpDelta, 0.3e6);
 
         openMaker1();
-        (uint256 posId,) = _tryOpenTaker(perp, _takerParams(users.taker1, takerMargin, perpDelta));
-        if (posId == 0) return;
+        uint256 posId = openTaker(_takerParams(users.taker1, takerMargin, perpDelta));
 
         vm.prank(users.liquidator);
         vm.expectRevert(Errors.NotLiquidatable.selector);
         perp.liquidateTaker(posId, users.liquidationFeeRecipient, 1);
     }
 
-    function testFuzz_liquidate_nonexistentPosition_reverts(uint256 posIdRaw) public {
-        uint256 posId = bound(posIdRaw, 1_000, type(uint64).max);
+    function testFuzz_liquidate_Reverts_NonexistentPosition(uint256 posId) public {
+        posId = bound(posId, 1_000, type(uint64).max);
 
         vm.prank(users.liquidator);
         vm.expectRevert(Errors.PositionDoesNotExist.selector);
@@ -31,13 +30,12 @@ contract LiquidationFuzzTest is BaseFuzz {
         perp.liquidateMaker(posId, users.liquidationFeeRecipient, 1);
     }
 
-    function testFuzz_backstop_healthyPositionReverts(uint128 marginRaw, int256 perpDeltaRaw) public {
-        uint128 takerMargin = uint128(_bound(uint256(marginRaw), uint256(MIN_OPENING_MARGIN) * 5, 50e6));
-        int256 perpDelta = _boundPerpDelta(perpDeltaRaw, 0.2e6);
+    function testFuzz_backstopTaker_Reverts_HealthyPosition(uint128 takerMargin, int256 perpDelta) public {
+        takerMargin = uint128(_bound(uint256(takerMargin), uint256(MIN_OPENING_MARGIN) * 5, 50e6));
+        perpDelta = _boundPerpDelta(perpDelta, 0.2e6);
 
         openMaker1();
-        (uint256 posId,) = _tryOpenTaker(perp, _takerParams(users.taker1, takerMargin, perpDelta));
-        if (posId == 0) return;
+        uint256 posId = openTaker(_takerParams(users.taker1, takerMargin, perpDelta));
 
         deal(USDC, users.backstopper, 5e6);
         vm.prank(users.backstopper);

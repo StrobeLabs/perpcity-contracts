@@ -105,7 +105,7 @@ contract PriceImpactConvergenceTest is Base {
     }
 
     /// @dev The bound check runs after the pool swap, so the revert is what unwinds it.
-    function test_ammInsideBand_RejectsMoveAboveTheBand() public {
+    function test_openTaker_Reverts_AmmInsideBandMoveAboveTheBand() public {
         uint256 ammBefore = _ammPrice();
 
         _expectRejected(BUY_ABOVE_BAND);
@@ -113,7 +113,7 @@ contract PriceImpactConvergenceTest is Base {
         assertEq(_ammPrice(), ammBefore, "a rejected swap must leave the pool untouched");
     }
 
-    function test_ammInsideBand_RejectsMoveBelowTheBand() public {
+    function test_openTaker_Reverts_AmmInsideBandMoveBelowTheBand() public {
         _expectRejected(SELL_BELOW_BAND);
     }
 
@@ -129,7 +129,7 @@ contract PriceImpactConvergenceTest is Base {
         assertLt(_ammPrice(), _lowerBound(), "this case is only meaningful while the amm is still below the band");
     }
 
-    function test_ammBelowBand_RejectsSellAwayFromTheMark() public {
+    function test_openTaker_Reverts_AmmBelowBandSellAwayFromTheMark() public {
         _moveIndex(INITIAL_INDEX * 3 / 2);
 
         _expectRejected(SELL_SMALL);
@@ -155,7 +155,7 @@ contract PriceImpactConvergenceTest is Base {
         assertGt(_ammPrice(), _mark(), "the corrective swap should have crossed the mark");
     }
 
-    function test_ammBelowBand_CorrectiveSwapCannotCrossTheOppositeBound() public {
+    function test_openTaker_Reverts_AmmBelowBandCrossingOppositeBound() public {
         _strandAmm(false);
 
         _expectRejected(BUY_ABOVE_BAND);
@@ -173,7 +173,7 @@ contract PriceImpactConvergenceTest is Base {
         assertGt(_ammPrice(), _upperBound(), "this case is only meaningful while the amm is still above the band");
     }
 
-    function test_ammAboveBand_RejectsBuyAwayFromTheMark() public {
+    function test_openTaker_Reverts_AmmAboveBandBuyAwayFromTheMark() public {
         _moveIndex(INITIAL_INDEX / 2);
 
         _expectRejected(BUY_SMALL);
@@ -198,7 +198,7 @@ contract PriceImpactConvergenceTest is Base {
         assertLt(_ammPrice(), _mark(), "the corrective swap should have crossed the mark");
     }
 
-    function test_ammAboveBand_CorrectiveSwapCannotCrossTheOppositeBound() public {
+    function test_openTaker_Reverts_AmmAboveBandCrossingOppositeBound() public {
         _strandAmm(true);
 
         _expectRejected(SELL_ACROSS_LOWER_BOUND);
@@ -208,7 +208,7 @@ contract PriceImpactConvergenceTest is Base {
 
     /// @dev The market opens with the pool exactly on the mark, so with a zero bound no swap that moves the price is
     /// admitted in either direction: the market is pinned until the mark itself moves.
-    function test_zeroBound_AmmOnTheMark_RejectsEverySwap() public {
+    function test_openTaker_Reverts_ZeroBoundAmmOnTheMark() public {
         _setBound(0);
         (, uint160 sqrtPriceBefore,,) = perp.poolState();
         assertEq(sqrtPriceBefore, _mark().mulSqrt(Q96), "the pool should start exactly on the mark");

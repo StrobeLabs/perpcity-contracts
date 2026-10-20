@@ -16,9 +16,7 @@ contract OpenMakerTest is Base {
     function test_openMaker_Reverts_DeadlineExpired() public {
         OpenMakerParams memory params = maker1Params();
         params.deadline = 0;
-        vm.expectRevert(Errors.DeadlineExpired.selector);
-        vm.prank(users.maker1);
-        perp.openMaker(params);
+        expectRevert_DeadlineExpired(users.maker1, abi.encodeCall(perp.openMaker, (params)));
         assertEq(perp.nextPosId(), 1);
     }
 

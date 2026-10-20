@@ -62,9 +62,7 @@ contract AdjustTakerTest is Base {
             reduceOnly: false,
             deadline: 0
         });
-        vm.expectRevert(Errors.DeadlineExpired.selector);
-        vm.prank(users.taker1);
-        perp.adjustTaker(params);
+        expectRevert_DeadlineExpired(users.taker1, abi.encodeCall(perp.adjustTaker, (params)));
         assertEq(perp.positionOwner(posIds.taker1), users.taker1);
     }
 
@@ -305,7 +303,7 @@ contract AdjustTakerTest is Base {
 
     /// @dev Positive margin is transferred before the swap, but a later health-gate revert must roll back the
     /// transfer together with the AMM, position, OI, fee-fund, and solvency writes.
-    function test_adjustTaker_PositiveDepositThenHealthRevert_RollsBackAllState() public {
+    function test_adjustTaker_Reverts_HealthFailureAfterDepositRollsBackAllState() public {
         updateBeacon(INITIAL_INDEX * 17 / 20);
         perp.touch();
         skip(1 hours);
@@ -773,7 +771,7 @@ contract AdjustTakerTest is Base {
     }
 
     /// @dev Deposit is pulled before swap/limit checks, so those reverts must restore USDC and solvency.
-    function test_adjustTaker_FailedAdjust_LeavesBalancesAndSolvencyUnchanged() public {
+    function test_adjustTaker_Reverts_LeavesBalancesAndSolvencyUnchanged() public {
         OpenMakerParams memory bigMaker2 = maker2Params();
         bigMaker2.liquidity = 300000000;
         bigMaker2.margin = 500e6;

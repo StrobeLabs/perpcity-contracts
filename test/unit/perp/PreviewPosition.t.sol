@@ -1,19 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../Base.sol";
+import {MakerValuationTestBase} from "../../utils/MakerValuationTestBase.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SignedFixedPointMathLib} from "src/libraries/SignedFixedPointMathLib.sol";
-import {WidePriceImpact} from "../../utils/PerpTestModules.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 
-contract PreviewPositionTest is Base {
+contract PreviewPositionTest is MakerValuationTestBase {
     using SafeTransferLib for address;
     using SafeCastLib for *;
     using FixedPointMathLib for *;
@@ -144,32 +140,6 @@ contract PreviewPositionTest is Base {
         assertEq(underwater.payableLiqFee, 0, "underwater: payable is 0");
     }
 
-    uint256 internal valuationNonce;
-
-    function testFuzz_previewPosition_MakerValueCoversNetExposure(
-        uint16 lowerSeed,
-        uint16 widthSeed,
-        uint64 liquiditySeed,
-        int64[3] memory trades,
-        uint16 removeBps
-    ) public {
-        createValuationMarket();
-        int24 tickLower = int24(int256(uint256(bound(lowerSeed, 0, 200)))) * 30 + 36000;
-        int24 tickUpper = tickLower + int24(int256(uint256(bound(widthSeed, 1, 100)))) * 30;
-        uint128 liquidity = uint128(bound(liquiditySeed, 1e7, 2e9));
-        uint256 posId = openValuationMaker(tickLower, tickUpper, liquidity, 50_000e6);
-        for (uint256 i; i < 3; ++i) {
-            int256 perpDelta = bound(int256(trades[i]), -20e6, 20e6);
-            if (perpDelta != 0) openValuationTaker(perpDelta);
-        }
-        uint128 removed = uint128(uint256(liquidity) * bound(removeBps, 0, 9_000) / 10_000);
-        if (removed != 0) {
-            vm.prank(perp.positionOwner(posId));
-            perp.adjustMaker(AdjustMakerParams(posId, 0, -int128(removed), 0, 0, EXPIRE_AFTER));
-        }
-        assertValuationBounds(posId);
-    }
-
     function test_previewPosition_ResidualShortValuedAtPerpDebt() public {
         createValuationMarket();
         uint256 posId = openValuationMaker(39300, 39600, 300e6, 50_000e6);
@@ -197,57 +167,5 @@ contract PreviewPositionTest is Base {
         (uint256 netNotional, uint256 liquidityValue) = assertValuationBounds(posId);
         assertEq(netNotional, liquidityValue);
         assertEq(perp.previewPosition(posId).value, netNotional);
-    }
-
-    function assertValuationBounds(uint256 posId) internal view returns (uint256 netNotional, uint256 liquidityValue) {
-        PositionPreview memory preview = perp.previewPosition(posId);
-        Maker memory maker = makerDetails(perp, posId);
-        Position memory pos = position(perp, posId);
-        (, uint160 sqrtPrice,,) = perp.poolState();
-        (uint256 perps, uint256 usd) = LiquidityAmounts.getAmountsForLiquidity(
-            sqrtPrice,
-            TickMath.getSqrtPriceAtTick(maker.tickLower),
-            TickMath.getSqrtPriceAtTick(maker.tickUpper),
-            maker.liquidity
-        );
-        int256 netExposure = int256(pos.delta.amount0()) + int256(perps);
-        netNotional = uint256(netExposure < 0 ? -netExposure : netExposure).fullMulDiv(preview.markPrice, Q96);
-        liquidityValue = perps.fullMulDiv(preview.markPrice, Q96) + usd;
-        assertGe(preview.value + 1, netNotional, "value understates net exposure");
-        int256 expectedPnl =
-            netExposure * int256(preview.markPrice) / int256(Q96) + int256(pos.delta.amount1()) + int256(usd);
-        assertApproxEqAbs(preview.unrealizedPnl, expectedPnl, 2, "pnl must equal net exposure at mark plus net cash");
-    }
-
-    function createValuationMarket() internal {
-        Modules memory m = modules;
-        m.priceImpact = new WidePriceImpact();
-        perp = createPerp(m);
-        openValuationMaker(33000, 45000, 3e9, 100_000e6);
-    }
-
-    function openValuationMaker(int24 tickLower, int24 tickUpper, uint128 liquidity, uint128 margin)
-        internal
-        returns (uint256 posId)
-    {
-        address holder = address(uint160(0xA0A0000 + ++valuationNonce));
-        vm.prank(holder);
-        USDC.safeApprove(address(perp), margin);
-        posId = openMaker(
-            OpenMakerParams(holder, margin, tickLower, tickUpper, liquidity, MAX_AMT0_IN, MAX_AMT1_IN, EXPIRE_AFTER)
-        );
-    }
-
-    function openValuationTaker(int256 perpDelta) internal {
-        address holder = address(uint160(0xB0B0000 + ++valuationNonce));
-        deal(USDC, holder, 10_000e6);
-        vm.startPrank(holder);
-        USDC.safeApprove(address(perp), 10_000e6);
-        perp.openTaker(
-            OpenTakerParams(
-                holder, 10_000e6, perpDelta, perpDelta > 0 ? type(uint256).max : 0, type(uint256).max, EXPIRE_AFTER
-            )
-        );
-        vm.stopPrank();
     }
 }

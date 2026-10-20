@@ -89,7 +89,7 @@ contract DynamicSwapFeesTest is Base {
     }
 
     /// @dev A safe starting quote cannot authorize an over-100% fee in a later liquidity regime.
-    function test_revertsWhenDownstreamSegmentExceedsAggregateFeeBound() public {
+    function test_openTaker_Reverts_DownstreamSegmentExceedsAggregateFeeBound() public {
         modules.fees = new UnsafeDownstreamFees();
         Perp market = createPerp(modules);
         _openMaker(market, users.maker1, 36870, 40950, HONEST_LIQUIDITY);
