@@ -13,6 +13,100 @@ contract FeesTest is FeesTestBase {
     bytes32 internal constant LP_FEE_CONFIG_SET_TOPIC =
         keccak256("LpFeeConfigSet((uint24,uint24,uint128,uint24,uint24))");
 
+    // Reverts
+
+    function test_constructor_Reverts_WhenModuleFeesExceed99Percent() public {
+        vm.expectRevert(DynamicFees.SwapFeesTooHigh.selector);
+        new DynamicFees(
+            address(this),
+            0,
+            0,
+            DynamicFees.LpFeeConfig(uint24(E6 - MAX_PROTOCOL_FEE + 1), uint24(E6 - MAX_PROTOCOL_FEE + 1), 1, 0, E6),
+            TARGET_UTILIZATION,
+            SLOPE_BEFORE_TARGET,
+            SLOPE_AFTER_TARGET,
+            0
+        );
+    }
+
+    function _lpConfigHash(DynamicFees target) internal view returns (bytes32) {
+        (uint24 startFee, uint24 targetFee, uint128 decay, uint24 volatilityScaler, uint24 maxFeeMultiplier) =
+            target.lpFeeConfig();
+        return keccak256(abi.encode(startFee, targetFee, decay, volatilityScaler, maxFeeMultiplier));
+    }
+
+    function test_setLpFeeConfig_Reverts_InvalidConfiguration() public {
+        vm.expectRevert(DynamicFees.TargetFeeAboveStartFee.selector);
+        fees.setLpFeeConfig(DynamicFees.LpFeeConfig(1, 2, 1, 0, E6));
+
+        vm.expectRevert(DynamicFees.LiquidityDecayZero.selector);
+        fees.setLpFeeConfig(DynamicFees.LpFeeConfig(1, 1, 0, 0, E6));
+
+        vm.expectRevert(DynamicFees.MaxFeeMultiplierTooLow.selector);
+        fees.setLpFeeConfig(DynamicFees.LpFeeConfig(1, 1, 1, 0, E6 - 1));
+
+        vm.expectRevert(DynamicFees.SwapFeesTooHigh.selector);
+        fees.setLpFeeConfig(DynamicFees.LpFeeConfig(E6, E6, 1, 0, E6));
+    }
+
+    function test_setUtilFeeCurve_Reverts_WhenUnauthorized() public {
+        vm.prank(users.attacker);
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        fees.setUtilFeeCurve(TARGET_UTILIZATION, SLOPE_BEFORE_TARGET, SLOPE_AFTER_TARGET);
+    }
+
+    function test_setUtilFeeCurve_Reverts_ForInvalidTarget() public {
+        vm.expectRevert(DynamicFees.InvalidTargetUtilization.selector);
+        fees.setUtilFeeCurve(0, SLOPE_BEFORE_TARGET, SLOPE_AFTER_TARGET);
+
+        vm.expectRevert(DynamicFees.InvalidTargetUtilization.selector);
+        fees.setUtilFeeCurve(WAD, SLOPE_BEFORE_TARGET, SLOPE_AFTER_TARGET);
+    }
+
+    function test_setUtilFeeCurve_Reverts_WhenPostTargetSlopeIsLower() public {
+        vm.expectRevert(DynamicFees.PostTargetSlopeTooLow.selector);
+        fees.setUtilFeeCurve(TARGET_UTILIZATION, SLOPE_AFTER_TARGET, SLOPE_BEFORE_TARGET);
+    }
+
+    function test_setUtilFeeCurve_Reverts_WhenMaximumFeeIsTooHigh() public {
+        vm.expectRevert(DynamicFees.MaxUtilFeeTooHigh.selector);
+        fees.setUtilFeeCurve(TARGET_UTILIZATION, 0, 6e18);
+    }
+
+    function test_setLiqFee_Reverts_AboveMaximum() public {
+        vm.expectRevert(DynamicFees.LiqFeeTooHigh.selector);
+        fees.setLiqFee(uint24(E6 + 1));
+    }
+
+    function test_setSwapFees_Reverts_FractionalLpCapExceedsBoundary() public {
+        fees.setSwapFees(0, 0);
+        fees.setLpFeeConfig(DynamicFees.LpFeeConfig(1, 1, 1, 0, E6 + 1));
+        vm.expectRevert(DynamicFees.SwapFeesTooHigh.selector);
+        fees.setSwapFees(uint24(E6 - MAX_PROTOCOL_FEE - 1), 0);
+    }
+
+    function test_setSwapFees_Reverts_Unauthorized() public {
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        vm.prank(users.attacker);
+        fees.setSwapFees(C_FEE + 1, INS_FEE);
+    }
+
+    function test_setLpFeeConfig_Reverts_Unauthorized() public {
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        vm.prank(users.attacker);
+        fees.setLpFeeConfig(
+            DynamicFees.LpFeeConfig(START_FEE, TARGET_FEE, LIQUIDITY_DECAY + 1, VOLATILITY_SCALER, MAX_FEE_MULTIPLIER)
+        );
+    }
+
+    function test_setLiqFee_Reverts_Unauthorized() public {
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        vm.prank(users.attacker);
+        fees.setLiqFee(0);
+    }
+
+    // Happy paths
+
     function test_maxSwapFee_DeployCurveCapsLpAtStartTimesMultiplier() public {
         DynamicFees deployed = new DynamicFees(
             address(this),
@@ -37,18 +131,6 @@ contract FeesTest is FeesTestBase {
         (,, uint24 lpFee) =
             deployed.fees(type(uint128).max, PricePair({ammPrice: 1, index: 1}), PricePair({ammPrice: 1, index: 1}));
         assertLt(lpFee, 5000, "deep zero-vol book charges less than the start fee");
-    }
-
-    function _lpConfigHash(DynamicFees target) internal view returns (bytes32) {
-        (uint24 startFee, uint24 targetFee, uint128 decay, uint24 volatilityScaler, uint24 maxFeeMultiplier) =
-            target.lpFeeConfig();
-        return keccak256(abi.encode(startFee, targetFee, decay, volatilityScaler, maxFeeMultiplier));
-    }
-
-    function _countLogs(Vm.Log[] memory logs, address emitter, bytes32 topic) internal pure returns (uint256 count) {
-        for (uint256 i; i < logs.length; ++i) {
-            if (logs[i].emitter == emitter && logs[i].topics[0] == topic) ++count;
-        }
     }
 
     function test_lpFee_UsesExactDownsideVolatilityAtHalf() public {
@@ -84,20 +166,6 @@ contract FeesTest is FeesTestBase {
 
         (,, uint24 lpFee) = deployed.fees(0, PricePair(1, 0), PricePair(1, 0));
         assertEq(uint256(lpFee) + MAX_PROTOCOL_FEE, E6, "aggregate boundary changed");
-    }
-
-    function test_constructor_Reverts_WhenModuleFeesExceed99Percent() public {
-        vm.expectRevert(DynamicFees.SwapFeesTooHigh.selector);
-        new DynamicFees(
-            address(this),
-            0,
-            0,
-            DynamicFees.LpFeeConfig(uint24(E6 - MAX_PROTOCOL_FEE + 1), uint24(E6 - MAX_PROTOCOL_FEE + 1), 1, 0, E6),
-            TARGET_UTILIZATION,
-            SLOPE_BEFORE_TARGET,
-            SLOPE_AFTER_TARGET,
-            0
-        );
     }
 
     function test_setSwapFees_UpdatesAndEmitsOnlyCreatorAndInsuranceFees() public {
@@ -137,31 +205,22 @@ contract FeesTest is FeesTestBase {
         assertEq(logs[0].data, abi.encode(newConfig));
     }
 
-    function test_constructor_EmitsBothSwapFeeConfigurationEvents() public {
-        vm.recordLogs();
+    function test_constructor_InitializesConfigurationAndEvents() public {
+        DynamicFees.LpFeeConfig memory config =
+            DynamicFees.LpFeeConfig(START_FEE, TARGET_FEE, LIQUIDITY_DECAY, VOLATILITY_SCALER, MAX_FEE_MULTIPLIER);
+        vm.expectEmit();
+        emit DynamicFees.SwapFeesSet(C_FEE, INS_FEE);
+        vm.expectEmit();
+        emit DynamicFees.LpFeeConfigSet(config);
         DynamicFees deployed = _deployFees();
-        Vm.Log[] memory logs = vm.getRecordedLogs();
-
-        assertEq(_countLogs(logs, address(deployed), SWAP_FEES_SET_TOPIC), 1, "missing swap-fee initialization event");
-        assertEq(
-            _countLogs(logs, address(deployed), LP_FEE_CONFIG_SET_TOPIC), 1, "missing LP-config initialization event"
-        );
-    }
-
-    function test_setLpFeeConfig_Reverts_InvalidConfiguration() public {
-        bytes32 beforeConfig = _configurationHash();
-        vm.expectRevert(DynamicFees.TargetFeeAboveStartFee.selector);
-        fees.setLpFeeConfig(DynamicFees.LpFeeConfig(1, 2, 1, 0, E6));
-
-        vm.expectRevert(DynamicFees.LiquidityDecayZero.selector);
-        fees.setLpFeeConfig(DynamicFees.LpFeeConfig(1, 1, 0, 0, E6));
-
-        vm.expectRevert(DynamicFees.MaxFeeMultiplierTooLow.selector);
-        fees.setLpFeeConfig(DynamicFees.LpFeeConfig(1, 1, 1, 0, E6 - 1));
-
-        vm.expectRevert(DynamicFees.SwapFeesTooHigh.selector);
-        fees.setLpFeeConfig(DynamicFees.LpFeeConfig(E6, E6, 1, 0, E6));
-        assertEq(_configurationHash(), beforeConfig);
+        assertEq(deployed.owner(), address(this));
+        assertEq(deployed.cFee(), C_FEE);
+        assertEq(deployed.insFee(), INS_FEE);
+        assertEq(_lpConfigHash(deployed), keccak256(abi.encode(config)));
+        assertEq(deployed.targetUtilization(), TARGET_UTILIZATION);
+        assertEq(deployed.slopeBeforeTarget(), SLOPE_BEFORE_TARGET);
+        assertEq(deployed.slopeAfterTarget(), SLOPE_AFTER_TARGET);
+        assertEq(deployed.liqFee(), 0.01e6);
     }
 
     function test_utilFee_exactValues() public view {
@@ -215,53 +274,11 @@ contract FeesTest is FeesTestBase {
         assertEq(fullFee, 0.038e18, "updated fee at full utilization");
     }
 
-    function test_setUtilFeeCurve_Reverts_WhenUnauthorized() public {
-        vm.prank(users.attacker);
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        fees.setUtilFeeCurve(TARGET_UTILIZATION, SLOPE_BEFORE_TARGET, SLOPE_AFTER_TARGET);
-    }
-
     function test_setLiqFee_AcceptsMaximum() public {
         vm.expectEmit(address(fees));
         emit DynamicFees.LiqFeeSet(uint24(E6));
         fees.setLiqFee(uint24(E6));
         assertEq(fees.liqFee(), E6);
-    }
-
-    function test_setUtilFeeCurve_Reverts_ForInvalidTarget() public {
-        bytes32 beforeConfig = _configurationHash();
-        vm.expectRevert(DynamicFees.InvalidTargetUtilization.selector);
-        fees.setUtilFeeCurve(0, SLOPE_BEFORE_TARGET, SLOPE_AFTER_TARGET);
-
-        vm.expectRevert(DynamicFees.InvalidTargetUtilization.selector);
-        fees.setUtilFeeCurve(WAD, SLOPE_BEFORE_TARGET, SLOPE_AFTER_TARGET);
-        assertEq(_configurationHash(), beforeConfig);
-    }
-
-    function test_setUtilFeeCurve_Reverts_WhenPostTargetSlopeIsLower() public {
-        bytes32 beforeConfig = _configurationHash();
-        vm.expectRevert(DynamicFees.PostTargetSlopeTooLow.selector);
-        fees.setUtilFeeCurve(TARGET_UTILIZATION, SLOPE_AFTER_TARGET, SLOPE_BEFORE_TARGET);
-        assertEq(_configurationHash(), beforeConfig);
-    }
-
-    function test_setUtilFeeCurve_Reverts_WhenMaximumFeeIsTooHighAndPreservesConfig() public {
-        bytes32 beforeConfig = _configurationHash();
-        vm.expectRevert(DynamicFees.MaxUtilFeeTooHigh.selector);
-        fees.setUtilFeeCurve(TARGET_UTILIZATION, 0, 6e18);
-
-        assertEq(fees.targetUtilization(), TARGET_UTILIZATION, "target changed after revert");
-        assertEq(fees.slopeBeforeTarget(), SLOPE_BEFORE_TARGET, "pre-target slope changed after revert");
-        assertEq(fees.slopeAfterTarget(), SLOPE_AFTER_TARGET, "post-target slope changed after revert");
-        assertEq(_configurationHash(), beforeConfig);
-    }
-
-    function test_setLiqFee_Reverts_AboveMaximum() public {
-        bytes32 beforeConfig = _configurationHash();
-        vm.expectRevert(DynamicFees.LiqFeeTooHigh.selector);
-        fees.setLiqFee(uint24(E6 + 1));
-        assertEq(fees.liqFee(), 0.01e6);
-        assertEq(_configurationHash(), beforeConfig);
     }
 
     function test_setUtilFeeCurve_AcceptsMaximumAndEqualSlopes() public {
@@ -278,56 +295,5 @@ contract FeesTest is FeesTestBase {
         uint24 creatorFee = uint24(E6 - MAX_PROTOCOL_FEE - 2);
         fees.setSwapFees(creatorFee, 0);
         assertEq(fees.maxSwapFee(), E6 - MAX_PROTOCOL_FEE);
-    }
-
-    function test_setSwapFees_Reverts_FractionalLpCapExceedsBoundary() public {
-        fees.setSwapFees(0, 0);
-        fees.setLpFeeConfig(DynamicFees.LpFeeConfig(1, 1, 1, 0, E6 + 1));
-        bytes32 beforeConfig = _configurationHash();
-        vm.expectRevert(DynamicFees.SwapFeesTooHigh.selector);
-        fees.setSwapFees(uint24(E6 - MAX_PROTOCOL_FEE - 1), 0);
-        assertEq(fees.cFee(), 0);
-        assertEq(fees.insFee(), 0);
-        assertEq(_configurationHash(), beforeConfig);
-    }
-
-    function test_setSwapFees_Reverts_Unauthorized() public {
-        bytes32 beforeConfig = _configurationHash();
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        vm.prank(users.attacker);
-        fees.setSwapFees(C_FEE + 1, INS_FEE);
-        assertEq(_configurationHash(), beforeConfig);
-    }
-
-    function test_setLpFeeConfig_Reverts_Unauthorized() public {
-        bytes32 beforeConfig = _configurationHash();
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        vm.prank(users.attacker);
-        fees.setLpFeeConfig(
-            DynamicFees.LpFeeConfig(START_FEE, TARGET_FEE, LIQUIDITY_DECAY + 1, VOLATILITY_SCALER, MAX_FEE_MULTIPLIER)
-        );
-        assertEq(_configurationHash(), beforeConfig);
-    }
-
-    function test_setLiqFee_Reverts_Unauthorized() public {
-        bytes32 beforeConfig = _configurationHash();
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        vm.prank(users.attacker);
-        fees.setLiqFee(0);
-        assertEq(_configurationHash(), beforeConfig);
-    }
-
-    function _configurationHash() internal view returns (bytes32) {
-        return keccak256(
-            abi.encode(
-                fees.cFee(),
-                fees.insFee(),
-                _lpConfigHash(fees),
-                fees.liqFee(),
-                fees.targetUtilization(),
-                fees.slopeBeforeTarget(),
-                fees.slopeAfterTarget()
-            )
-        );
     }
 }

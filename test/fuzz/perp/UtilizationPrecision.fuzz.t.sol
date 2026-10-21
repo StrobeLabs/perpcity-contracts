@@ -10,6 +10,8 @@ contract UtilizationPrecisionFuzzTest is BaseFuzz, UtilizationPrecisionBase {
         UtilizationPrecisionBase.setUp();
     }
 
+    // Happy paths
+
     function testFuzz_utilization_BucketsFollowTheRule(uint256 longSize, uint256 shortSize, uint256 bound_) public {
         _maker();
         _taker(int256(bound(longSize, 1, 0.5e6)));

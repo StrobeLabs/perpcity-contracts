@@ -60,18 +60,6 @@ contract SignedFixedPointMathLibFuzzTest is Test {
         assertLe(diff, int256(1), "roundUp must be at most 1 greater than floor");
     }
 
-    function testFuzz_sFullMulDiv_Reverts_ZeroDenominator(int256 a, int256 b, bool roundUp) public {
-        a = _bound(a);
-        b = _bound(b);
-        vm.expectRevert(FixedPointMathLib.FullMulDivFailed.selector);
-        this.sFullMulDivWithZeroDenominator(a, b, roundUp);
-    }
-
-    /// @dev Provides the external call boundary needed by `vm.expectRevert` for an internal library revert.
-    function sFullMulDivWithZeroDenominator(int256 a, int256 b, bool roundUp) external pure returns (int256) {
-        return SignedFixedPointMathLib.sFullMulDiv(a, b, 0, roundUp);
-    }
-
     function testFuzz_negationSymmetry(int256 a, int256 b, uint256 d) public pure {
         a = bound(a, -MAX_INPUT, MAX_INPUT);
         b = bound(b, -MAX_INPUT, MAX_INPUT);

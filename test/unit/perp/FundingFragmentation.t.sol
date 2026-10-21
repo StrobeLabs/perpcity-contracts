@@ -3,20 +3,8 @@ pragma solidity 0.8.30;
 
 import {Base} from "../../Base.sol";
 import {Perp} from "src/Perp.sol";
-import {IFunding} from "src/interfaces/modules/IFunding.sol";
-import {PricePair, OpenMakerParams} from "src/libraries/Structs.sol";
-
-contract FixedFragmentationFunding is IFunding {
-    int88 internal immutable rate;
-
-    constructor(int88 rate_) {
-        rate = rate_;
-    }
-
-    function funding(PricePair memory, PricePair memory, uint256) external view returns (int88) {
-        return rate;
-    }
-}
+import {SettableFunding} from "../../utils/PerpTestModules.sol";
+import {OpenMakerParams} from "src/libraries/Structs.sol";
 
 /// @dev Regression coverage for independently rounded V4 maker principal. Before the fractional
 /// funding ledger, each fragment could retain an unfunded base atom and turn it into a funding claim.
@@ -26,6 +14,7 @@ contract FundingFragmentationTest is Base {
     uint128 internal constant FRAGMENT_MARGIN = 100e6;
     int88 internal constant LARGE_FUNDING_RATE = 1e24;
 
+    SettableFunding internal fixedFunding;
     Perp internal consolidated;
     Perp internal fragmented;
     uint256 internal consolidatedId;
@@ -33,6 +22,8 @@ contract FundingFragmentationTest is Base {
 
     function setUp() public override {
         super.setUp();
+        fixedFunding = new SettableFunding();
+        modules.funding = fixedFunding;
         consolidated = createPerp(modules);
         fragmented = createPerp(modules);
 
@@ -42,6 +33,8 @@ contract FundingFragmentationTest is Base {
             fragmentedIds.push(_openMaker(fragmented, FRAGMENT_LIQUIDITY, FRAGMENT_MARGIN));
         }
     }
+
+    // Happy paths
 
     function test_fragmentedMakerFundingCannotCreateClaims_positiveFunding() public {
         _assertFundingCovered(LARGE_FUNDING_RATE);
@@ -59,15 +52,18 @@ contract FundingFragmentationTest is Base {
         _assertSwapFundingCovered(-LARGE_FUNDING_RATE);
     }
 
+    // Helpers
+
     function _assertFundingCovered(int88 rate) internal {
-        IFunding consolidatedFundingModule = new FixedFragmentationFunding(rate);
-        IFunding fragmentedFundingModule = new FixedFragmentationFunding(rate);
-        vm.prank(address(marketGovernor));
-        consolidated.setFundingModule(consolidatedFundingModule);
-        vm.prank(address(marketGovernor));
-        fragmented.setFundingModule(fragmentedFundingModule);
+        fixedFunding.setRate(rate);
+        consolidated.touch();
+        fragmented.touch();
 
         skip(1 days);
+        consolidated.touch();
+        fragmented.touch();
+        assertNotEq(consolidated.cumulatives().fundingX96, 0, "funding interval must be accrued");
+        assertNotEq(fragmented.cumulatives().fundingX96, 0, "funding interval must be accrued");
 
         int256 consolidatedFunding = consolidated.previewPosition(consolidatedId).pendingFunding;
         int256 fragmentedFunding;
@@ -84,15 +80,18 @@ contract FundingFragmentationTest is Base {
         uint256 consolidatedTakerId = openTaker(consolidated, taker1Params());
         uint256 fragmentedTakerId = openTaker(fragmented, taker1Params());
 
-        IFunding consolidatedFundingModule = new FixedFragmentationFunding(rate);
-        IFunding fragmentedFundingModule = new FixedFragmentationFunding(rate);
-        vm.prank(address(marketGovernor));
-        consolidated.setFundingModule(consolidatedFundingModule);
-        vm.prank(address(marketGovernor));
-        fragmented.setFundingModule(fragmentedFundingModule);
+        fixedFunding.setRate(rate);
+        consolidated.touch();
+        fragmented.touch();
 
         skip(1 days);
+        consolidated.touch();
+        fragmented.touch();
+        assertNotEq(consolidated.cumulatives().fundingX96, 0, "funding interval must be accrued");
+        assertNotEq(fragmented.cumulatives().fundingX96, 0, "funding interval must be accrued");
 
+        assertNotEq(consolidated.previewPosition(consolidatedTakerId).pendingFunding, 0, "taker funds its raw exposure");
+        assertNotEq(fragmented.previewPosition(fragmentedTakerId).pendingFunding, 0, "taker funds its raw exposure");
         int256 consolidatedFunding = consolidated.previewPosition(consolidatedId).pendingFunding
             + consolidated.previewPosition(consolidatedTakerId).pendingFunding;
         int256 fragmentedFunding = fragmented.previewPosition(fragmentedTakerId).pendingFunding;

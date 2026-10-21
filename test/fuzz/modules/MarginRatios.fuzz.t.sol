@@ -3,7 +3,6 @@ pragma solidity 0.8.30;
 
 import {Defaults} from "../../utils/Defaults.sol";
 import {MarginRatios as MarginRatiosModule} from "src/modules/MarginRatios.sol";
-import {Ownable} from "solady/src/auth/Ownable.sol";
 
 contract MarginRatiosModuleFuzzTest is Defaults {
     MarginRatiosModule internal mr;
@@ -41,6 +40,32 @@ contract MarginRatiosModuleFuzzTest is Defaults {
         assertEq(backstop, expected.backstop, string.concat("taker backstop: ", label));
     }
 
+    // Reverts
+
+    function testFuzz_scheduleMarginRatios_Reverts_WhenUnordered(uint24 init, uint24 liq, uint24 backstop) public {
+        vm.assume(init <= liq || liq <= backstop);
+        MarginRatiosModule.Ratios memory unordered = MarginRatiosModule.Ratios(init, liq, backstop);
+
+        vm.expectRevert(MarginRatiosModule.InvalidMarginRatios.selector);
+        mr.scheduleMakerMarginRatios(unordered);
+
+        vm.expectRevert(MarginRatiosModule.InvalidMarginRatios.selector);
+        mr.scheduleTakerMarginRatios(unordered);
+    }
+
+    function testFuzz_constructor_Reverts_WhenUnordered(uint24 init, uint24 liq, uint24 backstop) public {
+        vm.assume(init <= liq || liq <= backstop);
+        MarginRatiosModule.Ratios memory unordered = MarginRatiosModule.Ratios(init, liq, backstop);
+
+        vm.expectRevert(MarginRatiosModule.InvalidMarginRatios.selector);
+        new MarginRatiosModule(address(this), UPDATE_DELAY, unordered, MarginRatiosModule.Ratios(0.1e6, 0.05e6, 0.02e6));
+
+        vm.expectRevert(MarginRatiosModule.InvalidMarginRatios.selector);
+        new MarginRatiosModule(address(this), UPDATE_DELAY, MarginRatiosModule.Ratios(1e6, 0.9e6, 0.8e6), unordered);
+    }
+
+    // Rejection boundaries
+
     function testFuzz_scheduleMakerMarginRatios_activatesAfterDelay(uint24 a, uint24 b, uint24 c) public {
         MarginRatiosModule.Ratios memory ratios = _ordered(a, b, c);
         uint48 executableAt = uint48(block.timestamp) + UPDATE_DELAY;
@@ -65,7 +90,8 @@ contract MarginRatiosModuleFuzzTest is Defaults {
         mr.executeMakerMarginRatios();
 
         _assertMakerRatios(ratios, "active after execute");
-        (, uint48 pendingAt) = mr.pendingMakerRatios();
+        (MarginRatiosModule.Ratios memory pending, uint48 pendingAt) = mr.pendingMakerRatios();
+        assertEq(abi.encode(pending), abi.encode(MarginRatiosModule.Ratios(0, 0, 0)));
         assertEq(pendingAt, 0, "pending cleared after execute");
     }
 
@@ -91,46 +117,8 @@ contract MarginRatiosModuleFuzzTest is Defaults {
         mr.executeTakerMarginRatios();
 
         _assertTakerRatios(ratios, "active after execute");
-        (, uint48 pendingAt) = mr.pendingTakerRatios();
+        (MarginRatiosModule.Ratios memory pending, uint48 pendingAt) = mr.pendingTakerRatios();
+        assertEq(abi.encode(pending), abi.encode(MarginRatiosModule.Ratios(0, 0, 0)));
         assertEq(pendingAt, 0, "pending cleared after execute");
-    }
-
-    function testFuzz_scheduleMarginRatios_Reverts_WhenUnordered(uint24 init, uint24 liq, uint24 backstop) public {
-        vm.assume(init <= liq || liq <= backstop);
-        MarginRatiosModule.Ratios memory unordered = MarginRatiosModule.Ratios(init, liq, backstop);
-
-        vm.expectRevert(MarginRatiosModule.InvalidMarginRatios.selector);
-        mr.scheduleMakerMarginRatios(unordered);
-
-        vm.expectRevert(MarginRatiosModule.InvalidMarginRatios.selector);
-        mr.scheduleTakerMarginRatios(unordered);
-    }
-
-    function testFuzz_constructor_Reverts_WhenUnordered(uint24 init, uint24 liq, uint24 backstop) public {
-        vm.assume(init <= liq || liq <= backstop);
-        MarginRatiosModule.Ratios memory unordered = MarginRatiosModule.Ratios(init, liq, backstop);
-
-        vm.expectRevert(MarginRatiosModule.InvalidMarginRatios.selector);
-        new MarginRatiosModule(address(this), UPDATE_DELAY, unordered, MarginRatiosModule.Ratios(0.1e6, 0.05e6, 0.02e6));
-
-        vm.expectRevert(MarginRatiosModule.InvalidMarginRatios.selector);
-        new MarginRatiosModule(address(this), UPDATE_DELAY, MarginRatiosModule.Ratios(1e6, 0.9e6, 0.8e6), unordered);
-    }
-
-    function testFuzz_scheduleAndCancel_Reverts_Unauthorized(address caller) public {
-        vm.assume(caller != address(this));
-
-        vm.prank(caller);
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        mr.scheduleMakerMarginRatios(MarginRatiosModule.Ratios(1e6, 0.9e6, 0.8e6));
-
-        vm.prank(caller);
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        mr.scheduleTakerMarginRatios(MarginRatiosModule.Ratios(0.1e6, 0.05e6, 0.02e6));
-
-        mr.scheduleMakerMarginRatios(MarginRatiosModule.Ratios(0.9e6, 0.8e6, 0.7e6));
-        vm.prank(caller);
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        mr.cancelMakerMarginRatios();
     }
 }

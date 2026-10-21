@@ -5,34 +5,15 @@ import {Test} from "forge-std/Test.sol";
 import {Cumulatives, Maker, MakerFunding, PerpStorage, Position, TickInfo} from "src/libraries/Structs.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
 import {SignedFixedPointMathLib} from "src/libraries/SignedFixedPointMathLib.sol";
-import {Q96, Q192} from "src/libraries/Constants.sol";
+import {Q96, Q128, Q192} from "src/libraries/Constants.sol";
+import {toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 
-contract PerpFundingMathTest is Test {
+contract PerpLogicFundingMathTest is Test {
     using SignedFixedPointMathLib for int256;
     PerpStorage internal s;
 
-    function test_makerFundingAccrued_BelowRangeScalesWithLiquidity() public pure {
-        uint128 liquidity = 1e18;
-        uint160 sqrtPriceLower = TickMath.getSqrtPriceAtTick(0);
-        uint160 sqrtPriceUpper = TickMath.getSqrtPriceAtTick(60);
-        Cumulatives memory cumls;
-        Position memory pos;
-        Maker memory maker;
-        maker.liquidity = liquidity;
-        MakerFunding memory makerFunding;
-        makerFunding.belowX96 = int256(Q96);
-
-        int256 inventoryBelowX96 =
-            int256(uint256(liquidity)) * (int256(Q192 / sqrtPriceLower) - int256(Q192 / sqrtPriceUpper));
-        int256 expected = inventoryBelowX96.sFullMulDiv(int256(Q96), Q192, true);
-
-        assertEq(
-            PerpLogic.makerFundingAccrued(cumls, pos, maker, makerFunding, sqrtPriceLower, sqrtPriceUpper),
-            expected,
-            "below-range funding must scale with liquidity"
-        );
-    }
+    // Happy paths
 
     function test_makerCumlFunding_ReconstructsBelowAndAtUpper() public {
         int24 lowerTick = 0;
@@ -56,11 +37,35 @@ contract PerpFundingMathTest is Test {
             "below range"
         );
         _assertMakerFunding(
+            PerpLogic.makerCumlFunding(s, cumls, lowerTick, upperTick, lowerTick, sqrtPriceUpper),
+            MakerFunding(2 * q96, 7 * q192 - 4 * q96 * inverseSqrtUpper),
+            "at lower boundary"
+        );
+        _assertMakerFunding(
             PerpLogic.makerCumlFunding(s, cumls, lowerTick, upperTick, upperTick, sqrtPriceUpper),
             MakerFunding(2 * q96, 4 * q192 - 3 * q96 * inverseSqrtUpper),
             "at upper boundary"
         );
     }
+
+    function test_makerFundingAccrued_BaseAndCorrectionRoundTowardPayer() public pure {
+        Cumulatives memory cumls;
+        Position memory pos;
+        Maker memory maker;
+        maker.liquidity = 3;
+        pos.delta = toBalanceDelta(3, 0);
+        pos.lastCumlFundingX96 = 7;
+        maker.lastFundingCorrectionX128 = 11;
+        MakerFunding memory checkpoint;
+        cumls.fundingX96 = 7 + int256(Q96 / 2);
+        cumls.fundingCorrectionX128 = 11 + int256(Q128 / 2);
+        assertEq(PerpLogic.makerFundingAccrued(cumls, pos, maker, checkpoint, uint160(Q96), uint160(Q96)), 4);
+        cumls.fundingX96 = 7 - int256(Q96 / 2);
+        cumls.fundingCorrectionX128 = 11 - int256(Q128 / 2);
+        assertEq(PerpLogic.makerFundingAccrued(cumls, pos, maker, checkpoint, uint160(Q96), uint160(Q96)), -2);
+    }
+
+    // Helpers
 
     function _assertMakerFunding(MakerFunding memory actual, MakerFunding memory expected, string memory context)
         internal

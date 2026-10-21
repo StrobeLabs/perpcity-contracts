@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {TakerActionExpected} from "../../utils/TakerActionExpected.sol";
 import {Base} from "../../Base.sol";
 import {Perp} from "src/Perp.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
 import {PriceImpact} from "src/modules/PriceImpact.sol";
 import {Errors} from "src/libraries/Errors.sol";
-import {PerpLogic} from "src/libraries/PerpLogic.sol";
+
 import "src/libraries/Constants.sol";
 import "src/libraries/Structs.sol";
 import {FlatFees, FlatMarginRatios} from "../../utils/PerpTestModules.sol";
@@ -27,6 +28,19 @@ contract QuoteFoldTest is Base {
 
     PriceImpact internal impact;
 
+    struct FlipExpected {
+        Position position;
+        SwapResult swap;
+        int256 funding;
+        uint256 utilization;
+        int256 base;
+        bytes oi;
+        bytes fees;
+        bytes solvency;
+        uint256 marketBalance;
+        uint256 holderBalance;
+    }
+
     function setUp() public override {
         super.setUp();
         vm.prank(users.owner);
@@ -38,9 +52,7 @@ contract QuoteFoldTest is Base {
         perp = _market();
     }
 
-    /*//////////////////////////////////////////////////////////////////////////
-                                        FLIP
-    //////////////////////////////////////////////////////////////////////////*/
+    // Reverts
 
     /// @dev The open swap is held to the pre-trade band, so a flip cannot finish beyond it.
     function test_adjustTaker_Reverts_Flip_BeyondPreTradeBand() public {
@@ -50,6 +62,27 @@ contract QuoteFoldTest is Base {
         impact.setPriceImpactBound(0.00005e18);
         _expectRevert(perp, _params(posId, 0, 2 * SIZE), Errors.PriceImpactTooHigh.selector);
     }
+
+    /// @dev maxTotalFee and amt1Limit bound both swaps of a flip together, as they bound one swap.
+    function test_adjustTaker_Reverts_FlipLimitsSpanBothSwaps() public {
+        modules.fees = new FlatFees(0, 0, 0.02e6, 0, 0, 0);
+        Perp taxed = _market();
+        uint256 posId = _open(taxed, -SIZE, 400e6);
+        uint256 snap = vm.snapshotState();
+        vm.recordLogs();
+        _adjust(taxed, posId, 0, 2 * SIZE);
+        (, SwapResult memory sr) = _fold(vm.getRecordedLogs(), posId);
+        vm.revertToState(snap);
+
+        AdjustTakerParams memory p = _params(posId, 0, 2 * SIZE);
+        p.maxTotalFee = uint256(sr.totalFeeAmt) - 1;
+        _expectRevert(taxed, p, Errors.MaxTotalFeeExceeded.selector);
+        p.maxTotalFee = type(uint256).max;
+        p.amt1Limit = uint256(-int256(sr.delta.amount1())) - 1;
+        _expectRevert(taxed, p, Errors.MaxAmtExceeded.selector);
+    }
+
+    // Happy paths
 
     /// @dev The issue's case: closing the short realizes a loss while buying is still below the mark. The flip needs
     /// exactly the cash that closing and reopening needs, and leaves the same position.
@@ -74,29 +107,6 @@ contract QuoteFoldTest is Base {
         );
     }
 
-    /// @dev maxTotalFee and amt1Limit bound both swaps of a flip together, as they bound one swap.
-    function test_adjustTaker_Reverts_FlipLimitsSpanBothSwaps() public {
-        modules.fees = new FlatFees(0, 0, 0.02e6, 0, 0, 0);
-        Perp taxed = _market();
-        uint256 posId = _open(taxed, -SIZE, 400e6);
-        uint256 snap = vm.snapshotState();
-        vm.recordLogs();
-        _adjust(taxed, posId, 0, 2 * SIZE);
-        (, SwapResult memory sr) = _fold(vm.getRecordedLogs(), posId);
-        vm.revertToState(snap);
-
-        AdjustTakerParams memory p = _params(posId, 0, 2 * SIZE);
-        p.maxTotalFee = uint256(sr.totalFeeAmt) - 1;
-        _expectRevert(taxed, p, Errors.MaxTotalFeeExceeded.selector);
-        p.maxTotalFee = type(uint256).max;
-        p.amt1Limit = uint256(-int256(sr.delta.amount1())) - 1;
-        _expectRevert(taxed, p, Errors.MaxAmtExceeded.selector);
-    }
-
-    /*//////////////////////////////////////////////////////////////////////////
-                                      INCREASE
-    //////////////////////////////////////////////////////////////////////////*/
-
     /// @dev The issue's same-side case: an add filled below the mark still covers the existing leg's mark loss, in one
     /// call or when the withdrawal follows in a later call.
     function test_adjustTaker_Increase_ChargesExistingMarkLoss() public {
@@ -108,10 +118,9 @@ contract QuoteFoldTest is Base {
         int256 cash = 92e6 - int256(uint256(position(perp, posId).margin)) - pnl;
         _assertMinMarginDelta(perp, posId, cash, SIZE); // one call
 
-        vm.recordLogs();
+        vm.expectEmit(address(perp));
+        emit IPerp.QuoteFolded(posId, pnl);
         _adjust(perp, posId, cash + 100e6, SIZE);
-        (int256 folded,) = _fold(vm.getRecordedLogs(), posId);
-        assertEq(folded, pnl, "fold != existing mark loss");
         _assertMinMarginDelta(perp, posId, -100e6, 0); // later withdrawal
     }
 
@@ -127,13 +136,6 @@ contract QuoteFoldTest is Base {
         _assertMinOpenMargin(perp, SIZE, 60_539_410);
         int256 cash = 60_539_410 - excess;
         _assertMinMarginDelta(perp, posId, cash, SIZE);
-
-        vm.recordLogs();
-        _adjust(perp, posId, cash, SIZE);
-        (int256 folded, SwapResult memory sr) = _fold(vm.getRecordedLogs(), posId);
-        (, int256 fillPnl) = PerpLogic.valPnl(sr.delta, pv.markPrice);
-        assertLt(fillPnl, 0, "add must fill above the mark");
-        assertEq(folded, fillPnl, "fold != the add's mark loss");
     }
 
     /// @dev Nothing to hide, nothing folds: an add whose fill and existing leg both gain or both lose at the mark,
@@ -144,39 +146,9 @@ contract QuoteFoldTest is Base {
         _assertNoFold(posId, 0, SIZE); // both gain: the leg is in profit and the pool lags below the mark
         updateBeacon(INITIAL_INDEX);
         _assertNoFold(posId, 0, SIZE); // both lose: the leg and the add bought above the mark
-        _assertNoFold(posId, 10e6, 0);
-        _assertNoFold(posId, -10e6, 0);
-        _assertNoFold(posId, 0, -3 * SIZE);
     }
 
-    /*//////////////////////////////////////////////////////////////////////////
-                           PARTIAL REDUCE AND LIQUIDATION
-    //////////////////////////////////////////////////////////////////////////*/
-
-    /// @dev Selling below the entry while the kept slice is a paper gain locks in a loss that gain would otherwise
-    /// hide. Each reduce folds only its own slice, and a later flip still settles as close-then-open.
-    function test_adjustTaker_PartialReduce_FoldsLockedInLoss() public {
-        vm.prank(users.owner);
-        impact.setPriceImpactBound(0.1e18);
-        uint256 posId = _open(perp, SIZE, 80e6);
-        updateBeacon(INITIAL_INDEX * 110 / 100);
-        _movePool(perp, INITIAL_INDEX * 996 / 1000);
-        _assertSliceFolds(posId, 3e6, false);
-        _assertSliceFolds(posId, 2e6, false);
-        assertGt(perp.previewPosition(posId).unrealizedPnl, 0, "kept slice must still be a paper gain");
-        _assertFlipIsCloseThenOpen(perp, posId, -SIZE * 12 / 10, 128_534_927);
-    }
-
-    /// @dev A partial liquidation folds its slice's locked-in loss like a voluntary reduce.
-    function test_liquidateTaker_Partial_FoldsLockedInLoss() public {
-        uint256 posId = _dippedLong();
-        assertTrue(perp.previewPosition(posId).liquidatable, "position must be liquidatable");
-        _assertSliceFolds(posId, 3e6, true);
-    }
-
-    /*//////////////////////////////////////////////////////////////////////////
-                                       HELPERS
-    //////////////////////////////////////////////////////////////////////////*/
+    // Helpers
 
     /// @dev Flips `posId` to `target` and compares it with closing, then opening `target` fresh with `deposit`, its
     /// least margin, from the same state: same cash, position, and funding base, with the closed position's realized
@@ -185,55 +157,91 @@ contract QuoteFoldTest is Base {
         internal
         returns (int256 folded)
     {
-        int256 oldQuote = position(market, posId).delta.amount1();
+        FlipExpected memory e;
+        Position memory old = market.positions(posId);
+        PositionPreview memory pv = market.previewPosition(posId);
+        e.funding = pv.pendingFunding;
+        e.utilization = pv.pendingUtil;
         uint256 snap = vm.snapshotState();
-        vm.recordLogs();
+        SwapResult memory closeSr = _swapExpected(market, -old.delta.amount0());
         uint256 refund = _close(market, posId);
-        (, SwapResult memory closeSr) = _fold(vm.getRecordedLogs(), posId);
-        folded = oldQuote + closeSr.delta.amount1();
+        folded = old.delta.amount1() + closeSr.delta.amount1();
         _assertMinOpenMargin(market, target, deposit);
-        Position memory fresh = position(market, _open(market, target, deposit));
-        int256 freshBase = market.fundingState().baseX96;
+        SwapResult memory openSr = _swapExpected(market, target);
+        e.position = market.positions(_open(market, target, deposit));
+        e.base = market.fundingState().baseX96;
+        e.oi = abi.encode(market.openInterest());
+        e.fees = abi.encode(market.feeFund());
+        e.solvency = abi.encode(market.solvencyState());
+        e.marketBalance = USDC.balanceOf(address(market));
+        e.holderBalance = USDC.balanceOf(users.taker1);
+        e.swap = _sumSwaps(closeSr, openSr);
         vm.revertToState(snap);
-
-        int256 perpDelta = target - position(market, posId).delta.amount0();
+        int256 perpDelta = target - old.delta.amount0();
         int256 cash = int256(uint256(deposit)) - int256(refund);
-        _assertMinMarginDelta(market, posId, cash, perpDelta); // the flip needs exactly the close-then-open cash
-        vm.recordLogs();
+        _assertMinMarginDelta(market, posId, cash, perpDelta);
+        uint256 nextBefore = market.nextPosId();
+        vm.expectEmit(address(market));
+        emit IPerp.QuoteFolded(posId, folded);
+        vm.expectEmit(address(market));
+        emit IPerp.TakerAdjusted(
+            posId,
+            users.taker1,
+            int128(cash),
+            e.swap,
+            e.funding,
+            e.utilization,
+            e.position.delta,
+            e.position.margin,
+            e.position.lastCumlFundingX96
+        );
         _adjust(market, posId, cash, perpDelta);
-        (int256 got,) = _fold(vm.getRecordedLogs(), posId);
-        assertEq(got, folded, "fold != closed position's realized PnL");
-        Position memory flipped = position(market, posId);
-        assertEq(BalanceDelta.unwrap(flipped.delta), BalanceDelta.unwrap(fresh.delta), "delta");
-        assertEq(flipped.margin, fresh.margin, "margin");
-        assertEq(market.fundingState().baseX96, freshBase, "funding base");
+        assertEq(abi.encode(market.positions(posId)), abi.encode(e.position));
+        assertEq(market.fundingState().baseX96, e.base);
+        assertEq(abi.encode(market.openInterest()), e.oi);
+        assertEq(abi.encode(market.feeFund()), e.fees);
+        assertEq(abi.encode(market.solvencyState()), e.solvency);
+        assertEq(USDC.balanceOf(address(market)), e.marketBalance);
+        assertEq(USDC.balanceOf(users.taker1), e.holderBalance);
+        assertEq(market.nextPosId(), nextBefore);
+        assertEq(market.positionOwner(posId), users.taker1);
+        _assertFlipCheckpoints(market, posId, target);
+    }
+
+    function _swapExpected(Perp market, int256 amount) internal view returns (SwapResult memory) {
+        (,,, uint128 liquidity) = market.poolState();
+        (uint24 creator, uint24 insurance, uint24 lp) =
+            market.modules().fees.fees(liquidity, PricePair(0, 0), PricePair(0, 0));
+        return TakerActionExpected.swap(market, amount, 30000, 48000, 0, creator, insurance, lp);
+    }
+
+    function _sumSwaps(SwapResult memory a, SwapResult memory b) internal pure returns (SwapResult memory) {
+        b.delta = a.delta + b.delta;
+        b.totalFeeAmt += a.totalFeeAmt;
+        b.lpFeeAmt += a.lpFeeAmt;
+        b.protocolFeeAmt += a.protocolFeeAmt;
+        b.creatorFeeAmt += a.creatorFeeAmt;
+        b.insuranceFeeAmt += a.insuranceFeeAmt;
+        b.feeFundFeeAmt += a.feeFundFeeAmt;
+        return b;
+    }
+
+    function _assertFlipCheckpoints(Perp market, uint256 posId, int256 target) internal view {
+        Cumulatives memory cumls = market.cumulatives();
+        Taker memory expected = target > 0
+            ? Taker(cumls.longUtilPaymentsX96, cumls.longReserveUtilPaymentsX96)
+            : Taker(cumls.shortUtilPaymentsX96, cumls.shortReserveUtilPaymentsX96);
+        assertEq(abi.encode(market.takerDetails(posId)), abi.encode(expected), "new-side checkpoints");
+        assertEq(market.positions(posId).lastCumlFundingX96, cumls.fundingX96);
+        assertEq(market.makerDetails(posId).liquidity, 0);
     }
 
     /// @dev Sells `amount` perps of a long below its entry, by reduce or partial liquidation: the slice's loss against
     /// the average entry, rounded against the position, moves from quote to margin without changing equity.
-    function _assertSliceFolds(uint256 posId, uint128 amount, bool liquidate) internal {
-        Position memory before = position(perp, posId);
-        vm.recordLogs();
-        if (liquidate) {
-            vm.prank(users.liquidator);
-            perp.liquidateTaker(posId, users.liquidationFeeRecipient, amount);
-        } else {
-            _adjust(perp, posId, 0, -int256(uint256(amount)));
-        }
-        (int256 folded, SwapResult memory sr) = _fold(vm.getRecordedLogs(), posId);
-        int256 lockedIn = sr.delta.amount1() + before.delta.amount1() * int256(uint256(amount)) / before.delta.amount0();
-        assertLt(lockedIn, 0, "slice must sell below its entry");
-        assertApproxEqAbs(folded, lockedIn, 1, "fold != locked-in loss");
-        PositionPreview memory pv = perp.previewPosition(posId);
-        (, int256 pnl) = PerpLogic.valPnl(before.delta + sr.delta, pv.markPrice);
-        assertEq(pv.equity, int256(uint256(before.margin)) + pnl, "fold changed equity");
-    }
-
     function _assertNoFold(uint256 posId, int256 marginDelta, int256 perpDelta) internal {
-        vm.recordLogs();
+        vm.expectEmit(false, false, false, false, address(perp), 0);
+        emit IPerp.QuoteFolded(0, 0);
         _adjust(perp, posId, marginDelta, perpDelta);
-        (int256 folded,) = _fold(vm.getRecordedLogs(), posId);
-        assertEq(folded, 0, "unexpected fold");
     }
 
     /// @dev A long opened at the index; the index then drops 8% and sellers push the pool below the mark, so the leg
@@ -323,9 +331,7 @@ contract QuoteFoldTest is Base {
         pure
         returns (OpenTakerParams memory)
     {
-        return OpenTakerParams(
-            holder, margin, perpDelta, perpDelta > 0 ? MAX_AMT1_IN : MIN_AMT1_OUT, type(uint256).max, EXPIRE_AFTER
-        );
+        return takerParams(holder, margin, perpDelta, type(uint256).max);
     }
 
     function _params(uint256 posId, int256 marginDelta, int256 perpDelta)

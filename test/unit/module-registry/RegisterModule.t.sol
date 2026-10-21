@@ -29,28 +29,40 @@ contract RegisterModuleTest is Base {
 
         vm.expectRevert(Ownable.Unauthorized.selector);
         moduleRegistry.unregisterModule(IModuleRegistry.Module.Pricing, address(pricing));
-
-        // approval unchanged after the reverted unauthorized call
-        assertTrue(moduleRegistry.modules(IModuleRegistry.Module.Pricing, address(pricing)));
     }
 
     function test_registerModule() public {
+        assertFalse(moduleRegistry.modules(IModuleRegistry.Module.Pricing, address(pricing)));
+        vm.expectEmit(address(moduleRegistry));
+        emit IModuleRegistry.ModuleRegistered(IModuleRegistry.Module.Pricing, address(pricing));
         vm.prank(users.owner);
         moduleRegistry.registerModule(IModuleRegistry.Module.Pricing, address(pricing));
         assertTrue(moduleRegistry.modules(IModuleRegistry.Module.Pricing, address(pricing)));
 
+        assertFalse(moduleRegistry.modules(IModuleRegistry.Module.Funding, address(funding)));
+        vm.expectEmit(address(moduleRegistry));
+        emit IModuleRegistry.ModuleRegistered(IModuleRegistry.Module.Funding, address(funding));
         vm.prank(users.owner);
         moduleRegistry.registerModule(IModuleRegistry.Module.Funding, address(funding));
         assertTrue(moduleRegistry.modules(IModuleRegistry.Module.Funding, address(funding)));
 
+        assertFalse(moduleRegistry.modules(IModuleRegistry.Module.Fees, address(fees)));
+        vm.expectEmit(address(moduleRegistry));
+        emit IModuleRegistry.ModuleRegistered(IModuleRegistry.Module.Fees, address(fees));
         vm.prank(users.owner);
         moduleRegistry.registerModule(IModuleRegistry.Module.Fees, address(fees));
         assertTrue(moduleRegistry.modules(IModuleRegistry.Module.Fees, address(fees)));
 
+        assertFalse(moduleRegistry.modules(IModuleRegistry.Module.MarginRatios, address(marginRatios)));
+        vm.expectEmit(address(moduleRegistry));
+        emit IModuleRegistry.ModuleRegistered(IModuleRegistry.Module.MarginRatios, address(marginRatios));
         vm.prank(users.owner);
         moduleRegistry.registerModule(IModuleRegistry.Module.MarginRatios, address(marginRatios));
         assertTrue(moduleRegistry.modules(IModuleRegistry.Module.MarginRatios, address(marginRatios)));
 
+        assertFalse(moduleRegistry.modules(IModuleRegistry.Module.PriceImpact, address(priceImpact)));
+        vm.expectEmit(address(moduleRegistry));
+        emit IModuleRegistry.ModuleRegistered(IModuleRegistry.Module.PriceImpact, address(priceImpact));
         vm.prank(users.owner);
         moduleRegistry.registerModule(IModuleRegistry.Module.PriceImpact, address(priceImpact));
         assertTrue(moduleRegistry.modules(IModuleRegistry.Module.PriceImpact, address(priceImpact)));

@@ -1,21 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {PhysicalCapacityTestBase} from "../../utils/PhysicalCapacityTestBase.sol";
+import {BaseFuzz} from "../BaseFuzz.sol";
+import "src/libraries/Structs.sol";
+import {WidePriceImpact} from "../../utils/PerpTestModules.sol";
 
-contract PhysicalCapacityFuzzTest is PhysicalCapacityTestBase {
-    function _pickRange(uint256 rangeSeed) internal pure returns (int24 tickLower, int24 tickUpper) {
-        uint256 choice = rangeSeed % 5;
-        if (choice == 0) return (MAKER_2_TICK_LOWER, MAKER_2_TICK_UPPER);
-        if (choice == 1) return (MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER);
-        if (choice == 2) return (33000, MAKER_2_TICK_LOWER);
-        if (choice == 3) return (MAKER_2_TICK_UPPER, 44700);
-        return (33000, 44700);
-    }
+contract PhysicalCapacityFuzzTest is BaseFuzz {
+    uint128 internal constant FUZZ_MAKER_MARGIN = 1_000e6;
+    uint128 internal constant FUZZ_TAKER_MARGIN = 50e6;
 
-    function _sub(uint256 seed, string memory tag, uint256 i) internal pure returns (uint256) {
-        return uint256(keccak256(abi.encode(seed, tag, i)));
-    }
+    // Happy paths
 
     function testFuzz_closeAllOi_afterMakerAddsAndRemovals(uint256 seed) public {
         _createWideMarket();
@@ -35,8 +29,7 @@ contract PhysicalCapacityFuzzTest is PhysicalCapacityTestBase {
         for (uint256 j; j < takerIds.length; ++j) {
             int256 size = int256(_bound(_sub(seed, "size", j), 0.01e6, 0.2e6));
             int256 perpDelta = _sub(seed, "side", j) % 2 == 0 ? size : -size;
-            takerIds[j] =
-                openTaker(_takerParams(j % 2 == 0 ? users.taker1 : users.taker2, FUZZ_TAKER_MARGIN, perpDelta));
+            takerIds[j] = openTaker(takerParams(j % 2 == 0 ? users.taker1 : users.taker2, FUZZ_TAKER_MARGIN, perpDelta));
         }
 
         for (uint256 i; i < makerCount; ++i) {
@@ -53,5 +46,50 @@ contract PhysicalCapacityFuzzTest is PhysicalCapacityTestBase {
             assertEq(perp.positionOwner(takerIds[index]), address(0), "position still open");
         }
         _assertNoOi();
+    }
+
+    // Helpers
+
+    function _pickRange(uint256 rangeSeed) internal pure returns (int24 tickLower, int24 tickUpper) {
+        uint256 choice = rangeSeed % 5;
+        if (choice == 0) return (MAKER_2_TICK_LOWER, MAKER_2_TICK_UPPER);
+        if (choice == 1) return (MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER);
+        if (choice == 2) return (33000, MAKER_2_TICK_LOWER);
+        if (choice == 3) return (MAKER_2_TICK_UPPER, 44700);
+        return (33000, 44700);
+    }
+
+    function _sub(uint256 seed, string memory tag, uint256 i) internal pure returns (uint256) {
+        return uint256(keccak256(abi.encode(seed, tag, i)));
+    }
+
+    function _createWideMarket() internal {
+        Modules memory m = modules;
+        m.priceImpact = new WidePriceImpact();
+        perp = createPerp(m);
+    }
+
+    function _openMakerAt(address holder, int24 lower, int24 upper, uint128 liquidity) internal returns (uint256) {
+        return openMaker(makerParams(holder, FUZZ_MAKER_MARGIN, lower, upper, liquidity));
+    }
+
+    function _removeMaker(uint256 posId, uint128 removed) internal {
+        AdjustMakerParams memory params = adjustMakerParams(posId, 0, -int128(removed));
+        address holder = perp.positionOwner(posId);
+        vm.prank(holder);
+        perp.adjustMaker(params);
+    }
+
+    function _closeFull(uint256 posId) internal {
+        AdjustTakerParams memory params =
+            adjustTakerParams(posId, 0, -int256(perp.positions(posId).delta.amount0()), true);
+        address holder = perp.positionOwner(posId);
+        vm.prank(holder);
+        perp.adjustTaker(params);
+    }
+
+    function _assertNoOi() internal view {
+        assertEq(perp.openInterest().long, 0);
+        assertEq(perp.openInterest().short, 0);
     }
 }

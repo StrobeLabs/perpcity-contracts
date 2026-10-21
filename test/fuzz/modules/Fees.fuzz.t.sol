@@ -3,8 +3,8 @@ pragma solidity 0.8.30;
 
 import {FeesTestBase} from "../../utils/FeesTestBase.sol";
 import {Fees as DynamicFees} from "src/modules/Fees.sol";
-import {PricePair} from "src/libraries/Structs.sol";
-import {E6, Q96, WAD, MAX_PROTOCOL_FEE} from "src/libraries/Constants.sol";
+
+import {E6, WAD, MAX_PROTOCOL_FEE} from "src/libraries/Constants.sol";
 
 contract DynamicFeesFuzzTest is FeesTestBase {
     /// @dev AMM prices are X96-scaled and pool-bounded to [1e-6 * 2^96, 1e6 * 2^96], roughly [7.9e22, 7.9e34].
@@ -18,6 +18,20 @@ contract DynamicFeesFuzzTest is FeesTestBase {
             TARGET_UTILIZATION * SLOPE_BEFORE_TARGET / WAD + (utilization - TARGET_UTILIZATION) * SLOPE_AFTER_TARGET
                 / WAD;
     }
+
+    // Reverts
+
+    function testFuzz_setSwapFees_Reverts_AboveBound(uint24 cFee, uint24 insFee) public {
+        uint256 maxLpFee = uint256(START_FEE) * MAX_FEE_MULTIPLIER / E6;
+        uint256 maxModuleFee = E6 - MAX_PROTOCOL_FEE;
+        cFee = uint24(bound(cFee, 0, maxModuleFee));
+        insFee = uint24(bound(insFee, maxModuleFee - maxLpFee < cFee ? 0 : maxModuleFee - maxLpFee - cFee + 1, E6));
+
+        vm.expectRevert(DynamicFees.SwapFeesTooHigh.selector);
+        fees.setSwapFees(cFee, insFee);
+    }
+
+    // Happy paths
 
     /// @dev With no volatility, the fee starts at startFee, decays toward targetFee, and hits the midpoint at
     /// liquidity == liquidityDecay.
@@ -56,16 +70,6 @@ contract DynamicFeesFuzzTest is FeesTestBase {
         uint24 lpFee = _lpFee(liquidity, spot, ema);
         assertLe(lpFee, maxFee, "fee above the volatility cap");
         assertLe(uint256(C_FEE) + INS_FEE + lpFee + MAX_PROTOCOL_FEE, E6, "aggregate swap fee above 100%");
-    }
-
-    function testFuzz_setSwapFees_Reverts_AboveBound(uint24 cFee, uint24 insFee) public {
-        uint256 maxLpFee = uint256(START_FEE) * MAX_FEE_MULTIPLIER / E6;
-        uint256 maxModuleFee = E6 - MAX_PROTOCOL_FEE;
-        cFee = uint24(bound(cFee, 0, maxModuleFee));
-        insFee = uint24(bound(insFee, maxModuleFee - maxLpFee < cFee ? 0 : maxModuleFee - maxLpFee - cFee + 1, E6));
-
-        vm.expectRevert(DynamicFees.SwapFeesTooHigh.selector);
-        fees.setSwapFees(cFee, insFee);
     }
 
     function testFuzz_utilFee_matchesCurveAndSidesAreIndependent(uint256 longUtil, uint256 shortUtil) public view {

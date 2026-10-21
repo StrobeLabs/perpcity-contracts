@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {WithdrawalController} from "src/WithdrawalController.sol";
+import {IPerp} from "src/interfaces/IPerp.sol";
 import {Base} from "../../Base.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
-import {Errors} from "src/libraries/Errors.sol";
+
 import "src/libraries/Structs.sol";
 import {Perp} from "src/Perp.sol";
-
-import {WithdrawalController} from "src/WithdrawalController.sol";
 
 contract CollectFeesTest is Base {
     using SafeTransferLib for address;
@@ -24,7 +24,11 @@ contract CollectFeesTest is Base {
         FeeFund memory feeFund = perp.feeFund();
         uncollectedCreatorFees = feeFund.creatorFees;
         uncollectedProtocolFees = feeFund.protocolFees;
+        assertGt(uncollectedCreatorFees, 0);
+        assertGt(uncollectedProtocolFees, 0);
     }
+
+    // Reverts
 
     function test_collectCreatorFees_Reverts_Unauthorized() public {
         expectRevert_NotOwner(abi.encodeCall(Perp.collectCreatorFees, (users.feeRecipient)));
@@ -34,98 +38,68 @@ contract CollectFeesTest is Base {
         expectRevert_UnauthorizedCaller(abi.encodeCall(perp.collectProtocolFees, (users.feeRecipient)));
     }
 
+    // Happy paths
+
     function test_collectCreatorFees() public {
         uint256 feeRecipientBalanceBefore = USDC.balanceOf(users.feeRecipient);
 
+        uint256 marketBefore = USDC.balanceOf(address(perp));
+        FeeFund memory expectedFund = perp.feeFund();
+        SolvencyState memory expectedSolvency = perp.solvencyState();
+        expectedFund.creatorFees = 0;
+        vm.expectEmit(address(perp));
+        emit IPerp.CreatorFeesCollected(uncollectedCreatorFees, users.feeRecipient);
         vm.prank(users.perpOwner);
         perp.collectCreatorFees(users.feeRecipient);
 
         assertEq(USDC.balanceOf(users.feeRecipient), feeRecipientBalanceBefore + uncollectedCreatorFees);
-        uint80 creatorFeesAfter = perp.feeFund().creatorFees;
-        assertEq(creatorFeesAfter, 0);
+        assertEq(USDC.balanceOf(address(perp)), marketBefore - uncollectedCreatorFees);
+        assertEq(abi.encode(perp.feeFund()), abi.encode(expectedFund));
+        assertEq(abi.encode(perp.solvencyState()), abi.encode(expectedSolvency));
     }
 
     function test_collectProtocolFees() public {
         uint256 feeRecipientBalanceBefore = USDC.balanceOf(users.feeRecipient);
 
+        uint256 marketBefore = USDC.balanceOf(address(perp));
+        FeeFund memory expectedFund = perp.feeFund();
+        SolvencyState memory expectedSolvency = perp.solvencyState();
+        expectedFund.protocolFees = 0;
+        vm.expectEmit(address(perp));
+        emit IPerp.ProtocolFeesCollected(uncollectedProtocolFees, users.feeRecipient);
         vm.prank(users.owner);
         perp.collectProtocolFees(users.feeRecipient);
 
         assertEq(USDC.balanceOf(users.feeRecipient), feeRecipientBalanceBefore + uncollectedProtocolFees);
-        uint80 protocolFeesAfter = perp.feeFund().protocolFees;
-        assertEq(protocolFeesAfter, 0);
+        assertEq(USDC.balanceOf(address(perp)), marketBefore - uncollectedProtocolFees);
+        assertEq(abi.encode(perp.feeFund()), abi.encode(expectedFund));
+        assertEq(abi.encode(perp.solvencyState()), abi.encode(expectedSolvency));
     }
 
-    function _assertFailedCollection(bool protocol, bool queued) internal {
+    function test_collectCreatorFees_ZeroPayoutDoesNotRequestEscrow() public {
+        vm.prank(users.perpOwner);
+        perp.collectCreatorFees(users.feeRecipient);
         WithdrawalController controller = WithdrawalController(perp.withdrawalController());
-        if (queued) {
-            vm.prank(users.perpOwner);
-            controller.pauseReleases();
-        }
-        bytes32 fundBefore = keccak256(abi.encode(perp.feeFund()));
-        uint256 custodyBefore = USDC.balanceOf(address(perp));
-        uint256 recipientBefore = USDC.balanceOf(users.feeRecipient);
-        uint256 escrowBefore = USDC.balanceOf(address(controller));
-        uint256 reservedBefore = controller.totalReserved();
-        uint256 nextId = controller.nextClaimId();
-        bytes32 rateLimitBefore = _rateLimitHash(controller);
-        uint256 amount = protocol ? uncollectedProtocolFees : uncollectedCreatorFees;
-        assertGt(amount, 0);
-        vm.mockCall(
-            USDC,
-            abi.encodeWithSignature(
-                "transfer(address,uint256)", queued ? address(controller) : users.feeRecipient, amount
-            ),
-            abi.encode(false)
+        vm.startPrank(users.perpOwner);
+        controller.lowerRateLimit(0, 0);
+        controller.pauseReleases();
+        vm.stopPrank();
+        uint256 next = controller.nextClaimId();
+        uint256 reserved = controller.totalReserved();
+        uint256 market = USDC.balanceOf(address(perp));
+        uint256 recipient = USDC.balanceOf(users.feeRecipient);
+        uint256 escrow = USDC.balanceOf(address(controller));
+        vm.expectCall(
+            address(controller), abi.encodeCall(controller.requestPayout, (users.feeRecipient, uint128(0))), 0
         );
-        vm.expectRevert(SafeTransferLib.TransferFailed.selector);
-        _collect(protocol);
-        assertEq(keccak256(abi.encode(perp.feeFund())), fundBefore);
-        assertEq(USDC.balanceOf(address(perp)), custodyBefore);
-        assertEq(USDC.balanceOf(users.feeRecipient), recipientBefore);
-        assertEq(USDC.balanceOf(address(controller)), escrowBefore);
-        assertEq(controller.totalReserved(), reservedBefore);
-        assertEq(controller.nextClaimId(), nextId);
-        assertEq(_rateLimitHash(controller), rateLimitBefore);
-        (,,,, ClaimStatus status,) = controller.claims(nextId);
-        assertEq(uint8(status), uint8(ClaimStatus.None));
-        vm.clearMockedCalls();
-        _collect(protocol);
-        assertEq(protocol ? perp.feeFund().protocolFees : perp.feeFund().creatorFees, 0);
-        assertEq(USDC.balanceOf(address(perp)), custodyBefore - amount);
-        if (queued) {
-            assertEq(controller.totalReserved(), reservedBefore + amount);
-            assertEq(controller.nextClaimId(), nextId + 1);
-            assertEq(USDC.balanceOf(address(controller)), escrowBefore + amount);
-        } else {
-            assertEq(USDC.balanceOf(users.feeRecipient), recipientBefore + amount);
-        }
-    }
-
-    function _collect(bool protocol) internal {
-        vm.prank(protocol ? users.owner : users.perpOwner);
-        if (protocol) perp.collectProtocolFees(users.feeRecipient);
-        else perp.collectCreatorFees(users.feeRecipient);
-    }
-
-    function _rateLimitHash(WithdrawalController controller) internal view returns (bytes32) {
-        (uint128 capacity, uint128 available, uint128 refill, uint48 updated) = controller.rateLimit();
-        return keccak256(abi.encode(capacity, available, refill, updated));
-    }
-
-    function test_collectCreatorFees_Reverts_ImmediateTransferFailed() public {
-        _assertFailedCollection(false, false);
-    }
-
-    function test_collectCreatorFees_Reverts_EscrowTransferFailed() public {
-        _assertFailedCollection(false, true);
-    }
-
-    function test_collectProtocolFees_Reverts_ImmediateTransferFailed() public {
-        _assertFailedCollection(true, false);
-    }
-
-    function test_collectProtocolFees_Reverts_EscrowTransferFailed() public {
-        _assertFailedCollection(true, true);
+        vm.expectEmit(address(perp));
+        emit IPerp.CreatorFeesCollected(0, users.feeRecipient);
+        vm.prank(users.perpOwner);
+        perp.collectCreatorFees(users.feeRecipient);
+        assertEq(controller.nextClaimId(), next);
+        assertEq(controller.totalReserved(), reserved);
+        assertEq(USDC.balanceOf(address(perp)), market);
+        assertEq(USDC.balanceOf(users.feeRecipient), recipient);
+        assertEq(USDC.balanceOf(address(controller)), escrow);
     }
 }

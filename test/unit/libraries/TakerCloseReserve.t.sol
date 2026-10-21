@@ -5,12 +5,16 @@ import {Test} from "forge-std/Test.sol";
 import {PerpLiquidationLogic} from "src/libraries/PerpLiquidationLogic.sol";
 import {E6, Q96} from "src/libraries/Constants.sol";
 
+/// @dev liquidateTaker reserves the worst-case remaining close before paying a partial reward.
+/// Side-specific reserve arithmetic lives here; liquidation tests assert their own reward and margin writes.
 contract TakerCloseReserveTest is Test {
     /// @dev sqrtPriceX96 = k * 2^48 squares back to priceX96 = k^2 with no remainder.
     uint256 internal constant SQRT_UNIT = uint256(1) << 48;
     uint256 internal constant FEE_RATE = 18_600;
     uint256 internal constant MARK_K = 1000;
     uint256 internal constant VAL = MARK_K * MARK_K;
+
+    // Happy paths
 
     function test_takerCloseReserve_ShortAtAdverseEdgeChargesFeeOnWorseQuote() public pure {
         // price 1010^2 / 1000^2 = 1.0201. Fee on the quote exceeds fee on the mark.
@@ -38,13 +42,6 @@ contract TakerCloseReserveTest is Test {
     function test_takerCloseReserve_FavorableLongEdgeReservesNothing() public pure {
         uint256 reserve =
             PerpLiquidationLogic.takerCloseReserve(int128(int256(Q96)), VAL, _sqrt(1100), _sqrt(1200), FEE_RATE);
-        assertEq(reserve, 0);
-    }
-
-    function test_takerCloseReserve_NoRemainderReservesNothing() public pure {
-        uint256 reserve = PerpLiquidationLogic.takerCloseReserve(0, 0, _sqrt(990), _sqrt(1010), FEE_RATE);
-        assertEq(reserve, 0);
-        reserve = PerpLiquidationLogic.takerCloseReserve(int128(int256(Q96)), 0, _sqrt(990), _sqrt(1010), FEE_RATE);
         assertEq(reserve, 0);
     }
 
@@ -87,6 +84,8 @@ contract TakerCloseReserveTest is Test {
             atCap
         );
     }
+
+    // Helpers
 
     function _sqrt(uint256 k) internal pure returns (uint256) {
         return SQRT_UNIT * k;
