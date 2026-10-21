@@ -28,6 +28,7 @@ contract DynamicFeesFuzzTest is FeesTestBase {
         insFee = uint24(bound(insFee, maxModuleFee - maxLpFee < cFee ? 0 : maxModuleFee - maxLpFee - cFee + 1, E6));
 
         vm.expectRevert(DynamicFees.SwapFeesTooHigh.selector);
+        vm.prank(users.owner);
         fees.setSwapFees(cFee, insFee);
     }
 

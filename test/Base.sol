@@ -242,7 +242,7 @@ abstract contract Base is Defaults, WithdrawalGovernance {
     /// @dev The deploy-style dynamic fee module: 0.5% start LP fee, 1.5x max multiplier, 0.5% liquidation fee.
     function deployFees() internal returns (Fees) {
         return new Fees(
-            address(this),
+            users.owner,
             100,
             1000,
             Fees.LpFeeConfig(5000, 100, 15_000_000, 200_000, 1_500_000),
@@ -263,9 +263,9 @@ abstract contract Base is Defaults, WithdrawalGovernance {
         ratios = new SettableMarginRatios();
         ratios.setTakerMarginRatios(0.1e6, 0.07e6, 0.04e6);
         m.marginRatios = ratios;
-        m.pricing = new Pricing(address(this), maxPremiumRatio);
-        m.priceImpact = new PriceImpact(address(this), priceImpactBound);
-        m.funding = new Funding(address(this), 0.05e18, 1e18);
+        m.pricing = new Pricing(users.owner, maxPremiumRatio);
+        m.priceImpact = new PriceImpact(users.owner, priceImpactBound);
+        m.funding = new Funding(users.owner, 0.05e18, 1e18);
         m.fees = deployFees();
     }
 

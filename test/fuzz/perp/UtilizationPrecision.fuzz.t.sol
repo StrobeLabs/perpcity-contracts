@@ -17,6 +17,7 @@ contract UtilizationPrecisionFuzzTest is BaseFuzz, UtilizationPrecisionBase {
         _taker(int256(bound(longSize, 1, 0.5e6)));
         _taker(-int256(bound(shortSize, 1, 0.5e6)));
         _assertBuckets();
+        vm.prank(users.owner);
         band.setPriceImpactBound(bound(bound_, 0.0005e18, WIDE_BAND));
         perp.touch();
         _assertBuckets();

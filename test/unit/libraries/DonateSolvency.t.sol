@@ -44,7 +44,7 @@ contract DonateSolvencyTest is Defaults {
 
     function setUp() public {
         createUsers();
-        deployCodeTo("TestnetUSDC.sol", abi.encode(address(this)), USDC);
+        deployCodeTo("TestnetUSDC.sol", abi.encode(users.owner), USDC);
         harness = new DonateSolvencyHarness();
         harness.seed(INITIAL_BAD_DEBT, INITIAL_TOTAL_MARGIN, 0);
         deal(USDC, address(harness), INITIAL_TOTAL_MARGIN);

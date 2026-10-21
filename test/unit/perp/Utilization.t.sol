@@ -31,9 +31,9 @@ contract UtilizationTest is UtilizationMarketBase {
 
     function setUp() public override {
         super.setUp();
-        band = new PriceImpact(address(this), WIDE_BAND);
+        band = new PriceImpact(users.owner, WIDE_BAND);
         configureUtilization(
-            new RealFees(address(this), 0, 0, RealFees.LpFeeConfig(0, 0, 1, 0, 1e6), 0.8e18, WAD, WAD, 0), band
+            new RealFees(users.owner, 0, 0, RealFees.LpFeeConfig(0, 0, 1, 0, 1e6), 0.8e18, WAD, WAD, 0), band
         );
         makerId = _maker(MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, MAKER_1_LIQUIDITY);
     }
@@ -191,6 +191,7 @@ contract UtilizationTest is UtilizationMarketBase {
     }
 
     function test_band_ClampsBoundsAndHandlesEmptyIntervals() public {
+        vm.prank(users.owner);
         band.setPriceImpactBound(0.5e18);
         updateBeacon(MAX_INDEX_X96);
         perp.touch();
@@ -425,7 +426,7 @@ contract UtilizationTest is UtilizationMarketBase {
 
     function test_epoch_OracleMoveAndParameterSandwichAreProspective() public {
         uint256 taker = _taker(100_000);
-        PriceImpact newPriceImpact = new PriceImpact(address(this), 0.01e18);
+        PriceImpact newPriceImpact = new PriceImpact(users.owner, 0.01e18);
         vm.prank(address(marketGovernor));
         perp.setPriceImpactModule(newPriceImpact);
         skip(1 hours);
@@ -440,6 +441,7 @@ contract UtilizationTest is UtilizationMarketBase {
         uint256 reserve = perp.previewPosition(taker).pendingReserveUtil;
         assertGt(reserve, 0);
         assertEq(perp.previewPosition(makerId).pendingLpFees, earned);
+        vm.prank(users.owner);
         newPriceImpact.setPriceImpactBound(0.2e18);
         perp.touch();
         assertGt(perp.capacity().long, 0);
@@ -546,8 +548,8 @@ contract UtilizationTest is UtilizationMarketBase {
 
     function test_refresh_IndexMoveBeyondBandZeroesBothSides() public {
         Modules memory m = modules;
-        m.pricing = new RealPricing(address(this), 0.1e18);
-        m.priceImpact = new PriceImpact(address(this), 0.02e18);
+        m.pricing = new RealPricing(users.owner, 0.1e18);
+        m.priceImpact = new PriceImpact(users.owner, 0.02e18);
         m.fees = deployFees();
         perp = createPerp(m);
         _openFundedMaker(38700, 39540, 3_350e6, 4_000e6);
@@ -590,7 +592,7 @@ contract UtilizationTest is UtilizationMarketBase {
 
     function test_touchGas_BoundedByTicksInBand() public {
         Modules memory m = modules;
-        m.priceImpact = new PriceImpact(address(this), 0.1e18);
+        m.priceImpact = new PriceImpact(users.owner, 0.1e18);
         perp = createPerp(m);
         _openFundedMaker(36870, 40950, 2_000e6, 4_000e6);
         _openFundedTaker(50e6, 0.3e6);
@@ -652,7 +654,7 @@ contract UtilizationTest is UtilizationMarketBase {
     function test_refresh_ForwardsDistinctSpotsEmasAndMarkToBand() public {
         upgradeToPerpMock(perp);
         _taker(100_000);
-        RealPricing pricing = new RealPricing(address(this), 0.1e18);
+        RealPricing pricing = new RealPricing(users.owner, 0.1e18);
         vm.prank(perp.governor());
         perp.setPricingModule(pricing);
         updateBeacon(55 * Q96);
@@ -700,6 +702,7 @@ contract UtilizationTest is UtilizationMarketBase {
     /// to its relative half-width.
     function _setBand(uint256 lower, uint256 upper) internal {
         updateBeacon((lower + upper) / 2);
+        vm.prank(users.owner);
         band.setPriceImpactBound((upper - lower).fullMulDiv(WAD, lower + upper));
         perp.touch();
     }
@@ -707,6 +710,7 @@ contract UtilizationTest is UtilizationMarketBase {
     /// @dev About $0.5 to $99.5 around the initial $50 mark.
     function _wideBand() internal {
         updateBeacon(INITIAL_INDEX);
+        vm.prank(users.owner);
         band.setPriceImpactBound(WIDE_BAND);
         perp.touch();
     }

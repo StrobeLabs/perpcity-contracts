@@ -15,7 +15,7 @@ abstract contract FeesTestBase is Defaults {
 
     function _deployFees() internal returns (DynamicFees deployed) {
         deployed = new DynamicFees(
-            address(this),
+            users.owner,
             C_FEE,
             INS_FEE,
             DynamicFees.LpFeeConfig(START_FEE, TARGET_FEE, LIQUIDITY_DECAY, VOLATILITY_SCALER, MAX_FEE_MULTIPLIER),

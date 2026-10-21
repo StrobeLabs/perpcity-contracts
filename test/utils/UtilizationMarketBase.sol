@@ -16,8 +16,8 @@ abstract contract UtilizationMarketBase is Base {
     function configureUtilization(IFees feeModule, IPriceImpact bandModule) internal {
         Modules memory m = modules;
         m.priceImpact = bandModule;
-        m.funding = new Funding(address(this), 0, WAD);
-        m.pricing = new Pricing(address(this), 0);
+        m.funding = new Funding(users.owner, 0, WAD);
+        m.pricing = new Pricing(users.owner, 0);
         m.fees = feeModule;
         vm.prank(users.owner);
         protocolFeeManager.setProtocolFee(0);

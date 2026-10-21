@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Test} from "forge-std/Test.sol";
+import {Defaults} from "../../utils/Defaults.sol";
 import {Funding} from "src/modules/Funding.sol";
 import {PricePair} from "src/libraries/Structs.sol";
 import {Q96, WAD, INT_Q96} from "src/libraries/Constants.sol";
 
-contract FundingFuzzTest is Test {
+contract FundingFuzzTest is Defaults {
     Funding internal fundingModule;
 
     uint128 internal constant MAX_PRICE = uint128(uint256(2 ** 95) - 1);
@@ -15,7 +15,8 @@ contract FundingFuzzTest is Test {
     uint256 internal constant MARK = MAX_PRICE;
 
     function setUp() public {
-        fundingModule = new Funding(address(this), WAD, WAD);
+        createUsers();
+        fundingModule = new Funding(users.owner, WAD, WAD);
     }
 
     function _spot() internal pure returns (PricePair memory) {
@@ -64,6 +65,7 @@ contract FundingFuzzTest is Test {
     }
 
     function testFuzz_funding_neverExceedsMarkBasedCap(uint128 markPrice, uint128 emaAmm, uint128 emaIndex) public {
+        vm.prank(users.owner);
         fundingModule.setMaxFundingPerDayPercent(0.05e18);
         int256 result = fundingModule.funding(_spot(), PricePair({ammPrice: emaAmm, index: emaIndex}), markPrice);
         uint256 absoluteResult = result < 0 ? uint256(-result) : uint256(result);
