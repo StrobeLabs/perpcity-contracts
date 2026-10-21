@@ -25,18 +25,18 @@ import {
     UtilizationBand
 } from "./Structs.sol";
 
-/// @dev Strict-band closing capacity and virtual fee-only tick traversal.
+/// @title PerpUtilizationLogic
+/// @notice Allocates utilization fees to strict-band closing liquidity and the reserve.
 library PerpUtilizationLogic {
     using FixedPointMathLib for uint256;
     using SafeCastLib for uint256;
 
     /*//////////////////////////////////////////////////////////////////////////
-                                   BAND REFRESH
+                                    BAND REFRESH
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @notice Caches the strict band and current closing capacity for the next fee period.
-    /// @dev When the pool has not changed and the strict band is unchanged, the cached capacity is already
-    /// the value a fresh walk would store.
+    /// @dev Caches the strict band and capacity for the next fee period. Reuses capacity only when both pool state
+    /// and band are unchanged.
     function refresh(
         PerpStorage storage s,
         PoolId poolId,
@@ -74,10 +74,10 @@ library PerpUtilizationLogic {
     }
 
     /*//////////////////////////////////////////////////////////////////////////
-                                  FEE ALLOCATION
+                                   FEE ALLOCATION
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @notice Allocates the elapsed period's maker rewards without changing pool or funding state.
+    /// @dev Allocates the elapsed period's maker rewards without changing pool or funding state.
     function accrue(PerpStorage storage s, PoolId poolId, uint256 longFeeX96, uint256 shortFeeX96) external {
         (uint256 longReward, uint256 longReserveX96) = split(longFeeX96, s.oi.long, s.cap.long);
         (uint256 shortReward, uint256 shortReserveX96) = split(shortFeeX96, s.oi.short, s.cap.short);
@@ -97,7 +97,7 @@ library PerpUtilizationLogic {
         }
     }
 
-    /// @notice Returns pending utilization fee growth inside a maker's range.
+    /// @dev Returns pending utilization fee growth inside the maker range, scaled by 2^128.
     function previewGrowth(
         PerpStorage storage s,
         PoolId poolId,
@@ -116,7 +116,8 @@ library PerpUtilizationLogic {
         }
     }
 
-    /// @dev Reserve accrual rounds up per perp; maker allocations and reserve realization round down.
+    /// @dev Splits an X96 fee per perp using min(OI, capacity). Reserve accrual rounds up per perp; maker rewards
+    /// and reserve realization round down.
     function split(uint256 feePerPerpX96, uint128 oi, uint128 capacity)
         internal
         pure
@@ -132,6 +133,7 @@ library PerpUtilizationLogic {
                                       RESERVE
     //////////////////////////////////////////////////////////////////////////*/
 
+    /// @dev Calculates the taker's reserve-directed utilization payments, rounding down.
     function reserveAccrued(Cumulatives memory cumls, Taker memory taker, int128 perpDelta)
         internal
         pure
@@ -152,6 +154,8 @@ library PerpUtilizationLogic {
                                       PRIVATE
     //////////////////////////////////////////////////////////////////////////*/
 
+    /// @dev Advances the memory cursor through one segment and records any crossed tick without writing pool or
+    /// market state.
     function _advance(PoolId poolId, Cursor memory cursor, uint160 bound, bool down, BitmapCache memory bitmap)
         private
         view
@@ -179,13 +183,12 @@ library PerpUtilizationLogic {
         cursor.price = end;
     }
 
+    /// @dev Sums X64 closing capacity to the bound without constructing segment records.
     function _capacity(PoolId poolId, uint160 bound, bool down, Cursor memory cursor, BitmapCache memory bitmap)
         private
         view
         returns (uint256 totalX64)
     {
-        // Capacity only needs the sum. Keep this walk scalar: fee allocation also needs the
-        // individual Segment records, but constructing them here adds memory work at every tick.
         uint160 price = cursor.price;
         int24 tick = cursor.tick;
         uint128 liquidity = cursor.liquidity;
@@ -225,11 +228,13 @@ library PerpUtilizationLogic {
         }
     }
 
+    /// @dev Reads the pool state used to start a virtual traversal.
     function _cursor(PoolId poolId) private view returns (Cursor memory cursor) {
         (cursor.price, cursor.tick,,) = StateLibrary.getSlot0(POOL_MANAGER, poolId);
         cursor.liquidity = StateLibrary.getLiquidity(POOL_MANAGER, poolId);
     }
 
+    /// @dev Distributes a utilization reward through fee growth on eligible segments without mutating the pool.
     function _distribute(PerpStorage storage s, PoolId poolId, uint160 bound, bool down, uint256 reward) private {
         (uint256 head, uint256 totalX64) = _walk(poolId, bound, down);
         if (totalX64 == 0) return;
@@ -254,15 +259,18 @@ library PerpUtilizationLogic {
         }
     }
 
+    /// @dev Converts a segment's capacity-weighted reward to X128 fee growth, rounding down.
     function _growth(Segment memory segment, uint256 reward, uint256 totalX64) private pure returns (uint256) {
         if (segment.liquidity == 0 || segment.capacityX64 == 0) return 0;
         return reward.fullMulDiv(segment.capacityX64, totalX64).fullMulDiv(Q128, segment.liquidity);
     }
 
+    /// @dev Requires a nonempty band and includes both price boundaries.
     function _inside(uint160 price, UtilizationBand memory band) private pure returns (bool) {
         return band.lower < band.upper && price >= band.lower && price <= band.upper;
     }
 
+    /// @dev Previews utilization fee growth allocated inside the requested maker range.
     function _preview(PoolId poolId, uint160 bound, bool down, uint256 reward, uint160 lower, uint160 upper)
         private
         view

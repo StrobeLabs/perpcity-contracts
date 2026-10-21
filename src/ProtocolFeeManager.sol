@@ -6,10 +6,8 @@ import {Ownable} from "solady/src/auth/Ownable.sol";
 import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
 import {MAX_PROTOCOL_FEE} from "./libraries/Constants.sol";
 
-/// @dev OVERVIEW
-/// This contract stores the current protocol fee. Perp markets cache this value and only update it when
-/// syncProtocolFee() is called on the market. The fee is capped at the system-wide MAX_PROTOCOL_FEE.
-
+/// @title ProtocolFeeManager
+/// @notice See the documentation in {IProtocolFeeManager}.
 contract ProtocolFeeManager is IProtocolFeeManager, Ownable {
     /// @inheritdoc IProtocolFeeManager
     uint256 public override protocolFee;
@@ -18,6 +16,8 @@ contract ProtocolFeeManager is IProtocolFeeManager, Ownable {
                                     CONSTRUCTOR
     //////////////////////////////////////////////////////////////////////////*/
 
+    /// @notice Initializes the protocol owner and emits the initial zero protocol fee.
+    /// @param initialOwner The initial protocol owner.
     constructor(address initialOwner) {
         _initializeOwner(initialOwner);
         emit ProtocolFeeSet(0);

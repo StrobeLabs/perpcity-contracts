@@ -13,19 +13,13 @@ import {PerpLogic} from "./PerpLogic.sol";
 import {PerpUtilizationLogic} from "./PerpUtilizationLogic.sol";
 import {Cumulatives, Maker, MakerFunding, PerpStorage, Position, PositionPreview, Snapshot} from "./Structs.sol";
 
-/// @dev Read-only preview logic, split into its own linked library so it does not contribute to PerpLogic's
-/// deployed code size. It reuses PerpLogic's internal accrual and settlement helpers (inlined here), so previews
-/// and write-path settlement share the same math by construction.
+/// @title PerpPreviewLogic
+/// @notice Previews settled position state without modifying storage.
 library PerpPreviewLogic {
     using FixedPointMathLib for *;
     using SafeCastLib for *;
 
-    /// @dev Canonical settled preview of a position's current economic state. Accrues cumulatives to the current
-    /// block in memory and settles pending LP fees, funding, and utilization exactly as the write paths would, so
-    /// integrators (UIs, indexers, liquidators, monitors) do not need to reconstruct lazy settlement off-chain from
-    /// raw getters. Read-only: no state is modified. The liquidatable/backstoppable flags mirror the eligibility
-    /// gates of liquidateMaker/liquidateTaker/backstop* at full size; an eligible action can still revert for
-    /// unrelated reasons (physical capacity, price impact, USDC transfer failures).
+    /// @dev Uses in-memory accrual and the write path's settlement math.
     function previewPosition(PerpStorage storage s, PoolId poolId, uint256 posId)
         external
         view
@@ -88,16 +82,13 @@ library PerpPreviewLogic {
             ? markFeeBase.fullMulDiv(s.modules.fees.liqFee(), E6)
             : pos.delta.amount0().abs().fullMulDiv(snap.markPrice, Q96).fullMulDiv(s.modules.fees.liqFee(), E6);
         pv.nominalLiqFee = nominalLiqFee;
-        // Makers reserve the full-removal residual's taker liquidation buffer. A full-size taker preview has no
-        // residual (`fullLiqVal` is zero), so this is the full-close cap. A partial taker call reserves the
-        // worst-case remainder close on top, which this full-size figure does not.
+        // Reserve the maker's full-removal residual buffer. Taker previews model full closes;
+        // partial-close reserves are not included.
         (, uint24 takerLiqMr,) = s.modules.marginRatios.takerMarginRatios();
         pv.payableLiqFee =
             PerpLogic.capLiqFee(nominalLiqFee, pv.equity - fullLiqVal.fullMulDivUp(takerLiqMr, E6).toInt256());
-        // Live ratios for the position's current side, mirroring what the write paths read (see IMarginRatios).
         (uint24 initMr, uint24 liqMr, uint24 backstopMr) =
             pv.isMaker ? s.modules.marginRatios.makerMarginRatios() : s.modules.marginRatios.takerMarginRatios();
-        // Admission uses cash-backed equity: unrealized profit never counts toward initial margin.
         int256 admissionEquity = PerpLogic.admissionEquity(pv.settledMargin, pnl);
         pv.meetsInitialMargin = PerpLogic.isHealthy(admissionEquity, val, initMr);
         pv.liquidatable = !PerpLogic.isHealthy(pv.equity - nominalLiqFee.toInt256(), val, liqMr);

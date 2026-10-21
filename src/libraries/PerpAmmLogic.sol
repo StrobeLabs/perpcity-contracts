@@ -41,6 +41,8 @@ import {
     TickInfo
 } from "./Structs.sol";
 
+/// @title PerpAmmLogic
+/// @notice Executes pool operations and accounts for swap fees, tick crossings, and losses.
 library PerpAmmLogic {
     using FixedPointMathLib for *;
     using SafeCastLib for *;
@@ -49,6 +51,7 @@ library PerpAmmLogic {
                                 LIQUIDITY AND SWAPS
     //////////////////////////////////////////////////////////////////////////*/
 
+    /// @dev Changes the position's pool liquidity and returns principal deltas excluding native pool fees.
     function modifyLiquidity(uint256 posId, int24 tickLower, int24 tickUpper, int128 liquidityDelta)
         internal
         returns (Delta)
@@ -62,7 +65,8 @@ library PerpAmmLogic {
         return totalDelta - feeDelta;
     }
 
-    /// @dev All-or-nothing, except a `terminal` short close, which may leave ledger-only depth unfilled.
+    /// @dev Buys perps for positive perpDelta and sells for negative. Requires a full fill except for ledger-only
+    /// dust on a terminal short liquidation.
     function swap(PerpStorage storage s, PoolId poolId, int256 perpDelta, Snapshot memory snap, bool terminal)
         external
         returns (SwapResult memory sr)
@@ -85,19 +89,14 @@ library PerpAmmLogic {
 
         (uint256 sqrtMin, uint256 sqrtMax) = s.modules.priceImpact
             .sqrtPriceBounds(snap.spots.ammPrice, snap.spots.index, snap.emas.ammPrice, snap.emas.index, snap.markPrice);
-        // Relax whichever side excludes the pre-swap price. A mark move, a tightened bound, or a market created
-        // away from the index can strand the amm outside the band, and only movement toward the mark stays open;
-        // inside the band this is a no-op. snap.sqrtAmmPrice is the pool's exact pre-swap value, where the truncated
-        // snap.spots.ammPrice would round a wei low and reject swaps that do not move the price.
+        // Include the pre-swap price when it falls outside the band, allowing convergence toward the mark.
+        // Use the exact square root price: a rounded spot could reject a swap that does not move the price.
         if (sqrtMin > snap.sqrtAmmPrice) sqrtMin = snap.sqrtAmmPrice;
         if (sqrtMax < snap.sqrtAmmPrice) sqrtMax = snap.sqrtAmmPrice;
 
-        // Price limits are clamped to the allowed maker tick band so the pool can never rest where
-        // every allowed range is inactive (currentTick == MAX_TICK strands buys until a sell
-        // re-enters the band). Swaps needing liquidity beyond the band stop at the limit and fail
-        // the all-or-nothing fill check below; a swap starting exactly at a limit is rejected by
-        // the pool's own price-limit validation instead. A terminal short close stops at the top
-        // of the in-band book, skipping the pool if nothing is left there.
+        // Clamp to the maker tick band: resting at MAX_TICK would leave every allowed range inactive.
+        // A terminal short close also stops at the in-band book's top; other incomplete fills revert below.
+        // The pool rejects swaps starting exactly at their price limit.
         uint160 sqrtPriceLimit = zfo ? MIN_SWAP_SQRT_PRICE : MAX_SWAP_SQRT_PRICE;
         bool mayFallShort = terminal && !zfo;
         if (mayFallShort) {
@@ -146,11 +145,8 @@ library PerpAmmLogic {
                                  PHYSICAL CAPACITY
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @dev Rotates the swap's exact filled amount between the two close-capacity directions: a buy consumes
-    /// short-close depth and creates the same long-close room below the new price; a sell does the opposite,
-    /// so a taker round trip restores both directions. A buy's unfilled remainder also leaves short-close depth.
-    /// Draining a direction below zero reverts with the coverage errors — the post-OI check would fail on the
-    /// same state.
+    /// @dev Buys consume short-close depth and create long-close room; sells do the reverse. A terminal buy removes
+    /// requested depth but credits only the filled amount to long-close room.
     function rotatePhysicalCapacity(PerpStorage storage s, int256 perpDelta, int256 filledPerpDelta) internal {
         PhysicalCapacity memory phys = s.physicalCap;
         uint256 filledX64 = filledPerpDelta.abs() << 64;
@@ -172,6 +168,8 @@ library PerpAmmLogic {
                                      SWAP FEES
     //////////////////////////////////////////////////////////////////////////*/
 
+    /// @dev Books USDC fees, socializing creator and protocol claims before insurance repays debt. Segment fee
+    /// numerators are volume times E6 rates; feeFundFeeAmt is the finalized credit.
     function accrueSwapFees(
         PerpStorage storage s,
         uint256 volume,
@@ -199,6 +197,7 @@ library PerpAmmLogic {
                                       SOLVENCY
     //////////////////////////////////////////////////////////////////////////*/
 
+    /// @dev Repays bad debt from a USDC inflow and returns the remainder available for insurance.
     function creditInsurance(SolvencyState storage solvency, uint256 originalAmt)
         internal
         returns (uint256 remainingAmt)
@@ -206,6 +205,7 @@ library PerpAmmLogic {
         return _creditInsurance(solvency, originalAmt);
     }
 
+    /// @dev Haircuts a USDC claim against bad debt using active collateral, returning the payable remainder.
     function socializeLoss(SolvencyState storage solvency, uint256 originalAmt)
         internal
         returns (uint256 remainingAmt)
@@ -217,6 +217,7 @@ library PerpAmmLogic {
                                      POOL STATE
     //////////////////////////////////////////////////////////////////////////*/
 
+    /// @dev Reads the pool tick, square root price, and truncated AMM price.
     function poolState(PoolId poolId) internal view returns (int24 tick, uint160 sqrtAmmPriceX96, uint128 ammPriceX96) {
         return _poolState(poolId);
     }
@@ -235,6 +236,8 @@ library PerpAmmLogic {
                                     TICK BITMAP
     //////////////////////////////////////////////////////////////////////////*/
 
+    /// @dev Searches at or below tick when lte is true, otherwise above it; returns an initialized tick or the word
+    /// boundary and reuses the memory bitmap cache.
     function nextInitializedTickWithinOneWord(PoolId poolId, int24 tick, bool lte, BitmapCache memory bitmap)
         internal
         view
@@ -271,9 +274,8 @@ library PerpAmmLogic {
                                       PRIVATE
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @dev Quotes against the liquidity that filled this segment. V4 rounds each step's token1 up for a buy's
-    /// input and down for a sell's output, so the segment volumes sum to the pool's |amount1|. LP fees round up
-    /// per segment for attribution; creator and insurance numerators are rounded once after the full replay.
+    /// @dev Uses the segment's liquidity and fixed pre-swap prices. Replays V4's USD rounding so volumes sum to the
+    /// fill; LP fees round up per segment, creator and insurance fees once per swap.
     function _accrueSwapSegmentFees(
         PerpStorage storage s,
         Snapshot memory snap,
@@ -304,6 +306,7 @@ library PerpAmmLogic {
         }
     }
 
+    /// @dev Reads and caches a pool tick-bitmap word.
     function _bitmapWord(PoolId poolId, int16 wordPos, BitmapCache memory bitmap) private view returns (uint256) {
         // Offset the unsigned word position so zero always denotes an empty cache, including for word zero.
         uint256 key = uint256(uint16(wordPos)) + 1;
@@ -314,6 +317,7 @@ library PerpAmmLogic {
         return bitmap.word;
     }
 
+    /// @dev Repays bad debt before making an inflow available to the insurance reserve.
     function _creditInsurance(SolvencyState storage solvency, uint256 originalAmt)
         private
         returns (uint256 remainingAmt)
@@ -329,6 +333,7 @@ library PerpAmmLogic {
         remainingAmt = originalAmt - debtPayment;
     }
 
+    /// @dev Replays crossed ticks to update maker funding, inventory, and segment swap-fee growth.
     function _crossTicksAndAccrueSwapFees(
         PerpStorage storage s,
         PoolId poolId,
@@ -338,17 +343,11 @@ library PerpAmmLogic {
         bool zeroForOne,
         uint128 liquidity
     ) private returns (SwapFeeTotals memory feeTotals) {
-        // Search inclusively from the pre-swap tick in both directions. A zero-for-one swap can cross
-        // `snap.tick` itself when it is an initialized boundary the price descends through; starting at
-        // `snap.tick - 1` skipped it and left that tick's funding/LP outside-growth stale. The lte search
-        // returns `snap.tick` only when it is initialized, and the gt search (one-for-zero) still excludes
-        // it, so this is a no-op for one-for-zero.
         int24 tick = snap.tick;
         uint160 sqrtPrice = snap.sqrtAmmPrice;
         FeeQuote memory quote;
         quote.protocolFee = s.protocolFee;
         // A swap that finishes in the tick it started in cannot have crossed an initialized tick.
-        // The bitmap read exists only to find those ticks, so settle the one segment directly.
         if (tick == endingTick) {
             if (sqrtPrice != endingSqrtPrice && liquidity != 0) {
                 s.fundingState
@@ -363,9 +362,8 @@ library PerpAmmLogic {
 
         while (true) {
             (int24 nextTick, bool nextInitialized) = nextInitializedTickWithinOneWord(poolId, tick, zeroForOne, bitmap);
-            // Cross initialized ticks in (endingTick, snap.tick] for zero-for-one and (snap.tick, endingTick]
-            // for one-for-zero: include the upper boundary, exclude the lower. Zero-for-one therefore stops
-            // at (not past) endingTick, mirroring V4's post-swap tick and avoiding an over-cross.
+            // Cross (endingTick, snap.tick] descending or (snap.tick, endingTick] ascending,
+            // matching V4's post-swap tick without crossing past endingTick.
             if (zeroForOne ? nextTick <= endingTick : nextTick > endingTick) {
                 s.fundingState
                 .inventoryX96 += PerpFundingLogic.inventoryChangeX96(sqrtPrice, endingSqrtPrice, liquidity);
@@ -400,6 +398,7 @@ library PerpAmmLogic {
         if (snap.tick != endingTick) emit IPerp.TicksCrossed(snap.tick, endingTick, zeroForOne);
     }
 
+    /// @dev Searches the next bitmap word using a fresh in-memory cache.
     function _nextInitializedTickWithinOneWord(PoolId poolId, int24 tick, bool lte)
         private
         view
@@ -409,11 +408,13 @@ library PerpAmmLogic {
         return nextInitializedTickWithinOneWord(poolId, tick, lte, bitmap);
     }
 
+    /// @dev Reads the pool tick and converts its square root price to a truncated Q96 AMM price.
     function _poolState(PoolId poolId) private view returns (int24 tick, uint160 sqrtAmmPriceX96, uint128 ammPriceX96) {
         (sqrtAmmPriceX96, tick,,) = StateLibrary.getSlot0(POOL_MANAGER, poolId);
         ammPriceX96 = uint128(sqrtAmmPriceX96.fullMulDivN(sqrtAmmPriceX96, Q96_RES));
     }
 
+    /// @dev Deducts the proportional bad-debt share from a payout, rounding the haircut up.
     function _socializeLoss(SolvencyState storage solvency, uint256 originalAmt)
         private
         returns (uint256 remainingAmt)
@@ -476,6 +477,7 @@ library PerpAmmLogic {
         }
     }
 
+    /// @dev Requires the module and cached protocol swap-fee rates to total at most 100%.
     function _validateSwapFeeRates(uint256 protocolFee, uint24 creatorFee, uint24 insuranceFee, uint24 lpFee)
         private
         pure

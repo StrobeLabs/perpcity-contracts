@@ -7,10 +7,8 @@ import {INT_Q96, Q192} from "./Constants.sol";
 import {SignedFixedPointMathLib} from "./SignedFixedPointMathLib.sol";
 import {FundingState, Cumulatives} from "./Structs.sol";
 
-/// @dev Positions fund on their raw perp balance. Maker range inventory has its own fractional ledger, and a single
-/// inverse-price basis makes it exactly additive across liquidity fragments.
-/// The aggregate exposure discrepancy is reconciled across all maker liquidity on every accrual, with
-/// rounding toward positive assessments. No position iteration or settlement-order-dependent pot is used.
+/// @title PerpFundingLogic
+/// @notice Accrues funding on raw perp balances and fractional maker inventory.
 library PerpFundingLogic {
     using SafeCastLib for *;
     using SignedFixedPointMathLib for int256;
@@ -19,6 +17,7 @@ library PerpFundingLogic {
                                    PRICE HELPERS
     //////////////////////////////////////////////////////////////////////////*/
 
+    /// @dev Returns the quantized perp inventory per unit of liquidity at a price clamped to the range.
     function inventoryPerLiquidityX96(uint160 sqrtPrice, uint160 sqrtLower, uint160 sqrtUpper)
         internal
         pure
@@ -28,6 +27,7 @@ library PerpFundingLogic {
         return inverseSqrtPriceX96(sqrtPrice < sqrtLower ? sqrtLower : sqrtPrice) - inverseSqrtPriceX96(sqrtUpper);
     }
 
+    /// @dev Returns the floored reciprocal square root price, scaled by 2^96.
     function inverseSqrtPriceX96(uint160 sqrtPriceX96) internal pure returns (int256) {
         return (Q192 / sqrtPriceX96).toInt256();
     }
@@ -41,8 +41,8 @@ library PerpFundingLogic {
         state.baseX96 += int256(perpDelta) * INT_Q96;
     }
 
-    /// @dev Settle the old position before calling. Books the raw perp delta V4 settled and the exact inventory the
-    /// liquidity moved; their rounding gap is dust the correction socializes across makers.
+    /// @dev Settle the position first. Books V4's raw perp delta and quantized inventory separately; their rounding
+    /// gap is socialized through funding correction.
     function changeLiquidity(
         FundingState storage state,
         uint160 sqrtPrice,
@@ -71,6 +71,8 @@ library PerpFundingLogic {
                                       ACCRUAL
     //////////////////////////////////////////////////////////////////////////*/
 
+    /// @dev Updates the supplied memory cumulatives using the quantized 2^192 / sqrtPrice inventory basis. Both
+    /// correction divisions round toward positive assessments across all maker liquidity.
     function accrue(FundingState memory state, Cumulatives memory cumls, int256 fundingAccruedX96, uint160 sqrtPrice)
         internal
         pure

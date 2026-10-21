@@ -8,24 +8,8 @@ import {IAccountingToken} from "./interfaces/IAccountingToken.sol";
 import {POOL_MANAGER} from "./libraries/Constants.sol";
 import {Errors} from "./libraries/Errors.sol";
 
-/// @dev OVERVIEW
-/// This contract is a valueless token representing either perp contracts or USD for accounting within perp markets.
-/// PerpFactory deploys accounting tokens as minimal proxies using this contract as the implementation.
-///
-/// @dev BALANCES
-/// Accounting tokens are used as currency0 and currency1 in the Uniswap V4 pools backing perp markets. At creation, the
-/// token's full lifetime supply is minted directly to the Uniswap V4 PoolManager. In return, the Perp contract receives
-/// an equal ERC-6909 claim balance, and subsequent pool operations settle through Uniswap V4 flash accounting.
-///
-/// @dev INVARIANT
-/// Accounting ERC-20 balances should only be held by the PoolManager. Matching ERC-6909 claim balances should be held
-/// by the Perp contract. Users should never directly receive accounting tokens or claim balances.
-///
-/// @dev POOL ACTIONS
-/// The Perp contract performs all pool actions on behalf of users and uses the resulting accounting-token deltas as the
-/// source of truth for user credits and debts. To help enforce the custody invariant, transfers revert except during
-/// the initial mint.
-
+/// @title AccountingToken
+/// @notice See the documentation in {IAccountingToken}.
 contract AccountingToken is ERC20, IAccountingToken {
     /// @notice The total supply of the accounting token.
     uint256 public constant ACCOUNTING_TOKEN_SUPPLY = type(uint120).max;
@@ -39,9 +23,7 @@ contract AccountingToken is ERC20, IAccountingToken {
                                     INITIALIZER
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @notice Mints accounting tokens to PoolManager to increase the perp's ERC-6909 balance.
-    /// @dev This is called on each perp creation for a perp accounting token and USD accounting token. This can only be
-    /// called once for each accounting token's lifetime.
+    /// @inheritdoc IAccountingToken
     function initialize(address perp) external override {
         require(!isInitialized, Errors.AlreadyInitialized());
         isInitialized = true;
@@ -49,8 +31,8 @@ contract AccountingToken is ERC20, IAccountingToken {
         Currency currency = Currency.wrap(address(this));
 
         POOL_MANAGER.sync(currency);
-        _mint(address(POOL_MANAGER), ACCOUNTING_TOKEN_SUPPLY); // mint ERC-20 tokens to PoolManager
-        POOL_MANAGER.mint(perp, currency.toId(), ACCOUNTING_TOKEN_SUPPLY); // mint ERC-6909 tokens to Perp
+        _mint(address(POOL_MANAGER), ACCOUNTING_TOKEN_SUPPLY);
+        POOL_MANAGER.mint(perp, currency.toId(), ACCOUNTING_TOKEN_SUPPLY);
         POOL_MANAGER.settle();
     }
 

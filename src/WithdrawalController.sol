@@ -10,28 +10,8 @@ import {USDC} from "./libraries/Constants.sol";
 import {Errors} from "./libraries/Errors.sol";
 import {Claim, ClaimStatus, ExitRateLimit, WithdrawalConfig} from "./libraries/Structs.sol";
 
-/// @dev OVERVIEW
-/// One WithdrawalController is deployed per market as a minimal proxy and permanently bound to its Perp.
-/// While the Perp points at it, every accounted USDC payout from the market either passes through this
-/// controller's token bucket (instant path) or becomes a fixed escrowed claim held here behind the market's
-/// challenge window (queued path). Position state changes always complete in the Perp; only USDC release is
-/// limited. Markets share nothing: funds, claims, capacity, pauses, and configuration are all per-controller.
-///
-/// The security bound is `capacity + refillPerSecond * guardianResponseTime`: that much can leave before a
-/// guardian responds. Detecting abnormal flow is deliberately left off-chain (index InstantPayout and
-/// ClaimCreated, alert, then pauseReleases) rather than approximated in custody code.
-///
-/// @dev TRUST MODEL
-/// Both roles resolve live from the bound Perp, so each market is governed by whoever its creator designated.
-/// The guardian is the market owner and may only restrict, immediately: pause releases, pause a claim, reduce
-/// a paused claim, lower instant limits, and increase the challenge window. Every loosening action - unpausing
-/// releases or a claim, raising limits, shortening the window - is callable only by the market's governor.
-/// Creators are expected to supply a timelock or governance contract as the governor; with an EOA governor
-/// there is no delay on reopening. The governor can also rotate the market to a different controller - or to
-/// none - via Perp.setWithdrawalController, which removes this controller's protection for future payouts.
-/// A reduced claim's removed amount is sent to the current market owner, who is expected to route it to the
-/// affected users or an incident distributor rather than have it socialized automatically. Claim recipients
-/// can never change, and no arbitrary-call or sweep functionality exists.
+/// @title WithdrawalController
+/// @notice See the documentation in {IWithdrawalController}.
 contract WithdrawalController is IWithdrawalController {
     using SafeTransferLib for address;
 
@@ -68,6 +48,7 @@ contract WithdrawalController is IWithdrawalController {
         _;
     }
 
+    /// @dev Requires the caller to be the permanently bound market.
     modifier onlyPerp() {
         require(msg.sender == perp, Errors.NotPerp());
         _;
@@ -188,9 +169,6 @@ contract WithdrawalController is IWithdrawalController {
         if (newAmount == 0) claims[claimId].status = ClaimStatus.Cancelled;
         totalReserved -= delta;
 
-        // The removed amount goes to the current market owner as a manual gate: an incident operator can
-        // refund the specific affected users or forward to a distributor, instead of the protocol silently
-        // socializing funds clawed back from what may have been a malicious claim.
         USDC.safeTransfer(IPerp(perp).owner(), delta);
         emit ClaimReduced(claimId, claim.currentAmount, newAmount, evidenceHash, msg.sender);
     }
@@ -229,13 +207,12 @@ contract WithdrawalController is IWithdrawalController {
                                       PRIVATE
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @dev Claim readiness derives from the market's CURRENT window, so guardian increases apply
-    /// retroactively to pending claims.
+    /// @dev Uses the current challenge window, so increases also delay pending claims.
     function _matured(uint48 createdAt) private view returns (bool) {
         return block.timestamp >= uint256(createdAt) + uint256(challengeWindow);
     }
 
-    /// @dev Accrues refill up to now, saturating at capacity. Unused refill never accumulates beyond it.
+    /// @dev Refills instant capacity to the current timestamp, saturating at the configured capacity.
     function _refresh() private {
         uint256 refilled = uint256(rateLimit.available) + (block.timestamp - uint256(rateLimit.lastUpdated))
             * uint256(rateLimit.refillPerSecond);
@@ -243,8 +220,7 @@ contract WithdrawalController is IWithdrawalController {
         rateLimit.lastUpdated = uint48(block.timestamp);
     }
 
-    /// @dev Callers must _refresh() first so accrual runs under the old configuration; availability is then
-    /// clamped so it never exceeds the new capacity.
+    /// @dev Call _refresh first to accrue under the old configuration; clamp availability to the new capacity.
     function _setRateLimit(uint128 newCapacity, uint128 newRefillPerSecond) private {
         rateLimit.capacity = newCapacity;
         rateLimit.refillPerSecond = newRefillPerSecond;

@@ -27,12 +27,13 @@ import {
     Snapshot
 } from "./Structs.sol";
 
-/// @dev Maker actions (open, adjust, move), split into their own linked library so they do not contribute to
-/// PerpLogic's deployed code size.
+/// @title PerpMakerLogic
+/// @notice Opens, adjusts, and moves maker liquidity ranges.
 library PerpMakerLogic {
     using FixedPointMathLib for *;
     using SafeCastLib for *;
 
+    /// @dev Opens a maker range after checking liquidity, admission, and physical closing capacity.
     function openMaker(PerpStorage storage s, PoolId poolId, OpenMakerParams calldata p)
         external
         returns (uint256 posId)
@@ -76,7 +77,6 @@ library PerpMakerLogic {
         (uint256 val, int256 pnl) =
             PerpLogic.valPnl(delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity, snap.markPrice);
         (uint24 initMr,,) = s.modules.marginRatios.makerMarginRatios();
-        // There is no prior position to repair, so only the admission branch applies.
         PerpLogic.checkActionHealth({
             initMr: initMr,
             repairEligible: false,
@@ -101,6 +101,8 @@ library PerpMakerLogic {
         );
     }
 
+    /// @dev Settles and adjusts maker liquidity or margin. Full removal converts residual perp exposure to a
+    /// taker; returns true only when the position closes entirely.
     function adjustMaker(PerpStorage storage s, PoolId poolId, AdjustMakerParams calldata p, address owner)
         external
         returns (bool burn)
@@ -161,8 +163,6 @@ library PerpMakerLogic {
             (uint256 val, int256 pnl) =
                 PerpLogic.valPnl(pos.delta, snap.sqrtAmmPrice, sqrtPl, sqrtPu, maker.liquidity, snap.markPrice);
             (uint24 initMr,,) = s.modules.marginRatios.makerMarginRatios();
-            // A withdrawal is never a repair, and neither is adding liquidity. Both must meet the live
-            // initial ratio. A liquidity reduction or a deposit with no withdrawal may repair.
             bool repairEligible = p.marginDelta >= 0 && p.liquidityDelta <= 0;
             PerpLogic.checkActionHealth({
                 initMr: initMr,
@@ -194,16 +194,10 @@ library PerpMakerLogic {
             deleteTicks(s, poolId, maker.tickLower, maker.tickUpper);
 
             if (pos.delta.amount0() != 0) {
-                // Conversions re-enter the taker book, so settled margin must meet the same opening
-                // floor as openTaker; otherwise fee-eroded makers could mint sub-floor taker dust
-                // that consumes OI capacity but is uneconomic to liquidate or backstop. The maker
-                // can top up past the floor with a positive marginDelta in this same call.
+                // Conversion opens taker exposure, so require the taker margin floor. A margin deposit
+                // in this call can top up a maker whose fees have eroded its collateral.
                 require(pos.margin >= MIN_OPENING_MARGIN, Errors.MarginTooLow());
-                // The quote leg stays in the taker delta (as for any taker) so the health gate
-                // values the full residual position; folding it into margin demanded quote
-                // prepayment even when the perp leg left the position solvent. A conversion admits
-                // a new taker position, so it is held to the same cash-backed admission equity as
-                // a taker open: the residual inventory's unrealized profit cannot be its collateral.
+                // Keep both residual legs for taker valuation. Unrealized profit cannot fund admission.
                 (uint256 val, int256 pnl) = PerpLogic.valPnl(pos.delta, snap.markPrice);
                 int256 takerAdmissionEquity = PerpLogic.admissionEquity(pos.margin.toInt256(), pnl);
                 (uint24 takerInitMr,,) = s.modules.marginRatios.takerMarginRatios();
@@ -253,8 +247,7 @@ library PerpMakerLogic {
         }
     }
 
-    /// @dev Rewrites `posId`'s maker ticks and liquidity without minting a new id. Final liquidity must be
-    /// nonzero; convert/close is not taken mid-move. Physical capacity is checked on the net remove+add.
+    /// @dev Replaces the range on the same position ID, checking physical coverage after both liquidity changes.
     function moveMaker(PerpStorage storage s, PoolId poolId, MoveMakerParams calldata p, address owner) external {
         require(p.liquidity != 0, Errors.ZeroLiquidity());
         require(p.tickLower >= MIN_TICK && p.tickUpper <= MAX_TICK, Errors.TicksOutOfBounds());
@@ -329,7 +322,6 @@ library PerpMakerLogic {
 
         (uint256 val, int256 pnl) =
             PerpLogic.valPnl(pos.delta, snap.sqrtAmmPrice, newSqrtPl, newSqrtPu, maker.liquidity, snap.markPrice);
-        // Tick change is new maker exposure: same admission gate as openMaker.
         PerpLogic.checkActionHealth({
             initMr: initMr,
             repairEligible: false,
@@ -359,6 +351,7 @@ library PerpMakerLogic {
         );
     }
 
+    /// @dev Deletes funding and fee checkpoints for range boundaries no longer initialized in the pool.
     function deleteTicks(PerpStorage storage s, PoolId poolId, int24 tickA, int24 tickB) internal {
         if (!_isTickInitialized(poolId, tickA)) {
             delete s.ticks[tickA];
@@ -371,11 +364,12 @@ library PerpMakerLogic {
         }
     }
 
-    /// @dev Preserve the minimum whole-perp contribution required for liquidity additions.
+    /// @dev Requires at least one perp atom of closing capacity on either side after flooring X64 values.
     function _checkCapacityIncrement(Capacity memory cap) private pure {
         require(cap.long != 0 || cap.short != 0, Errors.ZeroCapacity());
     }
 
+    /// @dev Checks maximum amounts on liquidity additions and minimum amounts on removals.
     function _checkMakerAmountLimits(int128 liqDelta, Delta delta, uint256 amt0Limit, uint256 amt1Limit) private pure {
         if (liqDelta > 0) {
             require(delta.amount1().abs() <= amt1Limit && delta.amount0().abs() <= amt0Limit, Errors.MaxAmtExceeded());
@@ -384,6 +378,7 @@ library PerpMakerLogic {
         }
     }
 
+    /// @dev Initializes funding and fee outside-growth checkpoints for a newly used tick.
     function _initTick(PerpStorage storage s, int24 tick, int24 currentTick) private {
         if (tick <= currentTick) {
             s.ticks[tick].cumlFundingOppX96 = s.cumls.fundingX96;
@@ -394,14 +389,14 @@ library PerpMakerLogic {
         emit IPerp.TickInitialized(tick, s.ticks[tick].cumlFundingOppX96, s.ticks[tick].cumlFundingDivSqrtPOppX192);
     }
 
+    /// @dev Tests whether the pool tick has nonzero gross liquidity.
     function _isTickInitialized(PoolId poolId, int24 tick) private view returns (bool) {
         (uint128 tickLowerLiquidityGrossBefore,) = StateLibrary.getTickLiquidity(POOL_MANAGER, poolId, tick);
         return tickLowerLiquidityGrossBefore > 0;
     }
 
-    /// @dev Debits old maker geometry and credits new geometry, then checks OI coverage once. Used by
-    /// moveMaker so a remove-then-add does not false-revert mid-move when intermediate coverage dips.
-    /// Clear rotation residue if the removal emptied the maker book before replacement liquidity was added.
+    /// @dev Checks coverage after replacing both range contributions, so temporary depth loss cannot block a move.
+    /// Clears rotation residue if removal emptied the maker book.
     function _updatePhysicalCapacityNet(
         PerpStorage storage s,
         uint256 removeLongX64,

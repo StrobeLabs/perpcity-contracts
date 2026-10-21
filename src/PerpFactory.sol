@@ -23,22 +23,19 @@ import {Errors} from "./libraries/Errors.sol";
 import {SafeBeaconIndex} from "./libraries/SafeBeaconIndex.sol";
 import {Modules, WithdrawalConfig} from "./libraries/Structs.sol";
 
-/// @dev OVERVIEW
-/// This contract is the factory for perp markets. Markets are ERC-1967 proxies of the implementation the factory
-/// points to at creation; the protocol owner can repoint it for later markets.
-///
-/// @dev CREATION FLOW
-/// Creating a market deploys two accounting-token clones, sorts them as currency0 and currency1, deploys and
-/// initializes the Perp proxy and its withdrawal controller, initializes the Uniswap V4 pool, initializes
-/// accounting-token balances through the PoolManager unlock callback, and registers the pool's Perp in the guard hook.
-
+/// @title PerpFactory
+/// @notice See the documentation in {IPerpFactory}.
 contract PerpFactory is IPerpFactory {
     using FixedPointMathLib for *;
     using SafeCastLib for *;
 
+    /// @notice The implementation cloned for both accounting currencies of each market.
     address public immutable ACCOUNTING_TOKEN_IMPL;
+    /// @notice The shared hook that registers the Perp authorized to mutate each pool.
     address public immutable PERP_GUARD_HOOK;
+    /// @notice The protocol-fee configuration and new-market implementation authority.
     IProtocolFeeManager public immutable PROTOCOL_FEE_MANAGER;
+    /// @notice The implementation cloned for each market's withdrawal controller.
     address public immutable WITHDRAWAL_CONTROLLER_IMPL;
 
     /// @inheritdoc IPerpFactory
@@ -48,6 +45,15 @@ contract PerpFactory is IPerpFactory {
                                     CONSTRUCTOR
     //////////////////////////////////////////////////////////////////////////*/
 
+    /// @notice Sets the shared implementations, hook, and protocol-fee manager for new markets.
+    /// @dev Token and controller implementations must have code; the Perp implementation must report the ERC-1967
+    /// implementation slot.
+    ///
+    /// @param accountingTokenImpl The accounting-token clone implementation.
+    /// @param protocolFeeManager The protocol-fee configuration and ownership authority.
+    /// @param perpGuardHook The shared pool guard hook.
+    /// @param withdrawalControllerImpl The withdrawal-controller clone implementation.
+    /// @param perpImplementation_ The initial UUPS implementation for new markets.
     constructor(
         address accountingTokenImpl,
         IProtocolFeeManager protocolFeeManager,
@@ -68,7 +74,7 @@ contract PerpFactory is IPerpFactory {
     }
 
     /*//////////////////////////////////////////////////////////////////////////
-                                 IMPLEMENTATION
+                                   IMPLEMENTATION
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @inheritdoc IPerpFactory
@@ -96,6 +102,7 @@ contract PerpFactory is IPerpFactory {
                                   MARKET CREATION
     //////////////////////////////////////////////////////////////////////////*/
 
+    /// @inheritdoc IPerpFactory
     function createPerp(
         address owner,
         address governor,
@@ -150,9 +157,8 @@ contract PerpFactory is IPerpFactory {
                 )
             )
         );
-        // Perp initialization above calls the (creator-supplied) pricing module before this initialize runs.
-        // A malicious module could front-initialize the controller clone, but the factory's own initialize then
-        // reverts AlreadyInitialized, atomically reverting the whole creation - a self-DoS, never a hijack.
+        // Pricing runs before controller initialization. A module that initializes the clone early makes
+        // this call revert AlreadyInitialized, reverting the entire market creation.
         IWithdrawalController(controller).initialize(perp, withdrawalConfig);
 
         int24 tick = POOL_MANAGER.initialize(poolKey, sqrtIndexX96);
@@ -166,6 +172,8 @@ contract PerpFactory is IPerpFactory {
                              UNISWAP V4 UNLOCK CALLBACK
     //////////////////////////////////////////////////////////////////////////*/
 
+    /// @notice Initializes both accounting tokens during the factory's pool unlock.
+    /// @dev PoolManager only; data is abi.encode(currency0, currency1, perp). Returns empty bytes.
     function unlockCallback(bytes calldata data) external returns (bytes memory) {
         require(msg.sender == address(POOL_MANAGER), NotPoolManager());
 
