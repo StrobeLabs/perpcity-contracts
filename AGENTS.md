@@ -33,6 +33,10 @@ update only when durable project-wide guidance changes or the user explicitly as
 - Name fuzz contracts `*FuzzTest` and Foundry invariant contracts `*InvariantTest` to preserve CI routing.
 - No-market tests inherit `Defaults` and call `createUsers()` when needed. Reuse its constants, named users
   and parameter builders instead of duplicating fixtures or introducing addresses for existing actors.
+- Reuse `Base` liquidity and exact X64 capacity helpers. Assert full event payloads with `expectEmit` before
+  the call; record logs only for snapshot-backed dry runs that need a value available only in an event.
+- Keep shared arithmetic, accounting and accrual assertions in their owning suites. Entry-point tests assert
+  their own settlement, checkpoints, accounting, custody and events; utilization owns capacity geometry.
 - Prefer existing coverage and local simulations for tooling cleanup over new testing infrastructure.
 - Bug regressions must fail with the bug reintroduced. Benchmark scenarios must enforce what their labels claim;
   preserve revision stamps and follow the benchmark-specific formatting workflow.
