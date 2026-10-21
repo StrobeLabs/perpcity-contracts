@@ -39,7 +39,7 @@ abstract contract UtilizationPrecisionBase is UtilizationMarketBase {
 
     function setUp() public virtual override {
         super.setUp();
-        band = new PriceImpact(address(this), WIDE_BAND);
+        band = new PriceImpact(users.owner, WIDE_BAND);
         configureUtilization(new UtilizationProbeFees(), band);
     }
 

@@ -18,7 +18,7 @@ contract FeesTest is FeesTestBase {
     function test_constructor_Reverts_WhenModuleFeesExceed99Percent() public {
         vm.expectRevert(DynamicFees.SwapFeesTooHigh.selector);
         new DynamicFees(
-            address(this),
+            users.owner,
             0,
             0,
             DynamicFees.LpFeeConfig(uint24(E6 - MAX_PROTOCOL_FEE + 1), uint24(E6 - MAX_PROTOCOL_FEE + 1), 1, 0, E6),
@@ -37,15 +37,19 @@ contract FeesTest is FeesTestBase {
 
     function test_setLpFeeConfig_Reverts_InvalidConfiguration() public {
         vm.expectRevert(DynamicFees.TargetFeeAboveStartFee.selector);
+        vm.prank(users.owner);
         fees.setLpFeeConfig(DynamicFees.LpFeeConfig(1, 2, 1, 0, E6));
 
         vm.expectRevert(DynamicFees.LiquidityDecayZero.selector);
+        vm.prank(users.owner);
         fees.setLpFeeConfig(DynamicFees.LpFeeConfig(1, 1, 0, 0, E6));
 
         vm.expectRevert(DynamicFees.MaxFeeMultiplierTooLow.selector);
+        vm.prank(users.owner);
         fees.setLpFeeConfig(DynamicFees.LpFeeConfig(1, 1, 1, 0, E6 - 1));
 
         vm.expectRevert(DynamicFees.SwapFeesTooHigh.selector);
+        vm.prank(users.owner);
         fees.setLpFeeConfig(DynamicFees.LpFeeConfig(E6, E6, 1, 0, E6));
     }
 
@@ -57,31 +61,39 @@ contract FeesTest is FeesTestBase {
 
     function test_setUtilFeeCurve_Reverts_ForInvalidTarget() public {
         vm.expectRevert(DynamicFees.InvalidTargetUtilization.selector);
+        vm.prank(users.owner);
         fees.setUtilFeeCurve(0, SLOPE_BEFORE_TARGET, SLOPE_AFTER_TARGET);
 
         vm.expectRevert(DynamicFees.InvalidTargetUtilization.selector);
+        vm.prank(users.owner);
         fees.setUtilFeeCurve(WAD, SLOPE_BEFORE_TARGET, SLOPE_AFTER_TARGET);
     }
 
     function test_setUtilFeeCurve_Reverts_WhenPostTargetSlopeIsLower() public {
         vm.expectRevert(DynamicFees.PostTargetSlopeTooLow.selector);
+        vm.prank(users.owner);
         fees.setUtilFeeCurve(TARGET_UTILIZATION, SLOPE_AFTER_TARGET, SLOPE_BEFORE_TARGET);
     }
 
     function test_setUtilFeeCurve_Reverts_WhenMaximumFeeIsTooHigh() public {
         vm.expectRevert(DynamicFees.MaxUtilFeeTooHigh.selector);
+        vm.prank(users.owner);
         fees.setUtilFeeCurve(TARGET_UTILIZATION, 0, 6e18);
     }
 
     function test_setLiqFee_Reverts_AboveMaximum() public {
         vm.expectRevert(DynamicFees.LiqFeeTooHigh.selector);
+        vm.prank(users.owner);
         fees.setLiqFee(uint24(E6 + 1));
     }
 
     function test_setSwapFees_Reverts_FractionalLpCapExceedsBoundary() public {
+        vm.prank(users.owner);
         fees.setSwapFees(0, 0);
+        vm.prank(users.owner);
         fees.setLpFeeConfig(DynamicFees.LpFeeConfig(1, 1, 1, 0, E6 + 1));
         vm.expectRevert(DynamicFees.SwapFeesTooHigh.selector);
+        vm.prank(users.owner);
         fees.setSwapFees(uint24(E6 - MAX_PROTOCOL_FEE - 1), 0);
     }
 
@@ -109,7 +121,7 @@ contract FeesTest is FeesTestBase {
 
     function test_maxSwapFee_DeployCurveCapsLpAtStartTimesMultiplier() public {
         DynamicFees deployed = new DynamicFees(
-            address(this),
+            users.owner,
             100,
             1000,
             DynamicFees.LpFeeConfig({
@@ -137,7 +149,7 @@ contract FeesTest is FeesTestBase {
         uint24 baseFee = 1_000;
         uint24 volatilityScaler = 1_000;
         DynamicFees exactFees = new DynamicFees(
-            address(this),
+            users.owner,
             0,
             0,
             DynamicFees.LpFeeConfig(baseFee, baseFee, 1, volatilityScaler, 10e6),
@@ -154,7 +166,7 @@ contract FeesTest is FeesTestBase {
 
     function test_constructor_acceptsModuleFeesAt99PercentBoundary() public {
         DynamicFees deployed = new DynamicFees(
-            address(this),
+            users.owner,
             0,
             0,
             DynamicFees.LpFeeConfig(uint24(E6 - MAX_PROTOCOL_FEE), uint24(E6 - MAX_PROTOCOL_FEE), 1, 0, E6),
@@ -174,6 +186,7 @@ contract FeesTest is FeesTestBase {
         bytes32 lpConfigBefore = _lpConfigHash(fees);
 
         vm.recordLogs();
+        vm.prank(users.owner);
         fees.setSwapFees(newCFee, newInsFee);
         Vm.Log[] memory logs = vm.getRecordedLogs();
 
@@ -193,6 +206,7 @@ contract FeesTest is FeesTestBase {
         uint24 insFeeBefore = fees.insFee();
 
         vm.recordLogs();
+        vm.prank(users.owner);
         fees.setLpFeeConfig(newConfig);
         Vm.Log[] memory logs = vm.getRecordedLogs();
 
@@ -213,7 +227,7 @@ contract FeesTest is FeesTestBase {
         vm.expectEmit();
         emit DynamicFees.LpFeeConfigSet(config);
         DynamicFees deployed = _deployFees();
-        assertEq(deployed.owner(), address(this));
+        assertEq(deployed.owner(), users.owner);
         assertEq(deployed.cFee(), C_FEE);
         assertEq(deployed.insFee(), INS_FEE);
         assertEq(_lpConfigHash(deployed), keccak256(abi.encode(config)));
@@ -263,6 +277,7 @@ contract FeesTest is FeesTestBase {
 
         vm.expectEmit(true, true, true, true);
         emit DynamicFees.UtilFeeCurveSet(newTarget, newSlopeBefore, newSlopeAfter);
+        vm.prank(users.owner);
         fees.setUtilFeeCurve(newTarget, newSlopeBefore, newSlopeAfter);
 
         assertEq(fees.targetUtilization(), newTarget, "target not updated");
@@ -277,11 +292,13 @@ contract FeesTest is FeesTestBase {
     function test_setLiqFee_AcceptsMaximum() public {
         vm.expectEmit(address(fees));
         emit DynamicFees.LiqFeeSet(uint24(E6));
+        vm.prank(users.owner);
         fees.setLiqFee(uint24(E6));
         assertEq(fees.liqFee(), E6);
     }
 
     function test_setUtilFeeCurve_AcceptsMaximumAndEqualSlopes() public {
+        vm.prank(users.owner);
         fees.setUtilFeeCurve(TARGET_UTILIZATION, WAD, WAD);
         (uint64 longFee, uint64 shortFee) = fees.utilFees(E6, E6);
         assertEq(longFee, WAD);
@@ -289,10 +306,13 @@ contract FeesTest is FeesTestBase {
     }
 
     function test_setSwapFees_RoundsFractionalLpCapUpAtBoundary() public {
+        vm.prank(users.owner);
         fees.setSwapFees(0, 0);
+        vm.prank(users.owner);
         fees.setLpFeeConfig(DynamicFees.LpFeeConfig(1, 1, 1, 0, E6 + 1));
         assertEq(fees.maxSwapFee(), 2, "fractional LP cap rounds up");
         uint24 creatorFee = uint24(E6 - MAX_PROTOCOL_FEE - 2);
+        vm.prank(users.owner);
         fees.setSwapFees(creatorFee, 0);
         assertEq(fees.maxSwapFee(), E6 - MAX_PROTOCOL_FEE);
     }

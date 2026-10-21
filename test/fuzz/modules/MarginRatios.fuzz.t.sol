@@ -10,7 +10,7 @@ contract MarginRatiosModuleFuzzTest is Defaults {
     function setUp() public {
         createUsers();
         mr = new MarginRatiosModule(
-            address(this),
+            users.owner,
             UPDATE_DELAY,
             MarginRatiosModule.Ratios(1e6, 0.9e6, 0.8e6),
             MarginRatiosModule.Ratios(0.1e6, 0.05e6, 0.02e6)
@@ -47,9 +47,11 @@ contract MarginRatiosModuleFuzzTest is Defaults {
         MarginRatiosModule.Ratios memory unordered = MarginRatiosModule.Ratios(init, liq, backstop);
 
         vm.expectRevert(MarginRatiosModule.InvalidMarginRatios.selector);
+        vm.prank(users.owner);
         mr.scheduleMakerMarginRatios(unordered);
 
         vm.expectRevert(MarginRatiosModule.InvalidMarginRatios.selector);
+        vm.prank(users.owner);
         mr.scheduleTakerMarginRatios(unordered);
     }
 
@@ -58,10 +60,10 @@ contract MarginRatiosModuleFuzzTest is Defaults {
         MarginRatiosModule.Ratios memory unordered = MarginRatiosModule.Ratios(init, liq, backstop);
 
         vm.expectRevert(MarginRatiosModule.InvalidMarginRatios.selector);
-        new MarginRatiosModule(address(this), UPDATE_DELAY, unordered, MarginRatiosModule.Ratios(0.1e6, 0.05e6, 0.02e6));
+        new MarginRatiosModule(users.owner, UPDATE_DELAY, unordered, MarginRatiosModule.Ratios(0.1e6, 0.05e6, 0.02e6));
 
         vm.expectRevert(MarginRatiosModule.InvalidMarginRatios.selector);
-        new MarginRatiosModule(address(this), UPDATE_DELAY, MarginRatiosModule.Ratios(1e6, 0.9e6, 0.8e6), unordered);
+        new MarginRatiosModule(users.owner, UPDATE_DELAY, MarginRatiosModule.Ratios(1e6, 0.9e6, 0.8e6), unordered);
     }
 
     // Rejection boundaries
@@ -72,6 +74,7 @@ contract MarginRatiosModuleFuzzTest is Defaults {
 
         vm.expectEmit(address(mr));
         emit MarginRatiosModule.MakerMarginRatiosScheduled(ratios, executableAt);
+        vm.prank(users.owner);
         mr.scheduleMakerMarginRatios(ratios);
 
         // the active tuple stays unchanged during the delay, and executing early reverts
@@ -101,6 +104,7 @@ contract MarginRatiosModuleFuzzTest is Defaults {
 
         vm.expectEmit(address(mr));
         emit MarginRatiosModule.TakerMarginRatiosScheduled(ratios, executableAt);
+        vm.prank(users.owner);
         mr.scheduleTakerMarginRatios(ratios);
 
         _assertTakerRatios(MarginRatiosModule.Ratios(0.1e6, 0.05e6, 0.02e6), "unchanged while pending");

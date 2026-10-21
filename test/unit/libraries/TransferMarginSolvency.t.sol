@@ -37,7 +37,7 @@ contract TransferMarginSolvencyTest is Defaults {
 
     function setUp() public {
         createUsers();
-        deployCodeTo("TestnetUSDC.sol", abi.encode(address(this)), USDC);
+        deployCodeTo("TestnetUSDC.sol", abi.encode(users.owner), USDC);
         harness = new TransferMarginSolvencyHarness();
     }
 

@@ -46,7 +46,7 @@ contract FundingExtractionLifecycleTest is Base {
         Modules memory productionModules = Modules({
             beacon: new FixedBeacon(INDEX),
             fees: new ProductionFees(
-                address(this),
+                users.owner,
                 C_FEE,
                 INS_FEE,
                 ProductionFees.LpFeeConfig({
@@ -61,15 +61,15 @@ contract FundingExtractionLifecycleTest is Base {
                 SLOPE_AFTER_TARGET,
                 10_000
             ),
-            funding: new ProductionFunding(address(this), 0.05e18, 1e18),
+            funding: new ProductionFunding(users.owner, 0.05e18, 1e18),
             marginRatios: new ProductionMarginRatios(
-                address(this),
+                users.owner,
                 2 days,
                 ProductionMarginRatios.Ratios({init: 1e6, liq: 0.9e6, backstop: 0.8e6}),
                 ProductionMarginRatios.Ratios({init: 0.1e6, liq: 0.05e6, backstop: 0.02e6})
             ),
-            priceImpact: new ProductionPriceImpact(address(this), 0.1e18),
-            pricing: new ProductionPricing(address(this), 0.1e18)
+            priceImpact: new ProductionPriceImpact(users.owner, 0.1e18),
+            pricing: new ProductionPricing(users.owner, 0.1e18)
         });
 
         perp = createPerp(productionModules);

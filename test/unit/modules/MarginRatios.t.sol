@@ -11,7 +11,7 @@ contract MarginRatiosTest is Defaults {
     function setUp() public {
         createUsers();
         mr = new MarginRatios(
-            address(this),
+            users.owner,
             UPDATE_DELAY,
             MarginRatios.Ratios(1e6, 0.9e6, 0.8e6),
             MarginRatios.Ratios(0.1e6, 0.05e6, 0.02e6)
@@ -23,25 +23,31 @@ contract MarginRatiosTest is Defaults {
     function test_constructor_Reverts_ZeroDelay() public {
         vm.expectRevert(MarginRatios.ZeroDelay.selector);
         new MarginRatios(
-            address(this), 0, MarginRatios.Ratios(1e6, 0.9e6, 0.8e6), MarginRatios.Ratios(0.1e6, 0.05e6, 0.02e6)
+            users.owner, 0, MarginRatios.Ratios(1e6, 0.9e6, 0.8e6), MarginRatios.Ratios(0.1e6, 0.05e6, 0.02e6)
         );
     }
 
     function test_schedule_Reverts_UpdateAlreadyPending() public {
+        vm.prank(users.owner);
         mr.scheduleMakerMarginRatios(MarginRatios.Ratios(0.95e6, 0.85e6, 0.75e6));
         vm.expectRevert(MarginRatios.UpdateAlreadyPending.selector);
+        vm.prank(users.owner);
         mr.scheduleMakerMarginRatios(MarginRatios.Ratios(0.94e6, 0.84e6, 0.74e6));
 
         // the sides are independent: a taker schedule is still allowed
+        vm.prank(users.owner);
         mr.scheduleTakerMarginRatios(MarginRatios.Ratios(0.2e6, 0.06e6, 0.03e6));
         vm.expectRevert(MarginRatios.UpdateAlreadyPending.selector);
+        vm.prank(users.owner);
         mr.scheduleTakerMarginRatios(MarginRatios.Ratios(0.3e6, 0.07e6, 0.04e6));
     }
 
     function test_cancel_Reverts_NoPendingUpdate() public {
         vm.expectRevert(MarginRatios.NoPendingUpdate.selector);
+        vm.prank(users.owner);
         mr.cancelMakerMarginRatios();
         vm.expectRevert(MarginRatios.NoPendingUpdate.selector);
+        vm.prank(users.owner);
         mr.cancelTakerMarginRatios();
     }
 
@@ -53,6 +59,7 @@ contract MarginRatiosTest is Defaults {
     }
 
     function test_execute_Reverts_UpdateNotReady() public {
+        vm.prank(users.owner);
         mr.scheduleMakerMarginRatios(MarginRatios.Ratios(0.95e6, 0.85e6, 0.75e6));
         skip(UPDATE_DELAY - 1);
         vm.expectRevert(MarginRatios.UpdateNotReady.selector);
@@ -60,6 +67,7 @@ contract MarginRatiosTest is Defaults {
     }
 
     function test_executeTakerMarginRatios_Reverts_UpdateNotReady() public {
+        vm.prank(users.owner);
         mr.scheduleTakerMarginRatios(MarginRatios.Ratios(0.2e6, 0.06e6, 0.03e6));
         skip(UPDATE_DELAY - 1);
         vm.expectRevert(MarginRatios.UpdateNotReady.selector);
@@ -70,13 +78,14 @@ contract MarginRatiosTest is Defaults {
         for (uint256 i; i < 4; ++i) {
             MarginRatios.Ratios memory invalid = _invalidRatios(i);
             vm.expectRevert(MarginRatios.InvalidMarginRatios.selector);
-            new MarginRatios(address(this), UPDATE_DELAY, invalid, MarginRatios.Ratios(0.1e6, 0.05e6, 0.02e6));
+            new MarginRatios(users.owner, UPDATE_DELAY, invalid, MarginRatios.Ratios(0.1e6, 0.05e6, 0.02e6));
         }
     }
 
     function test_scheduleMakerMarginRatios_Reverts_InvalidOrdering() public {
         for (uint256 i; i < 4; ++i) {
             vm.expectRevert(MarginRatios.InvalidMarginRatios.selector);
+            vm.prank(users.owner);
             mr.scheduleMakerMarginRatios(_invalidRatios(i));
         }
     }
@@ -102,6 +111,7 @@ contract MarginRatiosTest is Defaults {
     }
 
     function test_cancelMakerMarginRatios_Reverts_Unauthorized() public {
+        vm.prank(users.owner);
         mr.scheduleMakerMarginRatios(MarginRatios.Ratios(3, 2, 1));
         vm.expectRevert(Ownable.Unauthorized.selector);
         vm.prank(users.attacker);
@@ -112,7 +122,7 @@ contract MarginRatiosTest is Defaults {
         for (uint256 i; i < 4; ++i) {
             MarginRatios.Ratios memory invalid = _invalidRatios(i);
             vm.expectRevert(MarginRatios.InvalidMarginRatios.selector);
-            new MarginRatios(address(this), UPDATE_DELAY, MarginRatios.Ratios(1e6, 0.9e6, 0.8e6), invalid);
+            new MarginRatios(users.owner, UPDATE_DELAY, MarginRatios.Ratios(1e6, 0.9e6, 0.8e6), invalid);
         }
     }
 
@@ -126,6 +136,7 @@ contract MarginRatiosTest is Defaults {
     function test_scheduleTakerMarginRatios_Reverts_InvalidOrdering() public {
         for (uint256 i; i < 4; ++i) {
             vm.expectRevert(MarginRatios.InvalidMarginRatios.selector);
+            vm.prank(users.owner);
             mr.scheduleTakerMarginRatios(_invalidRatios(i));
         }
     }
@@ -137,6 +148,7 @@ contract MarginRatiosTest is Defaults {
     }
 
     function test_cancelTakerMarginRatios_Reverts_Unauthorized() public {
+        vm.prank(users.owner);
         mr.scheduleTakerMarginRatios(MarginRatios.Ratios(3, 2, 1));
         vm.expectRevert(Ownable.Unauthorized.selector);
         vm.prank(users.attacker);
@@ -147,10 +159,12 @@ contract MarginRatiosTest is Defaults {
 
     function test_cancelMarginRatios_clearsPendingWithoutActivating() public {
         uint48 executableAt = uint48(block.timestamp) + UPDATE_DELAY;
+        vm.prank(users.owner);
         mr.scheduleMakerMarginRatios(MarginRatios.Ratios(0.9e6, 0.8e6, 0.7e6));
 
         vm.expectEmit(address(mr));
         emit MarginRatios.MakerMarginRatiosCancelled(MarginRatios.Ratios(0.9e6, 0.8e6, 0.7e6), executableAt);
+        vm.prank(users.owner);
         mr.cancelMakerMarginRatios();
 
         _assertMakerRatios(MarginRatios.Ratios(1e6, 0.9e6, 0.8e6), "unchanged after cancel");
@@ -161,12 +175,14 @@ contract MarginRatiosTest is Defaults {
         vm.warp(executableAt);
         vm.expectRevert(MarginRatios.NoPendingUpdate.selector);
         mr.executeMakerMarginRatios();
+        vm.prank(users.owner);
         mr.scheduleMakerMarginRatios(MarginRatios.Ratios(0.8e6, 0.7e6, 0.6e6));
     }
 
     // Happy paths
 
     function test_schedule_StoresPendingAndKeepsActive() public {
+        vm.prank(users.owner);
         mr.scheduleMakerMarginRatios(MarginRatios.Ratios(0.95e6, 0.85e6, 0.75e6));
 
         (MarginRatios.Ratios memory pending, uint48 executableAt) = mr.pendingMakerRatios();
@@ -182,12 +198,14 @@ contract MarginRatiosTest is Defaults {
     }
 
     function test_cancel_ClearsPendingAndKeepsActive() public {
+        vm.prank(users.owner);
         mr.scheduleTakerMarginRatios(MarginRatios.Ratios(0.2e6, 0.06e6, 0.03e6));
 
         vm.expectEmit(address(mr));
         emit MarginRatios.TakerMarginRatiosCancelled(
             MarginRatios.Ratios(0.2e6, 0.06e6, 0.03e6), uint48(block.timestamp) + UPDATE_DELAY
         );
+        vm.prank(users.owner);
         mr.cancelTakerMarginRatios();
 
         (MarginRatios.Ratios memory pending, uint48 executableAt) = mr.pendingTakerRatios();
@@ -199,10 +217,12 @@ contract MarginRatiosTest is Defaults {
         assertEq(backstop, 0.02e6);
 
         // a cancelled slot can be rescheduled
+        vm.prank(users.owner);
         mr.scheduleTakerMarginRatios(MarginRatios.Ratios(0.2e6, 0.06e6, 0.03e6));
     }
 
     function test_execute_ActivatesTupleAtomicallyAndClearsPending() public {
+        vm.prank(users.owner);
         mr.scheduleMakerMarginRatios(MarginRatios.Ratios(0.95e6, 0.85e6, 0.75e6));
         skip(UPDATE_DELAY);
 
@@ -223,10 +243,12 @@ contract MarginRatiosTest is Defaults {
         assertEq(executableAt, 0, "pending update not cleared");
 
         // once executed, the slot is free for the next update
+        vm.prank(users.owner);
         mr.scheduleMakerMarginRatios(MarginRatios.Ratios(0.96e6, 0.86e6, 0.76e6));
     }
 
     function test_execute_MaturedUpdateStaysExecutable() public {
+        vm.prank(users.owner);
         mr.scheduleTakerMarginRatios(MarginRatios.Ratios(0.2e6, 0.06e6, 0.03e6));
         skip(UPDATE_DELAY + 365 days);
 
@@ -245,6 +267,7 @@ contract MarginRatiosTest is Defaults {
 
     function test_executeTakerMarginRatios_AtExactMaturity() public {
         MarginRatios.Ratios memory ratios = MarginRatios.Ratios(0.2e6, 0.06e6, 0.03e6);
+        vm.prank(users.owner);
         mr.scheduleTakerMarginRatios(ratios);
         skip(UPDATE_DELAY);
         vm.expectEmit(address(mr));

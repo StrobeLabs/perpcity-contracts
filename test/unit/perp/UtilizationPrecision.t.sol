@@ -49,6 +49,7 @@ contract UtilizationPrecisionTest is UtilizationPrecisionBase {
         uint256 move = ammPrice - INITIAL_INDEX;
         uint256 index = INITIAL_INDEX + move * 3 / 4;
         updateBeacon(index);
+        vm.prank(users.owner);
         band.setPriceImpactBound(FixedPointMathLib.fullMulDiv(move / 2, WAD, index));
         perp.touch();
         OpenInterest memory oi = perp.openInterest();
