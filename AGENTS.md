@@ -29,8 +29,12 @@ from Foundry tests. Read `.github/workflows/` for the current jobs.
 - `src/libraries/`: business logic, shared storage types, constants, and errors.
 - `src/modules/` and `src/interfaces/`: market configuration and external interfaces.
 - `test/Base.sol` and `test/invariant/Setup.sol`: separate test fixtures. `test/utils/Defaults.sol` holds
-  the shared constants, the `users` with `createUsers()`, and default position params; `test/utils/Types.sol`
-  holds `Users` and `PosIds`.
+  shared constants, `users` with `createUsers()`, and maker/taker/adjustment parameter builders;
+  `test/utils/Types.sol` holds `Users` and `PosIds`. `test/mocks/PerpMock.sol` exposes test-only storage views
+  and setters; use `Base.upgradeToPerpMock` to inspect an existing market.
+- `test/unit/perp/Accrue.t.sol` owns accrual and refresh effects. `test/unit/libraries/` owns shared arithmetic
+  and accounting branches; `test/unit/invariant/` tests the Echidna harness itself. Utilization precision
+  unit/fuzz suites live in the corresponding `perp/` folders.
 - `test/invariant/README.md`: required Echidna runtime and harness setup.
 - `script/Deploy.s.sol` and `justfile`: deployment and tooling. `script/DeployPerpProxy.s.sol`,
   `script/UpgradePerpProxy.s.sol`, and `script/SetPerpImplementation.s.sol` create, upgrade, and repoint
@@ -81,6 +85,12 @@ behaviors and configuration assumptions.
   uses in `Defaults`, and use `users` instead of new addresses for the actors it models.
 - Inspect fixtures and `lib/beacons/src/` for beacon binding and timestamp behavior. Stock Homebrew Echidna
   cannot run this harness; use the setup documented in `test/invariant/README.md`.
+- Use the `Defaults` parameter builders and `Base` liquidity-delta, exact X64 capacity, and funded-holder
+  helpers rather than duplicating fixtures or nested casts. Assert full event payloads with `expectEmit`;
+  record logs only for a snapshot-backed dry run that needs a value carried only by an event.
+- Test accrual effects (funding/utilization cumulatives, rates and EMAs) only in `Accrue.t.sol`; entry-point
+  suites assert their own settlement, checkpoints, accounting, custody and events. Utilization allocation
+  and capacity geometry belong in the dedicated utilization suites.
 - Bug fixes need a regression test that fails when the bug is reintroduced. Temporarily revert the fix to
   verify this. Use small storage harnesses for internal library logic and assert event payloads where relevant.
 - Benchmark scenarios must assert the conditions their labels claim. Keep generated tables tied to the
