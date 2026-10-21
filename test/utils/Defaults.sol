@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {Test} from "forge-std/Test.sol";
+import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {Q96} from "src/libraries/Constants.sol";
 import {AdjustMakerParams, AdjustTakerParams, OpenMakerParams, OpenTakerParams} from "src/libraries/Structs.sol";
 
@@ -11,6 +13,8 @@ import {Users} from "./Types.sol";
 /// @notice Default values, users and position parameters shared by the tests. Tests that need no market inherit it
 /// directly; `Base` deploys the protocol on top of it.
 abstract contract Defaults is Test, SwapFeeUtils {
+    using FixedPointMathLib for uint256;
+
     /*//////////////////////////////////////////////////////////////////////////
                                      CONSTANTS
     //////////////////////////////////////////////////////////////////////////*/
@@ -70,6 +74,12 @@ abstract contract Defaults is Test, SwapFeeUtils {
     int24 internal constant BELOW_TICK_UPPER = 38700;
     uint128 internal constant BELOW_LIQUIDITY = 100000000;
 
+    // maker range wholly below the default price: a full removal returns no perps and one USD atom less than the
+    // open paid
+    int24 internal constant FLAT_TICK_LOWER = 36000;
+    int24 internal constant FLAT_TICK_UPPER = 36990;
+    uint128 internal constant FLAT_LIQUIDITY = 220_000_000;
+
     // tick-bitmap word boundary just below the default index tick: 5 * 256 * TICK_SPACING
     int24 internal constant WORD_BOUNDARY_TICK = 38400;
 
@@ -99,7 +109,7 @@ abstract contract Defaults is Test, SwapFeeUtils {
     //////////////////////////////////////////////////////////////////////////*/
 
     Users internal users;
-    /// @dev Every address made by `createUser`, which `Base.fundAndApproveUsers` iterates.
+    /// @dev Every address made by `createUser`, which `Base.fundApproveUsers` iterates.
     address[] internal allUsers;
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -159,6 +169,32 @@ abstract contract Defaults is Test, SwapFeeUtils {
         });
     }
 
+    /// @dev Maker 1's params over the flat below-price range.
+    function flatMakerParams() internal view returns (OpenMakerParams memory params) {
+        params = maker1Params();
+        params.tickLower = FLAT_TICK_LOWER;
+        params.tickUpper = FLAT_TICK_UPPER;
+        params.liquidity = FLAT_LIQUIDITY;
+    }
+
+    /// @dev Maker params with loose amount limits and the default deadline.
+    function makerParams(address holder, uint128 margin, int24 tickLower, int24 tickUpper, uint128 liquidity)
+        internal
+        pure
+        returns (OpenMakerParams memory)
+    {
+        return OpenMakerParams({
+            holder: holder,
+            margin: margin,
+            tickLower: tickLower,
+            tickUpper: tickUpper,
+            liquidity: liquidity,
+            maxAmt0In: MAX_AMT0_IN,
+            maxAmt1In: MAX_AMT1_IN,
+            deadline: EXPIRE_AFTER
+        });
+    }
+
     function taker1Params() internal view returns (OpenTakerParams memory) {
         return OpenTakerParams({
             holder: users.taker1,
@@ -181,14 +217,48 @@ abstract contract Defaults is Test, SwapFeeUtils {
         });
     }
 
+    /// @dev Taker params with the default fee cap and a loose price limit for the swap direction.
+    function takerParams(address holder, uint128 margin, int256 perpDelta)
+        internal
+        pure
+        returns (OpenTakerParams memory)
+    {
+        return takerParams(holder, margin, perpDelta, boundUSwapFee(perpDelta));
+    }
+
+    /// @dev Taker params with an explicit fee cap and a loose price limit for the swap direction.
+    function takerParams(address holder, uint128 margin, int256 perpDelta, uint256 maxTotalFee)
+        internal
+        pure
+        returns (OpenTakerParams memory)
+    {
+        return OpenTakerParams({
+            holder: holder,
+            margin: margin,
+            perpDelta: perpDelta,
+            amt1Limit: perpDelta > 0 ? MAX_AMT1_IN : MIN_AMT1_OUT,
+            maxTotalFee: maxTotalFee,
+            deadline: EXPIRE_AFTER
+        });
+    }
+
     /// @dev Adjusts only the margin of a maker position.
     function makerMarginParams(uint256 posId, int128 marginDelta) internal pure returns (AdjustMakerParams memory) {
+        return adjustMakerParams(posId, marginDelta, 0);
+    }
+
+    /// @dev Adjusts a maker with loose amount limits for the liquidity direction and the default deadline.
+    function adjustMakerParams(uint256 posId, int128 marginDelta, int128 liquidityDelta)
+        internal
+        pure
+        returns (AdjustMakerParams memory)
+    {
         return AdjustMakerParams({
             posId: posId,
             marginDelta: marginDelta,
-            liquidityDelta: 0,
-            amt0Limit: 0,
-            amt1Limit: 0,
+            liquidityDelta: liquidityDelta,
+            amt0Limit: liquidityDelta > 0 ? MAX_AMT0_IN : MIN_AMT0_OUT,
+            amt1Limit: liquidityDelta > 0 ? MAX_AMT1_IN : MIN_AMT1_OUT,
             deadline: EXPIRE_AFTER
         });
     }
@@ -231,5 +301,18 @@ abstract contract Defaults is Test, SwapFeeUtils {
             reduceOnly: reduceOnly,
             deadline: EXPIRE_AFTER
         });
+    }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                       PRICES
+    //////////////////////////////////////////////////////////////////////////*/
+
+    /// @dev An index whose sqrt price sits midway inside [`tick`, `tick` + 1], so a market created at it starts with
+    /// its pool at `tick`.
+    function indexInsideTick(int24 tick) internal pure returns (uint256) {
+        uint256 sqrtLower = TickMath.getSqrtPriceAtTick(tick);
+        uint256 sqrtUpper = TickMath.getSqrtPriceAtTick(tick + 1);
+        uint256 sqrtMid = sqrtLower + (sqrtUpper - sqrtLower) / 2;
+        return sqrtMid.fullMulDiv(sqrtMid, Q96);
     }
 }

@@ -21,12 +21,16 @@ contract ProtocolFeeManagerTest is Base {
     }
 
     function test_setProtocolFee() public {
+        vm.expectEmit(address(protocolFeeManager));
+        emit IProtocolFeeManager.ProtocolFeeSet(VALID_NEW_PROTOCOL_FEE);
         vm.prank(users.owner);
         protocolFeeManager.setProtocolFee(VALID_NEW_PROTOCOL_FEE);
         assertEq(protocolFeeManager.protocolFee(), VALID_NEW_PROTOCOL_FEE);
     }
 
     function test_setProtocolFee_AcceptsOnePercentCap() public {
+        vm.expectEmit(address(protocolFeeManager));
+        emit IProtocolFeeManager.ProtocolFeeSet(MAX_PROTOCOL_FEE);
         vm.prank(users.owner);
         protocolFeeManager.setProtocolFee(MAX_PROTOCOL_FEE);
         assertEq(protocolFeeManager.protocolFee(), MAX_PROTOCOL_FEE);

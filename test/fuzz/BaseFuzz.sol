@@ -2,7 +2,6 @@
 pragma solidity 0.8.30;
 
 import {MIN_OPENING_MARGIN, MIN_TICK, MAX_TICK, TICK_SPACING} from "src/libraries/Constants.sol";
-import {OpenTakerParams} from "src/libraries/Structs.sol";
 
 import {Base} from "../Base.sol";
 
@@ -41,21 +40,5 @@ abstract contract BaseFuzz is Base {
             }
         }
         return (lower, upper);
-    }
-
-    /// @dev Taker params with the default fee cap and a loose price limit for either direction.
-    function _takerParams(address holder, uint128 margin, int256 perpDelta)
-        internal
-        pure
-        returns (OpenTakerParams memory)
-    {
-        return OpenTakerParams({
-            holder: holder,
-            margin: margin,
-            perpDelta: perpDelta,
-            amt1Limit: perpDelta > 0 ? MAX_AMT1_IN : MIN_AMT1_OUT,
-            maxTotalFee: boundUSwapFee(perpDelta),
-            deadline: EXPIRE_AFTER
-        });
     }
 }

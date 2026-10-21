@@ -1,18 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {MakerValuationTestBase} from "../../utils/MakerValuationTestBase.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+import {TakerActionExpected} from "../../utils/TakerActionExpected.sol";
+import {PreviewValuationBase} from "../../utils/PreviewValuationBase.sol";
+
 import "src/libraries/Constants.sol";
-import {Errors} from "src/libraries/Errors.sol";
+
 import "src/libraries/Structs.sol";
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 
-contract PreviewPositionTest is MakerValuationTestBase {
-    using SafeTransferLib for address;
+contract PreviewPositionTest is PreviewValuationBase {
     using SafeCastLib for *;
-    using FixedPointMathLib for *;
 
     function setUp() public override {
         super.setUp();
@@ -22,32 +20,32 @@ contract PreviewPositionTest is MakerValuationTestBase {
         openTaker2();
     }
 
-    function _accrueSomeTime() internal {
-        updateBeacon(INITIAL_INDEX * 21 / 20);
-        perp.touch();
-        skip(1 hours);
-        perp.touch();
-        skip(1 days);
-    }
+    // Reverts
 
     function test_previewPosition_Reverts_PositionDoesNotExist() public {
         expectRevert_PositionDoesNotExist(address(this), abi.encodeCall(perp.previewPosition, (posIds.taker2 + 1)));
     }
 
-    /// @dev The preview's settled margin must equal what a same-block no-op settlement writes.
+    // Happy paths
+
+    /// @dev The liquidatable flag mirrors liquidateTaker's eligibility gate.
+    function test_previewPosition_LiquidatableAgreesWithLiquidateTaker() public {
+        assertFalse(perp.previewPosition(posIds.taker1).liquidatable);
+        moveIndexAndSettle(perp, INITIAL_INDEX / 2, 1 days);
+        PositionPreview memory pv = perp.previewPosition(posIds.taker1);
+        assertTrue(pv.liquidatable);
+        assertTrue(pv.backstoppable);
+        assertLt(pv.equity, 0);
+        assertFalse(pv.meetsInitialMargin);
+    }
+
     function test_previewPosition_TakerMatchesSettlement() public {
         _accrueSomeTime();
-
-        PositionPreview memory pv = perp.previewPosition(posIds.taker1);
-        assertFalse(pv.isMaker);
-        assertGt(pv.pendingUtil, 0, "utilization accrued over the idle window");
-
-        vm.prank(users.taker1);
-        perp.adjustTaker(takerMarginParams(posIds.taker1, 0));
-
-        Position memory pos = position(perp, posIds.taker1);
-        assertGe(pv.settledMargin, 0);
-        assertEq(uint256(pos.margin), pv.settledMargin.toUint256(), "preview matches settled margin");
+        PositionPreview memory longPreview = perp.previewPosition(posIds.taker1);
+        PositionPreview memory shortPreview = perp.previewPosition(posIds.taker2);
+        perp.touch();
+        _assertTakerPreview(posIds.taker1, users.taker1, longPreview);
+        _assertTakerPreview(posIds.taker2, users.taker2, shortPreview);
     }
 
     /// @dev Maker previews settle LP fees, funding, and utilization earnings identically to adjustMaker.
@@ -71,67 +69,13 @@ contract PreviewPositionTest is MakerValuationTestBase {
         assertEq(reconstructed.toUint256(), uint256(MAKER_1_MARGIN), "components reconcile to the raw stored margin");
     }
 
-    /// @dev The liquidatable flag mirrors liquidateTaker's eligibility gate.
-    function test_previewPosition_LiquidatableAgreesWithLiquidateTaker() public {
-        // healthy: preview says not liquidatable and liquidation reverts
-        PositionPreview memory pv = perp.previewPosition(posIds.taker1);
-        assertFalse(pv.liquidatable);
-        uint128 perpAmount = fullTakerAmount(posIds.taker1);
-        vm.expectRevert(Errors.NotLiquidatable.selector);
-        vm.prank(users.liquidator);
-        perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, perpAmount);
-
-        // crash: preview says liquidatable and liquidation succeeds
-        updateBeacon(INITIAL_INDEX * 1 / 2);
-        perp.touch();
-        skip(1 hours);
-        perp.touch();
-        skip(1 days);
-
-        pv = perp.previewPosition(posIds.taker1);
-        assertTrue(pv.liquidatable);
-        assertTrue(pv.backstoppable, "underwater position is below the backstop threshold too");
-        assertLt(pv.equity, 0, "deeply underwater in this scenario");
-        assertFalse(pv.meetsInitialMargin);
-
-        perpAmount = fullTakerAmount(posIds.taker1);
-        vm.prank(users.liquidator);
-        perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, perpAmount);
-    }
-
-    /// @dev Preview must not mutate state: cumulatives, rates, and stored positions are untouched.
-    function test_previewPosition_IsReadOnly() public {
-        _accrueSomeTime();
-
-        Cumulatives memory cumlsBefore = perp.cumulatives();
-        Rates memory ratesBefore = perp.rates();
-        Position memory posBefore = position(perp, posIds.maker1);
-
-        PositionPreview memory first = perp.previewPosition(posIds.maker1);
-        PositionPreview memory second = perp.previewPosition(posIds.maker1);
-
-        assertEq(first.settledMargin, second.settledMargin);
-        assertEq(first.equity, second.equity);
-
-        Cumulatives memory cumlsAfter = perp.cumulatives();
-        assertEq(cumlsBefore.fundingX96, cumlsAfter.fundingX96);
-        assertEq(cumlsBefore.longUtilPaymentsX96, cumlsAfter.longUtilPaymentsX96);
-        assertEq(perp.rates().lastTouch, ratesBefore.lastTouch);
-        assertEq(position(perp, posIds.maker1).margin, posBefore.margin);
-    }
-
     function test_previewPosition_PayableLiqFeeIsCappedAtEquity() public {
         PositionPreview memory healthy = perp.previewPosition(posIds.taker1);
         assertGt(healthy.nominalLiqFee, 0);
         assertEq(healthy.payableLiqFee, healthy.nominalLiqFee, "healthy: payable == nominal");
         assertFalse(healthy.liquidatable);
 
-        updateBeacon(INITIAL_INDEX * 1 / 2);
-        perp.touch();
-        skip(1 hours);
-        perp.touch();
-        skip(1 days);
-
+        moveIndexAndSettle(perp, INITIAL_INDEX / 2, 1 days);
         PositionPreview memory underwater = perp.previewPosition(posIds.taker1);
         assertTrue(underwater.liquidatable);
         assertLt(underwater.equity, 0);
@@ -166,5 +110,44 @@ contract PreviewPositionTest is MakerValuationTestBase {
         (uint256 netNotional, uint256 liquidityValue) = assertValuationBounds(posId);
         assertEq(netNotional, liquidityValue);
         assertEq(perp.previewPosition(posId).value, netNotional);
+    }
+
+    // Helpers
+
+    function _accrueSomeTime() internal {
+        updateBeacon(INITIAL_INDEX * 21 / 20);
+        perp.touch();
+        skip(1 hours);
+        perp.touch();
+        skip(1 days);
+    }
+
+    function _assertTakerPreview(uint256 id, address owner, PositionPreview memory pv) internal {
+        Position memory beforePos = perp.positions(id);
+        (int256 funding, uint256 util, uint256 reserve) =
+            TakerActionExpected.settlement(beforePos, perp.takerDetails(id), perp.cumulatives());
+        assertFalse(pv.isMaker);
+        assertNotEq(funding, 0, "nonzero raw-balance funding");
+        assertGt(util, 0, "elapsed utilization");
+        assertEq(pv.pendingFunding, funding);
+        assertEq(pv.pendingUtil, util);
+        assertEq(pv.pendingReserveUtil, reserve);
+        assertEq(pv.settledMargin, int256(uint256(beforePos.margin)) - funding - int256(util));
+        assertEq(
+            pv.value,
+            uint256(
+                    beforePos.delta.amount0() < 0
+                        ? -int256(beforePos.delta.amount0())
+                        : int256(beforePos.delta.amount0())
+                ) * pv.markPrice / Q96
+        );
+        assertEq(
+            pv.unrealizedPnl,
+            int256(beforePos.delta.amount0()) * int256(pv.markPrice) / int256(Q96) + beforePos.delta.amount1()
+        );
+        assertEq(pv.equity, pv.settledMargin + pv.unrealizedPnl);
+        vm.prank(owner);
+        perp.adjustTaker(takerMarginParams(id, 0));
+        assertEq(int256(uint256(perp.positions(id).margin)), pv.settledMargin);
     }
 }

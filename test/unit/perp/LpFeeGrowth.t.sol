@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {PerpMock} from "../../mocks/PerpMock.sol";
+import {SettableFunding} from "../../utils/PerpTestModules.sol";
 import {LpFeeGrowthTestBase} from "../../utils/LpFeeGrowthTestBase.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import "src/libraries/Constants.sol";
 import "src/libraries/Structs.sol";
+import {FeeAmts} from "../../utils/Types.sol";
 import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 
 contract LpFeeGrowthTest is LpFeeGrowthTestBase {
-    using SafeTransferLib for address;
     using FixedPointMathLib for *;
+
+    // Happy paths
 
     function test_lpFeesAccrueToLiquidityUsedBeforeFinalTick() public {
         uint256 makerAPosId = openMakerFor(users.maker1, 400e6, MAKER_1_TICK_LOWER, BOUNDARY_TICK, MAKER_1_LIQUIDITY);
@@ -93,7 +97,7 @@ contract LpFeeGrowthTest is LpFeeGrowthTestBase {
         openMakerFor(users.maker2, 400e6, 36600, 37500, MAKER_2_LIQUIDITY);
 
         openTakerFor(users.taker1, TAKER_1_MARGIN, 0.2e6);
-        assertGt(cumulatives(perp).lpFeeGrowthGlobalX128, 0, "swap must accrue LP fees");
+        assertGt(perp.cumulatives().lpFeeGrowthGlobalX128, 0, "swap must accrue LP fees");
 
         uint256 posId = openMakerFor(users.maker2, 400e6, 37200, 37500, MAKER_2_LIQUIDITY);
         uint256 marginBefore = position(perp, posId).margin;
@@ -131,5 +135,127 @@ contract LpFeeGrowthTest is LpFeeGrowthTestBase {
         assertReplayInventory();
 
         assertReplayFeesConserved();
+    }
+
+    function test_lpFees_CollectionConservesTwoMakerFees() public {
+        openMaker1();
+        openMaker2();
+        Position memory maker1PosBefore = position(perp, posIds.maker1);
+        Position memory maker2PosBefore = position(perp, posIds.maker2);
+        openTaker1();
+
+        Position memory taker1Pos = position(perp, posIds.taker1);
+        (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = fees.fees(0, PricePair(0, 0), PricePair(0, 0));
+        FeeAmts memory taker1FeeAmts = feeAmts(taker1Pos, creatorFee, insuranceFee, lpFee);
+
+        collectMakerFees(posIds.maker1, users.maker1);
+        collectMakerFees(posIds.maker2, users.maker2);
+        Position memory maker1PosAfter = position(perp, posIds.maker1);
+        Position memory maker2PosAfter = position(perp, posIds.maker2);
+        uint256 combinedMarginBeforeWithLpFee = maker1PosBefore.margin + maker2PosBefore.margin + taker1FeeAmts.lpFee;
+        uint256 combinedMarginAfter = maker1PosAfter.margin + maker2PosAfter.margin;
+        assertTrue(
+            combinedMarginAfter == combinedMarginBeforeWithLpFee
+                || combinedMarginAfter == combinedMarginBeforeWithLpFee - 1
+        );
+    }
+}
+
+contract LpFeeBoundaryTest is LpFeeGrowthTestBase {
+    using FixedPointMathLib for *;
+
+    int24 internal constant T = 39120; // 30-multiple boundary near the default index tick (39122)
+    int24 internal constant LOWER = 38700; // maker A range: [LOWER, T]
+    int24 internal constant UPPER = 39540; // maker B range: [T, UPPER]
+    uint128 internal constant LIQ = 335000000;
+
+    // ---- helpers ----
+
+    function setUp() public override {
+        super.setUp();
+        updateBeacon(indexInsideTick(T));
+        Modules memory m = modules;
+        SettableFunding fixedFunding = new SettableFunding();
+        fixedFunding.setRate(1e18);
+        m.funding = fixedFunding;
+        perp = createPerp(m);
+        upgradeToPerpMock(perp);
+        perp.touch();
+        skip(1 hours);
+        perp.touch();
+        assertNotEq(perp.cumulatives().fundingX96, 0);
+    }
+
+    // Happy paths
+
+    /// @dev With `snap.tick == T` (an initialized boundary) and a zero-for-one swap that descends
+    /// through it, both adjacent makers must keep their share of the LP fee. Pre-fix the boundary was
+    /// skipped and maker B (whose range starts at T) earned nothing.
+    function test_zeroForOneCrossingBoundary_allocatesFeesToBothMakers() public {
+        uint256 makerA = openMakerFor(users.maker1, 400e6, LOWER, T, LIQ);
+        uint256 makerB = openMakerFor(users.maker2, 400e6, T, UPPER, LIQ);
+
+        (int24 tickPre,,,) = perp.poolState();
+        assertEq(tickPre, T, "snap.tick still on the initialized boundary after makers open");
+
+        Position memory aBefore = perp.positions(makerA);
+        Position memory bBefore = perp.positions(makerB);
+
+        TickInfo memory beforeTick = PerpMock(address(perp)).tickInfo(T);
+        Cumulatives memory globals = perp.cumulatives();
+        (, uint160 sqrtBefore,,) = perp.poolState();
+        uint256 crossVolume = SqrtPriceMath.getAmount1Delta(TickMath.getSqrtPriceAtTick(T), sqrtBefore, LIQ, false);
+        (,, uint24 lpRate) = fees.fees(LIQ, PricePair(0, 0), PricePair(0, 0));
+        uint256 atCrossGrowth =
+            globals.lpFeeGrowthGlobalX128 + crossVolume.fullMulDivUp(lpRate, E6).fullMulDiv(Q128, LIQ);
+        uint256 takerId = openTakerFor(users.taker1, TAKER_1_MARGIN, -0.3e6); // zero-for-one, descends through T
+
+        (int24 tickPost,,,) = perp.poolState();
+        assertLt(tickPost, T, "swap must descend through the boundary");
+
+        TickInfo memory afterTick = PerpMock(address(perp)).tickInfo(T);
+        assertEq(afterTick.cumlFundingOppX96, globals.fundingX96 - beforeTick.cumlFundingOppX96);
+        assertEq(
+            afterTick.cumlFundingDivSqrtPOppX192, globals.fundingDivSqrtPX192 - beforeTick.cumlFundingDivSqrtPOppX192
+        );
+        assertEq(afterTick.lpFeeGrowthOutsideX128, atCrossGrowth - beforeTick.lpFeeGrowthOutsideX128);
+        uint256 lpFeeCharged = lpFeeChargedToTaker(perp.positions(takerId), 2);
+
+        collectMakerFees(makerA, users.maker1);
+        collectMakerFees(makerB, users.maker2);
+
+        uint256 aFee = perp.positions(makerA).margin - aBefore.margin;
+        uint256 bFee = perp.positions(makerB).margin - bBefore.margin;
+
+        // Maker B supplied the liquidity for the slice swapped while price was inside tick T (above the
+        // boundary). Skipping the boundary mis-credited that slice entirely to maker A, leaving B at 0.
+        assertGt(bFee, 0, "at-boundary maker B must earn the pre-crossing slice");
+        assertGt(aFee, 0, "below-boundary maker A earns the post-crossing slice");
+        assertLe(aFee + bFee, lpFeeCharged, "maker fees cannot exceed the LP fee charged");
+    }
+
+    /// @dev Guards the break-condition half of the fix: when `snap.tick == T` is an initialized
+    /// boundary but the swap stays above `sqrtP(T)`, the boundary must NOT be crossed (no over-cross),
+    /// so the below-boundary maker is never credited and settlement does not revert.
+    function test_zeroForOneStayingAboveBoundary_doesNotCross() public {
+        uint256 makerA = openMakerFor(users.maker1, 400e6, LOWER, T, LIQ);
+        uint256 makerB = openMakerFor(users.maker2, 400e6, T, UPPER, LIQ);
+
+        Position memory aBefore = perp.positions(makerA);
+        Position memory bBefore = perp.positions(makerB);
+
+        openTakerFor(users.taker1, TAKER_1_MARGIN, -0.001e6); // small zero-for-one, stays inside tick T (boundary not crossed)
+
+        (int24 tickPost,,,) = perp.poolState();
+        assertEq(tickPost, T, "small swap stays within the starting tick (boundary not crossed)");
+
+        collectMakerFees(makerA, users.maker1);
+        collectMakerFees(makerB, users.maker2);
+
+        uint256 aFee = perp.positions(makerA).margin - aBefore.margin;
+        uint256 bFee = perp.positions(makerB).margin - bBefore.margin;
+
+        assertEq(aFee, 0, "below-boundary maker A must not be credited when the boundary is not crossed");
+        assertGt(bFee, 0, "active maker B earns the in-range fee");
     }
 }

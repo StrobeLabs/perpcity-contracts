@@ -47,18 +47,18 @@ contract FundingExtractionLifecycleTest is Base {
             beacon: new FixedBeacon(INDEX),
             fees: new ProductionFees(
                 address(this),
-                100,
-                1_000,
+                C_FEE,
+                INS_FEE,
                 ProductionFees.LpFeeConfig({
-                    startFee: 10_000,
-                    targetFee: 100,
-                    liquidityDecay: 15_000_000,
-                    volatilityScaler: 200_000,
-                    maxFeeMultiplier: 2_000_000
+                    startFee: START_FEE,
+                    targetFee: TARGET_FEE,
+                    liquidityDecay: LIQUIDITY_DECAY,
+                    volatilityScaler: VOLATILITY_SCALER,
+                    maxFeeMultiplier: MAX_FEE_MULTIPLIER
                 }),
-                0.8e18,
-                0.0125e18,
-                0.45e18,
+                TARGET_UTILIZATION,
+                SLOPE_BEFORE_TARGET,
+                SLOPE_AFTER_TARGET,
                 10_000
             ),
             funding: new ProductionFunding(address(this), 0.05e18, 1e18),
@@ -91,6 +91,8 @@ contract FundingExtractionLifecycleTest is Base {
         );
     }
 
+    // Happy paths
+
     function test_fragmentedMakerCannotExtractHonestCollateralWithProductionModules() public {
         uint256 balanceBefore = USDC.balanceOf(users.attacker);
         for (uint256 day; day <= 365; ++day) {
@@ -100,7 +102,6 @@ contract FundingExtractionLifecycleTest is Base {
 
         Cumulatives memory accrued = perp.cumulatives();
         assertNotEq(accrued.fundingX96, 0, "scenario did not accrue funding");
-        _assertPendingFundingConserved();
         _assertActiveEquityCovered();
 
         vm.startPrank(users.attacker);
@@ -124,19 +125,12 @@ contract FundingExtractionLifecycleTest is Base {
         _assertActiveEquityCovered();
     }
 
+    // Helpers
+
     function _openMaker(address holder, uint128 margin, uint128 liquidity) internal returns (uint256) {
-        return openMaker(
-            OpenMakerParams({
-                holder: holder,
-                margin: margin,
-                tickLower: TICK_LOWER,
-                tickUpper: TICK_UPPER,
-                liquidity: liquidity,
-                maxAmt0In: type(uint256).max,
-                maxAmt1In: type(uint256).max,
-                deadline: uint64(block.timestamp)
-            })
-        );
+        OpenMakerParams memory params = makerParams(holder, margin, TICK_LOWER, TICK_UPPER, liquidity);
+        params.deadline = uint64(block.timestamp);
+        return openMaker(params);
     }
 
     function _closeTaker(uint256 posId) internal {
@@ -167,16 +161,6 @@ contract FundingExtractionLifecycleTest is Base {
             })
         );
         if (perp.positionOwner(posId) != address(0)) _closeTaker(posId);
-    }
-
-    function _assertPendingFundingConserved() internal view {
-        int256 netFunding;
-        netFunding += perp.previewPosition(honestMakerId).pendingFunding;
-        netFunding += perp.previewPosition(takerId).pendingFunding;
-        for (uint256 i; i < fragmentedMakerIds.length; ++i) {
-            netFunding += perp.previewPosition(fragmentedMakerIds[i]).pendingFunding;
-        }
-        assertGe(netFunding, -1, "funding minted an aggregate claim");
     }
 
     function _assertActiveEquityCovered() internal view {

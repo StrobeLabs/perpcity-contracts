@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {FlatFees} from "./PerpTestModules.sol";
 import {Base} from "../Base.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import "src/libraries/Constants.sol";
@@ -12,7 +12,6 @@ import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 import {PerpFundingLogic} from "src/libraries/PerpFundingLogic.sol";
 
 abstract contract LpFeeGrowthTestBase is Base {
-    using SafeTransferLib for address;
     using FixedPointMathLib for *;
 
     /// @dev Initialized maker boundary a few tick spacings above the default index tick (39122).
@@ -54,31 +53,14 @@ abstract contract LpFeeGrowthTestBase is Base {
         internal
         returns (uint256 posId)
     {
-        posId = openMaker(
-            OpenMakerParams({
-                holder: holder,
-                margin: margin,
-                tickLower: tickLower,
-                tickUpper: tickUpper,
-                liquidity: liquidity,
-                maxAmt0In: MAX_AMT0_IN,
-                maxAmt1In: MAX_AMT1_IN,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        return openMaker(makerParams(holder, margin, tickLower, tickUpper, liquidity));
     }
 
     function openTakerFor(address holder, uint128 margin, int256 perpDelta) internal returns (uint256 posId) {
-        posId = openTaker(
-            OpenTakerParams({
-                holder: holder,
-                margin: margin,
-                perpDelta: perpDelta,
-                amt1Limit: perpDelta > 0 ? MAX_AMT1_IN : MIN_AMT1_OUT,
-                maxTotalFee: boundUSwapFeeAtIndex(perpDelta, MAX_DEFAULT_SWAP_INDEX, E6),
-                deadline: EXPIRE_AFTER
-            })
-        );
+        return
+            openTaker(
+                takerParams(holder, margin, perpDelta, boundUSwapFeeAtIndex(perpDelta, MAX_DEFAULT_SWAP_INDEX, E6))
+            );
     }
 
     function collectMakerFees(uint256 posId, address holder) internal {
@@ -104,11 +86,7 @@ abstract contract LpFeeGrowthTestBase is Base {
     function setUpReplayMarket() internal {
         createFullLpFeeMarket();
         for (uint256 i; i < 3; ++i) {
-            address maker = address(uint160(0xA0A0000 + i + 1));
-            deal(USDC, maker, 400e6);
-            vm.prank(maker);
-            USDC.safeApprove(address(perp), 400e6);
-            replayMakers[i] = openMakerFor(maker, 400e6, replayLowers[i], replayUppers[i], replayLiquidities[i]);
+            (replayMakers[i],) = openFundedMaker(perp, 400e6, replayLowers[i], replayUppers[i], replayLiquidities[i]);
         }
     }
 
@@ -147,21 +125,8 @@ abstract contract LpFeeGrowthTestBase is Base {
     }
 
     function replaySwap(int256 perpDelta) internal {
-        address opener = address(uint160(0xB0B0000 + ++replaySwaps));
-        deal(USDC, opener, REPLAY_TAKER_MARGIN);
-        vm.startPrank(opener);
-        USDC.safeApprove(address(perp), REPLAY_TAKER_MARGIN);
-        uint256 posId = perp.openTaker(
-            OpenTakerParams({
-                holder: opener,
-                margin: REPLAY_TAKER_MARGIN,
-                perpDelta: perpDelta,
-                amt1Limit: perpDelta > 0 ? type(uint256).max : 0,
-                maxTotalFee: type(uint256).max,
-                deadline: EXPIRE_AFTER
-            })
-        );
-        vm.stopPrank();
+        ++replaySwaps;
+        (uint256 posId,) = openFundedTaker(perp, REPLAY_TAKER_MARGIN, perpDelta);
         Position memory taker = position(perp, posId);
         uint256 charged = REPLAY_TAKER_MARGIN - taker.margin;
         assertEq(charged, taker.delta.amount1().abs(), "LP fee base must equal pool quote volume");

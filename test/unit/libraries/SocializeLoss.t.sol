@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {IPerp} from "src/interfaces/IPerp.sol";
 import {Test} from "forge-std/Test.sol";
 import {PerpAmmLogic} from "src/libraries/PerpAmmLogic.sol";
 import {SolvencyState} from "src/libraries/Structs.sol";
@@ -23,12 +24,16 @@ contract SocializeLossHarness {
     }
 }
 
+/// @dev Payouts through transferMargin and swap-fee accrual socialize claims against bad debt.
+/// This suite owns the haircut branches; entry-point suites assert their own resulting claims and events.
 contract SocializeLossTest is Test {
     SocializeLossHarness internal harness;
 
     function setUp() public {
         harness = new SocializeLossHarness();
     }
+
+    // Reverts
 
     function test_socializeLoss_Reverts_WhenClaimExceedsBadDebtAtZeroMargin() public {
         harness.seed(10, 0);
@@ -37,9 +42,13 @@ contract SocializeLossTest is Test {
         harness.socializeLoss(11);
     }
 
+    // Happy paths
+
     function test_socializeLoss_UsesBadDebtAndTotalMarginClaimBase() public {
         harness.seed(20, 100);
 
+        vm.expectEmit(address(harness));
+        emit IPerp.LossSocialized(60, 10, 10);
         uint256 remaining = harness.socializeLoss(60);
 
         assertEq(remaining, 50, "60 claim should receive 50 with 20 / 120 haircut");
@@ -49,6 +58,8 @@ contract SocializeLossTest is Test {
     function test_socializeLoss_ChargesAtMostOutstandingBadDebt() public {
         harness.seed(10, 1);
 
+        vm.expectEmit(address(harness));
+        emit IPerp.LossSocialized(100, 10, 0);
         uint256 remaining = harness.socializeLoss(100);
 
         assertEq(remaining, 90, "fee capped at outstanding bad debt");
@@ -58,6 +69,8 @@ contract SocializeLossTest is Test {
     function test_socializeLoss_ZeroMarginAbsorbsClaimWithinBadDebt() public {
         harness.seed(10, 0);
 
+        vm.expectEmit(address(harness));
+        emit IPerp.LossSocialized(4, 4, 6);
         uint256 remaining = harness.socializeLoss(4);
 
         assertEq(remaining, 0, "fully impaired claim pays nothing");
@@ -67,6 +80,8 @@ contract SocializeLossTest is Test {
     function test_socializeLoss_ZeroMarginAbsorbsClaimEqualToBadDebt() public {
         harness.seed(10, 0);
 
+        vm.expectEmit(address(harness));
+        emit IPerp.LossSocialized(10, 10, 0);
         uint256 remaining = harness.socializeLoss(10);
 
         assertEq(remaining, 0, "claim that clears bad debt pays nothing");
@@ -80,5 +95,13 @@ contract SocializeLossTest is Test {
 
         assertEq(remaining, 60);
         assertEq(harness.badDebt(), 0);
+    }
+
+    function test_socializeLoss_ZeroAmountReturnsZero() public {
+        harness.seed(10, 100);
+        vm.expectEmit(false, false, false, false, address(harness), 0);
+        emit IPerp.LossSocialized(0, 0, 0);
+        assertEq(harness.socializeLoss(0), 0);
+        assertEq(harness.badDebt(), 10);
     }
 }

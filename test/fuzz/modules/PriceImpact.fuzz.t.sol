@@ -20,6 +20,8 @@ contract PriceImpactFuzzTest is Defaults {
         priceImpact = new PriceImpact(users.owner, PRICE_IMPACT_BOUND);
     }
 
+    // Reverts
+
     /// @dev A reverting price-impact module bricks every swap in its market, so the band has to be defined across the
     /// whole reachable domain: any bound the setter accepts, against any mark the pricing module can return.
     function testFuzz_sqrtPriceBounds_neverRevertsAndNeverInverts(uint256 bound_, uint256 mark) public {
@@ -32,6 +34,16 @@ contract PriceImpactFuzzTest is Defaults {
         assertLe(sqrtMin, mark.mulSqrt(Q96), "band must not start above the mark");
         assertGe(sqrtMax, mark.mulSqrt(Q96), "band must not end below the mark");
     }
+
+    function testFuzz_setPriceImpactBound_Reverts_WadAndAbove(uint256 bound_) public {
+        bound_ = bound(bound_, WAD, type(uint256).max);
+
+        vm.expectRevert(PriceImpact.PriceImpactBoundTooHigh.selector);
+        vm.prank(users.owner);
+        priceImpact.setPriceImpactBound(bound_);
+    }
+
+    // Happy paths
 
     /// @dev Core compares sqrt prices, so the band only means what it says if squaring it back lands on the intended
     /// price. Both bounds must floor: flooring the upper bound only tightens it, and flooring the lower one loosens
@@ -100,14 +112,6 @@ contract PriceImpactFuzzTest is Defaults {
 
         assertEq(sqrtMin, sqrtMax, "a zero bound must collapse the band onto the mark");
         assertEq(sqrtMin, mark.mulSqrt(Q96), "collapsed band must sit on the mark");
-    }
-
-    function testFuzz_setPriceImpactBound_Reverts_WadAndAbove(uint256 bound_) public {
-        bound_ = bound(bound_, WAD, type(uint256).max);
-
-        vm.expectRevert(PriceImpact.PriceImpactBoundTooHigh.selector);
-        vm.prank(users.owner);
-        priceImpact.setPriceImpactBound(bound_);
     }
 
     function _setBound(uint256 bound_) internal returns (uint256) {

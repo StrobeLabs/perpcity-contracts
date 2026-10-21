@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../Base.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+
 import "src/libraries/Constants.sol";
 import "src/libraries/Structs.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
@@ -10,11 +10,8 @@ import {WidePriceImpact} from "./PerpTestModules.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 
-abstract contract MakerValuationTestBase is Base {
-    using SafeTransferLib for address;
+abstract contract PreviewValuationBase is Base {
     using FixedPointMathLib for *;
-
-    uint256 internal valuationNonce;
 
     function assertValuationBounds(uint256 posId) internal view returns (uint256 netNotional, uint256 liquidityValue) {
         PositionPreview memory preview = perp.previewPosition(posId);
@@ -47,25 +44,10 @@ abstract contract MakerValuationTestBase is Base {
         internal
         returns (uint256 posId)
     {
-        address holder = address(uint160(0xA0A0000 + ++valuationNonce));
-        deal(USDC, holder, margin);
-        vm.prank(holder);
-        USDC.safeApprove(address(perp), margin);
-        posId = openMaker(
-            OpenMakerParams(holder, margin, tickLower, tickUpper, liquidity, MAX_AMT0_IN, MAX_AMT1_IN, EXPIRE_AFTER)
-        );
+        (posId,) = openFundedMaker(perp, margin, tickLower, tickUpper, liquidity);
     }
 
     function openValuationTaker(int256 perpDelta) internal {
-        address holder = address(uint160(0xB0B0000 + ++valuationNonce));
-        deal(USDC, holder, 10_000e6);
-        vm.startPrank(holder);
-        USDC.safeApprove(address(perp), 10_000e6);
-        perp.openTaker(
-            OpenTakerParams(
-                holder, 10_000e6, perpDelta, perpDelta > 0 ? type(uint256).max : 0, type(uint256).max, EXPIRE_AFTER
-            )
-        );
-        vm.stopPrank();
+        openFundedTaker(perp, 10_000e6, perpDelta);
     }
 }

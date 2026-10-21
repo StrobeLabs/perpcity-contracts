@@ -47,6 +47,20 @@ contract FundingClaimPropertiesTest is Test {
         _backing(100, 0);
     }
 
+    // Reverts
+
+    function test_coverageChecks_Reverts_UnexpectedPreviewFailure() public {
+        store.addPosition(1);
+        bytes memory failure = abi.encodeWithSignature("UnexpectedPreviewFailure()");
+        vm.mockCallRevert(address(previewSource), abi.encodeCall(Perp.previewPosition, (1)), failure);
+        vm.expectRevert(failure);
+        harness.fundingCovered();
+        vm.expectRevert(failure);
+        harness.equityCovered();
+    }
+
+    // Happy paths
+
     function test_emptyLedgerIsCovered() public view {
         assertTrue(harness.fundingCovered());
         assertTrue(harness.equityCovered());
@@ -132,15 +146,7 @@ contract FundingClaimPropertiesTest is Test {
         assertTrue(harness.equityCovered());
     }
 
-    function test_coverageChecks_Reverts_UnexpectedPreviewFailure() public {
-        store.addPosition(1);
-        bytes memory failure = abi.encodeWithSignature("UnexpectedPreviewFailure()");
-        vm.mockCallRevert(address(previewSource), abi.encodeCall(Perp.previewPosition, (1)), failure);
-        vm.expectRevert(failure);
-        harness.fundingCovered();
-        vm.expectRevert(failure);
-        harness.equityCovered();
-    }
+    // Helpers
 
     function _position(uint256 id, int256 settledMargin, int256 pnl, int256 pendingFunding) internal {
         PositionPreview memory preview;

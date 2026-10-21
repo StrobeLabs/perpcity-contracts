@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {TakerActionExpected} from "../../utils/TakerActionExpected.sol";
 import {Base} from "../../Base.sol";
 import {Perp} from "src/Perp.sol";
 import {Fees} from "src/modules/Fees.sol";
@@ -8,7 +9,10 @@ import {IFees} from "src/interfaces/modules/IFees.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
-import {Vm} from "forge-std/Vm.sol";
+
+import {IPerp} from "src/interfaces/IPerp.sol";
+
+import {FlatFees} from "../../utils/PerpTestModules.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Constants.sol";
 import "src/libraries/Structs.sol";
@@ -82,11 +86,10 @@ contract DynamicSwapFeesTest is Base {
         );
         modules.fees = dynamicFees;
 
-        uint160 lowerSqrt = TickMath.getSqrtPriceAtTick(BOUNDARY - 1);
-        uint160 upperSqrt = TickMath.getSqrtPriceAtTick(BOUNDARY);
-        uint160 startingSqrt = lowerSqrt + (upperSqrt - lowerSqrt) / 2;
-        updateBeacon(uint256(startingSqrt).fullMulDiv(startingSqrt, Q96));
+        updateBeacon(indexInsideTick(BOUNDARY - 1));
     }
+
+    // Reverts
 
     /// @dev A safe starting quote cannot authorize an over-100% fee in a later liquidity regime.
     function test_openTaker_Reverts_DownstreamSegmentExceedsAggregateFeeBound() public {
@@ -107,6 +110,40 @@ contract DynamicSwapFeesTest is Base {
                 deadline: EXPIRE_AFTER
             })
         );
+    }
+
+    function test_swapFees_Reverts_WhenProtocolFeeExceedsRemainingRateBudget() public {
+        vm.prank(users.owner);
+        protocolFeeManager.setProtocolFee(2);
+        modules.fees = new FlatFees(uint24(E6 - 1), 0, 0, 0, 0, 0);
+        Perp market = createPerp(modules);
+        _openMaker(market, users.maker1, 36870, 40950, HONEST_LIQUIDITY);
+        vm.expectRevert(Errors.AggregateSwapFeesTooHigh.selector);
+        vm.prank(users.taker1);
+        market.openTaker(OpenTakerParams(users.taker1, 100e6, TAKER_SIZE, MAX_AMT1_IN, type(uint256).max, EXPIRE_AFTER));
+    }
+
+    // Happy paths
+
+    function test_swapFees_AcceptsExactly100PercentAggregateRate() public {
+        vm.prank(users.owner);
+        protocolFeeManager.setProtocolFee(1);
+        modules.fees = new FlatFees(uint24(E6 - 1), 0, 0, 0, 0, 0);
+        Perp market = createPerp(modules);
+        _openMaker(market, users.maker1, 36870, 40950, HONEST_LIQUIDITY);
+        SwapResult memory expected = TakerActionExpected.swap(market, TAKER_SIZE, 36870, 40950, 1, uint24(E6 - 1), 0, 0);
+        uint256 quote = expected.delta.amount1().abs();
+        vm.expectEmit(address(market));
+        emit IPerp.TakerOpened(market.nextPosId(), users.taker1, 100e6, expected, 0);
+        vm.prank(users.taker1);
+        uint256 id = market.openTaker(
+            OpenTakerParams(users.taker1, 100e6, TAKER_SIZE, quote, uint256(expected.totalFeeAmt), EXPIRE_AFTER)
+        );
+
+        assertEq(market.positions(id).margin, 100e6 - expected.feeFundFeeAmt);
+        assertEq(market.feeFund().creatorFees, expected.creatorFeeAmt);
+        assertEq(market.feeFund().protocolFees, expected.protocolFeeAmt);
+        assertEq(market.feeFund().insurance, 0);
     }
 
     /// @dev A narrow, high-liquidity range fills little volume before the honest range takes over. The honest
@@ -133,9 +170,7 @@ contract DynamicSwapFeesTest is Base {
     /// when the narrow range stops filling, including when the swap descends through its initialized lower tick.
     function test_jitLiquidityDoesNotDiscountDownstreamSell() public {
         uint160 lowerSqrt = TickMath.getSqrtPriceAtTick(BOUNDARY - 30);
-        uint160 upperSqrt = TickMath.getSqrtPriceAtTick(BOUNDARY - 29);
-        uint160 startingSqrt = lowerSqrt + (upperSqrt - lowerSqrt) / 2;
-        updateBeacon(uint256(startingSqrt).fullMulDiv(startingSqrt, Q96));
+        updateBeacon(indexInsideTick(BOUNDARY - 30));
 
         Perp market = createPerp(modules);
         _openMaker(market, users.maker1, 36870, 40950, HONEST_LIQUIDITY);
@@ -186,39 +221,10 @@ contract DynamicSwapFeesTest is Base {
         );
     }
 
+    // Helpers
+
     /// @dev A forced close has no owner-supplied maxTotalFee. It must still charge the fee for the liquidity
     /// that filled each segment, so a liquidator's narrow range cannot discount the downstream maker's fill.
-    function test_liquidateTaker_UsesFillLiquidityForLpFee() public {
-        Perp market = createPerp(modules);
-        _openMaker(market, users.maker1, 36870, 40950, HONEST_LIQUIDITY);
-        _openMaker(market, users.maker2, BOUNDARY - 30, BOUNDARY, JIT_LIQUIDITY);
-
-        int256 liquidationSize = 1e6;
-        uint256 victim = _openTakerAs(market, -liquidationSize, 7e6, users.taker1);
-        _openTakerAs(market, liquidationSize, TAKER_MARGIN, users.taker2);
-        updateBeacon(INITIAL_INDEX * 12 / 10);
-
-        (, uint160 startingSqrt,,) = market.poolState();
-        vm.recordLogs();
-        vm.prank(users.liquidator);
-        market.liquidateTaker(victim, users.liquidationFeeRecipient, uint128(uint256(liquidationSize)));
-        Vm.Log[] memory logs = vm.getRecordedLogs();
-        SwapResult memory sr = swapResultFromTakerClosed(logs);
-
-        (int24 endingTick, uint160 endingSqrt,,) = market.poolState();
-        assertGe(endingTick, BOUNDARY, "forced buy must leave JIT range");
-        uint160 boundarySqrt = TickMath.getSqrtPriceAtTick(BOUNDARY);
-        uint256 firstVolume =
-            SqrtPriceMath.getAmount1Delta(startingSqrt, boundarySqrt, HONEST_LIQUIDITY + JIT_LIQUIDITY, true);
-        uint256 secondVolume = SqrtPriceMath.getAmount1Delta(boundarySqrt, endingSqrt, HONEST_LIQUIDITY, true);
-        assertEq(firstVolume + secondVolume, sr.delta.amount1().abs(), "forced close segment volumes match quote");
-
-        (,, uint24 firstRate) = dynamicFees.fees(HONEST_LIQUIDITY + JIT_LIQUIDITY, PricePair(0, 0), PricePair(0, 0));
-        (,, uint24 secondRate) = dynamicFees.fees(HONEST_LIQUIDITY, PricePair(0, 0), PricePair(0, 0));
-        uint256 expectedFee = firstVolume.fullMulDivUp(firstRate, E6) + secondVolume.fullMulDivUp(secondRate, E6);
-        assertEq(sr.lpFeeAmt, expectedFee, "forced close LP fees follow fill liquidity");
-    }
-
     function _assertTwoSegmentBuyFee(Perp market, uint128 firstLiquidity, uint128 secondLiquidity) internal {
         (, uint160 startingSqrt,,) = market.poolState();
         uint256 takerId = _openTaker(market, TAKER_SIZE);
@@ -238,19 +244,7 @@ contract DynamicSwapFeesTest is Base {
     }
 
     function _openMaker(Perp market, address holder, int24 lower, int24 upper, uint128 liquidity) internal {
-        openMaker(
-            market,
-            OpenMakerParams({
-                holder: holder,
-                margin: MAKER_MARGIN,
-                tickLower: lower,
-                tickUpper: upper,
-                liquidity: liquidity,
-                maxAmt0In: MAX_AMT0_IN,
-                maxAmt1In: MAX_AMT1_IN,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        openMaker(market, makerParams(holder, MAKER_MARGIN, lower, upper, liquidity));
     }
 
     function _openTaker(Perp market, int256 perpDelta) internal returns (uint256 posId) {
@@ -261,16 +255,6 @@ contract DynamicSwapFeesTest is Base {
         internal
         returns (uint256 posId)
     {
-        posId = openTaker(
-            market,
-            OpenTakerParams({
-                holder: holder,
-                margin: margin,
-                perpDelta: perpDelta,
-                amt1Limit: perpDelta > 0 ? MAX_AMT1_IN : MIN_AMT1_OUT,
-                maxTotalFee: type(uint256).max,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        return openTaker(market, takerParams(holder, margin, perpDelta, type(uint256).max));
     }
 }

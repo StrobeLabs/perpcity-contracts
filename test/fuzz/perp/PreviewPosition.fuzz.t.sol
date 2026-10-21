@@ -3,11 +3,13 @@ pragma solidity 0.8.30;
 
 import {BaseFuzz} from "../BaseFuzz.sol";
 
-import {MakerValuationTestBase} from "../../utils/MakerValuationTestBase.sol";
+import {PreviewValuationBase} from "../../utils/PreviewValuationBase.sol";
 import "src/libraries/Constants.sol";
 import "src/libraries/Structs.sol";
 
-contract PreviewPositionFuzzTest is BaseFuzz, MakerValuationTestBase {
+contract PreviewPositionFuzzTest is BaseFuzz, PreviewValuationBase {
+    // Happy paths
+
     function testFuzz_previewPosition_MakerValueCoversNetExposure(
         uint16 lowerSeed,
         uint16 widthSeed,

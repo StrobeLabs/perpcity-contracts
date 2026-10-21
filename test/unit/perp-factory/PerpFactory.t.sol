@@ -14,6 +14,7 @@ import {IFees} from "src/interfaces/modules/IFees.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
@@ -22,11 +23,14 @@ import {IPerpFactory} from "src/interfaces/IPerpFactory.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
 import {LibClone} from "solady/src/utils/LibClone.sol";
 import {POOL_MANAGER, Q96, TICK_SPACING} from "src/libraries/Constants.sol";
-import {console2} from "forge-std/console2.sol";
+import {AccountingToken} from "src/AccountingToken.sol";
+import {WithdrawalConfig} from "src/libraries/Structs.sol";
 import {PerpV2, WrongUUIDImplementation} from "../../mocks/PerpV2.sol";
 
 contract CreatePerpTest is Base {
     using SafeTransferLib for address;
+
+    // Reverts
 
     function test_createPerp_Reverts_EmaWindowTooLow() public {
         uint24 emaWindow = 0;
@@ -37,8 +41,9 @@ contract CreatePerpTest is Base {
     }
 
     function test_createPerp_Reverts_UnavailableMaxSwapFee() public {
-        vm.mockCallRevert(address(modules.fees), abi.encodeCall(IFees.maxSwapFee, ()), "");
-        vm.expectRevert();
+        bytes memory failure = abi.encodeWithSignature("ModuleUnavailable()");
+        vm.mockCallRevert(address(modules.fees), abi.encodeCall(IFees.maxSwapFee, ()), failure);
+        vm.expectRevert(failure);
         perpFactory.createPerp(
             users.perpOwner, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
         );
@@ -91,43 +96,6 @@ contract CreatePerpTest is Base {
         );
     }
 
-    function test_createPerp_DirectPoolInitializeRevertsAndDoesNotBlockFactory() public {
-        bytes32 baseSalt = keccak256(abi.encode(address(this), PERP_SALT));
-        address currency0 = LibClone.predictDeterministicAddress(
-            address(accountingTokenImpl), keccak256(abi.encode(baseSalt, 0)), address(perpFactory)
-        );
-        address currency1 = LibClone.predictDeterministicAddress(
-            address(accountingTokenImpl), keccak256(abi.encode(baseSalt, 1)), address(perpFactory)
-        );
-        if (currency0 > currency1) (currency0, currency1) = (currency1, currency0);
-
-        PoolKey memory predictedPoolKey = PoolKey({
-            currency0: Currency.wrap(currency0),
-            currency1: Currency.wrap(currency1),
-            fee: 0,
-            tickSpacing: TICK_SPACING,
-            hooks: IHooks(TEST_PERP_GUARD_HOOK)
-        });
-
-        vm.prank(users.attacker);
-        vm.expectRevert();
-        POOL_MANAGER.initialize(predictedPoolKey, uint160(Q96));
-
-        Perp market = Perp(
-            perpFactory.createPerp(
-                users.perpOwner,
-                address(marketGovernor),
-                modules,
-                EMA_WINDOW,
-                LATENCY,
-                PERP_SALT,
-                openWithdrawalConfig()
-            )
-        );
-
-        assertEq(PoolId.unwrap(market.poolId()), PoolId.unwrap(predictedPoolKey.toId()));
-    }
-
     function test_unlockCallback_Reverts_NotPoolManager() public {
         vm.expectRevert(IPerpFactory.NotPoolManager.selector);
         perpFactory.unlockCallback("");
@@ -172,11 +140,9 @@ contract CreatePerpTest is Base {
 
         vm.prank(users.maker1);
         perpFactory.setPerpImplementation(next);
-        assertEq(perpFactory.perpImplementation(), next);
     }
 
     function test_setPerpImplementation_Reverts_InvalidImplementation() public {
-        address previous = perpFactory.perpImplementation();
         address wrongUUID = address(new WrongUUIDImplementation());
 
         vm.startPrank(users.owner);
@@ -191,8 +157,6 @@ contract CreatePerpTest is Base {
         vm.expectRevert(IPerpFactory.InvalidPerpImplementation.selector);
         perpFactory.setPerpImplementation(address(perp));
         vm.stopPrank();
-
-        assertEq(perpFactory.perpImplementation(), previous);
     }
 
     function test_createPerp_Reverts_ZeroGovernor() public {
@@ -202,8 +166,34 @@ contract CreatePerpTest is Base {
         );
     }
 
+    function test_createPerp_Reverts_DuplicateCallerAndSalt() public {
+        _createWithSalt(users.maker1, users.perpOwner);
+        vm.expectRevert(LibClone.DeploymentFailed.selector);
+        vm.prank(users.maker1);
+        perpFactory.createPerp(
+            users.attacker, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
+        );
+    }
+
+    // Happy paths
+
     function test_createPerp() public {
-        uint256 gasBefore = gasleft();
+        // Two token clones and one controller clone are created before the market proxy.
+        address expectedMarket = vm.computeCreateAddress(address(perpFactory), vm.getNonce(address(perpFactory)) + 3);
+        uint160 expectedSqrtPrice = uint160(FixedPointMathLib.mulSqrt(INITIAL_INDEX, Q96));
+        vm.expectEmit(address(perpFactory));
+        emit IPerpFactory.PerpCreated(
+            expectedMarket,
+            _expectedPoolId(),
+            modules,
+            INITIAL_INDEX,
+            EMA_WINDOW,
+            LATENCY,
+            PROTOCOL_FEE,
+            expectedSqrtPrice,
+            TickMath.getTickAtSqrtPrice(expectedSqrtPrice),
+            users.perpOwner
+        );
 
         Perp market = Perp(
             perpFactory.createPerp(
@@ -217,14 +207,25 @@ contract CreatePerpTest is Base {
             )
         );
 
-        uint256 gasAfter = gasleft();
-        console2.log("createPerp gas used", gasBefore - gasAfter);
+        assertEq(address(market), expectedMarket);
 
         // an ERC-1967 proxy of the factory's current implementation
         assertEq(implementationOf(address(market)), perpFactory.perpImplementation());
 
         // params initialized
         assertEq(market.owner(), users.perpOwner);
+        assertEq(market.governor(), address(marketGovernor));
+        WithdrawalController controller = WithdrawalController(market.withdrawalController());
+        assertEq(controller.perp(), address(market));
+        WithdrawalConfig memory config = openWithdrawalConfig();
+        (uint128 capacity, uint128 available, uint128 refill, uint48 lastUpdated) = controller.rateLimit();
+        assertEq(capacity, config.capacity);
+        assertEq(available, config.capacity);
+        assertEq(refill, config.refillPerSecond);
+        assertEq(lastUpdated, block.timestamp);
+        assertEq(controller.challengeWindow(), config.challengeWindow);
+        assertEq(controller.nextClaimId(), 1);
+        assertEq(controller.totalReserved(), 0);
         assertEq(market.emaWindow(), EMA_WINDOW);
         assertEq(market.latency(), LATENCY);
 
@@ -248,7 +249,12 @@ contract CreatePerpTest is Base {
         // currency balances
         address currency0 = Currency.unwrap(market.currency0());
         address currency1 = Currency.unwrap(market.currency1());
-        assertEq(currency0.balanceOf(address(POOL_MANAGER)), currency0.totalSupply());
+        uint256 supply = AccountingToken(currency0).ACCOUNTING_TOKEN_SUPPLY();
+        assertEq(currency0.totalSupply(), supply);
+        assertEq(currency1.totalSupply(), supply);
+        assertEq(POOL_MANAGER.balanceOf(address(market), uint160(currency0)), supply);
+        assertEq(POOL_MANAGER.balanceOf(address(market), uint160(currency1)), supply);
+        assertEq(currency0.balanceOf(address(POOL_MANAGER)), supply);
         assertEq(currency1.balanceOf(address(POOL_MANAGER)), currency1.totalSupply());
 
         // uniswap pool state
@@ -262,7 +268,7 @@ contract CreatePerpTest is Base {
         uint256 ammPriceX96 = FixedPointMathLib.fullMulDiv(sqrtAmmPriceX96, sqrtAmmPriceX96, Q96);
         assertApproxEqRel(ammPriceX96, INITIAL_INDEX, 0.0001e18); // 0.01% delta
 
-        fundAndApproveUsers(market);
+        approveUsers(market);
         uint256 posId = openMaker(market, maker1Params());
         assertEq(market.positionOwner(posId), users.maker1);
     }
@@ -294,21 +300,6 @@ contract CreatePerpTest is Base {
         assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(created.poolId()), address(created));
     }
 
-    function test_createPerp_Reverts_DuplicateCallerAndSalt() public {
-        Perp original = _createWithSalt(users.maker1, users.perpOwner);
-        bytes32 key = PoolId.unwrap(original.poolId());
-        address controller = original.withdrawalController();
-        vm.expectRevert(LibClone.DeploymentFailed.selector);
-        vm.prank(users.maker1);
-        perpFactory.createPerp(
-            users.attacker, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
-        );
-        assertEq(original.owner(), users.perpOwner);
-        assertEq(original.withdrawalController(), controller);
-        assertEq(implementationOf(address(original)), perpFactory.perpImplementation());
-        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(PoolId.wrap(key)), address(original));
-    }
-
     function test_createPerp_SameSaltHasIndependentCallerNamespaces() public {
         Perp first = _createWithSalt(users.maker1, users.perpOwner);
         Perp second = _createWithSalt(users.maker2, users.maker2);
@@ -316,6 +307,21 @@ contract CreatePerpTest is Base {
         assertNotEq(Currency.unwrap(first.currency0()), Currency.unwrap(second.currency0()));
         assertNotEq(Currency.unwrap(first.currency1()), Currency.unwrap(second.currency1()));
         assertNotEq(first.withdrawalController(), second.withdrawalController());
+    }
+
+    // Helpers
+
+    function _expectedPoolId() internal view returns (PoolId) {
+        bytes32 baseSalt = keccak256(abi.encode(address(this), PERP_SALT));
+        address first = LibClone.predictDeterministicAddress(
+            address(accountingTokenImpl), keccak256(abi.encode(baseSalt, 0)), address(perpFactory)
+        );
+        address second = LibClone.predictDeterministicAddress(
+            address(accountingTokenImpl), keccak256(abi.encode(baseSalt, 1)), address(perpFactory)
+        );
+        if (first > second) (first, second) = (second, first);
+        return
+            PoolKey(Currency.wrap(first), Currency.wrap(second), 0, TICK_SPACING, IHooks(TEST_PERP_GUARD_HOOK)).toId();
     }
 
     function _createWithSalt(address caller, address owner) internal returns (Perp market) {

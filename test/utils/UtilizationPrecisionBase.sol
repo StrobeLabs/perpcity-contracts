@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../Base.sol";
+import {UtilizationMarketBase} from "./UtilizationMarketBase.sol";
 import "src/libraries/Structs.sol";
 import "src/libraries/Constants.sol";
 import {IFees} from "src/interfaces/modules/IFees.sol";
-import {Funding} from "src/modules/Funding.sol";
-import {Pricing} from "src/modules/Pricing.sol";
+
 import {PriceImpact} from "src/modules/PriceImpact.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 
 /// @dev Returns the utilization buckets PerpLogic passes in as the cached rates, so tests can read them directly.
@@ -33,9 +32,7 @@ contract UtilizationProbeFees is IFees {
 
 /// @dev Utilization is private to PerpLogic, so these tests observe it through the rates every action caches. Each
 /// side's bucket must be floor(oi * 1e6 / capacity), clamped to 1e6, with zero capacity at 1e6.
-abstract contract UtilizationPrecisionBase is Base {
-    using SafeTransferLib for address;
-
+abstract contract UtilizationPrecisionBase is UtilizationMarketBase {
     uint128 internal constant LIQUIDITY = 3_350_000_000;
 
     PriceImpact internal band;
@@ -43,39 +40,15 @@ abstract contract UtilizationPrecisionBase is Base {
     function setUp() public virtual override {
         super.setUp();
         band = new PriceImpact(address(this), WIDE_BAND);
-        Modules memory m = modules;
-        m.priceImpact = band;
-        m.funding = new Funding(address(this), 0, WAD);
-        m.pricing = new Pricing(address(this), 0);
-        m.fees = new UtilizationProbeFees();
-        vm.prank(users.owner);
-        protocolFeeManager.setProtocolFee(0);
-        perp = createPerp(m);
-        deal(USDC, address(this), 10_000_000e6);
-        USDC.safeApprove(address(perp), type(uint256).max);
+        configureUtilization(new UtilizationProbeFees(), band);
     }
 
     function _maker() internal {
-        perp.openMaker(
-            OpenMakerParams(
-                address(this),
-                1000e6,
-                MAKER_1_TICK_LOWER,
-                MAKER_1_TICK_UPPER,
-                LIQUIDITY,
-                type(uint256).max,
-                type(uint256).max,
-                EXPIRE_AFTER
-            )
-        );
+        perp.openMaker(makerParams(address(this), 1000e6, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, LIQUIDITY));
     }
 
     function _taker(int256 perpDelta) internal {
-        perp.openTaker(
-            OpenTakerParams(
-                address(this), 1000e6, perpDelta, perpDelta > 0 ? type(uint256).max : 0, type(uint256).max, EXPIRE_AFTER
-            )
-        );
+        perp.openTaker(takerParams(address(this), 1000e6, perpDelta, type(uint256).max));
     }
 
     /// @dev The rule: floor to the 1e6 bucket, clamp at 1e6, and treat zero capacity as full utilization.

@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma solidity 0.8.30;
+
+import {IPerp} from "src/interfaces/IPerp.sol";
+import {AdjustMakerParams, Cumulatives, Modules, OpenMakerParams, TickInfo} from "src/libraries/Structs.sol";
+
+import {Base} from "../../Base.sol";
+import {PerpMock} from "../../mocks/PerpMock.sol";
+import {SettableFunding} from "../../utils/PerpTestModules.sol";
+
+/// @dev openMaker and moveMaker initialize ticks; adjustMaker, moveMaker and liquidateMaker delete them.
+/// This suite owns the shared/unshared endpoint and current-tick boundary matrix.
+/// Entry-point suites assert their tick events without repeating this matrix.
+contract TickLifecycleTest is Base {
+    function setUp() public override {
+        super.setUp();
+        SettableFunding fixedFunding = new SettableFunding();
+        fixedFunding.setRate(1e18);
+        Modules memory m = modules;
+        m.funding = fixedFunding;
+        perp = createPerp(m);
+        upgradeToPerpMock(perp);
+        openMaker2();
+        openTaker1();
+        openTaker2();
+        skip(1 days);
+        perp.touch();
+        assertGt(perp.cumulatives().fundingX96, 0, "funding history distinguishes initialized state from zero");
+        assertGt(perp.cumulatives().lpFeeGrowthGlobalX128, 0, "fee history distinguishes initialized state from zero");
+    }
+
+    // Happy paths
+
+    function test_newTicks_InitializeBelowPriceAndLeaveAbovePriceAtZero() public {
+        Cumulatives memory cumls = perp.cumulatives();
+        vm.expectEmit(address(perp));
+        emit IPerp.TickInitialized(MAKER_1_TICK_LOWER, cumls.fundingX96, cumls.fundingDivSqrtPX192);
+        vm.expectEmit(address(perp));
+        emit IPerp.TickInitialized(MAKER_1_TICK_UPPER, 0, 0);
+
+        openMaker1();
+
+        TickInfo memory lower = _tick(MAKER_1_TICK_LOWER);
+        assertEq(lower.cumlFundingOppX96, cumls.fundingX96);
+        assertEq(lower.cumlFundingDivSqrtPOppX192, cumls.fundingDivSqrtPX192);
+        assertEq(lower.lpFeeGrowthOutsideX128, cumls.lpFeeGrowthGlobalX128);
+        _assertCleared(MAKER_1_TICK_UPPER);
+    }
+
+    function test_reusedTicks_PreserveHistoryAndDoNotEmitInitialization() public {
+        openMaker1();
+        skip(1 days);
+        perp.touch();
+        bytes memory lowerBefore = abi.encode(_tick(MAKER_1_TICK_LOWER));
+        bytes memory upperBefore = abi.encode(_tick(MAKER_1_TICK_UPPER));
+        vm.expectEmit(false, false, false, false, address(perp), 0);
+        emit IPerp.TickInitialized(0, 0, 0);
+        openMaker(maker1Params());
+        assertEq(abi.encode(_tick(MAKER_1_TICK_LOWER)), lowerBefore);
+        assertEq(abi.encode(_tick(MAKER_1_TICK_UPPER)), upperBefore);
+    }
+
+    function test_removeProvider_PreservesSharedTicksUntilLastProviderLeaves() public {
+        openMaker1();
+        uint256 otherId = openMaker(maker1Params());
+        bytes memory lowerBefore = abi.encode(_tick(MAKER_1_TICK_LOWER));
+        vm.expectEmit(false, false, false, false, address(perp), 0);
+        emit IPerp.TickDeleted(0);
+        _remove(posIds.maker1);
+        assertEq(abi.encode(_tick(MAKER_1_TICK_LOWER)), lowerBefore);
+        vm.expectEmit(address(perp));
+        emit IPerp.TickDeleted(MAKER_1_TICK_LOWER);
+        vm.expectEmit(address(perp));
+        emit IPerp.TickDeleted(MAKER_1_TICK_UPPER);
+        _remove(otherId);
+        _assertCleared(MAKER_1_TICK_LOWER);
+        _assertCleared(MAKER_1_TICK_UPPER);
+
+        skip(1 days);
+        perp.touch();
+        openMaker1();
+        assertEq(
+            _tick(MAKER_1_TICK_LOWER).cumlFundingOppX96, perp.cumulatives().fundingX96, "reinitialize at new epoch"
+        );
+    }
+
+    function test_removeProvider_PreservesOnlySharedLowerTick() public {
+        _assertOneSharedEndpoint(true);
+    }
+
+    function test_removeProvider_PreservesOnlySharedUpperTick() public {
+        _assertOneSharedEndpoint(false);
+    }
+
+    function test_newTick_AtCurrentTickInitializesAsBelow() public {
+        int24 boundary = 39120;
+        updateBeacon(indexInsideTick(boundary));
+        Modules memory m = modules;
+        SettableFunding fixedFunding = new SettableFunding();
+        fixedFunding.setRate(1e18);
+        m.funding = fixedFunding;
+        perp = createPerp(m);
+        upgradeToPerpMock(perp);
+        openMaker2();
+        skip(1 hours);
+        perp.touch();
+        (int24 tick,,,) = perp.poolState();
+        assertEq(tick, boundary);
+        Cumulatives memory cumls = perp.cumulatives();
+        assertNotEq(cumls.fundingX96, 0);
+        vm.expectEmit(address(perp));
+        emit IPerp.TickInitialized(boundary, cumls.fundingX96, cumls.fundingDivSqrtPX192);
+        openMaker(makerParams(users.maker1, MAKER_1_MARGIN, boundary, MAKER_1_TICK_UPPER, MAKER_1_LIQUIDITY));
+        TickInfo memory expected = TickInfo(cumls.fundingX96, cumls.fundingDivSqrtPX192, cumls.lpFeeGrowthGlobalX128);
+        assertEq(abi.encode(_tick(boundary)), abi.encode(expected));
+    }
+
+    // Helpers
+
+    function _assertOneSharedEndpoint(bool shareLower) internal {
+        openMaker1();
+        OpenMakerParams memory params = maker1Params();
+        params.margin = 400e6;
+        params.liquidity /= 2;
+        if (shareLower) params.tickUpper = MAKER_2_TICK_UPPER;
+        else params.tickLower = MAKER_2_TICK_LOWER;
+        openMaker(params);
+        int24 kept = shareLower ? MAKER_1_TICK_LOWER : MAKER_1_TICK_UPPER;
+        int24 deleted = shareLower ? MAKER_1_TICK_UPPER : MAKER_1_TICK_LOWER;
+        bytes memory keptBefore = abi.encode(_tick(kept));
+        vm.expectEmit(address(perp));
+        emit IPerp.TickDeleted(deleted);
+        _remove(posIds.maker1);
+        assertEq(abi.encode(_tick(kept)), keptBefore);
+        _assertCleared(deleted);
+    }
+
+    function _remove(uint256 posId) internal {
+        AdjustMakerParams memory params = adjustMakerParams(posId, 0, -int128(MAKER_1_LIQUIDITY));
+        vm.prank(users.maker1);
+        perp.adjustMaker(params);
+    }
+
+    function _tick(int24 tick) internal view returns (TickInfo memory) {
+        return PerpMock(address(perp)).tickInfo(tick);
+    }
+
+    function _assertCleared(int24 tick) internal view {
+        TickInfo memory empty;
+        assertEq(abi.encode(_tick(tick)), abi.encode(empty));
+    }
+}

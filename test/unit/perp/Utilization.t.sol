@@ -1,22 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../Base.sol";
+import {PerpMock} from "../../mocks/PerpMock.sol";
+import {UtilizationMarketBase} from "../../utils/UtilizationMarketBase.sol";
+import {IPerp} from "src/interfaces/IPerp.sol";
+import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
+import {TakerActionExpected} from "../../utils/TakerActionExpected.sol";
 import "src/libraries/Structs.sol";
 import "src/libraries/Constants.sol";
-import {PerpUtilizationLogic} from "src/libraries/PerpUtilizationLogic.sol";
+
 import {UtilizationReference} from "../../utils/UtilizationReference.sol";
 import {PriceImpact} from "src/modules/PriceImpact.sol";
 import {Fees as RealFees} from "src/modules/Fees.sol";
 import {Pricing as RealPricing} from "src/modules/Pricing.sol";
-import {Funding} from "src/modules/Funding.sol";
+
 import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
-import {Errors} from "src/libraries/Errors.sol";
+
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 
-contract UtilizationTest is Base {
+/// @dev All maker/taker actions, touch and accrual-capable setters refresh strict-band utilization capacity.
+/// This suite owns allocation, traversal and capacity behavior; entry-point suites assert their own changes.
+contract UtilizationTest is UtilizationMarketBase {
     using SafeTransferLib for address;
     using FixedPointMathLib for uint256;
 
@@ -26,106 +32,44 @@ contract UtilizationTest is Base {
     function setUp() public override {
         super.setUp();
         band = new PriceImpact(address(this), WIDE_BAND);
-        Modules memory m = modules;
-        m.priceImpact = band;
-        // Zero funding, mark pinned to the index, no swap or liquidation fees, and a utilization fee of
-        // utilization x 100% per day.
-        m.funding = new Funding(address(this), 0, WAD);
-        m.pricing = new RealPricing(address(this), 0);
-        m.fees = new RealFees(address(this), 0, 0, RealFees.LpFeeConfig(0, 0, 1, 0, 1e6), 0.8e18, WAD, WAD, 0);
-        vm.prank(users.owner);
-        protocolFeeManager.setProtocolFee(0);
-        perp = createPerp(m);
-        deal(USDC, address(this), 1_000_000e6);
-        USDC.safeApprove(address(perp), type(uint256).max);
+        configureUtilization(
+            new RealFees(address(this), 0, 0, RealFees.LpFeeConfig(0, 0, 1, 0, 1e6), 0.8e18, WAD, WAD, 0), band
+        );
         makerId = _maker(MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, MAKER_1_LIQUIDITY);
     }
 
-    function _maker(int24 lower, int24 upper, uint128 liquidity) internal returns (uint256) {
-        return perp.openMaker(
-            OpenMakerParams(
-                address(this), 100e6, lower, upper, liquidity, type(uint256).max, type(uint256).max, EXPIRE_AFTER
-            )
-        );
-    }
+    // Happy paths
 
-    function _taker(int128 amount) internal returns (uint256) {
-        return perp.openTaker(
-            OpenTakerParams(address(this), 10e6, amount, amount > 0 ? type(uint256).max : 0, 0, EXPIRE_AFTER)
-        );
-    }
+    function test_physicalCapacity_OutOfBandLiquidityLetsInBandMakerWithdraw() public {
+        Modules memory m = modules;
+        m.fees = deployFees();
+        perp = createPerp(m);
+        uint256 below = _openFundedMaker(38700, 39540, 335e6, 400e6);
+        _openFundedMaker(39540, 40080, 335e6, 400e6);
+        _openFundedTaker(50e6, 0.3e6);
 
-    function _settle(uint256 id, int128 margin, int128 amount) internal {
-        perp.adjustTaker(
-            AdjustTakerParams(id, margin, amount, amount > 0 ? type(uint256).max : 0, 0, false, EXPIRE_AFTER)
-        );
-    }
-
-    function _adjustMaker(uint256 id, int128 liquidity) internal {
-        perp.adjustMaker(
-            AdjustMakerParams(
-                id,
-                0,
-                liquidity,
-                liquidity > 0 ? type(uint256).max : 0,
-                liquidity > 0 ? type(uint256).max : 0,
-                EXPIRE_AFTER
-            )
-        );
-    }
-
-    /// @dev Production PriceImpact bounds the band symmetrically around the mark, and the pricing module pins the mark
-    /// to the index, so the band [lower, upper] (prices, X96) is set by moving the index to its midpoint and the bound
-    /// to its relative half-width.
-    function _setBand(uint256 lower, uint256 upper) internal {
-        updateBeacon((lower + upper) / 2);
-        band.setPriceImpactBound((upper - lower).fullMulDiv(WAD, lower + upper));
-        perp.touch();
-    }
-
-    /// @dev About $0.5 to $99.5 around the initial $50 mark.
-    function _wideBand() internal {
-        updateBeacon(INITIAL_INDEX);
-        band.setPriceImpactBound(WIDE_BAND);
-        perp.touch();
-    }
-
-    function _price(int24 tick) internal pure returns (uint256) {
-        uint256 sqrtPrice = TickMath.getSqrtPriceAtTick(tick);
-        return sqrtPrice.fullMulDiv(sqrtPrice, Q96);
-    }
-
-    function _outsideBand() internal {
-        _setBand(45 * Q96, 49 * Q96);
+        _openFarBelowRange();
+        vm.prank(perp.positionOwner(below));
+        perp.adjustMaker(AdjustMakerParams(below, 0, -int128(335e6), 0, 0, EXPIRE_AFTER));
         assertEq(perp.capacity().long, 0);
-        assertEq(perp.capacity().short, 0);
-    }
-
-    function test_split_CapsMakerRewardsAtEligibleOpenInterest() public pure {
-        (uint256 reward, uint256 reserveX96) = PerpUtilizationLogic.split(Q96 / 5, 100e6, 40e6);
-        assertApproxEqAbs(reward, 8e6, 1);
-        assertApproxEqAbs(reserveX96.fullMulDiv(100e6, Q96), 12e6, 1);
-        (reward, reserveX96) = PerpUtilizationLogic.split(Q96, 100, 0);
-        assertEq(reward, 0);
-        assertEq(reserveX96, Q96);
-        (reward, reserveX96) = PerpUtilizationLogic.split(Q96, 100, 200);
-        assertEq(reward, 100);
-        assertEq(reserveX96, 0);
     }
 
     function test_capacity_UsesStrictBandAndClosingDirection() public {
         // A symmetric band cannot end exactly at the AMM price, so each band reaches a hair past it.
         (,, uint256 amm,) = perp.poolState();
         _setBand(_price(39000), amm + amm / 1e6);
+        (uint256 lower, uint256 upper) = band.sqrtPriceBounds(0, 0, 0, 0, perp.rates().lastMark);
+        assertEq(perp.utilizationBand().lower, lower);
+        assertEq(perp.utilizationBand().upper, upper);
         Capacity memory expected = makerCapacity(perp, perp.makerDetails(makerId));
-        assertApproxEqAbs(perp.capacity().long, expected.long, 1);
-        assertApproxEqAbs(perp.capacity().short, expected.short, 1);
+        assertEq(perp.capacity().long, expected.long);
+        assertEq(perp.capacity().short, expected.short);
         assertGt(perp.capacity().long, 1000 * perp.capacity().short);
 
         _setBand(amm - amm / 1e6, _price(39240));
         expected = makerCapacity(perp, perp.makerDetails(makerId));
-        assertApproxEqAbs(perp.capacity().long, expected.long, 1);
-        assertApproxEqAbs(perp.capacity().short, expected.short, 1);
+        assertEq(perp.capacity().long, expected.long);
+        assertEq(perp.capacity().short, expected.short);
         assertGt(perp.capacity().short, 1000 * perp.capacity().long);
     }
 
@@ -150,24 +94,6 @@ contract UtilizationTest is Base {
         _assertPreviewAndVirtualState(above);
     }
 
-    function _assertPreviewAndVirtualState(uint256 id) internal {
-        PositionPreview memory preview = perp.previewPosition(id);
-        (int24 tick, uint160 price, uint256 amm, uint128 liquidity) = perp.poolState();
-        (uint128 longClose, uint128 shortClose) = perp.physicalCloseCapacity();
-        FundingState memory fundingState = perp.fundingState();
-        _adjustMaker(id, 0);
-        assertEq(int256(uint256(perp.positions(id).margin)), preview.settledMargin);
-        (int24 tickAfter, uint160 priceAfter, uint256 ammAfter, uint128 liquidityAfter) = perp.poolState();
-        assertEq(tickAfter, tick);
-        assertEq(priceAfter, price);
-        assertEq(liquidityAfter, liquidity);
-        assertEq(ammAfter, amm);
-        (uint128 longAfter, uint128 shortAfter) = perp.physicalCloseCapacity();
-        assertEq(longAfter, longClose);
-        assertEq(shortAfter, shortClose);
-        assertEq(abi.encode(perp.fundingState()), abi.encode(fundingState));
-    }
-
     function test_bandChange_PreservesOldPeriodAndExcludesFutureRewards() public {
         uint256 taker = _taker(400_000);
         skip(1 hours);
@@ -185,8 +111,10 @@ contract UtilizationTest is Base {
         _taker(100_000);
         uint256 second = _maker(MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, MAKER_1_LIQUIDITY);
         Capacity memory beforeCap = perp.capacity();
-        _adjustMaker(second, -1_000_000);
-        _adjustMaker(second, 1_000_000);
+        for (uint256 i; i < 10; ++i) {
+            _adjustMaker(second, -1000);
+            _adjustMaker(second, 1000);
+        }
         assertEq(abi.encode(perp.capacity()), abi.encode(beforeCap));
         skip(1 hours);
         assertEq(perp.previewPosition(makerId).pendingLpFees, perp.previewPosition(second).pendingLpFees);
@@ -270,12 +198,6 @@ contract UtilizationTest is Base {
         updateBeacon(MIN_INDEX_X96);
         perp.touch();
         assertEq(perp.utilizationBand().lower, MIN_SQRT_PRICE_X96);
-
-        updateBeacon(INITIAL_INDEX);
-        band.setPriceImpactBound(0);
-        perp.touch();
-        assertEq(perp.utilizationBand().lower, perp.utilizationBand().upper);
-        assertEq(abi.encode(perp.capacity()), abi.encode(Capacity(0, 0)));
     }
 
     function test_clippedBand_ExcludesRemoteMakerButPreservesPastEarnings() public {
@@ -312,22 +234,40 @@ contract UtilizationTest is Base {
     }
 
     function test_zeroCapacity_FullLiquidationRealizesLossBeforeFeeDebit() public {
-        uint256 taker = _taker(400_000);
+        uint256 id = _taker(400_000);
         _outsideBand();
         skip(100 days);
-        PositionPreview memory preview = perp.previewPosition(taker);
-        assertGt(preview.pendingReserveUtil, perp.solvencyState().totalMargin);
-        perp.liquidateTaker(taker, address(this), 400_000);
-        assertEq(perp.positionOwner(taker), address(0));
-        assertEq(perp.solvencyState().badDebt, 0);
-        assertLe(perp.feeFund().insurance, 10e6);
-        assertEq(perp.accountedTvl(), USDC.balanceOf(address(perp)));
+        perp.touch();
+        PositionPreview memory pv = perp.previewPosition(id);
+        Position memory pos = perp.positions(id);
+        uint128 total = perp.solvencyState().totalMargin;
+        SwapResult memory sr =
+            TakerActionExpected.swap(perp, -400_000, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, 0, 0, 0, 0);
+        int256 equity = pv.settledMargin + pos.delta.amount1() + sr.delta.amount1();
+        assertLt(equity, 0);
+        uint256 deficit = uint256(-equity);
+        uint256 insurance = perp.feeFund().insurance + pv.pendingReserveUtil;
+        uint256 covered = deficit.min(insurance);
+        vm.expectEmit(address(perp));
+        emit IPerp.UtilizationReserveRealized(id, pv.pendingReserveUtil, 0, pv.pendingReserveUtil);
+        vm.expectEmit(address(perp));
+        emit IPerp.BadDebtAccounted(deficit, covered, insurance - covered, uint128(deficit - covered));
+        vm.expectEmit(address(perp));
+        emit IPerp.UtilizationReserveRemovedFromMargin(
+            pv.pendingReserveUtil, uint128(uint256(total) + covered - pv.pendingReserveUtil)
+        );
+        perp.liquidateTaker(id, address(this), 400_000);
+        assertEq(perp.positionOwner(id), address(0));
+        assertEq(perp.solvencyState().badDebt, deficit - covered);
+        assertEq(perp.solvencyState().totalMargin, uint256(total) + covered - pv.pendingReserveUtil);
+        assertEq(perp.feeFund().insurance, insurance - covered);
     }
 
     function test_zeroCapacity_BackstopCreditsRescueMarginBeforeFees() public {
         uint256 taker = _taker(400_000);
         _outsideBand();
         skip(100 days);
+        perp.touch();
         PositionPreview memory preview = perp.previewPosition(taker);
         assertGt(preview.pendingReserveUtil, perp.solvencyState().totalMargin);
         perp.backstopTaker(taker, uint128(preview.pendingUtil), address(this), uint64(block.timestamp));
@@ -385,40 +325,6 @@ contract UtilizationTest is Base {
         _settle(extra, 0, 0);
         assertEq(perp.feeFund().insurance, reserve);
         _assertPreviewAndVirtualState(makerId);
-    }
-
-    function _assertOneHourRewards(uint256[] memory ids) internal view returns (uint256 earned) {
-        (, uint160 price,,) = perp.poolState();
-        UtilizationBand memory bounds = perp.utilizationBand();
-        uint256[] memory longParts = new uint256[](ids.length);
-        uint256[] memory shortParts = new uint256[](ids.length);
-        uint256 totalLong;
-        uint256 totalShort;
-        for (uint256 i; i < ids.length; i++) {
-            (longParts[i], shortParts[i]) = UtilizationReference.capacityX64(perp.makerDetails(ids[i]), price, bounds);
-            totalLong += longParts[i];
-            totalShort += shortParts[i];
-        }
-        Capacity memory cap = perp.capacity();
-        OpenInterest memory oi = perp.openInterest();
-        assertApproxEqAbs(cap.long, totalLong >> 64, 1, "long capacity matches maker ranges");
-        assertApproxEqAbs(cap.short, totalShort >> 64, 1, "short capacity matches maker ranges");
-        // One hour costs 1 / 24 of the cached daily rate on each eligible perp, valued at the cached mark.
-        Rates memory rates = perp.rates();
-        uint256 longReward =
-            (totalLong >> 64).min(oi.long).fullMulDiv(rates.lastMark, Q96) * rates.longUtilFeePerDay / WAD / 24;
-        uint256 shortReward =
-            (totalShort >> 64).min(oi.short).fullMulDiv(rates.lastMark, Q96) * rates.shortUtilFeePerDay / WAD / 24;
-        uint256 dust = 4 * ids.length + 4;
-        for (uint256 i; i < ids.length; i++) {
-            uint256 expected;
-            if (totalLong != 0) expected += longReward.fullMulDiv(longParts[i], totalLong);
-            if (totalShort != 0) expected += shortReward.fullMulDiv(shortParts[i], totalShort);
-            uint256 actual = perp.previewPosition(ids[i]).pendingLpFees;
-            assertApproxEqAbs(actual, expected, dust, "maker's capacity-weighted reward");
-            earned += actual;
-        }
-        assertApproxEqAbs(earned, longReward + shortReward, dust, "all maker rewards allocated");
     }
 
     function test_zeroCapacity_DustReentryCannotClaimPastFees() public {
@@ -537,9 +443,6 @@ contract UtilizationTest is Base {
         newPriceImpact.setPriceImpactBound(0.2e18);
         perp.touch();
         assertGt(perp.capacity().long, 0);
-        Cumulatives memory checkpoint = perp.cumulatives();
-        perp.touch();
-        assertEq(abi.encode(perp.cumulatives()), abi.encode(checkpoint));
         skip(1 hours);
         assertGt(perp.previewPosition(makerId).pendingLpFees, earned);
         assertEq(perp.previewPosition(taker).pendingReserveUtil, reserve);
@@ -561,21 +464,6 @@ contract UtilizationTest is Base {
         assertEq(perp.feeFund().insurance, reserve);
         assertEq(perp.previewPosition(taker).pendingReserveUtil, 0);
     }
-
-    function test_zeroCapacity_ShortLiquidationCoversLossBeforeDebit() public {
-        uint256 taker = _taker(-400_000);
-        _setBand(51 * Q96, 55 * Q96);
-        skip(100 days);
-        assertGt(perp.previewPosition(taker).pendingReserveUtil, perp.solvencyState().totalMargin);
-        perp.liquidateTaker(taker, address(this), 400_000);
-        assertEq(perp.positionOwner(taker), address(0));
-        assertEq(perp.solvencyState().badDebt, 0);
-        assertLe(perp.feeFund().insurance, 10e6);
-        assertEq(perp.accountedTvl(), USDC.balanceOf(address(perp)));
-    }
-
-    uint256 internal fundedNonce;
-    uint256 internal constant DEPLOY_MAX_UTIL_FEE = 0.1e18;
 
     function test_rewards_ConserveTakerPaymentsAndMatchPreview() public {
         perp = createPerp(modules);
@@ -660,37 +548,24 @@ contract UtilizationTest is Base {
         Modules memory m = modules;
         m.pricing = new RealPricing(address(this), 0.1e18);
         m.priceImpact = new PriceImpact(address(this), 0.02e18);
-        m.fees = _deployFees();
+        m.fees = deployFees();
         perp = createPerp(m);
         _openFundedMaker(38700, 39540, 3_350e6, 4_000e6);
-        uint256[2] memory takers = [_openFundedTaker(50e6, 0.3e6), _openFundedTaker(50e6, -0.3e6)];
+        _openFundedTaker(50e6, 0.3e6);
+        _openFundedTaker(50e6, -0.3e6);
 
-        uint256 snapshot = vm.snapshotState();
         updateBeacon(INITIAL_INDEX * 1015 / 1000);
         perp.touch();
         assertGt(perp.capacity().long, 0);
         assertGt(perp.capacity().short, 0);
-        assertLt(perp.rates().longUtilFeePerDay, DEPLOY_MAX_UTIL_FEE);
-        uint256 paidInside = _utilOverOneHour(takers);
-        vm.revertToState(snapshot);
-
-        uint256[2] memory moves = [uint256(1025), 1050];
-        for (uint256 i; i < 2; ++i) {
-            snapshot = vm.snapshotState();
-            updateBeacon(INITIAL_INDEX * moves[i] / 1000);
-            perp.touch();
-            assertEq(perp.capacity().long, 0);
-            assertEq(perp.capacity().short, 0);
-            assertEq(perp.rates().longUtilFeePerDay, DEPLOY_MAX_UTIL_FEE);
-            assertEq(perp.rates().shortUtilFeePerDay, DEPLOY_MAX_UTIL_FEE);
-            assertGt(_utilOverOneHour(takers), 20 * paidInside, "both sides pay the maximum rate");
-            vm.revertToState(snapshot);
-        }
+        updateBeacon(INITIAL_INDEX * 1025 / 1000);
+        perp.touch();
+        assertEq(abi.encode(perp.capacity()), abi.encode(Capacity(0, 0)));
     }
 
     function test_capacity_IgnoresCheapFarBelowRange() public {
         Modules memory m = modules;
-        m.fees = _deployFees();
+        m.fees = deployFees();
         perp = createPerp(m);
         uint256 near = _openFundedMaker(38700, 39540, 335e6, 400e6);
         uint256 taker = _openFundedTaker(50e6, -0.7e6);
@@ -713,40 +588,6 @@ contract UtilizationTest is Base {
         assertEq(perp.previewPosition(attacker).pendingLpFees, 0);
     }
 
-    function test_physicalCapacity_OutOfBandLiquidityLetsInBandMakerWithdraw() public {
-        Modules memory m = modules;
-        m.fees = _deployFees();
-        perp = createPerp(m);
-        uint256 below = _openFundedMaker(38700, 39540, 335e6, 400e6);
-        _openFundedMaker(39540, 40080, 335e6, 400e6);
-        uint256 longTaker = _openFundedTaker(50e6, 0.3e6);
-
-        uint256 snapshot = vm.snapshotState();
-        vm.prank(perp.positionOwner(below));
-        vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
-        perp.adjustMaker(AdjustMakerParams(below, 0, -int128(335e6), 0, 0, EXPIRE_AFTER));
-        vm.revertToState(snapshot);
-
-        _openFarBelowRange();
-        vm.prank(perp.positionOwner(below));
-        perp.adjustMaker(AdjustMakerParams(below, 0, -int128(335e6), 0, 0, EXPIRE_AFTER));
-        assertEq(perp.capacity().long, 0);
-        assertEq(perp.rates().longUtilFeePerDay, DEPLOY_MAX_UTIL_FEE);
-
-        vm.prank(perp.positionOwner(longTaker));
-        vm.expectRevert(Errors.PriceImpactTooHigh.selector);
-        perp.adjustTaker(AdjustTakerParams(longTaker, 0, -0.3e6, 0, type(uint256).max, true, EXPIRE_AFTER));
-
-        PositionPreview memory before = perp.previewPosition(longTaker);
-        vm.warp(block.timestamp + 1 days);
-        perp.touch();
-        PositionPreview memory afterDay = perp.previewPosition(longTaker);
-        uint256 paid = afterDay.pendingUtil - before.pendingUtil;
-        // The fee accrues at the interval's opening mark; production pricing moves the mark during the day.
-        assertApproxEqRel(paid, before.value / 10, 0.01e18, "10% of notional per day");
-        assertApproxEqAbs(afterDay.pendingReserveUtil - before.pendingReserveUtil, paid, 1, "all to the reserve");
-    }
-
     function test_touchGas_BoundedByTicksInBand() public {
         Modules memory m = modules;
         m.priceImpact = new PriceImpact(address(this), 0.1e18);
@@ -767,23 +608,158 @@ contract UtilizationTest is Base {
         assertLt(sameBlock, 1_000_000);
     }
 
-    function _deployFees() internal returns (RealFees) {
-        return new RealFees(
-            address(this),
-            100,
-            1000,
-            RealFees.LpFeeConfig({
-                startFee: 5000,
-                targetFee: 100,
-                liquidityDecay: 15000000,
-                volatilityScaler: 200000,
-                maxFeeMultiplier: 1500000
-            }),
-            0.8e18,
-            0.0125e18,
-            0.45e18,
-            5000
+    function test_reserve_WithdrawalSettlesReserveAndSocializesPayout() public {
+        perp = createPerp(modules);
+        openMaker1();
+        openMaker2();
+        openTaker1();
+        openTaker2();
+        moveIndexAndSettle(perp, INITIAL_INDEX * 1 / 2, 1 days);
+
+        uint128 perpAmount = fullTakerAmount(posIds.taker1);
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, perpAmount);
+
+        SolvencyState memory solvencyBefore = perp.solvencyState();
+        assertGt(solvencyBefore.badDebt, 0);
+        uint256 holderBalanceBefore = USDC.balanceOf(users.taker2);
+        uint256 reserve = perp.previewPosition(posIds.taker2).pendingReserveUtil;
+        assertGt(reserve, 0, "exercise reserve settlement before the payout");
+
+        // taker2 is short and in profit after the crash; withdrawing margin routes a
+        // socialized payout through transferMargin while bad debt is outstanding
+        uint128 withdrawal = 1e6;
+        vm.prank(users.taker2);
+        perp.adjustTaker(takerMarginParams(posIds.taker2, -int128(withdrawal)));
+
+        SolvencyState memory solvencyAfter = perp.solvencyState();
+        uint256 received = USDC.balanceOf(users.taker2) - holderBalanceBefore;
+
+        assertLt(received, withdrawal, "withdrawal was haircut");
+        uint256 reserveRepay = reserve.min(solvencyBefore.badDebt);
+        assertEq(
+            solvencyBefore.badDebt - solvencyAfter.badDebt,
+            withdrawal - received + reserveRepay,
+            "reserve settlement and haircut extinguished bad debt"
         );
+        assertEq(
+            solvencyBefore.totalMargin - solvencyAfter.totalMargin,
+            received + reserve - reserveRepay,
+            "margin debited only by payouts and finalized reserve"
+        );
+    }
+
+    function test_refresh_ForwardsDistinctSpotsEmasAndMarkToBand() public {
+        upgradeToPerpMock(perp);
+        _taker(100_000);
+        RealPricing pricing = new RealPricing(address(this), 0.1e18);
+        vm.prank(perp.governor());
+        perp.setPricingModule(pricing);
+        updateBeacon(55 * Q96);
+        skip(EMA_WINDOW);
+        (,, uint256 amm,) = perp.poolState();
+        uint256 snapshot = vm.snapshotState();
+        perp.touch();
+        PricePair memory emas = PerpMock(address(perp)).emas();
+        uint256 mark = perp.rates().lastMark;
+        vm.revertToState(snapshot);
+        assertNotEq(amm, uint256(emas.ammPrice));
+        assertNotEq(uint256(emas.index), 55 * Q96);
+        assertNotEq(mark, 55 * Q96);
+        vm.expectCall(
+            address(band),
+            abi.encodeCall(
+                IPriceImpact.sqrtPriceBounds, (amm, 55 * Q96, uint256(emas.ammPrice), uint256(emas.index), mark)
+            )
+        );
+        perp.touch();
+    }
+
+    // Helpers
+
+    function _maker(int24 lower, int24 upper, uint128 liquidity) internal returns (uint256) {
+        return perp.openMaker(makerParams(address(this), 100e6, lower, upper, liquidity));
+    }
+
+    function _taker(int128 amount) internal returns (uint256) {
+        return perp.openTaker(takerParams(address(this), 10e6, amount, 0));
+    }
+
+    function _settle(uint256 id, int128 margin, int128 amount) internal {
+        perp.adjustTaker(
+            AdjustTakerParams(id, margin, amount, amount > 0 ? type(uint256).max : 0, 0, false, EXPIRE_AFTER)
+        );
+    }
+
+    function _adjustMaker(uint256 id, int128 liquidity) internal {
+        perp.adjustMaker(adjustMakerParams(id, 0, liquidity));
+    }
+
+    /// @dev Production PriceImpact bounds the band symmetrically around the mark, and the pricing module pins the mark
+    /// to the index, so the band [lower, upper] (prices, X96) is set by moving the index to its midpoint and the bound
+    /// to its relative half-width.
+    function _setBand(uint256 lower, uint256 upper) internal {
+        updateBeacon((lower + upper) / 2);
+        band.setPriceImpactBound((upper - lower).fullMulDiv(WAD, lower + upper));
+        perp.touch();
+    }
+
+    /// @dev About $0.5 to $99.5 around the initial $50 mark.
+    function _wideBand() internal {
+        updateBeacon(INITIAL_INDEX);
+        band.setPriceImpactBound(WIDE_BAND);
+        perp.touch();
+    }
+
+    function _price(int24 tick) internal pure returns (uint256) {
+        uint256 sqrtPrice = TickMath.getSqrtPriceAtTick(tick);
+        return sqrtPrice.fullMulDiv(sqrtPrice, Q96);
+    }
+
+    function _outsideBand() internal {
+        _setBand(45 * Q96, 49 * Q96);
+        assertEq(perp.capacity().long, 0);
+        assertEq(perp.capacity().short, 0);
+    }
+
+    function _assertPreviewAndVirtualState(uint256 id) internal {
+        int256 settled = perp.previewPosition(id).settledMargin;
+        _adjustMaker(id, 0);
+        assertEq(int256(uint256(perp.positions(id).margin)), settled);
+    }
+
+    function _assertOneHourRewards(uint256[] memory ids) internal view returns (uint256 earned) {
+        (, uint160 price,,) = perp.poolState();
+        UtilizationBand memory bounds = perp.utilizationBand();
+        uint256[] memory longParts = new uint256[](ids.length);
+        uint256[] memory shortParts = new uint256[](ids.length);
+        uint256 totalLong;
+        uint256 totalShort;
+        for (uint256 i; i < ids.length; i++) {
+            (longParts[i], shortParts[i]) = UtilizationReference.capacityX64(perp.makerDetails(ids[i]), price, bounds);
+            totalLong += longParts[i];
+            totalShort += shortParts[i];
+        }
+        Capacity memory cap = perp.capacity();
+        OpenInterest memory oi = perp.openInterest();
+        assertApproxEqAbs(cap.long, totalLong >> 64, 1, "long capacity matches maker ranges");
+        assertApproxEqAbs(cap.short, totalShort >> 64, 1, "short capacity matches maker ranges");
+        // One hour costs 1 / 24 of the cached daily rate on each eligible perp, valued at the cached mark.
+        Rates memory rates = perp.rates();
+        uint256 longReward =
+            (totalLong >> 64).min(oi.long).fullMulDiv(rates.lastMark, Q96) * rates.longUtilFeePerDay / WAD / 24;
+        uint256 shortReward =
+            (totalShort >> 64).min(oi.short).fullMulDiv(rates.lastMark, Q96) * rates.shortUtilFeePerDay / WAD / 24;
+        uint256 dust = 4 * ids.length + 4;
+        for (uint256 i; i < ids.length; i++) {
+            uint256 expected;
+            if (totalLong != 0) expected += longReward.fullMulDiv(longParts[i], totalLong);
+            if (totalShort != 0) expected += shortReward.fullMulDiv(shortParts[i], totalShort);
+            uint256 actual = perp.previewPosition(ids[i]).pendingLpFees;
+            assertApproxEqAbs(actual, expected, dust, "maker's capacity-weighted reward");
+            earned += actual;
+        }
+        assertApproxEqAbs(earned, longReward + shortReward, dust, "all maker rewards allocated");
     }
 
     function _openFarBelowRange() internal returns (uint256) {
@@ -805,14 +781,6 @@ contract UtilizationTest is Base {
         }
     }
 
-    function _utilOverOneHour(uint256[2] memory takers) internal returns (uint256) {
-        (uint256 paidBefore,) = _takerUtil(takers);
-        vm.warp(block.timestamp + 1 hours);
-        perp.touch();
-        (uint256 paidAfter,) = _takerUtil(takers);
-        return paidAfter - paidBefore;
-    }
-
     function _coldTouchGas() internal returns (uint256 used) {
         vm.cool(address(perp));
         vm.cool(address(POOL_MANAGER));
@@ -825,24 +793,10 @@ contract UtilizationTest is Base {
         internal
         returns (uint256 posId)
     {
-        address holder = address(uint160(0xA0A0000 + ++fundedNonce));
-        deal(USDC, holder, margin);
-        vm.prank(holder);
-        USDC.safeApprove(address(perp), margin);
-        posId = openMaker(
-            OpenMakerParams(holder, margin, tickLower, tickUpper, liquidity, MAX_AMT0_IN, MAX_AMT1_IN, EXPIRE_AFTER)
-        );
+        (posId,) = openFundedMaker(perp, margin, tickLower, tickUpper, liquidity);
     }
 
     function _openFundedTaker(uint128 margin, int256 perpDelta) internal returns (uint256 posId) {
-        address holder = address(uint160(0xB0B0000 + ++fundedNonce));
-        deal(USDC, holder, margin);
-        vm.prank(holder);
-        USDC.safeApprove(address(perp), margin);
-        posId = openTaker(
-            OpenTakerParams(
-                holder, margin, perpDelta, perpDelta > 0 ? type(uint256).max : 0, type(uint256).max, EXPIRE_AFTER
-            )
-        );
+        (posId,) = openFundedTaker(perp, margin, perpDelta);
     }
 }

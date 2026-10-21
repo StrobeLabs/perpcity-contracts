@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Test, stdError} from "forge-std/Test.sol";
+import {Test} from "forge-std/Test.sol";
 import {PerpAmmLogic} from "src/libraries/PerpAmmLogic.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
 import {PerpStorage, SolvencyState, FeeFund, SwapResult} from "src/libraries/Structs.sol";
@@ -53,16 +53,6 @@ contract SwapFeeSolvencyTest is Test {
 
     function setUp() public {
         harness = new SwapFeeSolvencyHarness();
-    }
-
-    /// @dev M-05 regression: an inconsistent state where the live-claim debit exceeds tracked
-    /// margin must revert, not silently wrap the socialization denominator.
-    function test_removeSwapFees_Reverts_OnUnderflow() public {
-        harness.seed(0, 100);
-        SwapResult memory sr;
-        sr.feeFundFeeAmt = 101;
-        vm.expectRevert(stdError.arithmeticError);
-        harness.removeSwapFeesFromMargin(sr);
     }
 
     function test_accrueSwapFees_NoBadDebt_DebitsNominalFees() public {

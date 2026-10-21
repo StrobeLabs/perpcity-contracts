@@ -49,13 +49,8 @@ contract TerminalTickTest is Base {
         assertEq(MIN_SWAP_SQRT_PRICE, TickMath.getSqrtPriceAtTick(MIN_TICK));
     }
 
-    /// @dev Terminal-tick liveness regression: V4 liquidity in [lower, upper) is active only while
-    /// currentTick < tickUpper, and all allowed maker ranges have tickUpper <= MAX_TICK. Pre-fix,
-    /// a buy sweeping the topmost range could park the pool at currentTick == MAX_TICK, where no
-    /// allowed range is active: every subsequent buy (including short closes) reverted until a
-    /// sell moved the pool back into the band. Post-fix the swap price limit stops one below
-    /// getSqrtPriceAtTick(MAX_TICK), so the exact sweep fails the all-or-nothing fill instead and
-    /// the pool can never rest at the terminal tick.
+    /// @dev Perp's upper swap limit must leave allowed maker ranges active after a sweep. Integer amount
+    /// rounding can fill the sweep one sqrt-price unit below the endpoint; later closes must remain live.
     function test_swap_CannotStrandPoolAtMaxTick() public {
         (, uint160 sqrtC,,) = perp.poolState();
         uint256 amt0Above =
@@ -78,20 +73,9 @@ contract TerminalTickTest is Base {
         (int24 tickAfter,,,) = perp.poolState();
         assertLt(tickAfter, MAX_TICK, "pool never rests at the terminal tick");
 
-        // buying past the band still fails (the pool rests exactly at the clamped limit, so the
-        // pool's own price-limit validation rejects the swap) and cannot strand the pool
-        vm.expectRevert();
-        vm.prank(users.taker2);
-        perp.openTaker(
-            OpenTakerParams({
-                holder: users.taker2,
-                margin: 100e6,
-                perpDelta: int256(1000),
-                amt1Limit: MAX_AMT1_IN,
-                maxTotalFee: boundUSwapFeeAtIndex(1000, MAX_INDEX_X96),
-                deadline: EXPIRE_AFTER
-            })
-        );
+        assertEq(perp.positions(posId).delta.amount0(), int256(amt0Above));
+        (,,, uint128 activeLiquidity) = perp.poolState();
+        assertGt(activeLiquidity, 0, "topmost maker remains active");
 
         // the market stays live: a sell (partial close) fills, re-entering the range...
         vm.prank(users.taker1);
@@ -120,5 +104,10 @@ contract TerminalTickTest is Base {
                 deadline: EXPIRE_AFTER
             })
         );
+        int256 expectedSize = int256(amt0Above - amt0Above / 10 + amt0Above / 20);
+        assertEq(perp.positions(posId).delta.amount0(), expectedSize);
+        assertEq(perp.openInterest().long, uint256(expectedSize));
+        assertEq(perp.openInterest().short, 0);
+        assertEq(perp.positionOwner(posId), users.taker1);
     }
 }

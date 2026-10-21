@@ -17,6 +17,8 @@ contract SafeBeaconIndexTest is Defaults {
         beacon = new ConfigurableBeacon(0, 0);
     }
 
+    // Reverts
+
     function test_read_Reverts_WhenIndexFunctionMissing() public {
         NoIndexBeacon missing = new NoIndexBeacon();
         vm.expectRevert(Errors.BeaconIndexUnreadable.selector);
@@ -84,6 +86,18 @@ contract SafeBeaconIndexTest is Defaults {
         _read();
     }
 
+    function test_read_Reverts_SuccessfulCallWithShortReturnData() public {
+        uint256[3] memory lengths = [uint256(0), 32, 63];
+        for (uint256 i; i < lengths.length; ++i) {
+            vm.mockCall(address(beacon), abi.encodeCall(IBeacon.index, ()), new bytes(lengths[i]));
+            vm.expectRevert(Errors.BeaconIndexUnreadable.selector);
+            _read();
+            vm.clearMockedCalls();
+        }
+    }
+
+    // Happy paths
+
     function test_read_AcceptsUpdatedAtEqualToBlockTimestamp() public {
         beacon.set(INITIAL_INDEX, block.timestamp);
         assertEq(_read(), uint128(INITIAL_INDEX), "age 0 is fresh");
@@ -110,11 +124,6 @@ contract SafeBeaconIndexTest is Defaults {
         assertEq(_read(), uint128(MAX_INDEX_X96), "max index is inclusive");
     }
 
-    function test_read_AcceptsInteriorIndexAndAge() public {
-        beacon.set(INITIAL_INDEX, block.timestamp - LATENCY / 2);
-        assertEq(_read(), uint128(INITIAL_INDEX));
-    }
-
     function _read() internal view returns (uint128) {
         return this.readBeaconIndex(IBeacon(address(beacon)), LATENCY);
     }
@@ -124,13 +133,8 @@ contract SafeBeaconIndexTest is Defaults {
         return SafeBeaconIndex.read(beacon_, latency_);
     }
 
-    function test_read_Reverts_SuccessfulCallWithShortReturnData() public {
-        uint256[3] memory lengths = [uint256(0), 32, 63];
-        for (uint256 i; i < lengths.length; ++i) {
-            vm.mockCall(address(beacon), abi.encodeCall(IBeacon.index, ()), new bytes(lengths[i]));
-            vm.expectRevert(Errors.BeaconIndexUnreadable.selector);
-            _read();
-            vm.clearMockedCalls();
-        }
+    function test_read_AcceptsInteriorIndexAndAge() public {
+        beacon.set(INITIAL_INDEX, block.timestamp - LATENCY / 2);
+        assertEq(_read(), uint128(INITIAL_INDEX));
     }
 }

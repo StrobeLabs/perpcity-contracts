@@ -12,10 +12,6 @@ import {SettableMarginRatios} from "../../utils/PerpTestModules.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
-import {Fees} from "src/modules/Fees.sol";
-import {Funding} from "src/modules/Funding.sol";
-import {Pricing} from "src/modules/Pricing.sol";
-import {PriceImpact} from "src/modules/PriceImpact.sol";
 
 /// @dev Maker valuation under production modules and ratios (2% band and premium clamp, maker 100/90/80%). The victim
 /// is a one-tick-spacing range just above the $50 opening price, inside the band. Its crossing history is a rally
@@ -23,8 +19,8 @@ import {PriceImpact} from "src/modules/PriceImpact.sol";
 /// debt larger than the remaining range can hold. The value must count that whole debt: the remaining range sells its
 /// perps on the next rally, so valuing only the uncovered part understates the position and moves with the pool.
 contract MakerValuationTest is Base {
-    using SafeTransferLib for address;
     using SafeCastLib for *;
+    using SafeTransferLib for address;
     using FixedPointMathLib for *;
 
     int24 internal constant VICTIM_LOWER = 39150; // ~$50.14
@@ -35,34 +31,12 @@ contract MakerValuationTest is Base {
 
     SettableMarginRatios internal ratios;
     uint256[] internal makerIds;
-    uint256 internal holderNonce;
     uint256 internal openingMark;
 
     function setUp() public override {
         super.setUp();
-        ratios = new SettableMarginRatios();
-        ratios.setTakerMarginRatios(0.1e6, 0.07e6, 0.04e6);
-        Modules memory m = modules;
-        m.marginRatios = ratios;
-        m.pricing = new Pricing(address(this), 0.02e18);
-        m.priceImpact = new PriceImpact(address(this), 0.02e18);
-        m.funding = new Funding(address(this), 0.05e18, 1e18);
-        m.fees = new Fees(
-            address(this),
-            100,
-            1000,
-            Fees.LpFeeConfig({
-                startFee: 5000,
-                targetFee: 100,
-                liquidityDecay: 15000000,
-                volatilityScaler: 200000,
-                maxFeeMultiplier: 1500000
-            }),
-            0.8e18,
-            0.0125e18,
-            0.45e18,
-            5000
-        );
+        Modules memory m;
+        (m, ratios) = productionModules(0.02e18, 0.02e18);
         perp = createPerp(m);
 
         uint256 depth = _openMaker(36000, 42000, 5e11, 2_000_000e6); // spans the price
@@ -71,9 +45,29 @@ contract MakerValuationTest is Base {
         openingMark = perp.previewPosition(depth).markPrice;
     }
 
-    /*//////////////////////////////////////////////////////////////////////////
-                             SAME-TRANSACTION AMM PUSHES
-    //////////////////////////////////////////////////////////////////////////*/
+    // Reverts
+
+    /// @dev Taking liquidity off while the range holds only USD leaves the perps it sold as debt. When the price
+    /// returns, the smaller range holds perps again and sells them on the next rally, so the history lowers neither
+    /// the value nor the margin requirement.
+    function test_adjustMaker_Reverts_CrossingHistoryFreesNoMargin() public {
+        uint256 victim = _openVictim(3 * VICTIM_UNIT);
+        PositionPreview memory opened = perp.previewPosition(victim);
+
+        _crossWithPartialExit(victim, 2 * VICTIM_UNIT);
+
+        PositionPreview memory pv = perp.previewPosition(victim);
+        assertEq(pv.value, _perpDebtAtMark(victim, pv.markPrice), "a crossed range is valued at its debt");
+        assertEq(pv.value, opened.value, "the history lowered the value");
+
+        int128 third = (position(perp, victim).margin / 3).toInt128();
+        address owner = perp.positionOwner(victim);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
+        vm.prank(owner);
+        perp.adjustMaker(makerMarginParams(victim, -third));
+    }
+
+    // Happy paths
 
     /// @dev A push through the victim's range at a fixed mark sells the perps it holds. They were already part of its
     /// debt, so its value does not move and its health cannot drop: no liquidation, no backstop seizure. Valuing only
@@ -101,6 +95,86 @@ contract MakerValuationTest is Base {
         vm.prank(users.attacker);
         vm.expectRevert(Errors.NotLiquidatable.selector);
         perp.backstopMaker(victim, BACKSTOP_MARGIN, users.attacker, EXPIRE_AFTER);
+    }
+
+    /// @dev Liquidity added below the range deposits perps the maker now owes. Against a historical short the value must
+    /// rise by their notional, so the add needs margin; with the uncovered form it rode on the existing requirement.
+    function test_makerValue_AddAgainstHistoryRequiresMargin() public {
+        uint256 victim = _openVictim(3 * VICTIM_UNIT);
+        _crossWithPartialExit(victim, 2 * VICTIM_UNIT);
+        address owner = perp.positionOwner(victim);
+
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
+        vm.prank(owner);
+        perp.adjustMaker(
+            AdjustMakerParams(victim, 0, int128(VICTIM_UNIT), type(uint256).max, type(uint256).max, EXPIRE_AFTER)
+        );
+
+        PositionPreview memory before = perp.previewPosition(victim);
+        int256 debtBefore = position(perp, victim).delta.amount0();
+        uint128 margin = uint128(before.value / 2);
+        deal(USDC, owner, margin);
+        vm.prank(owner);
+        perp.adjustMaker(
+            AdjustMakerParams(
+                victim, int128(margin), int128(VICTIM_UNIT), type(uint256).max, type(uint256).max, EXPIRE_AFTER
+            )
+        );
+
+        uint256 deposited = uint256(debtBefore - position(perp, victim).delta.amount0());
+        assertApproxEqAbs(
+            perp.previewPosition(victim).value,
+            before.value + deposited.fullMulDiv(before.markPrice, Q96),
+            1,
+            "the add must raise the value by the perps it deposited"
+        );
+    }
+
+    /// @dev A sell that fills the range with perps must not inflate the nominal maker liquidation fee. Fee inventory
+    /// is taken at the mark clamped into the range; live equity and live value stay on the pool. Crossing history puts
+    /// the victim on the debt floor so a full mark-based removal returns no perps (range entirely below the mark) and
+    /// the fee is zero. Init is lowered only long enough to withdraw to the 90.25% cushion, then restored — the
+    /// position is allowed to sit between liq and init until the next voluntary action.
+    function test_makerLiqFee_PoolPushCannotInflateFeeOrCreateEligibility() public {
+        uint256 victim = _openVictim(2 * VICTIM_UNIT);
+        _crossWithPartialExit(victim, VICTIM_UNIT);
+
+        updateBeacon(INITIAL_INDEX * 10059 / 10000);
+        uint256 mark = perp.previewPosition(victim).markPrice;
+        _moveTo(uint160(mark.mulSqrt(Q96)), users.taker1);
+        (int24 tickAbove,,,) = perp.poolState();
+        assertGt(tickAbove, VICTIM_UPPER, "pool must sit above the victim range");
+
+        // Admit a withdraw to the issue's 90.25% cushion, then restore init above liq.
+        ratios.setMakerMarginRatios(0.9025e6, 0.9e6, 0.8e6);
+        _withdrawToHealth(victim, 0.9025e6);
+        ratios.setMakerMarginRatios(1e6, 0.9e6, 0.8e6);
+
+        PositionPreview memory atMark = perp.previewPosition(victim);
+        assertEq(atMark.nominalLiqFee, 0, "mark-based full close fee must be 0 above the range");
+        assertFalse(atMark.liquidatable, "cushion above liq must not be liquidatable at the mark");
+        uint256 healthAtMark = _health(atMark);
+
+        _moveTo(TickMath.getSqrtPriceAtTick(VICTIM_LOWER - 30), users.attacker);
+
+        PositionPreview memory pushed = perp.previewPosition(victim);
+        assertEq(pushed.markPrice, atMark.markPrice, "the mark is fixed");
+        assertEq(pushed.value, atMark.value, "debt floor keeps value fixed");
+        assertGe(_health(pushed), healthAtMark, "raw health must not fall on the push");
+        assertEq(pushed.nominalLiqFee, 0, "push must not inflate the mark-based fee");
+        assertFalse(pushed.liquidatable, "push must not create liquidation eligibility");
+
+        uint128 liquidity = perp.makerDetails(victim).liquidity;
+        vm.expectRevert(Errors.NotLiquidatable.selector);
+        vm.prank(users.liquidator);
+        perp.liquidateMaker(victim, users.liquidationFeeRecipient, liquidity);
+
+        assertFalse(perp.previewPosition(victim).liquidatable, "preview must match the reverted liquidate");
+        assertEq(
+            perp.previewPosition(victim).nominalLiqFee,
+            atMark.nominalLiqFee,
+            "preview nominal fee is the mark-based full-close fee"
+        );
     }
 
     /// @dev The converse: a sell through the range buys perps back into it, and that must not shrink the value of a
@@ -153,63 +227,6 @@ contract MakerValuationTest is Base {
         assertFalse(pushed.liquidatable, "the push made the victim liquidatable");
     }
 
-    /*//////////////////////////////////////////////////////////////////////////
-                                  CROSSING HISTORY
-    //////////////////////////////////////////////////////////////////////////*/
-
-    /// @dev Taking liquidity off while the range holds only USD leaves the perps it sold as debt. When the price
-    /// returns, the smaller range holds perps again and sells them on the next rally, so the history lowers neither
-    /// the value nor the margin requirement.
-    function test_adjustMaker_Reverts_CrossingHistoryFreesNoMargin() public {
-        uint256 victim = _openVictim(3 * VICTIM_UNIT);
-        PositionPreview memory opened = perp.previewPosition(victim);
-
-        _crossWithPartialExit(victim, 2 * VICTIM_UNIT);
-
-        PositionPreview memory pv = perp.previewPosition(victim);
-        assertEq(pv.value, _perpDebtAtMark(victim, pv.markPrice), "a crossed range is valued at its debt");
-        assertEq(pv.value, opened.value, "the history lowered the value");
-
-        int128 third = int128(uint128(position(perp, victim).margin / 3));
-        address owner = perp.positionOwner(victim);
-        vm.expectRevert(Errors.MarginRatioTooLow.selector);
-        vm.prank(owner);
-        perp.adjustMaker(makerMarginParams(victim, -third));
-    }
-
-    /// @dev Liquidity added below the range deposits perps the maker now owes. Against a historical short the value must
-    /// rise by their notional, so the add needs margin; with the uncovered form it rode on the existing requirement.
-    function test_makerValue_AddAgainstHistoryRequiresMargin() public {
-        uint256 victim = _openVictim(3 * VICTIM_UNIT);
-        _crossWithPartialExit(victim, 2 * VICTIM_UNIT);
-        address owner = perp.positionOwner(victim);
-
-        vm.expectRevert(Errors.MarginRatioTooLow.selector);
-        vm.prank(owner);
-        perp.adjustMaker(
-            AdjustMakerParams(victim, 0, int128(VICTIM_UNIT), type(uint256).max, type(uint256).max, EXPIRE_AFTER)
-        );
-
-        PositionPreview memory before = perp.previewPosition(victim);
-        int256 debtBefore = position(perp, victim).delta.amount0();
-        uint128 margin = uint128(before.value / 2);
-        deal(USDC, owner, margin);
-        vm.prank(owner);
-        perp.adjustMaker(
-            AdjustMakerParams(
-                victim, int128(margin), int128(VICTIM_UNIT), type(uint256).max, type(uint256).max, EXPIRE_AFTER
-            )
-        );
-
-        uint256 deposited = uint256(debtBefore - position(perp, victim).delta.amount0());
-        assertApproxEqAbs(
-            perp.previewPosition(victim).value,
-            before.value + deposited.fullMulDiv(before.markPrice, Q96),
-            1,
-            "the add must raise the value by the perps it deposited"
-        );
-    }
-
     /// @dev A liquidatable maker with crossing history, priced inside its range: every partial liquidation removes perps
     /// the range would sell, so it lowers the debt and improves health. With the uncovered form the value ignored the
     /// removal and every partial reverted HealthNotImproved.
@@ -232,60 +249,7 @@ contract MakerValuationTest is Base {
         }
     }
 
-    /*//////////////////////////////////////////////////////////////////////////
-                           MARK-BASED MAKER LIQUIDATION FEE
-    //////////////////////////////////////////////////////////////////////////*/
-
-    /// @dev A sell that fills the range with perps must not inflate the nominal maker liquidation fee. Fee inventory
-    /// is taken at the mark clamped into the range; live equity and live value stay on the pool. Crossing history puts
-    /// the victim on the debt floor so a full mark-based removal returns no perps (range entirely below the mark) and
-    /// the fee is zero. Init is lowered only long enough to withdraw to the 90.25% cushion, then restored — the
-    /// position is allowed to sit between liq and init until the next voluntary action.
-    function test_makerLiqFee_PoolPushCannotInflateFeeOrCreateEligibility() public {
-        uint256 victim = _openVictim(2 * VICTIM_UNIT);
-        _crossWithPartialExit(victim, VICTIM_UNIT);
-
-        updateBeacon(INITIAL_INDEX * 10059 / 10000);
-        uint256 mark = perp.previewPosition(victim).markPrice;
-        _moveTo(uint160(mark.mulSqrt(Q96)), users.taker1);
-        (int24 tickAbove,,,) = perp.poolState();
-        assertGt(tickAbove, VICTIM_UPPER, "pool must sit above the victim range");
-
-        // Admit a withdraw to the issue's 90.25% cushion, then restore init above liq.
-        ratios.setMakerMarginRatios(0.9025e6, 0.9e6, 0.8e6);
-        _withdrawToHealth(victim, 0.9025e6);
-        ratios.setMakerMarginRatios(1e6, 0.9e6, 0.8e6);
-
-        PositionPreview memory atMark = perp.previewPosition(victim);
-        assertEq(atMark.nominalLiqFee, 0, "mark-based full close fee must be 0 above the range");
-        assertFalse(atMark.liquidatable, "cushion above liq must not be liquidatable at the mark");
-        uint256 healthAtMark = _health(atMark);
-
-        _moveTo(TickMath.getSqrtPriceAtTick(VICTIM_LOWER - 30), users.attacker);
-
-        PositionPreview memory pushed = perp.previewPosition(victim);
-        assertEq(pushed.markPrice, atMark.markPrice, "the mark is fixed");
-        assertEq(pushed.value, atMark.value, "debt floor keeps value fixed");
-        assertGe(_health(pushed), healthAtMark, "raw health must not fall on the push");
-        assertEq(pushed.nominalLiqFee, 0, "push must not inflate the mark-based fee");
-        assertFalse(pushed.liquidatable, "push must not create liquidation eligibility");
-
-        uint128 liquidity = perp.makerDetails(victim).liquidity;
-        vm.expectRevert(Errors.NotLiquidatable.selector);
-        vm.prank(users.liquidator);
-        perp.liquidateMaker(victim, users.liquidationFeeRecipient, liquidity);
-
-        assertFalse(perp.previewPosition(victim).liquidatable, "preview must match the reverted liquidate");
-        assertEq(
-            perp.previewPosition(victim).nominalLiqFee,
-            atMark.nominalLiqFee,
-            "preview nominal fee is the mark-based full-close fee"
-        );
-    }
-
-    /*//////////////////////////////////////////////////////////////////////////
-                                      HELPERS
-    //////////////////////////////////////////////////////////////////////////*/
+    // Helpers
 
     function _health(PositionPreview memory pv) internal pure returns (uint256) {
         return pv.equity <= 0 ? 0 : uint256(pv.equity).fullMulDiv(1e18, pv.value);
@@ -297,12 +261,10 @@ contract MakerValuationTest is Base {
     }
 
     function _openMaker(int24 lower, int24 upper, uint128 liquidity, uint128 margin) internal returns (uint256 posId) {
-        address holder = address(uint160(0xBEEF0000 + ++holderNonce));
-        deal(USDC, holder, margin);
+        address holder;
+        (posId, holder) = openFundedMaker(perp, margin, lower, upper, liquidity);
         vm.prank(holder);
         USDC.safeApprove(address(perp), type(uint256).max);
-        posId =
-            openMaker(OpenMakerParams(holder, margin, lower, upper, liquidity, MAX_AMT0_IN, MAX_AMT1_IN, EXPIRE_AFTER));
         makerIds.push(posId);
     }
 

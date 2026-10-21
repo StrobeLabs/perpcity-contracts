@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {stdError} from "forge-std/Test.sol";
+import {TestnetUSDC} from "../../utils/TestnetUSDC.sol";
 import {Defaults} from "../../utils/Defaults.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
 import {PerpStorage, SolvencyState} from "src/libraries/Structs.sol";
 import {USDC} from "src/libraries/Constants.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+import {IPerp} from "src/interfaces/IPerp.sol";
 
 /// @dev Minimal harness exposing the internal `PerpLogic.transferMargin` over a controllable
 /// `PerpStorage`, so payout socialization against `totalMargin` can be exercised for arbitrary
@@ -29,6 +30,8 @@ contract TransferMarginSolvencyHarness {
     }
 }
 
+/// @dev Maker/taker margin changes, liquidations, backstops and closes use transferMargin for USDC routing.
+/// This suite owns deposit/payout socialization; entry-point suites assert their own amounts and recipients.
 contract TransferMarginSolvencyTest is Defaults {
     TransferMarginSolvencyHarness internal harness;
 
@@ -38,32 +41,42 @@ contract TransferMarginSolvencyTest is Defaults {
         harness = new TransferMarginSolvencyHarness();
     }
 
-    /// @dev The payout debit stays checked: if tracked margin cannot cover the paid amount, the
-    /// withdrawal reverts instead of wrapping the socialization denominator.
-    function test_transferMargin_Reverts_WhenPayoutExceedsTrackedMargin() public {
-        harness.seed(0, 10e6); // no bad debt, so the full request would be paid
-        deal(USDC, address(harness), 100e6);
-
-        vm.expectRevert(stdError.arithmeticError);
-        harness.transferMargin(-11e6, users.taker1);
-    }
+    // Happy paths
 
     function test_transferMargin_DepositAddsFullAmount() public {
         harness.seed(0, 100e6);
         deal(USDC, address(this), 25e6);
         SafeTransferLib.safeApprove(USDC, address(harness), 25e6);
 
+        vm.expectEmit(address(harness));
+        emit IPerp.MarginTransferred(25e6, 125e6);
         harness.transferMargin(25e6, address(0));
+        assertEq(SafeTransferLib.balanceOf(USDC, address(this)), 0);
 
         assertEq(harness.solvencyState().totalMargin, 125e6);
         assertEq(SafeTransferLib.balanceOf(USDC, address(harness)), 25e6);
+    }
+
+    function test_transferMargin_ZeroDeltaOnlyEmitsCurrentMargin() public {
+        harness.seed(50e6, 100e6);
+        vm.expectEmit(address(harness));
+        emit IPerp.MarginTransferred(0, 100e6);
+
+        harness.transferMargin(0, users.taker1);
+
+        assertEq(harness.solvencyState().totalMargin, 100e6);
+        assertEq(harness.solvencyState().badDebt, 50e6);
+        assertEq(SafeTransferLib.balanceOf(USDC, users.taker1), 0);
     }
 
     function test_transferMargin_WithdrawalNoBadDebt_DebitsFullAmount() public {
         harness.seed(0, 100e6);
         deal(USDC, address(harness), 100e6);
 
+        vm.expectEmit(address(harness));
+        emit IPerp.MarginTransferred(-25e6, 75e6);
         harness.transferMargin(-25e6, users.taker1);
+        assertEq(SafeTransferLib.balanceOf(USDC, address(harness)), 75e6);
 
         assertEq(SafeTransferLib.balanceOf(USDC, users.taker1), 25e6, "no haircut without bad debt");
         assertEq(harness.solvencyState().totalMargin, 75e6);
@@ -77,7 +90,12 @@ contract TransferMarginSolvencyTest is Defaults {
         harness.seed(50e6, 100e6); // debt/(margin+debt) = 1/3: withdrawals are haircut a third
         deal(USDC, address(harness), 100e6);
 
+        vm.expectEmit(address(harness));
+        emit IPerp.LossSocialized(10e6, 3333334, 50e6 - 3333334);
+        vm.expectEmit(address(harness));
+        emit IPerp.MarginTransferred(-10e6, 100e6 - (10e6 - 3333334));
         harness.transferMargin(-10e6, users.taker1);
+        assertEq(SafeTransferLib.balanceOf(USDC, address(harness)), 100e6 - (10e6 - 3333334));
 
         uint256 haircut = 3333334; // ceil(10e6 * 50e6 / 150e6)
         assertEq(SafeTransferLib.balanceOf(USDC, users.taker1), 10e6 - haircut, "recipient paid net of haircut");

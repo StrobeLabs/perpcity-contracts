@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
+
 import {Test} from "forge-std/Test.sol";
-import {Cumulatives, Maker, MakerFunding, PerpStorage, Position, Taker, TickInfo} from "src/libraries/Structs.sol";
+import {Cumulatives, Maker, MakerFunding, Position, Taker} from "src/libraries/Structs.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
 import {SignedFixedPointMathLib} from "src/libraries/SignedFixedPointMathLib.sol";
 import {INT_Q96, Q96, Q192, E6, MIN_TICK, MAX_TICK, TICK_SPACING} from "src/libraries/Constants.sol";
@@ -13,6 +15,8 @@ import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 
 contract PerpLogicFundingMathFuzzTest is Test {
     using SignedFixedPointMathLib for int256;
+
+    // Happy paths
 
     /// @dev The combined within-range checkpoint settles bit-for-bit like separate `within` and `divSqrtPriceWithin`
     /// checkpoints: the subtraction folded into the checkpoint is an exact integer product.
@@ -71,6 +75,8 @@ contract PerpLogicFundingMathFuzzTest is Test {
         );
     }
 
+    // Helpers
+
     /// @dev Funding a taker settles with a zero checkpoint and no utilization accrued.
     function _takerFunding(int128 perpBalance, int256 cumlFundingDeltaX96) internal pure returns (int256 funding) {
         Cumulatives memory cumls;
@@ -83,7 +89,13 @@ contract PerpLogicFundingMathFuzzTest is Test {
 }
 
 contract PerpLogicMathFuzzTest is Test {
+    using SafeCastLib for *;
     using FixedPointMathLib for uint256;
+
+    uint256 internal constant MAX_INT128 = uint256(uint128(type(int128).max));
+    uint256 internal constant MAX_UINT128 = type(uint128).max;
+
+    // Happy paths
 
     function testFuzz_isHealthy_zeroPosValUsesOneDenominatorForPositiveEquity(uint256 equity, uint24 refMr)
         public
@@ -100,9 +112,6 @@ contract PerpLogicMathFuzzTest is Test {
         if (refMr == 0) assertTrue(healthy, "zero refMr is satisfied by anything");
         else assertFalse(healthy, "non-zero refMr cannot be satisfied with zero equity");
     }
-
-    uint256 internal constant MAX_INT128 = uint256(uint128(type(int128).max));
-    uint256 internal constant MAX_UINT128 = type(uint128).max;
 
     function testFuzz_isHealthy_negativeEquityNeverHealthy(uint256 negEq, uint256 posVal, uint24 refMr) public pure {
         negEq = bound(negEq, 1, MAX_INT128);
@@ -242,7 +251,7 @@ contract PerpLogicMathFuzzTest is Test {
                 toBalanceDelta(int128(residual), 0), sqrtPriceLower, sqrtPriceUpper, liquidity, first, markPrice
             ).fullMulDiv(0.01e6, E6);
         splitFee += PerpLogic.makerMarkLiqFeeBase(
-                toBalanceDelta(int128(residual) + int128(uint128(firstPerps)), int128(uint128(firstUsd))),
+                toBalanceDelta(int128(residual) + firstPerps.toInt128(), firstUsd.toInt128()),
                 sqrtPriceLower,
                 sqrtPriceUpper,
                 liquidity - first,
@@ -310,7 +319,7 @@ contract PerpLogicMathFuzzTest is Test {
         (uint256 valBefore,) = PerpLogic.valPnl(toBalanceDelta(amt0, amt1), sqrtAmm, sqrtL, sqrtU, liquidity, markPrice);
         (uint256 perps, uint256 usd) = LiqAmts.getAmountsForLiquidity(sqrtAmm, sqrtL, sqrtU, added);
         (uint256 valAfter,) = PerpLogic.valPnl(
-            toBalanceDelta(amt0 - int128(uint128(perps)), amt1 - int128(uint128(usd))),
+            toBalanceDelta(amt0 - perps.toInt128(), amt1 - usd.toInt128()),
             sqrtAmm,
             sqrtL,
             sqrtU,
@@ -351,6 +360,8 @@ contract PerpLogicMathFuzzTest is Test {
         if (amt0 < 0) assertGe(value, perpLeg, "value below the perp debt");
         assertLe(value, assets.max(liabilities), "value above the balance sheet");
     }
+
+    // Helpers
 
     function _fuzzRange(uint16 lowerSeed, uint16 widthSeed) internal pure returns (uint160 sqrtL, uint160 sqrtU) {
         int24 lower = int24(int256(bound(uint256(lowerSeed), 0, 2000))) * TICK_SPACING - 30000;

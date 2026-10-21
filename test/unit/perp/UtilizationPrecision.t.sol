@@ -4,14 +4,12 @@ pragma solidity 0.8.30;
 import {UtilizationPrecisionBase} from "../../utils/UtilizationPrecisionBase.sol";
 import "src/libraries/Structs.sol";
 import "src/libraries/Constants.sol";
-import {IFees} from "src/interfaces/modules/IFees.sol";
-import {Funding} from "src/modules/Funding.sol";
-import {Pricing} from "src/modules/Pricing.sol";
-import {PriceImpact} from "src/modules/PriceImpact.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 
 contract UtilizationPrecisionTest is UtilizationPrecisionBase {
+    // Happy paths
+
     function test_utilization_ZeroCapacityUsesFullBucket() public {
         perp.touch();
         Capacity memory cap = perp.capacity();

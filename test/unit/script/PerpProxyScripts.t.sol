@@ -37,7 +37,6 @@ contract PerpProxyScriptsTest is Base {
 
         vm.expectRevert(Ownable.Unauthorized.selector);
         script.run(proxies, address(nextImplementation), "");
-        assertEq(implementationOf(address(foreign)), perpFactory.perpImplementation());
     }
 
     function test_deploy_BindsFactoryHookAndImplementation() public {

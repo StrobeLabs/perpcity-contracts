@@ -3,7 +3,9 @@ pragma solidity 0.8.30;
 
 import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
-import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {BalanceDelta, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {Ownable} from "solady/src/auth/Ownable.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
@@ -17,19 +19,17 @@ import {Perp} from "src/Perp.sol";
 import {PerpFactory} from "src/PerpFactory.sol";
 import {ProtocolFeeManager} from "src/ProtocolFeeManager.sol";
 import {WithdrawalController} from "src/WithdrawalController.sol";
-import {E6, MAX_SQRT_PRICE_X96, MIN_SWAP_SQRT_PRICE, POOL_MANAGER, USDC, WAD} from "src/libraries/Constants.sol";
+import {E6, POOL_MANAGER, USDC, WAD} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import {
     Capacity,
-    Cumulatives,
     Maker,
     Modules,
     OpenMakerParams,
     OpenTakerParams,
+    PhysicalCapacity,
     Position,
     SwapResult,
-    Taker,
-    UtilizationBand,
     WithdrawalConfig
 } from "src/libraries/Structs.sol";
 import {Fees} from "src/modules/Fees.sol";
@@ -39,8 +39,9 @@ import {PriceImpact} from "src/modules/PriceImpact.sol";
 import {Pricing} from "src/modules/Pricing.sol";
 
 import {FixedBeacon} from "./mocks/Beacon.sol";
+import {PerpMock} from "./mocks/PerpMock.sol";
 import {Defaults} from "./utils/Defaults.sol";
-import {FlatFees} from "./utils/PerpTestModules.sol";
+import {FlatFees, SettableMarginRatios} from "./utils/PerpTestModules.sol";
 import {ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE} from "./utils/PoolManagerBytecode.sol";
 // Unreferenced: compiles the artifact `deployCodeTo` loads, so filtered test runs can deploy it.
 import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
@@ -59,6 +60,8 @@ abstract contract Base is Defaults, WithdrawalGovernance {
                                      VARIABLES
     //////////////////////////////////////////////////////////////////////////*/
 
+    /// @dev Holders created through `fundNewHolder`; keeps their addresses unique.
+    uint256 internal holderCount;
     /// @dev Markets created through `createPerp`; keeps their salts unique.
     uint256 internal perpCount;
     PosIds internal posIds;
@@ -108,6 +111,8 @@ abstract contract Base is Defaults, WithdrawalGovernance {
         );
         deployCodeTo("PerpGuardHook.sol", abi.encode(address(perpFactory)), TEST_PERP_GUARD_HOOK);
 
+        fundUsers();
+
         // set protocol fee
         vm.prank(users.owner);
         protocolFeeManager.setProtocolFee(PROTOCOL_FEE);
@@ -152,13 +157,26 @@ abstract contract Base is Defaults, WithdrawalGovernance {
                                        USERS
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @dev Sets each user's USDC balance to the initial amount and lets `market` spend it.
-    function fundAndApproveUsers(Perp market) internal {
+    /// @dev Lets each user spend their USDC on a newly created market.
+    function approveUsers(Perp market) internal {
         for (uint256 i; i < allUsers.length; ++i) {
-            deal(USDC, allUsers[i], INITIAL_USDC_BALANCE);
             vm.prank(allUsers[i]);
             USDC.safeApprove(address(market), type(uint128).max);
         }
+    }
+
+    function fundUsers() internal {
+        for (uint256 i; i < allUsers.length; ++i) {
+            deal(USDC, allUsers[i], INITIAL_USDC_BALANCE);
+        }
+    }
+
+    /// @dev A fresh address funded with `amount` USDC that has approved `market`.
+    function fundNewHolder(Perp market, uint256 amount) internal returns (address holder) {
+        holder = makeAddr(string.concat("holder", vm.toString(++holderCount)));
+        deal(USDC, holder, amount);
+        vm.prank(holder);
+        USDC.safeApprove(address(market), amount);
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -187,7 +205,7 @@ abstract contract Base is Defaults, WithdrawalGovernance {
                 withdrawalConfig
             )
         );
-        fundAndApproveUsers(market);
+        approveUsers(market);
     }
 
     /// @dev Creates a market with the default modules except flat fees charging `liqFee` on liquidations.
@@ -221,6 +239,43 @@ abstract contract Base is Defaults, WithdrawalGovernance {
         market.liquidateTaker(longPosId, users.liquidationFeeRecipient, longAmount);
     }
 
+    /// @dev The deploy-style dynamic fee module: 0.5% start LP fee, 1.5x max multiplier, 0.5% liquidation fee.
+    function deployFees() internal returns (Fees) {
+        return new Fees(
+            address(this),
+            100,
+            1000,
+            Fees.LpFeeConfig(5000, 100, 15_000_000, 200_000, 1_500_000),
+            0.8e18,
+            0.0125e18,
+            0.45e18,
+            5000
+        );
+    }
+
+    /// @dev Default modules with deploy-style pricing, price impact, funding and fees, and settable ratios with taker
+    /// ratios 10/7/4%.
+    function productionModules(uint256 maxPremiumRatio, uint256 priceImpactBound)
+        internal
+        returns (Modules memory m, SettableMarginRatios ratios)
+    {
+        m = modules;
+        ratios = new SettableMarginRatios();
+        ratios.setTakerMarginRatios(0.1e6, 0.07e6, 0.04e6);
+        m.marginRatios = ratios;
+        m.pricing = new Pricing(address(this), maxPremiumRatio);
+        m.priceImpact = new PriceImpact(address(this), priceImpactBound);
+        m.funding = new Funding(address(this), 0.05e18, 1e18);
+        m.fees = deployFees();
+    }
+
+    /// @dev Swaps the default market's margin-ratio module for a `SettableMarginRatios` with the default ratios.
+    function installSettableMarginRatios() internal returns (SettableMarginRatios ratios) {
+        ratios = new SettableMarginRatios();
+        vm.prank(perp.governor());
+        perp.setMarginRatiosModule(ratios);
+    }
+
     /// @dev Sets the index of the default FixedBeacon, which every market created from `modules` reads.
     function updateBeacon(uint256 index) internal {
         FixedBeacon(address(modules.beacon)).setIndex(index);
@@ -235,6 +290,22 @@ abstract contract Base is Defaults, WithdrawalGovernance {
         market.touch();
         skip(settleTime);
         market.touch();
+    }
+
+    /// @dev Moves the index 1% and settles the default market, so funding and both utilization cumulatives are nonzero.
+    function settleNonzeroAccrualHistory() internal {
+        moveIndexAndSettle(perp, INITIAL_INDEX * 101 / 100, 1 hours);
+        assertNotEq(perp.cumulatives().fundingX96, 0, "funding history");
+        assertGt(perp.cumulatives().longUtilPaymentsX96, 0, "long utilization history");
+        assertGt(perp.cumulatives().shortUtilPaymentsX96, 0, "short utilization history");
+    }
+
+    /// @dev Upgrades `market` to `PerpMock`, keeping its storage, so a test can read and seed internal state.
+    function upgradeToPerpMock(Perp market) internal returns (PerpMock) {
+        PerpMock implementation = new PerpMock();
+        vm.prank(users.perpOwner);
+        market.upgradeToAndCall(address(implementation), "");
+        return PerpMock(address(market));
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -281,6 +352,24 @@ abstract contract Base is Defaults, WithdrawalGovernance {
         posId = market.openTaker(params);
     }
 
+    /// @dev Opens a maker on `market` for a fresh funded holder.
+    function openFundedMaker(Perp market, uint128 margin, int24 tickLower, int24 tickUpper, uint128 liquidity)
+        internal
+        returns (uint256 posId, address holder)
+    {
+        holder = fundNewHolder(market, margin);
+        posId = openMaker(market, makerParams(holder, margin, tickLower, tickUpper, liquidity));
+    }
+
+    /// @dev Opens a taker on `market` for a fresh funded holder, with no fee cap and a loose price limit.
+    function openFundedTaker(Perp market, uint128 margin, int256 perpDelta)
+        internal
+        returns (uint256 posId, address holder)
+    {
+        holder = fundNewHolder(market, margin);
+        posId = openTaker(market, takerParams(holder, margin, perpDelta, type(uint256).max));
+    }
+
     /*//////////////////////////////////////////////////////////////////////////
                                       GETTERS
     //////////////////////////////////////////////////////////////////////////*/
@@ -291,14 +380,6 @@ abstract contract Base is Defaults, WithdrawalGovernance {
 
     function makerDetails(Perp market, uint256 posId) internal view returns (Maker memory) {
         return market.makerDetails(posId);
-    }
-
-    function takerDetails(Perp market, uint256 posId) internal view returns (Taker memory) {
-        return market.takerDetails(posId);
-    }
-
-    function cumulatives(Perp market) internal view returns (Cumulatives memory) {
-        return market.cumulatives();
     }
 
     /// @dev Absolute perp exposure of a taker position on the default market.
@@ -315,14 +396,6 @@ abstract contract Base is Defaults, WithdrawalGovernance {
         (, uint160 price,,) = market.poolState();
         (uint256 longX64, uint256 shortX64) = UtilizationReference.capacityX64(maker, price, market.utilizationBand());
         return Capacity(uint128(longX64 >> 64), uint128(shortX64 >> 64));
-    }
-
-    function rawCapacity(Perp market, Maker memory maker) internal view returns (Capacity memory) {
-        (, uint160 price,,) = market.poolState();
-        (uint256 longX64, uint256 shortX64) = UtilizationReference.capacityX64(
-            maker, price, UtilizationBand(uint128(MIN_SWAP_SQRT_PRICE), uint128(MAX_SQRT_PRICE_X96))
-        );
-        return Capacity(uint128(shortX64 >> 64), uint128(longX64 >> 64));
     }
 
     function feeAmts(Position memory pos, uint24 creatorFee, uint24 insuranceFee, uint24 lpFee)
@@ -353,30 +426,77 @@ abstract contract Base is Defaults, WithdrawalGovernance {
     }
 
     /*//////////////////////////////////////////////////////////////////////////
+                                   LIQUIDITY MATH
+    //////////////////////////////////////////////////////////////////////////*/
+
+    /// @dev The perp (amount0) and USD (amount1) principal V4 moves for `liquidity` over [`tickLower`, `tickUpper`]
+    /// at `sqrtPrice`, rounded up as when liquidity is added or down as when it is removed.
+    function principalAmounts(int24 tickLower, int24 tickUpper, uint128 liquidity, uint160 sqrtPrice, bool roundUp)
+        internal
+        pure
+        returns (uint256 amount0, uint256 amount1)
+    {
+        (uint160 sqrtLower, uint160 sqrtInRange, uint160 sqrtUpper) = _sqrtRange(tickLower, tickUpper, sqrtPrice);
+        amount0 = SqrtPriceMath.getAmount0Delta(sqrtInRange, sqrtUpper, liquidity, roundUp);
+        amount1 = SqrtPriceMath.getAmount1Delta(sqrtLower, sqrtInRange, liquidity, roundUp);
+    }
+
+    /// @dev The balance delta of adding `liquidity`: the principal paid into the pool, rounded up.
+    function addLiquidityDelta(int24 tickLower, int24 tickUpper, uint128 liquidity, uint160 sqrtPrice)
+        internal
+        pure
+        returns (BalanceDelta)
+    {
+        (uint256 amount0, uint256 amount1) = principalAmounts(tickLower, tickUpper, liquidity, sqrtPrice, true);
+        return toBalanceDelta(-amount0.toInt128(), -amount1.toInt128());
+    }
+
+    /// @dev The balance delta of removing `liquidity`: the principal paid out of the pool, rounded down.
+    function removeLiquidityDelta(int24 tickLower, int24 tickUpper, uint128 liquidity, uint160 sqrtPrice)
+        internal
+        pure
+        returns (BalanceDelta)
+    {
+        (uint256 amount0, uint256 amount1) = principalAmounts(tickLower, tickUpper, liquidity, sqrtPrice, false);
+        return toBalanceDelta(amount0.toInt128(), amount1.toInt128());
+    }
+
+    /// @dev The close capacity `liquidity` over [`tickLower`, `tickUpper`] backs at `sqrtPrice`, at X64 precision: the
+    /// perps below the price absorb long closes and the perps above it absorb short closes.
+    function physicalCapacityX64(int24 tickLower, int24 tickUpper, uint128 liquidity, uint160 sqrtPrice)
+        internal
+        pure
+        returns (PhysicalCapacity memory)
+    {
+        (uint160 sqrtLower, uint160 sqrtInRange, uint160 sqrtUpper) = _sqrtRange(tickLower, tickUpper, sqrtPrice);
+        return PhysicalCapacity({
+            longCloseX64: UtilizationReference.amount0X64(sqrtLower, sqrtInRange, liquidity),
+            shortCloseX64: UtilizationReference.amount0X64(sqrtInRange, sqrtUpper, liquidity)
+        });
+    }
+
+    /// @dev The range bounds and `sqrtPrice` clamped into them, as V4 splits a range's principal.
+    function _sqrtRange(int24 tickLower, int24 tickUpper, uint160 sqrtPrice)
+        private
+        pure
+        returns (uint160 sqrtLower, uint160 sqrtInRange, uint160 sqrtUpper)
+    {
+        sqrtLower = TickMath.getSqrtPriceAtTick(tickLower);
+        sqrtUpper = TickMath.getSqrtPriceAtTick(tickUpper);
+        sqrtInRange = sqrtPrice < sqrtLower ? sqrtLower : sqrtPrice > sqrtUpper ? sqrtUpper : sqrtPrice;
+    }
+
+    /*//////////////////////////////////////////////////////////////////////////
                                         LOGS
     //////////////////////////////////////////////////////////////////////////*/
 
-    /// @dev Whether the default market emitted a PositionOwnerUpdated event.
-    function hasOwnerUpdate(Vm.Log[] memory logs) internal view returns (bool) {
-        for (uint256 i; i < logs.length; ++i) {
-            if (logs[i].emitter == address(perp) && logs[i].topics[0] == IPerp.PositionOwnerUpdated.selector) {
-                return true;
-            }
-        }
-        return false;
+    /// @dev Expects the next call not to emit `PositionOwnerUpdated` from `market`.
+    function expectNoOwnerUpdate(Perp market) internal {
+        vm.expectEmit(false, false, false, false, address(market), 0);
+        emit IPerp.PositionOwnerUpdated(0, address(0), address(0));
     }
 
     /// @dev The liquidation fee from the first `sig` liquidation event `market` emitted.
-    function liqFeeFromLogs(address market, Vm.Log[] memory logs, bytes32 sig) internal pure returns (uint256 fee) {
-        for (uint256 i; i < logs.length; ++i) {
-            if (logs[i].emitter == market && logs[i].topics[0] == sig) {
-                (, fee) = abi.decode(logs[i].data, (uint128, uint256));
-                return fee;
-            }
-        }
-        revert("missing liquidation event");
-    }
-
     /// @dev The swap result of the first TakerClosed event.
     function swapResultFromTakerClosed(Vm.Log[] memory logs) internal pure returns (SwapResult memory sr) {
         for (uint256 i; i < logs.length; ++i) {
@@ -409,6 +529,21 @@ abstract contract Base is Defaults, WithdrawalGovernance {
     /// @dev Asserts that a call with an expired deadline fails with the exact error on the default market.
     function expectRevert_DeadlineExpired(address caller, bytes memory callData) internal {
         _expectRevertFrom(perp, caller, callData, abi.encodeWithSelector(Errors.DeadlineExpired.selector));
+    }
+
+    /// @dev Asserts that a call with a margin input above int128.max fails with MarginTooHigh on the default market.
+    function expectRevert_MarginTooHigh(address caller, bytes memory callData) internal {
+        _expectRevertFrom(perp, caller, callData, abi.encodeWithSelector(Errors.MarginTooHigh.selector));
+    }
+
+    /// @dev Asserts that a maker-only call on a taker position fails with NonMakerPosition on the default market.
+    function expectRevert_NonMakerPosition(address caller, bytes memory callData) internal {
+        _expectRevertFrom(perp, caller, callData, abi.encodeWithSelector(Errors.NonMakerPosition.selector));
+    }
+
+    /// @dev Asserts that a taker-only call on a maker position fails with NonTakerPosition on the default market.
+    function expectRevert_NonTakerPosition(address caller, bytes memory callData) internal {
+        _expectRevertFrom(perp, caller, callData, abi.encodeWithSelector(Errors.NonTakerPosition.selector));
     }
 
     /// @dev Asserts that `users.attacker` cannot execute the call on the default market.
