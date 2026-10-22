@@ -160,7 +160,7 @@ contract BackstopTakerTest is Base {
         uint256 payerBefore = USDC.balanceOf(users.backstopper);
         uint256 recipientBefore = USDC.balanceOf(users.positionRecipient);
         uint256 oldHolderBefore = USDC.balanceOf(oldHolder);
-        uint256 marketBefore = USDC.balanceOf(address(perp));
+        uint256 perpBefore = USDC.balanceOf(address(perp));
 
         vm.expectEmit(address(perp));
         emit IPerp.MarginTransferred(int128(BACKSTOP_MARGIN), solvencyBefore.totalMargin + BACKSTOP_MARGIN);
@@ -205,7 +205,7 @@ contract BackstopTakerTest is Base {
         assertEq(USDC.balanceOf(users.backstopper), payerBefore - BACKSTOP_MARGIN);
         assertEq(USDC.balanceOf(users.positionRecipient), recipientBefore);
         assertEq(USDC.balanceOf(oldHolder), oldHolderBefore);
-        assertEq(USDC.balanceOf(address(perp)), marketBefore + BACKSTOP_MARGIN);
+        assertEq(USDC.balanceOf(address(perp)), perpBefore + BACKSTOP_MARGIN);
         assertEq(abi.encode(perp.openInterest()), oiBefore);
         assertEq(abi.encode(perp.fundingState()), abi.encode(fundingBefore));
         assertEq(perp.solvencyState().totalMargin, solvencyBefore.totalMargin + BACKSTOP_MARGIN - reserve);

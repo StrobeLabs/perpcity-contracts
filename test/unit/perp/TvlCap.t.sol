@@ -138,7 +138,7 @@ contract TvlCapTest is Base {
     function test_setTvlCap() public {
         vm.expectEmit(address(perp));
         emit IPerp.SetTvlCap(200e6);
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setTvlCap(200e6);
         assertEq(perp.tvlCap(), 200e6);
     }

@@ -65,32 +65,32 @@ contract DonateTest is Base {
 
     // Helpers
 
-    function enablePermissionlessDonations(Perp perp_) internal {
+    function enablePermissionlessDonations(Perp _perp) internal {
         vm.prank(users.perpOwner);
-        perp_.setPermissionlessDonationsEnabled(true);
+        _perp.setPermissionlessDonationsEnabled(true);
     }
 
-    function donateFrom(Perp perp_, address donor, uint128 amount) internal {
-        SolvencyState memory beforeState = perp_.solvencyState();
-        FeeFund memory expectedFund = perp_.feeFund();
+    function donateFrom(Perp _perp, address donor, uint128 amount) internal {
+        SolvencyState memory beforeState = _perp.solvencyState();
+        FeeFund memory expectedFund = _perp.feeFund();
         uint128 repaid = amount < beforeState.badDebt ? amount : beforeState.badDebt;
         expectedFund.insurance += uint80(amount - repaid);
         uint256 donorBefore = USDC.balanceOf(donor);
-        uint256 marketBefore = USDC.balanceOf(address(perp_));
-        vm.expectEmit(address(perp_));
+        uint256 perpBefore = USDC.balanceOf(address(_perp));
+        vm.expectEmit(address(_perp));
         emit IPerp.Donated(donor, amount, beforeState.badDebt - repaid, expectedFund.insurance);
         vm.prank(donor);
-        perp_.donate(amount);
+        _perp.donate(amount);
         assertEq(USDC.balanceOf(donor), donorBefore - amount);
-        assertEq(USDC.balanceOf(address(perp_)), marketBefore + amount);
-        assertEq(perp_.solvencyState().badDebt, beforeState.badDebt - repaid);
-        assertEq(perp_.solvencyState().totalMargin, beforeState.totalMargin + repaid);
-        assertEq(abi.encode(perp_.feeFund()), abi.encode(expectedFund));
+        assertEq(USDC.balanceOf(address(_perp)), perpBefore + amount);
+        assertEq(_perp.solvencyState().badDebt, beforeState.badDebt - repaid);
+        assertEq(_perp.solvencyState().totalMargin, beforeState.totalMargin + repaid);
+        assertEq(abi.encode(_perp.feeFund()), abi.encode(expectedFund));
     }
 
-    function expectDonateRevertsRestricted(Perp perp_, address donor) internal {
+    function expectDonateRevertsRestricted(Perp _perp, address donor) internal {
         vm.prank(donor);
         vm.expectRevert(Errors.DonationsRestricted.selector);
-        perp_.donate(DONATION_AMOUNT);
+        _perp.donate(DONATION_AMOUNT);
     }
 }

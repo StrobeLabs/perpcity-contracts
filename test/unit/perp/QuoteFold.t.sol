@@ -5,6 +5,7 @@ import {TakerActionExpected} from "../../utils/TakerActionExpected.sol";
 import {Base} from "../../Base.sol";
 import {Perp} from "src/Perp.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
+import {IFees} from "src/interfaces/modules/IFees.sol";
 import {PriceImpact} from "src/modules/PriceImpact.sol";
 import {Errors} from "src/libraries/Errors.sol";
 
@@ -37,7 +38,7 @@ contract QuoteFoldTest is Base {
         bytes oi;
         bytes fees;
         bytes solvency;
-        uint256 marketBalance;
+        uint256 perpBalance;
         uint256 holderBalance;
     }
 
@@ -46,10 +47,7 @@ contract QuoteFoldTest is Base {
         vm.prank(users.owner);
         protocolFeeManager.setProtocolFee(0);
         impact = new PriceImpact(users.owner, 0.02e18);
-        modules.priceImpact = impact;
-        modules.fees = new FlatFees(0, 0, 0, 0, 0, 0);
-        modules.marginRatios = new FlatMarginRatios(0, 0, 0, 0.1e6, 0.07e6, 0.04e6);
-        perp = _market();
+        perp = _createWideRangePerp(new FlatFees(0, 0, 0, 0, 0, 0));
     }
 
     // Reverts
@@ -65,8 +63,7 @@ contract QuoteFoldTest is Base {
 
     /// @dev maxTotalFee and amt1Limit bound both swaps of a flip together, as they bound one swap.
     function test_adjustTaker_Reverts_FlipLimitsSpanBothSwaps() public {
-        modules.fees = new FlatFees(0, 0, 0.02e6, 0, 0, 0);
-        Perp taxed = _market();
+        Perp taxed = _createWideRangePerp(new FlatFees(0, 0, 0.02e6, 0, 0, 0));
         uint256 posId = _open(taxed, -SIZE, 400e6);
         uint256 snap = vm.snapshotState();
         vm.recordLogs();
@@ -96,8 +93,7 @@ contract QuoteFoldTest is Base {
     /// @dev A realized gain on the closed leg backs the new one, as it would after a close, with fees charged per swap
     /// and funding accrued: a flip is never stricter than close-then-open either.
     function test_adjustTaker_Flip_SettlesAsCloseThenOpen_GainFeesFunding() public {
-        modules.fees = new FlatFees(0.001e6, 0.001e6, 0.005e6, 0, 0, 0);
-        Perp taxed = _market();
+        Perp taxed = _createWideRangePerp(new FlatFees(0.001e6, 0.001e6, 0.005e6, 0, 0, 0));
         uint256 posId = _open(taxed, -SIZE, 60e6);
         updateBeacon(INITIAL_INDEX * 95 / 100);
         _movePool(taxed, INITIAL_INDEX * 94 / 100);
@@ -153,37 +149,37 @@ contract QuoteFoldTest is Base {
     /// @dev Flips `posId` to `target` and compares it with closing, then opening `target` fresh with `deposit`, its
     /// least margin, from the same state: same cash, position, and funding base, with the closed position's realized
     /// PnL folded. Returns that fold.
-    function _assertFlipIsCloseThenOpen(Perp market, uint256 posId, int256 target, uint128 deposit)
+    function _assertFlipIsCloseThenOpen(Perp _perp, uint256 posId, int256 target, uint128 deposit)
         internal
         returns (int256 folded)
     {
         FlipExpected memory e;
-        Position memory old = market.positions(posId);
-        PositionPreview memory pv = market.previewPosition(posId);
+        Position memory old = _perp.positions(posId);
+        PositionPreview memory pv = _perp.previewPosition(posId);
         e.funding = pv.pendingFunding;
         e.utilization = pv.pendingUtil;
         uint256 snap = vm.snapshotState();
-        SwapResult memory closeSr = _swapExpected(market, -old.delta.amount0());
-        uint256 refund = _close(market, posId);
+        SwapResult memory closeSr = _swapExpected(_perp, -old.delta.amount0());
+        uint256 refund = _close(_perp, posId);
         folded = old.delta.amount1() + closeSr.delta.amount1();
-        _assertMinOpenMargin(market, target, deposit);
-        SwapResult memory openSr = _swapExpected(market, target);
-        e.position = market.positions(_open(market, target, deposit));
-        e.base = market.fundingState().baseX96;
-        e.oi = abi.encode(market.openInterest());
-        e.fees = abi.encode(market.feeFund());
-        e.solvency = abi.encode(market.solvencyState());
-        e.marketBalance = USDC.balanceOf(address(market));
+        _assertMinOpenMargin(_perp, target, deposit);
+        SwapResult memory openSr = _swapExpected(_perp, target);
+        e.position = _perp.positions(_open(_perp, target, deposit));
+        e.base = _perp.fundingState().baseX96;
+        e.oi = abi.encode(_perp.openInterest());
+        e.fees = abi.encode(_perp.feeFund());
+        e.solvency = abi.encode(_perp.solvencyState());
+        e.perpBalance = USDC.balanceOf(address(_perp));
         e.holderBalance = USDC.balanceOf(users.taker1);
         e.swap = _sumSwaps(closeSr, openSr);
         vm.revertToState(snap);
         int256 perpDelta = target - old.delta.amount0();
         int256 cash = int256(uint256(deposit)) - int256(refund);
-        _assertMinMarginDelta(market, posId, cash, perpDelta);
-        uint256 nextBefore = market.nextPosId();
-        vm.expectEmit(address(market));
+        _assertMinMarginDelta(_perp, posId, cash, perpDelta);
+        uint256 nextBefore = _perp.nextPosId();
+        vm.expectEmit(address(_perp));
         emit IPerp.QuoteFolded(posId, folded);
-        vm.expectEmit(address(market));
+        vm.expectEmit(address(_perp));
         emit IPerp.TakerAdjusted(
             posId,
             users.taker1,
@@ -195,24 +191,24 @@ contract QuoteFoldTest is Base {
             e.position.margin,
             e.position.lastCumlFundingX96
         );
-        _adjust(market, posId, cash, perpDelta);
-        assertEq(abi.encode(market.positions(posId)), abi.encode(e.position));
-        assertEq(market.fundingState().baseX96, e.base);
-        assertEq(abi.encode(market.openInterest()), e.oi);
-        assertEq(abi.encode(market.feeFund()), e.fees);
-        assertEq(abi.encode(market.solvencyState()), e.solvency);
-        assertEq(USDC.balanceOf(address(market)), e.marketBalance);
+        _adjust(_perp, posId, cash, perpDelta);
+        assertEq(abi.encode(_perp.positions(posId)), abi.encode(e.position));
+        assertEq(_perp.fundingState().baseX96, e.base);
+        assertEq(abi.encode(_perp.openInterest()), e.oi);
+        assertEq(abi.encode(_perp.feeFund()), e.fees);
+        assertEq(abi.encode(_perp.solvencyState()), e.solvency);
+        assertEq(USDC.balanceOf(address(_perp)), e.perpBalance);
         assertEq(USDC.balanceOf(users.taker1), e.holderBalance);
-        assertEq(market.nextPosId(), nextBefore);
-        assertEq(market.positionOwner(posId), users.taker1);
-        _assertFlipCheckpoints(market, posId, target);
+        assertEq(_perp.nextPosId(), nextBefore);
+        assertEq(_perp.positionOwner(posId), users.taker1);
+        _assertFlipCheckpoints(_perp, posId, target);
     }
 
-    function _swapExpected(Perp market, int256 amount) internal view returns (SwapResult memory) {
-        (,,, uint128 liquidity) = market.poolState();
+    function _swapExpected(Perp _perp, int256 amount) internal view returns (SwapResult memory) {
+        (,,, uint128 liquidity) = _perp.poolState();
         (uint24 creator, uint24 insurance, uint24 lp) =
-            market.modules().fees.fees(liquidity, PricePair(0, 0), PricePair(0, 0));
-        return TakerActionExpected.swap(market, amount, 30000, 48000, 0, creator, insurance, lp);
+            _perp.modules().fees.fees(liquidity, PricePair(0, 0), PricePair(0, 0));
+        return TakerActionExpected.swap(_perp, amount, 30000, 48000, 0, creator, insurance, lp);
     }
 
     function _sumSwaps(SwapResult memory a, SwapResult memory b) internal pure returns (SwapResult memory) {
@@ -226,14 +222,14 @@ contract QuoteFoldTest is Base {
         return b;
     }
 
-    function _assertFlipCheckpoints(Perp market, uint256 posId, int256 target) internal view {
-        Cumulatives memory cumls = market.cumulatives();
+    function _assertFlipCheckpoints(Perp _perp, uint256 posId, int256 target) internal view {
+        Cumulatives memory cumls = _perp.cumulatives();
         Taker memory expected = target > 0
             ? Taker(cumls.longUtilPaymentsX96, cumls.longReserveUtilPaymentsX96)
             : Taker(cumls.shortUtilPaymentsX96, cumls.shortReserveUtilPaymentsX96);
-        assertEq(abi.encode(market.takerDetails(posId)), abi.encode(expected), "new-side checkpoints");
-        assertEq(market.positions(posId).lastCumlFundingX96, cumls.fundingX96);
-        assertEq(market.makerDetails(posId).liquidity, 0);
+        assertEq(abi.encode(_perp.takerDetails(posId)), abi.encode(expected), "new-side checkpoints");
+        assertEq(_perp.positions(posId).lastCumlFundingX96, cumls.fundingX96);
+        assertEq(_perp.makerDetails(posId).liquidity, 0);
     }
 
     /// @dev Sells `amount` perps of a long below its entry, by reduce or partial liquidation: the slice's loss against
@@ -253,11 +249,11 @@ contract QuoteFoldTest is Base {
     }
 
     /// @dev One whale trade moves the pool to `price`; the single seeded range keeps liquidity constant.
-    function _movePool(Perp market, uint256 price) internal {
-        (, uint160 sqrtPrice,, uint128 liquidity) = market.poolState();
+    function _movePool(Perp _perp, uint256 price) internal {
+        (, uint160 sqrtPrice,, uint128 liquidity) = _perp.poolState();
         uint160 target = uint160(price.mulSqrt(Q96));
         int256 perps = int256(SqrtPriceMath.getAmount0Delta(sqrtPrice, target, liquidity, false));
-        openTaker(market, _openParams(users.taker2, 200_000e6, target > sqrtPrice ? perps : -perps));
+        openTaker(_perp, _openParams(users.taker2, 200_000e6, target > sqrtPrice ? perps : -perps));
     }
 
     /// @dev `posId`'s QuoteFolded amount, zero when none, and its TakerAdjusted or TakerClosed swap result.
@@ -278,51 +274,56 @@ contract QuoteFoldTest is Base {
 
     /// @dev `marginDelta`, negative for a withdrawal, is the least with which the adjustment passes: one unit less
     /// fails the margin check. Leaves state unchanged.
-    function _assertMinMarginDelta(Perp market, uint256 posId, int256 marginDelta, int256 perpDelta) internal {
+    function _assertMinMarginDelta(Perp _perp, uint256 posId, int256 marginDelta, int256 perpDelta) internal {
         uint256 snap = vm.snapshotState();
-        _expectRevert(market, _params(posId, marginDelta - 1, perpDelta), Errors.MarginRatioTooLow.selector);
-        _adjust(market, posId, marginDelta, perpDelta);
+        _expectRevert(_perp, _params(posId, marginDelta - 1, perpDelta), Errors.MarginRatioTooLow.selector);
+        _adjust(_perp, posId, marginDelta, perpDelta);
         vm.revertToState(snap);
     }
 
     /// @dev `margin` is the least a fresh position of `perpDelta` opens with: one unit less fails the margin check.
     /// Leaves state unchanged.
-    function _assertMinOpenMargin(Perp market, int256 perpDelta, uint128 margin) internal {
+    function _assertMinOpenMargin(Perp _perp, int256 perpDelta, uint128 margin) internal {
         uint256 snap = vm.snapshotState();
         vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(users.taker1);
-        market.openTaker(_openParams(users.taker1, margin - 1, perpDelta));
-        _open(market, perpDelta, margin);
+        _perp.openTaker(_openParams(users.taker1, margin - 1, perpDelta));
+        _open(_perp, perpDelta, margin);
         vm.revertToState(snap);
     }
 
-    /// @dev A market with one wide maker range, so liquidity is constant at every price these tests reach.
-    function _market() internal returns (Perp market) {
-        market = createPerp(modules);
+    /// @dev A market with one wide maker range, so liquidity is constant at every price these tests reach. It uses
+    /// the suite's price-impact band and margin ratios, with `_fees`.
+    function _createWideRangePerp(IFees _fees) internal returns (Perp newPerp) {
+        Modules memory m = modules;
+        m.priceImpact = impact;
+        m.fees = _fees;
+        m.marginRatios = new FlatMarginRatios(0, 0, 0, 0.1e6, 0.07e6, 0.04e6);
+        newPerp = createPerp(m);
         openMaker(
-            market, OpenMakerParams(users.maker1, 1000e6, 30_000, 48_000, 1e12, MAX_AMT0_IN, MAX_AMT1_IN, EXPIRE_AFTER)
+            newPerp, OpenMakerParams(users.maker1, 1000e6, 30_000, 48_000, 1e12, MAX_AMT0_IN, MAX_AMT1_IN, EXPIRE_AFTER)
         );
     }
 
-    function _open(Perp market, int256 perpDelta, uint128 margin) internal returns (uint256 posId) {
-        posId = openTaker(market, _openParams(users.taker1, margin, perpDelta));
+    function _open(Perp _perp, int256 perpDelta, uint128 margin) internal returns (uint256 posId) {
+        posId = openTaker(_perp, _openParams(users.taker1, margin, perpDelta));
     }
 
-    function _adjust(Perp market, uint256 posId, int256 marginDelta, int256 perpDelta) internal {
+    function _adjust(Perp _perp, uint256 posId, int256 marginDelta, int256 perpDelta) internal {
         vm.prank(users.taker1);
-        market.adjustTaker(_params(posId, marginDelta, perpDelta));
+        _perp.adjustTaker(_params(posId, marginDelta, perpDelta));
     }
 
-    function _close(Perp market, uint256 posId) internal returns (uint256 refund) {
+    function _close(Perp _perp, uint256 posId) internal returns (uint256 refund) {
         uint256 balance = USDC.balanceOf(users.taker1);
-        _adjust(market, posId, 0, -position(market, posId).delta.amount0());
+        _adjust(_perp, posId, 0, -position(_perp, posId).delta.amount0());
         refund = USDC.balanceOf(users.taker1) - balance;
     }
 
-    function _expectRevert(Perp market, AdjustTakerParams memory p, bytes4 selector) internal {
+    function _expectRevert(Perp _perp, AdjustTakerParams memory p, bytes4 selector) internal {
         vm.startPrank(users.taker1);
         vm.expectRevert(selector);
-        market.adjustTaker(p);
+        _perp.adjustTaker(p);
         vm.stopPrank();
     }
 

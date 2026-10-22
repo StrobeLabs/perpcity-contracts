@@ -5,7 +5,13 @@ import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {Test} from "forge-std/Test.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {Q96} from "src/libraries/Constants.sol";
-import {AdjustMakerParams, AdjustTakerParams, OpenMakerParams, OpenTakerParams} from "src/libraries/Structs.sol";
+import {
+    AdjustMakerParams,
+    AdjustTakerParams,
+    OpenMakerParams,
+    OpenTakerParams,
+    WithdrawalConfig
+} from "src/libraries/Structs.sol";
 
 import {SwapFeeUtils} from "./SwapFeeUtils.sol";
 import {Users} from "./Types.sol";
@@ -54,7 +60,10 @@ abstract contract Defaults is Test, SwapFeeUtils {
     // timelock on margin-ratio updates in the MarginRatios module tests
     uint48 internal constant UPDATE_DELAY = 2 days;
 
-    // challenge window of the withdrawal-limited markets and controllers
+    // delay of the market governor timelock and of the default margin-ratio module
+    uint256 internal constant TIMELOCK_DELAY = 2 days;
+
+    // challenge window of every withdrawal controller
     uint48 internal constant CHALLENGE_WINDOW = 1 days;
 
     // maker position 1 parameters
@@ -300,6 +309,19 @@ abstract contract Defaults is Test, SwapFeeUtils {
             maxTotalFee: boundUSwapFee(perpDelta),
             reduceOnly: reduceOnly,
             deadline: EXPIRE_AFTER
+        });
+    }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                 WITHDRAWAL CONFIG
+    //////////////////////////////////////////////////////////////////////////*/
+
+    /// @dev The config of every market `createPerp` creates: no test payout can drain the bucket, so payouts are
+    /// instant unless a test lowers the limit. Only the gas benchmarks depend on the refill: it restores the bucket
+    /// before each payout, which their payout rows are measured with.
+    function openWithdrawalConfig() internal pure returns (WithdrawalConfig memory) {
+        return WithdrawalConfig({
+            capacity: type(uint128).max, refillPerSecond: type(uint128).max, challengeWindow: CHALLENGE_WINDOW
         });
     }
 

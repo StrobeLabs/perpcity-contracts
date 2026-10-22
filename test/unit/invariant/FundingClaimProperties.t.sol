@@ -129,7 +129,7 @@ contract FundingClaimPropertiesTest is Test {
         assertFalse(harness.equityCovered());
     }
 
-    function test_equityToleranceIsOneAtomForTheWholeMarket() public {
+    function test_equityToleranceIsOneAtomForTheWholePerp() public {
         _position(1, 101, 0, 0);
         assertTrue(harness.equityCovered());
         _position(2, 1, 0, 0);

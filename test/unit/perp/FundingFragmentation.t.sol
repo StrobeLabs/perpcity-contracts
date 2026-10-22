@@ -4,7 +4,7 @@ pragma solidity 0.8.30;
 import {Base} from "../../Base.sol";
 import {Perp} from "src/Perp.sol";
 import {SettableFunding} from "../../utils/PerpTestModules.sol";
-import {OpenMakerParams} from "src/libraries/Structs.sol";
+import {Modules, OpenMakerParams} from "src/libraries/Structs.sol";
 
 /// @dev Regression coverage for independently rounded V4 maker principal. Before the fractional
 /// funding ledger, each fragment could retain an unfunded base atom and turn it into a funding claim.
@@ -23,9 +23,10 @@ contract FundingFragmentationTest is Base {
     function setUp() public override {
         super.setUp();
         fixedFunding = new SettableFunding();
-        modules.funding = fixedFunding;
-        consolidated = createPerp(modules);
-        fragmented = createPerp(modules);
+        Modules memory m = modules;
+        m.funding = fixedFunding;
+        consolidated = createPerp(m);
+        fragmented = createPerp(m);
 
         consolidatedId =
             _openMaker(consolidated, FRAGMENT_LIQUIDITY * uint128(FRAGMENTS), FRAGMENT_MARGIN * uint128(FRAGMENTS));
@@ -104,10 +105,10 @@ contract FundingFragmentationTest is Base {
         assertGe(fragmentedFunding, consolidatedFunding - 1, "swap fragmentation improved the receiver side");
     }
 
-    function _openMaker(Perp market, uint128 liquidity, uint128 margin) internal returns (uint256) {
+    function _openMaker(Perp _perp, uint128 liquidity, uint128 margin) internal returns (uint256) {
         OpenMakerParams memory params = maker1Params();
         params.liquidity = liquidity;
         params.margin = margin;
-        return openMaker(market, params);
+        return openMaker(_perp, params);
     }
 }

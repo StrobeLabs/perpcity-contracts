@@ -79,7 +79,9 @@ behaviors and configuration assumptions.
 - Unit and fuzz tests share `Base` from `test/Base.sol`; fuzz tests extend it through
   `test/fuzz/BaseFuzz.sol`. `Base` creates the `users` and a default market `perp`, and opens no positions:
   open the default ones explicitly (`openMaker1()`, ...), which records their ids in `posIds`. Create other
-  markets with `createPerp` so every user may spend USDC on them. Invariants use their own setup and `hevm`.
+  markets with `createPerp` so every user may spend USDC on them. `controller` is the default market's
+  withdrawal controller; a suite that replaces `perp` and uses it must re-point it. Invariants use their own
+  setup and `hevm`.
 - Tests that need no market, such as library harnesses and standalone modules, inherit `Defaults` instead of
   `Base` and call `createUsers()` in `setUp` when they need `users`. Put a constant that more than one test file
   uses in `Defaults`, and use `users` instead of new addresses for the actors it models.

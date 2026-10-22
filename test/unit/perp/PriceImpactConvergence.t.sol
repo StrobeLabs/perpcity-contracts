@@ -46,7 +46,7 @@ contract PriceImpactConvergenceTest is Base {
         super.setUp();
 
         pricingModule = new Pricing(users.owner, MAX_PREMIUM_RATIO);
-        (perp, priceImpactModule) = _deployMarket();
+        (perp, priceImpactModule) = _deployPerp();
     }
 
     // Reverts
@@ -201,48 +201,48 @@ contract PriceImpactConvergenceTest is Base {
     /// of the band, then liquidates all or half of it and checks the forced close moved the amm toward the mark.
     /// @dev A market on the production pricing and price-impact modules with its own bound, plus the deep maker
     /// book described at the top.
-    function _deployMarket() internal returns (Perp market, PriceImpact module) {
+    function _deployPerp() internal returns (Perp newPerp, PriceImpact module) {
         module = new PriceImpact(users.owner, PRICE_IMPACT_BOUND);
 
         Modules memory bandModules = modules;
         bandModules.pricing = pricingModule;
         bandModules.priceImpact = module;
 
-        market = createPerp(bandModules);
+        newPerp = createPerp(bandModules);
 
-        openMaker(market, maker1Params());
-        openMaker(market, maker2Params());
+        openMaker(newPerp, maker1Params());
+        openMaker(newPerp, maker2Params());
 
-        openFundedMaker(market, 2000e6, MAKER_2_TICK_LOWER, MAKER_2_TICK_UPPER, 300000000);
+        openFundedMaker(newPerp, 2000e6, MAKER_2_TICK_LOWER, MAKER_2_TICK_UPPER, 300000000);
     }
 
     /// @dev Each trade uses a fresh account, so sizing never has to account for an existing position. Funding
     /// happens here, ahead of the call under test, so a vm.expectRevert in the caller lands on openTaker itself.
-    function _fund(Perp market, int256 perpDelta, uint128 margin)
+    function _fund(Perp _perp, int256 perpDelta, uint128 margin)
         internal
         returns (address trader, OpenTakerParams memory params)
     {
-        trader = fundNewHolder(market, margin);
+        trader = fundNewHolder(_perp, margin);
         params = takerParams(trader, margin, perpDelta);
     }
 
-    function _openWith(Perp market, int256 perpDelta, uint128 margin) internal returns (address trader, uint256 posId) {
-        (posId, trader) = openFundedTaker(market, margin, perpDelta);
+    function _openWith(Perp _perp, int256 perpDelta, uint128 margin) internal returns (address trader, uint256 posId) {
+        (posId, trader) = openFundedTaker(_perp, margin, perpDelta);
     }
 
-    function _openOn(Perp market, int256 perpDelta) internal returns (address trader, uint256 posId) {
-        return _openWith(market, perpDelta, DEEP_MARGIN);
+    function _openOn(Perp _perp, int256 perpDelta) internal returns (address trader, uint256 posId) {
+        return _openWith(_perp, perpDelta, DEEP_MARGIN);
     }
 
     function _open(int256 perpDelta) internal returns (address trader, uint256 posId) {
         return _openOn(perp, perpDelta);
     }
 
-    function _expectRejectedOn(Perp market, int256 perpDelta) internal {
-        (address trader, OpenTakerParams memory params) = _fund(market, perpDelta, DEEP_MARGIN);
+    function _expectRejectedOn(Perp _perp, int256 perpDelta) internal {
+        (address trader, OpenTakerParams memory params) = _fund(_perp, perpDelta, DEEP_MARGIN);
         vm.expectRevert(Errors.PriceImpactTooHigh.selector);
         vm.prank(trader);
-        market.openTaker(params);
+        _perp.openTaker(params);
     }
 
     function _expectRejected(int256 perpDelta) internal {

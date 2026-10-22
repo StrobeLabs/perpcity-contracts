@@ -26,14 +26,12 @@ contract UpgradeTest is Base {
     Perp internal implementation;
     PerpV2 internal nextImplementation;
     // Cached so _initialize makes no external call before the one an expectRevert guards.
-    PoolKey internal marketPoolKey;
-    address internal marketController;
+    PoolKey internal perpPoolKey;
 
     function setUp() public override {
         super.setUp();
         implementation = Perp(perpFactory.perpImplementation());
-        marketPoolKey = perp.poolKey();
-        marketController = perp.withdrawalController();
+        perpPoolKey = perp.poolKey();
         nextImplementation = new PerpV2();
     }
 
@@ -60,7 +58,7 @@ contract UpgradeTest is Base {
     }
 
     function test_upgradeToAndCall_Reverts_Abdicated() public {
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.abdicate(UUPSUpgradeable.upgradeToAndCall.selector);
         assertTrue(perp.abdicated(UUPSUpgradeable.upgradeToAndCall.selector));
 
@@ -81,26 +79,25 @@ contract UpgradeTest is Base {
         assertEq(PerpV2(address(perp)).migrationValue(), 42);
     }
 
-    function test_upgradeToAndCall_PreservesMarketStateAndTrading() public {
+    function test_upgradeToAndCall_PreservesPerpStateAndTrading() public {
         openMaker1();
         openTaker1();
 
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.abdicate(IPerp.setWithdrawalController.selector);
 
-        bytes32 stateBefore = _marketState(posIds.maker1, posIds.taker1);
+        bytes32 stateBefore = _perpState(posIds.maker1, posIds.taker1);
         uint256 usdcBefore = USDC.balanceOf(address(perp));
-        address controller = perp.withdrawalController();
 
         vm.prank(users.perpOwner);
         perp.upgradeToAndCall(address(nextImplementation), abi.encodeCall(PerpV2.initializeV2, (42)));
 
         assertEq(implementationOf(address(perp)), address(nextImplementation));
-        assertEq(_marketState(posIds.maker1, posIds.taker1), stateBefore, "market state changed during upgrade");
+        assertEq(_perpState(posIds.maker1, posIds.taker1), stateBefore, "market state changed during upgrade");
         assertEq(USDC.balanceOf(address(perp)), usdcBefore);
         assertEq(PerpV2(address(perp)).migrationValue(), 42);
         assertTrue(perp.abdicated(IPerp.setWithdrawalController.selector));
-        assertEq(WithdrawalController(controller).perp(), address(perp));
+        assertEq(controller.perp(), address(perp));
         assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(perp.poolId()), address(perp));
 
         // Trading continues on the upgraded market: the taker closes and is paid through the controller.
@@ -123,16 +120,10 @@ contract UpgradeTest is Base {
         assertGt(perp.makerDetails(posIds.maker1).liquidity, 0);
     }
 
-    function test_markets_ShareImplementationButUpgradeIndependently() public {
+    function test_perps_ShareImplementationButUpgradeIndependently() public {
         Perp second = Perp(
             perpFactory.createPerp(
-                users.maker1,
-                address(marketGovernor),
-                modules,
-                5 minutes,
-                LATENCY,
-                bytes32("second"),
-                openWithdrawalConfig()
+                users.maker1, address(governor), modules, 5 minutes, LATENCY, bytes32("second"), openWithdrawalConfig()
             )
         );
         assertEq(implementationOf(address(second)), address(implementation));
@@ -155,10 +146,10 @@ contract UpgradeTest is Base {
             protocolFeeManager,
             PROTOCOL_FEE,
             users.perpOwner,
-            address(marketGovernor),
-            marketController,
+            address(governor),
+            address(controller),
             modules,
-            marketPoolKey,
+            perpPoolKey,
             EMA_WINDOW,
             LATENCY,
             uint128(INITIAL_INDEX)
@@ -166,7 +157,7 @@ contract UpgradeTest is Base {
     }
 
     /// @dev Hash of the exposed market state the upgrade must leave untouched.
-    function _marketState(uint256 makerId, uint256 takerId) internal view returns (bytes32) {
+    function _perpState(uint256 makerId, uint256 takerId) internal view returns (bytes32) {
         return keccak256(
             bytes.concat(
                 abi.encode(

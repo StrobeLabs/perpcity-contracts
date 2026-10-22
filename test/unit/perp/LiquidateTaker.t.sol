@@ -140,7 +140,7 @@ contract LiquidateTakerTest is LiquidationTestBase {
 
     function test_liquidateTaker_PartialSucceedsWhenFullCloseExceedsPriceImpact() public {
         IPriceImpact narrowPriceImpact = new NarrowPriceImpact();
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setPriceImpactModule(narrowPriceImpact);
 
         moveIndexAndSettle(perp, INITIAL_INDEX * 11 / 20, 1 days);
@@ -243,7 +243,7 @@ contract LiquidateTakerTest is LiquidationTestBase {
         FeeFund memory fundBefore = perp.feeFund();
         uint256 recipientBefore = USDC.balanceOf(users.liquidationFeeRecipient);
         uint256 ownerBefore = USDC.balanceOf(users.taker1);
-        uint256 marketBefore = USDC.balanceOf(address(perp));
+        uint256 perpBefore = USDC.balanceOf(address(perp));
 
         PhysicalCapacity memory physical = _physicalAfterSwap(-int256(uint256(amount)));
         (int24 tickBefore,,,) = perp.poolState();
@@ -294,7 +294,7 @@ contract LiquidateTakerTest is LiquidationTestBase {
         assertEq(perp.fundingState().makerLiquidity, fundedBefore.makerLiquidity);
         assertEq(USDC.balanceOf(users.liquidationFeeRecipient), recipientBefore, "close reserve leaves no reward");
         assertEq(USDC.balanceOf(users.taker1), ownerBefore, "partial liquidation pays no owner residual");
-        assertEq(USDC.balanceOf(address(perp)), marketBefore);
+        assertEq(USDC.balanceOf(address(perp)), perpBefore);
         assertEq(perp.solvencyState().totalMargin, solvencyBefore.totalMargin - expected.feeFundFeeAmt - reserve);
         assertEq(perp.solvencyState().badDebt, 0);
         assertEq(perp.feeFund().protocolFees, fundBefore.protocolFees + expected.protocolFeeAmt);
@@ -304,7 +304,7 @@ contract LiquidateTakerTest is LiquidationTestBase {
 
     function test_liquidateTaker_LiquidationFeeUsesPreActionMarkPrice() public {
         IPricing spotIndexPricing = new SpotIndexPricing();
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setPricingModule(spotIndexPricing);
 
         moveIndexAndSettle(perp, INITIAL_INDEX * 14 / 25, 1 days);
@@ -392,7 +392,7 @@ contract LiquidateTakerTest is LiquidationTestBase {
         highLiqFeePerp.touch();
 
         WidePriceImpact wide = new WidePriceImpact();
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         highLiqFeePerp.setPriceImpactModule(wide);
 
         OpenTakerParams memory solvent = taker1Params();
@@ -517,12 +517,12 @@ contract LiquidateTakerTest is LiquidationTestBase {
 
     // Helpers
 
-    function _rewardHaircut(Perp market, uint256 id) internal view returns (RewardHaircut memory e) {
-        SolvencyState memory solvency = market.solvencyState();
-        PositionPreview memory pv = market.previewPosition(id);
-        Position memory pos = market.positions(id);
+    function _rewardHaircut(Perp _perp, uint256 id) internal view returns (RewardHaircut memory e) {
+        SolvencyState memory solvency = _perp.solvencyState();
+        PositionPreview memory pv = _perp.previewPosition(id);
+        Position memory pos = _perp.positions(id);
         SwapResult memory sr = TakerActionExpected.swap(
-            market, -int256(pos.delta.amount0()), MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, PROTOCOL_FEE, 100, 1000, 10000
+            _perp, -int256(pos.delta.amount0()), MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, PROTOCOL_FEE, 100, 1000, 10000
         );
         uint256 nonInsurance = sr.protocolFeeAmt + sr.creatorFeeAmt;
         uint256 swapHaircut = nonInsurance.fullMulDivUp(

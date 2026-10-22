@@ -177,31 +177,31 @@ contract OpenTakerTest is Base {
     /// @dev Opening margin is credited before the swap so creator/protocol socialization uses
     /// `totalMargin + openingMargin + badDebt` as the claim base.
     function test_openTaker_WithBadDebt_SocializesAgainstOpeningMargin() public {
-        (Perp market,,) = createHighFeePerpWithBadDebt();
-        SolvencyState memory before = market.solvencyState();
-        FeeFund memory fundBefore = market.feeFund();
+        (Perp highFeePerp,,) = createHighFeePerpWithBadDebt();
+        SolvencyState memory before = highFeePerp.solvencyState();
+        FeeFund memory fundBefore = highFeePerp.feeFund();
         uint128 margin = 100e6;
-        address opener = fundNewHolder(market, margin);
-        uint256 marketBalance = USDC.balanceOf(address(market));
-        SocializedOpen memory e = _socializedOpen(market, margin);
-        vm.expectEmit(address(market));
+        address opener = fundNewHolder(highFeePerp, margin);
+        uint256 perpBalance = USDC.balanceOf(address(highFeePerp));
+        SocializedOpen memory e = _socializedOpen(highFeePerp, margin);
+        vm.expectEmit(address(highFeePerp));
         emit IPerp.LossSocialized(e.nonInsurance, e.haircut, before.badDebt - uint128(e.haircut));
-        vm.expectEmit(address(market));
+        vm.expectEmit(address(highFeePerp));
         emit IPerp.TakerOpened(
-            market.nextPosId(), users.positionRecipient, margin, e.swap, market.cumulatives().fundingX96
+            highFeePerp.nextPosId(), users.positionRecipient, margin, e.swap, highFeePerp.cumulatives().fundingX96
         );
         vm.prank(opener);
         uint256 id =
-            market.openTaker(takerParams(users.positionRecipient, margin, TAKER_1_PERP_DELTA, type(uint256).max));
-        assertEq(market.positions(id).margin, margin - uint256(e.swap.totalFeeAmt));
-        FeeFund memory afterFund = market.feeFund();
+            highFeePerp.openTaker(takerParams(users.positionRecipient, margin, TAKER_1_PERP_DELTA, type(uint256).max));
+        assertEq(highFeePerp.positions(id).margin, margin - uint256(e.swap.totalFeeAmt));
+        FeeFund memory afterFund = highFeePerp.feeFund();
         assertEq(afterFund.protocolFees, fundBefore.protocolFees + e.protocolCredit);
         assertEq(afterFund.creatorFees, fundBefore.creatorFees + e.creatorCredit);
         assertEq(afterFund.insurance, fundBefore.insurance + e.swap.insuranceFeeAmt - e.insuranceRepay);
-        assertEq(market.solvencyState().badDebt, before.badDebt - e.haircut - e.insuranceRepay);
-        assertEq(market.solvencyState().totalMargin, before.totalMargin + margin - e.swap.feeFundFeeAmt);
+        assertEq(highFeePerp.solvencyState().badDebt, before.badDebt - e.haircut - e.insuranceRepay);
+        assertEq(highFeePerp.solvencyState().totalMargin, before.totalMargin + margin - e.swap.feeFundFeeAmt);
         assertEq(USDC.balanceOf(opener), 0);
-        assertEq(USDC.balanceOf(address(market)), marketBalance + margin);
+        assertEq(USDC.balanceOf(address(highFeePerp)), perpBalance + margin);
     }
 
     // Helpers
@@ -222,7 +222,7 @@ contract OpenTakerTest is Base {
         FeeFund memory fundBefore = perp.feeFund();
         uint256 payerBefore = USDC.balanceOf(payer);
         uint256 holderBefore = USDC.balanceOf(params.holder);
-        uint256 marketBefore = USDC.balanceOf(address(perp));
+        uint256 perpBefore = USDC.balanceOf(address(perp));
 
         PhysicalCapacity memory physical = PerpMock(address(perp)).rawPhysicalCapacity();
         uint256 filledX64 = uint256(params.perpDelta > 0 ? params.perpDelta : -params.perpDelta) << 64;
@@ -284,7 +284,7 @@ contract OpenTakerTest is Base {
         assertEq(perp.fundingState().inventoryX96, inventoryAfter);
         assertEq(USDC.balanceOf(payer), payerBefore - params.margin);
         if (payer != params.holder) assertEq(USDC.balanceOf(params.holder), holderBefore);
-        assertEq(USDC.balanceOf(address(perp)), marketBefore + params.margin);
+        assertEq(USDC.balanceOf(address(perp)), perpBefore + params.margin);
         assertEq(perp.solvencyState().totalMargin, solvencyBefore.totalMargin + params.margin - expected.feeFundFeeAmt);
         assertEq(perp.solvencyState().badDebt, 0);
         FeeFund memory fundAfter = perp.feeFund();
@@ -295,11 +295,11 @@ contract OpenTakerTest is Base {
         assertEq(priceAfter, expected.ammPrice);
     }
 
-    function _socializedOpen(Perp market, uint128 margin) internal view returns (SocializedOpen memory e) {
-        SolvencyState memory before = market.solvencyState();
+    function _socializedOpen(Perp _perp, uint128 margin) internal view returns (SocializedOpen memory e) {
+        SolvencyState memory before = _perp.solvencyState();
         assertGt(before.badDebt, 0);
         e.swap = TakerActionExpected.swap(
-            market, TAKER_1_PERP_DELTA, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, PROTOCOL_FEE, 0.05e6, 0.001e6, 0.01e6
+            _perp, TAKER_1_PERP_DELTA, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, PROTOCOL_FEE, 0.05e6, 0.001e6, 0.01e6
         );
         e.nonInsurance = e.swap.protocolFeeAmt + e.swap.creatorFeeAmt;
         uint256 oldBase = uint256(before.totalMargin) + before.badDebt;

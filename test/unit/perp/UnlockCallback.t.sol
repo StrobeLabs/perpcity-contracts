@@ -23,7 +23,7 @@ contract UnlockCallbackTest is Base {
     }
 
     /// @dev Covers Perp's signed claim settlement, using the deltas the action accepted from the pool.
-    function test_unlockCallback_SettlesMarketClaimsForLiquidityAndSwaps() public {
+    function test_unlockCallback_SettlesPerpClaimsForLiquidityAndSwaps() public {
         uint256 claims0 = POOL_MANAGER.balanceOf(address(perp), perp.currency0().toId());
         uint256 claims1 = POOL_MANAGER.balanceOf(address(perp), perp.currency1().toId());
         openMaker1();

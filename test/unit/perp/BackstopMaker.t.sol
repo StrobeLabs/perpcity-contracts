@@ -26,7 +26,7 @@ contract BackstopMakerTest is Base {
         MakerFunding checkpoint;
         uint256 lpCheckpoint;
         uint256 payerBalance;
-        uint256 marketBalance;
+        uint256 perpBalance;
         uint128 totalMargin;
     }
 
@@ -138,7 +138,7 @@ contract BackstopMakerTest is Base {
         (before.checkpoint, before.lpCheckpoint) =
             PerpMock(address(perp)).makerCheckpoints(before.maker.tickLower, before.maker.tickUpper, tick);
         before.payerBalance = USDC.balanceOf(users.backstopper);
-        before.marketBalance = USDC.balanceOf(address(perp));
+        before.perpBalance = USDC.balanceOf(address(perp));
         before.totalMargin = perp.solvencyState().totalMargin;
         uint128 expectedMargin =
             (before.preview.settledMargin + int256(uint256(BACKSTOP_MARGIN))).toUint256().toUint128();
@@ -176,7 +176,7 @@ contract BackstopMakerTest is Base {
         assertEq(afterMaker.lastFundingCorrectionX128, before.cumls.fundingCorrectionX128);
         assertEq(afterMaker.lastLpFeeGrowthInsideX128, before.lpCheckpoint);
         assertEq(USDC.balanceOf(users.backstopper), before.payerBalance - BACKSTOP_MARGIN);
-        assertEq(USDC.balanceOf(address(perp)), before.marketBalance + BACKSTOP_MARGIN);
+        assertEq(USDC.balanceOf(address(perp)), before.perpBalance + BACKSTOP_MARGIN);
         assertEq(perp.solvencyState().totalMargin, before.totalMargin + BACKSTOP_MARGIN);
         assertEq(perp.positionOwner(posIds.maker1), users.positionRecipient);
     }

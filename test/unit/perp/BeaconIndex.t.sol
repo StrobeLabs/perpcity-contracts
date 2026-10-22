@@ -16,7 +16,6 @@ contract BeaconIndexTest is Base {
         // Fixture LATENCY is 24h; warp past it so `block.timestamp - LATENCY` cannot underflow.
         vm.warp(LATENCY + 1 days);
 
-        perp = createPerp(modules);
         beacon = _installConfigurableBeacon(INITIAL_INDEX, block.timestamp);
 
         openMaker1();
@@ -25,7 +24,7 @@ contract BeaconIndexTest is Base {
 
     // Reverts
 
-    function test_marketCallers_Reverts_UnreadableIndex() public {
+    function test_perpCallers_Reverts_UnreadableIndex() public {
         beacon.setFail(true);
         _assertWritePathsRevert(Errors.BeaconIndexUnreadable.selector);
     }
@@ -37,7 +36,7 @@ contract BeaconIndexTest is Base {
         returns (ConfigurableBeacon installed)
     {
         installed = new ConfigurableBeacon(index, updatedAt);
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setBeacon(installed);
     }
 

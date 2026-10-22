@@ -37,7 +37,7 @@ contract AdjustMakerTest is Base {
         uint256 amount0;
         uint256 amount1;
         uint256 wallet;
-        uint256 market;
+        uint256 perpBalance;
         uint256 nextId;
     }
 
@@ -90,8 +90,9 @@ contract AdjustMakerTest is Base {
     }
 
     function test_adjustMaker_Reverts_MarginRatioTooLow_WhenConversionBelowTakerInitial() public {
-        modules.marginRatios = new FlatMarginRatios(1e6, 0.9e6, 0.8e6, 10e6, 0.05e6, 0.02e6);
-        Perp conversionPerp = createPerp(modules);
+        Modules memory m = modules;
+        m.marginRatios = new FlatMarginRatios(1e6, 0.9e6, 0.8e6, 10e6, 0.05e6, 0.02e6);
+        Perp conversionPerp = createPerp(m);
 
         uint256 makerPosId = openMaker(conversionPerp, maker1Params());
         openMaker(conversionPerp, maker2Params());
@@ -225,7 +226,7 @@ contract AdjustMakerTest is Base {
         Position memory expected = maker1PosBefore;
         expected.margin += 50e6;
         uint256 wallet = USDC.balanceOf(users.maker1);
-        uint256 market = USDC.balanceOf(address(perp));
+        uint256 perpBalance = USDC.balanceOf(address(perp));
         FundingState memory funding = perp.fundingState();
         PhysicalCapacity memory physical = PerpMock(address(perp)).rawPhysicalCapacity();
         Capacity memory cap = perp.capacity();
@@ -259,7 +260,7 @@ contract AdjustMakerTest is Base {
         assertEq(abi.encode(perp.feeFund()), abi.encode(FeeFund(0, 0, 0)));
         assertEq(abi.encode(perp.solvencyState()), abi.encode(SolvencyState(0, totalMarginBefore + 50e6)));
         assertEq(USDC.balanceOf(users.maker1), wallet - 50e6);
-        assertEq(USDC.balanceOf(address(perp)), market + 50e6);
+        assertEq(USDC.balanceOf(address(perp)), perpBalance + 50e6);
         assertEq(perp.positionOwner(posIds.maker1), users.maker1);
         assertEq(perp.nextPosId(), next);
     }
@@ -268,7 +269,7 @@ contract AdjustMakerTest is Base {
         Position memory expected = maker1PosBefore;
         expected.margin -= 1e6;
         uint256 wallet = USDC.balanceOf(users.maker1);
-        uint256 market = USDC.balanceOf(address(perp));
+        uint256 perpBalance = USDC.balanceOf(address(perp));
         FundingState memory funding = perp.fundingState();
         vm.expectEmit(address(perp));
         emit IPerp.MarginTransferred(-1e6, totalMarginBefore - 1e6);
@@ -294,7 +295,7 @@ contract AdjustMakerTest is Base {
         assertEq(abi.encode(perp.fundingState()), abi.encode(funding));
         assertEq(abi.encode(perp.solvencyState()), abi.encode(SolvencyState(0, totalMarginBefore - 1e6)));
         assertEq(USDC.balanceOf(users.maker1), wallet + 1e6);
-        assertEq(USDC.balanceOf(address(perp)), market - 1e6);
+        assertEq(USDC.balanceOf(address(perp)), perpBalance - 1e6);
     }
 
     function test_adjustMaker_AddLiquidity() public {
@@ -313,7 +314,7 @@ contract AdjustMakerTest is Base {
 
         int128 topUp = 10e6;
         uint256 wallet = USDC.balanceOf(users.maker2);
-        uint256 market = USDC.balanceOf(address(perp));
+        uint256 perpBalance = USDC.balanceOf(address(perp));
         uint128 total = perp.solvencyState().totalMargin;
         PositionPreview memory pv = perp.previewPosition(maker3PosId);
         assertLt(pv.settledMargin, int256(uint256(MIN_OPENING_MARGIN)));
@@ -353,7 +354,7 @@ contract AdjustMakerTest is Base {
         assertNotEq(converted.delta.amount0(), 0);
         assertEq(converted.margin, expected.margin);
         assertEq(USDC.balanceOf(users.maker2), wallet - uint128(topUp));
-        assertEq(USDC.balanceOf(address(perp)), market + uint128(topUp));
+        assertEq(USDC.balanceOf(address(perp)), perpBalance + uint128(topUp));
         assertEq(perp.solvencyState().totalMargin, total + uint128(topUp));
         assertEq(perp.positionOwner(maker3PosId), users.maker2);
     }
@@ -387,7 +388,7 @@ contract AdjustMakerTest is Base {
         e.funding.inventoryX96 -= int256(uint256(MAKER_1_LIQUIDITY)) * int256(Q192 / sqrtPrice - Q192 / upper);
         e.funding.makerLiquidity -= MAKER_1_LIQUIDITY;
         uint256 wallet = USDC.balanceOf(users.maker1);
-        uint256 market = USDC.balanceOf(address(perp));
+        uint256 perpBalance = USDC.balanceOf(address(perp));
         uint256 next = perp.nextPosId();
         e.solvency = perp.solvencyState();
         e.fees = perp.feeFund();
@@ -423,7 +424,7 @@ contract AdjustMakerTest is Base {
         assertEq(abi.encode(perp.solvencyState()), abi.encode(e.solvency));
         assertEq(abi.encode(perp.feeFund()), abi.encode(e.fees));
         assertEq(USDC.balanceOf(users.maker1), wallet);
-        assertEq(USDC.balanceOf(address(perp)), market);
+        assertEq(USDC.balanceOf(address(perp)), perpBalance);
         assertEq(perp.positionOwner(posIds.maker1), users.maker1);
         assertEq(perp.nextPosId(), next);
         assertEq(abi.encode(perp.capacity()), abi.encode(makerCapacity(perp, perp.makerDetails(posIds.maker2))));
@@ -455,7 +456,7 @@ contract AdjustMakerTest is Base {
         // full exit, withdrawing margin so the remaining cash cannot cover the quote debt
         AdjustMakerParams memory exitParams = adjustMakerParams(posIds.maker1, -85e6, -MAKER_1_LIQUIDITY.toInt128());
         uint256 wallet = USDC.balanceOf(users.maker1);
-        uint256 market = USDC.balanceOf(address(perp));
+        uint256 perpBalance = USDC.balanceOf(address(perp));
         uint128 total = perp.solvencyState().totalMargin;
         int256 settled = perp.previewPosition(posIds.maker1).settledMargin;
         vm.prank(users.maker1);
@@ -464,7 +465,7 @@ contract AdjustMakerTest is Base {
         Position memory converted = position(perp, posIds.maker1);
         assertEq(converted.margin, uint256(settled - 85e6).toUint128());
         assertEq(USDC.balanceOf(users.maker1), wallet + 85e6);
-        assertEq(USDC.balanceOf(address(perp)), market - 85e6);
+        assertEq(USDC.balanceOf(address(perp)), perpBalance - 85e6);
         assertEq(perp.solvencyState().totalMargin, total - 85e6);
         assertGt(converted.delta.amount0(), 0, "residual perp long");
         assertLt(converted.delta.amount1(), 0, "quote leg preserved in the taker delta");
@@ -474,12 +475,12 @@ contract AdjustMakerTest is Base {
     }
 
     function test_adjustMaker_FullExitConvertsRoundingDustToTaker() public {
-        createDustMarket();
+        createDustPerp();
         openDustMaker(400e6, 36870, 40950, 70e6);
         (uint256 posId, address holder) = openDustMaker(400e6, 38700, 39540, 335e6);
 
         uint256 wallet = USDC.balanceOf(holder);
-        uint256 market = USDC.balanceOf(address(perp));
+        uint256 perpBalance = USDC.balanceOf(address(perp));
         uint128 total = perp.solvencyState().totalMargin;
         uint256 next = perp.nextPosId();
         vm.expectEmit(address(perp));
@@ -497,7 +498,7 @@ contract AdjustMakerTest is Base {
         assertEq(abi.encode(perp.takerDetails(posId)), abi.encode(Taker(0, 0)));
         assertEq(perp.positions(posId).lastCumlFundingX96, 0);
         assertEq(USDC.balanceOf(holder), wallet + 395e6);
-        assertEq(USDC.balanceOf(address(perp)), market - 395e6);
+        assertEq(USDC.balanceOf(address(perp)), perpBalance - 395e6);
         assertEq(perp.solvencyState().totalMargin, total - 395e6);
         assertEq(perp.nextPosId(), next);
 
@@ -514,7 +515,7 @@ contract AdjustMakerTest is Base {
     function test_adjustMaker_FlatCloseWithZeroEquityClearsPositionWithoutPayout() public {
         (uint256 posId, uint128 liquidity) = _flatMakerWithCloseEquity(0);
         uint256 walletBefore = USDC.balanceOf(users.maker1);
-        uint256 marketBefore = USDC.balanceOf(address(perp));
+        uint256 perpBefore = USDC.balanceOf(address(perp));
         uint256 nextPosId = perp.nextPosId();
         FundingState memory funding = perp.fundingState();
         funding.makerLiquidity -= liquidity;
@@ -532,7 +533,7 @@ contract AdjustMakerTest is Base {
         Maker memory emptyMaker;
         assertEq(abi.encode(perp.makerDetails(posId)), abi.encode(emptyMaker));
         assertEq(USDC.balanceOf(users.maker1), walletBefore);
-        assertEq(USDC.balanceOf(address(perp)), marketBefore);
+        assertEq(USDC.balanceOf(address(perp)), perpBefore);
         assertEq(perp.nextPosId(), nextPosId);
         assertEq(abi.encode(perp.fundingState()), abi.encode(funding));
         assertEq(abi.encode(perp.openInterest()), abi.encode(OpenInterest(0, 0)));
@@ -552,7 +553,7 @@ contract AdjustMakerTest is Base {
         Position memory expected = maker1PosBefore;
         expected.margin += 1e6;
         uint256 wallet = USDC.balanceOf(users.maker1);
-        uint256 market = USDC.balanceOf(address(perp));
+        uint256 perpBalance = USDC.balanceOf(address(perp));
         vm.expectEmit(address(perp));
         emit IPerp.MarginTransferred(1e6, totalMarginBefore + 1e6);
         vm.expectEmit(address(perp));
@@ -574,7 +575,7 @@ contract AdjustMakerTest is Base {
         assertEq(abi.encode(perp.positions(posIds.maker1)), abi.encode(expected));
         assertEq(abi.encode(perp.makerDetails(posIds.maker1)), abi.encode(maker1DetailsBefore));
         assertEq(USDC.balanceOf(users.maker1), wallet - 1e6);
-        assertEq(USDC.balanceOf(address(perp)), market + 1e6);
+        assertEq(USDC.balanceOf(address(perp)), perpBalance + 1e6);
         assertEq(perp.solvencyState().totalMargin, totalMarginBefore + 1e6);
         assertFalse(perp.previewPosition(posIds.maker1).meetsInitialMargin);
     }
@@ -595,7 +596,7 @@ contract AdjustMakerTest is Base {
             PerpMock(address(perp)).makerCheckpoints(maker.tickLower, maker.tickUpper, tick);
         maker.lastFundingCorrectionX128 = perp.cumulatives().fundingCorrectionX128;
         uint256 wallet = USDC.balanceOf(users.maker1);
-        uint256 market = USDC.balanceOf(address(perp));
+        uint256 perpBalance = USDC.balanceOf(address(perp));
         uint128 total = perp.solvencyState().totalMargin;
         vm.expectEmit(address(perp));
         emit IPerp.MarginTransferred(0, total);
@@ -619,7 +620,7 @@ contract AdjustMakerTest is Base {
         assertEq(abi.encode(perp.makerDetails(posIds.maker1)), abi.encode(maker));
         assertEq(perp.solvencyState().totalMargin, total);
         assertEq(USDC.balanceOf(users.maker1), wallet);
-        assertEq(USDC.balanceOf(address(perp)), market);
+        assertEq(USDC.balanceOf(address(perp)), perpBalance);
     }
 
     function test_adjustMaker_FlatClose() public {
@@ -633,7 +634,7 @@ contract AdjustMakerTest is Base {
         assertGt(equity, 0);
         uint128 total = perp.solvencyState().totalMargin;
         uint256 wallet = USDC.balanceOf(users.maker1);
-        uint256 market = USDC.balanceOf(address(perp));
+        uint256 perpBalance = USDC.balanceOf(address(perp));
         FundingState memory funding = perp.fundingState();
         funding.makerLiquidity -= params.liquidity;
         vm.expectEmit(address(perp));
@@ -656,7 +657,7 @@ contract AdjustMakerTest is Base {
         assertEq(abi.encode(perp.fundingState()), abi.encode(funding));
         assertEq(perp.solvencyState().totalMargin, total - equity);
         assertEq(USDC.balanceOf(users.maker1), wallet + equity);
-        assertEq(USDC.balanceOf(address(perp)), market - equity);
+        assertEq(USDC.balanceOf(address(perp)), perpBalance - equity);
     }
 
     function test_adjustMaker_BelowFloorWithoutWithdrawal() public {
@@ -711,7 +712,7 @@ contract AdjustMakerTest is Base {
     function _checkLiquidityAdjustment(int128 liquidityDelta) internal {
         LiquidityChangeExpected memory expected = _expectedLiquidityChange(liquidityDelta);
         expected.wallet = USDC.balanceOf(users.maker1);
-        expected.market = USDC.balanceOf(address(perp));
+        expected.perpBalance = USDC.balanceOf(address(perp));
         expected.nextId = perp.nextPosId();
         vm.expectEmit(address(perp));
         emit IPerp.PhysicalCapacityUpdated(expected.physical);
@@ -746,7 +747,7 @@ contract AdjustMakerTest is Base {
         assertEq(abi.encode(perp.openInterest()), abi.encode(OpenInterest(0, 0)));
         assertEq(abi.encode(perp.feeFund()), abi.encode(FeeFund(0, 0, 0)));
         assertEq(USDC.balanceOf(users.maker1), expected.wallet);
-        assertEq(USDC.balanceOf(address(perp)), expected.market);
+        assertEq(USDC.balanceOf(address(perp)), expected.perpBalance);
         assertEq(perp.positionOwner(posIds.maker1), users.maker1);
         assertEq(perp.nextPosId(), expected.nextId);
         Capacity memory cap = perp.capacity();
@@ -808,7 +809,7 @@ contract AdjustMakerTest is Base {
         upgradeToPerpMock(perp).setPositionMargin(posId, uint256(equity - quoteResidual).toUint128());
     }
 
-    function createDustMarket() internal {
+    function createDustPerp() internal {
         Modules memory m = modules;
         m.marginRatios = new SettableMarginRatios();
         m.priceImpact = new WidePriceImpact();

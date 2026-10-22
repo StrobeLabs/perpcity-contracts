@@ -51,7 +51,7 @@ contract AdjustRoundtripFuzzTest is BaseFuzz {
         FundingState memory funding = perp.fundingState();
         Capacity memory cap = perp.capacity();
         uint256 wallet = USDC.balanceOf(users.maker2);
-        uint256 market = USDC.balanceOf(address(perp));
+        uint256 perpBalance = USDC.balanceOf(address(perp));
         uint128 total = perp.solvencyState().totalMargin;
         (, uint160 sqrtPrice,,) = perp.poolState();
         BalanceDelta addition = addLiquidityDelta(params.tickLower, params.tickUpper, addedLiq, sqrtPrice);
@@ -77,7 +77,7 @@ contract AdjustRoundtripFuzzTest is BaseFuzz {
         assertEq(abi.encode(PerpMock(address(perp)).rawPhysicalCapacity()), abi.encode(rawBefore));
         assertEq(perp.solvencyState().totalMargin, total);
         assertEq(USDC.balanceOf(users.maker2), wallet);
-        assertEq(USDC.balanceOf(address(perp)), market);
+        assertEq(USDC.balanceOf(address(perp)), perpBalance);
         // Adding rounds debts up and removing rounds assets down, leaving at most one atom per token.
         assertApproxEqAbs(int256(restored.delta.amount0()), int256(openedPos.delta.amount0()), 1);
         assertApproxEqAbs(int256(restored.delta.amount1()), int256(openedPos.delta.amount1()), 1);

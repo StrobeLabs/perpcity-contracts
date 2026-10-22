@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
 import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
@@ -47,11 +48,10 @@ import {ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE} from "./utils/PoolManagerBytecod
 import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
 import {FeeAmts, PosIds} from "./utils/Types.sol";
 import {UtilizationReference} from "./utils/UtilizationReference.sol";
-import {WithdrawalGovernance} from "./utils/WithdrawalGovernance.sol";
 
 /// @notice Shared fixture for the unit and fuzz tests: deploys the protocol with the default modules, creates the
 /// users with initial USDC balances, and creates the default market.
-abstract contract Base is Defaults, WithdrawalGovernance {
+abstract contract Base is Defaults {
     using FixedPointMathLib for *;
     using SafeCastLib for *;
     using SafeTransferLib for address;
@@ -77,6 +77,12 @@ abstract contract Base is Defaults, WithdrawalGovernance {
     Perp internal perp;
     PerpFactory internal perpFactory;
     ProtocolFeeManager internal protocolFeeManager;
+    /// @dev The governor of every market `createPerp` creates.
+    TimelockController internal governor;
+    /// @dev The default market's withdrawal controller: the factory's clone of `withdrawalControllerImpl`.
+    WithdrawalController internal controller;
+    /// @dev The implementation the factory clones into every market's withdrawal controller.
+    WithdrawalController internal withdrawalControllerImpl;
 
     // default modules
     Fees internal fees;
@@ -101,12 +107,16 @@ abstract contract Base is Defaults, WithdrawalGovernance {
         moduleRegistry = new ModuleRegistry(users.owner);
         accountingTokenImpl = new AccountingToken();
         protocolFeeManager = new ProtocolFeeManager(users.owner);
-        marketGovernor = deployControllerTimelock(users.owner);
+        // the market governor: a timelock with `users.owner` as its only proposer and an open executor
+        address[] memory proposers = new address[](1);
+        proposers[0] = users.owner;
+        governor = new TimelockController(TIMELOCK_DELAY, proposers, new address[](1), address(0));
+        withdrawalControllerImpl = new WithdrawalController();
         perpFactory = new PerpFactory(
             address(accountingTokenImpl),
             protocolFeeManager,
             TEST_PERP_GUARD_HOOK,
-            address(new WithdrawalController()),
+            address(withdrawalControllerImpl),
             address(new Perp())
         );
         deployCodeTo("PerpGuardHook.sol", abi.encode(address(perpFactory)), TEST_PERP_GUARD_HOOK);
@@ -151,6 +161,7 @@ abstract contract Base is Defaults, WithdrawalGovernance {
 
         // create default market
         perp = createPerp(modules);
+        controller = WithdrawalController(perp.withdrawalController());
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -158,10 +169,10 @@ abstract contract Base is Defaults, WithdrawalGovernance {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Lets each user spend their USDC on a newly created market.
-    function approveUsers(Perp market) internal {
+    function approveUsers(Perp _perp) internal {
         for (uint256 i; i < allUsers.length; ++i) {
             vm.prank(allUsers[i]);
-            USDC.safeApprove(address(market), type(uint128).max);
+            USDC.safeApprove(address(_perp), type(uint128).max);
         }
     }
 
@@ -172,11 +183,11 @@ abstract contract Base is Defaults, WithdrawalGovernance {
     }
 
     /// @dev A fresh address funded with `amount` USDC that has approved `market`.
-    function fundNewHolder(Perp market, uint256 amount) internal returns (address holder) {
+    function fundNewHolder(Perp _perp, uint256 amount) internal returns (address holder) {
         holder = makeAddr(string.concat("holder", vm.toString(++holderCount)));
         deal(USDC, holder, amount);
         vm.prank(holder);
-        USDC.safeApprove(address(market), amount);
+        USDC.safeApprove(address(_perp), amount);
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -188,16 +199,16 @@ abstract contract Base is Defaults, WithdrawalGovernance {
         return createPerp(modules_, openWithdrawalConfig());
     }
 
-    /// @dev Creates a market owned by `users.perpOwner` and governed by `marketGovernor`, with the default EMA
+    /// @dev Creates a market owned by `users.perpOwner` and governed by `governor`, with the default EMA
     /// window and latency, and lets it spend the USDC of every user.
     function createPerp(Modules memory modules_, WithdrawalConfig memory withdrawalConfig)
         internal
-        returns (Perp market)
+        returns (Perp newPerp)
     {
-        market = Perp(
+        newPerp = Perp(
             perpFactory.createPerp(
                 users.perpOwner,
-                address(marketGovernor),
+                address(governor),
                 modules_,
                 EMA_WINDOW,
                 LATENCY,
@@ -205,7 +216,7 @@ abstract contract Base is Defaults, WithdrawalGovernance {
                 withdrawalConfig
             )
         );
-        approveUsers(market);
+        approveUsers(newPerp);
     }
 
     /// @dev Creates a market with the default modules except flat fees charging `liqFee` on liquidations.
@@ -217,26 +228,30 @@ abstract contract Base is Defaults, WithdrawalGovernance {
 
     /// @dev Creates a market with a 5% creator fee and opens the four default positions on it. Funding then drains
     /// the long into bad debt, and the long is fully liquidated. Returns the surviving short and the total swap fee.
-    function createHighFeePerpWithBadDebt() internal returns (Perp market, uint256 shortPosId, uint24 totalSwapFee) {
-        totalSwapFee = 0.05e6 + 0.001e6 + 0.01e6 + PROTOCOL_FEE;
+    function createHighFeePerpWithBadDebt()
+        internal
+        returns (Perp highFeePerp, uint256 shortPosId, uint24 totalSwapFee)
+    {
+        totalSwapFee =
+            0.05e6 + 0.001e6 + 0.01e6 + PROTOCOL_FEE;
         Modules memory m = modules;
         m.fees = new FlatFees(0.05e6, 0.001e6, 0.01e6, 0.01e18, 0.01e18, 0.01e6);
         OpenTakerParams memory longParams = taker1Params();
         longParams.maxTotalFee = boundUSwapFeeAtIndex(longParams.perpDelta, MAX_DEFAULT_SWAP_INDEX, totalSwapFee);
         OpenTakerParams memory shortParams = taker2Params();
         shortParams.maxTotalFee = boundUSwapFeeAtIndex(shortParams.perpDelta, MAX_DEFAULT_SWAP_INDEX, totalSwapFee);
-        market = createPerp(m);
+        highFeePerp = createPerp(m);
 
-        openMaker(market, maker1Params());
-        openMaker(market, maker2Params());
-        uint256 longPosId = openTaker(market, longParams);
-        shortPosId = openTaker(market, shortParams);
+        openMaker(highFeePerp, maker1Params());
+        openMaker(highFeePerp, maker2Params());
+        uint256 longPosId = openTaker(highFeePerp, longParams);
+        shortPosId = openTaker(highFeePerp, shortParams);
 
-        moveIndexAndSettle(market, INITIAL_INDEX * 17 / 20, 4 days);
+        moveIndexAndSettle(highFeePerp, INITIAL_INDEX * 17 / 20, 4 days);
 
-        uint128 longAmount = fullTakerAmount(market, longPosId);
+        uint128 longAmount = fullTakerAmount(highFeePerp, longPosId);
         vm.prank(users.liquidator);
-        market.liquidateTaker(longPosId, users.liquidationFeeRecipient, longAmount);
+        highFeePerp.liquidateTaker(longPosId, users.liquidationFeeRecipient, longAmount);
     }
 
     /// @dev The deploy-style dynamic fee module: 0.5% start LP fee, 1.5x max multiplier, 0.5% liquidation fee.
@@ -283,13 +298,13 @@ abstract contract Base is Defaults, WithdrawalGovernance {
 
     /// @dev Sets the index, then touches `market` now, an hour later, and `settleTime` after that, so its mark, EMAs,
     /// and funding follow the move.
-    function moveIndexAndSettle(Perp market, uint256 index, uint256 settleTime) internal {
+    function moveIndexAndSettle(Perp _perp, uint256 index, uint256 settleTime) internal {
         updateBeacon(index);
-        market.touch();
+        _perp.touch();
         skip(1 hours);
-        market.touch();
+        _perp.touch();
         skip(settleTime);
-        market.touch();
+        _perp.touch();
     }
 
     /// @dev Moves the index 1% and settles the default market, so funding and both utilization cumulatives are nonzero.
@@ -301,11 +316,11 @@ abstract contract Base is Defaults, WithdrawalGovernance {
     }
 
     /// @dev Upgrades `market` to `PerpMock`, keeping its storage, so a test can read and seed internal state.
-    function upgradeToPerpMock(Perp market) internal returns (PerpMock) {
+    function upgradeToPerpMock(Perp _perp) internal returns (PerpMock) {
         PerpMock implementation = new PerpMock();
         vm.prank(users.perpOwner);
-        market.upgradeToAndCall(address(implementation), "");
-        return PerpMock(address(market));
+        _perp.upgradeToAndCall(address(implementation), "");
+        return PerpMock(address(_perp));
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -337,9 +352,9 @@ abstract contract Base is Defaults, WithdrawalGovernance {
     }
 
     /// @dev Opens as the funded holder.
-    function openMaker(Perp market, OpenMakerParams memory params) internal returns (uint256 posId) {
+    function openMaker(Perp _perp, OpenMakerParams memory params) internal returns (uint256 posId) {
         vm.prank(params.holder);
-        posId = market.openMaker(params);
+        posId = _perp.openMaker(params);
     }
 
     function openTaker(OpenTakerParams memory params) internal returns (uint256) {
@@ -347,39 +362,39 @@ abstract contract Base is Defaults, WithdrawalGovernance {
     }
 
     /// @dev Opens as the funded holder.
-    function openTaker(Perp market, OpenTakerParams memory params) internal returns (uint256 posId) {
+    function openTaker(Perp _perp, OpenTakerParams memory params) internal returns (uint256 posId) {
         vm.prank(params.holder);
-        posId = market.openTaker(params);
+        posId = _perp.openTaker(params);
     }
 
     /// @dev Opens a maker on `market` for a fresh funded holder.
-    function openFundedMaker(Perp market, uint128 margin, int24 tickLower, int24 tickUpper, uint128 liquidity)
+    function openFundedMaker(Perp _perp, uint128 margin, int24 tickLower, int24 tickUpper, uint128 liquidity)
         internal
         returns (uint256 posId, address holder)
     {
-        holder = fundNewHolder(market, margin);
-        posId = openMaker(market, makerParams(holder, margin, tickLower, tickUpper, liquidity));
+        holder = fundNewHolder(_perp, margin);
+        posId = openMaker(_perp, makerParams(holder, margin, tickLower, tickUpper, liquidity));
     }
 
     /// @dev Opens a taker on `market` for a fresh funded holder, with no fee cap and a loose price limit.
-    function openFundedTaker(Perp market, uint128 margin, int256 perpDelta)
+    function openFundedTaker(Perp _perp, uint128 margin, int256 perpDelta)
         internal
         returns (uint256 posId, address holder)
     {
-        holder = fundNewHolder(market, margin);
-        posId = openTaker(market, takerParams(holder, margin, perpDelta, type(uint256).max));
+        holder = fundNewHolder(_perp, margin);
+        posId = openTaker(_perp, takerParams(holder, margin, perpDelta, type(uint256).max));
     }
 
     /*//////////////////////////////////////////////////////////////////////////
                                       GETTERS
     //////////////////////////////////////////////////////////////////////////*/
 
-    function position(Perp market, uint256 posId) internal view returns (Position memory) {
-        return market.positions(posId);
+    function position(Perp _perp, uint256 posId) internal view returns (Position memory) {
+        return _perp.positions(posId);
     }
 
-    function makerDetails(Perp market, uint256 posId) internal view returns (Maker memory) {
-        return market.makerDetails(posId);
+    function makerDetails(Perp _perp, uint256 posId) internal view returns (Maker memory) {
+        return _perp.makerDetails(posId);
     }
 
     /// @dev Absolute perp exposure of a taker position on the default market.
@@ -388,13 +403,13 @@ abstract contract Base is Defaults, WithdrawalGovernance {
     }
 
     /// @dev Absolute perp exposure of a taker position.
-    function fullTakerAmount(Perp market, uint256 posId) internal view returns (uint128) {
-        return int256(market.positions(posId).delta.amount0()).abs().toUint128();
+    function fullTakerAmount(Perp _perp, uint256 posId) internal view returns (uint128) {
+        return int256(_perp.positions(posId).delta.amount0()).abs().toUint128();
     }
 
-    function makerCapacity(Perp market, Maker memory maker) internal view returns (Capacity memory) {
-        (, uint160 price,,) = market.poolState();
-        (uint256 longX64, uint256 shortX64) = UtilizationReference.capacityX64(maker, price, market.utilizationBand());
+    function makerCapacity(Perp _perp, Maker memory maker) internal view returns (Capacity memory) {
+        (, uint160 price,,) = _perp.poolState();
+        (uint256 longX64, uint256 shortX64) = UtilizationReference.capacityX64(maker, price, _perp.utilizationBand());
         return Capacity(uint128(longX64 >> 64), uint128(shortX64 >> 64));
     }
 
@@ -491,8 +506,8 @@ abstract contract Base is Defaults, WithdrawalGovernance {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Expects the next call not to emit `PositionOwnerUpdated` from `market`.
-    function expectNoOwnerUpdate(Perp market) internal {
-        vm.expectEmit(false, false, false, false, address(market), 0);
+    function expectNoOwnerUpdate(Perp _perp) internal {
+        vm.expectEmit(false, false, false, false, address(_perp), 0);
         emit IPerp.PositionOwnerUpdated(0, address(0), address(0));
     }
 
@@ -516,7 +531,7 @@ abstract contract Base is Defaults, WithdrawalGovernance {
     function expectRevert_NotOwner(bytes memory callData) internal {
         bytes memory revertData = abi.encodeWithSelector(Ownable.Unauthorized.selector);
         _expectRevertFrom(perp, users.attacker, callData, revertData);
-        _expectRevertFrom(perp, address(marketGovernor), callData, revertData);
+        _expectRevertFrom(perp, address(governor), callData, revertData);
     }
 
     /// @dev Asserts that a governor-only call on the default market reverts for a stranger and for the owner.
@@ -552,8 +567,8 @@ abstract contract Base is Defaults, WithdrawalGovernance {
     }
 
     /// @dev The same authorization assertion for another market created by a test.
-    function expectRevert_UnauthorizedCaller(Perp market, bytes memory callData) internal {
-        _expectRevertFrom(market, users.attacker, callData, abi.encodeWithSelector(Errors.UnauthorizedCaller.selector));
+    function expectRevert_UnauthorizedCaller(Perp _perp, bytes memory callData) internal {
+        _expectRevertFrom(_perp, users.attacker, callData, abi.encodeWithSelector(Errors.UnauthorizedCaller.selector));
     }
 
     /// @dev Asserts a call referencing a missing position fails on the default market.
@@ -562,9 +577,9 @@ abstract contract Base is Defaults, WithdrawalGovernance {
     }
 
     /// @dev Calls `market` as `caller` and asserts it reverts with exactly `revertData`.
-    function _expectRevertFrom(Perp market, address caller, bytes memory callData, bytes memory revertData) private {
+    function _expectRevertFrom(Perp _perp, address caller, bytes memory callData, bytes memory revertData) private {
         vm.prank(caller);
-        (bool success, bytes memory returnData) = address(market).call(callData);
+        (bool success, bytes memory returnData) = address(_perp).call(callData);
         assertFalse(success, "call succeeded");
         assertEq(returnData, revertData, "revert data");
     }
