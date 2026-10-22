@@ -9,25 +9,20 @@ import {USDC} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 
-/// @dev Exercises the controller in isolation: a fresh controller is bound to a real market whose address we
-/// prank (the market's own controller stays untouched), and USDC is dealt directly to mirror the escrow pushes
-/// the real Perp performs on the queued path.
+/// @dev Exercises the default market's controller in isolation: the governor sets its rate limit, the tests prank
+/// the market's address, and USDC is dealt directly to mirror the escrow pushes the real Perp performs on the
+/// queued path.
 contract WithdrawalControllerTest is Base {
     using SafeTransferLib for address;
 
     uint128 internal constant CAPACITY = 100e6;
     uint128 internal constant REFILL = 1e6; // per second
 
-    WithdrawalController internal controller;
-
     function setUp() public override {
         vm.warp(1_700_000_000);
         super.setUp();
-        controller = new WithdrawalController();
-        controller.initialize(
-            address(perp),
-            WithdrawalConfig({capacity: CAPACITY, refillPerSecond: REFILL, challengeWindow: CHALLENGE_WINDOW})
-        );
+        vm.prank(address(governor));
+        controller.setRateLimit(CAPACITY, REFILL);
     }
 
     function requestAsPerp(address recipient, uint128 amount) internal returns (bool instant) {
@@ -126,7 +121,7 @@ contract WithdrawalControllerTest is Base {
         vm.expectRevert(Errors.ReleasesArePaused.selector);
         controller.release(1);
 
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         controller.unpauseReleases();
         controller.release(1);
     }
@@ -218,7 +213,7 @@ contract WithdrawalControllerTest is Base {
     }
 
     function test_setChallengeWindow_Reverts_ZeroWindow() public {
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         vm.expectRevert(Errors.ZeroWindow.selector);
         controller.setChallengeWindow(0);
     }
@@ -242,7 +237,7 @@ contract WithdrawalControllerTest is Base {
         controller.reduceClaim(1, 0, bytes32(0));
         vm.stopPrank();
 
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         vm.expectRevert(Errors.ClaimNotPending.selector);
         controller.unpauseClaim(1);
     }
@@ -297,7 +292,7 @@ contract WithdrawalControllerTest is Base {
         vm.expectRevert(Errors.NotGovernor.selector);
         controller.setChallengeWindow(1 hours);
 
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         controller.setChallengeWindow(1 hours);
         assertEq(controller.challengeWindow(), 1 hours);
     }
@@ -312,7 +307,7 @@ contract WithdrawalControllerTest is Base {
         vm.expectRevert(Errors.NotGovernor.selector);
         controller.unpauseReleases();
 
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         controller.unpauseReleases();
         assertFalse(controller.releasesPaused());
     }
@@ -328,14 +323,14 @@ contract WithdrawalControllerTest is Base {
         vm.expectRevert(Errors.NotGovernor.selector);
         controller.unpauseClaim(1);
 
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         controller.unpauseClaim(1);
         (,,,,, bool paused) = controller.claims(1);
         assertFalse(paused);
     }
 
     /// @dev Guardianship is resolved live from the Perp, so a market ownership transfer moves it.
-    function test_guardian_FollowsMarketOwner() public {
+    function test_guardian_FollowsPerpOwner() public {
         address newOwner = users.maker2;
         vm.prank(users.perpOwner);
         perp.transferOwnership(newOwner);
@@ -400,7 +395,8 @@ contract WithdrawalControllerTest is Base {
     }
 
     function test_refill_UsesElapsedTimePastTwiceLastUpdate() public {
-        executeViaGovernor(address(controller), abi.encodeCall(controller.setRateLimit, (10_000e6, 1)));
+        vm.prank(address(governor));
+        controller.setRateLimit(10_000e6, 1);
         assertTrue(requestAsPerp(users.taker1, 90e6)); // available: 10e6
         uint256 lastUpdated = rateLimit().lastUpdated;
 
@@ -452,7 +448,7 @@ contract WithdrawalControllerTest is Base {
         assertTrue(requestAsPerp(users.taker1, 90e6)); // available: 10e6, old refill 1e6/s
 
         skip(2 days); // accrue under the old configuration first
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         controller.setRateLimit(200e6, 0);
 
         // 2 days elapsed at the OLD 1e6/s rate saturates at the old 100e6 cap... refill accrues up to the
@@ -499,7 +495,7 @@ contract WithdrawalControllerTest is Base {
         assertEq(availableAfter, availableBefore, "release consumes no bucket capacity");
     }
 
-    function test_reduceClaim_PaysRemovedAmountToMarketOwner() public {
+    function test_reduceClaim_PaysRemovedAmountToPerpOwner() public {
         uint256 ownerBefore = USDC.balanceOf(users.perpOwner);
         uint256 recipientBefore = USDC.balanceOf(users.taker1);
         vm.prank(users.perpOwner);
@@ -518,7 +514,7 @@ contract WithdrawalControllerTest is Base {
         assertEq(controller.totalReserved(), 20e6);
         assertEq(USDC.balanceOf(users.perpOwner), ownerBefore + 30e6, "removed amount paid to the market owner");
 
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         controller.unpauseClaim(1);
         skip(CHALLENGE_WINDOW);
         controller.release(1);

@@ -33,7 +33,7 @@ abstract contract PreviewValuationBase is Base {
         assertApproxEqAbs(preview.unrealizedPnl, expectedPnl, 2, "pnl must equal net exposure at mark plus net cash");
     }
 
-    function createValuationMarket() internal {
+    function createValuationPerp() internal {
         Modules memory m = modules;
         m.priceImpact = new WidePriceImpact();
         perp = createPerp(m);

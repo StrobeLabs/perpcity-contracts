@@ -4,7 +4,6 @@ pragma solidity 0.8.30;
 import {Base} from "../../Base.sol";
 import {Perp} from "src/Perp.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
-import {WithdrawalController} from "src/WithdrawalController.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import "src/libraries/Constants.sol";
 import "src/libraries/Structs.sol";
@@ -12,14 +11,13 @@ import {Errors} from "src/libraries/Errors.sol";
 
 contract ClaimSurplusTest is Base {
     using SafeTransferLib for address;
-    WithdrawalController internal controller;
 
+    /// @dev Empties the controller's bucket, so any payout routed through it would escrow: a recipient receiving a
+    /// claim in full proves `claimSurplus` bypasses the controller.
     function setUp() public override {
         super.setUp();
-        perp = createPerp(
-            modules, WithdrawalConfig({capacity: 50e6, refillPerSecond: 0, challengeWindow: CHALLENGE_WINDOW})
-        );
-        controller = WithdrawalController(perp.withdrawalController());
+        vm.prank(users.perpOwner);
+        controller.lowerRateLimit(0, 0);
         openMaker1();
         openTaker1();
     }
@@ -29,7 +27,7 @@ contract ClaimSurplusTest is Base {
     function test_claimSurplus_Reverts_NoSurplus() public {
         assertEq(USDC.balanceOf(address(perp)), perp.accountedTvl());
         vm.expectRevert(Errors.NoSurplus.selector);
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.claimSurplus(users.feeRecipient);
     }
 
@@ -40,17 +38,17 @@ contract ClaimSurplusTest is Base {
 
     function test_claimSurplus_Reverts_Abdicated() public {
         gift(1e6);
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.abdicate(Perp.claimSurplus.selector);
         vm.expectRevert(Errors.Abdicated.selector);
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.claimSurplus(users.feeRecipient);
     }
 
     function test_claimSurplus_Reverts_ZeroRecipient() public {
         gift(1e6);
         vm.expectRevert(Errors.ZeroAddress.selector);
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.claimSurplus(address(0));
     }
 
@@ -81,7 +79,7 @@ contract ClaimSurplusTest is Base {
         gift(amount);
         vm.expectEmit(address(perp));
         emit IPerp.SurplusRecovered(users.feeRecipient, amount);
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         assertEq(perp.claimSurplus(users.feeRecipient), amount);
         assertEq(USDC.balanceOf(users.feeRecipient), recipientBefore + amount);
         assertEq(USDC.balanceOf(address(perp)), accountedBefore);

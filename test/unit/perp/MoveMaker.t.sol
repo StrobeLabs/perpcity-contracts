@@ -36,7 +36,7 @@ contract MoveMakerTest is Base {
         PhysicalCapacity physical;
         Capacity capacity;
         uint256 wallet;
-        uint256 market;
+        uint256 perpBalance;
         uint256 nextId;
         Cumulatives cumulatives;
         OpenInterest oi;
@@ -50,6 +50,7 @@ contract MoveMakerTest is Base {
         // Loose init so a same-liquidity tick shift is not rejected for admission alone.
         m.marginRatios = new FlatMarginRatios(0.1e6, 0.05e6, 0.02e6, 0.1e6, 0.05e6, 0.02e6);
         perp = createPerp(m);
+        controller = WithdrawalController(perp.withdrawalController());
         upgradeToPerpMock(perp);
 
         openMaker1();
@@ -118,7 +119,7 @@ contract MoveMakerTest is Base {
     /// @dev A sole-maker replacement must not carry old swap-rounding residue into its new capacity.
     function test_moveMaker_Reverts_WhenSoleReplacementCannotBackShortOi() public {
         WidePriceImpact wide = new WidePriceImpact();
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setPriceImpactModule(wide);
 
         OpenMakerParams memory m = maker1Params();
@@ -254,7 +255,7 @@ contract MoveMakerTest is Base {
         MoveMakerParams memory p = _moveParams(posIds.maker1, MAKER_1_LIQUIDITY / 100);
         p.marginDelta = int128(MIN_OPENING_MARGIN) - int128(MAKER_1_MARGIN);
         uint256 wallet = USDC.balanceOf(users.maker1);
-        uint256 market = USDC.balanceOf(address(perp));
+        uint256 perpBalance = USDC.balanceOf(address(perp));
         Position memory before = perp.positions(posIds.maker1);
         FundingState memory funding = perp.fundingState();
         (, uint160 sqrtPrice,,) = perp.poolState();
@@ -285,7 +286,7 @@ contract MoveMakerTest is Base {
         assertEq(abi.encode(perp.fundingState()), abi.encode(funding));
         assertEq(after_.margin, MIN_OPENING_MARGIN);
         assertEq(USDC.balanceOf(users.maker1), wallet + MAKER_1_MARGIN - MIN_OPENING_MARGIN);
-        assertEq(USDC.balanceOf(address(perp)), market - MAKER_1_MARGIN + MIN_OPENING_MARGIN);
+        assertEq(USDC.balanceOf(address(perp)), perpBalance - MAKER_1_MARGIN + MIN_OPENING_MARGIN);
         assertEq(perp.solvencyState().totalMargin, MIN_OPENING_MARGIN);
         assertEq(perp.makerDetails(posIds.maker1).liquidity, p.liquidity);
     }
@@ -325,7 +326,7 @@ contract MoveMakerTest is Base {
         e.maker.tickUpper = params.tickUpper;
         e.capacity = makerCapacity(perp, e.maker);
         e.wallet = USDC.balanceOf(users.maker1);
-        e.market = USDC.balanceOf(address(perp));
+        e.perpBalance = USDC.balanceOf(address(perp));
         e.solvency = perp.solvencyState();
         vm.expectEmit(address(perp));
         emit IPerp.MarginTransferred(0, e.solvency.totalMargin);
@@ -368,7 +369,7 @@ contract MoveMakerTest is Base {
         assertEq(abi.encode(perp.capacity()), abi.encode(e.capacity));
         assertEq(abi.encode(perp.solvencyState()), abi.encode(e.solvency));
         assertEq(USDC.balanceOf(users.maker1), e.wallet);
-        assertEq(USDC.balanceOf(address(perp)), e.market);
+        assertEq(USDC.balanceOf(address(perp)), e.perpBalance);
         assertEq(perp.nextPosId(), e.nextId);
         assertEq(perp.positionOwner(posIds.maker1), users.maker1);
     }
@@ -438,7 +439,7 @@ contract MoveMakerTest is Base {
         e.solvency = perp.solvencyState();
         e.fees = perp.feeFund();
         e.wallet = USDC.balanceOf(users.maker1);
-        e.market = USDC.balanceOf(address(perp));
+        e.perpBalance = USDC.balanceOf(address(perp));
         vm.expectEmit(address(perp));
         emit IPerp.MakerMoved(
             posIds.maker1,
@@ -464,7 +465,7 @@ contract MoveMakerTest is Base {
         assertEq(abi.encode(perp.solvencyState()), abi.encode(e.solvency));
         assertEq(abi.encode(perp.feeFund()), abi.encode(e.fees));
         assertEq(USDC.balanceOf(users.maker1), e.wallet);
-        assertEq(USDC.balanceOf(address(perp)), e.market);
+        assertEq(USDC.balanceOf(address(perp)), e.perpBalance);
         assertEq(perp.previewPosition(posIds.maker1).pendingLpFees, 0);
         assertEq(perp.previewPosition(posIds.maker1).pendingFunding, 0);
         assertEq(perp.positionOwner(posIds.maker1), users.maker1);
@@ -485,7 +486,7 @@ contract MoveMakerTest is Base {
         uint128 marginBefore = perp.positions(posIds.maker1).margin;
         uint256 totalBefore = perp.solvencyState().totalMargin;
         uint256 wallet = USDC.balanceOf(users.maker1);
-        uint256 market = USDC.balanceOf(address(perp));
+        uint256 perpBalance = USDC.balanceOf(address(perp));
         MoveMakerParams memory p = _moveParams(posIds.maker1, MAKER_1_LIQUIDITY);
         p.tickLower = MAKER_1_TICK_LOWER;
         p.marginDelta = 10e6;
@@ -518,7 +519,7 @@ contract MoveMakerTest is Base {
         assertEq(perp.positions(posIds.maker1).margin, marginBefore + 10e6);
         assertEq(perp.solvencyState().totalMargin, totalBefore + 10e6);
         assertEq(USDC.balanceOf(users.maker1), wallet - 10e6);
-        assertEq(USDC.balanceOf(address(perp)), market + 10e6);
+        assertEq(USDC.balanceOf(address(perp)), perpBalance + 10e6);
     }
 
     function test_moveMaker_PreservesOtherMakerCapacity() public {
@@ -586,7 +587,8 @@ contract MoveMakerTest is Base {
         pos.margin = uint256(int256(uint256(pos.margin)) - realizedQuote).toUint128();
         pos.delta = toBalanceDelta(pos.delta.amount0(), int128(int256(pos.delta.amount1()) + realizedQuote));
         PhysicalCapacity memory physical = PerpMock(address(perp)).rawPhysicalCapacity();
-        WithdrawalController c = WithdrawalController(perp.withdrawalController());
+        // A local copy keeps the encode below within the via-IR stack limit.
+        WithdrawalController c = controller;
         (int24 tick, uint160 sqrtPrice, uint256 price, uint128 liquidity) = perp.poolState();
         return keccak256(
             abi.encode(
@@ -717,8 +719,7 @@ contract MoveMakerTest is Base {
     }
 
     function _exitRateLimit() internal view returns (ExitRateLimit memory limit) {
-        (limit.capacity, limit.available, limit.refillPerSecond, limit.lastUpdated) =
-            WithdrawalController(perp.withdrawalController()).rateLimit();
+        (limit.capacity, limit.available, limit.refillPerSecond, limit.lastUpdated) = controller.rateLimit();
     }
 
     function _poolMoveState(OpenMakerParams memory old, MoveMakerParams memory move, uint256 newId)

@@ -7,12 +7,9 @@ import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
 import {Funding} from "src/modules/Funding.sol";
 import {Pricing} from "src/modules/Pricing.sol";
 import {Modules} from "src/libraries/Structs.sol";
-import {USDC, WAD} from "src/libraries/Constants.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+import {WAD} from "src/libraries/Constants.sol";
 
-abstract contract UtilizationMarketBase is Base {
-    using SafeTransferLib for address;
-
+abstract contract UtilizationPerpBase is Base {
     function configureUtilization(IFees feeModule, IPriceImpact bandModule) internal {
         Modules memory m = modules;
         m.priceImpact = bandModule;
@@ -22,7 +19,5 @@ abstract contract UtilizationMarketBase is Base {
         vm.prank(users.owner);
         protocolFeeManager.setProtocolFee(0);
         perp = createPerp(m);
-        deal(USDC, address(this), 10_000_000e6);
-        USDC.safeApprove(address(perp), type(uint256).max);
     }
 }

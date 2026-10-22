@@ -18,34 +18,34 @@ library TakerActionExpected {
     using FixedPointMathLib for uint256;
     using SafeCastLib for *;
 
-    function inventoryAfter(Perp market, int256 amount0) internal view returns (int256) {
-        (, uint160 sqrtBefore,, uint128 liquidity) = market.poolState();
-        uint160 sqrtAfter = sqrtPriceAfter(market, amount0);
+    function inventoryAfter(Perp _perp, int256 amount0) internal view returns (int256) {
+        (, uint160 sqrtBefore,, uint128 liquidity) = _perp.poolState();
+        uint160 sqrtAfter = sqrtPriceAfter(_perp, amount0);
         // The aggregate maker inventory changes by L * (1/sqrtAfter - 1/sqrtBefore).
-        return market.fundingState().inventoryX96 + int256(uint256(liquidity))
+        return _perp.fundingState().inventoryX96 + int256(uint256(liquidity))
             * (int256(Q192 / sqrtAfter) - int256(Q192 / sqrtBefore));
     }
 
     /// @dev Single-segment reference for the default constant fee rates of 100/1000/10000 ppm.
-    function swap(Perp market, int256 amount0, int24 lower, int24 upper, uint24 protocolFee)
+    function swap(Perp _perp, int256 amount0, int24 lower, int24 upper, uint24 protocolFee)
         internal
         view
         returns (SwapResult memory)
     {
-        require(market.solvencyState().badDebt == 0, "reference requires no bad debt");
-        Fees fees = Fees(address(market.modules().fees));
+        require(_perp.solvencyState().badDebt == 0, "reference requires no bad debt");
+        Fees fees = Fees(address(_perp.modules().fees));
         (uint24 startFee, uint24 targetFee,, uint24 volatilityScaler,) = fees.lpFeeConfig();
         require(
             fees.cFee() == 100 && fees.insFee() == 1000 && startFee == 10000 && targetFee == 10000
                 && volatilityScaler == 0,
             "reference requires default constant swap fees"
         );
-        return swap(market, amount0, lower, upper, protocolFee, 100, 1000, 10000);
+        return swap(_perp, amount0, lower, upper, protocolFee, 100, 1000, 10000);
     }
 
     /// @dev Single-segment reference at explicit fee rates: nominal fees, before any bad-debt socialization.
     function swap(
-        Perp market,
+        Perp _perp,
         int256 amount0,
         int24 lower,
         int24 upper,
@@ -54,10 +54,10 @@ library TakerActionExpected {
         uint24 insuranceFee,
         uint24 lpFee
     ) internal view returns (SwapResult memory expected) {
-        require(market.protocolFee() == protocolFee, "unexpected protocol fee");
-        (, uint160 sqrtBefore,, uint128 liquidity) = market.poolState();
+        require(_perp.protocolFee() == protocolFee, "unexpected protocol fee");
+        (, uint160 sqrtBefore,, uint128 liquidity) = _perp.poolState();
         require(liquidity != 0, "reference requires active liquidity");
-        uint160 sqrtAfter = sqrtPriceAfter(market, amount0);
+        uint160 sqrtAfter = sqrtPriceAfter(_perp, amount0);
         require(
             sqrtBefore > TickMath.getSqrtPriceAtTick(lower) && sqrtBefore < TickMath.getSqrtPriceAtTick(upper)
                 && sqrtAfter > TickMath.getSqrtPriceAtTick(lower) && sqrtAfter < TickMath.getSqrtPriceAtTick(upper),
@@ -75,8 +75,8 @@ library TakerActionExpected {
     }
 
     /// @dev The pool's sqrt price after a single-segment swap of `amount0`.
-    function sqrtPriceAfter(Perp market, int256 amount0) internal view returns (uint160) {
-        (, uint160 sqrtBefore,, uint128 liquidity) = market.poolState();
+    function sqrtPriceAfter(Perp _perp, int256 amount0) internal view returns (uint160) {
+        (, uint160 sqrtBefore,, uint128 liquidity) = _perp.poolState();
         if (amount0 == 0) return sqrtBefore;
         return SqrtPriceMath.getNextSqrtPriceFromAmount0RoundingUp(
             sqrtBefore, liquidity, uint256(amount0 < 0 ? -amount0 : amount0), amount0 < 0
@@ -84,8 +84,8 @@ library TakerActionExpected {
     }
 
     /// @dev The pool tick after a single-segment swap of `amount0`.
-    function tickAfter(Perp market, int256 amount0) internal view returns (int24) {
-        return TickMath.getTickAtSqrtPrice(sqrtPriceAfter(market, amount0));
+    function tickAfter(Perp _perp, int256 amount0) internal view returns (int24) {
+        return TickMath.getTickAtSqrtPrice(sqrtPriceAfter(_perp, amount0));
     }
 
     /// @dev Settles the stored exposure/checkpoints against already-accrued cumulatives, with signed funding

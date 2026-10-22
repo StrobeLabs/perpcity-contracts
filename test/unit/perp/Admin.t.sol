@@ -53,7 +53,7 @@ contract AdminTest is Base {
     /// @dev Abdication is permanent and survives the governor itself: no schedule, no delay, no override.
     function test_setBeacon_Reverts_Abdicated() public {
         IBeacon newBeacon = IBeacon(makeAddr("newBeacon"));
-        vm.startPrank(address(marketGovernor));
+        vm.startPrank(address(governor));
         perp.abdicate(perp.setBeacon.selector);
         vm.expectRevert(Errors.Abdicated.selector);
         perp.setBeacon(newBeacon);
@@ -61,21 +61,21 @@ contract AdminTest is Base {
     }
 
     function test_setBeacon_Reverts_ZeroAddress() public {
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         vm.expectRevert(Errors.ZeroAddress.selector);
         perp.setBeacon(IBeacon(address(0)));
     }
 
     function test_setBeacon_Reverts_NewBeaconReverting() public {
         IBeacon newBeacon = new RevertingBeacon();
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         vm.expectRevert(Errors.BeaconIndexUnreadable.selector);
         perp.setBeacon(newBeacon);
     }
 
     function test_setBeacon_Reverts_NewIndexOutOfRange() public {
         IBeacon newBeacon = new FixedBeacon(type(uint256).max);
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         vm.expectRevert(Errors.PriceOutsideRange.selector);
         perp.setBeacon(newBeacon);
     }
@@ -96,7 +96,7 @@ contract AdminTest is Base {
 
     function test_setGovernor_Reverts_ZeroAddress() public {
         vm.expectRevert(Errors.ZeroAddress.selector);
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setGovernor(address(0));
     }
 
@@ -104,7 +104,7 @@ contract AdminTest is Base {
         ConfigurableBeacon incoming = new ConfigurableBeacon(INITIAL_INDEX, block.timestamp);
 
         skip(LATENCY + 1);
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         vm.expectRevert(Errors.StaleBeaconIndex.selector);
         perp.setBeacon(incoming);
     }
@@ -113,7 +113,7 @@ contract AdminTest is Base {
 
     /// @dev Abdication covers every governor selector, including rotation, handoff, and abdicate itself.
     function test_abdicate_CoversGovernanceSelectors() public {
-        vm.startPrank(address(marketGovernor));
+        vm.startPrank(address(governor));
         perp.abdicate(perp.setGovernor.selector);
         vm.expectRevert(Errors.Abdicated.selector);
         perp.setGovernor(makeAddr("NEW_GOVERNOR"));
@@ -134,9 +134,9 @@ contract AdminTest is Base {
 
     /// @dev Raising latency is the recovery path for a market whose beacon updates slower than the configured
     /// latency, so the setter must not accrue: accrual reads the beacon, which reverts while stale.
-    function test_setLatency_RecoversStaleMarket() public {
+    function test_setLatency_RecoversStalePerp() public {
         ConfigurableBeacon beacon = new ConfigurableBeacon(INITIAL_INDEX, block.timestamp);
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setBeacon(beacon);
 
         skip(uint256(LATENCY) + 1);
@@ -150,7 +150,7 @@ contract AdminTest is Base {
 
     function test_setLatency_LoweredLatencyMakesObservationStale() public {
         ConfigurableBeacon beacon = new ConfigurableBeacon(INITIAL_INDEX, block.timestamp);
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setBeacon(beacon);
 
         skip(1 hours);
@@ -177,7 +177,7 @@ contract AdminTest is Base {
         IPricing newPricing = new Pricing(users.owner, 0.1e18);
         vm.expectEmit(address(perp));
         emit IPerp.SetPricingModule(address(newPricing));
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setPricingModule(newPricing);
         IPricing pricingModule = perp.modules().pricing;
         assertEq(address(pricingModule), address(newPricing));
@@ -189,7 +189,7 @@ contract AdminTest is Base {
         newFunding.setRate(newFundingRate);
         vm.expectEmit(address(perp));
         emit IPerp.SetFundingModule(address(newFunding));
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setFundingModule(newFunding);
         IFunding fundingModule = perp.modules().funding;
         assertEq(address(fundingModule), address(newFunding));
@@ -201,7 +201,7 @@ contract AdminTest is Base {
         IFees newFees = new FixedFees(newLongFee, newShortFee);
         vm.expectEmit(address(perp));
         emit IPerp.SetFeesModule(address(newFees));
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setFeesModule(newFees);
         IFees feesModule = perp.modules().fees;
         assertEq(address(feesModule), address(newFees));
@@ -211,7 +211,7 @@ contract AdminTest is Base {
         IMarginRatios newMarginRatios = IMarginRatios(makeAddr("newMarginRatios"));
         vm.expectEmit(address(perp));
         emit IPerp.SetMarginRatiosModule(address(newMarginRatios));
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setMarginRatiosModule(newMarginRatios);
         IMarginRatios marginRatiosModule = perp.modules().marginRatios;
         assertEq(address(marginRatiosModule), address(newMarginRatios));
@@ -226,7 +226,7 @@ contract AdminTest is Base {
         );
         vm.expectEmit(address(perp));
         emit IPerp.SetPriceImpactModule(address(newPriceImpact));
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setPriceImpactModule(newPriceImpact);
         IPriceImpact priceImpactModule = perp.modules().priceImpact;
         assertEq(address(priceImpactModule), address(newPriceImpact));
@@ -236,7 +236,7 @@ contract AdminTest is Base {
         bytes4 selector = perp.setBeacon.selector;
         vm.expectEmit(address(perp));
         emit IPerp.Abdicate(selector);
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.abdicate(selector);
         assertEq(perp.abdicated(selector), true);
     }
@@ -250,7 +250,7 @@ contract AdminTest is Base {
         emit IPerp.BeaconRecoveryUsed(address(oldBeacon), address(newBeacon));
         vm.expectEmit(address(perp));
         emit IPerp.SetBeacon(address(newBeacon));
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setBeacon(newBeacon);
 
         IBeacon beacon = perp.modules().beacon;
@@ -264,7 +264,7 @@ contract AdminTest is Base {
         emit IPerp.SetBeacon(address(newBeacon));
         vm.expectEmit(false, false, false, false, address(perp), 0);
         emit IPerp.BeaconRecoveryUsed(address(0), address(0));
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setBeacon(newBeacon);
 
         IBeacon beacon = perp.modules().beacon;
@@ -276,7 +276,7 @@ contract AdminTest is Base {
         IBeacon newBeacon = new FixedBeacon(75 * Q96);
 
         vm.expectCall(address(oldBeacon), abi.encodeCall(IBeacon.index, ()), 1);
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setBeacon(newBeacon);
     }
 
@@ -286,7 +286,7 @@ contract AdminTest is Base {
         IBeacon newBeacon = new FixedBeacon(75 * Q96);
 
         vm.expectCall(address(oldBeacon), abi.encodeCall(IBeacon.index, ()), 1);
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setBeacon(newBeacon);
     }
 
@@ -309,7 +309,7 @@ contract AdminTest is Base {
     function test_setGovernor() public {
         vm.expectEmit(address(perp));
         emit IPerp.SetGovernor(users.positionRecipient);
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setGovernor(users.positionRecipient);
         assertEq(perp.governor(), users.positionRecipient);
     }
@@ -318,7 +318,7 @@ contract AdminTest is Base {
 
     function _installToggleBeacon(uint256 index) internal returns (ToggleBeacon beacon) {
         beacon = new ToggleBeacon(index);
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setBeacon(beacon);
     }
 }

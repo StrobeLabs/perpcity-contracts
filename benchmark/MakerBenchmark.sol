@@ -27,7 +27,7 @@ contract MakerBenchmark is Benchmark {
                 "$53.72-$57.39. The 2nd call opens a second identical position."
             )
         );
-        _scenario(_openMaker_FirstInMarket);
+        _scenario(_openMaker_FirstInPerp);
         _scenario(_openMaker_InRange);
         _scenario(_openMaker_InitializedTicks);
         _scenario(_openMaker_BelowPrice);
@@ -69,7 +69,7 @@ contract MakerBenchmark is Benchmark {
                                      OPEN MAKER
     //////////////////////////////////////////////////////////////////////////*/
 
-    function _openMaker_FirstInMarket() internal {
+    function _openMaker_FirstInPerp() internal {
         _benchOpen("First in the market, in range", 1 hours, NARROW_LOWER, NARROW_UPPER, NARROW_LIQUIDITY);
     }
 

@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {PerpMock} from "../../mocks/PerpMock.sol";
-import {UtilizationMarketBase} from "../../utils/UtilizationMarketBase.sol";
+import {UtilizationPerpBase} from "../../utils/UtilizationPerpBase.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
 import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
 import {TakerActionExpected} from "../../utils/TakerActionExpected.sol";
@@ -22,7 +22,7 @@ import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 
 /// @dev All maker/taker actions, touch and accrual-capable setters refresh strict-band utilization capacity.
 /// This suite owns allocation, traversal and capacity behavior; entry-point suites assert their own changes.
-contract UtilizationTest is UtilizationMarketBase {
+contract UtilizationTest is UtilizationPerpBase {
     using SafeTransferLib for address;
     using FixedPointMathLib for uint256;
 
@@ -257,7 +257,8 @@ contract UtilizationTest is UtilizationMarketBase {
         emit IPerp.UtilizationReserveRemovedFromMargin(
             pv.pendingReserveUtil, uint128(uint256(total) + covered - pv.pendingReserveUtil)
         );
-        perp.liquidateTaker(id, address(this), 400_000);
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(id, users.liquidationFeeRecipient, 400_000);
         assertEq(perp.positionOwner(id), address(0));
         assertEq(perp.solvencyState().badDebt, deficit - covered);
         assertEq(perp.solvencyState().totalMargin, uint256(total) + covered - pv.pendingReserveUtil);
@@ -271,7 +272,8 @@ contract UtilizationTest is UtilizationMarketBase {
         perp.touch();
         PositionPreview memory preview = perp.previewPosition(taker);
         assertGt(preview.pendingReserveUtil, perp.solvencyState().totalMargin);
-        perp.backstopTaker(taker, uint128(preview.pendingUtil), address(this), uint64(block.timestamp));
+        vm.prank(users.backstopper);
+        perp.backstopTaker(taker, uint128(preview.pendingUtil), users.backstopper, uint64(block.timestamp));
         assertEq(perp.feeFund().insurance, preview.pendingReserveUtil);
         assertEq(perp.positions(taker).margin, 10e6);
         assertEq(perp.previewPosition(taker).pendingReserveUtil, 0);
@@ -427,7 +429,7 @@ contract UtilizationTest is UtilizationMarketBase {
     function test_epoch_OracleMoveAndParameterSandwichAreProspective() public {
         uint256 taker = _taker(100_000);
         PriceImpact newPriceImpact = new PriceImpact(users.owner, 0.01e18);
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setPriceImpactModule(newPriceImpact);
         skip(1 hours);
         uint256 earned = perp.previewPosition(makerId).pendingLpFees;
@@ -456,7 +458,8 @@ contract UtilizationTest is UtilizationMarketBase {
         skip(11 hours + 30 minutes);
         uint256 reserve = perp.previewPosition(taker).pendingReserveUtil;
         assertGt(reserve, 0);
-        perp.liquidateTaker(taker, address(this), 200_000);
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(taker, users.liquidationFeeRecipient, 200_000);
         assertEq(perp.positions(taker).delta.amount0(), 200_000);
         assertEq(perp.feeFund().insurance, reserve);
         assertEq(perp.previewPosition(taker).pendingReserveUtil, 0);
@@ -680,20 +683,22 @@ contract UtilizationTest is UtilizationMarketBase {
     // Helpers
 
     function _maker(int24 lower, int24 upper, uint128 liquidity) internal returns (uint256) {
-        return perp.openMaker(makerParams(address(this), 100e6, lower, upper, liquidity));
+        return openMaker(makerParams(users.maker1, 100e6, lower, upper, liquidity));
     }
 
     function _taker(int128 amount) internal returns (uint256) {
-        return perp.openTaker(takerParams(address(this), 10e6, amount, 0));
+        return openTaker(takerParams(users.taker1, 10e6, amount, 0));
     }
 
     function _settle(uint256 id, int128 margin, int128 amount) internal {
+        vm.prank(perp.positionOwner(id));
         perp.adjustTaker(
             AdjustTakerParams(id, margin, amount, amount > 0 ? type(uint256).max : 0, 0, false, EXPIRE_AFTER)
         );
     }
 
     function _adjustMaker(uint256 id, int128 liquidity) internal {
+        vm.prank(perp.positionOwner(id));
         perp.adjustMaker(adjustMakerParams(id, 0, liquidity));
     }
 

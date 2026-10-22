@@ -108,7 +108,7 @@ abstract contract LiquidationTestBase is Base {
         uint256 ownerBefore = USDC.balanceOf(holder);
         uint256 recipientBefore = USDC.balanceOf(users.liquidationFeeRecipient);
         uint256 liquidatorBefore = USDC.balanceOf(users.liquidator);
-        uint256 marketBefore = USDC.balanceOf(address(perp));
+        uint256 perpBefore = USDC.balanceOf(address(perp));
         OpenInterest memory oi = perp.openInterest();
         if (before.delta.amount0() > 0) oi.long -= amount;
         else oi.short -= amount;
@@ -163,7 +163,7 @@ abstract contract LiquidationTestBase is Base {
         assertEq(USDC.balanceOf(holder), ownerBefore + ownerPayout);
         assertEq(USDC.balanceOf(users.liquidationFeeRecipient), recipientBefore + reward);
         assertEq(USDC.balanceOf(users.liquidator), liquidatorBefore);
-        assertEq(USDC.balanceOf(address(perp)), marketBefore - ownerPayout - reward);
+        assertEq(USDC.balanceOf(address(perp)), perpBefore - ownerPayout - reward);
         assertEq(perp.solvencyState().badDebt, deficit - covered);
         assertEq(
             perp.solvencyState().totalMargin,
@@ -526,7 +526,7 @@ abstract contract LiquidationTestBase is Base {
         FeeFund memory fund = perp.feeFund();
         uint256 owner = USDC.balanceOf(perp.positionOwner(id));
         uint256 recipient = USDC.balanceOf(users.liquidationFeeRecipient);
-        uint256 market = USDC.balanceOf(address(perp));
+        uint256 perpBalance = USDC.balanceOf(address(perp));
         PhysicalCapacity memory physical = _physicalAfterSwap(-int256(uint256(amount)));
         int256 inventory = TakerActionExpected.inventoryAfter(perp, -int256(uint256(amount)));
         int256 base = perp.fundingState().baseX96;
@@ -563,6 +563,6 @@ abstract contract LiquidationTestBase is Base {
         assertEq(perp.feeFund().insurance, fund.insurance + sr.insuranceFeeAmt + pv.pendingReserveUtil);
         assertEq(USDC.balanceOf(perp.positionOwner(id)), owner);
         assertEq(USDC.balanceOf(users.liquidationFeeRecipient), recipient);
-        assertEq(USDC.balanceOf(address(perp)), market);
+        assertEq(USDC.balanceOf(address(perp)), perpBalance);
     }
 }

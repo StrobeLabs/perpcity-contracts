@@ -225,9 +225,9 @@ contract PhysicalCapacityTest is Base {
 
     /// @dev Models an accumulated rotation residue on a market upgraded to `PerpMock`. This isolates the final-exit
     /// guard; it does not reproduce the swaps that create the residue.
-    function addPhysicalResidue(Perp market, uint256 longX64, uint256 shortX64) internal {
-        PhysicalCapacity memory raw = PerpMock(address(market)).rawPhysicalCapacity();
-        PerpMock(address(market))
+    function addPhysicalResidue(Perp _perp, uint256 longX64, uint256 shortX64) internal {
+        PhysicalCapacity memory raw = PerpMock(address(_perp)).rawPhysicalCapacity();
+        PerpMock(address(_perp))
             .setRawPhysicalCapacity(PhysicalCapacity(raw.longCloseX64 + longX64, raw.shortCloseX64 + shortX64));
     }
 

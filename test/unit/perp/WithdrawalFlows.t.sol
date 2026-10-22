@@ -13,24 +13,12 @@ import "src/libraries/Structs.sol";
 
 /// @dev End-to-end payout routing through real market flows: every external USDC payout either consumes the
 /// market's instant bucket or escrows in its controller, while position/liquidation state changes always
-/// complete. Markets with the default (unlimited) configuration behave exactly as before.
+/// complete.
 contract WithdrawalFlowsTest is Base {
     using SafeTransferLib for address;
 
-    uint128 internal constant CAPACITY = 50e6;
-
-    WithdrawalController internal controller;
-
-    /* GUARDIAN ADJUSTMENT & ROTATION */
-
     function setUp() public override {
         super.setUp();
-
-        perp = createPerp(
-            modules, WithdrawalConfig({capacity: CAPACITY, refillPerSecond: 0, challengeWindow: CHALLENGE_WINDOW})
-        );
-        controller = WithdrawalController(perp.withdrawalController());
-
         openMaker1();
         openTaker1();
     }
@@ -46,27 +34,27 @@ contract WithdrawalFlowsTest is Base {
 
     function test_withdrawal_InstantWithinCapacity() public {
         uint256 balanceBefore = USDC.balanceOf(users.taker1);
-        uint256 marketBefore = USDC.balanceOf(address(perp));
+        uint256 perpBefore = USDC.balanceOf(address(perp));
         vm.expectEmit(address(controller));
-        emit IWithdrawalController.InstantPayout(users.taker1, 1e6, CAPACITY - 1e6);
+        emit IWithdrawalController.InstantPayout(users.taker1, 1e6, openWithdrawalConfig().capacity - 1e6);
         withdrawTakerMargin(-1e6);
-        assertEq(USDC.balanceOf(address(perp)), marketBefore - 1e6);
+        assertEq(USDC.balanceOf(address(perp)), perpBefore - 1e6);
         assertEq(USDC.balanceOf(address(controller)), 0);
 
         assertEq(USDC.balanceOf(users.taker1), balanceBefore + 1e6, "instant payout wires immediately");
         (, uint128 available,,) = controller.rateLimit();
-        assertEq(available, CAPACITY - 1e6, "instant payout consumed bucket capacity");
+        assertEq(available, openWithdrawalConfig().capacity - 1e6, "instant payout consumed bucket capacity");
     }
 
     function test_withdrawal_QueuesWhenBucketEmpty() public {
         disableInstant();
         uint256 balanceBefore = USDC.balanceOf(users.taker1);
         uint128 totalMarginBefore = perp.solvencyState().totalMargin;
-        uint256 marketBefore = USDC.balanceOf(address(perp));
+        uint256 perpBefore = USDC.balanceOf(address(perp));
         vm.expectEmit(address(controller));
         emit IWithdrawalController.ClaimCreated(1, users.taker1, 1e6);
         withdrawTakerMargin(-1e6);
-        assertEq(USDC.balanceOf(address(perp)), marketBefore - 1e6);
+        assertEq(USDC.balanceOf(address(perp)), perpBefore - 1e6);
 
         assertEq(USDC.balanceOf(users.taker1), balanceBefore, "no instant payout");
         assertEq(USDC.balanceOf(address(controller)), 1e6, "escrow holds the payout");
@@ -82,14 +70,14 @@ contract WithdrawalFlowsTest is Base {
         uint80 creatorFees = perp.feeFund().creatorFees;
         assertGt(creatorFees, 0, "taker open accrued creator fees");
 
-        uint256 marketBefore = USDC.balanceOf(address(perp));
+        uint256 perpBefore = USDC.balanceOf(address(perp));
         vm.expectEmit(address(controller));
         emit IWithdrawalController.ClaimCreated(1, users.feeRecipient, creatorFees);
         vm.expectEmit(address(perp));
         emit IPerp.CreatorFeesCollected(creatorFees, users.feeRecipient);
         vm.prank(users.perpOwner);
         perp.collectCreatorFees(users.feeRecipient);
-        assertEq(USDC.balanceOf(address(perp)), marketBefore - creatorFees);
+        assertEq(USDC.balanceOf(address(perp)), perpBefore - creatorFees);
         assertEq(USDC.balanceOf(address(controller)), creatorFees);
 
         assertEq(USDC.balanceOf(users.feeRecipient), balanceBefore, "fee payout queued, not instant");
@@ -107,18 +95,16 @@ contract WithdrawalFlowsTest is Base {
         WithdrawalController oldController = controller;
 
         WithdrawalController fresh = new WithdrawalController();
-        fresh.initialize(
-            address(perp), WithdrawalConfig({capacity: CAPACITY, refillPerSecond: 0, challengeWindow: CHALLENGE_WINDOW})
-        );
+        fresh.initialize(address(perp), openWithdrawalConfig());
         vm.expectEmit(address(perp));
         emit IPerp.SetWithdrawalController(address(fresh));
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setWithdrawalController(address(fresh));
 
         assertEq(perp.withdrawalController(), address(fresh));
         withdrawTakerMargin(-1e6); // new payout consumes the NEW controller's bucket
         (, uint128 available,,) = fresh.rateLimit();
-        assertEq(available, CAPACITY - 1e6, "new payouts route through the replacement");
+        assertEq(available, openWithdrawalConfig().capacity - 1e6, "new payouts route through the replacement");
 
         assertEq(oldController.totalReserved(), 1e6);
         assertEq(USDC.balanceOf(address(oldController)), 1e6);

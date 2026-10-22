@@ -46,7 +46,7 @@ contract LpFeeGrowthTest is LpFeeGrowthTestBase {
     /// the replayed segments instead undercharged the taker (and under-credited makers) by up to an atom per
     /// segment. The zero-for-one leg guards the polarity: token1 output is rounded down, as before.
     function test_lpFeeBaseMatchesPoolQuoteVolume() public {
-        createFullLpFeeMarket();
+        createFullLpFeePerp();
         openMakerFor(users.maker1, 400e6, MAKER_1_TICK_LOWER, BOUNDARY_TICK, MAKER_1_LIQUIDITY);
         openMakerFor(users.maker2, 400e6, BOUNDARY_TICK, MAKER_2_TICK_UPPER, MAKER_1_LIQUIDITY);
 
@@ -59,7 +59,7 @@ contract LpFeeGrowthTest is LpFeeGrowthTestBase {
 
     /// @dev A swap that stays inside one range replays as a single segment: one rounded delta per direction.
     function test_lpFeeBaseMatchesPoolQuoteVolume_singleRange() public {
-        createFullLpFeeMarket();
+        createFullLpFeePerp();
         openMakerFor(users.maker1, 400e6, MAKER_1_TICK_LOWER, BOUNDARY_TICK, MAKER_1_LIQUIDITY);
         openMakerFor(users.maker2, 400e6, BOUNDARY_TICK, MAKER_2_TICK_UPPER, MAKER_1_LIQUIDITY);
 
@@ -76,7 +76,7 @@ contract LpFeeGrowthTest is LpFeeGrowthTestBase {
     function test_lpFeeBaseMatchesPoolQuoteVolume_crossesWordBoundary() public {
         uint256 sqrtPrice = TickMath.getSqrtPriceAtTick(WORD_BOUNDARY_TICK + 75);
         updateBeacon(sqrtPrice.fullMulDiv(sqrtPrice, Q96));
-        createFullLpFeeMarket();
+        createFullLpFeePerp();
         openMakerFor(users.maker1, 400e6, WORD_BOUNDARY_TICK - 300, WORD_BOUNDARY_TICK + 300, MAKER_1_LIQUIDITY);
         (int24 tick,,,) = perp.poolState();
         assertGt(tick, WORD_BOUNDARY_TICK, "market must start above the word boundary");
@@ -106,7 +106,7 @@ contract LpFeeGrowthTest is LpFeeGrowthTestBase {
     }
 
     function test_lpFeeReplay_ExactLandingOnSharedTickThenReverse() public {
-        setUpReplayMarket();
+        setUpReplayPerp();
 
         (int24 tick, uint160 sqrtPrice,, uint128 liquidity) = perp.poolState();
         assertLt(tick, REPLAY_SHARED_TICK);

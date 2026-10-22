@@ -29,7 +29,8 @@ update only when durable project-wide guidance changes or the user explicitly as
   with branch rules. Read the workflows for current test routing.
 - Unit and fuzz tests share `Base`; `BaseFuzz` adds input bounds. `Base` opens no positions: open them
   explicitly and use `createPerp` for additional markets so user approvals are set. Invariants use their own
-  setup and `hevm`. Inspect fixture imports and dependency APIs before reusing helpers.
+  setup and `hevm`. When replacing `perp`, re-point `controller` if the suite uses it. Inspect fixture imports
+  and dependency APIs before reusing helpers.
 - Name fuzz contracts `*FuzzTest` and Foundry invariant contracts `*InvariantTest` to preserve CI routing.
 - No-market tests inherit `Defaults` and call `createUsers()` when needed. Reuse its constants, named users
   and parameter builders instead of duplicating fixtures or introducing addresses for existing actors.

@@ -345,7 +345,7 @@ contract AccrueTest is Base {
         if (setterCall.length == 0) {
             perp.touch();
         } else {
-            vm.prank(address(marketGovernor));
+            vm.prank(address(governor));
             (bool ok, bytes memory error) = address(perp).call(setterCall);
             if (!ok) assembly ("memory-safe") { revert(add(error, 32), mload(error)) }
         }
@@ -392,7 +392,7 @@ contract BeaconRecoveryAccrueTest is Base {
 
     function test_setBeacon_RefreshesRatesWithNewBeaconIndexAndBoundaryEma() public {
         IFunding newFunding = new IndexAndEmaFunding();
-        vm.startPrank(address(marketGovernor));
+        vm.startPrank(address(governor));
         perp.setFundingModule(newFunding);
 
         IBeacon newBeacon = new FixedBeacon(75 * Q96);
@@ -406,7 +406,7 @@ contract BeaconRecoveryAccrueTest is Base {
 
     function test_setBeacon_ForwardsCurrentMarkToFundingModule() public {
         IFunding newFunding = new MarkFunding();
-        vm.startPrank(address(marketGovernor));
+        vm.startPrank(address(governor));
         perp.setFundingModule(newFunding);
 
         IBeacon newBeacon = new FixedBeacon(75 * Q96);
@@ -428,7 +428,7 @@ contract BeaconRecoveryAccrueTest is Base {
         int256 fundingBefore = perp.cumulatives().fundingX96;
 
         IBeacon newBeacon = new FixedBeacon(75 * Q96);
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setBeacon(newBeacon);
 
         assertEq(perp.cumulatives().fundingX96, fundingBefore + _fundingAccrued(oldRate, 1 days));
@@ -436,14 +436,14 @@ contract BeaconRecoveryAccrueTest is Base {
 
     function test_setBeacon_UnreadableCurrent_SameBlockKeepsEmas() public {
         IFunding newFunding = new IndexAndEmaFunding();
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setFundingModule(newFunding);
 
         ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
         oldBeacon.setFail(true);
 
         IBeacon newBeacon = new FixedBeacon(75 * Q96);
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setBeacon(newBeacon);
 
         assertEq(perp.rates().fundingPerDay, int88(75 * 1e12 + 50));
@@ -452,7 +452,7 @@ contract BeaconRecoveryAccrueTest is Base {
 
     function test_setBeacon_OutgoingBeaconUnreadable_AdvancesIndexEmaTowardIncoming() public {
         IFunding newFunding = new IndexAndEmaFunding();
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setFundingModule(newFunding);
 
         ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
@@ -461,7 +461,7 @@ contract BeaconRecoveryAccrueTest is Base {
         skip(EMA_WINDOW);
 
         IBeacon newBeacon = new FixedBeacon(75 * Q96);
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setBeacon(newBeacon);
 
         // 50 + 25 * (1 - 1/e) ≈ 65.8 → 65 whole dollars
@@ -470,13 +470,13 @@ contract BeaconRecoveryAccrueTest is Base {
 
     function test_setBeacon_OutgoingBeaconReadable_IdleIntervalBlendsTowardOutgoing() public {
         IFunding newFunding = new IndexAndEmaFunding();
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setFundingModule(newFunding);
 
         skip(EMA_WINDOW);
 
         IBeacon newBeacon = new FixedBeacon(75 * Q96);
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setBeacon(newBeacon);
 
         assertEq(perp.rates().fundingPerDay, int88(75 * 1e12 + 50));
@@ -495,7 +495,7 @@ contract BeaconRecoveryAccrueTest is Base {
         skip(EMA_WINDOW);
 
         IBeacon newBeacon = new FixedBeacon(75 * Q96);
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setBeacon(newBeacon);
 
         PricePair memory emas = PerpMock(address(perp)).emas();
@@ -507,7 +507,7 @@ contract BeaconRecoveryAccrueTest is Base {
 
     function test_setEmaWindow_SettlesElapsedIntervalUnderOldWindow() public {
         IFunding newFunding = new IndexAndEmaFunding();
-        vm.startPrank(address(marketGovernor));
+        vm.startPrank(address(governor));
         perp.setFundingModule(newFunding);
         perp.setBeacon(new FixedBeacon(75 * Q96));
         vm.stopPrank();
@@ -529,13 +529,13 @@ contract BeaconRecoveryAccrueTest is Base {
     function _installSettableFunding(int88 rate) internal returns (SettableFunding newFunding) {
         newFunding = new SettableFunding();
         newFunding.setRate(rate);
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setFundingModule(newFunding);
     }
 
     function _installToggleBeacon(uint256 index) internal returns (ToggleBeacon beacon) {
         beacon = new ToggleBeacon(index);
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setBeacon(beacon);
     }
 

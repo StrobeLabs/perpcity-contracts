@@ -52,7 +52,7 @@ contract LiquidationShortfallTest is Base {
         address owner;
         uint256 ownerBalance;
         uint256 recipientBalance;
-        uint256 marketBalance;
+        uint256 perpBalance;
         int256 equity;
         uint256 deficit;
         uint256 insurance;
@@ -259,44 +259,44 @@ contract LiquidationShortfallTest is Base {
 
     // Helpers
 
-    function openMakerAt(Perp market, int24 tickLower, int24 tickUpper, uint128 liquidity) internal {
+    function openMakerAt(Perp _perp, int24 tickLower, int24 tickUpper, uint128 liquidity) internal {
         OpenMakerParams memory params = maker1Params();
         (params.tickLower, params.tickUpper, params.liquidity) = (tickLower, tickUpper, liquidity);
-        openMaker(market, params);
+        openMaker(_perp, params);
     }
 
-    function openShort(Perp market) internal returns (uint256 shortId) {
+    function openShort(Perp _perp) internal returns (uint256 shortId) {
         OpenTakerParams memory params = taker2Params();
         params.perpDelta = SHORT_SIZE;
         params.maxTotalFee = boundUSwapFee(SHORT_SIZE);
-        shortId = openTaker(market, params);
+        shortId = openTaker(_perp, params);
     }
 
-    function openBook(Perp market) internal returns (uint256 shortId) {
-        openMakerAt(market, BELOW_TICK_LOWER, BELOW_TICK_UPPER, BELOW_LIQUIDITY);
-        shortId = openShort(market);
+    function openBook(Perp _perp) internal returns (uint256 shortId) {
+        openMakerAt(_perp, BELOW_TICK_LOWER, BELOW_TICK_UPPER, BELOW_LIQUIDITY);
+        shortId = openShort(_perp);
     }
 
     /// @dev Index +50% for a week: the short's settled margin and equity go negative.
-    function drain(Perp market) internal {
-        moveIndexAndSettle(market, INITIAL_INDEX * 3 / 2, 1 weeks);
+    function drain(Perp _perp) internal {
+        moveIndexAndSettle(_perp, INITIAL_INDEX * 3 / 2, 1 weeks);
     }
 
-    function liquidateFull(Perp market, uint256 posId) internal returns (Vm.Log[] memory logs) {
+    function liquidateFull(Perp _perp, uint256 posId) internal returns (Vm.Log[] memory logs) {
         WriteOffExpected memory e;
-        e.preview = market.previewPosition(posId);
-        e.position = market.positions(posId);
-        e.solvency = market.solvencyState();
-        e.fund = market.feeFund();
+        e.preview = _perp.previewPosition(posId);
+        e.position = _perp.positions(posId);
+        e.solvency = _perp.solvencyState();
+        e.fund = _perp.feeFund();
         assertEq(e.solvency.badDebt, 0);
-        e.owner = market.positionOwner(posId);
+        e.owner = _perp.positionOwner(posId);
         e.ownerBalance = USDC.balanceOf(e.owner);
         e.recipientBalance = USDC.balanceOf(users.liquidationFeeRecipient);
-        e.marketBalance = USDC.balanceOf(address(market));
+        e.perpBalance = USDC.balanceOf(address(_perp));
         uint256 snapshot = vm.snapshotState();
         vm.recordLogs();
         vm.prank(users.liquidator);
-        market.liquidateTaker(posId, users.liquidationFeeRecipient, SIZE);
+        _perp.liquidateTaker(posId, users.liquidationFeeRecipient, SIZE);
         logs = vm.getRecordedLogs();
         e.swap = swapResultFromTakerClosed(logs);
         vm.revertToState(snapshot);
@@ -312,44 +312,44 @@ contract LiquidationShortfallTest is Base {
         e.payout = e.equity > 0 ? uint256(e.equity) - e.reward : 0;
         e.total = uint256(e.solvency.totalMargin) + e.covered - e.swap.feeFundFeeAmt - e.preview.pendingReserveUtil;
         if (e.preview.pendingReserveUtil != 0) {
-            vm.expectEmit(address(market));
+            vm.expectEmit(address(_perp));
             emit IPerp.UtilizationReserveRealized(posId, e.preview.pendingReserveUtil, 0, e.preview.pendingReserveUtil);
         }
         if (e.deficit != 0) {
-            vm.expectEmit(address(market));
+            vm.expectEmit(address(_perp));
             emit IPerp.BadDebtAccounted(e.deficit, e.covered, e.insurance - e.covered, uint128(e.deficit - e.covered));
         }
-        vm.expectEmit(address(market));
+        vm.expectEmit(address(_perp));
         emit IPerp.MarginTransferred(-(e.payout).toInt128(), uint128(e.total - e.payout));
-        vm.expectEmit(address(market));
+        vm.expectEmit(address(_perp));
         emit IPerp.TakerClosed(
             posId, e.owner, 0, e.swap, e.preview.pendingFunding, e.preview.pendingUtil, e.position.delta, 0, 0
         );
-        vm.expectEmit(address(market));
+        vm.expectEmit(address(_perp));
         emit IPerp.TakerLiquidated(posId, users.liquidationFeeRecipient, SIZE, e.reward);
-        vm.expectEmit(address(market));
+        vm.expectEmit(address(_perp));
         emit IPerp.MarginTransferred(-(e.reward).toInt128(), uint128(e.total - e.payout - e.reward));
-        vm.expectEmit(address(market));
+        vm.expectEmit(address(_perp));
         emit IPerp.PositionOwnerUpdated(posId, e.owner, address(0));
         vm.prank(users.liquidator);
-        market.liquidateTaker(posId, users.liquidationFeeRecipient, SIZE);
+        _perp.liquidateTaker(posId, users.liquidationFeeRecipient, SIZE);
         Position memory empty;
-        assertEq(abi.encode(market.positions(posId)), abi.encode(empty));
-        assertEq(abi.encode(market.takerDetails(posId)), abi.encode(Taker(0, 0)));
-        assertEq(market.positionOwner(posId), address(0));
-        assertEq(market.solvencyState().badDebt, e.deficit - e.covered);
-        assertEq(market.solvencyState().totalMargin, e.total - e.payout - e.reward);
-        assertEq(market.feeFund().insurance, e.insurance - e.covered);
-        assertEq(market.feeFund().protocolFees, e.fund.protocolFees + e.swap.protocolFeeAmt);
-        assertEq(market.feeFund().creatorFees, e.fund.creatorFees + e.swap.creatorFeeAmt);
+        assertEq(abi.encode(_perp.positions(posId)), abi.encode(empty));
+        assertEq(abi.encode(_perp.takerDetails(posId)), abi.encode(Taker(0, 0)));
+        assertEq(_perp.positionOwner(posId), address(0));
+        assertEq(_perp.solvencyState().badDebt, e.deficit - e.covered);
+        assertEq(_perp.solvencyState().totalMargin, e.total - e.payout - e.reward);
+        assertEq(_perp.feeFund().insurance, e.insurance - e.covered);
+        assertEq(_perp.feeFund().protocolFees, e.fund.protocolFees + e.swap.protocolFeeAmt);
+        assertEq(_perp.feeFund().creatorFees, e.fund.creatorFees + e.swap.creatorFeeAmt);
         assertEq(USDC.balanceOf(e.owner), e.ownerBalance + e.payout);
         assertEq(USDC.balanceOf(users.liquidationFeeRecipient), e.recipientBalance + e.reward);
-        assertEq(USDC.balanceOf(address(market)), e.marketBalance - e.payout - e.reward);
+        assertEq(USDC.balanceOf(address(_perp)), e.perpBalance - e.payout - e.reward);
     }
 
-    function accountedDeficit(Perp market, Vm.Log[] memory logs) internal pure returns (uint256 deficit) {
+    function accountedDeficit(Perp _perp, Vm.Log[] memory logs) internal pure returns (uint256 deficit) {
         for (uint256 i = 0; i < logs.length; i++) {
-            if (logs[i].emitter == address(market) && logs[i].topics[0] == IPerp.BadDebtAccounted.selector) {
+            if (logs[i].emitter == address(_perp) && logs[i].topics[0] == IPerp.BadDebtAccounted.selector) {
                 (deficit,,,) = abi.decode(logs[i].data, (uint256, uint256, uint256, uint128));
             }
         }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {UtilizationMarketBase} from "./UtilizationMarketBase.sol";
+import {UtilizationPerpBase} from "./UtilizationPerpBase.sol";
 import "src/libraries/Structs.sol";
 import "src/libraries/Constants.sol";
 import {IFees} from "src/interfaces/modules/IFees.sol";
@@ -32,7 +32,7 @@ contract UtilizationProbeFees is IFees {
 
 /// @dev Utilization is private to PerpLogic, so these tests observe it through the rates every action caches. Each
 /// side's bucket must be floor(oi * 1e6 / capacity), clamped to 1e6, with zero capacity at 1e6.
-abstract contract UtilizationPrecisionBase is UtilizationMarketBase {
+abstract contract UtilizationPrecisionBase is UtilizationPerpBase {
     uint128 internal constant LIQUIDITY = 3_350_000_000;
 
     PriceImpact internal band;
@@ -44,11 +44,11 @@ abstract contract UtilizationPrecisionBase is UtilizationMarketBase {
     }
 
     function _maker() internal {
-        perp.openMaker(makerParams(address(this), 1000e6, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, LIQUIDITY));
+        openMaker(makerParams(users.maker1, 1000e6, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, LIQUIDITY));
     }
 
     function _taker(int256 perpDelta) internal {
-        perp.openTaker(takerParams(address(this), 1000e6, perpDelta, type(uint256).max));
+        openTaker(takerParams(users.taker1, 1000e6, perpDelta, type(uint256).max));
     }
 
     /// @dev The rule: floor to the 1e6 bucket, clamp at 1e6, and treat zero capacity as full utilization.

@@ -30,7 +30,7 @@ abstract contract LpFeeGrowthTestBase is Base {
     uint256 internal replayCharged;
     uint256 internal replaySwaps;
 
-    function createFullLpFeeMarket() internal {
+    function createFullLpFeePerp() internal {
         vm.prank(users.owner);
         protocolFeeManager.setProtocolFee(0);
         Modules memory m = modules;
@@ -83,8 +83,8 @@ abstract contract LpFeeGrowthTestBase is Base {
         return lpFeeCharged;
     }
 
-    function setUpReplayMarket() internal {
-        createFullLpFeeMarket();
+    function setUpReplayPerp() internal {
+        createFullLpFeePerp();
         for (uint256 i; i < 3; ++i) {
             (replayMakers[i],) = openFundedMaker(perp, 400e6, replayLowers[i], replayUppers[i], replayLiquidities[i]);
         }

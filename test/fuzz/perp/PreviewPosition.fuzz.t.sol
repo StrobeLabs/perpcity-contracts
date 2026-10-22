@@ -17,7 +17,7 @@ contract PreviewPositionFuzzTest is BaseFuzz, PreviewValuationBase {
         int64[3] memory trades,
         uint16 removeBps
     ) public {
-        createValuationMarket();
+        createValuationPerp();
         int24 tickLower = int24(int256(uint256(bound(lowerSeed, 0, 200)))) * 30 + 36000;
         int24 tickUpper = tickLower + int24(int256(uint256(bound(widthSeed, 1, 100)))) * 30;
         liquidity = uint64(bound(liquidity, 1e7, 2e9));

@@ -16,7 +16,7 @@ contract LpFeeGrowthFuzzTest is BaseFuzz, LpFeeGrowthTestBase {
     ) public {
         // Without a price-impact band, the capacity cap alone keeps every swap fillable.
         modules.priceImpact = new WidePriceImpact();
-        setUpReplayMarket();
+        setUpReplayPerp();
         uint256 timestamp = block.timestamp;
         for (uint256 i; i < 8; ++i) {
             timestamp += bound(elapsed[i], 0, 6 hours);

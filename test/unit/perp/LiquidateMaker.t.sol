@@ -154,7 +154,7 @@ contract LiquidateMakerTest is Base {
         assertLt(expectedDelta.amount0(), 0, "fixture leaves a short residual");
         expectedOi.short += uint128(expectedDelta.amount0().abs());
         uint128 totalMarginBefore = perp.solvencyState().totalMargin;
-        uint256 marketBefore = USDC.balanceOf(address(perp));
+        uint256 perpBefore = USDC.balanceOf(address(perp));
         uint256 recipientBefore = USDC.balanceOf(users.liquidationFeeRecipient);
         uint256 liquidatorBefore = USDC.balanceOf(users.liquidator);
         uint256 ownerBefore = USDC.balanceOf(users.maker1);
@@ -203,7 +203,7 @@ contract LiquidateMakerTest is Base {
         assertEq(abi.encode(perp.feeFund()), abi.encode(feeFundBefore));
         assertEq(perp.solvencyState().badDebt, 0);
         assertEq(perp.solvencyState().totalMargin, totalMarginBefore - preview.payableLiqFee);
-        assertEq(USDC.balanceOf(address(perp)), marketBefore - preview.payableLiqFee);
+        assertEq(USDC.balanceOf(address(perp)), perpBefore - preview.payableLiqFee);
         assertEq(USDC.balanceOf(users.liquidationFeeRecipient), recipientBefore + preview.payableLiqFee);
         assertEq(USDC.balanceOf(users.liquidator), liquidatorBefore);
         assertEq(USDC.balanceOf(users.maker1), ownerBefore);
@@ -231,7 +231,7 @@ contract LiquidateMakerTest is Base {
         uint128 debtBefore = perp.solvencyState().badDebt;
         uint80 insuranceBefore = perp.feeFund().insurance;
         uint256 recipientBefore = USDC.balanceOf(users.liquidationFeeRecipient);
-        uint256 marketBefore = USDC.balanceOf(address(perp));
+        uint256 perpBefore = USDC.balanceOf(address(perp));
         uint128 totalMarginBefore = perp.solvencyState().totalMargin;
         OpenInterest memory beforeOi = perp.openInterest();
         Cumulatives memory cumls = perp.cumulatives();
@@ -271,7 +271,7 @@ contract LiquidateMakerTest is Base {
         assertEq(perp.solvencyState().badDebt, debtBefore, "conversion must defer debt recognition to the taker close");
         assertEq(perp.feeFund().insurance, insuranceBefore);
         assertEq(USDC.balanceOf(users.liquidationFeeRecipient), recipientBefore);
-        assertEq(USDC.balanceOf(address(perp)), marketBefore);
+        assertEq(USDC.balanceOf(address(perp)), perpBefore);
         assertEq(perp.solvencyState().totalMargin, totalMarginBefore);
         assertEq(converted.lastCumlFundingX96, cumls.fundingX96);
         assertEq(perp.openInterest().long, beforeOi.long);
@@ -353,7 +353,7 @@ contract LiquidateMakerTest is Base {
         PhysicalCapacity memory physicalBefore = PerpMock(address(perp)).rawPhysicalCapacity();
         OpenInterest memory oiBefore = perp.openInterest();
         uint128 totalMarginBefore = perp.solvencyState().totalMargin;
-        uint256 marketBefore = USDC.balanceOf(address(perp));
+        uint256 perpBefore = USDC.balanceOf(address(perp));
         uint256 recipientBefore = USDC.balanceOf(users.liquidationFeeRecipient);
         uint256 ownerBefore = USDC.balanceOf(users.maker1);
         uint256 liquidatorBefore = USDC.balanceOf(users.liquidator);
@@ -397,7 +397,7 @@ contract LiquidateMakerTest is Base {
         assertEq(abi.encode(perp.openInterest()), abi.encode(oiBefore));
         _assertRemovalLedgers(perp, beforeMaker, removedLiquidity, removed, fundingBefore, physicalBefore);
         assertEq(perp.solvencyState().totalMargin, totalMarginBefore - fee);
-        assertEq(USDC.balanceOf(address(perp)), marketBefore - fee);
+        assertEq(USDC.balanceOf(address(perp)), perpBefore - fee);
         assertEq(USDC.balanceOf(users.liquidationFeeRecipient), recipientBefore + fee);
         assertEq(USDC.balanceOf(users.maker1), ownerBefore);
         assertEq(USDC.balanceOf(users.liquidator), liquidatorBefore);
@@ -588,7 +588,7 @@ contract LiquidateMakerTest is Base {
         uint128 totalMarginBefore = targetPerp.solvencyState().totalMargin;
         uint256 ownerBefore = USDC.balanceOf(users.maker1);
         uint256 recipientBefore = USDC.balanceOf(users.liquidationFeeRecipient);
-        uint256 marketBefore = USDC.balanceOf(address(targetPerp));
+        uint256 perpBefore = USDC.balanceOf(address(targetPerp));
 
         vm.expectEmit(address(targetPerp));
         emit IPerp.PhysicalCapacityUpdated(_removalPhysical(targetPerp, maker, maker.liquidity));
@@ -635,7 +635,7 @@ contract LiquidateMakerTest is Base {
         assertEq(targetPerp.solvencyState().totalMargin, totalMarginBefore - uint256(preview.equity));
         assertEq(USDC.balanceOf(users.maker1), ownerBefore + ownerPayout);
         assertEq(USDC.balanceOf(users.liquidationFeeRecipient), recipientBefore + preview.payableLiqFee);
-        assertEq(USDC.balanceOf(address(targetPerp)), marketBefore - uint256(preview.equity));
+        assertEq(USDC.balanceOf(address(targetPerp)), perpBefore - uint256(preview.equity));
         assertEq(targetPerp.positionOwner(posId), address(0));
     }
 
@@ -715,7 +715,7 @@ contract LiquidateMakerTest is Base {
         _openLongResidualLiquidatableMaker();
 
         FlatMarginRatios highMakerLiq = new FlatMarginRatios(1e6, 0.999999e6, 0.8e6, 0.1e6, 0.05e6, 0.02e6);
-        vm.prank(address(marketGovernor));
+        vm.prank(address(governor));
         perp.setMarginRatiosModule(highMakerLiq);
         updateBeacon(MAX_INDEX_X96);
         assertTrue(perp.previewPosition(posIds.maker1).liquidatable, "high-mark maker must be liquidatable");
@@ -816,7 +816,7 @@ contract LiquidateMakerTest is Base {
         FeeFund memory feesBefore = perp.feeFund();
         uint256 owner = USDC.balanceOf(users.maker1);
         uint256 recipient = USDC.balanceOf(users.liquidationFeeRecipient);
-        uint256 market = USDC.balanceOf(address(perp));
+        uint256 perpBalance = USDC.balanceOf(address(perp));
         vm.expectEmit(address(perp));
         emit IPerp.BadDebtAccounted(1, 0, feesBefore.insurance, before.badDebt + 1);
         vm.expectEmit(address(perp));
@@ -841,7 +841,7 @@ contract LiquidateMakerTest is Base {
         assertEq(perp.positionOwner(id), address(0));
         assertEq(USDC.balanceOf(users.maker1), owner);
         assertEq(USDC.balanceOf(users.liquidationFeeRecipient), recipient);
-        assertEq(USDC.balanceOf(address(perp)), market);
+        assertEq(USDC.balanceOf(address(perp)), perpBalance);
     }
 
     // Helpers
@@ -887,13 +887,13 @@ contract LiquidateMakerTest is Base {
         int256 cap = pv.settledMargin + pnl - int256(value.fullMulDivUp(liqMr, E6));
         fee = PerpLogic.capLiqFee(nominal, cap);
         uint256 recipientBefore = USDC.balanceOf(users.liquidationFeeRecipient);
-        uint256 marketBefore = USDC.balanceOf(address(perp));
+        uint256 perpBefore = USDC.balanceOf(address(perp));
         vm.expectEmit(address(perp));
         emit IPerp.MakerLiquidated(posId, users.liquidationFeeRecipient, liquidityAmount, fee);
         vm.prank(users.liquidator);
         perp.liquidateMaker(posId, users.liquidationFeeRecipient, liquidityAmount);
         assertEq(USDC.balanceOf(users.liquidationFeeRecipient), recipientBefore + fee);
-        assertEq(USDC.balanceOf(address(perp)), marketBefore - fee);
+        assertEq(USDC.balanceOf(address(perp)), perpBefore - fee);
     }
 
     /// @dev Creates a liquidatable maker with a long residual and remaining USD inventory.
@@ -1000,28 +1000,24 @@ contract LiquidateMakerTest is Base {
         ratios.setMakerMarginRatios(health + 2, health + (belowThreshold ? 1 : 0), health - 1);
     }
 
-    function _removedPrincipal(Perp market, Maker memory maker, uint128 liquidity)
-        internal
-        view
-        returns (BalanceDelta)
-    {
-        (, uint160 sqrtPrice,,) = market.poolState();
+    function _removedPrincipal(Perp _perp, Maker memory maker, uint128 liquidity) internal view returns (BalanceDelta) {
+        (, uint160 sqrtPrice,,) = _perp.poolState();
         return removeLiquidityDelta(maker.tickLower, maker.tickUpper, liquidity, sqrtPrice);
     }
 
     // Check that this action applies the shared liquidity-accounting helpers to the exact removed inventory.
     function _assertRemovalLedgers(
-        Perp market,
+        Perp _perp,
         Maker memory maker,
         uint128 liquidity,
         BalanceDelta removed,
         FundingState memory fundingBefore,
         PhysicalCapacity memory physicalBefore
     ) internal view {
-        (, uint160 sqrtPrice,,) = market.poolState();
+        (, uint160 sqrtPrice,,) = _perp.poolState();
         uint160 sqrtLower = TickMath.getSqrtPriceAtTick(maker.tickLower);
         uint160 sqrtUpper = TickMath.getSqrtPriceAtTick(maker.tickUpper);
-        FundingState memory afterFunding = market.fundingState();
+        FundingState memory afterFunding = _perp.fundingState();
         assertEq(afterFunding.baseX96, fundingBefore.baseX96 + int256(removed.amount0()) * INT_Q96);
         assertEq(
             afterFunding.inventoryX96,
@@ -1030,7 +1026,7 @@ contract LiquidateMakerTest is Base {
         );
         assertEq(afterFunding.makerLiquidity, fundingBefore.makerLiquidity - liquidity);
         (uint256 aboveX64, uint256 belowX64) = PerpLogic.calcCapacityX64(sqrtPrice, sqrtLower, sqrtUpper, liquidity);
-        PhysicalCapacity memory afterPhysical = PerpMock(address(market)).rawPhysicalCapacity();
+        PhysicalCapacity memory afterPhysical = PerpMock(address(_perp)).rawPhysicalCapacity();
         assertEq(
             afterPhysical.longCloseX64,
             afterFunding.makerLiquidity == 0 ? 0 : physicalBefore.longCloseX64.zeroFloorSub(belowX64)
@@ -1041,29 +1037,29 @@ contract LiquidateMakerTest is Base {
         );
     }
 
-    function _removalPhysical(Perp market, Maker memory maker, uint128 liquidity)
+    function _removalPhysical(Perp _perp, Maker memory maker, uint128 liquidity)
         internal
         view
         returns (PhysicalCapacity memory raw)
     {
-        if (market.fundingState().makerLiquidity == liquidity) return PhysicalCapacity(0, 0);
-        (, uint160 sqrtPrice,,) = market.poolState();
-        raw = PerpMock(address(market)).rawPhysicalCapacity();
+        if (_perp.fundingState().makerLiquidity == liquidity) return PhysicalCapacity(0, 0);
+        (, uint160 sqrtPrice,,) = _perp.poolState();
+        raw = PerpMock(address(_perp)).rawPhysicalCapacity();
         PhysicalCapacity memory contribution =
             physicalCapacityX64(maker.tickLower, maker.tickUpper, liquidity, sqrtPrice);
         raw.longCloseX64 = raw.longCloseX64.zeroFloorSub(contribution.longCloseX64);
         raw.shortCloseX64 = raw.shortCloseX64.zeroFloorSub(contribution.shortCloseX64);
     }
 
-    function _conversionCap(Perp market, uint256 id, PositionPreview memory pv)
+    function _conversionCap(Perp _perp, uint256 id, PositionPreview memory pv)
         internal
         view
         returns (ConversionCap memory expected)
     {
-        Maker memory maker = market.makerDetails(id);
-        BalanceDelta residual = market.positions(id).delta + _removedPrincipal(market, maker, maker.liquidity);
+        Maker memory maker = _perp.makerDetails(id);
+        BalanceDelta residual = _perp.positions(id).delta + _removedPrincipal(_perp, maker, maker.liquidity);
         (uint256 value, int256 pnl) = PerpLogic.valPnl(residual, pv.markPrice);
-        (, uint24 liqMr,) = market.modules().marginRatios.takerMarginRatios();
+        (, uint24 liqMr,) = _perp.modules().marginRatios.takerMarginRatios();
         expected.buffer = value.fullMulDivUp(liqMr, E6);
         expected.fee = PerpLogic.capLiqFee(pv.nominalLiqFee, pv.settledMargin + pnl - int256(expected.buffer));
     }

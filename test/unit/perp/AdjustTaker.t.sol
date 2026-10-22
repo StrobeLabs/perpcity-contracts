@@ -47,7 +47,7 @@ contract AdjustTakerTest is Base {
         uint256 payout;
         uint256 payoutHaircut;
         uint256 wallet;
-        uint256 market;
+        uint256 perpBalance;
     }
 
     function setUp() public override {
@@ -169,26 +169,26 @@ contract AdjustTakerTest is Base {
     function test_adjustTaker_Reverts_NegativeEquityOnFullClose() public {
         Modules memory m = modules;
         m.priceImpact = new WidePriceImpact();
-        Perp market = createPerp(m);
-        openMaker(market, maker1Params());
-        uint256 posId = openTaker(market, taker1Params());
+        Perp widePerp = createPerp(m);
+        openMaker(widePerp, maker1Params());
+        uint256 posId = openTaker(widePerp, taker1Params());
 
         updateBeacon(INITIAL_INDEX * 1 / 2);
-        market.touch();
+        widePerp.touch();
 
         // Allow EMAs to update
         skip(1 hours);
-        market.touch();
+        widePerp.touch();
 
         skip(2 weeks); // taker pays funding over time
-        assertLt(market.previewPosition(posId).settledMargin, 0);
+        assertLt(widePerp.previewPosition(posId).settledMargin, 0);
 
         AdjustTakerParams memory adjustTaker1Params =
             adjustTakerParams(posId, 0, -TAKER_1_PERP_DELTA, false, MIN_AMT1_OUT);
 
         vm.expectRevert(Errors.NegativeEquity.selector);
         vm.prank(users.taker1);
-        market.adjustTaker(adjustTaker1Params);
+        widePerp.adjustTaker(adjustTaker1Params);
     }
 
     function test_adjustTaker_Reverts_MarginTooLow_WhenClosingAlsoWithdrawsBelowMinimum() public {
@@ -369,7 +369,7 @@ contract AdjustTakerTest is Base {
         SolvencyState memory solvencyBefore = perp.solvencyState();
         FeeFund memory fundBefore = perp.feeFund();
         uint256 holderBefore = USDC.balanceOf(holder);
-        uint256 marketBefore = USDC.balanceOf(address(perp));
+        uint256 perpBefore = USDC.balanceOf(address(perp));
 
         PhysicalCapacity memory physical = PerpMock(address(perp)).rawPhysicalCapacity();
         if (perpDelta != 0) {
@@ -499,7 +499,7 @@ contract AdjustTakerTest is Base {
         assertEq(perp.fundingState().makerLiquidity, fundedBefore.makerLiquidity);
         assertEq(perp.fundingState().inventoryX96, inventoryAfter);
         assertEq(int256(USDC.balanceOf(holder)), int256(holderBefore) - marginDelta + int256(payout));
-        assertEq(int256(USDC.balanceOf(address(perp))), int256(marketBefore) + marginDelta - int256(payout));
+        assertEq(int256(USDC.balanceOf(address(perp))), int256(perpBefore) + marginDelta - int256(payout));
         assertEq(
             int256(uint256(perp.solvencyState().totalMargin)),
             int256(uint256(solvencyBefore.totalMargin)) + marginDelta
@@ -519,17 +519,17 @@ contract AdjustTakerTest is Base {
     }
 
     function _assertBadDebtAdjustment(int128 marginDelta, bool close) internal {
-        (Perp market, uint256 id,) = createHighFeePerpWithBadDebt();
+        (Perp highFeePerp, uint256 id,) = createHighFeePerpWithBadDebt();
         BadDebtAdjustment memory e;
-        e.position = market.positions(id);
-        e.preview = market.previewPosition(id);
-        e.solvency = market.solvencyState();
-        e.fees = market.feeFund();
+        e.position = highFeePerp.positions(id);
+        e.preview = highFeePerp.previewPosition(id);
+        e.solvency = highFeePerp.solvencyState();
+        e.fees = highFeePerp.feeFund();
         e.wallet = USDC.balanceOf(users.taker2);
-        e.market = USDC.balanceOf(address(market));
+        e.perpBalance = USDC.balanceOf(address(highFeePerp));
         int256 delta = close ? -int256(e.position.delta.amount0()) : TAKER_2_PERP_DELTA;
         e.swap = TakerActionExpected.swap(
-            market, delta, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, PROTOCOL_FEE, 0.05e6, 0.001e6, 0.01e6
+            highFeePerp, delta, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, PROTOCOL_FEE, 0.05e6, 0.001e6, 0.01e6
         );
         e.nonInsurance = e.swap.creatorFeeAmt + e.swap.protocolFeeAmt;
         e.margin = e.solvency.totalMargin + (marginDelta > 0 ? uint128(marginDelta) : 0);
@@ -546,32 +546,32 @@ contract AdjustTakerTest is Base {
         e.margin -= e.swap.feeFundFeeAmt + e.reserveCredit;
         e.position.delta = e.position.delta + e.swap.delta;
         e.position.margin = uint256(e.preview.settledMargin + marginDelta - e.swap.totalFeeAmt).toUint128();
-        e.position.lastCumlFundingX96 = market.cumulatives().fundingX96;
+        e.position.lastCumlFundingX96 = highFeePerp.cumulatives().fundingX96;
         e.payout = close
             ? uint256(int256(uint256(e.position.margin)) + e.position.delta.amount1())
             : (marginDelta < 0 ? uint128(-marginDelta) : 0);
         if (e.payout != 0) e.payoutHaircut = e.payout.fullMulDivUp(e.debt, e.margin + e.debt).min(e.debt);
         if (marginDelta > 0) {
-            vm.expectEmit(address(market));
+            vm.expectEmit(address(highFeePerp));
             emit IPerp.MarginTransferred(marginDelta, e.solvency.totalMargin + uint128(marginDelta));
         }
-        vm.expectEmit(address(market));
+        vm.expectEmit(address(highFeePerp));
         emit IPerp.LossSocialized(e.nonInsurance, e.swapHaircut, e.solvency.badDebt - uint128(e.swapHaircut));
         if (e.preview.pendingReserveUtil != 0) {
-            vm.expectEmit(address(market));
+            vm.expectEmit(address(highFeePerp));
             emit IPerp.UtilizationReserveRealized(id, e.preview.pendingReserveUtil, e.reserveRepay, e.reserveCredit);
         }
-        vm.expectEmit(address(market));
+        vm.expectEmit(address(highFeePerp));
         emit IPerp.SwapFeesRemovedFromMargin(e.swap.feeFundFeeAmt, uint128(e.margin + e.reserveCredit));
         if (e.reserveCredit != 0) {
-            vm.expectEmit(address(market));
+            vm.expectEmit(address(highFeePerp));
             emit IPerp.UtilizationReserveRemovedFromMargin(e.reserveCredit, uint128(e.margin));
         }
         if (e.payout != 0) {
-            vm.expectEmit(address(market));
+            vm.expectEmit(address(highFeePerp));
             emit IPerp.LossSocialized(e.payout, e.payoutHaircut, uint128(e.debt - e.payoutHaircut));
         }
-        vm.expectEmit(address(market));
+        vm.expectEmit(address(highFeePerp));
         if (close) {
             emit IPerp.TakerClosed(
                 id,
@@ -600,25 +600,26 @@ contract AdjustTakerTest is Base {
         AdjustTakerParams memory params = adjustTakerParams(id, marginDelta, delta);
         params.maxTotalFee = type(uint256).max;
         vm.prank(users.taker2);
-        market.adjustTaker(params);
+        highFeePerp.adjustTaker(params);
         if (close) {
             Position memory empty;
-            assertEq(abi.encode(market.positions(id)), abi.encode(empty));
-            assertEq(market.positionOwner(id), address(0));
+            assertEq(abi.encode(highFeePerp.positions(id)), abi.encode(empty));
+            assertEq(highFeePerp.positionOwner(id), address(0));
         } else {
-            assertEq(abi.encode(market.positions(id)), abi.encode(e.position));
+            assertEq(abi.encode(highFeePerp.positions(id)), abi.encode(e.position));
         }
-        assertEq(market.solvencyState().badDebt, e.debt - e.payoutHaircut);
-        assertEq(market.solvencyState().totalMargin, e.margin - e.payout + e.payoutHaircut);
+        assertEq(highFeePerp.solvencyState().badDebt, e.debt - e.payoutHaircut);
+        assertEq(highFeePerp.solvencyState().totalMargin, e.margin - e.payout + e.payoutHaircut);
         uint256 protocolCredit = remaining.fullMulDiv(e.swap.protocolFeeAmt, e.nonInsurance);
-        assertEq(market.feeFund().protocolFees, e.fees.protocolFees + protocolCredit);
-        assertEq(market.feeFund().creatorFees, e.fees.creatorFees + remaining - protocolCredit);
+        assertEq(highFeePerp.feeFund().protocolFees, e.fees.protocolFees + protocolCredit);
+        assertEq(highFeePerp.feeFund().creatorFees, e.fees.creatorFees + remaining - protocolCredit);
         assertEq(
-            market.feeFund().insurance, e.fees.insurance + e.swap.insuranceFeeAmt - e.insuranceRepay + e.reserveCredit
+            highFeePerp.feeFund().insurance,
+            e.fees.insurance + e.swap.insuranceFeeAmt - e.insuranceRepay + e.reserveCredit
         );
         uint256 deposit = marginDelta > 0 ? uint128(marginDelta) : 0;
         assertEq(USDC.balanceOf(users.taker2), e.wallet - deposit + e.payout - e.payoutHaircut);
-        assertEq(USDC.balanceOf(address(market)), e.market + deposit - e.payout + e.payoutHaircut);
+        assertEq(USDC.balanceOf(address(highFeePerp)), e.perpBalance + deposit - e.payout + e.payoutHaircut);
     }
 }
 

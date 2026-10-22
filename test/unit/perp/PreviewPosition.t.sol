@@ -84,7 +84,7 @@ contract PreviewPositionTest is PreviewValuationBase {
     }
 
     function test_previewPosition_ResidualShortValuedAtPerpDebt() public {
-        createValuationMarket();
+        createValuationPerp();
         uint256 posId = openValuationMaker(39300, 39600, 300e6, 50_000e6);
         for (uint256 i; i < 6; ++i) {
             openValuationTaker(3e6);
@@ -100,7 +100,7 @@ contract PreviewPositionTest is PreviewValuationBase {
     }
 
     function test_previewPosition_NetLongValuedAtInventoryNotional() public {
-        createValuationMarket();
+        createValuationPerp();
         uint256 posId = openValuationMaker(38400, 38700, 300e6, 50_000e6);
         for (uint256 i; i < 6; ++i) {
             openValuationTaker(-3e6);

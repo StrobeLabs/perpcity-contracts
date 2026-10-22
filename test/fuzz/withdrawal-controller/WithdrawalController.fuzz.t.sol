@@ -2,23 +2,18 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../../Base.sol";
-import {WithdrawalConfig} from "src/libraries/Structs.sol";
-import {WithdrawalController} from "src/WithdrawalController.sol";
 
+/// @dev Drives the default market's controller, pranked as the market, after the governor sets the rate limit.
 contract WithdrawalControllerFuzzTest is Base {
-    WithdrawalController internal controller;
-
     function setUp() public override {
         vm.warp(1_700_000_000);
         super.setUp();
     }
 
-    /// @dev Every controller under test is a fresh one bound to the default market, pranked as the market.
-    function newController(uint128 capacity, uint128 refill, uint48 window) internal returns (WithdrawalController c) {
-        c = new WithdrawalController();
-        c.initialize(
-            address(perp), WithdrawalConfig({capacity: capacity, refillPerSecond: refill, challengeWindow: window})
-        );
+    /// @dev Setting the limit refills the bucket first and then clamps it, so it starts full at `capacity`.
+    function setRateLimit(uint128 capacity, uint128 refill) internal {
+        vm.prank(address(governor));
+        controller.setRateLimit(capacity, refill);
     }
 
     /// @dev available never exceeds capacity, for any consume/idle/consume schedule.
@@ -29,7 +24,7 @@ contract WithdrawalControllerFuzzTest is Base {
         uint32 elapsed,
         uint128 secondPayout
     ) public {
-        controller = newController(capacity, refill, 1 days);
+        setRateLimit(capacity, refill);
 
         vm.startPrank(address(perp));
         controller.requestPayout(users.taker1, firstPayout);
@@ -44,7 +39,7 @@ contract WithdrawalControllerFuzzTest is Base {
     /// @dev The instant path fires exactly when the full amount fits; otherwise the full amount queues and
     /// no partial capacity is consumed.
     function testFuzz_instantOrQueue_FullAmountSemantics(uint128 capacity, uint128 amount) public {
-        controller = newController(capacity, 0, 1 days);
+        setRateLimit(capacity, 0);
 
         (, uint128 availableBefore,,) = controller.rateLimit();
         vm.prank(address(perp));
@@ -66,7 +61,7 @@ contract WithdrawalControllerFuzzTest is Base {
     function testFuzz_refill_LinearUntilSaturation(uint32 elapsed) public {
         uint128 capacity = 1_000_000e6;
         uint128 refill = 3e6;
-        controller = newController(capacity, refill, 1 days);
+        setRateLimit(capacity, refill);
 
         vm.startPrank(address(perp));
         controller.requestPayout(users.taker1, capacity); // drain to zero

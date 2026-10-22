@@ -12,7 +12,7 @@ contract PhysicalCapacityFuzzTest is BaseFuzz {
     // Happy paths
 
     function testFuzz_closeAllOi_afterMakerAddsAndRemovals(uint256 seed) public {
-        _createWideMarket();
+        _createWidePerp();
         // Keep the default straddling maker throughout: its depth backs all four trades even after
         // removing 90% of every additional range. At most 0.8 perps open against that baseline.
         openMaker1();
@@ -63,7 +63,7 @@ contract PhysicalCapacityFuzzTest is BaseFuzz {
         return uint256(keccak256(abi.encode(seed, tag, i)));
     }
 
-    function _createWideMarket() internal {
+    function _createWidePerp() internal {
         Modules memory m = modules;
         m.priceImpact = new WidePriceImpact();
         perp = createPerp(m);
