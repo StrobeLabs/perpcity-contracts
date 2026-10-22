@@ -29,9 +29,12 @@ from Foundry tests. Read `.github/workflows/` for the current jobs.
 - `src/libraries/`: business logic, shared storage types, constants, and errors.
 - `src/modules/` and `src/interfaces/`: market configuration and external interfaces.
 - `test/Base.sol` and `test/invariant/Setup.sol`: separate test fixtures. `test/utils/Defaults.sol` holds
-  shared constants, `users` with `createUsers()`, and maker/taker/adjustment parameter builders;
-  `test/utils/Types.sol` holds `Users` and `PosIds`. `test/mocks/PerpMock.sol` exposes test-only storage views
-  and setters; use `Base.upgradeToPerpMock` to inspect an existing market.
+  shared constants, `users` with `createUsers()`, maker/taker/adjustment parameter builders, and the named
+  module configurations (default, dynamic and production fees, default margin ratios);
+  `test/utils/Types.sol` holds `Users` and `PosIds`. Every mock lives in `test/mocks/`, one file per module
+  interface (`Fees.sol`, `Funding.sol`, `MarginRatios.sol`, `PriceImpact.sol`, `Pricing.sol`, `Beacon.sol`).
+  `test/mocks/PerpMock.sol` exposes test-only storage views and setters; use `Base.upgradeToPerpMock` to
+  inspect an existing market.
 - `test/unit/perp/Accrue.t.sol` owns accrual and refresh effects. `test/unit/libraries/` owns shared arithmetic
   and accounting branches; `test/unit/invariant/` tests the Echidna harness itself. Utilization precision
   unit/fuzz suites live in the corresponding `perp/` folders.
@@ -87,9 +90,12 @@ behaviors and configuration assumptions.
   uses in `Defaults`, and use `users` instead of new addresses for the actors it models.
 - Inspect fixtures and `lib/beacons/src/` for beacon binding and timestamp behavior. Stock Homebrew Echidna
   cannot run this harness; use the setup documented in `test/invariant/README.md`.
-- Use the `Defaults` parameter builders and `Base` liquidity-delta, exact X64 capacity, and funded-holder
-  helpers rather than duplicating fixtures or nested casts. Assert full event payloads with `expectEmit`;
-  record logs only for a snapshot-backed dry run that needs a value carried only by an event.
+- Use the `Defaults` parameter builders and constants and the `Base` liquidity-delta and exact X64 capacity
+  helpers rather than duplicating fixtures, literals or nested casts. Every actor is a `users` member with its
+  documented role (taker1 is the long, taker2 the short); label other deployed contracts with `vm.label`. Assert
+  full event payloads with `expectEmit` before the call; record logs only for a snapshot-backed dry run that
+  needs a value carried only by an event. Bound fuzz inputs instead of `vm.assume` where a range expresses the
+  constraint.
 - Test accrual effects (funding/utilization cumulatives, rates and EMAs) only in `Accrue.t.sol`; entry-point
   suites assert their own settlement, checkpoints, accounting, custody and events. Utilization allocation
   and capacity geometry belong in the dedicated utilization suites.
