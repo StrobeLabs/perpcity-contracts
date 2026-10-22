@@ -5,9 +5,18 @@ import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
-import "src/libraries/Constants.sol";
+import {MAX_TICK, MIN_OPENING_MARGIN, MIN_TICK, Q192, Q96, TICK_SPACING, USDC} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
-import "src/libraries/Structs.sol";
+import {
+    Capacity,
+    Cumulatives,
+    FundingState,
+    Maker,
+    MakerFunding,
+    OpenMakerParams,
+    PhysicalCapacity,
+    Position
+} from "src/libraries/Structs.sol";
 
 import {Base} from "../../Base.sol";
 import {PerpMock} from "../../mocks/PerpMock.sol";

@@ -9,10 +9,38 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
-import "src/libraries/Constants.sol";
+import {
+    INT_Q96,
+    MAX_TICK,
+    MIN_OPENING_MARGIN,
+    MIN_TICK,
+    POOL_MANAGER,
+    Q192,
+    TICK_SPACING,
+    USDC
+} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
-import "src/libraries/Structs.sol";
+import {
+    BalanceDelta,
+    Capacity,
+    Cumulatives,
+    ExitRateLimit,
+    FeeFund,
+    FundingState,
+    Maker,
+    MakerFunding,
+    Modules,
+    MoveMakerParams,
+    OpenInterest,
+    OpenMakerParams,
+    PhysicalCapacity,
+    Position,
+    PositionPreview,
+    SolvencyState,
+    Taker,
+    TickInfo
+} from "src/libraries/Structs.sol";
 import {WithdrawalController} from "src/WithdrawalController.sol";
 
 import {Base} from "../../Base.sol";
@@ -26,17 +54,6 @@ import {WidePriceImpact} from "../../mocks/PriceImpact.sol";
 contract MoveMakerTest is Base {
     using SafeCastLib for *;
     using SafeTransferLib for address;
-
-    // One tick-spacing shift of maker1's range — comparable notional, distinct ticks.
-    int24 internal constant NEW_TICK_LOWER = MAKER_1_TICK_LOWER + TICK_SPACING;
-    int24 internal constant NEW_TICK_UPPER = MAKER_1_TICK_UPPER + TICK_SPACING;
-
-    // a wide range below the default price and the margin that backs it
-    int24 internal constant WIDE_TICK_LOWER = 33000;
-    uint128 internal constant WIDE_MARGIN = 1000e6;
-
-    // margin a move deposits
-    uint128 internal constant MOVE_DEPOSIT = 10e6;
 
     struct MoveExpected {
         Position position;
@@ -52,6 +69,17 @@ contract MoveMakerTest is Base {
         SolvencyState solvency;
         FeeFund fees;
     }
+
+    // One tick-spacing shift of maker1's range — comparable notional, distinct ticks.
+    int24 internal constant NEW_TICK_LOWER = MAKER_1_TICK_LOWER + TICK_SPACING;
+    int24 internal constant NEW_TICK_UPPER = MAKER_1_TICK_UPPER + TICK_SPACING;
+
+    // a wide range below the default price and the margin that backs it
+    int24 internal constant WIDE_TICK_LOWER = 33000;
+    uint128 internal constant WIDE_MARGIN = 1000e6;
+
+    // margin a move deposits
+    uint128 internal constant MOVE_DEPOSIT = 10e6;
 
     function setUp() public override {
         super.setUp();

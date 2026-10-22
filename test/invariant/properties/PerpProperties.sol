@@ -29,7 +29,21 @@ import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
-import "src/libraries/Structs.sol";
+import {
+    Capacity,
+    ClaimStatus,
+    Cumulatives,
+    FeeFund,
+    FundingState,
+    Maker,
+    OpenInterest,
+    Position,
+    PositionPreview,
+    Rates,
+    SolvencyState,
+    Taker,
+    UtilizationBand
+} from "src/libraries/Structs.sol";
 
 abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentHandler {
     using FixedPointMathLib for *;

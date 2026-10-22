@@ -9,11 +9,24 @@ import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
 import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
 import {IPricing} from "src/interfaces/modules/IPricing.sol";
-import "src/libraries/Constants.sol";
+import {E6, INT_Q96, MAX_PROTOCOL_FEE, Q96, USDC} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import {PerpLiquidationLogic} from "src/libraries/PerpLiquidationLogic.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
-import "src/libraries/Structs.sol";
+import {
+    BalanceDelta,
+    Cumulatives,
+    FeeFund,
+    FundingState,
+    Modules,
+    OpenInterest,
+    PhysicalCapacity,
+    Position,
+    PositionPreview,
+    SolvencyState,
+    SwapResult,
+    Taker
+} from "src/libraries/Structs.sol";
 import {Perp} from "src/Perp.sol";
 
 import {Base} from "test/Base.sol";
@@ -30,6 +43,13 @@ contract LiquidateTakerTest is Base {
     using SafeTransferLib for address;
     using FixedPointMathLib for *;
 
+    struct RewardHaircut {
+        uint256 fee;
+        uint256 haircut;
+        uint256 debt;
+        uint256 total;
+    }
+
     // the production-module book of `_openProductionTaker`: a deep maker2 range and a 24-perp taker
     uint128 internal constant DEEP_BOOK_MARGIN = 10_000_000e6;
     uint128 internal constant DEEP_BOOK_LIQUIDITY = 2e10;
@@ -38,13 +58,6 @@ contract LiquidateTakerTest is Base {
 
     // margin of the overmargined trades that move the pool to a target price
     uint128 internal constant MOVER_MARGIN = 100_000e6;
-
-    struct RewardHaircut {
-        uint256 fee;
-        uint256 haircut;
-        uint256 debt;
-        uint256 total;
-    }
 
     function setUp() public override {
         super.setUp();

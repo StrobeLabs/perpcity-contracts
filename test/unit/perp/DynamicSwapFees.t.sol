@@ -6,9 +6,9 @@ import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {IFees} from "src/interfaces/modules/IFees.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
-import "src/libraries/Constants.sol";
+import {E6, TICK_SPACING} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
-import "src/libraries/Structs.sol";
+import {FeeFund, Modules, OpenTakerParams, Position, PricePair, SwapResult} from "src/libraries/Structs.sol";
 import {Fees} from "src/modules/Fees.sol";
 import {Perp} from "src/Perp.sol";
 

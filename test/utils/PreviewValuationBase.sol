@@ -4,8 +4,8 @@ pragma solidity 0.8.30;
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import "src/libraries/Constants.sol";
-import "src/libraries/Structs.sol";
+import {Q96} from "src/libraries/Constants.sol";
+import {Maker, Position, PositionPreview} from "src/libraries/Structs.sol";
 
 import {Base} from "../Base.sol";
 

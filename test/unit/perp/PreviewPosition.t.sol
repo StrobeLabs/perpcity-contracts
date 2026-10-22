@@ -2,8 +2,8 @@
 pragma solidity 0.8.30;
 
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-import "src/libraries/Constants.sol";
-import "src/libraries/Structs.sol";
+import {Q96} from "src/libraries/Constants.sol";
+import {Position, PositionPreview} from "src/libraries/Structs.sol";
 
 import {PreviewValuationBase} from "../../utils/PreviewValuationBase.sol";
 import {TakerActionExpected} from "../../utils/TakerActionExpected.sol";

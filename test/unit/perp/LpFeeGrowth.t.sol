@@ -5,8 +5,8 @@ import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-import "src/libraries/Constants.sol";
-import "src/libraries/Structs.sol";
+import {E6, Q128, Q96} from "src/libraries/Constants.sol";
+import {Cumulatives, Modules, Position, PricePair, TickInfo} from "src/libraries/Structs.sol";
 
 import {PerpMock} from "../../mocks/PerpMock.sol";
 import {LpFeeGrowthTestBase} from "../../utils/LpFeeGrowthTestBase.sol";
@@ -16,8 +16,6 @@ contract LpFeeGrowthTest is LpFeeGrowthTestBase {
     using FixedPointMathLib for *;
     using SafeCastLib for uint256;
 
-    uint128 internal constant FULL_FEE_TAKER_MARGIN = 100e6;
-
     struct FeeAmts {
         uint256 creatorFee;
         uint256 insuranceFee;
@@ -25,6 +23,8 @@ contract LpFeeGrowthTest is LpFeeGrowthTestBase {
         uint256 protocolFee;
         uint128 totalFee;
     }
+
+    uint128 internal constant FULL_FEE_TAKER_MARGIN = 100e6;
 
     // Happy paths
 

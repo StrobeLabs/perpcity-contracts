@@ -4,9 +4,9 @@ pragma solidity 0.8.30;
 import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
-import "src/libraries/Constants.sol";
+import {MAX_SQRT_PRICE_X96, Q96, WAD} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
-import "src/libraries/Structs.sol";
+import {OpenTakerParams} from "src/libraries/Structs.sol";
 
 import {Base} from "../../Base.sol";
 

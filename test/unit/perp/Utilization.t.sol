@@ -7,8 +7,32 @@ import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
 import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
-import "src/libraries/Constants.sol";
-import "src/libraries/Structs.sol";
+import {
+    E6,
+    MAX_INDEX_X96,
+    MAX_SQRT_PRICE_X96,
+    MIN_INDEX_X96,
+    MIN_OPENING_MARGIN,
+    MIN_SQRT_PRICE_X96,
+    MIN_TICK,
+    POOL_MANAGER,
+    Q96,
+    TICK_SPACING,
+    USDC,
+    WAD
+} from "src/libraries/Constants.sol";
+import {
+    Capacity,
+    Modules,
+    OpenInterest,
+    Position,
+    PositionPreview,
+    PricePair,
+    Rates,
+    SolvencyState,
+    SwapResult,
+    UtilizationBand
+} from "src/libraries/Structs.sol";
 import {Fees} from "src/modules/Fees.sol";
 import {PriceImpact} from "src/modules/PriceImpact.sol";
 

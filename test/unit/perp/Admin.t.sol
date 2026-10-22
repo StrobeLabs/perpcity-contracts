@@ -2,9 +2,9 @@
 pragma solidity 0.8.30;
 
 import {IPerp} from "src/interfaces/IPerp.sol";
-import "src/libraries/Constants.sol";
+import {MAX_PROTOCOL_FEE, MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
-import "src/libraries/Structs.sol";
+import {IBeacon, IFees, IFunding, IMarginRatios, IPriceImpact, IPricing} from "src/libraries/Structs.sol";
 import {Pricing} from "src/modules/Pricing.sol";
 import {Perp} from "src/Perp.sol";
 

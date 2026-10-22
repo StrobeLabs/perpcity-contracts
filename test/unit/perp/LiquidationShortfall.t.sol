@@ -7,10 +7,19 @@ import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
-import "src/libraries/Constants.sol";
+import {Q96, TICK_SPACING, USDC} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
-import "src/libraries/Structs.sol";
+import {
+    BalanceDelta,
+    FeeFund,
+    Modules,
+    Position,
+    PositionPreview,
+    SolvencyState,
+    SwapResult,
+    Taker
+} from "src/libraries/Structs.sol";
 import {Perp} from "src/Perp.sol";
 
 import {Base} from "../../Base.sol";
@@ -23,9 +32,6 @@ contract LiquidationShortfallTest is Base {
     using SafeCastLib for *;
     using SafeTransferLib for address;
     using FixedPointMathLib for uint256;
-
-    int256 internal constant SHORT_SIZE = -0.2e6;
-    uint128 internal constant SIZE = 0.2e6;
 
     struct WriteOffExpected {
         PositionPreview preview;
@@ -45,6 +51,9 @@ contract LiquidationShortfallTest is Base {
         uint256 reward;
         uint256 total;
     }
+
+    int256 internal constant SHORT_SIZE = -0.2e6;
+    uint128 internal constant SIZE = 0.2e6;
 
     // Reverts
 

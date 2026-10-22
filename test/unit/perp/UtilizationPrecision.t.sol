@@ -2,8 +2,8 @@
 pragma solidity 0.8.30;
 
 import {UtilizationPrecisionBase} from "../../utils/UtilizationPrecisionBase.sol";
-import "src/libraries/Structs.sol";
-import "src/libraries/Constants.sol";
+import {Capacity, OpenInterest} from "src/libraries/Structs.sol";
+import {E6, WAD} from "src/libraries/Constants.sol";
 
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 

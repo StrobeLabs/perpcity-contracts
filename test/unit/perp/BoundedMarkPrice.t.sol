@@ -2,9 +2,9 @@
 pragma solidity 0.8.30;
 
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import "src/libraries/Constants.sol";
+import {Q96} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
-import "src/libraries/Structs.sol";
+import {Maker, PositionPreview} from "src/libraries/Structs.sol";
 
 import {Base} from "../../Base.sol";
 

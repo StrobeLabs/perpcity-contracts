@@ -7,10 +7,25 @@ import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
-import "src/libraries/Constants.sol";
+import {MIN_OPENING_MARGIN, Q96, USDC} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
-import "src/libraries/Structs.sol";
+import {
+    AdjustTakerParams,
+    Cumulatives,
+    FeeFund,
+    FundingState,
+    Modules,
+    OpenInterest,
+    OpenMakerParams,
+    OpenTakerParams,
+    PhysicalCapacity,
+    Position,
+    PositionPreview,
+    SolvencyState,
+    SwapResult,
+    Taker
+} from "src/libraries/Structs.sol";
 import {Perp} from "src/Perp.sol";
 
 import {Base} from "../../Base.sol";
@@ -22,12 +37,6 @@ contract AdjustTakerTest is Base {
     using SafeCastLib for *;
     using SafeTransferLib for address;
     using FixedPointMathLib for *;
-
-    // margin of the first half of the split open: enough for 0.4 perps, not for 0.8
-    uint128 internal constant SPLIT_OPEN_MARGIN = 6e6;
-
-    Position internal taker1PosBefore;
-    Position internal taker2PosBefore;
 
     enum Fold {
         None,
@@ -53,6 +62,12 @@ contract AdjustTakerTest is Base {
         uint256 wallet;
         uint256 perpBalance;
     }
+
+    // margin of the first half of the split open: enough for 0.4 perps, not for 0.8
+    uint128 internal constant SPLIT_OPEN_MARGIN = 6e6;
+
+    Position internal taker1PosBefore;
+    Position internal taker2PosBefore;
 
     function setUp() public override {
         super.setUp();

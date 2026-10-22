@@ -8,9 +8,18 @@ import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
 import {IFees} from "src/interfaces/modules/IFees.sol";
-import "src/libraries/Constants.sol";
+import {E6, Q96, USDC} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
-import "src/libraries/Structs.sol";
+import {
+    AdjustTakerParams,
+    Cumulatives,
+    Modules,
+    Position,
+    PositionPreview,
+    PricePair,
+    SwapResult,
+    Taker
+} from "src/libraries/Structs.sol";
 import {PriceImpact} from "src/modules/PriceImpact.sol";
 import {Perp} from "src/Perp.sol";
 
@@ -26,19 +35,6 @@ contract QuoteFoldTest is Base {
     using FixedPointMathLib for uint256;
     using SafeTransferLib for address;
 
-    int256 internal constant SIZE = 10e6;
-
-    // the single wide maker range of every market here, so liquidity is constant at every price the tests reach
-    int24 internal constant WIDE_TICK_LOWER = 30_000;
-    int24 internal constant WIDE_TICK_UPPER = 48_000;
-    uint128 internal constant WIDE_LIQUIDITY = 1e12;
-    uint128 internal constant WIDE_MAKER_MARGIN = 1000e6;
-
-    /// @dev Margin of the trade that moves the pool to a target price.
-    uint128 internal constant POOL_MOVER_MARGIN = 200_000e6;
-
-    PriceImpact internal impact;
-
     struct FlipExpected {
         Position position;
         SwapResult swap;
@@ -51,6 +47,19 @@ contract QuoteFoldTest is Base {
         uint256 perpBalance;
         uint256 holderBalance;
     }
+
+    int256 internal constant SIZE = 10e6;
+
+    // the single wide maker range of every market here, so liquidity is constant at every price the tests reach
+    int24 internal constant WIDE_TICK_LOWER = 30_000;
+    int24 internal constant WIDE_TICK_UPPER = 48_000;
+    uint128 internal constant WIDE_LIQUIDITY = 1e12;
+    uint128 internal constant WIDE_MAKER_MARGIN = 1000e6;
+
+    /// @dev Margin of the trade that moves the pool to a target price.
+    uint128 internal constant POOL_MOVER_MARGIN = 200_000e6;
+
+    PriceImpact internal impact;
 
     function setUp() public override {
         super.setUp();

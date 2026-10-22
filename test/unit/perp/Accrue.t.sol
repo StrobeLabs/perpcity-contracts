@@ -3,9 +3,21 @@ pragma solidity 0.8.30;
 
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
-import "src/libraries/Constants.sol";
+import {MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, ONE_DAY, Q128, Q192, Q96, WAD} from "src/libraries/Constants.sol";
 import {SignedFixedPointMathLib} from "src/libraries/SignedFixedPointMathLib.sol";
-import "src/libraries/Structs.sol";
+import {
+    Capacity,
+    Cumulatives,
+    FundingState,
+    IBeacon,
+    IFunding,
+    Modules,
+    OpenInterest,
+    OpenTakerParams,
+    PricePair,
+    Rates,
+    UtilizationBand
+} from "src/libraries/Structs.sol";
 import {PriceImpact} from "src/modules/PriceImpact.sol";
 import {Pricing} from "src/modules/Pricing.sol";
 
@@ -26,14 +38,6 @@ contract AccrueTest is Base {
     using FixedPointMathLib for uint256;
     using SignedFixedPointMathLib for int256;
 
-    // funding rate and long/short utilization fee rates (per day, WAD) the accrual fixtures cache
-    int88 internal constant FUNDING_RATE = 1e18;
-    uint64 internal constant LONG_UTIL_FEE = 0.01e18;
-    uint64 internal constant SHORT_UTIL_FEE = 0.02e18;
-
-    SettableFunding internal fixedFunding;
-    AccrualFees internal fixedFees;
-
     struct TouchExpected {
         Cumulatives cumls;
         Rates rates;
@@ -47,6 +51,14 @@ contract AccrueTest is Base {
         uint256 shortReserve;
         uint256 index;
     }
+
+    // funding rate and long/short utilization fee rates (per day, WAD) the accrual fixtures cache
+    int88 internal constant FUNDING_RATE = 1e18;
+    uint64 internal constant LONG_UTIL_FEE = 0.01e18;
+    uint64 internal constant SHORT_UTIL_FEE = 0.02e18;
+
+    SettableFunding internal fixedFunding;
+    AccrualFees internal fixedFees;
 
     function setUp() public override {
         super.setUp();

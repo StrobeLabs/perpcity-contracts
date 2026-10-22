@@ -8,9 +8,23 @@ import {PerpLogic} from "src/libraries/PerpLogic.sol";
 import {Base} from "../../Base.sol";
 import {Perp} from "src/Perp.sol";
 
-import "src/libraries/Constants.sol";
+import {E6, INT_Q96, MAX_INDEX_X96, Q96, USDC} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
-import "src/libraries/Structs.sol";
+import {
+    Cumulatives,
+    FeeFund,
+    FundingState,
+    Maker,
+    MakerFunding,
+    Modules,
+    OpenInterest,
+    PhysicalCapacity,
+    Position,
+    PositionPreview,
+    SolvencyState,
+    Taker,
+    TickInfo
+} from "src/libraries/Structs.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
@@ -32,16 +46,16 @@ contract LiquidateMakerTest is Base {
         _;
     }
 
+    struct ConversionCap {
+        uint256 fee;
+        uint256 buffer;
+    }
+
     /// @dev Each fee multiplication floors independently, allowing at most one fee atom of drift per call.
     uint256 internal constant FEE_ROUNDING_TOLERANCE_PER_CALL = 1;
 
     /// @dev V4 floors each removal's amounts, so residual, reserve and fee bases drift a few atoms per step.
     uint256 internal constant SPLIT_DUST_TOLERANCE = 16;
-
-    struct ConversionCap {
-        uint256 fee;
-        uint256 buffer;
-    }
 
     function setUp() public override {
         super.setUp();

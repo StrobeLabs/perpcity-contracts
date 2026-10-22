@@ -4,7 +4,7 @@ pragma solidity 0.8.30;
 import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import "src/libraries/Structs.sol";
+import {OpenInterest} from "src/libraries/Structs.sol";
 
 import {LpFeeGrowthTestBase} from "../../utils/LpFeeGrowthTestBase.sol";
 import {BaseFuzz} from "../BaseFuzz.sol";
