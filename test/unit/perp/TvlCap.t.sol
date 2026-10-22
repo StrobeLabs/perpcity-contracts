@@ -149,6 +149,41 @@ contract TvlCapTest is Base {
         assertEq(perp.accountedTvl(), perp.tvlCap(), "market filled exactly to the cap");
     }
 
+    function test_rawTransfer_ConsumesNoHeadroom() public {
+        uint256 tvlBefore = perp.accountedTvl();
+        uint256 marketBefore = USDC.balanceOf(address(perp));
+        _lowerCapTo(tvlBefore + 5e6);
+
+        vm.prank(users.donor);
+        USDC.safeTransfer(address(perp), 100e6);
+        assertEq(perp.accountedTvl(), tvlBefore);
+
+        vm.prank(users.taker1);
+        perp.adjustTaker(takerMarginParams(posIds.taker1, 5e6));
+
+        assertEq(perp.accountedTvl(), perp.tvlCap());
+        assertEq(USDC.balanceOf(address(perp)), marketBefore + 105e6);
+    }
+
+    function test_queuedClaim_FreesDepositHeadroom() public {
+        uint256 tvlBefore = perp.accountedTvl();
+        _lowerCapTo(tvlBefore);
+        vm.prank(users.perpOwner);
+        controller.lowerRateLimit(0, 0);
+
+        vm.prank(users.taker1);
+        perp.adjustTaker(takerMarginParams(posIds.taker1, -2e6));
+        assertEq(controller.totalReserved(), 2e6);
+        assertEq(perp.accountedTvl(), tvlBefore - 2e6);
+
+        vm.prank(users.taker1);
+        perp.adjustTaker(takerMarginParams(posIds.taker1, 2e6));
+
+        assertEq(perp.accountedTvl(), perp.tvlCap());
+        assertEq(controller.totalReserved(), 2e6);
+        assertEq(USDC.balanceOf(address(controller)), 2e6);
+    }
+
     function test_adjustTaker_WithdrawalUnaffectedAtCap() public {
         _lowerCapTo(perp.accountedTvl() - 1); // cap is already exceeded
 

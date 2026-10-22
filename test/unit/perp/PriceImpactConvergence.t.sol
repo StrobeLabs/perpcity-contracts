@@ -23,9 +23,11 @@ contract PriceImpactConvergenceTest is Base {
     /// ~$56.31, -1 at ~$49.01, -2 at ~$48.05, -4 at ~$44.74 and -5 at ~$43.17.
     int256 internal constant BUY_SMALL = 1e6;
     int256 internal constant BUY_INSIDE_BAND = 2e6;
+    int256 internal constant BUY_ACROSS_MARK = 3e6;
     int256 internal constant BUY_ABOVE_BAND = 4e6;
     int256 internal constant SELL_SMALL = -1e6;
     int256 internal constant SELL_INSIDE_BAND = -2e6;
+    int256 internal constant SELL_ACROSS_MARK = -3e6;
     int256 internal constant SELL_BELOW_BAND = -4e6;
     int256 internal constant SELL_ACROSS_LOWER_BOUND = -5e6;
 
@@ -80,6 +82,58 @@ contract PriceImpactConvergenceTest is Base {
     }
 
     // Happy paths
+
+    function test_correctiveSwap_ReentersBandAndMayCrossMark() public {
+        for (uint256 i; i < 4; ++i) {
+            uint256 state = vm.snapshotState();
+            bool above = i >= 2;
+            bool crossMark = i % 2 != 0;
+            _strandAmm(above);
+            int256 size = above
+                ? (crossMark ? SELL_ACROSS_MARK : SELL_INSIDE_BAND)
+                : (crossMark ? BUY_ACROSS_MARK : BUY_INSIDE_BAND);
+
+            (, uint256 id) = _open(size);
+
+            assertGe(_ammPrice(), _lowerBound(), "the amm should be inside the band");
+            assertLe(_ammPrice(), _upperBound(), "the amm should be inside the band");
+            assertEq(perp.positions(id).delta.amount0(), size);
+            assertNotEq(_ammPrice(), _mark());
+            assertEq(_ammPrice() > _mark(), above != crossMark, "corrective swap ends on the expected side");
+            assertTrue(vm.revertToStateAndDelete(state));
+        }
+    }
+
+    function test_zeroBound_OnMarkRejectsBothDirections() public {
+        _setBound(0);
+        (, uint160 sqrtBefore,,) = perp.poolState();
+        assertEq(sqrtBefore, _mark().mulSqrt(Q96));
+        _expectRejected(BUY_SMALL);
+        _expectRejected(SELL_SMALL);
+        (, uint160 sqrtAfter,,) = perp.poolState();
+        assertEq(sqrtAfter, sqrtBefore);
+    }
+
+    function test_zeroBound_OutsideMarkAdmitsOnlyConvergenceShortOfMark() public {
+        for (uint256 i; i < 2; ++i) {
+            uint256 state = vm.snapshotState();
+            bool above = i == 0;
+            _strandAmm(above);
+            _setBound(0);
+            uint256 divergenceBefore = _divergence();
+            _expectRejected(above ? BUY_SMALL : SELL_SMALL);
+            _expectRejected(above ? SELL_ACROSS_MARK : BUY_ACROSS_MARK);
+
+            int256 size = above ? SELL_SMALL : BUY_SMALL;
+            (, uint256 id) = _open(size);
+
+            assertEq(perp.positions(id).delta.amount0(), size);
+            assertLt(_divergence(), divergenceBefore);
+            assertNotEq(_ammPrice(), _mark());
+            assertEq(_ammPrice() > _mark(), above, "corrective swap must stop short of mark");
+            assertTrue(vm.revertToStateAndDelete(state));
+        }
+    }
 
     /// @dev The convergence rule is one-directional, and that has a cost: while the amm sits below the band every
     /// sell moves away from the mark, so a long cannot close or even reduce, however profitable it is at the new
@@ -217,6 +271,11 @@ contract PriceImpactConvergenceTest is Base {
 
     function _upperBound() internal view returns (uint256) {
         return _mark().mulWad(WAD + priceImpact.priceImpactBound());
+    }
+
+    function _divergence() internal view returns (uint256) {
+        (uint256 amm, uint256 mark) = (_ammPrice(), _mark());
+        return amm > mark ? amm - mark : mark - amm;
     }
 
     function _assertOutsideBand() internal view {

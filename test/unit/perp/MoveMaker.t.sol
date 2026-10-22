@@ -173,11 +173,17 @@ contract MoveMakerTest is Base {
         MoveMakerParams memory p = _moveParams(posIds.maker1, MAKER_1_LIQUIDITY);
         p.removeAmt0Min = type(uint256).max;
         _assertMoveReverts(p, Errors.MinAmtUnmet.selector);
+        p.removeAmt0Min = 0;
+        p.removeAmt1Min = type(uint256).max;
+        _assertMoveReverts(p, Errors.MinAmtUnmet.selector);
     }
 
     function test_moveMaker_Reverts_MaxAmtExceeded() public {
         MoveMakerParams memory p = _moveParams(posIds.maker1, MAKER_1_LIQUIDITY);
         p.addAmt0Max = 0;
+        _assertMoveReverts(p, Errors.MaxAmtExceeded.selector);
+        p.addAmt0Max = type(uint256).max;
+        p.addAmt1Max = 0;
         _assertMoveReverts(p, Errors.MaxAmtExceeded.selector);
     }
 

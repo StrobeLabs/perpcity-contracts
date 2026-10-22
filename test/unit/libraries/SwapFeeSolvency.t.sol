@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Test} from "forge-std/Test.sol";
+import {Test, stdError} from "forge-std/Test.sol";
 import {PerpAmmLogic} from "src/libraries/PerpAmmLogic.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
 import {PerpStorage, SolvencyState, FeeFund, SwapResult} from "src/libraries/Structs.sol";
@@ -54,6 +54,14 @@ contract SwapFeeSolvencyTest is Test {
 
     function setUp() public {
         harness = new SwapFeeSolvencyHarness();
+    }
+
+    // Reverts
+
+    function test_removeSwapFees_RevertsOnUnderflow() public {
+        harness.seed(0, uint128(NOMINAL_FEES - 1));
+        vm.expectRevert(stdError.arithmeticError);
+        harness.accrueAndRemove(VOLUME, PROTOCOL_FEE_RATE, CREATOR_FEE_RATE, INSURANCE_FEE_RATE);
     }
 
     // Happy paths

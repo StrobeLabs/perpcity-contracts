@@ -30,11 +30,11 @@ contract LiquidateTakerTest is Base {
     using SafeTransferLib for address;
     using FixedPointMathLib for *;
 
-    // the production-module book of `_openProductionLong`: a deep maker2 range and a 24-perp taker1 long
+    // the production-module book of `_openProductionTaker`: a deep maker2 range and a 24-perp taker
     uint128 internal constant DEEP_BOOK_MARGIN = 10_000_000e6;
     uint128 internal constant DEEP_BOOK_LIQUIDITY = 2e10;
-    uint128 internal constant PRODUCTION_LONG_MARGIN = 150e6;
-    int256 internal constant PRODUCTION_LONG_SIZE = 24e6;
+    uint128 internal constant PRODUCTION_TAKER_MARGIN = 150e6;
+    int256 internal constant PRODUCTION_TAKER_SIZE = 24e6;
 
     // margin of the overmargined trades that move the pool to a target price
     uint128 internal constant MOVER_MARGIN = 100_000e6;
@@ -108,7 +108,7 @@ contract LiquidateTakerTest is Base {
     }
 
     function test_liquidateTaker_Reverts_HealthNotImproved_NominalFeeDeadZone() public {
-        uint256 victimId = _openLongAtHealth(0.002e6);
+        uint256 victimId = _openAtHealth(0.002e6, true);
         uint256 health = _healthE6(victimId);
         assertGt(health, 0);
         assertLt(health, PRODUCTION_LIQ_FEE, "below the 0.5% liquidation fee");
@@ -435,7 +435,7 @@ contract LiquidateTakerTest is Base {
     }
 
     function test_liquidateTaker_PartialAboveCloseReservePaysNominal() public {
-        uint256 victimId = _openLongAtHealth(0.04e6);
+        uint256 victimId = _openAtHealth(0.04e6, true);
         uint256 health = _healthE6(victimId);
         assertGt(health, 0.038e6, "above the long close reserve");
         assertLt(health, 0.07e6, "still liquidatable");
@@ -452,12 +452,20 @@ contract LiquidateTakerTest is Base {
         assertEq(paid, nominal, "cap does not bind above the close reserve");
 
         PositionPreview memory post = perp.previewPosition(victimId);
-        uint256 reserve = _longCloseReserve(post.markPrice, fullTakerAmount(victimId), post.value);
+        uint256 reserve = _closeReserve(post.markPrice, fullTakerAmount(victimId), post.value, true);
         assertGe(post.equity, reserve.toInt256(), "remainder still covers its close");
     }
 
     function test_liquidateTaker_LongPartial_PaysOnlyEquityAboveCloseReserve() public {
-        uint256 victimId = _openLongAtHealth(0.03e6);
+        _assertPartialRewardCappedByReserve(true);
+    }
+
+    function test_liquidateTaker_ShortPartial_PaysOnlyEquityAboveCloseReserve() public {
+        _assertPartialRewardCappedByReserve(false);
+    }
+
+    function _assertPartialRewardCappedByReserve(bool long) internal {
+        uint256 victimId = _openAtHealth(0.03e6, long);
         PositionPreview memory before = perp.previewPosition(victimId);
         uint128 size = fullTakerAmount(victimId);
         uint128 slice = size / 10;
@@ -471,14 +479,14 @@ contract LiquidateTakerTest is Base {
         assertEq(USDC.balanceOf(users.liquidationFeeRecipient), recipientBefore, "initial slice pays zero");
         Position memory remainder = perp.positions(victimId);
         (uint256 value, int256 pnl) = PerpLogic.valPnl(remainder.delta, before.markPrice);
-        uint256 reserve = _longCloseReserve(before.markPrice, size - slice, value);
+        uint256 reserve = _closeReserve(before.markPrice, size - slice, value, long);
         int256 equity = int256(uint256(remainder.margin)) + pnl;
         uint256 wantedFee = nominal / 2;
         int256 deposit = int256(reserve + wantedFee) - equity;
         assertGt(deposit, 0);
         vm.revertToState(snapshot);
 
-        vm.prank(users.taker1);
+        vm.prank(long ? users.taker1 : users.taker2);
         perp.adjustTaker(takerMarginParams(victimId, int128(deposit)));
         vm.expectEmit(address(perp));
         emit IPerp.TakerLiquidated(victimId, users.liquidationFeeRecipient, slice, wantedFee);
@@ -495,7 +503,7 @@ contract LiquidateTakerTest is Base {
     }
 
     function test_liquidateTaker_NegativeEquityPartialStillReducesExposure() public {
-        uint256 victimId = _openProductionLong();
+        uint256 victimId = _openProductionTaker(true);
         Position memory opened = perp.positions(victimId);
         uint256 entryCost = uint256(uint128(-opened.delta.amount1()));
         uint256 size = uint256(uint128(opened.delta.amount0()));
@@ -538,7 +546,7 @@ contract LiquidateTakerTest is Base {
     /// @dev Moved to the adverse edge of the price-impact band, a full close sells down to it and costs the owner no
     /// more than the close reserve held back from the liquidation fee.
     function test_liquidateTaker_AdverseEdgeCloseCostsAtMostTheReserve() public {
-        uint256 victimId = _openLongAtHealth(0.04e6);
+        uint256 victimId = _openAtHealth(0.04e6, true);
         uint128 size = fullTakerAmount(victimId);
         PositionPreview memory preview = perp.previewPosition(victimId);
         (uint256 sqrtMin,) = perp.modules().priceImpact.sqrtPriceBounds(0, 0, 0, 0, preview.markPrice);
@@ -547,7 +555,7 @@ contract LiquidateTakerTest is Base {
         _movePoolToward(sqrtStart);
 
         preview = perp.previewPosition(victimId);
-        uint256 reserve = _longCloseReserve(preview.markPrice, size, preview.value);
+        uint256 reserve = _closeReserve(preview.markPrice, size, preview.value, true);
         uint256 ownerBefore = USDC.balanceOf(users.taker1);
         uint256 recipientBefore = USDC.balanceOf(users.liquidationFeeRecipient);
         int256 equityBefore = preview.equity;
@@ -857,7 +865,7 @@ contract LiquidateTakerTest is Base {
     /// @dev The production long with the index and pool at the mark where its equity is 0.85% of its value: solvent at
     /// the mark, but its close costs exceed that equity.
     function _openExecutionInsolventLong() internal returns (uint256 victimId) {
-        victimId = _openProductionLong();
+        victimId = _openProductionTaker(true);
         Position memory pos = perp.positions(victimId);
         uint256 entryCost = uint256(uint128(-pos.delta.amount1()));
         uint256 size = uint256(uint128(pos.delta.amount0()));
@@ -866,27 +874,43 @@ contract LiquidateTakerTest is Base {
         _movePoolToward(uint160(perp.previewPosition(victimId).markPrice.mulSqrt(Q96)));
     }
 
-    /// @dev The production long with the index and pool at the mark where its health is `healthE6`.
-    function _openLongAtHealth(uint256 healthE6) internal returns (uint256 victimId) {
-        victimId = _openProductionLong();
+    /// @dev A production taker with the index and pool at the mark where its health is `healthE6`.
+    function _openAtHealth(uint256 healthE6, bool long) internal returns (uint256 victimId) {
+        victimId = _openProductionTaker(long);
         Position memory pos = perp.positions(victimId);
-        assertGt(pos.delta.amount0(), 0, "long");
-        uint256 size = uint256(uint128(pos.delta.amount0()));
-        uint256 entryCost = uint256(uint128(-pos.delta.amount1()));
-        updateBeacon((entryCost - pos.margin).fullMulDiv(Q96 * E6, size * (E6 - healthE6)));
+        uint256 size = fullTakerAmount(victimId);
+        uint256 mark;
+        if (long) {
+            assertGt(pos.delta.amount0(), 0, "long");
+            uint256 entryCost = uint256(uint128(-pos.delta.amount1()));
+            mark = (entryCost - pos.margin).fullMulDiv(Q96 * E6, size * (E6 - healthE6));
+        } else {
+            assertLt(pos.delta.amount0(), 0, "short");
+            assertGt(pos.delta.amount1(), 0, "short quote");
+            uint256 proceeds = uint256(uint128(pos.delta.amount1()));
+            mark = (uint256(pos.margin) + proceeds).fullMulDiv(Q96 * E6, size * (E6 + healthE6));
+        }
+        updateBeacon(mark);
         _movePoolToward(uint160(perp.previewPosition(victimId).markPrice.mulSqrt(Q96)));
     }
 
     /// @dev Replaces the default market with a production-module one over a deep maker2 book, and opens a 24-perp
-    /// taker1 long on it.
-    function _openProductionLong() internal returns (uint256 victimId) {
+    /// taker1 long or taker2 short on it.
+    function _openProductionTaker(bool long) internal returns (uint256 victimId) {
         (Modules memory m,) = productionModules(PRODUCTION_MAX_PREMIUM_RATIO, PRODUCTION_PRICE_IMPACT_BOUND);
         perp = createPerp(m);
         deal(USDC, users.maker2, DEEP_BOOK_MARGIN);
         openMaker(
             makerParams(users.maker2, DEEP_BOOK_MARGIN, MAKER_2_TICK_LOWER, MAKER_2_TICK_UPPER, DEEP_BOOK_LIQUIDITY)
         );
-        victimId = openTaker(takerParams(users.taker1, PRODUCTION_LONG_MARGIN, PRODUCTION_LONG_SIZE, type(uint256).max));
+        victimId = openTaker(
+            takerParams(
+                long ? users.taker1 : users.taker2,
+                PRODUCTION_TAKER_MARGIN,
+                long ? PRODUCTION_TAKER_SIZE : -PRODUCTION_TAKER_SIZE,
+                type(uint256).max
+            )
+        );
     }
 
     /// @dev Moves the pool toward `sqrtTarget` with one overmargined trade: a taker1 buy up or a taker2 sell down.
@@ -926,13 +950,21 @@ contract LiquidateTakerTest is Base {
         return uint256(pv.equity).fullMulDiv(E6, pv.value);
     }
 
-    /// @dev The close reserve of a `perps` long valued at `valAtMark`: its close cost at the adverse band edge.
-    function _longCloseReserve(uint256 markPrice, uint256 perps, uint256 valAtMark) internal view returns (uint256) {
+    /// @dev The close reserve of `perps` valued at `valAtMark`: their close cost at the adverse band edge.
+    function _closeReserve(uint256 markPrice, uint256 perps, uint256 valAtMark, bool long)
+        internal
+        view
+        returns (uint256)
+    {
         if (perps == 0) return 0;
         Modules memory m = perp.modules();
         (uint256 sqrtMin, uint256 sqrtMax) = m.priceImpact.sqrtPriceBounds(0, 0, 0, 0, markPrice);
         return PerpLiquidationLogic.takerCloseReserve(
-            perps.toInt128(), valAtMark, sqrtMin, sqrtMax, m.fees.maxSwapFee() + MAX_PROTOCOL_FEE
+            long ? perps.toInt128() : -perps.toInt128(),
+            valAtMark,
+            sqrtMin,
+            sqrtMax,
+            m.fees.maxSwapFee() + MAX_PROTOCOL_FEE
         );
     }
 }

@@ -3,6 +3,7 @@ pragma solidity 0.8.30;
 
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import "src/libraries/Constants.sol";
+import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
 
 import {Base} from "../../Base.sol";
@@ -96,14 +97,14 @@ contract BoundedMarkPriceTest is Base {
         assertGt(afterSwap, before.mulWad(1.02e18), "the swap must actually move the amm up");
     }
 
-    /// @dev Opens a heavily overmargined taker purely to move the pool price inside the price-impact band.
+    /// @dev Opens a heavily overmargined taker purely to move the pool price.
     function _attackerSwap(int256 perpDelta) internal {
         openTaker(takerParams(users.attacker, ATTACKER_MARGIN, perpDelta));
     }
 
     /// @dev Every position's preview reports neither eligibility, and the maker is sized by its live inventory at the
     /// mark.
-    function _assertNothingEligible(string memory reason) internal view {
+    function _assertNothingEligible(string memory reason) internal {
         uint256[3] memory ids = [posIds.taker1, posIds.taker2, posIds.maker1];
         for (uint256 i; i < ids.length; ++i) {
             PositionPreview memory pv = perp.previewPosition(ids[i]);
@@ -113,6 +114,22 @@ contract BoundedMarkPriceTest is Base {
 
         PositionPreview memory maker = perp.previewPosition(posIds.maker1);
         assertEq(maker.value, _makerInventoryAtMark(maker.markPrice), string.concat(reason, ": maker value"));
+
+        uint128 takerAmount = fullTakerAmount(posIds.taker1);
+        uint128 makerAmount = perp.makerDetails(posIds.maker1).liquidity / 10;
+        vm.startPrank(users.liquidator);
+        vm.expectRevert(Errors.NotLiquidatable.selector);
+        perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, takerAmount);
+        vm.expectRevert(Errors.NotLiquidatable.selector);
+        perp.liquidateMaker(posIds.maker1, users.liquidationFeeRecipient, makerAmount);
+        vm.stopPrank();
+
+        vm.startPrank(users.backstopper);
+        vm.expectRevert(Errors.NotLiquidatable.selector);
+        perp.backstopTaker(posIds.taker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
+        vm.expectRevert(Errors.NotLiquidatable.selector);
+        perp.backstopMaker(posIds.maker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
+        vm.stopPrank();
     }
 
     /// @dev The maker range's live inventory valued at mark, recomputed from pool state. A same-block walk swaps

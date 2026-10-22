@@ -41,6 +41,23 @@ contract PhysicalCapacityTest is Base {
         perp.adjustMaker(adjustMakerParams(posIds.maker1, 0, -MAKER_1_LIQUIDITY.toInt128()));
     }
 
+    function test_adjustMaker_LastRemovalRejectsExistingOiBackedOnlyByResidue() public {
+        for (uint256 i; i < 2; ++i) {
+            uint256 state = vm.snapshotState();
+            openTaker(i == 0 ? taker1Params() : taker2Params());
+            _addPhysicalResidue(perp, uint256(1e6) << 64, uint256(1e6) << 64);
+
+            vm.expectRevert(
+                i == 0 ? Errors.LongCloseCapacityExceeded.selector : Errors.ShortCloseCapacityExceeded.selector
+            );
+            vm.prank(users.maker1);
+            perp.adjustMaker(adjustMakerParams(posIds.maker1, 0, -MAKER_1_LIQUIDITY.toInt128()));
+
+            assertEq(perp.fundingState().makerLiquidity, MAKER_1_LIQUIDITY);
+            assertTrue(vm.revertToStateAndDelete(state));
+        }
+    }
+
     function test_openTaker_Reverts_LongCloseCapacityExceeded() public {
         openTaker1();
         _thinMaker1Depth();
