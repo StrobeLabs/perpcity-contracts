@@ -2,7 +2,6 @@
 pragma solidity 0.8.30;
 
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
 import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
 import {Q96} from "src/libraries/Constants.sol";
 

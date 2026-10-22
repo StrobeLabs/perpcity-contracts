@@ -38,9 +38,9 @@ contract RevertingBeacon is IBeacon {
 }
 
 contract ConfigurableBeacon is IBeacon {
-    uint256 public rawIndex;
-    uint256 public updatedAt;
-    bool public fail;
+    uint256 internal rawIndex;
+    uint256 internal updatedAt;
+    bool internal fail;
 
     constructor(uint256 index_, uint256 updatedAt_) {
         rawIndex = index_;
@@ -72,14 +72,10 @@ contract ConfigurableBeacon is IBeacon {
 contract NoIndexBeacon {}
 
 contract ToggleBeacon is IBeacon {
-    uint256 public raw;
-    bool public fail;
+    uint256 internal raw;
+    bool internal fail;
 
     constructor(uint256 index_) {
-        raw = index_;
-    }
-
-    function setRaw(uint256 index_) external {
         raw = index_;
     }
 

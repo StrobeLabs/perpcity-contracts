@@ -2,7 +2,6 @@
 pragma solidity 0.8.30;
 
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
 import {IPricing} from "src/interfaces/modules/IPricing.sol";
 
 /// @dev Marks at the average of the AMM price and the index.

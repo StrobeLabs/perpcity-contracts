@@ -7,18 +7,9 @@ import {Perp} from "src/Perp.sol";
 contract PerpV2 is Perp {
     uint256 public migrationValue;
 
-    error MigrationFailed();
-
     /// @notice Sets the appended field; runs once, as the owner's atomic upgrade call.
     function initializeV2(uint256 value) external reinitializer(2) onlyOwner {
         migrationValue = value;
-    }
-
-    /// @notice A migration that touches market storage before rejecting a zero value.
-    function initializeV2WithValidation(uint256 value) external reinitializer(2) onlyOwner {
-        _s.tvlCap = 0;
-        migrationValue = value;
-        if (value == 0) revert MigrationFailed();
     }
 }
 
