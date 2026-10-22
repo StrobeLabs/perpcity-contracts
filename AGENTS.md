@@ -32,8 +32,10 @@ update only when durable project-wide guidance changes or the user explicitly as
   setup and `hevm`. When replacing `perp`, re-point `controller` if the suite uses it. Inspect fixture imports
   and dependency APIs before reusing helpers.
 - Name fuzz contracts `*FuzzTest` and Foundry invariant contracts `*InvariantTest` to preserve CI routing.
-- No-market tests inherit `Defaults` and call `createUsers()` when needed. Reuse its constants, named users
-  and parameter builders instead of duplicating fixtures or introducing addresses for existing actors.
+- No-market tests inherit `Defaults` and call `createUsers()` when needed. Reuse its constants, named users,
+  parameter builders and module configurations instead of duplicating fixtures or addresses for existing actors.
+- Keep module mocks under `test/mocks/`, one file per interface. Use named actors in their documented roles
+  and label other deployed contracts with `vm.label`. Bound fuzz inputs instead of assuming an expressible range.
 - Reuse `Base` liquidity and exact X64 capacity helpers. Assert full event payloads with `expectEmit` before
   the call; record logs only for snapshot-backed dry runs that need a value available only in an event.
 - Keep shared arithmetic, accounting and accrual assertions in their owning suites. Entry-point tests assert
