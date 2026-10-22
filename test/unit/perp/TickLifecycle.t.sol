@@ -6,21 +6,18 @@ import {AdjustMakerParams, Cumulatives, Modules, OpenMakerParams, TickInfo} from
 
 import {Base} from "../../Base.sol";
 import {PerpMock} from "../../mocks/PerpMock.sol";
-import {SettableFunding} from "../../utils/PerpTestModules.sol";
+import {SettableFunding} from "../../mocks/Funding.sol";
 
 /// @dev openMaker and moveMaker initialize ticks; adjustMaker, moveMaker and liquidateMaker delete them.
 /// This suite owns the shared/unshared endpoint and current-tick boundary matrix.
 /// Entry-point suites assert their tick events without repeating this matrix.
 contract TickLifecycleTest is Base {
+    /// @dev Rate of the settable funding module: nonzero, so tick funding snapshots differ from zero.
+    int88 internal constant FUNDING_RATE = 1e18;
+
     function setUp() public override {
         super.setUp();
-        SettableFunding fixedFunding = new SettableFunding();
-        fixedFunding.setRate(1e18);
-        Modules memory m = modules;
-        m.funding = fixedFunding;
-        perp = createPerp(m);
-        upgradeToPerpMock(perp);
-        openMaker2();
+        _createFundedPerp();
         openTaker1();
         openTaker2();
         skip(1 days);
@@ -31,7 +28,7 @@ contract TickLifecycleTest is Base {
 
     // Happy paths
 
-    function test_newTicks_InitializeBelowPriceAndLeaveAbovePriceAtZero() public {
+    function test_openMaker_NewTicksInitializeBelowPriceAndLeaveAbovePriceAtZero() public {
         Cumulatives memory cumls = perp.cumulatives();
         vm.expectEmit(address(perp));
         emit IPerp.TickInitialized(MAKER_1_TICK_LOWER, cumls.fundingX96, cumls.fundingDivSqrtPX192);
@@ -47,7 +44,7 @@ contract TickLifecycleTest is Base {
         _assertCleared(MAKER_1_TICK_UPPER);
     }
 
-    function test_reusedTicks_PreserveHistoryAndDoNotEmitInitialization() public {
+    function test_openMaker_ReusedTicksPreserveHistoryAndDoNotEmitInitialization() public {
         openMaker1();
         skip(1 days);
         perp.touch();
@@ -60,7 +57,7 @@ contract TickLifecycleTest is Base {
         assertEq(abi.encode(_tick(MAKER_1_TICK_UPPER)), upperBefore);
     }
 
-    function test_removeProvider_PreservesSharedTicksUntilLastProviderLeaves() public {
+    function test_adjustMaker_PreservesSharedTicksUntilLastProviderLeaves() public {
         openMaker1();
         uint256 otherId = openMaker(maker1Params());
         bytes memory lowerBefore = abi.encode(_tick(MAKER_1_TICK_LOWER));
@@ -84,24 +81,18 @@ contract TickLifecycleTest is Base {
         );
     }
 
-    function test_removeProvider_PreservesOnlySharedLowerTick() public {
+    function test_adjustMaker_PreservesOnlySharedLowerTick() public {
         _assertOneSharedEndpoint(true);
     }
 
-    function test_removeProvider_PreservesOnlySharedUpperTick() public {
+    function test_adjustMaker_PreservesOnlySharedUpperTick() public {
         _assertOneSharedEndpoint(false);
     }
 
-    function test_newTick_AtCurrentTickInitializesAsBelow() public {
+    function test_openMaker_NewTickAtCurrentTickInitializesAsBelow() public {
         int24 boundary = 39120;
         updateBeacon(indexInsideTick(boundary));
-        Modules memory m = modules;
-        SettableFunding fixedFunding = new SettableFunding();
-        fixedFunding.setRate(1e18);
-        m.funding = fixedFunding;
-        perp = createPerp(m);
-        upgradeToPerpMock(perp);
-        openMaker2();
+        _createFundedPerp();
         skip(1 hours);
         perp.touch();
         (int24 tick,,,) = perp.poolState();
@@ -116,6 +107,19 @@ contract TickLifecycleTest is Base {
     }
 
     // Helpers
+
+    /// @dev Replaces `perp` with a market whose funding module charges `FUNDING_RATE`, upgraded to `PerpMock`, with
+    /// maker 2 open.
+    function _createFundedPerp() internal {
+        SettableFunding fixedFunding = new SettableFunding();
+        vm.label(address(fixedFunding), "fixedFunding");
+        fixedFunding.setRate(FUNDING_RATE);
+        Modules memory m = modules;
+        m.funding = fixedFunding;
+        perp = createPerp(m);
+        upgradeToPerpMock(perp);
+        openMaker2();
+    }
 
     function _assertOneSharedEndpoint(bool shareLower) internal {
         openMaker1();

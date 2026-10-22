@@ -1,25 +1,56 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../Base.sol";
 import {Ownable} from "solady/src/auth/Ownable.sol";
 import {IModuleRegistry} from "src/interfaces/IModuleRegistry.sol";
+import {ModuleRegistry} from "src/ModuleRegistry.sol";
+import {Fees} from "src/modules/Fees.sol";
+import {Funding} from "src/modules/Funding.sol";
+import {MarginRatios} from "src/modules/MarginRatios.sol";
+import {PriceImpact} from "src/modules/PriceImpact.sol";
+import {Pricing} from "src/modules/Pricing.sol";
 
-contract RegisterModuleTest is Base {
+import {Defaults} from "../../utils/Defaults.sol";
+
+contract RegisterModuleTest is Defaults {
+    ModuleRegistry internal moduleRegistry;
+    Fees internal fees;
+    Funding internal funding;
+    MarginRatios internal marginRatios;
+    PriceImpact internal priceImpact;
+    Pricing internal pricing;
+
+    function setUp() public {
+        createUsers();
+        moduleRegistry = new ModuleRegistry(users.owner);
+        fees = deployDynamicFees();
+        funding = new Funding(users.owner, MAX_FUNDING_PER_DAY_PERCENT, FUNDING_RATE_MULTIPLIER);
+        marginRatios = new MarginRatios(users.owner, TIMELOCK_DELAY, defaultMakerRatios(), defaultTakerRatios());
+        priceImpact = new PriceImpact(users.owner, PRICE_IMPACT_BOUND);
+        pricing = new Pricing(users.owner, MAX_PREMIUM_RATIO);
+    }
+
+    // Reverts
+
     function test_registerModule_Reverts_Unauthorized() public {
         vm.expectRevert(Ownable.Unauthorized.selector);
+        vm.prank(users.attacker);
         moduleRegistry.registerModule(IModuleRegistry.Module.Pricing, address(pricing));
 
         vm.expectRevert(Ownable.Unauthorized.selector);
+        vm.prank(users.attacker);
         moduleRegistry.registerModule(IModuleRegistry.Module.Funding, address(funding));
 
         vm.expectRevert(Ownable.Unauthorized.selector);
+        vm.prank(users.attacker);
         moduleRegistry.registerModule(IModuleRegistry.Module.Fees, address(fees));
 
         vm.expectRevert(Ownable.Unauthorized.selector);
+        vm.prank(users.attacker);
         moduleRegistry.registerModule(IModuleRegistry.Module.MarginRatios, address(marginRatios));
 
         vm.expectRevert(Ownable.Unauthorized.selector);
+        vm.prank(users.attacker);
         moduleRegistry.registerModule(IModuleRegistry.Module.PriceImpact, address(priceImpact));
     }
 
@@ -28,10 +59,13 @@ contract RegisterModuleTest is Base {
         moduleRegistry.registerModule(IModuleRegistry.Module.Pricing, address(pricing));
 
         vm.expectRevert(Ownable.Unauthorized.selector);
+        vm.prank(users.attacker);
         moduleRegistry.unregisterModule(IModuleRegistry.Module.Pricing, address(pricing));
     }
 
-    function test_registerModule() public {
+    // Happy paths
+
+    function test_registerModule_RegistersEachModuleType() public {
         assertFalse(moduleRegistry.modules(IModuleRegistry.Module.Pricing, address(pricing)));
         vm.expectEmit(address(moduleRegistry));
         emit IModuleRegistry.ModuleRegistered(IModuleRegistry.Module.Pricing, address(pricing));
@@ -68,12 +102,12 @@ contract RegisterModuleTest is Base {
         assertTrue(moduleRegistry.modules(IModuleRegistry.Module.PriceImpact, address(priceImpact)));
     }
 
-    function test_unregisterModule() public {
+    function test_unregisterModule_RemovesRegisteredModule() public {
         vm.prank(users.owner);
         moduleRegistry.registerModule(IModuleRegistry.Module.Pricing, address(pricing));
         assertTrue(moduleRegistry.modules(IModuleRegistry.Module.Pricing, address(pricing)));
 
-        vm.expectEmit(true, true, true, true, address(moduleRegistry));
+        vm.expectEmit(address(moduleRegistry));
         emit IModuleRegistry.ModuleUnregistered(IModuleRegistry.Module.Pricing, address(pricing));
         vm.prank(users.owner);
         moduleRegistry.unregisterModule(IModuleRegistry.Module.Pricing, address(pricing));

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {Base} from "../../Base.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+import {IPerp} from "src/interfaces/IPerp.sol";
 import "src/libraries/Constants.sol";
-
 import "src/libraries/Structs.sol";
 import {Perp} from "src/Perp.sol";
+
+import {Base} from "../../Base.sol";
 
 contract CollectFeesTest is Base {
     using SafeTransferLib for address;
@@ -29,7 +29,7 @@ contract CollectFeesTest is Base {
 
     // Reverts
 
-    function test_collectCreatorFees_Reverts_Unauthorized() public {
+    function test_collectCreatorFees_Reverts_NotOwner() public {
         expectRevert_NotOwner(abi.encodeCall(Perp.collectCreatorFees, (users.feeRecipient)));
     }
 

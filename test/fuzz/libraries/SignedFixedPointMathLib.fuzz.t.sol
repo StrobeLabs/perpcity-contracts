@@ -9,20 +9,18 @@ contract SignedFixedPointMathLibFuzzTest is Test {
     int256 internal constant MAX_INPUT = int256(uint256(2 ** 120));
     int256 internal constant MIN_INPUT = -int256(uint256(2 ** 120));
 
-    function _bound(int256 x) internal pure returns (int256) {
-        return bound(x, MIN_INPUT, MAX_INPUT);
-    }
+    // Happy paths
 
-    function testFuzz_zeroOperandReturnsZero(int256 b, uint256 d, bool roundUp) public pure {
-        b = _bound(b);
+    function testFuzz_sFullMulDiv_ZeroOperandReturnsZero(int256 b, uint256 d, bool roundUp) public pure {
+        b = _boundInput(b);
         d = bound(d, 1, type(uint256).max);
         assertEq(SignedFixedPointMathLib.sFullMulDiv(0, b, d, roundUp), int256(0), "0 * b should yield 0");
         assertEq(SignedFixedPointMathLib.sFullMulDiv(b, 0, d, roundUp), int256(0), "b * 0 should yield 0");
     }
 
-    function testFuzz_signCorrectness(int256 a, int256 b, uint256 d) public pure {
-        a = _bound(a);
-        b = _bound(b);
+    function testFuzz_sFullMulDiv_SignCorrectness(int256 a, int256 b, uint256 d) public pure {
+        a = _boundInput(a);
+        b = _boundInput(b);
         d = bound(d, 1, type(uint128).max);
         if (a == 0 || b == 0) return;
 
@@ -37,7 +35,7 @@ contract SignedFixedPointMathLibFuzzTest is Test {
         else assertLt(result, int256(0), "expected negative result");
     }
 
-    function testFuzz_matchesUnsignedFloor(uint256 a, uint256 b, uint256 d) public pure {
+    function testFuzz_sFullMulDiv_MatchesUnsignedFloor(uint256 a, uint256 b, uint256 d) public pure {
         a = bound(a, 0, uint256(MAX_INPUT));
         b = bound(b, 0, uint256(MAX_INPUT));
         d = bound(d, 1, type(uint128).max);
@@ -47,9 +45,9 @@ contract SignedFixedPointMathLibFuzzTest is Test {
         assertEq(uint256(signed), unsignedExpected, "positive sFullMulDiv should match fullMulDiv");
     }
 
-    function testFuzz_roundUpAtMostOneAboveFloor(int256 a, int256 b, uint256 d) public pure {
-        a = _bound(a);
-        b = _bound(b);
+    function testFuzz_sFullMulDiv_RoundUpAtMostOneAboveFloor(int256 a, int256 b, uint256 d) public pure {
+        a = _boundInput(a);
+        b = _boundInput(b);
         d = bound(d, 1, type(uint128).max);
 
         int256 floored = SignedFixedPointMathLib.sFullMulDiv(a, b, d, false);
@@ -60,16 +58,26 @@ contract SignedFixedPointMathLibFuzzTest is Test {
         assertLe(diff, int256(1), "roundUp must be at most 1 greater than floor");
     }
 
-    function testFuzz_negationSymmetry(int256 a, int256 b, uint256 d) public pure {
-        a = bound(a, -MAX_INPUT, MAX_INPUT);
-        b = bound(b, -MAX_INPUT, MAX_INPUT);
+    function testFuzz_sFullMulDiv_NegationSymmetry(int256 a, int256 b, uint256 d) public pure {
+        a = _boundInput(a);
+        b = _boundInput(b);
         d = bound(d, 1, type(uint128).max);
-        if (a == type(int256).min || b == type(int256).min) return;
 
         int256 r1 = SignedFixedPointMathLib.sFullMulDiv(a, b, d, false);
         int256 r2 = SignedFixedPointMathLib.sFullMulDiv(-a, b, d, false);
 
         assertEq(r1 + r2, int256(0), "(-a)*b should equal -(a*b)");
+    }
+
+    function testFuzz_fullMulGt_MatchesOracle(uint256 a, uint256 b, uint256 x, uint256 y) public pure {
+        int256 cmp = _cmpProducts(a, b, x, y);
+        assertEq(SignedFixedPointMathLib.fullMulGt(a, b, x, y), cmp > 0, "fullMulGt");
+    }
+
+    // Helpers
+
+    function _boundInput(int256 x) internal pure returns (int256) {
+        return bound(x, MIN_INPUT, MAX_INPUT);
     }
 
     function _mul256x256(uint256 a, uint256 b)
@@ -103,10 +111,5 @@ contract SignedFixedPointMathLibFuzzTest is Test {
         if (a1 != x1) return a1 > x1 ? int256(1) : int256(-1);
         if (a0 != x0) return a0 > x0 ? int256(1) : int256(-1);
         return 0;
-    }
-
-    function testFuzz_fullMulGt_matchesOracle(uint256 a, uint256 b, uint256 x, uint256 y) public pure {
-        int256 cmp = _cmpProducts(a, b, x, y);
-        assertEq(SignedFixedPointMathLib.fullMulGt(a, b, x, y), cmp > 0, "fullMulGt");
     }
 }

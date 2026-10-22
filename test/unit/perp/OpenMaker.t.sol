@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {PerpMock} from "../../mocks/PerpMock.sol";
-
-import {Base} from "../../Base.sol";
-import "src/libraries/Constants.sol";
-import "src/libraries/Structs.sol";
-import {Errors} from "src/libraries/Errors.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {IPerp} from "src/interfaces/IPerp.sol";
 import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+import {IPerp} from "src/interfaces/IPerp.sol";
+import "src/libraries/Constants.sol";
+import {Errors} from "src/libraries/Errors.sol";
+import "src/libraries/Structs.sol";
+
+import {Base} from "../../Base.sol";
+import {PerpMock} from "../../mocks/PerpMock.sol";
 
 contract OpenMakerTest is Base {
     using SafeTransferLib for address;
@@ -39,6 +39,7 @@ contract OpenMakerTest is Base {
         OpenMakerParams memory params = maker1Params();
         params.holder = address(0);
         vm.expectRevert(Errors.ZeroAddress.selector);
+        vm.prank(users.maker1);
         perp.openMaker(params);
     }
 
@@ -52,7 +53,7 @@ contract OpenMakerTest is Base {
         perp.openMaker(params);
     }
 
-    function test_openMaker_Reverts_WhenLowerTickIsOutOfBounds() public {
+    function test_openMaker_Reverts_TicksOutOfBounds_Lower() public {
         OpenMakerParams memory params = maker1Params();
         params.tickLower = MIN_TICK - TICK_SPACING;
 
@@ -61,7 +62,7 @@ contract OpenMakerTest is Base {
         perp.openMaker(params);
     }
 
-    function test_openMaker_Reverts_WhenUpperTickIsOutOfBounds() public {
+    function test_openMaker_Reverts_TicksOutOfBounds_Upper() public {
         OpenMakerParams memory params = maker1Params();
         params.tickUpper = MAX_TICK + TICK_SPACING;
 
@@ -80,7 +81,7 @@ contract OpenMakerTest is Base {
     }
 
     // Valid pool modification: each input limit -> whole-atom capacity -> initial health.
-    function test_openMaker_Reverts_WhenOnlyPerpLimitIsExceeded() public {
+    function test_openMaker_Reverts_MaxAmtExceeded_PerpLimitOnly() public {
         OpenMakerParams memory params = maker1Params();
         params.maxAmt0In = 0;
 
@@ -104,6 +105,7 @@ contract OpenMakerTest is Base {
     function test_openMaker_Reverts_MarginRatioTooLow() public {
         OpenMakerParams memory params = maker1Params();
         (, uint160 sqrtPrice,,) = perp.poolState();
+        uint256 initialPrice = INITIAL_INDEX / Q96;
         uint128 lo = 1;
         uint128 hi = 1e9;
         while (lo < hi) {
@@ -111,8 +113,8 @@ contract OpenMakerTest is Base {
             (uint256 down0, uint256 down1) = principalAmounts(params.tickLower, params.tickUpper, mid, sqrtPrice, false);
             (uint256 up0, uint256 up1) = principalAmounts(params.tickLower, params.tickUpper, mid, sqrtPrice, true);
             // At the initial $50 mark, inventory value exceeds the isolated perp debt.
-            uint256 value = down0 * 50 + down1;
-            uint256 loss = (up0 - down0) * 50 + up1 - down1;
+            uint256 value = down0 * initialPrice + down1;
+            uint256 loss = (up0 - down0) * initialPrice + up1 - down1;
             if (value + loss <= params.margin) lo = mid;
             else hi = mid - 1;
         }

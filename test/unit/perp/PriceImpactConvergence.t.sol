@@ -1,20 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../Base.sol";
-import {Perp} from "src/Perp.sol";
-import {Pricing} from "src/modules/Pricing.sol";
-import {PriceImpact} from "src/modules/PriceImpact.sol";
-
+import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
+import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
-import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
 
-/// @dev End-to-end coverage for the mark-anchored band and the convergence relaxation core applies to it. Both
-/// default modules are deployed here because the rest of the suite runs against the mocks.
+import {Base} from "../../Base.sol";
+
+/// @dev End-to-end coverage for the mark-anchored band and the convergence relaxation core applies to it, on the
+/// default market, whose pricing and price-impact modules are the production contracts.
 ///
 /// A beacon move relocates the band before any trade moves the amm, and core then relaxes the excluded side out to
 /// the pre-swap price so the amm can travel toward the mark but never away. A deep maker is opened in setUp so
@@ -22,31 +19,30 @@ import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
 contract PriceImpactConvergenceTest is Base {
     using FixedPointMathLib for uint256;
 
-    /// @dev Measured against the setUp liquidity. From the $50 start: +1 lands at ~$51.02, +2 at ~$52.07, +3 at
-    /// ~$54.10, +4 at ~$56.31, -1 at ~$49.01, -2 at ~$48.05, -3 at ~$46.40, -4 at ~$44.74 and -5 at ~$43.17.
+    /// @dev Measured against the setUp liquidity. From the $50 start: +1 lands at ~$51.02, +2 at ~$52.07, +4 at
+    /// ~$56.31, -1 at ~$49.01, -2 at ~$48.05, -4 at ~$44.74 and -5 at ~$43.17.
     int256 internal constant BUY_SMALL = 1e6;
     int256 internal constant BUY_INSIDE_BAND = 2e6;
-    int256 internal constant BUY_ACROSS_MARK = 3e6;
     int256 internal constant BUY_ABOVE_BAND = 4e6;
     int256 internal constant SELL_SMALL = -1e6;
     int256 internal constant SELL_INSIDE_BAND = -2e6;
-    int256 internal constant SELL_ACROSS_MARK = -3e6;
     int256 internal constant SELL_BELOW_BAND = -4e6;
     int256 internal constant SELL_ACROSS_LOWER_BOUND = -5e6;
 
     /// @dev Keeps every trade in the ladder above well clear of the initial ratio, so the band is the only gate.
     uint128 internal constant DEEP_MARGIN = 500e6;
-    /// @dev Just enough margin to clear the initial ratio, so a later index move makes the position liquidatable.
-    uint128 internal constant THIN_MARGIN = 8e6;
 
-    Pricing internal pricingModule;
-    PriceImpact internal priceImpactModule;
+    // the deep maker (DEEP_MAKER_LIQUIDITY over maker 2's range) holds more margin here, so the band moves never
+    // make it liquidatable
+    uint128 internal constant DEEP_BOOK_MARGIN = 2000e6;
 
     function setUp() public override {
         super.setUp();
-
-        pricingModule = new Pricing(users.owner, MAX_PREMIUM_RATIO);
-        (perp, priceImpactModule) = _deployPerp();
+        openMaker1();
+        openMaker2();
+        openMaker(
+            makerParams(users.maker2, DEEP_BOOK_MARGIN, MAKER_2_TICK_LOWER, MAKER_2_TICK_UPPER, DEEP_MAKER_LIQUIDITY)
+        );
     }
 
     // Reverts
@@ -85,40 +81,25 @@ contract PriceImpactConvergenceTest is Base {
 
     // Happy paths
 
-    /// @dev The market opens with the pool exactly on the mark, so with a zero bound no swap that moves the price is
-    /// admitted in either direction: the market is pinned until the mark itself moves.
-    /// @dev Each market reads the module it was created with, so retuning one market's bound never reaches
-    /// another market's band, in either direction.
-    /// @dev Tightening the bound under an amm that already sits away from the mark must not strand it.
     /// @dev The convergence rule is one-directional, and that has a cost: while the amm sits below the band every
     /// sell moves away from the mark, so a long cannot close or even reduce, however profitable it is at the new
     /// mark, until the amm converges or the mark comes back. The short opened alongside it buys toward the mark and
     /// closes freely.
-    function test_closeUnavailable_LongCannotSellWhileTheAmmSitsBelowTheBand() public {
+    function test_adjustTaker_LongCannotSellWhileTheAmmSitsBelowTheBand() public {
         _assertCloseUnavailableWhileStranded(BUY_SMALL, INITIAL_INDEX * 3 / 2);
     }
 
     /// @dev The mirror: above the band every buy moves away from the mark, so a short cannot close while a long can.
-    function test_closeUnavailable_ShortCannotBuyWhileTheAmmSitsAboveTheBand() public {
+    function test_adjustTaker_ShortCannotBuyWhileTheAmmSitsAboveTheBand() public {
         _assertCloseUnavailableWhileStranded(SELL_SMALL, INITIAL_INDEX / 2);
     }
 
-    /// @dev The band can leave a full liquidation unavailable without stranding the position. A counter-trade parks
-    /// the amm back on the mark after the long opens; once the index drops and the bound is tightened to 1%, the
-    /// full close would overshoot past the far bound, while a half-size close that stops short of it is admitted.
-    /// 22 USDC clears the initial ratio at the $50 mark yet leaves the long liquidatable at $47 for the half-size
-    /// close as well as the full one, since the eligibility gate subtracts the fee of the requested size.
-
-    /// @dev No time is skipped, so the EMAs are still level, the premium clamp contributes nothing, and the mark
-    /// lands exactly on the new index.
-    /// @dev emaAmmPrice, the old anchor, is exactly what a trader could walk. Within one block the EMAs are frozen,
-    /// so a swap moves the amm without moving its own band.
-    function test_swap_AdmitsPriceExactlyAtLowerBound() public {
+    function test_openTaker_AdmitsPriceExactlyAtLowerBound() public {
         (, uint160 sqrtBefore,, uint128 liquidity) = perp.poolState();
         uint256 size = 10_000;
         uint160 lower = SqrtPriceMath.getNextSqrtPriceFromAmount0RoundingUp(sqrtBefore, liquidity, size, true);
         vm.mockCall(
-            address(priceImpactModule),
+            address(priceImpact),
             abi.encodeWithSelector(IPriceImpact.sqrtPriceBounds.selector),
             abi.encode(uint256(lower), uint256(MAX_SQRT_PRICE_X96))
         );
@@ -131,7 +112,7 @@ contract PriceImpactConvergenceTest is Base {
         assertEq(perp.positions(id).delta.amount0(), -int256(size));
     }
 
-    function test_ammBelowBand_AllowsBuyTowardTheMark() public {
+    function test_openTaker_AmmBelowBandAllowsBuyTowardTheMark() public {
         _moveIndex(INITIAL_INDEX * 3 / 2);
         uint256 ammBefore = _ammPrice();
 
@@ -143,7 +124,7 @@ contract PriceImpactConvergenceTest is Base {
 
     /// @dev One corrective swap does not have to restore the amm all the way: stopping inside the band, short of
     /// the mark, is enough.
-    function test_ammAboveBand_AllowsSellTowardTheMark() public {
+    function test_openTaker_AmmAboveBandAllowsSellTowardTheMark() public {
         _moveIndex(INITIAL_INDEX / 2);
         uint256 ammBefore = _ammPrice();
 
@@ -155,10 +136,6 @@ contract PriceImpactConvergenceTest is Base {
 
     // Helpers
 
-    /// @dev Convergence is allowed to overshoot the mark, so long as it stops inside the far bound.
-    /// @dev The distressed side is the corrective side: an index drop leaves the amm above the band, and closing a
-    /// long sells into it; an index jump leaves the amm below the band, and closing a short buys into it. Partial
-    /// liquidations take the same direction and pass the same band.
     /// @dev Tightens the band to 5% and moves the index so the $50 amm sits just outside it: $47 leaves it above the
     /// band, $53 below.
     function _strandAmm(bool above) internal {
@@ -168,95 +145,51 @@ contract PriceImpactConvergenceTest is Base {
         else assertLt(_ammPrice(), _lowerBound(), "the amm should start below the band");
     }
 
-    /// @dev Out-of-band divergence can only shrink, and the opposite direction stays closed while it lasts.
-    /// @dev The ratchet the old emaAmm anchor left open: pushing to the edge of the band and letting the EMA follow
-    /// cannot carry the amm past index * (1 + m) * (1 + bound), or below index * (1 - m) * (1 - bound), because
-    /// the mark is itself capped at (1 +/- m). The first `admitted` daily steps carry the amm past the mark's own
-    /// limit, and the later ones are rejected, so the combined limit is reached rather than assumed.
-    /// @dev Outside a collapsed band only the corrective direction stays open, and the far bound is the mark
-    /// itself: the amm may approach the mark but not cross it, where a nonzero bound would have let it overshoot.
     /// @dev Opens a position and its opposite, strands the amm on the side where the first one's close moves away
     /// from the mark, and checks that it can neither close nor reduce while the opposite side closes freely, until
     /// the index returns and the band re-centres.
     function _assertCloseUnavailableWhileStranded(int256 blockedDelta, uint256 strandedIndex) internal {
-        (address blockedTrader, uint256 blockedId) = _open(blockedDelta);
-        (address freeTrader, uint256 freeId) = _open(-blockedDelta);
+        (address blockedHolder, uint256 blockedId) = _open(blockedDelta);
+        (address freeHolder, uint256 freeId) = _open(-blockedDelta);
         _moveIndex(strandedIndex);
         _assertOutsideBand();
         assertGt(perp.previewPosition(blockedId).unrealizedPnl, 0, "the blocked side is in profit at the new mark");
 
-        _expectCloseRejected(blockedTrader, blockedId, -blockedDelta);
-        _expectCloseRejected(blockedTrader, blockedId, -blockedDelta / 2);
+        _expectCloseRejected(blockedHolder, blockedId, -blockedDelta);
+        _expectCloseRejected(blockedHolder, blockedId, -blockedDelta / 2);
 
-        _close(freeTrader, freeId, blockedDelta);
+        _close(freeHolder, freeId, blockedDelta);
         assertEq(perp.positionOwner(freeId), address(0), "the opposite side should have closed toward the mark");
-        assertEq(position(perp, blockedId).delta.amount0(), blockedDelta, "the blocked side still carries exposure");
+        assertEq(perp.positions(blockedId).delta.amount0(), blockedDelta, "the blocked side still carries exposure");
 
         _moveIndex(INITIAL_INDEX);
-        _close(blockedTrader, blockedId, -blockedDelta);
+        _close(blockedHolder, blockedId, -blockedDelta);
         assertEq(perp.positionOwner(blockedId), address(0), "the close should go through once the band re-centres");
     }
 
-    /// @dev Opens a thin position, moves the index against it until it is liquidatable with the amm on the far side
-    /// of the band, then liquidates all or half of it and checks the forced close moved the amm toward the mark.
-    /// @dev A market on the production pricing and price-impact modules with its own bound, plus the deep maker
-    /// book described at the top.
-    function _deployPerp() internal returns (Perp newPerp, PriceImpact module) {
-        module = new PriceImpact(users.owner, PRICE_IMPACT_BOUND);
-
-        Modules memory bandModules = modules;
-        bandModules.pricing = pricingModule;
-        bandModules.priceImpact = module;
-
-        newPerp = createPerp(bandModules);
-
-        openMaker(newPerp, maker1Params());
-        openMaker(newPerp, maker2Params());
-
-        openFundedMaker(newPerp, 2000e6, MAKER_2_TICK_LOWER, MAKER_2_TICK_UPPER, 300000000);
+    /// @dev Opens `perpDelta` with deep margin and no fee cap, as taker 1 when buying and taker 2 when selling.
+    function _open(int256 perpDelta) internal returns (address holder, uint256 posId) {
+        holder = perpDelta > 0 ? users.taker1 : users.taker2;
+        posId = openTaker(takerParams(holder, DEEP_MARGIN, perpDelta, type(uint256).max));
     }
 
-    /// @dev Each trade uses a fresh account, so sizing never has to account for an existing position. Funding
-    /// happens here, ahead of the call under test, so a vm.expectRevert in the caller lands on openTaker itself.
-    function _fund(Perp _perp, int256 perpDelta, uint128 margin)
-        internal
-        returns (address trader, OpenTakerParams memory params)
-    {
-        trader = fundNewHolder(_perp, margin);
-        params = takerParams(trader, margin, perpDelta);
-    }
-
-    function _openWith(Perp _perp, int256 perpDelta, uint128 margin) internal returns (address trader, uint256 posId) {
-        (posId, trader) = openFundedTaker(_perp, margin, perpDelta);
-    }
-
-    function _openOn(Perp _perp, int256 perpDelta) internal returns (address trader, uint256 posId) {
-        return _openWith(_perp, perpDelta, DEEP_MARGIN);
-    }
-
-    function _open(int256 perpDelta) internal returns (address trader, uint256 posId) {
-        return _openOn(perp, perpDelta);
-    }
-
-    function _expectRejectedOn(Perp _perp, int256 perpDelta) internal {
-        (address trader, OpenTakerParams memory params) = _fund(_perp, perpDelta, DEEP_MARGIN);
-        vm.expectRevert(Errors.PriceImpactTooHigh.selector);
-        vm.prank(trader);
-        _perp.openTaker(params);
-    }
-
+    /// @dev Expects the band to reject opening `perpDelta`, as taker 1 when buying and taker 2 when selling.
     function _expectRejected(int256 perpDelta) internal {
-        _expectRejectedOn(perp, perpDelta);
-    }
-
-    function _close(address trader, uint256 posId, int256 perpDelta) internal {
-        vm.prank(trader);
-        perp.adjustTaker(adjustTakerParams(posId, 0, perpDelta, true, perpDelta > 0 ? MAX_AMT1_IN : MIN_AMT1_OUT));
-    }
-
-    function _expectCloseRejected(address trader, uint256 posId, int256 perpDelta) internal {
+        address holder = perpDelta > 0 ? users.taker1 : users.taker2;
+        OpenTakerParams memory params = takerParams(holder, DEEP_MARGIN, perpDelta);
         vm.expectRevert(Errors.PriceImpactTooHigh.selector);
-        _close(trader, posId, perpDelta);
+        vm.prank(holder);
+        perp.openTaker(params);
+    }
+
+    function _close(address holder, uint256 posId, int256 perpDelta) internal {
+        vm.prank(holder);
+        perp.adjustTaker(adjustTakerParams(posId, 0, perpDelta, true));
+    }
+
+    function _expectCloseRejected(address holder, uint256 posId, int256 perpDelta) internal {
+        vm.expectRevert(Errors.PriceImpactTooHigh.selector);
+        _close(holder, posId, perpDelta);
     }
 
     /// @dev Settles the new index into the cached rates, so the mark the helpers read matches the one swaps see.
@@ -265,18 +198,9 @@ contract PriceImpactConvergenceTest is Base {
         perp.touch();
     }
 
-    function _setBound(PriceImpact module, uint256 newBound) internal {
-        vm.prank(users.owner);
-        module.setPriceImpactBound(newBound);
-    }
-
     function _setBound(uint256 newBound) internal {
-        _setBound(priceImpactModule, newBound);
-    }
-
-    function _setPremiumRatio(uint256 newRatio) internal {
         vm.prank(users.owner);
-        pricingModule.setMaxPremiumRatio(newRatio);
+        priceImpact.setPriceImpactBound(newBound);
     }
 
     function _ammPrice() internal view returns (uint256 ammPrice) {
@@ -288,22 +212,11 @@ contract PriceImpactConvergenceTest is Base {
     }
 
     function _lowerBound() internal view returns (uint256) {
-        return _mark().mulWad(WAD - priceImpactModule.priceImpactBound());
+        return _mark().mulWad(WAD - priceImpact.priceImpactBound());
     }
 
     function _upperBound() internal view returns (uint256) {
-        return _mark().mulWad(WAD + priceImpactModule.priceImpactBound());
-    }
-
-    /// @dev Distance between the amm and the mark, whichever side the amm is on.
-    function _divergence() internal view returns (uint256) {
-        (uint256 amm, uint256 mark) = (_ammPrice(), _mark());
-        return amm > mark ? amm - mark : mark - amm;
-    }
-
-    function _assertInsideBand() internal view {
-        assertGe(_ammPrice(), _lowerBound(), "the amm should be inside the band");
-        assertLe(_ammPrice(), _upperBound(), "the amm should be inside the band");
+        return _mark().mulWad(WAD + priceImpact.priceImpactBound());
     }
 
     function _assertOutsideBand() internal view {

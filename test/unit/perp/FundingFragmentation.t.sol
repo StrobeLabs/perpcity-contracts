@@ -3,8 +3,8 @@ pragma solidity 0.8.30;
 
 import {Base} from "../../Base.sol";
 import {Perp} from "src/Perp.sol";
-import {SettableFunding} from "../../utils/PerpTestModules.sol";
 import {Modules, OpenMakerParams} from "src/libraries/Structs.sol";
+import {SettableFunding} from "../../mocks/Funding.sol";
 
 /// @dev Regression coverage for independently rounded V4 maker principal. Before the fractional
 /// funding ledger, each fragment could retain an unfunded base atom and turn it into a funding claim.
@@ -27,6 +27,9 @@ contract FundingFragmentationTest is Base {
         m.funding = fixedFunding;
         consolidated = createPerp(m);
         fragmented = createPerp(m);
+        vm.label(address(fixedFunding), "fixedFunding");
+        vm.label(address(consolidated), "consolidated");
+        vm.label(address(fragmented), "fragmented");
 
         consolidatedId =
             _openMaker(consolidated, FRAGMENT_LIQUIDITY * uint128(FRAGMENTS), FRAGMENT_MARGIN * uint128(FRAGMENTS));
@@ -37,19 +40,19 @@ contract FundingFragmentationTest is Base {
 
     // Happy paths
 
-    function test_fragmentedMakerFundingCannotCreateClaims_positiveFunding() public {
+    function test_touch_FragmentedMakerFundingCannotCreateClaims_PositiveFunding() public {
         _assertFundingCovered(LARGE_FUNDING_RATE);
     }
 
-    function test_fragmentedMakerFundingCannotCreateClaims_negativeFunding() public {
+    function test_touch_FragmentedMakerFundingCannotCreateClaims_NegativeFunding() public {
         _assertFundingCovered(-LARGE_FUNDING_RATE);
     }
 
-    function test_fragmentedFundingAfterSwapCannotCreateClaims_positiveFunding() public {
+    function test_touch_FragmentedFundingAfterSwapCannotCreateClaims_PositiveFunding() public {
         _assertSwapFundingCovered(LARGE_FUNDING_RATE);
     }
 
-    function test_fragmentedFundingAfterSwapCannotCreateClaims_negativeFunding() public {
+    function test_touch_FragmentedFundingAfterSwapCannotCreateClaims_NegativeFunding() public {
         _assertSwapFundingCovered(-LARGE_FUNDING_RATE);
     }
 

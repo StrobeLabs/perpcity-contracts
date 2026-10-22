@@ -2,8 +2,6 @@
 pragma solidity 0.8.30;
 
 import {BaseFuzz} from "../BaseFuzz.sol";
-import "src/libraries/Structs.sol";
-import {WidePriceImpact} from "../../utils/PerpTestModules.sol";
 
 contract PhysicalCapacityFuzzTest is BaseFuzz {
     uint128 internal constant FUZZ_MAKER_MARGIN = 1_000e6;
@@ -11,8 +9,8 @@ contract PhysicalCapacityFuzzTest is BaseFuzz {
 
     // Happy paths
 
-    function testFuzz_closeAllOi_afterMakerAddsAndRemovals(uint256 seed) public {
-        _createWidePerp();
+    function testFuzz_adjustTaker_ClosesAllOiAfterMakerAddsAndRemovals(uint256 seed) public {
+        perp = createWidePerp();
         // Keep the default straddling maker throughout: its depth backs all four trades even after
         // removing 90% of every additional range. At most 0.8 perps open against that baseline.
         openMaker1();
@@ -22,20 +20,22 @@ contract PhysicalCapacityFuzzTest is BaseFuzz {
             (int24 lower, int24 upper) = _pickRange(_sub(seed, "range", i));
             // Even the widest range is worth less than the $1,000 collateral at this liquidity.
             uint128 liquidity = uint128(_bound(_sub(seed, "liquidity", i), 1e7, 1e8));
-            makerIds[i] = _openMakerAt(i % 2 == 0 ? users.maker1 : users.maker2, lower, upper, liquidity);
+            makerIds[i] = openMaker(makerParams(_makerHolder(i), FUZZ_MAKER_MARGIN, lower, upper, liquidity));
         }
 
         uint256[4] memory takerIds;
         for (uint256 j; j < takerIds.length; ++j) {
             int256 size = int256(_bound(_sub(seed, "size", j), 0.01e6, 0.2e6));
             int256 perpDelta = _sub(seed, "side", j) % 2 == 0 ? size : -size;
-            takerIds[j] = openTaker(takerParams(j % 2 == 0 ? users.taker1 : users.taker2, FUZZ_TAKER_MARGIN, perpDelta));
+            takerIds[j] =
+                openTaker(takerParams(perpDelta > 0 ? users.taker1 : users.taker2, FUZZ_TAKER_MARGIN, perpDelta));
         }
 
         for (uint256 i; i < makerCount; ++i) {
             uint128 liquidity = perp.makerDetails(makerIds[i]).liquidity;
             uint128 removed = uint128(uint256(liquidity) * (1 + _sub(seed, "remove", i) % 9) / 10);
-            _removeMaker(makerIds[i], removed);
+            vm.prank(_makerHolder(i));
+            perp.adjustMaker(adjustMakerParams(makerIds[i], 0, -int128(removed)));
             assertEq(perp.makerDetails(makerIds[i]).liquidity, liquidity - removed);
         }
 
@@ -45,7 +45,8 @@ contract PhysicalCapacityFuzzTest is BaseFuzz {
             _closeFull(takerIds[index]);
             assertEq(perp.positionOwner(takerIds[index]), address(0), "position still open");
         }
-        _assertNoOi();
+        assertEq(perp.openInterest().long, 0);
+        assertEq(perp.openInterest().short, 0);
     }
 
     // Helpers
@@ -63,33 +64,15 @@ contract PhysicalCapacityFuzzTest is BaseFuzz {
         return uint256(keccak256(abi.encode(seed, tag, i)));
     }
 
-    function _createWidePerp() internal {
-        Modules memory m = modules;
-        m.priceImpact = new WidePriceImpact();
-        perp = createPerp(m);
+    /// @dev The additional makers alternate between maker 1 and maker 2.
+    function _makerHolder(uint256 i) internal view returns (address) {
+        return i % 2 == 0 ? users.maker1 : users.maker2;
     }
 
-    function _openMakerAt(address holder, int24 lower, int24 upper, uint128 liquidity) internal returns (uint256) {
-        return openMaker(makerParams(holder, FUZZ_MAKER_MARGIN, lower, upper, liquidity));
-    }
-
-    function _removeMaker(uint256 posId, uint128 removed) internal {
-        AdjustMakerParams memory params = adjustMakerParams(posId, 0, -int128(removed));
-        address holder = perp.positionOwner(posId);
-        vm.prank(holder);
-        perp.adjustMaker(params);
-    }
-
+    /// @dev Fully closes a taker as its holder: taker 1 holds the longs and taker 2 the shorts.
     function _closeFull(uint256 posId) internal {
-        AdjustTakerParams memory params =
-            adjustTakerParams(posId, 0, -int256(perp.positions(posId).delta.amount0()), true);
-        address holder = perp.positionOwner(posId);
-        vm.prank(holder);
-        perp.adjustTaker(params);
-    }
-
-    function _assertNoOi() internal view {
-        assertEq(perp.openInterest().long, 0);
-        assertEq(perp.openInterest().short, 0);
+        int256 size = perp.positions(posId).delta.amount0();
+        vm.prank(size > 0 ? users.taker1 : users.taker2);
+        perp.adjustTaker(adjustTakerParams(posId, 0, -size, true));
     }
 }

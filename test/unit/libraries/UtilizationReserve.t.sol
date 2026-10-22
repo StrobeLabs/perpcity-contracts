@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {Test} from "forge-std/Test.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
-import {Defaults} from "../../utils/Defaults.sol";
 import {PerpUtilizationLogic} from "src/libraries/PerpUtilizationLogic.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
@@ -60,8 +60,9 @@ contract UtilizationReserveHarness {
 
 /// @dev Taker adjust/liquidate/backstop settle the old side and finalize its reserve credit.
 /// Reserve math and debt repayment live here; entry-point suites assert their own ordering and payloads.
-contract UtilizationReserveTest is Defaults {
+contract UtilizationReserveTest is Test {
     using FixedPointMathLib for uint256;
+
     UtilizationReserveHarness internal harness;
 
     function setUp() public {

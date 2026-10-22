@@ -1,54 +1,34 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {UtilizationPerpBase} from "./UtilizationPerpBase.sol";
-import "src/libraries/Structs.sol";
-import "src/libraries/Constants.sol";
-import {IFees} from "src/interfaces/modules/IFees.sol";
-
-import {PriceImpact} from "src/modules/PriceImpact.sol";
-
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
+import {E6} from "src/libraries/Constants.sol";
+import {Capacity, OpenInterest, Rates} from "src/libraries/Structs.sol";
 
-/// @dev Returns the utilization buckets PerpLogic passes in as the cached rates, so tests can read them directly.
-/// Swap and liquidation fees are zero.
-contract UtilizationProbeFees is IFees {
-    function fees(uint128, PricePair calldata, PricePair calldata) external pure returns (uint24, uint24, uint24) {
-        return (0, 0, 0);
-    }
-
-    function liqFee() external pure returns (uint24) {
-        return 0;
-    }
-
-    function maxSwapFee() external pure returns (uint256) {
-        return 0;
-    }
-
-    function utilFees(uint256 longUtilization, uint256 shortUtilization) external pure returns (uint64, uint64) {
-        return (uint64(longUtilization), uint64(shortUtilization));
-    }
-}
+import {UtilizationPerpBase} from "./UtilizationPerpBase.sol";
+import {UtilizationProbeFees} from "../mocks/Fees.sol";
 
 /// @dev Utilization is private to PerpLogic, so these tests observe it through the rates every action caches. Each
 /// side's bucket must be floor(oi * 1e6 / capacity), clamped to 1e6, with zero capacity at 1e6.
 abstract contract UtilizationPrecisionBase is UtilizationPerpBase {
-    uint128 internal constant LIQUIDITY = 3_350_000_000;
-
-    PriceImpact internal band;
-
     function setUp() public virtual override {
         super.setUp();
-        band = new PriceImpact(users.owner, WIDE_BAND);
-        configureUtilization(new UtilizationProbeFees(), band);
+        createUtilizationPerp(new UtilizationProbeFees());
     }
 
+    /// @dev Opens maker 1 at ten times its default size, so its range holds more perps than the takers open.
     function _maker() internal {
-        openMaker(makerParams(users.maker1, 1000e6, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, LIQUIDITY));
+        openMaker(
+            makerParams(
+                users.maker1, 10 * MAKER_1_MARGIN, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, 10 * MAKER_1_LIQUIDITY
+            )
+        );
     }
 
+    /// @dev Opens `perpDelta` as taker 1 when long and as taker 2 when short.
     function _taker(int256 perpDelta) internal {
-        openTaker(takerParams(users.taker1, 1000e6, perpDelta, type(uint256).max));
+        if (perpDelta > 0) openTaker(takerParams(users.taker1, TAKER_1_MARGIN, perpDelta));
+        else openTaker(takerParams(users.taker2, TAKER_2_MARGIN, perpDelta));
     }
 
     /// @dev The rule: floor to the 1e6 bucket, clamp at 1e6, and treat zero capacity as full utilization.

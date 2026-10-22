@@ -20,7 +20,7 @@ contract PerpFundingLogicFuzzTest is Test {
 
     // Happy paths
 
-    function testFuzz_fragmentedLiquidityMatchesConsolidated(
+    function testFuzz_changeLiquidity_FragmentedMatchesConsolidated(
         uint160 sqrtPrice,
         uint160 sqrtLower,
         uint160 sqrtUpper,
@@ -40,7 +40,7 @@ contract PerpFundingLogicFuzzTest is Test {
         _assertFundingStateEq(fragmented, consolidated);
     }
 
-    function testFuzz_fundingCorrectionNeverCreatesAggregateClaim(
+    function testFuzz_accrue_FundingCorrectionNeverCreatesAggregateClaim(
         int88 baseAtoms,
         int256 inventoryX96,
         int256 fundingAccruedX96,

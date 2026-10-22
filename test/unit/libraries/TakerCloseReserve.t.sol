@@ -92,6 +92,6 @@ contract TakerCloseReserveTest is Test {
     }
 
     function _fee(uint256 quote) internal pure returns (uint256) {
-        return (quote * FEE_RATE + 1e6 - 1) / 1e6;
+        return (quote * FEE_RATE + E6 - 1) / E6;
     }
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Defaults} from "../../utils/Defaults.sol";
+import {Test} from "forge-std/Test.sol";
 import {PerpFundingLogic} from "src/libraries/PerpFundingLogic.sol";
 import {Cumulatives, FundingState} from "src/libraries/Structs.sol";
 import {Q96, Q128, Q192} from "src/libraries/Constants.sol";
@@ -9,7 +9,7 @@ import {Q96, Q128, Q192} from "src/libraries/Constants.sol";
 /// @dev Maker actions book liquidity; taker actions book base and swaps book inventory changes.
 /// accrue (also reached by touch and module setters) reconciles their funding exposure.
 /// Arithmetic belongs here; entry-point tests assert their own ledger deltas and settlements.
-contract PerpFundingLogicTest is Defaults {
+contract PerpFundingLogicTest is Test {
     FundingState internal state;
 
     // Happy paths

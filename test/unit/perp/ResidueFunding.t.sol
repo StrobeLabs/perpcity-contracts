@@ -3,49 +3,39 @@ pragma solidity 0.8.30;
 
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
 
-import {Base} from "../../Base.sol";
 import {INT_Q96} from "src/libraries/Constants.sol";
-import {Modules, OpenMakerParams, OpenTakerParams} from "src/libraries/Structs.sol";
-import {SettableFunding, SettableMarginRatios} from "../../utils/PerpTestModules.sol";
+import {Modules} from "src/libraries/Structs.sol";
 
-/// @dev Regression for issue #364. V4 rounds each liquidity change against the maker. Funding reads the raw perp
-/// balance, so that short residue pays and receives funding and cannot hedge a funded long. The correction socializes
-/// the unmatched dust across makers.
+import {Base} from "../../Base.sol";
+import {SettableFunding} from "../../mocks/Funding.sol";
+
+/// @dev V4 rounds each liquidity change against the maker, so an attacker churning liquidity is left with a short perp
+/// residue after a full removal. Funding reads the raw perp balance, so that residue pays and receives funding and
+/// cannot hedge a funded long. The correction socializes the unmatched dust across makers.
 contract ResidueFundingTest is Base {
     using SafeCastLib for *;
+
     /// @dev One USDC per perp atom per day, so a few atoms of residue settle far above rounding dust.
     int88 internal constant RATE = 1e24;
     uint256 internal constant CHURN_ROUNDS = 16;
     int128 internal constant CHURN_LIQUIDITY = int128(MAKER_1_LIQUIDITY / 10);
-    uint128 internal constant SLIVER = 1000;
     uint128 internal constant ATTACKER_MARGIN = 200e6;
 
     SettableFunding internal fundingModule;
-    SettableMarginRatios internal marginRatiosModule;
     uint256 internal attackerId;
 
     function setUp() public override {
         super.setUp();
         fundingModule = new SettableFunding();
-        marginRatiosModule = new SettableMarginRatios();
+        vm.label(address(fundingModule), "fundingModule");
         Modules memory m = modules;
         m.funding = fundingModule;
-        m.marginRatios = marginRatiosModule;
         perp = createPerp(m);
 
         openMaker2();
 
         attackerId = openMaker(
-            OpenMakerParams({
-                holder: users.attacker,
-                margin: ATTACKER_MARGIN,
-                tickLower: MAKER_1_TICK_LOWER,
-                tickUpper: MAKER_1_TICK_UPPER,
-                liquidity: MAKER_1_LIQUIDITY,
-                maxAmt0In: MAX_AMT0_IN,
-                maxAmt1In: MAX_AMT1_IN,
-                deadline: EXPIRE_AFTER
-            })
+            makerParams(users.attacker, ATTACKER_MARGIN, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, MAKER_1_LIQUIDITY)
         );
         vm.startPrank(users.attacker);
         for (uint256 i; i < CHURN_ROUNDS; ++i) {
@@ -57,7 +47,7 @@ contract ResidueFundingTest is Base {
 
     // Happy paths
 
-    function test_convertedResiduePaysFunding() public {
+    function test_adjustMaker_ConvertedResiduePaysFunding() public {
         vm.prank(users.attacker);
         _adjustMaker(-int128(MAKER_1_LIQUIDITY));
         _assertBaseCarriesResidue();
@@ -77,9 +67,8 @@ contract ResidueFundingTest is Base {
         assertEq(residue, uint256(int256(-longFunding) / 1e6).toUint128(), "hedge size drifted from the residue");
     }
 
-    /// @dev Keeping a sliver of liquidity must not leave the rounding gap off the funding base.
     /// @dev A credit on the dust short is a real funding payment, billed to makers through the correction.
-    function test_positiveFundingCreditsResidueThroughMakers() public {
+    function test_adjustMaker_PositiveFundingCreditsResidueThroughMakers() public {
         vm.prank(users.attacker);
         _adjustMaker(-int128(MAKER_1_LIQUIDITY));
         _assertBaseCarriesResidue();
@@ -96,20 +85,10 @@ contract ResidueFundingTest is Base {
 
     // Helpers
 
-    /// @dev Liquidation converts on the same funding path as a voluntary full removal. The liq ratio is raised above
-    /// the position's posted margin so the full removal is eligible without a price path.
+    /// @dev Opens, as the attacker, a long the size of the converted residue.
     function _hedgeConvertedResidue() internal returns (uint256 longId, uint128 residue) {
         residue = _convertedResidue();
-        longId = openTaker(
-            OpenTakerParams({
-                holder: users.attacker,
-                margin: 10e6,
-                perpDelta: int256(uint256(residue)),
-                amt1Limit: MAX_AMT1_IN,
-                maxTotalFee: type(uint256).max,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        longId = openTaker(takerParams(users.attacker, TAKER_1_MARGIN, int256(uint256(residue)), type(uint256).max));
     }
 
     /// @dev The aggregate funded base equals the two positions' raw perp balances, residue included.
@@ -132,6 +111,7 @@ contract ResidueFundingTest is Base {
         skip(1 days);
     }
 
+    /// @dev Adjusts the attacker's liquidity; the caller pranks the attacker.
     function _adjustMaker(int128 liquidityDelta) internal {
         perp.adjustMaker(adjustMakerParams(attackerId, 0, liquidityDelta));
     }

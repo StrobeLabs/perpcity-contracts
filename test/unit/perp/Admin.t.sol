@@ -2,46 +2,26 @@
 pragma solidity 0.8.30;
 
 import {IPerp} from "src/interfaces/IPerp.sol";
-
-import {SettableFunding} from "../../utils/PerpTestModules.sol";
-import {Base} from "../../Base.sol";
-import {Perp} from "src/Perp.sol";
-import {Pricing} from "src/modules/Pricing.sol";
-import {ConfigurableBeacon, FixedBeacon, RevertingBeacon, ToggleBeacon} from "../../mocks/Beacon.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
+import {Pricing} from "src/modules/Pricing.sol";
+import {Perp} from "src/Perp.sol";
 
-contract FixedFees is IFees {
-    uint64 internal immutable longFee;
-    uint64 internal immutable shortFee;
-
-    constructor(uint64 _longFee, uint64 _shortFee) {
-        longFee = _longFee;
-        shortFee = _shortFee;
-    }
-
-    function fees(uint128, PricePair memory, PricePair memory) external pure returns (uint24, uint24, uint24) {
-        return (0, 0, 0);
-    }
-
-    function utilFees(uint256, uint256) external view returns (uint64, uint64) {
-        return (longFee, shortFee);
-    }
-
-    function liqFee() external pure returns (uint24) {
-        return 0;
-    }
-
-    function maxSwapFee() external pure returns (uint256) {
-        return 0;
-    }
-}
+import {Base} from "../../Base.sol";
+import {ConfigurableBeacon, FixedBeacon, RevertingBeacon, ToggleBeacon} from "../../mocks/Beacon.sol";
+import {FlatFees} from "../../mocks/Fees.sol";
+import {SettableFunding} from "../../mocks/Funding.sol";
 
 contract AdminTest is Base {
+    uint24 internal constant NEW_EMA_WINDOW = 20 minutes;
+    uint32 internal constant NEW_LATENCY = 48 hours;
+
+    address internal newGovernor;
+
     function setUp() public override {
         super.setUp();
-        upgradeToPerpMock(perp);
+        newGovernor = makeAddr("newGovernor");
     }
 
     // Reverts
@@ -81,7 +61,7 @@ contract AdminTest is Base {
     }
 
     function test_setEmaWindow_Reverts_NotOwner() public {
-        expectRevert_NotOwner(abi.encodeCall(Perp.setEmaWindow, (20 minutes)));
+        expectRevert_NotOwner(abi.encodeCall(Perp.setEmaWindow, (NEW_EMA_WINDOW)));
     }
 
     function test_setEmaWindow_Reverts_EmaWindowTooLow() public {
@@ -91,7 +71,7 @@ contract AdminTest is Base {
     }
 
     function test_setLatency_Reverts_NotOwner() public {
-        expectRevert_NotOwner(abi.encodeCall(Perp.setLatency, (48 hours)));
+        expectRevert_NotOwner(abi.encodeCall(Perp.setLatency, (NEW_LATENCY)));
     }
 
     function test_setGovernor_Reverts_ZeroAddress() public {
@@ -116,7 +96,7 @@ contract AdminTest is Base {
         vm.startPrank(address(governor));
         perp.abdicate(perp.setGovernor.selector);
         vm.expectRevert(Errors.Abdicated.selector);
-        perp.setGovernor(makeAddr("NEW_GOVERNOR"));
+        perp.setGovernor(newGovernor);
 
         perp.abdicate(perp.setWithdrawalController.selector);
         vm.expectRevert(Errors.Abdicated.selector);
@@ -174,7 +154,7 @@ contract AdminTest is Base {
     }
 
     function test_setPricingModule() public {
-        IPricing newPricing = new Pricing(users.owner, 0.1e18);
+        IPricing newPricing = new Pricing(users.owner, MAX_PREMIUM_RATIO);
         vm.expectEmit(address(perp));
         emit IPerp.SetPricingModule(address(newPricing));
         vm.prank(address(governor));
@@ -198,7 +178,7 @@ contract AdminTest is Base {
     function test_setFeesModule() public {
         uint64 newLongFee = 0.03e18;
         uint64 newShortFee = 0.04e18;
-        IFees newFees = new FixedFees(newLongFee, newShortFee);
+        IFees newFees = new FlatFees(0, 0, 0, newLongFee, newShortFee, 0);
         vm.expectEmit(address(perp));
         emit IPerp.SetFeesModule(address(newFees));
         vm.prank(address(governor));
@@ -244,7 +224,7 @@ contract AdminTest is Base {
     function test_setBeacon_EmitsBeaconRecoveryUsed() public {
         ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
         oldBeacon.setFail(true);
-        IBeacon newBeacon = new FixedBeacon(75 * Q96);
+        IBeacon newBeacon = new FixedBeacon(NEW_BEACON_INDEX);
 
         vm.expectEmit(address(perp));
         emit IPerp.BeaconRecoveryUsed(address(oldBeacon), address(newBeacon));
@@ -258,7 +238,7 @@ contract AdminTest is Base {
     }
 
     function test_setBeacon_DoesNotEmitBeaconRecoveryUsed() public {
-        IBeacon newBeacon = new FixedBeacon(60 * Q96);
+        IBeacon newBeacon = new FixedBeacon(NEW_BEACON_INDEX);
 
         vm.expectEmit(address(perp));
         emit IPerp.SetBeacon(address(newBeacon));
@@ -273,7 +253,7 @@ contract AdminTest is Base {
 
     function test_setBeacon_OutgoingBeaconReadable_DoesNotRereadOutgoingBeacon() public {
         ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
-        IBeacon newBeacon = new FixedBeacon(75 * Q96);
+        IBeacon newBeacon = new FixedBeacon(NEW_BEACON_INDEX);
 
         vm.expectCall(address(oldBeacon), abi.encodeCall(IBeacon.index, ()), 1);
         vm.prank(address(governor));
@@ -283,7 +263,7 @@ contract AdminTest is Base {
     function test_setBeacon_OutgoingBeaconUnreadable_DoesNotRereadOutgoingBeacon() public {
         ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
         oldBeacon.setFail(true);
-        IBeacon newBeacon = new FixedBeacon(75 * Q96);
+        IBeacon newBeacon = new FixedBeacon(NEW_BEACON_INDEX);
 
         vm.expectCall(address(oldBeacon), abi.encodeCall(IBeacon.index, ()), 1);
         vm.prank(address(governor));
@@ -292,26 +272,26 @@ contract AdminTest is Base {
 
     function test_setEmaWindow() public {
         vm.expectEmit(address(perp));
-        emit IPerp.SetEmaWindow(20 minutes);
+        emit IPerp.SetEmaWindow(NEW_EMA_WINDOW);
         vm.prank(users.perpOwner);
-        perp.setEmaWindow(20 minutes);
-        assertEq(perp.emaWindow(), 20 minutes);
+        perp.setEmaWindow(NEW_EMA_WINDOW);
+        assertEq(perp.emaWindow(), NEW_EMA_WINDOW);
     }
 
     function test_setLatency() public {
         vm.expectEmit(address(perp));
-        emit IPerp.SetLatency(48 hours);
+        emit IPerp.SetLatency(NEW_LATENCY);
         vm.prank(users.perpOwner);
-        perp.setLatency(48 hours);
-        assertEq(perp.latency(), 48 hours);
+        perp.setLatency(NEW_LATENCY);
+        assertEq(perp.latency(), NEW_LATENCY);
     }
 
     function test_setGovernor() public {
         vm.expectEmit(address(perp));
-        emit IPerp.SetGovernor(users.positionRecipient);
+        emit IPerp.SetGovernor(newGovernor);
         vm.prank(address(governor));
-        perp.setGovernor(users.positionRecipient);
-        assertEq(perp.governor(), users.positionRecipient);
+        perp.setGovernor(newGovernor);
+        assertEq(perp.governor(), newGovernor);
     }
 
     // Helpers

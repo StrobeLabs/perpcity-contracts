@@ -10,7 +10,7 @@ import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 contract UtilizationPrecisionTest is UtilizationPrecisionBase {
     // Happy paths
 
-    function test_utilization_ZeroCapacityUsesFullBucket() public {
+    function test_touch_ZeroCapacityUsesFullBucket() public {
         perp.touch();
         Capacity memory cap = perp.capacity();
         assertEq(cap.long, 0, "no makers, no long capacity");
@@ -20,7 +20,7 @@ contract UtilizationPrecisionTest is UtilizationPrecisionBase {
         assertEq(shortBucket, E6, "zero capacity must use the full bucket");
     }
 
-    function test_utilization_PositiveSubPpmUtilizationIsZero() public {
+    function test_openTaker_PositiveSubPpmUtilizationIsZero() public {
         _maker();
         _taker(1); // one perp atom
         assertEq(perp.openInterest().long, 1);
@@ -29,7 +29,7 @@ contract UtilizationPrecisionTest is UtilizationPrecisionBase {
         assertEq(longBucket, 0, "sub-ppm utilization must occupy the zero bucket");
     }
 
-    function test_utilization_FloorsToE6Bucket() public {
+    function test_openTaker_FloorsToE6Bucket() public {
         _maker();
         _taker(0.3e6);
         OpenInterest memory oi = perp.openInterest();
@@ -40,7 +40,7 @@ contract UtilizationPrecisionTest is UtilizationPrecisionBase {
         assertEq(longBucket, uint256(oi.long) * E6 / cap.long, "bucket must round down");
     }
 
-    function test_utilization_ClampsToFullBucketAboveCapacity() public {
+    function test_touch_ClampsToFullBucketAboveCapacity() public {
         _maker();
         _taker(1e6);
         // Re-center the band three quarters of the way up the long's price move, half a move wide: it still holds

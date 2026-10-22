@@ -61,12 +61,12 @@ contract FundingClaimPropertiesTest is Test {
 
     // Happy paths
 
-    function test_emptyLedgerIsCovered() public view {
+    function test_coverageChecks_EmptyLedgerIsCovered() public view {
         assertTrue(harness.fundingCovered());
         assertTrue(harness.equityCovered());
     }
 
-    function test_fundingIncludesSettlementsAndPendingAssessments() public {
+    function test_fundingConserved_IncludesSettlementsAndPendingAssessments() public {
         store.recordSettledFunding(-100);
         _position(1, 100, 0, 100);
         assertTrue(harness.fundingCovered(), "pending payer backs historical receipt");
@@ -75,26 +75,26 @@ contract FundingClaimPropertiesTest is Test {
         assertFalse(harness.fundingCovered(), "historical receipts cannot be omitted");
     }
 
-    function test_fundingStillChecksFullyClosedPositions() public {
+    function test_fundingConserved_StillChecksFullyClosedPositions() public {
         _position(1, 0, 0, 0);
         store.recordSettledFunding(-2);
         store.closePosition(1);
         assertFalse(harness.fundingCovered(), "an empty active set must not erase settled shortfalls");
     }
 
-    function test_fundingPermitsProtocolSurplus() public {
+    function test_fundingConserved_PermitsProtocolSurplus() public {
         store.recordSettledFunding(100);
         _position(1, 0, 0, -96);
         assertTrue(harness.fundingCovered());
     }
 
-    function test_fundingStillBoundsProtocolSurplus() public {
+    function test_fundingConserved_StillBoundsProtocolSurplus() public {
         store.recordSettledFunding(100);
         _position(1, 0, 0, -90);
         assertFalse(harness.fundingCovered());
     }
 
-    function test_fundingToleranceDoesNotGrowWithHistoryOrPositionCount() public {
+    function test_fundingConserved_ToleranceDoesNotGrowWithHistoryOrPositionCount() public {
         store.recordSettledFunding(-1);
         assertTrue(harness.fundingCovered(), "one quote atom is tolerated");
         store.recordSettledFunding(-1);
@@ -105,23 +105,23 @@ contract FundingClaimPropertiesTest is Test {
         assertFalse(harness.fundingCovered(), "more positions or settlements must not enlarge tolerance");
     }
 
-    function test_equityIncludesNegativeUnrealizedPnl() public {
+    function test_activeEquityCovered_IncludesNegativeUnrealizedPnl() public {
         _position(1, 150, -50, 0);
         assertTrue(harness.equityCovered(), "settled margin alone overstates the claim");
     }
 
-    function test_equityIncludesPositiveUnrealizedPnl() public {
+    function test_activeEquityCovered_IncludesPositiveUnrealizedPnl() public {
         _position(1, 100, 2, 0);
         assertFalse(harness.equityCovered(), "unrealized gains are still claims");
     }
 
-    function test_equityKeepsNegativeCounterpartyEquity() public {
+    function test_activeEquityCovered_KeepsNegativeCounterpartyEquity() public {
         _position(1, 110, 0, 0);
         _position(2, 0, -10, 0);
         assertTrue(harness.equityCovered(), "signed losses must remain in the aggregate");
     }
 
-    function test_equityIncludesRecognisedBadDebtInBacking() public {
+    function test_activeEquityCovered_IncludesRecognisedBadDebtInBacking() public {
         _backing(100, 20);
         _position(1, 120, 0, 0);
         assertTrue(harness.equityCovered());
@@ -129,14 +129,14 @@ contract FundingClaimPropertiesTest is Test {
         assertFalse(harness.equityCovered());
     }
 
-    function test_equityToleranceIsOneAtomForTheWholePerp() public {
+    function test_activeEquityCovered_ToleranceIsOneAtomForTheWholePerp() public {
         _position(1, 101, 0, 0);
         assertTrue(harness.equityCovered());
         _position(2, 1, 0, 0);
         assertFalse(harness.equityCovered(), "allowance is not per position");
     }
 
-    function test_unreadableBeaconDefersChecks() public {
+    function test_coverageChecks_UnreadableBeaconDefersChecks() public {
         vm.mockCallRevert(
             address(previewSource), abi.encodeWithSelector(Perp.readBeaconIndex.selector), abi.encode("unreadable")
         );

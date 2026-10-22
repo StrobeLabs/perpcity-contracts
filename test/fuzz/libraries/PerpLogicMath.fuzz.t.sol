@@ -13,6 +13,8 @@ import {toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 
+import {Defaults} from "../../utils/Defaults.sol";
+
 contract PerpLogicFundingMathFuzzTest is Test {
     using SignedFixedPointMathLib for int256;
 
@@ -66,7 +68,10 @@ contract PerpLogicFundingMathFuzzTest is Test {
         );
     }
 
-    function testFuzz_takerFundingMatchesQ96BaseLedger(int128 perpBalance, int256 cumlFundingDeltaX96) public pure {
+    function testFuzz_takerFeesAccrued_FundingMatchesQ96BaseLedger(int128 perpBalance, int256 cumlFundingDeltaX96)
+        public
+        pure
+    {
         cumlFundingDeltaX96 = bound(cumlFundingDeltaX96, -(int256(1) << 140), int256(1) << 140);
         int256 fundingBaseX96 = int256(perpBalance) * INT_Q96;
 
@@ -88,32 +93,34 @@ contract PerpLogicFundingMathFuzzTest is Test {
     }
 }
 
-contract PerpLogicMathFuzzTest is Test {
+contract PerpLogicMathFuzzTest is Defaults {
     using SafeCastLib for *;
     using FixedPointMathLib for uint256;
 
     uint256 internal constant MAX_INT128 = uint256(uint128(type(int128).max));
     uint256 internal constant MAX_UINT128 = type(uint128).max;
+    /// @dev A spacing-aligned tick near the default $50 index, around which the maker ranges are centred.
+    int24 internal constant CENTER_TICK = 39120;
 
     // Happy paths
 
-    function testFuzz_isHealthy_zeroPosValUsesOneDenominatorForPositiveEquity(uint256 equity, uint24 refMr)
+    function testFuzz_isHealthy_ZeroPosValUsesOneDenominatorForPositiveEquity(uint256 equity, uint24 refMr)
         public
         pure
     {
-        equity = bound(equity, 1, uint256(uint128(type(int128).max)));
+        equity = bound(equity, 1, MAX_INT128);
         bool healthy = PerpLogic.isHealthy(int256(equity), 0, refMr);
         bool expected = equity * E6 >= refMr;
         assertEq(healthy, expected, "zero posVal should use denominator 1");
     }
 
-    function testFuzz_isHealthy_zeroPosValAndZeroEquity_returnsTrueOnlyAtRefZero(uint24 refMr) public pure {
+    function testFuzz_isHealthy_ZeroPosValAndZeroEquityReturnsTrueOnlyAtRefZero(uint24 refMr) public pure {
         bool healthy = PerpLogic.isHealthy(int256(0), 0, refMr);
         if (refMr == 0) assertTrue(healthy, "zero refMr is satisfied by anything");
         else assertFalse(healthy, "non-zero refMr cannot be satisfied with zero equity");
     }
 
-    function testFuzz_isHealthy_negativeEquityNeverHealthy(uint256 negEq, uint256 posVal, uint24 refMr) public pure {
+    function testFuzz_isHealthy_NegativeEquityNeverHealthy(uint256 negEq, uint256 posVal, uint24 refMr) public pure {
         negEq = bound(negEq, 1, MAX_INT128);
         posVal = bound(posVal, 1, MAX_UINT128);
         refMr = uint24(bound(uint256(refMr), 1, type(uint24).max));
@@ -121,14 +128,14 @@ contract PerpLogicMathFuzzTest is Test {
         assertFalse(healthy, "negative equity must never be healthy when refMr > 0");
     }
 
-    function testFuzz_isHealthy_zeroEquityHealthyOnlyAtRefZero(uint256 posVal, uint24 refMr) public pure {
+    function testFuzz_isHealthy_ZeroEquityHealthyOnlyAtRefZero(uint256 posVal, uint24 refMr) public pure {
         posVal = bound(posVal, 1, MAX_UINT128);
         bool healthy = PerpLogic.isHealthy(int256(0), posVal, refMr);
         if (refMr == 0) assertTrue(healthy, "zero refMr means anything is healthy");
         else assertFalse(healthy, "zero equity cannot satisfy positive refMr");
     }
 
-    function testFuzz_isHealthy_monotoneInEquity(uint256 eqLow, uint256 eqBump, uint256 posVal, uint24 refMr)
+    function testFuzz_isHealthy_MonotoneInEquity(uint256 eqLow, uint256 eqBump, uint256 posVal, uint24 refMr)
         public
         pure
     {
@@ -142,7 +149,7 @@ contract PerpLogicMathFuzzTest is Test {
         if (lo) assertTrue(hi, "isHealthy must be monotone-increasing in equity");
     }
 
-    function testFuzz_isHealthy_monotoneInPosVal(uint256 equity, uint256 posValLow, uint256 posValBump, uint24 refMr)
+    function testFuzz_isHealthy_MonotoneInPosVal(uint256 equity, uint256 posValLow, uint256 posValBump, uint24 refMr)
         public
         pure
     {
@@ -157,7 +164,7 @@ contract PerpLogicMathFuzzTest is Test {
         if (hi) assertTrue(lo, "isHealthy must be monotone-decreasing in posVal");
     }
 
-    function testFuzz_valPnl_posValIsAbsPerpValue(int128 amt0, int128 amt1, uint256 markP) public pure {
+    function testFuzz_valPnl_PosValIsAbsPerpValue(int128 amt0, int128 amt1, uint256 markP) public pure {
         markP = bound(markP, 0, MAX_UINT128);
         (uint256 posVal,) = PerpLogic.valPnl(toBalanceDelta(amt0, amt1), markP);
         uint256 absA0 = uint256(amt0 < 0 ? -int256(amt0) : int256(amt0));
@@ -165,14 +172,14 @@ contract PerpLogicMathFuzzTest is Test {
         assertEq(posVal, expected, "posVal must equal |amt0| * markP / Q96");
     }
 
-    function testFuzz_valPnl_zeroDeltaProducesZero(uint256 markP) public pure {
+    function testFuzz_valPnl_ZeroDeltaProducesZero(uint256 markP) public pure {
         markP = bound(markP, 0, MAX_UINT128);
         (uint256 posVal, int256 pnl) = PerpLogic.valPnl(toBalanceDelta(0, 0), markP);
         assertEq(posVal, 0, "posVal of zero delta must be zero");
         assertEq(pnl, int256(0), "pnl of zero delta must be zero");
     }
 
-    function testFuzz_calcCapacityX64_zeroLiquidityProducesZero(uint160 sqrtAmm) public pure {
+    function testFuzz_calcCapacityX64_ZeroLiquidityProducesZero(uint160 sqrtAmm) public pure {
         uint160 sqrtL = TickMath.getSqrtPriceAtTick(0);
         uint160 sqrtU = TickMath.getSqrtPriceAtTick(60);
         sqrtAmm = uint160(
@@ -187,7 +194,7 @@ contract PerpLogicMathFuzzTest is Test {
         assertEq(shortX64, 0);
     }
 
-    function testFuzz_calcCapacityX64_aboveRangeNoLong(uint128 liquidity) public pure {
+    function testFuzz_calcCapacityX64_AboveRangeNoLong(uint128 liquidity) public pure {
         liquidity = uint128(bound(uint256(liquidity), 1e9, 1e18));
         int24 tickLower = 100;
         int24 tickUpper = 200;
@@ -199,7 +206,7 @@ contract PerpLogicMathFuzzTest is Test {
         assertGt(shortX64, 0, "short capacity must stay positive when price is above range");
     }
 
-    function testFuzz_calcCapacityX64_belowRangeNoShort(uint128 liquidity) public pure {
+    function testFuzz_calcCapacityX64_BelowRangeNoShort(uint128 liquidity) public pure {
         liquidity = uint128(bound(uint256(liquidity), 1e9, 1e18));
         int24 tickLower = 100;
         int24 tickUpper = 200;
@@ -211,7 +218,7 @@ contract PerpLogicMathFuzzTest is Test {
         assertGt(longX64, 0, "long capacity must stay positive when price is below range");
     }
 
-    function testFuzz_calcCapacityX64_inRangeBothSidesPositive(uint128 liquidity) public pure {
+    function testFuzz_calcCapacityX64_InRangeBothSidesPositive(uint128 liquidity) public pure {
         liquidity = uint128(bound(uint256(liquidity), 1e9, 1e18));
         int24 tickLower = 100;
         int24 tickUpper = 200;
@@ -224,7 +231,7 @@ contract PerpLogicMathFuzzTest is Test {
     }
 
     /// @dev Splitting a removal at a fixed mark cannot increase its fee beyond per-call fee flooring.
-    function testFuzz_makerSplitFeeDoesNotExceedOneShot(
+    function testFuzz_makerMarkLiqFeeBase_SplitFeeDoesNotExceedOneShot(
         uint256 markPrice,
         uint8 widthSeed,
         uint128 liquidity,
@@ -238,8 +245,8 @@ contract PerpLogicMathFuzzTest is Test {
         first = uint128(bound(uint256(first), 1, total - 1));
         residual = uint128(bound(uint256(residual), 1, 1_000_000_000_000));
 
-        uint160 sqrtPriceLower = TickMath.getSqrtPriceAtTick(39120 - halfWidth);
-        uint160 sqrtPriceUpper = TickMath.getSqrtPriceAtTick(39120 + halfWidth);
+        uint160 sqrtPriceLower = TickMath.getSqrtPriceAtTick(CENTER_TICK - halfWidth);
+        uint160 sqrtPriceUpper = TickMath.getSqrtPriceAtTick(CENTER_TICK + halfWidth);
         markPrice = _fuzzMark(markPrice, sqrtPriceLower, sqrtPriceUpper);
 
         // The first removal settles at the clamped mark, the same price the fee base values inventory at.
@@ -249,7 +256,7 @@ contract PerpLogicMathFuzzTest is Test {
 
         uint256 splitFee = PerpLogic.makerMarkLiqFeeBase(
                 toBalanceDelta(int128(residual), 0), sqrtPriceLower, sqrtPriceUpper, liquidity, first, markPrice
-            ).fullMulDiv(0.01e6, E6);
+            ).fullMulDiv(LIQ_FEE, E6);
         splitFee += PerpLogic.makerMarkLiqFeeBase(
                 toBalanceDelta(int128(residual) + firstPerps.toInt128(), firstUsd.toInt128()),
                 sqrtPriceLower,
@@ -257,11 +264,11 @@ contract PerpLogicMathFuzzTest is Test {
                 liquidity - first,
                 total - first,
                 markPrice
-            ).fullMulDiv(0.01e6, E6);
+            ).fullMulDiv(LIQ_FEE, E6);
 
         uint256 oneShotFee = PerpLogic.makerMarkLiqFeeBase(
                 toBalanceDelta(int128(residual), 0), sqrtPriceLower, sqrtPriceUpper, liquidity, total, markPrice
-            ).fullMulDiv(0.01e6, E6);
+            ).fullMulDiv(LIQ_FEE, E6);
 
         assertLe(splitFee, oneShotFee + 2, "split fee exceeds one-shot fee");
     }

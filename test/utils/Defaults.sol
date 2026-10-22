@@ -8,10 +8,13 @@ import {Q96} from "src/libraries/Constants.sol";
 import {
     AdjustMakerParams,
     AdjustTakerParams,
+    MoveMakerParams,
     OpenMakerParams,
     OpenTakerParams,
     WithdrawalConfig
 } from "src/libraries/Structs.sol";
+import {Fees} from "src/modules/Fees.sol";
+import {MarginRatios} from "src/modules/MarginRatios.sol";
 
 import {SwapFeeUtils} from "./SwapFeeUtils.sol";
 import {Users} from "./Types.sol";
@@ -30,8 +33,8 @@ abstract contract Defaults is Test, SwapFeeUtils {
     uint256 internal constant INITIAL_USDC_BALANCE = 1_000_000e6;
     address internal constant TEST_PERP_GUARD_HOOK = address(0x0000000000000000000000000000000000002AA0);
 
-    // initial index parameter for an identity beacon implementation (50 scaled by 2^96)
-    uint256 internal constant INITIAL_INDEX = 50 * Q96;
+    // index of the beacon that replaces the default one in the beacon-swap tests ($75, scaled by 2^96)
+    uint256 internal constant NEW_BEACON_INDEX = 75 * Q96;
 
     // perp parameters
     uint24 internal constant EMA_WINDOW = 10 minutes;
@@ -42,26 +45,55 @@ abstract contract Defaults is Test, SwapFeeUtils {
     uint256 internal constant MAX_PREMIUM_RATIO = 0.1e18;
     uint256 internal constant PRICE_IMPACT_BOUND = 0.1e18;
 
+    // production premium cap and price-impact band (2%, script/Deploy.s.sol)
+    uint256 internal constant PRODUCTION_MAX_PREMIUM_RATIO = 0.02e18;
+    uint256 internal constant PRODUCTION_PRICE_IMPACT_BOUND = 0.02e18;
+
     // wide price-impact bound (99%) for the utilization tests
     uint256 internal constant WIDE_BAND = 0.99e18;
 
-    // default dynamic-fee configuration
+    // production funding parameters (script/Deploy.s.sol); the default market uses WAD for both
+    uint256 internal constant MAX_FUNDING_PER_DAY_PERCENT = 0.05e18;
+    uint256 internal constant FUNDING_RATE_MULTIPLIER = 1e18;
+
+    // swap and liquidation fee rates shared by the fee configurations below
     uint24 internal constant C_FEE = 0.0001e6;
     uint24 internal constant INS_FEE = 0.001e6;
-    uint24 internal constant START_FEE = 0.01e6;
-    uint24 internal constant TARGET_FEE = 0.0001e6;
+    uint24 internal constant LP_FEE = 0.01e6;
+    uint24 internal constant LIQ_FEE = 0.01e6;
+    uint256 internal constant TARGET_UTILIZATION = 0.8e18;
+
+    // default market fees: the LP fee stays at LP_FEE (target fee = start fee, no volatility scaling or multiplier)
+    // so `TakerActionExpected` can price swaps exactly, and both utilization slopes are 1%
+    uint256 internal constant DEFAULT_UTIL_SLOPE = 0.01e18;
+
+    // dynamic fee configuration of the Fees module tests: the LP fee decays from LP_FEE toward TARGET_LP_FEE
+    uint24 internal constant TARGET_LP_FEE = 0.0001e6;
     uint128 internal constant LIQUIDITY_DECAY = 15_000_000;
     uint24 internal constant VOLATILITY_SCALER = 0.2e6;
     uint24 internal constant MAX_FEE_MULTIPLIER = 2e6;
-    uint256 internal constant TARGET_UTILIZATION = 0.8e18;
     uint256 internal constant SLOPE_BEFORE_TARGET = 0.0125e18;
     uint256 internal constant SLOPE_AFTER_TARGET = 0.45e18;
 
-    // timelock on margin-ratio updates in the MarginRatios module tests
-    uint48 internal constant UPDATE_DELAY = 2 days;
+    // production fee configuration (script/Deploy.s.sol): the dynamic one with a lower start fee, multiplier and
+    // liquidation fee
+    uint24 internal constant PRODUCTION_LP_FEE = 0.005e6;
+    uint24 internal constant PRODUCTION_MAX_FEE_MULTIPLIER = 1.5e6;
+    uint24 internal constant PRODUCTION_LIQ_FEE = 0.005e6;
 
-    // delay of the market governor timelock and of the default margin-ratio module
-    uint256 internal constant TIMELOCK_DELAY = 2 days;
+    // creator fee of the high-fee markets (5%)
+    uint24 internal constant HIGH_CREATOR_FEE = 0.05e6;
+
+    // default margin ratios (init, liquidation, backstop)
+    uint24 internal constant MAKER_INIT_RATIO = 1e6;
+    uint24 internal constant MAKER_LIQ_RATIO = 0.9e6;
+    uint24 internal constant MAKER_BACKSTOP_RATIO = 0.8e6;
+    uint24 internal constant TAKER_INIT_RATIO = 0.1e6;
+    uint24 internal constant TAKER_LIQ_RATIO = 0.05e6;
+    uint24 internal constant TAKER_BACKSTOP_RATIO = 0.02e6;
+
+    // delay of the market governor timelock and of every margin-ratio module update
+    uint48 internal constant TIMELOCK_DELAY = 2 days;
 
     // challenge window of every withdrawal controller
     uint48 internal constant CHALLENGE_WINDOW = 1 days;
@@ -100,11 +132,20 @@ abstract contract Defaults is Test, SwapFeeUtils {
     uint128 internal constant TAKER_2_MARGIN = 10e6; // 10 USDC
     int256 internal constant TAKER_2_PERP_DELTA = -0.4e6; // -0.4 perps (short)
 
+    // a deep second maker position over the maker 2 range, so large trades stay inside one range
+    uint128 internal constant DEEP_MAKER_MARGIN = 500e6; // 500 USDC
+    uint128 internal constant DEEP_MAKER_LIQUIDITY = 300_000_000;
+
+    // raised taker ratios (60% init, 55% liquidation) under which the default takers (about 50% health) fall below
+    // their requirements
+    uint24 internal constant RAISED_TAKER_INIT_RATIO = 0.6e6;
+    uint24 internal constant RAISED_TAKER_LIQ_RATIO = 0.55e6;
+
     // backstop margin
     uint128 internal constant BACKSTOP_MARGIN = 100e6; // 100 USDC
 
-    // donation amount
-    uint128 internal constant DONATION_AMOUNT = 100e6; // 100 USDC
+    // a realistic start time instead of Foundry's default of 1, so time-based checkpoints are far from zero
+    uint256 internal constant START_TIMESTAMP = 1_700_000_000;
 
     // reusable position parameters
     uint64 internal constant EXPIRE_AFTER = 30 days;
@@ -118,7 +159,7 @@ abstract contract Defaults is Test, SwapFeeUtils {
     //////////////////////////////////////////////////////////////////////////*/
 
     Users internal users;
-    /// @dev Every address made by `createUser`, which `Base.fundApproveUsers` iterates.
+    /// @dev Every address made by `createUser`, which `Base.fundUsers` and `Base.approveUsers` iterate.
     address[] internal allUsers;
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -310,6 +351,68 @@ abstract contract Defaults is Test, SwapFeeUtils {
             reduceOnly: reduceOnly,
             deadline: EXPIRE_AFTER
         });
+    }
+
+    /// @dev Moves a maker with loose amount limits and the default deadline.
+    function moveMakerParams(uint256 posId, int24 tickLower, int24 tickUpper, uint128 liquidity, int128 marginDelta)
+        internal
+        pure
+        returns (MoveMakerParams memory)
+    {
+        return MoveMakerParams({
+            posId: posId,
+            tickLower: tickLower,
+            tickUpper: tickUpper,
+            liquidity: liquidity,
+            removeAmt0Min: MIN_AMT0_OUT,
+            removeAmt1Min: MIN_AMT1_OUT,
+            addAmt0Max: MAX_AMT0_IN,
+            addAmt1Max: MAX_AMT1_IN,
+            marginDelta: marginDelta,
+            deadline: EXPIRE_AFTER
+        });
+    }
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                      MODULES
+    //////////////////////////////////////////////////////////////////////////*/
+
+    function defaultMakerRatios() internal pure returns (MarginRatios.Ratios memory) {
+        return MarginRatios.Ratios({init: MAKER_INIT_RATIO, liq: MAKER_LIQ_RATIO, backstop: MAKER_BACKSTOP_RATIO});
+    }
+
+    function defaultTakerRatios() internal pure returns (MarginRatios.Ratios memory) {
+        return MarginRatios.Ratios({init: TAKER_INIT_RATIO, liq: TAKER_LIQ_RATIO, backstop: TAKER_BACKSTOP_RATIO});
+    }
+
+    /// @dev The dynamic fee module the Fees module tests exercise, owned by `users.owner`.
+    function deployDynamicFees() internal returns (Fees) {
+        return new Fees(
+            users.owner,
+            C_FEE,
+            INS_FEE,
+            Fees.LpFeeConfig(LP_FEE, TARGET_LP_FEE, LIQUIDITY_DECAY, VOLATILITY_SCALER, MAX_FEE_MULTIPLIER),
+            TARGET_UTILIZATION,
+            SLOPE_BEFORE_TARGET,
+            SLOPE_AFTER_TARGET,
+            LIQ_FEE
+        );
+    }
+
+    /// @dev The production fee module (script/Deploy.s.sol), owned by `users.owner`.
+    function deployProductionFees() internal returns (Fees) {
+        return new Fees(
+            users.owner,
+            C_FEE,
+            INS_FEE,
+            Fees.LpFeeConfig(
+                PRODUCTION_LP_FEE, TARGET_LP_FEE, LIQUIDITY_DECAY, VOLATILITY_SCALER, PRODUCTION_MAX_FEE_MULTIPLIER
+            ),
+            TARGET_UTILIZATION,
+            SLOPE_BEFORE_TARGET,
+            SLOPE_AFTER_TARGET,
+            PRODUCTION_LIQ_FEE
+        );
     }
 
     /*//////////////////////////////////////////////////////////////////////////

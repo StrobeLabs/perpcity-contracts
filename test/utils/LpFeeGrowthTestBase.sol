@@ -1,61 +1,45 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {FlatFees} from "./PerpTestModules.sol";
-import {Base} from "../Base.sol";
-
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import "src/libraries/Constants.sol";
-import "src/libraries/Structs.sol";
-import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 import {PerpFundingLogic} from "src/libraries/PerpFundingLogic.sol";
+import "src/libraries/Structs.sol";
 
+import {Base} from "../Base.sol";
+import {FlatFees} from "../mocks/Fees.sol";
+
+/// @notice LP-fee fixtures shared by the unit and fuzz suites: maker fee collection, the fee a taker paid, and the
+/// swap replay over three makers on a 100% LP-fee market.
 abstract contract LpFeeGrowthTestBase is Base {
     using FixedPointMathLib for *;
 
     /// @dev Initialized maker boundary a few tick spacings above the default index tick (39122).
     int24 internal constant BOUNDARY_TICK = 39300;
-    uint128 internal constant FULL_FEE_TAKER_MARGIN = 100e6;
-
+    /// @dev Margin of every maker these suites open.
+    uint128 internal constant MAKER_MARGIN = 400e6;
     uint128 internal constant REPLAY_TAKER_MARGIN = 200e6;
-    int24 internal constant REPLAY_SHARED_TICK = 39300;
-    /// @dev Buy depth held back from the capacity ledger: V4 rounding leaves the executable depth a few atoms below.
-    uint256 internal constant REPLAY_BUY_DUST = 1000;
-    int24[3] internal replayLowers = [int24(38700), 39300, 36870];
-    int24[3] internal replayUppers = [int24(39300), 39540, 40950];
-    uint128[3] internal replayLiquidities = [uint128(335e6), 335e6, 70e6];
-    int24[5] internal replayTicks = [int24(36870), 38700, 39300, 39540, 40950];
+
+    // replay makers: maker 1's range split at BOUNDARY_TICK, both halves held by maker1, and maker 2's range
+    int24[3] internal replayLowers = [MAKER_1_TICK_LOWER, BOUNDARY_TICK, MAKER_2_TICK_LOWER];
+    int24[3] internal replayUppers = [BOUNDARY_TICK, MAKER_1_TICK_UPPER, MAKER_2_TICK_UPPER];
+    uint128[3] internal replayLiquidities = [MAKER_1_LIQUIDITY, MAKER_1_LIQUIDITY, MAKER_2_LIQUIDITY];
     uint256[3] internal replayMakers;
     uint256 internal replayCharged;
     uint256 internal replaySwaps;
 
+    /// @dev Replaces the default market with one charging only a 100% LP fee, and zeroes the protocol fee.
     function createFullLpFeePerp() internal {
         vm.prank(users.owner);
         protocolFeeManager.setProtocolFee(0);
         Modules memory m = modules;
         m.fees = new FlatFees(0, 0, E6, 0, 0, 0);
+        vm.label(address(m.fees), "FullLpFees");
         perp = createPerp(m);
     }
 
-    /// @dev Opens a taker on the 100% LP-fee market and asserts the fee taken from its margin equals the token1 the
-    /// pool moved, i.e. the replayed segment bases sum to |amount1|. Returns the post-swap pool tick.
-    function openTakerAssertingLpFeeBase(address holder, int256 perpDelta, string memory label)
-        internal
-        returns (int24 tick)
-    {
-        Position memory taker = position(perp, openTakerFor(holder, FULL_FEE_TAKER_MARGIN, perpDelta));
-        assertEq(FULL_FEE_TAKER_MARGIN - taker.margin, taker.delta.amount1().abs(), label);
-        (tick,,,) = perp.poolState();
-    }
-
-    function openMakerFor(address holder, uint128 margin, int24 tickLower, int24 tickUpper, uint128 liquidity)
-        internal
-        returns (uint256 posId)
-    {
-        return openMaker(makerParams(holder, margin, tickLower, tickUpper, liquidity));
-    }
-
+    /// @dev Opens a taker with a fee cap that covers a 100% fee up to the $55 index.
     function openTakerFor(address holder, uint128 margin, int256 perpDelta) internal returns (uint256 posId) {
         return
             openTaker(
@@ -63,6 +47,7 @@ abstract contract LpFeeGrowthTestBase is Base {
             );
     }
 
+    /// @dev A zero-margin adjustment settles the maker's pending LP fees into its margin.
     function collectMakerFees(uint256 posId, address holder) internal {
         vm.prank(holder);
         perp.adjustMaker(makerMarginParams(posId, 0));
@@ -70,13 +55,17 @@ abstract contract LpFeeGrowthTestBase is Base {
 
     /// @dev The LP fee is rounded up per replayed segment and the segment bases sum to the swap volume, so it is at
     /// least the fee on the whole volume and exceeds it by at most one atom per additional segment.
-    function lpFeeChargedToTaker(Position memory taker, uint256 segments) internal view returns (uint256) {
+    function lpFeeChargedToTaker(Position memory taker, uint128 margin, uint256 segments)
+        internal
+        view
+        returns (uint256)
+    {
         uint256 volume = taker.delta.amount1().abs();
         (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee) = fees.fees(0, PricePair(0, 0), PricePair(0, 0));
         uint256 nonLpFees = volume.fullMulDivUp(creatorFee, E6) + volume.fullMulDivUp(insuranceFee, E6)
             + volume.fullMulDivUp(PROTOCOL_FEE, E6);
         uint256 lpFeeOnVolume = volume.fullMulDivUp(lpFee, E6);
-        uint256 lpFeeCharged = TAKER_1_MARGIN - taker.margin - nonLpFees;
+        uint256 lpFeeCharged = margin - taker.margin - nonLpFees;
 
         assertGe(lpFeeCharged, lpFeeOnVolume);
         assertLe(lpFeeCharged, lpFeeOnVolume + segments - 1);
@@ -85,49 +74,20 @@ abstract contract LpFeeGrowthTestBase is Base {
 
     function setUpReplayPerp() internal {
         createFullLpFeePerp();
+        address[3] memory holders = [users.maker1, users.maker1, users.maker2];
         for (uint256 i; i < 3; ++i) {
-            (replayMakers[i],) = openFundedMaker(perp, 400e6, replayLowers[i], replayUppers[i], replayLiquidities[i]);
+            replayMakers[i] = openMaker(
+                makerParams(holders[i], MAKER_MARGIN, replayLowers[i], replayUppers[i], replayLiquidities[i])
+            );
         }
     }
 
-    function replayLandingDelta(bool up) internal view returns (int256) {
-        (int24 tick, uint160 sqrtPrice,, uint128 liquidity) = perp.poolState();
-        if (TickMath.getSqrtPriceAtTick(TickMath.getTickAtSqrtPrice(sqrtPrice)) == sqrtPrice) return 0;
-        if (up) {
-            for (uint256 i; i < 5; ++i) {
-                if (replayTicks[i] > tick) {
-                    uint160 target = TickMath.getSqrtPriceAtTick(replayTicks[i]);
-                    return int256(SqrtPriceMath.getAmount0Delta(sqrtPrice, target, liquidity, false));
-                }
-            }
-        } else {
-            for (uint256 i = 5; i > 0; --i) {
-                uint160 target = TickMath.getSqrtPriceAtTick(replayTicks[i - 1]);
-                if (target < sqrtPrice) {
-                    return -int256(SqrtPriceMath.getAmount0Delta(target, sqrtPrice, liquidity, true));
-                }
-            }
-        }
-        return 0;
-    }
-
-    /// @dev Caps `perpDelta` at the pool depth in its direction that open interest closing that way does not already
-    /// claim, which the physical-capacity check enforces, keeping `REPLAY_BUY_DUST` back on buys.
-    function replayFillable(int256 perpDelta) internal view returns (int256) {
-        (uint128 longClose, uint128 shortClose) = perp.physicalCloseCapacity();
-        OpenInterest memory oi = perp.openInterest();
-        if (perpDelta > 0) {
-            uint256 room = shortClose - oi.short;
-            room = room > REPLAY_BUY_DUST ? room - REPLAY_BUY_DUST : 0;
-            return int256(uint256(perpDelta).min(room));
-        }
-        return -int256(uint256(-perpDelta).min(longClose - oi.long));
-    }
-
+    /// @dev Opens a taker1 long or a taker2 short and asserts its LP fee base equals the quote volume the pool moved.
     function replaySwap(int256 perpDelta) internal {
         ++replaySwaps;
-        (uint256 posId,) = openFundedTaker(perp, REPLAY_TAKER_MARGIN, perpDelta);
-        Position memory taker = position(perp, posId);
+        address holder = perpDelta > 0 ? users.taker1 : users.taker2;
+        uint256 posId = openTaker(takerParams(holder, REPLAY_TAKER_MARGIN, perpDelta, type(uint256).max));
+        Position memory taker = perp.positions(posId);
         uint256 charged = REPLAY_TAKER_MARGIN - taker.margin;
         assertEq(charged, taker.delta.amount1().abs(), "LP fee base must equal pool quote volume");
         replayCharged += charged;

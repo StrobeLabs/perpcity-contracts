@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {Base} from "../../Base.sol";
-import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {PerpMock} from "../../mocks/PerpMock.sol";
+import {IPerp} from "src/interfaces/IPerp.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
+import {Perp} from "src/Perp.sol";
+
+import {Base} from "../../Base.sol";
+import {PerpMock} from "../../mocks/PerpMock.sol";
 import {TakerActionExpected} from "../../utils/TakerActionExpected.sol";
 
 contract OpenTakerTest is Base {
@@ -60,15 +60,15 @@ contract OpenTakerTest is Base {
     }
 
     function test_openTaker_Reverts_MarginTooLow() public {
-        OpenTakerParams memory params1 = taker1Params();
-        params1.margin = MIN_OPENING_MARGIN - 1;
+        OpenTakerParams memory params = taker1Params();
+        params.margin = MIN_OPENING_MARGIN - 1;
 
         vm.expectRevert(Errors.MarginTooLow.selector);
         vm.prank(users.taker1);
-        perp.openTaker(params1);
+        perp.openTaker(params);
     }
 
-    function test_openTaker_Reverts_NetMarginTooLowAfterFees() public {
+    function test_openTaker_Reverts_MarginTooLow_NetOfFees() public {
         OpenTakerParams memory params = taker1Params();
         params.margin = MIN_OPENING_MARGIN;
 
@@ -104,9 +104,9 @@ contract OpenTakerTest is Base {
         perp.openTaker(params);
     }
 
-    function test_openTaker_Reverts_FeeExceedsMaximumByOne() public {
+    function test_openTaker_Reverts_MaxTotalFeeExceeded() public {
         OpenTakerParams memory params = taker1Params();
-        (, uint256 fee) = _quoteOpen(params);
+        uint256 fee = _openFee(params);
         assertGt(fee, 0);
         params.maxTotalFee = fee - 1;
 
@@ -120,14 +120,7 @@ contract OpenTakerTest is Base {
         // must reduce the opening equity even though margin alone would satisfy the requirement
         updateBeacon(INITIAL_INDEX * 21 / 20);
 
-        OpenTakerParams memory params = OpenTakerParams({
-            holder: users.taker2,
-            margin: 6e6,
-            perpDelta: -0.8e6,
-            amt1Limit: MIN_AMT1_OUT,
-            maxTotalFee: boundUSwapFee(-0.8e6),
-            deadline: EXPIRE_AFTER
-        });
+        OpenTakerParams memory params = takerParams(users.taker2, 6e6, -0.8e6);
         vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(users.taker2);
         perp.openTaker(params);
@@ -146,21 +139,21 @@ contract OpenTakerTest is Base {
 
     function test_openTaker_NetMarginEqualsMinimum() public {
         OpenTakerParams memory params = taker1Params();
-        (, uint256 fee) = _quoteOpen(params);
+        uint256 fee = _openFee(params);
         params.margin = uint128(MIN_OPENING_MARGIN + fee);
 
         uint256 posId = openTaker(params);
-        assertEq(position(perp, posId).margin, MIN_OPENING_MARGIN);
+        assertEq(perp.positions(posId).margin, MIN_OPENING_MARGIN);
     }
 
     function test_openTaker_MaxSignedMarginAccepted() public {
         OpenTakerParams memory params = taker1Params();
-        (, uint256 fee) = _quoteOpen(params);
+        uint256 fee = _openFee(params);
         params.margin = uint128(type(int128).max);
         deal(USDC, users.taker1, params.margin);
 
         uint256 posId = openTaker(params);
-        assertEq(position(perp, posId).margin, uint256(params.margin) - fee);
+        assertEq(perp.positions(posId).margin, uint256(params.margin) - fee);
         assertEq(USDC.balanceOf(users.taker1), 0);
     }
 
@@ -169,8 +162,8 @@ contract OpenTakerTest is Base {
         openTaker1();
         openTaker2();
         settleNonzeroAccrualHistory();
-        OpenTakerParams memory longParams = taker1Params();
-        _assertOpen(longParams, users.taker2);
+        // taker2 pays for a taker1 long, then opens its own short
+        _assertOpen(taker1Params(), users.taker2);
         _assertOpen(taker2Params(), users.taker2);
     }
 
@@ -181,18 +174,16 @@ contract OpenTakerTest is Base {
         SolvencyState memory before = highFeePerp.solvencyState();
         FeeFund memory fundBefore = highFeePerp.feeFund();
         uint128 margin = 100e6;
-        address opener = fundNewHolder(highFeePerp, margin);
+        uint256 takerBalance = USDC.balanceOf(users.taker1);
         uint256 perpBalance = USDC.balanceOf(address(highFeePerp));
         SocializedOpen memory e = _socializedOpen(highFeePerp, margin);
         vm.expectEmit(address(highFeePerp));
         emit IPerp.LossSocialized(e.nonInsurance, e.haircut, before.badDebt - uint128(e.haircut));
         vm.expectEmit(address(highFeePerp));
         emit IPerp.TakerOpened(
-            highFeePerp.nextPosId(), users.positionRecipient, margin, e.swap, highFeePerp.cumulatives().fundingX96
+            highFeePerp.nextPosId(), users.taker1, margin, e.swap, highFeePerp.cumulatives().fundingX96
         );
-        vm.prank(opener);
-        uint256 id =
-            highFeePerp.openTaker(takerParams(users.positionRecipient, margin, TAKER_1_PERP_DELTA, type(uint256).max));
+        uint256 id = openTaker(highFeePerp, takerParams(users.taker1, margin, TAKER_1_PERP_DELTA, type(uint256).max));
         assertEq(highFeePerp.positions(id).margin, margin - uint256(e.swap.totalFeeAmt));
         FeeFund memory afterFund = highFeePerp.feeFund();
         assertEq(afterFund.protocolFees, fundBefore.protocolFees + e.protocolCredit);
@@ -200,7 +191,7 @@ contract OpenTakerTest is Base {
         assertEq(afterFund.insurance, fundBefore.insurance + e.swap.insuranceFeeAmt - e.insuranceRepay);
         assertEq(highFeePerp.solvencyState().badDebt, before.badDebt - e.haircut - e.insuranceRepay);
         assertEq(highFeePerp.solvencyState().totalMargin, before.totalMargin + margin - e.swap.feeFundFeeAmt);
-        assertEq(USDC.balanceOf(opener), 0);
+        assertEq(USDC.balanceOf(users.taker1), takerBalance - margin);
         assertEq(USDC.balanceOf(address(highFeePerp)), perpBalance + margin);
     }
 
@@ -299,7 +290,14 @@ contract OpenTakerTest is Base {
         SolvencyState memory before = _perp.solvencyState();
         assertGt(before.badDebt, 0);
         e.swap = TakerActionExpected.swap(
-            _perp, TAKER_1_PERP_DELTA, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, PROTOCOL_FEE, 0.05e6, 0.001e6, 0.01e6
+            _perp,
+            TAKER_1_PERP_DELTA,
+            MAKER_1_TICK_LOWER,
+            MAKER_1_TICK_UPPER,
+            PROTOCOL_FEE,
+            HIGH_CREATOR_FEE,
+            INS_FEE,
+            LP_FEE
         );
         e.nonInsurance = e.swap.protocolFeeAmt + e.swap.creatorFeeAmt;
         uint256 oldBase = uint256(before.totalMargin) + before.badDebt;
@@ -312,10 +310,12 @@ contract OpenTakerTest is Base {
         e.swap.feeFundFeeAmt = remaining + e.swap.insuranceFeeAmt - e.insuranceRepay;
     }
 
-    /// @dev Boundary inputs come from the pool's geometry, without executing openTaker as its own oracle.
-    function _quoteOpen(OpenTakerParams memory params) internal view returns (uint256 quote, uint256 fee) {
-        SwapResult memory expected =
-            TakerActionExpected.swap(perp, params.perpDelta, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, PROTOCOL_FEE);
-        return (expected.delta.amount1().abs(), uint256(expected.totalFeeAmt));
+    /// @dev The total fee of opening `params`, from the pool's geometry, without executing openTaker as its own
+    /// oracle.
+    function _openFee(OpenTakerParams memory params) internal view returns (uint256) {
+        return uint256(
+            TakerActionExpected.swap(perp, params.perpDelta, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, PROTOCOL_FEE)
+            .totalFeeAmt
+        );
     }
 }

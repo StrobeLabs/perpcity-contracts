@@ -6,10 +6,8 @@ import {MIN_OPENING_MARGIN, MIN_TICK, MAX_TICK, TICK_SPACING} from "src/librarie
 import {Base} from "../Base.sol";
 
 abstract contract BaseFuzz is Base {
-    uint128 internal constant MAX_FUZZ_MARGIN = 1_000_000e6;
-
     function _boundMargin(uint128 margin) internal pure returns (uint128) {
-        return uint128(_bound(uint256(margin), MIN_OPENING_MARGIN, MAX_FUZZ_MARGIN));
+        return uint128(_bound(uint256(margin), MIN_OPENING_MARGIN, INITIAL_USDC_BALANCE));
     }
 
     function _boundPerpDelta(int256 delta, int256 maxAbs) internal pure returns (int256) {

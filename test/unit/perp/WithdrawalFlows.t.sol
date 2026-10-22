@@ -1,21 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IWithdrawalController} from "src/interfaces/IWithdrawalController.sol";
+import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
-import {Base} from "../../Base.sol";
+import {IWithdrawalController} from "src/interfaces/IWithdrawalController.sol";
+import {USDC} from "src/libraries/Constants.sol";
 import {Perp} from "src/Perp.sol";
 import {WithdrawalController} from "src/WithdrawalController.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import "src/libraries/Constants.sol";
 
-import "src/libraries/Structs.sol";
+import {Base} from "../../Base.sol";
 
 /// @dev End-to-end payout routing through real market flows: every external USDC payout either consumes the
 /// market's instant bucket or escrows in its controller, while position/liquidation state changes always
 /// complete.
 contract WithdrawalFlowsTest is Base {
     using SafeTransferLib for address;
+
+    /// @dev The margin each withdrawal takes out of taker 1's position.
+    uint128 internal constant WITHDRAWAL = 1e6;
 
     function setUp() public override {
         super.setUp();
@@ -32,41 +34,41 @@ contract WithdrawalFlowsTest is Base {
 
     // Happy paths
 
-    function test_withdrawal_InstantWithinCapacity() public {
+    function test_adjustTaker_WithdrawalInstantWithinCapacity() public {
         uint256 balanceBefore = USDC.balanceOf(users.taker1);
         uint256 perpBefore = USDC.balanceOf(address(perp));
         vm.expectEmit(address(controller));
-        emit IWithdrawalController.InstantPayout(users.taker1, 1e6, openWithdrawalConfig().capacity - 1e6);
-        withdrawTakerMargin(-1e6);
-        assertEq(USDC.balanceOf(address(perp)), perpBefore - 1e6);
+        emit IWithdrawalController.InstantPayout(users.taker1, WITHDRAWAL, openWithdrawalConfig().capacity - WITHDRAWAL);
+        _withdrawTakerMargin(WITHDRAWAL);
+        assertEq(USDC.balanceOf(address(perp)), perpBefore - WITHDRAWAL);
         assertEq(USDC.balanceOf(address(controller)), 0);
 
-        assertEq(USDC.balanceOf(users.taker1), balanceBefore + 1e6, "instant payout wires immediately");
+        assertEq(USDC.balanceOf(users.taker1), balanceBefore + WITHDRAWAL, "instant payout wires immediately");
         (, uint128 available,,) = controller.rateLimit();
-        assertEq(available, openWithdrawalConfig().capacity - 1e6, "instant payout consumed bucket capacity");
+        assertEq(available, openWithdrawalConfig().capacity - WITHDRAWAL, "instant payout consumed bucket capacity");
     }
 
-    function test_withdrawal_QueuesWhenBucketEmpty() public {
-        disableInstant();
+    function test_adjustTaker_WithdrawalQueuesWhenBucketEmpty() public {
+        _disableInstant();
         uint256 balanceBefore = USDC.balanceOf(users.taker1);
         uint128 totalMarginBefore = perp.solvencyState().totalMargin;
         uint256 perpBefore = USDC.balanceOf(address(perp));
         vm.expectEmit(address(controller));
-        emit IWithdrawalController.ClaimCreated(1, users.taker1, 1e6);
-        withdrawTakerMargin(-1e6);
-        assertEq(USDC.balanceOf(address(perp)), perpBefore - 1e6);
+        emit IWithdrawalController.ClaimCreated(1, users.taker1, WITHDRAWAL);
+        _withdrawTakerMargin(WITHDRAWAL);
+        assertEq(USDC.balanceOf(address(perp)), perpBefore - WITHDRAWAL);
 
         assertEq(USDC.balanceOf(users.taker1), balanceBefore, "no instant payout");
-        assertEq(USDC.balanceOf(address(controller)), 1e6, "escrow holds the payout");
-        assertEq(perp.solvencyState().totalMargin, totalMarginBefore - 1e6, "escrow left margin accounting");
+        assertEq(USDC.balanceOf(address(controller)), WITHDRAWAL, "escrow holds the payout");
+        assertEq(perp.solvencyState().totalMargin, totalMarginBefore - WITHDRAWAL, "escrow left margin accounting");
         (, uint128 currentAmount, address recipient,,,) = controller.claims(1);
-        assertEq(currentAmount, 1e6);
+        assertEq(currentAmount, WITHDRAWAL);
         assertEq(recipient, users.taker1);
     }
 
-    function test_feeCollection_RoutesThroughController() public {
+    function test_collectCreatorFees_RoutesThroughController() public {
         uint256 balanceBefore = USDC.balanceOf(users.feeRecipient);
-        disableInstant();
+        _disableInstant();
         uint80 creatorFees = perp.feeFund().creatorFees;
         assertGt(creatorFees, 0, "taker open accrued creator fees");
 
@@ -90,11 +92,12 @@ contract WithdrawalFlowsTest is Base {
     /// @dev Controller rotation: new payouts route through the replacement, while the old controller keeps
     /// custody of its pending claims and stays releasable - no claim migration.
     function test_setWithdrawalController_RotatesWithoutMigratingClaims() public {
-        disableInstant();
-        withdrawTakerMargin(-1e6); // claim 1 escrowed in the original controller
+        _disableInstant();
+        _withdrawTakerMargin(WITHDRAWAL); // claim 1 escrowed in the original controller
         WithdrawalController oldController = controller;
 
         WithdrawalController fresh = new WithdrawalController();
+        vm.label(address(fresh), "freshController");
         fresh.initialize(address(perp), openWithdrawalConfig());
         vm.expectEmit(address(perp));
         emit IPerp.SetWithdrawalController(address(fresh));
@@ -102,23 +105,23 @@ contract WithdrawalFlowsTest is Base {
         perp.setWithdrawalController(address(fresh));
 
         assertEq(perp.withdrawalController(), address(fresh));
-        withdrawTakerMargin(-1e6); // new payout consumes the NEW controller's bucket
+        _withdrawTakerMargin(WITHDRAWAL); // new payout consumes the NEW controller's bucket
         (, uint128 available,,) = fresh.rateLimit();
-        assertEq(available, openWithdrawalConfig().capacity - 1e6, "new payouts route through the replacement");
+        assertEq(available, openWithdrawalConfig().capacity - WITHDRAWAL, "new payouts route through the replacement");
 
-        assertEq(oldController.totalReserved(), 1e6);
-        assertEq(USDC.balanceOf(address(oldController)), 1e6);
+        assertEq(oldController.totalReserved(), WITHDRAWAL);
+        assertEq(USDC.balanceOf(address(oldController)), WITHDRAWAL);
     }
 
     // Helpers
 
-    function disableInstant() internal {
+    function _disableInstant() internal {
         vm.prank(users.perpOwner);
         controller.lowerRateLimit(0, 0);
     }
 
-    function withdrawTakerMargin(int128 marginDelta) internal {
+    function _withdrawTakerMargin(uint128 amount) internal {
         vm.prank(users.taker1);
-        perp.adjustTaker(takerMarginParams(posIds.taker1, marginDelta));
+        perp.adjustTaker(takerMarginParams(posIds.taker1, -int128(amount)));
     }
 }

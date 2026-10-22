@@ -1,27 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../Base.sol";
-import {Perp} from "src/Perp.sol";
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {PerpGuardHook} from "src/PerpGuardHook.sol";
-import {WithdrawalController} from "src/WithdrawalController.sol";
-import {Errors} from "src/libraries/Errors.sol";
-import {USDC} from "src/libraries/Constants.sol";
-import {AdjustTakerParams} from "src/libraries/Structs.sol";
-import {PerpV2} from "../../mocks/PerpV2.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
-
-import {LibClone} from "solady/src/utils/LibClone.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+import {IERC1967} from "@openzeppelin/contracts/interfaces/IERC1967.sol";
 import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts/proxy/utils/UUPSUpgradeable.sol";
+import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {LibClone} from "solady/src/utils/LibClone.sol";
+import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+import {IPerp} from "src/interfaces/IPerp.sol";
+import {USDC} from "src/libraries/Constants.sol";
+import {Errors} from "src/libraries/Errors.sol";
+import {Perp} from "src/Perp.sol";
+import {PerpGuardHook} from "src/PerpGuardHook.sol";
 
-import {IERC1967} from "@openzeppelin/contracts/interfaces/IERC1967.sol";
+import {Base} from "../../Base.sol";
+import {PerpV2} from "../../mocks/PerpV2.sol";
 
 contract UpgradeTest is Base {
     using SafeTransferLib for address;
+
+    /// @dev The value `PerpV2.initializeV2` migrates into storage.
+    uint256 internal constant MIGRATION_VALUE = 42;
 
     Perp internal implementation;
     PerpV2 internal nextImplementation;
@@ -33,6 +33,7 @@ contract UpgradeTest is Base {
         implementation = Perp(perpFactory.perpImplementation());
         perpPoolKey = perp.poolKey();
         nextImplementation = new PerpV2();
+        vm.label(address(nextImplementation), "nextImplementation");
     }
 
     // Reverts
@@ -44,11 +45,12 @@ contract UpgradeTest is Base {
 
     function test_initialize_Reverts_NotAnERC1967Proxy() public {
         Perp clone = Perp(LibClone.clone(address(implementation)));
+        vm.label(address(clone), "clone");
         vm.expectRevert(UUPSUpgradeable.UUPSUnauthorizedCallContext.selector);
         _initialize(clone);
     }
 
-    function test_implementation_Reverts_Initialization() public {
+    function test_initialize_Reverts_OnImplementation() public {
         vm.expectRevert(Initializable.InvalidInitialization.selector);
         _initialize(implementation);
     }
@@ -73,10 +75,10 @@ contract UpgradeTest is Base {
         vm.expectEmit(address(perp));
         emit IERC1967.Upgraded(address(nextImplementation));
         vm.prank(users.perpOwner);
-        perp.upgradeToAndCall(address(nextImplementation), abi.encodeCall(PerpV2.initializeV2, (42)));
+        perp.upgradeToAndCall(address(nextImplementation), abi.encodeCall(PerpV2.initializeV2, (MIGRATION_VALUE)));
 
         assertEq(implementationOf(address(perp)), address(nextImplementation));
-        assertEq(PerpV2(address(perp)).migrationValue(), 42);
+        assertEq(PerpV2(address(perp)).migrationValue(), MIGRATION_VALUE);
     }
 
     function test_upgradeToAndCall_PreservesPerpStateAndTrading() public {
@@ -90,12 +92,12 @@ contract UpgradeTest is Base {
         uint256 usdcBefore = USDC.balanceOf(address(perp));
 
         vm.prank(users.perpOwner);
-        perp.upgradeToAndCall(address(nextImplementation), abi.encodeCall(PerpV2.initializeV2, (42)));
+        perp.upgradeToAndCall(address(nextImplementation), abi.encodeCall(PerpV2.initializeV2, (MIGRATION_VALUE)));
 
         assertEq(implementationOf(address(perp)), address(nextImplementation));
         assertEq(_perpState(posIds.maker1, posIds.taker1), stateBefore, "market state changed during upgrade");
         assertEq(USDC.balanceOf(address(perp)), usdcBefore);
-        assertEq(PerpV2(address(perp)).migrationValue(), 42);
+        assertEq(PerpV2(address(perp)).migrationValue(), MIGRATION_VALUE);
         assertTrue(perp.abdicated(IPerp.setWithdrawalController.selector));
         assertEq(controller.perp(), address(perp));
         assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(perp.poolId()), address(perp));
@@ -103,29 +105,27 @@ contract UpgradeTest is Base {
         // Trading continues on the upgraded market: the taker closes and is paid through the controller.
         uint256 holderBefore = USDC.balanceOf(users.taker1);
         vm.prank(users.taker1);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posIds.taker1,
-                marginDelta: 0,
-                perpDelta: -TAKER_1_PERP_DELTA,
-                amt1Limit: 0,
-                maxTotalFee: boundUSwapFee(TAKER_1_PERP_DELTA),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, -TAKER_1_PERP_DELTA));
         assertGt(USDC.balanceOf(users.taker1), holderBefore, "upgraded market cannot pay out");
         assertEq(perp.positionOwner(posIds.taker1), address(0));
         assertEq(perp.openInterest().long, 0);
         assertGt(perp.makerDetails(posIds.maker1).liquidity, 0);
     }
 
-    function test_perps_ShareImplementationButUpgradeIndependently() public {
+    function test_upgradeToAndCall_PerpsShareImplementationButUpgradeIndependently() public {
+        uint24 secondEmaWindow = 5 minutes;
         Perp second = Perp(
             perpFactory.createPerp(
-                users.maker1, address(governor), modules, 5 minutes, LATENCY, bytes32("second"), openWithdrawalConfig()
+                users.perpOwner,
+                address(governor),
+                modules,
+                secondEmaWindow,
+                LATENCY,
+                bytes32("second"),
+                openWithdrawalConfig()
             )
         );
+        vm.label(address(second), "second");
         assertEq(implementationOf(address(second)), address(implementation));
 
         vm.prank(users.perpOwner);
@@ -133,8 +133,8 @@ contract UpgradeTest is Base {
 
         assertEq(implementationOf(address(perp)), address(nextImplementation));
         assertEq(implementationOf(address(second)), address(implementation));
-        assertEq(second.owner(), users.maker1);
-        assertEq(second.emaWindow(), 5 minutes);
+        assertEq(second.owner(), users.perpOwner);
+        assertEq(second.emaWindow(), secondEmaWindow);
         assertEq(perp.emaWindow(), EMA_WINDOW);
         assertNotEq(PoolId.unwrap(perp.poolId()), PoolId.unwrap(second.poolId()));
     }

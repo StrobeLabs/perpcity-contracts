@@ -9,6 +9,8 @@ import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 contract UtilizationFuzzTest is Test {
     using FixedPointMathLib for uint256;
 
+    // Happy paths
+
     function testFuzz_split_ConservesCharges(uint128 oi, uint128 cap, uint128 feePerPerpX96) public pure {
         (uint256 makerReward, uint256 reserveX96) = PerpUtilizationLogic.split(feePerPerpX96, oi, cap);
         uint256 charge = uint256(feePerPerpX96).fullMulDivUp(oi, Q96);

@@ -1,38 +1,58 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {PerpMock} from "test/mocks/PerpMock.sol";
-
-import {Perp} from "src/Perp.sol";
-import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
-import {IPricing} from "src/interfaces/modules/IPricing.sol";
-
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import "src/libraries/Constants.sol";
-import {Errors} from "src/libraries/Errors.sol";
-import "src/libraries/Structs.sol";
+import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import {toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-import {FlatFees, SettableFunding, SettableMarginRatios, WidePriceImpact} from "test/utils/PerpTestModules.sol";
-
+import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+import {IPerp} from "src/interfaces/IPerp.sol";
+import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
+import {IPricing} from "src/interfaces/modules/IPricing.sol";
+import "src/libraries/Constants.sol";
+import {Errors} from "src/libraries/Errors.sol";
 import {PerpLiquidationLogic} from "src/libraries/PerpLiquidationLogic.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
+import "src/libraries/Structs.sol";
+import {Perp} from "src/Perp.sol";
+
+import {Base} from "test/Base.sol";
+import {PerpMock} from "test/mocks/PerpMock.sol";
 import {TakerActionExpected} from "test/utils/TakerActionExpected.sol";
-import {toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {FlatFees} from "../../mocks/Fees.sol";
+import {SettableFunding} from "../../mocks/Funding.sol";
+import {SettableMarginRatios} from "../../mocks/MarginRatios.sol";
+import {NarrowPriceImpact, WidePriceImpact} from "../../mocks/PriceImpact.sol";
+import {SpotIndexPricing} from "../../mocks/Pricing.sol";
 
-import {LiquidationTestBase, NarrowPriceImpact, SpotIndexPricing} from "test/utils/LiquidationTestBase.sol";
-
-contract LiquidateTakerTest is LiquidationTestBase {
+contract LiquidateTakerTest is Base {
     using SafeCastLib for *;
     using SafeTransferLib for address;
     using FixedPointMathLib for *;
+
+    // the production-module book of `_openProductionLong`: a deep maker2 range and a 24-perp taker1 long
+    uint128 internal constant DEEP_BOOK_MARGIN = 10_000_000e6;
+    uint128 internal constant DEEP_BOOK_LIQUIDITY = 2e10;
+    uint128 internal constant PRODUCTION_LONG_MARGIN = 150e6;
+    int256 internal constant PRODUCTION_LONG_SIZE = 24e6;
+
+    // margin of the overmargined trades that move the pool to a target price
+    uint128 internal constant MOVER_MARGIN = 100_000e6;
 
     struct RewardHaircut {
         uint256 fee;
         uint256 haircut;
         uint256 debt;
         uint256 total;
+    }
+
+    function setUp() public override {
+        super.setUp();
+        openMaker1();
+        openMaker2();
+        openTaker1();
+        openTaker2();
+        upgradeToPerpMock(perp);
     }
 
     // Reverts
@@ -44,9 +64,9 @@ contract LiquidateTakerTest is LiquidationTestBase {
     }
 
     function test_liquidateTaker_Reverts_NonTakerPosition() public {
-        vm.expectRevert(Errors.NonTakerPosition.selector);
-        vm.prank(users.liquidator);
-        perp.liquidateTaker(posIds.maker1, users.liquidationFeeRecipient, 1);
+        expectRevert_NonTakerPosition(
+            users.liquidator, abi.encodeCall(perp.liquidateTaker, (posIds.maker1, users.liquidationFeeRecipient, 1))
+        );
     }
 
     function test_liquidateTaker_Reverts_ZeroDelta() public {
@@ -55,14 +75,14 @@ contract LiquidateTakerTest is LiquidationTestBase {
         perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, 0);
     }
 
-    function test_liquidateTaker_Reverts_AmountTooLarge() public {
+    function test_liquidateTaker_Reverts_MaxAmtExceeded() public {
         uint128 perpAmount = fullTakerAmount(posIds.taker1) + 1;
         vm.expectRevert(Errors.MaxAmtExceeded.selector);
         vm.prank(users.liquidator);
         perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, perpAmount);
     }
 
-    function test_liquidateTaker_Reverts_HealthEqualsLiquidationRatio() public {
+    function test_liquidateTaker_Reverts_NotLiquidatable_HealthEqualsLiquidationRatio() public {
         SettableMarginRatios ratios = installSettableMarginRatios();
         PositionPreview memory preview = perp.previewPosition(posIds.taker1);
         uint24 healthAfterFee =
@@ -79,7 +99,7 @@ contract LiquidateTakerTest is LiquidationTestBase {
         perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, amount);
     }
 
-    function test_liquidateTaker_Reverts_NegativeResidualMargin() public {
+    function test_liquidateTaker_Reverts_NegativeMargin() public {
         (uint256 id, uint128 amount) = _zeroMarginPartial();
         PerpMock(address(perp)).setPositionMargin(id, perp.positions(id).margin - 1);
         vm.expectRevert(Errors.NegativeMargin.selector);
@@ -87,16 +107,16 @@ contract LiquidateTakerTest is LiquidationTestBase {
         perp.liquidateTaker(id, users.liquidationFeeRecipient, amount);
     }
 
-    function test_liquidateTaker_Reverts_NominalFeeKeepsDeadZone() public {
-        uint256 victimId = _issue363OpenLongAtHealth(0.002e6);
+    function test_liquidateTaker_Reverts_HealthNotImproved_NominalFeeDeadZone() public {
+        uint256 victimId = _openLongAtHealth(0.002e6);
         uint256 health = _healthE6(victimId);
         assertGt(health, 0);
-        assertLt(health, 0.005e6, "below the 0.5% liquidation fee");
+        assertLt(health, PRODUCTION_LIQ_FEE, "below the 0.5% liquidation fee");
 
-        uint256 size = uint256(uint128(perp.positions(victimId).delta.amount0()));
+        uint128 size = fullTakerAmount(victimId);
         vm.expectRevert(Errors.HealthNotImproved.selector);
         vm.prank(users.liquidator);
-        perp.liquidateTaker(victimId, users.liquidationFeeRecipient, uint128(size / 100));
+        perp.liquidateTaker(victimId, users.liquidationFeeRecipient, size / 100);
     }
 
     function test_liquidateTaker_Reverts_HealthNotImproved() public {
@@ -111,7 +131,7 @@ contract LiquidateTakerTest is LiquidationTestBase {
         vm.prank(users.liquidator);
         perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, fullAmount);
 
-        Position memory taker1PosAfter = position(perp, posIds.taker1);
+        Position memory taker1PosAfter = perp.positions(posIds.taker1);
         assertEq(taker1PosAfter.delta.amount0(), 0);
         assertEq(taker1PosAfter.delta.amount1(), 0);
         assertEq(taker1PosAfter.margin, 0);
@@ -140,6 +160,7 @@ contract LiquidateTakerTest is LiquidationTestBase {
 
     function test_liquidateTaker_PartialSucceedsWhenFullCloseExceedsPriceImpact() public {
         IPriceImpact narrowPriceImpact = new NarrowPriceImpact();
+        vm.label(address(narrowPriceImpact), "NarrowPriceImpact");
         vm.prank(address(governor));
         perp.setPriceImpactModule(narrowPriceImpact);
 
@@ -154,23 +175,23 @@ contract LiquidateTakerTest is LiquidationTestBase {
         vm.prank(users.liquidator);
         perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, partialAmount);
 
-        Position memory taker1PosAfter = position(perp, posIds.taker1);
+        Position memory taker1PosAfter = perp.positions(posIds.taker1);
         assertEq(taker1PosAfter.delta.amount0(), int128(fullAmount - partialAmount));
     }
 
     function test_liquidateTaker_SplitRewardsCannotIncreaseSystemLoss() public {
-        uint256 victimId = _issue363OpenExecutionInsolventVictim();
+        uint256 victimId = _openExecutionInsolventLong();
         PositionPreview memory pv = perp.previewPosition(victimId);
         assertTrue(pv.liquidatable, "victim is liquidatable");
         assertGt(pv.equity, 0, "victim is solvent at the mark");
-        uint256 size = uint256(uint128(perp.positions(victimId).delta.amount0()));
+        uint128 size = fullTakerAmount(victimId);
         uint256 snapshot = vm.snapshotState();
 
-        (uint256 oneShotReward, int256 oneShotLoss) = _issue363SliceLiquidation(victimId, 0, 0);
+        (uint256 oneShotReward, int256 oneShotLoss) = _liquidateInSlices(victimId, 0, 0);
 
         vm.revertToState(snapshot);
         // four 5% slices succeed before the freeze
-        (uint256 splitReward, int256 splitLoss) = _issue363SliceLiquidation(victimId, uint128(size / 20), 4);
+        (uint256 splitReward, int256 splitLoss) = _liquidateInSlices(victimId, size / 20, 4);
 
         vm.revertToState(snapshot);
         int256 largeNetBefore =
@@ -178,10 +199,9 @@ contract LiquidateTakerTest is LiquidationTestBase {
         uint256 largeBalanceBefore = USDC.balanceOf(users.liquidationFeeRecipient);
         // A 90% slice of this book reverts HealthNotImproved, so it cannot pay a reward. 20% is one
         // partial as large as the four 5% slices that still improve health.
-        uint256 largeFirst = size / 5;
         vm.prank(users.liquidator);
-        perp.liquidateTaker(victimId, users.liquidationFeeRecipient, uint128(largeFirst));
-        uint128 largeRest = uint128(perp.positions(victimId).delta.amount0());
+        perp.liquidateTaker(victimId, users.liquidationFeeRecipient, size / 5);
+        uint128 largeRest = fullTakerAmount(victimId);
         vm.prank(users.liquidator);
         perp.liquidateTaker(victimId, users.liquidationFeeRecipient, largeRest);
         assertEq(perp.positionOwner(victimId), address(0), "large path fully liquidated");
@@ -208,10 +228,8 @@ contract LiquidateTakerTest is LiquidationTestBase {
 
     function test_liquidateTaker_ShortFull_SettlesAndClearsState() public {
         moveIndexAndSettle(perp, INITIAL_INDEX * 101 / 100, 1 hours);
-        SettableMarginRatios ratios = new SettableMarginRatios();
-        ratios.setTakerMarginRatios(0.6e6, 0.55e6, 0.02e6);
-        vm.prank(perp.governor());
-        perp.setMarginRatiosModule(ratios);
+        installSettableMarginRatios()
+            .setTakerMarginRatios(RAISED_TAKER_INIT_RATIO, RAISED_TAKER_LIQ_RATIO, TAKER_BACKSTOP_RATIO);
         assertTrue(perp.previewPosition(posIds.taker2).liquidatable);
         _assertTerminalLiquidation(posIds.taker2, false);
     }
@@ -223,7 +241,7 @@ contract LiquidateTakerTest is LiquidationTestBase {
         Cumulatives memory cumls = perp.cumulatives();
         (int256 funding, uint256 utilization, uint256 reserve) =
             TakerActionExpected.settlement(before, perp.takerDetails(posId), cumls);
-        uint128 amount = uint128(before.delta.amount0()) / 10;
+        uint128 amount = fullTakerAmount(posId) / 10;
         SwapResult memory expected = TakerActionExpected.swap(
             perp, -int256(uint256(amount)), MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, PROTOCOL_FEE
         );
@@ -304,6 +322,7 @@ contract LiquidateTakerTest is LiquidationTestBase {
 
     function test_liquidateTaker_LiquidationFeeUsesPreActionMarkPrice() public {
         IPricing spotIndexPricing = new SpotIndexPricing();
+        vm.label(address(spotIndexPricing), "SpotIndexPricing");
         vm.prank(address(governor));
         perp.setPricingModule(spotIndexPricing);
 
@@ -352,9 +371,9 @@ contract LiquidateTakerTest is LiquidationTestBase {
             MAKER_1_TICK_LOWER,
             MAKER_1_TICK_UPPER,
             PROTOCOL_FEE,
-            100,
-            1000,
-            10000
+            C_FEE,
+            INS_FEE,
+            LP_FEE
         );
         BalanceDelta residual = highLiqFeePerp.positions(highLiqFeeTakerPosId).delta + expected.delta;
         uint256 reward = uint256(before.settledMargin - expected.totalFeeAmt + residual.amount1());
@@ -380,7 +399,7 @@ contract LiquidateTakerTest is LiquidationTestBase {
 
         uint256 thinId = openTaker(highLiqFeePerp, taker1Params());
 
-        moveIndexAndSettle(highLiqFeePerp, INITIAL_INDEX * 1 / 2, 1 days);
+        moveIndexAndSettle(highLiqFeePerp, INITIAL_INDEX / 2, 1 days);
 
         uint128 thinAmount = fullTakerAmount(highLiqFeePerp, thinId);
         vm.prank(users.liquidator);
@@ -392,12 +411,11 @@ contract LiquidateTakerTest is LiquidationTestBase {
         highLiqFeePerp.touch();
 
         WidePriceImpact wide = new WidePriceImpact();
+        vm.label(address(wide), "WidePriceImpact");
         vm.prank(address(governor));
         highLiqFeePerp.setPriceImpactModule(wide);
 
-        OpenTakerParams memory solvent = taker1Params();
-        solvent.holder = users.taker2;
-        uint256 solventId = openTaker(highLiqFeePerp, solvent);
+        uint256 solventId = openTaker(highLiqFeePerp, taker1Params());
         PositionPreview memory before = highLiqFeePerp.previewPosition(solventId);
         assertTrue(before.liquidatable);
         assertGt(before.payableLiqFee, 0);
@@ -416,14 +434,13 @@ contract LiquidateTakerTest is LiquidationTestBase {
         assertEq(highLiqFeePerp.solvencyState().totalMargin, e.total);
     }
 
-    function test_issue363_PartialAboveCloseReservePaysNominal() public {
-        uint256 victimId = _issue363OpenLongAtHealth(0.04e6);
+    function test_liquidateTaker_PartialAboveCloseReservePaysNominal() public {
+        uint256 victimId = _openLongAtHealth(0.04e6);
         uint256 health = _healthE6(victimId);
         assertGt(health, 0.038e6, "above the long close reserve");
         assertLt(health, 0.07e6, "still liquidatable");
 
-        uint256 size = uint256(uint128(perp.positions(victimId).delta.amount0()));
-        uint128 slice = uint128(size / 10);
+        uint128 slice = fullTakerAmount(victimId) / 10;
         PositionPreview memory before = perp.previewPosition(victimId);
         uint256 nominal = uint256(slice).fullMulDiv(before.markPrice, Q96).fullMulDiv(perp.modules().fees.liqFee(), E6);
         uint256 recipientBefore = USDC.balanceOf(users.liquidationFeeRecipient);
@@ -435,23 +452,55 @@ contract LiquidateTakerTest is LiquidationTestBase {
         assertEq(paid, nominal, "cap does not bind above the close reserve");
 
         PositionPreview memory post = perp.previewPosition(victimId);
-        uint256 reserve = _issue363CloseReserve(
-            post.markPrice, uint256(uint128(perp.positions(victimId).delta.amount0())), post.value, true
-        );
+        uint256 reserve = _longCloseReserve(post.markPrice, fullTakerAmount(victimId), post.value);
         assertGe(post.equity, reserve.toInt256(), "remainder still covers its close");
     }
 
     function test_liquidateTaker_LongPartial_PaysOnlyEquityAboveCloseReserve() public {
-        _assertPartialRewardCappedByReserve(true);
+        uint256 victimId = _openLongAtHealth(0.03e6);
+        PositionPreview memory before = perp.previewPosition(victimId);
+        uint128 size = fullTakerAmount(victimId);
+        uint128 slice = size / 10;
+        uint256 nominal = uint256(slice).fullMulDiv(before.markPrice, Q96).fullMulDiv(perp.modules().fees.liqFee(), E6);
+        uint256 recipientBefore = USDC.balanceOf(users.liquidationFeeRecipient);
+
+        // dry run: the slice pays nothing, and its remainder sizes the deposit that leaves half the nominal payable
+        uint256 snapshot = vm.snapshotState();
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(victimId, users.liquidationFeeRecipient, slice);
+        assertEq(USDC.balanceOf(users.liquidationFeeRecipient), recipientBefore, "initial slice pays zero");
+        Position memory remainder = perp.positions(victimId);
+        (uint256 value, int256 pnl) = PerpLogic.valPnl(remainder.delta, before.markPrice);
+        uint256 reserve = _longCloseReserve(before.markPrice, size - slice, value);
+        int256 equity = int256(uint256(remainder.margin)) + pnl;
+        uint256 wantedFee = nominal / 2;
+        int256 deposit = int256(reserve + wantedFee) - equity;
+        assertGt(deposit, 0);
+        vm.revertToState(snapshot);
+
+        vm.prank(users.taker1);
+        perp.adjustTaker(takerMarginParams(victimId, int128(deposit)));
+        vm.expectEmit(address(perp));
+        emit IPerp.TakerLiquidated(victimId, users.liquidationFeeRecipient, slice, wantedFee);
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(victimId, users.liquidationFeeRecipient, slice);
+
+        uint256 paid = USDC.balanceOf(users.liquidationFeeRecipient) - recipientBefore;
+        assertEq(paid, wantedFee, "only collateral above the remainder reserve is payable");
+        assertGt(paid, 0);
+        assertLt(paid, nominal);
+        remainder = perp.positions(victimId);
+        (, pnl) = PerpLogic.valPnl(remainder.delta, before.markPrice);
+        assertEq(int256(uint256(remainder.margin)) + pnl, int256(reserve));
     }
 
-    function test_issue363_NegativeEquityPartialStillReducesExposure() public {
-        uint256 victimId = _issue363OpenLong();
+    function test_liquidateTaker_NegativeEquityPartialStillReducesExposure() public {
+        uint256 victimId = _openProductionLong();
         Position memory opened = perp.positions(victimId);
         uint256 entryCost = uint256(uint128(-opened.delta.amount1()));
         uint256 size = uint256(uint128(opened.delta.amount0()));
         updateBeacon((entryCost - uint256(opened.margin) - 1e6).fullMulDiv(Q96, size));
-        _issue363MovePoolToMark(victimId);
+        _movePoolToward(uint160(perp.previewPosition(victimId).markPrice.mulSqrt(Q96)));
 
         PositionPreview memory atMark = perp.previewPosition(victimId);
         assertLt(atMark.equity, 0, "underwater at the mark");
@@ -460,7 +509,7 @@ contract LiquidateTakerTest is LiquidationTestBase {
         uint128 slice = uint128(size / 5);
         uint256 nominal = uint256(slice).fullMulDiv(atMark.markPrice, Q96).fullMulDiv(perp.modules().fees.liqFee(), E6);
         // a quarter of the way from the mark to the band's upper edge, the slice sells mildly above the mark
-        _issue363MovePoolToward(uint160(uint256(sqrtMark) + (sqrtMax - sqrtMark) / 4));
+        _movePoolToward(uint160(uint256(sqrtMark) + (sqrtMax - sqrtMark) / 4));
         PositionPreview memory before = perp.previewPosition(victimId);
         uint256 recipientBefore = USDC.balanceOf(users.liquidationFeeRecipient);
         vm.prank(users.liquidator);
@@ -486,6 +535,39 @@ contract LiquidateTakerTest is LiquidationTestBase {
         );
     }
 
+    /// @dev Moved to the adverse edge of the price-impact band, a full close sells down to it and costs the owner no
+    /// more than the close reserve held back from the liquidation fee.
+    function test_liquidateTaker_AdverseEdgeCloseCostsAtMostTheReserve() public {
+        uint256 victimId = _openLongAtHealth(0.04e6);
+        uint128 size = fullTakerAmount(victimId);
+        PositionPreview memory preview = perp.previewPosition(victimId);
+        (uint256 sqrtMin,) = perp.modules().priceImpact.sqrtPriceBounds(0, 0, 0, 0, preview.markPrice);
+        (, uint160 sqrtPrice,, uint128 liquidity) = perp.poolState();
+        uint160 sqrtStart = _sqrtStartForSell(uint160(sqrtMin), sqrtPrice, liquidity, size);
+        _movePoolToward(sqrtStart);
+
+        preview = perp.previewPosition(victimId);
+        uint256 reserve = _longCloseReserve(preview.markPrice, size, preview.value);
+        uint256 ownerBefore = USDC.balanceOf(users.taker1);
+        uint256 recipientBefore = USDC.balanceOf(users.liquidationFeeRecipient);
+        int256 equityBefore = preview.equity;
+        assertGt(equityBefore, 0, "close starts with mark equity");
+
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(victimId, users.liquidationFeeRecipient, size);
+
+        (, uint160 sqrtEnd,,) = perp.poolState();
+        assertLt(uint256(sqrtEnd), uint256(sqrtStart), "sell walked down");
+        if (sqrtEnd > uint160(sqrtMin)) {
+            assertLt((uint256(sqrtEnd) - sqrtMin) * E6 / sqrtMin, 1000, "finished near the adverse edge");
+        }
+        uint256 received = (USDC.balanceOf(users.taker1) - ownerBefore)
+            + (USDC.balanceOf(users.liquidationFeeRecipient) - recipientBefore);
+        assertLt(received, uint256(equityBefore), "the close consumed equity");
+        uint256 cost = uint256(equityBefore) - received;
+        assertLe(cost, reserve, "adverse fill stays inside the close reserve");
+    }
+
     function test_liquidateTaker_PartialAcceptsZeroMargin() public {
         (uint256 id, uint128 amount) = _zeroMarginPartial();
         _assertPartialNoFold(id, amount);
@@ -493,22 +575,24 @@ contract LiquidateTakerTest is LiquidationTestBase {
     }
 
     function test_liquidateTaker_PartialAboveEntryDoesNotFoldGain() public {
-        openTaker(takerParams(users.taker1, 30e6, 0.8e6));
+        _pushPriceAboveTaker1Entry();
         SettableFunding fixedFunding = new SettableFunding();
+        vm.label(address(fixedFunding), "SettableFunding");
         fixedFunding.setRate(2e19);
-        FlatFees noReward = new FlatFees(100, 1000, 10000, 0, 0, 0);
-        vm.prank(perp.governor());
+        FlatFees noReward = new FlatFees(C_FEE, INS_FEE, LP_FEE, 0, 0, 0);
+        vm.label(address(noReward), "NoRewardFees");
+        vm.prank(address(governor));
         perp.setFundingModule(fixedFunding);
-        vm.prank(perp.governor());
+        vm.prank(address(governor));
         perp.setFeesModule(noReward);
         skip(1 days);
         perp.touch();
-        SettableMarginRatios ratios = installSettableMarginRatios();
-        ratios.setTakerMarginRatios(0.6e6, 0.55e6, 0.02e6);
+        installSettableMarginRatios()
+            .setTakerMarginRatios(RAISED_TAKER_INIT_RATIO, RAISED_TAKER_LIQ_RATIO, TAKER_BACKSTOP_RATIO);
         assertGt(perp.previewPosition(posIds.taker1).pendingFunding, 0);
         Position memory pos = perp.positions(posIds.taker1);
         SwapResult memory slice = TakerActionExpected.swap(
-            perp, -0.04e6, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, PROTOCOL_FEE, 100, 1000, 10000
+            perp, -0.04e6, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, PROTOCOL_FEE, C_FEE, INS_FEE, LP_FEE
         );
         int256 entryQuote = int256(pos.delta.amount1()) * 0.04e6 / pos.delta.amount0();
         assertGt(entryQuote + slice.delta.amount1(), 0, "the removed slice realizes a gain");
@@ -517,12 +601,212 @@ contract LiquidateTakerTest is LiquidationTestBase {
 
     // Helpers
 
+    /// @dev Fully liquidates a default taker that the default market's maker 1 range fills, asserting every event,
+    /// ledger and balance; `insolvent` selects the bad-debt branch over the reward and owner payout.
+    function _assertTerminalLiquidation(uint256 posId, bool insolvent) internal {
+        address holder = perp.positionOwner(posId);
+        Position memory before = perp.positions(posId);
+        Cumulatives memory cumls = perp.cumulatives();
+        (int256 funding, uint256 utilization, uint256 reserve) =
+            TakerActionExpected.settlement(before, perp.takerDetails(posId), cumls);
+        uint128 amount = fullTakerAmount(posId);
+        int256 closeDelta = -int256(before.delta.amount0());
+        SwapResult memory expected =
+            TakerActionExpected.swap(perp, closeDelta, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, PROTOCOL_FEE);
+        BalanceDelta netDelta = before.delta + expected.delta;
+        assertEq(netDelta.amount0(), 0, "fixture fills the terminal close");
+        int256 equityBeforeReward =
+            int256(uint256(before.margin)) - funding - int256(utilization) - expected.totalFeeAmt + netDelta.amount1();
+        uint256 nominal = uint256(amount).fullMulDiv(perp.previewPosition(posId).markPrice, Q96)
+            .fullMulDiv(modules.fees.liqFee(), E6);
+        uint256 reward = insolvent ? 0 : nominal;
+        if (insolvent) assertLt(equityBeforeReward, 0);
+        else assertGt(equityBeforeReward, int256(reward), "fixture pays nominal reward and positive residual");
+        uint256 ownerPayout = insolvent ? 0 : uint256(equityBeforeReward) - reward;
+        FundingState memory fundedBefore = perp.fundingState();
+        int256 inventoryAfter = TakerActionExpected.inventoryAfter(perp, closeDelta);
+        SolvencyState memory solvencyBefore = perp.solvencyState();
+        FeeFund memory fundBefore = perp.feeFund();
+        uint256 insuranceAvailable = fundBefore.insurance + expected.insuranceFeeAmt + reserve;
+        uint256 deficit = insolvent ? uint256(-equityBeforeReward) : 0;
+        uint256 covered = deficit.min(insuranceAvailable);
+        if (insolvent) assertGt(deficit, insuranceAvailable, "fixture creates uncovered debt");
+        uint256 ownerBefore = USDC.balanceOf(holder);
+        uint256 recipientBefore = USDC.balanceOf(users.liquidationFeeRecipient);
+        uint256 liquidatorBefore = USDC.balanceOf(users.liquidator);
+        uint256 perpBefore = USDC.balanceOf(address(perp));
+        OpenInterest memory oi = perp.openInterest();
+        if (before.delta.amount0() > 0) oi.long -= amount;
+        else oi.short -= amount;
+
+        PhysicalCapacity memory physical = _physicalAfterSwap(closeDelta);
+        (int24 tickBefore,,,) = perp.poolState();
+        vm.expectEmit(address(perp));
+        emit IPerp.PhysicalCapacityUpdated(physical);
+        vm.expectEmit(address(perp));
+        emit IPerp.TicksCrossed(tickBefore, TakerActionExpected.tickAfter(perp, closeDelta), closeDelta < 0);
+        vm.expectEmit(address(perp));
+        emit IPerp.OpenInterestUpdated(oi);
+        if (reserve != 0) {
+            vm.expectEmit(address(perp));
+            emit IPerp.UtilizationReserveRealized(posId, reserve, 0, reserve);
+        }
+        if (insolvent) {
+            vm.expectEmit(address(perp));
+            emit IPerp.BadDebtAccounted(deficit, covered, insuranceAvailable - covered, uint128(deficit - covered));
+        }
+        uint128 marginAfterFees =
+            uint128(uint256(solvencyBefore.totalMargin) + covered - expected.feeFundFeeAmt - reserve);
+        if (expected.feeFundFeeAmt != 0) {
+            vm.expectEmit(address(perp));
+            emit IPerp.SwapFeesRemovedFromMargin(expected.feeFundFeeAmt, marginAfterFees + uint128(reserve));
+        }
+        if (reserve != 0) {
+            vm.expectEmit(address(perp));
+            emit IPerp.UtilizationReserveRemovedFromMargin(reserve, marginAfterFees);
+        }
+        vm.expectEmit(address(perp));
+        emit IPerp.MarginTransferred(-(ownerPayout).toInt128(), marginAfterFees - uint128(ownerPayout));
+        vm.expectEmit(address(perp));
+        emit IPerp.TakerClosed(posId, holder, 0, expected, funding, utilization, netDelta, 0, 0);
+        vm.expectEmit(address(perp));
+        emit IPerp.TakerLiquidated(posId, users.liquidationFeeRecipient, amount, reward);
+        vm.expectEmit(address(perp));
+        emit IPerp.MarginTransferred(-(reward).toInt128(), marginAfterFees - uint128(ownerPayout + reward));
+        vm.expectEmit(address(perp));
+        emit IPerp.PositionOwnerUpdated(posId, holder, address(0));
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(posId, users.liquidationFeeRecipient, amount);
+
+        assertEq(abi.encode(PerpMock(address(perp)).rawPhysicalCapacity()), abi.encode(physical));
+        assertEq(abi.encode(perp.positions(posId)), abi.encode(Position(toBalanceDelta(0, 0), 0, 0)));
+        assertEq(abi.encode(perp.takerDetails(posId)), abi.encode(Taker(0, 0)));
+        assertEq(perp.positionOwner(posId), address(0));
+        assertEq(abi.encode(perp.openInterest()), abi.encode(oi));
+        assertEq(perp.fundingState().baseX96, fundedBefore.baseX96 + closeDelta * int256(Q96));
+        assertEq(perp.fundingState().makerLiquidity, fundedBefore.makerLiquidity);
+        assertEq(perp.fundingState().inventoryX96, inventoryAfter);
+        assertEq(USDC.balanceOf(holder), ownerBefore + ownerPayout);
+        assertEq(USDC.balanceOf(users.liquidationFeeRecipient), recipientBefore + reward);
+        assertEq(USDC.balanceOf(users.liquidator), liquidatorBefore);
+        assertEq(USDC.balanceOf(address(perp)), perpBefore - ownerPayout - reward);
+        assertEq(perp.solvencyState().badDebt, deficit - covered);
+        assertEq(
+            perp.solvencyState().totalMargin,
+            solvencyBefore.totalMargin + covered - expected.feeFundFeeAmt - reserve - ownerPayout - reward
+        );
+        assertEq(perp.feeFund().protocolFees, fundBefore.protocolFees + expected.protocolFeeAmt);
+        assertEq(perp.feeFund().creatorFees, fundBefore.creatorFees + expected.creatorFeeAmt);
+        assertEq(perp.feeFund().insurance, insuranceAvailable - covered);
+    }
+
+    /// @dev Liquidates `amount` of a long on the default market at a gain, so no quote is folded, and asserts every
+    /// event, ledger and balance of the partial.
+    function _assertPartialNoFold(uint256 id, uint128 amount) internal {
+        Position memory pos = perp.positions(id);
+        PositionPreview memory pv = perp.previewPosition(id);
+        Cumulatives memory cumls = perp.cumulatives();
+        SwapResult memory sr = TakerActionExpected.swap(
+            perp, -int256(uint256(amount)), MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, PROTOCOL_FEE, C_FEE, INS_FEE, LP_FEE
+        );
+        pos.delta = pos.delta + sr.delta;
+        pos.margin = uint256(pv.settledMargin - sr.totalFeeAmt).toUint128();
+        pos.lastCumlFundingX96 = cumls.fundingX96;
+        uint128 total = perp.solvencyState().totalMargin;
+        FeeFund memory fund = perp.feeFund();
+        uint256 owner = USDC.balanceOf(perp.positionOwner(id));
+        uint256 recipient = USDC.balanceOf(users.liquidationFeeRecipient);
+        uint256 perpBalance = USDC.balanceOf(address(perp));
+        PhysicalCapacity memory physical = _physicalAfterSwap(-int256(uint256(amount)));
+        int256 inventory = TakerActionExpected.inventoryAfter(perp, -int256(uint256(amount)));
+        int256 base = perp.fundingState().baseX96;
+        vm.expectEmit(false, false, false, false, address(perp), 0);
+        emit IPerp.QuoteFolded(0, 0);
+        vm.expectEmit(address(perp));
+        emit IPerp.TakerAdjusted(
+            id,
+            perp.positionOwner(id),
+            0,
+            sr,
+            pv.pendingFunding,
+            pv.pendingUtil,
+            pos.delta,
+            pos.margin,
+            pos.lastCumlFundingX96
+        );
+        vm.expectEmit(address(perp));
+        emit IPerp.TakerLiquidated(id, users.liquidationFeeRecipient, amount, 0);
+        expectNoOwnerUpdate(perp);
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(id, users.liquidationFeeRecipient, amount);
+        assertEq(abi.encode(perp.positions(id)), abi.encode(pos));
+        assertEq(
+            abi.encode(perp.takerDetails(id)),
+            abi.encode(Taker(cumls.longUtilPaymentsX96, cumls.longReserveUtilPaymentsX96))
+        );
+        assertEq(abi.encode(PerpMock(address(perp)).rawPhysicalCapacity()), abi.encode(physical));
+        assertEq(perp.fundingState().inventoryX96, inventory);
+        assertEq(perp.fundingState().baseX96, base - int256(uint256(amount)) * INT_Q96);
+        assertEq(perp.solvencyState().totalMargin, total - sr.feeFundFeeAmt - pv.pendingReserveUtil);
+        assertEq(perp.feeFund().protocolFees, fund.protocolFees + sr.protocolFeeAmt);
+        assertEq(perp.feeFund().creatorFees, fund.creatorFees + sr.creatorFeeAmt);
+        assertEq(perp.feeFund().insurance, fund.insurance + sr.insuranceFeeAmt + pv.pendingReserveUtil);
+        assertEq(USDC.balanceOf(perp.positionOwner(id)), owner);
+        assertEq(USDC.balanceOf(users.liquidationFeeRecipient), recipient);
+        assertEq(USDC.balanceOf(address(perp)), perpBalance);
+    }
+
+    /// @dev Pushes the price above taker1's entry, makes the default takers liquidatable under a fee module that pays
+    /// no liquidation reward, and sets taker1's margin so the swap fees of a 10% slice consume its settled margin.
+    function _zeroMarginPartial() internal returns (uint256 id, uint128 amount) {
+        _pushPriceAboveTaker1Entry();
+        installSettableMarginRatios()
+            .setTakerMarginRatios(RAISED_TAKER_INIT_RATIO, RAISED_TAKER_LIQ_RATIO, TAKER_BACKSTOP_RATIO);
+        FlatFees noReward = new FlatFees(C_FEE, INS_FEE, LP_FEE, 0.01e18, 0.01e18, 0);
+        vm.label(address(noReward), "NoRewardFees");
+        vm.prank(address(governor));
+        perp.setFeesModule(noReward);
+        id = posIds.taker1;
+        amount = fullTakerAmount(id) / 10;
+        SwapResult memory sr = TakerActionExpected.swap(
+            perp, -int256(uint256(amount)), MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, PROTOCOL_FEE, C_FEE, INS_FEE, LP_FEE
+        );
+        int256 settled = perp.previewPosition(id).settledMargin;
+        uint128 margin = uint256(int256(uint256(perp.positions(id).margin)) - settled + sr.totalFeeAmt).toUint128();
+        PerpMock(address(perp)).setPositionMargin(id, margin);
+    }
+
+    /// @dev A second, larger taker1 long buys the price above the entry of `posIds.taker1`, so a slice of that
+    /// position closes at a gain and folds no loss into its margin.
+    function _pushPriceAboveTaker1Entry() internal {
+        openTaker(takerParams(users.taker1, 30e6, 0.8e6));
+    }
+
+    function _physicalAfterSwap(int256 amount) internal view returns (PhysicalCapacity memory raw) {
+        raw = PerpMock(address(perp)).rawPhysicalCapacity();
+        uint256 moved = uint256(amount > 0 ? amount : -amount) << 64;
+        if (amount > 0) {
+            raw.longCloseX64 += moved;
+            raw.shortCloseX64 -= moved;
+        } else {
+            raw.longCloseX64 -= moved;
+            raw.shortCloseX64 += moved;
+        }
+    }
+
     function _rewardHaircut(Perp _perp, uint256 id) internal view returns (RewardHaircut memory e) {
         SolvencyState memory solvency = _perp.solvencyState();
         PositionPreview memory pv = _perp.previewPosition(id);
         Position memory pos = _perp.positions(id);
         SwapResult memory sr = TakerActionExpected.swap(
-            _perp, -int256(pos.delta.amount0()), MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, PROTOCOL_FEE, 100, 1000, 10000
+            _perp,
+            -int256(pos.delta.amount0()),
+            MAKER_1_TICK_LOWER,
+            MAKER_1_TICK_UPPER,
+            PROTOCOL_FEE,
+            C_FEE,
+            INS_FEE,
+            LP_FEE
         );
         uint256 nonInsurance = sr.protocolFeeAmt + sr.creatorFeeAmt;
         uint256 swapHaircut = nonInsurance.fullMulDivUp(
@@ -541,5 +825,114 @@ contract LiquidateTakerTest is LiquidationTestBase {
         e.haircut = e.fee.fullMulDivUp(e.debt, e.total + e.debt).min(e.debt);
         e.debt -= e.haircut;
         e.total -= e.fee - e.haircut;
+    }
+
+    /// @dev Liquidates `partials` slices of `slice`, expects one more to revert HealthNotImproved, then liquidates the
+    /// rest. Returns the total reward and the system loss: the drop in insurance net of bad debt.
+    function _liquidateInSlices(uint256 victimId, uint128 slice, uint256 partials)
+        internal
+        returns (uint256 reward, int256 systemLoss)
+    {
+        int256 netBefore =
+            int256(uint256(perp.feeFund().insurance)) - int256(uint256(perp.solvencyState().badDebt));
+        uint256 balanceBefore = USDC.balanceOf(users.liquidationFeeRecipient);
+        for (uint256 i; i < partials; ++i) {
+            vm.prank(users.liquidator);
+            perp.liquidateTaker(victimId, users.liquidationFeeRecipient, slice);
+        }
+        if (partials != 0) {
+            vm.expectRevert(Errors.HealthNotImproved.selector);
+            vm.prank(users.liquidator);
+            perp.liquidateTaker(victimId, users.liquidationFeeRecipient, slice);
+        }
+        uint128 rest = fullTakerAmount(victimId);
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(victimId, users.liquidationFeeRecipient, rest);
+        assertEq(perp.positionOwner(victimId), address(0), "victim fully liquidated");
+        reward = USDC.balanceOf(users.liquidationFeeRecipient) - balanceBefore;
+        systemLoss =
+            netBefore - (int256(uint256(perp.feeFund().insurance)) - int256(uint256(perp.solvencyState().badDebt)));
+    }
+
+    /// @dev The production long with the index and pool at the mark where its equity is 0.85% of its value: solvent at
+    /// the mark, but its close costs exceed that equity.
+    function _openExecutionInsolventLong() internal returns (uint256 victimId) {
+        victimId = _openProductionLong();
+        Position memory pos = perp.positions(victimId);
+        uint256 entryCost = uint256(uint128(-pos.delta.amount1()));
+        uint256 size = uint256(uint128(pos.delta.amount0()));
+        uint256 markUsd = (entryCost - pos.margin) * E6 / (size * 9915 / 10000);
+        updateBeacon(markUsd * Q96 / E6);
+        _movePoolToward(uint160(perp.previewPosition(victimId).markPrice.mulSqrt(Q96)));
+    }
+
+    /// @dev The production long with the index and pool at the mark where its health is `healthE6`.
+    function _openLongAtHealth(uint256 healthE6) internal returns (uint256 victimId) {
+        victimId = _openProductionLong();
+        Position memory pos = perp.positions(victimId);
+        assertGt(pos.delta.amount0(), 0, "long");
+        uint256 size = uint256(uint128(pos.delta.amount0()));
+        uint256 entryCost = uint256(uint128(-pos.delta.amount1()));
+        updateBeacon((entryCost - pos.margin).fullMulDiv(Q96 * E6, size * (E6 - healthE6)));
+        _movePoolToward(uint160(perp.previewPosition(victimId).markPrice.mulSqrt(Q96)));
+    }
+
+    /// @dev Replaces the default market with a production-module one over a deep maker2 book, and opens a 24-perp
+    /// taker1 long on it.
+    function _openProductionLong() internal returns (uint256 victimId) {
+        (Modules memory m,) = productionModules(PRODUCTION_MAX_PREMIUM_RATIO, PRODUCTION_PRICE_IMPACT_BOUND);
+        perp = createPerp(m);
+        deal(USDC, users.maker2, DEEP_BOOK_MARGIN);
+        openMaker(
+            makerParams(users.maker2, DEEP_BOOK_MARGIN, MAKER_2_TICK_LOWER, MAKER_2_TICK_UPPER, DEEP_BOOK_LIQUIDITY)
+        );
+        victimId = openTaker(takerParams(users.taker1, PRODUCTION_LONG_MARGIN, PRODUCTION_LONG_SIZE, type(uint256).max));
+    }
+
+    /// @dev Moves the pool toward `sqrtTarget` with one overmargined trade: a taker1 buy up or a taker2 sell down.
+    function _movePoolToward(uint160 sqrtTarget) internal {
+        (, uint160 sqrtPrice,, uint128 liquidity) = perp.poolState();
+        if (sqrtTarget == sqrtPrice || liquidity == 0) return;
+        // Selling moves the pool down; buying moves it up. The unsigned delta has no direction.
+        uint256 abs0 = SqrtPriceMath.getAmount0Delta(sqrtTarget, sqrtPrice, liquidity, false);
+        if (abs0 == 0) return;
+        if (sqrtTarget > sqrtPrice) {
+            openTaker(takerParams(users.taker1, MOVER_MARGIN, int256(abs0), type(uint256).max));
+        } else {
+            openTaker(takerParams(users.taker2, MOVER_MARGIN, -int256(abs0), type(uint256).max));
+        }
+    }
+
+    /// @dev The lowest sqrt price from which selling `size` perps into `liquidity` ends at `sqrtEnd`, capped at `sqrtHi`.
+    function _sqrtStartForSell(uint160 sqrtEnd, uint160 sqrtHi, uint128 liquidity, uint256 size)
+        internal
+        pure
+        returns (uint160)
+    {
+        if (SqrtPriceMath.getAmount0Delta(sqrtEnd, sqrtHi, liquidity, false) < size) return sqrtHi;
+        uint160 lo = sqrtEnd;
+        uint160 hi = sqrtHi;
+        for (uint256 i; i < 64; ++i) {
+            uint160 mid = uint160((uint256(lo) + uint256(hi)) / 2);
+            if (SqrtPriceMath.getAmount0Delta(sqrtEnd, mid, liquidity, false) >= size) hi = mid;
+            else lo = mid;
+        }
+        return hi;
+    }
+
+    function _healthE6(uint256 posId) internal view returns (uint256) {
+        PositionPreview memory pv = perp.previewPosition(posId);
+        if (pv.equity <= 0 || pv.value == 0) return 0;
+        return uint256(pv.equity).fullMulDiv(E6, pv.value);
+    }
+
+    /// @dev The close reserve of a `perps` long valued at `valAtMark`: its close cost at the adverse band edge.
+    function _longCloseReserve(uint256 markPrice, uint256 perps, uint256 valAtMark) internal view returns (uint256) {
+        if (perps == 0) return 0;
+        Modules memory m = perp.modules();
+        (uint256 sqrtMin, uint256 sqrtMax) = m.priceImpact.sqrtPriceBounds(0, 0, 0, 0, markPrice);
+        return PerpLiquidationLogic.takerCloseReserve(
+            perps.toInt128(), valAtMark, sqrtMin, sqrtMax, m.fees.maxSwapFee() + MAX_PROTOCOL_FEE
+        );
     }
 }

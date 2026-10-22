@@ -6,7 +6,9 @@ import {PerpLiquidationLogic} from "src/libraries/PerpLiquidationLogic.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 
 contract HealthRatioFuzzTest is Test {
-    function testFuzz_healthImproved_matchesOracle(
+    // Happy paths
+
+    function testFuzz_healthImproved_MatchesOracle(
         int256 equityBefore,
         uint256 valBefore,
         int256 equityAfter,
@@ -34,6 +36,8 @@ contract HealthRatioFuzzTest is Test {
 
         assertEq(PerpLiquidationLogic.healthImproved(equityBefore, valBefore, equityAfter, valAfter), improved);
     }
+
+    // Helpers
 
     function _mul256x256(uint256 a, uint256 b)
         internal

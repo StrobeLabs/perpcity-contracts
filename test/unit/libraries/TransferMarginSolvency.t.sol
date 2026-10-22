@@ -45,13 +45,15 @@ contract TransferMarginSolvencyTest is Defaults {
 
     function test_transferMargin_DepositAddsFullAmount() public {
         harness.seed(0, 100e6);
-        deal(USDC, address(this), 25e6);
+        deal(USDC, users.taker1, 25e6);
+        vm.startPrank(users.taker1);
         SafeTransferLib.safeApprove(USDC, address(harness), 25e6);
 
         vm.expectEmit(address(harness));
         emit IPerp.MarginTransferred(25e6, 125e6);
         harness.transferMargin(25e6, address(0));
-        assertEq(SafeTransferLib.balanceOf(USDC, address(this)), 0);
+        vm.stopPrank();
+        assertEq(SafeTransferLib.balanceOf(USDC, users.taker1), 0);
 
         assertEq(harness.solvencyState().totalMargin, 125e6);
         assertEq(SafeTransferLib.balanceOf(USDC, address(harness)), 25e6);
@@ -82,22 +84,21 @@ contract TransferMarginSolvencyTest is Defaults {
         assertEq(harness.solvencyState().totalMargin, 75e6);
     }
 
-    /// @dev M-06 regression: while bad debt exists, a withdrawal pays the post-haircut amount, so
-    /// `totalMargin` must be debited only by the USDC actually paid out. Pre-fix, the full requested
-    /// amount was subtracted even though the haircut cash stayed in the pool, systematically
-    /// deflating the loss-socialization denominator toward the M-05 underflow state.
+    /// @dev Regression: while bad debt exists, a withdrawal pays the post-haircut amount, so `totalMargin` must be
+    /// debited only by the USDC actually paid out. Debiting the full requested amount, although the haircut cash
+    /// stays in the pool, would systematically deflate the loss-socialization denominator toward an underflow.
     function test_transferMargin_WithdrawalWithBadDebt_DebitsOnlyPaidAmount() public {
         harness.seed(50e6, 100e6); // debt/(margin+debt) = 1/3: withdrawals are haircut a third
         deal(USDC, address(harness), 100e6);
+        uint128 haircut = 3333334; // ceil(10e6 * 50e6 / 150e6)
 
         vm.expectEmit(address(harness));
-        emit IPerp.LossSocialized(10e6, 3333334, 50e6 - 3333334);
+        emit IPerp.LossSocialized(10e6, haircut, 50e6 - haircut);
         vm.expectEmit(address(harness));
-        emit IPerp.MarginTransferred(-10e6, 100e6 - (10e6 - 3333334));
+        emit IPerp.MarginTransferred(-10e6, 100e6 - (10e6 - haircut));
         harness.transferMargin(-10e6, users.taker1);
-        assertEq(SafeTransferLib.balanceOf(USDC, address(harness)), 100e6 - (10e6 - 3333334));
+        assertEq(SafeTransferLib.balanceOf(USDC, address(harness)), 100e6 - (10e6 - haircut));
 
-        uint256 haircut = 3333334; // ceil(10e6 * 50e6 / 150e6)
         assertEq(SafeTransferLib.balanceOf(USDC, users.taker1), 10e6 - haircut, "recipient paid net of haircut");
         SolvencyState memory solvency = harness.solvencyState();
         assertEq(solvency.badDebt, 50e6 - haircut, "haircut extinguished bad debt");

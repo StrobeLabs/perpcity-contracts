@@ -2,26 +2,15 @@
 pragma solidity 0.8.30;
 
 import {Base} from "../../Base.sol";
-import {Funding as ProductionFunding} from "src/modules/Funding.sol";
-import {Fees as ProductionFees} from "src/modules/Fees.sol";
-import {MarginRatios as ProductionMarginRatios} from "src/modules/MarginRatios.sol";
-import {PriceImpact as ProductionPriceImpact} from "src/modules/PriceImpact.sol";
-import {Pricing as ProductionPricing} from "src/modules/Pricing.sol";
-import {
-    AdjustMakerParams,
-    AdjustTakerParams,
-    Cumulatives,
-    Modules,
-    OpenMakerParams,
-    OpenTakerParams,
-    SolvencyState
-} from "src/libraries/Structs.sol";
+import {Funding} from "src/modules/Funding.sol";
+import {AdjustMakerParams, AdjustTakerParams, Cumulatives, Modules, SolvencyState} from "src/libraries/Structs.sol";
 import {Q96, USDC} from "src/libraries/Constants.sol";
 import {FixedBeacon} from "../../mocks/Beacon.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 
-/// @dev End-to-end regression for issue #330 using the deployment module parameters and the reported
-/// fragmentation shape. The old per-position reconstruction made the final equity-coverage assertion fail.
+/// @dev End-to-end regression for fragmented maker funding, in the reported fragmentation shape and with the module
+/// parameters the fix was verified against: the dynamic fees, production funding and the default ratios, band and
+/// premium. The old per-position reconstruction made the final equity-coverage assertion fail.
 contract FundingExtractionLifecycleTest is Base {
     using SafeTransferLib for address;
 
@@ -43,36 +32,11 @@ contract FundingExtractionLifecycleTest is Base {
     function setUp() public override {
         super.setUp();
 
-        Modules memory productionModules = Modules({
-            beacon: new FixedBeacon(INDEX),
-            fees: new ProductionFees(
-                users.owner,
-                C_FEE,
-                INS_FEE,
-                ProductionFees.LpFeeConfig({
-                    startFee: START_FEE,
-                    targetFee: TARGET_FEE,
-                    liquidityDecay: LIQUIDITY_DECAY,
-                    volatilityScaler: VOLATILITY_SCALER,
-                    maxFeeMultiplier: MAX_FEE_MULTIPLIER
-                }),
-                TARGET_UTILIZATION,
-                SLOPE_BEFORE_TARGET,
-                SLOPE_AFTER_TARGET,
-                10_000
-            ),
-            funding: new ProductionFunding(users.owner, 0.05e18, 1e18),
-            marginRatios: new ProductionMarginRatios(
-                users.owner,
-                2 days,
-                ProductionMarginRatios.Ratios({init: 1e6, liq: 0.9e6, backstop: 0.8e6}),
-                ProductionMarginRatios.Ratios({init: 0.1e6, liq: 0.05e6, backstop: 0.02e6})
-            ),
-            priceImpact: new ProductionPriceImpact(users.owner, 0.1e18),
-            pricing: new ProductionPricing(users.owner, 0.1e18)
-        });
-
-        perp = createPerp(productionModules);
+        Modules memory m = modules;
+        m.beacon = new FixedBeacon(INDEX);
+        m.fees = deployDynamicFees();
+        m.funding = new Funding(users.owner, MAX_FUNDING_PER_DAY_PERCENT, FUNDING_RATE_MULTIPLIER);
+        perp = createPerp(m);
 
         honestMakerId = _openMaker(users.maker1, HONEST_MARGIN, HONEST_LIQUIDITY);
 
@@ -80,20 +44,13 @@ contract FundingExtractionLifecycleTest is Base {
             fragmentedMakerIds.push(_openMaker(users.attacker, FRAGMENT_MARGIN, FRAGMENT_LIQUIDITY));
         }
         takerId = openTaker(
-            OpenTakerParams({
-                holder: users.attacker,
-                margin: TAKER_MARGIN,
-                perpDelta: TAKER_PERP_DELTA,
-                amt1Limit: type(uint256).max,
-                maxTotalFee: boundUSwapFeeAtIndex(TAKER_PERP_DELTA, INDEX),
-                deadline: uint64(block.timestamp)
-            })
+            takerParams(users.attacker, TAKER_MARGIN, TAKER_PERP_DELTA, boundUSwapFeeAtIndex(TAKER_PERP_DELTA, INDEX))
         );
     }
 
     // Happy paths
 
-    function test_fragmentedMakerCannotExtractHonestCollateralWithProductionModules() public {
+    function test_adjustMaker_FragmentedMakerCannotExtractHonestCollateral() public {
         uint256 balanceBefore = USDC.balanceOf(users.attacker);
         for (uint256 day; day <= 365; ++day) {
             skip(1 days);
@@ -128,38 +85,23 @@ contract FundingExtractionLifecycleTest is Base {
     // Helpers
 
     function _openMaker(address holder, uint128 margin, uint128 liquidity) internal returns (uint256) {
-        OpenMakerParams memory params = makerParams(holder, margin, TICK_LOWER, TICK_UPPER, liquidity);
-        params.deadline = uint64(block.timestamp);
-        return openMaker(params);
+        return openMaker(makerParams(holder, margin, TICK_LOWER, TICK_UPPER, liquidity));
     }
 
+    /// @dev Closes a year after the open, past the default deadline.
     function _closeTaker(uint256 posId) internal {
         int256 perpDelta = -int256(perp.positions(posId).delta.amount0());
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posId,
-                marginDelta: 0,
-                perpDelta: perpDelta,
-                amt1Limit: perpDelta > 0 ? type(uint256).max : 0,
-                maxTotalFee: boundUSwapFeeAtIndex(perpDelta, INDEX),
-                reduceOnly: true,
-                deadline: uint64(block.timestamp)
-            })
-        );
+        AdjustTakerParams memory params = adjustTakerParams(posId, 0, perpDelta, true);
+        params.maxTotalFee = boundUSwapFeeAtIndex(perpDelta, INDEX);
+        params.deadline = uint64(block.timestamp);
+        perp.adjustTaker(params);
     }
 
+    /// @dev Closes a year after the open, past the default deadline.
     function _closeMaker(uint256 posId) internal {
-        uint128 liquidity = perp.makerDetails(posId).liquidity;
-        perp.adjustMaker(
-            AdjustMakerParams({
-                posId: posId,
-                marginDelta: 0,
-                liquidityDelta: -int128(liquidity),
-                amt0Limit: 0,
-                amt1Limit: 0,
-                deadline: uint64(block.timestamp)
-            })
-        );
+        AdjustMakerParams memory params = adjustMakerParams(posId, 0, -int128(perp.makerDetails(posId).liquidity));
+        params.deadline = uint64(block.timestamp);
+        perp.adjustMaker(params);
         if (perp.positionOwner(posId) != address(0)) _closeTaker(posId);
     }
 

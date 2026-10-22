@@ -9,7 +9,6 @@ import {MIN_TICK, MAX_TICK, TICK_SPACING, USDC} from "src/libraries/Constants.so
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import {TestnetUSDC} from "../../utils/TestnetUSDC.sol";
-import {FlatMarginRatios} from "../../utils/PerpTestModules.sol";
 import {
     AdjustMakerParams,
     MoveMakerParams,
@@ -17,6 +16,7 @@ import {
     OpenMakerParams,
     OpenTakerParams
 } from "src/libraries/Structs.sol";
+import {FlatMarginRatios} from "../../mocks/MarginRatios.sol";
 
 abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
     function openMaker(

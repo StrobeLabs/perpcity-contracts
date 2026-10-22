@@ -26,7 +26,7 @@ library TakerActionExpected {
             * (int256(Q192 / sqrtAfter) - int256(Q192 / sqrtBefore));
     }
 
-    /// @dev Single-segment reference for the default constant fee rates of 100/1000/10000 ppm.
+    /// @dev Single-segment reference at the rates of a constant-fee `Fees` module, such as the default market's.
     function swap(Perp _perp, int256 amount0, int24 lower, int24 upper, uint24 protocolFee)
         internal
         view
@@ -35,12 +35,8 @@ library TakerActionExpected {
         require(_perp.solvencyState().badDebt == 0, "reference requires no bad debt");
         Fees fees = Fees(address(_perp.modules().fees));
         (uint24 startFee, uint24 targetFee,, uint24 volatilityScaler,) = fees.lpFeeConfig();
-        require(
-            fees.cFee() == 100 && fees.insFee() == 1000 && startFee == 10000 && targetFee == 10000
-                && volatilityScaler == 0,
-            "reference requires default constant swap fees"
-        );
-        return swap(_perp, amount0, lower, upper, protocolFee, 100, 1000, 10000);
+        require(startFee == targetFee && volatilityScaler == 0, "reference requires a constant LP fee");
+        return swap(_perp, amount0, lower, upper, protocolFee, fees.cFee(), fees.insFee(), startFee);
     }
 
     /// @dev Single-segment reference at explicit fee rates: nominal fees, before any bad-debt socialization.

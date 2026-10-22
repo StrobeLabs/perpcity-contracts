@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Defaults} from "../../utils/Defaults.sol";
 import {Ownable} from "solady/src/auth/Ownable.sol";
-import {Pricing} from "src/modules/Pricing.sol";
-import {Q96, WAD} from "src/libraries/Constants.sol";
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
+import {Q96, WAD} from "src/libraries/Constants.sol";
+import {Pricing} from "src/modules/Pricing.sol";
+
+import {Defaults} from "../../utils/Defaults.sol";
 
 contract PricingTest is Defaults {
     using SafeCastLib for uint256;
 
-    Pricing internal pricingModule;
+    uint256 internal constant NEW_MAX_PREMIUM_RATIO = 0.2e18;
 
-    event MaxPremiumRatioSet(uint256 maxPremiumRatio);
+    Pricing internal pricingModule;
 
     // Every fairPrice case below uses a $100 index, so the 10% MAX_PREMIUM_RATIO bound is $10.
 
@@ -21,7 +22,7 @@ contract PricingTest is Defaults {
         pricingModule = new Pricing(users.owner, MAX_PREMIUM_RATIO);
     }
 
-    /* CONFIGURATION */
+    // Reverts
 
     function test_constructor_Reverts_MaxPremiumRatioTooHigh() public {
         vm.expectRevert(Pricing.MaxPremiumRatioTooHigh.selector);
@@ -30,7 +31,8 @@ contract PricingTest is Defaults {
 
     function test_setMaxPremiumRatio_Reverts_Unauthorized() public {
         vm.expectRevert(Ownable.Unauthorized.selector);
-        pricingModule.setMaxPremiumRatio(0.2e18);
+        vm.prank(users.attacker);
+        pricingModule.setMaxPremiumRatio(NEW_MAX_PREMIUM_RATIO);
     }
 
     function test_setMaxPremiumRatio_Reverts_MaxPremiumRatioTooHigh() public {
@@ -38,6 +40,8 @@ contract PricingTest is Defaults {
         vm.prank(users.owner);
         pricingModule.setMaxPremiumRatio(WAD);
     }
+
+    // Happy paths
 
     function test_constructor_SetsOwnerAndRatio() public view {
         assertEq(pricingModule.owner(), users.owner);
@@ -51,19 +55,19 @@ contract PricingTest is Defaults {
 
     function test_constructor_EmitsMaxPremiumRatioSet() public {
         vm.expectEmit(false, false, false, true);
-        emit MaxPremiumRatioSet(0.25e18);
+        emit Pricing.MaxPremiumRatioSet(NEW_MAX_PREMIUM_RATIO);
 
-        new Pricing(users.owner, 0.25e18);
+        new Pricing(users.owner, NEW_MAX_PREMIUM_RATIO);
     }
 
-    function test_setMaxPremiumRatio() public {
+    function test_setMaxPremiumRatio_UpdatesRatio() public {
         vm.expectEmit(address(pricingModule));
-        emit MaxPremiumRatioSet(0.2e18);
+        emit Pricing.MaxPremiumRatioSet(NEW_MAX_PREMIUM_RATIO);
 
         vm.prank(users.owner);
-        pricingModule.setMaxPremiumRatio(0.2e18);
+        pricingModule.setMaxPremiumRatio(NEW_MAX_PREMIUM_RATIO);
 
-        assertEq(pricingModule.maxPremiumRatio(), 0.2e18);
+        assertEq(pricingModule.maxPremiumRatio(), NEW_MAX_PREMIUM_RATIO);
     }
 
     function test_setMaxPremiumRatio_AcceptsHighestValidRatio() public {
@@ -72,8 +76,6 @@ contract PricingTest is Defaults {
 
         assertEq(pricingModule.maxPremiumRatio(), WAD - 1);
     }
-
-    /* MARK PRICE */
 
     function test_fairPrice_ZeroPremiumReturnsIndex() public view {
         assertEq(_mark(90e18, 100e18, 100e18, 100e18), _q96(100e18));
@@ -104,7 +106,7 @@ contract PricingTest is Defaults {
         assertEq(_mark(90e18, 100e18, 90e18, 100e18), _q96(90e18));
     }
 
-    /// @dev The point of the change: the amm price is not an input, so a swap cannot move the mark.
+    /// @dev The amm price is not an input, so a swap cannot move the mark.
     function test_fairPrice_IgnoresAmmPrice() public view {
         uint256 expected = _q96(103e18);
 
@@ -138,7 +140,7 @@ contract PricingTest is Defaults {
         assertEq(pricingModule.fairPrice(_q96(90e18), 0, 0, _q96(1000e18)), 1);
     }
 
-    /* HELPERS */
+    // Helpers
 
     function _mark(uint256 ammPrice, uint256 index, uint256 emaAmm, uint256 emaIndex) internal view returns (uint256) {
         return pricingModule.fairPrice(_q96(ammPrice), _q96(index), _q96(emaAmm), _q96(emaIndex));
