@@ -39,6 +39,7 @@ update only when durable project-wide guidance changes or the user explicitly as
   in `test/fuzz/` and stateful campaigns in `test/invariant/`.
 - Keep all tests of invariant handlers, ghost accounting and predicates in `test/unit/invariant/`, even
   when their fixtures deploy a market.
+- Put deployment and upgrade script tests in `test/unit/script/`, even when they use real contracts.
 - Name fuzz contracts `*FuzzTest` and Foundry invariant contracts `*InvariantTest` to preserve CI routing.
 - No-market tests inherit `Defaults` and call `createUsers()` when needed. Reuse its constants, named users,
   parameter builders and module configurations instead of duplicating fixtures or addresses for existing actors.
