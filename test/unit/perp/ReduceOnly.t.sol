@@ -30,11 +30,15 @@ contract ReduceOnlyTest is Base {
         perp.adjustTaker(adjustTakerParams(posIds.taker2, 0, -0.1e6, true));
     }
 
-    function test_adjustTaker_Reverts_ReduceOnlyViolated_LongToShort() public {
-        int256 pre = perp.positions(posIds.taker1).delta.amount0();
-        vm.expectRevert(Errors.ReduceOnlyViolated.selector);
-        vm.prank(users.taker1);
-        perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, -(pre * 2), true));
+    function test_adjustTaker_Reverts_ReduceOnlyViolated_SideFlip() public {
+        uint256[2] memory ids = [posIds.taker1, posIds.taker2];
+        address[2] memory holders = [users.taker1, users.taker2];
+        for (uint256 i; i < ids.length; ++i) {
+            int256 pre = perp.positions(ids[i]).delta.amount0();
+            vm.expectRevert(Errors.ReduceOnlyViolated.selector);
+            vm.prank(holders[i]);
+            perp.adjustTaker(adjustTakerParams(ids[i], 0, -(pre * 2), true));
+        }
     }
 
     // Happy paths

@@ -202,6 +202,18 @@ contract UtilizationTest is UtilizationPerpBase {
         updateBeacon(MIN_INDEX_X96);
         perp.touch();
         assertEq(perp.utilizationBand().lower, MIN_SQRT_PRICE_X96);
+
+        _wideBand();
+        assertGt(perp.capacity().long, 0);
+        assertGt(perp.capacity().short, 0);
+        vm.prank(users.owner);
+        band.setPriceImpactBound(0);
+        perp.touch();
+        uint256 sqrtIndex = INITIAL_INDEX.mulSqrt(Q96);
+        assertEq(perp.utilizationBand().lower, sqrtIndex);
+        assertEq(perp.utilizationBand().upper, sqrtIndex);
+        assertEq(perp.capacity().long, 0);
+        assertEq(perp.capacity().short, 0);
     }
 
     function test_touch_ClippedBandExcludesRemoteMakerButPreservesPastEarnings() public {

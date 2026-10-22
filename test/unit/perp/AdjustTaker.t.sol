@@ -260,8 +260,12 @@ contract AdjustTakerTest is Base {
         _assertAdjustment(users.taker2, posIds.taker2, 5e6, 0, Fold.None);
     }
 
-    function test_adjustTaker_RemoveMargin() public {
+    function test_adjustTaker_RemoveMargin_WithAndWithoutPartialClose() public {
         _assertAdjustment(users.taker1, posIds.taker1, -1e6, 0, Fold.None);
+
+        assertTrue(perp.previewPosition(posIds.taker1).meetsInitialMargin);
+        _assertAdjustment(users.taker1, posIds.taker1, -0.1e6, -0.1e6, Fold.SliceLoss);
+        assertTrue(perp.previewPosition(posIds.taker1).meetsInitialMargin);
     }
 
     function test_adjustTaker_WithdrawalLeavesExactlyMinimumMargin() public {

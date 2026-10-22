@@ -66,6 +66,29 @@ contract WithdrawalFlowsTest is Base {
         assertEq(recipient, users.taker1);
     }
 
+    function test_adjustTaker_FullCloseQueuesWhenBucketEmpty() public {
+        _disableInstant();
+        uint256 balanceBefore = USDC.balanceOf(users.taker1);
+        uint256 perpBefore = USDC.balanceOf(address(perp));
+        int256 closeDelta = -int256(perp.positions(posIds.taker1).delta.amount0());
+
+        vm.expectEmit(address(perp));
+        emit IPerp.PositionOwnerUpdated(posIds.taker1, users.taker1, address(0));
+        vm.prank(users.taker1);
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, closeDelta));
+
+        assertEq(perp.positionOwner(posIds.taker1), address(0), "close completes with an empty bucket");
+        (uint128 originalAmount, uint128 currentAmount, address recipient,,,) = controller.claims(1);
+        assertGt(currentAmount, 0, "final equity creates a positive claim");
+        assertEq(originalAmount, currentAmount);
+        assertEq(recipient, users.taker1);
+        assertEq(controller.nextClaimId(), 2, "one final payout claim");
+        assertEq(USDC.balanceOf(users.taker1), balanceBefore, "final equity is not paid instantly");
+        assertEq(USDC.balanceOf(address(perp)), perpBefore - currentAmount);
+        assertEq(USDC.balanceOf(address(controller)), currentAmount);
+        assertEq(controller.totalReserved(), currentAmount);
+    }
+
     function test_collectCreatorFees_RoutesThroughController() public {
         uint256 balanceBefore = USDC.balanceOf(users.feeRecipient);
         _disableInstant();
