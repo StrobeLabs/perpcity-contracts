@@ -4,16 +4,7 @@ pragma solidity 0.8.30;
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-import {
-    MAX_INDEX_X96,
-    MAX_SWAP_SQRT_PRICE,
-    MAX_TICK,
-    MIN_SWAP_SQRT_PRICE,
-    MIN_TICK,
-    Q96,
-    TICK_SPACING,
-    USDC
-} from "src/libraries/Constants.sol";
+import {MAX_INDEX_X96, MAX_TICK, Q96, TICK_SPACING, USDC} from "src/libraries/Constants.sol";
 import {AdjustTakerParams} from "src/libraries/Structs.sol";
 
 import {Base} from "../../Base.sol";
@@ -46,11 +37,6 @@ contract TerminalTickTest is Base {
     }
 
     // Happy paths
-
-    function test_swapLimitConstants_MatchTickMath() public pure {
-        assertEq(MAX_SWAP_SQRT_PRICE, TickMath.getSqrtPriceAtTick(MAX_TICK) - 1);
-        assertEq(MIN_SWAP_SQRT_PRICE, TickMath.getSqrtPriceAtTick(MIN_TICK));
-    }
 
     /// @dev Perp's upper swap limit must leave allowed maker ranges active after a sweep. Integer amount
     /// rounding can fill the sweep one sqrt-price unit below the endpoint; later closes must remain live.

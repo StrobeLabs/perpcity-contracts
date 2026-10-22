@@ -8,20 +8,17 @@ import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {IPerpGuardHook} from "src/interfaces/IPerpGuardHook.sol";
 import {POOL_MANAGER, TICK_SPACING} from "src/libraries/Constants.sol";
-import {PerpGuardHook} from "src/PerpGuardHook.sol";
 
 import {Base} from "../../Base.sol";
 import {PoolAction, PoolIntruder} from "../../mocks/PoolIntruder.sol";
 
-contract PerpGuardHookTest is Base {
+contract PerpGuardHookIntegrationTest is Base {
     PoolIntruder internal intruder;
 
     function setUp() public override {
         super.setUp();
         intruder = new PoolIntruder(perp.poolKey());
     }
-
-    // Reverts
 
     function test_directAddLiquidity_Reverts_UnauthorizedPoolAction() public {
         _expectRevert_UnauthorizedPoolAction(IHooks.beforeAddLiquidity.selector);
@@ -54,31 +51,6 @@ contract PerpGuardHookTest is Base {
         vm.prank(users.attacker);
         POOL_MANAGER.initialize(key, TickMath.getSqrtPriceAtTick(0));
     }
-
-    function test_registerPerp_Reverts_NonFactory() public {
-        PoolKey memory key = perp.poolKey();
-        key.tickSpacing *= 2;
-        vm.expectRevert(IPerpGuardHook.UnauthorizedPoolAction.selector);
-        vm.prank(users.attacker);
-        PerpGuardHook(TEST_PERP_GUARD_HOOK).registerPerp(key, address(perp));
-    }
-
-    function test_registerPerp_Reverts_AlreadyRegistered() public {
-        PoolKey memory key = perp.poolKey();
-        vm.expectRevert(IPerpGuardHook.UnauthorizedPoolAction.selector);
-        vm.prank(address(perpFactory));
-        PerpGuardHook(TEST_PERP_GUARD_HOOK).registerPerp(key, users.attacker);
-    }
-
-    function test_registerPerp_Reverts_ZeroPerp() public {
-        PoolKey memory key = perp.poolKey();
-        key.tickSpacing *= 2;
-        vm.expectRevert(IPerpGuardHook.UnauthorizedPoolAction.selector);
-        vm.prank(address(perpFactory));
-        PerpGuardHook(TEST_PERP_GUARD_HOOK).registerPerp(key, address(0));
-    }
-
-    // Helpers
 
     /// @dev The hook's revert reaches the caller wrapped in V4's ERC-7751 `WrappedError`.
     function _expectRevert_UnauthorizedPoolAction(bytes4 hookSelector) internal {

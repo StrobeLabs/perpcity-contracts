@@ -5,7 +5,6 @@ import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
 import {IWithdrawalController} from "src/interfaces/IWithdrawalController.sol";
 import {USDC} from "src/libraries/Constants.sol";
-import {Perp} from "src/Perp.sol";
 import {WithdrawalController} from "src/WithdrawalController.sol";
 
 import {Base} from "../../Base.sol";
@@ -23,13 +22,6 @@ contract WithdrawalFlowsTest is Base {
         super.setUp();
         openMaker1();
         openTaker1();
-    }
-
-    // Reverts
-
-    function test_setWithdrawalController_Reverts_NotGovernor() public {
-        // the owner restricts, the governor rotates
-        expectRevert_NotGovernor(abi.encodeCall(Perp.setWithdrawalController, (address(1))));
     }
 
     // Happy paths

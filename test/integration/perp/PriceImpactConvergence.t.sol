@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
-import {MAX_SQRT_PRICE_X96, Q96, WAD} from "src/libraries/Constants.sol";
+import {Q96, WAD} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import {OpenTakerParams} from "src/libraries/Structs.sol";
 
-import {Base} from "../../Base.sol";
+import {PriceImpactConvergenceBase} from "../../utils/PriceImpactConvergenceBase.sol";
 
 /// @dev End-to-end coverage for the mark-anchored band and the convergence relaxation core applies to it, on the
 /// default market, whose pricing and price-impact modules are the production contracts.
@@ -16,7 +14,7 @@ import {Base} from "../../Base.sol";
 /// A beacon move relocates the band before any trade moves the amm, and core then relaxes the excluded side out to
 /// the pre-swap price so the amm can travel toward the mark but never away. A deep maker is opened in setUp so
 /// capacity is never the binding constraint: every revert asserted here is the band rejecting the trade.
-contract PriceImpactConvergenceTest is Base {
+contract PriceImpactConvergenceTest is PriceImpactConvergenceBase {
     using FixedPointMathLib for uint256;
 
     /// @dev Measured against the setUp liquidity. From the $50 start: +1 lands at ~$51.02, +2 at ~$52.07, +4 at
@@ -30,22 +28,6 @@ contract PriceImpactConvergenceTest is Base {
     int256 internal constant SELL_ACROSS_MARK = -3e6;
     int256 internal constant SELL_BELOW_BAND = -4e6;
     int256 internal constant SELL_ACROSS_LOWER_BOUND = -5e6;
-
-    /// @dev Keeps every trade in the ladder above well clear of the initial ratio, so the band is the only gate.
-    uint128 internal constant DEEP_MARGIN = 500e6;
-
-    // the deep maker (DEEP_MAKER_LIQUIDITY over maker 2's range) holds more margin here, so the band moves never
-    // make it liquidatable
-    uint128 internal constant DEEP_BOOK_MARGIN = 2000e6;
-
-    function setUp() public override {
-        super.setUp();
-        openMaker1();
-        openMaker2();
-        openMaker(
-            makerParams(users.maker2, DEEP_BOOK_MARGIN, MAKER_2_TICK_LOWER, MAKER_2_TICK_UPPER, DEEP_MAKER_LIQUIDITY)
-        );
-    }
 
     // Reverts
 
@@ -148,24 +130,6 @@ contract PriceImpactConvergenceTest is Base {
         _assertCloseUnavailableWhileStranded(SELL_SMALL, INITIAL_INDEX / 2);
     }
 
-    function test_openTaker_AdmitsPriceExactlyAtLowerBound() public {
-        (, uint160 sqrtBefore,, uint128 liquidity) = perp.poolState();
-        uint256 size = 10_000;
-        uint160 lower = SqrtPriceMath.getNextSqrtPriceFromAmount0RoundingUp(sqrtBefore, liquidity, size, true);
-        vm.mockCall(
-            address(priceImpact),
-            abi.encodeWithSelector(IPriceImpact.sqrtPriceBounds.selector),
-            abi.encode(uint256(lower), uint256(MAX_SQRT_PRICE_X96))
-        );
-        perp.touch();
-
-        (, uint256 id) = _open(-int256(size));
-
-        (, uint160 sqrtAfter,,) = perp.poolState();
-        assertEq(sqrtAfter, lower, "protocol lower price bound is inclusive");
-        assertEq(perp.positions(id).delta.amount0(), -int256(size));
-    }
-
     function test_openTaker_AmmBelowBandAllowsBuyTowardTheMark() public {
         _moveIndex(INITIAL_INDEX * 3 / 2);
         uint256 ammBefore = _ammPrice();
@@ -219,12 +183,6 @@ contract PriceImpactConvergenceTest is Base {
         _moveIndex(INITIAL_INDEX);
         _close(blockedHolder, blockedId, -blockedDelta);
         assertEq(perp.positionOwner(blockedId), address(0), "the close should go through once the band re-centres");
-    }
-
-    /// @dev Opens `perpDelta` with deep margin and no fee cap, as taker 1 when buying and taker 2 when selling.
-    function _open(int256 perpDelta) internal returns (address holder, uint256 posId) {
-        holder = perpDelta > 0 ? users.taker1 : users.taker2;
-        posId = openTaker(takerParams(holder, DEEP_MARGIN, perpDelta, type(uint256).max));
     }
 
     /// @dev Expects the band to reject opening `perpDelta`, as taker 1 when buying and taker 2 when selling.

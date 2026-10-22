@@ -31,6 +31,10 @@ update only when durable project-wide guidance changes or the user explicitly as
   explicitly and use `createPerp` for additional markets so user approvals are set. Invariants use their own
   setup and `hevm`. When replacing `perp`, re-point `controller` if the suite uses it. Inspect fixture imports
   and dependency APIs before reusing helpers.
+- Follow the [Solidity Testing Handbook](https://www.soliditytestingbook.com/basic/integration-tests): unit
+  tests own function guards, arithmetic and storage behavior, even with a market fixture. Integration tests
+  exercise real product contracts together; do not mock product modules or repeat unit-owned internal logic.
+  Document external oracle and token fixtures as integration boundaries. Shared fixtures contain no test functions.
 - Put unit tests in `test/unit/` and product integration scenarios in `test/integration/`. Keep fuzz suites
   in `test/fuzz/` and stateful campaigns in `test/invariant/`.
 - Keep all tests of invariant handlers, ghost accounting and predicates in `test/unit/invariant/`, even
