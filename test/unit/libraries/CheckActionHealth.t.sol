@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {Test} from "forge-std/Test.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
-
-import {Defaults} from "../../utils/Defaults.sol";
 
 contract ActionHealthHarness {
     function check(
@@ -24,7 +23,7 @@ contract ActionHealthHarness {
 /// @dev openMaker/openTaker admit new exposure; adjustMaker/adjustTaker may also use the repair branch.
 /// This suite owns the shared admission and non-worsening-health decisions.
 /// Entry-point suites assert the inputs wired by their own call sites.
-contract CheckActionHealthTest is Defaults {
+contract CheckActionHealthTest is Test {
     ActionHealthHarness internal harness;
 
     function setUp() public {
@@ -44,7 +43,7 @@ contract CheckActionHealthTest is Defaults {
     }
 
     // Below initial margin, only eligible repairs may compare full signed equity.
-    function test_repair_Reverts_WhenIneligibleEvenIfHealthImproves() public {
+    function test_repair_Reverts_IneligibleEvenIfHealthImproves() public {
         vm.expectRevert(Errors.MarginRatioTooLow.selector);
         harness.check(1e6, false, 10, 100, 20, 0, 100);
     }

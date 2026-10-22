@@ -2,52 +2,21 @@
 pragma solidity 0.8.30;
 
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {IFees} from "src/interfaces/modules/IFees.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
 import "src/libraries/Constants.sol";
-import "src/libraries/Structs.sol";
 import {SignedFixedPointMathLib} from "src/libraries/SignedFixedPointMathLib.sol";
-import {Base} from "../../Base.sol";
-import {PerpMock} from "../../mocks/PerpMock.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-import {FixedBeacon, ToggleBeacon} from "../../mocks/Beacon.sol";
-import {Pricing} from "src/modules/Pricing.sol";
+import "src/libraries/Structs.sol";
 import {PriceImpact} from "src/modules/PriceImpact.sol";
-import {SettableMarginRatios} from "../../utils/PerpTestModules.sol";
-import {SettableFunding} from "../../utils/PerpTestModules.sol";
+import {Pricing} from "src/modules/Pricing.sol";
+
+import {Base} from "../../Base.sol";
+import {FixedBeacon, ToggleBeacon} from "../../mocks/Beacon.sol";
+import {PerpMock} from "../../mocks/PerpMock.sol";
 import {TakerActionExpected} from "../../utils/TakerActionExpected.sol";
 import {UtilizationReference} from "../../utils/UtilizationReference.sol";
-
-contract AccrualFees is IFees {
-    uint64 public longRate;
-    uint64 public shortRate;
-
-    /// @dev Sets the next utilization rates without replacing the module.
-    function setRates(uint64 long_, uint64 short_) external {
-        longRate = long_;
-        shortRate = short_;
-    }
-
-    /// @dev No swap fees in the accrual fixture.
-    function fees(uint128, PricePair memory, PricePair memory) external pure returns (uint24, uint24, uint24) {
-        return (0, 0, 0);
-    }
-
-    /// @dev No keeper reward in the accrual fixture.
-    function liqFee() external pure returns (uint24) {
-        return 0;
-    }
-
-    /// @dev No swap fee budget.
-    function maxSwapFee() external pure returns (uint256) {
-        return 0;
-    }
-
-    /// @dev Returns the configured rates independently of utilization.
-    function utilFees(uint256, uint256) external view returns (uint64, uint64) {
-        return (longRate, shortRate);
-    }
-}
+import {AccrualFees} from "../../mocks/Fees.sol";
+import {IndexAndEmaFunding, MarkFunding, SettableFunding} from "../../mocks/Funding.sol";
+import {SettableMarginRatios} from "../../mocks/MarginRatios.sol";
 
 /// @dev Accrue runs in openMaker, adjustMaker, moveMaker, liquidateMaker, backstopMaker, openTaker,
 /// adjustTaker, liquidateTaker, backstopTaker, touch, setBeacon, setEmaWindow and the five module setters.
@@ -57,7 +26,11 @@ contract AccrueTest is Base {
     using FixedPointMathLib for uint256;
     using SignedFixedPointMathLib for int256;
 
-    bytes internal setterCall;
+    // funding rate and long/short utilization fee rates (per day, WAD) the accrual fixtures cache
+    int88 internal constant FUNDING_RATE = 1e18;
+    uint64 internal constant LONG_UTIL_FEE = 0.01e18;
+    uint64 internal constant SHORT_UTIL_FEE = 0.02e18;
+
     SettableFunding internal fixedFunding;
     AccrualFees internal fixedFees;
 
@@ -79,6 +52,8 @@ contract AccrueTest is Base {
         super.setUp();
         fixedFunding = new SettableFunding();
         fixedFees = new AccrualFees();
+        vm.label(address(fixedFunding), "fixedFunding");
+        vm.label(address(fixedFees), "fixedFees");
         Modules memory m = modules;
         m.funding = fixedFunding;
         m.fees = fixedFees;
@@ -105,26 +80,26 @@ contract AccrueTest is Base {
     }
 
     function test_accrue_CachesFundingProspectivelyForBothSigns() public {
-        _positions();
-        fixedFees.setRates(0.01e18, 0.02e18);
-        fixedFunding.setRate(1e18);
+        _openMaker1AndTakers();
+        fixedFees.setRates(LONG_UTIL_FEE, SHORT_UTIL_FEE);
+        fixedFunding.setRate(FUNDING_RATE);
         perp.touch();
-        fixedFunding.setRate(-1e18);
-        _assertTouch(1 days, -1e18);
+        fixedFunding.setRate(-FUNDING_RATE);
+        _assertTouch(1 days, -FUNDING_RATE);
         assertNotEq(perp.cumulatives().fundingCorrectionX128, 0);
-        fixedFunding.setRate(1e18);
-        _assertTouch(1 days, 1e18);
+        fixedFunding.setRate(FUNDING_RATE);
+        _assertTouch(1 days, FUNDING_RATE);
     }
 
     function test_accrue_LongUtilizationOnly() public {
-        _positions();
+        _openMaker1AndTakers();
         fixedFees.setRates(1e18, 0);
         perp.touch();
         _assertTouch(1 days, 0);
     }
 
     function test_accrue_ShortUtilizationOnly() public {
-        _positions();
+        _openMaker1AndTakers();
         fixedFees.setRates(0, 1e18);
         perp.touch();
         _assertTouch(1 days, 0);
@@ -150,8 +125,8 @@ contract AccrueTest is Base {
     }
 
     function test_accrue_ZeroCapacityAccruesEntirePaymentToReserve() public {
-        _positions();
-        fixedFees.setRates(0.01e18, 0.02e18);
+        _openMaker1AndTakers();
+        fixedFees.setRates(LONG_UTIL_FEE, SHORT_UTIL_FEE);
         updateBeacon(INITIAL_INDEX * 2);
         perp.touch();
         assertEq(abi.encode(perp.capacity()), abi.encode(Capacity(0, 0)));
@@ -207,9 +182,8 @@ contract AccrueTest is Base {
     function test_setFundingModule_AccruesOutgoingCachedRates() public {
         _prepareSetterAccrual();
         SettableFunding next = new SettableFunding();
-        next.setRate(-1e18);
-        setterCall = abi.encodeCall(perp.setFundingModule, (next));
-        _assertTouch(1 hours, -1e18);
+        next.setRate(-FUNDING_RATE);
+        _assertAccrual(1 hours, -FUNDING_RATE, abi.encodeCall(perp.setFundingModule, (next)));
         assertEq(address(perp.modules().funding), address(next));
     }
 
@@ -217,47 +191,66 @@ contract AccrueTest is Base {
         _prepareSetterAccrual();
         AccrualFees next = new AccrualFees();
         next.setRates(0.03e18, 0.04e18);
+        // the refreshed rates come from the incoming module
         fixedFees = next;
-        setterCall = abi.encodeCall(perp.setFeesModule, (next));
-        _assertTouch(1 hours, 1e18);
+        _assertAccrual(1 hours, FUNDING_RATE, abi.encodeCall(perp.setFeesModule, (next)));
         assertEq(address(perp.modules().fees), address(next));
     }
 
     function test_setPricingModule_AccruesOutgoingCachedRates() public {
         _prepareSetterAccrual();
         Pricing next = new Pricing(users.owner, MAX_PREMIUM_RATIO);
-        setterCall = abi.encodeCall(perp.setPricingModule, (next));
-        _assertTouch(1 hours, 1e18);
+        _assertAccrual(1 hours, FUNDING_RATE, abi.encodeCall(perp.setPricingModule, (next)));
         assertEq(address(perp.modules().pricing), address(next));
     }
 
     function test_setPriceImpactModule_AccruesOutgoingCachedRates() public {
         _prepareSetterAccrual();
         PriceImpact next = new PriceImpact(users.owner, PRICE_IMPACT_BOUND);
-        setterCall = abi.encodeCall(perp.setPriceImpactModule, (next));
-        _assertTouch(1 hours, 1e18);
+        _assertAccrual(1 hours, FUNDING_RATE, abi.encodeCall(perp.setPriceImpactModule, (next)));
         assertEq(address(perp.modules().priceImpact), address(next));
     }
 
     function test_setMarginRatiosModule_AccruesOutgoingCachedRates() public {
         _prepareSetterAccrual();
         SettableMarginRatios next = new SettableMarginRatios();
-        setterCall = abi.encodeCall(perp.setMarginRatiosModule, (next));
-        _assertTouch(1 hours, 1e18);
+        _assertAccrual(1 hours, FUNDING_RATE, abi.encodeCall(perp.setMarginRatiosModule, (next)));
         assertEq(address(perp.modules().marginRatios), address(next));
     }
 
     // Helpers
 
-    function _positions() internal {
+    function _openMaker1AndTakers() internal {
         openMaker1();
         openTaker1();
         openTaker2();
     }
 
+    /// @dev Asserts the accrual and refresh a `touch` after `elapsed` performs.
     function _assertTouch(uint256 elapsed, int88 nextFunding) internal {
-        uint256 end = vm.getBlockTimestamp() + elapsed;
-        TouchExpected memory e;
+        _assertAccrual(elapsed, nextFunding, "");
+    }
+
+    /// @dev Asserts the accrual and refresh after `elapsed` of the governor-only `setterCall`, or of a `touch` when it
+    /// is empty, with `nextFunding` as the refreshed funding rate.
+    function _assertAccrual(uint256 elapsed, int88 nextFunding, bytes memory setterCall) internal {
+        TouchExpected memory e = _expectAccrual(elapsed, nextFunding);
+        if (setterCall.length == 0) {
+            perp.touch();
+        } else {
+            vm.prank(address(governor));
+            (bool ok, bytes memory error) = address(perp).call(setterCall);
+            if (!ok) assembly ("memory-safe") { revert(add(error, 32), mload(error)) }
+        }
+        assertEq(abi.encode(perp.cumulatives()), abi.encode(e.cumls));
+        assertEq(abi.encode(perp.rates()), abi.encode(e.rates));
+        assertEq(abi.encode(PerpMock(address(perp)).emas()), abi.encode(e.emas));
+        assertEq(abi.encode(perp.utilizationBand()), abi.encode(e.band));
+        assertEq(abi.encode(perp.capacity()), abi.encode(e.capacity));
+    }
+
+    /// @dev Computes the accrual and refresh after `elapsed`, warps there, and expects the events of the next call.
+    function _expectAccrual(uint256 elapsed, int88 nextFunding) internal returns (TouchExpected memory e) {
         e.cumls = perp.cumulatives();
         Rates memory cached = perp.rates();
         e.emas = PerpMock(address(perp)).emas();
@@ -267,13 +260,15 @@ contract AccrueTest is Base {
         (, uint160 sqrtPrice, uint256 amm,) = perp.poolState();
         (e.index,) = perp.modules().beacon.index();
         uint256 dtDays = elapsed.fullMulDiv(Q96, ONE_DAY);
-        int256 funding = int256(cached.fundingPerDay).sFullMulDiv(int256(dtDays), WAD, false);
-        e.cumls.fundingX96 += funding;
-        e.cumls.fundingDivSqrtPX192 += funding * int256(Q192 / sqrtPrice);
-        if (fs.makerLiquidity != 0) {
-            e.cumls
-            .fundingCorrectionX128 += (-(fs.baseX96 + fs.inventoryX96)).sFullMulDiv(funding, 1 << 64, true)
-                .sFullMulDiv(1, fs.makerLiquidity, true);
+        {
+            int256 funding = int256(cached.fundingPerDay).sFullMulDiv(int256(dtDays), WAD, false);
+            e.cumls.fundingX96 += funding;
+            e.cumls.fundingDivSqrtPX192 += funding * int256(Q192 / sqrtPrice);
+            if (fs.makerLiquidity != 0) {
+                e.cumls
+                .fundingCorrectionX128 += (-(fs.baseX96 + fs.inventoryX96)).sFullMulDiv(funding, 1 << 64, true)
+                    .sFullMulDiv(1, fs.makerLiquidity, true);
+            }
         }
         uint256 markedDays = dtDays.fullMulDiv(cached.lastMark, Q96);
         uint256 longFee = markedDays.mulWad(cached.longUtilFeePerDay);
@@ -308,7 +303,9 @@ contract AccrueTest is Base {
             e.emas.index = uint128((e.emas.index * alpha + e.index * (WAD - alpha)) / WAD);
         }
         uint256 mark = perp.modules().pricing.fairPrice(amm, e.index, e.emas.ammPrice, e.emas.index);
-        e.rates = Rates(nextFunding, fixedFees.longRate(), fixedFees.shortRate(), uint40(end), mark);
+        e.rates = Rates(
+            nextFunding, fixedFees.longRate(), fixedFees.shortRate(), uint40(vm.getBlockTimestamp() + elapsed), mark
+        );
         (uint256 lower, uint256 upper) =
             perp.modules().priceImpact.sqrtPriceBounds(amm, e.index, e.emas.ammPrice, e.emas.index, mark);
         e.band = UtilizationBand(
@@ -320,7 +317,7 @@ contract AccrueTest is Base {
                 UtilizationReference.capacityX64(perp.makerDetails(posIds.maker1), sqrtPrice, e.band);
             e.capacity = Capacity(uint128(longX64 >> 64), uint128(shortX64 >> 64));
         }
-        vm.warp(end);
+        vm.warp(vm.getBlockTimestamp() + elapsed);
         if (elapsed != 0) {
             if (longFee != 0 || shortFee != 0) {
                 vm.expectEmit(address(perp));
@@ -342,47 +339,22 @@ contract AccrueTest is Base {
         emit IPerp.CapacityUpdated(e.capacity);
         vm.expectEmit(address(perp));
         emit IPerp.RatesAndEmasRefreshed(e.rates, uint128(e.index), e.emas);
-        if (setterCall.length == 0) {
-            perp.touch();
-        } else {
-            vm.prank(address(governor));
-            (bool ok, bytes memory error) = address(perp).call(setterCall);
-            if (!ok) assembly ("memory-safe") { revert(add(error, 32), mload(error)) }
-        }
-        assertEq(abi.encode(perp.cumulatives()), abi.encode(e.cumls));
-        assertEq(abi.encode(perp.rates()), abi.encode(e.rates));
-        assertEq(abi.encode(PerpMock(address(perp)).emas()), abi.encode(e.emas));
-        assertEq(abi.encode(perp.utilizationBand()), abi.encode(e.band));
-        assertEq(abi.encode(perp.capacity()), abi.encode(e.capacity));
     }
 
     function _prepareSetterAccrual() internal {
-        _positions();
-        fixedFunding.setRate(1e18);
-        fixedFees.setRates(0.01e18, 0.02e18);
+        _openMaker1AndTakers();
+        fixedFunding.setRate(FUNDING_RATE);
+        fixedFees.setRates(LONG_UTIL_FEE, SHORT_UTIL_FEE);
         perp.touch();
-    }
-}
-
-contract IndexAndEmaFunding is IFunding {
-    using SafeCastLib for *;
-
-    function funding(PricePair memory spots, PricePair memory emas, uint256) external pure returns (int88) {
-        uint256 encoded = uint256(spots.index) / Q96 * 1e12 + uint256(emas.index) / Q96;
-        return encoded.toInt256().toInt88();
-    }
-}
-
-contract MarkFunding is IFunding {
-    using SafeCastLib for *;
-
-    function funding(PricePair memory, PricePair memory, uint256 markPrice) external pure returns (int88) {
-        return (markPrice / Q96).toInt256().toInt88();
     }
 }
 
 /// @dev Beacon recovery and EMA-window migration exercise their distinct accrual inputs here.
 contract BeaconRecoveryAccrueTest is Base {
+    // the initial and new beacon indices in whole dollars, as `IndexAndEmaFunding` and `MarkFunding` floor them
+    uint256 internal constant INITIAL_INDEX_DOLLARS = INITIAL_INDEX / Q96;
+    uint256 internal constant NEW_INDEX_DOLLARS = NEW_BEACON_INDEX / Q96;
+
     function setUp() public override {
         super.setUp();
         upgradeToPerpMock(perp);
@@ -391,43 +363,41 @@ contract BeaconRecoveryAccrueTest is Base {
     // Happy paths
 
     function test_setBeacon_RefreshesRatesWithNewBeaconIndexAndBoundaryEma() public {
-        IFunding newFunding = new IndexAndEmaFunding();
-        vm.startPrank(address(governor));
-        perp.setFundingModule(newFunding);
+        _installFunding(new IndexAndEmaFunding());
 
-        IBeacon newBeacon = new FixedBeacon(75 * Q96);
+        IBeacon newBeacon = new FixedBeacon(NEW_BEACON_INDEX);
+        vm.prank(address(governor));
         perp.setBeacon(newBeacon);
-        vm.stopPrank();
 
         Rates memory rates = perp.rates();
-        assertEq(rates.fundingPerDay, int88(75 * 1e12 + 50));
+        assertEq(rates.fundingPerDay, _indexAndEmaRate(NEW_INDEX_DOLLARS, INITIAL_INDEX_DOLLARS));
         assertEq(rates.lastTouch, block.timestamp);
     }
 
     function test_setBeacon_ForwardsCurrentMarkToFundingModule() public {
-        IFunding newFunding = new MarkFunding();
-        vm.startPrank(address(governor));
-        perp.setFundingModule(newFunding);
+        _installFunding(new MarkFunding());
 
-        IBeacon newBeacon = new FixedBeacon(75 * Q96);
+        IBeacon newBeacon = new FixedBeacon(NEW_BEACON_INDEX);
+        vm.prank(address(governor));
         perp.setBeacon(newBeacon);
-        vm.stopPrank();
 
         // The mark is anchored to the new $75 index; the AMM and index EMAs are still both $50, so the premium is
         // zero. MarkFunding floors that Q96 price to whole dollars so it fits in the int88 funding-rate return type.
-        assertEq(perp.rates().fundingPerDay, int88(75));
+        assertEq(perp.rates().fundingPerDay, int88(int256(NEW_INDEX_DOLLARS)));
     }
 
     function test_setBeacon_UnreadableCurrent_AccruesStoredRatesOnce() public {
         int88 oldRate = 0.01e18;
-        _installSettableFunding(oldRate);
+        SettableFunding settableFunding = new SettableFunding();
+        settableFunding.setRate(oldRate);
+        _installFunding(settableFunding);
         ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
         oldBeacon.setFail(true);
 
         skip(1 days);
         int256 fundingBefore = perp.cumulatives().fundingX96;
 
-        IBeacon newBeacon = new FixedBeacon(75 * Q96);
+        IBeacon newBeacon = new FixedBeacon(NEW_BEACON_INDEX);
         vm.prank(address(governor));
         perp.setBeacon(newBeacon);
 
@@ -435,51 +405,45 @@ contract BeaconRecoveryAccrueTest is Base {
     }
 
     function test_setBeacon_UnreadableCurrent_SameBlockKeepsEmas() public {
-        IFunding newFunding = new IndexAndEmaFunding();
-        vm.prank(address(governor));
-        perp.setFundingModule(newFunding);
+        _installFunding(new IndexAndEmaFunding());
 
         ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
         oldBeacon.setFail(true);
 
-        IBeacon newBeacon = new FixedBeacon(75 * Q96);
+        IBeacon newBeacon = new FixedBeacon(NEW_BEACON_INDEX);
         vm.prank(address(governor));
         perp.setBeacon(newBeacon);
 
-        assertEq(perp.rates().fundingPerDay, int88(75 * 1e12 + 50));
+        assertEq(perp.rates().fundingPerDay, _indexAndEmaRate(NEW_INDEX_DOLLARS, INITIAL_INDEX_DOLLARS));
         assertEq(perp.rates().lastTouch, block.timestamp);
     }
 
     function test_setBeacon_OutgoingBeaconUnreadable_AdvancesIndexEmaTowardIncoming() public {
-        IFunding newFunding = new IndexAndEmaFunding();
-        vm.prank(address(governor));
-        perp.setFundingModule(newFunding);
+        _installFunding(new IndexAndEmaFunding());
 
         ToggleBeacon oldBeacon = _installToggleBeacon(INITIAL_INDEX);
         oldBeacon.setFail(true);
 
         skip(EMA_WINDOW);
 
-        IBeacon newBeacon = new FixedBeacon(75 * Q96);
+        IBeacon newBeacon = new FixedBeacon(NEW_BEACON_INDEX);
         vm.prank(address(governor));
         perp.setBeacon(newBeacon);
 
         // 50 + 25 * (1 - 1/e) ≈ 65.8 → 65 whole dollars
-        assertEq(perp.rates().fundingPerDay, int88(75 * 1e12 + 65));
+        assertEq(perp.rates().fundingPerDay, _indexAndEmaRate(NEW_INDEX_DOLLARS, 65));
     }
 
     function test_setBeacon_OutgoingBeaconReadable_IdleIntervalBlendsTowardOutgoing() public {
-        IFunding newFunding = new IndexAndEmaFunding();
-        vm.prank(address(governor));
-        perp.setFundingModule(newFunding);
+        _installFunding(new IndexAndEmaFunding());
 
         skip(EMA_WINDOW);
 
-        IBeacon newBeacon = new FixedBeacon(75 * Q96);
+        IBeacon newBeacon = new FixedBeacon(NEW_BEACON_INDEX);
         vm.prank(address(governor));
         perp.setBeacon(newBeacon);
 
-        assertEq(perp.rates().fundingPerDay, int88(75 * 1e12 + 50));
+        assertEq(perp.rates().fundingPerDay, _indexAndEmaRate(NEW_INDEX_DOLLARS, INITIAL_INDEX_DOLLARS));
     }
 
     function test_setBeacon_OutgoingBeaconUnreadable_AdvancesAmmEmaFromPool() public {
@@ -494,7 +458,7 @@ contract BeaconRecoveryAccrueTest is Base {
         oldBeacon.setFail(true);
         skip(EMA_WINDOW);
 
-        IBeacon newBeacon = new FixedBeacon(75 * Q96);
+        IBeacon newBeacon = new FixedBeacon(NEW_BEACON_INDEX);
         vm.prank(address(governor));
         perp.setBeacon(newBeacon);
 
@@ -502,33 +466,31 @@ contract BeaconRecoveryAccrueTest is Base {
         assertGt(emas.ammPrice, INITIAL_INDEX, "emaAmm must blend toward live AMM");
         assertLt(emas.ammPrice, ammPrice);
         assertGt(emas.index, INITIAL_INDEX, "emaIndex must blend toward incoming");
-        assertLt(emas.index, 75 * Q96);
+        assertLt(emas.index, NEW_BEACON_INDEX);
     }
 
     function test_setEmaWindow_SettlesElapsedIntervalUnderOldWindow() public {
-        IFunding newFunding = new IndexAndEmaFunding();
-        vm.startPrank(address(governor));
-        perp.setFundingModule(newFunding);
-        perp.setBeacon(new FixedBeacon(75 * Q96));
-        vm.stopPrank();
+        _installFunding(new IndexAndEmaFunding());
+        IBeacon newBeacon = new FixedBeacon(NEW_BEACON_INDEX);
+        vm.prank(address(governor));
+        perp.setBeacon(newBeacon);
 
         skip(EMA_WINDOW);
         vm.prank(users.perpOwner);
         perp.setEmaWindow(10 * EMA_WINDOW);
 
-        assertEq(perp.rates().fundingPerDay, int88(75 * 1e12 + 65));
+        // 50 + 25 * (1 - 1/e) ≈ 65.8 → 65 whole dollars under the old window
+        assertEq(perp.rates().fundingPerDay, _indexAndEmaRate(NEW_INDEX_DOLLARS, 65));
         assertEq(perp.rates().lastTouch, block.timestamp);
 
         skip(EMA_WINDOW);
         perp.touch();
-        assertEq(perp.rates().fundingPerDay, int88(75 * 1e12 + 66));
+        assertEq(perp.rates().fundingPerDay, _indexAndEmaRate(NEW_INDEX_DOLLARS, 66));
     }
 
     // Helpers
 
-    function _installSettableFunding(int88 rate) internal returns (SettableFunding newFunding) {
-        newFunding = new SettableFunding();
-        newFunding.setRate(rate);
+    function _installFunding(IFunding newFunding) internal {
         vm.prank(address(governor));
         perp.setFundingModule(newFunding);
     }
@@ -542,5 +504,10 @@ contract BeaconRecoveryAccrueTest is Base {
     function _fundingAccrued(int88 rate, uint256 dt) internal pure returns (int256) {
         uint256 dtDays = dt * Q96 / ONE_DAY;
         return int256(rate) * int256(dtDays) / int256(WAD);
+    }
+
+    /// @dev The rate `IndexAndEmaFunding` reports for a spot index and an index EMA, both in whole dollars.
+    function _indexAndEmaRate(uint256 indexDollars, uint256 emaIndexDollars) internal pure returns (int88) {
+        return int88(int256(indexDollars * 1e12 + emaIndexDollars));
     }
 }

@@ -7,6 +7,8 @@ import {toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 
 /// @dev Entries are 10 perps for 500 quote, so the average entry is 50.
 contract LockedInLossTest is Test {
+    // Happy paths
+
     function test_lockedInLoss_OnlyBelowTheEntry() public pure {
         assertEq(PerpLogic.lockedInLoss(toBalanceDelta(10, -500), toBalanceDelta(7, -353), 100), -3, "long sold at 49");
         assertEq(PerpLogic.lockedInLoss(toBalanceDelta(10, -500), toBalanceDelta(7, -347), 100), 0, "long sold at 51");

@@ -1,19 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {PerpMock} from "../../mocks/PerpMock.sol";
-import {BaseFuzz} from "../BaseFuzz.sol";
+import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {INT_Q96, MIN_OPENING_MARGIN, USDC} from "src/libraries/Constants.sol";
+import {Capacity, FundingState, Maker, OpenMakerParams, PhysicalCapacity, Position} from "src/libraries/Structs.sol";
 
-import "src/libraries/Structs.sol";
+import {PerpMock} from "../../mocks/PerpMock.sol";
+import {BaseFuzz} from "../BaseFuzz.sol";
 
 contract AdjustRoundtripFuzzTest is BaseFuzz {
     using SafeTransferLib for address;
 
     // Happy paths
 
-    function testFuzz_takerOpenAndImmediateClose_returnsMostMargin(uint128 takerMargin, int256 perpDelta) public {
+    function testFuzz_adjustTaker_ImmediateCloseReturnsMostMargin(uint128 takerMargin, int256 perpDelta) public {
         takerMargin = uint128(_bound(uint256(takerMargin), uint256(MIN_OPENING_MARGIN) * 2, 50e6));
         perpDelta = _boundPerpDelta(perpDelta, 0.3e6);
 
@@ -29,9 +30,11 @@ contract AdjustRoundtripFuzzTest is BaseFuzz {
         assertGe(takerHolderBalance, uint256(takerMargin) * 95 / 100, "roundtrip must return at least 95% of margin");
     }
 
-    function testFuzz_makerAddThenRemoveLiquidity_restoresPosition(uint128 makerMargin, uint128 liq, uint128 addedLiq)
-        public
-    {
+    function testFuzz_adjustMaker_AddThenRemoveLiquidityRestoresPosition(
+        uint128 makerMargin,
+        uint128 liq,
+        uint128 addedLiq
+    ) public {
         makerMargin = uint128(_bound(uint256(makerMargin), 100e6, 5_000e6));
         // The default range is worth less than 2 USD atoms per liquidity unit. Leave room for doubling liquidity.
         uint128 maxLiq = makerMargin / 4;
@@ -43,10 +46,10 @@ contract AdjustRoundtripFuzzTest is BaseFuzz {
         params.margin = makerMargin;
         params.liquidity = liq;
 
-        upgradeToPerpMock(perp);
+        PerpMock perpMock = upgradeToPerpMock(perp);
         uint256 posId = openMaker(params);
-        PhysicalCapacity memory rawBefore = PerpMock(address(perp)).rawPhysicalCapacity();
-        Position memory openedPos = position(perp, posId);
+        PhysicalCapacity memory rawBefore = perpMock.rawPhysicalCapacity();
+        Position memory openedPos = perp.positions(posId);
         Maker memory openedMaker = perp.makerDetails(posId);
         FundingState memory funding = perp.fundingState();
         Capacity memory cap = perp.capacity();
@@ -64,7 +67,7 @@ contract AdjustRoundtripFuzzTest is BaseFuzz {
         perp.adjustMaker(adjustMakerParams(posId, 0, -int128(addedLiq)));
 
         assertEq(perp.makerDetails(posId).liquidity, liq, "liquidity must return to its starting value");
-        Position memory restored = position(perp, posId);
+        Position memory restored = perp.positions(posId);
         assertEq(abi.encode(restored), abi.encode(Position(restoredDelta, makerMargin, 0)));
         assertEq(abi.encode(perp.makerDetails(posId)), abi.encode(openedMaker));
         funding.baseX96 += int256(removal.amount0() + addition.amount0()) * INT_Q96;
@@ -74,7 +77,7 @@ contract AdjustRoundtripFuzzTest is BaseFuzz {
             "inventory and liquidity restore; only rounded raw debt remains"
         );
         assertEq(abi.encode(perp.capacity()), abi.encode(cap));
-        assertEq(abi.encode(PerpMock(address(perp)).rawPhysicalCapacity()), abi.encode(rawBefore));
+        assertEq(abi.encode(perpMock.rawPhysicalCapacity()), abi.encode(rawBefore));
         assertEq(perp.solvencyState().totalMargin, total);
         assertEq(USDC.balanceOf(users.maker2), wallet);
         assertEq(USDC.balanceOf(address(perp)), perpBalance);

@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../Base.sol";
-import {Perp} from "src/Perp.sol";
-import {IPerp} from "src/interfaces/IPerp.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+import {IPerp} from "src/interfaces/IPerp.sol";
 import "src/libraries/Constants.sol";
-import "src/libraries/Structs.sol";
 import {Errors} from "src/libraries/Errors.sol";
+import "src/libraries/Structs.sol";
+import {Perp} from "src/Perp.sol";
+
+import {Base} from "../../Base.sol";
 
 contract ClaimSurplusTest is Base {
     using SafeTransferLib for address;
+
+    // unaccounted USDC sent to the market in the revert tests
+    uint256 internal constant SURPLUS = 1e6;
 
     /// @dev Empties the controller's bucket, so any payout routed through it would escrow: a recipient receiving a
     /// claim in full proves `claimSurplus` bypasses the controller.
@@ -31,13 +35,13 @@ contract ClaimSurplusTest is Base {
         perp.claimSurplus(users.feeRecipient);
     }
 
-    function test_claimSurplus_Reverts_OwnerAndStranger() public {
-        gift(1e6);
+    function test_claimSurplus_Reverts_NotGovernor() public {
+        _gift(SURPLUS);
         expectRevert_NotGovernor(abi.encodeCall(Perp.claimSurplus, (users.feeRecipient)));
     }
 
     function test_claimSurplus_Reverts_Abdicated() public {
-        gift(1e6);
+        _gift(SURPLUS);
         vm.prank(address(governor));
         perp.abdicate(Perp.claimSurplus.selector);
         vm.expectRevert(Errors.Abdicated.selector);
@@ -45,8 +49,8 @@ contract ClaimSurplusTest is Base {
         perp.claimSurplus(users.feeRecipient);
     }
 
-    function test_claimSurplus_Reverts_ZeroRecipient() public {
-        gift(1e6);
+    function test_claimSurplus_Reverts_ZeroAddress() public {
+        _gift(SURPLUS);
         vm.expectRevert(Errors.ZeroAddress.selector);
         vm.prank(address(governor));
         perp.claimSurplus(address(0));
@@ -54,29 +58,29 @@ contract ClaimSurplusTest is Base {
 
     // Happy paths
 
-    function test_claimSurplus_transfersOnlySurplus() public {
+    function test_claimSurplus_TransfersOnlySurplus() public {
         assertGt(perp.solvencyState().totalMargin, 0);
         FeeFund memory feeFund = perp.feeFund();
         assertGt(feeFund.insurance, 0);
         assertGt(feeFund.creatorFees, 0);
         assertGt(feeFund.protocolFees, 0);
-        assertClaim(1_000e6);
+        _assertClaim(1_000e6);
     }
 
     function test_claimSurplus_OneAtom() public {
-        assertClaim(1);
+        _assertClaim(1);
     }
 
     // Helpers
 
-    function gift(uint256 amount) internal {
+    function _gift(uint256 amount) internal {
         deal(USDC, address(perp), USDC.balanceOf(address(perp)) + amount);
     }
 
-    function assertClaim(uint256 amount) internal {
+    function _assertClaim(uint256 amount) internal {
         uint256 accountedBefore = perp.accountedTvl();
         uint256 recipientBefore = USDC.balanceOf(users.feeRecipient);
-        gift(amount);
+        _gift(amount);
         vm.expectEmit(address(perp));
         emit IPerp.SurplusRecovered(users.feeRecipient, amount);
         vm.prank(address(governor));

@@ -7,31 +7,33 @@ import {SignedFixedPointMathLib} from "src/libraries/SignedFixedPointMathLib.sol
 contract SignedFixedPointMathLibTest is Test {
     using SignedFixedPointMathLib for int256;
 
-    function test_sFullMulDiv_roundUpNegativeFractionReturnsZero() public pure {
+    // Happy paths
+
+    function test_sFullMulDiv_RoundUpNegativeFractionReturnsZero() public pure {
         assertEq(int256(-1).sFullMulDiv(1, 2, true), 0);
     }
 
-    function test_sFullMulDiv_roundUpNegativeNonExact() public pure {
+    function test_sFullMulDiv_RoundUpNegativeNonExact() public pure {
         assertEq(int256(-3).sFullMulDiv(1, 2, true), -1);
     }
 
-    function test_sFullMulDiv_roundUpPositiveNonExact() public pure {
+    function test_sFullMulDiv_RoundUpPositiveNonExact() public pure {
         assertEq(int256(3).sFullMulDiv(1, 2, true), 2);
     }
 
-    function test_fullMulGt_noOverflow() public pure {
+    function test_fullMulGt_NoOverflow() public pure {
         assertTrue(SignedFixedPointMathLib.fullMulGt(3, 4, 2, 5));
         assertFalse(SignedFixedPointMathLib.fullMulGt(2, 5, 3, 4));
         assertFalse(SignedFixedPointMathLib.fullMulGt(6, 7, 14, 3));
     }
 
-    function test_fullMulGt_oneOverflow() public pure {
+    function test_fullMulGt_OneOverflow() public pure {
         uint256 two128 = 1 << 128;
         assertTrue(SignedFixedPointMathLib.fullMulGt(two128, two128, type(uint256).max, 1));
         assertFalse(SignedFixedPointMathLib.fullMulGt(type(uint256).max, 1, two128, two128));
     }
 
-    function test_fullMulGt_bothOverflow() public pure {
+    function test_fullMulGt_BothOverflow() public pure {
         uint256 two192 = 1 << 192;
         uint256 two80 = 1 << 80;
         uint256 two79 = 1 << 79;
@@ -39,7 +41,7 @@ contract SignedFixedPointMathLibTest is Test {
         assertFalse(SignedFixedPointMathLib.fullMulGt(two192, two79, two192, two80));
     }
 
-    function test_fullMulGt_equals() public pure {
+    function test_fullMulGt_Equals() public pure {
         assertFalse(
             SignedFixedPointMathLib.fullMulGt(
                 type(uint256).max, type(uint256).max, type(uint256).max, type(uint256).max
@@ -47,7 +49,7 @@ contract SignedFixedPointMathLibTest is Test {
         );
     }
 
-    function test_fullMulGt_zeros() public pure {
+    function test_fullMulGt_Zeros() public pure {
         assertFalse(SignedFixedPointMathLib.fullMulGt(0, 5, 0, 9));
         assertFalse(SignedFixedPointMathLib.fullMulGt(1, 0, 0, 1));
         assertTrue(SignedFixedPointMathLib.fullMulGt(2, 3, 0, 0));

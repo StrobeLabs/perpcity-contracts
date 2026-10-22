@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {TakerActionExpected} from "../../utils/TakerActionExpected.sol";
-import {PreviewValuationBase} from "../../utils/PreviewValuationBase.sol";
-
-import "src/libraries/Constants.sol";
-
-import "src/libraries/Structs.sol";
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
+import "src/libraries/Constants.sol";
+import "src/libraries/Structs.sol";
+
+import {PreviewValuationBase} from "../../utils/PreviewValuationBase.sol";
+import {TakerActionExpected} from "../../utils/TakerActionExpected.sol";
 
 contract PreviewPositionTest is PreviewValuationBase {
     using SafeCastLib for *;
@@ -23,7 +22,7 @@ contract PreviewPositionTest is PreviewValuationBase {
     // Reverts
 
     function test_previewPosition_Reverts_PositionDoesNotExist() public {
-        expectRevert_PositionDoesNotExist(address(this), abi.encodeCall(perp.previewPosition, (posIds.taker2 + 1)));
+        expectRevert_PositionDoesNotExist(users.attacker, abi.encodeCall(perp.previewPosition, (posIds.taker2 + 1)));
     }
 
     // Happy paths
@@ -59,7 +58,7 @@ contract PreviewPositionTest is PreviewValuationBase {
         vm.prank(users.maker1);
         perp.adjustMaker(makerMarginParams(posIds.maker1, 0));
 
-        Position memory pos = position(perp, posIds.maker1);
+        Position memory pos = perp.positions(posIds.maker1);
         assertGe(pv.settledMargin, 0);
         assertEq(uint256(pos.margin), pv.settledMargin.toUint256(), "preview matches settled margin");
 
@@ -85,14 +84,15 @@ contract PreviewPositionTest is PreviewValuationBase {
 
     function test_previewPosition_ResidualShortValuedAtPerpDebt() public {
         createValuationPerp();
-        uint256 posId = openValuationMaker(39300, 39600, 300e6, 50_000e6);
+        int24 tickUpper = 39600;
+        uint256 posId = openMaker(makerParams(users.maker1, VALUATION_MAKER_MARGIN, 39300, tickUpper, 300e6));
         for (uint256 i; i < 6; ++i) {
             openValuationTaker(3e6);
         }
         vm.warp(block.timestamp + 2 hours);
         perp.touch();
         (int24 tick,,,) = perp.poolState();
-        assertGe(tick, 39600, "price passed through the range");
+        assertGe(tick, tickUpper, "price passed through the range");
         // Price above the range: the range holds only USD, so net exposure equals the perp debt.
         (uint256 netNotional, uint256 liquidityValue) = assertValuationBounds(posId);
         assertGt(netNotional, liquidityValue, "perp debt dominates the USD inventory");
@@ -101,12 +101,13 @@ contract PreviewPositionTest is PreviewValuationBase {
 
     function test_previewPosition_NetLongValuedAtInventoryNotional() public {
         createValuationPerp();
-        uint256 posId = openValuationMaker(38400, 38700, 300e6, 50_000e6);
+        int24 tickLower = 38400;
+        uint256 posId = openMaker(makerParams(users.maker1, VALUATION_MAKER_MARGIN, tickLower, 38700, 300e6));
         for (uint256 i; i < 6; ++i) {
             openValuationTaker(-3e6);
         }
         (int24 tick,,,) = perp.poolState();
-        assertLt(tick, 38400, "price fell through the range");
+        assertLt(tick, tickLower, "price fell through the range");
         (uint256 netNotional, uint256 liquidityValue) = assertValuationBounds(posId);
         assertEq(netNotional, liquidityValue);
         assertEq(perp.previewPosition(posId).value, netNotional);
@@ -122,7 +123,7 @@ contract PreviewPositionTest is PreviewValuationBase {
         skip(1 days);
     }
 
-    function _assertTakerPreview(uint256 id, address owner, PositionPreview memory pv) internal {
+    function _assertTakerPreview(uint256 id, address holder, PositionPreview memory pv) internal {
         Position memory beforePos = perp.positions(id);
         (int256 funding, uint256 util, uint256 reserve) =
             TakerActionExpected.settlement(beforePos, perp.takerDetails(id), perp.cumulatives());
@@ -146,7 +147,7 @@ contract PreviewPositionTest is PreviewValuationBase {
             int256(beforePos.delta.amount0()) * int256(pv.markPrice) / int256(Q96) + beforePos.delta.amount1()
         );
         assertEq(pv.equity, pv.settledMargin + pv.unrealizedPnl);
-        vm.prank(owner);
+        vm.prank(holder);
         perp.adjustTaker(takerMarginParams(id, 0));
         assertEq(int256(uint256(perp.positions(id).margin)), pv.settledMargin);
     }

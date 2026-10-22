@@ -35,8 +35,8 @@ contract SocializeLossTest is Test {
 
     // Reverts
 
-    function test_socializeLoss_Reverts_WhenClaimExceedsBadDebtAtZeroMargin() public {
-        harness.seed(10, 0);
+    function test_socializeLoss_Reverts_NoSystemFunds() public {
+        harness.seed(10, 0); // a claim above the bad debt at zero margin
 
         vm.expectRevert(Errors.NoSystemFunds.selector);
         harness.socializeLoss(11);

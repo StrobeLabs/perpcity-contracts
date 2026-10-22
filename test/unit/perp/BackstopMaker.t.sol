@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {PerpMock} from "../../mocks/PerpMock.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {Base} from "../../Base.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
+import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
+import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+import {IPerp} from "src/interfaces/IPerp.sol";
 import "src/libraries/Constants.sol";
-import "src/libraries/Structs.sol";
 import {Errors} from "src/libraries/Errors.sol";
-import {SettableMarginRatios} from "../../utils/PerpTestModules.sol";
+import "src/libraries/Structs.sol";
+
+import {Base} from "../../Base.sol";
+import {PerpMock} from "../../mocks/PerpMock.sol";
+import {SettableMarginRatios} from "../../mocks/MarginRatios.sol";
 
 contract BackstopMakerTest is Base {
     using SafeCastLib for *;
@@ -64,10 +65,10 @@ contract BackstopMakerTest is Base {
 
     function test_backstopMaker_Reverts_NonMakerPosition() public {
         openTaker1();
-
-        vm.expectRevert(Errors.NonMakerPosition.selector);
-        vm.prank(users.backstopper);
-        perp.backstopMaker(posIds.taker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
+        expectRevert_NonMakerPosition(
+            users.backstopper,
+            abi.encodeCall(perp.backstopMaker, (posIds.taker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER))
+        );
     }
 
     function test_backstopMaker_Reverts_ZeroAddress() public {
@@ -77,8 +78,13 @@ contract BackstopMakerTest is Base {
     }
 
     function test_backstopMaker_Reverts_MarginTooHigh() public {
-        vm.expectRevert(Errors.MarginTooHigh.selector);
-        perp.backstopMaker(posIds.maker1, uint128(type(int128).max) + 1, users.positionRecipient, EXPIRE_AFTER);
+        expectRevert_MarginTooHigh(
+            users.backstopper,
+            abi.encodeCall(
+                perp.backstopMaker,
+                (posIds.maker1, uint128(type(int128).max) + 1, users.positionRecipient, EXPIRE_AFTER)
+            )
+        );
     }
 
     // A valid maker must be strictly below backstop health, then reach liquidation health after the deposit.

@@ -1,25 +1,44 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../Base.sol";
-import {PerpMock} from "../../mocks/PerpMock.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import {Perp} from "src/Perp.sol";
+import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
+import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+import {IPerp} from "src/interfaces/IPerp.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-import {FlatMarginRatios, SettableMarginRatios, WidePriceImpact} from "../../utils/PerpTestModules.sol";
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {Perp} from "src/Perp.sol";
+
+import {Base} from "../../Base.sol";
+import {PerpMock} from "../../mocks/PerpMock.sol";
+import {FlatMarginRatios, SettableMarginRatios} from "../../mocks/MarginRatios.sol";
 
 contract AdjustMakerTest is Base {
     using SafeCastLib for *;
     using SafeTransferLib for address;
     using FixedPointMathLib for *;
+
+    // live maker initial ratio (200%) above maker1's ~101% opening health
+    uint24 internal constant RAISED_MAKER_INIT_RATIO = 2e6;
+
+    // taker initial ratio (1000%) that maker1's conversion cannot meet, and a taker1 margin that meets it
+    uint24 internal constant UNREACHABLE_TAKER_INIT_RATIO = 10e6;
+    uint128 internal constant HIGH_RATIO_TAKER_MARGIN = 500e6;
+
+    // second maker2 position at exactly MIN_OPENING_MARGIN with dust liquidity
+    uint128 internal constant FLOOR_MAKER_LIQUIDITY = 3_000_000;
+
+    // short that sells down through maker1's range, and the margin maker1 withdraws on its full exit
+    uint128 internal constant DEEP_SHORT_MARGIN = 30e6;
+    int256 internal constant DEEP_SHORT_SIZE = -2.2e6;
+    int128 internal constant NEGATIVE_QUOTE_EXIT_WITHDRAWAL = 85e6;
+
+    // margin of each maker in the rounding-dust exit; the exit withdraws all but MIN_OPENING_MARGIN
+    uint128 internal constant DUST_EXIT_MARGIN = 400e6;
+    int128 internal constant DUST_EXIT_WITHDRAWAL = int128(DUST_EXIT_MARGIN - MIN_OPENING_MARGIN);
 
     Position internal maker1PosBefore;
     Maker internal maker1DetailsBefore;
@@ -54,8 +73,8 @@ contract AdjustMakerTest is Base {
         super.setUp();
         upgradeToPerpMock(perp);
         openMaker1();
-        maker1PosBefore = position(perp, posIds.maker1);
-        maker1DetailsBefore = makerDetails(perp, posIds.maker1);
+        maker1PosBefore = perp.positions(posIds.maker1);
+        maker1DetailsBefore = perp.makerDetails(posIds.maker1);
 
         openMaker2();
         totalMarginBefore = perp.solvencyState().totalMargin;
@@ -80,9 +99,9 @@ contract AdjustMakerTest is Base {
     /// could still convert on full removal, leaving sub-floor taker dust that consumes OI
     /// capacity while being uneconomic to liquidate or backstop.
     function test_adjustMaker_Reverts_ConvertToTaker_MarginTooLow() public {
-        uint256 maker3PosId = _openFloorMakerAndErode();
+        uint256 floorMakerId = _openErodedFloorMaker();
 
-        AdjustMakerParams memory exitParams = adjustMakerParams(maker3PosId, 0, -3000000);
+        AdjustMakerParams memory exitParams = adjustMakerParams(floorMakerId, 0, -FLOOR_MAKER_LIQUIDITY.toInt128());
 
         vm.expectRevert(Errors.MarginTooLow.selector);
         vm.prank(users.maker2);
@@ -91,14 +110,21 @@ contract AdjustMakerTest is Base {
 
     function test_adjustMaker_Reverts_MarginRatioTooLow_WhenConversionBelowTakerInitial() public {
         Modules memory m = modules;
-        m.marginRatios = new FlatMarginRatios(1e6, 0.9e6, 0.8e6, 10e6, 0.05e6, 0.02e6);
+        m.marginRatios = new FlatMarginRatios(
+            MAKER_INIT_RATIO,
+            MAKER_LIQ_RATIO,
+            MAKER_BACKSTOP_RATIO,
+            UNREACHABLE_TAKER_INIT_RATIO,
+            TAKER_LIQ_RATIO,
+            TAKER_BACKSTOP_RATIO
+        );
         Perp conversionPerp = createPerp(m);
 
         uint256 makerPosId = openMaker(conversionPerp, maker1Params());
         openMaker(conversionPerp, maker2Params());
 
         OpenTakerParams memory params = taker1Params();
-        params.margin = 500e6;
+        params.margin = HIGH_RATIO_TAKER_MARGIN;
         openTaker(conversionPerp, params);
 
         AdjustMakerParams memory adjustMaker1Params = adjustMakerParams(makerPosId, 0, -MAKER_1_LIQUIDITY.toInt128());
@@ -128,14 +154,16 @@ contract AdjustMakerTest is Base {
     }
 
     function test_adjustMaker_Reverts_DeadlineExpired() public {
-        AdjustMakerParams memory params = AdjustMakerParams({
-            posId: posIds.maker1, marginDelta: 0, liquidityDelta: 0, amt0Limit: 0, amt1Limit: 0, deadline: 0
-        });
+        AdjustMakerParams memory params = makerMarginParams(posIds.maker1, 0);
+        params.deadline = 0;
         expectRevert_DeadlineExpired(users.maker1, abi.encodeCall(perp.adjustMaker, (params)));
     }
 
     function test_adjustMaker_Reverts_PositionDoesNotExist() public {
-        expectRevert_PositionDoesNotExist(address(this), abi.encodeCall(perp.adjustMaker, (makerMarginParams(999, 0))));
+        uint256 unassignedId = perp.nextPosId();
+        expectRevert_PositionDoesNotExist(
+            users.maker1, abi.encodeCall(perp.adjustMaker, (makerMarginParams(unassignedId, 0)))
+        );
     }
 
     function test_adjustMaker_Reverts_UnauthorizedCaller() public {
@@ -149,15 +177,10 @@ contract AdjustMakerTest is Base {
         );
     }
 
+    // Valid owned maker: each token limit independently controls its side of a liquidity change.
     function test_adjustMaker_Reverts_MaxAmtExceeded() public {
-        AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
-            posId: posIds.maker1,
-            marginDelta: 0,
-            liquidityDelta: 1,
-            amt0Limit: 0,
-            amt1Limit: MAX_AMT1_IN,
-            deadline: EXPIRE_AFTER
-        });
+        AdjustMakerParams memory adjustMaker1Params = adjustMakerParams(posIds.maker1, 0, 1);
+        adjustMaker1Params.amt0Limit = 0;
 
         vm.expectRevert(Errors.MaxAmtExceeded.selector);
         vm.prank(users.maker1);
@@ -165,21 +188,14 @@ contract AdjustMakerTest is Base {
     }
 
     function test_adjustMaker_Reverts_MinAmtUnmet() public {
-        AdjustMakerParams memory adjustMaker1Params = AdjustMakerParams({
-            posId: posIds.maker1,
-            marginDelta: 0,
-            liquidityDelta: -1,
-            amt0Limit: type(uint256).max,
-            amt1Limit: 0,
-            deadline: EXPIRE_AFTER
-        });
+        AdjustMakerParams memory adjustMaker1Params = adjustMakerParams(posIds.maker1, 0, -1);
+        adjustMaker1Params.amt0Limit = type(uint256).max;
 
         vm.expectRevert(Errors.MinAmtUnmet.selector);
         vm.prank(users.maker1);
         perp.adjustMaker(adjustMaker1Params);
     }
 
-    // Valid owned maker: each token limit independently controls its side of a liquidity change.
     function test_adjustMaker_Reverts_MarginTooLow() public {
         AdjustMakerParams memory adjustMaker1Params =
             makerMarginParams(posIds.maker1, MIN_OPENING_MARGIN.toInt128() - MAKER_1_MARGIN.toInt128() - 1);
@@ -194,14 +210,14 @@ contract AdjustMakerTest is Base {
         (uint256 posId, uint128 liquidity) = _flatMakerWithCloseEquity(-1);
         vm.expectRevert(Errors.NegativeMargin.selector);
         vm.prank(users.maker1);
-        perp.adjustMaker(fullExitParams(posId, liquidity, 0));
+        perp.adjustMaker(adjustMakerParams(posId, 0, -int128(liquidity)));
     }
 
     function test_adjustMaker_Reverts_MarginRatioTooLow_WhenAddingLiquidityBelowInitial() public {
         // maker1 opened at ~101% health; raising the live maker initial ratio above it makes any
         // liquidity addition (new exposure) fail the initial-ratio branch
         SettableMarginRatios settableRatios = installSettableMarginRatios();
-        settableRatios.setMakerMarginRatios(2e6, 0.9e6, 0.8e6);
+        settableRatios.setMakerMarginRatios(RAISED_MAKER_INIT_RATIO, MAKER_LIQ_RATIO, MAKER_BACKSTOP_RATIO);
 
         vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(users.maker1);
@@ -210,7 +226,7 @@ contract AdjustMakerTest is Base {
 
     function test_adjustMaker_Reverts_MarginRatioTooLow_WhenWithdrawingWithLiquidityReductionBelowInitial() public {
         SettableMarginRatios settableRatios = installSettableMarginRatios();
-        settableRatios.setMakerMarginRatios(2e6, 0.9e6, 0.8e6);
+        settableRatios.setMakerMarginRatios(RAISED_MAKER_INIT_RATIO, MAKER_LIQ_RATIO, MAKER_BACKSTOP_RATIO);
 
         // halving the liquidity while withdrawing is not a repair once the position is below the
         // live initial ratio
@@ -310,16 +326,16 @@ contract AdjustMakerTest is Base {
     /// @dev A positive marginDelta in the same conversion call lifts settled margin past the
     /// floor, so the maker is never stuck: top up and convert in one transaction.
     function test_adjustMaker_ConvertToTaker_MarginTopUpMeetsFloor() public {
-        uint256 maker3PosId = _openFloorMakerAndErode();
+        uint256 floorMakerId = _openErodedFloorMaker();
 
         int128 topUp = 10e6;
         uint256 wallet = USDC.balanceOf(users.maker2);
         uint256 perpBalance = USDC.balanceOf(address(perp));
         uint128 total = perp.solvencyState().totalMargin;
-        PositionPreview memory pv = perp.previewPosition(maker3PosId);
+        PositionPreview memory pv = perp.previewPosition(floorMakerId);
         assertLt(pv.settledMargin, int256(uint256(MIN_OPENING_MARGIN)));
-        Maker memory maker = perp.makerDetails(maker3PosId);
-        Position memory expected = perp.positions(maker3PosId);
+        Maker memory maker = perp.makerDetails(floorMakerId);
+        Position memory expected = perp.positions(floorMakerId);
         (, uint160 sqrtPrice,,) = perp.poolState();
         expected.delta =
             expected.delta + removeLiquidityDelta(maker.tickLower, maker.tickUpper, maker.liquidity, sqrtPrice);
@@ -333,7 +349,7 @@ contract AdjustMakerTest is Base {
         emit IPerp.OpenInterestUpdated(oi);
         vm.expectEmit(address(perp));
         emit IPerp.MakerConverted(
-            maker3PosId,
+            floorMakerId,
             users.maker2,
             topUp,
             -int128(maker.liquidity),
@@ -346,17 +362,17 @@ contract AdjustMakerTest is Base {
             MakerFunding(0, 0)
         );
         vm.prank(users.maker2);
-        perp.adjustMaker(adjustMakerParams(maker3PosId, topUp, -3000000));
+        perp.adjustMaker(adjustMakerParams(floorMakerId, topUp, -FLOOR_MAKER_LIQUIDITY.toInt128()));
 
-        Position memory converted = position(perp, maker3PosId);
-        Maker memory makerAfter = makerDetails(perp, maker3PosId);
+        Position memory converted = perp.positions(floorMakerId);
+        Maker memory makerAfter = perp.makerDetails(floorMakerId);
         assertEq(makerAfter.liquidity, 0);
         assertNotEq(converted.delta.amount0(), 0);
         assertEq(converted.margin, expected.margin);
         assertEq(USDC.balanceOf(users.maker2), wallet - uint128(topUp));
         assertEq(USDC.balanceOf(address(perp)), perpBalance + uint128(topUp));
         assertEq(perp.solvencyState().totalMargin, total + uint128(topUp));
-        assertEq(perp.positionOwner(maker3PosId), users.maker2);
+        assertEq(perp.positionOwner(floorMakerId), users.maker2);
     }
 
     function test_adjustMaker_ConvertToTaker() public {
@@ -374,10 +390,9 @@ contract AdjustMakerTest is Base {
         assertGt(e.cumulatives.shortUtilPaymentsX96, 0, "exercise a nonzero converted-side checkpoint");
         assertTrue(e.cumulatives.longUtilPaymentsX96 != e.cumulatives.shortUtilPaymentsX96, "distinguish the two sides");
         (, uint160 sqrtPrice,,) = perp.poolState();
-        uint160 lower = TickMath.getSqrtPriceAtTick(MAKER_1_TICK_LOWER);
         uint160 upper = TickMath.getSqrtPriceAtTick(MAKER_1_TICK_UPPER);
-        uint256 amount0 = SqrtPriceMath.getAmount0Delta(sqrtPrice, upper, MAKER_1_LIQUIDITY, false);
-        uint256 amount1 = SqrtPriceMath.getAmount1Delta(lower, sqrtPrice, MAKER_1_LIQUIDITY, false);
+        (uint256 amount0,) =
+            principalAmounts(MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, MAKER_1_LIQUIDITY, sqrtPrice, false);
         e.position.delta = e.position.delta
             + removeLiquidityDelta(MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, MAKER_1_LIQUIDITY, sqrtPrice);
         assertLt(e.position.delta.amount0(), 0, "maker converts into the short book");
@@ -410,7 +425,7 @@ contract AdjustMakerTest is Base {
             MakerFunding(0, 0)
         );
         vm.prank(users.maker1);
-        perp.adjustMaker(fullExitParams(posIds.maker1, MAKER_1_LIQUIDITY, 0));
+        perp.adjustMaker(adjustMakerParams(posIds.maker1, 0, -MAKER_1_LIQUIDITY.toInt128()));
 
         assertEq(abi.encode(perp.positions(posIds.maker1)), abi.encode(e.position));
         Maker memory emptyMaker;
@@ -435,26 +450,18 @@ contract AdjustMakerTest is Base {
     /// the perp leg is valued. Pre-fix, adjustMaker folded the quote leg into margin and reverted
     /// NegativeMargin before valPnl ever saw amount0, forcing the maker to prepay the quote debt.
     function test_adjustMaker_ConvertToTaker_SolventDespiteNegativeQuoteLeg() public {
-        // extra maker so capacity outlives maker1's exit while short OI is outstanding
-        OpenMakerParams memory maker3Params = maker2Params();
-        maker3Params.liquidity = 300000000;
-        maker3Params.margin = 500e6;
-        openMaker(maker3Params);
+        // a deep second maker2 position so capacity outlives maker1's exit while short OI is outstanding
+        OpenMakerParams memory deepMakerParams = maker2Params();
+        deepMakerParams.liquidity = DEEP_MAKER_LIQUIDITY;
+        deepMakerParams.margin = DEEP_MAKER_MARGIN;
+        openMaker(deepMakerParams);
 
-        // taker sells down through maker1's range: maker1 accumulates perps and owes quote
-        openTaker(
-            OpenTakerParams({
-                holder: users.taker1,
-                margin: 30e6,
-                perpDelta: -2.2e6,
-                amt1Limit: MIN_AMT1_OUT,
-                maxTotalFee: boundUSwapFee(-2.2e6),
-                deadline: EXPIRE_AFTER
-            })
-        );
+        // taker2 sells down through maker1's range: maker1 accumulates perps and owes quote
+        openTaker(takerParams(users.taker2, DEEP_SHORT_MARGIN, DEEP_SHORT_SIZE));
 
         // full exit, withdrawing margin so the remaining cash cannot cover the quote debt
-        AdjustMakerParams memory exitParams = adjustMakerParams(posIds.maker1, -85e6, -MAKER_1_LIQUIDITY.toInt128());
+        AdjustMakerParams memory exitParams =
+            adjustMakerParams(posIds.maker1, -NEGATIVE_QUOTE_EXIT_WITHDRAWAL, -MAKER_1_LIQUIDITY.toInt128());
         uint256 wallet = USDC.balanceOf(users.maker1);
         uint256 perpBalance = USDC.balanceOf(address(perp));
         uint128 total = perp.solvencyState().totalMargin;
@@ -462,49 +469,65 @@ contract AdjustMakerTest is Base {
         vm.prank(users.maker1);
         perp.adjustMaker(exitParams);
 
-        Position memory converted = position(perp, posIds.maker1);
-        assertEq(converted.margin, uint256(settled - 85e6).toUint128());
-        assertEq(USDC.balanceOf(users.maker1), wallet + 85e6);
-        assertEq(USDC.balanceOf(address(perp)), perpBalance - 85e6);
-        assertEq(perp.solvencyState().totalMargin, total - 85e6);
+        Position memory converted = perp.positions(posIds.maker1);
+        uint128 withdrawal = uint128(NEGATIVE_QUOTE_EXIT_WITHDRAWAL);
+        assertEq(converted.margin, uint256(settled - NEGATIVE_QUOTE_EXIT_WITHDRAWAL).toUint128());
+        assertEq(USDC.balanceOf(users.maker1), wallet + withdrawal);
+        assertEq(USDC.balanceOf(address(perp)), perpBalance - withdrawal);
+        assertEq(perp.solvencyState().totalMargin, total - withdrawal);
         assertGt(converted.delta.amount0(), 0, "residual perp long");
         assertLt(converted.delta.amount1(), 0, "quote leg preserved in the taker delta");
         // cash-only equity is negative: the pre-fix fold-and-gate reverted NegativeMargin here
         assertLt(int256(uint256(converted.margin)) + converted.delta.amount1(), 0);
-        assertEq(makerDetails(perp, posIds.maker1).liquidity, 0);
+        assertEq(perp.makerDetails(posIds.maker1).liquidity, 0);
     }
 
     function test_adjustMaker_FullExitConvertsRoundingDustToTaker() public {
-        createDustPerp();
-        openDustMaker(400e6, 36870, 40950, 70e6);
-        (uint256 posId, address holder) = openDustMaker(400e6, 38700, 39540, 335e6);
+        perp = createWidePerp();
+        openMaker(
+            makerParams(users.maker2, DUST_EXIT_MARGIN, MAKER_2_TICK_LOWER, MAKER_2_TICK_UPPER, MAKER_2_LIQUIDITY)
+        );
+        uint256 posId = openMaker(
+            makerParams(users.maker1, DUST_EXIT_MARGIN, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, MAKER_1_LIQUIDITY)
+        );
 
-        uint256 wallet = USDC.balanceOf(holder);
+        uint128 withdrawal = uint128(DUST_EXIT_WITHDRAWAL);
+        uint256 wallet = USDC.balanceOf(users.maker1);
         uint256 perpBalance = USDC.balanceOf(address(perp));
         uint128 total = perp.solvencyState().totalMargin;
         uint256 next = perp.nextPosId();
         vm.expectEmit(address(perp));
-        emit IPerp.MarginTransferred(-395e6, total - 395e6);
+        emit IPerp.MarginTransferred(-DUST_EXIT_WITHDRAWAL, total - withdrawal);
         vm.expectEmit(address(perp));
         emit IPerp.OpenInterestUpdated(OpenInterest(0, 1));
         vm.expectEmit(address(perp));
         emit IPerp.MakerConverted(
-            posId, holder, -395e6, -335e6, 0, 0, toBalanceDelta(-1, -1), MIN_OPENING_MARGIN, 0, 0, MakerFunding(0, 0)
+            posId,
+            users.maker1,
+            -DUST_EXIT_WITHDRAWAL,
+            -MAKER_1_LIQUIDITY.toInt128(),
+            0,
+            0,
+            toBalanceDelta(-1, -1),
+            MIN_OPENING_MARGIN,
+            0,
+            0,
+            MakerFunding(0, 0)
         );
-        vm.prank(holder);
-        perp.adjustMaker(fullExitParams(posId, 335e6, -395e6));
+        vm.prank(users.maker1);
+        perp.adjustMaker(adjustMakerParams(posId, -DUST_EXIT_WITHDRAWAL, -MAKER_1_LIQUIDITY.toInt128()));
         Maker memory emptyMaker;
         assertEq(abi.encode(perp.makerDetails(posId)), abi.encode(emptyMaker));
         assertEq(abi.encode(perp.takerDetails(posId)), abi.encode(Taker(0, 0)));
         assertEq(perp.positions(posId).lastCumlFundingX96, 0);
-        assertEq(USDC.balanceOf(holder), wallet + 395e6);
-        assertEq(USDC.balanceOf(address(perp)), perpBalance - 395e6);
-        assertEq(perp.solvencyState().totalMargin, total - 395e6);
+        assertEq(USDC.balanceOf(users.maker1), wallet + withdrawal);
+        assertEq(USDC.balanceOf(address(perp)), perpBalance - withdrawal);
+        assertEq(perp.solvencyState().totalMargin, total - withdrawal);
         assertEq(perp.nextPosId(), next);
 
-        Position memory pos = position(perp, posId);
-        assertEq(perp.positionOwner(posId), holder, "position survives the full exit");
-        assertEq(makerDetails(perp, posId).liquidity, 0);
+        Position memory pos = perp.positions(posId);
+        assertEq(perp.positionOwner(posId), users.maker1, "position survives the full exit");
+        assertEq(perp.makerDetails(posId).liquidity, 0);
         assertEq(pos.delta.amount0(), -1, "rounding dust left as a short");
         assertEq(pos.delta.amount1(), -1);
         assertEq(pos.margin, MIN_OPENING_MARGIN, "margin stays in the converted taker");
@@ -527,7 +550,7 @@ contract AdjustMakerTest is Base {
         vm.expectEmit(address(perp));
         emit IPerp.PositionOwnerUpdated(posId, users.maker1, address(0));
         vm.prank(users.maker1);
-        perp.adjustMaker(fullExitParams(posId, liquidity, 0));
+        perp.adjustMaker(adjustMakerParams(posId, 0, -int128(liquidity)));
         assertEq(perp.positionOwner(posId), address(0));
         assertEq(abi.encode(perp.positions(posId)), abi.encode(Position(BalanceDelta.wrap(0), 0, 0)));
         Maker memory emptyMaker;
@@ -542,14 +565,14 @@ contract AdjustMakerTest is Base {
 
     function test_adjustMaker_PartialLiquidityRemovalBelowInitial() public {
         SettableMarginRatios ratios = installSettableMarginRatios();
-        ratios.setMakerMarginRatios(2e6, 0.9e6, 0.8e6);
+        ratios.setMakerMarginRatios(RAISED_MAKER_INIT_RATIO, MAKER_LIQ_RATIO, MAKER_BACKSTOP_RATIO);
         _checkLiquidityAdjustment(-1000);
         assertFalse(perp.previewPosition(posIds.maker1).meetsInitialMargin);
     }
 
     function test_adjustMaker_AddMarginBelowInitial() public {
         SettableMarginRatios ratios = installSettableMarginRatios();
-        ratios.setMakerMarginRatios(2e6, 0.9e6, 0.8e6);
+        ratios.setMakerMarginRatios(RAISED_MAKER_INIT_RATIO, MAKER_LIQ_RATIO, MAKER_BACKSTOP_RATIO);
         Position memory expected = maker1PosBefore;
         expected.margin += 1e6;
         uint256 wallet = USDC.balanceOf(users.maker1);
@@ -661,7 +684,7 @@ contract AdjustMakerTest is Base {
     }
 
     function test_adjustMaker_BelowFloorWithoutWithdrawal() public {
-        uint256 id = _openFloorMakerAndErode();
+        uint256 id = _openErodedFloorMaker();
         PositionPreview memory pv = perp.previewPosition(id);
         assertLt(pv.settledMargin, int256(uint256(MIN_OPENING_MARGIN)));
         Maker memory maker = perp.makerDetails(id);
@@ -694,14 +717,14 @@ contract AdjustMakerTest is Base {
 
     // Helpers
 
-    /// @dev Opens a maker at exactly the MIN_OPENING_MARGIN floor with dust liquidity, gives it
-    /// perp inventory via a taker trade, then accrues funding against it so its settled margin
-    /// erodes just below the floor (~4.93e6 with these constants).
-    function _openFloorMakerAndErode() internal returns (uint256 maker3PosId) {
-        OpenMakerParams memory maker3Params = maker2Params();
-        maker3Params.liquidity = 3000000;
-        maker3Params.margin = MIN_OPENING_MARGIN.toUint128();
-        maker3PosId = openMaker(maker3Params);
+    /// @dev Opens a second maker2 position over the maker 2 range at exactly the MIN_OPENING_MARGIN floor with
+    /// dust liquidity, gives it perp inventory via a taker trade, then accrues funding against it so its settled
+    /// margin erodes just below the floor (~4.93e6 with these constants).
+    function _openErodedFloorMaker() internal returns (uint256 floorMakerId) {
+        OpenMakerParams memory floorMakerParams = maker2Params();
+        floorMakerParams.liquidity = FLOOR_MAKER_LIQUIDITY;
+        floorMakerParams.margin = MIN_OPENING_MARGIN;
+        floorMakerId = openMaker(floorMakerParams);
 
         openTaker1();
 
@@ -732,10 +755,11 @@ contract AdjustMakerTest is Base {
             0,
             MakerFunding(0, 0)
         );
+        AdjustMakerParams memory params = adjustMakerParams(posIds.maker1, 0, liquidityDelta);
+        params.amt0Limit = expected.amount0;
+        params.amt1Limit = expected.amount1;
         vm.prank(users.maker1);
-        perp.adjustMaker(
-            AdjustMakerParams(posIds.maker1, 0, liquidityDelta, expected.amount0, expected.amount1, EXPIRE_AFTER)
-        );
+        perp.adjustMaker(params);
 
         assertEq(abi.encode(perp.positions(posIds.maker1)), abi.encode(expected.position));
         assertEq(abi.encode(perp.makerDetails(posIds.maker1)), abi.encode(expected.maker));
@@ -758,12 +782,10 @@ contract AdjustMakerTest is Base {
 
     function _expectedLiquidityChange(int128 liquidityDelta) internal view returns (LiquidityChangeExpected memory e) {
         (, uint160 sqrtPrice,,) = perp.poolState();
-        uint160 lower = TickMath.getSqrtPriceAtTick(MAKER_1_TICK_LOWER);
         uint160 upper = TickMath.getSqrtPriceAtTick(MAKER_1_TICK_UPPER);
         bool add = liquidityDelta > 0;
         uint128 amount = uint128(liquidityDelta.abs());
-        e.amount0 = SqrtPriceMath.getAmount0Delta(sqrtPrice, upper, amount, add);
-        e.amount1 = SqrtPriceMath.getAmount1Delta(lower, sqrtPrice, amount, add);
+        (e.amount0, e.amount1) = principalAmounts(MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, amount, sqrtPrice, add);
         BalanceDelta change = add
             ? addLiquidityDelta(MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, amount, sqrtPrice)
             : removeLiquidityDelta(MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, amount, sqrtPrice);
@@ -796,38 +818,12 @@ contract AdjustMakerTest is Base {
         liquidity = params.liquidity;
         Position memory pos = perp.positions(posId);
         assertEq(pos.delta.amount0(), 0, "flat close must bypass taker conversion");
-        uint256 quoteReturned = SqrtPriceMath.getAmount1Delta(
-            TickMath.getSqrtPriceAtTick(params.tickLower),
-            TickMath.getSqrtPriceAtTick(params.tickUpper),
-            liquidity,
-            false
-        );
+        (, uint160 sqrtPrice,,) = perp.poolState();
+        (, uint256 quoteReturned) = principalAmounts(params.tickLower, params.tickUpper, liquidity, sqrtPrice, false);
         int256 quoteResidual = int256(pos.delta.amount1()) + int256(quoteReturned);
         assertEq(quoteResidual, -1, "remove rounds down after open rounds up");
         // Seed only collateral; real V4 removal still supplies the flat quote-loss boundary.
         // This isolates the final equity gate from the earlier negative-settled-margin cast.
         upgradeToPerpMock(perp).setPositionMargin(posId, uint256(equity - quoteResidual).toUint128());
-    }
-
-    function createDustPerp() internal {
-        Modules memory m = modules;
-        m.marginRatios = new SettableMarginRatios();
-        m.priceImpact = new WidePriceImpact();
-        perp = createPerp(m);
-    }
-
-    function openDustMaker(uint128 margin, int24 tickLower, int24 tickUpper, uint128 liquidity)
-        internal
-        returns (uint256 posId, address holder)
-    {
-        return openFundedMaker(perp, margin, tickLower, tickUpper, liquidity);
-    }
-
-    function fullExitParams(uint256 posId, uint128 liquidity, int128 marginDelta)
-        internal
-        pure
-        returns (AdjustMakerParams memory)
-    {
-        return adjustMakerParams(posId, marginDelta, -int128(liquidity));
     }
 }

@@ -1,29 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {TakerActionExpected} from "../../utils/TakerActionExpected.sol";
-import {Base} from "../../Base.sol";
-
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
+import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
+import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+import {IPerp} from "src/interfaces/IPerp.sol";
 import "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import "src/libraries/Structs.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-import {SettableMarginRatios} from "../../utils/PerpTestModules.sol";
+
+import {Base} from "../../Base.sol";
+import {TakerActionExpected} from "../../utils/TakerActionExpected.sol";
+import {SettableMarginRatios} from "../../mocks/MarginRatios.sol";
 
 contract BackstopTakerTest is Base {
     using SafeCastLib for *;
     using SafeTransferLib for address;
     using FixedPointMathLib for uint256;
 
-    /// @dev Characterizes the backstop/liquidation threshold asymmetry: the post-backstop gate
-    /// requires full equity >= liqMarginRatio * value, while liquidation eligibility subtracts the
-    /// prospective liquidation fee from equity first. A backstop restoring health anywhere inside
-    /// [liqMr * val, liqMr * val + liqFee) is accepted yet immediately liquidatable in the next
-    /// transaction. The window scales with the liquidation fee; a high-fee perp makes it wide
-    /// enough to demonstrate deterministically with a modest backstop.
+    // with the raised taker init and liquidation ratios, puts taker1 below backstop health, so the restoration
+    // threshold sits at the liquidation ratio
+    uint24 internal constant RAISED_TAKER_BACKSTOP_RATIO = 0.5e6;
 
     function setUp() public override {
         super.setUp();
@@ -41,9 +38,10 @@ contract BackstopTakerTest is Base {
     }
 
     function test_backstopTaker_Reverts_NonTakerPosition() public {
-        vm.expectRevert(Errors.NonTakerPosition.selector);
-        vm.prank(users.backstopper);
-        perp.backstopTaker(posIds.maker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
+        expectRevert_NonTakerPosition(
+            users.backstopper,
+            abi.encodeCall(perp.backstopTaker, (posIds.maker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER))
+        );
     }
 
     function test_backstopTaker_Reverts_PositionDoesNotExist() public {
@@ -91,7 +89,7 @@ contract BackstopTakerTest is Base {
         perp.backstopTaker(posIds.taker1, deposit - 1, users.positionRecipient, EXPIRE_AFTER);
     }
 
-    function test_backstopTaker_Reverts_WhenMarginInBelowFeeDeficit() public {
+    function test_backstopTaker_Reverts_NegativeSettledMarginAfterDeposit() public {
         moveIndexAndSettle(perp, INITIAL_INDEX / 2, 2 weeks);
         int256 settled = perp.previewPosition(posIds.taker1).settledMargin;
         assertLt(settled, 0);
@@ -111,13 +109,13 @@ contract BackstopTakerTest is Base {
 
     function test_backstopTaker_Long() public {
         moveIndexAndSettle(perp, INITIAL_INDEX / 2, 1 days);
-        _assertBackstop(posIds.taker1);
+        _assertBackstop(users.taker1, posIds.taker1);
     }
 
     function test_backstopTaker_Short() public {
         openTaker2();
         moveIndexAndSettle(perp, INITIAL_INDEX * 3 / 2, 1 days);
-        _assertBackstop(posIds.taker2);
+        _assertBackstop(users.taker2, posIds.taker2);
     }
 
     function test_backstopTaker_SelfRecipientPreservesOwnership() public {
@@ -134,15 +132,14 @@ contract BackstopTakerTest is Base {
 
     function _restorationDeposit() internal returns (uint128 deposit, uint256 required) {
         SettableMarginRatios ratios = installSettableMarginRatios();
-        ratios.setTakerMarginRatios(0.6e6, 0.55e6, 0.5e6);
+        ratios.setTakerMarginRatios(RAISED_TAKER_INIT_RATIO, RAISED_TAKER_LIQ_RATIO, RAISED_TAKER_BACKSTOP_RATIO);
         PositionPreview memory pv = perp.previewPosition(posIds.taker1);
-        required = pv.value.fullMulDivUp(0.55e6, E6);
+        required = pv.value.fullMulDivUp(RAISED_TAKER_LIQ_RATIO, E6);
         deposit = uint128(required - uint256(pv.equity));
     }
 
-    function _assertBackstop(uint256 posId) internal {
+    function _assertBackstop(address oldHolder, uint256 posId) internal {
         Position memory before = perp.positions(posId);
-        address oldHolder = perp.positionOwner(posId);
         Cumulatives memory cumls = perp.cumulatives();
         (int256 funding, uint256 utilization, uint256 reserve) =
             TakerActionExpected.settlement(before, perp.takerDetails(posId), cumls);

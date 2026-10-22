@@ -10,11 +10,6 @@ import {PerpStorage} from "src/libraries/Structs.sol";
 contract AccountBadDebtHarness {
     PerpStorage internal s;
 
-    function seed(uint128 badDebt_, uint80 insurance_) external {
-        s.solvencyState.badDebt = badDebt_;
-        s.feeFund.insurance = insurance_;
-    }
-
     function seed(uint128 badDebt_, uint80 insurance_, uint128 totalMargin_) external {
         s.solvencyState.badDebt = badDebt_;
         s.feeFund.insurance = insurance_;
@@ -50,7 +45,7 @@ contract AccountBadDebtTest is Test {
     // Happy paths
 
     function test_accountBadDebt_PositiveEquityIsNoOp() public {
-        harness.seed(123, 0);
+        harness.seed(123, 0, 0);
         vm.expectEmit(false, false, false, false, address(harness), 0);
         emit IPerp.BadDebtAccounted(0, 0, 0, 0);
         uint256 remaining = harness.accountBadDebt(int256(500));

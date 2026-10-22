@@ -2,25 +2,29 @@
 pragma solidity 0.8.30;
 
 import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {Base} from "../../Base.sol";
-import {Perp} from "src/Perp.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {BalanceDelta, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import {TakerActionExpected} from "../../utils/TakerActionExpected.sol";
-import "src/libraries/Constants.sol";
-import {Errors} from "src/libraries/Errors.sol";
-import "src/libraries/Structs.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-import {PerpMock} from "../../mocks/PerpMock.sol";
+import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+import {IPerp} from "src/interfaces/IPerp.sol";
+import "src/libraries/Constants.sol";
+import {Errors} from "src/libraries/Errors.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
-import {SettableMarginRatios, WidePriceImpact} from "../../utils/PerpTestModules.sol";
+import "src/libraries/Structs.sol";
+import {Perp} from "src/Perp.sol";
+
+import {Base} from "../../Base.sol";
+import {PerpMock} from "../../mocks/PerpMock.sol";
+import {TakerActionExpected} from "../../utils/TakerActionExpected.sol";
+import {SettableMarginRatios} from "../../mocks/MarginRatios.sol";
 
 contract AdjustTakerTest is Base {
     using SafeCastLib for *;
     using SafeTransferLib for address;
     using FixedPointMathLib for *;
+
+    // margin of the first half of the split open: enough for 0.4 perps, not for 0.8
+    uint128 internal constant SPLIT_OPEN_MARGIN = 6e6;
 
     Position internal taker1PosBefore;
     Position internal taker2PosBefore;
@@ -55,10 +59,10 @@ contract AdjustTakerTest is Base {
         openMaker1();
 
         openTaker1();
-        taker1PosBefore = position(perp, posIds.taker1);
+        taker1PosBefore = perp.positions(posIds.taker1);
 
         openTaker2();
-        taker2PosBefore = position(perp, posIds.taker2);
+        taker2PosBefore = perp.positions(posIds.taker2);
 
         upgradeToPerpMock(perp);
     }
@@ -66,21 +70,14 @@ contract AdjustTakerTest is Base {
     // Reverts
 
     function test_adjustTaker_Reverts_DeadlineExpired() public {
-        AdjustTakerParams memory params = AdjustTakerParams({
-            posId: posIds.taker1,
-            marginDelta: 0,
-            perpDelta: 0,
-            amt1Limit: 0,
-            maxTotalFee: 0,
-            reduceOnly: false,
-            deadline: 0
-        });
+        AdjustTakerParams memory params = takerMarginParams(posIds.taker1, 0);
+        params.deadline = 0;
         expectRevert_DeadlineExpired(users.taker1, abi.encodeCall(perp.adjustTaker, (params)));
     }
 
     function test_adjustTaker_Reverts_PositionDoesNotExist() public {
         // a fully closed position reports nonexistence, not an authorization failure
-        int256 closeDelta = -position(perp, posIds.taker1).delta.amount0();
+        int256 closeDelta = -perp.positions(posIds.taker1).delta.amount0();
         vm.prank(users.taker1);
         perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, closeDelta, false, MIN_AMT1_OUT));
 
@@ -137,10 +134,10 @@ contract AdjustTakerTest is Base {
     function test_adjustTaker_Reverts_PriceImpactTooHigh() public {
         // a large wide-range maker keeps capacity headroom far above the price-impact threshold,
         // so the delta below passes the pre-swap utilization check yet breaks the 10% bound
-        OpenMakerParams memory bigMaker2 = maker2Params();
-        bigMaker2.liquidity = 300000000;
-        bigMaker2.margin = 500e6;
-        openMaker(bigMaker2);
+        OpenMakerParams memory deepMakerParams = maker2Params();
+        deepMakerParams.liquidity = DEEP_MAKER_LIQUIDITY;
+        deepMakerParams.margin = DEEP_MAKER_MARGIN;
+        openMaker(deepMakerParams);
 
         AdjustTakerParams memory adjustTaker1Params = adjustTakerParams(posIds.taker1, 0, 3e6, false, MAX_AMT1_IN);
         vm.expectRevert(Errors.PriceImpactTooHigh.selector);
@@ -167,9 +164,7 @@ contract AdjustTakerTest is Base {
 
     // A full close skips active-position health checks, but still requires nonnegative final equity.
     function test_adjustTaker_Reverts_NegativeEquityOnFullClose() public {
-        Modules memory m = modules;
-        m.priceImpact = new WidePriceImpact();
-        Perp widePerp = createPerp(m);
+        Perp widePerp = createWidePerp();
         openMaker(widePerp, maker1Params());
         uint256 posId = openTaker(widePerp, taker1Params());
 
@@ -199,28 +194,22 @@ contract AdjustTakerTest is Base {
     }
 
     function test_adjustTaker_Reverts_MarginRatioTooLow_WhenSplitOpenReusesEarlierBasis() public {
-        // same dislocation as the one-call open above; excluding only the basis created by the
-        // current call would let the first call's ~20 USDC of basis become "existing PnL" and
-        // fund the second half, admitting on 6 USDC what a single 0.8-perp open rejects
+        // the index doubles under the first half, giving it ~20 USDC of favorable basis; excluding only
+        // the basis created by the current call would let it become "existing PnL" and fund the second
+        // half, admitting on 6 USDC what a single 0.8-perp open rejects
         perp = createPerp(modules);
         openMaker1();
         updateBeacon(INITIAL_INDEX * 2);
 
-        OpenTakerParams memory params = OpenTakerParams({
-            holder: users.taker1,
-            margin: 6e6,
-            perpDelta: 0.4e6,
-            amt1Limit: MAX_AMT1_IN,
-            maxTotalFee: boundUSwapFee(0.4e6),
-            deadline: EXPIRE_AFTER
-        });
+        OpenTakerParams memory params = taker1Params();
+        params.margin = SPLIT_OPEN_MARGIN;
         uint256 posId = openTaker(params);
 
         PositionPreview memory pv = perp.previewPosition(posId);
         assertGt(pv.unrealizedPnl, 0, "first call carries favorable basis");
         assertTrue(pv.meetsInitialMargin, "cash alone covers the half-size position");
 
-        AdjustTakerParams memory increase = adjustTakerParams(posId, 0, 0.4e6, false, MAX_AMT1_IN);
+        AdjustTakerParams memory increase = adjustTakerParams(posId, 0, TAKER_1_PERP_DELTA);
         vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(users.taker1);
         perp.adjustTaker(increase);
@@ -231,11 +220,14 @@ contract AdjustTakerTest is Base {
 
         // the index drops 20%: cash alone is ~54% of value but cash plus the ~2 USDC loss is
         // ~43%; a live initial ratio of 48% sits between them, so losses must be what rejects
+        uint24 liveInitRatio = 0.48e6;
         updateBeacon(INITIAL_INDEX * 8 / 10);
-        settableRatios.setTakerMarginRatios(0.48e6, 0.05e6, 0.02e6);
+        settableRatios.setTakerMarginRatios(liveInitRatio, TAKER_LIQ_RATIO, TAKER_BACKSTOP_RATIO);
         PositionPreview memory pv = perp.previewPosition(posIds.taker1);
         assertLt(pv.unrealizedPnl, 0);
-        assertTrue(PerpLogic.isHealthy(pv.settledMargin, pv.value, 0.48e6), "cash alone clears the live initial ratio");
+        assertTrue(
+            PerpLogic.isHealthy(pv.settledMargin, pv.value, liveInitRatio), "cash alone clears the live initial ratio"
+        );
         assertFalse(pv.meetsInitialMargin, "the loss pulls admission equity below it");
 
         // a withdrawal is the swap-free admission path (an increase here would move the AMM away
@@ -248,7 +240,7 @@ contract AdjustTakerTest is Base {
 
     function test_adjustTaker_Reverts_MarginRatioTooLow_WhenReductionWorsensHealth() public {
         SettableMarginRatios ratios = installSettableMarginRatios();
-        ratios.setTakerMarginRatios(0.6e6, 0.05e6, 0.02e6);
+        ratios.setTakerMarginRatios(RAISED_TAKER_INIT_RATIO, TAKER_LIQ_RATIO, TAKER_BACKSTOP_RATIO);
         PositionPreview memory pv = perp.previewPosition(posIds.taker1);
         assertLt(pv.unrealizedPnl, 0);
         PerpMock(address(perp)).setPositionMargin(posIds.taker1, uint256(-pv.unrealizedPnl).toUint128() + 1000);
@@ -264,38 +256,38 @@ contract AdjustTakerTest is Base {
 
     function test_adjustTaker_AddMargin() public {
         settleNonzeroAccrualHistory();
-        _assertAdjustment(posIds.taker1, 5e6, 0, Fold.None);
-        _assertAdjustment(posIds.taker2, 5e6, 0, Fold.None);
+        _assertAdjustment(users.taker1, posIds.taker1, 5e6, 0, Fold.None);
+        _assertAdjustment(users.taker2, posIds.taker2, 5e6, 0, Fold.None);
     }
 
     function test_adjustTaker_RemoveMargin() public {
-        _assertAdjustment(posIds.taker1, -1e6, 0, Fold.None);
+        _assertAdjustment(users.taker1, posIds.taker1, -1e6, 0, Fold.None);
     }
 
     function test_adjustTaker_WithdrawalLeavesExactlyMinimumMargin() public {
         int128 withdrawal = int128(MIN_OPENING_MARGIN) - int128(taker1PosBefore.margin);
-        _assertAdjustment(posIds.taker1, withdrawal, 0, Fold.None);
+        _assertAdjustment(users.taker1, posIds.taker1, withdrawal, 0, Fold.None);
         assertEq(perp.positions(posIds.taker1).margin, MIN_OPENING_MARGIN);
     }
 
     function test_adjustTaker_BuyPerps() public {
         // The long increases; the profitable short realizes a gain, which stays in its quote leg.
-        _assertAdjustment(posIds.taker1, 0, 0.01e6, Fold.None);
-        _assertAdjustment(posIds.taker2, 0, 0.01e6, Fold.None);
+        _assertAdjustment(users.taker1, posIds.taker1, 0, 0.01e6, Fold.None);
+        _assertAdjustment(users.taker2, posIds.taker2, 0, 0.01e6, Fold.None);
     }
 
     function test_adjustTaker_SellPerps() public {
         // The long realizes a loss; the short's existing paper gain cannot subsidize a fill below mark.
-        _assertAdjustment(posIds.taker1, 0, -0.01e6, Fold.SliceLoss);
-        _assertAdjustment(posIds.taker2, 0, -0.01e6, Fold.FillLoss);
+        _assertAdjustment(users.taker1, posIds.taker1, 0, -0.01e6, Fold.SliceLoss);
+        _assertAdjustment(users.taker2, posIds.taker2, 0, -0.01e6, Fold.FillLoss);
     }
 
     function test_adjustTaker_Close() public {
         settleNonzeroAccrualHistory();
         (,, uint256 ammPrice,) = perp.poolState();
         assertNotEq(perp.previewPosition(posIds.taker1).markPrice, ammPrice);
-        _assertAdjustment(posIds.taker1, 0, -taker1PosBefore.delta.amount0(), Fold.None);
-        _assertAdjustment(posIds.taker2, 1e6, -taker2PosBefore.delta.amount0(), Fold.None);
+        _assertAdjustment(users.taker1, posIds.taker1, 0, -taker1PosBefore.delta.amount0(), Fold.None);
+        _assertAdjustment(users.taker2, posIds.taker2, 1e6, -taker2PosBefore.delta.amount0(), Fold.None);
     }
 
     /// @dev Added margin is credited before the swap so creator/protocol socialization uses
@@ -317,24 +309,25 @@ contract AdjustTakerTest is Base {
 
     function test_adjustTaker_PartialCloseBelowInitial() public {
         SettableMarginRatios ratios = installSettableMarginRatios();
-        ratios.setTakerMarginRatios(0.6e6, 0.05e6, 0.02e6);
-        _assertAdjustment(posIds.taker1, 0, -0.02e6, Fold.SliceLoss);
+        ratios.setTakerMarginRatios(RAISED_TAKER_INIT_RATIO, TAKER_LIQ_RATIO, TAKER_BACKSTOP_RATIO);
+        _assertAdjustment(users.taker1, posIds.taker1, 0, -0.02e6, Fold.SliceLoss);
         assertFalse(perp.previewPosition(posIds.taker1).meetsInitialMargin);
     }
 
     function test_adjustTaker_AddMarginBelowInitial() public {
         SettableMarginRatios ratios = installSettableMarginRatios();
-        ratios.setTakerMarginRatios(0.6e6, 0.05e6, 0.02e6);
-        _assertAdjustment(posIds.taker1, 1e6, 0, Fold.None);
+        ratios.setTakerMarginRatios(RAISED_TAKER_INIT_RATIO, TAKER_LIQ_RATIO, TAKER_BACKSTOP_RATIO);
+        _assertAdjustment(users.taker1, posIds.taker1, 1e6, 0, Fold.None);
         assertFalse(perp.previewPosition(posIds.taker1).meetsInitialMargin);
     }
 
     // Helpers
 
     /// @dev Accrual is completed in setup; these checks verify settlement of the stored position and its side.
-    function _assertAdjustment(uint256 posId, int128 marginDelta, int128 perpDelta, Fold fold) internal {
+    function _assertAdjustment(address holder, uint256 posId, int128 marginDelta, int128 perpDelta, Fold fold)
+        internal
+    {
         Position memory before = perp.positions(posId);
-        address holder = perp.positionOwner(posId);
         Cumulatives memory cumulatives = perp.cumulatives();
         (int256 funding, uint256 utilization, uint256 reserve) =
             TakerActionExpected.settlement(before, perp.takerDetails(posId), cumulatives);
@@ -529,7 +522,7 @@ contract AdjustTakerTest is Base {
         e.perpBalance = USDC.balanceOf(address(highFeePerp));
         int256 delta = close ? -int256(e.position.delta.amount0()) : TAKER_2_PERP_DELTA;
         e.swap = TakerActionExpected.swap(
-            highFeePerp, delta, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, PROTOCOL_FEE, 0.05e6, 0.001e6, 0.01e6
+            highFeePerp, delta, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, PROTOCOL_FEE, HIGH_CREATOR_FEE, INS_FEE, LP_FEE
         );
         e.nonInsurance = e.swap.creatorFeeAmt + e.swap.protocolFeeAmt;
         e.margin = e.solvency.totalMargin + (marginDelta > 0 ? uint128(marginDelta) : 0);
@@ -624,28 +617,37 @@ contract AdjustTakerTest is Base {
 }
 
 contract AdjustTakerRepairTest is Base {
-    using SafeCastLib for *;
-    using SafeTransferLib for address;
     using FixedPointMathLib for *;
+
+    // maker1's book over the maker 2 range: deep enough for a 24-perp long, beyond the shared wallet endowment
+    uint128 internal constant BOOK_MARGIN = 10_000_000e6;
+    uint128 internal constant BOOK_LIQUIDITY = 2e10;
+
+    // taker1's 24-perp long, and taker2's margin for the short that drags the pool down to the mark
+    uint128 internal constant VICTIM_MARGIN = 150e6;
+    int256 internal constant VICTIM_SIZE = 24e6;
+    uint128 internal constant DRAGGER_MARGIN = 100_000e6;
 
     // Reverts
 
     function test_adjustTaker_Reverts_MarginRatioTooLow_WhenTrimAndWithdrawFromExecutionInsolvent() public {
         uint256 victimId = _openExecutionInsolventVictim();
-        uint256 size = uint256(uint128(position(perp, victimId).delta.amount0()));
+        uint256 size = uint256(uint128(perp.positions(victimId).delta.amount0()));
         PositionPreview memory pv = perp.previewPosition(victimId);
         assertTrue(pv.liquidatable, "victim is liquidatable");
         assertGt(pv.equity, 0, "victim is solvent at the mark");
         assertFalse(pv.meetsInitialMargin, "victim sits below live initial margin");
 
         int256 trim = -int256(size / 10);
-        // Exact USDC the old repair path extracted on this fixture (issue table: 0.663613). Larger probes
-        // can fail `_healthNotWorse` even under that predicate, so this is the regression needle: it used
-        // to succeed and extract collateral from the execution-insolvent position.
+        // Exact USDC the old repair path extracted on this fixture (0.663613). Larger probes can fail
+        // `_healthNotWorse` even under that predicate, so this is the regression needle: it used to
+        // succeed and extract collateral from the execution-insolvent position.
         int128 withdrawAttempt = 663_613;
+        AdjustTakerParams memory params = adjustTakerParams(victimId, -withdrawAttempt, trim, true);
+        params.maxTotalFee = type(uint256).max;
         vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(users.taker1);
-        perp.adjustTaker(AdjustTakerParams(victimId, -withdrawAttempt, trim, 0, type(uint256).max, true, EXPIRE_AFTER));
+        perp.adjustTaker(params);
     }
 
     // Helpers
@@ -653,36 +655,22 @@ contract AdjustTakerRepairTest is Base {
     /// @dev Deploy-style modules (2% band and clamp, deploy fees, 10/7/4% taker ratios). A 24-perp long is
     /// marked down to ~0.85% health at the mark: solvent there, but below the cost of closing through the pool.
     function _openExecutionInsolventVictim() internal returns (uint256 victimId) {
-        (Modules memory m,) = productionModules(0.02e18, 0.02e18);
+        (Modules memory m,) = productionModules(PRODUCTION_MAX_PREMIUM_RATIO, PRODUCTION_PRICE_IMPACT_BOUND);
         perp = createPerp(m);
 
-        // This large-liquidity regression intentionally exceeds the shared wallet endowment.
-        deal(USDC, users.maker1, 10_000_000e6);
-        openMaker(
-            OpenMakerParams(
-                users.maker1, 10_000_000e6, 36870, 40950, 2e10, type(uint256).max, type(uint256).max, EXPIRE_AFTER
-            )
-        );
+        deal(USDC, users.maker1, BOOK_MARGIN);
+        openMaker(makerParams(users.maker1, BOOK_MARGIN, MAKER_2_TICK_LOWER, MAKER_2_TICK_UPPER, BOOK_LIQUIDITY));
 
-        victimId = _openTaker(users.taker1, 150e6, 24e6);
+        victimId = openTaker(takerParams(users.taker1, VICTIM_MARGIN, VICTIM_SIZE, type(uint256).max));
 
-        Position memory pos = position(perp, victimId);
+        Position memory pos = perp.positions(victimId);
         uint256 entryCost = uint256(uint128(-pos.delta.amount1()));
         uint256 size = uint256(uint128(pos.delta.amount0()));
         updateBeacon((entryCost - pos.margin) * Q96 / (size * 9915 / 10000));
 
         (, uint160 sqrtPrice,, uint128 liquidity) = perp.poolState();
         uint160 sqrtMark = uint160(perp.previewPosition(victimId).markPrice.mulSqrt(Q96));
-        _openTaker(
-            users.taker2, 100_000e6, -int256(SqrtPriceMath.getAmount0Delta(sqrtMark, sqrtPrice, liquidity, false))
-        );
-    }
-
-    function _openTaker(address holder, uint128 margin, int256 perpDelta) internal returns (uint256 posId) {
-        posId = openTaker(
-            OpenTakerParams(
-                holder, margin, perpDelta, perpDelta > 0 ? type(uint256).max : 0, type(uint256).max, EXPIRE_AFTER
-            )
-        );
+        int256 dragDelta = -int256(SqrtPriceMath.getAmount0Delta(sqrtMark, sqrtPrice, liquidity, false));
+        openTaker(takerParams(users.taker2, DRAGGER_MARGIN, dragDelta, type(uint256).max));
     }
 }

@@ -1,21 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {BaseFuzz} from "../BaseFuzz.sol";
-import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
-
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {Q192, Q96, USDC} from "src/libraries/Constants.sol";
+import {FundingState, Maker, Position} from "src/libraries/Structs.sol";
 
-import "src/libraries/Structs.sol";
+import {BaseFuzz} from "../BaseFuzz.sol";
 
 contract OpenMakerFuzzTest is BaseFuzz {
     using SafeTransferLib for address;
 
     // Happy paths
 
-    function testFuzz_openMaker_storesPosition(
+    function testFuzz_openMaker_StoresPosition(
         uint128 margin,
         uint128 liquidity,
         int24 tickLower,
@@ -48,7 +47,7 @@ contract OpenMakerFuzzTest is BaseFuzz {
         assertEq(fs.makerLiquidity, liquidity);
         assertEq(perp.solvencyState().totalMargin, margin);
         assertEq(perp.positionOwner(posId), holder, "position owner must be the holder");
-        Maker memory m = makerDetails(perp, posId);
+        Maker memory m = perp.makerDetails(posId);
         assertEq(m.tickLower, tickLower);
         assertEq(m.tickUpper, tickUpper);
         assertEq(m.liquidity, liquidity);
