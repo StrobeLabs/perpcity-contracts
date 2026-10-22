@@ -27,10 +27,12 @@ update only when durable project-wide guidance changes or the user explicitly as
   routes failures back to the owning subagent, and reruns only the affected checks.
 - Preserve required CI jobs and aggregate gates; keep them unconditional and coordinate check-name changes
   with branch rules. Read the workflows for current test routing.
-- Unit and fuzz tests share `Base`; `BaseFuzz` adds input bounds. `Base` opens no positions: open them
+- Market tests share `Base`; `BaseFuzz` adds input bounds. `Base` opens no positions: open them
   explicitly and use `createPerp` for additional markets so user approvals are set. Invariants use their own
   setup and `hevm`. When replacing `perp`, re-point `controller` if the suite uses it. Inspect fixture imports
   and dependency APIs before reusing helpers.
+- Put unit tests in `test/unit/` and product integration scenarios in `test/integration/`. Keep fuzz suites
+  in `test/fuzz/` and stateful campaigns in `test/invariant/`.
 - Name fuzz contracts `*FuzzTest` and Foundry invariant contracts `*InvariantTest` to preserve CI routing.
 - No-market tests inherit `Defaults` and call `createUsers()` when needed. Reuse its constants, named users,
   parameter builders and module configurations instead of duplicating fixtures or addresses for existing actors.
