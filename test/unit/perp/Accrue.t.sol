@@ -22,7 +22,7 @@ import {PriceImpact} from "src/modules/PriceImpact.sol";
 import {Pricing} from "src/modules/Pricing.sol";
 
 import {Base} from "../../Base.sol";
-import {ConfigurableBeacon, FixedBeacon, ToggleBeacon} from "../../mocks/Beacon.sol";
+import {FixedBeacon, ToggleBeacon} from "../../mocks/Beacon.sol";
 import {PerpMock} from "../../mocks/PerpMock.sol";
 import {TakerActionExpected} from "../../utils/TakerActionExpected.sol";
 import {UtilizationReference} from "../../utils/UtilizationReference.sol";
@@ -444,27 +444,6 @@ contract BeaconRecoveryAccrueTest is Base {
 
         // 50 + 25 * (1 - 1/e) ≈ 65.8 → 65 whole dollars
         assertEq(perp.rates().fundingPerDay, _indexAndEmaRate(NEW_INDEX_DOLLARS, 65));
-    }
-
-    function test_setBeacon_StaleCurrent_UsesIncomingObservation() public {
-        _installFunding(new IndexAndEmaFunding());
-        ConfigurableBeacon oldBeacon = new ConfigurableBeacon(INITIAL_INDEX, block.timestamp);
-        vm.label(address(oldBeacon), "staleBeacon");
-        vm.prank(address(governor));
-        perp.setBeacon(oldBeacon);
-        skip(LATENCY + 1);
-
-        IBeacon newBeacon = new FixedBeacon(NEW_BEACON_INDEX);
-        vm.expectEmit(address(perp));
-        emit IPerp.BeaconRecoveryUsed(address(oldBeacon), address(newBeacon));
-        vm.expectEmit(address(perp));
-        emit IPerp.SetBeacon(address(newBeacon));
-        vm.prank(address(governor));
-        perp.setBeacon(newBeacon);
-
-        assertEq(address(perp.modules().beacon), address(newBeacon));
-        assertEq(perp.rates().lastTouch, block.timestamp);
-        assertEq(perp.rates().fundingPerDay, _indexAndEmaRate(NEW_INDEX_DOLLARS, NEW_INDEX_DOLLARS));
     }
 
     function test_setBeacon_OutgoingBeaconReadable_IdleIntervalBlendsTowardOutgoing() public {

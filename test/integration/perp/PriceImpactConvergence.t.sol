@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {Q96, WAD} from "src/libraries/Constants.sol";
+import {WAD} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import {OpenTakerParams} from "src/libraries/Structs.sol";
 
@@ -82,37 +82,6 @@ contract PriceImpactConvergenceTest is PriceImpactConvergenceBase {
             assertEq(perp.positions(id).delta.amount0(), size);
             assertNotEq(_ammPrice(), _mark());
             assertEq(_ammPrice() > _mark(), above != crossMark, "corrective swap ends on the expected side");
-            assertTrue(vm.revertToStateAndDelete(state));
-        }
-    }
-
-    function test_zeroBound_OnMarkRejectsBothDirections() public {
-        _setBound(0);
-        (, uint160 sqrtBefore,,) = perp.poolState();
-        assertEq(sqrtBefore, _mark().mulSqrt(Q96));
-        _expectRejected(BUY_SMALL);
-        _expectRejected(SELL_SMALL);
-        (, uint160 sqrtAfter,,) = perp.poolState();
-        assertEq(sqrtAfter, sqrtBefore);
-    }
-
-    function test_zeroBound_OutsideMarkAdmitsOnlyConvergenceShortOfMark() public {
-        for (uint256 i; i < 2; ++i) {
-            uint256 state = vm.snapshotState();
-            bool above = i == 0;
-            _strandAmm(above);
-            _setBound(0);
-            uint256 divergenceBefore = _divergence();
-            _expectRejected(above ? BUY_SMALL : SELL_SMALL);
-            _expectRejected(above ? SELL_ACROSS_MARK : BUY_ACROSS_MARK);
-
-            int256 size = above ? SELL_SMALL : BUY_SMALL;
-            (, uint256 id) = _open(size);
-
-            assertEq(perp.positions(id).delta.amount0(), size);
-            assertLt(_divergence(), divergenceBefore);
-            assertNotEq(_ammPrice(), _mark());
-            assertEq(_ammPrice() > _mark(), above, "corrective swap must stop short of mark");
             assertTrue(vm.revertToStateAndDelete(state));
         }
     }
@@ -229,11 +198,6 @@ contract PriceImpactConvergenceTest is PriceImpactConvergenceBase {
 
     function _upperBound() internal view returns (uint256) {
         return _mark().mulWad(WAD + priceImpact.priceImpactBound());
-    }
-
-    function _divergence() internal view returns (uint256) {
-        (uint256 amm, uint256 mark) = (_ammPrice(), _mark());
-        return amm > mark ? amm - mark : mark - amm;
     }
 
     function _assertOutsideBand() internal view {

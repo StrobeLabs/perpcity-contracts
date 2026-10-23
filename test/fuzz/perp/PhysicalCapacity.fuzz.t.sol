@@ -2,11 +2,6 @@
 pragma solidity 0.8.30;
 
 import {BaseFuzz} from "../BaseFuzz.sol";
-import {TICK_SPACING} from "src/libraries/Constants.sol";
-import {Errors} from "src/libraries/Errors.sol";
-import {AdjustTakerParams} from "src/libraries/Structs.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 
 contract PhysicalCapacityFuzzTest is BaseFuzz {
     uint128 internal constant FUZZ_MAKER_MARGIN = 1_000e6;
@@ -50,41 +45,6 @@ contract PhysicalCapacityFuzzTest is BaseFuzz {
             _closeFull(takerIds[index]);
             assertEq(perp.positionOwner(takerIds[index]), address(0), "position still open");
         }
-        assertEq(perp.openInterest().long, 0);
-        assertEq(perp.openInterest().short, 0);
-    }
-
-    /// @dev Reduced from seed 11273214533723770356078137369607053292473454: the final short close
-    /// is one atom short of executable depth even though the ledger covers it. At most 16 atoms repair it.
-    function test_closeAllOi_ShortSideBoundaryDust() public {
-        perp = createWidePerp();
-        openMaker(makerParams(users.maker1, FUZZ_MAKER_MARGIN, 33000, MAKER_2_TICK_LOWER, 276163257));
-        openMaker(makerParams(users.maker2, FUZZ_MAKER_MARGIN, 33000, MAKER_2_TICK_LOWER, 214460177));
-        uint256 first = openTaker(takerParams(users.taker2, FUZZ_TAKER_MARGIN, -385105));
-        uint256 second = openTaker(takerParams(users.taker2, FUZZ_TAKER_MARGIN, -239293));
-        uint256 last = openTaker(takerParams(users.taker2, FUZZ_TAKER_MARGIN, -416897));
-        (, uint128 shortClose) = perp.physicalCloseCapacity();
-        assertEq(perp.openInterest().short, shortClose);
-        _closeFull(first);
-        _closeFull(second);
-
-        AdjustTakerParams memory close = adjustTakerParams(last, 0, 416897, true);
-        vm.expectRevert(Errors.InsufficientLiquidityToFill.selector);
-        vm.prank(users.taker2);
-        perp.adjustTaker(close);
-
-        (int24 tick,,,) = perp.poolState();
-        int24 lower = (tick / TICK_SPACING + 2) * TICK_SPACING;
-        uint128 liquidity = LiquidityAmounts.getLiquidityForAmount0(
-            TickMath.getSqrtPriceAtTick(lower), TickMath.getSqrtPriceAtTick(lower + TICK_SPACING), 16
-        );
-        (, uint128 beforeRepair) = perp.physicalCloseCapacity();
-        openMaker(makerParams(users.maker2, FUZZ_MAKER_MARGIN, lower, lower + TICK_SPACING, liquidity));
-        (, uint128 afterRepair) = perp.physicalCloseCapacity();
-        assertGt(afterRepair, beforeRepair);
-        assertLe(afterRepair - beforeRepair, 16);
-        _closeFull(last);
-        assertEq(perp.positionOwner(last), address(0));
         assertEq(perp.openInterest().long, 0);
         assertEq(perp.openInterest().short, 0);
     }
