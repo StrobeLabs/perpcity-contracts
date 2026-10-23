@@ -9,6 +9,7 @@ import {WithdrawalController} from "src/WithdrawalController.sol";
 
 import {Base} from "../Base.sol";
 
+/// @dev Shared helpers for deterministic market creation and deployment wiring checks.
 abstract contract PerpFactoryTestBase is Base {
     /// @dev Creates a market owned by `creator` with `PERP_SALT` and checks its predicted addresses and wiring.
     function _createWithSalt(address creator) internal returns (Perp newPerp) {

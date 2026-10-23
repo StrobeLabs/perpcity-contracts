@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {Base} from "../Base.sol";
 
-/// @dev Shared market setup for convergence scenarios and the exact price-boundary unit test.
+/// @dev Shared market setup and trade helpers for price-impact convergence checks.
 abstract contract PriceImpactConvergenceBase is Base {
     /// @dev Keeps every trade in the ladder above well clear of the initial ratio, so the band is the only gate.
     uint128 internal constant DEEP_MARGIN = 500e6;

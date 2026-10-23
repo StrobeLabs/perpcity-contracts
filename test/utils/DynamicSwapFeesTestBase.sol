@@ -9,6 +9,7 @@ import {Perp} from "src/Perp.sol";
 
 import {Base} from "../Base.sol";
 
+/// @dev Shared market setup and position helpers for liquidity-dependent swap fees.
 abstract contract DynamicSwapFeesTestBase is Base {
     /// @dev Active liquidity of the honest maker; the liquidity-dependent fee mocks switch regime above it.
     uint128 internal constant HONEST_LIQUIDITY = 335e6;
