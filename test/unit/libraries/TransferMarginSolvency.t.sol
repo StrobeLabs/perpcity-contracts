@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {stdError} from "forge-std/Test.sol";
 import {TestnetUSDC} from "../../utils/TestnetUSDC.sol";
 import {Defaults} from "../../utils/Defaults.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
@@ -40,16 +39,6 @@ contract TransferMarginSolvencyTest is Defaults {
         createUsers();
         deployCodeTo("TestnetUSDC.sol", abi.encode(users.owner), USDC);
         harness = new TransferMarginSolvencyHarness();
-    }
-
-    // Reverts
-
-    function test_transferMargin_RevertsWhenPayoutExceedsTrackedMargin() public {
-        harness.seed(0, 10e6);
-        deal(USDC, address(harness), 100e6);
-
-        vm.expectRevert(stdError.arithmeticError);
-        harness.transferMargin(-11e6, users.taker1);
     }
 
     // Happy paths

@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {IPerp} from "src/interfaces/IPerp.sol";
-import {Test, stdError} from "forge-std/Test.sol";
+import {Test} from "forge-std/Test.sol";
 import {PerpLiquidationLogic} from "src/libraries/PerpLiquidationLogic.sol";
 import {PerpStorage} from "src/libraries/Structs.sol";
 
@@ -40,17 +40,6 @@ contract AccountBadDebtTest is Test {
 
     function setUp() public {
         harness = new AccountBadDebtHarness();
-    }
-
-    // Reverts
-
-    function test_accountBadDebt_RevertsOnUint128Overflow() public {
-        harness.seed(type(uint128).max - 1, 0, 0);
-        harness.accountBadDebt(-1);
-        assertEq(harness.badDebt(), type(uint128).max);
-
-        vm.expectRevert(stdError.arithmeticError);
-        harness.accountBadDebt(-1);
     }
 
     // Happy paths

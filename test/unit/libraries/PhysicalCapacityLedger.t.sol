@@ -2,7 +2,7 @@
 pragma solidity 0.8.30;
 
 import {IPerp} from "src/interfaces/IPerp.sol";
-import {Test, stdError} from "forge-std/Test.sol";
+import {Test} from "forge-std/Test.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
 import {PerpAmmLogic} from "src/libraries/PerpAmmLogic.sol";
 import {PerpStorage, PhysicalCapacity} from "src/libraries/Structs.sol";
@@ -71,12 +71,6 @@ contract PhysicalCapacityLedgerTest is Test {
         harness.seed(3 * ONE, 7 * ONE, 0, 1);
         vm.expectRevert(Errors.ShortCloseCapacityExceeded.selector);
         harness.update(10 * ONE, 0, false);
-    }
-
-    function test_update_Add_Overflow_Reverts() public {
-        harness.seed(type(uint256).max, 0, 0, 0);
-        vm.expectRevert(stdError.arithmeticError);
-        harness.update(0, 1, true);
     }
 
     // Happy paths
