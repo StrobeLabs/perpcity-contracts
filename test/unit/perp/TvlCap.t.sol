@@ -4,9 +4,9 @@ pragma solidity 0.8.30;
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
-import "src/libraries/Constants.sol";
+import {TICK_SPACING, USDC} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
-import "src/libraries/Structs.sol";
+import {MoveMakerParams} from "src/libraries/Structs.sol";
 import {Perp} from "src/Perp.sol";
 
 import {Base} from "../../Base.sol";

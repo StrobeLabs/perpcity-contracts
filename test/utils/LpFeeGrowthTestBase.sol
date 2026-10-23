@@ -3,9 +3,9 @@ pragma solidity 0.8.30;
 
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import "src/libraries/Constants.sol";
+import {E6} from "src/libraries/Constants.sol";
 import {PerpFundingLogic} from "src/libraries/PerpFundingLogic.sol";
-import "src/libraries/Structs.sol";
+import {Modules, Position, PricePair} from "src/libraries/Structs.sol";
 
 import {Base} from "../Base.sol";
 import {FlatFees} from "../mocks/Fees.sol";

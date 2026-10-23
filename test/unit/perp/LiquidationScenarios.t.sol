@@ -5,9 +5,9 @@ import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {IMarginRatios} from "src/interfaces/modules/IMarginRatios.sol";
-import "src/libraries/Constants.sol";
+import {E6, Q96, USDC} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
-import "src/libraries/Structs.sol";
+import {Modules, Position} from "src/libraries/Structs.sol";
 import {Perp} from "src/Perp.sol";
 
 import {Base} from "test/Base.sol";

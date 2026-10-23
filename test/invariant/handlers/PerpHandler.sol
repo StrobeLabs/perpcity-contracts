@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import "./preconditions/PreconditionsPerp.sol";
+import {PreconditionsPerp} from "./preconditions/PreconditionsPerp.sol";
 import {PostconditionsPerp} from "./postconditions/PostconditionsPerp.sol";
 import {Perp} from "src/Perp.sol";
 import {IFees} from "src/interfaces/modules/IFees.sol";

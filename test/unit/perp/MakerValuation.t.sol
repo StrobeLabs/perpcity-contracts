@@ -6,9 +6,9 @@ import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import "src/libraries/Constants.sol";
+import {E6, Q96, USDC} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
-import "src/libraries/Structs.sol";
+import {Maker, Modules, OpenMakerParams, PositionPreview} from "src/libraries/Structs.sol";
 
 import {Base} from "../../Base.sol";
 import {SettableMarginRatios} from "../../mocks/MarginRatios.sol";

@@ -5,6 +5,7 @@ import {MIN_OPENING_MARGIN, MIN_TICK, MAX_TICK, TICK_SPACING} from "src/librarie
 
 import {Base} from "../Base.sol";
 
+/// @dev Shared bounds for margin, position size and tick ranges.
 abstract contract BaseFuzz is Base {
     function _boundMargin(uint128 margin) internal pure returns (uint128) {
         return uint128(_bound(uint256(margin), MIN_OPENING_MARGIN, INITIAL_USDC_BALANCE));

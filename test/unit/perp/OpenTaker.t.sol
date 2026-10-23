@@ -5,9 +5,20 @@ import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
-import "src/libraries/Constants.sol";
+import {MIN_OPENING_MARGIN, Q128, Q96, USDC} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
-import "src/libraries/Structs.sol";
+import {
+    Cumulatives,
+    FeeFund,
+    FundingState,
+    OpenInterest,
+    OpenTakerParams,
+    PhysicalCapacity,
+    Position,
+    SolvencyState,
+    SwapResult,
+    Taker
+} from "src/libraries/Structs.sol";
 import {Perp} from "src/Perp.sol";
 
 import {Base} from "../../Base.sol";

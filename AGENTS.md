@@ -27,10 +27,19 @@ update only when durable project-wide guidance changes or the user explicitly as
   routes failures back to the owning subagent, and reruns only the affected checks.
 - Preserve required CI jobs and aggregate gates; keep them unconditional and coordinate check-name changes
   with branch rules. Read the workflows for current test routing.
-- Unit and fuzz tests share `Base`; `BaseFuzz` adds input bounds. `Base` opens no positions: open them
+- Market tests share `Base`; `BaseFuzz` adds input bounds. `Base` opens no positions: open them
   explicitly and use `createPerp` for additional markets so user approvals are set. Invariants use their own
   setup and `hevm`. When replacing `perp`, re-point `controller` if the suite uses it. Inspect fixture imports
   and dependency APIs before reusing helpers.
+- Follow the [Solidity Testing Handbook](https://www.soliditytestingbook.com/basic/integration-tests): unit
+  tests own function guards, arithmetic and storage behavior, even with a market fixture. Integration tests
+  exercise real product contracts together; do not mock product modules or repeat unit-owned internal logic.
+  Document external oracle and token fixtures as integration boundaries. Shared fixtures contain no test functions.
+- Put unit tests in `test/unit/` and product integration scenarios in `test/integration/`. Keep fuzz suites
+  in `test/fuzz/` and stateful campaigns in `test/invariant/`.
+- Keep all tests of invariant handlers, ghost accounting and predicates in `test/unit/invariant/`, even
+  when their fixtures deploy a market.
+- Put deployment and upgrade script tests in `test/unit/script/`, even when they use real contracts.
 - Name fuzz contracts `*FuzzTest` and Foundry invariant contracts `*InvariantTest` to preserve CI routing.
 - No-market tests inherit `Defaults` and call `createUsers()` when needed. Reuse its constants, named users,
   parameter builders and module configurations instead of duplicating fixtures or addresses for existing actors.

@@ -7,9 +7,27 @@ import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
-import "src/libraries/Constants.sol";
+import {INT_Q96, MIN_OPENING_MARGIN, Q192, USDC} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
-import "src/libraries/Structs.sol";
+import {
+    AdjustMakerParams,
+    BalanceDelta,
+    Capacity,
+    Cumulatives,
+    FeeFund,
+    FundingState,
+    Maker,
+    MakerFunding,
+    Modules,
+    OpenInterest,
+    OpenMakerParams,
+    OpenTakerParams,
+    PhysicalCapacity,
+    Position,
+    PositionPreview,
+    SolvencyState,
+    Taker
+} from "src/libraries/Structs.sol";
 import {Perp} from "src/Perp.sol";
 
 import {Base} from "../../Base.sol";
@@ -20,6 +38,28 @@ contract AdjustMakerTest is Base {
     using SafeCastLib for *;
     using SafeTransferLib for address;
     using FixedPointMathLib for *;
+
+    struct LiquidityChangeExpected {
+        Position position;
+        Maker maker;
+        FundingState funding;
+        PhysicalCapacity physical;
+        Capacity capacity;
+        uint256 amount0;
+        uint256 amount1;
+        uint256 wallet;
+        uint256 perpBalance;
+        uint256 nextId;
+    }
+
+    struct ConversionExpected {
+        Position position;
+        Cumulatives cumulatives;
+        OpenInterest oi;
+        FundingState funding;
+        SolvencyState solvency;
+        FeeFund fees;
+    }
 
     // live maker initial ratio (200%) above maker1's ~101% opening health
     uint24 internal constant RAISED_MAKER_INIT_RATIO = 2e6;
@@ -46,28 +86,6 @@ contract AdjustMakerTest is Base {
     uint128 internal totalMarginBefore;
     uint128 internal longCapBefore;
     uint128 internal shortCapBefore;
-
-    struct LiquidityChangeExpected {
-        Position position;
-        Maker maker;
-        FundingState funding;
-        PhysicalCapacity physical;
-        Capacity capacity;
-        uint256 amount0;
-        uint256 amount1;
-        uint256 wallet;
-        uint256 perpBalance;
-        uint256 nextId;
-    }
-
-    struct ConversionExpected {
-        Position position;
-        Cumulatives cumulatives;
-        OpenInterest oi;
-        FundingState funding;
-        SolvencyState solvency;
-        FeeFund fees;
-    }
 
     function setUp() public override {
         super.setUp();
