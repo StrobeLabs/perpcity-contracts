@@ -72,7 +72,7 @@ jobs:
           restore-keys: |
             forge-unit-${{ runner.os }}-
 
-      - name: Run unit tests
+      - name: Run unit and integration tests
         run: forge test -vvv --no-match-contract '(Fuzz|Invariant)Test$'
 
   fuzz:

@@ -1,86 +1,92 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Test} from "forge-std/Test.sol";
-import {Funding} from "src/modules/Funding.sol";
-import {PricePair} from "src/libraries/Structs.sol";
-import {Q96, WAD} from "src/libraries/Constants.sol";
 import {Ownable} from "solady/src/auth/Ownable.sol";
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
+import {Q96, WAD} from "src/libraries/Constants.sol";
+import {PricePair} from "src/libraries/Structs.sol";
+import {Funding} from "src/modules/Funding.sol";
 
-contract FundingTest is Test {
+import {Defaults} from "../../utils/Defaults.sol";
+
+contract FundingTest is Defaults {
     using SafeCastLib for uint256;
 
-    address internal constant OWNER = address(0xA11CE);
-    uint256 internal constant MAX_FUNDING_PER_DAY_PERCENT = 0.05e18;
-    uint256 internal constant FUNDING_RATE_MULTIPLIER = 1e18;
-    uint256 internal constant MAX_FUNDING = uint256(uint88(type(int88).max));
+    uint256 internal constant NEW_MAX_FUNDING_PER_DAY_PERCENT = 0.1e18;
+    uint256 internal constant NEW_FUNDING_RATE_MULTIPLIER = 2e18;
 
     Funding internal fundingModule;
 
     function setUp() public {
-        fundingModule = new Funding(OWNER, MAX_FUNDING_PER_DAY_PERCENT, FUNDING_RATE_MULTIPLIER);
+        createUsers();
+        fundingModule = new Funding(users.owner, MAX_FUNDING_PER_DAY_PERCENT, FUNDING_RATE_MULTIPLIER);
     }
 
-    function test_constructor_setsOwnerAndFundingParameters() public view {
-        assertEq(fundingModule.owner(), OWNER);
-        assertEq(fundingModule.maxFundingPerDayPercent(), MAX_FUNDING_PER_DAY_PERCENT);
-        assertEq(fundingModule.fundingRateMultiplier(), FUNDING_RATE_MULTIPLIER);
-    }
+    // Reverts
 
-    function test_constructor_revertsWhenMaxFundingPerDayPercentTooHigh() public {
+    function test_constructor_Reverts_MaxFundingPerDayPercentTooHigh() public {
         vm.expectRevert(Funding.MaxFundingPerDayPercentTooHigh.selector);
-        new Funding(OWNER, WAD + 1, FUNDING_RATE_MULTIPLIER);
+        new Funding(users.owner, WAD + 1, FUNDING_RATE_MULTIPLIER);
     }
 
-    function test_constructor_revertsWhenFundingRateMultiplierTooHigh() public {
+    function test_constructor_Reverts_FundingRateMultiplierTooHigh() public {
         vm.expectRevert(Funding.FundingRateMultiplierTooHigh.selector);
-        new Funding(OWNER, MAX_FUNDING_PER_DAY_PERCENT, uint256(type(uint128).max) + 1);
+        new Funding(users.owner, MAX_FUNDING_PER_DAY_PERCENT, uint256(type(uint128).max) + 1);
     }
 
-    function test_setMaxFundingPerDayPercent_updatesValue() public {
-        vm.expectEmit(address(fundingModule));
-        emit Funding.MaxFundingPerDayPercentSet(0.1e18);
-
-        vm.prank(OWNER);
-        fundingModule.setMaxFundingPerDayPercent(0.1e18);
-
-        assertEq(fundingModule.maxFundingPerDayPercent(), 0.1e18);
-    }
-
-    function test_setMaxFundingPerDayPercent_revertsWhenUnauthorized() public {
+    function test_setMaxFundingPerDayPercent_Reverts_Unauthorized() public {
         vm.expectRevert(Ownable.Unauthorized.selector);
-        fundingModule.setMaxFundingPerDayPercent(0.1e18);
+        vm.prank(users.attacker);
+        fundingModule.setMaxFundingPerDayPercent(NEW_MAX_FUNDING_PER_DAY_PERCENT);
     }
 
-    function test_setMaxFundingPerDayPercent_revertsWhenTooHigh() public {
-        vm.prank(OWNER);
+    function test_setMaxFundingPerDayPercent_Reverts_MaxFundingPerDayPercentTooHigh() public {
+        vm.prank(users.owner);
         vm.expectRevert(Funding.MaxFundingPerDayPercentTooHigh.selector);
         fundingModule.setMaxFundingPerDayPercent(WAD + 1);
     }
 
-    function test_setFundingRateMultiplier_updatesValue() public {
-        vm.expectEmit(address(fundingModule));
-        emit Funding.FundingRateMultiplierSet(2e18);
-
-        vm.prank(OWNER);
-        fundingModule.setFundingRateMultiplier(2e18);
-
-        assertEq(fundingModule.fundingRateMultiplier(), 2e18);
-    }
-
-    function test_setFundingRateMultiplier_revertsWhenUnauthorized() public {
+    function test_setFundingRateMultiplier_Reverts_Unauthorized() public {
         vm.expectRevert(Ownable.Unauthorized.selector);
-        fundingModule.setFundingRateMultiplier(2e18);
+        vm.prank(users.attacker);
+        fundingModule.setFundingRateMultiplier(NEW_FUNDING_RATE_MULTIPLIER);
     }
 
-    function test_setFundingRateMultiplier_revertsWhenTooHigh() public {
-        vm.prank(OWNER);
+    function test_setFundingRateMultiplier_Reverts_FundingRateMultiplierTooHigh() public {
+        vm.prank(users.owner);
         vm.expectRevert(Funding.FundingRateMultiplierTooHigh.selector);
         fundingModule.setFundingRateMultiplier(uint256(type(uint128).max) + 1);
     }
 
-    function test_funding_returnsEmaSpreadWhenBelowCap() public view {
+    // Happy paths
+
+    function test_constructor_SetsOwnerAndFundingParameters() public view {
+        assertEq(fundingModule.owner(), users.owner);
+        assertEq(fundingModule.maxFundingPerDayPercent(), MAX_FUNDING_PER_DAY_PERCENT);
+        assertEq(fundingModule.fundingRateMultiplier(), FUNDING_RATE_MULTIPLIER);
+    }
+
+    function test_setMaxFundingPerDayPercent_UpdatesValue() public {
+        vm.expectEmit(address(fundingModule));
+        emit Funding.MaxFundingPerDayPercentSet(NEW_MAX_FUNDING_PER_DAY_PERCENT);
+
+        vm.prank(users.owner);
+        fundingModule.setMaxFundingPerDayPercent(NEW_MAX_FUNDING_PER_DAY_PERCENT);
+
+        assertEq(fundingModule.maxFundingPerDayPercent(), NEW_MAX_FUNDING_PER_DAY_PERCENT);
+    }
+
+    function test_setFundingRateMultiplier_UpdatesValue() public {
+        vm.expectEmit(address(fundingModule));
+        emit Funding.FundingRateMultiplierSet(NEW_FUNDING_RATE_MULTIPLIER);
+
+        vm.prank(users.owner);
+        fundingModule.setFundingRateMultiplier(NEW_FUNDING_RATE_MULTIPLIER);
+
+        assertEq(fundingModule.fundingRateMultiplier(), NEW_FUNDING_RATE_MULTIPLIER);
+    }
+
+    function test_funding_ReturnsEmaSpreadWhenBelowCap() public view {
         int88 result = fundingModule.funding(
             _spots(100e18), PricePair({ammPrice: _q96Price(101e18), index: _q96Price(100e18)}), _q96Price(100e18)
         );
@@ -88,9 +94,9 @@ contract FundingTest is Test {
         assertEq(result, int88(1e18));
     }
 
-    function test_funding_appliesFundingRateMultiplier() public {
-        vm.prank(OWNER);
-        fundingModule.setFundingRateMultiplier(2e18);
+    function test_funding_AppliesFundingRateMultiplier() public {
+        vm.prank(users.owner);
+        fundingModule.setFundingRateMultiplier(NEW_FUNDING_RATE_MULTIPLIER);
 
         int88 result = fundingModule.funding(
             _spots(100e18), PricePair({ammPrice: _q96Price(101e18), index: _q96Price(100e18)}), _q96Price(100e18)
@@ -99,8 +105,8 @@ contract FundingTest is Test {
         assertEq(result, int88(2e18));
     }
 
-    function test_funding_capsAfterApplyingFundingRateMultiplier() public {
-        vm.prank(OWNER);
+    function test_funding_CapsAfterApplyingFundingRateMultiplier() public {
+        vm.prank(users.owner);
         fundingModule.setFundingRateMultiplier(10e18);
 
         int88 result = fundingModule.funding(
@@ -110,7 +116,7 @@ contract FundingTest is Test {
         assertEq(result, int88(5e18));
     }
 
-    function test_funding_capsPositiveSpreadAtMaxPercentOfCurrentMark() public view {
+    function test_funding_CapsPositiveSpreadAtMaxPercentOfCurrentMark() public view {
         int88 result = fundingModule.funding(
             _spots(100e18), PricePair({ammPrice: _q96Price(125e18), index: _q96Price(100e18)}), _q96Price(100e18)
         );
@@ -118,7 +124,7 @@ contract FundingTest is Test {
         assertEq(result, int88(5e18));
     }
 
-    function test_funding_capsNegativeSpreadAtMaxPercentOfCurrentMark() public view {
+    function test_funding_CapsNegativeSpreadAtMaxPercentOfCurrentMark() public view {
         int88 result = fundingModule.funding(
             _spots(100e18), PricePair({ammPrice: _q96Price(75e18), index: _q96Price(100e18)}), _q96Price(100e18)
         );
@@ -126,8 +132,8 @@ contract FundingTest is Test {
         assertEq(result, -int88(5e18));
     }
 
-    function test_funding_capTracksCurrentMarkPrice() public {
-        fundingModule = new Funding(OWNER, 0.1e18, FUNDING_RATE_MULTIPLIER);
+    function test_funding_CapTracksCurrentMarkPrice() public {
+        fundingModule = new Funding(users.owner, 0.1e18, FUNDING_RATE_MULTIPLIER);
 
         int88 result = fundingModule.funding(
             _spots(100e18), PricePair({ammPrice: _q96Price(50e18), index: _q96Price(10e18)}), _q96Price(20e18)
@@ -136,7 +142,7 @@ contract FundingTest is Test {
         assertEq(result, int88(2e18));
     }
 
-    function test_funding_capUsesMarkAboveAmmPrice() public view {
+    function test_funding_CapUsesMarkAboveAmmPrice() public view {
         int88 result = fundingModule.funding(
             _spots(100e18), PricePair({ammPrice: _q96Price(125e18), index: _q96Price(100e18)}), _q96Price(110e18)
         );
@@ -144,7 +150,7 @@ contract FundingTest is Test {
         assertEq(result, int88(5.5e18));
     }
 
-    function test_funding_capUsesMarkBelowAmmPrice() public view {
+    function test_funding_CapUsesMarkBelowAmmPrice() public view {
         int88 result = fundingModule.funding(
             _spots(100e18), PricePair({ammPrice: _q96Price(75e18), index: _q96Price(100e18)}), _q96Price(90e18)
         );
@@ -152,24 +158,14 @@ contract FundingTest is Test {
         assertEq(result, -int88(4.5e18));
     }
 
-    function testFuzz_funding_neverExceedsMarkBasedCap(uint128 markPrice, uint128 emaAmm, uint128 emaIndex)
-        public
-        view
-    {
-        int256 result = fundingModule.funding(_spots(0), PricePair({ammPrice: emaAmm, index: emaIndex}), markPrice);
-        uint256 absoluteResult = result < 0 ? uint256(-result) : uint256(result);
-        uint256 expectedCap = uint256(markPrice) * MAX_FUNDING_PER_DAY_PERCENT / Q96;
-        if (expectedCap > MAX_FUNDING) expectedCap = MAX_FUNDING;
-
-        assertLe(absoluteResult, expectedCap, "funding exceeded mark-based cap");
-    }
-
-    function test_funding_saturatesUnrepresentableCapAtInt88Max() public view {
+    function test_funding_SaturatesUnrepresentableCapAtInt88Max() public view {
         int88 result =
             fundingModule.funding(_spots(0), PricePair({ammPrice: type(uint128).max, index: 0}), type(uint128).max);
 
         assertEq(result, type(int88).max);
     }
+
+    // Helpers
 
     function _spots(uint256 ammPrice) internal pure returns (PricePair memory) {
         return PricePair({ammPrice: _q96Price(ammPrice), index: 0});

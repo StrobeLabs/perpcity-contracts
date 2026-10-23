@@ -1,117 +1,80 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {BaseFuzz} from "../BaseFuzz.sol";
-import {Perp} from "src/Perp.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {USDC} from "src/libraries/Constants.sol";
-import {Errors} from "src/libraries/Errors.sol";
-import "src/libraries/Structs.sol";
+import {Q192, Q96, USDC} from "src/libraries/Constants.sol";
+import {FundingState, Maker, Position} from "src/libraries/Structs.sol";
+
+import {BaseFuzz} from "../BaseFuzz.sol";
 
 contract OpenMakerFuzzTest is BaseFuzz {
-    function testFuzz_openMaker_succeedsOrKnownRevert(
-        uint128 marginRaw,
-        uint128 liquidityRaw,
-        int24 tickLowerRaw,
-        int24 tickUpperRaw,
+    using SafeTransferLib for address;
+
+    // Happy paths
+
+    function testFuzz_openMaker_StoresPosition(
+        uint128 margin,
+        uint128 liquidity,
+        int24 tickLower,
+        int24 tickUpper,
         address holder
     ) public {
-        vm.assume(holder != address(0));
-        vm.assume(holder.code.length == 0);
+        uint256 balanceBefore = USDC.balanceOf(users.maker1);
+        holder = address(uint160(_bound(uint256(uint160(holder)), 1, type(uint160).max)));
+        margin = _boundMargin(margin);
+        (tickLower, tickUpper) = _boundTickRange(tickLower, tickUpper);
+        liquidity = _boundCollateralizedLiquidity(liquidity, margin, tickLower, tickUpper);
 
-        uint128 margin = _boundMargin(marginRaw);
-        uint128 liquidity = _boundLiquidity(liquidityRaw);
-        (int24 tickLower, int24 tickUpper) = _boundTickRange(tickLowerRaw, tickUpperRaw);
+        uint256 expectedId = perp.nextPosId();
+        (, uint160 sqrtPrice,,) = perp.poolState();
+        uint160 sqrtLower = TickMath.getSqrtPriceAtTick(tickLower);
+        uint160 sqrtUpper = TickMath.getSqrtPriceAtTick(tickUpper);
+        uint160 clamped = sqrtPrice < sqrtLower ? sqrtLower : sqrtPrice > sqrtUpper ? sqrtUpper : sqrtPrice;
+        Position memory expectedPosition = Position({
+            delta: addLiquidityDelta(tickLower, tickUpper, liquidity, sqrtPrice), margin: margin, lastCumlFundingX96: 0
+        });
+        vm.prank(users.maker1);
+        uint256 posId = perp.openMaker(makerParams(holder, margin, tickLower, tickUpper, liquidity));
 
-        (, Perp perp,) = deployBeaconAndPerp();
-
-        deal(USDC, OPEN_MAKER_CALLER, margin);
-        vm.startPrank(OPEN_MAKER_CALLER);
-        SafeTransferLib.safeApprove(USDC, address(perp), margin);
-
-        try perp.openMaker(
-            OpenMakerParams({
-                holder: holder,
-                margin: margin,
-                tickLower: tickLower,
-                tickUpper: tickUpper,
-                liquidity: liquidity,
-                maxAmt0In: MAX_AMT0_IN,
-                maxAmt1In: MAX_AMT1_IN,
-                deadline: EXPIRE_AFTER
-            })
-        ) returns (
-            uint256 posId
-        ) {
-            assertEq(perp.positionOwner(posId), holder, "position owner must be the holder");
-            Position memory pos = position(perp, posId);
-            assertEq(pos.margin, margin, "stored margin must equal input margin");
-            assertEq(pos.lastCumlFundingX96, int256(0), "fresh position has zero cuml funding");
-            Maker memory m = makerDetails(perp, posId);
-            assertEq(m.tickLower, tickLower);
-            assertEq(m.tickUpper, tickUpper);
-            assertEq(m.liquidity, liquidity);
-            assertLt(m.tickLower, m.tickUpper);
-        } catch (bytes memory reason) {
-            bytes4 sel = _firstSelector(reason);
-            assertTrue(_isExpectedOpenMakerRevert(sel), _selectorMessage(sel));
-        }
-        vm.stopPrank();
+        assertEq(posId, expectedId);
+        assertEq(perp.nextPosId(), expectedId + 1);
+        assertEq(abi.encode(perp.positions(posId)), abi.encode(expectedPosition));
+        FundingState memory fs = perp.fundingState();
+        assertEq(fs.baseX96, int256(expectedPosition.delta.amount0()) * int256(Q96));
+        assertEq(fs.inventoryX96, int256(uint256(liquidity)) * (int256(Q192 / clamped) - int256(Q192 / sqrtUpper)));
+        assertEq(fs.makerLiquidity, liquidity);
+        assertEq(perp.solvencyState().totalMargin, margin);
+        assertEq(perp.positionOwner(posId), holder, "position owner must be the holder");
+        Maker memory m = perp.makerDetails(posId);
+        assertEq(m.tickLower, tickLower);
+        assertEq(m.tickUpper, tickUpper);
+        assertEq(m.liquidity, liquidity);
+        assertEq(m.lastLpFeeGrowthInsideX128, 0);
+        assertEq(m.lastCumlFunding.belowX96, 0);
+        assertEq(m.lastCumlFunding.withinInventoryX192, 0);
+        assertEq(m.lastFundingCorrectionX128, 0);
+        assertEq(USDC.balanceOf(users.maker1), balanceBefore - margin, "opener funds the holder's position");
+        assertEq(USDC.balanceOf(address(perp)), margin);
     }
 
-    function testFuzz_openMaker_marginAccounting(uint128 marginRaw) public {
-        uint128 margin = uint128(_bound(uint256(marginRaw), 200e6, 1_000_000e6));
-        (, Perp perp,) = deployBeaconAndPerp();
+    // Helpers
 
-        uint256 perpUsdcBefore = SafeTransferLib.balanceOf(USDC, address(perp));
-
-        deal(USDC, OPEN_MAKER_CALLER, margin);
-        vm.startPrank(OPEN_MAKER_CALLER);
-        SafeTransferLib.safeApprove(USDC, address(perp), margin);
-        perp.openMaker(
-            OpenMakerParams({
-                holder: MAKER_HOLDER,
-                margin: margin,
-                tickLower: TICK_LOWER,
-                tickUpper: TICK_UPPER,
-                liquidity: LIQUIDITY,
-                maxAmt0In: MAX_AMT0_IN,
-                maxAmt1In: MAX_AMT1_IN,
-                deadline: EXPIRE_AFTER
-            })
+    /// @dev At genesis the mark equals the index. Budget each token leg to a quarter of margin, leaving
+    /// collateral for the 100% maker initial ratio and V4 rounding; require at least 16 atoms of total capacity.
+    function _boundCollateralizedLiquidity(uint128 liquidity, uint128 margin, int24 lower, int24 upper)
+        internal
+        view
+        returns (uint128)
+    {
+        uint160 sqrtLower = TickMath.getSqrtPriceAtTick(lower);
+        uint160 sqrtUpper = TickMath.getSqrtPriceAtTick(upper);
+        (, uint160 sqrtPrice,,) = perp.poolState();
+        uint128 minLiquidity = LiquidityAmounts.getLiquidityForAmount0(sqrtLower, sqrtUpper, 16) + 1;
+        uint128 maxLiquidity = LiquidityAmounts.getLiquidityForAmounts(
+            sqrtPrice, sqrtLower, sqrtUpper, uint256(margin) / 4 / (INITIAL_INDEX / Q96), uint256(margin) / 4
         );
-        vm.stopPrank();
-
-        uint256 perpUsdcAfter = SafeTransferLib.balanceOf(USDC, address(perp));
-        assertEq(perpUsdcAfter - perpUsdcBefore, margin, "perp USDC must equal pulled margin");
-        assertEq(SafeTransferLib.balanceOf(USDC, OPEN_MAKER_CALLER), 0, "caller balance drained to perp");
-    }
-
-    function _firstSelector(bytes memory reason) internal pure returns (bytes4 sel) {
-        if (reason.length < 4) return bytes4(0);
-        assembly {
-            sel := mload(add(reason, 32))
-        }
-    }
-
-    function _isExpectedOpenMakerRevert(bytes4 sel) internal pure returns (bool) {
-        return sel == Errors.MarginTooLow.selector || sel == Errors.TicksOutOfBounds.selector
-            || sel == Errors.ZeroLiquidity.selector || sel == Errors.MarginRatioTooLow.selector
-            || sel == Errors.MaxAmtExceeded.selector || sel == Errors.ZeroCapacity.selector;
-    }
-
-    function _selectorMessage(bytes4 sel) internal pure returns (string memory) {
-        return string.concat("unexpected revert selector: 0x", _toHex(sel));
-    }
-
-    function _toHex(bytes4 sel) internal pure returns (string memory) {
-        bytes memory chars = "0123456789abcdef";
-        bytes memory out = new bytes(8);
-        for (uint256 i = 0; i < 4; i++) {
-            uint8 b = uint8(sel[i]);
-            out[i * 2] = chars[b >> 4];
-            out[i * 2 + 1] = chars[b & 0x0f];
-        }
-        return string(out);
+        return uint128(_bound(uint256(liquidity), minLiquidity, maxLiquidity));
     }
 }

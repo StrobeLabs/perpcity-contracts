@@ -1,37 +1,57 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../UnitBase.sol";
+import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
+import {Ownable} from "solady/src/auth/Ownable.sol";
 import {Perp} from "src/Perp.sol";
 import {PerpFactory} from "src/PerpFactory.sol";
 import {PerpGuardHook} from "src/PerpGuardHook.sol";
 import {WithdrawalController} from "src/WithdrawalController.sol";
-import {Modules} from "src/libraries/Structs.sol";
-import {PerpV2} from "../../mocks/PerpV2.sol";
+
 import {Deploy} from "../../../script/Deploy.s.sol";
 import {DeployPerpProxy} from "../../../script/DeployPerpProxy.s.sol";
-import {UpgradePerpProxy} from "../../../script/UpgradePerpProxy.s.sol";
 import {SetPerpImplementation} from "../../../script/SetPerpImplementation.s.sol";
-import {Ownable} from "solady/src/auth/Ownable.sol";
-import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
+import {UpgradePerpProxy} from "../../../script/UpgradePerpProxy.s.sol";
+import {Base} from "../../Base.sol";
+import {PerpV2} from "../../mocks/PerpV2.sol";
 
 contract PerpProxyScriptsTest is Base {
-    Perp internal perp;
+    // salt of the second market the scripts' broadcaster owns
+    bytes32 internal constant SECOND_PERP_SALT = bytes32("second");
+
+    // market configuration DeployPerpProxy reads from the environment
+    bytes32 internal constant SCRIPT_PERP_SALT = bytes32("script-market");
+    uint24 internal constant SCRIPT_EMA_WINDOW = 5 minutes;
+    uint32 internal constant SCRIPT_LATENCY = 1 hours;
+    uint128 internal constant SCRIPT_WITHDRAWAL_CAPACITY = 20_000e6;
+    uint128 internal constant SCRIPT_REFILL_PER_SECOND = 50e6;
+    uint48 internal constant SCRIPT_CHALLENGE_WINDOW = 1 hours;
+
     PerpV2 internal nextImplementation;
 
     function setUp() public override {
         super.setUp();
         // Scripts broadcast from the test transaction's origin, so markets they must own are created for it.
-        perp = Perp(
-            PERP_FACTORY.createPerp(
-                tx.origin, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
-            )
-        );
+        perp = _createOriginPerp(PERP_SALT);
         nextImplementation = new PerpV2();
     }
 
+    // Reverts
+
+    function test_upgradePerpProxy_Reverts_NotOwner() public {
+        Perp foreign = createPerp(modules);
+        address[] memory proxies = new address[](1);
+        proxies[0] = address(foreign);
+        UpgradePerpProxy script = new UpgradePerpProxy();
+
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        script.run(proxies, address(nextImplementation), "");
+    }
+
+    // Happy paths
+
     function test_deploy_BindsFactoryHookAndImplementation() public {
-        vm.setEnv("OWNER", vm.toString(CORE_OWNER));
+        vm.setEnv("OWNER", vm.toString(users.owner));
         (PerpFactory factory, PerpGuardHook hook, Perp implementation) = (new Deploy()).run();
 
         assertEq(factory.perpImplementation(), address(implementation));
@@ -39,122 +59,94 @@ contract PerpProxyScriptsTest is Base {
         assertEq(hook.PERP_FACTORY(), address(factory));
         assertEq(implementation.proxiableUUID(), ERC1967Utils.IMPLEMENTATION_SLOT);
 
-        Perp market = Perp(
+        vm.prank(users.perpOwner);
+        Perp proxyPerp = Perp(
             factory.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
+                users.perpOwner, address(governor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
             )
         );
-        assertEq(_implementation(address(market)), address(implementation));
-        assertEq(hook.perps(market.poolId()), address(market));
+        assertEq(implementationOf(address(proxyPerp)), address(implementation));
+        assertEq(hook.perps(proxyPerp.poolId()), address(proxyPerp));
     }
 
-    function test_deployPerpProxy_CreatesMarketFromEnvironment() public {
-        vm.setEnv("PERP_FACTORY", vm.toString(address(PERP_FACTORY)));
-        vm.setEnv("PERP_OWNER", vm.toString(PERP_OWNER));
-        vm.setEnv("PERP_GOVERNOR", vm.toString(address(marketGovernor)));
+    function test_deployPerpProxy_CreatesPerpFromEnvironment() public {
+        vm.setEnv("PERP_FACTORY", vm.toString(address(perpFactory)));
+        vm.setEnv("PERP_OWNER", vm.toString(users.perpOwner));
+        vm.setEnv("PERP_GOVERNOR", vm.toString(address(governor)));
         vm.setEnv("BEACON", vm.toString(address(modules.beacon)));
         vm.setEnv("FEES_MODULE", vm.toString(address(modules.fees)));
         vm.setEnv("FUNDING_MODULE", vm.toString(address(modules.funding)));
         vm.setEnv("MARGIN_RATIOS_MODULE", vm.toString(address(modules.marginRatios)));
         vm.setEnv("PRICE_IMPACT_MODULE", vm.toString(address(modules.priceImpact)));
         vm.setEnv("PRICING_MODULE", vm.toString(address(modules.pricing)));
-        vm.setEnv("EMA_WINDOW", "300");
-        vm.setEnv("LATENCY", "3600");
-        vm.setEnv("PERP_SALT", vm.toString(bytes32("script-market")));
-        vm.setEnv("WITHDRAWAL_CAPACITY", "20000000000");
-        vm.setEnv("WITHDRAWAL_REFILL_PER_SECOND", "50000000");
-        vm.setEnv("CHALLENGE_WINDOW", "3600");
+        vm.setEnv("EMA_WINDOW", vm.toString(uint256(SCRIPT_EMA_WINDOW)));
+        vm.setEnv("LATENCY", vm.toString(uint256(SCRIPT_LATENCY)));
+        vm.setEnv("PERP_SALT", vm.toString(SCRIPT_PERP_SALT));
+        vm.setEnv("WITHDRAWAL_CAPACITY", vm.toString(uint256(SCRIPT_WITHDRAWAL_CAPACITY)));
+        vm.setEnv("WITHDRAWAL_REFILL_PER_SECOND", vm.toString(uint256(SCRIPT_REFILL_PER_SECOND)));
+        vm.setEnv("CHALLENGE_WINDOW", vm.toString(uint256(SCRIPT_CHALLENGE_WINDOW)));
 
         (address proxy, address implementation) = (new DeployPerpProxy()).run();
-        Perp market = Perp(proxy);
+        Perp proxyPerp = Perp(proxy);
 
-        assertEq(implementation, PERP_FACTORY.perpImplementation());
-        assertEq(_implementation(proxy), implementation);
-        assertEq(market.owner(), PERP_OWNER);
-        assertEq(market.governor(), address(marketGovernor));
-        assertEq(market.emaWindow(), 300);
-        assertEq(market.latency(), 3600);
-        Modules memory stored = market.modules();
-        assertEq(address(stored.beacon), address(modules.beacon));
-        assertEq(address(stored.fees), address(modules.fees));
-        assertEq(address(stored.funding), address(modules.funding));
-        assertEq(address(stored.marginRatios), address(modules.marginRatios));
-        assertEq(address(stored.priceImpact), address(modules.priceImpact));
-        assertEq(address(stored.pricing), address(modules.pricing));
-        WithdrawalController controller = WithdrawalController(market.withdrawalController());
-        assertEq(controller.perp(), proxy);
-        assertEq(controller.challengeWindow(), 3600);
-        (uint128 capacity, uint128 available, uint128 refillPerSecond,) = controller.rateLimit();
-        assertEq(capacity, 20_000e6);
-        assertEq(available, 20_000e6);
-        assertEq(refillPerSecond, 50e6);
-        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(market.poolId()), proxy);
-        (, uint160 sqrtPrice,,) = market.poolState();
+        assertEq(implementation, perpFactory.perpImplementation());
+        assertEq(implementationOf(proxy), implementation);
+        assertEq(proxyPerp.owner(), users.perpOwner);
+        assertEq(proxyPerp.governor(), address(governor));
+        assertEq(proxyPerp.emaWindow(), SCRIPT_EMA_WINDOW);
+        assertEq(proxyPerp.latency(), SCRIPT_LATENCY);
+        assertEq(abi.encode(proxyPerp.modules()), abi.encode(modules));
+        WithdrawalController perpController = WithdrawalController(proxyPerp.withdrawalController());
+        assertEq(perpController.perp(), proxy);
+        assertEq(perpController.challengeWindow(), SCRIPT_CHALLENGE_WINDOW);
+        (uint128 capacity, uint128 available, uint128 refillPerSecond,) = perpController.rateLimit();
+        assertEq(capacity, SCRIPT_WITHDRAWAL_CAPACITY);
+        assertEq(available, SCRIPT_WITHDRAWAL_CAPACITY);
+        assertEq(refillPerSecond, SCRIPT_REFILL_PER_SECOND);
+        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(proxyPerp.poolId()), proxy);
+        (, uint160 sqrtPrice,,) = proxyPerp.poolState();
         assertGt(sqrtPrice, 0);
     }
 
-    function test_upgradePerpProxy_UpgradesEveryOwnedMarket() public {
-        Perp second = Perp(
-            PERP_FACTORY.createPerp(
-                tx.origin,
-                address(marketGovernor),
-                modules,
-                EMA_WINDOW,
-                LATENCY,
-                bytes32("second"),
-                openWithdrawalConfig()
-            )
-        );
+    function test_upgradePerpProxy_UpgradesEveryOwnedPerp() public {
+        Perp second = _createOriginPerp(SECOND_PERP_SALT);
         address[] memory proxies = new address[](2);
         proxies[0] = address(perp);
         proxies[1] = address(second);
 
         (new UpgradePerpProxy()).run(proxies, address(nextImplementation), abi.encodeCall(PerpV2.initializeV2, (99)));
 
-        assertEq(_implementation(address(perp)), address(nextImplementation));
-        assertEq(_implementation(address(second)), address(nextImplementation));
+        assertEq(implementationOf(address(perp)), address(nextImplementation));
+        assertEq(implementationOf(address(second)), address(nextImplementation));
         assertEq(PerpV2(address(perp)).migrationValue(), 99);
         assertEq(PerpV2(address(second)).migrationValue(), 99);
         assertEq(perp.owner(), tx.origin);
     }
 
-    function test_upgradePerpProxy_Reverts_NotOwner() public {
-        Perp foreign = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER,
-                address(marketGovernor),
-                modules,
-                EMA_WINDOW,
-                LATENCY,
-                bytes32("foreign"),
-                openWithdrawalConfig()
-            )
-        );
-        address[] memory proxies = new address[](1);
-        proxies[0] = address(foreign);
-        UpgradePerpProxy script = new UpgradePerpProxy();
-
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        script.run(proxies, address(nextImplementation), "");
-        assertEq(_implementation(address(foreign)), PERP_FACTORY.perpImplementation());
-    }
-
     function test_setPerpImplementation_RepointsFactory() public {
-        address original = PERP_FACTORY.perpImplementation();
-        vm.prank(CORE_OWNER);
-        PROTOCOL_FEE_MANAGER.transferOwnership(tx.origin);
+        address original = perpFactory.perpImplementation();
+        vm.prank(users.owner);
+        protocolFeeManager.transferOwnership(tx.origin);
 
-        (new SetPerpImplementation()).run(address(PERP_FACTORY), address(nextImplementation));
-        assertEq(PERP_FACTORY.perpImplementation(), address(nextImplementation));
+        (new SetPerpImplementation()).run(address(perpFactory), address(nextImplementation));
+        assertEq(perpFactory.perpImplementation(), address(nextImplementation));
 
-        address deployed = (new SetPerpImplementation()).deployAndSet(address(PERP_FACTORY));
-        assertEq(PERP_FACTORY.perpImplementation(), deployed);
+        address deployed = (new SetPerpImplementation()).deployAndSet(address(perpFactory));
+        assertEq(perpFactory.perpImplementation(), deployed);
         assertEq(Perp(deployed).proxiableUUID(), ERC1967Utils.IMPLEMENTATION_SLOT);
         // Repointing the factory only affects markets created from now on.
-        assertEq(_implementation(address(perp)), original);
+        assertEq(implementationOf(address(perp)), original);
     }
 
-    function _implementation(address proxy) internal view returns (address) {
-        return address(uint160(uint256(vm.load(proxy, ERC1967Utils.IMPLEMENTATION_SLOT))));
+    // Helpers
+
+    /// @dev Creates a market that the scripts' broadcaster, the test transaction's origin, creates and owns.
+    function _createOriginPerp(bytes32 salt) internal returns (Perp) {
+        vm.prank(tx.origin);
+        return Perp(
+            perpFactory.createPerp(
+                tx.origin, address(governor), modules, EMA_WINDOW, LATENCY, salt, openWithdrawalConfig()
+            )
+        );
     }
 }

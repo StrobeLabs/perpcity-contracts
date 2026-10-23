@@ -1,41 +1,57 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../UnitBase.sol";
 import {Ownable} from "solady/src/auth/Ownable.sol";
 import {IProtocolFeeManager} from "src/interfaces/IProtocolFeeManager.sol";
 import {MAX_PROTOCOL_FEE} from "src/libraries/Constants.sol";
+import {ProtocolFeeManager} from "src/ProtocolFeeManager.sol";
 
-contract ProtocolFeeManagerTest is Base {
-    uint256 public constant VALID_NEW_PROTOCOL_FEE = MAX_PROTOCOL_FEE - 1;
+import {Defaults} from "../../utils/Defaults.sol";
 
-    function test_setProtocolFee() public {
-        vm.prank(CORE_OWNER);
-        PROTOCOL_FEE_MANAGER.setProtocolFee(VALID_NEW_PROTOCOL_FEE);
-        assertEq(PROTOCOL_FEE_MANAGER.protocolFee(), VALID_NEW_PROTOCOL_FEE);
+contract ProtocolFeeManagerTest is Defaults {
+    uint256 internal constant VALID_NEW_PROTOCOL_FEE = MAX_PROTOCOL_FEE - 1;
+
+    ProtocolFeeManager internal protocolFeeManager;
+
+    function setUp() public {
+        createUsers();
+        protocolFeeManager = new ProtocolFeeManager(users.owner);
     }
+
+    // Reverts
 
     function test_setProtocolFee_Reverts_Unauthorized() public {
         vm.expectRevert(Ownable.Unauthorized.selector);
-        PROTOCOL_FEE_MANAGER.setProtocolFee(VALID_NEW_PROTOCOL_FEE);
+        vm.prank(users.attacker);
+        protocolFeeManager.setProtocolFee(VALID_NEW_PROTOCOL_FEE);
     }
 
     function test_setProtocolFee_Reverts_ProtocolFeeTooHigh() public {
+        vm.prank(users.owner);
         vm.expectRevert(IProtocolFeeManager.ProtocolFeeTooHigh.selector);
-        vm.prank(CORE_OWNER);
-        PROTOCOL_FEE_MANAGER.setProtocolFee(uint256(MAX_PROTOCOL_FEE) + 1);
+        protocolFeeManager.setProtocolFee(uint256(MAX_PROTOCOL_FEE) + 1);
+    }
+
+    // Happy paths
+
+    function test_setProtocolFee_UpdatesFee() public {
+        vm.expectEmit(address(protocolFeeManager));
+        emit IProtocolFeeManager.ProtocolFeeSet(VALID_NEW_PROTOCOL_FEE);
+        vm.prank(users.owner);
+        protocolFeeManager.setProtocolFee(VALID_NEW_PROTOCOL_FEE);
+        assertEq(protocolFeeManager.protocolFee(), VALID_NEW_PROTOCOL_FEE);
     }
 
     function test_setProtocolFee_AcceptsOnePercentCap() public {
-        vm.prank(CORE_OWNER);
-        PROTOCOL_FEE_MANAGER.setProtocolFee(MAX_PROTOCOL_FEE);
-        assertEq(PROTOCOL_FEE_MANAGER.protocolFee(), MAX_PROTOCOL_FEE);
+        vm.expectEmit(address(protocolFeeManager));
+        emit IProtocolFeeManager.ProtocolFeeSet(MAX_PROTOCOL_FEE);
+        vm.prank(users.owner);
+        protocolFeeManager.setProtocolFee(MAX_PROTOCOL_FEE);
+        assertEq(protocolFeeManager.protocolFee(), MAX_PROTOCOL_FEE);
     }
 
-    function test_canCollectProtocolFees() public {
-        assertTrue(PROTOCOL_FEE_MANAGER.canCollectProtocolFees(CORE_OWNER));
-
-        address nonOwner = makeAddr("nonOwner");
-        assertFalse(PROTOCOL_FEE_MANAGER.canCollectProtocolFees(nonOwner));
+    function test_canCollectProtocolFees_OnlyOwner() public view {
+        assertTrue(protocolFeeManager.canCollectProtocolFees(users.owner));
+        assertFalse(protocolFeeManager.canCollectProtocolFees(users.attacker));
     }
 }

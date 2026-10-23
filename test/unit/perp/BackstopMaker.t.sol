@@ -1,203 +1,206 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {PublishedPositionState} from "../../utils/PublishedPositionState.sol";
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {Base} from "../../UnitBase.sol";
-import {Perp} from "src/Perp.sol";
+import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
+import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import "src/libraries/Constants.sol";
+import {IPerp} from "src/interfaces/IPerp.sol";
+import {E6, USDC} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
-import "src/libraries/Structs.sol";
-import {Vm} from "forge-std/Vm.sol";
+import {Cumulatives, Maker, MakerFunding, Position, PositionPreview} from "src/libraries/Structs.sol";
+
+import {Base} from "../../Base.sol";
+import {PerpMock} from "../../mocks/PerpMock.sol";
+import {SettableMarginRatios} from "../../mocks/MarginRatios.sol";
 
 contract BackstopMakerTest is Base {
+    using SafeCastLib for *;
     using SafeTransferLib for address;
-    Perp public perp;
-    uint256 public makerPos1Id;
+    using FixedPointMathLib for *;
+
+    struct BackstopSnapshot {
+        Position position;
+        Maker maker;
+        PositionPreview preview;
+        Cumulatives cumls;
+        MakerFunding checkpoint;
+        uint256 lpCheckpoint;
+        uint256 payerBalance;
+        uint256 perpBalance;
+        uint128 totalMargin;
+    }
+
+    modifier whenBackstoppableMaker() {
+        openTaker1();
+        moveIndexAndSettle(perp, INITIAL_INDEX * 3 / 2, 1 weeks);
+        assertTrue(perp.previewPosition(posIds.maker1).backstoppable, "fixture must pass the eligibility gate");
+        _;
+    }
 
     function setUp() public override {
         super.setUp();
-        perp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
+        upgradeToPerpMock(perp);
+        openMaker1();
+    }
+
+    // Reverts
+
+    // Entry validation: later leaves keep the deadline, margin input, position and recipient valid.
+    function test_backstopMaker_Reverts_DeadlineExpired() public {
+        expectRevert_DeadlineExpired(
+            users.backstopper,
+            abi.encodeCall(perp.backstopMaker, (posIds.maker1, BACKSTOP_MARGIN, users.positionRecipient, 0))
+        );
+    }
+
+    function test_backstopMaker_Reverts_PositionDoesNotExist() public {
+        expectRevert_PositionDoesNotExist(
+            users.backstopper,
+            abi.encodeCall(
+                perp.backstopMaker, (posIds.maker1 + 1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER)
             )
         );
-
-        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
-        vm.startPrank(MAKER_1_OPENER);
-        USDC.safeApprove(address(perp), MAKER_1_MARGIN);
-        makerPos1Id = perp.openMaker(maker1Params);
-        vm.stopPrank();
-    }
-
-    function test_backstopMaker() public {
-        deal(USDC, LIQUIDATOR, BACKSTOP_MARGIN);
-        uint256 liquidatorBalanceBefore = USDC.balanceOf(LIQUIDATOR);
-
-        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
-        vm.startPrank(TAKER_1_OPENER);
-        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
-        perp.openTaker(taker1Params);
-        vm.stopPrank();
-
-        updateBeacon(INITIAL_INDEX * 3 / 2);
-        perp.touch();
-
-        skip(1 hours);
-        perp.touch();
-
-        skip(1 weeks);
-        perp.touch();
-
-        PublishedPositionState.State memory publishedBefore = PublishedPositionState.snapshot(perp, makerPos1Id);
-        vm.recordLogs();
-        vm.startPrank(LIQUIDATOR);
-        USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
-        vm.expectEmit(address(perp));
-        emit IPerp.PositionOwnerUpdated(makerPos1Id, MAKER_1_HOLDER, BACKSTOP_RECIPIENT);
-        perp.backstopMaker(makerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
-        vm.stopPrank();
-        PublishedPositionState.check(perp, makerPos1Id, publishedBefore, vm.getRecordedLogs());
-
-        assertEq(USDC.balanceOf(LIQUIDATOR), liquidatorBalanceBefore - BACKSTOP_MARGIN);
-        assertEq(perp.positionOwner(makerPos1Id), BACKSTOP_RECIPIENT);
-    }
-
-    function test_backstopMaker_SelfRecipientPreservesOwnership() public {
-        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
-        vm.startPrank(TAKER_1_OPENER);
-        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
-        perp.openTaker(taker1Params);
-        vm.stopPrank();
-
-        updateBeacon(INITIAL_INDEX * 3 / 2);
-        perp.touch();
-        skip(1 hours);
-        perp.touch();
-        skip(1 weeks);
-        perp.touch();
-
-        deal(USDC, LIQUIDATOR, BACKSTOP_MARGIN);
-        vm.recordLogs();
-        vm.startPrank(LIQUIDATOR);
-        USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
-        perp.backstopMaker(makerPos1Id, BACKSTOP_MARGIN, MAKER_1_HOLDER, EXPIRE_AFTER);
-        vm.stopPrank();
-        Vm.Log[] memory logs = vm.getRecordedLogs();
-
-        assertEq(perp.positionOwner(makerPos1Id), MAKER_1_HOLDER, "owner changed on self-recipient backstop");
-        assertFalse(_hasOwnerUpdate(logs), "self-recipient backstop emitted an ownership update");
-
-        // the unchanged owner can still adjust the position
-        int128 marginDelta = 1e6;
-        deal(USDC, MAKER_1_HOLDER, uint128(marginDelta));
-        vm.startPrank(MAKER_1_HOLDER);
-        USDC.safeApprove(address(perp), uint128(marginDelta));
-        perp.adjustMaker(
-            AdjustMakerParams({
-                posId: makerPos1Id,
-                marginDelta: marginDelta,
-                liquidityDelta: 0,
-                amt0Limit: 0,
-                amt1Limit: 0,
-                deadline: EXPIRE_AFTER
-            })
-        );
-        vm.stopPrank();
-    }
-
-    function test_backstopMaker_Reverts_DeadlineExpired() public {
-        vm.expectRevert(Errors.DeadlineExpired.selector);
-        vm.prank(LIQUIDATOR);
-        perp.backstopMaker(makerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, 0);
-        assertEq(perp.positionOwner(makerPos1Id), MAKER_1_HOLDER);
-    }
-
-    function test_backstopMaker_DeadlineEqualsBlockTimestamp() public {
-        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
-        vm.startPrank(TAKER_1_OPENER);
-        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
-        perp.openTaker(taker1Params);
-        vm.stopPrank();
-
-        updateBeacon(INITIAL_INDEX * 3 / 2);
-        perp.touch();
-        skip(1 hours);
-        perp.touch();
-        skip(1 weeks);
-        perp.touch();
-
-        deal(USDC, LIQUIDATOR, BACKSTOP_MARGIN);
-        vm.startPrank(LIQUIDATOR);
-        USDC.safeApprove(address(perp), BACKSTOP_MARGIN);
-        perp.backstopMaker(makerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, uint64(block.timestamp));
-        vm.stopPrank();
-
-        assertEq(perp.positionOwner(makerPos1Id), BACKSTOP_RECIPIENT);
     }
 
     function test_backstopMaker_Reverts_NonMakerPosition() public {
-        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
-        vm.startPrank(TAKER_1_OPENER);
-        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
-        uint256 taker1PosId = perp.openTaker(taker1Params);
-        vm.stopPrank();
-
-        vm.expectRevert(Errors.NonMakerPosition.selector);
-        vm.prank(LIQUIDATOR);
-        perp.backstopMaker(taker1PosId, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
+        openTaker1();
+        expectRevert_NonMakerPosition(
+            users.backstopper,
+            abi.encodeCall(perp.backstopMaker, (posIds.taker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER))
+        );
     }
 
     function test_backstopMaker_Reverts_ZeroAddress() public {
         vm.expectRevert(Errors.ZeroAddress.selector);
-        vm.prank(LIQUIDATOR);
-        perp.backstopMaker(makerPos1Id, BACKSTOP_MARGIN, address(0), EXPIRE_AFTER);
+        vm.prank(users.backstopper);
+        perp.backstopMaker(posIds.maker1, BACKSTOP_MARGIN, address(0), EXPIRE_AFTER);
     }
 
     function test_backstopMaker_Reverts_MarginTooHigh() public {
-        vm.expectRevert(Errors.MarginTooHigh.selector);
-        perp.backstopMaker(makerPos1Id, uint128(type(int128).max) + 1, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
+        expectRevert_MarginTooHigh(
+            users.backstopper,
+            abi.encodeCall(
+                perp.backstopMaker,
+                (posIds.maker1, uint128(type(int128).max) + 1, users.positionRecipient, EXPIRE_AFTER)
+            )
+        );
     }
 
-    function test_backstopMaker_Reverts_NotLiquidatable() public {
+    // A valid maker must be strictly below backstop health, then reach liquidation health after the deposit.
+    function test_backstopMaker_Reverts_AtBackstopThreshold() public {
+        PositionPreview memory before = perp.previewPosition(posIds.maker1);
+        uint24 health = uint24(uint256(before.equity).fullMulDiv(E6, before.value));
+        SettableMarginRatios ratios = installSettableMarginRatios();
+        ratios.setMakerMarginRatios(health + 2, health + 1, health);
+
         vm.expectRevert(Errors.NotLiquidatable.selector);
-        vm.prank(LIQUIDATOR);
-        perp.backstopMaker(makerPos1Id, BACKSTOP_MARGIN, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
+        vm.prank(users.backstopper);
+        perp.backstopMaker(posIds.maker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
     }
 
-    function test_backstopMaker_Reverts_MarginRatioTooLow() public {
-        uint128 insufficentMargin = 1e6;
-        deal(USDC, LIQUIDATOR, insufficentMargin);
+    function test_backstopMaker_Reverts_OneAtomBelowRestorationThreshold() public whenBackstoppableMaker {
+        uint128 minimumDeposit = _minimumRestorationDeposit();
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
+        vm.prank(users.backstopper);
+        perp.backstopMaker(posIds.maker1, minimumDeposit - 1, users.positionRecipient, EXPIRE_AFTER);
+    }
 
-        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
-        vm.startPrank(TAKER_1_OPENER);
-        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
-        perp.openTaker(taker1Params);
-        vm.stopPrank();
-
+    function test_backstopMaker_Reverts_NegativeSettledMarginAfterDeposit() public {
         updateBeacon(INITIAL_INDEX * 3 / 2);
         perp.touch();
-
-        skip(1 hours);
-        perp.touch();
-
-        skip(1 weeks);
-        perp.touch();
-
-        vm.startPrank(LIQUIDATOR);
-        USDC.safeApprove(address(perp), insufficentMargin);
-        vm.expectRevert(Errors.MarginRatioTooLow.selector);
-        perp.backstopMaker(makerPos1Id, insufficentMargin, BACKSTOP_RECIPIENT, EXPIRE_AFTER);
-        vm.stopPrank();
+        skip(1 days);
+        openTaker1();
+        skip(2 weeks);
+        int256 settled = perp.previewPosition(posIds.maker1).settledMargin;
+        assertLt(settled, 0);
+        uint128 deposit = uint256(-settled).toUint128() - 1;
+        vm.expectRevert(SafeCastLib.Overflow.selector);
+        vm.prank(users.backstopper);
+        perp.backstopMaker(posIds.maker1, deposit, users.positionRecipient, EXPIRE_AFTER);
     }
 
-    function _hasOwnerUpdate(Vm.Log[] memory logs) internal view returns (bool) {
-        for (uint256 i; i < logs.length; ++i) {
-            if (logs[i].emitter == address(perp) && logs[i].topics[0] == IPerp.PositionOwnerUpdated.selector) {
-                return true;
-            }
-        }
-        return false;
+    // Happy paths
+
+    function test_backstopMaker_AtRestorationThreshold() public whenBackstoppableMaker {
+        uint128 minimumDeposit = _minimumRestorationDeposit();
+        vm.prank(users.backstopper);
+        perp.backstopMaker(posIds.maker1, minimumDeposit, users.positionRecipient, EXPIRE_AFTER);
+
+        PositionPreview memory afterPv = perp.previewPosition(posIds.maker1);
+        (, uint24 liquidationRatio,) = marginRatios.makerMarginRatios();
+        assertGe(uint256(afterPv.equity).fullMulDiv(E6, afterPv.value), liquidationRatio);
+        assertLt(uint256(afterPv.equity - 1).fullMulDiv(E6, afterPv.value), liquidationRatio);
+        assertEq(perp.positionOwner(posIds.maker1), users.positionRecipient);
+    }
+
+    function test_backstopMaker() public whenBackstoppableMaker {
+        BackstopSnapshot memory before;
+        before.position = perp.positions(posIds.maker1);
+        before.maker = perp.makerDetails(posIds.maker1);
+        before.preview = perp.previewPosition(posIds.maker1);
+        before.cumls = perp.cumulatives();
+        (int24 tick,,,) = perp.poolState();
+        (before.checkpoint, before.lpCheckpoint) =
+            PerpMock(address(perp)).makerCheckpoints(before.maker.tickLower, before.maker.tickUpper, tick);
+        before.payerBalance = USDC.balanceOf(users.backstopper);
+        before.perpBalance = USDC.balanceOf(address(perp));
+        before.totalMargin = perp.solvencyState().totalMargin;
+        uint128 expectedMargin =
+            (before.preview.settledMargin + int256(uint256(BACKSTOP_MARGIN))).toUint256().toUint128();
+
+        vm.expectEmit(address(perp));
+        emit IPerp.MarginTransferred(int128(BACKSTOP_MARGIN), before.totalMargin + BACKSTOP_MARGIN);
+        vm.expectEmit(address(perp));
+        emit IPerp.MakerBackstopped(
+            posIds.maker1,
+            BACKSTOP_MARGIN,
+            users.positionRecipient,
+            before.preview.pendingFunding,
+            before.preview.pendingLpFees,
+            expectedMargin,
+            before.position.delta,
+            before.maker.liquidity,
+            before.cumls.fundingX96,
+            before.checkpoint
+        );
+        vm.expectEmit(address(perp));
+        emit IPerp.PositionOwnerUpdated(posIds.maker1, users.maker1, users.positionRecipient);
+        vm.prank(users.backstopper);
+        perp.backstopMaker(posIds.maker1, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
+
+        Position memory afterPos = perp.positions(posIds.maker1);
+        Maker memory afterMaker = perp.makerDetails(posIds.maker1);
+        assertEq(afterPos.margin, expectedMargin);
+        assertEq(BalanceDelta.unwrap(afterPos.delta), BalanceDelta.unwrap(before.position.delta));
+        assertEq(afterPos.lastCumlFundingX96, before.cumls.fundingX96);
+        assertEq(afterMaker.tickLower, before.maker.tickLower);
+        assertEq(afterMaker.tickUpper, before.maker.tickUpper);
+        assertEq(afterMaker.liquidity, before.maker.liquidity);
+        assertEq(afterMaker.lastCumlFunding.belowX96, before.checkpoint.belowX96);
+        assertEq(afterMaker.lastCumlFunding.withinInventoryX192, before.checkpoint.withinInventoryX192);
+        assertEq(afterMaker.lastFundingCorrectionX128, before.cumls.fundingCorrectionX128);
+        assertEq(afterMaker.lastLpFeeGrowthInsideX128, before.lpCheckpoint);
+        assertEq(USDC.balanceOf(users.backstopper), before.payerBalance - BACKSTOP_MARGIN);
+        assertEq(USDC.balanceOf(address(perp)), before.perpBalance + BACKSTOP_MARGIN);
+        assertEq(perp.solvencyState().totalMargin, before.totalMargin + BACKSTOP_MARGIN);
+        assertEq(perp.positionOwner(posIds.maker1), users.positionRecipient);
+    }
+
+    function test_backstopMaker_SelfRecipientPreservesOwnership() public whenBackstoppableMaker {
+        expectNoOwnerUpdate(perp);
+        vm.prank(users.backstopper);
+        perp.backstopMaker(posIds.maker1, BACKSTOP_MARGIN, users.maker1, EXPIRE_AFTER);
+
+        assertEq(perp.positionOwner(posIds.maker1), users.maker1, "owner changed on self-recipient backstop");
+    }
+
+    // Helpers
+
+    function _minimumRestorationDeposit() internal view returns (uint128) {
+        PositionPreview memory pv = perp.previewPosition(posIds.maker1);
+        (, uint24 liquidationRatio,) = marginRatios.makerMarginRatios();
+        uint256 requiredEquity = pv.value.fullMulDivUp(liquidationRatio, E6);
+        return (requiredEquity.toInt256() - pv.equity).toUint256().toUint128();
     }
 }

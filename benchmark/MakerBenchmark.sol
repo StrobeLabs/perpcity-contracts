@@ -27,7 +27,7 @@ contract MakerBenchmark is Benchmark {
                 "$53.72-$57.39. The 2nd call opens a second identical position."
             )
         );
-        _scenario(_openMaker_FirstInMarket);
+        _scenario(_openMaker_FirstInPerp);
         _scenario(_openMaker_InRange);
         _scenario(_openMaker_InitializedTicks);
         _scenario(_openMaker_BelowPrice);
@@ -69,7 +69,7 @@ contract MakerBenchmark is Benchmark {
                                      OPEN MAKER
     //////////////////////////////////////////////////////////////////////////*/
 
-    function _openMaker_FirstInMarket() internal {
+    function _openMaker_FirstInPerp() internal {
         _benchOpen("First in the market, in range", 1 hours, NARROW_LOWER, NARROW_UPPER, NARROW_LIQUIDITY);
     }
 
@@ -208,7 +208,10 @@ contract MakerBenchmark is Benchmark {
     function _liquidateMaker_Partial() internal {
         _seedUnderwaterMakers(1 weeks);
         _benchTwice(
-            "Partial, 10% of the liquidity", 1 hours, LIQUIDATOR, _liquidateCall(narrowMakerId, NARROW_LIQUIDITY / 10)
+            "Partial, 10% of the liquidity",
+            1 hours,
+            users.liquidator,
+            _liquidateCall(narrowMakerId, NARROW_LIQUIDITY / 10)
         );
     }
 
@@ -217,7 +220,7 @@ contract MakerBenchmark is Benchmark {
         _benchPair(
             "Full, converts to a taker (twin)",
             1 hours,
-            LIQUIDATOR,
+            users.liquidator,
             _liquidateCall(narrowMakerId, NARROW_LIQUIDITY),
             _liquidateCall(twinNarrowId, NARROW_LIQUIDITY)
         );
@@ -240,7 +243,7 @@ contract MakerBenchmark is Benchmark {
     }
 
     function _liquidateCall(uint256 posId, uint128 liquidity) internal view returns (bytes memory) {
-        return abi.encodeCall(Perp.liquidateMaker, (posId, LIQUIDATION_FEE_RECIPIENT, liquidity));
+        return abi.encodeCall(Perp.liquidateMaker, (posId, users.liquidationFeeRecipient, liquidity));
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -252,9 +255,9 @@ contract MakerBenchmark is Benchmark {
         _benchPair(
             "New owner (twin)",
             1 hours,
-            LIQUIDATOR,
-            _backstopCall(narrowMakerId, BACKSTOP_RECIPIENT),
-            _backstopCall(twinNarrowId, BACKSTOP_RECIPIENT)
+            users.liquidator,
+            _backstopCall(narrowMakerId, users.positionRecipient),
+            _backstopCall(twinNarrowId, users.positionRecipient)
         );
     }
 
@@ -263,7 +266,7 @@ contract MakerBenchmark is Benchmark {
         _benchPair(
             "Recipient is the current owner (twin)",
             1 hours,
-            LIQUIDATOR,
+            users.liquidator,
             _backstopCall(narrowMakerId, narrowMaker),
             _backstopCall(twinNarrowId, narrowMaker)
         );

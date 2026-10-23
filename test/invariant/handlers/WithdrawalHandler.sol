@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import "./preconditions/PreconditionsWithdrawal.sol";
+import {PreconditionsWithdrawal} from "./preconditions/PreconditionsWithdrawal.sol";
 import {PostconditionsWithdrawal} from "./postconditions/PostconditionsWithdrawal.sol";
 import {WithdrawalController} from "src/WithdrawalController.sol";
 

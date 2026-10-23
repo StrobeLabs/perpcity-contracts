@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {Test} from "forge-std/Test.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
-import {Test, Vm} from "forge-std/Test.sol";
+import {PerpUtilizationLogic} from "src/libraries/PerpUtilizationLogic.sol";
+import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
 import {PerpLiquidationLogic} from "src/libraries/PerpLiquidationLogic.sol";
 import {PerpStorage, Position, SolvencyState, Taker} from "src/libraries/Structs.sol";
@@ -56,13 +58,19 @@ contract UtilizationReserveHarness {
     }
 }
 
+/// @dev Taker adjust/liquidate/backstop settle the old side and finalize its reserve credit.
+/// Reserve math and debt repayment live here; entry-point suites assert their own ordering and payloads.
 contract UtilizationReserveTest is Test {
+    using FixedPointMathLib for uint256;
+
     UtilizationReserveHarness internal harness;
 
     function setUp() public {
         harness = new UtilizationReserveHarness();
         harness.setPayments(7 * Q96, 13 * Q96, 5 * Q96, 11 * Q96);
     }
+
+    // Happy paths
 
     function test_reserve_BelowBadDebtStaysInMargin() public {
         harness.seed(7e6, 100e6);
@@ -90,10 +98,11 @@ contract UtilizationReserveTest is Test {
         harness.settle(1e6);
         assertEq(harness.pendingUtil(1e6), 0);
 
-        vm.recordLogs();
+        vm.expectEmit(false, false, false, false, address(harness), 0);
+        emit IPerp.UtilizationReserveRealized(0, 0, 0, 0);
+        vm.expectEmit(false, false, false, false, address(harness), 0);
+        emit IPerp.UtilizationReserveRemovedFromMargin(0, 0);
         assertEq(harness.settle(1e6), 0);
-        Vm.Log[] memory logs = vm.getRecordedLogs();
-        assertEq(logs.length, 0);
         _assertState(0, 98e6, 2e6);
     }
 
@@ -159,6 +168,23 @@ contract UtilizationReserveTest is Test {
 
         _assertState(2e6, 1e6, 0);
     }
+
+    function test_split_CapsMakerRewardsAtEligibleOpenInterest() public pure {
+        (uint256 reward, uint256 reserveX96) = PerpUtilizationLogic.split(Q96 / 5, 100e6, 40e6);
+        assertEq(reward, 7_999_999);
+        assertEq(reserveX96.fullMulDiv(100e6, Q96), 12_000_000);
+        (reward, reserveX96) = PerpUtilizationLogic.split(Q96, 100, 0);
+        assertEq(reward, 0);
+        assertEq(reserveX96, Q96);
+        (reward, reserveX96) = PerpUtilizationLogic.split(Q96, 0, 100);
+        assertEq(reward, 0);
+        assertEq(reserveX96, 0);
+        (reward, reserveX96) = PerpUtilizationLogic.split(Q96, 100, 200);
+        assertEq(reward, 100);
+        assertEq(reserveX96, 0);
+    }
+
+    // Helpers
 
     function _assertState(uint128 expectedDebt, uint128 expectedMargin, uint80 expectedInsurance) internal view {
         (uint128 badDebt, uint128 totalMargin, uint80 insurance) = harness.state();

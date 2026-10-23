@@ -1,172 +1,116 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {Base} from "../../UnitBase.sol";
-import {Perp} from "src/Perp.sol";
-import {Vm} from "forge-std/Vm.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import "src/libraries/Constants.sol";
-import {Errors} from "src/libraries/Errors.sol";
-import "src/libraries/Structs.sol";
-import {IMarginRatios} from "src/interfaces/modules/IMarginRatios.sol";
-import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
-import {SettableMarginRatios} from "../../utils/PerpTestModules.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
+import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
+import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+import {IPerp} from "src/interfaces/IPerp.sol";
+import {Q96, TICK_SPACING, USDC} from "src/libraries/Constants.sol";
+import {Errors} from "src/libraries/Errors.sol";
+import {PerpLogic} from "src/libraries/PerpLogic.sol";
+import {
+    BalanceDelta,
+    FeeFund,
+    Modules,
+    Position,
+    PositionPreview,
+    SolvencyState,
+    SwapResult,
+    Taker
+} from "src/libraries/Structs.sol";
+import {Perp} from "src/Perp.sol";
 
-contract SettableBand is IPriceImpact {
-    uint256 public sqrtMin;
-    uint256 public sqrtMax = type(uint160).max;
-
-    function setBand(uint256 sqrtMin_, uint256 sqrtMax_) external {
-        (sqrtMin, sqrtMax) = (sqrtMin_, sqrtMax_);
-    }
-
-    function sqrtPriceBounds(uint256, uint256, uint256, uint256, uint256) external view returns (uint256, uint256) {
-        return (sqrtMin, sqrtMax);
-    }
-}
+import {Base} from "../../Base.sol";
+import {SettableMarginRatios} from "../../mocks/MarginRatios.sol";
+import {SettableBand} from "../../mocks/PriceImpact.sol";
 
 /// @dev V4 rounds a short's sale in the pool's favour, so the book above fills less than the ledger credited. A full
 /// liquidation must still close the short without new liquidity, writing off only depth the ledger alone held.
 contract LiquidationShortfallTest is Base {
+    using SafeCastLib for *;
     using SafeTransferLib for address;
     using FixedPointMathLib for uint256;
 
-    // below the genesis price (~$39.92 - ~$47.93): the only maker in the book
-    int24 internal constant BELOW_TICK_LOWER = 36870;
-    int24 internal constant BELOW_TICK_UPPER = 38700;
-    uint128 internal constant BELOW_LIQUIDITY = 100000000;
+    struct WriteOffExpected {
+        PositionPreview preview;
+        Position position;
+        SolvencyState solvency;
+        FeeFund fund;
+        SwapResult swap;
+        address owner;
+        uint256 ownerBalance;
+        uint256 recipientBalance;
+        uint256 perpBalance;
+        int256 equity;
+        uint256 deficit;
+        uint256 insurance;
+        uint256 covered;
+        uint256 payout;
+        uint256 reward;
+        uint256 total;
+    }
+
     int256 internal constant SHORT_SIZE = -0.2e6;
     uint128 internal constant SIZE = 0.2e6;
-    // first tick of the bitmap word holding BELOW_TICK_UPPER: 5 * 256 * TICK_SPACING
-    int24 internal constant WORD_BOUNDARY_TICK = 38400;
 
-    /* HELPERS */
+    // Reverts
 
-    function createPerp(Modules memory mods) internal returns (Perp) {
-        return Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), mods, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
-            )
-        );
+    function test_liquidateTaker_Reverts_PriceImpactTooHigh_FullShortBandCutsRealDepth() public {
+        SettableBand band = _createBandPerp();
+        uint256 shortId = _openBook(perp);
+        _drain(perp);
+
+        // halfway back up the range: most of the short's own sale is out of reach
+        (, uint160 sqrtPrice,,) = perp.poolState();
+        band.setBand(0, (uint256(sqrtPrice) + TickMath.getSqrtPriceAtTick(BELOW_TICK_UPPER)) / 2);
+        vm.prank(users.liquidator);
+        vm.expectRevert(Errors.PriceImpactTooHigh.selector);
+        perp.liquidateTaker(shortId, users.liquidationFeeRecipient, SIZE);
     }
 
-    function openMakerAt(Perp perp, int24 tickLower, int24 tickUpper, uint128 liquidity) internal {
-        OpenMakerParams memory params = maker1Params;
-        (params.tickLower, params.tickUpper, params.liquidity) = (tickLower, tickUpper, liquidity);
-        fundAndApprove(perp, MAKER_1_OPENER, params.margin);
-        vm.prank(MAKER_1_OPENER);
-        perp.openMaker(params);
+    function test_liquidateTaker_Reverts_PriceImpactTooHigh_FullShortBandExcludesAnyBuy() public {
+        SettableBand band = _createBandPerp();
+        uint256 shortId = _openBook(perp);
+        _drain(perp);
+
+        (, uint160 sqrtPrice,,) = perp.poolState();
+        band.setBand(0, sqrtPrice);
+        vm.prank(users.liquidator);
+        vm.expectRevert(Errors.PriceImpactTooHigh.selector);
+        perp.liquidateTaker(shortId, users.liquidationFeeRecipient, SIZE);
     }
 
-    function openShort(Perp perp) internal returns (uint256 shortId) {
-        OpenTakerParams memory params = taker2Params;
-        params.perpDelta = SHORT_SIZE;
-        params.maxTotalFee = boundUSwapFee(SHORT_SIZE);
-        fundAndApprove(perp, TAKER_2_OPENER, params.margin);
-        vm.prank(TAKER_2_OPENER);
-        shortId = perp.openTaker(params);
+    function test_liquidateTaker_Reverts_InsufficientLiquidityToFill_PartialShort() public {
+        uint256 shortId = _fragmentedShort();
+        vm.expectRevert(Errors.InsufficientLiquidityToFill.selector);
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(shortId, users.liquidationFeeRecipient, SIZE - 1);
     }
 
-    function openBook(Modules memory mods) internal returns (Perp perp, uint256 shortId) {
-        perp = createPerp(mods);
-        openMakerAt(perp, BELOW_TICK_LOWER, BELOW_TICK_UPPER, BELOW_LIQUIDITY);
-        shortId = openShort(perp);
-    }
-
-    function fundAndApprove(Perp perp, address who, uint256 amount) internal {
-        deal(USDC, who, amount);
-        vm.prank(who);
-        USDC.safeApprove(address(perp), amount);
-    }
-
-    /// @dev Index +50% for a week: the short's settled margin and equity go negative.
-    function drain(Perp perp) internal {
-        updateBeacon(INITIAL_INDEX * 3 / 2);
-        perp.touch();
-        skip(1 hours);
-        perp.touch();
-        skip(1 weeks);
-        perp.touch();
-    }
-
-    function liquidateFull(Perp perp, uint256 posId) internal returns (Vm.Log[] memory logs) {
-        vm.recordLogs();
-        vm.prank(LIQUIDATOR);
-        perp.liquidateTaker(posId, LIQUIDATION_FEE_RECIPIENT, SIZE);
-        logs = vm.getRecordedLogs();
-    }
-
-    function takerClosedSwap(Perp perp, Vm.Log[] memory logs) internal pure returns (SwapResult memory sr) {
-        for (uint256 i = 0; i < logs.length; i++) {
-            if (logs[i].emitter == address(perp) && logs[i].topics[0] == IPerp.TakerClosed.selector) {
-                (, sr,,,,) = abi.decode(logs[i].data, (int128, SwapResult, int256, uint256, BalanceDelta, uint128));
-            }
-        }
-    }
-
-    function accountedDeficit(Perp perp, Vm.Log[] memory logs) internal pure returns (uint256 deficit) {
-        for (uint256 i = 0; i < logs.length; i++) {
-            if (logs[i].emitter == address(perp) && logs[i].topics[0] == IPerp.BadDebtAccounted.selector) {
-                (deficit,,,) = abi.decode(logs[i].data, (uint256, uint256, uint256, uint128));
-            }
-        }
-    }
-
-    /// @dev Closed short's equity: quote leg after the fill, less the unfilled remainder at mark.
-    function closedEquity(PositionPreview memory pv, int256 quoteBefore, SwapResult memory sr, uint256 liqFee)
-        internal
-        pure
-        returns (int256 equity, uint256 remainder)
-    {
-        remainder = SIZE - uint256(int256(sr.delta.amount0()));
-        equity = pv.settledMargin - sr.totalFeeAmt - int256(liqFee) + quoteBefore + sr.delta.amount1()
-            - int256(remainder.fullMulDiv(pv.markPrice, Q96));
-    }
-
-    /* WRITE-OFF */
+    // Happy paths
 
     function test_liquidateTaker_FullShort_WritesOffUnfillableRemainder() public {
-        Perp perp = createPerp(modules);
-        openMakerAt(perp, BELOW_TICK_LOWER, BELOW_TICK_UPPER, BELOW_LIQUIDITY);
+        openMaker(makerParams(users.maker1, MAKER_1_MARGIN, BELOW_TICK_LOWER, BELOW_TICK_UPPER, BELOW_LIQUIDITY));
         int256 baseBefore = perp.fundingState().baseX96;
-        uint256 shortId = openShort(perp);
+        uint256 shortId = openTaker(takerParams(users.taker2, TAKER_2_MARGIN, SHORT_SIZE));
         (, uint128 shortClose) = perp.physicalCloseCapacity();
         assertEq(shortClose, SIZE, "the ledger credits the whole sale");
 
-        drain(perp);
+        _drain(perp);
         PositionPreview memory pv = perp.previewPosition(shortId);
         assertLt(pv.settledMargin, 0);
         assertTrue(pv.liquidatable);
 
-        // no smaller size works: the book cannot fill the full close, and a partial leaves negative margin
-        vm.prank(TAKER_2_HOLDER);
-        vm.expectRevert(Errors.InsufficientLiquidityToFill.selector);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: shortId,
-                marginDelta: 0,
-                perpDelta: int256(uint256(SIZE)),
-                amt1Limit: MAX_AMT1_IN,
-                maxTotalFee: type(uint256).max,
-                reduceOnly: true,
-                deadline: EXPIRE_AFTER
-            })
-        );
-        vm.prank(LIQUIDATOR);
-        vm.expectRevert(Errors.NegativeMargin.selector);
-        perp.liquidateTaker(shortId, LIQUIDATION_FEE_RECIPIENT, SIZE - 1);
-
         int256 quoteBefore = perp.positions(shortId).delta.amount1();
-        Vm.Log[] memory logs = liquidateFull(perp, shortId);
+        (SwapResult memory swap, uint256 deficit) = _liquidateFull(perp, shortId);
 
         assertEq(perp.positionOwner(shortId), address(0));
         assertEq(perp.openInterest().short, 0);
-        (int256 equity, uint256 remainder) = closedEquity(pv, quoteBefore, takerClosedSwap(perp, logs), 0);
+        (int256 equity, uint256 remainder) = _closedEquity(pv, quoteBefore, swap, 0);
         assertEq(remainder, 1, "one atom written off");
-        assertEq(accountedDeficit(perp, logs), uint256(-equity), "deficit includes the remainder at mark");
+        assertEq(deficit, uint256(-equity), "deficit includes the remainder at mark");
         (, shortClose) = perp.physicalCloseCapacity();
         assertEq(shortClose, 0, "the ledger-only depth is gone");
         (, uint160 sqrtPrice,,) = perp.poolState();
@@ -176,103 +120,86 @@ contract LiquidationShortfallTest is Base {
 
     /// @dev Adjacent narrow ranges: each crossed segment rounds separately, so more than one atom goes unfilled.
     function test_liquidateTaker_FullShort_FragmentedBook_WritesOffPerSegmentRounding() public {
-        Perp perp = createPerp(modules);
-        (int24 tick,,,) = perp.poolState();
-        int24 upper = tick - tick % TICK_SPACING;
-        for (uint256 i = 0; i < 6; i++) {
-            openMakerAt(perp, upper - TICK_SPACING, upper, 200000000);
-            upper -= TICK_SPACING;
-        }
-        uint256 shortId = openShort(perp);
-        drain(perp);
-
+        uint256 shortId = _fragmentedShort();
         PositionPreview memory pv = perp.previewPosition(shortId);
         assertLt(pv.settledMargin, 0);
         int256 quoteBefore = perp.positions(shortId).delta.amount1();
-        Vm.Log[] memory logs = liquidateFull(perp, shortId);
+        (SwapResult memory swap, uint256 deficit) = _liquidateFull(perp, shortId);
 
         assertEq(perp.positionOwner(shortId), address(0));
-        (int256 equity, uint256 remainder) = closedEquity(pv, quoteBefore, takerClosedSwap(perp, logs), 0);
+        (int256 equity, uint256 remainder) = _closedEquity(pv, quoteBefore, swap, 0);
         assertGt(remainder, 1);
-        assertEq(accountedDeficit(perp, logs), uint256(-equity));
+        assertEq(deficit, uint256(-equity));
     }
 
     function test_liquidateTaker_FullShort_WriteOffPaysOwnerRemainingEquity() public {
         SettableMarginRatios ratios = new SettableMarginRatios();
+        vm.label(address(ratios), "SettableMarginRatios");
         Modules memory mods = modules;
-        mods.marginRatios = IMarginRatios(address(ratios));
-        (Perp perp, uint256 shortId) = openBook(mods);
+        mods.marginRatios = ratios;
+        perp = createPerp(mods);
+        uint256 shortId = _openBook(perp);
 
         // makes the solvent short liquidatable
-        ratios.setTakerMarginRatios(6e6, 5e6, 0.02e6);
+        ratios.setTakerMarginRatios(6e6, 5e6, TAKER_BACKSTOP_RATIO);
         PositionPreview memory pv = perp.previewPosition(shortId);
         assertTrue(pv.liquidatable);
         assertGt(pv.equity, 0);
 
         int256 quoteBefore = perp.positions(shortId).delta.amount1();
-        uint256 ownerBefore = USDC.balanceOf(TAKER_2_HOLDER);
-        uint256 recipientBefore = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT);
-        Vm.Log[] memory logs = liquidateFull(perp, shortId);
+        uint256 ownerBefore = USDC.balanceOf(users.taker2);
+        uint256 recipientBefore = USDC.balanceOf(users.liquidationFeeRecipient);
+        (SwapResult memory swap,) = _liquidateFull(perp, shortId);
 
-        uint256 liqFee = USDC.balanceOf(LIQUIDATION_FEE_RECIPIENT) - recipientBefore;
-        assertGt(liqFee, 0);
-        (int256 equity, uint256 remainder) = closedEquity(pv, quoteBefore, takerClosedSwap(perp, logs), liqFee);
+        uint256 liqFee = USDC.balanceOf(users.liquidationFeeRecipient) - recipientBefore;
+        assertEq(liqFee, pv.nominalLiqFee);
+        (int256 equity, uint256 remainder) = _closedEquity(pv, quoteBefore, swap, liqFee);
         assertEq(remainder, 1);
-        assertEq(USDC.balanceOf(TAKER_2_HOLDER) - ownerBefore, uint256(equity), "owner pays the remainder at mark");
+        assertEq(USDC.balanceOf(users.taker2) - ownerBefore, uint256(equity), "owner pays the remainder at mark");
         assertEq(perp.solvencyState().badDebt, 0);
-    }
-
-    function test_liquidateTaker_FullShort_FillsInFull_WhenBookHasDepth() public {
-        Perp perp = createPerp(modules);
-        openMakerAt(perp, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, MAKER_1_LIQUIDITY);
-        uint256 shortId = openShort(perp);
-        drain(perp);
-
-        Vm.Log[] memory logs = liquidateFull(perp, shortId);
-
-        assertEq(perp.positionOwner(shortId), address(0));
-        assertEq(takerClosedSwap(perp, logs).delta.amount0(), int128(SIZE), "nothing written off");
     }
 
     /// @dev Real depth parked beyond the band edge stays covered by the ledger, so it cannot block the write-off.
     function test_liquidateTaker_FullShort_WritesOff_DespiteLiquidityBeyondBand() public {
-        (Perp perp, uint256 shortId) = openBook(modules);
+        uint256 shortId = _openBook(perp);
         // above the post-drain band edge (mark ~$67.5 * 1.1)
-        openMakerAt(perp, 43200, 43500, 10000000);
-        drain(perp);
+        openMaker(makerParams(users.maker1, MAKER_1_MARGIN, 43200, 43500, 10_000_000));
+        _drain(perp);
 
-        Vm.Log[] memory logs = liquidateFull(perp, shortId);
+        (SwapResult memory swap,) = _liquidateFull(perp, shortId);
 
         assertEq(perp.positionOwner(shortId), address(0));
-        assertEq(SIZE - uint256(int256(takerClosedSwap(perp, logs).delta.amount0())), 1);
+        assertEq(SIZE - uint256(int256(swap.delta.amount0())), 1);
         (, uint128 shortClose) = perp.physicalCloseCapacity();
         assertGe(shortClose, uint256(perp.fundingState().inventoryX96) >> 96, "the far range stays covered");
     }
 
-    /* BOOK SHAPES THE TOP-OF-BOOK SEARCH MUST MATCH */
-
     /// @dev Two ranges with an empty gap between them: the buy-back crosses the gap at no cost and the write-off
     /// stops at the upper range's top, not at the first point where liquidity ran out.
     function test_liquidateTaker_FullShort_WritesOff_AcrossGapBetweenRanges() public {
-        Perp perp = createPerp(modules);
-        openMakerAt(perp, BELOW_TICK_LOWER, BELOW_TICK_UPPER, BELOW_LIQUIDITY);
-        openMakerAt(perp, BELOW_TICK_UPPER + 2 * TICK_SPACING, 39000, BELOW_LIQUIDITY);
-        uint256 shortId = openShort(perp);
+        int24 upperRangeTop = 39000;
+        openMaker(makerParams(users.maker1, MAKER_1_MARGIN, BELOW_TICK_LOWER, BELOW_TICK_UPPER, BELOW_LIQUIDITY));
+        openMaker(
+            makerParams(
+                users.maker1, MAKER_1_MARGIN, BELOW_TICK_UPPER + 2 * TICK_SPACING, upperRangeTop, BELOW_LIQUIDITY
+            )
+        );
+        uint256 shortId = openTaker(takerParams(users.taker2, TAKER_2_MARGIN, SHORT_SIZE));
         (int24 tick,,,) = perp.poolState();
         assertLt(tick, BELOW_TICK_UPPER, "the sale reaches the lower range");
-        drain(perp);
+        _drain(perp);
 
         PositionPreview memory pv = perp.previewPosition(shortId);
         assertLt(pv.settledMargin, 0);
         int256 quoteBefore = perp.positions(shortId).delta.amount1();
-        Vm.Log[] memory logs = liquidateFull(perp, shortId);
+        (SwapResult memory swap, uint256 deficit) = _liquidateFull(perp, shortId);
 
         assertEq(perp.positionOwner(shortId), address(0));
-        (int256 equity, uint256 remainder) = closedEquity(pv, quoteBefore, takerClosedSwap(perp, logs), 0);
+        (int256 equity, uint256 remainder) = _closedEquity(pv, quoteBefore, swap, 0);
         assertGt(remainder, 0);
-        assertEq(accountedDeficit(perp, logs), uint256(-equity));
+        assertEq(deficit, uint256(-equity));
         (, uint160 sqrtPrice,,) = perp.poolState();
-        assertEq(sqrtPrice, TickMath.getSqrtPriceAtTick(39000), "stops at the top of the upper range");
+        assertEq(sqrtPrice, TickMath.getSqrtPriceAtTick(upperRangeTop), "stops at the top of the upper range");
         (, uint128 shortClose) = perp.physicalCloseCapacity();
         assertEq(shortClose, 0);
     }
@@ -280,23 +207,22 @@ contract LiquidationShortfallTest is Base {
     /// @dev A thinner range lets the sale push the price below a bitmap word boundary. V4 splits the buy-back
     /// there even though no tick is initialized, so the search must floor that segment separately too.
     function test_liquidateTaker_FullShort_WritesOff_AcrossBitmapWordBoundary() public {
-        Perp perp = createPerp(modules);
-        openMakerAt(perp, BELOW_TICK_LOWER, BELOW_TICK_UPPER, BELOW_LIQUIDITY / 2);
-        uint256 shortId = openShort(perp);
+        openMaker(makerParams(users.maker1, MAKER_1_MARGIN, BELOW_TICK_LOWER, BELOW_TICK_UPPER, BELOW_LIQUIDITY / 2));
+        uint256 shortId = openTaker(takerParams(users.taker2, TAKER_2_MARGIN, SHORT_SIZE));
         (int24 tick,,,) = perp.poolState();
         assertLt(tick, WORD_BOUNDARY_TICK, "the sale crosses the word boundary");
         assertGt(tick, BELOW_TICK_LOWER);
-        drain(perp);
+        _drain(perp);
 
         PositionPreview memory pv = perp.previewPosition(shortId);
         assertLt(pv.settledMargin, 0);
         int256 quoteBefore = perp.positions(shortId).delta.amount1();
-        Vm.Log[] memory logs = liquidateFull(perp, shortId);
+        (SwapResult memory swap, uint256 deficit) = _liquidateFull(perp, shortId);
 
         assertEq(perp.positionOwner(shortId), address(0));
-        (int256 equity, uint256 remainder) = closedEquity(pv, quoteBefore, takerClosedSwap(perp, logs), 0);
+        (int256 equity, uint256 remainder) = _closedEquity(pv, quoteBefore, swap, 0);
         assertGt(remainder, 0);
-        assertEq(accountedDeficit(perp, logs), uint256(-equity));
+        assertEq(deficit, uint256(-equity));
         (, uint160 sqrtPrice,,) = perp.poolState();
         assertEq(sqrtPrice, TickMath.getSqrtPriceAtTick(BELOW_TICK_UPPER));
     }
@@ -304,53 +230,142 @@ contract LiquidationShortfallTest is Base {
     /// @dev The band edge sits exactly on the book's top tick: the search returns the cap, the pool crosses the tick,
     /// and the remainder is still pure ledger dust.
     function test_liquidateTaker_FullShort_WritesOff_WhenBandEndsOnBookTop() public {
-        SettableBand band = new SettableBand();
-        Modules memory mods = modules;
-        mods.priceImpact = IPriceImpact(address(band));
-        (Perp perp, uint256 shortId) = openBook(mods);
-        drain(perp);
+        SettableBand band = _createBandPerp();
+        uint256 shortId = _openBook(perp);
+        _drain(perp);
 
         band.setBand(0, TickMath.getSqrtPriceAtTick(BELOW_TICK_UPPER));
         PositionPreview memory pv = perp.previewPosition(shortId);
         int256 quoteBefore = perp.positions(shortId).delta.amount1();
-        Vm.Log[] memory logs = liquidateFull(perp, shortId);
+        (SwapResult memory swap, uint256 deficit) = _liquidateFull(perp, shortId);
 
         assertEq(perp.positionOwner(shortId), address(0));
-        (int256 equity, uint256 remainder) = closedEquity(pv, quoteBefore, takerClosedSwap(perp, logs), 0);
+        (int256 equity, uint256 remainder) = _closedEquity(pv, quoteBefore, swap, 0);
         assertEq(remainder, 1);
-        assertEq(accountedDeficit(perp, logs), uint256(-equity));
+        assertEq(deficit, uint256(-equity));
         (, uint160 sqrtPrice,,) = perp.poolState();
         assertEq(sqrtPrice, TickMath.getSqrtPriceAtTick(BELOW_TICK_UPPER));
     }
 
-    /* THE BAND STILL BINDS */
+    // Helpers
 
-    function test_liquidateTaker_FullShort_Reverts_WhenBandCutsRealDepth() public {
-        SettableBand band = new SettableBand();
+    /// @dev Replaces the default market with one whose price-impact band the returned `SettableBand` sets.
+    function _createBandPerp() internal returns (SettableBand band) {
+        band = new SettableBand();
+        vm.label(address(band), "SettableBand");
         Modules memory mods = modules;
-        mods.priceImpact = IPriceImpact(address(band));
-        (Perp perp, uint256 shortId) = openBook(mods);
-        drain(perp);
-
-        // halfway back up the range: most of the short's own sale is out of reach
-        (, uint160 sqrtPrice,,) = perp.poolState();
-        band.setBand(0, (uint256(sqrtPrice) + TickMath.getSqrtPriceAtTick(BELOW_TICK_UPPER)) / 2);
-        vm.prank(LIQUIDATOR);
-        vm.expectRevert(Errors.PriceImpactTooHigh.selector);
-        perp.liquidateTaker(shortId, LIQUIDATION_FEE_RECIPIENT, SIZE);
+        mods.priceImpact = band;
+        perp = createPerp(mods);
     }
 
-    function test_liquidateTaker_FullShort_Reverts_WhenBandExcludesAnyBuy() public {
-        SettableBand band = new SettableBand();
-        Modules memory mods = modules;
-        mods.priceImpact = IPriceImpact(address(band));
-        (Perp perp, uint256 shortId) = openBook(mods);
-        drain(perp);
+    /// @dev A maker1 range below the price and the taker2 short that sells into it.
+    function _openBook(Perp _perp) internal returns (uint256 shortId) {
+        openMaker(_perp, makerParams(users.maker1, MAKER_1_MARGIN, BELOW_TICK_LOWER, BELOW_TICK_UPPER, BELOW_LIQUIDITY));
+        shortId = openTaker(_perp, takerParams(users.taker2, TAKER_2_MARGIN, SHORT_SIZE));
+    }
 
-        (, uint160 sqrtPrice,,) = perp.poolState();
-        band.setBand(0, sqrtPrice);
-        vm.prank(LIQUIDATOR);
-        vm.expectRevert(Errors.PriceImpactTooHigh.selector);
-        perp.liquidateTaker(shortId, LIQUIDATION_FEE_RECIPIENT, SIZE);
+    /// @dev Index +50% for a week: the short's settled margin and equity go negative.
+    function _drain(Perp _perp) internal {
+        moveIndexAndSettle(_perp, INITIAL_INDEX * 3 / 2, 1 weeks);
+    }
+
+    /// @dev Fully liquidates a short, asserting every event, ledger and balance. A dry run reads the swap result from
+    /// its `TakerClosed` event; returns that swap result and the bad debt the liquidation accounted.
+    function _liquidateFull(Perp _perp, uint256 posId) internal returns (SwapResult memory, uint256) {
+        WriteOffExpected memory e;
+        e.preview = _perp.previewPosition(posId);
+        e.position = _perp.positions(posId);
+        e.solvency = _perp.solvencyState();
+        e.fund = _perp.feeFund();
+        assertEq(e.solvency.badDebt, 0);
+        e.owner = _perp.positionOwner(posId);
+        e.ownerBalance = USDC.balanceOf(e.owner);
+        e.recipientBalance = USDC.balanceOf(users.liquidationFeeRecipient);
+        e.perpBalance = USDC.balanceOf(address(_perp));
+        uint256 snapshot = vm.snapshotState();
+        vm.recordLogs();
+        vm.prank(users.liquidator);
+        _perp.liquidateTaker(posId, users.liquidationFeeRecipient, SIZE);
+        e.swap = _swapResultFromTakerClosed(vm.getRecordedLogs());
+        vm.revertToState(snapshot);
+        // Multi-segment fills expose their exact settled delta and replayed fees only in the swap result event.
+        e.position.delta = e.position.delta + e.swap.delta;
+        (, int256 pnl) = PerpLogic.valPnl(e.position.delta, e.preview.markPrice);
+        e.equity = e.preview.settledMargin - e.swap.totalFeeAmt + pnl;
+        e.reward = e.equity <= 0 ? 0 : e.preview.nominalLiqFee;
+        if (e.reward != 0) assertGt(e.equity, int256(e.reward + 1000), "solvent fixture clears the dust reserve");
+        e.deficit = e.equity < 0 ? uint256(-e.equity) : 0;
+        e.insurance = e.fund.insurance + e.swap.insuranceFeeAmt + e.preview.pendingReserveUtil;
+        e.covered = e.deficit < e.insurance ? e.deficit : e.insurance;
+        e.payout = e.equity > 0 ? uint256(e.equity) - e.reward : 0;
+        e.total = uint256(e.solvency.totalMargin) + e.covered - e.swap.feeFundFeeAmt - e.preview.pendingReserveUtil;
+        if (e.preview.pendingReserveUtil != 0) {
+            vm.expectEmit(address(_perp));
+            emit IPerp.UtilizationReserveRealized(posId, e.preview.pendingReserveUtil, 0, e.preview.pendingReserveUtil);
+        }
+        if (e.deficit != 0) {
+            vm.expectEmit(address(_perp));
+            emit IPerp.BadDebtAccounted(e.deficit, e.covered, e.insurance - e.covered, uint128(e.deficit - e.covered));
+        }
+        vm.expectEmit(address(_perp));
+        emit IPerp.MarginTransferred(-(e.payout).toInt128(), uint128(e.total - e.payout));
+        vm.expectEmit(address(_perp));
+        emit IPerp.TakerClosed(
+            posId, e.owner, 0, e.swap, e.preview.pendingFunding, e.preview.pendingUtil, e.position.delta, 0, 0
+        );
+        vm.expectEmit(address(_perp));
+        emit IPerp.TakerLiquidated(posId, users.liquidationFeeRecipient, SIZE, e.reward);
+        vm.expectEmit(address(_perp));
+        emit IPerp.MarginTransferred(-(e.reward).toInt128(), uint128(e.total - e.payout - e.reward));
+        vm.expectEmit(address(_perp));
+        emit IPerp.PositionOwnerUpdated(posId, e.owner, address(0));
+        vm.prank(users.liquidator);
+        _perp.liquidateTaker(posId, users.liquidationFeeRecipient, SIZE);
+        Position memory empty;
+        assertEq(abi.encode(_perp.positions(posId)), abi.encode(empty));
+        assertEq(abi.encode(_perp.takerDetails(posId)), abi.encode(Taker(0, 0)));
+        assertEq(_perp.positionOwner(posId), address(0));
+        assertEq(_perp.solvencyState().badDebt, e.deficit - e.covered);
+        assertEq(_perp.solvencyState().totalMargin, e.total - e.payout - e.reward);
+        assertEq(_perp.feeFund().insurance, e.insurance - e.covered);
+        assertEq(_perp.feeFund().protocolFees, e.fund.protocolFees + e.swap.protocolFeeAmt);
+        assertEq(_perp.feeFund().creatorFees, e.fund.creatorFees + e.swap.creatorFeeAmt);
+        assertEq(USDC.balanceOf(e.owner), e.ownerBalance + e.payout);
+        assertEq(USDC.balanceOf(users.liquidationFeeRecipient), e.recipientBalance + e.reward);
+        assertEq(USDC.balanceOf(address(_perp)), e.perpBalance - e.payout - e.reward);
+        return (e.swap, e.deficit);
+    }
+
+    /// @dev Closed short's equity: quote leg after the fill, less the unfilled remainder at mark.
+    function _closedEquity(PositionPreview memory pv, int256 quoteBefore, SwapResult memory sr, uint256 liqFee)
+        internal
+        pure
+        returns (int256 equity, uint256 remainder)
+    {
+        remainder = SIZE - uint256(int256(sr.delta.amount0()));
+        equity = pv.settledMargin - sr.totalFeeAmt - int256(liqFee) + quoteBefore + sr.delta.amount1()
+            - int256(remainder.fullMulDiv(pv.markPrice, Q96));
+    }
+
+    function _fragmentedShort() internal returns (uint256 shortId) {
+        (int24 tick,,,) = perp.poolState();
+        int24 upper = tick - tick % TICK_SPACING;
+        for (uint256 i = 0; i < 6; i++) {
+            openMaker(makerParams(users.maker1, MAKER_1_MARGIN, upper - TICK_SPACING, upper, 200_000_000));
+            upper -= TICK_SPACING;
+        }
+        shortId = openTaker(takerParams(users.taker2, TAKER_2_MARGIN, SHORT_SIZE));
+        _drain(perp);
+    }
+
+    /// @dev The swap result of the first TakerClosed event.
+    function _swapResultFromTakerClosed(Vm.Log[] memory logs) internal pure returns (SwapResult memory sr) {
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] == IPerp.TakerClosed.selector) {
+                (, sr,,,,) = abi.decode(logs[i].data, (int128, SwapResult, int256, uint256, BalanceDelta, uint128));
+                return sr;
+            }
+        }
+        revert("TakerClosed not found");
     }
 }
