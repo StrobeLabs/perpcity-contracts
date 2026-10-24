@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
-import { IPerp } from "src/interfaces/IPerp.sol";
-import { IWithdrawalController } from "src/interfaces/IWithdrawalController.sol";
-import { USDC } from "src/libraries/Constants.sol";
-import { WithdrawalController } from "src/WithdrawalController.sol";
+import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+import {IPerp} from "src/interfaces/IPerp.sol";
+import {IWithdrawalController} from "src/interfaces/IWithdrawalController.sol";
+import {USDC} from "src/libraries/Constants.sol";
+import {Errors} from "src/libraries/Errors.sol";
+import {ClaimStatus, WithdrawalConfig} from "src/libraries/Structs.sol";
+import {WithdrawalController} from "src/WithdrawalController.sol";
 
-import { Base } from "../../Base.sol";
+import {Base} from "../../Base.sol";
 
 /// @dev End-to-end payout routing through real market flows: every external USDC payout either consumes the
 /// market's instant bucket or escrows in its controller, while position/liquidation state changes always
@@ -104,31 +106,95 @@ contract WithdrawalFlowsTest is Base {
         assertEq(recipient, users.feeRecipient);
     }
 
-    /// @dev Controller rotation: new payouts route through the replacement, while the old controller keeps
-    /// custody of its pending claims and stays releasable - no claim migration.
+    /// @dev Historical claims retain their custody and release rights across replacement and disabled routing.
     function test_setWithdrawalController_RotatesWithoutMigratingClaims() public {
+        uint256 walletBefore = USDC.balanceOf(users.taker1);
+        uint256 perpBefore = USDC.balanceOf(address(perp));
+        uint128 marginBefore = perp.solvencyState().totalMargin;
+        WithdrawalController a = controller;
         _disableInstant();
-        _withdrawTakerMargin(WITHDRAWAL); // claim 1 escrowed in the original controller
-        WithdrawalController oldController = controller;
+        _withdrawTakerMargin(WITHDRAWAL);
+        _assertEscrow(a, WITHDRAWAL, ClaimStatus.Pending);
 
-        WithdrawalController fresh = new WithdrawalController();
-        vm.label(address(fresh), "freshController");
-        fresh.initialize(address(perp), openWithdrawalConfig());
-        vm.expectEmit(address(perp));
-        emit IPerp.SetWithdrawalController(address(fresh));
-        vm.prank(address(governor));
-        perp.setWithdrawalController(address(fresh));
+        WithdrawalConfig memory config = openWithdrawalConfig();
+        config.capacity = 0;
+        config.refillPerSecond = 0;
+        config.challengeWindow = a.challengeWindow() * 2;
+        WithdrawalController b = new WithdrawalController();
+        vm.label(address(b), "controllerB");
+        b.initialize(address(perp), config);
+        _setController(address(b));
+        _withdrawTakerMargin(WITHDRAWAL);
+        _assertEscrow(a, WITHDRAWAL, ClaimStatus.Pending);
+        _assertEscrow(b, WITHDRAWAL, ClaimStatus.Pending);
 
-        assertEq(perp.withdrawalController(), address(fresh));
-        _withdrawTakerMargin(WITHDRAWAL); // new payout consumes the NEW controller's bucket
-        (, uint128 available,,) = fresh.rateLimit();
-        assertEq(available, openWithdrawalConfig().capacity - WITHDRAWAL, "new payouts route through the replacement");
+        _setController(address(0));
+        _withdrawTakerMargin(WITHDRAWAL);
+        assertEq(USDC.balanceOf(users.taker1), walletBefore + WITHDRAWAL, "disabled routing pays directly");
+        assertEq(USDC.balanceOf(address(perp)), perpBefore - 3 * WITHDRAWAL);
+        assertEq(perp.solvencyState().totalMargin, marginBefore - 3 * WITHDRAWAL);
+        _assertEscrow(a, WITHDRAWAL, ClaimStatus.Pending);
+        _assertEscrow(b, WITHDRAWAL, ClaimStatus.Pending);
 
-        assertEq(oldController.totalReserved(), WITHDRAWAL);
-        assertEq(USDC.balanceOf(address(oldController)), WITHDRAWAL);
+        config.challengeWindow *= 2;
+        WithdrawalController c = new WithdrawalController();
+        vm.label(address(c), "controllerC");
+        c.initialize(address(perp), config);
+        _setController(address(c));
+        _withdrawTakerMargin(WITHDRAWAL);
+        assertEq(USDC.balanceOf(address(perp)), perpBefore - 4 * WITHDRAWAL);
+        assertEq(perp.solvencyState().totalMargin, marginBefore - 4 * WITHDRAWAL);
+        assertEq(USDC.balanceOf(users.taker1), walletBefore + WITHDRAWAL);
+        _assertEscrow(c, WITHDRAWAL, ClaimStatus.Pending);
+
+        // Each controller applies its own window; releasing old escrow never touches current custody.
+        skip(a.challengeWindow());
+        _releaseClaim(a);
+        vm.expectRevert(Errors.ClaimNotReady.selector);
+        b.release(1);
+        _assertEscrow(c, WITHDRAWAL, ClaimStatus.Pending);
+        skip(b.challengeWindow() - a.challengeWindow());
+        _releaseClaim(b);
+        _assertEscrow(c, WITHDRAWAL, ClaimStatus.Pending);
+        skip(c.challengeWindow() - b.challengeWindow());
+        _releaseClaim(c);
+        assertEq(USDC.balanceOf(users.taker1), walletBefore + 4 * WITHDRAWAL);
+        assertEq(USDC.balanceOf(address(perp)), perpBefore - 4 * WITHDRAWAL, "release spends escrow only");
     }
 
     // Helpers
+
+    function _setController(address next) internal {
+        vm.expectEmit(address(perp));
+        emit IPerp.SetWithdrawalController(next);
+        vm.prank(address(governor));
+        perp.setWithdrawalController(next);
+        assertEq(perp.withdrawalController(), next);
+    }
+
+    function _assertEscrow(WithdrawalController escrow, uint256 reserved, ClaimStatus status) internal view {
+        assertEq(escrow.totalReserved(), reserved);
+        assertEq(USDC.balanceOf(address(escrow)), reserved);
+        (uint128 original, uint128 current, address recipient,, ClaimStatus actualStatus, bool paused) =
+            escrow.claims(1);
+        assertEq(original, WITHDRAWAL);
+        assertEq(current, WITHDRAWAL);
+        assertEq(recipient, users.taker1);
+        assertEq(uint8(actualStatus), uint8(status));
+        assertFalse(paused);
+    }
+
+    function _releaseClaim(WithdrawalController escrow) internal {
+        uint256 wallet = USDC.balanceOf(users.taker1);
+        vm.expectEmit(address(escrow));
+        emit IWithdrawalController.ClaimReleased(1, users.taker1, WITHDRAWAL);
+        escrow.release(1);
+        _assertEscrow(escrow, 0, ClaimStatus.Completed);
+        assertEq(USDC.balanceOf(users.taker1), wallet + WITHDRAWAL);
+        vm.expectRevert(Errors.ClaimNotPending.selector);
+        escrow.release(1);
+        assertEq(USDC.balanceOf(users.taker1), wallet + WITHDRAWAL);
+    }
 
     function _disableInstant() internal {
         vm.prank(users.perpOwner);

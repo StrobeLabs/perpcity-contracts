@@ -114,11 +114,12 @@ contract QuoteFoldTest is Base {
     /// @dev A realized gain on the closed leg backs the new one, as it would after a close, with fees charged per swap
     /// and funding accrued: a flip is never stricter than close-then-open either.
     function test_adjustTaker_Flip_SettlesAsCloseThenOpen_GainFeesFunding() public {
-        Perp taxed = _createWideRangePerp(new FlatFees(0.001e6, 0.001e6, 0.005e6, 0, 0, 0));
+        Perp taxed = _createWideRangePerp(new FlatFees(0.001e6, 0.001e6, 0.005e6, 0.01e18, 0.02e18, 0));
         uint256 posId = openTaker(taxed, takerParams(users.taker2, 60e6, -SIZE, type(uint256).max));
         updateBeacon(INITIAL_INDEX * 95 / 100);
         _movePool(taxed, INITIAL_INDEX * 94 / 100);
         vm.warp(block.timestamp + 1 hours);
+        assertGt(taxed.previewPosition(posId).pendingUtil, 0, "old short interval must be payable");
         assertGt(
             _assertFlipIsCloseThenOpen(taxed, users.taker2, posId, SIZE * 4 / 10, 20_142_693),
             0,
