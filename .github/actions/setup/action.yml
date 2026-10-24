@@ -19,5 +19,8 @@ runs:
       run: git submodule update --init --recursive
 
     - uses: foundry-rs/foundry-toolchain@v1.9.1
+      # Pin the bootstrap to a release with platform binaries.
+      env:
+        FOUNDRYUP_VERSION: "0.0.8"
       with:
         version: v1.7.0
