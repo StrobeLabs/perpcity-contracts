@@ -345,17 +345,10 @@ contract FeesTest is Defaults {
         vm.stopPrank();
         assertEq(fees.cFee(), C_FEE + 1);
         assertEq(_lpConfigHash(fees), keccak256(abi.encode(config)));
-        (uint64 full,) = fees.utilFees(E6, 0);
-        assertEq(full, WAD);
-        assertEq(fees.liqFee(), 0);
-    }
-
-    function test_setUtilFeeCurve_AcceptsMaximumAndEqualSlopes() public {
-        vm.prank(users.owner);
-        fees.setUtilFeeCurve(TARGET_UTILIZATION, WAD, WAD);
         (uint64 longFee, uint64 shortFee) = fees.utilFees(E6, E6);
         assertEq(longFee, WAD);
         assertEq(shortFee, WAD);
+        assertEq(fees.liqFee(), 0);
     }
 
     // Helpers

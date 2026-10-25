@@ -56,7 +56,6 @@ contract QuoteFoldTest is Base {
         Position oldPosition;
         Position position;
         PositionPreview preview;
-        PricePair spots;
         PricePair emas;
         SwapResult swap;
         FeeFund funds;
@@ -155,7 +154,6 @@ contract QuoteFoldTest is Base {
         e.walletBalance = USDC.balanceOf(users.taker2);
         (,, uint256 spot,) = target.poolState();
         assertEq(e.preview.markPrice, spot);
-        e.spots = PricePair(uint128(spot), uint128(spot));
         uint256 snapshot = vm.snapshotState();
         {
             PricePair memory oldEmas = PerpMock(address(target)).emas();
@@ -231,7 +229,7 @@ contract QuoteFoldTest is Base {
         target.adjustTaker(p);
         assertEq(abi.encode(target.positions(id)), abi.encode(e.position));
         assertEq(abi.encode(PerpMock(address(target)).emas()), abi.encode(e.emas));
-        assertEq(target.rates().lastMark, FixedPointMathLib.avg(e.swap.ammPrice, e.spots.index));
+        assertEq(target.rates().lastMark, FixedPointMathLib.avg(e.swap.ammPrice, e.preview.markPrice));
         assertEq(target.feeFund().creatorFees, e.funds.creatorFees + e.swap.creatorFeeAmt);
         assertEq(target.feeFund().insurance, e.funds.insurance + e.swap.insuranceFeeAmt);
         assertEq(target.feeFund().protocolFees, e.funds.protocolFees);

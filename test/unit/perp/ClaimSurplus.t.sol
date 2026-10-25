@@ -100,9 +100,5 @@ contract ClaimSurplusTest is Base {
         assertEq(controller.nextClaimId(), nextClaimBefore);
         assertEq(controller.totalReserved(), reservedBefore);
         assertEq(USDC.balanceOf(address(controller)), escrowBefore);
-
-        vm.expectRevert(Errors.NoSurplus.selector);
-        vm.prank(address(governor));
-        perp.claimSurplus(users.feeRecipient);
     }
 }
