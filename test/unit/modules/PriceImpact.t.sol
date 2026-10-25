@@ -77,6 +77,24 @@ contract PriceImpactTest is Defaults {
         assertEq(priceImpact.priceImpactBound(), NEW_PRICE_IMPACT_BOUND);
     }
 
+    function test_setPriceImpactBound_FollowsCurrentOwner() public {
+        (uint256 lowerBefore, uint256 upperBefore) = _boundsAtMark(100e18);
+        vm.prank(users.owner);
+        priceImpact.transferOwnership(users.perpOwner);
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        vm.prank(users.owner);
+        priceImpact.setPriceImpactBound(NEW_PRICE_IMPACT_BOUND);
+        (uint256 lowerAfter, uint256 upperAfter) = _boundsAtMark(100e18);
+        _assertBand(lowerAfter, upperAfter, lowerBefore, upperBefore);
+
+        vm.expectEmit(address(priceImpact));
+        emit PriceImpact.PriceImpactBoundSet(NEW_PRICE_IMPACT_BOUND);
+        vm.prank(users.perpOwner);
+        priceImpact.setPriceImpactBound(NEW_PRICE_IMPACT_BOUND);
+        (lowerAfter, upperAfter) = _boundsAtMark(100e18);
+        _assertBand(lowerAfter, upperAfter, _sqrt(80e18), _sqrt(120e18));
+    }
+
     function test_sqrtPriceBounds_CentresTheBandOnTheMark() public view {
         (uint256 sqrtMin, uint256 sqrtMax) = _bounds(50e18, 100e18, 50e18, 100e18);
 

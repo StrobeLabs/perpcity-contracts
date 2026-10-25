@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import { Ownable } from "solady/src/auth/Ownable.sol";
-import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
-import { Q96, WAD } from "src/libraries/Constants.sol";
-import { Pricing } from "src/modules/Pricing.sol";
+import {Ownable} from "solady/src/auth/Ownable.sol";
+import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
+import {Q96, WAD} from "src/libraries/Constants.sol";
+import {Pricing} from "src/modules/Pricing.sol";
 
-import { Defaults } from "../../utils/Defaults.sol";
+import {Defaults} from "../../utils/Defaults.sol";
 
 contract PricingTest is Defaults {
     using SafeCastLib for uint256;
@@ -75,6 +75,23 @@ contract PricingTest is Defaults {
         pricingModule.setMaxPremiumRatio(WAD - 1);
 
         assertEq(pricingModule.maxPremiumRatio(), WAD - 1);
+    }
+
+    function test_setMaxPremiumRatio_FollowsCurrentOwner() public {
+        uint256 beforeMark = _mark(90e18, 100e18, 130e18, 100e18);
+        vm.prank(users.owner);
+        pricingModule.transferOwnership(users.perpOwner);
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        vm.prank(users.owner);
+        pricingModule.setMaxPremiumRatio(NEW_MAX_PREMIUM_RATIO);
+        assertEq(_mark(90e18, 100e18, 130e18, 100e18), beforeMark, "rejected owner changed mark");
+
+        vm.expectEmit(address(pricingModule));
+        emit Pricing.MaxPremiumRatioSet(NEW_MAX_PREMIUM_RATIO);
+        vm.prank(users.perpOwner);
+        pricingModule.setMaxPremiumRatio(NEW_MAX_PREMIUM_RATIO);
+        assertEq(_mark(90e18, 100e18, 130e18, 100e18), _q96(120e18));
+        assertEq(_mark(90e18, 100e18, 100e18, 100e18), _q96(100e18), "zero spread changed");
     }
 
     function test_fairPrice_ZeroPremiumReturnsIndex() public view {

@@ -340,17 +340,18 @@ contract AdjustMakerTest is Base {
         _checkLiquidityAdjustment(-1000);
     }
 
-    /// @dev A positive marginDelta in the same conversion call lifts settled margin past the
-    /// floor, so the maker is never stuck: top up and convert in one transaction.
+    /// @dev The same conversion rejects one atom below the settled floor and accepts the exact top-up.
     function test_adjustMaker_ConvertToTaker_MarginTopUpMeetsFloor() public {
         uint256 floorMakerId = _openErodedFloorMaker();
-
-        int128 topUp = 10e6;
+        PositionPreview memory pv = perp.previewPosition(floorMakerId);
+        assertLt(pv.settledMargin, int256(uint256(MIN_OPENING_MARGIN)));
+        int128 topUp = (int256(uint256(MIN_OPENING_MARGIN)) - pv.settledMargin).toInt128();
+        vm.expectRevert(Errors.MarginTooLow.selector);
+        vm.prank(users.maker2);
+        perp.adjustMaker(adjustMakerParams(floorMakerId, topUp - 1, -FLOOR_MAKER_LIQUIDITY.toInt128()));
         uint256 wallet = USDC.balanceOf(users.maker2);
         uint256 perpBalance = USDC.balanceOf(address(perp));
         uint128 total = perp.solvencyState().totalMargin;
-        PositionPreview memory pv = perp.previewPosition(floorMakerId);
-        assertLt(pv.settledMargin, int256(uint256(MIN_OPENING_MARGIN)));
         Maker memory maker = perp.makerDetails(floorMakerId);
         Position memory expected = perp.positions(floorMakerId);
         (, uint160 sqrtPrice,,) = perp.poolState();
@@ -386,6 +387,7 @@ contract AdjustMakerTest is Base {
         assertEq(makerAfter.liquidity, 0);
         assertNotEq(converted.delta.amount0(), 0);
         assertEq(converted.margin, expected.margin);
+        assertEq(converted.margin, MIN_OPENING_MARGIN);
         assertEq(USDC.balanceOf(users.maker2), wallet - uint128(topUp));
         assertEq(USDC.balanceOf(address(perp)), perpBalance + uint128(topUp));
         assertEq(perp.solvencyState().totalMargin, total + uint128(topUp));
@@ -460,6 +462,10 @@ contract AdjustMakerTest is Base {
         assertEq(perp.positionOwner(posIds.maker1), users.maker1);
         assertEq(perp.nextPosId(), next);
         assertEq(abi.encode(perp.capacity()), abi.encode(makerCapacity(perp, perp.makerDetails(posIds.maker2))));
+        PositionPreview memory converted = perp.previewPosition(posIds.maker1);
+        assertEq(converted.pendingFunding, 0);
+        assertEq(converted.pendingUtil, 0);
+        assertEq(converted.pendingReserveUtil, 0);
     }
 
     /// @dev Exit-DoS regression: a full exit with a residual perp long can have negative cash

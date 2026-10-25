@@ -191,6 +191,8 @@ contract FeesTest is Defaults {
         uint24 newCFee = C_FEE + 1;
         uint24 newInsFee = INS_FEE + 1;
         bytes32 lpConfigBefore = _lpConfigHash(fees);
+        bytes32 utilBefore = _utilConfigHash();
+        uint24 liqBefore = fees.liqFee();
 
         vm.expectEmit(address(fees));
         emit Fees.SwapFeesSet(newCFee, newInsFee);
@@ -202,6 +204,8 @@ contract FeesTest is Defaults {
         assertEq(fees.cFee(), newCFee, "creator fee not updated");
         assertEq(fees.insFee(), newInsFee, "insurance fee not updated");
         assertEq(_lpConfigHash(fees), lpConfigBefore, "LP configuration changed");
+        assertEq(_utilConfigHash(), utilBefore, "swap setter changed utilization curve");
+        assertEq(fees.liqFee(), liqBefore, "swap setter changed liquidation fee");
     }
 
     function test_setLpFeeConfig_UpdatesAndEmitsOnlyLpConfiguration() public {
@@ -209,6 +213,8 @@ contract FeesTest is Defaults {
             Fees.LpFeeConfig(LP_FEE, TARGET_LP_FEE, LIQUIDITY_DECAY + 1, VOLATILITY_SCALER, MAX_FEE_MULTIPLIER);
         uint24 cFeeBefore = fees.cFee();
         uint24 insFeeBefore = fees.insFee();
+        bytes32 utilBefore = _utilConfigHash();
+        uint24 liqBefore = fees.liqFee();
 
         vm.expectEmit(address(fees));
         emit Fees.LpFeeConfigSet(newConfig);
@@ -220,6 +226,8 @@ contract FeesTest is Defaults {
         assertEq(fees.cFee(), cFeeBefore, "creator fee changed");
         assertEq(fees.insFee(), insFeeBefore, "insurance fee changed");
         assertEq(_lpConfigHash(fees), keccak256(abi.encode(newConfig)), "LP configuration not updated");
+        assertEq(_utilConfigHash(), utilBefore, "LP setter changed utilization curve");
+        assertEq(fees.liqFee(), liqBefore, "LP setter changed liquidation fee");
     }
 
     function test_setSwapFees_RoundsFractionalLpCapUpAtBoundary() public {
@@ -235,11 +243,17 @@ contract FeesTest is Defaults {
     }
 
     function test_setLiqFee_AcceptsMaximum() public {
+        bytes32 swapBefore = _swapQuoteHash();
+        bytes32 lpBefore = _lpConfigHash(fees);
+        bytes32 utilBefore = _utilConfigHash();
         vm.expectEmit(address(fees));
         emit Fees.LiqFeeSet(uint24(E6));
         vm.prank(users.owner);
         fees.setLiqFee(uint24(E6));
         assertEq(fees.liqFee(), E6);
+        assertEq(_swapQuoteHash(), swapBefore, "liquidation setter changed swap quotes");
+        assertEq(_lpConfigHash(fees), lpBefore, "liquidation setter changed LP configuration");
+        assertEq(_utilConfigHash(), utilBefore, "liquidation setter changed utilization curve");
     }
 
     function test_utilFees_ExactValues() public view {
@@ -279,6 +293,9 @@ contract FeesTest is Defaults {
         uint256 newTarget = 0.9e18;
         uint256 newSlopeBefore = 0.02e18;
         uint256 newSlopeAfter = 0.2e18;
+        bytes32 swapBefore = _swapQuoteHash();
+        bytes32 lpBefore = _lpConfigHash(fees);
+        uint24 liqBefore = fees.liqFee();
 
         vm.expectEmit(address(fees));
         emit Fees.UtilFeeCurveSet(newTarget, newSlopeBefore, newSlopeAfter);
@@ -292,6 +309,45 @@ contract FeesTest is Defaults {
         (uint64 targetFee, uint64 fullFee) = fees.utilFees(newTarget * E6 / WAD, E6);
         assertEq(targetFee, 0.018e18, "updated fee at target");
         assertEq(fullFee, 0.038e18, "updated fee at full utilization");
+        assertEq(_swapQuoteHash(), swapBefore, "utilization setter changed swap quotes");
+        assertEq(_lpConfigHash(fees), lpBefore, "utilization setter changed LP configuration");
+        assertEq(fees.liqFee(), liqBefore, "utilization setter changed liquidation fee");
+    }
+
+    function test_setters_FollowCurrentOwner() public {
+        Fees.LpFeeConfig memory config =
+            Fees.LpFeeConfig(LP_FEE, TARGET_LP_FEE, LIQUIDITY_DECAY + 1, VOLATILITY_SCALER, MAX_FEE_MULTIPLIER);
+        bytes32 swapBefore = _swapQuoteHash();
+        bytes32 utilBefore = _utilConfigHash();
+        vm.prank(users.owner);
+        fees.transferOwnership(users.perpOwner);
+        assertEq(_swapQuoteHash(), swapBefore, "ownership changed swap quotes");
+        assertEq(_utilConfigHash(), utilBefore, "ownership changed utilization curve");
+
+        vm.startPrank(users.owner);
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        fees.setSwapFees(C_FEE + 1, INS_FEE);
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        fees.setLpFeeConfig(config);
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        fees.setUtilFeeCurve(TARGET_UTILIZATION, SLOPE_BEFORE_TARGET, SLOPE_AFTER_TARGET);
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        fees.setLiqFee(0);
+        vm.stopPrank();
+        assertEq(_swapQuoteHash(), swapBefore, "rejected former owner changed swap quotes");
+        assertEq(_utilConfigHash(), utilBefore, "rejected former owner changed utilization curve");
+
+        vm.startPrank(users.perpOwner);
+        fees.setSwapFees(C_FEE + 1, INS_FEE);
+        fees.setLpFeeConfig(config);
+        fees.setUtilFeeCurve(TARGET_UTILIZATION, WAD, WAD);
+        fees.setLiqFee(0);
+        vm.stopPrank();
+        assertEq(fees.cFee(), C_FEE + 1);
+        assertEq(_lpConfigHash(fees), keccak256(abi.encode(config)));
+        (uint64 full,) = fees.utilFees(E6, 0);
+        assertEq(full, WAD);
+        assertEq(fees.liqFee(), 0);
     }
 
     function test_setUtilFeeCurve_AcceptsMaximumAndEqualSlopes() public {
@@ -303,6 +359,22 @@ contract FeesTest is Defaults {
     }
 
     // Helpers
+
+    function _swapQuoteHash() internal view returns (bytes32) {
+        (uint24 creator, uint24 insurance, uint24 lp) = fees.fees(
+            LIQUIDITY_DECAY,
+            PricePair(uint128(110 * Q96), uint128(100 * Q96)),
+            PricePair(uint128(100 * Q96), uint128(100 * Q96))
+        );
+        return keccak256(abi.encode(creator, insurance, lp));
+    }
+
+    function _utilConfigHash() internal view returns (bytes32) {
+        (uint64 longFee, uint64 shortFee) = fees.utilFees(TARGET_UTILIZATION_E6, E6);
+        return keccak256(
+            abi.encode(fees.targetUtilization(), fees.slopeBeforeTarget(), fees.slopeAfterTarget(), longFee, shortFee)
+        );
+    }
 
     function _lpConfigHash(Fees target) internal view returns (bytes32) {
         (uint24 startFee, uint24 targetFee, uint128 decay, uint24 volatilityScaler, uint24 maxFeeMultiplier) =

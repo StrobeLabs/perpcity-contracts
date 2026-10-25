@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import { Ownable } from "solady/src/auth/Ownable.sol";
-import { IModuleRegistry } from "src/interfaces/IModuleRegistry.sol";
-import { ModuleRegistry } from "src/ModuleRegistry.sol";
-import { Fees } from "src/modules/Fees.sol";
-import { Funding } from "src/modules/Funding.sol";
-import { MarginRatios } from "src/modules/MarginRatios.sol";
-import { PriceImpact } from "src/modules/PriceImpact.sol";
-import { Pricing } from "src/modules/Pricing.sol";
+import {Ownable} from "solady/src/auth/Ownable.sol";
+import {IModuleRegistry} from "src/interfaces/IModuleRegistry.sol";
+import {ModuleRegistry} from "src/ModuleRegistry.sol";
+import {Fees} from "src/modules/Fees.sol";
+import {Funding} from "src/modules/Funding.sol";
+import {MarginRatios} from "src/modules/MarginRatios.sol";
+import {PriceImpact} from "src/modules/PriceImpact.sol";
+import {Pricing} from "src/modules/Pricing.sol";
 
-import { Defaults } from "../../utils/Defaults.sol";
+import {Defaults} from "../../utils/Defaults.sol";
 
 contract RegisterModuleTest is Defaults {
     ModuleRegistry internal moduleRegistry;
@@ -113,5 +113,53 @@ contract RegisterModuleTest is Defaults {
         moduleRegistry.unregisterModule(IModuleRegistry.Module.Pricing, address(pricing));
 
         assertFalse(moduleRegistry.modules(IModuleRegistry.Module.Pricing, address(pricing)));
+    }
+
+    function test_membership_LastWriteIsIsolatedAndFollowsCurrentOwner() public {
+        vm.startPrank(users.owner);
+        moduleRegistry.registerModule(IModuleRegistry.Module.Pricing, address(pricing));
+        moduleRegistry.registerModule(IModuleRegistry.Module.Funding, address(pricing));
+        moduleRegistry.registerModule(IModuleRegistry.Module.Pricing, address(funding));
+        vm.stopPrank();
+
+        vm.expectEmit(address(moduleRegistry));
+        emit IModuleRegistry.ModuleRegistered(IModuleRegistry.Module.Pricing, address(pricing));
+        vm.prank(users.owner);
+        moduleRegistry.registerModule(IModuleRegistry.Module.Pricing, address(pricing));
+        _assertIsolatedMembership(true);
+        vm.expectEmit(address(moduleRegistry));
+        emit IModuleRegistry.ModuleUnregistered(IModuleRegistry.Module.Pricing, address(pricing));
+        vm.prank(users.owner);
+        moduleRegistry.unregisterModule(IModuleRegistry.Module.Pricing, address(pricing));
+        _assertIsolatedMembership(false);
+        vm.expectEmit(address(moduleRegistry));
+        emit IModuleRegistry.ModuleUnregistered(IModuleRegistry.Module.Pricing, address(pricing));
+        vm.prank(users.owner);
+        moduleRegistry.unregisterModule(IModuleRegistry.Module.Pricing, address(pricing));
+        _assertIsolatedMembership(false);
+        vm.prank(users.owner);
+        moduleRegistry.transferOwnership(users.perpOwner);
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        vm.prank(users.owner);
+        moduleRegistry.registerModule(IModuleRegistry.Module.Pricing, address(pricing));
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        vm.prank(users.owner);
+        moduleRegistry.unregisterModule(IModuleRegistry.Module.Funding, address(pricing));
+        _assertIsolatedMembership(false);
+
+        vm.prank(users.perpOwner);
+        moduleRegistry.registerModule(IModuleRegistry.Module.Pricing, address(pricing));
+        _assertIsolatedMembership(true);
+        vm.prank(users.perpOwner);
+        moduleRegistry.unregisterModule(IModuleRegistry.Module.Pricing, address(pricing));
+        _assertIsolatedMembership(false);
+        assertEq(moduleRegistry.owner(), users.perpOwner, "membership writes changed authority");
+    }
+
+    function _assertIsolatedMembership(bool expected) internal view {
+        assertEq(moduleRegistry.modules(IModuleRegistry.Module.Pricing, address(pricing)), expected);
+        assertTrue(moduleRegistry.modules(IModuleRegistry.Module.Funding, address(pricing)), "same address, other type");
+        assertTrue(moduleRegistry.modules(IModuleRegistry.Module.Pricing, address(funding)), "same type, other address");
+        assertFalse(moduleRegistry.modules(IModuleRegistry.Module.Funding, address(funding)), "unwritten key changed");
     }
 }

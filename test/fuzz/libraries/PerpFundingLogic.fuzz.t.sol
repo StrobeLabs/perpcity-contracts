@@ -71,6 +71,43 @@ contract PerpFundingLogicFuzzTest is Test {
         assertGe(unpairedAssessment + makerCorrection, 0);
     }
 
+    /// @dev This bounded domain keeps the exact rational numerator below 2^240, so the oracle uses native
+    /// quotient/remainder arithmetic rather than the signed full-precision helper used by production.
+    function testFuzz_accrue_MatchesIndependentTransformAndDirectedCorrection(
+        int32 baseAtoms,
+        int128 inventoryX96,
+        int128 fundingAccruedX96,
+        uint128 makerLiquidity,
+        uint160 sqrtPrice
+    ) public pure {
+        inventoryX96 = int128(bound(inventoryX96, -(int256(1) << 110), int256(1) << 110));
+        fundingAccruedX96 = int128(bound(fundingAccruedX96, -(int256(1) << 110), int256(1) << 110));
+        makerLiquidity = uint128(bound(makerLiquidity, 1, type(uint128).max));
+        sqrtPrice = uint160(bound(sqrtPrice, MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96));
+        FundingState memory ledger = FundingState(int256(baseAtoms) * int256(Q96), inventoryX96, makerLiquidity);
+        Cumulatives memory cumls;
+        cumls.fundingX96 = 17;
+        cumls.fundingDivSqrtPX192 = 23;
+        cumls.fundingCorrectionX128 = 31;
+
+        PerpFundingLogic.accrue(ledger, cumls, fundingAccruedX96, sqrtPrice);
+
+        assertEq(cumls.fundingX96, 17 + int256(fundingAccruedX96), "funding integral");
+        assertEq(
+            cumls.fundingDivSqrtPX192,
+            23 + int256(fundingAccruedX96) * int256(Q192 / sqrtPrice),
+            "integral uses the same quantized reciprocal as inventory"
+        );
+        int256 numerator = -(ledger.baseX96 + ledger.inventoryX96) * int256(fundingAccruedX96);
+        int256 denominator = int256(uint256(makerLiquidity) << 64);
+        int256 expected = numerator / denominator;
+        if (numerator > 0 && numerator % denominator != 0) ++expected;
+        assertEq(cumls.fundingCorrectionX128 - 31, expected, "one rational ceiling, both signs");
+        int256 error = expected * denominator - numerator;
+        assertGe(error, 0, "correction never rounds toward a receiver");
+        assertLt(error, denominator, "correction is the least payer-rounded integer");
+    }
+
     // Helpers
 
     function _orderedPrices(

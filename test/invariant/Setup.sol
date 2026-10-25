@@ -23,6 +23,7 @@ import { FlatFees } from "./../mocks/Fees.sol";
 import { ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE } from "./../utils/PoolManagerBytecode.sol";
 import { SwapFeeUtils } from "./../utils/SwapFeeUtils.sol";
 import { TestnetUSDC } from "./../utils/TestnetUSDC.sol";
+import { StateLibrary } from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import { ActorManager } from "./handlers/ActorManager.sol";
 import { Hevm } from "./Hevm.sol";
 import { Store } from "./Store/Store.sol";
@@ -117,6 +118,8 @@ abstract contract Setup is Hevm, SwapFeeUtils {
                 FEE_RECIPIENT, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, withdrawalConfig
             )
         );
+        (,, uint24 nativeProtocolFee, uint24 nativeLpFee) = StateLibrary.getSlot0(POOL_MANAGER, perp.poolId());
+        require(nativeProtocolFee == 0 && nativeLpFee == 0, "Setup: native pool fees must be zero");
         controller = WithdrawalController(perp.withdrawalController());
         governor = address(marketGovernor);
 

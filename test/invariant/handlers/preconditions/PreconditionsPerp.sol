@@ -284,20 +284,17 @@ abstract contract PreconditionsPerp is HandlerBase {
     function _lowerTvlCapPreconditions(uint256 capSeed) internal returns (uint256 newTvlCap) {
         caller = address(0);
         uint256 tvlCap = perp.tvlCap();
-        uint256 accounted = perp.accountedTvl();
-        if (tvlCap == 0 || accounted > tvlCap - 1) return newTvlCap;
+        if (tvlCap == 0) return newTvlCap;
         caller = FEE_RECIPIENT;
-        newTvlCap = _bound(capSeed, accounted, tvlCap - 1);
+        newTvlCap = _bound(capSeed, 0, tvlCap - 1);
     }
 
     function _setTvlCapPreconditions(uint256 capSeed) internal returns (uint256 newTvlCap) {
         caller = address(0);
         uint256 tvlCap = perp.tvlCap();
-        uint256 accounted = perp.accountedTvl();
         if (tvlCap > type(uint256).max - 250_000e6) return newTvlCap;
-        uint256 lo = accounted > tvlCap ? tvlCap : accounted;
         caller = governor;
-        newTvlCap = _bound(capSeed, lo, tvlCap + 250_000e6);
+        newTvlCap = _bound(capSeed, 0, tvlCap + 250_000e6);
     }
 
     function _createBadDebtScenarioPreconditions(

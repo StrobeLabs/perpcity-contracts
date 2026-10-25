@@ -5,6 +5,7 @@ import { TimelockController } from "@openzeppelin/contracts/governance/TimelockC
 import { ERC1967Utils } from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 import { ECDSAVerifier } from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import { SqrtPriceMath } from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import { BalanceDelta, toBalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import { Ownable } from "solady/src/auth/Ownable.sol";
@@ -225,6 +226,9 @@ abstract contract Base is Defaults {
                 withdrawalConfig
             )
         );
+        (,, uint24 nativeProtocolFee, uint24 nativeLpFee) = StateLibrary.getSlot0(POOL_MANAGER, newPerp.poolId());
+        assertEq(nativeProtocolFee, 0, "native directional protocol fees must remain disabled");
+        assertEq(nativeLpFee, 0, "Perp fees are accounted separately from native LP fees");
         vm.label(address(newPerp), string.concat("Perp", vm.toString(perpCount)));
         approveUsers(newPerp);
     }

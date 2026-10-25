@@ -28,6 +28,8 @@ abstract contract HandlerBase is FlowAccounting, StdUtils {
     /// @dev Set when a handler revert's selector is not on that call's allowlist.
     bool internal unexpectedRevert;
     bytes4 internal unexpectedRevertSelector;
+    /// @dev Sticky violation: only new positive ingress is constrained by the cap in effect at admission.
+    bool internal ingressCapViolation;
 
     /// @dev Impersonated sender for the in-flight handler call. Preconditions assign it; `_call` pranks it.
     address internal caller;
@@ -65,11 +67,16 @@ abstract contract HandlerBase is FlowAccounting, StdUtils {
             if (accrued) _recordUtilizationClaims(interval, oi, cap);
         }
         Flow memory flow = _beforeFlow(target, data);
+        uint256 ingressCap = flow.ingress == 0 ? 0 : perp.tvlCap();
         hevm.startPrank(caller);
         (success, returnData) = target.call(data);
         hevm.stopPrank();
         store.observeFunding(perp.cumulatives().fundingX96);
         if (success) {
+            if (
+                flow.ingress != 0
+                    && flow.margin + flow.insurance + flow.creatorFees + flow.protocolFees + flow.ingress > ingressCap
+            ) ingressCapViolation = true;
             _recordUtilizationFlows(flow);
             if (address(this).code.length == 0) {
                 // Constructor startup probe: runtime code is not deployed yet.
