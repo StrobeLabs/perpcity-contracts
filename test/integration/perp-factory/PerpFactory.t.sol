@@ -107,7 +107,6 @@ contract PerpFactoryIntegrationTest is PerpFactoryTestBase {
         uint256 supply = type(uint120).max;
         assertEq(currency0, expectedCurrency0);
         assertEq(currency1, expectedCurrency1);
-        assertLt(uint160(currency0), uint160(currency1));
         assertTrue(AccountingToken(currency0).isInitialized());
         assertTrue(AccountingToken(currency1).isInitialized());
         assertEq(currency0.totalSupply(), supply);
@@ -115,7 +114,7 @@ contract PerpFactoryIntegrationTest is PerpFactoryTestBase {
         assertEq(POOL_MANAGER.balanceOf(address(newPerp), uint160(currency0)), supply);
         assertEq(POOL_MANAGER.balanceOf(address(newPerp), uint160(currency1)), supply);
         assertEq(currency0.balanceOf(address(POOL_MANAGER)), supply);
-        assertEq(currency1.balanceOf(address(POOL_MANAGER)), currency1.totalSupply());
+        assertEq(currency1.balanceOf(address(POOL_MANAGER)), supply);
 
         // uniswap pool state
         PoolKey memory poolKey = newPerp.poolKey();

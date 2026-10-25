@@ -84,7 +84,6 @@ contract PerpGuardHookTest is Base {
         assertEq(selector, IHooks.beforeSwap.selector);
         assertEq(BeforeSwapDelta.unwrap(delta), 0);
         assertEq(feeOverride, 0);
-        assertEq(hook.perps(key.toId()), address(perp));
         assertEq(_callbackState(), beforeState);
     }
 

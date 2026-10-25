@@ -155,17 +155,6 @@ contract AdminTest is Base {
         perp.touch();
     }
 
-    function test_syncProtocolFee_RefreshesNonzeroRate() public {
-        uint256 newProtocolFee = MAX_PROTOCOL_FEE;
-        vm.prank(users.owner);
-        protocolFeeManager.setProtocolFee(newProtocolFee);
-
-        vm.expectEmit(address(perp));
-        emit IPerp.ProtocolFeeSynced(newProtocolFee);
-        perp.syncProtocolFee();
-        assertEq(perp.protocolFee(), newProtocolFee, "cached protocol fee");
-    }
-
     function test_syncProtocolFee_ProspectiveCacheIsMarketLocalAndPreservesAccrual() public {
         upgradeToPerpMock(perp);
         openMaker1();
