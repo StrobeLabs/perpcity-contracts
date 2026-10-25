@@ -71,8 +71,8 @@ contract PerpFundingLogicFuzzTest is Test {
         assertGe(unpairedAssessment + makerCorrection, 0);
     }
 
-    /// @dev This bounded domain keeps the exact rational numerator below 2^240, so the oracle uses native
-    /// quotient/remainder arithmetic rather than the signed full-precision helper used by production.
+    /// @dev These inputs keep the numerator below 2^240. Native division and remainders give a reference
+    /// independent of the production division helper.
     function testFuzz_accrue_MatchesIndependentTransformAndDirectedCorrection(
         int32 baseAtoms,
         int128 inventoryX96,

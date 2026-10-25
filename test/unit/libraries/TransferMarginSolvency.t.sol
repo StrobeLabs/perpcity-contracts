@@ -124,8 +124,8 @@ contract TransferMarginSolvencyTest is Defaults {
 
     // Helpers
 
-    /// @dev Small USDC-atom claims deliberately expose the extra ceiling: combined pays 40, split pays 39.
-    /// Both paths begin with recognized debt; there is no claim about ordering before loss recognition.
+    /// @dev The combined claim pays 40 USDC atoms. Two claims pay 39 because each payout rounds its haircut up.
+    /// Both paths start with recognized debt.
     function _assertSplitPayouts(bool queue) internal {
         harness.seed(50, 100);
         deal(USDC, address(harness), 100);

@@ -168,13 +168,13 @@ contract AdminTest is Base {
         Perp fresh = createPerp(modules);
         openMaker(fresh, maker1Params());
         assertEq(
-            address(fresh.protocolFeeManager()), address(protocolFeeManager), "factory supplies canonical provenance"
+            address(fresh.protocolFeeManager()), address(protocolFeeManager), "market uses the factory's fee manager"
         );
-        assertEq(fresh.protocolFee(), MAX_PROTOCOL_FEE, "new market snapshots the current canonical rate");
+        assertEq(fresh.protocolFee(), MAX_PROTOCOL_FEE, "new market caches the manager's current fee");
         _assertCachedProtocolFeeExecution(fresh, uint24(MAX_PROTOCOL_FEE));
 
         skip(1 hours);
-        assertGt(perp.previewPosition(posIds.taker1).pendingUtil, 0, "sync occurs with unclosed economics");
+        assertGt(perp.previewPosition(posIds.taker1).pendingUtil, 0, "position has pending utilization before sync");
         bytes32 before = _protocolSyncState();
         vm.expectEmit(address(perp));
         emit IPerp.ProtocolFeeSynced(MAX_PROTOCOL_FEE);

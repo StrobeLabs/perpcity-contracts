@@ -1047,7 +1047,8 @@ contract LiquidateMakerTest is Base {
     }
 }
 
-/// @dev Gross liquidation quotes remain distinct from haircut-adjusted controller claims.
+/// @dev The liquidation event reports the gross reward.
+/// Controller claims contain the payout after the debt haircut.
 contract LiquidateMakerPreviewTest is Base {
     using FixedPointMathLib for *;
     using SafeTransferLib for address;

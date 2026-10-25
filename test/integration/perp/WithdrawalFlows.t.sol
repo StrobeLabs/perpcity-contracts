@@ -106,7 +106,7 @@ contract WithdrawalFlowsTest is Base {
         assertEq(recipient, users.feeRecipient);
     }
 
-    /// @dev Historical claims retain their custody and release rights across replacement and disabled routing.
+    /// @dev Old controllers keep their claims and USDC after rotation or disabled routing.
     function test_setWithdrawalController_RotatesWithoutMigratingClaims() public {
         uint256 walletBefore = USDC.balanceOf(users.taker1);
         uint256 perpBefore = USDC.balanceOf(address(perp));
@@ -170,7 +170,7 @@ contract WithdrawalFlowsTest is Base {
         );
         assertEq(USDC.balanceOf(users.perpOwner), ownerBefore + 3 * WITHDRAWAL / 4);
 
-        // A rejected later rotation cannot disturb the active route or any historical escrow.
+        // A rejected rotation leaves the current controller and old claims unchanged.
         vm.prank(address(governor));
         perp.abdicate(perp.setWithdrawalController.selector);
         bytes32 stateC = _controllerState(c);
@@ -182,7 +182,8 @@ contract WithdrawalFlowsTest is Base {
         assertEq(_controllerState(b), stateB);
         assertEq(_controllerState(c), stateC);
 
-        // Each controller applies its own window; releasing old escrow never touches current custody.
+        // Each controller uses its own challenge window.
+        // Releasing an old claim leaves the current controller's USDC unchanged.
         skip(a.challengeWindow());
         vm.expectRevert(Errors.ClaimIsPaused.selector);
         a.release(1);
@@ -216,7 +217,7 @@ contract WithdrawalFlowsTest is Base {
         Claim memory expected = _claim(controller);
         _setController(address(0));
 
-        // The old holder's vested claim survives a funded takeover by another position owner.
+        // A backstop changes the position owner but keeps the old payout recipient.
         moveIndexAndSettle(perp, INITIAL_INDEX / 2, 1 days);
         assertTrue(perp.previewPosition(posIds.taker1).backstoppable);
         uint256 payerBefore = USDC.balanceOf(users.backstopper);

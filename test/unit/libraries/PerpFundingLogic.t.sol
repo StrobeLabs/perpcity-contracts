@@ -83,7 +83,7 @@ contract PerpFundingLogicTest is Test {
 
     // Helpers
 
-    /// @dev External boundary lets the test observe the zero-liquidity assertion's panic.
+    /// @dev Exposes accrual as an external call so expectRevert can catch the zero-liquidity panic.
     function accrueWithoutMakers(int256 exposureX96) external pure returns (Cumulatives memory cumls) {
         PerpFundingLogic.accrue(FundingState(exposureX96, 0, 0), cumls, -int256(Q96), uint160(2 * Q96));
     }
