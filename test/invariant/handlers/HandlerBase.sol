@@ -28,7 +28,7 @@ abstract contract HandlerBase is FlowAccounting, StdUtils {
     /// @dev Set when a handler revert's selector is not on that call's allowlist.
     bool internal unexpectedRevert;
     bytes4 internal unexpectedRevertSelector;
-    /// @dev Sticky violation: only new positive ingress is constrained by the cap in effect at admission.
+    /// @dev Keep this flag set after any over-cap deposit or donation succeeds.
     bool internal ingressCapViolation;
 
     /// @dev Impersonated sender for the in-flight handler call. Preconditions assign it; `_call` pranks it.

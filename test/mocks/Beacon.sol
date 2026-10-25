@@ -4,7 +4,7 @@ pragma solidity 0.8.30;
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
 
-/// @dev A live pool observation that changes when a composed action executes its first swap.
+/// @dev Reads the pool price so the index changes after the first swap of a flip.
 contract PoolPriceBeacon is IBeacon {
     IPerp internal immutable market;
 

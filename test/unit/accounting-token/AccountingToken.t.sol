@@ -106,7 +106,7 @@ contract AccountingTokenTest is Base {
         assertFalse(TransientStateLibrary.isUnlocked(POOL_MANAGER));
     }
 
-    /// @dev Exercises initialization inside the actual V4 unlock boundary, including outer rollback.
+    /// @dev Initializes the token during a V4 unlock so a later revert rolls back the whole call.
     function unlockCallback(bytes calldata data) external returns (bytes memory) {
         require(msg.sender == address(POOL_MANAGER));
         (uint8 action, address token) = abi.decode(data, (uint8, address));

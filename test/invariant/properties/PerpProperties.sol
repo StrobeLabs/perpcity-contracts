@@ -83,7 +83,7 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         return perpUsdc == accounted + initialPerpUsdc;
     }
 
-    /// @dev Cap reductions may leave existing TVL above the cap; every accepted positive ingress must fit.
+    /// @dev Check new deposits and donations against the cap. A cap reduction may leave existing TVL above it.
     function property_positiveIngressRespectsTvlCap() internal view returns (bool) {
         return !ingressCapViolation;
     }

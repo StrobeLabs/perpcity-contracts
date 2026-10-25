@@ -344,7 +344,7 @@ contract LpFeeRolloverTest is LpFeeGrowthTestBase {
 
         uint256 initial = vm.snapshotState();
         (uint256[3] memory expected, int256[3] memory expectedFunding, uint256 beforePending) = _rolloverPath();
-        // First cross the global modulus during the swap path; then place the lazy-preview interval at rollover.
+        // Test rollover during swaps and when preview adds pending utilization.
         uint256[2] memory offsets = [type(uint256).max - 1, type(uint256).max - beforePending - 1];
         for (uint256 scenario; scenario < offsets.length; ++scenario) {
             assertTrue(vm.revertToState(initial));
@@ -371,7 +371,7 @@ contract LpFeeRolloverTest is LpFeeGrowthTestBase {
         skip(1 hours);
         perp.touch();
         assertGt(perp.cumulatives().longUtilPaymentsX96, 0, "utilization precedes the reverse crossing");
-        // Retire the long's closing-capacity claim before descending past the range that supplied it.
+        // Close the long before the next swap moves below the range that provides its closing depth.
         AdjustTakerParams memory close = adjustTakerParams(longId, 0, -0.8e6, true);
         close.maxTotalFee = type(uint256).max;
         vm.prank(users.taker1);
@@ -400,7 +400,7 @@ contract LpFeeRolloverTest is LpFeeGrowthTestBase {
                 growth = inside - maker.lastLpFeeGrowthInsideX128;
             }
             assertLt(growth, uint256(1) << 160, "this workload's true growth is below one modulus");
-            // True growth is far below a modulus. Split at Q128 to avoid multiplying a near-modulus value.
+            // Split at Q128 to calculate the reward without a full-precision multiplication helper.
             rewards[i] = (growth / Q128) * maker.liquidity + ((growth % Q128) * maker.liquidity) / Q128;
             funding[i] = previews[i].pendingFunding;
             assertGt(rewards[i], 0, "each maker receives its attributed segments");
@@ -417,7 +417,7 @@ contract LpFeeRolloverTest is LpFeeGrowthTestBase {
     }
 }
 
-/// @dev Seeds only settled historical growth. All subsequent accrual, crossings, preview and settlement are real.
+/// @dev Sets the starting LP fee history. Swaps, accrual, previews and settlement use the market code.
 contract LpFeeRolloverPerp is PerpMock {
     function shiftLpHistory(uint256 offset, uint256[3] calldata makerIds, int24 currentTick) external {
         unchecked {

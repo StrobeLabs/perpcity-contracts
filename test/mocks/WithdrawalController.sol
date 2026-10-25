@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 import {Perp} from "src/Perp.sol";
 
-/// @dev A payout boundary that calls the authorized fee collector again before accepting payment.
+/// @dev Calls fee collection again during a payout to test duplicate collection.
 contract FeeCollectionController {
     Perp internal immutable market;
     bool internal immutable protocol;
