@@ -2,8 +2,36 @@
 pragma solidity 0.8.30;
 
 import {IFees} from "src/interfaces/modules/IFees.sol";
-import {E6} from "src/libraries/Constants.sol";
+import {E6, Q96} from "src/libraries/Constants.sol";
 import {PricePair} from "src/libraries/Structs.sol";
+
+/// @dev Distinguishes spot AMM, spot index and EMA inputs through separately charged fee components.
+contract SnapshotFees is IFees {
+    function fees(uint128, PricePair calldata spots, PricePair calldata emas)
+        external
+        pure
+        returns (uint24, uint24, uint24)
+    {
+        return (_rate(spots.ammPrice), _rate(spots.index), _rate((uint256(emas.ammPrice) + emas.index) / 2));
+    }
+
+    function liqFee() external pure returns (uint24) {
+        return 0;
+    }
+
+    function maxSwapFee() external pure returns (uint256) {
+        return 300_000;
+    }
+
+    function utilFees(uint256, uint256) external pure returns (uint64, uint64) {
+        return (0, 0);
+    }
+
+    function _rate(uint256 price) private pure returns (uint24) {
+        uint256 rate = price * 1000 / Q96;
+        return uint24(rate > 100_000 ? 100_000 : rate);
+    }
+}
 
 contract FlatFees is IFees {
     uint24 internal immutable _creatorFee;

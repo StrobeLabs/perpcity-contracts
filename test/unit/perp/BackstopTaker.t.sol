@@ -113,7 +113,15 @@ contract BackstopTakerTest is Base {
         (uint128 deposit, uint256 required) = _restorationDeposit();
         vm.prank(users.backstopper);
         perp.backstopTaker(posIds.taker1, deposit, users.positionRecipient, EXPIRE_AFTER);
-        assertEq(perp.previewPosition(posIds.taker1).equity, int256(required));
+        PositionPreview memory afterPreview = perp.previewPosition(posIds.taker1);
+        assertEq(afterPreview.equity, int256(required));
+        assertGt(afterPreview.nominalLiqFee, 0);
+        assertTrue(afterPreview.liquidatable, "raw restoration does not reserve the prospective liquidation fee");
+        assertFalse(afterPreview.backstoppable);
+        uint128 amount = fullTakerAmount(posIds.taker1);
+        vm.prank(users.liquidator);
+        perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, amount);
+        assertEq(perp.positionOwner(posIds.taker1), address(0));
     }
 
     function test_backstopTaker_Long() public {
@@ -161,6 +169,7 @@ contract BackstopTakerTest is Base {
         SolvencyState memory solvencyBefore = perp.solvencyState();
         FeeFund memory fundBefore = perp.feeFund();
         bytes memory oiBefore = abi.encode(perp.openInterest());
+        bytes memory economicBefore = abi.encode(perp.capacity(), perp.utilizationBand());
         (uint128 longCloseBefore, uint128 shortCloseBefore) = perp.physicalCloseCapacity();
         (int24 tickBefore, uint160 sqrtBefore, uint256 priceBefore, uint128 liquidityBefore) = perp.poolState();
         uint256 payerBefore = USDC.balanceOf(users.backstopper);
@@ -213,6 +222,7 @@ contract BackstopTakerTest is Base {
         assertEq(USDC.balanceOf(oldHolder), oldHolderBefore);
         assertEq(USDC.balanceOf(address(perp)), perpBefore + BACKSTOP_MARGIN);
         assertEq(abi.encode(perp.openInterest()), oiBefore);
+        assertEq(abi.encode(perp.capacity(), perp.utilizationBand()), economicBefore);
         assertEq(abi.encode(perp.fundingState()), abi.encode(fundingBefore));
         assertEq(perp.solvencyState().totalMargin, solvencyBefore.totalMargin + BACKSTOP_MARGIN - reserve);
         assertEq(perp.solvencyState().badDebt, 0);
@@ -227,5 +237,9 @@ contract BackstopTakerTest is Base {
             abi.encode(tickAfter, sqrtAfter, priceAfter, liquidityAfter),
             abi.encode(tickBefore, sqrtBefore, priceBefore, liquidityBefore)
         );
+        PositionPreview memory afterPreview = perp.previewPosition(posId);
+        assertEq(afterPreview.pendingFunding, 0);
+        assertEq(afterPreview.pendingUtil, 0);
+        assertEq(afterPreview.pendingReserveUtil, 0);
     }
 }

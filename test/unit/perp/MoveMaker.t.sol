@@ -754,6 +754,8 @@ contract MoveMakerTest is Base {
         (uint128 newLiquidity, uint256 newFee0, uint256 newFee1) = StateLibrary.getPositionInfo(
             POOL_MANAGER, perp.poolId(), address(perp), move.tickLower, move.tickUpper, bytes32(newId)
         );
+        assertEq(oldLiquidity, 0, "move or close clears the old salted range");
+        assertEq(newLiquidity, move.liquidity, "destination salted record matches the maker");
         return keccak256(abi.encode(state, oldLiquidity, oldFee0, oldFee1, newLiquidity, newFee0, newFee1));
     }
 }

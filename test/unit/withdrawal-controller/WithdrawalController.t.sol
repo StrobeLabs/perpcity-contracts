@@ -356,15 +356,29 @@ contract WithdrawalControllerTest is Base {
         assertEq(_rateLimit().refillPerSecond, 0);
     }
 
-    function test_release_AfterWindow() public {
+    function test_release_TransferFailureRollsBackThenReleases() public {
         uint256 balanceBefore = USDC.balanceOf(users.taker1);
         _queueAllPayouts();
         _requestAsPerp(users.taker1, CLAIM_AMOUNT);
 
         Claim memory expected = _claim(1);
-        expected.status = ClaimStatus.Completed;
         uint256 controllerBefore = USDC.balanceOf(address(controller));
         skip(CHALLENGE_WINDOW);
+        ExitRateLimit memory bucketBefore = _rateLimit();
+        vm.mockCallRevert(
+            USDC, abi.encodeWithSignature("transfer(address,uint256)", users.taker1, CLAIM_AMOUNT), bytes("")
+        );
+        vm.expectRevert(SafeTransferLib.TransferFailed.selector);
+        controller.release(1);
+        assertEq(abi.encode(_claim(1)), abi.encode(expected));
+        assertEq(controller.totalReserved(), CLAIM_AMOUNT);
+        assertEq(controller.nextClaimId(), 2);
+        assertEq(USDC.balanceOf(address(controller)), controllerBefore);
+        assertEq(USDC.balanceOf(users.taker1), balanceBefore);
+        assertEq(abi.encode(_rateLimit()), abi.encode(bucketBefore));
+        vm.clearMockedCalls();
+
+        expected.status = ClaimStatus.Completed;
         vm.expectEmit(address(controller));
         emit IWithdrawalController.ClaimReleased(1, users.taker1, CLAIM_AMOUNT);
         vm.prank(users.taker1);
@@ -409,7 +423,7 @@ contract WithdrawalControllerTest is Base {
         controller.release(1);
     }
 
-    function test_reduceClaim_PaysRemovedAmountToPerpOwner() public {
+    function test_reduceClaim_TransferFailureRollsBackThenPaysPerpOwner() public {
         uint256 ownerBefore = USDC.balanceOf(users.perpOwner);
         uint256 recipientBefore = USDC.balanceOf(users.taker1);
         _queueAllPayouts();
@@ -417,6 +431,25 @@ contract WithdrawalControllerTest is Base {
 
         vm.prank(users.perpOwner);
         controller.pauseClaim(1);
+        Claim memory beforeFailure = _claim(1);
+        ExitRateLimit memory bucketBefore = _rateLimit();
+        uint256 controllerBefore = USDC.balanceOf(address(controller));
+        vm.mockCallRevert(
+            USDC,
+            abi.encodeWithSignature("transfer(address,uint256)", users.perpOwner, CLAIM_AMOUNT - REDUCED_AMOUNT),
+            bytes("")
+        );
+        vm.expectRevert(SafeTransferLib.TransferFailed.selector);
+        vm.prank(users.perpOwner);
+        controller.reduceClaim(1, REDUCED_AMOUNT, bytes32("evidence"));
+        assertEq(abi.encode(_claim(1)), abi.encode(beforeFailure));
+        assertEq(controller.totalReserved(), CLAIM_AMOUNT);
+        assertEq(controller.nextClaimId(), 2);
+        assertEq(USDC.balanceOf(address(controller)), controllerBefore);
+        assertEq(USDC.balanceOf(users.perpOwner), ownerBefore);
+        assertEq(abi.encode(_rateLimit()), abi.encode(bucketBefore));
+        vm.clearMockedCalls();
+
         vm.prank(users.perpOwner);
         vm.expectEmit(address(controller));
         emit IWithdrawalController.ClaimReduced(1, CLAIM_AMOUNT, REDUCED_AMOUNT, bytes32("evidence"), users.perpOwner);

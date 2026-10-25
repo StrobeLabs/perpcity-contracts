@@ -20,6 +20,7 @@ import {PriceImpact} from "src/modules/PriceImpact.sol";
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
 import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {Store} from "./Store/Store.sol";
 import {ActorManager} from "./handlers/ActorManager.sol";
@@ -117,6 +118,8 @@ abstract contract Setup is Hevm, SwapFeeUtils {
                 FEE_RECIPIENT, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, withdrawalConfig
             )
         );
+        (,, uint24 nativeProtocolFee, uint24 nativeLpFee) = StateLibrary.getSlot0(POOL_MANAGER, perp.poolId());
+        require(nativeProtocolFee == 0 && nativeLpFee == 0, "Setup: native pool fees must be zero");
         controller = WithdrawalController(perp.withdrawalController());
         governor = address(marketGovernor);
 

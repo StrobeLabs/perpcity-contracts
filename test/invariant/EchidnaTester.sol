@@ -21,8 +21,8 @@ contract EchidnaTester is PerpProperties {
         return property_solvency();
     }
 
-    function echidna_accountedTvlWithinCap() public view returns (bool) {
-        return property_accountedTvlWithinCap();
+    function echidna_positiveIngressRespectsTvlCap() public view returns (bool) {
+        return property_positiveIngressRespectsTvlCap();
     }
 
     function echidna_economicCapacityMatchesPositions() public view returns (bool) {
@@ -234,7 +234,7 @@ contract EchidnaPropertiesInvariantTest is Test {
     function invariant_echidnaProperties() public view {
         assertEq(tester.unexpectedSelector(), bytes4(0), "unexpected revert selector");
         assertTrue(tester.echidna_solvency(), "solvency");
-        assertTrue(tester.echidna_accountedTvlWithinCap(), "accountedTvlWithinCap");
+        assertTrue(tester.echidna_positiveIngressRespectsTvlCap(), "positiveIngressRespectsTvlCap");
         assertTrue(tester.echidna_economicCapacityMatchesPositions(), "economicCapacityMatchesPositions");
         assertTrue(tester.echidna_physicalCapacityGeqOi(), "physicalCapacityGeqOi");
         assertTrue(tester.echidna_physicalLedgerMatchesLiveReference(), "physicalLedgerMatchesLiveReference");

@@ -7,7 +7,7 @@ import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
-import {MIN_OPENING_MARGIN, Q96, USDC} from "src/libraries/Constants.sol";
+import {E6, MIN_OPENING_MARGIN, Q96, USDC} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
 import {
@@ -265,6 +265,32 @@ contract AdjustTakerTest is Base {
         vm.expectRevert(Errors.MarginRatioTooLow.selector);
         vm.prank(users.taker1);
         perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, -0.01e6));
+    }
+
+    function test_adjustTaker_Reverts_SmallerFlipCannotUseRepairException() public {
+        SettableMarginRatios ratios = installSettableMarginRatios();
+        PositionPreview memory before = perp.previewPosition(posIds.taker1);
+        int256 oldSize = perp.positions(posIds.taker1).delta.amount0();
+        int256 delta = -oldSize * 7 / 4;
+        uint256 snapshot = vm.snapshotState();
+        vm.prank(users.taker1);
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, delta));
+        PositionPreview memory afterFlip = perp.previewPosition(posIds.taker1);
+        assertLt(perp.positions(posIds.taker1).delta.amount0(), 0);
+        assertLt(perp.positions(posIds.taker1).delta.amount0().abs(), uint256(oldSize));
+        assertGe(
+            afterFlip.equity * int256(before.value),
+            before.equity * int256(afterFlip.value),
+            "smaller opposite exposure improves full-equity health"
+        );
+        int256 admission = afterFlip.settledMargin + (afterFlip.unrealizedPnl < 0 ? afterFlip.unrealizedPnl : int256(0));
+        assertGt(admission, 0);
+        uint24 liveInitial = uint24(uint256(admission).fullMulDiv(E6, afterFlip.value) + 1);
+        vm.revertToState(snapshot);
+        ratios.setTakerMarginRatios(liveInitial, TAKER_LIQ_RATIO, TAKER_BACKSTOP_RATIO);
+        vm.expectRevert(Errors.MarginRatioTooLow.selector);
+        vm.prank(users.taker1);
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, delta));
     }
 
     // Happy paths

@@ -5,6 +5,7 @@ import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
 import {MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, ONE_DAY, Q128, Q192, Q96, WAD} from "src/libraries/Constants.sol";
 import {SignedFixedPointMathLib} from "src/libraries/SignedFixedPointMathLib.sol";
+import {Errors} from "src/libraries/Errors.sol";
 import {
     Capacity,
     Cumulatives,
@@ -23,7 +24,7 @@ import {PriceImpact} from "src/modules/PriceImpact.sol";
 import {Pricing} from "src/modules/Pricing.sol";
 
 import {Base} from "../../Base.sol";
-import {FixedBeacon, ToggleBeacon} from "../../mocks/Beacon.sol";
+import {FixedBeacon, RevertingBeacon, ToggleBeacon} from "../../mocks/Beacon.sol";
 import {PerpMock} from "../../mocks/PerpMock.sol";
 import {TakerActionExpected} from "../../utils/TakerActionExpected.sol";
 import {UtilizationReference} from "../../utils/UtilizationReference.sol";
@@ -253,6 +254,47 @@ contract AccrueTest is Base {
         assertEq(address(perp.modules().marginRatios), address(next));
     }
 
+    function test_setEmaWindow_PreservesPendingEconomicsAndUsesNewWindowProspectively() public {
+        _prepareSetterAccrual();
+        _assertAccrual(1 hours, FUNDING_RATE, abi.encodeCall(perp.setEmaWindow, (uint24(2 * EMA_WINDOW))));
+        assertEq(perp.emaWindow(), 2 * EMA_WINDOW);
+        _assertTouch(2 hours, FUNDING_RATE);
+    }
+
+    function test_configurationBoundary_FailedRefreshRollsBackPendingEconomics() public {
+        _prepareSetterAccrual();
+        skip(1 hours);
+        _assertPendingEconomics();
+        SettableFunding nextFunding = new SettableFunding();
+        bytes[] memory calls = new bytes[](7);
+        calls[0] = abi.encodeCall(perp.setFeesModule, (new AccrualFees()));
+        calls[1] = abi.encodeCall(perp.setFundingModule, (nextFunding));
+        calls[2] = abi.encodeCall(perp.setMarginRatiosModule, (new SettableMarginRatios()));
+        calls[3] = abi.encodeCall(perp.setPriceImpactModule, (new PriceImpact(users.owner, 0)));
+        calls[4] = abi.encodeCall(perp.setPricingModule, (new Pricing(users.owner, 0)));
+        calls[5] = abi.encodeCall(perp.setEmaWindow, (uint24(2 * EMA_WINDOW)));
+        calls[6] = abi.encodeCall(perp.setBeacon, (new FixedBeacon(NEW_BEACON_INDEX)));
+        bytes32 before = _boundaryState();
+        bytes memory failure = abi.encodeWithSignature("RefreshFailed()");
+        for (uint256 i; i < calls.length; ++i) {
+            address funding = i == 1 ? address(nextFunding) : address(fixedFunding);
+            vm.mockCallRevert(funding, abi.encodeWithSelector(IFunding.funding.selector), failure);
+            vm.prank(i == 5 ? users.perpOwner : address(governor));
+            (bool ok, bytes memory error) = address(perp).call(calls[i]);
+            assertFalse(ok, "late refresh failure must propagate");
+            assertEq(error, failure, "the intended refresh failure is reached");
+            vm.clearMockedCalls();
+            assertEq(_boundaryState(), before, "failed boundary restores configuration and all pending economics");
+        }
+
+        RevertingBeacon unreadable = new RevertingBeacon();
+        vm.prank(address(governor));
+        (bool incomingOk, bytes memory incomingError) = address(perp).call(abi.encodeCall(perp.setBeacon, (unreadable)));
+        assertFalse(incomingOk, "incoming beacon validation must fail");
+        assertEq(incomingError, abi.encodeWithSelector(Errors.BeaconIndexUnreadable.selector));
+        assertEq(_boundaryState(), before, "failed incoming read cannot close the outgoing epoch");
+    }
+
     // Helpers
 
     function _openMaker1AndTakers() internal {
@@ -274,10 +316,12 @@ contract AccrueTest is Base {
     }
 
     function _applyAccrual(bytes memory setterCall, TouchExpected memory e) internal {
+        bytes32 history = _positionHistory();
+        bytes32 pending = _pendingEconomics();
         if (setterCall.length == 0) {
             perp.touch();
         } else {
-            vm.prank(address(governor));
+            vm.prank(bytes4(setterCall) == perp.setEmaWindow.selector ? users.perpOwner : address(governor));
             (bool ok, bytes memory error) = address(perp).call(setterCall);
             if (!ok) assembly ("memory-safe") { revert(add(error, 32), mload(error)) }
         }
@@ -286,6 +330,8 @@ contract AccrueTest is Base {
         assertEq(abi.encode(PerpMock(address(perp)).emas()), abi.encode(e.emas));
         assertEq(abi.encode(perp.utilizationBand()), abi.encode(e.band));
         assertEq(abi.encode(perp.capacity()), abi.encode(e.capacity));
+        assertEq(_positionHistory(), history, "refresh cannot reset position checkpoints or earned history");
+        assertEq(_pendingEconomics(), pending, "previewed obligations survive the boundary exactly");
     }
 
     /// @dev Computes the accrual and refresh after `elapsed`, warps there, and expects the events of the next call.
@@ -340,7 +386,7 @@ contract AccrueTest is Base {
             + e.shortReward.fullMulDiv(Q128, fs.makerLiquidity);
         }
         if (elapsed != 0) {
-            uint256 alpha = uint256(FixedPointMathLib.expWad(-int256(elapsed.divWad(EMA_WINDOW))));
+            uint256 alpha = uint256(FixedPointMathLib.expWad(-int256(elapsed.divWad(perp.emaWindow()))));
             e.emas.ammPrice = uint128((e.emas.ammPrice * alpha + amm * (WAD - alpha)) / WAD);
             e.emas.index = uint128((e.emas.index * alpha + e.index * (WAD - alpha)) / WAD);
         }
@@ -401,6 +447,52 @@ contract AccrueTest is Base {
         fixedFunding.setRate(FUNDING_RATE);
         fixedFees.setRates(LONG_UTIL_FEE, SHORT_UTIL_FEE);
         perp.touch();
+    }
+
+    function _positionHistory() internal view returns (bytes32) {
+        return keccak256(
+            abi.encode(
+                perp.positions(posIds.maker1),
+                perp.makerDetails(posIds.maker1),
+                perp.positions(posIds.taker1),
+                perp.takerDetails(posIds.taker1),
+                perp.positions(posIds.taker2),
+                perp.takerDetails(posIds.taker2)
+            )
+        );
+    }
+
+    function _pendingEconomics() internal view returns (bytes32) {
+        uint256[3] memory ids = [posIds.maker1, posIds.taker1, posIds.taker2];
+        bytes memory pending;
+        for (uint256 i; i < ids.length; ++i) {
+            if (ids[i] == 0) continue;
+            PositionPreview memory p = perp.previewPosition(ids[i]);
+            pending = abi.encode(
+                pending, p.pendingLpFees, p.pendingFunding, p.pendingUtil, p.pendingReserveUtil, p.settledMargin
+            );
+        }
+        return keccak256(pending);
+    }
+
+    function _boundaryState() internal view returns (bytes32) {
+        return keccak256(
+            abi.encode(
+                perp.modules(),
+                perp.emaWindow(),
+                perp.cumulatives(),
+                perp.rates(),
+                PerpMock(address(perp)).emas(),
+                perp.utilizationBand(),
+                perp.capacity(),
+                perp.openInterest(),
+                perp.fundingState(),
+                perp.feeFund(),
+                perp.solvencyState(),
+                _positionHistory(),
+                _pendingEconomics()
+            )
+        );
     }
 }
 
@@ -485,6 +577,103 @@ contract BeaconRecoveryAccrueTest is Base {
         assertEq(abi.encode(perp.cumulatives()), abi.encode(settled), "same timestamp cannot charge an old epoch again");
         assertEq(abi.encode(PerpMock(address(perp)).emas()), abi.encode(emas));
         assertEq(abi.encode(perp.rates()), abi.encode(rates));
+    }
+
+    function test_setBeacon_ConsecutiveReadableEpochsSampleUpdatedOutgoingObservation() public {
+        _installFunding(new IndexAndEmaFunding());
+        AccrualFees fees = new AccrualFees();
+        fees.setRates(0.01e18, 0.02e18);
+        vm.prank(address(governor));
+        perp.setFeesModule(fees);
+        openMaker1();
+        openTaker1();
+        openTaker2();
+        Rates memory a = perp.rates();
+        Cumulatives memory before = perp.cumulatives();
+        uint256 elapsedA = 2 hours;
+        skip(elapsedA);
+        FixedBeacon b = new FixedBeacon(NEW_BEACON_INDEX);
+        vm.prank(address(governor));
+        perp.setBeacon(b);
+        Rates memory cachedB = perp.rates();
+        PricePair memory emasB = PerpMock(address(perp)).emas();
+        uint256 observedB = INITIAL_INDEX * 6 / 5;
+        b.setIndex(observedB);
+        uint256 elapsedB = 4 hours;
+        skip(elapsedB);
+        PositionPreview memory makerClaim = perp.previewPosition(posIds.maker1);
+        PositionPreview memory longClaim = perp.previewPosition(posIds.taker1);
+        PositionPreview memory shortClaim = perp.previewPosition(posIds.taker2);
+        assertGt(makerClaim.pendingLpFees, 0, "readable A earned maker rewards");
+        assertGt(longClaim.pendingUtil, 0);
+        assertGt(shortClaim.pendingUtil, longClaim.pendingUtil);
+        assertNotEq(longClaim.pendingFunding, 0);
+        assertNotEq(shortClaim.pendingFunding, 0);
+        bytes memory checkpoints = abi.encode(
+            perp.positions(posIds.maker1),
+            perp.makerDetails(posIds.maker1),
+            perp.positions(posIds.taker1),
+            perp.takerDetails(posIds.taker1),
+            perp.positions(posIds.taker2),
+            perp.takerDetails(posIds.taker2)
+        );
+        uint256 indexC = INITIAL_INDEX * 9 / 10;
+        IBeacon c = new FixedBeacon(indexC);
+        vm.prank(address(governor));
+        perp.setBeacon(c);
+
+        Cumulatives memory settledCumls = perp.cumulatives();
+        assertEq(
+            settledCumls.fundingX96,
+            before.fundingX96 + _fundingAccrued(a.fundingPerDay, elapsedA)
+                + _fundingAccrued(cachedB.fundingPerDay, elapsedB),
+            "each readable epoch closes its own cached funding"
+        );
+        assertEq(
+            settledCumls.longUtilPaymentsX96,
+            before.longUtilPaymentsX96 + _utilAccrued(a, elapsedA, true) + _utilAccrued(cachedB, elapsedB, true)
+        );
+        assertEq(
+            settledCumls.shortUtilPaymentsX96,
+            before.shortUtilPaymentsX96 + _utilAccrued(a, elapsedA, false) + _utilAccrued(cachedB, elapsedB, false)
+        );
+        uint256 alpha = uint256(FixedPointMathLib.expWad(-int256(elapsedB * WAD / EMA_WINDOW)));
+        uint256 indexEma = (INITIAL_INDEX * alpha + observedB * (WAD - alpha)) / WAD;
+        assertEq(PerpMock(address(perp)).emas().index, indexEma, "sample updated B, not its installation value or C");
+        (,, uint256 amm,) = perp.poolState();
+        uint256 ammEma = (emasB.ammPrice * alpha + amm * (WAD - alpha)) / WAD;
+        assertEq(PerpMock(address(perp)).emas().ammPrice, ammEma);
+        uint256 premium = FixedPointMathLib.min(indexEma - ammEma, indexC * MAX_PREMIUM_RATIO / WAD);
+        assertEq(perp.rates().lastMark, indexC - premium, "incoming C spot uses the outgoing boundary EMA");
+        assertEq(perp.rates().fundingPerDay, _indexAndEmaRate(indexC / Q96, indexEma / Q96));
+        assertEq(
+            abi.encode(
+                perp.positions(posIds.maker1),
+                perp.makerDetails(posIds.maker1),
+                perp.positions(posIds.taker1),
+                perp.takerDetails(posIds.taker1),
+                perp.positions(posIds.taker2),
+                perp.takerDetails(posIds.taker2)
+            ),
+            checkpoints,
+            "handover cannot rebase earned position history"
+        );
+        PositionPreview memory makerAfter = perp.previewPosition(posIds.maker1);
+        PositionPreview memory longAfter = perp.previewPosition(posIds.taker1);
+        PositionPreview memory shortAfter = perp.previewPosition(posIds.taker2);
+        assertEq(makerAfter.pendingLpFees, makerClaim.pendingLpFees);
+        assertEq(makerAfter.pendingFunding, makerClaim.pendingFunding);
+        assertEq(longAfter.pendingFunding, longClaim.pendingFunding);
+        assertEq(longAfter.pendingUtil, longClaim.pendingUtil);
+        assertEq(longAfter.pendingReserveUtil, longClaim.pendingReserveUtil);
+        assertEq(shortAfter.pendingFunding, shortClaim.pendingFunding);
+        assertEq(shortAfter.pendingUtil, shortClaim.pendingUtil);
+        assertEq(shortAfter.pendingReserveUtil, shortClaim.pendingReserveUtil);
+
+        bytes memory settled = abi.encode(settledCumls, perp.rates(), PerpMock(address(perp)).emas(), perp.capacity());
+        vm.prank(address(governor));
+        perp.setBeacon(c);
+        assertEq(abi.encode(perp.cumulatives(), perp.rates(), PerpMock(address(perp)).emas(), perp.capacity()), settled);
     }
 
     function test_setBeacon_UnreadableCurrent_SameBlockKeepsEmas() public {
@@ -587,6 +776,11 @@ contract BeaconRecoveryAccrueTest is Base {
     function _fundingAccrued(int88 rate, uint256 dt) internal pure returns (int256) {
         uint256 dtDays = dt * Q96 / ONE_DAY;
         return int256(rate) * int256(dtDays) / int256(WAD);
+    }
+
+    function _utilAccrued(Rates memory cached, uint256 dt, bool long) internal pure returns (uint256) {
+        uint256 markedDays = (dt * Q96 / ONE_DAY) * cached.lastMark / Q96;
+        return markedDays * (long ? cached.longUtilFeePerDay : cached.shortUtilFeePerDay) / WAD;
     }
 
     /// @dev The rate `IndexAndEmaFunding` reports for a spot index and an index EMA, both in whole dollars.

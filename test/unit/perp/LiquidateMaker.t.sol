@@ -2,11 +2,13 @@
 pragma solidity 0.8.30;
 
 import {IPerp} from "src/interfaces/IPerp.sol";
+import {IWithdrawalController} from "src/interfaces/IWithdrawalController.sol";
 import {PerpMock} from "../../mocks/PerpMock.sol";
 import {PerpFundingLogic} from "src/libraries/PerpFundingLogic.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
 import {Base} from "../../Base.sol";
 import {Perp} from "src/Perp.sol";
+import {WithdrawalController} from "src/WithdrawalController.sol";
 
 import {E6, INT_Q96, MAX_INDEX_X96, Q96, USDC} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
@@ -1026,5 +1028,116 @@ contract LiquidateMakerTest is Base {
         (, uint24 liqMr,) = _perp.modules().marginRatios.takerMarginRatios();
         expected.buffer = value.fullMulDivUp(liqMr, E6);
         expected.fee = PerpLogic.capLiqFee(pv.nominalLiqFee, pv.settledMargin + pnl - int256(expected.buffer));
+    }
+}
+
+/// @dev Gross liquidation quotes remain distinct from haircut-adjusted controller claims.
+contract LiquidateMakerPreviewTest is Base {
+    using FixedPointMathLib for *;
+    using SafeTransferLib for address;
+
+    struct EscrowedCloseExpected {
+        SolvencyState solvency;
+        uint128 liquidity;
+        uint256 gross;
+        uint256 ownerGross;
+        uint256 ownerHaircut;
+        uint256 ownerNet;
+        uint256 debtAfterOwner;
+        uint256 rewardHaircut;
+        uint256 rewardNet;
+        uint256 ownerBefore;
+        uint256 recipientBefore;
+        uint256 perpBefore;
+    }
+
+    function setUp() public override {
+        super.setUp();
+        FlatFees highFees = new FlatFees(C_FEE, INS_FEE, LP_FEE, 0.01e18, 0.01e18, 1e6);
+        vm.label(address(highFees), "HighLiquidationFees");
+        vm.prank(address(governor));
+        perp.setFeesModule(highFees);
+    }
+
+    function test_liquidateMaker_TrueClose_PreviewQuotesGrossBeforeHaircutAndEscrow() public {
+        Perp targetPerp = perp;
+        {
+            openMaker(targetPerp, maker1Params());
+            openMaker(targetPerp, maker2Params());
+            uint256 thinId = openTaker(targetPerp, taker1Params());
+            moveIndexAndSettle(targetPerp, INITIAL_INDEX / 2, 1 days);
+            uint128 thinAmount = fullTakerAmount(targetPerp, thinId);
+            vm.prank(users.liquidator);
+            targetPerp.liquidateTaker(thinId, users.liquidationFeeRecipient, thinAmount);
+            assertGt(targetPerp.solvencyState().badDebt, 0, "a real close establishes debt");
+            updateBeacon(INITIAL_INDEX);
+            targetPerp.touch();
+        }
+        uint256 id = openMaker(targetPerp, flatMakerParams());
+        EscrowedCloseExpected memory e;
+        {
+            PositionPreview memory pv = targetPerp.previewPosition(id);
+            Maker memory maker = targetPerp.makerDetails(id);
+            (, uint160 sqrtPrice,,) = targetPerp.poolState();
+            BalanceDelta closingDelta = targetPerp.positions(id).delta
+                + removeLiquidityDelta(maker.tickLower, maker.tickUpper, maker.liquidity, sqrtPrice);
+            assertEq(closingDelta.amount0(), 0, "true close has no valuation allowance");
+            assertTrue(pv.liquidatable);
+            e.liquidity = maker.liquidity;
+            e.gross = pv.payableLiqFee;
+            e.ownerGross = uint256(pv.equity) - e.gross;
+        }
+        e.solvency = targetPerp.solvencyState();
+        e.ownerHaircut = e.ownerGross
+            .fullMulDivUp(e.solvency.badDebt, uint256(e.solvency.totalMargin) + e.solvency.badDebt)
+            .min(e.solvency.badDebt);
+        e.ownerNet = e.ownerGross - e.ownerHaircut;
+        e.debtAfterOwner = e.solvency.badDebt - e.ownerHaircut;
+        e.rewardHaircut = e.gross
+            .fullMulDivUp(e.debtAfterOwner, uint256(e.solvency.totalMargin) - e.ownerNet + e.debtAfterOwner)
+            .min(e.debtAfterOwner);
+        e.rewardNet = e.gross - e.rewardHaircut;
+        assertGt(e.ownerNet, 0);
+        assertGt(e.rewardNet, 0);
+        assertGt(e.rewardHaircut, 0, "gross reward and queued amount must differ");
+        WithdrawalController escrow = WithdrawalController(targetPerp.withdrawalController());
+        vm.prank(users.perpOwner);
+        escrow.lowerRateLimit(0, 0);
+        e.ownerBefore = USDC.balanceOf(users.maker1);
+        e.recipientBefore = USDC.balanceOf(users.liquidationFeeRecipient);
+        e.perpBefore = USDC.balanceOf(address(targetPerp));
+        vm.expectEmit(address(targetPerp));
+        emit IPerp.LossSocialized(e.ownerGross, e.ownerHaircut, uint128(e.debtAfterOwner));
+        vm.expectEmit(address(escrow));
+        emit IWithdrawalController.ClaimCreated(1, users.maker1, uint128(e.ownerNet));
+        vm.expectEmit(address(targetPerp));
+        emit IPerp.MakerLiquidated(id, users.liquidationFeeRecipient, e.liquidity, e.gross);
+        vm.expectEmit(address(targetPerp));
+        emit IPerp.LossSocialized(e.gross, e.rewardHaircut, uint128(e.debtAfterOwner - e.rewardHaircut));
+        vm.expectEmit(address(escrow));
+        emit IWithdrawalController.ClaimCreated(2, users.liquidationFeeRecipient, uint128(e.rewardNet));
+        vm.prank(users.liquidator);
+        targetPerp.liquidateMaker(id, users.liquidationFeeRecipient, e.liquidity);
+
+        {
+            (uint128 original, uint128 current, address recipient,,,) = escrow.claims(1);
+            assertEq(original, e.ownerNet);
+            assertEq(current, e.ownerNet);
+            assertEq(recipient, users.maker1);
+        }
+        {
+            (uint128 original, uint128 current, address recipient,,,) = escrow.claims(2);
+            assertEq(original, e.rewardNet);
+            assertEq(current, e.rewardNet);
+            assertEq(recipient, users.liquidationFeeRecipient);
+        }
+        assertEq(escrow.totalReserved(), e.ownerNet + e.rewardNet);
+        assertEq(USDC.balanceOf(address(escrow)), e.ownerNet + e.rewardNet);
+        assertEq(USDC.balanceOf(address(targetPerp)), e.perpBefore - e.ownerNet - e.rewardNet);
+        assertEq(USDC.balanceOf(users.maker1), e.ownerBefore);
+        assertEq(USDC.balanceOf(users.liquidationFeeRecipient), e.recipientBefore);
+        assertEq(targetPerp.solvencyState().badDebt, e.debtAfterOwner - e.rewardHaircut);
+        assertEq(targetPerp.solvencyState().totalMargin, uint256(e.solvency.totalMargin) - e.ownerNet - e.rewardNet);
+        assertEq(targetPerp.positionOwner(id), address(0));
     }
 }

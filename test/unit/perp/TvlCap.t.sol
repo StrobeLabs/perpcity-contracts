@@ -149,14 +149,16 @@ contract TvlCapTest is Base {
         assertEq(perp.accountedTvl(), perp.tvlCap(), "market filled exactly to the cap");
     }
 
-    function test_adjustTaker_WithdrawalUnaffectedAtCap() public {
-        _lowerCapTo(perp.accountedTvl() - 1); // cap is already exceeded
+    function test_lowerTvlCap_BelowExistingTvlRejectsIngressAndAllowsExit() public {
+        _lowerCapTo(perp.accountedTvl() / 2);
+        _assertIngressBlockedAndExitAvailable();
+    }
 
-        uint256 balanceBefore = USDC.balanceOf(users.taker1);
-        uint128 withdrawal = 1e6;
-        vm.prank(users.taker1);
-        perp.adjustTaker(takerMarginParams(posIds.taker1, -int128(withdrawal)));
-        assertEq(USDC.balanceOf(users.taker1), balanceBefore + withdrawal, "withdrawal unaffected at the cap");
+    function test_setTvlCap_BelowExistingTvlRejectsIngressAndAllowsExit() public {
+        uint256 newCap = perp.accountedTvl() / 2;
+        vm.prank(address(governor));
+        perp.setTvlCap(newCap);
+        _assertIngressBlockedAndExitAvailable();
     }
 
     function test_createPerp_StartsUncapped() public {
@@ -165,6 +167,36 @@ contract TvlCapTest is Base {
     }
 
     // Helpers
+
+    function _assertIngressBlockedAndExitAvailable() internal {
+        uint256 tvlBefore = perp.accountedTvl();
+        uint256 custodyBefore = USDC.balanceOf(address(perp));
+        uint256 walletBefore = USDC.balanceOf(users.taker1);
+        bytes memory stateBefore = abi.encode(
+            perp.positions(posIds.taker1), perp.solvencyState(), perp.feeFund(), perp.cumulatives(), perp.rates()
+        );
+        assertGt(tvlBefore, perp.tvlCap());
+
+        vm.prank(users.taker1);
+        vm.expectRevert(Errors.TvlCapExceeded.selector);
+        perp.adjustTaker(takerMarginParams(posIds.taker1, 1));
+        assertEq(
+            abi.encode(
+                perp.positions(posIds.taker1), perp.solvencyState(), perp.feeFund(), perp.cumulatives(), perp.rates()
+            ),
+            stateBefore,
+            "rejected ingress preserves the books"
+        );
+        assertEq(USDC.balanceOf(address(perp)), custodyBefore);
+        assertEq(USDC.balanceOf(users.taker1), walletBefore);
+
+        vm.prank(users.taker1);
+        perp.adjustTaker(takerMarginParams(posIds.taker1, -1e6));
+        assertEq(USDC.balanceOf(users.taker1), walletBefore + 1e6);
+        assertEq(USDC.balanceOf(address(perp)), custodyBefore - 1e6);
+        assertEq(perp.accountedTvl(), tvlBefore - 1e6);
+        assertGt(perp.accountedTvl(), perp.tvlCap(), "exit succeeds while still above the cap");
+    }
 
     function _lowerCapTo(uint256 newCap) internal {
         vm.prank(users.perpOwner);

@@ -12,6 +12,7 @@ import {
     MAX_SQRT_PRICE_X96,
     MIN_INDEX_X96,
     MIN_SQRT_PRICE_X96,
+    ONE_DAY,
     Q96,
     TICK_SPACING,
     USDC,
@@ -19,6 +20,7 @@ import {
 } from "src/libraries/Constants.sol";
 import {
     Capacity,
+    Cumulatives,
     OpenInterest,
     Position,
     PositionPreview,
@@ -83,6 +85,35 @@ contract UtilizationTest is UtilizationPerpBase {
         assertEq(perp.capacity().long, expected.long);
         assertEq(perp.capacity().short, expected.short);
         assertGt(perp.capacity().short, 1000 * perp.capacity().long);
+    }
+
+    function test_refresh_CacheMatchesIndependentCapacityAcrossPoolAndBandChanges() public {
+        openTaker1();
+        openTaker2();
+        bytes memory pool = _poolState();
+        UtilizationBand memory bounds = perp.utilizationBand();
+        Capacity memory before = perp.capacity();
+        _adjustMaker(posIds.maker1, 0);
+        assertEq(_poolState(), pool, "margin-only refresh leaves the pool unchanged");
+        assertEq(abi.encode(perp.utilizationBand()), abi.encode(bounds));
+        _assertCachedCapacityAndNextInterval();
+
+        vm.prank(users.taker1);
+        perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, SMALL_DELTA));
+        assertNotEq(_poolState(), pool, "swap changes pool geometry");
+        assertEq(abi.encode(perp.utilizationBand()), abi.encode(bounds), "fixed mark keeps identical band endpoints");
+        assertNotEq(abi.encode(perp.capacity()), abi.encode(before), "same-band pool mutation must rebuild capacity");
+        _assertCachedCapacityAndNextInterval();
+
+        pool = _poolState();
+        before = perp.capacity();
+        vm.prank(users.owner);
+        band.setPriceImpactBound(0.01e18);
+        _adjustMaker(posIds.maker1, 0);
+        assertEq(_poolState(), pool, "band replacement leaves pool geometry unchanged");
+        assertNotEq(abi.encode(perp.utilizationBand()), abi.encode(bounds));
+        assertNotEq(abi.encode(perp.capacity()), abi.encode(before), "changed band must invalidate cached capacity");
+        _assertCachedCapacityAndNextInterval();
     }
 
     function test_previewPosition_RewardsLongClosingLiquidityOnly() public {
@@ -534,6 +565,54 @@ contract UtilizationTest is UtilizationPerpBase {
     }
 
     // Helpers
+
+    function _poolState() internal view returns (bytes memory) {
+        (int24 tick, uint160 price, uint256 amm, uint128 liquidity) = perp.poolState();
+        return abi.encode(tick, price, amm, liquidity);
+    }
+
+    function _assertCachedCapacityAndNextInterval() internal {
+        Capacity memory expectedCap = makerCapacity(perp, perp.makerDetails(posIds.maker1));
+        Capacity memory cap = perp.capacity();
+        // Independent range integration and per-segment traversal can differ by one final whole-base floor.
+        assertApproxEqAbs(cap.long, expectedCap.long, 1, "long cache matches independent range scan");
+        assertApproxEqAbs(cap.short, expectedCap.short, 1, "short cache matches independent range scan");
+        OpenInterest memory oi = perp.openInterest();
+        uint256 longUtil = cap.long == 0 ? E6 : (uint256(oi.long) * E6 / cap.long).min(E6);
+        uint256 shortUtil = cap.short == 0 ? E6 : (uint256(oi.short) * E6 / cap.short).min(E6);
+        Rates memory rates = perp.rates();
+        assertEq(rates.longUtilFeePerDay, longUtil * 1e12, "unit-slope curve uses post-state long capacity");
+        assertEq(rates.shortUtilFeePerDay, shortUtil * 1e12, "unit-slope curve uses post-state short capacity");
+
+        uint256 snapshot = vm.snapshotState();
+        Cumulatives memory before = perp.cumulatives();
+        uint256 markedDays = (1 hours * Q96 / ONE_DAY).fullMulDiv(rates.lastMark, Q96);
+        uint256 longFee = markedDays.mulWad(rates.longUtilFeePerDay);
+        uint256 shortFee = markedDays.mulWad(rates.shortUtilFeePerDay);
+        skip(1 hours);
+        PositionPreview memory long = perp.previewPosition(posIds.taker1);
+        PositionPreview memory short = perp.previewPosition(posIds.taker2);
+        assertEq(
+            long.pendingUtil,
+            uint256(uint128(perp.positions(posIds.taker1).delta.amount0()))
+                .fullMulDivUp(
+                    before.longUtilPaymentsX96 + longFee - perp.takerDetails(posIds.taker1).lastUtilPaymentsX96, Q96
+                )
+        );
+        assertEq(
+            short.pendingUtil,
+            uint256(-int256(perp.positions(posIds.taker2).delta.amount0()))
+                .fullMulDivUp(
+                    before.shortUtilPaymentsX96 + shortFee - perp.takerDetails(posIds.taker2).lastUtilPaymentsX96, Q96
+                )
+        );
+        perp.touch();
+        assertEq(perp.cumulatives().longUtilPaymentsX96, before.longUtilPaymentsX96 + longFee);
+        assertEq(perp.cumulatives().shortUtilPaymentsX96, before.shortUtilPaymentsX96 + shortFee);
+        assertEq(abi.encode(perp.previewPosition(posIds.taker1)), abi.encode(long));
+        assertEq(abi.encode(perp.previewPosition(posIds.taker2)), abi.encode(short));
+        vm.revertToState(snapshot);
+    }
 
     /// @dev Settles a taker's pending utilization and reserve without trading.
     function _settleTaker(address holder, uint256 posId) internal {
