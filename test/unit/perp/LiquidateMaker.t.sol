@@ -805,13 +805,9 @@ contract LiquidateMakerTest is Base {
         vm.expectEmit(address(perp));
         emit IPerp.BadDebtAccounted(1, 0, feesBefore.insurance, before.badDebt + 1);
         vm.expectEmit(address(perp));
-        emit IPerp.MarginTransferred(0, before.totalMargin);
-        vm.expectEmit(address(perp));
         emit IPerp.MakerClosed(id, users.maker1, 0, 0, 0, 0, toBalanceDelta(0, -1), 0, 0, 0, MakerFunding(0, 0));
         vm.expectEmit(address(perp));
         emit IPerp.MakerLiquidated(id, users.liquidationFeeRecipient, FLAT_LIQUIDITY, 0);
-        vm.expectEmit(address(perp));
-        emit IPerp.MarginTransferred(0, before.totalMargin);
         vm.expectEmit(address(perp));
         emit IPerp.PositionOwnerUpdated(id, users.maker1, address(0));
         vm.prank(users.liquidator);

@@ -967,11 +967,12 @@ library PerpLogic {
 
     /// @dev Transfers a signed margin amount and updates active collateral, applying any outgoing bad-debt haircut.
     function transferMargin(PerpStorage storage s, int128 marginDelta, address to) internal {
+        if (marginDelta == 0) return;
         if (marginDelta > 0) {
             _checkTvlCap(s, marginDelta.abs());
             USDC.safeTransferFrom(msg.sender, address(this), marginDelta.abs());
             s.solvencyState.totalMargin += uint128(marginDelta);
-        } else if (marginDelta < 0) {
+        } else {
             // Payouts are socialized while bad debt exists: the recipient gets the post-haircut
             // amount and the haircut extinguishes bad debt. Only the USDC that actually left the
             // pool exits totalMargin; the retained haircut still backs claims counted there.

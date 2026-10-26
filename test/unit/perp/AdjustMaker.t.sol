@@ -638,8 +638,6 @@ contract AdjustMakerTest is Base {
         uint256 perpBalance = USDC.balanceOf(address(perp));
         uint128 total = perp.solvencyState().totalMargin;
         vm.expectEmit(address(perp));
-        emit IPerp.MarginTransferred(0, total);
-        vm.expectEmit(address(perp));
         emit IPerp.MakerAdjusted(
             posIds.maker1,
             users.maker1,
@@ -780,8 +778,6 @@ contract AdjustMakerTest is Base {
         expected.nextId = perp.nextPosId();
         vm.expectEmit(address(perp));
         emit IPerp.PhysicalCapacityUpdated(expected.physical);
-        vm.expectEmit(address(perp));
-        emit IPerp.MarginTransferred(0, totalMarginBefore);
         vm.expectEmit(address(perp));
         emit IPerp.MakerAdjusted(
             posIds.maker1,

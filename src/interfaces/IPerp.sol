@@ -266,7 +266,8 @@ interface IPerp {
         MakerFunding lastCumlFunding
     );
 
-    /// @notice Emitted when a signed margin transfer updates active collateral.
+    /// @notice Emitted when a signed margin transfer updates active collateral. Skipped for zero deltas.
+    /// A negative marginDelta is the gross claim, paid net of any LossSocialized haircut.
     /// @param marginDelta The USDC margin change; positive deposits and negative withdraws.
     /// @param totalMargin The active collateral after this accounting step, in USDC decimals.
     event MarginTransferred(int128 marginDelta, uint128 totalMargin);

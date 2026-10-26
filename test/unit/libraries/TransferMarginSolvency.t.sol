@@ -39,10 +39,10 @@ contract TransferMarginSolvencyTest is Base {
         assertEq(SafeTransferLib.balanceOf(USDC, address(perp)), 25e6);
     }
 
-    function test_transferMargin_ZeroDeltaOnlyEmitsCurrentMargin() public {
+    function test_transferMargin_ZeroDeltaIsNoOp() public {
         _seed(50e6, 100e6);
-        vm.expectEmit(address(perp));
-        emit IPerp.MarginTransferred(0, 100e6);
+        vm.expectEmit(false, false, false, false, address(perp), 0);
+        emit IPerp.MarginTransferred(0, 0);
 
         perp.transferMargin(0, users.taker1);
 

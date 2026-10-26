@@ -343,8 +343,6 @@ contract LiquidateTakerTest is Base {
         );
         vm.expectEmit(address(perp));
         emit IPerp.TakerLiquidated(posId, users.liquidationFeeRecipient, amount, 0);
-        vm.expectEmit(address(perp));
-        emit IPerp.MarginTransferred(0, e.solvencyBefore.totalMargin - uint128(e.swap.feeFundFeeAmt + e.reserve));
         vm.prank(users.liquidator);
         perp.liquidateTaker(posId, users.liquidationFeeRecipient, amount);
 
@@ -682,9 +680,6 @@ contract LiquidateTakerTest is Base {
             .fullMulDiv(perp.previewPosition(posId).markPrice, Q96)
             .fullMulDiv(modules.fees.liqFee(), E6);
         e.reward = insolvent ? 0 : nominal;
-        if (insolvent) assertLt(equityBeforeReward, 0);
-        else assertGt(equityBeforeReward, int256(e.reward), "fixture pays nominal reward and positive residual");
-        e.ownerPayout = insolvent ? 0 : uint256(equityBeforeReward) - e.reward;
         e.fundedBefore = perp.fundingState();
         e.inventoryAfter = TakerActionExpected.inventoryAfter(perp, closeDelta);
         e.solvencyBefore = perp.solvencyState();
@@ -692,7 +687,13 @@ contract LiquidateTakerTest is Base {
         e.insuranceAvailable = e.fundBefore.insurance + e.swap.insuranceFeeAmt + e.reserve;
         e.deficit = insolvent ? uint256(-equityBeforeReward) : 0;
         e.covered = e.deficit.min(e.insuranceAvailable);
-        if (insolvent) assertGt(e.deficit, e.insuranceAvailable, "fixture creates uncovered debt");
+        if (insolvent) {
+            assertLt(equityBeforeReward, 0);
+            assertGt(e.deficit, e.insuranceAvailable, "fixture creates uncovered debt");
+        } else {
+            assertGt(equityBeforeReward, int256(e.reward), "fixture pays nominal reward and positive residual");
+        }
+        e.ownerPayout = insolvent ? 0 : uint256(equityBeforeReward) - e.reward;
         e.ownerBefore = USDC.balanceOf(holder);
         e.recipientBefore = USDC.balanceOf(users.liquidationFeeRecipient);
         e.liquidatorBefore = USDC.balanceOf(users.liquidator);
@@ -732,14 +733,18 @@ contract LiquidateTakerTest is Base {
             vm.expectEmit(address(perp));
             emit IPerp.UtilizationReserveRemovedFromMargin(e.reserve, marginAfterFees);
         }
-        vm.expectEmit(address(perp));
-        emit IPerp.MarginTransferred(-(e.ownerPayout).toInt128(), marginAfterFees - uint128(e.ownerPayout));
+        if (e.ownerPayout != 0) {
+            vm.expectEmit(address(perp));
+            emit IPerp.MarginTransferred(-(e.ownerPayout).toInt128(), marginAfterFees - uint128(e.ownerPayout));
+        }
         vm.expectEmit(address(perp));
         emit IPerp.TakerClosed(posId, holder, 0, e.swap, e.funding, e.utilization, e.netDelta, 0, 0);
         vm.expectEmit(address(perp));
         emit IPerp.TakerLiquidated(posId, users.liquidationFeeRecipient, amount, e.reward);
-        vm.expectEmit(address(perp));
-        emit IPerp.MarginTransferred(-(e.reward).toInt128(), marginAfterFees - uint128(e.ownerPayout + e.reward));
+        if (e.reward != 0) {
+            vm.expectEmit(address(perp));
+            emit IPerp.MarginTransferred(-(e.reward).toInt128(), marginAfterFees - uint128(e.ownerPayout + e.reward));
+        }
         vm.expectEmit(address(perp));
         emit IPerp.PositionOwnerUpdated(posId, holder, address(0));
         vm.prank(users.liquidator);

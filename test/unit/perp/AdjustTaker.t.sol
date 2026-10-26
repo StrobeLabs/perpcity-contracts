@@ -488,7 +488,7 @@ contract AdjustTakerTest is Base {
             vm.expectEmit(address(perp));
             emit IPerp.QuoteFolded(posId, folded);
         }
-        if (marginDelta <= 0) {
+        if (marginDelta < 0) {
             vm.expectEmit(address(perp));
             emit IPerp.MarginTransferred(
                 marginDelta,
@@ -498,7 +498,7 @@ contract AdjustTakerTest is Base {
                 )
             );
         }
-        if (close) {
+        if (close && e.payout != 0) {
             vm.expectEmit(address(perp));
             emit IPerp.MarginTransferred(
                 -(e.payout).toInt128(),
