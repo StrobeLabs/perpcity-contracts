@@ -29,7 +29,21 @@ import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
-import "src/libraries/Structs.sol";
+import {
+    Capacity,
+    ClaimStatus,
+    Cumulatives,
+    FeeFund,
+    FundingState,
+    Maker,
+    OpenInterest,
+    Position,
+    PositionPreview,
+    Rates,
+    SolvencyState,
+    Taker,
+    UtilizationBand
+} from "src/libraries/Structs.sol";
 
 abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentHandler {
     using FixedPointMathLib for *;
@@ -118,12 +132,12 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
             uint160 sqrtPu = TickMath.getSqrtPriceAtTick(maker.tickUpper);
             // crosswise: perp room below the price backs long closes, perp held above backs short closes
             if (sqrtPrice <= sqrtPl) {
-                refShortCloseX64 += _amount0X64(sqrtPl, sqrtPu, maker.liquidity);
+                refShortCloseX64 += UtilizationReference.amount0X64(sqrtPl, sqrtPu, maker.liquidity);
             } else if (sqrtPrice < sqrtPu) {
-                refShortCloseX64 += _amount0X64(sqrtPrice, sqrtPu, maker.liquidity);
-                refLongCloseX64 += _amount0X64(sqrtPl, sqrtPrice, maker.liquidity);
+                refShortCloseX64 += UtilizationReference.amount0X64(sqrtPrice, sqrtPu, maker.liquidity);
+                refLongCloseX64 += UtilizationReference.amount0X64(sqrtPl, sqrtPrice, maker.liquidity);
             } else {
-                refLongCloseX64 += _amount0X64(sqrtPl, sqrtPu, maker.liquidity);
+                refLongCloseX64 += UtilizationReference.amount0X64(sqrtPl, sqrtPu, maker.liquidity);
             }
         }
 
@@ -416,16 +430,6 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         return ledger > derived ? ledger - derived <= tolerance : derived - ledger <= tolerance;
     }
 
-    /// @dev Independent calculation of a range's live contribution.
-    function _amount0X64(uint160 sqrtPriceAX96, uint160 sqrtPriceBX96, uint128 liquidity)
-        internal
-        pure
-        returns (uint256)
-    {
-        uint256 intermediate = (uint256(liquidity) << 96).fullMulDiv(sqrtPriceBX96 - sqrtPriceAX96, sqrtPriceBX96);
-        return intermediate.fullMulDiv(1 << 64, sqrtPriceAX96);
-    }
-
     /// @dev Test-side mirror of the funding inventory basis.
     function _inventoryPerLiquidityX96(uint160 sqrtPrice, uint160 sqrtLower, uint160 sqrtUpper)
         private
@@ -478,12 +482,12 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         uint160 sqrtA = TickMath.getSqrtPriceAtTick(tickA);
         uint160 sqrtB = TickMath.getSqrtPriceAtTick(tickB);
         if (sqrtPrice <= sqrtA) {
-            shortCloseX64 = _amount0X64(sqrtA, sqrtB, liquidity);
+            shortCloseX64 = UtilizationReference.amount0X64(sqrtA, sqrtB, liquidity);
         } else if (sqrtPrice < sqrtB) {
-            shortCloseX64 = _amount0X64(sqrtPrice, sqrtB, liquidity);
-            longCloseX64 = _amount0X64(sqrtA, sqrtPrice, liquidity);
+            shortCloseX64 = UtilizationReference.amount0X64(sqrtPrice, sqrtB, liquidity);
+            longCloseX64 = UtilizationReference.amount0X64(sqrtA, sqrtPrice, liquidity);
         } else {
-            longCloseX64 = _amount0X64(sqrtA, sqrtB, liquidity);
+            longCloseX64 = UtilizationReference.amount0X64(sqrtA, sqrtB, liquidity);
         }
     }
 

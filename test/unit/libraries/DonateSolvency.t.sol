@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Test} from "forge-std/Test.sol";
+import {IPerp} from "src/interfaces/IPerp.sol";
+import {TestnetUSDC} from "../../utils/TestnetUSDC.sol";
+import {Defaults} from "../../utils/Defaults.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
 import {PerpStorage, SolvencyState, FeeFund} from "src/libraries/Structs.sol";
 import {USDC} from "src/libraries/Constants.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 
-/// @dev Exposes donation and withdrawal accounting over a controllable PerpStorage so external
+/// @dev Exposes donation accounting over a controllable PerpStorage so external
 /// recapitalization can be tested independently of position and liquidation setup.
 contract DonateSolvencyHarness {
     PerpStorage internal s;
@@ -23,10 +25,6 @@ contract DonateSolvencyHarness {
         PerpLogic.donate(s, amount);
     }
 
-    function withdraw(uint128 amount, address recipient) external {
-        PerpLogic.transferMargin(s, -int128(amount), recipient);
-    }
-
     function solvencyState() external view returns (SolvencyState memory) {
         return s.solvencyState;
     }
@@ -36,20 +34,23 @@ contract DonateSolvencyHarness {
     }
 }
 
-contract DonateSolvencyTest is Test {
+/// @dev donate repays debt before crediting insurance; entry guards live in Donate.t.sol.
+/// This suite owns recapitalization arithmetic; action suites do not repeat the branch matrix.
+contract DonateSolvencyTest is Defaults {
     uint128 internal constant INITIAL_BAD_DEBT = 50e6;
     uint128 internal constant INITIAL_TOTAL_MARGIN = 100e6;
-    address internal constant DONOR = address(0xD0A0);
-    address internal constant WINNER = address(0xBEEF);
 
     DonateSolvencyHarness internal harness;
 
     function setUp() public {
-        deployCodeTo("TestnetUSDC.sol", abi.encode(address(this)), USDC);
+        createUsers();
+        deployCodeTo("TestnetUSDC.sol", abi.encode(users.owner), USDC);
         harness = new DonateSolvencyHarness();
         harness.seed(INITIAL_BAD_DEBT, INITIAL_TOTAL_MARGIN, 0);
         deal(USDC, address(harness), INITIAL_TOTAL_MARGIN);
     }
+
+    // Happy paths
 
     function test_donate_BelowBadDebtCreditsRepaidAmountToTotalMargin() public {
         _donate(20e6);
@@ -79,21 +80,22 @@ contract DonateSolvencyTest is Test {
         );
     }
 
-    function test_donate_FullyRecapitalizedClaimCanWithdraw() public {
-        _donate(INITIAL_BAD_DEBT);
-
-        harness.withdraw(150e6, WINNER);
-
-        _assertAccounting(0, 0, 0, 0);
-        assertEq(SafeTransferLib.balanceOf(USDC, WINNER), 150e6, "restored claim paid in full");
-    }
+    // Helpers
 
     function _donate(uint128 amount) internal {
-        deal(USDC, DONOR, amount);
-        vm.startPrank(DONOR);
+        deal(USDC, users.donor, amount);
+        vm.startPrank(users.donor);
         SafeTransferLib.safeApprove(USDC, address(harness), amount);
+        vm.expectEmit(address(harness));
+        emit IPerp.Donated(
+            users.donor,
+            amount,
+            amount < INITIAL_BAD_DEBT ? INITIAL_BAD_DEBT - amount : 0,
+            uint80(amount > INITIAL_BAD_DEBT ? amount - INITIAL_BAD_DEBT : 0)
+        );
         harness.donate(amount);
         vm.stopPrank();
+        assertEq(SafeTransferLib.balanceOf(USDC, users.donor), 0);
     }
 
     function _assertAccounting(uint128 badDebt, uint128 totalMargin, uint80 insurance, uint256 balance) internal view {

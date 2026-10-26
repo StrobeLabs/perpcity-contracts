@@ -1,34 +1,53 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Test} from "forge-std/Test.sol";
-import {Pricing as PricingModule} from "src/modules/Pricing.sol";
-import {WAD} from "src/libraries/Constants.sol";
 import {Ownable} from "solady/src/auth/Ownable.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
+import {WAD} from "src/libraries/Constants.sol";
+import {Pricing} from "src/modules/Pricing.sol";
+
+import {Defaults} from "../../utils/Defaults.sol";
 
 /// @dev Fuzz coverage for the default index-anchored module. Inputs are bounded to uint128, the domain the
 /// protocol can actually reach: PerpLogic casts the beacon index with toUint128 and the EMAs are stored as uint128.
-contract PricingModuleFuzzTest is Test {
+contract PricingFuzzTest is Defaults {
     using FixedPointMathLib for uint256;
 
     uint256 internal constant MAX_PRICE = type(uint128).max;
 
-    address internal owner = makeAddr("owner");
-    PricingModule internal pricing;
+    Pricing internal pricing;
 
     function setUp() public {
-        pricing = new PricingModule(owner, 0.1e18);
+        createUsers();
+        pricing = new Pricing(users.owner, MAX_PREMIUM_RATIO);
     }
 
-    function _setRatio(uint256 ratio) internal returns (uint256 bounded) {
-        bounded = bound(ratio, 0, WAD - 1);
-        vm.prank(owner);
-        pricing.setMaxPremiumRatio(bounded);
+    // Reverts
+
+    function testFuzz_setMaxPremiumRatio_Reverts_MaxPremiumRatioTooHigh(uint256 ratio) public {
+        ratio = bound(ratio, WAD, type(uint256).max);
+
+        vm.expectRevert(Pricing.MaxPremiumRatioTooHigh.selector);
+        vm.prank(users.owner);
+        pricing.setMaxPremiumRatio(ratio);
+
+        vm.expectRevert(Pricing.MaxPremiumRatioTooHigh.selector);
+        new Pricing(users.owner, ratio);
     }
+
+    function testFuzz_setMaxPremiumRatio_Reverts_Unauthorized(address caller) public {
+        // a single excluded address is not a range `bound` can express
+        vm.assume(caller != users.owner);
+
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        vm.prank(caller);
+        pricing.setMaxPremiumRatio(0.2e18);
+    }
+
+    // Happy paths
 
     /// @dev index * (1 - ratio) <= mark <= index * (1 + ratio), subject to flooring in maxPremium.
-    function testFuzz_fairPrice_withinIndexRelativeBounds(
+    function testFuzz_fairPrice_WithinIndexRelativeBounds(
         uint256 ratio,
         uint256 ammPrice,
         uint256 index,
@@ -49,7 +68,7 @@ contract PricingModuleFuzzTest is Test {
         assertGt(mark, 0, "mark price must be nonzero");
     }
 
-    function testFuzz_fairPrice_matchesClampedPremium(
+    function testFuzz_fairPrice_MatchesClampedPremium(
         uint256 ratio,
         uint256 ammPrice,
         uint256 index,
@@ -72,7 +91,7 @@ contract PricingModuleFuzzTest is Test {
     }
 
     /// @dev The amm price is not an input, so it cannot move the mark.
-    function testFuzz_fairPrice_independentOfAmmPrice(
+    function testFuzz_fairPrice_IndependentOfAmmPrice(
         uint256 ratio,
         uint256 ammPriceA,
         uint256 ammPriceB,
@@ -92,7 +111,7 @@ contract PricingModuleFuzzTest is Test {
         );
     }
 
-    function testFuzz_fairPrice_zeroRatioReturnsIndex(uint256 ammPrice, uint256 index, uint256 emaAmm, uint256 emaIndex)
+    function testFuzz_fairPrice_ZeroRatioReturnsIndex(uint256 ammPrice, uint256 index, uint256 emaAmm, uint256 emaIndex)
         public
     {
         _setRatio(0);
@@ -101,22 +120,11 @@ contract PricingModuleFuzzTest is Test {
         assertEq(pricing.fairPrice(ammPrice, index, emaAmm, emaIndex), index, "zero ratio must pin the mark");
     }
 
-    function testFuzz_setMaxPremiumRatio_revertsAtOrAboveWad(uint256 ratio) public {
-        ratio = bound(ratio, WAD, type(uint256).max);
+    // Helpers
 
-        vm.expectRevert(PricingModule.MaxPremiumRatioTooHigh.selector);
-        vm.prank(owner);
-        pricing.setMaxPremiumRatio(ratio);
-
-        vm.expectRevert(PricingModule.MaxPremiumRatioTooHigh.selector);
-        new PricingModule(owner, ratio);
-    }
-
-    function testFuzz_setMaxPremiumRatio_revertsUnauthorized(address caller) public {
-        vm.assume(caller != owner);
-
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        vm.prank(caller);
-        pricing.setMaxPremiumRatio(0.2e18);
+    function _setRatio(uint256 ratio) internal returns (uint256 bounded) {
+        bounded = bound(ratio, 0, WAD - 1);
+        vm.prank(users.owner);
+        pricing.setMaxPremiumRatio(bounded);
     }
 }

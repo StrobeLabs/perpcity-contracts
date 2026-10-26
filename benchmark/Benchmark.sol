@@ -7,7 +7,7 @@ import {AdjustMakerParams, AdjustTakerParams, OpenMakerParams, OpenTakerParams} 
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
 import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
 import {TestnetUSDC} from "test/utils/TestnetUSDC.sol";
-import {Base} from "test/UnitBase.sol";
+import {Base} from "test/Base.sol";
 
 /// @notice Shared market setup, measurement, and Markdown output for the gas benchmarks.
 /// @dev Runs under the `benchmark` profile: the production compiler settings plus `isolate`, which executes every
@@ -42,7 +42,6 @@ abstract contract Benchmark is Base {
                                        STATE
     //////////////////////////////////////////////////////////////////////////*/
 
-    Perp internal perp;
     ECDSAVerifier internal verifier;
     uint256 internal signerKey;
     string internal resultsFile;
@@ -68,18 +67,14 @@ abstract contract Benchmark is Base {
 
         address signer;
         (signer, signerKey) = makeAddrAndKey("beacon-signer");
-        verifier = new ECDSAVerifier(signer, BINDER);
+        verifier = new ECDSAVerifier(signer, users.owner);
         modules.beacon = new IdentityBeacon(verifier, INITIAL_INDEX);
-        vm.prank(BINDER);
+        vm.prank(users.owner);
         verifier.bind(address(modules.beacon));
 
-        perp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
-            )
-        );
-        _fund(LIQUIDATOR);
-        _fund(LIQUIDATION_FEE_RECIPIENT);
+        perp = createPerp(modules);
+        _fund(users.liquidator);
+        _fund(users.liquidationFeeRecipient);
     }
 
     /*//////////////////////////////////////////////////////////////////////////
@@ -256,7 +251,7 @@ abstract contract Benchmark is Base {
     }
 
     function _fund(address actor) internal {
-        vm.prank(CORE_OWNER);
+        vm.prank(users.owner);
         TestnetUSDC(USDC).mint(actor, ACTOR_BALANCE);
         vm.prank(actor);
         TestnetUSDC(USDC).approve(address(perp), type(uint256).max);

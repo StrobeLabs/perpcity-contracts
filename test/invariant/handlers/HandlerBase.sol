@@ -8,7 +8,7 @@ import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
 import {USDC, POOL_MANAGER, MIN_TICK, MAX_TICK, TICK_SPACING} from "src/libraries/Constants.sol";
 import {TestnetUSDC} from "../../utils/TestnetUSDC.sol";
-import {BandCheck, UtilizationInterval} from "../../utils/Types.sol";
+import {BandCheck, UtilizationInterval} from "../Types.sol";
 import {UtilizationReference} from "../../utils/UtilizationReference.sol";
 import {Perp} from "src/Perp.sol";
 import {PerpUtilizationLogic} from "src/libraries/PerpUtilizationLogic.sol";

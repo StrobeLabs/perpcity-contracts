@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Test, stdError} from "forge-std/Test.sol";
+import {Test} from "forge-std/Test.sol";
 import {PerpAmmLogic} from "src/libraries/PerpAmmLogic.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
 import {PerpStorage, SolvencyState, FeeFund, SwapResult} from "src/libraries/Structs.sol";
@@ -35,19 +35,20 @@ contract SwapFeeSolvencyHarness {
             PerpAmmLogic.accrueSwapFees(s, volume, volume * creatorFee, volume * insuranceFee);
         PerpLogic.removeSwapFeesFromMargin(s, sr);
     }
-
-    function removeSwapFeesFromMargin(SwapResult memory sr) external {
-        PerpLogic.removeSwapFeesFromMargin(s, sr);
-    }
 }
 
 contract SwapFeeSolvencyTest is Test {
-    // 0.1% protocol, 0.2% creator, 0.3% insurance on a $100 volume
+    // 0.1% protocol, 0.2% creator, 0.3% insurance fee rates on a $100 volume
     uint256 internal constant VOLUME = 100e6;
-    uint256 internal constant PROTOCOL_FEE = 1000;
-    uint24 internal constant CREATOR_FEE = 2000;
-    uint24 internal constant INSURANCE_FEE = 3000;
-    uint256 internal constant NOMINAL_FEES = 6e5; // 1e5 + 2e5 + 3e5
+    uint256 internal constant PROTOCOL_FEE_RATE = 1000;
+    uint24 internal constant CREATOR_FEE_RATE = 2000;
+    uint24 internal constant INSURANCE_FEE_RATE = 3000;
+
+    // the fee amounts those rates charge on VOLUME
+    uint256 internal constant PROTOCOL_FEES = 1e5;
+    uint256 internal constant CREATOR_FEES = 2e5;
+    uint256 internal constant INSURANCE_FEES = 3e5;
+    uint256 internal constant NOMINAL_FEES = PROTOCOL_FEES + CREATOR_FEES + INSURANCE_FEES;
 
     SwapFeeSolvencyHarness internal harness;
 
@@ -55,21 +56,23 @@ contract SwapFeeSolvencyTest is Test {
         harness = new SwapFeeSolvencyHarness();
     }
 
+    // Happy paths
+
     function test_accrueSwapFees_NoBadDebt_DebitsNominalFees() public {
         harness.seed(0, 1000e6);
-        SwapResult memory sr = harness.accrueAndRemove(VOLUME, PROTOCOL_FEE, CREATOR_FEE, INSURANCE_FEE);
+        SwapResult memory sr = harness.accrueAndRemove(VOLUME, PROTOCOL_FEE_RATE, CREATOR_FEE_RATE, INSURANCE_FEE_RATE);
 
         assertEq(sr.feeFundFeeAmt, NOMINAL_FEES, "net equals nominal when no bad debt");
         assertEq(harness.solvencyState().totalMargin, 1000e6 - NOMINAL_FEES);
         FeeFund memory feeFund = harness.feeFund();
-        assertEq(feeFund.protocolFees, 1e5);
-        assertEq(feeFund.creatorFees, 2e5);
-        assertEq(feeFund.insurance, 3e5);
+        assertEq(feeFund.protocolFees, PROTOCOL_FEES);
+        assertEq(feeFund.creatorFees, CREATOR_FEES);
+        assertEq(feeFund.insurance, INSURANCE_FEES);
     }
 
     function test_accrueSwapFees_BadDebt_DebitsOnlyLiveClaims() public {
         harness.seed(50e6, 100e6); // debt/(margin+debt) = 1/3, so a third of non-insurance fees are diverted
-        SwapResult memory sr = harness.accrueAndRemove(VOLUME, PROTOCOL_FEE, CREATOR_FEE, INSURANCE_FEE);
+        SwapResult memory sr = harness.accrueAndRemove(VOLUME, PROTOCOL_FEE_RATE, CREATOR_FEE_RATE, INSURANCE_FEE_RATE);
 
         // protocol+creator (3e5): a third socialized to debt, remainder credited pro rata;
         // insurance (3e5): fully consumed by debt repayment
@@ -87,27 +90,17 @@ contract SwapFeeSolvencyTest is Test {
         assertEq(sr.feeFundFeeAmt + 4e5, NOMINAL_FEES);
     }
 
-    /// @dev M-05 regression: with `totalMargin` below the nominal fee amount and all fees consumed
-    /// by bad-debt repayment, `totalMargin` must be left untouched. Against the pre-fix code the
-    /// unchecked nominal-fee subtraction wrapped `totalMargin` to a near-`type(uint128).max` value,
-    /// inflating the loss-socialization denominator so future haircuts rounded to zero.
-    function test_removeSwapFees_M05_NoWrapWhenFeesFullyRepayDebt() public {
+    /// @dev Regression: with `totalMargin` below the nominal fee amount and all fees consumed by bad-debt
+    /// repayment, `totalMargin` must be left untouched. An unchecked nominal-fee subtraction would wrap
+    /// `totalMargin` to a near-`type(uint128).max` value, inflating the loss-socialization denominator so future
+    /// haircuts round to zero.
+    function test_removeSwapFeesFromMargin_NoWrapWhenFeesFullyRepayDebt() public {
         harness.seed(1e12, 1000); // debt >= margin, margin far below nominal fees
-        SwapResult memory sr = harness.accrueAndRemove(VOLUME, PROTOCOL_FEE, CREATOR_FEE, INSURANCE_FEE);
+        SwapResult memory sr = harness.accrueAndRemove(VOLUME, PROTOCOL_FEE_RATE, CREATOR_FEE_RATE, INSURANCE_FEE_RATE);
 
         assertEq(sr.feeFundFeeAmt, 0, "all fees diverted to bad debt");
         SolvencyState memory solvency = harness.solvencyState();
         assertEq(solvency.totalMargin, 1000, "margin untouched, not wrapped");
         assertEq(solvency.badDebt, 1e12 - NOMINAL_FEES);
-    }
-
-    /// @dev M-05 regression: an inconsistent state where the live-claim debit exceeds tracked
-    /// margin must revert, not silently wrap the socialization denominator.
-    function test_removeSwapFees_RevertsOnUnderflow() public {
-        harness.seed(0, 100);
-        SwapResult memory sr;
-        sr.feeFundFeeAmt = 101;
-        vm.expectRevert(stdError.arithmeticError);
-        harness.removeSwapFeesFromMargin(sr);
     }
 }

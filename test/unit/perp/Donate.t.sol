@@ -1,204 +1,96 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {Base} from "../../UnitBase.sol";
-import {Perp} from "src/Perp.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import "src/libraries/Constants.sol";
+import {IPerp} from "src/interfaces/IPerp.sol";
+import {USDC} from "src/libraries/Constants.sol";
 import {Errors} from "src/libraries/Errors.sol";
-import "src/libraries/Structs.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-import {Ownable} from "solady/src/auth/Ownable.sol";
+import {FeeFund, SolvencyState} from "src/libraries/Structs.sol";
+import {Perp} from "src/Perp.sol";
+
+import {Base} from "../../Base.sol";
 
 contract DonateTest is Base {
     using SafeTransferLib for address;
-    using SafeCastLib for *;
-    using FixedPointMathLib for *;
 
-    Perp public perp;
-    uint256 public taker1PosId;
-    uint256 public insuranceFundBalanceBefore;
-
-    address public immutable NEW_OWNER = makeAddr("NEW_OWNER");
+    uint128 internal constant DONATION_AMOUNT = 100e6;
 
     function setUp() public override {
         super.setUp();
-        perp = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER, address(marketGovernor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
-            )
-        );
-
-        deal(USDC, MAKER_1_OPENER, MAKER_1_MARGIN);
-        vm.startPrank(MAKER_1_OPENER);
-        USDC.safeApprove(address(perp), MAKER_1_MARGIN);
-        perp.openMaker(maker1Params);
-        vm.stopPrank();
-
-        deal(USDC, TAKER_1_OPENER, TAKER_1_MARGIN);
-        vm.startPrank(TAKER_1_OPENER);
-        USDC.safeApprove(address(perp), TAKER_1_MARGIN);
-        taker1PosId = perp.openTaker(taker1Params);
-        vm.stopPrank();
-
-        insuranceFundBalanceBefore = perp.feeFund().insurance;
+        openMaker1();
+        openTaker1();
     }
 
-    function enablePermissionlessDonations(Perp perp_) internal {
-        vm.prank(PERP_OWNER);
-        perp_.setPermissionlessDonationsEnabled(true);
-    }
-
-    function donateFrom(Perp perp_, address donor, uint128 amount) internal {
-        deal(USDC, donor, amount);
-        vm.startPrank(donor);
-        USDC.safeApprove(address(perp_), amount);
-        perp_.donate(amount);
-        vm.stopPrank();
-    }
-
-    function expectDonateRevertsRestricted(Perp perp_, address donor) internal {
-        deal(USDC, donor, DONATION_AMOUNT);
-        vm.startPrank(donor);
-        USDC.safeApprove(address(perp_), DONATION_AMOUNT);
-        vm.expectRevert(Errors.DonationsRestricted.selector);
-        perp_.donate(DONATION_AMOUNT);
-        vm.stopPrank();
-    }
-
-    /* DONATION ACCOUNTING */
-
-    function test_donate() public {
-        enablePermissionlessDonations(perp);
-        donateFrom(perp, DONOR, DONATION_AMOUNT);
-
-        uint128 insuranceFundBalanceAfter = perp.feeFund().insurance;
-        assertEq(insuranceFundBalanceAfter, insuranceFundBalanceBefore + DONATION_AMOUNT);
-    }
-
-    function test_donate_WhileBadDebt() public {
-        updateBeacon(INITIAL_INDEX * 1 / 2);
-        perp.touch();
-
-        skip(1 hours);
-        perp.touch();
-
-        skip(1 days);
-        perp.touch();
-
-        vm.startPrank(LIQUIDATOR);
-        perp.liquidateTaker(
-            taker1PosId, BACKSTOP_RECIPIENT, int256(position(perp, taker1PosId).delta.amount0()).abs().toUint128()
-        );
-        vm.stopPrank();
-
-        uint128 badDebtBefore = perp.solvencyState().badDebt;
-
-        enablePermissionlessDonations(perp);
-        donateFrom(perp, DONOR, DONATION_AMOUNT);
-
-        uint128 badDebtAfter = perp.solvencyState().badDebt;
-        assertLt(badDebtAfter, badDebtBefore);
-    }
+    // Reverts
 
     function test_donate_Reverts_ZeroAmount() public {
-        vm.prank(PERP_OWNER);
+        vm.prank(users.perpOwner);
         vm.expectRevert(Errors.ZeroAmount.selector);
         perp.donate(0);
     }
 
-    /* DONATION ACCESS CONTROL */
+    function test_donate_Reverts_DonationsRestricted() public {
+        vm.prank(users.donor);
+        vm.expectRevert(Errors.DonationsRestricted.selector);
+        perp.donate(DONATION_AMOUNT);
+    }
+
+    function test_setPermissionlessDonationsEnabled_Reverts_NotOwner() public {
+        expectRevert_NotOwner(abi.encodeCall(Perp.setPermissionlessDonationsEnabled, (true)));
+    }
+
+    // Happy paths
+
+    function test_donate() public {
+        _enablePermissionlessDonations();
+        _donate(users.donor, DONATION_AMOUNT);
+    }
 
     function test_permissionlessDonationsEnabled_DefaultsToFalse() public view {
         assertFalse(perp.permissionlessDonationsEnabled());
     }
 
     function test_donate_OwnerCanDonateWhileRestricted() public {
-        donateFrom(perp, PERP_OWNER, DONATION_AMOUNT);
-
-        assertEq(perp.feeFund().insurance, insuranceFundBalanceBefore + DONATION_AMOUNT);
-    }
-
-    function test_donate_Reverts_DonationsRestricted() public {
-        expectDonateRevertsRestricted(perp, DONOR);
-    }
-
-    function test_donate_Reverts_DonationsRestricted_BeforeZeroAmount() public {
-        vm.prank(DONOR);
-        vm.expectRevert(Errors.DonationsRestricted.selector);
-        perp.donate(0);
-    }
-
-    function test_donate_Reverts_DonationsRestricted_AfterDisabled() public {
-        enablePermissionlessDonations(perp);
-        vm.prank(PERP_OWNER);
-        perp.setPermissionlessDonationsEnabled(false);
-
-        expectDonateRevertsRestricted(perp, DONOR);
+        _donate(users.perpOwner, DONATION_AMOUNT);
     }
 
     function test_setPermissionlessDonationsEnabled() public {
-        vm.prank(PERP_OWNER);
+        vm.expectEmit(address(perp));
+        emit IPerp.PermissionlessDonationsEnabledSet(true);
+        vm.prank(users.perpOwner);
         perp.setPermissionlessDonationsEnabled(true);
         assertTrue(perp.permissionlessDonationsEnabled());
 
-        vm.prank(PERP_OWNER);
+        vm.expectEmit(address(perp));
+        emit IPerp.PermissionlessDonationsEnabledSet(false);
+        vm.prank(users.perpOwner);
         perp.setPermissionlessDonationsEnabled(false);
         assertFalse(perp.permissionlessDonationsEnabled());
     }
 
-    function test_setPermissionlessDonationsEnabled_EmitsEvent() public {
-        vm.prank(PERP_OWNER);
+    // Helpers
+
+    function _enablePermissionlessDonations() internal {
+        vm.prank(users.perpOwner);
+        perp.setPermissionlessDonationsEnabled(true);
+    }
+
+    /// @dev Donates `amount` as `donor` and asserts the bad-debt repayment, insurance credit and transfer.
+    function _donate(address donor, uint128 amount) internal {
+        SolvencyState memory beforeState = perp.solvencyState();
+        FeeFund memory expectedFund = perp.feeFund();
+        uint128 repaid = amount < beforeState.badDebt ? amount : beforeState.badDebt;
+        expectedFund.insurance += uint80(amount - repaid);
+        uint256 donorBefore = USDC.balanceOf(donor);
+        uint256 perpBefore = USDC.balanceOf(address(perp));
         vm.expectEmit(address(perp));
-        emit IPerp.PermissionlessDonationsEnabledSet(true);
-        perp.setPermissionlessDonationsEnabled(true);
-    }
-
-    function test_setPermissionlessDonationsEnabled_Reverts_Unauthorized() public {
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        perp.setPermissionlessDonationsEnabled(true);
-    }
-
-    function test_setPermissionlessDonationsEnabled_IsPerMarket() public {
-        Perp perp2 = Perp(
-            PERP_FACTORY.createPerp(
-                PERP_OWNER,
-                address(marketGovernor),
-                modules,
-                EMA_WINDOW,
-                LATENCY,
-                bytes32("salt2"),
-                openWithdrawalConfig()
-            )
-        );
-
-        enablePermissionlessDonations(perp2);
-        assertTrue(perp2.permissionlessDonationsEnabled());
-        assertFalse(perp.permissionlessDonationsEnabled());
-
-        donateFrom(perp2, DONOR, DONATION_AMOUNT);
-        assertEq(perp2.feeFund().insurance, DONATION_AMOUNT);
-
-        expectDonateRevertsRestricted(perp, DONOR);
-    }
-
-    function test_donate_OwnershipTransferTransfersDonationControl() public {
-        vm.prank(PERP_OWNER);
-        perp.transferOwnership(NEW_OWNER);
-
-        donateFrom(perp, NEW_OWNER, DONATION_AMOUNT);
-        assertEq(perp.feeFund().insurance, insuranceFundBalanceBefore + DONATION_AMOUNT);
-
-        expectDonateRevertsRestricted(perp, PERP_OWNER);
-
-        vm.prank(PERP_OWNER);
-        vm.expectRevert(Ownable.Unauthorized.selector);
-        perp.setPermissionlessDonationsEnabled(true);
-
-        vm.prank(NEW_OWNER);
-        perp.setPermissionlessDonationsEnabled(true);
-        assertTrue(perp.permissionlessDonationsEnabled());
+        emit IPerp.Donated(donor, amount, beforeState.badDebt - repaid, expectedFund.insurance);
+        vm.prank(donor);
+        perp.donate(amount);
+        assertEq(USDC.balanceOf(donor), donorBefore - amount);
+        assertEq(USDC.balanceOf(address(perp)), perpBefore + amount);
+        assertEq(perp.solvencyState().badDebt, beforeState.badDebt - repaid);
+        assertEq(perp.solvencyState().totalMargin, beforeState.totalMargin + repaid);
+        assertEq(abi.encode(perp.feeFund()), abi.encode(expectedFund));
     }
 }

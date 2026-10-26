@@ -1,142 +1,88 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {BaseFuzz} from "../BaseFuzz.sol";
-import {Perp} from "src/Perp.sol";
+import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {USDC, E6} from "src/libraries/Constants.sol";
-import {Errors} from "src/libraries/Errors.sol";
-import "src/libraries/Structs.sol";
-import {FlatFees, WidePriceImpact} from "../../utils/PerpTestModules.sol";
+import {INT_Q96, MIN_OPENING_MARGIN, USDC} from "src/libraries/Constants.sol";
+import {Capacity, FundingState, Maker, OpenMakerParams, PhysicalCapacity, Position} from "src/libraries/Structs.sol";
+
+import {PerpMock} from "../../mocks/PerpMock.sol";
+import {BaseFuzz} from "../BaseFuzz.sol";
 
 contract AdjustRoundtripFuzzTest is BaseFuzz {
-    function testFuzz_adjustTaker_Reverts_feeExceedsMaxTotal(uint256 size, uint256 swapFee) public {
-        size = _bound(size, 0.09e6, 0.1e6);
-        swapFee = _bound(swapFee, MAX_SWAP_FEE + 1, E6 - PROTOCOL_FEE);
+    using SafeTransferLib for address;
 
-        (, Perp perp,) = deployBeaconAndPerp();
-        openMaker(perp, OPEN_MAKER_CALLER, MAKER_HOLDER, MAKER_MARGIN, LIQUIDITY, TICK_LOWER, TICK_UPPER);
-        uint256 posId = openTaker(perp, TAKER_HOLDER, TAKER_HOLDER, TAKER_MARGIN, TAKER_LONG_PERP_DELTA);
+    // Happy paths
 
-        FlatFees highFees = new FlatFees(uint24(swapFee), 0, 0, 0, 0, 0);
-        vm.prank(perp.governor());
-        perp.setFeesModule(highFees);
+    function testFuzz_adjustTaker_ImmediateCloseReturnsMostMargin(uint128 takerMargin, int256 perpDelta) public {
+        takerMargin = uint128(_bound(uint256(takerMargin), uint256(MIN_OPENING_MARGIN) * 2, 50e6));
+        perpDelta = _boundPerpDelta(perpDelta, 0.3e6);
 
-        vm.expectRevert(Errors.MaxTotalFeeExceeded.selector);
-        vm.prank(TAKER_HOLDER);
-        perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posId,
-                marginDelta: 0,
-                perpDelta: int256(size),
-                amt1Limit: MAX_AMT1_IN,
-                maxTotalFee: boundUSwapFee(int256(size)),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        );
-    }
+        openMaker1();
+        uint256 posId = openTaker(takerParams(users.taker1, takerMargin, perpDelta));
+        uint256 balanceAfterOpen = USDC.balanceOf(users.taker1);
+        vm.prank(users.taker1);
+        perp.adjustTaker(adjustTakerParams(posId, 0, -perpDelta));
 
-    function testFuzz_takerOpenAndImmediateClose_returnsMostMargin(uint128 takerMarginRaw, int256 perpDeltaRaw) public {
-        uint128 takerMargin = uint128(_bound(uint256(takerMarginRaw), uint256(MIN_TAKER_MARGIN) * 2, 50e6));
-        int256 perpDelta = _boundPerpDelta(perpDeltaRaw, 0.3e6);
-
-        WidePriceImpact priceImpact_ = new WidePriceImpact();
-        (, Perp perp,) = deployBeaconAndPerp(openWithdrawalConfig(), pricing, funding, fees, marginRatios, priceImpact_);
-
-        openMaker(perp, OPEN_MAKER_CALLER, MAKER_HOLDER, MAKER_MARGIN, LIQUIDITY, TICK_LOWER, TICK_UPPER);
-
-        deal(USDC, TAKER_HOLDER, takerMargin);
-        vm.startPrank(TAKER_HOLDER);
-        SafeTransferLib.safeApprove(USDC, address(perp), takerMargin);
-        uint256 posId;
-        try perp.openTaker(
-            OpenTakerParams({
-                holder: TAKER_HOLDER,
-                margin: takerMargin,
-                perpDelta: perpDelta,
-                amt1Limit: perpDelta > 0 ? MAX_AMT1_IN : 1,
-                maxTotalFee: boundUSwapFee(perpDelta),
-                deadline: EXPIRE_AFTER
-            })
-        ) returns (
-            uint256 id
-        ) {
-            posId = id;
-        } catch {
-            vm.stopPrank();
-            return;
-        }
-
-        try perp.adjustTaker(
-            AdjustTakerParams({
-                posId: posId,
-                marginDelta: 0,
-                perpDelta: -perpDelta,
-                amt1Limit: perpDelta > 0 ? 0 : MAX_AMT1_IN,
-                maxTotalFee: boundUSwapFee(-perpDelta),
-                reduceOnly: false,
-                deadline: EXPIRE_AFTER
-            })
-        ) {}
-        catch {
-            vm.stopPrank();
-            return;
-        }
-        vm.stopPrank();
-
-        uint256 takerHolderBalance = SafeTransferLib.balanceOf(USDC, TAKER_HOLDER);
+        uint256 takerHolderBalance = USDC.balanceOf(users.taker1) - balanceAfterOpen;
         assertLe(takerHolderBalance, takerMargin, "holder cannot end with more USDC than they put in");
+        // At most 0.3 perps at $50: the two 1.12% swap fees consume less than 5% of the $10 minimum margin.
+        assertGe(takerHolderBalance, uint256(takerMargin) * 95 / 100, "roundtrip must return at least 95% of margin");
     }
 
-    function testFuzz_makerAddThenRemoveLiquidity_marginRoughlyConserved(uint128 makerMarginRaw, uint128 liqRaw)
-        public
-    {
-        uint128 makerMargin = uint128(_bound(uint256(makerMarginRaw), 100e6, 5_000e6));
-        uint128 liq = uint128(_bound(uint256(liqRaw), 1e7, 1e9));
+    function testFuzz_adjustMaker_AddThenRemoveLiquidityRestoresPosition(
+        uint128 makerMargin,
+        uint128 liq,
+        uint128 addedLiq
+    ) public {
+        makerMargin = uint128(_bound(uint256(makerMargin), 100e6, 5_000e6));
+        // The default range is worth less than 2 USD atoms per liquidity unit. Leave room for doubling liquidity.
+        uint128 maxLiq = makerMargin / 4;
+        if (maxLiq > 1e9) maxLiq = 1e9;
+        liq = uint128(_bound(uint256(liq), 1e7, maxLiq));
+        addedLiq = uint128(_bound(uint256(addedLiq), 1e6, liq));
 
-        (, Perp perp,) = deployBeaconAndPerp();
+        OpenMakerParams memory params = maker2Params();
+        params.margin = makerMargin;
+        params.liquidity = liq;
 
-        deal(USDC, MAKER_HOLDER, makerMargin);
-        vm.startPrank(MAKER_HOLDER);
-        SafeTransferLib.safeApprove(USDC, address(perp), makerMargin);
-        uint256 posId;
-        try perp.openMaker(
-            OpenMakerParams({
-                holder: MAKER_HOLDER,
-                margin: makerMargin,
-                tickLower: TICK_LOWER,
-                tickUpper: TICK_UPPER,
-                liquidity: liq,
-                maxAmt0In: MAX_AMT0_IN,
-                maxAmt1In: MAX_AMT1_IN,
-                deadline: EXPIRE_AFTER
-            })
-        ) returns (
-            uint256 id
-        ) {
-            posId = id;
-        } catch {
-            vm.stopPrank();
-            return;
-        }
+        PerpMock perpMock = upgradeToPerpMock(perp);
+        uint256 posId = openMaker(params);
+        PhysicalCapacity memory rawBefore = perpMock.rawPhysicalCapacity();
+        Position memory openedPos = perp.positions(posId);
+        Maker memory openedMaker = perp.makerDetails(posId);
+        FundingState memory funding = perp.fundingState();
+        Capacity memory cap = perp.capacity();
+        uint256 wallet = USDC.balanceOf(users.maker2);
+        uint256 perpBalance = USDC.balanceOf(address(perp));
+        uint128 total = perp.solvencyState().totalMargin;
+        (, uint160 sqrtPrice,,) = perp.poolState();
+        BalanceDelta addition = addLiquidityDelta(params.tickLower, params.tickUpper, addedLiq, sqrtPrice);
+        BalanceDelta addedDelta = openedPos.delta + addition;
+        vm.prank(users.maker2);
+        perp.adjustMaker(adjustMakerParams(posId, 0, int128(addedLiq)));
+        BalanceDelta removal = removeLiquidityDelta(params.tickLower, params.tickUpper, addedLiq, sqrtPrice);
+        BalanceDelta restoredDelta = addedDelta + removal;
+        vm.prank(users.maker2);
+        perp.adjustMaker(adjustMakerParams(posId, 0, -int128(addedLiq)));
 
-        Position memory openedPos = position(perp, posId);
-        assertEq(openedPos.margin, makerMargin);
-
-        try perp.adjustMaker(
-            AdjustMakerParams({
-                posId: posId,
-                marginDelta: 0,
-                liquidityDelta: -int128(liq),
-                amt0Limit: MAX_AMT0_IN,
-                amt1Limit: MAX_AMT1_IN,
-                deadline: EXPIRE_AFTER
-            })
-        ) {
-            Maker memory m = makerDetails(perp, posId);
-            assertEq(m.liquidity, 0, "liquidity should be zero after full remove");
-        } catch {}
-        vm.stopPrank();
+        assertEq(perp.makerDetails(posId).liquidity, liq, "liquidity must return to its starting value");
+        Position memory restored = perp.positions(posId);
+        assertEq(abi.encode(restored), abi.encode(Position(restoredDelta, makerMargin, 0)));
+        assertEq(abi.encode(perp.makerDetails(posId)), abi.encode(openedMaker));
+        funding.baseX96 += int256(removal.amount0() + addition.amount0()) * INT_Q96;
+        assertEq(
+            abi.encode(perp.fundingState()),
+            abi.encode(funding),
+            "inventory and liquidity restore; only rounded raw debt remains"
+        );
+        assertEq(abi.encode(perp.capacity()), abi.encode(cap));
+        assertEq(abi.encode(perpMock.rawPhysicalCapacity()), abi.encode(rawBefore));
+        assertEq(perp.solvencyState().totalMargin, total);
+        assertEq(USDC.balanceOf(users.maker2), wallet);
+        assertEq(USDC.balanceOf(address(perp)), perpBalance);
+        // Adding rounds debts up and removing rounds assets down, leaving at most one atom per token.
+        assertApproxEqAbs(int256(restored.delta.amount0()), int256(openedPos.delta.amount0()), 1);
+        assertApproxEqAbs(int256(restored.delta.amount1()), int256(openedPos.delta.amount1()), 1);
     }
 }

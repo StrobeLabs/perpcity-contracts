@@ -1,11 +1,11 @@
 # directories
+.ai
 cache
 coverage
 node_modules
 out
 out-benchmark
 benchmark/scripts/comparisons
-/halmos/out
 # crytic-compile export written by echidna (corpus/coverage live under cache/)
 crytic-export
 
