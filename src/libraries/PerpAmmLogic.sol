@@ -428,7 +428,7 @@ library PerpAmmLogic {
             if (zeroForOne) tick--;
         }
 
-        if (snap.tick != endingTick) emit IPerp.TicksCrossed(snap.tick, endingTick, zeroForOne);
+        emit IPerp.TicksCrossed(snap.tick, endingTick, zeroForOne);
     }
 
     /// @dev Searches the next bitmap word using a fresh in-memory cache.
