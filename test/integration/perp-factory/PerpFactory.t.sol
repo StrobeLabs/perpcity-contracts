@@ -50,6 +50,8 @@ contract PerpFactoryIntegrationTest is PerpFactoryTestBase {
                 IHooks(TEST_PERP_GUARD_HOOK)
             )
             .toId();
+        vm.expectEmit(expectedPerp);
+        emit IPerp.SetGovernor(address(governor));
         vm.expectEmit(address(perpFactory));
         emit IPerpFactory.PerpCreated(
             expectedPerp,

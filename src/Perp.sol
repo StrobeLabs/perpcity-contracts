@@ -121,7 +121,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
         initializer
         onlyProxy
     {
-        require(_governor != address(0), Errors.ZeroAddress());
+        _setGovernor(_governor);
 
         (currency0, currency1) = (_poolKey.currency0, _poolKey.currency1);
         hooks = _poolKey.hooks;
@@ -130,7 +130,6 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
 
         _s.emas = PricePair({ ammPrice: index, index: index });
         _s.emaWindow = _emaWindow;
-        _s.governor = _governor;
         _s.latency = _latency;
         _s.modules = _modules;
         _s.nextPosId = 1;
@@ -511,6 +510,11 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
 
     /// @inheritdoc IPerp
     function setGovernor(address newGovernor) external onlyGovernor notAbdicated {
+        _setGovernor(newGovernor);
+    }
+
+    /// @dev Checks the new governor is not zero address and updates it.
+    function _setGovernor(address newGovernor) private {
         require(newGovernor != address(0), Errors.ZeroAddress());
         _s.governor = newGovernor;
         emit SetGovernor(newGovernor);

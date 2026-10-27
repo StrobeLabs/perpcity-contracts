@@ -522,6 +522,7 @@ interface IPerp {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @notice Initializes a new market; the factory calls it while creating the proxy.
+    /// @dev Emits {SetGovernor}.
     ///
     /// Requirements:
     /// - The call must initialize an ERC-1967 proxy exactly once, and the governor must be nonzero.
