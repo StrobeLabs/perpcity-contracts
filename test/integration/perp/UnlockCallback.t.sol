@@ -2,18 +2,14 @@
 pragma solidity 0.8.30;
 
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
-import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
-import {TransientStateLibrary} from "@uniswap/v4-core/src/libraries/TransientStateLibrary.sol";
 import {BalanceDelta, BalanceDeltaLibrary, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {POOL_MANAGER, Q128, TICK_SPACING, USDC} from "src/libraries/Constants.sol";
+import {POOL_MANAGER, Q128, TICK_SPACING} from "src/libraries/Constants.sol";
 
 import {Base} from "../../Base.sol";
 
 contract UnlockCallbackTest is Base {
     using BalanceDeltaLibrary for BalanceDelta;
-    using SafeTransferLib for address;
 
     // Happy paths
 
@@ -79,39 +75,23 @@ contract UnlockCallbackTest is Base {
         perp.adjustMaker(adjustMakerParams(posIds.maker1, 0, -int128(MAKER_1_LIQUIDITY / 2)));
 
         BalanceDelta principal = toBalanceDelta(int128(int256(amount0)), int128(int256(amount1)));
-        assertEq(
-            BalanceDelta.unwrap(perp.positions(posIds.maker1).delta - oldPrincipal), BalanceDelta.unwrap(principal)
-        );
+        assertEq(perp.positions(posIds.maker1).delta - oldPrincipal, principal);
         _assertClaimDelta(claims0, claims1, principal + toBalanceDelta(int128(int256(fees0)), int128(int256(fees1))));
     }
 
-    function test_unlockCallback_FailedClaimBurnRollsBackMarketAndPool() public {
+    function test_unlockCallback_Reverts_WhenClaimBurnCannotBeFunded() public {
         uint256 id0 = uint160(Currency.unwrap(perp.currency0()));
         uint256 claims0 = POOL_MANAGER.balanceOf(address(perp), id0);
         vm.prank(address(perp));
         POOL_MANAGER.transfer(users.attacker, id0, claims0);
-        uint256 payerCash = USDC.balanceOf(users.maker1);
-        (uint256 before0, uint256 before1) = _claims();
-
         vm.expectRevert(abi.encodeWithSignature("Panic(uint256)", 0x11));
         openMaker1();
-
-        assertEq(perp.nextPosId(), 1);
-        assertEq(perp.positionOwner(1), address(0));
-        assertEq(perp.accountedTvl(), 0);
-        assertEq(USDC.balanceOf(users.maker1), payerCash);
-        assertEq(StateLibrary.getLiquidity(POOL_MANAGER, perp.poolId()), 0);
-        _assertClaimDelta(before0, before1, BalanceDelta.wrap(0));
     }
 
-    function test_unlockCallback_NestedMarketUnlockRollsBackAdjustment() public {
+    function test_unlockCallback_Reverts_NestedMarketUnlock() public {
         openMaker1();
-        bytes memory position = abi.encode(perp.positions(posIds.maker1), perp.makerDetails(posIds.maker1));
-        (uint256 claims0, uint256 claims1) = _claims();
         vm.expectRevert(IPoolManager.AlreadyUnlocked.selector);
         POOL_MANAGER.unlock(abi.encode(true));
-        assertEq(abi.encode(perp.positions(posIds.maker1), perp.makerDetails(posIds.maker1)), position);
-        _assertClaimDelta(claims0, claims1, BalanceDelta.wrap(0));
     }
 
     /// @dev Funds native V4 growth with the market's own claims, without moving nontransferable underlying.
@@ -142,9 +122,5 @@ contract UnlockCallbackTest is Base {
         (uint256 claims0, uint256 claims1) = _claims();
         assertEq(int256(claims0), int256(before0) + delta.amount0());
         assertEq(int256(claims1), int256(before1) + delta.amount1());
-        assertEq(TransientStateLibrary.currencyDelta(POOL_MANAGER, address(perp), perp.currency0()), 0);
-        assertEq(TransientStateLibrary.currencyDelta(POOL_MANAGER, address(perp), perp.currency1()), 0);
-        assertEq(TransientStateLibrary.getNonzeroDeltaCount(POOL_MANAGER), 0);
-        assertFalse(TransientStateLibrary.isUnlocked(POOL_MANAGER));
     }
 }

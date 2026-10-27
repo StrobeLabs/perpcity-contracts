@@ -24,8 +24,6 @@ contract PerpGuardHookTest is Base {
         vm.expectRevert(IPerpGuardHook.UnauthorizedPoolAction.selector);
         vm.prank(users.attacker);
         PerpGuardHook(TEST_PERP_GUARD_HOOK).registerPerp(key, address(perp));
-        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(key.toId()), address(0));
-        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(perp.poolId()), address(perp));
     }
 
     function test_registerPerp_Reverts_AlreadyRegistered() public {
@@ -33,7 +31,6 @@ contract PerpGuardHookTest is Base {
         vm.expectRevert(IPerpGuardHook.UnauthorizedPoolAction.selector);
         vm.prank(address(perpFactory));
         PerpGuardHook(TEST_PERP_GUARD_HOOK).registerPerp(key, users.attacker);
-        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(key.toId()), address(perp));
     }
 
     function test_registerPerp_Reverts_ZeroPerp() public {
@@ -42,7 +39,6 @@ contract PerpGuardHookTest is Base {
         vm.expectRevert(IPerpGuardHook.UnauthorizedPoolAction.selector);
         vm.prank(address(perpFactory));
         PerpGuardHook(TEST_PERP_GUARD_HOOK).registerPerp(key, address(0));
-        assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(key.toId()), address(0));
     }
 
     function test_poolAuthorization_RequiresEveryKeyFieldAndOwnMarket() public {

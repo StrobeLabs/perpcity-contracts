@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
+
 import {TestnetUSDC} from "../../utils/TestnetUSDC.sol";
+import {Assertions} from "../../utils/Assertions.sol";
 import {Defaults} from "../../utils/Defaults.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
-import {ClaimStatus, PerpStorage, SolvencyState, WithdrawalConfig} from "src/libraries/Structs.sol";
+import {PerpStorage, SolvencyState, WithdrawalConfig} from "src/libraries/Structs.sol";
 import {USDC} from "src/libraries/Constants.sol";
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
@@ -37,7 +40,9 @@ contract TransferMarginSolvencyHarness {
 
 /// @dev Maker/taker margin changes, liquidations, backstops and closes use transferMargin for USDC routing.
 /// This suite owns deposit/payout socialization; entry-point suites assert their own amounts and recipients.
-contract TransferMarginSolvencyTest is Defaults {
+contract TransferMarginSolvencyTest is Defaults, Assertions {
+    using SafeCastLib for *;
+
     TransferMarginSolvencyHarness internal harness;
 
     function setUp() public {
@@ -71,8 +76,7 @@ contract TransferMarginSolvencyTest is Defaults {
 
         harness.transferMargin(0, users.taker1);
 
-        assertEq(harness.solvencyState().totalMargin, 100e6);
-        assertEq(harness.solvencyState().badDebt, 50e6);
+        assertEq(harness.solvencyState(), SolvencyState(50e6, 100e6));
         assertEq(SafeTransferLib.balanceOf(USDC, users.taker1), 0);
     }
 
@@ -106,8 +110,9 @@ contract TransferMarginSolvencyTest is Defaults {
 
         assertEq(SafeTransferLib.balanceOf(USDC, users.taker1), 10e6 - haircut, "recipient paid net of haircut");
         SolvencyState memory solvency = harness.solvencyState();
-        assertEq(solvency.badDebt, 50e6 - haircut, "haircut extinguished bad debt");
-        assertEq(solvency.totalMargin, 100e6 - (10e6 - haircut), "margin debited by paid amount only");
+        SolvencyState memory expectedSolvency =
+            SolvencyState({badDebt: (50e6 - haircut).toUint128(), totalMargin: (100e6 - (10e6 - haircut)).toUint128()});
+        assertEq(solvency, expectedSolvency);
 
         // conservation: requested amount = paid out + bad debt extinguished
         assertEq(uint256(10e6), (10e6 - haircut) + (50e6 - solvency.badDebt));
@@ -165,8 +170,7 @@ contract TransferMarginSolvencyTest is Defaults {
             assertEq(SafeTransferLib.balanceOf(USDC, address(escrow)), 0);
         }
         assertEq(SafeTransferLib.balanceOf(USDC, users.taker1), splitPayout);
-        assertEq(harness.solvencyState().badDebt, finalState.badDebt, "release does not recognize debt twice");
-        assertEq(harness.solvencyState().totalMargin, finalState.totalMargin);
+        assertEq(harness.solvencyState(), finalState, "release does not recognize debt twice");
     }
 
     function _payoutAgainstReference(uint128 gross, uint256 margin, uint256 debt, WithdrawalController escrow)
@@ -186,20 +190,14 @@ contract TransferMarginSolvencyTest is Defaults {
         vm.expectEmit(address(harness));
         emit IPerp.MarginTransferred(-int128(gross), uint128(margin - payout));
         harness.transferMargin(-int128(gross), users.taker1);
-        assertEq(harness.solvencyState().totalMargin, margin - payout);
-        assertEq(harness.solvencyState().badDebt, debt - haircut);
+        SolvencyState memory expectedSolvency =
+            SolvencyState({badDebt: (debt - haircut).toUint128(), totalMargin: (margin - payout).toUint128()});
+        assertEq(harness.solvencyState(), expectedSolvency);
         assertEq(SafeTransferLib.balanceOf(USDC, address(harness)), custodyBefore - payout);
         if (claimId == 0) {
             assertEq(SafeTransferLib.balanceOf(USDC, users.taker1), walletBefore + payout);
         } else {
-            (uint128 original, uint128 current, address recipient, uint48 created, ClaimStatus status, bool paused) =
-                escrow.claims(claimId);
-            assertEq(original, payout);
-            assertEq(current, payout);
-            assertEq(recipient, users.taker1);
-            assertEq(created, block.timestamp);
-            assertEq(uint8(status), uint8(ClaimStatus.Pending));
-            assertFalse(paused);
+            assertPendingClaim(escrow, claimId, uint128(payout), users.taker1);
             assertEq(SafeTransferLib.balanceOf(USDC, users.taker1), walletBefore);
         }
     }

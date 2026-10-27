@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
+
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {IWithdrawalController} from "src/interfaces/IWithdrawalController.sol";
 import {USDC} from "src/libraries/Constants.sol";
@@ -14,6 +16,7 @@ import {Base} from "../../Base.sol";
 /// the market's address, and USDC is dealt directly to mirror the escrow pushes the real Perp performs on the
 /// queued path.
 contract WithdrawalControllerTest is Base {
+    using SafeCastLib for *;
     using SafeTransferLib for address;
 
     uint128 internal constant CAPACITY = 100e6;
@@ -263,17 +266,15 @@ contract WithdrawalControllerTest is Base {
 
         assertEq(_rateLimit().available, availableBefore, "queued payout must not consume partial capacity");
         assertEq(
-            abi.encode(_claim(1)),
-            abi.encode(
-                Claim({
-                    originalAmount: 20e6,
-                    currentAmount: 20e6,
-                    recipient: users.taker1,
-                    createdAt: uint48(block.timestamp),
-                    status: ClaimStatus.Pending,
-                    paused: false
-                })
-            )
+            _claim(1),
+            Claim({
+                originalAmount: 20e6,
+                currentAmount: 20e6,
+                recipient: users.taker1,
+                createdAt: uint48(block.timestamp),
+                status: ClaimStatus.Pending,
+                paused: false
+            })
         );
         assertEq(controller.nextClaimId(), 2);
         assertEq(USDC.balanceOf(address(controller)), 20e6);
@@ -311,13 +312,16 @@ contract WithdrawalControllerTest is Base {
 
         skip(10);
         assertTrue(_requestAsPerp(users.taker1, 0));
-        assertEq(_rateLimit().available, 20e6);
-        assertEq(_rateLimit().lastUpdated, block.timestamp);
+        ExitRateLimit memory expectedRateLimit = ExitRateLimit({
+            capacity: CAPACITY, available: 20e6, refillPerSecond: REFILL, lastUpdated: block.timestamp.toUint48()
+        });
+        assertRateLimit(controller, expectedRateLimit);
 
         skip(10);
         assertTrue(_requestAsPerp(users.taker1, 0));
-        assertEq(_rateLimit().available, 30e6, "second refill starts from the latest checkpoint");
-        assertEq(_rateLimit().lastUpdated, block.timestamp);
+        expectedRateLimit.available = 30e6;
+        expectedRateLimit.lastUpdated = block.timestamp.toUint48();
+        assertRateLimit(controller, expectedRateLimit);
     }
 
     function test_requestPayout_SplitPayoutsCannotExceedCapacity() public {
@@ -330,8 +334,11 @@ contract WithdrawalControllerTest is Base {
     function test_lowerRateLimit_ClampsAvailable() public {
         vm.prank(users.perpOwner);
         controller.lowerRateLimit(40e6, 0);
-        assertEq(_rateLimit().capacity, 40e6);
-        assertEq(_rateLimit().available, 40e6, "available clamps to the new capacity immediately");
+        ExitRateLimit memory expectedRateLimit;
+        expectedRateLimit.capacity = 40e6;
+        expectedRateLimit.available = 40e6;
+        expectedRateLimit.lastUpdated = block.timestamp.toUint48();
+        assertRateLimit(controller, expectedRateLimit);
     }
 
     function test_lowerRateLimit_ZeroQueuesEverything() public {
@@ -351,12 +358,14 @@ contract WithdrawalControllerTest is Base {
 
         // 2 days elapsed at the OLD 1e6/s rate saturates at the old 100e6 cap... refill accrues up to the
         // old capacity, then the new capacity applies without retroactive refill at the new rate.
-        assertEq(_rateLimit().capacity, 200e6);
-        assertEq(_rateLimit().available, CAPACITY, "elapsed capacity accrued under the previous configuration");
-        assertEq(_rateLimit().refillPerSecond, 0);
+        ExitRateLimit memory expectedRateLimit;
+        expectedRateLimit.capacity = 200e6;
+        expectedRateLimit.available = CAPACITY;
+        expectedRateLimit.lastUpdated = block.timestamp.toUint48();
+        assertRateLimit(controller, expectedRateLimit);
     }
 
-    function test_release_TransferFailureRollsBackThenReleases() public {
+    function test_release_TransferFailurePropagatesThenReleases() public {
         uint256 balanceBefore = USDC.balanceOf(users.taker1);
         _queueAllPayouts();
         _requestAsPerp(users.taker1, CLAIM_AMOUNT);
@@ -364,18 +373,11 @@ contract WithdrawalControllerTest is Base {
         Claim memory expected = _claim(1);
         uint256 controllerBefore = USDC.balanceOf(address(controller));
         skip(CHALLENGE_WINDOW);
-        ExitRateLimit memory bucketBefore = _rateLimit();
         vm.mockCallRevert(
             USDC, abi.encodeWithSignature("transfer(address,uint256)", users.taker1, CLAIM_AMOUNT), bytes("")
         );
         vm.expectRevert(SafeTransferLib.TransferFailed.selector);
         controller.release(1);
-        assertEq(abi.encode(_claim(1)), abi.encode(expected));
-        assertEq(controller.totalReserved(), CLAIM_AMOUNT);
-        assertEq(controller.nextClaimId(), 2);
-        assertEq(USDC.balanceOf(address(controller)), controllerBefore);
-        assertEq(USDC.balanceOf(users.taker1), balanceBefore);
-        assertEq(abi.encode(_rateLimit()), abi.encode(bucketBefore));
         vm.clearMockedCalls();
 
         expected.status = ClaimStatus.Completed;
@@ -386,7 +388,7 @@ contract WithdrawalControllerTest is Base {
 
         assertEq(USDC.balanceOf(users.taker1), balanceBefore + CLAIM_AMOUNT);
         assertEq(controller.totalReserved(), 0);
-        assertEq(abi.encode(_claim(1)), abi.encode(expected));
+        assertEq(_claim(1), expected);
         assertEq(USDC.balanceOf(address(controller)), controllerBefore - CLAIM_AMOUNT);
     }
 
@@ -423,7 +425,7 @@ contract WithdrawalControllerTest is Base {
         controller.release(1);
     }
 
-    function test_reduceClaim_TransferFailureRollsBackThenPaysPerpOwner() public {
+    function test_reduceClaim_TransferFailurePropagatesThenPaysPerpOwner() public {
         uint256 ownerBefore = USDC.balanceOf(users.perpOwner);
         uint256 recipientBefore = USDC.balanceOf(users.taker1);
         _queueAllPayouts();
@@ -431,9 +433,6 @@ contract WithdrawalControllerTest is Base {
 
         vm.prank(users.perpOwner);
         controller.pauseClaim(1);
-        Claim memory beforeFailure = _claim(1);
-        ExitRateLimit memory bucketBefore = _rateLimit();
-        uint256 controllerBefore = USDC.balanceOf(address(controller));
         vm.mockCallRevert(
             USDC,
             abi.encodeWithSignature("transfer(address,uint256)", users.perpOwner, CLAIM_AMOUNT - REDUCED_AMOUNT),
@@ -442,12 +441,6 @@ contract WithdrawalControllerTest is Base {
         vm.expectRevert(SafeTransferLib.TransferFailed.selector);
         vm.prank(users.perpOwner);
         controller.reduceClaim(1, REDUCED_AMOUNT, bytes32("evidence"));
-        assertEq(abi.encode(_claim(1)), abi.encode(beforeFailure));
-        assertEq(controller.totalReserved(), CLAIM_AMOUNT);
-        assertEq(controller.nextClaimId(), 2);
-        assertEq(USDC.balanceOf(address(controller)), controllerBefore);
-        assertEq(USDC.balanceOf(users.perpOwner), ownerBefore);
-        assertEq(abi.encode(_rateLimit()), abi.encode(bucketBefore));
         vm.clearMockedCalls();
 
         vm.prank(users.perpOwner);

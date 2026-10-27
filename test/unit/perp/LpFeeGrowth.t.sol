@@ -279,11 +279,12 @@ contract LpFeeBoundaryTest is LpFeeGrowthTestBase {
         assertLt(tickPost, START_TICK, "swap must descend through the boundary");
 
         TickInfo memory afterTick = PerpMock(address(perp)).tickInfo(START_TICK);
-        assertEq(afterTick.cumlFundingOppX96, globals.fundingX96 - beforeTick.cumlFundingOppX96);
-        assertEq(
-            afterTick.cumlFundingDivSqrtPOppX192, globals.fundingDivSqrtPX192 - beforeTick.cumlFundingDivSqrtPOppX192
-        );
-        assertEq(afterTick.lpFeeGrowthOutsideX128, atCrossGrowth - beforeTick.lpFeeGrowthOutsideX128);
+        TickInfo memory expectedTick = TickInfo({
+            cumlFundingOppX96: globals.fundingX96 - beforeTick.cumlFundingOppX96,
+            cumlFundingDivSqrtPOppX192: globals.fundingDivSqrtPX192 - beforeTick.cumlFundingDivSqrtPOppX192,
+            lpFeeGrowthOutsideX128: atCrossGrowth - beforeTick.lpFeeGrowthOutsideX128
+        });
+        assertEq(afterTick, expectedTick);
         uint256 lpFeeCharged = lpFeeChargedToTaker(perp.positions(takerId), TAKER_2_MARGIN, 2);
 
         collectMakerFees(makerA, users.maker1);

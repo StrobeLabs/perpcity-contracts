@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
+
 import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
 import {IPerp} from "src/interfaces/IPerp.sol";
 import {USDC} from "src/libraries/Constants.sol";
@@ -11,6 +13,7 @@ import {Perp} from "src/Perp.sol";
 import {Base} from "../../Base.sol";
 
 contract DonateTest is Base {
+    using SafeCastLib for *;
     using SafeTransferLib for address;
 
     uint128 internal constant DONATION_AMOUNT = 100e6;
@@ -89,8 +92,11 @@ contract DonateTest is Base {
         perp.donate(amount);
         assertEq(USDC.balanceOf(donor), donorBefore - amount);
         assertEq(USDC.balanceOf(address(perp)), perpBefore + amount);
-        assertEq(perp.solvencyState().badDebt, beforeState.badDebt - repaid);
-        assertEq(perp.solvencyState().totalMargin, beforeState.totalMargin + repaid);
-        assertEq(abi.encode(perp.feeFund()), abi.encode(expectedFund));
+        SolvencyState memory expectedSolvency = SolvencyState({
+            badDebt: (beforeState.badDebt - repaid).toUint128(),
+            totalMargin: (beforeState.totalMargin + repaid).toUint128()
+        });
+        assertEq(perp.solvencyState(), expectedSolvency);
+        assertEq(perp.feeFund(), expectedFund);
     }
 }

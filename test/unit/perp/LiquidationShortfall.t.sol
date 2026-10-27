@@ -322,14 +322,19 @@ contract LiquidationShortfallTest is Base {
         vm.prank(users.liquidator);
         _perp.liquidateTaker(posId, users.liquidationFeeRecipient, SIZE);
         Position memory empty;
-        assertEq(abi.encode(_perp.positions(posId)), abi.encode(empty));
-        assertEq(abi.encode(_perp.takerDetails(posId)), abi.encode(Taker(0, 0)));
+        assertEq(_perp.positions(posId), empty);
+        assertEq(_perp.takerDetails(posId), Taker(0, 0));
         assertEq(_perp.positionOwner(posId), address(0));
-        assertEq(_perp.solvencyState().badDebt, e.deficit - e.covered);
-        assertEq(_perp.solvencyState().totalMargin, e.total - e.payout - e.reward);
-        assertEq(_perp.feeFund().insurance, e.insurance - e.covered);
-        assertEq(_perp.feeFund().protocolFees, e.fund.protocolFees + e.swap.protocolFeeAmt);
-        assertEq(_perp.feeFund().creatorFees, e.fund.creatorFees + e.swap.creatorFeeAmt);
+        SolvencyState memory expectedSolvency = SolvencyState({
+            badDebt: (e.deficit - e.covered).toUint128(), totalMargin: (e.total - e.payout - e.reward).toUint128()
+        });
+        assertEq(_perp.solvencyState(), expectedSolvency);
+        FeeFund memory expectedFees = FeeFund({
+            insurance: (e.insurance - e.covered).toUint80(),
+            creatorFees: (e.fund.creatorFees + e.swap.creatorFeeAmt).toUint80(),
+            protocolFees: (e.fund.protocolFees + e.swap.protocolFeeAmt).toUint80()
+        });
+        assertEq(_perp.feeFund(), expectedFees);
         assertEq(USDC.balanceOf(e.owner), e.ownerBalance + e.payout);
         assertEq(USDC.balanceOf(users.liquidationFeeRecipient), e.recipientBalance + e.reward);
         assertEq(USDC.balanceOf(address(_perp)), e.perpBalance - e.payout - e.reward);

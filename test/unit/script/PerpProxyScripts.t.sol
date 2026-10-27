@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {ExitRateLimit} from "src/libraries/Structs.sol";
+import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
+
 import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 import {Ownable} from "solady/src/auth/Ownable.sol";
 import {Perp} from "src/Perp.sol";
@@ -16,6 +19,8 @@ import {Base} from "../../Base.sol";
 import {PerpV2} from "../../mocks/PerpV2.sol";
 
 contract PerpProxyScriptsTest is Base {
+    using SafeCastLib for *;
+
     // salt of the second market the scripts' broadcaster owns
     bytes32 internal constant SECOND_PERP_SALT = bytes32("second");
 
@@ -95,14 +100,17 @@ contract PerpProxyScriptsTest is Base {
         assertEq(proxyPerp.governor(), address(governor));
         assertEq(proxyPerp.emaWindow(), SCRIPT_EMA_WINDOW);
         assertEq(proxyPerp.latency(), SCRIPT_LATENCY);
-        assertEq(abi.encode(proxyPerp.modules()), abi.encode(modules));
+        assertEq(proxyPerp.modules(), modules);
         WithdrawalController perpController = WithdrawalController(proxyPerp.withdrawalController());
         assertEq(perpController.perp(), proxy);
         assertEq(perpController.challengeWindow(), SCRIPT_CHALLENGE_WINDOW);
-        (uint128 capacity, uint128 available, uint128 refillPerSecond,) = perpController.rateLimit();
-        assertEq(capacity, SCRIPT_WITHDRAWAL_CAPACITY);
-        assertEq(available, SCRIPT_WITHDRAWAL_CAPACITY);
-        assertEq(refillPerSecond, SCRIPT_REFILL_PER_SECOND);
+        ExitRateLimit memory expectedRateLimit = ExitRateLimit({
+            capacity: SCRIPT_WITHDRAWAL_CAPACITY,
+            available: SCRIPT_WITHDRAWAL_CAPACITY,
+            refillPerSecond: SCRIPT_REFILL_PER_SECOND,
+            lastUpdated: block.timestamp.toUint48()
+        });
+        assertRateLimit(perpController, expectedRateLimit);
         assertEq(PerpGuardHook(TEST_PERP_GUARD_HOOK).perps(proxyPerp.poolId()), proxy);
         (, uint160 sqrtPrice,,) = proxyPerp.poolState();
         assertGt(sqrtPrice, 0);

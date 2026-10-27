@@ -115,6 +115,22 @@ contract PerpLogicFundingMathFuzzTest is Test {
         assertLt(directedError, 4 * int256(Q192), "less than one USDC atom per independently rounded term");
     }
 
+    /// @dev Keep the full int128 base domain: the product can exceed 256 bits while the quotient fits.
+    function testFuzz_takerFeesAccrued_FundingMatchesQ96BaseLedger(int128 perpBalance, int256 fundingDelta)
+        public
+        pure
+    {
+        fundingDelta = bound(fundingDelta, -(int256(1) << 140), int256(1) << 140);
+        Position memory pos;
+        pos.delta = toBalanceDelta(perpBalance, 0);
+        Cumulatives memory cumls;
+        cumls.fundingX96 = fundingDelta;
+        Taker memory taker;
+        (, int256 funding,) = PerpLogic.takerFeesAccrued(cumls, taker, pos);
+        int256 fundingBaseX96 = int256(perpBalance) * int256(Q96);
+        assertEq(funding, fundingBaseX96.sFullMulDiv(fundingDelta, Q192, true));
+    }
+
     function testFuzz_takerFeesAccrued_MatchesIndependentFundingAndUtilization(
         int64 perpBalance,
         int128 fundingDelta,

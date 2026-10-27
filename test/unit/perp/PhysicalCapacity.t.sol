@@ -95,8 +95,7 @@ contract PhysicalCapacityTest is Base {
         // Removing maker2 would leave its converted long without closing depth.
         Maker memory maker2 = perp.makerDetails(maker2PosId);
         OpenInterest memory oi = perp.openInterest();
-        assertEq(oi.long, 0);
-        assertEq(oi.short, 0);
+        assertEq(oi, OpenInterest(0, 0));
 
         vm.prank(users.maker2);
         vm.expectRevert(Errors.LongCloseCapacityExceeded.selector);
@@ -117,7 +116,7 @@ contract PhysicalCapacityTest is Base {
         vm.expectEmit(address(perp));
         emit IPerp.PhysicalCapacityUpdated(expected);
         openMaker(makerParams(users.maker2, MAKER_2_MARGIN, BELOW_TICK_LOWER, BELOW_TICK_UPPER, BELOW_LIQUIDITY));
-        assertEq(abi.encode(PerpMock(address(perp)).rawPhysicalCapacity()), abi.encode(expected));
+        assertEq(PerpMock(address(perp)).rawPhysicalCapacity(), expected);
     }
 
     function test_openMaker_RangeAboveAmm_AddsOnlyShortCloseCapacity() public {
@@ -132,7 +131,7 @@ contract PhysicalCapacityTest is Base {
         vm.expectEmit(address(perp));
         emit IPerp.PhysicalCapacityUpdated(expected);
         openMaker(makerParams(users.maker2, MAKER_2_MARGIN, ABOVE_TICK_LOWER, ABOVE_TICK_UPPER, ABOVE_LIQUIDITY));
-        assertEq(abi.encode(PerpMock(address(perp)).rawPhysicalCapacity()), abi.encode(expected));
+        assertEq(PerpMock(address(perp)).rawPhysicalCapacity(), expected);
     }
 
     function test_adjustMaker_RemoveLiquidity_DebitsLiveContribution() public {
@@ -149,7 +148,7 @@ contract PhysicalCapacityTest is Base {
         emit IPerp.PhysicalCapacityUpdated(expected);
         vm.prank(users.maker1);
         perp.adjustMaker(adjustMakerParams(posIds.maker1, 0, -removed.toInt128()));
-        assertEq(abi.encode(PerpMock(address(perp)).rawPhysicalCapacity()), abi.encode(expected));
+        assertEq(PerpMock(address(perp)).rawPhysicalCapacity(), expected);
     }
 
     function test_adjustMaker_LastFlatRemovalClearsResidueAndAllowsRestart() public {
@@ -166,7 +165,7 @@ contract PhysicalCapacityTest is Base {
         vm.prank(users.maker1);
         emptyPerp.adjustMaker(adjustMakerParams(posId, 0, -BELOW_LIQUIDITY.toInt128()));
 
-        assertEq(abi.encode(PerpMock(address(emptyPerp)).rawPhysicalCapacity()), abi.encode(PhysicalCapacity(0, 0)));
+        assertEq(PerpMock(address(emptyPerp)).rawPhysicalCapacity(), PhysicalCapacity(0, 0));
 
         (uint128 longClose, uint128 shortClose) = emptyPerp.physicalCloseCapacity();
         assertEq(longClose, 0);

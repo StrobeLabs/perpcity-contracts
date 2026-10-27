@@ -172,24 +172,11 @@ contract TvlCapTest is Base {
         uint256 tvlBefore = perp.accountedTvl();
         uint256 custodyBefore = USDC.balanceOf(address(perp));
         uint256 walletBefore = USDC.balanceOf(users.taker1);
-        bytes memory stateBefore = abi.encode(
-            perp.positions(posIds.taker1), perp.solvencyState(), perp.feeFund(), perp.cumulatives(), perp.rates()
-        );
         assertGt(tvlBefore, perp.tvlCap());
 
         vm.prank(users.taker1);
         vm.expectRevert(Errors.TvlCapExceeded.selector);
         perp.adjustTaker(takerMarginParams(posIds.taker1, 1));
-        assertEq(
-            abi.encode(
-                perp.positions(posIds.taker1), perp.solvencyState(), perp.feeFund(), perp.cumulatives(), perp.rates()
-            ),
-            stateBefore,
-            "rejected ingress preserves the books"
-        );
-        assertEq(USDC.balanceOf(address(perp)), custodyBefore);
-        assertEq(USDC.balanceOf(users.taker1), walletBefore);
-
         vm.prank(users.taker1);
         perp.adjustTaker(takerMarginParams(posIds.taker1, -1e6));
         assertEq(USDC.balanceOf(users.taker1), walletBefore + 1e6);

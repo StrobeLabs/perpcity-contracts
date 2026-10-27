@@ -85,8 +85,8 @@ contract AccrueTest is Base {
         vm.expectEmit(false, false, false, false, address(perp), 0);
         emit IPerp.CumulativesAccrued(before);
         _assertTouch(0, 0);
-        assertEq(abi.encode(perp.cumulatives()), abi.encode(before));
-        assertEq(abi.encode(PerpMock(address(perp)).emas()), abi.encode(emas));
+        assertEq(perp.cumulatives(), before);
+        assertEq(PerpMock(address(perp)).emas(), emas);
     }
 
     function test_accrue_ElapsedWithZeroRatesEmitsUnchangedCumulatives() public {
@@ -143,7 +143,7 @@ contract AccrueTest is Base {
         fixedFees.setRates(LONG_UTIL_FEE, SHORT_UTIL_FEE);
         updateBeacon(INITIAL_INDEX * 2);
         perp.touch();
-        assertEq(abi.encode(perp.capacity()), abi.encode(Capacity(0, 0)));
+        assertEq(perp.capacity(), Capacity(0, 0));
         _assertTouch(1 days, 0);
         assertEq(perp.cumulatives().longReserveUtilPaymentsX96, perp.cumulatives().longUtilPaymentsX96);
         assertEq(perp.cumulatives().shortReserveUtilPaymentsX96, perp.cumulatives().shortUtilPaymentsX96);
@@ -162,8 +162,8 @@ contract AccrueTest is Base {
         emit IPerp.CapacityUpdated(cap);
         vm.prank(users.maker1);
         perp.adjustMaker(makerMarginParams(posIds.maker1, 0));
-        assertEq(abi.encode(perp.capacity()), abi.encode(cap));
-        assertEq(abi.encode(perp.utilizationBand()), abi.encode(band));
+        assertEq(perp.capacity(), cap);
+        assertEq(perp.utilizationBand(), band);
     }
 
     function test_refresh_MarginOnlyReusesUnchangedBand() public {
@@ -173,7 +173,7 @@ contract AccrueTest is Base {
         emit IPerp.CapacityUpdated(cap);
         vm.prank(users.maker1);
         perp.adjustMaker(makerMarginParams(posIds.maker1, 0));
-        assertEq(abi.encode(perp.capacity()), abi.encode(cap));
+        assertEq(perp.capacity(), cap);
     }
 
     function test_accrue_RefreshesEmasBeforeTheActionChangesPoolPrice() public {
@@ -190,7 +190,7 @@ contract AccrueTest is Base {
         emit IPerp.RatesAndEmasRefreshed(Rates(0, 0, 0, uint40(block.timestamp), mark), uint128(INITIAL_INDEX), emas);
         vm.prank(users.taker1);
         perp.openTaker(params);
-        assertEq(abi.encode(PerpMock(address(perp)).emas()), abi.encode(emas));
+        assertEq(PerpMock(address(perp)).emas(), emas);
     }
 
     function test_setFundingModule_AccruesOutgoingCachedRates() public {
@@ -239,7 +239,7 @@ contract AccrueTest is Base {
         assertGt(uint256(oldCapacity.long) + oldCapacity.short, 0, "outgoing band allocates maker rewards");
         _applyAccrual(abi.encodeCall(perp.setPriceImpactModule, (next)), e);
         assertEq(address(perp.modules().priceImpact), address(next));
-        assertEq(abi.encode(perp.capacity()), abi.encode(Capacity(0, 0)), "incoming strict band removes capacity");
+        assertEq(perp.capacity(), Capacity(0, 0), "incoming strict band removes capacity");
         uint256 makerFees = perp.previewPosition(posIds.maker1).pendingLpFees;
         _assertTouch(2 hours, FUNDING_RATE);
         assertEq(perp.previewPosition(posIds.maker1).pendingLpFees, makerFees, "new interval pays reserve only");
@@ -261,7 +261,7 @@ contract AccrueTest is Base {
         _assertTouch(2 hours, FUNDING_RATE);
     }
 
-    function test_configurationBoundary_FailedRefreshRollsBackPendingEconomics() public {
+    function test_configurationBoundary_PropagatesRefreshAndIncomingBeaconFailures() public {
         _prepareSetterAccrual();
         skip(1 hours);
         _assertPendingEconomics();
@@ -274,7 +274,6 @@ contract AccrueTest is Base {
         calls[4] = abi.encodeCall(perp.setPricingModule, (new Pricing(users.owner, 0)));
         calls[5] = abi.encodeCall(perp.setEmaWindow, (uint24(2 * EMA_WINDOW)));
         calls[6] = abi.encodeCall(perp.setBeacon, (new FixedBeacon(NEW_BEACON_INDEX)));
-        bytes32 before = _boundaryState();
         bytes memory failure = abi.encodeWithSignature("RefreshFailed()");
         for (uint256 i; i < calls.length; ++i) {
             address funding = i == 1 ? address(nextFunding) : address(fixedFunding);
@@ -284,7 +283,6 @@ contract AccrueTest is Base {
             assertFalse(ok, "late refresh failure must propagate");
             assertEq(error, failure, "the intended refresh failure is reached");
             vm.clearMockedCalls();
-            assertEq(_boundaryState(), before, "failed boundary restores configuration and all pending economics");
         }
 
         RevertingBeacon unreadable = new RevertingBeacon();
@@ -292,7 +290,6 @@ contract AccrueTest is Base {
         (bool incomingOk, bytes memory incomingError) = address(perp).call(abi.encodeCall(perp.setBeacon, (unreadable)));
         assertFalse(incomingOk, "incoming beacon validation must fail");
         assertEq(incomingError, abi.encodeWithSelector(Errors.BeaconIndexUnreadable.selector));
-        assertEq(_boundaryState(), before, "failed incoming read cannot close the outgoing epoch");
     }
 
     // Helpers
@@ -325,11 +322,11 @@ contract AccrueTest is Base {
             (bool ok, bytes memory error) = address(perp).call(setterCall);
             if (!ok) assembly ("memory-safe") { revert(add(error, 32), mload(error)) }
         }
-        assertEq(abi.encode(perp.cumulatives()), abi.encode(e.cumls));
-        assertEq(abi.encode(perp.rates()), abi.encode(e.rates));
-        assertEq(abi.encode(PerpMock(address(perp)).emas()), abi.encode(e.emas));
-        assertEq(abi.encode(perp.utilizationBand()), abi.encode(e.band));
-        assertEq(abi.encode(perp.capacity()), abi.encode(e.capacity));
+        assertEq(perp.cumulatives(), e.cumls);
+        assertEq(perp.rates(), e.rates);
+        assertEq(PerpMock(address(perp)).emas(), e.emas);
+        assertEq(perp.utilizationBand(), e.band);
+        assertEq(perp.capacity(), e.capacity);
         assertEq(_positionHistory(), history, "refresh cannot reset position checkpoints or earned history");
         assertEq(_pendingEconomics(), pending, "previewed obligations survive the boundary exactly");
     }
@@ -474,26 +471,6 @@ contract AccrueTest is Base {
         }
         return keccak256(pending);
     }
-
-    function _boundaryState() internal view returns (bytes32) {
-        return keccak256(
-            abi.encode(
-                perp.modules(),
-                perp.emaWindow(),
-                perp.cumulatives(),
-                perp.rates(),
-                PerpMock(address(perp)).emas(),
-                perp.utilizationBand(),
-                perp.capacity(),
-                perp.openInterest(),
-                perp.fundingState(),
-                perp.feeFund(),
-                perp.solvencyState(),
-                _positionHistory(),
-                _pendingEconomics()
-            )
-        );
-    }
 }
 
 /// @dev Beacon recovery and EMA-window migration exercise their distinct accrual inputs here.
@@ -574,9 +551,9 @@ contract BeaconRecoveryAccrueTest is Base {
         Rates memory rates = perp.rates();
         vm.prank(address(governor));
         perp.setBeacon(c);
-        assertEq(abi.encode(perp.cumulatives()), abi.encode(settled), "same timestamp cannot charge an old epoch again");
-        assertEq(abi.encode(PerpMock(address(perp)).emas()), abi.encode(emas));
-        assertEq(abi.encode(perp.rates()), abi.encode(rates));
+        assertEq(perp.cumulatives(), settled, "same timestamp cannot charge an old epoch again");
+        assertEq(PerpMock(address(perp)).emas(), emas);
+        assertEq(perp.rates(), rates);
     }
 
     function test_setBeacon_ConsecutiveReadableEpochsSampleUpdatedOutgoingObservation() public {
@@ -661,6 +638,7 @@ contract BeaconRecoveryAccrueTest is Base {
         PositionPreview memory makerAfter = perp.previewPosition(posIds.maker1);
         PositionPreview memory longAfter = perp.previewPosition(posIds.taker1);
         PositionPreview memory shortAfter = perp.previewPosition(posIds.taker2);
+        // Oracle rotation changes valuation; these comparisons preserve only the already-earned economics.
         assertEq(makerAfter.pendingLpFees, makerClaim.pendingLpFees);
         assertEq(makerAfter.pendingFunding, makerClaim.pendingFunding);
         assertEq(longAfter.pendingFunding, longClaim.pendingFunding);

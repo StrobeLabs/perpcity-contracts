@@ -13,8 +13,7 @@ contract UtilizationPrecisionTest is UtilizationPrecisionBase {
     function test_touch_ZeroCapacityUsesFullBucket() public {
         perp.touch();
         Capacity memory cap = perp.capacity();
-        assertEq(cap.long, 0, "no makers, no long capacity");
-        assertEq(cap.short, 0, "no makers, no short capacity");
+        assertEq(cap, Capacity(0, 0));
         (uint256 longBucket, uint256 shortBucket) = _assertBuckets();
         assertEq(longBucket, E6, "zero capacity must use the full bucket");
         assertEq(shortBucket, E6, "zero capacity must use the full bucket");

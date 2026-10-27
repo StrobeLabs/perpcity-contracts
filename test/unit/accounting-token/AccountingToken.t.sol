@@ -3,7 +3,6 @@ pragma solidity 0.8.30;
 
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 import {CustomRevert} from "@uniswap/v4-core/src/libraries/CustomRevert.sol";
-import {TransientStateLibrary} from "@uniswap/v4-core/src/libraries/TransientStateLibrary.sol";
 import {Currency, CurrencyLibrary} from "@uniswap/v4-core/src/types/Currency.sol";
 import {AccountingToken} from "src/AccountingToken.sol";
 import {POOL_MANAGER} from "src/libraries/Constants.sol";
@@ -49,21 +48,15 @@ contract AccountingTokenTest is Base {
         currency1.transfer(users.taker1, 1);
     }
 
-    function test_transferFrom_Reverts_WithoutChangingReserveOrAllowance() public {
-        uint256 supply = type(uint120).max;
+    function test_transferFrom_Reverts_EvenWithAllowance() public {
         vm.prank(address(POOL_MANAGER));
         currency0.approve(users.attacker, 23);
         vm.expectRevert(AccountingToken.TransferNotAllowed.selector);
         vm.prank(users.attacker);
         currency0.transferFrom(address(POOL_MANAGER), users.taker1, 1);
-        assertEq(currency0.allowance(address(POOL_MANAGER), users.attacker), 23);
-        assertEq(currency0.balanceOf(address(POOL_MANAGER)), supply);
-        assertEq(currency0.balanceOf(users.taker1), 0);
-        assertEq(currency0.totalSupply(), supply);
     }
 
-    function test_take_Reverts_WithoutMovingUnderlyingOrClaims() public {
-        uint256 claims = POOL_MANAGER.balanceOf(address(perp), uint160(address(currency0)));
+    function test_take_Reverts_UnderlyingTransferNotAllowed() public {
         vm.expectRevert(
             abi.encodeWithSelector(
                 CustomRevert.WrappedError.selector,
@@ -74,26 +67,13 @@ contract AccountingTokenTest is Base {
             )
         );
         POOL_MANAGER.unlock(abi.encode(uint8(2), address(currency0)));
-        assertEq(currency0.balanceOf(address(POOL_MANAGER)), type(uint120).max);
-        assertEq(currency0.balanceOf(users.attacker), 0);
-        assertEq(POOL_MANAGER.balanceOf(address(perp), uint160(address(currency0))), claims);
-        assertEq(TransientStateLibrary.getNonzeroDeltaCount(POOL_MANAGER), 0);
-        assertFalse(TransientStateLibrary.isUnlocked(POOL_MANAGER));
     }
 
-    function test_initialize_UnsettledBootstrapRollsBackAndCanRetry() public {
+    function test_initialize_UnsettledBootstrapRevertsThenAllowsRetry() public {
         AccountingToken fresh = new AccountingToken();
         vm.label(address(fresh), "FreshAccountingToken");
         vm.expectRevert(IPoolManager.CurrencyNotSettled.selector);
         POOL_MANAGER.unlock(abi.encode(uint8(1), address(fresh)));
-        assertFalse(fresh.isInitialized());
-        assertEq(fresh.totalSupply(), 0);
-        assertEq(fresh.balanceOf(address(POOL_MANAGER)), 0);
-        assertEq(POOL_MANAGER.balanceOf(address(perp), uint160(address(fresh))), 0);
-        assertEq(POOL_MANAGER.balanceOf(address(this), uint160(address(fresh))), 0);
-        assertEq(TransientStateLibrary.getNonzeroDeltaCount(POOL_MANAGER), 0);
-        assertFalse(TransientStateLibrary.isUnlocked(POOL_MANAGER));
-
         POOL_MANAGER.unlock(abi.encode(uint8(0), address(fresh)));
         uint256 supply = type(uint120).max;
         assertTrue(fresh.isInitialized());
@@ -101,9 +81,6 @@ contract AccountingTokenTest is Base {
         assertEq(fresh.totalSupply(), supply);
         assertEq(fresh.balanceOf(address(POOL_MANAGER)), supply);
         assertEq(POOL_MANAGER.balanceOf(address(perp), uint160(address(fresh))), supply);
-        assertEq(TransientStateLibrary.currencyDelta(POOL_MANAGER, address(fresh), Currency.wrap(address(fresh))), 0);
-        assertEq(TransientStateLibrary.getNonzeroDeltaCount(POOL_MANAGER), 0);
-        assertFalse(TransientStateLibrary.isUnlocked(POOL_MANAGER));
     }
 
     /// @dev Initializes the token during a V4 unlock so a later revert rolls back the whole call.

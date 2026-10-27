@@ -5,7 +5,7 @@ import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
 import {MAX_INDEX_X96, MAX_TICK, Q96, TICK_SPACING, USDC} from "src/libraries/Constants.sol";
-import {AdjustTakerParams} from "src/libraries/Structs.sol";
+import {OpenInterest, AdjustTakerParams} from "src/libraries/Structs.sol";
 
 import {Base} from "../../Base.sol";
 
@@ -74,8 +74,9 @@ contract TerminalTickTest is Base {
         perp.adjustTaker(buy);
         int256 expectedSize = int256(amt0Above - amt0Above / 10 + amt0Above / 20);
         assertEq(perp.positions(posId).delta.amount0(), expectedSize);
-        assertEq(perp.openInterest().long, uint256(expectedSize));
-        assertEq(perp.openInterest().short, 0);
+        OpenInterest memory expectedOi;
+        expectedOi.long = uint256(expectedSize).toUint128();
+        assertEq(perp.openInterest(), expectedOi);
         assertEq(perp.positionOwner(posId), users.taker1);
     }
 }

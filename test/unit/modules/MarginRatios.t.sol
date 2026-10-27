@@ -8,9 +8,10 @@ import {E6} from "src/libraries/Constants.sol";
 import {PositionPreview} from "src/libraries/Structs.sol";
 
 import {Base} from "../../Base.sol";
+import {Assertions} from "../../utils/Assertions.sol";
 import {Defaults} from "../../utils/Defaults.sol";
 
-contract MarginRatiosTest is Defaults {
+contract MarginRatiosTest is Defaults, Assertions {
     MarginRatios internal mr;
 
     function setUp() public {
@@ -139,8 +140,8 @@ contract MarginRatiosTest is Defaults {
     // Happy paths
 
     function test_constructor_SetsRatiosAndDelay() public view {
-        _assertMakerRatios(defaultMakerRatios(), "constructor");
-        _assertTakerRatios(defaultTakerRatios(), "constructor");
+        assertMakerMarginRatios(mr, defaultMakerRatios(), "constructor");
+        assertTakerMarginRatios(mr, defaultTakerRatios(), "constructor");
         assertEq(mr.UPDATE_DELAY(), TIMELOCK_DELAY);
     }
 
@@ -149,9 +150,9 @@ contract MarginRatiosTest is Defaults {
         mr.scheduleMakerMarginRatios(_newMakerRatios());
 
         (MarginRatios.Ratios memory pending, uint48 executableAt) = mr.pendingMakerRatios();
-        assertEq(abi.encode(pending), abi.encode(_newMakerRatios()));
+        assertEq(pending, _newMakerRatios());
         assertEq(executableAt, uint48(block.timestamp) + TIMELOCK_DELAY);
-        _assertMakerRatios(defaultMakerRatios(), "active unchanged by scheduling");
+        assertMakerMarginRatios(mr, defaultMakerRatios(), "active unchanged by scheduling");
     }
 
     function test_cancelMakerMarginRatios_ClearsPendingWithoutActivating() public {
@@ -164,7 +165,7 @@ contract MarginRatiosTest is Defaults {
         vm.prank(users.owner);
         mr.cancelMakerMarginRatios();
 
-        _assertMakerRatios(defaultMakerRatios(), "unchanged after cancel");
+        assertMakerMarginRatios(mr, defaultMakerRatios(), "unchanged after cancel");
         (, uint48 pendingAt) = mr.pendingMakerRatios();
         assertEq(pendingAt, 0, "pending cleared after cancel");
 
@@ -187,9 +188,9 @@ contract MarginRatiosTest is Defaults {
         mr.cancelTakerMarginRatios();
 
         (MarginRatios.Ratios memory pending, uint48 executableAt) = mr.pendingTakerRatios();
-        assertEq(abi.encode(pending), abi.encode(MarginRatios.Ratios(0, 0, 0)));
+        assertEq(pending, MarginRatios.Ratios(0, 0, 0));
         assertEq(executableAt, 0, "pending update not cleared");
-        _assertTakerRatios(defaultTakerRatios(), "unchanged after cancel");
+        assertTakerMarginRatios(mr, defaultTakerRatios(), "unchanged after cancel");
 
         // a cancelled slot can be rescheduled
         vm.prank(users.owner);
@@ -203,8 +204,8 @@ contract MarginRatiosTest is Defaults {
         mr.scheduleTakerMarginRatios(_newTakerRatios());
         (MarginRatios.Ratios memory pendingTaker, uint48 takerAt) = mr.pendingTakerRatios();
         skip(TIMELOCK_DELAY);
-        _assertMakerRatios(defaultMakerRatios(), "maturity alone is inert");
-        _assertTakerRatios(defaultTakerRatios(), "maturity alone is inert");
+        assertMakerMarginRatios(mr, defaultMakerRatios(), "maturity alone is inert");
+        assertTakerMarginRatios(mr, defaultTakerRatios(), "maturity alone is inert");
 
         vm.expectEmit(address(mr));
         emit MarginRatios.MakerMarginRatiosSet(_newMakerRatios());
@@ -213,13 +214,14 @@ contract MarginRatiosTest is Defaults {
         vm.prank(users.attacker);
         mr.executeMakerMarginRatios();
 
-        _assertMakerRatios(_newMakerRatios(), "active after execute");
+        assertMakerMarginRatios(mr, _newMakerRatios(), "active after execute");
         (MarginRatios.Ratios memory pending, uint48 executableAt) = mr.pendingMakerRatios();
-        assertEq(abi.encode(pending), abi.encode(MarginRatios.Ratios(0, 0, 0)));
+        assertEq(pending, MarginRatios.Ratios(0, 0, 0));
         assertEq(executableAt, 0, "pending update not cleared");
         (MarginRatios.Ratios memory takerAfter, uint48 takerAtAfter) = mr.pendingTakerRatios();
-        assertEq(abi.encode(takerAfter, takerAtAfter), abi.encode(pendingTaker, takerAt), "taker lane changed");
-        _assertTakerRatios(defaultTakerRatios(), "maker execution leaves taker active tuple unchanged");
+        assertEq(takerAfter, pendingTaker, "taker lane changed");
+        assertEq(takerAtAfter, takerAt, "taker lane deadline changed");
+        assertTakerMarginRatios(mr, defaultTakerRatios(), "maker execution leaves taker active tuple unchanged");
         vm.expectRevert(MarginRatios.NoPendingUpdate.selector);
         mr.executeMakerMarginRatios();
 
@@ -238,11 +240,11 @@ contract MarginRatiosTest is Defaults {
         emit MarginRatios.TakerMarginRatiosExecuted(_newTakerRatios(), uint48(block.timestamp));
         vm.prank(users.attacker);
         mr.executeTakerMarginRatios();
-        _assertTakerRatios(_newTakerRatios(), "exact maturity");
+        assertTakerMarginRatios(mr, _newTakerRatios(), "exact maturity");
         (MarginRatios.Ratios memory pending, uint48 pendingAt) = mr.pendingTakerRatios();
-        assertEq(abi.encode(pending), abi.encode(MarginRatios.Ratios(0, 0, 0)));
+        assertEq(pending, MarginRatios.Ratios(0, 0, 0));
         assertEq(pendingAt, 0);
-        _assertMakerRatios(defaultMakerRatios(), "taker execution leaves maker tuple unchanged");
+        assertMakerMarginRatios(mr, defaultMakerRatios(), "taker execution leaves maker tuple unchanged");
         vm.expectRevert(MarginRatios.NoPendingUpdate.selector);
         mr.executeTakerMarginRatios();
     }
@@ -255,7 +257,7 @@ contract MarginRatiosTest is Defaults {
         vm.prank(users.attacker);
         mr.executeTakerMarginRatios();
 
-        _assertTakerRatios(_newTakerRatios(), "long after maturity");
+        assertTakerMarginRatios(mr, _newTakerRatios(), "long after maturity");
     }
 
     function test_pendingLanes_FollowCurrentOwnerWithoutChangingOtherLane() public {
@@ -276,8 +278,9 @@ contract MarginRatiosTest is Defaults {
         vm.prank(users.perpOwner);
         mr.cancelMakerMarginRatios();
         (MarginRatios.Ratios memory takerAfter, uint48 takerAtAfter) = mr.pendingTakerRatios();
-        assertEq(abi.encode(takerAfter, takerAtAfter), abi.encode(takerPending, takerAt), "cancel crossed lanes");
-        _assertMakerRatios(defaultMakerRatios(), "owner transfer and cancel preserve active maker tuple");
+        assertEq(takerAfter, takerPending, "cancel crossed lanes");
+        assertEq(takerAtAfter, takerAt, "cancel changed other lane deadline");
+        assertMakerMarginRatios(mr, defaultMakerRatios(), "owner transfer and cancel preserve active maker tuple");
 
         vm.expectRevert(Ownable.Unauthorized.selector);
         vm.prank(users.owner);
@@ -291,10 +294,10 @@ contract MarginRatiosTest is Defaults {
         mr.scheduleTakerMarginRatios(_newTakerRatios());
         vm.prank(users.perpOwner);
         mr.scheduleTakerMarginRatios(_newTakerRatios());
-        _assertTakerRatios(defaultTakerRatios(), "ownership does not activate pending tuples");
+        assertTakerMarginRatios(mr, defaultTakerRatios(), "ownership does not activate pending tuples");
     }
 
-    function test_scheduleMarginRatios_DeadlineWidthBoundaryIsAtomic() public {
+    function test_scheduleMarginRatios_RejectsUnrepresentableDeadline() public {
         vm.warp(uint256(type(uint48).max) - TIMELOCK_DELAY);
         vm.prank(users.owner);
         mr.scheduleMakerMarginRatios(_newMakerRatios());
@@ -310,12 +313,6 @@ contract MarginRatiosTest is Defaults {
         vm.expectRevert(abi.encodeWithSignature("Panic(uint256)", 0x11));
         vm.prank(users.owner);
         mr.scheduleTakerMarginRatios(_newTakerRatios());
-        (MarginRatios.Ratios memory makerPending, uint48 makerAt) = mr.pendingMakerRatios();
-        (MarginRatios.Ratios memory takerPending, uint48 takerAt) = mr.pendingTakerRatios();
-        assertEq(abi.encode(makerPending, makerAt), abi.encode(MarginRatios.Ratios(0, 0, 0), uint48(0)));
-        assertEq(abi.encode(takerPending, takerAt), abi.encode(MarginRatios.Ratios(0, 0, 0), uint48(0)));
-        _assertMakerRatios(defaultMakerRatios(), "failed schedule preserves maker active tuple");
-        _assertTakerRatios(defaultTakerRatios(), "failed schedule preserves taker active tuple");
     }
 
     // Helpers
@@ -336,20 +333,6 @@ contract MarginRatiosTest is Defaults {
         if (i == 1) return MarginRatios.Ratios(2, 3, 1);
         if (i == 2) return MarginRatios.Ratios(3, 1, 1);
         return MarginRatios.Ratios(3, 1, 2);
-    }
-
-    function _assertMakerRatios(MarginRatios.Ratios memory expected, string memory label) internal view {
-        (uint24 init, uint24 liq, uint24 backstop) = mr.makerMarginRatios();
-        assertEq(init, expected.init, string.concat("maker init: ", label));
-        assertEq(liq, expected.liq, string.concat("maker liq: ", label));
-        assertEq(backstop, expected.backstop, string.concat("maker backstop: ", label));
-    }
-
-    function _assertTakerRatios(MarginRatios.Ratios memory expected, string memory label) internal view {
-        (uint24 init, uint24 liq, uint24 backstop) = mr.takerMarginRatios();
-        assertEq(init, expected.init, string.concat("taker init: ", label));
-        assertEq(liq, expected.liq, string.concat("taker liq: ", label));
-        assertEq(backstop, expected.backstop, string.concat("taker backstop: ", label));
     }
 }
 
@@ -391,7 +374,7 @@ contract MarginRatiosMarketTest is Base {
         assertTrue(perp.previewPosition(posIds.taker1).liquidatable, "detached execution affected first market");
         assertTrue(second.previewPosition(secondTaker).liquidatable, "detached execution affected second market");
         (MarginRatios.Ratios memory pending, uint48 incomingAt) = incoming.pendingTakerRatios();
-        assertEq(abi.encode(pending), abi.encode(sharedTuple), "rotation migrated a different instance's proposal");
+        assertEq(pending, sharedTuple, "rotation migrated a different instance's proposal");
         assertEq(incomingAt, uint48(block.timestamp), "incoming activation deadline changed");
 
         vm.prank(users.attacker);

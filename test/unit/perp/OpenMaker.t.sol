@@ -157,14 +157,10 @@ contract OpenMakerTest is Base {
             lastCumlFundingX96: 0
         });
         MakerFunding memory expectedFunding;
-        Maker memory expectedMaker = Maker({
-            tickLower: params.tickLower,
-            tickUpper: params.tickUpper,
-            liquidity: params.liquidity,
-            lastLpFeeGrowthInsideX128: 0,
-            lastCumlFunding: expectedFunding,
-            lastFundingCorrectionX128: 0
-        });
+        Maker memory expectedMaker;
+        expectedMaker.tickLower = params.tickLower;
+        expectedMaker.tickUpper = params.tickUpper;
+        expectedMaker.liquidity = params.liquidity;
         uint256 payerBefore = USDC.balanceOf(users.maker2);
         uint256 holderBefore = USDC.balanceOf(users.maker1);
         PhysicalCapacity memory expectedPhysical =
@@ -196,26 +192,25 @@ contract OpenMakerTest is Base {
 
         assertEq(posId, expectedId);
         assertEq(perp.nextPosId(), expectedId + 1, "one position id consumed");
-        assertEq(abi.encode(perp.positions(posId)), abi.encode(expectedPosition), "complete position");
-        assertEq(abi.encode(perp.makerDetails(posId)), abi.encode(expectedMaker), "complete maker checkpoints");
+        assertEq(perp.positions(posId), expectedPosition, "complete position");
+        assertEq(perp.makerDetails(posId), expectedMaker, "complete maker checkpoints");
         FundingState memory fundingState = perp.fundingState();
-        assertEq(fundingState.baseX96, int256(expectedPosition.delta.amount0()) * int256(Q96));
-        assertEq(
-            fundingState.inventoryX96,
-            int256(uint256(params.liquidity))
-                * (int256(Q192 / sqrtPrice) - int256(Q192 / TickMath.getSqrtPriceAtTick(params.tickUpper)))
-        );
-        assertEq(fundingState.makerLiquidity, params.liquidity);
+        FundingState memory expectedFundingState = FundingState({
+            baseX96: int256(expectedPosition.delta.amount0()) * int256(Q96),
+            inventoryX96: int256(uint256(params.liquidity))
+                * (int256(Q192 / sqrtPrice) - int256(Q192 / TickMath.getSqrtPriceAtTick(params.tickUpper))),
+            makerLiquidity: params.liquidity
+        });
+        assertEq(fundingState, expectedFundingState);
         PhysicalCapacity memory raw = PerpMock(address(perp)).rawPhysicalCapacity();
-        assertEq(abi.encode(raw), abi.encode(expectedPhysical));
+        assertEq(raw, expectedPhysical);
         assertEq(perp.positionOwner(posId), users.maker1);
         assertEq(USDC.balanceOf(users.maker2), payerBefore - MAKER_1_MARGIN);
         assertEq(USDC.balanceOf(users.maker1), holderBefore);
         assertEq(USDC.balanceOf(address(perp)), MAKER_1_MARGIN);
         // perp state
         Capacity memory cap = perp.capacity();
-        assertEq(cap.long, makerCapacity(perp, expectedMaker).long);
-        assertEq(cap.short, makerCapacity(perp, expectedMaker).short);
+        assertEq(cap, makerCapacity(perp, expectedMaker));
         assertEq(perp.solvencyState().totalMargin, MAKER_1_MARGIN);
     }
 
@@ -250,10 +245,9 @@ contract OpenMakerTest is Base {
 
         Maker memory actual = perp.makerDetails(id);
         assertEq(perp.positions(id).lastCumlFundingX96, cumls.fundingX96);
-        assertEq(abi.encode(actual.lastCumlFunding), abi.encode(checkpoint));
+        assertEq(actual.lastCumlFunding, checkpoint);
         assertEq(actual.lastLpFeeGrowthInsideX128, lpCheckpoint);
         assertEq(actual.lastFundingCorrectionX128, cumls.fundingCorrectionX128);
-        assertEq(perp.previewPosition(id).pendingFunding, 0, "new maker owes no past funding");
-        assertEq(perp.previewPosition(id).pendingLpFees, 0, "new maker receives no past fees");
+        assertMakerSettled(perp, id);
     }
 }

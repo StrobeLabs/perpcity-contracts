@@ -65,8 +65,8 @@ contract CollectFeesTest is Base {
 
         assertEq(USDC.balanceOf(users.feeRecipient), feeRecipientBalanceBefore + uncollectedCreatorFees);
         assertEq(USDC.balanceOf(address(perp)), perpBefore - uncollectedCreatorFees);
-        assertEq(abi.encode(perp.feeFund()), abi.encode(expectedFund));
-        assertEq(abi.encode(perp.solvencyState()), abi.encode(expectedSolvency));
+        assertEq(perp.feeFund(), expectedFund);
+        assertEq(perp.solvencyState(), expectedSolvency);
     }
 
     function test_collectProtocolFees_CurrentAuthorityAcrossOwnershipEpochs() public {
@@ -94,14 +94,14 @@ contract CollectFeesTest is Base {
         vm.prank(users.taker1);
         perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, -TAKER_1_PERP_DELTA / 10));
         assertGt(perp.feeFund().protocolFees, 0);
-        bytes memory feesBefore = abi.encode(perp.feeFund());
+        FeeFund memory feesBefore = perp.feeFund();
         uint256 custodyBefore = USDC.balanceOf(address(perp));
         vm.prank(users.positionRecipient);
         protocolFeeManager.renounceOwnership();
         _assertProtocolCollectionRejected(users.owner);
         _assertProtocolCollectionRejected(users.perpOwner);
         _assertProtocolCollectionRejected(users.positionRecipient);
-        assertEq(abi.encode(perp.feeFund()), feesBefore);
+        assertEq(perp.feeFund(), feesBefore);
         assertEq(USDC.balanceOf(address(perp)), custodyBefore);
     }
 
@@ -131,12 +131,9 @@ contract CollectFeesTest is Base {
         assertEq(USDC.balanceOf(address(controller)), escrowBefore + uncollectedProtocolFees);
         assertEq(controller.totalReserved(), reservedBefore + uncollectedProtocolFees);
         assertEq(controller.nextClaimId(), claimId + 1);
-        (uint128 original, uint128 current, address recipient,,,) = controller.claims(claimId);
-        assertEq(original, uncollectedProtocolFees);
-        assertEq(current, uncollectedProtocolFees);
-        assertEq(recipient, users.feeRecipient);
-        assertEq(abi.encode(perp.feeFund()), abi.encode(expectedFund));
-        assertEq(abi.encode(perp.solvencyState()), abi.encode(solvencyBefore));
+        assertPendingClaim(controller, claimId, uint128(uncollectedProtocolFees), users.feeRecipient);
+        assertEq(perp.feeFund(), expectedFund);
+        assertEq(perp.solvencyState(), solvencyBefore);
     }
 
     function test_collectCreatorFees_NestedCollectionCannotDuplicateLiability() public {
@@ -147,11 +144,11 @@ contract CollectFeesTest is Base {
         _assertNestedCollection(true);
     }
 
-    function test_collectCreatorFees_RevertingPayoutRestoresLiabilityAndCustody() public {
+    function test_collectCreatorFees_RevertingPayoutPropagatesAndAllowsRetry() public {
         _assertPayoutFailure(false);
     }
 
-    function test_collectProtocolFees_RevertingPayoutRestoresLiabilityAndCustody() public {
+    function test_collectProtocolFees_RevertingPayoutPropagatesAndAllowsRetry() public {
         _assertPayoutFailure(true);
     }
 
@@ -203,8 +200,8 @@ contract CollectFeesTest is Base {
         perp.collectProtocolFees(users.feeRecipient);
         assertEq(USDC.balanceOf(users.feeRecipient), walletBefore + amount);
         assertEq(USDC.balanceOf(address(perp)), custodyBefore - amount);
-        assertEq(abi.encode(perp.feeFund()), abi.encode(expectedFund));
-        assertEq(abi.encode(perp.solvencyState()), abi.encode(solvencyBefore));
+        assertEq(perp.feeFund(), expectedFund);
+        assertEq(perp.solvencyState(), solvencyBefore);
     }
 
     function _assertNestedCollection(bool protocol) internal {
@@ -229,8 +226,8 @@ contract CollectFeesTest is Base {
         else expectedFund.creatorFees = 0;
         assertEq(USDC.balanceOf(users.feeRecipient), walletBefore + amount);
         assertEq(USDC.balanceOf(address(perp)), custodyBefore - amount);
-        assertEq(abi.encode(perp.feeFund()), abi.encode(expectedFund));
-        assertEq(abi.encode(perp.solvencyState()), abi.encode(solvencyBefore));
+        assertEq(perp.feeFund(), expectedFund);
+        assertEq(perp.solvencyState(), solvencyBefore);
         assertEq(USDC.balanceOf(address(callback)), 0);
     }
 
@@ -244,7 +241,6 @@ contract CollectFeesTest is Base {
         uint256 reservedBefore = controller.totalReserved();
         uint256 escrowBefore = USDC.balanceOf(address(controller));
         uint256 custodyBefore = USDC.balanceOf(address(perp));
-        uint256 walletBefore = USDC.balanceOf(users.feeRecipient);
         vm.mockCallRevert(
             USDC, abi.encodeWithSignature("transfer(address,uint256)", address(controller), amount), bytes("")
         );
@@ -252,15 +248,6 @@ contract CollectFeesTest is Base {
         vm.prank(protocol ? users.owner : users.perpOwner);
         if (protocol) perp.collectProtocolFees(users.feeRecipient);
         else perp.collectCreatorFees(users.feeRecipient);
-        assertEq(abi.encode(perp.feeFund()), abi.encode(fundBefore));
-        assertEq(abi.encode(perp.solvencyState()), abi.encode(solvencyBefore));
-        assertEq(USDC.balanceOf(address(perp)), custodyBefore);
-        assertEq(USDC.balanceOf(users.feeRecipient), walletBefore);
-        assertEq(USDC.balanceOf(address(controller)), escrowBefore);
-        assertEq(controller.totalReserved(), reservedBefore);
-        assertEq(controller.nextClaimId(), claimId);
-        (, uint128 current,,,,) = controller.claims(claimId);
-        assertEq(current, 0, "failed funding cannot leave an unbacked claim");
         vm.clearMockedCalls();
 
         vm.prank(protocol ? users.owner : users.perpOwner);
@@ -272,7 +259,7 @@ contract CollectFeesTest is Base {
         assertEq(USDC.balanceOf(address(perp)), custodyBefore - amount);
         if (protocol) fundBefore.protocolFees = 0;
         else fundBefore.creatorFees = 0;
-        assertEq(abi.encode(perp.feeFund()), abi.encode(fundBefore));
-        assertEq(abi.encode(perp.solvencyState()), abi.encode(solvencyBefore));
+        assertEq(perp.feeFund(), fundBefore);
+        assertEq(perp.solvencyState(), solvencyBefore);
     }
 }

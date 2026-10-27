@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import {Assertions} from "../../utils/Assertions.sol";
+
 import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
 
 import {Test} from "forge-std/Test.sol";
@@ -11,7 +13,7 @@ import {MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, Q96, Q128, Q192} from "src/libra
 
 /// @dev Arithmetic properties for the fractional funding ledger. These target additivity and
 /// protocol-favouring correction rounding independently of the higher-level market tests.
-contract PerpFundingLogicFuzzTest is Test {
+contract PerpFundingLogicFuzzTest is Test, Assertions {
     using SafeCastLib for *;
     using SignedFixedPointMathLib for int256;
 
@@ -37,7 +39,7 @@ contract PerpFundingLogicFuzzTest is Test {
         PerpFundingLogic.changeLiquidity(fragmented, sqrtPrice, sqrtLower, sqrtUpper, deltaB, 0);
         PerpFundingLogic.changeLiquidity(consolidated, sqrtPrice, sqrtLower, sqrtUpper, totalDelta, 0);
 
-        _assertFundingStateEq(fragmented, consolidated);
+        assertEq(fragmented, consolidated);
     }
 
     function testFuzz_accrue_FundingCorrectionNeverCreatesAggregateClaim(
@@ -113,11 +115,5 @@ contract PerpFundingLogicFuzzTest is Test {
         b = uint160(bound(b, uint256(a) + 1, MAX_SQRT_PRICE_X96 - 1));
         c = uint160(bound(c, uint256(b) + 1, MAX_SQRT_PRICE_X96));
         return (a, b, c);
-    }
-
-    function _assertFundingStateEq(FundingState memory a, FundingState memory b) internal pure {
-        assertEq(a.baseX96, b.baseX96);
-        assertEq(a.inventoryX96, b.inventoryX96);
-        assertEq(a.makerLiquidity, b.makerLiquidity);
     }
 }

@@ -3,6 +3,7 @@ pragma solidity 0.8.30;
 
 import {IPerp} from "src/interfaces/IPerp.sol";
 import {Test} from "forge-std/Test.sol";
+import {Assertions} from "../../utils/Assertions.sol";
 import {PerpLogic} from "src/libraries/PerpLogic.sol";
 import {PerpAmmLogic} from "src/libraries/PerpAmmLogic.sol";
 import {PerpStorage, PhysicalCapacity} from "src/libraries/Structs.sol";
@@ -38,7 +39,7 @@ contract PhysicalCapacityLedgerHarness {
 
 /// @dev Maker opens, adjustments, moves and liquidations update the ledger; taker swaps rotate it.
 /// This suite owns crosswise arithmetic, rounding and directional guards; entry points assert their own deltas.
-contract PhysicalCapacityLedgerTest is Test {
+contract PhysicalCapacityLedgerTest is Test, Assertions {
     uint256 internal constant ONE = 1 << 64;
 
     PhysicalCapacityLedgerHarness internal harness;
@@ -96,8 +97,7 @@ contract PhysicalCapacityLedgerTest is Test {
         harness.rotate(5, 5);
 
         PhysicalCapacity memory phys = harness.physicalCap();
-        assertEq(phys.longCloseX64, 6 * ONE);
-        assertEq(phys.shortCloseX64, 0);
+        assertEq(phys, PhysicalCapacity(6 * ONE, 0));
     }
 
     function test_rotate_Buy_Shortfall_DebitsRequestedCreditsFilled() public {
@@ -107,8 +107,7 @@ contract PhysicalCapacityLedgerTest is Test {
         harness.rotate(5, 3);
 
         PhysicalCapacity memory phys = harness.physicalCap();
-        assertEq(phys.shortCloseX64, 0, "the written-off remainder leaves short-close depth too");
-        assertEq(phys.longCloseX64, 3 * ONE, "only the fill creates long-close room");
+        assertEq(phys, PhysicalCapacity(3 * ONE, 0));
     }
 
     function test_update_Add_MapsCrosswise() public {
@@ -119,8 +118,7 @@ contract PhysicalCapacityLedgerTest is Test {
         harness.update(2 * ONE, 3 * ONE, true);
 
         PhysicalCapacity memory phys = harness.physicalCap();
-        assertEq(phys.longCloseX64, 13 * ONE, "below-price room backs long closes");
-        assertEq(phys.shortCloseX64, 22 * ONE, "above-price perp backs short closes");
+        assertEq(phys, PhysicalCapacity(13 * ONE, 22 * ONE));
     }
 
     function test_update_Remove_ExactDebitIncludingRemainders() public {
@@ -130,8 +128,7 @@ contract PhysicalCapacityLedgerTest is Test {
         harness.update(7 * ONE + 9, 3 * ONE + 5, false);
 
         PhysicalCapacity memory phys = harness.physicalCap();
-        assertEq(phys.longCloseX64, 0);
-        assertEq(phys.shortCloseX64, 0);
+        assertEq(phys, PhysicalCapacity(0, 0));
     }
 
     function test_update_Remove_ClampsAtZeroInsteadOfReverting() public {
@@ -142,8 +139,7 @@ contract PhysicalCapacityLedgerTest is Test {
         harness.update(10 * ONE, 10 * ONE, false);
 
         PhysicalCapacity memory phys = harness.physicalCap();
-        assertEq(phys.longCloseX64, 0);
-        assertEq(phys.shortCloseX64, 0);
+        assertEq(phys, PhysicalCapacity(0, 0));
     }
 
     function test_rotate_Sell_CreditsShortCloseCapacity() public {
@@ -151,6 +147,6 @@ contract PhysicalCapacityLedgerTest is Test {
         vm.expectEmit(address(harness));
         emit IPerp.PhysicalCapacityUpdated(PhysicalCapacity(7 * ONE, 23 * ONE));
         harness.rotate(-3, -3);
-        assertEq(abi.encode(harness.physicalCap()), abi.encode(PhysicalCapacity(7 * ONE, 23 * ONE)));
+        assertEq(harness.physicalCap(), PhysicalCapacity(7 * ONE, 23 * ONE));
     }
 }

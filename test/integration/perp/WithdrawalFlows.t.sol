@@ -230,7 +230,7 @@ contract WithdrawalFlowsTest is Base {
         vm.expectRevert(Errors.UnauthorizedCaller.selector);
         vm.prank(users.taker1);
         perp.adjustTaker(takerMarginParams(posIds.taker1, 1));
-        assertEq(abi.encode(_claim(controller)), abi.encode(expected));
+        assertEq(_claim(controller), expected);
 
         uint256 oldOwnerBefore = USDC.balanceOf(users.perpOwner);
         vm.startPrank(users.perpOwner);
@@ -268,7 +268,7 @@ contract WithdrawalFlowsTest is Base {
         vm.prank(nextGovernor);
         controller.unpauseClaim(1);
         expected.currentAmount = WITHDRAWAL / 2;
-        assertEq(abi.encode(_claim(controller)), abi.encode(expected));
+        assertEq(_claim(controller), expected);
         uint256 strangerBefore = USDC.balanceOf(users.attacker);
         uint256 newHolderBefore = USDC.balanceOf(users.positionRecipient);
         vm.expectEmit(address(controller));
@@ -276,7 +276,7 @@ contract WithdrawalFlowsTest is Base {
         vm.prank(users.attacker);
         controller.release(1);
         expected.status = ClaimStatus.Completed;
-        assertEq(abi.encode(_claim(controller)), abi.encode(expected));
+        assertEq(_claim(controller), expected);
         assertEq(USDC.balanceOf(users.attacker), strangerBefore);
         assertEq(USDC.balanceOf(users.positionRecipient), newHolderBefore);
         assertEq(USDC.balanceOf(users.taker1), recipientBefore + WITHDRAWAL / 2);

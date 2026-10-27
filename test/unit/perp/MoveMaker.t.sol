@@ -263,18 +263,15 @@ contract MoveMakerTest is Base {
             );
         vm.prank(users.maker1);
         perp.moveMaker(p);
-        assertEq(int256(perp.positions(posIds.maker1).delta.amount0()), residual - replacementPerps);
-        assertEq(int256(perp.positions(posIds.maker1).delta.amount1()), expectedQuote);
         assertEq(
-            abi.encode(perp.takerDetails(posIds.maker1)),
-            abi.encode(Taker(0, 0)),
-            "move must not install taker checkpoints"
+            perp.positions(posIds.maker1).delta,
+            toBalanceDelta((residual - replacementPerps).toInt128(), expectedQuote.toInt128())
         );
+        assertEq(perp.takerDetails(posIds.maker1), Taker(0, 0), "move must not install taker checkpoints");
         assertEq(perp.makerDetails(posIds.maker1).liquidity, p.liquidity);
         assertEq(perp.makerDetails(posIds.maker1).tickLower, p.tickLower);
         assertEq(perp.positionOwner(posIds.maker1), users.maker1);
-        assertEq(perp.openInterest().long, beforeOi.long);
-        assertEq(perp.openInterest().short, beforeOi.short);
+        assertEq(perp.openInterest(), beforeOi);
     }
 
     function test_moveMaker_AcceptsWithdrawalLeavingExactMinimumMargin() public {
@@ -309,7 +306,7 @@ contract MoveMakerTest is Base {
         Position memory after_ = perp.positions(posIds.maker1);
         // The only raw funded-base change is this existing position's new perp debt.
         funding.baseX96 += (int256(after_.delta.amount0()) - before.delta.amount0()) * INT_Q96;
-        assertEq(abi.encode(perp.fundingState()), abi.encode(funding));
+        assertEq(perp.fundingState(), funding);
         assertEq(after_.margin, MIN_OPENING_MARGIN);
         assertEq(USDC.balanceOf(users.maker1), wallet + MAKER_1_MARGIN - MIN_OPENING_MARGIN);
         assertEq(USDC.balanceOf(address(perp)), perpBalance - MAKER_1_MARGIN + MIN_OPENING_MARGIN);
@@ -387,14 +384,14 @@ contract MoveMakerTest is Base {
         vm.prank(users.maker1);
         perp.moveMaker(params);
         TickInfo memory empty;
-        assertEq(abi.encode(PerpMock(address(perp)).tickInfo(MAKER_1_TICK_LOWER)), abi.encode(empty));
-        assertEq(abi.encode(PerpMock(address(perp)).tickInfo(MAKER_1_TICK_UPPER)), abi.encode(empty));
-        assertEq(abi.encode(perp.positions(posIds.maker1)), abi.encode(e.position));
-        assertEq(abi.encode(perp.makerDetails(posIds.maker1)), abi.encode(e.maker));
-        assertEq(abi.encode(perp.fundingState()), abi.encode(e.funding));
-        assertEq(abi.encode(PerpMock(address(perp)).rawPhysicalCapacity()), abi.encode(e.physical));
-        assertEq(abi.encode(perp.capacity()), abi.encode(e.capacity));
-        assertEq(abi.encode(perp.solvencyState()), abi.encode(e.solvency));
+        assertEq(PerpMock(address(perp)).tickInfo(MAKER_1_TICK_LOWER), empty);
+        assertEq(PerpMock(address(perp)).tickInfo(MAKER_1_TICK_UPPER), empty);
+        assertEq(perp.positions(posIds.maker1), e.position);
+        assertEq(perp.makerDetails(posIds.maker1), e.maker);
+        assertEq(perp.fundingState(), e.funding);
+        assertEq(PerpMock(address(perp)).rawPhysicalCapacity(), e.physical);
+        assertEq(perp.capacity(), e.capacity);
+        assertEq(perp.solvencyState(), e.solvency);
         assertEq(USDC.balanceOf(users.maker1), e.wallet);
         assertEq(USDC.balanceOf(address(perp)), e.perpBalance);
         assertEq(perp.nextPosId(), e.nextId);
@@ -479,16 +476,15 @@ contract MoveMakerTest is Base {
         perp.moveMaker(_moveParams(posIds.maker1, MAKER_1_LIQUIDITY));
 
         // Only the old range earns fees; the new range records its own existing history.
-        assertEq(abi.encode(perp.positions(posIds.maker1)), abi.encode(e.position));
-        assertEq(abi.encode(perp.makerDetails(posIds.maker1)), abi.encode(e.maker));
-        assertEq(abi.encode(perp.fundingState()), abi.encode(e.funding));
-        assertEq(abi.encode(perp.openInterest()), abi.encode(e.oi));
-        assertEq(abi.encode(perp.solvencyState()), abi.encode(e.solvency));
-        assertEq(abi.encode(perp.feeFund()), abi.encode(e.fees));
+        assertEq(perp.positions(posIds.maker1), e.position);
+        assertEq(perp.makerDetails(posIds.maker1), e.maker);
+        assertEq(perp.fundingState(), e.funding);
+        assertEq(perp.openInterest(), e.oi);
+        assertEq(perp.solvencyState(), e.solvency);
+        assertEq(perp.feeFund(), e.fees);
         assertEq(USDC.balanceOf(users.maker1), e.wallet);
         assertEq(USDC.balanceOf(address(perp)), e.perpBalance);
-        assertEq(perp.previewPosition(posIds.maker1).pendingLpFees, 0);
-        assertEq(perp.previewPosition(posIds.maker1).pendingFunding, 0);
+        assertMakerSettled(perp, posIds.maker1);
         assertEq(perp.positionOwner(posIds.maker1), users.maker1);
     }
 
@@ -668,7 +664,7 @@ contract MoveMakerTest is Base {
         emit IPerp.PhysicalCapacityUpdated(expected);
         vm.prank(users.maker1);
         perp.moveMaker(p);
-        assertEq(abi.encode(PerpMock(address(perp)).rawPhysicalCapacity()), abi.encode(expected));
+        assertEq(PerpMock(address(perp)).rawPhysicalCapacity(), expected);
     }
 
     function _assertCloseAndReopenEquivalence(bool accrued, int128 marginDelta) internal {
@@ -712,7 +708,7 @@ contract MoveMakerTest is Base {
         vm.startPrank(users.maker2);
         perp.adjustMaker(adjustMakerParams(oldId, move.marginDelta, -int128(old.liquidity)));
         assertEq(perp.positionOwner(oldId), address(0), "reference must fully close");
-        assertEq(abi.encode(perp.positions(oldId)), abi.encode(Position(toBalanceDelta(0, 0), 0, 0)));
+        assertEq(perp.positions(oldId), Position(toBalanceDelta(0, 0), 0, 0));
         // Reinvest the actual close payout, without minting collateral or deriving the oracle from moveMaker.
         uint128 payout =
             uint256(int256(USDC.balanceOf(users.maker2)) - int256(walletBefore) + move.marginDelta).toUint128();
@@ -727,7 +723,7 @@ contract MoveMakerTest is Base {
         ExitRateLimit memory reopenedLimit = _exitRateLimit();
         assertEq(uint256(movedLimit.available) - reopenedLimit.available, payout, "full close consumes payout capacity");
         reopenedLimit.available = movedLimit.available;
-        assertEq(abi.encode(reopenedLimit), abi.encode(movedLimit), "remaining controller state");
+        assertEq(reopenedLimit, movedLimit, "remaining controller state");
     }
 
     function _exitRateLimit() internal view returns (ExitRateLimit memory limit) {
