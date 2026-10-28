@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {MAX_TICK, MIN_OPENING_MARGIN, MIN_TICK, Q192, Q96, TICK_SPACING, USDC} from "src/libraries/Constants.sol";
-import {Errors} from "src/libraries/Errors.sol";
+import { SqrtPriceMath } from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
+import { MAX_TICK, MIN_OPENING_MARGIN, MIN_TICK, Q192, Q96, TICK_SPACING, USDC } from "src/libraries/Constants.sol";
+import { Errors } from "src/libraries/Errors.sol";
 import {
     Capacity,
     Cumulatives,
@@ -18,8 +18,8 @@ import {
     Position
 } from "src/libraries/Structs.sol";
 
-import {Base} from "../../Base.sol";
-import {PerpMock} from "../../mocks/PerpMock.sol";
+import { Base } from "../../Base.sol";
+import { PerpMock } from "../../mocks/PerpMock.sol";
 
 contract OpenMakerTest is Base {
     using SafeTransferLib for address;
@@ -102,8 +102,8 @@ contract OpenMakerTest is Base {
     function test_openMaker_Reverts_ZeroCapacity() public {
         // narrow range straddling the current tick (39122) with dust liquidity: both capacity sides floor to zero
         OpenMakerParams memory params = maker1Params();
-        params.tickLower = 39090;
-        params.tickUpper = 39150;
+        params.tickLower = 39_090;
+        params.tickUpper = 39_150;
         params.liquidity = 1000;
 
         vm.expectRevert(Errors.ZeroCapacity.selector);

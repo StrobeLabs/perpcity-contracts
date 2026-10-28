@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../Base.sol";
-import {BaseFuzz} from "../BaseFuzz.sol";
-import {UtilizationPrecisionBase} from "../../utils/UtilizationPrecisionBase.sol";
+import { Base } from "./../../Base.sol";
+import { UtilizationPrecisionBase } from "./../../utils/UtilizationPrecisionBase.sol";
+import { BaseFuzz } from "./../BaseFuzz.sol";
 
 contract UtilizationPrecisionFuzzTest is BaseFuzz, UtilizationPrecisionBase {
     function setUp() public override(Base, UtilizationPrecisionBase) {

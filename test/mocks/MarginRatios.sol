@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IMarginRatios} from "src/interfaces/modules/IMarginRatios.sol";
+import { IMarginRatios } from "src/interfaces/modules/IMarginRatios.sol";
 
 contract FlatMarginRatios is IMarginRatios {
     uint24 internal immutable _makerInit;

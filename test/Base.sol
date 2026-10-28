@@ -1,26 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
-import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
-import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
-import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {BalanceDelta, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import {Ownable} from "solady/src/auth/Ownable.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-
-import {AccountingToken} from "src/AccountingToken.sol";
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {ModuleRegistry} from "src/ModuleRegistry.sol";
-import {Perp} from "src/Perp.sol";
-import {PerpFactory} from "src/PerpFactory.sol";
-import {ProtocolFeeManager} from "src/ProtocolFeeManager.sol";
-import {WithdrawalController} from "src/WithdrawalController.sol";
-import {E6, POOL_MANAGER, USDC, WAD} from "src/libraries/Constants.sol";
-import {Errors} from "src/libraries/Errors.sol";
+import { TimelockController } from "@openzeppelin/contracts/governance/TimelockController.sol";
+import { ERC1967Utils } from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
+import { ECDSAVerifier } from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
+import { SqrtPriceMath } from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { BalanceDelta, toBalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import { Ownable } from "solady/src/auth/Ownable.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { AccountingToken } from "src/AccountingToken.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
+import { E6, POOL_MANAGER, USDC, WAD } from "src/libraries/Constants.sol";
+import { Errors } from "src/libraries/Errors.sol";
 import {
     Capacity,
     Maker,
@@ -30,23 +24,27 @@ import {
     PhysicalCapacity,
     WithdrawalConfig
 } from "src/libraries/Structs.sol";
-import {Fees} from "src/modules/Fees.sol";
-import {Funding} from "src/modules/Funding.sol";
-import {MarginRatios} from "src/modules/MarginRatios.sol";
-import {PriceImpact} from "src/modules/PriceImpact.sol";
-import {Pricing} from "src/modules/Pricing.sol";
-
-import {FixedBeacon} from "./mocks/Beacon.sol";
-import {PerpMock} from "./mocks/PerpMock.sol";
-import {Defaults} from "./utils/Defaults.sol";
-import {ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE} from "./utils/PoolManagerBytecode.sol";
-// Unreferenced: compiles the artifact `deployCodeTo` loads, so filtered test runs can deploy it.
-import {TestnetUSDC} from "./utils/TestnetUSDC.sol";
-import {PosIds} from "./utils/Types.sol";
-import {UtilizationReference} from "./utils/UtilizationReference.sol";
-import {FlatFees} from "./mocks/Fees.sol";
-import {SettableMarginRatios} from "./mocks/MarginRatios.sol";
-import {WidePriceImpact} from "./mocks/PriceImpact.sol";
+import { ModuleRegistry } from "src/ModuleRegistry.sol";
+import { Fees } from "src/modules/Fees.sol";
+import { Funding } from "src/modules/Funding.sol";
+import { MarginRatios } from "src/modules/MarginRatios.sol";
+import { PriceImpact } from "src/modules/PriceImpact.sol";
+import { Pricing } from "src/modules/Pricing.sol";
+import { Perp } from "src/Perp.sol";
+import { PerpFactory } from "src/PerpFactory.sol";
+import { ProtocolFeeManager } from "src/ProtocolFeeManager.sol";
+import { WithdrawalController } from "src/WithdrawalController.sol";
+import { FixedBeacon } from "./mocks/Beacon.sol";
+import { FlatFees } from "./mocks/Fees.sol";
+import { SettableMarginRatios } from "./mocks/MarginRatios.sol";
+import { PerpMock } from "./mocks/PerpMock.sol";
+import { WidePriceImpact } from "./mocks/PriceImpact.sol";
+import { Defaults } from "./utils/Defaults.sol";
+import { ARBITRUM_SEPOLIA_POOL_MANAGER_BYTECODE } from "./utils/PoolManagerBytecode.sol";
+// Compiles the token artifact loaded by deployCodeTo.
+import { TestnetUSDC } from "./utils/TestnetUSDC.sol"; // solhint-disable-line no-unused-import
+import { PosIds } from "./utils/Types.sol";
+import { UtilizationReference } from "./utils/UtilizationReference.sol";
 
 /// @notice Shared fixture for the unit and fuzz tests: deploys the protocol with the default modules, creates the
 /// users with initial USDC balances, and creates the default market.
@@ -209,7 +207,10 @@ abstract contract Base is Defaults {
 
     /// @dev Creates a market owned by `users.perpOwner` and governed by `governor`, with the default EMA
     /// window and latency, and lets it spend the USDC of every user.
-    function createPerp(Modules memory modules_, WithdrawalConfig memory withdrawalConfig)
+    function createPerp(
+        Modules memory modules_,
+        WithdrawalConfig memory withdrawalConfig
+    )
         internal
         returns (Perp newPerp)
     {
@@ -271,7 +272,10 @@ abstract contract Base is Defaults {
 
     /// @dev Default modules with production pricing, price impact, funding and fees, and settable ratios with taker
     /// ratios 10/7/4%.
-    function productionModules(uint256 maxPremiumRatio, uint256 priceImpactBound)
+    function productionModules(
+        uint256 maxPremiumRatio,
+        uint256 priceImpactBound
+    )
         internal
         returns (Modules memory m, SettableMarginRatios ratios)
     {
@@ -399,7 +403,13 @@ abstract contract Base is Defaults {
 
     /// @dev The perp (amount0) and USD (amount1) principal V4 moves for `liquidity` over [`tickLower`, `tickUpper`]
     /// at `sqrtPrice`, rounded up as when liquidity is added or down as when it is removed.
-    function principalAmounts(int24 tickLower, int24 tickUpper, uint128 liquidity, uint160 sqrtPrice, bool roundUp)
+    function principalAmounts(
+        int24 tickLower,
+        int24 tickUpper,
+        uint128 liquidity,
+        uint160 sqrtPrice,
+        bool roundUp
+    )
         internal
         pure
         returns (uint256 amount0, uint256 amount1)
@@ -410,7 +420,12 @@ abstract contract Base is Defaults {
     }
 
     /// @dev The balance delta of adding `liquidity`: the principal paid into the pool, rounded up.
-    function addLiquidityDelta(int24 tickLower, int24 tickUpper, uint128 liquidity, uint160 sqrtPrice)
+    function addLiquidityDelta(
+        int24 tickLower,
+        int24 tickUpper,
+        uint128 liquidity,
+        uint160 sqrtPrice
+    )
         internal
         pure
         returns (BalanceDelta)
@@ -420,7 +435,12 @@ abstract contract Base is Defaults {
     }
 
     /// @dev The balance delta of removing `liquidity`: the principal paid out of the pool, rounded down.
-    function removeLiquidityDelta(int24 tickLower, int24 tickUpper, uint128 liquidity, uint160 sqrtPrice)
+    function removeLiquidityDelta(
+        int24 tickLower,
+        int24 tickUpper,
+        uint128 liquidity,
+        uint160 sqrtPrice
+    )
         internal
         pure
         returns (BalanceDelta)
@@ -431,7 +451,12 @@ abstract contract Base is Defaults {
 
     /// @dev The close capacity `liquidity` over [`tickLower`, `tickUpper`] backs at `sqrtPrice`, at X64 precision: the
     /// perps below the price absorb long closes and the perps above it absorb short closes.
-    function physicalCapacityX64(int24 tickLower, int24 tickUpper, uint128 liquidity, uint160 sqrtPrice)
+    function physicalCapacityX64(
+        int24 tickLower,
+        int24 tickUpper,
+        uint128 liquidity,
+        uint160 sqrtPrice
+    )
         internal
         pure
         returns (PhysicalCapacity memory)
@@ -444,7 +469,11 @@ abstract contract Base is Defaults {
     }
 
     /// @dev The range bounds and `sqrtPrice` clamped into them, as V4 splits a range's principal.
-    function _sqrtRange(int24 tickLower, int24 tickUpper, uint160 sqrtPrice)
+    function _sqrtRange(
+        int24 tickLower,
+        int24 tickUpper,
+        uint160 sqrtPrice
+    )
         private
         pure
         returns (uint160 sqrtLower, uint160 sqrtInRange, uint160 sqrtUpper)

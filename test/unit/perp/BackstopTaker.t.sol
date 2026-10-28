@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {E6, USDC} from "src/libraries/Constants.sol";
-import {Errors} from "src/libraries/Errors.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
+import { E6, USDC } from "src/libraries/Constants.sol";
+import { Errors } from "src/libraries/Errors.sol";
 import {
     BalanceDelta,
     Cumulatives,
@@ -17,10 +17,9 @@ import {
     SolvencyState,
     Taker
 } from "src/libraries/Structs.sol";
-
-import {Base} from "../../Base.sol";
-import {TakerActionExpected} from "../../utils/TakerActionExpected.sol";
-import {SettableMarginRatios} from "../../mocks/MarginRatios.sol";
+import { Base } from "./../../Base.sol";
+import { SettableMarginRatios } from "./../../mocks/MarginRatios.sol";
+import { TakerActionExpected } from "./../../utils/TakerActionExpected.sol";
 
 contract BackstopTakerTest is Base {
     using SafeCastLib for *;
@@ -175,7 +174,8 @@ contract BackstopTakerTest is Base {
             emit IPerp.UtilizationReserveRealized(posId, reserve, 0, reserve);
             vm.expectEmit(address(perp));
             emit IPerp.UtilizationReserveRemovedFromMargin(
-                reserve, solvencyBefore.totalMargin + BACKSTOP_MARGIN - uint128(reserve)
+                reserve,
+                solvencyBefore.totalMargin + BACKSTOP_MARGIN - uint128(reserve)
             );
         }
         vm.expectEmit(address(perp));

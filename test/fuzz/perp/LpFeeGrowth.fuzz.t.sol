@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {OpenInterest} from "src/libraries/Structs.sol";
-
-import {LpFeeGrowthTestBase} from "../../utils/LpFeeGrowthTestBase.sol";
-import {BaseFuzz} from "../BaseFuzz.sol";
-import {WidePriceImpact} from "../../mocks/PriceImpact.sol";
+import { SqrtPriceMath } from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { OpenInterest } from "src/libraries/Structs.sol";
+import { WidePriceImpact } from "./../../mocks/PriceImpact.sol";
+import { LpFeeGrowthTestBase } from "./../../utils/LpFeeGrowthTestBase.sol";
+import { BaseFuzz } from "./../BaseFuzz.sol";
 
 contract LpFeeGrowthFuzzTest is BaseFuzz, LpFeeGrowthTestBase {
     using FixedPointMathLib for *;
@@ -24,7 +23,9 @@ contract LpFeeGrowthFuzzTest is BaseFuzz, LpFeeGrowthTestBase {
         int256[8] memory deltas,
         bool[8] memory landOnTick,
         uint32[8] memory elapsed
-    ) public {
+    )
+        public
+    {
         // Without a price-impact band, the capacity cap alone keeps every swap fillable.
         modules.priceImpact = new WidePriceImpact();
         vm.label(address(modules.priceImpact), "WidePriceImpact");
@@ -42,7 +43,8 @@ contract LpFeeGrowthFuzzTest is BaseFuzz, LpFeeGrowthTestBase {
         assertReplayFeesConserved();
     }
 
-    /// @dev The swap that lands the pool exactly on the next replay tick up or down, or zero when it already sits on one.
+    /// @dev The swap that lands the pool exactly on the next replay tick up or down, or zero when it already sits on
+    /// one.
     function _replayLandingDelta(bool up) internal view returns (int256) {
         (int24 tick, uint160 sqrtPrice,, uint128 liquidity) = perp.poolState();
         if (TickMath.getSqrtPriceAtTick(TickMath.getTickAtSqrtPrice(sqrtPrice)) == sqrtPrice) return 0;

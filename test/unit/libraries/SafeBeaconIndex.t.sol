@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Defaults} from "../../utils/Defaults.sol";
-import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
-import {SafeBeaconIndex} from "src/libraries/SafeBeaconIndex.sol";
-import {ConfigurableBeacon, NoIndexBeacon} from "../../mocks/Beacon.sol";
-import {MAX_INDEX_X96, MIN_INDEX_X96} from "src/libraries/Constants.sol";
-import {Errors} from "src/libraries/Errors.sol";
+import { IBeacon } from "@strobe/beacons/src/interfaces/IBeacon.sol";
+import { MAX_INDEX_X96, MIN_INDEX_X96 } from "src/libraries/Constants.sol";
+import { Errors } from "src/libraries/Errors.sol";
+import { SafeBeaconIndex } from "src/libraries/SafeBeaconIndex.sol";
+import { ConfigurableBeacon, NoIndexBeacon } from "./../../mocks/Beacon.sol";
+import { Defaults } from "./../../utils/Defaults.sol";
 
 contract SafeBeaconIndexTest is Defaults {
     // a staleness bound other than the market's LATENCY

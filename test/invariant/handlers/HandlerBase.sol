@@ -1,17 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {FlowAccounting} from "./FlowAccounting.sol";
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {StdUtils} from "forge-std/StdUtils.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {USDC, POOL_MANAGER, MIN_TICK, MAX_TICK, TICK_SPACING} from "src/libraries/Constants.sol";
-import {TestnetUSDC} from "../../utils/TestnetUSDC.sol";
-import {BandCheck, UtilizationInterval} from "../Types.sol";
-import {UtilizationReference} from "../../utils/UtilizationReference.sol";
-import {Perp} from "src/Perp.sol";
-import {PerpUtilizationLogic} from "src/libraries/PerpUtilizationLogic.sol";
+import { StdUtils } from "forge-std/StdUtils.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
+import { USDC, POOL_MANAGER, MIN_TICK, MAX_TICK, TICK_SPACING } from "src/libraries/Constants.sol";
+import { PerpUtilizationLogic } from "src/libraries/PerpUtilizationLogic.sol";
 import {
     Capacity,
     Cumulatives,
@@ -21,6 +16,11 @@ import {
     PositionPreview,
     UtilizationBand
 } from "src/libraries/Structs.sol";
+import { Perp } from "src/Perp.sol";
+import { TestnetUSDC } from "./../../utils/TestnetUSDC.sol";
+import { UtilizationReference } from "./../../utils/UtilizationReference.sol";
+import { BandCheck, UtilizationInterval } from "./../Types.sol";
+import { FlowAccounting } from "./FlowAccounting.sol";
 
 abstract contract HandlerBase is FlowAccounting, StdUtils {
     using FixedPointMathLib for uint256;
@@ -75,7 +75,7 @@ abstract contract HandlerBase is FlowAccounting, StdUtils {
                 // Constructor startup probe: runtime code is not deployed yet.
                 _afterFlow(flow);
             } else {
-                try this.checkFlow(flow) {}
+                try this.checkFlow(flow) { }
                 catch {
                     flowMismatch = true;
                 }
@@ -123,7 +123,11 @@ abstract contract HandlerBase is FlowAccounting, StdUtils {
     }
 
     /// @dev Compares committed claim deltas with X64 capacity shares; README documents the rounding bound.
-    function _recordUtilizationClaims(UtilizationInterval memory interval, OpenInterest memory oi, Capacity memory cap)
+    function _recordUtilizationClaims(
+        UtilizationInterval memory interval,
+        OpenInterest memory oi,
+        Capacity memory cap
+    )
         private
     {
         Cumulatives memory postCumls = perp.cumulatives();
@@ -195,7 +199,12 @@ abstract contract HandlerBase is FlowAccounting, StdUtils {
         }
     }
 
-    function _withinUtilizationBounds(uint256 actual, uint256 expected, uint256 floorAllowance, uint256 upperAllowance)
+    function _withinUtilizationBounds(
+        uint256 actual,
+        uint256 expected,
+        uint256 floorAllowance,
+        uint256 upperAllowance
+    )
         internal
         pure
         returns (bool)

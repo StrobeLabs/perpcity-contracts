@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
 
-import {INT_Q96} from "src/libraries/Constants.sol";
-import {Modules} from "src/libraries/Structs.sol";
+import { INT_Q96 } from "src/libraries/Constants.sol";
+import { Modules } from "src/libraries/Structs.sol";
 
-import {Base} from "../../Base.sol";
-import {SettableFunding} from "../../mocks/Funding.sol";
+import { Base } from "../../Base.sol";
+import { SettableFunding } from "../../mocks/Funding.sol";
 
 /// @dev V4 rounds each liquidity change against the maker, so an attacker churning liquidity is left with a short perp
 /// residue after a full removal. Funding reads the raw perp balance, so that residue pays and receives funding and

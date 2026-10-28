@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Ownable} from "solady/src/auth/Ownable.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
+import { Ownable } from "solady/src/auth/Ownable.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
 
-import {IFees} from "../interfaces/modules/IFees.sol";
-import {E6, WAD, MAX_PROTOCOL_FEE} from "../libraries/Constants.sol";
-import {PricePair} from "../libraries/Structs.sol";
+import { IFees } from "../interfaces/modules/IFees.sol";
+import { E6, WAD, MAX_PROTOCOL_FEE } from "../libraries/Constants.sol";
+import { PricePair } from "../libraries/Structs.sol";
 
 /// @title Fees
 /// @notice Calculates dynamic LP fees, utilization rates, and flat creator, insurance, and liquidation fees.
@@ -162,7 +162,11 @@ contract Fees is IFees, Ownable {
     /// @param newTargetUtilization The utilization kink, scaled by 1e18.
     /// @param newSlopeBeforeTarget The slope up to the kink, scaled by 1e18.
     /// @param newSlopeAfterTarget The slope above the kink, scaled by 1e18.
-    function setUtilFeeCurve(uint256 newTargetUtilization, uint256 newSlopeBeforeTarget, uint256 newSlopeAfterTarget)
+    function setUtilFeeCurve(
+        uint256 newTargetUtilization,
+        uint256 newSlopeBeforeTarget,
+        uint256 newSlopeAfterTarget
+    )
         external
         onlyOwner
     {
@@ -179,7 +183,11 @@ contract Fees is IFees, Ownable {
     }
 
     /// @inheritdoc IFees
-    function fees(uint128 liquidity, PricePair calldata spots, PricePair calldata emas)
+    function fees(
+        uint128 liquidity,
+        PricePair calldata spots,
+        PricePair calldata emas
+    )
         external
         view
         override
@@ -189,7 +197,10 @@ contract Fees is IFees, Ownable {
     }
 
     /// @inheritdoc IFees
-    function utilFees(uint256 longUtilization, uint256 shortUtilization)
+    function utilFees(
+        uint256 longUtilization,
+        uint256 shortUtilization
+    )
         external
         view
         override
@@ -230,7 +241,11 @@ contract Fees is IFees, Ownable {
     }
 
     /// @dev Validates and stores the utilization kink and slopes, then emits their update event.
-    function _setUtilFeeCurve(uint256 newTargetUtilization, uint256 newSlopeBeforeTarget, uint256 newSlopeAfterTarget)
+    function _setUtilFeeCurve(
+        uint256 newTargetUtilization,
+        uint256 newSlopeBeforeTarget,
+        uint256 newSlopeAfterTarget
+    )
         internal
     {
         require(newTargetUtilization != 0 && newTargetUtilization < WAD, InvalidTargetUtilization());
@@ -259,7 +274,11 @@ contract Fees is IFees, Ownable {
 
     /// @dev Validates creator, insurance, and maximum dynamic LP fees together so every quote leaves room for the
     /// protocol-fee cap.
-    function _validateSwapFeeConfiguration(uint24 newCFee, uint24 newInsFee, LpFeeConfig memory newLpFeeConfig)
+    function _validateSwapFeeConfiguration(
+        uint24 newCFee,
+        uint24 newInsFee,
+        LpFeeConfig memory newLpFeeConfig
+    )
         internal
         pure
     {

@@ -82,7 +82,11 @@ function parse(files) {
         continue;
       }
       // Trim cells so column-aligned (formatted) tables parse too.
-      const cells = line.trim().split("|").slice(1, -1).map((cell) => cell.trim());
+      const cells = line
+        .trim()
+        .split("|")
+        .slice(1, -1)
+        .map((cell) => cell.trim());
       if (fn && cells.length === 3 && /^[\d,]+$/.test(cells[1]) && /^[\d,]+$/.test(cells[2])) {
         values.get(fn).push(number(cells[1]), number(cells[2]));
       }

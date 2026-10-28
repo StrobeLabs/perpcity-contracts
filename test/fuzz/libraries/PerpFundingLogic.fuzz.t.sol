@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-
-import {Test} from "forge-std/Test.sol";
-import {PerpFundingLogic} from "src/libraries/PerpFundingLogic.sol";
-import {SignedFixedPointMathLib} from "src/libraries/SignedFixedPointMathLib.sol";
-import {Cumulatives, FundingState} from "src/libraries/Structs.sol";
-import {MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, Q96, Q128, Q192} from "src/libraries/Constants.sol";
+import { Test } from "forge-std/Test.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
+import { MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, Q96, Q128, Q192 } from "src/libraries/Constants.sol";
+import { PerpFundingLogic } from "src/libraries/PerpFundingLogic.sol";
+import { SignedFixedPointMathLib } from "src/libraries/SignedFixedPointMathLib.sol";
+import { Cumulatives, FundingState } from "src/libraries/Structs.sol";
 
 /// @dev Arithmetic properties for the fractional funding ledger. These target additivity and
 /// protocol-favouring correction rounding independently of the higher-level market tests.
@@ -26,7 +25,9 @@ contract PerpFundingLogicFuzzTest is Test {
         uint160 sqrtUpper,
         uint96 liquidityA,
         int128 liquidityB
-    ) public {
+    )
+        public
+    {
         (sqrtLower, sqrtPrice, sqrtUpper) = _orderedPrices(sqrtLower, sqrtPrice, sqrtUpper);
         int128 deltaA = (liquidityA).toInt128();
         int128 deltaB =
@@ -46,13 +47,18 @@ contract PerpFundingLogicFuzzTest is Test {
         int256 fundingAccruedX96,
         uint128 makerLiquidity,
         uint160 sqrtPrice
-    ) public pure {
+    )
+        public
+        pure
+    {
         inventoryX96 = bound(inventoryX96, -(int256(1) << 180), int256(1) << 180);
         fundingAccruedX96 = bound(fundingAccruedX96, -(int256(1) << 130), int256(1) << 130);
         makerLiquidity = uint128(bound(makerLiquidity, 1, type(uint128).max));
         sqrtPrice = uint160(bound(sqrtPrice, MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96));
         FundingState memory state = FundingState({
-            baseX96: int256(baseAtoms) * int256(Q96), inventoryX96: inventoryX96, makerLiquidity: makerLiquidity
+            baseX96: int256(baseAtoms) * int256(Q96),
+            inventoryX96: inventoryX96,
+            makerLiquidity: makerLiquidity
         });
 
         Cumulatives memory cumulatives;
@@ -67,7 +73,11 @@ contract PerpFundingLogicFuzzTest is Test {
 
     // Helpers
 
-    function _orderedPrices(uint160 a, uint160 b, uint160 c)
+    function _orderedPrices(
+        uint160 a,
+        uint160 b,
+        uint160 c
+    )
         internal
         pure
         returns (uint160 lower, uint160 price, uint160 upper)

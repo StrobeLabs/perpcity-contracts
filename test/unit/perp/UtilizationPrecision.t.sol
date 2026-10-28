@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {UtilizationPrecisionBase} from "../../utils/UtilizationPrecisionBase.sol";
-import {Capacity, OpenInterest} from "src/libraries/Structs.sol";
-import {E6, WAD} from "src/libraries/Constants.sol";
-
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { E6, WAD } from "src/libraries/Constants.sol";
+import { Capacity, OpenInterest } from "src/libraries/Structs.sol";
+import { UtilizationPrecisionBase } from "./../../utils/UtilizationPrecisionBase.sol";
 
 contract UtilizationPrecisionTest is UtilizationPrecisionBase {
     // Happy paths

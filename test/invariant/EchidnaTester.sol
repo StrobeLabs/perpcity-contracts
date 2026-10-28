@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {PerpProperties} from "./properties/PerpProperties.sol";
-import {Test} from "forge-std/Test.sol";
+import { Test } from "forge-std/Test.sol";
+import { PerpProperties } from "./properties/PerpProperties.sol";
 
 contract EchidnaTester is PerpProperties {
     constructor() {
@@ -228,7 +228,7 @@ contract EchidnaPropertiesInvariantTest is Test {
         selectors[28] = tester.setChallengeWindow.selector;
         selectors[29] = tester.moveMaker.selector;
         targetContract(address(tester));
-        targetSelector(FuzzSelector({addr: address(tester), selectors: selectors}));
+        targetSelector(FuzzSelector({ addr: address(tester), selectors: selectors }));
     }
 
     function invariant_echidnaProperties() public view {
@@ -276,11 +276,11 @@ contract EchidnaPropertiesInvariantTest is Test {
     /// @dev Shrunk counterexample: a taker side flip folds the closed position's quote into margin and pays each of
     /// its two swaps' fees separately, against outstanding bad debt.
     function test_takerFlip_BooksFoldedQuoteAndPerSwapFees() public {
-        tester.createBadDebtScenario(0, 55289653018872461616883905681767734086895616006940);
-        tester.adjustMaker(3000, -2200000, 2256);
-        tester.moveIndex(998307108);
+        tester.createBadDebtScenario(0, 55_289_653_018_872_461_616_883_905_681_767_734_086_895_616_006_940);
+        tester.adjustMaker(3000, -2_200_000, 2256);
+        tester.moveIndex(998_307_108);
         (int256 realizedBefore,) = tester.quoteGhosts();
-        tester.adjustTaker(604, -1750000, -4000000, false);
+        tester.adjustTaker(604, -1_750_000, -4_000_000, false);
         (int256 realizedAfter,) = tester.quoteGhosts();
         assertTrue(realizedAfter != realizedBefore, "flip did not fold the closed quote");
         assertTrue(tester.echidna_tradingInventoryConserved(), "tradingInventoryConserved");

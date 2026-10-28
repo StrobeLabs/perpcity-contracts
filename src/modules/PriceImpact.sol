@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Ownable} from "solady/src/auth/Ownable.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
+import { Ownable } from "solady/src/auth/Ownable.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
 
-import {IPriceImpact} from "../interfaces/modules/IPriceImpact.sol";
-import {Q96, WAD} from "../libraries/Constants.sol";
+import { IPriceImpact } from "../interfaces/modules/IPriceImpact.sol";
+import { Q96, WAD } from "../libraries/Constants.sol";
 
 /// @title PriceImpact
 /// @notice Bounds swap prices symmetrically around the mark.
@@ -53,7 +53,13 @@ contract PriceImpact is IPriceImpact, Ownable {
     /// @inheritdoc IPriceImpact
     /// @dev Uses `markPrice * (1 - bound)` and `markPrice * (1 + bound)` before converting to square root prices. A
     /// small mark may round the lower bound down to zero.
-    function sqrtPriceBounds(uint256, uint256, uint256, uint256, uint256 markPrice)
+    function sqrtPriceBounds(
+        uint256,
+        uint256,
+        uint256,
+        uint256,
+        uint256 markPrice
+    )
         external
         view
         override

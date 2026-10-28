@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
-import {BalanceDelta, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {MIN_OPENING_MARGIN, Q96, USDC} from "src/libraries/Constants.sol";
-import {Errors} from "src/libraries/Errors.sol";
-import {PerpLogic} from "src/libraries/PerpLogic.sol";
+import { SqrtPriceMath } from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import { BalanceDelta, toBalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
+import { MIN_OPENING_MARGIN, Q96, USDC } from "src/libraries/Constants.sol";
+import { Errors } from "src/libraries/Errors.sol";
+import { PerpLogic } from "src/libraries/PerpLogic.sol";
 import {
     AdjustTakerParams,
     Cumulatives,
@@ -26,12 +26,11 @@ import {
     SwapResult,
     Taker
 } from "src/libraries/Structs.sol";
-import {Perp} from "src/Perp.sol";
-
-import {Base} from "../../Base.sol";
-import {PerpMock} from "../../mocks/PerpMock.sol";
-import {TakerActionExpected} from "../../utils/TakerActionExpected.sol";
-import {SettableMarginRatios} from "../../mocks/MarginRatios.sol";
+import { Perp } from "src/Perp.sol";
+import { Base } from "./../../Base.sol";
+import { SettableMarginRatios } from "./../../mocks/MarginRatios.sol";
+import { PerpMock } from "./../../mocks/PerpMock.sol";
+import { TakerActionExpected } from "./../../utils/TakerActionExpected.sol";
 
 contract AdjustTakerTest is Base {
     using SafeCastLib for *;
@@ -343,7 +342,15 @@ contract AdjustTakerTest is Base {
     // Helpers
 
     /// @dev Accrual is completed in setup; these checks verify settlement of the stored position and its side.
-    function _assertAdjustment(address holder, uint256 posId, int128 marginDelta, int128 perpDelta, Fold fold)
+    // Keep the related settlement cases together in this test helper.
+    // solhint-disable-next-line code-complexity
+    function _assertAdjustment(
+        address holder,
+        uint256 posId,
+        int128 marginDelta,
+        int128 perpDelta,
+        Fold fold
+    )
         internal
     {
         Position memory before = perp.positions(posId);
@@ -685,7 +692,7 @@ contract AdjustTakerRepairTest is Base {
         Position memory pos = perp.positions(victimId);
         uint256 entryCost = uint256(uint128(-pos.delta.amount1()));
         uint256 size = uint256(uint128(pos.delta.amount0()));
-        updateBeacon((entryCost - pos.margin) * Q96 / (size * 9915 / 10000));
+        updateBeacon((entryCost - pos.margin) * Q96 / (size * 9915 / 10_000));
 
         (, uint160 sqrtPrice,, uint128 liquidity) = perp.poolState();
         uint160 sqrtMark = uint160(perp.previewPosition(victimId).markPrice.mulSqrt(Q96));

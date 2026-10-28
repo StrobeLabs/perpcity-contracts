@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {E6, Q96, USDC} from "src/libraries/Constants.sol";
-import {Errors} from "src/libraries/Errors.sol";
-import {Maker, Modules, OpenMakerParams, PositionPreview} from "src/libraries/Structs.sol";
+import { SqrtPriceMath } from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { E6, Q96, USDC } from "src/libraries/Constants.sol";
+import { Errors } from "src/libraries/Errors.sol";
+import { Maker, Modules, OpenMakerParams, PositionPreview } from "src/libraries/Structs.sol";
 
-import {Base} from "../../Base.sol";
-import {SettableMarginRatios} from "../../mocks/MarginRatios.sol";
+import { Base } from "../../Base.sol";
+import { SettableMarginRatios } from "../../mocks/MarginRatios.sol";
 
 /// @dev Maker valuation under production modules and ratios (2% band and premium clamp, maker 100/90/80%). The victim
 /// is a one-tick-spacing range just above the $50 opening price, inside the band. Its crossing history is a rally
@@ -23,10 +23,10 @@ contract MakerValuationTest is Base {
     using SafeTransferLib for address;
     using FixedPointMathLib for *;
 
-    int24 internal constant VICTIM_LOWER = 39150; // ~$50.14
-    int24 internal constant VICTIM_UPPER = 39180; // ~$50.29
-    int24 internal constant VICTIM_MID = 39165;
-    int24 internal constant ABOVE_VICTIM = 39210; // ~$50.44, below the next range boundary at 39240
+    int24 internal constant VICTIM_LOWER = 39_150; // ~$50.14
+    int24 internal constant VICTIM_UPPER = 39_180; // ~$50.29
+    int24 internal constant VICTIM_MID = 39_165;
+    int24 internal constant ABOVE_VICTIM = 39_210; // ~$50.44, below the next range boundary at 39240
     uint128 internal constant VICTIM_UNIT = 472_000_000_000; // ~100 perps across the victim range
 
     // margin of each maker2 depth range, above INITIAL_USDC_BALANCE
@@ -44,9 +44,10 @@ contract MakerValuationTest is Base {
         (m, ratios) = productionModules(PRODUCTION_MAX_PREMIUM_RATIO, PRODUCTION_PRICE_IMPACT_BOUND);
         perp = createPerp(m);
 
-        uint256 depth = _openMaker(makerParams(users.maker2, DEPTH_MARGIN, 36000, 42000, 5e11)); // spans the price
-        _openMaker(makerParams(users.maker2, DEPTH_MARGIN, 37200, 39090, 5e11)); // below the price: backs long closes
-        _openMaker(makerParams(users.maker2, DEPTH_MARGIN, 39240, 41010, 5e11)); // above the victim: backs short closes
+        uint256 depth = _openMaker(makerParams(users.maker2, DEPTH_MARGIN, 36_000, 42_000, 5e11)); // spans the price
+        _openMaker(makerParams(users.maker2, DEPTH_MARGIN, 37_200, 39_090, 5e11)); // below the price: backs long closes
+        _openMaker(makerParams(users.maker2, DEPTH_MARGIN, 39_240, 41_010, 5e11)); // above the victim: backs short
+        // closes
         openingMark = perp.previewPosition(depth).markPrice;
     }
 
@@ -101,8 +102,9 @@ contract MakerValuationTest is Base {
         perp.backstopMaker(victim, BACKSTOP_MARGIN, users.attacker, EXPIRE_AFTER);
     }
 
-    /// @dev Liquidity added below the range deposits perps the maker now owes. Against a historical short the value must
-    /// rise by their notional, so the add needs margin; with the uncovered form it rode on the existing requirement.
+    /// @dev Liquidity added below the range deposits perps the maker now owes. Against a historical short the value
+    /// must rise by their notional, so the add needs margin; with the uncovered form it rode on the existing
+    /// requirement.
     function test_adjustMaker_AddAgainstHistoryRequiresMargin() public {
         uint256 victim = _openVictim(3 * VICTIM_UNIT);
         _crossWithPartialExit(victim, 2 * VICTIM_UNIT);
@@ -135,7 +137,7 @@ contract MakerValuationTest is Base {
         uint256 victim = _openVictim(2 * VICTIM_UNIT);
         _crossWithPartialExit(victim, VICTIM_UNIT);
 
-        updateBeacon(INITIAL_INDEX * 10059 / 10000);
+        updateBeacon(INITIAL_INDEX * 10_059 / 10_000);
         uint256 mark = perp.previewPosition(victim).markPrice;
         _moveTo(uint160(mark.mulSqrt(Q96)), users.taker1);
         (int24 tickAbove,,,) = perp.poolState();
@@ -203,10 +205,10 @@ contract MakerValuationTest is Base {
         perp = createPerp(perp.modules());
         delete makerIds;
         uint128 deepMargin = 1_000_000e6;
-        _openMaker(makerParams(users.maker2, deepMargin, 36870, 55020, 1e9));
-        _openMaker(makerParams(users.maker2, deepMargin, 30000, 39000, 5e9));
-        _openMaker(makerParams(users.maker2, deepMargin, 55020, 60000, 1e10));
-        uint256 victim = _openMaker(makerParams(users.maker1, 4_000e6, VICTIM_LOWER, 52980, 1e9));
+        _openMaker(makerParams(users.maker2, deepMargin, 36_870, 55_020, 1e9));
+        _openMaker(makerParams(users.maker2, deepMargin, 30_000, 39_000, 5e9));
+        _openMaker(makerParams(users.maker2, deepMargin, 55_020, 60_000, 1e10));
+        uint256 victim = _openMaker(makerParams(users.maker1, 4000e6, VICTIM_LOWER, 52_980, 1e9));
 
         updateBeacon(INITIAL_INDEX * 3);
         uint256 mark = perp.previewPosition(victim).markPrice;
@@ -224,8 +226,9 @@ contract MakerValuationTest is Base {
         assertFalse(pushed.liquidatable, "the push made the victim liquidatable");
     }
 
-    /// @dev A liquidatable maker with crossing history, priced inside its range: every partial liquidation removes perps
-    /// the range would sell, so it lowers the debt and improves health. With the uncovered form the value ignored the
+    /// @dev A liquidatable maker with crossing history, priced inside its range: every partial liquidation removes
+    /// perps the range would sell, so it lowers the debt and improves health. With the uncovered form the value ignored
+    /// the
     /// removal and every partial reverted HealthNotImproved.
     function test_liquidateMaker_PartialsImproveCrossedMaker() public {
         uint256 victim = _openVictim(2 * VICTIM_UNIT);
@@ -282,8 +285,9 @@ contract MakerValuationTest is Base {
         _moveTo(uint160(openingMark.mulSqrt(Q96)), users.taker2);
     }
 
-    /// @dev Withdraws the maker1 victim toward a target cash-backed health (= admission / value), less 1 USDC. The live init ratio
-    /// must already admit that level — lower it first if the target sits between liq and the configured init.
+    /// @dev Withdraws the maker1 victim toward a target cash-backed health (= admission / value), less 1 USDC. The live
+    /// init ratio must already admit that level — lower it first if the target sits between liq and the configured
+    /// init.
     function _withdrawToHealth(uint256 posId, uint256 health) internal {
         PositionPreview memory pv = perp.previewPosition(posId);
         int256 admission = pv.unrealizedPnl < 0 ? pv.settledMargin + pv.unrealizedPnl : pv.settledMargin;

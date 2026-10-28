@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
 
-import {IPerp} from "./interfaces/IPerp.sol";
-import {IWithdrawalController} from "./interfaces/IWithdrawalController.sol";
-import {USDC} from "./libraries/Constants.sol";
-import {Errors} from "./libraries/Errors.sol";
-import {Claim, ClaimStatus, ExitRateLimit, WithdrawalConfig} from "./libraries/Structs.sol";
+import { IPerp } from "./interfaces/IPerp.sol";
+import { IWithdrawalController } from "./interfaces/IWithdrawalController.sol";
+import { USDC } from "./libraries/Constants.sol";
+import { Errors } from "./libraries/Errors.sol";
+import { Claim, ClaimStatus, ExitRateLimit, WithdrawalConfig } from "./libraries/Structs.sol";
 
 /// @title WithdrawalController
 /// @notice See the documentation in {IWithdrawalController}.

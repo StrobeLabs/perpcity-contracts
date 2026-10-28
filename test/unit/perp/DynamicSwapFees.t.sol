@@ -1,17 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {E6} from "src/libraries/Constants.sol";
-import {Errors} from "src/libraries/Errors.sol";
-import {FeeFund, OpenTakerParams, SwapResult} from "src/libraries/Structs.sol";
-
-import {DynamicSwapFeesTestBase} from "../../utils/DynamicSwapFeesTestBase.sol";
-import {TakerActionExpected} from "../../utils/TakerActionExpected.sol";
-import {FlatFees, LiquidityBasedNonLpFees, UnsafeDownstreamFees} from "../../mocks/Fees.sol";
+import { SqrtPriceMath } from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
+import { E6 } from "src/libraries/Constants.sol";
+import { Errors } from "src/libraries/Errors.sol";
+import { FeeFund, OpenTakerParams, SwapResult } from "src/libraries/Structs.sol";
+import { FlatFees, LiquidityBasedNonLpFees, UnsafeDownstreamFees } from "./../../mocks/Fees.sol";
+import { DynamicSwapFeesTestBase } from "./../../utils/DynamicSwapFeesTestBase.sol";
+import { TakerActionExpected } from "./../../utils/TakerActionExpected.sol";
 
 contract DynamicSwapFeesUnitTest is DynamicSwapFeesTestBase {
     using FixedPointMathLib for *;

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {Test} from "forge-std/Test.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {Q96} from "src/libraries/Constants.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { Test } from "forge-std/Test.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { Q96 } from "src/libraries/Constants.sol";
 import {
     AdjustMakerParams,
     AdjustTakerParams,
@@ -13,11 +13,11 @@ import {
     OpenTakerParams,
     WithdrawalConfig
 } from "src/libraries/Structs.sol";
-import {Fees} from "src/modules/Fees.sol";
-import {MarginRatios} from "src/modules/MarginRatios.sol";
+import { Fees } from "src/modules/Fees.sol";
+import { MarginRatios } from "src/modules/MarginRatios.sol";
 
-import {SwapFeeUtils} from "./SwapFeeUtils.sol";
-import {Users} from "./Types.sol";
+import { SwapFeeUtils } from "./SwapFeeUtils.sol";
+import { Users } from "./Types.sol";
 
 /// @notice Default values, users and position parameters shared by the tests. Tests that need no market inherit it
 /// directly; `Base` deploys the protocol on top of it.
@@ -100,29 +100,29 @@ abstract contract Defaults is Test, SwapFeeUtils {
 
     // maker position 1 parameters
     uint128 internal constant MAKER_1_MARGIN = 100e6; // 100 USDC
-    int24 internal constant MAKER_1_TICK_LOWER = 38700; // ~ $47.93
-    int24 internal constant MAKER_1_TICK_UPPER = 39540; // ~ $52.13
-    uint128 internal constant MAKER_1_LIQUIDITY = 335000000;
+    int24 internal constant MAKER_1_TICK_LOWER = 38_700; // ~ $47.93
+    int24 internal constant MAKER_1_TICK_UPPER = 39_540; // ~ $52.13
+    uint128 internal constant MAKER_1_LIQUIDITY = 335_000_000;
 
     // maker position 2 parameters
     uint128 internal constant MAKER_2_MARGIN = 100e6; // 100 USDC
-    int24 internal constant MAKER_2_TICK_LOWER = 36870; // ~ $39.92
-    int24 internal constant MAKER_2_TICK_UPPER = 40950; // ~ $60.03
-    uint128 internal constant MAKER_2_LIQUIDITY = 70000000;
+    int24 internal constant MAKER_2_TICK_LOWER = 36_870; // ~ $39.92
+    int24 internal constant MAKER_2_TICK_UPPER = 40_950; // ~ $60.03
+    uint128 internal constant MAKER_2_LIQUIDITY = 70_000_000;
 
     // maker range entirely below the default AMM price (~$39.92 - ~$47.93)
-    int24 internal constant BELOW_TICK_LOWER = 36870;
-    int24 internal constant BELOW_TICK_UPPER = 38700;
-    uint128 internal constant BELOW_LIQUIDITY = 100000000;
+    int24 internal constant BELOW_TICK_LOWER = 36_870;
+    int24 internal constant BELOW_TICK_UPPER = 38_700;
+    uint128 internal constant BELOW_LIQUIDITY = 100_000_000;
 
     // maker range wholly below the default price: a full removal returns no perps and one USD atom less than the
     // open paid
-    int24 internal constant FLAT_TICK_LOWER = 36000;
-    int24 internal constant FLAT_TICK_UPPER = 36990;
+    int24 internal constant FLAT_TICK_LOWER = 36_000;
+    int24 internal constant FLAT_TICK_UPPER = 36_990;
     uint128 internal constant FLAT_LIQUIDITY = 220_000_000;
 
     // tick-bitmap word boundary just below the default index tick: 5 * 256 * TICK_SPACING
-    int24 internal constant WORD_BOUNDARY_TICK = 38400;
+    int24 internal constant WORD_BOUNDARY_TICK = 38_400;
 
     // taker position 1 parameters
     uint128 internal constant TAKER_1_MARGIN = 10e6; // 10 USDC
@@ -228,7 +228,13 @@ abstract contract Defaults is Test, SwapFeeUtils {
     }
 
     /// @dev Maker params with loose amount limits and the default deadline.
-    function makerParams(address holder, uint128 margin, int24 tickLower, int24 tickUpper, uint128 liquidity)
+    function makerParams(
+        address holder,
+        uint128 margin,
+        int24 tickLower,
+        int24 tickUpper,
+        uint128 liquidity
+    )
         internal
         pure
         returns (OpenMakerParams memory)
@@ -268,7 +274,11 @@ abstract contract Defaults is Test, SwapFeeUtils {
     }
 
     /// @dev Taker params with the default fee cap and a loose price limit for the swap direction.
-    function takerParams(address holder, uint128 margin, int256 perpDelta)
+    function takerParams(
+        address holder,
+        uint128 margin,
+        int256 perpDelta
+    )
         internal
         pure
         returns (OpenTakerParams memory)
@@ -277,7 +287,12 @@ abstract contract Defaults is Test, SwapFeeUtils {
     }
 
     /// @dev Taker params with an explicit fee cap and a loose price limit for the swap direction.
-    function takerParams(address holder, uint128 margin, int256 perpDelta, uint256 maxTotalFee)
+    function takerParams(
+        address holder,
+        uint128 margin,
+        int256 perpDelta,
+        uint256 maxTotalFee
+    )
         internal
         pure
         returns (OpenTakerParams memory)
@@ -298,7 +313,11 @@ abstract contract Defaults is Test, SwapFeeUtils {
     }
 
     /// @dev Adjusts a maker with loose amount limits for the liquidity direction and the default deadline.
-    function adjustMakerParams(uint256 posId, int128 marginDelta, int128 liquidityDelta)
+    function adjustMakerParams(
+        uint256 posId,
+        int128 marginDelta,
+        int128 liquidityDelta
+    )
         internal
         pure
         returns (AdjustMakerParams memory)
@@ -319,7 +338,11 @@ abstract contract Defaults is Test, SwapFeeUtils {
     }
 
     /// @dev Adjusts a taker with the default fee cap and a loose price limit for the swap direction.
-    function adjustTakerParams(uint256 posId, int128 marginDelta, int256 perpDelta)
+    function adjustTakerParams(
+        uint256 posId,
+        int128 marginDelta,
+        int256 perpDelta
+    )
         internal
         pure
         returns (AdjustTakerParams memory)
@@ -328,7 +351,12 @@ abstract contract Defaults is Test, SwapFeeUtils {
     }
 
     /// @dev Uses the default swap limits with an explicit reduce-only flag.
-    function adjustTakerParams(uint256 posId, int128 marginDelta, int256 perpDelta, bool reduceOnly)
+    function adjustTakerParams(
+        uint256 posId,
+        int128 marginDelta,
+        int256 perpDelta,
+        bool reduceOnly
+    )
         internal
         pure
         returns (AdjustTakerParams memory)
@@ -337,7 +365,13 @@ abstract contract Defaults is Test, SwapFeeUtils {
     }
 
     /// @dev Uses the default fee cap and deadline with an explicit reduce-only flag and price limit.
-    function adjustTakerParams(uint256 posId, int128 marginDelta, int256 perpDelta, bool reduceOnly, uint256 amt1Limit)
+    function adjustTakerParams(
+        uint256 posId,
+        int128 marginDelta,
+        int256 perpDelta,
+        bool reduceOnly,
+        uint256 amt1Limit
+    )
         internal
         pure
         returns (AdjustTakerParams memory)
@@ -354,7 +388,13 @@ abstract contract Defaults is Test, SwapFeeUtils {
     }
 
     /// @dev Moves a maker with loose amount limits and the default deadline.
-    function moveMakerParams(uint256 posId, int24 tickLower, int24 tickUpper, uint128 liquidity, int128 marginDelta)
+    function moveMakerParams(
+        uint256 posId,
+        int24 tickLower,
+        int24 tickUpper,
+        uint128 liquidity,
+        int128 marginDelta
+    )
         internal
         pure
         returns (MoveMakerParams memory)
@@ -378,11 +418,11 @@ abstract contract Defaults is Test, SwapFeeUtils {
     //////////////////////////////////////////////////////////////////////////*/
 
     function defaultMakerRatios() internal pure returns (MarginRatios.Ratios memory) {
-        return MarginRatios.Ratios({init: MAKER_INIT_RATIO, liq: MAKER_LIQ_RATIO, backstop: MAKER_BACKSTOP_RATIO});
+        return MarginRatios.Ratios({ init: MAKER_INIT_RATIO, liq: MAKER_LIQ_RATIO, backstop: MAKER_BACKSTOP_RATIO });
     }
 
     function defaultTakerRatios() internal pure returns (MarginRatios.Ratios memory) {
-        return MarginRatios.Ratios({init: TAKER_INIT_RATIO, liq: TAKER_LIQ_RATIO, backstop: TAKER_BACKSTOP_RATIO});
+        return MarginRatios.Ratios({ init: TAKER_INIT_RATIO, liq: TAKER_LIQ_RATIO, backstop: TAKER_BACKSTOP_RATIO });
     }
 
     /// @dev The dynamic fee module the Fees module tests exercise, owned by `users.owner`.
@@ -424,7 +464,9 @@ abstract contract Defaults is Test, SwapFeeUtils {
     /// before each payout, which their payout rows are measured with.
     function openWithdrawalConfig() internal pure returns (WithdrawalConfig memory) {
         return WithdrawalConfig({
-            capacity: type(uint128).max, refillPerSecond: type(uint128).max, challengeWindow: CHALLENGE_WINDOW
+            capacity: type(uint128).max,
+            refillPerSecond: type(uint128).max,
+            challengeWindow: CHALLENGE_WINDOW
         });
     }
 

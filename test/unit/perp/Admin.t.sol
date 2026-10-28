@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {MAX_PROTOCOL_FEE, MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96} from "src/libraries/Constants.sol";
-import {Errors} from "src/libraries/Errors.sol";
-import {IBeacon, IFees, IFunding, IMarginRatios, IPriceImpact, IPricing} from "src/libraries/Structs.sol";
-import {Pricing} from "src/modules/Pricing.sol";
-import {Perp} from "src/Perp.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
+import { MAX_PROTOCOL_FEE, MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96 } from "src/libraries/Constants.sol";
+import { Errors } from "src/libraries/Errors.sol";
+import { IBeacon, IFees, IFunding, IMarginRatios, IPriceImpact, IPricing } from "src/libraries/Structs.sol";
+import { Pricing } from "src/modules/Pricing.sol";
+import { Perp } from "src/Perp.sol";
 
-import {Base} from "../../Base.sol";
-import {ConfigurableBeacon, FixedBeacon, RevertingBeacon, ToggleBeacon} from "../../mocks/Beacon.sol";
-import {FlatFees} from "../../mocks/Fees.sol";
-import {SettableFunding} from "../../mocks/Funding.sol";
+import { Base } from "../../Base.sol";
+import { ConfigurableBeacon, FixedBeacon, RevertingBeacon, ToggleBeacon } from "../../mocks/Beacon.sol";
+import { FlatFees } from "../../mocks/Fees.sol";
+import { SettableFunding } from "../../mocks/Funding.sol";
 
 contract AdminTest is Base {
     uint24 internal constant NEW_EMA_WINDOW = 20 minutes;

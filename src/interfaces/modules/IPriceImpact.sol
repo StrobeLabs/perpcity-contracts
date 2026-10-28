@@ -24,7 +24,13 @@ interface IPriceImpact {
     /// @param markPrice The pricing module's current mark price.
     /// @return sqrtMin The minimum square root price.
     /// @return sqrtMax The maximum square root price.
-    function sqrtPriceBounds(uint256 ammPrice, uint256 index, uint256 emaAmmPrice, uint256 emaIndex, uint256 markPrice)
+    function sqrtPriceBounds(
+        uint256 ammPrice,
+        uint256 index,
+        uint256 emaAmmPrice,
+        uint256 emaIndex,
+        uint256 markPrice
+    )
         external
         view
         returns (uint256 sqrtMin, uint256 sqrtMax);

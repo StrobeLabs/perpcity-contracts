@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Ownable} from "solady/src/auth/Ownable.sol";
+import { Ownable } from "solady/src/auth/Ownable.sol";
 
-import {IMarginRatios} from "../interfaces/modules/IMarginRatios.sol";
+import { IMarginRatios } from "../interfaces/modules/IMarginRatios.sol";
 
 /// @title MarginRatios
 /// @notice Schedules and activates delayed maker and taker margin-ratio updates.

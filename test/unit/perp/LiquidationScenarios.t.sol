@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {IMarginRatios} from "src/interfaces/modules/IMarginRatios.sol";
-import {E6, Q96, USDC} from "src/libraries/Constants.sol";
-import {Errors} from "src/libraries/Errors.sol";
-import {Modules, Position} from "src/libraries/Structs.sol";
-import {Perp} from "src/Perp.sol";
+import { SqrtPriceMath } from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { IMarginRatios } from "src/interfaces/modules/IMarginRatios.sol";
+import { E6, Q96, USDC } from "src/libraries/Constants.sol";
+import { Errors } from "src/libraries/Errors.sol";
+import { Modules, Position } from "src/libraries/Structs.sol";
+import { Perp } from "src/Perp.sol";
 
-import {Base} from "test/Base.sol";
-import {FlatFees} from "../../mocks/Fees.sol";
-import {FlatMarginRatios, SettableMarginRatios} from "../../mocks/MarginRatios.sol";
-import {AmmPricing} from "../../mocks/Pricing.sol";
+import { Base } from "test/Base.sol";
+import { FlatFees } from "../../mocks/Fees.sol";
+import { FlatMarginRatios, SettableMarginRatios } from "../../mocks/MarginRatios.sol";
+import { AmmPricing } from "../../mocks/Pricing.sol";
 
 /// @dev The result of a liquidation or backstop attempt in the outcome matrices.
 enum Outcome {
@@ -43,8 +43,8 @@ contract LiquidationScenariosTest is Base {
     uint24 internal constant THIN_LIQ_FEE = 0.001e6;
 
     // wide range of the thin and drag books
-    int24 internal constant WIDE_TICK_LOWER = 33000;
-    int24 internal constant WIDE_TICK_UPPER = 45000;
+    int24 internal constant WIDE_TICK_LOWER = 33_000;
+    int24 internal constant WIDE_TICK_UPPER = 45_000;
 
     // Happy paths
 
@@ -205,7 +205,10 @@ contract LiquidationScenariosTest is Base {
     /// @dev Replaces the default market with one on `ratios` whose only depth is a thin wide maker2 range. A 1-perp
     /// taker1 long buys from a deep maker1 range that then exits, and a taker2 sale moves the pool to where the long's
     /// health is `healthE6`; the index follows the AMM price.
-    function _openThinBookVictim(uint256 healthE6, IMarginRatios ratios)
+    function _openThinBookVictim(
+        uint256 healthE6,
+        IMarginRatios ratios
+    )
         internal
         returns (uint256 victim, uint256 size)
     {
@@ -214,10 +217,10 @@ contract LiquidationScenariosTest is Base {
         m.fees = new FlatFees(C_FEE, INS_FEE, CLOSE_LP_FEE, 0, 0, LIQ_FEE);
         vm.label(address(m.fees), "ThinBookFees");
         perp = createPerp(m);
-        openMaker(makerParams(users.maker2, 1_000e6, WIDE_TICK_LOWER, WIDE_TICK_UPPER, 5e7));
+        openMaker(makerParams(users.maker2, 1000e6, WIDE_TICK_LOWER, WIDE_TICK_UPPER, 5e7));
         uint128 deepLiquidity = 5e9;
         uint256 deep =
-            openMaker(makerParams(users.maker1, 3_000e6, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, deepLiquidity));
+            openMaker(makerParams(users.maker1, 3000e6, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, deepLiquidity));
         victim = openTaker(takerParams(users.taker1, 6.5e6, 1e6, type(uint256).max));
 
         vm.prank(users.maker1);
@@ -238,7 +241,10 @@ contract LiquidationScenariosTest is Base {
     /// @dev Replaces the default market with a production-module one at `priceImpactBound` and opens a 10-perp taker2
     /// short. Each minute the attacker buys the pool `pushAboveMark` above the mark until the short is liquidatable,
     /// liquidates it, then unwinds one push a minute. Returns the minutes the drag took and the attacker's PnL.
-    function _dragMarkUntilLiquidatable(uint256 priceImpactBound, uint256 pushAboveMark)
+    function _dragMarkUntilLiquidatable(
+        uint256 priceImpactBound,
+        uint256 pushAboveMark
+    )
         internal
         returns (uint256 minutesToLiquidatable, int256 draggerPnl)
     {

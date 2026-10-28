@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {Q96, WAD} from "src/libraries/Constants.sol";
-import {PriceImpact} from "src/modules/PriceImpact.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { Q96, WAD } from "src/libraries/Constants.sol";
+import { PriceImpact } from "src/modules/PriceImpact.sol";
 
-import {Defaults} from "../../utils/Defaults.sol";
+import { Defaults } from "../../utils/Defaults.sol";
 
 /// @dev Fuzz coverage for the default mark-anchored module. The pricing module's premium never exceeds the index and
 /// the index is cast to uint128, so twice uint128 covers every mark the protocol can reach.

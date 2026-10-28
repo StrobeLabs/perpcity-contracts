@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
+import { StateLibrary } from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { BalanceDelta as Delta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import { PoolId } from "@uniswap/v4-core/src/types/PoolId.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
 
-import {IPerp} from "../interfaces/IPerp.sol";
-import {INT_MIN_OPENING_MARGIN, MAX_TICK, MIN_OPENING_MARGIN, MIN_TICK, POOL_MANAGER} from "./Constants.sol";
-import {Errors} from "./Errors.sol";
-import {PerpAmmLogic} from "./PerpAmmLogic.sol";
-import {PerpFundingLogic} from "./PerpFundingLogic.sol";
-import {PerpLogic} from "./PerpLogic.sol";
+import { IPerp } from "../interfaces/IPerp.sol";
+import { INT_MIN_OPENING_MARGIN, MAX_TICK, MIN_OPENING_MARGIN, MIN_TICK, POOL_MANAGER } from "./Constants.sol";
+import { Errors } from "./Errors.sol";
+import { PerpAmmLogic } from "./PerpAmmLogic.sol";
+import { PerpFundingLogic } from "./PerpFundingLogic.sol";
+import { PerpLogic } from "./PerpLogic.sol";
 import {
     AdjustMakerParams,
     Capacity,
@@ -34,7 +34,11 @@ library PerpMakerLogic {
     using SafeCastLib for *;
 
     /// @dev Opens a maker range after checking liquidity, admission, and physical closing capacity.
-    function openMaker(PerpStorage storage s, PoolId poolId, OpenMakerParams calldata p)
+    function openMaker(
+        PerpStorage storage s,
+        PoolId poolId,
+        OpenMakerParams calldata p
+    )
         external
         returns (uint256 posId)
     {
@@ -55,11 +59,11 @@ library PerpMakerLogic {
         uint160 sqrtPu = TickMath.getSqrtPriceAtTick(p.tickUpper);
 
         (uint256 longX64, uint256 shortX64) = PerpLogic.calcCapacityX64(snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity);
-        Capacity memory cap = Capacity({long: (longX64 >> 64).toUint128(), short: (shortX64 >> 64).toUint128()});
+        Capacity memory cap = Capacity({ long: (longX64 >> 64).toUint128(), short: (shortX64 >> 64).toUint128() });
         _checkCapacityIncrement(cap);
         PerpLogic.updatePhysicalCapacity(s, longX64, shortX64, true);
 
-        s.positions[posId] = Position({delta: delta, margin: p.margin, lastCumlFundingX96: s.cumls.fundingX96});
+        s.positions[posId] = Position({ delta: delta, margin: p.margin, lastCumlFundingX96: s.cumls.fundingX96 });
         PerpFundingLogic.changeLiquidity(
             s.fundingState, snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidity.toInt128(), delta.amount0()
         );
@@ -103,7 +107,12 @@ library PerpMakerLogic {
 
     /// @dev Settles and adjusts maker liquidity or margin. Full removal converts residual perp exposure to a
     /// taker; returns true only when the position closes entirely.
-    function adjustMaker(PerpStorage storage s, PoolId poolId, AdjustMakerParams calldata p, address owner)
+    function adjustMaker(
+        PerpStorage storage s,
+        PoolId poolId,
+        AdjustMakerParams calldata p,
+        address owner
+    )
         external
         returns (bool burn)
     {
@@ -145,7 +154,9 @@ library PerpMakerLogic {
         if (p.liquidityDelta > 0) {
             (uint256 longX64, uint256 shortX64) =
                 PerpLogic.calcCapacityX64(snap.sqrtAmmPrice, sqrtPl, sqrtPu, p.liquidityDelta.abs().toUint128());
-            _checkCapacityIncrement(Capacity({long: (longX64 >> 64).toUint128(), short: (shortX64 >> 64).toUint128()}));
+            _checkCapacityIncrement(
+                Capacity({ long: (longX64 >> 64).toUint128(), short: (shortX64 >> 64).toUint128() })
+            );
             PerpLogic.updatePhysicalCapacity(s, longX64, shortX64, true);
         } else if (p.liquidityDelta < 0) {
             uint128 removedLiquidity = p.liquidityDelta.abs().toUint128();
@@ -305,7 +316,7 @@ library PerpMakerLogic {
         (uint256 addLongX64, uint256 addShortX64) =
             PerpLogic.calcCapacityX64(snap.sqrtAmmPrice, newSqrtPl, newSqrtPu, p.liquidity);
         _checkCapacityIncrement(
-            Capacity({long: (addLongX64 >> 64).toUint128(), short: (addShortX64 >> 64).toUint128()})
+            Capacity({ long: (addLongX64 >> 64).toUint128(), short: (addShortX64 >> 64).toUint128() })
         );
         _updatePhysicalCapacityNet(s, removeLongX64, removeShortX64, addLongX64, addShortX64, removedLastMaker);
 
@@ -404,7 +415,9 @@ library PerpMakerLogic {
         uint256 addLongX64,
         uint256 addShortX64,
         bool removedLastMaker
-    ) private {
+    )
+        private
+    {
         PhysicalCapacity memory phys;
         if (!removedLastMaker) {
             phys = s.physicalCap;

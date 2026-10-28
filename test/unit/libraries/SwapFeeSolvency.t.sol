@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Test} from "forge-std/Test.sol";
-import {PerpAmmLogic} from "src/libraries/PerpAmmLogic.sol";
-import {PerpLogic} from "src/libraries/PerpLogic.sol";
-import {PerpStorage, SolvencyState, FeeFund, SwapResult} from "src/libraries/Structs.sol";
+import { Test } from "forge-std/Test.sol";
+import { PerpAmmLogic } from "src/libraries/PerpAmmLogic.sol";
+import { PerpLogic } from "src/libraries/PerpLogic.sol";
+import { PerpStorage, SolvencyState, FeeFund, SwapResult } from "src/libraries/Structs.sol";
 
 /// @dev Minimal harness exposing the internal `PerpAmmLogic.accrueSwapFees` and
 /// `PerpLogic.removeSwapFeesFromMargin` over a controllable `PerpStorage`, so the swap-fee
@@ -26,7 +26,12 @@ contract SwapFeeSolvencyHarness {
         return s.feeFund;
     }
 
-    function accrueAndRemove(uint256 volume, uint256 protocolFee, uint24 creatorFee, uint24 insuranceFee)
+    function accrueAndRemove(
+        uint256 volume,
+        uint256 protocolFee,
+        uint24 creatorFee,
+        uint24 insuranceFee
+    )
         external
         returns (SwapResult memory sr)
     {
@@ -78,8 +83,8 @@ contract SwapFeeSolvencyTest is Test {
         // insurance (3e5): fully consumed by debt repayment
         assertEq(sr.feeFundFeeAmt, 2e5, "only the post-repayment portion is a live claim");
         FeeFund memory feeFund = harness.feeFund();
-        assertEq(feeFund.protocolFees, 66666); // floor(2e5 * 1e5 / 3e5)
-        assertEq(feeFund.creatorFees, 133334);
+        assertEq(feeFund.protocolFees, 66_666); // floor(2e5 * 1e5 / 3e5)
+        assertEq(feeFund.creatorFees, 133_334);
         assertEq(feeFund.insurance, 0);
 
         SolvencyState memory solvency = harness.solvencyState();

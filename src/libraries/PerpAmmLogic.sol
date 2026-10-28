@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {BitMath} from "@uniswap/v4-core/src/libraries/BitMath.sol";
-import {LiquidityMath} from "@uniswap/v4-core/src/libraries/LiquidityMath.sol";
-import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
-import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
-import {TickBitmap} from "@uniswap/v4-core/src/libraries/TickBitmap.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {ModifyLiquidityParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
-import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
+import { BitMath } from "@uniswap/v4-core/src/libraries/BitMath.sol";
+import { LiquidityMath } from "@uniswap/v4-core/src/libraries/LiquidityMath.sol";
+import { SqrtPriceMath } from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import { StateLibrary } from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import { TickBitmap } from "@uniswap/v4-core/src/libraries/TickBitmap.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { BalanceDelta as Delta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import { PoolId } from "@uniswap/v4-core/src/types/PoolId.sol";
+import { ModifyLiquidityParams } from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import { SwapParams } from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
 
-import {IPerp} from "../interfaces/IPerp.sol";
+import { IPerp } from "../interfaces/IPerp.sol";
 import {
     E6,
     MAX_SWAP_SQRT_PRICE,
@@ -26,8 +26,8 @@ import {
     SWAP,
     TICK_SPACING
 } from "./Constants.sol";
-import {Errors} from "./Errors.sol";
-import {PerpFundingLogic} from "./PerpFundingLogic.sol";
+import { Errors } from "./Errors.sol";
+import { PerpFundingLogic } from "./PerpFundingLogic.sol";
 import {
     BitmapCache,
     FeeFund,
@@ -52,12 +52,20 @@ library PerpAmmLogic {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Changes the position's pool liquidity and returns principal deltas excluding native pool fees.
-    function modifyLiquidity(uint256 posId, int24 tickLower, int24 tickUpper, int128 liquidityDelta)
+    function modifyLiquidity(
+        uint256 posId,
+        int24 tickLower,
+        int24 tickUpper,
+        int128 liquidityDelta
+    )
         internal
         returns (Delta)
     {
         ModifyLiquidityParams memory params = ModifyLiquidityParams({
-            tickLower: tickLower, tickUpper: tickUpper, liquidityDelta: liquidityDelta, salt: bytes32(posId)
+            tickLower: tickLower,
+            tickUpper: tickUpper,
+            liquidityDelta: liquidityDelta,
+            salt: bytes32(posId)
         });
         bytes memory encodedDelta = POOL_MANAGER.unlock(abi.encode(MODIFY_LIQUIDITY, abi.encode(params)));
         (Delta totalDelta, Delta feeDelta) = abi.decode(encodedDelta, (Delta, Delta));
@@ -67,7 +75,13 @@ library PerpAmmLogic {
 
     /// @dev Buys perps for positive perpDelta and sells for negative. Requires a full fill except for ledger-only
     /// dust on a terminal short liquidation.
-    function swap(PerpStorage storage s, PoolId poolId, int256 perpDelta, Snapshot memory snap, bool terminal)
+    function swap(
+        PerpStorage storage s,
+        PoolId poolId,
+        int256 perpDelta,
+        Snapshot memory snap,
+        bool terminal
+    )
         external
         returns (SwapResult memory sr)
     {
@@ -111,7 +125,7 @@ library PerpAmmLogic {
         }
         if (!mayFallShort || sqrtPriceLimit > snap.sqrtAmmPrice) {
             SwapParams memory params =
-                SwapParams({zeroForOne: zfo, amountSpecified: perpDelta, sqrtPriceLimitX96: sqrtPriceLimit});
+                SwapParams({ zeroForOne: zfo, amountSpecified: perpDelta, sqrtPriceLimitX96: sqrtPriceLimit });
             bytes memory encodedDelta = POOL_MANAGER.unlock(abi.encode(SWAP, abi.encode(params)));
             sr.delta = abi.decode(encodedDelta, (Delta));
         }
@@ -175,7 +189,10 @@ library PerpAmmLogic {
         uint256 volume,
         uint256 creatorFeeNumerator,
         uint256 insuranceFeeNumerator
-    ) internal returns (uint256 protocolFeeAmt, uint256 creatorFeeAmt, uint256 insuranceFeeAmt, uint256 feeFundFeeAmt) {
+    )
+        internal
+        returns (uint256 protocolFeeAmt, uint256 creatorFeeAmt, uint256 insuranceFeeAmt, uint256 feeFundFeeAmt)
+    {
         protocolFeeAmt = volume.fullMulDivUp(s.protocolFee, E6);
         creatorFeeAmt = creatorFeeNumerator.divUp(E6);
         insuranceFeeAmt = insuranceFeeNumerator.divUp(E6);
@@ -198,7 +215,10 @@ library PerpAmmLogic {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Repays bad debt from a USDC inflow and returns the remainder available for insurance.
-    function creditInsurance(SolvencyState storage solvency, uint256 originalAmt)
+    function creditInsurance(
+        SolvencyState storage solvency,
+        uint256 originalAmt
+    )
         internal
         returns (uint256 remainingAmt)
     {
@@ -238,7 +258,12 @@ library PerpAmmLogic {
 
     /// @dev Searches at or below tick when lte is true, otherwise above it; returns an initialized tick or the word
     /// boundary and reuses the memory bitmap cache.
-    function nextInitializedTickWithinOneWord(PoolId poolId, int24 tick, bool lte, BitmapCache memory bitmap)
+    function nextInitializedTickWithinOneWord(
+        PoolId poolId,
+        int24 tick,
+        bool lte,
+        BitmapCache memory bitmap
+    )
         internal
         view
         returns (int24 next, bool initialized)
@@ -284,7 +309,9 @@ library PerpAmmLogic {
         uint128 liquidity,
         FeeQuote memory quote,
         SwapFeeTotals memory feeTotals
-    ) private {
+    )
+        private
+    {
         if (sqrtPriceA == sqrtPriceB || liquidity == 0) return;
 
         // The module interface requires a stable quote for fixed liquidity and the frozen pre-swap prices.
@@ -318,7 +345,10 @@ library PerpAmmLogic {
     }
 
     /// @dev Repays bad debt before making an inflow available to the insurance reserve.
-    function _creditInsurance(SolvencyState storage solvency, uint256 originalAmt)
+    function _creditInsurance(
+        SolvencyState storage solvency,
+        uint256 originalAmt
+    )
         private
         returns (uint256 remainingAmt)
     {
@@ -342,7 +372,10 @@ library PerpAmmLogic {
         uint160 endingSqrtPrice,
         bool zeroForOne,
         uint128 liquidity
-    ) private returns (SwapFeeTotals memory feeTotals) {
+    )
+        private
+        returns (SwapFeeTotals memory feeTotals)
+    {
         int24 tick = snap.tick;
         uint160 sqrtPrice = snap.sqrtAmmPrice;
         FeeQuote memory quote;
@@ -399,7 +432,11 @@ library PerpAmmLogic {
     }
 
     /// @dev Searches the next bitmap word using a fresh in-memory cache.
-    function _nextInitializedTickWithinOneWord(PoolId poolId, int24 tick, bool lte)
+    function _nextInitializedTickWithinOneWord(
+        PoolId poolId,
+        int24 tick,
+        bool lte
+    )
         private
         view
         returns (int24 next, bool initialized)
@@ -454,7 +491,11 @@ library PerpAmmLogic {
         uint128 liquidity,
         uint160 sqrtCap,
         uint256 remaining
-    ) private view returns (uint160 top) {
+    )
+        private
+        view
+        returns (uint160 top)
+    {
         top = sqrtPrice;
         while (true) {
             (int24 nextTick, bool initialized) = _nextInitializedTickWithinOneWord(poolId, tick, false);
@@ -478,7 +519,12 @@ library PerpAmmLogic {
     }
 
     /// @dev Requires the module and cached protocol swap-fee rates to total at most 100%.
-    function _validateSwapFeeRates(uint256 protocolFee, uint24 creatorFee, uint24 insuranceFee, uint24 lpFee)
+    function _validateSwapFeeRates(
+        uint256 protocolFee,
+        uint24 creatorFee,
+        uint24 insuranceFee,
+        uint24 lpFee
+    )
         private
         pure
     {

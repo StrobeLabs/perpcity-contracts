@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
-import {AccountingToken} from "src/AccountingToken.sol";
-import {Errors} from "src/libraries/Errors.sol";
+import { Currency } from "@uniswap/v4-core/src/types/Currency.sol";
+import { AccountingToken } from "src/AccountingToken.sol";
+import { Errors } from "src/libraries/Errors.sol";
 
-import {Base} from "../../Base.sol";
+import { Base } from "../../Base.sol";
 
 contract AccountingTokenTest is Base {
     AccountingToken internal currency0;

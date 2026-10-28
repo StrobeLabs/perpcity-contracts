@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {PostconditionsBase} from "./PostconditionsBase.sol";
-import {Errors} from "src/libraries/Errors.sol";
+import { Errors } from "src/libraries/Errors.sol";
 import {
     AdjustMakerParams,
     MoveMakerParams,
@@ -10,6 +9,7 @@ import {
     OpenMakerParams,
     OpenTakerParams
 } from "src/libraries/Structs.sol";
+import { PostconditionsBase } from "./PostconditionsBase.sol";
 
 abstract contract PostconditionsPerp is PostconditionsBase {
     function _openMakerPostconditions(bool success, bytes memory returnData, OpenMakerParams memory p) internal {
@@ -73,7 +73,9 @@ abstract contract PostconditionsPerp is PostconditionsBase {
         uint256 posId,
         uint128 marginIn,
         address positionRecipient
-    ) internal {
+    )
+        internal
+    {
         if (success) {
             _settleFunding();
             store.setExpectedOwner(posId, positionRecipient);
@@ -132,7 +134,9 @@ abstract contract PostconditionsPerp is PostconditionsBase {
         uint256 posId,
         uint128 marginIn,
         address positionRecipient
-    ) internal {
+    )
+        internal
+    {
         if (success) {
             _settleFunding();
             store.setExpectedOwner(posId, positionRecipient);

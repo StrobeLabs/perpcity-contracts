@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Ownable} from "solady/src/auth/Ownable.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {Q96, WAD} from "src/libraries/Constants.sol";
-import {PriceImpact} from "src/modules/PriceImpact.sol";
+import { Ownable } from "solady/src/auth/Ownable.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { Q96, WAD } from "src/libraries/Constants.sol";
+import { PriceImpact } from "src/modules/PriceImpact.sol";
 
-import {Defaults} from "../../utils/Defaults.sol";
+import { Defaults } from "../../utils/Defaults.sol";
 
 contract PriceImpactTest is Defaults {
     using FixedPointMathLib for uint256;
@@ -148,7 +148,12 @@ contract PriceImpactTest is Defaults {
 
     // Helpers
 
-    function _bounds(uint256 ammPrice, uint256 index, uint256 emaAmm, uint256 emaIndex)
+    function _bounds(
+        uint256 ammPrice,
+        uint256 index,
+        uint256 emaAmm,
+        uint256 emaIndex
+    )
         internal
         view
         returns (uint256 sqrtMin, uint256 sqrtMax)

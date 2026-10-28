@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {MIN_OPENING_MARGIN, MIN_TICK, POOL_MANAGER, TICK_SPACING, USDC} from "src/libraries/Constants.sol";
-import {Capacity, Modules, PositionPreview, SolvencyState} from "src/libraries/Structs.sol";
-import {PriceImpact} from "src/modules/PriceImpact.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { LiquidityAmounts } from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { MIN_OPENING_MARGIN, MIN_TICK, POOL_MANAGER, TICK_SPACING, USDC } from "src/libraries/Constants.sol";
+import { Capacity, Modules, PositionPreview, SolvencyState } from "src/libraries/Structs.sol";
+import { PriceImpact } from "src/modules/PriceImpact.sol";
 
-import {Base} from "../../Base.sol";
+import { Base } from "../../Base.sol";
 
 /// @dev Utilization behavior on the default market, or on one created from the default modules with production fees
 /// or band, where swap fees, funding and the protocol fee are all live.
@@ -33,7 +33,7 @@ contract UtilizationDefaultPerpTest is Base {
         uint256 inBand = openMaker(
             makerParams(users.maker1, FUNDED_MAKER_MARGIN, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, MAKER_1_LIQUIDITY)
         );
-        openMaker(makerParams(users.maker2, FUNDED_MAKER_MARGIN, MAKER_1_TICK_UPPER, 40080, MAKER_1_LIQUIDITY));
+        openMaker(makerParams(users.maker2, FUNDED_MAKER_MARGIN, MAKER_1_TICK_UPPER, 40_080, MAKER_1_LIQUIDITY));
         openTaker(takerParams(users.taker1, FUNDED_TAKER_MARGIN, 0.3e6));
 
         _openFarBelowRange();
@@ -51,7 +51,7 @@ contract UtilizationDefaultPerpTest is Base {
             ),
             openMaker(makerParams(users.maker1, FUNDED_MAKER_MARGIN, BELOW_TICK_LOWER, BELOW_TICK_UPPER, 200e6)),
             openMaker(makerParams(users.maker1, FUNDED_MAKER_MARGIN, MAKER_1_TICK_UPPER, MAKER_2_TICK_UPPER, 200e6)),
-            openMaker(makerParams(users.maker1, FUNDED_MAKER_MARGIN, 45000, 45600, 50e6))
+            openMaker(makerParams(users.maker1, FUNDED_MAKER_MARGIN, 45_000, 45_600, 50e6))
         ];
         uint256[2] memory takers = [
             openTaker(takerParams(users.taker1, FUNDED_TAKER_MARGIN, 0.3e6)),
@@ -181,12 +181,12 @@ contract UtilizationDefaultPerpTest is Base {
     }
 
     function test_touch_GasBoundedByTicksInBand() public {
-        openMaker(makerParams(users.maker2, 10 * FUNDED_MAKER_MARGIN, MAKER_2_TICK_LOWER, MAKER_2_TICK_UPPER, 2_000e6));
+        openMaker(makerParams(users.maker2, 10 * FUNDED_MAKER_MARGIN, MAKER_2_TICK_LOWER, MAKER_2_TICK_UPPER, 2000e6));
         openTaker(takerParams(users.taker1, FUNDED_TAKER_MARGIN, 0.3e6));
         openTaker(takerParams(users.taker2, FUNDED_TAKER_MARGIN, -0.3e6));
         for (uint256 i; i < 64; ++i) {
-            int24 tickLower = int24(38100) + int24(int256(i)) * TICK_SPACING;
-            if (tickLower >= 39090 && tickLower < 39150) continue;
+            int24 tickLower = int24(38_100) + int24(int256(i)) * TICK_SPACING;
+            if (tickLower >= 39_090 && tickLower < 39_150) continue;
             openMaker(makerParams(users.maker1, uint128(MIN_OPENING_MARGIN), tickLower, tickLower + TICK_SPACING, 1e6));
         }
         vm.warp(block.timestamp + 1 hours);

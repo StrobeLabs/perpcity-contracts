@@ -1,23 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {TimelockController} from "@openzeppelin/contracts/governance/TimelockController.sol";
-import {console2} from "forge-std/console2.sol";
+// Console output is intentional in deployment scripts and local test diagnostics.
+/* solhint-disable no-console */
 
-import {AccountingToken} from "../src/AccountingToken.sol";
-import {ModuleRegistry} from "../src/ModuleRegistry.sol";
-import {Perp} from "../src/Perp.sol";
-import {PerpFactory} from "../src/PerpFactory.sol";
-import {PerpGuardHook} from "../src/PerpGuardHook.sol";
-import {ProtocolFeeManager} from "../src/ProtocolFeeManager.sol";
-import {WithdrawalController} from "../src/WithdrawalController.sol";
-import {IModuleRegistry} from "../src/interfaces/IModuleRegistry.sol";
-import {Fees} from "../src/modules/Fees.sol";
-import {Funding} from "../src/modules/Funding.sol";
-import {MarginRatios} from "../src/modules/MarginRatios.sol";
-import {PriceImpact} from "../src/modules/PriceImpact.sol";
-import {Pricing} from "../src/modules/Pricing.sol";
-import {BaseScript} from "./BaseScript.sol";
+import { TimelockController } from "@openzeppelin/contracts/governance/TimelockController.sol";
+import { console2 } from "forge-std/console2.sol";
+import { AccountingToken } from "./../src/AccountingToken.sol";
+import { IModuleRegistry } from "./../src/interfaces/IModuleRegistry.sol";
+import { ModuleRegistry } from "./../src/ModuleRegistry.sol";
+import { Fees } from "./../src/modules/Fees.sol";
+import { Funding } from "./../src/modules/Funding.sol";
+import { MarginRatios } from "./../src/modules/MarginRatios.sol";
+import { PriceImpact } from "./../src/modules/PriceImpact.sol";
+import { Pricing } from "./../src/modules/Pricing.sol";
+import { Perp } from "./../src/Perp.sol";
+import { PerpFactory } from "./../src/PerpFactory.sol";
+import { PerpGuardHook } from "./../src/PerpGuardHook.sol";
+import { ProtocolFeeManager } from "./../src/ProtocolFeeManager.sol";
+import { WithdrawalController } from "./../src/WithdrawalController.sol";
+import { BaseScript } from "./BaseScript.sol";
 
 contract Deploy is BaseScript {
     address public immutable OWNER = vm.envAddress("OWNER");
@@ -33,9 +35,9 @@ contract Deploy is BaseScript {
     uint24 internal constant INSURANCE_FEE = 1000;
     uint24 internal constant LP_START_FEE = 5000;
     uint24 internal constant LP_TARGET_FEE = 100;
-    uint128 internal constant LP_LIQUIDITY_DECAY = 15000000;
-    uint24 internal constant LP_VOLATILITY_SCALER = 200000;
-    uint24 internal constant LP_MAX_FEE_MULTIPLIER = 1500000;
+    uint128 internal constant LP_LIQUIDITY_DECAY = 15_000_000;
+    uint24 internal constant LP_VOLATILITY_SCALER = 200_000;
+    uint24 internal constant LP_MAX_FEE_MULTIPLIER = 1_500_000;
     uint256 internal constant TARGET_UTILIZATION = 0.8e18;
     uint256 internal constant SLOPE_BEFORE_TARGET = 0.0125e18;
     uint256 internal constant SLOPE_AFTER_TARGET = 0.45e18;
@@ -44,13 +46,13 @@ contract Deploy is BaseScript {
     // Margin ratios, E6-scaled. The update delay must not exceed the governor timelock delay so swapping the
     // module cannot activate new ratios faster than an in-module update (see IMarginRatios LIVE SEMANTICS).
     uint48 internal constant MARGIN_RATIO_UPDATE_DELAY = 2 days;
-    uint24 internal constant MAKER_INIT_RATIO = 1000000;
-    uint24 internal constant MAKER_LIQ_RATIO = 900000;
-    uint24 internal constant MAKER_BACKSTOP_RATIO = 800000;
+    uint24 internal constant MAKER_INIT_RATIO = 1_000_000;
+    uint24 internal constant MAKER_LIQ_RATIO = 900_000;
+    uint24 internal constant MAKER_BACKSTOP_RATIO = 800_000;
     // Taker ratios satisfy TRUST_ASSUMPTIONS.md sections 2.1 and 2.2 for the fees above and PRICE_IMPACT_BOUND.
-    uint24 internal constant TAKER_INIT_RATIO = 100000;
-    uint24 internal constant TAKER_LIQ_RATIO = 70000;
-    uint24 internal constant TAKER_BACKSTOP_RATIO = 40000;
+    uint24 internal constant TAKER_INIT_RATIO = 100_000;
+    uint24 internal constant TAKER_LIQ_RATIO = 70_000;
+    uint24 internal constant TAKER_BACKSTOP_RATIO = 40_000;
 
     // Price impact bound, WAD-scaled. Section 2.1 ties it to TAKER_LIQ_RATIO.
     uint256 internal constant PRICE_IMPACT_BOUND = 0.02e18;
@@ -96,8 +98,8 @@ contract Deploy is BaseScript {
         MarginRatios marginRatios = new MarginRatios(
             OWNER,
             MARGIN_RATIO_UPDATE_DELAY,
-            MarginRatios.Ratios({init: MAKER_INIT_RATIO, liq: MAKER_LIQ_RATIO, backstop: MAKER_BACKSTOP_RATIO}),
-            MarginRatios.Ratios({init: TAKER_INIT_RATIO, liq: TAKER_LIQ_RATIO, backstop: TAKER_BACKSTOP_RATIO})
+            MarginRatios.Ratios({ init: MAKER_INIT_RATIO, liq: MAKER_LIQ_RATIO, backstop: MAKER_BACKSTOP_RATIO }),
+            MarginRatios.Ratios({ init: TAKER_INIT_RATIO, liq: TAKER_LIQ_RATIO, backstop: TAKER_BACKSTOP_RATIO })
         );
         PriceImpact priceImpact = new PriceImpact(OWNER, PRICE_IMPACT_BOUND);
 
@@ -138,7 +140,7 @@ contract Deploy is BaseScript {
         );
         require(address(perpFactory) == predictedFactory, "wrong predicted factory");
 
-        perpGuardHook = new PerpGuardHook{salt: hookSalt}(address(perpFactory));
+        perpGuardHook = new PerpGuardHook{ salt: hookSalt }(address(perpFactory));
         require(address(perpGuardHook) == perpGuardHookAddress, "wrong guard hook address");
         require(perpGuardHook.PERP_FACTORY() == address(perpFactory), "wrong guard hook factory");
 

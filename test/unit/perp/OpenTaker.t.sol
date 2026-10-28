@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {MIN_OPENING_MARGIN, Q128, Q96, USDC} from "src/libraries/Constants.sol";
-import {Errors} from "src/libraries/Errors.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
+import { MIN_OPENING_MARGIN, Q128, Q96, USDC } from "src/libraries/Constants.sol";
+import { Errors } from "src/libraries/Errors.sol";
 import {
     Cumulatives,
     FeeFund,
@@ -19,11 +19,11 @@ import {
     SwapResult,
     Taker
 } from "src/libraries/Structs.sol";
-import {Perp} from "src/Perp.sol";
+import { Perp } from "src/Perp.sol";
 
-import {Base} from "../../Base.sol";
-import {PerpMock} from "../../mocks/PerpMock.sol";
-import {TakerActionExpected} from "../../utils/TakerActionExpected.sol";
+import { Base } from "../../Base.sol";
+import { PerpMock } from "../../mocks/PerpMock.sol";
+import { TakerActionExpected } from "../../utils/TakerActionExpected.sol";
 
 contract OpenTakerTest is Base {
     using SafeCastLib for *;
@@ -192,7 +192,11 @@ contract OpenTakerTest is Base {
         emit IPerp.LossSocialized(e.nonInsurance, e.haircut, before.badDebt - uint128(e.haircut));
         vm.expectEmit(address(highFeePerp));
         emit IPerp.TakerOpened(
-            highFeePerp.nextPosId(), users.taker1, margin, e.swap, highFeePerp.cumulatives().fundingX96
+            highFeePerp.nextPosId(),
+            users.taker1,
+            margin,
+            e.swap,
+            highFeePerp.cumulatives().fundingX96
         );
         uint256 id = openTaker(highFeePerp, takerParams(users.taker1, margin, TAKER_1_PERP_DELTA, type(uint256).max));
         assertEq(highFeePerp.positions(id).margin, margin - uint256(e.swap.totalFeeAmt));
@@ -247,7 +251,8 @@ contract OpenTakerTest is Base {
         emit IPerp.OpenInterestUpdated(oi);
         vm.expectEmit(address(perp));
         emit IPerp.SwapFeesRemovedFromMargin(
-            expected.feeFundFeeAmt, solvencyBefore.totalMargin + params.margin - uint128(expected.feeFundFeeAmt)
+            expected.feeFundFeeAmt,
+            solvencyBefore.totalMargin + params.margin - uint128(expected.feeFundFeeAmt)
         );
         vm.expectEmit(address(perp));
         emit IPerp.TakerOpened(expectedId, params.holder, params.margin, expected, cumulativesBefore.fundingX96);

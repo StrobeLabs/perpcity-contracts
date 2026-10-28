@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { toBalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import { PoolId } from "@uniswap/v4-core/src/types/PoolId.sol";
+import { LiquidityAmounts as LiqAmts } from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
 
-import {E6, Q96} from "./Constants.sol";
-import {PerpLogic} from "./PerpLogic.sol";
-import {PerpUtilizationLogic} from "./PerpUtilizationLogic.sol";
-import {Cumulatives, Maker, MakerFunding, PerpStorage, Position, PositionPreview, Snapshot} from "./Structs.sol";
+import { E6, Q96 } from "./Constants.sol";
+import { PerpLogic } from "./PerpLogic.sol";
+import { PerpUtilizationLogic } from "./PerpUtilizationLogic.sol";
+import { Cumulatives, Maker, MakerFunding, PerpStorage, Position, PositionPreview, Snapshot } from "./Structs.sol";
 
 /// @title PerpPreviewLogic
 /// @notice Previews settled position state without modifying storage.
@@ -20,7 +20,11 @@ library PerpPreviewLogic {
     using SafeCastLib for *;
 
     /// @dev Uses in-memory accrual and the write path's settlement math.
-    function previewPosition(PerpStorage storage s, PoolId poolId, uint256 posId)
+    function previewPosition(
+        PerpStorage storage s,
+        PoolId poolId,
+        uint256 posId
+    )
         external
         view
         returns (PositionPreview memory pv)

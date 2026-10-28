@@ -1,17 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-
-import {PerpFactory} from "../src/PerpFactory.sol";
-import {IFees} from "../src/interfaces/modules/IFees.sol";
-import {IFunding} from "../src/interfaces/modules/IFunding.sol";
-import {IMarginRatios} from "../src/interfaces/modules/IMarginRatios.sol";
-import {IPriceImpact} from "../src/interfaces/modules/IPriceImpact.sol";
-import {IPricing} from "../src/interfaces/modules/IPricing.sol";
-import {Modules, WithdrawalConfig} from "../src/libraries/Structs.sol";
-import {BaseScript} from "./BaseScript.sol";
+import { IBeacon } from "@strobe/beacons/src/interfaces/IBeacon.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
+import { IFees } from "./../src/interfaces/modules/IFees.sol";
+import { IFunding } from "./../src/interfaces/modules/IFunding.sol";
+import { IMarginRatios } from "./../src/interfaces/modules/IMarginRatios.sol";
+import { IPriceImpact } from "./../src/interfaces/modules/IPriceImpact.sol";
+import { IPricing } from "./../src/interfaces/modules/IPricing.sol";
+import { Modules, WithdrawalConfig } from "./../src/libraries/Structs.sol";
+import { PerpFactory } from "./../src/PerpFactory.sol";
+import { BaseScript } from "./BaseScript.sol";
 
 contract DeployPerpProxy is BaseScript {
     using SafeCastLib for uint256;

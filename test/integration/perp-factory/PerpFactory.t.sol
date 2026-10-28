@@ -1,24 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
-import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {AccountingToken} from "src/AccountingToken.sol";
-import {IPerpFactory} from "src/interfaces/IPerpFactory.sol";
-import {POOL_MANAGER, Q96, TICK_SPACING} from "src/libraries/Constants.sol";
-import {WithdrawalConfig} from "src/libraries/Structs.sol";
-import {Perp} from "src/Perp.sol";
-import {PerpGuardHook} from "src/PerpGuardHook.sol";
-import {WithdrawalController} from "src/WithdrawalController.sol";
-
-import {PerpFactoryTestBase} from "../../utils/PerpFactoryTestBase.sol";
-import {PerpV2} from "../../mocks/PerpV2.sol";
+import { IHooks } from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import { StateLibrary } from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { Currency } from "@uniswap/v4-core/src/types/Currency.sol";
+import { PoolId } from "@uniswap/v4-core/src/types/PoolId.sol";
+import { PoolKey } from "@uniswap/v4-core/src/types/PoolKey.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { AccountingToken } from "src/AccountingToken.sol";
+import { IPerpFactory } from "src/interfaces/IPerpFactory.sol";
+import { POOL_MANAGER, Q96, TICK_SPACING } from "src/libraries/Constants.sol";
+import { WithdrawalConfig } from "src/libraries/Structs.sol";
+import { Perp } from "src/Perp.sol";
+import { PerpGuardHook } from "src/PerpGuardHook.sol";
+import { WithdrawalController } from "src/WithdrawalController.sol";
+import { PerpV2 } from "./../../mocks/PerpV2.sol";
+import { PerpFactoryTestBase } from "./../../utils/PerpFactoryTestBase.sol";
 
 contract PerpFactoryIntegrationTest is PerpFactoryTestBase {
     using SafeTransferLib for address;

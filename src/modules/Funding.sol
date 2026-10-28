@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Ownable} from "solady/src/auth/Ownable.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
+import { Ownable } from "solady/src/auth/Ownable.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
 
-import {IFunding} from "../interfaces/modules/IFunding.sol";
-import {Q96, WAD} from "../libraries/Constants.sol";
-import {SignedFixedPointMathLib} from "../libraries/SignedFixedPointMathLib.sol";
-import {PricePair} from "../libraries/Structs.sol";
+import { IFunding } from "../interfaces/modules/IFunding.sol";
+import { Q96, WAD } from "../libraries/Constants.sol";
+import { SignedFixedPointMathLib } from "../libraries/SignedFixedPointMathLib.sol";
+import { PricePair } from "../libraries/Structs.sol";
 
 /// @title Funding
 /// @notice Calculates funding from the EMA spread, capped as a fraction of the mark price.
@@ -90,7 +90,11 @@ contract Funding is IFunding, Ownable {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @inheritdoc IFunding
-    function funding(PricePair calldata, PricePair calldata emas, uint256 markPrice)
+    function funding(
+        PricePair calldata,
+        PricePair calldata emas,
+        uint256 markPrice
+    )
         external
         view
         override

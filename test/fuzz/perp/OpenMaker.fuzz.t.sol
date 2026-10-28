@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {Q192, Q96, USDC} from "src/libraries/Constants.sol";
-import {FundingState, Maker, Position} from "src/libraries/Structs.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { LiquidityAmounts } from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { Q192, Q96, USDC } from "src/libraries/Constants.sol";
+import { FundingState, Maker, Position } from "src/libraries/Structs.sol";
 
-import {BaseFuzz} from "../BaseFuzz.sol";
+import { BaseFuzz } from "../BaseFuzz.sol";
 
 contract OpenMakerFuzzTest is BaseFuzz {
     using SafeTransferLib for address;
@@ -20,7 +20,9 @@ contract OpenMakerFuzzTest is BaseFuzz {
         int24 tickLower,
         int24 tickUpper,
         address holder
-    ) public {
+    )
+        public
+    {
         uint256 balanceBefore = USDC.balanceOf(users.maker1);
         holder = address(uint160(_bound(uint256(uint160(holder)), 1, type(uint160).max)));
         margin = _boundMargin(margin);
@@ -33,7 +35,9 @@ contract OpenMakerFuzzTest is BaseFuzz {
         uint160 sqrtUpper = TickMath.getSqrtPriceAtTick(tickUpper);
         uint160 clamped = sqrtPrice < sqrtLower ? sqrtLower : sqrtPrice > sqrtUpper ? sqrtUpper : sqrtPrice;
         Position memory expectedPosition = Position({
-            delta: addLiquidityDelta(tickLower, tickUpper, liquidity, sqrtPrice), margin: margin, lastCumlFundingX96: 0
+            delta: addLiquidityDelta(tickLower, tickUpper, liquidity, sqrtPrice),
+            margin: margin,
+            lastCumlFundingX96: 0
         });
         vm.prank(users.maker1);
         uint256 posId = perp.openMaker(makerParams(holder, margin, tickLower, tickUpper, liquidity));
@@ -63,7 +67,12 @@ contract OpenMakerFuzzTest is BaseFuzz {
 
     /// @dev At genesis the mark equals the index. Budget each token leg to a quarter of margin, leaving
     /// collateral for the 100% maker initial ratio and V4 rounding; require at least 16 atoms of total capacity.
-    function _boundCollateralizedLiquidity(uint128 liquidity, uint128 margin, int24 lower, int24 upper)
+    function _boundCollateralizedLiquidity(
+        uint128 liquidity,
+        uint128 margin,
+        int24 lower,
+        int24 upper
+    )
         internal
         view
         returns (uint128)

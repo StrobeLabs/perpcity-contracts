@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
-import {IPerpGuardHook} from "src/interfaces/IPerpGuardHook.sol";
-import {PerpGuardHook} from "src/PerpGuardHook.sol";
+import { PoolKey } from "@uniswap/v4-core/src/types/PoolKey.sol";
+import { IPerpGuardHook } from "src/interfaces/IPerpGuardHook.sol";
+import { PerpGuardHook } from "src/PerpGuardHook.sol";
 
-import {Base} from "../../Base.sol";
+import { Base } from "../../Base.sol";
 
 contract PerpGuardHookTest is Base {
     function test_registerPerp_Reverts_NonFactory() public {

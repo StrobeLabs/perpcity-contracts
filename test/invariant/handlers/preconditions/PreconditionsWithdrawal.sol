@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {HandlerBase} from "../HandlerBase.sol";
+import { HandlerBase } from "../HandlerBase.sol";
 
 abstract contract PreconditionsWithdrawal is HandlerBase {
     function _releasePreconditions(uint256 claimSeed) internal returns (uint256 claimId) {
@@ -19,7 +19,10 @@ abstract contract PreconditionsWithdrawal is HandlerBase {
         claimId = _pickClaimId(claimSeed);
     }
 
-    function _reduceClaimPreconditions(uint256 claimSeed, uint256 amountSeed)
+    function _reduceClaimPreconditions(
+        uint256 claimSeed,
+        uint256 amountSeed
+    )
         internal
         returns (uint256 claimId, uint128 newAmount, bytes32 evidenceHash)
     {
@@ -31,7 +34,10 @@ abstract contract PreconditionsWithdrawal is HandlerBase {
         newAmount = uint128(_bound(amountSeed, 0, uint256(currentAmount) - 1));
     }
 
-    function _lowerRateLimitPreconditions(uint128 capSeed, uint128 refillSeed)
+    function _lowerRateLimitPreconditions(
+        uint128 capSeed,
+        uint128 refillSeed
+    )
         internal
         returns (uint128 newCapacity, uint128 newRefillPerSecond)
     {
@@ -51,7 +57,10 @@ abstract contract PreconditionsWithdrawal is HandlerBase {
         newWindow = uint48(_bound(uint256(windowSeed), uint256(current) + 1, hi));
     }
 
-    function _setRateLimitPreconditions(uint128 capSeed, uint128 refillSeed)
+    function _setRateLimitPreconditions(
+        uint128 capSeed,
+        uint128 refillSeed
+    )
         internal
         returns (uint128 newCapacity, uint128 newRefillPerSecond)
     {

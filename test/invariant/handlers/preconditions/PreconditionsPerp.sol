@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {HandlerBase} from "../HandlerBase.sol";
-import {MIN_OPENING_MARGIN, MAX_TICK, TICK_SPACING} from "src/libraries/Constants.sol";
+import { MIN_OPENING_MARGIN, MAX_TICK, TICK_SPACING } from "src/libraries/Constants.sol";
 import {
     AdjustMakerParams,
     Maker,
@@ -11,16 +10,17 @@ import {
     OpenMakerParams,
     OpenTakerParams
 } from "src/libraries/Structs.sol";
+import { HandlerBase } from "./../HandlerBase.sol";
 
 abstract contract PreconditionsPerp is HandlerBase {
     uint256 private constant CLOSE_MOD = 8;
 
-    int24 private constant DEFAULT_TICK_LOWER = 36870;
-    int24 private constant DEFAULT_TICK_UPPER = 40950;
+    int24 private constant DEFAULT_TICK_LOWER = 36_870;
+    int24 private constant DEFAULT_TICK_UPPER = 40_950;
 
-    int24 private constant BAD_DEBT_TICK_LOWER = 38700;
-    int24 private constant BAD_DEBT_TICK_UPPER = 39540;
-    uint128 private constant BAD_DEBT_MAKER_LIQUIDITY = 335000000;
+    int24 private constant BAD_DEBT_TICK_LOWER = 38_700;
+    int24 private constant BAD_DEBT_TICK_UPPER = 39_540;
+    uint128 private constant BAD_DEBT_MAKER_LIQUIDITY = 335_000_000;
     uint128 private constant BAD_DEBT_MAKER_MARGIN = 100e6;
     uint128 private constant BAD_DEBT_TAKER_MARGIN = 10e6;
     int256 private constant BAD_DEBT_TAKER_PERP = 0.4e6;
@@ -29,17 +29,21 @@ abstract contract PreconditionsPerp is HandlerBase {
     /// one-sided, shared-tick, and wide ranges instead of a single shape. All ticks are
     /// TICK_SPACING-aligned and inside the allowed band around the genesis price (~tick 39120).
     /// The last slot falls through to the raw fuzzed ticks, which roam the whole legal band.
-    function _pickRange(uint256 rangeSeed, int24 tickLowerRaw, int24 tickUpperRaw)
+    function _pickRange(
+        uint256 rangeSeed,
+        int24 tickLowerRaw,
+        int24 tickUpperRaw
+    )
         internal
         pure
         returns (int24 tickLower, int24 tickUpper)
     {
         uint256 choice = rangeSeed % 6;
         if (choice == 0) return (DEFAULT_TICK_LOWER, DEFAULT_TICK_UPPER); // straddle (~$40-$60)
-        if (choice == 1) return (38700, 39540); // narrow straddle at the genesis price
-        if (choice == 2) return (33000, DEFAULT_TICK_LOWER); // below the genesis band
-        if (choice == 3) return (DEFAULT_TICK_UPPER, 44700); // above the genesis band
-        if (choice == 4) return (33000, 44700); // wide straddle
+        if (choice == 1) return (38_700, 39_540); // narrow straddle at the genesis price
+        if (choice == 2) return (33_000, DEFAULT_TICK_LOWER); // below the genesis band
+        if (choice == 3) return (DEFAULT_TICK_UPPER, 44_700); // above the genesis band
+        if (choice == 4) return (33_000, 44_700); // wide straddle
         return _orderedTicks(tickLowerRaw, tickUpperRaw);
     }
 
@@ -50,7 +54,10 @@ abstract contract PreconditionsPerp is HandlerBase {
         int24 tickLowerRaw,
         int24 tickUpperRaw,
         uint256 rangeSeed
-    ) internal returns (OpenMakerParams memory p) {
+    )
+        internal
+        returns (OpenMakerParams memory p)
+    {
         caller = address(0);
         address actor = actors.pick(actorSeed);
         if (actor == address(0)) return p;
@@ -73,7 +80,11 @@ abstract contract PreconditionsPerp is HandlerBase {
         });
     }
 
-    function _adjustMakerPreconditions(uint256 posSeed, int128 marginDeltaRaw, int128 liquidityDeltaRaw)
+    function _adjustMakerPreconditions(
+        uint256 posSeed,
+        int128 marginDeltaRaw,
+        int128 liquidityDeltaRaw
+    )
         internal
         returns (AdjustMakerParams memory p)
     {
@@ -109,7 +120,10 @@ abstract contract PreconditionsPerp is HandlerBase {
         uint128 liquidityRaw,
         int128 marginRaw,
         uint256 rangeSeed
-    ) internal returns (MoveMakerParams memory p) {
+    )
+        internal
+        returns (MoveMakerParams memory p)
+    {
         (uint256 posId, address posOwner) = _requirePosition(posSeed);
         if (posOwner == address(0)) return p;
         Maker memory maker = perp.makerDetails(posId);
@@ -136,7 +150,11 @@ abstract contract PreconditionsPerp is HandlerBase {
         );
     }
 
-    function _liquidateMakerPreconditions(uint256 posSeed, uint256 recipientSeed, uint128 liquidityAmountRaw)
+    function _liquidateMakerPreconditions(
+        uint256 posSeed,
+        uint256 recipientSeed,
+        uint128 liquidityAmountRaw
+    )
         internal
         returns (uint256 posId, address feeRecipient, uint128 amount)
     {
@@ -145,14 +163,22 @@ abstract contract PreconditionsPerp is HandlerBase {
         return _liquidatePreconditions(posSeed, recipientSeed, liquidityAmountRaw, id, perp.makerDetails(id).liquidity);
     }
 
-    function _backstopMakerPreconditions(uint256 posSeed, uint256 recipientSeed, uint128 marginRaw)
+    function _backstopMakerPreconditions(
+        uint256 posSeed,
+        uint256 recipientSeed,
+        uint128 marginRaw
+    )
         internal
         returns (uint256 posId, uint128 marginIn, address positionRecipient)
     {
         return _backstopPreconditions(posSeed, recipientSeed, marginRaw);
     }
 
-    function _openTakerPreconditions(uint256 actorSeed, uint128 marginRaw, int256 perpDeltaRaw)
+    function _openTakerPreconditions(
+        uint256 actorSeed,
+        uint128 marginRaw,
+        int256 perpDeltaRaw
+    )
         internal
         returns (OpenTakerParams memory p)
     {
@@ -176,7 +202,12 @@ abstract contract PreconditionsPerp is HandlerBase {
         });
     }
 
-    function _adjustTakerPreconditions(uint256 posSeed, int128 marginDeltaRaw, int256 perpDeltaRaw, bool reduceOnly)
+    function _adjustTakerPreconditions(
+        uint256 posSeed,
+        int128 marginDeltaRaw,
+        int256 perpDeltaRaw,
+        bool reduceOnly
+    )
         internal
         returns (AdjustTakerParams memory p)
     {
@@ -207,7 +238,11 @@ abstract contract PreconditionsPerp is HandlerBase {
         });
     }
 
-    function _liquidateTakerPreconditions(uint256 posSeed, uint256 recipientSeed, uint128 perpAmountRaw)
+    function _liquidateTakerPreconditions(
+        uint256 posSeed,
+        uint256 recipientSeed,
+        uint128 perpAmountRaw
+    )
         internal
         returns (uint256 posId, address feeRecipient, uint128 amount)
     {
@@ -218,7 +253,11 @@ abstract contract PreconditionsPerp is HandlerBase {
         return _liquidatePreconditions(posSeed, recipientSeed, perpAmountRaw, id, full);
     }
 
-    function _backstopTakerPreconditions(uint256 posSeed, uint256 recipientSeed, uint128 marginRaw)
+    function _backstopTakerPreconditions(
+        uint256 posSeed,
+        uint256 recipientSeed,
+        uint128 marginRaw
+    )
         internal
         returns (uint256 posId, uint128 marginIn, address positionRecipient)
     {
@@ -227,7 +266,7 @@ abstract contract PreconditionsPerp is HandlerBase {
 
     function _donatePreconditions(uint128 amountRaw) internal returns (uint128 amount) {
         caller = address(0);
-        amount = uint128(_bound(uint256(amountRaw), 0, 1_000e6));
+        amount = uint128(_bound(uint256(amountRaw), 0, 1000e6));
         if (amount == 0) return amount;
         address actor = actors.pick(0);
         if (actor == address(0)) return 0;
@@ -261,7 +300,10 @@ abstract contract PreconditionsPerp is HandlerBase {
         newTvlCap = _bound(capSeed, lo, tvlCap + 250_000e6);
     }
 
-    function _createBadDebtScenarioPreconditions(uint256 actorSeed, uint256 recipientSeed)
+    function _createBadDebtScenarioPreconditions(
+        uint256 actorSeed,
+        uint256 recipientSeed
+    )
         internal
         view
         returns (
@@ -310,7 +352,10 @@ abstract contract PreconditionsPerp is HandlerBase {
         uint128 amountRaw,
         uint256 id,
         uint128 full
-    ) private returns (uint256 posId, address feeRecipient, uint128 amount) {
+    )
+        private
+        returns (uint256 posId, address feeRecipient, uint128 amount)
+    {
         feeRecipient = actors.pick(recipientSeed);
         if (feeRecipient == address(0)) return (posId, feeRecipient, amount);
         amount = full == 0 ? uint128(_bound(uint256(amountRaw), 1, 1e8)) : uint128(_bound(uint256(amountRaw), 1, full));
@@ -318,7 +363,11 @@ abstract contract PreconditionsPerp is HandlerBase {
         posId = id;
     }
 
-    function _backstopPreconditions(uint256 posSeed, uint256 recipientSeed, uint128 marginRaw)
+    function _backstopPreconditions(
+        uint256 posSeed,
+        uint256 recipientSeed,
+        uint128 marginRaw
+    )
         private
         returns (uint256 posId, uint128 marginIn, address positionRecipient)
     {

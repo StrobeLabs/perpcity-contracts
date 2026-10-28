@@ -1,19 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-
-import {Test} from "forge-std/Test.sol";
-import {Cumulatives, Maker, MakerFunding, Position, Taker} from "src/libraries/Structs.sol";
-import {PerpLogic} from "src/libraries/PerpLogic.sol";
-import {SignedFixedPointMathLib} from "src/libraries/SignedFixedPointMathLib.sol";
-import {INT_Q96, Q96, Q192, E6, MIN_TICK, MAX_TICK, TICK_SPACING} from "src/libraries/Constants.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-
-import {Defaults} from "../../utils/Defaults.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { toBalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import { LiquidityAmounts as LiqAmts } from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
+import { Test } from "forge-std/Test.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
+import { INT_Q96, Q96, Q192, E6, MIN_TICK, MAX_TICK, TICK_SPACING } from "src/libraries/Constants.sol";
+import { PerpLogic } from "src/libraries/PerpLogic.sol";
+import { SignedFixedPointMathLib } from "src/libraries/SignedFixedPointMathLib.sol";
+import { Cumulatives, Maker, MakerFunding, Position, Taker } from "src/libraries/Structs.sol";
+import { Defaults } from "./../../utils/Defaults.sol";
 
 contract PerpLogicFundingMathFuzzTest is Test {
     using SignedFixedPointMathLib for int256;
@@ -32,7 +30,10 @@ contract PerpLogicFundingMathFuzzTest is Test {
         uint128 liquidity,
         int24 lowerTick,
         int24 upperTick
-    ) public pure {
+    )
+        public
+        pure
+    {
         int256 limit = int256(1) << 140;
         lastBelowX96 = bound(lastBelowX96, -limit, limit);
         nowBelowX96 = bound(nowBelowX96, -limit, limit);
@@ -68,7 +69,10 @@ contract PerpLogicFundingMathFuzzTest is Test {
         );
     }
 
-    function testFuzz_takerFeesAccrued_FundingMatchesQ96BaseLedger(int128 perpBalance, int256 cumlFundingDeltaX96)
+    function testFuzz_takerFeesAccrued_FundingMatchesQ96BaseLedger(
+        int128 perpBalance,
+        int256 cumlFundingDeltaX96
+    )
         public
         pure
     {
@@ -100,11 +104,14 @@ contract PerpLogicMathFuzzTest is Defaults {
     uint256 internal constant MAX_INT128 = uint256(uint128(type(int128).max));
     uint256 internal constant MAX_UINT128 = type(uint128).max;
     /// @dev A spacing-aligned tick near the default $50 index, around which the maker ranges are centred.
-    int24 internal constant CENTER_TICK = 39120;
+    int24 internal constant CENTER_TICK = 39_120;
 
     // Happy paths
 
-    function testFuzz_isHealthy_ZeroPosValUsesOneDenominatorForPositiveEquity(uint256 equity, uint24 refMr)
+    function testFuzz_isHealthy_ZeroPosValUsesOneDenominatorForPositiveEquity(
+        uint256 equity,
+        uint24 refMr
+    )
         public
         pure
     {
@@ -135,7 +142,12 @@ contract PerpLogicMathFuzzTest is Defaults {
         else assertFalse(healthy, "zero equity cannot satisfy positive refMr");
     }
 
-    function testFuzz_isHealthy_MonotoneInEquity(uint256 eqLow, uint256 eqBump, uint256 posVal, uint24 refMr)
+    function testFuzz_isHealthy_MonotoneInEquity(
+        uint256 eqLow,
+        uint256 eqBump,
+        uint256 posVal,
+        uint24 refMr
+    )
         public
         pure
     {
@@ -149,7 +161,12 @@ contract PerpLogicMathFuzzTest is Defaults {
         if (lo) assertTrue(hi, "isHealthy must be monotone-increasing in equity");
     }
 
-    function testFuzz_isHealthy_MonotoneInPosVal(uint256 equity, uint256 posValLow, uint256 posValBump, uint24 refMr)
+    function testFuzz_isHealthy_MonotoneInPosVal(
+        uint256 equity,
+        uint256 posValLow,
+        uint256 posValBump,
+        uint24 refMr
+    )
         public
         pure
     {
@@ -238,7 +255,10 @@ contract PerpLogicMathFuzzTest is Defaults {
         uint128 total,
         uint128 first,
         uint128 residual
-    ) public pure {
+    )
+        public
+        pure
+    {
         int24 halfWidth = int24(uint24(bound(uint256(widthSeed), 1, 128))) * TICK_SPACING;
         liquidity = uint128(bound(uint256(liquidity), 2, 1_000_000_000_000));
         total = uint128(bound(uint256(total), 2, liquidity));
@@ -285,7 +305,10 @@ contract PerpLogicMathFuzzTest is Defaults {
         uint256 markPrice,
         uint256 fromSeed,
         uint256 toSeed
-    ) public pure {
+    )
+        public
+        pure
+    {
         (uint160 sqrtL, uint160 sqrtU) = _fuzzRange(lowerSeed, widthSeed);
         amt0 = int128(bound(int256(amt0), -1e24, 1e24));
         amt1 = int128(bound(int256(amt1), -1e24, 1e24));
@@ -313,7 +336,10 @@ contract PerpLogicMathFuzzTest is Defaults {
         uint128 added,
         uint256 markPrice,
         uint256 ammSeed
-    ) public pure {
+    )
+        public
+        pure
+    {
         (uint160 sqrtL, uint160 sqrtU) = _fuzzRange(lowerSeed, widthSeed);
         perpDebt = uint128(bound(uint256(perpDebt), 0, 1e24));
         int128 amt0 = -int128(perpDebt);
@@ -347,7 +373,10 @@ contract PerpLogicMathFuzzTest is Defaults {
         uint128 liquidity,
         uint256 markPrice,
         uint256 ammSeed
-    ) public pure {
+    )
+        public
+        pure
+    {
         (uint160 sqrtL, uint160 sqrtU) = _fuzzRange(lowerSeed, widthSeed);
         amt0 = int128(bound(int256(amt0), -1e24, 1e24));
         amt1 = int128(bound(int256(amt1), -1e24, 1e24));
@@ -371,7 +400,7 @@ contract PerpLogicMathFuzzTest is Defaults {
     // Helpers
 
     function _fuzzRange(uint16 lowerSeed, uint16 widthSeed) internal pure returns (uint160 sqrtL, uint160 sqrtU) {
-        int24 lower = int24(int256(bound(uint256(lowerSeed), 0, 2000))) * TICK_SPACING - 30000;
+        int24 lower = int24(int256(bound(uint256(lowerSeed), 0, 2000))) * TICK_SPACING - 30_000;
         int24 upper = lower + int24(int256(bound(uint256(widthSeed), 1, 1000))) * TICK_SPACING;
         (sqrtL, sqrtU) = (TickMath.getSqrtPriceAtTick(lower), TickMath.getSqrtPriceAtTick(upper));
     }

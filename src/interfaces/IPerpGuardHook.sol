@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import { PoolKey } from "@uniswap/v4-core/src/types/PoolKey.sol";
 
 /// @title IPerpGuardHook
 /// @notice Registers the Perp authorized to mutate each market pool.

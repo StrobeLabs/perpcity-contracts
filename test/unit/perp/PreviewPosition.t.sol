@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-import {Q96} from "src/libraries/Constants.sol";
-import {Position, PositionPreview} from "src/libraries/Structs.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
+import { Q96 } from "src/libraries/Constants.sol";
+import { Position, PositionPreview } from "src/libraries/Structs.sol";
 
-import {PreviewValuationBase} from "../../utils/PreviewValuationBase.sol";
-import {TakerActionExpected} from "../../utils/TakerActionExpected.sol";
+import { PreviewValuationBase } from "../../utils/PreviewValuationBase.sol";
+import { TakerActionExpected } from "../../utils/TakerActionExpected.sol";
 
 contract PreviewPositionTest is PreviewValuationBase {
     using SafeCastLib for *;
@@ -84,8 +84,8 @@ contract PreviewPositionTest is PreviewValuationBase {
 
     function test_previewPosition_ResidualShortValuedAtPerpDebt() public {
         createValuationPerp();
-        int24 tickUpper = 39600;
-        uint256 posId = openMaker(makerParams(users.maker1, VALUATION_MAKER_MARGIN, 39300, tickUpper, 300e6));
+        int24 tickUpper = 39_600;
+        uint256 posId = openMaker(makerParams(users.maker1, VALUATION_MAKER_MARGIN, 39_300, tickUpper, 300e6));
         for (uint256 i; i < 6; ++i) {
             openValuationTaker(3e6);
         }
@@ -101,8 +101,8 @@ contract PreviewPositionTest is PreviewValuationBase {
 
     function test_previewPosition_NetLongValuedAtInventoryNotional() public {
         createValuationPerp();
-        int24 tickLower = 38400;
-        uint256 posId = openMaker(makerParams(users.maker1, VALUATION_MAKER_MARGIN, tickLower, 38700, 300e6));
+        int24 tickLower = 38_400;
+        uint256 posId = openMaker(makerParams(users.maker1, VALUATION_MAKER_MARGIN, tickLower, 38_700, 300e6));
         for (uint256 i; i < 6; ++i) {
             openValuationTaker(-3e6);
         }

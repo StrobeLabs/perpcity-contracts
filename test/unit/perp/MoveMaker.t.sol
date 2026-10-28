@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
-import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {IPerp} from "src/interfaces/IPerp.sol";
+import { SqrtPriceMath } from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import { StateLibrary } from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { toBalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import { Currency } from "@uniswap/v4-core/src/types/Currency.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
 import {
     INT_Q96,
     MAX_TICK,
@@ -19,8 +19,8 @@ import {
     TICK_SPACING,
     USDC
 } from "src/libraries/Constants.sol";
-import {Errors} from "src/libraries/Errors.sol";
-import {PerpLogic} from "src/libraries/PerpLogic.sol";
+import { Errors } from "src/libraries/Errors.sol";
+import { PerpLogic } from "src/libraries/PerpLogic.sol";
 import {
     BalanceDelta,
     Capacity,
@@ -41,13 +41,12 @@ import {
     Taker,
     TickInfo
 } from "src/libraries/Structs.sol";
-import {WithdrawalController} from "src/WithdrawalController.sol";
-
-import {Base} from "../../Base.sol";
-import {PerpMock} from "../../mocks/PerpMock.sol";
-import {SettableFunding} from "../../mocks/Funding.sol";
-import {FlatMarginRatios} from "../../mocks/MarginRatios.sol";
-import {WidePriceImpact} from "../../mocks/PriceImpact.sol";
+import { WithdrawalController } from "src/WithdrawalController.sol";
+import { Base } from "./../../Base.sol";
+import { SettableFunding } from "./../../mocks/Funding.sol";
+import { FlatMarginRatios } from "./../../mocks/MarginRatios.sol";
+import { PerpMock } from "./../../mocks/PerpMock.sol";
+import { WidePriceImpact } from "./../../mocks/PriceImpact.sol";
 
 /// @dev Regression coverage for moveMaker constraints: owner-only, no mid-move conversion, no checkpoint-jump
 /// fee mint, and net physical-capacity checks.
@@ -75,7 +74,7 @@ contract MoveMakerTest is Base {
     int24 internal constant NEW_TICK_UPPER = MAKER_1_TICK_UPPER + TICK_SPACING;
 
     // a wide range below the default price and the margin that backs it
-    int24 internal constant WIDE_TICK_LOWER = 33000;
+    int24 internal constant WIDE_TICK_LOWER = 33_000;
     uint128 internal constant WIDE_MARGIN = 1000e6;
 
     // margin a move deposits
@@ -160,7 +159,7 @@ contract MoveMakerTest is Base {
         vm.prank(address(governor));
         perp.setPriceImpactModule(wide);
 
-        OpenMakerParams memory m = makerParams(users.maker1, WIDE_MARGIN, WIDE_TICK_LOWER, 44700, MAKER_1_LIQUIDITY);
+        OpenMakerParams memory m = makerParams(users.maker1, WIDE_MARGIN, WIDE_TICK_LOWER, 44_700, MAKER_1_LIQUIDITY);
         uint256 remainingMakerId = openMaker(m);
 
         openTaker(takerParams(users.taker2, WIDE_MARGIN, -3e6, type(uint256).max));
@@ -734,7 +733,11 @@ contract MoveMakerTest is Base {
         (limit.capacity, limit.available, limit.refillPerSecond, limit.lastUpdated) = controller.rateLimit();
     }
 
-    function _poolMoveState(OpenMakerParams memory old, MoveMakerParams memory move, uint256 newId)
+    function _poolMoveState(
+        OpenMakerParams memory old,
+        MoveMakerParams memory move,
+        uint256 newId
+    )
         internal
         view
         returns (bytes32 state)

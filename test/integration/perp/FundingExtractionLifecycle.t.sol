@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../Base.sol";
-import {Funding} from "src/modules/Funding.sol";
-import {AdjustMakerParams, AdjustTakerParams, Cumulatives, Modules, SolvencyState} from "src/libraries/Structs.sol";
-import {Q96, USDC} from "src/libraries/Constants.sol";
-import {FixedBeacon} from "../../mocks/Beacon.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { Q96, USDC } from "src/libraries/Constants.sol";
+import { AdjustMakerParams, AdjustTakerParams, Cumulatives, Modules, SolvencyState } from "src/libraries/Structs.sol";
+import { Funding } from "src/modules/Funding.sol";
+import { Base } from "./../../Base.sol";
+import { FixedBeacon } from "./../../mocks/Beacon.sol";
 
 /// @dev End-to-end regression for fragmented maker funding, in the reported fragmentation shape and with the module
 /// parameters the fix was verified against: the dynamic fees, production funding and the default ratios, band and
@@ -17,7 +17,7 @@ contract FundingExtractionLifecycleTest is Base {
     uint256 internal constant FRAGMENTS = 100;
     uint128 internal constant FRAGMENT_MARGIN = 5e6;
     uint128 internal constant FRAGMENT_LIQUIDITY = 20_000;
-    uint128 internal constant HONEST_MARGIN = 1_000e6;
+    uint128 internal constant HONEST_MARGIN = 1000e6;
     uint128 internal constant HONEST_LIQUIDITY = 10_000_000;
     uint128 internal constant TAKER_MARGIN = 100e6;
     int256 internal constant TAKER_PERP_DELTA = 50;

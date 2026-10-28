@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Perp} from "src/Perp.sol";
-import {USDC} from "src/libraries/Constants.sol";
-import {AdjustMakerParams, AdjustTakerParams, OpenMakerParams, OpenTakerParams} from "src/libraries/Structs.sol";
-import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
-import {ECDSAVerifier} from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
-import {TestnetUSDC} from "test/utils/TestnetUSDC.sol";
-import {Base} from "test/Base.sol";
+import { IdentityBeacon } from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
+import { ECDSAVerifier } from "@strobe/beacons/src/verifiers/ECDSA/ECDSAVerifier.sol";
+import { USDC } from "src/libraries/Constants.sol";
+import { AdjustMakerParams, AdjustTakerParams, OpenMakerParams, OpenTakerParams } from "src/libraries/Structs.sol";
+import { Perp } from "src/Perp.sol";
+import { Base } from "test/Base.sol";
+import { TestnetUSDC } from "test/utils/TestnetUSDC.sol";
 
 /// @notice Shared market setup, measurement, and Markdown output for the gas benchmarks.
 /// @dev Runs under the `benchmark` profile: the production compiler settings plus `isolate`, which executes every
@@ -130,7 +130,13 @@ abstract contract Benchmark is Base {
     }
 
     /// @dev Sends `first` after `wait`, then `second` after another `wait`, and appends both gas figures.
-    function _benchPair(string memory scenario, uint256 wait, address caller, bytes memory first, bytes memory second)
+    function _benchPair(
+        string memory scenario,
+        uint256 wait,
+        address caller,
+        bytes memory first,
+        bytes memory second
+    )
         internal
     {
         _wait(wait);
@@ -210,7 +216,8 @@ abstract contract Benchmark is Base {
     }
 
     /// @dev One hour after the last action the index moves and a keeper touches the market. The keeper touches it
-    /// again 1 hour before `delay` elapses, so the next call, after the usual 1-hour wait, lands `delay` after the move.
+    /// again 1 hour before `delay` elapses, so the next call, after the usual 1-hour wait, lands `delay` after the
+    /// move.
     function _shockIndex(uint256 numerator, uint256 denominator, uint256 delay) internal {
         _wait(1 hours);
         _setIndex(INITIAL_INDEX * numerator / denominator);
@@ -219,7 +226,12 @@ abstract contract Benchmark is Base {
         perp.touch();
     }
 
-    function _openMaker(uint128 margin, int24 tickLower, int24 tickUpper, uint128 liquidity)
+    function _openMaker(
+        uint128 margin,
+        int24 tickLower,
+        int24 tickUpper,
+        uint128 liquidity
+    )
         internal
         returns (uint256 posId, address holder)
     {
@@ -227,7 +239,13 @@ abstract contract Benchmark is Base {
         posId = _openMakerAs(holder, margin, tickLower, tickUpper, liquidity);
     }
 
-    function _openMakerAs(address holder, uint128 margin, int24 tickLower, int24 tickUpper, uint128 liquidity)
+    function _openMakerAs(
+        address holder,
+        uint128 margin,
+        int24 tickLower,
+        int24 tickUpper,
+        uint128 liquidity
+    )
         internal
         returns (uint256 posId)
     {
@@ -282,7 +300,13 @@ abstract contract Benchmark is Base {
                                    CALL BUILDERS
     //////////////////////////////////////////////////////////////////////////*/
 
-    function _openMakerParams(address holder, uint128 margin, int24 tickLower, int24 tickUpper, uint128 liquidity)
+    function _openMakerParams(
+        address holder,
+        uint128 margin,
+        int24 tickLower,
+        int24 tickUpper,
+        uint128 liquidity
+    )
         internal
         pure
         returns (OpenMakerParams memory)
@@ -299,7 +323,11 @@ abstract contract Benchmark is Base {
         });
     }
 
-    function _openTakerParams(address holder, uint128 margin, int256 perpDelta)
+    function _openTakerParams(
+        address holder,
+        uint128 margin,
+        int256 perpDelta
+    )
         internal
         pure
         returns (OpenTakerParams memory)
@@ -314,7 +342,12 @@ abstract contract Benchmark is Base {
         });
     }
 
-    function _openMakerCall(address holder, int24 tickLower, int24 tickUpper, uint128 liquidity)
+    function _openMakerCall(
+        address holder,
+        int24 tickLower,
+        int24 tickUpper,
+        uint128 liquidity
+    )
         internal
         pure
         returns (bytes memory)
@@ -326,7 +359,11 @@ abstract contract Benchmark is Base {
         return abi.encodeCall(Perp.openTaker, (_openTakerParams(holder, TAKER_MARGIN, perpDelta)));
     }
 
-    function _adjustMakerCall(uint256 posId, int128 marginDelta, int128 liquidityDelta)
+    function _adjustMakerCall(
+        uint256 posId,
+        int128 marginDelta,
+        int128 liquidityDelta
+    )
         internal
         pure
         returns (bytes memory)
@@ -337,7 +374,11 @@ abstract contract Benchmark is Base {
         );
     }
 
-    function _adjustTakerParams(uint256 posId, int128 marginDelta, int256 perpDelta)
+    function _adjustTakerParams(
+        uint256 posId,
+        int128 marginDelta,
+        int256 perpDelta
+    )
         internal
         pure
         returns (AdjustTakerParams memory)

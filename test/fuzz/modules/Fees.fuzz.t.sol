@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {E6, MAX_PROTOCOL_FEE, WAD} from "src/libraries/Constants.sol";
-import {PricePair} from "src/libraries/Structs.sol";
-import {Fees} from "src/modules/Fees.sol";
+import { E6, MAX_PROTOCOL_FEE, WAD } from "src/libraries/Constants.sol";
+import { PricePair } from "src/libraries/Structs.sol";
+import { Fees } from "src/modules/Fees.sol";
 
-import {Defaults} from "../../utils/Defaults.sol";
+import { Defaults } from "../../utils/Defaults.sol";
 
 contract FeesFuzzTest is Defaults {
     /// @dev AMM prices are X96-scaled and pool-bounded to [1e-6 * 2^96, 1e6 * 2^96], roughly [7.9e22, 7.9e34].

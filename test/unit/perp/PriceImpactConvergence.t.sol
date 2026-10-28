@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
-import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
-import {MAX_SQRT_PRICE_X96} from "src/libraries/Constants.sol";
+import { SqrtPriceMath } from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import { IPriceImpact } from "src/interfaces/modules/IPriceImpact.sol";
+import { MAX_SQRT_PRICE_X96 } from "src/libraries/Constants.sol";
 
-import {PriceImpactConvergenceBase} from "../../utils/PriceImpactConvergenceBase.sol";
+import { PriceImpactConvergenceBase } from "../../utils/PriceImpactConvergenceBase.sol";
 
 contract PriceImpactBoundaryTest is PriceImpactConvergenceBase {
     function test_openTaker_AdmitsPriceExactlyAtLowerBound() public {

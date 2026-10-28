@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../Base.sol";
-import {Perp} from "src/Perp.sol";
-import {Modules, OpenMakerParams} from "src/libraries/Structs.sol";
-import {SettableFunding} from "../../mocks/Funding.sol";
+import { Modules, OpenMakerParams } from "src/libraries/Structs.sol";
+import { Perp } from "src/Perp.sol";
+import { Base } from "./../../Base.sol";
+import { SettableFunding } from "./../../mocks/Funding.sol";
 
 /// @dev Regression coverage for independently rounded V4 maker principal. Before the fractional
 /// funding ledger, each fragment could retain an unfunded base atom and turn it into a funding claim.

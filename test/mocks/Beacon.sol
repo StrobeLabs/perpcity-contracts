@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
+import { IBeacon } from "@strobe/beacons/src/interfaces/IBeacon.sol";
 
 contract FixedBeacon is IBeacon {
     uint256 internal _index;
@@ -22,7 +22,7 @@ contract FixedBeacon is IBeacon {
         return _index;
     }
 
-    function increaseCardinalityCap(uint16) external pure {}
+    function increaseCardinalityCap(uint16) external pure { }
 }
 
 contract RevertingBeacon is IBeacon {
@@ -34,7 +34,7 @@ contract RevertingBeacon is IBeacon {
         revert();
     }
 
-    function increaseCardinalityCap(uint16) external pure {}
+    function increaseCardinalityCap(uint16) external pure { }
 }
 
 contract ConfigurableBeacon is IBeacon {
@@ -66,10 +66,10 @@ contract ConfigurableBeacon is IBeacon {
         return rawIndex;
     }
 
-    function increaseCardinalityCap(uint16) external pure {}
+    function increaseCardinalityCap(uint16) external pure { }
 }
 
-contract NoIndexBeacon {}
+contract NoIndexBeacon { }
 
 contract ToggleBeacon is IBeacon {
     uint256 internal raw;
@@ -92,5 +92,5 @@ contract ToggleBeacon is IBeacon {
         return raw;
     }
 
-    function increaseCardinalityCap(uint16) external pure {}
+    function increaseCardinalityCap(uint16) external pure { }
 }

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {WAD} from "src/libraries/Constants.sol";
-import {Errors} from "src/libraries/Errors.sol";
-import {OpenTakerParams} from "src/libraries/Structs.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { WAD } from "src/libraries/Constants.sol";
+import { Errors } from "src/libraries/Errors.sol";
+import { OpenTakerParams } from "src/libraries/Structs.sol";
 
-import {PriceImpactConvergenceBase} from "../../utils/PriceImpactConvergenceBase.sol";
+import { PriceImpactConvergenceBase } from "../../utils/PriceImpactConvergenceBase.sol";
 
 /// @dev End-to-end coverage for the mark-anchored band and the convergence relaxation core applies to it, on the
 /// default market, whose pricing and price-impact modules are the production contracts.

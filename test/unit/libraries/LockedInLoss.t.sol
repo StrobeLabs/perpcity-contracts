@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Test} from "forge-std/Test.sol";
-import {PerpLogic} from "src/libraries/PerpLogic.sol";
-import {toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import { toBalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import { Test } from "forge-std/Test.sol";
+import { PerpLogic } from "src/libraries/PerpLogic.sol";
 
 /// @dev Entries are 10 perps for 500 quote, so the average entry is 50.
 contract LockedInLossTest is Test {

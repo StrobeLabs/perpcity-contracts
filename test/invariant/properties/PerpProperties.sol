@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {PerpHandler} from "../handlers/PerpHandler.sol";
-import {WithdrawalHandler} from "../handlers/WithdrawalHandler.sol";
-import {EnvironmentHandler} from "../handlers/EnvironmentHandler.sol";
+import { StateLibrary } from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { Currency } from "@uniswap/v4-core/src/types/Currency.sol";
+import { PoolId } from "@uniswap/v4-core/src/types/PoolId.sol";
+import { LiquidityAmounts as LiqAmts } from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { AccountingToken } from "src/AccountingToken.sol";
 import {
     USDC,
     POOL_MANAGER,
@@ -18,17 +23,8 @@ import {
     WAD,
     ONE_DAY
 } from "src/libraries/Constants.sol";
-import {UtilizationReference} from "../../utils/UtilizationReference.sol";
-import {PerpUtilizationLogic} from "src/libraries/PerpUtilizationLogic.sol";
-import {SignedFixedPointMathLib} from "src/libraries/SignedFixedPointMathLib.sol";
-import {AccountingToken} from "src/AccountingToken.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
-import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import { PerpUtilizationLogic } from "src/libraries/PerpUtilizationLogic.sol";
+import { SignedFixedPointMathLib } from "src/libraries/SignedFixedPointMathLib.sol";
 import {
     Capacity,
     ClaimStatus,
@@ -44,6 +40,10 @@ import {
     Taker,
     UtilizationBand
 } from "src/libraries/Structs.sol";
+import { UtilizationReference } from "./../../utils/UtilizationReference.sol";
+import { EnvironmentHandler } from "./../handlers/EnvironmentHandler.sol";
+import { PerpHandler } from "./../handlers/PerpHandler.sol";
+import { WithdrawalHandler } from "./../handlers/WithdrawalHandler.sol";
 
 abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentHandler {
     using FixedPointMathLib for *;
@@ -431,7 +431,11 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
     }
 
     /// @dev Test-side mirror of the funding inventory basis.
-    function _inventoryPerLiquidityX96(uint160 sqrtPrice, uint160 sqrtLower, uint160 sqrtUpper)
+    function _inventoryPerLiquidityX96(
+        uint160 sqrtPrice,
+        uint160 sqrtLower,
+        uint160 sqrtUpper
+    )
         private
         pure
         returns (int256)
@@ -443,7 +447,10 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
 
     /// @dev Walks the pool's initialized ticks, folding liquidityNet into the active liquidity of each
     /// interval. Returns false in netsToZero if liquidityNet does not sum to zero across all of them.
-    function _traversePool(PoolId poolId, uint160 sqrtPrice)
+    function _traversePool(
+        PoolId poolId,
+        uint160 sqrtPrice
+    )
         internal
         view
         returns (uint256 longCloseX64, uint256 shortCloseX64, bool netsToZero)
@@ -474,7 +481,12 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
     }
 
     /// @dev Crosswise split of one tick interval's amount0 at the current price (see the per-maker reference).
-    function _intervalCloseX64(int24 tickA, int24 tickB, uint128 liquidity, uint160 sqrtPrice)
+    function _intervalCloseX64(
+        int24 tickA,
+        int24 tickB,
+        uint128 liquidity,
+        uint160 sqrtPrice
+    )
         internal
         pure
         returns (uint256 longCloseX64, uint256 shortCloseX64)
@@ -551,7 +563,7 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
 
     /// @dev Funding cannot create claims; protocol surplus remains within the legacy rounding tolerance.
     function property_fundingConserved() internal view returns (bool) {
-        try perp.readBeaconIndex(beacon) {}
+        try perp.readBeaconIndex(beacon) { }
         catch {
             return true;
         }
@@ -593,7 +605,7 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
 
     /// @dev Active position equity cannot exceed margin plus recognised bad debt.
     function property_activeEquityCovered() internal view returns (bool) {
-        try perp.readBeaconIndex(beacon) {}
+        try perp.readBeaconIndex(beacon) { }
         catch {
             return true;
         }

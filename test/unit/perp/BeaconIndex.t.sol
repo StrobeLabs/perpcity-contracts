@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Errors} from "src/libraries/Errors.sol";
+import { Errors } from "src/libraries/Errors.sol";
 
-import {Base} from "../../Base.sol";
-import {ConfigurableBeacon} from "../../mocks/Beacon.sol";
+import { Base } from "../../Base.sol";
+import { ConfigurableBeacon } from "../../mocks/Beacon.sol";
 
 contract BeaconIndexTest is Base {
     ConfigurableBeacon internal beacon;
@@ -31,7 +31,10 @@ contract BeaconIndexTest is Base {
 
     // Helpers
 
-    function _installConfigurableBeacon(uint256 index, uint256 updatedAt)
+    function _installConfigurableBeacon(
+        uint256 index,
+        uint256 updatedAt
+    )
         internal
         returns (ConfigurableBeacon installed)
     {

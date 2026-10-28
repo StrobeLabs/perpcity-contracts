@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {E6} from "src/libraries/Constants.sol";
-import {PerpFundingLogic} from "src/libraries/PerpFundingLogic.sol";
-import {Modules, Position, PricePair} from "src/libraries/Structs.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { E6 } from "src/libraries/Constants.sol";
+import { PerpFundingLogic } from "src/libraries/PerpFundingLogic.sol";
+import { Modules, Position, PricePair } from "src/libraries/Structs.sol";
 
-import {Base} from "../Base.sol";
-import {FlatFees} from "../mocks/Fees.sol";
+import { Base } from "../Base.sol";
+import { FlatFees } from "../mocks/Fees.sol";
 
 /// @notice LP-fee fixtures shared by the unit and fuzz suites: maker fee collection, the fee a taker paid, and the
 /// swap replay over three makers on a 100% LP-fee market.
@@ -16,7 +16,7 @@ abstract contract LpFeeGrowthTestBase is Base {
     using FixedPointMathLib for *;
 
     /// @dev Initialized maker boundary a few tick spacings above the default index tick (39122).
-    int24 internal constant BOUNDARY_TICK = 39300;
+    int24 internal constant BOUNDARY_TICK = 39_300;
     /// @dev Margin of every maker these suites open.
     uint128 internal constant MAKER_MARGIN = 400e6;
     uint128 internal constant REPLAY_TAKER_MARGIN = 200e6;
@@ -41,10 +41,9 @@ abstract contract LpFeeGrowthTestBase is Base {
 
     /// @dev Opens a taker with a fee cap that covers a 100% fee up to the $55 index.
     function openTakerFor(address holder, uint128 margin, int256 perpDelta) internal returns (uint256 posId) {
-        return
-            openTaker(
-                takerParams(holder, margin, perpDelta, boundUSwapFeeAtIndex(perpDelta, MAX_DEFAULT_SWAP_INDEX, E6))
-            );
+        return openTaker(
+            takerParams(holder, margin, perpDelta, boundUSwapFeeAtIndex(perpDelta, MAX_DEFAULT_SWAP_INDEX, E6))
+        );
     }
 
     /// @dev A zero-margin adjustment settles the maker's pending LP fees into its margin.
@@ -55,7 +54,11 @@ abstract contract LpFeeGrowthTestBase is Base {
 
     /// @dev The LP fee is rounded up per replayed segment and the segment bases sum to the swap volume, so it is at
     /// least the fee on the whole volume and exceeds it by at most one atom per additional segment.
-    function lpFeeChargedToTaker(Position memory taker, uint128 margin, uint256 segments)
+    function lpFeeChargedToTaker(
+        Position memory taker,
+        uint128 margin,
+        uint256 segments
+    )
         internal
         view
         returns (uint256)

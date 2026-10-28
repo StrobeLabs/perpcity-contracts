@@ -19,6 +19,11 @@
   ]
 
 [fmt]
+  bracket_spacing = true
+  multiline_func_header = "all"
+  number_underscore = "thousands"
+  prefer_compact = "none"
+  wrap_comments = true
   single_line_statement_blocks = "single"
 
 [lint]

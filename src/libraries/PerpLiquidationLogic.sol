@@ -1,22 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {BalanceDelta as Delta, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {LiquidityAmounts as LiqAmts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { BalanceDelta as Delta, toBalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import { PoolId } from "@uniswap/v4-core/src/types/PoolId.sol";
+import { LiquidityAmounts as LiqAmts } from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
 
-import {IPerp} from "../interfaces/IPerp.sol";
-import {E6, MAX_PROTOCOL_FEE, Q96} from "./Constants.sol";
-import {Errors} from "./Errors.sol";
-import {PerpAmmLogic} from "./PerpAmmLogic.sol";
-import {PerpFundingLogic} from "./PerpFundingLogic.sol";
-import {PerpLogic} from "./PerpLogic.sol";
-import {PerpMakerLogic} from "./PerpMakerLogic.sol";
-import {SignedFixedPointMathLib} from "./SignedFixedPointMathLib.sol";
-import {Maker, MakerFunding, PerpStorage, Position, PricePair, Snapshot, SwapResult, Taker} from "./Structs.sol";
+import { IPerp } from "../interfaces/IPerp.sol";
+import { E6, MAX_PROTOCOL_FEE, Q96 } from "./Constants.sol";
+import { Errors } from "./Errors.sol";
+import { PerpAmmLogic } from "./PerpAmmLogic.sol";
+import { PerpFundingLogic } from "./PerpFundingLogic.sol";
+import { PerpLogic } from "./PerpLogic.sol";
+import { PerpMakerLogic } from "./PerpMakerLogic.sol";
+import { SignedFixedPointMathLib } from "./SignedFixedPointMathLib.sol";
+import { Maker, MakerFunding, PerpStorage, Position, PricePair, Snapshot, SwapResult, Taker } from "./Structs.sol";
 
 /// @title PerpLiquidationLogic
 /// @notice Liquidates and backstops maker and taker positions.
@@ -38,7 +38,10 @@ library PerpLiquidationLogic {
         address owner,
         address liquidationFeeRecipient,
         uint128 liquidityAmount
-    ) external returns (bool burn) {
+    )
+        external
+        returns (bool burn)
+    {
         Position memory pos = s.positions[posId];
         Maker memory maker = s.makers[posId];
         uint128 oldLiquidity = maker.liquidity;
@@ -171,7 +174,13 @@ library PerpLiquidationLogic {
 
     /// @dev Restores full equity to the live liquidation ratio. Liquidation eligibility subtracts the nominal fee,
     /// so a minimally restored position can remain immediately liquidatable.
-    function backstopMaker(PerpStorage storage s, PoolId poolId, uint256 posId, uint128 marginIn, address posRecipient)
+    function backstopMaker(
+        PerpStorage storage s,
+        PoolId poolId,
+        uint256 posId,
+        uint128 marginIn,
+        address posRecipient
+    )
         external
     {
         Position memory pos = s.positions[posId];
@@ -236,7 +245,10 @@ library PerpLiquidationLogic {
         address owner,
         address liquidationFeeRecipient,
         uint128 perpAmount
-    ) external returns (bool burn) {
+    )
+        external
+        returns (bool burn)
+    {
         Position memory pos = s.positions[posId];
         Taker memory taker = s.takers[posId];
         int128 oldPerpDelta = pos.delta.amount0();
@@ -264,7 +276,7 @@ library PerpLiquidationLogic {
 
         PerpLogic.updateOpenInterest(s, oldPerpDelta, terminal ? int128(0) : netDelta.amount0());
         PerpLogic.refreshRatesAndEmas(
-            s, poolId, PricePair({ammPrice: uint128(sr.ammPrice), index: snap.spots.index}), snap.emas
+            s, poolId, PricePair({ ammPrice: uint128(sr.ammPrice), index: snap.spots.index }), snap.emas
         );
         emit IPerp.OpenInterestUpdated(s.oi);
         int256 marginAfterClose = settledMargin - sr.totalFeeAmt;
@@ -330,7 +342,11 @@ library PerpLiquidationLogic {
         uint256 sqrtMin,
         uint256 sqrtMax,
         uint256 maxSwapFeeE6
-    ) internal pure returns (uint256) {
+    )
+        internal
+        pure
+        returns (uint256)
+    {
         bool long = amount0 > 0;
         uint256 sqrtEdge = long ? sqrtMin : sqrtMax;
         uint256 edgePriceX96 = long ? sqrtEdge.fullMulDiv(sqrtEdge, Q96) : sqrtEdge.fullMulDivUp(sqrtEdge, Q96);
@@ -344,7 +360,13 @@ library PerpLiquidationLogic {
 
     /// @dev Restores full equity to the live liquidation ratio. Liquidation eligibility subtracts the nominal fee,
     /// so a minimally restored position can remain immediately liquidatable.
-    function backstopTaker(PerpStorage storage s, PoolId poolId, uint256 posId, uint128 marginIn, address posRecipient)
+    function backstopTaker(
+        PerpStorage storage s,
+        PoolId poolId,
+        uint256 posId,
+        uint128 marginIn,
+        address posRecipient
+    )
         external
     {
         Position memory pos = s.positions[posId];
@@ -371,7 +393,14 @@ library PerpLiquidationLogic {
 
         PerpLogic.refreshRatesAndEmas(s, poolId, snap.spots, snap.emas);
         emit IPerp.TakerBackstopped(
-            posId, marginIn, posRecipient, funding, util, pos.delta, pos.margin, pos.lastCumlFundingX96
+            posId,
+            marginIn,
+            posRecipient,
+            funding,
+            util,
+            pos.delta,
+            pos.margin,
+            pos.lastCumlFundingX96
         );
     }
 
@@ -380,7 +409,12 @@ library PerpLiquidationLogic {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Partial-liq improvement is an exact signed equity/value ratio, not a 1e6-bucket compare.
-    function healthImproved(int256 equityBefore, uint256 valBefore, int256 equityAfter, uint256 valAfter)
+    function healthImproved(
+        int256 equityBefore,
+        uint256 valBefore,
+        int256 equityAfter,
+        uint256 valAfter
+    )
         internal
         pure
         returns (bool)

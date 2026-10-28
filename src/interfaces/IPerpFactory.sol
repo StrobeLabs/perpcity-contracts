@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
+import { PoolId } from "@uniswap/v4-core/src/types/PoolId.sol";
 
-import {Modules, WithdrawalConfig} from "../libraries/Structs.sol";
+import { Modules, WithdrawalConfig } from "../libraries/Structs.sol";
 
 /// @title IPerpFactory
 /// @notice Creates initialized market proxies, accounting tokens, and withdrawal controllers.
@@ -91,5 +91,7 @@ interface IPerpFactory {
         uint32 latency,
         bytes32 salt,
         WithdrawalConfig memory withdrawalConfig
-    ) external returns (address perp);
+    )
+        external
+        returns (address perp);
 }

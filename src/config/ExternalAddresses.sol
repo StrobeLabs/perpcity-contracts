@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import { IPoolManager } from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
 
 // Fixed external addresses by chain. Deployment recipes select the target chain through an import
 // alias under `cache/deploy-config/`; local builds and tests use the Arbitrum Sepolia defaults below.

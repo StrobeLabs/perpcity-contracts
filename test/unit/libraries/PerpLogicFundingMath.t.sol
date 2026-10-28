@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Test} from "forge-std/Test.sol";
-import {Cumulatives, Maker, MakerFunding, PerpStorage, Position, TickInfo} from "src/libraries/Structs.sol";
-import {PerpLogic} from "src/libraries/PerpLogic.sol";
-import {SignedFixedPointMathLib} from "src/libraries/SignedFixedPointMathLib.sol";
-import {Q96, Q128, Q192} from "src/libraries/Constants.sol";
-import {toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { toBalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import { Test } from "forge-std/Test.sol";
+import { Q96, Q128, Q192 } from "src/libraries/Constants.sol";
+import { PerpLogic } from "src/libraries/PerpLogic.sol";
+import { SignedFixedPointMathLib } from "src/libraries/SignedFixedPointMathLib.sol";
+import { Cumulatives, Maker, MakerFunding, PerpStorage, Position, TickInfo } from "src/libraries/Structs.sol";
 
 contract PerpLogicFundingMathTest is Test {
     using SignedFixedPointMathLib for int256;
@@ -67,7 +67,11 @@ contract PerpLogicFundingMathTest is Test {
 
     // Helpers
 
-    function _assertMakerFunding(MakerFunding memory actual, MakerFunding memory expected, string memory context)
+    function _assertMakerFunding(
+        MakerFunding memory actual,
+        MakerFunding memory expected,
+        string memory context
+    )
         internal
         pure
     {

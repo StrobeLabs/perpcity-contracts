@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-import {E6, Q128, Q96} from "src/libraries/Constants.sol";
-import {Cumulatives, Modules, Position, PricePair, TickInfo} from "src/libraries/Structs.sol";
-
-import {PerpMock} from "../../mocks/PerpMock.sol";
-import {LpFeeGrowthTestBase} from "../../utils/LpFeeGrowthTestBase.sol";
-import {SettableFunding} from "../../mocks/Funding.sol";
+import { SqrtPriceMath } from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
+import { E6, Q128, Q96 } from "src/libraries/Constants.sol";
+import { Cumulatives, Modules, Position, PricePair, TickInfo } from "src/libraries/Structs.sol";
+import { SettableFunding } from "./../../mocks/Funding.sol";
+import { PerpMock } from "./../../mocks/PerpMock.sol";
+import { LpFeeGrowthTestBase } from "./../../utils/LpFeeGrowthTestBase.sol";
 
 contract LpFeeGrowthTest is LpFeeGrowthTestBase {
     using FixedPointMathLib for *;
@@ -111,12 +110,12 @@ contract LpFeeGrowthTest is LpFeeGrowthTestBase {
     /// lower tick after, both below the price, so the new range's inside value is negative mod 2^256.
     function test_adjustMaker_LpFeeGrowthInsideUnderflowsBelowPrice() public {
         openMaker(makerParams(users.maker1, MAKER_MARGIN, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, MAKER_1_LIQUIDITY));
-        openMaker(makerParams(users.maker2, MAKER_MARGIN, 36600, 37500, MAKER_2_LIQUIDITY));
+        openMaker(makerParams(users.maker2, MAKER_MARGIN, 36_600, 37_500, MAKER_2_LIQUIDITY));
 
         openTakerFor(users.taker1, TAKER_1_MARGIN, 0.2e6);
         assertGt(perp.cumulatives().lpFeeGrowthGlobalX128, 0, "swap must accrue LP fees");
 
-        uint256 posId = openMaker(makerParams(users.maker2, MAKER_MARGIN, 37200, 37500, MAKER_2_LIQUIDITY));
+        uint256 posId = openMaker(makerParams(users.maker2, MAKER_MARGIN, 37_200, 37_500, MAKER_2_LIQUIDITY));
         uint256 marginBefore = perp.positions(posId).margin;
         collectMakerFees(posId, users.maker2);
         assertEq(perp.positions(posId).margin, marginBefore, "out-of-range maker must earn no LP fees");
@@ -181,7 +180,11 @@ contract LpFeeGrowthTest is LpFeeGrowthTestBase {
 
     /// @dev Opens a taker on the 100% LP-fee market and asserts the fee taken from its margin equals the token1 the
     /// pool moved, i.e. the replayed segment bases sum to |amount1|. Returns the post-swap pool tick.
-    function _openTakerAssertingLpFeeBase(address holder, int256 perpDelta, string memory label)
+    function _openTakerAssertingLpFeeBase(
+        address holder,
+        int256 perpDelta,
+        string memory label
+    )
         internal
         returns (int24 tick)
     {
@@ -190,7 +193,12 @@ contract LpFeeGrowthTest is LpFeeGrowthTestBase {
         (tick,,,) = perp.poolState();
     }
 
-    function _feeAmts(Position memory pos, uint24 creatorFee, uint24 insuranceFee, uint24 lpFee)
+    function _feeAmts(
+        Position memory pos,
+        uint24 creatorFee,
+        uint24 insuranceFee,
+        uint24 lpFee
+    )
         internal
         pure
         returns (FeeAmts memory)
@@ -218,7 +226,7 @@ contract LpFeeBoundaryTest is LpFeeGrowthTestBase {
 
     /// @dev The initialized boundary the market starts on: the tick-spacing multiple at the default index tick (39122).
     /// Maker A holds [MAKER_1_TICK_LOWER, START_TICK] and maker B [START_TICK, MAKER_1_TICK_UPPER].
-    int24 internal constant START_TICK = 39120;
+    int24 internal constant START_TICK = 39_120;
 
     function setUp() public override {
         super.setUp();
@@ -262,7 +270,8 @@ contract LpFeeBoundaryTest is LpFeeGrowthTestBase {
         (,, uint24 lpRate) = fees.fees(MAKER_1_LIQUIDITY, PricePair(0, 0), PricePair(0, 0));
         uint256 atCrossGrowth =
             globals.lpFeeGrowthGlobalX128 + crossVolume.fullMulDivUp(lpRate, E6).fullMulDiv(Q128, MAKER_1_LIQUIDITY);
-        uint256 takerId = openTakerFor(users.taker2, TAKER_2_MARGIN, -0.3e6); // zero-for-one, descends through START_TICK
+        uint256 takerId = openTakerFor(users.taker2, TAKER_2_MARGIN, -0.3e6); // zero-for-one, descends through
+        // START_TICK
 
         (int24 tickPost,,,) = perp.poolState();
         assertLt(tickPost, START_TICK, "swap must descend through the boundary");

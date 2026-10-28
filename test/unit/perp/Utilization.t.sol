@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
+import { IPriceImpact } from "src/interfaces/modules/IPriceImpact.sol";
 import {
     E6,
     MAX_INDEX_X96,
@@ -27,13 +27,13 @@ import {
     SwapResult,
     UtilizationBand
 } from "src/libraries/Structs.sol";
-import {Fees} from "src/modules/Fees.sol";
-import {PriceImpact} from "src/modules/PriceImpact.sol";
+import { Fees } from "src/modules/Fees.sol";
+import { PriceImpact } from "src/modules/PriceImpact.sol";
 
-import {PerpMock} from "../../mocks/PerpMock.sol";
-import {TakerActionExpected} from "../../utils/TakerActionExpected.sol";
-import {UtilizationPerpBase} from "../../utils/UtilizationPerpBase.sol";
-import {UtilizationReference} from "../../utils/UtilizationReference.sol";
+import { PerpMock } from "../../mocks/PerpMock.sol";
+import { TakerActionExpected } from "../../utils/TakerActionExpected.sol";
+import { UtilizationPerpBase } from "../../utils/UtilizationPerpBase.sol";
+import { UtilizationReference } from "../../utils/UtilizationReference.sol";
 
 /// @dev All maker/taker actions, touch and accrual-capable setters refresh strict-band utilization capacity.
 /// This suite owns allocation, traversal and capacity behavior; entry-point suites assert their own changes. It runs on
@@ -69,7 +69,7 @@ contract UtilizationTest is UtilizationPerpBase {
     function test_touch_CapacityUsesStrictBandAndClosingDirection() public {
         // A symmetric band cannot end exactly at the AMM price, so each band reaches a hair past it.
         (,, uint256 amm,) = perp.poolState();
-        _setBand(_price(39000), amm + amm / 1e6);
+        _setBand(_price(39_000), amm + amm / 1e6);
         (uint256 lower, uint256 upper) = band.sqrtPriceBounds(0, 0, 0, 0, perp.rates().lastMark);
         assertEq(perp.utilizationBand().lower, lower);
         assertEq(perp.utilizationBand().upper, upper);
@@ -78,7 +78,7 @@ contract UtilizationTest is UtilizationPerpBase {
         assertEq(perp.capacity().short, expected.short);
         assertGt(perp.capacity().long, 1000 * perp.capacity().short);
 
-        _setBand(amm - amm / 1e6, _price(39240));
+        _setBand(amm - amm / 1e6, _price(39_240));
         expected = makerCapacity(perp, perp.makerDetails(posIds.maker1));
         assertEq(perp.capacity().long, expected.long);
         assertEq(perp.capacity().short, expected.short);
@@ -178,9 +178,9 @@ contract UtilizationTest is UtilizationPerpBase {
     }
 
     function test_previewPosition_VirtualTraversalHandlesEmptyGapAndInitializedBandBoundary() public {
-        uint256 remote = openMaker(makerParams(users.maker1, MAKER_1_MARGIN, 36780, 36930, RANGE_LIQUIDITY));
+        uint256 remote = openMaker(makerParams(users.maker1, MAKER_1_MARGIN, 36_780, 36_930, RANGE_LIQUIDITY));
         // The band's lower edge sits a hair below the remote range's initialized lower tick.
-        uint256 lower = _price(36780) - _price(36780) / 1e9;
+        uint256 lower = _price(36_780) - _price(36_780) / 1e9;
         _setBand(lower, 2 * INITIAL_INDEX - lower);
         openTaker(takerParams(users.taker1, TAKER_1_MARGIN, SMALL_DELTA));
         skip(1 hours);
@@ -278,7 +278,8 @@ contract UtilizationTest is UtilizationPerpBase {
         emit IPerp.BadDebtAccounted(deficit, covered, insurance - covered, uint128(deficit - covered));
         vm.expectEmit(address(perp));
         emit IPerp.UtilizationReserveRemovedFromMargin(
-            pv.pendingReserveUtil, uint128(uint256(total) + covered - pv.pendingReserveUtil)
+            pv.pendingReserveUtil,
+            uint128(uint256(total) + covered - pv.pendingReserveUtil)
         );
         vm.prank(users.liquidator);
         perp.liquidateTaker(id, users.liquidationFeeRecipient, perpAmount);
@@ -327,7 +328,7 @@ contract UtilizationTest is UtilizationPerpBase {
         openTaker1();
         openTaker2();
         (,, uint256 amm,) = perp.poolState();
-        _setBand(amm * 9998 / 10000, amm * 10002 / 10000);
+        _setBand(amm * 9998 / 10_000, amm * 10_002 / 10_000);
         int256 extraDelta = 1000;
         uint256 extra = openTaker(takerParams(users.taker1, TAKER_1_MARGIN, extraDelta));
         vm.prank(users.taker1);
@@ -407,14 +408,14 @@ contract UtilizationTest is UtilizationPerpBase {
         openTaker(takerParams(users.taker1, TAKER_1_MARGIN, SMALL_DELTA));
         openTaker(takerParams(users.taker2, TAKER_2_MARGIN, -SMALL_DELTA));
         uint256 snapshot = vm.snapshotState();
-        uint256 consolidated = openMaker(makerParams(users.maker1, MAKER_1_MARGIN, 38970, 39240, RANGE_LIQUIDITY));
+        uint256 consolidated = openMaker(makerParams(users.maker1, MAKER_1_MARGIN, 38_970, 39_240, RANGE_LIQUIDITY));
         Capacity memory cap = perp.capacity();
         skip(1 hours);
         uint256 consolidatedReward = perp.previewPosition(consolidated).pendingLpFees;
         uint256 baseReward = perp.previewPosition(posIds.maker1).pendingLpFees;
         vm.revertToState(snapshot);
-        uint256 first = openMaker(makerParams(users.maker1, MAKER_1_MARGIN, 38970, 39240, RANGE_LIQUIDITY / 2));
-        uint256 second = openMaker(makerParams(users.maker1, MAKER_1_MARGIN, 38970, 39240, RANGE_LIQUIDITY / 2));
+        uint256 first = openMaker(makerParams(users.maker1, MAKER_1_MARGIN, 38_970, 39_240, RANGE_LIQUIDITY / 2));
+        uint256 second = openMaker(makerParams(users.maker1, MAKER_1_MARGIN, 38_970, 39_240, RANGE_LIQUIDITY / 2));
         assertEq(abi.encode(perp.capacity()), abi.encode(cap));
         skip(1 hours);
         uint256 fragmentedReward =
@@ -427,18 +428,18 @@ contract UtilizationTest is UtilizationPerpBase {
     function test_openTaker_CrossingsBothSidesPreserveCapacityWeightedEarnings() public {
         uint256[] memory ids = new uint256[](5);
         ids[0] = posIds.maker1;
-        ids[1] = openMaker(makerParams(users.maker1, MAKER_1_MARGIN, 39030, 39060, RANGE_LIQUIDITY));
-        ids[2] = openMaker(makerParams(users.maker1, MAKER_1_MARGIN, 39090, 39120, 2 * RANGE_LIQUIDITY));
-        ids[3] = openMaker(makerParams(users.maker1, MAKER_1_MARGIN, 39150, 39180, RANGE_LIQUIDITY));
-        ids[4] = openMaker(makerParams(users.maker1, MAKER_1_MARGIN, 39210, 39240, 3 * RANGE_LIQUIDITY / 2));
+        ids[1] = openMaker(makerParams(users.maker1, MAKER_1_MARGIN, 39_030, 39_060, RANGE_LIQUIDITY));
+        ids[2] = openMaker(makerParams(users.maker1, MAKER_1_MARGIN, 39_090, 39_120, 2 * RANGE_LIQUIDITY));
+        ids[3] = openMaker(makerParams(users.maker1, MAKER_1_MARGIN, 39_150, 39_180, RANGE_LIQUIDITY));
+        ids[4] = openMaker(makerParams(users.maker1, MAKER_1_MARGIN, 39_210, 39_240, 3 * RANGE_LIQUIDITY / 2));
         openTaker1();
         (int24 upperTick,,,) = perp.poolState();
-        assertGt(upperTick, 39240);
+        assertGt(upperTick, 39_240);
         int256 shortDelta = 3 * TAKER_2_PERP_DELTA / 2;
         uint256 short = openTaker(takerParams(users.taker2, TAKER_2_MARGIN, shortDelta));
         (int24 lowerTick,,,) = perp.poolState();
-        assertLt(lowerTick, 39060);
-        _setBand(_price(38985), _price(39225));
+        assertLt(lowerTick, 39_060);
+        _setBand(_price(38_985), _price(39_225));
         skip(1 hours);
         uint256 rewards = _assertOneHourRewards(ids);
         uint256 charges = perp.previewPosition(posIds.taker1).pendingUtil + perp.previewPosition(short).pendingUtil;
