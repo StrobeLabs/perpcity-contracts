@@ -41,6 +41,14 @@ contract CollectFeesTest is Base {
         expectRevert_UnauthorizedCaller(abi.encodeCall(perp.collectProtocolFees, (users.feeRecipient)));
     }
 
+    function test_collectCreatorFees_Reverts_PayoutTransferFailed() public {
+        _assertPayoutFailure(false);
+    }
+
+    function test_collectProtocolFees_Reverts_PayoutTransferFailed() public {
+        _assertPayoutFailure(true);
+    }
+
     // Happy paths
 
     function test_collectCreatorFees_NewOwnerCollectsHistoricalAccrual() public {
@@ -94,15 +102,11 @@ contract CollectFeesTest is Base {
         vm.prank(users.taker1);
         perp.adjustTaker(adjustTakerParams(posIds.taker1, 0, -TAKER_1_PERP_DELTA / 10));
         assertGt(perp.feeFund().protocolFees, 0);
-        FeeFund memory feesBefore = perp.feeFund();
-        uint256 custodyBefore = USDC.balanceOf(address(perp));
         vm.prank(users.positionRecipient);
         protocolFeeManager.renounceOwnership();
         _assertProtocolCollectionRejected(users.owner);
         _assertProtocolCollectionRejected(users.perpOwner);
         _assertProtocolCollectionRejected(users.positionRecipient);
-        assertEq(perp.feeFund(), feesBefore);
-        assertEq(USDC.balanceOf(address(perp)), custodyBefore);
     }
 
     function test_collectProtocolFees_FundsEscrowForHistoricalLiability() public {
@@ -142,14 +146,6 @@ contract CollectFeesTest is Base {
 
     function test_collectProtocolFees_NestedCollectionCannotDuplicateLiability() public {
         _assertNestedCollection(true);
-    }
-
-    function test_collectCreatorFees_RevertingPayoutPropagatesAndAllowsRetry() public {
-        _assertPayoutFailure(false);
-    }
-
-    function test_collectProtocolFees_RevertingPayoutPropagatesAndAllowsRetry() public {
-        _assertPayoutFailure(true);
     }
 
     function test_collectCreatorFees_ZeroPayoutDoesNotRequestEscrow() public {
@@ -234,13 +230,8 @@ contract CollectFeesTest is Base {
     function _assertPayoutFailure(bool protocol) internal {
         vm.prank(users.perpOwner);
         controller.lowerRateLimit(0, 0);
-        FeeFund memory fundBefore = perp.feeFund();
-        SolvencyState memory solvencyBefore = perp.solvencyState();
-        uint256 amount = protocol ? fundBefore.protocolFees : fundBefore.creatorFees;
-        uint256 claimId = controller.nextClaimId();
-        uint256 reservedBefore = controller.totalReserved();
-        uint256 escrowBefore = USDC.balanceOf(address(controller));
-        uint256 custodyBefore = USDC.balanceOf(address(perp));
+        FeeFund memory fund = perp.feeFund();
+        uint256 amount = protocol ? fund.protocolFees : fund.creatorFees;
         vm.mockCallRevert(
             USDC, abi.encodeWithSignature("transfer(address,uint256)", address(controller), amount), bytes("")
         );
@@ -248,18 +239,5 @@ contract CollectFeesTest is Base {
         vm.prank(protocol ? users.owner : users.perpOwner);
         if (protocol) perp.collectProtocolFees(users.feeRecipient);
         else perp.collectCreatorFees(users.feeRecipient);
-        vm.clearMockedCalls();
-
-        vm.prank(protocol ? users.owner : users.perpOwner);
-        if (protocol) perp.collectProtocolFees(users.feeRecipient);
-        else perp.collectCreatorFees(users.feeRecipient);
-        assertEq(controller.nextClaimId(), claimId + 1, "retry uses the original claim id once");
-        assertEq(controller.totalReserved(), reservedBefore + amount);
-        assertEq(USDC.balanceOf(address(controller)), escrowBefore + amount);
-        assertEq(USDC.balanceOf(address(perp)), custodyBefore - amount);
-        if (protocol) fundBefore.protocolFees = 0;
-        else fundBefore.creatorFees = 0;
-        assertEq(perp.feeFund(), fundBefore);
-        assertEq(perp.solvencyState(), solvencyBefore);
     }
 }

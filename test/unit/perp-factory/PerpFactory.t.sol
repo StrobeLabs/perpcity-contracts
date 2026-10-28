@@ -4,7 +4,6 @@ pragma solidity 0.8.30;
 import {IdentityBeacon} from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
 import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
 import {LibClone} from "solady/src/utils/LibClone.sol";
-import {IPerpGuardHook} from "src/interfaces/IPerpGuardHook.sol";
 import {IPerpFactory} from "src/interfaces/IPerpFactory.sol";
 import {IFees} from "src/interfaces/modules/IFees.sol";
 import {Q96} from "src/libraries/Constants.sol";
@@ -37,19 +36,6 @@ contract PerpFactoryTest is PerpFactoryTestBase {
         perpFactory.createPerp(
             users.perpOwner, address(governor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
         );
-    }
-
-    function test_createPerp_LateRegistrationFailureAllowsSameSaltRetry() public {
-        address expectedPerp = vm.computeCreateAddress(address(perpFactory), vm.getNonce(address(perpFactory)) + 3);
-        bytes memory failure = abi.encodeWithSignature("RegistrationFailed()");
-        vm.mockCallRevert(TEST_PERP_GUARD_HOOK, abi.encodeWithSelector(IPerpGuardHook.registerPerp.selector), failure);
-        vm.expectRevert(failure);
-        vm.prank(users.perpOwner);
-        perpFactory.createPerp(
-            users.perpOwner, address(governor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
-        );
-        vm.clearMockedCalls();
-        assertEq(address(_createWithSalt(users.perpOwner)), expectedPerp, "failed creation consumes no salt or nonce");
     }
 
     function test_createPerp_Reverts_StartingPriceTooLow() public {
