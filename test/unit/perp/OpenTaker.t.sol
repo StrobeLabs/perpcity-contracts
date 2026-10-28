@@ -201,11 +201,17 @@ contract OpenTakerTest is Base {
         uint256 id = openTaker(highFeePerp, takerParams(users.taker1, margin, TAKER_1_PERP_DELTA, type(uint256).max));
         assertEq(highFeePerp.positions(id).margin, margin - uint256(e.swap.totalFeeAmt));
         FeeFund memory afterFund = highFeePerp.feeFund();
-        assertEq(afterFund.protocolFees, fundBefore.protocolFees + e.protocolCredit);
-        assertEq(afterFund.creatorFees, fundBefore.creatorFees + e.creatorCredit);
-        assertEq(afterFund.insurance, fundBefore.insurance + e.swap.insuranceFeeAmt - e.insuranceRepay);
-        assertEq(highFeePerp.solvencyState().badDebt, before.badDebt - e.haircut - e.insuranceRepay);
-        assertEq(highFeePerp.solvencyState().totalMargin, before.totalMargin + margin - e.swap.feeFundFeeAmt);
+        FeeFund memory expectedFees = FeeFund({
+            insurance: (fundBefore.insurance + e.swap.insuranceFeeAmt - e.insuranceRepay).toUint80(),
+            creatorFees: (fundBefore.creatorFees + e.creatorCredit).toUint80(),
+            protocolFees: (fundBefore.protocolFees + e.protocolCredit).toUint80()
+        });
+        assertEq(afterFund, expectedFees);
+        SolvencyState memory expectedSolvency = SolvencyState({
+            badDebt: (before.badDebt - e.haircut - e.insuranceRepay).toUint128(),
+            totalMargin: (before.totalMargin + margin - e.swap.feeFundFeeAmt).toUint128()
+        });
+        assertEq(highFeePerp.solvencyState(), expectedSolvency);
         assertEq(USDC.balanceOf(users.taker1), takerBalance - margin);
         assertEq(USDC.balanceOf(address(highFeePerp)), perpBalance + margin);
     }
@@ -261,7 +267,7 @@ contract OpenTakerTest is Base {
         vm.prank(payer);
         uint256 posId = perp.openTaker(params);
 
-        assertEq(abi.encode(PerpMock(address(perp)).rawPhysicalCapacity()), abi.encode(physical));
+        assertEq(PerpMock(address(perp)).rawPhysicalCapacity(), physical);
         assertEq(
             perp.cumulatives().lpFeeGrowthGlobalX128,
             cumulativesBefore.lpFeeGrowthGlobalX128 + expected.lpFeeAmt.fullMulDiv(Q128, liquidity)
@@ -270,34 +276,46 @@ contract OpenTakerTest is Base {
         assertEq(perp.nextPosId(), expectedId + 1);
         assertEq(perp.positionOwner(posId), params.holder);
         Position memory actual = perp.positions(posId);
-        assertEq(actual.delta.amount0(), expected.delta.amount0());
-        assertEq(actual.delta.amount1(), expected.delta.amount1());
-        assertEq(actual.margin, params.margin - uint256(expected.totalFeeAmt));
-        assertEq(actual.lastCumlFundingX96, cumulativesBefore.fundingX96);
+        Position memory expectedPosition = Position({
+            delta: expected.delta,
+            margin: (params.margin - uint256(expected.totalFeeAmt)).toUint128(),
+            lastCumlFundingX96: cumulativesBefore.fundingX96
+        });
+        assertEq(actual, expectedPosition);
         Taker memory taker = perp.takerDetails(posId);
-        assertEq(
-            taker.lastUtilPaymentsX96,
-            params.perpDelta > 0 ? cumulativesBefore.longUtilPaymentsX96 : cumulativesBefore.shortUtilPaymentsX96
-        );
-        assertEq(
-            taker.lastReserveUtilPaymentsX96,
-            params.perpDelta > 0
-                ? cumulativesBefore.longReserveUtilPaymentsX96
-                : cumulativesBefore.shortReserveUtilPaymentsX96
-        );
-        assertEq(abi.encode(perp.openInterest()), abi.encode(oi));
-        assertEq(perp.fundingState().baseX96, fundingBefore.baseX96 + params.perpDelta * int256(Q96));
-        assertEq(perp.fundingState().makerLiquidity, fundingBefore.makerLiquidity);
-        assertEq(perp.fundingState().inventoryX96, inventoryAfter);
+        Taker memory expectedTaker;
+        if (params.perpDelta > 0) {
+            expectedTaker = Taker({
+                lastUtilPaymentsX96: cumulativesBefore.longUtilPaymentsX96,
+                lastReserveUtilPaymentsX96: cumulativesBefore.longReserveUtilPaymentsX96
+            });
+        } else {
+            expectedTaker = Taker({
+                lastUtilPaymentsX96: cumulativesBefore.shortUtilPaymentsX96,
+                lastReserveUtilPaymentsX96: cumulativesBefore.shortReserveUtilPaymentsX96
+            });
+        }
+        assertEq(taker, expectedTaker);
+        assertEq(perp.openInterest(), oi);
+        FundingState memory expectedFunding = FundingState({
+            baseX96: fundingBefore.baseX96 + params.perpDelta * int256(Q96),
+            inventoryX96: inventoryAfter,
+            makerLiquidity: fundingBefore.makerLiquidity
+        });
+        assertEq(perp.fundingState(), expectedFunding);
         assertEq(USDC.balanceOf(payer), payerBefore - params.margin);
         if (payer != params.holder) assertEq(USDC.balanceOf(params.holder), holderBefore);
         assertEq(USDC.balanceOf(address(perp)), perpBefore + params.margin);
-        assertEq(perp.solvencyState().totalMargin, solvencyBefore.totalMargin + params.margin - expected.feeFundFeeAmt);
-        assertEq(perp.solvencyState().badDebt, 0);
+        SolvencyState memory expectedSolvency;
+        expectedSolvency.totalMargin = (solvencyBefore.totalMargin + params.margin - expected.feeFundFeeAmt).toUint128();
+        assertEq(perp.solvencyState(), expectedSolvency);
         FeeFund memory fundAfter = perp.feeFund();
-        assertEq(fundAfter.protocolFees, fundBefore.protocolFees + expected.protocolFeeAmt);
-        assertEq(fundAfter.creatorFees, fundBefore.creatorFees + expected.creatorFeeAmt);
-        assertEq(fundAfter.insurance, fundBefore.insurance + expected.insuranceFeeAmt);
+        FeeFund memory expectedFees = FeeFund({
+            insurance: (fundBefore.insurance + expected.insuranceFeeAmt).toUint80(),
+            creatorFees: (fundBefore.creatorFees + expected.creatorFeeAmt).toUint80(),
+            protocolFees: (fundBefore.protocolFees + expected.protocolFeeAmt).toUint80()
+        });
+        assertEq(fundAfter, expectedFees);
         (,, uint256 priceAfter,) = perp.poolState();
         assertEq(priceAfter, expected.ammPrice);
     }

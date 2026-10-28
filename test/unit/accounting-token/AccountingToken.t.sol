@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import { Currency } from "@uniswap/v4-core/src/types/Currency.sol";
+import { CustomRevert } from "@uniswap/v4-core/src/libraries/CustomRevert.sol";
+import { Currency, CurrencyLibrary } from "@uniswap/v4-core/src/types/Currency.sol";
 import { AccountingToken } from "src/AccountingToken.sol";
+import { POOL_MANAGER } from "src/libraries/Constants.sol";
 import { Errors } from "src/libraries/Errors.sol";
 
 import { Base } from "../../Base.sol";
@@ -43,6 +45,35 @@ contract AccountingTokenTest is Base {
         vm.expectRevert(AccountingToken.TransferNotAllowed.selector);
         vm.prank(users.attacker);
         currency1.transfer(users.taker1, 1);
+    }
+
+    function test_transferFrom_Reverts_EvenWithAllowance() public {
+        vm.prank(address(POOL_MANAGER));
+        currency0.approve(users.attacker, 23);
+        vm.expectRevert(AccountingToken.TransferNotAllowed.selector);
+        vm.prank(users.attacker);
+        currency0.transferFrom(address(POOL_MANAGER), users.taker1, 1);
+    }
+
+    function test_take_Reverts_UnderlyingTransferNotAllowed() public {
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                CustomRevert.WrappedError.selector,
+                address(currency0),
+                bytes4(keccak256("transfer(address,uint256)")),
+                abi.encodeWithSelector(AccountingToken.TransferNotAllowed.selector),
+                abi.encodeWithSelector(CurrencyLibrary.ERC20TransferFailed.selector)
+            )
+        );
+        POOL_MANAGER.unlock(abi.encode(address(currency0)));
+    }
+
+    /// @dev Exercises the token's transfer restriction through V4's underlying-token payout.
+    function unlockCallback(bytes calldata data) external returns (bytes memory) {
+        require(msg.sender == address(POOL_MANAGER));
+        address token = abi.decode(data, (address));
+        POOL_MANAGER.take(Currency.wrap(token), users.attacker, 1);
+        return "";
     }
 
     // Happy paths

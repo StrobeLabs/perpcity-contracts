@@ -7,7 +7,7 @@ import { LiquidityAmounts as LiqAmts } from "@uniswap/v4-core/test/utils/Liquidi
 import { Test } from "forge-std/Test.sol";
 import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
 import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
-import { INT_Q96, Q96, Q192, E6, MIN_TICK, MAX_TICK, TICK_SPACING } from "src/libraries/Constants.sol";
+import { Q96, Q128, Q192, E6, MIN_TICK, MAX_TICK, TICK_SPACING } from "src/libraries/Constants.sol";
 import { PerpLogic } from "src/libraries/PerpLogic.sol";
 import { SignedFixedPointMathLib } from "src/libraries/SignedFixedPointMathLib.sol";
 import { Cumulatives, Maker, MakerFunding, Position, Taker } from "src/libraries/Structs.sol";
@@ -69,31 +69,114 @@ contract PerpLogicFundingMathFuzzTest is Test {
         );
     }
 
-    function testFuzz_takerFeesAccrued_FundingMatchesQ96BaseLedger(
-        int128 perpBalance,
-        int256 cumlFundingDeltaX96
+    function testFuzz_makerFundingAccrued_AllFourTermsMatchIndependentCeilings(
+        int32 base,
+        uint32 liquidity,
+        int128 fundingDelta,
+        int128 belowDelta,
+        int256 withinDelta,
+        int128 correctionDelta,
+        int24 lowerTick,
+        int24 upperTick
     )
         public
         pure
     {
-        cumlFundingDeltaX96 = bound(cumlFundingDeltaX96, -(int256(1) << 140), int256(1) << 140);
-        int256 fundingBaseX96 = int256(perpBalance) * INT_Q96;
+        fundingDelta = int128(bound(fundingDelta, -(int256(1) << 100), int256(1) << 100));
+        belowDelta = int128(bound(belowDelta, -(int256(1) << 100), int256(1) << 100));
+        withinDelta = bound(withinDelta, -(int256(1) << 200), int256(1) << 200);
+        lowerTick = int24(bound(lowerTick, MIN_TICK, MAX_TICK - 1));
+        upperTick = int24(bound(upperTick, lowerTick + 1, MAX_TICK));
+        uint160 lower = TickMath.getSqrtPriceAtTick(lowerTick);
+        uint160 upper = TickMath.getSqrtPriceAtTick(upperTick);
 
-        assertEq(
-            _takerFunding(perpBalance, cumlFundingDeltaX96), fundingBaseX96.sFullMulDiv(cumlFundingDeltaX96, Q192, true)
-        );
+        Position memory pos;
+        pos.delta = toBalanceDelta(base, 0);
+        pos.lastCumlFundingX96 = 13;
+        Maker memory maker;
+        maker.liquidity = liquidity;
+        maker.lastCumlFunding = MakerFunding(17, 19);
+        maker.lastFundingCorrectionX128 = 23;
+        Cumulatives memory cumls;
+        cumls.fundingX96 = 13 + int256(fundingDelta);
+        cumls.fundingCorrectionX128 = 23 + int256(correctionDelta);
+        MakerFunding memory current = MakerFunding(17 + int256(belowDelta), 19 + withinDelta);
+
+        int256 baseNumerator = int256(base) * fundingDelta;
+        int256 belowNumerator = int256(uint256(liquidity)) * (int256(Q192 / lower) - int256(Q192 / upper)) * belowDelta;
+        int256 withinNumerator = int256(uint256(liquidity)) * withinDelta;
+        int256 correctionNumerator = int256(uint256(liquidity)) * correctionDelta;
+        int256 expected = _ceilRatio(baseNumerator, Q96) + _ceilRatio(belowNumerator, Q192)
+            + _ceilRatio(withinNumerator, Q192) + _ceilRatio(correctionNumerator, Q128);
+        int256 actual = PerpLogic.makerFundingAccrued(cumls, pos, maker, current, lower, upper);
+        assertEq(actual, expected, "base, below, within and correction each ceil toward the payer");
+
+        // Every exact numerator fits int256 in this domain, including conversion to the common Q192 scale.
+        int256 exactNumerator =
+            baseNumerator * int256(Q96) + belowNumerator + withinNumerator + correctionNumerator * int256(1 << 64);
+        int256 directedError = actual * int256(Q192) - exactNumerator;
+        assertGe(directedError, 0, "four-term assessment cannot round toward a receiver");
+        assertLt(directedError, 4 * int256(Q192), "less than one USDC atom per independently rounded term");
+    }
+
+    /// @dev Keep the full int128 base domain: the product can exceed 256 bits while the quotient fits.
+    function testFuzz_takerFeesAccrued_FundingMatchesQ96BaseLedger(
+        int128 perpBalance,
+        int256 fundingDelta
+    )
+        public
+        pure
+    {
+        fundingDelta = bound(fundingDelta, -(int256(1) << 140), int256(1) << 140);
+        Position memory pos;
+        pos.delta = toBalanceDelta(perpBalance, 0);
+        Cumulatives memory cumls;
+        cumls.fundingX96 = fundingDelta;
+        Taker memory taker;
+        (, int256 funding,) = PerpLogic.takerFeesAccrued(cumls, taker, pos);
+        int256 fundingBaseX96 = int256(perpBalance) * int256(Q96);
+        assertEq(funding, fundingBaseX96.sFullMulDiv(fundingDelta, Q192, true));
+    }
+
+    function testFuzz_takerFeesAccrued_MatchesIndependentFundingAndUtilization(
+        int64 perpBalance,
+        int128 fundingDelta,
+        uint128 utilizationDelta
+    )
+        public
+        pure
+    {
+        fundingDelta = int128(bound(fundingDelta, -(int256(1) << 120), int256(1) << 120));
+        utilizationDelta = uint128(bound(utilizationDelta, 0, uint256(1) << 120));
+        Position memory pos;
+        pos.delta = toBalanceDelta(perpBalance, 0);
+        pos.lastCumlFundingX96 = 13;
+        Taker memory taker;
+        taker.lastUtilPaymentsX96 = 17;
+        Cumulatives memory cumls;
+        cumls.fundingX96 = 13 + int256(fundingDelta);
+        cumls.longUtilPaymentsX96 = 17 + uint256(utilizationDelta);
+        cumls.shortUtilPaymentsX96 = 17 + uint256(utilizationDelta);
+        // A wrong-side read must not be hidden by equal long and short streams.
+        if (perpBalance > 0) cumls.shortUtilPaymentsX96 += 7 * Q96;
+        else cumls.longUtilPaymentsX96 += 7 * Q96;
+
+        int256 expectedFunding = _ceilRatio(int256(perpBalance) * fundingDelta, Q96);
+        uint256 size = uint256(perpBalance < 0 ? -int256(perpBalance) : int256(perpBalance));
+        uint256 numerator = size * utilizationDelta;
+        uint256 expectedUtil = numerator / Q96 + (numerator % Q96 == 0 ? 0 : 1);
+        (int256 total, int256 actualFunding, uint256 actualUtil) = PerpLogic.takerFeesAccrued(cumls, taker, pos);
+        assertEq(actualFunding, expectedFunding, "signed funding ceiling");
+        assertEq(actualUtil, expectedUtil, "selected-side utilization ceiling");
+        assertEq(total, expectedFunding + int256(expectedUtil), "both fees assessed exactly once");
     }
 
     // Helpers
 
-    /// @dev Funding a taker settles with a zero checkpoint and no utilization accrued.
-    function _takerFunding(int128 perpBalance, int256 cumlFundingDeltaX96) internal pure returns (int256 funding) {
-        Cumulatives memory cumls;
-        cumls.fundingX96 = cumlFundingDeltaX96;
-        Taker memory taker;
-        Position memory pos;
-        pos.delta = toBalanceDelta(perpBalance, 0);
-        (, funding,) = PerpLogic.takerFeesAccrued(cumls, taker, pos);
+    /// @dev Native division truncates toward zero; only a positive remainder needs the ceiling increment.
+    function _ceilRatio(int256 numerator, uint256 denominator) internal pure returns (int256 quotient) {
+        quotient = numerator / int256(denominator);
+        if (numerator > 0 && numerator % int256(denominator) != 0) ++quotient;
     }
 }
 

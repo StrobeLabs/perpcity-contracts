@@ -150,7 +150,7 @@ contract UtilizationDefaultPerpTest is Base {
         assertGt(perp.capacity().short, 0);
         updateBeacon(INITIAL_INDEX * 1025 / 1000);
         perp.touch();
-        assertEq(abi.encode(perp.capacity()), abi.encode(Capacity(0, 0)));
+        assertEq(perp.capacity(), Capacity(0, 0));
     }
 
     function test_openMaker_CapacityIgnoresCheapFarBelowRange() public {

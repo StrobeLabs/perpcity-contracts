@@ -60,21 +60,29 @@ contract PricingTest is Defaults {
         new Pricing(users.owner, NEW_MAX_PREMIUM_RATIO);
     }
 
-    function test_setMaxPremiumRatio_UpdatesRatio() public {
-        vm.expectEmit(address(pricingModule));
-        emit Pricing.MaxPremiumRatioSet(NEW_MAX_PREMIUM_RATIO);
-
-        vm.prank(users.owner);
-        pricingModule.setMaxPremiumRatio(NEW_MAX_PREMIUM_RATIO);
-
-        assertEq(pricingModule.maxPremiumRatio(), NEW_MAX_PREMIUM_RATIO);
-    }
-
     function test_setMaxPremiumRatio_AcceptsHighestValidRatio() public {
         vm.prank(users.owner);
         pricingModule.setMaxPremiumRatio(WAD - 1);
 
         assertEq(pricingModule.maxPremiumRatio(), WAD - 1);
+    }
+
+    function test_setMaxPremiumRatio_FollowsCurrentOwner() public {
+        uint256 beforeMark = _mark(90e18, 100e18, 130e18, 100e18);
+        vm.prank(users.owner);
+        pricingModule.transferOwnership(users.perpOwner);
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        vm.prank(users.owner);
+        pricingModule.setMaxPremiumRatio(NEW_MAX_PREMIUM_RATIO);
+        assertEq(_mark(90e18, 100e18, 130e18, 100e18), beforeMark, "rejected owner changed mark");
+
+        vm.expectEmit(address(pricingModule));
+        emit Pricing.MaxPremiumRatioSet(NEW_MAX_PREMIUM_RATIO);
+        vm.prank(users.perpOwner);
+        pricingModule.setMaxPremiumRatio(NEW_MAX_PREMIUM_RATIO);
+        assertEq(pricingModule.maxPremiumRatio(), NEW_MAX_PREMIUM_RATIO);
+        assertEq(_mark(90e18, 100e18, 130e18, 100e18), _q96(120e18));
+        assertEq(_mark(90e18, 100e18, 100e18, 100e18), _q96(100e18), "zero spread changed");
     }
 
     function test_fairPrice_ZeroPremiumReturnsIndex() public view {

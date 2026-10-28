@@ -2,9 +2,19 @@
 pragma solidity 0.8.30;
 
 import { IPerp } from "src/interfaces/IPerp.sol";
-import { MAX_PROTOCOL_FEE, MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96 } from "src/libraries/Constants.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { MAX_PROTOCOL_FEE, MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, USDC } from "src/libraries/Constants.sol";
 import { Errors } from "src/libraries/Errors.sol";
-import { IBeacon, IFees, IFunding, IMarginRatios, IPriceImpact, IPricing } from "src/libraries/Structs.sol";
+import {
+    IBeacon,
+    IFees,
+    IFunding,
+    IMarginRatios,
+    IPriceImpact,
+    IPricing,
+    OpenTakerParams,
+    SwapResult
+} from "src/libraries/Structs.sol";
 import { Pricing } from "src/modules/Pricing.sol";
 import { Perp } from "src/Perp.sol";
 
@@ -12,8 +22,11 @@ import { Base } from "../../Base.sol";
 import { ConfigurableBeacon, FixedBeacon, RevertingBeacon, ToggleBeacon } from "../../mocks/Beacon.sol";
 import { FlatFees } from "../../mocks/Fees.sol";
 import { SettableFunding } from "../../mocks/Funding.sol";
+import { PerpMock } from "../../mocks/PerpMock.sol";
+import { TakerActionExpected } from "../../utils/TakerActionExpected.sol";
 
 contract AdminTest is Base {
+    using SafeTransferLib for address;
     uint24 internal constant NEW_EMA_WINDOW = 20 minutes;
     uint32 internal constant NEW_LATENCY = 48 hours;
 
@@ -142,15 +155,36 @@ contract AdminTest is Base {
         perp.touch();
     }
 
-    function test_syncProtocolFee_RefreshesNonzeroRate() public {
-        uint256 newProtocolFee = MAX_PROTOCOL_FEE;
+    function test_syncProtocolFee_ProspectiveCacheIsMarketLocalAndPreservesAccrual() public {
+        upgradeToPerpMock(perp);
+        openMaker1();
+        openTaker1();
+        assertGt(perp.feeFund().protocolFees, 0, "historical protocol claim exists");
         vm.prank(users.owner);
-        protocolFeeManager.setProtocolFee(newProtocolFee);
+        protocolFeeManager.setProtocolFee(MAX_PROTOCOL_FEE);
+        assertEq(perp.protocolFee(), PROTOCOL_FEE, "manager update cannot reprice an existing cache");
+        _assertCachedProtocolFeeExecution(perp, PROTOCOL_FEE);
 
+        Perp fresh = createPerp(modules);
+        openMaker(fresh, maker1Params());
+        assertEq(
+            address(fresh.protocolFeeManager()), address(protocolFeeManager), "market uses the factory's fee manager"
+        );
+        assertEq(fresh.protocolFee(), MAX_PROTOCOL_FEE, "new market caches the manager's current fee");
+        _assertCachedProtocolFeeExecution(fresh, uint24(MAX_PROTOCOL_FEE));
+
+        skip(1 hours);
+        assertGt(perp.previewPosition(posIds.taker1).pendingUtil, 0, "position has pending utilization before sync");
+        bytes32 before = _protocolSyncState();
         vm.expectEmit(address(perp));
-        emit IPerp.ProtocolFeeSynced(newProtocolFee);
+        emit IPerp.ProtocolFeeSynced(MAX_PROTOCOL_FEE);
+        vm.prank(users.taker2);
         perp.syncProtocolFee();
-        assertEq(perp.protocolFee(), newProtocolFee, "cached protocol fee");
+        assertEq(perp.protocolFee(), MAX_PROTOCOL_FEE);
+        assertEq(_protocolSyncState(), before, "sync only changes the prospective fee cache");
+        perp.syncProtocolFee();
+        assertEq(_protocolSyncState(), before, "repeated sync cannot settle or rewrite history");
+        _assertCachedProtocolFeeExecution(perp, uint24(MAX_PROTOCOL_FEE));
     }
 
     function test_setPricingModule() public {
@@ -295,6 +329,44 @@ contract AdminTest is Base {
     }
 
     // Helpers
+
+    function _assertCachedProtocolFeeExecution(Perp market, uint24 rate) internal {
+        int256 amount = TAKER_1_PERP_DELTA / 4;
+        SwapResult memory expected =
+            TakerActionExpected.swap(market, amount, MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER, rate);
+        uint256 previousClaim = market.feeFund().protocolFees;
+        OpenTakerParams memory params = taker1Params();
+        params.perpDelta = amount;
+        vm.expectEmit(address(market));
+        emit IPerp.TakerOpened(market.nextPosId(), users.taker1, params.margin, expected, 0);
+        uint256 id = openTaker(market, params);
+        assertEq(market.feeFund().protocolFees, previousClaim + expected.protocolFeeAmt);
+        assertEq(market.positions(id).margin, params.margin - uint256(expected.totalFeeAmt));
+    }
+
+    function _protocolSyncState() internal view returns (bytes32) {
+        bytes memory positions;
+        for (uint256 id = 1; id < perp.nextPosId(); ++id) {
+            positions = abi.encode(
+                positions, perp.positionOwner(id), perp.positions(id), perp.makerDetails(id), perp.takerDetails(id)
+            );
+        }
+        return keccak256(
+            abi.encode(
+                perp.cumulatives(),
+                perp.rates(),
+                PerpMock(address(perp)).emas(),
+                perp.utilizationBand(),
+                perp.capacity(),
+                perp.openInterest(),
+                perp.fundingState(),
+                perp.solvencyState(),
+                perp.feeFund(),
+                USDC.balanceOf(address(perp)),
+                positions
+            )
+        );
+    }
 
     function _installToggleBeacon(uint256 index) internal returns (ToggleBeacon beacon) {
         beacon = new ToggleBeacon(index);

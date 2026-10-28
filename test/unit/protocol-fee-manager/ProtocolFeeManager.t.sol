@@ -54,4 +54,25 @@ contract ProtocolFeeManagerTest is Defaults {
         assertTrue(protocolFeeManager.canCollectProtocolFees(users.owner));
         assertFalse(protocolFeeManager.canCollectProtocolFees(users.attacker));
     }
+
+    function test_ownerTransition_MovesConfigurationAndCollectionAuthorityTogether() public {
+        vm.prank(users.owner);
+        protocolFeeManager.setProtocolFee(VALID_NEW_PROTOCOL_FEE);
+        vm.prank(users.owner);
+        protocolFeeManager.transferOwnership(users.perpOwner);
+        assertEq(protocolFeeManager.protocolFee(), VALID_NEW_PROTOCOL_FEE, "ownership changed configured fee");
+        assertFalse(protocolFeeManager.canCollectProtocolFees(users.owner), "former owner retains collection authority");
+        assertTrue(protocolFeeManager.canCollectProtocolFees(users.perpOwner), "current owner cannot collect");
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        vm.prank(users.owner);
+        protocolFeeManager.setProtocolFee(0);
+        assertEq(protocolFeeManager.protocolFee(), VALID_NEW_PROTOCOL_FEE, "rejected update changed fee");
+        vm.expectRevert(IProtocolFeeManager.ProtocolFeeTooHigh.selector);
+        vm.prank(users.perpOwner);
+        protocolFeeManager.setProtocolFee(MAX_PROTOCOL_FEE + 1);
+        assertEq(protocolFeeManager.protocolFee(), VALID_NEW_PROTOCOL_FEE, "invalid current-owner update changed fee");
+        vm.prank(users.perpOwner);
+        protocolFeeManager.setProtocolFee(0);
+        assertEq(protocolFeeManager.protocolFee(), 0);
+    }
 }

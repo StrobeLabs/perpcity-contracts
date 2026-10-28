@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+// Compiles the token artifact loaded by deployCodeTo.
+import { TestnetUSDC } from "../../utils/TestnetUSDC.sol"; // solhint-disable-line no-unused-import
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
+
+import { Assertions } from "../../utils/Assertions.sol";
+import { Defaults } from "../../utils/Defaults.sol";
+import { PerpLogic } from "src/libraries/PerpLogic.sol";
+import { PerpStorage, SolvencyState, WithdrawalConfig } from "src/libraries/Structs.sol";
+import { USDC } from "src/libraries/Constants.sol";
 import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
 import { IPerp } from "src/interfaces/IPerp.sol";
-import { USDC } from "src/libraries/Constants.sol";
-import { PerpLogic } from "src/libraries/PerpLogic.sol";
-import { PerpStorage, SolvencyState } from "src/libraries/Structs.sol";
-import { Defaults } from "./../../utils/Defaults.sol";
-// Compiles the token artifact loaded by deployCodeTo.
-import { TestnetUSDC } from "./../../utils/TestnetUSDC.sol"; // solhint-disable-line no-unused-import
+import { WithdrawalController } from "src/WithdrawalController.sol";
 
 /// @dev Minimal harness exposing the internal `PerpLogic.transferMargin` over a controllable
 /// `PerpStorage`, so payout socialization against `totalMargin` can be exercised for arbitrary
@@ -26,6 +30,10 @@ contract TransferMarginSolvencyHarness {
         return s.solvencyState;
     }
 
+    function setWithdrawalController(address controller) external {
+        s.withdrawalController = controller;
+    }
+
     function transferMargin(int128 marginDelta, address to) external {
         PerpLogic.transferMargin(s, marginDelta, to);
     }
@@ -33,7 +41,9 @@ contract TransferMarginSolvencyHarness {
 
 /// @dev Maker/taker margin changes, liquidations, backstops and closes use transferMargin for USDC routing.
 /// This suite owns deposit/payout socialization; entry-point suites assert their own amounts and recipients.
-contract TransferMarginSolvencyTest is Defaults {
+contract TransferMarginSolvencyTest is Defaults, Assertions {
+    using SafeCastLib for *;
+
     TransferMarginSolvencyHarness internal harness;
 
     function setUp() public {
@@ -67,8 +77,7 @@ contract TransferMarginSolvencyTest is Defaults {
 
         harness.transferMargin(0, users.taker1);
 
-        assertEq(harness.solvencyState().totalMargin, 100e6);
-        assertEq(harness.solvencyState().badDebt, 50e6);
+        assertEq(harness.solvencyState(), SolvencyState(50e6, 100e6));
         assertEq(SafeTransferLib.balanceOf(USDC, users.taker1), 0);
     }
 
@@ -102,10 +111,102 @@ contract TransferMarginSolvencyTest is Defaults {
 
         assertEq(SafeTransferLib.balanceOf(USDC, users.taker1), 10e6 - haircut, "recipient paid net of haircut");
         SolvencyState memory solvency = harness.solvencyState();
-        assertEq(solvency.badDebt, 50e6 - haircut, "haircut extinguished bad debt");
-        assertEq(solvency.totalMargin, 100e6 - (10e6 - haircut), "margin debited by paid amount only");
+        SolvencyState memory expectedSolvency = SolvencyState({
+            badDebt: (50e6 - haircut).toUint128(),
+            totalMargin: (100e6 - (10e6 - haircut)).toUint128()
+        });
+        assertEq(solvency, expectedSolvency);
 
         // conservation: requested amount = paid out + bad debt extinguished
         assertEq(uint256(10e6), (10e6 - haircut) + (50e6 - solvency.badDebt));
+    }
+
+    function test_transferMargin_SplitRecognizedDebtCannotIncreaseCashPayout() public {
+        _assertSplitPayouts(false);
+    }
+
+    function test_transferMargin_SplitRecognizedDebtCannotIncreaseFundedEscrow() public {
+        _assertSplitPayouts(true);
+    }
+
+    // Helpers
+
+    /// @dev The combined claim pays 40 USDC atoms. Two claims pay 39 because each payout rounds its haircut up.
+    /// Both paths start with recognized debt.
+    function _assertSplitPayouts(bool queue) internal {
+        harness.seed(50, 100);
+        deal(USDC, address(harness), 100);
+        WithdrawalController escrow;
+        if (queue) {
+            escrow = new WithdrawalController();
+            vm.label(address(escrow), "solvencyController");
+            escrow.initialize(
+                address(harness), WithdrawalConfig({ capacity: 0, refillPerSecond: 0, challengeWindow: 1 days })
+            );
+            harness.setWithdrawalController(address(escrow));
+        }
+        uint256 snapshot = vm.snapshotState();
+        uint256 combinedPayout = _payoutAgainstReference(60, 100, 50, escrow);
+        uint256 combinedRetiredDebt = 50 - harness.solvencyState().badDebt;
+        assertEq(combinedPayout, 40);
+
+        assertTrue(vm.revertToState(snapshot));
+        uint256 firstPayout = _payoutAgainstReference(7, 100, 50, escrow);
+        uint256 splitPayout =
+            firstPayout + _payoutAgainstReference(53, 100 - firstPayout, 50 - (7 - firstPayout), escrow);
+        SolvencyState memory finalState = harness.solvencyState();
+        uint256 splitRetiredDebt = 50 - finalState.badDebt;
+        assertEq(splitPayout, 39, "each leg rounds its evolving recognized-debt share upward");
+        assertLe(splitPayout, combinedPayout);
+        assertGe(splitRetiredDebt, combinedRetiredDebt);
+        assertEq(splitPayout + splitRetiredDebt, 60, "gross claim partitions into payment and retired debt");
+        assertEq(finalState.totalMargin, 100 - splitPayout);
+        assertEq(SafeTransferLib.balanceOf(USDC, address(harness)), 100 - splitPayout);
+        if (queue) {
+            assertEq(escrow.totalReserved(), splitPayout);
+            assertEq(SafeTransferLib.balanceOf(USDC, address(escrow)), splitPayout);
+            assertEq(SafeTransferLib.balanceOf(USDC, users.taker1), 0);
+            vm.warp(block.timestamp + 1 days);
+            escrow.release(1);
+            escrow.release(2);
+            assertEq(escrow.totalReserved(), 0);
+            assertEq(SafeTransferLib.balanceOf(USDC, address(escrow)), 0);
+        }
+        assertEq(SafeTransferLib.balanceOf(USDC, users.taker1), splitPayout);
+        assertEq(harness.solvencyState(), finalState, "release does not recognize debt twice");
+    }
+
+    function _payoutAgainstReference(
+        uint128 gross,
+        uint256 margin,
+        uint256 debt,
+        WithdrawalController escrow
+    )
+        internal
+        returns (uint256 payout)
+    {
+        uint256 numerator = uint256(gross) * debt;
+        uint256 denominator = margin + debt;
+        uint256 haircut = numerator / denominator + (numerator % denominator == 0 ? 0 : 1);
+        if (haircut > debt) haircut = debt;
+        payout = gross - haircut;
+        uint256 walletBefore = SafeTransferLib.balanceOf(USDC, users.taker1);
+        uint256 custodyBefore = SafeTransferLib.balanceOf(USDC, address(harness));
+        uint256 claimId = address(escrow) == address(0) ? 0 : escrow.nextClaimId();
+        vm.expectEmit(address(harness));
+        emit IPerp.LossSocialized(gross, haircut, uint128(debt - haircut));
+        vm.expectEmit(address(harness));
+        emit IPerp.MarginTransferred(-int128(gross), uint128(margin - payout));
+        harness.transferMargin(-int128(gross), users.taker1);
+        SolvencyState memory expectedSolvency =
+            SolvencyState({ badDebt: (debt - haircut).toUint128(), totalMargin: (margin - payout).toUint128() });
+        assertEq(harness.solvencyState(), expectedSolvency);
+        assertEq(SafeTransferLib.balanceOf(USDC, address(harness)), custodyBefore - payout);
+        if (claimId == 0) {
+            assertEq(SafeTransferLib.balanceOf(USDC, users.taker1), walletBefore + payout);
+        } else {
+            assertPendingClaim(escrow, claimId, uint128(payout), users.taker1);
+            assertEq(SafeTransferLib.balanceOf(USDC, users.taker1), walletBefore);
+        }
     }
 }

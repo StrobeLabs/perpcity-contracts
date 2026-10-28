@@ -64,6 +64,9 @@ contract ClaimSurplusTest is Base {
         assertGt(feeFund.insurance, 0);
         assertGt(feeFund.creatorFees, 0);
         assertGt(feeFund.protocolFees, 0);
+        uint256 newCap = perp.accountedTvl() / 2;
+        vm.prank(users.perpOwner);
+        perp.lowerTvlCap(newCap);
         _assertClaim(1000e6);
     }
 
@@ -80,7 +83,12 @@ contract ClaimSurplusTest is Base {
     function _assertClaim(uint256 amount) internal {
         uint256 accountedBefore = perp.accountedTvl();
         uint256 recipientBefore = USDC.balanceOf(users.feeRecipient);
+        bytes memory booksBefore = abi.encode(perp.solvencyState(), perp.feeFund());
+        uint256 nextClaimBefore = controller.nextClaimId();
+        uint256 reservedBefore = controller.totalReserved();
+        uint256 escrowBefore = USDC.balanceOf(address(controller));
         _gift(amount);
+        assertEq(perp.accountedTvl(), accountedBefore, "unsolicited USDC is not an accounted claim");
         vm.expectEmit(address(perp));
         emit IPerp.SurplusRecovered(users.feeRecipient, amount);
         vm.prank(address(governor));
@@ -88,5 +96,9 @@ contract ClaimSurplusTest is Base {
         assertEq(USDC.balanceOf(users.feeRecipient), recipientBefore + amount);
         assertEq(USDC.balanceOf(address(perp)), accountedBefore);
         assertEq(perp.accountedTvl(), accountedBefore);
+        assertEq(abi.encode(perp.solvencyState(), perp.feeFund()), booksBefore);
+        assertEq(controller.nextClaimId(), nextClaimBefore);
+        assertEq(controller.totalReserved(), reservedBefore);
+        assertEq(USDC.balanceOf(address(controller)), escrowBefore);
     }
 }

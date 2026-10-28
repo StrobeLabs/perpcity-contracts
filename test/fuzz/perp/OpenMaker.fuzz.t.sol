@@ -44,21 +44,21 @@ contract OpenMakerFuzzTest is BaseFuzz {
 
         assertEq(posId, expectedId);
         assertEq(perp.nextPosId(), expectedId + 1);
-        assertEq(abi.encode(perp.positions(posId)), abi.encode(expectedPosition));
+        assertEq(perp.positions(posId), expectedPosition);
         FundingState memory fs = perp.fundingState();
-        assertEq(fs.baseX96, int256(expectedPosition.delta.amount0()) * int256(Q96));
-        assertEq(fs.inventoryX96, int256(uint256(liquidity)) * (int256(Q192 / clamped) - int256(Q192 / sqrtUpper)));
-        assertEq(fs.makerLiquidity, liquidity);
+        FundingState memory expectedFunding = FundingState({
+            baseX96: int256(expectedPosition.delta.amount0()) * int256(Q96),
+            inventoryX96: int256(uint256(liquidity)) * (int256(Q192 / clamped) - int256(Q192 / sqrtUpper)),
+            makerLiquidity: liquidity
+        });
+        assertEq(fs, expectedFunding);
         assertEq(perp.solvencyState().totalMargin, margin);
         assertEq(perp.positionOwner(posId), holder, "position owner must be the holder");
-        Maker memory m = perp.makerDetails(posId);
-        assertEq(m.tickLower, tickLower);
-        assertEq(m.tickUpper, tickUpper);
-        assertEq(m.liquidity, liquidity);
-        assertEq(m.lastLpFeeGrowthInsideX128, 0);
-        assertEq(m.lastCumlFunding.belowX96, 0);
-        assertEq(m.lastCumlFunding.withinInventoryX192, 0);
-        assertEq(m.lastFundingCorrectionX128, 0);
+        Maker memory expectedMaker;
+        expectedMaker.tickLower = tickLower;
+        expectedMaker.tickUpper = tickUpper;
+        expectedMaker.liquidity = liquidity;
+        assertEq(perp.makerDetails(posId), expectedMaker);
         assertEq(USDC.balanceOf(users.maker1), balanceBefore - margin, "opener funds the holder's position");
         assertEq(USDC.balanceOf(address(perp)), margin);
     }

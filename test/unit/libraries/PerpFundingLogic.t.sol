@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import { Test } from "forge-std/Test.sol";
+import { Assertions } from "../../utils/Assertions.sol";
+
+import { Test, stdError } from "forge-std/Test.sol";
 import { Q96, Q128, Q192 } from "src/libraries/Constants.sol";
 import { PerpFundingLogic } from "src/libraries/PerpFundingLogic.sol";
 import { Cumulatives, FundingState } from "src/libraries/Structs.sol";
@@ -9,7 +11,7 @@ import { Cumulatives, FundingState } from "src/libraries/Structs.sol";
 /// @dev Maker actions book liquidity; taker actions book base and swaps book inventory changes.
 /// accrue (also reached by touch and module setters) reconciles their funding exposure.
 /// Arithmetic belongs here; entry-point tests assert their own ledger deltas and settlements.
-contract PerpFundingLogicTest is Test {
+contract PerpFundingLogicTest is Test, Assertions {
     FundingState internal state;
 
     // Happy paths
@@ -69,11 +71,26 @@ contract PerpFundingLogicTest is Test {
         assertEq(remainder.fundingCorrectionX128, 1);
     }
 
+    function test_accrue_ZeroMakerLiquidityRequiresMatchedExposure() public {
+        Cumulatives memory cumls = this.accrueWithoutMakers(0);
+        assertEq(cumls.fundingX96, -int256(Q96));
+        assertEq(cumls.fundingDivSqrtPX192, -int256(Q192 / 2));
+        assertEq(cumls.fundingCorrectionX128, 0);
+
+        vm.expectRevert(stdError.assertionError);
+        this.accrueWithoutMakers(1);
+        vm.expectRevert(stdError.assertionError);
+        this.accrueWithoutMakers(-1);
+    }
+
     // Helpers
 
+    /// @dev Exposes accrual as an external call so expectRevert can catch the zero-liquidity panic.
+    function accrueWithoutMakers(int256 exposureX96) external pure returns (Cumulatives memory cumls) {
+        PerpFundingLogic.accrue(FundingState(exposureX96, 0, 0), cumls, -int256(Q96), uint160(2 * Q96));
+    }
+
     function _assertState(int256 base, int256 inventory, uint256 liquidity) internal view {
-        assertEq(state.baseX96, base);
-        assertEq(state.inventoryX96, inventory);
-        assertEq(state.makerLiquidity, liquidity);
+        assertEq(state, FundingState(base, inventory, liquidity));
     }
 }

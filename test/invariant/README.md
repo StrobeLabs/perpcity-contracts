@@ -2,7 +2,9 @@
 
 1. Solvency: usdc.balanceOf(perp) $`\ge`$ totalMargin + insurance + creatorFees + protocolFees, up to fee rounding dust
 
-2. accountedTvl $`\le`$ tvlCap, up to the same fee rounding dust
+2. A deposit or donation with a positive amount must satisfy accountedTvl + amount $`\le`$ tvlCap, using the TVL before
+   the transfer. This check has no rounding allowance. Administrators may lower the cap below existing TVL. Users can
+   still withdraw above the cap.
 
 3. Economic capacity matches current maker liquidity clipped to the cached strict band; it is not an OI limit.
 

@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import { Assertions } from "../../utils/Assertions.sol";
+
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
+
 import { Test } from "forge-std/Test.sol";
 import { PerpAmmLogic } from "src/libraries/PerpAmmLogic.sol";
 import { PerpLogic } from "src/libraries/PerpLogic.sol";
@@ -42,7 +46,9 @@ contract SwapFeeSolvencyHarness {
     }
 }
 
-contract SwapFeeSolvencyTest is Test {
+contract SwapFeeSolvencyTest is Test, Assertions {
+    using SafeCastLib for *;
+
     // 0.1% protocol, 0.2% creator, 0.3% insurance fee rates on a $100 volume
     uint256 internal constant VOLUME = 100e6;
     uint256 internal constant PROTOCOL_FEE_RATE = 1000;
@@ -70,9 +76,12 @@ contract SwapFeeSolvencyTest is Test {
         assertEq(sr.feeFundFeeAmt, NOMINAL_FEES, "net equals nominal when no bad debt");
         assertEq(harness.solvencyState().totalMargin, 1000e6 - NOMINAL_FEES);
         FeeFund memory feeFund = harness.feeFund();
-        assertEq(feeFund.protocolFees, PROTOCOL_FEES);
-        assertEq(feeFund.creatorFees, CREATOR_FEES);
-        assertEq(feeFund.insurance, INSURANCE_FEES);
+        FeeFund memory expectedFees = FeeFund({
+            insurance: INSURANCE_FEES.toUint80(),
+            creatorFees: CREATOR_FEES.toUint80(),
+            protocolFees: PROTOCOL_FEES.toUint80()
+        });
+        assertEq(feeFund, expectedFees);
     }
 
     function test_accrueSwapFees_BadDebt_DebitsOnlyLiveClaims() public {
@@ -83,13 +92,10 @@ contract SwapFeeSolvencyTest is Test {
         // insurance (3e5): fully consumed by debt repayment
         assertEq(sr.feeFundFeeAmt, 2e5, "only the post-repayment portion is a live claim");
         FeeFund memory feeFund = harness.feeFund();
-        assertEq(feeFund.protocolFees, 66_666); // floor(2e5 * 1e5 / 3e5)
-        assertEq(feeFund.creatorFees, 133_334);
-        assertEq(feeFund.insurance, 0);
+        assertEq(feeFund, FeeFund(0, 133_334, 66_666)); // floor(2e5 * 1e5 / 3e5)
 
         SolvencyState memory solvency = harness.solvencyState();
-        assertEq(solvency.badDebt, 50e6 - 4e5, "diverted fees repaid bad debt");
-        assertEq(solvency.totalMargin, 100e6 - 2e5, "margin debited by live claims only");
+        assertEq(solvency, SolvencyState(50e6 - 4e5, 100e6 - 2e5));
 
         // conservation: nominal fees = live claims + bad debt repaid
         assertEq(sr.feeFundFeeAmt + 4e5, NOMINAL_FEES);
@@ -105,7 +111,8 @@ contract SwapFeeSolvencyTest is Test {
 
         assertEq(sr.feeFundFeeAmt, 0, "all fees diverted to bad debt");
         SolvencyState memory solvency = harness.solvencyState();
-        assertEq(solvency.totalMargin, 1000, "margin untouched, not wrapped");
-        assertEq(solvency.badDebt, 1e12 - NOMINAL_FEES);
+        SolvencyState memory expectedSolvency =
+            SolvencyState({ badDebt: (1e12 - NOMINAL_FEES).toUint128(), totalMargin: 1000 });
+        assertEq(solvency, expectedSolvency, "margin untouched, not wrapped");
     }
 }

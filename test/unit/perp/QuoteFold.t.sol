@@ -1,36 +1,45 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
+
 import { SqrtPriceMath } from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
-import { BalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import { Vm } from "forge-std/Vm.sol";
+import { toBalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
 import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
 import { IPerp } from "src/interfaces/IPerp.sol";
 import { IFees } from "src/interfaces/modules/IFees.sol";
-import { E6, Q96, USDC } from "src/libraries/Constants.sol";
+import { E6, Q96, USDC, WAD } from "src/libraries/Constants.sol";
 import { Errors } from "src/libraries/Errors.sol";
 import {
     AdjustTakerParams,
     Cumulatives,
+    FeeFund,
     Modules,
+    OpenInterest,
     Position,
     PositionPreview,
     PricePair,
+    SolvencyState,
     SwapResult,
     Taker
 } from "src/libraries/Structs.sol";
 import { PriceImpact } from "src/modules/PriceImpact.sol";
 import { Perp } from "src/Perp.sol";
-import { Base } from "./../../Base.sol";
-import { FlatFees } from "./../../mocks/Fees.sol";
-import { FlatMarginRatios } from "./../../mocks/MarginRatios.sol";
-import { TakerActionExpected } from "./../../utils/TakerActionExpected.sol";
+
+import { Base } from "../../Base.sol";
+import { TakerActionExpected } from "../../utils/TakerActionExpected.sol";
+import { PoolPriceBeacon } from "../../mocks/Beacon.sol";
+import { FlatFees, SnapshotFees } from "../../mocks/Fees.sol";
+import { FlatMarginRatios } from "../../mocks/MarginRatios.sol";
+import { PerpMock } from "../../mocks/PerpMock.sol";
+import { SpotIndexPricing } from "../../mocks/Pricing.sol";
 
 /// @dev A taker adjustment cannot net a loss against a fill that beats the mark. A flip settles as close-then-open on
 /// the same posId; an increase, partial reduce, or partial liquidation moves the loss such a fill could hide from the
 /// quote leg into margin (QuoteFolded), leaving equity unchanged.
 contract QuoteFoldTest is Base {
+    using SafeCastLib for *;
     using FixedPointMathLib for uint256;
     using SafeTransferLib for address;
 
@@ -40,11 +49,25 @@ contract QuoteFoldTest is Base {
         int256 funding;
         uint256 utilization;
         int256 base;
-        bytes oi;
-        bytes fees;
-        bytes solvency;
+        OpenInterest oi;
+        FeeFund fees;
+        SolvencyState solvency;
         uint256 perpBalance;
         uint256 holderBalance;
+    }
+
+    struct FrozenFlipExpected {
+        Position oldPosition;
+        Position position;
+        PositionPreview preview;
+        PricePair emas;
+        SwapResult swap;
+        FeeFund funds;
+        SolvencyState solvency;
+        uint24[3] rates;
+        int256 cash;
+        uint256 marketBalance;
+        uint256 walletBalance;
     }
 
     int256 internal constant SIZE = 10e6;
@@ -82,24 +105,6 @@ contract QuoteFoldTest is Base {
         );
     }
 
-    /// @dev maxTotalFee and amt1Limit bound both swaps of a flip together, as they bound one swap.
-    function test_adjustTaker_Reverts_FlipLimitsSpanBothSwaps() public {
-        Perp taxed = _createWideRangePerp(new FlatFees(0, 0, 0.02e6, 0, 0, 0));
-        uint256 posId = openTaker(taxed, takerParams(users.taker2, 400e6, -SIZE, type(uint256).max));
-        uint256 snap = vm.snapshotState();
-        vm.recordLogs();
-        _adjust(taxed, users.taker2, posId, 0, 2 * SIZE);
-        SwapResult memory sr = _recordedSwap(vm.getRecordedLogs(), posId);
-        vm.revertToState(snap);
-
-        AdjustTakerParams memory p = adjustTakerParams(posId, 0, 2 * SIZE);
-        p.maxTotalFee = uint256(sr.totalFeeAmt) - 1;
-        _expectAdjustRevert(taxed, users.taker2, p, Errors.MaxTotalFeeExceeded.selector);
-        p.maxTotalFee = type(uint256).max;
-        p.amt1Limit = uint256(-int256(sr.delta.amount1())) - 1;
-        _expectAdjustRevert(taxed, users.taker2, p, Errors.MaxAmtExceeded.selector);
-    }
-
     // Happy paths
 
     /// @dev The issue's case: closing the short realizes a loss while buying is still below the mark. The flip needs
@@ -114,16 +119,134 @@ contract QuoteFoldTest is Base {
     /// @dev A realized gain on the closed leg backs the new one, as it would after a close, with fees charged per swap
     /// and funding accrued: a flip is never stricter than close-then-open either.
     function test_adjustTaker_Flip_SettlesAsCloseThenOpen_GainFeesFunding() public {
-        Perp taxed = _createWideRangePerp(new FlatFees(0.001e6, 0.001e6, 0.005e6, 0, 0, 0));
+        Perp taxed = _createWideRangePerp(new FlatFees(0.001e6, 0.001e6, 0.005e6, 0.01e18, 0.02e18, 0));
         uint256 posId = openTaker(taxed, takerParams(users.taker2, 60e6, -SIZE, type(uint256).max));
         updateBeacon(INITIAL_INDEX * 95 / 100);
         _movePool(taxed, INITIAL_INDEX * 94 / 100);
         vm.warp(block.timestamp + 1 hours);
+        assertGt(taxed.previewPosition(posId).pendingUtil, 0, "old short interval must be payable");
         assertGt(
             _assertFlipIsCloseThenOpen(taxed, users.taker2, posId, SIZE * 4 / 10, 20_142_693),
             0,
             "closed leg must realize a gain"
         );
+    }
+
+    function test_adjustTaker_Flip_FreezesEconomicInputsAcrossMovingPool() public {
+        SnapshotFees snapshotFees = new SnapshotFees();
+        vm.label(address(snapshotFees), "SnapshotFees");
+        Perp target = _createWideRangePerp(snapshotFees);
+        upgradeToPerpMock(target);
+        {
+            PoolPriceBeacon beacon = new PoolPriceBeacon(IPerp(address(target)));
+            SpotIndexPricing pricingModule = new SpotIndexPricing();
+            vm.label(address(beacon), "PoolPriceBeacon");
+            vm.label(address(pricingModule), "SpotIndexPricing");
+            vm.startPrank(address(governor));
+            target.setBeacon(beacon);
+            target.setPricingModule(pricingModule);
+            vm.stopPrank();
+        }
+        uint256 id = openTaker(target, takerParams(users.taker2, 200e6, -SIZE, type(uint256).max));
+        skip(1 hours);
+        FrozenFlipExpected memory e;
+        e.oldPosition = target.positions(id);
+        e.preview = target.previewPosition(id);
+        e.funds = target.feeFund();
+        e.solvency = target.solvencyState();
+        e.marketBalance = USDC.balanceOf(address(target));
+        e.walletBalance = USDC.balanceOf(users.taker2);
+        (,, uint256 spot,) = target.poolState();
+        assertEq(e.preview.markPrice, spot);
+        uint256 snapshot = vm.snapshotState();
+        {
+            PricePair memory oldEmas = PerpMock(address(target)).emas();
+            uint256 alpha = uint256(
+                FixedPointMathLib.expWad(
+                    -int256((block.timestamp - target.rates().lastTouch) * WAD / target.emaWindow())
+                )
+            );
+            e.emas = PricePair(
+                uint128((oldEmas.ammPrice * alpha + spot * (WAD - alpha)) / WAD),
+                uint128((oldEmas.index * alpha + spot * (WAD - alpha)) / WAD)
+            );
+            e.rates = [
+                uint24(spot * 1000 / Q96),
+                uint24(spot * 1000 / Q96),
+                uint24((uint256(e.emas.ammPrice) + e.emas.index) / 2 * 1000 / Q96)
+            ];
+            SwapResult memory closeSr = TakerActionExpected.swap(
+                target, SIZE, WIDE_TICK_LOWER, WIDE_TICK_UPPER, 0, e.rates[0], e.rates[1], e.rates[2]
+            );
+            AdjustTakerParams memory closeParams = adjustTakerParams(id, 0, SIZE);
+            closeParams.maxTotalFee = uint256(closeSr.totalFeeAmt);
+            vm.prank(users.taker2);
+            target.adjustTaker(closeParams);
+            (,, uint256 middle,) = target.poolState();
+            assertEq(middle, closeSr.ammPrice);
+            assertNotEq(middle, spot, "the first leg moves the pool and live oracle");
+            assertNotEq(middle * 1000 / Q96, uint256(e.rates[0]), "a fresh spot quote changes fees");
+            uint256 middleEma = ((uint256(oldEmas.ammPrice) + oldEmas.index) * alpha / 2 + middle * (WAD - alpha)) / WAD;
+            assertNotEq(middleEma * 1000 / Q96, uint256(e.rates[2]), "recomputing EMAs changes fees");
+            SwapResult memory openSr = TakerActionExpected.swap(
+                target, SIZE * 4 / 10, WIDE_TICK_LOWER, WIDE_TICK_UPPER, 0, e.rates[0], e.rates[1], e.rates[2]
+            );
+            assertNotEq(openSr.ammPrice, middle, "the second leg advances the pool again");
+            int256 pnl = int256(SIZE * 4 / 10) * int256(spot) / int256(Q96) + openSr.delta.amount1();
+            assertLt(pnl, 0);
+            uint256 margin =
+                uint256(SIZE * 4 / 10).fullMulDiv(spot, Q96).fullMulDivUp(TAKER_INIT_RATIO, E6) + uint256(-pnl);
+            e.position = Position(
+                toBalanceDelta(int128(SIZE * 4 / 10), openSr.delta.amount1()),
+                uint128(margin),
+                target.cumulatives().fundingX96
+            );
+            int256 fold = int256(e.oldPosition.delta.amount1()) + closeSr.delta.amount1();
+            e.swap = _sumSwaps(closeSr, openSr);
+            e.cash = int256(margin) - e.preview.settledMargin + e.swap.totalFeeAmt - fold;
+        }
+        vm.revertToState(snapshot);
+        AdjustTakerParams memory p = adjustTakerParams(id, int128(e.cash), SIZE * 14 / 10);
+        p.amt1Limit = uint256(-int256(e.swap.delta.amount1()));
+        p.maxTotalFee = uint256(e.swap.totalFeeAmt) - 1;
+        _expectAdjustRevert(target, users.taker2, p, Errors.MaxTotalFeeExceeded.selector);
+        p.maxTotalFee++;
+        p.amt1Limit--;
+        _expectAdjustRevert(target, users.taker2, p, Errors.MaxAmtExceeded.selector);
+        p.amt1Limit++;
+        p.marginDelta--;
+        _expectAdjustRevert(target, users.taker2, p, Errors.MarginRatioTooLow.selector);
+        p.marginDelta++;
+        vm.expectEmit(address(target));
+        emit IPerp.TakerAdjusted(
+            id,
+            users.taker2,
+            p.marginDelta,
+            e.swap,
+            e.preview.pendingFunding,
+            e.preview.pendingUtil,
+            e.position.delta,
+            e.position.margin,
+            e.position.lastCumlFundingX96
+        );
+        vm.prank(users.taker2);
+        target.adjustTaker(p);
+        assertEq(target.positions(id), e.position);
+        assertEq(PerpMock(address(target)).emas(), e.emas);
+        assertEq(target.rates().lastMark, FixedPointMathLib.avg(e.swap.ammPrice, e.preview.markPrice));
+        FeeFund memory expectedFees = FeeFund({
+            insurance: (e.funds.insurance + e.swap.insuranceFeeAmt).toUint80(),
+            creatorFees: (e.funds.creatorFees + e.swap.creatorFeeAmt).toUint80(),
+            protocolFees: e.funds.protocolFees
+        });
+        assertEq(target.feeFund(), expectedFees);
+        assertEq(int256(USDC.balanceOf(address(target))), int256(e.marketBalance) + e.cash);
+        assertEq(int256(USDC.balanceOf(users.taker2)), int256(e.walletBalance) - e.cash);
+        assertEq(
+            int256(uint256(target.solvencyState().totalMargin)),
+            int256(uint256(e.solvency.totalMargin)) + e.cash - int256(e.swap.feeFundFeeAmt)
+        );
+        _assertFlipCheckpoints(target, id, SIZE * 4 / 10);
     }
 
     /// @dev The issue's same-side case: an add filled below the mark still covers the existing leg's mark loss, in one
@@ -197,9 +320,9 @@ contract QuoteFoldTest is Base {
         SwapResult memory openSr = _swapExpected(_perp, target);
         e.position = _perp.positions(openTaker(_perp, takerParams(holder, deposit, target, type(uint256).max)));
         e.base = _perp.fundingState().baseX96;
-        e.oi = abi.encode(_perp.openInterest());
-        e.fees = abi.encode(_perp.feeFund());
-        e.solvency = abi.encode(_perp.solvencyState());
+        e.oi = _perp.openInterest();
+        e.fees = _perp.feeFund();
+        e.solvency = _perp.solvencyState();
         e.perpBalance = USDC.balanceOf(address(_perp));
         e.holderBalance = USDC.balanceOf(holder);
         e.swap = _sumSwaps(closeSr, openSr);
@@ -223,11 +346,11 @@ contract QuoteFoldTest is Base {
             e.position.lastCumlFundingX96
         );
         _adjust(_perp, holder, posId, cash, perpDelta);
-        assertEq(abi.encode(_perp.positions(posId)), abi.encode(e.position));
+        assertEq(_perp.positions(posId), e.position);
         assertEq(_perp.fundingState().baseX96, e.base);
-        assertEq(abi.encode(_perp.openInterest()), e.oi);
-        assertEq(abi.encode(_perp.feeFund()), e.fees);
-        assertEq(abi.encode(_perp.solvencyState()), e.solvency);
+        assertEq(_perp.openInterest(), e.oi);
+        assertEq(_perp.feeFund(), e.fees);
+        assertEq(_perp.solvencyState(), e.solvency);
         assertEq(USDC.balanceOf(address(_perp)), e.perpBalance);
         assertEq(USDC.balanceOf(holder), e.holderBalance);
         assertEq(_perp.nextPosId(), nextBefore);
@@ -258,9 +381,10 @@ contract QuoteFoldTest is Base {
         Taker memory expected = target > 0
             ? Taker(cumls.longUtilPaymentsX96, cumls.longReserveUtilPaymentsX96)
             : Taker(cumls.shortUtilPaymentsX96, cumls.shortReserveUtilPaymentsX96);
-        assertEq(abi.encode(_perp.takerDetails(posId)), abi.encode(expected), "new-side checkpoints");
+        assertEq(_perp.takerDetails(posId), expected, "new-side checkpoints");
         assertEq(_perp.positions(posId).lastCumlFundingX96, cumls.fundingX96);
         assertEq(_perp.makerDetails(posId).liquidity, 0);
+        assertTakerSettled(_perp, posId);
     }
 
     /// @dev Adjusts `posId` by `perpDelta` on the default market and asserts it emits no QuoteFolded.
@@ -288,16 +412,6 @@ contract QuoteFoldTest is Base {
             openTaker(_perp, takerParams(users.taker1, POOL_MOVER_MARGIN, perps, type(uint256).max));
         } else {
             openTaker(_perp, takerParams(users.taker2, POOL_MOVER_MARGIN, -perps, type(uint256).max));
-        }
-    }
-
-    /// @dev `posId`'s swap result from the recorded TakerAdjusted or TakerClosed event.
-    function _recordedSwap(Vm.Log[] memory logs, uint256 posId) internal pure returns (SwapResult memory sr) {
-        for (uint256 i; i < logs.length; ++i) {
-            bytes32 topic = logs[i].topics[0];
-            if (topic != IPerp.TakerAdjusted.selector && topic != IPerp.TakerClosed.selector) continue;
-            if (uint256(logs[i].topics[1]) != posId) continue;
-            (, sr,,,,) = abi.decode(logs[i].data, (int128, SwapResult, int256, uint256, BalanceDelta, uint128));
         }
     }
 

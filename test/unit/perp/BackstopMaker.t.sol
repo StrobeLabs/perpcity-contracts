@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import { BalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
 import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
 import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
@@ -28,6 +27,8 @@ contract BackstopMakerTest is Base {
         uint256 payerBalance;
         uint256 perpBalance;
         uint128 totalMargin;
+        bytes marketState;
+        bytes poolState;
     }
 
     modifier whenBackstoppableMaker() {
@@ -130,6 +131,15 @@ contract BackstopMakerTest is Base {
         (, uint24 liquidationRatio,) = marginRatios.makerMarginRatios();
         assertGe(uint256(afterPv.equity).fullMulDiv(E6, afterPv.value), liquidationRatio);
         assertLt(uint256(afterPv.equity - 1).fullMulDiv(E6, afterPv.value), liquidationRatio);
+        assertGt(afterPv.nominalLiqFee, 0);
+        assertTrue(afterPv.liquidatable, "raw restoration does not reserve the prospective liquidation fee");
+        assertFalse(afterPv.backstoppable);
+        assertEq(perp.positionOwner(posIds.maker1), users.positionRecipient);
+        uint128 liquidity = perp.makerDetails(posIds.maker1).liquidity;
+        uint128 removed = liquidity / 10;
+        vm.prank(users.liquidator);
+        perp.liquidateMaker(posIds.maker1, users.liquidationFeeRecipient, removed);
+        assertEq(perp.makerDetails(posIds.maker1).liquidity, liquidity - removed);
         assertEq(perp.positionOwner(posIds.maker1), users.positionRecipient);
     }
 
@@ -139,7 +149,15 @@ contract BackstopMakerTest is Base {
         before.maker = perp.makerDetails(posIds.maker1);
         before.preview = perp.previewPosition(posIds.maker1);
         before.cumls = perp.cumulatives();
-        (int24 tick,,,) = perp.poolState();
+        (int24 tick, uint160 sqrtPrice, uint256 price, uint128 liquidity) = perp.poolState();
+        before.poolState = abi.encode(tick, sqrtPrice, price, liquidity);
+        before.marketState = abi.encode(
+            perp.fundingState(),
+            perp.openInterest(),
+            perp.capacity(),
+            perp.utilizationBand(),
+            PerpMock(address(perp)).rawPhysicalCapacity()
+        );
         (before.checkpoint, before.lpCheckpoint) =
             PerpMock(address(perp)).makerCheckpoints(before.maker.tickLower, before.maker.tickUpper, tick);
         before.payerBalance = USDC.balanceOf(users.backstopper);
@@ -170,20 +188,34 @@ contract BackstopMakerTest is Base {
 
         Position memory afterPos = perp.positions(posIds.maker1);
         Maker memory afterMaker = perp.makerDetails(posIds.maker1);
-        assertEq(afterPos.margin, expectedMargin);
-        assertEq(BalanceDelta.unwrap(afterPos.delta), BalanceDelta.unwrap(before.position.delta));
-        assertEq(afterPos.lastCumlFundingX96, before.cumls.fundingX96);
-        assertEq(afterMaker.tickLower, before.maker.tickLower);
-        assertEq(afterMaker.tickUpper, before.maker.tickUpper);
-        assertEq(afterMaker.liquidity, before.maker.liquidity);
-        assertEq(afterMaker.lastCumlFunding.belowX96, before.checkpoint.belowX96);
-        assertEq(afterMaker.lastCumlFunding.withinInventoryX192, before.checkpoint.withinInventoryX192);
-        assertEq(afterMaker.lastFundingCorrectionX128, before.cumls.fundingCorrectionX128);
-        assertEq(afterMaker.lastLpFeeGrowthInsideX128, before.lpCheckpoint);
+        assertEq(afterPos, Position(before.position.delta, expectedMargin, before.cumls.fundingX96));
+        Maker memory expectedMaker = Maker({
+            tickLower: before.maker.tickLower,
+            tickUpper: before.maker.tickUpper,
+            liquidity: before.maker.liquidity,
+            lastLpFeeGrowthInsideX128: before.lpCheckpoint,
+            lastCumlFunding: before.checkpoint,
+            lastFundingCorrectionX128: before.cumls.fundingCorrectionX128
+        });
+        assertEq(afterMaker, expectedMaker);
         assertEq(USDC.balanceOf(users.backstopper), before.payerBalance - BACKSTOP_MARGIN);
         assertEq(USDC.balanceOf(address(perp)), before.perpBalance + BACKSTOP_MARGIN);
         assertEq(perp.solvencyState().totalMargin, before.totalMargin + BACKSTOP_MARGIN);
         assertEq(perp.positionOwner(posIds.maker1), users.positionRecipient);
+        assertEq(
+            abi.encode(
+                perp.fundingState(),
+                perp.openInterest(),
+                perp.capacity(),
+                perp.utilizationBand(),
+                PerpMock(address(perp)).rawPhysicalCapacity()
+            ),
+            before.marketState,
+            "backstop preserves exposure and capacity geometry"
+        );
+        (tick, sqrtPrice, price, liquidity) = perp.poolState();
+        assertEq(abi.encode(tick, sqrtPrice, price, liquidity), before.poolState);
+        assertMakerSettled(perp, posIds.maker1);
     }
 
     function test_backstopMaker_SelfRecipientPreservesOwnership() public whenBackstoppableMaker {

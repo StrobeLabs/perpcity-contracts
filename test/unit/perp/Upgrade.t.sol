@@ -60,13 +60,41 @@ contract UpgradeTest is Base {
     }
 
     function test_upgradeToAndCall_Reverts_Abdicated() public {
-        vm.prank(address(governor));
+        vm.startPrank(address(governor));
+        perp.abdicate(IPerp.setWithdrawalController.selector);
+        perp.abdicate(IPerp.setTvlCap.selector);
         perp.abdicate(UUPSUpgradeable.upgradeToAndCall.selector);
-        assertTrue(perp.abdicated(UUPSUpgradeable.upgradeToAndCall.selector));
+        perp.setGovernor(users.owner);
+        vm.stopPrank();
 
-        vm.prank(users.perpOwner);
+        vm.startPrank(users.perpOwner);
+        perp.setEmaWindow(EMA_WINDOW + 1);
+        perp.transferOwnership(users.positionRecipient);
+        vm.stopPrank();
+        vm.prank(users.positionRecipient);
+        perp.setLatency(LATENCY + 1);
+        vm.prank(users.owner);
+        perp.setFeesModule(fees);
+        assertEq(perp.governor(), users.owner);
+        assertEq(perp.owner(), users.positionRecipient);
+        assertTrue(perp.abdicated(UUPSUpgradeable.upgradeToAndCall.selector));
+        assertTrue(perp.abdicated(IPerp.setWithdrawalController.selector));
+        assertTrue(perp.abdicated(IPerp.setTvlCap.selector));
+
+        vm.prank(users.positionRecipient);
         vm.expectRevert(Errors.Abdicated.selector);
         perp.upgradeToAndCall(address(nextImplementation), "");
+        vm.prank(users.positionRecipient);
+        vm.expectRevert(Errors.Abdicated.selector);
+        perp.upgradeToAndCall(address(implementation), "");
+        vm.prank(users.owner);
+        vm.expectRevert(Errors.Abdicated.selector);
+        perp.setWithdrawalController(address(0));
+        vm.prank(users.owner);
+        vm.expectRevert(Errors.Abdicated.selector);
+        perp.setTvlCap(1);
+        assertEq(implementationOf(address(perp)), address(implementation), "frozen implementation changed");
+        assertEq(perp.withdrawalController(), address(controller));
     }
 
     // Happy paths

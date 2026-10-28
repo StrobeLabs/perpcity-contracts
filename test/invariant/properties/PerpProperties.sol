@@ -83,8 +83,9 @@ abstract contract PerpProperties is PerpHandler, WithdrawalHandler, EnvironmentH
         return perpUsdc == accounted + initialPerpUsdc;
     }
 
-    function property_accountedTvlWithinCap() internal view returns (bool) {
-        return perp.accountedTvl() <= perp.tvlCap() + SOLVENCY_ROUNDING_TOLERANCE;
+    /// @dev Check new deposits and donations against the cap. A cap reduction may leave existing TVL above it.
+    function property_positiveIngressRespectsTvlCap() internal view returns (bool) {
+        return !ingressCapViolation;
     }
 
     /// @dev Economic capacity depends only on current liquidity and the cached strict band.

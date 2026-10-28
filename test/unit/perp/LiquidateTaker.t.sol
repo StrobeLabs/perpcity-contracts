@@ -145,9 +145,7 @@ contract LiquidateTakerTest is Base {
         perp.liquidateTaker(posIds.taker1, users.liquidationFeeRecipient, fullAmount);
 
         Position memory taker1PosAfter = perp.positions(posIds.taker1);
-        assertEq(taker1PosAfter.delta.amount0(), 0);
-        assertEq(taker1PosAfter.delta.amount1(), 0);
-        assertEq(taker1PosAfter.margin, 0);
+        assertEq(taker1PosAfter, Position(toBalanceDelta(0, 0), 0, 0));
         assertEq(perp.positionOwner(posIds.taker1), address(0));
     }
 
@@ -321,26 +319,30 @@ contract LiquidateTakerTest is Base {
         vm.prank(users.liquidator);
         perp.liquidateTaker(posId, users.liquidationFeeRecipient, amount);
 
-        assertEq(abi.encode(PerpMock(address(perp)).rawPhysicalCapacity()), abi.encode(physical));
+        assertEq(PerpMock(address(perp)).rawPhysicalCapacity(), physical);
         Position memory actual = perp.positions(posId);
-        assertEq(abi.encode(actual), abi.encode(Position(netDelta, expectedMargin, cumls.fundingX96)));
-        assertEq(
-            abi.encode(perp.takerDetails(posId)),
-            abi.encode(Taker(cumls.longUtilPaymentsX96, cumls.longReserveUtilPaymentsX96))
-        );
+        assertEq(actual, Position(netDelta, expectedMargin, cumls.fundingX96));
+        assertEq(perp.takerDetails(posId), Taker(cumls.longUtilPaymentsX96, cumls.longReserveUtilPaymentsX96));
         assertEq(perp.positionOwner(posId), users.taker1);
-        assertEq(abi.encode(perp.openInterest()), abi.encode(oi));
-        assertEq(perp.fundingState().baseX96, fundedBefore.baseX96 - int256(uint256(amount)) * int256(Q96));
-        assertEq(perp.fundingState().inventoryX96, inventoryAfter);
-        assertEq(perp.fundingState().makerLiquidity, fundedBefore.makerLiquidity);
+        assertEq(perp.openInterest(), oi);
+        FundingState memory expectedFunding = FundingState({
+            baseX96: fundedBefore.baseX96 - int256(uint256(amount)) * int256(Q96),
+            inventoryX96: inventoryAfter,
+            makerLiquidity: fundedBefore.makerLiquidity
+        });
+        assertEq(perp.fundingState(), expectedFunding);
         assertEq(USDC.balanceOf(users.liquidationFeeRecipient), recipientBefore, "close reserve leaves no reward");
         assertEq(USDC.balanceOf(users.taker1), ownerBefore, "partial liquidation pays no owner residual");
         assertEq(USDC.balanceOf(address(perp)), perpBefore);
-        assertEq(perp.solvencyState().totalMargin, solvencyBefore.totalMargin - expected.feeFundFeeAmt - reserve);
-        assertEq(perp.solvencyState().badDebt, 0);
-        assertEq(perp.feeFund().protocolFees, fundBefore.protocolFees + expected.protocolFeeAmt);
-        assertEq(perp.feeFund().creatorFees, fundBefore.creatorFees + expected.creatorFeeAmt);
-        assertEq(perp.feeFund().insurance, fundBefore.insurance + expected.insuranceFeeAmt + reserve);
+        SolvencyState memory expectedSolvency;
+        expectedSolvency.totalMargin = (solvencyBefore.totalMargin - expected.feeFundFeeAmt - reserve).toUint128();
+        assertEq(perp.solvencyState(), expectedSolvency);
+        FeeFund memory expectedFees = FeeFund({
+            insurance: (fundBefore.insurance + expected.insuranceFeeAmt + reserve).toUint80(),
+            creatorFees: (fundBefore.creatorFees + expected.creatorFeeAmt).toUint80(),
+            protocolFees: (fundBefore.protocolFees + expected.protocolFeeAmt).toUint80()
+        });
+        assertEq(perp.feeFund(), expectedFees);
     }
 
     function test_liquidateTaker_LiquidationFeeUsesPreActionMarkPrice() public {
@@ -408,10 +410,13 @@ contract LiquidateTakerTest is Base {
 
         uint256 paid = USDC.balanceOf(users.liquidationFeeRecipient) - recipientBefore;
         assertEq(USDC.balanceOf(users.taker1), ownerBefore, "leftover equity went to the fee, not the owner");
-        assertEq(highLiqFeePerp.solvencyState().badDebt, badDebtBefore, "reward did not mint bad debt");
+        SolvencyState memory expectedSolvency = SolvencyState({
+            badDebt: badDebtBefore,
+            totalMargin: (total - reward - expected.feeFundFeeAmt).toUint128()
+        });
+        assertEq(highLiqFeePerp.solvencyState(), expectedSolvency, "reward did not mint bad debt");
         assertEq(paid, reward);
         assertEq(highLiqFeePerp.feeFund().insurance, insuranceBefore + expected.insuranceFeeAmt);
-        assertEq(highLiqFeePerp.solvencyState().totalMargin, total - reward - expected.feeFundFeeAmt);
         assertEq(highLiqFeePerp.positionOwner(highLiqFeeTakerPosId), address(0));
     }
 
@@ -453,8 +458,9 @@ contract LiquidateTakerTest is Base {
         vm.prank(users.liquidator);
         highLiqFeePerp.liquidateTaker(solventId, users.liquidationFeeRecipient, solventAmount);
         assertEq(USDC.balanceOf(users.liquidationFeeRecipient) - recipientBefore, e.fee - e.haircut);
-        assertEq(highLiqFeePerp.solvencyState().badDebt, e.debt);
-        assertEq(highLiqFeePerp.solvencyState().totalMargin, e.total);
+        SolvencyState memory expectedSolvency =
+            SolvencyState({ badDebt: e.debt.toUint128(), totalMargin: e.total.toUint128() });
+        assertEq(highLiqFeePerp.solvencyState(), expectedSolvency);
     }
 
     function test_liquidateTaker_PartialAboveCloseReservePaysNominal() public {
@@ -709,26 +715,33 @@ contract LiquidateTakerTest is Base {
         vm.prank(users.liquidator);
         perp.liquidateTaker(posId, users.liquidationFeeRecipient, amount);
 
-        assertEq(abi.encode(PerpMock(address(perp)).rawPhysicalCapacity()), abi.encode(physical));
-        assertEq(abi.encode(perp.positions(posId)), abi.encode(Position(toBalanceDelta(0, 0), 0, 0)));
-        assertEq(abi.encode(perp.takerDetails(posId)), abi.encode(Taker(0, 0)));
+        assertEq(PerpMock(address(perp)).rawPhysicalCapacity(), physical);
+        assertEq(perp.positions(posId), Position(toBalanceDelta(0, 0), 0, 0));
+        assertEq(perp.takerDetails(posId), Taker(0, 0));
         assertEq(perp.positionOwner(posId), address(0));
-        assertEq(abi.encode(perp.openInterest()), abi.encode(oi));
-        assertEq(perp.fundingState().baseX96, fundedBefore.baseX96 + closeDelta * int256(Q96));
-        assertEq(perp.fundingState().makerLiquidity, fundedBefore.makerLiquidity);
-        assertEq(perp.fundingState().inventoryX96, inventoryAfter);
+        assertEq(perp.openInterest(), oi);
+        FundingState memory expectedFunding = FundingState({
+            baseX96: fundedBefore.baseX96 + closeDelta * int256(Q96),
+            inventoryX96: inventoryAfter,
+            makerLiquidity: fundedBefore.makerLiquidity
+        });
+        assertEq(perp.fundingState(), expectedFunding);
         assertEq(USDC.balanceOf(holder), ownerBefore + ownerPayout);
         assertEq(USDC.balanceOf(users.liquidationFeeRecipient), recipientBefore + reward);
         assertEq(USDC.balanceOf(users.liquidator), liquidatorBefore);
         assertEq(USDC.balanceOf(address(perp)), perpBefore - ownerPayout - reward);
-        assertEq(perp.solvencyState().badDebt, deficit - covered);
-        assertEq(
-            perp.solvencyState().totalMargin,
-            solvencyBefore.totalMargin + covered - expected.feeFundFeeAmt - reserve - ownerPayout - reward
-        );
-        assertEq(perp.feeFund().protocolFees, fundBefore.protocolFees + expected.protocolFeeAmt);
-        assertEq(perp.feeFund().creatorFees, fundBefore.creatorFees + expected.creatorFeeAmt);
-        assertEq(perp.feeFund().insurance, insuranceAvailable - covered);
+        uint256 totalMarginAfterFees = solvencyBefore.totalMargin + covered - expected.feeFundFeeAmt - reserve;
+        SolvencyState memory expectedSolvency = SolvencyState({
+            badDebt: (deficit - covered).toUint128(),
+            totalMargin: (totalMarginAfterFees - ownerPayout - reward).toUint128()
+        });
+        assertEq(perp.solvencyState(), expectedSolvency);
+        FeeFund memory expectedFees = FeeFund({
+            insurance: (insuranceAvailable - covered).toUint80(),
+            creatorFees: (fundBefore.creatorFees + expected.creatorFeeAmt).toUint80(),
+            protocolFees: (fundBefore.protocolFees + expected.protocolFeeAmt).toUint80()
+        });
+        assertEq(perp.feeFund(), expectedFees);
     }
 
     /// @dev Liquidates `amount` of a long on the default market at a gain, so no quote is folded, and asserts every
@@ -770,18 +783,18 @@ contract LiquidateTakerTest is Base {
         expectNoOwnerUpdate(perp);
         vm.prank(users.liquidator);
         perp.liquidateTaker(id, users.liquidationFeeRecipient, amount);
-        assertEq(abi.encode(perp.positions(id)), abi.encode(pos));
-        assertEq(
-            abi.encode(perp.takerDetails(id)),
-            abi.encode(Taker(cumls.longUtilPaymentsX96, cumls.longReserveUtilPaymentsX96))
-        );
-        assertEq(abi.encode(PerpMock(address(perp)).rawPhysicalCapacity()), abi.encode(physical));
+        assertEq(perp.positions(id), pos);
+        assertEq(perp.takerDetails(id), Taker(cumls.longUtilPaymentsX96, cumls.longReserveUtilPaymentsX96));
+        assertEq(PerpMock(address(perp)).rawPhysicalCapacity(), physical);
         assertEq(perp.fundingState().inventoryX96, inventory);
         assertEq(perp.fundingState().baseX96, base - int256(uint256(amount)) * INT_Q96);
         assertEq(perp.solvencyState().totalMargin, total - sr.feeFundFeeAmt - pv.pendingReserveUtil);
-        assertEq(perp.feeFund().protocolFees, fund.protocolFees + sr.protocolFeeAmt);
-        assertEq(perp.feeFund().creatorFees, fund.creatorFees + sr.creatorFeeAmt);
-        assertEq(perp.feeFund().insurance, fund.insurance + sr.insuranceFeeAmt + pv.pendingReserveUtil);
+        FeeFund memory expectedFees = FeeFund({
+            insurance: (fund.insurance + sr.insuranceFeeAmt + pv.pendingReserveUtil).toUint80(),
+            creatorFees: (fund.creatorFees + sr.creatorFeeAmt).toUint80(),
+            protocolFees: (fund.protocolFees + sr.protocolFeeAmt).toUint80()
+        });
+        assertEq(perp.feeFund(), expectedFees);
         assertEq(USDC.balanceOf(perp.positionOwner(id)), owner);
         assertEq(USDC.balanceOf(users.liquidationFeeRecipient), recipient);
         assertEq(USDC.balanceOf(address(perp)), perpBalance);

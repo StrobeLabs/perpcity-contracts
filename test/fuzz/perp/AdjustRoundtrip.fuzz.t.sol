@@ -70,16 +70,12 @@ contract AdjustRoundtripFuzzTest is BaseFuzz {
 
         assertEq(perp.makerDetails(posId).liquidity, liq, "liquidity must return to its starting value");
         Position memory restored = perp.positions(posId);
-        assertEq(abi.encode(restored), abi.encode(Position(restoredDelta, makerMargin, 0)));
-        assertEq(abi.encode(perp.makerDetails(posId)), abi.encode(openedMaker));
+        assertEq(restored, Position(restoredDelta, makerMargin, 0));
+        assertEq(perp.makerDetails(posId), openedMaker);
         funding.baseX96 += int256(removal.amount0() + addition.amount0()) * INT_Q96;
-        assertEq(
-            abi.encode(perp.fundingState()),
-            abi.encode(funding),
-            "inventory and liquidity restore; only rounded raw debt remains"
-        );
-        assertEq(abi.encode(perp.capacity()), abi.encode(cap));
-        assertEq(abi.encode(perpMock.rawPhysicalCapacity()), abi.encode(rawBefore));
+        assertEq(perp.fundingState(), funding, "inventory and liquidity restore; only rounded raw debt remains");
+        assertEq(perp.capacity(), cap);
+        assertEq(perpMock.rawPhysicalCapacity(), rawBefore);
         assertEq(perp.solvencyState().totalMargin, total);
         assertEq(USDC.balanceOf(users.maker2), wallet);
         assertEq(USDC.balanceOf(address(perp)), perpBalance);

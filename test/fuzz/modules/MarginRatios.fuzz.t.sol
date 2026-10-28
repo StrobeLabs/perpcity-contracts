@@ -3,9 +3,10 @@ pragma solidity 0.8.30;
 
 import { MarginRatios } from "src/modules/MarginRatios.sol";
 
+import { Assertions } from "../../utils/Assertions.sol";
 import { Defaults } from "../../utils/Defaults.sol";
 
-contract MarginRatiosFuzzTest is Defaults {
+contract MarginRatiosFuzzTest is Defaults, Assertions {
     MarginRatios internal mr;
 
     function setUp() public {
@@ -55,7 +56,7 @@ contract MarginRatiosFuzzTest is Defaults {
         mr.scheduleMakerMarginRatios(ratios);
 
         // the active tuple stays unchanged during the delay, and executing early reverts
-        _assertMakerRatios(defaultMakerRatios(), "unchanged while pending");
+        assertMakerMarginRatios(mr, defaultMakerRatios(), "unchanged while pending");
         vm.warp(executableAt - 1);
         vm.expectRevert(MarginRatios.UpdateNotReady.selector);
         vm.prank(users.attacker);
@@ -70,9 +71,9 @@ contract MarginRatiosFuzzTest is Defaults {
         vm.prank(users.attacker);
         mr.executeMakerMarginRatios();
 
-        _assertMakerRatios(ratios, "active after execute");
+        assertMakerMarginRatios(mr, ratios, "active after execute");
         (MarginRatios.Ratios memory pending, uint48 pendingAt) = mr.pendingMakerRatios();
-        assertEq(abi.encode(pending), abi.encode(MarginRatios.Ratios(0, 0, 0)));
+        assertEq(pending, MarginRatios.Ratios(0, 0, 0));
         assertEq(pendingAt, 0, "pending cleared after execute");
     }
 
@@ -85,7 +86,7 @@ contract MarginRatiosFuzzTest is Defaults {
         vm.prank(users.owner);
         mr.scheduleTakerMarginRatios(ratios);
 
-        _assertTakerRatios(defaultTakerRatios(), "unchanged while pending");
+        assertTakerMarginRatios(mr, defaultTakerRatios(), "unchanged while pending");
         vm.warp(executableAt - 1);
         vm.expectRevert(MarginRatios.UpdateNotReady.selector);
         vm.prank(users.attacker);
@@ -99,9 +100,9 @@ contract MarginRatiosFuzzTest is Defaults {
         vm.prank(users.attacker);
         mr.executeTakerMarginRatios();
 
-        _assertTakerRatios(ratios, "active after execute");
+        assertTakerMarginRatios(mr, ratios, "active after execute");
         (MarginRatios.Ratios memory pending, uint48 pendingAt) = mr.pendingTakerRatios();
-        assertEq(abi.encode(pending), abi.encode(MarginRatios.Ratios(0, 0, 0)));
+        assertEq(pending, MarginRatios.Ratios(0, 0, 0));
         assertEq(pendingAt, 0, "pending cleared after execute");
     }
 
@@ -120,19 +121,5 @@ contract MarginRatiosFuzzTest is Defaults {
     function _unordered(uint24 init, uint24 liq, uint24 backstop) internal pure returns (MarginRatios.Ratios memory) {
         if (init > liq) backstop = uint24(bound(backstop, liq, type(uint24).max));
         return MarginRatios.Ratios(init, liq, backstop);
-    }
-
-    function _assertMakerRatios(MarginRatios.Ratios memory expected, string memory label) internal view {
-        (uint24 init, uint24 liq, uint24 backstop) = mr.makerMarginRatios();
-        assertEq(init, expected.init, string.concat("maker init: ", label));
-        assertEq(liq, expected.liq, string.concat("maker liq: ", label));
-        assertEq(backstop, expected.backstop, string.concat("maker backstop: ", label));
-    }
-
-    function _assertTakerRatios(MarginRatios.Ratios memory expected, string memory label) internal view {
-        (uint24 init, uint24 liq, uint24 backstop) = mr.takerMarginRatios();
-        assertEq(init, expected.init, string.concat("taker init: ", label));
-        assertEq(liq, expected.liq, string.concat("taker liq: ", label));
-        assertEq(backstop, expected.backstop, string.concat("taker backstop: ", label));
     }
 }

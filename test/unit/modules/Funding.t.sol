@@ -74,6 +74,12 @@ contract FundingTest is Defaults {
         fundingModule.setMaxFundingPerDayPercent(NEW_MAX_FUNDING_PER_DAY_PERCENT);
 
         assertEq(fundingModule.maxFundingPerDayPercent(), NEW_MAX_FUNDING_PER_DAY_PERCENT);
+        assertEq(fundingModule.fundingRateMultiplier(), FUNDING_RATE_MULTIPLIER, "cap setter changed multiplier");
+        assertEq(
+            fundingModule.funding(_spots(100e18), PricePair(_q96Price(101e18), _q96Price(100e18)), _q96Price(100e18)),
+            int88(1e18),
+            "cap setter changed an uncapped quote"
+        );
     }
 
     function test_setFundingRateMultiplier_UpdatesValue() public {
@@ -84,6 +90,37 @@ contract FundingTest is Defaults {
         fundingModule.setFundingRateMultiplier(NEW_FUNDING_RATE_MULTIPLIER);
 
         assertEq(fundingModule.fundingRateMultiplier(), NEW_FUNDING_RATE_MULTIPLIER);
+        assertEq(fundingModule.maxFundingPerDayPercent(), MAX_FUNDING_PER_DAY_PERCENT, "multiplier setter changed cap");
+        assertEq(
+            fundingModule.funding(_spots(100e18), PricePair(_q96Price(125e18), _q96Price(100e18)), _q96Price(100e18)),
+            int88(5e18),
+            "multiplier setter changed a saturated quote"
+        );
+    }
+
+    function test_setters_FollowCurrentOwnerAndKeepQuotesOnRejectedWrites() public {
+        vm.prank(users.owner);
+        fundingModule.transferOwnership(users.perpOwner);
+        vm.startPrank(users.owner);
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        fundingModule.setMaxFundingPerDayPercent(NEW_MAX_FUNDING_PER_DAY_PERCENT);
+        vm.expectRevert(Ownable.Unauthorized.selector);
+        fundingModule.setFundingRateMultiplier(NEW_FUNDING_RATE_MULTIPLIER);
+        vm.stopPrank();
+        assertEq(fundingModule.maxFundingPerDayPercent(), MAX_FUNDING_PER_DAY_PERCENT);
+        assertEq(fundingModule.fundingRateMultiplier(), FUNDING_RATE_MULTIPLIER);
+        assertEq(
+            fundingModule.funding(_spots(100e18), PricePair(_q96Price(101e18), _q96Price(100e18)), _q96Price(100e18)),
+            int88(1e18)
+        );
+
+        vm.startPrank(users.perpOwner);
+        fundingModule.setMaxFundingPerDayPercent(WAD);
+        fundingModule.setFundingRateMultiplier(type(uint128).max);
+        vm.stopPrank();
+        assertEq(fundingModule.maxFundingPerDayPercent(), WAD);
+        assertEq(fundingModule.fundingRateMultiplier(), type(uint128).max);
+        assertEq(fundingModule.funding(_spots(0), PricePair(0, 0), type(uint128).max), 0, "zero spread changed");
     }
 
     function test_funding_ReturnsEmaSpreadWhenBelowCap() public view {

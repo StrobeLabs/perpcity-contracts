@@ -2,6 +2,27 @@
 pragma solidity 0.8.30;
 
 import { IBeacon } from "@strobe/beacons/src/interfaces/IBeacon.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
+
+/// @dev Reads the pool price so the index changes after the first swap of a flip.
+contract PoolPriceBeacon is IBeacon {
+    IPerp internal immutable market;
+
+    constructor(IPerp market_) {
+        market = market_;
+    }
+
+    function index() external view returns (uint256 price, uint256 updatedAt) {
+        (,, price,) = market.poolState();
+        return (price, block.timestamp);
+    }
+
+    function twAvg(uint32) external view returns (uint256 price) {
+        (,, price,) = market.poolState();
+    }
+
+    function increaseCardinalityCap(uint16) external pure { }
+}
 
 contract FixedBeacon is IBeacon {
     uint256 internal _index;

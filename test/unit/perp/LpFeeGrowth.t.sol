@@ -6,10 +6,22 @@ import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
 import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
 import { E6, Q128, Q96 } from "src/libraries/Constants.sol";
-import { Cumulatives, Modules, Position, PricePair, TickInfo } from "src/libraries/Structs.sol";
-import { SettableFunding } from "./../../mocks/Funding.sol";
-import { PerpMock } from "./../../mocks/PerpMock.sol";
-import { LpFeeGrowthTestBase } from "./../../utils/LpFeeGrowthTestBase.sol";
+import {
+    AdjustTakerParams,
+    Cumulatives,
+    Maker,
+    Modules,
+    Position,
+    PositionPreview,
+    PricePair,
+    TickInfo
+} from "src/libraries/Structs.sol";
+
+import { PerpMock } from "../../mocks/PerpMock.sol";
+import { LpFeeGrowthTestBase } from "../../utils/LpFeeGrowthTestBase.sol";
+import { SettableFunding } from "../../mocks/Funding.sol";
+import { FlatFees } from "../../mocks/Fees.sol";
+import { WidePriceImpact } from "../../mocks/PriceImpact.sol";
 
 contract LpFeeGrowthTest is LpFeeGrowthTestBase {
     using FixedPointMathLib for *;
@@ -277,11 +289,12 @@ contract LpFeeBoundaryTest is LpFeeGrowthTestBase {
         assertLt(tickPost, START_TICK, "swap must descend through the boundary");
 
         TickInfo memory afterTick = PerpMock(address(perp)).tickInfo(START_TICK);
-        assertEq(afterTick.cumlFundingOppX96, globals.fundingX96 - beforeTick.cumlFundingOppX96);
-        assertEq(
-            afterTick.cumlFundingDivSqrtPOppX192, globals.fundingDivSqrtPX192 - beforeTick.cumlFundingDivSqrtPOppX192
-        );
-        assertEq(afterTick.lpFeeGrowthOutsideX128, atCrossGrowth - beforeTick.lpFeeGrowthOutsideX128);
+        TickInfo memory expectedTick = TickInfo({
+            cumlFundingOppX96: globals.fundingX96 - beforeTick.cumlFundingOppX96,
+            cumlFundingDivSqrtPOppX192: globals.fundingDivSqrtPX192 - beforeTick.cumlFundingDivSqrtPOppX192,
+            lpFeeGrowthOutsideX128: atCrossGrowth - beforeTick.lpFeeGrowthOutsideX128
+        });
+        assertEq(afterTick, expectedTick);
         uint256 lpFeeCharged = lpFeeChargedToTaker(perp.positions(takerId), TAKER_2_MARGIN, 2);
 
         collectMakerFees(makerA, users.maker1);
@@ -323,5 +336,109 @@ contract LpFeeBoundaryTest is LpFeeGrowthTestBase {
 
         assertEq(aFee, 0, "below-boundary maker A must not be credited when the boundary is not crossed");
         assertGt(bFee, 0, "active maker B earns the in-range fee");
+    }
+}
+
+contract LpFeeRolloverTest is LpFeeGrowthTestBase {
+    function test_lpFeeGrowth_RolloverPreservesSwapAndUtilizationEntitlementAcrossBothEndpoints() public {
+        modules.priceImpact = new WidePriceImpact();
+        vm.label(address(modules.priceImpact), "WidePriceImpact");
+        setUpReplayPerp();
+        FlatFees utilizationFees = new FlatFees(0, 0, uint24(E6), 1e18, 2e18, 0);
+        vm.label(address(utilizationFees), "RolloverFees");
+        vm.prank(address(governor));
+        perp.setFeesModule(utilizationFees);
+        LpFeeRolloverPerp implementation = new LpFeeRolloverPerp();
+        vm.label(address(implementation), "LpFeeRolloverPerp");
+        vm.prank(users.perpOwner);
+        perp.upgradeToAndCall(address(implementation), "");
+
+        uint256 initial = vm.snapshotState();
+        (uint256[3] memory expected, int256[3] memory expectedFunding, uint256 beforePending) = _rolloverPath();
+        // Test rollover during swaps and when preview adds pending utilization.
+        uint256[2] memory offsets = [type(uint256).max - 1, type(uint256).max - beforePending - 1];
+        for (uint256 scenario; scenario < offsets.length; ++scenario) {
+            assertTrue(vm.revertToState(initial));
+            (int24 currentTick,,,) = perp.poolState();
+            LpFeeRolloverPerp(address(perp)).shiftLpHistory(offsets[scenario], replayMakers, currentTick);
+            for (uint256 i; i < replayMakers.length; ++i) {
+                assertEq(perp.previewPosition(replayMakers[i]).pendingLpFees, 0, "history is already checkpointed");
+            }
+            (uint256[3] memory actual, int256[3] memory actualFunding, uint256 pendingGlobal) = _rolloverPath();
+            assertEq(abi.encode(actual), abi.encode(expected), "rollover preserves each maker's exact entitlement");
+            assertEq(abi.encode(actualFunding), abi.encode(expectedFunding), "funding attribution is unchanged");
+            assertLt(perp.cumulatives().lpFeeGrowthGlobalX128, offsets[scenario], "real accrual crosses the modulus");
+            if (scenario == 1) assertEq(pendingGlobal, type(uint256).max - 1, "preview starts at rollover");
+        }
+    }
+
+    function _rolloverPath()
+        internal
+        returns (uint256[3] memory rewards, int256[3] memory funding, uint256 beforePending)
+    {
+        uint256 longId = openTakerFor(users.taker1, REPLAY_TAKER_MARGIN, 0.8e6);
+        (int24 tick,,,) = perp.poolState();
+        assertGt(tick, BOUNDARY_TICK, "cross the upper endpoint");
+        skip(1 hours);
+        perp.touch();
+        assertGt(perp.cumulatives().longUtilPaymentsX96, 0, "utilization precedes the reverse crossing");
+        // Close the long before the next swap moves below the range that provides its closing depth.
+        AdjustTakerParams memory close = adjustTakerParams(longId, 0, -0.8e6, true);
+        close.maxTotalFee = type(uint256).max;
+        vm.prank(users.taker1);
+        perp.adjustTaker(close);
+        assertEq(perp.positionOwner(longId), address(0), "reverse leg first retires the original long");
+        replaySwap(-1.4e6);
+        (tick,,,) = perp.poolState();
+        assertLt(tick, MAKER_1_TICK_LOWER, "cross the lower endpoint");
+        beforePending = perp.cumulatives().lpFeeGrowthGlobalX128;
+        uint256 alreadyAccrued = perp.previewPosition(replayMakers[0]).pendingLpFees;
+        skip(2 hours);
+        PositionPreview[3] memory previews;
+        for (uint256 i; i < replayMakers.length; ++i) {
+            previews[i] = perp.previewPosition(replayMakers[i]);
+        }
+        assertGt(previews[0].pendingLpFees, alreadyAccrued, "preview composes pending utilization growth");
+        perp.touch();
+
+        address[3] memory holders = [users.maker1, users.maker1, users.maker2];
+        for (uint256 i; i < replayMakers.length; ++i) {
+            Maker memory maker = perp.makerDetails(replayMakers[i]);
+            (, uint256 inside) =
+                LpFeeRolloverPerp(address(perp)).makerCheckpoints(maker.tickLower, maker.tickUpper, tick);
+            uint256 growth;
+            unchecked {
+                growth = inside - maker.lastLpFeeGrowthInsideX128;
+            }
+            assertLt(growth, uint256(1) << 160, "this workload's true growth is below one modulus");
+            // Split at Q128 to calculate the reward without a full-precision multiplication helper.
+            rewards[i] = (growth / Q128) * maker.liquidity + ((growth % Q128) * maker.liquidity) / Q128;
+            funding[i] = previews[i].pendingFunding;
+            assertGt(rewards[i], 0, "each maker receives its attributed segments");
+            assertEq(previews[i].pendingLpFees, rewards[i], "preview matches independent sub-modulus entitlement");
+            uint256 margin = perp.positions(replayMakers[i]).margin;
+            collectMakerFees(replayMakers[i], holders[i]);
+            assertEq(
+                int256(uint256(perp.positions(replayMakers[i]).margin)),
+                int256(margin + rewards[i]) - funding[i],
+                "settlement pays the same entitlement exactly once"
+            );
+            assertEq(perp.previewPosition(replayMakers[i]).pendingLpFees, 0, "settled LP checkpoint is fresh");
+        }
+    }
+}
+
+/// @dev Sets the starting LP fee history. Swaps, accrual, previews and settlement use the market code.
+contract LpFeeRolloverPerp is PerpMock {
+    function shiftLpHistory(uint256 offset, uint256[3] calldata makerIds, int24 currentTick) external {
+        unchecked {
+            _s.cumls.lpFeeGrowthGlobalX128 += offset;
+            for (uint256 i; i < makerIds.length; ++i) {
+                Maker storage maker = _s.makers[makerIds[i]];
+                if (currentTick >= maker.tickLower && currentTick < maker.tickUpper) {
+                    maker.lastLpFeeGrowthInsideX128 += offset;
+                }
+            }
+        }
     }
 }

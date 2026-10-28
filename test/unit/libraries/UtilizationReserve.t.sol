@@ -2,6 +2,8 @@
 pragma solidity 0.8.30;
 
 import { toBalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import { Assertions } from "../../utils/Assertions.sol";
+
 import { Test } from "forge-std/Test.sol";
 import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
 import { IPerp } from "src/interfaces/IPerp.sol";
@@ -60,7 +62,7 @@ contract UtilizationReserveHarness {
 
 /// @dev Taker adjust/liquidate/backstop settle the old side and finalize its reserve credit.
 /// Reserve math and debt repayment live here; entry-point suites assert their own ordering and payloads.
-contract UtilizationReserveTest is Test {
+contract UtilizationReserveTest is Test, Assertions {
     using FixedPointMathLib for uint256;
 
     UtilizationReserveHarness internal harness;
@@ -125,14 +127,12 @@ contract UtilizationReserveTest is Test {
         assertEq(harness.settle(1e6), 5e6);
 
         Taker memory taker = harness.taker();
-        assertEq(taker.lastUtilPaymentsX96, 14 * Q96);
-        assertEq(taker.lastReserveUtilPaymentsX96, 10 * Q96);
+        assertEq(taker, Taker(14 * Q96, 10 * Q96));
 
         // A flip settles the old side (above) and checkpoints the new side at the flip's cumulatives.
         harness.checkpoint(-2e6);
         taker = harness.taker();
-        assertEq(taker.lastUtilPaymentsX96, 24 * Q96);
-        assertEq(taker.lastReserveUtilPaymentsX96, 20 * Q96);
+        assertEq(taker, Taker(24 * Q96, 20 * Q96));
 
         harness.setPayments(15 * Q96, 27 * Q96, 11 * Q96, 22 * Q96);
         assertEq(harness.pendingUtil(-2e6), 6e6);

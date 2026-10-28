@@ -52,6 +52,26 @@ contract PerpGuardHookIntegrationTest is Base {
         POOL_MANAGER.initialize(key, TickMath.getSqrtPriceAtTick(0));
     }
 
+    function test_unregisteredPool_RejectsEveryMutation() public {
+        PoolKey memory key = perp.poolKey();
+        key.tickSpacing *= 2;
+        uint160 sqrtPrice = TickMath.getSqrtPriceAtTick(0);
+        vm.prank(address(perpFactory));
+        POOL_MANAGER.initialize(key, sqrtPrice);
+        PoolIntruder unregistered = new PoolIntruder(key);
+        vm.label(address(unregistered), "UnregisteredPoolCaller");
+        bytes4[4] memory selectors = [
+            IHooks.beforeAddLiquidity.selector,
+            IHooks.beforeRemoveLiquidity.selector,
+            IHooks.beforeSwap.selector,
+            IHooks.beforeDonate.selector
+        ];
+        for (uint256 i; i < selectors.length; ++i) {
+            _expectRevert_UnauthorizedPoolAction(selectors[i]);
+            unregistered.attack(PoolAction(i));
+        }
+    }
+
     /// @dev The hook's revert reaches the caller wrapped in V4's ERC-7751 `WrappedError`.
     function _expectRevert_UnauthorizedPoolAction(bytes4 hookSelector) internal {
         vm.expectRevert(
