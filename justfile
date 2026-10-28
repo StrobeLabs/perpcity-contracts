@@ -104,6 +104,7 @@ benchmark *args:
         commit="$commit-dirty"
     fi
     BENCHMARK_COMMIT="$commit" FOUNDRY_PROFILE=benchmark forge test {{ args }}
+    bunx prettier --write --cache --log-level warn benchmark/results/*.md
 
 # Reruns the benchmarks and compares per-function average gas against the current tables
 benchmark-compare:
@@ -135,3 +136,35 @@ invariant-ci:
 # Deep run (ci-deep.yml): Mon/Wed/Fri on main, or dispatched manually
 invariant-deep:
     just _echidna_run --test-limit 1000000 --timeout 3600 --disable-slither
+
+GLOBS_SOLIDITY := "{benchmark,script,src,test}/**/*.sol"
+
+# Run all code checks
+full-check:
+    just solhint-check
+    just fmt-check
+    just prettier-check
+
+# Run all code fixes
+full-write:
+    just solhint-write
+    just fmt-write
+    just prettier-write
+
+solhint-check:
+    bunx solhint --cache "{{ GLOBS_SOLIDITY }}"
+
+solhint-write:
+    bun script/js/solhint-write.js --cache "{{ GLOBS_SOLIDITY }}"
+
+fmt-check:
+    forge fmt --check src script test benchmark
+
+fmt-write:
+    forge fmt src script test benchmark
+
+prettier-check:
+    bunx prettier --check --cache --log-level warn .
+
+prettier-write:
+    bunx prettier --write --cache --log-level warn .

@@ -62,6 +62,9 @@ test/
 Install [Foundry](https://getfoundry.sh/) and [just](https://just.systems/man/en/packages.html), then run `just` to
 install dependencies.
 
+For linting and Git hooks, install Node.js 24 and [Bun](https://bun.com/) 1.4.2, then run
+`bun install --frozen-lockfile`.
+
 ```shell
 forge build
 forge test --no-match-contract '(Fuzz|Invariant)Test$'   # unit and integration tests

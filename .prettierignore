@@ -1,0 +1,14 @@
+# directories
+broadcast/
+cache/
+coverage
+docs/
+lib/
+node_modules/
+out/
+out-*/
+
+# files
+*.sol
+package-lock.json
+pnpm-lock.yaml
