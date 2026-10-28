@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Test} from "forge-std/Test.sol";
-import {EchidnaTester} from "../../invariant/EchidnaTester.sol";
-import {Store} from "../../invariant/Store/Store.sol";
-import {Perp} from "src/Perp.sol";
-import {WithdrawalController} from "src/WithdrawalController.sol";
-import {Maker} from "src/libraries/Structs.sol";
+import { Test } from "forge-std/Test.sol";
+import { Maker } from "src/libraries/Structs.sol";
+import { Perp } from "src/Perp.sol";
+import { WithdrawalController } from "src/WithdrawalController.sol";
+import { EchidnaTester } from "./../../invariant/EchidnaTester.sol";
+import { Store } from "./../../invariant/Store/Store.sol";
 
 contract MoveMakerReplayHarness is EchidnaTester {
     function market() external view returns (Perp) {
@@ -38,8 +38,8 @@ contract MoveMakerHandlerTest is Test {
         uint256 totalIn = store.totalUsdcIn();
         tester.moveMaker(0, 0, 0, 1e8, 10e6, 0);
         Maker memory first = perp.makerDetails(posId);
-        assertEq(first.tickLower, 36870, "move handler must succeed");
-        assertEq(first.tickUpper, 40950);
+        assertEq(first.tickLower, 36_870, "move handler must succeed");
+        assertEq(first.tickUpper, 40_950);
         assertEq(store.totalUsdcIn(), totalIn + 10e6, "handler records the deposit once");
         assertEq(store.totalUsdcOut(), 0);
         assertEq(store.fundingSettlementCount(), 1);
@@ -60,8 +60,8 @@ contract MoveMakerHandlerTest is Test {
         // With two positions, index 0 cannot select the above-price slot through posSeed % 6.
         tester.moveMaker(0, 0, 0, 1e8, 0, 3);
         Maker memory moved = perp.makerDetails(posId);
-        assertEq(moved.tickLower, 40950);
-        assertEq(moved.tickUpper, 44700);
+        assertEq(moved.tickLower, 40_950);
+        assertEq(moved.tickUpper, 44_700);
         _assertProperties();
     }
 

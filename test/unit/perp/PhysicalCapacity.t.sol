@@ -1,23 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {Errors} from "src/libraries/Errors.sol";
-import {FundingState, Maker, OpenInterest, OpenTakerParams, PhysicalCapacity} from "src/libraries/Structs.sol";
-import {Perp} from "src/Perp.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
+import { Errors } from "src/libraries/Errors.sol";
+import { FundingState, Maker, OpenInterest, OpenTakerParams, PhysicalCapacity } from "src/libraries/Structs.sol";
+import { Perp } from "src/Perp.sol";
 
-import {Base} from "../../Base.sol";
-import {PerpMock} from "../../mocks/PerpMock.sol";
+import { Base } from "../../Base.sol";
+import { PerpMock } from "../../mocks/PerpMock.sol";
 
 /// @dev Entry-point coverage guards; numeric ledger boundaries live in PhysicalCapacityLedger.t.sol.
 contract PhysicalCapacityTest is Base {
     using SafeCastLib for *;
 
     // Above-price replacement (~$52.46 - ~$60.03): short-close depth only.
-    int24 internal constant ABOVE_TICK_LOWER = 39600;
-    int24 internal constant ABOVE_TICK_UPPER = 40950;
-    uint128 internal constant ABOVE_LIQUIDITY = 100000000;
+    int24 internal constant ABOVE_TICK_LOWER = 39_600;
+    int24 internal constant ABOVE_TICK_UPPER = 40_950;
+    uint128 internal constant ABOVE_LIQUIDITY = 100_000_000;
 
     function setUp() public override {
         super.setUp();

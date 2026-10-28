@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-import {IFunding} from "src/interfaces/modules/IFunding.sol";
-import {Q96} from "src/libraries/Constants.sol";
-import {PricePair} from "src/libraries/Structs.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
+import { IFunding } from "src/interfaces/modules/IFunding.sol";
+import { Q96 } from "src/libraries/Constants.sol";
+import { PricePair } from "src/libraries/Structs.sol";
 
 /// @dev Price-independent funding rate; call Perp.touch() after setRate so the market caches it.
 contract SettableFunding is IFunding {

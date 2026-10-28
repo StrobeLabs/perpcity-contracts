@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Test} from "forge-std/Test.sol";
-import {Errors} from "src/libraries/Errors.sol";
-import {PerpLogic} from "src/libraries/PerpLogic.sol";
+import { Test } from "forge-std/Test.sol";
+import { Errors } from "src/libraries/Errors.sol";
+import { PerpLogic } from "src/libraries/PerpLogic.sol";
 
 contract ActionHealthHarness {
     function check(
@@ -14,7 +14,10 @@ contract ActionHealthHarness {
         int256 postMargin,
         int256 postPnl,
         uint256 postValue
-    ) external pure {
+    )
+        external
+        pure
+    {
         PerpLogic.checkActionHealth(initialRatio, repairEligible, preEquity, preValue, postMargin, postPnl, postValue);
     }
 }

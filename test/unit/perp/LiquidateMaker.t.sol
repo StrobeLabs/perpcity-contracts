@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {PerpMock} from "../../mocks/PerpMock.sol";
-import {PerpFundingLogic} from "src/libraries/PerpFundingLogic.sol";
-import {PerpLogic} from "src/libraries/PerpLogic.sol";
-import {Base} from "../../Base.sol";
-import {Perp} from "src/Perp.sol";
-
-import {E6, INT_Q96, MAX_INDEX_X96, Q96, USDC} from "src/libraries/Constants.sol";
-import {Errors} from "src/libraries/Errors.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { BalanceDelta, toBalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
+import { E6, INT_Q96, MAX_INDEX_X96, Q96, USDC } from "src/libraries/Constants.sol";
+import { Errors } from "src/libraries/Errors.sol";
+import { PerpFundingLogic } from "src/libraries/PerpFundingLogic.sol";
+import { PerpLogic } from "src/libraries/PerpLogic.sol";
 import {
     Cumulatives,
     FeeFund,
@@ -25,14 +26,12 @@ import {
     Taker,
     TickInfo
 } from "src/libraries/Structs.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {BalanceDelta, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import {FlatFees} from "../../mocks/Fees.sol";
-import {SettableFunding} from "../../mocks/Funding.sol";
-import {FlatMarginRatios, SettableMarginRatios} from "../../mocks/MarginRatios.sol";
+import { Perp } from "src/Perp.sol";
+import { Base } from "./../../Base.sol";
+import { FlatFees } from "./../../mocks/Fees.sol";
+import { SettableFunding } from "./../../mocks/Funding.sol";
+import { FlatMarginRatios, SettableMarginRatios } from "./../../mocks/MarginRatios.sol";
+import { PerpMock } from "./../../mocks/PerpMock.sol";
 
 contract LiquidateMakerTest is Base {
     using SafeCastLib for *;
@@ -190,7 +189,8 @@ contract LiquidateMakerTest is Base {
         emit IPerp.MakerLiquidated(posIds.maker1, users.liquidationFeeRecipient, maker.liquidity, preview.payableLiqFee);
         vm.expectEmit(address(perp));
         emit IPerp.MarginTransferred(
-            -preview.payableLiqFee.toInt256().toInt128(), totalMarginBefore - uint128(preview.payableLiqFee)
+            -preview.payableLiqFee.toInt256().toInt128(),
+            totalMarginBefore - uint128(preview.payableLiqFee)
         );
         expectNoOwnerUpdate(perp);
         vm.prank(users.liquidator);
@@ -620,7 +620,8 @@ contract LiquidateMakerTest is Base {
         emit IPerp.MakerLiquidated(posId, users.liquidationFeeRecipient, maker.liquidity, preview.payableLiqFee);
         vm.expectEmit(address(targetPerp));
         emit IPerp.MarginTransferred(
-            -(preview.payableLiqFee).toInt128(), totalMarginBefore - uint256(preview.equity).toUint128()
+            -(preview.payableLiqFee).toInt128(),
+            totalMarginBefore - uint256(preview.equity).toUint128()
         );
         vm.expectEmit(address(targetPerp));
         emit IPerp.PositionOwnerUpdated(posId, users.maker1, address(0));
@@ -911,7 +912,11 @@ contract LiquidateMakerTest is Base {
     }
 
     /// @dev The residual a full removal would leave, valued at mark, and its taker liquidation buffer.
-    function _residualAfterFullRemoval(Perp targetPerp, uint256 posId, uint256 markPrice)
+    function _residualAfterFullRemoval(
+        Perp targetPerp,
+        uint256 posId,
+        uint256 markPrice
+    )
         internal
         view
         returns (uint256 residualVal, uint256 reserve)
@@ -977,7 +982,10 @@ contract LiquidateMakerTest is Base {
         BalanceDelta removed,
         FundingState memory fundingBefore,
         PhysicalCapacity memory physicalBefore
-    ) internal view {
+    )
+        internal
+        view
+    {
         (, uint160 sqrtPrice,,) = _perp.poolState();
         uint160 sqrtLower = TickMath.getSqrtPriceAtTick(maker.tickLower);
         uint160 sqrtUpper = TickMath.getSqrtPriceAtTick(maker.tickUpper);
@@ -1001,7 +1009,11 @@ contract LiquidateMakerTest is Base {
         );
     }
 
-    function _removalPhysical(Perp _perp, Maker memory maker, uint128 liquidity)
+    function _removalPhysical(
+        Perp _perp,
+        Maker memory maker,
+        uint128 liquidity
+    )
         internal
         view
         returns (PhysicalCapacity memory raw)
@@ -1015,7 +1027,11 @@ contract LiquidateMakerTest is Base {
         raw.shortCloseX64 = raw.shortCloseX64.zeroFloorSub(contribution.shortCloseX64);
     }
 
-    function _conversionCap(Perp _perp, uint256 id, PositionPreview memory pv)
+    function _conversionCap(
+        Perp _perp,
+        uint256 id,
+        PositionPreview memory pv
+    )
         internal
         view
         returns (ConversionCap memory expected)

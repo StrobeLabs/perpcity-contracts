@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Test} from "forge-std/Test.sol";
-import {PerpLiquidationLogic} from "src/libraries/PerpLiquidationLogic.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
+import { Test } from "forge-std/Test.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { PerpLiquidationLogic } from "src/libraries/PerpLiquidationLogic.sol";
 
 contract HealthRatioFuzzTest is Test {
     // Happy paths
@@ -13,7 +13,10 @@ contract HealthRatioFuzzTest is Test {
         uint256 valBefore,
         int256 equityAfter,
         uint256 valAfter
-    ) public pure {
+    )
+        public
+        pure
+    {
         bool improved;
         if (equityBefore < 0 && equityAfter >= 0) {
             improved = true;
@@ -39,7 +42,10 @@ contract HealthRatioFuzzTest is Test {
 
     // Helpers
 
-    function _mul256x256(uint256 a, uint256 b)
+    function _mul256x256(
+        uint256 a,
+        uint256 b
+    )
         internal
         pure
         returns (uint256 lo0, uint256 lo1, uint256 hi0, uint256 hi1)

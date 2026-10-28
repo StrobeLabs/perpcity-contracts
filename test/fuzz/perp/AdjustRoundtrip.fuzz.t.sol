@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {INT_Q96, MIN_OPENING_MARGIN, USDC} from "src/libraries/Constants.sol";
-import {Capacity, FundingState, Maker, OpenMakerParams, PhysicalCapacity, Position} from "src/libraries/Structs.sol";
+import { BalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { INT_Q96, MIN_OPENING_MARGIN, USDC } from "src/libraries/Constants.sol";
+import { Capacity, FundingState, Maker, OpenMakerParams, PhysicalCapacity, Position } from "src/libraries/Structs.sol";
 
-import {PerpMock} from "../../mocks/PerpMock.sol";
-import {BaseFuzz} from "../BaseFuzz.sol";
+import { PerpMock } from "../../mocks/PerpMock.sol";
+import { BaseFuzz } from "../BaseFuzz.sol";
 
 contract AdjustRoundtripFuzzTest is BaseFuzz {
     using SafeTransferLib for address;
@@ -34,8 +34,10 @@ contract AdjustRoundtripFuzzTest is BaseFuzz {
         uint128 makerMargin,
         uint128 liq,
         uint128 addedLiq
-    ) public {
-        makerMargin = uint128(_bound(uint256(makerMargin), 100e6, 5_000e6));
+    )
+        public
+    {
+        makerMargin = uint128(_bound(uint256(makerMargin), 100e6, 5000e6));
         // The default range is worth less than 2 USD atoms per liquidity unit. Leave room for doubling liquidity.
         uint128 maxLiq = makerMargin / 4;
         if (maxLiq > 1e9) maxLiq = 1e9;

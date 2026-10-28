@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {E6} from "src/libraries/Constants.sol";
-import {Capacity, OpenInterest, Rates} from "src/libraries/Structs.sol";
-
-import {UtilizationPerpBase} from "./UtilizationPerpBase.sol";
-import {UtilizationProbeFees} from "../mocks/Fees.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { E6 } from "src/libraries/Constants.sol";
+import { Capacity, OpenInterest, Rates } from "src/libraries/Structs.sol";
+import { UtilizationProbeFees } from "./../mocks/Fees.sol";
+import { UtilizationPerpBase } from "./UtilizationPerpBase.sol";
 
 /// @dev Utilization is private to PerpLogic, so these tests observe it through the rates every action caches. Each
 /// side's bucket must be floor(oi * 1e6 / capacity), clamped to 1e6, with zero capacity at 1e6.

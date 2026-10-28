@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {Vm} from "forge-std/Vm.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {Q96, TICK_SPACING, USDC} from "src/libraries/Constants.sol";
-import {Errors} from "src/libraries/Errors.sol";
-import {PerpLogic} from "src/libraries/PerpLogic.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { Vm } from "forge-std/Vm.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
+import { Q96, TICK_SPACING, USDC } from "src/libraries/Constants.sol";
+import { Errors } from "src/libraries/Errors.sol";
+import { PerpLogic } from "src/libraries/PerpLogic.sol";
 import {
     BalanceDelta,
     FeeFund,
@@ -20,11 +20,11 @@ import {
     SwapResult,
     Taker
 } from "src/libraries/Structs.sol";
-import {Perp} from "src/Perp.sol";
+import { Perp } from "src/Perp.sol";
 
-import {Base} from "../../Base.sol";
-import {SettableMarginRatios} from "../../mocks/MarginRatios.sol";
-import {SettableBand} from "../../mocks/PriceImpact.sol";
+import { Base } from "../../Base.sol";
+import { SettableMarginRatios } from "../../mocks/MarginRatios.sol";
+import { SettableBand } from "../../mocks/PriceImpact.sol";
 
 /// @dev V4 rounds a short's sale in the pool's favour, so the book above fills less than the ledger credited. A full
 /// liquidation must still close the short without new liquidity, writing off only depth the ledger alone held.
@@ -163,7 +163,7 @@ contract LiquidationShortfallTest is Base {
     function test_liquidateTaker_FullShort_WritesOff_DespiteLiquidityBeyondBand() public {
         uint256 shortId = _openBook(perp);
         // above the post-drain band edge (mark ~$67.5 * 1.1)
-        openMaker(makerParams(users.maker1, MAKER_1_MARGIN, 43200, 43500, 10_000_000));
+        openMaker(makerParams(users.maker1, MAKER_1_MARGIN, 43_200, 43_500, 10_000_000));
         _drain(perp);
 
         (SwapResult memory swap,) = _liquidateFull(perp, shortId);
@@ -177,7 +177,7 @@ contract LiquidationShortfallTest is Base {
     /// @dev Two ranges with an empty gap between them: the buy-back crosses the gap at no cost and the write-off
     /// stops at the upper range's top, not at the first point where liquidity ran out.
     function test_liquidateTaker_FullShort_WritesOff_AcrossGapBetweenRanges() public {
-        int24 upperRangeTop = 39000;
+        int24 upperRangeTop = 39_000;
         openMaker(makerParams(users.maker1, MAKER_1_MARGIN, BELOW_TICK_LOWER, BELOW_TICK_UPPER, BELOW_LIQUIDITY));
         openMaker(
             makerParams(
@@ -311,7 +311,15 @@ contract LiquidationShortfallTest is Base {
         emit IPerp.MarginTransferred(-(e.payout).toInt128(), uint128(e.total - e.payout));
         vm.expectEmit(address(_perp));
         emit IPerp.TakerClosed(
-            posId, e.owner, 0, e.swap, e.preview.pendingFunding, e.preview.pendingUtil, e.position.delta, 0, 0
+            posId,
+            e.owner,
+            0,
+            e.swap,
+            e.preview.pendingFunding,
+            e.preview.pendingUtil,
+            e.position.delta,
+            0,
+            0
         );
         vm.expectEmit(address(_perp));
         emit IPerp.TakerLiquidated(posId, users.liquidationFeeRecipient, SIZE, e.reward);
@@ -337,7 +345,12 @@ contract LiquidationShortfallTest is Base {
     }
 
     /// @dev Closed short's equity: quote leg after the fill, less the unfilled remainder at mark.
-    function _closedEquity(PositionPreview memory pv, int256 quoteBefore, SwapResult memory sr, uint256 liqFee)
+    function _closedEquity(
+        PositionPreview memory pv,
+        int256 quoteBefore,
+        SwapResult memory sr,
+        uint256 liqFee
+    )
         internal
         pure
         returns (int256 equity, uint256 remainder)

@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
-import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import {Vm} from "forge-std/Vm.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {IFees} from "src/interfaces/modules/IFees.sol";
-import {E6, Q96, USDC} from "src/libraries/Constants.sol";
-import {Errors} from "src/libraries/Errors.sol";
+import { SqrtPriceMath } from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import { BalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import { Vm } from "forge-std/Vm.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
+import { IFees } from "src/interfaces/modules/IFees.sol";
+import { E6, Q96, USDC } from "src/libraries/Constants.sol";
+import { Errors } from "src/libraries/Errors.sol";
 import {
     AdjustTakerParams,
     Cumulatives,
@@ -20,13 +20,12 @@ import {
     SwapResult,
     Taker
 } from "src/libraries/Structs.sol";
-import {PriceImpact} from "src/modules/PriceImpact.sol";
-import {Perp} from "src/Perp.sol";
-
-import {Base} from "../../Base.sol";
-import {TakerActionExpected} from "../../utils/TakerActionExpected.sol";
-import {FlatFees} from "../../mocks/Fees.sol";
-import {FlatMarginRatios} from "../../mocks/MarginRatios.sol";
+import { PriceImpact } from "src/modules/PriceImpact.sol";
+import { Perp } from "src/Perp.sol";
+import { Base } from "./../../Base.sol";
+import { FlatFees } from "./../../mocks/Fees.sol";
+import { FlatMarginRatios } from "./../../mocks/MarginRatios.sol";
+import { TakerActionExpected } from "./../../utils/TakerActionExpected.sol";
 
 /// @dev A taker adjustment cannot net a loss against a fill that beats the mark. A flip settles as close-then-open on
 /// the same posId; an increase, partial reduce, or partial liquidation moves the loss such a fill could hide from the
@@ -175,7 +174,13 @@ contract QuoteFoldTest is Base {
     /// @dev Flips `posId` to `target` and compares it with closing, then opening `target` fresh with `deposit`, its
     /// least margin, from the same state: same cash, position, and funding base, with the closed position's realized
     /// PnL folded. Returns that fold.
-    function _assertFlipIsCloseThenOpen(Perp _perp, address holder, uint256 posId, int256 target, uint128 deposit)
+    function _assertFlipIsCloseThenOpen(
+        Perp _perp,
+        address holder,
+        uint256 posId,
+        int256 target,
+        uint128 deposit
+    )
         internal
         returns (int256 folded)
     {
@@ -298,7 +303,13 @@ contract QuoteFoldTest is Base {
 
     /// @dev `marginDelta`, negative for a withdrawal, is the least with which the adjustment passes: one unit less
     /// fails the margin check. Leaves state unchanged.
-    function _assertMinMarginDelta(Perp _perp, address holder, uint256 posId, int256 marginDelta, int256 perpDelta)
+    function _assertMinMarginDelta(
+        Perp _perp,
+        address holder,
+        uint256 posId,
+        int256 marginDelta,
+        int256 perpDelta
+    )
         internal
     {
         uint256 snap = vm.snapshotState();

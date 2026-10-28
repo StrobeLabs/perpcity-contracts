@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Ownable} from "solady/src/auth/Ownable.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
+import { Ownable } from "solady/src/auth/Ownable.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
 
-import {IPricing} from "../interfaces/modules/IPricing.sol";
-import {WAD} from "../libraries/Constants.sol";
+import { IPricing } from "../interfaces/modules/IPricing.sol";
+import { WAD } from "../libraries/Constants.sol";
 
 /// @title Pricing
 /// @notice Anchors the mark to the index with a bounded EMA price premium.
@@ -53,7 +53,12 @@ contract Pricing is IPricing, Ownable {
     /// @inheritdoc IPricing
     /// @dev Returns `index + clamp(emaAmmPrice - emaIndex, -maxPremium, maxPremium)`, where `maxPremium` is `index
     /// * maxPremiumRatio / 1e18`. The live AMM input is ignored. Returns one for a zero result.
-    function fairPrice(uint256, uint256 index, uint256 emaAmmPrice, uint256 emaIndex)
+    function fairPrice(
+        uint256,
+        uint256 index,
+        uint256 emaAmmPrice,
+        uint256 emaIndex
+    )
         external
         view
         override

@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Maker, UtilizationBand} from "src/libraries/Structs.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { Maker, UtilizationBand } from "src/libraries/Structs.sol";
 
 library UtilizationReference {
     using FixedPointMathLib for uint256;
 
-    function capacityX64(Maker memory maker, uint160 price, UtilizationBand memory band)
+    function capacityX64(
+        Maker memory maker,
+        uint160 price,
+        UtilizationBand memory band
+    )
         internal
         pure
         returns (uint256 longX64, uint256 shortX64)

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IFees} from "src/interfaces/modules/IFees.sol";
-import {E6, TICK_SPACING} from "src/libraries/Constants.sol";
-import {Modules} from "src/libraries/Structs.sol";
-import {Fees} from "src/modules/Fees.sol";
-import {Perp} from "src/Perp.sol";
+import { IFees } from "src/interfaces/modules/IFees.sol";
+import { E6, TICK_SPACING } from "src/libraries/Constants.sol";
+import { Modules } from "src/libraries/Structs.sol";
+import { Fees } from "src/modules/Fees.sol";
+import { Perp } from "src/Perp.sol";
 
-import {Base} from "../Base.sol";
+import { Base } from "../Base.sol";
 
 /// @dev Shared market setup and position helpers for liquidity-dependent swap fees.
 abstract contract DynamicSwapFeesTestBase is Base {
@@ -15,11 +15,11 @@ abstract contract DynamicSwapFeesTestBase is Base {
     uint128 internal constant HONEST_LIQUIDITY = 335e6;
 
     // the narrow JIT or dust range spans the tick spacing just below BOUNDARY
-    int24 internal constant BOUNDARY = 39150;
+    int24 internal constant BOUNDARY = 39_150;
     int24 internal constant NARROW_TICK_LOWER = BOUNDARY - TICK_SPACING;
 
     uint128 internal constant JIT_LIQUIDITY = 5 * HONEST_LIQUIDITY;
-    uint128 internal constant MAKER_MARGIN = 1_000e6;
+    uint128 internal constant MAKER_MARGIN = 1000e6;
     int256 internal constant TAKER_SIZE = 0.2e6;
 
     Fees internal dynamicFees;

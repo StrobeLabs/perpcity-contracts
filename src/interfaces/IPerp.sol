@@ -1,19 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
-import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
-import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
-
-import {IProtocolFeeManager} from "./IProtocolFeeManager.sol";
-import {IFees} from "./modules/IFees.sol";
-import {IFunding} from "./modules/IFunding.sol";
-import {IMarginRatios} from "./modules/IMarginRatios.sol";
-import {IPriceImpact} from "./modules/IPriceImpact.sol";
-import {IPricing} from "./modules/IPricing.sol";
+import { IBeacon } from "@strobe/beacons/src/interfaces/IBeacon.sol";
+import { IHooks } from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import { BalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import { Currency } from "@uniswap/v4-core/src/types/Currency.sol";
+import { PoolId } from "@uniswap/v4-core/src/types/PoolId.sol";
+import { PoolKey } from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {
     UtilizationBand,
     AdjustMakerParams,
@@ -37,7 +30,13 @@ import {
     SolvencyState,
     SwapResult,
     Taker
-} from "../libraries/Structs.sol";
+} from "./../libraries/Structs.sol";
+import { IProtocolFeeManager } from "./IProtocolFeeManager.sol";
+import { IFees } from "./modules/IFees.sol";
+import { IFunding } from "./modules/IFunding.sol";
+import { IMarginRatios } from "./modules/IMarginRatios.sol";
+import { IPriceImpact } from "./modules/IPriceImpact.sol";
+import { IPricing } from "./modules/IPricing.sol";
 
 /// @title IPerp
 /// @notice Manages one perpetual futures market, its positions, and its configuration.
@@ -453,7 +452,11 @@ interface IPerp {
     /// @param sr The swap balances, fees, and final AMM price.
     /// @param lastCumlFundingX96 The position's funding checkpoint, scaled by 2^96.
     event TakerOpened(
-        uint256 indexed posId, address indexed owner, uint128 margin, SwapResult sr, int256 lastCumlFundingX96
+        uint256 indexed posId,
+        address indexed owner,
+        uint128 margin,
+        SwapResult sr,
+        int256 lastCumlFundingX96
     );
 
     /// @notice Emitted when an unused tick's market accounting checkpoints are deleted.
@@ -499,7 +502,10 @@ interface IPerp {
     /// @param badDebtRepaid The reserve amount applied to bad debt, in USDC decimals.
     /// @param insuranceCredited The reserve amount credited to insurance, in USDC decimals.
     event UtilizationReserveRealized(
-        uint256 indexed posId, uint256 amount, uint256 badDebtRepaid, uint256 insuranceCredited
+        uint256 indexed posId,
+        uint256 amount,
+        uint256 badDebtRepaid,
+        uint256 insuranceCredited
     );
 
     /// @notice Emitted when finalized utilization reserve leaves active collateral.
@@ -540,7 +546,8 @@ interface IPerp {
         uint24 _emaWindow,
         uint32 _latency,
         uint128 index
-    ) external;
+    )
+        external;
 
     /*//////////////////////////////////////////////////////////////////////////
                                  MARKET STATE VIEW

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
-import {ERC20} from "solady/src/tokens/ERC20.sol";
+import { Currency } from "@uniswap/v4-core/src/types/Currency.sol";
+import { ERC20 } from "solady/src/tokens/ERC20.sol";
 
-import {IAccountingToken} from "./interfaces/IAccountingToken.sol";
-import {POOL_MANAGER} from "./libraries/Constants.sol";
-import {Errors} from "./libraries/Errors.sol";
+import { IAccountingToken } from "./interfaces/IAccountingToken.sol";
+import { POOL_MANAGER } from "./libraries/Constants.sol";
+import { Errors } from "./libraries/Errors.sol";
 
 /// @title AccountingToken
 /// @notice See the documentation in {IAccountingToken}.

@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
-import {toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
-import {IPricing} from "src/interfaces/modules/IPricing.sol";
-import {E6, INT_Q96, MAX_PROTOCOL_FEE, Q96, USDC} from "src/libraries/Constants.sol";
-import {Errors} from "src/libraries/Errors.sol";
-import {PerpLiquidationLogic} from "src/libraries/PerpLiquidationLogic.sol";
-import {PerpLogic} from "src/libraries/PerpLogic.sol";
+import { SqrtPriceMath } from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import { toBalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
+import { IPriceImpact } from "src/interfaces/modules/IPriceImpact.sol";
+import { IPricing } from "src/interfaces/modules/IPricing.sol";
+import { E6, INT_Q96, MAX_PROTOCOL_FEE, Q96, USDC } from "src/libraries/Constants.sol";
+import { Errors } from "src/libraries/Errors.sol";
+import { PerpLiquidationLogic } from "src/libraries/PerpLiquidationLogic.sol";
+import { PerpLogic } from "src/libraries/PerpLogic.sol";
 import {
     BalanceDelta,
     Cumulatives,
@@ -27,16 +27,16 @@ import {
     SwapResult,
     Taker
 } from "src/libraries/Structs.sol";
-import {Perp} from "src/Perp.sol";
+import { Perp } from "src/Perp.sol";
 
-import {Base} from "test/Base.sol";
-import {PerpMock} from "test/mocks/PerpMock.sol";
-import {TakerActionExpected} from "test/utils/TakerActionExpected.sol";
-import {FlatFees} from "../../mocks/Fees.sol";
-import {SettableFunding} from "../../mocks/Funding.sol";
-import {SettableMarginRatios} from "../../mocks/MarginRatios.sol";
-import {NarrowPriceImpact, WidePriceImpact} from "../../mocks/PriceImpact.sol";
-import {SpotIndexPricing} from "../../mocks/Pricing.sol";
+import { Base } from "test/Base.sol";
+import { PerpMock } from "test/mocks/PerpMock.sol";
+import { TakerActionExpected } from "test/utils/TakerActionExpected.sol";
+import { FlatFees } from "../../mocks/Fees.sol";
+import { SettableFunding } from "../../mocks/Funding.sol";
+import { SettableMarginRatios } from "../../mocks/MarginRatios.sol";
+import { NarrowPriceImpact, WidePriceImpact } from "../../mocks/PriceImpact.sol";
+import { SpotIndexPricing } from "../../mocks/Pricing.sol";
 
 contract LiquidateTakerTest is Base {
     using SafeCastLib for *;
@@ -292,17 +292,27 @@ contract LiquidateTakerTest is Base {
         emit IPerp.QuoteFolded(posId, fold);
         vm.expectEmit(address(perp));
         emit IPerp.SwapFeesRemovedFromMargin(
-            expected.feeFundFeeAmt, solvencyBefore.totalMargin - uint128(expected.feeFundFeeAmt)
+            expected.feeFundFeeAmt,
+            solvencyBefore.totalMargin - uint128(expected.feeFundFeeAmt)
         );
         if (reserve != 0) {
             vm.expectEmit(address(perp));
             emit IPerp.UtilizationReserveRemovedFromMargin(
-                reserve, solvencyBefore.totalMargin - uint128(expected.feeFundFeeAmt + reserve)
+                reserve,
+                solvencyBefore.totalMargin - uint128(expected.feeFundFeeAmt + reserve)
             );
         }
         vm.expectEmit(address(perp));
         emit IPerp.TakerAdjusted(
-            posId, users.taker1, 0, expected, funding, utilization, netDelta, expectedMargin, cumls.fundingX96
+            posId,
+            users.taker1,
+            0,
+            expected,
+            funding,
+            utilization,
+            netDelta,
+            expectedMargin,
+            cumls.fundingX96
         );
         vm.expectEmit(address(perp));
         emit IPerp.TakerLiquidated(posId, users.liquidationFeeRecipient, amount, 0);
@@ -850,12 +860,15 @@ contract LiquidateTakerTest is Base {
 
     /// @dev Liquidates `partials` slices of `slice`, expects one more to revert HealthNotImproved, then liquidates the
     /// rest. Returns the total reward and the system loss: the drop in insurance net of bad debt.
-    function _liquidateInSlices(uint256 victimId, uint128 slice, uint256 partials)
+    function _liquidateInSlices(
+        uint256 victimId,
+        uint128 slice,
+        uint256 partials
+    )
         internal
         returns (uint256 reward, int256 systemLoss)
     {
-        int256 netBefore =
-            int256(uint256(perp.feeFund().insurance)) - int256(uint256(perp.solvencyState().badDebt));
+        int256 netBefore = int256(uint256(perp.feeFund().insurance)) - int256(uint256(perp.solvencyState().badDebt));
         uint256 balanceBefore = USDC.balanceOf(users.liquidationFeeRecipient);
         for (uint256 i; i < partials; ++i) {
             vm.prank(users.liquidator);
@@ -882,7 +895,7 @@ contract LiquidateTakerTest is Base {
         Position memory pos = perp.positions(victimId);
         uint256 entryCost = uint256(uint128(-pos.delta.amount1()));
         uint256 size = uint256(uint128(pos.delta.amount0()));
-        uint256 markUsd = (entryCost - pos.margin) * E6 / (size * 9915 / 10000);
+        uint256 markUsd = (entryCost - pos.margin) * E6 / (size * 9915 / 10_000);
         updateBeacon(markUsd * Q96 / E6);
         _movePoolToward(uint160(perp.previewPosition(victimId).markPrice.mulSqrt(Q96)));
     }
@@ -940,8 +953,14 @@ contract LiquidateTakerTest is Base {
         }
     }
 
-    /// @dev The lowest sqrt price from which selling `size` perps into `liquidity` ends at `sqrtEnd`, capped at `sqrtHi`.
-    function _sqrtStartForSell(uint160 sqrtEnd, uint160 sqrtHi, uint128 liquidity, uint256 size)
+    /// @dev The lowest sqrt price from which selling `size` perps into `liquidity` ends at `sqrtEnd`, capped at
+    /// `sqrtHi`.
+    function _sqrtStartForSell(
+        uint160 sqrtEnd,
+        uint160 sqrtHi,
+        uint128 liquidity,
+        uint256 size
+    )
         internal
         pure
         returns (uint160)
@@ -964,7 +983,12 @@ contract LiquidateTakerTest is Base {
     }
 
     /// @dev The close reserve of `perps` valued at `valAtMark`: their close cost at the adverse band edge.
-    function _closeReserve(uint256 markPrice, uint256 perps, uint256 valAtMark, bool long)
+    function _closeReserve(
+        uint256 markPrice,
+        uint256 perps,
+        uint256 valAtMark,
+        bool long
+    )
         internal
         view
         returns (uint256)

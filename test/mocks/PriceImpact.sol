@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {IPriceImpact} from "src/interfaces/modules/IPriceImpact.sol";
-import {Q96} from "src/libraries/Constants.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { IPriceImpact } from "src/interfaces/modules/IPriceImpact.sol";
+import { Q96 } from "src/libraries/Constants.sol";
 
 contract WidePriceImpact is IPriceImpact {
-    function sqrtPriceBounds(uint256, uint256, uint256, uint256, uint256)
+    function sqrtPriceBounds(
+        uint256,
+        uint256,
+        uint256,
+        uint256,
+        uint256
+    )
         external
         pure
         returns (uint256 sqrtMin, uint256 sqrtMax)
@@ -22,7 +28,13 @@ contract NarrowPriceImpact is IPriceImpact {
     uint256 internal constant MIN_FACTOR = 0.99e18;
     uint256 internal constant MAX_FACTOR = 1.01e18;
 
-    function sqrtPriceBounds(uint256 ammPrice, uint256, uint256, uint256, uint256)
+    function sqrtPriceBounds(
+        uint256 ammPrice,
+        uint256,
+        uint256,
+        uint256,
+        uint256
+    )
         external
         pure
         returns (uint256 sqrtMin, uint256 sqrtMax)

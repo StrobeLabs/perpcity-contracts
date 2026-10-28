@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Ownable} from "solady/src/auth/Ownable.sol";
-import {MarginRatios} from "src/modules/MarginRatios.sol";
+import { Ownable } from "solady/src/auth/Ownable.sol";
+import { MarginRatios } from "src/modules/MarginRatios.sol";
 
-import {Defaults} from "../../utils/Defaults.sol";
+import { Defaults } from "../../utils/Defaults.sol";
 
 contract MarginRatiosTest is Defaults {
     MarginRatios internal mr;

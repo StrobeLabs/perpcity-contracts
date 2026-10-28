@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
-import {Hooks} from "@uniswap/v4-core/src/libraries/Hooks.sol";
-import {BeforeSwapDelta, BeforeSwapDeltaLibrary} from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
-import {ModifyLiquidityParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import { IHooks } from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import { Hooks } from "@uniswap/v4-core/src/libraries/Hooks.sol";
+import { BeforeSwapDelta, BeforeSwapDeltaLibrary } from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
+import { PoolId } from "@uniswap/v4-core/src/types/PoolId.sol";
+import { PoolKey } from "@uniswap/v4-core/src/types/PoolKey.sol";
+import { ModifyLiquidityParams, SwapParams } from "@uniswap/v4-core/src/types/PoolOperation.sol";
 
-import {IPerpGuardHook} from "./interfaces/IPerpGuardHook.sol";
+import { IPerpGuardHook } from "./interfaces/IPerpGuardHook.sol";
 
 /// @title PerpGuardHook
 /// @notice See the documentation in {IPerpGuardHook}.
@@ -75,7 +75,12 @@ contract PerpGuardHook is IPerpGuardHook {
 
     /// @notice Restricts liquidity additions to the pool's registered Perp.
     /// @dev Requires sender to be the Perp registered for the pool key; returns the hook selector.
-    function beforeAddLiquidity(address sender, PoolKey calldata key, ModifyLiquidityParams calldata, bytes calldata)
+    function beforeAddLiquidity(
+        address sender,
+        PoolKey calldata key,
+        ModifyLiquidityParams calldata,
+        bytes calldata
+    )
         external
         view
         returns (bytes4)
@@ -86,7 +91,12 @@ contract PerpGuardHook is IPerpGuardHook {
 
     /// @notice Restricts liquidity removals to the pool's registered Perp.
     /// @dev Requires sender to be the Perp registered for the pool key; returns the hook selector.
-    function beforeRemoveLiquidity(address sender, PoolKey calldata key, ModifyLiquidityParams calldata, bytes calldata)
+    function beforeRemoveLiquidity(
+        address sender,
+        PoolKey calldata key,
+        ModifyLiquidityParams calldata,
+        bytes calldata
+    )
         external
         view
         returns (bytes4)
@@ -98,7 +108,12 @@ contract PerpGuardHook is IPerpGuardHook {
     /// @notice Restricts swaps to the pool's registered Perp.
     /// @dev Requires sender to be the registered Perp; returns the hook selector with zero custom delta and no
     /// LP-fee override.
-    function beforeSwap(address sender, PoolKey calldata key, SwapParams calldata, bytes calldata)
+    function beforeSwap(
+        address sender,
+        PoolKey calldata key,
+        SwapParams calldata,
+        bytes calldata
+    )
         external
         view
         returns (bytes4, BeforeSwapDelta, uint24)
@@ -109,7 +124,13 @@ contract PerpGuardHook is IPerpGuardHook {
 
     /// @notice Restricts pool donations to the pool's registered Perp.
     /// @dev Requires sender to be the Perp registered for the pool key; returns the hook selector.
-    function beforeDonate(address sender, PoolKey calldata key, uint256, uint256, bytes calldata)
+    function beforeDonate(
+        address sender,
+        PoolKey calldata key,
+        uint256,
+        uint256,
+        bytes calldata
+    )
         external
         view
         returns (bytes4)

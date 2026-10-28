@@ -3,7 +3,7 @@ pragma solidity 0.8.30;
 
 // Re-export the pool manager and USDC addresses for market accounting.
 // forge-lint: disable-next-line(unused-import)
-import {POOL_MANAGER, USDC} from "deploy-config/ExternalAddresses.sol";
+import { POOL_MANAGER, USDC } from "deploy-config/ExternalAddresses.sol"; // solhint-disable-line no-unused-import
 
 /*//////////////////////////////////////////////////////////////////////////
                               SCALING FACTORS
@@ -34,17 +34,17 @@ uint24 constant MAX_PROTOCOL_FEE = 0.01e6;
 /// @dev Tick spacing shared by every market pool.
 int24 constant TICK_SPACING = 30;
 /// @dev Minimum square root price: sqrt(1e-6), scaled by 2^96.
-uint160 constant MIN_SQRT_PRICE_X96 = 79228162514264337593543951;
+uint160 constant MIN_SQRT_PRICE_X96 = 79_228_162_514_264_337_593_543_951;
 /// @dev Maximum square root price: sqrt(1e6), scaled by 2^96.
-uint160 constant MAX_SQRT_PRICE_X96 = 79228162514264337593543950336000;
+uint160 constant MAX_SQRT_PRICE_X96 = 79_228_162_514_264_337_593_543_950_336_000;
 /// @dev Lowest maker tick, just below the minimum index-price domain.
-int24 constant MIN_TICK = -138180;
+int24 constant MIN_TICK = -138_180;
 /// @dev Highest maker tick, just above the maximum index-price domain.
-int24 constant MAX_TICK = 138180;
+int24 constant MAX_TICK = 138_180;
 /// @dev Maximum swap square root price: one below the upper maker tick price, keeping ranges active.
-uint160 constant MAX_SWAP_SQRT_PRICE = 79299443975792720780679863727830;
+uint160 constant MAX_SWAP_SQRT_PRICE = 79_299_443_975_792_720_780_679_863_727_830;
 /// @dev Minimum swap square root price: the inclusive lower maker tick price.
-uint160 constant MIN_SWAP_SQRT_PRICE = 79156945126914824732836954;
+uint160 constant MIN_SWAP_SQRT_PRICE = 79_156_945_126_914_824_732_836_954;
 
 /// @dev Maximum beacon index: 1e6, scaled by 2^96.
 uint256 constant MAX_INDEX_X96 = Q96 * 1e6;

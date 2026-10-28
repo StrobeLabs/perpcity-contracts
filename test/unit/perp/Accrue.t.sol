@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, ONE_DAY, Q128, Q192, Q96, WAD} from "src/libraries/Constants.sol";
-import {SignedFixedPointMathLib} from "src/libraries/SignedFixedPointMathLib.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
+import { MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, ONE_DAY, Q128, Q192, Q96, WAD } from "src/libraries/Constants.sol";
+import { SignedFixedPointMathLib } from "src/libraries/SignedFixedPointMathLib.sol";
 import {
     Capacity,
     Cumulatives,
@@ -18,17 +18,16 @@ import {
     Rates,
     UtilizationBand
 } from "src/libraries/Structs.sol";
-import {PriceImpact} from "src/modules/PriceImpact.sol";
-import {Pricing} from "src/modules/Pricing.sol";
-
-import {Base} from "../../Base.sol";
-import {FixedBeacon, ToggleBeacon} from "../../mocks/Beacon.sol";
-import {PerpMock} from "../../mocks/PerpMock.sol";
-import {TakerActionExpected} from "../../utils/TakerActionExpected.sol";
-import {UtilizationReference} from "../../utils/UtilizationReference.sol";
-import {AccrualFees} from "../../mocks/Fees.sol";
-import {IndexAndEmaFunding, MarkFunding, SettableFunding} from "../../mocks/Funding.sol";
-import {SettableMarginRatios} from "../../mocks/MarginRatios.sol";
+import { PriceImpact } from "src/modules/PriceImpact.sol";
+import { Pricing } from "src/modules/Pricing.sol";
+import { Base } from "./../../Base.sol";
+import { FixedBeacon, ToggleBeacon } from "./../../mocks/Beacon.sol";
+import { AccrualFees } from "./../../mocks/Fees.sol";
+import { IndexAndEmaFunding, MarkFunding, SettableFunding } from "./../../mocks/Funding.sol";
+import { SettableMarginRatios } from "./../../mocks/MarginRatios.sol";
+import { PerpMock } from "./../../mocks/PerpMock.sol";
+import { TakerActionExpected } from "./../../utils/TakerActionExpected.sol";
+import { UtilizationReference } from "./../../utils/UtilizationReference.sol";
 
 /// @dev Accrue runs in openMaker, adjustMaker, moveMaker, liquidateMaker, backstopMaker, openTaker,
 /// adjustTaker, liquidateTaker, backstopTaker, touch, setBeacon, setEmaWindow and the five module setters.
@@ -262,6 +261,8 @@ contract AccrueTest is Base {
     }
 
     /// @dev Computes the accrual and refresh after `elapsed`, warps there, and expects the events of the next call.
+    // Keep the related settlement cases together in this test helper.
+    // solhint-disable-next-line code-complexity
     function _expectAccrual(uint256 elapsed, int88 nextFunding) internal returns (TouchExpected memory e) {
         e.cumls = perp.cumulatives();
         Rates memory cached = perp.rates();

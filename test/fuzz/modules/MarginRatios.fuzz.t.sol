@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {MarginRatios} from "src/modules/MarginRatios.sol";
+import { MarginRatios } from "src/modules/MarginRatios.sol";
 
-import {Defaults} from "../../utils/Defaults.sol";
+import { Defaults } from "../../utils/Defaults.sol";
 
 contract MarginRatiosFuzzTest is Defaults {
     MarginRatios internal mr;
@@ -15,7 +15,11 @@ contract MarginRatiosFuzzTest is Defaults {
 
     // Reverts
 
-    function testFuzz_scheduleMarginRatios_Reverts_InvalidMarginRatios(uint24 init, uint24 liq, uint24 backstop)
+    function testFuzz_scheduleMarginRatios_Reverts_InvalidMarginRatios(
+        uint24 init,
+        uint24 liq,
+        uint24 backstop
+    )
         public
     {
         MarginRatios.Ratios memory unordered = _unordered(init, liq, backstop);

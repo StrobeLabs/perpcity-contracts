@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-import {MAX_INDEX_X96, MAX_TICK, Q96, TICK_SPACING, USDC} from "src/libraries/Constants.sol";
-import {AdjustTakerParams} from "src/libraries/Structs.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { LiquidityAmounts } from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
+import { MAX_INDEX_X96, MAX_TICK, Q96, TICK_SPACING, USDC } from "src/libraries/Constants.sol";
+import { AdjustTakerParams } from "src/libraries/Structs.sol";
 
-import {Base} from "../../Base.sol";
+import { Base } from "../../Base.sol";
 
 contract TerminalTickTest is Base {
     using SafeCastLib for *;

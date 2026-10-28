@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Perp} from "src/Perp.sol";
-import {Capacity, OpenInterest} from "src/libraries/Structs.sol";
-import {Benchmark} from "./Benchmark.sol";
+import { Capacity, OpenInterest } from "src/libraries/Structs.sol";
+import { Perp } from "src/Perp.sol";
+import { Benchmark } from "./Benchmark.sol";
 
 /// @notice Gas benchmarks for taker actions. Writes benchmark/results/taker.md.
 contract TakerBenchmark is Benchmark {

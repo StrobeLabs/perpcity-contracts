@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
-import {CustomRevert} from "@uniswap/v4-core/src/libraries/CustomRevert.sol";
-import {Hooks} from "@uniswap/v4-core/src/libraries/Hooks.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
-import {IPerpGuardHook} from "src/interfaces/IPerpGuardHook.sol";
-import {POOL_MANAGER, TICK_SPACING} from "src/libraries/Constants.sol";
+import { IHooks } from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import { CustomRevert } from "@uniswap/v4-core/src/libraries/CustomRevert.sol";
+import { Hooks } from "@uniswap/v4-core/src/libraries/Hooks.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { PoolKey } from "@uniswap/v4-core/src/types/PoolKey.sol";
+import { IPerpGuardHook } from "src/interfaces/IPerpGuardHook.sol";
+import { POOL_MANAGER, TICK_SPACING } from "src/libraries/Constants.sol";
 
-import {Base} from "../../Base.sol";
-import {PoolAction, PoolIntruder} from "../../mocks/PoolIntruder.sol";
+import { Base } from "../../Base.sol";
+import { PoolAction, PoolIntruder } from "../../mocks/PoolIntruder.sol";
 
 contract PerpGuardHookIntegrationTest is Base {
     PoolIntruder internal intruder;

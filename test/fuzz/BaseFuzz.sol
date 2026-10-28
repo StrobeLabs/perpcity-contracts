@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {MIN_OPENING_MARGIN, MIN_TICK, MAX_TICK, TICK_SPACING} from "src/libraries/Constants.sol";
+import { MIN_OPENING_MARGIN, MIN_TICK, MAX_TICK, TICK_SPACING } from "src/libraries/Constants.sol";
 
-import {Base} from "../Base.sol";
+import { Base } from "../Base.sol";
 
 /// @dev Shared bounds for margin, position size and tick ranges.
 abstract contract BaseFuzz is Base {

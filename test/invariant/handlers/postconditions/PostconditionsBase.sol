@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {HandlerBase} from "../HandlerBase.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {CustomRevert} from "@uniswap/v4-core/src/libraries/CustomRevert.sol";
-import {Pool} from "@uniswap/v4-core/src/libraries/Pool.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {Perp} from "src/Perp.sol";
-import {Errors} from "src/libraries/Errors.sol";
+import { CustomRevert } from "@uniswap/v4-core/src/libraries/CustomRevert.sol";
+import { Pool } from "@uniswap/v4-core/src/libraries/Pool.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { Errors } from "src/libraries/Errors.sol";
+import { Perp } from "src/Perp.sol";
+import { HandlerBase } from "./../HandlerBase.sol";
 
 abstract contract PostconditionsBase is HandlerBase {
     uint256 private constant MAX_WRAP_DEPTH = 4;
@@ -89,7 +89,7 @@ abstract contract PostconditionsBase is HandlerBase {
         uint256 nonce = verifier.lastNonce() + 1;
         bytes32 digest = verifier.digest(measurement, nonce);
         (uint8 v, bytes32 r, bytes32 sig_s) = hevm.sign(OWNER_PK, digest);
-        try beacon.update(abi.encodePacked(r, sig_s, v), abi.encode(measurement, nonce)) {}
+        try beacon.update(abi.encodePacked(r, sig_s, v), abi.encode(measurement, nonce)) { }
         catch {
             return;
         }

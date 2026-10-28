@@ -73,7 +73,9 @@ contract Store {
         bool checkShortExclusion,
         bool shortExclusionViolated,
         bool allocationViolated
-    ) external {
+    )
+        external
+    {
         makerUtilClaimed += claim;
         makerUtilFloorAllowance += floorAllowance;
         if (floorAllowance != 0) makerUtilCarryAllowance++;

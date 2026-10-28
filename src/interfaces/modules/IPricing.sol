@@ -15,7 +15,12 @@ interface IPricing {
     /// @param emaAmmPrice The AMM-price EMA.
     /// @param emaIndex The index EMA.
     /// @return The mark price, scaled by 2^96.
-    function fairPrice(uint256 ammPrice, uint256 index, uint256 emaAmmPrice, uint256 emaIndex)
+    function fairPrice(
+        uint256 ammPrice,
+        uint256 index,
+        uint256 emaAmmPrice,
+        uint256 emaIndex
+    )
         external
         view
         returns (uint256);

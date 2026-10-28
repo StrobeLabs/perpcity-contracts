@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Errors} from "src/libraries/Errors.sol";
+import { Errors } from "src/libraries/Errors.sol";
 
-import {Base} from "../../Base.sol";
+import { Base } from "../../Base.sol";
 
 /// @dev adjustTaker checks reduceOnly before settlement or swaps.
 /// This suite owns that gate's sign and magnitude branches; action effects live in AdjustTaker.t.sol.

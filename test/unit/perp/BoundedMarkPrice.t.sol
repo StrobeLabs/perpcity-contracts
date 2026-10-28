@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {Q96} from "src/libraries/Constants.sol";
-import {Errors} from "src/libraries/Errors.sol";
-import {Maker, PositionPreview} from "src/libraries/Structs.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { Q96 } from "src/libraries/Constants.sol";
+import { Errors } from "src/libraries/Errors.sol";
+import { Maker, PositionPreview } from "src/libraries/Structs.sol";
 
-import {Base} from "../../Base.sol";
+import { Base } from "../../Base.sol";
 
 /// @dev Focused live-market properties for the default Pricing module: the bounded mark under same-block AMM
 /// manipulation.

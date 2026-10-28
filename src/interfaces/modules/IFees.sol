@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {PricePair} from "../../libraries/Structs.sol";
+import { PricePair } from "../../libraries/Structs.sol";
 
 /// @title IFees
 /// @notice Defines swap, liquidation, and daily utilization fees for a market.
@@ -17,7 +17,11 @@ interface IFees {
     /// @return cFee The creator fee, scaled by 1e6.
     /// @return insFee The insurance fee, scaled by 1e6.
     /// @return lpFee The liquidity-provider fee, scaled by 1e6.
-    function fees(uint128 liquidity, PricePair calldata spots, PricePair calldata emas)
+    function fees(
+        uint128 liquidity,
+        PricePair calldata spots,
+        PricePair calldata emas
+    )
         external
         view
         returns (uint24 cFee, uint24 insFee, uint24 lpFee);
@@ -41,7 +45,10 @@ interface IFees {
     /// @param shortUtilization The short-side utilization bucket, scaled by 1e6.
     /// @return longFee The daily long-side fee rate, scaled by 1e18.
     /// @return shortFee The daily short-side fee rate, scaled by 1e18.
-    function utilFees(uint256 longUtilization, uint256 shortUtilization)
+    function utilFees(
+        uint256 longUtilization,
+        uint256 shortUtilization
+    )
         external
         view
         returns (uint64 longFee, uint64 shortFee);

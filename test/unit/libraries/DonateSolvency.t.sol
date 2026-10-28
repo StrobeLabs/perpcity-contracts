@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {TestnetUSDC} from "../../utils/TestnetUSDC.sol";
-import {Defaults} from "../../utils/Defaults.sol";
-import {PerpLogic} from "src/libraries/PerpLogic.sol";
-import {PerpStorage, SolvencyState, FeeFund} from "src/libraries/Structs.sol";
-import {USDC} from "src/libraries/Constants.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
+import { USDC } from "src/libraries/Constants.sol";
+import { PerpLogic } from "src/libraries/PerpLogic.sol";
+import { PerpStorage, SolvencyState, FeeFund } from "src/libraries/Structs.sol";
+import { Defaults } from "./../../utils/Defaults.sol";
+// Compiles the token artifact loaded by deployCodeTo.
+import { TestnetUSDC } from "./../../utils/TestnetUSDC.sol"; // solhint-disable-line no-unused-import
 
 /// @dev Exposes donation accounting over a controllable PerpStorage so external
 /// recapitalization can be tested independently of position and liquidation setup.

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
 
-import {INT_Q96, Q192} from "./Constants.sol";
-import {SignedFixedPointMathLib} from "./SignedFixedPointMathLib.sol";
-import {FundingState, Cumulatives} from "./Structs.sol";
+import { INT_Q96, Q192 } from "./Constants.sol";
+import { SignedFixedPointMathLib } from "./SignedFixedPointMathLib.sol";
+import { FundingState, Cumulatives } from "./Structs.sol";
 
 /// @title PerpFundingLogic
 /// @notice Accrues funding on raw perp balances and fractional maker inventory.
@@ -18,7 +18,11 @@ library PerpFundingLogic {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Returns the quantized perp inventory per unit of liquidity at a price clamped to the range.
-    function inventoryPerLiquidityX96(uint160 sqrtPrice, uint160 sqrtLower, uint160 sqrtUpper)
+    function inventoryPerLiquidityX96(
+        uint160 sqrtPrice,
+        uint160 sqrtLower,
+        uint160 sqrtUpper
+    )
         internal
         pure
         returns (int256)
@@ -50,7 +54,9 @@ library PerpFundingLogic {
         uint160 sqrtUpper,
         int128 liquidityDelta,
         int128 perpDelta
-    ) internal {
+    )
+        internal
+    {
         changeBase(state, perpDelta);
         if (liquidityDelta == 0) return;
         state.inventoryX96 += int256(liquidityDelta) * inventoryPerLiquidityX96(sqrtPrice, sqrtLower, sqrtUpper);
@@ -59,7 +65,11 @@ library PerpFundingLogic {
     }
 
     /// @dev Exact change in the quantized inventory basis over a swap segment with constant liquidity.
-    function inventoryChangeX96(uint160 sqrtBefore, uint160 sqrtAfter, uint128 liquidity)
+    function inventoryChangeX96(
+        uint160 sqrtBefore,
+        uint160 sqrtAfter,
+        uint128 liquidity
+    )
         internal
         pure
         returns (int256)
@@ -73,7 +83,12 @@ library PerpFundingLogic {
 
     /// @dev Updates the supplied memory cumulatives using the quantized 2^192 / sqrtPrice inventory basis. Both
     /// correction divisions round toward positive assessments across all maker liquidity.
-    function accrue(FundingState memory state, Cumulatives memory cumls, int256 fundingAccruedX96, uint160 sqrtPrice)
+    function accrue(
+        FundingState memory state,
+        Cumulatives memory cumls,
+        int256 fundingAccruedX96,
+        uint160 sqrtPrice
+    )
         internal
         pure
     {

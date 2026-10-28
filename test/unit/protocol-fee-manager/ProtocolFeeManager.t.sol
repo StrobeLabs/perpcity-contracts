@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Ownable} from "solady/src/auth/Ownable.sol";
-import {IProtocolFeeManager} from "src/interfaces/IProtocolFeeManager.sol";
-import {MAX_PROTOCOL_FEE} from "src/libraries/Constants.sol";
-import {ProtocolFeeManager} from "src/ProtocolFeeManager.sol";
+import { Ownable } from "solady/src/auth/Ownable.sol";
+import { IProtocolFeeManager } from "src/interfaces/IProtocolFeeManager.sol";
+import { MAX_PROTOCOL_FEE } from "src/libraries/Constants.sol";
+import { ProtocolFeeManager } from "src/ProtocolFeeManager.sol";
 
-import {Defaults} from "../../utils/Defaults.sol";
+import { Defaults } from "../../utils/Defaults.sol";
 
 contract ProtocolFeeManagerTest is Defaults {
     uint256 internal constant VALID_NEW_PROTOCOL_FEE = MAX_PROTOCOL_FEE - 1;

@@ -1,14 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {PreconditionsPerp} from "./preconditions/PreconditionsPerp.sol";
-import {PostconditionsPerp} from "./postconditions/PostconditionsPerp.sol";
-import {Perp} from "src/Perp.sol";
-import {IFees} from "src/interfaces/modules/IFees.sol";
-import {MIN_TICK, MAX_TICK, TICK_SPACING, USDC} from "src/libraries/Constants.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {Errors} from "src/libraries/Errors.sol";
-import {TestnetUSDC} from "../../utils/TestnetUSDC.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { IFees } from "src/interfaces/modules/IFees.sol";
+import { MIN_TICK, MAX_TICK, TICK_SPACING, USDC } from "src/libraries/Constants.sol";
+import { Errors } from "src/libraries/Errors.sol";
 import {
     AdjustMakerParams,
     MoveMakerParams,
@@ -16,7 +12,11 @@ import {
     OpenMakerParams,
     OpenTakerParams
 } from "src/libraries/Structs.sol";
-import {FlatMarginRatios} from "../../mocks/MarginRatios.sol";
+import { Perp } from "src/Perp.sol";
+import { FlatMarginRatios } from "./../../mocks/MarginRatios.sol";
+import { TestnetUSDC } from "./../../utils/TestnetUSDC.sol";
+import { PostconditionsPerp } from "./postconditions/PostconditionsPerp.sol";
+import { PreconditionsPerp } from "./preconditions/PreconditionsPerp.sol";
 
 abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
     function openMaker(
@@ -26,10 +26,11 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         int24 tickLowerRaw,
         int24 tickUpperRaw,
         uint256 rangeSeed
-    ) public {
-        OpenMakerParams memory p = _openMakerPreconditions(
-            actorSeed, marginRaw, liquidityRaw, tickLowerRaw, tickUpperRaw, rangeSeed
-        );
+    )
+        public
+    {
+        OpenMakerParams memory p =
+            _openMakerPreconditions(actorSeed, marginRaw, liquidityRaw, tickLowerRaw, tickUpperRaw, rangeSeed);
         if (caller == address(0)) return;
         (bool success, bytes memory rd) = _call(address(perp), abi.encodeCall(Perp.openMaker, (p)));
         _openMakerPostconditions(success, rd, p);
@@ -50,7 +51,9 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         uint128 liquidityRaw,
         int128 marginRaw,
         uint256 rangeSeed
-    ) public {
+    )
+        public
+    {
         MoveMakerParams memory p =
             _moveMakerPreconditions(posSeed, lowerRaw, upperRaw, liquidityRaw, marginRaw, rangeSeed);
         if (caller == address(0)) return;
@@ -294,6 +297,8 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
     /// @dev Deterministically seeds otherwise rare risk states, then applies one transition. The choices cover
     /// partial/full maker liquidation, taker partial liquidation/backstop, maker backstop, a cash-only maker
     /// close, and conversion after adverse accrual. Existing global properties judge every result.
+    // Keep the related settlement cases together in this test helper.
+    // solhint-disable-next-line code-complexity
     function exerciseLiquidationPaths(uint256 choice) public {
         choice %= 7;
 
@@ -383,7 +388,11 @@ abstract contract PerpHandler is PreconditionsPerp, PostconditionsPerp {
         _backstopTakerPostconditions(ok, rd, posId, marginIn, recipient);
     }
 
-    function _openBadDebtBook(OpenMakerParams memory maker, OpenMakerParams memory maker2, OpenTakerParams memory taker)
+    function _openBadDebtBook(
+        OpenMakerParams memory maker,
+        OpenMakerParams memory maker2,
+        OpenTakerParams memory taker
+    )
         private
         returns (uint256 makerId, uint256 takerId, bool ok)
     {

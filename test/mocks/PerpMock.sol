@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-
-import {Perp} from "src/Perp.sol";
-import {PerpLogic} from "src/libraries/PerpLogic.sol";
-import {MakerFunding, PhysicalCapacity, PricePair, TickInfo} from "src/libraries/Structs.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { PerpLogic } from "src/libraries/PerpLogic.sol";
+import { MakerFunding, PhysicalCapacity, PricePair, TickInfo } from "src/libraries/Structs.sol";
+import { Perp } from "src/Perp.sol";
 
 /// @dev Mock for `Perp` with getters for the market state that `Perp` keeps internal, and setters for states that
 /// the entry points cannot reach directly. Tests upgrade a market to it with `Base.upgradeToPerpMock`, so these
@@ -21,7 +20,11 @@ contract PerpMock is Perp {
     }
 
     /// @dev The funding and LP-fee checkpoints a maker over [`lower`, `upper`] records at `currentTick`.
-    function makerCheckpoints(int24 lower, int24 upper, int24 currentTick)
+    function makerCheckpoints(
+        int24 lower,
+        int24 upper,
+        int24 currentTick
+    )
         external
         view
         returns (MakerFunding memory funding, uint256 lpFeeGrowthInsideX128)

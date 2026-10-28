@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {AdjustMakerParams, Cumulatives, Modules, OpenMakerParams, TickInfo} from "src/libraries/Structs.sol";
-
-import {Base} from "../../Base.sol";
-import {PerpMock} from "../../mocks/PerpMock.sol";
-import {SettableFunding} from "../../mocks/Funding.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
+import { AdjustMakerParams, Cumulatives, Modules, OpenMakerParams, TickInfo } from "src/libraries/Structs.sol";
+import { Base } from "./../../Base.sol";
+import { SettableFunding } from "./../../mocks/Funding.sol";
+import { PerpMock } from "./../../mocks/PerpMock.sol";
 
 /// @dev openMaker and moveMaker initialize ticks; adjustMaker, moveMaker and liquidateMaker delete them.
 /// This suite owns the shared/unshared endpoint and current-tick boundary matrix.
@@ -90,7 +89,7 @@ contract TickLifecycleTest is Base {
     }
 
     function test_openMaker_NewTickAtCurrentTickInitializesAsBelow() public {
-        int24 boundary = 39120;
+        int24 boundary = 39_120;
         updateBeacon(indexInsideTick(boundary));
         _createFundedPerp();
         skip(1 hours);

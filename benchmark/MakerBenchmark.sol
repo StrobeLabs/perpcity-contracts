@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Perp} from "src/Perp.sol";
-import {Benchmark} from "./Benchmark.sol";
+import { Perp } from "src/Perp.sol";
+import { Benchmark } from "./Benchmark.sol";
 
 /// @notice Gas benchmarks for maker actions. Writes benchmark/results/maker.md.
 contract MakerBenchmark is Benchmark {
@@ -115,7 +115,13 @@ contract MakerBenchmark is Benchmark {
         );
     }
 
-    function _benchOpen(string memory scenario, uint256 wait, int24 tickLower, int24 tickUpper, uint128 liquidity)
+    function _benchOpen(
+        string memory scenario,
+        uint256 wait,
+        int24 tickLower,
+        int24 tickUpper,
+        uint128 liquidity
+    )
         internal
     {
         address holder = _newActor();

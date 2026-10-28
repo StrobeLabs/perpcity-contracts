@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Test} from "forge-std/Test.sol";
-import {SignedFixedPointMathLib} from "src/libraries/SignedFixedPointMathLib.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
+import { Test } from "forge-std/Test.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SignedFixedPointMathLib } from "src/libraries/SignedFixedPointMathLib.sol";
 
 contract SignedFixedPointMathLibFuzzTest is Test {
     int256 internal constant MAX_INPUT = int256(uint256(2 ** 120));
@@ -80,7 +80,10 @@ contract SignedFixedPointMathLibFuzzTest is Test {
         return bound(x, MIN_INPUT, MAX_INPUT);
     }
 
-    function _mul256x256(uint256 a, uint256 b)
+    function _mul256x256(
+        uint256 a,
+        uint256 b
+    )
         internal
         pure
         returns (uint256 lo0, uint256 lo1, uint256 hi0, uint256 hi1)

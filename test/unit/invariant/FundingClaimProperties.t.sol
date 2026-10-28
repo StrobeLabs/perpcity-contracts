@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Test} from "forge-std/Test.sol";
-import {PerpProperties} from "../../invariant/properties/PerpProperties.sol";
-import {Store} from "../../invariant/Store/Store.sol";
-import {Perp} from "src/Perp.sol";
-import {Maker, Position, PositionPreview, Rates, SolvencyState} from "src/libraries/Structs.sol";
+import { Test } from "forge-std/Test.sol";
+import { Maker, Position, PositionPreview, Rates, SolvencyState } from "src/libraries/Structs.sol";
+import { Perp } from "src/Perp.sol";
+import { PerpProperties } from "./../../invariant/properties/PerpProperties.sol";
+import { Store } from "./../../invariant/Store/Store.sol";
 
 /// @dev Exercises the actual invariant predicates against synthetic preview snapshots. No market is deployed.
 contract FundingClaimPropertiesHarness is PerpProperties {
@@ -166,7 +166,7 @@ contract FundingClaimPropertiesTest is Test {
         vm.mockCall(
             address(previewSource),
             abi.encodeCall(Perp.solvencyState, ()),
-            abi.encode(SolvencyState({totalMargin: margin, badDebt: badDebt}))
+            abi.encode(SolvencyState({ totalMargin: margin, badDebt: badDebt }))
         );
     }
 }

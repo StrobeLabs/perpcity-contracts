@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {E6} from "src/libraries/Constants.sol";
-import {Position, PricePair} from "src/libraries/Structs.sol";
+import { SqrtPriceMath } from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { E6 } from "src/libraries/Constants.sol";
+import { Position, PricePair } from "src/libraries/Structs.sol";
 
-import {DynamicSwapFeesTestBase} from "../../utils/DynamicSwapFeesTestBase.sol";
+import { DynamicSwapFeesTestBase } from "../../utils/DynamicSwapFeesTestBase.sol";
 
 contract DynamicSwapFeesTest is DynamicSwapFeesTestBase {
     using FixedPointMathLib for *;

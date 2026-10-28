@@ -1,27 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IERC1822Proxiable} from "@openzeppelin/contracts/interfaces/draft-IERC1822.sol";
-import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
-import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
-import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
-import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {LibClone} from "solady/src/utils/LibClone.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
+import { IERC1822Proxiable } from "@openzeppelin/contracts/interfaces/draft-IERC1822.sol";
+import { ERC1967Proxy } from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
+import { ERC1967Utils } from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
+import { IHooks } from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import { Currency } from "@uniswap/v4-core/src/types/Currency.sol";
+import { PoolId } from "@uniswap/v4-core/src/types/PoolId.sol";
+import { PoolKey } from "@uniswap/v4-core/src/types/PoolKey.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { LibClone } from "solady/src/utils/LibClone.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
 
-import {IAccountingToken} from "./interfaces/IAccountingToken.sol";
-import {IPerp} from "./interfaces/IPerp.sol";
-import {IPerpFactory} from "./interfaces/IPerpFactory.sol";
-import {IPerpGuardHook} from "./interfaces/IPerpGuardHook.sol";
-import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
-import {IWithdrawalController} from "./interfaces/IWithdrawalController.sol";
-import {Q96, TICK_SPACING, POOL_MANAGER} from "./libraries/Constants.sol";
-import {Errors} from "./libraries/Errors.sol";
-import {SafeBeaconIndex} from "./libraries/SafeBeaconIndex.sol";
-import {Modules, WithdrawalConfig} from "./libraries/Structs.sol";
+import { IAccountingToken } from "./interfaces/IAccountingToken.sol";
+import { IPerp } from "./interfaces/IPerp.sol";
+import { IPerpFactory } from "./interfaces/IPerpFactory.sol";
+import { IPerpGuardHook } from "./interfaces/IPerpGuardHook.sol";
+import { IProtocolFeeManager } from "./interfaces/IProtocolFeeManager.sol";
+import { IWithdrawalController } from "./interfaces/IWithdrawalController.sol";
+import { Q96, TICK_SPACING, POOL_MANAGER } from "./libraries/Constants.sol";
+import { Errors } from "./libraries/Errors.sol";
+import { SafeBeaconIndex } from "./libraries/SafeBeaconIndex.sol";
+import { Modules, WithdrawalConfig } from "./libraries/Structs.sol";
 
 /// @title PerpFactory
 /// @notice See the documentation in {IPerpFactory}.
@@ -111,7 +111,11 @@ contract PerpFactory is IPerpFactory {
         uint32 latency,
         bytes32 salt,
         WithdrawalConfig memory withdrawalConfig
-    ) external override returns (address perp) {
+    )
+        external
+        override
+        returns (address perp)
+    {
         require(emaWindow != 0, Errors.EmaWindowTooLow());
 
         uint128 indexX96 = SafeBeaconIndex.read(modules.beacon, latency);

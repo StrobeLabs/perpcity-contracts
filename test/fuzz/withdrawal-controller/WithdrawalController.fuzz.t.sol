@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Base} from "../../Base.sol";
+import { Base } from "../../Base.sol";
 
 /// @dev Drives the default market's controller, pranked as the market, after the governor sets the rate limit.
 contract WithdrawalControllerFuzzTest is Base {
@@ -19,7 +19,9 @@ contract WithdrawalControllerFuzzTest is Base {
         uint128 firstPayout,
         uint32 elapsed,
         uint128 secondPayout
-    ) public {
+    )
+        public
+    {
         _setRateLimit(capacity, refill);
 
         vm.startPrank(address(perp));

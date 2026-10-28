@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Ownable} from "solady/src/auth/Ownable.sol";
-import {E6, MAX_PROTOCOL_FEE, Q96, WAD} from "src/libraries/Constants.sol";
-import {PricePair} from "src/libraries/Structs.sol";
-import {Fees} from "src/modules/Fees.sol";
+import { Ownable } from "solady/src/auth/Ownable.sol";
+import { E6, MAX_PROTOCOL_FEE, Q96, WAD } from "src/libraries/Constants.sol";
+import { PricePair } from "src/libraries/Structs.sol";
+import { Fees } from "src/modules/Fees.sol";
 
-import {Defaults} from "../../utils/Defaults.sol";
+import { Defaults } from "../../utils/Defaults.sol";
 
 contract FeesTest is Defaults {
     // the target utilization in the E6 units `utilFees` takes
@@ -164,13 +164,13 @@ contract FeesTest is Defaults {
         );
 
         (,, uint24 lpFee) =
-            deployed.fees(type(uint128).max, PricePair({ammPrice: 1, index: 1}), PricePair({ammPrice: 1, index: 1}));
+            deployed.fees(type(uint128).max, PricePair({ ammPrice: 1, index: 1 }), PricePair({ ammPrice: 1, index: 1 }));
         assertLt(lpFee, PRODUCTION_LP_FEE, "deep zero-vol book charges less than the start fee");
     }
 
     function test_fees_LpFeeUsesExactDownsideVolatilityAtHalf() public {
-        uint24 baseFee = 1_000;
-        uint24 volatilityScaler = 1_000;
+        uint24 baseFee = 1000;
+        uint24 volatilityScaler = 1000;
         Fees exactFees = new Fees(
             users.owner,
             0,
@@ -184,7 +184,7 @@ contract FeesTest is Defaults {
 
         uint128 ema = uint128(100 * Q96 - 1);
         (,, uint24 halfDown) = exactFees.fees(0, PricePair(uint128(50 * Q96), 0), PricePair(ema, 0));
-        assertEq(halfDown, 1_250, "50% downside deviation");
+        assertEq(halfDown, 1250, "50% downside deviation");
     }
 
     function test_setSwapFees_UpdatesAndEmitsOnlyCreatorAndInsuranceFees() public {

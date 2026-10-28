@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {LiquidityMath} from "@uniswap/v4-core/src/libraries/LiquidityMath.sol";
-import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
+import { LiquidityMath } from "@uniswap/v4-core/src/libraries/LiquidityMath.sol";
+import { StateLibrary } from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { PoolId } from "@uniswap/v4-core/src/types/PoolId.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
 
-import {IPerp} from "../interfaces/IPerp.sol";
-import {MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, POOL_MANAGER, Q128, Q96} from "./Constants.sol";
-import {PerpAmmLogic} from "./PerpAmmLogic.sol";
+import { IPerp } from "../interfaces/IPerp.sol";
+import { MAX_SQRT_PRICE_X96, MIN_SQRT_PRICE_X96, POOL_MANAGER, Q128, Q96 } from "./Constants.sol";
+import { PerpAmmLogic } from "./PerpAmmLogic.sol";
 import {
     BitmapCache,
     Capacity,
@@ -44,13 +44,15 @@ library PerpUtilizationLogic {
         PricePair memory spots,
         PricePair memory emas,
         bool poolMutated
-    ) external {
-        (uint256 lower, uint256 upper) = s.modules.priceImpact
-            .sqrtPriceBounds(spots.ammPrice, spots.index, emas.ammPrice, emas.index, mark);
+    )
+        external
+    {
+        (uint256 lower, uint256 upper) =
+            s.modules.priceImpact.sqrtPriceBounds(spots.ammPrice, spots.index, emas.ammPrice, emas.index, mark);
         lower = lower.max(MIN_SQRT_PRICE_X96).min(MAX_SQRT_PRICE_X96);
         upper = upper.max(MIN_SQRT_PRICE_X96).min(MAX_SQRT_PRICE_X96);
         // Clamped into [MIN_SQRT_PRICE_X96, MAX_SQRT_PRICE_X96] above, so the narrowing casts are lossless.
-        UtilizationBand memory band = UtilizationBand({lower: uint128(lower), upper: uint128(upper)});
+        UtilizationBand memory band = UtilizationBand({ lower: uint128(lower), upper: uint128(upper) });
         if (!poolMutated) {
             UtilizationBand memory cached = s.utilizationBand;
             if (band.lower == cached.lower && band.upper == cached.upper) {
@@ -104,7 +106,11 @@ library PerpUtilizationLogic {
         Maker memory maker,
         uint256 longFeeX96,
         uint256 shortFeeX96
-    ) external view returns (uint256 growth) {
+    )
+        external
+        view
+        returns (uint256 growth)
+    {
         (uint256 longReward,) = split(longFeeX96, s.oi.long, s.cap.long);
         (uint256 shortReward,) = split(shortFeeX96, s.oi.short, s.cap.short);
         uint160 lower = TickMath.getSqrtPriceAtTick(maker.tickLower);
@@ -118,7 +124,11 @@ library PerpUtilizationLogic {
 
     /// @dev Splits an X96 fee per perp using min(OI, capacity). Reserve accrual rounds up per perp; maker rewards
     /// and reserve realization round down.
-    function split(uint256 feePerPerpX96, uint128 oi, uint128 capacity)
+    function split(
+        uint256 feePerPerpX96,
+        uint128 oi,
+        uint128 capacity
+    )
         internal
         pure
         returns (uint256 makerReward, uint256 reservePerPerpX96)
@@ -134,7 +144,11 @@ library PerpUtilizationLogic {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Calculates the taker's reserve-directed utilization payments, rounding down.
-    function reserveAccrued(Cumulatives memory cumls, Taker memory taker, int128 perpDelta)
+    function reserveAccrued(
+        Cumulatives memory cumls,
+        Taker memory taker,
+        int128 perpDelta
+    )
         internal
         pure
         returns (uint256)
@@ -156,7 +170,13 @@ library PerpUtilizationLogic {
 
     /// @dev Advances the memory cursor through one segment and records any crossed tick without writing pool or
     /// market state.
-    function _advance(PoolId poolId, Cursor memory cursor, uint160 bound, bool down, BitmapCache memory bitmap)
+    function _advance(
+        PoolId poolId,
+        Cursor memory cursor,
+        uint160 bound,
+        bool down,
+        BitmapCache memory bitmap
+    )
         private
         view
         returns (Segment memory segment)
@@ -184,7 +204,13 @@ library PerpUtilizationLogic {
     }
 
     /// @dev Sums X64 closing capacity to the bound without constructing segment records.
-    function _capacity(PoolId poolId, uint160 bound, bool down, Cursor memory cursor, BitmapCache memory bitmap)
+    function _capacity(
+        PoolId poolId,
+        uint160 bound,
+        bool down,
+        Cursor memory cursor,
+        BitmapCache memory bitmap
+    )
         private
         view
         returns (uint256 totalX64)
@@ -271,7 +297,14 @@ library PerpUtilizationLogic {
     }
 
     /// @dev Previews utilization fee growth allocated inside the requested maker range.
-    function _preview(PoolId poolId, uint160 bound, bool down, uint256 reward, uint160 lower, uint160 upper)
+    function _preview(
+        PoolId poolId,
+        uint160 bound,
+        bool down,
+        uint256 reward,
+        uint160 lower,
+        uint160 upper
+    )
         private
         view
         returns (uint256 growth)

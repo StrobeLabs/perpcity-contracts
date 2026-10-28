@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {BalanceDelta as Delta, toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
+import { BalanceDelta as Delta, toBalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import { PoolId } from "@uniswap/v4-core/src/types/PoolId.sol";
+import { LiquidityAmounts } from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
 
-import {IPerp} from "../interfaces/IPerp.sol";
-import {IWithdrawalController} from "../interfaces/IWithdrawalController.sol";
-import {IPricing} from "../interfaces/modules/IPricing.sol";
+import { IPerp } from "../interfaces/IPerp.sol";
+import { IWithdrawalController } from "../interfaces/IWithdrawalController.sol";
+import { IPricing } from "../interfaces/modules/IPricing.sol";
 import {
     E6,
     INT_MIN_OPENING_MARGIN,
@@ -23,12 +23,12 @@ import {
     USDC,
     WAD
 } from "./Constants.sol";
-import {Errors} from "./Errors.sol";
-import {PerpAmmLogic} from "./PerpAmmLogic.sol";
-import {PerpFundingLogic} from "./PerpFundingLogic.sol";
-import {PerpUtilizationLogic} from "./PerpUtilizationLogic.sol";
-import {SafeBeaconIndex} from "./SafeBeaconIndex.sol";
-import {SignedFixedPointMathLib} from "./SignedFixedPointMathLib.sol";
+import { Errors } from "./Errors.sol";
+import { PerpAmmLogic } from "./PerpAmmLogic.sol";
+import { PerpFundingLogic } from "./PerpFundingLogic.sol";
+import { PerpUtilizationLogic } from "./PerpUtilizationLogic.sol";
+import { SafeBeaconIndex } from "./SafeBeaconIndex.sol";
+import { SignedFixedPointMathLib } from "./SignedFixedPointMathLib.sol";
 import {
     AdjustTakerParams,
     Cumulatives,
@@ -36,7 +36,6 @@ import {
     FundingState,
     Maker,
     MakerFunding,
-    MoveMakerParams,
     OpenInterest,
     OpenTakerParams,
     PerpStorage,
@@ -63,7 +62,11 @@ library PerpLogic {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Opens and settles a taker position after checking admission and closing capacity.
-    function openTaker(PerpStorage storage s, PoolId poolId, OpenTakerParams calldata p)
+    function openTaker(
+        PerpStorage storage s,
+        PoolId poolId,
+        OpenTakerParams calldata p
+    )
         external
         returns (uint256 posId)
     {
@@ -85,7 +88,9 @@ library PerpLogic {
         require(netMargin >= INT_MIN_OPENING_MARGIN, Errors.MarginTooLow());
 
         Position memory pos = Position({
-            delta: sr.delta, margin: netMargin.toUint256().toUint128(), lastCumlFundingX96: s.cumls.fundingX96
+            delta: sr.delta,
+            margin: netMargin.toUint256().toUint128(),
+            lastCumlFundingX96: s.cumls.fundingX96
         });
         PerpFundingLogic.changeBase(s.fundingState, sr.delta.amount0());
         s.positions[posId] = pos;
@@ -108,7 +113,12 @@ library PerpLogic {
     }
 
     /// @dev Settles and adjusts a taker position, closing it when no perp exposure remains.
-    function adjustTaker(PerpStorage storage s, PoolId poolId, AdjustTakerParams calldata p, address owner)
+    function adjustTaker(
+        PerpStorage storage s,
+        PoolId poolId,
+        AdjustTakerParams calldata p,
+        address owner
+    )
         external
         returns (bool burn)
     {
@@ -184,7 +194,15 @@ library PerpLogic {
             s.positions[p.posId] = pos;
             s.takers[p.posId] = currentTaker(s, pos.delta.amount0());
             emit IPerp.TakerAdjusted(
-                p.posId, owner, p.marginDelta, sr, funding, util, pos.delta, pos.margin, pos.lastCumlFundingX96
+                p.posId,
+                owner,
+                p.marginDelta,
+                sr,
+                funding,
+                util,
+                pos.delta,
+                pos.margin,
+                pos.lastCumlFundingX96
             );
         } else {
             int256 equity = netMargin + netDelta.amount1();
@@ -251,7 +269,10 @@ library PerpLogic {
 
     /// @dev Previews the same lazy accrual the write path applies, returning the current snapshot and in-memory
     /// cumulatives without storage writes.
-    function previewAccrue(PerpStorage storage s, PoolId poolId)
+    function previewAccrue(
+        PerpStorage storage s,
+        PoolId poolId
+    )
         internal
         view
         returns (Snapshot memory snap, Cumulatives memory cumls)
@@ -265,7 +286,9 @@ library PerpLogic {
         PoolId poolId,
         PricePair memory newSpots,
         PricePair memory newEmas
-    ) public {
+    )
+        public
+    {
         refreshRatesAndEmas(s, poolId, newSpots, newEmas, _markPrice(s.modules.pricing, newSpots, newEmas), true);
     }
 
@@ -278,7 +301,9 @@ library PerpLogic {
         PricePair memory newEmas,
         uint256 markPrice,
         bool poolMutated
-    ) public {
+    )
+        public
+    {
         Rates memory newRates;
 
         newRates.lastTouch = uint40(block.timestamp);
@@ -303,7 +328,12 @@ library PerpLogic {
     }
 
     /// @dev Applies exponential decay over the elapsed seconds to the previous price EMAs.
-    function _calcEmas(PricePair memory prevEmas, PricePair memory spotObs, uint256 emaWindow, uint256 dt)
+    function _calcEmas(
+        PricePair memory prevEmas,
+        PricePair memory spotObs,
+        uint256 emaWindow,
+        uint256 dt
+    )
         private
         pure
         returns (PricePair memory currEmas)
@@ -325,7 +355,11 @@ library PerpLogic {
     }
 
     /// @dev Computes the current snapshot and lazy-accrued cumulatives without writing storage.
-    function _previewAccrue(PerpStorage storage s, PoolId poolId, uint128 index)
+    function _previewAccrue(
+        PerpStorage storage s,
+        PoolId poolId,
+        uint128 index
+    )
         private
         view
         returns (Snapshot memory snap, Cumulatives memory cumls)
@@ -384,7 +418,11 @@ library PerpLogic {
         uint128 liquidity,
         uint128 liquidityAmount,
         uint256 markP
-    ) internal pure returns (uint256 feeBase) {
+    )
+        internal
+        pure
+        returns (uint256 feeBase)
+    {
         uint160 sqrtMark = uint160(markP.mulSqrt(Q96).clamp(sqrtPriceL, sqrtPriceU));
         (uint256 valBefore, int256 pnlBefore) = valPnl(delta, sqrtMark, sqrtPriceL, sqrtPriceU, liquidity, markP);
         (uint256 perps, uint256 usd) =
@@ -423,7 +461,10 @@ library PerpLogic {
         int256 postMargin,
         int256 postPnl,
         uint256 postVal
-    ) internal pure {
+    )
+        internal
+        pure
+    {
         require(
             isHealthy(admissionEquity(postMargin, postPnl), postVal, initMr)
                 || (repairEligible && _healthNotWorse(preEquity, preVal, postMargin + postPnl, postVal)),
@@ -459,7 +500,11 @@ library PerpLogic {
         int256 oldPnl,
         uint256 markP,
         int256 margin
-    ) private pure returns (int256) {
+    )
+        private
+        pure
+        returns (int256)
+    {
         int128 oldPerp = oldDelta.amount0();
         int128 newPerp = netDelta.amount0();
         if (oldPerp == 0 || newPerp == 0) return 0;
@@ -496,7 +541,12 @@ library PerpLogic {
 
     /// @dev Compares signed equity/value ratios with 512-bit intermediates, preserving negative-equity ordering
     /// without E6 rounding. Zero value uses denominator one; a quotient overflow reverts.
-    function _healthNotWorse(int256 equityBefore, uint256 valBefore, int256 equityAfter, uint256 valAfter)
+    function _healthNotWorse(
+        int256 equityBefore,
+        uint256 valBefore,
+        int256 equityAfter,
+        uint256 valAfter
+    )
         private
         pure
         returns (bool)
@@ -519,7 +569,12 @@ library PerpLogic {
 
     /// @dev Returns above-price inventory and below-price room, scaled by 2^64. The names map crosswise: longX64
     /// backs short closes, shortX64 backs long closes.
-    function calcCapacityX64(uint160 sqrtAmmPrice, uint160 sqrtPriceLower, uint160 sqrtPriceUpper, uint128 liquidity)
+    function calcCapacityX64(
+        uint160 sqrtAmmPrice,
+        uint160 sqrtPriceLower,
+        uint160 sqrtPriceUpper,
+        uint128 liquidity
+    )
         internal
         pure
         returns (uint256 longX64, uint256 shortX64)
@@ -547,9 +602,11 @@ library PerpLogic {
         int128 newPerpDelta,
         SwapResult memory sr,
         bool poolMutated
-    ) private {
+    )
+        private
+    {
         updateOpenInterest(s, oldPerpDelta, newPerpDelta);
-        PricePair memory newSpots = PricePair({ammPrice: uint128(sr.ammPrice), index: snap.spots.index});
+        PricePair memory newSpots = PricePair({ ammPrice: uint128(sr.ammPrice), index: snap.spots.index });
         // A swap can move the AMM price, which a pricing module may fold into the mark. A zero swap leaves
         // the snapshot mark valid.
         if (poolMutated) refreshRatesAndEmas(s, poolId, newSpots, snap.emas);
@@ -558,7 +615,12 @@ library PerpLogic {
     }
 
     /// @dev Realizes reserve-directed utilization fees against bad debt and insurance.
-    function realizeReserve(PerpStorage storage s, uint256 posId, Taker memory taker, int128 perpDelta)
+    function realizeReserve(
+        PerpStorage storage s,
+        uint256 posId,
+        Taker memory taker,
+        int128 perpDelta
+    )
         internal
         returns (uint256 insuranceCredit)
     {
@@ -594,7 +656,11 @@ library PerpLogic {
     }
 
     /// @dev Removes the old exposure and adds the new exposure to an in-memory open-interest ledger.
-    function _nextOpenInterest(OpenInterest memory oi, int256 oldPerpDelta, int256 newPerpDelta)
+    function _nextOpenInterest(
+        OpenInterest memory oi,
+        int256 oldPerpDelta,
+        int256 newPerpDelta
+    )
         private
         pure
         returns (OpenInterest memory)
@@ -619,7 +685,11 @@ library PerpLogic {
         MakerFunding memory makerFunding,
         uint160 sqrtPriceL,
         uint160 sqrtPriceU
-    ) internal view returns (int256 funding) {
+    )
+        internal
+        view
+        returns (int256 funding)
+    {
         return makerFundingAccrued(s.cumls, pos, maker, makerFunding, sqrtPriceL, sqrtPriceU);
     }
 
@@ -631,9 +701,13 @@ library PerpLogic {
         MakerFunding memory makerFunding,
         uint160 sqrtPriceL,
         uint160 sqrtPriceU
-    ) internal pure returns (int256 funding) {
-        int256 baseFunding = int256(pos.delta.amount0())
-            .sFullMulDiv(cumls.fundingX96 - pos.lastCumlFundingX96, Q96, true);
+    )
+        internal
+        pure
+        returns (int256 funding)
+    {
+        int256 baseFunding =
+            int256(pos.delta.amount0()).sFullMulDiv(cumls.fundingX96 - pos.lastCumlFundingX96, Q96, true);
 
         int256 perpAmtBelowX96 = maker.liquidity.toInt256()
             * (PerpFundingLogic.inverseSqrtPriceX96(sqrtPriceL) - PerpFundingLogic.inverseSqrtPriceX96(sqrtPriceU));
@@ -656,7 +730,11 @@ library PerpLogic {
     }
 
     /// @dev Calculates signed funding and upward-rounded utilization payments since the position checkpoints.
-    function takerFeesAccrued(PerpStorage storage s, Taker memory taker, Position memory pos)
+    function takerFeesAccrued(
+        PerpStorage storage s,
+        Taker memory taker,
+        Position memory pos
+    )
         internal
         view
         returns (int256 total, int256 funding, uint256 util)
@@ -665,7 +743,11 @@ library PerpLogic {
     }
 
     /// @dev Calculates taker payments against supplied cumulatives.
-    function takerFeesAccrued(Cumulatives memory cumls, Taker memory taker, Position memory pos)
+    function takerFeesAccrued(
+        Cumulatives memory cumls,
+        Taker memory taker,
+        Position memory pos
+    )
         internal
         pure
         returns (int256 total, int256 funding, uint256 util)
@@ -683,7 +765,14 @@ library PerpLogic {
 
     /// @dev Uses max(inventory value, perp debt) for shorts to avoid counting sold perps twice, all at mark.
     /// Long residuals add to inventory value.
-    function valPnl(Delta delta, uint160 sqrtAmmP, uint160 sqrtPriceL, uint160 sqrtPriceU, uint128 liq, uint256 markP)
+    function valPnl(
+        Delta delta,
+        uint160 sqrtAmmP,
+        uint160 sqrtPriceL,
+        uint160 sqrtPriceU,
+        uint128 liq,
+        uint256 markP
+    )
         internal
         pure
         returns (uint256 posVal, int256 unrealizedPnl)
@@ -710,7 +799,12 @@ library PerpLogic {
     //////////////////////////////////////////////////////////////////////////*/
 
     /// @dev Calculates fee growth inside a range from global and per-tick outside growth.
-    function lpFeeGrowthInside(PerpStorage storage s, int24 lowerTick, int24 upperTick, int24 currentTick)
+    function lpFeeGrowthInside(
+        PerpStorage storage s,
+        int24 lowerTick,
+        int24 upperTick,
+        int24 currentTick
+    )
         internal
         view
         returns (uint256 feeGrowthInsideX128)
@@ -742,7 +836,11 @@ library PerpLogic {
         int24 upperTick,
         int24 currentTick,
         uint160 sqrtPriceU
-    ) internal view returns (MakerFunding memory makerFunding) {
+    )
+        internal
+        view
+        returns (MakerFunding memory makerFunding)
+    {
         return makerCumlFunding(s, s.cumls, lowerTick, upperTick, currentTick, sqrtPriceU);
     }
 
@@ -754,7 +852,11 @@ library PerpLogic {
         int24 upperTick,
         int24 currentTick,
         uint160 sqrtPriceU
-    ) internal view returns (MakerFunding memory makerFunding) {
+    )
+        internal
+        view
+        returns (MakerFunding memory makerFunding)
+    {
         TickInfo storage tickLower = s.ticks[lowerTick];
         TickInfo storage tickUpper = s.ticks[upperTick];
 

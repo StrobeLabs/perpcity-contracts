@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {SafeCastLib} from "solady/src/utils/SafeCastLib.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {INT_Q96, MIN_OPENING_MARGIN, Q192, USDC} from "src/libraries/Constants.sol";
-import {Errors} from "src/libraries/Errors.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { toBalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
+import { INT_Q96, MIN_OPENING_MARGIN, Q192, USDC } from "src/libraries/Constants.sol";
+import { Errors } from "src/libraries/Errors.sol";
 import {
     AdjustMakerParams,
     BalanceDelta,
@@ -28,11 +28,10 @@ import {
     SolvencyState,
     Taker
 } from "src/libraries/Structs.sol";
-import {Perp} from "src/Perp.sol";
-
-import {Base} from "../../Base.sol";
-import {PerpMock} from "../../mocks/PerpMock.sol";
-import {FlatMarginRatios, SettableMarginRatios} from "../../mocks/MarginRatios.sol";
+import { Perp } from "src/Perp.sol";
+import { Base } from "./../../Base.sol";
+import { FlatMarginRatios, SettableMarginRatios } from "./../../mocks/MarginRatios.sol";
+import { PerpMock } from "./../../mocks/PerpMock.sol";
 
 contract AdjustMakerTest is Base {
     using SafeCastLib for *;
@@ -563,7 +562,17 @@ contract AdjustMakerTest is Base {
         uint128 total = perp.solvencyState().totalMargin;
         vm.expectEmit(address(perp));
         emit IPerp.MakerClosed(
-            posId, users.maker1, 0, -int128(liquidity), 0, 0, toBalanceDelta(0, -1), 0, 0, 0, MakerFunding(0, 0)
+            posId,
+            users.maker1,
+            0,
+            -int128(liquidity),
+            0,
+            0,
+            toBalanceDelta(0, -1),
+            0,
+            0,
+            0,
+            MakerFunding(0, 0)
         );
         vm.expectEmit(address(perp));
         emit IPerp.PositionOwnerUpdated(posId, users.maker1, address(0));

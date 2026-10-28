@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {WithdrawalConfig} from "../libraries/Structs.sol";
+import { WithdrawalConfig } from "../libraries/Structs.sol";
 
 /// @title IWithdrawalController
 /// @notice Defines per-market escrow and rate limits for USDC payouts when routing is enabled.
@@ -38,7 +38,11 @@ interface IWithdrawalController {
     /// @param evidenceHash The hash of off-chain evidence supporting the reduction.
     /// @param guardian The market owner that reduced the claim and received the removed USDC.
     event ClaimReduced(
-        uint256 indexed claimId, uint128 oldAmount, uint128 newAmount, bytes32 evidenceHash, address guardian
+        uint256 indexed claimId,
+        uint128 oldAmount,
+        uint128 newAmount,
+        bytes32 evidenceHash,
+        address guardian
     );
 
     /// @notice Emitted when a matured, unpaused claim is paid in full.
@@ -57,7 +61,10 @@ interface IWithdrawalController {
     /// @param refillPerSecond The capacity restored per second, in USDC decimals.
     /// @param challengeWindow The claim delay in seconds.
     event ControllerInitialized(
-        address indexed perp, uint128 capacity, uint128 refillPerSecond, uint48 challengeWindow
+        address indexed perp,
+        uint128 capacity,
+        uint128 refillPerSecond,
+        uint48 challengeWindow
     );
 
     /// @notice Emitted when a payout consumes available instant capacity.

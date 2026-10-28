@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Ownable} from "solady/src/auth/Ownable.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {WAD} from "src/libraries/Constants.sol";
-import {Pricing} from "src/modules/Pricing.sol";
+import { Ownable } from "solady/src/auth/Ownable.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { WAD } from "src/libraries/Constants.sol";
+import { Pricing } from "src/modules/Pricing.sol";
 
-import {Defaults} from "../../utils/Defaults.sol";
+import { Defaults } from "../../utils/Defaults.sol";
 
 /// @dev Fuzz coverage for the default index-anchored module. Inputs are bounded to uint128, the domain the
 /// protocol can actually reach: PerpLogic casts the beacon index with toUint128 and the EMAs are stored as uint128.
@@ -53,7 +53,9 @@ contract PricingFuzzTest is Defaults {
         uint256 index,
         uint256 emaAmm,
         uint256 emaIndex
-    ) public {
+    )
+        public
+    {
         uint256 bounded = _setRatio(ratio);
         ammPrice = bound(ammPrice, 0, MAX_PRICE);
         index = bound(index, 0, MAX_PRICE);
@@ -74,7 +76,9 @@ contract PricingFuzzTest is Defaults {
         uint256 index,
         uint256 emaAmm,
         uint256 emaIndex
-    ) public {
+    )
+        public
+    {
         uint256 bounded = _setRatio(ratio);
         ammPrice = bound(ammPrice, 0, MAX_PRICE);
         index = bound(index, 0, MAX_PRICE);
@@ -98,7 +102,9 @@ contract PricingFuzzTest is Defaults {
         uint256 index,
         uint256 emaAmm,
         uint256 emaIndex
-    ) public {
+    )
+        public
+    {
         _setRatio(ratio);
         index = bound(index, 0, MAX_PRICE);
         emaAmm = bound(emaAmm, 0, MAX_PRICE);
@@ -111,7 +117,12 @@ contract PricingFuzzTest is Defaults {
         );
     }
 
-    function testFuzz_fairPrice_ZeroRatioReturnsIndex(uint256 ammPrice, uint256 index, uint256 emaAmm, uint256 emaIndex)
+    function testFuzz_fairPrice_ZeroRatioReturnsIndex(
+        uint256 ammPrice,
+        uint256 index,
+        uint256 emaAmm,
+        uint256 emaIndex
+    )
         public
     {
         _setRatio(0);

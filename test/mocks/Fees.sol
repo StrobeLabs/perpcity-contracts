@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {IFees} from "src/interfaces/modules/IFees.sol";
-import {E6} from "src/libraries/Constants.sol";
-import {PricePair} from "src/libraries/Structs.sol";
+import { IFees } from "src/interfaces/modules/IFees.sol";
+import { E6 } from "src/libraries/Constants.sol";
+import { PricePair } from "src/libraries/Structs.sol";
 
 contract FlatFees is IFees {
     uint24 internal immutable _creatorFee;
@@ -29,7 +29,11 @@ contract FlatFees is IFees {
         _liqFee = liqFee_;
     }
 
-    function fees(uint128, PricePair calldata, PricePair calldata)
+    function fees(
+        uint128,
+        PricePair calldata,
+        PricePair calldata
+    )
         external
         view
         returns (uint24 cFee, uint24 insFee, uint24 lpFee)
@@ -109,7 +113,11 @@ contract LiquidityBasedNonLpFees is IFees {
         liquidityThreshold = liquidityThreshold_;
     }
 
-    function fees(uint128 liquidity, PricePair memory, PricePair memory)
+    function fees(
+        uint128 liquidity,
+        PricePair memory,
+        PricePair memory
+    )
         external
         view
         returns (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee)
@@ -139,7 +147,11 @@ contract UnsafeDownstreamFees is IFees {
         liquidityThreshold = liquidityThreshold_;
     }
 
-    function fees(uint128 liquidity, PricePair memory, PricePair memory)
+    function fees(
+        uint128 liquidity,
+        PricePair memory,
+        PricePair memory
+    )
         external
         view
         returns (uint24 creatorFee, uint24 insuranceFee, uint24 lpFee)

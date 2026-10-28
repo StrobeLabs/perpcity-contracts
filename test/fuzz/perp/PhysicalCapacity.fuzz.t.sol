@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {BaseFuzz} from "../BaseFuzz.sol";
+import { BaseFuzz } from "../BaseFuzz.sol";
 
 contract PhysicalCapacityFuzzTest is BaseFuzz {
-    uint128 internal constant FUZZ_MAKER_MARGIN = 1_000e6;
+    uint128 internal constant FUZZ_MAKER_MARGIN = 1000e6;
     uint128 internal constant FUZZ_TAKER_MARGIN = 50e6;
 
     // Happy paths
@@ -55,9 +55,9 @@ contract PhysicalCapacityFuzzTest is BaseFuzz {
         uint256 choice = rangeSeed % 5;
         if (choice == 0) return (MAKER_2_TICK_LOWER, MAKER_2_TICK_UPPER);
         if (choice == 1) return (MAKER_1_TICK_LOWER, MAKER_1_TICK_UPPER);
-        if (choice == 2) return (33000, MAKER_2_TICK_LOWER);
-        if (choice == 3) return (MAKER_2_TICK_UPPER, 44700);
-        return (33000, 44700);
+        if (choice == 2) return (33_000, MAKER_2_TICK_LOWER);
+        if (choice == 3) return (MAKER_2_TICK_UPPER, 44_700);
+        return (33_000, 44_700);
     }
 
     function _sub(uint256 seed, string memory tag, uint256 i) internal pure returns (uint256) {

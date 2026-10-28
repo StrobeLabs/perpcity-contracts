@@ -1,21 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {LiquidityAmounts} from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {Q96} from "src/libraries/Constants.sol";
-import {Maker, Position, PositionPreview} from "src/libraries/Structs.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { LiquidityAmounts } from "@uniswap/v4-core/test/utils/LiquidityAmounts.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { Q96 } from "src/libraries/Constants.sol";
+import { Maker, Position, PositionPreview } from "src/libraries/Structs.sol";
 
-import {Base} from "../Base.sol";
+import { Base } from "../Base.sol";
 
 /// @dev Valuation checks for maker previews on a wide-band market seeded with a deep maker 2 range.
 abstract contract PreviewValuationBase is Base {
     using FixedPointMathLib for *;
 
     // the seed range: deep enough that the valuation trades never exhaust it
-    int24 internal constant SEED_TICK_LOWER = 33000;
-    int24 internal constant SEED_TICK_UPPER = 45000;
+    int24 internal constant SEED_TICK_LOWER = 33_000;
+    int24 internal constant SEED_TICK_UPPER = 45_000;
     uint128 internal constant SEED_LIQUIDITY = 3e9;
     uint128 internal constant SEED_MARGIN = 100_000e6;
 

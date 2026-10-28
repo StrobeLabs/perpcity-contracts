@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {PreconditionsWithdrawal} from "./preconditions/PreconditionsWithdrawal.sol";
-import {PostconditionsWithdrawal} from "./postconditions/PostconditionsWithdrawal.sol";
-import {WithdrawalController} from "src/WithdrawalController.sol";
+import { WithdrawalController } from "src/WithdrawalController.sol";
+import { PostconditionsWithdrawal } from "./postconditions/PostconditionsWithdrawal.sol";
+import { PreconditionsWithdrawal } from "./preconditions/PreconditionsWithdrawal.sol";
 
 abstract contract WithdrawalHandler is PreconditionsWithdrawal, PostconditionsWithdrawal {
     function release(uint256 claimSeed) public {

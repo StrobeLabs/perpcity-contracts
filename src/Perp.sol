@@ -1,35 +1,34 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
-import {UUPSUpgradeable} from "@openzeppelin/contracts/proxy/utils/UUPSUpgradeable.sol";
-import {IBeacon} from "@strobe/beacons/src/interfaces/IBeacon.sol";
-import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
-import {IUnlockCallback} from "@uniswap/v4-core/src/interfaces/callback/IUnlockCallback.sol";
-import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
-import {BalanceDelta as Delta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
-import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
-import {PoolId} from "@uniswap/v4-core/src/types/PoolId.sol";
-import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
-import {ModifyLiquidityParams as LiqParams, SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
-import {Ownable} from "solady/src/auth/Ownable.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-
-import {IPerp} from "./interfaces/IPerp.sol";
-import {IProtocolFeeManager} from "./interfaces/IProtocolFeeManager.sol";
-import {IFees} from "./interfaces/modules/IFees.sol";
-import {IFunding} from "./interfaces/modules/IFunding.sol";
-import {IMarginRatios} from "./interfaces/modules/IMarginRatios.sol";
-import {IPriceImpact} from "./interfaces/modules/IPriceImpact.sol";
-import {IPricing} from "./interfaces/modules/IPricing.sol";
-import {MODIFY_LIQUIDITY, POOL_MANAGER, SWAP, TICK_SPACING} from "./libraries/Constants.sol";
-import {Errors} from "./libraries/Errors.sol";
-import {PerpAmmLogic} from "./libraries/PerpAmmLogic.sol";
-import {PerpLiquidationLogic} from "./libraries/PerpLiquidationLogic.sol";
-import {PerpLogic} from "./libraries/PerpLogic.sol";
-import {PerpMakerLogic} from "./libraries/PerpMakerLogic.sol";
-import {PerpPreviewLogic} from "./libraries/PerpPreviewLogic.sol";
-import {SafeBeaconIndex} from "./libraries/SafeBeaconIndex.sol";
+import { Initializable } from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
+import { UUPSUpgradeable } from "@openzeppelin/contracts/proxy/utils/UUPSUpgradeable.sol";
+import { IBeacon } from "@strobe/beacons/src/interfaces/IBeacon.sol";
+import { IUnlockCallback } from "@uniswap/v4-core/src/interfaces/callback/IUnlockCallback.sol";
+import { IHooks } from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import { StateLibrary } from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import { BalanceDelta as Delta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import { Currency } from "@uniswap/v4-core/src/types/Currency.sol";
+import { PoolId } from "@uniswap/v4-core/src/types/PoolId.sol";
+import { PoolKey } from "@uniswap/v4-core/src/types/PoolKey.sol";
+import { ModifyLiquidityParams as LiqParams, SwapParams } from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import { Ownable } from "solady/src/auth/Ownable.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { IPerp } from "./interfaces/IPerp.sol";
+import { IProtocolFeeManager } from "./interfaces/IProtocolFeeManager.sol";
+import { IFees } from "./interfaces/modules/IFees.sol";
+import { IFunding } from "./interfaces/modules/IFunding.sol";
+import { IMarginRatios } from "./interfaces/modules/IMarginRatios.sol";
+import { IPriceImpact } from "./interfaces/modules/IPriceImpact.sol";
+import { IPricing } from "./interfaces/modules/IPricing.sol";
+import { MODIFY_LIQUIDITY, POOL_MANAGER, SWAP, TICK_SPACING } from "./libraries/Constants.sol";
+import { Errors } from "./libraries/Errors.sol";
+import { PerpAmmLogic } from "./libraries/PerpAmmLogic.sol";
+import { PerpLiquidationLogic } from "./libraries/PerpLiquidationLogic.sol";
+import { PerpLogic } from "./libraries/PerpLogic.sol";
+import { PerpMakerLogic } from "./libraries/PerpMakerLogic.sol";
+import { PerpPreviewLogic } from "./libraries/PerpPreviewLogic.sol";
+import { SafeBeaconIndex } from "./libraries/SafeBeaconIndex.sol";
 import {
     AdjustMakerParams,
     AdjustTakerParams,
@@ -117,7 +116,11 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
         uint24 _emaWindow,
         uint32 _latency,
         uint128 index
-    ) external initializer onlyProxy {
+    )
+        external
+        initializer
+        onlyProxy
+    {
         require(_governor != address(0), Errors.ZeroAddress());
 
         (currency0, currency1) = (_poolKey.currency0, _poolKey.currency1);
@@ -125,7 +128,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
         poolId = _poolKey.toId();
         protocolFeeManager = _protocolFeeManager;
 
-        _s.emas = PricePair({ammPrice: index, index: index});
+        _s.emas = PricePair({ ammPrice: index, index: index });
         _s.emaWindow = _emaWindow;
         _s.governor = _governor;
         _s.latency = _latency;
@@ -225,7 +228,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
 
     /// @inheritdoc IPerp
     function poolKey() public view returns (PoolKey memory) {
-        return PoolKey({currency0: currency0, currency1: currency1, fee: 0, tickSpacing: TICK_SPACING, hooks: hooks});
+        return PoolKey({ currency0: currency0, currency1: currency1, fee: 0, tickSpacing: TICK_SPACING, hooks: hooks });
     }
 
     /// @inheritdoc IPerp
@@ -457,7 +460,7 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
     }
 
     /// @dev Owner-only and immediate. A governor abdication of upgradeToAndCall freezes the code permanently.
-    function _authorizeUpgrade(address) internal view override onlyOwner notAbdicated {}
+    function _authorizeUpgrade(address) internal view override onlyOwner notAbdicated { }
 
     /*//////////////////////////////////////////////////////////////////////////
                                       GOVERNOR

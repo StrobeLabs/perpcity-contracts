@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {IPerp} from "src/interfaces/IPerp.sol";
-import {USDC} from "src/libraries/Constants.sol";
-import {Errors} from "src/libraries/Errors.sol";
-import {FeeFund} from "src/libraries/Structs.sol";
-import {Perp} from "src/Perp.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
+import { USDC } from "src/libraries/Constants.sol";
+import { Errors } from "src/libraries/Errors.sol";
+import { FeeFund } from "src/libraries/Structs.sol";
+import { Perp } from "src/Perp.sol";
 
-import {Base} from "../../Base.sol";
+import { Base } from "../../Base.sol";
 
 contract ClaimSurplusTest is Base {
     using SafeTransferLib for address;
@@ -64,7 +64,7 @@ contract ClaimSurplusTest is Base {
         assertGt(feeFund.insurance, 0);
         assertGt(feeFund.creatorFees, 0);
         assertGt(feeFund.protocolFees, 0);
-        _assertClaim(1_000e6);
+        _assertClaim(1000e6);
     }
 
     function test_claimSurplus_OneAtom() public {

@@ -1,18 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {Setup} from "../Setup.sol";
-import {Perp} from "src/Perp.sol";
-import {USDC, POOL_MANAGER, E6, Q96, MAX_PROTOCOL_FEE} from "src/libraries/Constants.sol";
-import {PerpLogic} from "src/libraries/PerpLogic.sol";
-import {PerpLiquidationLogic} from "src/libraries/PerpLiquidationLogic.sol";
-import {PerpAmmLogic} from "src/libraries/PerpAmmLogic.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {FixedPointMathLib} from "solady/src/utils/FixedPointMathLib.sol";
-import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
-import {SqrtPriceMath} from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
-import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
-import {toBalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import { SqrtPriceMath } from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
+import { StateLibrary } from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import { toBalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { USDC, POOL_MANAGER, E6, Q96, MAX_PROTOCOL_FEE } from "src/libraries/Constants.sol";
+import { PerpAmmLogic } from "src/libraries/PerpAmmLogic.sol";
+import { PerpLiquidationLogic } from "src/libraries/PerpLiquidationLogic.sol";
+import { PerpLogic } from "src/libraries/PerpLogic.sol";
 import {
     AdjustMakerParams,
     AdjustTakerParams,
@@ -28,6 +26,8 @@ import {
     PricePair,
     SolvencyState
 } from "src/libraries/Structs.sol";
+import { Perp } from "src/Perp.sol";
+import { Setup } from "./../Setup.sol";
 
 /// @dev Log-free observations for both Echidna and Foundry. Wallet balances measure actual exits; a shadow of
 /// the nominal action, preview settlement and V4 principal deltas predicts insurance/debt flows.
@@ -76,6 +76,8 @@ abstract contract FlowAccounting is Setup {
         sum += SafeTransferLib.balanceOf(USDC, FEE_RECIPIENT);
     }
 
+    // Keep the flow classification and settlement cases together in this test oracle.
+    // solhint-disable-next-line code-complexity
     function _beforeFlow(address target, bytes memory data) internal view returns (Flow memory f) {
         f.wallets = _wallets();
         if (target != address(perp)) return f;
@@ -110,7 +112,7 @@ abstract contract FlowAccounting is Setup {
             f.maker = perp.makerDetails(f.posId);
             try perp.previewPosition(f.posId) returns (PositionPreview memory pv) {
                 f.preview = pv;
-            } catch {} // The corresponding write cannot succeed with an unreadable observation.
+            } catch { } // The corresponding write cannot succeed with an unreadable observation.
         }
         (f.tick, f.sqrtPrice,, f.liquidity) = perp.poolState();
         (f.cFeeRate, f.insFeeRate,) = perp.modules().fees.fees(f.liquidity, PricePair(0, 0), PricePair(0, 0));
@@ -122,6 +124,8 @@ abstract contract FlowAccounting is Setup {
         (f.creatorFees, f.protocolFees) = (fees.creatorFees, fees.protocolFees);
     }
 
+    // Keep the flow classification and settlement cases together in this test oracle.
+    // solhint-disable-next-line code-complexity
     function _afterFlow(Flow memory f) internal {
         uint256 fundedWallets = _wallets() + f.ingress;
         if (fundedWallets < f.wallets) flowMismatch = true;
@@ -206,7 +210,9 @@ abstract contract FlowAccounting is Setup {
         uint256 swapFees,
         uint256 feeMarginDebit,
         uint256 reserveMarginDebit
-    ) private {
+    )
+        private
+    {
         int256 a0 = int256(f.position.delta.amount0()) + d0;
         int256 a1 = int256(f.position.delta.amount1()) + d1;
         uint256 remainingLiquidity = f.maker.liquidity == 0 ? 0 : f.maker.liquidity - f.amount;

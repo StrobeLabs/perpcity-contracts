@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import {TestnetUSDC} from "../../utils/TestnetUSDC.sol";
-import {Defaults} from "../../utils/Defaults.sol";
-import {PerpLogic} from "src/libraries/PerpLogic.sol";
-import {PerpStorage, SolvencyState} from "src/libraries/Structs.sol";
-import {USDC} from "src/libraries/Constants.sol";
-import {SafeTransferLib} from "solady/src/utils/SafeTransferLib.sol";
-import {IPerp} from "src/interfaces/IPerp.sol";
+import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
+import { USDC } from "src/libraries/Constants.sol";
+import { PerpLogic } from "src/libraries/PerpLogic.sol";
+import { PerpStorage, SolvencyState } from "src/libraries/Structs.sol";
+import { Defaults } from "./../../utils/Defaults.sol";
+// Compiles the token artifact loaded by deployCodeTo.
+import { TestnetUSDC } from "./../../utils/TestnetUSDC.sol"; // solhint-disable-line no-unused-import
 
 /// @dev Minimal harness exposing the internal `PerpLogic.transferMargin` over a controllable
 /// `PerpStorage`, so payout socialization against `totalMargin` can be exercised for arbitrary
@@ -90,7 +91,7 @@ contract TransferMarginSolvencyTest is Defaults {
     function test_transferMargin_WithdrawalWithBadDebt_DebitsOnlyPaidAmount() public {
         harness.seed(50e6, 100e6); // debt/(margin+debt) = 1/3: withdrawals are haircut a third
         deal(USDC, address(harness), 100e6);
-        uint128 haircut = 3333334; // ceil(10e6 * 50e6 / 150e6)
+        uint128 haircut = 3_333_334; // ceil(10e6 * 50e6 / 150e6)
 
         vm.expectEmit(address(harness));
         emit IPerp.LossSocialized(10e6, haircut, 50e6 - haircut);
