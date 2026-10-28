@@ -5,6 +5,7 @@ import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
 import { WAD } from "src/libraries/Constants.sol";
 import { Errors } from "src/libraries/Errors.sol";
 import { OpenTakerParams } from "src/libraries/Structs.sol";
+import { PriceImpact } from "src/modules/PriceImpact.sol";
 
 import { PriceImpactConvergenceBase } from "../../utils/PriceImpactConvergenceBase.sol";
 
@@ -181,7 +182,7 @@ contract PriceImpactConvergenceTest is PriceImpactConvergenceBase {
 
     function _setBound(uint256 newBound) internal {
         vm.prank(users.owner);
-        priceImpact.setPriceImpactBound(newBound);
+        PriceImpact(address(priceImpact)).setPriceImpactBound(newBound);
     }
 
     function _ammPrice() internal view returns (uint256 ammPrice) {
@@ -193,11 +194,11 @@ contract PriceImpactConvergenceTest is PriceImpactConvergenceBase {
     }
 
     function _lowerBound() internal view returns (uint256) {
-        return _mark().mulWad(WAD - priceImpact.priceImpactBound());
+        return _mark().mulWad(WAD - PriceImpact(address(priceImpact)).priceImpactBound());
     }
 
     function _upperBound() internal view returns (uint256) {
-        return _mark().mulWad(WAD + priceImpact.priceImpactBound());
+        return _mark().mulWad(WAD + PriceImpact(address(priceImpact)).priceImpactBound());
     }
 
     function _assertOutsideBand() internal view {

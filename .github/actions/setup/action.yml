@@ -23,4 +23,4 @@ runs:
         # Pin the bootstrap installer, which otherwise downloads the latest release.
         FOUNDRYUP_VERSION: "0.0.8"
       with:
-        version: v1.7.0
+        version: v1.8.6

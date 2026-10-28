@@ -5,10 +5,9 @@ import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
 import { IPerp } from "src/interfaces/IPerp.sol";
 import { Errors } from "src/libraries/Errors.sol";
 import { FundingState, Maker, OpenInterest, OpenTakerParams, PhysicalCapacity } from "src/libraries/Structs.sol";
-import { Perp } from "src/Perp.sol";
 
 import { Base } from "../../Base.sol";
-import { PerpMock } from "../../mocks/PerpMock.sol";
+import { IPerpMock } from "../../mocks/IPerpMock.sol";
 
 /// @dev Entry-point coverage guards; numeric ledger boundaries live in PhysicalCapacityLedger.t.sol.
 contract PhysicalCapacityTest is Base {
@@ -21,7 +20,6 @@ contract PhysicalCapacityTest is Base {
 
     function setUp() public override {
         super.setUp();
-        upgradeToPerpMock(perp);
         openMaker1();
     }
 
@@ -105,7 +103,7 @@ contract PhysicalCapacityTest is Base {
     // Happy paths
 
     function test_openMaker_RangeBelowAmm_AddsOnlyLongCloseCapacity() public {
-        PhysicalCapacity memory beforeCap = PerpMock(address(perp)).rawPhysicalCapacity();
+        PhysicalCapacity memory beforeCap = perp.rawPhysicalCapacity();
         (, uint160 sqrtPrice,,) = perp.poolState();
         PhysicalCapacity memory contribution =
             physicalCapacityX64(BELOW_TICK_LOWER, BELOW_TICK_UPPER, BELOW_LIQUIDITY, sqrtPrice);
@@ -116,11 +114,11 @@ contract PhysicalCapacityTest is Base {
         vm.expectEmit(address(perp));
         emit IPerp.PhysicalCapacityUpdated(expected);
         openMaker(makerParams(users.maker2, MAKER_2_MARGIN, BELOW_TICK_LOWER, BELOW_TICK_UPPER, BELOW_LIQUIDITY));
-        assertEq(PerpMock(address(perp)).rawPhysicalCapacity(), expected);
+        assertEq(perp.rawPhysicalCapacity(), expected);
     }
 
     function test_openMaker_RangeAboveAmm_AddsOnlyShortCloseCapacity() public {
-        PhysicalCapacity memory beforeCap = PerpMock(address(perp)).rawPhysicalCapacity();
+        PhysicalCapacity memory beforeCap = perp.rawPhysicalCapacity();
         (, uint160 sqrtPrice,,) = perp.poolState();
         PhysicalCapacity memory contribution =
             physicalCapacityX64(ABOVE_TICK_LOWER, ABOVE_TICK_UPPER, ABOVE_LIQUIDITY, sqrtPrice);
@@ -131,12 +129,12 @@ contract PhysicalCapacityTest is Base {
         vm.expectEmit(address(perp));
         emit IPerp.PhysicalCapacityUpdated(expected);
         openMaker(makerParams(users.maker2, MAKER_2_MARGIN, ABOVE_TICK_LOWER, ABOVE_TICK_UPPER, ABOVE_LIQUIDITY));
-        assertEq(PerpMock(address(perp)).rawPhysicalCapacity(), expected);
+        assertEq(perp.rawPhysicalCapacity(), expected);
     }
 
     function test_adjustMaker_RemoveLiquidity_DebitsLiveContribution() public {
         openTaker1();
-        PhysicalCapacity memory beforeCap = PerpMock(address(perp)).rawPhysicalCapacity();
+        PhysicalCapacity memory beforeCap = perp.rawPhysicalCapacity();
         (, uint160 sqrtPrice,,) = perp.poolState();
         uint128 removed = MAKER_1_LIQUIDITY / 2;
         PhysicalCapacity memory contribution =
@@ -148,13 +146,12 @@ contract PhysicalCapacityTest is Base {
         emit IPerp.PhysicalCapacityUpdated(expected);
         vm.prank(users.maker1);
         perp.adjustMaker(adjustMakerParams(posIds.maker1, 0, -removed.toInt128()));
-        assertEq(PerpMock(address(perp)).rawPhysicalCapacity(), expected);
+        assertEq(perp.rawPhysicalCapacity(), expected);
     }
 
     function test_adjustMaker_LastFlatRemovalClearsResidueAndAllowsRestart() public {
-        Perp emptyPerp = createPerp(modules);
+        IPerpMock emptyPerp = createPerp(modules);
         vm.label(address(emptyPerp), "emptyPerp");
-        upgradeToPerpMock(emptyPerp);
         uint256 posId = openMaker(
             emptyPerp, makerParams(users.maker1, MAKER_1_MARGIN, BELOW_TICK_LOWER, BELOW_TICK_UPPER, BELOW_LIQUIDITY)
         );
@@ -165,7 +162,7 @@ contract PhysicalCapacityTest is Base {
         vm.prank(users.maker1);
         emptyPerp.adjustMaker(adjustMakerParams(posId, 0, -BELOW_LIQUIDITY.toInt128()));
 
-        assertEq(PerpMock(address(emptyPerp)).rawPhysicalCapacity(), PhysicalCapacity(0, 0));
+        assertEq(emptyPerp.rawPhysicalCapacity(), PhysicalCapacity(0, 0));
 
         (uint128 longClose, uint128 shortClose) = emptyPerp.physicalCloseCapacity();
         assertEq(longClose, 0);
@@ -180,12 +177,11 @@ contract PhysicalCapacityTest is Base {
 
     // Helpers
 
-    /// @dev Models an accumulated rotation residue on a market upgraded to `PerpMock`. This isolates the final-exit
+    /// @dev Models an accumulated rotation residue on a `PerpMock` market. This isolates the final-exit
     /// guard; it does not reproduce the swaps that create the residue.
-    function _addPhysicalResidue(Perp _perp, uint256 longX64, uint256 shortX64) internal {
-        PhysicalCapacity memory raw = PerpMock(address(_perp)).rawPhysicalCapacity();
-        PerpMock(address(_perp))
-            .setRawPhysicalCapacity(PhysicalCapacity(raw.longCloseX64 + longX64, raw.shortCloseX64 + shortX64));
+    function _addPhysicalResidue(IPerpMock _perp, uint256 longX64, uint256 shortX64) internal {
+        PhysicalCapacity memory raw = _perp.rawPhysicalCapacity();
+        _perp.setRawPhysicalCapacity(PhysicalCapacity(raw.longCloseX64 + longX64, raw.shortCloseX64 + shortX64));
     }
 
     /// @dev Replaces most of maker 1's depth with a smaller maker 2 position over the same range, so the outstanding

@@ -26,6 +26,25 @@ contract BackstopTakerTest is Base {
     using SafeTransferLib for address;
     using FixedPointMathLib for uint256;
 
+    /// @dev Ledgers, market state and balances read before a taker backstop.
+    struct BackstopSnapshot {
+        FundingState funding;
+        SolvencyState solvency;
+        FeeFund fund;
+        OpenInterest oi;
+        bytes economic;
+        uint128 longClose;
+        uint128 shortClose;
+        int24 tick;
+        uint160 sqrtPrice;
+        uint256 price;
+        uint128 liquidity;
+        uint256 payerBalance;
+        uint256 recipientBalance;
+        uint256 oldHolderBalance;
+        uint256 perpBalance;
+    }
+
     // with the raised taker init and liquidation ratios, puts taker1 below backstop health, so the restoration
     // threshold sits at the liquidation ratio
     uint24 internal constant RAISED_TAKER_BACKSTOP_RATIO = 0.5e6;
@@ -164,27 +183,28 @@ contract BackstopTakerTest is Base {
         uint128 expectedMargin = uint128(
             uint256(int256(uint256(before.margin)) - funding - int256(utilization) + int256(uint256(BACKSTOP_MARGIN)))
         );
-        FundingState memory fundingBefore = perp.fundingState();
-        SolvencyState memory solvencyBefore = perp.solvencyState();
-        FeeFund memory fundBefore = perp.feeFund();
-        OpenInterest memory oiBefore = perp.openInterest();
-        bytes memory economicBefore = abi.encode(perp.capacity(), perp.utilizationBand());
-        (uint128 longCloseBefore, uint128 shortCloseBefore) = perp.physicalCloseCapacity();
-        (int24 tickBefore, uint160 sqrtBefore, uint256 priceBefore, uint128 liquidityBefore) = perp.poolState();
-        uint256 payerBefore = USDC.balanceOf(users.backstopper);
-        uint256 recipientBefore = USDC.balanceOf(users.positionRecipient);
-        uint256 oldHolderBefore = USDC.balanceOf(oldHolder);
-        uint256 perpBefore = USDC.balanceOf(address(perp));
+        BackstopSnapshot memory snap;
+        snap.funding = perp.fundingState();
+        snap.solvency = perp.solvencyState();
+        snap.fund = perp.feeFund();
+        snap.oi = perp.openInterest();
+        snap.economic = abi.encode(perp.capacity(), perp.utilizationBand());
+        (snap.longClose, snap.shortClose) = perp.physicalCloseCapacity();
+        (snap.tick, snap.sqrtPrice, snap.price, snap.liquidity) = perp.poolState();
+        snap.payerBalance = USDC.balanceOf(users.backstopper);
+        snap.recipientBalance = USDC.balanceOf(users.positionRecipient);
+        snap.oldHolderBalance = USDC.balanceOf(oldHolder);
+        snap.perpBalance = USDC.balanceOf(address(perp));
 
         vm.expectEmit(address(perp));
-        emit IPerp.MarginTransferred(int128(BACKSTOP_MARGIN), solvencyBefore.totalMargin + BACKSTOP_MARGIN);
+        emit IPerp.MarginTransferred(int128(BACKSTOP_MARGIN), snap.solvency.totalMargin + BACKSTOP_MARGIN);
         if (reserve != 0) {
             vm.expectEmit(address(perp));
             emit IPerp.UtilizationReserveRealized(posId, reserve, 0, reserve);
             vm.expectEmit(address(perp));
             emit IPerp.UtilizationReserveRemovedFromMargin(
                 reserve,
-                solvencyBefore.totalMargin + BACKSTOP_MARGIN - uint128(reserve)
+                snap.solvency.totalMargin + BACKSTOP_MARGIN - uint128(reserve)
             );
         }
         vm.expectEmit(address(perp));
@@ -203,47 +223,59 @@ contract BackstopTakerTest is Base {
         vm.prank(users.backstopper);
         perp.backstopTaker(posId, BACKSTOP_MARGIN, users.positionRecipient, EXPIRE_AFTER);
 
-        Position memory actual = perp.positions(posId);
-        assertEq(actual, Position(before.delta, expectedMargin, cumls.fundingX96));
-        assertEq(perp.positionOwner(posId), users.positionRecipient);
-        Taker memory taker = perp.takerDetails(posId);
-        Taker memory expectedTaker;
-        if (before.delta.amount0() > 0) {
-            expectedTaker = Taker({
-                lastUtilPaymentsX96: cumls.longUtilPaymentsX96,
-                lastReserveUtilPaymentsX96: cumls.longReserveUtilPaymentsX96
-            });
-        } else {
-            expectedTaker = Taker({
-                lastUtilPaymentsX96: cumls.shortUtilPaymentsX96,
-                lastReserveUtilPaymentsX96: cumls.shortReserveUtilPaymentsX96
-            });
+        {
+            Position memory actual = perp.positions(posId);
+            assertEq(actual, Position(before.delta, expectedMargin, cumls.fundingX96));
         }
-        assertEq(taker, expectedTaker);
-        assertEq(USDC.balanceOf(users.backstopper), payerBefore - BACKSTOP_MARGIN);
-        assertEq(USDC.balanceOf(users.positionRecipient), recipientBefore);
-        assertEq(USDC.balanceOf(oldHolder), oldHolderBefore);
-        assertEq(USDC.balanceOf(address(perp)), perpBefore + BACKSTOP_MARGIN);
-        assertEq(perp.openInterest(), oiBefore);
-        assertEq(abi.encode(perp.capacity(), perp.utilizationBand()), economicBefore);
-        assertEq(perp.fundingState(), fundingBefore);
-        SolvencyState memory expectedSolvency;
-        expectedSolvency.totalMargin = (solvencyBefore.totalMargin + BACKSTOP_MARGIN - reserve).toUint128();
-        assertEq(perp.solvencyState(), expectedSolvency);
-        FeeFund memory expectedFees = FeeFund({
-            insurance: (fundBefore.insurance + reserve).toUint80(),
-            creatorFees: fundBefore.creatorFees,
-            protocolFees: fundBefore.protocolFees
-        });
-        assertEq(perp.feeFund(), expectedFees);
-        (uint128 longCloseAfter, uint128 shortCloseAfter) = perp.physicalCloseCapacity();
-        assertEq(longCloseAfter, longCloseBefore);
-        assertEq(shortCloseAfter, shortCloseBefore);
-        (int24 tickAfter, uint160 sqrtAfter, uint256 priceAfter, uint128 liquidityAfter) = perp.poolState();
-        assertEq(
-            abi.encode(tickAfter, sqrtAfter, priceAfter, liquidityAfter),
-            abi.encode(tickBefore, sqrtBefore, priceBefore, liquidityBefore)
-        );
+        assertEq(perp.positionOwner(posId), users.positionRecipient);
+        {
+            Taker memory taker = perp.takerDetails(posId);
+            Taker memory expectedTaker;
+            if (before.delta.amount0() > 0) {
+                expectedTaker = Taker({
+                    lastUtilPaymentsX96: cumls.longUtilPaymentsX96,
+                    lastReserveUtilPaymentsX96: cumls.longReserveUtilPaymentsX96
+                });
+            } else {
+                expectedTaker = Taker({
+                    lastUtilPaymentsX96: cumls.shortUtilPaymentsX96,
+                    lastReserveUtilPaymentsX96: cumls.shortReserveUtilPaymentsX96
+                });
+            }
+            assertEq(taker, expectedTaker);
+        }
+        assertEq(USDC.balanceOf(users.backstopper), snap.payerBalance - BACKSTOP_MARGIN);
+        assertEq(USDC.balanceOf(users.positionRecipient), snap.recipientBalance);
+        assertEq(USDC.balanceOf(oldHolder), snap.oldHolderBalance);
+        assertEq(USDC.balanceOf(address(perp)), snap.perpBalance + BACKSTOP_MARGIN);
+        assertEq(perp.openInterest(), snap.oi);
+        assertEq(abi.encode(perp.capacity(), perp.utilizationBand()), snap.economic);
+        assertEq(perp.fundingState(), snap.funding);
+        {
+            SolvencyState memory expectedSolvency;
+            expectedSolvency.totalMargin = (snap.solvency.totalMargin + BACKSTOP_MARGIN - reserve).toUint128();
+            assertEq(perp.solvencyState(), expectedSolvency);
+        }
+        {
+            FeeFund memory expectedFees = FeeFund({
+                insurance: (snap.fund.insurance + reserve).toUint80(),
+                creatorFees: snap.fund.creatorFees,
+                protocolFees: snap.fund.protocolFees
+            });
+            assertEq(perp.feeFund(), expectedFees);
+        }
+        {
+            (uint128 longCloseAfter, uint128 shortCloseAfter) = perp.physicalCloseCapacity();
+            assertEq(longCloseAfter, snap.longClose);
+            assertEq(shortCloseAfter, snap.shortClose);
+        }
+        {
+            (int24 tickAfter, uint160 sqrtAfter, uint256 priceAfter, uint128 liquidityAfter) = perp.poolState();
+            assertEq(
+                abi.encode(tickAfter, sqrtAfter, priceAfter, liquidityAfter),
+                abi.encode(snap.tick, snap.sqrtPrice, snap.price, snap.liquidity)
+            );
+        }
         assertTakerSettled(perp, posId);
     }
 }

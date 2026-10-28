@@ -6,10 +6,10 @@ import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import { toBalanceDelta } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
 import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
 import { E6, Q96, Q192 } from "src/libraries/Constants.sol";
 import { Cumulatives, Position, SwapResult, Taker } from "src/libraries/Structs.sol";
 import { Fees } from "src/modules/Fees.sol";
-import { Perp } from "src/Perp.sol";
 
 /// @dev Small reference for the default, constant-fee, single-segment action fixtures.
 /// V4 supplies the trusted swap geometry; protocol accounting is calculated before the action.
@@ -17,7 +17,7 @@ library TakerActionExpected {
     using FixedPointMathLib for uint256;
     using SafeCastLib for *;
 
-    function inventoryAfter(Perp _perp, int256 amount0) internal view returns (int256) {
+    function inventoryAfter(IPerp _perp, int256 amount0) internal view returns (int256) {
         (, uint160 sqrtBefore,, uint128 liquidity) = _perp.poolState();
         uint160 sqrtAfter = sqrtPriceAfter(_perp, amount0);
         // The aggregate maker inventory changes by L * (1/sqrtAfter - 1/sqrtBefore).
@@ -27,7 +27,7 @@ library TakerActionExpected {
 
     /// @dev Single-segment reference at the rates of a constant-fee `Fees` module, such as the default market's.
     function swap(
-        Perp _perp,
+        IPerp _perp,
         int256 amount0,
         int24 lower,
         int24 upper,
@@ -46,7 +46,7 @@ library TakerActionExpected {
 
     /// @dev Single-segment reference at explicit fee rates: nominal fees, before any bad-debt socialization.
     function swap(
-        Perp _perp,
+        IPerp _perp,
         int256 amount0,
         int24 lower,
         int24 upper,
@@ -60,15 +60,7 @@ library TakerActionExpected {
         returns (SwapResult memory expected)
     {
         require(_perp.protocolFee() == protocolFee, "unexpected protocol fee");
-        (, uint160 sqrtBefore,, uint128 liquidity) = _perp.poolState();
-        require(liquidity != 0, "reference requires active liquidity");
-        uint160 sqrtAfter = sqrtPriceAfter(_perp, amount0);
-        require(
-            sqrtBefore > TickMath.getSqrtPriceAtTick(lower) && sqrtBefore < TickMath.getSqrtPriceAtTick(upper)
-                && sqrtAfter > TickMath.getSqrtPriceAtTick(lower) && sqrtAfter < TickMath.getSqrtPriceAtTick(upper),
-            "reference must not cross a range or bitmap-word boundary"
-        );
-        uint256 quote = SqrtPriceMath.getAmount1Delta(sqrtBefore, sqrtAfter, liquidity, amount0 > 0);
+        (uint256 quote, uint160 sqrtAfter) = _singleSegmentQuote(_perp, amount0, lower, upper);
         expected.delta = toBalanceDelta(amount0.toInt128(), (amount0 > 0 ? -int256(quote) : int256(quote)).toInt128());
         expected.ammPrice = uint256(sqrtAfter).fullMulDiv(sqrtAfter, Q96);
         expected.protocolFeeAmt = quote.fullMulDivUp(protocolFee, E6);
@@ -79,8 +71,30 @@ library TakerActionExpected {
         expected.totalFeeAmt = int256(expected.feeFundFeeAmt + expected.lpFeeAmt);
     }
 
+    /// @dev The quote amount of a single-segment swap of `amount0` within (`lower`, `upper`), and the sqrt price after.
+    function _singleSegmentQuote(
+        IPerp _perp,
+        int256 amount0,
+        int24 lower,
+        int24 upper
+    )
+        private
+        view
+        returns (uint256 quote, uint160 sqrtAfter)
+    {
+        (, uint160 sqrtBefore,, uint128 liquidity) = _perp.poolState();
+        require(liquidity != 0, "reference requires active liquidity");
+        sqrtAfter = sqrtPriceAfter(_perp, amount0);
+        require(
+            sqrtBefore > TickMath.getSqrtPriceAtTick(lower) && sqrtBefore < TickMath.getSqrtPriceAtTick(upper)
+                && sqrtAfter > TickMath.getSqrtPriceAtTick(lower) && sqrtAfter < TickMath.getSqrtPriceAtTick(upper),
+            "reference must not cross a range or bitmap-word boundary"
+        );
+        quote = SqrtPriceMath.getAmount1Delta(sqrtBefore, sqrtAfter, liquidity, amount0 > 0);
+    }
+
     /// @dev The pool's sqrt price after a single-segment swap of `amount0`.
-    function sqrtPriceAfter(Perp _perp, int256 amount0) internal view returns (uint160) {
+    function sqrtPriceAfter(IPerp _perp, int256 amount0) internal view returns (uint160) {
         (, uint160 sqrtBefore,, uint128 liquidity) = _perp.poolState();
         if (amount0 == 0) return sqrtBefore;
         return SqrtPriceMath.getNextSqrtPriceFromAmount0RoundingUp(
@@ -89,7 +103,7 @@ library TakerActionExpected {
     }
 
     /// @dev The pool tick after a single-segment swap of `amount0`.
-    function tickAfter(Perp _perp, int256 amount0) internal view returns (int24) {
+    function tickAfter(IPerp _perp, int256 amount0) internal view returns (int24) {
         return TickMath.getTickAtSqrtPrice(sqrtPriceAfter(_perp, amount0));
     }
 

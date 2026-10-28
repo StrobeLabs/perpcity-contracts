@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
-
 import { TickMath } from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
+import { SafeCastLib } from "solady/src/utils/SafeCastLib.sol";
 import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
 import { IPerp } from "src/interfaces/IPerp.sol";
 import { IPriceImpact } from "src/interfaces/modules/IPriceImpact.sol";
@@ -34,11 +33,9 @@ import {
 } from "src/libraries/Structs.sol";
 import { Fees } from "src/modules/Fees.sol";
 import { PriceImpact } from "src/modules/PriceImpact.sol";
-
-import { PerpMock } from "../../mocks/PerpMock.sol";
-import { TakerActionExpected } from "../../utils/TakerActionExpected.sol";
-import { UtilizationPerpBase } from "../../utils/UtilizationPerpBase.sol";
-import { UtilizationReference } from "../../utils/UtilizationReference.sol";
+import { TakerActionExpected } from "./../../utils/TakerActionExpected.sol";
+import { UtilizationPerpBase } from "./../../utils/UtilizationPerpBase.sol";
+import { UtilizationReference } from "./../../utils/UtilizationReference.sol";
 
 /// @dev All maker/taker actions, touch and accrual-capable setters refresh strict-band utilization capacity.
 /// This suite owns allocation, traversal and capacity behavior; entry-point suites assert their own changes. It runs on
@@ -546,7 +543,6 @@ contract UtilizationTest is UtilizationPerpBase {
     }
 
     function test_touch_ForwardsDistinctSpotsEmasAndMarkToBand() public {
-        upgradeToPerpMock(perp);
         openTaker(takerParams(users.taker1, TAKER_1_MARGIN, SMALL_DELTA));
         vm.prank(address(governor));
         perp.setPricingModule(pricing);
@@ -555,7 +551,7 @@ contract UtilizationTest is UtilizationPerpBase {
         (,, uint256 amm,) = perp.poolState();
         uint256 snapshot = vm.snapshotState();
         perp.touch();
-        PricePair memory emas = PerpMock(address(perp)).emas();
+        PricePair memory emas = perp.emas();
         uint256 mark = perp.rates().lastMark;
         vm.revertToState(snapshot);
         assertNotEq(amm, uint256(emas.ammPrice));
@@ -668,21 +664,26 @@ contract UtilizationTest is UtilizationPerpBase {
     }
 
     function _assertOneHourRewards(uint256[] memory ids) internal view returns (uint256 earned) {
-        (, uint160 price,,) = perp.poolState();
-        UtilizationBand memory bounds = perp.utilizationBand();
         uint256[] memory longParts = new uint256[](ids.length);
         uint256[] memory shortParts = new uint256[](ids.length);
         uint256 totalLong;
         uint256 totalShort;
-        for (uint256 i; i < ids.length; i++) {
-            (longParts[i], shortParts[i]) = UtilizationReference.capacityX64(perp.makerDetails(ids[i]), price, bounds);
-            totalLong += longParts[i];
-            totalShort += shortParts[i];
+        {
+            (, uint160 price,,) = perp.poolState();
+            UtilizationBand memory bounds = perp.utilizationBand();
+            for (uint256 i; i < ids.length; i++) {
+                (longParts[i], shortParts[i]) =
+                    UtilizationReference.capacityX64(perp.makerDetails(ids[i]), price, bounds);
+                totalLong += longParts[i];
+                totalShort += shortParts[i];
+            }
         }
-        Capacity memory cap = perp.capacity();
+        {
+            Capacity memory cap = perp.capacity();
+            assertApproxEqAbs(cap.long, totalLong >> 64, 1, "long capacity matches maker ranges");
+            assertApproxEqAbs(cap.short, totalShort >> 64, 1, "short capacity matches maker ranges");
+        }
         OpenInterest memory oi = perp.openInterest();
-        assertApproxEqAbs(cap.long, totalLong >> 64, 1, "long capacity matches maker ranges");
-        assertApproxEqAbs(cap.short, totalShort >> 64, 1, "short capacity matches maker ranges");
         // One hour costs 1 / 24 of the cached daily rate on each eligible perp, valued at the cached mark.
         Rates memory rates = perp.rates();
         uint256 longReward =
@@ -691,10 +692,10 @@ contract UtilizationTest is UtilizationPerpBase {
             (totalShort >> 64).min(oi.short).fullMulDiv(rates.lastMark, Q96) * rates.shortUtilFeePerDay / WAD / 24;
         uint256 dust = 4 * ids.length + 4;
         for (uint256 i; i < ids.length; i++) {
+            uint256 actual = perp.previewPosition(ids[i]).pendingLpFees;
             uint256 expected;
             if (totalLong != 0) expected += longReward.fullMulDiv(longParts[i], totalLong);
             if (totalShort != 0) expected += shortReward.fullMulDiv(shortParts[i], totalShort);
-            uint256 actual = perp.previewPosition(ids[i]).pendingLpFees;
             assertApproxEqAbs(actual, expected, dust, "maker's capacity-weighted reward");
             earned += actual;
         }

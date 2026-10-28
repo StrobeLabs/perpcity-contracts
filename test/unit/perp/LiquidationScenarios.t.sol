@@ -4,16 +4,15 @@ pragma solidity 0.8.30;
 import { SqrtPriceMath } from "@uniswap/v4-core/src/libraries/SqrtPriceMath.sol";
 import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
 import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
 import { IMarginRatios } from "src/interfaces/modules/IMarginRatios.sol";
 import { E6, Q96, USDC } from "src/libraries/Constants.sol";
 import { Errors } from "src/libraries/Errors.sol";
 import { Modules, Position } from "src/libraries/Structs.sol";
-import { Perp } from "src/Perp.sol";
-
 import { Base } from "test/Base.sol";
-import { FlatFees } from "../../mocks/Fees.sol";
-import { FlatMarginRatios, SettableMarginRatios } from "../../mocks/MarginRatios.sol";
-import { AmmPricing } from "../../mocks/Pricing.sol";
+import { FlatFees } from "./../../mocks/Fees.sol";
+import { FlatMarginRatios, SettableMarginRatios } from "./../../mocks/MarginRatios.sol";
+import { AmmPricing } from "./../../mocks/Pricing.sol";
 
 /// @dev The result of a liquidation or backstop attempt in the outcome matrices.
 enum Outcome {
@@ -65,7 +64,7 @@ contract LiquidationScenariosTest is Base {
         vm.label(address(thinModules.fees), "ThinFees");
         vm.label(address(thinModules.marginRatios), "ThinMarginRatios");
         vm.label(address(thinModules.pricing), "AmmPricing");
-        Perp thinPerp = createPerp(thinModules);
+        IPerp thinPerp = createPerp(thinModules);
 
         openMaker(thinPerp, maker1Params());
         openMaker(thinPerp, maker2Params());
@@ -248,8 +247,10 @@ contract LiquidationScenariosTest is Base {
         internal
         returns (uint256 minutesToLiquidatable, int256 draggerPnl)
     {
-        (Modules memory m,) = productionModules(MAX_PREMIUM_RATIO, priceImpactBound);
-        perp = createPerp(m);
+        {
+            (Modules memory m,) = productionModules(MAX_PREMIUM_RATIO, priceImpactBound);
+            perp = createPerp(m);
+        }
         openMaker(makerParams(users.maker1, 1_000_000e6, WIDE_TICK_LOWER, WIDE_TICK_UPPER, 30e9));
         uint256 victim = openTaker(takerParams(users.taker2, 55e6, -10e6, type(uint256).max));
 
@@ -263,8 +264,8 @@ contract LiquidationScenariosTest is Base {
                 break;
             }
             uint256 mark = perp.previewPosition(victim).markPrice;
-            (, uint160 sqrtPrice,, uint128 liquidity) = perp.poolState();
             uint160 target = uint160(mark.mulWad(1e18 + pushAboveMark).mulSqrt(Q96));
+            (, uint160 sqrtPrice,, uint128 liquidity) = perp.poolState();
             if (target > sqrtPrice) {
                 uint256 perps = SqrtPriceMath.getAmount0Delta(sqrtPrice, target, liquidity, false);
                 if (perps > 2) {

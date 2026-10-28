@@ -3,14 +3,15 @@ pragma solidity 0.8.30;
 
 import { IdentityBeacon } from "@strobe/beacons/src/core/identity/IdentityBeacon.sol";
 import { IBeacon } from "@strobe/beacons/src/interfaces/IBeacon.sol";
+import { IUnlockCallback } from "@uniswap/v4-core/src/interfaces/callback/IUnlockCallback.sol";
+import { Ownable } from "solady/src/auth/Ownable.sol";
 import { LibClone } from "solady/src/utils/LibClone.sol";
 import { IPerpFactory } from "src/interfaces/IPerpFactory.sol";
 import { IFees } from "src/interfaces/modules/IFees.sol";
 import { Q96 } from "src/libraries/Constants.sol";
 import { Errors } from "src/libraries/Errors.sol";
-import { PerpFactory } from "src/PerpFactory.sol";
 import { ConfigurableBeacon, NoIndexBeacon } from "./../../mocks/Beacon.sol";
-import { PerpV2, WrongUUIDImplementation } from "./../../mocks/PerpV2.sol";
+import { WrongUUIDImplementation } from "./../../mocks/WrongUUIDImplementation.sol";
 import { PerpFactoryTestBase } from "./../../utils/PerpFactoryTestBase.sol";
 
 contract PerpFactoryTest is PerpFactoryTestBase {
@@ -106,7 +107,7 @@ contract PerpFactoryTest is PerpFactoryTestBase {
     function test_unlockCallback_Reverts_NotPoolManager() public {
         vm.expectRevert(IPerpFactory.NotPoolManager.selector);
         vm.prank(users.attacker);
-        perpFactory.unlockCallback("");
+        IUnlockCallback(address(perpFactory)).unlockCallback("");
     }
 
     function test_constructor_Reverts_NotAContract() public {
@@ -115,25 +116,23 @@ contract PerpFactoryTest is PerpFactoryTestBase {
         address perpImpl = perpFactory.perpImplementation();
 
         vm.expectRevert(IPerpFactory.NotAContract.selector);
-        new PerpFactory(address(accountingTokenImpl), protocolFeeManager, TEST_PERP_GUARD_HOOK, eoa, perpImpl);
+        _createPerpFactory(address(accountingTokenImpl), eoa, perpImpl);
 
         vm.expectRevert(IPerpFactory.NotAContract.selector);
-        new PerpFactory(eoa, protocolFeeManager, TEST_PERP_GUARD_HOOK, controllerImpl, perpImpl);
+        _createPerpFactory(eoa, controllerImpl, perpImpl);
 
         vm.expectRevert(IPerpFactory.NotAContract.selector);
-        new PerpFactory(address(accountingTokenImpl), protocolFeeManager, TEST_PERP_GUARD_HOOK, controllerImpl, eoa);
+        _createPerpFactory(address(accountingTokenImpl), controllerImpl, eoa);
     }
 
     function test_constructor_Reverts_InvalidPerpImplementation() public {
         address controllerImpl = address(withdrawalControllerImpl);
         vm.expectRevert(IPerpFactory.InvalidPerpImplementation.selector);
-        new PerpFactory(
-            address(accountingTokenImpl), protocolFeeManager, TEST_PERP_GUARD_HOOK, controllerImpl, controllerImpl
-        );
+        _createPerpFactory(address(accountingTokenImpl), controllerImpl, controllerImpl);
     }
 
     function test_setPerpImplementation_Reverts_NotProtocolOwner() public {
-        address next = address(new PerpV2());
+        address next = deployCode("PerpV2.sol");
 
         vm.prank(users.perpOwner);
         vm.expectRevert(IPerpFactory.NotProtocolOwner.selector);
@@ -141,7 +140,7 @@ contract PerpFactoryTest is PerpFactoryTestBase {
 
         // The authority follows ProtocolFeeManager ownership.
         vm.prank(users.owner);
-        protocolFeeManager.transferOwnership(users.perpOwner);
+        Ownable(address(protocolFeeManager)).transferOwnership(users.perpOwner);
         vm.prank(users.owner);
         vm.expectRevert(IPerpFactory.NotProtocolOwner.selector);
         perpFactory.setPerpImplementation(next);
@@ -165,5 +164,26 @@ contract PerpFactoryTest is PerpFactoryTestBase {
         vm.expectRevert(IPerpFactory.InvalidPerpImplementation.selector);
         perpFactory.setPerpImplementation(address(perp));
         vm.stopPrank();
+    }
+
+    // Helpers
+
+    /// @dev Creates a factory from its via-IR artifact with the fixture's fee manager and hook. Unlike `deployCode`,
+    /// a failed creation does not revert here, so `vm.expectRevert` observes the constructor's own error.
+    function _createPerpFactory(
+        address accountingTokenImpl_,
+        address controllerImpl,
+        address perpImpl
+    )
+        private
+        returns (address factory)
+    {
+        bytes memory initCode = abi.encodePacked(
+            vm.getCode("PerpFactory.sol"),
+            abi.encode(accountingTokenImpl_, protocolFeeManager, TEST_PERP_GUARD_HOOK, controllerImpl, perpImpl)
+        );
+        assembly ("memory-safe") {
+            factory := create(0, add(initCode, 0x20), mload(initCode))
+        }
     }
 }

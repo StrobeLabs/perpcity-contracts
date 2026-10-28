@@ -714,9 +714,11 @@ library PerpLogic {
         int256 fundingBelow =
             perpAmtBelowX96.sFullMulDiv(makerFunding.belowX96 - maker.lastCumlFunding.belowX96, Q192, true);
 
-        int256 fundingWithin = maker.liquidity.toInt256()
+        int256 fundingWithin = maker.liquidity
+            .toInt256()
             .sFullMulDiv(makerFunding.withinInventoryX192 - maker.lastCumlFunding.withinInventoryX192, Q192, true);
-        int256 fundingCorrection = maker.liquidity.toInt256()
+        int256 fundingCorrection = maker.liquidity
+            .toInt256()
             .sFullMulDiv(cumls.fundingCorrectionX128 - maker.lastFundingCorrectionX128, Q128, true);
 
         funding = baseFunding + fundingBelow + fundingWithin + fundingCorrection;

@@ -4,6 +4,7 @@ pragma solidity 0.8.30;
 import { BalanceDelta, BalanceDeltaLibrary } from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import { StdAssertions } from "forge-std/StdAssertions.sol";
 import { IPerp } from "src/interfaces/IPerp.sol";
+import { IWithdrawalController } from "src/interfaces/IWithdrawalController.sol";
 import {
     Position,
     Maker,
@@ -27,7 +28,6 @@ import {
     ExitRateLimit
 } from "src/libraries/Structs.sol";
 import { MarginRatios } from "src/modules/MarginRatios.sol";
-import { WithdrawalController } from "src/WithdrawalController.sol";
 
 /// @dev Field-level equality and common post-settlement checks shared by the test suites.
 abstract contract Assertions is StdAssertions {
@@ -361,7 +361,7 @@ abstract contract Assertions is StdAssertions {
         assertEq(MarginRatios.Ratios(init, liq, backstop), expected, string.concat("taker: ", context));
     }
 
-    function assertRateLimit(WithdrawalController controller, ExitRateLimit memory expected) internal view {
+    function assertRateLimit(IWithdrawalController controller, ExitRateLimit memory expected) internal view {
         ExitRateLimit memory actual;
         (actual.capacity, actual.available, actual.refillPerSecond, actual.lastUpdated) = controller.rateLimit();
         assertEq(actual, expected);
@@ -369,7 +369,7 @@ abstract contract Assertions is StdAssertions {
 
     /// @dev A newly queued payout retains its full amount and recipient until a later claim action.
     function assertPendingClaim(
-        WithdrawalController controller,
+        IWithdrawalController controller,
         uint256 claimId,
         uint128 amount,
         address recipient

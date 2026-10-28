@@ -6,7 +6,6 @@ import { IPerp } from "src/interfaces/IPerp.sol";
 import { USDC } from "src/libraries/Constants.sol";
 import { Errors } from "src/libraries/Errors.sol";
 import { FeeFund } from "src/libraries/Structs.sol";
-import { Perp } from "src/Perp.sol";
 
 import { Base } from "../../Base.sol";
 
@@ -37,13 +36,13 @@ contract ClaimSurplusTest is Base {
 
     function test_claimSurplus_Reverts_NotGovernor() public {
         _gift(SURPLUS);
-        expectRevert_NotGovernor(abi.encodeCall(Perp.claimSurplus, (users.feeRecipient)));
+        expectRevert_NotGovernor(abi.encodeCall(IPerp.claimSurplus, (users.feeRecipient)));
     }
 
     function test_claimSurplus_Reverts_Abdicated() public {
         _gift(SURPLUS);
         vm.prank(address(governor));
-        perp.abdicate(Perp.claimSurplus.selector);
+        perp.abdicate(IPerp.claimSurplus.selector);
         vm.expectRevert(Errors.Abdicated.selector);
         vm.prank(address(governor));
         perp.claimSurplus(users.feeRecipient);

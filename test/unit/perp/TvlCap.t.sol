@@ -7,7 +7,6 @@ import { IPerp } from "src/interfaces/IPerp.sol";
 import { TICK_SPACING, USDC } from "src/libraries/Constants.sol";
 import { Errors } from "src/libraries/Errors.sol";
 import { MoveMakerParams } from "src/libraries/Structs.sol";
-import { Perp } from "src/Perp.sol";
 
 import { Base } from "../../Base.sol";
 
@@ -93,7 +92,7 @@ contract TvlCapTest is Base {
     }
 
     function test_lowerTvlCap_Reverts_NotOwner() public {
-        expectRevert_NotOwner(abi.encodeCall(Perp.lowerTvlCap, (1e6)));
+        expectRevert_NotOwner(abi.encodeCall(IPerp.lowerTvlCap, (1e6)));
     }
 
     function test_lowerTvlCap_Reverts_AmountNotDecreased() public {
@@ -103,7 +102,7 @@ contract TvlCapTest is Base {
     }
 
     function test_setTvlCap_Reverts_NotGovernor() public {
-        expectRevert_NotGovernor(abi.encodeCall(Perp.setTvlCap, (200e6)));
+        expectRevert_NotGovernor(abi.encodeCall(IPerp.setTvlCap, (200e6)));
     }
 
     function test_moveMaker_Reverts_TvlCapExceeded() public {
@@ -162,7 +161,7 @@ contract TvlCapTest is Base {
     }
 
     function test_createPerp_StartsUncapped() public {
-        Perp newPerp = createPerp(modules);
+        IPerp newPerp = createPerp(modules);
         assertEq(newPerp.tvlCap(), type(uint256).max);
     }
 

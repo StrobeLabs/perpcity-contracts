@@ -13,6 +13,7 @@ import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
 import { LibClone } from "solady/src/utils/LibClone.sol";
 import { SafeTransferLib } from "solady/src/utils/SafeTransferLib.sol";
 import { AccountingToken } from "src/AccountingToken.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
 import { IPerpFactory } from "src/interfaces/IPerpFactory.sol";
 import { IPerpGuardHook } from "src/interfaces/IPerpGuardHook.sol";
 import { POOL_MANAGER, Q96, TICK_SPACING } from "src/libraries/Constants.sol";
@@ -27,10 +28,9 @@ import {
     SolvencyState,
     WithdrawalConfig
 } from "src/libraries/Structs.sol";
-import { Perp } from "src/Perp.sol";
 import { PerpGuardHook } from "src/PerpGuardHook.sol";
 import { WithdrawalController } from "src/WithdrawalController.sol";
-import { PerpV2 } from "./../../mocks/PerpV2.sol";
+import { IPerpMock } from "./../../mocks/IPerpMock.sol";
 import { PerpFactoryTestBase } from "./../../utils/PerpFactoryTestBase.sol";
 
 contract PerpFactoryIntegrationTest is PerpFactoryTestBase {
@@ -48,7 +48,8 @@ contract PerpFactoryIntegrationTest is PerpFactoryTestBase {
                 0,
                 TICK_SPACING,
                 IHooks(TEST_PERP_GUARD_HOOK)
-            ).toId();
+            )
+            .toId();
         vm.expectEmit(address(perpFactory));
         emit IPerpFactory.PerpCreated(
             expectedPerp,
@@ -64,7 +65,7 @@ contract PerpFactoryIntegrationTest is PerpFactoryTestBase {
         );
 
         vm.prank(users.perpOwner);
-        Perp newPerp = Perp(
+        IPerpMock newPerp = IPerpMock(
             perpFactory.createPerp(
                 users.perpOwner, address(governor), modules, EMA_WINDOW, LATENCY, PERP_SALT, openWithdrawalConfig()
             )
@@ -151,7 +152,7 @@ contract PerpFactoryIntegrationTest is PerpFactoryTestBase {
         approveUsers(newPerp);
         uint256 posId = openMaker(newPerp, maker1Params());
         assertEq(newPerp.positionOwner(posId), users.maker1);
-        PricePair memory initialEmas = upgradeToPerpMock(newPerp).emas();
+        PricePair memory initialEmas = newPerp.emas();
         PricePair memory expectedEmas =
             PricePair({ ammPrice: INITIAL_INDEX.toUint128(), index: INITIAL_INDEX.toUint128() });
         assertEq(initialEmas, expectedEmas);
@@ -159,7 +160,7 @@ contract PerpFactoryIntegrationTest is PerpFactoryTestBase {
 
     function test_setPerpImplementation_AppliesToNewPerpsOnly() public {
         address previous = perpFactory.perpImplementation();
-        address next = address(new PerpV2());
+        address next = deployCode("PerpV2.sol");
 
         vm.expectEmit(address(perpFactory));
         emit IPerpFactory.PerpImplementationSet(previous, next);
@@ -167,7 +168,7 @@ contract PerpFactoryIntegrationTest is PerpFactoryTestBase {
         perpFactory.setPerpImplementation(next);
         assertEq(perpFactory.perpImplementation(), next);
 
-        Perp created = createPerp(modules);
+        IPerp created = createPerp(modules);
         assertEq(implementationOf(address(perp)), previous, "deployed market keeps its implementation");
         assertEq(implementationOf(address(created)), next, "new market uses the new implementation");
         assertEq(created.owner(), users.perpOwner);
@@ -176,8 +177,8 @@ contract PerpFactoryIntegrationTest is PerpFactoryTestBase {
 
     /// @dev Salts are namespaced by caller, so an attacker reusing a creator's salt cannot squat its addresses.
     function test_createPerp_SameSaltHasIndependentCallerNamespaces() public {
-        Perp squatted = _createWithSalt(users.attacker);
-        Perp created = _createWithSalt(users.perpOwner);
+        IPerp squatted = _createWithSalt(users.attacker);
+        IPerp created = _createWithSalt(users.perpOwner);
         assertNotEq(address(created), address(squatted));
         assertNotEq(Currency.unwrap(created.currency0()), Currency.unwrap(squatted.currency0()));
         assertNotEq(Currency.unwrap(created.currency1()), Currency.unwrap(squatted.currency1()));
@@ -186,11 +187,12 @@ contract PerpFactoryIntegrationTest is PerpFactoryTestBase {
 
     function test_createPerp_Reverts_AtLateRegistration() public {
         (address currency0, address currency1) = _predictCurrencies(users.perpOwner);
-        address expectedPerp = vm.computeCreateAddress(address(perpFactory), vm.getNonce(address(perpFactory)) + 3);
         PoolKey memory key =
             PoolKey(Currency.wrap(currency0), Currency.wrap(currency1), 0, TICK_SPACING, IHooks(TEST_PERP_GUARD_HOOK));
         vm.prank(address(perpFactory));
         PerpGuardHook(TEST_PERP_GUARD_HOOK).registerPerp(key, users.attacker);
+        // Read the nonce after the pranked call, which Foundry 1.8 charges to the factory.
+        address expectedPerp = vm.computeCreateAddress(address(perpFactory), vm.getNonce(address(perpFactory)) + 3);
         vm.expectCall(TEST_PERP_GUARD_HOOK, abi.encodeCall(IPerpGuardHook.registerPerp, (key, expectedPerp)));
         vm.expectRevert(IPerpGuardHook.UnauthorizedPoolAction.selector);
         vm.prank(users.perpOwner);

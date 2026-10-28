@@ -85,16 +85,19 @@ contract PerpGuardHookTest is Base {
 
     function _callbackState() internal view returns (bytes32) {
         (int24 tick, uint160 sqrtPrice, uint256 price, uint128 liquidity) = perp.poolState();
+        bytes memory market = abi.encode(
+            tick,
+            sqrtPrice,
+            price,
+            liquidity,
+            perp.solvencyState(),
+            perp.feeFund(),
+            perp.cumulatives(),
+            perp.fundingState()
+        );
         return keccak256(
             abi.encode(
-                tick,
-                sqrtPrice,
-                price,
-                liquidity,
-                perp.solvencyState(),
-                perp.feeFund(),
-                perp.cumulatives(),
-                perp.fundingState(),
+                market,
                 perp.positions(posIds.maker1),
                 perp.positions(posIds.taker1),
                 USDC.balanceOf(address(perp)),

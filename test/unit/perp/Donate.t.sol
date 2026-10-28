@@ -8,7 +8,6 @@ import { IPerp } from "src/interfaces/IPerp.sol";
 import { USDC } from "src/libraries/Constants.sol";
 import { Errors } from "src/libraries/Errors.sol";
 import { FeeFund, SolvencyState } from "src/libraries/Structs.sol";
-import { Perp } from "src/Perp.sol";
 
 import { Base } from "../../Base.sol";
 
@@ -39,7 +38,7 @@ contract DonateTest is Base {
     }
 
     function test_setPermissionlessDonationsEnabled_Reverts_NotOwner() public {
-        expectRevert_NotOwner(abi.encodeCall(Perp.setPermissionlessDonationsEnabled, (true)));
+        expectRevert_NotOwner(abi.encodeCall(IPerp.setPermissionlessDonationsEnabled, (true)));
     }
 
     // Happy paths

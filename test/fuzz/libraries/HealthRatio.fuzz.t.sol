@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import { Test } from "forge-std/Test.sol";
 import { FixedPointMathLib } from "solady/src/utils/FixedPointMathLib.sol";
-import { PerpLiquidationLogic } from "src/libraries/PerpLiquidationLogic.sol";
 
-contract HealthRatioFuzzTest is Test {
+import { Base } from "../../Base.sol";
+
+contract HealthRatioFuzzTest is Base {
     // Happy paths
 
     function testFuzz_healthImproved_MatchesOracle(
@@ -15,7 +15,7 @@ contract HealthRatioFuzzTest is Test {
         uint256 valAfter
     )
         public
-        pure
+        view
     {
         bool improved;
         if (equityBefore < 0 && equityAfter >= 0) {
@@ -37,7 +37,7 @@ contract HealthRatioFuzzTest is Test {
             improved = cmp > 0;
         }
 
-        assertEq(PerpLiquidationLogic.healthImproved(equityBefore, valBefore, equityAfter, valAfter), improved);
+        assertEq(perp.healthImproved(equityBefore, valBefore, equityAfter, valAfter), improved);
     }
 
     // Helpers

@@ -68,8 +68,9 @@ For linting and Git hooks, install Node.js 24 and [Bun](https://bun.com/) 1.4.2,
 ```shell
 forge build
 forge test --no-match-contract '(Fuzz|Invariant)Test$'   # unit and integration tests
-forge test --match-contract '(Fuzz|Invariant)Test$'      # fuzz and invariant tests
+forge test --match-contract '(Fuzz|Invariant)Test$'      # fuzz tests
 just invariant                                           # Echidna
+FOUNDRY_PROFILE=echidna forge test                       # Echidna properties under Foundry's invariant runner
 ```
 
 To deploy, copy `.env.example` to `.env` and set `OWNER` and the RPC URLs. Deploying, creating markets, and upgrading

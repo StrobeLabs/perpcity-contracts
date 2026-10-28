@@ -2,14 +2,13 @@
 pragma solidity 0.8.30;
 
 import { Ownable } from "solady/src/auth/Ownable.sol";
-import { MarginRatios } from "src/modules/MarginRatios.sol";
-import { Perp } from "src/Perp.sol";
+import { IPerp } from "src/interfaces/IPerp.sol";
 import { E6 } from "src/libraries/Constants.sol";
 import { PositionPreview } from "src/libraries/Structs.sol";
-
-import { Base } from "../../Base.sol";
-import { Assertions } from "../../utils/Assertions.sol";
-import { Defaults } from "../../utils/Defaults.sol";
+import { MarginRatios } from "src/modules/MarginRatios.sol";
+import { Base } from "./../../Base.sol";
+import { Assertions } from "./../../utils/Assertions.sol";
+import { Defaults } from "./../../utils/Defaults.sol";
 
 contract MarginRatiosTest is Defaults, Assertions {
     MarginRatios internal mr;
@@ -338,7 +337,7 @@ contract MarginRatiosTest is Defaults, Assertions {
 
 contract MarginRatiosMarketTest is Base {
     function test_moduleEpochs_DetachedAndSharedActivationIsInstanceLocal() public {
-        Perp second = createPerp(modules);
+        IPerp second = createPerp(modules);
         openMaker1();
         openTaker1();
         vm.prank(users.maker1);
@@ -353,7 +352,7 @@ contract MarginRatiosMarketTest is Base {
         MarginRatios.Ratios memory detachedTuple = MarginRatios.Ratios(0.8e6, 0.7e6, 0.6e6);
         MarginRatios.Ratios memory sharedTuple = MarginRatios.Ratios(0.3e6, 0.2e6, 0.1e6);
         vm.prank(users.owner);
-        marginRatios.scheduleTakerMarginRatios(detachedTuple);
+        MarginRatios(address(marginRatios)).scheduleTakerMarginRatios(detachedTuple);
         vm.prank(users.owner);
         incoming.scheduleTakerMarginRatios(sharedTuple);
         assertFalse(perp.previewPosition(posIds.taker1).liquidatable, "outgoing active tuple witness");
@@ -370,7 +369,7 @@ contract MarginRatiosMarketTest is Base {
         assertTrue(_liquidatableWithHealthWitness(second, secondTaker), "shared proposal is not auto-activated");
 
         vm.prank(users.attacker);
-        marginRatios.executeTakerMarginRatios();
+        MarginRatios(address(marginRatios)).executeTakerMarginRatios();
         assertTrue(perp.previewPosition(posIds.taker1).liquidatable, "detached execution affected first market");
         assertTrue(second.previewPosition(secondTaker).liquidatable, "detached execution affected second market");
         (MarginRatios.Ratios memory pending, uint48 incomingAt) = incoming.pendingTakerRatios();
@@ -390,7 +389,7 @@ contract MarginRatiosMarketTest is Base {
         assertFalse(second.previewPosition(secondTaker).liquidatable, "reattachment changed the other market");
     }
 
-    function _liquidatableWithHealthWitness(Perp market, uint256 id) internal view returns (bool) {
+    function _liquidatableWithHealthWitness(IPerp market, uint256 id) internal view returns (bool) {
         PositionPreview memory pv = market.previewPosition(id);
         assertGt(pv.nominalLiqFee, 0, "health witness omits the liquidation fee");
         int256 feeAdjustedEquity = pv.equity - int256(pv.nominalLiqFee);

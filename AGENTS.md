@@ -31,6 +31,14 @@ changes or the user explicitly asks.
   `createPerp` for additional markets so user approvals are set. Invariants use their own setup and `hevm`. When
   replacing `perp`, re-point `controller` if the suite uses it. Inspect fixture imports and dependency APIs before
   reusing helpers.
+- Foundry tests do not compile with `via_ir` (see `compilation_restrictions`); only `src/`, scripts and `test/mocks/`
+  do. `test/unit/script/` imports the deployment scripts, so it stays on `via_ir` and deploys its own stack instead of
+  inheriting `Base`. A restriction also applies to every file importing a restricted one, so `via_ir` code must not
+  import `Base` or `test/utils/`. Tests without `via_ir` must not import `Perp`, `PerpFactory`, the linked `Perp*Logic`
+  libraries, `PerpMock` or `PerpV2`: deploy them with `deployCode` and use their interfaces. `Base` types the protocol
+  contracts by their interfaces; its markets run `PerpMock` (benchmarks run `Perp`), typed `IPerpMock`. Library suites
+  inherit `Base`, seed `perp` through the mock's setters and call its library mirrors. Add a mirror rather than an
+  import. `test/invariant/` builds only in the `echidna` profile and `benchmark/` only in the `benchmark` profile.
 - Follow the [Solidity Testing Handbook](https://www.soliditytestingbook.com/basic/integration-tests): unit tests own
   function guards, arithmetic and storage behavior, even with a market fixture. Integration tests exercise real product
   contracts together; do not mock product modules or repeat unit-owned internal logic. Document external oracle and

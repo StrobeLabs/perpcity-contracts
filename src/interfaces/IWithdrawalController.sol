@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 pragma solidity 0.8.30;
 
-import { WithdrawalConfig } from "../libraries/Structs.sol";
+import { ClaimStatus, WithdrawalConfig } from "../libraries/Structs.sol";
 
 /// @title IWithdrawalController
 /// @notice Defines per-market escrow and rate limits for USDC payouts when routing is enabled.
@@ -83,6 +83,60 @@ interface IWithdrawalController {
 
     /// @notice Emitted when the governor permits releases and instant payouts again.
     event ReleasesUnpaused();
+
+    /*//////////////////////////////////////////////////////////////////////////
+                                 CONTROLLER STATE VIEW
+    //////////////////////////////////////////////////////////////////////////*/
+
+    /// @notice Returns the challenge window applied to every pending claim; readiness derives from it live.
+    /// @return The claim delay in seconds.
+    function challengeWindow() external view returns (uint48);
+
+    /// @notice Returns an escrowed claim. Ids are monotonically increasing and never reused.
+    /// @param claimId The escrowed claim ID.
+    /// @return originalAmount The amount queued, in USDC decimals.
+    /// @return currentAmount The amount still claimable after reductions, in USDC decimals.
+    /// @return recipient The USDC recipient.
+    /// @return createdAt The time the claim was queued.
+    /// @return status The claim's lifecycle status.
+    /// @return paused Whether the guardian paused the claim.
+    function claims(uint256 claimId)
+        external
+        view
+        returns (
+            uint128 originalAmount,
+            uint128 currentAmount,
+            address recipient,
+            uint48 createdAt,
+            ClaimStatus status,
+            bool paused
+        );
+
+    /// @notice Returns the next claim ID to be assigned.
+    /// @return The next claim ID.
+    function nextClaimId() external view returns (uint256);
+
+    /// @notice Returns the Perp this controller is permanently bound to; its owner is the guardian.
+    /// @return The bound Perp.
+    function perp() external view returns (address);
+
+    /// @notice Returns the market's instant-payout token bucket.
+    /// @return capacity The maximum instant-payout capacity in USDC decimals.
+    /// @return available The instant-payout capacity currently available, in USDC decimals.
+    /// @return refillPerSecond The capacity restored per second, in USDC decimals.
+    /// @return lastUpdated The time the bucket was last refilled.
+    function rateLimit()
+        external
+        view
+        returns (uint128 capacity, uint128 available, uint128 refillPerSecond, uint48 lastUpdated);
+
+    /// @notice Returns whether instant payouts queue and claim releases are blocked.
+    /// @return Whether releases are paused.
+    function releasesPaused() external view returns (bool);
+
+    /// @notice Returns the total USDC reserved for pending claims; the controller's balance must always cover it.
+    /// @return The reserved amount in USDC decimals.
+    function totalReserved() external view returns (uint256);
 
     /*//////////////////////////////////////////////////////////////////////////
                                     INITIALIZER
