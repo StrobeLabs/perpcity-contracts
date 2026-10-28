@@ -71,7 +71,7 @@ try {
     }
   }
   process.stdout.write("0x01\n");
-} catch (error) {
-  console.error(error.message);
+} catch (failure) {
+  console.error(failure.message);
   process.exit(1);
 }

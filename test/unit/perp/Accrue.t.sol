@@ -279,9 +279,9 @@ contract AccrueTest is Base {
             address funding = i == 1 ? address(nextFunding) : address(fixedFunding);
             vm.mockCallRevert(funding, abi.encodeWithSelector(IFunding.funding.selector), failure);
             vm.prank(i == 5 ? users.perpOwner : address(governor));
-            (bool ok, bytes memory error) = address(perp).call(calls[i]);
+            (bool ok, bytes memory revertData) = address(perp).call(calls[i]);
             assertFalse(ok, "late refresh failure must propagate");
-            assertEq(error, failure, "the intended refresh failure is reached");
+            assertEq(revertData, failure, "the intended refresh failure is reached");
             vm.clearMockedCalls();
         }
 
@@ -319,8 +319,8 @@ contract AccrueTest is Base {
             perp.touch();
         } else {
             vm.prank(bytes4(setterCall) == perp.setEmaWindow.selector ? users.perpOwner : address(governor));
-            (bool ok, bytes memory error) = address(perp).call(setterCall);
-            if (!ok) assembly ("memory-safe") { revert(add(error, 32), mload(error)) }
+            (bool ok, bytes memory revertData) = address(perp).call(setterCall);
+            if (!ok) assembly ("memory-safe") { revert(add(revertData, 32), mload(revertData)) }
         }
         assertEq(perp.cumulatives(), e.cumls);
         assertEq(perp.rates(), e.rates);

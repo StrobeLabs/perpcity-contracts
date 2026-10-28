@@ -641,8 +641,8 @@ contract MoveMakerTest is Base {
         );
     }
 
-    function _assertMoveReverts(MoveMakerParams memory p, bytes4 error) internal {
-        vm.expectRevert(error);
+    function _assertMoveReverts(MoveMakerParams memory p, bytes4 revertSelector) internal {
+        vm.expectRevert(revertSelector);
         vm.prank(users.maker1);
         perp.moveMaker(p);
     }

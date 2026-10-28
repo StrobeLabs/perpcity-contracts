@@ -99,9 +99,9 @@ contract PerpFundingLogicFuzzTest is Test, Assertions {
         int256 expected = numerator / denominator;
         if (numerator > 0 && numerator % denominator != 0) ++expected;
         assertEq(cumls.fundingCorrectionX128 - 31, expected, "one rational ceiling, both signs");
-        int256 error = expected * denominator - numerator;
-        assertGe(error, 0, "correction never rounds toward a receiver");
-        assertLt(error, denominator, "correction is the least payer-rounded integer");
+        int256 roundingExcess = expected * denominator - numerator;
+        assertGe(roundingExcess, 0, "correction never rounds toward a receiver");
+        assertLt(roundingExcess, denominator, "correction is the least payer-rounded integer");
     }
 
     // Helpers
