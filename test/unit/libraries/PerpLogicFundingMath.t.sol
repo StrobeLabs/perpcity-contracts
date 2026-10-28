@@ -66,4 +66,55 @@ contract PerpLogicFundingMathTest is Test, Assertions {
         cumls.fundingCorrectionX128 = 11 - int256(Q128 / 2);
         assertEq(PerpLogic.makerFundingAccrued(cumls, pos, maker, checkpoint, uint160(Q96), uint160(Q96)), -2);
     }
+
+    /// @dev The 2^260 intermediate product exceeds 256 bits, but dividing by Q96 leaves exactly 2^164.
+    function test_makerFundingAccrued_BaseUsesFullPrecisionForBothSigns() public pure {
+        Cumulatives memory cumls;
+        cumls.fundingX96 = int256(1) << 140;
+        Position memory pos;
+        pos.delta = toBalanceDelta(int128(1) << 120, 0);
+        Maker memory maker;
+        maker.liquidity = 1;
+        MakerFunding memory checkpoint;
+        uint160 lower = TickMath.getSqrtPriceAtTick(0);
+        uint160 upper = TickMath.getSqrtPriceAtTick(60);
+        int256 expectedFunding = int256(1) << 164;
+
+        assertEq(
+            PerpLogic.makerFundingAccrued(cumls, pos, maker, checkpoint, lower, upper),
+            expectedFunding,
+            "positive base funding retains the full intermediate product"
+        );
+        cumls.fundingX96 = -cumls.fundingX96;
+        assertEq(
+            PerpLogic.makerFundingAccrued(cumls, pos, maker, checkpoint, lower, upper),
+            -expectedFunding,
+            "negative base funding retains the full intermediate product"
+        );
+    }
+
+    /// @dev The 2^260 intermediate product exceeds 256 bits, but dividing by Q128 leaves exactly 2^132.
+    function test_makerFundingAccrued_CorrectionUsesFullPrecisionForBothSigns() public pure {
+        Cumulatives memory cumls;
+        cumls.fundingCorrectionX128 = int256(1) << 140;
+        Position memory pos;
+        Maker memory maker;
+        maker.liquidity = uint128(1) << 120;
+        MakerFunding memory checkpoint;
+        uint160 lower = TickMath.getSqrtPriceAtTick(0);
+        uint160 upper = TickMath.getSqrtPriceAtTick(60);
+        int256 expectedFunding = int256(1) << 132;
+
+        assertEq(
+            PerpLogic.makerFundingAccrued(cumls, pos, maker, checkpoint, lower, upper),
+            expectedFunding,
+            "positive funding correction retains the full intermediate product"
+        );
+        cumls.fundingCorrectionX128 = -cumls.fundingCorrectionX128;
+        assertEq(
+            PerpLogic.makerFundingAccrued(cumls, pos, maker, checkpoint, lower, upper),
+            -expectedFunding,
+            "negative funding correction retains the full intermediate product"
+        );
+    }
 }

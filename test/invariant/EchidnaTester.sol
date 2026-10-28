@@ -196,7 +196,7 @@ contract EchidnaPropertiesInvariantTest is Test {
 
     function setUp() public {
         tester = new EchidnaTester();
-        bytes4[] memory selectors = new bytes4[](30);
+        bytes4[] memory selectors = new bytes4[](34);
         selectors[0] = tester.openMaker.selector;
         selectors[1] = tester.adjustMaker.selector;
         selectors[2] = tester.liquidateMaker.selector;
@@ -227,12 +227,17 @@ contract EchidnaPropertiesInvariantTest is Test {
         selectors[27] = tester.setRateLimit.selector;
         selectors[28] = tester.setChallengeWindow.selector;
         selectors[29] = tester.moveMaker.selector;
+        selectors[30] = tester.probeUtilizationRouting.selector;
+        selectors[31] = tester.exerciseLiquidationPaths.selector;
+        selectors[32] = tester.claimSurplus.selector;
+        selectors[33] = tester.openNarrowMaker.selector;
         targetContract(address(tester));
         targetSelector(FuzzSelector({addr: address(tester), selectors: selectors}));
     }
 
     function invariant_echidnaProperties() public view {
         assertEq(tester.unexpectedSelector(), bytes4(0), "unexpected revert selector");
+        assertTrue(tester.echidna_accountingFlowsMatch(), "accounting flow predictions disagree with market balances");
         assertTrue(tester.echidna_solvency(), "solvency");
         assertTrue(tester.echidna_positiveIngressRespectsTvlCap(), "positiveIngressRespectsTvlCap");
         assertTrue(tester.echidna_economicCapacityMatchesPositions(), "economicCapacityMatchesPositions");
@@ -257,7 +262,16 @@ contract EchidnaPropertiesInvariantTest is Test {
         assertTrue(tester.echidna_nextPosIdNeverDecreases(), "nextPosIdNeverDecreases");
         assertTrue(tester.echidna_oiMatchesPositions(), "oiMatchesPositions");
         assertTrue(tester.echidna_utilizationConserved(), "utilizationConserved");
+        assertTrue(
+            tester.echidna_zeroCapacityMakersExcludedFromUtilization(),
+            "maker with zero eligible capacity earned utilization rewards"
+        );
+        assertTrue(
+            tester.echidna_makerUtilizationMatchesCapacityShare(),
+            "maker utilization rewards differ from its capacity share"
+        );
         assertTrue(tester.echidna_usdcConserved(), "usdcConserved");
+        assertTrue(tester.echidna_claimSurplusCorrect(), "surplus claim changed accounting or paid an incorrect amount");
         assertTrue(tester.echidna_poolPriceWithinSwapBand(), "poolPriceWithinSwapBand");
         assertTrue(tester.echidna_closedPositionsAreEmpty(), "closedPositionsAreEmpty");
         assertTrue(tester.echidna_makerTicksAligned(), "makerTicksAligned");
