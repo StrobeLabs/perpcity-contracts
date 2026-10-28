@@ -628,18 +628,13 @@ contract Perp is IPerp, IUnlockCallback, Ownable, Initializable, UUPSUpgradeable
         require(block.timestamp <= deadline, Errors.DeadlineExpired());
     }
 
-    /// @dev Rejects an increase in absolute perp exposure or a flip through zero to the opposite side.
+    /// @dev Rejects an increase in absolute perp exposure or a flip through zero to the opposite side: the delta
+    /// must lie between zero and the delta that closes the position exactly. Compares without adding, so
+    /// out-of-range deltas cannot overflow.
     function _checkReduceOnly(int128 positionPreDelta, int256 delta) private pure {
-        int256 positionPostDelta = int256(positionPreDelta) + delta;
-
-        require(
-            FixedPointMathLib.abs(positionPostDelta) <= FixedPointMathLib.abs(int256(positionPreDelta)),
-            Errors.ReduceOnlyViolated()
-        );
-
-        require(
-            positionPostDelta == 0 || (positionPostDelta > 0) == (positionPreDelta > 0), Errors.ReduceOnlyViolated()
-        );
+        int256 closingDelta = -int256(positionPreDelta);
+        (int256 lowest, int256 highest) = closingDelta < 0 ? (closingDelta, int256(0)) : (int256(0), closingDelta);
+        require(lowest <= delta && delta <= highest, Errors.ReduceOnlyViolated());
     }
 
     /// @dev Requires the supplied margin to fit the signed collateral-transfer representation.
