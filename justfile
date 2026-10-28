@@ -147,6 +147,7 @@ full-check:
 
 # Run all code fixes
 full-write:
+    just fmt-write
     just solhint-write
     just fmt-write
     just prettier-write

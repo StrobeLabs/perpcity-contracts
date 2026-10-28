@@ -3,5 +3,5 @@
  */
 module.exports = {
   "*.{cjs,js,json,md,mjs,yaml,yml}": "prettier --cache --write",
-  "*.sol": ["bun script/js/solhint-write.js", "forge fmt"],
+  "*.sol": ["forge fmt", "bun script/js/solhint-write.js", "forge fmt"],
 };
