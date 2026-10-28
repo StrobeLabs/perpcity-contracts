@@ -611,7 +611,7 @@ library PerpLogic {
         // the snapshot mark valid.
         if (poolMutated) refreshRatesAndEmas(s, poolId, newSpots, snap.emas);
         else refreshRatesAndEmas(s, poolId, newSpots, snap.emas, snap.markPrice, false);
-        emit IPerp.OpenInterestUpdated(s.oi);
+        if (oldPerpDelta != newPerpDelta) emit IPerp.OpenInterestUpdated(s.oi);
     }
 
     /// @dev Realizes reserve-directed utilization fees against bad debt and insurance.

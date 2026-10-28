@@ -455,8 +455,13 @@ contract AdjustTakerTest is Base {
                 emit IPerp.TicksCrossed(tickBefore, tickAfter, perpDelta < 0);
             }
         }
-        vm.expectEmit(address(perp));
-        emit IPerp.OpenInterestUpdated(e.oi);
+        if (perpDelta != 0) {
+            vm.expectEmit(address(perp));
+            emit IPerp.OpenInterestUpdated(e.oi);
+        } else {
+            vm.expectEmit(false, false, false, false, address(perp), 0);
+            emit IPerp.OpenInterestUpdated(e.oi);
+        }
         if (e.reserve != 0) {
             vm.expectEmit(address(perp));
             emit IPerp.UtilizationReserveRealized(posId, e.reserve, 0, e.reserve);
